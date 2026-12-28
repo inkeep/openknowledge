@@ -8,6 +8,14 @@ const ROW_MENU_ANCHOR_WIDTH_PX = 18;
 const TOUCHED_ATTR = 'data-ok-file-tree-touched';
 const NO_ROW_MENU_ATTR = 'data-ok-file-tree-no-row-menu';
 
+export const LEFTOVER_HOVER_ROW_SELECTOR = `[role="treeitem"][aria-selected="false"]:hover:not(
+  [data-item-context-hover="true"],
+  [data-item-focused="true"],
+  :focus-visible,
+  [data-item-drag-target="true"],
+  [data-item-dragging="true"]
+)`;
+
 export const FILE_TREE_TOUCH_CSS = `
   :host([${TOUCHED_ATTR}]) [data-type='context-menu-anchor'] {
     pointer-events: none;
@@ -17,6 +25,11 @@ export const FILE_TREE_TOUCH_CSS = `
   }
   [${NO_ROW_MENU_ATTR}] [data-item-action-affordance] {
     visibility: hidden;
+  }
+  @media (any-hover: none) {
+    ${LEFTOVER_HOVER_ROW_SELECTOR} {
+      --trees-bg-muted: var(--trees-bg);
+    }
   }
 `;
 

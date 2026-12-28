@@ -524,7 +524,7 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
         mac: '⌥⌘ F',
         windowsLinux: 'Ctrl H',
         match: {
-          mac: { key: 'f', mod: true, altKey: true },
+          mac: { code: 'KeyF', mod: true, altKey: true },
           windowsLinux: { key: 'h', mod: true },
         },
       },

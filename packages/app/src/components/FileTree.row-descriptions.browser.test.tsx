@@ -1252,6 +1252,18 @@ test.each([
   },
 );
 
+test('a file that is only on this computer has a quieter name than the others', async () => {
+  const client = createQueryClient();
+  onTestFinished(() => client.clear());
+  renderWithI18n(fixture(client));
+  await waitFor(() => expect(row('.env').getAttribute('aria-description')).toBe(LOCAL_DESCRIPTION));
+  const nameColor = (path: string) =>
+    getComputedStyle(issued(row(path).querySelector('[data-item-section="content"]') ?? undefined))
+      .color;
+
+  expect(nameColor('.env')).not.toBe(nameColor('welcome.md'));
+});
+
 test('a document keeps its offline cue while a same-stem sibling is being trashed', async () => {
   served.listing = DocumentListEntrySchema.array().parse([
     { kind: 'document', documentPath: 'first.md', docExt: '.md', path: 'first.md' },

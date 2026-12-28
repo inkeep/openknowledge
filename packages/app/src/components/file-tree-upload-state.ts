@@ -13,9 +13,6 @@ import type { FileRowStatus } from './file-tree-status';
 const OK_UPLOAD_STATE_ROW_ATTR = 'data-ok-upload-state';
 
 export const FILE_TREE_UPLOAD_STATE_CSS = `
-  [data-type='item'][${OK_UPLOAD_STATE_ROW_ATTR}] [data-item-section='content'] {
-    color: var(--muted-foreground);
-  }
   ${fileStatusDotCss}
   [data-item-section='action'] { order: 3; }
   [data-item-section='decoration']:has(svg) { order: 1; flex: 0 0 24px; justify-content: center; }

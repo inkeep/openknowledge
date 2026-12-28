@@ -1189,6 +1189,7 @@ function AccessRemoval({
         </Button>
         <ConfirmationAction
           available={failure?.kind !== 'changed'}
+          focusableWhenUnavailable
           pending={pending}
           label={copy.action}
           pendingLabel={copy.pendingAction}

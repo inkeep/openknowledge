@@ -106,6 +106,7 @@ import {
 import {
   applyLocalOnlyDescriptions,
   FILE_TREE_LOCAL_ONLY_CSS,
+  LOCAL_ONLY_ROW_ATTR,
   openLocalOnlyFile,
 } from '@/components/file-tree-local-only';
 import { entryParentPath, upsertDirectoryEntries } from '@/components/file-tree-merge';
@@ -190,7 +191,6 @@ import {
 } from '@/components/file-tree-selection';
 import {
   FILE_TREE_EXTERNAL_FILE_DROP_TARGET_ATTR,
-  FILE_TREE_PLAIN_ROW_COLORS,
   fileTreeCaretHitAreaCss,
   OK_FILE_TREE_READONLY_UNSAFE_CSS,
   stampRowTitles,
@@ -200,6 +200,7 @@ import {
   fileTreeRowHeight,
   fileTreeRowMenuComposition,
   findTreeItemElement,
+  LEFTOVER_HOVER_ROW_SELECTOR,
   noteFileTreePointer,
   openFileTreeRowMenuOnTouch,
 } from '@/components/file-tree-touch';
@@ -671,7 +672,7 @@ const FILE_TREE_ICONS = {
 } as const;
 
 const FILE_TREE_NAME_FOREGROUND_CSS = `
-  [data-type="item"]:not([data-item-selected="true"]):not([data-item-git-status]):not([${OFFLINE_UNAVAILABLE_ROW_ATTR}]) > [data-item-section="content"] {
+  [data-type="item"]:not([data-item-selected="true"]):not([data-item-git-status]):not([${OFFLINE_UNAVAILABLE_ROW_ATTR}]):not([${LOCAL_ONLY_ROW_ATTR}]) > [data-item-section="content"] {
     color: var(--file-tree-foreground, var(--trees-fg));
   }
 `;
@@ -680,22 +681,9 @@ const FILE_TREE_FOLDER_CARET_CSS = fileTreeCaretHitAreaCss(
   '[data-type="item"][data-item-type="folder"]:not([data-file-tree-sticky-row="true"]) > [data-item-section="icon"]',
 );
 
-const FILE_TREE_TOUCH_RETAINED_HOVER_ROW_SELECTOR = `[role="treeitem"][aria-selected="false"]:hover:not(
-  [data-item-context-hover="true"],
-  [data-item-focused="true"],
-  :focus-visible,
-  [data-item-drag-target="true"],
-  [data-item-dragging="true"],
-  [${FILE_TREE_EXTERNAL_FILE_DROP_TARGET_ATTR}="true"]
-)`;
-
-const FILE_TREE_TOUCH_RETAINED_HOVER_CSS = `
+const FILE_TREE_LEFTOVER_HOVER_NAME_CSS = `
   @media (any-hover: none) {
-    ${FILE_TREE_TOUCH_RETAINED_HOVER_ROW_SELECTOR} {
-      --trees-bg-muted: var(--trees-bg);
-      ${FILE_TREE_PLAIN_ROW_COLORS}
-    }
-    ${FILE_TREE_TOUCH_RETAINED_HOVER_ROW_SELECTOR}[${OFFLINE_UNAVAILABLE_ROW_ATTR}] [data-item-section="content"] {
+    ${LEFTOVER_HOVER_ROW_SELECTOR}:is([${OFFLINE_UNAVAILABLE_ROW_ATTR}], [${LOCAL_ONLY_ROW_ATTR}]) [data-item-section="content"] {
       color: var(--muted-foreground);
     }
   }
@@ -716,7 +704,7 @@ const FILE_TREE_UNSAFE_CSS = [
   OK_FILE_TREE_READONLY_UNSAFE_CSS,
   FILE_TREE_NAME_FOREGROUND_CSS,
   FILE_TREE_FOLDER_CARET_CSS,
-  FILE_TREE_TOUCH_RETAINED_HOVER_CSS,
+  FILE_TREE_LEFTOVER_HOVER_NAME_CSS,
   FILE_TREE_ROW_MENU_CSS,
   FILE_TREE_UPLOAD_STATE_CSS,
   FILE_TREE_OFFLINE_CSS,

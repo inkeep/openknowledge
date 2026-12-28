@@ -160,6 +160,11 @@ import { useBrainOpenState } from '@/lib/brain-open-store';
 import { type ShownBrain, useShownBrain } from '@/lib/brain-scope';
 import { useBugReport } from '@/lib/bug-report-capture';
 import {
+  cloudConnection,
+  cloudConnectionLost,
+  subscribeCloudConnection,
+} from '@/lib/cloud-connection';
+import {
   BRAIN_SETUP_UNAVAILABLE_MESSAGE,
   cloudUnavailableOfflineCopy,
 } from '@/lib/cloud-connection-copy';
@@ -850,6 +855,9 @@ function CommandPaletteBody({
     };
   }, [open, tagDocsTarget, retryGeneration, settingUp]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the offline explanation belongs to the words that were searched.
+  useEffect(() => setSearchOfflineError(null), [trimmedDeferredQuery]);
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: retryGeneration restarts the load after a connectivity retry.
   useEffect(() => {
     if (
@@ -868,6 +876,7 @@ function CommandPaletteBody({
     }
 
     let cancelled = false;
+    let unanswered = false;
     let warmingSince: number | null = null;
     let unnamedWaits = 0;
     let brainIdPolls = 0;
@@ -935,11 +944,19 @@ function CommandPaletteBody({
       }
     };
 
+    const explainLostConnection = () => {
+      if (unanswered && cloudConnectionLost(cloudConnection()))
+        setSearchOfflineError(cloudUnavailableOfflineCopy());
+    };
+    const stopWatchingConnection = subscribeCloudConnection(explainLostConnection);
+
     function run() {
       const controller = new AbortController();
       activeController = controller;
       timeoutTimer = window.setTimeout(() => {
         controller.abort();
+        unanswered = true;
+        explainLostConnection();
         settleErrorOrRetry();
       }, COMMAND_PALETTE_SEARCH_TIMEOUT_MS);
 
@@ -953,6 +970,7 @@ function CommandPaletteBody({
         .then(({ entries, truncated }) => {
           window.clearTimeout(timeoutTimer);
           if (cancelled) return;
+          unanswered = false;
           setSearchOfflineError(null);
           setSearchServerOutdated(false);
           setSearchAnswer({ entries, truncated });
@@ -961,6 +979,7 @@ function CommandPaletteBody({
         .catch((error: unknown) => {
           if (controller.signal.aborted) return;
           window.clearTimeout(timeoutTimer);
+          unanswered = false;
           setSearchOfflineError(isCloudNetworkError(error) ? error : null);
           if (error instanceof BrainApiUnavailableError) {
             settleUnavailable(error);
@@ -1010,6 +1029,7 @@ function CommandPaletteBody({
 
     return () => {
       cancelled = true;
+      stopWatchingConnection();
       window.clearTimeout(timeoutTimer);
       window.clearTimeout(retryTimer);
       activeController?.abort();

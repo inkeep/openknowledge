@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'v
 import { cdp, page, userEvent } from 'vitest/browser';
 import { getBrainScope } from '@/lib/brain-scope';
 import { deepActiveElement } from '@/lib/focus-return';
-import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import {
+  leaveHoverOn,
+  startForcingStyles,
+  tapElementCenter,
+} from '@/test-utils/chromium-touch.test-helper';
 import {
   sidebarBrainMenuButton,
   sidebarBrainNames,
@@ -165,6 +169,18 @@ function recordClicks(target: HTMLElement): string[] {
   );
   return origins;
 }
+
+test('a brain that a finger has left looks as it did before', async () => {
+  expect(matchMedia('(any-hover: none)').matches).toBe(true);
+  await openBrains();
+  const brain = sidebarBrainRow(ROADMAP.name);
+  const resting = getComputedStyle(brain).backgroundColor;
+  await startForcingStyles();
+
+  await leaveHoverOn(brain);
+
+  expect(getComputedStyle(brain).backgroundColor).toBe(resting);
+});
 
 describe('Find a brain with a filtered brain row menu open', () => {
   test.each([

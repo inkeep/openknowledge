@@ -103,7 +103,12 @@ const FIND_KEYS = isMacOS() ? { metaKey: true, key: 'f' } : { ctrlKey: true, key
 
 test.each([
   ['Find', FIND_KEYS],
-  ['Replace', isMacOS() ? { metaKey: true, altKey: true, key: 'f' } : { ctrlKey: true, key: 'h' }],
+  [
+    'Replace',
+    isMacOS()
+      ? { metaKey: true, altKey: true, key: 'ƒ', code: 'KeyF' }
+      : { ctrlKey: true, key: 'h' },
+  ],
 ] as const)('%s takes typing as soon as the shortcut returns', async (_, shortcut) => {
   const { editor, query, paragraph, markdown } = await openPage('Spring planting.');
   const before = markdown();

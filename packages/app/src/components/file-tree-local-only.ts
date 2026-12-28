@@ -1,7 +1,7 @@
 import { t } from '@lingui/core/macro';
 import { toast } from '@/lib/toast';
 
-const LOCAL_ONLY_ROW_ATTR = 'data-ok-local-only';
+export const LOCAL_ONLY_ROW_ATTR = 'data-ok-local-only';
 export const FILE_TREE_DESCRIPTION_OWNER_ATTR = 'data-ok-description-owner';
 
 export const FILE_TREE_LOCAL_ONLY_CSS = `

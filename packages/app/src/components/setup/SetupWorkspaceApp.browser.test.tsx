@@ -3068,7 +3068,7 @@ describe('invite teammates step', () => {
     ).toHaveAttribute('data-bug-report-draft');
     await enter('ana@acme.com, bo@acme.com, cy@acme.com');
     await waitFor(() => expect(calls.invite).toHaveBeenCalled());
-    expect(invitationsField()).toBeDisabled();
+    await userEvent.type(invitationsField(), 'dee@acme.com,');
     expect(screen.getByTestId('setup-invite-send')).toHaveAttribute('aria-busy', 'true');
     await userEvent.dblClick(screen.getByText('ana@acme.com'), { force: true });
     expect(invitationsField().value).toBe('');
@@ -3223,14 +3223,16 @@ describe('invite teammates step', () => {
     expect(calls.invite.mock.calls.map(([input]) => input.email)).toEqual(['ana@acme.com']);
   });
 
-  test('when an Enter send leaves addresses to send again, focus comes back to the field', async () => {
+  test('sending with Enter keeps focus in the field, also when addresses are left to send again', async () => {
     const limited = await inviteError(409, 'INVITATION_LIMIT', {
       limit: 'email',
       maximum: 10,
       retryAt: '2026-10-13T18:30:00.000Z',
     });
+    const answered = Promise.withResolvers<void>();
     await reachInvites({
       invite: async () => {
+        await answered.promise;
         throw limited;
       },
     });
@@ -3239,6 +3241,12 @@ describe('invite teammates step', () => {
 
     await userEvent.keyboard('ana@acme.com{Enter}{Enter}');
 
+    const send = screen.getByTestId('setup-invite-send');
+    await waitFor(() => expect(send).toHaveAttribute('aria-busy', 'true'));
+    expect(field).toHaveFocus();
+    await userEvent.keyboard('{Backspace}');
+    expect(chips()).toEqual(['ana@acme.com']);
+    answered.resolve();
     await waitFor(() => expect(results()).toHaveLength(1));
     expect(chips()).toEqual(['ana@acme.com']);
     await waitFor(() => expect(document.activeElement).toBe(field));

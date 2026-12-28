@@ -10,7 +10,11 @@ import {
   FILE_TREE_STICKY_HEADER_CSS,
 } from '@/components/file-tree-density';
 import { FILE_TREE_EXT_BADGE_CSS } from '@/components/file-tree-extension-badge';
-import { FILE_TREE_TOUCH_CSS, fileTreeRowMenuComposition } from '@/components/file-tree-touch';
+import {
+  FILE_TREE_TOUCH_CSS,
+  fileTreeRowMenuComposition,
+  LEFTOVER_HOVER_ROW_SELECTOR,
+} from '@/components/file-tree-touch';
 
 export const MARKDOWN_FILE_ICON_ID = 'ok-file-tree-markdown';
 
@@ -144,6 +148,11 @@ const FILE_TREE_HIGHLIGHT_CSS = `
     --trees-fg-muted: var(--file-tree-highlight-muted, var(--color-tree-muted));
     --trees-file-icon-color-markdown: var(--trees-fg-muted);
     --muted-foreground: var(--file-tree-highlight-muted, inherit);
+  }
+  @media (any-hover: none) {
+    ${LEFTOVER_HOVER_ROW_SELECTOR} {
+      ${FILE_TREE_PLAIN_ROW_COLORS}
+    }
   }
 `;
 

@@ -2881,7 +2881,10 @@ describe('managing people who were added', () => {
         'Who has access changed. Check the list and try again.',
       ),
     );
-    expect(within(dialog).getByRole('button', { name: 'Remove access' })).toBeDisabled();
+    const remove = within(dialog).getByRole('button', { name: 'Remove access' });
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    expect(remove).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(await within(dialog).findByRole('button', { name: 'Jamie: Viewer' })).toBeTruthy();
     expect(api.requests.filter((request) => request.startsWith('DELETE'))).toHaveLength(1);

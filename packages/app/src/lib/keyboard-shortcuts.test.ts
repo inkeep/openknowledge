@@ -178,6 +178,12 @@ describe('the chords the app shows', () => {
       { metaKey: true, altKey: true, key: 'Dead', code: 'KeyN' },
       true,
     ],
+    [
+      '⌥⌘ F opens Replace though ⌥ F types ƒ',
+      'replace',
+      { metaKey: true, altKey: true, key: 'ƒ', code: 'KeyF' },
+      true,
+    ],
     ['⇧⌘ F finds too', 'find', press('⇧⌘ F'), true],
     [
       'a / that needs Shift searches Settings',

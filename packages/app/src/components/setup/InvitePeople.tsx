@@ -205,6 +205,7 @@ export function InvitePeopleFields({
   };
 
   const add = (typed: readonly string[], listed = entries) => {
+    if (invite.sending) return;
     const next = [...listed];
     for (const entry of typed) {
       if (!next.some((one) => one.toLowerCase() === entry.toLowerCase())) next.push(entry);
@@ -277,7 +278,7 @@ export function InvitePeopleFields({
               if (typed.complete.length > 0) add(typed.complete);
               setDraft(typed.draft);
             }}
-            disabled={invite.sending}
+            readOnly={invite.sending}
           >
             <ComboboxChips>
               <ComboboxValue>

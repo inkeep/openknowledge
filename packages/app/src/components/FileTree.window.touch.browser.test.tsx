@@ -1,6 +1,12 @@
 import { expect, onTestFinished, test } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
-import { browserPoint, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import {
+  browserPoint,
+  centerOf,
+  leaveHoverOn,
+  startForcingStyles,
+  tapElementCenter,
+} from '@/test-utils/chromium-touch.test-helper';
 import {
   eventually,
   findInTree,
@@ -18,11 +24,6 @@ import { openPaneWindow } from './pane-window.test-helper';
 const documentText = (path: string) => `The text of ${path}`;
 
 const openTabs = () => document.querySelectorAll('[data-editor-tab-sortable]').length;
-
-function centerOf(element: Element) {
-  const box = element.getBoundingClientRect();
-  return browserPoint(box.left + box.width / 2, box.top + box.height / 2);
-}
 
 function touch(type: 'touchStart' | 'touchMove' | 'touchEnd', at?: { x: number; y: number }) {
   return cdp().send('Input.dispatchTouchEvent', { type, touchPoints: at ? [at] : [] });
@@ -45,34 +46,6 @@ function caretOf(name: string): Element {
 
 function look(row: Element) {
   return { fill: getComputedStyle(row).backgroundColor, text: nameColor(row) };
-}
-
-async function startForcingStyles(): Promise<void> {
-  await cdp().send('DOM.enable');
-  await cdp().send('CSS.enable');
-  onTestFinished(async () => {
-    await cdp().send('CSS.disable');
-    await cdp().send('DOM.disable');
-  });
-}
-
-async function leaveHoverOn(row: Element): Promise<void> {
-  const chromium = cdp();
-  await chromium.send('DOM.getDocument', { depth: 0 });
-  const { x, y } = centerOf(row);
-  const { backendNodeId } = await chromium.send('DOM.getNodeForLocation', {
-    x: Math.round(x),
-    y: Math.round(y),
-  });
-  const { object } = await chromium.send('DOM.resolveNode', { backendNodeId });
-  const { result } = await chromium.send('Runtime.callFunctionOn', {
-    objectId: object.objectId,
-    functionDeclaration: 'function () { return this.closest(\'[role="treeitem"]\'); }',
-  });
-  if (result.objectId === undefined) throw new Error('No row lies under the touch point');
-  const { nodeId } = await chromium.send('DOM.requestNode', { objectId: result.objectId });
-  await chromium.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
-  expect(row.matches(':hover')).toBe(true);
 }
 
 test('a touch context menu in a rename field leaves the draft and the browser menu alone', async () => {

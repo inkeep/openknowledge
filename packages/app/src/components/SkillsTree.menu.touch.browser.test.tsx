@@ -5,6 +5,7 @@ import { cdp, commands } from 'vitest/browser';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
+import { leaveHoverOn, startForcingStyles } from '@/test-utils/chromium-touch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
@@ -89,10 +90,7 @@ async function tapAtDotsOf(source: HTMLElement, row: HTMLElement): Promise<void>
   await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
-test('on a touch screen a group a viewer can do nothing with shows no menu cue, and a tap there still opens or closes it, until the viewer may edit', async () => {
-  expect(matchMedia('(pointer: coarse)').matches).toBe(true);
-  setBrowserBrainId('11111111-2222-4333-8444-555555555555');
-  bindBrowserBrainPrincipal(brainPrincipalFor('viewer'));
+function renderSkills(): void {
   renderWithI18n(
     <div className="h-96 w-80">
       <SkillsTree
@@ -121,6 +119,26 @@ test('on a touch screen a group a viewer can do nothing with shows no menu cue, 
       />
     </div>,
   );
+}
+
+test('a skill that a finger has left looks as it did before', async () => {
+  expect(matchMedia('(any-hover: none)').matches).toBe(true);
+  renderSkills();
+  await expect.poll(() => rowAt('PROJECT/acme/').getAttribute('aria-expanded')).toBe('true');
+  const skill = rowAt('PROJECT/acme/release-notes/');
+  const resting = getComputedStyle(skill).backgroundColor;
+  await startForcingStyles();
+
+  await leaveHoverOn(skill);
+
+  expect(getComputedStyle(skill).backgroundColor).toBe(resting);
+});
+
+test('on a touch screen a group a viewer can do nothing with shows no menu cue, and a tap there still opens or closes it, until the viewer may edit', async () => {
+  expect(matchMedia('(pointer: coarse)').matches).toBe(true);
+  setBrowserBrainId('11111111-2222-4333-8444-555555555555');
+  bindBrowserBrainPrincipal(brainPrincipalFor('viewer'));
+  renderSkills();
   await expect.poll(() => rowAt('PROJECT/acme/').getAttribute('aria-expanded')).toBe('true');
   await expect.poll(() => shownDots(rowAt('PROJECT/acme/release-notes/'))).not.toBeNull();
   expect(shownDots(rowAt('PROJECT/acme/'))).toBeNull();

@@ -1,9 +1,11 @@
+import { WebSocketStatus } from '@hocuspocus/provider';
 import { PUBLIC_API_CLIENT_TIMEOUT_MS } from '@inkeep/openknowledge-core/public-api/contract-client';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { bindCloudConnectionSocket, OFFLINE_GRACE_MS } from '@/lib/cloud-connection';
 import {
   createConnectivityRetry,
   newConnectivityBackoff,
@@ -11,7 +13,10 @@ import {
 } from '@/lib/connectivity-retry';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { COMMAND_PALETTE_SEARCH_TIMEOUT_MS } from './command-palette-search';
+import {
+  COMMAND_PALETTE_SEARCH_TIMEOUT_MS,
+  COMMAND_PALETTE_SEARCH_WARMING_POLL_MS,
+} from './command-palette-search';
 
 const OFFLINE = 'Not available offline. This will load when you reconnect.';
 const OTHER_MESSAGE =
@@ -225,6 +230,138 @@ describe('Cloud palette offline messages', () => {
     );
     expect(screen.queryByText(OFFLINE)).toBeNull();
     expect(observed.violations).toEqual([]);
+  });
+
+  describe('a search that nobody answers', () => {
+    const noAnswer = () => new Promise<Response>(() => {});
+    let answer: () => Response | Promise<Response>;
+
+    beforeEach(() => {
+      answer = noAnswer;
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          if (!requestUrl(input).pathname.endsWith('/search')) {
+            return Response.json({ items: [], truncated: false });
+          }
+          return answer();
+        }),
+      );
+    });
+
+    function connectThePage() {
+      const listeners = new Set<() => void>();
+      const socket = {
+        status: WebSocketStatus.Connected,
+        on: (_event: 'status', listener: () => void) => listeners.add(listener),
+        off: (_event: 'status', listener: () => void) => listeners.delete(listener),
+      };
+      onTestFinished(bindCloudConnectionSocket(socket, () => false));
+      const become = (status: WebSocketStatus) => {
+        socket.status = status;
+        for (const listener of listeners) listener();
+      };
+      return {
+        async lose() {
+          act(() => become(WebSocketStatus.Disconnected));
+          await act(() => vi.advanceTimersByTimeAsync(OFFLINE_GRACE_MS));
+        },
+        regain() {
+          answer = searchResponse;
+          act(() => become(WebSocketStatus.Connected));
+          act(() => notifyConnectionRecovered());
+        },
+      };
+    }
+
+    async function type(text: string) {
+      fireEvent.change(screen.getByRole('combobox'), { target: { value: text } });
+      await act(() => vi.advanceTimersByTimeAsync(0));
+    }
+
+    async function searchUntilItRunsOut() {
+      renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
+      await type('needle');
+      await act(() => vi.advanceTimersByTimeAsync(COMMAND_PALETTE_SEARCH_TIMEOUT_MS));
+    }
+
+    test('is called offline once the page has lost its connection, and only then', async () => {
+      const connection = connectThePage();
+      await searchUntilItRunsOut();
+      expect(screen.getByText('Try again later.')).toBeVisible();
+      expect(screen.queryByText(OFFLINE)).toBeNull();
+
+      await connection.lose();
+
+      expect(screen.getAllByText(OFFLINE)).toHaveLength(1);
+      expect(screen.queryByText('Try again later.')).toBeNull();
+    });
+
+    test('says at once that the page is offline, is answered when it is back, and keeps its answer when the connection goes again', async () => {
+      const connection = connectThePage();
+      await connection.lose();
+      await searchUntilItRunsOut();
+      expect(screen.getAllByText(OFFLINE)).toHaveLength(1);
+
+      connection.regain();
+      await vi.waitFor(() => expect(screen.queryByText(/^No matches/)).not.toBeNull());
+      expect(screen.queryByText(OFFLINE)).toBeNull();
+
+      await connection.lose();
+      expect(screen.queryByText(OFFLINE)).toBeNull();
+      expect(screen.queryByText(/^No matches/)).not.toBeNull();
+    });
+
+    test.each([
+      ['cleared first', ['', 'another']],
+      ['replaced', ['another']],
+    ])('takes its explanation along when its words are %s', async (_how, texts) => {
+      const connection = connectThePage();
+      await connection.lose();
+      await searchUntilItRunsOut();
+      expect(screen.getAllByText(OFFLINE)).toHaveLength(1);
+
+      for (const text of texts) await type(text);
+
+      expect(screen.queryByText(OFFLINE)).toBeNull();
+    });
+
+    test('is not called offline once a later attempt has been refused', async () => {
+      const connection = connectThePage();
+      const buildingWait = 2;
+      const refused = (refusal: object) =>
+        Response.json({ message: 'Search unavailable', ...refusal }, { status: 503 });
+      const answers = vi
+        .fn<() => Response | Promise<Response>>()
+        .mockReturnValueOnce(
+          refused({ code: 'DERIVED_INDEX_BUILDING', data: { retryAfterSeconds: buildingWait } }),
+        )
+        .mockImplementationOnce(noAnswer)
+        .mockImplementation(() => refused({ code: 'DERIVED_INDEX_PAUSED' }));
+      answer = answers;
+      renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
+      await type('needle');
+      await vi.waitFor(() =>
+        expect(screen.getByTestId('command-palette-search-preparing')).toBeVisible(),
+      );
+      await act(() => vi.advanceTimersByTimeAsync(buildingWait * 1000));
+      await vi.waitFor(() => expect(answers).toHaveBeenCalledTimes(2));
+      await act(() =>
+        vi.advanceTimersByTimeAsync(
+          COMMAND_PALETTE_SEARCH_TIMEOUT_MS + COMMAND_PALETTE_SEARCH_WARMING_POLL_MS,
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(screen.getByTestId('command-palette-search-hint-paused')).toBeVisible(),
+      );
+      expect(answers).toHaveBeenCalledTimes(3);
+
+      await connection.lose();
+
+      expect(screen.getByTestId('command-palette-search-hint-paused')).toBeVisible();
+      expect(screen.queryByText(OFFLINE)).toBeNull();
+    });
   });
 
   test('a timed-out retry keeps the offline explanation', async () => {
