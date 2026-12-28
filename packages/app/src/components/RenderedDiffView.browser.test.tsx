@@ -82,6 +82,31 @@ describe('RenderedDiffView', () => {
     expect(deleted?.textContent).toContain('Drop this one');
   });
 
+  test('changing link destinations and emphasis shows each old and new span once', async () => {
+    const pane = await mountDiff(
+      '[Map](https://example.org/a) [Plan](https://example.org/b) **Today**',
+      '[Map](https://example.org/c) [Plan](https://example.org/d) *Today*',
+    );
+    const looks = '[role="link"], strong, em';
+    expect(
+      Array.from(pane.querySelectorAll(RENDERED_DIFF_CHANGE_SELECTOR), (node) => {
+        const look = node.querySelector(looks) ?? node.closest(looks);
+        return [
+          node.hasAttribute('data-diff-deleted') ? 'old' : 'new',
+          node.textContent,
+          look?.ariaDescription ?? look?.localName,
+        ];
+      }),
+    ).toEqual([
+      ['old', 'Map', 'https://example.org/a'],
+      ['new', 'Map', 'https://example.org/c'],
+      ['old', 'Plan', 'https://example.org/b'],
+      ['new', 'Plan', 'https://example.org/d'],
+      ['old', 'Today', 'strong'],
+      ['new', 'Today', 'em'],
+    ]);
+  });
+
   test('editing one list item leaves sibling items un-highlighted', async () => {
     const before =
       '- [[proposals/0001|Proposal 0001]] vision.\n- [[specs/x/spec|Spec A]] tasks.\n- Old third item.';

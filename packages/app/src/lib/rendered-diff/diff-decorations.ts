@@ -98,7 +98,10 @@ export function buildDiffDecorations(
 ): DecorationSet {
   const decorations: Decoration[] = [];
 
+  const decoratedRuns = new Set<number>();
   for (const mark of markChanges) {
+    if (decoratedRuns.has(mark.fromB)) continue;
+    decoratedRuns.add(mark.fromB);
     const slice = beforeDoc.slice(mark.fromA, mark.toA);
     decorations.push(deletedWidget(mark.fromB, slice.content, serializer, renderJsxBlock));
     decorations.push(

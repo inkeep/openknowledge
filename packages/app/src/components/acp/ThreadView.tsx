@@ -5,6 +5,7 @@ import {
   exitStderrWindow,
   type QueuedMessage,
   type SessionConfigOption,
+  type SteerMessage,
   type SteerMode,
   type ThreadAuthMethod,
   type ThreadConsentDecision,
@@ -2125,17 +2126,21 @@ export function ThreadView({
     }
   }
   const restoreFailedPromptToComposer = (visibleNoticeIndex: number): void => {
-    const noticeModelIndex = visibleEntries[visibleNoticeIndex]?.modelIndex;
-    if (noticeModelIndex === undefined || model === null) return;
+    const notice = visibleEntries[visibleNoticeIndex];
+    if (notice?.item.kind !== 'notice' || model === null) return;
+    const noticeModelIndex = notice.modelIndex;
+    const seq = notice.item.shownUserMessageSeq;
     for (let index = noticeModelIndex - 1; index >= 0; index -= 1) {
       const item = model.items[index];
       if (item?.kind === 'message' && item.role === 'user') {
+        if (seq !== undefined && item.seq !== seq) continue;
         const restored = editableMessage(item.text, item.attachments);
-        attachments.appendParts(restored.attachments.filter(isPassageAttachment));
+        attachments.appendParts(restored.attachments.filter(isChosenAttachment));
         if (restored.text !== '') {
           composerRef.current?.appendText(restored.text);
           scrollApiRef.current?.scrollToEnd();
         }
+        composerRef.current?.focusEnd();
         setRevertedModelIndices((prev) => {
           const next = new Set(prev);
           next.add(index);
@@ -2710,7 +2715,7 @@ export function ThreadView({
                   <Spinner className="size-3.5 shrink-0" aria-hidden="true" />
                   <span className="shrink-0">{t`Steering — waiting for the current run to stop…`}</span>
                   <span className="min-w-0 flex-1 truncate text-foreground/80">
-                    {waitingQuestion(info.steer) ?? info.steer.shownAs ?? info.steer.content}
+                    <WaitingMessageLabel message={info.steer} />
                   </span>
                 </div>
               ) : null}
@@ -4340,6 +4345,10 @@ function keyForAttachment(attachment: AttachmentPart): string {
   const key = `att-${attachmentKeyCounter}`;
   attachmentKeys.set(attachment, key);
   return key;
+}
+
+function isChosenAttachment(part: AttachmentPart): boolean {
+  return part.kind !== 'project-file' || part.open !== true;
 }
 
 function UserMessageAttachments({
@@ -6471,6 +6480,21 @@ function stageHeldMessages(threadId: string, messages: readonly QueuedMessage[])
   if (attachments.length > 0) stageThreadDraftContent(threadId, { attachments });
 }
 
+function waitingMessageText(message: SteerMessage): string {
+  return waitingQuestion(message) ?? message.shownAs ?? message.content;
+}
+
+function WaitingMessageLabel({ message }: { message: SteerMessage }): ReactNode {
+  const shown = waitingMessageText(message);
+  if (shown.trim() !== '') return <span>{shown}</span>;
+  return message.attachments?.filter(isChosenAttachment).map((part, index) => (
+    <Fragment key={keyForAttachment(part)}>
+      {index > 0 ? <span>, </span> : null}
+      <bdi>{escapeNameForDisplay(part.name)}</bdi>
+    </Fragment>
+  ));
+}
+
 function QueuedMessageRow({
   threadId,
   message,
@@ -6494,7 +6518,7 @@ function QueuedMessageRow({
 
   const held = message.held === true;
   const question = waitingQuestion(message);
-  const shown = question ?? message.shownAs ?? message.content;
+  const shown = waitingMessageText(message);
 
   const release = (): void => client.holdQueued(threadId, message.id, false);
   const endEdit = (): void => client.holdQueued(threadId, message.id, false, 'edit');
@@ -6600,7 +6624,7 @@ function QueuedMessageRow({
       data-held={held ? 'true' : undefined}
     >
       <span className={cn('min-w-0 flex-1 truncate text-sm', 'text-muted-foreground')}>
-        {shown}
+        <WaitingMessageLabel message={message} />
       </span>
       {held && canSend ? (
         <>

@@ -263,6 +263,101 @@ test.for(['queued', 'failed'])(
   },
 );
 
+const currentPage: AttachmentPart = {
+  kind: 'project-file',
+  path: 'Calendar.md',
+  name: 'Calendar',
+  open: true,
+};
+const seedList: AttachmentPart = {
+  kind: 'blob',
+  name: 'seeds.txt',
+  mimeType: 'text/plain',
+  textPayload: true,
+  data: 'Beans and peas',
+};
+
+test('Edit and resend restores the chosen files without pinning the previous current page', async () => {
+  const files: AttachmentPart[] = [
+    SHOT,
+    seedList,
+    { kind: 'file', path: 'garden.txt', name: 'garden.txt' },
+    { kind: 'folder', path: 'Plans', name: 'Plans' },
+    { kind: 'project-file', path: 'Soil.md', name: 'Soil' },
+    { kind: 'path', path: 'map.pdf', name: 'map.pdf', attachmentKind: 'file', sizeBytes: 42 },
+  ];
+  const info = echoThread({ lastSeq: 1 });
+  mountThread(info, [
+    { kind: 'user_message', content: 'Check these', attachments: [currentPage, ...files], ts: 1 },
+    {
+      kind: 'status',
+      status: 'error',
+      failure: { reason: 'prompt', agentMessage: 'The agent stopped' },
+      ts: 2,
+    },
+  ]);
+  await receive({
+    op: 'threads',
+    threads: [info],
+    attachmentCapabilities: {
+      pathOnly: true,
+      projectFiles: true,
+      sendAcknowledgements: true,
+      maxFrameBytes: 1024 * 1024,
+    },
+  });
+  await page.getByTestId('agent-thread-restore').click();
+  await expect.element(page.getByRole('button', { name: 'Remove shot.png' })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: 'Remove seeds.txt' })).toBeVisible();
+  await expect.element(page.getByTestId('agent-thread-composer')).toHaveFocus();
+  await page.getByTestId('agent-thread-send').click();
+  const reqId = await nextFrame('prompt', 1);
+  expect(framesOf('prompt')[0]?.attachments).toEqual(files);
+  await receive({ op: 'message_accepted', reqId });
+});
+
+test('when an earlier message fails on retry, Edit and resend gets its own words and file', async () => {
+  const first = { kind: 'user_message', content: 'First', attachments: [SHOT], ts: 1 } as const;
+  mountThread(echoThread({ lastSeq: 3 }), [
+    first,
+    { kind: 'user_message', content: 'Second', attachments: [seedList], ts: 2 },
+    { ...first, resendOfSeq: 0, ts: 3 },
+    {
+      kind: 'status',
+      status: 'error',
+      failure: { reason: 'prompt', agentMessage: 'The agent stopped' },
+      ts: 4,
+    },
+  ]);
+  await page.getByTestId('agent-thread-restore').click();
+  expect(page.getByTestId('agent-thread-user-message').element().textContent).toContain('Second');
+  await expect.element(page.getByTestId('agent-thread-composer')).toHaveTextContent('First');
+  await expect.element(page.getByRole('button', { name: 'Remove shot.png' })).toBeVisible();
+});
+
+test('waiting messages with no words show the file names without putting them in the editor', async () => {
+  const info = echoThread({ status: 'running', lastSeq: 0 });
+  mountThread(info, [{ kind: 'turn_started', ts: 1 }]);
+  const disguised = { ...seedList, name: 'invoice\u202egpj.exe' };
+  const waiting = { content: '', attachments: [currentPage, SHOT, disguised], ts: 2 };
+  await receive({
+    op: 'info',
+    info: {
+      ...info,
+      steer: { ...waiting, attachments: [seedList] },
+      queue: [{ ...waiting, id: 'q1' }],
+    },
+  });
+  const queued = page.getByTestId('agent-thread-queued');
+  await expect.element(queued).toBeVisible();
+  expect(queued.element().textContent).toBe('shot.png, invoice\\u202egpj.exe');
+  expect(page.getByTestId('agent-thread-steer-pending').element().textContent).toContain(
+    'seeds.txt',
+  );
+  await queued.getByRole('button', { name: 'Edit queued message' }).click();
+  await expect.element(page.getByTestId('agent-thread-queued-input')).toHaveValue('');
+});
+
 test('a passage question that waits shows its words, and offers no edit that would ask it twice', async () => {
   const events: ThreadEvent[] = [{ kind: 'turn_started', ts: 1 }];
   const info = echoThread({ status: 'running', lastSeq: 0 });

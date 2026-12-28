@@ -35,6 +35,21 @@ function paragraphDoc(textRuns: ReadonlyArray<{ text: string; strong?: boolean }
 }
 
 describe('findLiteralMatchesInText', () => {
+  test.each([true, false])(
+    'matches both accent spellings at their original offsets (match case %s)',
+    (caseSensitive) => {
+      expect(
+        findLiteralMatchesInText('İ: re\u00adsume\u0301! resumé? resume.', 'resume\u0301', {
+          caseSensitive,
+          wholeWord: false,
+        }),
+      ).toEqual([
+        { start: 3, end: 11, text: 're\u00adsume\u0301' },
+        { start: 13, end: 19, text: 'resumé' },
+      ]);
+    },
+  );
+
   test('returns the original span at the end of a text node', () => {
     expect(findLiteralMatchesInText('İstanbul needle', 'needle', insensitive)).toEqual([
       { start: 9, end: 15, text: 'needle' },
@@ -112,6 +127,10 @@ describe('findLiteralMatchesInText', () => {
   });
 
   test.each([
+    ['sea\u00adport port port\u00adside', 'port', [9]],
+    ['re\u00adsume resume', 're\u00adsume', [0, 8]],
+    ['İ: \u1e96 H\u0331 h\u0331', 'H\u0331', [3, 5, 8]],
+    ['\u0390 \u03aa\u0301', '\u0390', [0, 2]],
     ['Voy a casa. Los años, la mañana.', 'a', [4]],
     ['A ação, manhã.', 'a', [0]],
     ['Die Tür ist zu.', 'T', []],
