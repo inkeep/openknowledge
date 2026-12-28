@@ -49,6 +49,7 @@ function otherVisibleView(documentPath: string): HTMLElement | undefined {
 type CommentRevealInput = {
   documentPath: string;
   threadId: string;
+  revealInSource?: (editor: Editor | null) => HTMLElement | null | undefined;
   onDestinationComplete?: (target: HTMLElement) => void;
   onGiveUp?: () => void;
 } & (
@@ -85,6 +86,13 @@ export function revealComment(input: CommentRevealInput): void {
 
   const attempt = (): boolean => {
     const editor = getVisibleEditorForDoc(input.documentPath);
+    const source = input.revealInSource?.(editor);
+    if (source !== undefined) {
+      editorSeen ||= editor !== null;
+      if (!source) return false;
+      if (landedAt === null) openThread(source);
+      return true;
+    }
     if (input.quote === '') {
       const property = arePropertiesCollapsed() ? undefined : input.property;
       const host = property === undefined ? null : pageHostOf(input.documentPath);

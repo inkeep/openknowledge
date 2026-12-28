@@ -47,7 +47,8 @@ export function startSourceLanding(params: {
     point: inEditor(resolved.point),
   };
   const isJump = navigation.intent === 'jump';
-  const landingOffset = navigation.anchor.selectionInBlock === 0 ? target.blockStart : target.point;
+  const landingOffset =
+    !isJump && navigation.anchor.selectionInBlock === 0 ? target.blockStart : target.point;
   view.dispatch({ effects: EditorView.scrollIntoView(landingOffset, { y: 'start' }) });
 
   let cancelled = false;

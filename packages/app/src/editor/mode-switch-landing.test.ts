@@ -273,3 +273,19 @@ test('switching to Markdown stays on the paragraph after two lists that become o
     blockStart: source.indexOf('X'),
   });
 });
+
+test('View in source follows the selected item when someone adds text above it', () => {
+  const page = openPage('- First\n- Second');
+  const doc = page.doc();
+  const nav = buildSourceLandingNav(doc, placeOf(doc, 'Second'), page.ytext, resolver, 'jump');
+  if (!nav) throw new Error('No source destination');
+  page.ytext.insert(0, '- New\n');
+  const source = page.source();
+  const target = resolveSourceLandingTarget(nav, {
+    source,
+    pmDoc: page.doc(),
+    ydoc: page.ydoc,
+    resolver,
+  });
+  expect(target?.point).toBe(source.indexOf('Second'));
+});

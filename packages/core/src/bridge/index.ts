@@ -68,6 +68,7 @@ export {
   detectFmRegion,
   type FmEditError,
   type FmEditResult,
+  fmPathOffset,
   fmRegionSizeError,
   MAX_FM_REGION_BYTES,
   type ParsedFmRegion,

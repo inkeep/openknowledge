@@ -44,7 +44,13 @@ export function buildSourceLandingNav(
   if (!anchor) return null;
   const resolved = resolver.resolveInSource(anchor, { source: ytext.toString(), doc });
   const pin = resolved
-    ? createNavigationPin(ytext, resolved.blockStart, resolved.blockEnd)
+    ? createNavigationPin(
+        ytext,
+        intent === 'jump' && resolved.point < resolved.blockEnd
+          ? resolved.point
+          : resolved.blockStart,
+        resolved.blockEnd,
+      )
     : undefined;
   return { kind: 'selection-offset', intent, anchor, pin };
 }
@@ -95,7 +101,7 @@ interface LandingContext {
 }
 
 function resolveLandingTarget(
-  { anchor, pin }: SelectionOffsetNavigation,
+  { anchor, pin, intent }: SelectionOffsetNavigation,
   { source, pmDoc: doc, ydoc, resolver }: LandingContext,
   resolve: ModeSwitchPositionResolver['resolveInSource'],
 ): ResolvedPosition | null {
@@ -106,10 +112,11 @@ function resolveLandingTarget(
     return target ? { ...target, point: target.blockStart, confidence: 'clamped' } : null;
   }
   const block = resolver.captureFromSource(source, live);
-  return resolve(block ? { ...anchor, space: block.space, blockIndex: block.blockIndex } : anchor, {
-    source,
-    doc,
-  });
+  const current = block ? { ...anchor, space: block.space, blockIndex: block.blockIndex } : anchor;
+  const target = resolve(current, { source, doc });
+  return intent === 'jump' && target?.confidence === 'same-type-ordinal'
+    ? { ...target, point: live }
+    : target;
 }
 
 export function resolveWysiwygLandingTarget(

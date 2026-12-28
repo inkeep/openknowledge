@@ -1,7 +1,11 @@
-import { indentUnit } from '@codemirror/language';
+import { foldedRanges, indentUnit, unfoldEffect } from '@codemirror/language';
 import { openSearchPanel } from '@codemirror/search';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
-import { sourcePositionsAt, sourceSelectionPlace } from '@/components/text-source-collab';
+import {
+  sourcePositionsAt,
+  sourceSelectionPlace,
+  sourceTextOf,
+} from '@/components/text-source-collab';
 import { jsonFormattingEdits } from '@/lib/format-json';
 import type { FullPageCmCommands } from './full-page-cm-views';
 import { type HeldInput, keyboardEventFor } from './rename-focus-held-input';
@@ -44,6 +48,14 @@ function revealRange(view: EditorView, range: { from: number; to: number } | nul
   );
 }
 
+function showPosition(view: EditorView, position: number): void {
+  const effects = [EditorView.scrollIntoView(position, { y: 'center' })];
+  foldedRanges(view.state).between(position, position, (from, to) => {
+    effects.push(unfoldEffect.of({ from, to }));
+  });
+  view.dispatch({ effects });
+}
+
 function formatJson(view: EditorView): 'formatted' | 'invalid' {
   const edits = jsonFormattingEdits(view.state.doc.toString(), view.state.facet(indentUnit));
   if (edits === null) return 'invalid';
@@ -57,6 +69,8 @@ export const fullPageCmCommands: FullPageCmCommands = {
   selectionPlace: sourceSelectionPlace,
   positionsAt: sourcePositionsAt,
   revealRange,
+  sourceTextOf,
+  showPosition,
   formatJson,
   openFind: openSearchPanel,
 };

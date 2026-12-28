@@ -1,10 +1,19 @@
+import { codeFolding, foldEffect } from '@codemirror/language';
+import { EditorView } from '@codemirror/view';
 import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
+import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import type { LocalApiOutputs } from '@inkeep/openknowledge-core/local-api';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
+import { markdownSourceCollab } from '@/components/text-source-collab';
+import { registerEditor, unregisterEditor } from '@/editor/active-editor';
+import { fullPageCmCommands } from '@/editor/full-page-cm-commands';
+import { registerFullPageCmView, unregisterFullPageCmView } from '@/editor/full-page-cm-views';
+import { getSharedMarkdownManager } from '@/editor/utils/md-singleton';
 import { localApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { applyTheme, THEMES } from '../../tests/foundation/color-contrast.test-helper';
@@ -281,6 +290,154 @@ test('a click on the open thread, or on empty space in the panel, closes it, and
   if (body === null) throw new Error('the panel has no body');
   act(() => body.click());
   expect(getOpenThread()).toBeNull();
+});
+
+function openMarkdown(path: string, markdown: string) {
+  const ydoc = new Y.Doc();
+  const ytext = ydoc.getText('source');
+  ytext.insert(0, markdown);
+  const undoManager = new Y.UndoManager(ytext);
+  const source = new EditorView({
+    doc: markdown,
+    parent: document.body,
+    extensions: [
+      codeFolding(),
+      markdownSourceCollab(ytext, undoManager),
+      EditorView.theme({ '&': { height: '160px' } }),
+    ],
+  });
+  registerFullPageCmView(path, source, 'sourceEditor', fullPageCmCommands);
+  onTestFinished(() => {
+    unregisterFullPageCmView(path, source);
+    source.destroy();
+    undoManager.destroy();
+    ydoc.destroy();
+  });
+
+  const inView = (text: string) => {
+    const box = source.scrollDOM.getBoundingClientRect();
+    const pos = source.state.doc.toString().indexOf(text);
+    const rect = source.coordsAtPos(pos);
+    return (
+      source.visibleRanges.some(({ from, to }) => from <= pos && pos < to) &&
+      rect !== null &&
+      rect.top >= box.top &&
+      rect.bottom <= box.bottom
+    );
+  };
+  return { source, inView };
+}
+
+test('Markdown shows the marked occurrence after its context changes, even inside a fold, and stays put for a passage that is gone', async () => {
+  fixture.listThreads.mockResolvedValue(
+    listed([
+      thread('meeting', {
+        target: { kind: 'text', quote: 'meeting', prefix: 'Original ', suffix: ' topic' },
+      }),
+      thread('property', { target: { kind: 'property', key: 'owners', path: [29] } }),
+      thread('gone'),
+    ]),
+  );
+  const items = Array.from({ length: 40 }, (_, i) =>
+    i === 32 ? 'Updated meeting hours' : 'Regular meeting plan',
+  );
+  const list = items.map((item) => `- ${item}`).join('\n');
+  const editor = new Editor({
+    extensions: sharedExtensions,
+    content: getSharedMarkdownManager().parse(list),
+  });
+  onTestFinished(() => editor.destroy());
+  editor.state.doc.descendants((node, pos) => {
+    if (node.text === 'Updated meeting hours') {
+      const from = pos + 'Updated '.length;
+      editor
+        .chain()
+        .setTextSelection({ from, to: from + 'meeting'.length })
+        .setCommentThread('meeting')
+        .run();
+    }
+  });
+  editor.view.dom.style.visibility = 'hidden';
+  const owners = Array.from({ length: 40 }, (_, i) => `  - Owner ${i}`).join('\n');
+  const doc = `---\nowners:\n${owners}\n---\n${list}`;
+  const { source, inView } = openMarkdown(HERE.path, doc);
+  renderPanel({ editor });
+  const quote = await screen.findByRole('button', { name: '“meeting”' });
+  await userEvent.click(quote);
+  await waitFor(() => expect(inView('Updated meeting')).toBe(true));
+  await userEvent.click(card('gone'));
+  expect(getOpenThread()).toBe('gone');
+  expect(inView('Updated meeting')).toBe(true);
+  await userEvent.click(screen.getByRole('button', { name: 'owners[29]' }));
+  await waitFor(() => expect(inView('Owner 29')).toBe(true));
+  source.dispatch({
+    effects: foldEffect.of({ from: doc.indexOf('\n', doc.indexOf('- Regular')), to: doc.length }),
+  });
+  await userEvent.click(quote);
+  await waitFor(() => expect(inView('Updated meeting')).toBe(true));
+});
+
+function openHiddenPage(path: string, markdown: string): Editor {
+  const element = document.createElement('div');
+  element.style.visibility = 'hidden';
+  document.body.append(element);
+  const content = getSharedMarkdownManager().parse(markdown);
+  const editor = new Editor({ element, extensions: sharedExtensions, content });
+  registerEditor(path, editor);
+  onTestFinished(() => {
+    unregisterEditor(path, editor);
+    editor.destroy();
+    element.remove();
+  });
+  return editor;
+}
+
+async function useRealReveal() {
+  const { revealComment } =
+    await vi.importActual<typeof import('./reveal-comment')>('./reveal-comment');
+  fixture.reveal.mockImplementationOnce(revealComment);
+  onTestFinished(() => {
+    window.dispatchEvent(new Event('wheel'));
+  });
+}
+
+test('choosing a comment from another page reveals its passage once the Markdown there is ready, also with Windows line endings', async () => {
+  const text = Array.from({ length: 120 }, (_, index) => `Stop ${index}`).join('\r\n');
+  openHiddenPage(ELSEWHERE.path, text);
+  fixture.listThreads.mockResolvedValue(
+    listed([
+      thread('other', {
+        ...ELSEWHERE,
+        target: { kind: 'text', quote: 'Stop 99', prefix: null, suffix: null },
+        passage: { kind: 'current', text: 'Stop 99' },
+      }),
+    ]),
+  );
+  await useRealReveal();
+  renderPanel({ view: 'project' });
+  await userEvent.click(await screen.findByTestId('comment-thread-other'));
+  const { inView } = openMarkdown(ELSEWHERE.path, text);
+  await waitFor(() => expect(inView('Stop 99')).toBe(true));
+});
+
+test.each([
+  { name: 'a property that is gone from this page', place: HERE, head: 'owner: Al' },
+  { name: 'a property that is gone from another page', place: ELSEWHERE, head: 'owner: Al' },
+  { name: 'another page whose properties cannot be read', place: ELSEWHERE, head: 'status: [' },
+])('a comment on $name opens without moving the Markdown', async ({ place, head }) => {
+  const list = Array.from({ length: 40 }, (_, index) => `- Stop ${index}`).join('\n');
+  const editor = openHiddenPage(place.path, list);
+  const { source, inView } = openMarkdown(place.path, `---\n${head}\n---\n${list}`);
+  source.dispatch({ effects: EditorView.scrollIntoView(source.state.doc.length) });
+  await waitFor(() => expect(inView('Stop 39')).toBe(true));
+  fixture.listThreads.mockResolvedValue(
+    listed([thread('gone', { ...place, target: { kind: 'property', key: 'status', path: [] } })]),
+  );
+  await useRealReveal();
+  renderPanel({ view: 'project', editor: place === HERE ? editor : null });
+  await userEvent.click(await screen.findByTestId('comment-thread-gone'));
+  await waitFor(() => expect(getOpenThread()).toBe('gone'));
+  expect(inView('Stop 39')).toBe(true);
 });
 
 test('a comment on another page opens that page at its own passage, reports where it landed once it does, and is not offered for deletion from here', async () => {

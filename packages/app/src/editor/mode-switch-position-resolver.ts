@@ -21,6 +21,7 @@ export interface BlockAnchor {
   content?: string;
   selectionInBlock?: number;
   atTextblockEnd?: boolean;
+  textBlock?: { path: number[]; line: number };
   selectedText?: string;
 }
 
@@ -102,6 +103,24 @@ function sourcePositionFromTextOffset(
   );
   if (!segment || offset > segment.textEnd) return null;
   return segment.sourceStart + offset - segment.textStart;
+}
+
+function sourceLine(block: SourceBlock, target: NonNullable<BlockAnchor['textBlock']>): number {
+  let node = block.node;
+  const shift = block.start - (node.position?.start.line ?? 1);
+  for (const index of target.path) {
+    if (!('children' in node) || node.type === 'tableCell') break;
+    const addedParagraphs =
+      node.type === 'listItem' && node.children[0]?.type !== 'paragraph' ? 1 : 0;
+    const child = node.children[index - addedParagraphs];
+    if (!child?.position) break;
+    node = child;
+  }
+  if (!node.position) return block.start;
+  const first = node.type === 'paragraph' ? node.children[0]?.position : node.position;
+  const start = first?.start.line ?? node.position.start.line;
+  const fence = node.type === 'code' && node.data?.sourceStyle === 'fenced' ? 1 : 0;
+  return shift + Math.min(start + fence + target.line, node.position.end.line);
 }
 
 function gradeFor(
@@ -221,7 +240,20 @@ export function createApproxResolver(md: MarkdownManager): ModeSwitchPositionRes
         content: node.textContent,
       };
       anchor.selectionInBlock = textOffsetFromPmPosition(node, blockContentStart, p);
-      const { parent, parentOffset } = doc.resolve(p);
+      const at = doc.resolve(p);
+      const { parent, parentOffset } = at;
+      const path: number[] = [];
+      for (let depth = 1; depth <= at.depth; depth++) {
+        const part = at.node(depth);
+        if (part.isTextblock) {
+          const before = part.textBetween(0, p - at.start(depth), '', (leaf) =>
+            leaf.type.name === 'hardBreak' && leaf.attrs.hardBreakStyle !== 'html' ? '\n' : '',
+          );
+          anchor.textBlock = { path, line: before.split('\n').length - 1 };
+          break;
+        }
+        path.push(at.index(depth));
+      }
       anchor.atTextblockEnd =
         parent.isTextblock && parent.textContent !== '' && parentOffset === parent.content.size;
       return anchor;
@@ -283,6 +315,8 @@ export function createApproxResolver(md: MarkdownManager): ModeSwitchPositionRes
             anchor.selectionInBlock,
             anchor.atTextblockEnd === true,
           ) ?? blockStart;
+      } else if (confidence === 'same-type-ordinal' && anchor.textBlock) {
+        point = lineToOffset(offsets, sourceLine(block, anchor.textBlock), source.length);
       }
       return { blockStart, blockEnd, point, confidence };
     },

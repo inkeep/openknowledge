@@ -206,6 +206,10 @@ const sourceBinding = Facet.define<TextSourceBinding, TextSourceBinding | null>(
   combine: (bindings) => bindings[0] ?? null,
 });
 
+export function sourceTextOf(view: EditorView): SourceText | null {
+  return view.state.facet(sourceBinding)?.source ?? null;
+}
+
 export function sourceSelectionPlace(view: EditorView): SelectionPlace | null {
   const binding = view.state.facet(sourceBinding);
   if (binding === null) return null;

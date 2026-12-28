@@ -1,3 +1,4 @@
+import { fmPathOffset } from '@inkeep/openknowledge-core/bridge';
 import {
   type CommentThread,
   type CommentThreadStatus,
@@ -40,6 +41,9 @@ import {
   PanelTitle,
 } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
+import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
+import { getSharedResolver } from '@/editor/mode-switch-landing';
+import { claimScrollerForNavigation } from '@/editor/scroll-restore-coordination';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
 import { isDesktopPage, useControlPlane } from '@/lib/brain-capabilities';
@@ -205,6 +209,34 @@ type V1CommentsPanelProps = V1CommentsListScope & {
   awaitingShown?: boolean;
 };
 
+function scrollSourceComment(
+  documentPath: string | undefined,
+  thread: CommentThread,
+  editor: Editor | null,
+) {
+  const { target } = thread;
+  if (documentPath === undefined || target.kind === 'document' || target.kind === 'unknown') return;
+  const entry = getFullPageCmEntryForDoc(documentPath);
+  if (entry?.host !== 'sourceEditor') return;
+  const { view, commands } = entry;
+  const source = commands?.sourceTextOf(view);
+  if (!commands || !source || !view.dom.checkVisibility({ visibilityProperty: true })) return;
+  let pos: number | undefined;
+  if (target.kind === 'property') {
+    pos = fmPathOffset(source.text, [target.key, ...target.path]);
+    if (pos === undefined) return;
+  } else if (editor) {
+    const { doc } = editor.state;
+    const range = commentThreadLocator(thread)(doc);
+    const resolver = getSharedResolver();
+    const anchor = range && resolver.captureFromWysiwyg(doc, range.from);
+    if (anchor) pos = resolver.resolveInSource(anchor, { source: source.text, doc })?.point;
+  }
+  if (pos === undefined || !claimScrollerForNavigation(documentPath, 'comment-reveal')) return null;
+  commands.showPosition(view, source.editorPosition(pos));
+  return view.contentDOM;
+}
+
 export function V1CommentsPanel({
   docId,
   onScreen = true,
@@ -328,6 +360,8 @@ export function V1CommentsPanel({
     }: { liveEditor?: Editor | null; instant?: boolean } = {},
   ): HTMLElement | null {
     if (thread.target.kind === 'unknown') return null;
+    const source = scrollSourceComment(documentPath, thread, liveEditor);
+    if (source !== undefined) return source;
     if (thread.target.kind === 'property') {
       const row = scrollPropertyRowIntoView(thread.target, {
         instant,
@@ -548,6 +582,7 @@ export function V1CommentsPanel({
       if (thread.documentId !== docId && threadPath !== null && thread.path !== null) {
         revealComment({
           documentPath: threadPath,
+          revealInSource: (liveEditor) => scrollSourceComment(threadPath, thread, liveEditor),
           path: DocumentPathSchema.parse(thread.path),
           quote: anchorText ?? (thread.target.kind === 'text' ? (thread.target.quote ?? '') : ''),
           threadId: thread.id,

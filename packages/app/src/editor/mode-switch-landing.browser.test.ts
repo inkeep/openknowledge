@@ -4,7 +4,7 @@ import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/ope
 import { act, renderHook } from '@testing-library/react';
 import { type Editor, getSchema } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
-import { EditorState as PmEditorState } from '@tiptap/pm/state';
+import { EditorState as PmEditorState, Selection as PmSelection } from '@tiptap/pm/state';
 import type { EditorView as ProseMirrorView } from '@tiptap/pm/view';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
@@ -410,6 +410,40 @@ describe('startSourceLanding', () => {
       expect(source.state().selection.main.head).toBe(start);
     },
   );
+
+  test('View in source reaches the first words after a list of wiki links', () => {
+    const markdown = '- [[North]]\n- [[South]]\n- Next stop';
+    const { doc, ydoc, ytext } = setup(markdown);
+    registered = registerWysiwygDoc(DOC, doc);
+    let start = -1;
+    doc.descendants((node, pos) => {
+      if (node.text === 'Next stop') start = pos;
+    });
+    const navigation = present(buildSourceLandingNav(doc, start, ytext, resolver, 'jump'));
+    const source = drivenSourceView(markdown, container);
+
+    startSourceLanding({ view: source.view, documentPath: DOC, navigation, ydoc });
+
+    const caret = source.state().selection.main.head;
+    expect(source.state().doc.lineAt(caret).text).toBe('- Next stop');
+  });
+
+  test('View in source keeps the caret at the very end of a page without a last line end', () => {
+    const markdown = '# Title\n\n- First\n- Second';
+    const { doc, ydoc, ytext } = setup(markdown);
+    const end = PmSelection.atEnd(doc).from;
+    const selection = { from: end, to: end };
+    registered = { editorView: { state: { doc, selection } } } as unknown as Editor;
+    registerEditor(DOC, registered);
+    requestViewInSource({ editor: registered, documentPath: DOC, ytext });
+    const navigation = peekPendingSourceNavigation(DOC);
+    if (navigation?.kind !== 'selection-offset') throw new Error('expected a queued landing');
+    const source = drivenSourceView(markdown, container);
+
+    startSourceLanding({ view: source.view, documentPath: DOC, navigation, ydoc });
+
+    expect(source.state().selection.main.head).toBe(markdown.length);
+  });
 
   test('a plain toggle lands without flashing and without touching the selection', () => {
     const md = '# Title\n\nfirst para\n\ntarget para';

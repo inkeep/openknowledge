@@ -3,6 +3,7 @@ import {
   Document,
   isAlias,
   isMap,
+  isNode,
   isScalar,
   isSeq,
   type Node,
@@ -124,6 +125,22 @@ export function readFmKeys(ytextSnapshot: string): string[] {
   const { doc, map } = parseFencedFmRegion(fenced);
   if (map === null) return [];
   return getDocKeys(doc);
+}
+
+export function fmPathOffset(
+  ytextSnapshot: string,
+  path: ReadonlyArray<string | number>,
+): number | undefined {
+  const { fenced } = detectFmRegion(ytextSnapshot);
+  const { doc, map } = parseFencedFmRegion(fenced);
+  if (!map) return undefined;
+  let node: unknown = doc.contents;
+  for (const key of path) {
+    if (isSeq(node) && typeof key === 'number') {
+      node = node.items.filter((item) => !isScalar(item) || item.value !== null)[key];
+    } else node = pairReadAs(doc, node, String(key))?.value;
+  }
+  return isNode(node) && node.range ? fenced.indexOf('\n') + 1 + node.range[0] : undefined;
 }
 
 function isPair(item: unknown): item is Pair {
@@ -252,10 +269,9 @@ function listItemText(item: unknown): string | null | undefined {
     : undefined;
 }
 
-function pairReadAs(doc: Document, key: string): Pair | undefined {
-  const { contents } = doc;
-  if (!isMap(contents)) return undefined;
-  return contents.items.findLast(
+function pairReadAs(doc: Document, map: unknown, key: string): Pair | undefined {
+  if (!isMap(map)) return undefined;
+  return map.items.findLast(
     (pair) => isScalar(pair.key) && shownKey(pair.key, doc, new Set()) === key,
   );
 }
@@ -266,7 +282,7 @@ function setReadValue(
   value: FrontmatterValue,
 ): void {
   const [key, ...rest] = path;
-  const pair = pairReadAs(doc, String(key));
+  const pair = pairReadAs(doc, doc.contents, String(key));
   const target = pair === undefined ? ensureContents(doc) : new YAMLMap(doc.schema);
   if (pair !== undefined) target.items = [pair];
   const at = pair === undefined ? path : [pair.key, ...rest];
@@ -279,7 +295,7 @@ function changeTextList(
   change: FrontmatterListChange,
 ): 'changed' | 'unchanged' | 'not-a-list' {
   const add = change.add ?? [];
-  const node = pairReadAs(doc, key)?.value;
+  const node = pairReadAs(doc, doc.contents, key)?.value;
   if (node == null || (isScalar(node) && node.value === null)) {
     if (add.length === 0) return 'unchanged';
     setReadValue(doc, [key], add);

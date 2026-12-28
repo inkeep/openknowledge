@@ -11,6 +11,10 @@ export interface FullPageCmCommands {
     place: SelectionPlace,
   ): { readonly anchor: number; readonly head: number } | null;
   revealRange(view: EditorView, range: { from: number; to: number } | null): void;
+  sourceTextOf(
+    view: EditorView,
+  ): { readonly text: string; editorPosition(sourceIndex: number): number } | null;
+  showPosition(view: EditorView, position: number): void;
   formatJson(view: EditorView): 'formatted' | 'invalid';
   openFind(view: EditorView): void;
 }

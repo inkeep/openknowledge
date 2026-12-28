@@ -1,6 +1,10 @@
 import { splitFmBoundarySlot } from '@inkeep/openknowledge-core/bridge/doc-boundary-space';
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
-import { type MarkdownManager, splitDocumentHeadBom } from '@inkeep/openknowledge-core/markdown';
+import {
+  type MarkdownManager,
+  type MdastNode,
+  splitDocumentHeadBom,
+} from '@inkeep/openknowledge-core/markdown';
 import type { Node as PmNode } from '@tiptap/pm/model';
 
 export interface SourceBlockSpans {
@@ -9,6 +13,7 @@ export interface SourceBlockSpans {
 }
 
 export interface SourceBlock {
+  node: MdastNode;
   start: number;
   end: number;
   kind: string;
@@ -129,6 +134,7 @@ export function computeSourceBlocks(
   const bodyOffset = source.length - splitDocumentHeadBom(body).source.length;
   try {
     const blocks = md.parseToEditorMdast(body).children.map((child) => ({
+      node: child,
       start: (child.position?.start.line ?? Number.POSITIVE_INFINITY) + bodyLineOffset,
       end: (child.position?.end.line ?? Number.NEGATIVE_INFINITY) + bodyLineOffset,
       kind: canonicalBlockKind(child.type),

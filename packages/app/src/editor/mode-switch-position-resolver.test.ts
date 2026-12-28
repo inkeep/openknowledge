@@ -194,6 +194,116 @@ test.each([
   },
 );
 
+function wordLines(source: string): [string, number][] {
+  const doc = docOf(source);
+  const lines: [string, number][] = [];
+  doc.descendants((node, pos) => {
+    if (!node.isText) return;
+    for (const word of node.text?.matchAll(/[a-z]+/gi) ?? []) {
+      const anchor = present(resolver.captureFromWysiwyg(doc, pos + word.index));
+      const { point } = present(resolver.resolveInSource(anchor, { source, doc }));
+      lines.push([word[0], source.slice(0, point).split('\n').length]);
+    }
+  });
+  return lines;
+}
+
+test.each([
+  {
+    name: 'a break written as <br> inside a line',
+    item: 'first<br />target\n  next',
+    lines: { first: 2, target: 2, next: 3 },
+  },
+  {
+    name: 'a break written as <br> at the end of a line',
+    item: 'first<br>\n  next',
+    lines: { first: 2, next: 3 },
+  },
+  {
+    name: 'a break written with a backslash or with spaces',
+    item: 'first\\\n  next  \n  last',
+    lines: { first: 2, next: 3, last: 4 },
+  },
+  {
+    name: 'an item that starts with code',
+    item: '```\n  code\n  more\n  ```\n\n  after',
+    lines: { code: 3, more: 4, after: 7 },
+  },
+  {
+    name: 'an item that starts with another list',
+    item: '- deep\n  - deeper\n\n  after',
+    lines: { deep: 2, deeper: 3, after: 5 },
+  },
+])('beside a wiki link, $name keeps each word on its line', ({ item, lines }) => {
+  expect(Object.fromEntries(wordLines(`- [[North]]\n- ${item}`))).toEqual(lines);
+});
+
+test('each word leads to its own Markdown line across items, cells and paragraphs', () => {
+  const source = [
+    '# Notes',
+    '',
+    '- [[Weather]] and $x$',
+    '- Repeat',
+    '  - Repeat',
+    '    wrapped\\_text',
+    '',
+    '| Day | Notes |',
+    '| --- | --- |',
+    '| [[Monday]] | $y$ |',
+    '| Tuesday | Repeat <Badge>ready</Badge> |',
+    '',
+    '> Start',
+    '>',
+    '> Repeat',
+    '> wrapped',
+    '',
+    '> [!NOTE]',
+    '> Hidden %%draft%% [[Other]]',
+    '>',
+    '> Repeat',
+    '',
+    '<Card>',
+    '',
+    'First <!-- aside -->',
+    '',
+    'Repeat',
+    '',
+    '</Card>',
+    '',
+    '- [[Example]]',
+    '  ```',
+    '  code',
+    '  Repeat',
+    '  ```',
+  ].join('\n');
+  expect(wordLines(source)).toEqual([
+    ['Notes', 1],
+    ['and', 3],
+    ['Repeat', 4],
+    ['Repeat', 5],
+    ['wrapped', 6],
+    ['text', 6],
+    ['Day', 8],
+    ['Notes', 8],
+    ['Tuesday', 11],
+    ['Repeat', 11],
+    ['Badge', 11],
+    ['ready', 11],
+    ['Badge', 11],
+    ['Start', 13],
+    ['Repeat', 15],
+    ['wrapped', 16],
+    ['Hidden', 19],
+    ['draft', 19],
+    ['Repeat', 21],
+    ['First', 25],
+    ['aside', 25],
+    ['Repeat', 27],
+    ['code', 33],
+    ['Repeat', 34],
+  ]);
+});
+
 test('one switch reads the page once, and a page that changed is read again', () => {
   let parses = 0;
   const counting = Object.create(md) as MarkdownManager;
