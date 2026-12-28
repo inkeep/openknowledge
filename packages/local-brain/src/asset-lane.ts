@@ -349,6 +349,7 @@ export async function scanStorableDiskAssets(
     root,
     filter,
     (relPath, skillFile) => !skillFile && lexicalDocClass(relPath) !== undefined,
+    'first-import',
   );
   const storable = new Map<string, DiskAsset>();
   const candidates = [...found.values()];
@@ -378,15 +379,49 @@ export async function scanStorableDiskAssets(
   return storable;
 }
 
-async function scanDiskAssets(
+type InventoryStat =
+  | DiskAsset
+  | { relPath: string; missing: true }
+  | { relPath: string; error: string };
+
+async function inventoryStat(root: string, relPath: string): Promise<InventoryStat> {
+  try {
+    const stat = await lstat(join(root, relPath), { bigint: true });
+    return stat.isFile() ? diskAssetOf(relPath, stat) : { relPath, missing: true };
+  } catch (error) {
+    return boundedErrnoCode(error) === 'ENOENT'
+      ? { relPath, missing: true }
+      : { relPath, error: errorCode(error) };
+  }
+}
+
+const INVENTORY_BATCH = 4;
+
+export async function scanDiskAssets(
   root: string,
   liveFilter: LocalAssetLaneOptions['filter'],
   skip: (relPath: string, skillFile: boolean) => boolean,
-  documented: (relPath: string) => boolean = () => false,
+  scan: 'first-import' | { documented: (relPath: string) => boolean },
 ): Promise<Inventory> {
   const filter = liveFilter.createWalkSnapshot?.() ?? liveFilter;
   const found = new Map<string, DiskAsset>();
   const unread = new Map<string, string>();
+  const batch: Promise<InventoryStat>[] = [];
+  function record(result: InventoryStat) {
+    if ('missing' in result) return;
+    if ('error' in result) unread.set(result.relPath, result.error);
+    else found.set(result.relPath, result);
+  }
+  async function drain() {
+    const results = await Promise.all(batch);
+    batch.length = 0;
+    let recheckAfterMissing = false;
+    for (const result of results) {
+      if (recheckAfterMissing) record(await inventoryStat(root, result.relPath));
+      else if ('missing' in result) recheckAfterMissing = true;
+      else record(result);
+    }
+  }
   const pending = [''];
   for (let parent = pending.pop(); parent !== undefined; parent = pending.pop()) {
     let entries: Dirent[];
@@ -396,31 +431,37 @@ async function scanDiskAssets(
       if (boundedErrnoCode(error) !== 'ENOENT') unread.set(parent, errorCode(error));
       continue;
     }
-    for (const entry of entries) {
-      const relPath = parent ? `${parent}/${entry.name}` : entry.name;
-      if (entry.isFile() && documented(relPath)) continue;
-      const skillFile = entry.isFile() && (await filter.isSkillFolderFileAsync(relPath));
-      if (entry.isSymbolicLink() || isReservedBrainStatePath(relPath)) continue;
-      if (entry.isDirectory()) {
-        if (!filter.isDirExcluded(relPath)) pending.push(relPath);
-        continue;
+    let admitted = 0;
+    try {
+      for (const entry of entries) {
+        const relPath = parent ? `${parent}/${entry.name}` : entry.name;
+        if (entry.isFile() && scan !== 'first-import' && scan.documented(relPath)) continue;
+        const skillFile = entry.isFile() && (await filter.isSkillFolderFileAsync(relPath));
+        if (entry.isSymbolicLink() || isReservedBrainStatePath(relPath)) continue;
+        if (entry.isDirectory()) {
+          if (!filter.isDirExcluded(relPath)) pending.push(relPath);
+          continue;
+        }
+        if (!entry.isFile()) continue;
+        if (skip(relPath, skillFile)) continue;
+        const readHead = secretFileHeadAt(root, relPath);
+        if (!skillFile && !isRoutablePath(relPath, readHead)) continue;
+        const admission: Parameters<typeof fileRefusal>[0] = {
+          isPathIgnored: (path, opts) => filter.isPathIgnored(path, opts),
+          isDirExcluded: (path, opts) => filter.isDirExcluded(path, opts),
+          isSkillFolderFile: () => skillFile,
+        };
+        if (fileRefusal(admission, root, relPath, undefined, readHead) !== undefined) continue;
+        admitted++;
+        if (scan === 'first-import' || admitted < INVENTORY_BATCH) {
+          record(await inventoryStat(root, relPath));
+          continue;
+        }
+        batch.push(inventoryStat(root, relPath));
+        if (batch.length === INVENTORY_BATCH) await drain();
       }
-      if (!entry.isFile()) continue;
-      if (skip(relPath, skillFile)) continue;
-      const readHead = secretFileHeadAt(root, relPath);
-      if (!skillFile && !isRoutablePath(relPath, readHead)) continue;
-      const admission: Parameters<typeof fileRefusal>[0] = {
-        isPathIgnored: (path, opts) => filter.isPathIgnored(path, opts),
-        isDirExcluded: (path, opts) => filter.isDirExcluded(path, opts),
-        isSkillFolderFile: () => skillFile,
-      };
-      if (fileRefusal(admission, root, relPath, undefined, readHead) !== undefined) continue;
-      try {
-        const stat = await lstat(join(root, relPath), { bigint: true });
-        if (stat.isFile()) found.set(relPath, diskAssetOf(relPath, stat));
-      } catch (error) {
-        if (boundedErrnoCode(error) !== 'ENOENT') unread.set(relPath, errorCode(error));
-      }
+    } finally {
+      if (batch.length) await drain();
     }
   }
   return { found, unread };
@@ -499,12 +540,9 @@ export class LocalAssetLane {
     this.#hashedThisPass = false;
     this.#deferred = false;
     const mappedDocuments = await this.#mappedDocuments(binding.workspaceId);
-    const inventory = await scanDiskAssets(
-      this.#options.root,
-      this.#options.filter,
-      skip,
-      (relPath) => mappedDocuments.has(relPath) || this.#documented(relPath),
-    );
+    const inventory = await scanDiskAssets(this.#options.root, this.#options.filter, skip, {
+      documented: (relPath) => mappedDocuments.has(relPath) || this.#documented(relPath),
+    });
     for (const [relPath, code] of inventory.unread)
       this.#report(relPath === '' ? 'asset-root-unread' : 'asset-folder-unread', relPath, code);
     const disk = inventory.found;
