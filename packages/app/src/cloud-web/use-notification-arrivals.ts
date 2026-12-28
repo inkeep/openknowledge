@@ -1,5 +1,8 @@
 import { partialMatchKey, type QueryKey, useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef } from 'react';
+import { getOpenThread, getThreadCardFocusRequest } from '@/comments/thread-bus';
+import { canTakeFocus } from '@/components/editor-destination-focus';
+import { getBrowserBrainId } from '@/lib/brain-capabilities';
 import { queryClient, refreshReads } from '@/lib/data/query-client';
 import { readAgain } from '@/lib/data/read-again';
 import { workspacePeopleReads, workspaceReads } from '@/lib/data/settings-keys';
@@ -90,12 +93,26 @@ async function sharedFilesForArrival(
   return cachedSharedFiles(accountId);
 }
 
-function ownAgentReplyIn(accountId: string, brainId: string): QuietNotification {
+function quietNotifications(
+  accountId: string,
+  listedBrainId: string | undefined,
+): QuietNotification {
+  const threadId = getOpenThread();
+  const card =
+    threadId === null || threadId === getThreadCardFocusRequest({ includeExpired: true })
+      ? null
+      : document.querySelector<HTMLElement>('[data-comment-thread-card][data-selected="true"]');
+  const threadBrainId =
+    card !== null && !document.hidden && canTakeFocus(card) ? getBrowserBrainId() : null;
   return (item) =>
-    item.eventName === 'comment_reply' &&
-    item.brainId === brainId &&
-    item.actor !== null &&
-    item.createdBy?.id === accountId;
+    (threadBrainId !== null &&
+      item.brainId === threadBrainId &&
+      item.subject.kind === 'comment_thread' &&
+      item.subject.threadId === threadId) ||
+    (item.eventName === 'comment_reply' &&
+      item.brainId === listedBrainId &&
+      item.actor !== null &&
+      item.createdBy?.id === accountId);
 }
 
 export function useNotificationArrivals({
@@ -113,13 +130,13 @@ export function useNotificationArrivals({
   const handledAt = useRef(feed.dataUpdatedAt);
   const lifetime = useRef<{ live: boolean } | null>(null);
   const arrive = useEffectEvent((read: ShellArrivalsRead, arrival: NotificationArrival) => {
-    const openBrainId = arrival.brains?.find((brain) =>
+    const listedBrainId = arrival.brains?.find((brain) =>
       matchesShellBrain(brain, openBrain),
     )?.brainId;
     const arrived =
-      openBrainId === undefined
+      openBrain === null
         ? arrival
-        : arrivedEntries(read, workspaceId, ownAgentReplyIn(accountId, openBrainId));
+        : arrivedEntries(read, workspaceId, quietNotifications(accountId, listedBrainId));
     if (arrived.entries.length > 0) onArrival({ ...arrival, ...arrived });
   });
 

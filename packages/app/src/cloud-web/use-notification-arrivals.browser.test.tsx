@@ -2,6 +2,15 @@ import { QueryClientProvider, QueryObserver, useQuery } from '@tanstack/react-qu
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { CommentOutboxProvider } from '@/comments/CommentOutboxStatus';
+import { documentThread } from '@/comments/cached-comments.test-helper';
+import {
+  cancelThreadCardFocus,
+  emitOpenThread,
+  requestThreadCardFocus,
+} from '@/comments/thread-bus';
+import { V1ThreadCard } from '@/comments/V1ThreadCard';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { notificationSummary } from '@/notifications/notification-copy';
@@ -14,6 +23,7 @@ import {
   threadIdFor,
 } from '@/notifications/notifications-api.test-helper';
 import type { NotificationItem } from '@/notifications/notifications-client';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { readShellQuery, readSignedInAccount, shellQueries } from './shell-data';
 import type { ShellBrainIdentity } from './shell-lists';
 import { type NotificationArrival, useNotificationArrivals } from './use-notification-arrivals';
@@ -287,6 +297,99 @@ test('items fold by subject with a mention winning, and replies from several peo
     { sentence: 'Alex mentioned you in Roadmap', count: 1 },
     { sentence: 'Kim and Alex replied in Roadmap', count: 2 },
   ]);
+});
+
+function showThread(id: string) {
+  setBrowserBrainId(ROADMAP.brainId);
+  emitOpenThread(id);
+  onTestFinished(() => {
+    emitOpenThread(null);
+    setBrowserBrainId(null);
+  });
+  return renderWithI18n(
+    <CommentOutboxProvider>
+      <V1ThreadCard
+        thread={documentThread('plan', id, 'Ready to publish?')}
+        anchorState="attached"
+        anchorText={null}
+        principalId={KIM_ID}
+        active
+        focused={false}
+        cardRef={() => {}}
+        onDeleteMessage={async () => ({ kind: 'applied' })}
+        onDeleteThread={async () => ({ kind: 'applied' })}
+        onStatus={async () => ({ kind: 'applied' })}
+      />
+    </CommentOutboxProvider>,
+  );
+}
+
+test('replies in the open thread refresh the bell without a toast, and other threads still arrive', async () => {
+  const watched = await watchWorkspace({ openBrain: { alias: ROADMAP.alias } });
+  const subject = { kind: 'comment_thread', id: threadIdFor('open') } as const;
+  showThread(subject.id);
+  const badge = watched.queries.unreadCount(null);
+  await readShellQuery(badge);
+
+  await watched.poll(notification({ id: 'reply', ...IN_ROADMAP, subject }));
+  await watched.rendered();
+  await brainReadsSettle();
+  expect(watched.arrivals).toEqual([]);
+  expect(queryClient.getQueryState(badge.queryKey)?.isInvalidated).toBe(true);
+
+  await watched.poll(mention('here', { subject }), mention('elsewhere'));
+  await waitFor(() => expect(watched.arrivals).toHaveLength(1));
+  expect(watched.arrivals[0]).toMatchObject({
+    count: 1,
+    entries: [{ subject: { id: threadIdFor('thread-elsewhere') } }],
+  });
+});
+
+test('only a displayed thread stays quiet when the brain list fails or the panel closes', async () => {
+  const watched = await watchWorkspace({ openBrain: { alias: ROADMAP.alias } });
+  const subject = { kind: 'comment_thread', id: threadIdFor('discussion') } as const;
+  const card = showThread(subject.id);
+  watched.settings.failNext('brains.list', { status: 403 });
+
+  await watched.poll(
+    mention('here', { subject }),
+    mention('away', { subject, brainId: LAUNCH.brainId }),
+  );
+  await waitFor(() => expect(watched.arrivals).toHaveLength(1));
+  expect(watched.arrivals[0]).toMatchObject({
+    brains: null,
+    count: 1,
+    entries: [{ brainId: LAUNCH.brainId }],
+  });
+
+  requestThreadCardFocus(subject.id);
+  await watched.poll(mention('waiting-for-display', { subject }));
+  await waitFor(() => expect(watched.arrivals).toHaveLength(2));
+  cancelThreadCardFocus(subject.id);
+
+  card.container.inert = true;
+  await watched.poll(mention('collapsed', { subject }));
+  await waitFor(() => expect(watched.arrivals).toHaveLength(3));
+  card.unmount();
+  await watched.poll(mention('left-page', { subject }));
+  await waitFor(() => expect(watched.arrivals).toHaveLength(4));
+});
+
+test('only the thread still open when the brain list arrives is quiet', async () => {
+  const watched = await watchWorkspace({ openBrain: { brainId: ROADMAP.brainId } });
+  const first = { kind: 'comment_thread', id: threadIdFor('first') } as const;
+  const second = { kind: 'comment_thread', id: threadIdFor('second') } as const;
+  const card = showThread(first.id);
+  const held = watched.settings.hold('brains.list');
+  await watched.poll(mention('first', { subject: first }), mention('second', { subject: second }));
+  await held.reached;
+  emitOpenThread(null);
+  card.unmount();
+  showThread(second.id);
+  held.release();
+
+  await waitFor(() => expect(watched.arrivals).toHaveLength(1));
+  expect(watched.arrivals[0]).toMatchObject({ count: 1, entries: [{ subject: first }] });
 });
 
 test("the person's own agent replying in the brain they have open does not arrive", async () => {
