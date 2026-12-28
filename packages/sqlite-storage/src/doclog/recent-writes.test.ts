@@ -287,6 +287,34 @@ test('a batch of writes from one session counts from its newest write', async ()
   expect(await recentlyWritten('conn-3', T0)).toEqual(['plan.md']);
 });
 
+test('each staged edit of an open page contributes one summary even when the words repeat', async ({
+  onTestFinished,
+}) => {
+  const name = storedDocumentPath('plan.md');
+  const { id } = await created(name);
+  const document = new Y.Doc();
+  onTestFinished(() => document.destroy());
+  const run = persistence.commitStagedWrites;
+  if (!run) throw new Error('persistence cannot commit staged writes');
+  const attribution = connection('conn-1');
+  const flash = { agentId: attribution.actor, principalId: 'principal-alice' };
+  for (const text of ['Monday', 'Tuesday']) {
+    await run({
+      writes: [{ documentName: name, update: nextUpdate(name, text), flash }],
+      attribution,
+      command: `echo ${text} >> plan.md`,
+      residentDocument: async () => document,
+    });
+  }
+
+  const { rows } = await db.query('SELECT summary FROM doc_updates WHERE doc_id = ? ORDER BY seq', [
+    id,
+  ]);
+  expect.soft(rows.map((row) => row.summary)).toEqual(['Edit file', null, 'Edit file', null]);
+  const { entries } = await storage.historyStore.listHistory({ doc: name, offset: 0, limit: 10 });
+  expect(entries.map((entry) => entry.summaries)).toEqual([['Edit file', 'Edit file']]);
+});
+
 test.each([false, true])(
   'staged exec commits wait for resident collaboration (late resident: %s)',
   async (lateResident) => {

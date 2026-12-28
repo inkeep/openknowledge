@@ -1029,7 +1029,11 @@ export function createSqlitePersistence(
           if (seq !== undefined) settlement?.represented(resident, lineage, seq);
           if (derived !== null) {
             const result = await write.appender.append(
-              { ...input, bytes: derived, metadata: { ...input.metadata, timestamp: Date.now() } },
+              {
+                ...input,
+                bytes: derived,
+                metadata: { ...input.metadata, timestamp: Date.now(), summary: undefined },
+              },
               'fail-fast',
             );
             if (result.lastSeq !== null) settlement?.appended(lineage, result.lastSeq, resident);
