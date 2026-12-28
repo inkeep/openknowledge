@@ -86,14 +86,21 @@ test('a folder refused while the brain opens says that it was not made', async (
     .toContain("This change wasn't made. You can edit once this brain has opened.");
 });
 
-test('Duplicate shows a placeholder beside the source before the server answers, then opens the copy the server named', async () => {
+test('Duplicate shows a placeholder beside the source before the server answers, a click on it opens nothing, then the copy the server named opens', async ({
+  signal,
+}) => {
   const copying = held();
   const { files, holdListings } = await openFilesWindow({
     changes: { duplicate: copying.answer },
   });
+  await row('source.md').dblClick();
+  await expect.element(tab('source.md')).toBeVisible();
 
   await chooseFromRowMenu('source.md', 'Duplicate');
   await expect.element(row('source.md (duplicating…)')).toBeVisible();
+  await row('source.md (duplicating…)').click();
+  await framesPassed(signal);
+  expect(shownAddress()).toBe('source.md');
   await addFromOutside(files, 'arrived.md');
   await expect.element(row('source.md (duplicating…)')).toBeVisible();
   expect(row('source copy.md').elements()).toHaveLength(0);

@@ -543,6 +543,13 @@ test('a new page opens empty in the editor before the server answers, its keyed 
   await userEvent.keyboard('Written while the create is out');
   await expect.poll(() => editorsOf('notes/Ideas.md')).toEqual(['Written while the create is out']);
 
+  await tab('Close notes/Ideas.md').click();
+  await expect.element(tab('notes/Ideas.md')).not.toBeInTheDocument();
+  await row('Ideas.md').click();
+  await expect
+    .element(page.getByText('Written while the create is out', { exact: true }))
+    .toBeVisible();
+
   creating.release();
 
   await expect.element(creatingIdeas()).not.toBeInTheDocument();

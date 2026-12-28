@@ -146,6 +146,7 @@ import {
 import {
   type HeldTreeCreate,
   holdPendingTreeCreate,
+  isPageAwaitingCreate,
   onPendingCreatesNeedFolderReread,
   treePathsAwaitingCreate,
   usePendingTreeCreates,
@@ -893,6 +894,7 @@ interface FileTreeMenuProps {
   onDuplicate: (targets: FileTreeTarget[]) => void;
   onDelete: (targets: FileTreeTarget[]) => void;
   onRemoveUpload: (relPath: string) => void;
+  onOpenWaitingPage: (documentPath: string) => void;
   onExpandSubtree: (treePath: string) => void;
   onCollapseSubtree: (treePath: string) => void;
   folderTreePaths: readonly string[];
@@ -966,6 +968,7 @@ function FileTreeMenu({
   onDuplicate,
   onDelete,
   onRemoveUpload,
+  onOpenWaitingPage,
   onExpandSubtree,
   onCollapseSubtree,
   folderTreePaths,
@@ -1154,7 +1157,8 @@ function FileTreeMenu({
           cloudWeb && daemonUpload === undefined && !link?.unsupported
             ? () => {
                 close();
-                openHashHrefInNewTab(hashForTreeTarget(target));
+                if (isPageAwaitingCreate(target.treePath)) onOpenWaitingPage(target.treePath);
+                else openHashHrefInNewTab(hashForTreeTarget(target));
               }
             : undefined
         }
@@ -1444,7 +1448,13 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   }
   function navigateWithPulse(
     target:
-      | { kind: 'doc'; documentPath: string; size?: number; itemId?: string }
+      | {
+          kind: 'doc';
+          documentPath: string;
+          size?: number;
+          itemId?: string;
+          disposition?: OpenTargetOptions['disposition'];
+        }
       | { kind: 'folder'; folderPath: string }
       | { kind: 'asset'; assetPath: string; entries?: readonly FileEntry[] },
     openingRow?: HTMLElement,
@@ -1455,14 +1465,16 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       const itemId =
         target.itemId ??
         targetIdentity({ kind: 'file', path: target.documentPath }, documentsRef.current).id;
+      const disposition = target.disposition ?? previewDisposition;
       openTarget(resolved, {
         ...previewOpenOptions,
+        disposition,
         itemId,
         ...(openingRow !== undefined && openingRow === deepActiveElement()
           ? { fileTreeRow: openingRow }
           : {}),
       });
-      pushHashWithoutNavigation(hashFromDocOrArtifactName(target.documentPath), previewDisposition);
+      pushHashWithoutNavigation(hashFromDocOrArtifactName(target.documentPath), disposition);
       if (resolved.kind === 'doc') editorPath = resolved.documentPath;
     } else if (target.kind === 'folder') {
       const folderPath = folderPageThroughLinks(target.folderPath, documentsRef.current);
@@ -1500,7 +1512,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     entries: readonly FileEntry[] = documents,
     openingRow?: HTMLElement,
   ): 'doc' | 'non-doc' | 'none' {
-    if (isPendingCreatePath(treePath)) return 'none';
+    if (isPendingCreatePath(treePath) && !isPageAwaitingCreate(treePath)) return 'none';
     if (localOnlyPathsRef.current.has(treePath)) {
       if (!treePath.endsWith('/')) void openLocalOnlyFile(treePath);
       return 'non-doc';
@@ -5706,6 +5718,9 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
                 }
                 onDelete={requestDelete}
                 onRemoveUpload={(relPath) => uploadRemoval.ask(relPath, null)}
+                onOpenWaitingPage={(documentPath) =>
+                  navigateWithPulse({ kind: 'doc', documentPath, disposition: 'permanent' })
+                }
                 onExpandSubtree={expandSubtree}
                 onCollapseSubtree={collapseSubtree}
                 folderTreePaths={folderTreePaths}

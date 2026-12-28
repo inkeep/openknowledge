@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { docTabId } from '@/editor/editor-tabs';
+import { currentRoute } from '@/lib/app-route';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { toast } from '@/lib/toast';
@@ -11,11 +12,13 @@ import { exactTextContent } from '@/test-utils/exact-text.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { BROKEN_LINK_DECORATION_ICON_ID, LINK_DECORATION_ICON_ID } from './file-tree-icon-sprite';
 import { fixtureId, parseNamespaceRequest } from './file-tree-namespace.test-helper';
+import { holdPendingTreeCreate } from './file-tree-pending-creates';
 
 const rig = vi.hoisted(() => ({
   openTarget: vi.fn((_target: unknown) => {}),
   addPage: vi.fn((_documentPath: string) => {}),
   closeRemovedTabs: vi.fn(async (_removal: unknown) => {}),
+  revealSelectedFile: vi.fn((_editorPath?: string | null) => {}),
 }));
 
 vi.mock('@/editor/DocumentContext', () => ({
@@ -42,7 +45,7 @@ vi.mock('@/components/PageListContext', async () => {
   return { usePageList: () => pageListDouble({ addPage: rig.addPage }) };
 });
 vi.mock('./FileSidebarProvider', () => ({
-  useFileSidebar: () => ({ notifySidebarFileSelected: () => {} }),
+  useFileSidebar: () => ({ notifySidebarFileSelected: rig.revealSelectedFile }),
 }));
 vi.mock('./handoff/useInstalledAgents', () => ({ useInstalledAgents: () => ({ states: {} }) }));
 vi.mock('./handoff/useHandoffDispatch', () => ({
@@ -238,6 +241,7 @@ describe('the file tree on a brain with links', () => {
     window.location.hash = '';
     rig.openTarget.mockClear();
     rig.addPage.mockClear();
+    rig.revealSelectedFile.mockClear();
     vi.stubGlobal('fetch', vi.fn(serve));
   });
 
@@ -328,7 +332,7 @@ describe('the file tree on a brain with links', () => {
     expect(shown()).toBe(clicks);
   });
 
-  test('Cloud web opens a link it can open in a new tab, at its own address, and offers no new tab for a link this version cannot open', async () => {
+  test('Cloud web opens supported links in a browser tab and pages still being created in the current window', async () => {
     const { setBrowserBrainId, getCloudBrain, getControlPlane } = await import(
       '@/lib/brain-capabilities'
     );
@@ -344,6 +348,8 @@ describe('the file tree on a brain with links', () => {
     expect(getCloudBrain()).toBeNull();
     const openWindow = vi.spyOn(window, 'open').mockReturnValue(null);
     onTestFinished(() => openWindow.mockRestore());
+    const draft = holdPendingTreeCreate('file', 'draft.md', { awaitingCreate: true });
+    onTestFinished(draft.release);
     renderWithPersonalSettings(<SizedTree />);
 
     for (const path of ['guide.md', 'plan']) {
@@ -357,6 +363,16 @@ describe('the file tree on a brain with links', () => {
     expect(await screen.findByRole('menuitem', { name: 'Copy link' })).toBeVisible();
     await userEvent.click(screen.getByRole('menuitem', { name: 'Open in new tab' }));
 
+    await userEvent.click(await settledRow('draft.md'), { button: 'right' });
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in new tab' }));
+    expect(currentRoute()).toBe('#/draft.md');
+    expect(rig.openTarget.mock.calls).toEqual([
+      [
+        expect.objectContaining({ kind: 'doc', documentPath: 'draft.md' }),
+        expect.objectContaining({ disposition: 'permanent' }),
+      ],
+    ]);
+    expect(rig.revealSelectedFile.mock.calls).toEqual([['draft.md']]);
     expect(openWindow.mock.calls.map(([address]) => address)).toEqual([
       expect.stringMatching(/\/CLAUDE\.md$/),
     ]);
