@@ -8,6 +8,7 @@ import {
 } from '@/components/text-source-collab';
 import { jsonFormattingEdits } from '@/lib/format-json';
 import type { FullPageCmCommands } from './full-page-cm-views';
+import { markSearchHit } from './plugins/landing-flash-source';
 import { type HeldInput, keyboardEventFor } from './rename-focus-held-input';
 
 function replayHeldInput(view: EditorView, input: readonly HeldInput[]): void {
@@ -68,6 +69,7 @@ export const fullPageCmCommands: FullPageCmCommands = {
   replayHeldInput,
   selectionPlace: sourceSelectionPlace,
   positionsAt: sourcePositionsAt,
+  markSearchHit,
   revealRange,
   sourceTextOf,
   showPosition,

@@ -20,6 +20,7 @@ import {
   buildSeededPatternDProvider,
   fakeClipboard,
 } from '@/editor/pattern-d-provider.test-helper';
+import { revealSearchHit } from '@/editor/reveal-search-hit';
 import { __resetScrollRestoreCoordination } from '@/editor/scroll-restore-coordination';
 import { buildPatternDConstructorOptions } from '@/editor/TiptapEditor';
 import { TableCellHandles } from '@/editor/table-controls/TableCellHandles';
@@ -201,6 +202,38 @@ test('Match case and Whole word narrow what Find counts', async () => {
   await expect.element(bar).toMatchTextContent(/1 \/ 2/);
   await bar.getByRole('button', { name: 'Whole word' }).click();
   await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+});
+
+test('Find that is open keeps its words, its count and its marks while a search result shows its place on the page', async () => {
+  window.location.hash = `#/${DOC_NAME}`;
+  onTestFinished(() => {
+    window.location.hash = '';
+  });
+  const beds = 'The path runs between the flower beds.\n\n'.repeat(40);
+  const { bar, query, paragraph } = await openPage(
+    `Start here.\n\nAn apple by the gate.\n\n${beds}The pear is ripe.\n\n${beds}An apple by the lake.`,
+  );
+  const lit = () =>
+    [...document.querySelectorAll('.ok-find-match')].map(({ textContent }) => textContent);
+  await userEvent.click(page.getByText('Start here.'));
+  await userEvent.keyboard(FIND);
+  await query.fill('apple');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+
+  revealSearchHit(DOC_NAME, 'pear', 'The pear is ripe.');
+  await expect.poll(lit).toEqual(['apple', 'pear', 'apple']);
+  await expect.element(paragraph('The pear is ripe.')).toBeInViewport();
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+
+  fireEvent.click(bar.getByRole('button', { name: 'Next match' }).element());
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  await expect.element(paragraph('An apple by the lake.')).toBeInViewport();
+  expect(lit()).toEqual(['apple', 'pear', 'apple']);
+
+  await userEvent.keyboard('{Shift}');
+  await expect.poll(lit).toEqual(['apple', 'apple']);
+  await expect.element(query).toHaveValue('apple');
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
 });
 
 test('stepping through matches keeps the selection toolbar away, and selecting the same words by hand brings it', async () => {

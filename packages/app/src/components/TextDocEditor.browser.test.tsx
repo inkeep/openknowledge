@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import { publishAskComposerHeight } from '@/editor/ask-composer-inset';
 import { FULL_PAGE_CM_HOST_SELECTORS } from '@/editor/document-scrollports';
 import { getFullPageCmEntryForDoc, getMarkdownSourceViewForDoc } from '@/editor/full-page-cm-views';
+import { revealSearchHit } from '@/editor/reveal-search-hit';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { TextDocEditor } from './TextDocEditor';
 
@@ -73,6 +74,27 @@ describe('TextDocEditor host contract', () => {
     expect(lastLine?.bottom).toBeLessThanOrEqual(
       container.getBoundingClientRect().bottom - askBoxHeight,
     );
+  });
+
+  test('a search result marks its words where they run over a line break, with the cursor behind them', async () => {
+    window.location.hash = `#/${DOC_NAME}`;
+    onTestFinished(() => {
+      window.location.hash = '';
+    });
+    const { container } = mountTextDocEditor();
+    const view = getFullPageCmEntryForDoc(DOC_NAME)?.view;
+    if (view === undefined) throw new Error('the text editor did not mount');
+    view.dispatch({ changes: { from: 0, insert: 'Read the water\nlevel at noon.\n' } });
+
+    revealSearchHit(DOC_NAME, 'water level', 'Read the water level at noon.');
+
+    await expect
+      .poll(() =>
+        [...container.querySelectorAll('.cm-searchMatch-selected')].map((mark) => mark.textContent),
+      )
+      .toEqual(['water', 'level']);
+    const { head } = view.state.selection.main;
+    expect(view.state.sliceDoc(0, head)).toBe('Read the water\nlevel');
   });
 
   test('registers its CodeMirror under the text document host until unmount', () => {

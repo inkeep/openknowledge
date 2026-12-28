@@ -341,7 +341,7 @@ function scrollActiveFindMatchIntoView(editor: Editor | null): void {
     if (!view) return;
 
     const activeMatch = view.dom.querySelector(
-      '.ok-find-match-active, .ok-find-atom-match-active, .ok-find-prop-match-active [data-find-prop]',
+      '.ok-find-match-active:not([data-search-hit]), .ok-find-atom-match-active, .ok-find-prop-match-active [data-find-prop]',
     );
     if (activeMatch instanceof HTMLElement) {
       activeMatch.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' });

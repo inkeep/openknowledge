@@ -44,13 +44,17 @@ export function startHeadingLanding(
   target: HTMLElement,
   container: HTMLElement | null,
   contentColumn: HTMLElement,
-  seam: Extract<NavigationSeam, 'outline' | 'deep-link'>,
+  seam: Extract<NavigationSeam, 'outline' | 'deep-link' | 'find-match'>,
 ): { accepted: boolean; landing: LandingHandle | null } {
+  const center = seam === 'find-match';
   let landing: LandingHandle | null = null;
   const accepted = runScrollNavigation(documentPath, seam, () => {
     if (!container) {
       revealEditorTarget(target, contentColumn);
-      target.scrollIntoView({ behavior: smoothScrollBehavior(), block: 'start' });
+      target.scrollIntoView({
+        behavior: smoothScrollBehavior(),
+        block: center ? 'center' : 'start',
+      });
       return;
     }
     const promotedImages = new Map<HTMLImageElement, () => void>();
@@ -86,7 +90,7 @@ export function startHeadingLanding(
           height: rect.height,
         };
       },
-      placement: 'top',
+      placement: center ? 'center' : 'top',
       intent: 'toggle',
       grade: 'exact',
       landedMode: 'wysiwyg',

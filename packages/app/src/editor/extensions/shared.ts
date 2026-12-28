@@ -13,6 +13,7 @@ import { GfmAutolink } from '../gfm-autolink-plugin';
 import { uploadTransferBreadcrumbs } from '../image-upload/upload-breadcrumbs.ts';
 import { InlineLinkInputRule } from '../inline-link-input-rule';
 import { MathInputRule } from '../math-input-rule';
+import { SearchHitMark } from '../plugins/search-hit-mark';
 import { getComponentItems, getInlineComponentItems } from '../slash-command/component-items';
 import { getEmbedStarterItems } from '../slash-command/embed-starter-items';
 import { getSlashCommandItems } from '../slash-command/items';
@@ -130,6 +131,7 @@ export const sharedExtensions = [
   HeadingAnchors,
   HeadingCopyLink,
   TiptapFindReplace,
+  SearchHitMark,
   TagClickPlugin,
   FootnoteAnchorScroll,
   BlockDragHandle,

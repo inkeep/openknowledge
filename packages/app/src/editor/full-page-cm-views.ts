@@ -10,6 +10,7 @@ export interface FullPageCmCommands {
     view: EditorView,
     place: SelectionPlace,
   ): { readonly anchor: number; readonly head: number } | null;
+  markSearchHit(view: EditorView, from: number, to: number, signal: AbortSignal): void;
   revealRange(view: EditorView, range: { from: number; to: number } | null): void;
   sourceTextOf(
     view: EditorView,

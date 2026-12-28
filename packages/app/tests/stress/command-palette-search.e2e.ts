@@ -28,6 +28,7 @@ test('search opens the exact page whose text matches, reopens it from recents af
   const home = `search-home-${run}.md`;
   const sibling = `notes-${run}/handbook.md`;
   const handbook = `notes-${run}/handbook.md.md`;
+  const beds = 'The path runs between the flower beds.\n\n'.repeat(80);
   const sentence = `Delphinium${run} grows by the gate.`;
   const alex = { userId: `usr_a001${run}`, displayName: `Alex Rivera ${run}` };
   const namesake = { userId: `usr_b002${run}`, displayName: alex.displayName };
@@ -36,7 +37,7 @@ test('search opens the exact page whose text matches, reopens it from recents af
   await api.seedDocs([
     { name: home, markdown: '# Start\n' },
     { name: sibling, markdown: '# Sibling\n\nMarigold.\n' },
-    { name: handbook, markdown: `# Handbook\n\n${sentence}\n` },
+    { name: handbook, markdown: `# Handbook\n\n${beds}${sentence}\n\n${beds}` },
     { name: namesakePage, markdown: `Ask <@${namesake.userId}> about the launch.\n` },
     ...alexPages.map((name) => ({
       name,
@@ -77,6 +78,13 @@ test('search opens the exact page whose text matches, reopens it from recents af
   await palette.getByRole('option').filter({ hasText: sentence }).click();
   await expect(page).toHaveURL((url) => url.hash === `#/${handbook}`);
   await expect(page.getByText(sentence, { exact: true })).toBeVisible();
+  await expect(page.getByText(sentence, { exact: true })).toBeInViewport({ ratio: 1 });
+  const marked = page
+    .getByRole('textbox', { name: 'Page content' })
+    .locator('.ok-find-match-active');
+  await expect(marked).toHaveText(`Delphinium${run}`);
+  await page.keyboard.press('ArrowRight');
+  await expect(marked).toHaveCount(0);
 
   await page.goto(`/#/${home}`);
   await page.reload();
@@ -88,6 +96,13 @@ test('search opens the exact page whose text matches, reopens it from recents af
     .click();
   await expect(page).toHaveURL((url) => url.hash === `#/${handbook}`);
   await expect(page.getByText(sentence, { exact: true })).toBeVisible();
+
+  await expect.poll(() => indexedPaths(page, `gate delphinium${run}`)).toEqual([handbook]);
+  await openPalette();
+  await input.fill(`gate delphinium${run}`);
+  await palette.getByRole('option').filter({ hasText: sentence }).click();
+  await expect(marked).toHaveText(`Delphinium${run}`);
+  await expect(marked).toBeInViewport();
 
   await openPalette();
   await input.fill(`@${alex.displayName}`);

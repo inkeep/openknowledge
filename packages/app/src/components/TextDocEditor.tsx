@@ -22,6 +22,7 @@ import { useDocumentAccess } from '@/editor/document-access';
 import { okCmTheme } from '@/editor/extensions/cm-theme';
 import { fullPageCmCommands } from '@/editor/full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from '@/editor/full-page-cm-views';
+import { landingFlashField } from '@/editor/plugins/landing-flash-source';
 import { claimRenameFocus, finishRenameFocus } from '@/editor/rename-focus-intent';
 import { sourceModeSetup } from '@/editor/source-mode-setup';
 import { acquireDocUndoManager } from './doc-undo-manager';
@@ -83,6 +84,7 @@ export function TextDocEditor({
           ),
           codeMirrorContentAttributes(t`${basename} — text editor`),
           sourceModeSetup,
+          landingFlashField,
           textSourceCollab(ytext, provider.awareness, { undoManager }),
           languageSlot.of([]),
           syntaxHighlighting(propEditorHighlight),

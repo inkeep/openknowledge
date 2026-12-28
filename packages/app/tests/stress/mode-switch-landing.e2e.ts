@@ -47,5 +47,5 @@ test('switching to Markdown and back keeps the block being read, and View in sou
   await expect(page.locator('.cm-content')).toBeFocused();
   await expect(highlight).toHaveCount(0);
   await page.keyboard.type('Typed ');
-  await expect(line).toHaveText(new RegExp(`^Typed \\*\\*${target}`));
+  await expect(line).toHaveText(new RegExp(`^\\*\\*Typed ${target}`));
 });

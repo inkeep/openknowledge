@@ -1,9 +1,9 @@
-import { type Extension, StateEffect, StateField } from '@codemirror/state';
+import { type Extension, type Range, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin } from '@codemirror/view';
 import type { ResolveConfidence } from '../mode-switch-position-resolver';
 import { FLASH_DURATION_MS } from './flash-shared';
 
-const addLandingFlash = StateEffect.define<{ from: number; to: number }>();
+const addLandingFlash = StateEffect.define<Range<Decoration>>();
 const removeLandingFlash = StateEffect.define<null>();
 
 const landingMark = Decoration.mark({ class: 'ok-landing-flash' });
@@ -16,7 +16,7 @@ export const landingFlashField = StateField.define<DecorationSet>({
     let next = decorations.map(tr.changes);
     for (const effect of tr.effects) {
       if (effect.is(addLandingFlash)) {
-        next = Decoration.set([landingMark.range(effect.value.from, effect.value.to)]);
+        next = Decoration.set(effect.value);
       } else if (effect.is(removeLandingFlash)) {
         next = Decoration.none;
       }
@@ -28,15 +28,32 @@ export const landingFlashField = StateField.define<DecorationSet>({
 
 const removalTimers = new WeakMap<EditorView, ReturnType<typeof setTimeout>>();
 
+function cancelRemoval(view: EditorView): void {
+  clearTimeout(removalTimers.get(view));
+  removalTimers.delete(view);
+}
+
 const landingFlashCleanup = ViewPlugin.define((view) => ({
-  destroy() {
-    const timer = removalTimers.get(view);
-    if (timer !== undefined) {
-      clearTimeout(timer);
-      removalTimers.delete(view);
-    }
-  },
+  destroy: () => cancelRemoval(view),
 }));
+
+export function markSearchHit(
+  view: EditorView,
+  from: number,
+  to: number,
+  signal: AbortSignal,
+): void {
+  cancelRemoval(view);
+  const mark = Decoration.mark({ class: 'cm-searchMatch cm-searchMatch-selected' });
+  view.dispatch({
+    selection: { anchor: to },
+    effects: [
+      EditorView.scrollIntoView(from, { y: 'center' }),
+      addLandingFlash.of(mark.range(from, to)),
+    ],
+  });
+  signal.addEventListener('abort', () => view.dispatch({ effects: removeLandingFlash.of(null) }));
+}
 
 export function flashSourceLanding(
   view: EditorView,
@@ -47,10 +64,9 @@ export function flashSourceLanding(
   if (grade === 'clamped' || grade === 'ordinal') return;
   const end = Math.min(to, view.state.doc.length);
   if (end <= from) return;
-  view.dispatch({ effects: addLandingFlash.of({ from, to: end }) });
+  view.dispatch({ effects: addLandingFlash.of(landingMark.range(from, end)) });
 
-  const prior = removalTimers.get(view);
-  if (prior !== undefined) clearTimeout(prior);
+  cancelRemoval(view);
   const timer = setTimeout(() => {
     removalTimers.delete(view);
     view.dispatch({ effects: removeLandingFlash.of(null) });

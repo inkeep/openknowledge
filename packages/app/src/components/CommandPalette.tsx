@@ -149,6 +149,7 @@ import {
   mentionPeopleAvailable,
   subscribeMentionPeopleAvailability,
 } from '@/editor/mentions/mention-discovery';
+import { revealSearchHit } from '@/editor/reveal-search-hit';
 import { useCreateBlankSkill } from '@/hooks/use-create-blank-skill';
 import { useIsEmbedded } from '@/hooks/use-is-embedded';
 import { useHostsAgentChats } from '@/lib/acp/agent-host';
@@ -234,10 +235,15 @@ interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void;
 }
 
-function openFromPalette(hash: string): void {
+function openFromPalette(
+  hash: string,
+  hit?: Pick<BrainSearchEntry, 'path' | 'snippet'>,
+  query?: string,
+): void {
   if (urlHasLeftScopedBrain()) return;
   revealEditor();
   pushRoute(hash);
+  if (hit?.snippet && query) revealSearchHit(hit.path, query, hit.snippet);
 }
 
 export function NavigationItem({
@@ -1049,7 +1055,7 @@ function CommandPaletteBody({
     setRecentNavigation(nextRecents);
   }
 
-  function navigateToEntry(entry: BrainEntry | OmnibarRecentEntry) {
+  function navigateToEntry(entry: BrainSearchEntry | OmnibarRecentEntry, query?: string) {
     onOpenChange(false);
     rememberNavigation(entry);
     if (entry.kind === 'folder') {
@@ -1057,7 +1063,7 @@ function CommandPaletteBody({
       return;
     }
     if ('documentPath' in entry && entry.documentPath !== undefined) {
-      openFromPalette(hashFromDocPath(entry.documentPath));
+      openFromPalette(hashFromDocPath(entry.documentPath), entry, query);
       return;
     }
 
@@ -1069,7 +1075,7 @@ function CommandPaletteBody({
       openFromPalette(hashFromAssetPath(entry.path));
       return;
     }
-    openFromPalette(hashFromDocOrArtifactName(entry.path));
+    openFromPalette(hashFromDocOrArtifactName(entry.path), entry, query);
   }
 
   const showRecentNavigation =
@@ -1291,10 +1297,10 @@ function CommandPaletteBody({
       if (entry.kind === 'file' && entry.bodyIndexed === true) {
         onOpenChange(false);
         rememberNavigation(entry);
-        openFromPalette(documentEntryHash(entry));
+        openFromPalette(documentEntryHash(entry), entry, settledSearch.query);
         return;
       }
-      navigateToEntry(entry);
+      navigateToEntry(entry, settledSearch.query);
       return;
     }
     onOpenChange(false);
@@ -1785,7 +1791,7 @@ function CommandPaletteBody({
                 key={makeOmnibarRecentKey(entry.kind, entry.path)}
                 entry={entry}
                 query={trimmedDeferredQuery}
-                onSelect={() => navigateToEntry(entry)}
+                onSelect={() => navigateToEntry(entry, trimmedDeferredQuery)}
               />
             ))}
           </CommandGroup>
