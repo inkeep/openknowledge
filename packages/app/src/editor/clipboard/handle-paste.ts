@@ -66,12 +66,18 @@ import {
   isOnlyAddress,
 } from './lone-url.ts';
 import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts';
-import { isLastCopiedMarkdown, lastEditorCopy, withUnixLineEndings } from './own-clipboard-text.ts';
+import {
+  isLastCopiedCells,
+  isLastCopiedMarkdown,
+  lastEditorCopy,
+  withUnixLineEndings,
+} from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
 import { isRequestedPlainPaste } from './plain-paste-request.ts';
 import { codeOfOneBlock } from './serialize.ts';
 import { isShiftHeld } from './shift-tracker.ts';
+import { readTsvRows } from './tsv-fields.ts';
 
 interface PasteDispatcherDeps {
   mdManager: MarkdownManager;
@@ -143,9 +149,10 @@ function handleDropOrPaste(
 
   if (isPlainPasteForSurface(event, surface)) {
     if (plain) {
-      insertPlainText(
+      pasteUnformatted(
         view,
-        isLastCopiedMarkdown(plain) ? visibleTextOf(view, plain, deps, source) : plain,
+        plain,
+        isLastCopiedMarkdown(plain) ? visibleBlocksOf(view, plain, deps, source) : undefined,
       );
     }
     logSourceDetected({ view: 'wysiwyg', branch: 'shift', source });
@@ -210,7 +217,7 @@ function handleDropOrPaste(
   const copied = isFromMarkdownView ? markdownViewCopyForPage(plain, html) : plain;
   const written = isFromMarkdownView ? withoutOuterIndent(copied) : plain;
   const markdown =
-    isNumberedLineOfNoList(plain, html) && isInWrittenTextOutsideLists(view.state)
+    isNumberedLineOfNoList(plain, html) && goesOnWithWords(view.state)
       ? plain.trim().replace(/\d+/, '$&\\')
       : lineInText && !/^\s*(?:[-*+]|\d+[.)]) /.test(plain)
         ? withoutLineEnd(plain)
@@ -320,12 +327,15 @@ function handleDropOrPaste(
   }
 
   if (plain) {
-    if (plainIsMarkdown && tryBranchMarkdown(view, markdown, deps, 'E', 'markdown-text', plain)) {
+    const isForCells = view.state.selection instanceof CellSelection;
+    const readsAsMarkdown = plainIsMarkdown && (!isForCells || isMarkdownTable(plain, deps));
+    if (readsAsMarkdown && tryBranchMarkdown(view, markdown, deps, 'E', 'markdown-text', plain)) {
       logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
       logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
       return true;
     }
-    insertPlainText(view, plain);
+    if (isForCells) fillCells(view, valuesOf(plain), 'paste');
+    else insertPlainText(view, plain);
     logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'plaintext' });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'plaintext' });
     return true;
@@ -453,35 +463,44 @@ function linkifySelection(view: EditorView, href: string, source: ClipboardSourc
   }
 }
 
-function visibleTextOf(
+type VisibleBlock = string | string[];
+
+function visibleBlocksOf(
   view: EditorView,
   markdown: string,
   deps: PasteDispatcherDeps,
   source: ClipboardSource,
-): string {
+): VisibleBlock[] {
   let json: JSONContent;
   try {
     json = deps.mdManager.parse(markdown);
   } catch (err) {
     logVisibleTextFail('mdManagerParse', err, source);
-    return markdown;
+    return [markdown];
   }
   try {
     const { schema } = view.state;
     const serializer = DOMSerializer.fromSchema(schema);
     const offPage = { document: offPageDocument() };
-    return renderedText(schema.nodeFromJSON(json), (leaf) =>
+    return renderedBlocks(schema.nodeFromJSON(json), (leaf) =>
       serializer.serializeNode(leaf, offPage),
     );
   } catch (err) {
     logVisibleTextFail('applyJsonSlice', err, source);
-    return markdown;
+    return [markdown];
   }
 }
 
-function renderedText(doc: ProseMirrorNode, draw: (leaf: ProseMirrorNode) => Node): string {
-  const blocks: string[] = [];
+function renderedBlocks(
+  doc: ProseMirrorNode,
+  draw: (leaf: ProseMirrorNode) => Node,
+): VisibleBlock[] {
+  const blocks: VisibleBlock[] = [];
   doc.descendants((node) => {
+    if (node.type.spec.tableRole === 'row') {
+      blocks.push(node.children.map((cell) => textOfBlocks(renderedBlocks(cell, draw))));
+      return false;
+    }
     const sourceForm = sourceFallbackFormFor(node);
     if (sourceForm) {
       blocks.push(sourceForm.source);
@@ -497,7 +516,11 @@ function renderedText(doc: ProseMirrorNode, draw: (leaf: ProseMirrorNode) => Nod
     }
     return true;
   });
-  return blocks.join('\n\n');
+  return blocks;
+}
+
+function textOfBlocks(blocks: readonly VisibleBlock[]): string {
+  return blocks.flat().join('\n\n');
 }
 
 function leafText(leaf: ProseMirrorNode, draw: (leaf: ProseMirrorNode) => Node): string {
@@ -558,6 +581,43 @@ function insertPlainText(view: EditorView, text: string): void {
   } else {
     tr.replaceSelectionWith(schema.text(text));
   }
+  view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
+}
+
+function pasteUnformatted(view: EditorView, plain: string, blocks?: readonly VisibleBlock[]): void {
+  if (!(view.state.selection instanceof CellSelection)) {
+    insertPlainText(view, blocks ? textOfBlocks(blocks) : plain);
+  } else if (!blocks) {
+    fillCells(view, valuesOf(plain));
+  } else if (blocks.some((block) => block.length > 0)) {
+    fillCells(view, blocks.flatMap(rowsOfBlock));
+  }
+}
+
+function valuesOf(plain: string): string[][] {
+  return readTsvRows(isLastCopiedCells(plain) ? plain : plain.replace(/\n$/, ''));
+}
+
+function rowsOfBlock(block: VisibleBlock): string[][] {
+  return typeof block === 'string' ? block.split('\n').map((line) => line.split('\t')) : [block];
+}
+
+function isMarkdownTable(text: string, { mdManager }: PasteDispatcherDeps): boolean {
+  const blocks = mdManager.parseWithFallback(text).content ?? [];
+  return blocks.length === 1 && blocks[0].type === 'table';
+}
+
+function fillCells(view: EditorView, values: readonly string[][], uiEvent?: 'paste'): void {
+  const { schema } = view.state;
+  const { tableCell, paragraph, hardBreak } = schema.nodes;
+  const cellOf = (value: string) => {
+    const lines = value
+      .split('\n')
+      .flatMap((line) => [hardBreak.create(), ...(line ? [schema.text(line)] : [])]);
+    return tableCell.create(null, paragraph.create(null, lines.slice(1)));
+  };
+  const rows = values.map((row) => Fragment.from(row.map(cellOf)));
+  const tr = buildCellsTr(view.state, rows).setMeta('paste', true).setMeta('uiEvent', uiEvent);
   view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
 }
 
@@ -1024,6 +1084,16 @@ function isInWrittenTextOutsideLists({ selection }: EditorState): boolean {
   return true;
 }
 
+function goesOnWithASentence({ selection }: EditorState): boolean {
+  const { $from, empty } = selection;
+  if (!empty || !isParagraphOrHeading($from.parent) || $from.pos !== $from.end()) return false;
+  return /\S\s$/.test($from.parent.textBetween(0, $from.parentOffset, '', '\ufffc'));
+}
+
+function goesOnWithWords(state: EditorState): boolean {
+  return isInWrittenTextOutsideLists(state) || goesOnWithASentence(state);
+}
+
 function onlyChildOf(node: ProseMirrorNode): ProseMirrorNode | null {
   return node.childCount === 1 ? node.child(0) : null;
 }
@@ -1051,7 +1121,10 @@ function inlineParagraphPayload(
   if (!block || !$from.sameParent($to) || !$from.parent.isTextblock) return null;
   if (block.type.name === 'paragraph') return block;
   const words = wordsOfLoneItem(block);
-  return words && isInWrittenTextOutsideLists(state) ? words : null;
+  if (!words) return null;
+  const isTask = typeof block.firstChild?.attrs.checked === 'boolean';
+  const goesOn = isInWrittenTextOutsideLists(state) || (!isTask && goesOnWithASentence(state));
+  return goesOn ? words : null;
 }
 
 function buildSiblingSpliceTr(state: EditorState, docNode: ProseMirrorNode): Transaction | null {

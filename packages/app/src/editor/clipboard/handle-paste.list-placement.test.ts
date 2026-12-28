@@ -209,6 +209,48 @@ describe('list paste placement — caret at item end (siblings below, not childr
     expect(hasOrphanShapes(md)).toBe(false);
   });
 
+  test('the words of an item go on with a sentence that ends in a space', () => {
+    const editor = editorWith('- Sign out and \\\n  x\n- Lock up');
+    const { doc } = editor.state;
+    const at = textStart(doc, 'Sign out and ') + 'Sign out and '.length;
+    editor.view.dispatch(editor.state.tr.delete(at, itemParaRange(doc, 0).end));
+    setCaret(editor, at);
+
+    expect(pasteMarkdown(editor, '- Go home\n')).toBe(true);
+    expect(serialize(editor)).toBe('- Sign out and Go home\n- Lock up\n');
+  });
+
+  test.each([
+    ['a link to a page', '- See [[Page]]', '- Go home', '- See [[Page]]\n- Go home\n'],
+    ['a formula', '- Area is $x$', '- Go home', '- Area is $x$\n- Go home\n'],
+    [
+      'a sentence, when it is a task',
+      '- [ ] Buy milk ',
+      '- [x] Go home',
+      '- [ ] Buy milk\n- [x] Go home\n',
+    ],
+  ])('an item stays an item behind %s', (_what, page, copied, pasted) => {
+    const editor = editorWith(page);
+    const { end } = itemParaRange(editor.state.doc, 0);
+    const missing = page.endsWith(' ') ? ' ' : '';
+    if (missing) editor.view.dispatch(editor.state.tr.insertText(missing, end));
+    setCaret(editor, end + missing.length);
+
+    expect(pasteMarkdown(editor, copied)).toBe(true);
+    expect(serialize(editor)).toBe(pasted);
+  });
+
+  test('an item stays an item on the empty line below a line that ends in a space', () => {
+    const editor = editorWith('- word');
+    const { schema, tr, doc } = editor.state;
+    const { end } = itemParaRange(doc, 0);
+    editor.view.dispatch(tr.insert(end, [schema.text(' '), schema.nodes.hardBreak.create()]));
+    setCaret(editor, itemParaRange(editor.state.doc, 0).end);
+
+    expect(pasteMarkdown(editor, '- Go home')).toBe(true);
+    expect(firstListItems(editor.state.doc).map((item) => item.text)).toEqual(['word ', 'Go home']);
+  });
+
   test('two copied items paste below the target as siblings', () => {
     const editor = editorWith(TASK_SEED);
     setCaret(editor, itemParaRange(editor.state.doc, 4).end);

@@ -1,6 +1,7 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import type { Editor } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
@@ -1745,6 +1746,39 @@ describe('cells of a spreadsheet pasted into a table', () => {
     expect(typedInto(editor, '!')).toBe(typed);
   });
 
+  test.each<[string, string, string]>([
+    ['values of two columns', 'a1\tb1\na2\tb2\n', '| a1 | b1 |\n| a2 | b2! |'],
+    ['one line of values', 'a1\tb1', '| a1 | b1 |\n| a1 | b1! |'],
+    ['a single value', 'sold out', '| sold out | sold out |\n| sold out | sold out! |'],
+    ['a value on each line', 'one\ntwo', '| one | one |\n| two | two! |'],
+    ['a line with its end', 'sold out\n', '| sold out | sold out |\n| sold out | sold out! |'],
+    ['a blank value in the middle', 'a1\t\n\tb2', '| a1 |  |\n|  | b2! |'],
+    [
+      'a line break and quotation marks inside a value',
+      '"dug\nover"\t"a ""bed"""\nleft\t"so"',
+      '| dug<br />over | a "bed" |\n| left | "so"! |',
+    ],
+    ['a tab inside a value', '"left\tright"\tb1', '| left\tright | b1 |\n| left\tright | b1! |'],
+    ['values that look like Markdown', '**a1**\t`b1`\n-\t- b2', '| **a1** | `b1` |\n| - | - b2! |'],
+    ['a Markdown table', '| a1 | b1 |\n| - | - |\n| a2 | b2 |', '| a1 | b1 |\n| a2 | b2! |'],
+    [
+      'a Markdown table whose last row is short',
+      '| a1 | b1 |\n| - | - |\na2',
+      '| a1 | b1 |\n| a2 | ! |',
+    ],
+    [
+      'lines with bars that make no table',
+      '| a | b |\n| - |',
+      '| \\| a \\| b \\| | \\| a \\| b \\| |\n| \\| - \\| | \\| - \\|! |',
+    ],
+  ])('%s copied as text fill the selected cells', (_what, text, rows) => {
+    const editor = editorWith(page);
+    selectCells(editor, 'peas', 'June');
+
+    expect(paste(editor, { 'text/plain': text })).toBe(true);
+    expect(typedInto(editor, '!')).toBe(`| Crop | Month |\n| --- | --: |\n${rows}`);
+  });
+
   test('fill their cells, also where their text looks like Markdown', () => {
     const editor = editorWith(page);
     selectText(editor, 'peas');
@@ -1926,6 +1960,25 @@ describe('a copied list item pasted into the text of a paragraph or heading', ()
 
     expect(paste(editor, clipboard)).toBe(true);
     expect(mdManager.serialize(editor.getJSON()).trim()).toBe(`bis ${line} offen`);
+  });
+
+  test('a numbered line goes on with the words of a list item and keeps its number', () => {
+    const editor = editorWith('');
+    placeCaret(editor, '- Meet at bay @\n- Collect ticket');
+
+    expect(paste(editor, { 'text/plain': '3. Bring the key.' })).toBe(true);
+    expect(typedInto(editor, '!')).toBe('- Meet at bay 3\\. Bring the key.!\n- Collect ticket');
+  });
+
+  test('a numbered line below a table stays a list, also when the last cell ends in a space', () => {
+    const editor = editorWith('| Crop |\n| --- |\n| peas |');
+    selectText(editor, 'peas');
+    editor.view.dispatch(editor.state.tr.insertText('peas and '));
+    const { doc, tr } = editor.state;
+    editor.view.dispatch(tr.setSelection(new GapCursor(doc.resolve(doc.content.size))));
+
+    expect(paste(editor, { 'text/plain': '2. eggs' })).toBe(true);
+    expect(editor.state.doc.lastChild?.type.name).toBe('list');
   });
 
   test.each([

@@ -214,6 +214,105 @@ describe('Paste without formatting, for text copied from the visual editor', () 
     expect(pasted).toEqual(plainText('1. Milk\ttwo liters for the trip, #food, $a+b$'));
   });
 
+  test('puts copied cells into other cells by row and column', async () => {
+    const editor = await mountClipboardEditor(
+      '| Count | Cost |\n| - | - |\n| 40<br />hens | **13** |\n| 60 | 15 |\n| w | x |\n| y | z |\n| 1 | 2 |',
+    );
+    const select = (first: string, last: string) => {
+      const { doc, tr } = editor.state;
+      const cellOf = (text: string) => doc.resolve(textPosition(editor, text)).before(-1);
+      editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cellOf(first), cellOf(last))));
+    };
+    editor.view.focus();
+    select('hens', '15');
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+    select('w', 'z');
+
+    await userEvent.keyboard('{Shift>}');
+    pasteInto(editor, clipboard.getData('text/plain'), clipboard.getData('text/html'));
+    await userEvent.keyboard('{/Shift}');
+
+    expect(markdown.serialize(editor.getJSON())).toBe(
+      '| Count | Cost |\n| - | - |\n| 40<br />hens | **13** |\n| 60 | 15 |\n| 40<br />hens | 13 |\n| 60 | 15 |\n| 1 | 2 |\n',
+    );
+  });
+
+  const TARGET =
+    '| Crop | Month |\n| - | - |\n| peas | May |\n| kale | June |\n| corn | July |\n| beet | Aug |\n';
+
+  function selectCells(editor: Editor, first: number, last: number): void {
+    const { doc, tr } = editor.state;
+    const cells: number[] = [];
+    doc.descendants((node, pos) => {
+      if (/^(?:cell|header_cell)$/.test(node.type.spec.tableRole ?? '')) cells.push(pos);
+    });
+    editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cells[first], cells[last])));
+  }
+
+  async function pastedOverCells(copied: string, first: number, last: number): Promise<string> {
+    const editor = await mountClipboardEditor(TARGET);
+    editor.view.focus();
+    selectCells(editor, first, last);
+    await userEvent.keyboard('{Shift>}');
+    pasteInto(editor, copied);
+    await userEvent.keyboard('{/Shift}');
+    return markdown.serialize(editor.getJSON());
+  }
+
+  test.each<[string, string, [number, number], string]>([
+    [
+      'the items of a list, one in each cell',
+      '- one\n- **two**\n- three',
+      [2, 6],
+      TARGET.replace('peas', 'one').replace('kale', 'two').replace('corn', 'three'),
+    ],
+    [
+      'paragraphs, one in each cell',
+      'one\n\ntwo',
+      [2, 4],
+      TARGET.replace('peas', 'one').replace('kale', 'two'),
+    ],
+    [
+      'a whole table, by row and column',
+      '| a1 | b1 |\n| - | - |\n| a2 | b2 |',
+      [2, 5],
+      TARGET.replace('peas | May', 'a1 | b1').replace('kale | June', 'a2 | b2'),
+    ],
+    ['quotation marks as they were shown', '`""""`', [2, 2], TARGET.replace('peas', '""""')],
+    ['nothing for a divider', '---', [2, 5], TARGET],
+    [
+      'blank values from a blank table',
+      '|  |  |\n| - | - |\n|  |  |',
+      [2, 5],
+      TARGET.replace('| peas | May |', '|  |  |').replace('| kale | June |', '|  |  |'),
+    ],
+  ])('over selected cells, puts in %s', async (_what, source, [first, last], filled) => {
+    const editor = await mountClipboardEditor(source);
+
+    expect(await pastedOverCells(copyEverything(editor), first, last)).toBe(filled);
+  });
+
+  test('over selected cells, signs from another app stay as they were copied', async () => {
+    expect(await pastedOverCells('**a1**\tb1', 2, 3)).toBe(
+      TARGET.replace('peas | May', '\\*\\*a1\\*\\* | b1'),
+    );
+  });
+
+  test.each([
+    ['as many', 4, TARGET.replace('peas', 'one').replace('kale', '')],
+    ['more', 6, TARGET.replace('peas', 'one').replace('kale', '').replace('corn', 'one')],
+  ])('keeps a copied blank last cell blank over %s cells', async (_many, last, filled) => {
+    const editor = await mountClipboardEditor('| Name |\n| - |\n| one |\n|  |');
+    editor.view.focus();
+    selectCells(editor, 1, 2);
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+
+    const pasted = await pastedOverCells(clipboard.getData('text/plain'), 2, last);
+    expect(pasted.replace(/ +/g, ' ')).toBe(filled.replace(/ +/g, ' '));
+  });
+
   test('does the same after a cut', async () => {
     const editor = await mountClipboardEditor(PAGE);
 

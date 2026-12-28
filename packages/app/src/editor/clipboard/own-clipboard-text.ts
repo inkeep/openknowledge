@@ -152,6 +152,10 @@ export function isLastCopiedMarkdown(text: string): boolean {
   return text !== '' && withUnixLineEndings(text) === lastCopy?.markdown;
 }
 
+export function isLastCopiedCells(text: string): boolean {
+  return lastCopy?.markdown === null && text === lastCopy.text;
+}
+
 export function lastEditorCopy(text: string, html: string, schema: Schema) {
   const name = COPY_NAME_RE.exec(html)?.[1];
   const isLastCopy = name

@@ -44,7 +44,8 @@ export const rehypeRaiseFigures: Plugin<[], Root> = () => {
       const place = places.get(el);
       if (place && /^[.,]\d\d$/.test(figures) && isPriceAt(text, place)) return SKIP;
       const alphabet = isRaised ? RAISED : LOWERED;
-      if (needsSign(figures, alphabet)) {
+      const hasBase = place !== undefined && /[^\s\0]/.test(text.charAt(place.start - 1));
+      if (needsSign(figures, alphabet, hasBase)) {
         const isFraction = figures.includes('/');
         const sign = isRaised ? '^' : '_';
         el.children.unshift({ type: 'text', value: isFraction ? `${sign}(` : sign });
@@ -71,13 +72,18 @@ function formOf(character: string, alphabet: ReadonlyMap<string, string>): strin
 
 function hasForm(figures: string, alphabet: ReadonlyMap<string, string>): boolean {
   const isWord = /\p{L}{2}/u.test(figures);
-  return !isWord && Array.from(figures).every((c) => alphabet.has(c) || /\s/.test(c));
+  const [amount] = figures.split(/(?<=^\d+)\s*\p{Sc}$/u);
+  return !isWord && Array.from(amount).every((c) => alphabet.has(c) || /\s/.test(c));
 }
 
-function needsSign(figures: string, alphabet: ReadonlyMap<string, string>): boolean {
+function needsSign(
+  figures: string,
+  alphabet: ReadonlyMap<string, string>,
+  hasBase: boolean,
+): boolean {
   const isLoneLetter = /^\p{L}$/u.test(figures);
   if (isLoneLetter) return !alphabet.has(figures) && !/^[ºª]$/.test(figures);
-  return /^[+−–-]?(?:\d*\.\d+|\d+\/\d+)$/.test(figures);
+  return hasBase && /^[+−–-]?(?:\d*\.\d+|\d+\/\d+)$/.test(figures);
 }
 
 interface Place {
@@ -86,6 +92,7 @@ interface Place {
 }
 
 const SHOWN_BREAK = '\0';
+const SHOWN_IMAGE = '\ufffc';
 
 function readInOrder(tree: Root): { text: string; places: ReadonlyMap<Element, Place> } {
   let text = '';
@@ -93,6 +100,7 @@ function readInOrder(tree: Root): { text: string; places: ReadonlyMap<Element, P
   const read = (node: RootContent): void => {
     if (node.type === 'text') text += node.value;
     if (node.type !== 'element') return;
+    if (node.tagName === 'img') text += SHOWN_IMAGE;
     const isApart = node.tagName === 'br' || BLOCK.test(node.tagName);
     if (isApart) text += SHOWN_BREAK;
     const start = text.length;

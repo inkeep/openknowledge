@@ -27,6 +27,7 @@ import { componentsAsWords } from './components-as-words.ts';
 import { copiedFormulaMdast, delimiterOf } from './inline-math-clipboard.ts';
 import { classifyError, logSerializeFail } from './instrument.ts';
 import { offerCopiedCells, offerCopiedMarkdown } from './own-clipboard-text.ts';
+import { encodeTsvField } from './tsv-fields.ts';
 import {
   labelUserMentionSpans,
   replaceUserMentionsWithText,
@@ -314,11 +315,6 @@ function withoutPartialMarkers(slice: Slice, stripped: Slice, schema: Schema): S
   if (openStart === 0) return slice.openStart > 1 ? slice : stripped;
   const lifted = liftUnfittableChildren(content, schema);
   return lifted === content ? stripped : new SliceCtor(lifted, openStart - 1, openEnd - 1);
-}
-
-function encodeTsvField(value: string): string {
-  if (!/["\t\n]/.test(value)) return value;
-  return `"${value.replaceAll('"', '""')}"`;
 }
 
 class MdastClipboardSerializer extends DOMSerializer {
