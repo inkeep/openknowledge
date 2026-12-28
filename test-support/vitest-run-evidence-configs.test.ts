@@ -221,9 +221,6 @@ describe('every Vitest config hands each of its projects the run-evidence plugin
       `${examined}; ${reading.findings.map(describeFinding).join(' ')}`,
     ).toEqual([]);
     expect(reading.configs, examined).toBe(tracked.length);
-    expect(tracked, 'the sweep must reach the tier that composes projects').toContain(
-      'vitest.uncached.config.ts',
-    );
     expect(reading.projects, `${examined}, so it never walked into a project`).toBeGreaterThan(
       reading.configs,
     );

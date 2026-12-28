@@ -78,7 +78,7 @@ export const FOREIGN_API_ORIGINS = {
 >;
 
 export const ROUND_READS = {
-  test: './api-callers.uncached.test.ts',
+  test: './api-callers.test.ts',
   reads:
     'every non-test source file under the seven package roots it scans, the docs content tree, the protocol and test-hook route set and the test-only file predicate',
   include: [

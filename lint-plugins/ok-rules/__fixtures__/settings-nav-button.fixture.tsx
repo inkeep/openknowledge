@@ -1,4 +1,4 @@
-// FIXTURE — drives `settings-nav-button.uncached.test.ts` via shell-out to
+// FIXTURE — drives `settings-nav-button.test.ts` via shell-out to
 // oxlint. Positive cases must fire; negative cases must not.
 
 declare const Link: any;

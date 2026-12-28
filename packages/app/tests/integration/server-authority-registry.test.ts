@@ -4,14 +4,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, onTestFailed, test } from 'vitest';
 import { mergeConfig, type ViteUserConfig } from 'vitest/config';
 import { createVitest, type Reporter, type TestModule } from 'vitest/node';
-import type {} from './fixtures/server-authority-observation.test-helper.ts';
-import { withTempDir } from './temp-dir.test-helper.ts';
+import type {} from '../../../../test-support/fixtures/server-authority-observation.test-helper.ts';
+import { withTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
-const ownerPreload = new URL('./fixtures/server-authority-owner.test-helper.mjs', import.meta.url)
-  .href;
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
+const ownerPreload = new URL(
+  '../../../../test-support/fixtures/server-authority-owner.test-helper.mjs',
+  import.meta.url,
+).href;
 const observationSetup = fileURLToPath(
-  new URL('./fixtures/server-authority-observation.test-helper.ts', import.meta.url),
+  new URL(
+    '../../../../test-support/fixtures/server-authority-observation.test-helper.ts',
+    import.meta.url,
+  ),
 );
 const testOwnedModules = /\.test(?:-helper)?\.[cm]?[jt]sx?$/;
 const serverAndCoreSource = /\/packages\/(?:core|server)\/src\//;
@@ -25,7 +30,12 @@ const scriptsConfig = 'vitest.scripts.config.ts';
 const serverConfig = 'packages/server/vitest.config.ts';
 const helperFixture = relative(
   root,
-  fileURLToPath(new URL('./fixtures/server-authority-registry.fixture.ts', import.meta.url)),
+  fileURLToPath(
+    new URL(
+      '../../../../test-support/fixtures/server-authority-registry.fixture.ts',
+      import.meta.url,
+    ),
+  ),
 )
   .split(sep)
   .join('/');
@@ -238,7 +248,10 @@ test('Vitest leaves no authority directory after an importing fixture fails coll
     const file = relative(
       root,
       fileURLToPath(
-        new URL('./fixtures/server-authority-collection-failure.fixture.ts', import.meta.url),
+        new URL(
+          '../../../../test-support/fixtures/server-authority-collection-failure.fixture.ts',
+          import.meta.url,
+        ),
       ),
     )
       .split(sep)

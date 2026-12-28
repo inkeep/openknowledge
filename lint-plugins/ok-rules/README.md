@@ -77,7 +77,7 @@ An exec import keeps the catalog bit only when replacing a document deleted in t
 Other exec imports, copies and duplicates start non-executable.
 Without a verified request or a bit to preserve, write `false`.
 For a new [counted exception](#exceptions-counted-by-tests), name the bit's source in the reason.
-Update `SANCTIONED_SITES` in [the test](tests/no-unchecked-executable-bit-write.uncached.test.mjs) and, for a new file, `SANCTIONED_WRITERS` in [the read declaration](tests/no-unchecked-executable-bit-write.reads.mjs).
+Update `SANCTIONED_SITES` in [the test](tests/no-unchecked-executable-bit-write.test.mjs) and, for a new file, `SANCTIONED_WRITERS` in [the read declaration](tests/no-unchecked-executable-bit-write.reads.mjs).
 
 ### `no-atomic-temp-prefix`
 
@@ -112,7 +112,7 @@ Retired names are only for recognizing or moving old data and reserving those na
 After pruning, the highest remaining `seq` can give the wrong document head.
 DocLog alone owns `doc_log_state`, head reads and inserts of updates and keyframes, including their chunks.
 Seed tests through DocLog unless the test needs a state it would refuse or one that predates it.
-A new log-seeding helper needs two entries, in the same order: its path excluded in [`scope.mjs`](scope.mjs) and listed in [`LOG_SEEDING_HELPERS`](tests/no-doclog-bypass.uncached.test.mjs).
+A new log-seeding helper needs two entries, in the same order: its path excluded in [`scope.mjs`](scope.mjs) and listed in [`LOG_SEEDING_HELPERS`](tests/no-doclog-bypass.test.mjs).
 
 ### `path-conditional-map-driven-origin`
 
@@ -395,7 +395,7 @@ Keep production loads deferred until render or an explicit preload.
 ### Playwright fixed waits
 
 A delay that gives the UI time to catch up can still expire under load.
-See [the config rule's cases](../oxlint-config-bans.uncached.test.mjs).
+See [the config rule's cases](../oxlint-config-bans.test.mjs).
 
 ### `playwright-prefer-to-have-count`
 
@@ -452,9 +452,9 @@ Include the closest valid example to a violation.
 
 ### 5. Author the fixture-file test
 
-Use [the microcopy test](tests/microcopy-ellipsis.uncached.test.mjs) as the template for `tests/<rule-name>.uncached.test.mjs`.
-For a TypeScript rule, name the test `tests/<rule-name>.uncached.test.ts`.
-Run the test in the uncached tier so [lintOkRulesFixture](../../test-support/read-ok-rules-config.test-helper.ts) receives the shared fixture report.
+Use [the microcopy test](tests/microcopy-ellipsis.test.mjs) as the template for `tests/<rule-name>.test.mjs`.
+For a TypeScript rule, name the test `tests/<rule-name>.test.ts`.
+Lint the fixture through [lintOkRulesFixture](../../test-support/read-ok-rules-config.test-helper.ts), with every rule on.
 If several rules lose diagnostics on one fixture, check for a thrown rule or a parse failure before changing expectations.
 
 1. Filter the fixture diagnostics by `ok(<rule-name>)` and assert the exact `line:column` list with the message branch at each position when messages differ.
@@ -471,7 +471,7 @@ If several rules lose diagnostics on one fixture, check for a thrown rule or a p
 Run these steps from the OpenKnowledge root.
 
 1. Run `pnpm run lint:oxlint` and confirm the rule loads and the main lint stays clean.
-2. Run `pnpm exec vitest run --config vitest.uncached.config.ts <rule-name>` and confirm the fixture test passes.
+2. Run `pnpm exec vitest run --config vitest.scripts.config.ts <rule-name>` and confirm the fixture test passes.
 3. Once during development, temporarily break the predicate and rerun the test.
    Confirm it fails, restore the predicate and rerun to confirm it passes.
 4. Once, add a positive fixture case without adding its position to the test.

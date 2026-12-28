@@ -3,8 +3,9 @@ import { LINT_INPUTS } from './lint-inputs.mjs';
 export const PLAYWRIGHT_SPEC_GLOB = 'packages/**/*.e2e.ts';
 
 export const ROUND_READS = {
-  test: './oxlint-config-bans.uncached.test.mjs',
-  reads: 'tracked Playwright spec paths, copied lint inputs and paths the test checks for existence',
+  test: './oxlint-config-bans.test.mjs',
+  reads:
+    'tracked Playwright spec paths, copied lint inputs and paths the test checks for existence',
   include: [
     PLAYWRIGHT_SPEC_GLOB,
     ...LINT_INPUTS.map((path) => (path === 'lint-plugins' ? 'lint-plugins/**' : path)),

@@ -1,6 +1,6 @@
 // biome-ignore-all format: fixture cases keep one diagnostic per marked line
 // biome-ignore-all lint/complexity/useLiteralKeys: a quoted operationId key is a positive fixture case
-// FIXTURE — drives `no-hand-kept-operation-list.uncached.test.mjs` via shell-out to oxlint.
+// FIXTURE — drives `no-hand-kept-operation-list.test.mjs` via shell-out to oxlint.
 // Not part of the main lint: `__fixtures__/` is in `oxlint.config.ts#ignorePatterns`, and
 // `__fixtures__/oxlint.fixtures.json` re-enables the rules for the test.
 //

@@ -1,7 +1,7 @@
 export const MAIN_SOURCE_ROOT = 'packages/desktop/src/main';
 
 export const ROUND_READS = {
-  test: './main-cloud-credential-imports.uncached.test.mjs',
+  test: './main-cloud-credential-imports.test.mjs',
   reads:
     "desktop main's production sources, for the names they import from core's cloud-auth, and the lint fixture inputs",
   include: [

@@ -111,7 +111,7 @@ function subprocesses(entryArgs: () => readonly string[]) {
   };
 }
 
-const sourceArgs = [join(cliRoot, 'src/brain-bin.ts')];
+const sourceArgs = ['--conditions=@inkeep/source', join(cliRoot, 'src/brain-bin.ts')];
 
 export const { runBrainCliProcess, startBrainCliProcess } = subprocesses(() => sourceArgs);
 

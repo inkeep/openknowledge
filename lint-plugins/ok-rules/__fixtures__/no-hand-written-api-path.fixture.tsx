@@ -1,5 +1,5 @@
 // biome-ignore-all format: fixture cases keep one diagnostic per marked line
-// FIXTURE — drives `no-hand-written-api-path.uncached.test.mjs` via shell-out to oxlint.
+// FIXTURE — drives `no-hand-written-api-path.test.mjs` via shell-out to oxlint.
 // Not part of the main lint: `__fixtures__/` is in `oxlint.config.ts#ignorePatterns`, and
 // `__fixtures__/oxlint.fixtures.json` re-enables the rules for the test.
 //

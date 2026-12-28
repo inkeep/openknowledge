@@ -305,17 +305,6 @@
         "$TURBO_ROOT$/biome.jsonc"
       ]
     },
-    "//#test:uncached": {
-      "passThroughEnv": ["OK_CP_TEST_DATABASE_URL"],
-      "dependsOn": [
-        "@inkeep/openknowledge-core#build",
-        "@inkeep/openknowledge-daemon#build",
-        "@inkeep/openknowledge-local-brain#build",
-        "@inkeep/openknowledge-native-config#build",
-        "@inkeep/openknowledge-sqlite-storage#build"
-      ],
-      "cache": false
-    },
     "@inkeep/openknowledge#check:dts": {
       "dependsOn": ["build"],
       "inputs": [
@@ -495,14 +484,6 @@
       "dependsOn": [],
       "cache": false,
       "env": ["RUN_BENCH", "BENCH_RUNNER_CLASS"]
-    },
-    "test:health:unit": {
-      "dependsOn": [],
-      "cache": false
-    },
-    "test:health": {
-      "dependsOn": [],
-      "cache": false
     },
     "test:perf:sessions": {
       "dependsOn": [],

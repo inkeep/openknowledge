@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
-const PACKAGE_ROOT = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
+const PACKAGE_ROOT = realpathSync(fileURLToPath(new URL('../../core/', import.meta.url)));
 const PACKAGE_URL = pathToFileURL(`${PACKAGE_ROOT}/`);
 const PACKAGE_NAME = '@inkeep/openknowledge-core';
 
@@ -23,7 +23,7 @@ interface ProbeReport {
 }
 
 const packageJson: { exports: Record<string, { default: string }> } = JSON.parse(
-  readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../core/package.json', import.meta.url), 'utf8'),
 );
 
 function builtTarget(subpath: string): URL {

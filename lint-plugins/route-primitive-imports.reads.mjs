@@ -2,7 +2,7 @@ export const PACKAGES_SCAN_ROOT = 'packages';
 export const SOURCE_DIRECTORY = 'src';
 
 export const ROUND_READS = {
-  test: './route-primitive-imports.uncached.test.mjs',
+  test: './route-primitive-imports.test.mjs',
   reads:
     'package production sources scanned for route-and-admit consumers and the lint fixture inputs',
   include: [

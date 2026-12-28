@@ -7,7 +7,7 @@ export const CONTRACT_SEARCH_ROOTS = [
 ];
 
 export const ROUND_READS = {
-  test: './origin-undoability-sweep.uncached.test.ts',
+  test: './origin-undoability-sweep.test.ts',
   reads: 'source origin declarations and the contract tests discovered under their search roots',
   include: CONTRACT_SEARCH_ROOTS.map((root) => `${root}/**/*.{ts,tsx}`),
 };

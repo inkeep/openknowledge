@@ -1199,9 +1199,6 @@ importers:
       ajv-formats:
         specifier: ^3.0.1
         version: 3.0.1(ajv@8.20.0)
-      commonmark.json:
-        specifier: 0.31.0
-        version: 0.31.0
       culori:
         specifier: ^4.0.2
         version: 4.0.2

@@ -1,4 +1,4 @@
-// FIXTURE: drives `lint-plugins/ok-rules/tests/no-config-dir-literal.uncached.test.mjs` via a
+// FIXTURE: drives `lint-plugins/ok-rules/tests/no-config-dir-literal.test.mjs` via a
 // shell-out to `pnpm exec oxlint`. Not part of the main lint: `__fixtures__/` is in
 // `oxlint.config.ts#ignorePatterns`, and `__fixtures__/oxlint.fixtures.json` re-enables the rule.
 //

@@ -1,4 +1,4 @@
-// FIXTURE: drives `lint-plugins/ok-rules/tests/no-raw-uuid-validator.uncached.test.mjs`.
+// FIXTURE: drives `lint-plugins/ok-rules/tests/no-raw-uuid-validator.test.mjs`.
 // Not part of the main lint: `__fixtures__/` is in `oxlint.config.ts#ignorePatterns`, and
 // `__fixtures__/oxlint.fixtures.json` re-enables the rule.
 //

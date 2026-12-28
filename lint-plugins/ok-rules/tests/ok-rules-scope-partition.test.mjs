@@ -16,15 +16,14 @@ import { OK_RULES_FIXTURES_DIR, OK_RULES_TESTS_DIR } from './ok-rules-scope-part
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const TESTS_DIR = join(REPO_ROOT, OK_RULES_TESTS_DIR);
 const FIXTURES_DIR = join(REPO_ROOT, OK_RULES_FIXTURES_DIR);
-const TIER_TEST = /\.uncached\.test\.(?:mjs|ts)$/;
-const CODE_FILE = /\.[cm]?[jt]sx?$/;
+const RULE_TEST = /\.test\.(?:mjs|ts)$/;
 
 const registered = Object.keys(rules).sort();
 
 function publicTestStems() {
   return readdirSync(TESTS_DIR)
-    .filter((name) => TIER_TEST.test(name) && !name.includes('.private.'))
-    .map((name) => name.replace(TIER_TEST, ''));
+    .filter((name) => RULE_TEST.test(name) && !name.includes('.private.'))
+    .map((name) => name.replace(RULE_TEST, ''));
 }
 
 describe('ok-rules scope table', () => {
@@ -145,25 +144,11 @@ describe('scoped() through a symlinked repository path', () => {
 });
 
 describe('ok-rules fixture tests', () => {
-  test('every file in the tests directory runs in the uncached tier, or is a helper or a read declaration', () => {
-    const misplaced = readdirSync(TESTS_DIR).filter(
-      (name) =>
-        CODE_FILE.test(name) &&
-        !TIER_TEST.test(name) &&
-        !name.endsWith('.test-helper.mjs') &&
-        !name.endsWith('.reads.mjs'),
-    );
-    expect(
-      misplaced,
-      'a fixture test here is named <rule>.uncached.test.mjs or <rule>.uncached.test.ts, so the uncached tier runs it',
-    ).toEqual([]);
-  });
-
   test('every rule the `ok` plugin registers has its fixture test here', () => {
     const stems = new Set(publicTestStems());
     expect(
       registered.filter((rule) => !stems.has(rule)),
-      'a rule ships with lint-plugins/ok-rules/tests/<rule>.uncached.test.mjs or .uncached.test.ts (precedent #lint-rules-are-oxlint-plugins)',
+      'a rule ships with lint-plugins/ok-rules/tests/<rule>.test.mjs or .test.ts (precedent #lint-rules-are-oxlint-plugins)',
     ).toEqual([]);
   });
 });

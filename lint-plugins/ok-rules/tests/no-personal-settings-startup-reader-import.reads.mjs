@@ -1,7 +1,7 @@
 import { STARTUP_READER } from '../personal-settings-reader-forms.mjs';
 
 export const ROUND_READS = {
-  test: './no-personal-settings-startup-reader-import.uncached.test.mjs',
+  test: './no-personal-settings-startup-reader-import.test.mjs',
   reads:
     'the reader rule, names table and exact importer list, its fixture, its production lint inputs and test-only source marker, and the module whose reader export it guards',
   include: [

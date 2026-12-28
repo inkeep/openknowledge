@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './device-deck-slidev.uncached.test.ts',
+  test: './device-deck-slidev.test.ts',
   reads: 'The installed compiler and verifier used by the device preview',
   include: [
     'packages/server/package.json',

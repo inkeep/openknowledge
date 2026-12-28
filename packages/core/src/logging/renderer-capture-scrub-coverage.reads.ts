@@ -2,7 +2,7 @@ export const PACKAGES_SCAN_ROOT = 'packages';
 export const SOURCE_DIRECTORY = 'src';
 
 export const ROUND_READS = {
-  test: './renderer-capture-scrub-coverage.uncached.test.ts',
+  test: './renderer-capture-scrub-coverage.test.ts',
   reads: 'every package source tree scanned for renderer capture sinks and each package manifest',
   include: [
     `${PACKAGES_SCAN_ROOT}/*/${SOURCE_DIRECTORY}/**/*.{ts,tsx}`,

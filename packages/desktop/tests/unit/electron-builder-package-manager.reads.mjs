@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './electron-builder-package-manager.uncached.test.mjs',
+  test: './electron-builder-package-manager.test.mjs',
   reads:
     'The workspace definition and both package manager declarations used by the desktop builder',
   include: ['pnpm-workspace.yaml', 'package.json', 'packages/desktop/package.json'],

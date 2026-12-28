@@ -3,6 +3,7 @@ export const READ_SCOPE = {
   tests: ['**/*.test.ts', '**/*.test.tsx'],
   except: [
     'per-session-um-perf.test.ts',
+    'server-authority-registry.test.ts',
     'test-script-invariants.test.ts',
     'vite-worker-cachedir-isolation.test.ts',
   ],

@@ -43,9 +43,12 @@ describe(`${RULE} oxlint rule`, () => {
     expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
   });
 
-  test.each(['core', 'server', 'cli', 'desktop'])('covers the %s package, which runs Git', (name) => {
-    expect(isInScope(RULE, `packages/${name}/src/index.ts`)).toBe(true);
-  });
+  test.each(['core', 'server', 'cli', 'desktop'])(
+    'covers the %s package, which runs Git',
+    (name) => {
+      expect(isInScope(RULE, `packages/${name}/src/index.ts`)).toBe(true);
+    },
+  );
 
   test('exempts every verb whose "--" operands are not pathspecs, and nothing else', () => {
     expect([...NON_PATHSPEC_VERBS].sort()).toEqual([

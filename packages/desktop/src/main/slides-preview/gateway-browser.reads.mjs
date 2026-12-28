@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './gateway-browser.uncached.test.ts',
+  test: './gateway-browser.test.ts',
   reads: 'The workspace preview runner and compiler payload that serve the slides',
   include: ['packages/server/package.json', 'packages/slidev-toolchain/package.json'],
   roots: [

@@ -1899,7 +1899,7 @@ describe('known-reds on this tree', () => {
   test('scans every runner’s test files and nothing under reports/ or specs/', () => {
     expect(files).toEqual(
       expect.arrayContaining([
-        'scripts/check-known-reds.uncached.test.mjs',
+        'scripts/check-known-reds.test.mjs',
         'test-support/known-bug.test.ts',
         'packages/app/tests/stress/file-tree-create.e2e.ts',
         'packages/desktop/tests/smoke/mcp-wiring.e2e.ts',
@@ -1942,7 +1942,7 @@ describe('known-reds on this tree', () => {
   test('the convention doc and the guard cite each other', () => {
     const doc = readFileSync(join(OK_ROOT, CONVENTION_DOC), 'utf8');
     for (const cited of [
-      'scripts/check-known-reds.uncached.test.mjs',
+      'scripts/check-known-reds.test.mjs',
       'scripts/known-reds.mjs',
       'scripts/known-reds-allowlist.json',
       'pnpm known-reds',

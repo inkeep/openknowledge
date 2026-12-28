@@ -1,6 +1,6 @@
 // biome-ignore-all format: fixture cases keep one diagnostic per marked line
 // biome-ignore-all lint/correctness/noUnusedVariables: each declaration is a positive or negative case
-// FIXTURE — drives `no-handler-permission-refusal.uncached.test.mjs` via shell-out to oxlint.
+// FIXTURE — drives `no-handler-permission-refusal.test.mjs` via shell-out to oxlint.
 // Not part of the main lint: `__fixtures__/` is in `oxlint.config.ts#ignorePatterns`, and
 // `__fixtures__/oxlint.fixtures.json` re-enables the rules for the test.
 //

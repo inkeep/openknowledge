@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -35,10 +36,10 @@ function temporaryDirectory(): string {
 function payloadRoot(root = temporaryDirectory()): string {
   for (const name of ['package.json', 'payload.mjs'])
     copyFileSync(join(toolchain, name), join(root, name));
-  mkdirSync(join(root, 'node_modules'));
-  for (const name of ['@slidev', 'floating-vue'])
+  mkdirSync(join(root, 'node_modules/@slidev'), { recursive: true });
+  for (const name of ['@slidev/cli', '@slidev/theme-default', 'floating-vue'])
     symlinkSync(
-      join(toolchain, 'node_modules', name),
+      realpathSync(join(toolchain, 'node_modules', name)),
       join(root, 'node_modules', name),
       process.platform === 'win32' ? 'junction' : 'dir',
     );

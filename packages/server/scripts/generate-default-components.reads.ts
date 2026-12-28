@@ -5,7 +5,7 @@ export const DEFAULT_COMPONENTS_MODULE_PATH =
 export const APP_TSCONFIG_PATH = 'packages/app/tsconfig.json';
 
 export const ROUND_READS = {
-  test: './generate-default-components.uncached.test.ts',
+  test: './generate-default-components.test.ts',
   reads:
     'the default components TSDoc file and the core modules it imports, the generated module it compares, the package, TypeScript and Biome configuration, and the lockfile that pins the TypeScript and Biome versions',
   include: [

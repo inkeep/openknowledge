@@ -556,7 +556,7 @@ describe('only the outermost Vitest run applies the floor and writes a report', 
   );
 
   test(
-    'a run whose projects each carry the plugin, as the uncached tier does, writes one report and applies the floor once',
+    'a run whose projects each carry the plugin writes one report and applies the floor once',
     async ({ signal }) => {
       const root = fixturePackage(
         '@ok-fixture/projects',
@@ -568,7 +568,7 @@ describe('only the outermost Vitest run applies the floor and writes a report', 
       );
       const run = await runVitest(signal, root, ['run'], {
         GITHUB_ACTIONS: 'true',
-        npm_lifecycle_event: 'test:uncached',
+        npm_lifecycle_event: 'test:projects',
       });
       expect(run.signal).toBeNull();
       expect(run.status, run.output).toBe(1);
@@ -578,11 +578,11 @@ describe('only the outermost Vitest run applies the floor and writes a report', 
         'the run executed no test (collected 6: 4 skipped, 2 todo, 0 unfinished; 2 files)',
       );
       expect(reportDirectory(root)).toEqual([
-        'vitest-test-uncached.json',
-        'vitest-test-uncached.provenance.json',
+        'vitest-test-projects.json',
+        'vitest-test-projects.provenance.json',
       ]);
       expect(
-        readJson<VitestJsonReport>(join(root, 'test-results', 'vitest-test-uncached.json'))
+        readJson<VitestJsonReport>(join(root, 'test-results', 'vitest-test-projects.json'))
           .numTotalTests,
       ).toBe(6);
     },

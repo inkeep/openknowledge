@@ -1,5 +1,4 @@
 import { declares, type ReadDeclaration } from './read-declarations-match.ts';
-import { isUncachedTestFile } from './uncached-tier.ts';
 
 export const READ_SCOPE_EXPORT = 'READ_SCOPE';
 export const READ_SCOPE_MODULE = /\.read-scope\.(?:ts|mjs)$/;
@@ -77,7 +76,7 @@ export function readScopeFrom(module: string, declared: unknown): ReadScope | st
 
 function matchesTest(scope: ReadScope, testPath: string): boolean {
   const prefix = `${scope.dir}/`;
-  if (isUncachedTestFile(testPath) || !testPath.startsWith(prefix)) return false;
+  if (!testPath.startsWith(prefix)) return false;
   return declares({ include: scope.tests, exclude: scope.except }, testPath.slice(prefix.length));
 }
 

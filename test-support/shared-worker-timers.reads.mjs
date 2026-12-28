@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './shared-worker-timers.uncached.test.ts',
+  test: './shared-worker-timers.test.ts',
   reads: 'the generated shared project, its timer setups and the fixture files run in it',
   roots: [
     'test-support/fixtures/shared-worker-timers/**',

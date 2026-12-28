@@ -9,7 +9,7 @@
   },
   "files": [
     "../../test-support/test-home-observation.fixture.ts",
-    "../../test-support/test-home.uncached.test.ts"
+    "../../test-support/test-home.test.ts"
   ],
   "include": [
     "src",

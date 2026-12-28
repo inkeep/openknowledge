@@ -1,8 +1,9 @@
 export const ROUND_READS = {
-  test: './slides-compile-gate.uncached.test.ts',
+  test: './slides-compile-gate.test.ts',
   reads:
     'Loads workspace and server manifests and serves slides through the Slidev runner and payload',
   include: [
+    'packages/desktop/package.json',
     'package.json',
     'packages/server/package.json',
     'packages/slidev-toolchain/package.json',

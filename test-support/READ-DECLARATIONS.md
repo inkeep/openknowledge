@@ -30,7 +30,7 @@ A declaration is all you write, unless it reads a file itself. Then read that fi
 - **Glob syntax** ([`./read-declarations-match.ts`](./read-declarations-match.ts)): exact paths, `*`, `?`, `**`, and non-nested `{a,b}` brace alternation. Do not use negated globs, leading `/`, or `.` / `..` segments.
 - **Erasable syntax:** declaration modules are loaded through Node's type stripping, so keep them to erasable TypeScript syntax and explicit import extensions.
 
-**Worked example:** [`./shared-worker-timers.reads.mjs`](./shared-worker-timers.reads.mjs) declares both `roots` (shared timer setups and test-support helpers loaded by path) and `include` (`package.json`, `tsconfig.json`) for `./shared-worker-timers.uncached.test.ts`.
+**Worked example:** [`./shared-worker-timers.reads.mjs`](./shared-worker-timers.reads.mjs) declares both `roots` (shared timer setups and test-support helpers loaded by path) and `include` (`package.json`, `tsconfig.json`) for `./shared-worker-timers.test.ts`.
 
 ## Bundle guards
 
@@ -61,7 +61,7 @@ export const READ_SCOPE = {
 ```
 
 - **`within`** (required): workspace-root-relative package directory (no leading `/`, `.`, or `..`). The scope module itself must lie under `within/`.
-- **`tests`** (required) and **`except`** (optional): globs relative to the scope module's directory matching the covered tests. Uncached-tier tests (`*.uncached.test.*`) are never matched by a read scope.
+- **`tests`** (required) and **`except`** (optional): globs relative to the scope module's directory matching the covered tests.
 - **`reads`** (required): non-empty summary of what the covered tests read.
 - **`include`** (required, may be empty) and **`exclude`** (optional): globs relative to the workspace root, all under `within/`.
 - **`via`** (optional) is a nonempty list of exact workspace-root-relative paths under `within/`. Each must name an existing source module. Globs are invalid.
@@ -69,7 +69,7 @@ export const READ_SCOPE = {
 The scope selects tests when the scope module changes or an input matches after exclusions, including an output [generated from a changed file](./generated-files.ts).
 
 - **Without `via`**, every matching test is selected. Its observed reads under `within/` outside `node_modules` must be covered by its own declaration (including derived `roots` reads) or any applicable bounding scope, after exclusions. The test itself and its declaration and bounding scope modules are exempt. Also register git-ignored generated inputs in `GENERATED_FILES` in [`generated-files.ts`](./generated-files.ts), or list the test in `except`.
-- **With `via`**, only matching tests that load a listed module are selected. This scope adds no runtime read bound. It cannot cover consumers outside the package’s own tests, such as uncached-tier tests, Playwright specs or tests in another package.
+- **With `via`**, only matching tests that load a listed module are selected. This scope adds no runtime read bound. It cannot cover consumers outside the package’s own tests, such as Playwright specs or tests in another package.
 
 **Worked example:** [`../packages/sqlite-storage/shipped-local-search.read-scope.ts`](../packages/sqlite-storage/shipped-local-search.read-scope.ts) is a bounding scope declaring the shipped local-search migration journal and SQL files read by three SQLite storage tests.
 

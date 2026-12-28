@@ -4,7 +4,6 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configDefaults, type ViteUserConfig } from 'vitest/config';
 import { testsTheReadCheckMayCheck } from './read-declarations-lookup.ts';
-import { UNCACHED_TEST_GLOBS } from './uncached-tier.ts';
 import { vitestRunEvidence } from './vitest-run-evidence.ts';
 
 const cpuCount = availableParallelism();
@@ -60,7 +59,7 @@ export const okVitestBase = {
       '**/*.e2e.*',
       '**/*.browser.test.ts?(x)',
       '**/*.node.test.ts?(x)',
-      ...UNCACHED_TEST_GLOBS,
+      '**/worker-mirror.*',
       '**/dist/**',
       '**/.next/**',
     ],

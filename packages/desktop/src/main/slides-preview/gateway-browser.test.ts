@@ -92,7 +92,9 @@ describe('browser console filter', () => {
 });
 
 describe('real Slidev read-only gateway', () => {
-  it('renders, updates and isolates viewer navigation without cookies, denies writes and closes revoked sockets', async () => {
+  it('renders, updates and isolates viewer navigation without cookies, denies writes and closes revoked sockets', async ({
+    skip,
+  }) => {
     const leases = new Map<string, PreviewLease>();
     const app = createServer((req, res) => {
       const lease = leases.get(req.url ?? '');
@@ -131,6 +133,20 @@ describe('real Slidev read-only gateway', () => {
     });
     cleanup.push(() => gateway.close());
     const port = await listenOnLoopback(gateway.server);
+    const browser = await chromium
+      .launch({
+        args: [
+          `--host-resolver-rules=MAP *.${previewSuffix} 127.0.0.1:${port}, MAP app.test 127.0.0.1`,
+          '--no-proxy-server',
+          '--test-third-party-cookie-phaseout',
+        ],
+      })
+      .catch((error: unknown) => {
+        if (String(error).includes("Executable doesn't exist"))
+          skip('Playwright has no Chromium on this machine');
+        throw error;
+      });
+    cleanup.push(() => browser.close());
     const initial = source('Initial', 1);
     initial.content = initial.content.replace(
       '$E = mc^2$\n\n```mermaid\nflowchart LR\n A --> B\n```\n\n',
@@ -141,14 +157,6 @@ describe('real Slidev read-only gateway', () => {
     const second = await manager.open('project-a', 'doc-a', 'bob');
     leases.set('/a', first);
     leases.set('/b', second);
-    const browser = await chromium.launch({
-      args: [
-        `--host-resolver-rules=MAP *.${previewSuffix} 127.0.0.1:${port}, MAP app.test 127.0.0.1`,
-        '--no-proxy-server',
-        '--test-third-party-cookie-phaseout',
-      ],
-    });
-    cleanup.push(() => browser.close());
     const context = await browser.newContext();
     let a = await context.newPage();
     const cdp = await context.newCDPSession(a);

@@ -1,4 +1,4 @@
-// FIXTURE — drives `no-unwrapped-user-facing-string.uncached.test.mjs` via shell-out to
+// FIXTURE — drives `no-unwrapped-user-facing-string.test.mjs` via shell-out to
 // oxlint. Not part of the main lint: `__fixtures__/` is in
 // `oxlint.config.ts#ignorePatterns`, and `__fixtures__/oxlint.fixtures.json`
 // re-enables the rules for the test.

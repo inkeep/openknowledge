@@ -6,7 +6,7 @@ const localPlugins = [config, ...config.overrides]
   .map((plugin) => plugin.slice(2));
 
 export const ROUND_READS = {
-  test: './no-comments.uncached.test.ts',
+  test: './no-comments.test.ts',
   reads: 'The two oxlint scopes and fixture sources compared with the comment predicate',
   include: [
     'lint-plugins/ok-rules/browser-storage-exemptions.json',

@@ -1,10 +1,10 @@
 /// <reference types="vite/client" />
-import { join, relative, sep } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { expect, inject } from 'vitest';
 import { RULE_SCOPES } from '../lint-plugins/ok-rules/scope.mjs';
-import type { OkRulesFixtureLint } from './ok-rules-fixture-lint.ts';
-import { UNCACHED_TIER_CONFIG } from './uncached-tier';
 
 const OK_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -39,26 +39,53 @@ function comparePositions(a: OkRulesFixtureDiagnostic, b: OkRulesFixtureDiagnost
   );
 }
 
-function outsideTheTier(): Error {
-  const testPath = expect.getState().testPath;
-  const test = testPath
-    ? relative(OK_ROOT, testPath).split(sep).join('/')
-    : 'lint-plugins/ok-rules/tests';
-  return new Error(
-    `read-ok-rules-config: no ok-rules fixture lint was provided to this test, so it is running outside the uncached tier, whose global setup lints every fixture once. Run it from the Open Knowledge root with: pnpm exec vitest run --config ${UNCACHED_TIER_CONFIG} ${test}`,
+const OK_RULES_FIXTURES = 'lint-plugins/ok-rules/__fixtures__';
+const OUTPUT_LIMIT = 4000;
+
+interface ReportedDiagnostic {
+  code?: string;
+  message?: string;
+  labels?: Array<{ span?: { line?: number; column?: number } }>;
+}
+
+const reports = new Map<string, ReportedDiagnostic[]>();
+
+function oxlintBin(): string {
+  const manifest = createRequire(import.meta.url).resolve('oxlint/package.json');
+  const { bin } = JSON.parse(readFileSync(manifest, 'utf8')) as { bin: Record<string, string> };
+  return join(dirname(manifest), bin.oxlint);
+}
+
+function reportOn(fixtureRel: string): ReportedDiagnostic[] {
+  const { error, status, signal, stdout, stderr } = spawnSync(
+    process.execPath,
+    [oxlintBin(), '-f', 'json', '-c', `${OK_RULES_FIXTURES}/oxlint.fixtures.json`, fixtureRel],
+    { cwd: OK_ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
   );
+  const output = `stdout: ${stdout?.slice(0, OUTPUT_LIMIT)}\nstderr: ${stderr?.slice(0, OUTPUT_LIMIT)}`;
+  if (error || status !== 1 || !stdout.startsWith('{'))
+    throw new Error(
+      `read-ok-rules-config: oxlint over ${fixtureRel} ${error ? `could not run (${error.message})` : `exited ${status ?? `on signal ${signal}`}`} without the report of a failed lint, so no rule's fires can be read from it. Every fixture carries error-severity fires, so a clean lint exits 1 and prints them.\n${output}`,
+    );
+  const report = JSON.parse(stdout) as {
+    number_of_files?: number;
+    diagnostics?: ReportedDiagnostic[];
+  };
+  if (report.number_of_files !== 1)
+    throw new Error(
+      `read-ok-rules-config: oxlint linted ${report.number_of_files} files, not ${fixtureRel} alone`,
+    );
+  return report.diagnostics ?? [];
 }
 
 export function lintOkRulesFixture(fixtureRel: string): OkRulesFixtureDiagnostic[] {
-  const lint: OkRulesFixtureLint | undefined = inject('okRulesFixtureLint');
-  if (lint === undefined) throw outsideTheTier();
-  if ('error' in lint) throw new Error(lint.error);
   if (!Object.hasOwn(LINT_INPUTS, `../${fixtureRel}`))
     throw new Error(
       `read-ok-rules-config: ${fixtureRel} is not on disk, so no diagnostic can name it`,
     );
-  return lint.diagnostics
-    .filter((diagnostic) => diagnostic.filename === fixtureRel)
+  const diagnostics = reports.get(fixtureRel) ?? reportOn(fixtureRel);
+  reports.set(fixtureRel, diagnostics);
+  return diagnostics
     .map((diagnostic) => {
       const span = diagnostic.labels?.[0]?.span;
       if (typeof diagnostic.code !== 'string') {

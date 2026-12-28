@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './toolchain-verifier.uncached.test.ts',
+  test: './toolchain-verifier.test.ts',
   reads: 'Runs the Slidev toolchain verifier against workspace and lockfile-shaped fixtures.',
   include: [
     'package.json',

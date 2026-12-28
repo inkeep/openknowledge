@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './native-preview-parent.uncached.test.ts',
+  test: './native-preview-parent.test.ts',
   reads: 'Launches the Slidev preview runner and loads the workspace compiler payload',
   include: ['packages/slidev-toolchain/package.json'],
   roots: [

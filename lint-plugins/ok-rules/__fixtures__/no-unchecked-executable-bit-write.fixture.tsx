@@ -1,4 +1,4 @@
-// FIXTURE: drives `lint-plugins/ok-rules/tests/no-unchecked-executable-bit-write.uncached.test.mjs`.
+// FIXTURE: drives `lint-plugins/ok-rules/tests/no-unchecked-executable-bit-write.test.mjs`.
 // Not part of the main lint: `__fixtures__/` is in `oxlint.config.ts#ignorePatterns`, and
 // `__fixtures__/oxlint.fixtures.json` re-enables the rule.
 //

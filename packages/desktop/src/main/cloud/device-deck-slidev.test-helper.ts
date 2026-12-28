@@ -45,9 +45,13 @@ const CLOUD: Extract<SlideDeckBrain, { readonly host: 'cloud' }> = {
 async function offlineRegistryInstall(tree: string): Promise<void> {
   const modules = join(tree, 'node_modules');
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  await mkdir(modules);
-  for (const name of ['@slidev', 'floating-vue'])
-    await symlink(join(TOOLCHAIN, 'node_modules', name), join(modules, name), linkType);
+  await mkdir(join(modules, '@slidev'), { recursive: true });
+  for (const name of ['@slidev/cli', '@slidev/theme-default', 'floating-vue'])
+    await symlink(
+      await realpath(join(TOOLCHAIN, 'node_modules', name)),
+      join(modules, name),
+      linkType,
+    );
   const cli = await realpath(join(TOOLCHAIN, 'node_modules', '@slidev', 'cli', 'package.json'));
   const esbuild = dirname(createRequire(cli).resolve('esbuild/package.json'));
   await symlink(esbuild, join(modules, 'esbuild'), linkType);
@@ -64,8 +68,9 @@ export async function managedSlidevShell(brain: DeviceBrain, registry?: Registry
   await mkdir(home);
   const runtimeBin = registry?.runtimeBinDir ?? join(home, 'managed-runtime', 'bin');
   const registryInstalls: (readonly string[])[] = [];
+  const managedNode = join(runtimeBin, process.platform === 'win32' ? 'node.exe' : 'node');
   const run: RunCommand = async (file, args, options) => {
-    if (registry === undefined && file === join(runtimeBin, 'node') && args[1] === 'ci') {
+    if (registry === undefined && file === managedNode && args[1] === 'ci') {
       registryInstalls.push(args);
       await offlineRegistryInstall(options.cwd);
       return { exitCode: 0, signal: null, stderr: '' };

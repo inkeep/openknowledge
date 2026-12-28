@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './playwright-final-failure-annotations.uncached.test.ts',
+  test: './playwright-final-failure-annotations.test.ts',
   reads: 'The retry outcomes run with the app and desktop Playwright configurations',
   roots: [
     'test-support/owner-lifeline.ts',

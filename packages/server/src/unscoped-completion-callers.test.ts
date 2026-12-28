@@ -3,7 +3,7 @@ import { join, relative, sep } from 'node:path';
 import { expect, test } from 'vitest';
 import { isTestOnlySourceFile } from '../../../test-support/test-only-source-file.mjs';
 
-import { SOURCE_SCAN_ROOT } from './brain-action-authority.reads';
+import { SOURCE_SCAN_ROOT } from './unscoped-completion-callers.reads';
 
 const packagesDir = join(import.meta.dirname, '../../..', SOURCE_SCAN_ROOT);
 const definitionFile = 'server/src/brain-action-authority.ts';

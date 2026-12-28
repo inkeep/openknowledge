@@ -1,4 +1,4 @@
-// FIXTURE: drives `lint-plugins/ok-rules/tests/no-document-name-guess.uncached.test.mjs`.
+// FIXTURE: drives `lint-plugins/ok-rules/tests/no-document-name-guess.test.mjs`.
 // Not part of the main lint: `__fixtures__/` is in `oxlint.config.ts#ignorePatterns`, and
 // `__fixtures__/oxlint.fixtures.json` re-enables the rule.
 //

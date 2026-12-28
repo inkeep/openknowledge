@@ -1,4 +1,4 @@
-// FIXTURE — drives `require-reduced-motion-guard.uncached.test.ts` via shell-out
+// FIXTURE — drives `require-reduced-motion-guard.test.ts` via shell-out
 // to oxlint. Not part of the main lint: `__fixtures__/` is in
 // `oxlint.config.ts#ignorePatterns`.
 

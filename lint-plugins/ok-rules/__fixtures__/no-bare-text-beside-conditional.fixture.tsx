@@ -1,4 +1,4 @@
-// FIXTURE — drives `no-bare-text-beside-conditional.uncached.test.mjs` via
+// FIXTURE — drives `no-bare-text-beside-conditional.test.mjs` via
 // oxlint. Not part of the main lint: `__fixtures__/` is in
 // `oxlint.config.ts#ignorePatterns`, and `__fixtures__/oxlint.fixtures.json`
 // re-enables the rules for the test.

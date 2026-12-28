@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './require-lazy-with-preload.uncached.test.mjs',
+  test: './require-lazy-with-preload.test.mjs',
   reads: 'the production lint configuration, copied rule tree and wrapper',
   include: [
     'lint-plugins/**',

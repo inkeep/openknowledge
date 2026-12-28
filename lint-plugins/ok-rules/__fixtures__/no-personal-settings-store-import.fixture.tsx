@@ -1,7 +1,7 @@
 // biome-ignore-all format: fixture cases keep one diagnostic per marked line
 // biome-ignore-all lint/performance/noDynamicNamespaceImportAccess: computed namespace access is a positive fixture case
 // biome-ignore-all assist/source/organizeImports: each import form is a separate positive or negative case; merging or reordering them would erase cases and shift the asserted positions
-// FIXTURE — drives `no-personal-settings-store-import.uncached.test.mjs` via shell-out to oxlint.
+// FIXTURE — drives `no-personal-settings-store-import.test.mjs` via shell-out to oxlint.
 // Not part of the main lint: `__fixtures__/` is in `oxlint.config.ts#ignorePatterns`, and
 // `__fixtures__/oxlint.fixtures.json` re-enables the rules for the test.
 //

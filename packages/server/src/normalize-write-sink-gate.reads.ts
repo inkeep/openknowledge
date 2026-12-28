@@ -3,7 +3,7 @@ import { TEST_ONLY_SOURCE_SUFFIXES } from '../../../test-support/test-only-sourc
 export const SOURCE_SCAN_ROOTS = ['packages/app/src', 'packages/server/src', 'packages/core/src'];
 
 export const ROUND_READS = {
-  test: './normalize-write-sink-gate.uncached.test.ts',
+  test: './normalize-write-sink-gate.test.ts',
   reads: 'source files under the roots this scanner enumerates as text',
   include: [
     ...SOURCE_SCAN_ROOTS.map((root) => `${root}/**/*.{ts,tsx}`),

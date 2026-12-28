@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './slides-icon-resolution.uncached.test.ts',
+  test: './slides-icon-resolution.test.ts',
   reads: 'The desktop preview launches the Slidev runner with the workspace payload.',
   include: ['packages/server/package.json', 'packages/slidev-toolchain/package.json'],
   roots: [

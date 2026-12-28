@@ -2,7 +2,7 @@
 
 Run `pnpm known-reds` for pins, quarantines and CI-keyed skips, `--all` for the other skips and gates, or `--json` for [the full feed](#the-listing). It scans test files, so a clean listing says nothing about which tests a job executed.
 
-`scripts/known-reds.mjs` holds the scanner and owner list, `scripts/known-reds-allowlist.json` the temporary CI skips. Exit 1 means a violation and 2 means the scan could not run. The uncached guard `scripts/check-known-reds.uncached.test.mjs` applies the same checks.
+`scripts/known-reds.mjs` holds the scanner and owner list, `scripts/known-reds-allowlist.json` the temporary CI skips. Exit 1 means a violation and 2 means the scan could not run. The guard `scripts/check-known-reds.test.mjs` applies the same checks.
 
 ## A known bug: pin it
 
@@ -60,17 +60,15 @@ This is not a known red. Assert today's behaviour in an ordinary test whose titl
 
 ## A flake: quarantine it
 
-Outside the uncached tier, declare the test with `.skip`, tag it `quarantine` (`@quarantine` in Playwright), and give it the same tracking fields as a pin. Never pin a flake. The [uncached tier](#a-test-that-cannot-run-here) requires every collected test to execute.
+Declare the test with `.skip`, tag it `quarantine` (`@quarantine` in Playwright), and give it the same tracking fields as a pin. Never pin a flake.
 
 ## A test that cannot run here
 
-Outside the uncached tier, use the runner’s conditional skip and say why.
+Use the runner’s conditional skip and say why.
 - Vitest supports `test.skipIf(condition)` or `ctx.skip(condition, note)`.
 - Playwright uses `test.skip(condition, reason)`.
 
 Never `return` early from a test body on an environment condition, such as the platform, an environment variable or a missing build: the runner reports that as a pass.
-
-A test in the uncached tier (`*.uncached.test.*`) may not skip at all. That tier fails any run in which a collected test did not execute (including a conditional skip, `ctx.skip()`, a leftover `.only`, or a `-t` filter; narrow a run by file instead), and no `--reporter`, `--passWithNoTests`, or `--changed` flag removes the check (`test-support/uncached-tier-floor.ts`). A tier test must execute wherever the tier runs: if its subject is absent from the public mirror, name the file `<name>.private.uncached.test.ts` (dropped by the mirror's `**/*.private.*` exclusion together with its subject); never skip a test, or condition its definition or body (such as defining tests inside an `if`, an `.each` over an empty list beside other tests, or an early `return`), on a presence probe.
 
 A skip in a desktop smoke spec (`packages/desktop/tests/smoke/`) that fires on a gating desktop smoke lane, `desktop-smoke` on macOS or a `desktop-platform-suite` cell on Windows or Linux, turns that lane red unless it is declared:
 - A skip that a property of the lane causes, such as its platform, build variant or packaging, is declared by its reason under `laneSkipReasons` for that lane in the monorepo's `config/ok-never-runs-exclusions.json`, in the change that adds the skip. One entry covers every test that gives that reason on that lane.
@@ -86,7 +84,7 @@ The guard follows a condition through names declared in the same file: a renamed
 
 ## A test not written yet
 
-Use `test.todo('title')` outside the uncached tier.
+Use `test.todo('title')`.
 
 ## The listing
 

@@ -123,7 +123,6 @@ export default {
         'scripts/rename-document-paths.mjs',
         '.github/scripts/capture-release-bundle.mjs',
       ],
-      vitest: { entry: ['**/*.uncached.test.{ts,tsx,mjs}', '!.{agents,codex}/skills/**'] },
     },
     'packages/app': {
       entry: [

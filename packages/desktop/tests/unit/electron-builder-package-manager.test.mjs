@@ -18,9 +18,13 @@ describe('desktop packaging package manager', () => {
     expect(desktop.packageManager).toBe(workspace.packageManager);
   });
 
-  test.each([undefined, 'npm/11.0.0 node/v24.18.0'])(
+  test.for([undefined, 'npm/11.0.0 node/v24.18.0'])(
     'selects pnpm and its workspace for a direct Node invocation with user agent %s',
-    (userAgent) => {
+    (userAgent, { skip }) => {
+      skip(
+        process.platform === 'win32',
+        'started without pnpm on Windows, electron-builder falls back to npm, so packaging there runs under pnpm exec',
+      );
       const env = { ...process.env };
       for (const key of Object.keys(env)) {
         if (/^npm_/i.test(key) || key === 'INIT_CWD') delete env[key];

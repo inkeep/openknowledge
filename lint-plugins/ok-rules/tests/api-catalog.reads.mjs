@@ -1,5 +1,5 @@
 export const ROUND_READS = {
-  test: './api-catalog.uncached.test.mjs',
+  test: './api-catalog.test.mjs',
   reads:
     'the two published API documents it regenerates the catalog from, and the committed catalog',
   include: [

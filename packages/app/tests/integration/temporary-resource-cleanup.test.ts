@@ -1,9 +1,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { createRestartableServer } from '../packages/app/tests/integration/restartable-server.test-helper.ts';
-import { createTestServer } from '../packages/app/tests/integration/test-harness.ts';
-import { withTempDir } from './temp-dir.test-helper.ts';
+import { withTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
+import { createRestartableServer } from './restartable-server.test-helper.ts';
+import { createTestServer } from './test-harness.ts';
 
 async function withIsolatedTemp(fn: (root: string) => Promise<void>): Promise<void> {
   await withTempDir('ok-acquisition-cleanup-', async (root) => {
