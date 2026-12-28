@@ -95,6 +95,12 @@ export function withAgentCertificates(
   return file === undefined ? env : { ...env, [envKey(env, name)]: file };
 }
 
+export function withUvNativeTlsAsSystemCerts(env: Record<string, string>): Record<string, string> {
+  const nativeTls = env[envKey(env, 'UV_NATIVE_TLS')];
+  const systemCerts = envKey(env, 'UV_SYSTEM_CERTS');
+  return nativeTls && !env[systemCerts] ? { ...env, [systemCerts]: nativeTls } : env;
+}
+
 export function terminalAuthEnv(
   base: Record<string, string>,
   method: Record<string, string>,

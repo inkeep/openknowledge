@@ -36,7 +36,11 @@ import {
 } from '../fs-traced.ts';
 import { createKeyedSerializer } from '../keyed-serializer.ts';
 import type { PinoLogger } from '../logger.ts';
-import { overlayEnv, withAgentCertificates } from './agent-certificates.ts';
+import {
+  overlayEnv,
+  withAgentCertificates,
+  withUvNativeTlsAsSystemCerts,
+} from './agent-certificates.ts';
 import { downloadToFileWithSha, extractArchive, isWithin, sanitizeSegment } from './archive.ts';
 import {
   ACQUISITION_DETAIL_MAX_CHARS,
@@ -2689,7 +2693,13 @@ export function rewriteLaunchToManagedRuntime(
     };
   }
   env.UV_CACHE_DIR = runtime.cacheDir;
-  return { cmd: runtime.uvxBin, args: [...launch.args], env, kind: 'uvx', pathFromOverlay };
+  return {
+    cmd: runtime.uvxBin,
+    args: [...launch.args],
+    env: withUvNativeTlsAsSystemCerts(env),
+    kind: 'uvx',
+    pathFromOverlay,
+  };
 }
 
 export function withLoginShellPath(launch: ResolvedLaunch, loginShellPath: string): ResolvedLaunch {

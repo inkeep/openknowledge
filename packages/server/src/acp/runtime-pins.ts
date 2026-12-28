@@ -47,31 +47,31 @@ export const runtimePins: Record<'node' | 'uv', ManagedRuntimeReleasePin> = {
     },
   },
   uv: {
-    version: '0.11.28',
+    version: '0.14.0',
     targets: {
       'darwin-arm64': {
         filename: 'uv-aarch64-apple-darwin.tar.gz',
-        sha256: '33540eb7c883ab857eff79bd5ac2aa31fe27b595abecb4a9c003a2c998447232',
+        sha256: '9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1',
       },
       'darwin-x64': {
         filename: 'uv-x86_64-apple-darwin.tar.gz',
-        sha256: '2ad79983127ffca7d77b77ce6a24278d7e4f7b817a1acf72fea5f8124b4aac5e',
+        sha256: '07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45',
       },
       'linux-arm64': {
         filename: 'uv-aarch64-unknown-linux-gnu.tar.gz',
-        sha256: '03e9fe0a81b0718d0bc84625de3885df6cc3f89a8b6af6121d6b9f6113fb6533',
+        sha256: '8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef',
       },
       'linux-x64': {
         filename: 'uv-x86_64-unknown-linux-gnu.tar.gz',
-        sha256: 'e490a6464492183c5d4534a5527fb4440f7f2bb2f228162ad7e4afe076dc0224',
+        sha256: '5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9',
       },
       'win32-arm64': {
         filename: 'uv-aarch64-pc-windows-msvc.zip',
-        sha256: '3248109afad3ec59baad299d324ff53de17e2d9a3b3e21580ffd26744b11e036',
+        sha256: '8499027486706f43a068b484e8ff22cc2eafe84d9207da46de848832544ff404',
       },
       'win32-x64': {
         filename: 'uv-x86_64-pc-windows-msvc.zip',
-        sha256: '0a23463216d09c6a72ff80ef5dc5a795f07dc1575cb84d24596c2f124a441b7b',
+        sha256: '4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f',
       },
     },
   },

@@ -144,7 +144,8 @@ jobs:
       - name: Setup uv for ACP package acquisition tests
         uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
         with:
-          version: '0.11.28'
+          version: '0.14.0'
+          checksum: '5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9'
           enable-cache: false
 
       - name: Verify ACP package acquisition prerequisites

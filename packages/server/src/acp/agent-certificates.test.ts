@@ -159,24 +159,34 @@ test('Windows launches keep certificate settings in any letter case', async () =
   });
 });
 
-test('the downloaded uv keeps a chosen store and gets no certificate file', async () => {
-  await withAcquisitionHome(async () => {
-    using _roots = hostRoots();
-    const launch = await resolveRegistryLaunch(
-      registryPackage('example==1.0.0', 'uvx', { UV_SYSTEM_CERTS: 'true' }),
-      null,
-      log,
-    );
-    const { env } = rewriteLaunchToManagedRuntime(launch, {
-      kind: 'uv',
-      binDir: '/uv',
-      uvxBin: '/uv/uvx',
-      cacheDir: '/uv-cache',
+test.each<{ chosen: Record<string, string>; systemCerts: string; platform?: 'win32' }>([
+  { chosen: { UV_SYSTEM_CERTS: 'true' }, systemCerts: 'true' },
+  { chosen: { UV_NATIVE_TLS: 'true' }, systemCerts: 'true' },
+  { chosen: { UV_NATIVE_TLS: 'true', UV_SYSTEM_CERTS: 'false' }, systemCerts: 'false' },
+  { chosen: { uv_native_tls: 'false' }, systemCerts: 'false', platform: 'win32' },
+])(
+  'the downloaded uv keeps the store chosen with $chosen and gets no certificate file',
+  async ({ chosen, systemCerts, platform = process.platform }) => {
+    await withAcquisitionHome(async () => {
+      using _roots = hostRoots();
+      await withStubbedPlatform(platform, async () => {
+        const launch = await resolveRegistryLaunch(
+          registryPackage('example==1.0.0', 'uvx', chosen),
+          null,
+          log,
+        );
+        const { env } = rewriteLaunchToManagedRuntime(launch, {
+          kind: 'uv',
+          binDir: '/uv',
+          uvxBin: '/uv/uvx',
+          cacheDir: '/uv-cache',
+        });
+        expect(env.UV_SYSTEM_CERTS).toBe(systemCerts);
+        expect(env.SSL_CERT_FILE).toBeUndefined();
+      });
     });
-    expect(env.UV_SYSTEM_CERTS).toBe('true');
-    expect(env.SSL_CERT_FILE).toBeUndefined();
-  });
-});
+  },
+);
 
 test('an agent PATH is searched where the environment also has a variable named Path', async () => {
   await withAcquisitionHome(async () => {
