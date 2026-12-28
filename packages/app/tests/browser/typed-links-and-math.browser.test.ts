@@ -144,6 +144,25 @@ describe('typing into a page', () => {
     ['names of files', '*.md and *.txt', [['*.md and *.txt', []]]],
     ['powers in Python', 'so 2 ** 3 ** 4', [['so 2 ** 3 ** 4', []]]],
     ['two names with an underscore', '_id and _rev', [['_id and _rev', []]]],
+    ['a name behind an underscore', 'call _load_config first', [['call _load_config first', []]]],
+    ['a name behind two', 'call __load__config first', [['call __load__config first', []]]],
+    ['a name with a number', 'see _load_2 first', [['see _load_2 first', []]]],
+    [
+      'a slanted part in front of a word',
+      '*pre*fix',
+      [
+        ['pre', ['emphasis']],
+        ['fix', []],
+      ],
+    ],
+    [
+      'italics before a comma',
+      '_soon_, then',
+      [
+        ['soon', ['emphasis']],
+        [', then', []],
+      ],
+    ],
     ['two comparisons', 'x == 1 or y == 2', [['x == 1 or y == 2', []]]],
     ['two pairs of tildes', 'a ~~ b ~~ c', [['a ~~ b ~~ c', []]]],
     ['a range of prices', 'Tickets cost $5-$10', [['Tickets cost $5-$10', []]]],
@@ -422,6 +441,43 @@ describe('a Markdown link becomes one only at its own closing parenthesis', () =
 
     await expect.poll(() => shown(editor)).toEqual(['see ', board]);
   });
+});
+
+test('an underscore put into a name leaves the name as it is', async () => {
+  const { editor } = openPage('call loadconfig first');
+  editor.commands.setTextSelection(textPosition(editor, 'load'));
+
+  await type('_');
+  editor.commands.setTextSelection(textPosition(editor, 'config'));
+  await type('_');
+
+  expect(formatted(editor)).toEqual([['call _load_config first', []]]);
+});
+
+test('italics stay when an input method writes on behind them', async () => {
+  const { editor } = openPage();
+  await type('_soon_');
+
+  await cdp().send('Input.imeSetComposition', { text: 'n', selectionStart: 1, selectionEnd: 1 });
+  await handOver('你');
+
+  expect(formatted(editor)).toEqual([
+    ['soon', ['emphasis']],
+    ['你', []],
+  ]);
+});
+
+test('bold switched on behind italics stays, and so do the italics', async () => {
+  const { editor } = openPage();
+  await type('_soon_');
+
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+  await type('er');
+
+  expect(formatted(editor)).toEqual([
+    ['soon', ['emphasis']],
+    ['er', ['strong']],
+  ]);
 });
 
 describe('a link finished by an input method', () => {

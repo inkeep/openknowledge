@@ -8,7 +8,11 @@ import Italic, {
   underscoreInputRegex as italicUnderRe,
 } from '@tiptap/extension-italic';
 import type { MarkType } from '@tiptap/pm/model';
-import { keepingSignsAroundBlanks } from './typed-marks.ts';
+import {
+  keepingSignsAroundBlanks,
+  keepingUnderscoresInsideWords,
+  startsWithWord,
+} from './typed-marks.ts';
 
 export const EMPHASIS_STAR_INPUT_RE = italicStarRe;
 export const EMPHASIS_UNDERSCORE_INPUT_RE = italicUnderRe;
@@ -44,6 +48,8 @@ function delimiterInputRule(
       const { selection, doc } = editor.state;
       const to = range.to - (state.doc.content.size - doc.content.size);
       const prefixEnd = !selection.empty && selection.to === to ? selection.from : to;
+      const isUnderscore = sourceDelimiter === '_' || sourceDelimiter === '__';
+      if (isUnderscore && startsWithWord(doc.resolve(to).nodeAfter?.text)) return null;
       const matchEnd = range.from + match[0].length;
       const opening = matchEnd - match[1].length;
       const closing = matchEnd - width;
@@ -79,6 +85,10 @@ export const EmphasisFidelity = Italic.extend({
       delimiterInputRule(this.editor, this.type, '*'),
       delimiterInputRule(this.editor, this.type, '_'),
     ];
+  },
+
+  addProseMirrorPlugins() {
+    return [...(this.parent?.() ?? []), keepingUnderscoresInsideWords(this.editor)];
   },
 });
 
