@@ -6,6 +6,7 @@ import type { EditorState } from '@tiptap/pm/state';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { OPT_OUT_ATTR } from '../clipboard/index.ts';
+import { dispatchAsOwnUndoStep } from '../undo-isolation.ts';
 import { isRenderedElement } from '../utils/rendered-element.ts';
 import { appendTableColumn, appendTableRow, findTablePosFromDom } from './table-insert-commands.ts';
 import { ROW_EDGE_CELL } from './table-row-edges';
@@ -249,7 +250,7 @@ class TableInsertControlsView {
     if (pos === null) return;
     const tr = build(this.view.state, pos);
     if (!tr) return;
-    this.view.dispatch(tr);
+    dispatchAsOwnUndoStep(this.view, tr);
     this.view.focus();
   }
 }

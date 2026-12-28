@@ -1,9 +1,13 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import type { Extensions } from '@tiptap/core';
+import Collaboration from '@tiptap/extension-collaboration';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { undoManagerOf } from '../undo-isolation';
 import { sharedExtensions } from './shared';
 
 const browserVisibility = await vi.hoisted(async () => {
@@ -55,13 +59,15 @@ const OPEN_ACCORDION_MARKDOWN = [
 function TableEditor({
   onReady,
   source = MARKDOWN,
+  extensions = [],
 }: {
   onReady: (editor: Editor) => void;
   source?: string;
+  extensions?: Extensions;
 }) {
   const markdown = new MarkdownManager({ extensions: sharedExtensions });
   const editor = useEditor({
-    extensions: sharedExtensions,
+    extensions: [...sharedExtensions, ...extensions],
     immediatelyRender: true,
     content: markdown.parse(source) as object,
     onCreate: ({ editor }) => onReady(editor),
@@ -73,11 +79,12 @@ function TableEditor({
   );
 }
 
-async function mountTableEditor(source: string): Promise<Editor> {
+async function mountTableEditor(source: string, extensions?: Extensions): Promise<Editor> {
   let mounted: Editor | undefined;
   const view = renderWithI18n(
     <TableEditor
       source={source}
+      extensions={extensions}
       onReady={(editor) => {
         mounted = editor;
       }}
@@ -341,6 +348,46 @@ test('adding and removing the only table keeps the insertion controls in sync', 
     await expect.poll(() => buttons.elements()).toHaveLength(0);
   }
 });
+
+test.each([
+  { bar: 'Add row', becomes: ['Name|Count', 'Alpha|one', '|', 'x|'] },
+  { bar: 'Add column', becomes: ['Name|Count||x', 'Alpha|one||'] },
+])(
+  'typing after $bar goes into the newest cells, leaves the ones that were selected, and is a step of its own for Undo',
+  async ({ bar, becomes }) => {
+    browserVisibility.restore();
+    await page.viewport(1000, 800);
+    const document = new Y.Doc();
+    onTestFinished(() => document.destroy());
+    const editor = await mountTableEditor('Notes', [Collaboration.configure({ document })]);
+    const markdown = new MarkdownManager({ extensions: sharedExtensions });
+    editor.commands.setContent(
+      markdown.parse('| Name | Count |\n| --- | --- |\n| Alpha | one |\n') as object,
+    );
+    const undoManager = undoManagerOf(editor.state);
+    if (!undoManager) throw new Error('The editor keeps no Undo steps');
+    undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+    const cells: number[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'tableCell') cells.push(pos);
+    });
+    editor.commands.setCellSelection({ anchorCell: cells[0], headCell: cells[1] });
+    const button = page.getByRole('button', { name: bar, exact: true });
+    await button.click();
+    await button.click();
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+    await userEvent.keyboard('x');
+
+    const rows = () =>
+      editor.state.doc
+        .child(0)
+        .children.map((row) => row.children.map((cell) => cell.textContent).join('|'));
+    expect(rows()).toEqual(becomes);
+
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(rows()).toEqual(becomes.map((row) => row.replace('x', '')));
+  },
+);
 
 test('PRD-12237 shows insertion controls for a table in an open accordion before any edit', async () => {
   browserVisibility.restore();

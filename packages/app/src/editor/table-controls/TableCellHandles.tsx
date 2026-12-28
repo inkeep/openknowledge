@@ -2,7 +2,6 @@ import { autoUpdate, computePosition, offset } from '@floating-ui/dom';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
-import { TextSelection } from '@tiptap/pm/state';
 import {
   addColumnAfter,
   addColumnBefore,
@@ -10,7 +9,6 @@ import {
   addRowBefore,
   type Rect,
   selectedRect,
-  TableMap,
 } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import {
@@ -36,6 +34,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
 import { cn } from '@/lib/utils';
+import { putCursorInNewCells } from '../extensions/table-insert-commands';
 import { findOwnsSelection } from '../find-replace/tiptap-find-replace-extension';
 import { dispatchAsOwnUndoStep } from '../undo-isolation';
 import { isRenderedElement } from '../utils/rendered-element.ts';
@@ -63,16 +62,8 @@ function insertWithCursor(insert: typeof addRowBefore, edge: keyof Rect) {
   return ({ state, view }: Editor) => {
     insert(state, (tr) => {
       const rect = selectedRect(state);
-      const map = TableMap.get(tr.doc.resolve(rect.tableStart).parent);
-      const at = rect[edge];
-      const added =
-        edge === 'top' || edge === 'bottom'
-          ? { left: 0, top: at, right: map.width, bottom: at + 1 }
-          : { left: at, top: 0, right: at + 1, bottom: map.height };
-      const firstCell = map.cellsInRect(added).at(0);
-      if (firstCell !== undefined)
-        tr.setSelection(TextSelection.near(tr.doc.resolve(rect.tableStart + firstCell + 1)));
-      dispatchAsOwnUndoStep(view, tr);
+      const axis = edge === 'top' || edge === 'bottom' ? 'row' : 'column';
+      dispatchAsOwnUndoStep(view, putCursorInNewCells(tr, rect.tableStart, axis, rect[edge]));
       view.focus();
     });
   };
