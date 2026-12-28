@@ -381,6 +381,10 @@ export function SourceEditor({
                   '&': {
                     height: '100%',
                   },
+                  '.editor-doc-scroll:focus & .cm-line::selection, .editor-doc-scroll:focus & .cm-line ::selection':
+                    {
+                      backgroundColor: 'var(--selection-soft) !important',
+                    },
                   '&:not(.cm-focused) .cm-scroller': {
                     overflowAnchor: 'auto',
                   },

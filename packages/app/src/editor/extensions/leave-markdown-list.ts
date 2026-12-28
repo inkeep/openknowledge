@@ -7,9 +7,68 @@ import {
   EditorState,
   Prec,
   type StateCommand,
+  StateEffect,
+  StateField,
   Transaction,
 } from '@codemirror/state';
-import { keymap } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
+
+interface ContinuedMarker {
+  readonly end: number;
+  readonly marker: string;
+}
+
+const withoutBlanksNumberOrTick = (text: string) =>
+  text
+    .replace(/^[ \t]+/, '')
+    .replace(/^\d{1,9}/, '1')
+    .replace(/^([-+*]) +/, '$1 ')
+    .replace(/^([-+*] \[)[xX]/, '$1 ');
+
+function compareTyped({ end, marker }: ContinuedMarker, { newDoc, newSelection }: Transaction) {
+  const typed = withoutBlanksNumberOrTick(newDoc.sliceString(end, newSelection.main.head));
+  const sameKind = withoutBlanksNumberOrTick(marker).replace(/ +$/, ' ');
+  return { repeatsMarker: typed.startsWith(sameKind), mayRepeatMarker: sameKind.startsWith(typed) };
+}
+
+const leftEditor = StateEffect.define<void>();
+const continuedMarker = StateField.define<ContinuedMarker | null>({
+  create: () => null,
+  update(last, tr) {
+    if (tr.effects.some((effect) => effect.is(leftEditor))) return null;
+    if (!tr.docChanged && !tr.selection) return last;
+    if (tr.newSelection.ranges.length !== 1 || !tr.newSelection.main.empty) return null;
+    const { head } = tr.newSelection.main;
+    const event = tr.annotation(Transaction.userEvent);
+    if (event === 'input') {
+      const line = tr.newDoc.lineAt(head);
+      const marker = /^[>\s]*((?:\d{1,9}[.)]|[-+*](?: {1,4}\[ \])?) +)$/.exec(line.text);
+      return marker && head === line.to ? { end: head, marker: marker[1] } : null;
+    }
+    if (!last) return null;
+    if (tr.annotation(Transaction.remote)) {
+      const from = last.end - last.marker.length;
+      if (tr.changes.touchesRange(from, tr.startState.selection.main.head)) return null;
+      return { ...last, end: tr.changes.mapPos(last.end) };
+    }
+    if (event !== 'input.type' || tr.annotation(isolateHistory) || head < last.end) return null;
+    return compareTyped(last, tr).mayRepeatMarker ? last : null;
+  },
+});
+
+const replaceContinuedMarker = EditorState.transactionFilter.of((tr) => {
+  const last = tr.startState.field(continuedMarker);
+  if (!last || tr.annotation(Transaction.userEvent) !== 'input.type') return tr;
+  if (!compareTyped(last, tr).repeatsMarker) return tr;
+  return [
+    tr,
+    {
+      sequential: true,
+      changes: { from: last.end - last.marker.length, to: last.end },
+      annotations: isolateHistory.of('after'),
+    },
+  ];
+});
 
 const endListWithParagraph = EditorState.transactionFilter.of((tr) => {
   if (tr.annotation(Transaction.userEvent) !== 'input') return tr;
@@ -46,6 +105,9 @@ const leaveListAtItsEnd: StateCommand = ({ state, dispatch }) => {
 };
 
 export const leaveMarkdownList = [
+  continuedMarker,
+  EditorView.focusChangeEffect.of((_, focusing) => (focusing ? null : leftEditor.of())),
+  replaceContinuedMarker,
   endListWithParagraph,
   Prec.highest(keymap.of([{ key: 'Enter', run: leaveListAtItsEnd }])),
 ];

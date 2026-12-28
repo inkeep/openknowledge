@@ -22,6 +22,89 @@ async function openDocument(page: Page, baseURL: string, documentPath: string): 
 
 const editorOf = (page: Page) => page.locator('.ProseMirror:not(.composer-prosemirror)');
 
+async function readFromSearch(page: Page, target: string) {
+  await page.keyboard.press('ControlOrMeta+k');
+  await page
+    .getByRole('dialog', { name: 'Workspace Command Palette' })
+    .getByRole('combobox')
+    .fill(target);
+  await expect(page.getByTestId(`command-palette-nav-file-${target}`)).toBeVisible();
+  await page.keyboard.press('Enter');
+  const reader = page.getByRole('region', { name: target });
+  await expect(reader).toBeFocused();
+  return reader;
+}
+
+for (const mode of ['Page content', 'Markdown source']) {
+  test(`Select All while reading copies only the page and keeps typing out of ${mode}`, async ({
+    api,
+    page,
+    workerServer,
+  }) => {
+    const home = `start-${mode}.md`;
+    const target = `produce-${mode}.md`;
+    const crates = Array.from({ length: 400 }, (_, index) => `Crate ${index} is packed.`);
+    const markdown = `# Harvest notes\n\nPick **ripe** apples first.\n\n${crates.join('\n\n')}\n`;
+    await api.seedDocs([
+      { name: home, markdown: 'Seasonal produce' },
+      { name: target, markdown },
+    ]);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: workerServer.baseURL,
+    });
+    await openDocument(page, workerServer.baseURL, home);
+    if (mode === 'Markdown source') await toggleMode(page, 'source');
+    const editor = page.getByRole('textbox', { name: mode });
+    await editor.getByText('Seasonal produce').click();
+    await page.evaluate(() => navigator.clipboard.writeText('before copy'));
+    const reader = await readFromSearch(page, target);
+    await expect(editor).toContainText('apples first');
+    await page.keyboard.press('ControlOrMeta+a');
+    const marked = await page.evaluate(() => document.getSelection()?.toString().trim());
+    if (mode === 'Markdown source') {
+      expect(marked).toMatch(/^# Harvest notes\n\nPick \*\*ripe\*\* apples first\.\n\nCrate 0 /);
+      expect(marked).not.toContain(crates.at(-1));
+      expect(markdown).toContain(marked);
+    } else {
+      expect(marked).toBe(`Harvest notes\n${['Pick ripe apples first.', ...crates].join('\n\n')}`);
+    }
+    await page.keyboard.press('ControlOrMeta+c');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown);
+    await page.keyboard.type('z');
+    await expect(reader).toBeFocused();
+    await expect(editor).toContainText('apples first');
+  });
+}
+
+test('copying a page for reading leaves its embedded source box alone', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const target = 'varieties.md';
+  const home = 'index-of-fruit.md';
+  const markdown = '<Varieties>\n\nGala\n\n</Varieties>\n\nMore\n';
+  await api.seedDocs([
+    { name: home, markdown: 'Seasonal produce' },
+    { name: target, markdown },
+  ]);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: workerServer.baseURL,
+  });
+  await openDocument(page, workerServer.baseURL, target);
+  const box = page.locator('.raw-mdx-fallback-wrapper .cm-content');
+  await box.getByText('Gala').click();
+  await page.getByRole('treeitem', { name: home, exact: true }).click();
+  await editorOf(page).getByText('Seasonal produce').click();
+  const reader = await readFromSearch(page, target);
+  await expect(box).toBeVisible();
+  await page.evaluate(() => navigator.clipboard.writeText('before copy'));
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown);
+  await expect(reader).toBeFocused();
+});
+
 async function selectPage(page: Page): Promise<void> {
   await page.bringToFront();
   await editorOf(page).click();

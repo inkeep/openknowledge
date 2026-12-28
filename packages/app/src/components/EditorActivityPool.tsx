@@ -62,6 +62,7 @@ import { readNumericOverride } from '@/lib/perf/env-override';
 import { useStudioPaths } from '@/lib/studio-doc-views';
 import { useDeckSource } from '@/lib/use-deck-source';
 import { cn } from '@/lib/utils';
+import { useCopyWhileReading } from './copy-while-reading';
 import { DocumentBoundary } from './DocumentBoundary';
 import { DocumentErrorBoundary } from './DocumentErrorBoundary';
 import {
@@ -518,6 +519,7 @@ export function ScrollPreservingContainer({
 }) {
   const ref = useRef<HTMLElement>(null);
   usePageReadingKeys(ref, isActive && takesReadingKeys ? documentPath : null);
+  useCopyWhileReading(ref, isActive ? documentPath : null, mode);
   const savedScrollTop = useRef<number>(initialScrollTop ?? 0);
   const savedAnchorPos = useRef<number | null>(null);
   const viewportAnchor = useRef<ViewportAnchor | null>(null);
