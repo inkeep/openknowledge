@@ -334,6 +334,17 @@ test.each([
     titles: ['Harbor  Deck'],
   },
   {
+    page: 'a corrected heading below a logo',
+    source: '[Club](https://example.com)\n\n# ~~July~~ August\n',
+    titles: ['July August'],
+  },
+  {
+    page: 'a correction beside punctuation in the title below a logo',
+    source:
+      '[Club](https://example.com)\n\n# Fair ~~July~~, **~~noon~~ evening** (~~hall~~ park)\n',
+    titles: ['Fair July, noon evening (hall park)'],
+  },
+  {
     page: 'a title of more than 200 characters below a logo',
     source: `[Harbor Walkers](https://example.com)\n\n# ${LONG_TITLE}\n`,
     titles: [LONG_TITLE],

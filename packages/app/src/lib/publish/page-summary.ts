@@ -9,6 +9,7 @@ import {
   rawComponentChildren,
   withoutHtmlTags,
 } from '@inkeep/openknowledge-core/markdown/raw-html';
+import { CardLead, cardText } from '@inkeep/openknowledge-core/publish-card';
 import type { Editor, JSONContent } from '@tiptap/core';
 import { pageTitleOf } from '@/lib/listed-entry';
 
@@ -50,11 +51,6 @@ export interface PageSummary {
 }
 
 type NameOf = (userId: string) => string;
-
-interface Lead {
-  readonly heading: string | undefined;
-  readonly paragraph: string | undefined;
-}
 
 function collapse(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -149,25 +145,29 @@ function visibleText(node: JSONContent): string {
   return hasMark(node, 'code') ? text : withoutHtmlTags(text);
 }
 
-function componentText(node: JSONContent, nameOf: NameOf): string {
+function componentText(node: JSONContent, nameOf: NameOf, includeStruck: boolean): string {
   const name = attrText(node, 'componentName');
   if (name === 'img' || name === 'WikiEmbedImage') return '';
   if (name === '') return withoutComments(rawComponentChildren(rawText(node)));
-  if ((node.content?.length ?? 0) > 0) return childrenText(node, nameOf);
+  if ((node.content?.length ?? 0) > 0) return childrenText(node, nameOf, includeStruck);
   return withoutComments(plainComponentChildren(node.attrs?.props?.children));
 }
 
-function childrenText(node: JSONContent, nameOf: NameOf): string {
-  return (node.content ?? []).map((child) => shownText(child, nameOf)).join('');
+function childrenText(node: JSONContent, nameOf: NameOf, includeStruck: boolean): string {
+  return cardText(
+    (node.content ?? []).map((child) =>
+      !includeStruck && hasMark(child, 'strike') ? null : shownText(child, nameOf, includeStruck),
+    ),
+  );
 }
 
-function shownText(child: JSONContent, nameOf: NameOf): string {
+function shownText(child: JSONContent, nameOf: NameOf, includeStruck: boolean): string {
   if (hasMark(child, 'comment')) return '';
   switch (child.type) {
     case 'text':
       return visibleText(child);
     case 'jsxInline':
-      return componentText(child, nameOf);
+      return componentText(child, nameOf, includeStruck);
     case 'hardBreak':
       return ' ';
     case 'userMention':
@@ -184,8 +184,8 @@ function shownText(child: JSONContent, nameOf: NameOf): string {
   }
 }
 
-function inlineText(node: JSONContent, nameOf: NameOf): string {
-  return collapse(withNames(childrenText(node, nameOf), nameOf, '@'));
+function inlineText(node: JSONContent, nameOf: NameOf, includeStruck: boolean): string {
+  return collapse(withNames(childrenText(node, nameOf, includeStruck), nameOf, '@'));
 }
 
 function wikiLabelPiece(label: string): string {
@@ -230,12 +230,11 @@ function hidesBody(node: JSONContent): boolean {
   );
 }
 
-function leadOf(doc: JSONContent, nameOf: NameOf): Lead {
-  let heading: string | undefined;
-  let paragraph: string | undefined;
+function leadOf(doc: JSONContent, nameOf: NameOf): CardLead {
+  const lead = new CardLead();
   let hidden = false;
   const visit = (node: JSONContent, shown: boolean): void => {
-    if (hidden || (heading !== undefined && paragraph !== undefined)) return;
+    if (hidden || lead.complete) return;
     if (node.type !== undefined && SKIPPED_BLOCKS.has(node.type)) return;
     if (node.type === 'rawMdxFallback') {
       hidden = leavesCommentOpen(rawText(node));
@@ -251,13 +250,15 @@ function leadOf(doc: JSONContent, nameOf: NameOf): Lead {
       return;
     }
     if (!shown || (node.type === 'paragraph' && isRawHtmlBlock(node.content))) return;
-    const text = inlineText(node, nameOf);
-    if (text === '' || MENTION_RESIDUE.test(text)) return;
-    if (node.type === 'paragraph') paragraph ??= text;
-    else if (node.attrs?.level === 1) heading ??= headingTitle(text);
+    const text = inlineText(node, nameOf, false);
+    const value = text || inlineText(node, nameOf, true);
+    if (!value || MENTION_RESIDUE.test(value)) return;
+    const block =
+      node.type === 'paragraph' ? 'paragraph' : node.attrs?.level === 1 ? 'heading' : 'subheading';
+    lead.add(block, text, value);
   };
   visit(doc, true);
-  return { heading, paragraph };
+  return lead;
 }
 
 function cut(text: string, max: number): string {
@@ -284,13 +285,14 @@ export function pageSummaryOf(
   nameOf: NameOf,
 ): PageSummary {
   const doc = editor?.isDestroyed ? undefined : editor?.state.doc;
-  const lead: Lead =
+  const frontTitle = frontmatterText(provider, 'title', nameOf);
+  const frontDescription = frontmatterText(provider, 'description', nameOf);
+  const lead =
     doc === undefined
-      ? { heading: undefined, paragraph: undefined }
-      : leadOf(restoreParserDocument(doc.toJSON()), nameOf);
-  const title =
-    frontmatterText(provider, 'title', nameOf) ?? lead.heading ?? leafOf(documentPath) ?? untitled;
-  const description = frontmatterText(provider, 'description', nameOf) ?? lead.paragraph ?? '';
+      ? {}
+      : leadOf(restoreParserDocument(doc.toJSON()), nameOf).select(frontTitle, frontDescription);
+  const title = frontTitle ?? lead.heading ?? leafOf(documentPath) ?? untitled;
+  const description = frontDescription ?? lead.paragraph ?? '';
   return {
     title: cut(title, PAGE_TITLE_MAX_LENGTH),
     description: cut(description, PAGE_DESCRIPTION_MAX_LENGTH),

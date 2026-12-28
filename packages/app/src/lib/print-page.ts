@@ -1,4 +1,5 @@
 import type { SavePagePdfResult } from '@inkeep/openknowledge-core/desktop-bridge';
+import { cardText } from '@inkeep/openknowledge-core/publish-card';
 import { isAssetRequestPath } from '@inkeep/openknowledge-core/utils/asset-href';
 import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
 import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
@@ -193,7 +194,15 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
   }
   const showsTitle =
     copy.firstElementChild?.tagName === 'H1' ||
-    [...copy.querySelectorAll('h1')].some(({ textContent }) => headingTitle(textContent) === title);
+    [...copy.querySelectorAll('h1')].some((heading) => {
+      const words = into.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+      const parts: (string | null)[] = [];
+      while (words.nextNode()) {
+        const { parentElement, nodeValue } = words.currentNode;
+        parts.push(parentElement?.closest('s') ? null : nodeValue);
+      }
+      return [heading.textContent, cardText(parts)].some((text) => headingTitle(text) === title);
+    });
   if (!showsTitle) {
     const heading = into.createElement('h1');
     heading.textContent = title;
