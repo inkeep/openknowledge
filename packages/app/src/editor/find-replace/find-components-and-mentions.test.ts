@@ -67,6 +67,81 @@ test('Replace goes on to the match that follows, past its own new text, and leav
   expect(page.saved()).toBe('needle one, needles two, needles three.\n');
 });
 
+test.each([
+  ['all of it', 'See %%red fox%% here.\n'],
+  ['its end', 'See %%a quick red fox%% here.\n'],
+  ['its beginning', 'See %%red fox, then more%% here.\n'],
+  ['bold words at its end', 'See %%the **red fox**%% here.\n'],
+  ['the end of an HTML comment', 'See <!-- a quick red fox --> here.\n'],
+  ['words behind a component', 'See %%press <Kbd>K</Kbd>red fox today%% here.\n'],
+  ['the last line of a note over several lines', '%%\nFirst line.\n\nA red fox\n%%\n'],
+])(
+  'Replace keeps the new words in a hidden note when they take the place of %s',
+  (_where, source) => {
+    for (const command of ['replaceCurrentFindMatch', 'replaceAllFindMatches'] as const) {
+      const page = pageWith(source);
+      page.editor.commands.setFindQuery('red fox');
+      page.editor.commands[command]('wolf');
+      expect(page.saved()).toBe(source.replace('red fox', 'wolf'));
+    }
+  },
+);
+
+test.each([
+  [
+    'its new last words end in one',
+    'See %%margin: red fox%% and %%more%% here.\n',
+    '50%',
+    'See %%margin: 50% %% and %%more%% here.\n',
+  ],
+  [
+    'its new first words begin with one',
+    'See %%red fox, then more%% here.\n',
+    '%d',
+    'See %% %d, then more%% here.\n',
+  ],
+  [
+    'the words behind one went',
+    'See %%about 50%red fox%% here.\n',
+    '',
+    'See %%about 50% %% here.\n',
+  ],
+  [
+    'its new words bring two together',
+    'See %%from 5%red fox to 9%% here.\n',
+    '%d',
+    'See %%from 5% %d to 9%% here.\n',
+  ],
+  [
+    'it stands in bold words',
+    'See **%%margin: red fox%%** here.\n',
+    '50%',
+    'See **%%margin: 50% %%** here.\n',
+  ],
+  ['all of its words went', 'See %%red fox%% here.\n', '', 'See  here.\n'],
+])(
+  'Replace keeps the percent signs of a hidden note apart when %s',
+  (_when, source, replacement, saved) => {
+    for (const command of ['replaceCurrentFindMatch', 'replaceAllFindMatches'] as const) {
+      const page = pageWith(source);
+      page.editor.commands.setFindQuery('red fox');
+      page.editor.commands[command](replacement);
+      expect(page.saved()).toBe(saved);
+      expect(markdown.parse(page.saved())).toEqual(page.editor.getJSON());
+    }
+  },
+);
+
+test('Replace goes on past the space it put between two percent signs', () => {
+  const page = pageWith('See %%x then x%% here.\n');
+  page.editor.commands.setFindQuery('x');
+
+  page.editor.commands.replaceCurrentFindMatch('%x');
+  page.editor.commands.replaceCurrentFindMatch('%x');
+
+  expect(page.saved()).toBe('See %% %x then %x%% here.\n');
+});
+
 test('typing after a step to a callout title goes into its body and keeps the callout', () => {
   const { editor } = pageWith(
     'Before.\n\n<Callout type="note" title="Release notes">\n\nBody text.\n\n</Callout>\n',

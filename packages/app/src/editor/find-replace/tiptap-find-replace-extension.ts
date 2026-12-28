@@ -1,5 +1,5 @@
-import { Extension } from '@tiptap/core';
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { Extension, getMarkRange } from '@tiptap/core';
+import type { Mark, Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
@@ -159,6 +159,33 @@ export function findNextActiveIndexAfterReplacement(
   return nextIndex === -1 ? 0 : nextIndex;
 }
 
+function keepPercentSignsApart(
+  doc: ProseMirrorNode,
+  note: Mark,
+  { from, to }: { readonly from: number; readonly to: number },
+  replacement: string,
+): string {
+  const whole = getMarkRange(doc.resolve(from), note.type, note.attrs);
+  if (!whole || note.attrs.sourceForm === 'html') return replacement;
+  if (replacement === '' && whole.from === from && whole.to === to) return '';
+  const before = whole.from === from ? '%' : doc.textBetween(from - 1, from);
+  const after = whole.to === to ? '%' : doc.textBetween(to, to + 1);
+  const words = `${before}${replacement}${after}`.replace(/%(?=%)/g, '% ');
+  return words.slice(before.length, words.length - after.length);
+}
+
+function replaceMatch(
+  tr: Transaction,
+  match: { readonly from: number; readonly to: number },
+  replacement: string,
+): Transaction {
+  const { from, to } = match;
+  const note = tr.doc.nodeAt(from)?.marks.find(({ type }) => type.name === 'comment');
+  if (!note) return tr.insertText(replacement, from, to);
+  const words = keepPercentSignsApart(tr.doc, note, match, replacement);
+  return tr.insertText(words, from, to).addMark(from, from + words.length, note);
+}
+
 export function createReplaceAllFindMatchesTransaction(
   state: EditorState,
   pluginState: FindReplacePluginState,
@@ -168,9 +195,7 @@ export function createReplaceAllFindMatchesTransaction(
   if (textMatches.length === 0) return null;
 
   const tr = state.tr;
-  for (const match of textMatches.reverse()) {
-    tr.insertText(replacement, match.from, match.to);
-  }
+  for (const match of textMatches.reverse()) replaceMatch(tr, match, replacement);
   const nextMatches = findMatches(
     tr.doc,
     pluginState.query,
@@ -397,7 +422,7 @@ export const TiptapFindReplace = Extension.create({
             return true;
           }
 
-          const tr = state.tr.insertText(replacement, match.from, match.to);
+          const tr = replaceMatch(state.tr, match, replacement);
           const nextMatches = findMatches(
             tr.doc,
             pluginState.query,
@@ -407,7 +432,7 @@ export const TiptapFindReplace = Extension.create({
           const activeIndex = findNextActiveIndexAfterReplacement(
             nextMatches,
             match.from,
-            replacement.length,
+            tr.mapping.map(match.to) - match.from,
           );
           const nextMatch = nextMatches[activeIndex];
           tr.setMeta(findReplacePluginKey, {
