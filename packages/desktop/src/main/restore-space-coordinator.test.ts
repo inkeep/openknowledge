@@ -32,6 +32,13 @@ function fixture() {
     },
   };
   let allowFocus = true;
+  const fromBack: number[] = [];
+  const toFront = (id: number) => {
+    if (fromBack.includes(id)) fromBack.splice(fromBack.indexOf(id), 1);
+    fromBack.push(id);
+  };
+  const sourceId = (id: number) => `window:${id}:0`;
+  let inUse: ReturnType<Parameters<typeof createShowGateRegistry>[0]['keepInFront']> = null;
   const restore = createRestoreSpaceCoordinator({
     bridge,
     mayRaise: () => allowFocus,
@@ -41,6 +48,7 @@ function fixture() {
     setTimeout: (cb, ms) => setTimeout(cb, ms),
     clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
     onClaimForeground: restore.claimForeground,
+    keepInFront: () => inUse,
   });
   const open = (
     id: number,
@@ -68,6 +76,7 @@ function fixture() {
       getNativeWindowHandle: () => Buffer.alloc(8),
       showInactive() {
         win.visible = true;
+        toFront(id);
         win.emit('show');
       },
       show() {
@@ -76,6 +85,13 @@ function fixture() {
       },
       focus() {
         focused.push(id);
+        toFront(id);
+        inUse = win;
+      },
+      getMediaSourceId: () => sourceId(id),
+      moveAbove(other: string) {
+        fromBack.splice(fromBack.indexOf(id), 1);
+        fromBack.splice(fromBack.findIndex((below) => sourceId(below) === other) + 1, 0, id);
       },
       setFullScreen(value: boolean) {
         win.fullscreen = value;
@@ -113,8 +129,12 @@ function fixture() {
     restore,
     gate,
     bridge,
+    fromBack,
     quiet: () => {
       allowFocus = false;
+    },
+    useAnotherApp: () => {
+      inUse = null;
     },
   };
 }
@@ -409,4 +429,29 @@ test('a destroyed main is ignored when a sibling reaches the end of restore', ()
   r.restore.finishBatch();
   vi.runAllTimers();
   expect(r.focused).toEqual([1]);
+});
+
+test.each(['after', 'before'])(
+  'a window that opens again stays behind the one in use, and a pop-out note that comes %s the last window in front of it',
+  (noteComes) => {
+    const r = fixture();
+    const [early, page, late] = [1, 2, 3].map((id) => r.open(id));
+    const note = r.open(4, undefined, { deferred: true });
+    early.reveal();
+    r.gate.claimForeground(page);
+    page.show();
+    for (const win of noteComes === 'before' ? [note, late] : [late, note]) win.reveal();
+    expect(r.fromBack).toEqual([1, 3, 2, 4]);
+    expect(r.focused).toEqual([2]);
+  },
+);
+
+test('a window that opens again moves no other when none is to be kept in front, as with another app in use or off a Mac', () => {
+  const r = fixture();
+  const [page, late] = [1, 2].map((id) => r.open(id));
+  r.gate.claimForeground(page);
+  page.show();
+  r.useAnotherApp();
+  late.reveal();
+  expect(r.fromBack).toEqual([1, 2]);
 });

@@ -1,10 +1,11 @@
+import type { BrowserWindow } from 'electron';
 import type { OkDesktopWindowKind } from '../shared/bridge-contract.ts';
 import type { BrowserWindowLike } from './window-manager.ts';
 
-type ShowWindow = Pick<
-  BrowserWindowLike,
-  'once' | 'focus' | 'show' | 'showInactive' | 'isVisible' | 'isDestroyed'
->;
+type StackedWindow = Pick<BrowserWindow, 'getMediaSourceId' | 'moveAbove'>;
+type ShowWindow = StackedWindow &
+  Pick<BrowserWindowLike, 'once' | 'focus' | 'show' | 'showInactive' | 'isVisible' | 'isDestroyed'>;
+type ClaimingWindow = Pick<ShowWindow, 'focus'>;
 
 interface ShowGateLogger {
   warn(obj: object, msg: string): void;
@@ -15,9 +16,10 @@ interface ShowGateRegistryDeps {
   setTimeout: (cb: () => void, ms: number) => unknown;
   clearTimeout?: (handle: unknown) => void;
   timeoutMs?: number;
-  onClaimForeground?: (window: ShowWindow) => void;
+  onClaimForeground?: (window: ClaimingWindow) => void;
   onShown?: (kind: OkDesktopWindowKind) => void;
   shouldRevealInactive?: () => boolean;
+  keepInFront: () => StackedWindow | null;
 }
 
 export interface ShowGateRegistry {
@@ -29,7 +31,7 @@ export interface ShowGateRegistry {
 }
 
 export interface ShowGateController extends ShowGateRegistry {
-  claimForeground(window: ShowWindow): void;
+  claimForeground(window: ClaimingWindow): void;
 }
 
 interface PerWindowGateState {
@@ -51,6 +53,13 @@ export function createShowGateRegistry(deps: ShowGateRegistryDeps): ShowGateCont
     state.timerHandle = undefined;
   }
 
+  function placeBehindFront(window: ShowWindow): void {
+    const front = deps.keepInFront();
+    if (front === null) return;
+    window.moveAbove(front.getMediaSourceId());
+    front.moveAbove(window.getMediaSourceId());
+  }
+
   function revealWindow(window: ShowWindow, state: PerWindowGateState): void {
     const { kind } = state;
     let inactive = !state.focusAllowed;
@@ -64,6 +73,7 @@ export function createShowGateRegistry(deps: ShowGateRegistryDeps): ShowGateCont
     }
     if (inactive && window.showInactive !== undefined) {
       window.showInactive();
+      if (kind !== 'note') placeBehindFront(window);
       return;
     }
     window.show?.();

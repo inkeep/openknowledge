@@ -15,6 +15,8 @@ interface CapturedTimer {
 interface MockWindow extends BrowserWindowLike {
   show: Mock<() => void>;
   showInactive: Mock<() => void>;
+  getMediaSourceId: () => string;
+  moveAbove: (other: string) => void;
   fireReadyToShow: () => void;
   markDestroyed: () => void;
   markVisible: () => void;
@@ -33,6 +35,8 @@ function makeWindow(): MockWindow {
   return {
     show,
     showInactive,
+    getMediaSourceId: () => 'window:1:0',
+    moveAbove: () => {},
     isDestroyed: vi.fn(() => destroyed),
     isVisible: vi.fn(() => visible),
     on: vi.fn<BrowserWindowLike['on']>(),
@@ -88,6 +92,7 @@ function buildEnv(opts?: { timeoutMs?: number; shouldRevealInactive?: () => bool
       cleared.push(handle);
     },
     timeoutMs: opts?.timeoutMs,
+    keepInFront: () => null,
     onShown,
     shouldRevealInactive: opts?.shouldRevealInactive,
   });
@@ -145,6 +150,7 @@ describe('createShowGateRegistry — dual-signal show contract', () => {
       log: { warn: () => {} },
       setTimeout: (cb, ms) => ({ cb, ms }),
       clearTimeout: () => {},
+      keepInFront: () => null,
       onShown,
     });
     const win = makeWindow();
@@ -162,6 +168,7 @@ describe('createShowGateRegistry — dual-signal show contract', () => {
       log: { warn: () => {} },
       setTimeout: (cb, ms) => ({ cb, ms }),
       clearTimeout: () => {},
+      keepInFront: () => null,
       onShown: () => {
         throw new Error('boom');
       },
@@ -562,6 +569,7 @@ describe('createShowGateRegistry — inactive reveal', () => {
     expect(win.showInactive).toHaveBeenCalledTimes(1);
     expect(win.show).not.toHaveBeenCalled();
     expect(win.isVisible?.()).toBe(true);
+    expect(env.onShown).toHaveBeenCalledTimes(1);
   });
 
   test('predicate is read at reveal time, not at registration time', () => {

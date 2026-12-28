@@ -1462,6 +1462,7 @@ const showGate = createShowGateRegistry({
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   onShown: () => onFirstWindowShown(),
   shouldRevealInactive: quietReveal,
+  keepInFront: () => (process.platform === 'darwin' ? BrowserWindow.getFocusedWindow() : null),
   onClaimForeground: (win) => restoreSpaces.claimForeground(win),
 });
 
@@ -5379,7 +5380,7 @@ async function registerIpcHandlers() {
     const win = BrowserWindow.fromWebContents(event.sender);
     applyThemeApplied(
       {
-        fireThemeApplied: (w) => showGate.fireThemeApplied(w as BrowserWindowLike),
+        fireThemeApplied: (w) => showGate.fireThemeApplied(w as BrowserWindow),
         applyReducedTransparency: (reduced) =>
           applyReducedTransparency(reducedTransparencyDeps, reduced),
         applyChromeColors: (chrome) => {

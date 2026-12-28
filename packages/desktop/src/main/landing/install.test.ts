@@ -568,6 +568,8 @@ describe('the start', () => {
       isMinimized: () => false,
       getNativeWindowHandle: () => Buffer.alloc(8),
       setFullScreen: vi.fn(),
+      getMediaSourceId: () => 'window:1:0',
+      moveAbove() {},
       focus() {
         focused.push(1);
       },
@@ -583,6 +585,7 @@ describe('the start', () => {
     const gate = createShowGateRegistry({
       setTimeout: (cb, ms) => setTimeout(cb, ms),
       clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+      keepInFront: () => null,
     });
     const target = brainTarget(cloudBrain(1));
     const spatial = { macos: { spaceUuid: 'west' } };
