@@ -26,8 +26,8 @@ export function wikiLinkHoldsTarget(target: string): boolean {
 }
 
 export function normalizeNullableString(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
+  if (!['string', 'number', 'boolean'].includes(typeof value)) return null;
+  const trimmed = String(value).trim();
   return trimmed.length > 0 ? trimmed : null;
 }
 
@@ -95,15 +95,19 @@ export const WikiLink = Node.create({
     return {
       target: {
         default: '',
+        parseHTML: () => null,
       },
       alias: {
         default: null,
+        parseHTML: () => null,
       },
       anchor: {
         default: null,
+        parseHTML: () => null,
       },
       resolved: {
         default: false,
+        parseHTML: () => null,
       },
       sourceTarget: {
         default: null,

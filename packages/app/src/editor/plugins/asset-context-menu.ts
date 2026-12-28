@@ -125,8 +125,8 @@ export function classifyContextMenuTarget(
   doc?: PmNode,
 ): ContextMenuTarget | null {
   if (node.type.name === 'wikiLink') {
-    const target: unknown = node.attrs.target;
-    if (typeof target !== 'string' || target === '') return null;
+    const target = String(node.attrs.target ?? '');
+    if (target === '') return null;
     const documentPath = linkedDocumentPath(target);
     return { kind: 'wiki-link', relPath: documentPath ?? target, title: target, documentPath };
   }

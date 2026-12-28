@@ -19,7 +19,7 @@ import {
   updateYFragment,
   yXmlFragmentToProseMirrorRootNode,
 } from '@tiptap/y-tiptap';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import { deriveFragmentFromYtext } from './bridge-intake.ts';
 import { isSystemDoc, isTextOnlyDoc } from './cc1-broadcast.ts';
 import { newFormsFor } from './changed-lines.ts';
@@ -77,6 +77,7 @@ export type BridgeAttachCheck =
   | 'bytes-match'
   | 'parse-equivalent'
   | 'earlier-spelling'
+  | 'unwritten-edits'
   | 'rebuilt'
   | 'rebuilt-no-change';
 
@@ -454,6 +455,30 @@ function waitWithStoredPage(
   return holdsAll && forms.length > 0 && doc.getText('source').toString() === textInStep;
 }
 
+function asLastWritten(
+  doc: Y.Doc,
+  documentName: string,
+  { pageBeforeUnwrittenEdits }: TextAuthorship,
+  check: FragmentSourceCheck,
+  { fragmentBody }: AttachedFragment,
+): AttachedFragment | undefined {
+  if (pageBeforeUnwrittenEdits === undefined) return undefined;
+  const before = new Y.Doc();
+  Y.applyUpdate(before, pageBeforeUnwrittenEdits);
+  const written = check.mdManager.serialize(
+    upgradeStoredReading(before, documentName, check).toJSON(),
+  );
+  if (written === fragmentBody) return undefined;
+  const bodyOf = (page: Y.Doc) => parsedBodyOf(page.getText('source').toString());
+  return {
+    fragmentBody: written,
+    beforeUnwrittenEdits: {
+      page: before.getXmlFragment('default'),
+      isTextAsThen: bodyOf(before) === bodyOf(doc),
+    },
+  };
+}
+
 function reportTextWins(documentPath: string, err: unknown, failure: string): void {
   log.error(
     { documentPath, err },
@@ -463,7 +488,11 @@ function reportTextWins(documentPath: string, err: unknown, failure: string): vo
   incrementServerObserverError('b');
 }
 
-function textWinsOnFailure(documentPath: string, doc: Y.Doc, weigh: () => boolean): boolean {
+function textWinsOnFailure<Verdict>(
+  documentPath: string,
+  doc: Y.Doc,
+  weigh: () => Verdict,
+): Verdict | false {
   try {
     return weigh();
   } catch (err) {
@@ -574,6 +603,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
           }
           const { fragment } = compared;
           let attachCheck = compared.check;
+          let lastWritten: AttachedFragment | undefined;
           doc.off('update', compareAgain);
           if (!attachCheck.matches && !attachCheck.rebuildChangesNothing) {
             if (authorship === undefined && opts.readTextAuthorship !== undefined) {
@@ -582,22 +612,30 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
             }
             const known = authorship === 'unknown' ? undefined : authorship;
             const { attached } = attachCheck;
-            const pageStands =
+            const weighed =
               known !== undefined &&
-              textWinsOnFailure(documentName, doc, () =>
-                waitWithStoredPage(doc, documentName, fragment, known, opts, attached),
+              textWinsOnFailure(
+                documentName,
+                doc,
+                () =>
+                  asLastWritten(doc, documentName, known, opts, attached) ??
+                  waitWithStoredPage(doc, documentName, fragment, known, opts, attached),
               );
-            if (pageStands)
+            if (weighed === true)
               attachCheck = compareFragmentToSource(doc, documentName, opts, {
                 memo,
                 fragment,
                 fragmentBody: attached.fragmentBody,
               });
+            else if (weighed) lastWritten = weighed;
           }
           compareAgain();
           let fragmentUnchanged = true;
-          const isPageReadFromText = !attachCheck.matches && !awaitsSpelling(doc);
-          if (attachCheck.matches) {
+          const isPageReadFromText =
+            lastWritten === undefined && !attachCheck.matches && !awaitsSpelling(doc);
+          if (lastWritten !== undefined) {
+            bridgeAttachChecks.set(doc, 'unwritten-edits');
+          } else if (attachCheck.matches) {
             bridgeAttachChecks.set(
               doc,
               awaitsSpelling(doc) ? 'earlier-spelling' : attachCheck.check,
@@ -642,7 +680,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
               ? {}
               : { onDeriveTimingDefer: () => onDeriveTimingDefer(documentName) }),
             lossRing: opts.lossRing,
-            ...(fragmentUnchanged ? { attachedFragment: attachCheck.attached } : {}),
+            ...(fragmentUnchanged ? { attachedFragment: lastWritten ?? attachCheck.attached } : {}),
             isPageReadFromText,
             ...(memo === undefined || attachCheck.embedsConsulted
               ? {}

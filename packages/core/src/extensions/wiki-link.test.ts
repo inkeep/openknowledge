@@ -13,6 +13,33 @@ import {
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 const schema = getSchema(sharedExtensions);
 
+describe('a link that an earlier version pasted with numbers in it', () => {
+  const table = (cell: string) => `| a |\n| --- |\n| ${cell} |\n`;
+  const pasted = JSON.parse(
+    JSON.stringify(mdManager.parse(table('[[x#y\\|z]]')))
+      .replace('"target":"x"', '"target":2026')
+      .replace('"anchor":"y"', '"anchor":7')
+      .replace('"alias":"z"', '"alias":1.5'),
+  );
+
+  test('is written as Markdown', () => {
+    expect(mdManager.serialize(pasted)).toBe(table('[[2026#7\\|1.5]]'));
+  });
+
+  test('is copied with its heading and its words', () => {
+    let copied: unknown;
+    schema.nodeFromJSON(pasted).descendants((node) => {
+      if (node.type.name === 'wikiLink') copied = node.type.spec.toDOM?.(node);
+    });
+
+    expect(copied).toMatchObject([
+      'span',
+      { 'data-target': '2026', 'data-anchor': '7', 'data-alias': '1.5' },
+      '1.5',
+    ]);
+  });
+});
+
 describe('parseWikiLink', () => {
   test('parses bare page target', () => {
     expect(parseWikiLink('[[Page]]')).toEqual({

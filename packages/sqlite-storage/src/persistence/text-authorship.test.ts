@@ -81,8 +81,8 @@ const outOfText = (words: string) => (doc: Y.Doc) => {
   text.delete(text.toString().indexOf(words), words.length);
 };
 
-const readAuthorship = () =>
-  db.transaction((tx) => readTextAuthorshipInTransaction(tx, docId, epoch));
+const readAuthorship = (throughSeq?: number) =>
+  db.transaction((tx) => readTextAuthorshipInTransaction(tx, docId, epoch, throughSeq));
 
 async function authorship() {
   const read = await readAuthorship();
@@ -100,19 +100,45 @@ async function authorship() {
   return { text: read?.textInStep, byServer, deleted, holdsWholePast: read?.holdsWholePast };
 }
 
+async function beforeUnwrittenEdits(
+  throughSeq?: number,
+): Promise<{ page: string; text: string } | undefined> {
+  const state = (await readAuthorship(throughSeq))?.pageBeforeUnwrittenEdits;
+  if (state === undefined) return undefined;
+  const before = new Y.Doc();
+  Y.applyUpdate(before, state);
+  const shown = before.getXmlFragment('default').toArray();
+  return {
+    page: shown.map((block) => block.toString()).join(''),
+    text: before.getText('source').toString(),
+  };
+}
+
+const pageBeforeUnwrittenEdits = async () => (await beforeUnwrittenEdits())?.page;
+
+const blocks = (...words: string[]) =>
+  words.map((each) => `<paragraph>${each}</paragraph>`).join('');
+
 async function typeOnThePage(words: string): Promise<void> {
-  await save('editor', onPage(words));
+  await save('tab-1', onPage(words));
   await save(RESIDUAL_DERIVE_SESSION, inText(words));
 }
 
 async function typeInTheMarkdownView(words: string): Promise<void> {
-  await save('editor', inText(words));
+  await save('tab-1', inText(words));
   await save(RESIDUAL_DERIVE_SESSION, onPage(words));
 }
 
 async function keepStateAt(uptoSeq: number): Promise<void> {
   const bytes = Buffer.from(Y.encodeStateAsUpdate(page));
   await db.transaction((tx) => insertKeyframe(tx, { docId, epoch, uptoSeq, bytes }));
+}
+
+async function damage(row: number): Promise<void> {
+  await db.query(
+    'UPDATE doc_updates SET bytes0 = ?, total_bytes = 3 WHERE doc_id = ? AND seq = ?',
+    [Buffer.alloc(3, 255), docId, row],
+  );
 }
 
 async function cutLog(lastSession: string): Promise<void> {
@@ -178,7 +204,7 @@ test.each([
   ],
 ])('words the server only %s stay the words of who wrote them', async (_what, move, expected) => {
   await save('agent', bothSides('one two three\nand more\n'));
-  await save('editor', onPage('typed '));
+  await save('tab-1', onPage('typed '));
   await save(RESIDUAL_DERIVE_SESSION, (doc) => move(doc.getText('source')));
 
   expect(await authorship()).toMatchObject(expected);
@@ -199,7 +225,7 @@ test.each([
   async (_where, before, over, after) => {
     const long = 'Q'.repeat(750);
     await save('agent', bothSides(before + over + after));
-    await save('editor', onPage(long));
+    await save('tab-1', onPage(long));
     await save(RESIDUAL_DERIVE_SESSION, (doc) => {
       const text = doc.getText('source');
       text.delete(0, text.length);
@@ -269,6 +295,147 @@ test.each([
   });
 });
 
+describe('edits on the page that the server has not written into its text', () => {
+  const withoutPage = (doc: Y.Doc) => {
+    const shown = doc.getXmlFragment('default');
+    shown.delete(0, shown.length);
+  };
+
+  test('leave the page as it was before the first of them', async () => {
+    await typeOnThePage('one ');
+    await save('tab-1', onPage('two '));
+    await save('tab-2', onPage('three '));
+
+    expect(await pageBeforeUnwrittenEdits()).toBe(blocks('one '));
+  });
+
+  test.each([
+    ['before', inText('a property '), onPage('two ')],
+    ['after', onPage('two '), inText('a property ')],
+  ])(
+    'leave the page as it last matched its text when only the text changed %s them',
+    async (_when, first, second) => {
+      await typeOnThePage('one ');
+      await save('tab-1', first);
+      await save('tab-2', second);
+
+      expect(await pageBeforeUnwrittenEdits()).toBe(blocks('one '));
+    },
+  );
+
+  test('are what somebody typed on the page after typing in the Markdown view of the same tab', async () => {
+    await typeOnThePage('one ');
+    await save('tab-1', inText('in Markdown '));
+    await save('tab-1', onPage('two '));
+
+    expect(await pageBeforeUnwrittenEdits()).toBe(blocks('one '));
+  });
+
+  test('are in what an editor sent for page and text at once, as after a time offline', async () => {
+    await typeOnThePage('one ');
+    await save('tab-1', (doc) => {
+      onPage('two ')(doc);
+      inText('a property ')(doc);
+    });
+
+    expect(await pageBeforeUnwrittenEdits()).toBe(blocks('one '));
+  });
+
+  test('are what somebody typed on the page after the server marked a comment on it', async () => {
+    await typeOnThePage('one ');
+    await save('tab-1', inText('in Markdown '));
+    await save('residual', onPage('marker '));
+    await save('tab-1', onPage('two '));
+
+    expect(await pageBeforeUnwrittenEdits()).toBe(blocks('one '));
+  });
+
+  test('leave the oldest page there is when the rows before them are gone', async () => {
+    await typeOnThePage('one ');
+    await save('tab-1', onPage('two '));
+    await cutLog('tab-1');
+    await save('tab-1', onPage('three '));
+
+    expect(await pageBeforeUnwrittenEdits()).toBe(blocks('two ', 'one '));
+  });
+
+  test('are the first there ever were on a page that has nothing written', async () => {
+    await save('tab-1', onPage('one '));
+
+    expect(await pageBeforeUnwrittenEdits()).toBe('');
+  });
+
+  test('are not what an editor left in the only row of a page that moved here without its history', async () => {
+    await save('tab-1', bothSides('one '));
+    expect(await pageBeforeUnwrittenEdits()).toBeUndefined();
+
+    await save('mcp-1', outOfText('one '));
+    expect(await pageBeforeUnwrittenEdits()).toBeUndefined();
+
+    await save('tab-1', onPage('two '));
+    expect(await pageBeforeUnwrittenEdits()).toBe(blocks('one '));
+  });
+
+  test('are still unwritten after a change that the server made to the page alone', async () => {
+    await typeOnThePage('one ');
+    await save('tab-1', onPage('two '));
+    await save(RESIDUAL_DERIVE_SESSION, onPage('a picture '));
+
+    expect(await pageBeforeUnwrittenEdits()).toBe(blocks('one '));
+  });
+
+  test.each([
+    ['the server wrote them', () => save(RESIDUAL_DERIVE_SESSION, inText('two '))],
+    ['an agent wrote on both sides after them', () => save('agent', bothSides('two '))],
+    ['somebody typed in the Markdown view after them', () => typeInTheMarkdownView('two ')],
+    ['the page became a text file', () => save('agent', withoutPage)],
+  ])('are none once %s', async (_what, written) => {
+    await typeOnThePage('one ');
+    await save('tab-1', onPage('two '));
+    await written();
+
+    expect(await pageBeforeUnwrittenEdits()).toBeUndefined();
+  });
+});
+
+describe.each([
+  ['an agent', 'mcp-1'],
+  ['a rename in the app', randomUUID()],
+  ['a file moved in the folder', 'filesync:1'],
+])('a write by %s, logged as the text and then the page read from it,', (_who, writer) => {
+  beforeEach(async () => {
+    await typeOnThePage('one ');
+    await save(writer, inText('two '));
+    await save(writer, onPage('two '));
+  });
+
+  test('leaves nothing unwritten on the page', async () => {
+    expect(await pageBeforeUnwrittenEdits()).toBeUndefined();
+    await save('tab-1', outOfText('two '));
+    expect(await pageBeforeUnwrittenEdits()).toBeUndefined();
+  });
+
+  test('is on the page as it was before the edits after it', async () => {
+    await save('tab-1', onPage('three '));
+
+    expect(await beforeUnwrittenEdits()).toEqual({
+      page: blocks('two ', 'one '),
+      text: 'two one ',
+    });
+  });
+
+  test('does not end the wait of edits that came between the two', async () => {
+    await save(writer, inText('three '));
+    await save('tab-1', onPage('typed '));
+    await save(writer, onPage('three '));
+
+    expect(await beforeUnwrittenEdits()).toEqual({
+      page: blocks('two ', 'one '),
+      text: 'two one ',
+    });
+  });
+});
+
 describe('a block of the page', () => {
   const blockWith = (words: string): Y.XmlElement => {
     const within = (type: unknown): Y.XmlElement[] =>
@@ -313,7 +480,7 @@ describe('a block of the page', () => {
   test('was read from its line when an agent wrote both, and not when somebody typed it', async () => {
     await save('agent', lineOnBothSides('one'));
     await save('agent', lineOnBothSides('two'));
-    await save('editor', onPage('typed'));
+    await save('tab-1', onPage('typed'));
     await save(RESIDUAL_DERIVE_SESSION, inText('typed\n'));
 
     expect(await wasReadFrom('one')).toBe(true);
@@ -420,7 +587,7 @@ describe('a block of the page', () => {
 
   test('is ahead of the text from when somebody types in it until it is read again', async () => {
     await save('agent', lineOnBothSides('one'));
-    await save('editor', () => wordsOf(blockWith('one')).insert(0, 'typed '));
+    await save('tab-1', () => wordsOf(blockWith('one')).insert(0, 'typed '));
     expect(await wasReadFrom('one')).toBe(false);
 
     await save(RESIDUAL_DERIVE_SESSION, inText('typed '));
@@ -442,7 +609,7 @@ describe('a block of the page', () => {
     });
     const block = blockId(page.getXmlFragment('default').get(0) as Y.XmlElement);
     expect((await readAuthorship())?.wasReadAsItStands(block, [0, 1])).toBe(true);
-    await save('editor', () => change(inline));
+    await save('tab-1', () => change(inline));
 
     expect((await readAuthorship())?.wasReadAsItStands(block, [0, 1])).toBe(false);
   });
@@ -459,7 +626,7 @@ describe('a block of the page', () => {
       list.insert(0, [item('one'), item('two')]);
       doc.getXmlFragment('default').insert(0, [list]);
     });
-    await save('editor', () => wordsOf(blockWith('one')).insert(0, 'typed '));
+    await save('tab-1', () => wordsOf(blockWith('one')).insert(0, 'typed '));
 
     expect(await wasReadFrom('one', '- one\n')).toBe(false);
     expect(await wasReadFrom('two', '- two\n')).toBe(true);
@@ -486,11 +653,7 @@ test('a page whose older rows end with a write to its text alone has no known au
 
 test('a log with a damaged row does not tell', async () => {
   await typeOnThePage('typed ');
-  await db.query('UPDATE doc_updates SET bytes0 = ? WHERE doc_id = ? AND seq = 1', [
-    Buffer.alloc(3, 255),
-    docId,
-  ]);
-  await db.query('UPDATE doc_updates SET total_bytes = 3 WHERE doc_id = ? AND seq = 1', [docId]);
+  await damage(1);
 
   expect(await readAuthorship()).toBeUndefined();
 });
@@ -521,6 +684,58 @@ describe('a log too long to read whole', () => {
       byServer: ['later '],
       holdsWholePast: false,
     });
+  });
+
+  test.each<[string, () => Promise<void>]>([
+    ['the server wrote before', () => typeOnThePage('one ')],
+    ['an agent wrote before', () => save('agent', bothSides('one '))],
+    [
+      'a shell command wrote before',
+      async () => {
+        await save('agent', inText('one '));
+        await save('agent', onPage('one '));
+      },
+    ],
+  ])('leads back to the page and text before its unwritten edits when %s', async (_who, wrote) => {
+    await save('import', bothSides('zero '));
+    await wrote();
+    for (const words of ['two ', 'three ']) {
+      await save('tab-1', onPage(words));
+      await keepStateAt(seq);
+    }
+    for (const words of pages(12)) await save('tab-1', onPage(words));
+    await keepStateAt(seq);
+    const expected = { page: blocks('one ', 'zero '), text: 'one zero ' };
+
+    expect(await beforeUnwrittenEdits()).toEqual(expected);
+    await save('tab-1', onPage('four '));
+    expect(await beforeUnwrittenEdits()).toEqual(expected);
+    const then = seq;
+    await save(RESIDUAL_DERIVE_SESSION, inText('four '));
+    expect(await beforeUnwrittenEdits()).toBeUndefined();
+    expect(await beforeUnwrittenEdits(then)).toEqual(expected);
+  });
+
+  test("leads back to the server's own last row when one after it is damaged", async () => {
+    await typeOnThePage('one ');
+    await save('agent', bothSides('two '));
+    await damage(seq);
+    for (const words of pages(12)) await save('tab-1', onPage(words));
+    await keepStateAt(seq);
+    await save('tab-1', onPage('three '));
+
+    expect(await pageBeforeUnwrittenEdits()).toBe(blocks('one '));
+  });
+
+  test('leads back to the oldest page there is when the rows before it are gone', async () => {
+    await typeOnThePage('one ');
+    await save('tab-1', onPage('two '));
+    await cutLog('tab-1');
+    for (const words of pages(12)) await save('tab-1', onPage(words));
+    await keepStateAt(seq);
+    await save('tab-1', onPage('three '));
+
+    expect(await pageBeforeUnwrittenEdits()).toBe(blocks('two ', 'one '));
   });
 
   test('does not tell without such a state', async () => {

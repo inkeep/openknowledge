@@ -165,6 +165,16 @@ test.each([
   });
 });
 
+test('a link that an earlier version stored as a number is about its page', () => {
+  listPages('2026.md');
+  expect(classifyContextMenuTarget(node('wikiLink', { target: 2026 }), PAGE)).toEqual({
+    kind: 'wiki-link',
+    title: '2026',
+    relPath: '2026.md',
+    documentPath: '2026.md',
+  });
+});
+
 test('a link to a page that is not there, or not listed yet, is about no page', () => {
   const none = { kind: 'wiki-link', relPath: 'missing', title: 'missing', documentPath: null };
   expect(classifyContextMenuTarget(wikiLink('missing'), PAGE)).toEqual(none);

@@ -5,6 +5,7 @@ import {
   changedSince,
   type DocId,
   getLogger,
+  isEditorSession,
   type LineRows,
   rowsAfterTextEvent,
   rowsBeforeTheLog,
@@ -17,8 +18,13 @@ import {
 import * as Y from 'yjs';
 import type { BrainTransaction } from '../db/contract.ts';
 import type { BrainDb } from '../db/open.ts';
-import { EMPTY_LOG_HEAD, readLogHead } from '../doclog/log-state.ts';
-import { RESIDUAL_DERIVE_SESSION } from '../writer-sessions.ts';
+import {
+  EMPTY_LOG_HEAD,
+  readLogHead,
+  readNewestRowBy,
+  readTruncatedThrough,
+} from '../doclog/log-state.ts';
+import { RESIDUAL_DERIVE_SESSION, RESIDUAL_SESSION } from '../writer-sessions.ts';
 import type { DocLineageResolver } from './capture.ts';
 import { readBinaryPayloadRange, StoredPayloadIntegrityError } from './payloads.ts';
 import {
@@ -89,18 +95,6 @@ function readableLog(
   };
 }
 
-function wasInStepAt(tx: BrainTransaction, docId: DocId, epoch: string, seq: number): boolean {
-  if (seq < FIRST_SEQ) return true;
-  const last = tx.query<{ session: string | null }>(
-    `SELECT session FROM doc_updates WHERE doc_id = ? AND epoch = ? AND seq = ?
-     UNION ALL
-     SELECT truncated_session FROM doc_log_state
-      WHERE doc_id = ? AND epoch = ? AND truncated_through = ?`,
-    [docId, epoch, seq, docId, epoch, seq],
-  ).rows[0];
-  return last?.session === RESIDUAL_DERIVE_SESSION;
-}
-
 export function readTextAuthorshipInTransaction(
   tx: BrainTransaction,
   docId: DocId,
@@ -108,7 +102,23 @@ export function readTextAuthorshipInTransaction(
   throughSeq = readLogHead(tx, docId, epoch),
 ): TextAuthorship | undefined {
   const readable = readableLog(tx, docId, epoch, throughSeq);
-  if (readable === undefined) return undefined;
+  const recent = readable && followUnlessDamaged(tx, docId, epoch, readable);
+  if (recent?.matchBefore === undefined) return recent?.authorship;
+  const whole = readLogAfter(tx, docId, epoch, throughSeq, recent.matchBefore);
+  return followUnlessDamaged(tx, docId, epoch, whole)?.authorship ?? recent.authorship;
+}
+
+interface FollowedLog {
+  readonly authorship: TextAuthorship | undefined;
+  readonly matchBefore: number | undefined;
+}
+
+function followUnlessDamaged(
+  tx: BrainTransaction,
+  docId: DocId,
+  epoch: string,
+  readable: ReadableLog,
+): FollowedLog | undefined {
   try {
     return followLog(tx, docId, epoch, readable);
   } catch (err) {
@@ -160,12 +170,43 @@ function authorshipOf(
   };
 }
 
+function pageThrough(
+  tx: BrainTransaction,
+  docId: DocId,
+  epoch: string,
+  seq: number,
+): Uint8Array | undefined {
+  const page = new Y.Doc();
+  try {
+    if (seq >= FIRST_SEQ && !replayContiguousInTransaction(tx, page, docId, epoch, seq).ok)
+      return undefined;
+    return Y.encodeStateAsUpdate(page);
+  } finally {
+    page.destroy();
+  }
+}
+
+function readLogAfter(
+  tx: BrainTransaction,
+  docId: DocId,
+  epoch: string,
+  head: number,
+  start: number,
+): ReadableLog {
+  const { rows } = tx.query<LogRow>(
+    `SELECT seq, session, total_bytes FROM doc_updates
+      WHERE doc_id = ? AND epoch = ? AND seq > ? AND seq <= ? ORDER BY seq`,
+    [docId, epoch, start, head],
+  );
+  return { start, rows };
+}
+
 function followLog(
   tx: BrainTransaction,
   docId: DocId,
   epoch: string,
   { start, rows }: ReadableLog,
-): TextAuthorship | undefined {
+): FollowedLog | undefined {
   const page = new Y.Doc();
   try {
     if (start >= FIRST_SEQ && !replayContiguousInTransaction(tx, page, docId, epoch, start).ok)
@@ -177,7 +218,12 @@ function followLog(
     };
     const cameAsOneRow =
       start < FIRST_SEQ && rows[0]?.session === RESIDUAL_DERIVE_SESSION ? rows[0].seq : undefined;
-    let inStep = wasInStepAt(tx, docId, epoch, start) ? text : undefined;
+    const lastDerived =
+      start < FIRST_SEQ ? start : readNewestRowBy(tx, docId, epoch, RESIDUAL_DERIVE_SESSION, start);
+    let inStepThrough = lastDerived ?? Math.max(FIRST_SEQ, readTruncatedThrough(tx, docId, epoch));
+    let inStep = lastDerived === start ? text : undefined;
+    let isPageAhead = inStepThrough !== start;
+    let isTextAhead = false;
     let isDerived = false;
     let changedBlocks = new Set<Y.XmlElement>();
     let changedPage = false;
@@ -189,7 +235,8 @@ function followLog(
         lines: rowsAfterTextEvent(text.lines, event, row),
       };
     });
-    page.getXmlFragment('default').observeDeep((events) => {
+    const shown = page.getXmlFragment('default');
+    shown.observeDeep((events) => {
       changedPage = true;
       for (const event of events)
         for (const block of blocksIn(event, changedBlocks)) changedBlocks.add(block);
@@ -203,15 +250,39 @@ function followLog(
         changedBlocks = new Set();
         const earlier = text;
         applyStoredUpdate(page, update);
-        if (changedPage || (isDerived && text !== earlier)) inStep = text;
-        const isReading = seq !== cameAsOneRow && (isDerived || text !== earlier);
+        const changedText = text !== earlier;
+        if (changedPage || (isDerived && changedText)) inStep = text;
+        const wasReadFromText =
+          isTextAhead && (isDerived || (!isPageAhead && session !== RESIDUAL_SESSION));
+        const cameWhole = seq === FIRST_SEQ && changedPage && changedText;
+        const joins = changedPage
+          ? cameWhole || (!isEditorSession(session) && (changedText || wasReadFromText))
+          : changedText && isDerived;
+        if (joins || shown.length === 0) {
+          isPageAhead = false;
+          isTextAhead = false;
+        } else if (!isDerived) {
+          isPageAhead ||= changedPage;
+          isTextAhead ||= changedText;
+        }
+        if (!isPageAhead && !isTextAhead) inStepThrough = seq;
+        const isReading = seq !== cameAsOneRow && (isDerived || changedText);
         for (const block of changedBlocks)
           if (isReading) rowThatRead.set(blockId(block), row);
           else rowThatRead.delete(blockId(block));
       }
     }
-    if (inStep === undefined) return undefined;
-    return authorshipOf(inStep, rowThatRead, start < FIRST_SEQ && cameAsOneRow === undefined);
+    const authorship = inStep && {
+      ...authorshipOf(inStep, rowThatRead, start < FIRST_SEQ && cameAsOneRow === undefined),
+      ...(isPageAhead && {
+        pageBeforeUnwrittenEdits:
+          pageThrough(tx, docId, epoch, inStepThrough) ?? pageThrough(tx, docId, epoch, start),
+      }),
+    };
+    return {
+      authorship,
+      matchBefore: isPageAhead && inStepThrough < start ? inStepThrough : undefined,
+    };
   } finally {
     page.destroy();
   }

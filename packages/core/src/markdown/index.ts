@@ -1671,9 +1671,9 @@ function buildPmToMdastHandlers(
 
   if (n.wikiLink) {
     nodeHandlers.wikiLink = (pmNode: PmNode) => {
-      const target: string = pmNode.attrs.target ?? '';
-      const anchor: string | null = pmNode.attrs.anchor ?? null;
-      const alias: string | null = pmNode.attrs.alias ?? null;
+      const target = String(pmNode.attrs.target ?? '');
+      const anchor = pmNode.attrs.anchor === null ? null : String(pmNode.attrs.anchor);
+      const alias = pmNode.attrs.alias === null ? null : String(pmNode.attrs.alias);
       const label = alias ? alias : anchor ? `${target}#${anchor}` : target;
       const sourceTarget: string | null =
         typeof pmNode.attrs.sourceTarget === 'string' ? pmNode.attrs.sourceTarget : null;

@@ -18,6 +18,7 @@ export {
 } from './cc1-broadcast.ts';
 export type { ListedPageIdentity, PageReads } from './document-listing.ts';
 export { acquireDocumentMutation, withDocumentMutation } from './document-mutation.ts';
+export { isEditorSession } from './editor-session.ts';
 export { EMPTY_FRAGMENT_SEED_ORIGIN } from './empty-fragment-seed-origin.ts';
 export { encodeEpochCarrier, epochCarrierClientId } from './epoch-carrier.ts';
 export type { FileIndexEntry } from './file-watcher.ts';

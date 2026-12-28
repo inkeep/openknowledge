@@ -1022,6 +1022,94 @@ describe.each(PAGES_AN_EARLIER_VERSION_WROTE)(
   },
 );
 
+describe('a page with edits that the server never wrote into its text', () => {
+  const file = '# Years\n\nAbove.\n\n+\tone\n+\ttwo\n\nBelow.\n';
+  const stateOf = (source: string) => {
+    const page = new Y.Doc();
+    page.transact(() => composeAndWriteRawBody(page, source, 'agent'));
+    return Y.encodeStateAsUpdate(page);
+  };
+  const open = (
+    now: string,
+    { text = file, before = text }: { text?: string; before?: string } = {},
+  ) =>
+    load(text, now, 'notes', mdManager, {
+      readTextAuthorship: async () => ({
+        ...savedWith(text),
+        pageBeforeUnwrittenEdits: stateOf(before),
+      }),
+    });
+
+  test('is written when it opens, and the lines nobody edited stay as they are', async () => {
+    const now = file.replace('Above.', 'Now above.').replace('Below.', 'Below.\n\nAnd more.');
+    const { document } = await open(now);
+
+    expect(document.getText('source').toString()).toBe(now);
+    expect(rendered(document)).toBe(shownFor(now));
+    expect(readBridgeAttachCheck(document)).toBe('unwritten-edits');
+  });
+
+  test('keeps the words of an edited line that was spelled in another way than ours', async () => {
+    const text = file.replace('Above.', 'one **==two==** three');
+    const { document } = await open(text.replace('two', 'twos'), { text });
+
+    const written = file.replace('Above.', 'one ==**twos**== three');
+    expect(document.getText('source').toString()).toBe(written);
+    expect(rendered(document)).toBe(shownFor(written));
+  });
+
+  test.each([
+    [
+      'around it',
+      'One. Also.\n\n==later==\n\nThree. Typed.\n\nFour.\n',
+      '<mark title="Due">later</mark>',
+    ],
+    ['in its place and the line below', 'One.\n\nThree. Typed.\n\nFour.\n', undefined],
+  ])(
+    'keeps all its words when the edits are %s and the page has no place for a title',
+    async (_where, now, kept) => {
+      const { document } = await open(now, {
+        text: 'One.\n\n<mark title="Due">later</mark>\n\nThree.\n\nFour.\n',
+      });
+
+      expect(document.getText('source').toString()).toBe(
+        kept === undefined ? now : now.replace('==later==', kept),
+      );
+      expect(rendered(document)).toBe(now);
+    },
+  );
+
+  test.each<[string, string, Change]>([
+    ['a property', `---\ntitle: A\n---\n\n${file}`, (text) => text.replace('title: A', 'title: B')],
+    ['its first property', file, (text) => `---\ntitle: B\n---\n\n${text}`],
+    ['words elsewhere', file, (text) => text.replace('Below.', 'Under.')],
+  ])('keeps them beside %s that somebody changed in the text', async (_what, before, change) => {
+    const now = before.replace('Above.', 'Now above.');
+    const { document } = await open(now, { text: change(before), before });
+
+    expect(document.getText('source').toString()).toBe(change(now));
+    expect(rendered(document)).toBe(shownFor(parsedBodyOf(change(now))));
+  });
+
+  test('takes the next edit like any other page', async () => {
+    const { document } = await open(file.replace('Above.', 'Now above.'));
+    const words = xmlTextContaining(document.getXmlFragment('default'), 'Below.');
+    document.transact(() => words.insert('Below.'.length, ' Typed.'), 'a person');
+
+    expect(document.getText('source').toString()).toBe(
+      file.replace('Above.', 'Now above.').replace('Below.', 'Below. Typed.'),
+    );
+  });
+
+  test('is read from its text as before when the edits left no words, only a comment for example', async () => {
+    const now = file.replace('Above.', 'Now above.');
+    const { document } = await open(now, { before: now });
+
+    expect(document.getText('source').toString()).toBe(file);
+    expect(rendered(document)).toBe(shownFor(file));
+  });
+});
+
 describe('two links side by side that wait for the next change on their page', () => {
   const two = (first: string, second: string) =>
     `Top\n\n- see ${first}\n- see ${second}\n\nLast words\n`;

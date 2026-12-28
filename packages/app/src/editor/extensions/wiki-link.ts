@@ -310,7 +310,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
       }): boolean => {
         clearPendingActivation();
         const live = currentNode.attrs;
-        const liveTarget = typeof live.target === 'string' ? live.target : '';
+        const liveTarget = String(live.target ?? '');
         if (!liveTarget) return false;
         const singleFileClick = claimSingleFileLinkClick(
           { text: liveTarget, kind: 'wiki' },
@@ -318,7 +318,7 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
           { repeat },
         );
         if (singleFileClick !== null) return singleFileClick;
-        const liveAnchor = typeof live.anchor === 'string' ? live.anchor : null;
+        const liveAnchor = live.anchor != null ? String(live.anchor) : null;
         const cache = getPageListCache();
         const activation = { target: liveTarget, anchor: liveAnchor, newTab, newWindow, repeat };
         const classified = resolveWikiLinkTarget(

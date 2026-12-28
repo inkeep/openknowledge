@@ -15,6 +15,35 @@ export function readLogHead(tx: BrainTransaction, doc: DocId, epoch: string): nu
   return row === undefined ? EMPTY_LOG_HEAD : Number(row.head_seq);
 }
 
+export function readNewestRowBy(
+  tx: BrainTransaction,
+  doc: DocId,
+  epoch: string,
+  session: string,
+  throughSeq: number,
+): number | undefined {
+  const [kept] = tx.query<{ seq: number }>(
+    `SELECT seq FROM doc_updates
+      WHERE doc_id = ? AND epoch = ? AND session = ? AND seq <= ? ORDER BY seq DESC LIMIT 1`,
+    [doc, epoch, session, throughSeq],
+  ).rows;
+  if (kept !== undefined) return Number(kept.seq);
+  const [pruned] = tx.query<{ seq: number }>(
+    `SELECT truncated_through AS seq FROM doc_log_state
+      WHERE doc_id = ? AND epoch = ? AND truncated_session = ?`,
+    [doc, epoch, session],
+  ).rows;
+  return pruned === undefined ? undefined : Number(pruned.seq);
+}
+
+export function readTruncatedThrough(tx: BrainTransaction, doc: DocId, epoch: string): number {
+  const [row] = tx.query<{ truncated_through: number }>(
+    'SELECT truncated_through FROM doc_log_state WHERE doc_id = ? AND epoch = ?',
+    [doc, epoch],
+  ).rows;
+  return row === undefined ? EMPTY_LOG_HEAD : Number(row.truncated_through);
+}
+
 export interface DocumentLogHead {
   readonly docId: DocId;
   readonly epoch: string;

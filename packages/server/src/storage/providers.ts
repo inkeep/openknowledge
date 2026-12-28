@@ -1496,6 +1496,7 @@ export interface TextAuthorship {
   readonly hands: Hands;
   readonly holdsWholePast: boolean;
   readonly wasReadAsItStands: (block: string, inText: LineRange) => boolean;
+  readonly pageBeforeUnwrittenEdits?: Uint8Array;
 }
 
 export type StoredStateReplay =

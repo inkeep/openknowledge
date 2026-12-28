@@ -17,6 +17,7 @@ import {
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
+import { COPIED_CELLS_ATTRIBUTE } from './own-clipboard-text';
 
 const listedThreads = vi.hoisted(() => ({ value: [] as unknown[] }));
 vi.mock('@/comments/v1-client', async (importOriginal) => ({
@@ -204,6 +205,32 @@ test('a picture in copied table cells is pasted with the file and width it had o
 
   expect(markdown.serialize(target.getJSON())).toBe(table('![[new.png\\|300]]'));
   await expect.poll(() => target.view.dom.querySelector('img')?.width).toBe(300);
+});
+
+test.each([
+  ['a page named by a number', '[[2026]]'],
+  ['a name that begins with zeros', '[[007]]'],
+  ['a page named true', '[[true]]'],
+  ['a heading named by a number', '[[plan#1.50]]'],
+  ['a number for its words', '[[plan\\|007]]'],
+])('a link to %s is read from the HTML of copied table cells as it was', async (_what, link) => {
+  const table = (cell: string) => `| a | b |\n| --- | --- |\n| ${cell} | d |\n`;
+  const editor = await mountClipboardEditor(table(link));
+  const last = editor.state.doc.resolve(textPosition(editor, 'd')).before(-1);
+  const first = last - (editor.state.doc.resolve(last).nodeBefore?.nodeSize ?? 0);
+  select(editor, CellSelection.create(editor.state.doc, first, last));
+
+  const onlyHtml = new DataTransfer();
+  const copied = pageOf(take(editor));
+  expect(copied.querySelector(`[${COPIED_CELLS_ATTRIBUTE}]`)).not.toBeNull();
+  copied.querySelector(`[${COPIED_CELLS_ATTRIBUTE}]`)?.removeAttribute(COPIED_CELLS_ATTRIBUTE);
+  onlyHtml.setData('text/html', copied.innerHTML);
+
+  const pasted = await pasteInto(table('c'), onlyHtml, (target) =>
+    target.commands.setTextSelection(textPosition(target, 'c')),
+  );
+
+  expect(pasted).toBe(table(link));
 });
 
 test('a copied code block keeps its newlines as text, for an app that reads it as code', async () => {

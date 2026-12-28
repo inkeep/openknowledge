@@ -512,6 +512,7 @@ type ObserverDispatchHook = (kind: ObserverDispatchKind) => void;
 export interface AttachedFragment {
   readonly fragmentBody: string;
   readonly canonicalSource?: { readonly body: string; readonly canonical: string };
+  readonly beforeUnwrittenEdits?: { readonly page: Y.XmlFragment; readonly isTextAsThen: boolean };
 }
 
 export interface SetupServerObserversOpts {
@@ -874,13 +875,13 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     settlesSplitBrain(settledText, md, normMdPre, normSettledPre) &&
     !isRestingParseEquivalent(settledText, md);
 
-  const readsBackAsFragment = (canonicalMd: string): boolean => {
+  const readsBackAsFragment = (canonicalMd: string, fragment = xmlFragment): boolean => {
     const read = schema.nodeFromJSON(
       mdManager.parseWithFallback(parsedBodyOf(canonicalMd), observerParseOpts),
     );
-    const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
+    const page = yXmlFragmentToProseMirrorRootNode(fragment, schema);
     return !structuralDivergence(
-      withoutEscapeMarks(withPreservedFragmentOnlyState(xmlFragment, schema, read)).toJSON(),
+      withoutEscapeMarks(withPreservedFragmentOnlyState(fragment, schema, read)).toJSON(),
       withoutEscapeMarks(page).toJSON(),
       isSpellingAttr,
     );
@@ -938,15 +939,18 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           settledAtInit ? 'parse-equivalent' : 'diverges',
         );
     }
+    const before = attached?.beforeUnwrittenEdits;
     if (settledAtInit) {
       recordSettledBaselines(canonicalInit);
     } else if (
-      opts.isPageReadFromText &&
+      (opts.isPageReadFromText || before?.isTextAsThen) &&
       keepsTextPastFormatSigns(restingSource, canonicalInit) &&
-      readsBackAsFragment(canonicalInit)
+      readsBackAsFragment(canonicalInit, before?.page)
     ) {
       refreshYTextWitness();
       refreshCanonicalWitnessOnly(canonicalInit);
+    } else if (before?.isTextAsThen) {
+      recordSettledBaselines(canonicalInit);
     } else {
       recordDivergedAttachBaselines(canonicalInit);
       textsBesideStandingPage = [ytext.toString(), restingSource];
@@ -1343,7 +1347,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         findDroppedSourceContentInRange(lastSyncedCanonicalMd, currentText, range, replacement)
           .length > 0 && !isRestingParseEquivalent(currentText, lastSyncedCanonicalMd);
       let residualRepair: 'map-driven-splice' | 'printed-fragment' | undefined;
-      const landResidualMerge = (merged: string): string => {
+      const landResidualMerge = (merged: string, takesPage = false): string => {
         if (!residualMergeEligible || !settlesSplitBrainChecked(merged, md, normMd)) return merged;
         let unavailable: ResidualMergeSpliceUnavailableReason = deriveDeferPending
           ? 'derive-defer-pending'
@@ -1360,6 +1364,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             currentText.slice(splice.spliceEnd);
           if (!settlesSplitBrainChecked(spliced, md, normMd)) {
             if (
+              !takesPage &&
               dropsSourceContent(
                 { start: splice.spliceStart, end: splice.spliceEnd },
                 splice.newSlice,
@@ -1380,7 +1385,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           const printed = printFragment();
           if (
             !settlesSplitBrainChecked(printed, md, normMd) &&
-            !dropsSourceContent({ start: 0, end: currentText.length }, printed)
+            (takesPage || !dropsSourceContent({ start: 0, end: currentText.length }, printed))
           ) {
             residualRepair = 'printed-fragment';
             return printed;
@@ -1493,7 +1498,11 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             );
           } catch (mergeErr) {
             if (!(mergeErr instanceof BridgeMergeContentLossError)) throw mergeErr;
-            mergedText = landResidualMerge(projectMerged(mergeErr.info.result));
+            const writesUnwrittenEdits = transactions?.length === 0;
+            mergedText = landResidualMerge(
+              projectMerged(mergeErr.info.result),
+              writesUnwrittenEdits,
+            );
             if (!residualMergeEligible || settlesSplitBrainChecked(mergedText, md, normMd))
               loss = mergeErr;
           }
@@ -1953,7 +1962,11 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           opts.onDispatch?.('none');
           return true;
         }
-        if (!beforePublication && transactions.every((t) => t.origin === OBSERVER_SYNC_ORIGIN)) {
+        if (
+          !beforePublication &&
+          transactions.length > 0 &&
+          transactions.every((t) => t.origin === OBSERVER_SYNC_ORIGIN)
+        ) {
           xmlDirty = false;
           textDirty = false;
           span.setAttribute('observer.dispatch', 'none');
@@ -2145,6 +2158,11 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   externalEditorRecencies.set(doc, () =>
     lastExternalEditorChangeMs > 0 ? lastExternalEditorChangeMs : undefined,
   );
+  if (opts.attachedFragment?.beforeUnwrittenEdits !== undefined) {
+    xmlDirty = true;
+    fragmentMutatedSinceConverge = true;
+    afterAll(doc, []);
+  }
 
   return () => {
     detachQuiescence();

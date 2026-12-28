@@ -108,6 +108,7 @@ import {
   type DocumentItemReaderOptions,
 } from './document-listing.ts';
 import { createDocumentSaveNotices } from './document-save-notices.ts';
+import { editorSession } from './editor-session.ts';
 import {
   createListingRevisionReader,
   type FileItemOptions,
@@ -1634,11 +1635,11 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
             getDurableEpoch: (path) => storage.docRegistry.currentEpochForPath?.(path),
           });
           const tabSessionId = parsed?.tabSessionId;
-          const runId = resolution.principal.sessionId
-            ? `web-${resolution.principal.sessionId}`
-            : tabSessionId
-              ? `tab-${tabSessionId}`
-              : `ws-${payload.socketId}`;
+          const runId = editorSession({
+            signInSessionId: resolution.principal.sessionId,
+            tabSessionId,
+            socketId: payload.socketId,
+          });
           const connectionIdentity = {
             runId,
             principalId: resolution.principal.id,

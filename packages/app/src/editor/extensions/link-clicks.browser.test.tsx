@@ -957,6 +957,22 @@ describe('a link inside a brain', () => {
     expect(desktop.requests.openLink).toEqual([]);
   });
 
+  test('goes to its page when an earlier version stored its parts as numbers', async () => {
+    listPages([NOTE, '2026.md']);
+    const { editor, target } = mountLink(wikiLink('2026#7'));
+    editor.commands.command(({ tr }) => {
+      tr.doc.descendants((node, pos) => {
+        if (node.type.name === 'wikiLink')
+          tr.setNodeMarkup(pos, undefined, { ...node.attrs, target: 2026, anchor: 7 });
+      });
+      return true;
+    });
+
+    await userEvent.click(target);
+
+    await waitFor(() => expect(window.location.hash).toBe('#/2026.md#7'));
+  });
+
   test('to a website opens nothing when the mouse was dragged over its words', async () => {
     const open = refuseTabs();
     const { editor, element, target } = mountLink('[the long list](https://example.com/)');
