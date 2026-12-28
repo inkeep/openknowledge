@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { posix, relative, win32 } from 'node:path';
 import type {
@@ -12,6 +13,7 @@ import { toPosix } from '@inkeep/openknowledge-daemon/containment';
 import { folderFileAt, tracedUnlinkSync } from '@inkeep/openknowledge-server';
 import { revealAssetSafely } from '../asset-allowlist.ts';
 import { errnoCode } from '../errno-code.ts';
+import { isPathWithinBrain } from '../path-containment.ts';
 import type { AssetRemoveGate } from './asset-drops.ts';
 import { checkBoundFolder, logDiskRefusal, sha256OfFile } from './asset-publish.ts';
 import { isRecordWithKeys } from './strict-record.ts';
@@ -57,6 +59,8 @@ type Request =
   | Refused;
 
 const REQUEST_KEYS: ReadonlySet<string> = new Set(['kind', 'relPath']);
+
+const TRASH_REQUEST_KEYS: ReadonlySet<string> = new Set(['kind', 'trashedPath']);
 
 export function createAssetFileActions(deps: AssetFileActionsDeps): AssetFileActions {
   const unlink = deps.unlink ?? tracedUnlinkSync;
@@ -120,6 +124,35 @@ export function createAssetFileActions(deps: AssetFileActionsDeps): AssetFileAct
     return located.length > 0 ? located : (firstRefusal ?? 'not-bound');
   }
 
+  async function locateReveal(brainUrl: string, raw: unknown): Promise<Located> {
+    const folders = deps.roots(brainUrl).filter((root) => root.kind === 'folder');
+    if (isRecordWithKeys(raw, TRASH_REQUEST_KEYS) && raw.kind === 'asset-reveal') {
+      const { trashedPath } = raw;
+      if (typeof trashedPath !== 'string') return refused('invalid-request');
+      const { bindingStateDir, syncTrashDir } = await import('@inkeep/openknowledge-daemon');
+      for (const root of folders) {
+        let stateDir = bindingStateDir(brainUrl, root.folder);
+        try {
+          stateDir = realpathSync(stateDir);
+        } catch (error) {
+          if (errnoCode(error) !== 'ENOENT') {
+            logDiskRefusal('locate', error);
+            return refused('disk');
+          }
+        }
+        const folder = syncTrashDir(stateDir);
+        if (isPathWithinBrain(trashedPath, folder, process.platform)) {
+          return locateIn({ kind: 'folder', folder }, toPosix(relative(folder, trashedPath)));
+        }
+      }
+      return refused('path-escape');
+    }
+    const request = admit('asset-reveal', brainUrl, raw);
+    if (request.kind === 'refused') return request;
+    const located = await locateAll(folders, request.relPath);
+    return typeof located === 'string' ? refused(located) : located[0];
+  }
+
   async function removeLocated(
     brainUrl: string,
     candidates: readonly LocatedFile[],
@@ -170,12 +203,9 @@ export function createAssetFileActions(deps: AssetFileActionsDeps): AssetFileAct
     },
 
     async reveal(brainUrl, raw) {
-      const request = admit('asset-reveal', brainUrl, raw);
-      if (request.kind === 'refused') return { ok: false, reason: request.reason };
-      const folders = deps.roots(request.projectUrl).filter((root) => root.kind === 'folder');
-      const located = await locateAll(folders, request.relPath);
-      if (typeof located === 'string') return { ok: false, reason: located };
-      const [file] = located;
+      if (brainUrl === null) return { ok: false, reason: 'not-cloud-window' };
+      const file = await locateReveal(brainUrl, raw);
+      if (file.kind === 'refused') return { ok: false, reason: file.reason };
       const revealed = await revealAssetSafely(
         {
           projectPath: file.folder,

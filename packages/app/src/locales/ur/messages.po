@@ -1487,8 +1487,8 @@ msgstr "{path} میں جائزہ شدہ تبدیلی اب موجود نہیں۔"
 msgid "{path} now exists in the cloud."
 msgstr "{path} اب کلاؤڈ میں موجود ہے۔"
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "{path} کلاؤڈ میں حذف کر دی گئی۔ اس کی ایک کاپی مطابقت پذیری کی ردی کی ٹوکری میں ہے"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "{path} کلاؤڈ میں حذف کر دی گئی۔ مقامی کاپی مطابقت پذیری کی ردی کی ٹوکری میں منتقل کر دی گئی"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: ایک متعلقہ دستاویز اب بھی بدل رہی ہے۔ اس کے مکمل ہونے کا انتظار کریں، پھر دوبارہ جانچیں۔"
@@ -5144,6 +5144,9 @@ msgstr "{brainName} کا فولڈر نہیں مل سکا"
 
 msgid "Couldn't find the folder for {name}."
 msgstr "{name} کا فولڈر نہیں مل سکا۔"
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "{0} کی مقامی کاپی نہیں ملی۔"
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "{0} کی تنصیب مکمل نہیں ہو سکی — نیچے دیکھیں۔"

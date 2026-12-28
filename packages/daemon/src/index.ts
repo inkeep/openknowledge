@@ -398,7 +398,7 @@ export {
   type DaemonTransport,
   type ReadAuthHeaders,
 } from './transport.ts';
-export { Trash, type TrashConfig, type TrashFsAdapter, trashStamp } from './trash.ts';
+export { syncTrashDir, Trash, type TrashConfig, type TrashFsAdapter, trashStamp } from './trash.ts';
 export {
   BACKUP_DIRECTORY_NAME,
   BackupRefusedError,

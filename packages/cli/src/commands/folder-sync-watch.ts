@@ -33,6 +33,8 @@ const StateEventSchema = z.object({
   kind: z.literal('state'),
   projectUrl: z.string(),
   state: z.unknown(),
+  folder: z.string().optional(),
+  bindingRetained: z.boolean().optional(),
 });
 
 const RETRIED: ReadonlySet<FolderSyncUnavailable['unavailable']> = new Set([
@@ -68,6 +70,8 @@ function lineFor(
           : state.phase)
       );
     case 'blocked':
+      if (state.phase === 'paused' && state.pauseReason === null && !state.safety?.holds.length)
+        return 'paused';
       return outcome.code === 'offline'
         ? 'offline: sync resumes when Cloud can be reached'
         : `paused (${outcome.code}): run \`${cliCommand} folder-sync status --brain ${brainUrl}\` to see what it needs`;
@@ -90,8 +94,10 @@ export async function watchFolderSync(deps: FolderSyncWatchDeps): Promise<number
   let last = '';
   const { promise: ended, resolve: end } = Promise.withResolvers<WatchEnd>();
   const say = (text: string) => deps.out(`${timeOf(clock())} ${text}\n`);
-  const print = (state: CloudFolderState, url: string) => {
-    const line = lineFor(classifyFolderState(state), state, url, deps.cliCommand);
+  const print = (state: CloudFolderState | null, url: string) => {
+    if (stopping) return;
+    const line =
+      state === null ? 'paused' : lineFor(classifyFolderState(state), state, url, deps.cliCommand);
     if (line === last) return;
     last = line;
     say(line);
@@ -137,6 +143,8 @@ export async function watchFolderSync(deps: FolderSyncWatchDeps): Promise<number
         const parsed = StateEventSchema.safeParse(event);
         if (!parsed.success || parsed.data.projectUrl !== brainUrl) return;
         if (parsed.data.state !== null) print(parsed.data.state as CloudFolderState, brainUrl);
+        else if (parsed.data.bindingRetained && parsed.data.folder === deps.folder)
+          print(null, brainUrl);
       });
       connected.onClose(() => {
         if (control !== connected || stopping) return;

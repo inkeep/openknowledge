@@ -1487,8 +1487,8 @@ msgstr "{path} ya no tiene el cambio revisado."
 msgid "{path} now exists in the cloud."
 msgstr "{path} ahora existe en la nube."
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "{path} se eliminó en la nube. Hay una copia en la papelera de sincronización"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "{path} se eliminó en la nube. La copia local se movió a la papelera de sincronización"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: Un documento relacionado sigue cambiando. Espera a que termine y vuelve a comprobar."
@@ -5144,6 +5144,9 @@ msgstr "No se pudo encontrar la carpeta de {brainName}"
 
 msgid "Couldn't find the folder for {name}."
 msgstr "No se pudo encontrar la carpeta de {name}."
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "No se encontró la copia local de {0}."
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "No se pudo terminar de instalar {0}; mira abajo."

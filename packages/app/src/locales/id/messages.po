@@ -1487,8 +1487,8 @@ msgstr "{path} tidak lagi memiliki perubahan yang sudah ditinjau."
 msgid "{path} now exists in the cloud."
 msgstr "{path} kini sudah ada di cloud."
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "{path} dihapus di cloud. Salinannya ada di tempat sampah sinkronisasi"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "{path} dihapus di cloud. Salinan lokal dipindahkan ke tempat sampah sinkronisasi"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: Dokumen terkait masih berubah. Tunggu hingga selesai, lalu periksa lagi."
@@ -5144,6 +5144,9 @@ msgstr "Tidak dapat menemukan folder untuk {brainName}"
 
 msgid "Couldn't find the folder for {name}."
 msgstr "Tidak dapat menemukan folder untuk {name}."
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "Salinan lokal {0} tidak ditemukan."
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Pemasangan {0} tidak bisa diselesaikan — lihat di bawah."

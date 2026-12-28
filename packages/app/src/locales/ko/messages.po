@@ -1487,8 +1487,8 @@ msgstr "{path}에 검토한 변경 사항이 더 이상 없습니다."
 msgid "{path} now exists in the cloud."
 msgstr "이제 클라우드에 {path}이(가) 있습니다."
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "{path}이(가) 클라우드에서 삭제되었습니다. 사본은 동기화 휴지통에 있습니다"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "{path}이(가) 클라우드에서 삭제되었습니다. 로컬 사본이 동기화 휴지통으로 이동되었습니다"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: 관련 문서가 아직 변경 중입니다. 완료될 때까지 기다린 후 다시 확인하세요."
@@ -5144,6 +5144,9 @@ msgstr "{brainName}의 폴더를 찾을 수 없습니다"
 
 msgid "Couldn't find the folder for {name}."
 msgstr "{name}의 폴더를 찾을 수 없습니다."
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "{0}의 로컬 사본을 찾을 수 없습니다."
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "{0} 설치 완료 실패. 아래 내용 확인."

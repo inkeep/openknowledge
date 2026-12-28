@@ -2680,6 +2680,10 @@ export const CLOUD_ASSET_REMOVE_REFUSALS = [
 
 export type CloudAssetRemoveRefusal = (typeof CLOUD_ASSET_REMOVE_REFUSALS)[number];
 
+export type CloudAssetRevealRequest =
+  | { readonly relPath: string }
+  | { readonly trashedPath: string };
+
 export type CloudAssetRevealResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly reason: CloudAssetRevealRefusal };
@@ -4011,7 +4015,7 @@ export interface OkDesktopBridge {
     ): Promise<CloudFolderStageResult>;
     writeAsset(file: File, target: CloudAssetWriteTarget): Promise<CloudAssetWriteResult>;
     removeAsset(input: { relPath: string }): Promise<CloudAssetRemoveResult>;
-    revealAsset(input: { relPath: string }): Promise<CloudAssetRevealResult>;
+    revealAsset(input: CloudAssetRevealRequest): Promise<CloudAssetRevealResult>;
     revealSyncedItem(item: CloudSyncedItem): Promise<CloudSyncedRevealResult>;
     openSyncedFile(item: CloudSyncedFile): Promise<CloudSyncedOpenResult>;
     listLocalOnly(request: CloudLocalOnlyListRequest): Promise<CloudLocalOnlyListResult>;

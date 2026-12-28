@@ -37,7 +37,7 @@ interface FakeHost {
   closed: number;
   release: () => Promise<unknown>;
   listed: unknown;
-  emit(state: CloudFolderState): void;
+  emit(state: CloudFolderState | null): void;
   drop(): void;
 }
 
@@ -69,7 +69,13 @@ function fakeHost(first: CloudFolderState): FakeHost {
         host.closed += 1;
       },
     },
-    emit: (state) => emit?.({ kind: 'state', projectUrl: BRAIN_URL, state }),
+    emit: (state) =>
+      emit?.({
+        kind: 'state',
+        projectUrl: BRAIN_URL,
+        state,
+        ...(state === null && { folder: FOLDER, bindingRetained: true }),
+      }),
     drop: () => onClose?.(),
   };
   return host;
@@ -152,6 +158,27 @@ test('a paused folder names the folder-sync status command for its brain, and Ct
   const host = fakeHost(folderState({}));
   const watching = watch(async () => host.client);
   await expect.poll(watching.out).toContain('Press Ctrl-C to stop');
+  host.emit(folderState({ phase: 'starting' }));
+  expect(watching.out()).toContain('finding files');
+  host.emit(null);
+  expect(watching.out()).toMatch(/paused$/m);
+  host.emit(
+    folderState({
+      phase: 'paused',
+      safety: {
+        bindingId: 'bnd',
+        generation: 1,
+        phase: 'paused',
+        rescanRequired: false,
+        holds: [{ kind: 'bulk-review-required', since: 1, detail: {} }],
+      },
+    }),
+  );
+  expect(watching.out()).toContain(
+    `paused (review-pending): run \`open-knowledge-cloud folder-sync status --brain ${BRAIN_URL}\``,
+  );
+  host.emit(folderState({ phase: 'paused' }));
+  expect(watching.out()).toMatch(/paused$/m);
   host.emit(folderState({ phase: 'syncing', pending: 2 }));
   await expect.poll(watching.out).toContain('syncing 2 changes');
   host.emit(folderState({ phase: 'syncing', pending: 1 }));
@@ -160,8 +187,14 @@ test('a paused folder names the folder-sync status command for its brain, and Ct
   expect(watching.out()).toContain(
     `paused (disk-full): run \`open-knowledge-cloud folder-sync status --brain ${BRAIN_URL}\` to see what it needs`,
   );
+  host.release = async () => {
+    host.emit(folderState({ phase: 'paused' }));
+    return { syncing: false, released: true };
+  };
   watching.signal('SIGINT');
   expect(await watching.done).toBe(EXIT.ok);
+  expect(watching.out()).not.toContain('needs-attention');
+  expect(watching.out().match(/paused$/gm)).toHaveLength(2);
   expect(host.requests).toEqual([
     'folder-states',
     FOLDER_SYNC_HOLD_REQUEST,

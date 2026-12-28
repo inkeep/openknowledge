@@ -41,7 +41,9 @@ import {
   type FolderRelayEvent,
   FolderShutdownHeldError,
   FolderShutdownTimeoutError,
+  type FolderStateChange,
   STAGING_ROOTS_DIR,
+  settleFolderPass,
   stagingRootFor,
 } from '@inkeep/openknowledge-daemon/bindings';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
@@ -132,6 +134,12 @@ function start(
     publish: () => undefined,
   });
   return { paths, sync };
+}
+
+function observeStates(started: HostSync) {
+  const changes: FolderStateChange[] = [];
+  started.manager.onState((change) => changes.push(change));
+  return changes;
 }
 
 function seed(bindings: { projectUrl: string; folder: string; projectDir?: string }[]) {
@@ -482,13 +490,31 @@ test('credential acquisition crossing shutdown preparation does not claim a pers
       principal = 'principal-a';
     },
   });
+  expect(started.manager.getState(brainUrl)?.phase).toBe('paused');
+  const changes = observeStates(started);
   const resuming = started.start();
   await entered.promise;
+  expect(started.manager.getState(brainUrl)?.phase).toBe('starting');
+  expect(started.manager.syncPassState(brainUrl)?.phase).toBe('starting');
   await started.prepareClose();
+  expect(started.manager.getState(brainUrl)?.phase).toBe('paused');
+  expect(changes.map(({ state }) => state?.phase)).toEqual(['starting', 'paused']);
   acquired.resolve();
   await resuming;
   expect(await started.handlers['folder-states']?.({}, cliConnection(), () => {})).toEqual([
     expect.objectContaining({ projectUrl: brainUrl, folder, principalId: null }),
+  ]);
+});
+
+test('subscribers see the start and then lose the saved folder when another account signs in', async () => {
+  const folder = join(home, 'Notes');
+  writeEarlierRegistry({ bindings: [{ projectUrl: P1, folder, principalId: 'principal-b' }] });
+  const { sync: started } = start(undefined, cloudAccount(openBrain).signIn());
+  const changes = observeStates(started);
+  await started.start();
+  expect(changes).toMatchObject([
+    { state: { folder, phase: 'starting' } },
+    { folder, principalId: 'principal-b', state: null, bindingRetained: true },
   ]);
 });
 
@@ -1310,6 +1336,7 @@ test('a binding that fails to resume is logged with its brain and error code', a
     publish: () => undefined,
   });
   await sync.start();
+  expect(sync.manager.getState(P1)?.phase).toBe('paused');
   expect(logged).toContainEqual(
     'sync error folder resume failed {"projectUrl":"https://cloud.example.com/brains/p1","err":{"message":"Cloud did not answer","code":"cloud-unreachable"}}',
   );
@@ -3252,6 +3279,24 @@ test.each(['slow', 'held'])(
     expect(await release()).toEqual({ syncing: false, released: true });
   },
 );
+
+test('a sync_folder pass waits for the restart requested during a stop', async () => {
+  const { started, syncing } = startWithFakeWorkers(cloudAccount(openBrain).signIn(), ['Notes']);
+  await started.start();
+  await syncing();
+  await started.manager.stopAll();
+  const stopping = started.stop();
+  const changes = observeStates(started);
+  const restarting = started.start();
+  expect(changes.at(-1)?.state?.phase).toBe('starting');
+  const pass = settleFolderPass(started.manager, cloudBrain('Notes'), {
+    deadline: Date.now() + 10_000,
+    signal: new AbortController().signal,
+    quietMs: 0,
+  });
+  await Promise.all([stopping, restarting]);
+  expect((await pass).outcome).toEqual({ kind: 'settled' });
+});
 
 test('a watcher releasing a slow stop sees that the app resumed sync', async () => {
   const { sync: started } = start();

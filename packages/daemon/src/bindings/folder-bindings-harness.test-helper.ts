@@ -209,6 +209,7 @@ export function makeHarness(overrides: Partial<FolderBindingManagerDeps> = {}): 
       authListeners.push(listener);
       return () => {};
     },
+    probeCloud: async () => true,
     onNetworkUp: (listener) => {
       networkUpListeners.add(listener);
       return () => {

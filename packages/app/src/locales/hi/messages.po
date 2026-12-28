@@ -1487,8 +1487,8 @@ msgstr "{path} में अब समीक्षा किया गया ब
 msgid "{path} now exists in the cloud."
 msgstr "{path} अब क्लाउड में मौजूद है।"
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "{path} क्लाउड में हटा दी गई। इसकी एक प्रति सिंक ट्रैश में है"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "{path} क्लाउड में हटा दी गई। स्थानीय प्रति को सिंक ट्रैश में ले जाया गया"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: संबंधित दस्तावेज़ अभी बदल रहा है। उसके पूरा होने तक प्रतीक्षा करें, फिर दोबारा जाँचें।"
@@ -5144,6 +5144,9 @@ msgstr "{brainName} का फ़ोल्डर नहीं मिल सक�
 
 msgid "Couldn't find the folder for {name}."
 msgstr "{name} का फ़ोल्डर नहीं मिल सका।"
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "{0} की स्थानीय प्रति नहीं मिली।"
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "{0} का इंस्टॉल पूरा नहीं हो सका — नीचे देखें।"

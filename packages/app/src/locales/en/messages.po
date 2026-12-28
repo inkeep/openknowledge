@@ -1487,8 +1487,8 @@ msgstr "{path} no longer has the reviewed change."
 msgid "{path} now exists in the cloud."
 msgstr "{path} now exists in the cloud."
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "{path} was deleted in the cloud. A copy is in the sync trash"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "{path} was deleted in the cloud. The local copy was moved to the sync trash"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: A related document is still changing. Wait for it to finish, then check again."
@@ -5144,6 +5144,9 @@ msgstr "Couldn't find the folder for {brainName}"
 
 msgid "Couldn't find the folder for {name}."
 msgstr "Couldn't find the folder for {name}."
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "Couldn't find the local copy of {0}."
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Couldn't finish installing {0} — see below."

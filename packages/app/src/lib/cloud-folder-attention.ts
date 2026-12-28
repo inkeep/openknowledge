@@ -176,7 +176,8 @@ const INFO_REASON_COPY: Record<
     t`The cloud has a document and a file both named ${path}. Only the document syncs here`,
   'asset-path-contested': (path) =>
     t`Couldn't tell which cloud file ${path} belongs to, so it won't sync. Rename it to sync it as a new file`,
-  'asset-trashed': (path) => t`${path} was deleted in the cloud. A copy is in the sync trash`,
+  'asset-trashed': (path) =>
+    t`${path} was deleted in the cloud. The local copy was moved to the sync trash`,
 };
 
 export function infoRowCopy(row: CloudFolderActivityRow): string {

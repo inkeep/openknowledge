@@ -367,7 +367,7 @@ describe('what a folder sync notice says', () => {
     [
       'asset-trashed',
       '/state/trash/media/mine.png',
-      'media/mine.png was deleted in the cloud. A copy is in the sync trash',
+      'media/mine.png was deleted in the cloud. The local copy was moved to the sync trash',
     ],
     [
       'rename-replacement-saved',

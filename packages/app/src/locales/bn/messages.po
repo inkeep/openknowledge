@@ -1487,8 +1487,8 @@ msgstr "{path}-এ পর্যালোচনা করা পরিবর্�
 msgid "{path} now exists in the cloud."
 msgstr "{path} এখন ক্লাউডে আছে।"
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "{path} ক্লাউডে মুছে ফেলা হয়েছে। এর একটি কপি সিঙ্ক ট্র্যাশে আছে"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "{path} ক্লাউডে মুছে ফেলা হয়েছে। স্থানীয় কপিটি সিঙ্ক ট্র্যাশে সরানো হয়েছে"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: সম্পর্কিত একটি নথি এখনও বদলাচ্ছে। শেষ হওয়া পর্যন্ত অপেক্ষা করুন, তারপর আবার যাচাই করুন।"
@@ -5144,6 +5144,9 @@ msgstr "{brainName}-এর ফোল্ডার খুঁজে পাওয়
 
 msgid "Couldn't find the folder for {name}."
 msgstr "{name}-এর ফোল্ডার খুঁজে পাওয়া যায়নি।"
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "{0}-এর স্থানীয় কপিটি খুঁজে পাওয়া যায়নি।"
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "{0}-এর ইনস্টল শেষ করা যায়নি — নিচে দেখুন।"

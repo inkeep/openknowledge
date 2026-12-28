@@ -217,6 +217,7 @@ import {
   safetyOnlyAwaitsRegistration,
   safetyRefusal,
 } from './folder-safety.ts';
+import { type CloudProbe, PendingUploadConnection, probeCloudOrigin } from './network-up.ts';
 import { type FolderStatKind, openBoundFolder } from './open-folder.ts';
 import { applyPendingPathEvent } from './pending-paths.ts';
 import {
@@ -811,6 +812,7 @@ export interface FolderBindingManagerDeps {
   readonly signInWithoutWindow: (brainUrl: string) => Promise<CloudWindowlessSignIn>;
   readonly reportCredentialRejected: (brainUrl: string) => void;
   readonly onAuthState: (listener: (state: CloudAuthState) => void) => () => void;
+  readonly probeCloud?: CloudProbe;
   readonly onNetworkUp: (listener: () => void) => () => void;
   readonly openPath: (folder: string) => Promise<string>;
   readonly loadBindings: () => readonly CloudFolderBinding[];
@@ -824,6 +826,7 @@ export interface FolderBindingManagerDeps {
   readonly logger: FolderBindingLogger;
   readonly shutdownTimeoutMs?: number;
   readonly mayStartHost?: () => boolean;
+  readonly resumePending?: (brainUrl: string) => boolean;
   readonly commandTimeoutMs?: number;
   readonly readImportStamp?: (stateDir: string) => Promise<ImportStamp | null>;
   readonly trackedAssets?: (brainUrl: string) => readonly string[];
@@ -1183,6 +1186,7 @@ interface BindingRuntime {
   projectUrl: string;
   folder: string;
   principalId: string | null;
+  readonly uploadConnection: PendingUploadConnection;
   hostState: FolderHostState<FolderHostProcess>;
   readonly host: FolderHostProcess | null;
   readonly hostLog: MachineTransitionLog<
@@ -1281,6 +1285,7 @@ export function derivePhase(runtime: {
   held?: boolean;
   recheckingUpdate?: boolean;
   registering?: boolean;
+  inactive?: boolean;
   hostStarting?: boolean;
   hostReady: boolean;
   scanSettled: boolean;
@@ -1292,9 +1297,11 @@ export function derivePhase(runtime: {
 }): { phase: CloudFolderPhase; pauseReason: CloudFolderPauseReason | null } {
   if (runtime.lastError !== null) return { phase: 'error', pauseReason: null };
   if (runtime.pauseReason !== null) return { phase: 'paused', pauseReason: runtime.pauseReason };
+  if (runtime.inactive === true) return { phase: 'paused', pauseReason: null };
+  const offline = runtime.hostReady && !runtime.reachable;
   if (runtime.recheckingUpdate === true) {
     return {
-      phase: runtime.hostReady && !runtime.reachable ? 'offline' : 'starting',
+      phase: offline ? 'offline' : 'starting',
       pauseReason: null,
     };
   }
@@ -1302,11 +1309,12 @@ export function derivePhase(runtime: {
   if (runtime.held === true && !firstContact) return { phase: 'paused', pauseReason: null };
   if (runtime.progress !== null && runtime.progress.done < runtime.progress.total) {
     return {
-      phase: runtime.hostReady && !runtime.reachable ? 'offline' : 'downloading',
+      phase: offline ? 'offline' : 'downloading',
       pauseReason: null,
     };
   }
-  if (!runtime.hostReady || !runtime.scanSettled) return { phase: 'starting', pauseReason: null };
+  if (!runtime.hostReady || !runtime.scanSettled)
+    return { phase: offline ? 'offline' : 'starting', pauseReason: null };
   if (runtime.reachable && runtime.pending > runtime.heldPending) {
     return { phase: 'syncing', pauseReason: null };
   }
@@ -1566,6 +1574,7 @@ const DELETING_BRAIN_REFUSAL = {
 } as const satisfies CloudFolderBindResult;
 
 export interface LocalFolderBindingManager extends FolderBindingManager {
+  announceState(brainUrl: string): void;
   forBrainDeletion(brainUrl: string, principal: string): BrainDeletionFolder;
   retireDeletedBrain(brainUrl: string): Promise<void>;
   syncPassState(brainUrl: string): CloudFolderState | null;
@@ -1576,6 +1585,7 @@ export interface LocalFolderBindingManager extends FolderBindingManager {
 export function createFolderBindingManager(
   deps: FolderBindingManagerDeps,
 ): LocalFolderBindingManager {
+  const probeCloud = deps.probeCloud ?? probeCloudOrigin(fetch);
   const requests = new BrainRequestQueues();
   const feeds = new FolderFeeds();
   const runtimes = new Map<string, BindingRuntime>();
@@ -1664,11 +1674,14 @@ export function createFolderBindingManager(
     return bindingFor(brainUrl, deps.currentPrincipal(brainUrl));
   }
 
-  function bindingFor(brainUrl: string, principal: string | null): CloudFolderBinding | null {
-    const bound = deps
+  function savedBindings(brainUrl: string): CloudFolderBinding[] {
+    return deps
       .loadBindings()
       .filter((b) => b.projectUrl === brainUrl && retiredRecordFor(brainUrl, b.folder) === null);
+  }
 
+  function bindingFor(brainUrl: string, principal: string | null): CloudFolderBinding | null {
+    const bound = savedBindings(brainUrl);
     if (principal === null) {
       const running = runtimes.get(brainUrl)?.folder;
       return bound.find((b) => b.folder === running) ?? (bound.length === 1 ? bound[0] : null);
@@ -1703,6 +1716,7 @@ export function createFolderBindingManager(
       projectUrl: brainUrl,
       folder,
       principalId: null,
+      uploadConnection: new PendingUploadConnection(),
       hostState: FOLDER_HOST_IDLE,
       get host() {
         return folderHostProcess(this.hostState);
@@ -1849,6 +1863,11 @@ export function createFolderBindingManager(
       held: safetyHeld(safety),
       recheckingUpdate: recheck?.waiting === true,
       registering: safetyOnlyAwaitsRegistration(safety),
+      inactive:
+        runtime.hostState.kind === 'idle' &&
+        !runtime.desiredRunning &&
+        !runtime.brainSettingUp &&
+        !deps.resumePending?.(runtime.projectUrl),
       hostStarting: runtime.hostState.kind === 'starting',
       hostReady,
       scanSettled: runtime.scanSettled,
@@ -2500,8 +2519,16 @@ export function createFolderBindingManager(
     return deps.handoffs.pending(runtime.projectUrl, rootOf(runtime));
   }
 
-  function pendingHandoffEvent(handoff: UploadNowHandoff): DaemonEvent {
-    return { kind: 'upload-status', relPath: handoff.relPath, status: { kind: 'settling' } };
+  function pendingHandoffEvent(runtime: BindingRuntime, handoff: UploadNowHandoff): DaemonEvent {
+    const connection = runtime.uploadConnection;
+    if (!hostAnswers(runtime) && runtime.desiredRunning) {
+      connection.check(runtime.projectUrl, probeCloud, () => announcePendingHandoffs(runtime));
+    }
+    return {
+      kind: 'upload-status',
+      relPath: handoff.relPath,
+      status: { kind: connection.offline ? 'waiting-for-connection' : 'settling' },
+    };
   }
 
   function ownsRuntime(runtime: BindingRuntime): boolean {
@@ -2514,14 +2541,14 @@ export function createFolderBindingManager(
   function announcePendingHandoffs(runtime: BindingRuntime): void {
     if (!ownsRuntime(runtime)) return;
     for (const handoff of heldHandoffs(runtime))
-      tapDaemonEvent(runtime, pendingHandoffEvent(handoff));
+      tapDaemonEvent(runtime, pendingHandoffEvent(runtime, handoff));
   }
 
   function queuedHandoff(
     runtime: BindingRuntime,
     handoff: UploadNowHandoff,
   ): UploadHandoffDelivery {
-    if (ownsRuntime(runtime)) tapDaemonEvent(runtime, pendingHandoffEvent(handoff));
+    if (ownsRuntime(runtime)) tapDaemonEvent(runtime, pendingHandoffEvent(runtime, handoff));
     return 'queued';
   }
 
@@ -2900,7 +2927,32 @@ export function createFolderBindingManager(
     void enqueue(runtime, () => doStart(runtime));
   }
 
+  function logSkippedStart(
+    runtime: Pick<BindingRuntime, 'kind' | 'projectUrl'>,
+    reason: string,
+  ): void {
+    deps.logger.info(
+      {
+        event: 'folder.start-skipped',
+        ...brainLogIdentity(runtime.projectUrl),
+        root: runtime.kind,
+        reason,
+      },
+      'cloud folder sync did not start',
+    );
+  }
+
+  function startAllowed(runtime: BindingRuntime): boolean {
+    if (!runtime.desiredRunning || runtime.host !== null) return false;
+    if (deps.mayStartHost?.() !== false) return true;
+    stopWanting(runtime);
+    logSkippedStart(runtime, 'sync-disabled');
+    touch(runtime);
+    return false;
+  }
+
   function pauseOnExpiredStart(runtime: BindingRuntime): void {
+    logSkippedStart(runtime, 'credential-expired');
     stopWanting(runtime);
     runtime.pauseReason = 'auth';
     runtime.lastError = null;
@@ -2909,7 +2961,7 @@ export function createFolderBindingManager(
   }
 
   async function doStart(runtime: BindingRuntime): Promise<void> {
-    if (!runtime.desiredRunning || runtime.host !== null || deps.mayStartHost?.() === false) return;
+    if (!startAllowed(runtime)) return;
     const signedIn = ownedHeaders(runtime) !== null;
     if (runtime.kind === 'folder' && !(await custodyKept(runtime))) return;
     if (ownedHeaders(runtime) === null) {
@@ -2920,6 +2972,7 @@ export function createFolderBindingManager(
       stopWanting(runtime);
       runtime.brainSettingUp = waitsForSetup(runtime);
       runtime.pauseReason = runtime.brainSettingUp ? null : 'signed-out';
+      logSkippedStart(runtime, runtime.brainSettingUp ? 'brain-setting-up' : 'signed-out');
       runtime.lastError = null;
       touch(runtime);
       return;
@@ -2943,12 +2996,7 @@ export function createFolderBindingManager(
       startFailed(runtime, 'limited');
       return;
     }
-    if (
-      !runtime.desiredRunning ||
-      runtime.generation !== generation ||
-      deps.mayStartHost?.() === false
-    )
-      return;
+    if (runtime.generation !== generation || !startAllowed(runtime)) return;
 
     const initHeaders = ownedHeaders(runtime);
     if (initHeaders === null) {
@@ -3064,6 +3112,7 @@ export function createFolderBindingManager(
         requests.receive(host, runtime.projectUrl, runtime.principalId, message);
       } else if (message?.type === 'ready') {
         const recovered = folderHostRetrying(runtime.hostState);
+        runtime.uploadConnection.reset();
         sendHost(runtime, { kind: 'ready' });
         if (recovered) {
           runtime.lastError = null;
@@ -3232,6 +3281,7 @@ export function createFolderBindingManager(
   }
 
   function stopBinding(runtime: BindingRuntime): Promise<void> {
+    runtime.uploadConnection.reset();
     runtime.desiredRunning = false;
     cancelCredentialResume(runtime);
     return enqueue(runtime, () => doStop(runtime), true);
@@ -3290,7 +3340,7 @@ export function createFolderBindingManager(
       runtime.pauseReason = 'signed-out';
       touch(runtime);
       await stopOwingEnds(runtime);
-      if (!current()) return null;
+      if (!current() || deps.currentPrincipal(brainUrl) !== principal) return null;
       runtimes.delete(brainUrl);
       deps.logger.info({ projectUrl: brainUrl }, 'cloud folder of another account set aside');
       if (binding === null) emitGone(brainUrl, runtime);
@@ -3300,7 +3350,14 @@ export function createFolderBindingManager(
           state: snapshot(emptyRuntime(brainUrl, binding.folder, 'folder')),
         });
     }
-    if (binding === null) return null;
+    if (binding === null) {
+      if (runtime === undefined && savedBindings(brainUrl).length > 0)
+        logSkippedStart(
+          { projectUrl: brainUrl, kind: 'folder' },
+          principal === null ? 'signed-out' : 'no-matching-account',
+        );
+      return null;
+    }
     const active = ensureRuntime(brainUrl, binding.folder);
     active.principalId = binding.principalId;
     return active;
@@ -3410,6 +3467,7 @@ export function createFolderBindingManager(
         ? runtime.credentialRejections + 1
         : 1;
     runtime.credentialRejectedAt = at;
+    sendHost(runtime, { kind: 'answers-withdrawn' });
     runtime.pauseReason = 'auth';
     addAuthError(runtime, message);
     deps.logger.warn(
@@ -3652,6 +3710,11 @@ export function createFolderBindingManager(
     if (runtime === null || !current()) return;
     if (runtime !== prior) {
       if (state.phase === 'authenticated') await startBinding(runtime);
+      else {
+        runtime.pauseReason = 'auth';
+        logSkippedStart(runtime, 'waiting-for-sign-in');
+        touch(runtime);
+      }
       return;
     }
     pushCredential(runtime, ownedHeaders(runtime));
@@ -3663,11 +3726,11 @@ export function createFolderBindingManager(
     )
       return;
     if (pausedForSignIn(runtime)) runtime.pauseReason = null;
-    runtime.signingOut = false;
-    touch(runtime);
     const { whenBrainOpens } = runtime;
     runtime.whenBrainOpens = null;
-    await startBinding(runtime);
+    const starting = startBinding(runtime);
+    touch(runtime);
+    await starting;
     whenBrainOpens?.();
   }
 
@@ -3684,7 +3747,13 @@ export function createFolderBindingManager(
 
   const unsubscribeNetworkUp = deps.onNetworkUp(() => {
     for (const runtime of [...runtimes.values(), ...stagingRuntimes.values()]) {
-      if (!hostAnswers(runtime)) continue;
+      if (!hostAnswers(runtime)) {
+        if (runtime.uploadConnection.offline) {
+          runtime.uploadConnection.reset();
+          announcePendingHandoffs(runtime);
+        }
+        continue;
+      }
       replayHandoffs(runtime);
       void reconcileRuntime(runtime);
     }
@@ -5723,9 +5792,11 @@ export function createFolderBindingManager(
     request: Extract<FolderStartRequest, { kind: 'resume' }>,
   ): Promise<void> {
     return queueAdmission(request.projectUrl, async () => {
-      const current = () => currentStartRequest(request) && !releases.has(request.projectUrl);
+      const current = () =>
+        startRequests.get(request.projectUrl)?.epoch === request.epoch &&
+        !releases.has(request.projectUrl);
       await resumeBinding(request.projectUrl, current);
-      if (current()) startRequests.delete(request.projectUrl);
+      if (current() && currentStartRequest(request)) startRequests.delete(request.projectUrl);
     });
   }
 
@@ -5879,6 +5950,14 @@ export function createFolderBindingManager(
     getState(brainUrl: string): CloudFolderState | null {
       return stateFor(brainUrl);
     },
+    announceState(brainUrl) {
+      const state = stateFor(brainUrl);
+      if (state !== null) emit({ projectUrl: brainUrl, state });
+      else {
+        const saved = bindingFor(brainUrl, null);
+        if (saved !== null) emitGone(brainUrl, saved);
+      }
+    },
     syncPassState(brainUrl: string): CloudFolderState | null {
       return stateFor(brainUrl, 'sync-pass');
     },
@@ -6007,10 +6086,9 @@ export function createFolderBindingManager(
       deps.handoffs.hold(brainUrl, root, handoff);
       const resolved = windowRuntime(brainUrl, root.kind);
       const runtime = resolved === 'switching' ? await folderRuntime(brainUrl) : resolved;
-      if (runtime === null)
-        return root.kind === 'folder'
-          ? 'not-bound'
-          : waitingHandoff(brainUrl, handoff, rootOwner(brainUrl, root, owner));
+      if (root.kind === 'staging' && (runtime === null || deps.currentPrincipal(brainUrl) === null))
+        return waitingHandoff(brainUrl, handoff, rootOwner(brainUrl, root, owner));
+      if (runtime === null) return 'not-bound';
       if (runtime.folder !== root.folder || !ownsRuntime(runtime)) return 'queued';
       runtime.commandEpoch += 1;
       runtime.removals.delete(handoff.relPath);
@@ -6103,7 +6181,7 @@ export function createFolderBindingManager(
             listener,
             runtime.projectUrl,
             runtime.kind,
-            pendingHandoffEvent(handoff),
+            pendingHandoffEvent(runtime, handoff),
             runtime.principalId,
           );
       }

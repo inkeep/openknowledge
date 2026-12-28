@@ -28,7 +28,7 @@ import { isPlainActivation } from '@/cloud-web/brain-switch';
 import { CloudFolderFilePath } from '@/components/CloudFolderFilePath';
 import { CopyLabelButton } from '@/components/copy/CopyLabelButton';
 import { useCopyAction } from '@/components/copy/use-copy';
-import { renderEntityName } from '@/components/entity-name';
+import { renderEntityName, renderFilePath } from '@/components/entity-name';
 import { Button } from '@/components/ui/base-button';
 import {
   CollapsibleCard,
@@ -1059,15 +1059,34 @@ function NoticeRow({
     </span>
   );
   const rowClass = cn('flex items-baseline gap-2 px-4 py-2 text-1sm', row.unseen && 'bg-accent/60');
+  const path = escapeNameForDisplay(row.path);
   if (row.kind === 'info') {
+    const trashedPath = row.reason === 'asset-trashed' ? row.detail : null;
     return (
       <li className={rowClass} data-unseen={row.unseen ? 'true' : undefined}>
-        <span className="min-w-0 flex-1 wrap-break-word">{infoRowCopy(row)}</span>
+        <div className="min-w-0 flex-1 wrap-break-word">
+          {infoRowCopy(row)}
+          {trashedPath && (
+            <>
+              <div className="mt-1 select-text text-muted-foreground">
+                {renderFilePath(trashedPath)}
+              </div>
+              <Button
+                className="mt-2"
+                size="xs"
+                variant="outline"
+                onClick={() => void revealDaemonUpload({ trashedPath, displayPath: path })}
+              >
+                {renderLocalizedMessage(revealInFileManagerMessage(window.okDesktop?.platform))}
+                <span className="sr-only">{path}</span>
+              </Button>
+            </>
+          )}
+        </div>
         {time}
       </li>
     );
   }
-  const path = escapeNameForDisplay(row.path);
   const detail = errorRowText(row, pauseReason);
   return (
     <li className={rowClass} data-unseen={row.unseen ? 'true' : undefined}>

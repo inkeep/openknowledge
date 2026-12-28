@@ -58,8 +58,9 @@ test.for(['pointer', 'keyboard', 'touch'] as const)(
       messages.push(`retry ${relPath}`);
       return { ok: true };
     });
-    vi.spyOn(cloud, 'revealAsset').mockImplementation(async ({ relPath }) => {
-      messages.push(`reveal ${relPath}`);
+    vi.spyOn(cloud, 'revealAsset').mockImplementation(async (request) => {
+      assert('relPath' in request);
+      messages.push(`reveal ${request.relPath}`);
       return { ok: true };
     });
     onTestFinished(() => {

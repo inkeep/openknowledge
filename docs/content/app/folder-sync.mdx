@@ -23,6 +23,8 @@ If the brain already has files, pick an empty folder or one it synced with befor
 
 Pages, files and [skills](../features/skills/cloud-brains.mdx) sync both ways. Local uploads start after one second without edits while incoming cloud edits to untouched files keep downloading. On Windows, while many files change at once, even in folders that stay local, OpenKnowledge may have to read the whole folder before it uploads your edits. Uploads, edits from other people and the pause for [large changes](#git-branches) can then take a minute or longer. Credentials, `.git`, `node_modules` and most build outputs stay local (build outputs inside skill folders can sync). Right-click a file or tab to reveal or open the local copy.
 
+When someone deletes a synced attachment in the cloud, OpenKnowledge moves your unchanged copy to the [sync trash](../reference/what-openknowledge-writes.mdx#deleted-files-kept-for-30-days) or uploads a copy with unsynced edits as a new file. Under **Brain settings > Folder sync > Folder sync notices**, the button to find a copy in the trash appears only on recent notices until the background process restarts.
+
 New empty folders you make on your computer appear in the cloud too. When you delete a synced folder or move it out of the synced folder, OpenKnowledge deletes its files from the cloud and then removes the empty cloud folder. These folders stay in the cloud:
 
 - A folder you emptied but kept on your computer

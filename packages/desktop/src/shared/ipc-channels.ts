@@ -32,6 +32,7 @@ import type {
   CloudAssetLinkLease,
   CloudAssetLinkLeaseResult,
   CloudAssetRemoveResult,
+  CloudAssetRevealRequest,
   CloudAssetRevealResult,
   CloudAssetStatusEntry,
   CloudAssetWriteResult,
@@ -306,7 +307,7 @@ export type CloudDispatchRequest =
     }
   | CloudAssetWriteRequest
   | { readonly kind: 'asset-remove'; readonly relPath: string }
-  | { readonly kind: 'asset-reveal'; readonly relPath: string }
+  | ({ readonly kind: 'asset-reveal' } & CloudAssetRevealRequest)
   | { readonly kind: 'synced-reveal'; readonly item: CloudSyncedItem | undefined }
   | { readonly kind: 'synced-open'; readonly item: CloudSyncedFile | undefined }
   | ({ readonly kind: 'local-only-list' } & CloudLocalOnlyListRequest)

@@ -24,6 +24,7 @@ import type {
   BackgroundHostStatus,
   BrainOpenEvent,
   CloudAssetLinkLease,
+  CloudAssetRevealRequest,
   CloudAssetStatusEvent,
   CloudAssetWriteResult,
   CloudAssetWriteTarget,
@@ -1305,10 +1306,10 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
       }
       return result.result;
     },
-    revealAsset: async (input: { relPath: string }) => {
+    revealAsset: async (input: CloudAssetRevealRequest) => {
       const result = await invoke('ok:cloud:dispatch', {
         kind: 'asset-reveal',
-        relPath: input.relPath,
+        ...('relPath' in input ? { relPath: input.relPath } : { trashedPath: input.trashedPath }),
       });
       if (result.kind !== 'asset-reveal') {
         throw new Error(`ok:cloud:dispatch: expected asset-reveal, got ${result.kind}`);

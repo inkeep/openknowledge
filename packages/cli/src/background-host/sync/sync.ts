@@ -771,6 +771,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
   const handoffs = createHostHandoffs(paths, log, logger);
   const stagingBase = join(paths.dataDir, STAGING_ROOTS_DIR);
   const stagingRoots = createStagingRoots(stagingBase);
+  const resuming = new Map<string, Promise<void>>();
   let runState: SyncRunState = SYNC_STOPPED;
   let wanted = false;
   const advance = (event: SyncRunEvent) => {
@@ -786,6 +787,8 @@ export function startHostSync(options: HostSyncOptions): HostSync {
         'folder sync refused an event',
       );
     runState = next;
+    if (step.kind === 'move' && (next.kind === 'stopping' || next.kind === 'closing'))
+      for (const brainUrl of resuming.keys()) manager.announceState(brainUrl);
     return step;
   };
   let heldEdits = 0;
@@ -999,15 +1002,19 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     logger,
     shutdownTimeoutMs: SYNC_CHILD_STOP_BUDGET_MS,
     mayStartHost: () => runState.kind === 'running',
+    resumePending: (brainUrl) =>
+      runState.kind === 'stopping' ? wanted : runState.kind === 'running' && resuming.has(brainUrl),
   });
   const unsubscribeState = manager.onState(({ state, principalId, ...change }) => {
-    const owner =
+    let owner =
       state === null
         ? principalId
         : bindingsForService().find(
             (binding) =>
               binding.projectUrl === change.projectUrl && binding.folder === state.folder,
           )?.principalId;
+    if (owner === null && state?.phase === 'starting')
+      owner = options.credentials.currentPrincipal(change.projectUrl);
     options.publish({
       kind: 'state',
       ...change,
@@ -1091,7 +1098,6 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     );
   };
 
-  const resuming = new Map<string, Promise<void>>();
   const resume = async (brainUrl: string, needsCredential: boolean): Promise<void> => {
     try {
       if (needsCredential) await options.credentials.ensure(brainUrl);
@@ -1109,9 +1115,12 @@ export function startHostSync(options: HostSyncOptions): HostSync {
       brainUrls.map(async (brainUrl) => {
         const resumed = resume(brainUrl, needsCredential(brainUrl));
         const allResumed = Promise.all([resuming.get(brainUrl), resumed]).then(() => {
-          if (resuming.get(brainUrl) === allResumed) resuming.delete(brainUrl);
+          if (resuming.get(brainUrl) !== allResumed) return;
+          resuming.delete(brainUrl);
+          manager.announceState(brainUrl);
         });
         resuming.set(brainUrl, allResumed);
+        manager.announceState(brainUrl);
         await resumed;
       }),
     );
@@ -1126,15 +1135,22 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     await Promise.all([finishDeletions(), resumeEach([...recordedBrains()], () => true)]);
   };
 
+  const setWanted = (next: boolean) => {
+    if (wanted === next) return;
+    wanted = next;
+    if (runState.kind === 'stopping')
+      for (const brainUrl of recordedBrains()) manager.announceState(brainUrl);
+  };
+
   const start = async (): Promise<void> => {
-    wanted = true;
+    setWanted(true);
     if (advance({ kind: 'start' }).kind === 'move') await resumeAll();
   };
 
   const startIfWanted = (): Promise<void> => (wanted ? start() : Promise.resolve());
 
   const stop = async (): Promise<void> => {
-    wanted = false;
+    setWanted(false);
     if (runState.kind !== 'running') return;
     const stopping = options.holdFolderEdit?.();
     const folders: Promise<void> = manager.stopAll();

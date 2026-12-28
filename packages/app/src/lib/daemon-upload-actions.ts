@@ -5,9 +5,11 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { I18n } from '@lingui/core';
 import { msg, t } from '@lingui/core/macro';
+import { renderFilePath } from '@/components/entity-name';
 import { getBrainScopeGeneration, registerBrainScopeReset } from '@/lib/brain-scope';
 import { cloudFolderCommandFailureCopy } from '@/lib/cloud-folder-state';
 import { revealInFileManagerMessage } from '@/lib/platform-labels';
+import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { type ToastAction, toast } from '@/lib/toast';
 
 export interface OwnDaemonLink {
@@ -188,14 +190,28 @@ export async function removeDaemonUpload(relPath: string): Promise<string | null
   }
 }
 
-export async function revealDaemonUpload(relPath: string): Promise<void> {
+export async function revealDaemonUpload(
+  file: string | { trashedPath: string; displayPath: string },
+): Promise<void> {
   const cloud = window.okDesktop?.cloud;
   if (cloud === undefined) return;
   const generation = getBrainScopeGeneration();
   try {
-    const result = await cloud.revealAsset({ relPath });
-    if (!result.ok && generation === getBrainScopeGeneration())
-      toast.show({ title: fileActionFailureCopy(result.reason), tone: 'error' });
+    const result = await cloud.revealAsset(
+      typeof file === 'string' ? { relPath: file } : { trashedPath: file.trashedPath },
+    );
+    if (result.ok || generation !== getBrainScopeGeneration()) return;
+    const missingCopy =
+      typeof file !== 'string' &&
+      (result.reason === 'not-found' || result.reason === 'folder-missing');
+    toast.show({
+      title: missingCopy
+        ? renderLocalizedMessage(msg({ message: "Couldn't find the local copy of {0}." }), {
+            0: renderFilePath(file.displayPath),
+          })
+        : fileActionFailureCopy(result.reason),
+      tone: 'error',
+    });
   } catch (error) {
     reportFileActionError(generation, 'showing', error);
   }

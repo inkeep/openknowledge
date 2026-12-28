@@ -2988,8 +2988,11 @@ describe('pause and failure folding', () => {
     host.send({ type: 'credential-rejected', message: 'Cloud authentication failed.' });
     await vi.waitFor(() => expect(h.rejectedCredentials).toHaveLength(1));
 
+    h.events.length = 0;
     h.authListeners[0]?.(authState('authenticated'));
 
+    expect(h.manager.getState(URL_A)?.phase).toBe('starting');
+    expect(h.events[0]?.state?.phase).toBe('starting');
     await startedHost(h, 1);
     expect(h.hosts).toHaveLength(2);
     expect(h.manager.getState(URL_A)).toMatchObject({
@@ -3116,7 +3119,11 @@ describe('pause and failure folding', () => {
     test('rejections during one outage leave a single unread sign-in notice', async () => {
       const h = makeHarness();
       await bindAndSettle(h);
-      await rejectLatest(h);
+      await rejectAndStop(h);
+      h.events.length = 0;
+      h.authListeners[0]?.(authState('authenticated'));
+      expect(h.manager.getState(URL_A)?.phase).toBe('starting');
+      expect(h.events[0]?.state?.phase).toBe('starting');
       await expectRestartAfter(h, 0);
       await elapse(h, 10_000);
       await rejectLatest(h);
@@ -4825,6 +4832,31 @@ describe('folders belong to the account that bound them', () => {
     },
   );
 
+  test('stopAll reaches the returning account when it signs in during a resume for another account', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const h = makeHarness({ custodyState: async () => 'present' });
+    onTestFinished(() => h.manager.dispose());
+    const first = await bindAndSettle(h);
+    h.bindings.push({ projectUrl: URL_A, folder: '/Users/bob/Notes', principalId: 'principal-b' });
+    signInAs(h, 'principal-b', BOB_CREDENTIAL);
+    const resuming = h.manager.resumeForBrain(URL_A);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shutDown(first)).toBe(true);
+    signInAs(h, PRINCIPAL_A, SESSION);
+    first.exit();
+    await resuming;
+    const restarted = await startedHost(h, 1);
+    expect(restarted.lastInit?.principalId).toBe(PRINCIPAL_A);
+    const stopping = h.manager.stopAll();
+    await vi.advanceTimersByTimeAsync(0);
+    restarted.exit();
+    await stopping;
+    expect(shutDown(restarted)).toBe(true);
+  });
+
   test.for(['running', 'stopped', 'newer-stop', 'stop-between-unbinds'] as const)(
     'refused duplicate unbind preserves the prior intent, %s',
     async (intent) => {
@@ -5501,6 +5533,90 @@ describe('resume, unbind, open and quit', () => {
     ]);
     expect(JSON.stringify(errors)).not.toContain(brainDir);
   });
+
+  test.each(['no-matching-account', 'signed-out'] as const)(
+    'saved folders without an active account log why no host started: %s',
+    async (reason) => {
+      const info = vi.fn();
+      const h = makeHarness({ logger: { info, warn: vi.fn(), error: vi.fn() } });
+      h.bindings.push({ folder: NOTES_ROOT.folder, projectUrl: URL_A, principalId: 'principal-b' });
+      if (reason === 'signed-out') {
+        h.bindings.push({ folder: '/other', projectUrl: URL_A, principalId: PRINCIPAL_A });
+        h.credential.value = null;
+      }
+      await h.manager.resumeForBrain(URL_A);
+      expect(h.hosts).toHaveLength(0);
+      expect(info).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: 'folder.start-skipped', reason }),
+        expect.any(String),
+      );
+    },
+  );
+
+  test('renewal cannot cancel a resume of a previously stopped folder', async () => {
+    const h = makeHarness();
+    await bindAndSettle(h);
+    await h.manager.stopAll();
+    const resuming = h.manager.resumeForBrain(URL_A);
+    for (const listener of h.authListeners) listener(authState('authenticated'));
+    await resuming;
+    await vi.waitFor(() => expect(h.hosts).toHaveLength(2));
+  });
+
+  test('a resume interrupted by renewal records why it waits and starts once signed in', async () => {
+    const info = vi.fn();
+    const h = makeHarness({
+      custodyState: async () => 'present',
+      logger: { info, warn: vi.fn(), error: vi.fn() },
+    });
+    h.bindings.push({ folder: NOTES_ROOT.folder, projectUrl: URL_A, principalId: PRINCIPAL_A });
+    const resuming = h.manager.resumeForBrain(URL_A);
+    h.credential.value = null;
+    for (const listener of h.authListeners) listener(authState('refreshing'));
+    await resuming;
+    expect(h.hosts).toHaveLength(0);
+    expect(info).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ event: 'folder.start-skipped', reason: 'signed-out' }),
+      expect.any(String),
+    );
+    h.credential.value = SESSION;
+    for (const listener of h.authListeners) listener(authState('authenticated'));
+    await vi.waitFor(() => expect(h.hosts).toHaveLength(1));
+  });
+
+  test('sign-in finishing before the queued resume runs starts the saved folder once', async () => {
+    const h = makeHarness({ custodyState: async () => 'present' });
+    h.bindings.push({ folder: NOTES_ROOT.folder, projectUrl: URL_A, principalId: PRINCIPAL_A });
+    h.credential.value = null;
+    const resuming = h.manager.resumeForBrain(URL_A);
+    h.credential.value = SESSION;
+    for (const listener of h.authListeners) listener(authState('authenticated'));
+    await resuming;
+    await vi.waitFor(() => expect(h.hosts).toHaveLength(1));
+    expect(h.hosts[0]?.lastInit?.folder).toBe(NOTES_ROOT.folder);
+  });
+
+  test.each(['sync-disabled', 'signed-out'] as const)(
+    'an unstarted folder stays paused and logs the reason once when %s',
+    async (reason) => {
+      const info = vi.fn();
+      const h = makeHarness({
+        custodyState: async () => 'present',
+        mayStartHost: () => reason !== 'sync-disabled',
+        logger: { info, warn: vi.fn(), error: vi.fn() },
+      });
+      h.bindings.push({ folder: NOTES_ROOT.folder, projectUrl: URL_A, principalId: PRINCIPAL_A });
+      if (reason === 'signed-out') h.credential.value = null;
+      await h.manager.resumeForBrain(URL_A);
+      expect(h.hosts).toHaveLength(0);
+      expect(h.manager.getState(URL_A)?.phase).toBe('paused');
+      expect(h.manager.syncPassState(URL_A)?.phase).toBe('paused');
+      expect(info).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: 'folder.start-skipped', reason }),
+        expect.any(String),
+      );
+    },
+  );
 
   test('resume starts a host for a persisted binding', async () => {
     const h = makeHarness({ custodyState: async () => 'present' });
@@ -8672,6 +8788,33 @@ describe('staged files for a brain with no synced folder', () => {
     expect(owners).toEqual([PRINCIPAL_A]);
   });
 
+  test('a file added while renewal has stopped staging reports waiting only to its owner', async () => {
+    const h = makeHarness();
+    h.manager.ensureStaging(URL_A);
+    const first = await startedHost(h, 0);
+    h.credential.value = null;
+    for (const listener of h.authListeners) listener(authState('refreshing'));
+    await vi.waitFor(() => expect(shutDown(first)).toBe(true));
+    const tapped: [string, DaemonEvent, AssetRootKind, string | null][] = [];
+    h.manager.onDaemonEvent((...event) => tapped.push(event));
+
+    await h.manager.uploadNow(URL_A, STAGED_HANDOFF, STAGED_ROOT, 'principal-b');
+    expect(tapped).toEqual([]);
+    await h.manager.uploadNow(URL_A, STAGED_HANDOFF, STAGED_ROOT, PRINCIPAL_A);
+    expect(tapped).toEqual([
+      [
+        URL_A,
+        {
+          kind: 'upload-status',
+          relPath: STAGED_HANDOFF.relPath,
+          status: { kind: 'waiting-for-connection' },
+        },
+        'staging',
+        PRINCIPAL_A,
+      ],
+    ]);
+  });
+
   test('a staged hand-off held while no daemon can take it, as when the credential cannot be refreshed offline, is reported as waiting for the connection', async () => {
     const h = makeHarness();
     h.credential.value = null;
@@ -10564,6 +10707,40 @@ describe('durable safety holds the daemon reports', () => {
       safety: { generation: 9, holds: [BRANCH] },
     });
   });
+
+  test.each([
+    [true, false, 'settling'],
+    [false, false, 'waiting-for-connection'],
+    [false, true, 'settling'],
+  ] as const)(
+    'staged files share a connection check and seed late subscribers (online: %s, daemon ready: %s)',
+    async (online, ready, expected) => {
+      const answer = Promise.withResolvers<boolean>();
+      const probeCloud = vi.fn(() => answer.promise);
+      const h = makeHarness({ probeCloud });
+      const events: DaemonEvent[] = [];
+      h.manager.onDaemonEvent((_url, event) => events.push(event));
+      await h.manager.uploadNow(URL_A, STAGED_HANDOFF, STAGED_ROOT);
+      await h.manager.uploadNow(URL_A, { ...STAGED_HANDOFF, relPath: 'later.png' }, STAGED_ROOT);
+      const host = await forkedHost(h, 0);
+      onTestFinished(() => h.manager.stopAll());
+      expect(probeCloud).toHaveBeenCalledExactlyOnceWith(URL_A);
+      const statuses = (kind: string) =>
+        ['shot.png', 'later.png'].map((relPath) => ({
+          kind: 'upload-status',
+          relPath,
+          status: { kind },
+        }));
+      expect(events.slice(-2)).toEqual(statuses('settling'));
+      if (ready) host.send({ type: 'ready' });
+      answer.resolve(online);
+      await answer.promise;
+      const seeded: DaemonEvent[] = [];
+      h.manager.onDaemonEvent((_url, event) => seeded.push(event));
+      expect(seeded).toEqual(statuses(expected));
+      expect(events.slice(-2)).toEqual(seeded);
+    },
+  );
 
   test('durably queued handoffs report pending status before readiness and seed new subscribers without crossing roots or accounts', async () => {
     const h = makeHarness();

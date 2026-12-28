@@ -6,6 +6,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1886,11 +1887,12 @@ describe('preload asset remove and reveal payloads reaching the main-process act
 
   async function dispatchedFor(
     method: 'removeAsset' | 'revealAsset',
+    input: Record<string, unknown> = { relPath: 'notes/photo.png' },
   ): Promise<Record<string, unknown>> {
     const bridge = await loadBridge();
     const kind = method === 'removeAsset' ? 'asset-remove' : 'asset-reveal';
     invokeMock.mockResolvedValueOnce({ kind, result: { ok: true } });
-    await bridge.cloud[method]({ relPath: 'notes/photo.png' });
+    await bridge.cloud[method](input as { relPath: string });
     return dispatchedPayload('ok:cloud:dispatch');
   }
 
@@ -1911,6 +1913,42 @@ describe('preload asset remove and reveal payloads reaching the main-process act
     await expect(actions().remove(BRAIN, payload)).resolves.toEqual({ ok: true });
     expect(existsSync(join(root, 'staging', 'notes', 'photo.png'))).toBe(false);
     expect(existsSync(join(root, 'bound', 'notes', 'photo.png'))).toBe(true);
+  });
+
+  it('reveals only a surviving copy inside the sending brain’s sync trash', async () => {
+    const home = join(root, 'home');
+    mkdirSync(join(root, 'real-home'));
+    symlinkSync(join(root, 'real-home'), home, 'junction');
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('USERPROFILE', home);
+    const { bindingStateDir, syncTrashDir, Trash } = await import('@inkeep/openknowledge-daemon');
+    const boundFolder = join(root, 'bound');
+    const stateDir = bindingStateDir(BRAIN, boundFolder);
+    mkdirSync(stateDir, { recursive: true });
+    const trashDir = syncTrashDir(realpathSync(stateDir));
+    const trash = new Trash({ boundFolder, trashDir });
+    const path = 'notes/photo.png';
+    const trashedPath = await trash.recover(path, join(boundFolder, path));
+    const payload = await dispatchedFor('revealAsset', { trashedPath });
+
+    await expect(actions().reveal(BRAIN, payload)).resolves.toEqual({ ok: true });
+    await expect(actions().reveal('https://cloud.example/projects/w2', payload)).resolves.toEqual({
+      ok: false,
+      reason: 'path-escape',
+    });
+    await trash.restore(path, trashedPath);
+    await expect(actions().reveal(BRAIN, payload)).resolves.toEqual({
+      ok: false,
+      reason: 'not-found',
+    });
+    symlinkSync(boundFolder, join(trashDir, 'linked'), 'junction');
+    await expect(
+      actions().reveal(BRAIN, { ...payload, trashedPath: join(trashDir, 'linked', path) }),
+    ).resolves.toEqual({
+      ok: false,
+      reason: 'path-escape',
+    });
+    expect(revealed).toEqual([trashedPath]);
   });
 
   it('a reveal from the page shows that file in the bound folder', async () => {

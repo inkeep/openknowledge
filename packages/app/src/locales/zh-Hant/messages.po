@@ -1487,8 +1487,8 @@ msgstr "{path} 中已不再有審閱過的變更。"
 msgid "{path} now exists in the cloud."
 msgstr "{path} 現在已存在於雲端。"
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "{path} 已在雲端被刪除。同步垃圾桶中有一份副本"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "{path} 已在雲端被刪除。本機副本已移至同步垃圾桶"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: 相關文件仍在變更。請等待完成，然後重新檢查。"
@@ -5144,6 +5144,9 @@ msgstr "找不到 {brainName} 的資料夾"
 
 msgid "Couldn't find the folder for {name}."
 msgstr "找不到 {name} 的資料夾。"
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "找不到 {0} 的本機副本。"
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "無法完成 {0} 的安裝——詳見下方。"

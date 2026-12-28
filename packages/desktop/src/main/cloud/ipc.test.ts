@@ -2333,7 +2333,9 @@ describe('ok:cloud:dispatch asset-remove and asset-reveal', () => {
       const rig = filesRig({ [OTHER_BRAIN]: otherBound });
       const before = snapshot();
 
-      await expect(rig.dispatch({ kind, relPath: 'notes/photo.png' })).resolves.toEqual({
+      await expect(
+        rig.dispatch({ kind, relPath: 'notes/photo.png' } as CloudDispatchRequest),
+      ).resolves.toEqual({
         kind,
         result: { ok: false, reason: 'not-bound' },
       });
@@ -2377,7 +2379,9 @@ describe('ok:cloud:dispatch asset-remove and asset-reveal', () => {
           ? restrictFilePermissions(join(bound, 'notes', 'photo.png'), 0o000, ['ReadAttributes'])
           : () => {};
       try {
-        await expect(rig.dispatch({ kind, relPath: 'notes/photo.png' })).resolves.toEqual({
+        await expect(
+          rig.dispatch({ kind, relPath: 'notes/photo.png' } as CloudDispatchRequest),
+        ).resolves.toEqual({
           kind,
           result: { ok: false, reason: 'disk' },
         });
@@ -2395,7 +2399,9 @@ describe('ok:cloud:dispatch asset-remove and asset-reveal', () => {
     async (kind) => {
       const rig = filesRig({ [BRAIN]: join(root, 'moved-away') });
 
-      await expect(rig.dispatch({ kind, relPath: 'notes/photo.png' })).resolves.toEqual({
+      await expect(
+        rig.dispatch({ kind, relPath: 'notes/photo.png' } as CloudDispatchRequest),
+      ).resolves.toEqual({
         kind,
         result: { ok: false, reason: 'folder-missing' },
       });

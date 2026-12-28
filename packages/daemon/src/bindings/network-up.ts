@@ -57,6 +57,29 @@ export function probeCloudOrigin(fetchImpl: typeof fetch): CloudProbe {
   };
 }
 
+export class PendingUploadConnection {
+  #state: Promise<boolean> | 'offline' | null = null;
+
+  get offline(): boolean {
+    return this.#state === 'offline';
+  }
+
+  reset(): void {
+    this.#state = null;
+  }
+
+  check(brainUrl: string, probe: CloudProbe, onOffline: () => void): void {
+    if (this.#state !== null) return;
+    const checking = probe(brainUrl);
+    this.#state = checking;
+    void checking.then((online) => {
+      if (this.#state !== checking) return;
+      this.#state = online ? null : 'offline';
+      if (!online) onOffline();
+    });
+  }
+}
+
 export function createCloudReachabilityWatch(deps: {
   readonly probe: CloudProbe;
 }): CloudReachabilityWatch {

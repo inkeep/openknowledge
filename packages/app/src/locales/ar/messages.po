@@ -1487,8 +1487,8 @@ msgstr "لم يعد التغيير الذي رُوجع موجودًا في {path
 msgid "{path} now exists in the cloud."
 msgstr "أصبح {path} موجودًا في السحابة الآن."
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "حُذف {path} في السحابة. توجد نسخة منه في سلة مهملات المزامنة"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "حُذف {path} في السحابة. نُقلت النسخة المحلية إلى سلة مهملات المزامنة"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: لا يزال أحد المستندات ذات الصلة يتغير. انتظر حتى ينتهي، ثم تحقّق مرة أخرى."
@@ -5144,6 +5144,9 @@ msgstr "تعذّر العثور على مجلد {brainName}"
 
 msgid "Couldn't find the folder for {name}."
 msgstr "تعذر العثور على مجلد {name}."
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "تعذّر العثور على النسخة المحلية من {0}."
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "تعذّر إتمام تثبيت {0} — انظر أدناه."

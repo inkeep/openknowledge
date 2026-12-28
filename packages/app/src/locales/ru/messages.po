@@ -1489,8 +1489,8 @@ msgstr "В файле {path} больше нет проверенного изм
 msgid "{path} now exists in the cloud."
 msgstr "Файл {path} теперь есть в облаке."
 
-msgid "{path} was deleted in the cloud. A copy is in the sync trash"
-msgstr "Файл {path} удалён в облаке. Копия находится в корзине синхронизации"
+msgid "{path} was deleted in the cloud. The local copy was moved to the sync trash"
+msgstr "Файл {path} удалён в облаке. Локальная копия перемещена в корзину синхронизации"
 
 msgid "{path}: A related document is still changing. Wait for it to finish, then check again."
 msgstr "{path}: связанный документ всё ещё изменяется. Дождитесь завершения и проверьте снова."
@@ -5146,6 +5146,9 @@ msgstr "Не удалось найти папку: {brainName}"
 
 msgid "Couldn't find the folder for {name}."
 msgstr "Не удалось найти папку мозга {name}."
+
+msgid "Couldn't find the local copy of {0}."
+msgstr "Не удалось найти локальную копию файла {0}."
 
 msgid "Couldn't finish installing {0} — see below."
 msgstr "Не удалось завершить установку: {0}. Подробности ниже."

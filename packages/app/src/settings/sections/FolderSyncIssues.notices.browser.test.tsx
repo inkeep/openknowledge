@@ -12,8 +12,10 @@ import {
   stuckDoc,
   uninstallDesktop,
 } from '@/components/CloudFolderBadge.test-helper';
+import { BaseToaster } from '@/components/ui/base-toast';
 import { cloudFolderStateIsRead } from '@/lib/cloud-folder-state';
-import { hasActiveNotices } from '@/lib/toast';
+import { hasActiveNotices, toast } from '@/lib/toast';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 
 afterEach(() => {
   uninstallDesktop();
@@ -64,6 +66,34 @@ describe('Folder sync settings notices', () => {
       "Kept both your copy and the cloud's version of media/photo.png1 minute ago",
       'notes/broken.mdErrorthe cloud refused the write3 minutes ago',
     ]);
+  });
+
+  test('a cloud deletion shows where the copy went and reveals that copy', async () => {
+    const path = 'media/coast.png';
+    const trashedPath =
+      '/Users/ada/.openknowledge/daemon/9a61347c81cd43c29f50c37fd2e4893e588fb33720c62feefdebd392283a82e9/trash/e68dae25-aa0c-4229-a870-a92b09029376/media/coast.png';
+    const bridge = installDesktop(
+      folderState({
+        activity: [
+          activityRow({ path, kind: 'info', reason: 'asset-trashed', detail: trashedPath }),
+        ],
+      }),
+    );
+    renderFolderSync();
+
+    const list = await screen.findByRole('list', { name: 'Folder sync notices' });
+    expect(within(list).getByText(trashedPath)).toBeVisible();
+    expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    renderWithI18n(<BaseToaster />);
+    const reveal = within(list).getByRole('button', { name: 'Reveal in Finder media/coast.png' });
+    await userEvent.click(reveal);
+    expect(bridge.revealAsset).toHaveBeenCalledWith({ trashedPath });
+    bridge.revealAsset.mockResolvedValueOnce({ ok: false, reason: 'not-found' });
+    await userEvent.click(reveal);
+    const message = await screen.findByText(/Couldn't find the local copy of/);
+    expect(message).toHaveTextContent("Couldn't find the local copy of media/coast.png.");
+    expect(within(message).getByRole('code')).toHaveAttribute('translate', 'no');
+    act(() => toast.clearAll());
   });
 
   test('a long file name in an error shortens, and still leaves room for the word Error and what went wrong', async () => {
