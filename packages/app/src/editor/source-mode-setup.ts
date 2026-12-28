@@ -7,11 +7,12 @@ import {
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
-import { EditorState, type Extension } from '@codemirror/state';
+import { EditorState, type Extension, Prec } from '@codemirror/state';
 import {
   crosshairCursor,
   drawSelection,
   dropCursor,
+  EditorView,
   highlightActiveLine,
   highlightActiveLineGutter,
   highlightSpecialChars,
@@ -77,6 +78,12 @@ const searchPhrases = EditorState.phrases.of({
 
 export const sourceModeSetup: Extension = [
   searchPhrases,
+  Prec.lowest(
+    EditorView.domEventHandlers({
+      paste: ({ clipboardData }) =>
+        !clipboardData?.getData('text/plain') && !clipboardData?.getData('text/uri-list'),
+    }),
+  ),
   lineNumbers(),
   highlightActiveLineGutter(),
   highlightSpecialChars(),

@@ -273,6 +273,7 @@ function tryBranchDHtml(view: EditorView, html: string, source: ClipboardSource)
     return false;
   }
   const pasted = cell ? markdown : fittedToLine(view, markdown);
+  if (!pasted.trim()) return false;
   insertMarkdown(view, apartFromFormulas(view, pasted, startsWithFormula(mdast)));
   return true;
 }

@@ -50,6 +50,37 @@ const everything = (source: string) => ({ anchor: 0, head: source.length });
 const NOTION_CALLOUT =
   '<p>&lt;aside&gt;<br>\n💡 Rest</p>\n<p>&lt;/aside&gt;</p>\n<!-- notionvc: 1 -->';
 
+test.each([
+  ['alone', ''],
+  ['with empty HTML', '<span></span>'],
+  ['with only blank lines in its HTML', '<div><br></div><div><br></div>'],
+])('pasting a screenshot %s keeps the selected words in Markdown', (_what, html) => {
+  const source = 'A flock of cranes';
+  const { view, ytext } = openMarkdown(source, everything(source));
+  const clipboard = new DataTransfer();
+  if (html) clipboard.setData('text/html', html);
+  clipboard.items.add(new File(['image'], 'marsh.png', { type: 'image/png' }));
+
+  send(view, 'paste', clipboard);
+
+  expect(ytext.toString()).toBe(source);
+});
+
+test.each([
+  ['words', { 'text/plain': 'egrets' }, 'egrets'],
+  ['words with empty HTML', { 'text/plain': 'egrets', 'text/html': '<span></span>' }, 'egrets'],
+  ['an address', { 'text/uri-list': 'https://example.com/marsh' }, 'https://example.com/marsh'],
+])('pasting %s beside a picture replaces the selected words in Markdown', (_what, data, pasted) => {
+  const source = 'A flock of cranes';
+  const { view, ytext } = openMarkdown(source, everything(source));
+  const clipboard = clipboardWith(data);
+  clipboard.items.add(new File(['image'], 'marsh.png', { type: 'image/png' }));
+
+  send(view, 'paste', clipboard);
+
+  expect(ytext.toString()).toBe(pasted);
+});
+
 test('a cut with nothing selected leaves the line, and the next words follow a paste', () => {
   const { view, ytext } = openMarkdown('one two', { anchor: 4 });
 
