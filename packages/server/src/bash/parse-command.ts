@@ -206,11 +206,6 @@ function attachedValueOf(command: string, arg: string): { flag: string; value: s
   return null;
 }
 
-export function attachedValueMayNamePath(command: string, flag: string): boolean {
-  if (PATH_VALUE_FLAGS.get(command)?.has(flag) === true) return true;
-  return VALUE_FLAGS.get(command)?.has(flag) !== true;
-}
-
 function suppliesPattern(command: string, flag: string): boolean {
   if (command === 'grep') return GREP_PATTERN_SUPPLIED_BY_FLAGS.has(flag);
   return false;

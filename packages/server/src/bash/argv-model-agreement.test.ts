@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { pathArgs } from './extract-paths.ts';
 import { grepSearch } from './grep-needles.ts';
-import { deriveScanRoots } from './mtime-scan.ts';
 import { classifyArgs, parseCommand, type Stage } from './parse-command.ts';
 
 function stageOf(command: string): Stage {
@@ -34,24 +33,17 @@ const COMMANDS = [
 ];
 
 describe('one argv model, read by every consumer', () => {
-  test.each(COMMANDS)('%s — the sweep never watches less than the extractor reports', (command) => {
-    const stage = stageOf(command);
-    const watched = deriveScanRoots([stage]);
-    for (const path of pathArgs(stage)) expect(watched).toContain(path);
-  });
-
   test.each(COMMANDS)('%s — no consumer invents a token', (command) => {
     const stage = stageOf(command);
     const typed = command.split(/\s+/);
-    for (const value of [...pathArgs(stage), ...deriveScanRoots([stage])]) {
+    for (const value of pathArgs(stage)) {
       expect(typed, `${command} produced "${value}"`).toContain(value);
     }
   });
 
-  test('the sweep watches an unknown attached value that the extractor does not', () => {
+  test('the extractor skips an unknown attached value', () => {
     const stage = stageOf('sort --weird=out.md notes.md');
     expect(pathArgs(stage)).toEqual(['notes.md']);
-    expect(deriveScanRoots([stage])).toContain('out.md');
   });
 
   test('a bundled switch is never read as a value', () => {

@@ -14,7 +14,6 @@ import {
 import { resolveActor } from '../identity/resolve-actor.ts';
 import { writerPresenceKey } from '../identity/writer-presence-key.ts';
 import type { AgentWriteAttribution } from '../storage/providers.ts';
-import { storeRefusal } from '../store-operation-refusal.ts';
 import {
   acpWriteFailure,
   acpWriteResultFromOutcome,
@@ -221,7 +220,11 @@ describe('writeDocumentThroughEdit', () => {
 
   test.each([
     {
-      refusal: storeRefusal(404, 'urn:openknowledge:error:document-not-found', 'Not found.'),
+      refusal: new BrainOperationRefusal(
+        404,
+        'urn:openknowledge:error:document-not-found',
+        'Not found.',
+      ),
       message: 'Not found.',
       fields: { outcome: 'refused', saved: false, nextStep: 'retry' },
     },
@@ -238,35 +241,48 @@ describe('writeDocumentThroughEdit', () => {
 
   test.each([
     {
-      refusal: storeRefusal(400, 'urn:openknowledge:error:invalid-request', 'Invalid name.', {
-        detail: 'TOO_LARGE',
-      }),
+      refusal: new BrainOperationRefusal(
+        400,
+        'urn:openknowledge:error:invalid-request',
+        'Invalid name.',
+        { details: { detail: 'TOO_LARGE' } },
+      ),
       message: 'Invalid name. TOO_LARGE',
     },
     {
-      refusal: storeRefusal(409, 'urn:openknowledge:error:document-already-exists', 'It exists.'),
+      refusal: new BrainOperationRefusal(
+        409,
+        'urn:openknowledge:error:document-already-exists',
+        'It exists.',
+      ),
       message: 'It exists.',
     },
     {
-      refusal: storeRefusal(403, 'urn:openknowledge:error:forbidden', 'Out of scope.'),
+      refusal: new BrainOperationRefusal(403, 'urn:openknowledge:error:forbidden', 'Out of scope.'),
       message: 'Out of scope.',
     },
     {
-      refusal: storeRefusal(507, 'urn:openknowledge:error:storage-full', 'No room.', {
-        detail: 'ENOSPC',
+      refusal: new BrainOperationRefusal(507, 'urn:openknowledge:error:storage-full', 'No room.', {
+        details: { detail: 'ENOSPC' },
       }),
       message: 'No room. ENOSPC',
     },
     {
-      refusal: storeRefusal(503, 'urn:openknowledge:error:storage-readonly', 'Read only.', {
-        detail: 'EROFS',
-      }),
+      refusal: new BrainOperationRefusal(
+        503,
+        'urn:openknowledge:error:storage-readonly',
+        'Read only.',
+        { details: { detail: 'EROFS' } },
+      ),
       message: 'Read only. EROFS',
     },
     {
-      refusal: storeRefusal(503, 'urn:openknowledge:error:storage-error', 'Disk fault.', {
-        detail: 'EIO',
-      }),
+      refusal: new BrainOperationRefusal(
+        503,
+        'urn:openknowledge:error:storage-error',
+        'Disk fault.',
+        { details: { detail: 'EIO' } },
+      ),
       message: 'Disk fault. EIO',
     },
   ] as const)(

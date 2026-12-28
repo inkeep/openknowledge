@@ -4,7 +4,6 @@ import { join, relative } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { expandGlobStages } from './expand-globs.ts';
 import { createBashInstance, erofsTarget, execBash } from './index.ts';
-import { deriveScanRoots } from './mtime-scan.ts';
 import { augmentStagesWithExcludes, parseCommand, serializeStages } from './parse-command.ts';
 
 const built: string[] = [];
@@ -171,11 +170,6 @@ describe('exec is read-only — no allowlisted command may alter the tree', () =
     const before = snapshot(root);
     expect(await attempt(root, 'sort *')).toEqual({ disposition: 'fs-refused' });
     expect(snapshot(root)).toEqual(before);
-  });
-
-  test('the mtime backstop reads an attached value as a path', () => {
-    const roots = deriveScanRoots([{ command: 'sort', args: ['sort', '-onotes', 'other.md'] }]);
-    expect(roots).toContain('notes');
   });
 
   test('the corpus itself would register a change, so the assertion is not vacuous', () => {
