@@ -7,7 +7,6 @@ import {
   collectExportTargets,
   jsBelowDistTopLevel,
   nestedRelativeImports,
-  REQUIRED_CONDITIONS,
   validateExportsTargets,
   verifyExportsTargets,
 } from './verify-exports-targets.mjs';
@@ -56,11 +55,11 @@ describe('collectExportTargets', () => {
   it('descends into nested condition objects and arrays', () => {
     expect(
       collectExportTargets({
-        '.': { node: { types: './dist/a.d.mts', default: './dist/a.mjs' } },
+        '.': { node: { '@inkeep/source': './src/a.ts', default: './dist/a.mjs' } },
         './b': { default: ['./dist/b.mjs'] },
       }),
     ).toEqual([
-      { subpath: '.', condition: 'types', target: './dist/a.d.mts' },
+      { subpath: '.', condition: '@inkeep/source', target: './src/a.ts' },
       { subpath: '.', condition: 'default', target: './dist/a.mjs' },
       { subpath: './b', condition: 'default', target: './dist/b.mjs' },
     ]);
@@ -69,9 +68,9 @@ describe('collectExportTargets', () => {
 
 describe('validateExportsTargets', () => {
   const map = {
-    '.': { types: './dist/index.d.mts', default: './dist/index.mjs' },
+    '.': { '@inkeep/source': './src/index.ts', default: './dist/index.mjs' },
     './acp/agent-posture': {
-      types: './dist/acp-agent-posture.d.mts',
+      '@inkeep/source': './src/acp/agent-posture.ts',
       default: './dist/acp-agent-posture.mjs',
     },
   };
@@ -80,15 +79,15 @@ describe('validateExportsTargets', () => {
     expect(validateExportsTargets(CORE_EXPORTS, allExist, () => '')).toEqual([]);
   });
 
-  it('reds when a declarations target is missing', () => {
+  it('reds when a source target is missing', () => {
     expect(
       validateExportsTargets(
         map,
-        (target: string) => target !== './dist/acp-agent-posture.d.mts',
+        (target: string) => target !== './src/acp/agent-posture.ts',
         () => '',
       ),
     ).toEqual([
-      'exports["./acp/agent-posture"].types points at ./dist/acp-agent-posture.d.mts, which is not a non-empty file on disk',
+      'exports["./acp/agent-posture"].@inkeep/source points at ./src/acp/agent-posture.ts, which is not a non-empty file on disk',
     ]);
   });
 
@@ -104,11 +103,14 @@ describe('validateExportsTargets', () => {
     ]);
   });
 
-  it('reds once per required condition a subpath fails to declare', () => {
+  it('reds when a module subpath lacks a default condition', () => {
     expect(
-      validateExportsTargets({ './server': { default: './dist/server.mjs' } }, allExist, () => ''),
-    ).toEqual(['exports["./server"] declares no "types" condition']);
-    expect(REQUIRED_CONDITIONS).toEqual(['types', 'default']);
+      validateExportsTargets(
+        { './server': { '@inkeep/source': './src/server.ts' } },
+        allExist,
+        () => '',
+      ),
+    ).toEqual(['exports["./server"] declares no "default" condition']);
   });
 
   it('accepts a stylesheet subpath whose two conditions name one .css file under ./src/', () => {
@@ -166,11 +168,11 @@ describe('validateExportsTargets', () => {
   it('reds on a target that is not a relative path', () => {
     expect(
       validateExportsTargets(
-        { '.': { types: 'dist/index.d.mts', default: './dist/index.mjs' } },
+        { '.': { '@inkeep/source': 'src/index.ts', default: './dist/index.mjs' } },
         allExist,
         () => '',
       ),
-    ).toEqual(['exports["."].types is "dist/index.d.mts", not a "./" relative path']);
+    ).toEqual(['exports["."].@inkeep/source is "src/index.ts", not a "./" relative path']);
   });
 
   it('reds when the exports map is absent or empty', () => {
@@ -197,7 +199,11 @@ describe('nestedRelativeImports', () => {
 
 describe('validateExportsTargets flat JS closure', () => {
   const map = {
-    '.': { types: './dist/index.d.mts', import: './dist/index.mjs', default: './dist/index.mjs' },
+    '.': {
+      '@inkeep/source': './src/index.ts',
+      import: './dist/index.mjs',
+      default: './dist/index.mjs',
+    },
   };
   const allExist = () => true;
 
@@ -231,9 +237,9 @@ describe('jsBelowDistTopLevel', () => {
     const dist = join(root, 'dist');
     mkdirSync(join(dist, 'bridge'), { recursive: true });
     writeFileSync(join(dist, 'index.mjs'), 'export {};\n');
-    writeFileSync(join(dist, 'index.d.mts'), 'export {};\n');
+    writeFileSync(join(dist, 'index.mjs.map'), 'export {};\n');
     writeFileSync(join(dist, 'bridge', 'diff-lines.mjs'), 'export {};\n');
-    writeFileSync(join(dist, 'bridge', 'diff-lines.d.mts'), 'export {};\n');
+    writeFileSync(join(dist, 'bridge', 'diff-lines.mjs.map'), 'export {};\n');
     try {
       expect(jsBelowDistTopLevel(dist)).toEqual(['bridge/diff-lines.mjs']);
     } finally {
@@ -248,12 +254,11 @@ describe('verifyExportsTargets', () => {
     exports: {
       '.': {
         '@inkeep/source': './src/index.ts',
-        types: './dist/index.d.mts',
         default: './dist/index.mjs',
       },
     },
   };
-  const files = ['src/index.ts', 'dist/index.d.mts', 'dist/index.mjs'];
+  const files = ['src/index.ts', 'dist/index.mjs'];
 
   it('passes when every declared target is a non-empty file', () => {
     expect(() => verifyExportsTargets(makePackageRoot(packageJson, files))).not.toThrow();
@@ -272,10 +277,10 @@ describe('verifyExportsTargets', () => {
 
   it('throws when a dist target exists but is empty', () => {
     const root = makePackageRoot(packageJson, files);
-    writeFileSync(join(root, 'dist/index.d.mts'), '');
+    writeFileSync(join(root, 'dist/index.mjs'), '');
 
     expect(() => verifyExportsTargets(root)).toThrow(
-      /exports\["\."\]\.types points at \.\/dist\/index\.d\.mts/,
+      /exports\["\."\]\.default points at \.\/dist\/index\.mjs/,
     );
   });
   it('throws when the runtime target imports a nested path, so the real reader is wired', () => {

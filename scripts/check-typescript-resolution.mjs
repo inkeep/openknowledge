@@ -132,34 +132,8 @@ export function checkMember({ name, dir, declaredRange, resolvedVersion, binVers
 
 export const SOURCE_CONDITION = '@inkeep/source';
 
-export function checkConditions({ baseConditions, declarationBuild }) {
-  const violations = [];
-  for (const file of declarationBuild.missing) {
-    violations.push(
-      `${file} does not exist, but its package.json points a types entry at an emitted declaration. Nothing resets the base's source condition for that emit, so this gate cannot see whether the published file resolves for an npm consumer.`,
-    );
-  }
-  if (
-    !Array.isArray(baseConditions) ||
-    baseConditions.length !== 1 ||
-    baseConditions[0] !== SOURCE_CONDITION
-  ) {
-    violations.push(
-      `the base tsconfig declares customConditions ${JSON.stringify(baseConditions ?? null)}, not ["${SOURCE_CONDITION}"]. That condition is what makes a leaf typecheck resolve a sibling to its src rather than to a dist that may not exist yet; dropping it turns every per-package \`tsrs --noEmit\` typecheck into a build-first command without any of them changing.`,
-    );
-  }
-  for (const [file, conditions] of declarationBuild.configs) {
-    if (!Array.isArray(conditions) || conditions.length !== 0) {
-      violations.push(
-        `${file} declares customConditions ${JSON.stringify(conditions ?? null)}, not []. A config that emits a published declaration must reset the base's source condition, or it bakes ../<sibling>/src/*.ts paths into the emitted .d.mts and the published file stops resolving for an npm consumer.`,
-      );
-    }
-  }
-  return violations;
-}
+const BASE_TSCONFIG = 'tsconfig.json';
 
-export const BASE_TSCONFIG = 'tsconfig.json';
-export const RESET_TSCONFIGS = ['tsconfig.build.json', 'tsconfig.check.json'];
 export function outputDirRules(gitignoreText) {
   const names = new Set();
   const prefixes = [];
@@ -196,291 +170,26 @@ function skipsDirectory(rules, name, relativePath) {
     rules.anchored.has(relativePath)
   );
 }
-const CANONICAL_RESET_DIRS = [
-  { label: 'packages/<package>', matches: (dir) => /^packages\/[^/]+$/.test(dir) },
-  {
-    label: 'packages/md-conformance/md-audit',
-    matches: (dir) => dir === 'packages/md-conformance/md-audit',
-  },
-  { label: 'docs', matches: (dir) => dir === 'docs' },
-];
-const isCanonicalResetDir = (dir) => CANONICAL_RESET_DIRS.some((d) => d.matches(dir));
 
-export function checkTsconfigConditions(sites, asserted = []) {
-  const elsewhere = new Set(asserted);
+export function checkTsconfigConditions(sites) {
   const violations = [];
-  for (const [file, conditions] of sites) {
-    if (file === BASE_TSCONFIG || elsewhere.has(file)) continue;
-    const name = file.split('/').pop();
-    const dir = file.slice(0, -(name.length + 1));
-    if (RESET_TSCONFIGS.includes(name) && !isCanonicalResetDir(dir)) {
-      violations.push(
-        `${file} declares customConditions ${JSON.stringify(conditions ?? null)} but sits outside the canonical locations a reset may live in (${CANONICAL_RESET_DIRS.map((d) => d.label).join(' or ')}); a reset is only recognised there, so move it or drop the key.`,
-      );
-      continue;
-    }
-    if (RESET_TSCONFIGS.includes(name)) {
-      if (Array.isArray(conditions) && conditions.length === 0) continue;
-      violations.push(
-        `${file} declares customConditions ${JSON.stringify(conditions ?? null)}, not []. A ${name} exists to reset the base's source condition for a program that has to resolve siblings from their built declarations, so any other value there sends that program back to ../<sibling>/src while still carrying the name of a reset config.`,
-      );
-      continue;
-    }
+  const baseConditions = sites.find(([file]) => file === BASE_TSCONFIG)?.[1];
+  if (
+    !Array.isArray(baseConditions) ||
+    baseConditions.length !== 1 ||
+    baseConditions[0] !== SOURCE_CONDITION
+  ) {
     violations.push(
-      `${file} declares customConditions ${JSON.stringify(conditions ?? null)}. A child tsconfig REPLACES the base array rather than merging with it, so this key moves its whole program off the base's ["${SOURCE_CONDITION}"] resolution and onto dist, and neither the base check nor the declaration build config check can see it from ${BASE_TSCONFIG} and the build configs alone. Only the root ${BASE_TSCONFIG} may declare the source condition, and only a ${RESET_TSCONFIGS.join(' or ')} may reset it to []; delete the key here.`,
+      `the base tsconfig declares customConditions ${JSON.stringify(baseConditions ?? null)}. Set it to ["${SOURCE_CONDITION}"] so typechecks resolve sibling packages from source.`,
+    );
+  }
+  for (const [file, conditions] of sites) {
+    if (file === BASE_TSCONFIG) continue;
+    violations.push(
+      `${file} declares customConditions ${JSON.stringify(conditions)}. A child tsconfig REPLACES the base array. Remove this key to inherit ["${SOURCE_CONDITION}"] from ${BASE_TSCONFIG}.`,
     );
   }
   return violations;
-}
-
-const DTS_KEY = /\bdts:\s*/g;
-const DTS_LITERAL = /^(?:false|true)\b/;
-const UNBUNDLE_BINDING = /\bunbundle:\s*(false|true)\b/;
-const BUILD_TSCONFIG_BINDING = /tsconfig:\s*['"`](?:\.\/)?tsconfig\.build\.json['"`]/;
-const DEFINE_CONFIG_CALL = 'defineConfig(';
-
-export const CONFIG_ABSENT = Symbol('tsdown.config.ts does not exist');
-
-function stringEnd(text, start) {
-  const quote = text[start];
-  let i = start + 1;
-  while (i < text.length) {
-    if (text[i] === '\\') {
-      i += 2;
-      continue;
-    }
-    if (text[i] === quote) return i + 1;
-    if (quote === '`' && text[i] === '$' && text[i + 1] === '{') {
-      i += 2;
-      let open = 1;
-      while (i < text.length && open > 0) {
-        const c = text[i];
-        if (c === '"' || c === "'" || c === '`') {
-          i = stringEnd(text, i);
-          continue;
-        }
-        if (c === '{') open += 1;
-        else if (c === '}') open -= 1;
-        i += 1;
-      }
-      continue;
-    }
-    i += 1;
-  }
-  return text.length;
-}
-
-function blankComments(text) {
-  let out = '';
-  let i = 0;
-  while (i < text.length) {
-    const c = text[i];
-    const d = text[i + 1];
-    if (c === '/' && d === '/') {
-      const start = i;
-      while (i < text.length && text[i] !== '\n') i += 1;
-      out += ' '.repeat(i - start);
-      continue;
-    }
-    if (c === '/' && d === '*') {
-      const start = i;
-      i += 2;
-      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i += 1;
-      i = Math.min(i + 2, text.length);
-      for (let k = start; k < i; k += 1) out += text[k] === '\n' ? '\n' : ' ';
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') {
-      const end = stringEnd(text, i);
-      out += text.slice(i, end);
-      i = end;
-      continue;
-    }
-    out += c;
-    i += 1;
-  }
-  return out;
-}
-
-function objectEnd(text, start) {
-  let depth = 0;
-  for (let i = start; i < text.length; i += 1) {
-    const c = text[i];
-    if (c === '"' || c === "'" || c === '`') {
-      i = stringEnd(text, i) - 1;
-      continue;
-    }
-    if (c === '{') depth += 1;
-    else if (c === '}') {
-      depth -= 1;
-      if (depth === 0) return i + 1;
-    }
-  }
-  return null;
-}
-
-export function dtsBindings(text) {
-  const bindings = [];
-  DTS_KEY.lastIndex = 0;
-  let match = DTS_KEY.exec(text);
-  while (match !== null) {
-    const start = match.index + match[0].length;
-    if (text[start] === '{') {
-      const end = objectEnd(text, start);
-      if (end === null) break;
-      bindings.push(text.slice(start, end));
-      DTS_KEY.lastIndex = end;
-    } else {
-      const literal = DTS_LITERAL.exec(text.slice(start));
-      if (literal !== null) {
-        bindings.push(literal[0]);
-        DTS_KEY.lastIndex = start + literal[0].length;
-      }
-    }
-    match = DTS_KEY.exec(text);
-  }
-  return bindings;
-}
-
-function splitConfigEntries(code) {
-  const call = code.indexOf(DEFINE_CONFIG_CALL);
-  if (call === -1) return null;
-  let i = call + DEFINE_CONFIG_CALL.length;
-  while (i < code.length && /\s/.test(code[i])) i += 1;
-  if (code[i] !== '[') return null;
-  const texts = [];
-  let depth = 0;
-  let start = i + 1;
-  for (let j = i; j < code.length; j += 1) {
-    const c = code[j];
-    if (c === '"' || c === "'" || c === '`') {
-      j = stringEnd(code, j) - 1;
-      continue;
-    }
-    if (c === '[' || c === '{' || c === '(') {
-      depth += 1;
-      continue;
-    }
-    if (c === ']' || c === '}' || c === ')') {
-      depth -= 1;
-      if (depth === 0) {
-        const tail = code.slice(start, j);
-        if (tail.trim() !== '') texts.push(tail);
-        return texts;
-      }
-      continue;
-    }
-    if (c === ',' && depth === 1) {
-      texts.push(code.slice(start, j));
-      start = j + 1;
-    }
-  }
-  return null;
-}
-
-function configEntries(source) {
-  const code = blankComments(source);
-  const texts = splitConfigEntries(code);
-  const describe = (text, label) => {
-    const bindings = dtsBindings(text);
-    const unbundle = UNBUNDLE_BINDING.exec(text);
-    return { label, text, bindings, unbundle: unbundle ? unbundle[1] : null };
-  };
-  if (texts === null) return [describe(code, null)];
-  return texts.map((text, index) => describe(text, `[${index}]`));
-}
-
-export function declarationEmitEntries(emitConfigs) {
-  const entries = [];
-  for (const [file, source] of emitConfigs ?? []) {
-    if (typeof source !== 'string') continue;
-    for (const entry of configEntries(source)) {
-      entries.push({
-        file,
-        label: entry.label,
-        dts: entry.bindings[0] ?? null,
-        unbundle: entry.unbundle,
-      });
-    }
-  }
-  return entries;
-}
-
-export function unbundleCensus(emitConfigs) {
-  const entries = declarationEmitEntries(emitConfigs);
-  const counted = (value) => entries.filter((entry) => entry.unbundle === value).length;
-  return `${entries.length} build entries across them, unbundle true on ${counted('true')} and false on ${counted('false')} and unbound on ${counted(null)}`;
-}
-
-export function checkDeclarationEmit(emitConfigs) {
-  const violations = [];
-  for (const [file, source] of emitConfigs) {
-    if (source === CONFIG_ABSENT) {
-      violations.push(
-        `${file} does not exist, but its package.json points a types entry at an emitted declaration and it builds with tsdown. Nothing then binds that emit to tsconfig.build.json, so this gate cannot see which tsconfig the published declaration was produced under. Refusing to report a pass on a config that is not there.`,
-      );
-      continue;
-    }
-    if (typeof source !== 'string') {
-      violations.push(
-        `${file} could not be read, so this gate cannot tell which tsconfig its declaration emit runs under. Refusing to report a pass on a config it never inspected.`,
-      );
-      continue;
-    }
-    for (const entry of configEntries(source)) {
-      const where = entry.label === null ? file : `${file} entry ${entry.label}`;
-      if (entry.bindings.length === 0) {
-        violations.push(
-          `${where} binds no dts option, so its declaration emit inherits the base tsconfig and its source condition. tsdown auto-enables the emit per entry when the package declares types, so an entry that binds nothing is not an entry that emits nothing. Bind dts to { tsconfig: 'tsconfig.build.json' }, or to false where that entry emits no declaration.`,
-        );
-        continue;
-      }
-      for (const binding of entry.bindings) {
-        if (binding === 'false') continue;
-        if (!BUILD_TSCONFIG_BINDING.test(binding)) {
-          violations.push(
-            `${where} emits declarations with dts: ${binding}, which runs the declaration build under the base tsconfig. That config declares the source condition, so the emitted .d.mts resolves siblings from ../<sibling>/src and stops resolving for an npm consumer. The manifest and tsconfig.build.json checks above both stay green through this, which is why it is asserted here.`,
-          );
-        }
-      }
-    }
-  }
-  return violations;
-}
-
-export function declarationEmitConfigs(
-  root,
-  dirs,
-  read = readJson,
-  readText = readTextOrNull,
-  exists = fs.existsSync,
-) {
-  const entries = [];
-  for (const dir of dirs) {
-    const manifest = read(path.join(dir, 'package.json'));
-    if (!needsDeclarationBuildConfig(manifest)) continue;
-    if (!usesTsdown(manifest)) continue;
-    const file = `${path.relative(root, dir).split(path.sep).join('/')}/tsdown.config.ts`;
-    const absolute = path.join(root, file);
-    if (!exists(absolute)) {
-      entries.push([file, CONFIG_ABSENT]);
-      continue;
-    }
-    entries.push([file, readText(absolute)]);
-  }
-  return entries;
-}
-
-function usesTsdown(manifest) {
-  return Boolean(manifest?.devDependencies?.tsdown ?? manifest?.dependencies?.tsdown);
-}
-
-function readTextOrNull(file) {
-  try {
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return null;
-  }
 }
 
 function conditionMap(target) {
@@ -524,7 +233,7 @@ export function checkSourceCondition(sites) {
   const violations = [];
   if (sites.length === 0) {
     violations.push(
-      `no workspace package declares an \`exports\` field, so the source-condition half of the declaration contract would be asserted against an empty corpus. Refusing to report a pass.`,
+      `no workspace package declares an \`exports\` subpath. Refusing to report a pass.`,
     );
     return violations;
   }
@@ -537,7 +246,7 @@ export function checkSourceCondition(sites) {
     }
     if (site.private && site.missing.length > 0) {
       violations.push(
-        `${site.name} is private and ${site.missing.length} of its ${site.total} \`exports\` subpaths (${site.missing.join(', ')}) do not resolve through the "${SOURCE_CONDITION}" condition: each one either omits it, orders another condition ahead of it, is a bare string with no conditions at all, or is a fallback array, whose members this gate does not rank. Conditional exports match in key order and TypeScript always matches \`types\`, so a leaf typecheck of a consumer resolves those subpaths to a built declaration instead of to src, needs a build first, and can pass against a stale dist.`,
+        `${site.name} is private and ${site.missing.length} of its ${site.total} \`exports\` subpaths (${site.missing.join(', ')}) do not resolve through the "${SOURCE_CONDITION}" condition: each one either omits it, orders another condition ahead of it, is a bare string with no conditions at all, or is a fallback array, whose members this gate does not rank. Conditional exports match in key order. A consumer that misses the source condition can pass against a stale dist.`,
       );
     }
     if (!site.private && site.present.length > 0) {
@@ -549,26 +258,13 @@ export function checkSourceCondition(sites) {
   return violations;
 }
 
-export function collectViolations(
-  root,
-  members,
-  conditions,
-  emitConfigs,
-  sourceSites,
-  tsconfigSites = [],
-  rootMember = null,
-) {
+export function collectViolations(root, members, sourceSites, tsconfigSites, rootMember = null) {
   return [
     ...checkRoot(root),
     ...members.flatMap((member) => checkMember(member)),
     ...[...(rootMember ? [rootMember] : []), ...members].flatMap((member) => checkTsrs(member)),
     ...checkTsrsPinsAgree([...(rootMember ? [rootMember] : []), ...members]),
-    ...(conditions ? checkConditions(conditions) : []),
-    ...checkTsconfigConditions(
-      tsconfigSites,
-      (conditions?.declarationBuild?.configs ?? []).map(([file]) => file),
-    ),
-    ...checkDeclarationEmit(emitConfigs),
+    ...checkTsconfigConditions(tsconfigSites),
     ...checkSourceCondition(sourceSites),
   ];
 }
@@ -600,81 +296,6 @@ function binVersionOf(dir, program = 'tsc') {
   } catch {
     return null;
   }
-}
-
-const EMITTED_DECLARATION = /\.d\.[cm]?ts$/;
-const EMITTED_JS = /^.+\/[^/]+\.[cm]?js$/;
-const NESTED_DECLARATION = /^.+\/[^/]+\.d\.[cm]?ts$/;
-
-export const NON_TSC_DECLARATIONS = new Set(['@inkeep/openknowledge-native-config']);
-
-function stringLeaves(node, out = []) {
-  if (typeof node === 'string') out.push(node);
-  else if (node && typeof node === 'object')
-    for (const value of Object.values(node)) stringLeaves(value, out);
-  return out;
-}
-
-export function publishesDeclarations(manifest) {
-  if (NON_TSC_DECLARATIONS.has(manifest?.name)) return false;
-  return declarationTargets(manifest).some((target) => EMITTED_DECLARATION.test(target));
-}
-
-export function staleNonTscListing(manifest) {
-  if (!NON_TSC_DECLARATIONS.has(manifest?.name)) return null;
-  const emitted = declarationTargets(manifest).filter((target) => NESTED_DECLARATION.test(target));
-  if (emitted.length === 0) return null;
-  return `${manifest.name} is listed in NON_TSC_DECLARATIONS but now points a types entry at an emitted declaration (${emitted.join(', ')}); remove it from NON_TSC_DECLARATIONS so its declaration build config is checked like every other publisher's.`;
-}
-
-export function emitsAdjacentDeclaration(manifest) {
-  return declarationTargets(manifest).some((target) => EMITTED_JS.test(target));
-}
-
-export function needsDeclarationBuildConfig(manifest) {
-  return publishesDeclarations(manifest) || emitsAdjacentDeclaration(manifest);
-}
-
-export function declarationTargets(manifest) {
-  return stringLeaves([
-    manifest?.exports,
-    manifest?.types,
-    manifest?.typings,
-    manifest?.publishConfig?.exports,
-    manifest?.publishConfig?.types,
-    manifest?.publishConfig?.typings,
-  ]).map((value) => value.replace(/^\.\//, ''));
-}
-
-export function declarationBuildConfigs(
-  root,
-  dirs,
-  read = readJson,
-  exists = fs.existsSync,
-  readConfig = readJsoncOrError,
-) {
-  const configs = [];
-  const missing = [];
-  const blind = [];
-  for (const dir of dirs) {
-    const manifest = read(path.join(dir, 'package.json'));
-    const stale = staleNonTscListing(manifest);
-    if (stale !== null) blind.push(stale);
-    if (!needsDeclarationBuildConfig(manifest)) continue;
-    const file = `${path.relative(root, dir).split(path.sep).join('/')}/tsconfig.build.json`;
-    const absolute = path.join(root, file);
-    if (!exists(absolute)) {
-      missing.push(file);
-      continue;
-    }
-    const parsed = readConfig(absolute);
-    if (!parsed.ok) {
-      blind.push(parsed.reason);
-      continue;
-    }
-    configs.push([file, parsed.value?.compilerOptions?.customConditions ?? null]);
-  }
-  return { configs, missing, blind };
 }
 
 const TSCONFIG_NAME = /^tsconfig[^/]*\.json$/;
@@ -794,18 +415,13 @@ export function evaluate({
   rootProbe,
   members,
   gated,
-  baseConditions,
-  declarationBuild,
-  emitConfigs,
   sourceSites,
-  tsconfigs = { files: [], sites: [] },
+  tsconfigs,
   rootMember = null,
 }) {
   const violations = collectViolations(
     rootProbe,
     members,
-    { baseConditions, declarationBuild },
-    emitConfigs,
     sourceSites,
     tsconfigs.sites,
     rootMember,
@@ -819,7 +435,7 @@ export function evaluate({
       violations,
       err: [],
       out: [
-        `check-typescript-resolution: OK at ${root}${rootSource === null ? '' : ` [from ${rootSource}]`} (root tsc ${rootProbe.binVersion} over a ${rootProbe.shimVersion} tsserver shim; ${gated.length} of ${members.length} workspace packages declare typescript and all resolve ${GATE_LINE}.x for builds and the API; ${onTsrs.length} packages, the root included, type-check on an exact tsrs pin ${tsrsBinNote(onTsrs)}; base customConditions ["${SOURCE_CONDITION}"] with every one of the ${declarationBuild.configs.length} packages that publish an emitted declaration resetting it, and every one of the ${emitConfigs.length} tsdown configs among them emitting declarations through that reset config, per entry (${unbundleCensus(emitConfigs)}); ${sourceSites.length} packages declare an \`exports\` field and each resolves through the source condition first, or not at all, exactly as its publication status requires; of the ${tsconfigs.files.length} tsconfig files under the root, customConditions appears only in the base ${BASE_TSCONFIG} and in ${RESET_TSCONFIGS.join(' or ')} configs that reset it)`,
+        `check-typescript-resolution: OK at ${root}${rootSource === null ? '' : ` [from ${rootSource}]`} (root tsc ${rootProbe.binVersion} over a ${rootProbe.shimVersion} tsserver shim; ${gated.length} of ${members.length} workspace packages declare typescript and all resolve ${GATE_LINE}.x for builds and the API; ${onTsrs.length} packages, the root included, type-check on an exact tsrs pin ${tsrsBinNote(onTsrs)}. ${sourceSites.length} packages declare an \`exports\` field and follow the source condition rule for their publication status; of the ${tsconfigs.files.length} tsconfig files under the root, only ${BASE_TSCONFIG} declares customConditions ["${SOURCE_CONDITION}"])`,
       ],
     };
   }
@@ -828,9 +444,9 @@ export function evaluate({
     violations,
     out: [],
     err: [
-      'check-typescript-resolution: the declaration and compiler contract this workspace declares does not hold.\n',
+      'check-typescript-resolution: compiler or source resolution check failed.\n',
       ...violations.map((violation) => `  ${violation}`),
-      `\nA compiler-version violation is usually a stale install: run \`pnpm install\` from ${root}, and declare typescript in any package that was added rather than letting resolution walk up to the root shim. A tsrs violation asks for the same exact tsrs version in every package whose scripts run \`tsrs\`: declare it with \`pnpm add -D -E tsrs@<version>\` in that package, then run \`pnpm install\`; a new tsrs release on another TypeScript line also needs TSRS_LINE raised in this script. A customConditions violation is a tsconfig edit, and the remedy differs by which one fired: the base tsconfig must declare \`customConditions: ["@inkeep/source"]\` so leaf typechecks resolve siblings from source; each declaration build config must extend that base and reset \`customConditions: []\` so the published surface resolves from built declarations instead; a declaration build config that is missing entirely must be added; and every other tsconfig under the root must carry no customConditions key of its own, since a child replaces the base array rather than adding to it. A dts violation is a tsdown edit: bind \`dts\` to \`{ tsconfig: 'tsconfig.build.json' }\` so the declaration emit runs under the reset config rather than the base. Do not answer a base-tsconfig violation by setting \`[]\` there, which is the opposite of what it asks.`,
+      `\nA compiler-version violation is usually a stale install: run \`pnpm install\` from ${root}, and declare typescript in any package that was added rather than letting resolution walk up to the root shim. A tsrs violation asks for the same exact tsrs version in every package whose scripts run \`tsrs\`: declare it with \`pnpm add -D -E tsrs@<version>\` in that package, then run \`pnpm install\`; a new tsrs release on another TypeScript line also needs TSRS_LINE raised in this script.`,
     ],
   };
 }
@@ -885,50 +501,24 @@ function main() {
       }
     })(),
   };
-  const declarationBuild = declarationBuildConfigs(root, dirs);
-  const baseTsconfig = readJsoncOrError(path.join(root, BASE_TSCONFIG));
   const listed = tsconfigFiles(root);
   const declared = tsconfigConditions(root, listed.files);
-  const unreadable = [
-    ...new Set([
-      ...declarationBuild.blind,
-      ...(baseTsconfig.ok ? [] : [baseTsconfig.reason]),
-      ...listed.blind,
-      ...declared.blind,
-    ]),
-  ];
+  const unreadable = [...listed.blind, ...declared.blind];
   if (unreadable.length > 0) {
     console.error(
       `check-typescript-resolution: cannot read a tsconfig this gate has to inspect, so a resolution violation could pass unseen. Refusing to report a pass.\n\n  ${unreadable.join('\n  ')}`,
     );
     process.exit(1);
   }
-  if (declarationBuild.configs.length === 0 && declarationBuild.missing.length === 0) {
-    console.error(
-      'check-typescript-resolution: no workspace package publishes an emitted declaration, so the declaration-build condition reset would be asserted against an empty set. Refusing to report a pass.',
-    );
-    process.exit(1);
-  }
-  const baseConditions = baseTsconfig.value?.compilerOptions?.customConditions ?? null;
   const sourceSites = dirs
     .map((dir) => sourceConditionSites(readJson(path.join(dir, 'package.json'))))
     .filter((site) => site !== null);
-  const emitConfigs = declarationEmitConfigs(root, dirs);
-  if (emitConfigs.length === 0) {
-    console.error(
-      'check-typescript-resolution: none of the packages that publish an emitted declaration has a tsdown.config.ts, so the declaration-emit assertion would run against an empty set. Refusing to report a pass.',
-    );
-    process.exit(1);
-  }
   const { code, out, err } = evaluate({
     root,
     rootSource,
     rootProbe,
     members,
     gated,
-    baseConditions,
-    declarationBuild,
-    emitConfigs,
     sourceSites,
     tsconfigs: { files: listed.files, sites: declared.sites },
     rootMember: probeMember(root),

@@ -12,13 +12,11 @@
     ".": {
       "@inkeep/source": "./src/brain-storage.ts",
       "development": "./src/brain-storage.ts",
-      "types": "./dist/brain-storage.d.mts",
       "default": "./dist/brain-storage.mjs"
     },
     "./*": {
       "@inkeep/source": "./src/*.ts",
       "development": "./src/*.ts",
-      "types": "./dist/*.d.mts",
       "default": "./dist/*.mjs"
     }
   },

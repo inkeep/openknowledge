@@ -487,7 +487,7 @@ const BRAIN_DISCOVERY_MODULE_SUBPATHS: Record<string, object> = {
   './release-version': releaseVersionSubpath,
 };
 
-const CONDITION_ORDER = ['@inkeep/source', 'development', 'types', 'default'];
+const CONDITION_ORDER = ['@inkeep/source', 'development', 'default'];
 
 const packageJson: { exports: Record<string, Record<string, string>> } = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
@@ -523,7 +523,6 @@ describe('per-module core subpaths', () => {
         conditions?.['@inkeep/source'],
       );
       expect(conditions?.development).toBe(conditions?.['@inkeep/source']);
-      expect(conditions?.types).toBe(`./dist/${flatName}.d.mts`);
       expect(conditions?.default).toBe(`./dist/${flatName}.mjs`);
     },
   );

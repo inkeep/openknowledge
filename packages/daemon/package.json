@@ -8,37 +8,31 @@
     ".": {
       "@inkeep/source": "./src/index.ts",
       "development": "./src/index.ts",
-      "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./bindings": {
       "@inkeep/source": "./src/bindings/index.ts",
       "development": "./src/bindings/index.ts",
-      "types": "./dist/bindings.d.mts",
       "default": "./dist/bindings.mjs"
     },
     "./concurrency": {
       "@inkeep/source": "./src/concurrency.ts",
       "development": "./src/concurrency.ts",
-      "types": "./dist/concurrency.d.mts",
       "default": "./dist/concurrency.mjs"
     },
     "./containment": {
       "@inkeep/source": "./src/containment.ts",
       "development": "./src/containment.ts",
-      "types": "./dist/containment.d.mts",
       "default": "./dist/containment.mjs"
     },
     "./git-coverage": {
       "@inkeep/source": "./src/git-coverage/index.ts",
       "development": "./src/git-coverage/index.ts",
-      "types": "./dist/git-coverage.d.mts",
       "default": "./dist/git-coverage.mjs"
     },
     "./staging-roots": {
       "@inkeep/source": "./src/bindings/staging-roots.ts",
       "development": "./src/bindings/staging-roots.ts",
-      "types": "./dist/staging-roots.d.mts",
       "default": "./dist/staging-roots.mjs"
     }
   },

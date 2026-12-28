@@ -221,13 +221,13 @@ A test can import the barrel, but its mocks have to target the subpath productio
 
 For a missing module subpath, work in `packages/core/`.
 
-1. Add the module under `exports` in `package.json` with `@inkeep/source`, `development`, `types` and `default` in that order.
+1. Add the module under `exports` in `package.json` with `@inkeep/source`, `development` and `default` in that order.
    Name the subpath after the path under `src/` without the extension or a final `/index`.
 2. Add the source to the shared `entry` in `tsdown.config.ts` under the flat output name used by `default`.
 3. Import the subpath in [module-subpaths.test.ts](../../packages/core/tests/contract/module-subpaths.test.ts) and add it to `MODULE_SUBPATHS`.
    A module that only the `public-api` barrel exports also needs its key in the list there that selects `publicApiBindings`, or the test compares it with the wrong barrel.
    Modules of the server and other packages with a barrel of their own have their own map in that file.
-4. Re-export its types from [subpath-types/consumer.ts](../../packages/core/tests/contract/subpath-types/consumer.ts) so `typecheck` and `check:dts` check the source and emitted declarations.
+4. Re-export its types from [subpath-types/consumer.ts](../../packages/core/tests/contract/subpath-types/consumer.ts) so `typecheck` checks the subpath against source.
 
 For a `.css` or `.woff` asset, set only `@inkeep/source` and `default` to the same file under `src/` and skip steps 2 through 4.
 

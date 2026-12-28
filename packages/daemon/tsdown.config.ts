@@ -11,6 +11,7 @@ export default defineConfig({
   },
   unbundle: false,
   format: 'esm',
-  dts: { tsconfig: 'tsconfig.build.json' },
+  dts: false,
+  sourcemap: true,
   clean: true,
 });

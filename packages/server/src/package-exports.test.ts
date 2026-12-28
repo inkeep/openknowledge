@@ -5,7 +5,6 @@ import { describe, expect, test } from 'vitest';
 interface ExportEntry {
   '@inkeep/source'?: string;
   development?: string;
-  types?: string;
   node?: string;
   default?: string;
 }

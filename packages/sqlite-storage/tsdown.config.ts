@@ -11,6 +11,7 @@ export default defineConfig({
   format: 'esm',
   platform: 'node',
   target: 'node24',
-  dts: { tsconfig: 'tsconfig.build.json' },
+  dts: false,
+  sourcemap: true,
   clean: true,
 });

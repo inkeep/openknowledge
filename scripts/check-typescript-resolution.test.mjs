@@ -6,9 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import {
-  CONFIG_ABSENT,
-  checkConditions,
-  checkDeclarationEmit,
   checkMember,
   checkRoot,
   checkSourceCondition,
@@ -16,37 +13,23 @@ import {
   checkTsrs,
   checkTsrsPinsAgree,
   collectViolations,
-  declarationBuildConfigs,
-  declarationEmitConfigs,
-  declarationEmitEntries,
-  dtsBindings,
   evaluate,
   GATE_LINE,
   memberDirs,
   NESTED_BUILD_OUTPUTS,
   outputDirRules,
   probeMember,
-  publishesDeclarations,
   SHIM_LINE,
   SOURCE_CONDITION,
   sourceConditionSites,
-  staleNonTscListing,
   TSRS_LINE,
   tsconfigConditions,
   tsconfigFiles,
   tsrsSupportsPlatform,
   versionLine,
 } from './check-typescript-resolution.mjs';
-import { stripJsonc } from './read-jsonc.mjs';
 
 const OK_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const realConfig = (pkg) =>
-  fs.readFileSync(path.join(OK_ROOT, 'packages', pkg, 'tsdown.config.ts'), 'utf8');
-const withoutLinesMatching = (text, pattern) =>
-  text
-    .split('\n')
-    .filter((line) => !pattern.test(line))
-    .join('\n');
 
 const writeTree = (prefix, files) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -366,46 +349,7 @@ describe('checkMember', () => {
   });
 });
 
-const healthyConditions = {
-  baseConditions: [SOURCE_CONDITION],
-  declarationBuild: {
-    configs: [
-      ['packages/core/tsconfig.build.json', []],
-      ['packages/server/tsconfig.build.json', []],
-      ['packages/cli/tsconfig.build.json', []],
-    ],
-    missing: [],
-  },
-};
-
-describe('checkConditions', () => {
-  it('accepts the split the declaration architecture rests on', () => {
-    expect(checkConditions(healthyConditions)).toEqual([]);
-  });
-
-  it('reports a base that lost the source condition, which makes every leaf typecheck build-first', () => {
-    const [violation] = checkConditions({ ...healthyConditions, baseConditions: [] });
-    expect(violation).toContain('the base tsconfig');
-    expect(violation).toContain(SOURCE_CONDITION);
-  });
-
-  it('reports a declaration build config that inherits the source condition instead of resetting it', () => {
-    const violations = checkConditions({
-      ...healthyConditions,
-      declarationBuild: {
-        configs: [
-          ['packages/core/tsconfig.build.json', undefined],
-          ['packages/server/tsconfig.build.json', [SOURCE_CONDITION]],
-          ['packages/cli/tsconfig.build.json', []],
-        ],
-        missing: [],
-      },
-    });
-    expect(violations).toHaveLength(2);
-    expect(violations[0]).toContain('packages/core/tsconfig.build.json');
-    expect(violations[1]).toContain('packages/server/tsconfig.build.json');
-  });
-});
+const baseSite = ['tsconfig.json', [SOURCE_CONDITION]];
 
 describe('probeMember', () => {
   it('reports a blind reason for a manifest it cannot read, rather than dropping the package', () => {
@@ -420,20 +364,12 @@ describe('probeMember', () => {
 });
 
 describe('collectViolations', () => {
-  const boundEmit = [
-    [
-      'packages/core/tsdown.config.ts',
-      "export default defineConfig({ dts: { tsconfig: 'tsconfig.build.json' } });",
-    ],
-  ];
   const sourceSites = [
     { name: '@inkeep/openknowledge-core', private: true, total: 1, missing: [], present: ['.'] },
   ];
 
   it('reports nothing for a healthy workspace', () => {
-    expect(collectViolations(healthyRoot, [gatedMember()], null, boundEmit, sourceSites)).toEqual(
-      [],
-    );
+    expect(collectViolations(healthyRoot, [gatedMember()], sourceSites, [baseSite])).toEqual([]);
   });
 
   it('reports the root and every offending member together', () => {
@@ -443,9 +379,8 @@ describe('collectViolations', () => {
         gatedMember(),
         gatedMember({ name: '@inkeep/openknowledge-server', resolvedVersion: '6.0.3' }),
       ],
-      null,
-      boundEmit,
       sourceSites,
+      [baseSite],
     );
     expect(violations).toHaveLength(2);
     expect(violations[0]).toContain('root `tsc` bin');
@@ -453,7 +388,7 @@ describe('collectViolations', () => {
   });
 
   it('refuses when the source-condition corpus it was handed is empty', () => {
-    const violations = collectViolations(healthyRoot, [gatedMember()], null, boundEmit, []);
+    const violations = collectViolations(healthyRoot, [gatedMember()], [], [baseSite]);
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain('Refusing to report a pass');
   });
@@ -519,205 +454,6 @@ describe('memberDirs', () => {
   });
 });
 
-describe('declarationBuildConfigs', () => {
-  const publisher = { exports: { '.': { types: './dist/index.d.mts' } } };
-  const reset = { compilerOptions: { customConditions: [] } };
-  const fixture = {
-    '/ok/packages/core/package.json': publisher,
-    '/ok/packages/server/package.json': publisher,
-    '/ok/packages/cli/package.json': publisher,
-    '/ok/packages/app/package.json': { name: '@inkeep/openknowledge-app', private: true },
-    '/ok/packages/core/tsconfig.build.json': reset,
-    '/ok/packages/server/tsconfig.build.json': reset,
-    '/ok/packages/app/tsconfig.build.json': reset,
-  };
-  const dirs = ['/ok/packages/app', '/ok/packages/cli', '/ok/packages/core', '/ok/packages/server'];
-  const readConfig = (file) =>
-    file in fixture ? { ok: true, value: fixture[file] } : { ok: false, reason: `${file} is gone` };
-  const derive = () =>
-    declarationBuildConfigs(
-      '/ok',
-      dirs,
-      (file) => fixture[file] ?? null,
-      (file) => file in fixture,
-      readConfig,
-    );
-
-  it('names the publishing package that carries no build config rather than shrinking the corpus', () => {
-    const { configs, missing } = derive();
-
-    expect(missing).toEqual(['packages/cli/tsconfig.build.json']);
-    expect(configs.map(([file]) => file)).toEqual([
-      'packages/core/tsconfig.build.json',
-      'packages/server/tsconfig.build.json',
-    ]);
-  });
-
-  it('enrols an exports-sugar package regardless of whether dist has been built yet', () => {
-    const fixture = { '/ok/p/package.json': { exports: { '.': './dist/i.mjs' } } };
-    const derive = (exists) =>
-      declarationBuildConfigs('/ok', ['/ok/p'], (f) => fixture[f] ?? null, exists);
-
-    for (const exists of [(f) => f in fixture, (f) => f in fixture || f === '/ok/p/dist/i.d.mts']) {
-      const { configs, missing } = derive(exists);
-      expect(missing).toEqual(['p/tsconfig.build.json']);
-      expect(configs).toEqual([]);
-    }
-  });
-
-  it('leaves a build config out of the corpus when its package publishes no declaration', () => {
-    const { configs, missing } = derive();
-
-    expect(missing).not.toContain('packages/app/tsconfig.build.json');
-    expect(configs.map(([file]) => file)).not.toContain('packages/app/tsconfig.build.json');
-  });
-
-  it('reads a build config that carries JSONC comments rather than reporting it as condition-less', () => {
-    const commented = {
-      '/ok/packages/core/package.json': publisher,
-      '/ok/packages/core/tsconfig.build.json': true,
-    };
-    const { configs, blind } = declarationBuildConfigs(
-      '/ok',
-      ['/ok/packages/core'],
-      (file) => commented[file] ?? null,
-      (file) => file in commented,
-      () => ({
-        ok: true,
-        value: JSON.parse(
-          stripJsonc(
-            '{\n  // reset for the published surface\n  "compilerOptions": { "customConditions": [] },\n}\n',
-          ),
-        ),
-      }),
-    );
-
-    expect(blind).toEqual([]);
-    expect(configs).toEqual([['packages/core/tsconfig.build.json', []]]);
-  });
-
-  it('reports an unparseable build config as a blind spot rather than as no conditions', () => {
-    const broken = {
-      '/ok/packages/core/package.json': publisher,
-      '/ok/packages/core/tsconfig.build.json': true,
-    };
-    const { configs, blind } = declarationBuildConfigs(
-      '/ok',
-      ['/ok/packages/core'],
-      (file) => broken[file] ?? null,
-      (file) => file in broken,
-      (file) => ({ ok: false, reason: `${file} is malformed rather than merely commented` }),
-    );
-
-    expect(configs).toEqual([]);
-    expect(blind).toEqual([
-      '/ok/packages/core/tsconfig.build.json is malformed rather than merely commented',
-    ]);
-  });
-
-  it('enrols every real workspace package that points a types entry at a dist declaration', () => {
-    const root = path.resolve(import.meta.dirname, '..');
-    const onDisk = memberDirs(
-      root,
-      fs.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'),
-      () => {},
-      () => {},
-    );
-    const { configs, missing } = declarationBuildConfigs(root, onDisk);
-
-    expect(missing).toEqual([]);
-    expect(configs.map(([file]) => file).sort()).toEqual([
-      'packages/cli/tsconfig.build.json',
-      'packages/core/tsconfig.build.json',
-      'packages/daemon/tsconfig.build.json',
-      'packages/local-brain/tsconfig.build.json',
-      'packages/server/tsconfig.build.json',
-      'packages/sqlite-storage/tsconfig.build.json',
-    ]);
-    expect(configs.every(([, conditions]) => Array.isArray(conditions))).toBe(true);
-  });
-});
-
-describe('publishesDeclarations', () => {
-  it('enrols a package that emits declarations into an output directory', () => {
-    expect(publishesDeclarations({ exports: { '.': { types: './dist/index.d.mts' } } })).toBe(true);
-    expect(publishesDeclarations({ exports: { '.': { types: './build/index.d.mts' } } })).toBe(
-      true,
-    );
-    expect(publishesDeclarations({ types: 'lib/index.d.cts' })).toBe(true);
-  });
-
-  it('reads the publishConfig overlay a workspace uses when dev-time exports point at source', () => {
-    expect(
-      publishesDeclarations({ publishConfig: { exports: { '.': { types: './dist/i.d.mts' } } } }),
-    ).toBe(true);
-  });
-
-  it('enrols a package-root declaration that nothing exempts, rather than reading its shape as proof', () => {
-    expect(publishesDeclarations({ name: '@x/y', types: 'index.d.ts' })).toBe(true);
-    expect(publishesDeclarations({ name: '@x/y', private: true })).toBe(false);
-  });
-
-  it('exempts only the packages named in the non-tsc list', () => {
-    expect(
-      publishesDeclarations({ name: '@inkeep/openknowledge-native-config', types: 'index.d.ts' }),
-    ).toBe(false);
-  });
-});
-
-describe('staleNonTscListing', () => {
-  it('says nothing about a package that is not on the list', () => {
-    expect(staleNonTscListing({ name: '@x/y', types: 'dist/index.d.mts' })).toBe(null);
-    expect(staleNonTscListing(null)).toBe(null);
-  });
-
-  it('stays quiet while the listed package really does emit its declaration outside tsc', () => {
-    expect(
-      staleNonTscListing({
-        name: '@inkeep/openknowledge-native-config',
-        types: 'index.d.ts',
-      }),
-    ).toBe(null);
-  });
-
-  it('refuses the exemption once the listed package publishes from an output directory', () => {
-    const stale = staleNonTscListing({
-      name: '@inkeep/openknowledge-native-config',
-      types: 'dist/index.d.mts',
-    });
-
-    expect(stale).toContain('dist/index.d.mts');
-    expect(stale).toContain('remove it from NON_TSC_DECLARATIONS');
-  });
-});
-
-describe('checkConditions reports a missing build config beside its siblings', () => {
-  it('emits one violation per missing config rather than pre-empting the batch', () => {
-    const violations = checkConditions({
-      baseConditions: [SOURCE_CONDITION],
-      declarationBuild: {
-        configs: [['packages/server/tsconfig.build.json', [SOURCE_CONDITION]]],
-        missing: ['packages/core/tsconfig.build.json'],
-      },
-    });
-
-    expect(violations).toHaveLength(2);
-    expect(violations[0]).toContain('packages/core/tsconfig.build.json does not exist');
-    expect(violations[1]).toContain(
-      'packages/server/tsconfig.build.json declares customConditions',
-    );
-  });
-
-  it('stays silent when every publisher carries a build config that resets the condition', () => {
-    expect(
-      checkConditions({
-        baseConditions: [SOURCE_CONDITION],
-        declarationBuild: { configs: [['packages/core/tsconfig.build.json', []]], missing: [] },
-      }),
-    ).toEqual([]);
-  });
-});
-
 describe('evaluate wires every probe into the verdict', () => {
   const healthy = {
     root: '/ok',
@@ -732,28 +468,17 @@ describe('evaluate wires every probe into the verdict', () => {
       },
     ],
     gated: [{ name: '@inkeep/openknowledge-core' }],
-    baseConditions: [SOURCE_CONDITION],
-    declarationBuild: { configs: [['packages/core/tsconfig.build.json', []]], missing: [] },
-    emitConfigs: [
-      [
-        'packages/core/tsdown.config.ts',
-        "export default defineConfig({ dts: { tsconfig: 'tsconfig.build.json' }, unbundle: true });",
-      ],
-    ],
     sourceSites: [
       { name: '@inkeep/openknowledge-core', private: true, total: 1, missing: [], present: ['.'] },
     ],
     tsconfigs: {
-      files: ['packages/core/tsconfig.build.json', 'packages/core/tsconfig.json', 'tsconfig.json'],
-      sites: [
-        ['packages/core/tsconfig.build.json', []],
-        ['tsconfig.json', [SOURCE_CONDITION]],
-      ],
+      files: ['packages/core/tsconfig.json', 'tsconfig.json'],
+      sites: [baseSite],
     },
   };
 
   it('counts the tsconfigs it walked in the OK line', () => {
-    expect(evaluate(healthy).out.join(' ')).toContain('of the 3 tsconfig files under the root');
+    expect(evaluate(healthy).out.join(' ')).toContain('of the 2 tsconfig files under the root');
   });
 
   const rangePinned = {
@@ -820,7 +545,6 @@ describe('evaluate wires every probe into the verdict', () => {
 
     expect(result.code).toBe(0);
     expect(result.out.join(' ')).toContain('check-typescript-resolution: OK at /ok');
-    expect(result.out.join(' ')).toContain('1 tsdown configs');
     expect(result.out.join(' ')).toContain('1 packages declare an `exports` field');
   });
 
@@ -828,18 +552,6 @@ describe('evaluate wires every probe into the verdict', () => {
     const result = evaluate({ ...healthy, rootSource: 'OK_RESOLUTION_ROOT' });
 
     expect(result.out.join(' ')).toContain('OK at /ok [from OK_RESOLUTION_ROOT]');
-  });
-
-  it('fails when a tsdown config emits declarations under the base tsconfig', () => {
-    const result = evaluate({
-      ...healthy,
-      emitConfigs: [
-        ['packages/core/tsdown.config.ts', 'export default defineConfig({ dts: true });'],
-      ],
-    });
-
-    expect(result.code).toBe(1);
-    expect(result.violations[0]).toContain('emits declarations with dts: true');
   });
 
   it('fails when a private package omits the source condition on a subpath', () => {
@@ -860,307 +572,14 @@ describe('evaluate wires every probe into the verdict', () => {
     expect(result.violations[0]).toContain('is private and 1 of its 1');
   });
 
-  it('fails when a publishing package carries no build config', () => {
-    const result = evaluate({
-      ...healthy,
-      declarationBuild: { configs: [], missing: ['packages/core/tsconfig.build.json'] },
-    });
-
-    expect(result.code).toBe(1);
-    expect(result.violations).toHaveLength(1);
-    expect(result.violations[0]).toContain('packages/core/tsconfig.build.json does not exist');
-  });
-
-  it('fails when a build config does not reset the source condition', () => {
-    const result = evaluate({
-      ...healthy,
-      declarationBuild: {
-        configs: [['packages/core/tsconfig.build.json', [SOURCE_CONDITION]]],
-        missing: [],
-      },
-    });
-
-    expect(result.code).toBe(1);
-    expect(result.violations[0]).toContain('declares customConditions');
-  });
-
   it('fails when the base tsconfig drops the source condition', () => {
-    const result = evaluate({ ...healthy, baseConditions: [] });
+    const result = evaluate({
+      ...healthy,
+      tsconfigs: { files: ['tsconfig.json'], sites: [['tsconfig.json', []]] },
+    });
 
     expect(result.code).toBe(1);
     expect(result.violations[0]).toContain('the base tsconfig declares customConditions');
-  });
-});
-
-describe('checkDeclarationEmit', () => {
-  const build = "dts: { tsconfig: 'tsconfig.build.json' },";
-
-  it('accepts an emit bound to the condition-clearing build config', () => {
-    expect(checkDeclarationEmit([['packages/core/tsdown.config.ts', build]])).toEqual([]);
-  });
-
-  it('accepts an entry that emits no declaration at all', () => {
-    expect(checkDeclarationEmit([['packages/cli/tsdown.config.ts', 'dts: false,']])).toEqual([]);
-  });
-
-  it('accepts a config that mixes a disabled entry with a bound one', () => {
-    expect(
-      checkDeclarationEmit([['packages/cli/tsdown.config.ts', `dts: false,\n${build}`]]),
-    ).toEqual([]);
-  });
-
-  it('rejects a bare dts: true, which emits under the base tsconfig', () => {
-    const [violation] = checkDeclarationEmit([['packages/core/tsdown.config.ts', 'dts: true,']]);
-
-    expect(violation).toContain('emits declarations with dts: true');
-    expect(violation).toContain('resolves siblings from ../<sibling>/src');
-  });
-
-  it('rejects an emit pointed at some other tsconfig', () => {
-    const [violation] = checkDeclarationEmit([
-      ['packages/core/tsdown.config.ts', "dts: { tsconfig: 'tsconfig.json' },"],
-    ]);
-
-    expect(violation).toContain('emits declarations with dts:');
-  });
-
-  it('refuses a config that binds no dts option rather than passing it', () => {
-    const [violation] = checkDeclarationEmit([
-      ['packages/core/tsdown.config.ts', 'format: "esm",'],
-    ]);
-
-    expect(violation).toContain('binds no dts option');
-  });
-
-  it('refuses an unreadable config rather than reporting a pass on it', () => {
-    const [violation] = checkDeclarationEmit([['packages/core/tsdown.config.ts', null]]);
-
-    expect(violation).toContain('could not be read');
-    expect(violation).toContain('Refusing to report a pass');
-  });
-
-  it('refuses a config the package needs but does not have', () => {
-    const [violation] = checkDeclarationEmit([['packages/core/tsdown.config.ts', CONFIG_ABSENT]]);
-
-    expect(violation).toContain('packages/core/tsdown.config.ts does not exist');
-    expect(violation).toContain('Refusing to report a pass');
-  });
-
-  it('reads a binding whose object nests another object as one binding', () => {
-    expect(
-      checkDeclarationEmit([
-        [
-          'packages/core/tsdown.config.ts',
-          "dts: { tsconfig: 'tsconfig.build.json', compilerOptions: { declarationMap: true } },",
-        ],
-      ]),
-    ).toEqual([]);
-  });
-
-  it('accepts the relative spelling of the build config path', () => {
-    expect(
-      checkDeclarationEmit([
-        ['packages/core/tsdown.config.ts', "dts: { tsconfig: './tsconfig.build.json' },"],
-      ]),
-    ).toEqual([]);
-  });
-
-  it('accepts the build config path written as a template literal', () => {
-    expect(
-      checkDeclarationEmit([
-        ['packages/core/tsdown.config.ts', 'dts: { tsconfig: `tsconfig.build.json` },'],
-      ]),
-    ).toEqual([]);
-  });
-
-  it('ignores a dts binding that only appears inside a comment', () => {
-    const [violation] = checkDeclarationEmit([
-      ['packages/core/tsdown.config.ts', '// dts: true,\nformat: "esm",'],
-    ]);
-
-    expect(violation).toContain('binds no dts option');
-  });
-});
-
-describe('dtsBindings', () => {
-  it('walks to the matching brace instead of stopping at the first nested one', () => {
-    expect(
-      dtsBindings("dts: { tsconfig: 'tsconfig.build.json', compilerOptions: { a: 1 } },"),
-    ).toEqual(["{ tsconfig: 'tsconfig.build.json', compilerOptions: { a: 1 } }"]);
-  });
-
-  it('reads the literal spellings and reports both entries of a two-entry config', () => {
-    expect(dtsBindings('dts: false, x: 1, dts: true')).toEqual(['false', 'true']);
-  });
-
-  it('does not read a brace inside a string as the end of the binding', () => {
-    expect(dtsBindings("dts: { banner: '}' }")).toEqual(["{ banner: '}' }"]);
-  });
-});
-
-describe('checkDeclarationEmit reads an array config one entry at a time', () => {
-  const REAL_CONFIGS = [
-    ['packages/core/tsdown.config.ts', realConfig('core')],
-    ['packages/server/tsdown.config.ts', realConfig('server')],
-    ['packages/cli/tsdown.config.ts', realConfig('cli')],
-  ];
-
-  it('accepts every tsdown config the workspace actually ships', () => {
-    expect(checkDeclarationEmit(REAL_CONFIGS)).toEqual([]);
-  });
-
-  for (const [pkg, dropped] of [
-    ['core', /dts: \{ tsconfig: 'tsconfig\.build\.json', emitDtsOnly: true \},/],
-    ['cli', /dts: \{ tsconfig: 'tsconfig\.build\.json' \},/],
-  ]) {
-    it(`reds when ${pkg}'s second entry loses its dts binding while the first still binds false`, () => {
-      const file = `packages/${pkg}/tsdown.config.ts`;
-      const mutated = withoutLinesMatching(realConfig(pkg), dropped);
-
-      expect(mutated).not.toEqual(realConfig(pkg));
-      const [violation] = checkDeclarationEmit([[file, mutated]]);
-      expect(violation).toContain(`${file} entry [1] binds no dts option`);
-    });
-  }
-
-  it('names the offending entry rather than the whole file', () => {
-    const [violation] = checkDeclarationEmit([
-      [
-        'packages/core/tsdown.config.ts',
-        'export default defineConfig([{ dts: false }, { dts: true }]);',
-      ],
-    ]);
-
-    expect(violation).toContain('entry [1] emits declarations with dts: true');
-  });
-
-  it('reads a lone object config as the single entry it is', () => {
-    const [violation] = checkDeclarationEmit([
-      ['packages/server/tsdown.config.ts', 'export default defineConfig({ format: "esm" });'],
-    ]);
-
-    expect(violation).toContain('packages/server/tsdown.config.ts binds no dts option');
-    expect(violation).not.toContain('entry [');
-  });
-
-  it('keeps splitting entries across a template literal that nests another one', () => {
-    const open = '${';
-    const source = [
-      'export default defineConfig([',
-      `  { entry: { a: 'src/a.ts' }, dts: false, banner: \`${open}xs.map((v) => \`}${open}v}\`).join('')}\` },`,
-      "  { entry: { b: 'src/b.ts' }, format: 'esm' },",
-      ']);',
-    ].join('\n');
-
-    expect(source).toContain(`banner: \`${open}xs.map((v) => \`}${open}v}\`).join('')}\``);
-    const violations = checkDeclarationEmit([['packages/core/tsdown.config.ts', source]]);
-
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain('entry [1] binds no dts option');
-  });
-
-  it('does not read a commented-out binding as a live one', () => {
-    const [violation] = checkDeclarationEmit([
-      [
-        'packages/core/tsdown.config.ts',
-        "export default defineConfig([{ dts: false }, {\n  // dts: { tsconfig: 'tsconfig.build.json' },\n  format: 'esm',\n}]);",
-      ],
-    ]);
-
-    expect(violation).toContain('entry [1] binds no dts option');
-  });
-
-  it('reports the declaration binding of each shipped build entry', () => {
-    expect(
-      declarationEmitEntries(REAL_CONFIGS).map(({ file, label, dts }) => ({ file, label, dts })),
-    ).toEqual([
-      {
-        file: 'packages/core/tsdown.config.ts',
-        label: '[0]',
-        dts: 'false',
-      },
-      {
-        file: 'packages/core/tsdown.config.ts',
-        label: '[1]',
-        dts: "{ tsconfig: 'tsconfig.build.json', emitDtsOnly: true }",
-      },
-      {
-        file: 'packages/server/tsdown.config.ts',
-        label: null,
-        dts: "{ tsconfig: 'tsconfig.build.json' }",
-      },
-      {
-        file: 'packages/cli/tsdown.config.ts',
-        label: '[0]',
-        dts: 'false',
-      },
-      {
-        file: 'packages/cli/tsdown.config.ts',
-        label: '[1]',
-        dts: "{ tsconfig: 'tsconfig.build.json' }",
-      },
-      {
-        file: 'packages/cli/tsdown.config.ts',
-        label: '[2]',
-        dts: 'false',
-      },
-    ]);
-  });
-});
-
-describe('declarationEmitConfigs', () => {
-  const publisher = {
-    exports: { '.': { types: './dist/index.d.mts' } },
-    devDependencies: { tsdown: '^0.22.14' },
-  };
-  const fixture = {
-    '/ok/packages/core/package.json': publisher,
-    '/ok/packages/cli/package.json': publisher,
-    '/ok/packages/plugin/package.json': {
-      exports: { '.': { types: './dist/index.d.mts' } },
-    },
-    '/ok/packages/app/package.json': { name: '@inkeep/openknowledge-app', private: true },
-    '/ok/packages/core/tsdown.config.ts': 'dts: false,',
-  };
-  const dirs = ['/ok/packages/app', '/ok/packages/cli', '/ok/packages/core', '/ok/packages/plugin'];
-  const derive = () =>
-    declarationEmitConfigs(
-      '/ok',
-      dirs,
-      (file) => fixture[file] ?? null,
-      (file) => fixture[file] ?? null,
-      (file) => file in fixture,
-    );
-
-  it('records a tsdown builder whose config is absent rather than dropping it from the corpus', () => {
-    expect(derive()).toEqual([
-      ['packages/cli/tsdown.config.ts', CONFIG_ABSENT],
-      ['packages/core/tsdown.config.ts', 'dts: false,'],
-    ]);
-  });
-
-  it('leaves out a publisher that does not build with tsdown at all', () => {
-    expect(derive().map(([file]) => file)).not.toContain('packages/plugin/tsdown.config.ts');
-  });
-
-  it('enrols every real tsdown builder in the workspace', () => {
-    const onDisk = memberDirs(
-      OK_ROOT,
-      fs.readFileSync(path.join(OK_ROOT, 'pnpm-workspace.yaml'), 'utf8'),
-      () => {},
-      () => {},
-    );
-    const entries = declarationEmitConfigs(OK_ROOT, onDisk);
-
-    expect(entries.map(([file]) => file).sort()).toEqual([
-      'packages/cli/tsdown.config.ts',
-      'packages/core/tsdown.config.ts',
-      'packages/daemon/tsdown.config.ts',
-      'packages/local-brain/tsdown.config.ts',
-      'packages/server/tsdown.config.ts',
-      'packages/sqlite-storage/tsdown.config.ts',
-    ]);
-    expect(entries.every(([, source]) => typeof source === 'string')).toBe(true);
   });
 });
 
@@ -1228,49 +647,42 @@ describe('main() refuses rather than passing', () => {
     ]);
   });
 
-  it('refuses when no enumerated package publishes an emitted declaration', () => {
-    refusalCase(
-      {
-        'pnpm-workspace.yaml': WORKSPACE,
-        'packages/a/package.json': { name: 'a', private: true, devDependencies: GATED },
-        'tsconfig.json': BASE_TSCONFIG,
-      },
-      ['no workspace package publishes an emitted declaration'],
-    );
-  });
-
-  it('refuses when a declaration publisher builds without a tsdown config to inspect', () => {
+  it('refuses when no enumerated package has any export subpaths', () => {
     refusalCase(
       {
         'pnpm-workspace.yaml': WORKSPACE,
         'packages/a/package.json': {
           name: 'a',
           private: true,
+          exports: {},
           devDependencies: GATED,
-          exports: { '.': { '@inkeep/source': './src/index.ts', types: './dist/index.d.mts' } },
         },
-        'packages/a/tsconfig.build.json': { compilerOptions: { customConditions: [] } },
         'tsconfig.json': BASE_TSCONFIG,
       },
-      ['none of the packages that publish an emitted declaration has a tsdown.config.ts'],
+      ['no workspace package declares an `exports` subpath'],
     );
+  });
+
+  const PRIVATE_PACKAGE = {
+    name: 'a',
+    private: true,
+    devDependencies: GATED,
+    exports: { '.': { '@inkeep/source': './src/index.ts', default: './dist/index.mjs' } },
+  };
+  const evaluatedTree = (extra) => ({
+    'pnpm-workspace.yaml': WORKSPACE,
+    'tsconfig.json': BASE_TSCONFIG,
+    'packages/a/package.json': PRIVATE_PACKAGE,
+    ...extra,
   });
 
   it('reads a base tsconfig that carries comments rather than calling it condition-less', () => {
     const result = refusalCase(
-      {
-        'pnpm-workspace.yaml': WORKSPACE,
-        'packages/a/package.json': {
-          name: 'a',
-          private: true,
-          devDependencies: GATED,
-          exports: { '.': { '@inkeep/source': './src/index.ts', types: './dist/index.d.mts' } },
-        },
-        'packages/a/tsconfig.build.json': { compilerOptions: { customConditions: [] } },
+      evaluatedTree({
         'tsconfig.json':
           '{\n  // the source condition every leaf typecheck resolves through\n  "compilerOptions": { "customConditions": ["@inkeep/source"] },\n}\n',
-      },
-      ['none of the packages that publish an emitted declaration has a tsdown.config.ts'],
+      }),
+      ['root `tsc` bin'],
     );
 
     expect(result.stderr).not.toContain('the base tsconfig declares customConditions');
@@ -1290,36 +702,18 @@ describe('main() refuses rather than passing', () => {
     expect(result.stderr).not.toContain('declares customConditions');
   });
 
-  const EMITTING_PACKAGE = {
-    name: 'a',
-    private: true,
-    devDependencies: { ...GATED, tsdown: '^0.15.6' },
-    exports: { '.': { '@inkeep/source': './src/index.ts', types: './dist/index.d.mts' } },
-  };
-  const evaluatedTree = (extra) => ({
-    'pnpm-workspace.yaml': WORKSPACE,
-    'tsconfig.json': BASE_TSCONFIG,
-    'packages/a/package.json': EMITTING_PACKAGE,
-    'packages/a/tsconfig.build.json': { compilerOptions: { customConditions: [] } },
-    'packages/a/tsdown.config.ts':
-      "export default defineConfig({ dts: { tsconfig: 'tsconfig.build.json' } });\n",
-    ...extra,
-  });
-
   it('fails on a leaf tsconfig that switches its own program onto dist resolution', () => {
-    const result = refusalCase(
+    refusalCase(
       evaluatedTree({ 'packages/a/tsconfig.json': { compilerOptions: { customConditions: [] } } }),
       ['packages/a/tsconfig.json declares customConditions []', 'REPLACES the base array'],
     );
-
-    expect(result.stderr).not.toContain('packages/a/tsconfig.build.json declares');
   });
 
   it('flags a published package that carries the source condition on one arm of a nested group', () => {
     const result = refusalCase(
       evaluatedTree({
         'packages/a/package.json': {
-          ...EMITTING_PACKAGE,
+          ...PRIVATE_PACKAGE,
           private: false,
           exports: {
             '.': {
@@ -1338,7 +732,7 @@ describe('main() refuses rather than passing', () => {
   it('says nothing about a leaf tsconfig that leaves the base resolution alone', () => {
     const result = refusalCase(
       evaluatedTree({ 'packages/a/tsconfig.json': { extends: '../../tsconfig.json' } }),
-      ['the declaration and compiler contract this workspace declares does not hold'],
+      ['root `tsc` bin'],
     );
 
     expect(result.stderr).not.toContain('packages/a/tsconfig.json declares customConditions');
@@ -1534,88 +928,32 @@ describe('checkSourceCondition', () => {
 });
 
 describe('checkTsconfigConditions', () => {
-  const canonical = [
-    ['packages/cli/tsconfig.check.json', []],
-    ['packages/core/tsconfig.build.json', []],
-    ['tsconfig.json', [SOURCE_CONDITION]],
-  ];
-
-  it('accepts the base condition beside the build and check configs that reset it', () => {
-    expect(checkTsconfigConditions(canonical)).toEqual([]);
+  it('rejects a missing base condition even when no config declares the key', () => {
+    const [violation] = checkTsconfigConditions([]);
+    expect(violation).toContain('the base tsconfig declares customConditions');
+    expect(violation).toContain(SOURCE_CONDITION);
   });
 
-  it('names the leaf config that moves its program onto dist, and the value it carries', () => {
-    const [violation] = checkTsconfigConditions([...canonical, ['packages/app/tsconfig.json', []]]);
-
-    expect(violation).toContain('packages/app/tsconfig.json declares customConditions []');
+  it.each([
+    'packages/app/tsconfig.json',
+    'packages/core/tsconfig.build.json',
+    'packages/cli/tsconfig.check.json',
+    'packages/app/e2e/tsconfig.json',
+  ])('rejects a source condition reset in %s', (file) => {
+    const [violation] = checkTsconfigConditions([baseSite, [file, []]]);
+    expect(violation).toContain(`${file} declares customConditions []`);
     expect(violation).toContain('REPLACES the base array');
   });
 
   it('rejects a leaf that claims the source condition only the base may declare', () => {
-    const [violation] = checkTsconfigConditions([['docs/tsconfig.json', [SOURCE_CONDITION]]]);
+    const [violation] = checkTsconfigConditions([
+      baseSite,
+      ['docs/tsconfig.json', [SOURCE_CONDITION]],
+    ]);
 
     expect(violation).toContain(
       `docs/tsconfig.json declares customConditions ["${SOURCE_CONDITION}"]`,
     );
-  });
-
-  it('rejects a reset-named config outside a canonical package location, even when it resets', () => {
-    const violations = checkTsconfigConditions([
-      ...canonical,
-      ['tsconfig.build.json', []],
-      ['packages/a/nested/deep/tsconfig.check.json', []],
-    ]);
-
-    expect(violations).toHaveLength(2);
-    expect(violations[0]).toContain('tsconfig.build.json declares customConditions []');
-    expect(violations[0]).toContain('outside the canonical locations');
-    expect(violations[0]).toContain(
-      '(packages/<package> or packages/md-conformance/md-audit or docs)',
-    );
-    expect(violations[1]).toContain('packages/a/nested/deep/tsconfig.check.json');
-    expect(violations[1]).toContain('outside the canonical locations');
-  });
-
-  it('leaves a non-reset leaf outside a canonical location to the leaf message', () => {
-    const violations = checkTsconfigConditions([
-      ...canonical,
-      ['packages/app/e2e/tsconfig.json', []],
-    ]);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]).toContain('REPLACES the base array');
-    expect(violations[0]).not.toContain('outside the canonical locations');
-  });
-
-  it('accepts the reset at every canonical location the guard recognises', () => {
-    expect(
-      checkTsconfigConditions([
-        ...canonical,
-        ['packages/md-conformance/md-audit/tsconfig.build.json', []],
-        ['docs/tsconfig.check.json', []],
-      ]),
-    ).toEqual([]);
-  });
-
-  it('rejects a build or check config carrying anything other than a reset', () => {
-    const violations = checkTsconfigConditions([
-      ['packages/cli/tsconfig.check.json', [SOURCE_CONDITION]],
-      ['packages/core/tsconfig.build.json', null],
-    ]);
-
-    expect(violations).toHaveLength(2);
-    expect(violations[0]).toContain('A tsconfig.check.json exists to reset');
-    expect(violations[1]).toContain(
-      'packages/core/tsconfig.build.json declares customConditions null, not []',
-    );
-  });
-
-  it('leaves a build config already asserted by the declaration check to that check', () => {
-    expect(
-      checkTsconfigConditions(
-        [['packages/core/tsconfig.build.json', [SOURCE_CONDITION]]],
-        ['packages/core/tsconfig.build.json'],
-      ),
-    ).toEqual([]);
   });
 });
 
@@ -1627,7 +965,7 @@ describe('tsconfigFiles', () => {
         'tsconfig.md': 'not a config at all',
         'packages/a/package.json': {},
         'packages/a/tsconfig.json': {},
-        'packages/a/tsconfig.build.json': {},
+        'packages/a/tsconfig.tests.json': {},
         'packages/a/nested/deep/tsconfig.check.json': {},
         'packages/a/node_modules/dep/tsconfig.json': {},
         '.turbo/tsconfig.json': {},
@@ -1635,8 +973,8 @@ describe('tsconfigFiles', () => {
       (dir) => {
         expect(tsconfigFiles(dir).files).toEqual([
           'packages/a/nested/deep/tsconfig.check.json',
-          'packages/a/tsconfig.build.json',
           'packages/a/tsconfig.json',
+          'packages/a/tsconfig.tests.json',
           'tsconfig.json',
         ]);
       },
@@ -1660,10 +998,10 @@ describe('tsconfigFiles', () => {
     const files = Object.fromEntries(
       [
         'tsconfig.json',
-        'packages/a/tsconfig.build.json',
+        'packages/a/tsconfig.tests.json',
         'packages/a/dist/tsconfig.json',
         'packages/a/deep/tmp/tsconfig.json',
-        'packages/a/playwright-report-linux/tsconfig.build.json',
+        'packages/a/playwright-report-linux/tsconfig.tests.json',
         'packages/a/desktop-smoke-test-results-win/tsconfig.json',
         'packages/desktop/out/tsconfig.json',
         'packages/desktop/build/parcel-watcher-staging/tsconfig.json',
@@ -1677,7 +1015,7 @@ describe('tsconfigFiles', () => {
       expect(tsconfigFiles(dir, fs.readdirSync, rules).files).toEqual([
         'packages/a/coverage/tsconfig.json',
         'packages/a/rooted-only/tsconfig.json',
-        'packages/a/tsconfig.build.json',
+        'packages/a/tsconfig.tests.json',
         'packages/app/out/tsconfig.json',
         'tsconfig.json',
       ]);
@@ -1702,7 +1040,7 @@ describe('tsconfigFiles', () => {
       {
         '.gitignore': 'generated/\nreport-*/\npackages/b/out/\n',
         'tsconfig.json': {},
-        'packages/a/tsconfig.build.json': {},
+        'packages/a/tsconfig.tests.json': {},
         'packages/a/generated/tsconfig.json': {},
         'packages/a/report-ci/tsconfig.json': {},
         'packages/b/out/tsconfig.json': {},
@@ -1711,7 +1049,7 @@ describe('tsconfigFiles', () => {
       (dir) => {
         expect(tsconfigFiles(dir).files).toEqual([
           'packages/a/out/tsconfig.json',
-          'packages/a/tsconfig.build.json',
+          'packages/a/tsconfig.tests.json',
           'tsconfig.json',
         ]);
       },
@@ -1769,7 +1107,7 @@ describe('tsconfigConditions', () => {
       {
         'tsconfig.json': { compilerOptions: { customConditions: [SOURCE_CONDITION] } },
         'packages/a/tsconfig.json': { compilerOptions: { customConditions: [] } },
-        'packages/b/tsconfig.build.json': { compilerOptions: { customConditions: null } },
+        'packages/b/tsconfig.tests.json': { compilerOptions: { customConditions: null } },
         'packages/c/tsconfig.json': { compilerOptions: { strict: true } },
         'packages/d/tsconfig.json': { extends: '../../tsconfig.json' },
       },
@@ -1778,7 +1116,7 @@ describe('tsconfigConditions', () => {
           blind: [],
           sites: [
             ['packages/a/tsconfig.json', []],
-            ['packages/b/tsconfig.build.json', null],
+            ['packages/b/tsconfig.tests.json', null],
             ['tsconfig.json', [SOURCE_CONDITION]],
           ],
         });
@@ -1812,23 +1150,13 @@ describe('tsconfigConditions', () => {
 });
 
 describe('the tsconfigs on disk', () => {
-  it('declares customConditions only in the base config and in configs that reset it', () => {
+  it('declares customConditions only in the base config', () => {
     const listed = tsconfigFiles(OK_ROOT);
     const declared = tsconfigConditions(OK_ROOT, listed.files);
 
     expect(listed.blind).toEqual([]);
     expect(declared.blind).toEqual([]);
-    expect(declared.sites).toEqual([
-      ['packages/cli/tsconfig.build.json', []],
-      ['packages/cli/tsconfig.check.json', []],
-      ['packages/core/tsconfig.build.json', []],
-      ['packages/core/tsconfig.check.json', []],
-      ['packages/daemon/tsconfig.build.json', []],
-      ['packages/local-brain/tsconfig.build.json', []],
-      ['packages/server/tsconfig.build.json', []],
-      ['packages/sqlite-storage/tsconfig.build.json', []],
-      ['tsconfig.json', [SOURCE_CONDITION]],
-    ]);
+    expect(declared.sites).toEqual([baseSite]);
     expect(checkTsconfigConditions(declared.sites)).toEqual([]);
   });
 });

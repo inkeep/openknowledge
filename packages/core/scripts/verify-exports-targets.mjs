@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-export const REQUIRED_CONDITIONS = ['types', 'default'];
-
 const ASSET_CONDITIONS = ['@inkeep/source', 'default'];
 
 const ASSET_EXTENSION = /\.(css|woff)$/;
@@ -91,11 +89,8 @@ export function validateExportsTargets(exportsMap, fileExists, readTarget) {
       errors.push(...assetSubpathErrors(subpath, node));
       continue;
     }
-    const conditions = conditionKeys(node);
-    for (const required of REQUIRED_CONDITIONS) {
-      if (!conditions.includes(required)) {
-        errors.push(`exports["${subpath}"] declares no "${required}" condition`);
-      }
+    if (!conditionKeys(node).includes('default')) {
+      errors.push(`exports["${subpath}"] declares no "default" condition`);
     }
   }
 

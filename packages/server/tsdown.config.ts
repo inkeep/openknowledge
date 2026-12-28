@@ -1,17 +1,4 @@
-import type { UserConfig } from 'tsdown';
 import { defineConfig } from 'tsdown';
-
-const externalizePinoInDts: NonNullable<UserConfig['plugins']> = [
-  {
-    name: 'externalize-pino-in-dts',
-    resolveId(id, importer) {
-      if ((id === 'pino' || id.startsWith('pino/')) && importer && /\.d\.[cm]?ts$/.test(importer)) {
-        return { id, external: true };
-      }
-      return null;
-    },
-  },
-];
 
 export default defineConfig({
   // `parse-worker` must stay its own entry: parse-pool.ts spawns it as a
@@ -90,9 +77,9 @@ export default defineConfig({
   },
   unbundle: false,
   format: 'esm',
-  dts: { tsconfig: 'tsconfig.build.json' },
+  dts: false,
+  sourcemap: true,
   clean: true,
-  plugins: externalizePinoInDts,
   deps: {
     neverBundle: ['@parcel/watcher'],
     // The packaged Electron app installs the server into node_modules and

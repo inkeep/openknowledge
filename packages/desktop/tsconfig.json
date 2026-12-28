@@ -6,7 +6,8 @@
     "lib": ["ES2024", "DOM"],
     "types": ["node"],
     "module": "ESNext",
-    "allowJs": true
+    "allowJs": true,
+    "paths": { "@inkeep/openknowledge": ["../cli/src/index.ts"] }
   },
   "include": ["src", "tests", "scripts/**/*.ts", "*.ts"],
   "exclude": ["node_modules", "out", "dist-desktop"]

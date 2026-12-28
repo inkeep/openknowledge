@@ -77,10 +77,8 @@ const alwaysBundlePureJsDeps = [
 const sharedPlugins: NonNullable<UserConfig['plugins']> = [
   {
     name: 'native-config-static-shim',
-    resolveId(id, importer) {
-      if (id !== '@inkeep/openknowledge-native-config') return null;
-      if (importer && /\.d\.[cm]?ts$/.test(importer)) return { id, external: true };
-      return nativeConfigStaticShim;
+    resolveId(id) {
+      return id === '@inkeep/openknowledge-native-config' ? nativeConfigStaticShim : null;
     },
   },
   {
@@ -89,40 +87,9 @@ const sharedPlugins: NonNullable<UserConfig['plugins']> = [
       return id === 'jsonc-parser' ? jsoncParserEsmEntry : null;
     },
   },
-  {
-    name: 'exclude-unused-editor-types',
-    resolveId(id, importer) {
-      if (id.startsWith('@tiptap/') && importer && /\.d\.[cm]?ts$/.test(importer)) {
-        return { id, external: true, moduleSideEffects: false };
-      }
-      return null;
-    },
-  },
-  {
-    // pino stays value-bundled (see `alwaysBundlePureJsDeps` — the packaged
-    // DMG cannot resolve it as a bare specifier). Its VALUE inlines fine, but
-    // its TYPES cannot be inlined into cli's .d.mts: pino ships `export = pino`
-    // with the public API surfacing `pino.Logger` / `pino.LoggerOptions`, and
-    // rolldown-plugin-dts's declaration bundler fails to extract those
-    // namespace members from pino's .d.ts under pnpm's isolated node_modules
-    // (aborts with MISSING_EXPORT). Externalize pino ONLY in the declaration
-    // pass (importer is a generated `.d.ts`), leaving `import('pino')`
-    // references that consumers resolve from their own pino dependency
-    // (e.g. the desktop app declares pino).
-    name: 'externalize-pino-in-dts',
-    resolveId(id, importer) {
-      if ((id === 'pino' || id.startsWith('pino/')) && importer && /\.d\.[cm]?ts$/.test(importer)) {
-        return { id, external: true };
-      }
-      return null;
-    },
-  },
 ];
 
 const sharedInputOptions: NonNullable<UserConfig['inputOptions']> = (options) => {
-  // Filter a known false-positive warning. The branch below documents WHY the
-  // warning is suppressed — re-evaluate when bumping rolldown / tsdown /
-  // rolldown-plugin-dts. Anything not matched falls through to default.
   options.onLog = (level, log, defaultHandler) => {
     // `@protobufjs/inquire` uses `eval("quire".replace(/^/,"re"))(name)`
     // as a deliberate require-detection workaround for bundlers. The
@@ -200,7 +167,8 @@ export default defineConfig([
     entry: { index: 'src/index.ts' },
     unbundle: false,
     format: 'esm',
-    dts: { tsconfig: 'tsconfig.build.json' },
+    dts: false,
+    sourcemap: true,
     clean: false,
     minify: true,
     plugins: [...sharedPlugins, libraryBundleGuard(nativeAddonNeverBundle)],

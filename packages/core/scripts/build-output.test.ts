@@ -43,11 +43,10 @@ if (existsSync('../../compile-fails')) {
   process.exit(1);
 }
 const source = readFileSync('src/index.ts', 'utf8');
-mkdirSync('dist/types', { recursive: true });
+mkdirSync('dist/assets', { recursive: true });
 writeFileSync('dist/index.mjs', "import { chunk } from './chunk.mjs';\\nexport const source = " + JSON.stringify(source) + ';\\nexport { chunk };\\n');
 writeFileSync('dist/chunk.mjs', 'export const chunk = ' + JSON.stringify('x'.repeat(2048)) + ';\\n');
-writeFileSync('dist/index.d.mts', 'export declare const source: string;\\nexport declare const chunk: string;\\n');
-writeFileSync('dist/types/index.d.mts', 'export {};\\n');
+writeFileSync('dist/assets/index.json', '{}\\n');
 `;
 
 const FIXTURE_READER = `import { createHash } from 'node:crypto';
@@ -121,7 +120,7 @@ function createWorkspace(): string {
     name: CORE,
     private: true,
     type: 'module',
-    exports: { '.': { types: './dist/index.d.mts', default: './dist/index.mjs' } },
+    exports: { '.': { '@inkeep/source': './src/index.ts', default: './dist/index.mjs' } },
     scripts: { build: CORE_MANIFEST.scripts.build },
   });
   mkdirSync(join(core, 'scripts'), { recursive: true });

@@ -254,9 +254,6 @@
     "types": {
       "dependsOn": ["^types"]
     },
-    "@inkeep/openknowledge#types": {
-      "dependsOn": ["^types", "build"]
-    },
     "@inkeep/openknowledge-native-config#types": {
       "dependsOn": ["^types"],
       "inputs": ["index.d.ts"]
@@ -304,19 +301,6 @@
         "scripts/fix-expression-indexes.mjs",
         "$TURBO_ROOT$/biome.jsonc"
       ]
-    },
-    "@inkeep/openknowledge#check:dts": {
-      "dependsOn": ["build"],
-      "inputs": [
-        "tsconfig.check.json",
-        "scripts/check-published-dts.mjs",
-        "$TURBO_ROOT$/scripts/read-jsonc.mjs"
-      ]
-    },
-    "@inkeep/openknowledge-core#check:dts": {
-      "command": ["pnpm", "run", "check:dts:prepared"],
-      "dependsOn": ["build"],
-      "inputs": ["tsconfig.json", "tsconfig.check.json", "tests/contract/subpath-types/consumer.ts"]
     },
     "@inkeep/openknowledge-docs#build": {
       "dependsOn": ["^build", "typecheck"],

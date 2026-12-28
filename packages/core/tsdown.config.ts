@@ -255,20 +255,11 @@ const entry = {
   'utils-youtube-embed': 'src/utils/youtube-embed.ts',
 };
 
-export default defineConfig([
-  {
-    entry,
-    unbundle: false,
-    format: 'esm',
-    dts: false,
-    copy: ['src/package.json'],
-    clean: true,
-  },
-  {
-    entry,
-    unbundle: true,
-    format: 'esm',
-    dts: { tsconfig: 'tsconfig.build.json', emitDtsOnly: true },
-    clean: false,
-  },
-]);
+export default defineConfig({
+  entry,
+  unbundle: false,
+  format: 'esm',
+  dts: false,
+  copy: ['src/package.json'],
+  clean: true,
+});

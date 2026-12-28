@@ -21,7 +21,6 @@
   },
   "exports": {
     ".": {
-      "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     }
   },
@@ -60,11 +59,10 @@
     "test:released-cli": "vitest run --config vitest.released-cli.config.ts",
     "prepare:released-cli": "node --import tsx tests/released-cli/prepare-released-cli.ts",
     "typecheck": "tsrs --noEmit",
-    "check:dts": "node scripts/check-published-dts.mjs",
     "local-tool-contract:check": "node --import tsx --conditions=development scripts/local-tool-contract.ts --check",
     "local-tool-contract:write": "node --import tsx --conditions=development scripts/local-tool-contract.ts",
     "verify:package": "node scripts/verify-package-surface.mjs",
-    "prepublishOnly": "bash ../../scripts/check-notices-clean.sh && pnpm run build && pnpm run check:dts && pnpm run verify:package"
+    "prepublishOnly": "bash ../../scripts/check-notices-clean.sh && pnpm run build && pnpm run verify:package"
   },
   "dependencies": {
     "@napi-rs/keyring": "2.1.2",

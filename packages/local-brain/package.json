@@ -11,25 +11,21 @@
     ".": {
       "@inkeep/source": "./src/index.ts",
       "development": "./src/index.ts",
-      "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
     },
     "./brain-file-admission": {
       "@inkeep/source": "./src/brain-file-admission.ts",
       "development": "./src/brain-file-admission.ts",
-      "types": "./dist/brain-file-admission.d.mts",
       "default": "./dist/brain-file-admission.mjs"
     },
     "./brain-summary": {
       "@inkeep/source": "./src/brain-summary.ts",
       "development": "./src/brain-summary.ts",
-      "types": "./dist/brain-summary.d.mts",
       "default": "./dist/brain-summary.mjs"
     },
     "./imported-folder-check-worker": {
       "@inkeep/source": "./src/imported-folder-check-worker.ts",
       "development": "./src/imported-folder-check-worker.ts",
-      "types": "./dist/imported-folder-check-worker.d.mts",
       "default": "./dist/imported-folder-check-worker.mjs"
     }
   },
