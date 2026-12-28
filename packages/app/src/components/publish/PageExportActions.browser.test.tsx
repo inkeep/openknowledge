@@ -446,6 +446,9 @@ South fence.
 > [!tip]- Reading the scale
 > Round up.
 
+> [!warning]-
+> Rinse before use.
+
 <Tabs>
 <Tab label="Ridge">
 
@@ -467,7 +470,9 @@ Steady rain.
   await userEvent.click(await within(editor).findByRole('tab', { name: 'Valley' }));
   const before = editor.innerText;
   expect(before).toContain('Lowest rainfall.');
-  expect(before).not.toMatch(/Moved the gauge|North fence|Round up|Highest rainfall|Steady rain/);
+  expect(before).not.toMatch(
+    /Moved the gauge|North fence|Round up|Rinse before|Highest rainfall|Steady rain/,
+  );
   const printed = catchPrints();
   await printPageContent(editor, 'Survey', () => null);
   const paper = printed[0].contentDocument?.body;
@@ -476,6 +481,7 @@ Steady rain.
   expect.soft(paper.innerText).toContain('North fence.');
   expect.soft(paper.innerText).toContain('South fence.');
   expect.soft(paper.innerText).toContain('Round up.');
+  expect.soft(paper.innerText.replace(/\s+/g, ' ')).toContain('Warning Rinse before use.');
   expect
     .soft(paper.innerText.replace(/\s+/g, ' '))
     .toContain('Ridge Highest rainfall. Valley Lowest rainfall. Coast Steady rain.');

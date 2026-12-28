@@ -6360,9 +6360,6 @@ msgstr "Wyłączono szczegółową diagnostykę i usunięto zarejestrowane dane"
 msgid "Detailed diagnostics turned on"
 msgstr "Włączono szczegółową diagnostykę"
 
-msgid "Details"
-msgstr "Szczegóły"
-
 msgid "Details: {detail}"
 msgstr "Szczegóły: {detail}"
 
@@ -6566,9 +6563,6 @@ msgstr "Gotowe. Możesz wrócić do czatu."
 
 msgid "Double-click or press Enter to edit"
 msgstr "Kliknij dwukrotnie lub naciśnij Enter, aby edytować"
-
-msgid "Double-click to add title"
-msgstr "Kliknij dwukrotnie, aby dodać tytuł"
 
 msgid "Download"
 msgstr "Pobierz"

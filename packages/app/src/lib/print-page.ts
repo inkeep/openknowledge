@@ -30,7 +30,7 @@ const UNFINISHED_DIAGRAM = '.mermaid-rendering[data-component-type="mermaid"]';
 const BUSY_IMAGE = '.ok-image-slot:has(> [aria-busy="true"])';
 const BUSY_ASSET = `${BUSY_IMAGE}, .ok-pdf[aria-busy="true"], [data-component-type="excalidraw"][aria-busy="true"]`;
 const CHROME = [
-  `[${OPT_OUT_ATTR}]`,
+  `[${OPT_OUT_ATTR}]:not([data-find-prop])`,
   '.collaboration-cursor__caret',
   '.ProseMirror-gapcursor',
   '.ProseMirror-separator',

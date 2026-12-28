@@ -6360,9 +6360,6 @@ msgstr "详细诊断信息已关闭，记录已删除"
 msgid "Detailed diagnostics turned on"
 msgstr "详细诊断信息已开启"
 
-msgid "Details"
-msgstr "详情"
-
 msgid "Details: {detail}"
 msgstr "详细信息：{detail}"
 
@@ -6566,9 +6563,6 @@ msgstr "已完成。你可以回到聊天了。"
 
 msgid "Double-click or press Enter to edit"
 msgstr "双击或按 Enter 进行编辑"
-
-msgid "Double-click to add title"
-msgstr "双击添加标题"
 
 msgid "Download"
 msgstr "下载"

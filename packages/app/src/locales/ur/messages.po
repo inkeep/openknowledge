@@ -6360,9 +6360,6 @@ msgstr "تفصیلی تشخیص بند کر دی گئی اور ریکارڈ حذ
 msgid "Detailed diagnostics turned on"
 msgstr "تفصیلی تشخیص آن کی گئی"
 
-msgid "Details"
-msgstr "تفصیلات"
-
 msgid "Details: {detail}"
 msgstr "تفصیلات: {detail}"
 
@@ -6566,9 +6563,6 @@ msgstr "ہو گیا۔ اب آپ اپنی چیٹ پر واپس جا سکتے ہی
 
 msgid "Double-click or press Enter to edit"
 msgstr "ترمیم کے لیے ڈبل کلک کریں یا Enter دبائیں"
-
-msgid "Double-click to add title"
-msgstr "عنوان شامل کرنے کے لیے ڈبل کلک کریں"
 
 msgid "Download"
 msgstr "ڈاؤن لوڈ کریں"

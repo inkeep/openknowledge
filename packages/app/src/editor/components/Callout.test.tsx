@@ -17,14 +17,16 @@ test('only a collapsible callout can be closed, and it starts open unless it say
 });
 
 test.each([
-  { title: undefined, label: 'Details' },
-  { title: '', label: 'Details' },
-  { title: 'Setup notes', label: undefined },
-])('the fold control of a callout titled $title is labelled $label', ({ title, label }) => {
+  { type: 'note', title: undefined, label: 'Note' },
+  { type: 'todo', title: '', label: 'To do' },
+  { type: 'tip', title: 'Setup notes', label: 'Setup notes' },
+])('the fold control of a $type callout reads $label', ({ type, title, label }) => {
   const html = renderToString(
-    <Callout type="note" title={title} collapsible>
+    <Callout type={type} title={title} collapsible>
       body
     </Callout>,
   );
-  expect(html.match(/<summary[^>]*>/)?.[0].match(/aria-label="([^"]*)"/)?.[1]).toBe(label);
+  const summary = html.match(/<summary.*?<\/summary>/)?.[0];
+  expect(summary).toContain(`>${label}</span>`);
+  expect(summary).not.toContain('aria-label=');
 });

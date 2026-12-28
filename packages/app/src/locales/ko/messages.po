@@ -6360,9 +6360,6 @@ msgstr "상세 진단이 꺼지고 기록이 삭제되었습니다"
 msgid "Detailed diagnostics turned on"
 msgstr "상세 진단이 켜졌습니다"
 
-msgid "Details"
-msgstr "세부 정보"
-
 msgid "Details: {detail}"
 msgstr "세부 정보: {detail}"
 
@@ -6566,9 +6563,6 @@ msgstr "완료되었습니다. 이제 채팅으로 돌아가셔도 됩니다."
 
 msgid "Double-click or press Enter to edit"
 msgstr "편집하려면 두 번 클릭하거나 Enter를 누르세요"
-
-msgid "Double-click to add title"
-msgstr "제목을 추가하려면 두 번 클릭"
 
 msgid "Download"
 msgstr "다운로드"

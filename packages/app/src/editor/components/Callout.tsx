@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { InlinePropText } from './InlineTextEdit.tsx';
 import { resolveLucideIcon } from './lucide-icon-allowlist.ts';
+import { propertyChoices } from './property-labels.ts';
 
 const TYPE_ICON: Record<CalloutType, LucideIcon> = {
   note: Info,
@@ -101,6 +102,7 @@ function normalizeType(raw: CalloutType | string | undefined): CalloutType {
 export function Callout(props: CalloutProps) {
   const { t } = useLingui();
   const type = normalizeType(props.type);
+  const typeLabel = props.collapsible ? propertyChoices.get(type) : undefined;
   const Icon = resolveIcon(props.icon, type);
   const rootStyle: React.CSSProperties = props.color
     ? ({ ['--callout-type-color' as string]: props.color } as React.CSSProperties)
@@ -116,7 +118,7 @@ export function Callout(props: CalloutProps) {
           className="callout-title"
           ariaLabel={t`Title`}
           placeholder={t`Add title`}
-          summaryPlaceholder={t`Double-click to add title`}
+          summaryPlaceholder={typeLabel && t(typeLabel)}
           insideSummary={props.collapsible === true}
         />
       </span>
@@ -132,11 +134,7 @@ export function Callout(props: CalloutProps) {
         open={defaultOpen}
         style={rootStyle}
       >
-        <summary
-          className="callout-summary"
-          contentEditable={false}
-          aria-label={props.title ? undefined : t`Details`}
-        >
+        <summary className="callout-summary" contentEditable={false}>
           {header}
           <ChevronDown size={16} className="callout-chevron" aria-hidden="true" />
         </summary>

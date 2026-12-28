@@ -6,6 +6,7 @@ import { expect, onTestFinished } from 'vitest';
 import { V1CommentAnchors } from '@/comments/v1-anchor-decorations';
 import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { DocumentEditsContext } from '../document-access';
 import { setEditorPath } from '../extensions/doc-context';
 import { sharedExtensions } from '../extensions/shared';
 import { createEditorClipboard } from './editor-clipboard';
@@ -15,16 +16,19 @@ export const markdown = new MarkdownManager({ extensions: coreExtensions });
 function ClipboardEditor({
   source,
   documentPath,
+  readOnly,
   onReady,
 }: {
   source: string;
   documentPath: string | null;
+  readOnly: boolean;
   onReady: (editor: Editor) => void;
 }) {
   const [clipboard] = useState(() => createEditorClipboard({}));
   const editor = useEditor({
     extensions: [...sharedExtensions, V1CommentAnchors],
     immediatelyRender: true,
+    editable: !readOnly,
     content: markdown.parse(source),
     editorProps: clipboard.editorProps,
     onBeforeCreate: ({ editor }) => setEditorPath(editor, documentPath),
@@ -35,17 +39,24 @@ function ClipboardEditor({
   });
   return (
     <CollaborationSessionContext value={null}>
-      <EditorContent editor={editor} />
+      <DocumentEditsContext value={readOnly ? false : null}>
+        <EditorContent editor={editor} />
+      </DocumentEditsContext>
     </CollaborationSessionContext>
   );
 }
 
-export async function mountClipboardEditor(source: string, documentPath: string | null = null) {
+export async function mountClipboardEditor(
+  source: string,
+  documentPath: string | null = null,
+  { readOnly = false } = {},
+) {
   let mounted: Editor | undefined;
   const render = renderWithPersonalSettings(
     <ClipboardEditor
       source={source}
       documentPath={documentPath}
+      readOnly={readOnly}
       onReady={(editor) => {
         mounted = editor;
       }}

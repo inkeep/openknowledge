@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core';
 import { useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { isImeCompositionKey } from '@/lib/ime-composition';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
+import { OPT_OUT_ATTR } from '../clipboard/clipboard-sanitize.ts';
 import { caretAfterBlock, isInHiddenPart } from '../selection/place-caret.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
@@ -202,12 +203,14 @@ export function InlinePropText({
 }: InlinePropTextProps) {
   const host = useJsxComponentHost();
   const [editing, setEditing] = useState<InitialSelection>();
-  const shown = value || fallback || '';
+  const fieldValue = value || fallback || '';
+  const shown = fieldValue || summaryPlaceholder;
+  const standIn = fieldValue ? undefined : { dir: 'auto', [OPT_OUT_ATTR]: 'true' };
   const updateTextProp = host?.updateTextProp;
   if (editing && !updateTextProp) setEditing(undefined);
   if (!host || !updateTextProp) {
     return shown ? (
-      <span className={className} data-find-prop={propName}>
+      <span className={className} data-find-prop={propName} {...standIn}>
         {shown}
       </span>
     ) : null;
@@ -218,8 +221,9 @@ export function InlinePropText({
       <span
         className={className}
         data-inline-text-edit=""
-        data-placeholder={summaryPlaceholder ?? placeholder}
+        data-placeholder={placeholder}
         data-find-prop={propName}
+        {...standIn}
         onMouseDown={(e) => e.stopPropagation()}
         onPointerDown={(e) => {
           if (e.button !== 0 || e.pointerType === 'touch') return;
@@ -255,7 +259,7 @@ export function InlinePropText({
   return (
     <InlineTextEdit
       editor={host.editor}
-      value={shown}
+      value={fieldValue}
       ariaLabel={ariaLabel}
       className={className}
       placeholder={placeholder}

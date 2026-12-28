@@ -6360,9 +6360,6 @@ msgstr "تم إيقاف التشخيصات المفصّلة وحذف ما سُج
 msgid "Detailed diagnostics turned on"
 msgstr "تم تشغيل التشخيصات المفصّلة"
 
-msgid "Details"
-msgstr "التفاصيل"
-
 msgid "Details: {detail}"
 msgstr "التفاصيل: {detail}"
 
@@ -6566,9 +6563,6 @@ msgstr "تم. يمكنك العودة إلى محادثتك."
 
 msgid "Double-click or press Enter to edit"
 msgstr "انقر نقرًا مزدوجًا أو اضغط Enter للتحرير"
-
-msgid "Double-click to add title"
-msgstr "انقر نقرًا مزدوجًا لإضافة عنوان"
 
 msgid "Download"
 msgstr "تنزيل"

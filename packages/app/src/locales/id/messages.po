@@ -6360,9 +6360,6 @@ msgstr "Diagnostik terperinci dinonaktifkan dan dihapus"
 msgid "Detailed diagnostics turned on"
 msgstr "Diagnostik terperinci diaktifkan"
 
-msgid "Details"
-msgstr "Detail"
-
 msgid "Details: {detail}"
 msgstr "Detail: {detail}"
 
@@ -6566,9 +6563,6 @@ msgstr "Selesai. Anda bisa kembali ke obrolan."
 
 msgid "Double-click or press Enter to edit"
 msgstr "Klik dua kali atau tekan Enter untuk menyunting"
-
-msgid "Double-click to add title"
-msgstr "Klik dua kali untuk menambah judul"
 
 msgid "Download"
 msgstr "Unduh"

@@ -6360,9 +6360,6 @@ msgstr "Diagnostics détaillés désactivés et supprimés"
 msgid "Detailed diagnostics turned on"
 msgstr "Diagnostics détaillés activés"
 
-msgid "Details"
-msgstr "Détails"
-
 msgid "Details: {detail}"
 msgstr "Détails : {detail}"
 
@@ -6566,9 +6563,6 @@ msgstr "Terminé. Vous pouvez revenir à votre conversation."
 
 msgid "Double-click or press Enter to edit"
 msgstr "Double-cliquez ou appuyez sur Entrée pour modifier"
-
-msgid "Double-click to add title"
-msgstr "Double-cliquez pour ajouter un titre"
 
 msgid "Download"
 msgstr "Télécharger"

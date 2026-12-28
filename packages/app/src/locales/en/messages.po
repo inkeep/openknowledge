@@ -6360,9 +6360,6 @@ msgstr "Detailed diagnostics turned off and deleted"
 msgid "Detailed diagnostics turned on"
 msgstr "Detailed diagnostics turned on"
 
-msgid "Details"
-msgstr "Details"
-
 msgid "Details: {detail}"
 msgstr "Details: {detail}"
 
@@ -6566,9 +6563,6 @@ msgstr "Done. You can return to your chat."
 
 msgid "Double-click or press Enter to edit"
 msgstr "Double-click or press Enter to edit"
-
-msgid "Double-click to add title"
-msgstr "Double-click to add title"
 
 msgid "Download"
 msgstr "Download"

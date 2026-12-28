@@ -5,6 +5,7 @@ import { Editor } from '@tiptap/core';
 import { EditorContent } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import realShotUrl from '../../../tests/stress/_fixtures/real-shot.png?url';
 import { DocumentEditsContext } from '../document-access';
@@ -64,6 +65,24 @@ function textPosition(editor: Editor, text: string): number {
   if (found === -1) throw new Error(`no text "${text}" in the document`);
   return found;
 }
+
+test('a folded warning shows its kind in the app language without adding a title to the page', async () => {
+  const source = '> [!WARNING]-\n>\n> Check the tide.\n';
+  const editor = mountEditor(source);
+  const summary = page.getByText('Warning', { exact: true });
+  await expect.element(summary).toBeVisible();
+  await userEvent.click(summary);
+  await expect.element(page.getByText('Check the tide.')).toBeVisible();
+
+  onTestFinished(() => dynamicActivate('en'));
+  await act(() => dynamicActivate('fr'));
+  await expect.element(page.getByText('Avertissement', { exact: true })).toBeVisible();
+  expect(manager.serialize(editor.getJSON())).toBe(source);
+
+  await userEvent.dblClick(page.getByText('Avertissement', { exact: true }));
+  await userEvent.keyboard('{End}Tide{Enter}');
+  expect(manager.serialize(editor.getJSON())).toBe('> [!WARNING]- Tide\n>\n> Check the tide.\n');
+});
 
 describe('typing after a change to the properties of a block component', () => {
   const FIRST_IMAGE = `<img src="${PIXEL}" alt="First" />\n\n`;

@@ -6362,9 +6362,6 @@ msgstr "Подробная диагностика отключена, запис
 msgid "Detailed diagnostics turned on"
 msgstr "Подробная диагностика включена"
 
-msgid "Details"
-msgstr "Подробности"
-
 msgid "Details: {detail}"
 msgstr "Подробности: {detail}"
 
@@ -6568,9 +6565,6 @@ msgstr "Готово. Можно вернуться в чат."
 
 msgid "Double-click or press Enter to edit"
 msgstr "Дважды щёлкните или нажмите Enter, чтобы изменить"
-
-msgid "Double-click to add title"
-msgstr "Дважды щёлкните, чтобы добавить заголовок"
 
 msgid "Download"
 msgstr "Скачать"

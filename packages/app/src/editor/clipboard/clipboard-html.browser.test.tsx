@@ -720,6 +720,27 @@ test('a callout is copied with its icon as a character, which stays out of a pag
   expect(wordsOf(pasted)).toEqual(['warning', 'caution']);
 });
 
+test.each([
+  ['a page', false],
+  ['a read-only page', true],
+])(
+  'the type that a folded callout on %s shows in place of a title stays out of its copy',
+  async (_where, readOnly) => {
+    const editor = await mountClipboardEditor(
+      `${FAR_BELOW}<Callout type="warning" collapsible>\n\nRinse before use.\n\n</Callout>`,
+      null,
+      { readOnly },
+    );
+    const type = browserPage.getByText('Warning', { exact: true });
+    await expect.poll(() => type.element().hasAttribute('data-inline-text-edit')).toBe(!readOnly);
+    editor.commands.selectAll();
+
+    const copied = pageOf(take(editor)).textContent;
+    expect(copied).toContain('Rinse before use.');
+    expect(copied).not.toContain('Warning');
+  },
+);
+
 const CODE_IN_NOTE = '%%\n\n```sh\nhidden note\nls\n```\n\n%%';
 const NOTE_BYTES = /hidden note|%%|<!--|&lt;!--|&#x3C;!--/;
 
