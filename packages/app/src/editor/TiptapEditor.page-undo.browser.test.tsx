@@ -390,3 +390,22 @@ test('Undo shows the property as its old type again', async () => {
   await expect.element(page.getByRole('button', { name: /^count type: Number/ })).toBeVisible();
   await expect.element(page.getByRole('spinbutton', { name: 'count value' })).toHaveValue('5');
 });
+
+test('leaving a property keeps a link changed while typing and Undo takes back only the typing', async () => {
+  const note = (task: string) => `---\ntask: "${task}"\n---\nMeeting notes\n`;
+  const { only } = await openPages({ only: note('Review [[Outline]]') });
+  await only.control('Edit task').click();
+  const field = only.on.getByRole('textbox', { name: 'task value' });
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard(' by noon');
+
+  const theirs = note('Review [[Proposal]]');
+  applyRemoteChange(only.ydoc, (remote) => composeAndWriteRawBody(remote, theirs, 'agent'));
+  expect(only.source()).toBe(theirs);
+  await expect.element(field).toHaveValue('Review [[Outline]] by noon');
+
+  await only.text.click();
+  expect(only.source()).toBe(note('Review [[Proposal]] by noon'));
+  await userEvent.keyboard(UNDO);
+  expect(only.source()).toBe(theirs);
+});

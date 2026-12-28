@@ -60,6 +60,7 @@ export type CommitHandler<T> =
 
 export interface CommonWidgetProps<T extends FrontmatterValue> {
   keyName: string;
+  textPath?: FrontmatterPlace['path'];
   value: T;
   onCommit: CommitHandler<T>;
   onSubmit?: (next: T | null) => void;
@@ -73,6 +74,7 @@ interface ClearableWidgetProps {
 }
 
 export function TextWidget({
+  textPath,
   keyName,
   value,
   onCommit,
@@ -90,6 +92,7 @@ export function TextWidget({
         if (text !== value) onCommit(text);
         onSubmit(text);
       }),
+    textPath,
   );
   const [isEditing, setIsEditing] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);

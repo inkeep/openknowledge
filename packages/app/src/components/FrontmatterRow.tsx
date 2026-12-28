@@ -848,10 +848,15 @@ function Widget({
       />
     );
   }
+  const textPath =
+    onSubmit || typeof value !== 'string' || path.some((key) => typeof key === 'number')
+      ? undefined
+      : path;
   const str =
     typeof known === 'string' ? known : Array.isArray(known) ? known.join(', ') : String(known);
   return (
     <TextWidget
+      textPath={textPath}
       keyName={keyName}
       value={str}
       readOnly={readOnly}

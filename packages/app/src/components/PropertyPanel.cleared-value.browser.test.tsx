@@ -122,6 +122,21 @@ test.each(['panel', 'nested'] as const)(
   },
 );
 
+test('in a new number property, going back to the first value after a wrong entry keeps it', async () => {
+  const { properties } = openProperties(SOURCE);
+  const { name, value } = await startDraft('panel', 'Number', 'spinbutton');
+  await value.fill('abc');
+  await userEvent.click(name);
+  await expect.element(page.getByTestId('add-property-commit')).toBeDisabled();
+
+  await value.fill('0');
+  await userEvent.click(name);
+
+  await expect.element(value).toHaveValue('0');
+  await userEvent.click(page.getByTestId('add-property-commit'));
+  await expect.poll(properties).toEqual({ title: 'Page', meta: { version: 1 }, due: 0 });
+});
+
 describe('the error of a new property', () => {
   test('two open nested forms each point to their own error', async () => {
     openProperties('---\ntitle: Page\nmeta:\n  version: 1\nmore:\n  owner: Alex\n---\n');

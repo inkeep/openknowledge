@@ -458,7 +458,7 @@ describe('a property field that you change', () => {
     expect(commits).toEqual([8.25]);
   });
 
-  test('a number changed back to its value at focus time is saved', async () => {
+  test('returning to the original number leaves the newer number in place', async () => {
     const commits: number[] = [];
     const field = (value: number) => (
       <WithOtherButton>
@@ -472,7 +472,8 @@ describe('a property field that you change', () => {
     await userEvent.fill(input, '0');
     await leaveField();
 
-    expect(commits).toEqual([0]);
+    expect(commits).toEqual([]);
+    await expect.element(input).toHaveValue('5');
   });
 
   test('emptying a number brings it back and saves nothing', async () => {

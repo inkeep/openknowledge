@@ -201,3 +201,93 @@ test('leaving a field you did not change keeps the value someone else saved mean
     .poll(source)
     .toBe('---\ntitle: Initial\nowner: Alex\nstatus: ready\ncluster: design\n---\n\n# Body\n');
 });
+
+describe('a property changed while you type', () => {
+  test('when both people replace words, Enter saves what you typed', async () => {
+    const note = (status: string) => `---\nstatus: ${status}\n---\n`;
+    const { source, someoneElseSaves } = openProperties(note('Draft'));
+    const status = page.getByRole('textbox', { name: 'status value' });
+    await status.fill('In review');
+    someoneElseSaves(note('Ready'));
+    await userEvent.keyboard('{Enter}');
+    expect(source()).toBe(note('In review'));
+    await expect.element(status).not.toHaveFocus();
+    await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['Send notes', 'Send notes', 'Send notes'],
+    ['send slides', 'send notes today', 'send slides today'],
+    ['Please send notes', 'send notes today', 'Please send notes today'],
+  ])('keeps compatible edits to send notes when you type %s', async (typed, other, expected) => {
+    const note = (value: string) => `---\ntask: ${value}\n---\n`;
+    const { source, someoneElseSaves } = openProperties(note('send notes'));
+    const task = page.getByRole('textbox', { name: 'task value' });
+    await task.fill(typed);
+    someoneElseSaves(note(other));
+    await userEvent.tab();
+    expect(source()).toBe(note(expected));
+    await expect.element(task).toHaveValue(expected);
+    await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
+  });
+
+  test('an edit that arrives just before you leave the field stays', async () => {
+    const { provider, source } = openProperties('---\ntask: send notes\n---\n');
+    const task = page.getByRole('textbox', { name: 'task value' });
+    await task.fill('send slides');
+
+    const text = provider.document.getText('source');
+    text.insert(text.toString().indexOf('\n---'), ' today');
+    task.element().blur();
+
+    expect(source()).toBe('---\ntask: send slides today\n---\n');
+  });
+
+  test('a second try after a refusal keeps what someone else saved in between', async () => {
+    const { source, someoneElseSaves } = openProperties(
+      '---\ntask: &task send notes\ncopy: *task\n---\n',
+    );
+    const task = page.getByRole('textbox', { name: 'task value' });
+    await task.fill('send notes today');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(page.getByText(UNCHECKED)).toBeVisible();
+    await expect.element(task).toHaveValue('send notes today');
+
+    someoneElseSaves('---\ntask: send slides\ncopy: done\n---\n');
+    await task.click();
+    await userEvent.keyboard('{Enter}');
+
+    expect(source()).toBe('---\ntask: send slides today\ncopy: done\n---\n');
+  });
+
+  test('what you typed is saved even when someone else has just broken the property block', async () => {
+    const { provider, properties } = openProperties('---\ntask: send notes\n---');
+    const task = page.getByRole('textbox', { name: 'task value' });
+    await task.fill('send slides');
+    const text = provider.document.getText('source');
+    text.insert(text.length, 'x');
+    expect(properties()).toEqual({});
+
+    await userEvent.keyboard('{Enter}');
+
+    expect(properties()).toEqual({ task: 'send slides' });
+  });
+
+  test.each([
+    ['title', 'Blue', 'Blue', 'Green', 'Red', 'textbox'],
+    ['count', '1', '1', '2', '3', 'spinbutton'],
+    ['due', '2026-01-05', 'Jan 5, 2026', 'Jan 6, 2026', '2026-01-07', 'textbox'],
+  ] as const)(
+    'typing and erasing the change to %s leaves the new value alone',
+    async (key, initial, before, typed, other, role) => {
+      const note = (value: string) => `---\n${key}: ${value}\n---\n`;
+      const { source, someoneElseSaves } = openProperties(note(initial));
+      const field = page.getByRole(role, { name: `${key} value` });
+      await field.fill(typed);
+      someoneElseSaves(note(other));
+      await field.fill(before);
+      await userEvent.keyboard('{Enter}');
+      expect(source()).toBe(note(other));
+    },
+  );
+});

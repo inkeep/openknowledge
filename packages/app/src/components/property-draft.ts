@@ -1,34 +1,55 @@
 import type { FrontmatterPlace } from '@inkeep/openknowledge-core/bridge';
+import type { FrontmatterValue } from '@inkeep/openknowledge-core/frontmatter/schema';
 import { type ChangeEvent, type KeyboardEvent, use, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { EditPlaceContext } from '@/components/FrontmatterBindingContext';
+import { EditPlaceContext, useFrontmatterBinding } from '@/components/FrontmatterBindingContext';
 import type { CommitHandler } from '@/components/PropertyWidgets';
+import { mergePropertyText } from './merge-property-text';
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 
 interface PropertyDraft {
   readonly text: string;
+  readonly base: string;
   readonly begunAt: FrontmatterPlace | 'refused';
+}
+
+function textAt(value: FrontmatterValue, path: FrontmatterPlace['path']) {
+  for (const key of path) {
+    if (typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, key)) return;
+    value = value[key];
+  }
+  return typeof value === 'string' ? value : undefined;
 }
 
 export function usePropertyDraft(
   saved: string,
   onCommit: CommitHandler<string>,
   onSubmit?: (text: string) => void,
+  textPath?: FrontmatterPlace['path'],
 ) {
   const place = use(EditPlaceContext);
+  const binding = useFrontmatterBinding();
   const [draft, setDraft] = useState<PropertyDraft | null>(null);
   const text = draft?.text ?? saved;
+  const base = onSubmit ? saved : (draft?.base ?? saved);
   const isRefused = draft?.begunAt === 'refused';
   const begunAt = draft === null || draft.begunAt === 'refused' ? place : draft.begunAt;
 
   function save() {
-    const refused = text !== saved && onCommit(text, begunAt) === 'refused';
-    setDraft(refused ? { text, begunAt: 'refused' } : null);
+    if (text === base) {
+      setDraft(null);
+      return;
+    }
+    const current = (textPath && binding && textAt(binding.current().map, textPath)) ?? saved;
+    const next =
+      textPath && current !== text ? (mergePropertyText(base, text, current) ?? text) : text;
+    const refused = next !== current && onCommit(next, begunAt) === 'refused';
+    setDraft(refused ? { text, base, begunAt: 'refused' } : null);
   }
 
   const renew = () => {
-    if (isRefused) setDraft({ text, begunAt });
+    if (isRefused) setDraft({ text, base, begunAt });
   };
 
   return {
@@ -39,7 +60,8 @@ export function usePropertyDraft(
     dropRefused: () => setDraft((current) => (current?.begunAt === 'refused' ? null : current)),
     field: {
       value: text,
-      onChange: (event: ChangeEvent<TextField>) => setDraft({ text: event.target.value, begunAt }),
+      onChange: (event: ChangeEvent<TextField>) =>
+        setDraft({ text: event.target.value, base, begunAt }),
       onBlur: () => {
         if (draft !== null && !isRefused) save();
       },
