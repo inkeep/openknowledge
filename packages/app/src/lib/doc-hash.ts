@@ -28,6 +28,7 @@ import type { DocumentIndex } from '@/editor/document-index';
 import type { TabOpenDisposition } from '@/editor/editor-panes';
 import {
   currentRoute,
+  historyTraversalPending,
   pageHistory,
   pushRoute,
   rewriteEntry,
@@ -225,6 +226,7 @@ export function urlHasLeftScopedBrain(): boolean {
 
 export function markCurrentHashHistoryEntry(): void {
   if (urlHasLeftScopedBrain() || isManagedHashHistoryState(window.history.state)) return;
+  if (historyTraversalPending()) return;
   rewriteEntry(managedHashHistoryState(pageHistory.location.state));
 }
 

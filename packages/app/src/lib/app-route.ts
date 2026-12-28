@@ -301,11 +301,14 @@ function nobodyListens(): boolean {
   return addressListeners.size + routeListeners.size === 0;
 }
 
-export function shownRoute(): string {
+export function historyTraversalPending(): boolean {
   const state: unknown = window.history.state;
   const entry = isHistoryState(state) ? state.__TSR_key : undefined;
-  const backIsHeld = entry !== undefined && entry !== pageHistory.location.state.__TSR_key;
-  return backIsHeld ? heardRoute : currentRoute();
+  return entry !== undefined && entry !== pageHistory.location.state.__TSR_key;
+}
+
+export function shownRoute(): string {
+  return historyTraversalPending() ? heardRoute : currentRoute();
 }
 
 function listen<Listener>(listeners: Set<Listener>, listener: Listener): () => void {

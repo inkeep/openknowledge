@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
 import {
   currentRoute,
+  pageHistory,
   pushRoute,
   pushRouteClosingSettings,
   subscribeRoute,
@@ -170,6 +171,30 @@ describe('the history of a page shown without navigating', () => {
 
     markCurrentHashHistoryEntry();
     expect(window.history.state).toEqual(marked);
+  });
+
+  test('marking during a held Back leaves the destination its own index and key', async () => {
+    pushRoute('#/first');
+    const destination = pageHistory.location.state;
+    pushRoute('#/second');
+    let duringBack: unknown;
+    onTestFinished(
+      pageHistory.block({
+        blockerFn: ({ action }) => {
+          if (action === 'BACK') {
+            markCurrentHashHistoryEntry();
+            duringBack = window.history.state;
+          }
+          return false;
+        },
+        enableBeforeUnload: false,
+      }),
+    );
+
+    const back = nextPopState();
+    window.history.back();
+    await back;
+    expect(duringBack).toEqual(destination);
   });
 
   test('clearing the page leaves the path and the query in the same entry', () => {
