@@ -3063,6 +3063,112 @@ describe('general access on a file in a Private brain', () => {
     expect(within(dialog).queryByText('Can view')).toBeNull();
   });
 
+  test('Workspace access waits for the access read but not a slow invitation list, which can fail and retry independently', async () => {
+    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
+    const access = Promise.withResolvers<void>();
+    const invitations = Promise.withResolvers<void>();
+    onTestFinished(() => {
+      access.resolve();
+      invitations.resolve();
+    });
+    retryReadsAtOnce();
+    const refreshing = new Set<string>();
+    await renderShare({
+      ...fake,
+      fetch: async (input, init) => {
+        const request = input instanceof Request ? input : new Request(String(input), init);
+        if (request.method === 'GET' && fake.generalAccess() === 'workspace') {
+          const path = new URL(request.url).pathname;
+          if (path === BRAIN_PATH + ACCESS_PATH) {
+            refreshing.add('access');
+            await access.promise;
+          }
+          if (path.endsWith('/v1/workspaces/ws_inkeep/invitations')) {
+            refreshing.add('invitations');
+            await invitations.promise;
+          }
+        }
+        return fake.fetch(request);
+      },
+    });
+    const dialog = await openDialog();
+    await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    await pickGeneralAccess(dialog, /^Everyone in Inkeep/);
+    await waitFor(() => expect(refreshing).toEqual(new Set(['access', 'invitations'])));
+    const setting = within(dialog).getByTestId('share-general-access-menu');
+    expect(setting).toHaveAttribute('aria-busy', 'true');
+    expect(setting).toHaveAttribute('aria-disabled', 'true');
+    expect(notices('success')).toEqual([]);
+    access.resolve();
+    await waitFor(() =>
+      expect(titles('success')).toEqual(['Everyone in Inkeep can open launch-plan']),
+    );
+    await waitFor(() => expect(setting).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(setting).not.toHaveAttribute('aria-busy', 'true');
+    expect(setting).toBeEnabled();
+
+    fake.failNextRead(
+      'invitations',
+      publicApiError(503, 'SERVICE_UNAVAILABLE', 'Try again later'),
+      2,
+    );
+    invitations.resolve();
+    const retry = await within(dialog).findByRole('button', { name: 'Try again' });
+    fake.invitations.push({ invitationId: 'inv_lee', email: 'lee@northwind.com' });
+    await userEvent.click(retry);
+    expect(
+      await within(dialog).findByRole('button', { name: 'lee@northwind.com: Viewer' }),
+    ).toBeVisible();
+    expect(shownSetting(dialog)).toBe('Everyone in Inkeep');
+    expect(generalWrites()).toHaveLength(1);
+    expect(notices('error')).toEqual([]);
+  });
+
+  test('Workspace access replaces an unfinished first invitation load with the latest list', async () => {
+    const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
+    const initial = Promise.withResolvers<void>();
+    onTestFinished(() => initial.resolve());
+    let held = false;
+    await renderShare({
+      ...fake,
+      fetch: async (input, init) => {
+        const request = input instanceof Request ? input : new Request(String(input), init);
+        const response = await fake.fetch(request);
+        if (
+          !held &&
+          request.method === 'GET' &&
+          new URL(request.url).pathname.endsWith('/v1/workspaces/ws_inkeep/invitations')
+        ) {
+          held = true;
+          await initial.promise;
+        }
+        return response;
+      },
+    });
+    const dialog = await openDialog();
+    await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
+    await waitFor(() => expect(held).toBe(true));
+    await pickGeneralAccess(dialog, /^Everyone in Inkeep/);
+    await waitFor(() => expect(titles('success')).toHaveLength(1));
+    await waitFor(() =>
+      expect(within(dialog).getByTestId('share-general-access-menu')).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
+    );
+    fake.invitations.push({ invitationId: 'inv_lee', email: 'lee@northwind.com' });
+    await pickGeneralAccess(dialog, /^Only people with access/);
+    await waitFor(() => expect(titles('success')).toHaveLength(2));
+    initial.resolve();
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    expect(
+      await within(dialog).findByRole('button', { name: 'lee@northwind.com: Viewer' }),
+    ).toBeVisible();
+    expect(fake.generalAccess()).toBe('restricted');
+    expect(generalWrites()).toHaveLength(2);
+  });
+
   test('Share reopened while a change of Workspace access is under way shows the new choice as busy, with a menu that no key opens', async () => {
     const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
     await renderShare(fake);

@@ -124,16 +124,26 @@ const UNSETTLED: ReadonlySet<ShareActionFailure['kind']> = new Set([
   'client-outdated',
 ]);
 
-async function refreshSharing(documentId: string, confirmationScope?: number): Promise<boolean> {
+type AccessChange = 'general-access' | 'viewer-access';
+
+async function refreshSharing(
+  documentId: string,
+  confirmation?: { kind: AccessChange; generation: number },
+): Promise<boolean> {
   const scope = pageBrainReadScope();
-  const [confirmed] = await Promise.all([
-    confirmationScope === undefined
+  const access =
+    confirmation === undefined
       ? queryClient
           .invalidateQueries({ queryKey: documentAccessReadOptions(scope, documentId).queryKey })
           .then(() => false)
-      : confirmAccessRead(documentId, confirmationScope),
-    queryClient.invalidateQueries({ queryKey: documentInvitationsKey(scope, documentId) }),
-  ]);
+      : confirmAccessRead(documentId, confirmation.generation);
+  const filters = { queryKey: documentInvitationsKey(scope, documentId) };
+  const generalAccess = confirmation?.kind === 'general-access';
+  const invitations = generalAccess
+    ? queryClient.cancelQueries(filters).then(() => queryClient.invalidateQueries(filters))
+    : queryClient.invalidateQueries(filters);
+  const confirmed = await access;
+  if (!generalAccess || !confirmed) await invitations;
   return confirmed;
 }
 
@@ -162,12 +172,15 @@ async function confirmAccessRead(documentId: string, brainScope: number): Promis
 async function runFor<T>(
   scope: ShareApi,
   documentId: string,
-  confirmation: 'access-read' | 'write-response',
+  confirmation: AccessChange | 'write-response',
   send: (api: PublicApiClient) => Promise<T>,
   storeAnswer: (scope: BrainReadScope, answer: T) => Promise<void>,
 ): Promise<T> {
   const readScope = pageBrainReadScope();
-  const confirmationScope = confirmation === 'access-read' ? getBrainScopeGeneration() : undefined;
+  const accessChange =
+    confirmation === 'write-response'
+      ? undefined
+      : { kind: confirmation, generation: getBrainScopeGeneration() };
   let result: T;
   try {
     result = await send(await client(scope));
@@ -177,10 +190,10 @@ async function runFor<T>(
     throw error instanceof ShareActionError ? error : new ShareActionError(failure, error);
   }
   await storeAnswer(readScope, result);
-  const confirmed = await refreshSharing(documentId, confirmationScope);
+  const confirmed = await refreshSharing(documentId, accessChange);
   if (
-    confirmationScope !== undefined &&
-    (!confirmed || getBrainScopeGeneration() !== confirmationScope)
+    accessChange !== undefined &&
+    (!confirmed || getBrainScopeGeneration() !== accessChange.generation)
   )
     throw new ShareActionError({ kind: 'unanswered' }, null);
   return result;
@@ -188,10 +201,11 @@ async function runFor<T>(
 
 async function runAccessChange<T>(
   documentId: string,
+  kind: AccessChange,
   send: (api: PublicApiClient) => Promise<T>,
   applyAnswer: (access: DocumentAccess, answer: T) => DocumentAccess,
 ): Promise<void> {
-  await runFor('project', documentId, 'access-read', send, (scope, answer) =>
+  await runFor('project', documentId, kind, send, (scope, answer) =>
     patchCachedReads<DocumentAccess>(
       queryClient,
       documentAccessReadOptions(scope, documentId).queryKey,
@@ -247,6 +261,7 @@ function readFailureOf(error: unknown): ShareActionFailure {
 export function addViewers(target: ShareTarget, userIds: readonly string[]): Promise<void> {
   return runAccessChange(
     target.documentId,
+    'viewer-access',
     (api) =>
       api.brains.documents.access.add({
         brainId: target.brainId,
@@ -304,6 +319,7 @@ export async function setGeneralAccess(
     mutationFn: (next: GeneralAccess) =>
       runAccessChange(
         target.documentId,
+        'general-access',
         (api) =>
           api.brains.documents.access.update({
             brainId: target.brainId,
@@ -343,6 +359,7 @@ export function removeViewer(
 ): Promise<void> {
   return runAccessChange(
     target.documentId,
+    'viewer-access',
     (api) =>
       api.brains.documents.access.remove({
         params: { brainId: target.brainId, documentId: target.documentId, userId },
