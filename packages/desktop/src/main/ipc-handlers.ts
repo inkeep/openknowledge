@@ -25,52 +25,70 @@ import { isPathWithinBrain, validateSpawnPath } from './path-containment.ts';
 export { isPathWithinBrain, validateSpawnPath };
 
 const DEFAULT_PROBE_TIMEOUT_MS = 2000;
+export const SETUP_PROBE_TIMEOUT_MS = process.platform === 'darwin' ? 30_000 : 10_000;
 
 const appInfoSchema = z.object({ name: z.string(), path: z.string() }).nullable();
+type AppInfo = z.infer<typeof appInfoSchema>;
 const execFileAsync = promisify(execFile);
 
 const macProtocolLookup = `ObjC.import('AppKit');
 function run(argv) {
-  const url = $.NSURL.URLWithString(argv[0]);
+  return JSON.stringify(argv.map(appFor));
+}
+function appFor(address) {
+  const url = $.NSURL.URLWithString(address);
   const app = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL(url);
-  if (app.isNil()) return JSON.stringify(null);
+  if (app.isNil()) return null;
   const path = app.path;
-  return JSON.stringify({
+  return {
     path: ObjC.unwrap(path),
     name: ObjC.unwrap($.NSFileManager.defaultManager.displayNameAtPath(path)),
-  });
+  };
 }`;
 
-export async function getMacApplicationInfoForProtocol(url: string, signal: AbortSignal) {
+async function runMacProtocolLookup(urls: readonly string[], signal: AbortSignal): Promise<string> {
   const { stdout } = await execFileAsync(
     '/usr/bin/osascript',
-    ['-l', 'JavaScript', '-e', macProtocolLookup, url],
+    ['-l', 'JavaScript', '-e', macProtocolLookup, ...urls],
     { signal, windowsHide: true },
   );
-  return appInfoSchema.parse(JSON.parse(stdout));
+  return stdout;
+}
+
+export function createMacProtocolLookup(run = runMacProtocolLookup) {
+  type Question = { url: string; signal: AbortSignal };
+  let batch: { questions: Question[]; apps: Promise<AppInfo[]> } | undefined;
+  return async (url: string, signal: AbortSignal): Promise<AppInfo> => {
+    if (batch === undefined) {
+      const questions: Question[] = [];
+      const apps = Promise.resolve().then(async () => {
+        batch = undefined;
+        const urls = questions.map((question) => question.url);
+        const lastToGiveUp = questions[questions.length - 1].signal;
+        const answer: unknown = JSON.parse(await run(urls, lastToGiveUp));
+        return appInfoSchema.array().length(urls.length).parse(answer);
+      });
+      batch = { questions, apps };
+    }
+    const index = batch.questions.push({ url, signal }) - 1;
+    return (await batch.apps)[index];
+  };
 }
 
 interface DetectProtocolDeps {
   platform: NodeJS.Platform;
-  getApplicationInfoForProtocol: (
-    url: string,
-    signal: AbortSignal,
-  ) => Promise<z.infer<typeof appInfoSchema>>;
+  getApplicationInfoForProtocol: (url: string, signal: AbortSignal) => Promise<AppInfo>;
   runMacOsProbe?: (scheme: InstalledAgentScheme) => Promise<boolean>;
   runWindowsProbe?: (scheme: InstalledAgentScheme) => Promise<boolean>;
   runXdgMime?: (scheme: string, timeoutMs: number) => Promise<{ stdout: string; code: number }>;
   timeoutMs?: number;
 }
 
-const macOsProbeReal: (scheme: InstalledAgentScheme) => Promise<boolean> = createOsProbe(
-  'darwin',
-  execFile as ExecFileLike,
-);
-
-const windowsProbeReal: (scheme: InstalledAgentScheme) => Promise<boolean> = createOsProbe(
-  'win32',
-  execFile as ExecFileLike,
-);
+function osProbe(platform: NodeJS.Platform, timeout: number) {
+  return createOsProbe(platform, (file, args, opts, cb) => {
+    (execFile as ExecFileLike)(file, args, { ...opts, timeout }, cb);
+  });
+}
 
 function isInstalledAgentScheme(scheme: string): scheme is InstalledAgentScheme {
   return (INSTALLED_AGENTS_SCHEMES as readonly string[]).includes(scheme);
@@ -114,12 +132,13 @@ export async function detectProtocol(
       throw new Error(message, { cause });
     });
   if (deps.platform !== 'darwin') return check();
-  const pending = pendingMacDetections.get(scheme);
+  const key = `${scheme} ${deps.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS}`;
+  const pending = pendingMacDetections.get(key);
   if (pending) return pending;
   const detection = check().finally(() => {
-    pendingMacDetections.delete(scheme);
+    pendingMacDetections.delete(key);
   });
-  pendingMacDetections.set(scheme, detection);
+  pendingMacDetections.set(key, detection);
   return detection;
 }
 
@@ -154,9 +173,8 @@ async function detectProtocolOnce(
     }
     if (isInstalledAgentScheme(scheme)) {
       const probe =
-        deps.platform === 'darwin'
-          ? (deps.runMacOsProbe ?? macOsProbeReal)
-          : (deps.runWindowsProbe ?? windowsProbeReal);
+        (deps.platform === 'darwin' ? deps.runMacOsProbe : deps.runWindowsProbe) ??
+        osProbe(deps.platform, timeoutMs);
       if (await probe(scheme)) return { installed: true };
     }
     controller.signal.throwIfAborted();

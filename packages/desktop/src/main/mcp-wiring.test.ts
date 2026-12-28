@@ -871,7 +871,9 @@ describe('the check for AI tools', () => {
   ])('logs once how it ended: $ending', async ({ answer, logged }) => {
     const { ask, endings } = setupAnswering(answer);
     await ask();
-    expect(endings()).toEqual([{ event: 'mcp-wiring-tools-checked', ...logged }]);
+    expect(endings()).toEqual([
+      { event: 'mcp-wiring-tools-checked', elapsedMs: expect.any(Number), ...logged },
+    ]);
   });
 
   test.each([

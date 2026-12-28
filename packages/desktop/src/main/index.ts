@@ -50,6 +50,7 @@ import {
   RETIRED_DESKTOP_ENV_VARS,
   retiredEnvVarMessage,
   type SupportedLocale,
+  TERMINAL_CLI_IDS,
   TERMINAL_CLIS,
   type TerminalCli,
   type UninstallFeedbackAnswers,
@@ -568,10 +569,11 @@ import {
 } from './ipc/bug-report.ts';
 import {
   createEditorPresenceProbe,
+  createMacProtocolLookup,
   detectProtocol as detectProtocolImpl,
-  getMacApplicationInfoForProtocol,
   recordHandoff as recordHandoffImpl,
   revealAllowedRoots,
+  SETUP_PROBE_TIMEOUT_MS,
   showItemInFolder as showItemInFolderImpl,
   trashBoundFolder,
   trashBrainFolder,
@@ -3667,7 +3669,7 @@ function openNoteWindowFrom(
 
 function createMcpWiringCliSurface(): McpWiringCliSurface {
   return {
-    detectEditors: () => detectEditorsForSetup(probeEditorPresence),
+    detectEditors: () => detectEditorsForSetup(probeEditorPresenceForSetup),
     writeUserMcpConfigs: (writeOpts) => writeUserMcpConfigs(writeOpts),
     readExistingMcpEntry: (editorId, home) =>
       readExistingMcpEntry(userMcpTarget(editorId), '', home),
@@ -3818,22 +3820,26 @@ async function reconfigureMcpWiring(): Promise<boolean> {
   }
 }
 
-function probeWindowsPath(bin: string): Promise<number | null> {
+function probeWindowsPath(bin: string, timeoutMs?: number): Promise<number | null> {
   const systemRoot = getWindowsEnvValue(process.env, 'SystemRoot') ?? 'C:\\Windows';
   return runWindowsPathProbe(
     realProbeSpawn,
     join(systemRoot, 'System32', 'where.exe'),
     bin,
     realProbeTimers,
+    timeoutMs,
   );
 }
 
-function probeLoginShellOnPath(args?: readonly string[]): Promise<number | null> {
+function probeLoginShellOnPath(
+  args?: readonly string[],
+  timeoutMs?: number,
+): Promise<number | null> {
   return runLoginShellProbe(
     realProbeSpawn,
     resolveShell(process.env, { platform: process.platform }),
     realProbeTimers,
-    undefined,
+    timeoutMs,
     args,
   );
 }
@@ -3871,21 +3877,32 @@ let cliInstalledMapCache: {
   value: Promise<Partial<Record<TerminalCli, boolean>>>;
 } | null = null;
 
+function probeTerminalClis(timeoutMs?: number): Promise<Partial<Record<TerminalCli, boolean>>> {
+  return resolvePlatformCliInstalledMap({
+    platform: process.platform,
+    probePosix: (args) => probeLoginShellOnPath(args, timeoutMs),
+    probeWindows: (bin) => probeWindowsPath(bin, timeoutMs),
+  });
+}
+
 function resolveTerminalCliInstalledMap(): Promise<Partial<Record<TerminalCli, boolean>>> {
   const now = Date.now();
   if (cliInstalledMapCache && now - cliInstalledMapCache.at < CLI_INSTALLED_MAP_TTL_MS) {
     return cliInstalledMapCache.value;
   }
-  const value = resolvePlatformCliInstalledMap({
-    platform: process.platform,
-    probePosix: (args) => probeLoginShellOnPath(args),
-    probeWindows: (bin) => probeWindowsPath(bin),
-  }).catch((err) => {
+  const value = probeTerminalClis().catch((err) => {
     cliInstalledMapCache = null;
     throw err;
   });
   cliInstalledMapCache = { at: now, value };
   return value;
+}
+
+async function probeTerminalClisForSetup() {
+  const shared = await resolveTerminalCliInstalledMap();
+  return TERMINAL_CLI_IDS.every((cli) => shared[cli] !== undefined)
+    ? shared
+    : probeTerminalClis(SETUP_PROBE_TIMEOUT_MS);
 }
 
 function pickLoadedRendererForMcpDialog(): McpWiringDispatchTarget | undefined {
@@ -5788,23 +5805,33 @@ async function registerIpcHandlers() {
   registerBrainIntegrationsSettingsIpc();
 }
 
-const protocolDetectionDeps = {
+const protocolDetection = () => ({
   platform: process.platform,
   getApplicationInfoForProtocol:
     process.platform === 'darwin'
-      ? getMacApplicationInfoForProtocol
+      ? createMacProtocolLookup()
       : (url: string) => app.getApplicationInfoForProtocol(url),
-};
+});
+const protocolDetectionDeps = protocolDetection();
 
 function detectInstalledProtocol(scheme: string) {
   return detectProtocolImpl(protocolDetectionDeps, scheme);
 }
 
-const probeEditorPresence = createEditorPresenceProbe(
-  protocolDetectionDeps,
-  resolveTerminalCliInstalledMap,
-  () => testPinnedSchemeHandlers(process.env),
-  () => isCloudUserSkillHostPresent('copilot', osHomedir()),
+const editorPresence = (
+  deps: Parameters<typeof createEditorPresenceProbe>[0],
+  terminalClis: Parameters<typeof createEditorPresenceProbe>[1],
+) =>
+  createEditorPresenceProbe(
+    deps,
+    terminalClis,
+    () => testPinnedSchemeHandlers(process.env),
+    () => isCloudUserSkillHostPresent('copilot', osHomedir()),
+  );
+const probeEditorPresence = editorPresence(protocolDetectionDeps, resolveTerminalCliInstalledMap);
+const probeEditorPresenceForSetup = editorPresence(
+  { ...protocolDetection(), timeoutMs: SETUP_PROBE_TIMEOUT_MS },
+  probeTerminalClisForSetup,
 );
 
 function globalMcpWriterSurface(): GlobalWriterSurface {

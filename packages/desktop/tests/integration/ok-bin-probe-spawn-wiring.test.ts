@@ -23,7 +23,7 @@ const INDEX_SOURCE = readFileSync(INDEX_TS, 'utf-8');
 const DETECTION_SITES = [
   'resolveTerminalClaudeReadiness',
   'resolveTerminalCliOnPath',
-  'resolveTerminalCliInstalledMap',
+  'probeTerminalClis',
 ];
 
 function functionBody(src: string, name: string): string {

@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { detectAgentsForRegistry } from '../../src/main/agent-registry-probes.ts';
-import { createEditorPresenceProbe, detectProtocol } from '../../src/main/ipc-handlers.ts';
+import {
+  createEditorPresenceProbe,
+  createMacProtocolLookup,
+  detectProtocol,
+  SETUP_PROBE_TIMEOUT_MS,
+} from '../../src/main/ipc-handlers.ts';
 
 const handler = { name: 'Example Editor', path: '/Applications/Example Editor.app' };
 
@@ -60,6 +65,101 @@ describe('editor presence', () => {
       expect((await probes.presence()).schemeHandler['lm-studio']).toBe(true);
     },
   );
+
+  test('setup waits for a slow app, and the other places keep their short limit meanwhile', async () => {
+    const answersOf = (timeoutMs?: number) =>
+      createEditorPresenceProbe(
+        {
+          platform: 'darwin',
+          getApplicationInfoForProtocol: () =>
+            new Promise((resolve) => {
+              setTimeout(() => resolve(handler), 6000);
+            }),
+          runMacOsProbe: async () => false,
+          ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        },
+        async () => ({}),
+        () => null,
+        () => false,
+      )();
+    const seen: Record<string, boolean | undefined> = {};
+    const note = (place: string) => (answer: Awaited<ReturnType<typeof answersOf>>) => {
+      seen[place] = answer.schemeHandler.cursor;
+    };
+    void answersOf(SETUP_PROBE_TIMEOUT_MS).then(note('setup'));
+    void answersOf().then(note('settings'));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(seen).toStrictEqual({ settings: undefined });
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(seen).toStrictEqual({ settings: undefined, setup: true });
+  });
+
+  test('one Mac process answers for every app, each under its own link', async () => {
+    const editor = { name: 'Éditeur "Pro"', path: '/Applications/Éditeur "Pro".app' };
+    const processes: (readonly string[])[] = [];
+    const deps = {
+      platform: 'darwin' as const,
+      getApplicationInfoForProtocol: createMacProtocolLookup(async (urls) => {
+        processes.push([...urls]);
+        return JSON.stringify(urls.map((url) => (url === 'cursor://' ? editor : null)));
+      }),
+      runMacOsProbe: async () => false,
+    };
+    const presence = createEditorPresenceProbe(
+      deps,
+      async () => ({}),
+      () => null,
+      () => true,
+    );
+    expect((await presence()).schemeHandler).toEqual({
+      'claude-code': false,
+      codex: false,
+      cursor: true,
+      'lm-studio': false,
+      copilot: false,
+      antigravity: false,
+      'antigravity-ide': false,
+    });
+    expect(processes).toHaveLength(1);
+    expect(await detectProtocol(deps, 'cursor')).toEqual({
+      installed: true,
+      displayName: editor.name,
+    });
+  });
+
+  test('a Mac process that ran into its deadline is no answer for any app, and is asked again', async () => {
+    const run = vi.fn(
+      (_urls: readonly string[], signal: AbortSignal) =>
+        new Promise<string>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        }),
+    );
+    const presence = createEditorPresenceProbe(
+      {
+        platform: 'darwin',
+        getApplicationInfoForProtocol: createMacProtocolLookup(run),
+        runMacOsProbe: async (scheme) => scheme === 'claude',
+      },
+      async () => ({}),
+      () => null,
+      () => true,
+    );
+    const pending = presence();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await pending).schemeHandler).toStrictEqual({
+      'claude-code': true,
+      codex: undefined,
+      cursor: undefined,
+      'lm-studio': undefined,
+      copilot: undefined,
+      antigravity: undefined,
+      'antigravity-ide': undefined,
+    });
+    expect(run.mock.calls[0]?.[1].aborted).toBe(true);
+
+    run.mockImplementation(async (urls) => JSON.stringify(urls.map(() => handler)));
+    expect((await presence()).schemeHandler['lm-studio']).toBe(true);
+  });
 
   test('caches a confirmed LM Studio absence until the presence TTL expires', async () => {
     const lookup = vi.fn<() => Promise<typeof handler | null>>().mockResolvedValue(null);
@@ -179,3 +279,16 @@ test.skipIf(process.platform === 'win32').for([
 
   expect((await presence()).schemeHandler).toMatchObject({ cursor });
 });
+
+test.runIf(process.platform === 'darwin')(
+  'the Mac process answers several links, each in its place',
+  async ({ signal }) => {
+    const lookup = createMacProtocolLookup();
+    const links = ['ok-link-no-app-opens://', 'https://', 'ok-other-link-no-app-opens://'];
+    expect(await Promise.all(links.map((link) => lookup(link, signal)))).toEqual([
+      null,
+      { name: expect.any(String), path: expect.stringContaining('.app') },
+      null,
+    ]);
+  },
+);

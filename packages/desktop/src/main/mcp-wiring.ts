@@ -462,15 +462,22 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
 
   const checkTools = async (): Promise<McpWiringDetection | null> => {
     const event = 'mcp-wiring-tools-checked';
+    const startedAt = performance.now();
+    const elapsedMs = () => Math.round(performance.now() - startedAt);
     let found: ReadonlySet<McpWiringEditorId> | null;
     try {
       found = await cli.detectEditors();
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      logger.event({ event, severity: 'warn', found: null, error });
+      logger.event({ event, severity: 'warn', found: null, elapsedMs: elapsedMs(), error });
       return null;
     }
-    logger.event({ event, severity: found ? 'info' : 'warn', found: found?.size ?? null });
+    logger.event({
+      event,
+      severity: found ? 'info' : 'warn',
+      found: found?.size ?? null,
+      elapsedMs: elapsedMs(),
+    });
     if (found === null) return null;
     offeredSkills = planSkills(found) ?? offeredSkills;
     return {
