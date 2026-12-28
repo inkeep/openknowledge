@@ -653,6 +653,61 @@ test('an outside writer can start with the exact saved text and append after a p
   expect(rig.errors).toEqual([]);
 });
 
+test.each([
+  { state: 'finishes empty', output: '' },
+  { state: 'clears a page the host filled', output: '', filled: true },
+  { state: 'writes later', output: 'Program one.\n\nProgram two.\n' },
+])('an agent appends to the cleared page while its writer $state', async ({ output, filled }) => {
+  const name = storedDocumentPath('note.md');
+  const base = 'Return the rental car.\n';
+  const rig = await openRig({
+    files: { 'note.md': filled ? '' : base },
+    dateAt: async () => Date.now(),
+  });
+  const path = join(rig.folder, name);
+  if (filled) {
+    await rig.writeThroughApp(name, base);
+    await rig.files.project();
+    expect(await readFile(path, 'utf8')).toBe(base);
+  }
+  const writer = await open(path, 'w');
+  onTestFinished(() => writer.close());
+  rig.files.nudge();
+  await rig.settle();
+  expect(await rig.head(name)).toMatchObject({ ok: true, content: base });
+  await rig.files.takeInBeforeAgentWrite(name, 2_000);
+  expect(await rig.head(name)).toMatchObject({ ok: true, content: '' });
+  const appended = 'Pick up the key.\n';
+  await rig.writeThroughApp(name, appended);
+  expect(await rig.files.settleAfterAgentWrite(name, { intake: true, budgetMs: 5_000 })).toEqual({
+    saved: false,
+    reason: 'writing',
+  });
+  expect(await readFile(path, 'utf8')).toBe('');
+  rig.advance(3_000);
+  await writer.writeFile(output);
+  await writer.close();
+  rig.files.nudge();
+  await rig.settle();
+  expect(await readFile(path, 'utf8')).toBe(output);
+  rig.advance(10_000);
+  await rig.settle();
+  const saved = await readFile(path, 'utf8');
+  if (output === '') expect(saved).toBe(appended);
+  else {
+    expect(saved.split('Pick up the key.')).toHaveLength(2);
+    expect(saved.split('Program one.')).toHaveLength(2);
+    expect(saved.split('Program two.')).toHaveLength(2);
+    expect(saved.indexOf('Program one.')).toBeLessThan(saved.indexOf('Program two.'));
+    expect(saved).not.toContain('rental car');
+  }
+  expect(await rig.head(name)).toMatchObject({ ok: true, content: saved });
+  await rig.reopen();
+  expect(await rig.head(name)).toMatchObject({ ok: true, content: saved });
+  expect(await readFile(path, 'utf8')).toBe(saved);
+  expect(rig.errors).toEqual([]);
+});
+
 test('an agent edit during an empty write stays on the page with an honest save receipt', async () => {
   const base = '# Note\n\nFirst.\n\nLast.\n';
   const rig = await openRig({
@@ -661,9 +716,9 @@ test('an agent edit during an empty write stays on the page with an honest save 
   });
   const name = storedDocumentPath('note.md');
   const path = join(rig.folder, name);
+  expect(await rig.files.takeInBeforeAgentWrite(name, 2_000)).toEqual({ kind: 'none' });
   await writeFile(path, '');
   expect(await rig.files.recheckDocuments([name])).toEqual({ checked: 0, found: 0 });
-  expect(await rig.files.takeInBeforeAgentWrite(name, 2_000)).toEqual({ kind: 'deferred' });
   await rig.writeThroughApp(name, base.replace('Last.', 'Last, agent.'));
   expect(await rig.files.settleAfterAgentWrite(name, { intake: true, budgetMs: 60_000 })).toEqual({
     saved: false,

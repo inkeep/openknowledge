@@ -7,6 +7,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   realpath,
@@ -59,6 +60,7 @@ import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import * as Y from 'yjs';
+import { OutsideWrites } from '../../local-brain/src/outside-writes.ts';
 import { OPAQUE_ORIGIN_REFUSAL_DETAIL } from '../../server/src/ingress-policy.ts';
 import { SINGLE_FILE_PREVIEW_REFUSAL } from '../../server/src/public-api/local-call-semantics.ts';
 import { requestTargetStatus } from '../../server/src/request-target.test-helper.ts';
@@ -2111,6 +2113,67 @@ async function typeInDraft(host: LocalFolderHost): Promise<void> {
   });
   await page.disconnect();
 }
+
+test.each(['finished', 'finished a second ago', 'emptied the file again'])(
+  'closing a single file after a shorter rewrite when its writer has %s',
+  async (state) => {
+    const clock = createManualClock();
+    onTestFinished(installWatcherClock(clock));
+    const box = await singleFileBox();
+    const file = join(box.folder, 'draft.md');
+    await writeFile(file, 'Monday file\n\nOne line\n\nLast word\n');
+    const host = await bootSingleFile(box);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const outside = 'Corrected before next visit\n';
+    const writer = await open(file, 'w');
+    onTestFinished(() => writer.close());
+    await writer.writeFile(outside);
+    if (state !== 'emptied the file again') await writer.close();
+    await host.localBrain.files.reconcileUnlessRefused(() => undefined);
+    const page = await host.runtime.hocuspocus.openDirectConnection('draft.md');
+    await page.transact((document) => {
+      const source = document.getText('source');
+      expect(source.toString()).toBe(outside);
+      source.insert(source.length - 1, ' Bravo');
+    });
+    await page.disconnect();
+    clock.advance(state === 'finished a second ago' ? 1_000 : 2_000);
+    expect(readFileSync(file, 'utf8')).toBe(outside);
+    if (state === 'emptied the file again') await writer.truncate(0);
+    let heldAtClose = false;
+    if (state === 'finished a second ago') {
+      const delayFor = OutsideWrites.prototype.delayFor;
+      vi.spyOn(OutsideWrites.prototype, 'delayFor').mockImplementation(function (
+        this: OutsideWrites,
+        documents,
+        includeCuts,
+      ) {
+        const delay = delayFor.call(this, documents, includeCuts);
+        if (!delay) return delay;
+        expect(readFileSync(file, 'utf8')).toBe(outside);
+        heldAtClose = true;
+        clock.advance(delay);
+        return delayFor.call(this, documents, includeCuts);
+      });
+    }
+    await host.close();
+    hosts.splice(hosts.indexOf(host), 1);
+    expect(heldAtClose).toBe(state === 'finished a second ago');
+    if (state === 'emptied the file again') {
+      clock.advance(1_000);
+      await writer.write('Later.\n', 0);
+      await writer.close();
+      expect(readFileSync(file, 'utf8')).toBe('Later.\n');
+      expect(singleFileSessionSettled(box.session)).toBe(false);
+    } else {
+      expect(readFileSync(file, 'utf8')).toBe('Corrected before next visit Bravo\n');
+      expect(singleFileSessionSettled(box.session)).toBe(true);
+    }
+  },
+);
 
 test.each([
   { state: 'empty', outside: '' },

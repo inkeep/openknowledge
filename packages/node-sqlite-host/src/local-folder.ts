@@ -842,6 +842,8 @@ async function openLocalFolderBrain(
         );
       },
       agentWriteDisk: {
+        takeInClearedPage: (path, access) =>
+          local.files.takeInClearedPage(path, access, PROJECTION_DEADLINE_MS),
         afterExec: (paths) => local.files.settleExecWrites(paths, PROJECTION_DEADLINE_MS),
         beforeWrite: (path, budgetMs) => local.files.takeInBeforeAgentWrite(path, budgetMs),
         afterWrite: (path, settle) => local.files.settleAfterAgentWrite(path, settle),
@@ -1491,7 +1493,10 @@ export async function startLocalFolderHost(
         ? async (reason, detail) => {
             await closeSteps.run('local.single-file.settle', () =>
               settleSingleFileSession(
-                (budgetMs) => served.brain.settleProjection(budgetMs),
+                (budgetMs) => {
+                  served.brain.localBrain.files.beginSingleFileClose();
+                  return served.brain.settleProjection(budgetMs);
+                },
                 brainDir,
                 log,
               ),

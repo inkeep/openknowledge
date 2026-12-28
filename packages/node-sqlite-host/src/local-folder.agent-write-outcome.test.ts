@@ -16,6 +16,7 @@ import { HocuspocusProvider } from '@hocuspocus/provider';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
+import { MCP_SESSION_ID_HEADER } from '@inkeep/openknowledge-server';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -184,8 +185,116 @@ test.each(['excluded', 'hard link', 'not valid UTF-8'] as const)(
   },
 );
 
-test('a document write and exec both explain a writer hold and leave excluded pages separate', async () => {
+test('a tool read takes a pending clear into the page before copying it', async () => {
   onTestFinished(installWatcherClock(createManualClock()));
+  const { host, file, heldIntake } = await bootFolder();
+  await host.opening;
+  const page = new Y.Doc();
+  await collaborate(host, 'doc.md', page);
+  expect(page.getText('source').toString()).toBe(SAVED);
+  const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, fetch);
+  onTestFinished(() => client.close());
+  const url = `${host.url}/v1/brains/local`;
+  const before = await fetch(`${url}/documents/content?path=doc.md`, {
+    headers: { 'openknowledge-connection-type': 'cli' },
+  });
+  const { etag } = await before.json();
+  expect(etag).toBeTypeOf('string');
+  await vi.waitFor(
+    async () => {
+      const stored = await host.runtime.application.documentCorpusReadService.readMirroredHead(
+        storedDocumentPath('doc.md'),
+      );
+      expect(stored).toMatchObject({ ok: true, content: SAVED });
+    },
+    { timeout: 20_000 },
+  );
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  heldIntake.clear();
+  await writeFile(file, '');
+  await host.localBrain.files.reconcileUnlessRefused(() => undefined);
+  const resident = host.runtime.hocuspocus.documents.get('doc.md')?.getText('source');
+  expect(resident?.toString()).toBe(SAVED);
+  const result = await client.callTool({
+    name: 'exec',
+    arguments: {
+      command: 'stat -c %s doc.md && cat doc.md && cat doc.md > copy.md && stat -c %s doc.md',
+    },
+  });
+  expect.soft(result.structuredContent).toMatchObject({ exitCode: 0, stdout: '0\n0\n' });
+  expect.soft(result.structuredContent).not.toHaveProperty('enrichedPaths.0.title');
+  expect.soft(await documentText(host, 'copy.md')).toBe('');
+  expect.soft(await documentText(host)).toBe('');
+  expect(resident?.toString()).toBe('');
+  const refused = await writeDocumentAt(url, 'doc.md', {
+    mode: 'append',
+    content: 'Stale.\n',
+    ifMatch: etag,
+  });
+  expect(refused.status).toBe(412);
+  expect(resident?.toString()).toBe('');
+});
+
+test.each([
+  {
+    writes: 'edits the page it read',
+    command: "sed -i 's/Tail/Tale/' doc.md",
+    page: expect.stringMatching(/^Tale\.\n?$/),
+  },
+  {
+    writes: 'puts back the text it read',
+    command: 'cp doc.md scratch.md && cp scratch.md doc.md',
+    page: '',
+  },
+  {
+    writes: 'replaces a page an earlier command read',
+    command: "printf '# Doc\\n\\nNew.\\n' > doc.md",
+    page: '# Doc\n\nNew.\n',
+  },
+  { writes: 'appends', command: 'echo New >> doc.md', page: 'New\n' },
+  { writes: 'reads and appends', command: 'cat doc.md && echo New >> doc.md', page: 'New\n' },
+])(
+  'a command that $writes keeps cleared text out before the folder event',
+  async ({ command, page }) => {
+    const clock = createManualClock();
+    onTestFinished(installWatcherClock(clock));
+    const { host, file, heldIntake } = await bootFolder();
+    await host.opening;
+    const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, (url, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set(MCP_SESSION_ID_HEADER, 'c0ffee00-1111-4222-8333-444455556666');
+      return fetch(url, { ...init, headers });
+    });
+    onTestFinished(() => client.close());
+    const exec = (line: string) => client.callTool({ name: 'exec', arguments: { command: line } });
+    expect((await exec('cat doc.md')).structuredContent).toMatchObject({ stdout: SAVED });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await writeFile(file, '');
+    expect(await documentText(host)).toBe(SAVED);
+
+    expect((await exec(command)).structuredContent).toMatchObject({ exitCode: 0 });
+    heldIntake.clear();
+    await host.localBrain.files.reconcileUnlessRefused(() => undefined);
+
+    const text = await documentText(host);
+    expect(text).toEqual(page);
+    expect(await readFile(file, 'utf8')).toBe('');
+    clock.advance(10_000);
+    await host.localBrain.files.reconcileUnlessRefused(() => undefined);
+    expect(await documentText(host)).toBe(text);
+    expect(await readFile(file, 'utf8')).toBe(text);
+  },
+);
+
+test('a document write and exec both explain a writer hold and leave excluded pages separate', async () => {
+  const clock = createManualClock();
+  onTestFinished(installWatcherClock(clock));
   const { host, file, heldIntake } = await bootFolder({
     'also.md': SAVED,
     'skip.md': SAVED,
@@ -203,7 +312,7 @@ test('a document write and exec both explain a writer hold and leave excluded pa
   await writeFile(file, '');
   await writeFile(join(folder, 'also.md'), '');
   await host.localBrain.files.reconcileUnlessRefused(() => undefined);
-  expect(await documentText(host)).toBe(SAVED);
+  expect(await documentText(host)).toBe('');
   const answer = await writeDocument(host, 'First.\n', 'append');
   expect(answer).toMatchObject({
     status: 200,
@@ -235,12 +344,16 @@ test('a document write and exec both explain a writer hold and leave excluded pa
   });
   expect(await documentText(host)).toContain('First.');
   expect(await documentText(host)).toContain('Next');
-  expect(await documentText(host, 'also.md')).toContain('Two');
+  expect(await documentText(host, 'also.md')).toBe('Two\n');
   expect(await documentText(host, 'skip.md')).toContain('Three');
   expect(await readFile(file, 'utf8')).toBe('');
   expect(await readFile(join(folder, 'also.md'), 'utf8')).toBe('');
   expect(await readFile(join(folder, 'skip.md'), 'utf8')).toBe(SAVED);
   expect(await readFile(join(folder, 'other.md'), 'utf8')).toContain('Four');
+  clock.advance(10_000);
+  await host.localBrain.files.reconcileUnlessRefused(() => undefined);
+  expect(await readFile(file, 'utf8')).toBe('First.\nNext\n');
+  expect(await readFile(join(folder, 'also.md'), 'utf8')).toBe('Two\n');
 });
 
 test('exec groups excluded pages including a move and lists each blocking path separately', async () => {

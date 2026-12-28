@@ -413,7 +413,10 @@ export function createBrainDocumentsPublicApi(options: BrainDocumentsPublicApiOp
     requested: DocumentPath,
   ) => {
     const authority = await documentAuthority(context, documentPath, 'can_view', requested);
-    const read = inScope(errors, documentPath)
+    const admitted = inScope(errors, documentPath);
+    if (admitted)
+      await options.application?.agentWriteDisk?.takeInClearedPage?.(documentPath, 'read');
+    const read = admitted
       ? await options.documents.readDoc(documentPath).catch((error: unknown): never => {
           if (error instanceof QuarantinedDocumentError)
             throw operationError(errors, new QuarantinedPageOpenError(documentPath));

@@ -55,6 +55,7 @@ import {
   getLogger,
   isRecognizedResidentRetirement,
   isSupportedAssetFile,
+  isSystemDoc,
   type KeptBlockCounts,
   type NativeFolderEvent,
   nextFreshnessDelayMs,
@@ -96,6 +97,7 @@ import {
   documentPathOfFile,
   importedDocClassForFile,
   inImportScope,
+  lexicalDocClass,
 } from './document-class.ts';
 import { eventLoopTurnDue, nextEventLoopTurn, yieldIfEventLoopStarved } from './event-loop-turn.ts';
 import {
@@ -1365,6 +1367,13 @@ export class LocalFileSync {
     });
   }
 
+  beginSingleFileClose(): void {
+    const { singleDocument, storage, outsideWrites } = this.#options;
+    if (singleDocument === undefined) return;
+    const id = storage.docRegistry.idForPath(singleDocument);
+    if (id !== undefined) outsideWrites?.beginSingleFileClose(id);
+  }
+
   async reconcileSettled(): Promise<LocalFileSyncPass> {
     if (this.#closed) throw new LocalFileSyncClosedError();
     const pass = await this.#reconcileAndPublish(() => this.#settledPass(), false);
@@ -1748,20 +1757,20 @@ export class LocalFileSync {
     tx: BrainTransaction,
     file: ImportedFile,
     proposal: LocalFileProposal,
-    site: 'watcher' | 'agent-write' = 'watcher',
+    site: 'watcher' | 'before-agent-write' | 'agent-write' = 'watcher',
     renamedFrom?: string,
   ): LocalFileDecision | undefined {
     const { outsideWrites } = this.#options;
     const ready = outsideWrites ? outsideWrites.observe(tx, file, proposal, renamedFrom) : proposal;
-    if (ready === undefined) return undefined;
+    if (ready === undefined && site !== 'before-agent-write') return undefined;
     const saves = [...this.#waitingAgentWrites].filter(({ id }) => id === proposal.docId);
     const baseBytes = saves.length === 0 ? 0 : syncedSize(tx, proposal);
     const decision = reconcileLocalFile(
       tx,
-      ready,
+      ready ?? { ...proposal, keepNewer: { exempt: () => true } },
       this.#options.embeds,
       this.#options.rendersAsBaseline,
-      site,
+      site === 'watcher' ? 'watcher' : 'agent-write',
     );
     if (decision.kind === 'accepted') {
       const taken = takeInOf([decision], { baseBytes, diskBytes: file.bytes.byteLength });
@@ -2070,18 +2079,35 @@ export class LocalFileSync {
     return 'unstable';
   }
 
+  async takeInClearedPage(
+    path: DocumentPath,
+    access: 'read' | 'write',
+    budgetMs: number,
+  ): Promise<boolean> {
+    const { root, storage, filter, outsideWrites } = this.#options;
+    const id = storage.docRegistry.idForPath(path);
+    if (id === undefined || isSystemDoc(path) || lexicalDocClass(path) !== 'markdown') return false;
+    if (!outsideWrites?.waitingOnEmpty(id)) {
+      if (access === 'read' || !pageInScope(filter, path)) return false;
+      const file = await lstat(join(root.path, path)).catch(() => undefined);
+      if (file?.size !== 0 || !file.isFile() || file.nlink !== 1) return false;
+    }
+    const intake = await this.takeInBeforeAgentWrite(path, budgetMs);
+    return intake.kind === 'taken-in' || (access === 'read' && intake.kind === 'none');
+  }
+
   takeInBeforeAgentWrite(path: DocumentPath, budgetMs: number): Promise<AgentWriteIntake> {
     return this.#agentWriteWork(
       budgetMs,
       DEFERRED,
       'finish',
       { stage: 'before-commit', path },
-      (deadline) => this.#takeIn(path, deadline),
+      (deadline) => this.#takeIn(path, deadline, 'before-agent-write'),
     ).catch((error: unknown) => {
       if (!(error instanceof LocalFileSyncClosedError || error instanceof BrainFolderGoneError))
         log.warn(
           { err: error, stage: 'before-commit', 'doc.name': path },
-          'An agent write went ahead without taking its file in first',
+          'A tool went ahead without taking its file in first',
         );
       return DEFERRED;
     });
@@ -2241,7 +2267,11 @@ export class LocalFileSync {
     return taken;
   }
 
-  async #takeIn(documentPath: DocumentPath, deadline: number): Promise<AgentWriteIntake> {
+  async #takeIn(
+    documentPath: DocumentPath,
+    deadline: number,
+    site: 'before-agent-write' | 'agent-write' = 'agent-write',
+  ): Promise<AgentWriteIntake> {
     const { db, storage, root, filter, bindingId, projector, publishResident, gitFence } =
       this.#options;
     const id = storage.docRegistry.idForPath(documentPath);
@@ -2334,7 +2364,7 @@ export class LocalFileSync {
           file,
           keepNewer,
         ),
-        'agent-write',
+        site,
       );
     });
     if (decision === undefined) {

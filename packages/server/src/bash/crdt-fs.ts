@@ -75,6 +75,7 @@ import type {
   MkdirOptions,
   RmOptions,
 } from 'just-bash/browser';
+import type { AgentWriteDisk } from '../agent-write-disk.ts';
 import { assetNameSpellings, mentionAssetReferences } from '../asset-reference-candidates.ts';
 import type {
   createAssetMoveRewriteContext,
@@ -116,6 +117,7 @@ export interface StoredFileDeps {
 }
 
 export interface CrdtFileSystemDeps {
+  readonly takeInClearedPage?: AgentWriteDisk['takeInClearedPage'];
   readonly registry: Required<Pick<DocRegistry, 'catalogSnapshot' | 'folderGraph'>> &
     Pick<DocRegistry, 'listSymlinks'> &
     Partial<Pick<DocRegistry, 'recordedTimes'>>;
@@ -1324,6 +1326,17 @@ export class CrdtFileSystem implements IFileSystem {
     return base?.get(path) ?? connection?.views.lastSeen(connection.id, path);
   }
 
+  private async versionToEdit(
+    path: DocumentPath,
+    fromHead: boolean,
+  ): Promise<StoredHeadVersion | undefined> {
+    const read = this.reads.findLast((entry) => entry.documentPath === path)?.version;
+    if (read && !fromHead) return read;
+    if (await this.deps.takeInClearedPage?.(path, 'write'))
+      return read ?? this.deps.base?.get(path);
+    return this.lastReadVersion(path);
+  }
+
   private async writtenRecently(
     documentPath: DocumentPath,
     op: string,
@@ -1347,7 +1360,7 @@ export class CrdtFileSystem implements IFileSystem {
     fromHead: boolean,
   ): Promise<PageBase> {
     if (node.base) return node.base;
-    const read = this.lastReadVersion(origin.path);
+    const read = await this.versionToEdit(origin.path, fromHead);
     const stored = await this.readStore(
       op,
       path,
@@ -1386,6 +1399,8 @@ export class CrdtFileSystem implements IFileSystem {
     if (!node.origin) throw noEntry(op, path);
     const logPath = segmentsOf(path).join('/');
     const documentPath = node.origin.path;
+    if (await this.deps.takeInClearedPage?.(documentPath, 'read'))
+      return this.headText(documentPath, op, path, record);
     if (!(await this.writtenRecently(documentPath, op, path))) {
       if (record && (await this.cannotMatch(documentPath))) return '';
       await this.takeReadTurn();
@@ -1921,6 +1936,7 @@ export class CrdtFileSystem implements IFileSystem {
     const documentPath = node.origin.path;
     return (
       this.deps.expectedHeads?.has(documentPath) === true ||
+      (await this.deps.takeInClearedPage?.(documentPath, 'read')) === true ||
       (await this.writtenRecently(documentPath, 'stat', path))
     );
   }

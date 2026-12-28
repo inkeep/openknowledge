@@ -34,6 +34,7 @@ interface QuietPeriod {
   awaitedMove?: string | undefined;
   readonly empty: boolean;
   readonly cut: boolean;
+  readonly closing?: true;
   gitExempt: boolean;
 }
 
@@ -92,7 +93,7 @@ export class OutsideWrites {
     let delay: number | undefined;
     for (const docId of documents) {
       const waiting = this.#writes.get(docId)?.waiting;
-      if (waiting?.cut && !includeCuts) continue;
+      if (waiting?.cut && !waiting.closing && !includeCuts) continue;
       delay = Math.max(delay ?? 0, waiting ? dueAt(waiting) - this.#clock.monotonicNow() : 0);
     }
     return delay;
@@ -102,9 +103,21 @@ export class OutsideWrites {
     return this.delayFor([docId], false);
   }
 
+  beginSingleFileClose(docId: string): void {
+    const write = this.#writes.get(docId);
+    if (!write?.waiting?.cut || write.waiting.empty || write.waiting.closing) return;
+    const { waiting } = write;
+    const quietAt = waiting.quietAt - this.#waits.unfinishedMs + this.#waits.quietMs;
+    this.#writes.set(docId, { ...write, waiting: { ...waiting, closing: true, quietAt } });
+  }
+
   holds(docId: string): boolean {
     const waiting = this.#writes.get(docId)?.waiting;
     return waiting !== undefined && dueAt(waiting) > this.#clock.monotonicNow();
+  }
+
+  waitingOnEmpty(docId: string): boolean {
+    return this.#writes.get(docId)?.waiting?.empty === true;
   }
 
   startMoveWait(docId: string, path: string): boolean {
