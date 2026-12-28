@@ -2,6 +2,7 @@ import { SYSTEM_FILE_NAMES } from '@inkeep/openknowledge-core/constants/upload';
 
 export const MAX_FILES_PER_DROP = 100;
 export const MAX_BYTES_PER_DROP = 500 * 1024 * 1024;
+const CONCURRENT_FILE_READS = 4;
 
 export type DroppedRoot =
   | { readonly kind: 'file'; readonly file: File }
@@ -106,18 +107,23 @@ export async function collectDroppedFiles(
     if (counted > maxFiles) return TOO_MANY_FILES;
   }
 
+  const pending = listed.entries();
+  const readEntries = async () => {
+    for (const [index, item] of pending) {
+      if ('file' in item) continue;
+      const file = await readFile(item.entry).catch(() => null);
+      if (file !== null) listed[index] = { file, folders: item.folders };
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENT_FILE_READS, listed.length) }, readEntries),
+  );
+
   const files: DroppedFile[] = [];
   const unreadableFiles: string[] = [];
   for (const item of listed) {
-    if ('file' in item) {
-      files.push(item);
-      continue;
-    }
-    try {
-      files.push({ file: await readFile(item.entry), folders: item.folders });
-    } catch {
-      unreadableFiles.push([...item.folders, item.entry.name].join('/'));
-    }
+    if ('file' in item) files.push(item);
+    else unreadableFiles.push([...item.folders, item.entry.name].join('/'));
   }
   return { kind: 'read', files, unreadableFiles, unreadableFolders };
 }

@@ -95,6 +95,7 @@ import { startCloudSidebarUpload } from '@/components/file-tree-cloud-upload';
 import { createFileTreeStyle, FILE_TREE_DENSITY_OPTIONS } from '@/components/file-tree-density';
 import { applyExtensionBadges } from '@/components/file-tree-extension-badge';
 import { watchFolderPrefetchIntent } from '@/components/file-tree-folder-loading';
+import { type HeldTreeRow, heldTreeRows } from '@/components/file-tree-held-rows';
 import {
   AGENT_DECORATION_ICON_ID,
   BROKEN_LINK_DECORATION_ICON_ID,
@@ -510,6 +511,19 @@ function renderListedNotices(
       ) : null}
     </>
   );
+}
+
+const slowFolderChecks = heldTreeRows<void>();
+
+function trackFolderCheck(signal: AbortSignal) {
+  let check: HeldTreeRow<void> | undefined;
+  const timer = setTimeout(() => {
+    if (!signal.aborted) check = slowFolderChecks.hold();
+  }, 150);
+  return () => {
+    clearTimeout(timer);
+    check?.release();
+  };
 }
 
 interface ExternalDrop {
@@ -1655,6 +1669,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const handleDropCompleteRef = useRef<(event: FileTreeDropResult) => void>(() => {});
   const activeTargetRef = useRef(activeTarget);
   const [emptyExternalFileDropActive, setEmptyExternalFileDropActive] = useState(false);
+  const checkingFiles = slowFolderChecks.useRows().length > 0;
 
   useEffect(() => {
     if (loading || documents.length === 0) return;
@@ -4011,9 +4026,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     requestScope: BrainRequestScope,
   ) {
     const capped = isCloudBrain();
+    const summarized = roots.some((root) => root.kind === 'folder');
+    const finishCheck = summarized ? trackFolderCheck(requestScope.signal) : undefined;
     const collected = await collectDroppedFiles(roots, {
       maxFiles: capped ? MAX_FILES_PER_DROP : Number.POSITIVE_INFINITY,
-    });
+    }).finally(finishCheck);
     if (requestScope.signal.aborted) {
       showDropCancelled(requestScope);
       return;
@@ -4037,7 +4054,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       })),
       unreadableFiles,
       unreadableFolders,
-      summarized: roots.some((root) => root.kind === 'folder'),
+      summarized,
     };
     const destinations = drop.uploads.map(
       ({ file, parentDir: uploadDir }) => `${folderPathToTreeDirectoryPath(uploadDir)}${file.name}`,
@@ -5540,14 +5557,24 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       : t`Reconnecting…`
     : null;
   const serverUnreachable = error === couldNotReachServerTitle;
+  const folderCheckStatus = (
+    <p
+      aria-live="polite"
+      aria-atomic="true"
+      className="px-3.5 py-1 text-muted-foreground text-xs empty:sr-only empty:p-0"
+    >
+      {checkingFiles ? t`Checking files` : null}
+    </p>
+  );
 
   if (documents.length === 0) {
     if (reconnectNotice !== null) {
       return (
-        <div className="flex flex-1 items-center justify-center py-8">
+        <div className="flex flex-1 flex-col items-center justify-center py-8">
           <span role="status" className="select-none text-muted-foreground text-sm">
             {reconnectNotice}
           </span>
+          {folderCheckStatus}
         </div>
       );
     }
@@ -5558,6 +5585,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             {error}
           </span>
           {serverUnreachable ? <RestartServerButton /> : null}
+          {folderCheckStatus}
         </div>
       );
     }
@@ -5568,6 +5596,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         onDragLeave={handleEmptyExternalFileDragLeave}
         onDrop={handleEmptyExternalFileDrop}
         onCreate={canEdit ? () => startCreating('file', '') : undefined}
+        folderCheckStatus={folderCheckStatus}
       />
     );
   }
@@ -5733,6 +5762,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             )
           }
         />
+        {folderCheckStatus}
         {treeSearch.open ? (
           <p
             role="status"
@@ -5773,6 +5803,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
 interface FileTreeEmptyStateProps {
   active: boolean;
+  folderCheckStatus?: ReactNode;
   onDragOver: (event: ReactDragEvent<HTMLElement>) => void;
   onDragLeave: (event: ReactDragEvent<HTMLElement>) => void;
   onDrop: (event: ReactDragEvent<HTMLElement>) => void;
@@ -5786,6 +5817,7 @@ function EmptyFileTree(props: FileTreeEmptyStateProps) {
 export function FileTreeEmptyState({
   active,
   arrival = 'settled',
+  folderCheckStatus,
   onDragOver,
   onDragLeave,
   onDrop,
@@ -5828,6 +5860,7 @@ export function FileTreeEmptyState({
           )}
         </>
       ) : null}
+      {folderCheckStatus}
     </section>
   );
 }

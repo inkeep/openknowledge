@@ -624,6 +624,18 @@ function releaseAtTeardown(release: () => void) {
   heldUntilTeardown.push(release);
 }
 
+function controlFolderCheckDelay() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return async () => {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+  };
+}
+
 beforeEach(() => {
   toast.clearAll();
   _resetSyncedFolder();
@@ -883,6 +895,11 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     });
 
     dropWithFolders(row, [trip], []);
+    expect(screen.queryByText('Checking files')).toBeNull();
+    expect((await screen.findByText('Checking files')).getAttribute('aria-live')).toBe('polite');
+    expect(host.writes).toEqual([]);
+    expect(windowUploadRequests()).toEqual([]);
+    expect(shownNotices()).toEqual([]);
     emitFileTreeMenuActionRename(
       { kind: 'folder', target: 'notes', folderPath: 'notes' },
       'archive',
@@ -891,6 +908,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     await waitFor(() =>
       expect(host.writes.map(({ target }) => target.parentPath)).toEqual(['notes/Trip/plan.png']),
     );
+    expect(screen.queryByText('Checking files')).toBeNull();
     reply.resolve();
 
     await waitFor(() => expect(answeredWritesAtRename).toHaveLength(1));
@@ -1116,6 +1134,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     const dropZone = await renderEmptyTree();
     await folderStateReadAs(true);
 
+    const passDelay = controlFolderCheckDelay();
     dropWithFolders(dropZone, [dirEntry('Photos', [fileEntry(photoFile('cover.png'))])], []);
 
     await waitFor(() =>
@@ -1125,9 +1144,41 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
         description: 'Brain root',
       }),
     );
+    await passDelay();
+    expect(screen.queryByText('Checking files')).toBeNull();
     expect(writtenDestinations(host.writes)).toEqual([
       { name: 'cover.png', folder: 'Photos', parentPath: 'Photos/cover.png' },
     ]);
+  });
+
+  test('reopening Files keeps the check visible until both dropped folders finish', async () => {
+    const host = openDesktopCloudWindow({ bound: true });
+    const zone = await renderEmptyTree();
+    await folderStateReadAs(true);
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    releaseAtTeardown(() => first.resolve());
+    releaseAtTeardown(() => second.resolve());
+    const trip = dirEntry('Trip', [fileEntry(photoFile('map.png'))], { readsAfter: first.promise });
+    const photos = dirEntry('Photos', [fileEntry(photoFile('cover.png'))], {
+      readsAfter: second.promise,
+    });
+
+    dropWithFolders(zone, [trip], []);
+    await screen.findByText('Checking files');
+    cleanup();
+    await renderEmptyTree();
+    const status = screen.getByText('Checking files');
+    expect(status).toBeVisible();
+    const passDelay = controlFolderCheckDelay();
+    dropWithFolders(status, [photos], []);
+    await passDelay();
+    first.resolve();
+    await waitFor(() => expect(host.writes).toHaveLength(1));
+    expect(screen.getByText('Checking files')).toBeVisible();
+    second.resolve();
+    await waitFor(() => expect(host.writes).toHaveLength(2));
+    expect(screen.queryByText('Checking files')).toBeNull();
   });
 
   test('a folder drop of 101 files adds nothing and says it held more than the limit', async () => {
@@ -1182,6 +1233,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
 
       dropWithFolders(dropZone, [trip], []);
       await waitFor(() => expect(reads).toBeGreaterThan(0));
+      expect(await screen.findByText('Checking files')).toBeVisible();
       const previous = getShownBrain();
       if (previous?.kind !== 'cloud') expect.unreachable('the drop started in a Cloud brain');
       switchBrainScope({ brainPath: null });
@@ -1194,6 +1246,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
       });
       setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
       expect(getShownBrain()).toMatchObject({ kind: 'cloud', name: 'Binder' });
+      await waitFor(() => expect(screen.queryByText('Checking files')).toBeNull());
       reading.resolve();
 
       await waitFor(() => expect(shownNotices()).toHaveLength(1));
@@ -1303,13 +1356,22 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
     const host = openDesktopCloudWindow({ bound: true });
     const dropZone = await renderEmptyTree();
     await folderStateReadAs(true);
-    const photos = dirEntry('Photos', [
-      fileEntry(photoFile('cover.png')),
-      fileEntry(sizedFile('raw.mov', 100 * MIB + 1)),
-    ]);
+    const movie = sizedFile('raw.mov', 100 * MIB + 1);
+    const delayed = fileEntry(movie);
+    const reading = Promise.withResolvers<void>();
+    releaseAtTeardown(() => reading.resolve());
+    delayed.file = (resolve) => {
+      void reading.promise.then(() => resolve(movie));
+    };
+    const photos = dirEntry('Photos', [fileEntry(photoFile('cover.png')), delayed]);
 
     dropWithFolders(dropZone, [photos], []);
 
+    expect(await screen.findByText('Checking files')).toBeVisible();
+    expect(host.writes).toEqual([]);
+    expect(windowUploadRequests()).toEqual([]);
+    expect(shownNotices()).toEqual([]);
+    reading.resolve();
     await waitFor(() =>
       expect(shownNotices()).toContainEqual(
         expect.objectContaining({
@@ -1317,6 +1379,7 @@ describe('FileTree external file drop in a Desktop window showing a Cloud brain'
         }),
       ),
     );
+    expect(screen.queryByText('Checking files')).toBeNull();
     expect(shownNotices()).toEqual([
       {
         type: 'error',

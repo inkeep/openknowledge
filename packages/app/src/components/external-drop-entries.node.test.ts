@@ -42,6 +42,35 @@ async function collect(dataTransfer: DataTransfer, maxFiles = MAX_FILES_PER_DROP
 }
 
 describe('external folder drop', () => {
+  test('four reads stay in flight and out-of-order results keep their discovery order', async () => {
+    const finish: Array<() => void> = [];
+    const entries = Array.from({ length: 6 }, (_, index) => {
+      const file = text(`note-${index}.md`);
+      const entry = fileEntry(file);
+      entry.file = (resolve, reject) => {
+        finish.push(() => {
+          if (index === 1 || index === 3) reject?.(new DOMException('gone'));
+          else resolve(file);
+        });
+      };
+      return entry;
+    });
+    const drop = collect(dataTransferWithItems([folderItem(dirEntry('Notes', entries))]));
+
+    await vi.waitFor(() => expect(finish).toHaveLength(4));
+    finish[3]();
+    await vi.waitFor(() => expect(finish).toHaveLength(5));
+    finish[2]();
+    await vi.waitFor(() => expect(finish).toHaveLength(6));
+    for (const index of [5, 4, 1, 0]) finish[index]();
+
+    expect(await drop).toEqual({
+      files: [0, 2, 4, 5].map((index) => ({ name: `note-${index}.md`, folders: ['Notes'] })),
+      unreadableFiles: ['Notes/note-1.md', 'Notes/note-3.md'],
+      unreadableFolders: [],
+    });
+  });
+
   test('a nested folder yields each file with the folder chain from the dropped root', async () => {
     const photos = dirEntry('Photos', [
       fileEntry(text('cover.png')),
