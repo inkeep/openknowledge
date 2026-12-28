@@ -1,4 +1,14 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  globSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,8 +28,11 @@ import {
   STAGING_ROOTS_DIR,
   type SyncedItem,
 } from '@inkeep/openknowledge-daemon/bindings';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { SYNCED_LOCATION_ANSWER_WAIT_MS } from '../../../../desktop/src/main/cloud/synced-item-resolver.ts';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  createSyncedItemResolver,
+  SYNCED_LOCATION_ANSWER_WAIT_MS,
+} from '../../../../desktop/src/main/cloud/synced-item-resolver.ts';
 import { createHostBrainCredentials, type HostBrainCredentials } from './brain-credentials.ts';
 import { type HostSync, startHostSync } from './sync.ts';
 
@@ -31,6 +44,9 @@ const ITEM: SyncedItem = { kind: 'document', documentPath: 'notes/plan.md' };
 const FOLDER_WORKER_STAND_IN = fileURLToPath(
   new URL('../testing/folder-worker-stand-in.test-helper.mjs', import.meta.url),
 );
+const OTHER_BRAIN_URL = `${ORIGIN}/brains/7d1f0c94-2b6a-4e83-8c57-9a0b1c2d3e4f`;
+const ASK_AGAIN_MS = 250;
+const OPEN_FILE_WAIT_MS = 15_000;
 const UNREACHABLE = `Could not reach ${ORIGIN}. Check your internet connection and try again.`;
 
 let home: string;
@@ -73,12 +89,13 @@ function signedIn(): AccountTokenResult {
 
 async function startHostWithHeldSignIn() {
   const signIn = Promise.withResolvers<AccountTokenResult>();
+  const nextSignIn = Promise.withResolvers<AccountTokenResult>();
   const signIns: string[] = [];
   const hostCredentials = createHostBrainCredentials({
     frontDoor: {
       apiToken: (origin) => {
         signIns.push(origin);
-        return signIns.length === 1 ? signIn.promise : new Promise<never>(() => undefined);
+        return signIns.length === 1 ? signIn.promise : nextSignIn.promise;
       },
     },
     fetch: async () =>
@@ -123,6 +140,7 @@ async function startHostWithHeldSignIn() {
   });
   sync = hostSync;
   const asked = Promise.withResolvers<void>();
+  let answered = false;
   const query = hostSync.handlers['folder-query'];
   if (query === undefined) throw new Error('folder sync answers no folder query');
   const socket = {
@@ -134,9 +152,11 @@ async function startHostWithHeldSignIn() {
     hello: () => ({ pid: process.pid, port: 0, version: 'test', host: 'app' }),
     handlers: {
       ...hostSync.handlers,
-      'folder-query': (...request) => {
+      'folder-query': async (...request) => {
         asked.resolve();
-        return query(...request);
+        const answer = await query(...request);
+        answered = true;
+        return answer;
       },
     },
   });
@@ -159,31 +179,194 @@ async function startHostWithHeldSignIn() {
   });
   return {
     folder,
+    worker,
     signIn,
+    nextSignIn,
     signIns,
     credentials: hostCredentials,
     sync: hostSync,
-    locate: async () => {
-      const located = folderBindings.syncedLocation(BRAIN_URL, ITEM);
+    answered: () => answered,
+    openFile: async (brainUrl = BRAIN_URL) => {
+      const resolver = createSyncedItemResolver({
+        windows: { cloudWindowSpec: () => null },
+        backgroundHost: { status: () => 'running', onStatus: () => () => undefined },
+        folderBindings,
+        logger: { info: () => undefined, warn: () => undefined },
+      });
+      const located = resolver.locate(brainUrl, ITEM).finally(resolver.dispose);
+      await asked.promise;
+      return { located };
+    },
+    locate: async (purpose?: 'open-file') => {
+      const located = folderBindings.syncedLocation(BRAIN_URL, ITEM, purpose);
       await asked.promise;
       return { located };
     },
   };
 }
 
-async function askWhileFolderSyncIsTakenUp() {
+function freezeClock() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+}
+
+async function signInWhileFolderSyncStarts() {
   const host = await startHostWithHeldSignIn();
-  void host.sync.start();
+  const started = host.sync.start();
   await vi.waitFor(() => expect(host.signIns).toEqual([ORIGIN]), { timeout: 5_000 });
   expect(host.credentials.currentCredential(BRAIN_URL)).toBeNull();
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  freezeClock();
+  return { ...host, started };
+}
+
+async function askWhileFolderSyncIsTakenUp() {
+  const host = await signInWhileFolderSyncStarts();
   const { located } = await host.locate();
   return { ...host, located };
+}
+
+async function stopWithRestartAskedFor() {
+  const host = await startHostWithHeldSignIn();
+  host.signIn.resolve(signedIn());
+  await host.sync.start();
+  await host.sync.manager.stopAll();
+  const drained = Promise.withResolvers<void>();
+  vi.spyOn(host.sync.manager, 'stopAll').mockReturnValueOnce(drained.promise);
+  const stopping = host.sync.stop();
+  await host.sync.start();
+  freezeClock();
+  return { ...host, drained, stopping };
+}
+
+function workerReady(worker: string) {
+  const ready = Promise.withResolvers<void>();
+  const watcher = watch(worker, () => {
+    if (globSync('ready-*', { cwd: worker }).length > 0) ready.resolve();
+  });
+  onTestFinished(() => watcher.close());
+  return ready.promise;
 }
 
 function syncedIn(folder: string) {
   return { kind: 'synced', folder, relPath: 'notes/plan.md', entry: 'file' };
 }
+
+test('opening a file while the previous session is stopping follows the requested restart', async () => {
+  const { openFile, nextSignIn, drained, stopping, folder } = await stopWithRestartAskedFor();
+  const { located } = await openFile();
+  nextSignIn.resolve(signedIn());
+  drained.resolve();
+  await stopping;
+  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+  expect(await located).toEqual(syncedIn(folder));
+});
+
+test('opening a file while its folder worker is still shutting down follows the requested restart', async () => {
+  const host = await startHostWithHeldSignIn();
+  host.signIn.resolve(signedIn());
+  await host.sync.start();
+  const { manager } = host.sync;
+  await manager.syncedLocation(BRAIN_URL, ITEM);
+  const firstAnswer = Promise.withResolvers<unknown>();
+  const { syncedLocation } = manager;
+  vi.spyOn(manager, 'syncedLocation').mockImplementation(async (...asked) => {
+    const location = await syncedLocation(...asked);
+    firstAnswer.resolve(location);
+    return location;
+  });
+  freezeClock();
+  rmSync(join(host.worker, 'saved'));
+  const stopping = host.sync.stop();
+  await host.sync.start();
+  const { located } = await host.openFile();
+  expect(await firstAnswer.promise).toEqual({ kind: 'unanswered', reason: 'busy' });
+  host.nextSignIn.resolve(signedIn());
+  writeFileSync(join(host.worker, 'saved'), '');
+  await stopping;
+  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+  expect(await located).toEqual(syncedIn(host.folder));
+});
+
+test('opening a file is answered at once when its folder is busy and no start is under way', async () => {
+  const host = await startHostWithHeldSignIn();
+  host.signIn.resolve(signedIn());
+  await host.sync.start();
+  vi.spyOn(host.sync.manager, 'syncPassState').mockReturnValue(null);
+  vi.spyOn(host.sync.manager, 'syncedLocation').mockResolvedValue({
+    kind: 'unanswered',
+    reason: 'busy',
+  });
+  freezeClock();
+  const { located } = await host.openFile();
+  expect(await located).toEqual({ kind: 'refused', reason: 'busy' });
+});
+
+test('opening a file of a brain that syncs with no folder is answered at once while folder sync restarts', async () => {
+  const { openFile } = await stopWithRestartAskedFor();
+  const { located } = await openFile(OTHER_BRAIN_URL);
+  expect(await located).toEqual({ kind: 'refused', reason: 'not-bound' });
+});
+
+test('opening a file gets its location even when signing in takes longer than the quick lookup allows', async () => {
+  const { openFile, signIn, started, folder } = await signInWhileFolderSyncStarts();
+  const { located } = await openFile();
+  await vi.advanceTimersByTimeAsync(4_000);
+  signIn.resolve(signedIn());
+  await started;
+  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+  expect(await located).toEqual(syncedIn(folder));
+});
+
+test('opening a file is answered at once when its folder is ready while an earlier folder of the brain is still being recovered', async () => {
+  const host = await startHostWithHeldSignIn();
+  const folderResumed = Promise.withResolvers<void>();
+  const resumeForBrain = host.sync.manager.resumeForBrain;
+  vi.spyOn(host.sync.manager, 'resumeForBrain').mockImplementation(async (brainUrl) => {
+    await resumeForBrain(brainUrl);
+    folderResumed.resolve();
+    await new Promise<never>(() => undefined);
+  });
+  host.signIn.resolve(signedIn());
+  void host.sync.start();
+  await folderResumed.promise;
+  freezeClock();
+  const { located } = await host.openFile();
+  expect(await located).toEqual(syncedIn(host.folder));
+});
+
+test('opening a file follows a folder worker that exits while it starts and is replaced', async () => {
+  const host = await signInWhileFolderSyncStarts();
+  writeFileSync(join(host.worker, 'exit-at-start'), '');
+  const replaced = workerReady(host.worker);
+  const { located } = await host.openFile();
+  host.signIn.resolve(signedIn());
+  await host.started;
+  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+  await replaced;
+  expect(existsSync(join(host.worker, 'exit-at-start'))).toBe(false);
+  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+  expect(await located).toEqual(syncedIn(host.folder));
+});
+
+test('opening a file falls back when sign-in fails during a slow start', async () => {
+  const { openFile, signIn, started, answered } = await signInWhileFolderSyncStarts();
+  const { located } = await openFile();
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(answered()).toBe(false);
+  signIn.reject(new Error(UNREACHABLE));
+  await started;
+  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+  expect(await located).toEqual({ kind: 'refused', reason: 'not-bound' });
+});
+
+test('folder sync stops looking for an opened file on its own when the sign-in never answers', async () => {
+  const { locate, answered } = await signInWhileFolderSyncStarts();
+  const { located } = await locate('open-file');
+  await vi.advanceTimersByTimeAsync(OPEN_FILE_WAIT_MS - ASK_AGAIN_MS);
+  expect(answered()).toBe(false);
+  await vi.advanceTimersByTimeAsync(ASK_AGAIN_MS);
+  expect(await located).toEqual({ kind: 'not-bound' });
+  expect(vi.getTimerCount()).toBe(0);
+});
 
 test('a file asked about while its brain is still signing in is located once the sign-in is through and folder sync runs', async () => {
   const { located, signIn, folder } = await askWhileFolderSyncIsTakenUp();

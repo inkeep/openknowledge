@@ -5,7 +5,7 @@ import type { SyncedItem, SyncedLocation } from '@inkeep/openknowledge-daemon/bi
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   createSyncedItemResolver,
-  SYNCED_AGENT_CONNECT_WAIT_MS,
+  OPEN_FILE_WAIT_MS,
   SYNCED_LOCATION_ANSWER_WAIT_MS,
   type SyncedItemResolver,
 } from './synced-item-resolver.ts';
@@ -531,7 +531,7 @@ describe('locating a handed file around the background host connecting', () => {
   } as const satisfies SyncedLocation;
 
   function locateNotes(host: ReturnType<typeof hostAt>) {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     const agent = agentAnswering(async () => SYNCED_NOTES);
     const { resolver } = rig(agent, { host });
     const located: { settled: unknown } = { settled: 'pending' };
@@ -541,6 +541,55 @@ describe('locating a handed file around the background host connecting', () => {
     return { agent, located };
   }
 
+  test('an unresponsive host eventually gives a handed file the usual busy refusal', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const { resolver } = rig(agentAnswering(() => new Promise(() => undefined)));
+    const located = resolver.locate(BRAIN_A, NOTES);
+    await vi.advanceTimersByTimeAsync(OPEN_FILE_WAIT_MS - 1);
+    expect(await Promise.race([located, 'waiting'])).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await Promise.race([located, 'waiting'])).toEqual({ kind: 'refused', reason: 'busy' });
+  });
+
+  test('a first connection that takes more than ten seconds can still open the synced page', async () => {
+    const host = hostAt('connecting');
+    const { located } = locateNotes(host);
+    await vi.advanceTimersByTimeAsync(12_000);
+    host.set('running');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(located.settled).toEqual(SYNCED_NOTES);
+  });
+
+  test('a slow connection and a slow answer share one wait', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const host = hostAt('connecting');
+    const { resolver } = rig(
+      agentAnswering(() => new Promise(() => undefined)),
+      { host },
+    );
+    const located = resolver.locate(BRAIN_A, NOTES);
+    await vi.advanceTimersByTimeAsync(12_000);
+    host.set('running');
+    await vi.advanceTimersByTimeAsync(OPEN_FILE_WAIT_MS - 12_000 - 1);
+    expect(await Promise.race([located, 'waiting'])).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await Promise.race([located, 'waiting'])).toEqual({ kind: 'refused', reason: 'busy' });
+  });
+
+  test('a late answer from a previous connection cannot open a file in a brain', async () => {
+    const reply = Promise.withResolvers<SyncedLocation>();
+    const host = hostAt('running');
+    const { resolver } = rig(
+      agentAnswering(() => reply.promise),
+      { host },
+    );
+    const located = resolver.locate(BRAIN_A, NOTES);
+    host.set('connecting');
+    host.set('running');
+    reply.resolve(SYNCED_NOTES);
+    expect(await located).toEqual({ kind: 'refused', reason: 'not-running' });
+  });
+
   test('a host that finishes connecting is asked as soon as it answers, before the connection wait would end, and its answer stands', async () => {
     const host = hostAt('connecting');
     const { agent, located } = locateNotes(host);
@@ -548,7 +597,7 @@ describe('locating a handed file around the background host connecting', () => {
     expect(agent.asks).toEqual([]);
 
     host.set('running');
-    await vi.advanceTimersByTimeAsync(SYNCED_AGENT_CONNECT_WAIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(OPEN_FILE_WAIT_MS - 1);
 
     expect(located.settled).toEqual(SYNCED_NOTES);
     expect(agent.asks).toEqual([{ projectUrl: BRAIN_A, item: NOTES }]);
@@ -561,7 +610,7 @@ describe('locating a handed file around the background host connecting', () => {
     expect(vi.getTimerCount()).toBe(1);
 
     host.set('could-not-start');
-    await vi.advanceTimersByTimeAsync(SYNCED_AGENT_CONNECT_WAIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(OPEN_FILE_WAIT_MS - 1);
 
     expect(located.settled).toEqual({ kind: 'refused', reason: 'not-running' });
     expect(agent.asks).toEqual([]);
@@ -572,7 +621,7 @@ describe('locating a handed file around the background host connecting', () => {
     const { agent, located } = locateNotes(hostAt('connecting'));
     expect(vi.getTimerCount()).toBe(1);
 
-    await vi.advanceTimersByTimeAsync(SYNCED_AGENT_CONNECT_WAIT_MS - 1);
+    await vi.advanceTimersByTimeAsync(OPEN_FILE_WAIT_MS - 1);
     expect(located.settled).toBe('pending');
 
     await vi.advanceTimersByTimeAsync(1);
@@ -588,7 +637,7 @@ describe('locating a handed file around the background host connecting', () => {
     async (status, expected, asks) => {
       const { agent, located } = locateNotes(hostAt(status));
 
-      await vi.advanceTimersByTimeAsync(SYNCED_AGENT_CONNECT_WAIT_MS - 1);
+      await vi.advanceTimersByTimeAsync(OPEN_FILE_WAIT_MS - 1);
 
       expect(located.settled).toEqual(expected);
       expect(agent.asks).toHaveLength(asks);

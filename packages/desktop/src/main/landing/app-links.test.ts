@@ -39,7 +39,9 @@ import {
 interface LinkRigOptions {
   readonly owners?: Readonly<Record<string, FolderOwnerLookup>>;
   readonly signedIn?: AccountStatus;
-  readonly synced?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly synced?: Readonly<
+    Record<string, { folder: string; files: Readonly<Record<string, string>> }>
+  >;
   readonly syncRefusal?: Extract<SyncedItemResolution, { readonly kind: 'refused' }>['reason'];
   readonly agentsSignIn?: boolean;
   readonly openLoneFile?: (file: string) => Promise<LoneFileOpening>;
@@ -81,10 +83,11 @@ function linkRig(options: LinkRigOptions = {}) {
     locateSyncedDocument: async (brainUrl, path) => {
       if (options.syncRefusal !== undefined)
         return { kind: 'refused', reason: options.syncRefusal };
-      const relPath = options.synced?.[brainUrl]?.[path];
-      return relPath === undefined
+      const binding = options.synced?.[brainUrl];
+      const relPath = binding?.files[path];
+      return !binding || relPath === undefined
         ? { kind: 'refused', reason: 'not-in-folder' }
-        : { kind: 'synced', folder: '', relPath, entry: 'file' };
+        : { kind: 'synced', folder: binding.folder, relPath, entry: 'file' };
     },
     classifyFile: classifyHandedFile,
     judgeBrainFile: options.judgeBrainFile ?? judgeBrainFile,
@@ -445,7 +448,7 @@ describe('a file handed to the app', () => {
       const handed = file(relative);
       const r = linkRig({
         owners: { [join(root, asked)]: syncedWith(wiki, asked) },
-        synced: { [wiki]: { [kept]: kept } },
+        synced: { [wiki]: { folder: join(root, 'sync/wiki'), files: { [kept]: kept } } },
       });
       await r.route({ kind: 'file', path: handed });
       expect(r.opened.map(({ target }) => target)).toEqual([
@@ -460,6 +463,18 @@ describe('a file handed to the app', () => {
     },
   );
 
+  test('a matching page in a replacement sync folder does not claim the file in the old folder', async () => {
+    makeRoot();
+    const handed = file('sync/wiki/q3.md');
+    const r = linkRig({
+      owners: { [dirname(handed)]: syncedWith(wiki, 'sync/wiki') },
+      synced: { [wiki]: { folder: join(root, 'replacement'), files: { 'q3.md': 'q3.md' } } },
+    });
+    await r.route({ kind: 'file', path: handed });
+    expect(r.loneFiles).toEqual([handed]);
+    expect(r.opened).toEqual([]);
+  });
+
   test('in a folder synced with a Cloud brain, a file handed over in other letter case lands on that brain at the document', async (ctx) => {
     makeRoot();
     file('sync/wiki/plans/q3.md');
@@ -467,7 +482,9 @@ describe('a file handed to the app', () => {
     ctx.skip(!existsSync(handed), 'this volume is case-sensitive, so the other case names no file');
     const r = linkRig({
       owners: { [join(root, 'sync/wiki/plans')]: syncedWith(wiki, 'sync/wiki/plans') },
-      synced: { [wiki]: { 'plans/q3.md': 'plans/q3.md' } },
+      synced: {
+        [wiki]: { folder: join(root, 'sync/wiki'), files: { 'plans/q3.md': 'plans/q3.md' } },
+      },
     });
     await r.route({ kind: 'file', path: handed });
     expect(r.opened.map(({ target }) => target)).toEqual([
@@ -508,7 +525,9 @@ describe('a file handed to the app', () => {
     const r = linkRig({
       signedIn: 'signed-out',
       owners: { [join(root, 'sync/wiki/plans')]: syncedWith(wiki, 'sync/wiki/plans') },
-      synced: { [wiki]: { 'plans/q3.md': 'plans/q3.md' } },
+      synced: {
+        [wiki]: { folder: join(root, 'sync/wiki'), files: { 'plans/q3.md': 'plans/q3.md' } },
+      },
     });
     await r.route({ kind: 'file', path: handed });
     expect(r.opened.map(({ target }) => target)).toEqual([
@@ -541,7 +560,7 @@ describe('a file handed to the app', () => {
       const handed = file(relative);
       const r = linkRig({
         owners: { [join(root, asked)]: syncedWith(wiki, asked) },
-        synced: { [wiki]: kept },
+        synced: { [wiki]: { folder: join(root, 'sync/wiki'), files: kept } },
       });
       await r.route({ kind: 'file', path: handed });
       expect(r.loneFiles).toEqual([handed]);
@@ -1198,7 +1217,12 @@ describe('a Markdown file opened for a link reports whether anything opened', ()
           asked: join(root, 'sync/wiki/plans'),
         },
       },
-      synced: { [`${CLOUD_SERVER}/brains/${brainId(2)}`]: { 'plans/q3.md': 'plans/q3.md' } },
+      synced: {
+        [`${CLOUD_SERVER}/brains/${brainId(2)}`]: {
+          folder: join(root, 'sync/wiki'),
+          files: { 'plans/q3.md': 'plans/q3.md' },
+        },
+      },
     });
     expect(await r.openMarkdownFile(linked)).toEqual({ kind: 'opened' });
     expect(r.opened.map(({ target }) => target)).toEqual([

@@ -118,6 +118,8 @@ import {
 } from './sync-run-state.ts';
 
 const SYNCED_LOCATION_RESUME_WAIT_MS = 1_750;
+const OPEN_FILE_WAIT_MS = 15_000;
+const OPEN_FILE_ASK_AGAIN_MS = 250;
 
 const FolderLinkSchema = z.object({ folder: z.string(), projectUrl: z.string() });
 type FolderLink = z.infer<typeof FolderLinkSchema>;
@@ -774,6 +776,8 @@ export function startHostSync(options: HostSyncOptions): HostSync {
   const resuming = new Map<string, Promise<void>>();
   let runState: SyncRunState = SYNC_STOPPED;
   let wanted = false;
+  const resumePending = (brainUrl: string) =>
+    runState.kind === 'stopping' ? wanted : runState.kind === 'running' && resuming.has(brainUrl);
   const advance = (event: SyncRunEvent) => {
     const { step, next } = stepSyncRun(runState, event);
     if (step.kind === 'refuse')
@@ -1002,8 +1006,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     logger,
     shutdownTimeoutMs: SYNC_CHILD_STOP_BUDGET_MS,
     mayStartHost: () => runState.kind === 'running',
-    resumePending: (brainUrl) =>
-      runState.kind === 'stopping' ? wanted : runState.kind === 'running' && resuming.has(brainUrl),
+    resumePending,
   });
   const unsubscribeState = manager.onState(({ state, principalId, ...change }) => {
     let owner =
@@ -1277,13 +1280,33 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     return { brainUrl, params: { ...params, args: [brainUrl, ...args.slice(1)] } };
   };
   const relayFolder = serveMethodRelay(manager, RELAYED_FOLDER_METHODS);
-  const syncedLocation: LocalFolderBindingManager['syncedLocation'] = async (brainUrl, item) => {
-    const location = await manager.syncedLocation(brainUrl, item);
-    if (
-      location.kind !== 'not-bound' ||
-      !resuming.has(brainUrl) ||
-      !bindingsForService().some((binding) => binding.projectUrl === brainUrl)
-    )
+  const isBound = (brainUrl: string) =>
+    bindingsForService().some((binding) => binding.projectUrl === brainUrl);
+  const gettingReady = (brainUrl: string) =>
+    isBound(brainUrl) &&
+    (resumePending(brainUrl) || manager.syncPassState(brainUrl)?.phase === 'starting');
+  const syncedLocation: LocalFolderBindingManager['syncedLocation'] = async (
+    brainUrl,
+    item,
+    purpose?: unknown,
+  ) => {
+    const askedAt = performance.now();
+    let location = await manager.syncedLocation(brainUrl, item);
+    if (purpose === 'open-file') {
+      while (
+        (location.kind === 'not-bound' ||
+          (location.kind === 'unanswered' && location.reason === 'busy')) &&
+        gettingReady(brainUrl) &&
+        performance.now() - askedAt < OPEN_FILE_WAIT_MS
+      ) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, OPEN_FILE_ASK_AGAIN_MS).unref();
+        });
+        location = await manager.syncedLocation(brainUrl, item);
+      }
+      return location;
+    }
+    if (location.kind !== 'not-bound' || !resuming.has(brainUrl) || !isBound(brainUrl))
       return location;
     const waited = Promise.withResolvers<void>();
     const timer = setTimeout(waited.resolve, SYNCED_LOCATION_RESUME_WAIT_MS);

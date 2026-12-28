@@ -388,7 +388,12 @@ export function createAppLinkRouter<Id>(deps: AppLinkDeps<Id>): AppLinkRouter {
     const { file } = handed;
     const path = fileDocumentPath(owner, file);
     const located = await deps.locateSyncedDocument(owner.projectUrl, path);
-    if (located.kind === 'synced' && located.relPath === relativeName(owner.folder, file)) {
+    if (
+      located.kind === 'synced' &&
+      located.entry === 'file' &&
+      canonicalizeForCompare(located.folder) === owner.folder &&
+      located.relPath === relativeName(owner.folder, file)
+    ) {
       deps.land(brainTarget(brain, { kind: 'doc', path }));
       return { kind: 'opened' };
     }

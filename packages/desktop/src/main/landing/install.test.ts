@@ -79,7 +79,9 @@ interface InstallRigOptions {
   readonly owners?: Readonly<Record<string, Promise<FolderOwnerLookup>>>;
   readonly loneFileOpening?: Promise<void>;
   readonly folders?: Readonly<Record<string, string>>;
-  readonly synced?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly synced?: Readonly<
+    Record<string, { folder: string; files: Readonly<Record<string, string>> }>
+  >;
   readonly reportBug?: (window: AppWindowId) => void;
   readonly signIn?: (window: AppWindowId) => void;
 }
@@ -176,10 +178,11 @@ function installRig(options: InstallRigOptions = {}) {
       return owner;
     },
     locateSyncedDocument: async (brainUrl, path) => {
-      const relPath = options.synced?.[brainUrl]?.[path];
-      return relPath === undefined
+      const binding = options.synced?.[brainUrl];
+      const relPath = binding?.files[path];
+      return !binding || relPath === undefined
         ? { kind: 'refused', reason: 'not-in-folder' }
-        : { kind: 'synced', folder: '', relPath, entry: 'file' };
+        : { kind: 'synced', folder: binding.folder, relPath, entry: 'file' };
     },
     state: {
       read: () => state,
@@ -1490,7 +1493,7 @@ describe('a Markdown file in a folder synced with a Cloud brain', () => {
           asked: join(root, 'plans'),
         }),
       },
-      synced: { [wiki]: { 'plans/q3.md': 'plans/q3.md' } },
+      synced: { [wiki]: { folder: root, files: { 'plans/q3.md': 'plans/q3.md' } } },
     });
     return { r, file };
   };

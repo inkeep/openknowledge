@@ -97,14 +97,17 @@ const CONNECTION_ENDED = 'connection-ended';
 
 export const SYNCED_LOCATION_ANSWER_WAIT_MS = 2_000;
 
-export const SYNCED_AGENT_CONNECT_WAIT_MS = 10_000;
+export const OPEN_FILE_WAIT_MS = 15_000;
 
 export const ANSWER_WAIT_EXPIRED = Symbol('answer-wait-expired');
 
-export function withinAnswerWait<T>(query: Promise<T>): Promise<T | typeof ANSWER_WAIT_EXPIRED> {
+export function withinAnswerWait<T>(
+  query: Promise<T>,
+  waitMs = SYNCED_LOCATION_ANSWER_WAIT_MS,
+): Promise<T | typeof ANSWER_WAIT_EXPIRED> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expiry = new Promise<typeof ANSWER_WAIT_EXPIRED>((resolve) => {
-    timer = setTimeout(() => resolve(ANSWER_WAIT_EXPIRED), SYNCED_LOCATION_ANSWER_WAIT_MS);
+    timer = setTimeout(() => resolve(ANSWER_WAIT_EXPIRED), waitMs);
     timer.unref?.();
   });
   return Promise.race([query, expiry]).finally(() => clearTimeout(timer));
@@ -167,28 +170,32 @@ export function createSyncedItemResolver(deps: SyncedItemResolverDeps): SyncedIt
   const ask = async (
     brainUrl: string,
     item: SyncedItem,
-    askedOn: number,
+    fileWaitMs?: number,
   ): Promise<SyncedItemResolution> => {
+    if (agent.kind !== 'answering') return refused('not-running');
+    const askedOn = agent.connection;
+    const purpose = fileWaitMs === undefined ? undefined : 'open-file';
+    const waitMs = fileWaitMs ?? SYNCED_LOCATION_ANSWER_WAIT_MS;
     let answer: unknown;
     try {
-      answer = await withinAnswerWait(deps.folderBindings.syncedLocation(brainUrl, item));
+      answer = await withinAnswerWait(
+        deps.folderBindings.syncedLocation(brainUrl, item, purpose),
+        waitMs,
+      );
     } catch (error) {
       const facts = failureFacts(error);
       const { code } = facts;
       deps.logger.warn(facts, 'synced item query failed');
       if (code === 'unsupported') {
-        if (agent.kind !== 'no-host' && agent.connection === askedOn)
-          send({ kind: 'query-unsupported' });
+        if (agent.connection === askedOn) send({ kind: 'query-unsupported' });
         return refused('not-running');
       }
       if (code === CONNECTION_ENDED || !agentAnswers()) return refused('not-running');
       return refused(code === 'busy' ? 'busy' : 'error');
     }
+    if (purpose === 'open-file' && agent.connection !== askedOn) return refused('not-running');
     if (answer === ANSWER_WAIT_EXPIRED) {
-      deps.logger.warn(
-        { code: 'answer-wait-expired', waitMs: SYNCED_LOCATION_ANSWER_WAIT_MS },
-        'synced item query failed',
-      );
+      deps.logger.warn({ code: 'answer-wait-expired', waitMs }, 'synced item query failed');
       return refused(agentAnswers() ? 'busy' : 'not-running');
     }
     const parsed = SyncedLocationSchema.safeParse(answer);
@@ -199,12 +206,6 @@ export function createSyncedItemResolver(deps: SyncedItemResolverDeps): SyncedIt
     return resolutionOf(parsed.data);
   };
 
-  const askIfAnswering = async (
-    brainUrl: string,
-    item: SyncedItem,
-  ): Promise<SyncedItemResolution> =>
-    agent.kind === 'answering' ? ask(brainUrl, item, agent.connection) : refused('not-running');
-
   const connecting = () =>
     agent.kind === 'host-down' && backgroundStateOf(agent.status) === 'starting';
 
@@ -212,11 +213,11 @@ export function createSyncedItemResolver(deps: SyncedItemResolverDeps): SyncedIt
     new Promise((settle) => {
       const timer = setTimeout(() => {
         deps.logger.warn(
-          { code: 'connect-wait-expired', waitMs: SYNCED_AGENT_CONNECT_WAIT_MS },
+          { code: 'connect-wait-expired', waitMs: OPEN_FILE_WAIT_MS },
           'synced item query failed',
         );
         done();
-      }, SYNCED_AGENT_CONNECT_WAIT_MS);
+      }, OPEN_FILE_WAIT_MS);
       timer.unref?.();
       const check = () => {
         if (!connecting()) done();
@@ -233,11 +234,16 @@ export function createSyncedItemResolver(deps: SyncedItemResolverDeps): SyncedIt
     async resolve(senderId, item) {
       const spec = deps.windows.cloudWindowSpec(senderId);
       if (spec === null) return refused('not-cloud-window');
-      return askIfAnswering(spec.projectUrl, item);
+      return ask(spec.projectUrl, item);
     },
     async locate(brainUrl, item) {
-      if (connecting()) await connected();
-      return askIfAnswering(brainUrl, item);
+      let remaining = OPEN_FILE_WAIT_MS;
+      if (connecting()) {
+        const start = performance.now();
+        await connected();
+        remaining -= performance.now() - start;
+      }
+      return ask(brainUrl, item, remaining);
     },
     agentAnswers,
     onAgentAnswersChange(listener) {

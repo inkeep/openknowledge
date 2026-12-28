@@ -972,7 +972,11 @@ export interface FolderBindingManager {
   endUploadsForSignOut(brainUrl: string, mode: UploadEndMode): Promise<void>;
   localCopy(brainUrl: string, relPath: string): Promise<FolderLocalCopy | null>;
   localCopies(brainUrl: string): Promise<readonly FolderLocalCopy[]>;
-  syncedLocation(brainUrl: string, item: SyncedItem): Promise<SyncedLocation>;
+  syncedLocation(
+    brainUrl: string,
+    item: SyncedItem,
+    purpose?: 'open-file',
+  ): Promise<SyncedLocation>;
   uploadNow(
     brainUrl: string,
     handoff: UploadNowHandoff,
