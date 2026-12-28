@@ -29,6 +29,7 @@ import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
 import { OUT_OF_SCOPE_FILE_MESSAGE } from '@/lib/asset-read-refusal-copy';
 import { forbiddenRefusal } from '@/lib/asset-text-client';
 import { readOfflineAssetForUrl } from '@/lib/offline-assets';
+import { pdfPrintPictures } from '@/lib/pdf-print-picture';
 import { cn } from '@/lib/utils';
 import { assetNotReadyState } from './asset-not-ready.ts';
 import {
@@ -69,6 +70,7 @@ type PdfProps = Omit<
 > & { src?: string };
 
 const DEFAULT_HEIGHT_PX = 600;
+const PRINTED_LONGER_SIDE_PX = 1650;
 
 type LayoutMode = PdfLayoutMode;
 
@@ -242,6 +244,28 @@ function isConflictResponse(err: unknown): boolean {
   );
 }
 
+interface ReadingPlace {
+  page: HTMLCanvasElement;
+  into: number;
+  picked: boolean;
+  moving: boolean;
+}
+
+function scrollTopAt(container: HTMLElement, { page, into }: ReadingPlace): number {
+  return Math.min(
+    page.offsetTop - container.offsetTop + into * page.offsetHeight,
+    container.scrollHeight - container.clientHeight,
+  );
+}
+
+function isAt(container: HTMLElement, place: ReadingPlace): boolean {
+  return Math.abs(container.scrollTop - scrollTopAt(container, place)) <= 1;
+}
+
+function isAtEnd({ scrollTop, scrollHeight, clientHeight }: HTMLElement): boolean {
+  return scrollTop > 0 && scrollHeight - clientHeight - scrollTop <= 1;
+}
+
 function focusedWithin(container: HTMLElement | null): Element | null {
   const focused = document.activeElement;
   return focused !== null && container?.contains(focused) ? focused : null;
@@ -352,6 +376,7 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
   const targetPage = parseTargetPage(viewerFragment);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const placeRef = useRef<ReadingPlace | null>(null);
   const pageRefs = useRef<Array<HTMLCanvasElement | null>>([]);
   const thumbRefs = useRef<Array<HTMLCanvasElement | null>>([]);
   const docRef = useRef<PdfDoc | null>(null);
@@ -379,6 +404,50 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
   const linkFailed = useEffectEvent((url: string) => props.onLinkFailed?.(url));
 
   const totalPages = pages.length;
+
+  const showNumber = (page: number) => {
+    setCurrentPage(page);
+    setPageInputValue(String(page));
+  };
+
+  const pageRead = (container: HTMLElement) => {
+    const edge = container.scrollTop + container.offsetTop + 40;
+    const isInView = (canvas: HTMLCanvasElement | null) =>
+      canvas !== null && canvas.offsetTop + canvas.offsetHeight > edge;
+    const first = pageRefs.current.find(isInView);
+    const selected = pageRefs.current[(isAtEnd(container) ? pages.length : currentPage) - 1];
+    const inSameRow = selected?.offsetTop === first?.offsetTop;
+    return selected && inSameRow && isInView(selected) ? selected : first;
+  };
+
+  const countPage = (container: HTMLElement, { page }: ReadingPlace) =>
+    showNumber(isAtEnd(container) ? pages.length : pageRefs.current.indexOf(page) + 1);
+
+  const holdPlace = useEffectEvent(() => {
+    const container = containerRef.current;
+    const place = placeRef.current;
+    if (!container || !place) return;
+    place.moving = false;
+    container.scrollTop = scrollTopAt(container, place);
+    if (!place.picked) countPage(container, place);
+  });
+
+  const goToPage = (page: number, behavior: ScrollBehavior = smoothScrollBehavior()) => {
+    const clamped = Math.max(1, Math.min(totalPages || 1, page));
+    showNumber(clamped);
+    const container = containerRef.current;
+    const canvas = pageRefs.current[clamped - 1];
+    if (container && canvas) {
+      const place = { page: canvas, into: 0, picked: true, moving: false };
+      placeRef.current = place;
+      place.moving = !isAt(container, place);
+      container.scrollTo({
+        top: scrollTopAt(container, place),
+        behavior: 'onscrollend' in container ? behavior : 'instant',
+      });
+    }
+  };
+  const followAnchor = useEffectEvent((page: number) => goToPage(page, 'instant'));
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: loadAttempt restarts the load when the member retries.
   useEffect(() => {
@@ -426,6 +495,7 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
         }
         if (cancelled) return;
         setPages(meta);
+        setLoading(false);
         if (localUrl === undefined) linkLoaded(docUrl);
       } catch (err) {
         if (cancelled) return;
@@ -492,8 +562,10 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
     const el = containerRef.current;
     if (!el) return;
     const update = () => {
+      if (el.clientWidth === 0) return;
       setContainerWidth(el.clientWidth);
       setContainerHeight(el.clientHeight);
+      holdPlace();
     };
     update();
     const ro = new ResizeObserver(update);
@@ -502,41 +574,52 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
   }, []);
 
   useEffect(() => {
+    if (pages.length > 0 && targetPage) followAnchor(targetPage);
+  }, [pages, targetPage]);
+
+  useEffect(() => {
     const doc = docRef.current;
-    if (!doc || pages.length === 0 || containerWidth === 0) return;
+    const container = containerRef.current;
+    if (!doc || !container || pages.length === 0 || containerWidth === 0) return;
     let cancelled = false;
     let activeRenderTask: import('pdfjs-dist').RenderTask | null = null;
 
     (async () => {
-      try {
-        const dpr = window.devicePixelRatio || 1;
-        for (const info of pages) {
+      const dpr = window.devicePixelRatio || 1;
+      const undrawn = pages.flatMap((info) => {
+        const canvas = pageRefs.current[info.pageNumber - 1];
+        if (!canvas) return [];
+        const scale =
+          computeBaseScale(layoutMode, info, containerWidth, containerHeight) * zoomScale;
+        canvas.style.width = `${info.naturalWidth * scale}px`;
+        canvas.style.height = `${info.naturalHeight * scale}px`;
+        return [{ pageNumber: info.pageNumber, canvas, scale }];
+      });
+      holdPlace();
+      while (undrawn.length > 0) {
+        try {
           if (cancelled) return;
-          const canvas = pageRefs.current[info.pageNumber - 1];
-          if (!canvas) continue;
-          const baseScale = computeBaseScale(layoutMode, info, containerWidth, containerHeight);
-          const effectiveScale = baseScale * zoomScale;
-          const page = await doc.getPage(info.pageNumber);
+          const edge = container.scrollTop + container.offsetTop;
+          const inView = undrawn.findIndex(
+            (p) => p.canvas.offsetTop + p.canvas.offsetHeight > edge,
+          );
+          const [{ pageNumber, canvas, scale }] = undrawn.splice(Math.max(inView, 0), 1);
+          const page = await doc.getPage(pageNumber);
           if (cancelled) return;
-          const viewport = page.getViewport({ scale: effectiveScale });
-
+          const viewport = page.getViewport({ scale });
           canvas.width = Math.floor(viewport.width * dpr);
           canvas.height = Math.floor(viewport.height * dpr);
-          canvas.style.width = `${viewport.width}px`;
-          canvas.style.height = `${viewport.height}px`;
           const ctx = canvas.getContext('2d');
           if (!ctx) continue;
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
           activeRenderTask = page.render({ canvas, canvasContext: ctx, viewport });
           await activeRenderTask.promise;
           activeRenderTask = null;
+        } catch (err) {
+          if (cancelled || isRenderingCancelledError(err) || docRef.current !== doc) return;
+          console.warn('[Pdf] page render failed:', err);
+          setFailure((shown) => shown ?? {});
         }
-        if (!cancelled) setLoading(false);
-      } catch (err) {
-        if (cancelled || isRenderingCancelledError(err) || docRef.current !== doc) return;
-        console.warn('[Pdf] page render failed:', err);
-        setFailure({});
-        setLoading(false);
       }
     })();
 
@@ -596,54 +679,54 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
     };
   }, [showThumbs, pages]);
 
-  useEffect(() => {
-    if (loading || !targetPage) return;
-    const container = containerRef.current;
-    const canvas = pageRefs.current[targetPage - 1];
-    if (container && canvas) {
-      container.scrollTop = canvas.offsetTop - container.offsetTop;
+  const followScroll = useEffectEvent((container: HTMLElement, event: Event) => {
+    const place = placeRef.current;
+    if (place?.moving && event.type === 'scroll' && 'onscrollend' in container) return;
+    if (place) {
+      place.moving = false;
+      if (isAt(container, place)) return;
     }
-  }, [loading, targetPage]);
-
+    const page = pageRead(container);
+    if (!page) return;
+    const into = (container.scrollTop + container.offsetTop - page.offsetTop) / page.offsetHeight;
+    placeRef.current = { page, into, picked: false, moving: false };
+    countPage(container, placeRef.current);
+  });
   useEffect(() => {
     const container = containerRef.current;
     if (!container || pages.length === 0) return;
-    let pending = false;
-    const onScroll = () => {
-      if (pending) return;
-      pending = true;
-      requestAnimationFrame(() => {
-        pending = false;
-        const containerTop = container.scrollTop;
-        let active = 1;
-        for (const page of pages) {
-          const canvas = pageRefs.current[page.pageNumber - 1];
-          if (!canvas) continue;
-          if (canvas.offsetTop - container.offsetTop <= containerTop + 40) {
-            active = page.pageNumber;
-          }
-        }
-        setCurrentPage(active);
-        setPageInputValue(String(active));
-      });
-    };
+    const onScroll = (event: Event) => followScroll(container, event);
     container.addEventListener('scroll', onScroll, { passive: true });
-    return () => container.removeEventListener('scroll', onScroll);
+    container.addEventListener('scrollend', onScroll);
+    return () => {
+      placeRef.current = null;
+      container.removeEventListener('scroll', onScroll);
+      container.removeEventListener('scrollend', onScroll);
+    };
   }, [pages]);
 
-  const goToPage = (page: number) => {
-    const clamped = Math.max(1, Math.min(totalPages || 1, page));
-    setCurrentPage(clamped);
-    setPageInputValue(String(clamped));
-    const container = containerRef.current;
-    const canvas = pageRefs.current[clamped - 1];
-    if (container && canvas) {
-      container.scrollTo({
-        top: canvas.offsetTop - container.offsetTop,
-        behavior: smoothScrollBehavior(),
-      });
-    }
-  };
+  const drawForPrint = useEffectEvent(async () => {
+    const pageNumber = Math.min(currentPage, totalPages);
+    const page = await docRef.current?.getPage(pageNumber);
+    if (!page) throw new Error('The PDF is not loaded');
+    const { width, height } = page.getViewport({ scale: 1 });
+    const viewport = page.getViewport({ scale: PRINTED_LONGER_SIDE_PX / Math.max(width, height) });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', t`Page ${pageNumber}`);
+    await page.render({ canvas, viewport, intent: 'print' }).promise;
+    return canvas;
+  });
+  useEffect(() => {
+    const viewer = viewerRef.current;
+    if (!viewer) return;
+    pdfPrintPictures.set(viewer, () => drawForPrint());
+    return () => {
+      pdfPrintPictures.delete(viewer);
+    };
+  }, []);
 
   const submitPageInput = () => {
     const n = Number.parseInt(pageInputValue, 10);
@@ -662,7 +745,13 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
   };
 
   return (
-    <div className="ok-pdf" ref={viewerRef} style={{ height: heightStyle }}>
+    <div
+      className="ok-pdf"
+      data-pdf-name={props.title || props.fileName}
+      aria-busy={loading}
+      ref={viewerRef}
+      style={{ height: heightStyle }}
+    >
       <div className="ok-pdf-toolbar" contentEditable={false}>
         <Button
           variant="ghost"
@@ -698,7 +787,11 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
                 className="h-6 w-10 rounded-md px-1 text-center tabular-nums pointer-coarse:h-9 md:text-xs"
                 value={pageInputValue}
                 onChange={(e) => setPageInputValue(e.target.value.replace(/[^0-9]/g, ''))}
-                onBlur={submitPageInput}
+                onBlur={() =>
+                  Number(pageInputValue) === currentPage
+                    ? setPageInputValue(String(currentPage))
+                    : submitPageInput()
+                }
                 aria-label={t`Page number`}
               />
             </form>

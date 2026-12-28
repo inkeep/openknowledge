@@ -3,6 +3,7 @@ import { isAssetRequestPath } from '@inkeep/openknowledge-core/utils/asset-href'
 import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
 import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
 import { fitGantt } from '@/editor/components/inline-gantt';
+import { pdfPrintPictures } from '@/lib/pdf-print-picture';
 
 const PRINT_FRAME_ATTR = 'data-ok-print-frame';
 const LOAD_LIMIT_MS = 10_000;
@@ -27,7 +28,7 @@ const PAPER_WIDTHS = [
 ];
 const UNFINISHED_DIAGRAM = '.mermaid-rendering[data-component-type="mermaid"]';
 const BUSY_IMAGE = '.ok-image-slot:has(> [aria-busy="true"])';
-const BUSY_ASSET = `${BUSY_IMAGE}, [data-component-type="excalidraw"][aria-busy="true"]`;
+const BUSY_ASSET = `${BUSY_IMAGE}, .ok-pdf[aria-busy="true"], [data-component-type="excalidraw"][aria-busy="true"]`;
 const CHROME = [
   `[${OPT_OUT_ATTR}]`,
   '.collaboration-cursor__caret',
@@ -42,6 +43,7 @@ const PRINT_STYLE = [
   'body { margin: 0; }',
   ':root .tiptap-editor { display: block; height: auto; overflow: visible; }',
   ':root .tiptap-editor > .ProseMirror { margin: 0; padding: 0; width: auto; height: auto; outline: none; }',
+  '.ProseMirror :is(input[type="checkbox"]:checked, mark) { -webkit-print-color-adjust: exact; print-color-adjust: exact; }',
   ':root .ProseMirror a[href] { text-decoration: underline; text-underline-offset: 2px; }',
   ':root .tabs-content > .component-children > [data-node-view-content-react] > .react-renderer { display: block; }',
   ':root .tab-panel > strong { display: block; break-after: avoid; }',
@@ -54,6 +56,8 @@ const PRINT_STYLE = [
   ':root .tableWrapper :is(td, th) > p { zoom: calc(1 / var(--pdf-scale, 1)); font-size: calc(var(--pdf-font) * var(--pdf-scale, 1)); }',
   ':root .tableWrapper :is(td, th) > p :is(.ok-image-slot, img:not(.ok-image-slot img)) { zoom: var(--pdf-scale, 1); }',
   ':root .tableWrapper :is(td, th) { min-width: 80px !important; }',
+  '.pdf-snapshot { break-inside: avoid; overflow-wrap: anywhere; }',
+  '.pdf-snapshot canvas { display: block; max-width: 100%; max-height: 210mm; margin-inline: auto; }',
   ':root .katex-html { text-rendering: geometricPrecision; }',
   ':root .katex-display > .katex { white-space: normal; }',
   ':root .ProseMirror .ok-chunk-wrapper { content-visibility: visible; }',
@@ -134,6 +138,23 @@ async function waitForPage(content: HTMLElement) {
 
 function printableCopy(content: HTMLElement, into: Document, title: string) {
   const copy = into.importNode(content, true);
+  const viewers = content.querySelectorAll<HTMLElement>('.ok-pdf');
+  const pdfs: { snapshot: HTMLElement; viewer: HTMLElement }[] = [];
+  for (const [i, shown] of copy.querySelectorAll('.ok-pdf').entries()) {
+    const viewer = viewers[i];
+    const snapshot = into.createElement('div');
+    snapshot.className = 'pdf-snapshot';
+    const message = shown.querySelector(
+      '.ok-pdf-pages:not(:has(> canvas)) > :not(.ok-pdf-loading)',
+    );
+    if (message) {
+      snapshot.append(message);
+    } else {
+      snapshot.textContent = viewer.dataset.pdfName || 'PDF';
+      pdfs.push({ snapshot, viewer });
+    }
+    shown.replaceWith(snapshot);
+  }
   for (const attr of ['role', 'aria-label', 'aria-multiline', 'aria-readonly'])
     copy.removeAttribute(attr);
   for (const chrome of copy.querySelectorAll(CHROME)) chrome.remove();
@@ -195,7 +216,7 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
   const wrapper = into.createElement('div');
   wrapper.className = 'tiptap-editor';
   wrapper.append(copy);
-  return { wrapper, missing };
+  return { wrapper, missing, pdfs };
 }
 
 function focusRestorer(resolveTrigger: () => HTMLElement | null): () => void {
@@ -284,19 +305,26 @@ async function preparePage(content: HTMLElement, page: Document, title: string) 
   const style = page.createElement('style');
   style.textContent = PRINT_STYLE;
   page.head.append(style);
-  const { wrapper, missing } = printableCopy(content, page, title);
+  const { wrapper, missing, pdfs } = printableCopy(content, page, title);
   page.body.append(wrapper);
+  const pictures = new Map<HTMLElement, HTMLCanvasElement>();
+  const drawings = pdfs.map(async ({ snapshot, viewer }) => {
+    const picture = await pdfPrintPictures.get(viewer)?.();
+    if (picture) pictures.set(snapshot, picture);
+  });
   const fonts = Promise.all(styles).then(() => page.fonts.ready);
   const images: Promise<void>[] = [];
   for (const image of page.images) if (!image.complete) images.push(settled(image));
   const limit = Promise.withResolvers<void>();
   const timer = setTimeout(limit.resolve, LOAD_LIMIT_MS);
-  await Promise.race([Promise.all([fonts, ...images]), limit.promise]).finally(() =>
-    clearTimeout(timer),
-  );
+  await Promise.race([
+    Promise.all([fonts, ...images, Promise.allSettled(drawings)]),
+    limit.promise,
+  ]).finally(() => clearTimeout(timer));
   const failed = [...page.images].filter((image) => !image.complete || !image.naturalWidth);
   for (const image of failed) image.remove();
-  return missing + failed.length;
+  for (const [snapshot, picture] of pictures) snapshot.append(picture);
+  return missing + failed.length + pdfs.length - pictures.size;
 }
 
 export async function printPageContent(
@@ -336,7 +364,14 @@ export async function printPageContent(
     if (desktop) return { ...(await desktop.shell.savePagePdf(title, frameId)), missingImages };
     view.addEventListener('afterprint', closeFrame, { once: true });
     view.focus();
-    view.print();
+    const previousTitle = document.title;
+    const printTitle = page.title;
+    document.title = printTitle;
+    try {
+      view.print();
+    } finally {
+      if (document.title === printTitle) document.title = previousTitle;
+    }
     awaitingAfterPrint = true;
   } finally {
     if (!awaitingAfterPrint && frame.isConnected) closeFrame();

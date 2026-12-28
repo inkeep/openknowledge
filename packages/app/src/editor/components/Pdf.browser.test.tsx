@@ -9,7 +9,10 @@ import { TEST_CLOUD_BRAIN_ID } from '@/editor/stored-names.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
+import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
+import { printPageContent } from '@/lib/print-page';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 
 interface FakeTask {
   promise: Promise<unknown>;
@@ -94,7 +97,10 @@ const pdfPage = {
   render: () => ({ promise: Promise.resolve(), cancel: () => {} }),
 };
 
-function documentOf(numPages: number, getPage: () => Promise<unknown> = async () => pdfPage) {
+function documentOf(
+  numPages: number,
+  getPage: (pageNumber: number) => Promise<unknown> = async () => pdfPage,
+) {
   return { numPages, getPage, loadingTask: { destroy: async () => undefined } };
 }
 
@@ -125,6 +131,475 @@ async function drainPendingWork() {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
+
+interface Drawing {
+  canvas: HTMLCanvasElement;
+  viewport: { width: number; height: number };
+  intent?: string;
+}
+
+function colouredPages(
+  numPages: number,
+  screenDraws: (pageNumber: number) => Promise<void>,
+  heightOf: (pageNumber: number) => number = () => 200,
+) {
+  return documentOf(numPages, async (pageNumber) => ({
+    getViewport: ({ scale }: { scale: number }) => ({
+      width: 200 * scale,
+      height: heightOf(pageNumber) * scale,
+    }),
+    render: ({ canvas, viewport, intent }: Drawing) => {
+      const context = canvas.getContext('2d');
+      assert(context);
+      context.fillStyle = `rgb(${pageNumber * 8} 0 0)`;
+      context.fillRect(0, 0, viewport.width, viewport.height);
+      const promise = intent === 'print' ? Promise.resolve() : screenDraws(pageNumber);
+      return { promise, cancel: () => {} };
+    },
+  }));
+}
+
+const never = () => new Promise<void>(() => {});
+
+async function exported(content: HTMLElement) {
+  const host = installDesktopCloudHost({ bound: false });
+  onTestFinished(() => host.uninstall());
+  assert(window.okDesktop);
+  let paper: object = {};
+  window.okDesktop.shell.savePagePdf = async () => {
+    const copy = document.querySelector<HTMLIFrameElement>(
+      'iframe[data-ok-print-frame]',
+    )?.contentDocument;
+    assert(copy);
+    paper = {
+      text: copy.body.innerText.trim().replace(/\s+/g, ' '),
+      pages: [...copy.querySelectorAll('canvas')].map((picture) => ({
+        name: picture.getAttribute('aria-label'),
+        red: picture.getContext('2d')?.getImageData(picture.width - 1, picture.height - 1, 1, 1)
+          .data[0],
+        longerSide: Math.max(picture.width, picture.height),
+      })),
+    };
+    return { status: 'cancelled' };
+  };
+  const result = await printPageContent(content, 'Schedule', () => null);
+  return { ...paper, missing: result?.missingImages };
+}
+
+const printedPage = (pageNumber: number) => ({
+  name: `Page ${pageNumber}`,
+  red: pageNumber * 8,
+  longerSide: 1650,
+});
+
+test('export waits for the file and prints the selected page while the viewer still draws', async () => {
+  const file = Promise.withResolvers<unknown>();
+  pdfAnswers(file.promise);
+  const view = renderWithI18n(viewer({ title: '', anchor: 'page=2' }));
+  const printing = exported(view.container);
+  file.resolve(colouredPages(3, never));
+  expect(await printing).toEqual({
+    text: 'Schedule report.pdf',
+    missing: 0,
+    pages: [printedPage(2)],
+  });
+});
+
+test('a page that cannot be drawn for the export counts as missing, and its file is named', async () => {
+  let reads = 0;
+  pdfAnswers(
+    Promise.resolve(
+      documentOf(1, async () => {
+        reads += 1;
+        return {
+          ...pdfPage,
+          render: ({ intent }: Drawing) =>
+            intent === 'print'
+              ? { promise: Promise.reject(new Error('Bad page')), cancel: () => {} }
+              : pdfPage.render(),
+        };
+      }),
+    ),
+  );
+  const view = renderWithI18n(viewer());
+  await waitFor(() => expect(reads).toBeGreaterThan(1));
+  expect(await exported(view.container)).toEqual({
+    text: 'Schedule report.pdf',
+    missing: 1,
+    pages: [],
+  });
+});
+
+test('one page that cannot be drawn leaves the others drawn, and the selected one printed', async () => {
+  const drawn: number[] = [];
+  const drawOnScreen = async (pageNumber: number) => {
+    if (pageNumber === 3) throw new Error('Bad page');
+    drawn.push(pageNumber);
+  };
+  pdfAnswers(Promise.resolve(colouredPages(3, drawOnScreen)));
+  const view = renderWithI18n(viewer({ anchor: 'page=2' }));
+  await screen.findByRole('alert');
+  await waitFor(() => expect(drawn).toEqual([2, 1]));
+  expect(await exported(view.container)).toEqual({
+    text: 'Schedule report.pdf',
+    missing: 0,
+    pages: [printedPage(2)],
+  });
+});
+
+test('a file that could not be loaded is printed as its message', async () => {
+  pdfAnswers(Promise.reject(invalidPdf()));
+  const view = renderWithI18n(viewer());
+  await screen.findByRole('alert');
+  expect(await exported(view.container)).toEqual({
+    text: "Schedule Couldn't load report.pdf This file isn't a valid PDF.",
+    missing: 0,
+    pages: [],
+  });
+});
+
+describe('short PDF pages', () => {
+  withAppStylesheet();
+
+  const tabbed = (display: string, anchor = 'page=2', width = 265) => (
+    <div>
+      <div style={{ display, width }}>{viewer({ anchor })}</div>
+    </div>
+  );
+
+  async function shownPages(count: number) {
+    const last = await screen.findByLabelText(`Page ${count}`);
+    const scroller = last.parentElement;
+    assert(scroller);
+    await waitFor(() => expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight));
+    return { last, scroller, number: screen.getByLabelText('Page number') };
+  }
+
+  async function atRest(view: Element) {
+    await new Promise((resolve) =>
+      view.addEventListener('scrollend', resolve, { capture: true, once: true }),
+    );
+    await drainPendingWork();
+  }
+
+  function reader(scroller: HTMLElement) {
+    const atTopEdge = () => {
+      const edge = scroller.getBoundingClientRect().top;
+      const sheets = [...scroller.querySelectorAll('canvas')];
+      const sheet = sheets.find((each) => each.getBoundingClientRect().bottom > edge);
+      assert(sheet);
+      const { top, height } = sheet.getBoundingClientRect();
+      return { page: sheets.indexOf(sheet) + 1, into: (edge - top) / height, height };
+    };
+    const resizedBy = async (action: () => Promise<void>) => {
+      const { height } = atTopEdge();
+      await action();
+      await waitFor(() => expect(atTopEdge().height).not.toBeCloseTo(height, 0));
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      await drainPendingWork();
+    };
+    return { atTopEdge, resizedBy };
+  }
+
+  const arrange = (name: string) => async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Layout options' }));
+    await userEvent.click(await screen.findByRole('menuitemradio', { name }));
+  };
+
+  test('a PDF in a tab that nobody opened is printed, and opens at its page later', async () => {
+    pdfAnswers(Promise.resolve(colouredPages(3, async () => {})));
+    const view = renderWithI18n(tabbed('none', 'page=3'));
+    expect(await exported(view.container)).toMatchObject({ missing: 0, pages: [printedPage(3)] });
+
+    view.rerender(tabbed('none'));
+    expect(await exported(view.container)).toMatchObject({ missing: 0, pages: [printedPage(2)] });
+
+    view.rerender(tabbed('block'));
+    const { scroller, number } = await shownPages(3);
+    await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0));
+    expect(number).toHaveValue('2');
+
+    const moved = atRest(view.container);
+    scroller.scrollTop = 100;
+    await moved;
+    await waitFor(() => expect(number).toHaveValue('1'));
+    const painted = scroller.querySelector('canvas');
+    assert(painted);
+    const redrawn = vi.fn();
+    const drawings = new MutationObserver(redrawn);
+    drawings.observe(painted, { attributeFilter: ['width'] });
+    view.rerender(tabbed('none'));
+    await vi.waitFor(() => expect(scroller.clientWidth).toBe(0));
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    view.rerender(tabbed('block'));
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    await drainPendingWork();
+    drawings.disconnect();
+    expect(redrawn).not.toHaveBeenCalled();
+    expect(scroller.scrollTop).toBe(100);
+    expect(number).toHaveValue('1');
+  });
+
+  test('a PDF that loads in a tab one has left stands at its page on return', async () => {
+    const file = Promise.withResolvers<unknown>();
+    pdfAnswers(file.promise);
+    const view = renderWithI18n(tabbed('block', 'page=2', 600));
+    view.rerender(tabbed('none', 'page=2', 600));
+    file.resolve(colouredPages(3, async () => {}));
+    await screen.findByLabelText('Page 3');
+    await drainPendingWork();
+    view.rerender(tabbed('block', 'page=2', 600));
+    const { scroller, number } = await shownPages(3);
+    const second = screen.getByLabelText('Page 2');
+    await waitFor(() =>
+      expect(second.getBoundingClientRect().top).toBeCloseTo(
+        scroller.getBoundingClientRect().top,
+        0,
+      ),
+    );
+    expect(number).toHaveValue('2');
+  });
+
+  test('pages are drawn from the one in view on, and then the ones before it', async () => {
+    const fourth = Promise.withResolvers<void>();
+    const drawn = new Set<number>();
+    const drawOnScreen = async (pageNumber: number) => {
+      drawn.add(pageNumber);
+      if (pageNumber === 4) await fourth.promise;
+    };
+    pdfAnswers(Promise.resolve(colouredPages(8, drawOnScreen)));
+    renderWithI18n(<div style={{ width: 265 }}>{viewer({ anchor: 'page=4' })}</div>);
+    const { scroller } = await shownPages(8);
+    await waitFor(() => expect([...drawn]).toEqual([4]));
+    scroller.scrollTop +=
+      screen.getByLabelText('Page 6').getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top;
+    fourth.resolve();
+    await waitFor(() => expect([...drawn]).toEqual([4, 6, 7, 8, 1, 2, 3, 5]));
+  });
+
+  test('a page chosen while the PDF is drawing stays chosen, in view and in the export', async () => {
+    const paint = Promise.withResolvers<void>();
+    pdfAnswers(Promise.resolve(colouredPages(6, () => paint.promise)));
+    const sized = (width: number) => <div style={{ width }}>{viewer({ anchor: 'page=2' })}</div>;
+    const view = renderWithI18n(sized(265));
+    const opened = atRest(view.container);
+    const { last, scroller, number } = await shownPages(6);
+    await opened;
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    const arrived = atRest(scroller);
+    await userEvent.fill(number, '5');
+    await userEvent.keyboard('{Enter}');
+    await arrived;
+    paint.resolve();
+    await drainPendingWork();
+    await waitFor(() =>
+      expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        scroller.getBoundingClientRect().bottom,
+      ),
+    );
+    expect(number).toHaveValue('5');
+
+    const settled = atRest(scroller);
+    view.rerender(sized(225));
+    await settled;
+    expect(number).toHaveValue('5');
+    expect(await exported(view.container)).toMatchObject({ pages: [printedPage(5)] });
+  });
+
+  test('the number field goes to a page when its number was changed, not whenever it is left', async () => {
+    pdfAnswers(Promise.resolve(colouredPages(6, async () => {})));
+    const view = renderWithI18n(<div style={{ width: 410 }}>{viewer()}</div>);
+    const { scroller, number } = await shownPages(6);
+    const arrived = atRest(view.container);
+    await userEvent.fill(number, '2');
+    await userEvent.keyboard('{Enter}');
+    await arrived;
+    const readOn = atRest(view.container);
+    scroller.scrollTop += 100;
+    await readOn;
+    expect(number).toHaveFocus();
+    expect(number).toHaveValue('2');
+    const moves = vi.spyOn(scroller, 'scrollTo');
+    await userEvent.tab();
+    expect(number).not.toHaveFocus();
+    expect(moves).not.toHaveBeenCalled();
+
+    const arrivedAgain = atRest(view.container);
+    await userEvent.fill(number, '4');
+    await userEvent.tab();
+    await arrivedAgain;
+    expect(moves).toHaveBeenCalled();
+    expect(number).toHaveValue('4');
+
+    moves.mockClear();
+    await userEvent.fill(number, '04');
+    await userEvent.tab();
+    expect(moves).not.toHaveBeenCalled();
+    expect(number).toHaveValue('4');
+  });
+
+  test('a change of size keeps the page at the top edge, its number and the export together', async () => {
+    pdfAnswers(Promise.resolve(colouredPages(30, async () => {})));
+    const view = renderWithI18n(<div style={{ width: 410 }}>{viewer()}</div>);
+    const { scroller, number } = await shownPages(30);
+    const { atTopEdge, resizedBy } = reader(scroller);
+    const press = (name: string) => () => userEvent.click(screen.getByRole('button', { name }));
+
+    const arrived = atRest(view.container);
+    await userEvent.fill(number, '7');
+    await userEvent.keyboard('{Enter}');
+    await arrived;
+    for (const name of ['Zoom in', 'Show thumbnails', 'Zoom out', 'Hide thumbnails']) {
+      await resizedBy(press(name));
+      const { page, into } = atTopEdge();
+      expect({ name, page, number: (number as HTMLInputElement).value }).toEqual({
+        name,
+        page: 7,
+        number: '7',
+      });
+      expect(into, name).toBeCloseTo(0, 1);
+    }
+
+    const scrolled = atRest(view.container);
+    scroller.scrollTop += atTopEdge().height / 2;
+    await scrolled;
+    for (const name of ['Zoom in', 'Show thumbnails', 'Zoom out', 'Hide thumbnails']) {
+      await resizedBy(press(name));
+      const { page, into } = atTopEdge();
+      expect({ name, page, number: (number as HTMLInputElement).value }).toEqual({
+        name,
+        page: 7,
+        number: '7',
+      });
+      expect(into, name).toBeCloseTo(0.5, 1);
+    }
+
+    await resizedBy(arrange('Two-page (odd)'));
+    expect(atTopEdge()).toMatchObject({ page: 7, into: expect.closeTo(0.5, 1) });
+    expect(number).toHaveValue('7');
+    expect(await exported(view.container)).toMatchObject({ pages: [printedPage(7)] });
+
+    await resizedBy(arrange('Fit width'));
+    const nextRead = atRest(view.container);
+    scroller.scrollTop += atTopEdge().height;
+    await nextRead;
+    expect(atTopEdge()).toMatchObject({ page: 8, into: expect.closeTo(0.5, 1) });
+    await resizedBy(arrange('Two-page (odd)'));
+    expect(atTopEdge()).toMatchObject({ page: 7, into: expect.closeTo(0.5, 1) });
+    expect(number).toHaveValue('8');
+    expect(await exported(view.container)).toMatchObject({ pages: [printedPage(8)] });
+
+    const withinRow = atRest(view.container);
+    scroller.scrollTop += 10;
+    await withinRow;
+    await resizedBy(arrange('Fit width'));
+    expect(atTopEdge()).toMatchObject({ page: 8 });
+    expect(number).toHaveValue('8');
+    await resizedBy(arrange('Two-page (odd)'));
+
+    const rowReached = atRest(view.container);
+    scroller.scrollTop +=
+      screen.getByLabelText('Page 14').getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top;
+    await rowReached;
+    await waitFor(() => expect(number).toHaveValue('13'));
+
+    scroller.scrollTop = scroller.scrollHeight;
+    await waitFor(() => expect(number).toHaveValue('30'));
+    await drainPendingWork();
+    await resizedBy(arrange('Fit width'));
+    await waitFor(() => {
+      const numbered = screen.getByLabelText(`Page ${(number as HTMLInputElement).value}`);
+      const { top, bottom } = numbered.getBoundingClientRect();
+      const edge = scroller.getBoundingClientRect().top;
+      expect(bottom).toBeGreaterThan(edge);
+      expect(top).toBeLessThan(edge + scroller.clientHeight / 2);
+    });
+  });
+
+  test('of two pages side by side, the one still in view counts, is held and is printed', async () => {
+    const heightOf = (pageNumber: number) => (pageNumber === 3 ? 100 : 200);
+    pdfAnswers(Promise.resolve(colouredPages(12, async () => {}, heightOf)));
+    const view = renderWithI18n(<div style={{ width: 410 }}>{viewer()}</div>);
+    const { scroller, number } = await shownPages(12);
+    const { atTopEdge, resizedBy } = reader(scroller);
+    await resizedBy(arrange('Two-page (odd)'));
+    const reached = atRest(view.container);
+    scroller.scrollTop +=
+      screen.getByLabelText('Page 3').getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top;
+    await reached;
+    expect(number).toHaveValue('3');
+    const fourth = screen.getByLabelText('Page 4').getBoundingClientRect();
+    const passed = atRest(view.container);
+    scroller.scrollTop += fourth.top + fourth.height * 0.6 - scroller.getBoundingClientRect().top;
+    await passed;
+    expect(atTopEdge()).toMatchObject({ page: 4, into: expect.closeTo(0.6, 1) });
+    expect(number).toHaveValue('4');
+    expect(await exported(view.container)).toMatchObject({ pages: [printedPage(4)] });
+
+    await resizedBy(arrange('Fit width'));
+    expect(atTopEdge()).toMatchObject({ page: 4, into: expect.closeTo(0.6, 1) });
+    expect(number).toHaveValue('4');
+  });
+
+  test('the last page stays selected when a row that ends the file is laid out as single pages', async () => {
+    pdfAnswers(Promise.resolve(colouredPages(6, async () => {})));
+    renderWithI18n(<div style={{ width: 410 }}>{viewer({ anchor: 'height=200' })}</div>);
+    const { scroller, number } = await shownPages(6);
+    const { atTopEdge, resizedBy } = reader(scroller);
+    await resizedBy(arrange('Two-page (odd)'));
+    scroller.scrollTop = scroller.scrollHeight;
+    await waitFor(() => expect(number).toHaveValue('6'));
+    expect(atTopEdge().page).toBe(5);
+    await drainPendingWork();
+    await resizedBy(arrange('Fit width'));
+    expect(atTopEdge().page).toBe(6);
+    expect(number).toHaveValue('6');
+  });
+
+  test.each([
+    { anchor: 'page=2', opened: '2' },
+    { anchor: 'page=8', opened: '3' },
+  ])('a PDF of three pages with $anchor opens at page $opened', async ({ anchor, opened }) => {
+    pdfAnswers(Promise.resolve(documentOf(3)));
+    renderWithI18n(<div style={{ width: 265 }}>{viewer({ anchor })}</div>);
+    const { scroller, number } = await shownPages(3);
+    await waitFor(() => expect(scroller.scrollTop).toBeGreaterThan(0));
+    await waitFor(() => expect(number).toHaveValue(opened));
+  });
+
+  test('scrolling to the bottom counts and prints the last page, but a thumbnail can choose another page there', async () => {
+    pdfAnswers(Promise.resolve(colouredPages(3, async () => {})));
+    const view = renderWithI18n(<div style={{ width: 410 }}>{viewer()}</div>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show thumbnails' }));
+    const { scroller, number } = await shownPages(3);
+    const second = screen.getByLabelText('Page 2');
+    await waitFor(() =>
+      expect(scroller.scrollHeight - scroller.clientHeight).toBeLessThan(
+        second.offsetTop - scroller.offsetTop,
+      ),
+    );
+    scroller.scrollTop = scroller.scrollHeight;
+    await waitFor(() => expect(number).toHaveValue('3'));
+    expect(await exported(view.container)).toMatchObject({ pages: [printedPage(3)] });
+
+    scroller.scrollTop = 0;
+    await waitFor(() => expect(number).toHaveValue('1'));
+    const arrived = atRest(scroller);
+    await userEvent.click(screen.getByRole('button', { name: 'Jump to page 2' }));
+    await arrived;
+    expect(number).toHaveValue('2');
+    scroller.dispatchEvent(new Event('scroll'));
+    await drainPendingWork();
+    expect(number).toHaveValue('2');
+    expect(await exported(view.container)).toMatchObject({ pages: [printedPage(2)] });
+  });
+});
 
 test('a link that expired is fetched again, and one that keeps expiring says so and opens on Retry', async () => {
   for (const reason of ['expired', 'lifetime-exceeded']) {

@@ -93,7 +93,7 @@ function openEditor(documentPath: string, body: string) {
   return editor.view.dom;
 }
 
-function catchPrints() {
+function catchPrints(onPrint?: () => void) {
   const printed: HTMLIFrameElement[] = [];
   const catchPrint = ({ target }: Event) => {
     if (
@@ -101,7 +101,10 @@ function catchPrints() {
       target.hasAttribute('data-ok-print-frame') &&
       target.contentWindow !== null
     )
-      target.contentWindow.print = () => printed.push(target);
+      target.contentWindow.print = () => {
+        printed.push(target);
+        onPrint?.();
+      };
   };
   document.addEventListener('load', catchPrint, true);
   onTestFinished(() => {
@@ -281,6 +284,51 @@ Download the disk image. [Guide](https://example.com/guide)
   frame.contentWindow?.dispatchEvent(new Event('afterprint'));
   expect(frame.isConnected).toBe(false);
   expect(screen.getByRole('button', { name: 'Copy page' })).toHaveFocus();
+});
+
+test('printing keeps ticks and highlights when background printing is off', async () => {
+  const editor = openEditor(
+    'deck',
+    `- [x] Load
+- [ ] Depart
+
+> [!WARNING] Before departure
+> - [x] Count jackets
+> - [ ] Check radio
+
+==Check tide==`,
+  );
+  const printed = catchPrints();
+  await printPageContent(editor, 'Deck', () => null);
+  const paper = printed[0].contentDocument;
+  if (!paper) throw new Error('Missing print copy');
+  const boxes = [...paper.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  expect(boxes.map((box) => box.checked)).toEqual([true, false, true, false]);
+  for (const box of boxes.filter((box) => box.checked)) {
+    expect(getComputedStyle(box).printColorAdjust).toBe('exact');
+  }
+  const highlight = within(paper.body).getByText('Check tide');
+  expect(getComputedStyle(highlight).printColorAdjust).toBe('exact');
+});
+
+test('browser printing borrows the window title only for the call and respects a new app title', async () => {
+  const original = document.title;
+  onTestFinished(() => {
+    document.title = original;
+  });
+  document.title = 'Library';
+  const titles: string[] = [];
+  const printed = catchPrints(() => {
+    titles.push(document.title);
+    if (titles.length === 2) document.title = 'Other page';
+  });
+  const editor = openEditor('deck', '# Deck');
+  await printPageContent(editor, 'Deck', () => null);
+  expect(document.title).toBe('Library');
+  await printPageContent(editor, 'Sailing', () => null);
+  printed[1].contentWindow?.dispatchEvent(new Event('afterprint'));
+  expect(document.title).toBe('Other page');
+  expect(titles).toEqual(['Deck', 'Sailing']);
 });
 
 test('the PDF has the page in it when the browser replaces the first document of the print frame', async () => {
