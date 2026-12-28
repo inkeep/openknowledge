@@ -65,6 +65,7 @@ import { loadManagedCopies } from './local-links.ts';
 import { movedReferenceRewriter } from './moved-references.ts';
 import { type OpenLocalBrain, type OpenLocalBrainOptions, openLocalBrain } from './open.ts';
 import type { OsTrash } from './os-trash.ts';
+import { OutsideWrites } from './outside-writes.ts';
 import { LocalProjector, type LocalProjectorOptions } from './projector.ts';
 
 export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
@@ -311,7 +312,12 @@ export async function openLocalBrainRuntime(
         sourceRendersAsBaseline(baseline, source, parse),
     );
     const rendersAsBaseline = markdownBaseline(sourceRendersAsBaseline);
+    const outsideWrites = new OutsideWrites();
     files = new LocalFileSync({
+      outsideWrites,
+      ...(options.singleDocRelPath === undefined
+        ? {}
+        : { singleDocument: documentPathOfFile(options.singleDocRelPath) }),
       db: brain.db,
       nameRules: LOCAL_DISK_NAME_RULES,
       storage,
@@ -369,6 +375,7 @@ export async function openLocalBrainRuntime(
         ? {}
         : { onUntrackedFileChange: options.onUntrackedFileChange }),
       projector: new LocalProjector({
+        outsideWrites,
         transactCanonical: storage.transactCanonical,
         nameRules: LOCAL_DISK_NAME_RULES,
         db: brain.db,

@@ -9,6 +9,8 @@ import { CustodyStore } from '@inkeep/openknowledge-daemon';
 import { stageFileContent } from '@inkeep/openknowledge-server';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
+import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { KEPT_VERSION_NOTICE_REASON, keptVersionNoticeOf } from './document-notices.ts';
 import { changeAfterBirth } from './file-birth.test-helper.ts';
 import { type LocalBrainRuntime, openLocalBrainRuntime } from './runtime.ts';
@@ -398,6 +400,10 @@ test('an outside edit that lands after the agent write is taken in at the save a
   heldIntake.add('note.md');
   await editLive(active, live);
   await writeFile(note, outside);
+  vi.useFakeTimers({ toFake: ['Date'], now: Math.ceil((await stat(note)).ctimeMs) + 2_000 });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   heldPublication.delete('note.md');
 
   const settle = await active.files.settleAfterAgentWrite(storedDocumentPath('note.md'), {
@@ -419,6 +425,74 @@ test('an outside edit that lands after the agent write is taken in at the save a
   expect(saved).toContain('Shared paragraph, edited here.');
   expect(saved).toContain('Shared paragraph, edited outside.');
   expect(await canonicalText(active)).toBe(saved);
+});
+
+test('a save that cannot wait out a fresh outside edit keeps both edits and reports the pending file', async () => {
+  const { active, note, heldPublication, heldIntake } = await open();
+  heldPublication.add('note.md');
+  heldIntake.add('note.md');
+  await editLive(active, live);
+  await writeFile(note, outside);
+  vi.useFakeTimers({
+    toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'],
+    now: Math.ceil((await stat(note)).ctimeMs),
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  heldPublication.delete('note.md');
+  const name = storedDocumentPath('note.md');
+  expect(await active.files.settleAfterAgentWrite(name, { intake: false, budgetMs: 2000 })).toEqual(
+    {
+      saved: false,
+      reason: 'writing',
+    },
+  );
+  expect(await readFile(note, 'utf8')).toBe(outside);
+  const merged = await canonicalText(active);
+  expect(merged).toContain('Shared paragraph, edited here.');
+  expect(merged).toContain('Shared paragraph, edited outside.');
+  vi.advanceTimersByTime(2_000);
+  heldIntake.clear();
+  await active.files.reconcile();
+  expect(await readFile(note, 'utf8')).toBe(merged);
+});
+
+test('a save that waits for an outside writer reports the strongest merge made while it waited', async () => {
+  const clock = createManualClock();
+  onTestFinished(installWatcherClock(clock));
+  const { active, note } = await open();
+  vi.useFakeTimers({
+    toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'],
+    fakeNodeBuiltins: true,
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const pass = () => active.files.reconcileUnlessRefused(() => undefined);
+  const outsideSecond = (text: string) =>
+    text.replace('Second paragraph.', 'Second paragraph, outside.');
+  await writeFile(note, outsideSecond(base));
+  await pass();
+  await editLive(active, outsideSecond(live));
+  const settle = active.files.settleAfterAgentWrite(storedDocumentPath('note.md'), {
+    intake: true,
+    budgetMs: 30_000,
+  });
+  await pass();
+  expect(await readFile(note, 'utf8')).toBe(outsideSecond(base));
+  await writeFile(note, outsideSecond(outside));
+  await pass();
+  await writeFile(note, `${outsideSecond(outside)}\nAdded outside.\n`);
+  await pass();
+  clock.advance(10_000);
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  expect(await settle).toMatchObject({ saved: true, atSave: { mergeOutcome: 'both-kept' } });
+  const saved = await readFile(note, 'utf8');
+  expect(saved).toContain('Shared paragraph, edited here.');
+  expect(saved).toContain('Shared paragraph, edited outside.');
+  expect(saved).toContain('Added outside.');
 });
 
 test('a save asked to take the file in reports what it took in', async () => {

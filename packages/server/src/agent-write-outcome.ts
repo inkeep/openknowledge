@@ -139,6 +139,7 @@ const HELD_SAVE_OUTCOMES: Readonly<Record<HeldSaveReason, AgentWriteOutcomeField
   'pending-write-error': PROJECTION_HELD,
   'pending-branch-pause': PROJECTION_HELD_NONE,
   'pending-excluded': PROJECTION_HELD_NONE,
+  'pending-writer': PROJECTION_HELD,
 };
 
 type HostWriteHold = HeldSave & { readonly cause: string | undefined };
@@ -158,6 +159,11 @@ export function holdOfHostWrite(settle: AgentWriteSettle): HostWriteHold | undef
   switch (settle.reason) {
     case 'excluded':
       return { reason: 'pending-excluded', cause: 'Its file is excluded from sync' };
+    case 'writing':
+      return {
+        reason: 'pending-writer',
+        cause: 'It looks like another program is writing the file',
+      };
     case 'held':
     case 'fenced':
     case 'late':

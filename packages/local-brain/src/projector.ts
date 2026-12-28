@@ -99,6 +99,7 @@ import {
 } from './inventory.ts';
 import { type LocalLinkProjection, projectLocalLinks, retireLocalLinks } from './local-links.ts';
 import { isMissingPathError } from './locator.ts';
+import type { OutsideWrites } from './outside-writes.ts';
 import {
   type NameClash,
   ProjectionNamespace,
@@ -117,6 +118,7 @@ export interface LocalProjectorOptions {
   readonly bindingId: string;
   readonly folder: string;
   readonly fsAdapter?: PublicationFsAdapter;
+  readonly outsideWrites?: OutsideWrites;
   readonly holdPublication?: (relPath: string) => boolean;
   readonly transactCanonical?: BrainStorageBundle['transactCanonical'];
   readonly onPublished?: (ticket: ProjectionObligation, replicaUpdate: Uint8Array) => Promise<void>;
@@ -188,6 +190,7 @@ export interface ProjectionPass {
   readonly conflicts: readonly string[];
   readonly heldFolders?: readonly FolderHold[];
   readonly heldNames?: readonly HeldName[];
+  readonly waitingForWriter?: readonly string[];
   readonly outsideFileHolds?: readonly OutsideFileHold[];
   readonly recoveryHolds?: readonly RecoveryHold[];
   readonly failedPublications?: readonly FailedPublication[];
@@ -414,6 +417,7 @@ type PublishOutcome =
   | 'stale'
   | 'deferred'
   | 'missing'
+  | 'writing'
   | 'fenced'
   | { readonly occupied: NameClash };
 
@@ -475,6 +479,7 @@ export class LocalProjector {
     this.#warnFailure({ folderId, relPath, code: failure.code }, error),
   );
   readonly #assets: LocalProjectorOptions['assets'];
+  readonly #outsideWrites: OutsideWrites | undefined;
   readonly #holdPublication: LocalProjectorOptions['holdPublication'];
   readonly #gitFence: LocalProjectorOptions['gitFence'];
   readonly #keepsBaseline: LocalProjectorOptions['keepsBaseline'];
@@ -496,6 +501,7 @@ export class LocalProjector {
     this.#onPublished = options.onPublished;
     this.#log = options.logger ?? getLogger('local-projector');
     this.#assets = options.assets;
+    this.#outsideWrites = options.outsideWrites;
     this.#holdPublication = options.holdPublication;
     this.#transact = options.transactCanonical ?? ((body) => options.db.transaction(body));
     this.#bindingId = options.bindingId;
@@ -2408,6 +2414,7 @@ export class LocalProjector {
       if (!listed.has(docId)) this.#unchangedHolds.delete(docId);
     const conflicts = new Set<string>();
     const recoveryHolds: RecoveryHold[] = [];
+    const waitingForWriter: string[] = [];
     const failedPublications: FailedPublication[] = [];
     const holdAtDestination = async (key: DocKey, relPath: string) => {
       const hold = await this.#destinationHold(key, relPath, undefined);
@@ -2421,6 +2428,10 @@ export class LocalProjector {
           currentHolds,
         );
       if (skip(record.relPath)) continue;
+      if (this.#outsideWrites?.delaysSave(key.docId)) {
+        waitingForWriter.push(key.docId);
+        continue;
+      }
       const withheld = [record.relPath, record.sourceRemoval?.relPath, mapping?.relPath]
         .filter((path): path is string => path !== undefined)
         .map((path) => currentHolds.withhold(path));
@@ -2563,6 +2574,7 @@ export class LocalProjector {
       {
         settled: 0,
         conflicts: [...conflicts],
+        ...(waitingForWriter.length === 0 ? {} : { waitingForWriter }),
         ...(recoveryHolds.length === 0 ? {} : { recoveryHolds }),
         ...(failedPublications.length === 0 ? {} : { failedPublications }),
       },
@@ -2688,6 +2700,7 @@ export class LocalProjector {
       this.#releaseConflictsOfDeletedPages(tx);
       return { movingFolders: moving, renamingFolders: renaming.map((row) => row.rel_path) };
     });
+    const waitingForWriter = new Set(recovery.waitingForWriter);
     const outsideFileHolds = await this.#releaseOutsideFileHolds(heldSkip);
     const through =
       (
@@ -2727,7 +2740,7 @@ export class LocalProjector {
           await yieldIfEventLoopStarved();
           if (this.#closed) return;
           after = ticket.operationId;
-          if (superseded.has(ticket.operationId)) continue;
+          if (superseded.has(ticket.operationId) || waitingForWriter.has(ticket.docId)) continue;
           if (scope === 'pages' && skip(ticket.relPath)) continue;
           const state = await this.#transact((tx) => {
             const custody = CustodyStore.fromTransaction(tx);
@@ -2747,7 +2760,10 @@ export class LocalProjector {
             if (state.mapping) heldPaths.add(state.mapping.relPath);
             continue;
           }
-          if (skip(ticket.relPath)) continue;
+          if (skip(ticket.relPath)) {
+            if (this.#outsideWrites?.delaysSave(ticket.docId)) waitingForWriter.add(ticket.docId);
+            continue;
+          }
           if (state.behindMapping) {
             for (const operationId of await this.#transact((tx) =>
               this.#retireSavesBehindMapping(tx, localCustodyKey(ticket)),
@@ -2869,6 +2885,7 @@ export class LocalProjector {
             continue;
           }
           if (result !== 'stale') this.#recovered.delete(ticket.docId);
+          if (result === 'writing') waitingForWriter.add(ticket.docId);
           if (result === 'settled') settled++;
           if (result === 'missing') unconfirmedMissing.add(ticket.docId);
           if (result === 'conflict') {
@@ -2884,6 +2901,7 @@ export class LocalProjector {
         {
           settled,
           conflicts: [...conflicts],
+          ...(waitingForWriter.size > 0 ? { waitingForWriter: [...waitingForWriter] } : {}),
           ...(outsideFileHolds.length > 0 ? { outsideFileHolds } : {}),
           ...(failed.size > 0 ? { failedPublications: [...failed.values()] } : {}),
           ...(unconfirmedMissing.size > 0 ? { unconfirmedMissing: [...unconfirmedMissing] } : {}),
@@ -3128,9 +3146,13 @@ export class LocalProjector {
     if (!(await LocalProjectionJournal.canPublish(this.#db, ticket))) return 'stale';
     const key = localCustodyKey(ticket);
     const snapshot = await LocalProjectionJournal.readSnapshot(this.#db, ticket);
-    const { base, mapping } = await this.#transact((tx) => {
+    const { base, mapping, published } = await this.#transact((tx) => {
       const custody = CustodyStore.fromTransaction(tx);
-      return { base: custody.readBase(key)?.baseBytes ?? null, mapping: custody.readMapping(key) };
+      return {
+        base: custody.readBase(key)?.baseBytes ?? null,
+        mapping: custody.readMapping(key),
+        published: custody.readAcknowledgedFile(key),
+      };
     });
     const heldTarget =
       localDiskNameHold(ticket.relPath, this.#nameRules) !== null ||
@@ -3283,10 +3305,17 @@ export class LocalProjector {
           throw new Error('Stale publication settlement');
         this.#assertFence();
       });
+      this.#outsideWrites?.settledInPlace(ticket.docId);
       await this.#onPublished?.(ticket, snapshot.replicaUpdate);
       return 'settled';
     }
 
+    if (
+      previousFile &&
+      previousFile.fileIdentity === mapping?.fileIdentity &&
+      this.#outsideWrites?.mayReplace(key, mapping.relPath, previousFile, published) === false
+    )
+      return 'writing';
     let staged: LandedFileIdentity | undefined;
     const materializer = this.#materializer(key, {
       ticket,
@@ -3301,7 +3330,7 @@ export class LocalProjector {
         const current = await readPublicationFile(this.#target(ticket.relPath));
         if (this.#gitFence?.unchanged() === false)
           throw new PublicationFenced({ bytes: current?.bytes ?? null });
-        if (!equalPublicationBytes(current?.bytes ?? null, disk))
+        if (current && observed ? !sameFileMovedAside(current, observed) : current !== observed)
           throw new PublicationTargetChanged(current?.bytes ?? null);
         if (moving && previous !== null) {
           const source = await readPublicationFile(this.#target(mapping.relPath));
@@ -3434,6 +3463,7 @@ export class LocalProjector {
         ? 'conflict'
         : this.#publish(ticket, confirmedMissing, recoveredPublication);
     }
+    this.#outsideWrites?.replaced(ticket.docId);
     await this.#onPublished?.(ticket, snapshot.replicaUpdate);
     return 'settled';
   }

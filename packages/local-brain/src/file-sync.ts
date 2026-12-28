@@ -104,6 +104,7 @@ import {
   type LocalEmbeds,
   type LocalFileBinding,
   type LocalFileDecision,
+  type LocalFileProposal,
   localFileProposal,
   reconcileLocalFile,
 } from './file-intake.ts';
@@ -173,6 +174,7 @@ import {
   renameLocalFolder,
   retireLocalFile,
 } from './namespace-intake.ts';
+import type { OutsideWrites } from './outside-writes.ts';
 import {
   type HeldName,
   type LocalProjector,
@@ -243,6 +245,8 @@ export interface LocalFileSyncOptions {
     lineage: { readonly id: DocId; readonly epoch: string },
     timeoutMs: number,
   ) => Promise<boolean>;
+  readonly outsideWrites?: OutsideWrites;
+  readonly singleDocument?: DocumentPath;
   readonly holdIntake?: (relPath: string) => boolean;
   readonly holdDocument?: (docId: string) => boolean;
   readonly stageFileContents?: boolean;
@@ -370,6 +374,7 @@ class LockNotSaved extends Error {
 const NOTHING_TAKEN_IN: AgentWriteIntake = { kind: 'none' };
 const DEFERRED: AgentWriteIntake = { kind: 'deferred' };
 const SAVE_EXCLUDED: AgentWriteSettle = { saved: false, reason: 'excluded' };
+const SAVE_WRITING = { saved: false, reason: 'writing' } as const satisfies AgentWriteSettle;
 const SAVE_HELD: AgentWriteSettle = { saved: false, reason: 'held' };
 const SAVE_FENCED: AgentWriteSettle = { saved: false, reason: 'fenced' };
 const SAVE_LATE: AgentWriteSettle = { saved: false, reason: 'late' };
@@ -408,9 +413,16 @@ interface PublicationFailedHold {
 
 type ProjectionStatus = Awaited<ReturnType<typeof LocalProjectionJournal.status>>;
 
+interface WaitingForWriter {
+  readonly id: DocId;
+  readonly delayMs: number;
+  atSave: AgentWriteTakeIn | undefined;
+}
+
 type DocumentProjection =
   | {
       readonly projected: true;
+      readonly waitingForWriter?: boolean;
       readonly heldName: HeldName | undefined;
       readonly conflictHold: PathHeldSettle | undefined;
       readonly movedAside: MovedAsideFolderHold | undefined;
@@ -427,8 +439,6 @@ type PathHold =
 
 type PathHeldSettle = Extract<AgentWriteSettle, { readonly reason: 'path-held' }>;
 
-type WriteErrorSettle = Extract<AgentWriteSettle, { readonly reason: 'write-error' }>;
-
 type HeldPathKind = PathHeldSettle['heldKind'];
 
 function savePathHeld(hold: PathHold, cause = describeHeldPath(hold)): PathHeldSettle {
@@ -442,7 +452,12 @@ function savePathHeld(hold: PathHold, cause = describeHeldPath(hold)): PathHeldS
   };
 }
 
-function saveHeldBy(hold: PathHold): PathHeldSettle | WriteErrorSettle {
+function saveHeldBy(hold: PathHold): Extract<AgentWriteSettle, { saved: false }> {
+  if (
+    (hold.hazard === 'unreadable' && hold.code === 'changed-during-read') ||
+    (hold.hazard === 'publication-failed' && hold.failure.code === 'changed-during-read')
+  )
+    return SAVE_WRITING;
   if (hold.hazard !== 'publication-failed' || hold.failure.needs !== undefined)
     return savePathHeld(hold);
   return {
@@ -654,12 +669,41 @@ interface HeldPage {
   readonly record?: PublicationRecord;
 }
 
+function syncedSize(tx: BrainTransaction, proposal: LocalFileProposal): number {
+  const { bindingId, generation, bindingEpoch, docId } = proposal;
+  const workspaceId = `${bindingId}:${generation}:${bindingEpoch}`;
+  return (
+    CustodyStore.fromTransaction(tx).readBase({ workspaceId, docId })?.baseBytes.byteLength ?? 0
+  );
+}
+
+function bothTakeIns(
+  earlier: AgentWriteTakeIn | undefined,
+  later: AgentWriteTakeIn | undefined,
+): AgentWriteTakeIn | undefined {
+  if (earlier === undefined || later === undefined) return later ?? earlier;
+  return joinedTakeIn([earlier, later], {
+    baseBytes: earlier.baseBytes,
+    diskBytes: later.diskBytes,
+  });
+}
+
 function takeInOf(
   decisions: readonly AcceptedDecision[],
+  sizes: Pick<AgentWriteTakeIn, 'baseBytes' | 'diskBytes'>,
+): AgentWriteTakeIn {
+  return joinedTakeIn(
+    decisions.map(({ kept }) => kept),
+    sizes,
+  );
+}
+
+function joinedTakeIn(
+  taken: readonly Pick<AgentWriteTakeIn, 'mergeOutcome' | 'keptBlocks'>[],
   { baseBytes, diskBytes }: Pick<AgentWriteTakeIn, 'baseBytes' | 'diskBytes'>,
 ): AgentWriteTakeIn {
-  const outcomes = decisions.map(({ kept }) => kept.mergeOutcome);
-  const counts = decisions.flatMap(({ kept }) => kept.keptBlocks ?? []);
+  const outcomes = taken.map(({ mergeOutcome }) => mergeOutcome);
+  const counts = taken.flatMap(({ keptBlocks }) => keptBlocks ?? []);
   const total = (kind: keyof KeptBlockCounts): number =>
     counts.reduce((sum, count) => sum + count[kind], 0);
   return {
@@ -800,6 +844,8 @@ export class LocalFileSync {
   #gone: BrainFolderGoneError | undefined;
   #stopping = false;
   #quiescing = false;
+  readonly #waits = new AbortController();
+  readonly #waitingAgentWrites = new Set<WaitingForWriter>();
   #fencedSince: number | undefined;
   #lockSince: number | undefined;
   #shortFenceSince: number | undefined;
@@ -1090,7 +1136,7 @@ export class LocalFileSync {
               : this.#options.filter.isExcluded(path),
       }));
     try {
-      return await this.reconcile();
+      return await this.#serial(() => this.#run());
     } catch (error) {
       subscribed = false;
       this.#stopWakeups();
@@ -1272,7 +1318,35 @@ export class LocalFileSync {
 
   reconcile(): Promise<LocalFileSyncPass> {
     if (this.#closed) return Promise.reject(new LocalFileSyncClosedError());
-    return this.#serial(() => this.#run());
+    return this.#reconcileAndPublish(() => this.#run(), true);
+  }
+
+  async #reconcileAndPublish(
+    run: () => Promise<LocalFileSyncPass>,
+    includeCuts: boolean,
+  ): Promise<LocalFileSyncPass> {
+    const pass = await this.#serial(run);
+    const waiting = pass.projection.waitingForWriter;
+    if (!waiting || pass.fenced || pass.projection.stopped) return pass;
+    const delay = this.#options.outsideWrites?.delayFor(waiting, includeCuts);
+    if (delay === undefined) return pass;
+    await this.#sleepUntilStopped(delay);
+    const next = await this.#serial(run);
+    return {
+      ...next,
+      accepted: pass.accepted + next.accepted,
+      projection: {
+        ...next.projection,
+        settled: pass.projection.settled + next.projection.settled,
+      },
+    };
+  }
+
+  async #sleepUntilStopped(delayMs: number): Promise<void> {
+    const { signal } = this.#waits;
+    await sleep(Math.max(0, delayMs), undefined, { signal }).catch((error: unknown) => {
+      throw signal.aborted ? new LocalFileSyncClosedError() : error;
+    });
   }
 
   reconcileUnlessRefused<Refusal>(
@@ -1285,13 +1359,37 @@ export class LocalFileSync {
     });
   }
 
-  reconcileSettled(): Promise<LocalFileSyncPass> {
-    if (this.#closed) return Promise.reject(new LocalFileSyncClosedError());
-    return this.#serial(() => this.#settledPass());
+  async reconcileSettled(): Promise<LocalFileSyncPass> {
+    if (this.#closed) throw new LocalFileSyncClosedError();
+    const pass = await this.#reconcileAndPublish(() => this.#settledPass(), false);
+    const { singleDocument, storage, db, bindingId } = this.#options;
+    if (singleDocument !== undefined) {
+      const id = storage.docRegistry.idForPath(singleDocument);
+      const state =
+        id === undefined
+          ? 'missing'
+          : (await LocalProjectionJournal.status(db, bindingId, id)).state;
+      if (state !== 'settled')
+        throw unresolvedChangesError(
+          pass,
+          this.#pathOf,
+          `Edits to ${singleDocument} are not confirmed on disk (${state})`,
+        );
+    }
+    return pass;
   }
 
-  project(): Promise<LocalFileSyncPass> {
-    if (this.#closed) return Promise.reject(new LocalFileSyncClosedError());
+  async project(): Promise<LocalFileSyncPass> {
+    if (this.#closed) throw new LocalFileSyncClosedError();
+    const pass = await this.#serial(() => this.#projectCommitted());
+    if (pass.fenced || pass.projection.stopped) return pass;
+    const { outsideWrites } = this.#options;
+    const moves = (pass.held ?? []).filter((id) =>
+      outsideWrites?.startMoveWait(id, this.#pathOf(id)),
+    );
+    const delay = outsideWrites?.delayFor(moves, false);
+    if (delay === undefined) return pass;
+    await this.#sleepUntilStopped(delay);
     return this.#serial(() => this.#projectCommitted());
   }
 
@@ -1319,9 +1417,12 @@ export class LocalFileSync {
     const { projector, gitFence } = this.#options;
     const last = this.#lastPass;
     if (last === undefined || this.#passFailed) return 'no-clean-pass';
-    const standing = await this.#standingConflicts();
+    const conflicts = await this.#standingConflicts();
+    const waiting = new Set(last.held?.filter((id) => this.#options.outsideWrites?.holds(id)));
+    const waitingPaths = new Set([...waiting].map(this.#pathOf));
+    const standing = waiting.size ? new Set([...conflicts, ...waiting]) : conflicts;
     if (!intakeLeftNothingHeld(last, standing, this.#excluded)) return 'last-pass-held';
-    if (!this.#intakeIsCurrent(standing)) return 'intake-pending';
+    if (!this.#intakeIsCurrent(conflicts)) return 'intake-pending';
     if (!(await this.#examineOwnWrites())) return 'outside-change-reported';
     if (!(await this.#committedPathsMatchDisk(standing))) return 'disk-differs-from-custody';
     await this.#assertRoot();
@@ -1335,7 +1436,9 @@ export class LocalFileSync {
     const excluded = [...this.#excluded.values()];
     const projection = await projector.drain({
       scope: 'commits',
-      skip: (path) => excluded.some((held) => pathCovers(path, held) || pathCovers(held, path)),
+      skip: (path) =>
+        waitingPaths.has(path) ||
+        excluded.some((held) => pathCovers(path, held) || pathCovers(held, path)),
     });
     if (projection.stopped === true) return stoppedPass();
     if (!projectedEverything(projection, standing)) return 'projection-held';
@@ -1629,21 +1732,37 @@ export class LocalFileSync {
     });
   }
 
+  #readOutside(
+    tx: BrainTransaction,
+    file: ImportedFile,
+    proposal: LocalFileProposal,
+    site: 'watcher' | 'agent-write' = 'watcher',
+    renamedFrom?: string,
+  ): LocalFileDecision | undefined {
+    const { outsideWrites } = this.#options;
+    const ready = outsideWrites ? outsideWrites.observe(tx, file, proposal, renamedFrom) : proposal;
+    if (ready === undefined) return undefined;
+    const saves = [...this.#waitingAgentWrites].filter(({ id }) => id === proposal.docId);
+    const baseBytes = saves.length === 0 ? 0 : syncedSize(tx, proposal);
+    const decision = reconcileLocalFile(
+      tx,
+      ready,
+      this.#options.embeds,
+      this.#options.rendersAsBaseline,
+      site,
+    );
+    if (decision.kind === 'accepted') {
+      const taken = takeInOf([decision], { baseBytes, diskBytes: file.bytes.byteLength });
+      for (const save of saves) save.atSave = bothTakeIns(save.atSave, taken);
+    }
+    return decision;
+  }
+
   recheckDocuments(paths: readonly DocumentPath[]): Promise<{ checked: number; found: number }> {
     if (this.#closed) return Promise.reject(new LocalFileSyncClosedError());
     return this.#serial(async () => {
-      const {
-        db,
-        storage,
-        root,
-        filter,
-        bindingId,
-        projector,
-        publishResident,
-        embeds,
-        gitFence,
-        rendersAsBaseline,
-      } = this.#options;
+      const { db, storage, root, filter, bindingId, projector, publishResident, gitFence } =
+        this.#options;
       const unique = new Set(paths);
       filter.refresh?.();
       await this.#assertRoot();
@@ -1758,15 +1877,15 @@ export class LocalFileSync {
           causes['changed-after-inventory']++;
           continue;
         }
-        compared++;
-        const decision = await storage.transactCanonical((tx): LocalFileDecision => {
+        const decision = await storage.transactCanonical((tx): LocalFileDecision | undefined => {
           const doc = tx.query<{ current_epoch: string }>(
             'SELECT current_epoch FROM docs WHERE doc_id = ? AND deleted_at IS NULL',
             [id],
           ).rows[0];
           if (doc === undefined) return { kind: 'stale' };
-          return reconcileLocalFile(
+          return this.#readOutside(
             tx,
+            file,
             localFileProposal(
               tx,
               {
@@ -1781,10 +1900,14 @@ export class LocalFileSync {
               file,
               keepNewer,
             ),
-            embeds,
-            rendersAsBaseline,
           );
         });
+        if (decision === undefined) {
+          skipped.held++;
+          this.nudge();
+          continue;
+        }
+        compared++;
         if (decision.kind === 'conflict') {
           skipped.conflict++;
           causes[decision.reason]++;
@@ -1823,6 +1946,7 @@ export class LocalFileSync {
         const skip = (path: string) => !selected.has(path);
         const recovered = await projector.recoverOwnedPublications({ skip });
         const projected = await projector.drain({ skip });
+        if (projected.waitingForWriter !== undefined) this.nudge();
         const replaced = heldFolderPaths(recovered, projected);
         const unwritten = [
           ...(recovered.failedPublications ?? []),
@@ -1951,17 +2075,34 @@ export class LocalFileSync {
     });
   }
 
-  settleAfterAgentWrite(
+  async settleAfterAgentWrite(
     path: DocumentPath,
     options: { readonly intake: boolean; readonly budgetMs: number },
   ): Promise<AgentWriteSettle> {
-    return this.#agentWriteWork(
-      options.budgetMs,
-      SAVE_LATE,
-      'answer',
-      { stage: 'after-commit', path },
-      (deadline) => this.#settleAgentWrite(path, options.intake, deadline),
-    );
+    const until = performance.now() + options.budgetMs;
+    let intake = options.intake;
+    let waiting: WaitingForWriter | undefined;
+    for (;;) {
+      const remaining = until - performance.now();
+      if (remaining <= 0) return SAVE_LATE;
+      const answer = await this.#agentWriteWork<AgentWriteSettle | WaitingForWriter>(
+        remaining,
+        SAVE_LATE,
+        'answer',
+        { stage: 'after-commit', path },
+        (deadline) => this.#settleAgentWrite(path, intake, deadline, waiting),
+      );
+      if ('saved' in answer) return answer;
+      if (answer.delayMs >= until - performance.now()) return SAVE_WRITING;
+      waiting = answer;
+      this.#waitingAgentWrites.add(answer);
+      try {
+        await this.#sleepUntilStopped(answer.delayMs);
+      } finally {
+        this.#waitingAgentWrites.delete(answer);
+      }
+      intake = true;
+    }
   }
 
   async settleExecWrites(
@@ -2089,18 +2230,8 @@ export class LocalFileSync {
   }
 
   async #takeIn(documentPath: DocumentPath, deadline: number): Promise<AgentWriteIntake> {
-    const {
-      db,
-      storage,
-      root,
-      filter,
-      bindingId,
-      projector,
-      publishResident,
-      embeds,
-      gitFence,
-      rendersAsBaseline,
-    } = this.#options;
+    const { db, storage, root, filter, bindingId, projector, publishResident, gitFence } =
+      this.#options;
     const id = storage.docRegistry.idForPath(documentPath);
     if (id === undefined) return NOTHING_TAKEN_IN;
     filter.refresh?.();
@@ -2165,7 +2296,7 @@ export class LocalFileSync {
     await this.#assertRoot();
     if (await changedSinceInventory(root, file)) return DEFERRED;
     let baseBytes = 0;
-    const decision = await storage.transactCanonical((tx): LocalFileDecision => {
+    const decision = await storage.transactCanonical((tx): LocalFileDecision | undefined => {
       const doc = tx.query<{ current_epoch: string }>(
         'SELECT current_epoch FROM docs WHERE doc_id = ? AND deleted_at IS NULL',
         [id],
@@ -2174,8 +2305,9 @@ export class LocalFileSync {
       baseBytes =
         CustodyStore.fromTransaction(tx).readBase({ workspaceId, docId: id })?.baseBytes
           .byteLength ?? 0;
-      return reconcileLocalFile(
+      return this.#readOutside(
         tx,
+        file,
         localFileProposal(
           tx,
           {
@@ -2190,11 +2322,13 @@ export class LocalFileSync {
           file,
           keepNewer,
         ),
-        embeds,
-        rendersAsBaseline,
         'agent-write',
       );
     });
+    if (decision === undefined) {
+      this.nudge();
+      return DEFERRED;
+    }
     const publishTakenIn = (docId: string, accepted: AcceptedDecision): Promise<void> =>
       publishResident(docId, accepted).catch((error: unknown) => {
         log.warn(
@@ -2242,23 +2376,37 @@ export class LocalFileSync {
     documentPath: DocumentPath,
     intake: boolean,
     deadline: number,
-  ): Promise<AgentWriteSettle> {
+    waiting: WaitingForWriter | undefined,
+  ): Promise<AgentWriteSettle | WaitingForWriter> {
     const { db, storage, bindingId } = this.#options;
     const id = storage.docRegistry.idForPath(documentPath);
-    if (id === undefined) return SAVE_HELD;
+    if (id === undefined || (waiting && id !== waiting.id)) return SAVE_HELD;
     let lastIntake = intake ? await this.#takeIn(documentPath, deadline) : undefined;
-    let atSave = lastIntake === undefined ? undefined : takenIn(lastIntake);
+    let atSave = bothTakeIns(waiting?.atSave, lastIntake && takenIn(lastIntake));
     if (!(await this.#settleAppends(id, deadline))) return SAVE_LATE;
     let projection = await this.#projectDocument(id, { deadline });
     if (!projection.projected) return projection.settle;
     let status = await LocalProjectionJournal.status(db, bindingId, id);
     if (status.state === 'conflict' && projection.conflictHold?.hazard !== 'outside-file') {
       lastIntake = await this.#takeIn(documentPath, deadline);
-      atSave = takenIn(lastIntake) ?? atSave;
+      atSave = bothTakeIns(atSave, takenIn(lastIntake));
       projection = await this.#projectDocument(id, { deadline });
       status = await LocalProjectionJournal.status(db, bindingId, id);
     }
-    return this.#saveResult(id, status, projection, lastIntake, atSave);
+    const result = await this.#saveResult(id, status, projection, lastIntake, atSave);
+    if (
+      result === SAVE_WRITING &&
+      projection.projected &&
+      projection.waitingForWriter &&
+      status.state === 'pending' &&
+      status.revision
+    ) {
+      this.nudge();
+      const delayMs = this.#options.outsideWrites?.shortDelay(id);
+      if (delayMs !== undefined && (delayMs > 0 || waiting?.delayMs !== 0))
+        return { id, delayMs, atSave };
+    }
+    return result;
   }
 
   async #saveResult(
@@ -2273,10 +2421,13 @@ export class LocalFileSync {
       case 'settled':
       case 'unbound':
         return atSave === undefined ? { saved: true } : { saved: true, atSave };
-      case 'conflict':
-        return conflictAfter(lastIntake, projection.conflictHold, () =>
+      case 'conflict': {
+        const result = await conflictAfter(lastIntake, projection.conflictHold, () =>
           this.#outsideEditAwaitsIntake(id, status.revision?.relPath),
         );
+        if (result !== SAVE_HELD) return result;
+        break;
+      }
       case 'pending':
       case 'paused': {
         const hold =
@@ -2286,9 +2437,13 @@ export class LocalFileSync {
           (status.state === 'pending' && status.revision !== null
             ? await this.#options.projector.heldMove(status.revision)
             : undefined);
-        return hold === undefined ? SAVE_HELD : saveHeldBy(hold);
+        if (hold !== undefined) return saveHeldBy(hold);
+        break;
       }
     }
+    return projection.waitingForWriter || this.#options.outsideWrites?.holds(id)
+      ? SAVE_WRITING
+      : SAVE_HELD;
   }
 
   #outsideEditAwaitsIntake(id: DocId, relPath: string | undefined): Promise<boolean> {
@@ -2394,7 +2549,7 @@ export class LocalFileSync {
         !pathCovers(heldElsewhere.relPath, relPath) ||
         waitingForName(heldElsewhere))
     )
-      return { projected: false, settle: savePathHeld(heldElsewhere) };
+      return { projected: false, settle: saveHeldBy(heldElsewhere) };
     const { mapped, publishing } = await this.#options.storage.transactCanonical((tx) => {
       const binding = activeBinding(tx, bindingId);
       if (binding === undefined) return { mapped: undefined, publishing: undefined };
@@ -2442,11 +2597,12 @@ export class LocalFileSync {
           this.#nameHeldDocs.get(id) ??
           checked.heldNames?.find((held) => pathCovers(held.relPath, relPath));
         if (hold && (outsideFile === undefined || waitingForName(hold)))
-          return { projected: false, settle: savePathHeld(hold) };
+          return { projected: false, settle: saveHeldBy(hold) };
       }
       const recoveryHold = recovered.recoveryHolds?.find((held) => held.docId === id)?.hold;
       return {
         projected: true,
+        waitingForWriter: projected.waitingForWriter?.includes(id) === true,
         heldName: (pass?.heldNames ?? projected.heldNames)?.find((held) =>
           pathCovers(held.relPath, relPath),
         ),
@@ -2467,7 +2623,7 @@ export class LocalFileSync {
       };
     } catch (error) {
       if (error instanceof ProjectionPathHeld)
-        return { projected: false, settle: savePathHeld(error.hold) };
+        return { projected: false, settle: saveHeldBy(error.hold) };
       throw error;
     }
   }
@@ -2501,7 +2657,7 @@ export class LocalFileSync {
   async admitFromDisk(documentPath: DocumentPath): Promise<void> {
     if (this.#closed || this.#options.storage.docRegistry.idForPath(documentPath) !== undefined)
       return;
-    if (await this.pageOnDisk(documentPath)) await this.reconcile();
+    if (await this.pageOnDisk(documentPath)) await this.#serial(() => this.#run());
   }
 
   async pageOnDisk(documentPath: DocumentPath): Promise<boolean> {
@@ -2628,7 +2784,8 @@ export class LocalFileSync {
   }
 
   async flushDocuments(ids: readonly string[]): Promise<void> {
-    const pass = await this.reconcileSettled();
+    if (this.#closed) throw new LocalFileSyncClosedError();
+    const pass = await this.#reconcileAndPublish(() => this.#settledPass(), false);
     const held = heldDocuments(pass);
     for (const id of ids) {
       const path = (): string => this.#pathOf(id);
@@ -2666,12 +2823,14 @@ export class LocalFileSync {
 
   stopProjection(): void {
     this.#stopping = true;
+    this.#waits.abort();
     this.#stopWakeups();
     this.#options.projector.close();
   }
 
   async quiesce(): Promise<void> {
     this.#quiescing = true;
+    this.#waits.abort();
     this.#stopWakeups();
     let tail: Promise<unknown>;
     do {
@@ -2683,6 +2842,7 @@ export class LocalFileSync {
 
   async close(): Promise<void> {
     this.#closed = true;
+    this.#waits.abort();
     this.#stopWakeups();
     await this.#watcher?.close();
     this.#watcher = undefined;
@@ -2763,6 +2923,8 @@ export class LocalFileSync {
     }
     const delays = [this.#safetyDelayMs(elapsedMs)];
     const now = this.#clock.now();
+    const outsideDelay = this.#options.outsideWrites?.nextDelay(now - elapsedMs);
+    if (outsideDelay !== undefined) delays.push(outsideDelay);
     if (this.#racyRead) this.#racyFollowUpAt = now + RACY_READ_FOLLOW_UP_MS;
     else if (this.#racyFollowUpAt !== undefined && now - elapsedMs >= this.#racyFollowUpAt)
       this.#racyFollowUpAt = undefined;
@@ -3014,18 +3176,8 @@ export class LocalFileSync {
   }
 
   async #pass(tolerate?: (relPath: string) => boolean): Promise<LocalFileSyncPass> {
-    const {
-      db,
-      storage,
-      root,
-      filter,
-      bindingId,
-      projector,
-      publishResident,
-      embeds,
-      gitFence,
-      rendersAsBaseline,
-    } = this.#options;
+    const { db, storage, root, filter, bindingId, projector, publishResident, embeds, gitFence } =
+      this.#options;
     this.#drainedRetirements = [];
     this.#racyRead = false;
     this.#unconfirmedMissing = false;
@@ -3194,6 +3346,7 @@ export class LocalFileSync {
     const seen = new Set<string>();
     const namespaceChanges: string[] = [];
     const conflicts: string[] = [];
+    const emptied = new Set<string>();
     let accepted = 0;
     using snapshot = this.#options.stageFileContents ? new InventorySnapshot() : undefined;
     const waitingFolders: FolderMove[] = [];
@@ -3697,9 +3850,13 @@ export class LocalFileSync {
             root.path,
             candidate,
             file,
-            this.#options.holdDocument?.(candidate.doc_id) === true
-              ? { intake: 'held' }
-              : { intake: 'take-in', embeds },
+            (tx, proposal) => {
+              if (this.#options.holdDocument?.(candidate.doc_id)) return { kind: 'held' };
+              const read = file.bytes.length === 0 ? { ...proposal, keepNewer } : proposal;
+              return (
+                this.#readOutside(tx, file, read, 'watcher', candidate.rel_path) ?? { kind: 'held' }
+              );
+            },
           );
           if (outcome !== 'diverged') {
             if (outcome === false) namespaceChanges.push(file.relPath);
@@ -3732,7 +3889,12 @@ export class LocalFileSync {
               ingest(file);
               ingestRemoval(candidate.rel_path);
               renamed.add(candidate.doc_id);
+              this.#options.outsideWrites?.renamedOnDisk(candidate.doc_id, file.relPath);
               accepted++;
+              if (outcome.decision.kind === 'held' && file.bytes.length === 0) {
+                emptied.add(file.relPath);
+                held.add(candidate.doc_id);
+              }
               const from = documentPathOfFile(candidate.rel_path);
               const to = documentPathOfFile(file.relPath);
               if (!outcome.adopted) {
@@ -3792,6 +3954,9 @@ export class LocalFileSync {
           obligationsSeen,
         );
         if (created === true) {
+          const docId = storage.docRegistry.idForPath(documentPathOfFile(file.relPath));
+          if (docId !== undefined)
+            this.#options.outsideWrites?.rememberNewFile(file, { workspaceId, docId });
           ingest(file);
           accepted++;
           this.#options.onNamespaceChange?.({
@@ -3804,6 +3969,8 @@ export class LocalFileSync {
       }
       if (mapping.deleted_at !== null) continue;
       if (reused.has(file) || overtaken.has(file.relPath)) {
+        if (reused.has(file) && !overtaken.has(file.relPath))
+          this.#options.outsideWrites?.rememberFile(file, { workspaceId, docId: mapping.doc_id });
         settleObserved(file);
         continue;
       }
@@ -3819,8 +3986,9 @@ export class LocalFileSync {
           [docId],
         ).rows[0];
         if (!doc) throw new Error('Local file mapping has no canonical document');
-        return reconcileLocalFile(
+        return this.#readOutside(
           tx,
+          file,
           localFileProposal(
             tx,
             {
@@ -3835,10 +4003,15 @@ export class LocalFileSync {
             file,
             keepNewer,
           ),
-          embeds,
-          rendersAsBaseline,
         );
       });
+      if (decision === undefined) {
+        emptied.add(file.relPath);
+        held.add(docId);
+        writable.delete(file.relPath);
+        this.#unchanged.delete(file.relPath);
+        continue;
+      }
       if (decision.kind !== 'conflict' || decision.reason !== 'conflict-markers') {
         if (this.#heldForMarkers.delete(docId))
           log.info(
@@ -3859,7 +4032,12 @@ export class LocalFileSync {
         );
       }
       const baseSeq = baseSeqs.get(docId);
-      if (decision.kind === 'unchanged' && baseSeq !== undefined && settledRead(file))
+      if (
+        decision.kind === 'unchanged' &&
+        baseSeq !== undefined &&
+        settledRead(file) &&
+        !this.#options.outsideWrites?.holds(docId)
+      )
         this.#unchanged.set(file.relPath, { docId, baseSeq, file: { ...file, bytes: NO_BYTES } });
       else this.#unchanged.delete(file.relPath);
       if (decision.kind === 'unchanged') settleObserved(file);
@@ -3871,6 +4049,7 @@ export class LocalFileSync {
       } else if (decision.kind !== 'unchanged') conflicts.push(docId);
     }
     await yieldIfEventLoopStarved();
+    this.#options.outsideWrites?.forgetMissing(seen);
     for (const relPath of this.#unchanged.keys()) {
       if (!seen.has(relPath)) this.#unchanged.delete(relPath);
     }
@@ -3966,7 +4145,7 @@ export class LocalFileSync {
         const deletion = withheldSidecar
           ? await retireLocalFile(storage, namespaceBinding, mapping)
           : await deleteLocalFile(storage, namespaceBinding, mapping, {
-              rendersAsBaseline,
+              rendersAsBaseline: this.#options.rendersAsBaseline,
               deletes: 'trash',
             });
         if (deletion === 'kept') {
@@ -4149,6 +4328,7 @@ export class LocalFileSync {
       ...blocking,
       ...excluded.values(),
       ...nameHeldPaths,
+      ...emptied,
     ]);
     if (heldPaths.size > 0) {
       const pending = (
@@ -4213,13 +4393,22 @@ export class LocalFileSync {
             [...heldPaths].some(
               (heldPath) => pathCovers(heldPath, relPath) || pathCovers(relPath, heldPath),
             );
-    const heldOnly = [...held].filter((docId) => !conflicts.includes(docId));
     await this.#rewriteMovedReferences();
     guard();
     keepNewer.settle();
     const drained = await projector.drain({ confirmedMissing, ...(skip ? { skip } : {}) });
     if (drained.unconfirmedMissing !== undefined) this.#unconfirmedMissing = true;
-    const projection = { ...drained, settled: drained.settled + settledEarly };
+    const waitingForWriter = new Set(drained.waitingForWriter);
+    for (const id of recovered.waitingForWriter ?? []) {
+      if (held.has(id)) waitingForWriter.add(id);
+    }
+    const projection = {
+      ...drained,
+      settled: drained.settled + settledEarly,
+      ...(waitingForWriter.size > 0 ? { waitingForWriter: [...waitingForWriter] } : {}),
+    };
+    for (const id of waitingForWriter) held.add(id);
+    const heldOnly = [...held].filter((docId) => !conflicts.includes(docId));
     for (const held of projection.heldNames ?? []) {
       const found = heldNames.get(held.relPath);
       if (found === undefined) heldNames.set(held.relPath, held);
@@ -4445,7 +4634,8 @@ const LEFT_HELD = {
   namespaceChanges: (pass) => pass.namespaceChanges.length > 0,
   toleratedNamespaceChanges: (pass) => (pass.toleratedNamespaceChanges?.length ?? 0) > 0,
   claimed: (pass) => (pass.claimed?.length ?? 0) > 0,
-  held: (pass, _standing, excluded) => pass.held?.some((id) => !excluded.has(id)) === true,
+  held: (pass, standing, excluded) =>
+    pass.held?.some((id) => !standing.has(id) && !excluded.has(id)) === true,
   unreadable: (pass) => (pass.unreadable?.length ?? 0) > 0,
   heldNames: (pass) => pass.heldNames?.some(({ hazard }) => hazard !== 'unreadable') === true,
   refusedLinks: () => false,
@@ -4472,6 +4662,7 @@ function intakeLeftNothingHeld(
 function projectedEverything(projection: ProjectionPass, standing: ReadonlySet<string>): boolean {
   return (
     projection.conflicts.every((docId) => standing.has(docId)) &&
+    !projection.waitingForWriter?.some((id) => !standing.has(id)) &&
     (projection.failedPublications?.length ?? 0) === 0 &&
     (projection.heldNames?.length ?? 0) === 0 &&
     (projection.heldFolders?.length ?? 0) === 0 &&

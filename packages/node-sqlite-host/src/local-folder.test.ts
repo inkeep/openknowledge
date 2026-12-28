@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import dc from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
@@ -38,7 +39,7 @@ import {
   openKnowledgeUserHomeDir,
 } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
-import { LocalFileSync, openLocalBrain } from '@inkeep/openknowledge-local-brain';
+import { LocalFileSync, LocalProjector, openLocalBrain } from '@inkeep/openknowledge-local-brain';
 import {
   AcpThreadManager,
   ATTACH_PROBE_ROUTE,
@@ -60,6 +61,9 @@ import * as Y from 'yjs';
 import { OPAQUE_ORIGIN_REFUSAL_DETAIL } from '../../server/src/ingress-policy.ts';
 import { SINGLE_FILE_PREVIEW_REFUSAL } from '../../server/src/public-api/local-call-semantics.ts';
 import { requestTargetStatus } from '../../server/src/request-target.test-helper.ts';
+import { singleFileSessionSettled } from '../../server/src/single-file-session.ts';
+import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
+import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { documentPathOf } from './files-listing.test-helper.ts';
 import { holdFirstOpenCheck } from './first-open-window.test-helper.ts';
 import { fileActions } from './folder-host-rig.test-helper.ts';
@@ -2029,7 +2033,109 @@ test('a single-file host serves only its file, keeps its database in its session
   expect(existsSync(join(box.session, '.openknowledge', 'local', 'state'))).toBe(true);
   expect(existsSync(box.stateRoot)).toBe(false);
   expect((await readdir(box.folder)).sort()).toEqual(['draft.md', 'sibling.md']);
+  await host.close();
+  hosts.splice(hosts.indexOf(host), 1);
+  expect(singleFileSessionSettled(box.session)).toBe(true);
 });
+
+async function typeInDraft(host: LocalFolderHost): Promise<void> {
+  const page = await host.runtime.hocuspocus.openDirectConnection('draft.md');
+  await page.transact((document) => {
+    const source = document.getText('source');
+    source.insert(source.length, '\nTyped.\n');
+  });
+  await page.disconnect();
+}
+
+test.each([
+  { state: 'empty', outside: '' },
+  { state: 'cut short', outside: '# Dra' },
+  { state: 'empty until the closing pass drains', outside: '', expire: true },
+])(
+  'closing a single-file session keeps its folder while a command holds the file $state under a typed edit',
+  async ({ outside, expire }) => {
+    const clock = createManualClock();
+    onTestFinished(installWatcherClock(clock));
+    const box = await singleFileBox();
+    const file = join(box.folder, 'draft.md');
+    const host = await bootSingleFile(box);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await writeFile(file, outside);
+    await typeInDraft(host);
+
+    if (expire) {
+      expect(await host.settleProjection(10_000)).toBe(false);
+      const closing = new AsyncLocalStorage<boolean>();
+      onTestFinished(() => closing.disable());
+      const files = host.localBrain.files;
+      const settle = files.reconcileSettled.bind(files);
+      vi.spyOn(files, 'reconcileSettled').mockImplementation(() => closing.run(true, settle));
+      const drain = LocalProjector.prototype.drain;
+      const before = clock.now();
+      vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(function (
+        this: LocalProjector,
+        options,
+      ) {
+        if (closing.getStore() && options?.skip?.('draft.md'))
+          vi.spyOn(clock, 'now').mockImplementation(() =>
+            closing.getStore() ? before + 10_000 : before,
+          );
+        return drain.call(this, options);
+      });
+      await files.project();
+      expect(clock.now()).toBe(before);
+    }
+    await host.close();
+    hosts.splice(hosts.indexOf(host), 1);
+
+    if (expire) expect(clock.now).toHaveBeenCalled();
+    expect(readFileSync(file, 'utf8')).toBe(outside);
+    expect(singleFileSessionSettled(box.session)).toBe(false);
+  },
+);
+
+test.each(['in conflict', 'emptied after a conflict'])(
+  'closing a single-file session keeps an unsaved edit when the file is %s',
+  async (state) => {
+    onTestFinished(installWatcherClock(createManualClock()));
+    const box = await singleFileBox();
+    let held = true;
+    const host = await bootSingleFile(box, { holdPublication: () => held });
+    const file = join(box.folder, 'draft.md');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await typeInDraft(host);
+    const conflict = '<<<<<<< a\nmine\n=======\nother\n>>>>>>> b\n';
+    await writeFile(file, conflict);
+    held = false;
+    const pass = await host.localBrain.files.reconcile();
+    expect(pass.projection.conflicts).toHaveLength(1);
+    const stored = await host.localBrain.storage.collaborationPersistence.readStoredHead(
+      storedDocumentPath('draft.md'),
+    );
+    expect(stored).toMatchObject({ ok: true, content: expect.stringContaining('Typed.') });
+    if (state === 'emptied after a conflict') await writeFile(file, '');
+    const log = projectionLog();
+    await host.close();
+    hosts.splice(hosts.indexOf(host), 1);
+    expect(readFileSync(file, 'utf8')).toBe(state === 'in conflict' ? conflict : '');
+    expect(log.entries('projection-failed')).toMatchObject([
+      {
+        lateCallers: 0,
+        err: expect.objectContaining({
+          message: expect.stringContaining('draft.md are not confirmed on disk (conflict)'),
+        }),
+      },
+    ]);
+    expect(log.entries('projection-deferred-deadline')).toEqual([]);
+    expect(singleFileSessionSettled(box.session)).toBe(false);
+  },
+);
 
 test('a fresh single-file host answers its brain settings read with broken links chosen at off', async () => {
   const box = await singleFileBox();

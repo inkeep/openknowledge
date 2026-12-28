@@ -31,6 +31,7 @@ import {
   embedResolverFor,
   type LocalEmbeds,
   type LocalFileDecision,
+  type LocalFileProposal,
   reconcileLocalFile,
 } from './file-intake.ts';
 import type { FolderIdentity } from './folder-identity.ts';
@@ -608,19 +609,10 @@ export interface LocalFileRename {
   readonly adopted: boolean;
 }
 
-export type RenamedFileContent =
-  | { readonly intake: 'take-in'; readonly embeds: LocalEmbeds | undefined }
-  | { readonly intake: 'held' };
-
-function renamedContentDecision(
+type ReadRenamedFile = (
   tx: BrainTransaction,
-  content: RenamedFileContent,
-  proposal: Parameters<typeof reconcileLocalFile>[1],
-): LocalFileRename['decision'] {
-  return content.intake === 'held'
-    ? { kind: 'held' }
-    : reconcileLocalFile(tx, proposal, content.embeds);
-}
+  proposal: LocalFileProposal,
+) => LocalFileRename['decision'];
 
 async function keepLocalDocument(
   storage: Pick<BrainStorageBundle, 'transactCanonical'>,
@@ -768,7 +760,7 @@ function adoptLocalRename(
   binding: LocalNamespaceBinding,
   mapping: { readonly doc_id: string; readonly rel_path: string },
   file: ImportedFile,
-  content: RenamedFileContent,
+  read: ReadRenamedFile,
 ): Promise<LocalFileRename> {
   const docId = parseDocId(mapping.doc_id);
   return storage.transactCanonical((tx) => {
@@ -788,7 +780,7 @@ function adoptLocalRename(
       fileIdentity: `${file.device}:${file.inode}`,
       fileBirth: renamedBirth(file, original),
     });
-    const decision = renamedContentDecision(tx, content, {
+    const decision = read(tx, {
       ...binding,
       docId,
       relPath: file.relPath,
@@ -888,14 +880,14 @@ export async function renameLocalFile(
   root: string,
   mapping: { readonly doc_id: string; readonly rel_path: string },
   file: ImportedFile,
-  content: RenamedFileContent,
+  read: ReadRenamedFile,
 ): Promise<LocalFileRename | 'diverged' | { readonly clashesWith: string } | false> {
   const docId = parseDocId(mapping.doc_id);
   const from = storage.docRegistry.pathForId(docId);
   if (from === undefined) return false;
   if (from !== mapping.rel_path)
     return from === file.relPath
-      ? adoptLocalRename(storage, binding, mapping, file, content)
+      ? adoptLocalRename(storage, binding, mapping, file, read)
       : 'diverged';
   return storage.docRegistry.runExecCommit(
     async (plan) => {
@@ -923,7 +915,7 @@ export async function renameLocalFile(
           fileIdentity: `${file.device}:${file.inode}`,
           fileBirth: renamedBirth(file, original),
         });
-        const decision = renamedContentDecision(tx, content, {
+        const decision = read(tx, {
           ...binding,
           docId,
           relPath: file.relPath,

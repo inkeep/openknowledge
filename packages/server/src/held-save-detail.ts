@@ -24,6 +24,10 @@ const HELD_SAVE_RULES: Readonly<
     sentence: 'OpenKnowledge saves it to the file once that error clears.',
     reRead: true,
   },
+  'pending-writer': {
+    sentence: 'OpenKnowledge will check the file again automatically.',
+    reRead: true,
+  },
   'pending-excluded': {
     sentence: 'Tell the user the file stays unchanged until they remove the exclusion rule.',
     reRead: false,

@@ -23,7 +23,7 @@ import {
   reconcileLocalFile,
 } from './file-intake.ts';
 
-const SLOWEST_WRITE_MS = 10_000;
+export const SLOWEST_WRITE_MS = 10_000;
 
 interface HiddenText {
   readonly path: string;
@@ -87,7 +87,7 @@ export function hasReadableHiddenText(
   return hidden !== undefined && decode(hidden.bytes) !== undefined;
 }
 
-function endsBefore(bytes: Uint8Array, startedFrom: Uint8Array): boolean {
+export function endsBefore(bytes: Uint8Array, startedFrom: Uint8Array): boolean {
   if (equalPublicationBytes(startedFrom.subarray(0, bytes.byteLength), bytes)) return true;
   const [written, before] = [bytes, startedFrom].map((text) =>
     linesOf(Buffer.from(text).toString('utf8')),

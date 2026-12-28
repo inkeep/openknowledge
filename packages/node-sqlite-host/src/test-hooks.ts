@@ -1,5 +1,5 @@
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core';
-import { isInsideLocalHostSandbox } from '@inkeep/openknowledge-core/server';
+import { atomicWriteFile, isInsideLocalHostSandbox } from '@inkeep/openknowledge-core/server';
 import type { LocalFileSync } from '@inkeep/openknowledge-local-brain';
 import {
   type AgentPresenceBroadcaster,
@@ -14,7 +14,7 @@ import {
   problemResponse,
   type RecentlyRemovedDocs,
   safeContentPath,
-  tracedWriteFile,
+  tracedAtomicFs,
 } from '@inkeep/openknowledge-server';
 import type { BrainRuntime } from '@inkeep/openknowledge-server/brain-runtime';
 import type {} from '@inkeep/openknowledge-server/storage-runtime';
@@ -282,7 +282,7 @@ export function createTestHooks(deps: TestHookDeps): TestHooks {
             unloaded.reason,
           );
         await files.forgetDisplacedVersionsForTest(scope === 'server' ? undefined : documentPath);
-        await tracedWriteFile(filePath, '', 'utf-8');
+        await atomicWriteFile(filePath, '', { fs: tracedAtomicFs });
         phase = 'after-truncate';
         await files.reconcile();
         const truncated = await settleProjection(SETTLE_BUDGET_MS);

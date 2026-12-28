@@ -39,7 +39,7 @@ export type AgentWriteIntake =
 
 export type AgentWriteSettle =
   | { readonly saved: true; readonly atSave?: AgentWriteTakeIn }
-  | { readonly saved: false; readonly reason: 'held' | 'fenced' | 'late' | 'excluded' }
+  | { readonly saved: false; readonly reason: 'held' | 'fenced' | 'late' | 'excluded' | 'writing' }
   | { readonly saved: false; readonly reason: 'branch-paused'; readonly pause: FolderSyncPause }
   | {
       readonly saved: false;

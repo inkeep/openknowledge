@@ -20,6 +20,8 @@ import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { keepsBothSpellings } from '../../../test-support/capabilities.test-helper.ts';
+import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
+import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { documentIdOf } from './folder-host-rig.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
 import { writeDocumentAt } from './write-document.test-helper.ts';
@@ -181,6 +183,65 @@ test.each(['excluded', 'hard link', 'not valid UTF-8'] as const)(
     }
   },
 );
+
+test('a document write and exec both explain a writer hold and leave excluded pages separate', async () => {
+  onTestFinished(installWatcherClock(createManualClock()));
+  const { host, file, heldIntake } = await bootFolder({
+    'also.md': SAVED,
+    'skip.md': SAVED,
+    'other.md': SAVED,
+  });
+  await host.opening;
+  heldIntake.clear();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const folder = dirname(file);
+  await writeFile(join(folder, '.gitignore'), 'skip.md\n');
+  await host.localBrain.project.filter.rebuildIgnorePatterns();
+  await writeFile(file, '');
+  await writeFile(join(folder, 'also.md'), '');
+  await host.localBrain.files.reconcileUnlessRefused(() => undefined);
+  expect(await documentText(host)).toBe(SAVED);
+  const answer = await writeDocument(host, 'First.\n', 'append');
+  expect(answer).toMatchObject({
+    status: 200,
+    body: {
+      saved: false,
+      outcome: 'projection_held',
+      nextStep: 're_read',
+      detail: expect.stringContaining('another program'),
+    },
+  });
+  const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, fetch);
+  onTestFinished(() => client.close());
+  const result = await client.callTool({
+    name: 'exec',
+    arguments: {
+      command:
+        'echo Next >> doc.md && echo Two >> also.md && echo Three >> skip.md && echo Four >> other.md',
+    },
+  });
+  expect(result.structuredContent).toMatchObject({
+    exitCode: 0,
+    warnings: [
+      {
+        code: 'page_save_held',
+        detail: expect.stringMatching(/also\.md.*doc\.md.*another program.*re-read/),
+      },
+      { code: 'page_save_held', detail: expect.stringMatching(/skip\.md.*excluded/) },
+    ],
+  });
+  expect(await documentText(host)).toContain('First.');
+  expect(await documentText(host)).toContain('Next');
+  expect(await documentText(host, 'also.md')).toContain('Two');
+  expect(await documentText(host, 'skip.md')).toContain('Three');
+  expect(await readFile(file, 'utf8')).toBe('');
+  expect(await readFile(join(folder, 'also.md'), 'utf8')).toBe('');
+  expect(await readFile(join(folder, 'skip.md'), 'utf8')).toBe(SAVED);
+  expect(await readFile(join(folder, 'other.md'), 'utf8')).toContain('Four');
+});
 
 test('exec groups excluded pages including a move and lists each blocking path separately', async () => {
   const { host, file } = await bootFolder({ 'also.md': 'Other\n', 'x.md': SAVED, 'y.md': SAVED });

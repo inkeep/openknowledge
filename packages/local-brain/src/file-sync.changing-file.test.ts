@@ -162,6 +162,34 @@ test('a file rewritten during every read is set aside while a pass takes in and 
   expect(await brain.stored('busy.md')).toBe(settled);
 });
 
+test.each(['document', 'exec'])(
+  '%s reports the writer when the file changes during the read and the edit saves afterwards',
+  async (via) => {
+    const brain = await folderBrain();
+    const name = storedDocumentPath('busy.md');
+    await brain.edit(name, `${BUSY}\nTyped in the app.\n`);
+    vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    brain.rewriteDuringReads(name);
+    const answer =
+      via === 'document'
+        ? await brain.files.settleAfterAgentWrite(name, { intake: true, budgetMs: 5_000 })
+        : (await brain.files.settleExecWrites([name], 5_000)).get(name);
+    brain.stopRewriting();
+    expect(answer).toEqual({ saved: false, reason: 'writing' });
+    const outside = await brain.disk(name);
+    expect(outside).toContain('More.');
+    expect(outside).not.toContain('Typed in the app.');
+    await brain.files.reconcile();
+    const saved = await brain.disk(name);
+    expect(saved.split('More.')).toHaveLength(outside.split('More.').length);
+    expect(saved.split('Typed in the app.')).toHaveLength(2);
+    expect(await brain.stored(name)).toBe(saved);
+  },
+);
+
 test('a page whose file changes while its save reads it waits for the next save while the others are written', async () => {
   const brain = await folderBrain();
   await brain.edit('busy.md', `${BUSY}\nTyped in the app.\n`);
