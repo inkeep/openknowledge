@@ -2025,6 +2025,7 @@ export {
   updateBrainSearchCorpus,
 } from './search/brain-search.ts';
 export {
+  SCRIPTS_WITHOUT_WORD_SPACES,
   SEARCH_EXCERPT_BEFORE,
   SEARCH_EXCERPT_LENGTH,
   searchSnippet,

@@ -1590,7 +1590,7 @@ const searchBrain = procedure(
     operationId: 'brains_search',
     summary: 'Search brain content',
     description:
-      'Searches documents, folders and assets and returns ranked matches. Cloud reflects edits within about a minute. In large brains and broad queries, 1- to 2-character CJK terms match document text only at the start of a run of characters. If `truncated` is `true`, raise `limit`, set `ranking` to `relevance` or use more exact words.',
+      'Returns matching documents, folders and assets. Cloud reflects edits within about a minute. In large brains and broad queries, 1- to 2-character CJK, Thai, Lao, Khmer or Burmese terms match document text only where a run of characters starts. If `truncated` is `true`, raise `limit`, set `ranking` to `relevance` or use more exact words.',
   },
   {
     credentials: 'api-client',

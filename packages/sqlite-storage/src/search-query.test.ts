@@ -85,6 +85,217 @@ async function brainWith(content: {
   };
 }
 
+async function listed(query: string, ranking: 'navigation' | 'relevance', limit: number) {
+  const { items, truncated } = await new SearchProjection(db, 'p').buildSearchResponse({
+    query,
+    intent: 'full_text',
+    ranking,
+    scopes: ['document', 'folder', 'content'],
+    limit,
+  });
+  return { ids: items.map((item) => item.id), truncated };
+}
+
+async function addFolders(folders: readonly (readonly [id: string, name: string])[]) {
+  for (const [id, name] of folders)
+    await db.query("INSERT INTO folders(folder_id,brain_id,name) VALUES(?,'p',?)", [id, name]);
+}
+
+test.each([
+  ['เดินทาง', 'เขาเดินทางกลับบ้าน', 'เด นทาง', ['sentence', 'fragments']],
+  ['ไป', 'เขาไปโรงเรียน', 'ไ ป', ['sentence']],
+  ['มี', 'วันนี้มีฝน', 'มา', ['sentence', 'fragments']],
+  ['ເດີນທາງ', 'ເຮົາເດີນທາງກັບບ້ານ', 'ເດ ນທາງ', ['sentence', 'fragments']],
+  ['ដំណើរ', 'យើងធ្វើដំណើរទៅសាលា', 'ដ ណ រ', ['sentence', 'fragments']],
+  ['ခရီး', 'ကျွန်တော်ခရီးထွက်တယ်', 'ခရ', ['sentence', 'fragments']],
+])(
+  'search finds %s inside a sentence, and a page with only its parts below, if at all',
+  async (query, sentence, fragments, ids) => {
+    const find = await brainWith({
+      pages: [
+        ['sentence', 'Notes.md', sentence],
+        ['fragments', 'Other.md', fragments],
+      ],
+    });
+    expect((await find(query)).map((item) => item.id)).toEqual(ids);
+  },
+);
+
+test('a name finds the page whose text has an invisible space between its parts', async () => {
+  const find = await brainWith({
+    pages: [
+      ['copied', 'Copied.md', 'ภาพ\u200bโดย\u200bทิพย์\u200bวัลย์\u200bใน\u200bเมือง'],
+      ['other', 'Other.md', 'เมืองใหม่'],
+      ['car', 'Road.md', 'car'],
+    ],
+  });
+  expect.soft((await find('ทิพย์วัลย์')).map((item) => item.id)).toEqual(['copied']);
+  expect.soft((await find('ทิพย์วัลย์ OR car')).map((item) => item.id)).toEqual(['car', 'copied']);
+});
+
+test('a page with an invisible space in the word stands below the pages that hold it whole', async () => {
+  const find = await brainWith({
+    pages: [
+      ['copied', 'Copied.md', 'โดย\u200bทิพย์\u200bวัลย์\u200bใน'],
+      ['whole', 'Whole.md', 'ภาพโดยทิพย์วัลย์ในเมือง'],
+    ],
+  });
+  expect.soft((await find('ทิพย์วัลย์')).map((item) => item.id)).toEqual(['whole', 'copied']);
+  const upTo = (limit: number) => listed('ทิพย์วัลย์', 'relevance', limit);
+  expect.soft(await upTo(1)).toEqual({ ids: ['whole'], truncated: true });
+  expect.soft(await upTo(2)).toEqual({ ids: ['whole', 'copied'], truncated: false });
+});
+
+test.each([
+  { kind: 'pages', whole: 4, parts: 2, count: 6, truncated: false },
+  { kind: 'pages', whole: 4, parts: 3, count: 6, truncated: true },
+  { kind: 'folders', whole: 3, parts: 3, count: 3, truncated: true },
+])(
+  'below $whole $kind with the whole word, $parts with its parts fill only the places left free',
+  async ({ kind, whole, parts, count, truncated }) => {
+    const texts = [
+      ...Array.from({ length: parts }, (_, index) => [`a-parts-${index}`, 'car เด นทาง'] as const),
+      ...Array.from(
+        { length: whole },
+        (_, index) => [`b-whole-${index}`, 'car เขาเดินทาง'] as const,
+      ),
+    ];
+    await brainWith({
+      pages: kind === 'pages' ? texts.map(([id, text]) => [id, `${id}.md`, text]) : [],
+    });
+    if (kind === 'folders') await addFolders(texts.map(([id, text]) => [id, `${id} ${text}`]));
+    expect(await listed('เดินทาง car', 'navigation', 50)).toEqual({
+      ids: [
+        ...texts.slice(parts).map(([id]) => id),
+        ...texts.slice(0, count - whole).map(([id]) => id),
+      ],
+      truncated,
+    });
+  },
+);
+
+test('a full list of names leaves the places for page text to a page with the parts of the word', async () => {
+  await brainWith({
+    pages: [
+      ...Array.from({ length: 6 }, (_, page) => [`name-${page}`, `${page} ทิพย์วัลย์.md`] as const),
+      ['copied', 'Copied.md', 'โดย\u200bทิพย์\u200bวัลย์\u200bใน'],
+    ],
+  });
+  await addFolders([0, 1, 2, 3].map((folder) => [`folder-${folder}`, `ทิพย์วัลย์ ${folder}`]));
+  const answer = await listed('ทิพย์วัลย์', 'navigation', 50);
+  expect.soft(answer.ids).toHaveLength(10);
+  expect.soft(answer.ids.at(-1)).toBe('copied');
+  expect.soft(answer.truncated).toBe(true);
+});
+
+test('no typo matches are listed below the only page with the whole word', async () => {
+  const find = await brainWith({
+    pages: [
+      ['trip', 'A.md', 'station เขาเดินทาง'],
+      ['typo', 'B.md', 'statien เขาเดินทาง'],
+    ],
+  });
+  expect((await find('เดินทาง station')).map((item) => item.id)).toEqual(['trip']);
+});
+
+test.each([
+  ['เดินทาง', 'travel เขาเดินทางกลับบ้าน'],
+  ['ก็', 'travel เขาก็ไป'],
+])('a page that holds %s behind NOT stays out when no other page is left', async (word, text) => {
+  const find = await brainWith({ pages: [['excluded', 'Trip.md', text]] });
+  expect.soft((await find('travel')).map((item) => item.id)).toEqual(['excluded']);
+  expect.soft(await find(`travel NOT ${word}`)).toEqual([]);
+});
+
+test('a phrase with too many parts to look for is not refused, and its answer says that more may match', async () => {
+  const phrase = 'ที่นี่มีปีที่ดีกี่ปีที่นี่มีปีที่ดีกี่ปีที่นี่';
+  await brainWith({ pages: [['whole', 'Whole.md', `เขา${phrase}`]] });
+  expect.soft(await listed(phrase, 'navigation', 10)).toEqual({ ids: ['whole'], truncated: true });
+  expect.soft(await listed(`${phrase}มี`, 'navigation', 10)).toEqual({ ids: [], truncated: true });
+});
+
+test('a word on more pages than one search may check is found, and excluded, inside their sentences', async () => {
+  const find = await brainWith({
+    pages: [
+      ['fragments', 'A.md', 'เด นทาง'],
+      ['parked', 'B.md', 'car'],
+      ['driven', 'C.md', 'car เขาเดินทาง'],
+    ],
+  });
+  const pages =
+    'WITH RECURSIVE pages(i) AS (SELECT 10000 UNION ALL SELECT i+1 FROM pages WHERE i<18192)';
+  await db.query(
+    `${pages} INSERT INTO docs(doc_id,brain_id,name,current_epoch) SELECT 'trip-'||i,'p','Trip'||i||'.md','e' FROM pages`,
+  );
+  await db.query(
+    `${pages} INSERT INTO doc_md_heads(doc_id,epoch,seq,total_bytes,chunk_count) SELECT 'trip-'||i,'e',1,51,1 FROM pages`,
+  );
+  await db.query(
+    `${pages} INSERT INTO doc_md_chunks(doc_id,chunk_index,md_text,overlap) SELECT 'trip-'||i,0,'เขาเดินทางกลับบ้าน','' FROM pages`,
+  );
+  expect
+    .soft((await find('เดินทาง')).map((item) => item.id))
+    .toEqual(['driven', ...Array.from({ length: 5 }, (_, page) => `trip-${10000 + page}`)]);
+  expect.soft((await find('car NOT เดินทาง')).map((item) => item.id)).toEqual(['parked']);
+});
+
+test('marked words still match and exclude at the scan and work limits', async () => {
+  const find = await brainWith({
+    pages: [
+      ['start', 'A.md', 'ปี มี ก็ travel'],
+      ['other', 'B.md', 'travel'],
+      ['bulk', 'C.md', 'station'],
+    ],
+  });
+  const add = async (from: number, to: number) => {
+    await db.query(
+      `WITH RECURSIVE chunks(i) AS (SELECT ? UNION ALL SELECT i+1 FROM chunks WHERE i<?)
+       INSERT INTO doc_md_chunks(doc_id,chunk_index,md_text,overlap)
+       SELECT 'bulk',i,'station ที่ นี้ เป็น อยู่ ban','' FROM chunks`,
+      [from, to],
+    );
+    await db.query("UPDATE doc_md_heads SET chunk_count=? WHERE doc_id='bulk'", [to + 1]);
+  };
+  await add(1, 4097);
+  expect.soft((await find('มี OR ation')).map((item) => item.id)).toEqual(['start', 'bulk']);
+  expect.soft((await find('ที่ นี้')).map((item) => item.id)).toEqual(['bulk']);
+  expect.soft((await find('เป็น อยู่')).map((item) => item.id)).toEqual(['bulk']);
+  await add(4098, 8190);
+  expect.soft((await find('ปี มี')).map((item) => item.id)).toEqual(['start']);
+  expect.soft((await find('travel NOT ก็')).map((item) => item.id)).toEqual(['other']);
+});
+
+test.each([
+  ['ဦး', 'ဥ\u102eး'],
+  ['အဆင\u103a\u1037', 'အဆင\u1037\u103a'],
+  ['အဆင\u1037\u103aမြင\u1037\u103a', 'အဆင\u1037\u103aမြင\u103a\u1037'],
+])('either spelling of %s finds both spellings in page text', async (first, second) => {
+  const find = await brainWith({
+    pages: [
+      ['a', 'A.md', `သူက${first}ပါ`],
+      ['b', 'B.md', `သူက${second}ပါ`],
+    ],
+  });
+  for (const query of [first, second])
+    expect.soft((await find(query)).map((item) => item.id).sort()).toEqual(['a', 'b']);
+});
+
+test.each([
+  ['เดินทาง', 'เด็ก', 'เดินทาง'],
+  ['အဆင\u103a\u1037', 'အဆင', 'အဆင\u1037\u103a'],
+  ['ทิพย์วัลย์', 'ทิ', 'ทิพย์\u200bวัลย์'],
+])('the excerpt shows the whole word %s beyond a similar beginning', async (query, start, word) => {
+  await brainWith({ pages: [['a', 'Trip.md', `${start} ${'x '.repeat(300)}${word} trip`]] });
+  const answer = await new SearchProjection(db, 'p').buildSearchResponse({
+    query: `${query} AND trip`,
+    intent: 'full_text',
+    ranking: undefined,
+    scopes: undefined,
+    limit: 1,
+  });
+  expect(answer.items[0]?.snippet).toContain(word);
+});
+
 test('navigation finds both Unicode spellings of a name and returns the stored path', async () => {
   const find = await brainWith({
     pages: [

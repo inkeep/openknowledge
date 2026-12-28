@@ -5,6 +5,11 @@ export const SEARCH_EXCERPT_BEFORE = 160;
 export const SEARCH_EXCERPT_LENGTH = 480;
 const CONTEXT_BEFORE = 80;
 const CONTEXT_AFTER = 120;
+export const SCRIPTS_WITHOUT_WORD_SPACES = String.raw`\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}`;
+const FIRST_WORD = new RegExp(
+  String.raw`[\p{L}\p{N}_](?:[\p{L}\p{N}_]|(?=\p{M})[${SCRIPTS_WITHOUT_WORD_SPACES}])*`,
+  'u',
+);
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 export function searchSnippetTerm(query: string): string | undefined {
@@ -14,7 +19,7 @@ export function searchSnippetTerm(query: string): string | undefined {
     .replace(/\.(?:md|mdx)$/i, '')
     .toLowerCase();
   if (!normalized) return undefined;
-  return normalized.match(/[\p{L}\p{N}_]+/u)?.[0] ?? normalized;
+  return normalized.match(FIRST_WORD)?.[0] ?? normalized;
 }
 
 export function searchSnippet(markdown: string, term: string | undefined): string | undefined {

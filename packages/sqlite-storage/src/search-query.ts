@@ -1,7 +1,7 @@
 import {
+  clampBrainSearchLimit,
   composeLetters,
   DEFAULT_BODY_RESULT_CAP,
-  DEFAULT_BRAIN_SEARCH_LIMIT,
   DEFAULT_FILE_RESULT_CAP,
   DEFAULT_FOLDER_RESULT_CAP,
   DEFAULT_PATH_ONLY_RESULT_CAP,
@@ -10,6 +10,7 @@ import {
   MAX_BRAIN_SEARCH_LIMIT,
   NAMED_SKILL_FOLDER_SCORE,
   RETIRED_CONFIG_DIR,
+  SCRIPTS_WITHOUT_WORD_SPACES,
   SEARCH_EXCERPT_BEFORE,
   SEARCH_EXCERPT_LENGTH,
   type SearchResultEntry,
@@ -36,7 +37,9 @@ const MISREAD_BY_INDEX =
   /[\u3099\u309a]|(?![\u0300-\u0304\u0306-\u030c\u030f\u0311\u031b\u0323-\u0328\u032d\u032e\u0330\u0331])\p{M}\p{M}*$/u;
 const FUZZY_CANDIDATE_LIMIT = 256;
 const FUZZY_EXPANSION_LIMIT = 64;
-const DENSE_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const DENSE_MARK = new RegExp(String.raw`(?=\p{M})[${SCRIPTS_WITHOUT_WORD_SPACES}]`, 'u');
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const UNCASED_DENSE_WORD = new RegExp(`^[${SCRIPTS_WITHOUT_WORD_SPACES}]+$`, 'u');
 
 export const SEARCH_TRIGRAM_VERIFY_CAP = 512;
 const SEARCH_TRIGRAM_VERIFY_BATCH = 32;
@@ -76,6 +79,8 @@ interface TermChunks {
 
 interface SearchWork {
   chunkChecks: number;
+  readonly splitMarks?: boolean;
+  readonly listed?: readonly string[];
   readonly insideRuns?: readonly TermChunks[];
 }
 
@@ -120,17 +125,28 @@ export function termTrigrams(term: string): TermTrigrams | undefined {
     trigrams.add(chars.slice(start, start + 3).join(''));
   return {
     match: [...trigrams].map((trigram) => `"${trigram.replaceAll('"', '""')}"`).join(' AND '),
-    exact: chars.length === 3 && /^[a-z0-9_]+$/.test(term),
+    exact: chars.length === 3 && (/^[a-z0-9_]+$/.test(term) || UNCASED_DENSE_WORD.test(term)),
   };
 }
 
 type WordSpellings = readonly [word: string] | readonly [word: string, pasted: string];
 
-function searchedWords(text: string): WordSpellings[] {
+function myanmarSpellings(typed: string): WordSpellings {
+  const composed = typed.normalize('NFC');
+  const separate = composed
+    .normalize('NFD')
+    .replace(/(\u1037)([\u1039\u103a\u108d])|([\u1039\u103a])(\u108d)/gu, '$2$1$4$3');
+  if (typed !== composed) return [composed, typed];
+  return separate === composed ? [composed] : [composed, separate];
+}
+
+function searchedWords(text: string, splitMarks = false): WordSpellings[] {
   const typed = text.toLowerCase().match(/[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*/gu) ?? [];
   return typed.flatMap((pasted): WordSpellings[] => {
+    if (!splitMarks && /\p{Script=Myanmar}/u.test(pasted)) return [myanmarSpellings(pasted)];
     const word = composeLetters(pasted);
     if (word !== pasted && !/\p{M}/u.test(word)) return [[word, pasted]];
+    if (!splitMarks && DENSE_MARK.test(word)) return [[word]];
     return (word.match(/[\p{L}\p{N}_]+/gu) ?? []).map((part) => [part]);
   });
 }
@@ -150,7 +166,7 @@ function holdsWord(needles: readonly string[]): string {
 }
 
 function isShortDenseTerm(term: string): boolean {
-  return DENSE_SCRIPT.test(term) && termTrigrams(term) === undefined;
+  return (CJK.test(term) || UNCASED_DENSE_WORD.test(term)) && termTrigrams(term) === undefined;
 }
 
 function searchesBodies({ intent, scopes }: SearchParameters): boolean {
@@ -491,21 +507,35 @@ export function buildSearchQuery(
   const body = searchesBodies(params);
   const quoted = (text: string) => `"${text.replaceAll('"', '""')}"`;
   const ftsMatch = (alternatives: readonly string[]) =>
-    alternatives.map((alternative) => `${quoted(alternative)}*`).join(' OR ');
+    alternatives.length === 0
+      ? '""'
+      : alternatives.map((alternative) => `${quoted(alternative)}*`).join(' OR ');
   const plannedGroups: PlannedGroup[] = [];
   for (let group = 0; group < parts.length; group += 2) {
     const planned: PlannedTerm[] = [];
-    for (const spellings of searchedWords(parts[group] ?? '')) {
+    const operator = group > 0 ? (parts[group - 1] as SearchOperator) : undefined;
+    const splitMarks = work.splitMarks === true && operator !== 'NOT';
+    for (const spellings of searchedWords(parts[group] ?? '', splitMarks)) {
       const [term] = spellings;
       if (++termCount > SEARCH_TERM_LIMIT) throw new SearchQueryBudgetError('terms');
-      const alternatives = spellings.filter((word) => !MISREAD_BY_INDEX.test(word));
+      const scanned =
+        !splitMarks &&
+        work.insideRuns !== undefined &&
+        term.length < 3 &&
+        UNCASED_DENSE_WORD.test(term);
+      const alternatives = scanned
+        ? []
+        : spellings.filter((word) => !MISREAD_BY_INDEX.test(word) && !DENSE_MARK.test(word));
+      if (body && work.insideRuns === undefined && DENSE_MARK.test(term) && isShortDenseTerm(term))
+        alternatives.push(term.slice(0, 1));
       const given = alternatives.length;
       if (
         options.fuzzy !== false &&
         params.intent === 'full_text' &&
         term.length >= 4 &&
         term.length <= 64 &&
-        !DENSE_SCRIPT.test(term)
+        !CJK.test(term) &&
+        !DENSE_MARK.test(term)
       ) {
         const keys = deletionKeys(term);
         const candidates = tx.query<{ term: string }>(
@@ -529,7 +559,7 @@ export function buildSearchQuery(
     }
     plannedGroups.push({
       position: group,
-      operator: group > 0 ? (parts[group - 1] as SearchOperator) : undefined,
+      operator,
       terms: planned,
     });
   }
@@ -558,13 +588,22 @@ export function buildSearchQuery(
     const first = (table: 'search_fts' | 'search_trigram', match: string) =>
       `min(chunk_id) FILTER (WHERE chunk_id IN (SELECT rowid FROM ${table} WHERE ${table} MATCH ${bind(match)}))`;
     const phrase = composeLetters(input).replaceAll('\0', ' ');
-    const words = termCount > 1 || (/^[\p{L}\p{N}_]+$/u.test(phrase) && !DENSE_SCRIPT.test(phrase));
-    if (words)
+    const words = termCount > 1 || (/^[\p{L}\p{N}_]+$/u.test(phrase) && !CJK.test(phrase));
+    const lookedUpWhole =
+      !work.splitMarks &&
+      UNCASED_DENSE_WORD.test(phrase) &&
+      (work.insideRuns !== undefined || DENSE_MARK.test(phrase));
+    if (words && !lookedUpWhole)
       return {
         whole: first('search_fts', quoted(phrase)),
         begun: first('search_fts', ftsMatch([phrase])),
       };
-    if (/\s/u.test(phrase) || !/[^\p{L}\p{N}_]/u.test(phrase) || Array.from(phrase).length < 2)
+    if (
+      lookedUpWhole ||
+      /\s/u.test(phrase) ||
+      !/[^\p{L}\p{N}_]/u.test(phrase) ||
+      Array.from(phrase).length < 2
+    )
       return { whole: 'NULL', begun: 'NULL' };
     const match =
       termTrigrams(phrase)?.match ??
@@ -599,7 +638,11 @@ export function buildSearchQuery(
         : `json_each(${stage(insideRuns)}) t CROSS JOIN json_each(json_extract(t.value,'$[1]')) i JOIN doc_md_chunks k ON k.chunk_id=i.value`;
     const verified: VerifiedTerm[] = plannedGroups.flatMap((group) =>
       group.terms.flatMap((planned) => {
-        if (work.insideRuns !== undefined && isShortDenseTerm(planned.spellings[0])) return [];
+        if (
+          work.insideRuns !== undefined &&
+          (isShortDenseTerm(planned.spellings[0]) || DENSE_MARK.test(planned.spellings[0]))
+        )
+          return [];
         const trigrams = wordTrigrams(planned.spellings);
         return trigrams === undefined || trigrams.exact
           ? []
@@ -613,9 +656,15 @@ export function buildSearchQuery(
             ];
       }),
     );
-    const narrowed = verified.flatMap(({ planned, narrowing }) =>
-      narrowing === undefined ? [] : [{ planned, narrowing }],
-    );
+    const trigramsOnly =
+      !work.splitMarks &&
+      verified.length > 0 &&
+      verified.every(({ planned }) => DENSE_MARK.test(planned.spellings[0]));
+    const narrowed = trigramsOnly
+      ? []
+      : verified.flatMap(({ planned, narrowing }) =>
+          narrowing === undefined ? [] : [{ planned, narrowing }],
+        );
     const reached = [
       ...new Map(
         narrowed
@@ -668,25 +717,39 @@ export function buildSearchQuery(
       entries: readonly VerifiedTerm[],
     ) => `search_trigram MATCH json_extract(t.value,'$[1]')
             AND (k.chunk_id,json_extract(t.value,'$[0]')) NOT IN (SELECT chunk_id,bit FROM fts_hit)${
-              entries.some((entry) => entry.narrowing !== undefined)
+              !trigramsOnly && entries.some((entry) => entry.narrowing !== undefined)
                 ? `
             AND (json_extract(t.value,'$[3]')=0 OR (k.doc_id,json_extract(t.value,'$[0]')) IN (SELECT doc_id,bit FROM narrow))`
                 : ''
             }`;
+    const countSql = () =>
+      trigramsOnly
+        ? `${catalog} SELECT json_extract(t.value,'$[0]') AS bit,(SELECT count(*) FROM (
+          SELECT 1 FROM search_trigram WHERE search_trigram MATCH json_extract(t.value,'$[1]')
+          LIMIT ${SEARCH_QUERY_CHUNK_CHECK_CAP + 1})) AS n FROM ${verifiedTerms(verified)} t`
+        : `${catalog},${support.join(',')} SELECT json_extract(t.value,'$[0]') AS bit,(SELECT count(*) FROM (
+              SELECT 1 FROM search_trigram JOIN doc_md_chunks k ON k.chunk_id=search_trigram.rowid
+              WHERE ${candidateFilter(verified)}
+              AND k.doc_id IN (SELECT substr(id,6) FROM catalog WHERE kind='document') LIMIT ${SEARCH_QUERY_CHUNK_CHECK_CAP + 1})) AS n FROM ${verifiedTerms(verified)} t`;
     const counts = new Map(
       verified.length === 0
         ? []
-        : run<{ bit: number; n: number }>(
-            `${catalog},${support.join(',')} SELECT json_extract(t.value,'$[0]') AS bit,(SELECT count(*) FROM (
-              SELECT 1 FROM search_trigram JOIN doc_md_chunks k ON k.chunk_id=search_trigram.rowid
-              WHERE ${candidateFilter(verified)}
-              AND k.doc_id IN (SELECT substr(id,6) FROM catalog WHERE kind='document') LIMIT ${SEARCH_QUERY_CHUNK_CHECK_CAP + 1})) AS n FROM ${verifiedTerms(verified)} t`,
-          ).map((row) => [Number(row.bit), Number(row.n)]),
+        : run<{ bit: number; n: number }>(countSql()).map((row) => [
+            Number(row.bit),
+            Number(row.n),
+          ]),
     );
     const count = (entry: VerifiedTerm) => counts.get(termBit(entry.planned)) ?? 0;
     const broad = verified.filter((entry) => count(entry) > SEARCH_TRIGRAM_VERIFY_CAP);
-    const [single] = broad;
-    const wide = broad.length === 1 && single?.group.operator !== 'NOT' ? single : undefined;
+    const total = verified.reduce((sum, entry) => sum + count(entry), 0);
+    const rankOne = trigramsOnly
+      ? work.chunkChecks + total > SEARCH_QUERY_CHUNK_CHECK_CAP
+      : broad.length === 1;
+    const wide = rankOne
+      ? broad
+          .filter((entry) => entry.group.operator !== 'NOT')
+          .sort((a, b) => count(b) - count(a))[0]
+      : undefined;
     const charge = (checks: number) => {
       const chunkChecks = work.chunkChecks + checks;
       if (chunkChecks > SEARCH_QUERY_CHUNK_CHECK_CAP)
@@ -698,9 +761,7 @@ export function buildSearchQuery(
         });
       work.chunkChecks = chunkChecks;
     };
-    charge(
-      verified.filter((entry) => entry !== wide).reduce((sum, entry) => sum + count(entry), 0),
-    );
+    charge(wide === undefined ? total : total - count(wide));
     const exactTerms = plannedTerms.flatMap((planned) => {
       const trigrams = wordTrigrams(planned.spellings);
       return trigrams?.exact ? [[termBit(planned), trigrams.match]] : [];
@@ -744,6 +805,7 @@ export function buildSearchQuery(
     if (wide !== undefined) {
       const { planned } = wide;
       const exact = exactConstraintOf(plannedGroups, wide.group, planned, 'p.mask');
+      if (trigramsOnly && exact !== undefined) charge(total - count(wide));
       const widePrefix =
         exact === undefined
           ? catalog
@@ -774,11 +836,13 @@ export function buildSearchQuery(
           [JSON.stringify(chunks), brainId, ...planned.spellings.flatMap((word) => [word, word])],
         ).rows;
       };
-      const chunks = run<{ chunk_id: number }>(
-        `${widePrefix} SELECT chunk_id FROM (${candidates(false)} LIMIT ${SEARCH_TRIGRAM_VERIFY_CAP + 1})`,
-      ).map((row) => Number(row.chunk_id));
+      const chunks = trigramsOnly
+        ? undefined
+        : run<{ chunk_id: number }>(
+            `${widePrefix} SELECT chunk_id FROM (${candidates(false)} LIMIT ${SEARCH_TRIGRAM_VERIFY_CAP + 1})`,
+          ).map((row) => Number(row.chunk_id));
       let hits: (readonly [docId: string, chunkId: number])[];
-      if (chunks.length <= SEARCH_TRIGRAM_VERIFY_CAP)
+      if (chunks !== undefined && chunks.length <= SEARCH_TRIGRAM_VERIFY_CAP)
         hits = verify(chunks).map((row) => [row.doc_id, Number(row.chunk_id)]);
       else {
         const kept = new Map<string, number>();
@@ -836,13 +900,15 @@ export function buildSearchQuery(
       queryCte,
       `masked AS MATERIALIZED (SELECT c.*,NULL AS chunk_id,NULL AS phrase_chunk,0 AS phrase,${lexicalMask('c')} AS mask FROM catalog c)`,
     );
+  const listed = work.listed?.length ? `id IN (SELECT value FROM ${rows(work.listed)})` : undefined;
+  const listedFirst = listed ? 'listed DESC,' : '';
   ctes.push(`ranked AS (
-    SELECT m.*,${nameScore('m')} AS lexical FROM masked m CROSS JOIN query
+    SELECT m.*,${nameScore('m')} AS lexical${listed ? `,${listed} AS listed` : ''} FROM masked m CROSS JOIN query
     WHERE q<>'' AND ((kind='document' AND ${bind(scopes.has('document') || scopes.has('content') ? 1 : 0)}) OR (kind='folder' AND ${bind(scopes.has('folder') ? 1 : 0)}) OR (kind='asset' AND ${bind(scopes.has('asset') ? 1 : 0)}))
-    AND ${groupsHold(plannedGroups, 'm.mask', false)}
+    AND ${listed ? `(${listed} OR ${groupsHold(plannedGroups, 'm.mask', false)})` : groupsHold(plannedGroups, 'm.mask', false)}
   )`);
   ctes.push(
-    `bounded AS (SELECT * FROM (SELECT *,row_number() OVER (PARTITION BY kind,${categorySql},phrase ORDER BY ${rankWindowOrderSql}) AS bound_rank FROM ranked) WHERE bound_rank<=${SEARCH_RANK_WINDOW})`,
+    `bounded AS (SELECT * FROM (SELECT *,row_number() OVER (PARTITION BY kind,${categorySql},phrase ORDER BY ${listedFirst}${rankWindowOrderSql}) AS bound_rank FROM ranked) WHERE bound_rank<=${SEARCH_RANK_WINDOW})`,
   );
   const typed = params.query.trim();
   const typedForms = [...new Set([typed, composeLetters(typed)].map((form) => form.toLowerCase()))];
@@ -850,14 +916,9 @@ export function buildSearchQuery(
     FROM (SELECT md_text||char(10)||overlap AS text FROM doc_md_chunks WHERE chunk_id IN (ranked.chunk_id,ranked.phrase_chunk) LIMIT 2))`;
   ctes.push(`scored AS (SELECT *, lexical*1000+CASE WHEN chunk_id IS NULL THEN 0 ELSE 1+phrase+${typedText} END AS score,
     ${categorySql} AS category FROM bounded AS ranked)`);
-  ctes.push(`numbered AS (SELECT *,row_number() OVER (PARTITION BY kind,kind='folder' AND lexical=${NAMED_SKILL_FOLDER_SCORE} ORDER BY ${resultOrderSql}) AS kind_rank,
-    row_number() OVER (PARTITION BY category ORDER BY ${resultOrderSql}) AS category_rank,count(*) OVER () AS matched FROM scored)`);
-  const limit = Number.isFinite(params.limit)
-    ? Math.max(
-        1,
-        Math.min(MAX_BRAIN_SEARCH_LIMIT, Math.trunc(params.limit ?? DEFAULT_BRAIN_SEARCH_LIMIT)),
-      )
-    : DEFAULT_BRAIN_SEARCH_LIMIT;
+  ctes.push(`numbered AS (SELECT *,row_number() OVER (PARTITION BY kind,kind='folder' AND lexical=${NAMED_SKILL_FOLDER_SCORE} ORDER BY ${listedFirst}${resultOrderSql}) AS kind_rank,
+    row_number() OVER (PARTITION BY category ORDER BY ${listedFirst}${resultOrderSql}) AS category_rank,count(*) OVER () AS matched FROM scored)`);
+  const limit = clampBrainSearchLimit(params.limit);
   const caps = navigation
     ? `AND (kind<>'folder' OR kind_rank<=${DEFAULT_FOLDER_RESULT_CAP})
     AND (kind<>'asset' OR kind_rank<=${DEFAULT_FILE_RESULT_CAP})
@@ -879,14 +940,21 @@ export function buildSearchQuery(
           LIMIT 1)
         LIMIT 1)
       LIMIT 1)`;
-  const term = searchSnippetTerm(params.query);
+  const firstWord = searchSnippetTerm(params.query);
+  const term =
+    work.splitMarks && firstWord
+      ? searchedWords(firstWord, true)
+          .flat()
+          .sort((a, b) => b.length - a.length)[0]
+      : firstWord;
   const phrase = query.replace(/\s+/g, ' ');
   const phrases = query === term ? [] : [...new Set([phrase, composeLetters(phrase)])];
+  if (term && /\p{Script=Myanmar}/u.test(term)) phrases.push(...myanmarSpellings(term));
   const sql = `${catalog},${ctes.join(',')} SELECT id,kind,
       path||path_suffix AS result_path,title,matched,
       ${excerptSql('numbered.chunk_id', [term ?? query])} AS snippet,
-      ${phrases.length === 0 ? 'NULL' : excerptSql('coalesce(numbered.phrase_chunk,numbered.chunk_id)', phrases)} AS phrase_snippet
-      FROM numbered WHERE 1 ${caps} ORDER BY ${resultOrderSql} LIMIT ${bind(limit)}`;
+      ${phrases.length === 0 ? 'NULL' : excerptSql('coalesce(numbered.phrase_chunk,numbered.chunk_id)', phrases)} AS phrase_snippet${work.listed ? ',category' : ''}
+      FROM numbered WHERE 1 ${caps} ORDER BY ${listedFirst}${resultOrderSql} LIMIT ${bind(limit)}`;
   if (sql.length > 90_000) throw new SearchQueryBudgetError('sql_size');
   return {
     sql,
@@ -911,6 +979,7 @@ interface SearchRow {
   matched: number;
   snippet: string | null;
   phrase_snippet: string | null;
+  category?: 'lexical' | 'path' | 'body';
 }
 
 function lookInsideRuns(
@@ -926,11 +995,14 @@ function lookInsideRuns(
       .rows[0]?.n,
   );
   if (chunkChecks > SEARCH_QUERY_CHUNK_CHECK_CAP) return undefined;
+  const fields = terms.every((term) => UNCASED_DENSE_WORD.test(term))
+    ? 'c.md_text,c.overlap'
+    : 'lower(c.md_text) AS md_text,lower(c.overlap) AS overlap';
   return {
     chunkChecks,
     insideRuns: tx.query<TermChunks>(
       `SELECT t.value AS term,json_group_array(r.chunk_id) AS "chunkIds"
-      FROM (SELECT c.chunk_id,lower(c.md_text) AS md_text,lower(c.overlap) AS overlap FROM ${liveChunks}) r
+      FROM (SELECT c.chunk_id,${fields} FROM ${liveChunks}) r
       CROSS JOIN json_each($2) t WHERE instr(r.md_text,t.value)>0 OR instr(r.overlap,t.value)>0
       GROUP BY t.value`,
       [brainId, JSON.stringify(terms)],
@@ -943,23 +1015,70 @@ export function runSearchQuery(
   params: SearchParameters,
   brainId: string,
 ): SearchRun {
-  const words = params.query.split(/\s+(?:AND|OR|NOT)\s+/).flatMap(searchedWords);
+  const parts = params.query.split(/\s+(AND|OR|NOT)\s+/);
+  const words = parts.flatMap((part, index) => (index % 2 === 0 ? searchedWords(part) : []));
   const shortDense =
     searchesBodies(params) && words.length <= SEARCH_TERM_LIMIT
-      ? [...new Set(words.filter(([word]) => isShortDenseTerm(word)).flat())]
+      ? words.filter(([word]) => isShortDenseTerm(word)).flat()
       : [];
-  const work = shortDense.length === 0 ? undefined : lookInsideRuns(tx, brainId, shortDense);
-  if (work === undefined) return runWithin(tx, params, brainId, { chunkChecks: 0 });
+  const isMarked = ([word]: WordSpellings) => DENSE_MARK.test(word);
+  const marked = words.filter(isMarked);
+  const hasPieces = parts.some(
+    (part, index) =>
+      index % 2 === 0 && parts[index - 1] !== 'NOT' && searchedWords(part).some(isMarked),
+  );
+  const scanTerms =
+    shortDense.length === 0
+      ? []
+      : [...shortDense, ...marked.filter((spellings) => !wordTrigrams(spellings)?.exact).flat()];
+  const scan =
+    scanTerms.length === 0 ? undefined : lookInsideRuns(tx, brainId, [...new Set(scanTerms)]);
+  const work: SearchWork = {
+    ...(scan ?? { chunkChecks: 0 }),
+    listed: marked.length === 0 ? undefined : [],
+  };
+  const limit = clampBrainSearchLimit(params.limit);
+  const keyOf = (item: SearchResultEntry) =>
+    `${{ document: 'page', folder: 'folder', asset: 'file' }[item.kind]}:${item.id}`;
+  let whole: SearchRun | undefined;
   try {
-    return runWithin(tx, params, brainId, work);
+    const { inText, ...run } = runWithin(tx, params, brainId, work);
+    whole = run;
+    const full = whole.items.length >= limit || inText >= DEFAULT_BODY_RESULT_CAP;
+    if (!hasPieces || (whole.truncated && full)) return whole;
   } catch (error) {
-    if (!(error instanceof SearchQueryBudgetError) || error.reason !== 'work_cap') throw error;
+    if (
+      !(error instanceof SearchQueryBudgetError) ||
+      error.reason !== 'work_cap' ||
+      (scan === undefined && marked.length === 0)
+    )
+      throw error;
   }
-  const { cost, ...answered } = runWithin(tx, params, brainId, { chunkChecks: 0 });
+  const found = whole?.items ?? [];
+  const listed = found.map(keyOf);
+  const splitWork: SearchWork =
+    marked.length === 0
+      ? { chunkChecks: 0 }
+      : {
+          ...work,
+          chunkChecks: whole === undefined ? 0 : work.chunkChecks,
+          splitMarks: true,
+          listed,
+        };
+  let pieces: SearchRun;
+  try {
+    pieces = runWithin(tx, params, brainId, splitWork);
+  } catch (error) {
+    if (whole === undefined || !(error instanceof SearchQueryBudgetError)) throw error;
+    pieces = { ...whole, items: [], truncated: true };
+  }
+  const { cost } = whole ?? pieces;
+  const items = [...found, ...pieces.items.filter((item) => !listed.includes(keyOf(item)))];
+  const chunkChecks = splitWork.chunkChecks + (whole === undefined ? work.chunkChecks : 0);
   return {
-    ...answered,
-    cost:
-      cost.bodies === 'none' ? cost : { ...cost, chunkChecks: cost.chunkChecks + work.chunkChecks },
+    items: items.slice(0, limit),
+    truncated: whole?.truncated === true || pieces.truncated || items.length > limit,
+    cost: cost.bodies === 'none' ? cost : { ...cost, chunkChecks },
   };
 }
 
@@ -968,8 +1087,8 @@ function runWithin(
   params: SearchParameters,
   brainId: string,
   work: SearchWork,
-): SearchRun {
-  const multiTerm = searchedWords(params.query).length > 1;
+): SearchRun & { readonly inText: number } {
+  const multiTerm = searchedWords(params.query, work.splitMarks).length > 1;
   let query = buildSearchQuery(tx, params, brainId, { fuzzy: !multiTerm }, work);
   let page = tx.query<SearchRow>(query.sql, query.bindings).rows;
   if (page.length === 0 && multiTerm && params.intent === 'full_text' && params.query.trim()) {
@@ -992,6 +1111,7 @@ function runWithin(
       };
     }),
     truncated: Number(page[0]?.matched ?? 0) > page.length,
+    inText: page.filter((row) => row.category === 'body').length,
     cost: query.cost,
   };
 }
