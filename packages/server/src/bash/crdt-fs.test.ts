@@ -785,7 +785,9 @@ describe('CrdtFileSystem mutation set', () => {
       { path: 'b.md', op: 'update', bytes: 2 },
     ]);
     expect(result.changes.catalog.renamedDocs).toEqual([]);
-    expect(result.changes.catalog.deletedDocs).toEqual([{ path: 'a.md' }]);
+    expect(result.changes.catalog.deletedDocs).toEqual([
+      { path: 'a.md', expectedVersion: { epoch: 'e1', seq: 1 } },
+    ]);
     expect(result.changes.documents.map((document) => document.documentPath)).toEqual(['b.md']);
   });
 

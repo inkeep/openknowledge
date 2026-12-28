@@ -933,8 +933,8 @@ export function createSqlitePersistence(
     const linkRewrite = linkRewriteOf(commit);
     const expected: ExpectedHead[] = (commit.expectedHeads ?? []).map(({ name, version }) => {
       const lineage = registry.lookupForLoad(name);
-      if (!lineage || lineage.epoch !== version.epoch) throw new StaleStagedWriteError();
-      return { doc: lineage.id, epoch: version.epoch, seq: version.seq };
+      if (!lineage || lineage.epoch !== version.epoch) throw new StaleStagedWriteError(name);
+      return { name, doc: lineage.id, epoch: version.epoch, seq: version.seq };
     });
     const prepared = new Map<
       StagedResidentWriter,

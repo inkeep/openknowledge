@@ -878,9 +878,12 @@ export interface StagedWritesCommit {
 }
 
 export class StaleStagedWriteError extends Error {
-  constructor() {
+  readonly documentName: DocumentPath | undefined;
+
+  constructor(documentName?: DocumentPath) {
     super('The source changed before its staged write could commit.');
     this.name = 'StaleStagedWriteError';
+    this.documentName = documentName;
   }
 }
 

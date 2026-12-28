@@ -823,11 +823,14 @@ async function commitStoredChanges(
   const createdDocuments = documents.filter((document) => document.documentPath === undefined);
   const created = createdDocuments.map((document) => document.path);
   const renames = planRenames(catalog.renamedDocs);
-  const renameHeads = catalog.renamedDocs.flatMap(({ from, expectedVersion }) =>
-    expectedVersion ? [{ name: from, version: expectedVersion }] : [],
+  const movedHeads = [
+    ...catalog.renamedDocs.map(({ from, expectedVersion }) => ({ name: from, expectedVersion })),
+    ...catalog.deletedDocs.map(({ path, expectedVersion }) => ({ name: path, expectedVersion })),
+  ].flatMap(({ name, expectedVersion }) =>
+    expectedVersion ? [{ name, version: expectedVersion }] : [],
   );
-  const expectedHeads = renameHeads.length
-    ? [...(request.expectedHeads ?? []), ...renameHeads]
+  const expectedHeads = movedHeads.length
+    ? [...(request.expectedHeads ?? []), ...movedHeads]
     : request.expectedHeads;
   const moves = [
     ...changes.movedDocs.map(({ from, to }) => ({ from, to })),
@@ -938,6 +941,14 @@ async function commitStoredChanges(
     writerEpoch: string | undefined;
   }[] = [];
   let encodedBytes = 0;
+  if (deps.settleReceivedEdits && (changes.movedDocs.length || catalog.deletedDocs.length)) {
+    const departing = new Set([
+      ...changes.movedDocs.map(({ from }) => from),
+      ...catalogRequest.deletedDocs,
+    ]);
+    for (const { name } of catalogRequest.writtenDocs) departing.delete(name);
+    await Promise.all([...departing].map(deps.settleReceivedEdits));
+  }
   for (const document of documents) {
     if (document.documentPath !== undefined)
       await deps.settleReceivedEdits?.(document.documentPath);
@@ -1100,8 +1111,8 @@ async function commitStoredChanges(
               }),
         });
       } catch (error) {
-        if (error instanceof StaleStagedWriteError && renameHeads[0]) {
-          const path = renameHeads.length === 1 ? renameHeads[0].name : '.';
+        if (error instanceof StaleStagedWriteError && movedHeads[0]) {
+          const path = error.documentName ?? (movedHeads.length === 1 ? movedHeads[0].name : '.');
           return refused(refusalOf('brain-changed', 'commit', path));
         }
         const changed =

@@ -44,6 +44,7 @@ import {
 import {
   fileRouteOfName,
   isAbsoluteLinkTarget,
+  isDocumentName,
   type OutOfScopeReason,
   routeAndAdmit,
   routedBytes,
@@ -218,6 +219,7 @@ export type StagedDocument = {
 
 interface StagedDocDelete {
   readonly path: DocumentPath;
+  readonly expectedVersion?: StoredHeadVersion;
 }
 
 interface StagedRename {
@@ -660,6 +662,7 @@ export class CrdtFileSystem implements IFileSystem {
     FileNode,
     { readonly text: string; readonly version: StoredHeadVersion | undefined }
   >();
+  private readonly copiedVersions = new Map<DocumentPath, StoredHeadVersion>();
   private readonly assetNotes: { readonly note: AssetReadNote; readonly order: number }[] = [];
   private readonly notedAssets = new Set<`${AssetReadOutcome}:${string}`>();
   private readonly assetReadStarts = new Map<string, number>();
@@ -1270,6 +1273,12 @@ export class CrdtFileSystem implements IFileSystem {
     for (const asset of this.assetsUnder(target.node)) this.setFileStaged(asset, undefined);
   }
 
+  private noteCopied({ origin, base, staged }: FileNode): void {
+    if (!origin || this.copiedVersions.has(origin.path)) return;
+    const version = staged ? base?.version : this.lastReadVersion(origin.path);
+    if (version) this.copiedVersions.set(origin.path, version);
+  }
+
   private revive(
     parent: DirNode,
     name: string,
@@ -1399,6 +1408,13 @@ export class CrdtFileSystem implements IFileSystem {
       }
     }
     return this.headText(documentPath, op, path, record);
+  }
+
+  private async newestText(node: FileNode, op: string, path: string): Promise<string> {
+    const source = node.staged ? undefined : node.origin?.path;
+    if (source === undefined) return this.textOf(node, op, path);
+    const settledHead = this.deps.storesFiles?.settledHead;
+    return this.headText(source, op, path, true, settledHead && (() => settledHead(source)));
   }
 
   private async headText(
@@ -2229,6 +2245,7 @@ export class CrdtFileSystem implements IFileSystem {
     }
     const versionBefore = this.structureVersion;
     const text = await this.textOf(source, 'cp', src);
+    this.noteCopied(source);
     let target = to;
     if (this.structureVersion !== versionBefore) {
       this.assertDirAttached(parent, parentOf(to.path), 'cp', dest);
@@ -2316,12 +2333,15 @@ export class CrdtFileSystem implements IFileSystem {
         'rename',
         dest,
         to,
-        await this.textOf(from.node, 'rename', src),
+        isDocumentName(to.path)
+          ? await this.textOf(from.node, 'rename', src)
+          : await this.newestText(from.node, 'rename', src),
         undefined,
         false,
         from.node.origin?.path,
       ))
     ) {
+      this.noteCopied(from.node);
       this.detach(from, this.tick());
       return;
     }
@@ -2353,8 +2373,9 @@ export class CrdtFileSystem implements IFileSystem {
     if (from.node.kind === 'file') {
       const into = to.node ?? this.revive(parent, to.name, to.path, 'rename', dest);
       if (into?.kind === 'file') {
-        const text = pageText ?? (await this.textOf(from.node, 'rename', src));
+        const text = pageText ?? (await this.newestText(from.node, 'rename', src));
         await this.stage(into, to.path, () => text, at, 'rename', 'replace');
+        this.noteCopied(from.node);
         this.detach(from, at);
         return;
       }
@@ -2845,7 +2866,11 @@ export class CrdtFileSystem implements IFileSystem {
     for (const [path, node] of this.originalFiles) {
       if (node.origin && !presentDocs.has(node.origin.path)) {
         ranked.push({ key: originalKey(path), entry: { path, op: 'delete' } });
-        catalog.deletedDocs.push({ path: node.origin.path });
+        const expectedVersion = this.copiedVersions.get(node.origin.path);
+        catalog.deletedDocs.push({
+          path: node.origin.path,
+          ...(expectedVersion ? { expectedVersion } : {}),
+        });
       }
     }
     for (const { path } of catalog.deletedDocs) {

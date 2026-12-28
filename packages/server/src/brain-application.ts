@@ -47,6 +47,7 @@ import {
 import type { SettleReceivedEdits } from './received-edits.ts';
 import type { RecentlyRemovedDocs } from './recently-removed-docs.ts';
 import { endedResident } from './resident-binding.ts';
+import { documentPathOfRoom } from './room-name.ts';
 import type { ContentPathAdmission } from './server-content-policy.ts';
 import type { SearchService } from './services/search.ts';
 import { createStoreDuplicate } from './services/store-duplicate.ts';
@@ -280,8 +281,18 @@ export function createBrainApplication(options: BrainApplicationOptions) {
         unsettled,
       ),
   });
+  async function settleOpenDocuments(prefix = '') {
+    const pending = [];
+    for (const room of hocuspocus.documents.keys()) {
+      const name = documentPathOfRoom(room);
+      if (name?.startsWith(prefix)) pending.push(options.settleReceivedEdits(name));
+    }
+    await Promise.all(pending);
+  }
   const lifecycle = createBrainLifecycle({
     ...options,
+    settleDeparting: ({ scope, from }) =>
+      scope === 'doc' ? options.settleReceivedEdits(from) : settleOpenDocuments(`${from}/`),
     exactCreateNames: true,
     ...(persistence.linkRenameWindows === undefined
       ? {}
@@ -292,7 +303,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
         tallyStoreRenameReferences(renameReferenceDeps, input, renamedAssets, renamedFolders)),
     rewriteReferences:
       renameReferenceDeps &&
-      ((
+      (async (
         mappings,
         renamedAssets,
         renamedFolders,
@@ -301,9 +312,16 @@ export function createBrainApplication(options: BrainApplicationOptions) {
         keepOwnLinks,
         onUncaptured,
         extendWindow,
-      ) =>
-        rewriteStoreRenameReferences(
-          renameReferenceDeps,
+      ) => {
+        await settleOpenDocuments();
+        return rewriteStoreRenameReferences(
+          {
+            ...renameReferenceDeps,
+            replayStoredState: async (name, into) => {
+              if (hocuspocus.documents.has(name)) await options.settleReceivedEdits(name);
+              return renameReferenceDeps.replayStoredState(name, into);
+            },
+          },
           mappings,
           renamedAssets,
           renamedFolders,
@@ -312,7 +330,8 @@ export function createBrainApplication(options: BrainApplicationOptions) {
           keepOwnLinks,
           onUncaptured,
           extendWindow,
-        )),
+        );
+      }),
   });
   const rename = lifecycle.rename;
   function buildDuplicatePath() {
@@ -508,8 +527,11 @@ export function createBrainApplication(options: BrainApplicationOptions) {
       : undefined,
     deleteDocuments:
       lifecycle.delete &&
-      ((request: DocDeleteRequest) =>
-        withDocumentAdmission(
+      (async (request: DocDeleteRequest) => {
+        await (request.scope === 'doc'
+          ? options.settleReceivedEdits(request.path)
+          : settleOpenDocuments(`${request.path}/`));
+        return withDocumentAdmission(
           admission,
           undefined,
           () =>
@@ -523,7 +545,8 @@ export function createBrainApplication(options: BrainApplicationOptions) {
             if (!remove) throw new Error('Document deletion is unavailable.');
             return remove(request);
           },
-        )),
+        );
+      }),
     restoreDocuments:
       lifecycle.restore &&
       (async (request: DocRestoreRequest) => {
@@ -573,6 +596,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
           onCommitted,
           liveRoute,
         );
+      if (owner === undefined) await options.settleReceivedEdits(name);
       const held = await admitResident(name, session.dc.document, owner);
       try {
         await writeBrainContent(

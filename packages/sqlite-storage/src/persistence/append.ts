@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
+import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   type CommittedCommand,
   type DocId,
@@ -46,6 +47,7 @@ export function fingerprintCommand(command: string, stdinDigest?: string): Comma
 }
 
 export interface ExpectedHead {
+  readonly name?: DocumentPath;
   readonly doc: DocId;
   readonly epoch: string;
   readonly seq: number;
@@ -85,7 +87,7 @@ function assertExpectedHeads(conn: BrainTransaction, expected: readonly Expected
       row.current_epoch !== head.epoch ||
       readLogHead(conn, head.doc, head.epoch) !== head.seq
     )
-      throw new StaleStagedWriteError();
+      throw new StaleStagedWriteError(head.name);
   }
 }
 

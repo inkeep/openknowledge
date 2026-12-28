@@ -102,6 +102,7 @@ export interface BrainLifecycleOptions {
   readOnlySkillNames?: ReadonlySet<string>;
   maxDocBytes?: number;
   admission?: DocumentAdmission;
+  settleDeparting?: (request: RenameAdmissionRequest) => Promise<void>;
   findSymlink?: SymlinkFinder;
   admitContentPath?: ContentPathAdmission;
 }
@@ -451,8 +452,9 @@ export function createBrainLifecycle(options: BrainLifecycleOptions) {
     ...(admission === undefined
       ? {}
       : {
-          admitRename: (request: RenameAdmissionRequest) =>
-            acquireDocumentAdmission(
+          admitRename: async (request: RenameAdmissionRequest) => {
+            await options.settleDeparting?.(request);
+            return acquireDocumentAdmission(
               admission,
               undefined,
               renameAdmissionKeys(admission, docRegistry, request),
@@ -460,7 +462,8 @@ export function createBrainLifecycle(options: BrainLifecycleOptions) {
                 foldCatalogName(request.from) === foldCatalogName(request.to)
                 ? 'load'
                 : 'mutation',
-            ),
+            );
+          },
         }),
     recentlyRemovedDocs,
     exactCreateNames: options.exactCreateNames,
