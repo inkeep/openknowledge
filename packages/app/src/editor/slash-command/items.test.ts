@@ -191,6 +191,20 @@ describe('what a slash command writes', () => {
   });
 
   test.each([
+    ['Bullet List', '- Plans\n'],
+    ['Ordered List', '1. Plans\n'],
+    ['Task List', '- [ ] Plans\n'],
+  ])('%s turns the heading it was typed in into an item', (name, written) => {
+    const editor = editorWithCaretAfter('## Plans/typed', 'Plans/typed');
+    const command = offered(editor).find(({ label }) => label === name);
+    assert(command);
+
+    pick(editor, command, '/typed');
+
+    expect(manager.serialize(editor.getJSON())).toBe(written);
+  });
+
+  test.each([
     ['a quote', '> A quote./footnote', 'A quote./footnote', 'blockquote'],
     ['a list', '- An item/footnote', 'An item/footnote', 'list'],
   ])(

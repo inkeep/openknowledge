@@ -435,6 +435,48 @@ describe('a kind of block chosen for several lines', () => {
       becomes: '- [ ] one\n- [ ] ^two\n- [ ] three\n',
     },
     {
+      name: 'Task List adds the first boxes only to bullets with selected words',
+      page: '* one\n* start ^two\n* three^ end\n* four',
+      keys: '{Mod-Shift-9}',
+      becomes: '* one\n* [ ] start ^two\n* [ ] three^ end\n* four\n',
+    },
+    {
+      name: 'Task List adds a box to one selected bullet without words',
+      page: '- one\n- ^\n- ^three',
+      keys: '{Mod-Shift-9}',
+      becomes: '- one\n- [ ] ^\n- ^three\n',
+    },
+    {
+      name: 'Task List keeps the numbers and skips a line the selection only touches',
+      page: '5) one\n6) ^two\n7) ^three',
+      keys: '{Mod-Shift-9}',
+      becomes: '5) one\n6) [ ] ^two\n7) ^three\n',
+    },
+    {
+      name: 'Task List changes only the selected child when the selection ends in the parent list',
+      page: '- [x] one\n  - first\n  - ^last\n- [ ] two^',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [x] one\n  - first\n  - [ ] ^last\n- [ ] two^\n',
+    },
+    {
+      name: 'choosing Task List again takes the selected numbered item out of the list',
+      page: '- one\n- ^two^\n- three',
+      keys: '{Mod-Shift-7}{Mod-Shift-9}{Mod-Shift-9}',
+      becomes: '1. one\n\n^two^\n\n3. three\n',
+    },
+    {
+      name: 'choosing Task List again lifts the child when the selection ends in the parent list',
+      page: '- one\n  - first\n  - ^last\n- two^',
+      keys: '{Mod-Shift-9}{Mod-Shift-9}',
+      becomes: '- one\n  - first\n- [ ] ^last\n- two^\n',
+    },
+    {
+      name: 'Task List adds a box beside a ticked one and leaves the paragraph after the list',
+      page: '- [x] done\n- ^next\n\nfollow up^',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [x] done\n- [ ] ^next\n\nfollow up^\n',
+    },
+    {
       name: 'each line made into a to-do gets a box',
       page: '^one\n\ntwo\n\nthree^',
       keys: '{Mod-Shift-9}',
@@ -628,11 +670,11 @@ describe('a kind of block chosen for several lines', () => {
     expect(editor.state.doc.child(0).textContent).toBe(code);
   });
 
-  test('a selection that runs out of a to-do list is not made into to-dos in part', () => {
-    const page = '- [x] done\n- ^next\n\nfollow up^';
-    const editor = openPage(page);
-    expect(handles(editor, 'Mod-Shift-9')).toBe(false);
-    expect(shown(editor)).toBe(`${page}\n`);
+  test('a numbered list that starts at 5 goes on from 7 after its second item leaves it', () => {
+    const editor = openPage('5) one\n6) ^two^\n7) three');
+    type(editor, '{Mod-Shift-9}{Mod-Shift-9}');
+    expect(shown(editor)).toBe('5) one\n\n^two^\n\n7) three\n');
+    expect(editor.state.doc.lastChild?.attrs.start).toBe(7);
   });
 
   test.each([
@@ -770,7 +812,62 @@ describe('Backspace right after what was typed became something else', () => {
 });
 
 describe('formats and lists from the keyboard', () => {
+  test('Task List leaves a refused selection intact and works on the heading alone', () => {
+    const page = '```\n^code\n```\n\n## Follow up^';
+    const editor = openPage(page);
+    expect(editor.can().toggleTaskList()).toBe(false);
+    expect(editor.commands.toggleTaskList()).toBe(false);
+    expect(shown(editor)).toBe(`${page}\n`);
+
+    editor.commands.setTextSelection(editor.state.selection.to);
+    expect(
+      editor
+        .chain()
+        .command(({ can }) => can().toggleTaskList())
+        .run(),
+    ).toBe(true);
+    expect(shown(editor)).toBe('```\ncode\n```\n\n## Follow up^\n');
+    type(editor, '{Mod-Shift-9}');
+    expect(shown(editor)).toBe('```\ncode\n```\n\n- [ ] Follow up^\n');
+  });
+
   test.each<Edit>([
+    {
+      name: 'Ordered List keeps the heading after a selected bullet',
+      page: '* [x] Stay\n* ^Run\n\n## Set up^',
+      keys: '{Mod-Shift-7}',
+      becomes: '1. [x] Stay\n2. ^Run\n\n## Set up^\n',
+    },
+    {
+      name: 'Bullet List lifts an item with its heading intact',
+      page: '- Plan\n\n  ## ^Route^\n\n  Notes',
+      keys: '{Mod-Shift-8}',
+      becomes: 'Plan\n\n## ^Route^\n\nNotes\n',
+    },
+    {
+      name: 'Task List keeps a heading inside a selected quote',
+      page: '^Plan\n\n> ## Route^',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [ ] ^Plan\n  > ## Route^\n',
+    },
+    {
+      name: 'Bullet List keeps the words and marks of a heading',
+      page: '## ^Pack **boots** [map](https://example.org) #trip^',
+      keys: '{Mod-Shift-8}',
+      becomes: '- ^Pack **boots** [map](https://example.org) #trip^\n',
+    },
+    {
+      name: 'Ordered List numbers headings and text up to the last selected line',
+      page: '## ^Pack\n\nWalk\n\n### Rest\n\n## ^Later',
+      keys: '{Mod-Shift-7}',
+      becomes: '1. ^Pack\n2. Walk\n3. Rest\n\n## ^Later\n',
+    },
+    {
+      name: 'Task List nests existing items under the heading as it does for a paragraph',
+      page: '## ^Pack\n\n- Tent\n- [x] Map^',
+      keys: '{Mod-Shift-9}',
+      becomes: '- [ ] ^Pack\n  - Tent\n  - [x] Map^\n',
+    },
     { name: 'Cmd or Ctrl B', page: '^word^', keys: '{Mod-b}', becomes: '**^word^**\n' },
     { name: 'Cmd or Ctrl I', page: '^word^', keys: '{Mod-i}', becomes: '*^word^*\n' },
     { name: 'Cmd or Ctrl Shift 7', page: 'word^', keys: '{Mod-Shift-7}', becomes: '1. word^\n' },

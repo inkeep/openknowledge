@@ -1,4 +1,5 @@
 import {
+  type Command,
   findParentNode,
   InputRule,
   isNodeSelection,
@@ -13,12 +14,13 @@ import {
   wrapInList as pmWrapInList,
 } from '@tiptap/pm/schema-list';
 import {
-  type EditorState,
+  EditorState,
+  type Command as PmCommand,
   type Selection,
   TextSelection,
   type Transaction,
 } from '@tiptap/pm/state';
-import { findWrapping } from '@tiptap/pm/transform';
+import { findWrapping, Transform } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 
 declare module '@tiptap/core' {
@@ -106,6 +108,7 @@ function toggleToDoList(
   dispatch: ((tr: Transaction) => void) | undefined,
   listType: NodeType,
   itemType: NodeType,
+  isMarked: boolean,
 ): boolean {
   const list = findParentNode((node) => node.type === listType)(state.selection);
 
@@ -122,13 +125,25 @@ function toggleToDoList(
     );
   }
 
-  if (isBulletList(list.node) && hasTaskItems(list.node)) {
+  const isTaskList = isBulletList(list.node) && hasTaskItems(list.node);
+  if (isMarked || isTaskList) {
     const { $from, $to } = state.selection;
-    const selected = $from.blockRange($to, (node) => node === list.node);
+    const end = $from.end(list.depth);
+    const lines = $to.pos > end ? withSelection(state, $from.pos, end) : state;
+    const selected = $from.blockRange(lines.selection.$to, (node) => node === list.node);
     if (!selected) return false;
     const items = list.node.children.slice(selected.startIndex, selected.endIndex);
     if (items.every((item) => item.attrs.checked !== null)) {
-      return pmLiftListItem(itemType)(state, dispatch);
+      const lift = pmLiftListItem(itemType);
+      if (!dispatch || !list.node.attrs.ordered || selected.endIndex === list.node.childCount)
+        return lift(lines, dispatch);
+      const before = state.tr.steps.length;
+      return lift(lines, (tr) => {
+        const next = tr.doc.resolve(tr.mapping.slice(before).map(selected.end));
+        if (next.index() === 0)
+          tr.setNodeAttribute(next.before(), 'start', list.node.attrs.start + selected.endIndex);
+        dispatch(tr);
+      });
     }
     dispatch?.(withCheckboxes(state.tr, items, selected.start));
     return true;
@@ -138,6 +153,40 @@ function toggleToDoList(
   const tr = state.tr.setNodeMarkup(list.pos, undefined, { ...list.node.attrs, ordered: false });
   dispatch(withCheckboxes(tr, list.node.children, list.pos + 1));
   return true;
+}
+
+function toggleLines(kind: 'bullet' | 'ordered' | 'task'): Command {
+  return ({ state, tr, dispatch }) => {
+    const { list, listItem, heading, paragraph } = state.schema.nodes;
+    if (!list || !listItem) return false;
+    const toggle: PmCommand = (current, send) =>
+      kind === 'task'
+        ? toggleToDoList(current, send, list, listItem, !state.selection.empty)
+        : toggleListKind(current, send, list, listItem, kind === 'ordered');
+
+    const lines = withoutTouchedLines(state);
+    const { selection } = lines;
+    const range = selection.$from.blockRange(selection.$to);
+    if (!range || findParentNode((node) => node.type === list)(selection))
+      return toggle(lines, dispatch);
+    const headings = new Transform(tr.doc);
+    tr.doc.nodesBetween(range.start, range.end, (node, pos, parent) => {
+      if (parent !== range.parent) return;
+      if (node.type === heading) headings.setNodeMarkup(pos, paragraph);
+      return false;
+    });
+    if (!headings.docChanged) return toggle(lines, dispatch);
+
+    const prepared = EditorState.create({
+      doc: headings.doc,
+      selection: selection.map(headings.doc, headings.mapping),
+    });
+    if (!dispatch) return toggle(prepared);
+    return toggle(prepared, (result) => {
+      for (const step of [...headings.steps, ...result.steps]) tr.step(step);
+      dispatch(tr.scrollIntoView());
+    });
+  };
 }
 
 function selectsOrIsInListItem(selection: Selection, itemType: NodeType): boolean {
@@ -311,30 +360,9 @@ export const ListNode = Node.create({
 
   addCommands() {
     return {
-      toggleBulletList:
-        () =>
-        ({ state, dispatch }) => {
-          const listType = state.schema.nodes.list;
-          const itemType = state.schema.nodes.listItem;
-          if (!listType || !itemType) return false;
-          return toggleListKind(withoutTouchedLines(state), dispatch, listType, itemType, false);
-        },
-      toggleOrderedList:
-        () =>
-        ({ state, dispatch }) => {
-          const listType = state.schema.nodes.list;
-          const itemType = state.schema.nodes.listItem;
-          if (!listType || !itemType) return false;
-          return toggleListKind(withoutTouchedLines(state), dispatch, listType, itemType, true);
-        },
-      toggleTaskList:
-        () =>
-        ({ state, dispatch }) => {
-          const listType = state.schema.nodes.list;
-          const itemType = state.schema.nodes.listItem;
-          if (!listType || !itemType) return false;
-          return toggleToDoList(withoutTouchedLines(state), dispatch, listType, itemType);
-        },
+      toggleBulletList: () => toggleLines('bullet'),
+      toggleOrderedList: () => toggleLines('ordered'),
+      toggleTaskList: () => toggleLines('task'),
     };
   },
 
