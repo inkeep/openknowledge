@@ -2485,7 +2485,7 @@ body[data-editor-tab-dragging] * {
   transition: visibility 0s 150ms;
 }
 .tiptap-editor:focus-within .ok-table-cell-handle-layer,
-.ok-table-cell-handle-layer:has([aria-haspopup][aria-expanded="true"]) {
+.ok-table-cell-handle-layer:has([data-has-menu]) {
   visibility: visible;
   transition-delay: 0s;
 }

@@ -228,13 +228,19 @@ function CellHandle({
   const ref = useRef<HTMLDivElement>(null);
   const { t } = useLingui();
   const [open, setOpen] = useState(false);
+  const [menuHasLeft, setMenuHasLeft] = useState(true);
+  const openAtPress = useRef(false);
+  const showMenu = (show: boolean) => {
+    if (show) setMenuHasLeft(false);
+    setOpen(show);
+  };
   const drag = useTableDragReorder({
     editor,
     axis,
     anchor,
     onClickGesture: () => {
       selectTableAxis(editor, anchor, axis);
-      setOpen((wasOpen) => !wasOpen);
+      showMenu(!openAtPress.current);
     },
   });
 
@@ -289,19 +295,24 @@ function CellHandle({
       <div
         ref={ref}
         data-testid="table-cell-handle"
+        data-has-menu={menuHasLeft ? undefined : ''}
         className="absolute left-0 top-0 z-10 opacity-0"
       >
         <DropdownMenu
           open={open}
           onOpenChange={(next) => {
-            if (drag.shouldAllowOpen(next)) setOpen(next);
+            if (drag.shouldAllowOpen(next)) showMenu(next);
           }}
+          onOpenChangeComplete={(isOpen) => setMenuHasLeft(!isOpen)}
         >
           <DropdownMenuTrigger
             render={
               <Button
                 variant="secondary"
-                onPointerDown={drag.onPointerDown}
+                onPointerDown={(event) => {
+                  openAtPress.current = open;
+                  drag.onPointerDown(event);
+                }}
                 onKeyDown={(event) => handCopyOrCutToPage(editor, event, () => setOpen(false))}
                 className={cn(
                   'relative cursor-grab touch-none rounded-full bg-foreground/10 p-0 text-foreground/70 before:absolute before:-inset-[6px] before:content-[""] hover:bg-foreground/15 hover:text-foreground dark:bg-foreground/20 dark:text-foreground/90 dark:hover:bg-foreground/25 dark:hover:text-foreground',

@@ -817,6 +817,9 @@ test.each([
 ] as const)(
   'after Escape from %s a letter leaves the marked cells as they are, Copy leaves the page where it was scrolled, and Undo brings back what Cut took out',
   async (name, cells) => {
+    const slowExit = document.head.appendChild(document.createElement('style'));
+    slowExit.textContent = '[role="menu"][data-closed] { animation-duration: 400ms !important; }';
+    onTestFinished(() => slowExit.remove());
     const editor = await mountTasks();
     const clipboard = createEditorClipboard({});
     clipboard.attach(editor.view);
@@ -826,7 +829,7 @@ test.each([
     const menu = page.getByRole('menu', { name });
     const table = tableText(editor);
     await handle.click();
-    await expect.element(menu).toBeVisible();
+    await expect.element(menu).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     await expect.element(menu).not.toBeInTheDocument();
     await expect.element(handle).toHaveFocus();
@@ -856,6 +859,25 @@ test.each([
     expect(tableText(editor).join(' ')).not.toContain('Ada');
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
     expect(tableText(editor)).toEqual(table);
+  },
+);
+
+test.each(['Row options', 'Column options'])(
+  'a second click on %s closes its menu, and the button goes once the keyboard is elsewhere',
+  async (name) => {
+    await mountTasks();
+    await userEvent.click(page.getByText('Ada', { exact: true }));
+    const handle = page.getByRole('button', { name });
+    const menu = page.getByRole('menu', { name });
+    await handle.click();
+    await expect.element(menu).toHaveFocus();
+    await commands.mouse(['down']);
+    await expect.element(menu).not.toBeInTheDocument();
+    await commands.mouse(['up']);
+    await expect.element(menu).not.toBeInTheDocument();
+    await expect.element(handle).toHaveFocus();
+    (handle.element() as HTMLElement).blur();
+    await expect.element(handle).not.toBeInTheDocument();
   },
 );
 
