@@ -1,13 +1,20 @@
 import type { LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
-import { type Editor, Extension, getMarkRange, type Range } from '@tiptap/core';
+import { type Editor, Extension, getMarkRange, getMarksBetween, type Range } from '@tiptap/core';
 import { isHistoryTransaction } from '@tiptap/pm/history';
 import type { Mark, Node as PmNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state';
+import {
+  type EditorState,
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type Transaction,
+} from '@tiptap/pm/state';
 import { RemoveMarkStep, ReplaceStep } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
+import { type AnchoredRange, anchorRange, moveAnchoredRange } from '@/comments/anchored-range';
 import { WHITESPACE } from '../gfm-autolink-plugin';
 import { detectGfmLinkToken } from '../gfm-link-detector';
-import { isOwnUndoRedo } from './autonomous-fragment-edit';
+import { isOwnUndoRedo, isUserIntentOrigin } from './autonomous-fragment-edit';
 
 interface OpenEnd {
   readonly side: 'nodeBefore' | 'nodeAfter';
@@ -19,12 +26,19 @@ interface LinkRun extends Readonly<Range> {
   readonly words: string;
 }
 
+interface SplitAddress extends LinkRun {
+  readonly head: string;
+}
+
+type FollowedSplit = SplitAddress & AnchoredRange;
+
 const BARE_ADDRESS: LinkStyle = 'gfm-autolink';
 const CUT_OFF_A_BARE_ADDRESS = /[*_~]$/;
 const LETTERS = /^[\p{L}\p{M}\p{N}'’]+$/u;
 const LEADING_OUT = /^(?:Arrow|End$)/;
 const SIDES = ['nodeBefore', 'nodeAfter'] as const;
 
+const splitAddresses = new PluginKey<readonly FollowedSplit[]>('splitAddresses');
 const openEndKey = new PluginKey<OpenEnd | null>('linkEnd');
 
 function markIn(marks: readonly Mark[] | null | undefined, name: string): Mark | undefined {
@@ -68,6 +82,101 @@ function isAddress({ link, words }: LinkRun): boolean {
   if (!address) return linkStyle === 'autolink';
   const hasNothingElse = link.eq(link.type.create({ href, linkStyle }));
   return hasNothingElse && address.text === words && address.href === href;
+}
+
+function addressAt(doc: PmNode, start: number): LinkRun | undefined {
+  const pos = doc.resolve(start);
+  if (markIn(pos.nodeAfter?.marks, 'link')) {
+    const run = linksTouching(doc, { from: start, to: start }).find(
+      (candidate) => candidate.from <= start && start < candidate.to,
+    );
+    if (run && isAddress(run) && detectGfmLinkToken(run.words)?.href === run.link.attrs.href)
+      return run;
+    return;
+  }
+  if (!pos.textOffset || pos.parent.type.spec.code || markIn(pos.marks(), 'code')) return;
+  const head = pos.nodeBefore?.text?.split(WHITESPACE).at(-1);
+  const tail = pos.nodeAfter?.text?.split(WHITESPACE, 1)[0];
+  if (!head || !tail || !detectGfmLinkToken(head)) return;
+  const token = detectGfmLinkToken(head + tail);
+  if (!token || token.text.length <= head.length) return;
+  const from = start - head.length;
+  return {
+    from,
+    to: from + token.text.length,
+    words: token.text,
+    link: doc.type.schema.marks.link.create({ href: token.href, linkStyle: BARE_ADDRESS }),
+  };
+}
+
+function splitAddress(tr: Transaction): SplitAddress | undefined {
+  const growth = tr.doc.content.size - tr.before.content.size;
+  const [step] = tr.steps;
+  if (growth <= 0) return;
+  if (
+    step instanceof ReplaceStep &&
+    step.slice.content.firstChild?.isText &&
+    !WHITESPACE.test(step.slice.content.firstChild.textContent)
+  )
+    return;
+  const start =
+    (step instanceof ReplaceStep && step.from) || tr.before.content.findDiffStart(tr.doc.content);
+  if (start === null) return;
+  const run = addressAt(tr.before, start);
+  if (!run) return;
+  const to = run.to + growth;
+  const text = tr.doc.textBetween(run.from, to, ' ', (node) =>
+    node.type.name === 'hardBreak' ? ' ' : '\ufffc',
+  );
+  const parts = text.split(WHITESPACE);
+  if (parts.length < 2 || !parts[0] || !parts.at(-1) || parts.join('') !== run.words) return;
+  return { ...run, to, head: parts[0] };
+}
+
+function standsAt(doc: PmNode, from: number, words: string): boolean {
+  return doc.textBetween(from, Math.min(from + words.length, doc.content.size)) === words;
+}
+
+function trackSplits(
+  tr: Transaction,
+  splits: readonly FollowedSplit[],
+  before: EditorState,
+): readonly FollowedSplit[] {
+  if (!tr.docChanged) return splits;
+  const split: SplitAddress | undefined = tr.getMeta(splitAddresses);
+  const next: FollowedSplit[] = split
+    ? [{ ...split, ...anchorRange(before, split.from, split.from + split.head.length) }]
+    : [];
+  for (const run of splits) {
+    const head = moveAnchoredRange(run, tr, before);
+    if (head && !standsAt(tr.doc, head.from, run.words)) next.push({ ...run, ...head });
+  }
+  return next;
+}
+
+function rejoinAddresses(tr: Transaction, splits: readonly FollowedSplit[]): void {
+  for (const run of splits) {
+    const from = tr.mapping.map(run.from);
+    const to = from + run.words.length;
+    if (!standsAt(tr.doc, from, run.words)) continue;
+    const prefix = detectGfmLinkToken(run.head);
+    const end = from + (prefix?.text.length ?? 0);
+    if (prefix) {
+      const current = linksTouching(tr.doc, { from, to: end }).find(
+        (link) => link.from === from && link.to === end,
+      );
+      if (!current) continue;
+      const { link } = current;
+      if (!link.eq(link.type.create({ href: prefix.href, linkStyle: link.attrs.linkStyle })))
+        continue;
+    }
+    const hasOwnLink = getMarksBetween(end, to, tr.doc).some(
+      ({ mark, ...range }) =>
+        mark.type === run.link.type &&
+        !isAddress({ link: mark, ...range, words: tr.doc.textBetween(range.from, range.to) }),
+    );
+    if (!hasOwnLink) tr.addMark(from, to, run.link);
+  }
 }
 
 function followAddresses(
@@ -151,8 +260,19 @@ export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
   addStorage: () => ({ isTyping: false }),
 
   dispatchTransaction({ transaction, next }) {
-    if (transaction.docChanged && !isHistoryTransaction(transaction)) {
+    const split = splitAddress(transaction);
+    if (split) transaction.setMeta(splitAddresses, split);
+    if (
+      transaction.docChanged &&
+      isUserIntentOrigin(transaction) &&
+      !isHistoryTransaction(transaction)
+    ) {
+      if (split) {
+        const kept = detectGfmLinkToken(split.head)?.text.length ?? 0;
+        transaction.removeMark(split.from + kept, split.to, split.link);
+      }
       settleLinks(this.editor, transaction, this.storage.isTyping);
+      rejoinAddresses(transaction, splitAddresses.getState(this.editor.state) ?? []);
     }
     next(transaction);
   },
@@ -160,6 +280,10 @@ export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
   addProseMirrorPlugins() {
     const { storage } = this;
     return [
+      new Plugin<readonly FollowedSplit[]>({
+        key: splitAddresses,
+        state: { init: () => [], apply: trackSplits },
+      }),
       new Plugin<OpenEnd | null>({
         key: openEndKey,
         state: {

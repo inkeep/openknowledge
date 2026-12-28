@@ -253,6 +253,16 @@ test.each<[string, string, () => unknown, string]>([
     '<https://other.org/docs>',
   ],
   [
+    'split by a space in such an address lead to the whole again without it',
+    '',
+    async () => {
+      await userEvent.keyboard('https://example.com/docs ');
+      await userEvent.keyboard('{ArrowLeft}'.repeat('docs '.length));
+      await userEvent.keyboard(' {Backspace}');
+    },
+    '[https://example.com/docs](https://example.com/docs)',
+  ],
+  [
     'typed over such an address stay a link',
     '',
     async () => {

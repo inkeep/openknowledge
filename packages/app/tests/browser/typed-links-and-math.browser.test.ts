@@ -27,6 +27,7 @@ import { EditorContent } from '../../src/editor/EditorContent';
 import {
   insertLocal,
   joinQuickChangesIntoOneUndoStep,
+  readUndoManager,
   textPosition,
 } from '../../src/editor/editor-rig.test-helper';
 import { headingAnchorTargets } from '../../src/editor/extensions/heading-anchors';
@@ -1907,6 +1908,211 @@ describe('the end of a link is closed', () => {
     change(editor);
 
     expect(shown(editor)).toEqual([address('https://example.com/'), end]);
+  });
+
+  test('removing a space inside a bare address restores the whole link', async () => {
+    const url = 'https://docs.example.org/releases/spring';
+    const { editor } = openPage(`See ${url}.`);
+    editor.commands.setTextSelection(textPosition(editor, '.org'));
+
+    await press(' ');
+    expect(shown(editor)).toEqual([
+      'See ',
+      address('https://docs.example'),
+      ' .org/releases/spring.',
+    ]);
+    await press('{Backspace}');
+
+    expect({ page: shown(editor), file: saved(editor) }).toEqual({
+      page: ['See ', address(url), '.'],
+      file: `See ${url}.\n`,
+    });
+  });
+
+  test.each([
+    ['a line break', '{Enter}', 'start', '{Backspace}'],
+    ['two spaces', '  ', '  start', '{ArrowLeft}{ArrowLeft}{Delete}{Delete}'],
+  ])('removing %s from a path restores one link', async (_what, split, rest, join) => {
+    const url = 'https://example.com/help/start';
+    const { editor } = openPage(url);
+    editor.commands.setTextSelection(textPosition(editor, 'start'));
+
+    await press(split);
+    expect(shown(editor)).toEqual([address('https://example.com/help/'), rest]);
+    await press(join);
+
+    expect({ page: shown(editor), file: saved(editor) }).toEqual({
+      page: [address(url)],
+      file: `${url}\n`,
+    });
+  });
+
+  test('a split email address becomes a link again when the space goes', async () => {
+    const { editor } = openPage('help@example.org');
+    editor.commands.setTextSelection(textPosition(editor, '.org'));
+
+    await press(' ');
+    expect(shown(editor)).toEqual(['help@example .org']);
+    await press('{Backspace}');
+
+    expect({ page: shown(editor), file: saved(editor) }).toEqual({
+      page: [
+        { text: 'help@example.org', href: 'mailto:help@example.org', linkStyle: 'gfm-autolink' },
+      ],
+      file: 'help@example.org\n',
+    });
+  });
+
+  test('removing a space inside a freshly typed address links the whole address', async () => {
+    const url = 'https://docs.example.org/help';
+    const { editor } = openPage();
+    await type(url);
+    editor.commands.setTextSelection(textPosition(editor, '.org'));
+    await press(' ');
+    expect(shown(editor)).toEqual([address('https://docs.example'), ' .org/help']);
+    await press('{Backspace}');
+    expect({ page: shown(editor), file: saved(editor) }).toEqual({
+      page: [address(url)],
+      file: `${url}\n`,
+    });
+  });
+
+  test.each<[string, (line: Y.XmlText) => void, string, string]>([
+    ['types in front of it', (line) => line.insert(0, 'Today: '), 'Today: ', ''],
+    [
+      'changes words on both sides of it at once',
+      (line) => {
+        line.insert(0, 'Today: ');
+        line.insert(line.length, ' at noon');
+      },
+      'Today: ',
+      ' at noon',
+    ],
+  ])('a split address rejoins after someone else %s', async (_what, edit, before, behind) => {
+    const url = 'https://example.com/help/start';
+    const { editor, page } = openPage(`${url} now`);
+    editor.commands.setTextSelection(textPosition(editor, 'start'));
+    await press(' ');
+    someoneElse(page, edit);
+
+    editor.commands.setTextSelection(textPosition(editor, ' start'));
+    await press('{Delete}');
+
+    expect(saved(editor)).toBe(`${before}${url} now${behind}\n`);
+    expect(shown(editor)).toContainEqual(address(url));
+  });
+
+  test('an address that someone else split rejoins when the space goes', async () => {
+    const url = 'https://example.com/help/start';
+    const { editor, page } = openPage(url);
+    const theirs = openPage();
+    Y.applyUpdate(theirs.page, Y.encodeStateAsUpdate(page));
+    theirs.editor.commands.setTextSelection(textPosition(theirs.editor, 'start'));
+    await press(' ');
+    Y.applyUpdate(page, Y.encodeStateAsUpdate(theirs.page), 'their edit');
+    expect(shown(editor)).toEqual([address('https://example.com/help/'), ' start']);
+
+    editor.view.focus();
+    editor.commands.setTextSelection(textPosition(editor, ' start'));
+    await press('{Delete}');
+
+    expect({ page: shown(editor), file: saved(editor) }).toEqual({
+      page: [address(url)],
+      file: `${url}\n`,
+    });
+  });
+
+  test('an address that Undo split again rejoins when the space goes', async () => {
+    const url = 'https://example.com/help/start';
+    const { editor } = openPage(url);
+    editor.commands.setTextSelection(textPosition(editor, 'start'));
+    await press(' ');
+    readUndoManager(editor)?.stopCapturing();
+    await press('{Backspace}');
+    expect(shown(editor)).toEqual([address(url)]);
+
+    await undo();
+    expect(editor.state.doc.textContent).toBe('https://example.com/help/ start');
+    editor.commands.setTextSelection(textPosition(editor, ' start'));
+    await press('{Delete}');
+
+    expect({ page: shown(editor), file: saved(editor) }).toEqual({
+      page: [address(url)],
+      file: `${url}\n`,
+    });
+  });
+
+  test.each([
+    ['typed again', () => press('t')],
+    ['brought back by Undo', () => undo()],
+  ])('a split address whose last letter was deleted and %s rejoins', async (_how, bringBack) => {
+    const url = 'https://example.com/help/start';
+    const { editor } = openPage(url);
+    editor.commands.setTextSelection(textPosition(editor, 'start'));
+    await press(' ');
+    readUndoManager(editor)?.stopCapturing();
+
+    await press(`${LINE_END}{Backspace}`);
+    expect(editor.state.doc.textContent).toBe('https://example.com/help/ star');
+    await bringBack();
+    expect(editor.state.doc.textContent).toBe('https://example.com/help/ start');
+    editor.commands.setTextSelection(textPosition(editor, ' start'));
+    await press('{Delete}');
+
+    expect({ page: shown(editor), file: saved(editor) }).toEqual({
+      page: [address(url)],
+      file: `${url}\n`,
+    });
+  });
+
+  test.each([
+    ['last', ['ample', 'an/x']],
+    ['first', ['an/x', 'ample']],
+  ])('an address split twice rejoins, the %s space taken out first', async (_which, joins) => {
+    const url = 'https://example.org/plan/x';
+    const { editor } = openPage(url);
+    for (const words of ['an/x', 'ample']) {
+      editor.commands.setTextSelection(textPosition(editor, words));
+      await press(' ');
+    }
+
+    for (const words of joins) {
+      editor.commands.setTextSelection(textPosition(editor, words));
+      await press('{Backspace}');
+    }
+
+    expect(shown(editor)).toEqual([address(url)]);
+  });
+
+  test('a split address rejoins when its second half became a link by itself', async () => {
+    const url = 'https://example.com/?next=https://other.org';
+    const { editor } = openPage(url);
+    editor.commands.setTextSelection(textPosition(editor, 'https://other.org'));
+    await press(` ${LINE_END} `);
+    await expect
+      .poll(() => shown(editor))
+      .toEqual([address('https://example.com/?next='), ' ', address('https://other.org'), ' ']);
+
+    editor.commands.setTextSelection(textPosition(editor, 'https://other.org'));
+    await press('{Backspace}');
+
+    expect(shown(editor)).toEqual([address(url), ' ']);
+  });
+
+  test.each([
+    ['first', 'https://example.com/help/', [link('https://example.com/help/', GUIDE), 'start']],
+    ['second', 'start', [address('https://example.com/help/'), link('start', GUIDE)]],
+  ])('a link given to the %s half of a split address stays', async (_which, half, shows) => {
+    const { editor } = openPage('https://example.com/help/start');
+    editor.commands.setTextSelection(textPosition(editor, 'start'));
+    await press(' ');
+    select(editor, half);
+    editor.commands.setLink({ href: GUIDE });
+
+    editor.commands.setTextSelection(textPosition(editor, 'start'));
+    await press('{Backspace}');
+
+    expect(shown(editor)).toEqual(shows);
   });
 
   test('a word that comes to stand right behind a bare address stays out of it', async () => {
