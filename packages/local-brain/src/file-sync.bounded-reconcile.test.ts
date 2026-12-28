@@ -906,7 +906,7 @@ test('a save that misses the one-minute limit does not wait another minute', asy
   expect(await readFile(path, 'utf8')).toBe(base.replace('First.', 'First, save 7.'));
   busy.paths.delete(path);
   await writeOutside('First, final.');
-  rig.advance(1_000);
+  rig.files.nudge();
   await rig.settle();
   const joined = base.replace('First.', 'First, final.').replace('Last.', 'Last, typed.');
   expect(await rig.head(name)).toMatchObject({ ok: true, content: joined });
@@ -1097,6 +1097,30 @@ test('renaming a page in the app moves a file written a moment ago before the re
     expect(await readFile(join(rig.folder, renamed), 'utf8')).toBe(text);
     name = renamed;
   }
+});
+
+test('a rename whose timer ends a millisecond early is reported done only once its file has moved', async () => {
+  const rig = await openRig({ dateAt: async () => Date.now(), controlSleep: true });
+  const name = storedDocumentPath('note.md');
+  const renamed = storedDocumentPath('renamed.md');
+  const text = '# Written outside\n';
+  await writeFile(join(rig.folder, name), text);
+  rig.files.nudge();
+  await rig.settle();
+  expect(
+    await rig.storage.docRegistry.rename({ scope: 'doc', from: name, to: renamed, attribution }),
+  ).toMatchObject({ ok: true });
+  const projected = rig.files.project();
+  await rig.settle();
+  rig.advance(1_999);
+  vi.advanceTimersByTime(1);
+  await rig.settle();
+  const finished = await Promise.race([projected.then(() => true), rig.settle().then(() => false)]);
+  rig.advance(1);
+  await projected;
+  expect(finished).toBe(false);
+  expect(await exists(join(rig.folder, name))).toBe(false);
+  expect(await readFile(join(rig.folder, renamed), 'utf8')).toBe(text);
 });
 
 test('a rename cancelled during a write waits again when the same name is requested', async () => {

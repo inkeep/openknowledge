@@ -1344,9 +1344,12 @@ export class LocalFileSync {
 
   async #sleepUntilStopped(delayMs: number): Promise<void> {
     const { signal } = this.#waits;
+    const until = this.#clock.now() + delayMs;
     await sleep(Math.max(0, delayMs), undefined, { signal }).catch((error: unknown) => {
       throw signal.aborted ? new LocalFileSyncClosedError() : error;
     });
+    const left = until - this.#clock.now();
+    if (left > 0 && left < delayMs) await this.#sleepUntilStopped(left);
   }
 
   reconcileUnlessRefused<Refusal>(

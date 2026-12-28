@@ -23,6 +23,7 @@ import {
   chooseFromRowMenu,
   focusedEditorPage,
   held,
+  inTree,
   inTurn,
   lost,
   menuItem,
@@ -155,6 +156,7 @@ test('cut and paste moves a file to the focused folder, and Escape cancels a cut
   expect(paths()).not.toContain('other.md');
   expect(sentPaths('rename')).toEqual(['notes/other.md']);
 
+  await inTree('[data-item-path="notes/other.md"]');
   await row('source.md').click();
   await userEvent.keyboard(cut);
   renameFromElsewhere('source.md', 'renamed.md');
