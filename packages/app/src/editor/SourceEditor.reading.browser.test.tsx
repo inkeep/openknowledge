@@ -1,8 +1,10 @@
 import { syntaxTreeAvailable } from '@codemirror/language';
 import { Direction, type EditorView } from '@codemirror/view';
+import { act } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { expect, onTestFinished, test } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { withEmptyFileList } from '../../tests/browser/editor-files.test-helper';
@@ -328,4 +330,23 @@ test('every # of a heading is drawn as its own character', async () => {
 
   expect(joined === apart, 'the font joins a run of # unless it is told not to').toBe(false);
   expect(asShown === apart, 'the editor tells the font not to').toBe(true);
+});
+
+test('Markdown Find uses the active language for controls and announcements', async () => {
+  const { view } = openMarkdown('Les jardins\n\nLes jardins de la ville.');
+  onTestFinished(() => act(() => dynamicActivate('en')));
+  await act(() => dynamicActivate('fr'));
+  view.focus();
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  await userEvent.keyboard('jardins');
+
+  const find = page.getByRole('textbox', { name: 'Rechercher' });
+  expect(find.element()).toHaveFocus();
+  const announcedOnClick = (name: string) => {
+    act(() => (page.getByRole('button', { name }).element() as HTMLElement).click());
+    return view.dom.querySelector('.cm-announced')?.textContent;
+  };
+  expect(announcedOnClick('Suivante')).toMatch(/Occurrence actuelle.*ligne 1/);
+  await page.getByRole('textbox', { name: 'Remplacer' }).fill('parcs');
+  expect(announcedOnClick('Tout remplacer')).toMatch(/Occurrences remplacées.*2/);
 });

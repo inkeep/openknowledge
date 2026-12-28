@@ -243,9 +243,6 @@ msgstr "{0} 플러그인"
 msgid "{0} plugin · {1}"
 msgstr "{0} 플러그인 · {1}"
 
-msgid "{0} Properties"
-msgstr "{0} 속성"
-
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0}은(는) 터미널에서 실행되므로 첨부를 받을 수 없습니다. 대신 앱 내 에이전트를 선택하세요."
 
@@ -2340,6 +2337,9 @@ msgstr "스킬 폴더 정보"
 msgid "Above"
 msgstr "위"
 
+msgid "Abstract"
+msgstr "요약"
+
 msgid "Accept"
 msgstr "수락"
 
@@ -2369,6 +2369,9 @@ msgstr "이 페이지의 접근 권한이 변경되었습니다. 다시 시도�
 
 msgid "Access was refused. Check your sign-in and brain permissions."
 msgstr "접근이 거부되었습니다. 로그인 상태와 브레인 권한을 확인하세요."
+
+msgid "Accordion"
+msgstr "아코디언"
 
 msgid "Account menu for {displayName}"
 msgstr "{displayName}의 계정 메뉴"
@@ -2768,6 +2771,15 @@ msgstr "AI 도구는 시작할 때 이 파일들을 읽으며, 이 파일들로 
 msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
 msgstr "업데이트 중에 열려 있던 AI 도구의 연결이 끊어졌을 수 있습니다. Claude Code에서 {command}를 입력하고 OpenKnowledge를 선택한 다음 Reconnect를 선택하세요. 다른 AI 도구는 다시 시작하세요."
 
+msgid "Alias"
+msgstr "별칭"
+
+msgid "Align"
+msgstr "정렬"
+
+msgid "Align block"
+msgstr "정렬 블록"
+
 msgid "Align center"
 msgstr "가운데 정렬"
 
@@ -2783,6 +2795,10 @@ msgstr "정렬"
 msgctxt "chat history filter"
 msgid "All"
 msgstr "전체"
+
+msgctxt "find in text"
+msgid "All"
+msgstr "모두"
 
 msgid "All conflicts resolved. Apply changes to save."
 msgstr "모든 충돌이 해결되었습니다. 변경 사항을 적용하여 저장하세요."
@@ -2886,6 +2902,9 @@ msgstr "<0>{commandName}</0> 명령과 스킬로도 연결되어 있습니다. �
 msgid "Also found on this computer"
 msgstr "이 컴퓨터에서도 찾음"
 
+msgid "Alt"
+msgstr "대체 텍스트"
+
 msgid "Always open files and folders from {host}"
 msgstr "{host}의 파일과 폴더를 항상 열기"
 
@@ -2931,6 +2950,9 @@ msgstr "사용하지 않는 클라우드 브레인도 주소를 계속 차지하
 msgid "An update was installed."
 msgstr "업데이트가 설치되었습니다."
 
+msgid "Anchor"
+msgstr "앵커"
+
 msgid "Anchor in this page"
 msgstr "이 페이지의 앵커"
 
@@ -2939,6 +2961,9 @@ msgstr "{notListed, plural, other {그 외 파일 #개}}"
 
 msgid "Annual billing isn't available right now."
 msgstr "지금은 연간 결제를 사용할 수 없습니다."
+
+msgid "anonymous"
+msgstr "익명"
 
 msgid "Another account started uploading this file, so it continues only when that account signs in on this device"
 msgstr "다른 계정이 이 파일의 업로드를 시작했으므로 해당 계정이 이 기기에서 로그인해야만 업로드가 계속됩니다"
@@ -3228,6 +3253,9 @@ msgstr "에셋"
 msgid "Assigned theme unavailable, showing {shownName}"
 msgstr "지정된 테마를 사용할 수 없어 {shownName}을(를) 표시합니다"
 
+msgid "async"
+msgstr "비동기"
+
 msgid "Attach a file people can download. You can also drag a file in."
 msgstr "다른 사람이 다운로드할 수 있는 파일을 첨부합니다. 파일을 끌어다 놓아도 됩니다."
 
@@ -3264,6 +3292,12 @@ msgstr "첨부 파일을 준비하지 못했습니다. 작성한 텍스트는 �
 msgid "Attachments must total under 3 MB."
 msgstr "첨부 파일 총 용량은 3MB 미만이어야 합니다."
 
+msgid "Audio"
+msgstr "오디오"
+
+msgid "auto"
+msgstr "자동"
+
 msgid "Auto-approved"
 msgstr "자동 승인됨"
 
@@ -3299,6 +3333,9 @@ msgstr "이 기기의 설정 파일을 읽을 수 있을 때까지 자동 업데
 
 msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
 msgstr "자동 업데이트가 꺼져 있어 OpenKnowledge가 이 버전을 다운로드하지 않습니다. 앱의 다운로드 페이지에서 다운로드하거나 설정 > 정보 및 업데이트에서 ‘업데이트를 자동으로 다운로드하고 설치’를 켜세요."
+
+msgid "Autoplay"
+msgstr "자동 재생"
 
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "이 컴퓨터의 모든 브레인에서 사용할 수 있습니다. git으로 공유되지 않습니다."
@@ -3532,6 +3569,9 @@ msgstr "브라우저"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "브라우저 저장소를 사용할 수 없습니다. 이 사이트에서 데이터를 저장하도록 허용하거나 저장 공간을 확보한 후 다시 시도하세요."
 
+msgid "Bug"
+msgstr "버그"
+
 msgid "Bug report {0}"
 msgstr "버그 보고서 {0}"
 
@@ -3576,6 +3616,9 @@ msgstr "OpenKnowledge 제공"
 
 msgid "By tag"
 msgstr "태그순"
+
+msgid "Callout"
+msgstr "콜아웃"
 
 msgid "Callouts draw attention to key information."
 msgstr "콜아웃은 중요한 정보에 주의를 집중시킵니다."
@@ -3708,6 +3751,12 @@ msgstr "유산소 운동."
 
 msgid "Cause: {cause}"
 msgstr "원인: {cause}"
+
+msgid "Caution"
+msgstr "주의"
+
+msgid "center"
+msgstr "가운데"
 
 msgid "Center or align a block of content."
 msgstr "콘텐츠 블록을 가운데 또는 원하는 방향으로 정렬합니다."
@@ -4306,8 +4355,14 @@ msgstr "그래프 접기"
 msgid "Collapse notifications"
 msgstr "알림 접기"
 
+msgid "Collapsible"
+msgstr "접기 허용"
+
 msgid "Collapsible section with a clickable summary."
 msgstr "클릭할 수 있는 요약이 있는 접을 수 있는 섹션입니다."
+
+msgid "Color"
+msgstr "색상"
 
 msgid "Color theme"
 msgstr "색상 테마"
@@ -4616,6 +4671,9 @@ msgstr "연간으로 계속"
 
 msgid "Continuing with {name}…"
 msgstr "{name}(으)로 계속하는 중…"
+
+msgid "Controls"
+msgstr "재생 컨트롤"
 
 msgid "Convert selection to footnote"
 msgstr "선택 영역을 각주로 변환"
@@ -5964,11 +6022,17 @@ msgstr "만드는 중…"
 msgid "Credentials stay on your computer. If this file holds none, rename it and add it again."
 msgstr "자격 증명은 이 컴퓨터에 그대로 남습니다. 이 파일에 자격 증명이 없다면 이름을 바꾼 뒤 다시 추가하세요."
 
+msgid "Cross-origin"
+msgstr "교차 출처"
+
 msgid "Current"
 msgstr "현재"
 
 msgid "Current file"
 msgstr "현재 파일"
+
+msgid "Current match"
+msgstr "현재 일치 항목"
 
 msgid "Current page"
 msgstr "현재 페이지"
@@ -5999,6 +6063,9 @@ msgstr "{limit}(으)로 잘렸습니다."
 
 msgid "Cut to fit."
 msgstr "크기에 맞게 잘렸습니다."
+
+msgid "Danger"
+msgstr "위험"
 
 msgid "Danger zone"
 msgstr "위험 구역"
@@ -6033,6 +6100,9 @@ msgstr "{workspace} 초대를 거절할까요?"
 msgid "Declined"
 msgstr "거절함"
 
+msgid "Decoding"
+msgstr "디코딩"
+
 msgid "Default"
 msgstr "기본값"
 
@@ -6041,6 +6111,9 @@ msgstr "기본값(파일 이름을 딴 폴더)"
 
 msgid "Default (Show)"
 msgstr "기본값(표시)"
+
+msgid "Default Open"
+msgstr "기본으로 펼치기"
 
 msgid "Delete"
 msgstr "삭제"
@@ -6620,6 +6693,9 @@ msgstr "이유마다 따로 해결해야 합니다. 하나를 해결해도 다�
 msgid "Each repository syncs from the branch it has checked out. If you switch branches later, folder sync pauses until you switch the brain too."
 msgstr "각 저장소는 체크아웃된 브랜치에서 동기화합니다. 나중에 브랜치를 바꾸면 브레인도 전환할 때까지 폴더 동기화가 일시 중지됩니다."
 
+msgid "eager"
+msgstr "즉시"
+
 msgid "Earlier"
 msgstr "이전"
 
@@ -6809,6 +6885,9 @@ msgstr "email@company.com, email2@company.com"
 
 msgid "Emailed"
 msgstr "이메일로 보냄"
+
+msgid "Embed"
+msgstr "임베드"
 
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "이 브레인의 Excalidraw 보드 라이브 스냅샷을 삽입합니다."
@@ -7080,6 +7159,9 @@ msgstr "이 창에 보관된 모든 내용이 다시 브레인에 있습니다."
 msgid "Everything kept on this device is in the brain again."
 msgstr "이 기기에 보관된 모든 내용이 다시 브레인에 있습니다."
 
+msgid "Example"
+msgstr "예시"
+
 msgid "Example: a file added to <0>{exampleDoc}</0> is saved as <1>{exampleFile}</1>"
 msgstr "예: <0>{exampleDoc}</0>에 추가한 파일은 <1>{exampleFile}</1>에 저장됩니다"
 
@@ -7278,11 +7360,17 @@ msgstr "순서 변경 실패"
 msgid "Failed to update property"
 msgstr "속성 업데이트 실패"
 
+msgid "Failure"
+msgstr "실패"
+
 msgid "Fast"
 msgstr "빠름"
 
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "현재 피드백을 사용할 수 없습니다. 나중에 다시 시도하세요."
+
+msgid "Fetch priority"
+msgstr "다운로드 우선순위"
 
 msgid "Fetches a web page"
 msgstr "웹 페이지를 가져옵니다"
@@ -7756,6 +7844,9 @@ msgstr "JSON 서식 지정"
 msgid "Formatting looked wrong"
 msgstr "서식이 잘못 표시됨"
 
+msgid "Formula"
+msgstr "수식"
+
 msgid "Forward"
 msgstr "앞으로"
 
@@ -8077,6 +8168,9 @@ msgstr "제목"
 msgid "Heads up"
 msgstr "알림"
 
+msgid "Height"
+msgstr "높이"
+
 msgid "Held"
 msgstr "보류됨"
 
@@ -8183,6 +8277,9 @@ msgstr "터미널 가리기"
 msgid "Hide thumbnails"
 msgstr "썸네일 숨기기"
 
+msgid "high"
+msgstr "높음"
+
 msgid "Highlight"
 msgstr "강조 표시"
 
@@ -8267,8 +8364,14 @@ msgstr "{name} 열어 보고 싶다. 손이 있다면."
 msgid "I'm switching to another tool"
 msgstr "다른 도구로 전환하려고 합니다"
 
+msgid "Icon"
+msgstr "아이콘"
+
 msgid "Icon picker"
 msgstr "아이콘 선택기"
+
+msgid "Id"
+msgstr "ID"
 
 #. js-lingui-explicit-id
 msgid "troubleshooting.lm-studio.config-path-mismatch"
@@ -8345,6 +8448,9 @@ msgstr "이미지를 찾을 수 없음: {errorLabel}"
 msgid "Image preview"
 msgstr "이미지 미리보기"
 
+msgid "Image sources"
+msgstr "이미지 소스"
+
 msgid "Images from anywhere · non-image files must be in the workspace"
 msgstr "어디서든 가져온 이미지 · 이미지 외 파일, 워크스페이스 필요"
 
@@ -8362,6 +8468,9 @@ msgstr "다시 가져오기"
 
 msgid "Import failed: {0}"
 msgstr "가져오기 실패: {0}"
+
+msgid "Important"
+msgstr "중요"
 
 msgid "Imported {importedLabel}"
 msgstr "{importedLabel}을 가져왔습니다"
@@ -8446,6 +8555,9 @@ msgstr "현재 목록 항목의 들여쓰기 또는 내어쓰기를 조정합니
 
 msgid "Indented blockquote for citations."
 msgstr "인용을 위한 들여쓰기 블록 인용입니다."
+
+msgid "Info"
+msgstr "정보"
 
 msgid "Inherited — set a value here to replace it."
 msgstr "상속됨, 여기에 값을 설정하여 재정의합니다."
@@ -8908,6 +9020,9 @@ msgstr "이 브라우저에서만 검색 필드로 이동합니다"
 msgid "Jump to the search field, on this device"
 msgstr "이 기기에서 검색 필드로 이동합니다"
 
+msgid "justify"
+msgstr "양쪽 맞춤"
+
 msgid "Keep {plan}"
 msgstr "{plan} 유지"
 
@@ -9066,6 +9181,9 @@ msgstr "터미널 종료"
 msgid "Known secrets are scrubbed, but other sensitive information may remain."
 msgstr "알려진 비밀 정보는 제거되지만 다른 민감 정보가 남아 있을 수 있습니다."
 
+msgid "Label"
+msgstr "레이블"
+
 msgid "Label <0>(optional display text)</0>"
 msgstr "레이블 <0>(선택적 표시 텍스트)</0>"
 
@@ -9137,6 +9255,9 @@ msgstr "레이아웃"
 
 msgid "Layout options"
 msgstr "레이아웃 옵션"
+
+msgid "lazy"
+msgstr "지연"
 
 #. Button on each setup row that opens a short explanation of what that row does, and for some rows the files it writes to
 msgid "Learn more"
@@ -9214,6 +9335,9 @@ msgstr "워크스페이스 나가기"
 
 msgid "Leaving"
 msgstr "나가는 중"
+
+msgid "left"
+msgstr "왼쪽"
 
 msgid "Legacy skill folders"
 msgstr "레거시 스킬 폴더"
@@ -9319,6 +9443,10 @@ msgstr "더 불러오기"
 
 msgid "Loading"
 msgstr "로드 중"
+
+msgctxt "image property"
+msgid "Loading"
+msgstr "로드 방식"
 
 msgid "Loading {fileName}"
 msgstr "{fileName} 불러오는 중"
@@ -9461,6 +9589,9 @@ msgstr "데스크톱 앱이 아직 설치되지 않은 것 같습니다."
 msgid "Loom video player"
 msgstr "Loom 동영상 플레이어"
 
+msgid "Loop"
+msgstr "반복 재생"
+
 msgid "Lose access"
 msgstr "접근 권한 잃음"
 
@@ -9475,6 +9606,9 @@ msgstr "브레인 접근 권한을 잃게 됩니다."
 
 msgid "Lost connection to {name}."
 msgstr "{name} 연결이 끊겼습니다."
+
+msgid "low"
+msgstr "낮음"
 
 msgid "Lowercase first"
 msgstr "소문자 먼저"
@@ -9596,6 +9730,9 @@ msgstr "대소문자 구분"
 msgid "Matching settings"
 msgstr "일치하는 설정"
 
+msgid "Math"
+msgstr "수학"
+
 msgid "Math written in LaTeX, inside a line of text."
 msgstr "텍스트 줄 안에 LaTeX로 작성하는 수식입니다."
 
@@ -9677,6 +9814,9 @@ msgstr "메시지가 너무 큽니다. 초안은 유지되었습니다. 일부 �
 msgid "Messages since {since} won't be kept after OpenKnowledge restarts, even if you fix this."
 msgstr "{since} 이후의 메시지는 문제를 해결하더라도 OpenKnowledge를 다시 시작하면 보존되지 않습니다."
 
+msgid "metadata"
+msgstr "메타데이터"
+
 msgid "metadata must map text keys to text values"
 msgstr "metadata는 텍스트 키를 텍스트 값에 연결해야 합니다"
 
@@ -9686,6 +9826,9 @@ msgstr "프로젝트 마이그레이션"
 msgid "Minimize"
 msgstr "최소화"
 
+msgid "Mirror"
+msgstr "미러"
+
 msgid "Mirror loading <0>{mirrorRef}</0>"
 msgstr "미러 로드 중 <0>{mirrorRef}</0>"
 
@@ -9694,6 +9837,9 @@ msgstr "<0>{src}</0>의 미러"
 
 msgid "Mirror of <0>api-spec.md</0>"
 msgstr "<0>api-spec.md</0>의 미러"
+
+msgid "Mirror Source"
+msgstr "미러 소스"
 
 msgid "Mirror source <0>{label}</0>"
 msgstr "미러 소스 <0>{label}</0>"
@@ -10082,6 +10228,9 @@ msgstr "고민 중…"
 msgid "Musing…"
 msgstr "생각 중…"
 
+msgid "Muted"
+msgstr "음소거"
+
 msgid "Muted section heading."
 msgstr "흐린 색 섹션 제목입니다."
 
@@ -10307,6 +10456,10 @@ msgstr "새 업로드가 거부됩니다. {used} 업로드됨(삭제된 에셋�
 
 msgid "New window"
 msgstr "새 창"
+
+msgctxt "find in text"
+msgid "Next"
+msgstr "다음"
 
 msgid "Next bill"
 msgstr "다음 청구서"
@@ -10751,6 +10904,9 @@ msgstr "아무도 {0} 또는 해당 브레인을 열 수 없습니다. 구독은
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "아무도 {0} 또는 해당 브레인을 열 수 없습니다. 이 작업은 되돌릴 수 없습니다."
 
+msgid "none"
+msgstr "없음"
+
 msgid "None"
 msgstr "없음"
 
@@ -10956,6 +11112,9 @@ msgstr "이전에는 없었습니다."
 msgid "Not written yet"
 msgstr "아직 작성되지 않음"
 
+msgid "Note"
+msgstr "참고"
+
 msgid "Notes from your last {MAX_BUNDLED_LEDGER_REPORTS} bug reports on this computer. You can see them in Bug report history."
 msgstr "이 컴퓨터에 있는 최근 버그 신고 {MAX_BUNDLED_LEDGER_REPORTS}건의 메모입니다. 버그 신고 기록에서 확인할 수 있습니다."
 
@@ -11117,6 +11276,9 @@ msgstr "Claude Team 또는 Enterprise 요금제에서는 소유자가 먼저 추
 
 msgid "On hold since this brain moved to the cloud. This file doesn't sync until you resolve it."
 msgstr "이 브레인이 클라우드로 옮겨진 뒤로 보류 중입니다. 해결하기 전까지는 이 파일이 동기화되지 않습니다."
+
+msgid "on line"
+msgstr "줄 번호"
 
 msgid "On this computer"
 msgstr "이 컴퓨터에 있음"
@@ -12388,6 +12550,9 @@ msgstr "요금제 한도"
 msgid "Plans"
 msgstr "요금제"
 
+msgid "Play inline"
+msgstr "페이지에서 재생"
+
 msgid "Please change the URL of the workspace {workspaceName} from {url} to: "
 msgstr "{workspaceName} 워크스페이스의 URL을 {url}에서 다음으로 변경해 주세요: "
 
@@ -12418,11 +12583,17 @@ msgstr "손실되었을 수 있는 편집 내용"
 msgid "Post again"
 msgstr "다시 게시"
 
+msgid "Poster"
+msgstr "미리보기 이미지"
+
 msgid "Posting paused; access or connection needs attention."
 msgstr "게시가 일시 중지되었습니다. 접근 권한이나 연결을 확인하세요."
 
 msgid "PowerShell"
 msgstr "PowerShell"
+
+msgid "Preload"
+msgstr "미리 로드"
 
 msgid "Preparing"
 msgstr "준비 중"
@@ -12493,6 +12664,10 @@ msgstr "미리보기를 사용할 수 없습니다."
 
 msgid "Preview unavailable. Source editing still works."
 msgstr "미리보기를 사용할 수 없습니다. 원문 편집은 계속 사용할 수 있습니다."
+
+msgctxt "find in text"
+msgid "Previous"
+msgstr "이전"
 
 msgid "Previous cloud brain address: <0>{brainUrl}</0>"
 msgstr "이전 클라우드 브레인 주소: <0>{brainUrl}</0>"
@@ -12622,6 +12797,9 @@ msgstr "이 에이전트의 컴퓨터 전체 스킬 폴더에 OpenKnowledge 스�
 
 msgid "Puzzling…"
 msgstr "퍼즐 해결 중…"
+
+msgid "Question"
+msgstr "질문"
 
 msgid "Queue message"
 msgstr "메시지 대기열 추가"
@@ -12899,11 +13077,17 @@ msgstr "참조"
 msgid "Reference <0>{0}</0>"
 msgstr "참조 <0>{0}</0>"
 
+msgid "Referrer policy"
+msgstr "리퍼러 정책"
+
 msgid "Reflecting…"
 msgstr "검토 중…"
 
 msgid "Refresh list"
 msgstr "목록 새로고침"
+
+msgid "Regex"
+msgstr "정규식"
 
 #. Learn more summary for the first-launch MCP row; harnesses are agent tools such as Claude Code or Codex
 msgid "Registers the OpenKnowledge MCP in the agent apps and harnesses found on your computer."
@@ -13318,6 +13502,10 @@ msgstr "“{name}” 대신 파일 또는 폴더 이름을 입력하세요."
 msgid "Replace {keyName}"
 msgstr "{keyName} 바꾸기"
 
+msgctxt "find in text"
+msgid "Replace all"
+msgstr "모두 바꾸기"
+
 msgid "Replace all matches"
 msgstr "일치 항목 모두 바꾸기"
 
@@ -13332,6 +13520,12 @@ msgstr "필드에서 현재 일치 항목 바꾸기"
 
 msgid "Replace the active match from the replace field."
 msgstr "바꾸기 필드에서 활성 일치 항목을 바꿉니다."
+
+msgid "Replaced match on line $"
+msgstr "$번째 줄의 일치 항목을 바꿨습니다"
+
+msgid "Replacements: $"
+msgstr "바꾼 항목 수: $"
 
 msgid "Replaces the existing {server} entry in this file. Other servers in the file are left alone."
 msgstr "이 파일의 기존 {server} 항목을 대체합니다. 파일의 다른 서버는 그대로 유지됩니다."
@@ -13632,6 +13826,9 @@ msgstr "클라우드로 옮겨질 항목 검토"
 
 msgid "Review your report"
 msgstr "보고서 검토"
+
+msgid "right"
+msgstr "오른쪽"
 
 msgid "Role"
 msgstr "역할"
@@ -14632,6 +14829,9 @@ msgstr "크기"
 msgid "Size not available"
 msgstr "크기를 알 수 없음"
 
+msgid "Sizes"
+msgstr "크기"
+
 msgid "Sizes include each file's history."
 msgstr "크기에는 각 파일의 기록이 포함됩니다."
 
@@ -15011,6 +15211,9 @@ msgstr "목록 항목 분할"
 msgid "Spread the word"
 msgstr "널리 알려 주세요"
 
+msgid "Src"
+msgstr "소스"
+
 msgid "Stage the selected passage in the agents panel, ready to extend and send."
 msgstr "선택한 구절을 에이전트 패널에 올려 이어서 작성하고 전송할 수 있게 합니다."
 
@@ -15282,6 +15485,9 @@ msgstr "구독"
 msgid "Subscriptions aren't available right now."
 msgstr "지금은 구독을 사용할 수 없습니다."
 
+msgid "Success"
+msgstr "성공"
+
 msgid "Suggestion menu navigation"
 msgstr "제안 메뉴 탐색"
 
@@ -15335,6 +15541,9 @@ msgstr "심볼릭 링크"
 
 msgid "Symlink to {targetPath}"
 msgstr "심볼릭 링크: {targetPath}"
+
+msgid "sync"
+msgstr "동기"
 
 msgid "Sync <0/> instead"
 msgstr "대신 <0/> 동기화"
@@ -15450,6 +15659,9 @@ msgstr "시스템"
 msgid "System tray only"
 msgstr "시스템 트레이만"
 
+msgid "Tab"
+msgstr "탭"
+
 msgid "Tab label"
 msgstr "탭 레이블"
 
@@ -15458,6 +15670,10 @@ msgstr "표"
 
 msgid "Tabs"
 msgstr "탭"
+
+msgctxt "block that holds several tabs"
+msgid "Tabs"
+msgstr "탭 그룹"
 
 msgid "Tabs: {id}"
 msgstr "탭: {id}"
@@ -15497,6 +15713,9 @@ msgstr "연결을 탭하고 OpenKnowledge에 로그인하세요."
 
 msgid "Tap to jump · hold low to duck"
 msgstr "탭하여 점프 · 아래쪽을 길게 눌러 숙이기"
+
+msgid "Target"
+msgstr "대상"
 
 msgid "Task list"
 msgstr "작업 목록"
@@ -17886,6 +18105,9 @@ msgstr "<0>{duration}</0> 동안 생각함"
 msgid "Timeline"
 msgstr "타임라인"
 
+msgid "Tip"
+msgstr "팁"
+
 msgid "Title"
 msgstr "제목"
 
@@ -18259,6 +18481,9 @@ msgstr "두 페이지 (짝수)"
 
 msgid "Two-page (odd)"
 msgstr "두 페이지 (홀수)"
+
+msgid "Type"
+msgstr "유형"
 
 msgid "Type '@' to mention a page"
 msgstr "페이지를 언급하려면 '@' 입력"
@@ -18847,6 +19072,9 @@ msgstr "에이전트와 함께 사용"
 
 msgid "Use your sign-in picture"
 msgstr "로그인 계정의 프로필 사진 사용"
+
+msgid "use-credentials"
+msgstr "인증 정보 사용"
 
 msgid "Used"
 msgstr "사용됨"

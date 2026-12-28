@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/base-button';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
 import { freezableHeaderCellAt } from '@/editor/frozen-header-geometry';
 import { getEditorView } from '@/editor/utils/get-editor-view';
+import { useTimelineDiffView } from '@/lib/timeline-diff-store';
 import { useEditorPaneOnScreen } from '@/lib/use-editor-pane-on-screen';
 import { cn } from '@/lib/utils';
 import { commentAuthorLabel, writtenByViewer } from './comment-author-label';
@@ -274,6 +275,7 @@ function V1CommentMarginRail({
   const [railView, setRailView] = useState<RailView | null>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const editorPaneOnScreen = useEditorPaneOnScreen();
+  const timelineDiff = useTimelineDiffView();
 
   useEffect(() => {
     const view = getEditorView(editor);
@@ -488,7 +490,11 @@ function V1CommentMarginRail({
     };
   }
 
-  const shown = editorPaneOnScreen && railView !== null && railView.geometry.lines.size > 0;
+  const shown =
+    editorPaneOnScreen &&
+    timelineDiff?.documentPath !== documentPath &&
+    railView !== null &&
+    railView.geometry.lines.size > 0;
 
   return (
     <div

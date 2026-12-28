@@ -243,9 +243,6 @@ msgstr "{0} 插件"
 msgid "{0} plugin · {1}"
 msgstr "{0} 插件 · {1}"
 
-msgid "{0} Properties"
-msgstr "{0} 属性"
-
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} 在终端中运行，不接受附件，请改选应用内智能体。"
 
@@ -2340,6 +2337,9 @@ msgstr "关于技能文件夹"
 msgid "Above"
 msgstr "上方"
 
+msgid "Abstract"
+msgstr "摘要"
+
 msgid "Accept"
 msgstr "接受"
 
@@ -2369,6 +2369,9 @@ msgstr "此页面的访问权限已更改。请重试。"
 
 msgid "Access was refused. Check your sign-in and brain permissions."
 msgstr "访问被拒绝。请检查登录状态和大脑权限。"
+
+msgid "Accordion"
+msgstr "折叠面板"
 
 msgid "Account menu for {displayName}"
 msgstr "{displayName} 的账户菜单"
@@ -2768,6 +2771,15 @@ msgstr "AI 工具启动时会读取这些文件，并可用它们在你的电脑
 msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
 msgstr "更新期间打开的 AI 工具可能已断开连接。在 Claude Code 中输入 {command}，选择 OpenKnowledge，然后选择 Reconnect。请重启其他 AI 工具。"
 
+msgid "Alias"
+msgstr "别名"
+
+msgid "Align"
+msgstr "对齐方式"
+
+msgid "Align block"
+msgstr "对齐块"
+
 msgid "Align center"
 msgstr "居中对齐"
 
@@ -2781,6 +2793,10 @@ msgid "Alignment"
 msgstr "对齐方式"
 
 msgctxt "chat history filter"
+msgid "All"
+msgstr "全部"
+
+msgctxt "find in text"
 msgid "All"
 msgstr "全部"
 
@@ -2886,6 +2902,9 @@ msgstr "也通过 <0>{commandName}</0> 命令和技能连接。关闭“技能�
 msgid "Also found on this computer"
 msgstr "也在这台电脑上找到"
 
+msgid "Alt"
+msgstr "替代文本"
+
 msgid "Always open files and folders from {host}"
 msgstr "始终打开 {host} 上的文件和文件夹"
 
@@ -2931,6 +2950,9 @@ msgstr "闲置的云端大脑仍可能占用原地址和套餐名额。"
 msgid "An update was installed."
 msgstr "已安装更新。"
 
+msgid "Anchor"
+msgstr "锚点"
+
 msgid "Anchor in this page"
 msgstr "本页中的锚点"
 
@@ -2939,6 +2961,9 @@ msgstr "{notListed, plural, other {以及另外 # 个文件}}"
 
 msgid "Annual billing isn't available right now."
 msgstr "目前无法按年计费。"
+
+msgid "anonymous"
+msgstr "匿名"
 
 msgid "Another account started uploading this file, so it continues only when that account signs in on this device"
 msgstr "另一个账户开始上传此文件，因此只有该账户在此设备上登录后才会继续上传"
@@ -3228,6 +3253,9 @@ msgstr "资源"
 msgid "Assigned theme unavailable, showing {shownName}"
 msgstr "所分配的主题不可用，正在显示 {shownName}"
 
+msgid "async"
+msgstr "异步"
+
 msgid "Attach a file people can download. You can also drag a file in."
 msgstr "附加可供他人下载的文件。也可以直接拖入文件。"
 
@@ -3264,6 +3292,12 @@ msgstr "无法准备附件。你的文字已保留。请重试。"
 msgid "Attachments must total under 3 MB."
 msgstr "附件总大小必须小于 3 MB。"
 
+msgid "Audio"
+msgstr "音频"
+
+msgid "auto"
+msgstr "自动"
+
 msgid "Auto-approved"
 msgstr "已自动批准"
 
@@ -3299,6 +3333,9 @@ msgstr "自动更新已暂停，直到可以读取此设备的设置文件。"
 
 msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
 msgstr "自动更新已关闭，因此 OpenKnowledge 不会下载它。请从你的应用的下载页面下载，或在“设置 > 关于和更新”中开启“自动下载并安装更新”。"
+
+msgid "Autoplay"
+msgstr "自动播放"
 
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "在这台电脑的每个大脑中都可用。不通过 git 共享。"
@@ -3532,6 +3569,9 @@ msgstr "浏览器"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "无法使用浏览器存储空间。请允许此网站存储数据或腾出一些空间，然后重试。"
 
+msgid "Bug"
+msgstr "程序错误"
+
 msgid "Bug report {0}"
 msgstr "错误报告 {0}"
 
@@ -3576,6 +3616,9 @@ msgstr "来自 OpenKnowledge"
 
 msgid "By tag"
 msgstr "按标签"
+
+msgid "Callout"
+msgstr "标注框"
 
 msgid "Callouts draw attention to key information."
 msgstr "标注框用于突出关键信息。"
@@ -3708,6 +3751,12 @@ msgstr "有氧运动。"
 
 msgid "Cause: {cause}"
 msgstr "原因：{cause}"
+
+msgid "Caution"
+msgstr "注意"
+
+msgid "center"
+msgstr "居中"
 
 msgid "Center or align a block of content."
 msgstr "将一段内容居中或对齐。"
@@ -4306,8 +4355,14 @@ msgstr "折叠关系图"
 msgid "Collapse notifications"
 msgstr "收起通知"
 
+msgid "Collapsible"
+msgstr "可折叠"
+
 msgid "Collapsible section with a clickable summary."
 msgstr "带可点击摘要的可折叠区块。"
+
+msgid "Color"
+msgstr "颜色"
 
 msgid "Color theme"
 msgstr "配色主题"
@@ -4616,6 +4671,9 @@ msgstr "按年继续"
 
 msgid "Continuing with {name}…"
 msgstr "正在使用 {name} 继续登录…"
+
+msgid "Controls"
+msgstr "播放控件"
 
 msgid "Convert selection to footnote"
 msgstr "把所选内容转换为脚注"
@@ -5964,11 +6022,17 @@ msgstr "正在创建…"
 msgid "Credentials stay on your computer. If this file holds none, rename it and add it again."
 msgstr "凭据会保留在你的电脑上。如果此文件不含凭据，请重命名后重新添加。"
 
+msgid "Cross-origin"
+msgstr "跨域访问"
+
 msgid "Current"
 msgstr "当前"
 
 msgid "Current file"
 msgstr "当前文件"
+
+msgid "Current match"
+msgstr "当前匹配项"
 
 msgid "Current page"
 msgstr "当前页面"
@@ -5999,6 +6063,9 @@ msgstr "已剪短为 {limit}。"
 
 msgid "Cut to fit."
 msgstr "已剪短以适配。"
+
+msgid "Danger"
+msgstr "危险"
 
 msgid "Danger zone"
 msgstr "危险区域"
@@ -6033,6 +6100,9 @@ msgstr "拒绝加入 {workspace} 的邀请？"
 msgid "Declined"
 msgstr "已拒绝"
 
+msgid "Decoding"
+msgstr "解码"
+
 msgid "Default"
 msgstr "默认"
 
@@ -6041,6 +6111,9 @@ msgstr "默认（以文件命名的文件夹）"
 
 msgid "Default (Show)"
 msgstr "默认（显示）"
+
+msgid "Default Open"
+msgstr "默认展开"
 
 msgid "Delete"
 msgstr "删除"
@@ -6620,6 +6693,9 @@ msgstr "每个原因都需要单独处理。解决其中一个不会清除其他
 msgid "Each repository syncs from the branch it has checked out. If you switch branches later, folder sync pauses until you switch the brain too."
 msgstr "每个仓库都从其已检出的分支同步。如果之后切换分支，文件夹同步会暂停，直到你也把大脑切换过去。"
 
+msgid "eager"
+msgstr "立即加载"
+
 msgid "Earlier"
 msgstr "更早"
 
@@ -6809,6 +6885,9 @@ msgstr "email@company.com, email2@company.com"
 
 msgid "Emailed"
 msgstr "已通过邮件发送"
+
+msgid "Embed"
+msgstr "嵌入内容"
 
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "嵌入本大脑中 Excalidraw 画板的实时快照。"
@@ -7080,6 +7159,9 @@ msgstr "此窗口中保留的所有内容已重新进入大脑。"
 msgid "Everything kept on this device is in the brain again."
 msgstr "此设备上保留的所有内容已重新进入大脑。"
 
+msgid "Example"
+msgstr "示例"
+
 msgid "Example: a file added to <0>{exampleDoc}</0> is saved as <1>{exampleFile}</1>"
 msgstr "示例：添加到 <0>{exampleDoc}</0> 的文件将保存为 <1>{exampleFile}</1>"
 
@@ -7278,11 +7360,17 @@ msgstr "重新排序失败"
 msgid "Failed to update property"
 msgstr "更新属性失败"
 
+msgid "Failure"
+msgstr "失败"
+
 msgid "Fast"
 msgstr "快速"
 
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "反馈功能暂时不可用。请稍后再试。"
+
+msgid "Fetch priority"
+msgstr "下载优先级"
 
 msgid "Fetches a web page"
 msgstr "获取网页"
@@ -7756,6 +7844,9 @@ msgstr "格式化 JSON"
 msgid "Formatting looked wrong"
 msgstr "排版看起来不对"
 
+msgid "Formula"
+msgstr "公式"
+
 msgid "Forward"
 msgstr "前进"
 
@@ -8077,6 +8168,9 @@ msgstr "标题"
 msgid "Heads up"
 msgstr "注意"
 
+msgid "Height"
+msgstr "高度"
+
 msgid "Held"
 msgstr "已挂起"
 
@@ -8183,6 +8277,9 @@ msgstr "隐藏 Terminal"
 msgid "Hide thumbnails"
 msgstr "隐藏缩略图"
 
+msgid "high"
+msgstr "高"
+
 msgid "Highlight"
 msgstr "高亮"
 
@@ -8267,8 +8364,14 @@ msgstr "我想打开 {name}。如果我有手的话。"
 msgid "I'm switching to another tool"
 msgstr "我要换用另一个工具"
 
+msgid "Icon"
+msgstr "图标"
+
 msgid "Icon picker"
 msgstr "图标选择器"
+
+msgid "Id"
+msgstr "标识符"
 
 #. js-lingui-explicit-id
 msgid "troubleshooting.lm-studio.config-path-mismatch"
@@ -8345,6 +8448,9 @@ msgstr "找不到图片：{errorLabel}"
 msgid "Image preview"
 msgstr "图像预览"
 
+msgid "Image sources"
+msgstr "图片来源"
+
 msgid "Images from anywhere · non-image files must be in the workspace"
 msgstr "图像可以来自任何地方 · 非图像文件必须位于工作区中"
 
@@ -8362,6 +8468,9 @@ msgstr "重新导入"
 
 msgid "Import failed: {0}"
 msgstr "导入失败：{0}"
+
+msgid "Important"
+msgstr "重要"
 
 msgid "Imported {importedLabel}"
 msgstr "已导入 {importedLabel}"
@@ -8446,6 +8555,9 @@ msgstr "增加或减少当前列表项的缩进。"
 
 msgid "Indented blockquote for citations."
 msgstr "用于引用的缩进引文块。"
+
+msgid "Info"
+msgstr "信息"
 
 msgid "Inherited — set a value here to replace it."
 msgstr "继承而来——在这里设一个值即可覆盖它。"
@@ -8908,6 +9020,9 @@ msgstr "仅在此浏览器中跳转到搜索框"
 msgid "Jump to the search field, on this device"
 msgstr "在此设备上跳转到搜索框"
 
+msgid "justify"
+msgstr "两端对齐"
+
 msgid "Keep {plan}"
 msgstr "保留 {plan}"
 
@@ -9066,6 +9181,9 @@ msgstr "强制结束终端"
 msgid "Known secrets are scrubbed, but other sensitive information may remain."
 msgstr "已清除已知类型的机密信息，但仍可能包含其他敏感信息。"
 
+msgid "Label"
+msgstr "标签"
+
 msgid "Label <0>(optional display text)</0>"
 msgstr "标签 <0>（可选的显示文本）</0>"
 
@@ -9137,6 +9255,9 @@ msgstr "布局"
 
 msgid "Layout options"
 msgstr "布局选项"
+
+msgid "lazy"
+msgstr "延迟加载"
 
 #. Button on each setup row that opens a short explanation of what that row does, and for some rows the files it writes to
 msgid "Learn more"
@@ -9214,6 +9335,9 @@ msgstr "退出工作区"
 
 msgid "Leaving"
 msgstr "正在退出"
+
+msgid "left"
+msgstr "左对齐"
 
 msgid "Legacy skill folders"
 msgstr "旧版技能文件夹"
@@ -9319,6 +9443,10 @@ msgstr "加载更多"
 
 msgid "Loading"
 msgstr "正在加载"
+
+msgctxt "image property"
+msgid "Loading"
+msgstr "加载方式"
 
 msgid "Loading {fileName}"
 msgstr "正在加载 {fileName}"
@@ -9461,6 +9589,9 @@ msgstr "看起来桌面应用尚未安装。"
 msgid "Loom video player"
 msgstr "Loom 视频播放器"
 
+msgid "Loop"
+msgstr "循环播放"
+
 msgid "Lose access"
 msgstr "失去访问权限"
 
@@ -9475,6 +9606,9 @@ msgstr "失去对大脑的访问权限。"
 
 msgid "Lost connection to {name}."
 msgstr "与{name}的连接已断开。"
+
+msgid "low"
+msgstr "低"
 
 msgid "Lowercase first"
 msgstr "小写优先"
@@ -9596,6 +9730,9 @@ msgstr "区分大小写"
 msgid "Matching settings"
 msgstr "匹配的设置"
 
+msgid "Math"
+msgstr "数学"
+
 msgid "Math written in LaTeX, inside a line of text."
 msgstr "用 LaTeX 编写、嵌在文字行内的数学公式。"
 
@@ -9677,6 +9814,9 @@ msgstr "消息过大。草稿已保留。请删除部分内容或附件后重试
 msgid "Messages since {since} won't be kept after OpenKnowledge restarts, even if you fix this."
 msgstr "即使你解决了问题，自 {since} 以来的消息也会在 OpenKnowledge 重启后丢失。"
 
+msgid "metadata"
+msgstr "元数据"
+
 msgid "metadata must map text keys to text values"
 msgstr "metadata 必须将文本键映射到文本值"
 
@@ -9686,6 +9826,9 @@ msgstr "迁移项目"
 msgid "Minimize"
 msgstr "最小化"
 
+msgid "Mirror"
+msgstr "镜像"
+
 msgid "Mirror loading <0>{mirrorRef}</0>"
 msgstr "镜像正在加载 <0>{mirrorRef}</0>"
 
@@ -9694,6 +9837,9 @@ msgstr "<0>{src}</0> 的镜像"
 
 msgid "Mirror of <0>api-spec.md</0>"
 msgstr "<0>api-spec.md</0> 的镜像"
+
+msgid "Mirror Source"
+msgstr "镜像来源"
 
 msgid "Mirror source <0>{label}</0>"
 msgstr "镜像来源 <0>{label}</0>"
@@ -10082,6 +10228,9 @@ msgstr "正在琢磨…"
 msgid "Musing…"
 msgstr "正在沉思…"
 
+msgid "Muted"
+msgstr "静音"
+
 msgid "Muted section heading."
 msgstr "淡色章节标题。"
 
@@ -10307,6 +10456,10 @@ msgstr "新上传将被拒绝。已上传 {used}，包括已删除的资源和�
 
 msgid "New window"
 msgstr "新建窗口"
+
+msgctxt "find in text"
+msgid "Next"
+msgstr "下一处"
 
 msgid "Next bill"
 msgstr "下次账单"
@@ -10751,6 +10904,9 @@ msgstr "任何人都无法打开 {0} 或其大脑。其订阅将立即取消，�
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "任何人都无法打开 {0} 或其大脑。此操作无法撤销。"
 
+msgid "none"
+msgstr "无"
+
 msgid "None"
 msgstr "无"
 
@@ -10956,6 +11112,9 @@ msgstr "之前不存在。"
 msgid "Not written yet"
 msgstr "尚未撰写"
 
+msgid "Note"
+msgstr "备注"
+
 msgid "Notes from your last {MAX_BUNDLED_LEDGER_REPORTS} bug reports on this computer. You can see them in Bug report history."
 msgstr "这台电脑上你最近 {MAX_BUNDLED_LEDGER_REPORTS} 份错误报告的备注。你可以在“错误报告历史”中查看。"
 
@@ -11117,6 +11276,9 @@ msgstr "如果使用 Claude Team 或 Enterprise 套餐，需要由所有者先�
 
 msgid "On hold since this brain moved to the cloud. This file doesn't sync until you resolve it."
 msgstr "自此大脑移到云端以来一直处于暂停状态。在你解决之前，此文件不会同步。"
+
+msgid "on line"
+msgstr "行号"
 
 msgid "On this computer"
 msgstr "在此电脑上"
@@ -12388,6 +12550,9 @@ msgstr "方案上限"
 msgid "Plans"
 msgstr "方案"
 
+msgid "Play inline"
+msgstr "在页面内播放"
+
 msgid "Please change the URL of the workspace {workspaceName} from {url} to: "
 msgstr "请将工作区 {workspaceName} 的网址从 {url} 更改为："
 
@@ -12418,11 +12583,17 @@ msgstr "可能丢失的编辑"
 msgid "Post again"
 msgstr "重新发布"
 
+msgid "Poster"
+msgstr "封面图"
+
 msgid "Posting paused; access or connection needs attention."
 msgstr "发布已暂停；请检查访问权限或网络连接。"
 
 msgid "PowerShell"
 msgstr "PowerShell"
+
+msgid "Preload"
+msgstr "预加载"
 
 msgid "Preparing"
 msgstr "正在准备"
@@ -12493,6 +12664,10 @@ msgstr "预览不可用。"
 
 msgid "Preview unavailable. Source editing still works."
 msgstr "预览不可用。仍可编辑源文档。"
+
+msgctxt "find in text"
+msgid "Previous"
+msgstr "上一处"
 
 msgid "Previous cloud brain address: <0>{brainUrl}</0>"
 msgstr "上一个云端大脑的地址：<0>{brainUrl}</0>"
@@ -12622,6 +12797,9 @@ msgstr "将 OpenKnowledge 技能放入此智能体的全机技能文件夹，使
 
 msgid "Puzzling…"
 msgstr "正在解谜…"
+
+msgid "Question"
+msgstr "问题"
 
 msgid "Queue message"
 msgstr "把消息加入队列"
@@ -12899,11 +13077,17 @@ msgstr "编号"
 msgid "Reference <0>{0}</0>"
 msgstr "参考 <0>{0}</0>"
 
+msgid "Referrer policy"
+msgstr "来源网址政策"
+
 msgid "Reflecting…"
 msgstr "正在回味…"
 
 msgid "Refresh list"
 msgstr "刷新列表"
+
+msgid "Regex"
+msgstr "正则"
 
 #. Learn more summary for the first-launch MCP row; harnesses are agent tools such as Claude Code or Codex
 msgid "Registers the OpenKnowledge MCP in the agent apps and harnesses found on your computer."
@@ -13318,6 +13502,10 @@ msgstr "请将“{name}”替换为文件名或文件夹名。"
 msgid "Replace {keyName}"
 msgstr "替换 {keyName}"
 
+msgctxt "find in text"
+msgid "Replace all"
+msgstr "全部替换"
+
 msgid "Replace all matches"
 msgstr "替换所有匹配项"
 
@@ -13332,6 +13520,12 @@ msgstr "用输入框中的内容替换当前匹配项"
 
 msgid "Replace the active match from the replace field."
 msgstr "用替换输入框中的内容替换当前匹配项。"
+
+msgid "Replaced match on line $"
+msgstr "已替换第 $ 行的匹配项"
+
+msgid "Replacements: $"
+msgstr "替换次数：$"
 
 msgid "Replaces the existing {server} entry in this file. Other servers in the file are left alone."
 msgstr "替换此文件中现有的 {server} 条目。文件中的其他服务器保持不变。"
@@ -13632,6 +13826,9 @@ msgstr "查看要移到云端的内容"
 
 msgid "Review your report"
 msgstr "检查你的报告"
+
+msgid "right"
+msgstr "右对齐"
 
 msgid "Role"
 msgstr "角色"
@@ -14632,6 +14829,9 @@ msgstr "大小"
 msgid "Size not available"
 msgstr "大小未知"
 
+msgid "Sizes"
+msgstr "尺寸"
+
 msgid "Sizes include each file's history."
 msgstr "大小包含每个文件的历史。"
 
@@ -15011,6 +15211,9 @@ msgstr "拆分列表项"
 msgid "Spread the word"
 msgstr "帮我们宣传"
 
+msgid "Src"
+msgstr "来源"
+
 msgid "Stage the selected passage in the agents panel, ready to extend and send."
 msgstr "把选中的内容放入智能体面板，随时可以补充并发送。"
 
@@ -15282,6 +15485,9 @@ msgstr "订阅"
 msgid "Subscriptions aren't available right now."
 msgstr "订阅功能暂时不可用。"
 
+msgid "Success"
+msgstr "成功"
+
 msgid "Suggestion menu navigation"
 msgstr "建议菜单导航"
 
@@ -15335,6 +15541,9 @@ msgstr "符号链接"
 
 msgid "Symlink to {targetPath}"
 msgstr "指向 {targetPath} 的符号链接"
+
+msgid "sync"
+msgstr "同步"
 
 msgid "Sync <0/> instead"
 msgstr "改为同步 <0/>"
@@ -15450,6 +15659,9 @@ msgstr "跟随系统"
 msgid "System tray only"
 msgstr "仅系统托盘"
 
+msgid "Tab"
+msgstr "标签页"
+
 msgid "Tab label"
 msgstr "标签页名称"
 
@@ -15458,6 +15670,10 @@ msgstr "表格"
 
 msgid "Tabs"
 msgstr "标签页"
+
+msgctxt "block that holds several tabs"
+msgid "Tabs"
+msgstr "标签页组"
 
 msgid "Tabs: {id}"
 msgstr "标签页：{id}"
@@ -15497,6 +15713,9 @@ msgstr "点按“连接”，然后登录 OpenKnowledge。"
 
 msgid "Tap to jump · hold low to duck"
 msgstr "轻点跳跃 · 按住下方下蹲"
+
+msgid "Target"
+msgstr "目标"
 
 msgid "Task list"
 msgstr "任务清单"
@@ -17886,6 +18105,9 @@ msgstr "思考了 <0>{duration}</0>"
 msgid "Timeline"
 msgstr "时间线"
 
+msgid "Tip"
+msgstr "提示"
+
 msgid "Title"
 msgstr "标题"
 
@@ -18259,6 +18481,9 @@ msgstr "双页（偶数）"
 
 msgid "Two-page (odd)"
 msgstr "双页（奇数）"
+
+msgid "Type"
+msgstr "类型"
 
 msgid "Type '@' to mention a page"
 msgstr "输入“@”提及页面"
@@ -18847,6 +19072,9 @@ msgstr "搭配智能体使用"
 
 msgid "Use your sign-in picture"
 msgstr "使用你的登录头像"
+
+msgid "use-credentials"
+msgstr "使用凭据"
 
 msgid "Used"
 msgstr "已用"

@@ -243,9 +243,6 @@ msgstr "{0} প্লাগইন"
 msgid "{0} plugin · {1}"
 msgstr "{0} প্লাগইন · {1}"
 
-msgid "{0} Properties"
-msgstr "{0} প্রপার্টি"
-
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} টার্মিনালে চলে এবং সংযুক্তি গ্রহণ করে না — এর বদলে অ্যাপের ভেতরের এজেন্ট বেছে নিন।"
 
@@ -2340,6 +2337,9 @@ msgstr "স্কিল ফোল্ডার সম্পর্কে"
 msgid "Above"
 msgstr "উপরে"
 
+msgid "Abstract"
+msgstr "সারাংশ"
+
 msgid "Accept"
 msgstr "গ্রহণ করুন"
 
@@ -2369,6 +2369,9 @@ msgstr "এই পৃষ্ঠার অ্যাক্সেস বদলে �
 
 msgid "Access was refused. Check your sign-in and brain permissions."
 msgstr "প্রবেশাধিকার প্রত্যাখ্যান করা হয়েছে। আপনার সাইন-ইন এবং ব্রেইনের অনুমতি পরীক্ষা করুন।"
+
+msgid "Accordion"
+msgstr "অ্যাকর্ডিয়ন"
 
 msgid "Account menu for {displayName}"
 msgstr "{displayName}-এর অ্যাকাউন্ট মেনু"
@@ -2768,6 +2771,15 @@ msgstr "AI টুল চালু হওয়ার সময় এই ফা�
 msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
 msgstr "আপডেটের সময় খোলা থাকা AI টুলগুলোর সংযোগ বিচ্ছিন্ন হয়ে থাকতে পারে। Claude Code-এ {command} লিখুন, OpenKnowledge নির্বাচন করুন এবং Reconnect বেছে নিন। অন্য AI টুলগুলো আবার চালু করুন।"
 
+msgid "Alias"
+msgstr "বিকল্প নাম"
+
+msgid "Align"
+msgstr "সারিবিন্যাস"
+
+msgid "Align block"
+msgstr "সারিবিন্যাস ব্লক"
+
 msgid "Align center"
 msgstr "মাঝে সারিবদ্ধ করুন"
 
@@ -2781,6 +2793,10 @@ msgid "Alignment"
 msgstr "সারিবদ্ধকরণ"
 
 msgctxt "chat history filter"
+msgid "All"
+msgstr "সব"
+
+msgctxt "find in text"
 msgid "All"
 msgstr "সব"
 
@@ -2886,6 +2902,9 @@ msgstr "<0>{commandName}</0> কমান্ড ও স্কিলের মা
 msgid "Also found on this computer"
 msgstr "এই কম্পিউটারেও পাওয়া গেছে"
 
+msgid "Alt"
+msgstr "বিকল্প লেখা"
+
 msgid "Always open files and folders from {host}"
 msgstr "{host} থেকে ফাইল ও ফোল্ডার সবসময় খুলুন"
 
@@ -2931,6 +2950,9 @@ msgstr "অব্যবহৃত ক্লাউড ব্রেইন তার
 msgid "An update was installed."
 msgstr "একটি আপডেট ইনস্টল হয়েছে।"
 
+msgid "Anchor"
+msgstr "অ্যাঙ্কর"
+
 msgid "Anchor in this page"
 msgstr "এই পাতায় অ্যাংকর"
 
@@ -2939,6 +2961,9 @@ msgstr "{notListed, plural, one {এবং আরও #টি ফাইল} other
 
 msgid "Annual billing isn't available right now."
 msgstr "বার্ষিক বিলিং এখন উপলব্ধ নয়।"
+
+msgid "anonymous"
+msgstr "বেনামী"
 
 msgid "Another account started uploading this file, so it continues only when that account signs in on this device"
 msgstr "অন্য একটি অ্যাকাউন্ট এই ফাইলটি আপলোড করা শুরু করেছে, তাই সেই অ্যাকাউন্ট এই ডিভাইসে সাইন ইন করলেই কেবল এটি চলতে থাকবে"
@@ -3228,6 +3253,9 @@ msgstr "সম্পদ"
 msgid "Assigned theme unavailable, showing {shownName}"
 msgstr "নির্ধারিত থিমটি উপলভ্য নয়, {shownName} দেখানো হচ্ছে"
 
+msgid "async"
+msgstr "অ্যাসিঙ্ক্রোনাস"
+
 msgid "Attach a file people can download. You can also drag a file in."
 msgstr "এমন একটি ফাইল সংযুক্ত করুন যা অন্যরা ডাউনলোড করতে পারে। আপনি একটি ফাইল টেনে এনেও রাখতে পারেন।"
 
@@ -3264,6 +3292,12 @@ msgstr "সংযুক্তিগুলি প্রস্তুত করা 
 msgid "Attachments must total under 3 MB."
 msgstr "সংযুক্তির মোট আকার ৩ MB-র কম হতে হবে।"
 
+msgid "Audio"
+msgstr "অডিও"
+
+msgid "auto"
+msgstr "স্বয়ংক্রিয়"
+
 msgid "Auto-approved"
 msgstr "স্বয়ংক্রিয়ভাবে অনুমোদিত"
 
@@ -3299,6 +3333,9 @@ msgstr "এই ডিভাইসের সেটিংস ফাইলটি �
 
 msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
 msgstr "স্বয়ংক্রিয় আপডেট বন্ধ আছে, তাই OpenKnowledge এটি ডাউনলোড করবে না। আপনার অ্যাপের ডাউনলোড পৃষ্ঠা থেকে এটি ডাউনলোড করুন, অথবা সেটিং > সম্পর্কে ও হালনাগাদ থেকে “হালনাগাদ স্বয়ংক্রিয়ভাবে ডাউনলোড ও ইনস্টল করুন” চালু করুন।"
+
+msgid "Autoplay"
+msgstr "স্বয়ংক্রিয়ভাবে চালান"
 
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "এই মেশিনের প্রতিটি ব্রেইনে পাওয়া যায়। git-এর মাধ্যমে ভাগ করা হয় না।"
@@ -3532,6 +3569,9 @@ msgstr "ব্রাউজার"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "ব্রাউজারের স্টোরেজ ব্যবহার করা যাচ্ছে না। এই সাইটকে ডেটা সংরক্ষণের অনুমতি দিন অথবা কিছু জায়গা খালি করে আবার চেষ্টা করুন।"
 
+msgid "Bug"
+msgstr "বাগ"
+
 msgid "Bug report {0}"
 msgstr "বাগ রিপোর্ট {0}"
 
@@ -3576,6 +3616,9 @@ msgstr "OpenKnowledge-এর তৈরি"
 
 msgid "By tag"
 msgstr "ট্যাগ অনুসারে"
+
+msgid "Callout"
+msgstr "কলআউট"
 
 msgid "Callouts draw attention to key information."
 msgstr "কলআউট মূল তথ্যের দিকে মনোযোগ আকর্ষণ করে।"
@@ -3708,6 +3751,12 @@ msgstr "কার্ডিও।"
 
 msgid "Cause: {cause}"
 msgstr "কারণ: {cause}"
+
+msgid "Caution"
+msgstr "সাবধানতা"
+
+msgid "center"
+msgstr "মাঝখানে"
 
 msgid "Center or align a block of content."
 msgstr "একটি বিষয়বস্তুর ব্লককে মাঝখানে রাখুন বা সারিবদ্ধ করুন।"
@@ -4306,8 +4355,14 @@ msgstr "গ্রাফ গুটিয়ে নিন"
 msgid "Collapse notifications"
 msgstr "বিজ্ঞপ্তিগুলো গুটিয়ে নিন"
 
+msgid "Collapsible"
+msgstr "গুটিয়ে রাখা যায়"
+
 msgid "Collapsible section with a clickable summary."
 msgstr "ক্লিকযোগ্য সারাংশসহ গুটিয়ে নেওয়া যায় এমন বিভাগ।"
+
+msgid "Color"
+msgstr "রং"
 
 msgid "Color theme"
 msgstr "রঙের থিম"
@@ -4616,6 +4671,9 @@ msgstr "বার্ষিক দিয়ে চালিয়ে যান"
 
 msgid "Continuing with {name}…"
 msgstr "{name} দিয়ে এগিয়ে যাওয়া হচ্ছে…"
+
+msgid "Controls"
+msgstr "নিয়ন্ত্রণ"
 
 msgid "Convert selection to footnote"
 msgstr "নির্বাচনকে পাদটীকায় রূপান্তর করুন"
@@ -5964,11 +6022,17 @@ msgstr "তৈরি হচ্ছে…"
 msgid "Credentials stay on your computer. If this file holds none, rename it and add it again."
 msgstr "শংসাপত্র আপনার কম্পিউটারেই থাকে। এই ফাইলে কোনো শংসাপত্র না থাকলে নাম বদলে আবার যোগ করুন।"
 
+msgid "Cross-origin"
+msgstr "ভিন্ন উৎসে অ্যাক্সেস"
+
 msgid "Current"
 msgstr "বর্তমান"
 
 msgid "Current file"
 msgstr "বর্তমান ফাইল"
+
+msgid "Current match"
+msgstr "বর্তমান মিল"
 
 msgid "Current page"
 msgstr "বর্তমান পাতা"
@@ -5999,6 +6063,9 @@ msgstr "{limit}-এ কাটা হয়েছে।"
 
 msgid "Cut to fit."
 msgstr "আঁটাতে কাটা হয়েছে।"
+
+msgid "Danger"
+msgstr "বিপদ"
 
 msgid "Danger zone"
 msgstr "বিপজ্জনক এলাকা"
@@ -6033,6 +6100,9 @@ msgstr "{workspace}-এর আমন্ত্রণ প্রত্যাখ্�
 msgid "Declined"
 msgstr "প্রত্যাখ্যাত"
 
+msgid "Decoding"
+msgstr "ডিকোডিং"
+
 msgid "Default"
 msgstr "ডিফল্ট"
 
@@ -6041,6 +6111,9 @@ msgstr "ডিফল্ট (ফাইলের নামে ফোল্ডা�
 
 msgid "Default (Show)"
 msgstr "ডিফল্ট (দেখান)"
+
+msgid "Default Open"
+msgstr "ডিফল্টভাবে খোলা"
 
 msgid "Delete"
 msgstr "মুছুন"
@@ -6620,6 +6693,9 @@ msgstr "প্রতিটি কারণের আলাদা সমাধা
 msgid "Each repository syncs from the branch it has checked out. If you switch branches later, folder sync pauses until you switch the brain too."
 msgstr "প্রতিটি রিপোজিটরি তার চেক আউট করা ব্রাঞ্চ থেকে সিঙ্ক করে। পরে ব্রাঞ্চ বদলালে, আপনি ব্রেইনকেও সেই ব্রাঞ্চে না নেওয়া পর্যন্ত ফোল্ডার সিঙ্ক থেমে থাকে।"
 
+msgid "eager"
+msgstr "সঙ্গে সঙ্গে"
+
 msgid "Earlier"
 msgstr "আগে"
 
@@ -6809,6 +6885,9 @@ msgstr "email@company.com, email2@company.com"
 
 msgid "Emailed"
 msgstr "ইমেইল করা হয়েছে"
+
+msgid "Embed"
+msgstr "এম্বেড করা বিষয়বস্তু"
 
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "এই ব্রেইনের একটি Excalidraw বোর্ডের লাইভ স্ন্যাপশট এম্বেড করুন।"
@@ -7080,6 +7159,9 @@ msgstr "এই উইন্ডোতে রাখা সবকিছু আব�
 msgid "Everything kept on this device is in the brain again."
 msgstr "এই ডিভাইসে রাখা সবকিছু আবার ব্রেইনে আছে।"
 
+msgid "Example"
+msgstr "উদাহরণ"
+
 msgid "Example: a file added to <0>{exampleDoc}</0> is saved as <1>{exampleFile}</1>"
 msgstr "উদাহরণ: <0>{exampleDoc}</0>-এ যোগ করা ফাইল <1>{exampleFile}</1>-এ সংরক্ষিত হয়"
 
@@ -7278,11 +7360,17 @@ msgstr "ক্রম বদলাতে ব্যর্থ"
 msgid "Failed to update property"
 msgstr "প্রপার্টি হালনাগাদ করতে ব্যর্থ"
 
+msgid "Failure"
+msgstr "ব্যর্থতা"
+
 msgid "Fast"
 msgstr "দ্রুত"
 
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "মতামত এখন পাওয়া যাচ্ছে না। অনুগ্রহ করে পরে আবার চেষ্টা করুন।"
+
+msgid "Fetch priority"
+msgstr "ডাউনলোডের অগ্রাধিকার"
 
 msgid "Fetches a web page"
 msgstr "একটি ওয়েব পেজ আনে"
@@ -7756,6 +7844,9 @@ msgstr "JSON ফরম্যাট করুন"
 msgid "Formatting looked wrong"
 msgstr "বিন্যাস ভুল মনে হয়েছে"
 
+msgid "Formula"
+msgstr "সূত্র"
+
 msgid "Forward"
 msgstr "সামনে"
 
@@ -8077,6 +8168,9 @@ msgstr "শিরোনাম"
 msgid "Heads up"
 msgstr "খেয়াল রাখুন"
 
+msgid "Height"
+msgstr "উচ্চতা"
+
 msgid "Held"
 msgstr "আটকে রাখা হয়েছে"
 
@@ -8183,6 +8277,9 @@ msgstr "Terminal লুকান"
 msgid "Hide thumbnails"
 msgstr "থাম্বনেইল লুকান"
 
+msgid "high"
+msgstr "উচ্চ"
+
 msgid "Highlight"
 msgstr "হাইলাইট"
 
@@ -8267,8 +8364,14 @@ msgstr "{name} খুলতাম। যদি হাত থাকত।"
 msgid "I'm switching to another tool"
 msgstr "আমি অন্য একটি টুলে যাচ্ছি"
 
+msgid "Icon"
+msgstr "আইকন"
+
 msgid "Icon picker"
 msgstr "আইকন নির্বাচক"
+
+msgid "Id"
+msgstr "আইডি"
 
 #. js-lingui-explicit-id
 msgid "troubleshooting.lm-studio.config-path-mismatch"
@@ -8345,6 +8448,9 @@ msgstr "ছবি পাওয়া যায়নি: {errorLabel}"
 msgid "Image preview"
 msgstr "ছবির প্রিভিউ"
 
+msgid "Image sources"
+msgstr "ছবির উৎস"
+
 msgid "Images from anywhere · non-image files must be in the workspace"
 msgstr "যেকোনো জায়গা থেকে ছবি · অ-ছবি ফাইলগুলি ওয়ার্কস্পেসে থাকতে হবে"
 
@@ -8362,6 +8468,9 @@ msgstr "আবার আমদানি করুন"
 
 msgid "Import failed: {0}"
 msgstr "আমদানি ব্যর্থ: {0}"
+
+msgid "Important"
+msgstr "গুরুত্বপূর্ণ"
 
 msgid "Imported {importedLabel}"
 msgstr "{importedLabel} আমদানি করা হয়েছে"
@@ -8446,6 +8555,9 @@ msgstr "বর্তমান তালিকা আইটেমটি ভেত
 
 msgid "Indented blockquote for citations."
 msgstr "উদ্ধৃতির জন্য ভেতরের দিকে সরানো ব্লককোট।"
+
+msgid "Info"
+msgstr "তথ্য"
 
 msgid "Inherited — set a value here to replace it."
 msgstr "উত্তরাধিকারসূত্রে পাওয়া — এটি বদলাতে এখানে একটি মান নির্ধারণ করুন।"
@@ -8908,6 +9020,9 @@ msgstr "খোঁজার ঘরে নিয়ে যায়, শুধু 
 msgid "Jump to the search field, on this device"
 msgstr "খোঁজার ঘরে নিয়ে যায়, এই ডিভাইসে"
 
+msgid "justify"
+msgstr "দুই পাশে সমান"
+
 msgid "Keep {plan}"
 msgstr "{plan} রাখুন"
 
@@ -9066,6 +9181,9 @@ msgstr "টার্মিনাল বন্ধ করুন"
 msgid "Known secrets are scrubbed, but other sensitive information may remain."
 msgstr "পরিচিত গোপন তথ্য সরানো হয়, তবে অন্য সংবেদনশীল তথ্য থেকে যেতে পারে।"
 
+msgid "Label"
+msgstr "লেবেল"
+
 msgid "Label <0>(optional display text)</0>"
 msgstr "লেবেল <0>(ঐচ্ছিক প্রদর্শিত লেখা)</0>"
 
@@ -9137,6 +9255,9 @@ msgstr "বিন্যাস"
 
 msgid "Layout options"
 msgstr "বিন্যাসের বিকল্প"
+
+msgid "lazy"
+msgstr "প্রয়োজন হলে"
 
 #. Button on each setup row that opens a short explanation of what that row does, and for some rows the files it writes to
 msgid "Learn more"
@@ -9214,6 +9335,9 @@ msgstr "ওয়ার্কস্পেস ছাড়ুন"
 
 msgid "Leaving"
 msgstr "ছেড়ে যাওয়া হচ্ছে"
+
+msgid "left"
+msgstr "বামে"
 
 msgid "Legacy skill folders"
 msgstr "পুরোনো স্কিল ফোল্ডার"
@@ -9319,6 +9443,10 @@ msgstr "আরও লোড করুন"
 
 msgid "Loading"
 msgstr "লোড হচ্ছে"
+
+msgctxt "image property"
+msgid "Loading"
+msgstr "লোড করার ধরন"
 
 msgid "Loading {fileName}"
 msgstr "{fileName} লোড হচ্ছে"
@@ -9461,6 +9589,9 @@ msgstr "মনে হচ্ছে ডেস্কটপ অ্যাপটি �
 msgid "Loom video player"
 msgstr "Loom ভিডিও প্লেয়ার"
 
+msgid "Loop"
+msgstr "বারবার চালান"
+
 msgid "Lose access"
 msgstr "অ্যাক্সেস হারান"
 
@@ -9475,6 +9606,9 @@ msgstr "ব্রেইনের অ্যাক্সেস হারাবে�
 
 msgid "Lost connection to {name}."
 msgstr "{name}-এর সঙ্গে সংযোগ হারিয়েছে।"
+
+msgid "low"
+msgstr "নিম্ন"
 
 msgid "Lowercase first"
 msgstr "আগে ছোট হাতের অক্ষর"
@@ -9596,6 +9730,9 @@ msgstr "অক্ষরের ছাঁদ মেলান"
 msgid "Matching settings"
 msgstr "মিলে যাওয়া সেটিং"
 
+msgid "Math"
+msgstr "গণিত"
+
 msgid "Math written in LaTeX, inside a line of text."
 msgstr "LaTeX-এ লেখা গণিত, লেখার লাইনের ভেতরে।"
 
@@ -9677,6 +9814,9 @@ msgstr "বার্তাটি খুব বড়। আপনার খস�
 msgid "Messages since {since} won't be kept after OpenKnowledge restarts, even if you fix this."
 msgstr "{since} থেকে আসা বার্তাগুলো OpenKnowledge আবার চালু হলে থাকবে না, আপনি সমস্যাটি ঠিক করলেও।"
 
+msgid "metadata"
+msgstr "মেটাডেটা"
+
 msgid "metadata must map text keys to text values"
 msgstr "metadata-তে পাঠ্য কী-এর সঙ্গে পাঠ্য মান থাকতে হবে"
 
@@ -9686,6 +9826,9 @@ msgstr "প্রকল্প স্থানান্তর করুন"
 msgid "Minimize"
 msgstr "ছোট করুন"
 
+msgid "Mirror"
+msgstr "মিরর"
+
 msgid "Mirror loading <0>{mirrorRef}</0>"
 msgstr "মিরর <0>{mirrorRef}</0> লোড হচ্ছে"
 
@@ -9694,6 +9837,9 @@ msgstr "<0>{src}</0>-এর মিরর"
 
 msgid "Mirror of <0>api-spec.md</0>"
 msgstr "<0>api-spec.md</0>-এর মিরর"
+
+msgid "Mirror Source"
+msgstr "মিরর উৎস"
 
 msgid "Mirror source <0>{label}</0>"
 msgstr "মিরর উৎস <0>{label}</0>"
@@ -10082,6 +10228,9 @@ msgstr "ভাবা হচ্ছে…"
 msgid "Musing…"
 msgstr "চিন্তা করা হচ্ছে…"
 
+msgid "Muted"
+msgstr "নিঃশব্দ"
+
 msgid "Muted section heading."
 msgstr "ম্লান বিভাগ শিরোনাম।"
 
@@ -10307,6 +10456,10 @@ msgstr "নতুন আপলোড প্রত্যাখ্যান কর
 
 msgid "New window"
 msgstr "নতুন উইন্ডো"
+
+msgctxt "find in text"
+msgid "Next"
+msgstr "পরবর্তী"
 
 msgid "Next bill"
 msgstr "পরবর্তী বিল"
@@ -10751,6 +10904,9 @@ msgstr "কেউ {0} বা এর ব্রেইনগুলো খুলত�
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "কেউ {0} বা এর ব্রেইনগুলো খুলতে পারবে না। এটি আর ফিরিয়ে আনা যাবে না।"
 
+msgid "none"
+msgstr "নেই"
+
 msgid "None"
 msgstr "নেই"
 
@@ -10956,6 +11112,9 @@ msgstr "আগে এটি ছিল না।"
 msgid "Not written yet"
 msgstr "এখনও লেখা হয়নি"
 
+msgid "Note"
+msgstr "নোট"
+
 msgid "Notes from your last {MAX_BUNDLED_LEDGER_REPORTS} bug reports on this computer. You can see them in Bug report history."
 msgstr "এই কম্পিউটারে আপনার শেষ {MAX_BUNDLED_LEDGER_REPORTS}টি বাগ রিপোর্টের নোট। আপনি বাগ রিপোর্টের ইতিহাসে এগুলো দেখতে পারেন।"
 
@@ -11117,6 +11276,9 @@ msgstr "Claude Team বা Enterprise প্ল্যানে প্রথম�
 
 msgid "On hold since this brain moved to the cloud. This file doesn't sync until you resolve it."
 msgstr "এই ব্রেইন ক্লাউডে সরানোর পর থেকে ফাইলটি আটকে আছে। আপনি এটির সমাধান না করা পর্যন্ত এই ফাইলটি সিঙ্ক হয় না।"
+
+msgid "on line"
+msgstr "লাইন নম্বর"
 
 msgid "On this computer"
 msgstr "এই কম্পিউটারে"
@@ -12388,6 +12550,9 @@ msgstr "প্ল্যানের সীমা"
 msgid "Plans"
 msgstr "প্ল্যান"
 
+msgid "Play inline"
+msgstr "পৃষ্ঠায় চালান"
+
 msgid "Please change the URL of the workspace {workspaceName} from {url} to: "
 msgstr "অনুগ্রহ করে {workspaceName} ওয়ার্কস্পেসের URL {url} থেকে পরিবর্তন করে এটি করুন: "
 
@@ -12418,11 +12583,17 @@ msgstr "সম্ভাব্য হারানো সম্পাদনা"
 msgid "Post again"
 msgstr "আবার পোস্ট করুন"
 
+msgid "Poster"
+msgstr "প্রিভিউ ছবি"
+
 msgid "Posting paused; access or connection needs attention."
 msgstr "পোস্ট করা থেমে আছে; প্রবেশাধিকার বা সংযোগ পরীক্ষা করুন।"
 
 msgid "PowerShell"
 msgstr "PowerShell"
+
+msgid "Preload"
+msgstr "আগে থেকে লোড করুন"
 
 msgid "Preparing"
 msgstr "প্রস্তুত করা হচ্ছে"
@@ -12493,6 +12664,10 @@ msgstr "পূর্বরূপ উপলব্ধ নয়।"
 
 msgid "Preview unavailable. Source editing still works."
 msgstr "পূর্বরূপ উপলব্ধ নয়। উৎস সম্পাদনা এখনও কাজ করছে।"
+
+msgctxt "find in text"
+msgid "Previous"
+msgstr "আগের"
 
 msgid "Previous cloud brain address: <0>{brainUrl}</0>"
 msgstr "আগের ক্লাউড ব্রেইনের ঠিকানা: <0>{brainUrl}</0>"
@@ -12622,6 +12797,9 @@ msgstr "এই এজেন্টের মেশিন-জুড়ে স্�
 
 msgid "Puzzling…"
 msgstr "ধাঁধায় পড়েছি…"
+
+msgid "Question"
+msgstr "প্রশ্ন"
 
 msgid "Queue message"
 msgstr "বার্তা সারিতে রাখুন"
@@ -12899,11 +13077,17 @@ msgstr "রেফারেন্স"
 msgid "Reference <0>{0}</0>"
 msgstr "রেফারেন্স <0>{0}</0>"
 
+msgid "Referrer policy"
+msgstr "রেফারার নীতি"
+
 msgid "Reflecting…"
 msgstr "ভেবে দেখা হচ্ছে…"
 
 msgid "Refresh list"
 msgstr "তালিকা রিফ্রেশ করুন"
+
+msgid "Regex"
+msgstr "Regex"
 
 #. Learn more summary for the first-launch MCP row; harnesses are agent tools such as Claude Code or Codex
 msgid "Registers the OpenKnowledge MCP in the agent apps and harnesses found on your computer."
@@ -13318,6 +13502,10 @@ msgstr "“{name}”-এর বদলে ফাইল বা ফোল্ডা�
 msgid "Replace {keyName}"
 msgstr "{keyName} বদলান"
 
+msgctxt "find in text"
+msgid "Replace all"
+msgstr "সব বদলান"
+
 msgid "Replace all matches"
 msgstr "সব মিল বদলান"
 
@@ -13332,6 +13520,12 @@ msgstr "ফিল্ড থেকে বর্তমান মিল বদল�
 
 msgid "Replace the active match from the replace field."
 msgstr "বদলানোর ফিল্ড থেকে সক্রিয় মিলটি বদলান।"
+
+msgid "Replaced match on line $"
+msgstr "$ নম্বর লাইনে মিলটি বদলানো হয়েছে"
+
+msgid "Replacements: $"
+msgstr "বদলানো মিলের সংখ্যা: $"
 
 msgid "Replaces the existing {server} entry in this file. Other servers in the file are left alone."
 msgstr "এই ফাইলে বিদ্যমান {server} এন্ট্রিটি প্রতিস্থাপন করে। ফাইলের অন্য সার্ভারগুলি অপরিবর্তিত থাকে।"
@@ -13632,6 +13826,9 @@ msgstr "কী ক্লাউডে সরানো হবে তা পর্�
 
 msgid "Review your report"
 msgstr "আপনার রিপোর্ট পর্যালোচনা করুন"
+
+msgid "right"
+msgstr "ডানে"
 
 msgid "Role"
 msgstr "ভূমিকা"
@@ -14632,6 +14829,9 @@ msgstr "আকার"
 msgid "Size not available"
 msgstr "আকার উপলব্ধ নয়"
 
+msgid "Sizes"
+msgstr "আকার"
+
 msgid "Sizes include each file's history."
 msgstr "আকারে প্রতিটি ফাইলের ইতিহাস অন্তর্ভুক্ত।"
 
@@ -15011,6 +15211,9 @@ msgstr "তালিকা আইটেম ভাগ করুন"
 msgid "Spread the word"
 msgstr "সবাইকে জানান"
 
+msgid "Src"
+msgstr "উৎস"
+
 msgid "Stage the selected passage in the agents panel, ready to extend and send."
 msgstr "নির্বাচিত অংশ এজেন্ট প্যানেলে প্রস্তুত রাখুন, যোগ করে পাঠানোর জন্য তৈরি।"
 
@@ -15282,6 +15485,9 @@ msgstr "সাবস্ক্রিপশন"
 msgid "Subscriptions aren't available right now."
 msgstr "সদস্যতা এখন পাওয়া যাচ্ছে না।"
 
+msgid "Success"
+msgstr "সাফল্য"
+
 msgid "Suggestion menu navigation"
 msgstr "পরামর্শ মেনুতে নেভিগেশন"
 
@@ -15335,6 +15541,9 @@ msgstr "সিমলিংক"
 
 msgid "Symlink to {targetPath}"
 msgstr "{targetPath}-এর সিমলিংক"
+
+msgid "sync"
+msgstr "সিঙ্ক্রোনাস"
 
 msgid "Sync <0/> instead"
 msgstr "এর বদলে <0/> সিঙ্ক করুন"
@@ -15450,6 +15659,9 @@ msgstr "সিস্টেম"
 msgid "System tray only"
 msgstr "শুধু সিস্টেম ট্রে"
 
+msgid "Tab"
+msgstr "ট্যাব"
+
 msgid "Tab label"
 msgstr "ট্যাবের লেবেল"
 
@@ -15458,6 +15670,10 @@ msgstr "টেবিল"
 
 msgid "Tabs"
 msgstr "ট্যাব"
+
+msgctxt "block that holds several tabs"
+msgid "Tabs"
+msgstr "ট্যাব গ্রুপ"
 
 msgid "Tabs: {id}"
 msgstr "ট্যাব: {id}"
@@ -15497,6 +15713,9 @@ msgstr "সংযুক্ত করুন-এ ট্যাপ করে OpenKno
 
 msgid "Tap to jump · hold low to duck"
 msgstr "লাফাতে ট্যাপ করুন · নিচু হতে নিচে চেপে ধরুন"
+
+msgid "Target"
+msgstr "লক্ষ্য"
 
 msgid "Task list"
 msgstr "কাজের তালিকা"
@@ -17886,6 +18105,9 @@ msgstr "<0>{duration}</0> ধরে ভেবেছে"
 msgid "Timeline"
 msgstr "কালানুক্রম"
 
+msgid "Tip"
+msgstr "পরামর্শ"
+
 msgid "Title"
 msgstr "শিরোনাম"
 
@@ -18259,6 +18481,9 @@ msgstr "দুই পাতা (জোড়)"
 
 msgid "Two-page (odd)"
 msgstr "দুই পাতা (বিজোড়)"
+
+msgid "Type"
+msgstr "ধরন"
 
 msgid "Type '@' to mention a page"
 msgstr "একটি পাতা উল্লেখ করতে '@' টাইপ করুন"
@@ -18847,6 +19072,9 @@ msgstr "এজেন্টের সঙ্গে ব্যবহার করু
 
 msgid "Use your sign-in picture"
 msgstr "আপনার সাইন-ইন প্রোফাইল ছবি ব্যবহার করুন"
+
+msgid "use-credentials"
+msgstr "পরিচয়পত্র ব্যবহার করুন"
 
 msgid "Used"
 msgstr "ব্যবহৃত"

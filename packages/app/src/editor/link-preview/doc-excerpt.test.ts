@@ -407,3 +407,93 @@ describe('extractDocExcerpt — truncation keeps characters whole', () => {
     expect(extractDocExcerpt('會議\u{20BB7}記錄', { maxChars: 3 })).toBe('會議…');
   });
 });
+
+test('comments do not use up preview lines or introduce section breaks', () => {
+  const source =
+    '<!-- draft -->\n## Plans\nOne.\n<!--\n## Aside\n-->\nTwo <!-- date --> days.\nThree.';
+  expect(extractDocExcerpt(source)).toBe('One. Two days. Three.');
+  expect(extractDocExcerpt(source, { anchor: 'plans' })).toBe('Plans One. Two days.');
+});
+
+test('private notes stay out of prose while examples in code stay readable', () => {
+  const source = '%%\nDo not quote.\n%%\nUse `<!-- example -->` or `%%example%%`. %%aside%%';
+  expect(extractDocExcerpt(source)).toBe('Use <!-- example --> or %%example%%.');
+});
+
+test('a note can end beyond the excerpt scan limit', () => {
+  const source = `%%\n\n${'Draft.\n'.repeat(900)}\n%%\n\nPublished.`;
+  expect(extractDocExcerpt(source)).toBe('Published.');
+});
+
+test.each([
+  ['a %% note', '## Plan %%draft%%\n\nOne.\n\n## Plan\n\nTwo.', 'plan-draft', 'Plan One.'],
+  [
+    'an HTML comment',
+    '## Plan <!-- draft -->\n\nOne.\n\n## Plan\n\nTwo.',
+    'plan-draft',
+    'Plan One.',
+  ],
+  [
+    'a commented title before it',
+    '## Plan %%draft%%\n\nOne.\n\n## Plan\n\nTwo.',
+    'plan',
+    'Plan Two.',
+  ],
+  [
+    'an outdated copy before it',
+    '%%\n\n## Plan\n\nOld.\n\n%%\n\n## Plan\n\nNew.',
+    'plan-1',
+    'Plan New.',
+  ],
+  [
+    'an outdated copy after it',
+    '## Plan\n\nNew.\n\n%%\n\n## Plan\n\nOld.\n\n%%',
+    'plan',
+    'Plan New.',
+  ],
+  [
+    'a hidden copy below two visible ones',
+    '## Plan\n\nOne.\n\n## Plan\n\nTwo.\n\n%%\n\n## Plan\n\nOld.\n\n%%',
+    'plan-1',
+    'Plan Two.',
+  ],
+  [
+    'a hidden copy between two visible ones',
+    '## Plan\n\nOne.\n\n%%\n\n## Plan\n\nOld.\n\n%%\n\n## Plan\n\nTwo.',
+    'plan',
+    'Plan One.',
+  ],
+  [
+    'a number for a title and hidden copies around it',
+    '%%\n\n## 2026\n\nOld.\n\n%%\n\n1. ## 2026\n\n   One.\n\n## 2026\n\nTwo.\n\n%%\n\n## 2026\n\nOlder.\n\n%%',
+    '2026-2',
+    '2026 Two.',
+  ],
+  [
+    'a place in a numbered list',
+    '1. ## Plan\n\n   One.\n\n## Plan\n\nTwo. %%draft%%',
+    'plan',
+    'Plan One.',
+  ],
+])('a link to a heading with %s previews the section it opens', (_, md, anchor, excerpt) => {
+  const page = headlessEditor({
+    content: new MarkdownManager({ extensions: sharedExtensions }).parse(md),
+    extensions: sharedExtensions,
+  });
+  expect(headingAnchorTargets(page.state.doc).map(({ id }) => id)).toContain(anchor);
+  expect(extractDocExcerpt(md, { anchor })).toBe(excerpt);
+});
+
+test('a link to a heading inside a note previews the start of the page', () => {
+  const md = 'Opening.\n\n%%\n\n## Aside\n\nNot shown.\n\n%%\n\n## Plan\n\nTwo.';
+  expect(extractDocExcerpt(md, { anchor: 'aside' })).toBe('Opening.');
+  const sameTitleBelow = 'Opening.\n%%\n## Plan\n%%\n\n## Plan\n\nTwo.';
+  expect(extractDocExcerpt(sameTitleBelow, { anchor: 'plan' })).toBe('Opening.');
+  expect(extractDocExcerpt(sameTitleBelow, { anchor: 'plan-1' })).toBe('Plan Two.');
+});
+
+test('a divider below an opening comment stays a divider', () => {
+  const page = '<!-- Draft -->\n---\nOpening.\n\n---\n\nLater.';
+  expect(extractDocExcerpt(page)).toBe('Opening. Later.');
+  expect(extractDocExcerpt(`---\ntitle: Plan\n---\n${page}`)).toBe('Opening. Later.');
+});

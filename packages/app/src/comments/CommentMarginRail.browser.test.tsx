@@ -22,12 +22,14 @@ import { JsxComponent } from '@/editor/extensions/jsx-component';
 import { SelectionStatePlugin } from '@/editor/extensions/selection-state-plugin';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { closeTimelineDiff, openTimelineDiff } from '@/lib/timeline-diff-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CommentMarginRail } from './CommentMarginRail';
 import { propertyRowPlace } from './property-address';
 import { setCommentsAvailable } from './provider';
 import { emitOpenThread, getActiveThread, getOpenThread } from './thread-bus';
 import { type CommentsResult, listCommentThreads } from './v1-client';
+import { currentCommentsScope, refreshCommentThreads } from './v1-store';
 
 const viewer = vi.hoisted(() => ({
   principal: null as { id: string } | null,
@@ -136,7 +138,9 @@ function EditorPane({
           }
         >
           <EditorContent editor={editor} className="tiptap-editor-portal-content" />
-          {editor && <CommentMarginRail editor={editor} docId={docId} documentPath={docId} />}
+          {editor && (
+            <CommentMarginRail editor={editor} docId={docId} documentPath={`${docId}.md`} />
+          )}
         </div>
       </div>
     </section>
@@ -904,4 +908,46 @@ test('a comment in a frozen table header keeps its marker beside its line while 
   await scrolledTo(tableTop + tableHeight + 50);
   await expect.element(page.getByRole('button', { name: '2 comments above' })).toBeVisible();
   expect(document.querySelector('[data-comment-thread~="header"]')).toBeNull();
+});
+
+test('the margin follows live comments but stays hidden while Timeline covers this page', async () => {
+  const docId = crypto.randomUUID();
+  const marker = page.getByRole('button', { name: 'Open comment' });
+  const first = noteThread(docId, 1);
+  vi.mocked(listCommentThreads).mockResolvedValue({ ok: true, value: [first] });
+  renderWithI18n(
+    <EditorPane
+      source={'Paragraph 1 body.\n\nBetween.\n\nParagraph 2 body.'}
+      docId={docId}
+      onEditor={() => {}}
+    />,
+  );
+  await expect.element(marker).toBeVisible();
+  onTestFinished(closeTimelineDiff);
+  const show = (documentPath: string, version: string) =>
+    act(() =>
+      openTimelineDiff({
+        documentPath,
+        version,
+        parentVersion: null,
+        laterEdits: 0,
+        authorLabel: 'Editor',
+        timestamp: first.createdAt,
+      }),
+    );
+  show('other.md', 'a'.repeat(40));
+  expect(marker.element()).toBeVisible();
+  show(`${docId}.md`, 'b'.repeat(40));
+  expect(marker.query()).toBeNull();
+  vi.mocked(listCommentThreads).mockResolvedValue({
+    ok: true,
+    value: [first, noteThread(docId, 2, 'Another note', TEAMMATE)],
+  });
+  await act(async () => {
+    await refreshCommentThreads(currentCommentsScope(docId));
+  });
+  show(`${docId}.md`, 'c'.repeat(40));
+  expect(marker.elements()).toHaveLength(0);
+  act(closeTimelineDiff);
+  await expect.poll(() => marker.elements()).toHaveLength(2);
 });

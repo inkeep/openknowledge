@@ -70,6 +70,7 @@ import {
 import { MermaidLightbox } from '../components/Mermaid';
 import { MermaidFilePicker } from '../components/MermaidFilePicker.tsx';
 import { emptyStringRemovesProp, PropPanel, settleFocusedProp } from '../components/PropPanel.tsx';
+import { usePropertyComponentName } from '../components/property-labels';
 import { mirrorSourcePath } from '../components/use-mirror-source.ts';
 import { useDocumentAccessRefusesEdits, useEditorTakesEdits } from '../document-access';
 import { useEditorDocumentIsActive } from '../document-activity-context';
@@ -315,6 +316,9 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   const commentReachesAgents = canStartCommentAgents();
   const CommentIcon = commentReachesAgents ? Sparkles : MessageSquare;
   const descriptor = getDescriptor(node.attrs.componentName as string);
+  const settingsDescriptorLabel = usePropertyComponentName(
+    descriptor.displayName ?? descriptor.name,
+  );
   const [renderError, setRenderError] = useState<Error | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [panelFocusProp, setPanelFocusProp] = useState<string | undefined>(undefined);
@@ -800,9 +804,8 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   }
 
   const Comp = descriptor.Component;
-  const deleteDescriptorLabel = descriptor.displayName ?? descriptor.name;
-  const settingsDescriptorLabel = descriptor.displayName ?? descriptor.name;
-  const propPanelDescriptorLabel = descriptor.displayName ?? descriptor.name;
+  const deleteDescriptorLabel = settingsDescriptorLabel;
+  const propPanelDescriptorLabel = settingsDescriptorLabel;
 
   const handleBodyClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (showPlaceholder || showSourcePlaceholder) return;

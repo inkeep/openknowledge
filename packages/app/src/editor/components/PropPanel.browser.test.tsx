@@ -218,7 +218,7 @@ test('an address that a video, an audio or a picture cannot take is refused in t
         onChange={() => {}}
       />,
     );
-    const field = screen.getByLabelText('Src');
+    const field = screen.getByLabelText('Origen');
     expect(field).toHaveAttribute('aria-invalid', 'true');
     const reason = document.getElementById(`${field.id}-error`)?.textContent;
     view.unmount();
@@ -531,3 +531,27 @@ test.each<[string, (onChange: (...change: unknown[]) => void) => ReactNode]>([
 );
 
 expectPageListDoublesToConform('useOptionalPageList', 'usePageList');
+
+test.each(['GFMCallout', 'Callout'])(
+  '%s shows translated choices and writes the Markdown type',
+  async (name) => {
+    onTestFinished(() => dynamicActivate('en'));
+    await dynamicActivate('fr');
+    const onChange = vi.fn();
+    renderWithI18n(
+      <PropPanel
+        descriptor={getDescriptor(name)}
+        values={{ type: 'warning', title: 'Tree' }}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.getByLabelText('Titre')).toHaveValue('Tree');
+    await page.getByRole('button', { name: /^Avancé/ }).click();
+    await expect.element(page.getByRole('switch', { name: 'Repliable' })).toBeVisible();
+    const type = page.getByRole('combobox', { name: 'Type' });
+    await expect.element(type).toHaveTextContent('Avertissement');
+    await type.click();
+    await page.getByRole('option', { name: 'Prudence' }).click();
+    expect(onChange).toHaveBeenCalledWith('type', 'caution');
+  },
+);

@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { EditorContent, type JSONContent, useEditor } from '@tiptap/react';
 import { expect, onTestFinished, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
@@ -14,14 +14,21 @@ interface Block {
   readonly props: Readonly<Record<string, unknown>>;
 }
 
-function PageWith({ blocks }: { blocks: readonly Block[] }) {
+const PICTURE = {
+  src: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
+  alt: 'Plan',
+  width: 320,
+  height: 180,
+};
+
+function PageWith({ blocks, inline = [] }: { blocks: readonly Block[]; inline?: JSONContent[] }) {
   const editor = useEditor({
     extensions: sharedExtensions,
     content: {
       type: 'doc',
       content: [
         ...blocks.map((attrs) => ({ type: 'jsxComponent', attrs: { ...attrs, kind: 'element' } })),
-        { type: 'paragraph' },
+        { type: 'paragraph', content: inline },
       ],
     },
     immediatelyRender: true,
@@ -31,6 +38,11 @@ function PageWith({ blocks }: { blocks: readonly Block[] }) {
       <EditorContent editor={editor} />
     </div>
   );
+}
+
+async function openImageSettings() {
+  await userEvent.hover(page.getByTestId('image-slot'));
+  await userEvent.click(page.getByRole('button', { name: 'Image properties' }));
 }
 
 test('a component still to be set up shows only its properties button, whatever the language', async () => {
@@ -78,4 +90,40 @@ test('an empty block asks for its content in the chosen language, also when that
 
   await expect.poll(() => asked().filter((words, index) => words === english[index])).toEqual([]);
   expect(asked()).toHaveLength(english.length);
+});
+
+test('the buttons and settings of a block name it in the chosen language, also when that changes while they are open', async () => {
+  onTestFinished(() => act(() => dynamicActivate('en')));
+  await act(() => dynamicActivate('en'));
+  await act(async () => {
+    renderWithI18n(<PageWith blocks={[{ componentName: 'img', props: PICTURE }]} />);
+  });
+  await openImageSettings();
+  const settings = (name: string) => page.getByRole('dialog', { name });
+  await expect.element(settings('Image Properties').getByLabelText('Src')).toBeVisible();
+
+  await act(() => dynamicActivate('es'));
+
+  await expect.element(settings('Propiedades de Imagen').getByLabelText('Origen')).toBeVisible();
+  const button = (name: string) => page.getByRole('button', { name, includeHidden: true });
+  await expect.element(button('Propiedades de Imagen')).toBeInTheDocument();
+  await expect.element(button('Eliminar Imagen')).toBeInTheDocument();
+});
+
+test('the settings of an image inside a line name it in the chosen language, also when that changes while they are open', async () => {
+  onTestFinished(() => act(() => dynamicActivate('en')));
+  await act(() => dynamicActivate('en'));
+  const image = { type: 'jsxInline', attrs: { componentName: 'img', props: PICTURE } };
+  await act(async () => {
+    renderWithI18n(<PageWith blocks={[]} inline={[{ type: 'text', text: 'See ' }, image]} />);
+  });
+  await openImageSettings();
+  await expect.element(page.getByRole('dialog', { name: 'Image Properties' })).toBeVisible();
+
+  await act(() => dynamicActivate('es'));
+
+  await expect.element(page.getByRole('dialog', { name: 'Propiedades de Imagen' })).toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: 'Propiedades de Imagen', includeHidden: true }))
+    .toBeInTheDocument();
 });

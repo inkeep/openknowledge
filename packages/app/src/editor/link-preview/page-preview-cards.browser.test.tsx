@@ -58,10 +58,13 @@ function preview(path: string) {
 }
 
 test('a link to an mdx page reads that file once, by its exact path, and titles the card from the answer', async () => {
-  const reads = serveDocuments({ 'notes/draft.mdx': '# Draft plan\n\nShip the beta first.' });
+  const reads = serveDocuments({
+    'notes/draft.mdx':
+      '<!-- Check wording -->\n# Draft plan\n\nShip %%scheduling%% the beta first.',
+  });
   renderWithI18n(preview('/studio/plans/~/notes/draft.mdx'));
   await expect.element(page.getByText('Draft plan', { exact: true })).toBeVisible();
-  await expect.element(page.getByText('Ship the beta first.')).toBeVisible();
+  await expect.element(page.getByText('Ship the beta first.', { exact: true })).toBeVisible();
   expect(reads).toEqual(['notes/draft.mdx']);
 });
 

@@ -38,7 +38,7 @@ export function IconPickerInput({ id, value, onChange, autoFocus }: IconPickerIn
           id={id}
           type="text"
           value={value}
-          placeholder="lucide:Lightbulb or 📘"
+          placeholder="lucide:Lightbulb, 📘"
           onChange={(e) => onChange(e.target.value)}
           autoFocus={autoFocus}
           data-prop-autofocus={autoFocus ? '' : undefined}

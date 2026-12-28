@@ -19,8 +19,64 @@ import {
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view';
+import { t } from '@lingui/core/macro';
+
+const searchPhrases = EditorState.phrases.of({
+  get Find() {
+    return t`Find`;
+  },
+  get Replace() {
+    return t`Replace`;
+  },
+  get next() {
+    return t({ message: 'Next', context: 'find in text' });
+  },
+  get previous() {
+    return t({ message: 'Previous', context: 'find in text' });
+  },
+  get all() {
+    return t({ message: 'All', context: 'find in text' });
+  },
+  get 'match case'() {
+    return t`Match case`;
+  },
+  get regexp() {
+    return t`Regex`;
+  },
+  get 'by word'() {
+    return t`Whole word`;
+  },
+  get replace() {
+    return t`Replace`;
+  },
+  get 'replace all'() {
+    return t({ message: 'Replace all', context: 'find in text' });
+  },
+  get close() {
+    return t`Close`;
+  },
+  get 'current match'() {
+    return t`Current match`;
+  },
+  get 'on line'() {
+    return t`on line`;
+  },
+  get 'replaced match on line $'() {
+    return t`Replaced match on line $`;
+  },
+  get 'replaced $ matches'() {
+    return t`Replacements: $`;
+  },
+  get 'Go to line'() {
+    return t`Go to line`;
+  },
+  get go() {
+    return t`Go to line`;
+  },
+});
 
 export const sourceModeSetup: Extension = [
+  searchPhrases,
   lineNumbers(),
   highlightActiveLineGutter(),
   highlightSpecialChars(),

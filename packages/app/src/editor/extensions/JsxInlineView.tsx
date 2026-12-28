@@ -19,6 +19,7 @@ import {
   PopoverTrigger,
 } from '../../components/ui/base-popover.tsx';
 import { PropPanel, settleFocusedProp } from '../components/PropPanel.tsx';
+import { usePropertyComponentName } from '../components/property-labels';
 import { useEditorTakesEdits } from '../document-access';
 import { getDescriptor } from '../registry/index.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
@@ -156,7 +157,8 @@ function RegisteredInlineView({
   });
 
   const { children: _body, ...panelValues } = primitiveProps;
-  const settingsDescriptorLabel = descriptor.displayName ?? name;
+  const settingsDescriptorLabel = usePropertyComponentName(descriptor.displayName ?? name);
+  const propPanelDescriptorLabel = settingsDescriptorLabel;
 
   return (
     <NodeViewWrapper
@@ -271,7 +273,7 @@ function RegisteredInlineView({
           }}
         >
           <PopoverTitle render={<div />} className="text-xs text-muted-foreground mb-2">
-            <Trans>{descriptor.displayName ?? name} Properties</Trans>
+            <Trans>{propPanelDescriptorLabel} Properties</Trans>
           </PopoverTitle>
           <PropPanel
             descriptor={descriptor}

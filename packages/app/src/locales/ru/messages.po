@@ -245,9 +245,6 @@ msgstr "Плагин {0}"
 msgid "{0} plugin · {1}"
 msgstr "Плагин {0} · {1}"
 
-msgid "{0} Properties"
-msgstr "Свойства: {0}"
-
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} работает в терминале и не принимает вложения — выберите встроенного агента."
 
@@ -2342,6 +2339,9 @@ msgstr "О папках навыков"
 msgid "Above"
 msgstr "Выше"
 
+msgid "Abstract"
+msgstr "Краткое содержание"
+
 msgid "Accept"
 msgstr "Принять"
 
@@ -2371,6 +2371,9 @@ msgstr "Доступ к этой странице изменился. Повто
 
 msgid "Access was refused. Check your sign-in and brain permissions."
 msgstr "В доступе отказано. Проверьте, выполнен ли вход и есть ли у вас разрешения для этого мозга."
+
+msgid "Accordion"
+msgstr "Аккордеон"
 
 msgid "Account menu for {displayName}"
 msgstr "Меню аккаунта пользователя {displayName}"
@@ -2770,6 +2773,15 @@ msgstr "Инструменты ИИ читают эти файлы при зап
 msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
 msgstr "Инструменты ИИ, открытые во время обновления, могли потерять соединение. В Claude Code введите {command}, выберите OpenKnowledge, а затем Reconnect. Перезапустите остальные инструменты ИИ."
 
+msgid "Alias"
+msgstr "Псевдоним"
+
+msgid "Align"
+msgstr "Выравнивание"
+
+msgid "Align block"
+msgstr "Блок выравнивания"
+
 msgid "Align center"
 msgstr "Выровнять по центру"
 
@@ -2783,6 +2795,10 @@ msgid "Alignment"
 msgstr "Выравнивание"
 
 msgctxt "chat history filter"
+msgid "All"
+msgstr "Все"
+
+msgctxt "find in text"
 msgid "All"
 msgstr "Все"
 
@@ -2888,6 +2904,9 @@ msgstr "Также подключено через команду <0>{commandNam
 msgid "Also found on this computer"
 msgstr "Также найдены на этом компьютере"
 
+msgid "Alt"
+msgstr "Альтернативный текст"
+
 msgid "Always open files and folders from {host}"
 msgstr "Всегда открывать файлы и папки с компьютера {host}"
 
@@ -2933,6 +2952,9 @@ msgstr "Даже неиспользуемый мозг в облаке може�
 msgid "An update was installed."
 msgstr "Установлено обновление."
 
+msgid "Anchor"
+msgstr "Якорь"
+
 msgid "Anchor in this page"
 msgstr "Якорь на этой странице"
 
@@ -2941,6 +2963,9 @@ msgstr "И ещё {notListed, plural, one {# файл} few {# файла} many {
 
 msgid "Annual billing isn't available right now."
 msgstr "Ежегодная оплата сейчас недоступна."
+
+msgid "anonymous"
+msgstr "Анонимно"
 
 msgid "Another account started uploading this file, so it continues only when that account signs in on this device"
 msgstr "Загрузку этого файла начал другой аккаунт, поэтому она продолжится только после входа в этот аккаунт на этом устройстве"
@@ -3230,6 +3255,9 @@ msgstr "Ресурсы"
 msgid "Assigned theme unavailable, showing {shownName}"
 msgstr "Назначенная тема недоступна, показана тема «{shownName}»"
 
+msgid "async"
+msgstr "Асинхронно"
+
 msgid "Attach a file people can download. You can also drag a file in."
 msgstr "Прикрепить файл, который смогут скачать другие. Файл также можно перетащить сюда."
 
@@ -3266,6 +3294,12 @@ msgstr "Не удалось подготовить вложения. Ваш те
 msgid "Attachments must total under 3 MB."
 msgstr "Общий размер вложений должен быть меньше 3 МБ."
 
+msgid "Audio"
+msgstr "Аудио"
+
+msgid "auto"
+msgstr "Автоматически"
+
 msgid "Auto-approved"
 msgstr "Одобрено автоматически"
 
@@ -3301,6 +3335,9 @@ msgstr "Автоматические обновления приостановл
 
 msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
 msgstr "Автоматические обновления отключены, поэтому OpenKnowledge не скачает эту версию. Скачайте её на странице загрузки вашего приложения или включите «Автоматически скачивать и устанавливать обновления» в разделе «Настройки > О программе и обновления»."
+
+msgid "Autoplay"
+msgstr "Автовоспроизведение"
 
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "Доступен во всех мозгах на этом компьютере. Не передаётся через Git."
@@ -3534,6 +3571,9 @@ msgstr "Браузер"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "Хранилище браузера недоступно. Разрешите этому сайту сохранять данные или освободите место, затем повторите попытку."
 
+msgid "Bug"
+msgstr "Ошибка программы"
+
 msgid "Bug report {0}"
 msgstr "Отчёт об ошибке {0}"
 
@@ -3578,6 +3618,9 @@ msgstr "От OpenKnowledge"
 
 msgid "By tag"
 msgstr "По тегу"
+
+msgid "Callout"
+msgstr "Выноска"
 
 msgid "Callouts draw attention to key information."
 msgstr "Выноски привлекают внимание к важной информации."
@@ -3710,6 +3753,12 @@ msgstr "Кардио."
 
 msgid "Cause: {cause}"
 msgstr "Причина: {cause}"
+
+msgid "Caution"
+msgstr "Осторожно"
+
+msgid "center"
+msgstr "По центру"
 
 msgid "Center or align a block of content."
 msgstr "Выровнять блок содержимого или разместить его по центру."
@@ -4308,8 +4357,14 @@ msgstr "Свернуть граф"
 msgid "Collapse notifications"
 msgstr "Свернуть уведомления"
 
+msgid "Collapsible"
+msgstr "Можно свернуть"
+
 msgid "Collapsible section with a clickable summary."
 msgstr "Сворачиваемый раздел с заголовком, на который можно нажать."
+
+msgid "Color"
+msgstr "Цвет"
 
 msgid "Color theme"
 msgstr "Цветовая тема"
@@ -4618,6 +4673,9 @@ msgstr "Продолжить с ежегодной оплатой"
 
 msgid "Continuing with {name}…"
 msgstr "Вход через {name}…"
+
+msgid "Controls"
+msgstr "Элементы управления"
 
 msgid "Convert selection to footnote"
 msgstr "Преобразовать выделенное в сноску"
@@ -5966,11 +6024,17 @@ msgstr "Создание…"
 msgid "Credentials stay on your computer. If this file holds none, rename it and add it again."
 msgstr "Учётные данные остаются на вашем компьютере. Если в этом файле их нет, переименуйте его и добавьте снова."
 
+msgid "Cross-origin"
+msgstr "Доступ между источниками"
+
 msgid "Current"
 msgstr "Текущая"
 
 msgid "Current file"
 msgstr "Текущий файл"
+
+msgid "Current match"
+msgstr "Текущее совпадение"
 
 msgid "Current page"
 msgstr "Текущая страница"
@@ -6001,6 +6065,9 @@ msgstr "Обрезано до {limit}."
 
 msgid "Cut to fit."
 msgstr "Обрезано по размеру."
+
+msgid "Danger"
+msgstr "Опасность"
 
 msgid "Danger zone"
 msgstr "Опасная зона"
@@ -6035,6 +6102,9 @@ msgstr "Отклонить приглашение в {workspace}?"
 msgid "Declined"
 msgstr "Отклонено"
 
+msgid "Decoding"
+msgstr "Декодирование"
+
 msgid "Default"
 msgstr "По умолчанию"
 
@@ -6043,6 +6113,9 @@ msgstr "По умолчанию (папка с именем файла)"
 
 msgid "Default (Show)"
 msgstr "По умолчанию (показать)"
+
+msgid "Default Open"
+msgstr "Открыто по умолчанию"
 
 msgid "Delete"
 msgstr "Удалить"
@@ -6622,6 +6695,9 @@ msgstr "Для каждой причины нужно своё решение. �
 msgid "Each repository syncs from the branch it has checked out. If you switch branches later, folder sync pauses until you switch the brain too."
 msgstr "Каждый репозиторий синхронизируется из ветки, на которой находится. Если позже вы переключите ветку, синхронизация папки приостановится, пока вы не переключите и мозг."
 
+msgid "eager"
+msgstr "Сразу"
+
 msgid "Earlier"
 msgstr "Ранее"
 
@@ -6811,6 +6887,9 @@ msgstr "email@company.com, email2@company.com"
 
 msgid "Emailed"
 msgstr "Отправлено по почте"
+
+msgid "Embed"
+msgstr "Вставка"
 
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "Встроить актуальный снимок доски Excalidraw из этого мозга."
@@ -7082,6 +7161,9 @@ msgstr "Всё, что хранилось в этом окне, снова в м
 msgid "Everything kept on this device is in the brain again."
 msgstr "Всё, что хранилось на этом устройстве, снова в мозге."
 
+msgid "Example"
+msgstr "Пример"
+
 msgid "Example: a file added to <0>{exampleDoc}</0> is saved as <1>{exampleFile}</1>"
 msgstr "Пример: файл, добавленный в <0>{exampleDoc}</0>, будет сохранён как <1>{exampleFile}</1>"
 
@@ -7280,11 +7362,17 @@ msgstr "Не удалось изменить порядок"
 msgid "Failed to update property"
 msgstr "Не удалось обновить свойство"
 
+msgid "Failure"
+msgstr "Сбой"
+
 msgid "Fast"
 msgstr "Быстрый"
 
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "Сейчас отправить отзыв нельзя. Повторите попытку позже."
+
+msgid "Fetch priority"
+msgstr "Приоритет загрузки"
 
 msgid "Fetches a web page"
 msgstr "Загружает веб-страницу"
@@ -7758,6 +7846,9 @@ msgstr "Форматировать JSON"
 msgid "Formatting looked wrong"
 msgstr "Неправильное форматирование"
 
+msgid "Formula"
+msgstr "Формула"
+
 msgid "Forward"
 msgstr "Вперёд"
 
@@ -8079,6 +8170,9 @@ msgstr "Заголовки"
 msgid "Heads up"
 msgstr "Обратите внимание"
 
+msgid "Height"
+msgstr "Высота"
+
 msgid "Held"
 msgstr "Отложено"
 
@@ -8185,6 +8279,9 @@ msgstr "Скрыть терминал"
 msgid "Hide thumbnails"
 msgstr "Скрыть миниатюры"
 
+msgid "high"
+msgstr "Высокий"
+
 msgid "Highlight"
 msgstr "Выделение цветом"
 
@@ -8269,8 +8366,14 @@ msgstr "Открыть бы {name}. Будь у меня руки."
 msgid "I'm switching to another tool"
 msgstr "Перехожу на другой инструмент"
 
+msgid "Icon"
+msgstr "Значок"
+
 msgid "Icon picker"
 msgstr "Выбор значка"
+
+msgid "Id"
+msgstr "Идентификатор"
 
 #. js-lingui-explicit-id
 msgid "troubleshooting.lm-studio.config-path-mismatch"
@@ -8347,6 +8450,9 @@ msgstr "Изображение не найдено: {errorLabel}"
 msgid "Image preview"
 msgstr "Предпросмотр изображения"
 
+msgid "Image sources"
+msgstr "Источники изображения"
+
 msgid "Images from anywhere · non-image files must be in the workspace"
 msgstr "Изображения — из любого места · остальные файлы должны находиться в рабочем пространстве"
 
@@ -8364,6 +8470,9 @@ msgstr "Импортировать снова"
 
 msgid "Import failed: {0}"
 msgstr "Ошибка импорта: {0}"
+
+msgid "Important"
+msgstr "Важно"
 
 msgid "Imported {importedLabel}"
 msgstr "Дата импорта: {importedLabel}"
@@ -8448,6 +8557,9 @@ msgstr "Увеличить или уменьшить отступ текущег
 
 msgid "Indented blockquote for citations."
 msgstr "Цитата с отступом для выдержек из источников."
+
+msgid "Info"
+msgstr "Информация"
 
 msgid "Inherited — set a value here to replace it."
 msgstr "Унаследовано — задайте здесь значение, чтобы заменить его."
@@ -8910,6 +9022,9 @@ msgstr "Переходить к полю поиска (только в этом 
 msgid "Jump to the search field, on this device"
 msgstr "Переходить к полю поиска на этом устройстве"
 
+msgid "justify"
+msgstr "По ширине"
+
 msgid "Keep {plan}"
 msgstr "Оставить тариф {plan}"
 
@@ -9068,6 +9183,9 @@ msgstr "Завершить работу терминала"
 msgid "Known secrets are scrubbed, but other sensitive information may remain."
 msgstr "Известные секреты удаляются, но другие конфиденциальные сведения могут остаться."
 
+msgid "Label"
+msgstr "Метка"
+
 msgid "Label <0>(optional display text)</0>"
 msgstr "Подпись <0>(необязательный отображаемый текст)</0>"
 
@@ -9139,6 +9257,9 @@ msgstr "Макет"
 
 msgid "Layout options"
 msgstr "Параметры макета"
+
+msgid "lazy"
+msgstr "По требованию"
 
 #. Button on each setup row that opens a short explanation of what that row does, and for some rows the files it writes to
 msgid "Learn more"
@@ -9216,6 +9337,9 @@ msgstr "Покинуть рабочее пространство"
 
 msgid "Leaving"
 msgstr "Выход"
+
+msgid "left"
+msgstr "По левому краю"
 
 msgid "Legacy skill folders"
 msgstr "Папки навыков устаревшего формата"
@@ -9319,6 +9443,10 @@ msgstr "Находится вне этого мозга, здесь доступ
 msgid "Load more"
 msgstr "Загрузить ещё"
 
+msgid "Loading"
+msgstr "Загрузка"
+
+msgctxt "image property"
 msgid "Loading"
 msgstr "Загрузка"
 
@@ -9463,6 +9591,9 @@ msgstr "Похоже, настольное приложение ещё не ус
 msgid "Loom video player"
 msgstr "Видеоплеер Loom"
 
+msgid "Loop"
+msgstr "Повторять"
+
 msgid "Lose access"
 msgstr "Теряют доступ"
 
@@ -9477,6 +9608,9 @@ msgstr "Потеряет доступ к мозгу."
 
 msgid "Lost connection to {name}."
 msgstr "Соединение с документом {name} прервано."
+
+msgid "low"
+msgstr "Низкий"
 
 msgid "Lowercase first"
 msgstr "Сначала строчные"
@@ -9598,6 +9732,9 @@ msgstr "С учётом регистра"
 msgid "Matching settings"
 msgstr "Подходящие настройки"
 
+msgid "Math"
+msgstr "Математика"
+
 msgid "Math written in LaTeX, inside a line of text."
 msgstr "Формула в LaTeX внутри строки текста."
 
@@ -9679,6 +9816,9 @@ msgstr "Сообщение слишком большое. Черновик со�
 msgid "Messages since {since} won't be kept after OpenKnowledge restarts, even if you fix this."
 msgstr "Сообщения начиная с {since} не сохранятся после перезапуска OpenKnowledge, даже если вы устраните проблему."
 
+msgid "metadata"
+msgstr "Метаданные"
+
 msgid "metadata must map text keys to text values"
 msgstr "в metadata текстовым ключам должны соответствовать текстовые значения"
 
@@ -9688,6 +9828,9 @@ msgstr "Перенести проекты"
 msgid "Minimize"
 msgstr "Свернуть"
 
+msgid "Mirror"
+msgstr "Зеркало"
+
 msgid "Mirror loading <0>{mirrorRef}</0>"
 msgstr "Загрузка зеркала <0>{mirrorRef}</0>"
 
@@ -9696,6 +9839,9 @@ msgstr "Зеркало документа <0>{src}</0>"
 
 msgid "Mirror of <0>api-spec.md</0>"
 msgstr "Зеркало блока <0>api-spec.md</0>"
+
+msgid "Mirror Source"
+msgstr "Источник зеркала"
 
 msgid "Mirror source <0>{label}</0>"
 msgstr "Источник зеркала <0>{label}</0>"
@@ -10084,6 +10230,9 @@ msgstr "Прикидывает…"
 msgid "Musing…"
 msgstr "Размышляет…"
 
+msgid "Muted"
+msgstr "Без звука"
+
 msgid "Muted section heading."
 msgstr "Приглушённый заголовок раздела."
 
@@ -10309,6 +10458,10 @@ msgstr "Новые файлы не принимаются. Загружено: {
 
 msgid "New window"
 msgstr "Новое окно"
+
+msgctxt "find in text"
+msgid "Next"
+msgstr "Следующее"
 
 msgid "Next bill"
 msgstr "Следующий счёт"
@@ -10753,6 +10906,9 @@ msgstr "Никто не сможет открыть рабочее простр�
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "Никто не сможет открыть рабочее пространство {0} и его мозги. Это действие нельзя отменить."
 
+msgid "none"
+msgstr "Нет"
+
 msgid "None"
 msgstr "Нет"
 
@@ -10958,6 +11114,9 @@ msgstr "До изменения отсутствует."
 msgid "Not written yet"
 msgstr "Ещё не написана"
 
+msgid "Note"
+msgstr "Заметка"
+
 msgid "Notes from your last {MAX_BUNDLED_LEDGER_REPORTS} bug reports on this computer. You can see them in Bug report history."
 msgstr "Заметки из ваших последних отчётов об ошибках на этом компьютере (не более {MAX_BUNDLED_LEDGER_REPORTS}). Их можно посмотреть в разделе «История отчётов об ошибках»."
 
@@ -11119,6 +11278,9 @@ msgstr "В тарифах Claude Team и Enterprise сначала его доб
 
 msgid "On hold since this brain moved to the cloud. This file doesn't sync until you resolve it."
 msgstr "Синхронизация приостановлена с тех пор, как этот мозг перенесён в облако. Пока вы это не решите, этот файл не будет синхронизироваться."
+
+msgid "on line"
+msgstr "в строке"
 
 msgid "On this computer"
 msgstr "На этом компьютере"
@@ -12390,6 +12552,9 @@ msgstr "Лимиты тарифа"
 msgid "Plans"
 msgstr "Тарифы"
 
+msgid "Play inline"
+msgstr "Воспроизводить на странице"
+
 msgid "Please change the URL of the workspace {workspaceName} from {url} to: "
 msgstr "Измените, пожалуйста, адрес рабочего пространства {workspaceName} с {url} на: "
 
@@ -12420,11 +12585,17 @@ msgstr "Возможно утерянные правки"
 msgid "Post again"
 msgstr "Опубликовать снова"
 
+msgid "Poster"
+msgstr "Изображение для предпросмотра"
+
 msgid "Posting paused; access or connection needs attention."
 msgstr "Публикация приостановлена: проверьте доступ или подключение."
 
 msgid "PowerShell"
 msgstr "PowerShell"
+
+msgid "Preload"
+msgstr "Предзагрузка"
 
 msgid "Preparing"
 msgstr "Подготовка"
@@ -12495,6 +12666,10 @@ msgstr "Предпросмотр недоступен."
 
 msgid "Preview unavailable. Source editing still works."
 msgstr "Предпросмотр недоступен. Исходный код по-прежнему можно редактировать."
+
+msgctxt "find in text"
+msgid "Previous"
+msgstr "Предыдущее"
 
 msgid "Previous cloud brain address: <0>{brainUrl}</0>"
 msgstr "Адрес предыдущего облачного мозга: <0>{brainUrl}</0>"
@@ -12624,6 +12799,9 @@ msgstr "Помещает навык OpenKnowledge в общую для всег�
 
 msgid "Puzzling…"
 msgstr "Ломает голову…"
+
+msgid "Question"
+msgstr "Вопрос"
 
 msgid "Queue message"
 msgstr "Поставить сообщение в очередь"
@@ -12901,11 +13079,17 @@ msgstr "Номер отчёта"
 msgid "Reference <0>{0}</0>"
 msgstr "Номер отчёта <0>{0}</0>"
 
+msgid "Referrer policy"
+msgstr "Политика передачи источника перехода"
+
 msgid "Reflecting…"
 msgstr "Осмысляет…"
 
 msgid "Refresh list"
 msgstr "Обновить список"
+
+msgid "Regex"
+msgstr "Regex"
 
 #. Learn more summary for the first-launch MCP row; harnesses are agent tools such as Claude Code or Codex
 msgid "Registers the OpenKnowledge MCP in the agent apps and harnesses found on your computer."
@@ -13320,6 +13504,10 @@ msgstr "Замените «{name}» именем файла или папки."
 msgid "Replace {keyName}"
 msgstr "Заменить: {keyName}"
 
+msgctxt "find in text"
+msgid "Replace all"
+msgstr "Заменить все"
+
 msgid "Replace all matches"
 msgstr "Заменить все совпадения"
 
@@ -13334,6 +13522,12 @@ msgstr "Заменить текущее совпадение значением 
 
 msgid "Replace the active match from the replace field."
 msgstr "Заменить активное совпадение значением из поля замены."
+
+msgid "Replaced match on line $"
+msgstr "Заменено совпадение в строке $"
+
+msgid "Replacements: $"
+msgstr "Количество замен: $"
 
 msgid "Replaces the existing {server} entry in this file. Other servers in the file are left alone."
 msgstr "Заменяет существующую запись {server} в этом файле. Другие серверы в файле не затрагиваются."
@@ -13634,6 +13828,9 @@ msgstr "Проверьте, что переносится в облако"
 
 msgid "Review your report"
 msgstr "Проверьте отчёт"
+
+msgid "right"
+msgstr "По правому краю"
 
 msgid "Role"
 msgstr "Роль"
@@ -14634,6 +14831,9 @@ msgstr "Размер"
 msgid "Size not available"
 msgstr "Размер недоступен"
 
+msgid "Sizes"
+msgstr "Размеры"
+
 msgid "Sizes include each file's history."
 msgstr "Размер файла включает его историю."
 
@@ -15013,6 +15213,9 @@ msgstr "Разделить элемент списка"
 msgid "Spread the word"
 msgstr "Расскажите другим"
 
+msgid "Src"
+msgstr "Источник"
+
 msgid "Stage the selected passage in the agents panel, ready to extend and send."
 msgstr "Добавить выделенный фрагмент на панель агентов, чтобы дополнить его и отправить."
 
@@ -15284,6 +15487,9 @@ msgstr "Подписка"
 msgid "Subscriptions aren't available right now."
 msgstr "Подписка сейчас недоступна."
 
+msgid "Success"
+msgstr "Успех"
+
 msgid "Suggestion menu navigation"
 msgstr "Навигация по меню подсказок"
 
@@ -15337,6 +15543,9 @@ msgstr "Символическая ссылка"
 
 msgid "Symlink to {targetPath}"
 msgstr "Символическая ссылка на {targetPath}"
+
+msgid "sync"
+msgstr "Синхронно"
 
 msgid "Sync <0/> instead"
 msgstr "Синхронизировать <0/> вместо этого"
@@ -15452,12 +15661,19 @@ msgstr "Системная"
 msgid "System tray only"
 msgstr "Только область уведомлений"
 
+msgid "Tab"
+msgstr "Вкладка"
+
 msgid "Tab label"
 msgstr "Название вкладки"
 
 msgid "Table"
 msgstr "Таблица"
 
+msgid "Tabs"
+msgstr "Вкладки"
+
+msgctxt "block that holds several tabs"
 msgid "Tabs"
 msgstr "Вкладки"
 
@@ -15499,6 +15715,9 @@ msgstr "Нажмите «Подключить» и войдите в OpenKnowled
 
 msgid "Tap to jump · hold low to duck"
 msgstr "Коснитесь — прыгнуть · удерживайте внизу — пригнуться"
+
+msgid "Target"
+msgstr "Цель"
 
 msgid "Task list"
 msgstr "Список задач"
@@ -17888,6 +18107,9 @@ msgstr "Думал <0>{duration}</0>"
 msgid "Timeline"
 msgstr "Хронология"
 
+msgid "Tip"
+msgstr "Совет"
+
 msgid "Title"
 msgstr "Заголовок"
 
@@ -18261,6 +18483,9 @@ msgstr "Две страницы (с чётной)"
 
 msgid "Two-page (odd)"
 msgstr "Две страницы (с нечётной)"
+
+msgid "Type"
+msgstr "Тип"
 
 msgid "Type '@' to mention a page"
 msgstr "Введите «@», чтобы упомянуть страницу"
@@ -18849,6 +19074,9 @@ msgstr "Использовать с агентами"
 
 msgid "Use your sign-in picture"
 msgstr "Использовать фото профиля из аккаунта для входа"
+
+msgid "use-credentials"
+msgstr "Использовать учётные данные"
 
 msgid "Used"
 msgstr "Использовано"

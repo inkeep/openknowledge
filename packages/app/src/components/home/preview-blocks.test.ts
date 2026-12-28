@@ -167,3 +167,16 @@ describe('previewBlocks', () => {
     expect(blocks.map((block) => block.text).join('\n')).not.toContain('<@');
   });
 });
+
+test('page previews leave out comments before reading headings and tasks', () => {
+  expect(previewBlocks('<!--\n# Draft\n-->\n- [ ] Read %%note%% this')).toEqual([
+    { kind: 'task', done: false, text: 'Read this' },
+  ]);
+});
+
+test('a divider below an opening comment does not hide the first words', () => {
+  expect(previewBlocks('<!-- Draft -->\n---\nOpening.\n\n---\n\nLater.')).toEqual([
+    { kind: 'p', text: 'Opening.' },
+    { kind: 'p', text: 'Later.' },
+  ]);
+});

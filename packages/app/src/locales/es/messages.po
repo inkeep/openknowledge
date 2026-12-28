@@ -243,9 +243,6 @@ msgstr "Plugin {0}"
 msgid "{0} plugin · {1}"
 msgstr "Plugin {0} · {1}"
 
-msgid "{0} Properties"
-msgstr "Propiedades de {0}"
-
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} se ejecuta en una terminal y no acepta adjuntos — elige un agente integrado en la app."
 
@@ -2340,6 +2337,9 @@ msgstr "Acerca de las carpetas de habilidades"
 msgid "Above"
 msgstr "Arriba"
 
+msgid "Abstract"
+msgstr "Resumen"
+
 msgid "Accept"
 msgstr "Aceptar"
 
@@ -2369,6 +2369,9 @@ msgstr "El acceso a esta página cambió. Inténtalo de nuevo."
 
 msgid "Access was refused. Check your sign-in and brain permissions."
 msgstr "Se denegó el acceso. Comprueba tu sesión y los permisos del cerebro."
+
+msgid "Accordion"
+msgstr "Acordeón"
 
 msgid "Account menu for {displayName}"
 msgstr "Menú de cuenta de {displayName}"
@@ -2768,6 +2771,15 @@ msgstr "Las herramientas de IA leen estos archivos al iniciarse y pueden usarlos
 msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
 msgstr "Es posible que las herramientas de IA que estaban abiertas durante la actualización se hayan desconectado. En Claude Code, escribe {command}, selecciona OpenKnowledge y elige Reconnect. Reinicia las demás herramientas de IA."
 
+msgid "Alias"
+msgstr "Alias"
+
+msgid "Align"
+msgstr "Alineación"
+
+msgid "Align block"
+msgstr "Bloque de alineación"
+
 msgid "Align center"
 msgstr "Alinear al centro"
 
@@ -2783,6 +2795,10 @@ msgstr "Alineación"
 msgctxt "chat history filter"
 msgid "All"
 msgstr "Todos"
+
+msgctxt "find in text"
+msgid "All"
+msgstr "Todas"
 
 msgid "All conflicts resolved. Apply changes to save."
 msgstr "Todos los conflictos resueltos. Aplica los cambios para guardar."
@@ -2886,6 +2902,9 @@ msgstr "También conectado mediante el comando <0>{commandName}</0> y la habilid
 msgid "Also found on this computer"
 msgstr "También encontrados en este ordenador"
 
+msgid "Alt"
+msgstr "Texto alternativo"
+
 msgid "Always open files and folders from {host}"
 msgstr "Abrir siempre los archivos y las carpetas de {host}"
 
@@ -2931,6 +2950,9 @@ msgstr "Aunque no se use, un cerebro en la nube puede conservar su dirección y 
 msgid "An update was installed."
 msgstr "Se instaló una actualización."
 
+msgid "Anchor"
+msgstr "Ancla"
+
 msgid "Anchor in this page"
 msgstr "Ancla en esta página"
 
@@ -2939,6 +2961,9 @@ msgstr "Y {notListed, plural, one {# archivo más} many {# archivos más} other 
 
 msgid "Annual billing isn't available right now."
 msgstr "La facturación anual no está disponible ahora."
+
+msgid "anonymous"
+msgstr "Anónimo"
 
 msgid "Another account started uploading this file, so it continues only when that account signs in on this device"
 msgstr "Otra cuenta empezó a subir este archivo, así que solo continuará cuando esa cuenta inicie sesión en este dispositivo"
@@ -3228,6 +3253,9 @@ msgstr "Recursos"
 msgid "Assigned theme unavailable, showing {shownName}"
 msgstr "El tema asignado no está disponible; se muestra {shownName}"
 
+msgid "async"
+msgstr "Asíncrono"
+
 msgid "Attach a file people can download. You can also drag a file in."
 msgstr "Adjunta un archivo que otros puedan descargar. También puedes arrastrar un archivo."
 
@@ -3264,6 +3292,12 @@ msgstr "No se pudieron preparar los archivos adjuntos. Se conservó tu texto. In
 msgid "Attachments must total under 3 MB."
 msgstr "Los adjuntos deben sumar menos de 3 MB."
 
+msgid "Audio"
+msgstr "Audio"
+
+msgid "auto"
+msgstr "Automático"
+
 msgid "Auto-approved"
 msgstr "Aprobado automáticamente"
 
@@ -3299,6 +3333,9 @@ msgstr "Las actualizaciones automáticas están en pausa hasta que se pueda leer
 
 msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
 msgstr "Las actualizaciones automáticas están desactivadas, así que OpenKnowledge no la descargará. Descárgala desde la página de descarga de tu aplicación o activa «Descargar e instalar actualizaciones automáticamente» en Ajustes > Información y actualizaciones."
+
+msgid "Autoplay"
+msgstr "Reproducción automática"
 
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "Disponible en todos los cerebros de este equipo. No se comparte por git."
@@ -3532,6 +3569,9 @@ msgstr "Navegador"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "El almacenamiento del navegador no está disponible. Permite que este sitio guarde datos o libera espacio y vuelve a intentarlo."
 
+msgid "Bug"
+msgstr "Error de software"
+
 msgid "Bug report {0}"
 msgstr "Informe de error {0}"
 
@@ -3576,6 +3616,9 @@ msgstr "Por OpenKnowledge"
 
 msgid "By tag"
 msgstr "Por etiqueta"
+
+msgid "Callout"
+msgstr "Aviso"
 
 msgid "Callouts draw attention to key information."
 msgstr "Los avisos destacan la información clave."
@@ -3708,6 +3751,12 @@ msgstr "Cardio."
 
 msgid "Cause: {cause}"
 msgstr "Causa: {cause}"
+
+msgid "Caution"
+msgstr "Precaución"
+
+msgid "center"
+msgstr "Centro"
 
 msgid "Center or align a block of content."
 msgstr "Centra o alinea un bloque de contenido."
@@ -4306,8 +4355,14 @@ msgstr "Contraer el grafo"
 msgid "Collapse notifications"
 msgstr "Contraer notificaciones"
 
+msgid "Collapsible"
+msgstr "Plegable"
+
 msgid "Collapsible section with a clickable summary."
 msgstr "Sección plegable con un resumen en el que se puede hacer clic."
+
+msgid "Color"
+msgstr "Color"
 
 msgid "Color theme"
 msgstr "Tema de color"
@@ -4616,6 +4671,9 @@ msgstr "Continuar con anual"
 
 msgid "Continuing with {name}…"
 msgstr "Continuando con {name}…"
+
+msgid "Controls"
+msgstr "Controles"
 
 msgid "Convert selection to footnote"
 msgstr "Convertir la selección en nota al pie"
@@ -5964,11 +6022,17 @@ msgstr "Creando…"
 msgid "Credentials stay on your computer. If this file holds none, rename it and add it again."
 msgstr "Las credenciales se quedan en tu equipo. Si este archivo no contiene ninguna, cámbiale el nombre y añádelo de nuevo."
 
+msgid "Cross-origin"
+msgstr "Acceso entre orígenes"
+
 msgid "Current"
 msgstr "Actual"
 
 msgid "Current file"
 msgstr "Archivo actual"
+
+msgid "Current match"
+msgstr "Coincidencia actual"
 
 msgid "Current page"
 msgstr "Página actual"
@@ -5999,6 +6063,9 @@ msgstr "Recortado a {limit}."
 
 msgid "Cut to fit."
 msgstr "Recortado para caber."
+
+msgid "Danger"
+msgstr "Peligro"
 
 msgid "Danger zone"
 msgstr "Zona de peligro"
@@ -6033,6 +6100,9 @@ msgstr "¿Rechazar la invitación a {workspace}?"
 msgid "Declined"
 msgstr "Rechazado"
 
+msgid "Decoding"
+msgstr "Decodificación"
+
 msgid "Default"
 msgstr "Predeterminado"
 
@@ -6041,6 +6111,9 @@ msgstr "Predeterminado (Carpeta con el nombre del archivo)"
 
 msgid "Default (Show)"
 msgstr "Predeterminado (Mostrar)"
+
+msgid "Default Open"
+msgstr "Abierto de forma predeterminada"
 
 msgid "Delete"
 msgstr "Eliminar"
@@ -6620,6 +6693,9 @@ msgstr "Cada motivo necesita su propia solución. Resolver uno no elimina los de
 msgid "Each repository syncs from the branch it has checked out. If you switch branches later, folder sync pauses until you switch the brain too."
 msgstr "Cada repositorio se sincroniza desde la rama que tiene extraída. Si cambias de rama más adelante, la sincronización de carpeta se pausa hasta que también cambies el cerebro."
 
+msgid "eager"
+msgstr "Inmediata"
+
 msgid "Earlier"
 msgstr "Anteriores"
 
@@ -6809,6 +6885,9 @@ msgstr "email@company.com, email2@company.com"
 
 msgid "Emailed"
 msgstr "Enviado por correo"
+
+msgid "Embed"
+msgstr "Contenido incrustado"
 
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "Inserta una instantánea en vivo de una pizarra de Excalidraw de este cerebro."
@@ -7080,6 +7159,9 @@ msgstr "Todo lo que se guardó en esta ventana vuelve a estar en el cerebro."
 msgid "Everything kept on this device is in the brain again."
 msgstr "Todo lo que se guardó en este dispositivo vuelve a estar en el cerebro."
 
+msgid "Example"
+msgstr "Ejemplo"
+
 msgid "Example: a file added to <0>{exampleDoc}</0> is saved as <1>{exampleFile}</1>"
 msgstr "Ejemplo: un archivo añadido a <0>{exampleDoc}</0> se guarda en <1>{exampleFile}</1>"
 
@@ -7278,11 +7360,17 @@ msgstr "No se pudo reordenar"
 msgid "Failed to update property"
 msgstr "No se pudo actualizar la propiedad"
 
+msgid "Failure"
+msgstr "Fallo"
+
 msgid "Fast"
 msgstr "Rápido"
 
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "Ahora mismo no se pueden enviar comentarios. Inténtalo más tarde."
+
+msgid "Fetch priority"
+msgstr "Prioridad de descarga"
 
 msgid "Fetches a web page"
 msgstr "Obtiene una página web"
@@ -7756,6 +7844,9 @@ msgstr "Formatear JSON"
 msgid "Formatting looked wrong"
 msgstr "El formato se veía mal"
 
+msgid "Formula"
+msgstr "Fórmula"
+
 msgid "Forward"
 msgstr "Adelante"
 
@@ -8077,6 +8168,9 @@ msgstr "Encabezados"
 msgid "Heads up"
 msgstr "Atención"
 
+msgid "Height"
+msgstr "Altura"
+
 msgid "Held"
 msgstr "En espera"
 
@@ -8183,6 +8277,9 @@ msgstr "Ocultar Terminal"
 msgid "Hide thumbnails"
 msgstr "Ocultar las miniaturas"
 
+msgid "high"
+msgstr "Alta"
+
 msgid "Highlight"
 msgstr "Resaltado"
 
@@ -8267,8 +8364,14 @@ msgstr "Abriría {name}. Si tuviera manos."
 msgid "I'm switching to another tool"
 msgstr "Me paso a otra herramienta"
 
+msgid "Icon"
+msgstr "Icono"
+
 msgid "Icon picker"
 msgstr "Selector de iconos"
+
+msgid "Id"
+msgstr "Identificador"
 
 #. js-lingui-explicit-id
 msgid "troubleshooting.lm-studio.config-path-mismatch"
@@ -8345,6 +8448,9 @@ msgstr "No se encontró la imagen: {errorLabel}"
 msgid "Image preview"
 msgstr "Vista previa de imagen"
 
+msgid "Image sources"
+msgstr "Orígenes de imagen"
+
 msgid "Images from anywhere · non-image files must be in the workspace"
 msgstr "Imágenes desde cualquier lugar · los archivos que no son imágenes deben estar en el espacio de trabajo"
 
@@ -8362,6 +8468,9 @@ msgstr "Importar de nuevo"
 
 msgid "Import failed: {0}"
 msgstr "Falló la importación: {0}"
+
+msgid "Important"
+msgstr "Importante"
 
 msgid "Imported {importedLabel}"
 msgstr "Se importó {importedLabel}"
@@ -8446,6 +8555,9 @@ msgstr "Aumenta o reduce la sangría del elemento de lista actual."
 
 msgid "Indented blockquote for citations."
 msgstr "Cita en bloque con sangría para citar fuentes."
+
+msgid "Info"
+msgstr "Información"
 
 msgid "Inherited — set a value here to replace it."
 msgstr "Heredado: define aquí un valor para reemplazarlo."
@@ -8908,6 +9020,9 @@ msgstr "Va al campo de búsqueda, solo en este navegador"
 msgid "Jump to the search field, on this device"
 msgstr "Va al campo de búsqueda, en este dispositivo"
 
+msgid "justify"
+msgstr "Justificado"
+
 msgid "Keep {plan}"
 msgstr "Conservar {plan}"
 
@@ -9066,6 +9181,9 @@ msgstr "Matar la terminal"
 msgid "Known secrets are scrubbed, but other sensitive information may remain."
 msgstr "Se eliminan los secretos conocidos, pero puede quedar otra información sensible."
 
+msgid "Label"
+msgstr "Etiqueta"
+
 msgid "Label <0>(optional display text)</0>"
 msgstr "Etiqueta <0>(texto mostrado, opcional)</0>"
 
@@ -9137,6 +9255,9 @@ msgstr "Diseño"
 
 msgid "Layout options"
 msgstr "Opciones de diseño"
+
+msgid "lazy"
+msgstr "Diferida"
 
 #. Button on each setup row that opens a short explanation of what that row does, and for some rows the files it writes to
 msgid "Learn more"
@@ -9214,6 +9335,9 @@ msgstr "Salir del espacio de trabajo"
 
 msgid "Leaving"
 msgstr "Saliendo"
+
+msgid "left"
+msgstr "Izquierda"
 
 msgid "Legacy skill folders"
 msgstr "Carpetas de habilidades heredadas"
@@ -9319,6 +9443,10 @@ msgstr "Cargar más"
 
 msgid "Loading"
 msgstr "Cargando"
+
+msgctxt "image property"
+msgid "Loading"
+msgstr "Carga"
 
 msgid "Loading {fileName}"
 msgstr "Cargando {fileName}"
@@ -9461,6 +9589,9 @@ msgstr "Parece que la aplicación de escritorio aún no está instalada."
 msgid "Loom video player"
 msgstr "Reproductor de video de Loom"
 
+msgid "Loop"
+msgstr "Repetir en bucle"
+
 msgid "Lose access"
 msgstr "Pierden el acceso"
 
@@ -9475,6 +9606,9 @@ msgstr "Pierde el acceso al cerebro."
 
 msgid "Lost connection to {name}."
 msgstr "Se perdió la conexión con {name}."
+
+msgid "low"
+msgstr "Baja"
 
 msgid "Lowercase first"
 msgstr "Minúsculas primero"
@@ -9596,6 +9730,9 @@ msgstr "Distinguir mayúsculas"
 msgid "Matching settings"
 msgstr "Ajustes que coinciden"
 
+msgid "Math"
+msgstr "Matemáticas"
+
 msgid "Math written in LaTeX, inside a line of text."
 msgstr "Matemáticas escritas en LaTeX, dentro de una línea de texto."
 
@@ -9677,6 +9814,9 @@ msgstr "Mensaje demasiado grande. Se conservó tu borrador. Quita parte del cont
 msgid "Messages since {since} won't be kept after OpenKnowledge restarts, even if you fix this."
 msgstr "Los mensajes desde {since} no se conservarán cuando OpenKnowledge se reinicie, aunque lo soluciones."
 
+msgid "metadata"
+msgstr "Metadatos"
+
 msgid "metadata must map text keys to text values"
 msgstr "metadata debe asignar claves de texto a valores de texto"
 
@@ -9686,6 +9826,9 @@ msgstr "Migrar proyectos"
 msgid "Minimize"
 msgstr "Minimizar"
 
+msgid "Mirror"
+msgstr "Espejo"
+
 msgid "Mirror loading <0>{mirrorRef}</0>"
 msgstr "El espejo está cargando <0>{mirrorRef}</0>"
 
@@ -9694,6 +9837,9 @@ msgstr "Espejo de <0>{src}</0>"
 
 msgid "Mirror of <0>api-spec.md</0>"
 msgstr "Espejo de <0>api-spec.md</0>"
+
+msgid "Mirror Source"
+msgstr "Origen del espejo"
 
 msgid "Mirror source <0>{label}</0>"
 msgstr "Origen del espejo <0>{label}</0>"
@@ -10082,6 +10228,9 @@ msgstr "Rumiando…"
 msgid "Musing…"
 msgstr "Cavilando…"
 
+msgid "Muted"
+msgstr "Sin sonido"
+
 msgid "Muted section heading."
 msgstr "Encabezado de sección atenuado."
 
@@ -10307,6 +10456,10 @@ msgstr "Se rechazan las nuevas subidas. {used} subidos, contando los recursos el
 
 msgid "New window"
 msgstr "Ventana nueva"
+
+msgctxt "find in text"
+msgid "Next"
+msgstr "Siguiente"
 
 msgid "Next bill"
 msgstr "Próxima factura"
@@ -10751,6 +10904,9 @@ msgstr "Nadie puede abrir {0} ni sus cerebros. Su suscripción se cancela de inm
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "Nadie puede abrir {0} ni sus cerebros. Esta acción no se puede deshacer."
 
+msgid "none"
+msgstr "Ninguno"
+
 msgid "None"
 msgstr "Ninguno"
 
@@ -10956,6 +11112,9 @@ msgstr "No existía antes."
 msgid "Not written yet"
 msgstr "Aún sin escribir"
 
+msgid "Note"
+msgstr "Nota"
+
 msgid "Notes from your last {MAX_BUNDLED_LEDGER_REPORTS} bug reports on this computer. You can see them in Bug report history."
 msgstr "Notas de tus últimos {MAX_BUNDLED_LEDGER_REPORTS} informes de error en este equipo. Puedes verlos en Historial de informes de error."
 
@@ -11117,6 +11276,9 @@ msgstr "En un plan Team o Enterprise de Claude, primero lo añade un propietario
 
 msgid "On hold since this brain moved to the cloud. This file doesn't sync until you resolve it."
 msgstr "En espera desde que este cerebro se trasladó a la nube. Este archivo no se sincroniza hasta que lo resuelvas."
+
+msgid "on line"
+msgstr "en la línea"
 
 msgid "On this computer"
 msgstr "En este equipo"
@@ -12388,6 +12550,9 @@ msgstr "Límites del plan"
 msgid "Plans"
 msgstr "Planes"
 
+msgid "Play inline"
+msgstr "Reproducir en la página"
+
 msgid "Please change the URL of the workspace {workspaceName} from {url} to: "
 msgstr "Cambien la URL del espacio de trabajo {workspaceName} de {url} a: "
 
@@ -12418,11 +12583,17 @@ msgstr "Posibles ediciones perdidas"
 msgid "Post again"
 msgstr "Publicar de nuevo"
 
+msgid "Poster"
+msgstr "Imagen de vista previa"
+
 msgid "Posting paused; access or connection needs attention."
 msgstr "Publicación pausada; revisa el acceso o la conexión."
 
 msgid "PowerShell"
 msgstr "PowerShell"
+
+msgid "Preload"
+msgstr "Precarga"
 
 msgid "Preparing"
 msgstr "Preparando"
@@ -12493,6 +12664,10 @@ msgstr "Vista previa no disponible."
 
 msgid "Preview unavailable. Source editing still works."
 msgstr "Vista previa no disponible. La edición del texto fuente sigue funcionando."
+
+msgctxt "find in text"
+msgid "Previous"
+msgstr "Anterior"
 
 msgid "Previous cloud brain address: <0>{brainUrl}</0>"
 msgstr "Dirección del cerebro anterior en la nube: <0>{brainUrl}</0>"
@@ -12622,6 +12797,9 @@ msgstr "Coloca la habilidad de OpenKnowledge en la carpeta de habilidades de tod
 
 msgid "Puzzling…"
 msgstr "Descifrando…"
+
+msgid "Question"
+msgstr "Pregunta"
 
 msgid "Queue message"
 msgstr "Poner el mensaje en cola"
@@ -12899,11 +13077,17 @@ msgstr "Referencia"
 msgid "Reference <0>{0}</0>"
 msgstr "Referencia <0>{0}</0>"
 
+msgid "Referrer policy"
+msgstr "Política de referencia"
+
 msgid "Reflecting…"
 msgstr "Reflexionando…"
 
 msgid "Refresh list"
 msgstr "Actualizar lista"
+
+msgid "Regex"
+msgstr "Regex"
 
 #. Learn more summary for the first-launch MCP row; harnesses are agent tools such as Claude Code or Codex
 msgid "Registers the OpenKnowledge MCP in the agent apps and harnesses found on your computer."
@@ -13318,6 +13502,10 @@ msgstr "Sustituye «{name}» por un nombre de archivo o carpeta."
 msgid "Replace {keyName}"
 msgstr "Reemplazar {keyName}"
 
+msgctxt "find in text"
+msgid "Replace all"
+msgstr "Reemplazar todo"
+
 msgid "Replace all matches"
 msgstr "Reemplazar todas las coincidencias"
 
@@ -13332,6 +13520,12 @@ msgstr "Reemplazar la coincidencia actual desde el campo"
 
 msgid "Replace the active match from the replace field."
 msgstr "Reemplaza la coincidencia activa con el contenido del campo de reemplazo."
+
+msgid "Replaced match on line $"
+msgstr "Se reemplazó la coincidencia en la línea $"
+
+msgid "Replacements: $"
+msgstr "Reemplazos: $"
 
 msgid "Replaces the existing {server} entry in this file. Other servers in the file are left alone."
 msgstr "Sustituye la entrada {server} existente en este archivo. Los demás servidores del archivo no se modifican."
@@ -13632,6 +13826,9 @@ msgstr "Revisa qué se traslada a la nube"
 
 msgid "Review your report"
 msgstr "Revisa tu informe"
+
+msgid "right"
+msgstr "Derecha"
 
 msgid "Role"
 msgstr "Función"
@@ -14632,6 +14829,9 @@ msgstr "Tamaño"
 msgid "Size not available"
 msgstr "Tamaño no disponible"
 
+msgid "Sizes"
+msgstr "Tamaños"
+
 msgid "Sizes include each file's history."
 msgstr "Los tamaños incluyen el historial de cada archivo."
 
@@ -15011,6 +15211,9 @@ msgstr "Dividir el elemento de lista"
 msgid "Spread the word"
 msgstr "Corre la voz"
 
+msgid "Src"
+msgstr "Origen"
+
 msgid "Stage the selected passage in the agents panel, ready to extend and send."
 msgstr "Prepara el fragmento seleccionado en el panel de agentes, listo para ampliar y enviar."
 
@@ -15282,6 +15485,9 @@ msgstr "Suscripción"
 msgid "Subscriptions aren't available right now."
 msgstr "Ahora mismo no hay suscripciones disponibles."
 
+msgid "Success"
+msgstr "Éxito"
+
 msgid "Suggestion menu navigation"
 msgstr "Navegación por el menú de sugerencias"
 
@@ -15335,6 +15541,9 @@ msgstr "Enlace simbólico"
 
 msgid "Symlink to {targetPath}"
 msgstr "Enlace simbólico a {targetPath}"
+
+msgid "sync"
+msgstr "Síncrono"
 
 msgid "Sync <0/> instead"
 msgstr "Sincronizar <0/> en su lugar"
@@ -15450,12 +15659,19 @@ msgstr "Sistema"
 msgid "System tray only"
 msgstr "Solo la bandeja del sistema"
 
+msgid "Tab"
+msgstr "Pestaña"
+
 msgid "Tab label"
 msgstr "Etiqueta de la pestaña"
 
 msgid "Table"
 msgstr "Tabla"
 
+msgid "Tabs"
+msgstr "Pestañas"
+
+msgctxt "block that holds several tabs"
 msgid "Tabs"
 msgstr "Pestañas"
 
@@ -15497,6 +15713,9 @@ msgstr "Toca Conectar e inicia sesión en OpenKnowledge."
 
 msgid "Tap to jump · hold low to duck"
 msgstr "Toca para saltar · mantén abajo para agacharte"
+
+msgid "Target"
+msgstr "Destino"
 
 msgid "Task list"
 msgstr "Lista de tareas"
@@ -17886,6 +18105,9 @@ msgstr "Pensó durante <0>{duration}</0>"
 msgid "Timeline"
 msgstr "Cronología"
 
+msgid "Tip"
+msgstr "Consejo"
+
 msgid "Title"
 msgstr "Título"
 
@@ -18259,6 +18481,9 @@ msgstr "Dos páginas (pares)"
 
 msgid "Two-page (odd)"
 msgstr "Dos páginas (impares)"
+
+msgid "Type"
+msgstr "Tipo"
 
 msgid "Type '@' to mention a page"
 msgstr "Escribe '@' para mencionar una página"
@@ -18847,6 +19072,9 @@ msgstr "Usar con agentes"
 
 msgid "Use your sign-in picture"
 msgstr "Usar tu foto de perfil de inicio de sesión"
+
+msgid "use-credentials"
+msgstr "Usar credenciales"
 
 msgid "Used"
 msgstr "Usado"

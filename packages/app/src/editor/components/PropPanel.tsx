@@ -1,5 +1,4 @@
 import type { PropDef } from '@inkeep/openknowledge-core/registry/types';
-import { t } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ChevronDown, Clock, Upload } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -47,6 +46,7 @@ import { useFileOpsCapabilities, useFileOpsWaitForSetup } from '@/lib/file-ops-c
 import { refuseOverStorageLimit } from '@/lib/storage-limit-capability.ts';
 import { toast } from '@/lib/toast';
 import { LazyCodeMirrorPropInput } from './lazy-code-mirror-surfaces.tsx';
+import { propertyChoices, propertyNames } from './property-labels';
 
 function advancedOpenItem(descriptorName: string) {
   return localItem(`ok.propPanel.advanced.${descriptorName}`, {
@@ -205,6 +205,9 @@ function PropControl({
   onDismiss?: () => void;
   isAutoFocused: boolean;
 }) {
+  const { t } = useLingui();
+  const message = propertyNames.get(propDef.name);
+  const label = message ? t(message) : humanizePropName(propDef.name);
   const fileOps = useFileOpsCapabilities();
   const fileOpsWaitForSetup = useFileOpsWaitForSetup();
   const handleDismissKeyDown = onDismiss
@@ -233,7 +236,7 @@ function PropControl({
         return (
           <div className="flex flex-col gap-1">
             <label id={labelId} htmlFor={stringId} className="text-xs text-muted-foreground">
-              {humanizePropName(propDef.name)}
+              {label}
             </label>
             <LazyCodeMirrorPropInput
               id={stringId}
@@ -257,7 +260,7 @@ function PropControl({
         return (
           <div className="flex flex-col gap-1">
             <label htmlFor={stringId} className="text-xs text-muted-foreground">
-              {humanizePropName(propDef.name)}
+              {label}
             </label>
             <IconPickerInput
               id={stringId}
@@ -279,7 +282,7 @@ function PropControl({
         return (
           <div className="flex flex-col gap-1">
             <label htmlFor={stringId} className="text-xs text-muted-foreground">
-              {humanizePropName(propDef.name)}
+              {label}
             </label>
             <ColorPickerInput
               id={stringId}
@@ -305,7 +308,7 @@ function PropControl({
         return (
           <div className="flex flex-col gap-1">
             <label htmlFor={stringId} className="text-xs text-muted-foreground">
-              {humanizePropName(propDef.name)}
+              {label}
             </label>
             <DocumentAutocomplete
               id={stringId}
@@ -324,7 +327,7 @@ function PropControl({
         return (
           <div className="flex flex-col gap-1">
             <label htmlFor={stringId} className="text-xs text-muted-foreground">
-              {humanizePropName(propDef.name)}
+              {label}
             </label>
             <BoardSrcPicker
               id={stringId}
@@ -343,7 +346,7 @@ function PropControl({
         return (
           <div className="flex flex-col gap-1">
             <label htmlFor={stringId} className="text-xs text-muted-foreground">
-              {humanizePropName(propDef.name)}
+              {label}
             </label>
             <MirrorSourceAutocomplete
               id={stringId}
@@ -363,7 +366,7 @@ function PropControl({
         return (
           <div className="flex flex-col gap-1">
             <label htmlFor={stringId} className="text-xs text-muted-foreground">
-              {humanizePropName(propDef.name)}
+              {label}
             </label>
             <WikiEmbedTargetPicker
               id={stringId}
@@ -383,7 +386,7 @@ function PropControl({
         return (
           <div className="flex flex-col gap-1">
             <label htmlFor={stringId} className="text-xs text-muted-foreground">
-              {humanizePropName(propDef.name)}
+              {label}
             </label>
             <div>
               <Input
@@ -440,7 +443,7 @@ function PropControl({
       return (
         <div className="flex flex-col gap-1">
           <label htmlFor={stringId} className="text-xs text-muted-foreground">
-            {humanizePropName(propDef.name)}
+            {label}
           </label>
           <div className="flex flex-col gap-1.5">
             {accept !== undefined ? (
@@ -519,11 +522,10 @@ function PropControl({
 
     case 'boolean': {
       const boolId = `prop-${propDef.name}`;
-      const boolLabel = humanizePropName(propDef.name);
       return (
         <div className="flex items-center justify-between gap-2">
           <label htmlFor={boolId} className="text-xs text-muted-foreground">
-            {boolLabel}
+            {label}
           </label>
           <Switch
             id={boolId}
@@ -545,12 +547,15 @@ function PropControl({
         : ((value as string) ?? propDef.defaultValue ?? propDef.enumValues[0] ?? '');
       const enumChoices = [
         ...(unsetChoice ? [{ value: UNSET_ENUM_CHOICE, label: unsetChoiceLabel }] : []),
-        ...propDef.enumValues.map((v) => ({ value: v, label: v })),
+        ...propDef.enumValues.map((value) => {
+          const choice = propertyChoices.get(value);
+          return { value, label: choice ? t(choice) : value };
+        }),
       ];
       return (
         <div className="flex flex-col gap-1">
           <label htmlFor={enumId} className="text-xs text-muted-foreground">
-            {humanizePropName(propDef.name)}
+            {label}
           </label>
           <Select
             value={enumValue}
@@ -580,7 +585,7 @@ function PropControl({
       return (
         <div className="flex flex-col gap-1">
           <label htmlFor={numberId} className="text-xs text-muted-foreground">
-            {humanizePropName(propDef.name)}
+            {label}
           </label>
           <Input
             id={numberId}

@@ -1,4 +1,5 @@
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
+import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { decodeEntityRefs } from '@inkeep/openknowledge-core/markdown/entity-ref-guard';
 import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import {
@@ -32,6 +33,9 @@ const TABLE_DIVIDER_RE = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/;
 
 const LIST_ITEM_RE = /^(?:[-*+]|\d+[.)])\s/;
 
+const LIST_NUMBER_OR_LETTER_RE = /(?<=^[ \t>*+-]*)\d+[.)](?=[ \t])|([^\s!-/:-@[-`{-~])/gu;
+const TRACE_LETTER = '\u{A66E}';
+
 const TAG_RE =
   /<(\/?)([A-Za-z][\w.:-]*)(?![\w.:-])((?:"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\}|[^<>"'{}])*)>/g;
 
@@ -42,17 +46,28 @@ export function extractDocExcerpt(markdown: string, options: DocExcerptOptions =
   const maxChars = options.maxChars ?? DEFAULT_MAX_CHARS;
   const anchor = options.anchor?.trim() || null;
 
-  const { body } = stripFrontmatter(markdown);
+  const body = bodyWithoutComments(markdown);
   const lines = body.split('\n').map(stripCarriageReturn);
 
   const linesToParse = anchor ? lines : lines.slice(0, 2 * MAX_SCAN_LINES);
   const page = pageBlocks(linesToParse.join('\n'));
 
   const markup = pageMarkup(linesToParse, page);
-  const sectionLines = anchor ? collectSection(lines, page, markup, anchor, maxLines) : null;
+  const hasComments = body !== stripFrontmatter(markdown).body;
+  const heading =
+    anchor &&
+    (hasComments
+      ? findShownHeading(markdown, page, anchor)
+      : findHeadingForAnchor(page.headings, anchor));
+  const sectionLines = heading ? collectSection(lines, page, markup, heading, maxLines) : null;
   const collected = sectionLines ?? collectDocHead(lines, page, markup, maxLines);
 
   return joinExcerpt(collected, maxChars);
+}
+
+export function bodyWithoutComments(markdown: string): string {
+  const { frontmatter } = stripFrontmatter(markdown);
+  return withoutMarkdownComments(markdown).slice(frontmatter.length);
 }
 
 export function extractSourceExcerpt(source: string): string {
@@ -133,12 +148,9 @@ function collectSection(
   lines: string[],
   page: PageBlocks,
   markup: PageMarkup,
-  anchor: string,
+  heading: PageHeading,
   maxLines: number,
-): string[] | null {
-  const heading = findHeadingForAnchor(page.headings, anchor);
-  if (!heading) return null;
-
+): string[] {
   const out: string[] = [];
   const headingText = stripLineMarkup(`# ${heading.text}`, markup);
   if (headingText) out.push(headingText);
@@ -156,6 +168,27 @@ function collectSection(
     if (text) out.push(text);
   }
   return out;
+}
+
+function findShownHeading(
+  markdown: string,
+  shown: PageBlocks,
+  anchor: string,
+): PageHeading | undefined {
+  const { frontmatter, body } = stripFrontmatter(markdown);
+  const target = findHeadingForAnchor(pageBlocks(body).headings, anchor);
+  if (!target) return;
+  const lines = body.split('\n');
+  for (let at = target.line; at <= target.lastLine; at++)
+    lines[at] = withTracedTitle(lines[at] ?? '');
+  const traced = pageBlocks(bodyWithoutComments(frontmatter + lines.join('\n')));
+  return shown.headings.find(({ text }, nth) => text !== traced.headings[nth]?.text);
+}
+
+function withTracedTitle(line: string): string {
+  return line.replace(LIST_NUMBER_OR_LETTER_RE, (match, letter?: string) =>
+    letter === undefined ? match : TRACE_LETTER,
+  );
 }
 
 function findHeadingForAnchor(

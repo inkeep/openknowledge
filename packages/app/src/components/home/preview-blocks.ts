@@ -1,6 +1,9 @@
-import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { pageBlocks } from '@inkeep/openknowledge-core/utils/heading-scan';
-import { pageMarkup, stripLineMarkup } from '@/editor/link-preview/doc-excerpt';
+import {
+  bodyWithoutComments,
+  pageMarkup,
+  stripLineMarkup,
+} from '@/editor/link-preview/doc-excerpt';
 
 export type PreviewBlock =
   | { readonly kind: 'h1' | 'h2' | 'p' | 'li'; readonly text: string }
@@ -15,8 +18,8 @@ export function previewBlocks(
   limit = 14,
   mentionName?: (userId: string) => string,
 ): PreviewBlock[] {
-  const lines = stripFrontmatter(markdown)
-    .body.split('\n', MAX_SCAN_LINES)
+  const lines = bodyWithoutComments(markdown)
+    .split('\n', MAX_SCAN_LINES)
     .map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
   const page = pageBlocks(lines.join('\n'));
   const markup = pageMarkup(lines, page);

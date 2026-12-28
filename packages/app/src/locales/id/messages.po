@@ -243,9 +243,6 @@ msgstr "Plugin {0}"
 msgid "{0} plugin · {1}"
 msgstr "Plugin {0} · {1}"
 
-msgid "{0} Properties"
-msgstr "Properti {0}"
-
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} berjalan di terminal dan tidak menerima lampiran — pilih agen dalam aplikasi."
 
@@ -2340,6 +2337,9 @@ msgstr "Tentang folder keterampilan"
 msgid "Above"
 msgstr "Di atas"
 
+msgid "Abstract"
+msgstr "Ringkasan"
+
 msgid "Accept"
 msgstr "Terima"
 
@@ -2369,6 +2369,9 @@ msgstr "Akses ke halaman ini berubah. Coba lagi."
 
 msgid "Access was refused. Check your sign-in and brain permissions."
 msgstr "Akses ditolak. Periksa status masuk dan izin otak Anda."
+
+msgid "Accordion"
+msgstr "Akordeon"
 
 msgid "Account menu for {displayName}"
 msgstr "Menu akun {displayName}"
@@ -2768,6 +2771,15 @@ msgstr "Alat AI membaca file ini saat dimulai, dan dapat menggunakannya untuk me
 msgid "AI tools that were open during the update may have disconnected. In Claude Code, type {command}, select OpenKnowledge and choose Reconnect. Restart other AI tools."
 msgstr "Alat AI yang terbuka selama pembaruan mungkin terputus. Di Claude Code, ketik {command}, pilih OpenKnowledge, lalu pilih Reconnect. Mulai ulang alat AI lainnya."
 
+msgid "Alias"
+msgstr "Alias"
+
+msgid "Align"
+msgstr "Perataan"
+
+msgid "Align block"
+msgstr "Blok perataan"
+
 msgid "Align center"
 msgstr "Rata tengah"
 
@@ -2781,6 +2793,10 @@ msgid "Alignment"
 msgstr "Perataan"
 
 msgctxt "chat history filter"
+msgid "All"
+msgstr "Semua"
+
+msgctxt "find in text"
 msgid "All"
 msgstr "Semua"
 
@@ -2886,6 +2902,9 @@ msgstr "Juga terhubung melalui perintah <0>{commandName}</0> dan keterampilan. M
 msgid "Also found on this computer"
 msgstr "Juga ditemukan di komputer ini"
 
+msgid "Alt"
+msgstr "Teks alternatif"
+
 msgid "Always open files and folders from {host}"
 msgstr "Selalu buka berkas dan folder dari {host}"
 
@@ -2931,6 +2950,9 @@ msgstr "Otak di cloud yang tidak digunakan masih bisa menempati alamatnya dan di
 msgid "An update was installed."
 msgstr "Pembaruan telah dipasang."
 
+msgid "Anchor"
+msgstr "Jangkar"
+
 msgid "Anchor in this page"
 msgstr "Jangkar di halaman ini"
 
@@ -2939,6 +2961,9 @@ msgstr "Dan {notListed, plural, other {# file lainnya}}"
 
 msgid "Annual billing isn't available right now."
 msgstr "Penagihan tahunan tidak tersedia saat ini."
+
+msgid "anonymous"
+msgstr "Anonim"
 
 msgid "Another account started uploading this file, so it continues only when that account signs in on this device"
 msgstr "Akun lain mulai mengunggah berkas ini, jadi unggahan hanya berlanjut saat akun itu masuk di perangkat ini"
@@ -3228,6 +3253,9 @@ msgstr "Aset"
 msgid "Assigned theme unavailable, showing {shownName}"
 msgstr "Tema yang ditetapkan tidak tersedia, menampilkan {shownName}"
 
+msgid "async"
+msgstr "Asinkron"
+
 msgid "Attach a file people can download. You can also drag a file in."
 msgstr "Lampirkan berkas yang bisa diunduh orang lain. Anda juga bisa menyeret berkas ke sini."
 
@@ -3264,6 +3292,12 @@ msgstr "Lampiran tidak dapat disiapkan. Teks Anda disimpan. Coba lagi."
 msgid "Attachments must total under 3 MB."
 msgstr "Total lampiran harus di bawah 3 MB."
 
+msgid "Audio"
+msgstr "Audio"
+
+msgid "auto"
+msgstr "Otomatis"
+
 msgid "Auto-approved"
 msgstr "Disetujui otomatis"
 
@@ -3299,6 +3333,9 @@ msgstr "Pembaruan otomatis dijeda hingga berkas pengaturan perangkat ini dapat d
 
 msgid "Automatic updates are turned off, so OpenKnowledge will not download it. Download it from your app's download page, or turn on \"Download and install updates automatically\" in Settings > About & updates."
 msgstr "Pembaruan otomatis dinonaktifkan, jadi OpenKnowledge tidak akan mengunduhnya. Unduh dari halaman unduhan aplikasi Anda, atau aktifkan “Unduh dan pasang pembaruan secara otomatis” di Pengaturan > Tentang & pembaruan."
+
+msgid "Autoplay"
+msgstr "Putar otomatis"
 
 msgid "Available in every brain on this machine. Not shared through git."
 msgstr "Tersedia di setiap otak pada komputer ini. Tidak dibagikan lewat git."
@@ -3532,6 +3569,9 @@ msgstr "Browser"
 msgid "Browser storage is unavailable. Allow this site to store data or free up space, then try again."
 msgstr "Penyimpanan browser tidak tersedia. Izinkan situs ini menyimpan data atau kosongkan sebagian ruang penyimpanan, lalu coba lagi."
 
+msgid "Bug"
+msgstr "Bug"
+
 msgid "Bug report {0}"
 msgstr "Laporan bug {0}"
 
@@ -3576,6 +3616,9 @@ msgstr "Oleh OpenKnowledge"
 
 msgid "By tag"
 msgstr "Berdasarkan tag"
+
+msgid "Callout"
+msgstr "Kotak sorot"
 
 msgid "Callouts draw attention to key information."
 msgstr "Kotak sorot menarik perhatian ke informasi penting."
@@ -3708,6 +3751,12 @@ msgstr "Kardio."
 
 msgid "Cause: {cause}"
 msgstr "Penyebab: {cause}"
+
+msgid "Caution"
+msgstr "Perhatian"
+
+msgid "center"
+msgstr "Tengah"
 
 msgid "Center or align a block of content."
 msgstr "Ratakan tengah atau ratakan sebuah blok konten."
@@ -4306,8 +4355,14 @@ msgstr "Ciutkan graf"
 msgid "Collapse notifications"
 msgstr "Ciutkan notifikasi"
 
+msgid "Collapsible"
+msgstr "Dapat diciutkan"
+
 msgid "Collapsible section with a clickable summary."
 msgstr "Bagian yang bisa diciutkan dengan ringkasan yang bisa diklik."
+
+msgid "Color"
+msgstr "Warna"
 
 msgid "Color theme"
 msgstr "Tema warna"
@@ -4616,6 +4671,9 @@ msgstr "Lanjutkan dengan tahunan"
 
 msgid "Continuing with {name}…"
 msgstr "Melanjutkan dengan {name}…"
+
+msgid "Controls"
+msgstr "Kontrol"
 
 msgid "Convert selection to footnote"
 msgstr "Ubah pilihan menjadi catatan kaki"
@@ -5964,11 +6022,17 @@ msgstr "Membuat…"
 msgid "Credentials stay on your computer. If this file holds none, rename it and add it again."
 msgstr "Kredensial tetap di komputer Anda. Jika berkas ini tidak berisi kredensial, ganti namanya lalu tambahkan lagi."
 
+msgid "Cross-origin"
+msgstr "Lintas asal"
+
 msgid "Current"
 msgstr "Saat ini"
 
 msgid "Current file"
 msgstr "Berkas saat ini"
+
+msgid "Current match"
+msgstr "Kecocokan saat ini"
 
 msgid "Current page"
 msgstr "Halaman saat ini"
@@ -5999,6 +6063,9 @@ msgstr "Dipotong menjadi {limit}."
 
 msgid "Cut to fit."
 msgstr "Dipotong agar muat."
+
+msgid "Danger"
+msgstr "Bahaya"
 
 msgid "Danger zone"
 msgstr "Zona berbahaya"
@@ -6033,6 +6100,9 @@ msgstr "Tolak undangan ke {workspace}?"
 msgid "Declined"
 msgstr "Ditolak"
 
+msgid "Decoding"
+msgstr "Pendekodean"
+
 msgid "Default"
 msgstr "Bawaan"
 
@@ -6041,6 +6111,9 @@ msgstr "Bawaan (Folder bernama sesuai berkas)"
 
 msgid "Default (Show)"
 msgstr "Bawaan (Tampilkan)"
+
+msgid "Default Open"
+msgstr "Terbuka secara default"
 
 msgid "Delete"
 msgstr "Hapus"
@@ -6620,6 +6693,9 @@ msgstr "Setiap alasan perlu diperbaiki sendiri-sendiri. Menyelesaikan satu alasa
 msgid "Each repository syncs from the branch it has checked out. If you switch branches later, folder sync pauses until you switch the brain too."
 msgstr "Setiap repositori menyinkronkan dari cabang yang sedang di-checkout. Jika Anda beralih cabang nanti, sinkronisasi folder dijeda hingga Anda juga mengalihkan otak."
 
+msgid "eager"
+msgstr "Segera"
+
 msgid "Earlier"
 msgstr "Sebelumnya"
 
@@ -6809,6 +6885,9 @@ msgstr "email@company.com, email2@company.com"
 
 msgid "Emailed"
 msgstr "Dikirim lewat surel"
+
+msgid "Embed"
+msgstr "Sematan"
 
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "Sematkan cuplikan langsung papan Excalidraw dari otak ini."
@@ -7080,6 +7159,9 @@ msgstr "Semua yang disimpan di jendela ini sudah ada di otak lagi."
 msgid "Everything kept on this device is in the brain again."
 msgstr "Semua yang disimpan di perangkat ini sudah ada di otak lagi."
 
+msgid "Example"
+msgstr "Contoh"
+
 msgid "Example: a file added to <0>{exampleDoc}</0> is saved as <1>{exampleFile}</1>"
 msgstr "Contoh: berkas yang ditambahkan ke <0>{exampleDoc}</0> disimpan di <1>{exampleFile}</1>"
 
@@ -7278,11 +7360,17 @@ msgstr "Gagal menata ulang"
 msgid "Failed to update property"
 msgstr "Gagal memperbarui properti"
 
+msgid "Failure"
+msgstr "Kegagalan"
+
 msgid "Fast"
 msgstr "Cepat"
 
 msgid "Feedback isn't available right now. Please try again later."
 msgstr "Masukan tidak tersedia saat ini. Silakan coba lagi nanti."
+
+msgid "Fetch priority"
+msgstr "Prioritas pengunduhan"
 
 msgid "Fetches a web page"
 msgstr "Mengambil halaman web"
@@ -7756,6 +7844,9 @@ msgstr "Format JSON"
 msgid "Formatting looked wrong"
 msgstr "Format terlihat salah"
 
+msgid "Formula"
+msgstr "Rumus"
+
 msgid "Forward"
 msgstr "Maju"
 
@@ -8077,6 +8168,9 @@ msgstr "Judul"
 msgid "Heads up"
 msgstr "Perhatian"
 
+msgid "Height"
+msgstr "Tinggi"
+
 msgid "Held"
 msgstr "Ditahan"
 
@@ -8183,6 +8277,9 @@ msgstr "Sembunyikan Terminal"
 msgid "Hide thumbnails"
 msgstr "Sembunyikan gambar mini"
 
+msgid "high"
+msgstr "Tinggi"
+
 msgid "Highlight"
 msgstr "Sorotan"
 
@@ -8267,8 +8364,14 @@ msgstr "Aku mau buka {name}. Kalau punya tangan."
 msgid "I'm switching to another tool"
 msgstr "Saya beralih ke alat lain"
 
+msgid "Icon"
+msgstr "Ikon"
+
 msgid "Icon picker"
 msgstr "Pemilih ikon"
+
+msgid "Id"
+msgstr "ID"
 
 #. js-lingui-explicit-id
 msgid "troubleshooting.lm-studio.config-path-mismatch"
@@ -8345,6 +8448,9 @@ msgstr "Gambar tidak ditemukan: {errorLabel}"
 msgid "Image preview"
 msgstr "Pratinjau gambar"
 
+msgid "Image sources"
+msgstr "Sumber gambar"
+
 msgid "Images from anywhere · non-image files must be in the workspace"
 msgstr "Gambar dari mana saja · berkas non-gambar harus berada di ruang kerja"
 
@@ -8362,6 +8468,9 @@ msgstr "Impor lagi"
 
 msgid "Import failed: {0}"
 msgstr "Impor gagal: {0}"
+
+msgid "Important"
+msgstr "Penting"
 
 msgid "Imported {importedLabel}"
 msgstr "{importedLabel} diimpor"
@@ -8446,6 +8555,9 @@ msgstr "Menambah atau mengurangi indentasi item daftar saat ini."
 
 msgid "Indented blockquote for citations."
 msgstr "Kutipan blok berindentasi untuk mengutip sumber."
+
+msgid "Info"
+msgstr "Informasi"
 
 msgid "Inherited — set a value here to replace it."
 msgstr "Diwarisi — setel sebuah nilai di sini untuk menggantinya."
@@ -8908,6 +9020,9 @@ msgstr "Langsung ke kolom pencarian, hanya di browser ini"
 msgid "Jump to the search field, on this device"
 msgstr "Langsung ke kolom pencarian, di perangkat ini"
 
+msgid "justify"
+msgstr "Rata kiri kanan"
+
 msgid "Keep {plan}"
 msgstr "Pertahankan {plan}"
 
@@ -9066,6 +9181,9 @@ msgstr "Matikan Terminal"
 msgid "Known secrets are scrubbed, but other sensitive information may remain."
 msgstr "Rahasia yang dikenali dihapus, tetapi informasi sensitif lainnya mungkin masih ada."
 
+msgid "Label"
+msgstr "Label"
+
 msgid "Label <0>(optional display text)</0>"
 msgstr "Label <0>(teks tampilan opsional)</0>"
 
@@ -9137,6 +9255,9 @@ msgstr "Tata letak"
 
 msgid "Layout options"
 msgstr "Opsi tata letak"
+
+msgid "lazy"
+msgstr "Ditunda"
 
 #. Button on each setup row that opens a short explanation of what that row does, and for some rows the files it writes to
 msgid "Learn more"
@@ -9214,6 +9335,9 @@ msgstr "Keluar dari ruang kerja"
 
 msgid "Leaving"
 msgstr "Sedang keluar"
+
+msgid "left"
+msgstr "Kiri"
 
 msgid "Legacy skill folders"
 msgstr "Folder keterampilan lama"
@@ -9319,6 +9443,10 @@ msgstr "Muat lebih banyak"
 
 msgid "Loading"
 msgstr "Memuat"
+
+msgctxt "image property"
+msgid "Loading"
+msgstr "Pemuatan"
 
 msgid "Loading {fileName}"
 msgstr "Memuat {fileName}"
@@ -9461,6 +9589,9 @@ msgstr "Sepertinya aplikasi desktop belum terpasang."
 msgid "Loom video player"
 msgstr "Pemutar video Loom"
 
+msgid "Loop"
+msgstr "Putar berulang"
+
 msgid "Lose access"
 msgstr "Kehilangan akses"
 
@@ -9475,6 +9606,9 @@ msgstr "Kehilangan akses ke otak."
 
 msgid "Lost connection to {name}."
 msgstr "Koneksi ke {name} terputus."
+
+msgid "low"
+msgstr "Rendah"
 
 msgid "Lowercase first"
 msgstr "Huruf kecil terlebih dahulu"
@@ -9596,6 +9730,9 @@ msgstr "Cocokkan huruf besar-kecil"
 msgid "Matching settings"
 msgstr "Pengaturan yang cocok"
 
+msgid "Math"
+msgstr "Matematika"
+
 msgid "Math written in LaTeX, inside a line of text."
 msgstr "Matematika yang ditulis dalam LaTeX, di dalam baris teks."
 
@@ -9677,6 +9814,9 @@ msgstr "Pesan terlalu besar. Draf Anda disimpan. Hapus sebagian konten atau lamp
 msgid "Messages since {since} won't be kept after OpenKnowledge restarts, even if you fix this."
 msgstr "Pesan sejak {since} tidak akan disimpan setelah OpenKnowledge dimulai ulang, meskipun Anda memperbaikinya."
 
+msgid "metadata"
+msgstr "Metadata"
+
 msgid "metadata must map text keys to text values"
 msgstr "metadata harus memetakan kunci teks ke nilai teks"
 
@@ -9686,6 +9826,9 @@ msgstr "Migrasikan proyek"
 msgid "Minimize"
 msgstr "Perkecil"
 
+msgid "Mirror"
+msgstr "Cermin"
+
 msgid "Mirror loading <0>{mirrorRef}</0>"
 msgstr "Cermin memuat <0>{mirrorRef}</0>"
 
@@ -9694,6 +9837,9 @@ msgstr "Cermin dari <0>{src}</0>"
 
 msgid "Mirror of <0>api-spec.md</0>"
 msgstr "Cermin dari <0>api-spec.md</0>"
+
+msgid "Mirror Source"
+msgstr "Sumber cermin"
 
 msgid "Mirror source <0>{label}</0>"
 msgstr "Sumber cermin <0>{label}</0>"
@@ -10082,6 +10228,9 @@ msgstr "Mempertimbangkan…"
 msgid "Musing…"
 msgstr "Melamun…"
 
+msgid "Muted"
+msgstr "Dibisukan"
+
 msgid "Muted section heading."
 msgstr "Judul bagian redup."
 
@@ -10307,6 +10456,10 @@ msgstr "Unggahan baru ditolak. {used} diunggah, termasuk aset yang dihapus dan v
 
 msgid "New window"
 msgstr "Jendela baru"
+
+msgctxt "find in text"
+msgid "Next"
+msgstr "Berikutnya"
 
 msgid "Next bill"
 msgstr "Tagihan berikutnya"
@@ -10751,6 +10904,9 @@ msgstr "Tidak ada yang dapat membuka {0} atau otaknya. Langganannya langsung dib
 msgid "Nobody can open {0} or its brains. This can't be undone."
 msgstr "Tidak ada yang dapat membuka {0} atau otaknya. Tindakan ini tidak dapat dibatalkan."
 
+msgid "none"
+msgstr "Tidak ada"
+
 msgid "None"
 msgstr "Tidak ada"
 
@@ -10956,6 +11112,9 @@ msgstr "Sebelumnya tidak ada."
 msgid "Not written yet"
 msgstr "Belum ditulis"
 
+msgid "Note"
+msgstr "Catatan"
+
 msgid "Notes from your last {MAX_BUNDLED_LEDGER_REPORTS} bug reports on this computer. You can see them in Bug report history."
 msgstr "Catatan dari {MAX_BUNDLED_LEDGER_REPORTS} laporan bug terakhir Anda di komputer ini. Anda dapat melihatnya di Riwayat laporan bug."
 
@@ -11117,6 +11276,9 @@ msgstr "Pada paket Claude Team atau Enterprise, Pemilik menambahkannya terlebih 
 
 msgid "On hold since this brain moved to the cloud. This file doesn't sync until you resolve it."
 msgstr "Ditahan sejak otak ini dipindahkan ke cloud. File ini tidak disinkronkan sampai Anda menyelesaikannya."
+
+msgid "on line"
+msgstr "di baris"
 
 msgid "On this computer"
 msgstr "Di komputer ini"
@@ -12388,6 +12550,9 @@ msgstr "Batas paket"
 msgid "Plans"
 msgstr "Paket"
 
+msgid "Play inline"
+msgstr "Putar di halaman"
+
 msgid "Please change the URL of the workspace {workspaceName} from {url} to: "
 msgstr "Mohon ubah URL ruang kerja {workspaceName} dari {url} menjadi: "
 
@@ -12418,11 +12583,17 @@ msgstr "Kemungkinan suntingan hilang"
 msgid "Post again"
 msgstr "Posting lagi"
 
+msgid "Poster"
+msgstr "Gambar pratinjau"
+
 msgid "Posting paused; access or connection needs attention."
 msgstr "Posting dijeda; periksa akses atau koneksi."
 
 msgid "PowerShell"
 msgstr "PowerShell"
+
+msgid "Preload"
+msgstr "Pramuat"
 
 msgid "Preparing"
 msgstr "Menyiapkan"
@@ -12493,6 +12664,10 @@ msgstr "Pratinjau tidak tersedia."
 
 msgid "Preview unavailable. Source editing still works."
 msgstr "Pratinjau tidak tersedia. Penyuntingan sumber tetap berfungsi."
+
+msgctxt "find in text"
+msgid "Previous"
+msgstr "Sebelumnya"
 
 msgid "Previous cloud brain address: <0>{brainUrl}</0>"
 msgstr "Alamat otak cloud sebelumnya: <0>{brainUrl}</0>"
@@ -12622,6 +12797,9 @@ msgstr "Menaruh keterampilan OpenKnowledge di folder keterampilan seluruh mesin 
 
 msgid "Puzzling…"
 msgstr "Memecahkan teka-teki…"
+
+msgid "Question"
+msgstr "Pertanyaan"
 
 msgid "Queue message"
 msgstr "Antrekan pesan"
@@ -12899,11 +13077,17 @@ msgstr "Referensi"
 msgid "Reference <0>{0}</0>"
 msgstr "Referensi <0>{0}</0>"
 
+msgid "Referrer policy"
+msgstr "Kebijakan perujuk"
+
 msgid "Reflecting…"
 msgstr "Merenungkan…"
 
 msgid "Refresh list"
 msgstr "Segarkan daftar"
+
+msgid "Regex"
+msgstr "Regex"
 
 #. Learn more summary for the first-launch MCP row; harnesses are agent tools such as Claude Code or Codex
 msgid "Registers the OpenKnowledge MCP in the agent apps and harnesses found on your computer."
@@ -13318,6 +13502,10 @@ msgstr "Ganti “{name}” dengan nama berkas atau folder."
 msgid "Replace {keyName}"
 msgstr "Ganti {keyName}"
 
+msgctxt "find in text"
+msgid "Replace all"
+msgstr "Ganti semua"
+
 msgid "Replace all matches"
 msgstr "Ganti semua kecocokan"
 
@@ -13332,6 +13520,12 @@ msgstr "Ganti kecocokan saat ini dari bidangnya"
 
 msgid "Replace the active match from the replace field."
 msgstr "Mengganti kecocokan yang aktif dengan isi bidang penggantian."
+
+msgid "Replaced match on line $"
+msgstr "Kecocokan di baris $ diganti"
+
+msgid "Replacements: $"
+msgstr "Jumlah penggantian: $"
 
 msgid "Replaces the existing {server} entry in this file. Other servers in the file are left alone."
 msgstr "Mengganti entri {server} yang ada di file ini. Server lain dalam file ini tidak diubah."
@@ -13632,6 +13826,9 @@ msgstr "Tinjau apa yang dipindahkan ke cloud"
 
 msgid "Review your report"
 msgstr "Tinjau laporan Anda"
+
+msgid "right"
+msgstr "Kanan"
 
 msgid "Role"
 msgstr "Peran"
@@ -14632,6 +14829,9 @@ msgstr "Ukuran"
 msgid "Size not available"
 msgstr "Ukuran tidak tersedia"
 
+msgid "Sizes"
+msgstr "Ukuran"
+
 msgid "Sizes include each file's history."
 msgstr "Ukuran mencakup riwayat setiap berkas."
 
@@ -15011,6 +15211,9 @@ msgstr "Pisahkan item daftar"
 msgid "Spread the word"
 msgstr "Sebarkan kabar"
 
+msgid "Src"
+msgstr "Sumber"
+
 msgid "Stage the selected passage in the agents panel, ready to extend and send."
 msgstr "Siapkan bagian yang dipilih di panel agen, siap dilengkapi dan dikirim."
 
@@ -15282,6 +15485,9 @@ msgstr "Langganan"
 msgid "Subscriptions aren't available right now."
 msgstr "Langganan tidak tersedia saat ini."
 
+msgid "Success"
+msgstr "Berhasil"
+
 msgid "Suggestion menu navigation"
 msgstr "Navigasi menu saran"
 
@@ -15335,6 +15541,9 @@ msgstr "Symlink"
 
 msgid "Symlink to {targetPath}"
 msgstr "Symlink ke {targetPath}"
+
+msgid "sync"
+msgstr "Sinkron"
 
 msgid "Sync <0/> instead"
 msgstr "Sinkronkan <0/> sebagai gantinya"
@@ -15450,6 +15659,9 @@ msgstr "Sistem"
 msgid "System tray only"
 msgstr "Hanya baki sistem"
 
+msgid "Tab"
+msgstr "Tab"
+
 msgid "Tab label"
 msgstr "Label tab"
 
@@ -15458,6 +15670,10 @@ msgstr "Tabel"
 
 msgid "Tabs"
 msgstr "Tab"
+
+msgctxt "block that holds several tabs"
+msgid "Tabs"
+msgstr "Grup tab"
 
 msgid "Tabs: {id}"
 msgstr "Tab: {id}"
@@ -15497,6 +15713,9 @@ msgstr "Ketuk Hubungkan dan masuk ke OpenKnowledge."
 
 msgid "Tap to jump · hold low to duck"
 msgstr "Ketuk untuk melompat · tahan di bawah untuk menunduk"
+
+msgid "Target"
+msgstr "Tujuan"
 
 msgid "Task list"
 msgstr "Daftar tugas"
@@ -17886,6 +18105,9 @@ msgstr "Berpikir selama <0>{duration}</0>"
 msgid "Timeline"
 msgstr "Lini masa"
 
+msgid "Tip"
+msgstr "Kiat"
+
 msgid "Title"
 msgstr "Judul"
 
@@ -18259,6 +18481,9 @@ msgstr "Dua halaman (genap)"
 
 msgid "Two-page (odd)"
 msgstr "Dua halaman (ganjil)"
+
+msgid "Type"
+msgstr "Jenis"
 
 msgid "Type '@' to mention a page"
 msgstr "Ketik '@' untuk menyebut halaman"
@@ -18847,6 +19072,9 @@ msgstr "Gunakan dengan agen"
 
 msgid "Use your sign-in picture"
 msgstr "Gunakan foto profil dari akun masuk Anda"
+
+msgid "use-credentials"
+msgstr "Gunakan kredensial"
 
 msgid "Used"
 msgstr "Terpakai"
