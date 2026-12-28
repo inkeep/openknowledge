@@ -316,7 +316,10 @@ export async function printPageContent(
     if (!desktop) {
       for (const stale of document.querySelectorAll(`iframe[${PRINT_FRAME_ATTR}]`)) stale.remove();
     }
+    const loaded = settled(frame);
     document.body.append(frame);
+    await loaded;
+    if (!frame.isConnected) return;
     const view = frame.contentWindow;
     const page = frame.contentDocument;
     if (!view || !page) throw new Error('the print frame has no document');

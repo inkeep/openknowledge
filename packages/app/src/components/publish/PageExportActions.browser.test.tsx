@@ -37,6 +37,7 @@ import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
 import { toast } from '@/lib/toast';
+import { replaceEachFrameDocumentAfterItOpens } from '@/test-utils/replaced-frame-document.test-helper';
 import { applyTheme } from '../../../tests/foundation/color-contrast.test-helper';
 import { DocumentExport } from './PageExportActions';
 
@@ -94,19 +95,17 @@ function openEditor(documentPath: string, body: string) {
 
 function catchPrints() {
   const printed: HTMLIFrameElement[] = [];
-  const observer = new MutationObserver((records) => {
-    for (const { addedNodes } of records)
-      for (const node of addedNodes)
-        if (
-          node instanceof HTMLIFrameElement &&
-          node.hasAttribute('data-ok-print-frame') &&
-          node.contentWindow !== null
-        )
-          node.contentWindow.print = () => printed.push(node);
-  });
-  observer.observe(document.body, { childList: true });
+  const catchPrint = ({ target }: Event) => {
+    if (
+      target instanceof HTMLIFrameElement &&
+      target.hasAttribute('data-ok-print-frame') &&
+      target.contentWindow !== null
+    )
+      target.contentWindow.print = () => printed.push(target);
+  };
+  document.addEventListener('load', catchPrint, true);
   onTestFinished(() => {
-    observer.disconnect();
+    document.removeEventListener('load', catchPrint, true);
     for (const frame of printed) frame.remove();
   });
   return printed;
@@ -282,6 +281,18 @@ Download the disk image. [Guide](https://example.com/guide)
   frame.contentWindow?.dispatchEvent(new Event('afterprint'));
   expect(frame.isConnected).toBe(false);
   expect(screen.getByRole('button', { name: 'Copy page' })).toHaveFocus();
+});
+
+test('the PDF has the page in it when the browser replaces the first document of the print frame', async () => {
+  const opened = replaceEachFrameDocumentAfterItOpens();
+  const printed = catchPrints();
+
+  await printPageContent(openEditor('launch-plan', BODY), 'Launch plan', () => null);
+
+  expect(printed).toHaveLength(1);
+  expect(opened.map(({ frame }) => frame)).toEqual(printed);
+  expect(printed[0].contentDocument).not.toBe(opened[0].firstDocument);
+  expect(printed[0].contentDocument?.body.textContent).toContain('Ship the Acme beta on Monday.');
 });
 
 test('browser printing waits for a picture that has no image element until the listing arrives', async () => {
@@ -870,6 +881,17 @@ test('the PDF goes out without a picture that stalls only when the copy asks for
   await vi.advanceTimersByTimeAsync(10_000);
   vi.useRealTimers();
   expect(await printing).toMatchObject({ status: 'cancelled', missingImages: 1 });
+});
+
+test('exporting again while a diagram is still drawing prints the page once and reports no failure', async () => {
+  const printed = catchPrints();
+  const { container } = render(<div className="mermaid-rendering" data-component-type="mermaid" />);
+  const exports = [1, 2].map(() => printPageContent(container, 'Notes', () => null));
+
+  container.firstElementChild?.removeAttribute('class');
+
+  expect(await Promise.all(exports)).toEqual([undefined, undefined]);
+  expect(printed).toHaveLength(1);
 });
 
 test('an export ends once no diagram has finished for the whole limit, and only one that does starts it anew', async () => {
