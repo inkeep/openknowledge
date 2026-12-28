@@ -52,8 +52,10 @@ const SETTING_RE = /^[ \t]*(?:[\w.-]+|"[^"]*"|'[^']*'):(?:\s|$)/;
 const OPENS_PYTHON_RE = /^\s*(?:class|def)\s.*:$/;
 const HTML_RE = /^[ \t]*<[a-z!/]/i;
 const CODE_LINE_RE = /^[ \t]*(?:#|\/\/|(?:- )?[\w.-]+:(?:\s|$))|[;{}=<>]/;
+const SET_IN_CODE_RE = /^[ \t]+(?:\/\/|[\w.]+\()|[;{]$|[{}=<>]/;
 const LETTER_OR_SPACE_RE = /[\p{L}\p{M}\s]/gu;
 const DIFF_OR_COMMENT_RE = /^(?:\+ | \*(?: @\w|$)|[ \t]*(?:\/\*|\*\/))/m;
+const LANGUAGES_WITH_DOTTED_DAYS = 'de de-AT da nb fi is et lv cs sk sl hr sr-Latn'.split(' ');
 
 const READ_LENGTH = 32 * 1024;
 const HEURISTIC_SAMPLE_THRESHOLD = 256 * 1024;
@@ -124,24 +126,59 @@ function keepsLayout(root: MdastRoot, lines: string[]): boolean {
     if (HTML_RE.test(start)) return true;
     if (OPENS_PYTHON_RE.test(start)) return false;
     const isEven = block.every((line) => indentation(line) === indentation(start));
-    if (isEven && !SETTING_RE.test(start)) return true;
+    const losesMargin =
+      /^[ \t]/.test(start) && (SET_IN_CODE_RE.test(start) || !PROSE_RE.test(start));
+    if (isEven && !SETTING_RE.test(start) && !losesMargin) return true;
     return block.every((line) => indentation(line) <= margin);
   }
   return root.children.every((node) => fits(node, false));
 }
 
-function keepsNumbers(node: MdastNode, allowRepeated: boolean): boolean {
+function namesOfMonths(): readonly string[] {
+  const names = LANGUAGES_WITH_DOTTED_DAYS.flatMap((language) => {
+    const days = new Intl.DateTimeFormat(language, {
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'UTC',
+    });
+    return Array.from({ length: 12 }, (_, month) =>
+      days.formatToParts(Date.UTC(2027, month, 1)).find(({ type }) => type === 'month'),
+    );
+  });
+  return names.map((name) => name?.value.toLowerCase() ?? '');
+}
+
+function monthFinder(): (item: MdastNode) => boolean {
+  let months: readonly string[] | undefined;
+  return (item) => {
+    let first: MdastNode | undefined = item;
+    while (first && 'children' in first) first = first.children[0];
+    if (first?.type !== 'text') return false;
+    const word = /^\p{L}{3,}/u.exec(first.value)?.[0].toLowerCase();
+    if (word === undefined) return false;
+    months ??= namesOfMonths();
+    return months.some((month) => month.startsWith(word));
+  };
+}
+
+function keepsNumbers(
+  node: MdastNode,
+  allowRepeated: boolean,
+  beginsWithMonth: (item: MdastNode) => boolean,
+): boolean {
   if (node.type === 'list' && node.ordered) {
     const start = node.start ?? 1;
     const repeats =
       allowRepeated &&
       (start === 0 || start === 1) &&
-      node.children.every((item) => item.data?.sourceOrdinal === start);
+      node.children.every((item) => item.data?.sourceOrdinal === start) &&
+      !node.children.every((item) => beginsWithMonth(item));
     if (!repeats && node.children.some((item, i) => item.data?.sourceOrdinal !== start + i))
       return false;
   }
   return (
-    !('children' in node) || node.children.every((child) => keepsNumbers(child, allowRepeated))
+    !('children' in node) ||
+    node.children.every((child) => keepsNumbers(child, allowRepeated, beginsWithMonth))
   );
 }
 
@@ -232,7 +269,7 @@ function matchesMarkdown(sample: string, allowProse: boolean): boolean {
   if (needsList && (root.children[0]?.type !== 'paragraph' || root.children[1]?.type !== 'list'))
     return false;
   return (
-    keepsNumbers(root, enoughWithNumber || signals > 0) &&
+    keepsNumbers(root, enoughWithNumber || signals > 0, monthFinder()) &&
     (enoughWithNumber || keepsLayout(root, read.split('\n')))
   );
 }

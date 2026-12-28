@@ -106,6 +106,14 @@ test.each([
     numbered(4, (n) => `## Pump ${n}\n\n  Open the pump first.\n  Then water the beds.\n`),
   ],
   [
+    'set-in paragraphs whose last line is short',
+    numbered(
+      3,
+      (n) =>
+        `## Pump ${n}\n\n  Open the pump first and then\n  water the beds until all are\n  wet.\n`,
+    ),
+  ],
+  [
     'a paragraph that begins with the word class',
     `## Timetable\n\nclass starts at nine in the morning\n\n${numbered(9, () => 'We watered the beds.')}`,
   ],
@@ -185,6 +193,26 @@ test.each([
   ['points with less room before some of them', '1. Open the pump\n  2. Wait\n3. Close it'],
   ['two lists below a title each', '## Beds\n1. Beans\n2. Peas\n## Water\n1. Pump\n2. Hose'],
   ['a list whose numbers are all the same', '1. Open the pump\n1. Wait\n1. Close the pump'],
+  [
+    'a title and a long list whose numbers are all the same',
+    `## Beds\n\n${numbered(12, (n) => `1. Water bed ${n}`)}`,
+  ],
+  [
+    'a list whose numbers are all the same, below firsts of months in a fence',
+    `## Beds\n\n\`\`\`\n1. Januar\n1. Februar\n\`\`\`\n\n${numbered(12, (n) => `1. Water bed ${n}`)}`,
+  ],
+  [
+    'a list whose numbers are all the same, with one step that begins with a month',
+    `## Reports\n\n${numbered(12, (n) => (n === 8 ? '1. August report' : `1. Report ${n}`))}`,
+  ],
+  [
+    'a letter whose set-in paragraphs are short',
+    `## To Ana\n\n  "No."\n\n  Thank you.\n\n  Open the pump first; then water the beds.\n\n${numbered(9, () => 'We watered the beds.')}\n\n  Bo`,
+  ],
+  [
+    'a Chinese story whose paragraphs begin with two wide blanks',
+    `## 花园\n\n${numbered(8, (n) => (n % 2 ? '　　“好。”\n' : '　　今天我们在花园里种了豆子和番茄。\n'))}`,
+  ],
   [
     'a list and years in a fence',
     `1. Open the pump\n2. Wait\n\n\`\`\`\n1992. Beans\n1995. Peas\nbeds = 2\nlitres = 3\npump = 1\n\`\`\``,
@@ -327,6 +355,40 @@ test.each([
     '## Prices\n\nadult:\n\n    price: 15\n    fee: 2\n\nchild:\n\n    price: 5\n    fee: 1',
   ],
   ['repeated firsts in a schedule', numbered(12, (n) => `1. Month ${n}, rent due`)],
+  ...[
+    ['1. ', 'Januar', 'Februar', 'März'],
+    ['01. ', 'Januar', 'Februar', 'März'],
+    ['1.  ', 'januar', 'mai', 'oktober'],
+    ['1. ', 'tammikuuta', 'helmikuuta', 'maaliskuuta'],
+    ['1. ', 'ledna', 'února', 'března'],
+    ['1. ', 'januar', 'februar', 'mart'],
+    ['1. ', 'Jan.', 'Sept.', 'Dezember'],
+  ].flatMap(([first, ...months]) =>
+    ['## Rent\n\nDue in 2027:\n\n', '## Rent\n'].map((title) => [
+      `firsts of months such as ${first}${months[0]} below ${JSON.stringify(title)}`,
+      title + numbered(12, (n) => `${first}${months[n % 3]} – bed ${n}`),
+    ]),
+  ),
+  [
+    'firsts of months right below a line of words',
+    `## Rent\n\nDue in 2027:\n${numbered(12, (n) => `1. ${['Januar', 'Mai', 'August'][n % 3]} – bed ${n}`)}`,
+  ],
+  [
+    'a program set in by two blanks, with a blank line below each condition',
+    '## Batch job\n\nif ready:\n\n  send_email()\n  mark_sent()\n\nelse:\n\n  report_error()\n  stop()',
+  ],
+  [
+    'firsts of months above steps whose numbers are all the same',
+    `## Rent\n\n${numbered(12, (n) => `1. ${['Januar', 'Mai', 'August'][n % 3]} – bed ${n}`)}\n\nWhat to do:\n\n1. Open the pump\n1. Close it`,
+  ],
+  [
+    'a program whose calls begin with a capital letter',
+    '## Batch job\n\nif ready:\n\n  Notify()\n  Save()\n\nelse:\n\n  LED.on()\n  Stop()',
+  ],
+  [
+    'a program with a line of plain words below a condition',
+    '## Batch job\n\nif empty:\n\n  return total\n\nfor bed in beds:\n\n  water(bed)\n  note(bed)\n\nclose()',
+  ],
   [
     'years below an underlined title',
     `Timeline\n--\n${numbered(10, (n) => `${1990 + 2 * n}. A new store`)}`,
