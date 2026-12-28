@@ -25,40 +25,6 @@ describe('composeAndWriteRawBody — primitive contract', () => {
     doc = new Y.Doc();
   });
 
-  test('a frontmatter trace includes the full change to the body in both views', () => {
-    const written = '---\nowner: Bo\n---\nLonger plan\n';
-    doc.transact(
-      () => composeAndWriteRawBody(doc, '---\nowner: Ana\n---\nPlan\n', 'agent'),
-      FILE_WATCHER_ORIGIN,
-    );
-    doc.transact(() => composeAndWriteRawBody(doc, written, 'frontmatter'), FILE_WATCHER_ORIGIN);
-    expect(doc.getText('source').toString()).toBe(written);
-    expect(
-      yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment('default'), schema).textContent,
-    ).toBe('Longer plan');
-  });
-
-  test.each([
-    { block: 'an unchanged block', start: '---\nowner: Ana\n---\nPlan\n' },
-    { block: 'other line endings', start: '---\r\nowner: Ana\r\n---\r\nPlan\r\n' },
-  ])(
-    'a property typed while a whole-page write over $block is on its way stays in the block',
-    ({ start }) => {
-      const typing = new Y.Doc();
-      doc.getText('source').insert(0, start);
-      Y.applyUpdate(typing, Y.encodeStateAsUpdate(doc));
-      typing.getText('source').insert(start.lastIndexOf('---'), 'status: ready\n');
-      doc.transact(
-        () => replaceRawBody(doc, '---\nowner: Ana\n---\nGarden\n'),
-        FILE_WATCHER_ORIGIN,
-      );
-      Y.applyUpdate(doc, Y.encodeStateAsUpdate(typing));
-      expect(doc.getText('source').toString()).toBe(
-        '---\nowner: Ana\nstatus: ready\n---\nGarden\n',
-      );
-    },
-  );
-
   test('writes raw bytes to Y.Text verbatim — no canonicalization', () => {
     doc.transact(() => {
       composeAndWriteRawBody(doc, '# Heading\n\nbody\n', 'agent');

@@ -213,7 +213,7 @@ export const undoDocumentEdit = procedure(
     operationId: 'brains_documents_undo',
     summary: "Undo a session's edits to a document",
     description:
-      'Undoes the latest edits from one session on a document, updating open editors immediately. Returns `undoneSteps: 0` if nothing remains to undo or a later edit stands in the way. Pass `idempotencyKey` when retrying, and a new one to try again once a later edit is out of the way; use `brains_documents_versions_restore` for saved versions.',
+      'Undoes the latest edits from one session on a document, updating open editors immediately. Returns `undoneSteps: 0` if nothing remains to undo. Pass `idempotencyKey` when retrying; use `brains_documents_versions_restore` for saved versions.',
   },
   {
     credentials: 'api-client',

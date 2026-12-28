@@ -18,7 +18,6 @@ import {
   INSTALLED_SKILLS_REL,
   parseFrontmatterRecord,
 } from '@inkeep/openknowledge-core';
-import { MAX_FM_REGION_BYTES } from '@inkeep/openknowledge-core/bridge';
 import {
   parseSkillDir,
   SKILLS_LOCK_REL,
@@ -1400,10 +1399,11 @@ describe('renaming a machine skill', () => {
     },
   );
 
-  test('a rename with a new body keeps the description when the shorter name brings the frontmatter under 64 KiB', async () => {
-    const [start, end] = ['---\nname: alpha\ndescription: Alpha.\nnotes: ', '\n---\n'];
-    const notes = 'x'.repeat(MAX_FM_REGION_BYTES + 1 - start.length - end.length);
-    installAlpha('.claude/skills', `${start}${notes}${end}# Alpha\n`);
+  test('a rename with a new body keeps the description when rewriting line endings brings the frontmatter under 64 KiB', async () => {
+    installAlpha(
+      '.claude/skills',
+      `---\r\nname: alpha\r\ndescription: Alpha.\r\nnotes:\r\n${'  - xxxxxxxx\r\n'.repeat(4700)}---\r\n# Alpha\r\n`,
+    );
 
     const renamed = await operations().renameSkill('alpha', 'beta', { body: '# Beta\n' });
 

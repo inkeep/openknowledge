@@ -51044,7 +51044,7 @@
       "post": {
         "operationId": "brains_documents_undo",
         "summary": "Undo a session's edits to a document",
-        "description": "Undoes the latest edits from one session on a document, updating open editors immediately. Returns `undoneSteps: 0` if nothing remains to undo or a later edit stands in the way. Pass `idempotencyKey` when retrying, and a new one to try again once a later edit is out of the way; use `brains_documents_versions_restore` for saved versions.\n\n### Required permissions\n\nRequires `can_edit` on the brain and `participant` on its workspace (capability `edit`). The workspace must allow writes. OpenKnowledge credits the change to you by default. Local requests need no credentials.",
+        "description": "Undoes the latest edits from one session on a document, updating open editors immediately. Returns `undoneSteps: 0` if nothing remains to undo. Pass `idempotencyKey` when retrying; use `brains_documents_versions_restore` for saved versions.\n\n### Required permissions\n\nRequires `can_edit` on the brain and `participant` on its workspace (capability `edit`). The workspace must allow writes. OpenKnowledge credits the change to you by default. Local requests need no credentials.",
         "tags": ["shared_with_me"],
         "parameters": [
           {
