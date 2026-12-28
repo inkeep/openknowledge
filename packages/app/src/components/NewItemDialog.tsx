@@ -31,6 +31,7 @@ import { getBrainScope, getBrainScopeGeneration, subscribeBrainScope } from '@/l
 import {
   createdFileName,
   createPageErrorMessage,
+  isBareCodeFile,
   openCreatedPage,
   registerCreatedPage,
   showCreatePageError,
@@ -171,7 +172,10 @@ export function NewItemDialog({
   const hint = needsMarkdownName
     ? t`Give this draft a .md or .mdx file name.`
     : destination.ok
-      ? pathInputHint(destination.path, typedPath !== destination.path)
+      ? pathInputHint(
+          destination.path,
+          typedPath !== destination.path || isBareCodeFile(destination.path),
+        )
       : null;
   const isSubmitDisabled =
     busy ||

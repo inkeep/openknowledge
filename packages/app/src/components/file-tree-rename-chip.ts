@@ -1,6 +1,6 @@
 import { getFileExtension } from '@/components/file-tree-rename-validation';
 import { FILE_TREE_PLAIN_ROW_COLORS } from '@/components/file-tree-shared';
-import { createdFileName } from '@/lib/create-page';
+import { createdFileName, isBareCodeFile } from '@/lib/create-page';
 import { isPagePath } from '@/lib/listed-entry';
 import { isNewFileRow } from './file-tree-pending-creates';
 
@@ -203,6 +203,7 @@ function syncRenameOverlay(root: ParentNode): void {
     if (!ext) {
       hasExtensionlessRow = true;
       if (
+        !isBareCodeFile(path) &&
         row.getAttribute('data-item-selected') === 'true' &&
         row.getAttribute(OK_RENAMING_ATTR) !== activeRenameExt
       ) {

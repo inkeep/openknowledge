@@ -160,7 +160,7 @@ test('plain text keeps the existing create flow rather than offering a draft for
   await act(async () => pushRoute('#/other.md'));
   reply.resolve(accepted('notes/log.txt'));
   await waitFor(() => expect(created).toHaveBeenCalledWith('notes/log.txt'));
-  expect(added).toHaveBeenCalledWith('notes/log.txt');
+  expect(added).toHaveBeenCalledWith('notes/log.txt', '');
 });
 
 test.each(['wrong path', 'leave and return', 'unknown outcome'])(

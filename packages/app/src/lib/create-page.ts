@@ -1,4 +1,5 @@
 import { foldCase } from '@inkeep/openknowledge-core/case-fold';
+import { CODE_FILE_BARE_NAMES_TO_LANGUAGE } from '@inkeep/openknowledge-core/constants/code-languages';
 import {
   type DocExtension,
   docExtensionOf,
@@ -15,6 +16,7 @@ import { type CreatePageError, createPageRequest } from './create-page-request';
 import { hashFromDocPath, urlHasLeftScopedBrain } from './doc-hash';
 import { emitDocumentsChanged } from './documents-events';
 import { resolveErrorMessage } from './error-state';
+import { pageExtensionOf } from './listed-entry';
 import { showUnconfirmedChange } from './unconfirmed-change-toast';
 import {
   showWorkspaceStorageRefusal,
@@ -80,10 +82,10 @@ export function showCreatePageFailure(
   });
 }
 
-export type AddCreatedPage = (path: DocumentPath) => void;
+export type AddCreatedPage = (path: DocumentPath, docExt?: string) => void;
 
 export function registerCreatedPage(path: DocumentPath, addPage: AddCreatedPage): void {
-  addPage(path);
+  addPage(path, pageExtensionOf(path));
   emitDocumentsChanged(['files', 'backlinks', 'graph']);
 }
 
@@ -92,10 +94,16 @@ export interface CreatePageSeed {
   suggestedName: string;
 }
 
+export function isBareCodeFile(path: string): boolean {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  return Object.hasOwn(CODE_FILE_BARE_NAMES_TO_LANGUAGE, name.toLowerCase());
+}
+
 // oxlint-disable-next-line ok/no-document-name-guess -- the default extension for a page a person names while creating it
 export function createdFileName(typed: string, pageExtension: DocExtension = '.md'): string {
   const name = typed.trim();
-  if (/\.(md|mdx)$/i.test(name) || hasTextDocumentExtension(name)) return name;
+  if (/\.(md|mdx)$/i.test(name) || hasTextDocumentExtension(name) || isBareCodeFile(name))
+    return name;
   return `${name}${pageExtension}`;
 }
 

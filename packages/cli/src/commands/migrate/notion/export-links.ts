@@ -35,6 +35,7 @@ export function exportLinks(
         let target: string;
         let rewrite = false;
         let caseFixed = false;
+        let redirected = false;
         const notion = NOTION_URL.test(href);
         if (notion) {
           const id = base.match(PAGE_ID)?.[1].toLowerCase();
@@ -68,12 +69,13 @@ export function exportLinks(
           const redirect = redirects.get(target);
           if (redirect) {
             target = redirect;
+            redirected = true;
             rewrite = true;
           }
         }
         const to = paths.get(target);
         if (!to) return unresolved('missing');
-        if (kind === 'property' && to === target && from === source)
+        if (kind === 'property' && !redirected && to === target && from === source)
           return { href, resolved: true };
         if (notion) report.notionLinksFixed++;
         if (caseFixed) report.caseFixed++;

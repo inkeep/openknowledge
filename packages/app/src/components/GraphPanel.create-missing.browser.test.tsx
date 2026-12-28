@@ -93,7 +93,7 @@ afterEach(() => {
   graph.select = undefined;
 });
 
-async function selectMissing(onDestinationRequested = vi.fn()) {
+async function selectMissing(onDestinationRequested = vi.fn(), target = 'docs/New') {
   const { GraphPanel } = await import('@/components/GraphPanel');
   render(
     <GraphPanel activePath="docs/Active.md" onDestinationRequested={onDestinationRequested} />,
@@ -103,9 +103,9 @@ async function selectMissing(onDestinationRequested = vi.fn()) {
     graph.select?.({
       kind: 'doc',
       linkKind: 'missing_document',
-      id: 'docs/New',
-      label: 'docs/New',
-      documentPath: 'docs/New',
+      id: target,
+      label: target,
+      documentPath: target,
       anchor: null,
     }),
   );
@@ -209,7 +209,7 @@ test('creating a graph target waits for creation before registering and opening 
   await waitFor(() =>
     expect(destination).toHaveBeenCalledWith('docs/New.md', expect.any(Function)),
   );
-  expect(addPage).toHaveBeenCalledExactlyOnceWith('docs/New.md');
+  expect(addPage).toHaveBeenCalledExactlyOnceWith('docs/New.md', '.md');
   expect(changed).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ detail: { channels: ['files', 'backlinks', 'graph'] } }),
   );
@@ -219,11 +219,18 @@ test('creating a graph target waits for creation before registering and opening 
   expect(screen.getByTestId('graph-view').getAttribute('data-expanded')).toBe('false');
 });
 
+test('creating the target of a missing link to Makefile makes a page', async () => {
+  create.mockResolvedValue({ ok: true, path: 'docs/Makefile.md' });
+  await selectMissing(undefined, 'docs/Makefile');
+  await userEvent.click(screen.getByRole('button', { name: 'Create page' }));
+  expect(create).toHaveBeenCalledExactlyOnceWith({ path: 'docs/Makefile.md' });
+});
+
 test('a created page the server named apart from the request opens at the path the server answered', async () => {
   create.mockResolvedValue({ ok: true, path: 'docs/Chosen.md' });
   const destination = await selectMissing();
   await userEvent.click(screen.getByRole('button', { name: 'Create page' }));
-  await waitFor(() => expect(addPage).toHaveBeenCalledExactlyOnceWith('docs/Chosen.md'));
+  await waitFor(() => expect(addPage).toHaveBeenCalledExactlyOnceWith('docs/Chosen.md', '.md'));
   await waitFor(() =>
     expect(destination).toHaveBeenCalledWith('docs/Chosen.md', expect.any(Function)),
   );

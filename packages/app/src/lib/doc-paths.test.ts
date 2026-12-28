@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest';
+import { createPagePathFromSeed } from './create-page';
+import { pathOfPageToCreate } from './doc-hash';
 import { missingTargetDialogSeed, normalizeDocPathInput } from './doc-paths';
 
 describe('normalizeDocPathInput', () => {
@@ -28,5 +30,11 @@ describe('missingTargetDialogSeed', () => {
       initialDir: '',
       suggestedName: 'readme.md',
     });
+  });
+
+  test('creates the page that the missing link leads to, also when it is called Makefile', () => {
+    const created = createPagePathFromSeed(missingTargetDialogSeed('tools/Makefile'));
+    expect(created).toBe('tools/Makefile.md');
+    expect(pathOfPageToCreate('tools/Makefile')).toBe(created);
   });
 });

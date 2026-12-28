@@ -927,6 +927,81 @@ test('releases the short-ID database name when deleting its CSV in the same run'
   expect(read(root, 'Tasks.md')).toContain('[One](Tasks%202222-2222/One.md)');
 });
 
+test('keeps a column whose name has a colon, and the fields after it, as properties', () => {
+  const root = makeTree({
+    'Desk_all.csv':
+      'Name,Phone,Phone: mobile,Pick: up:,Stage\nAnn North,555 101,0171: 555,,New\nBo Lake,,0171 777,,Done\nCy Poe,mobile: 555,,,Open\nDi Rae,mobile: 556,0171 999,,Open\nEd Fox,555 202,,,New\nFlo Gil,,,,Open',
+    'Desk/Ann North.md':
+      '# Ann North\n\nPhone: 555 101\nPhone: mobile: 0171: 555\nPick: up:: Dock (../Dock.md)\nStage: New\n\nBring the slip.',
+    'Desk/Bo Lake.md': '# Bo Lake\n\nPhone: mobile: 0171 777\nStage: Done',
+    'Desk/Cy Poe.md': '# Cy Poe\n\nPhone: mobile: 555\nStage: Open',
+    'Desk/Di Rae.md': '# Di Rae\n\nPhone: mobile: 556\nPhone: mobile: 0171 999\nStage: Open',
+    'Desk/Ed Fox.md': '# Ed Fox\n\nPhone: 555 202\nPhone: mobile: 556\nStage: New',
+    'Desk/Flo Gil.md': '# Flo Gil\n\nPhone: mobile: 0171 222\nStage: Open',
+    'Dock.md': '# Dock',
+  });
+  applyPlan(buildPlan(root));
+  expect(read(root, 'Desk/Ann North.md')).toBe(
+    '---\nPhone: 555 101\n"Phone: mobile": "0171: 555"\n"Pick: up:": "Dock (../Dock.md)"\nStage: New\n---\n\n# Ann North\n\nBring the slip.',
+  );
+  expect(read(root, 'Desk/Cy Poe.md')).toBe(
+    '---\nPhone: "mobile: 555"\nStage: Open\n---\n\n# Cy Poe',
+  );
+  expect(read(root, 'Desk/Di Rae.md')).toBe(
+    '---\nPhone: "mobile: 556"\n"Phone: mobile": 0171 999\nStage: Open\n---\n\n# Di Rae',
+  );
+  expect(read(root, 'Desk/Ed Fox.md')).toBe(
+    '---\nPhone: 555 202\n"Phone: mobile": "556"\nStage: New\n---\n\n# Ed Fox',
+  );
+  expect(read(root, 'Desk/Flo Gil.md')).toBe(
+    '---\n"Phone: mobile": 0171 222\nStage: Open\n---\n\n# Flo Gil',
+  );
+  expect(read(root, 'Desk.md')).toContain('| 555 101 | 0171: 555 | [Dock](Dock.md) | New |');
+  expect(read(root, 'Desk.md')).toContain('| mobile: 555 |  |  | Open |');
+  expect(read(root, 'Desk.md')).toContain('| mobile: 556 | 0171 999 |  | Open |');
+  expect(buildPlan(root).changes).toEqual([]);
+});
+
+test.each([
+  ['Notes', 'Notes'],
+  ['Notes: more', '"Notes: more"'],
+])('repairs a link written in the column %s', (column, key) => {
+  const root = makeTree({
+    'Desk_all.csv': `Name,${column},Stage,Place\nAnn,,[new](one two),Dock`,
+    [`Desk/Ann ${R1}.md`]: `# Ann\n\n${column}: See [Guide](../Guide%20${ID}.md) first\nStage: [new](one two)\nPlace: See [Guide](../Guide%20${ID}.md) or [new](one two), Dock (../Dock.md)`,
+    [`Guide ${ID}.md`]: '# Guide',
+    'Dock.md': '# Dock',
+  });
+  applyPlan(buildPlan(root, { stripIds: true }));
+  expect(read(root, 'Desk/Ann.md')).toContain(
+    `---\n${key}: "See [Guide](../Guide.md) first"\nStage: "[new](one two)"\nPlace: "See [Guide](../Guide.md) or [new](one two), Dock (../Dock.md)"\n---`,
+  );
+  expect(read(root, 'Desk.md')).toContain('| See [Guide](Guide.md) first |');
+  expect(buildPlan(root, { stripIds: true }).changes).toEqual([]);
+});
+
+test('keeps the lines below a link in a property when the link moves', () => {
+  const brief = (href: string) => `[Tasks](${href})\nsort:\n  - property: Due\nCall first`;
+  const root = makeTree({
+    'Desk_all.csv': `Name,Brief\nAnn,"${brief(`https://www.notion.so/${R2}`)}"`,
+    'Desk/Ann.md': `# Ann\n\nBrief: ${brief(`https://www.notion.so/${R2}`)}`,
+    [`Tasks ${R2}_all.csv`]: 'Name,Due\nOne,May\n',
+  });
+  applyPlan(buildPlan(root, { stripIds: true }));
+  expect(read(root, 'Desk/Ann.md')).toContain(`Brief: ${JSON.stringify(brief('../Tasks.md'))}\n`);
+});
+
+test('a link in a property leads to the table page when its CSV is removed', () => {
+  const root = makeTree({
+    'Desk_all.csv': 'Name,Notes: more\nAnn,',
+    'Desk/Ann.md': '# Ann\n\nNotes: more: [Tasks](../Tasks_all.csv)',
+    'Tasks_all.csv': 'Name\nOne\n',
+  });
+  applyPlan(buildPlan(root, { removeCsv: true }));
+  expect(read(root, 'Desk/Ann.md')).toContain('"Notes: more": "[Tasks](../Tasks.md)"');
+  expect(read(root, 'Desk.md')).toContain('| [Tasks](Tasks.md) |');
+});
+
 test('keeps multiline row properties and the fields after them separate from the body', () => {
   const root = makeTree({
     'Crew_all.csv':

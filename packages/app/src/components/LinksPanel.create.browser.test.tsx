@@ -118,7 +118,7 @@ test('a linked folder shares the pending destination without rewriting the reque
   fireEvent.click(busy('real/page.md'));
   expect(request.mock.calls.map(([input]) => input.path)).toEqual(['linked/page.md']);
   await act(async () => first.resolve({ ok: true, path: alpha }));
-  expect(addPage).toHaveBeenCalledExactlyOnceWith(alpha);
+  expect(addPage).toHaveBeenCalledExactlyOnceWith(alpha, '.md');
 });
 
 test('opening a reference in another tab leaves the current destination alone', async () => {
@@ -154,7 +154,10 @@ test.each([true, false])(
     expect(location.hash).toBe(secondFirst ? `#/${beta}` : source);
     expect(busy(secondFirst ? 'alpha' : 'beta')).toBeDisabled();
     await act(async () => late.resolve({ ok: true, path: latePath, documentId: 'late' }));
-    expect(addPage.mock.calls).toEqual([[earlyPath], [latePath]]);
+    expect(addPage.mock.calls).toEqual([
+      [earlyPath, '.md'],
+      [latePath, '.md'],
+    ]);
     expect(navigate).toHaveBeenCalledExactlyOnceWith(beta);
     expect(location.hash).toBe(`#/${beta}`);
   },
@@ -237,7 +240,7 @@ test.each([
   expect(busy('alpha')).toBeDisabled();
   await act(async () => first.resolve({ ok: true, path: alpha }));
   expect(request).toHaveBeenCalledTimes(2);
-  expect(addPage).toHaveBeenCalledExactlyOnceWith(alpha);
+  expect(addPage).toHaveBeenCalledExactlyOnceWith(alpha, '.md');
   expect(navigate).not.toHaveBeenCalled();
   expect(location.hash).toBe(source);
 });
@@ -265,7 +268,7 @@ test.each(['route', 'source', 'collapse', 'unmount', 'reference'])(
       view.rerender(panel());
     }
     await act(async () => first.resolve({ ok: true, path: alpha }));
-    expect(addPage).toHaveBeenCalledExactlyOnceWith(alpha);
+    expect(addPage).toHaveBeenCalledExactlyOnceWith(alpha, '.md');
     expect(navigate).not.toHaveBeenCalled();
     expect(location.hash).toBe(source);
   },
@@ -283,6 +286,6 @@ test('a response from a previous brain cannot register or release the same targe
   expect(location.hash).toBe(source);
   expect(busy('alpha')).toBeDisabled();
   await act(async () => second.resolve({ ok: true, path: beta }));
-  expect(addPage).toHaveBeenCalledExactlyOnceWith(beta);
+  expect(addPage).toHaveBeenCalledExactlyOnceWith(beta, '.md');
   expect(navigate).toHaveBeenCalledExactlyOnceWith(beta);
 });

@@ -64,6 +64,7 @@ import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { hubsReadOptions, linkGraphReadOptions, orphansReadOptions } from '@/lib/data/graph-reads';
 import { heldReadFailure, queryClient } from '@/lib/data/query-client';
 import { hashFromDocOrArtifactName, hashFromDocPath } from '@/lib/doc-hash';
+import { missingTargetDialogSeed } from '@/lib/doc-paths';
 import { useHandFocusOn } from '@/lib/focus-return';
 import { isLinkIndexBuilding } from '@/lib/link-index-building';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
@@ -699,10 +700,9 @@ export function GraphPanel({
       createInFlight.current.add(target);
       setCreating(new Set(createInFlight.current));
       const epoch = selectionEpoch.current;
-      const created = await createPageFromSeedAndUpdate(
-        { initialDir: '', suggestedName: target },
-        { addPage },
-      )
+      const created = await createPageFromSeedAndUpdate(missingTargetDialogSeed(target), {
+        addPage,
+      })
         .then(
           ({ path }) => path,
           (err: unknown) => {

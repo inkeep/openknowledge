@@ -126,10 +126,10 @@ describe('applyRenameInputAffordance — overlay marker for symptom 2 (icon-flas
   });
 
   test('legitimate extensionless files NEVER pick up the marker mid-rename', () => {
-    const makefileRow = document.createElement('div');
-    makefileRow.setAttribute('data-type', 'item');
-    makefileRow.setAttribute('data-item-path', 'Makefile');
-    fixture.appendChild(makefileRow);
+    const licenseRow = document.createElement('div');
+    licenseRow.setAttribute('data-type', 'item');
+    licenseRow.setAttribute('data-item-path', 'LICENSE');
+    fixture.appendChild(licenseRow);
 
     const { row: renamedRow, input } = buildPierreRenameRow({
       path: 'docs/photo.md',
@@ -140,7 +140,7 @@ describe('applyRenameInputAffordance — overlay marker for symptom 2 (icon-flas
     input.remove();
 
     applyRenameInputAffordance(document);
-    expect(makefileRow.getAttribute(OK_RENAMING_ATTR)).toBeNull();
+    expect(licenseRow.getAttribute(OK_RENAMING_ATTR)).toBeNull();
 
     renamedRow.setAttribute('data-item-path', 'docs/photo-renamed');
     renamedRow.setAttribute('data-item-selected', 'true');
@@ -149,7 +149,22 @@ describe('applyRenameInputAffordance — overlay marker for symptom 2 (icon-flas
     applyRenameInputAffordance(document);
 
     expect(renamedRow.getAttribute(OK_RENAMING_ATTR)).toBe('.md');
-    expect(makefileRow.getAttribute(OK_RENAMING_ATTR)).toBeNull();
+    expect(licenseRow.getAttribute(OK_RENAMING_ATTR)).toBeNull();
+  });
+
+  test('a new file named Makefile keeps its own icon', () => {
+    const { row, input } = buildPierreRenameRow({
+      path: 'Untitled.md',
+      initialValue: 'Untitled.md',
+    });
+    applyRenameInputAffordance(document);
+
+    input.remove();
+    row.setAttribute('data-item-path', 'tools/Makefile');
+    row.setAttribute('data-item-selected', 'true');
+    applyRenameInputAffordance(document);
+
+    expect(row.getAttribute(OK_RENAMING_ATTR)).toBeNull();
   });
 
   test('disk-truth refresh — marker is dropped once the path includes the saved extension', () => {
@@ -186,7 +201,7 @@ describe('applyRenameInputAffordance — overlay marker for symptom 2 (icon-flas
     expect(row.getAttribute(OK_RENAMING_ATTR)).toBeNull();
   });
 
-  test('post-settle: module-level activeRenameExt is cleared (Makefile selected later gets no marker)', () => {
+  test('post-settle: module-level activeRenameExt is cleared (LICENSE selected later gets no marker)', () => {
     const { row, input } = buildPierreRenameRow({
       path: 'AGENTS.md',
       initialValue: 'AGENTS.md',
@@ -199,13 +214,13 @@ describe('applyRenameInputAffordance — overlay marker for symptom 2 (icon-flas
     applyRenameInputAffordance(document);
     expect(row.getAttribute(OK_RENAMING_ATTR)).toBeNull();
 
-    const makefileRow = document.createElement('div');
-    makefileRow.setAttribute('data-type', 'item');
-    makefileRow.setAttribute('data-item-path', 'Makefile');
-    makefileRow.setAttribute('data-item-selected', 'true');
-    fixture.appendChild(makefileRow);
+    const licenseRow = document.createElement('div');
+    licenseRow.setAttribute('data-type', 'item');
+    licenseRow.setAttribute('data-item-path', 'LICENSE');
+    licenseRow.setAttribute('data-item-selected', 'true');
+    fixture.appendChild(licenseRow);
 
     applyRenameInputAffordance(document);
-    expect(makefileRow.getAttribute(OK_RENAMING_ATTR)).toBeNull();
+    expect(licenseRow.getAttribute(OK_RENAMING_ATTR)).toBeNull();
   });
 });

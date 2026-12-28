@@ -1,4 +1,5 @@
 import { parseFrontmatterRecord, stripFrontmatter } from '@inkeep/openknowledge-core';
+import { fixLinkTargets } from './link-targets.ts';
 import { readRelations } from './relations.ts';
 
 const PLAIN = /^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/;
@@ -26,30 +27,44 @@ function heading(lines: string[]) {
   return { h1, start };
 }
 
+type ColumnValues = ReadonlyMap<string, ReadonlySet<string>>;
+
+function readProperty(line: string, names: readonly string[], values: ColumnValues) {
+  const text = line.trimStart();
+  const fits = names.flatMap((key) => {
+    if (!text.startsWith(key)) return [];
+    const [, value] = text.slice(key.length).match(/^\s*:\s?(.*)$/) ?? [];
+    return value === undefined ? [] : [{ key, value }];
+  });
+  return fits.find(({ key, value }) => values.get(key)?.has(value.trim())) ?? fits[0];
+}
+
 export function propertiesToFrontmatter(
   markdown: string,
   propertyKeys: ReadonlySet<string>,
   header: string[] = [],
   rows: string[][] = [],
+  values: ColumnValues = new Map(),
 ): string {
   const lines = markdown.split(/\r?\n/);
   const title = heading(lines);
   if (!title) return markdown;
+  const unused = [...propertyKeys].sort((a, b) => b.length - a.length);
   const props: string[] = [];
   let i = title.start;
   while (i < lines.length) {
-    const match = lines[i].match(/^([^:]+):\s?(.*)$/);
-    if (!match) break;
-    const key = match[1].trim();
-    if (!propertyKeys.has(key)) break;
+    const property = readProperty(lines[i], unused, values);
+    if (!property) break;
+    const { key, value: first } = property;
+    unused.splice(unused.indexOf(key), 1);
     const column = header.findIndex((name) => name.trim() === key);
-    let value = [match[2]];
+    let value = [first];
     for (const row of rows) {
       const cell = row[column]?.split(/\r\n?|\n/);
       if (
         cell &&
         cell.length > value.length &&
-        cell[0] === match[2] &&
+        cell[0] === first &&
         cell.every((line, j) => j === 0 || lines[i + j] === line)
       )
         value = cell;
@@ -71,9 +86,9 @@ export function propertiesToFrontmatter(
 
 export function repairPropertyRelations(
   before: string,
-  resolve: (href: string, line: number, kind: 'property') => { href: string },
+  resolve: (href: string, line: number, kind: 'property') => { href: string; title?: string },
 ) {
-  if (!before.includes(' (')) return before;
+  if (!before.includes(' (') && !before.includes('](')) return before;
   const { frontmatter, body } = stripFrontmatter(before);
   const lines = (frontmatter || body).split('\n');
   function repair(value: string, line: number) {
@@ -93,14 +108,22 @@ export function repairPropertyRelations(
     }
     return lines.join('\n');
   }
+  function repairLinks(value: string, line: number) {
+    return fixLinkTargets(value, {
+      resolve(href) {
+        const target = resolve(href, line, 'property');
+        return target.href === href ? undefined : { href: target.href, title: target.title };
+      },
+    });
+  }
   for (const [key, value] of Object.entries(parseFrontmatterRecord(before) ?? {})) {
-    if (typeof value !== 'string' || !value.endsWith(')')) continue;
+    if (typeof value !== 'string' || !value.includes(')')) continue;
     const plain = `${key}: ${value}`;
     const quoted = propertyLine(key, value);
     const index = lines.findIndex((line) => line.trimEnd() === plain || line.trimEnd() === quoted);
     if (index === -1) continue;
-    const updated = repair(value, index + 1);
-    if (!updated || updated === value) continue;
+    const updated = repairLinks(repair(value, index + 1) || value, index + 1);
+    if (updated === value) continue;
     const line = lines[index];
     lines[index] = line.startsWith(plain)
       ? line.replace(plain, () => `${key}: ${updated}`)

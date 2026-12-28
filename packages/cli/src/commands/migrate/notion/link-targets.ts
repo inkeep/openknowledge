@@ -10,7 +10,7 @@ export interface LinkTargetOptions {
   resolve?: (
     href: string,
     line: number,
-  ) => { href: string; title?: string; database?: ReadonlySet<string> };
+  ) => { href: string; title?: string; database?: ReadonlySet<string> } | undefined;
 }
 
 export function settingsLength(lines: string[], start: number, fields: ReadonlySet<string>) {
@@ -63,7 +63,9 @@ export function fixLinkTargets(markdown: string, opts: LinkTargetOptions = {}): 
     if (visible[start] !== body[start]) continue;
     const pos = node.position;
     if (pos?.start.offset === undefined || pos.end.offset === undefined) continue;
-    const { href, title, database } = resolve(node.url, pos.start.line);
+    const target = resolve(node.url, pos.start.line);
+    if (!target) continue;
+    const { href, title, database } = target;
     if (href !== node.url) {
       const value =
         body[start] === '<' || /\s/.test(href)
@@ -101,8 +103,13 @@ export function fixLinkTargets(markdown: string, opts: LinkTargetOptions = {}): 
       const raw = match[1];
       if (!/\s/.test(raw) || /^[a-z][\w+.-]*:|^#|^\/\//i.test(raw)) continue;
       const stop = start + match.index + match[0].length - 1;
-      const { href } = resolve(raw, body.slice(0, stop).split('\n').length);
-      edits.push({ start: stop - raw.length, end: stop, value: formatAngleDestination(href) });
+      const target = resolve(raw, body.slice(0, stop).split('\n').length);
+      if (!target) continue;
+      edits.push({
+        start: stop - raw.length,
+        end: stop,
+        value: formatAngleDestination(target.href),
+      });
     }
   }
   if (!edits.length) return markdown;

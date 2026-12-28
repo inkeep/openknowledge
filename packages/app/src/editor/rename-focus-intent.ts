@@ -116,6 +116,8 @@ function replayHeldInput(
     const entry = codeMirrorEntry(documentPath, mode);
     if (!entry?.commands || !entry.view.dom.isConnected) return false;
     entry.commands.replayHeldInput(entry.view, input);
+    if (pending?.toDocumentPath === documentPath)
+      pending.sourceSelection = captureSourceSelection(documentPath, mode);
     return true;
   }
   const editor = getEditorForDoc(documentPath);

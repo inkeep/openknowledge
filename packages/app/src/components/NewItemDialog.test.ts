@@ -45,6 +45,8 @@ test.each([
   { fileName: '  guide  ', initialDir: 'docs', becomes: 'docs/guide.md' },
   { fileName: 'component.mdx', initialDir: 'a/b', becomes: 'a/b/component.mdx' },
   { fileName: 'test.py', initialDir: 'tools', becomes: 'tools/test.py' },
+  { fileName: 'src/Makefile', initialDir: 'tools', becomes: 'tools/src/Makefile' },
+  { fileName: 'DOCKERFILE', initialDir: '', becomes: 'DOCKERFILE' },
   { fileName: 'config.YAML', initialDir: '', becomes: 'config.YAML' },
   { fileName: 'v2.final', initialDir: '', becomes: 'v2.final.md' },
 ])('a file named $fileName in "$initialDir" becomes $becomes', ({ becomes, ...typed }) => {

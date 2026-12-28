@@ -1,4 +1,5 @@
 import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
+import { configure, getConfig } from '@testing-library/react';
 import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { getEditorForDoc } from '@/editor/active-editor';
@@ -89,6 +90,7 @@ function fileSearch() {
 test.each([
   { what: 'a new page', change: 'create', path: 'Ideas.md', name: nameNewFile, kept: [] },
   { what: 'a new text file', change: 'create', path: 'ideas.py', name: nameNewFile, kept: [] },
+  { what: 'a new Makefile', change: 'create', path: 'Makefile', name: nameNewFile, kept: [] },
   {
     what: 'the open page',
     change: 'rename',
@@ -114,6 +116,33 @@ test.each([
     expect(shownAddress()).toBe(path);
   },
 );
+
+test('a new Makefile takes typing before the file list refreshes', async () => {
+  const previous = getConfig().reactStrictMode;
+  configure({ reactStrictMode: true });
+  onTestFinished(() => configure({ reactStrictMode: previous }));
+  const answer = held();
+  const { holdListings } = await openFilesWindow({
+    documents: ['source.md'],
+    changes: { create: answer.answer },
+  });
+  await openPage('source.md');
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  const search = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  await expect.element(search.getByRole('combobox')).toHaveFocus();
+  await userEvent.keyboard('New file');
+  await search.getByRole('option', { name: /^New file/ }).click();
+  const path = 'tools/Makefile';
+  await page.getByRole('dialog', { name: 'New file' }).getByRole('textbox').fill(path);
+  const refresh = holdListings();
+  await userEvent.keyboard('{Enter}all');
+  answer.release();
+  const editor = page.getByRole('textbox', { name: 'Makefile — text editor' });
+  await expect.element(editor).toHaveFocus();
+  refresh();
+  await userEvent.keyboard(':');
+  await eventually(() => linesOf(path)).toEqual(['all:']);
+});
 
 test('Undo, Redo, Select all, Copy, Cut, Duplicate and Delete change no file while letters wait for the new one', async () => {
   const answer = held();

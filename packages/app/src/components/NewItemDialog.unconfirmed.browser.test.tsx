@@ -207,6 +207,7 @@ expectPageListDoublesToConform('usePageList');
 
 test.each([
   { typed: ' a // plan ', path: 'notes/a/plan.md', preview: /notes\/a\/plan.md/ },
+  { typed: 'Makefile', path: 'notes/Makefile', preview: /notes\/Makefile”/ },
   {
     typed: ' .private ',
     path: 'notes/.private.md',

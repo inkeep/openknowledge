@@ -100,6 +100,12 @@ export function matchRows(db: DatabaseInfo, pages: ReadonlyMap<string, string>) 
       multiline.set(key, candidates);
     }
   }
+  const values = new Map(
+    header.map((name, column) => [
+      name.trim(),
+      new Set(rows.map((row) => (row[column] ?? '').split(/[\r\n]/, 1)[0].trim())),
+    ]),
+  );
   const lifted = new Map<string, string>();
   const propertyNames = new Set<string>();
   const headings = new Map<string, RowPage[]>();
@@ -108,7 +114,13 @@ export function matchRows(db: DatabaseInfo, pages: ReadonlyMap<string, string>) 
     const source = pages.get(path) ?? '';
     const heading = pageHeading(source);
     const key = heading ? titleKey(heading) : normalizeKey(path);
-    const markdown = propertiesToFrontmatter(source, db.propertyKeys, header, multiline.get(key));
+    const markdown = propertiesToFrontmatter(
+      source,
+      db.propertyKeys,
+      header,
+      multiline.get(key),
+      values,
+    );
     if (!db.sharedFolder && source !== markdown) lifted.set(path, markdown);
     const index = heading ? headings : filenames;
     const candidates = index.get(key) ?? [];
