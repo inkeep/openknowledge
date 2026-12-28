@@ -1337,6 +1337,15 @@ function forkedDeviceSkill(
   return { home, remove, exists, request, read };
 }
 
+test('Global skill details list a non-UTF-8 companion without lossy text', async () => {
+  const { home, request } = forkedDeviceSkill(undefined, [['.agents/skills', 'Original.']]);
+  writeFileSync(join(home, '.agents/skills/writer/colors.csv'), 'rosé', 'latin1');
+  expect(await request('GET', 'writer?includeContent=true')).toMatchObject({
+    status: 200,
+    body: { files: expect.arrayContaining([{ path: 'colors.csv', text: null }]) },
+  });
+});
+
 test('a listed editor link to a shared skill can be read by host', async () => {
   const home = skillCopyFixture();
   const dir = join(home, 'shared-store/writer');

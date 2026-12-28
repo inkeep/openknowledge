@@ -479,6 +479,8 @@ async function openLocalFolderBrain(
         const report = runtime?.pendingResidentRetirements;
         return report === undefined ? { retired: [], blocked: [] } : report.call(runtime);
       },
+      onDiskEdit: (path) =>
+        runtime?.cc1Broadcaster.signal('files', undefined, directoryScopeOf([path])),
       onDiskAck: (path, stateVector) => runtime?.cc1Broadcaster.emitDiskAck(path, stateVector),
       onUntrackedFileChange: (relPaths) => localFileChanges.deliver(relPaths),
       onNamespaceChange: (change) => {

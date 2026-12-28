@@ -632,6 +632,41 @@ describe('ThreadView permissions', () => {
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Page' }));
   });
 
+  test('both approval answers fit inside a narrow chat card', async () => {
+    const allow = 'Yes, update the release notes with these results';
+    const deny = 'No, leave the notes alone and show me a summary';
+    model = makeModel({
+      items: [
+        permission({
+          title: 'Update the release notes?',
+          options: [
+            { optionId: 'yes', name: allow, kind: 'allow_once' },
+            { optionId: 'no', name: deny, kind: 'reject_once' },
+          ],
+        }),
+      ],
+    });
+    render(
+      <div style={{ width: 280, height: 500 }}>
+        <ThreadView info={makeInfo({ status: 'awaiting_permission' })} />
+      </div>,
+    );
+    const card = screen.getByTestId('agent-thread-permission');
+    await document.fonts.ready;
+    for (const name of [deny, allow]) {
+      const button = within(card).getByRole('button', { name });
+      const text = document.createRange();
+      text.selectNodeContents(button);
+      const bounds = text.getBoundingClientRect();
+      expect.soft(bounds.right).toBeLessThanOrEqual(card.getBoundingClientRect().right);
+      expect.soft(bounds.height).toBeLessThanOrEqual(button.clientHeight);
+      await userEvent.click(button);
+    }
+    expect(respondPermission.mock.calls).toEqual(
+      ['no', 'yes'].map((optionId) => ['thread-1', 'r1', { kind: 'selected', optionId }]),
+    );
+  });
+
   test('more than two answers stack with the one-time allow first and the refusal last, and each sends its own', async () => {
     model = makeModel({
       items: [

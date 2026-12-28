@@ -16,6 +16,7 @@ interface CatalogEntry {
 export interface CatalogSource {
   folderGraph(): readonly CatalogFolder[];
   catalogSnapshot(): readonly CatalogEntry[];
+  listSymlinks(): readonly { readonly path: string; readonly target: string }[];
   onChange(listener: () => void): () => void;
 }
 
@@ -34,6 +35,9 @@ function catalogKeys(source: CatalogSource): Map<string, string> {
   }
   for (const entry of source.catalogSnapshot()) {
     keys.set(`doc\u0000${entry.path}`, entry.path);
+  }
+  for (const { path, target } of source.listSymlinks()) {
+    keys.set(`link\u0000${path}\u0000${target}`, path);
   }
   return keys;
 }

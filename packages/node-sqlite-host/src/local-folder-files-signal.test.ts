@@ -251,3 +251,15 @@ test('a page restored from the trash broadcasts files scoped to its folder', asy
 
   await expect.poll(() => received, POLL).toEqual(scopedTo('sub'));
 });
+
+test('an outside edit to an existing page broadcasts files for its folder even at the same size', async () => {
+  const { host, folder } = await bootFolder({
+    'welcome.md': '# Welcome\n',
+    'sub/page.md': '# First\n',
+  });
+  const received = await quietFiles(host);
+
+  await writeFile(join(folder, 'sub', 'page.md'), '# Fresh\n');
+
+  await expect.poll(() => received, POLL).toEqual(scopedTo('sub'));
+});

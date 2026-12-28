@@ -5375,13 +5375,13 @@ function PermissionPrompt({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="text-xs normal-case font-sans"
+                  className="h-auto min-h-(--btn-h) min-w-0 max-w-full whitespace-normal py-1.5 text-start text-xs normal-case font-sans wrap-anywhere"
                   title={only.name}
                   onClick={() => selectOption(only.optionId)}
                   data-testid="agent-thread-permission-deny"
                   data-permission-kind={only.kind}
                 >
-                  <span className="truncate max-w-64">{only.name}</span>
+                  {only.name}
                 </Button>
               );
             })()
@@ -5403,13 +5403,13 @@ function PermissionPrompt({
               aria-describedby={describedBy}
               type="button"
               size="sm"
-              className="text-xs normal-case font-sans"
+              className="h-auto min-h-(--btn-h) min-w-0 max-w-full whitespace-normal py-1.5 text-start text-xs normal-case font-sans wrap-anywhere"
               title={primaryAllow.name}
               onClick={() => selectOption(primaryAllow.optionId)}
               data-testid="agent-thread-permission-allow"
               data-permission-kind={primaryAllow.kind}
             >
-              <span className="truncate max-w-64">{primaryAllow.name}</span>
+              {primaryAllow.name}
             </Button>
           ) : null}
         </div>

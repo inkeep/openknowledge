@@ -202,7 +202,7 @@ describe('CC1 broadcast — L1 integration', () => {
     }
   });
 
-  test('file update does not trigger ch:files signal', async () => {
+  test('file update triggers ch:files signal', async () => {
     const { provider, signals, destroy } = connectSystemDoc(server.port);
     try {
       await waitForSync(provider);
@@ -227,7 +227,7 @@ describe('CC1 broadcast — L1 integration', () => {
         50,
         'the edited document to be readable',
       );
-      expect(await settledSignalCount(signals)).toBe(createCount);
+      await waitForFileSignal(signals, createCount);
     } finally {
       destroy();
     }

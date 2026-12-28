@@ -83,6 +83,7 @@ export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   readonly onFileSyncPass?: (pass: LocalFileSyncPass) => Promise<void> | void;
   readonly onDocumentNotice?: () => void;
   readonly onError: (error: unknown) => void;
+  readonly onDiskEdit?: (path: DocumentPath) => void;
   readonly onDiskAck?: (path: DocumentPath, stateVector: Uint8Array) => void;
   readonly recordWatcherDecision?: WatcherDecisionRecorder;
   readonly onUntrackedFileChange?: (relPaths: readonly string[]) => void;
@@ -406,6 +407,7 @@ export async function openLocalBrainRuntime(
         if (decision.kept.mergeOutcome === 'both-kept') options.onDocumentNotice?.();
         const path = activeStorage.docRegistry.pathForId(parseDocId(docId));
         if (path === undefined) throw new Error('Committed file no longer has a catalog path');
+        options.onDiskEdit?.(path);
         if (await options.adoptHostPersistedFile?.(path)) return;
         const resident = await options.resident(path);
         if (!resident) return;

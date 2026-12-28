@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
@@ -34,7 +35,7 @@ export interface AcquiredSkill {
 }
 
 function acquiredFile(relPath: string, buf: Buffer): AcquiredFile {
-  return buf.includes(0)
+  return buf.includes(0) || !isUtf8(buf)
     ? { relPath, content: null, bytes: new Uint8Array(buf) }
     : { relPath, content: buf.toString('utf-8') };
 }

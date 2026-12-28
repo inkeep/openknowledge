@@ -153,7 +153,6 @@ export async function readSkillUpload(uploaded: readonly File[]): Promise<SkillU
     bundle.reduce((sum, { entry }) => sum + entry.size, 0) > SKILL_SERVE_MAX_BYTES
   )
     return refuse('too_large');
-  const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
   const files: { path: string; text: string }[] = [];
   const companions: SkillCompanionBytes[] = [];
   for (const { segments, entry } of bundle) {
@@ -161,6 +160,7 @@ export async function readSkillUpload(uploaded: readonly File[]): Promise<SkillU
     const bytes = await entry.read();
     if (bytes === null) return refuse('invalid_archive');
     try {
+      const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: path !== 'SKILL.md' });
       files.push({ path, text: strictUtf8.decode(bytes) });
     } catch {
       if (path === 'SKILL.md') return refuse('no_skill');

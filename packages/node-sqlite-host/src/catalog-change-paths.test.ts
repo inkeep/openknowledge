@@ -8,9 +8,11 @@ interface StoredAsset {
 
 function catalogHolding(initial: readonly StoredAsset[]) {
   let assets = initial;
+  let links: readonly { path: string; target: string }[] = [];
   const listeners = new Set<() => void>();
   const source: CatalogSource = {
     folderGraph: () => [{ path: '', childFolders: [], docs: [], assets }],
+    listSymlinks: () => links,
     catalogSnapshot: () => [],
     onChange: (listener) => {
       listeners.add(listener);
@@ -19,6 +21,10 @@ function catalogHolding(initial: readonly StoredAsset[]) {
   };
   return {
     source,
+    setLinks(next: typeof links) {
+      links = next;
+      for (const listener of listeners) listener();
+    },
     store(next: readonly StoredAsset[]) {
       assets = next;
       for (const listener of listeners) listener();
@@ -56,5 +62,20 @@ test('a catalog change that leaves every asset with the same bytes reports nothi
   vi.runAllTimers();
 
   expect(changed).not.toHaveBeenCalled();
+  stop();
+});
+
+test('adding, retargeting and removing a symbolic link report its own path', () => {
+  const catalog = catalogHolding([]);
+  const changed = vi.fn();
+  const stop = watchCatalogChangePaths(catalog.source, changed);
+  const path = 'notes/latest.md';
+
+  for (const target of ['a.md', 'a.md', 'b.md', undefined]) {
+    catalog.setLinks(target === undefined ? [] : [{ path, target }]);
+    vi.runAllTimers();
+  }
+
+  expect(changed.mock.calls).toEqual([[[path]], [[path]], [[path]]]);
   stop();
 });

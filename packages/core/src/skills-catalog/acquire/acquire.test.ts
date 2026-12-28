@@ -72,6 +72,17 @@ describe('parseSkillDir', () => {
     expect(file?.bytes && Array.from(file.bytes)).toEqual(Array.from(png));
   });
 
+  test('keeps a non-UTF-8 companion without zero bytes intact', async () => {
+    const dir = join(root, 'palette');
+    writeSkill(dir, 'name: palette\ndescription: Choose a color');
+    const csv = new Uint8Array(Buffer.from('color\nrosé\n', 'latin1'));
+    writeFileSync(join(dir, 'colors.csv'), csv);
+
+    for (const skill of [parseSkillDir(dir), await parseSkillDirAsync(dir)]) {
+      expect(skill?.files).toEqual([{ relPath: 'colors.csv', content: null, bytes: csv }]);
+    }
+  });
+
   test('parsed files map cleanly onto the preview response schema (regression)', () => {
     const dir = join(root, 'preview-shape');
     writeSkill(dir, 'name: p\ndescription: d');

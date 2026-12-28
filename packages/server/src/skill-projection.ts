@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
@@ -551,7 +552,7 @@ export function readSkillBundledFiles(
     let text: string | null = null;
     try {
       const buf = readFileSync(join(skillDir, rel));
-      if (buf.length <= MAX_BUNDLED_FILE_BYTES && !buf.includes(0)) {
+      if (buf.length <= MAX_BUNDLED_FILE_BYTES && !buf.includes(0) && isUtf8(buf)) {
         text = buf.toString('utf-8');
       }
     } catch (err) {

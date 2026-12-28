@@ -77,6 +77,21 @@ test('a zip holding one skill folder becomes text files and binary companions un
   });
 });
 
+test('companion files keep their byte-order mark, and SKILL.md is read without it', async () => {
+  const bundle = await readSkillUpload([
+    picked('notes-skill/SKILL.md', `\uFEFF${SKILL}`),
+    picked('notes-skill/names.csv', '\uFEFFname\nrosé\n'),
+  ]);
+  expect(bundle).toMatchObject({
+    ok: true,
+    files: [
+      { path: 'SKILL.md', text: SKILL },
+      { path: 'names.csv', text: '\uFEFFname\nrosé\n' },
+    ],
+    companions: [],
+  });
+});
+
 test('version control and dependency folders inside the skill are left out', async () => {
   expect(
     await readSkillUpload([
