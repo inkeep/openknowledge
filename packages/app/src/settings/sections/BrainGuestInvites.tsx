@@ -283,7 +283,15 @@ export function BrainGuestInvites({
   });
   return (
     <SettingsSearchBlock entry="brainPeople.guests">
-      <form aria-labelledby={title} className="flex flex-col gap-2" onSubmit={submit} noValidate>
+      <form
+        aria-labelledby={title}
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          const isFromDialogInside = event.target !== event.currentTarget;
+          if (!isFromDialogInside) void submit(event);
+        }}
+        noValidate
+      >
         <h2 ref={heading} id={title} tabIndex={-1} className="text-sm font-medium outline-none">
           <Trans>Invite a guest to {renderEntityName(brainName)}</Trans>
         </h2>

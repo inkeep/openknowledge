@@ -591,7 +591,7 @@ test('a company email stays in the guest field and opens a separate member invit
     1,
   );
 });
-test('inviting a refused company email as a member keeps the private brain and the chosen role', async () => {
+test('inviting a refused company email as a member sends that invite alone, stays open when it fails, and keeps the private brain and the chosen role', async () => {
   const { fake, input, submit, form } = await openPeople('team', {
     audience: 'restricted',
   });
@@ -606,19 +606,22 @@ test('inviting a refused company email as a member keeps the private brain and t
   await userEvent.click(await within(form).findByRole('button', { name: 'Invite as member' }));
   const invitation = await screen.findByRole('dialog', { name: 'Invite people to Acme' });
   await within(invitation).findByRole('button', { name: /Added to/ });
-  await userEvent.click(within(invitation).getByRole('button', { name: 'Send 1 invite' }));
-  await expect
-    .poll(() =>
-      fake.requests
-        .filter((r) => r.operation === 'workspaces.invitations.create')
-        .map((r) => r.body)
-        .at(1),
-    )
-    .toMatchObject({
-      email: 'alex@acme.test',
-      role: 'member',
-      brains: [{ brainId: HANDBOOK_ID, role: 'editor' }],
-    });
+  const sendInvite = within(invitation).getByRole('button', { name: 'Send 1 invite' });
+  fake.failNext('workspaces.invitations.create', { status: 503 });
+  await userEvent.click(sendInvite);
+  await expect.poll(() => within(invitation).queryByRole('alert')).not.toBeNull();
+
+  await userEvent.click(sendInvite);
+  await expect.poll(() => invitation.isConnected).toBe(false);
+  await expect.poll(() => queryClient.isMutating()).toBe(0);
+  const asMember = {
+    email: 'alex@acme.test',
+    role: 'member',
+    brains: [{ brainId: HANDBOOK_ID, role: 'editor' }],
+  };
+  expect(
+    fake.requests.filter((r) => r.operation === 'workspaces.invitations.create').map((r) => r.body),
+  ).toMatchObject([{ kind: 'brain', role: 'editor' }, asMember, asMember]);
 });
 test('a Guest never inherits Team Editor, can change Viewer and Editor, and can lose brain access', async () => {
   const { fake, dialog } = await openPeople('team');
