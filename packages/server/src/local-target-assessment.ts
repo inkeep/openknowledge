@@ -12,6 +12,10 @@ import {
   type UnresolvedAssetReason,
 } from '@inkeep/openknowledge-core';
 import { compareSpellings } from '@inkeep/openknowledge-core/utils/target-identity';
+import {
+  wikiEmbedNamesPlace,
+  wikiEmbedPaths,
+} from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import type { z } from 'zod';
 import { linkNamesDocumentFile, wikiLinkStem } from './doc-extensions.ts';
 import {
@@ -184,25 +188,29 @@ function assessWikiFile(
   assetUrl: string,
   sourceDocumentPath: string,
   inventory: LocalTargetInventory,
+  embed: boolean,
 ): SharedAssessment | null {
-  const filePath = resolveAssetBrainPath(assetUrl, '', { literal: true });
-  if (filePath === null) {
-    return { ...UNRESOLVABLE, targetKind: 'file' };
-  }
-  const existingFile = inventory.resolveFile(filePath) ?? inventory.resolveWikiFile?.(filePath);
-  if (existingFile !== undefined) {
+  const filePath = wikiFilePath(assetUrl);
+  const placed = embed && wikiEmbedNamesPlace(assetUrl);
+  const rootOnly = filePath === null ? [] : [{ path: filePath, from: '' }];
+  const candidates = placed ? [...wikiEmbedPaths(assetUrl, sourceDocumentPath)] : rootOnly;
+  for (const { path, from } of candidates) {
+    const existingFile = inventory.resolveFile(path) ?? inventory.resolveWikiFile?.(path);
+    if (existingFile === undefined) continue;
     return {
       targetKind: 'file',
       resolvedTarget: existingFile,
       status: 'exact',
       reason: null,
-      resolutionMethod: 'root-relative',
+      resolutionMethod: from ? 'source-relative' : 'root-relative',
       fallbackTarget: null,
     };
   }
-  if (!filePath.includes('/')) {
+  const [first] = candidates;
+  if (first === undefined) return { ...UNRESOLVABLE, targetKind: 'file' };
+  if (!placed && !first.path.includes('/')) {
     if (inventory.resolveFileByBasename === null) return null;
-    const byBasename = inventory.resolveFileByBasename(filePath, sourceDocumentPath);
+    const byBasename = inventory.resolveFileByBasename(first.path, sourceDocumentPath);
     if (byBasename !== undefined) {
       return {
         targetKind: 'file',
@@ -223,12 +231,14 @@ function assessWikiFile(
       inventory.resolveDocument(assetUrl),
     );
   }
+  const excluded = candidates.find(({ path }) => inventory.isExcludedFile?.(path) === true);
+  const missing = excluded ?? first;
   return {
     targetKind: 'file',
-    resolvedTarget: filePath,
+    resolvedTarget: missing.path,
     status: 'missing',
-    reason: inventory.isExcludedFile?.(filePath) === true ? 'excluded' : 'no_such_asset',
-    resolutionMethod: 'root-relative',
+    reason: excluded === undefined ? 'no_such_asset' : 'excluded',
+    resolutionMethod: missing.from ? 'source-relative' : 'root-relative',
     fallbackTarget: null,
   };
 }
@@ -294,7 +304,7 @@ function assessHref(
     }
     case 'asset':
       return isWikiForm(sourceForm)
-        ? assessWikiFile(classified.url, sourceDocumentPath, inventory)
+        ? assessWikiFile(classified.url, sourceDocumentPath, inventory, sourceForm === 'wiki-embed')
         : assessFile(classified.url, href, sourceDocumentPath, inventory, classified.literal);
     case 'external':
     case 'anchor':

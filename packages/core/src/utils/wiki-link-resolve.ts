@@ -314,8 +314,18 @@ export function createWikiAssetResolver(
 export function wikiEmbedNamesPlace(target: string): boolean {
   return (
     target.trim().startsWith('/') ||
-    resolveAssetBrainPath(target, '', { literal: true })?.includes('/') === true
+    (resolveAssetBrainPath(target, '', { literal: true }) ?? target).includes('/')
   );
+}
+
+export function* wikiEmbedPaths(target: string, sourcePath: string) {
+  for (const from of ['', sourcePath]) {
+    const path = resolveAssetBrainPath(target, from, { literal: true });
+    if (path === null) continue;
+    yield { path, from, literal: true };
+    const decoded = resolveAssetBrainPath(target, from, { literal: false });
+    if (decoded !== null && decoded !== path) yield { path: decoded, from, literal: false };
+  }
 }
 
 export function createWikiEmbedResolver(
@@ -333,14 +343,17 @@ export function createWikiEmbedResolver(
   };
   const resolvePath = createWikiAssetResolver(files);
   return (target, sourcePath) => {
-    const exact = resolveAssetBrainPath(target, '', { literal: true });
-    const decoded = resolveAssetBrainPath(target, '', { literal: false });
-    const namesPlace = wikiEmbedNamesPlace(target);
-    const fileNamed = namesPlace ? resolvePath : (name: string) => resolveByName(name, sourcePath);
-    const written = namesPlace && exact !== null ? exact : target;
-    const exactFile = fileNamed(written) ?? null;
-    if (exactFile !== null || exactNamesOnly) return exactFile;
-    return fileNamed(decoded ?? target) ?? null;
+    if (wikiEmbedNamesPlace(target)) {
+      for (const { path, from, literal } of wikiEmbedPaths(target, sourcePath)) {
+        const file = resolvePath(path);
+        if (file !== undefined) return exactNamesOnly && !literal && !from ? null : file;
+      }
+      return null;
+    }
+    const exact = resolveByName(target, sourcePath);
+    if (exact !== null) return exact;
+    const name = resolveAssetBrainPath(target, '', { literal: exactNamesOnly });
+    return resolveByName(name ?? target, sourcePath);
   };
 }
 

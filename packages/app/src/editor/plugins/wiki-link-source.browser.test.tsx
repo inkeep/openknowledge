@@ -55,14 +55,15 @@ function cmdClickInside(
   source: string,
   offset: number,
   modifier: 'metaKey' | 'ctrlKey' = 'metaKey',
-): void {
+  documentPath = NOTE,
+): EditorView {
   const parent = document.createElement('div');
   document.body.appendChild(parent);
   const view = new EditorView({
     parent,
     state: EditorState.create({
       doc: source,
-      extensions: [markdown(), createWikiLinkSourceExtension(NOTE)],
+      extensions: [markdown(), createWikiLinkSourceExtension(documentPath)],
     }),
   });
   views.push(view);
@@ -78,6 +79,7 @@ function cmdClickInside(
       clientY: (coords.top + coords.bottom) / 2,
     }),
   );
+  return view;
 }
 
 async function cmdDoubleClickInside(source: string, offset: number): Promise<void> {
@@ -341,14 +343,23 @@ test('wiki link marks and suggestions follow the file list, and the marks go whe
   });
   const track = assetItem('data/track.gpx');
   let listing = Promise.withResolvers<Response>();
-  stubApiRoutes({ '/v1/brains/local/files': () => listing.promise });
+  stubApiRoutes({
+    '/v1/brains/local/files': () => listing.promise,
+    '/v1/brains/local/links/forward': () =>
+      Response.json({ items: [], nextCursor: null, assets: [] }),
+    '/v1/brains/local/links/backlinks': () =>
+      Response.json({ items: [], unindexedDocuments: [], unindexedDocumentCount: 0 }),
+  });
   renderWithI18n(<PageListProvider>{null}</PageListProvider>);
   const parent = document.body.appendChild(document.createElement('div'));
   const view = new EditorView({
     parent,
     state: EditorState.create({
-      doc: 'See [[packing-list]], [[data/track.gpx]] and [[ghost]]. [[gh',
-      extensions: [markdown({ base: markdownLanguage }), createWikiLinkSourceExtension()],
+      doc: 'See [[packing-list]], [[data/track.gpx]], ![[../data/track.gpx]] and [[ghost]]. [[gh',
+      extensions: [
+        markdown({ base: markdownLanguage }),
+        createWikiLinkSourceExtension('trips/map.md'),
+      ],
     }),
   });
   views.push(view);
@@ -358,6 +369,7 @@ test('wiki link marks and suggestions follow the file list, and the marks go whe
   expect(linksWith('.cm-wiki-link')).toEqual([
     '[[packing-list]]',
     '[[data/track.gpx]]',
+    '[[../data/track.gpx]]',
     '[[ghost]]',
   ]);
   expect(linksWith('.cm-wiki-link-broken')).toEqual([]);
@@ -380,7 +392,7 @@ test('wiki link marks and suggestions follow the file list, and the marks go whe
 
   setLinkValidationVisible(false);
   expect(linksWith('.cm-wiki-link-broken')).toEqual([]);
-  expect(linksWith('.cm-wiki-link')).toHaveLength(3);
+  expect(linksWith('.cm-wiki-link')).toHaveLength(4);
 });
 
 describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {
@@ -410,6 +422,25 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {
     expect(open).toHaveBeenCalledTimes(2);
     expect(window.location.hash).toBe(NOTE_HASH);
     expect(desktop.requests.openLink).toEqual([]);
+  });
+
+  test.each([
+    ['![[../data/track.gpx]]', 'C#/map.md', '#/__asset__/data/track.gpx'],
+    ['![[img/x.png]]', 'C#/map.md', '#/__asset__/C%23/img/x.png'],
+    ['![[img/plot%231.png|300]]', 'C#/map.md', '#/__asset__/C%23/img/plot%231.png'],
+    ['![[img/x.png]]', 'C#/renamed-by-a-teammate.md', '#/__asset__/C%23/img/x.png'],
+  ])('%s opens the file its page shows, listed as %s', (source, listedAs, opened) => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    publishListedDocuments([listedAs], {
+      files: ['data/track.gpx', 'C#/img/x.png', 'C#/img/plot#1.png'],
+    });
+    onTestFinished(() => __resetPageListCacheForTests());
+    window.location.hash = '#/C%23/map.md';
+
+    const view = cmdClickInside(source, 6, 'metaKey', 'C#/map.md');
+
+    expect(open.mock.calls).toEqual([[opened, '_blank', 'noopener,noreferrer']]);
+    expect(view.contentDOM.querySelector('.cm-wiki-link')?.className).toBe('cm-wiki-link');
   });
 
   test.each([

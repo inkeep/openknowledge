@@ -220,6 +220,20 @@ describe('LocalTargetIndex reverse-dependent freshness', () => {
     expect(statusOf(index, 'src')).toEqual(['missing', 'missing']);
   });
 
+  test('a relative wiki embed follows the root file when it appears and falls back when it leaves', () => {
+    const index = createIndex();
+    const source = 'notes/draft';
+    index.setSource(source, '![[pics/x.png]] and ![[../maps/y.png]]');
+    const targets = () => index.getAssessments(source).map((a) => a.resolvedTarget);
+    index.setFileTarget('notes/Pics/x.png', true);
+    index.setFileTarget('maps/y.png', true);
+    expect(targets()).toEqual(['notes/Pics/x.png', 'maps/y.png']);
+    index.setFileTarget('pics/x.png', true);
+    expect(targets()).toEqual(['pics/x.png', 'maps/y.png']);
+    index.setFileTarget('pics/x.png', false);
+    expect(targets()).toEqual(['notes/Pics/x.png', 'maps/y.png']);
+  });
+
   test('a markdown asset link keeps ancestor folder case significant', () => {
     const index = createIndex();
     index.setFileTarget('Pics/Deep/x.png', true);

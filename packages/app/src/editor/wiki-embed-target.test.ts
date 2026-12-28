@@ -4,7 +4,11 @@ import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import { describe, expect, test } from 'vitest';
 import { resolveMarkdownLink } from './markdown-link-destination';
 import { buildPagesByBasenameIndex, buildPagesBySlugIndex } from './page-list-cache';
-import { resolveUnresolvedWikiEmbedHref, wikiEmbedTargetForPage } from './wiki-embed-target';
+import {
+  effectiveWikiEmbedSrc,
+  resolveUnresolvedWikiEmbedHref,
+  wikiEmbedTargetForPage,
+} from './wiki-embed-target';
 
 const listing = {
   pages: new Set<string>(),
@@ -36,6 +40,37 @@ describe('the file an inline wiki embed opens when the server left it unresolved
   ])('%s: %s on %s', (_case, target, documentPath, file) => {
     expect(fileOpenedBy(target, documentPath)).toBe(file);
   });
+});
+
+test('a listed source that the target does not lead to stays, and one from the lookup makes room for the root file', () => {
+  const files = new Set([
+    'manuals/v1/spec.pdf',
+    'manuals/current/spec.pdf',
+    'notes/manuals/current/spec.pdf',
+  ]);
+  const opened = (href: string) =>
+    resolveUnresolvedWikiEmbedHref(
+      { href, target: 'manuals/current/spec.pdf', sourceForm: 'wikiembed' },
+      'notes/Page.md',
+      { ...listing, filePaths: files },
+    ) ?? href;
+  expect(opened('/manuals/v1/spec.pdf')).toBe('/manuals/v1/spec.pdf');
+  expect(opened('/manuals/v0/spec.pdf')).toBe('/manuals/current/spec.pdf');
+  expect(opened('/notes/manuals/current/spec.pdf')).toBe('/manuals/current/spec.pdf');
+});
+
+test('a hand-written tag keeps the listed source beside its page, and a parsed embed follows the root file', () => {
+  const files = { assetPaths: new Set(['img/logo.png', 'notes/img/logo.png']) };
+  const shown = (props: Record<string, unknown>) =>
+    effectiveWikiEmbedSrc(
+      'WikiEmbedImage',
+      { target: 'img/logo.png', ...props },
+      'notes/Page.md',
+      files,
+    );
+  expect(shown({ src: '/notes/img/logo.png' })).toBe('/notes/img/logo.png');
+  expect(shown({ src: '/notes/img/gone.png' })).toBe('/img/logo.png');
+  expect(shown({ src: '/notes/img/logo.png', sourceTarget: null })).toBe('/img/logo.png');
 });
 
 describe('what an inline wiki embed of a note opens', () => {

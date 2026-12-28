@@ -16,6 +16,10 @@ import {
   toWikiLinkSlug,
   wikiAssetPathKey,
 } from '@inkeep/openknowledge-core';
+import {
+  wikiEmbedNamesPlace,
+  wikiEmbedPaths,
+} from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { isLinkIndexExcludedDoc } from './cc1-broadcast.ts';
 import type { ContentFilter } from './content-filter.ts';
 import { resolveDirectoryRoot } from './directory-root.ts';
@@ -63,16 +67,17 @@ function wikiFileFoldDependencyKey(relativePath: string): string {
   return `wiki-file:${wikiAssetPathKey(relativePath)}`;
 }
 
-function wikiAssetDependencyKeys(assessment: LocalTargetAssessment): string[] {
+function wikiAssetDependencyKeys(assessment: LocalTargetAssessment, source: string): string[] {
   const name = wikiAssetName(assessment.occurrence);
   if (name === null) return [];
-  const filePath = wikiFilePath(assessment.occurrence.href);
-  if (filePath === null) return [];
-  const keys = [
-    filePath.includes('/')
-      ? wikiFileFoldDependencyKey(filePath)
-      : fileBasenameDependencyKey(filePath),
-  ];
+  const file = wikiFilePath(name);
+  const keys: string[] = [];
+  if (assessment.occurrence.sourceForm === 'wiki-embed' && wikiEmbedNamesPlace(name)) {
+    for (const { path } of wikiEmbedPaths(name, source)) keys.push(wikiFileFoldDependencyKey(path));
+  } else if (file !== null) {
+    const key = file.includes('/') ? wikiFileFoldDependencyKey : fileBasenameDependencyKey;
+    keys.push(key(file));
+  }
   if (assessment.targetKind === 'file' && assessment.status === 'missing') {
     keys.push(...tolerantDependencyKeys(name));
   }
@@ -768,7 +773,8 @@ export class LocalTargetIndex {
           nextTolerantDeps.add(key);
         }
       }
-      for (const key of wikiAssetDependencyKeys(assessment)) nextTolerantDeps.add(key);
+      for (const key of wikiAssetDependencyKeys(assessment, documentPath))
+        nextTolerantDeps.add(key);
     }
 
     syncReverseEdges(

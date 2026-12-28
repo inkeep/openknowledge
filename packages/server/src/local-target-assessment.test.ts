@@ -247,6 +247,26 @@ describe('ignored and escaping targets are classified without admitting them', (
     expect(a).toMatchObject({ targetKind: 'file', resolvedTarget: null, status: 'unresolvable' });
   });
 
+  test('a missing wiki picture above the page is a missing file, and an ignored one beside the page is excluded', () => {
+    expect(assessOne('![[../img/photo.png]]', inventory())).toMatchObject({
+      resolvedTarget: 'img/photo.png',
+      reason: 'no_such_asset',
+      resolutionMethod: 'source-relative',
+    });
+    expect(
+      assessOne('![[img/photo.png]]', inventory({ excluded: ['notes/img/photo.png'] })),
+    ).toMatchObject({ resolvedTarget: 'notes/img/photo.png', reason: 'excluded' });
+    expect(assessOne('![[img/photo.png]]', inventory())).toMatchObject({
+      resolvedTarget: 'img/photo.png',
+      reason: 'no_such_asset',
+      resolutionMethod: 'root-relative',
+    });
+    expect(assessOne('![[../../img/photo.png]]', inventory())).toMatchObject({
+      resolvedTarget: null,
+      reason: 'unresolvable',
+    });
+  });
+
   test('a same-named file entry never satisfies an escaping href', () => {
     const a = assessOne('[x](../../secrets/passwd)', inventory({ files: ['secrets/passwd'] }));
     expect(a?.status).toBe('unresolvable');

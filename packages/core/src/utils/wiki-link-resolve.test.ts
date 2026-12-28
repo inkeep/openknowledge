@@ -704,6 +704,19 @@ describe('wiki embed targets with a folder', () => {
     expect(resolve('sub/media/photo.png', 'sub/Doc')).toBeNull();
   });
 
+  test('a folder in an embed names a root file first, then a file relative to the page', () => {
+    const resolve = createWikiEmbedResolver([
+      'media/snow day.png',
+      'notes/media/snow%20day.png',
+      'notes/media/Café.png',
+    ]);
+    expect(resolve('media/snow%20day.png', 'notes/Winter.md')).toBe('media/snow day.png');
+    expect(resolve('media/CAFE\u0301.PNG', 'notes/Winter.md')).toBe('notes/media/Café.png');
+    expect(resolve('../media/Café.png', 'notes/days/Winter.md')).toBe('notes/media/Café.png');
+    expect(resolve('../../media/snow day.png', 'notes/Winter.md')).toBeNull();
+    expect(resolve('/media/Café.png', 'notes/Winter.md')).toBeNull();
+  });
+
   test('a leading slash names a file in the first folder, never one of that name elsewhere', () => {
     expect(createWikiEmbedResolver(['a.png', 'sub/a.png'])('/a.png', 'sub/Doc')).toBe('a.png');
     expect(createWikiEmbedResolver(['sub/a.png'])('/a.png', 'sub/Doc')).toBeNull();

@@ -56,6 +56,7 @@ For a predictable result, use the full path with the exact spelling and extensio
 - If several pages are named `plan`, `![[plan]]` opens the one beside the open page first, while `[[plan]]` opens the first one in the brain.
 - `[[Reports]]` can open `reports/index.md` before `archive/reports.md`. OpenKnowledge checks a folder's index and same-named page before trying a filename elsewhere.
 - In `![Cat](./Images/cat.png)`, the folder's case must match. A wiki embed such as `![[Images/cat.png]]` ignores case across the whole path.
+- A wiki embed with a folder in its path, such as `![[Images/cat.png]]`, is looked for from the top of the brain first, then from the folder of the page.
 
 Open the link or ask an agent to check its destination with `links` and `list_forward`. A link to the wrong page won't appear in the broken link list.
 

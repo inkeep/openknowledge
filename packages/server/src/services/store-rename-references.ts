@@ -336,7 +336,7 @@ export function referenceRewriter(
       hasTargetBefore,
     );
     const assets =
-      moves.size === 0
+      moves.size === 0 && previousName === name
         ? { markdown: links.markdown, rewrites: 0 }
         : rewriteAssetLinksForMoves(
             links.markdown,

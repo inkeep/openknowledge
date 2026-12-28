@@ -1,7 +1,7 @@
 import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension, RangeSetBuilder } from '@codemirror/state';
+import { type EditorState, type Extension, Facet, RangeSetBuilder } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -47,7 +47,11 @@ import type { PageListCacheSnapshot } from '../page-list-cache';
 import { currentDocumentIndex, getPageListCache } from '../page-list-cache';
 import { claimSingleFileLinkClick } from '../single-file-link-click';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
-import { resolveListedWikiEmbed, type TrackedFileListing } from '../wiki-embed-target';
+import {
+  resolveListedWikiEmbed,
+  resolveUnresolvedWikiEmbedSrc,
+  type TrackedFileListing,
+} from '../wiki-embed-target';
 import {
   markdownLinkUnlessWikiLinkHolds,
   type Picked,
@@ -196,6 +200,14 @@ export function wikiLinkSourceClass(
     : 'cm-wiki-link';
 }
 
+const editorPagePath = Facet.define<string>();
+
+function embedPath(view: EditorView, start: number, target: string) {
+  if (!target.includes('/') || !isEmbed(view.state, start)) return;
+  const path = view.state.facet(editorPagePath)[0];
+  return resolveUnresolvedWikiEmbedSrc(target, target, path, getPageListCache())?.slice(1);
+}
+
 function buildDecorations(view: EditorView, lookup: PageListCacheSnapshot | null): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const list = lookup?.confirmed === false ? null : lookup;
@@ -205,8 +217,11 @@ function buildDecorations(view: EditorView, lookup: PageListCacheSnapshot | null
     const text = view.state.doc.sliceString(from, to);
     for (const m of text.matchAll(WIKI_LINK_RE)) {
       if (!allowed(from + m.index)) continue;
-      const className = wikiLinkSourceClass(m[0].slice(2, -2), list, list?.folderPaths);
-      const mark = className.includes('cm-wiki-link-broken') ? wikiLinkBrokenMark : wikiLinkMark;
+      const inner = m[0].slice(2, -2);
+      const file = embedPath(view, from + m.index, inner.split(/[#|]/)[0].trim());
+      const className = wikiLinkSourceClass(inner, list, list?.folderPaths);
+      const broken = file === undefined && className.includes('cm-wiki-link-broken');
+      const mark = broken ? wikiLinkBrokenMark : wikiLinkMark;
       builder.add(from + m.index, from + m.index + m[0].length, mark);
     }
   }
@@ -284,7 +299,9 @@ const wikiLinkClickHandler = EditorView.domEventHandlers({
             anchor,
             getPageListCache() ?? EMPTY_WIKI_LINK_LOOKUP,
             currentDocumentIndex(),
-            isEmbed(view.state, start) ? sourcePath : undefined,
+            isEmbed(view.state, start)
+              ? sourcePath || view.state.facet(editorPagePath)[0]
+              : undefined,
           );
           if (!destination) return false;
           event.preventDefault();
@@ -407,6 +424,7 @@ const wikiLinkTheme = EditorView.theme({
 
 export function createWikiLinkSourceExtension(currentPath: string | null = null): Extension {
   return [
+    editorPagePath.of(currentPath ?? currentLinkSourcePath()),
     sourceLinkRefresh,
     wikiLinkDecorations,
     wikiLinkClickHandler,

@@ -11,7 +11,11 @@ import { brainDirectoryScope } from '@/lib/brain-directory-scope';
 
 export function publishListedDocuments(
   paths: readonly string[],
-  options: { readonly authoritative?: boolean; readonly pending?: readonly string[] } = {},
+  options: {
+    readonly authoritative?: boolean;
+    readonly pending?: readonly string[];
+    readonly files?: readonly string[];
+  } = {},
 ): void {
   const documentPaths = new Set(paths.map(storedDocumentPath));
   const pages = new Set([...documentPaths, ...(options.pending ?? [])]);
@@ -20,6 +24,7 @@ export function publishListedDocuments(
     {
       pages,
       folderPaths: new Set(),
+      ...(options.files === undefined ? {} : { assetPaths: new Set(options.files) }),
       pagesBySlug: buildPagesBySlugIndex(pages, toWikiLinkSlug),
       pagesByBasename: buildPagesByBasenameIndex(pages, toWikiLinkSlug),
       documentIndex: documentIndexOf(documentPaths, options.authoritative ?? true),

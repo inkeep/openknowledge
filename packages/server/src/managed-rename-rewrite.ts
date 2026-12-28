@@ -32,10 +32,11 @@ import {
   resolveInternalHrefPath,
   stripFrontmatter,
 } from '@inkeep/openknowledge-core/rename-links';
-import { identityKey } from '@inkeep/openknowledge-core/utils/target-identity';
+import { identityKey, wikiAssetPathKey } from '@inkeep/openknowledge-core/utils/target-identity';
 import {
   resolveWikiEmbed,
   type WikiEmbedFileResolver,
+  wikiEmbedNamesPlace,
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast';
 import { isScalar, Scalar, visit, type YAMLMap } from 'yaml';
@@ -604,7 +605,12 @@ function rewriteWikiAssetTarget(
   const resolved = embed
     ? rewrite.resolveWikiBefore(value, rewrite.wikiResolveFrom)
     : rewrite.resolveWikiLinkBefore(value);
-  const move = resolved === null ? undefined : rewrite.move(resolved);
+  if (resolved === null) return null;
+  let move = rewrite.move(resolved);
+  if (embed && value.includes('/') && rewrite.wikiResolveFrom !== rewrite.buildFrom) {
+    if (rewrite.resolveWikiAfter(value, rewrite.buildFrom) === (move?.to ?? resolved)) return null;
+    move ??= { from: resolved, to: resolved };
+  }
   if (move === undefined) return null;
   return rewriteWikiAssetTargetForMove(value, move, rewrite, embed);
 }
@@ -617,6 +623,7 @@ function rewriteWikiAssetTargetForMove(
 ): { readonly href: string; readonly move: AssetMove } | null {
   const { pathPart, suffix } = splitHrefPathAndSuffix(value);
   let target = pathPart.startsWith('/') ? `/${move.to}` : move.to;
+  if (embed && pathPart.includes('/') && !move.to.includes('/')) target = `/${move.to}`;
   if (!pathPart.includes('/')) {
     const basename = posix.basename(move.to);
     const resolvedAfter = embed
@@ -1389,6 +1396,7 @@ function removeAssetReferencesInLine(
   line: string,
   sourceDocumentPath: string,
   assetPaths: ReadonlySet<string>,
+  embedsRemovedFile: (target: string) => boolean,
   referenceUses: ReferenceUses | undefined,
 ): RenameRewriteResult {
   const walk = startLineWalk(line, leadingMarkdownPrefixLength(line));
@@ -1409,8 +1417,11 @@ function removeAssetReferencesInLine(
 
     const wikiLink = readWikiLinkAt(line, idx);
     if (wikiLink) {
-      if (wikiLink.embed && linksToAnyAsset(wikiLink.target, sourceDocumentPath, assetPaths, true))
-        replaceUntil(walk, wikiLink.end, '', 1);
+      const { embed, target } = wikiLink;
+      const pointsToRemoved = wikiEmbedNamesPlace(target)
+        ? embedsRemovedFile(target)
+        : linksToAnyAsset(target, sourceDocumentPath, assetPaths, true);
+      if (embed && pointsToRemoved) replaceUntil(walk, wikiLink.end, '', 1);
       else keepUntil(walk, wikiLink.end);
       continue;
     }
@@ -1466,8 +1477,14 @@ export function removeAssetReferences(
   markdown: string,
   sourceDocumentPath: string,
   assetPaths: readonly string[],
+  embeddedFile: WikiEmbedFileResolver = createWikiEmbedResolver(assetPaths),
 ): RenameRewriteResult {
   const paths = new Set(assetPaths);
+  const removedKeys = new Set(assetPaths.map(wikiAssetPathKey));
+  const embedsRemovedFile = (target: string) => {
+    const file = embeddedFile(target, sourceDocumentPath);
+    return file !== null && removedKeys.has(wikiAssetPathKey(file));
+  };
   const references = markdownReferences(markdown);
   const isFenced = createCodeFenceTracker();
   let rewrites = 0;
@@ -1479,6 +1496,7 @@ export function removeAssetReferences(
         line,
         sourceDocumentPath,
         paths,
+        embedsRemovedFile,
         references?.uses.get(row),
       );
       if (removed.rewrites === 0) return `${line}${ending}`;

@@ -1,6 +1,7 @@
 import type { Hocuspocus } from '@hocuspocus/server';
 import {
   ASSET_RENAME_REFERENCE_CEILING,
+  createWikiEmbedResolver,
   LINK_CANDIDATE_PAGE_CAP,
   type RewriteAssetLinksSkipReason,
 } from '@inkeep/openknowledge-core';
@@ -93,10 +94,20 @@ function renameEdit(
   };
 }
 
-function removalEdit(assetPaths: readonly string[]): LinkEdit<'not_linked'> {
+function removalEdit(
+  assetPaths: readonly string[],
+  filePaths: readonly string[],
+): LinkEdit<'not_linked'> {
+  const stored = createWikiEmbedResolver(filePaths);
+  const removed = createWikiEmbedResolver(assetPaths);
   return {
     apply(markdown, documentPath) {
-      const body = removeAssetReferences(markdown, documentPath, assetPaths);
+      const body = removeAssetReferences(
+        markdown,
+        documentPath,
+        assetPaths,
+        (target, sourcePath) => stored(target, sourcePath) ?? removed(target, sourcePath),
+      );
       const cover = removeAssetCover(body.markdown, assetPaths);
       return { markdown: cover.markdown, rewrites: body.rewrites + cover.rewrites };
     },
@@ -236,11 +247,14 @@ export function collectNamedAssetReferenceRewrites(
 }
 
 export function collectNamedAssetLinkRemovals(
-  application: Pick<BrainApplication, 'documentReadService'>,
+  application: Pick<BrainApplication, 'documentReadService'> & {
+    readonly docRegistry: FileCatalog;
+  },
   assetPaths: readonly string[],
   documentPaths: readonly DocumentPath[],
 ): Promise<NamedAssetReferenceRewrites<'not_linked'>> {
-  return collectNamedLinkEdits(application, removalEdit(assetPaths), documentPaths);
+  const edit = removalEdit(assetPaths, fileTargetsOf(application.docRegistry));
+  return collectNamedLinkEdits(application, edit, documentPaths);
 }
 
 type RewriteSession = Awaited<ReturnType<BrainApplication['sessionManager']['getSession']>>;

@@ -160,6 +160,20 @@ describe('a block wiki embed the server left unresolved renders the file it reso
     );
   });
 
+  test('a root upload takes precedence over the picture previously found beside the page', async () => {
+    listBrainEntries.mockResolvedValue(
+      listingOf([
+        { kind: 'asset', path: 'media/new.png', state: 'uploading' },
+        { kind: 'asset', path: 'notes/media/new.png' },
+      ]),
+    );
+    const { container } = renderEmbed(
+      embedProps('WikiEmbedImage', 'media/new.png', '/notes/media/new.png', 'notes/Test.md'),
+    );
+    await waitFor(() => expect(container.textContent).toContain('Uploading'));
+    expect(container.querySelector('img')).toBeNull();
+  });
+
   test('a valid explicit source keeps its identity when another duplicate is nearer', async () => {
     expect(await imageSrc(embedProps('WikiEmbedImage', 'twin.png', '/a/b/twin.png'))).toBe(
       '/a/b/twin.png',

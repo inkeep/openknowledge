@@ -17,6 +17,7 @@ import {
   resolveWikiEmbed,
   type WikiEmbedFileResolver,
   type WikiLinkLookupIndex,
+  wikiEmbedNamesPlace,
   wikiLinkTargetForPage,
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { type ListedFileTargetSource, listedFileTargets } from './listed-file-targets.ts';
@@ -70,6 +71,7 @@ export function resolveUnresolvedWikiEmbedSrc(
   target: unknown,
   sourceDocumentPath: string,
   listing: TrackedFileListing | null,
+  isWrittenAsTag = false,
 ): string | undefined {
   if (typeof target !== 'string' || listing === null) return undefined;
   const filePaths = listedFileTargets(listing);
@@ -77,7 +79,11 @@ export function resolveUnresolvedWikiEmbedSrc(
   if (src !== target) {
     if (typeof src !== 'string' || !src.startsWith('/') || src.startsWith('//')) return undefined;
     const path = src.slice(1);
-    if (listing.assetPaths?.has(path) || filePaths?.has(path)) return undefined;
+    const listed = listing.assetPaths?.has(path) || filePaths?.has(path);
+    const targetLeadsThere = () =>
+      wikiEmbedNamesPlace(target) &&
+      createWikiEmbedResolver([path])(target, sourceDocumentPath) !== null;
+    if (listed && (isWrittenAsTag || !targetLeadsThere())) return undefined;
   }
   const resolved = resolverFor(listing.assetPaths ?? NO_FILES, filePaths ?? NO_FILES)(
     target,
@@ -152,8 +158,15 @@ export function effectiveWikiEmbedSrc(
   listing: TrackedFileListing | null,
 ): unknown {
   if (!WIKI_EMBED_COMPONENTS.has(componentName)) return props.src;
+  const isWrittenAsTag = !('sourceTarget' in props);
   return (
-    resolveUnresolvedWikiEmbedSrc(props.src, props.target, sourceDocumentPath, listing) ?? props.src
+    resolveUnresolvedWikiEmbedSrc(
+      props.src,
+      props.target,
+      sourceDocumentPath,
+      listing,
+      isWrittenAsTag,
+    ) ?? props.src
   );
 }
 

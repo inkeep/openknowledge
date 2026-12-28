@@ -61,6 +61,43 @@ describe('PRD-9309 wiki asset rename semantics', () => {
     }
   });
 
+  test('moving a page away from a parent reference keeps the root image over a nearer twin', () => {
+    const { markdown } = rewriteAssetReferencesForMoves(
+      '![[../pic.png]]\n',
+      { from: 'notes/page', to: 'notes/deep/page' },
+      createAssetMoveRewriteContext(new Map(), ['pic.png', 'notes/deep/pic.png']),
+    );
+    expect(markdown).toBe('![[/pic.png]]\n');
+  });
+
+  test.each<{ change: string; to: string; moves: [string, string][]; expected: string }>([
+    {
+      change: 'its picture is renamed',
+      to: 'notes/page',
+      moves: [['notes/pic.png', 'notes/new.png']],
+      expected: '![[notes/new.png|Hero]]\n',
+    },
+    {
+      change: 'its page moves beside a namesake',
+      to: 'archive/page',
+      moves: [],
+      expected: '![[notes/pic.png|Hero]]\n',
+    },
+    {
+      change: 'page and picture move together',
+      to: 'trips/page',
+      moves: [['notes/pic.png', 'trips/pic.png']],
+      expected: '![[./pic.png|Hero]]\n',
+    },
+  ])('an embed written with ./ keeps its picture when $change', ({ to, moves, expected }) => {
+    const { markdown } = rewriteAssetReferencesForMoves(
+      '![[./pic.png|Hero]]\n',
+      { from: 'notes/page', to },
+      createAssetMoveRewriteContext(new Map(moves), ['notes/pic.png', 'archive/pic.png']),
+    );
+    expect(markdown).toBe(expected);
+  });
+
   test('an embed with a leading slash follows its file out of the first folder', () => {
     const { markdown } = rewriteAssetReferencesForMoves(
       '![[/pic.png|Hero]]\n',

@@ -8,12 +8,12 @@ describe('shared document media', () => {
     expect(
       [
         ...documentEmbeddedMedia(
-          '![chart](../assets/chart.png)\n\n![[assets/demo.mp4]]\n\n<video src="../assets/movie.webm" />',
+          '![chart](../assets/chart.png)\n\n![[assets/demo.mp4]]\n\n![[assets/map.png]]\n\n<video src="../assets/movie.webm" />',
           'notes/shared',
-          ['assets/demo.mp4', 'notes/assets/demo.mp4'],
+          ['assets/demo.mp4', 'notes/assets/demo.mp4', 'notes/assets/map.png'],
         ).paths,
       ].sort(),
-    ).toEqual(['assets/chart.png', 'assets/demo.mp4', 'assets/movie.webm']);
+    ).toEqual(['assets/chart.png', 'assets/demo.mp4', 'assets/movie.webm', 'notes/assets/map.png']);
   });
 
   test('does not treat links, code, comments or remote media as embeds', () => {
