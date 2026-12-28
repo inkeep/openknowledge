@@ -234,6 +234,14 @@ test.each<[string, string, string, Place, Readonly<Record<string, string>>, stri
     'Fnew irst line.\n\nLast part.\n',
   ],
   [
+    'a file name onto the selected words, where it is dropped',
+    'First line.\n\nLast part.',
+    'First',
+    before('irst'),
+    { 'text/plain': 'build.sh' },
+    'Fbuild.shirst line.\n\nLast part.\n',
+  ],
+  [
     'an address before the selected words, on their line',
     'First line.\n\nLast part.',
     'part',

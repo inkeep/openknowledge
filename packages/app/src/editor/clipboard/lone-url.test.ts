@@ -62,15 +62,32 @@ describe('detectLoneTrustedUrl — over-selection policy (trust the gesture)', (
   test.each([
     ['example.com', 'https://example.com'],
     ['www.example.com', 'https://www.example.com'],
-    ['AGENTS.md', 'https://AGENTS.md'],
+    ['www.example.md', 'https://www.example.md'],
+    ['example.pl/rosliny', 'https://example.pl/rosliny'],
+    ['example.md/en/map', 'https://example.md/en/map'],
+    ['example.com/report.pdf', 'https://example.com/report.pdf'],
     ['example.com/docs?q=1#frag', 'https://example.com/docs?q=1#frag'],
     ['example.com/@user', 'https://example.com/@user'],
   ])('schemeless dotted host gets https: %s', (raw, expected) => {
     expect(detectLoneTrustedUrl(raw)).toBe(expected);
   });
 
-  test('email becomes mailto:', () => {
-    expect(detectLoneTrustedUrl('alex@example.com')).toBe('mailto:alex@example.com');
+  test.each(['alex@example.com', 'alex@example.md'])('email becomes mailto: %s', (raw) => {
+    expect(detectLoneTrustedUrl(raw)).toBe(`mailto:${raw}`);
+  });
+
+  test.each([
+    'AGENTS.md',
+    'README.md#install',
+    'report.pdf',
+    'setup.ts',
+    'build.sh',
+    'main.py#L10',
+    'build.sh#ci/setup',
+    'data.json',
+    'photo@2x.png',
+  ])('a file name is no address: %s', (raw) => {
+    expect(detectLoneTrustedUrl(raw)).toBeNull();
   });
 
   test('email-shaped token the GFM grammar rejects is refused rather than guessed at', () => {

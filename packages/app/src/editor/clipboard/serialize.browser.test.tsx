@@ -298,7 +298,7 @@ describe.each([
     hrefs: [],
     unselected: /\[!NOTE\]|See |for details/,
     pastes: [
-      { mode: 'selection', expected: 'Before [replace](https://AGENTS.md) after.\n' },
+      { mode: 'selection', expected: 'Before AGENTS.md after.\n' },
       { mode: 'caret', expected: 'Before AGENTS.mdreplace after.\n' },
     ] as const,
   },
@@ -524,6 +524,18 @@ describe('a bare link pasted over selected words', () => {
       plain: bareLinkLabel,
       html: `<a href="http://${bareLinkLabel}/"> ${bareLinkLabel} </a>`,
       href: `http://${bareLinkLabel}/`,
+    },
+    {
+      payload: 'a copied link to a site whose name ends like a file',
+      plain: 'garden.rs',
+      html: '<a href="https://garden.rs/">garden.rs</a>',
+      href: 'https://garden.rs/',
+    },
+    {
+      payload: 'the same link copied from another editor built on ProseMirror',
+      plain: 'garden.rs',
+      html: '<p data-pm-slice="1 1 []"><a href="https://garden.rs/">garden.rs</a></p>',
+      href: 'https://garden.rs/',
     },
     {
       payload: 'a copied link whose destination differs from its label',

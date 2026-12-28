@@ -123,7 +123,9 @@ function handleDropOrPaste(
       ? lastCopiedSlice(plain, html, view.state.schema)
       : undefined;
   const mayLink = !internal && (!isFromEditor || isOnlyAddress(plain, copied ?? parsed));
-  const href = mayLink && !view.state.selection.empty ? detectLoneTrustedUrl(plain) : null;
+  const mayLinkWords = mayLink && !view.state.selection.empty;
+  const website = mayLinkWords ? detectLoneTrustedUrl(plain, 'website') : null;
+  const href = website && (detectCopiedLinkHref(plain, html) ?? detectLoneTrustedUrl(plain));
   if (surface === 'drop') deps.selectDropPoint?.(view, event as DragEvent, href);
 
   if (isPlainPasteForSurface(event, surface)) {
@@ -160,7 +162,7 @@ function handleDropOrPaste(
 
   if (plain && mayLink && !goesToPastedCells) {
     if (!view.state.selection.empty) {
-      if (href && linkifySelection(view, detectCopiedLinkHref(plain, html) ?? href, source)) {
+      if (href && linkifySelection(view, href, source)) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
         logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
         return true;

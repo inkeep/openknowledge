@@ -886,6 +886,17 @@ describe('a lone address pasted over a selection', () => {
     expect(mdManager.serialize(editor.getJSON())).toBe(`read the [docs](${href}) today\n`);
   });
 
+  test.each(['README.md', 'build.sh', 'photo@2x.png'])(
+    'the file name %s takes their place',
+    (name) => {
+      const editor = editorWith('read the docs today');
+      selectText(editor, 'docs');
+
+      expect(paste(editor, { 'text/plain': name })).toBe(true);
+      expect(blocksOf(editor)).toEqual(asTyped(`read the ${name} today`));
+    },
+  );
+
   test('re-points words that are already linked', () => {
     const editor = editorWith('[docs](https://old.example) page');
     selectText(editor, 'docs');
@@ -1274,6 +1285,15 @@ describe('cells of a spreadsheet pasted into a table', () => {
       'peas',
       cellsOf(['a1', 'b1']),
       '| Crop | Month |\n| --- | --: |\n| a1 | b1! |\n| kale | June |',
+    ],
+    [
+      'its neighbors below a title over two columns',
+      'peas',
+      {
+        'text/html':
+          '<table><tbody><tr><td colspan="2">Spring</td></tr><tr><td>a2</td><td>b2</td></tr></tbody></table>',
+      },
+      '| Crop | Month |\n| --- | --: |\n| Spring |  |\n| a2 | b2! |',
     ],
     [
       'no neighbor that a long text only reaches over, as Gnumeric writes it',

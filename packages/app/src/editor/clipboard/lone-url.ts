@@ -1,8 +1,15 @@
+import { docExtensionOf } from '@inkeep/openknowledge-core/constants/doc-extensions';
+import {
+  hasTextDocumentExtension,
+  LINKABLE_ASSET_EXTENSIONS,
+} from '@inkeep/openknowledge-core/constants/upload';
 import { isAllowedLinkUri } from '@inkeep/openknowledge-core/extensions/link-fidelity';
+import { extractAssetPathExtension } from '@inkeep/openknowledge-core/utils/link-targets';
 import type { Mark, Slice } from '@tiptap/pm/model';
 import { detectGfmLinkToken, splitUrl } from '../gfm-link-detector.ts';
 
 const EXPLICIT_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const COUNTRIES_THAT_SHARE_A_CODE_FILE_ENDING = new Set(['cc', 'mm', 'pl', 'pm', 'py', 'rs', 'sh']);
 
 function loneToken(raw: string): string | null {
   const token = raw.trim();
@@ -16,7 +23,26 @@ export function detectLoneGfmUrl(raw: string): string | null {
   return detectGfmLinkToken(token) ? token : null;
 }
 
-export function detectLoneTrustedUrl(raw: string): string | null {
+type SharedEndingsMean = 'file' | 'website';
+
+export function endsLikeAFile(host: string, sharedEndingsMean: SharedEndingsMean): boolean {
+  const extension = extractAssetPathExtension(host);
+  if (extension === null || /^www\./i.test(host)) return false;
+  if (COUNTRIES_THAT_SHARE_A_CODE_FILE_ENDING.has(extension)) {
+    const isBelowParaguayItself = extension === 'py' && host.split('.').length === 2;
+    return sharedEndingsMean === 'file' || isBelowParaguayItself;
+  }
+  return docExtensionOf(host) !== '' || hasTextDocumentExtension(host) || isAssetName(host);
+}
+
+function isAssetName(host: string): boolean {
+  return LINKABLE_ASSET_EXTENSIONS.has(extractAssetPathExtension(host) ?? '');
+}
+
+export function detectLoneTrustedUrl(
+  raw: string,
+  sharedEndingsMean: SharedEndingsMean = 'file',
+): string | null {
   const token = loneToken(raw);
   if (!token) return null;
 
@@ -26,12 +52,14 @@ export function detectLoneTrustedUrl(raw: string): string | null {
 
   const gfm = detectGfmLinkToken(token);
   if (gfm && gfm.text === token && gfm.href.startsWith('mailto:')) {
-    return gfm.href;
+    return isAssetName(token) ? null : gfm.href;
   }
 
   const host = token.split(/[/?#]/, 1)[0] ?? '';
   if (host.includes('@')) return null;
   if (!host.includes('.') || host.startsWith('.') || host.endsWith('.')) return null;
+  const hasPath = token.charAt(host.length) === '/';
+  if (!hasPath && endsLikeAFile(host, sharedEndingsMean)) return null;
 
   const href = `https://${token}`;
   return isAllowedLinkUri(href) ? href : null;
@@ -52,7 +80,7 @@ export function detectCopiedLinkHref(plain: string, html: string): string | null
 }
 
 export function isOnlyAddress(plain: string, slice: Slice | undefined): boolean {
-  if (!slice || !detectLoneTrustedUrl(plain)) return false;
+  if (!slice || !detectLoneTrustedUrl(plain, 'website')) return false;
   let { content } = slice;
   while (content.childCount === 1 && !content.child(0).isInline) content = content.child(0).content;
   const words = content.content;
