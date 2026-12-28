@@ -27,6 +27,7 @@ import {
   purgeCommentDraftsForAccount,
   saveCommentDraft,
 } from './comment-draft-repository';
+import { rewriteStoredDraft } from './stored-comment-draft.test-helper';
 import { useCommentDraft } from './use-comment-draft';
 import { V1ThreadCard } from './V1ThreadCard';
 import { readCommentThread } from './v1-client';
@@ -210,6 +211,270 @@ describe('an unfinished comment', () => {
 
     await waitFor(async () => expect(await savedIn(localBrain(ownBrain))).toEqual(['new typing']));
     expect(result.current.value.body).toBe('new typing');
+  });
+
+  test('typed while one of the same passage is being looked for leaves that one as it was', async () => {
+    const passage = { kind: 'text', docId: 'doc-1' } as const;
+    const session = await sessionOf(localBrain(ownBrain));
+    await saveCommentDraft(session, { ...passage, id: 'before', value: written('old') }, null);
+    const read = Promise.withResolvers<void>();
+    vi.mocked(listCommentDrafts).mockImplementationOnce(async (...args) => {
+      await read.promise;
+      return await listCommentDrafts(...args);
+    });
+    const { result } = renderHook(() =>
+      useCommentDraft({ ...passage, id: 'after', find: ([draft]) => draft }),
+    );
+
+    await waitFor(() => expect(listCommentDrafts).toHaveBeenCalledOnce());
+    act(() => result.current.setValue(written('new typing')));
+    await act(async () => read.resolve());
+
+    await waitFor(async () =>
+      expect((await savedIn(localBrain(ownBrain))).toSorted()).toEqual(['new typing', 'old']),
+    );
+  });
+
+  test('does not take over or replace one that has moved on to another passage', async () => {
+    const options = { id: 'left', kind: 'text', docId: 'doc-1', find: () => undefined } as const;
+    const session = await sessionOf(localBrain(ownBrain));
+    await saveCommentDraft(session, { ...options, value: written('moved on') }, null);
+    const { result } = await openedDraft(options);
+    expect(result.current.value.body).toBe('');
+
+    act(() => result.current.setValue(written('new here')));
+
+    await waitFor(async () =>
+      expect((await savedIn(localBrain(ownBrain))).toSorted()).toEqual(['moved on', 'new here']),
+    );
+  });
+
+  type Draft = Parameters<typeof useCommentDraft>[0];
+  const HERE: Draft = { id: 'here', kind: 'text', docId: 'doc-1', find: ([draft]) => draft };
+  const ON_PROPERTY: Draft = { id: 'property:title', kind: 'property', docId: 'doc-1' };
+  const forEveryone = { ...written('old'), visibility: 'shared' as const };
+  const onlyMe = { ...forEveryone, visibility: 'private' as const };
+  const changed = { ...onlyMe, body: 'newer' };
+
+  const stored = async () => ({
+    outbox: await outbox(),
+    drafts: (await listCommentDrafts(await sessionOf(localBrain(ownBrain)))).map(
+      ({ value }) => value,
+    ),
+  });
+
+  async function openInTwoWindows(options: Draft = HERE) {
+    const session = await sessionOf(localBrain(ownBrain));
+    const { record } = await saveCommentDraft(session, { ...options, value: forEveryone }, null);
+    const { result } = await openedDraft(options);
+    const latest = async () => {
+      const { revision } = await loadCommentDraftState(session, record.id);
+      return revision ?? expect.unreachable('the draft was not saved');
+    };
+    return {
+      result,
+      send: async (body: string) => {
+        const { enqueue, revision } = result.current;
+        return await act(() => enqueue(revision, replyWith(body)).catch(() => false));
+      },
+      elsewhere: {
+        change: async (value = changed) =>
+          await saveCommentDraft(session, { ...options, value }, await latest()),
+        send: async (body: string) =>
+          await enqueueCommentOperation(session, record.id, await latest(), replyWith(body)),
+        delete: async () => await clearCommentDraft(session, record.id, await latest()),
+      },
+    };
+  }
+
+  const OPENS_A_THREAD = [
+    { on: 'a passage', options: HERE },
+    { on: 'a property', options: ON_PROPERTY },
+  ];
+
+  test.each(
+    OPENS_A_THREAD.flatMap((place) => [
+      { ...place, how: 'gives it other words', value: changed },
+      { ...place, how: 'only marks it Only me', value: onlyMe },
+    ]),
+  )(
+    'on $on shows it as it is once another window $how, and goes out like that',
+    async ({ options, value }) => {
+      const { result, send, elsewhere } = await openInTwoWindows(options);
+
+      await elsewhere.change(value);
+      await waitFor(() => expect(result.current.value).toEqual(value));
+
+      expect(result.current).toMatchObject({ dirty: false, error: null });
+      expect(await send(value.body)).toBe(true);
+      expect(await stored()).toEqual({ outbox: [value.body], drafts: [] });
+    },
+  );
+
+  test('follows a window that only the message between windows tells of', async () => {
+    const { result } = await openInTwoWindows();
+    const scope = { ...localBrain(ownBrain), principalId: 'me' };
+
+    await rewriteStoredDraft({ scope }, HERE.id, (record) => {
+      record.revision += 1;
+      record.value = changed;
+    });
+    expect(result.current.value).toEqual(forEveryone);
+    const otherWindow = new BroadcastChannel('ok-comment-drafts');
+    onTestFinished(() => otherWindow.close());
+    otherWindow.postMessage({ kind: 'changed', ...scope, draftId: HERE.id });
+
+    await waitFor(() => expect(result.current.value).toEqual(changed));
+  });
+
+  test('picked up at a new place is still followed there', async () => {
+    const session = await sessionOf(localBrain(ownBrain));
+    const { record } = await saveCommentDraft(session, { ...HERE, value: forEveryone }, null);
+    const { result } = await openedDraft({ ...HERE, id: 'new place' });
+    expect(result.current.value).toEqual(forEveryone);
+
+    await saveCommentDraft(session, { ...HERE, value: changed }, record.revision);
+
+    await waitFor(() => expect(result.current.value).toEqual(changed));
+  });
+
+  test('that belongs to another passage by now stays out of the box at its first one', async () => {
+    const movedOn = { ...HERE, targetContext: { selection: { text: 'elsewhere' } } };
+    const find: Draft['find'] = (drafts) => drafts.find(({ targetContext }) => !targetContext);
+    const session = await sessionOf(localBrain(ownBrain));
+    const { record } = await saveCommentDraft(session, { ...movedOn, value: forEveryone }, null);
+    const { result } = await openedDraft({ ...HERE, find });
+    const { result: there } = await openedDraft(movedOn);
+
+    await saveCommentDraft(session, { ...movedOn, value: changed }, record.revision);
+    await waitFor(() => expect(there.current.value).toEqual(changed));
+
+    expect(result.current.value.body).toBe('');
+  });
+
+  test.each(
+    OPENS_A_THREAD.flatMap((place) => [
+      { ...place, how: 'sent' as const },
+      { ...place, how: 'deleted' as const },
+    ]),
+  )(
+    'on $on is empty here once another window has $how it, and makes room for a new one with the same audience',
+    async ({ options, how }) => {
+      const { result, send, elsewhere } = await openInTwoWindows(options);
+      await elsewhere.change();
+      await waitFor(() => expect(result.current.value).toEqual(changed));
+
+      if (how === 'sent') await elsewhere.send('newer');
+      else await elsewhere.delete();
+      await waitFor(() => expect(result.current.value).toEqual({ ...changed, body: '' }));
+
+      const before = await outbox();
+      const next = { ...result.current.value, body: 'written next' };
+      act(() => result.current.setValue(next));
+      await act(() => result.current.flush());
+      expect(await stored()).toEqual({ outbox: before, drafts: [next] });
+      expect(await send('written next')).toBe(true);
+      expect((await outbox()).toSorted()).toEqual([...before, 'written next'].toSorted());
+    },
+  );
+
+  test('sent elsewhere is not saved again when only its audience was changed here and could not be saved', async () => {
+    const { result, elsewhere } = await openInTwoWindows();
+    vi.mocked(saveCommentDraft).mockRejectedValueOnce(new Error('quota'));
+    act(() => result.current.setValue(onlyMe));
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(Error));
+
+    await elsewhere.send('old');
+
+    await waitFor(() => expect(result.current.value).toEqual({ ...onlyMe, body: '' }));
+    await act(() => result.current.flush());
+    expect(await stored()).toEqual({ outbox: ['old'], drafts: [] });
+  });
+
+  test('sent in the very moment another window has changed it stays unsent, and the changed one is shown', async () => {
+    const { result, send, elsewhere } = await openInTwoWindows();
+
+    const change = elsewhere.change();
+    expect(await Promise.all([change, change.then(() => send('old'))])).toMatchObject([{}, false]);
+
+    await waitFor(() => expect(result.current.value).toEqual(changed));
+    expect(await stored()).toEqual({ outbox: [], drafts: [changed] });
+  });
+
+  test('typed on in the very moment another window has changed it is kept beside that one', async () => {
+    const { result, elsewhere } = await openInTwoWindows();
+    const typed = { ...forEveryone, body: 'old and more' };
+
+    await elsewhere.change();
+    act(() => result.current.setValue(typed));
+    await act(() => result.current.flush());
+
+    expect(result.current.value).toEqual(typed);
+    expect((await stored()).drafts).toEqual(expect.arrayContaining([changed, typed]));
+  });
+
+  const KEPT_HERE = [
+    {
+      what: 'text offered from other words',
+      words: 'offered',
+      options: { ...HERE, offered: { docId: 'doc-1', value: written('offered') } },
+    },
+    { what: 'text that could not be saved', words: 'not saved', options: HERE },
+  ];
+
+  async function keptHere({ words, options }: (typeof KEPT_HERE)[number]) {
+    const { result } = await openedDraft(options);
+    if (result.current.value.body !== words) {
+      vi.mocked(saveCommentDraft).mockRejectedValueOnce(new Error('quota'));
+      act(() => result.current.setValue(written(words)));
+      await waitFor(() => expect(result.current.error).toBeInstanceOf(Error));
+    }
+    const { result: beside } = await openedDraft(HERE);
+    const session = await sessionOf(localBrain(ownBrain));
+    const { record } = await saveCommentDraft(session, { ...HERE, value: changed }, null);
+    await waitFor(() => expect(beside.current.value).toEqual(changed));
+    return { result, beside, session, record };
+  }
+
+  test.each(KEPT_HERE)(
+    '$what stays in the box while one beside it follows another window',
+    async (kept) => {
+      const { result } = await keptHere(kept);
+
+      expect(result.current.value.body).toBe(kept.words);
+    },
+  );
+
+  test.each(KEPT_HERE)(
+    '$what can still be sent once another window has sent its comment there',
+    async (kept) => {
+      const { result, beside, session, record } = await keptHere(kept);
+
+      await enqueueCommentOperation(session, record.id, record.revision, replyWith('newer'));
+      await waitFor(() => expect(beside.current.value.body).not.toBe('newer'));
+
+      await waitFor(async () => {
+        const { enqueue, revision } = result.current;
+        expect(await act(() => enqueue(revision, replyWith(kept.words)))).toBe(true);
+      });
+      expect((await outbox()).toSorted()).toEqual(['newer', kept.words].toSorted());
+    },
+  );
+
+  test('that is a reply another window has sent stays refused when it is written on', async () => {
+    const { result, elsewhere } = await openInTwoWindows(REPLY);
+    await elsewhere.send('old');
+    const before = await stored();
+
+    act(() => result.current.setValue(written('old and more')));
+    await act(() => expect(result.current.flush()).rejects.toMatchObject({ code: 'invalidated' }));
+    await act(async () => {
+      const { enqueue, revision } = result.current;
+      await expect(enqueue(revision, replyWith('old and more'))).rejects.toThrow();
+    });
+
+    expect(result.current.value.body).toBe('old and more');
+    expect(await stored()).toEqual(before);
   });
 
   test('is saved up to the last keystroke, and what was typed after sending is neither sent nor lost', async () => {

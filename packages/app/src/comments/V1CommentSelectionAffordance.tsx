@@ -1,9 +1,11 @@
+import { commentQuoteText } from '@inkeep/openknowledge-core/comments/leaf-text';
 import type { CommentOperation, CommentVisibility } from '@inkeep/openknowledge-core/comments-api';
 import { serializeCommentDraft } from '@inkeep/openknowledge-core/comments-api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
 import { ArrowUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { z } from 'zod';
 import { heldControlProps, useWriteHoldNotice } from '@/components/BrainOpenStatus';
 import { useFailureToast } from '@/components/failure-toast';
 import { Button } from '@/components/ui/base-button';
@@ -21,6 +23,7 @@ import {
 import { commentAudience, commentDraftVisibility } from './comment-audience';
 import { confirmCommentDraftNavigation } from './comment-draft-lifecycle';
 import {
+  type CommentDraftRecord,
   type CommentDraftScope,
   openCommentDraftSession,
   queueCommentAwaitingDocument,
@@ -34,7 +37,7 @@ import { selectedSpan } from './selected-span';
 import { emitStartComment, subscribeStartComment } from './thread-bus';
 import { UnreadableCommentDraft } from './UnreadableCommentDraft';
 import { useCommentComposer } from './use-comment-composer';
-import { useCommentDraft, useCommentDraftScope } from './use-comment-draft';
+import { type OfferedDraft, useCommentDraft, useCommentDraftScope } from './use-comment-draft';
 import { useComposerSession } from './use-composer-session';
 import { useMentionableAgents } from './use-mentionable-agents';
 import { v1CommentDraftRange } from './v1-anchor-decorations';
@@ -53,6 +56,38 @@ function newCommentSubmission(): CommentSubmission {
   return { operationId: crypto.randomUUID(), clientCreatedAt: Date.now() };
 }
 
+const passageSchema = z.object({
+  from: z.int(),
+  to: z.int(),
+  text: z.string(),
+  standsOnce: z.boolean().optional(),
+});
+type Passage = z.infer<typeof passageSchema>;
+
+function standsOnce({ state: { doc } }: Editor, words: string): boolean {
+  const page = commentQuoteText(doc, 0, doc.content.size);
+  const first = page.indexOf(words);
+  return first !== -1 && first === page.lastIndexOf(words);
+}
+
+function draftOfPassage(
+  drafts: readonly CommentDraftRecord[],
+  docId: string | null,
+  { from, to, text, standsOnce }: Passage,
+): CommentDraftRecord | undefined {
+  const onSameWords = drafts
+    .filter((draft) => draft.kind === 'text' && draft.docId === docId)
+    .toSorted((left, right) => right.updatedAt - left.updatedAt)
+    .flatMap((draft) => {
+      const passage = passageSchema.safeParse(draft.targetContext?.selection).data;
+      return passage?.text === text ? [{ draft, passage }] : [];
+    });
+  const found =
+    onSameWords.find(({ passage }) => passage.from === from && passage.to === to) ??
+    onSameWords.find(({ passage }) => standsOnce && passage.standsOnce);
+  return found?.draft;
+}
+
 export function V1CommentSelectionAffordance({
   editor,
   documentPath,
@@ -65,6 +100,7 @@ export function V1CommentSelectionAffordance({
   shortcutEnabled: boolean;
 }) {
   const session = useComposerSession(editor, docId);
+  const [retried, setRetried] = useState<OfferedDraft>();
   const editorPaneOnScreen = useEditorPaneOnScreen();
 
   useEffect(() => {
@@ -122,8 +158,15 @@ export function V1CommentSelectionAffordance({
       documentPath={documentPath}
       docId={docId}
       captured={state.selection}
-      onSubmitted={session.submitted}
-      onClose={session.dismissed}
+      offered={retried && (retried.docId ?? docId) === docId ? retried : undefined}
+      onSubmitted={() => {
+        setRetried(undefined);
+        session.submitted();
+      }}
+      onClose={(offer) => {
+        setRetried(offer);
+        session.dismissed();
+      }}
     />
   );
 }
@@ -134,6 +177,7 @@ function SelectionComposer({
   documentPath,
   docId,
   captured,
+  offered,
   onSubmitted,
   onClose,
 }: {
@@ -142,24 +186,32 @@ function SelectionComposer({
   documentPath: string;
   docId: string | null;
   captured: CapturedCommentSelection;
+  offered: OfferedDraft | undefined;
   onSubmitted: () => void;
-  onClose: () => void;
+  onClose: (retried?: OfferedDraft) => void;
 }) {
   const { t } = useLingui();
   const audience = commentAudience();
+  const [passage] = useState<Passage>(() => {
+    const { from, to, text } = captured;
+    return { from, to, text, standsOnce: standsOnce(editor, text) };
+  });
   const draft = useCommentDraft({
     id,
     kind: 'text',
     docId: docId ?? '',
     enabled: docId !== null,
-    targetContext: { selection: { from: captured.from, to: captured.to, text: captured.text } },
+    targetContext: { selection: passage },
+    find: (drafts) => draftOfPassage(drafts, docId, passage),
+    offered,
     audience,
   });
   const { body, mentions } = draft.value;
   const visibility = commentDraftVisibility(audience, draft.value.visibility);
   const agents = useMentionableAgents();
-  const setVisibility = (next: CommentVisibility) =>
-    draft.setValue({ ...draft.value, visibility: next });
+  const setVisibility = (next: CommentVisibility) => {
+    if (next !== visibility) draft.setValue({ ...draft.value, visibility: next });
+  };
   const draftScope = useCommentDraftScope();
   const waitingOn = docId === null && draftScope === null ? 'account' : draft.waitingOn;
   const composer = useCommentComposer(draft.revision);
@@ -187,10 +239,21 @@ function SelectionComposer({
     if (captured !== null) inputRef.current?.focus();
   }, [captured]);
 
-  async function close(): Promise<boolean> {
+  function passageIfUnchanged(): CapturedCommentSelection | null {
+    const current = captureCommentSelection(editor, v1CommentDraftRange(editor) ?? captured);
+    return current?.text === captured.text ? current : null;
+  }
+
+  function offeredAfterRetry(): OfferedDraft | undefined {
+    const { value, revision } = draft.latest();
+    if (value.body === '') return revision === 0 ? offered : undefined;
+    return docId !== null && passageIfUnchanged() ? undefined : { docId, value };
+  }
+
+  async function close({ retry = false } = {}): Promise<boolean> {
     try {
       await draft.flush();
-      onClose();
+      onClose(retry ? offeredAfterRetry() : undefined);
       return true;
     } catch {
       composer.dismiss();
@@ -205,9 +268,9 @@ function SelectionComposer({
     }
   }
 
-  async function returnToPage() {
+  async function returnToPage({ retry = false } = {}) {
     const box = boxRef.current;
-    if (await close()) returnBehindPassage(box);
+    if (await close({ retry })) returnBehindPassage(box);
   }
 
   async function queueNow(
@@ -279,11 +342,8 @@ function SelectionComposer({
     const sentByKeyboard = lastInputWasKeyboard();
     if (!composer.begin('submit', submittedRevision)) return;
     setCloseFailed(false);
-    const currentSelection = captureCommentSelection(
-      editor,
-      v1CommentDraftRange(editor) ?? captured,
-    );
-    if (currentSelection === null || currentSelection.text !== captured.text) {
+    const currentSelection = passageIfUnchanged();
+    if (currentSelection === null) {
       composer.refused('selection-changed');
       return;
     }
@@ -361,7 +421,7 @@ function SelectionComposer({
       {((draft.error !== null && (!draft.setAside || draft.dirty)) || failure !== null) && (
         <div className="flex gap-2">
           {!draft.setAside && (
-            <Button variant="outline" size="sm" onClick={() => void returnToPage()}>
+            <Button variant="outline" size="sm" onClick={() => void returnToPage({ retry: true })}>
               <Trans>Retry</Trans>
             </Button>
           )}

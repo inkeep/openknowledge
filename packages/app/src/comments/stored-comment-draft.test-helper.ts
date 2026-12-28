@@ -24,7 +24,10 @@ export async function storeUnreadableDraft(
 export async function rewriteStoredDraft(
   session: { scope: CommentDraftScope },
   id: string,
-  rewrite: (record: { value: { mentions: unknown[] } }) => void,
+  rewrite: (record: {
+    revision: number;
+    value: { body: string; mentions: unknown[]; visibility?: string };
+  }) => void,
 ): Promise<void> {
   const key = JSON.stringify([scopeKey(session.scope), id]);
   await new Promise<void>((resolve, reject) => {
@@ -43,7 +46,7 @@ export async function rewriteStoredDraft(
           return;
         }
         rewrite(stored.record);
-        store.put(stored, key);
+        store.put({ ...stored, revision: stored.record.revision }, key);
       };
       tx.oncomplete = () => {
         db.close();

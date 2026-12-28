@@ -136,9 +136,10 @@ export function fmPathOffset(
   if (!map) return undefined;
   let node: unknown = doc.contents;
   for (const key of path) {
-    if (isSeq(node) && typeof key === 'number') {
+    if (typeof key === 'string') node = pairReadAs(doc, node, key)?.value;
+    else if (isSeq(node)) {
       node = node.items.filter((item) => !isScalar(item) || item.value !== null)[key];
-    } else node = pairReadAs(doc, node, String(key))?.value;
+    } else return undefined;
   }
   return isNode(node) && node.range ? fenced.indexOf('\n') + 1 + node.range[0] : undefined;
 }

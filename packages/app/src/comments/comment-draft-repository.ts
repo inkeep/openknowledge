@@ -199,6 +199,7 @@ export type CommentDraftChange =
       backendId: string;
       principalId: string;
       brainKey?: string;
+      draftId?: string;
     }
   | {
       kind: 'retry-requested';
@@ -222,6 +223,7 @@ function ensureChangeChannel(): void {
           backendId: z.string(),
           principalId: z.string(),
           brainKey: z.string().optional(),
+          draftId: z.string().optional(),
         })
         .safeParse(event.data);
       if (parsed.success) {
@@ -254,8 +256,8 @@ export function requestCommentOutboxRetry(scope: CommentDraftScope): void {
     false,
   );
 }
-function changed(session: CommentDraftSession): void {
-  notify({ kind: 'changed', ...session.scope });
+function changed(session: CommentDraftSession, draftId?: string): void {
+  notify({ kind: 'changed', ...session.scope, draftId });
 }
 export function accountKey(backendId: string, principalId: string): string {
   return JSON.stringify([backendId, principalId]);
@@ -654,7 +656,7 @@ export async function setAsideUnreadableCommentDraft(
       }
     };
   });
-  if (revision !== null) changed(session);
+  if (revision !== null) changed(session, id);
   return revision;
 }
 export async function saveCommentDraft(
@@ -703,7 +705,7 @@ export async function saveCommentDraft(
       };
     },
   );
-  changed(session);
+  changed(session, result.record.id);
   return result;
 }
 export async function clearCommentDraft(
@@ -732,7 +734,7 @@ export async function clearCommentDraft(
       }
     };
   });
-  if (result) changed(session);
+  if (result) changed(session, id);
   return result;
 }
 function queuedOutboxRecord(
@@ -844,7 +846,7 @@ export async function enqueueCommentOperation(
       };
     },
   );
-  changed(session);
+  changed(session, draftId);
   return { record: result, replaced };
 }
 

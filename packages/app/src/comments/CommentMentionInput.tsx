@@ -421,7 +421,11 @@ export function CommentMentionInput({
     if (JSON.stringify(incoming) === JSON.stringify(latestDraft.current)) return;
     if (value !== '' && editor.view.composing) return;
     latestDraft.current = incoming;
-    editor.commands.setContent(contentFromCommentDraft(incoming), { emitUpdate: false });
+    editor
+      .chain()
+      .setMeta('addToHistory', false)
+      .setContent(contentFromCommentDraft(incoming), { emitUpdate: false })
+      .run();
   }, [editor, mentions, value]);
 
   useEffect(() => {

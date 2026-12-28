@@ -393,10 +393,13 @@ function openHiddenPage(path: string, markdown: string): Editor {
   return editor;
 }
 
-async function useRealReveal() {
+async function useRealReveal(afterStart = () => {}) {
   const { revealComment } =
     await vi.importActual<typeof import('./reveal-comment')>('./reveal-comment');
-  fixture.reveal.mockImplementationOnce(revealComment);
+  fixture.reveal.mockImplementationOnce((input) => {
+    revealComment(input);
+    afterStart();
+  });
   onTestFinished(() => {
     window.dispatchEvent(new Event('wheel'));
   });
@@ -414,11 +417,13 @@ test('choosing a comment from another page reveals its passage once the Markdown
       }),
     ]),
   );
-  await useRealReveal();
+  let shown: ReturnType<typeof openMarkdown> | undefined;
+  await useRealReveal(() => {
+    shown = openMarkdown(ELSEWHERE.path, text);
+  });
   renderPanel({ view: 'project' });
   await userEvent.click(await screen.findByTestId('comment-thread-other'));
-  const { inView } = openMarkdown(ELSEWHERE.path, text);
-  await waitFor(() => expect(inView('Stop 99')).toBe(true));
+  await waitFor(() => expect(shown?.inView('Stop 99')).toBe(true));
 });
 
 test.each([

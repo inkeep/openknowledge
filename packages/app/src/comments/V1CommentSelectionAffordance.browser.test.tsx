@@ -37,6 +37,7 @@ import {
 } from './comment-draft-lifecycle';
 import {
   enqueueCommentOperation,
+  listCommentDrafts,
   listCommentOutbox,
   openCommentDraftSession,
   saveCommentDraft,
@@ -368,6 +369,7 @@ test('restored local selection drafts post privately with person names as plain 
       id: JSON.stringify(['text', DOC_ID, from, to, passage]),
       kind: 'text',
       docId: DOC_ID,
+      targetContext: { selection: { from, to, text: passage } },
       value: {
         body,
         mentions: [{ userId: 'usr_7km2xp9qa4ls', start: 3, end: 7 }, file],
@@ -619,6 +621,450 @@ test('once Escape could not save the text, Retry and Close without recovery each
   await userEvent.keyboard('.');
   expect(editor.state.doc.firstChild?.textContent).toBe(`${passage}.!`);
   saves.mockRestore();
+});
+
+async function draftsReady() {
+  await expect
+    .poll(
+      () =>
+        fixture.drafts.size > 0 &&
+        [...fixture.drafts.values()].every((draft) => draft.ready || !draft.enabled),
+    )
+    .toBe(true);
+}
+
+async function openWords(
+  editor: Editor,
+  from: number,
+  words: string,
+  to: number = from + words.length,
+) {
+  expect(editor.state.doc.textBetween(from, to, '\n')).toBe(words);
+  editor.commands.setTextSelection({ from, to });
+  editor.view.focus();
+  await invokeComment();
+  const field = page.getByRole('textbox', { name: 'Add a comment' });
+  await expect.element(field).toHaveFocus();
+  await draftsReady();
+  return field;
+}
+
+async function leaveDraft(body: string) {
+  const field = page.getByRole('textbox', { name: 'Add a comment' });
+  await expect.element(field).toHaveFocus();
+  if (body) {
+    await userEvent.keyboard(body);
+    await expect.element(field).toHaveTextContent(body);
+  }
+  await userEvent.keyboard('{Escape}');
+  await expect.element(field).not.toBeInTheDocument();
+}
+
+function openPage(docId: string, content: string) {
+  const { editor } = selectedDocument({ docId });
+  editor.commands.setContent(content);
+  return editor;
+}
+
+test('an unsent comment comes back on its words after an edit above, and is gone once sent', async () => {
+  pretendCloudWeb();
+  const line = 'The date is Friday.';
+  const editor = openPage('above', `<p>Plans.</p><p>${line}</p>`);
+  const field = await openWords(editor, 9, line);
+  const onlyMe = page.getByRole('radio', { name: 'Only me' });
+  await userEvent.click(onlyMe);
+  await leaveDraft('Check it');
+  editor.commands.insertContentAt(1, 'New ');
+  await openWords(editor, 13, line);
+  expect(field.element().textContent).toBe('Check it');
+  expect(onlyMe.element()).toBeChecked();
+
+  await userEvent.keyboard(' twice{Enter}');
+  await expect.element(field).not.toBeInTheDocument();
+  const session = await commentDrafts();
+  expect(await listCommentOutbox(session)).toMatchObject([
+    { operation: { payload: { body: 'Check it twice', visibility: 'private' } } },
+  ]);
+  expect(await listCommentDrafts(session)).toEqual([]);
+  await openWords(editor, 13, line);
+  expect(field.element().textContent).toBe('');
+});
+
+test.each([
+  { intro: 'Final ideas.', unsent: 'Only for East' },
+  { intro: 'Final ideas for spring.', unsent: '' },
+])(
+  'a rewrite that repeats the line below another heading puts no comment there ($intro)',
+  async ({ intro, unsent }) => {
+    const line = 'To be decided.';
+    const editor = openPage('copied', `<p>First plans.</p><h2>East</h2><p>${line}</p>`);
+    const field = await openWords(editor, 21, line);
+    await leaveDraft('Only for East');
+    editor.commands.setContent(
+      `<p>${intro}</p><h2>East</h2><p>${line}</p><h2>West</h2><p>${line}</p>`,
+    );
+    const east = intro.length + 9;
+    await openWords(editor, east, line);
+    expect(field.element().textContent).toBe(unsent);
+    await leaveDraft('');
+    await openWords(editor, east + line.length + 8, line);
+    expect(field.element().textContent).toBe('');
+  },
+);
+
+test('a rewrite that keeps the letters of one repeated line for another moves no draft', async () => {
+  pretendCloudWeb();
+  const line = 'To be decided.';
+  const editor = openPage('teams', `<h2>East</h2><p>${line}</p><h2>West</h2><p>${line}</p>`);
+  const east = 'East'.length + 3;
+  const west = east + line.length + 'West'.length + 4;
+  const field = await openWords(editor, east, line);
+  const onlyMe = page.getByRole('radio', { name: 'Only me' });
+  await userEvent.click(onlyMe);
+  await leaveDraft('East budget');
+  await openWords(editor, west, line);
+  await userEvent.click(page.getByRole('radio', { name: 'Everyone' }));
+  await leaveDraft('West budget');
+  editor.commands.deleteRange({ from: east - 1, to: west - 1 });
+  await openWords(editor, east, line);
+  expect(field.element().textContent).toBe('East budget');
+  expect(onlyMe.element()).toBeChecked();
+});
+
+test('a deleted line leaves no draft on a similar line even when only one copy remains', async () => {
+  const first = 'West district: due today for sales.';
+  const last = 'East district: due today for support.';
+  const editor = openPage('removed', `<p>${first}</p><p>${last}</p>`);
+  const field = await openWords(editor, first.length + 18, 'due today');
+  await leaveDraft('Call support');
+  editor.commands.setContent(`<p>${first}</p>`);
+  await openWords(editor, 16, 'due today');
+  expect(field.element().textContent).toBe('');
+});
+
+test('Retry offers the words to the next passage alone, and the old one keeps its copy', async () => {
+  pretendCloudWeb();
+  const editor = openPage('retried', '<p>Spring and autumn</p>');
+  const field = await openWords(editor, 1, 'Spring');
+  const onlyMe = page.getByRole('radio', { name: 'Only me' });
+  await userEvent.click(onlyMe);
+  await expect.element(field).toHaveFocus();
+  const changeAndRetry = async () => {
+    editor.commands.insertContentAt({ from: 1, to: 7 }, 'Winter');
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(page.getByRole('button', { name: 'Retry' }));
+    await expect.element(field).not.toBeInTheDocument();
+  };
+  const restoreAndReopen = async () => {
+    editor.commands.insertContentAt({ from: 1, to: 7 }, 'Spring');
+    await openWords(editor, 1, 'Spring');
+    expect(field.element().textContent).toBe('Reserve seats');
+  };
+  await userEvent.keyboard('Reserve seats');
+  await changeAndRetry();
+  await openWords(editor, 12, 'autumn');
+  expect(field.element().textContent).toBe('Reserve seats');
+  expect(onlyMe.element()).toBeChecked();
+  act(() => screen.getByRole('radio', { name: 'Only me' }).focus());
+  await userEvent.click(field);
+  await leaveDraft('');
+  await openWords(editor, 12, 'autumn');
+  expect(field.element().textContent).toBe('');
+  await leaveDraft('');
+
+  await restoreAndReopen();
+  await changeAndRetry();
+  await openWords(editor, 12, 'autumn');
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  await leaveDraft('Rake leaves');
+  await restoreAndReopen();
+  await changeAndRetry();
+  await openWords(editor, 12, 'autumn');
+  expect(field.element().textContent).toBe('Rake leaves');
+  await leaveDraft('');
+  await restoreAndReopen();
+  await changeAndRetry();
+  await openWords(editor, 1, 'Winter');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(field).not.toBeInTheDocument();
+  const session = await commentDrafts();
+  expect(await listCommentOutbox(session)).toMatchObject([
+    {
+      operation: {
+        payload: { target: { quote: 'Winter' }, visibility: 'private', body: 'Reserve seats' },
+      },
+    },
+  ]);
+  const kept = (await listCommentDrafts(session)).map(({ value }) => value.body);
+  expect(kept.toSorted()).toEqual(['Rake leaves', 'Reserve seats']);
+});
+
+test('Retry offers what the box holds once it is saved, to a passage commented on before too', async () => {
+  pretendCloudWeb();
+  const editor = openPage('slow', '<p>Spring and autumn</p>');
+  const field = await openWords(editor, 12, 'autumn');
+  await userEvent.keyboard('Rake leaves{Enter}');
+  await expect.element(field).not.toBeInTheDocument();
+  await openWords(editor, 1, 'Spring');
+  const release = await holdDraftStore();
+  await userEvent.keyboard('Reserve seats');
+  editor.commands.insertContentAt({ from: 1, to: 7 }, 'Winter');
+  await userEvent.keyboard('{Enter}');
+  await userEvent.click(page.getByRole('button', { name: 'Retry' }));
+  const onlyMe = page.getByRole('radio', { name: 'Only me' });
+  await userEvent.click(onlyMe);
+  await expect.element(onlyMe).toBeChecked();
+  release();
+  await expect.element(field).not.toBeInTheDocument();
+
+  await openWords(editor, 12, 'autumn');
+  expect(field.element().textContent).toBe('Reserve seats');
+  expect(onlyMe.element()).toBeChecked();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(field).not.toBeInTheDocument();
+  expect(await listCommentOutbox(await commentDrafts())).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        operation: expect.objectContaining({
+          payload: expect.objectContaining({ body: 'Reserve seats', visibility: 'private' }),
+        }),
+      }),
+    ]),
+  );
+});
+
+test('Retry after a failed save offers nothing elsewhere while the words are unchanged', async () => {
+  const editor = openPage('unsaved', '<p>Spring and autumn</p>');
+  const field = await openWords(editor, 1, 'Spring');
+  const saves = failDraftSaves();
+  await userEvent.keyboard('Reserve seats{Escape}');
+  await expect.element(closeRefused()).toBeVisible();
+  saves.mockRestore();
+  await userEvent.click(page.getByRole('button', { name: 'Retry' }));
+  await expect.element(field).not.toBeInTheDocument();
+
+  await openWords(editor, 12, 'autumn');
+  expect(field.element().textContent).toBe('');
+  await leaveDraft('');
+  await openWords(editor, 1, 'Spring');
+  expect(field.element().textContent).toBe('Reserve seats');
+});
+
+test('Retry passes on an offer that storage kept from being shown, but not one that was erased', async () => {
+  const editor = openPage('unread', '<p>Spring and autumn</p>');
+  const field = await openWords(editor, 1, 'Spring');
+  await userEvent.keyboard('Reserve seats');
+  editor.commands.insertContentAt({ from: 1, to: 7 }, 'Winter');
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await userEvent.keyboard('{Enter}');
+  await userEvent.click(retry);
+  await expect.element(field).not.toBeInTheDocument();
+
+  vi.mocked(listCommentDrafts).mockRejectedValueOnce(new Error('storage'));
+  editor.commands.setTextSelection({ from: 12, to: 18 });
+  editor.view.focus();
+  await invokeComment();
+  await userEvent.click(retry);
+  await expect.element(field).not.toBeInTheDocument();
+  await openWords(editor, 12, 'autumn');
+  expect(field.element().textContent).toBe('Reserve seats');
+
+  editor.commands.insertContentAt({ from: 12, to: 18 }, 'summer');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(retry).toBeVisible();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+  await expect.element(field).toHaveTextContent('');
+  await userEvent.click(retry);
+  await expect.element(field).not.toBeInTheDocument();
+  await openWords(editor, 1, 'Winter');
+  expect(field.element().textContent).toBe('');
+});
+
+test('Retry keeps an offer at its passage when it could not be stored before sending it', async () => {
+  const editor = openPage('unchecked', '<p>Spring and autumn</p>');
+  const field = await openWords(editor, 1, 'Spring');
+  await userEvent.keyboard('Reserve seats');
+  editor.commands.insertContentAt({ from: 1, to: 7 }, 'Winter');
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await userEvent.keyboard('{Enter}');
+  await userEvent.click(retry);
+  await expect.element(field).not.toBeInTheDocument();
+
+  await openWords(editor, 12, 'autumn');
+  expect(field.element().textContent).toBe('Reserve seats');
+  vi.mocked(saveCommentDraft).mockRejectedValueOnce(new Error('storage'));
+  await userEvent.keyboard('{Enter}');
+  await userEvent.click(retry);
+  await expect.element(field).not.toBeInTheDocument();
+  await openWords(editor, 12, 'autumn');
+  expect(field.element().textContent).toBe('Reserve seats');
+});
+
+test.each([
+  { when: 'while the page has no document id yet', shown: null, later: DOC_ID },
+  { when: 'once the document id has arrived', shown: DOC_ID, later: DOC_ID },
+])(
+  'Retry on a page without a document id offers the words $when, and closing keeps them',
+  async ({ shown, later }) => {
+    const { editor, showDocument } = selectedDocument({ docId: null });
+    editor.commands.setContent('<p>Spring and autumn</p>');
+    const field = await openWords(editor, 1, 'Spring');
+    await userEvent.keyboard('Reserve seats');
+    editor.commands.insertContentAt({ from: 1, to: 7 }, 'Winter');
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(page.getByRole('button', { name: 'Retry' }));
+    await expect.element(field).not.toBeInTheDocument();
+    showDocument(shown);
+    await openWords(editor, 12, 'autumn');
+    expect(field.element().textContent).toBe('Reserve seats');
+    showDocument(later);
+    await draftsReady();
+    expect(field.element().textContent).toBe('Reserve seats');
+    await leaveDraft('');
+    await openWords(editor, 12, 'autumn');
+    expect(field.element().textContent).toBe('Reserve seats');
+  },
+);
+
+test('an unsent comment stays on its own page when another page has the same words', async () => {
+  const { editor, showDocument } = selectedDocument({ docId: 'here' });
+  const field = await openWords(editor, 1, passage);
+  await leaveDraft('For this page');
+  showDocument('elsewhere');
+  await openWords(editor, 1, passage);
+  expect(field.element().textContent).toBe('');
+  await leaveDraft('');
+  showDocument('here');
+  await openWords(editor, 1, passage);
+  expect(field.element().textContent).toBe('For this page');
+});
+
+test('two paragraphs and a code block with the same lines keep their unsent comments apart', async () => {
+  const lines = 'Ship\nFriday';
+  const editor = openPage('lines', `<p>Ship</p><p>Friday</p><pre><code>${lines}</code></pre>`);
+  const field = await openWords(editor, 1, lines, 13);
+  await leaveDraft('For the paragraphs');
+  await openWords(editor, 15, lines);
+  expect(field.element().textContent).toBe('');
+});
+
+test('a comment that another window has marked Only me and sent leaves an empty box here, and neither Undo nor Enter brings its words out', async () => {
+  pretendCloudWeb();
+  const editor = openPage('shared', '<p>Spring and autumn</p>');
+  const field = await openWords(editor, 1, 'Spring');
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+  onTestFinished(() => void vi.useRealTimers());
+  const later = () => vi.setSystemTime(Date.now() + 60_000);
+  await userEvent.keyboard('Reserve seats');
+  later();
+  const session = await commentDrafts();
+  await expect
+    .poll(async () => (await listCommentDrafts(session)).map(({ value }) => value.body))
+    .toEqual(['Reserve seats']);
+  await userEvent.keyboard('!');
+  const saved = async (body: string) => {
+    const [draft] = await listCommentDrafts(session);
+    if (draft?.value.body !== body) throw new Error('not saved yet');
+    return draft;
+  };
+  const draft = await vi.waitFor(() => saved('Reserve seats!'));
+
+  later();
+  const value = { ...draft.value, body: 'Reserve seats', visibility: 'private' as const };
+  const { record } = await saveCommentDraft(session, { ...draft, value }, draft.revision);
+  await expect.element(field).toHaveTextContent('Reserve seats');
+  await expect.element(page.getByRole('radio', { name: 'Only me' })).toBeChecked();
+  const send = {
+    kind: 'create' as const,
+    operationId: crypto.randomUUID(),
+    clientCreatedAt: 1,
+    payload: {
+      documentId: 'shared',
+      target: { kind: 'text' as const },
+      visibility: 'private' as const,
+      body: 'Reserve seats',
+    },
+  };
+  later();
+  await enqueueCommentOperation(session, record.id, record.revision, send);
+  await expect.element(field).toHaveTextContent('');
+  later();
+
+  await userEvent.keyboard('{ControlOrMeta>}zz{/ControlOrMeta}{Enter}');
+  expect(field.element().textContent).toBe('');
+  await userEvent.keyboard('Next{Enter}');
+
+  await expect
+    .poll(async () => (await listCommentOutbox(session)).map(({ operation }) => operation.payload))
+    .toMatchObject([
+      { body: 'Reserve seats', visibility: 'private' },
+      { body: 'Next', visibility: 'private' },
+    ]);
+});
+
+test('a draft from an earlier version opens only at its original position', async () => {
+  const docId = 'earlier';
+  const { editor } = selectedDocument({ docId });
+  const { from, to } = editor.state.selection;
+  await saveCommentDraft(
+    await commentDrafts(),
+    {
+      id: JSON.stringify(['text', docId, from, to, passage]),
+      docId,
+      kind: 'text',
+      targetContext: { selection: { from, to, text: passage } },
+      value: { body: 'Saved earlier', mentions: [], visibility: 'private' },
+    },
+    null,
+  );
+  editor.commands.insertContentAt(1, 'Now ');
+  editor.commands.setTextSelection({ from: from + 4, to: to + 4 });
+  editor.view.focus();
+  await invokeComment();
+  const field = page.getByRole('textbox', { name: 'Add a comment' });
+  await expect.element(field).toHaveFocus();
+  await draftsReady();
+  expect(field.element().textContent).toBe('');
+  await leaveDraft('');
+  editor.commands.deleteRange({ from: 1, to: 5 });
+  await openWords(editor, from, passage);
+  expect(field.element().textContent).toBe('Saved earlier');
+});
+
+test('a draft on a whole code block follows the block when text is inserted above', async () => {
+  const editor = openPage('code', '<p>Notes</p><pre><code>print(1)</code></pre>');
+  const selectBlock = () => {
+    editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+    editor.view.focus();
+  };
+  selectBlock();
+  const elsewhere = plantElsewhere();
+  const composer = await writeComment('Explain this');
+  await userEvent.click(elsewhere);
+  await expect.element(composer).not.toBeInTheDocument();
+  editor.commands.insertContentAt(1, 'Earlier ');
+  selectBlock();
+  await invokeComment();
+  await expect.element(composer).toHaveFocus();
+  await draftsReady();
+  expect(composer.element().textContent).toBe('Explain this');
+});
+
+test('a draft on a repeated word waits for its old place, and no other occurrence gets it', async () => {
+  const text = 'Date one. Date two. Date three.';
+  const editor = openPage('repeated', `<p>${text}</p>`);
+  const field = await openWords(editor, 11, 'Date');
+  await leaveDraft('Second only');
+  const added = 'New. ';
+  editor.commands.insertContentAt(1, added);
+  for (const from of [6, 16, 26]) {
+    await openWords(editor, from, 'Date');
+    expect(field.element().textContent).toBe('');
+    await leaveDraft('');
+  }
+  editor.commands.deleteRange({ from: 1, to: added.length + 1 });
+  await openWords(editor, 11, 'Date');
+  expect(field.element().textContent).toBe('Second only');
 });
 
 test('Escape from the text or a button returns to the page, behind the passage and without scrolling, and the text is there when it opens again', async () => {

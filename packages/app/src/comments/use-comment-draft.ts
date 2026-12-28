@@ -6,9 +6,11 @@ import { pageBrainKey, subscribePageBrain } from '@/lib/storage-scope';
 import { type CommentAudience, normalizeCommentDraftAudience } from './comment-audience';
 import { registerCommentDraftFlush } from './comment-draft-lifecycle';
 import {
+  type CommentDraftRecord,
   clearCommentDraft,
   commentDraftStorageFailure,
   enqueueCommentOperation,
+  listCommentDrafts,
   loadCommentDraftState,
   openCommentDraftSession,
   sameCommentDraftScope,
@@ -24,7 +26,10 @@ type Scope = Parameters<typeof openCommentDraftSession>[0];
 type Session = Awaited<ReturnType<typeof openCommentDraftSession>>;
 type DraftInput = Parameters<typeof saveCommentDraft>[1];
 type Value = DraftInput['value'];
+export type OfferedDraft = { docId: string | null; value: Value };
 export type CommentDraftOptions = Omit<DraftInput, 'value'> & {
+  find?: (drafts: readonly CommentDraftRecord[]) => CommentDraftRecord | undefined;
+  offered?: OfferedDraft;
   initialValue?: Value;
   audience?: CommentAudience;
   enabled?: boolean;
@@ -73,6 +78,9 @@ class DraftController {
   private session: Session | null = null;
   private diskRevision: number | null = null;
   private persistedRevision = 0;
+  private persistedBody = '';
+  private following = Promise.resolve();
+  private resaving = false;
   private started: Promise<void> | null = null;
   private saving: Promise<void> | null = null;
   private sent: Value | null = null;
@@ -123,11 +131,16 @@ class DraftController {
     this.active = true;
     const unsubscribe = subscribeCommentDraftChanges((event) => {
       if (
-        event.kind !== 'purged' ||
+        event.kind === 'retry-requested' ||
         event.backendId !== this.scope?.backendId ||
         event.principalId !== this.scope.principalId
       )
         return;
+      if (event.kind === 'changed') {
+        if (event.draftId === this.id)
+          this.following = this.following.then(this.follow).catch(() => {});
+        return;
+      }
       this.invalidated = true;
       this.update({ value: emptyValue, dirty: false, restored: false });
     });
@@ -166,7 +179,7 @@ class DraftController {
     return this.scope === null && this.options.enabled !== false;
   }
   hasUnsavedValue(): boolean {
-    return !this.invalidated && this.state.revision !== this.persistedRevision;
+    return !this.invalidated && (this.resaving || this.state.revision !== this.persistedRevision);
   }
   private failed(error: unknown): never {
     const failure = error instanceof Error ? error : new Error(String(error));
@@ -205,14 +218,27 @@ class DraftController {
     if (this.active) beforeDismiss?.();
     this.update({ ready: true, error: null });
   }
+  private async load(session: Session): ReturnType<typeof loadCommentDraftState> {
+    const stored = await loadCommentDraftState(session, this.id);
+    if (!this.options.find) return stored;
+    const found = this.options.find(await listCommentDrafts(session));
+    if (found && (this.state.revision === 0 || found.id === this.id)) {
+      this.id = found.id;
+      this.session = { ...session, scope: found.scope };
+      return { record: found, revision: found.revision };
+    }
+    return stored.record ? { record: null, revision: null } : stored;
+  }
   private async initialize(beforeDismiss?: () => void) {
+    if (this.options.enabled === false) this.showOffered();
     if (!this.scope || this.options.enabled === false) return;
     try {
       this.session = await openCommentDraftSession(this.scope, this.id);
-      const loaded = await loadCommentDraftState(this.session, this.id);
+      const loaded = await this.load(this.session);
       if (this.invalidated) return;
       const record = loaded.record;
       this.diskRevision = loaded.revision;
+      this.persistedBody = record?.value.body ?? '';
       if (record && this.state.revision === 0) {
         this.originalMessage = record.originalMessage;
         const value = this.withAudience(record.value);
@@ -224,12 +250,22 @@ class DraftController {
           restored: true,
           originalMessage: record.originalMessage,
         });
-      }
+      } else this.showOffered();
       this.markReady(beforeDismiss);
     } catch (error) {
       this.started = null;
       this.failed(error);
     }
+  }
+  private showOffered() {
+    const { offered } = this.options;
+    if (!offered || this.state.revision !== 0) return;
+    const unsaved = offered.docId === null;
+    this.update({
+      value: this.withAudience(offered.value),
+      revision: unsaved ? 1 : 0,
+      dirty: unsaved,
+    });
   }
   get draftId(): string {
     return this.options.id;
@@ -253,12 +289,7 @@ class DraftController {
     void this.flush().catch(() => {});
   };
   flush = async (): Promise<void> => {
-    if (
-      this.invalidated ||
-      this.options.enabled === false ||
-      this.state.revision === this.persistedRevision
-    )
-      return;
+    if (this.options.enabled === false || !this.hasUnsavedValue()) return;
     if (this.awaitsAccount()) throw new Error('Comment recovery is waiting for the account.');
     try {
       await this.start();
@@ -277,10 +308,37 @@ class DraftController {
       this.failed(error);
     }
   };
+  private follow = async (): Promise<void> => {
+    const { kind, find } = this.options;
+    if (kind === 'reply' || kind === 'edit') return;
+    await this.saving?.catch(() => {});
+    if (!this.session) return;
+    const { record, revision } = await loadCommentDraftState(this.session, this.id);
+    if (this.saving) return await this.follow();
+    if (!this.state.ready || revision === this.diskRevision) return;
+    if (record && find && !find([record])) return;
+    const { value: shown } = this.state;
+    const isNewText = shown.body !== '' && shown.body !== this.persistedBody;
+    if (record !== null && shown.body !== '' && (isNewText || this.hasUnsavedValue())) return;
+    if (isNewText) {
+      this.diskRevision = revision;
+      return await this.flush();
+    }
+    const value = record?.value ?? { ...shown, body: '', mentions: [] };
+    this.diskRevision = revision;
+    this.persistedBody = value.body;
+    this.persistedRevision = this.state.revision + 1;
+    this.update({
+      value: this.withAudience(value),
+      revision: this.persistedRevision,
+      dirty: false,
+      error: null,
+    });
+  };
   private async saveLatest() {
     const session = this.session;
     if (!session) return;
-    while (!this.invalidated && this.persistedRevision !== this.state.revision) {
+    while (this.hasUnsavedValue()) {
       const { value, revision } = this.state;
       if (value.body.length === 0) {
         if (this.diskRevision !== null) {
@@ -303,6 +361,8 @@ class DraftController {
         this.diskRevision = result.record.revision;
       }
       this.persistedRevision = revision;
+      this.persistedBody = value.body;
+      this.resaving = false;
       this.update({ error: null, dirty: this.persistedRevision !== this.state.revision });
     }
   }
@@ -364,6 +424,10 @@ class DraftController {
   ): Promise<boolean> => {
     if (revision !== this.state.revision) return false;
     await this.flush();
+    if (this.state.value.body !== this.persistedBody) {
+      this.resaving = true;
+      await this.flush();
+    }
     if (revision !== this.state.revision || !this.session || this.diskRevision === null)
       return false;
     const session = this.session;
@@ -385,6 +449,7 @@ class DraftController {
         reportOutboxRecordTransition(operationId, 'discarded', 'replaced');
       this.diskRevision = diskRevision + 1;
       this.persistedRevision = revision;
+      this.persistedBody = '';
       flushSync(() => {
         announceCommentOutboxEnqueued({ scope: session.scope, record, replaced });
         if (revision === this.state.revision) {
@@ -448,6 +513,7 @@ export function useCommentDraft(options: CommentDraftOptions) {
   }, [controller]);
   return {
     ...state,
+    latest: controller.snapshot,
     setAside: controller.unreadable ? controller.setAside : null,
     setValue: controller.setValue,
     flush: controller.flush,

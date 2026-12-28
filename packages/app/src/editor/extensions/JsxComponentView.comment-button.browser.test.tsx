@@ -14,6 +14,8 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { listCommentDrafts } from '@/comments/comment-draft-repository';
+import { emitStartComment } from '@/comments/thread-bus';
 import { V1CommentSelectionAffordance } from '@/comments/V1CommentSelectionAffordance';
 import { V1CommentAnchorLayer, V1CommentAnchors } from '@/comments/v1-anchor-decorations';
 import { listCommentThreads } from '@/comments/v1-client';
@@ -40,6 +42,7 @@ vi.mock(import('@/editor/DocumentContext'), async (importOriginal) => ({
       typeof import('@/editor/DocumentContext').useOptionalDocumentContext
     >,
 }));
+vi.mock(import('@/comments/comment-draft-repository'), { spy: true });
 vi.mock(import('@/comments/v1-client'), async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, listCommentThreads: vi.fn(actual.listCommentThreads) };
@@ -242,6 +245,47 @@ describe('the comment button on a component', () => {
     await expect.element(composer).not.toBeInTheDocument();
     expect(registerPendingCommentAnchor).not.toHaveBeenCalled();
   });
+
+  test.each([
+    { on: 'image', other: 'paragraph' },
+    { on: 'paragraph', other: 'image' },
+  ] as const)(
+    'keeps an unsent comment on the $on off the $other with the same words',
+    async ({ on, other }) => {
+      const words = 'Architecture diagram';
+      const editor = await mountEditor(
+        `${words}\n\n<img src="diagram.png" alt="${words}" />\n\nAfter.\n`,
+        { docId: `same-words-${on}` },
+      );
+      const imageAt = editor.state.doc.child(0).nodeSize;
+      const composer = page.getByRole('textbox', { name: 'Add a comment' });
+      const open = async (place: 'image' | 'paragraph') => {
+        vi.mocked(listCommentDrafts).mockClear();
+        act(() => {
+          if (place === 'image') editor.commands.setNodeSelection(imageAt);
+          else editor.commands.setTextSelection({ from: 1, to: 1 + words.length });
+          emitStartComment(editor);
+        });
+        await expect.element(composer).toHaveFocus();
+        await expect
+          .poll(() => vi.mocked(listCommentDrafts).mock.settledResults.map(({ type }) => type))
+          .toContain('fulfilled');
+      };
+      const leave = async () => {
+        await userEvent.keyboard('{Escape}');
+        await expect.element(composer).not.toBeInTheDocument();
+      };
+      await open(on);
+      await userEvent.keyboard('Only here');
+      await expect.element(composer).toHaveTextContent('Only here');
+      await leave();
+      await open(other);
+      expect(composer.element().textContent).toBe('');
+      await leave();
+      await open(on);
+      await expect.element(composer).toHaveTextContent('Only here');
+    },
+  );
 
   test('quotes an image without alt text by its file name, as loaded and as just inserted', async () => {
     const editor = await mountEditor('Intro.\n\n<img src="photos/diagram.png" />\n', {
