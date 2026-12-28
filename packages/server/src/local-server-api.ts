@@ -74,6 +74,8 @@ export const PREVIEW_WRITES: ReadonlySet<string> = new Set([
   'local_clientLogs_submit',
   'local_agents_applyIntegrations',
   'local_agents_handOff',
+  'local_docNotices_dismiss',
+  'local_documents_refresh',
 ]);
 // oxlint-disable-next-line ok/no-hand-kept-operation-list -- local operations backed by the project store; no route metadata field declares this yet
 export const STORE_BACKED_OPERATIONS: ReadonlySet<string> = new Set([

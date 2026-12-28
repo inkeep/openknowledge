@@ -1,6 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -8,6 +18,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { publicationArtifactPath } from '@inkeep/openknowledge-daemon';
 import * as nativeConfig from '@inkeep/openknowledge-native-config';
 import { stageFileContent } from '@inkeep/openknowledge-server';
+import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/namespace/repository';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
@@ -228,6 +239,60 @@ test('a page created in the app is on disk when its projection returns, without 
   expect(pass).toMatchObject({ conflicts: [], namespaceChanges: [] });
   expect(f.passes).toHaveLength(passesAtStart);
   expect(f.errors).toEqual([]);
+});
+
+test('a pass keeps file dates for added and changed pages and dates a merge at intake', async () => {
+  const f = await openFolder({
+    'changed.md': '# Earlier\n',
+    'merged.md': 'First.\n\nLast.\n',
+  });
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(storedDocumentPath('merged.md'), 'First.\n\nLast, typed here.\n');
+  const modified = new Date('2024-05-16T12:15:00Z');
+  for (const name of ['added.md', 'changed.md', 'merged.md']) {
+    const path = join(f.folder, name);
+    await writeFile(path, 'First, edited outside.\n\nLast.\n');
+    await utimes(path, modified, modified);
+  }
+
+  await f.runtime.files.reconcile();
+
+  expect(await f.read('merged.md')).toBe('First, edited outside.\n\nLast, typed here.\n');
+  const { db, projectId } = f.runtime.project;
+  const { rows } = await new SqliteNamespaceRepository(db, projectId).listFiles({
+    folder: null,
+    recursive: false,
+  });
+  expect(Object.fromEntries(rows.map((row) => [row.path, row.updatedAt]))).toEqual({
+    'added.md': modified.getTime(),
+    'changed.md': modified.getTime(),
+    'merged.md': Date.now(),
+  });
+  const history = await db.query<{ actor_timestamp: number }>(
+    'SELECT DISTINCT actor_timestamp FROM doc_updates',
+  );
+  expect(history.rows).toEqual([{ actor_timestamp: Date.now() }]);
+});
+
+test('a disk edit that moves a recent page back in Modified order changes the folder revision', async () => {
+  const f = await openFolder({ 'note.md': 'Original.\n' });
+  await f.writeThroughApp(storedDocumentPath('note.md'), 'Just saved.\n');
+  await f.runtime.files.reconcile();
+  const { db, projectId } = f.runtime.project;
+  const listing = new SqliteNamespaceRepository(db, projectId);
+  const list = () => listing.listFiles({ folder: null, recursive: false });
+  const before = await list();
+  expect(before.rows[0].updatedAt).toBe(Date.now());
+
+  const path = join(f.folder, 'note.md');
+  const modified = new Date('2021-04-12T12:00:00Z');
+  await writeFile(path, 'Another draft.\n');
+  await utimes(path, modified, modified);
+  await f.runtime.files.reconcile();
+
+  const after = await list();
+  expect(after.rows[0].updatedAt).toBe(modified.getTime());
+  expect(after.folderRevision).toBe(before.folderRevision + 1);
 });
 
 test('an outside edit no watcher event has reported yet ends where a full pass ends when the app writes the same page', async () => {
@@ -831,6 +896,34 @@ const PIC_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
 );
+
+test('images keep their disk dates on first open, addition and replacement', async () => {
+  const f = await openFolder({ 'first.png': PIC_PNG, 'changed.png': PIC_PNG });
+  const first = await stat(join(f.folder, 'first.png'), { bigint: true });
+  const modified = new Date('2024-04-21T12:15:00Z');
+  const future = new Date(Date.now() + 86_400_000);
+  for (const name of ['added.png', 'changed.png', 'future.png']) {
+    const path = join(f.folder, name);
+    const date = name === 'future.png' ? future : modified;
+    await writeFile(path, Buffer.concat([PIC_PNG, Buffer.from(name)]));
+    await utimes(path, date, date);
+  }
+
+  await f.runtime.files.reconcile();
+
+  const { db, projectId } = f.runtime.project;
+  const { rows } = await new SqliteNamespaceRepository(db, projectId).listFiles({
+    folder: null,
+    recursive: false,
+  });
+  expect(Object.fromEntries(rows.map((row) => [row.path, row.updatedAt]))).toEqual({
+    'first.png': Number(first.mtimeMs),
+    'added.png': modified.getTime(),
+    'changed.png': modified.getTime(),
+    'future.png': Date.now(),
+  });
+  for (const row of rows) expect(row.createdAt).toBe(Date.now());
+});
 
 test('an asset renamed in the app moves on disk when committed changes are projected, without a full file sync pass', async () => {
   const f = await openFolder({ 'note.md': '# Note\n', 'pic.png': PIC_PNG });

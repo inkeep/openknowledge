@@ -91,6 +91,7 @@ export interface AssetRecordReplaceRequest {
   readonly ext: string;
   readonly byteLength: number;
   readonly contentType: string;
+  readonly contentModifiedAt?: number;
   readonly replacedBy: string;
   readonly replacedVia: string | undefined;
   readonly writer?: WriterActor;

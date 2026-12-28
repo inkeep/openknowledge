@@ -34,6 +34,7 @@ import * as Y from 'yjs';
 import { heldOnlyByFileAt } from './destination-holds.ts';
 import { isDisplacedVersion } from './displaced-versions.ts';
 import { documentPathOfFile, lexicalDocClass } from './document-class.ts';
+import { documentFileTime } from './file-modified-at.ts';
 import { recordedBirth } from './inventory.ts';
 import { type KeptVersionSite, type KeptVersions, noticeKeptVersions } from './kept-versions.ts';
 
@@ -47,6 +48,7 @@ export interface LocalFileProposal {
   readonly relPath: string;
   readonly bytes: Uint8Array;
   readonly fileIdentity?: string;
+  readonly modifiedNs?: string;
   readonly fileBirth?: string | null;
   readonly expectedHead: { readonly epoch: string; readonly seq: number };
   readonly keepNewer?: { readonly exempt: () => boolean };
@@ -75,6 +77,7 @@ export interface LocalFileRead {
   readonly bytes: Uint8Array;
   readonly device: string;
   readonly inode: string;
+  readonly modifiedNs: string;
   readonly birthNs: string | null;
 }
 
@@ -95,6 +98,7 @@ export function localFileProposal(
     bytes: file.bytes,
     fileIdentity: `${file.device}:${file.inode}`,
     fileBirth: file.birthNs,
+    modifiedNs: file.modifiedNs,
     expectedHead: { epoch, seq: readLogHead(tx, docId, epoch) },
     keepNewer,
     ...(binding.writer === undefined ? {} : { writer: binding.writer }),
@@ -317,6 +321,9 @@ export function reconcileLocalFile(
             }),
             brainId: binding.brain_id,
             actorTimestamp: Date.now(),
+            ...(result.kind === 'clean' && proposal.modifiedNs !== undefined
+              ? { fileModifiedAt: documentFileTime(proposal.modifiedNs) }
+              : {}),
           });
     const update = Y.encodeStateAsUpdate(canonical);
     const obligation = tx.query<{ operation_id: number; settled_at: number | null }>(

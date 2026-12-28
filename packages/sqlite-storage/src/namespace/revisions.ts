@@ -158,6 +158,7 @@ export function touchDocumentNamespaceContent(
   docId: string,
   epoch: string,
   timestamp: number,
+  fileModifiedAt?: number,
 ): boolean {
   let doc:
     | {
@@ -182,10 +183,14 @@ export function touchDocumentNamespaceContent(
   }
   if (
     doc === undefined ||
-    doc.content_modified_at + DOCUMENT_CONTENT_MODIFIED_RESOLUTION_MS > timestamp
+    (fileModifiedAt === undefined &&
+      doc.content_modified_at + DOCUMENT_CONTENT_MODIFIED_RESOLUTION_MS > timestamp)
   )
     return false;
-  tx.query('UPDATE docs SET content_modified_at = ? WHERE doc_id = ?', [timestamp, docId]);
+  tx.query('UPDATE docs SET content_modified_at = ? WHERE doc_id = ?', [
+    fileModifiedAt ?? timestamp,
+    docId,
+  ]);
   tx.wrote('document');
   recordNamespaceContentChange(tx, {
     brainId: doc.brain_id,

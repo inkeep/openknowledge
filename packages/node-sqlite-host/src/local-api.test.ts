@@ -199,7 +199,7 @@ async function sandbox(): Promise<{ root: string; folder: string }> {
 async function boot(
   options: Pick<
     Parameters<typeof startLocalFolderHost>[0],
-    'machine' | 'shutdownTimeoutMs' | 'holdPublication'
+    'machine' | 'shutdownTimeoutMs' | 'holdPublication' | 'ephemeral' | 'singleDocRelPath'
   > & {
     readonly seed?: (folder: string) => Promise<void>;
     readonly reuse?: { readonly root: string; readonly folder: string };
@@ -2438,21 +2438,27 @@ describe('a page whose edits cannot be written', () => {
     await polledNotices(reopened).toMatchObject([notWritten]);
   });
 
-  test('has its notice only while it is open, and a dismissal ends when it closes', async () => {
-    const { host } = await boot();
-    await host.opening;
-    const page = await openHeading(host);
-    page.edit((words) => words.format(0, 7, linkWithNumberForTitle));
-    await polledNotices(host).toMatchObject([notWritten]);
-    await dismissFirst(host);
+  test.each([
+    { mode: 'folder', options: {} },
+    { mode: 'single file', options: { ephemeral: true, singleDocRelPath: 'welcome.md' } },
+  ])(
+    'has its notice only while it is open, and a dismissal ends when it closes ($mode)',
+    async ({ options }) => {
+      const { host } = await boot(options);
+      await host.opening;
+      const page = await openHeading(host);
+      page.edit((words) => words.format(0, 7, linkWithNumberForTitle));
+      await polledNotices(host).toMatchObject([notWritten]);
+      await dismissFirst(host);
 
-    await page.close();
-    const reopened = await openHeading(host);
-    await polledNotices(host).toMatchObject([notWritten]);
+      await page.close();
+      const reopened = await openHeading(host);
+      await polledNotices(host).toMatchObject([notWritten]);
 
-    await reopened.close();
-    await polledNotices(host).toEqual([]);
-  });
+      await reopened.close();
+      await polledNotices(host).toEqual([]);
+    },
+  );
 
   test.each([
     ['renamed', (from: string, to: string) => rename(from, to)],
@@ -2510,8 +2516,11 @@ describe('a page whose edits cannot be written', () => {
   });
 });
 
-test('an unreadable projected file raises a dismissible document notice', async () => {
-  const { host, folder } = await boot();
+test.each([
+  { mode: 'folder', options: {} },
+  { mode: 'single file', options: { ephemeral: true, singleDocRelPath: 'welcome.md' } },
+])('an unreadable projected file has a dismissible notice ($mode)', async ({ options }) => {
+  const { host, folder } = await boot(options);
   await host.opening;
   const invalid = Uint8Array.from([0xff, 0xfe]);
   await writeFile(join(folder, 'welcome.md'), invalid);

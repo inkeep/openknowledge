@@ -698,6 +698,7 @@ export interface ExecImportedAsset {
   readonly ext: string;
   readonly byteLength: number;
   readonly contentType: string;
+  readonly contentModifiedAt?: number;
   readonly replacesDocument?: DocumentPath;
 }
 

@@ -2611,6 +2611,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       scanVerdict: NEW_ASSET_SCAN_VERDICT,
     };
     const timestamp = this.db.now();
+    const contentModifiedAt = request.contentModifiedAt ?? timestamp;
     const result = await this.withCatalogTransaction(
       (conn): Exclude<AssetRecordReplaceResult, { kind: 'unchanged' }> => {
         const swapped = sqlReplaceAsset(this.catalog, conn, {
@@ -2620,6 +2621,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
           uploadedBy: request.replacedBy,
           uploadedVia: request.replacedVia ?? null,
           timestamp,
+          contentModifiedAt,
         });
         if (!swapped) {
           const live = sqlLiveAssetContent(this.catalog, conn, node.assetId);
@@ -2667,7 +2669,8 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
           scanVerdict: stored.scanVerdict,
           createdAt: node.createdAt,
           updatedAt: result.kind === 'replaced' ? timestamp : node.updatedAt,
-          contentModifiedAt: result.kind === 'replaced' ? timestamp : node.contentModifiedAt,
+          contentModifiedAt:
+            result.kind === 'replaced' ? contentModifiedAt : node.contentModifiedAt,
         });
       }
     });

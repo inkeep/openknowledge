@@ -4,10 +4,7 @@ import { afterAll, describe, expect, test, vi } from 'vitest';
 import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
 import { STORE_BACKED_OPERATIONS } from '../local-server-api.ts';
 import { createMutationGate } from '../mutation-gate.ts';
-import {
-  SINGLE_FILE_PREVIEW_REFUSAL,
-  STORE_BACKED_REFUSAL,
-} from '../public-api/local-call-semantics.ts';
+import { STORE_BACKED_REFUSAL } from '../public-api/local-call-semantics.ts';
 import type {
   DocNoticePosition,
   LocalDocumentsApiDeps,
@@ -376,30 +373,25 @@ describe('write semantics', () => {
     expect(enteredWriteWaitBudget).toHaveBeenCalledTimes(2);
   });
 
-  test('a single-file preview lists notices but refuses a dismissal and a re-read', async () => {
+  test('a single-file preview lists and dismisses notices and re-reads the open file', async () => {
     const docNotices = ledger();
-    const refreshDocumentsFromDisk = vi.fn<RefreshDocumentsFromDisk>();
+    const refreshDocumentsFromDisk = vi.fn<RefreshDocumentsFromDisk>().mockResolvedValue({
+      checked: 1,
+      found: 1,
+    });
     const api = rig({ docNotices, refreshDocumentsFromDisk }, { semantics: { singleFile: true } });
 
     const listed = await callProcedure(api, NOTICES_PATH);
     const dismissed = await callProcedure(api, DISMISS_PATH, {
       body: { path: 'notes.md', id: 'n-1' },
     });
-    const refreshed = await callProcedure(api, REFRESH_PATH, { body: { paths: ['a'] } });
+    const refreshed = await callProcedure(api, REFRESH_PATH, { body: { paths: ['notes.md'] } });
 
-    expect(listed.status).toBe(200);
-    for (const res of [dismissed, refreshed]) {
-      expect([res.status, res.body]).toEqual([
-        403,
-        {
-          code: 'FORBIDDEN',
-          message: SINGLE_FILE_PREVIEW_REFUSAL,
-          data: { type: 'urn:openknowledge:error:forbidden' },
-        },
-      ]);
-    }
-    expect(docNotices.dismiss).not.toHaveBeenCalled();
-    expect(refreshDocumentsFromDisk).not.toHaveBeenCalled();
+    expect([listed.status, listed.body]).toEqual([200, { items: [NOTICE], nextCursor: null }]);
+    expect([dismissed.status, dismissed.body]).toEqual([200, { dismissed: true }]);
+    expect(docNotices.dismiss).toHaveBeenCalledWith('notes.md', 'n-1');
+    expect([refreshed.status, refreshed.body]).toEqual([200, { found: 1 }]);
+    expect(refreshDocumentsFromDisk).toHaveBeenCalledWith(['notes.md'], 'focus');
   });
 
   test('a server that does not admit the document operations serves none of them', async () => {

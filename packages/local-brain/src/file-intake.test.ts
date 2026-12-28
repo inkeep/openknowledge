@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DISPLACED_VERSION_TTL_MS } from '@inkeep/openknowledge-core';
@@ -27,6 +27,7 @@ import {
   storedLogHeads,
 } from '@inkeep/openknowledge-sqlite-storage/doclog/log-heads.test-helper';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
+import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/namespace/repository';
 import { insertKeyframe } from '@inkeep/openknowledge-sqlite-storage/persistence/payloads';
 import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { readTextAuthorshipInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/text-authorship';
@@ -1281,6 +1282,8 @@ test('an offline rename with edited bytes preserves its original document identi
     expect(await recordedFileBirth(proposal.docId)).toEqual(expect.any(String));
     await rename(join(folder, 'note.md'), join(folder, 'renamed.md'));
     await writeFile(join(folder, 'renamed.md'), 'renamed and edited');
+    const modified = new Date('2024-02-01T12:00:00Z');
+    await utimes(join(folder, 'renamed.md'), modified, modified);
     expect(await sync.reconcile()).toMatchObject({
       accepted: 1,
       conflicts: [],
@@ -1291,7 +1294,11 @@ test('an offline rename with edited bytes preserves its original document identi
       proposal.docId,
     );
     expect(await readFile(join(folder, 'renamed.md'), 'utf8')).toBe('renamed and edited');
-    expect((await db.query('SELECT doc_id FROM docs')).rows).toHaveLength(1);
+    const { rows } = await new SqliteNamespaceRepository(db, brainId).listFiles({
+      folder: null,
+      recursive: false,
+    });
+    expect(rows.map((row) => row.updatedAt)).toEqual([modified.getTime()]);
   } finally {
     await sync.close();
     await storage.collaborationPersistence.drain?.(5000);

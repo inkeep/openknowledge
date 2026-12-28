@@ -12,11 +12,13 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/namespace/repository';
 import { afterEach, expect, test, vi } from 'vitest';
 import { forgetNativeSubscriptions } from '../../server/src/parcel-watcher-double.test-helper.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 
 const fileIds = vi.hoisted(() => new Map<bigint, bigint>());
+const rewrites = vi.hoisted(() => new Map<string, () => Promise<void>>());
 
 vi.mock('../../server/src/native-watcher.ts', async () => {
   const { nativeWatcherModule } = await import(
@@ -29,6 +31,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   const reportedLstat = async (path: PathLike, options?: StatOptions) => {
     const exact = await fs.lstat(path, { bigint: true });
+    const rewrite = rewrites.get(String(path));
+    rewrites.delete(String(path));
+    await rewrite?.();
     const reported = fileIds.get(exact.ino);
     if (options?.bigint === true)
       return reported === undefined
@@ -61,6 +66,7 @@ const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   fileIds.clear();
+  rewrites.clear();
 });
 
 async function folderBrain() {
@@ -199,4 +205,38 @@ test.each([
 
   expect(brain.assetAt('moved.png')).toBe(original);
   expect(brain.assetAt('a.png')).toBeUndefined();
+});
+
+test('an image rewritten at the same size while a pass takes it in shows the date of the bytes it holds', async () => {
+  const brain = await folderBrain();
+  const variant = (bits: number) =>
+    Buffer.from(PNG_A.map((byte, index) => (index === PNG_A.length - 1 ? byte ^ bits : byte)));
+  const write = async (relPath: string, bytes: Uint8Array, modified: Date) => {
+    const path = join(brain.folder, relPath);
+    await writeFile(path, bytes);
+    await utimes(path, modified, modified);
+  };
+  await write('changed.png', PNG_A, new Date('2024-01-01T12:00:00Z'));
+  await brain.pass();
+  const seen = new Date('2024-02-01T12:00:00Z');
+  const rewritten = new Date('2024-03-01T12:00:00Z');
+  for (const name of ['changed.png', 'added.png']) {
+    await write(name, variant(1), seen);
+    rewrites.set(join(brain.folder, name), () => write(name, variant(2), rewritten));
+  }
+
+  await brain.runtime.assets.reconcile();
+  expect(rewrites.size).toBe(0);
+  await brain.pass();
+
+  const { db, projectId } = brain.runtime.project;
+  const { rows } = await new SqliteNamespaceRepository(db, projectId).listFiles({
+    folder: null,
+    recursive: false,
+  });
+  const dates = new Map(rows.map((row) => [row.path, row.updatedAt]));
+  for (const name of ['changed.png', 'added.png']) {
+    expect(await brain.bytesAt(name)).toEqual(variant(2));
+    expect(dates.get(name)).toBe(rewritten.getTime());
+  }
 });

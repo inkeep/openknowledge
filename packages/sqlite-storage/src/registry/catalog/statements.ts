@@ -1265,6 +1265,7 @@ export function sqlCreateAsset(
     readonly uploadedBy: string;
     readonly uploadedVia: string | null;
     readonly timestamp: number;
+    readonly contentModifiedAt?: number;
   },
 ): void {
   conn.wrote('asset');
@@ -1277,7 +1278,7 @@ export function sqlCreateAsset(
         content_modified_at, sort_key, sort_unicode_key, sort_upper_rank, sort_lower_rank,
         digest_kind, part_size, stored_key, executable, scan_verdict, demoted_from_doc_id,
         sort_extension)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $12, $13, $14, $15, $16,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $24, $13, $14, $15, $16,
        $17, $18, $19, $20, $21, $22, $23)`,
     [
       plan.assetId,
@@ -1303,6 +1304,7 @@ export function sqlCreateAsset(
       plan.scanVerdict,
       plan.demotedFromDocId ?? null,
       namespaceSortExtension(plan.name),
+      plan.contentModifiedAt ?? plan.timestamp,
     ],
   );
   recordStoredObject(ctx, conn, { ...plan, storedKey: plan.storedKey ?? '' });
@@ -1375,6 +1377,7 @@ export function sqlReplaceAsset(
     readonly uploadedBy: string;
     readonly uploadedVia: string | null;
     readonly timestamp: number;
+    readonly contentModifiedAt: number;
   },
 ): boolean {
   conn.wrote('asset');
@@ -1385,7 +1388,7 @@ export function sqlReplaceAsset(
   if (source === undefined) return false;
   const updated = conn.query(
     `UPDATE assets SET sha256 = $1, byte_length = $2, content_type = $3, ext = $4,
-       content_modified_at = $5, updated_at = $5, digest_kind = 'sha256', part_size = NULL,
+       content_modified_at = $12, updated_at = $5, digest_kind = 'sha256', part_size = NULL,
        stored_key = '', scan_verdict = $9, uploaded_by = $10, uploaded_via = $11,
        content_revision = content_revision + 1
        WHERE asset_id = $6 AND brain_id = $7 AND deleted_at IS NULL AND sha256 = $8
@@ -1402,6 +1405,7 @@ export function sqlReplaceAsset(
       plan.scanVerdict,
       plan.uploadedBy,
       plan.uploadedVia,
+      plan.contentModifiedAt,
     ],
   );
   if (updated.rowCount !== 1) return false;

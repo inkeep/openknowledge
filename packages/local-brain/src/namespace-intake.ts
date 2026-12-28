@@ -34,6 +34,7 @@ import {
   type LocalFileProposal,
   reconcileLocalFile,
 } from './file-intake.ts';
+import { setDocumentFileTime } from './file-modified-at.ts';
 import type { FolderIdentity } from './folder-identity.ts';
 import {
   carryFolderRecords,
@@ -343,6 +344,7 @@ export async function createLocalFile(
           brainId: binding.projectId,
           actorTimestamp: Date.now(),
         });
+        setDocumentFileTime(tx, lineage.id, file.modifiedNs);
         const operationId = retargetLatestProjection(
           tx,
           binding.bindingId,
@@ -787,6 +789,7 @@ function adoptLocalRename(
       bytes: file.bytes,
       fileIdentity: `${file.device}:${file.inode}`,
       fileBirth: file.birthNs,
+      modifiedNs: file.modifiedNs,
       expectedHead: head,
     });
     return { decision, moved: { docId, epoch: head.epoch }, adopted: true };
@@ -858,6 +861,7 @@ export function adoptUnwrittenPage(
         bytes: file.bytes,
         fileIdentity: `${file.device}:${file.inode}`,
         fileBirth: file.birthNs,
+        modifiedNs: file.modifiedNs,
         expectedHead: head,
       },
       embeds,
@@ -922,6 +926,7 @@ export async function renameLocalFile(
           bytes: file.bytes,
           fileIdentity: `${file.device}:${file.inode}`,
           fileBirth: file.birthNs,
+          modifiedNs: file.modifiedNs,
           expectedHead: head,
         });
         supersedeOlderObligations(tx, binding.bindingId, mapping.doc_id);

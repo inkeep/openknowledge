@@ -188,7 +188,7 @@ export interface LocalFolderBrain extends RunningNodeBrain {
   readonly localPrincipal: Principal;
   readonly localBrain: LocalBrainRuntime;
   readonly agentFileClaims: AgentFileClaims;
-  readonly documentNotices?: StoreDocumentNotices;
+  readonly documentNotices: StoreDocumentNotices;
   readonly brainOpen?: BrainOpenGate;
   readonly opening?: Promise<void>;
   settleProjection(budgetMs: number): Promise<boolean>;
@@ -269,15 +269,13 @@ export function folderBrainDocumentId(
 export function folderDocuments(
   brain: Pick<LocalFolderBrain, 'documentNotices' | 'localBrain'>,
 ): Pick<Parameters<typeof createHostLocalApi>[0], 'documents'> {
-  return brain.documentNotices === undefined
-    ? {}
-    : {
-        documents: {
-          docNotices: brain.documentNotices,
-          refreshDocumentsFromDisk: (paths: readonly string[]) =>
-            brain.localBrain.files.recheckDocuments(paths.map(storedDocumentPath)),
-        },
-      };
+  return {
+    documents: {
+      docNotices: brain.documentNotices,
+      refreshDocumentsFromDisk: (paths: readonly string[]) =>
+        brain.localBrain.files.recheckDocuments(paths.map(storedDocumentPath)),
+    },
+  };
 }
 
 export function folderComments(
@@ -571,11 +569,9 @@ async function openLocalFolderBrain(
       ? undefined
       : path,
   );
-  if (options.ephemeral !== true) {
-    documentNotices = new StoreDocumentNotices(local.project.db, local.project.projectId, () =>
-      runtime?.cc1Broadcaster.signal('sync-status'),
-    );
-  }
+  documentNotices = new StoreDocumentNotices(local.project.db, local.project.projectId, () =>
+    runtime?.cc1Broadcaster.signal('sync-status'),
+  );
   const home = hostHomeDir(options);
   const hostDocumentNotices =
     options.ephemeral === true
@@ -652,7 +648,7 @@ async function openLocalFolderBrain(
   const stopWatcherDecisionSummary = startWatcherDecisionSummary();
   let checkEndsImportRecord = false;
   try {
-    if (unreadableFiles !== undefined) await documentNotices?.observe('not_utf8', unreadableFiles);
+    if (unreadableFiles !== undefined) await documentNotices.observe('not_utf8', unreadableFiles);
     await updateNotWrittenNotices();
     principal = local.principal ?? (await loadPrincipal(brainDir));
     if (local.storage.skillImports !== undefined)
@@ -1161,7 +1157,7 @@ async function openLocalFolderBrain(
     localBrain: local,
     agentFileClaims,
     switchBranch: (expected) => local.switchBranch(expected),
-    ...(documentNotices === undefined ? {} : { documentNotices }),
+    documentNotices,
     ...(brainOpen === undefined ? {} : { brainOpen }),
     ...(opening === undefined ? {} : { opening }),
     assetStore,

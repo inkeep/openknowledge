@@ -207,8 +207,15 @@ test('a failed locator publication leaves SQLite non-authoritative and resumes a
   options = { ...options, db };
   importer = await LocalBrainImport.open(options);
   await writeFile(join(folder, 'note.md'), 'new');
+  const modified = new Date('2024-02-01T12:00:00Z');
+  await utimes(join(folder, 'note.md'), modified, modified);
   await importer.stage();
   await importer.activate(async () => {});
+  const { rows: listed } = await new SqliteNamespaceRepository(db, options.projectId).listFiles({
+    folder: null,
+    recursive: false,
+  });
+  expect(listed.map((row) => row.updatedAt)).toEqual([modified.getTime()]);
   expect((await db.query('SELECT doc_id FROM docs')).rows).toHaveLength(1);
   expect((await db.query('SELECT seq FROM doc_updates ORDER BY seq')).rows).toEqual([
     { seq: 1 },

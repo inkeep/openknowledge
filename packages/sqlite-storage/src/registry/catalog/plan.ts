@@ -1086,6 +1086,7 @@ export function planExecCatalog(
       storedKey: '',
       byteLength: imported.byteLength,
       contentType: imported.contentType,
+      contentModifiedAt: imported.contentModifiedAt ?? timestamp,
       ...NEW_ASSET_FILE_FIELDS,
       executable,
     };
@@ -1113,7 +1114,6 @@ export function planExecCatalog(
         ...row,
         createdAt: timestamp,
         updatedAt: timestamp,
-        contentModifiedAt: timestamp,
       }),
     );
   }

@@ -63,6 +63,7 @@ import * as Y from 'yjs';
 import { type AssetLaneFilter, scanStorableDiskAssets } from './asset-lane.ts';
 import { readBrainDirectoryIdentity } from './brain-directory-identity.ts';
 import { documentPathOfFile, inImportScope } from './document-class.ts';
+import { setDocumentFileTime } from './file-modified-at.ts';
 import { brainFolderIdentity, type FolderIdentity } from './folder-identity.ts';
 import { pathCovers } from './folder-projector.ts';
 import {
@@ -1071,14 +1072,7 @@ export class LocalBrainImport {
           brainId,
           actorTimestamp: Date.now(),
         });
-        if (!existing) {
-          const modified = Number(BigInt(file.modifiedNs) / 1_000_000n);
-          const now = Date.now();
-          tx.query('UPDATE docs SET content_modified_at = ? WHERE doc_id = ?', [
-            modified > 0 && modified < now ? modified : now,
-            docId,
-          ]);
-        }
+        setDocumentFileTime(tx, docId, file.modifiedNs);
         HeadMirrorProjection.enqueue(tx, docId, epoch, seq, this.#options.db.now());
         const minted = mintImportObligation(
           tx,

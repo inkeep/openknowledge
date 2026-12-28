@@ -11,6 +11,7 @@ import {
   rename,
   rm,
   rmdir,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -34,6 +35,7 @@ import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storag
 import { expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
+import { changeAfterBirth } from './file-birth.test-helper.ts';
 import { LocalFileSync } from './file-sync.ts';
 import { LocalBrainImport } from './import.ts';
 import { identifyRoot } from './inventory.ts';
@@ -320,6 +322,13 @@ async function fixture(
           [docId],
         )
       ).rows[0]?.deleted_at !== null,
+    modifiedAt: async (docId: string | undefined) =>
+      (
+        await db.query<{ content_modified_at: number }>(
+          'SELECT content_modified_at FROM docs WHERE doc_id = ?',
+          [docId],
+        )
+      ).rows[0]?.content_modified_at,
   };
 }
 
@@ -782,6 +791,31 @@ test('an app rename and the same rename on disk settle as one document', async (
     namespaceChanges: [],
     projection: { settled: 0, conflicts: [] },
   });
+});
+
+test('a page edited on disk under the new name that the app gave it too shows the date of its file', async () => {
+  const f = await fixture({ 'a.md': 'A base.\n' });
+  await changeAfterBirth(f.path('a.md'));
+  await f.sync.reconcile();
+  expect(
+    await f.storage.docRegistry.rename({
+      scope: 'doc',
+      from: storedDocumentPath('a.md'),
+      to: storedDocumentPath('same.md'),
+      attribution,
+    }),
+  ).toMatchObject({ ok: true });
+  await rename(f.path('a.md'), f.path('same.md'));
+  await writeFile(f.path('same.md'), 'A edited on disk.\n');
+  const modified = new Date('2024-02-01T12:00:00Z');
+  await utimes(f.path('same.md'), modified, modified);
+
+  expect(await f.sync.reconcile()).toMatchObject({ accepted: 1, conflicts: [] });
+
+  const docId = f.id(storedDocumentPath('a.md'));
+  expect(f.storage.docRegistry.idForPath(storedDocumentPath('same.md'))).toBe(docId);
+  expect(await f.stored(storedDocumentPath('same.md'))).toBe('A edited on disk.\n');
+  expect(await f.modifiedAt(docId)).toBe(modified.getTime());
 });
 
 test('an app rename whose old file was deleted on disk publishes at the new path', async () => {
@@ -1401,6 +1435,8 @@ test('a file created at the path of an empty page not yet written becomes that p
   await writeFile(f.path('new.md'), 'Created outside before the page was written.\n', {
     flush: true,
   });
+  const modified = new Date('2024-02-01T12:00:00Z');
+  await utimes(f.path('new.md'), modified, modified);
   await f.editInApp(storedDocumentPath('b.md'), 'B edited in the app.\n');
   const pass = await f.sync.reconcile();
   expect(pass, JSON.stringify({ root: f.root })).toMatchObject({
@@ -1425,6 +1461,7 @@ test('a file created at the path of an empty page not yet written becomes that p
     conflicts: [],
     published: [created],
   });
+  expect(await f.modifiedAt(created)).toBe(modified.getTime());
   expect(await f.sync.reconcile()).toMatchObject({
     accepted: 0,
     conflicts: [],

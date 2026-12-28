@@ -28,6 +28,7 @@ import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/br
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { isRoutablePath, type StoredFileVerdict, storedFileVerdict } from './cloud-scan.ts';
 import { documentPathOfFile, lexicalDocClass, READ_WITHOUT_WAITING } from './document-class.ts';
+import { fileModifiedAt } from './file-modified-at.ts';
 import { pathCovers } from './folder-projector.ts';
 import { GitTransitionDuringPass } from './git-fence.ts';
 import { noMoves, type RewriteMovedReferences } from './moved-references.ts';
@@ -92,6 +93,7 @@ interface Hashed {
   readonly sha256: string;
   readonly ext: string;
   readonly byteLength: number;
+  readonly mtimeMs: number;
 }
 
 type Hash = { readonly kind: 'hashed'; readonly hashed: Hashed } | { readonly kind: 'document' };
@@ -267,7 +269,7 @@ async function digestOf(
   path: string,
   size: number,
   signal?: AbortSignal,
-): Promise<{ readonly sha256: string; readonly byteLength: number }> {
+): Promise<Omit<Hashed, 'ext'>> {
   const handle = await open(path, READ_WITHOUT_WAITING);
   try {
     const hash = createHash('sha256');
@@ -279,9 +281,9 @@ async function digestOf(
       });
       await pipeline(stream, hash, { signal });
     } else hash.end();
-    if (byteLength !== size || (await handle.stat()).size !== size)
-      throw new FileChangedDuringHash(path);
-    return { sha256: hash.digest('hex'), byteLength };
+    const after = await handle.stat({ bigint: true });
+    if (byteLength !== size || Number(after.size) !== size) throw new FileChangedDuringHash(path);
+    return { sha256: hash.digest('hex'), byteLength, mtimeMs: Number(after.mtimeMs) };
   } finally {
     await handle.close();
   }
@@ -1207,6 +1209,7 @@ export class LocalAssetLane {
         disk: candidate,
         asset: {
           path: candidate.relPath,
+          contentModifiedAt: fileModifiedAt(hash.hashed.mtimeMs),
           sha256: hash.hashed.sha256,
           ext: hash.hashed.ext,
           byteLength: hash.hashed.byteLength,
@@ -1230,6 +1233,7 @@ export class LocalAssetLane {
         const replaced = await storage.docRegistry.replaceAsset({
           assetId,
           expectedSha256: record.sha256,
+          contentModifiedAt: fileModifiedAt(hashed.mtimeMs),
           sha256: hashed.sha256,
           ext: hashed.ext,
           byteLength: hashed.byteLength,

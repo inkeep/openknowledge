@@ -85,6 +85,7 @@ function appendRows(
   lineage: LogLineage,
   updates: readonly LogUpdate[],
   maxRows: number,
+  fileModifiedAt?: number,
 ): number {
   for (const update of updates) assertLiveSessionSize(update.session);
   const firstSeq = allocateLogSeqs(
@@ -110,7 +111,13 @@ function appendRows(
     .filter((input) => !isResidualEchoSession(input.session))
     .map((input) => input.actorTimestamp);
   if (contentTimes.length > 0)
-    touchDocumentNamespaceContent(tx, lineage.docId, lineage.epoch, Math.max(...contentTimes));
+    touchDocumentNamespaceContent(
+      tx,
+      lineage.docId,
+      lineage.epoch,
+      Math.max(...contentTimes),
+      fileModifiedAt,
+    );
   return firstSeq;
 }
 
@@ -136,8 +143,11 @@ export function appendLogUpdates(
   };
 }
 
-export function appendLogUpdate(tx: BrainTransaction, update: LogLineage & LogUpdate): number {
-  return appendRows(tx, update, [update], 1);
+export function appendLogUpdate(
+  tx: BrainTransaction,
+  update: LogLineage & LogUpdate & { readonly fileModifiedAt?: number },
+): number {
+  return appendRows(tx, update, [update], 1, update.fileModifiedAt);
 }
 
 export interface ChunkedLogRow {
