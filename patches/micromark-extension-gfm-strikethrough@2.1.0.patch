@@ -1,0 +1,42 @@
+diff --git a/dev/lib/syntax.js b/dev/lib/syntax.js
+index dc4c187..03538d5 100644
+--- a/dev/lib/syntax.js
++++ b/dev/lib/syntax.js
+@@ -173,10 +173,17 @@ export function gfmStrikethrough(options) {
+       if (size < 2 && !single) return nok(code)
+       const token = effects.exit('strikethroughSequenceTemporary')
+       const after = classifyCharacter(code)
+-      token._open =
++      const open =
+         !after || (after === constants.attentionSideAfter && Boolean(before))
+-      token._close =
++      const close =
+         !before || (before === constants.attentionSideAfter && Boolean(after))
++      // A single tilde between two letters or digits is a range, as in `10~20`,
++      // the way an underscore there is part of a name. Codes of the private use
++      // area stand for signs that are put aside before parsing, such as the end
++      // of `&nbsp;`.
++      const isPutAside = (sign) => sign >= 0xe000 && sign <= 0xf8ff
++      token._open = open && (size > 1 || Boolean(before) || isPutAside(previous))
++      token._close = close && (size > 1 || Boolean(after) || isPutAside(code))
+       return ok(code)
+     }
+   }
+diff --git a/lib/syntax.js b/lib/syntax.js
+index 715d5ba..35e2359 100644
+--- a/lib/syntax.js
++++ b/lib/syntax.js
+@@ -134,8 +134,11 @@ export function gfmStrikethrough(options) {
+       if (size < 2 && !single) return nok(code);
+       const token = effects.exit('strikethroughSequenceTemporary');
+       const after = classifyCharacter(code);
+-      token._open = !after || after === 2 && Boolean(before);
+-      token._close = !before || before === 2 && Boolean(after);
++      const open = !after || after === 2 && Boolean(before);
++      const close = !before || before === 2 && Boolean(after);
++      const isPutAside = sign => sign >= 0xe000 && sign <= 0xf8ff;
++      token._open = open && (size > 1 || Boolean(before) || isPutAside(previous));
++      token._close = close && (size > 1 || Boolean(after) || isPutAside(code));
+       return ok(code);
+     }
+   }

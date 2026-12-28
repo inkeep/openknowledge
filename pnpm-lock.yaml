@@ -171,6 +171,7 @@ patchedDependencies:
   micromark-core-commonmark@2.0.3: c4c7bdbf5ab24a17101c0faa02538fc259dc7fc34fd9a8e0ef9f02cb5c7fe843
   micromark-extension-gfm-autolink-literal@2.1.0: bf6dea8a8b31643b7867f7970f8f514467a9848d8e8be4a354757b59bd2de2c5
   micromark-extension-gfm-footnote@2.1.0: 9eda23ea0ec4f75b0b033c94a0a037b5ba5b901d37b7f7a946a798a0dbe1551b
+  micromark-extension-gfm-strikethrough@2.1.0: b1d2b3c9bb72ca701b0ffbcd4abfcef4104fd99d3aa59c9732c7013f10c92028
   micromark@4.0.2: 152aa25d3e7ce5f188fe592593e9e8cb202b7d5538861abdb2bf43e72550caf3
   pdfjs-dist@6.2.108: dddd36346ef1a550f425f370705b493e2ba196388f28ac9ac0af4ea26704449c
   prosemirror-tables@1.8.5: 4546e3f9791d902c98cf86dd48e18ae11e3a53fd0c166749eddd3127b0e8fba8
@@ -30872,7 +30873,7 @@ snapshots:
       micromark-util-symbol: 2.0.1
       micromark-util-types: 2.0.2
 
-  micromark-extension-gfm-strikethrough@2.1.0:
+  micromark-extension-gfm-strikethrough@2.1.0(patch_hash=b1d2b3c9bb72ca701b0ffbcd4abfcef4104fd99d3aa59c9732c7013f10c92028):
     dependencies:
       devlop: 1.1.0
       micromark-util-chunked: 2.0.1
@@ -30905,7 +30906,7 @@ snapshots:
     dependencies:
       micromark-extension-gfm-autolink-literal: 2.1.0(patch_hash=bf6dea8a8b31643b7867f7970f8f514467a9848d8e8be4a354757b59bd2de2c5)
       micromark-extension-gfm-footnote: 2.1.0(patch_hash=9eda23ea0ec4f75b0b033c94a0a037b5ba5b901d37b7f7a946a798a0dbe1551b)
-      micromark-extension-gfm-strikethrough: 2.1.0
+      micromark-extension-gfm-strikethrough: 2.1.0(patch_hash=b1d2b3c9bb72ca701b0ffbcd4abfcef4104fd99d3aa59c9732c7013f10c92028)
       micromark-extension-gfm-table: 2.1.2
       micromark-extension-gfm-tagfilter: 2.0.0
       micromark-extension-gfm-task-list-item: 2.1.0

@@ -2028,6 +2028,183 @@ describe('a note on lines of its own that an earlier version stored', () => {
   });
 });
 
+describe('ranges that an earlier version crossed out', () => {
+  function withTildesStruck(node: JSONContent): JSONContent[] {
+    if (node.text === undefined)
+      return [{ ...node, content: node.content?.flatMap(withTildesStruck) }];
+    const [before, struck, ...after] = node.text.split('~');
+    if (after.length === 0) return [node];
+    const strike = { type: 'strike', attrs: { sourceDelimiter: '~' } };
+    return [
+      { ...node, text: before },
+      { ...node, text: struck, marks: [...(node.marks ?? []), strike] },
+      { ...node, text: after.join('~') },
+    ].filter(({ text }) => text !== '');
+  }
+
+  function struckPage(file: string): PmNode {
+    const page = schema.nodeFromJSON(withTildesStruck(mdManager.parse(file))[0]);
+    expect(mdManager.serialize(page.toJSON())).toBe(file);
+    return page;
+  }
+
+  const openStruck = (
+    file: string,
+    change = (page: PmNode) => page,
+    extension: Partial<ServerObserverExtensionOptions> = {},
+  ) =>
+    load(file, file, 'notes', mdManager, extension, (stored) =>
+      writeFragment(stored, change(struckPage(file))),
+    );
+
+  test.each([
+    ['a paragraph', 'We expect 10~20 people, 5~6 tables.\n'],
+    ['bold words', '**We expect 10~20 people, 5~6 tables.**\n'],
+    ['an item of a list', '- 10~20, 30~40\n'],
+    ['a cell of a table', '| a | b |\n| - | - |\n| 10~20 people, 5~6 tables | c |\n'],
+    ['a line whose second tilde ends a word', 'Use 10~20 and append name~\n'],
+    ['a line whose first tilde begins a word', 'Give or take ~10, or 20~30.\n'],
+    ['a line with emoji beside the tildes', '🎉~new~🎉\n'],
+  ])('show again in %s, and the file stays as it is', async (_where, line) => {
+    const file = `${line}\nLast words\n`;
+    const { document } = await openStruck(file);
+    expect(rendered(document)).toBe(shownFor(file));
+    expect(document.getText('source').toString()).toBe(file);
+
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      file.replace('Last words', 'Last words, typed'),
+    );
+  });
+
+  test('keep the comments on their words, a space at their end and the widths of a table', async () => {
+    const file = '| a | b |\n| - | - |\n| 1~2, 3~4 | d |\n\n10~20 people, 30~40 tables\n';
+    const { document } = await openStruck(file, (page) => {
+      const struck = rangeOf(page, '20 people, 30');
+      const change = new Transform(withThread(withSpaceAtEnd(page), 'people', 'on-a-word'));
+      change.doc.descendants((node, at) => {
+        if (node.type.name === 'tableCell') change.setNodeAttribute(at, 'colwidth', [120]);
+      });
+      const thread = schema.marks[COMMENT_THREAD_MARK_NAME].create({ threadId: 'over-ranges' });
+      const all = change.addMark(struck.from - 2, struck.to + 2, thread).doc;
+      return withThread(all, 'tables ', 'at-the-end');
+    });
+    const page = document.getXmlFragment('default').toString();
+    expect(page).not.toContain('strike');
+    expect(page).toContain('1~2, 3~4');
+    expect(firstElementNamed(document, 'tableCell').getAttribute('colwidth')).toEqual([120]);
+    expect(threadPassages(document)).toEqual({
+      'on-a-word': ['people'],
+      'over-ranges': ['10~20 people, 30~40'],
+      'at-the-end': ['tables '],
+    });
+  });
+
+  test('keep a comment on a line of nothing but ranges, and add no space behind a tag', async () => {
+    const file = '- 10~20, 30~40\n\n10~20 people, 5~6 tables #plan\n';
+    const { document } = await openStruck(file, (page) => withThread(page, '20, 30', 'on-ranges'));
+    expect(threadPassages(document)).toEqual({ 'on-ranges': ['20, 30'] });
+    const page = document.getXmlFragment('default').toString();
+    expect(page).toContain('<tag value="plan"></tag></paragraph>');
+  });
+
+  test('show again beside a blank line and an unknown component', async () => {
+    const component = '<UnknownWidget>\n\nAbout ~10 people.\n\n</UnknownWidget>';
+    const file = `10~20 people, 30~40 tables\n\n${component}\n`;
+    const { document } = await openStruck(
+      file,
+      (page) => new Transform(page).insert(page.content.size, schema.node('paragraph')).doc,
+    );
+
+    expect(document.getXmlFragment('default').toString()).not.toContain('strike');
+  });
+
+  test('show again where the strike had also torn the bold apart', async () => {
+    const file = '30~40 people, **5~6 tables**\n\nLast words\n';
+    const { document } = await load(file, file, 'notes', mdManager, {}, (stored) => {
+      const page = mdManager.parse(file);
+      const [line, ...below] = page.content ?? [];
+      const strike = { type: 'strike', attrs: { sourceDelimiter: '~' } };
+      const torn = [
+        { type: 'text', text: '30' },
+        { type: 'text', text: '40 people, **5', marks: [strike] },
+        { type: 'text', text: '6 tables**' },
+      ];
+      writeFragment(
+        stored,
+        schema.nodeFromJSON({ ...page, content: [{ ...line, content: torn }, ...below] }),
+      );
+    });
+
+    expect(rendered(document)).toBe(shownFor(file));
+    expect(document.getText('source').toString()).toBe(file);
+  });
+
+  const LINE = '10~20 people, 5~6 tables, `a~b`';
+  const endOfLine = (page: PmNode) => page.child(0).nodeSize - 1;
+  test.each<[string, (page: PmNode) => PmNode, string]>([
+    [
+      'a word made bold',
+      (page) => {
+        const { from, to } = rangeOf(page, 'tables');
+        return new Transform(page).addMark(from, to, schema.mark('strong')).doc;
+      },
+      LINE.replace('tables', '**tables**'),
+    ],
+    [
+      'the line made a heading',
+      (page) =>
+        new Transform(page).setBlockType(1, endOfLine(page), schema.nodes.heading, { level: 2 })
+          .doc,
+      `## ${LINE}`,
+    ],
+    [
+      'a tilde taken out of code',
+      (page) => {
+        const { from } = rangeOf(page, 'a~b');
+        return new Transform(page).delete(from + 1, from + 2).doc;
+      },
+      LINE.replace('a~b', 'ab'),
+    ],
+    [
+      'words typed behind them',
+      (page) => new Transform(page).insert(endOfLine(page), schema.text(' and chairs')).doc,
+      `${LINE} and chairs`,
+    ],
+  ])(
+    'keep an edit on their line that the server never wrote, and show again at the next opening: %s',
+    async (_edit, change, line) => {
+      const file = `${LINE}\n\nLast words\n`;
+      const before = new Y.Doc();
+      before.getText('source').insert(0, file);
+      writeFragment(before, struckPage(file));
+      const { document } = await openStruck(file, change, {
+        readTextAuthorship: async () => ({
+          ...savedWith(file),
+          pageBeforeUnwrittenEdits: Y.encodeStateAsUpdate(before),
+        }),
+      });
+      const written = document.getText('source').toString();
+      expect(written.replaceAll('\\~', '~')).toBe(file.replace(LINE, line));
+
+      const next = await load(written, written, 'notes', mdManager, {}, (stored) =>
+        writeFragment(stored, pageOf(document)),
+      );
+      expect(rendered(next.document)).toBe(shownFor(written));
+      expect(next.document.getText('source').toString()).toBe(written);
+    },
+  );
+});
+
+test.each(['this is ~old~ and ~~older~~\n', 'See ~old~[now](https://example.com/).\n'])(
+  'a word crossed out with single tildes stays as it is stored: %s',
+  async (file) => {
+    const { document, updates } = await load(file, file);
+    expect(document.getXmlFragment('default').toString()).toContain('sourceDelimiter="~"');
+    expect(updates).toEqual([]);
+  },
+);
+
 describe('a line that an earlier version once read as words, stars and all', () => {
   const LINES: [string, string][] = [
     ['an item of a list', '- see **one**\n- see **two**\n'],

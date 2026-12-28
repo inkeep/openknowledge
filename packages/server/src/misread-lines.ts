@@ -1,6 +1,8 @@
+import { findCommentThreadRanges } from '@inkeep/openknowledge-core';
 import { trimTrailingSpacesAndTabs } from '@inkeep/openknowledge-core/markdown/strip-trailing-edge';
 import type { JSONContent } from '@tiptap/core';
 import { Fragment, type Node as PmNode, type Schema } from '@tiptap/pm/model';
+import { Transform } from '@tiptap/pm/transform';
 import { initProseMirrorDoc } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
 import { holdSameWords, type LinePlaces } from './changed-lines.ts';
@@ -68,6 +70,24 @@ function textblocksOf(page: PmNode): PmNode[] {
   return blocks;
 }
 
+const isStruckOnce = (node: PmNode): boolean =>
+  node.marks.some(({ type, attrs }) => type.name === 'strike' && attrs.sourceDelimiter === '~');
+
+const SPACE_OR_SIGN = /[\s\p{P}\p{S}]/u;
+
+function isPartOfWord({ text }: PmNode, end: 'first' | 'last'): boolean {
+  if (text === undefined) return true;
+  return !SPACE_OR_SIGN.test(text.charAt(end === 'first' ? 0 : text.length - 1));
+}
+
+export function isStruckInsideWord(block: PmNode): boolean {
+  return block.children.some((node, index) => {
+    const before = block.maybeChild(index - 1);
+    if (!before || isStruckOnce(before) === isStruckOnce(node)) return false;
+    return isStruckOnce(node) ? isPartOfWord(before, 'last') : isPartOfWord(node, 'first');
+  });
+}
+
 function withoutWhatNoTextHolds(block: PmNode): PmNode {
   const { commentThread } = block.type.schema.marks;
   const words = block.children.map((node) => node.mark(commentThread.removeFromSet(node.marks)));
@@ -77,6 +97,82 @@ function withoutWhatNoTextHolds(block: PmNode): PmNode {
     words.splice(-1, 1, ...(kept === '' ? [] : [last.type.schema.text(kept)]));
   }
   return block.copy(Fragment.fromArray(words));
+}
+
+const BACKSLASH_OF_ESCAPE = /\\(?=[\p{P}\p{S}])/gu;
+
+function writtenLines(lines: readonly PmNode[], print: (page: JSONContent) => string): string[] {
+  const content = lines.map((line) => ({
+    type: 'paragraph',
+    content: withoutWhatNoTextHolds(line).content.toJSON(),
+  }));
+  const written = print({ type: 'doc', content })
+    .trimEnd()
+    .split(/\n{2,}/);
+  return written.length === lines.length
+    ? written.map((line) => line.replace(BACKSLASH_OF_ESCAPE, ''))
+    : [];
+}
+
+function piecesOf(line: PmNode): string[] {
+  return line.children.flatMap((node) => {
+    if (node.text !== undefined) return node.text.split('');
+    const { marks: _, ...own } = node.toJSON();
+    return [JSON.stringify(own), ...Array<string>(node.nodeSize - 1).fill('')];
+  });
+}
+
+function placesIn(line: PmNode, stored: PmNode): (number | undefined)[] {
+  const pieces = piecesOf(line);
+  let place = 0;
+  return piecesOf(stored).map((piece) => {
+    while (piece !== '~' && pieces[place] === '~') place += 1;
+    return pieces[place] === piece ? place++ : undefined;
+  });
+}
+
+function withWhatNoTextHoldsOf(stored: PmNode, line: PmNode): PmNode {
+  const { schema } = line.type;
+  const { size } = withoutWhatNoTextHolds(stored).content;
+  const spaces = stored.textBetween(size, stored.content.size);
+  const { content } = line;
+  const read = new Transform(
+    stored.copy(spaces === '' ? content : content.append(Fragment.from(schema.text(spaces)))),
+  );
+  const places = placesIn(read.doc, stored);
+  for (const { threadId, from, to } of findCommentThreadRanges(stored)) {
+    const kept = places.slice(from, to).filter((place) => place !== undefined);
+    const last = kept.at(-1);
+    if (last !== undefined)
+      read.addMark(kept[0], last + 1, schema.marks.commentThread.create({ threadId }));
+  }
+  return read.doc;
+}
+
+export function withRangesShown(
+  page: PmNode,
+  again: PmNode,
+  print: (page: JSONContent) => string,
+): PmNode {
+  const struck = textblocksOf(page).filter(isStruckInsideWord);
+  const lines = textblocksOf(again).filter(
+    ({ type, textContent }) =>
+      !type.spec.code && type.name !== 'rawMdxFallback' && textContent.includes('~'),
+  );
+  const byText = new Map(writtenLines(lines, print).map((text, index) => [text, lines[index]]));
+  const readAgain = new Map(
+    writtenLines(struck, print).map((text, index) => [struck[index], byText.get(text)]),
+  );
+  const shown = (node: PmNode): PmNode => {
+    if (node.isTextblock) {
+      const line = readAgain.get(node);
+      return line === undefined ? node : withWhatNoTextHoldsOf(node, line);
+    }
+    const children = node.children.map(shown);
+    const isUnchanged = children.every((child, index) => child === node.child(index));
+    return isUnchanged ? node : node.copy(Fragment.fromArray(children));
+  };
+  return shown(page);
 }
 
 function blocksReadOtherwise(page: PmNode, again: PmNode): PmNode[] {

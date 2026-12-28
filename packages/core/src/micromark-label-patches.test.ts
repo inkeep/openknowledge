@@ -33,6 +33,7 @@ const GFM = manifestOf('micromark-extension-gfm', manifestOf('remark-gfm', impor
 const MDAST_GFM = manifestOf('mdast-util-gfm', manifestOf('remark-gfm', import.meta.url));
 const GFM_FOOTNOTE = manifestOf('micromark-extension-gfm-footnote', GFM);
 const GFM_AUTOLINK_LITERAL = manifestOf('micromark-extension-gfm-autolink-literal', GFM);
+const GFM_STRIKETHROUGH = manifestOf('micromark-extension-gfm-strikethrough', GFM);
 const MDAST_GFM_AUTOLINK_LITERAL = manifestOf('mdast-util-gfm-autolink-literal', MDAST_GFM);
 
 const importBuild = (manifest: string, build: Build) =>
@@ -74,6 +75,14 @@ async function loadAutolinks(build: Build): Promise<(source: string) => Event[]>
     build,
   );
   return eventReader([gfmAutolinkLiteral()]);
+}
+
+async function loadStrikethrough(build: Build): Promise<(source: string) => Event[]> {
+  const { gfmStrikethrough }: { gfmStrikethrough: () => Extension } = await importBuild(
+    GFM_STRIKETHROUGH,
+    build,
+  );
+  return eventReader([gfmStrikethrough()]);
 }
 
 function slicesOf(events: readonly Event[], type: string): string[] {
@@ -200,6 +209,22 @@ describe.each(BUILDS)('the patched autolink tokenizers in %s', (build) => {
     expect(slicesOf(large.result, 'literalAutolink')).toEqual(expectedLinks);
     expect(large.work).toBeGreaterThan(small.work);
     expect(large.work / small.work).toBeLessThanOrEqual((1_000 / 250) ** 1.5);
+  });
+});
+
+describe.each(BUILDS)('the patched strikethrough tokenizer in %s', (build) => {
+  test.each([
+    ['two ranges', '10~20 people, 5~6 tables', []],
+    ['a range before a tilde behind a word', 'Use 10~20 and append name~', []],
+    ['a tilde before a word, then a range', 'about ~10, or 20~30', []],
+    ['a word between single tildes', 'this is ~old~ now', ['~old~']],
+    ['a word behind a sign that is put aside', '\uE000~old~ y', ['~old~']],
+    ['a word in front of a sign that is put aside', 'x ~old~\uE000y', ['~old~']],
+    ['part of a word between double tildes', 'x~~old~~y', ['~~old~~']],
+  ])('reads %s', async (_what, source, struck) => {
+    const read = await loadStrikethrough(build);
+    const events = readWithinHangLimit(() => read(source));
+    expect(slicesOf(events, 'strikethrough')).toEqual(struck);
   });
 });
 
