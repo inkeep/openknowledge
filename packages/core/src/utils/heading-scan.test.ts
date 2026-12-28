@@ -435,3 +435,65 @@ describe('findMarkdownHeading', () => {
     expect(findMarkdownHeading(headings, 'nodejs', page)?.line).toBe(2);
   });
 });
+
+test('only what a slide shows claims a heading or its link in a deck', () => {
+  const body = [
+    '# Orbit',
+    '',
+    '---',
+    'layout: center',
+    'transition: fade',
+    '---',
+    '',
+    'Planets',
+    '===',
+    '',
+    'Rings',
+    '--',
+    '',
+    'Satellites',
+    '---',
+    '',
+    '---',
+    '# Orbit',
+    'layout: cover',
+    '---',
+    '# Orbit',
+  ].join('\r\n');
+  expect(extractHeadings(`---\r\nslides: true\r\n---\r\n${body}`)).toEqual([
+    { level: 1, text: 'Orbit', slug: 'orbit' },
+    { level: 1, text: 'Planets', slug: 'planets' },
+    { level: 2, text: 'Rings', slug: 'rings' },
+    { level: 1, text: 'Orbit', slug: 'orbit-1' },
+  ]);
+  expect(extractHeadings(`---\nslides: "true"\n---\n${body}`)).toEqual(extractHeadings(body));
+});
+
+test.each([
+  ['opens with a YAML example', '', ['```yaml', 'marker: "```"', '```', '', '# Introduction']],
+  ['is empty', '', ['---', '', '# Introduction', '', 'A --- B']],
+  [
+    'closes its settings in the middle of a line',
+    '',
+    ['---', 'layout: center---', '# Introduction', '', '---', '', 'Text'],
+  ],
+  ['follows a byte order mark', '\uFEFF', ['# Introduction', '', '---', 'layout: end', '---']],
+  [
+    'has deeply nested settings',
+    '',
+    ['---', `${'- '.repeat(20_000)}x`, 'k: v', '---', '# Introduction'],
+  ],
+])('a deck keeps its headings when the first slide %s', (_, start, slides) => {
+  const deck = `${start}${['---', 'slides: true', '---', ...slides].join('\n')}`;
+  expect(extractHeadings(deck).map(({ text }) => text)).toEqual(['Introduction']);
+});
+
+test.each([
+  ['in quotes', '"slides": true', ['Introduction']],
+  ['in capitals with a comment', "'slides' : TRUE # talk", ['Introduction']],
+  ['twice', 'slides: true\nslides: true', ['Introduction']],
+  ['inside another property', 'talk:\n  slides: true', ['layout: center', 'Introduction']],
+])('a header that says slides: true %s', (_, header, headings) => {
+  const page = `---\n${header}\n---\n---\nlayout: center\n---\n# Introduction`;
+  expect(extractHeadings(page).map(({ text }) => text)).toEqual(headings);
+});

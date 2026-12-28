@@ -5,8 +5,13 @@ import { I18nProvider } from '@lingui/react';
 import { QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
+import { publishAskComposerHeight } from '@/editor/ask-composer-inset';
+import { evictCmEditor } from '@/editor/editor-cache';
+import { getMarkdownSourceViewForDoc } from '@/editor/full-page-cm-views';
+import { buildSeededPatternDProvider } from '@/editor/pattern-d-provider.test-helper';
+import { SourceEditor } from '@/editor/SourceEditor';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { queryClient } from '@/lib/data/query-client';
 import type { OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
@@ -814,4 +819,96 @@ test('a source edit during a held correction is coalesced into a follow-up witho
     mounted.provider.document.destroy();
     vi.useRealTimers();
   }
+});
+
+async function mountDeckAboveAskAi(width: number, inset: number) {
+  const { innerWidth, innerHeight } = window;
+  onTestFinished(() => page.viewport(innerWidth, innerHeight));
+  await page.viewport(width, 640);
+  publishAskComposerHeight(inset);
+  onTestFinished(() => publishAskComposerHeight(null));
+  const { Wrapper } = await createSlidevSettingFixture(true);
+  const deck = buildSeededPatternDProvider('lecture', (doc) => {
+    doc.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, 'lecture');
+    const slides = Array.from(
+      { length: 20 },
+      (_, i) => `# Night sky · ${i + 1}\n\nLooking for stars`,
+    );
+    doc.getText('source').insert(0, `---\nslides: true\n---\n\n${slides.join('\n\n---\n\n')}`);
+  });
+  onTestFinished(deck.cleanup);
+  onTestFinished(() => {
+    evictCmEditor(deck.documentPath);
+  });
+  render(
+    <I18nProvider i18n={i18n}>
+      <Wrapper>
+        <div className="editor-doc-scroll h-[600px] overflow-y-auto" data-testid="scrollport">
+          <div className={SLIDE_DECK_GRID_CLASS} data-slide-deck-editor="">
+            <div className={SLIDE_DECK_SOURCE_CLASS} data-testid="source-pane">
+              <div className="relative flex-1">
+                <SourceEditor
+                  documentPath={deck.documentPath}
+                  provider={deck.provider}
+                  ytext={deck.ydoc.getText('source')}
+                  isSourceModeActive
+                  isSlideDeck
+                />
+              </div>
+            </div>
+            <SlidePreview provider={deck.provider} visible />
+          </div>
+        </div>
+      </Wrapper>
+    </I18nProvider>,
+  );
+  const frame = await screen.findByTestId('slide-preview-frame');
+  const view = getMarkdownSourceViewForDoc(deck.documentPath);
+  if (!view) throw new Error('Missing source editor');
+  await userEvent.click(screen.getByText('slides: true'));
+  return { frame, view, port: screen.getByTestId('scrollport') };
+}
+
+test('jumping to the last slide keeps the side-by-side preview and caret above Ask AI', async () => {
+  const inset = 124;
+  const { frame, view, port } = await mountDeckAboveAskAi(1100, inset);
+  await userEvent.keyboard('{ControlOrMeta>}{End}{/ControlOrMeta}');
+  await expect.poll(() => view.state.selection.main.head).toBe(view.state.doc.length);
+  await expect.poll(() => port.scrollTop).toBeGreaterThan(0);
+  const { top, bottom } = port.getBoundingClientRect();
+  const box = frame.getBoundingClientRect();
+  expect.soft(box.top).toBeGreaterThanOrEqual(top);
+  expect.soft(box.bottom).toBeCloseTo(bottom - inset, 0);
+  await expect
+    .poll(() => view.coordsAtPos(view.state.doc.length)?.bottom)
+    .toBeLessThanOrEqual(bottom - inset + 1);
+});
+
+test('a tall Ask AI draft leaves the side-by-side slide in sight', async () => {
+  const { frame, port } = await mountDeckAboveAskAi(1100, 124);
+  const before = frame.getBoundingClientRect().height;
+  publishAskComposerHeight(560);
+  const { height } = frame.getBoundingClientRect();
+  expect(height).toBeLessThan(before);
+  expect(height).toBeGreaterThan(port.clientHeight / 3);
+  const pane = screen.getByRole('region', { name: 'Slide preview' });
+  expect(pane.getBoundingClientRect().height).toBeGreaterThanOrEqual(height);
+});
+
+test('a stacked deck reserves the room for Ask AI once', async () => {
+  const inset = 124;
+  const { frame, view, port } = await mountDeckAboveAskAi(720, inset);
+  const source = screen.getByTestId('source-pane');
+  expect(frame.getBoundingClientRect().top).toBeGreaterThan(source.getBoundingClientRect().top);
+  expect(frame.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    port.getBoundingClientRect().bottom - inset + 1,
+  );
+  await userEvent.keyboard('{ArrowDown>40}');
+  await expect.poll(() => source.scrollTop).toBeGreaterThan(0);
+  const below = () => {
+    const caret = view.coordsAtPos(view.state.selection.main.head);
+    return source.getBoundingClientRect().bottom - (caret?.bottom ?? 0);
+  };
+  await expect.poll(below).toBeGreaterThanOrEqual(0);
+  expect(below()).toBeLessThan(inset / 2);
 });

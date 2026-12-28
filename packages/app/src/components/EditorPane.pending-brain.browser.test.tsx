@@ -15,7 +15,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { EditorModeToggle } from './EditorModeToggle';
 
 const MODE_KEY = 'ok-editor-mode-v1';
-const provider = { document: new Y.Doc() };
+const provider = { document: new Y.Doc(), on: vi.fn(), off: vi.fn() };
 
 vi.doMock('@/lib/use-brain', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/use-brain')>();

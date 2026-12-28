@@ -32,6 +32,26 @@ describe('previewBlocks', () => {
     ]);
   });
 
+  test('shows the slides of a deck without their settings, however long its header is', () => {
+    const deck = [
+      '---',
+      'slides: true',
+      ...Array.from({ length: 200 }, (_, i) => `note${i}: later`),
+      '---',
+      '# Orbit',
+      '',
+      '---',
+      'layout: center',
+      '---',
+      '',
+      'Satellites',
+    ].join('\n');
+    expect(previewBlocks(deck)).toEqual([
+      { kind: 'h1', text: 'Orbit' },
+      { kind: 'p', text: 'Satellites' },
+    ]);
+  });
+
   test('shows a heading that is underlined as the page does', () => {
     const markdown = [
       'Rollout',

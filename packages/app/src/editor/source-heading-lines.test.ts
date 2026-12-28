@@ -370,3 +370,41 @@ test('an edit is seen at once, and an undo of it as well', () => {
   expect(slugs(after)).toEqual(['one', 'two', 'three']);
   expect(slugs(before)).toEqual(['one', 'two']);
 });
+
+test('a slide setting with the same name as a heading does not take its source link', () => {
+  const page = Text.of([
+    '---',
+    'slides: true',
+    '---',
+    '# Orbit',
+    '',
+    '---',
+    'layout: center',
+    '---',
+    '',
+    '# Layout Center',
+  ]);
+  expect(
+    sourceHeadingLines(page).map(({ from, slug }) => [page.lineAt(from).number, slug]),
+  ).toEqual([
+    [4, 'orbit'],
+    [10, 'layout-center'],
+  ]);
+});
+
+test('a page that shows slide settings in its text lists the headings the Outline lists', () => {
+  const markdown = [
+    '---',
+    'title: Notes',
+    '---',
+    '---',
+    'slides: true',
+    '# Intro',
+    '---',
+    '',
+    '# Setup',
+  ].join('\n');
+  const inSource = sourceHeadingLines(Text.of(markdown.split('\n')));
+  expect(inSource.map(({ slug }) => slug)).toEqual(['intro', 'setup']);
+  expect(extractHeadings(markdown).map(({ slug }) => slug)).toEqual(['intro', 'setup']);
+});

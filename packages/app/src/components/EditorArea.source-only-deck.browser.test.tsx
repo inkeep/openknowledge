@@ -226,12 +226,12 @@ describe('a Slidev deck shown as source in a Desktop brain, with the stored mode
     expect(findInput()).toBeNull();
   });
 
-  test('in a browser local brain the deck keeps its visual editor and the visual find bar', async () => {
+  test('in a browser local brain a deck does not open the visual find bar', async () => {
     Reflect.deleteProperty(window, 'okDesktop');
     renderEditorArea(DECK, DECK_SOURCE);
     expect(findInput()).toBeNull();
     await pressFind();
-    await expect.element(page.getByRole('textbox', { name: 'Find', exact: true })).toBeVisible();
+    expect(findInput()).toBeNull();
   });
 
   test('a plain markdown document counts its visual selection in the footer', async () => {

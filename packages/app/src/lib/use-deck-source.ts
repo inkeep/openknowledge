@@ -2,7 +2,6 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { useEffect, useSyncExternalStore } from 'react';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
-import { brainCapabilities } from './brain-capabilities';
 import {
   isLatchedDoc,
   isOpenDoc,
@@ -26,10 +25,7 @@ export function useDeckSource(
   documentPath: string | null,
 ): DeckSource {
   const editorKind = useDocumentEditorKind(documentPath);
-  const eligible =
-    provider !== null &&
-    brainCapabilities().slideDecks !== 'dual-mode' &&
-    editorKind === 'markdown';
+  const eligible = provider !== null && editorKind === 'markdown';
   const deck = useBooleanFrontmatterField(provider, 'slides', eligible);
   const open = useSyncExternalStore(
     subscribeDeckSourceLatches,

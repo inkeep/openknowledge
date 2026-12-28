@@ -22,6 +22,7 @@ import { INLINE_TAG_VALUE_PATTERN_SOURCE } from '../markdown/tag-promotion.ts';
 import { remarkUserMention } from '../markdown/user-mention-micromark.ts';
 import { remarkWikiLink } from '../markdown/wiki-link-micromark.ts';
 import { CONTROL_PLANE_PRINCIPAL_ID_SOURCE } from '../principal-id.ts';
+import { blankSlideSettings } from '../slide-assets.ts';
 import { createCodeFenceTracker } from './code-fence-tracker.ts';
 import { createGithubSlugger, getHeadingSlug, type HeadingEntry, toWikiLinkSlug } from './slug.ts';
 
@@ -302,12 +303,21 @@ export function pageBlocks(markdown: string): PageBlocks {
   return { codeLines, headingLevels, headings };
 }
 
+const DECK_PROPERTY = /^(["']?)slides\1[ \t]*:[ \t]+(?:true|True|TRUE)(?:[ \t]+#.*)?[ \t]*$/m;
+
+export function withoutSlideSettings(markdown: string): string {
+  const { frontmatter, body } = stripFrontmatter(markdown);
+  return DECK_PROPERTY.test(frontmatter) ? frontmatter + blankSlideSettings(body) : markdown;
+}
+
 export function extractHeadings(content: string): HeadingEntry[] {
-  return pageBlocks(stripFrontmatter(content).body).headings.map(({ level, text, slug }) => ({
-    level,
-    text,
-    slug,
-  }));
+  return pageBlocks(stripFrontmatter(withoutSlideSettings(content)).body).headings.map(
+    ({ level, text, slug }) => ({
+      level,
+      text,
+      slug,
+    }),
+  );
 }
 
 function renderedTexts(headings: readonly HeadingEntry[], markdown: string): string[] {

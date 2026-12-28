@@ -85,6 +85,13 @@ import { attachTypingBurstDetector } from './typing-burst-detector';
 
 const noScrollEffect = StateEffect.define<null>();
 
+function hasStackedPreview(view: EditorView): boolean {
+  return (
+    view.dom.closest(SLIDE_DECK_EDITOR_SELECTOR) !== null &&
+    window.matchMedia('(width < 48rem)').matches
+  );
+}
+
 const sourceScrollMargins = ViewPlugin.define(
   (view) => {
     const doc = view.contentDOM.ownerDocument;
@@ -98,7 +105,7 @@ const sourceScrollMargins = ViewPlugin.define(
     return {
       start(event: MouseEvent) {
         reset();
-        if (event.button !== 0 || view.dom.closest(SLIDE_DECK_EDITOR_SELECTOR)) return;
+        if (event.button !== 0 || hasStackedPreview(view)) return;
         listeners = new AbortController();
         const options = { capture: true, passive: true, signal: listeners.signal };
         doc.addEventListener(
@@ -146,7 +153,7 @@ const sourceScrollMargins = ViewPlugin.define(
       }),
       EditorView.scrollMargins.of((view) => ({
         bottom:
-          view.dom.closest(SLIDE_DECK_EDITOR_SELECTOR) || view.plugin(plugin)?.duringDragMove()
+          hasStackedPreview(view) || view.plugin(plugin)?.duringDragMove()
             ? 0
             : publishedAskComposerHeightPx(),
       })),

@@ -7,6 +7,7 @@ import type {
   CloudFolderStuckDoc,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
+  loneFileDigest,
   parseCloudBrainId,
   parseCloudServer,
   parseDeviceBrainId,
@@ -146,7 +147,7 @@ function issued<T>(value: T | undefined): T {
 }
 const DOC = 'docs/notes.md';
 
-const { enterBrain, switchBrainScope } = await import('@/lib/brain-scope');
+const { enterBrain, enterLoneFile, switchBrainScope } = await import('@/lib/brain-scope');
 const { EditorActivityPool } = await import('./EditorActivityPool');
 const { publishStudioPaths } = await import('@/lib/studio-doc-views');
 const { ConflictsProvider } = await import('@/hooks/use-conflicts');
@@ -629,15 +630,26 @@ describe('ActivityEntry — a deck in a device brain window', () => {
     expect(screen.queryByTestId('slide-preview')).toBeNull();
   });
 
-  test('a deck in the web app keeps the visual editor and shows no slide preview', async () => {
-    writeDeck();
+  test.each(['local browser', 'lone file'])(
+    'a deck in the %s opens as Markdown without a preview',
+    async (host) => {
+      if (host === 'lone file') {
+        vi.stubGlobal('okDesktop', { platform: 'darwin', windowKind: 'lone-file', config: {} });
+        const path = '/Users/ada/notes.md';
+        enterLoneFile(
+          { origin: 'http://127.0.0.1:52012', documentName: DOC, fileName: 'notes.md', path },
+          await loneFileDigest(path),
+        );
+      }
+      writeDeck();
+      renderPool();
 
-    renderPool();
-
-    expect(await screen.findByTestId('tiptap-editor')).toBeTruthy();
-    expect(screen.queryByTestId('slide-deck-editor')).toBeNull();
-    expect(screen.queryByTestId('slide-preview')).toBeNull();
-  });
+      expect(await screen.findByTestId('source-editor')).toBeVisible();
+      expect(screen.queryByTestId('tiptap-editor')).toBeNull();
+      expect(screen.getByTestId('slide-deck-editor')).not.toHaveAttribute('data-slide-deck-editor');
+      expect(screen.queryByTestId('slide-preview')).toBeNull();
+    },
+  );
 });
 
 describe("ActivityEntry — a skill's SKILL.md follows its tab's view", () => {

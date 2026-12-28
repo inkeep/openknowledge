@@ -223,7 +223,7 @@ export function SlidePreview({
       tabIndex={-1}
       aria-label={t`Slide preview`}
       data-slide-preview-status={ready ? undefined : ''}
-      className="flex min-h-0 min-w-0 flex-col border-t max-md:overflow-y-auto md:min-h-80 md:border-s md:border-t-0"
+      className="flex min-h-0 min-w-0 flex-col border-t overflow-y-auto md:sticky md:top-0 md:h-(--slide-preview-height) md:min-h-80 md:border-s md:border-t-0"
     >
       <div className="border-b px-4 py-2 text-sm text-muted-foreground">
         <Trans>Slide preview</Trans>

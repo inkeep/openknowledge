@@ -501,7 +501,7 @@ type ControlPlane =
 
 type BrainHost = 'desktop-local' | 'desktop-cloud' | 'browser-local' | 'browser-cloud';
 
-export type SlideDecks = 'preview' | 'source-only' | 'dual-mode';
+export type SlideDecks = 'preview' | 'source-only';
 
 interface BrainCapabilities {
   readonly desktopWindow: boolean;
@@ -549,7 +549,7 @@ const CAPABILITIES: Record<BrainHost, BrainCapabilities> = {
   },
   'browser-local': {
     desktopWindow: false,
-    slideDecks: 'dual-mode',
+    slideDecks: 'source-only',
     cloudFolderMirror: false,
     rendererVersionDrift: false,
     restartServer: false,
@@ -591,7 +591,7 @@ function isBrowserCloudWeb(target: WindowLike): boolean {
 
 const DESKTOP_LONE_FILE: BrainCapabilities = {
   ...CAPABILITIES['desktop-local'],
-  slideDecks: 'dual-mode',
+  slideDecks: 'source-only',
 };
 
 export function brainCapabilities(windowLike?: WindowLike): BrainCapabilities {

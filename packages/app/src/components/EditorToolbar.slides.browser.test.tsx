@@ -10,15 +10,15 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import type { SlidePreviewCopy } from '@inkeep/openknowledge-core/slides-preview';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { brainCapabilities } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import type { OkSlidesOpenResult } from '@/lib/desktop-bridge-types';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { useDeckSource } from '@/lib/use-deck-source';
 import { createSlidevSettingFixture } from '@/settings/root/slidev-setting.test-helper';
 import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -102,12 +102,12 @@ async function renderToolbar(
   fixture: Awaited<ReturnType<typeof createSlidevSettingFixture>>,
 ) {
   const { DocumentPageActions } = await import('./DocumentPageActions');
-  const { slideDecks } = brainCapabilities();
+  const { result } = renderHook(() => useDeckSource(provider, DOC));
   const { Wrapper } = fixture;
   return renderWithI18n(
     <Wrapper>
       <DocumentPageActions
-        deckSourceOnly={slideDecks !== 'dual-mode'}
+        deckSourceOnly={result.current.isLiveDeck}
         activePath={DOC}
         activeProvider={provider}
         isSourceMode={false}
@@ -147,12 +147,10 @@ describe('EditorToolbar — Slidev action gate', () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
-  test('a deck in the web app on a local brain keeps both editors and has no presentation action', async () => {
+  test('a deck in the web app on a local brain keeps source mode and has no presentation action', async () => {
     await renderToolbar(deckProvider(), await createSlidevSettingFixture(true));
 
-    const toggle = screen.getByRole('button', { name: 'Markdown editor' });
-    expect(toggle).not.toHaveAttribute('aria-disabled', 'true');
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expectSourceOnly();
     expect(screen.queryByTestId('slides-toolbar-action')).toBeNull();
   });
 

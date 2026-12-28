@@ -289,9 +289,12 @@ describe('the control-plane descriptor', () => {
 
   test.each([
     ['desktopFolder', { ...inABrowser, ...local, restartServer: true, slideDecks: 'preview' }],
-    ['desktopLoneFile', { ...inABrowser, ...local, restartServer: true, slideDecks: 'dual-mode' }],
+    [
+      'desktopLoneFile',
+      { ...inABrowser, ...local, restartServer: true, slideDecks: 'source-only' },
+    ],
     ['desktopCloud', { ...inDesktopForCloud, ...cloud, slideDecks: 'preview' }],
-    ['browserLocal', { ...inABrowser, ...local, slideDecks: 'dual-mode' }],
+    ['browserLocal', { ...inABrowser, ...local, slideDecks: 'source-only' }],
     ['browserCloud', { ...inABrowser, ...cloud, slideDecks: 'source-only' }],
     ['browserCloudAlias', { ...inABrowser, ...cloud, slideDecks: 'source-only' }],
   ] as const)('%s offers %o', (host, offered) => {

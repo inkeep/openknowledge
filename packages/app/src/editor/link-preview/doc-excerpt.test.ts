@@ -310,6 +310,30 @@ describe('extractDocExcerpt', () => {
     expect(extractDocExcerpt(md, { anchor: 'usage-sample-1' })).toContain('Second sample section.');
   });
 
+  test('a link to a slide title previews that slide, not a setting with the same words', () => {
+    const deck = [
+      '---',
+      'slides: true',
+      '---',
+      '---',
+      'layout: center',
+      '---',
+      '',
+      '# Layout Center',
+      '',
+      'The sun stays in the middle.',
+      '',
+      '<!-- Pause here -->',
+    ].join('\n');
+
+    const slide = 'Layout Center The sun stays in the middle.';
+    expect(extractDocExcerpt(deck, { anchor: 'layout-center' })).toBe(slide);
+    expect(
+      extractDocExcerpt(deck.split('\n').slice(0, -2).join('\n'), { anchor: 'layout-center' }),
+    ).toBe(slide);
+    expect(extractDocExcerpt(deck)).toBe('The sun stays in the middle.');
+  });
+
   test('stops an anchor section at the next same-level heading but keeps subheadings', () => {
     const md = [
       '## Setup',

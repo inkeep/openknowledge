@@ -1489,8 +1489,14 @@ section[data-editor-pane-id] {
   padding-bottom: var(--ask-composer-height, 0px);
 }
 
-[data-slide-deck-editor] {
-  padding-bottom: var(--ask-composer-height, 0px);
+@media (width >= 48rem) {
+  .editor-doc-scroll:has(> [data-slide-deck-editor]) {
+    container-type: size;
+  }
+
+  [data-slide-deck-editor] {
+    --slide-preview-height: calc(100cqh - var(--ask-composer-height));
+  }
 }
 
 [data-excalidraw-doc-editor] .layer-ui__wrapper__footer {
@@ -2566,6 +2572,10 @@ body[data-editor-tab-dragging] * {
 }
 
 @media (width < 48rem) {
+  [data-slide-deck-editor] {
+    padding-bottom: var(--ask-composer-height, 0px);
+  }
+
   [data-slide-deck-editor] .source-editor .cm-content {
     padding-bottom: 0;
   }

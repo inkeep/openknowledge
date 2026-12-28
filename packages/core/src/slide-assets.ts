@@ -243,12 +243,10 @@ function splitSlideLines(content: string): {
 
 function splitSlideBodies(content: string): ParsedSlideBody[] {
   const { rawLines, lineStarts, lineEnds } = splitSlideLines(content);
-  const fenceIndex = buildSlidevFenceIndex(rawLines);
   const bodies: ParsedSlideBody[] = [];
   let start = 0;
   let contentStart = 0;
   let hasClosedFrontmatter = false;
-  let inHtmlComment = false;
   const slice = (end: number) => {
     if (start === end) return;
     const rawOffset = lineStarts[start] ?? 0;
@@ -297,6 +295,28 @@ function splitSlideBodies(content: string): ParsedSlideBody[] {
     contentStart = end + 1;
     hasClosedFrontmatter = false;
   };
+  for (const { line, opensSettings, settingsEnd } of slideSeparators(rawLines)) {
+    slice(line);
+    if (opensSettings) {
+      start = line;
+      hasClosedFrontmatter = settingsEnd !== null;
+      contentStart = settingsEnd === null ? start : settingsEnd + 1;
+    }
+  }
+  if (start <= rawLines.length - 1) slice(rawLines.length);
+  return bodies;
+}
+
+interface SlideSeparator {
+  readonly line: number;
+  readonly opensSettings: boolean;
+  readonly settingsEnd: number | null;
+}
+
+function slideSeparators(rawLines: readonly string[]): SlideSeparator[] {
+  const fenceIndex = buildSlidevFenceIndex(rawLines);
+  const separators: SlideSeparator[] = [];
+  let inHtmlComment = false;
   for (let i = 0; i < rawLines.length; i++) {
     const rawLine = rawLines[i] ?? '';
     const line = rawLine.trimEnd();
@@ -305,20 +325,19 @@ function splitSlideBodies(content: string): ParsedSlideBody[] {
       continue;
     }
     if (line.startsWith('---')) {
-      slice(i);
+      const separator = i;
       const next = rawLines[i + 1];
-      if (line[3] !== '-' && next?.trim()) {
-        start = i;
-        let closed = false;
+      const opensSettings = line[3] !== '-' && Boolean(next?.trim());
+      let settingsEnd: number | null = null;
+      if (opensSettings) {
         for (i += 1; i < rawLines.length; i++) {
           if ((rawLines[i] ?? '').trimEnd() === '---') {
-            closed = true;
+            settingsEnd = i;
             break;
           }
         }
-        hasClosedFrontmatter = closed;
-        contentStart = closed ? i + 1 : start;
       }
+      separators.push({ line: separator, opensSettings, settingsEnd });
     } else if (line.trimStart().startsWith('```')) {
       const match = RE_LEADING_BACKTICKS.exec(line);
       if (match) {
@@ -333,8 +352,22 @@ function splitSlideBodies(content: string): ParsedSlideBody[] {
       inHtmlComment = advanceHtmlCommentState(rawLine, false);
     }
   }
-  if (start <= rawLines.length - 1) slice(rawLines.length);
-  return bodies;
+  return separators;
+}
+
+export function blankSlideSettings(slides: string): string {
+  const { rawLines, lineStarts, lineEnds } = splitSlideLines(slides);
+  let shown = '';
+  let end = 0;
+  for (const { line, settingsEnd } of slideSeparators(rawLines)) {
+    const start = lineStarts[line] ?? 0;
+    const settings = slides.slice(lineEnds[line], lineStarts[settingsEnd ?? line]);
+    const lastBlankLine = settings.includes('---') ? line : (settingsEnd ?? line);
+    shown += slides.slice(end, start);
+    end = lineEnds[lastBlankLine] ?? slides.length;
+    shown += slides.slice(start, end).replace(/[^\r\n]/g, ' ');
+  }
+  return shown + slides.slice(end);
 }
 
 class IndexedLabels extends Array<string> {

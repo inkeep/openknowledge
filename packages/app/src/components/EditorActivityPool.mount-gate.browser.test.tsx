@@ -1,3 +1,4 @@
+import type { FrontmatterDocProvider } from '@inkeep/openknowledge-core/bridge';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -13,7 +14,7 @@ window.__okPerfOverrides = { LARGE_DOC_CHAR_THRESHOLD: 4 };
 
 interface FakePoolEntry {
   documentPath: string;
-  provider: { document: Y.Doc; configuration: { name: string } };
+  provider: FrontmatterDocProvider & { configuration: { name: string } };
   poolEventId: string;
   lastAccessedAt: number;
 }
@@ -75,7 +76,7 @@ function makeEntry(documentPath: string, lastAccessedAt: number): FakePoolEntry 
   document.getText('source').insert(0, 'a body long enough to pass the threshold');
   return {
     documentPath,
-    provider: { document, configuration: { name: documentPath } },
+    provider: { document, configuration: { name: documentPath }, on: vi.fn(), off: vi.fn() },
     poolEventId: `pool-${documentPath}`,
     lastAccessedAt,
   };

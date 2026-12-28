@@ -8,6 +8,7 @@ import {
   type PageHeading,
   pageBlocks,
   resolveHeadingMentions,
+  withoutSlideSettings,
 } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { getHeadingSlug, toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 
@@ -42,11 +43,12 @@ const TAG_RE =
 
 const LITERAL_RE = /\\([!-/:-@[-`{}~])|(?<!`)(`{1,3})(?!`)(.*?[^`])\2(?!`)/g;
 
-export function extractDocExcerpt(markdown: string, options: DocExcerptOptions = {}): string {
+export function extractDocExcerpt(content: string, options: DocExcerptOptions = {}): string {
   const maxLines = options.maxLines ?? DEFAULT_MAX_LINES;
   const maxChars = options.maxChars ?? DEFAULT_MAX_CHARS;
   const anchor = options.anchor?.trim() || null;
 
+  const markdown = withoutSlideSettings(content);
   const body = bodyWithoutComments(markdown);
   const lines = body.split('\n').map(stripCarriageReturn);
 

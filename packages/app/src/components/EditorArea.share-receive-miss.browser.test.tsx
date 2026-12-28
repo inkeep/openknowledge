@@ -1,7 +1,8 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { cleanup, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
 import { DEFAULT_DOCK_TREE } from '@/lib/dock-tree';
 import { pendingReceiveNavStore } from '@/lib/share/pending-receive-nav-store';
@@ -10,11 +11,12 @@ import type { EditorWorkspaceActivityBindings } from './EditorWorkspace';
 
 const MISSING_DOC_CTX = {
   activePath: 'notes/plan.md',
-  activeProvider: {} as never,
+  activeProvider: { document: new Y.Doc(), on: vi.fn(), off: vi.fn() },
   activeTarget: { kind: 'missing', target: 'notes/plan.md' },
   recycleDocument: () => {},
 };
 let docCtx: typeof MISSING_DOC_CTX = MISSING_DOC_CTX;
+afterAll(() => MISSING_DOC_CTX.activeProvider.document.destroy());
 
 vi.doMock('@/lib/perf', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/perf')>();

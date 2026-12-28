@@ -1,5 +1,5 @@
 import type { Text } from '@codemirror/state';
-import { pageBlocks } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { pageBlocks, withoutSlideSettings } from '@inkeep/openknowledge-core/utils/heading-scan';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { frontmatterFenceLines } from './frontmatter-fence-lines';
 
@@ -21,7 +21,7 @@ export function sourceHeadingLines(doc: Text): readonly SourceHeadingLine[] {
 function scanDoc(doc: Text): SourceHeadingLine[] {
   const bodyStart = frontmatterBodyStart(doc);
   if (bodyStart > doc.lines) return [];
-  const body = doc.sliceString(doc.line(bodyStart).from);
+  const body = withoutSlideSettings(doc.toString()).slice(doc.line(bodyStart).from);
   return pageBlocks(body).headings.map(({ level, text, slug, line }) => ({
     level,
     text,

@@ -1,4 +1,4 @@
-import { pageBlocks } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { pageBlocks, withoutSlideSettings } from '@inkeep/openknowledge-core/utils/heading-scan';
 import {
   bodyWithoutComments,
   pageMarkup,
@@ -18,7 +18,7 @@ export function previewBlocks(
   limit = 14,
   mentionName?: (userId: string) => string,
 ): PreviewBlock[] {
-  const lines = bodyWithoutComments(markdown)
+  const lines = bodyWithoutComments(withoutSlideSettings(markdown))
     .split('\n', MAX_SCAN_LINES)
     .map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line));
   const page = pageBlocks(lines.join('\n'));
