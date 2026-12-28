@@ -15,8 +15,8 @@ import {
 import { closedHtmlComments } from './html-comments.ts';
 import { visitMdastNodes } from './mdast-visit.ts';
 
-const GUARD_OPEN = '\uE000';
-const GUARD_CLOSE = '\uE001';
+export const GUARD_OPEN = '\uE000';
+export const GUARD_CLOSE = '\uE001';
 const GUARD_COLON = '\uE002';
 const GUARD_AT = '\uE003';
 export const GUARD_OPEN_BRACE = '\uE004';
@@ -278,13 +278,18 @@ function resourceAngleDestinationClose(offset: number, result: string): number {
   return destClose;
 }
 
-function isBlankLineBefore(lineStart: number, source: string): boolean {
-  let j = lineStart - 2;
-  if (source[j] === '\r') j--;
-  for (; j >= 0 && source[j] !== '\n'; j--) {
-    if (!isSpaceOrTab(source[j])) return false;
-  }
-  return true;
+function canStartDefinitionAfter(lineStart: number, labelEnd: number, source: string): boolean {
+  let end = lineStart - 1;
+  if (source[end] === '\n' && source[end - 1] === '\r') end--;
+  let start = end;
+  while (start > 0 && !isLineEnding(source[start - 1])) start--;
+  const above = restoreFromMdxString(source.slice(start, end).replace(/[ \t]+$/, ''));
+  if (above === '' || above === '</details>') return true;
+  return (
+    above.startsWith('<!--') &&
+    above.indexOf('-->') === above.length - 3 &&
+    source.indexOf(']', lineStart) === labelEnd
+  );
 }
 
 function definitionLabelEnd(bracket: number, source: string): number {
@@ -335,15 +340,15 @@ function indexDefinitionAngleDestinations(
   let lastDefinitionEnd = -1;
   for (const m of source.matchAll(DEFINITION_LINE_START_RE)) {
     const lineStart = m.index;
+    const labelEnd = definitionLabelEnd(lineStart + m[0].length - 1, source);
+    if (labelEnd === -1 || source[labelEnd + 1] !== ':') continue;
     if (
       lineStart !== 0 &&
       lineStart !== lastDefinitionEnd + 1 &&
-      !isBlankLineBefore(lineStart, source)
+      !canStartDefinitionAfter(lineStart, labelEnd, source)
     ) {
       continue;
     }
-    const labelEnd = definitionLabelEnd(lineStart + m[0].length - 1, source);
-    if (labelEnd === -1 || source[labelEnd + 1] !== ':') continue;
     const lt = skipSpacesAndTabs(labelEnd + 2, source);
     if (source[lt] !== '<') continue;
     const gt = enclosedDestinationClose(lt, source);

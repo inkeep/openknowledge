@@ -191,6 +191,8 @@ describe('reference-style forms map every use to one definition', () => {
     ['> [foo\n> bar]: doc.md', [0, 1]],
     ['[a\\]b]: doc.md', [0]],
     ['See [a] and [^f].\n\n[^f]: note\n\n[a]: doc.md', [4]],
+    ['See [a].\n\n<details>\n\nBody\n</details>\n[a]: doc.md', [6]],
+    ['See [a].\n\n<!-- Links -->\n[a]: doc.md', [3]],
   ])('keeps definition rows for %s', (source, rows) => {
     expect(markdownReferences(source)?.definitionLines).toEqual(new Set(rows));
   });

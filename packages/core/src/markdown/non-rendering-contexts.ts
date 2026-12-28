@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { unified } from 'unified';
 import { createCodeFenceTracker } from '../utils/code-fence-tracker.ts';
+import { detailsLineSyntax } from './details-line-micromark.ts';
 import { forgivingSyntax } from './forgiving-mdx-syntax.ts';
 import { canStandInText, isPercentInWords } from './hidden-notes.ts';
 import {
@@ -314,9 +315,12 @@ function codeRangesIn(
   const tokens: TypedRange[] = [];
   let lastFence = -1;
   fromMarkdown(protectParserSource(source.replaceAll(HTML_COMMENT_OPENER, OPENER_READ_AS_TEXT)), {
-    extensions: singlePassSyntax([...PAGE_SYNTAX.flat(), mdx(), noteLineSyntax(noteMarks)]).map(
-      forgivingSyntax,
-    ),
+    extensions: singlePassSyntax([
+      ...PAGE_SYNTAX.flat(),
+      mdx(),
+      noteLineSyntax(noteMarks),
+      detailsLineSyntax(noteMarks),
+    ]).map(forgivingSyntax),
     mdastExtensions: [
       {
         beforeEnter({ type, start, end }: TokenSpan) {

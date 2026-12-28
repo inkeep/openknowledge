@@ -290,6 +290,12 @@ describe('extractHeadings', () => {
     ]);
   });
 
+  test('begins a title below the closing tag of a folded section', () => {
+    const content = '<details>\n<summary>More</summary>\n\n- one\n</details>\nNext\n---\n';
+
+    expect(extractHeadings(content)).toEqual([{ level: 2, text: 'Next', slug: 'next' }]);
+  });
+
   test('lists headings after a line of inline code with triple backticks', () => {
     const content = ['```trail```', '', '# Summit', '', '## Valley'].join('\n');
 

@@ -40,6 +40,10 @@ vi.mock(import('../mentions/mention-discovery'), async (load) => ({
   getCachedMentionPerson: (userId) => ({ userId, displayName: 'Needle Smith', removed: false }),
 }));
 
+vi.mock('@/lib/brain-listing', () => ({
+  listBrainEntries: async () => ({ entries: [], truncated: false }),
+}));
+
 beforeEach(() => serveLocalBrainBootstrap());
 
 const extensions = scopeExtensionsToDocument(sharedExtensions, DOC_NAME);
@@ -825,6 +829,38 @@ test.each([
     expect(markdown()).toBe(`See here.\n\nFirst ${typed} later.\n`);
   },
 );
+
+test('stepping through matches in a tall block shown as source brings each line into view', async ({
+  task,
+}) => {
+  const lines = Array.from({ length: 60 }, (_, line) => `line ${line}`);
+  lines[2] = 'first needle';
+  lines[57] = 'second needle';
+  const { bar, editor, query, scroller } = await openPage('Above.');
+  const text = lines.join('\n');
+  const block = { type: 'rawMdxFallback', content: [{ type: 'text', text }] };
+  editor.commands.insertContentAt(editor.state.doc.content.size, block);
+  await expect
+    .poll(() => scroller.element().querySelector('.cm-line'), { timeout: task.timeout / 2 })
+    .not.toBeNull();
+  const matchesInView = () => {
+    const { top, bottom } = scroller.element().getBoundingClientRect();
+    return [...scroller.element().querySelectorAll('.cm-line')].flatMap((line) => {
+      const box = line.getBoundingClientRect();
+      const isInView = box.top >= top && box.bottom <= bottom;
+      return isInView && line.textContent.includes('needle') ? [line.textContent] : [];
+    });
+  };
+
+  await userEvent.keyboard(FIND);
+  await query.fill('needle');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  expect(matchesInView()).toEqual(['first needle']);
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.poll(matchesInView).toEqual(['second needle']);
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.poll(matchesInView).toEqual(['first needle']);
+});
 
 test('Find reveals a match inside a closed section and a tab without changing the page', async () => {
   const { query, bar, markdown } = await openPage(`<details>

@@ -1,21 +1,31 @@
-import type { Nodes, Paragraph, Parent, Root, Text } from 'mdast';
+import type { Nodes, Paragraph, Root, RootContent, Text } from 'mdast';
 import type { MdxJsxAttribute, MdxJsxFlowElement } from 'mdast-util-mdx';
+import type { Point } from 'unist';
 import type { VFile } from 'vfile';
-import { visitMdastNodes } from './mdast-visit.ts';
-import type { NoteMarks } from './note-line-micromark.ts';
-import { makePosition, sliceTextWithProvenance } from './promoter-position.ts';
+import { decodeEntityRefs } from './entity-ref-guard.ts';
+import { endsInNote, type NoteMarks } from './note-line-micromark.ts';
+import { sliceTextWithProvenance } from './promoter-position.ts';
 
-type FlowChildren = MdxJsxFlowElement['children'];
-
-const SINGLE_LINE_DETAILS_HEAD_RE = /^<details(\s[^>]*)?>\s*<summary>/;
+const OPENER_RE = /^<details(\s[^>]*)?>\s*(?:<summary>([\s\S]*?)<\/summary>\s*)?/;
+const SUMMARY_OPENS_RE = /^<details(?:\s[^>]*)?>\s*<summary>/;
+const SUMMARY_RE = /^<summary>([\s\S]*?)<\/summary>\s*/;
 const SUMMARY_CLOSE = '</summary>';
 const DETAILS_CLOSE = '</details>';
-const BLANK_RE = /^\s*$/;
+const NOTE_MARK_RE = /%%|<!--/;
+const READ_AS_WRITTEN_IN_TITLE: ReadonlySet<string> = new Set([
+  'inlineCode',
+  'emphasis',
+  'strong',
+  'delete',
+]);
 
-const OPENER_RE = /^<details(\s[^>]*)?>(?:\s*<summary>([\s\S]*?)<\/summary>)?/;
-
-const CLOSER_RE = /^\s*<\/details>\s*$/;
-const CLOSING_LINE_RE = /(?:\r\n|[\r\n])[ \t]*<\/details>[ \t]*$/;
+interface Opener {
+  readonly start: Point;
+  readonly attributes: MdxJsxAttribute[];
+  readonly hasSummary: boolean;
+  readonly ownBlocks: number;
+  readonly textBehind: Paragraph | null;
+}
 
 function parseDetailsAttrs(rawAttrs: string | undefined): {
   defaultOpen: boolean;
@@ -62,120 +72,163 @@ function buildAccordionAttrs(opts: {
   return attrs;
 }
 
-function isTextOnlyParagraph(node: Nodes): node is Paragraph {
-  if (node.type !== 'paragraph') return false;
-  const children = (node as Paragraph).children;
-  return children.length === 1 && children[0].type === 'text';
+function writtenAs(node: Nodes, source: string): string {
+  return source.slice(node.position?.start.offset, node.position?.end.offset);
 }
 
-function textValue(paragraph: Paragraph): string {
-  return (paragraph.children[0] as Text).value ?? '';
+function readsAsWritten(node: Nodes, source: string): boolean {
+  if (node.type === 'text') return true;
+  if (!READ_AS_WRITTEN_IN_TITLE.has(node.type) || writtenAs(node, source).includes('<')) {
+    return false;
+  }
+  return !('children' in node) || node.children.every((child) => readsAsWritten(child, source));
 }
 
-function matchSingleLineDetails(
-  value: string,
-): { rawAttrs: string | undefined; summary: string; body: string } | null {
-  const head = SINGLE_LINE_DETAILS_HEAD_RE.exec(value);
-  if (!head) return null;
-  const summaryEnd = value.indexOf(SUMMARY_CLOSE, head[0].length);
-  const bodyStart = summaryEnd + SUMMARY_CLOSE.length;
-  const bodyEnd = value.lastIndexOf(DETAILS_CLOSE);
-  if (summaryEnd === -1 || bodyEnd < bodyStart) return null;
-  if (!BLANK_RE.test(value.slice(bodyEnd + DETAILS_CLOSE.length))) return null;
+function titleText(children: readonly Nodes[], source: string): string | null {
+  if (!children.every((child) => readsAsWritten(child, source))) return null;
+  return children
+    .map((child) => (child.type === 'text' ? child.value : writtenAs(child, source)))
+    .join('');
+}
+
+const readTitle = (written = ''): string | null => decodeEntityRefs(written).trim() || null;
+
+function readOpener(node: Nodes, source: string): Opener | null {
+  if (node.type !== 'paragraph' || !node.position) return null;
+  const [first] = node.children;
+  if (first?.type !== 'text' || !first.value.startsWith('<details')) return null;
+  if (!writtenAs(first, source).startsWith('<details')) return null;
+
+  const opensAlone = node.children.length === 1 && /<summary>\s*$/.test(first.value);
+  const at =
+    SUMMARY_OPENS_RE.test(first.value) && !opensAlone
+      ? node.children.findIndex(
+          (child) => child.type === 'text' && child.value.includes(SUMMARY_CLOSE),
+        )
+      : 0;
+  const last = node.children[at];
+  if (last?.type !== 'text') return null;
+  const before = titleText(node.children.slice(0, at), source);
+  if (before === null) return null;
+  const match = OPENER_RE.exec(before + last.value);
+  if (!match) return null;
+  const title = match[2] ?? '';
+  if (at > 0 && NOTE_MARK_RE.test(title)) return null;
+  if (endsInNote(title) && !endsInNote(writtenAs(node, source))) return null;
+
   return {
-    rawAttrs: head[1],
-    summary: value.slice(head[0].length, summaryEnd),
-    body: value.slice(bodyStart, bodyEnd),
+    start: node.position.start,
+    attributes: buildAccordionAttrs({
+      ...parseDetailsAttrs(match[1]),
+      title: readTitle(match[2]),
+    }),
+    hasSummary: match[2] !== undefined,
+    ownBlocks: 1,
+    textBehind: textBehindOpener(node, at, match[0].length - before.length, source),
   };
 }
 
-function promoteSingleLineParagraph(paragraph: Paragraph): MdxJsxFlowElement | null {
-  if (!isTextOnlyParagraph(paragraph)) return null;
-  const m = matchSingleLineDetails(textValue(paragraph));
-  if (!m) return null;
+function withTitleBelow(
+  opener: Opener | null,
+  below: Nodes | undefined,
+  source: string,
+): Opener | null {
+  if (!opener || opener.hasSummary || opener.textBehind || below?.type !== 'paragraph') {
+    return opener;
+  }
+  if (!writtenAs(below, source).startsWith('<summary>')) return opener;
+  const at = below.children.findIndex(
+    (child) => child.type === 'text' && child.value.includes(SUMMARY_CLOSE),
+  );
+  const last = below.children[at];
+  if (last?.type !== 'text') return opener;
+  const before = titleText(below.children.slice(0, at), source);
+  if (before === null) return opener;
+  const match = SUMMARY_RE.exec(before + last.value);
+  if (!match || endsInNote(match[1])) return opener;
+  if (at > 0 && NOTE_MARK_RE.test(match[1])) return opener;
+  const title = readTitle(match[1]);
+  const attributes = [...opener.attributes];
+  if (title !== null) attributes.unshift({ type: 'mdxJsxAttribute', name: 'title', value: title });
+  const textBehind = textBehindOpener(below, at, match[0].length - before.length, source);
+  return { ...opener, attributes, hasSummary: true, ownBlocks: 2, textBehind };
+}
 
-  const { defaultOpen, name, id } = parseDetailsAttrs(m.rawAttrs);
-  const title = m.summary.trim() || null;
-  const bodyText = m.body.trim();
+function textBehindOpener(
+  opener: Paragraph,
+  at: number,
+  from: number,
+  source: string,
+): Paragraph | null {
+  const text = opener.children[at] as Text;
+  const children = opener.children.slice(at + 1);
+  if (from < text.value.length) {
+    children.unshift(sliceTextWithProvenance(source, text, from, text.value.length));
+  } else if (children[0]?.type === 'break') children.shift();
+  const start = children[0]?.position?.start;
+  if (!start || !opener.position) return null;
+  return { ...opener, children, position: { start, end: opener.position.end } };
+}
 
-  const children: FlowChildren = bodyText
-    ? ([
-        { type: 'paragraph', children: [{ type: 'text', value: bodyText }] } satisfies Paragraph,
-      ] as FlowChildren)
-    : [];
+function endsInCloser(text: Text, source: string): boolean {
+  const written = writtenAs(text, source).trimEnd();
+  return (
+    text.value.trimEnd().endsWith(DETAILS_CLOSE) &&
+    written.endsWith(DETAILS_CLOSE) &&
+    !written.endsWith(`\\${DETAILS_CLOSE}`)
+  );
+}
 
+function isCloser(node: Nodes, source: string): boolean {
+  if (node.type !== 'paragraph' || node.children.length !== 1) return false;
+  const [text] = node.children;
+  return text.type === 'text' && text.value.trim() === DETAILS_CLOSE && endsInCloser(text, source);
+}
+
+function bodyOfOneParagraph(opener: Opener, source: string): RootContent[] | null {
+  const { hasSummary, textBehind } = opener;
+  const last = textBehind?.children.at(-1);
+  if (!hasSummary || !textBehind || last?.type !== 'text' || !endsInCloser(last, source)) {
+    return null;
+  }
+  const children = textBehind.children.slice(0, -1);
+  const length = last.value.slice(0, last.value.lastIndexOf(DETAILS_CLOSE)).trimEnd().length;
+  if (length > 0) children.push(sliceTextWithProvenance(source, last, 0, length));
+  const start = children[0]?.position?.start;
+  const end = children.at(-1)?.position?.end;
+  return start && end ? [{ ...textBehind, children, position: { start, end } }] : [];
+}
+
+function takeCloserAtEnd(container: Nodes, source: string): Point | undefined {
+  if (
+    container.type !== 'list' &&
+    container.type !== 'listItem' &&
+    container.type !== 'blockquote'
+  ) {
+    return undefined;
+  }
+  const last = container.children.at(-1);
+  if (last === undefined) return undefined;
+  let end: Point | undefined;
+  if (container.children.length > 1 && isCloser(last, source)) {
+    container.children.pop();
+    end = last.position?.end;
+  } else end = takeCloserAtEnd(last, source);
+  const newEnd = container.children.at(-1)?.position?.end;
+  if (end && newEnd && container.position) {
+    container.position = { ...container.position, end: newEnd };
+  }
+  return end;
+}
+
+function sectionOf(opener: Opener, body: RootContent[], end: Point | undefined): MdxJsxFlowElement {
   return {
     type: 'mdxJsxFlowElement',
     name: 'HtmlDetailsAccordion',
-    attributes: buildAccordionAttrs({ title, defaultOpen, name, id }),
-    children,
-    position: paragraph.position,
+    attributes: opener.attributes,
+    children: body as MdxJsxFlowElement['children'],
+    ...(end && { position: { start: opener.start, end } }),
   };
-}
-
-interface OpenerMatch {
-  closerIdx: number;
-  finalParagraph: Paragraph | null;
-  title: string | null;
-  defaultOpen: boolean;
-  name: string | null;
-  id: string | null;
-}
-
-function bodyBeforeClosingLine(paragraph: Paragraph, source: string): Paragraph | null {
-  const last = paragraph.children.at(-1);
-  if (last?.type !== 'text') return null;
-  const boundary = CLOSING_LINE_RE.exec(last.value);
-  const start = last.position?.start.offset;
-  const end = last.position?.end.offset;
-  if (!boundary || start === undefined || end === undefined || !paragraph.position) return null;
-  const authored = CLOSING_LINE_RE.exec(source.slice(start, end));
-  if (!authored) return null;
-
-  const bodyEnd = makePosition(source, start, start + authored.index);
-  const children = paragraph.children.slice(0, -1);
-  if (boundary.index > 0) {
-    const prefix = sliceTextWithProvenance(source, last, 0, boundary.index);
-    prefix.position = bodyEnd;
-    children.push(prefix);
-  }
-  return {
-    ...paragraph,
-    children,
-    position: { start: paragraph.position.start, end: bodyEnd.end },
-  };
-}
-
-function readOpener(
-  node: Nodes,
-  source: string,
-): { match: RegExpMatchArray; compactEligible: boolean } | null {
-  if (!isTextOnlyParagraph(node)) return null;
-  const text = textValue(node);
-  if (!text.startsWith('<details')) return null;
-  if (text.includes('</details>')) return null;
-
-  const match = text.match(OPENER_RE);
-  if (!match) return null;
-
-  const raw = source.slice(node.position?.start.offset, node.position?.end.offset);
-  const compactEligible = match[0] === text.trimEnd() && OPENER_RE.exec(raw)?.[0] === raw.trimEnd();
-  return { match, compactEligible };
-}
-
-interface PendingOpener {
-  idx: number;
-  match: RegExpMatchArray;
-}
-
-function openerMatch(
-  opener: PendingOpener,
-  closerIdx: number,
-  finalParagraph: Paragraph | null,
-): OpenerMatch {
-  const { defaultOpen, name, id } = parseDetailsAttrs(opener.match[1]);
-  const title = opener.match[2]?.trim() || null;
-  return { closerIdx, finalParagraph, title, defaultOpen, name, id };
 }
 
 function offsetOfTag({ position }: Nodes, source: string): number | undefined {
@@ -185,118 +238,62 @@ function offsetOfTag({ position }: Nodes, source: string): number | undefined {
   return endsWithCloser && end !== undefined ? end - 1 : start;
 }
 
-interface PendingOpeners {
-  readonly compact: PendingOpener[];
-  readonly plain: PendingOpener[];
-}
+type NoteFinder = NoteMarks['noteAt'] | undefined;
 
-function findOpenerMatches(
-  children: Nodes[],
-  startIdx: number,
+function promoteIn(
+  blocks: readonly RootContent[],
   source: string,
-  noteAt: NoteMarks['noteAt'] | undefined,
-): Map<number, OpenerMatch> {
-  const matches = new Map<number, OpenerMatch>();
-  const outsideNotes: PendingOpeners = { compact: [], plain: [] };
+  noteAt: NoteFinder,
+): RootContent[] {
+  const read: RootContent[] = [];
+  const outsideNotes: { readonly at: number; readonly opener: Opener }[] = [];
   let openers = outsideNotes;
   let note: ReturnType<NoteMarks['noteAt']>;
-  for (let j = startIdx; j < children.length; j++) {
-    const candidate = children[j];
-    const noteHere = noteAt?.(offsetOfTag(candidate, source));
-    if (noteHere !== note) openers = noteHere ? { compact: [], plain: [] } : outsideNotes;
+  const close = (end: Point | undefined) => {
+    const innermost = openers.pop();
+    if (!innermost) return;
+    const { at, opener } = innermost;
+    const body = read.splice(at).slice(opener.ownBlocks);
+    if (opener.textBehind) body.unshift(opener.textBehind);
+    read.push(sectionOf(opener, body, end));
+  };
+
+  for (const [index, block] of blocks.entries()) {
+    const noteHere = noteAt?.(offsetOfTag(block, source));
+    if (noteHere !== note) openers = noteHere ? [] : outsideNotes;
     note = noteHere;
-    const innermost = openers.compact.at(-1);
-    const finalParagraph =
-      innermost && candidate.type === 'paragraph' ? bodyBeforeClosingLine(candidate, source) : null;
-    if (innermost && finalParagraph) {
-      openers.compact.pop();
-      matches.set(innermost.idx, openerMatch(innermost, j, finalParagraph));
-    }
-    if (isTextOnlyParagraph(candidate) && textValue(candidate).includes('</details>')) {
-      const stopped = [
-        ...(finalParagraph ? [] : openers.compact.splice(0)),
-        ...openers.plain.splice(0),
-      ];
-      if (CLOSER_RE.test(textValue(candidate))) {
-        for (const opener of stopped) matches.set(opener.idx, openerMatch(opener, j, null));
-      }
+    const opener = withTitleBelow(readOpener(block, source), blocks[index + 1], source);
+    const body = opener?.ownBlocks === 1 && bodyOfOneParagraph(opener, source);
+    if (opener && body) {
+      read.push(sectionOf(opener, body, block.position?.end));
       continue;
     }
-    const opener = readOpener(candidate, source);
-    if (opener?.compactEligible) openers.compact.push({ idx: j, match: opener.match });
-    else if (opener) openers.plain.push({ idx: j, match: opener.match });
+    if (opener) openers.push({ at: read.length, opener });
+    if (openers.length > 0 && isCloser(block, source)) {
+      close(block.position?.end);
+      continue;
+    }
+    read.push(block);
+    const ends: Point[] = [];
+    while (ends.length < openers.length) {
+      const end = takeCloserAtEnd(block, source);
+      if (!end) break;
+      ends.push(end);
+    }
+    for (const end of ends.reverse()) close(end);
   }
-  return matches;
+  return read;
 }
 
-function promoteInParent(
-  parent: Parent,
-  source: string,
-  noteAt: NoteMarks['noteAt'] | undefined,
-): void {
-  const children = parent.children as Nodes[];
-  let openerMatches: Map<number, OpenerMatch> | undefined;
-  let removedSinceMatching = 0;
-  let i = 0;
-  while (i < children.length) {
-    const child = children[i];
-
-    if (isTextOnlyParagraph(child)) {
-      const single = promoteSingleLineParagraph(child);
-      if (single) {
-        (children as unknown[])[i] = single;
-        i++;
-        continue;
-      }
-
-      if (!openerMatches && readOpener(child, source)) {
-        openerMatches = findOpenerMatches(children, i, source, noteAt);
-      }
-      const match = openerMatches?.get(i + removedSinceMatching);
-      if (match) {
-        const closerIdx = match.closerIdx - removedSinceMatching;
-        const opener = child;
-        const closer = children[closerIdx];
-        const bodyStart = i + 1;
-        const bodyEnd = closerIdx;
-        const body = children.slice(bodyStart, bodyEnd) as FlowChildren;
-        if (match.finalParagraph) body.push(match.finalParagraph);
-
-        const openerPos = opener.position;
-        const closerPos = closer.position;
-        const replacement: MdxJsxFlowElement = {
-          type: 'mdxJsxFlowElement',
-          name: 'HtmlDetailsAccordion',
-          attributes: buildAccordionAttrs(match),
-          children: body,
-          position:
-            openerPos && closerPos
-              ? {
-                  start: openerPos.start,
-                  end: closerPos.end,
-                }
-              : undefined,
-        };
-
-        const removeCount = closerIdx - i + 1;
-        (children as unknown[]).splice(i, removeCount, replacement);
-        removedSinceMatching += removeCount - 1;
-        i++;
-        continue;
-      }
-    }
-
-    i++;
-  }
+function promoteSections(node: Nodes, source: string, noteAt: NoteFinder): void {
+  if (node.type === 'paragraph' || !('children' in node)) return;
+  for (const child of node.children) promoteSections(child, source, noteAt);
+  node.children = promoteIn(node.children as RootContent[], source, noteAt) as typeof node.children;
 }
 
 export function detailsAccordionPromoterPlugin() {
   return (tree: Root, file: VFile) => {
     const source = file.toString();
-    visitMdastNodes(tree, (node) => {
-      if ('children' in node && Array.isArray((node as Parent).children)) {
-        promoteInParent(node as Parent, source, file.data.noteMarks?.noteAt);
-      }
-    });
+    if (source.includes('<details')) promoteSections(tree, source, file.data.noteMarks?.noteAt);
   };
 }

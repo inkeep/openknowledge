@@ -9,6 +9,7 @@ import {
 } from '../markdown/fence-regions.ts';
 import { setHtmlAttribute } from '../markdown/html-attribute.ts';
 import { maskMarkdownCode } from '../markdown/non-rendering-contexts.ts';
+import { parseMarkdownToMdast } from '../markdown/pipeline.ts';
 import { authoredImageUrl, readWikiImageLabel } from '../markdown/resolve-image-url.ts';
 import type { CompatMeta, JsxComponentMeta, PropDef, PropDefString } from './types.ts';
 
@@ -31,6 +32,30 @@ function escapeHtmlAttr(value: string): string {
 
 function escapeHtmlText(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+const AUTHORED_SUMMARY_RE =
+  /^\s*<details[^>]*>\s*<summary>([\s\S]*?)<\/summary>([ \t]*(?:(?:\r\n?|\n)[ \t]*)?<br[ \t]*\/?>)?/;
+
+function summaryLine(title: string, sourceRaw: string): string {
+  const match = AUTHORED_SUMMARY_RE.exec(sourceRaw);
+  if (match) {
+    const [section] = parseMarkdownToMdast(
+      `<details><summary>${match[1]}</summary>\n\n</details>`,
+    ).children;
+    if (
+      section?.type === 'mdxJsxFlowElement' &&
+      section.name === 'HtmlDetailsAccordion' &&
+      section.children.length === 0
+    ) {
+      const original = section.attributes.find(
+        (attr) => attr.type === 'mdxJsxAttribute' && attr.name === 'title',
+      );
+      if ((original?.value ?? '') === title)
+        return `<summary>${match[1]}</summary>${match[2] ?? ''}`;
+    }
+  }
+  return title ? `<summary>${escapeHtmlText(title)}</summary>${match?.[2] ?? ''}` : '';
 }
 
 function infoFence(lang: 'mermaid' | 'math', meta: unknown, value: string): Code {
@@ -334,8 +359,7 @@ export function markdownCompatComponents(canonicalProps: CanonicalProps): Compat
         const open = p?.defaultOpen ? ' open' : '';
         const nameAttr = p?.name ? ` name="${escapeHtmlAttr(p.name)}"` : '';
         const idAttr = p?.id ? ` id="${escapeHtmlAttr(p.id)}"` : '';
-        const trimmedTitle = p?.title?.trim();
-        const summary = trimmedTitle ? `<summary>${escapeHtmlText(trimmedTitle)}</summary>` : '';
+        const summary = summaryLine(p?.title?.trim() ?? '', String(node.attrs.sourceRaw ?? ''));
         return {
           type: 'mdxJsxFlowElement' as const,
           name: 'HtmlDetailsAccordion',

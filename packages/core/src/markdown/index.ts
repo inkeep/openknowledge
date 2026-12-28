@@ -466,6 +466,18 @@ function withInlineCodeData(
   return { ...node, data: dataEntry } as unknown as MdastNodes;
 }
 
+function wordsInside(nodes: readonly MdastNodes[]): string {
+  return nodes
+    .map((node) => {
+      if (node.type === 'comment') return '';
+      if (node.type === 'mdxTextExpression') return `{${node.value}}`;
+      if (node.type === 'tag') return `#${node.value}`;
+      if ('value' in node) return node.value;
+      return 'children' in node ? wordsInside(node.children) : '';
+    })
+    .join('');
+}
+
 export function wrapAsInlineCode(
   children: MdastNodes[],
   data?: InlineCodeFidelityData,
@@ -975,9 +987,7 @@ function buildMdastToPmHandlers(
       if (inlineDescriptor && n.jsxInline) {
         const structuredAttrs = destructureAttrs(node.attributes, inlineDescriptor.props);
         const raw = rawFromData(node.data) ?? '';
-        const bodyText = (node.children ?? [])
-          .map((c) => (c && typeof c === 'object' && 'value' in c ? String(c.value ?? '') : ''))
-          .join('');
+        const bodyText = wordsInside(node.children);
         if (bodyText) {
           structuredAttrs.children = bodyText;
         }

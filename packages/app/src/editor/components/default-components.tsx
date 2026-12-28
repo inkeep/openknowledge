@@ -365,9 +365,9 @@ export const defaultComponents = {
    * A section that readers can expand. It has a title, and an optional icon and description.
    *
    * The Markdown fallback is a plain `<details>` element, which GitHub also renders. Its title is
-   * a `<summary>` on the line right after `<details>`, with no blank line between them. The
-   * fallback has no icon or description. `<details open>` starts expanded, and
-   * `<details name="faq">` groups sections as `name` does.
+   * a `<summary>` after `<details>`. You can leave a blank line between them. Write the title in
+   * plain text, without links or pictures. The fallback has no icon or description. `<details open>`
+   * starts expanded, and `<details name="faq">` groups sections as `name` does.
    *
    * @example
    * ```mdx

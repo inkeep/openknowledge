@@ -2,6 +2,7 @@ import type { Code, Construct, Extension, State } from 'micromark-util-types';
 import type { Processor } from 'unified';
 import { restoreFromMdxString } from './autolink-void-html-guard.ts';
 import { BACKSLASH_ESCAPE_PUA_MARK } from './backslash-escape-guard.ts';
+import { detailsLineSyntax } from './details-line-micromark.ts';
 import {
   CONTAINER_PREFIX_RE,
   findCode,
@@ -18,8 +19,9 @@ const LEFT_SQUARE_BRACKET = 91;
 const PERCENT = 37;
 const DASH = 45;
 const BACKSLASH = 92;
+const OPENING_ANGLE = 60;
 const GUARDED_OPENING_ANGLE = 0xe000;
-const MARK_STARTS = [PERCENT, DASH, BACKSLASH, GUARDED_OPENING_ANGLE];
+const MARK_STARTS = [PERCENT, DASH, BACKSLASH, OPENING_ANGLE, GUARDED_OPENING_ANGLE];
 
 const LINE = /([^\r\n]*)(?:\r\n?|\n)?/y;
 const HTML_MARK_OR_BLANK_LINE = /<!--|-->|\n[ \t\r]*\n|\r[ \t]*\r/g;
@@ -37,6 +39,7 @@ const WIKI_LINK = /\[\[[^[\]\r\n]+\]\]/g;
 const LINK_ADDRESS_START = /\]\(/g;
 const REST_IS_BLANK = /[ \t]*(?:[\r\n]|$)/y;
 const NEXT_WORDS = /^([ \t]*)[^ \t\r\n]/gm;
+const DEFINITION_START = /^ {0,3}\[[^\]\r\n]+\]:/;
 
 export type PairOf<T> = readonly [open: T, close: T];
 
@@ -104,22 +107,33 @@ export function notesAmong<T>(
   };
 }
 
-function htmlNotesIn(source: string, isInCode: (at: number) => boolean): SortedRegions {
+interface HtmlNotes {
+  readonly notes: SortedRegions;
+  readonly overBlankLines: readonly NoteRange[];
+}
+
+function htmlNotesIn(source: string, isInCode: (at: number) => boolean): HtmlNotes {
   const notes: [number, number][] = [];
+  const overBlankLines: NoteRange[] = [];
   let start: number | undefined;
   let startOfLine: number | undefined;
+  let startInWords: number | undefined;
   for (const { 0: found, index } of source.matchAll(HTML_MARK_OR_BLANK_LINE)) {
-    if (found.trim() === '') start = startOfLine;
-    else if (isInCode(index)) continue;
+    if (found.trim() === '') {
+      if (startOfLine === undefined) startInWords ??= start;
+      start = startOfLine;
+    } else if (isInCode(index)) continue;
     else if (found === '<!--') {
       start ??= index;
       if (LINE_START.test(source.slice(Math.max(0, index - 4), index))) startOfLine ??= index;
     } else {
-      if (start !== undefined) notes.push([start, index + found.length]);
-      start = startOfLine = undefined;
+      const end = index + found.length;
+      if (start !== undefined) notes.push([start, end]);
+      if (startInWords !== undefined) overBlankLines.push([startInWords, end]);
+      start = startOfLine = startInWords = undefined;
     }
   }
-  return notes as SortedRegions;
+  return { notes: notes as SortedRegions, overBlankLines };
 }
 
 function linkAddressesIn(source: string): SortedRegions {
@@ -187,6 +201,15 @@ function opensBelow(paragraph: readonly MarkInWords[]): MarkInWords | undefined 
   const last = paragraph.at(-1);
   const isLeft = last?.kind === 'title' && last.opens && paragraph.length % 2 === 1;
   return isLeft && notesInParagraph(paragraph.slice(0, -1)) ? last : undefined;
+}
+
+function stretchesBetweenMarks(paragraph: readonly MarkInWords[]): NoteRange[] {
+  const found = notesInParagraph(paragraph);
+  if (found) return found.notes.map(([open, close]) => [open.at, close.at + 2]);
+  const marks = paragraph.filter(({ isSign }) => !isSign);
+  const isEven = marks.length % 2 === 0;
+  const pairs = isEven ? pairsInOrder(marks) : [[paragraph[0], paragraph[paragraph.length - 1]]];
+  return pairs.map(([open, close]) => [open.at, close.at + 2]);
 }
 
 function unpairedIn(paragraph: readonly MarkInWords[], isInNote: boolean): MarkInWords[] {
@@ -403,6 +426,11 @@ function notesOnOwnLines(marks: readonly PercentMark[]): NoteRange[] {
   return notes;
 }
 
+export function endsInNote(text: string): boolean {
+  const isInHtmlNote = text.lastIndexOf('<!--') > text.lastIndexOf('-->');
+  return isInHtmlNote || Array.from(text.matchAll(PERCENT_MARK)).length % 2 === 1;
+}
+
 export interface NoteMarks {
   readonly noteLines: ReadonlySet<number>;
   readonly openingLines: ReadonlySet<number>;
@@ -411,6 +439,7 @@ export interface NoteMarks {
   readonly notesInOrder: readonly { readonly start: number; readonly end: number }[];
   readonly amounts: readonly { readonly start: number; readonly end: number }[];
   readonly noteAt: (offset: number | undefined) => NoteRange | undefined;
+  readonly noteInWordsAt: (offset: number | undefined) => NoteRange | undefined;
 }
 
 type NoteRange = readonly [start: number, end: number];
@@ -443,6 +472,7 @@ export function noteMarksOf(document: string): NoteMarks {
       notesInOrder: [],
       amounts: [],
       noteAt: noteFinder([]),
+      noteInWordsAt: noteFinder([]),
     };
   const source = restoreFromMdxString(document);
   const regionsOf = (pattern: RegExp) =>
@@ -459,7 +489,7 @@ export function noteMarksOf(document: string): NoteMarks {
   const isInCode = (at: number) =>
     source[at - 1] === BACKSLASH_ESCAPE_PUA_MARK ||
     code.some((regions) => isInsideFence(at, regions));
-  const htmlNotes = htmlNotesIn(source, isInCode);
+  const { notes: htmlNotes, overBlankLines } = htmlNotesIn(source, isInCode);
   const htmlEnds = new Map(htmlNotes);
 
   const marks: PercentMark[] = [];
@@ -476,6 +506,8 @@ export function noteMarksOf(document: string): NoteMarks {
     }
     marks.push(mark);
   };
+  const notesRightAbove: number[] = [];
+  const blockHtmlNotes = new Set<number>();
   let blockNoteEnd = 0;
   let startsBlock = true;
   let paragraph: MarkInWords[] = [];
@@ -485,10 +517,12 @@ export function noteMarksOf(document: string): NoteMarks {
   const amounts: { start: number; end: number }[] = [];
   const notesInWords: NoteRange[] = [];
   const endsOfNotesInWords: number[] = [];
+  const notesInSentences: NoteRange[] = [];
   const endParagraph = () => {
     const found = notesInParagraph(paragraph);
     if (found && !isInNote && opensBelow(paragraph))
       for (const [open, close] of found.notes) notesInWords.push([open.at, close.at + 2]);
+    notesInSentences.push(...stretchesBetweenMarks(paragraph));
     const unpaired = unpairedIn(paragraph, isInNote);
     const endedByAmounts = new Set(
       found?.notes.flatMap(([open, close]) => (close.isSign ? [open] : [])),
@@ -531,8 +565,15 @@ export function noteMarksOf(document: string): NoteMarks {
     ) {
       endParagraph();
     }
+    const htmlEnd = htmlEnds.get(margin);
+    if (DEFINITION_START.test(text)) for (const note of notesRightAbove) noteLines.add(note);
+    if (htmlEnd === at + text.trimEnd().length) notesRightAbove.push(line);
+    else notesRightAbove.length = 0;
     const firstMark = at + text.indexOf('%%');
     if (content === '%%' && !isInsideFence(firstMark, formulas)) {
+      const asEnd = { line, at: firstMark, block, isSign: false, opens: false, closes: true };
+      const end: MarkInWords = { ...asEnd, kind: 'end', endsLine: true };
+      notesInSentences.push(...stretchesBetweenMarks([...paragraph, end]));
       const endsNoteInWords =
         !isInNote &&
         unpairedIn(paragraph, isInNote).some(
@@ -559,10 +600,10 @@ export function noteMarksOf(document: string): NoteMarks {
         });
       }
     } else {
-      const htmlEnd = htmlEnds.get(margin);
       const startsAlone = ONLY_HTML_START.test(text);
       if (htmlEnd !== undefined && (startsAlone || startsBlock) && endsAlone(source, at, htmlEnd)) {
         blockNoteEnd = htmlEnd;
+        blockHtmlNotes.add(margin);
         if (startsAlone) {
           noteLines.add(line);
           openingLines.add(line);
@@ -623,8 +664,14 @@ export function noteMarksOf(document: string): NoteMarks {
   ];
   const noteAt = noteFinder([
     ...htmlNotes,
+    ...overBlankLines,
     ...notesOnOwnLines(marks.filter(({ line }) => !pairedWithWords.has(line))),
     ...besideWords,
+  ]);
+  const noteInWordsAt = noteFinder([
+    ...notesInSentences,
+    ...overBlankLines,
+    ...htmlNotes.filter(([start]) => !blockHtmlNotes.has(start)),
   ]);
   const asRange = ([start, end]: NoteRange) => ({ start, end });
   return {
@@ -635,6 +682,7 @@ export function noteMarksOf(document: string): NoteMarks {
     notesInOrder: notesInOrder(marks, source).map(asRange),
     amounts,
     noteAt,
+    noteInWordsAt,
   };
 }
 
@@ -686,7 +734,11 @@ export function remarkNoteLine(this: Processor): void {
     const { micromarkExtensions = [] } = data;
     const noteMarks = noteMarksOf(document);
     file.data.noteMarks = noteMarks;
-    data.micromarkExtensions = [...micromarkExtensions, noteLineSyntax(noteMarks)];
+    data.micromarkExtensions = [
+      ...micromarkExtensions,
+      noteLineSyntax(noteMarks),
+      detailsLineSyntax(noteMarks),
+    ];
     try {
       return parser(document, file);
     } finally {

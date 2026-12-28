@@ -331,6 +331,16 @@ function showActiveFindMatch(
   return match && action !== 'replaceAll' ? 'seen' : 'unseen';
 }
 
+function depthInSourceBox(editor: Editor): number | undefined {
+  const { matches, activeIndex } = getFindReplaceState(editor.state);
+  const match = matches[activeIndex];
+  if (match?.target !== 'text') return undefined;
+  const { parent, parentOffset } = editor.state.doc.resolve(match.from);
+  if (parent.type.name !== 'rawMdxFallback') return undefined;
+  const linesDown = parent.textBetween(0, parentOffset).split('\n').length - 0.5;
+  return linesDown / parent.textContent.split('\n').length;
+}
+
 function scrollActiveFindMatchIntoView(editor: Editor | null): void {
   if (!editor || editor.isDestroyed || typeof window === 'undefined') return;
 
@@ -344,7 +354,12 @@ function scrollActiveFindMatchIntoView(editor: Editor | null): void {
       '.ok-find-match-active:not([data-search-hit]), .ok-find-atom-match-active, .ok-find-prop-match-active [data-find-prop]',
     );
     if (activeMatch instanceof HTMLElement) {
+      const depth = depthInSourceBox(editor);
+      const { height } = activeMatch.getBoundingClientRect();
+      if (depth !== undefined)
+        activeMatch.style.scrollMarginBlock = `${-depth * height}px ${(depth - 1) * height}px`;
       activeMatch.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' });
+      activeMatch.style.removeProperty('scroll-margin-block');
     }
   });
 }
