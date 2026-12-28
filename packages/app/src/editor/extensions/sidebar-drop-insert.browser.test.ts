@@ -15,6 +15,7 @@ import { sharedExtensions } from './shared';
 import { SidebarDropInsert } from './sidebar-drop-insert';
 
 const disposers: (() => void)[] = [];
+const HEIGHTS = { middle: 0.5, 'upper half': 0.2, 'lower half': 0.8 };
 
 afterEach(() => {
   for (const dispose of disposers.splice(0).reverse()) dispose();
@@ -46,17 +47,36 @@ function pageMarkdown(editor: Editor): string {
   return getSharedMarkdownManager().serialize(editor.getJSON()).trimEnd();
 }
 
-function dropOnText(editor: Editor, before: string, transfer: DataTransfer) {
-  let pos: number | undefined;
+function dropOnText(
+  editor: Editor,
+  before: string,
+  transfer: DataTransfer,
+  height?: keyof typeof HEIGHTS,
+) {
+  return dragOnText(editor, 'drop', before, transfer, height);
+}
+
+function dragOnText(
+  editor: Editor,
+  type: 'dragover' | 'drop',
+  before: string,
+  transfer: DataTransfer,
+  height: keyof typeof HEIGHTS = 'middle',
+) {
+  let pos: number | undefined =
+    before === '' && editor.state.doc.textContent === '' ? 1 : undefined;
   editor.state.doc.descendants((node, start) => {
     const at = node.isText ? (node.text?.indexOf(before) ?? -1) : -1;
     if (at >= 0) pos ??= start + at + before.length;
   });
   if (pos === undefined) throw new Error(`The page does not say ${before}`);
   const caret = editor.view.coordsAtPos(pos);
-  const point = { clientX: caret.left, clientY: (caret.top + caret.bottom) / 2 };
+  const point = {
+    clientX: caret.left,
+    clientY: caret.top + (caret.bottom - caret.top) * HEIGHTS[height],
+  };
   const under = document.elementFromPoint(point.clientX, point.clientY) ?? editor.view.dom;
-  const event = new DragEvent('drop', {
+  const event = new DragEvent(type, {
     ...point,
     bubbles: true,
     cancelable: true,
@@ -66,9 +86,9 @@ function dropOnText(editor: Editor, before: string, transfer: DataTransfer) {
   return event;
 }
 
-function dragged(payload: SidebarDragPayload): DataTransfer {
+function dragged(payload: SidebarDragPayload, marked?: SidebarDragPayload[]): DataTransfer {
   const transfer = new DataTransfer();
-  writeSidebarDragPayload(transfer, payload);
+  writeSidebarDragPayload(transfer, payload, marked);
   return transfer;
 }
 
@@ -147,6 +167,123 @@ test('a sidebar file named like a web address stays a link to that file', () => 
   const editor = mountPage('Bravo');
   dropOnText(editor, 'Bravo', dragged(file('scripts/deploy.sh')));
   expect(pageMarkdown(editor)).toBe('Bravo[deploy.sh](../scripts/deploy.sh)');
+});
+
+const folder: SidebarDragPayload = { v: 2, kind: 'folder', folderPath: 'plans' };
+
+test.each([
+  {
+    into: 'a paragraph',
+    page: 'Alpha Bravo\n\nCharlie',
+    after: 'Bravo',
+    saved: 'Alpha Bravo\n\n[[guides/setup]]\n\n<img src="/assets/diagram.png" />\n\n\nCharlie',
+  },
+  {
+    into: 'an empty page',
+    page: '',
+    after: '',
+    saved: '[[guides/setup]]\n\n<img src="/assets/diagram.png" />',
+  },
+  {
+    into: 'a point that has points of its own',
+    page: '1. Alpha\n   - Bravo\n2. Charlie',
+    after: 'Alpha',
+    saved:
+      '1. Alpha\n   - Bravo\n2. [[guides/setup]]\n3. <img src="/assets/diagram.png" />\n4. Charlie',
+  },
+  {
+    into: 'a to-do',
+    page: '- [x] Alpha',
+    after: 'Alpha',
+    second: file('guides/other.md'),
+    saved: '- [x] Alpha\n- [ ] [[guides/setup]]\n- [ ] [[guides/other]]',
+  },
+  {
+    into: 'a to-do above a plain point',
+    page: '- [x] Alpha\n- Bravo',
+    after: 'Alpha',
+    second: file('guides/other.md'),
+    saved: '- [x] Alpha\n- [ ] [[guides/setup]]\n- [ ] [[guides/other]]\n- Bravo',
+  },
+  {
+    into: 'a plain point above a to-do',
+    page: '- Alpha\n- [x] Bravo',
+    after: 'Alpha',
+    second: file('guides/other.md'),
+    saved: '- Alpha\n- [[guides/setup]]\n- [[guides/other]]\n- [x] Bravo',
+  },
+  {
+    into: 'the upper half of a to-do below a plain point',
+    page: '- Alpha\n- [x] Bravo',
+    after: 'Bravo',
+    height: 'upper half' as const,
+    second: file('guides/other.md'),
+    saved: '- Alpha\n- [ ] [[guides/setup]]\n- [ ] [[guides/other]]\n- [x] Bravo',
+  },
+  {
+    into: 'a table cell with a page and an image selected',
+    page: '| a | b |\n| --- | --- |\n| Alpha | d |',
+    after: 'Alp',
+    saved: '| a | b |\n| --- | --- |\n| Alpha<br />[[guides/setup]] | d |',
+  },
+  {
+    into: 'a table cell',
+    page: '| Alpha | b |\n| --- | --- |\n| c | d |',
+    after: 'Alpha',
+    second: file('guides/other.md'),
+    saved: '| Alpha<br />[[guides/setup]]<br />[[guides/other]] | b |\n| --- | --- |\n| c | d |',
+  },
+])(
+  'marked items dropped into $into take a line each, without the folder, in one undo step',
+  ({ page, after, height = 'lower half' as const, second = image, saved }) => {
+    const editor = mountPage(page);
+    const before = pageMarkdown(editor);
+    readUndoManager(editor)?.clear();
+    dropOnText(editor, after, dragged(folder, [setup, folder, second]), height);
+    expect(pageMarkdown(editor)).toBe(saved);
+    editor.commands.undo();
+    expect(pageMarkdown(editor)).toBe(before);
+  },
+);
+
+test.each([
+  [
+    'a picture last',
+    [setup, image],
+    '[[guides/setup]]\n\n<img src="/assets/diagram.png" />\n\nnext',
+  ],
+  ['a page last', [image, setup], '<img src="/assets/diagram.png" />\n\n[[guides/setup]]next'],
+] as const)(
+  'after marked items with %s, the next words stand behind them',
+  (_last, marked, dropped) => {
+    for (const [page, above] of [
+      ['Alpha\n\nBravo', 'Alpha\n\n'],
+      ['Bravo', ''],
+    ]) {
+      const editor = mountPage(page);
+      dropOnText(editor, 'Bra', dragged(setup, [...marked]), 'upper half');
+      editor.view.dispatch(editor.state.tr.insertText('next'));
+      expect(pageMarkdown(editor)).toBe(`${above}${dropped}\n\nBravo`);
+    }
+  },
+);
+
+test('marked items dragged over the upper half of a line show their line above it and land there', () => {
+  const editor = mountPage('Alpha\n\nBravo');
+  const transfer = dragged(setup, [setup, file('guides/other.md')]);
+
+  dragOnText(editor, 'dragover', 'Bra', transfer, 'upper half');
+  const [alpha, bravo] = [...editor.view.dom.querySelectorAll('p')].map((paragraph) =>
+    paragraph.getBoundingClientRect(),
+  );
+  const lines = [...document.querySelectorAll('.prosemirror-dropcursor-block')];
+  expect(lines).toHaveLength(1);
+  const { top, bottom } = lines[0].getBoundingClientRect();
+  expect((top + bottom) / 2).toBeGreaterThanOrEqual(alpha.bottom - 1);
+  expect((top + bottom) / 2).toBeLessThanOrEqual(bravo.top + 1);
+
+  dropOnText(editor, 'Bra', transfer, 'upper half');
+  expect(pageMarkdown(editor)).toBe('Alpha\n\n[[guides/setup]]\n\n[[guides/other]]\n\nBravo');
 });
 
 test('a drop is its own undo step between the typing before and after it', () => {

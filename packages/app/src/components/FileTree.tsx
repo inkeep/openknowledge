@@ -1654,6 +1654,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const uploadExternalDropRef = useRef<(roots: readonly DroppedRoot[], parentDir: string) => void>(
     () => {},
   );
+  const draggedTreePathsRef = useRef<(treePath: string) => readonly string[]>((path) => [path]);
   const isLocalOnlyFolderRef = useRef<(folderPath: string) => boolean>(() => false);
   const observeExpandedFolderPathsRef = useRef<(paths: readonly string[]) => void>(() => {});
   const sidebarSortRef = useRef(sidebarSort);
@@ -1696,20 +1697,25 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
       const treePath =
         item.dataset.itemType === 'folder' ? folderPathToTreeDirectoryPath(rawPath) : rawPath;
-      const payload = sidebarDragPayloadForTreePath(
-        treePath,
-        documentsRef.current,
-        documentIndexRef.current,
-        pageMetaRef.current,
-      );
+      const payloadOf = (path: string) => {
+        const entry = entryByTreePathRef.current.get(path);
+        return sidebarDragPayloadForTreePath(
+          path,
+          entry ? [entry] : documentsRef.current,
+          documentIndexRef.current,
+          pageMetaRef.current,
+        );
+      };
+      const payload = payloadOf(treePath);
       if (!payload) return;
+      const marked = draggedTreePathsRef.current(treePath).flatMap((path) => payloadOf(path) ?? []);
 
       if (sidebarDragClearTimerRef.current !== null) {
         clearTimeout(sidebarDragClearTimerRef.current);
         sidebarDragClearTimerRef.current = null;
       }
       sidebarDragInProgressRef.current = true;
-      if (event.dataTransfer) writeSidebarDragPayload(event.dataTransfer, payload);
+      if (event.dataTransfer) writeSidebarDragPayload(event.dataTransfer, payload, marked);
     }
 
     function finalizeSidebarDragStart(event: Event) {
@@ -4272,6 +4278,19 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     observeExpandedFolderPathsRef.current = observeExpandedFolderPaths;
     isLocalOnlyFolderRef.current = (folderPath) =>
       localOnlyPaths.has(folderPathToTreeDirectoryPath(folderPath));
+    draggedTreePathsRef.current = (treePath) => {
+      const selected = model.getSelectedPaths();
+      if (!selected.includes(treePath)) return [treePath];
+      return selected.toSorted((left, right) =>
+        compareFileTreeCandidates(
+          treePathSortCandidate(left),
+          treePathSortCandidate(right),
+          entriesByTreePath,
+          sidebarSort,
+          nestedParents,
+        ),
+      );
+    };
     uploadExternalDropRef.current = (roots, parentDir) => {
       void uploadExternalDrop(roots, parentDir);
     };

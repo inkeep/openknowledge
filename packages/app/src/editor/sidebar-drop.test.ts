@@ -1,17 +1,17 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test } from 'vitest';
 import {
-  parseThisWindowSidebarDragPayload,
+  droppedThisWindowSidebarDragPayloads,
   type SidebarDragPayload,
   type ThisWindowSidebarDragPayload,
   writeSidebarDragPayload,
 } from '@/lib/sidebar-drag';
-import { sidebarDropReference } from './sidebar-drop';
+import { sidebarDropReferences } from './sidebar-drop';
 
-describe('sidebarDropReference', () => {
+describe('sidebarDropReferences', () => {
   test('a Markdown page drag references the page by its doc name', () => {
     expect(
-      sidebarDropReference(
+      sidebarDropReferences(
         writtenInThisWindow({
           v: 2,
           kind: 'doc',
@@ -19,13 +19,13 @@ describe('sidebarDropReference', () => {
           size: null,
         }),
       ),
-    ).toEqual({ kind: 'page', documentPath: 'notes/Intro.md' });
+    ).toEqual([{ kind: 'page', documentPath: 'notes/Intro.md' }]);
   });
 
   test('a non-Markdown document drag references its file path', () => {
     for (const path of ['diagrams/flow.mmd', 'boards/plan.excalidraw', 'data/config.json']) {
       expect(
-        sidebarDropReference(
+        sidebarDropReferences(
           writtenInThisWindow({
             v: 2,
             kind: 'doc',
@@ -33,13 +33,13 @@ describe('sidebarDropReference', () => {
             size: 12,
           }),
         ),
-      ).toEqual({ kind: 'file', path });
+      ).toEqual([{ kind: 'file', path }]);
     }
   });
 
   test('an asset drag references its asset path', () => {
     expect(
-      sidebarDropReference(
+      sidebarDropReferences(
         writtenInThisWindow({
           v: 2,
           kind: 'asset',
@@ -47,13 +47,13 @@ describe('sidebarDropReference', () => {
           mediaKind: 'image',
         }),
       ),
-    ).toEqual({ kind: 'file', path: 'assets/photo.png' });
+    ).toEqual([{ kind: 'file', path: 'assets/photo.png' }]);
   });
 
   test('a folder drag has nothing to insert', () => {
     expect(
-      sidebarDropReference(writtenInThisWindow({ v: 2, kind: 'folder', folderPath: 'notes' })),
-    ).toBeNull();
+      sidebarDropReferences(writtenInThisWindow({ v: 2, kind: 'folder', folderPath: 'notes' })),
+    ).toEqual([]);
   });
 
   test('a page or file whose name has any line break has nothing to insert', () => {
@@ -80,12 +80,12 @@ describe('sidebarDropReference', () => {
       { v: 2, kind: 'asset', assetPath: 'assets/a\rb.pdf', mediaKind: 'pdf' },
     ];
     for (const payload of payloads) {
-      expect(sidebarDropReference(writtenInThisWindow(payload))).toBeNull();
+      expect(sidebarDropReferences(writtenInThisWindow(payload))).toEqual([]);
     }
   });
 });
 
-function writtenInThisWindow(payload: SidebarDragPayload): ThisWindowSidebarDragPayload {
+function writtenInThisWindow(payload: SidebarDragPayload): readonly ThisWindowSidebarDragPayload[] {
   const data = new Map<string, string>();
   const transfer = {
     get types() {
@@ -97,7 +97,8 @@ function writtenInThisWindow(payload: SidebarDragPayload): ThisWindowSidebarDrag
     getData: (type: string) => data.get(type) ?? '',
   };
   writeSidebarDragPayload(transfer, payload);
-  const written = parseThisWindowSidebarDragPayload(transfer);
-  if (!written) throw new Error('this window must read back the payload its sidebar wrote');
+  const written = droppedThisWindowSidebarDragPayloads(transfer);
+  if (written.length === 0)
+    throw new Error('this window must read back the payload its sidebar wrote');
   return written;
 }

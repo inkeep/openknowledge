@@ -2,17 +2,17 @@ import { slideImageReferences } from '@inkeep/openknowledge-core/slides-preview'
 import { resolveAssetBrainPath } from '@inkeep/openknowledge-core/utils/link-targets';
 import { describe, expect, test } from 'vitest';
 import { savedReferences } from './sidebar-drop-saved-references.test-helper';
-import { placeSidebarDropText, sidebarDropSourceText } from './sidebar-drop-source';
+import { placeSidebarDropTexts, sidebarDropSourceText } from './sidebar-drop-source';
 
 function dropInto(docText: string, pos: number, text: string) {
-  const placement = placeSidebarDropText(docText, pos, text);
+  const placement = placeSidebarDropTexts(docText, pos, [text]);
   const result =
     docText.slice(0, placement.from) + placement.insert + docText.slice(placement.from);
   const selected = result.slice(placement.selection.anchor, placement.selection.head);
   return { result, selected };
 }
 
-describe('placeSidebarDropText', () => {
+describe('placeSidebarDropTexts', () => {
   test('a drop on the blank line between two paragraphs becomes its own block', () => {
     const doc = 'Bravo\n\nCharlie\n';
     expect(dropInto(doc, doc.indexOf('\nCharlie'), '[[page]]')).toEqual({

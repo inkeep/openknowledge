@@ -46,11 +46,11 @@ function mountSource(markdown: string, documentPath = 'notes/today.md') {
   return { view, ytext, undoManager };
 }
 
-function sidebarDragData(payload: SidebarDragPayload) {
+function sidebarDragData(payload: SidebarDragPayload, marked?: readonly SidebarDragPayload[]) {
   const transfer = new DataTransfer();
   Object.defineProperty(transfer, 'dropEffect', { value: 'none', writable: true });
   transfer.setData('text/plain', 'dragged/tree/path');
-  writeSidebarDragPayload(transfer, payload);
+  writeSidebarDragPayload(transfer, payload, marked);
   return transfer;
 }
 
@@ -120,6 +120,44 @@ describe('createSidebarDropSourceExtension', () => {
     const { from, to } = view.state.selection.main;
     expect(view.state.sliceDoc(from, to)).toBe(item);
   });
+
+  test.each([
+    {
+      on: 'a line with text',
+      after: '1. Bra',
+      saved: '1. Bra[[guides/setup]] <img src="/assets/photo.png" />!vo\n\n2. Charlie\n',
+    },
+    {
+      on: 'an empty line',
+      after: '1. Bravo\n',
+      saved: '1. Bravo\n\n[[guides/setup]]\n\n<img src="/assets/photo.png" />!\n\n2. Charlie\n',
+    },
+  ])(
+    'marked items dropped on $on all land there, and typing goes on behind them',
+    ({ after, saved }) => {
+      const { view, ytext, undoManager } = mountSource('1. Bravo\n\n2. Charlie\n');
+      const setup: SidebarDragPayload = {
+        v: 2,
+        kind: 'doc',
+        path: storedDocumentPath('guides/setup.md'),
+        size: 1,
+      };
+      const photo: SidebarDragPayload = {
+        v: 2,
+        kind: 'asset',
+        assetPath: 'assets/photo.png',
+        mediaKind: 'image',
+      };
+
+      dispatchDrag(view, 'drop', after.length, sidebarDragData(photo, [setup, photo]));
+      view.dispatch(view.state.replaceSelection('!'));
+      expect(ytext.toString()).toBe(saved);
+
+      undoManager.undo();
+      undoManager.undo();
+      expect(ytext.toString()).toBe('1. Bravo\n\n2. Charlie\n');
+    },
+  );
 
   test('a drop is its own undo step between typing before and after it', () => {
     const { view, ytext, undoManager } = mountSource('Bravo\n\n');

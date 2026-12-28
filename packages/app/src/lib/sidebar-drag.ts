@@ -31,14 +31,18 @@ export function serializeSidebarDragPayload(payload: SidebarDragPayload): string
   return JSON.stringify(payload);
 }
 
-let payloadWrittenInThisWindow: string | null = null;
+let payloadWrittenInThisWindow: {
+  readonly serialized: string;
+  readonly marked: readonly SidebarDragPayload[];
+} | null = null;
 
 export function writeSidebarDragPayload(
   dataTransfer: Pick<DataTransfer, 'setData'>,
   payload: SidebarDragPayload,
+  marked: readonly SidebarDragPayload[] = [payload],
 ): void {
   const serialized = serializeSidebarDragPayload(payload);
-  payloadWrittenInThisWindow = serialized;
+  payloadWrittenInThisWindow = { serialized, marked };
   dataTransfer.setData(OK_SIDEBAR_DRAG_MIME, serialized);
 }
 
@@ -46,21 +50,20 @@ export function forgetSidebarDragPayload(): void {
   payloadWrittenInThisWindow = null;
 }
 
-export function thisWindowSidebarDragPayload(): SidebarDragPayload | null {
-  if (payloadWrittenInThisWindow === null) return null;
-  return parseSerializedSidebarDragPayload(payloadWrittenInThisWindow);
+export function thisWindowSidebarDragPayloads(): readonly SidebarDragPayload[] {
+  return payloadWrittenInThisWindow?.marked ?? [];
 }
 
-export function parseThisWindowSidebarDragPayload(
-  dataTransfer: Pick<DataTransfer, 'types' | 'getData'> | null | undefined,
-): ThisWindowSidebarDragPayload | null {
+export function droppedThisWindowSidebarDragPayloads(
+  dataTransfer: Pick<DataTransfer, 'getData'> | null | undefined,
+): readonly ThisWindowSidebarDragPayload[] {
   if (
     payloadWrittenInThisWindow === null ||
-    dataTransfer?.getData(OK_SIDEBAR_DRAG_MIME) !== payloadWrittenInThisWindow
+    dataTransfer?.getData(OK_SIDEBAR_DRAG_MIME) !== payloadWrittenInThisWindow.serialized
   ) {
-    return null;
+    return [];
   }
-  return parseSidebarDragPayload(dataTransfer) as ThisWindowSidebarDragPayload | null;
+  return payloadWrittenInThisWindow.marked as readonly ThisWindowSidebarDragPayload[];
 }
 
 export function hasSidebarDragType(

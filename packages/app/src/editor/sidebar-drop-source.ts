@@ -4,12 +4,12 @@ import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
 import { getSchema, type JSONContent } from '@tiptap/core';
 import type { Schema } from '@tiptap/pm/model';
 import type * as Y from 'yjs';
-import { hasSidebarDragType, parseThisWindowSidebarDragPayload } from '@/lib/sidebar-drag';
+import { droppedThisWindowSidebarDragPayloads, hasSidebarDragType } from '@/lib/sidebar-drag';
 import {
   type ExistingPathReference,
   existingPathInsertContent,
 } from './image-upload/existing-path-content';
-import { SIDEBAR_DROP_INSERT_ATTRIBUTE, sidebarDropReference } from './sidebar-drop';
+import { SIDEBAR_DROP_INSERT_ATTRIBUTE, sidebarDropReferences } from './sidebar-drop';
 import { runAsOwnUndoStep } from './undo-isolation';
 import { getSharedMarkdownManager } from './utils/md-singleton';
 
@@ -51,17 +51,15 @@ export function createSidebarDropSourceExtension({
       },
       drop(event, view) {
         if (!hasSidebarDragType(event.dataTransfer)) return false;
-        const payload = parseThisWindowSidebarDragPayload(event.dataTransfer);
-        const reference = payload ? sidebarDropReference(payload) : null;
-        if (!reference) return true;
-        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
-        const placement = placeSidebarDropText(
-          view.state.doc.toString(),
-          pos,
+        const payloads = droppedThisWindowSidebarDragPayloads(event.dataTransfer);
+        const texts = sidebarDropReferences(payloads).map((reference) =>
           sidebarDropSourceText(reference, documentPath, {
             slideDeck: view.state.field(dropTargetsSlideDeck),
           }),
         );
+        if (texts.length === 0) return true;
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+        const placement = placeSidebarDropTexts(view.state.doc.toString(), pos, texts);
         runAsOwnUndoStep(undoManager, () =>
           view.dispatch({
             changes: { from: placement.from, insert: placement.insert },
@@ -108,24 +106,26 @@ interface WhitespaceRun {
 
 const BLANK_LINE = /^[ \t]*$/;
 
-export function placeSidebarDropText(
+export function placeSidebarDropTexts(
   docText: string,
   pos: number,
-  text: string,
+  texts: readonly string[],
 ): SidebarDropTextPlacement {
   const lineStart = pos === 0 ? 0 : docText.lastIndexOf('\n', pos - 1) + 1;
   const nextBreak = docText.indexOf('\n', pos);
   const lineEnd = nextBreak === -1 ? docText.length : nextBreak;
-  if (!BLANK_LINE.test(docText.slice(lineStart, lineEnd))) {
-    return { from: pos, insert: text, selection: { anchor: pos, head: pos + text.length } };
-  }
-  const lead = '\n'.repeat(breaksBefore(whitespaceRun(docText, pos, -1), pos > lineStart));
-  const trail = '\n'.repeat(breaksAfter(whitespaceRun(docText, pos, 1), pos < lineEnd));
-  const anchor = pos + lead.length;
+  const onText = !BLANK_LINE.test(docText.slice(lineStart, lineEnd));
+  const text = texts.join(onText ? ' ' : '\n\n');
+  const breaksAbove = breaksBefore(whitespaceRun(docText, pos, -1), pos > lineStart);
+  const breaksBelow = breaksAfter(whitespaceRun(docText, pos, 1), pos < lineEnd);
+  const lead = onText ? '' : '\n'.repeat(breaksAbove);
+  const trail = onText ? '' : '\n'.repeat(breaksBelow);
+  const start = pos + lead.length;
+  const head = start + text.length;
   return {
     from: pos,
     insert: `${lead}${text}${trail}`,
-    selection: { anchor, head: anchor + text.length },
+    selection: { anchor: texts.length === 1 ? start : head, head },
   };
 }
 

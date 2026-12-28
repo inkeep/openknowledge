@@ -40,7 +40,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { useDocumentContext } from '@/editor/DocumentContext';
 import type { EditorPaneState, PaneSide } from '@/editor/editor-panes';
 import {
-  canInsertThisWindowSidebarDrag,
+  insertableCountOfThisWindowSidebarDrag,
   openSidebarDropPayload,
   SIDEBAR_DROP_INSERT_ATTRIBUTE,
 } from '@/editor/sidebar-drop';
@@ -117,7 +117,7 @@ function isInsertableSidebarDragOverEditor(event: DragEvent): boolean {
   return (
     event.target instanceof Element &&
     event.target.closest(`[${SIDEBAR_DROP_INSERT_ATTRIBUTE}]`) !== null &&
-    canInsertThisWindowSidebarDrag()
+    insertableCountOfThisWindowSidebarDrag() > 0
   );
 }
 

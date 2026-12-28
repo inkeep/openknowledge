@@ -13,10 +13,10 @@ import { expectPageListDoublesToConform } from '@/components/page-list-contract.
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import {
+  droppedThisWindowSidebarDragPayloads,
   OK_SIDEBAR_DRAG_MIME,
   parseSidebarDragPayload,
-  parseThisWindowSidebarDragPayload,
-  thisWindowSidebarDragPayload,
+  thisWindowSidebarDragPayloads,
 } from '@/lib/sidebar-drag';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
@@ -350,6 +350,7 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
 });
 
 const { FileTree } = await import('./FileTree');
+await import('./file-tree-listing-sources');
 
 function renderFileTree() {
   return renderWithI18n(<FileTree />);
@@ -432,6 +433,36 @@ describe('FileTree sidebar row drag', () => {
     });
   });
 
+  test('a drag from a marked row carries everything marked in the order of Files, and an unmarked row goes alone', async () => {
+    listedDocuments = [
+      ...DOCUMENTS,
+      {
+        kind: 'document',
+        documentPath: 'notes/added.md',
+        path: 'notes/added.md',
+        docExt: '.md',
+        size: 1,
+        modified: '2026-05-18T00:00:00.000Z',
+        ...UNLINKED,
+      },
+    ];
+    const { row } = await renderDragReadyFileTree();
+    const draggedPaths = () => {
+      const dataTransfer = new DataTransfer();
+      row.dispatchEvent(sidebarDragEvent('dragstart', dataTransfer));
+      expect(parseSidebarDragPayload(dataTransfer)).toMatchObject({ path: 'notes/source.mdx' });
+      return droppedThisWindowSidebarDragPayloads(dataTransfer).map((payload) =>
+        payload.kind === 'doc' ? payload.path : payload.kind,
+      );
+    };
+
+    model.selectedPaths = ['notes/source.mdx', 'notes/added.md', 'notes/'];
+    expect(draggedPaths()).toEqual(['folder', 'notes/added.md', 'notes/source.mdx']);
+
+    model.selectedPaths = ['notes/added.md', 'notes/'];
+    expect(draggedPaths()).toEqual(['notes/source.mdx']);
+  });
+
   test("a sidebar drag stays this window's drag while the file list refreshes, until the drag ends", async () => {
     const { row } = await renderDragReadyFileTree();
 
@@ -439,7 +470,7 @@ describe('FileTree sidebar row drag', () => {
     act(() => {
       row.dispatchEvent(sidebarDragEvent('dragstart', dataTransfer));
     });
-    expect(parseThisWindowSidebarDragPayload(dataTransfer)).toMatchObject({
+    expect(droppedThisWindowSidebarDragPayloads(dataTransfer)[0]).toMatchObject({
       kind: 'doc',
       path: 'notes/source.mdx',
     });
@@ -462,7 +493,7 @@ describe('FileTree sidebar row drag', () => {
     });
     await waitFor(() => expect(model.getItem('notes/added.md')).not.toBeNull());
 
-    expect(parseThisWindowSidebarDragPayload(dataTransfer)).toMatchObject({
+    expect(droppedThisWindowSidebarDragPayloads(dataTransfer)[0]).toMatchObject({
       kind: 'doc',
       path: 'notes/source.mdx',
     });
@@ -470,7 +501,7 @@ describe('FileTree sidebar row drag', () => {
     act(() => {
       window.dispatchEvent(sidebarDragEvent('drop', dataTransfer));
     });
-    await waitFor(() => expect(parseThisWindowSidebarDragPayload(dataTransfer)).toBeNull());
+    await waitFor(() => expect(droppedThisWindowSidebarDragPayloads(dataTransfer)).toEqual([]));
   });
 
   test('a row drag the tree refuses to start leaves no sidebar drag from this window', async () => {
@@ -485,8 +516,8 @@ describe('FileTree sidebar row drag', () => {
 
     expect(dragStarted).toBe(false);
     expect(parseSidebarDragPayload(dataTransfer)).toMatchObject({ kind: 'doc' });
-    expect(thisWindowSidebarDragPayload()).toBeNull();
-    expect(parseThisWindowSidebarDragPayload(dataTransfer)).toBeNull();
+    expect(thisWindowSidebarDragPayloads()).toEqual([]);
+    expect(droppedThisWindowSidebarDragPayloads(dataTransfer)).toEqual([]);
   });
 
   test("a sidebar drag stops being this window's drag when the sidebar unmounts mid-drag", async () => {
@@ -494,11 +525,11 @@ describe('FileTree sidebar row drag', () => {
     act(() => {
       row.dispatchEvent(sidebarDragEvent('dragstart', new DataTransfer()));
     });
-    expect(thisWindowSidebarDragPayload()).not.toBeNull();
+    expect(thisWindowSidebarDragPayloads()).not.toEqual([]);
 
     unmount();
 
-    expect(thisWindowSidebarDragPayload()).toBeNull();
+    expect(thisWindowSidebarDragPayloads()).toEqual([]);
   });
 
   test("a sidebar drop stops being this window's drag when the file list refreshes before the drop's deferred clear runs", async () => {
@@ -514,7 +545,7 @@ describe('FileTree sidebar row drag', () => {
     });
     expect(vi.getTimerCount()).toBe(1);
     vi.useRealTimers();
-    expect(thisWindowSidebarDragPayload()).not.toBeNull();
+    expect(thisWindowSidebarDragPayloads()).not.toEqual([]);
 
     listingRevision = 2;
     listedDocuments = [
@@ -534,7 +565,7 @@ describe('FileTree sidebar row drag', () => {
     });
     await waitFor(() => expect(model.getItem('notes/added.md')).not.toBeNull());
 
-    expect(thisWindowSidebarDragPayload()).toBeNull();
+    expect(thisWindowSidebarDragPayloads()).toEqual([]);
   });
 
   test('selecting a row after the tree refused to drag it opens the row', async () => {

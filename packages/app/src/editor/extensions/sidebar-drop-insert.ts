@@ -1,16 +1,18 @@
 import { DROP_CURSOR_OPTIONS } from '@inkeep/openknowledge-core/extensions/shared';
 import { Extension } from '@tiptap/core';
-import type { NodeType, Node as ProseMirrorNode, Schema } from '@tiptap/pm/model';
+import type { NodeType, Node as ProseMirrorNode, ResolvedPos, Schema } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, PluginKey, Selection } from '@tiptap/pm/state';
+import { cellAround } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
-import { hasSidebarDragType, parseThisWindowSidebarDragPayload } from '@/lib/sidebar-drag';
+import { droppedThisWindowSidebarDragPayloads, hasSidebarDragType } from '@/lib/sidebar-drag';
 import { existingPathInsertContent } from '../image-upload/existing-path-content';
 import {
-  canInsertThisWindowSidebarDrag,
+  insertableCountOfThisWindowSidebarDrag,
   SIDEBAR_DROP_INSERT_ATTRIBUTE,
-  sidebarDropReference,
+  sidebarDropReferences,
 } from '../sidebar-drop';
 import { dispatchAsOwnUndoStep } from '../undo-isolation';
+import { normalizeList } from './list-editing-helpers.ts';
 import { isSelfClosingComponent } from './self-closing-component-selection.ts';
 
 const key = new PluginKey('okSidebarDropInsert');
@@ -40,23 +42,47 @@ function isClosedToSidebarDrop(node: ProseMirrorNode): boolean {
   return textOnlyNodeTypes(node.type.schema).has(node.type) || isSelfClosingComponent(node);
 }
 
-function sidebarDropTarget(view: EditorView, coords: DropCoords): number | null {
+function isEmptyLine($pos: ResolvedPos): boolean {
+  return (
+    $pos.parent.type.name === 'paragraph' &&
+    $pos.parent.content.size === 0 &&
+    (!isListItemLine($pos, $pos.depth) || $pos.node(-1).childCount === 1)
+  );
+}
+
+function isListItemLine($pos: ResolvedPos, depth: number): boolean {
+  return depth > 1 && $pos.node(depth - 1).type.name === 'listItem';
+}
+
+interface SidebarDropTarget {
+  readonly pos: number;
+  readonly pointerPos: number;
+}
+
+function sidebarDropTarget(
+  view: EditorView,
+  coords: DropCoords,
+  count: number,
+): SidebarDropTarget | null {
   const hit = view.posAtCoords(coords);
   if (!hit) return null;
   const $pos = view.state.doc.resolve(hit.pos);
+  const onOwnLines = count > 1;
+  const at = (pos: number) => ({ pos, pointerPos: hit.pos });
+  if (onOwnLines && isEmptyLine($pos)) return at(hit.pos);
   for (let depth = 1; depth <= $pos.depth; depth++) {
     const node = $pos.node(depth);
-    if (!isClosedToSidebarDrop(node)) continue;
-    const before = $pos.before(depth);
-    const after = $pos.after(depth);
-    const start = view.coordsAtPos(before, 1);
-    const end = view.coordsAtPos(after, -1);
+    const holdsLine = onOwnLines && node.isTextblock;
+    if (!holdsLine && (!isClosedToSidebarDrop(node) || (onOwnLines && node.isInline))) continue;
+    const start = view.coordsAtPos($pos.before(depth), 1);
+    const end = view.coordsAtPos($pos.after(depth), -1);
     const pointerFirst = node.isInline
       ? coords.left < (start.left + end.right) / 2
       : coords.top < (start.top + end.bottom) / 2;
-    return pointerFirst ? before : after;
+    const line = onOwnLines && isListItemLine($pos, depth) ? depth - 1 : depth;
+    return at(pointerFirst ? $pos.before(line) : $pos.after(line));
   }
-  return hit.pos;
+  return at(hit.pos);
 }
 
 class SidebarDropLine {
@@ -172,15 +198,16 @@ export const SidebarDropInsert = Extension.create<{ documentPath: string }>({
             clearLine();
           };
           const showAt = (coords: DropCoords) => {
-            const target = sidebarDropTarget(view, coords);
+            const count = insertableCountOfThisWindowSidebarDrag();
+            const target = sidebarDropTarget(view, coords, count);
             if (target === null) line.hide();
-            else line.show(target);
+            else line.show(target.pos);
           };
           const onDragStart = (event: DragEvent) => {
             if (
               event.defaultPrevented ||
               !hasSidebarDragType(event.dataTransfer) ||
-              !canInsertThisWindowSidebarDrag()
+              insertableCountOfThisWindowSidebarDrag() === 0
             ) {
               return;
             }
@@ -215,7 +242,7 @@ export const SidebarDropInsert = Extension.create<{ documentPath: string }>({
             showAt(lastCoords);
           };
           const onDragEnter = (event: DragEvent) => {
-            if (canInsertThisWindowSidebarDrag()) onDragOver(event);
+            if (insertableCountOfThisWindowSidebarDrag() > 0) onDragOver(event);
           };
           const onDragLeave = (event: DragEvent) => {
             const next = event.relatedTarget;
@@ -259,12 +286,20 @@ export const SidebarDropInsert = Extension.create<{ documentPath: string }>({
 });
 
 function insertSidebarDrop(view: EditorView, event: DragEvent, documentPath: string): void {
-  const payload = parseThisWindowSidebarDragPayload(event.dataTransfer);
-  const reference = payload ? sidebarDropReference(payload) : null;
-  if (!reference) return;
-  const target = sidebarDropTarget(view, { left: event.clientX, top: event.clientY });
-  if (target === null) return;
-  const node = view.state.schema.nodeFromJSON(existingPathInsertContent(reference, documentPath));
+  const payloads = droppedThisWindowSidebarDragPayloads(event.dataTransfer);
+  const nodes = sidebarDropReferences(payloads).map((reference) =>
+    view.state.schema.nodeFromJSON(existingPathInsertContent(reference, documentPath)),
+  );
+  const [node] = nodes;
+  if (!node) return;
+  const coords = { left: event.clientX, top: event.clientY };
+  const dropped = sidebarDropTarget(view, coords, nodes.length);
+  if (dropped === null) return;
+  if (nodes.length > 1) {
+    insertOnOwnLines(view, dropped, nodes);
+    return;
+  }
+  const target = dropped.pos;
   const tr = view.state.tr.replaceRangeWith(target, target, node);
   const insertMap = tr.mapping.maps.at(-1);
   if (!insertMap) return;
@@ -278,6 +313,41 @@ function insertSidebarDrop(view: EditorView, event: DragEvent, documentPath: str
     });
     tr.setSelection(Selection.near(tr.doc.resolve(end), -1));
   }
+  tr.scrollIntoView();
+  view.focus();
+  dispatchAsOwnUndoStep(view, tr);
+}
+
+function insertOnOwnLines(
+  view: EditorView,
+  { pos, pointerPos }: SidebarDropTarget,
+  nodes: readonly ProseMirrorNode[],
+): void {
+  const { doc, schema, tr } = view.state;
+  const $target = doc.resolve(pos);
+  const line = isListItemLine($target, $target.depth) ? $target.depth - 1 : $target.depth;
+  const emptyLine = $target.parent.inlineContent;
+  const from = emptyLine ? $target.before(line) : pos;
+  const to = emptyLine ? $target.after(line) : pos;
+  const $from = doc.resolve(from);
+  const { paragraph, listItem } = schema.nodes;
+  const inList = $from.parent.type.name === 'list';
+  const [nearest, other] =
+    pointerPos < from ? [$from.nodeBefore, $from.nodeAfter] : [$from.nodeAfter, $from.nodeBefore];
+  const isTask = (nearest ?? other)?.attrs.checked != null;
+  const accepted = cellAround($from) ? nodes.filter((node) => node.isInline) : nodes;
+  if (accepted.length === 0) return;
+  const blocks = accepted.map((node) => {
+    const block = node.isInline ? paragraph.create(null, node) : node;
+    if (!inList) return block;
+    const point = node.isInline ? block : [paragraph.create(), block];
+    return listItem.create(isTask ? { checked: false } : null, point);
+  });
+  const endsInFile = accepted.at(-1)?.isInline === false;
+  if (endsInFile && !inList) blocks.push(paragraph.create());
+  tr.replaceWith(from, to, blocks);
+  if (inList) normalizeList(tr, $from.before());
+  tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.map(to)), -1));
   tr.scrollIntoView();
   view.focus();
   dispatchAsOwnUndoStep(view, tr);

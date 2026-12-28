@@ -4,7 +4,7 @@ import {
   navigationForSidebarDragPayload,
   type SidebarDragPayload,
   type ThisWindowSidebarDragPayload,
-  thisWindowSidebarDragPayload,
+  thisWindowSidebarDragPayloads,
 } from '@/lib/sidebar-drag';
 import type { TabOpenDisposition } from './editor-panes';
 import type { ExistingPathReference } from './image-upload/existing-path-content';
@@ -28,15 +28,18 @@ export function openSidebarDropPayload(
 
 const LINE_ENDING = /[\r\n]/;
 
-export function canInsertThisWindowSidebarDrag(): boolean {
-  const payload = thisWindowSidebarDragPayload();
-  return payload !== null && existingPathReference(payload) !== null;
+export function insertableCountOfThisWindowSidebarDrag(): number {
+  return existingPathReferences(thisWindowSidebarDragPayloads()).length;
 }
 
-export function sidebarDropReference(
-  payload: ThisWindowSidebarDragPayload,
-): ExistingPathReference | null {
-  return existingPathReference(payload);
+export function sidebarDropReferences(
+  payloads: readonly ThisWindowSidebarDragPayload[],
+): ExistingPathReference[] {
+  return existingPathReferences(payloads);
+}
+
+function existingPathReferences(payloads: readonly SidebarDragPayload[]): ExistingPathReference[] {
+  return payloads.flatMap((payload) => existingPathReference(payload) ?? []);
 }
 
 function existingPathReference(payload: SidebarDragPayload): ExistingPathReference | null {
