@@ -80,3 +80,32 @@ test('a link sent elsewhere, or added after another is gone, never takes over an
   const again = none.apply(none.tr.insert(1, schema.text('new', [link('/a')])));
   expect(links(again)).toEqual({ m3: '/a new' });
 });
+
+test('splitting a link reuses its ID only for the first compatible run', () => {
+  const state = open(['abcdef', link('/a')]);
+  expect(links(state.apply(state.tr.addMark(3, 5, strong)))).toEqual({
+    m1: '/a ab',
+    m2: '/a cd',
+    m3: '/a ef',
+  });
+});
+
+test('overlapping links keep the first unused compatible ID at an insertion boundary', () => {
+  const a = link('/a');
+  const state = open(['one', a], ['two', a, strong]);
+  const inserted = state.tr.insert(4, schema.text('x', [a, strong]));
+  expect(links(state.apply(inserted))).toEqual({ m1: '/a one', m2: '/a xtwo' });
+  const merged = state.tr.replaceWith(1, 7, schema.text('new', [a]));
+  expect(links(state.apply(merged))).toEqual({ m1: '/a new' });
+});
+
+test('a future mapped range does not hide an earlier position or lose its own ID', () => {
+  const state = open(['one', link('/a')], [' '], ['two', link('/b')]);
+  const tr = state.tr.replaceWith(1, 8, [
+    schema.text('two', [link('/b')]),
+    schema.text(' '),
+    schema.text('one', [link('/a')]),
+  ]);
+  tr.mapping.map = (pos) => (pos <= 4 ? pos + 4 : pos - 4);
+  expect(links(state.apply(tr))).toEqual({ m2: '/b two', m1: '/a one' });
+});

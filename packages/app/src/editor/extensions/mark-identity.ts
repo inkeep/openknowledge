@@ -51,10 +51,14 @@ function computeMarkIdentity(
     to: number;
   }
   const mappedRanges: MappedRange[] = [];
+  let head = 0;
+  let startsInOrder = true;
   for (const info of prev.byId.values()) {
     const from = mapping ? mapping.map(info.from, -1) : info.from;
     const to = mapping ? mapping.map(info.to, 1) : info.to;
     if (to <= from) continue;
+    if (mappedRanges.length > 0 && mappedRanges[mappedRanges.length - 1].from > from)
+      startsInOrder = false;
     mappedRanges.push({
       id: info.id,
       markType: info.markType,
@@ -75,11 +79,18 @@ function computeMarkIdentity(
       if (predicate && !predicate(mark)) continue;
 
       let reusedId: string | null = null;
-      for (const range of mappedRanges) {
-        if (usedIds.has(range.id)) continue;
+      for (let index = head; index < mappedRanges.length; index++) {
+        const range = mappedRanges[index];
+        if (pos >= range.to || usedIds.has(range.id)) {
+          if (index === head) head++;
+          continue;
+        }
+        if (pos < range.from) {
+          if (startsInOrder) break;
+          continue;
+        }
         if (range.markType !== mark.type.name) continue;
         if (!attrsEqual(range.attrs, mark.attrs)) continue;
-        if (pos < range.from || pos >= range.to) continue;
         reusedId = range.id;
         break;
       }
