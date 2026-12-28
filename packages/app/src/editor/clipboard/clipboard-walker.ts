@@ -67,6 +67,9 @@ export const STYLE_ALLOWLIST = [
   'white-space',
 ] as const;
 
+const TRANSPARENT = 'rgba(0, 0, 0, 0)';
+const STYLES_WITHOUT_COLOR = STYLE_ALLOWLIST.filter((prop) => prop !== 'color');
+
 export const CLASS_BLOCKLIST: ReadonlySet<string> = new Set([
   'jsx-component-wrapper',
   'selectedCell',
@@ -126,7 +129,11 @@ export function buildInlineStyleFrom(
     const value = computed.getPropertyValue(prop);
     if (!value) continue;
     if (value === 'initial' || value === 'normal') continue;
-    style += `${prop}: ${convertCssColors(value)}; `;
+    const portable =
+      prop === 'background-color' && value === TRANSPARENT
+        ? 'transparent'
+        : convertCssColors(value);
+    style += `${prop}: ${portable}; `;
   }
   return style.trim();
 }
@@ -190,7 +197,9 @@ export function walkLiveDomToInlineStyledFragment(
 function cloneAndStyle(live: Element, env: WalkerEnv): Element {
   const clone = live.cloneNode(true) as Element;
   relinkLocalCopies(clone);
-  walkPair(live, clone, env);
+  const pageColor =
+    live.parentElement && env.getComputedStyle(live.parentElement).getPropertyValue('color');
+  walkPair(live, clone, { ...env, pageColor });
   unhideErrorSlotImages(clone);
   applyWikiLinkTransform(clone);
   applyNonPortableInlineAtomReplacement(clone);
@@ -329,8 +338,28 @@ function reflectCheckboxCheckedState(live: Element, clone: Element): void {
   else clone.removeAttribute('checked');
 }
 
-function walkPair(live: Element, clone: Element, env: WalkerEnv): void {
-  const styleStr = buildInlineStyleFrom(env.getComputedStyle(live));
+function opacityOf(color: string): number {
+  return Number(/(?:^rgba\(.*,|\/)\s*([\d.]+)\)$/.exec(color)?.[1] ?? 1);
+}
+
+function walkPair(
+  live: Element,
+  clone: Element,
+  outer: WalkerEnv & { pageColor: string | null },
+): void {
+  const computed = outer.getComputedStyle(live);
+  const hasOwnGround = opacityOf(computed.getPropertyValue('background-color')) >= 0.5;
+  const env = hasOwnGround ? { ...outer, pageColor: null } : outer;
+  const inheritsColor = computed.getPropertyValue('color') === env.pageColor;
+  let styleStr = buildInlineStyleFrom(
+    computed,
+    inheritsColor ? STYLES_WITHOUT_COLOR : STYLE_ALLOWLIST,
+  );
+  if (inheritsColor && live.matches('hr')) styleStr += ' color: inherit;';
+  if (live.matches('td, th, hr')) {
+    const border = convertCssColors(computed.getPropertyValue('border-top-color'));
+    if (border.startsWith('rgba(255, 255, 255,')) styleStr += ' border-color: currentColor;';
+  }
   if (styleStr) {
     const existing = clone.getAttribute('style');
     clone.setAttribute('style', existing ? `${existing}; ${styleStr}` : styleStr);

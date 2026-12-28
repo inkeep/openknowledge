@@ -77,6 +77,15 @@ function pageOf(clipboard: DataTransfer): HTMLElement {
   return page;
 }
 
+function mailOf(clipboard: DataTransfer): ShadowRoot {
+  const host = document.body.appendChild(document.createElement('div'));
+  onTestFinished(() => host.remove());
+  host.style.color = 'black';
+  const mail = host.attachShadow({ mode: 'open' });
+  mail.innerHTML = clipboard.getData('text/html');
+  return mail;
+}
+
 function linesWithoutOurStyles(clipboard: DataTransfer): string[] {
   const page = pageOf(clipboard);
   for (const element of page.querySelectorAll('[style]')) element.removeAttribute('style');
@@ -174,6 +183,57 @@ test.each([
     expect(editor.state.doc.lastChild?.textContent).toBe('new Title');
   },
 );
+
+test('ordinary text in a copied page follows the destination color', async () => {
+  const editor = await mountClipboardEditor(
+    '# Harvest\n\nPick **beans**, `pods` and [peas](https://example.org/).\n\n| Crop | Count |\n| --- | --- |\n| Peas | 5 |\n\n***\n\n> [!NOTE]\n> Bring a basket.\n\n<Tabs>\n<Tab label="North">\n\nBring a map.\n\n</Tab>\n</Tabs>',
+  );
+  editor.view.dom.style.color = 'white';
+  editor.view.dom.style.setProperty('--foreground', 'snow');
+  editor.view.dom.style.setProperty('--border', 'oklch(1 0 0 / 10%)');
+  editor.view.dom.style.setProperty('--muted', 'navy');
+  editor.view.dom.style.setProperty('--syntax-bg', 'maroon');
+  editor.view.dom.style.setProperty('--link-color', 'teal');
+  await expect
+    .poll(() => editor.view.dom.querySelector('[role="tab"]'))
+    .toHaveStyle({ color: 'snow' });
+  editor.commands.selectAll();
+
+  const mail = mailOf(take(editor));
+
+  expect(mail.querySelector('h1')).toHaveStyle({ color: 'black' });
+  expect(mail.querySelector('strong')).toHaveStyle({ color: 'black' });
+  expect(mail.querySelector('strong')?.style.backgroundColor).toBe('transparent');
+  expect(mail.querySelector('td:last-child p')).toHaveStyle({ color: 'black' });
+  expect(mail.querySelector('td:last-child')).toHaveStyle('border-top-color: black');
+  expect(mail.querySelector('hr')).toHaveStyle('border-top-color: black');
+  expect(mail.querySelector('.callout p')).toHaveStyle({ color: 'black' });
+  expect(mail.querySelector('th')).toHaveStyle({ backgroundColor: 'navy' });
+  expect(mail.querySelector('th p')).toHaveStyle({ color: 'white' });
+  expect(mail.querySelector('code')).toHaveStyle({ backgroundColor: 'maroon', color: 'white' });
+  expect(mail.querySelector('a')).toHaveStyle({ color: 'teal' });
+  expect(mail.querySelector('[role="tab"]')).toHaveStyle({ color: 'snow' });
+});
+
+test('a title on a ground of its own keeps its color where the text around it has another', async () => {
+  const editor = await mountClipboardEditor(
+    '> Before\n>\n> <Accordion title="Details">\n>\n> folded\n>\n> </Accordion>',
+  );
+  editor.view.dom.style.color = 'white';
+  editor.view.dom.style.setProperty('--foreground', 'white');
+  editor.view.dom.style.setProperty('--muted-foreground', 'silver');
+  editor.view.dom.style.setProperty('--background', 'navy');
+  await expect
+    .poll(() => editor.view.dom.querySelector('.accordion-title'))
+    .toHaveStyle({ color: 'white' });
+  editor.commands.selectAll();
+
+  const mail = mailOf(take(editor));
+
+  expect(mail.querySelector('blockquote')).toHaveStyle({ color: 'silver' });
+  expect(mail.querySelector('.accordion')).toHaveStyle({ backgroundColor: 'navy' });
+  expect(mail.querySelector('.accordion-title')).toHaveStyle({ color: 'white' });
+});
 
 test('a copied table keeps the two lines of a cell inside that cell', async () => {
   const editor = await mountClipboardEditor('| a |\n| - |\n| left<br>right |');

@@ -290,7 +290,7 @@ test('each kind of text looks selected when its handle takes it, and is copied w
   const copy = new DOMParser().parseFromString(clipboard.getData('text/html'), 'text/html');
   const { backgroundColor, boxShadow, outline } = copy.querySelector('p')?.style ?? {};
   expect({ backgroundColor, boxShadow, outline }).toEqual({
-    backgroundColor: 'rgba(0, 0, 0, 0)',
+    backgroundColor: 'transparent',
     boxShadow: '',
     outline: '',
   });
