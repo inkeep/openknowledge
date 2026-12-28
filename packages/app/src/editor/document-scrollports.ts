@@ -49,6 +49,13 @@ export function documentScrollports(): readonly HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>(DOCUMENT_SCROLLPORT_SELECTOR)];
 }
 
+export function focusPageForReading(pane: HTMLElement | null): void {
+  if (!pane) return;
+  pane.focus({ preventScroll: true });
+  if (pane.ownerDocument.activeElement !== pane) return;
+  pane.ownerDocument.getSelection()?.removeAllRanges();
+}
+
 export function isPinnedToEnd(el: HTMLElement): boolean {
   const max = el.scrollHeight - el.clientHeight;
   return max > 0 && el.scrollTop >= max - SCROLL_PIN_SLACK_PX;

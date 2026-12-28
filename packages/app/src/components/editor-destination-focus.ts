@@ -2,7 +2,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import { useLayoutEffect } from 'react';
 import { type Doc, decodeStateVector, encodeStateVector, getState } from 'yjs';
 import { getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
-import type { FullPageCmHost } from '@/editor/document-scrollports';
+import { DOCUMENT_SCROLL_HOST_SELECTOR, type FullPageCmHost } from '@/editor/document-scrollports';
 import {
   getFullPageCmEntryForDoc,
   subscribeFullPageCmViewRegistry,
@@ -122,7 +122,7 @@ function focusedPageEditorKind(documentPath: string, focused: Element): PageEdit
 export function pageEditorHasFocus(documentPath: string | null): boolean {
   const focused = document.activeElement;
   if (!focused || coarsePointer() || lastInputWasTouch()) return false;
-  if (focused.hasAttribute('data-editor-region')) return true;
+  if (focused.matches(`[data-editor-region], ${DOCUMENT_SCROLL_HOST_SELECTOR}`)) return true;
   return documentPath !== null && focusedPageEditorKind(documentPath, focused) !== null;
 }
 

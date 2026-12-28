@@ -1,6 +1,6 @@
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
-import { DOCUMENT_SCROLL_HOST_SELECTOR } from '@/editor/document-scrollports';
+import { DOCUMENT_SCROLL_HOST_SELECTOR, focusPageForReading } from '@/editor/document-scrollports';
 import { revealEditorTarget } from '@/editor/reveal-editor-target';
 import {
   claimScrollerForNavigation,
@@ -54,6 +54,12 @@ export const FootnoteAnchorScroll = Extension.create({
         view: () => ({ destroy: () => cancelPending?.() }),
         props: {
           handleDOMEvents: {
+            mousedown(_view, event) {
+              if (event.button !== 0 || !(event.target instanceof Element)) return false;
+              if (!event.target.closest('a.footnote-backref')) return false;
+              event.preventDefault();
+              return true;
+            },
             click(view, event) {
               const target = event.target;
               if (!(target instanceof Element)) return false;
@@ -74,10 +80,12 @@ export const FootnoteAnchorScroll = Extension.create({
                 ? cameFrom
                 : view.dom.querySelector<HTMLElement>(selector);
               if (!definition) return true;
-              const pane = forward ? view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR) : null;
+              const host = view.dom.closest<HTMLElement>(DOCUMENT_SCROLL_HOST_SELECTOR);
+              const pane = forward ? host : null;
               const documentPath = pane ? getEditorPath(editor) : null;
               const claimedPath = editorHoldsDocument(editor) ? documentPath : null;
               if (claimedPath && !claimScrollerForNavigation(claimedPath, 'footnote')) return true;
+              if (event.detail > 0) focusPageForReading(host);
               revealEditorTarget(definition, view.dom);
               const result: unknown = definition.scrollIntoView({
                 behavior: smoothScrollBehavior(),

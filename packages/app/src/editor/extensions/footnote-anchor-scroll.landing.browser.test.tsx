@@ -274,6 +274,31 @@ test('a footnote opened without a pointer while the page still lands on a linked
   expect(definitionInView()).toBe(true);
 });
 
+test('following a footnote and its back arrow leaves the keyboard on the page', async () => {
+  await preferMotion('reduce');
+  await openPage(NO_DIAGRAM);
+  await openFootnote();
+  expect(document.activeElement).toBe(pane());
+
+  await page.getByText('The first definition.').click();
+  expect(document.activeElement).toBe(inPane('.ProseMirror'));
+  await userEvent.click(inPane('.footnote-backref'));
+  expect(document.activeElement).toBe(pane());
+});
+
+test('a viewer who follows a footnote back with Enter keeps the keyboard on its arrow', async () => {
+  await preferMotion('reduce');
+  await openPage(NO_DIAGRAM, false);
+  await openFootnote();
+  const arrow = inPane('.footnote-backref');
+  arrow.focus();
+  expect(document.activeElement).toBe(arrow);
+
+  await userEvent.keyboard('{Enter}');
+  await restsElsewhere();
+  expect(document.activeElement).toBe(arrow);
+});
+
 test('a reader who scrolls away from a footnote is not taken back when the diagram above it changes height', async () => {
   await preferMotion('reduce');
   await openGuide(ONE_DIAGRAM);

@@ -27,6 +27,7 @@ import {
   hasDocumentEditAccess,
   useDocumentAccess,
 } from './document-access';
+import { focusPageForReading } from './document-scrollports';
 import {
   claimTiptapEditor,
   clearRenameSnapshot,
@@ -1392,6 +1393,10 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
         handledHash = hash;
         pendingAnchor = null;
         pendingHash = null;
+        const view = getEditorView(editor);
+        if (attempts === 0 && view?.hasFocus()) {
+          focusPageForReading(editorScrollContainerOf(view.dom));
+        }
         attempts = 0;
       } else {
         retryOrGiveUp();

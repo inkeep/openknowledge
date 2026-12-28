@@ -101,3 +101,25 @@ test('opening a section address selects its tab as the page loads', async ({ pag
   const summer = page.getByRole('tabpanel', { name: 'Summer' });
   await expect(summer.getByRole('heading', { name: 'Harvest' })).toBeInViewport();
 });
+
+test('after following a section link, Space reads on without editing the link', async ({
+  page,
+  api,
+}) => {
+  const markdown = `[Read more](#section-20)\n\n${SECTIONS}\n`;
+  await api.seedDocs([{ name: 'reading', markdown }]);
+  await page.goto('/#/reading.md');
+  await waitForActiveProviderSynced(page);
+  const pane = page.getByTestId('editor-scroll-container');
+  const link = pane.getByRole('link', { name: 'Read more' });
+  await link.click();
+  await expectReadingPlace(page, { block: 'Section 20', top: 0 }, 'after following the link');
+
+  const top = await pane.evaluate((node) => node.scrollTop);
+  await page.keyboard.press('Space');
+  await page.keyboard.press('x');
+  await expect(link).toHaveText('Read more');
+  await expect.poll(() => pane.evaluate((node) => node.scrollTop)).toBeGreaterThan(top);
+  await page.keyboard.press('ControlOrMeta+k');
+  await expect(page.getByRole('dialog', { name: 'Workspace Command Palette' })).toBeVisible();
+});
