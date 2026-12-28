@@ -313,10 +313,14 @@ describe('AcpTerminalSet', () => {
     const chunks = events.filter(
       (e): e is Extract<ThreadEvent, { kind: 'terminal_output' }> => e.kind === 'terminal_output',
     );
-    const transcriptBytes = chunks.reduce((n, c) => n + Buffer.byteLength(c.chunk, 'utf8'), 0);
-    expect(transcriptBytes).toBeLessThan(300 * 1024);
-    expect(chunks[chunks.length - 1]?.chunk).toContain('FINAL-MARKER');
-    expect(chunks.some((c) => c.chunk.includes('[output truncated'))).toBe(true);
+    const live = chunks
+      .slice(0, -1)
+      .map((event) => event.chunk)
+      .join('');
+    expect(Buffer.byteLength(live)).toBeLessThanOrEqual(256 * 1024);
+    expect(chunks.at(-1)?.chunk).toBe(
+      `\n… [output truncated — resuming at the end]\n${'FINAL-MARKER'.padStart(64_000, 'x')}`,
+    );
   });
 
   test('the exit-time tail replay never repeats bytes the live stream carried', async () => {

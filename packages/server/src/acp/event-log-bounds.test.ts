@@ -138,14 +138,38 @@ describe('limitStreamedOutput', () => {
     );
 
     const output = printed([...kept, last]);
-    expect(output.length).toBeLessThan(300 * 1024);
-    expect(output.startsWith(pieces.slice(0, 64).join(''))).toBe(true);
-    expect(output).toContain('… [output truncated — resuming at the end]');
-    expect(output.endsWith(pieces.slice(-4).join(''))).toBe(true);
+    const head = pieces.slice(0, 64).join('');
+    const tail = pieces.join('').slice(-64_000);
+    expect(output).toBe(`${head}\n… [output truncated — resuming at the end]\n${tail}`);
     expect(kept.slice(64).every((update) => update === null)).toBe(true);
     expect(last).toMatchObject({ status: 'completed', _meta: { terminal_exit: { exit_code: 0 } } });
     expect(limits.size).toBe(0);
   });
+
+  test('a command whose rest fits the kept end is saved whole, without a note', () => {
+    const limits = new Map();
+    const pieces = Array.from({ length: 79 }, (_, at) => `${at}`.padEnd(4096, '.'));
+    const kept = pieces.map((data) => limitStreamedOutput(piece(data), limits));
+    const last = limitStreamedOutput(ended as unknown as SessionUpdate, limits);
+
+    expect(printed([...kept, last])).toBe(pieces.join(''));
+  });
+
+  const multibyteTail = '界'.repeat(63_999);
+  test.for([{ parts: [`🌍${multibyteTail}`] }, { parts: ['🌍', multibyteTail] }])(
+    'a failed command keeps whole characters across the cutoff in $parts.length deltas',
+    ({ parts }) => {
+      const limits = new Map();
+      const send = (update: SessionUpdate) =>
+        limitStreamedOutput(boundSessionUpdateForLog(update), limits);
+      for (let i = 0; i < 64; i++) send(piece('x'.repeat(4096)));
+      const updates = parts.map((data) => send(piece(data)));
+      updates.push(send(piece('', { status: 'failed' })));
+      expect(printed(updates)).toBe(
+        `\n… [output truncated — resuming at the end]\n${multibyteTail}`,
+      );
+    },
+  );
 
   test('a command within the limit is kept as it is, and one that is over it does not pause another', () => {
     const limits = new Map();

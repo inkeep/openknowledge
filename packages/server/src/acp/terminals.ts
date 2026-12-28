@@ -1,7 +1,10 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { Socket } from 'node:net';
 import { isAbsolute, resolve } from 'node:path';
-import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import {
+  TERMINAL_RENDER_CHAR_CAP,
+  type ThreadEvent,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { PinoLogger } from '../logger.ts';
 import {
   type AgentCliEnv,
@@ -20,7 +23,6 @@ import {
 
 const DEFAULT_OUTPUT_BYTE_LIMIT = 1024 * 1024;
 const TERMINAL_TRANSCRIPT_BYTE_CAP = 256 * 1024;
-const TERMINAL_TRANSCRIPT_TAIL_BYTES = 16 * 1024;
 const KILL_GRACE_MS = 2_000;
 const EXIT_OUTPUT_DRAIN_MS = 500;
 const MAX_TERMINALS_PER_THREAD = 64;
@@ -71,15 +73,10 @@ function trimToCharBoundary(buf: Buffer): Buffer {
   return buf.subarray(start);
 }
 
-function tailBytes(text: string, limit: number): string {
-  const buf = Buffer.from(text, 'utf8');
-  if (buf.length <= limit) return text;
-  return trimToCharBoundary(buf.subarray(buf.length - limit)).toString('utf8');
-}
-
 export class TranscriptLimit {
   private bytes = 0;
   private heldTail: string | null = null;
+  private dropped = false;
 
   admits(chunk: string): boolean {
     if (this.heldTail === null) {
@@ -90,14 +87,16 @@ export class TranscriptLimit {
       }
       this.heldTail = '';
     }
-    this.heldTail = tailBytes(this.heldTail + chunk, TERMINAL_TRANSCRIPT_TAIL_BYTES);
+    const held = this.heldTail + chunk;
+    this.dropped ||= held.length > TERMINAL_RENDER_CHAR_CAP;
+    this.heldTail = held.slice(-TERMINAL_RENDER_CHAR_CAP);
     return false;
   }
 
   ending(): string | null {
-    return this.heldTail === null
-      ? null
-      : `\n… [output truncated — resuming at the end]\n${this.heldTail}`;
+    if (this.heldTail === null || !this.dropped) return this.heldTail;
+    const tail = this.heldTail.replace(/^[\uDC00-\uDFFF]/, '');
+    return `\n… [output truncated — resuming at the end]\n${tail}`;
   }
 }
 

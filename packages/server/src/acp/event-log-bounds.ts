@@ -1,13 +1,14 @@
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import type { CodexLegacyAgentIdentity } from '@inkeep/openknowledge-core/acp/codex-legacy-notice';
 import { isCodexLegacyWarningUpdate } from '@inkeep/openknowledge-core/acp/codex-legacy-notice';
-import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import {
+  TERMINAL_RENDER_CHAR_CAP,
+  type ThreadEvent,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { asRecord, stringField } from '@inkeep/openknowledge-core/acp/tool-call-input';
 import { TranscriptLimit } from './terminals.ts';
 
 const EVENT_TEXT_CAP = 16_000;
-// WARN: keep at least TERMINAL_RENDER_CHAR_CAP (packages/app/src/lib/acp/terminal-text.ts), the part of a command's output that its card shows.
-const EVENT_OUTPUT_CAP = 64_000;
 
 function truncateEventText(text: string): string {
   if (text.length <= EVENT_TEXT_CAP) return text;
@@ -16,8 +17,8 @@ function truncateEventText(text: string): string {
 
 function boundOutput(value: unknown): unknown {
   if (typeof value === 'string') {
-    if (value.length <= EVENT_OUTPUT_CAP) return value;
-    return `… [truncated ${value.length - EVENT_OUTPUT_CAP} chars]\n${value.slice(-EVENT_OUTPUT_CAP)}`;
+    if (value.length <= TERMINAL_RENDER_CHAR_CAP) return value;
+    return `… [truncated ${value.length - TERMINAL_RENDER_CHAR_CAP} chars]\n${value.slice(-TERMINAL_RENDER_CHAR_CAP)}`;
   }
   if (typeof value !== 'object' || value === null) return value;
   const entries = Object.entries(value);

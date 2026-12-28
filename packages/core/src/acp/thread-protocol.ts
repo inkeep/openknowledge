@@ -378,6 +378,8 @@ export interface ThreadInfo {
   newChatSettingsStale?: StaleNewChatSetting[];
 }
 
+export const TERMINAL_RENDER_CHAR_CAP = 64_000;
+
 export type ThreadEvent =
   | {
       kind: 'attachment_dropped';
