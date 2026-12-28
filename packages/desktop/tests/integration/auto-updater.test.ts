@@ -7843,6 +7843,7 @@ describe('macOS quit hands the newest staged build to the installer', () => {
       quit: {
         onQuit: (listener) => app.once('quit', listener),
         preparedQuit: () => 'app',
+        startedAgain: () => false,
         showIcon: () => true,
         openMenuBar: (version) => opened.push(version),
       },

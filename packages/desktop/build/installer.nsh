@@ -94,7 +94,7 @@ Var reopenApp
           Sleep 1000
           StrCpy $R4 "-Force"
         ${endIf}
-        nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "$R3; $$apps | ForEach-Object { $$app = Get-Process -Id $$_.ProcessId -ErrorAction SilentlyContinue; if ($$app -and $$app.Handle -and [Math]::Abs(($$app.StartTime - $$_.CreationDate).Ticks) -lt 10000000) { if ($$_.Path -eq ($$root + '${APP_EXECUTABLE_FILENAME}') -and $$_.CommandLine -and $$_.CommandLine.Trim().Trim([char]34) -eq $$_.Path -and $$app.StartTime -gt (Get-Process -Id $setupPid -ErrorAction SilentlyContinue).StartTime) { $$reopen = $$true }; Stop-Process -InputObject $$app $R4 -ErrorAction SilentlyContinue } }; if ($$reopen) { exit 3 }"`
+        nsExec::Exec `"$PowerShellPath" -NoProfile -NonInteractive -C "$R3; $$apps | ForEach-Object { $$app = Get-Process -Id $$_.ProcessId -ErrorAction SilentlyContinue; if ($$app -and $$app.Handle -and [Math]::Abs(($$app.StartTime - $$_.CreationDate).Ticks) -lt 10000000) { if ($$_.Path -eq ($$root + '${APP_EXECUTABLE_FILENAME}') -and $$_.CommandLine -and $$_.CommandLine.Trim().Trim([char]34) -eq $$_.Path -and $$_.ProcessId -ne (Get-CimInstance Win32_Process -Filter 'ProcessId=$setupPid' -ErrorAction SilentlyContinue).ParentProcessId) { $$reopen = $$true }; Stop-Process -InputObject $$app $R4 -ErrorAction SilentlyContinue } }; if ($$reopen) { exit 3 }"`
         Pop $R0
         ${if} $R0 == 3
           System::Call 'kernel32::SetEvent(p $reopenApp)'
@@ -194,8 +194,10 @@ Var reopenApp
   ${andIf} ${Silent}
   ${andIfNot} ${isForceRun}
     ReadEnvStr $0 "OK_UPDATE_RESUME_TRAY"
+    ReadEnvStr $2 "OK_UPDATE_OPEN_APP"
     System::Call 'kernel32::WaitForSingleObject(p $reopenApp, i 0) i.r1'
     ${if} $1 == 0
+    ${orIf} $2 == "${VERSION}"
       ${StdUtils.ExecShellAsUser} $0 "$appExe" "open" "--updated"
     ${elseIf} $0 == "${VERSION}"
       System::Call 'kernel32::SetEnvironmentVariableW(w "OK_UPDATE_RESUME_TRAY", p 0)'

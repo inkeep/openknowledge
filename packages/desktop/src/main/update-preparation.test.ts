@@ -94,6 +94,29 @@ test('cancelling a prepared quit restores Cloud sync and requires fresh preparat
   expect(rig.prepare).toHaveBeenCalledTimes(2);
 });
 
+test('a start counts from the first moment of a quit until that quit is refused or called off', async () => {
+  const rig = fixture();
+  rig.gate.noteStart();
+  expect(rig.gate.startedAgain()).toBe(false);
+
+  rig.prepare.mockResolvedValueOnce('cloud-recovery-held');
+  rig.requestQuit();
+  rig.gate.noteStart();
+  expect(rig.gate.startedAgain()).toBe(true);
+  await vi.waitFor(() => expect(rig.blocked).toHaveBeenCalledOnce());
+  expect(rig.gate.startedAgain()).toBe(false);
+
+  rig.requestQuit();
+  rig.gate.noteStart();
+  await vi.waitFor(() => expect(rig.later).toHaveLength(1));
+  rig.later[0]?.();
+  expect(rig.requestQuit().defaultPrevented).toBe(false);
+  expect(rig.gate.startedAgain()).toBe(true);
+
+  rig.gate.cancel();
+  expect(rig.gate.startedAgain()).toBe(false);
+});
+
 test('an obsolete preparation cannot resume quit after cancellation', async () => {
   const rig = fixture();
   const pending = Promise.withResolvers<OkUpdateRelaunchBlockedReason | undefined>();

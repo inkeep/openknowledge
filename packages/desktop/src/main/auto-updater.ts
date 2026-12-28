@@ -191,6 +191,7 @@ interface StartAutoUpdaterOpts {
   quit?: {
     onQuit(listener: (exitCode: number) => void): void;
     preparedQuit(): 'app' | 'icon' | null;
+    startedAgain(): boolean;
     showIcon(): boolean;
     openMenuBar(version: string): void;
   };
@@ -1860,7 +1861,10 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
 
   const quit = opts.quit;
   if (quit && (platform === 'win32' || platform === 'darwin')) {
-    if (platform === 'win32') delete process.env.OK_UPDATE_RESUME_TRAY;
+    if (platform === 'win32') {
+      delete process.env.OK_UPDATE_RESUME_TRAY;
+      delete process.env.OK_UPDATE_OPEN_APP;
+    }
     const versionToResume = (): string | null => {
       if (platform === 'win32')
         return updater.autoInstallOnAppQuit && !updater.quitAndInstallCalled
@@ -1877,17 +1881,20 @@ export function startAutoUpdater(opts: StartAutoUpdaterOpts): StartAutoUpdaterHa
         if (platform === 'win32') updater.autoInstallOnAppQuit = false;
         return;
       }
-      const wanted =
-        exitCode === 0 && isPackaged && !uninstalling && source === 'app' && quit.showIcon();
-      const version = wanted ? versionToResume() : null;
+      const installs = exitCode === 0 && isPackaged && !uninstalling;
+      const opensApp = installs && platform === 'win32' && quit.startedAgain();
+      const wanted = installs && source === 'app' && quit.showIcon();
+      const version = opensApp || wanted ? versionToResume() : null;
       logger.info('quit finished with an update prepared', {
         source,
         exitCode,
         iconShouldReturn: wanted,
-        iconReturnsWith: version,
+        appShouldOpen: opensApp,
+        returnsWith: version,
       });
       if (version === null) return;
       if (platform === 'darwin') quit.openMenuBar(version);
+      else if (opensApp) process.env.OK_UPDATE_OPEN_APP = version;
       else process.env.OK_UPDATE_RESUME_TRAY = version;
     });
   }

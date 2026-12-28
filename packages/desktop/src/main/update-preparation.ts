@@ -20,6 +20,7 @@ export function createUpdatePreparation(deps: UpdatePreparationDeps) {
   let fromIcon = false;
   let pending: Promise<OkUpdateRelaunchBlockedReason | undefined> | null = null;
   let quitPending = false;
+  let startedAgain = false;
 
   const prepare = (): Promise<OkUpdateRelaunchBlockedReason | undefined> => {
     if (ready) return Promise.resolve(undefined);
@@ -57,6 +58,12 @@ export function createUpdatePreparation(deps: UpdatePreparationDeps) {
     holdsQuit(): boolean {
       return quitPending;
     },
+    noteStart(): void {
+      if (quitPending || ready) startedAgain = true;
+    },
+    startedAgain(): boolean {
+      return startedAgain;
+    },
     capture() {
       const captured = epoch;
       return () => ready && captured === epoch;
@@ -66,6 +73,7 @@ export function createUpdatePreparation(deps: UpdatePreparationDeps) {
       fromIcon = false;
       ready = false;
       quitPending = false;
+      startedAgain = false;
       deps.releaseInstallSnapshot?.();
       deps.restore();
     },
@@ -81,6 +89,7 @@ export function createUpdatePreparation(deps: UpdatePreparationDeps) {
         if (attempt !== epoch) return;
         if (reason !== undefined) {
           quitPending = false;
+          startedAgain = false;
           if (deps.postponeQuit(reason)) {
             const postponed = ++epoch;
             ready = false;

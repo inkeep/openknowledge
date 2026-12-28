@@ -6815,7 +6815,10 @@ function bootPrimaryInstance(): void {
       return answer;
     },
     getInitialArgv: () => process.argv,
-    onRelaunchWithoutTarget: revealWindowForRelaunch,
+    onRelaunchWithoutTarget: () => {
+      updatePreparation.noteStart();
+      revealWindowForRelaunch();
+    },
     log: {
       warn: (obj, msg) => getLogger('url-scheme').warn(obj, msg),
       info: (obj, msg) => getLogger('url-scheme').info(obj, msg),
@@ -6979,6 +6982,7 @@ function bootPrimaryInstance(): void {
                 flushDesktopLogger();
               }),
             preparedQuit: updatePreparation.preparedQuit,
+            startedAgain: updatePreparation.startedAgain,
             openMenuBar: (version) => {
               const channel = desktopChannel(app.isPackaged, DESKTOP_VARIANT.name, process.env);
               const child = spawnLoggedProcess(

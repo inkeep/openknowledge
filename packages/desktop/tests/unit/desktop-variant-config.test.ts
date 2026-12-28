@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -483,7 +483,7 @@ describe('desktop variant builder config', () => {
   );
 
   test.runIf(process.platform === 'win32')(
-    'Setup closes only its own apps and signals a reopen only for a new foreground launch',
+    'Setup closes only its own apps, and signals a reopen for whoever starts the app while it updates',
     async ({ task }) => {
       const nsis = readFileSync(resolve(desktopRoot, 'build/installer.nsh'), 'utf8');
       const macro = nsis.match(/^!macro customCheckAppRunning\s+([\s\S]*?)^!macroend/m)?.[1] ?? '';
@@ -502,6 +502,8 @@ describe('desktop variant builder config', () => {
 
       const scratch = mkdtempSync(join(tmpdir(), 'ok-setup-close-'));
       const installed = join(scratch, 'Open Knowledge');
+      const besideIt = `${installed} Beta`;
+      const apps: { child: ChildProcessWithoutNullStreams; exited: Promise<unknown> }[] = [];
       const startApp = async (folder: string, args: string[] = []) => {
         mkdirSync(folder, { recursive: true });
         const executable = join(folder, 'app.exe');
@@ -509,24 +511,27 @@ describe('desktop variant builder config', () => {
         const child = spawn(executable, args, { env: { SystemRoot: process.env.SystemRoot } });
         const exited = once(child, 'exit');
         await once(child, 'spawn');
+        apps.push({ child, exited });
         return { child, exited };
       };
-      const apps: Awaited<ReturnType<typeof startApp>>[] = [];
+      const startSetup = async (quitting: Awaited<ReturnType<typeof startApp>>) => {
+        const executable = JSON.stringify(join(besideIt, 'app.exe'));
+        quitting.child.stdin.end(
+          `const setup = require('node:child_process').spawn(${executable}, ['-e', 'setInterval(() => process.stderr.write("."), 50)'], { detached: true, stdio: ['ignore', 'ignore', 'inherit'] }); console.log(setup.pid);`,
+        );
+        const [pid] = await once(quitting.child.stdout, 'data');
+        return Number(String(pid));
+      };
       onTestFinished(async () => {
         for (const { child, exited } of apps) {
           if (child.exitCode === null && child.signalCode === null) child.kill();
           await exited;
+          child.stderr.destroy();
         }
         rmSync(scratch, { recursive: true, force: true, maxRetries: 10 });
       });
       const commandsEndAt = performance.now() + task.timeout * 0.8;
-      const app = await startApp(installed);
-      apps.push(app);
-      const setup = await startApp(`${installed} Beta`);
-      apps.push(setup);
-      const helper = await startApp(installed, ['-']);
-      apps.push(helper);
-      const run = (command: string) => {
+      const run = (command: string, setupPid: number) => {
         const timeLeft = Math.floor(commandsEndAt - performance.now());
         expect(timeLeft).toBeGreaterThan(0);
         const result = spawnSync(
@@ -535,7 +540,7 @@ describe('desktop variant builder config', () => {
             '-NoProfile',
             '-NonInteractive',
             '-C',
-            command.replaceAll('$setupPid', String(setup.child.pid)),
+            command.replaceAll('$setupPid', String(setupPid)),
           ],
           {
             env: { ...process.env, OK_NSIS_INSTALL_DIR: installed },
@@ -548,15 +553,23 @@ describe('desktop variant builder config', () => {
         return result.status;
       };
 
-      expect(run(check)).toBe(2);
-      expect(run(close)).toBe(0);
-      await Promise.all([app.exited, helper.exited]);
-      const reopened = await startApp(installed);
-      apps.push(reopened);
-      expect(run(close)).toBe(3);
-      await reopened.exited;
-      expect(run(check)).toBe(0);
-      expect(setup.child.exitCode).toBeNull();
+      const sibling = await startApp(besideIt);
+      for (const [click, status] of [
+        ['nobody clicks', 0],
+        ['a click before Setup starts', 3],
+        ['a click after Setup started', 3],
+      ] as const) {
+        const running = [await startApp(installed), await startApp(installed, ['-'])];
+        if (click === 'a click before Setup starts') running.push(await startApp(installed));
+        const setupPid = await startSetup(running[0]);
+        if (click === 'a click after Setup started') running.push(await startApp(installed));
+
+        expect(run(check, setupPid), click).toBe(2);
+        expect(run(close, setupPid), click).toBe(status);
+        await Promise.all(running.map(({ exited }) => exited));
+        expect(run(check, setupPid), click).toBe(0);
+      }
+      expect(sibling.child.exitCode).toBeNull();
     },
     120_000,
   );
