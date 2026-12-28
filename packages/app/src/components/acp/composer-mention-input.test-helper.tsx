@@ -31,7 +31,6 @@ export function MockComposerMentionInput({
   ariaDescribedBy,
   onEmptyChange,
   onContentChange,
-  onContentTransaction,
   onSubmit,
   onEscape,
   className,
@@ -45,7 +44,6 @@ export function MockComposerMentionInput({
   ariaDescribedBy?: string;
   onEmptyChange: (isEmpty: boolean) => void;
   onContentChange?: (doc: JSONContent) => void;
-  onContentTransaction?: (doc: JSONContent) => void;
   onSubmit: () => void;
   onEscape?: () => void;
   className?: string;
@@ -66,8 +64,7 @@ export function MockComposerMentionInput({
           : { type: 'paragraph', content: [{ type: 'text', text: value }] },
       ],
     };
-    if (onContentTransaction !== undefined) onContentTransaction(doc);
-    else onContentChange?.(doc);
+    onContentChange?.(doc);
   };
   useImperativeHandle(ref, () => ({
     focus: () => localRef.current?.focus(),

@@ -1,7 +1,5 @@
 import { useLingui } from '@lingui/react/macro';
 import type { JSONContent } from '@tiptap/core';
-import { isHistoryTransaction, redoDepth, undoDepth } from '@tiptap/pm/history';
-import type { Transaction } from '@tiptap/pm/state';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { type DragEvent, type Ref, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { clearComposerDraft, getComposerDraft } from '@/components/composer-draft-store';
@@ -40,13 +38,6 @@ import { cn } from '@/lib/utils';
 interface ComposerEditorView {
   dom: HTMLElement;
   dispatch: (tr: unknown) => void;
-}
-
-export interface ComposerContentEdit {
-  readonly transactions: readonly Transaction[];
-  readonly undoDepth: number;
-  readonly prevUndoDepth: number;
-  readonly historyDirection: 'undo' | 'redo' | null;
 }
 
 export type ComposerAttachmentDropPolicy =
@@ -89,7 +80,6 @@ export function ComposerMentionInput({
   ariaDescribedBy,
   onEmptyChange,
   onContentChange,
-  onContentTransaction,
   onMentionsChange,
   onReady,
   onSubmit,
@@ -109,7 +99,6 @@ export function ComposerMentionInput({
   ariaDescribedBy?: string;
   onEmptyChange: (isEmpty: boolean) => void;
   onContentChange?: (doc: JSONContent) => void;
-  onContentTransaction?: (doc: JSONContent, edit: ComposerContentEdit) => void;
   onMentionsChange?: (mentions: string[]) => void;
   onReady?: () => void;
   onSubmit: () => void;
@@ -142,17 +131,13 @@ export function ComposerMentionInput({
 
   const onEmptyChangeRef = useRef(onEmptyChange);
   const onContentChangeRef = useRef(onContentChange);
-  const onContentTransactionRef = useRef(onContentTransaction);
   const onMentionsChangeRef = useRef(onMentionsChange);
   const onSubmitRef = useRef(onSubmit);
   const onEscapeRef = useRef(onEscape);
   const onReadyRef = useRef(onReady);
-  const prevUndoDepthRef = useRef(0);
-  const prevRedoDepthRef = useRef(0);
   useEffect(() => {
     onEmptyChangeRef.current = onEmptyChange;
     onContentChangeRef.current = onContentChange;
-    onContentTransactionRef.current = onContentTransaction;
     onMentionsChangeRef.current = onMentionsChange;
     onSubmitRef.current = onSubmit;
     onEscapeRef.current = onEscape;
@@ -195,35 +180,12 @@ export function ComposerMentionInput({
         return false;
       },
     },
-    onTransaction: ({ editor, transaction, appendedTransactions }) => {
+    onTransaction: ({ editor }) => {
       setSlashMenuOffers(slashMenuOffersLeadingCommand(editor));
-      const transactions = [transaction, ...appendedTransactions];
-      const nextUndoDepth = Number(undoDepth(editor.state));
-      const nextRedoDepth = Number(redoDepth(editor.state));
-      const prevUndoDepth = prevUndoDepthRef.current;
-      const prevRedoDepth = prevRedoDepthRef.current;
-      prevUndoDepthRef.current = nextUndoDepth;
-      prevRedoDepthRef.current = nextRedoDepth;
-      if (!transactions.some((tr) => tr.docChanged)) return;
-      const historyDirection: ComposerContentEdit['historyDirection'] = transactions.some((tr) =>
-        isHistoryTransaction(tr),
-      )
-        ? nextRedoDepth < prevRedoDepth
-          ? 'redo'
-          : 'undo'
-        : null;
-      onContentTransactionRef.current?.(editor.getJSON(), {
-        transactions,
-        undoDepth: nextUndoDepth,
-        prevUndoDepth,
-        historyDirection,
-      });
     },
     onUpdate: ({ editor }) => {
       onEmptyChangeRef.current(isComposerEmpty(editor));
-      if (onContentTransactionRef.current === undefined) {
-        onContentChangeRef.current?.(editor.getJSON());
-      }
+      onContentChangeRef.current?.(editor.getJSON());
       onMentionsChangeRef.current?.(serializeComposerContent(editor).mentions);
       setSlashHint(resolveSlashTokenHint(composerFirstLineText(editor), getSlashCommands(editor)));
     },
@@ -294,9 +256,7 @@ export function ComposerMentionInput({
     const notifyContentMutation = (): void => {
       if (!editor) return;
       onEmptyChangeRef.current(isComposerEmpty(editor));
-      if (onContentTransactionRef.current === undefined) {
-        onContentChangeRef.current?.(editor.getJSON());
-      }
+      onContentChangeRef.current?.(editor.getJSON());
       onMentionsChangeRef.current?.(serializeComposerContent(editor).mentions);
       setSlashHint(resolveSlashTokenHint(composerFirstLineText(editor), getSlashCommands(editor)));
     };

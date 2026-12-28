@@ -123,10 +123,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useListedDocExt } from '@/components/use-document-editor-kind';
 import { WorkingAvatar } from '@/components/WorkingAvatar';
-import type {
-  ComposerContentEdit,
-  ComposerMentionInputHandle,
-} from '@/editor/ComposerMentionInput';
+import type { ComposerMentionInputHandle } from '@/editor/ComposerMentionInput';
 import { composerDocHasContent } from '@/editor/composer-mention/composer-doc';
 import {
   type MentionRecency,
@@ -208,6 +205,7 @@ import {
   keepHandedOverThreadDraft,
   loadStoredThreadDraft,
   releaseHandedOverThreadDraft,
+  removeStoredThreadDraft,
   threadDraftPlace,
   useThreadDraftAutosave,
 } from '@/lib/acp/thread-draft-storage';
@@ -776,15 +774,9 @@ export function ThreadView({
   const uploadsPending = pendingUploads.length > 0;
   const composerText = (): string => composerInstruction(composerRef.current);
   const saveDraftSoon = useThreadDraftAutosave(info.threadId, client);
-  const saveComposerDraftSoon = (
-    doc: JSONContent | null | undefined,
-    edit?: ComposerContentEdit,
-  ): void => {
+  const saveComposerDraftSoon = (doc: JSONContent | null | undefined): void => {
     if (doc == null) return;
-    saveDraftSoon(
-      { doc, passages: attachments.getAttachments().filter(isPassageAttachment) },
-      edit,
-    );
+    saveDraftSoon({ doc, passages: attachments.getAttachments().filter(isPassageAttachment) });
   };
   const saveDraftWithAttachments = useEffectEvent(() =>
     saveComposerDraftSoon(composerRef.current?.getDoc()),
@@ -809,6 +801,10 @@ export function ThreadView({
     composer.setDoc(stored.doc);
     if (stored.passages.length > 0 && !attachments.getAttachments().some(isPassageAttachment))
       attachments.appendParts(stored.passages);
+  };
+  const clearSentDraft = (): void => {
+    composerRef.current?.clear();
+    removeStoredThreadDraft(threadDraftPlace(info.threadId, draftBrain));
   };
   const uploads = useRef(new Set<Promise<void>>());
   const ingestFiles = async (files: readonly File[]): Promise<void> => {
@@ -1369,7 +1365,7 @@ export function ThreadView({
         isLatestDispatch(currentComposerSend(), draftKey) &&
         doc === JSON.stringify(composerRef.current?.getDoc())
       )
-        composerRef.current?.clear();
+        clearSentDraft();
       sendComposer({ kind: 'message-accepted' });
       followAgentOnSend();
       scrollApiRef.current?.scrollToEnd();
@@ -1728,7 +1724,7 @@ export function ThreadView({
           isLatestDispatch(currentComposerSend(), draftKey) &&
           doc === JSON.stringify(composerRef.current?.getDoc())
         ) {
-          composerRef.current?.clear();
+          clearSentDraft();
         }
       }
       return 'sent';
@@ -6057,7 +6053,7 @@ function ThreadComposer({
   settingsTriggerRef: RefObject<HTMLButtonElement | null>;
   composerDisabled: boolean;
   onComposerReady: () => void;
-  onComposerContentChange: (doc: JSONContent, edit?: ComposerContentEdit) => void;
+  onComposerContentChange: (doc: JSONContent) => void;
   mentionRecency: MentionRecency;
   onSubmit: () => void;
   submissionBusy: boolean;
@@ -6224,7 +6220,7 @@ function ThreadComposer({
           <div className="relative">
             <Composer.Input
               onReady={onComposerReady}
-              onContentTransaction={onComposerContentChange}
+              onContentChange={onComposerContentChange}
               ariaLabel={t`Message ${agentName}`}
               ariaDescribedBy={placeholderRotating ? composerHintId : undefined}
               onEmptyChange={setIsEmpty}
