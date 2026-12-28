@@ -6130,6 +6130,15 @@ msgstr "Recusar o convite para {workspace}?"
 msgid "Declined"
 msgstr "Recusado"
 
+msgid "Declining"
+msgstr "Recusando"
+
+msgid "Declining the invitation to {name}"
+msgstr "Recusando o convite para {name}"
+
+msgid "Declining the invitation to {name}…"
+msgstr "Recusando o convite para {name}…"
+
 msgid "Decoding"
 msgstr "Decodificação"
 

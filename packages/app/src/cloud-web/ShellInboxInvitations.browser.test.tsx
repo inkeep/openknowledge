@@ -243,7 +243,7 @@ test('Join keeps the invitation and its Joining state on screen when the inbox i
   ).toBe(0);
   expect(screen.queryByRole('dialog', { name: 'You accepted the invitation to Acme.' })).toBeNull();
   expect(within(popover).getByRole('button', { name: 'Joining Acme' })).toBeTruthy();
-  expect(screen.getByTestId('inbox-join-status').textContent).toBe('Joining Acme…');
+  expect(screen.getByTestId('inbox-answer-status').textContent).toBe('Joining Acme…');
   reread.release();
   await screen.findByRole('dialog', { name: 'You accepted the invitation to Acme.' });
   await waitFor(() => expect(screen.queryByTestId('inbox-invitations')).toBeNull());
@@ -276,6 +276,69 @@ test.for(['still out', 'failing'] as const)(
     if (reread === 'failing') await within(popover).findByText("Couldn't load invitations.");
     else expect(screen.queryByTestId('inbox-invitations')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Join Acme' })).toBeNull();
+  },
+);
+
+test.each([
+  [
+    'decline',
+    'Decline the invitation to Northwind',
+    'Declining the invitation to Northwind',
+    'Declining',
+  ],
+  ['accept', 'Join Northwind', 'Joining Northwind', 'Joining'],
+] as const)(
+  'only the selected invitation action is busy during %s',
+  async (operation, label, pendingLabel, progress) => {
+    const { fake, shownAt } = renderCloudWebAt('/acme', {
+      workspaces: [ACME],
+      brains: [],
+      invitationsForYou: [
+        INVITATION_TO_NORTHWIND,
+        {
+          ...INVITATION_TO_NORTHWIND,
+          id: 'inv-ws_contoso',
+          workspaceId: 'ws_contoso',
+          workspaceAlias: 'contoso',
+          workspaceName: 'Contoso',
+        },
+      ],
+    });
+    await shownAt('/acme');
+    await userEvent.click(await screen.findByTestId('notification-bell'));
+    const panel = within(await screen.findByTestId('inbox-invitations'));
+    const selected = await panel.findByRole('button', { name: label });
+    const request = `me.invitations.${operation}` as const;
+    const hold = fake.hold(request, { phase: 'answer' });
+    onTestFinished(() => hold.release());
+    fake.failNext(request, { status: 500 });
+    selected.focus();
+    await userEvent.keyboard('{Enter}');
+    await hold.reached;
+    expect(selected).toHaveFocus();
+    expect(selected).toHaveAccessibleName(pendingLabel);
+    expect(selected).toHaveTextContent(progress);
+    expect(panel.getByRole('status')).toHaveTextContent(`${pendingLabel}…`);
+    const actions = panel.getAllByRole('button');
+    expect(actions).toHaveLength(4);
+    expect(actions.filter((button) => button.getAttribute('aria-busy') === 'true')).toEqual([
+      selected,
+    ]);
+    await userEvent.keyboard('{Enter}');
+    for (const button of actions) {
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      button.click();
+    }
+    hold.release();
+    await panel.findByRole('alert');
+    expect(panel.getByRole('heading', { name: 'Invitations' })).toHaveFocus();
+    expect(panel.getByRole('button', { name: label })).toHaveAttribute('aria-disabled', 'false');
+    expect(panel.getByRole('status')).toBeEmptyDOMElement();
+    expect(
+      fake.requests
+        .map((entry) => entry.operation)
+        .filter((op) => op === 'me.invitations.accept' || op === 'me.invitations.decline'),
+    ).toEqual([request]);
   },
 );
 
@@ -312,25 +375,28 @@ test('Decline takes the invitation out of the inbox once declined, before the in
   );
 });
 
-test('Decline that fails keeps the invitation in the inbox and names the failure', async () => {
-  const { fake, shownAt } = renderCloudWebAt('/acme', {
-    workspaces: [ACME],
-    brains: [],
-    invitationsForYou: [INVITATION_TO_NORTHWIND],
-  });
-  await shownAt('/acme');
-  fake.failNext('me.invitations.decline', { status: 500 });
-  await userEvent.click(await screen.findByTestId('notification-bell'));
-  const popover = await screen.findByTestId('inbox-popover');
+test.each([{ status: 500 }, { answer: 'none', applied: true }] as const)(
+  'Decline without confirmation keeps the invitation and names the failure: %o',
+  async (failure) => {
+    const { fake, shownAt } = renderCloudWebAt('/acme', {
+      workspaces: [ACME],
+      brains: [],
+      invitationsForYou: [INVITATION_TO_NORTHWIND],
+    });
+    await shownAt('/acme');
+    fake.failNext('me.invitations.decline', failure);
+    await userEvent.click(await screen.findByTestId('notification-bell'));
+    const popover = await screen.findByTestId('inbox-popover');
 
-  await userEvent.click(
-    await within(popover).findByRole('button', { name: 'Decline the invitation to Northwind' }),
-  );
+    await userEvent.click(
+      await within(popover).findByRole('button', { name: 'Decline the invitation to Northwind' }),
+    );
 
-  expect((await within(popover).findByRole('alert')).textContent).toBe(
-    "Couldn't decline the invitation to Northwind. Try again.",
-  );
-  expect(
-    within(popover).getByRole('button', { name: 'Decline the invitation to Northwind' }),
-  ).toBeTruthy();
-});
+    expect((await within(popover).findByRole('alert')).textContent).toBe(
+      "Couldn't decline the invitation to Northwind. Try again.",
+    );
+    expect(
+      within(popover).getByRole('button', { name: 'Decline the invitation to Northwind' }),
+    ).toBeTruthy();
+  },
+);

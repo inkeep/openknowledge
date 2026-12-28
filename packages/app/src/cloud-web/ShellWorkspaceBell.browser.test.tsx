@@ -777,7 +777,7 @@ describe('invitations for you in the web shell inbox', () => {
     await userEvent.click(await screen.findByTestId('notification-bell'));
     const popover = screen.getByTestId('inbox-popover');
     const join = await within(popover).findByRole('button', { name: 'Join Northwind' });
-    const status = within(popover).getByTestId('inbox-join-status');
+    const status = within(popover).getByTestId('inbox-answer-status');
     expect(status.textContent).toBe('');
     const held = installed?.hold('me.invitations.accept');
     if (held === undefined) throw new Error('the settings API fake is not installed');
@@ -795,7 +795,7 @@ describe('invitations for you in the web shell inbox', () => {
     );
   });
 
-  test('Join keeps its name and announces nothing while a Decline is in flight', async () => {
+  test('Join stays idle while the inbox announces Decline', async () => {
     renderBellAt('/acme', [], {
       invitationsForYou: [invitationForYou('ws_northwind', 'Northwind')],
     });
@@ -804,7 +804,7 @@ describe('invitations for you in the web shell inbox', () => {
     const decline = await within(popover).findByRole('button', {
       name: 'Decline the invitation to Northwind',
     });
-    const status = within(popover).getByTestId('inbox-join-status');
+    const status = within(popover).getByTestId('inbox-answer-status');
     const held = installed?.hold('me.invitations.decline');
     if (held === undefined) throw new Error('the settings API fake is not installed');
     try {
@@ -812,7 +812,8 @@ describe('invitations for you in the web shell inbox', () => {
       await held.reached;
       const join = within(popover).getByRole('button', { name: 'Join Northwind' });
       expect(join.textContent).toBe('Join');
-      expect(status.textContent).toBe('');
+      expect(join).not.toHaveAttribute('aria-busy');
+      expect(status.textContent).toBe('Declining the invitation to Northwind…');
     } finally {
       held.release();
     }

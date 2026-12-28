@@ -6130,6 +6130,15 @@ msgstr "{workspace}-এর আমন্ত্রণ প্রত্যাখ্�
 msgid "Declined"
 msgstr "প্রত্যাখ্যাত"
 
+msgid "Declining"
+msgstr "প্রত্যাখ্যান করা হচ্ছে"
+
+msgid "Declining the invitation to {name}"
+msgstr "{name}-এর আমন্ত্রণ প্রত্যাখ্যান করা হচ্ছে"
+
+msgid "Declining the invitation to {name}…"
+msgstr "{name}-এর আমন্ত্রণ প্রত্যাখ্যান করা হচ্ছে…"
+
 msgid "Decoding"
 msgstr "ডিকোডিং"
 

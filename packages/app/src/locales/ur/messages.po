@@ -6130,6 +6130,15 @@ msgstr "{workspace} کی دعوت مسترد کریں؟"
 msgid "Declined"
 msgstr "مسترد کر دیا گیا"
 
+msgid "Declining"
+msgstr "مسترد ہو رہا ہے"
+
+msgid "Declining the invitation to {name}"
+msgstr "{name} کی دعوت مسترد کی جا رہی ہے"
+
+msgid "Declining the invitation to {name}…"
+msgstr "{name} کی دعوت مسترد کی جا رہی ہے…"
+
 msgid "Decoding"
 msgstr "ڈی کوڈنگ"
 

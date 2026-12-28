@@ -6130,6 +6130,15 @@ msgstr "{workspace} 초대를 거절할까요?"
 msgid "Declined"
 msgstr "거절함"
 
+msgid "Declining"
+msgstr "거절 중"
+
+msgid "Declining the invitation to {name}"
+msgstr "{name} 초대 거절 중"
+
+msgid "Declining the invitation to {name}…"
+msgstr "{name} 초대 거절 중…"
+
 msgid "Decoding"
 msgstr "디코딩"
 

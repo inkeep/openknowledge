@@ -204,10 +204,9 @@ export function ShellInboxInvitations({
   };
 
   const locked = busy !== null;
-  const joiningName =
-    busy?.action === 'join'
-      ? items.find((invitation) => invitation.id === busy.invitationId)?.workspaceName
-      : undefined;
+  const pendingName = items.find(
+    (invitation) => invitation.id === busy?.invitationId,
+  )?.workspaceName;
 
   return (
     <section aria-labelledby={headingId} data-testid="inbox-invitations">
@@ -260,6 +259,7 @@ export function ShellInboxInvitations({
           const name = invitation.workspaceName;
           const busyThis = busy?.invitationId === invitation.id;
           const joiningThis = busyThis && busy.action === 'join';
+          const decliningThis = busyThis && busy.action === 'decline';
           return (
             <InvitationRow key={invitation.id} seed={invitation.workspaceId} name={name}>
               <span
@@ -279,16 +279,21 @@ export function ShellInboxInvitations({
                 <Button
                   variant="outline-mono"
                   size="xs"
+                  pending={decliningThis}
                   disabled={locked}
                   focusableWhenDisabled
-                  aria-label={t`Decline the invitation to ${name}`}
+                  aria-label={
+                    decliningThis
+                      ? t`Declining the invitation to ${name}`
+                      : t`Decline the invitation to ${name}`
+                  }
                   onClick={() => void answer('decline', invitation)}
                 >
-                  <Trans>Decline</Trans>
+                  {decliningThis ? <Trans>Declining</Trans> : <Trans>Decline</Trans>}
                 </Button>
                 <Button
                   size="xs"
-                  pending={busyThis}
+                  pending={joiningThis}
                   disabled={locked}
                   focusableWhenDisabled
                   aria-label={joiningThis ? t`Joining ${name}` : t`Join ${name}`}
@@ -301,10 +306,12 @@ export function ShellInboxInvitations({
           );
         })}
       </ul>
-      <div role="status" aria-live="polite" className="sr-only" data-testid="inbox-join-status">
-        {joiningName === undefined
+      <div role="status" aria-live="polite" className="sr-only" data-testid="inbox-answer-status">
+        {pendingName === undefined
           ? null
-          : t`Joining ${{ joiningName: escapeNameForDisplay(joiningName) }}…`}
+          : busy?.action === 'decline'
+            ? t`Declining the invitation to ${{ name: escapeNameForDisplay(pendingName) }}…`
+            : t`Joining ${{ joiningName: escapeNameForDisplay(pendingName) }}…`}
       </div>
       {failure === null ? null : (
         <p role="alert" className="wrap-anywhere px-2 pb-2 text-destructive text-xs">

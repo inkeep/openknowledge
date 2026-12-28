@@ -6130,6 +6130,15 @@ msgstr "拒绝加入 {workspace} 的邀请？"
 msgid "Declined"
 msgstr "已拒绝"
 
+msgid "Declining"
+msgstr "正在拒绝"
+
+msgid "Declining the invitation to {name}"
+msgstr "正在拒绝 {name} 的邀请"
+
+msgid "Declining the invitation to {name}…"
+msgstr "正在拒绝 {name} 的邀请…"
+
 msgid "Decoding"
 msgstr "解码"
 

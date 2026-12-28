@@ -6132,6 +6132,15 @@ msgstr "Отклонить приглашение в {workspace}?"
 msgid "Declined"
 msgstr "Отклонено"
 
+msgid "Declining"
+msgstr "Отклонение"
+
+msgid "Declining the invitation to {name}"
+msgstr "Отклонение приглашения в рабочее пространство «{name}»"
+
+msgid "Declining the invitation to {name}…"
+msgstr "Отклонение приглашения в рабочее пространство «{name}»…"
+
 msgid "Decoding"
 msgstr "Декодирование"
 
