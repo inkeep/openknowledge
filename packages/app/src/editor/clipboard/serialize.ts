@@ -341,6 +341,11 @@ class MdastClipboardSerializer extends DOMSerializer {
     target?: HTMLElement | DocumentFragment,
   ): HTMLElement | DocumentFragment {
     const serialized = this.serializeByRoute(fragment, options, target);
+    for (const element of serialized.querySelectorAll(
+      ':is(li, blockquote, .callout, .accordion-summary)[dir="auto"]',
+    )) {
+      if (!element.matches(':is(:dir(rtl), [dir="auto"] *)')) element.removeAttribute('dir');
+    }
     if (this.resolveUserMentionName) labelUserMentionSpans(serialized, this.resolveUserMentionName);
     return serialized;
   }

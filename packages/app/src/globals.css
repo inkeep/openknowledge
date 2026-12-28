@@ -3555,7 +3555,7 @@ html [data-slot="shell-sidebar"] > [data-slot="sidebar-inner"] {
 }
 
 .callout {
-  @apply py-3 px-4 pl-5;
+  @apply py-3 ps-5 pe-4;
 }
 
 .callout-collapsible > summary {

@@ -22,7 +22,7 @@ export function Accordion(props: AccordionProps) {
       id={props.id}
       name={props.name}
     >
-      <summary className="accordion-summary" contentEditable={false}>
+      <summary dir="auto" className="accordion-summary" contentEditable={false}>
         <ChevronRight size={14} className="accordion-chevron" aria-hidden="true" />
         {IconOverride ? (
           <IconOverride size={16} className="accordion-icon" aria-hidden="true" />

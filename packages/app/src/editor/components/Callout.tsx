@@ -126,6 +126,7 @@ export function Callout(props: CalloutProps) {
     const defaultOpen = props.defaultOpen ?? true;
     return (
       <details
+        dir="auto"
         className="callout callout-collapsible"
         data-callout-type={type}
         open={defaultOpen}
@@ -145,7 +146,7 @@ export function Callout(props: CalloutProps) {
   }
 
   return (
-    <div className="callout callout-static" data-callout-type={type} style={rootStyle}>
+    <div dir="auto" className="callout callout-static" data-callout-type={type} style={rootStyle}>
       {header}
       <div className="callout-body">{props.children}</div>
     </div>

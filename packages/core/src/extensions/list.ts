@@ -456,6 +456,7 @@ export const ListItemNode = Node.create<ListItemOptions>({
       return [
         'li',
         mergeAttributes(HTMLAttributes, {
+          dir: 'auto',
           'data-type': 'taskItem',
           'data-checked': node.attrs.checked ? 'true' : 'false',
         }),
@@ -473,13 +474,14 @@ export const ListItemNode = Node.create<ListItemOptions>({
         ['div', 0],
       ];
     }
-    return ['li', mergeAttributes(HTMLAttributes), 0];
+    return ['li', mergeAttributes(HTMLAttributes, { dir: 'auto' }), 0];
   },
 
   addNodeView() {
     const { dispatchToggle } = this.options;
     return ({ node, getPos, editor, HTMLAttributes }) => {
       const li = document.createElement('li');
+      li.dir = 'auto';
       Object.entries(
         mergeAttributes(
           HTMLAttributes,

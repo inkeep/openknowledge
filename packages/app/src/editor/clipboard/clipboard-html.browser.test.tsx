@@ -1231,3 +1231,22 @@ describe('a component in a marked part of a page', () => {
     },
   );
 });
+
+test('an English list and quote take the direction of the mail they are pasted into', async () => {
+  const editor = await mountClipboardEditor('- Beans\n- [ ] Peas\n\n> Harvest');
+  editor.commands.selectAll();
+  const mail = mailOf(take(editor));
+  expect(
+    [...mail.querySelectorAll('li, blockquote')].map((element) => element.getAttribute('dir')),
+  ).toEqual([null, null, null]);
+});
+
+test('a nested English item stays on the left when pasted below a Hebrew item', async () => {
+  const editor = await mountClipboardEditor('- שלום\n  - Hello');
+  editor.commands.selectAll();
+  const mail = mailOf(take(editor));
+  expect([...mail.querySelectorAll('li')].map((item) => getComputedStyle(item).direction)).toEqual([
+    'rtl',
+    'ltr',
+  ]);
+});

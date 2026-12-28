@@ -435,3 +435,40 @@ describe('while another writer changes the same Tabs block', () => {
     }
   });
 });
+
+test('the callout line and section fold sit beside right-to-left titles', async () => {
+  const { editor } = openMarkdownPage(
+    '<Callout title="تنبيه">\n\nBody\n\n</Callout>\n\n<Accordion title="פרטים">\n\nBody\n\n</Accordion>\n\n<Callout collapsible>\n\n- فارسی\n\n</Callout>\n\n<Callout>\n\n- First\n\nسلام\n\n</Callout>\n\n<Callout>\n\nFirst\n\n<Accordion title="More">\n\n- سلام\n\n</Accordion>\n\n</Callout>',
+  );
+  await expect.element(titleField.first()).toHaveTextContent('تنبيه');
+  const lines = [...editor.view.dom.querySelectorAll('.callout')].map((callout) =>
+    getComputedStyle(callout, '::before'),
+  );
+  expect(lines.map((line) => parseFloat(line.right) < parseFloat(line.left))).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+  const fold = detailsOf('פרטים').querySelector('svg');
+  if (!fold) throw new Error('Missing fold');
+  expect(fold.getBoundingClientRect().left).toBeGreaterThan(
+    page.getByText('פרטים').element().getBoundingClientRect().right,
+  );
+});
+
+test('code, a table and tabs in a right-to-left callout still run from left to right', async () => {
+  const { editor } = openMarkdownPage(
+    '<Callout title="تنبيه">\n\n```js\nrun();\n```\n\n| One | Two |\n| --- | --- |\n| 1 | 2 |\n\n<Tabs>\n<Tab label="macOS">\n\nMac\n\n</Tab>\n<Tab label="Linux">\n\nPenguin\n\n</Tab>\n</Tabs>\n\n</Callout>',
+  );
+  const tabs = page.getByRole('tab');
+  await expect.element(tabs).toHaveLength(2);
+  const leftOf = (element: Element) => element.getBoundingClientRect().left;
+  const [firstTab, secondTab] = tabs.elements().map(leftOf);
+  expect(firstTab).toBeLessThan(secondTab);
+  const [firstColumn, secondColumn] = [...editor.view.dom.querySelectorAll('th')].map(leftOf);
+  expect(firstColumn).toBeLessThan(secondColumn);
+  const code = editor.view.dom.querySelector('pre code');
+  if (!code) throw new Error('Missing code');
+  expect(getComputedStyle(code).direction).toBe('ltr');
+});

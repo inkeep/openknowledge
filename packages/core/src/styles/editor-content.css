@@ -54,16 +54,32 @@
 }
 .ProseMirror ul {
   list-style-type: disc;
-  padding-left: 1.5em;
+  padding-inline: 0;
   margin-bottom: 0.5em;
 }
 .ProseMirror ol {
   list-style-type: decimal;
-  padding-left: 2.5em;
+  padding-inline: 0;
   margin-bottom: 0.5em;
 }
 .ProseMirror li {
   margin-bottom: 0.15em;
+  text-align: inherit;
+}
+.ProseMirror ul > li {
+  margin-inline-start: 1.5em;
+}
+.ProseMirror ol > li {
+  margin-inline-start: 2.5em;
+}
+.ProseMirror ol > li:dir(rtl) {
+  margin-inline-start: 5ch;
+}
+.ProseMirror :is(li, li > div) > :is(ul, ol) {
+  padding-inline-end: 1.5em;
+}
+.ProseMirror :is(li, li > div) > :is(ul, ol) > li {
+  margin-inline-end: -1.5em;
 }
 .ProseMirror li > p {
   margin-bottom: 0.15em;
@@ -75,9 +91,8 @@
 .ProseMirror ul ul ul {
   list-style-type: square;
 }
-.ProseMirror ul:has(> li[data-type="taskItem"]):not(:has(> li:not([data-type="taskItem"]))) {
-  list-style: none;
-  padding-left: 0;
+.ProseMirror ul:has(> li[data-type="taskItem"]):not(:has(> li:not([data-type="taskItem"]))) > li {
+  margin-inline-start: 0;
 }
 .ProseMirror li[data-type="taskItem"] {
   list-style-type: none;
@@ -117,11 +132,43 @@
   color: var(--muted-foreground);
 }
 .ProseMirror blockquote {
-  border-left: 3px solid var(--callout-quote-color);
-  padding-left: 1em;
-  margin-left: 0;
+  border-inline-start: 3px solid var(--callout-quote-color);
+  padding-inline-start: 1em;
+  margin-inline-start: 0;
   margin-bottom: 0.5em;
   color: var(--muted-foreground);
+}
+.ProseMirror
+  blockquote:has(
+    > blockquote:first-child:dir(rtl),
+    > :is(ul, ol):first-child > li:first-child:dir(rtl)
+  ),
+.callout:not(:has(> :is(.callout-header, .callout-summary) .callout-title:not(:empty))):has(
+  > .callout-body > blockquote:first-child:dir(rtl),
+  > .callout-body > :is(ul, ol):first-child > li:first-child:dir(rtl),
+  > .callout-body > .component-children > * > blockquote:first-child:dir(rtl),
+  > .callout-body > .component-children > * > :is(ul, ol):first-child > li:first-child:dir(rtl)
+) {
+  direction: rtl;
+}
+.ProseMirror
+  blockquote:has(
+    > blockquote:first-child:dir(ltr),
+    > :is(ul, ol):first-child > li:first-child:dir(ltr)
+  ),
+.callout:not(:has(> :is(.callout-header, .callout-summary) .callout-title:not(:empty))):has(
+  > .callout-body > blockquote:first-child:dir(ltr),
+  > .callout-body > :is(ul, ol):first-child > li:first-child:dir(ltr),
+  > .callout-body > .component-children > * > blockquote:first-child:dir(ltr),
+  > .callout-body > .component-children > * > :is(ul, ol):first-child > li:first-child:dir(ltr)
+) {
+  direction: ltr;
+}
+:root:not([dir="rtl"])
+  .ProseMirror
+  [dir="auto"]
+  :is(.ok-codeblock, .tableWrapper, .katex, .jsx-component-wrapper) {
+  direction: ltr;
 }
 .ProseMirror pre {
   background: var(--syntax-bg);
@@ -384,7 +431,7 @@
   position: absolute;
   top: 0.5rem;
   bottom: 0.5rem;
-  left: 0.5rem;
+  inset-inline-start: 0.5rem;
   width: 2px;
   border-radius: 9999px;
   background: var(--callout-type-color);
@@ -442,6 +489,9 @@
 }
 .callout-collapsible[open] > summary > .callout-chevron {
   transform: rotate(-180deg);
+}
+.accordion-summary:dir(rtl) > .accordion-chevron {
+  scale: -1 1;
 }
 .footnote-ref {
   font-size: 0.75em;

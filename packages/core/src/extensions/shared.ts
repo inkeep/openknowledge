@@ -60,7 +60,7 @@ export const sharedExtensions = [
   UnderlineFidelity,
   CodeMarkFidelity,
   DocumentCodeBlockFidelity,
-  BlockquoteFidelity,
+  BlockquoteFidelity.configure({ HTMLAttributes: { dir: 'auto' } }),
   HeadingFidelity,
   ThematicBreakFidelity,
   LinkFidelity,

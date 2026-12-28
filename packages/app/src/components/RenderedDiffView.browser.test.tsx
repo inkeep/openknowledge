@@ -483,3 +483,13 @@ test('a malformed MDX block in a rendered diff shows its source read-only', asyn
     false,
   );
 });
+
+test('an earlier list and quote keep their direction when shown as deletions', async () => {
+  const pane = await mountDiff('Keep\n\n- שלום\n- [ ] فارسی\n\n> مرحبا', 'Keep');
+  const deleted = pane.querySelectorAll('[data-diff-deleted] :is(li, blockquote)');
+  expect([...deleted].map((element) => getComputedStyle(element).direction)).toEqual([
+    'rtl',
+    'rtl',
+    'rtl',
+  ]);
+});
