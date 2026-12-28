@@ -59,9 +59,9 @@ const faults = vi.hoisted(() => {
 });
 
 function Faulty({ part, children }: { readonly part: Part; readonly children: ReactNode }) {
+  const makeError = useSyncExternalStore(faults.subscribe, () => faults.of(part));
   const download = faults.download(part);
   if (download !== undefined) use(download);
-  const makeError = useSyncExternalStore(faults.subscribe, () => faults.of(part));
   if (makeError !== undefined) {
     const error = makeError();
     faults.thrown.push(error);

@@ -4,7 +4,7 @@ import { createDecoder, readVarString, readVarUint } from 'lib0/decoding';
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from 'lib0/encoding';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { PreSyncDisconnectError, SyncAccessError } from '@/editor/sync-promise';
+import { PreSyncDisconnectError, SyncAccessError, SyncTimeoutError } from '@/editor/sync-promise';
 import { getCollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
 import { deepActiveElement } from '@/lib/focus-return';
@@ -12,39 +12,33 @@ import { openPaneWindow } from './pane-window.test-helper';
 
 type PageAnswer = 'open' | 'hold' | 'refuse' | 'drop';
 
-function allowReactRecoveryFor(
-  documentPath: string,
-  Cause: typeof SyncAccessError | typeof PreSyncDisconnectError,
-) {
-  let listening = true;
-  const stop = () => {
-    if (listening) window.removeEventListener('error', onRecovery);
-    listening = false;
-  };
-  function onRecovery(event: ErrorEvent) {
-    const error: unknown = event.error;
-    if (
-      error instanceof Error &&
-      error.message ===
-        'There was an error during concurrent rendering but React was able to recover by instead synchronously rendering the entire root.' &&
-      error.cause instanceof Cause &&
-      error.cause.documentPath === documentPath &&
-      error.cause.constructor === Cause
-    ) {
-      event.preventDefault();
-      stop();
-    }
-  }
-  window.addEventListener('error', onRecovery);
-  onTestFinished(stop);
-  return stop;
-}
+const FAILURE_AFTER = {
+  hold: SyncTimeoutError,
+  refuse: SyncAccessError,
+  drop: PreSyncDisconnectError,
+};
+
+const RECOVERED_BY_REACT =
+  'There was an error during concurrent rendering but React was able to recover by instead synchronously rendering the entire root.';
 
 function answerPagesOnTheConnection() {
   const answers = new Map<string, PageAnswer>();
   const held = new Map<string, (() => void)[]>();
   const shut = new Set<string>();
   const sockets = new Set<FakeCollabSocket>();
+  const letFail: { path: string; Failure: (typeof FAILURE_AFTER)[keyof typeof FAILURE_AFTER] }[] =
+    [];
+  const acceptRecovery = (event: ErrorEvent) => {
+    const error: unknown = event.error;
+    if (!(error instanceof Error) || error.message !== RECOVERED_BY_REACT) return;
+    const { cause } = error;
+    const caused = letFail.some(
+      ({ path, Failure }) => cause instanceof Failure && cause.documentPath === path,
+    );
+    if (caused) event.preventDefault();
+  };
+  window.addEventListener('error', acceptRecovery);
+  onTestFinished(() => window.removeEventListener('error', acceptRecovery));
   const receive = FakeCollabSocket.prototype.receive;
   const spy = vi.spyOn(FakeCollabSocket.prototype, 'receive').mockImplementation(function deliver(
     this: FakeCollabSocket,
@@ -86,6 +80,7 @@ function answerPagesOnTheConnection() {
   onTestFinished(() => spy.mockRestore());
   return {
     answer(documentPath: string, answer: PageAnswer) {
+      if (answer !== 'open') letFail.push({ path: documentPath, Failure: FAILURE_AFTER[answer] });
       answers.set(documentPath, answer);
       const waiting = held.get(documentPath) ?? [];
       held.delete(documentPath);
@@ -185,10 +180,8 @@ test('a page that is refused while it loads takes focus only from the Files row 
   await openHeld('shortcut.md');
   await switchTab('first.md');
   await switchTab('shortcut.md');
-  const endRefusal = allowReactRecoveryFor('shortcut.md', SyncAccessError);
   connection.answer('shortcut.md', 'refuse');
   await expect.element(tryAgain).toBeVisible();
-  endRefusal();
   await expectFilesFocus('shortcut.md');
 
   await openHeld('left.md');
@@ -222,12 +215,10 @@ test('a page that is slow or loses its connection says which, keeps Try again un
   await expect.element(tryAgain).toBeVisible();
   window.__okPerfOverrides = overrides;
 
-  const endDisconnect = allowReactRecoveryFor('dropped.md', PreSyncDisconnectError);
   connection.answer('dropped.md', 'drop');
   await row('dropped.md').click();
   const dropped = page.getByRole('region', { name: 'Connection dropped' });
   await expect.element(dropped.getByRole('alert')).toMatchTextContent(/dropped\.md/);
-  endDisconnect();
   await expect.element(tryAgain).toHaveFocus();
 
   connection.answer('dropped.md', 'hold');

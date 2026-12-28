@@ -71,6 +71,7 @@ test('the terminal uses the same appearance as the account or device and follows
     expect(root).toHaveAttribute('lang', 'es');
     expect(root).toHaveClass('dark');
     expect(root).toHaveAttribute('data-color-theme', savedTheme.id);
+    expect(root).toHaveAttribute('data-theme-color-transitions');
     expect(surface).toHaveStyle('background-color: rgb(35, 52, 71)');
   });
 
