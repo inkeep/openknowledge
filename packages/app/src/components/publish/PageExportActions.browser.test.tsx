@@ -4,10 +4,12 @@ import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { I18nProvider } from '@lingui/react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
+import type { Node as PmNode } from '@tiptap/pm/model';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
+import { setV1CommentDraftRange, V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { LoadingImage } from '@/components/ui/loading-image';
@@ -46,10 +48,15 @@ import { publishStudioPaths } from '@/lib/studio-doc-views';
 import { toast } from '@/lib/toast';
 import { replaceEachFrameDocumentAfterItOpens } from '@/test-utils/replaced-frame-document.test-helper';
 import { applyTheme } from '../../../tests/foundation/color-contrast.test-helper';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { DocumentExport } from './PageExportActions';
 
 vi.mock('@/hooks/use-mention-name', () => ({
   useMentionName: () => () => 'Jane Doe',
+}));
+vi.mock('@/comments/v1-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/comments/v1-client')>()),
+  listCommentThreads: async () => ({ ok: true, value: [] }),
 }));
 
 const BODY = '# Launch plan\n\nShip the Acme beta on Monday.\n';
@@ -905,6 +912,69 @@ test('when only the browser can read the bytes, a public picture prints but a si
   expect(await printPageContent(container, 'Sea', () => null)).toMatchObject({ missingImages: 1 });
 });
 
+const picture = (width: number, height: number) =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`)}`;
+
+test('a picture taller than the paper is printed whole on one sheet, a very long one at its own size', async () => {
+  const poster = picture(1080, 1920);
+  const { container: editor } = render(
+    <I18nProvider i18n={i18n}>
+      <p>
+        <LoadingImage src={poster} alt="Poster" />
+      </p>
+      <div className="jsx-component-wrapper">
+        <LoadingImage src={poster} alt="Poster" width={600} />
+      </div>
+      <div className="jsx-component-wrapper">
+        <LoadingImage src={poster} alt="Poster" width={600} height={1067} />
+      </div>
+      <p>
+        <LoadingImage src={picture(400, 3200)} alt="Chat" />
+      </p>
+    </I18nProvider>,
+  );
+  editor.className = 'ProseMirror';
+  const printed = catchPrints();
+  await printPageContent(editor, 'Poster', () => null);
+  const [frame] = printed;
+  frame.style.width = '690px';
+  frame.style.height = '1000px';
+  const [free, withWidth, withBoth, chat] = frame.contentDocument?.images ?? [];
+  for (const image of [free, withWidth, withBoth]) {
+    const { height } = image.getBoundingClientRect();
+    expect(height).toBeLessThan(1000);
+    expect(height).toBeGreaterThan(900);
+    expect(getComputedStyle(image).objectFit).toBe('contain');
+  }
+  const { width, height } = free.getBoundingClientRect();
+  expect(width / height).toBeCloseTo(1080 / 1920, 1);
+  expect(withBoth.closest('.ok-image-slot')?.getBoundingClientRect().height).toBe(
+    withBoth.getBoundingClientRect().height,
+  );
+  expect(chat.getBoundingClientRect().height).toBe(3200);
+
+  frame.style.height = '0';
+  expect(withBoth.getBoundingClientRect().height).toBeCloseTo((600 * 1920) / 1080, 0);
+});
+
+test('tall pictures in one paragraph follow each other sheet by sheet', async () => {
+  const poster = `![Poster](${picture(1080, 1920)})`;
+  const editor = await mountClipboardEditor(`${poster} ${poster}`);
+  const content = editor.view.dom;
+  await expect.poll(() => content.querySelectorAll('.ok-image-slot img')).toHaveLength(2);
+  const printed = catchPrints();
+  await printPageContent(content, 'Posters', () => null);
+  const [frame] = printed;
+  frame.style.width = '690px';
+  frame.style.height = '1000px';
+  const [first, second] = Array.from(frame.contentDocument?.images ?? [], (image) =>
+    image.getBoundingClientRect(),
+  );
+  expect(first.height).toBeGreaterThan(900);
+  expect(second.top - first.top).toBeGreaterThan(first.height);
+  expect(second.top - first.top).toBeLessThanOrEqual(1000);
+});
+
 test('a printed picture ends at the edge of the image', async () => {
   const { container: editor } = render(
     <div className="jsx-component-wrapper">
@@ -1227,6 +1297,126 @@ test('the PDF keeps the words another person selected without their highlight or
   const paragraph = printed[0].contentDocument?.querySelector('p');
   expect(paragraph?.innerText).toBe('Rain at the ridge');
   expect(paragraph?.querySelector('.collaboration-cursor__selection')).toBeNull();
+});
+
+describe('what the editor marks on the screen stays out of the PDF', () => {
+  const PAGE = `==08:45== and 09:30\n\n| Item | Price |\n|---|---|\n| Soup | 5 |\n\n<Callout>\n\nReturn the keys.\n\n</Callout>\n\n<img src="${PIXEL_PNG}" alt="Map" />\n\n$$\nx^2\n$$\n\nLast`;
+
+  function rangeOf(editor: Editor, wanted: (node: PmNode) => boolean) {
+    let range: { from: number; to: number } | undefined;
+    editor.state.doc.descendants((node, from) => {
+      if (wanted(node)) range ??= { from, to: from + node.nodeSize };
+    });
+    if (!range) throw new Error('Missing node');
+    return range;
+  }
+
+  const component = (name: string) => (node: PmNode) => node.attrs.componentName === name;
+
+  function paint(content: Element | null | undefined) {
+    const view = content?.ownerDocument.defaultView;
+    if (!content || !view) throw new Error('Missing page');
+    return [...content.querySelectorAll('*')].flatMap((element) =>
+      ['', '::after'].flatMap((part) => {
+        const style = view.getComputedStyle(element, part);
+        const { backgroundColor, borderColor, boxShadow, outlineColor, outlineStyle } = style;
+        if (part && (style.content === 'none' || style.opacity === '0')) return [];
+        if (
+          !part &&
+          backgroundColor === 'rgba(0, 0, 0, 0)' &&
+          boxShadow === 'none' &&
+          outlineStyle === 'none'
+        )
+          return [];
+        return [
+          [element.textContent, part, backgroundColor, borderColor, boxShadow, outlineStyle].join(
+            '|',
+          ) + outlineColor,
+        ];
+      }),
+    );
+  }
+
+  test.each<[string, (editor: Editor) => void]>([
+    ['a search', (editor) => editor.commands.setFindQuery('09:30')],
+    [
+      'marked cells',
+      (editor) => {
+        const { from } = rangeOf(editor, (node) => node.type.name === 'tableCell');
+        editor.commands.setCellSelection({ anchorCell: from, headCell: from });
+      },
+    ],
+    [
+      'a selected note',
+      (editor) => editor.commands.setNodeSelection(rangeOf(editor, component('Callout')).from),
+    ],
+    ['selecting the whole page', (editor) => editor.commands.selectAll()],
+    [
+      'a comment on words',
+      (editor) =>
+        setV1CommentDraftRange(
+          editor,
+          rangeOf(editor, (node) => node.isText),
+        ),
+    ],
+    [
+      'a comment on a picture',
+      (editor) => setV1CommentDraftRange(editor, rangeOf(editor, component('img'))),
+    ],
+    [
+      'a comment on an equation',
+      (editor) => setV1CommentDraftRange(editor, rangeOf(editor, component('DollarMath'))),
+    ],
+  ])('%s', async (_mark, mark) => {
+    const editor = await mountClipboardEditor(PAGE);
+    renderWithI18n(<V1CommentAnchorLayer editor={editor} docId="doc_01m7p56r9wf3jtg6dpvx1et073" />);
+    const printed = catchPrints();
+    const printedPaint = async () => {
+      await printPageContent(editor.view.dom, 'Times', () => null);
+      return paint(printed.at(-1)?.contentDocument?.querySelector('.ProseMirror'));
+    };
+    const plain = await printedPaint();
+    const unmarked = paint(editor.view.dom);
+
+    mark(editor);
+
+    await expect.poll(() => paint(editor.view.dom)).not.toEqual(unmarked);
+    expect(await printedPaint()).toEqual(plain);
+  });
+});
+
+test('the headings of a table are printed on every sheet', async () => {
+  const content = openEditor('runs', '| Run | Adults |\n|---|---|\n| V1 | 7 |\n| V2 | 2 |\n');
+  const printed = catchPrints();
+  await printPageContent(content, 'Runs', () => null);
+  const table = printed[0].contentDocument?.querySelector('table');
+  expect(table?.tHead?.innerText.trim().split(/\s+/)).toEqual(['Run', 'Adults']);
+  expect(table?.tBodies[0].rows).toHaveLength(2);
+});
+
+test('a heading that reaches into the next row is printed together with that row', async () => {
+  const { container: content } = render(
+    <div className="tableWrapper">
+      <table>
+        <tbody>
+          <tr>
+            <th rowSpan={2}>Run</th>
+            <th>May</th>
+          </tr>
+          <tr>
+            <th>Adults</th>
+          </tr>
+        </tbody>
+      </table>
+    </div>,
+  );
+  content.className = 'ProseMirror';
+  const printed = catchPrints();
+  await printPageContent(content, 'Runs', () => null);
+  const table = printed[0].contentDocument?.querySelector('table');
+  expect(
+    Array.from(table?.tBodies[0].rows ?? [], (row) => row.innerText.trim().split(/\s+/)),
+  ).toEqual([['Run', 'May'], ['Adults']]);
 });
 
 test('tables keep their natural size and resized columns scale only when the paper is narrower', async () => {

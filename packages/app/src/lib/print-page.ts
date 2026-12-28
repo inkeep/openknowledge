@@ -44,6 +44,22 @@ const CHROME = [
   'button',
   '.tabs-strip',
 ].join(', ');
+const SCREEN_CLASSES = [
+  'collaboration-cursor__selection',
+  'ok-find-match',
+  'ok-find-match-active',
+  'selectedCell',
+  'ProseMirror-selectednode',
+];
+const COMMENTED = '[style*="--ok-comment"]';
+const SCREEN_ATTRS = [
+  'data-selected',
+  'data-range-selected',
+  'data-comment-media',
+  'data-comment-text',
+  'data-comment-thread',
+];
+const TALLEST_RATIO_ON_ONE_SHEET = 3;
 const PRINT_STYLE = [
   '@page { margin: 16mm; }',
   'html, body { background: #fff; height: auto; overflow: visible; }',
@@ -57,17 +73,19 @@ const PRINT_STYLE = [
   ':root .ProseMirror * .tableWrapper { container-type: inline-size; }',
   ':root .tiptap-editor .ProseMirror > .tableWrapper { --table-width: 100%; }',
   ':root .ProseMirror .tableWrapper > table { table-layout: auto; font-size: var(--pdf-font); zoom: var(--pdf-scale, 1); }',
-  ':root .tiptap-editor .ProseMirror .tableWrapper > table > tbody > tr > :is(th, td) > * { max-inline-size: 42ch; overflow-wrap: break-word; }',
+  ':root .ProseMirror thead { break-inside: avoid; }',
+  ':root .tiptap-editor .ProseMirror .tableWrapper > table > * > tr > :is(th, td) > * { max-inline-size: 42ch; overflow-wrap: break-word; }',
   ':root .tiptap-editor .ProseMirror .tableWrapper :is(th, td) > :has(.math-inline) { max-inline-size: none; }',
   ':root .ProseMirror :is(.math-display, :is(p, h1, h2, h3, h4, h5, h6):has(.math-inline)):not(table *) { container-type: inline-size; }',
   ':root .tableWrapper :is(td, th) > p { zoom: calc(1 / var(--pdf-scale, 1)); font-size: calc(var(--pdf-font) * var(--pdf-scale, 1)); }',
   ':root .tableWrapper :is(td, th) > p :is(.ok-image-slot, img:not(.ok-image-slot img)) { zoom: var(--pdf-scale, 1); }',
   ':root .tableWrapper :is(td, th) { min-width: 80px !important; }',
-  ':root { --pdf-gap: 1.25rem; --pdf-sheet: calc(max(100vh, 172mm) - var(--pdf-gap)); }',
+  ':root { --pdf-gap: 1.25rem; --pdf-sheet: calc(max(100vh, 172mm) - var(--pdf-gap)); --pdf-sheet-if-known: calc(max(100vh, 99999px - 99999 * 100vh) - var(--pdf-gap)); }',
   ':root .ProseMirror .jsx-component-wrapper { margin-bottom: var(--pdf-gap); }',
   ':root .ProseMirror .jsx-component-wrapper::after { inset-block: 0; }',
   ':root .ProseMirror .jsx-component-wrapper:has(> .ok-image-slot)::after { content: none; }',
   ':root .ProseMirror .jsx-component-wrapper > .ok-image-slot img { margin-block: 0; }',
+  ':root .ProseMirror :is(.pdf-whole[style*="aspect-ratio"], .pdf-whole img) { max-height: calc(var(--pdf-sheet-if-known) - var(--pdf-inset, 0px) - 2rem); object-fit: contain; }',
   ':root .ProseMirror :is(.callout, .accordion, .tabs) { --pdf-inset: calc(0.75rem + 1px); }',
   ':root .ProseMirror :is(.callout-body, .accordion-body, .tabs-content, .tab-panel) > .component-children > * > .node-jsxComponent:last-child > .jsx-component-wrapper { margin-bottom: 0; }',
   '.pdf-snapshot { break-inside: avoid; overflow-wrap: anywhere; }',
@@ -184,8 +202,18 @@ function printableCopy(content: HTMLElement, into: Document, title: string) {
   ) {
     copy.lastElementChild.remove();
   }
-  for (const selection of copy.querySelectorAll('.collaboration-cursor__selection'))
-    selection.classList.remove('collaboration-cursor__selection');
+  for (const name of SCREEN_CLASSES)
+    for (const marked of copy.querySelectorAll(`.${name}`)) marked.classList.remove(name);
+  for (const commented of copy.querySelectorAll<HTMLElement>(COMMENTED))
+    commented.style.removeProperty('background-color');
+  for (const name of SCREEN_ATTRS)
+    for (const marked of copy.querySelectorAll(`[${name}]`)) marked.removeAttribute(name);
+  for (const table of copy.querySelectorAll('table')) {
+    const [first] = table.rows;
+    const cells = Array.from(first?.cells ?? []);
+    if (cells.length > 0 && cells.every((cell) => cell.tagName === 'TH' && cell.rowSpan === 1))
+      table.createTHead().append(first);
+  }
   for (const details of copy.querySelectorAll('details')) {
     details.removeAttribute('name');
     details.open = true;
@@ -261,6 +289,11 @@ function focusRestorer(resolveTrigger: () => HTMLElement | null): () => void {
 }
 
 function fitToPaper(page: Document) {
+  for (const image of page.querySelectorAll<HTMLImageElement>('.ok-image-slot img')) {
+    const { naturalWidth, naturalHeight } = image;
+    if (naturalHeight <= TALLEST_RATIO_ON_ONE_SHEET * naturalWidth)
+      image.closest('.ok-image-slot')?.classList.add('pdf-whole');
+  }
   const measure = page.createElement('style');
   measure.textContent =
     'body { width: 0; } :root .ProseMirror .tableWrapper :is(th, td):first-child { border-right-style: solid; }';
