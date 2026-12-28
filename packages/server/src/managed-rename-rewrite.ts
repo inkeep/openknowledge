@@ -1,5 +1,4 @@
 import { posix } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import {
   buildRelativeMarkdownHref,
   classifyWikiLinkTarget,
@@ -35,16 +34,7 @@ import {
 } from '@inkeep/openknowledge-core/rename-links';
 import { identityKey } from '@inkeep/openknowledge-core/utils/target-identity';
 import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast';
-import {
-  isAlias,
-  isCollection,
-  isScalar,
-  isSeq,
-  parseDocument,
-  Scalar,
-  visit,
-  type YAMLMap,
-} from 'yaml';
+import { isScalar, Scalar, visit, type YAMLMap } from 'yaml';
 import { buildBrainWikiLinkLookup } from './brain-wiki-link-lookup.ts';
 import { wikiLinkStem } from './doc-extensions.ts';
 import { resolveJsxSrcRefTarget, URL_SUFFIX } from './jsx-src-ref-tags.ts';
@@ -72,14 +62,11 @@ import {
   leadingMarkdownPrefixLength,
   opaqueSpanScanner,
   PAGE_COVER_KEYS,
-  type PropertyLink,
   pageCoverScalars,
-  propertyLinks,
   type RenameRewriteResult,
   readFrontmatterMap,
   readImageRef,
   readPageFrontmatter,
-  readPageProperties,
   replaceFileEmbedTargetAttrs,
   replaceUntil,
   rewriteAssetReferenceSitesInLine,
@@ -88,7 +75,6 @@ import {
   rewriteMarkdownLinkSitesInLine,
   rewriteSourceMoveFileSitesInLine,
   rewriteWikiLinkSitesInLine,
-  scalarPositions,
   splitLines,
   startLineWalk,
   tagEndScanner,
@@ -556,20 +542,6 @@ function rewritePageLinkDestinations(
   });
 }
 
-function renamedPageHref(
-  href: string,
-  source: string,
-  destination: RenamedDocDestination,
-  folder?: FolderLinkDestination,
-) {
-  const resolved = resolveInternalHrefPath(href, source);
-  if (!resolved) return null;
-  const nextPath = destination(resolved.documentPath);
-  if (nextPath !== undefined) return recomputeRelativePageHref(href, source, nextPath);
-  const moved = folder?.(href, resolved.documentPath);
-  return moved === undefined ? null : recomputeRelativeFolderHref(href, source, moved);
-}
-
 function rewriteMarkdownLinks(
   markdown: string,
   sourceDocumentPath: string,
@@ -578,13 +550,17 @@ function rewriteMarkdownLinks(
 ): RenameRewriteResult {
   return rewritePageLinkDestinations(
     markdown,
-    (href) =>
-      renamedPageHref(
-        href,
-        sourceDocumentPath,
-        (path) => retarget.destination(canonical(path)),
-        retarget.folder,
-      ),
+    (href) => {
+      const resolved = resolveInternalHrefPath(href, sourceDocumentPath);
+      if (resolved === null) return null;
+      const nextPath = retarget.destination(canonical(resolved.documentPath));
+      if (nextPath !== undefined)
+        return recomputeRelativePageHref(href, sourceDocumentPath, nextPath);
+      const folder = retarget.folder?.(href, resolved.documentPath);
+      return folder === undefined
+        ? null
+        : recomputeRelativeFolderHref(href, sourceDocumentPath, folder);
+    },
     (href) =>
       retarget.containingDocTo === undefined
         ? null
@@ -828,20 +804,16 @@ function resolveRenameWikiTarget(
   );
 }
 
-function renamedWikiTarget(
+function wikiLinkRenameDestination(
   target: string,
-  source: string,
+  sourceDocumentPath: string,
   nextSource: string,
   context: WikiRenameContext,
-) {
-  const original = resolveRenameWikiTarget(target, source, context.before);
-  if (original === undefined) return null;
-  const desired = context.renames.get(original) ?? original;
-  if (resolveRenameWikiTarget(target, nextSource, context.after) === desired) return null;
-  const authored = linkTextFor(target, desired);
-  const nextTarget =
-    resolveRenameWikiTarget(authored, nextSource, context.after) === desired ? authored : desired;
-  return { original, desired, nextTarget };
+): string | null {
+  const originalTarget = resolveRenameWikiTarget(target, sourceDocumentPath, context.before);
+  if (originalTarget === undefined) return null;
+  const desired = context.renames.get(originalTarget) ?? originalTarget;
+  return resolveRenameWikiTarget(target, nextSource, context.after) === desired ? null : desired;
 }
 
 export function rewriteWikiLinksForRenameMap(
@@ -852,9 +824,11 @@ export function rewriteWikiLinksForRenameMap(
 ): RenameRewriteResult {
   const { inTable, asMarkdownLink } = wikiLinkSyntax(markdown);
   const rewriteLink = (link: WikiLinkMatch, row: number): string | null => {
-    const renamed = renamedWikiTarget(link.target, sourceDocumentPath, nextSource, context);
-    if (!renamed) return null;
-    const { desired, nextTarget } = renamed;
+    const desired = wikiLinkRenameDestination(link.target, sourceDocumentPath, nextSource, context);
+    if (desired === null) return null;
+    const authored = linkTextFor(link.target, desired);
+    const nextTarget =
+      resolveRenameWikiTarget(authored, nextSource, context.after) === desired ? authored : desired;
     if (!wikiLinkHoldsTarget(nextTarget)) {
       const heading = link.anchor && toWikiLinkSlug(link.anchor);
       return asMarkdownLink(link, row, buildRelativeMarkdownHref(nextSource, desired, heading));
@@ -1643,131 +1617,6 @@ function rebaseOutboundMarkdownHref(
         ? recomputeRelativePageHref(href, newSourcePath, movedPage)
         : recomputeRelativeDocHref(href, newSourcePath, desired, endsWithSlash(href) ? '/' : '');
   return next === href ? null : next;
-}
-
-function propertyTargetEdit(
-  segment: PropertyLink,
-  source: string,
-  nextSource: string,
-  context: WikiRenameContext,
-  lookup: MoveLookup,
-) {
-  if (segment.type === 'wikilink') {
-    const renamed = renamedWikiTarget(segment.target, source, nextSource, context);
-    if (!renamed) return null;
-    if (!wikiLinkHoldsTarget(renamed.nextTarget)) {
-      const heading = segment.anchor && toWikiLinkSlug(segment.anchor);
-      const href = buildRelativeMarkdownHref(nextSource, renamed.desired, heading);
-      return {
-        start: 0,
-        length: segment.raw.length,
-        replacement: `[${getWikiLinkText(segment)}](${href})`,
-      };
-    }
-    const short = posix.basename(renamed.nextTarget);
-    const keepShort =
-      !segment.target.includes('/') &&
-      renamed.original.includes('/') &&
-      resolveRenameWikiTarget(short, nextSource, context.after) === renamed.desired;
-    return {
-      start: segment.raw.indexOf(segment.target, 2),
-      length: segment.target.length,
-      replacement: keepShort ? short : renamed.nextTarget,
-    };
-  }
-  const next =
-    source === nextSource
-      ? renamedPageHref(segment.url, source, lookup.page, lookup.folder)
-      : resolveInternalHrefPath(segment.url, source) === null
-        ? rebaseSourceMoveHref(segment.url, source, nextSource, lookup, { literal: false })
-        : rebaseOutboundMarkdownHref(segment.url, source, nextSource, lookup);
-  if (next === null || next === segment.url) return null;
-  const raw = readMarkdownLinkAt(segment.raw, 0)?.hrefRaw ?? segment.url;
-  const path = splitInternalHrefPathAndSuffix(
-    raw.startsWith('<') ? raw.slice(1, -1) : raw,
-  ).pathPart;
-  return {
-    start: segment.raw.indexOf(path, segment.text.length + 3),
-    length: path.length,
-    replacement: splitInternalHrefPathAndSuffix(next).pathPart,
-  };
-}
-
-function readsBackAs(written: string, value: string): boolean {
-  const { errors, contents } = parseDocument(`- ${written}`);
-  const item = isSeq(contents) && contents.items.length === 1 ? contents.items[0] : null;
-  return errors.length === 0 && isScalar(item) && item.value === value;
-}
-
-function yamlContent(map: YAMLMap): unknown[] {
-  const content: unknown[] = [];
-  visit(map, (_, node) => {
-    if (isScalar(node)) content.push(node.value);
-    else if (isAlias(node)) content.push(node.source);
-    else if (isCollection(node)) content.push(node.items.length);
-  });
-  return content;
-}
-
-export function rewritePropertyLinks(
-  frontmatter: string,
-  source: string,
-  nextSource: string,
-  context: WikiRenameContext,
-  folders?: FolderLinkDestinations,
-  files?: Pick<SourceMoveTargets, 'files' | 'hasTargetBefore'>,
-): RenameRewriteResult {
-  const unchanged = { markdown: frontmatter, rewrites: 0 };
-  if (!frontmatter.includes('[')) return unchanged;
-  const page = readPageProperties(frontmatter);
-  if (!page) return unchanged;
-  const lookup = moveLookup({
-    ...files,
-    canonical: canonicalPathBeforeRename(context),
-    pages: context.renames,
-    folder: source === nextSource ? folders?.named : folders?.holding,
-  });
-  let region = '';
-  let keptFrom = 0;
-  let rewrites = 0;
-  for (const { node, range, links } of propertyLinks(page.map)) {
-    const position = scalarPositions(page.region, node, range);
-    const quoted = node.type === Scalar.QUOTE_DOUBLE || node.type === Scalar.QUOTE_SINGLE;
-    let written = '';
-    let writtenFrom = range[0];
-    let value = '';
-    let from = 0;
-    for (const { segment, offset } of links) {
-      if (segment.type === 'autolink') continue;
-      const edit = propertyTargetEdit(segment, source, nextSource, context, lookup);
-      if (!edit || edit.start < 0) continue;
-      const start = offset + edit.start;
-      const end = start + edit.length;
-      written +=
-        page.region.slice(writtenFrom, position.startAt(start)) +
-        (quoted ? yamlScalarInStyle(node.type, edit.replacement).slice(1, -1) : edit.replacement);
-      writtenFrom = position.endAt(end);
-      value += node.value.slice(from, start) + edit.replacement;
-      from = end;
-      rewrites++;
-    }
-    if (from === 0) continue;
-    value += node.value.slice(from);
-    written += page.region.slice(writtenFrom, range[1]);
-    const inFlowStyle = quoted || node.type === Scalar.PLAIN;
-    region +=
-      page.region.slice(keptFrom, range[0]) +
-      (inFlowStyle && !readsBackAs(written, value)
-        ? yamlScalarInStyle(Scalar.QUOTE_DOUBLE, value)
-        : written);
-    keptFrom = range[1];
-    node.value = value;
-  }
-  if (!rewrites) return unchanged;
-  region += page.region.slice(keptFrom);
-  const check = readFrontmatterMap(region);
-  if (!check || !isDeepStrictEqual(yamlContent(check), yamlContent(page.map))) return unchanged;
-  return { markdown: page.opening + region + page.closing, rewrites };
 }
 
 export function rewriteOutboundMarkdownLinksForSourceMove(

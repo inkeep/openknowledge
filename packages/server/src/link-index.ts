@@ -9,12 +9,11 @@ import {
   toWikiLinkSlug,
   VIDEO_EXTENSIONS,
 } from '@inkeep/openknowledge-core';
-import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import { extractLocalTargetOccurrences } from './local-target-occurrences.ts';
 import { extractWikiLinkMarkup } from './markdown-link-analysis.ts';
 import { extractRenameReferences, type RenameReference } from './rename-reference-sites.ts';
 
-export const LINK_INDEX_VERSION = 16;
+export const LINK_INDEX_VERSION = 17;
 const LINK_TARGET_MAX_BYTES = 4096;
 
 const utf8 = new TextEncoder();
@@ -95,9 +94,7 @@ function memoizedLastToken(): (text: string) => string {
 function isRewritableTarget({ form, target }: RenameReference): boolean {
   const trimmed = target.trim();
   if (trimmed === '') return false;
-  if (form === 'jsx-src') return true;
-  const isExternal = form === 'wiki-target' ? isExternalWikiTarget : isExternalHref;
-  return !trimmed.startsWith('#') && !isExternal(trimmed);
+  return form === 'jsx-src' || (!trimmed.startsWith('#') && !isExternalHref(trimmed));
 }
 
 export function linkIndexKeys(markdown: string): Set<string> {

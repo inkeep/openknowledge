@@ -360,26 +360,15 @@ describe('the link index records every reference the rename rewriter rewrites', 
   });
 
   test.each([
-    { form: 'a wiki link', value: '[[guides/cafe-notes.md]]', moved: '[[handbook/journal.md]]' },
-    {
-      form: 'a markdown link',
-      value: '[n](../guides/cafe-notes.md)',
-      moved: '[n](../handbook/journal.md)',
+    { form: 'a wiki link', markdown: '---\nrelated: "[[guides/cafe-notes.md]]"\n---\n\nbody' },
+    { form: 'a markdown link', markdown: '---\nrelated: "[n](guides/cafe-notes.md)"\n---\n\nbody' },
+  ])(
+    '$form to a page in frontmatter is neither rewritten nor a rename candidate',
+    ({ markdown }) => {
+      expect(rewrite(markdown, renamePage)).toBe(markdown);
+      expect(isRenameCandidate(markdown, renamePage)).toBe(false);
     },
-  ])('$form in a property finds the referring page and follows the move', ({ value, moved }) => {
-    const page = (link: string) => `---\nrelated: "${link}"\n---\n\nbody`;
-    expect.soft(isRenameCandidate(page(value), renamePage)).toBe(true);
-    expect(rewrite(page(value), renamePage)).toBe(page(moved));
-  });
-
-  test('a wiki link to a page with a colon in its name is a rename candidate', () => {
-    expect(
-      isRenameCandidate('---\nrelated: "[[Re: Plan]]"\n---\n', {
-        pages: new Map([['Re: Plan.md', 'Answer.md']]),
-        assets: new Map(),
-      }),
-    ).toBe(true);
-  });
+  );
 
   test.each([
     { form: 'a wiki link', markdown: '---\nlicense: "[[/guides/files/LICENSE]]"\n---\n\nbody' },

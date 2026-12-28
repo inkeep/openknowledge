@@ -13,7 +13,6 @@ import {
   rewriteMarkdownLinksForDocumentRename,
   rewriteMarkdownLinksForRenameMap,
   rewriteOutboundMarkdownLinksForSourceMove,
-  rewritePropertyLinks,
   rewriteWikiLinksForRenameMap,
   type WikiRenameContext,
 } from './managed-rename-rewrite.ts';
@@ -170,14 +169,6 @@ export function applyRenameMap(
   }
 
   const { frontmatter, body } = stripFrontmatter(markdown);
-  const properties = rewritePropertyLinks(
-    frontmatter,
-    currentPath,
-    resolutionSourceName,
-    wikiContext,
-    folders,
-    { files: movedFiles, hasTargetBefore },
-  );
   const wikiRewrite = rewriteWikiLinksForRenameMap(
     body,
     currentPath,
@@ -185,7 +176,7 @@ export function applyRenameMap(
     resolutionSourceName,
   );
   return {
-    markdown: prependFrontmatter(properties.markdown, wikiRewrite.markdown),
-    rewrites: rewrites + properties.rewrites + wikiRewrite.rewrites,
+    markdown: prependFrontmatter(frontmatter, wikiRewrite.markdown),
+    rewrites: rewrites + wikiRewrite.rewrites,
   };
 }

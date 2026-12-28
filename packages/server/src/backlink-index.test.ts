@@ -2339,18 +2339,9 @@ describe('computeBrokenOutboundLinks', () => {
     expect(computeBrokenOutboundLinks(md, 'notes/a', new Set())).toEqual([]);
   });
 
-  test('only visible property links report the same missing targets as the body', () => {
-    const links = 'Has a [guide](./missing.md) and [[Ghost]]';
-    const md = [
-      '---',
-      `title: ${links}`,
-      'icon: "[[hidden]]" # [[comment]]',
-      '---',
-      'Body only.',
-    ].join('\n');
-    expect(computeBrokenOutboundLinks(md, 'notes/a', new Set())).toEqual(
-      computeBrokenOutboundLinks(links, 'notes/a', new Set()),
-    );
+  test('does not scan the frontmatter region', () => {
+    const md = ['---', 'title: Has a [fake](./missing.md) in YAML', '---', 'Body only.'].join('\n');
+    expect(computeBrokenOutboundLinks(md, 'notes/a', new Set())).toEqual([]);
   });
 
   test('dedupes repeated identical broken hrefs', () => {

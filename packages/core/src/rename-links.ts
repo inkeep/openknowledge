@@ -1,10 +1,6 @@
 export { applyFastDiff } from './bridge/apply-diff.ts';
 export { prependFrontmatter, stripFrontmatter } from './extensions/frontmatter.ts';
 export {
-  type PropertyInlineSegment,
-  tokenizePropertyInlineLinks,
-} from './frontmatter/property-inline-link-tokens.ts';
-export {
   formatAngleDestination,
   formatRawDestination,
 } from './markdown/angle-destination-escapes.ts';

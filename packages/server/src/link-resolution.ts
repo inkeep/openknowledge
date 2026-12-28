@@ -1,12 +1,9 @@
 import {
-  classifyWikiLinkTarget,
   type DependencySlug,
   dependencySlug,
   folderIndexPaths,
-  getWikiLinkText,
   type IdentityKey,
   identityKey,
-  isExternalHref,
   JSX_SRC_REF_TAGS,
   leafKey,
   parseGlobalSkillBundleDoc,
@@ -31,7 +28,6 @@ import {
   type LinkSnippets,
   mayNameLocalTarget,
 } from './markdown-link-analysis.ts';
-import { propertyLinks, readPageProperties } from './rename-reference-sites.ts';
 
 export type RawLink =
   | {
@@ -157,42 +153,11 @@ export function extractLocatedLinksFromBody(
   return [...wiki, ...markdownLinks, ...jsx, ...externals];
 }
 
-function pageLinks(frontmatter: string, body: string, snippets: LinkSnippets) {
-  const raw = extractLocatedLinksFromBody(body, frontmatterLineCount(frontmatter), snippets);
-  const page = readPageProperties(frontmatter);
-  if (!page) return raw;
-  const bodyUrls = new Set(raw.flatMap((link) => (link.form === 'external' ? [link.url] : [])));
-  const externals = new Map<string, LocatedRawLink>();
-  const addExternal = (url: string, label: string | null, snippet: string | null) => {
-    if (bodyUrls.has(url) || (label === null && externals.has(url))) return;
-    externals.set(url, { form: 'external', url, label, snippet });
-  };
-  for (const { name, node, links } of propertyLinks(page.map)) {
-    const snippet = snippets === 'none' ? null : `${name}: ${node.value}`.replace(/\s+/g, ' ');
-    for (const { segment } of links) {
-      if (segment.type === 'wikilink') {
-        const target = classifyWikiLinkTarget(segment.target, segment.anchor);
-        if (target?.kind === 'doc') {
-          raw.push({ form: 'wiki', target: target.documentPath, anchor: target.anchor, snippet });
-        } else if (target?.kind === 'asset') {
-          raw.push({ form: 'asset', target: target.url, anchor: segment.anchor, snippet });
-        } else if (target?.kind === 'external') {
-          addExternal(target.url, getWikiLinkText(segment), snippet);
-        }
-      } else if (isExternalHref(segment.url)) {
-        addExternal(segment.url, segment.type === 'link' ? segment.text || null : null, snippet);
-      } else if (mayNameLocalTarget(segment.url)) {
-        raw.push({ form: 'markdown', href: segment.url, snippet });
-      }
-    }
-  }
-  raw.push(...externals.values());
-  return raw;
-}
-
 export function extractRawLinks(markdown: string): RawLink[] {
   const { frontmatter, body } = stripFrontmatter(markdown);
-  return pageLinks(frontmatter, body, 'none').map(withoutPosition);
+  return extractLocatedLinksFromBody(body, frontmatterLineCount(frontmatter), 'none').map(
+    withoutPosition,
+  );
 }
 
 export function classifyRawLinks(
@@ -280,7 +245,7 @@ export function classifyPageLinks(
 ): ClassifiedLinks & { readonly body: string; readonly linksByTarget: ExtractedWikiLink[] } {
   const { frontmatter, body } = stripFrontmatter(markdown);
   const classified = classifyRawLinks(
-    pageLinks(frontmatter, body, 'context'),
+    extractLocatedLinksFromBody(body, frontmatterLineCount(frontmatter)),
     sourceDocumentPath,
     files,
   );
@@ -288,11 +253,16 @@ export function classifyPageLinks(
 }
 
 function firstLinkPerTarget(links: readonly ExtractedWikiLink[]): ExtractedWikiLink[] {
-  const forms = new Map<string, ExtractedWikiLink['sourceForm']>();
-  return links.filter(({ target, sourceForm }) => {
-    if (!forms.has(target)) forms.set(target, sourceForm);
-    return forms.get(target) === sourceForm;
-  });
+  const seen = new Set(links.filter((l) => l.sourceForm === 'wiki').map((l) => l.target));
+  const merged = [
+    ...links.filter((l) => l.sourceForm === 'wiki'),
+    ...links.filter((l) => l.sourceForm === 'markdown' && !seen.has(l.target)),
+  ];
+  for (const link of merged) seen.add(link.target);
+  for (const link of links) {
+    if (link.sourceForm === 'jsx' && !seen.has(link.target)) merged.push(link);
+  }
+  return merged;
 }
 
 function assertNeverRawLink(link: never): never {

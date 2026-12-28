@@ -23,7 +23,6 @@ import { isSupportedDocFile, wikiLinkStem } from './doc-extensions.ts';
 import { instrumentIndexRebuild, instrumentIndexUpdate } from './index-telemetry.ts';
 import {
   assessLocalTargetOccurrences,
-  assessLocalTargets,
   createTolerantDocumentResolver,
   isProjectableToLocalTargetSurfaces,
   type LocalTargetAssessment,
@@ -31,6 +30,7 @@ import {
   wikiAssetName,
   wikiFilePath,
 } from './local-target-assessment.ts';
+import { extractLocalTargetOccurrences } from './local-target-occurrences.ts';
 import { isWithinDir, toPosix } from './path-utils.ts';
 
 function projectableAssessments(
@@ -407,8 +407,9 @@ export class LocalTargetIndex {
         this.documents.add(documentPath);
         if (becameDocument) this.refreshTolerantDocumentIndexes();
 
+        const occurrences = extractLocalTargetOccurrences(markdown);
         const assessments = maintainedAssessments(
-          assessLocalTargets(markdown, documentPath, this.inventory),
+          assessLocalTargetOccurrences(occurrences, documentPath, this.inventory),
         );
         if (!assessmentsEqual(previous, assessments)) {
           this.applySourceAssessments(documentPath, assessments);
@@ -731,8 +732,9 @@ export class LocalTargetIndex {
       );
       for (const result of results) {
         if (isLinkIndexExcludedDoc(result.documentPath)) continue;
+        const occurrences = extractLocalTargetOccurrences(result.markdown);
         const assessments = maintainedAssessments(
-          assessLocalTargets(result.markdown, result.documentPath, this.inventory),
+          assessLocalTargetOccurrences(occurrences, result.documentPath, this.inventory),
         );
         this.applySourceAssessments(result.documentPath, assessments);
         const projectable = projectableAssessments(assessments).length;
