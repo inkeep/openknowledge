@@ -1,6 +1,7 @@
 import { parseExternalSkillPath } from '@inkeep/openknowledge-core/constants/cc1';
 import { detectEmbeddedHostFromBrowser } from '@inkeep/openknowledge-core/constants/embedded-host';
 import { Trans, useLingui } from '@lingui/react/macro';
+import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import { ChevronLeft } from 'lucide-react';
 import {
   type ReactNode,
@@ -108,7 +109,11 @@ import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import type { PaneId } from '@/lib/pane-visibility-store';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { ProfilerBoundary } from '@/lib/perf';
-import { moveHostPreservingScroll, observeHostScrollRestore } from '@/lib/preserve-subtree-scroll';
+import {
+  moveHostPreservingScroll,
+  observeHostScrollRestore,
+  recordVisibleOffsets,
+} from '@/lib/preserve-subtree-scroll';
 import { revealEditor, revealEditorBeforeActing } from '@/lib/reveal-editor';
 import {
   matchesShareReceiveMiss,
@@ -134,7 +139,7 @@ import { FollowFrame } from '@/presence/FollowFrame';
 import { AgentSetupCard } from './AgentSetupCard';
 import { AgentsPanelMount } from './AgentsPanel';
 import { BottomComposer } from './BottomComposer';
-import { EditorActivityPool } from './EditorActivityPool';
+import { CaretLayoutContext, EditorActivityPool } from './EditorActivityPool';
 import { EditorFooter } from './EditorFooter';
 import type { EditorMode } from './EditorPane';
 import {
@@ -449,6 +454,8 @@ export function EditorArea(props: EditorAreaProps) {
   );
 }
 
+const STACK_MIN_WINDOW_HEIGHT_PX = 520;
+
 function useDocPanelHost() {
   const [host] = useState(() => {
     const element = document.createElement('div');
@@ -458,12 +465,32 @@ function useDocPanelHost() {
   const dockTarget = useRef<HTMLDivElement | null>(null);
   const coverTarget = useRef<HTMLDivElement | null>(null);
   useEffect(() => observeHostScrollRestore(host, host), [host]);
+  const [keepReplyInSight] = useState(() => (target: HTMLDivElement) => {
+    let last = target.getBoundingClientRect();
+    const observer = new ResizeObserver(() => {
+      const { width, height } = last;
+      last = target.getBoundingClientRect();
+      const field = document.activeElement;
+      if (!host.contains(field)) return;
+      const editor = (field as TiptapEditorHTMLElement).editor;
+      if (editor === undefined) return;
+      const line = editor.view.coordsAtPos(editor.state.selection.head);
+      const wasInSight = line.top >= last.top && line.bottom <= last.top + height;
+      if (width === last.width && !wasInSight) return;
+      editor.commands.scrollIntoView();
+      recordVisibleOffsets(host);
+    });
+    observer.observe(target);
+    return observer;
+  });
   const [dockRef] = useState(() => (target: HTMLDivElement) => {
     dockTarget.current = target;
     if (coverTarget.current == null && host.parentNode !== target) {
       moveHostPreservingScroll(host, target);
     }
+    const observer = keepReplyInSight(target);
     return () => {
+      observer.disconnect();
       if (dockTarget.current === target) dockTarget.current = null;
       if (host.parentNode === target) target.removeChild(host);
     };
@@ -471,7 +498,9 @@ function useDocPanelHost() {
   const [coverRef] = useState(() => (target: HTMLDivElement) => {
     coverTarget.current = target;
     if (host.parentNode !== target) moveHostPreservingScroll(host, target);
+    const observer = keepReplyInSight(target);
     return () => {
+      observer.disconnect();
       if (coverTarget.current === target) coverTarget.current = null;
       if (host.parentNode !== target) return;
       const dock = dockTarget.current;
@@ -660,8 +689,9 @@ function EditorAreaInner({
     return () => mql.removeEventListener('change', onChange);
   }, [embeddedHost]);
   const [docPanelCover, setDocPanelCover] = useState(false);
-  const docPanelStacked = docPanelCover && phone;
-  const docPanelCoversEditor = docPanelCover && !phone;
+  const [roomToStack, setRoomToStack] = useState(true);
+  const docPanelStacked = docPanelCover && phone && roomToStack;
+  const docPanelCoversEditor = docPanelCover && !docPanelStacked;
   const [pendingDocPanelDestination, setPendingDocPanelDestination] = useState<{
     documentPath: string;
     onReady?: () => void;
@@ -1209,6 +1239,7 @@ function EditorAreaInner({
     const measure = () => {
       const cardWidth = card.getBoundingClientRect().width;
       if (cardWidth <= 0) return;
+      setRoomToStack(document.documentElement.clientHeight >= STACK_MIN_WINDOW_HEIGHT_PX);
       liveEditorCardWidthPxRef.current = cardWidth;
       syncMeasuredWidths();
     };
@@ -1397,7 +1428,9 @@ function EditorAreaInner({
 
   const previousPathRef = useRef<string | null>(null);
   const [previousPath, setPreviousPath] = useState<string | null>(null);
-  const [composerDismissed, setComposerDismissed] = useState(false);
+  const [composerDismissed, setComposerDismissed] = useState<boolean>();
+  const [autoFolded, setAutoFolded] = useState(false);
+  const composerFolded = composerDismissed ?? autoFolded;
   const [blobRunRevealedTabId, setBlobRunRevealedTabId] = useState<string | null>(null);
   const activeDocumentHistoryName =
     activeTarget?.kind === 'large-file' ? activeTarget.documentPath : activePath;
@@ -1635,7 +1668,8 @@ function EditorAreaInner({
                 documentPath={activePath}
                 surface={editingSurface}
                 editorVisible={editorVisible}
-                dismissed={composerDismissed}
+                dismissed={composerFolded}
+                onAutoFoldChange={composerDismissed === undefined ? setAutoFolded : undefined}
                 onDismiss={() => setComposerDismissed(true)}
                 onReopen={() => setComposerDismissed(false)}
               />
@@ -1656,7 +1690,7 @@ function EditorAreaInner({
               (hostsPreviousDocument && !showLoadOverlay && !showTimelineDiff)
             }
             composerBadge={
-              showBottomComposer && composerDismissed
+              showBottomComposer && composerFolded
                 ? { onReopen: () => setComposerDismissed(false) }
                 : null
             }
@@ -1795,8 +1829,36 @@ function EditorAreaInner({
     docPanelHost,
   ]);
 
+  const panelAwaitsRoomRef = useRef(false);
   useLayoutEffect(() => {
+    const docks = docPanelCanDock && docPanelDockReady;
+    if (!docPanelCover && (!phone || !roomToStack || docks || filesCover)) return;
+    const awaitedRoom = panelAwaitsRoomRef.current;
+    panelAwaitsRoomRef.current = false;
+    if (awaitedRoom && !docPanelCover && docPanelIntentOpen) setDocPanelCover(true);
+  }, [
+    docPanelCover,
+    docPanelIntentOpen,
+    phone,
+    roomToStack,
+    docPanelCanDock,
+    docPanelDockReady,
+    filesCover,
+  ]);
+  const wasStackedRef = useRef(false);
+  useLayoutEffect(() => {
+    const wasStacked = wasStackedRef.current;
+    wasStackedRef.current = docPanelStacked;
     if (!docPanelCoversEditor) return;
+    const focused = document.activeElement;
+    const writingOnPage =
+      innerContainerElRef.current?.contains(focused) &&
+      focused?.matches('input, textarea, [contenteditable]:not([contenteditable="false"])');
+    if (wasStacked && writingOnPage) {
+      panelAwaitsRoomRef.current = true;
+      setDocPanelCover(false);
+      return;
+    }
     if (docPanelCoverOpenerRef.current?.closest('[data-find-overlay]')) return;
     const panelControl = docPanelDockFocusRef.current;
     if (panelControl?.isConnected && docPanelHost.contains(panelControl)) {
@@ -1804,7 +1866,7 @@ function EditorAreaInner({
       return;
     }
     docPanelBackRef.current?.focus();
-  }, [docPanelCoversEditor, docPanelHost]);
+  }, [docPanelCoversEditor, docPanelStacked, docPanelHost]);
 
   const closeDocPanelCoverEvent = useEffectEvent(closeDocPanelCover);
   useEffect(() => {
@@ -2018,7 +2080,7 @@ function EditorAreaInner({
       : renderableVisiblePaths.values().next().value;
     const focusedDocumentPending = showsFocusedDocument && focusedPath === undefined;
     return (
-      <>
+      <CaretLayoutContext value={{ surface: editingSurface, composerFolded }}>
         {focusedDocumentPending && <PendingBrainPresence />}
         {poolActivePath && (
           <EditorActivityPool
@@ -2054,7 +2116,7 @@ function EditorAreaInner({
             onRecycle={recycleDocument}
           />
         )}
-      </>
+      </CaretLayoutContext>
     );
   }
 
@@ -2193,7 +2255,10 @@ function EditorAreaInner({
         onAnimationEnd={(event) => {
           if (event.animationName === 'sidebar-push-pulse') setShowPushPulse(false);
         }}
-        className="relative flex w-full min-w-0 flex-1 flex-col overflow-hidden bg-background"
+        className={cn(
+          'relative flex w-full min-w-0 flex-1 flex-col overflow-hidden bg-background',
+          docPanelStacked && docSlotPresent && 'h-1/2',
+        )}
       >
         <div
           data-editor-inner-panels=""
@@ -2228,20 +2293,6 @@ function EditorAreaInner({
             {docPanelSide === 'end' ? docSlot : null}
           </ResizablePanelGroup>
         </div>
-        {docPanelStacked && docSlotPresent ? (
-          <section
-            id="doc-panel-cover"
-            aria-label={t`Document panel`}
-            data-doc-panel-cover=""
-            data-doc-panel-stacked=""
-            className={cn(
-              'flex h-1/2 min-h-0 shrink-0 flex-col border-t',
-              SECONDARY_PANEL_SURFACE_CLASS,
-            )}
-          >
-            <div ref={docPanelCoverRef} className="min-h-0 flex-1" />
-          </section>
-        ) : null}
       </div>
       {fileSidebarSide === 'end' ? fileListSlot : null}
       {filesCover && fileListHost != null ? (
@@ -2256,46 +2307,59 @@ function EditorAreaInner({
           <div ref={filesCoverRef} className="relative min-h-0 flex-1" />
         </section>
       ) : null}
-      {docPanelCoversEditor && docSlotPresent ? (
+      {docPanelCover && docSlotPresent ? (
         <section
           id="doc-panel-cover"
           aria-label={t`Document panel`}
           data-doc-panel-cover=""
+          data-doc-panel-stacked={docPanelStacked ? '' : undefined}
           className={cn(
-            'absolute inset-0 z-20 flex min-h-0 min-w-0 flex-col',
+            'absolute inset-x-0 bottom-0 z-20 flex min-h-0 min-w-0 flex-col',
+            docPanelStacked ? 'h-1/2 border-t' : 'top-0',
             SECONDARY_PANEL_SURFACE_CLASS,
           )}
         >
-          <div className="flex h-11 shrink-0 items-center gap-1 px-2">
-            <Button
-              ref={docPanelBackRef}
-              data-doc-panel-back=""
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t`Back to editor`}
-              title={t`Back to editor`}
-              onClick={closeDocPanelCover}
-              onKeyDown={(event) => {
-                if (event.key !== 'Escape' || isOverlayLayerOpen()) return;
-                event.preventDefault();
-                closeDocPanelCover();
-              }}
-            >
-              <ChevronLeft aria-hidden="true" />
-            </Button>
-            <h2 className="min-w-0 flex-1 truncate font-mono text-xs font-normal uppercase tracking-wide text-muted-foreground">
-              {activePath ?? t`Activity`}
-            </h2>
-            <DocPanelToggle
-              data-doc-panel-hide=""
-              isPanelCollapsed={false}
-              onTogglePanel={togglePanel}
-              panelId="doc-panel-cover"
-              side={docPanelSide}
-            />
-          </div>
-          <div ref={docPanelCoverFindRef} data-doc-panel-cover-find="" />
-          <div ref={docPanelCoverRef} className="min-h-0 flex-1" />
+          {docPanelCoversEditor ? (
+            <>
+              <div className="flex h-11 shrink-0 items-center gap-1 px-2">
+                <Button
+                  ref={docPanelBackRef}
+                  data-doc-panel-back=""
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={t`Back to editor`}
+                  title={t`Back to editor`}
+                  onClick={closeDocPanelCover}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Escape' || isOverlayLayerOpen()) return;
+                    event.preventDefault();
+                    closeDocPanelCover();
+                  }}
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </Button>
+                <h2 className="min-w-0 flex-1 truncate font-mono text-xs font-normal uppercase tracking-wide text-muted-foreground">
+                  {activePath ?? t`Activity`}
+                </h2>
+                <DocPanelToggle
+                  data-doc-panel-hide=""
+                  isPanelCollapsed={false}
+                  onTogglePanel={togglePanel}
+                  panelId="doc-panel-cover"
+                  side={docPanelSide}
+                />
+              </div>
+              <div ref={docPanelCoverFindRef} data-doc-panel-cover-find="" />
+            </>
+          ) : null}
+          <div
+            ref={docPanelCoverRef}
+            className={cn(
+              'min-h-0 flex-1',
+              !roomToStack &&
+                'subtle-scrollbar overflow-y-auto [&>*]:min-h-56 [&_[data-slot=panel-header]]:min-h-8 [&_[data-slot=panel-header]]:py-1 [&_[data-slot=panel-body]]:pt-1',
+            )}
+          />
         </section>
       ) : null}
     </PaneCard>

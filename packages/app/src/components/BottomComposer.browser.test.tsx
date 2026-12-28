@@ -263,6 +263,7 @@ function renderComposer(
   props: Partial<{
     dismissed: boolean;
     editorVisible: boolean;
+    onAutoFoldChange: (folded: boolean) => void;
     onDismiss: () => void;
     onReopen: () => void;
   }> = {},
@@ -528,12 +529,24 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
 
   test('a message that failed to send and then went to a desktop agent no longer says it was not sent', async () => {
     registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    renderComposer();
+    const folds: boolean[] = [];
+    const { container } = renderComposer('notes.md', {
+      onAutoFoldChange: (folded) => folds.push(folded),
+    });
+    Object.assign(container.style, { position: 'relative', height: '100px', lineHeight: '20px' });
+    await waitFor(() => expect(folds.at(-1)).toBe(true));
     await typePrompt('summarize this doc');
     await pressEnterInPrompt();
     await waitFor(() => expect(startThreadOpts).toHaveLength(1));
+    act(() => getInput().blur());
+    container.style.height = '90px';
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(folds.at(-1)).toBe(false);
     act(() => startThreadOpts[0]?.onSettled?.(false));
     expect((await screen.findByRole('alert')).textContent).toContain('Message not sent.');
+    container.style.height = '100px';
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(folds.at(-1)).toBe(false);
 
     await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
     await userEvent.click(await screen.findByTestId('ask-ai-agent-option-codex'));
@@ -1312,6 +1325,32 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
       'a scrollport parked mid-document must be left alone. Dropping the pinned filter turns ' +
         'every composer resize into a scroll-jack to the end of every enumerated surface',
     ).toHaveLength(0);
+  });
+
+  test.each([
+    ['keeps the line written on the page above Ask AI', 0, true],
+    ['leaves a page alone whose line was already behind Ask AI', 60, false],
+  ])('a notice that a message was not sent %s', async (_, behindPx, follows) => {
+    const { scrollportVisibleBand } = await import('@/editor/utils/editor-visible-region');
+    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+    const port = plantScrollport(100);
+    renderComposer();
+    await typePrompt('summarize this doc');
+    await pressEnterInPrompt();
+    await waitFor(() => expect(startThreadOpts).toHaveLength(1));
+    await cardResizeDelivered();
+    const before = scrollportVisibleBand(port.el).bottom;
+    const editor = caretEditor(port, before + behindPx + port.el.scrollTop);
+    await registerCaseEditor('notes.md', editor);
+    editor.view.focus();
+    expect(editor.view.hasFocus()).toBe(true);
+
+    act(() => startThreadOpts[0]?.onSettled?.(false));
+    await screen.findByRole('alert');
+    await waitFor(() => expect(scrollportVisibleBand(port.el).bottom).toBeLessThan(before));
+
+    const grownBy = before - scrollportVisibleBand(port.el).bottom;
+    expect(port.el.scrollTop).toBe(100 + (follows ? Math.ceil(grownBy) : 0));
   });
 
   test('reveals the caret when the composer opens and leaves the scrollport alone on a document switch', async () => {

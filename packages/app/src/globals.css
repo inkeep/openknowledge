@@ -1482,7 +1482,10 @@ section[data-editor-pane-id] {
 }
 .editor-doc-scroll :is(.ProseMirror, .cm-content) {
   /* STOP: add the trailing zone. This selector outranks .ProseMirror, so the inset alone leaves no band to click below the last block. */
-  padding-bottom: calc(var(--ask-composer-height, 0px) + var(--ok-trailing-zone, 0px));
+  padding-bottom: calc(
+    var(--page-end-space, var(--ask-composer-height, 0px)) +
+    var(--ok-trailing-zone, 0px)
+  );
 }
 
 [data-mermaid-doc-editor] {
@@ -2568,7 +2571,7 @@ body[data-editor-tab-dragging] * {
 
 .source-editor .cm-content,
 [data-text-doc-editor] .cm-content {
-  padding-bottom: var(--ask-composer-height, 0px);
+  padding-bottom: var(--page-end-space, var(--ask-composer-height, 0px));
 }
 
 @media (width < 48rem) {

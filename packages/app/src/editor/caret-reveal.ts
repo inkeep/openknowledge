@@ -3,17 +3,19 @@ import { getVisibleEditorForDoc } from './active-editor';
 import { DOCUMENT_SCROLL_HOST_SELECTOR, FULL_PAGE_CM_SCROLLPORTS } from './document-scrollports';
 import { getFullPageCmEntryForDoc } from './full-page-cm-views';
 import type { EditorSurface } from './selection-stats';
+import { scrollportVisibleBand } from './utils/editor-visible-region';
 import { getEditorView } from './utils/get-editor-view';
 
 export const CARET_REVEAL_GAP_PX = 28;
 
 export interface CaretRevealTarget {
+  caretTop: number;
   caretBottom: number;
   scrollport: HTMLElement;
 }
 
 interface CaretCoordsSource {
-  coordsAtPos(pos: number): { bottom: number } | null;
+  coordsAtPos(pos: number, side?: -1): { top: number; bottom: number } | null;
 }
 
 function safeCaretCoords(
@@ -21,9 +23,11 @@ function safeCaretCoords(
   surface: EditorSurface,
   view: CaretCoordsSource,
   pos: number,
-): { bottom: number } | null {
+): { top: number; bottom: number } | null {
   try {
-    return view.coordsAtPos(pos);
+    const caret = view.coordsAtPos(pos);
+    const besideHiddenMarker = caret !== null && caret.bottom <= caret.top;
+    return besideHiddenMarker ? view.coordsAtPos(pos, -1) : caret;
   } catch (err) {
     mark('ok/caret-reveal/coords-failed', {
       documentPath,
@@ -40,17 +44,32 @@ function scrollportFor(from: Element, selector: string): HTMLElement | null {
 }
 
 function targetFrom(
-  documentPath: string,
-  surface: EditorSurface,
-  view: CaretCoordsSource,
-  pos: number,
+  caret: { top: number; bottom: number } | null,
   from: Element,
   selector: string,
 ): CaretRevealTarget | null {
-  const caret = safeCaretCoords(documentPath, surface, view, pos);
   if (caret === null) return null;
   const scrollport = scrollportFor(from, selector);
-  return scrollport === null ? null : { caretBottom: caret.bottom, scrollport };
+  return scrollport === null
+    ? null
+    : { caretTop: caret.top, caretBottom: caret.bottom, scrollport };
+}
+
+function caretInFieldOnPage(page: HTMLElement): { top: number; bottom: number } | null {
+  const field = document.activeElement;
+  const selection = document.getSelection();
+  if (
+    field === page ||
+    !page.contains(field) ||
+    !field?.matches('[contenteditable]:not([contenteditable="false"])') ||
+    !selection?.rangeCount
+  )
+    return null;
+  const range = selection.getRangeAt(0);
+  const caret = range.getBoundingClientRect();
+  if (caret.bottom > caret.top) return caret;
+  const { startContainer } = range;
+  return startContainer instanceof Element ? startContainer.getBoundingClientRect() : null;
 }
 
 export function __caretRevealTargetFor(
@@ -63,31 +82,64 @@ export function __caretRevealTargetFor(
       if (!editor) return null;
       const view = getEditorView(editor);
       if (!view) return null;
-      return targetFrom(
-        documentPath,
-        surface,
-        view,
-        view.state.selection.head,
-        view.dom,
-        DOCUMENT_SCROLL_HOST_SELECTOR,
-      );
+      const caret =
+        caretInFieldOnPage(view.dom) ??
+        safeCaretCoords(documentPath, surface, view, view.state.selection.head);
+      return targetFrom(caret, view.dom, DOCUMENT_SCROLL_HOST_SELECTOR);
     }
     case 'source': {
       const entry = getFullPageCmEntryForDoc(documentPath);
       if (!entry) return null;
       const { view, host } = entry;
-      return targetFrom(
-        documentPath,
-        surface,
-        view,
-        view.state.selection.main.head,
-        view.scrollDOM,
-        FULL_PAGE_CM_SCROLLPORTS[host],
-      );
+      const caret = safeCaretCoords(documentPath, surface, view, view.state.selection.main.head);
+      return targetFrom(caret, view.scrollDOM, FULL_PAGE_CM_SCROLLPORTS[host]);
     }
     case 'frontmatter':
       return null;
   }
+}
+
+export function isWritingIn(area: HTMLElement): boolean {
+  const focused = document.activeElement;
+  return (
+    focused instanceof HTMLElement &&
+    focused.isContentEditable &&
+    area.contains(focused) &&
+    document.getSelection()?.isCollapsed === true
+  );
+}
+
+function visibleBandFor({ scrollport, caretTop, caretBottom }: CaretRevealTarget) {
+  const { top, bottom } = scrollportVisibleBand(scrollport);
+  const roomForTheLine = bottom - top >= caretBottom - caretTop;
+  return { top, bottom: roomForTheLine ? bottom : scrollport.getBoundingClientRect().bottom };
+}
+
+export function caretIsInView(documentPath: string, surface: EditorSurface): boolean {
+  const target = __caretRevealTargetFor(documentPath, surface);
+  if (!target || !isWritingIn(target.scrollport)) return false;
+  const { top, bottom } = visibleBandFor(target);
+  const middle = (target.caretTop + target.caretBottom) / 2;
+  return middle >= top && middle <= bottom;
+}
+
+export function keepCaretInView({
+  documentPath,
+  surface,
+  wasVisible,
+}: {
+  documentPath: string;
+  surface: EditorSurface;
+  wasVisible: boolean;
+}): void {
+  if (!wasVisible) return;
+  const target = __caretRevealTargetFor(documentPath, surface);
+  if (!target || !isWritingIn(target.scrollport)) return;
+  const { scrollport, caretTop, caretBottom } = target;
+  const { top, bottom } = visibleBandFor(target);
+  if (bottom - top < caretBottom - caretTop) return;
+  if (caretBottom > bottom) scrollport.scrollTop += Math.ceil(caretBottom - bottom);
+  else if (caretTop < top) scrollport.scrollTop -= Math.ceil(top - caretTop);
 }
 
 export function revealCaretAboveComposerCard({

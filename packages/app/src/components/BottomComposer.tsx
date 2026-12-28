@@ -8,7 +8,14 @@ import {
 } from '@inkeep/openknowledge-core/handoff';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { ArrowUpRight, ChevronDown, TextQuote, X } from 'lucide-react';
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { PendingImageStrip } from '@/components/acp/PendingImageStrip';
 import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
 import { Composer } from '@/components/Composer';
@@ -35,12 +42,18 @@ import { Button } from '@/components/ui/base-button';
 import {
   ASK_COMPOSER_HEIGHT_RESERVE_PX,
   publishAskComposerHeight,
+  publishedAskComposerHeightPx,
 } from '@/editor/ask-composer-inset';
 import type {
   ComposerAttachmentDropPolicy,
   ComposerMentionInputHandle,
 } from '@/editor/ComposerMentionInput';
-import { revealCaretAboveComposerCard } from '@/editor/caret-reveal';
+import {
+  caretIsInView,
+  isWritingIn,
+  keepCaretInView,
+  revealCaretAboveComposerCard,
+} from '@/editor/caret-reveal';
 import { OPEN_BRAIN_PAGES } from '@/editor/composer-mention/composer-mention';
 import {
   resolveSlashTokenHint,
@@ -146,6 +159,7 @@ export function BottomComposer({
   folderPath,
   editorVisible = true,
   dismissed = false,
+  onAutoFoldChange,
   onDismiss,
   onReopen,
 }: {
@@ -154,6 +168,7 @@ export function BottomComposer({
   folderPath?: string;
   editorVisible?: boolean;
   dismissed?: boolean;
+  onAutoFoldChange?: (folded: boolean) => void;
   onDismiss?: () => void;
   onReopen?: () => void;
 }) {
@@ -184,6 +199,7 @@ export function BottomComposer({
     inputRef,
   );
   const cardRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const returnFocus = useRegionFocusReturn(() => cardRef.current);
   const clampRef = useRef<(() => void) | null>(null);
 
@@ -226,12 +242,22 @@ export function BottomComposer({
     },
   });
 
+  const keepWrittenLineAbove = useEffectEvent((documentPath: string, resizeCard: () => void) => {
+    const heightBefore = publishedAskComposerHeightPx();
+    const wasVisible = caretIsInView(documentPath, effectiveSurface);
+    resizeCard();
+    if (publishedAskComposerHeightPx() <= heightBefore) return;
+    keepCaretInView({ documentPath, surface: effectiveSurface, wasVisible });
+  });
+
   useEffect(() => {
     if (folderMode || documentPath == null) return;
     const followBottom = () => {
       clampRef.current?.();
       if (isScrollRestoreSuppressed(documentPath)) return;
-      const pinned = documentScrollports().filter(isPinnedToEnd);
+      const pinned = documentScrollports().filter(
+        (port) => isPinnedToEnd(port) && !isWritingIn(port),
+      );
       if (pinned.length === 0) return;
       let cancelled = false;
       let frame: number | null = null;
@@ -286,7 +312,7 @@ export function BottomComposer({
       publishAskComposerHeight(card.offsetHeight + ASK_COMPOSER_HEIGHT_RESERVE_PX);
     };
     apply();
-    const observer = new ResizeObserver(apply);
+    const observer = new ResizeObserver(() => keepWrittenLineAbove(documentPath, apply));
     observer.observe(card);
     return () => {
       observer.disconnect();
@@ -307,12 +333,14 @@ export function BottomComposer({
     editorVisible,
   }));
 
+  const prevDismissedRef = useRef(dismissed);
   const arrivalRevealOwedRef = useRef(true);
   useEffect(() => {
     if (dismissed) {
       arrivalRevealOwedRef.current = true;
       return;
     }
+    if (prevDismissedRef.current && onAutoFoldChange) arrivalRevealOwedRef.current = false;
     if (!editorVisible || !arrivalRevealOwedRef.current) return;
     const arrivedOver = readPaintedOver();
     const arrivedOverDoc = arrivedOver.documentPath;
@@ -338,7 +366,7 @@ export function BottomComposer({
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [dismissed, editorVisible]);
+  }, [dismissed, editorVisible, onAutoFoldChange]);
 
   useEffect(() => {
     return subscribeToOpenAskAiComposer(openAndFocus);
@@ -350,12 +378,11 @@ export function BottomComposer({
     { capture: true, enabled: editorVisible },
   );
 
-  const prevDismissedRef = useRef(dismissed);
   useEffect(() => {
     const wasDismissed = prevDismissedRef.current;
     prevDismissedRef.current = dismissed;
-    if (wasDismissed && !dismissed) inputRef.current?.focus();
-  }, [dismissed]);
+    if (wasDismissed && !dismissed && !onAutoFoldChange) inputRef.current?.focus();
+  }, [dismissed, onAutoFoldChange]);
 
   const [touchedFiles, setTouchedFiles] = useState<readonly string[]>([]);
   const [dismissedFiles, setDismissedFiles] = useState<ReadonlySet<string>>(() => new Set());
@@ -452,6 +479,38 @@ export function BottomComposer({
   const holdsPromptOnItsWay = useHoldsPromptOnItsWay(inputRef);
   const showSubmissionPending =
     pendingRecipient !== null || owedSend !== null || holdsPromptOnItsWay;
+  const hasSendToShow = showSubmissionPending || launchError.text !== null;
+  useLayoutEffect(() => {
+    const overlay = overlayRef.current;
+    const area = overlay?.parentElement;
+    const card = cardRef.current;
+    if (!onAutoFoldChange || !overlay || !area || !card) return;
+    const measure = () => {
+      if (area.clientHeight === 0) return;
+      const focused = document.activeElement;
+      const writing = overlay.contains(focused) || focused?.closest(COMPOSER_PORTAL_SELECTOR);
+      const room =
+        area.clientHeight -
+        overlay.offsetHeight -
+        Number.parseFloat(getComputedStyle(overlay).bottom);
+      const lineHeight = Number.parseFloat(getComputedStyle(area).lineHeight);
+      area.style.setProperty(
+        '--page-end-space',
+        `${card.offsetHeight + ASK_COMPOSER_HEIGHT_RESERVE_PX}px`,
+      );
+      onAutoFoldChange(!writing && !hasSendToShow && room < 3 * lineHeight);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    observer.observe(overlay);
+    document.addEventListener('focusin', measure);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('focusin', measure);
+      area.style.removeProperty('--page-end-space');
+    };
+  }, [onAutoFoldChange, hasSendToShow]);
   const canSend =
     pendingUploads.length === 0 &&
     (!isEmpty || pinnedSelection !== null || pendingAttachments.length > 0) &&
@@ -800,18 +859,19 @@ export function BottomComposer({
       });
   };
 
+  const manuallyDismissed = dismissed && !onAutoFoldChange;
   const sendOnceSure = useEffectEvent(() => {
     setOwedSend(null);
     void submit();
   });
   useEffect(() => {
     if (owedSend === null) return;
-    if (dismissed || owedSend.place !== shownPlace || owedSend.quoted !== pinnedSelection)
+    if (manuallyDismissed || owedSend.place !== shownPlace || owedSend.quoted !== pinnedSelection)
       setOwedSend(null);
     else if (!pickUnsure && pendingUploads.length === 0) sendOnceSure();
-  }, [owedSend, dismissed, shownPlace, pinnedSelection, pickUnsure, pendingUploads.length]);
+  }, [owedSend, manuallyDismissed, shownPlace, pinnedSelection, pickUnsure, pendingUploads.length]);
 
-  if (dismissed) return null;
+  if (manuallyDismissed) return null;
 
   let pinnedLabel = '';
   let pinnedPreview = '';
@@ -1130,7 +1190,10 @@ export function BottomComposer({
 
   return (
     <div
+      ref={overlayRef}
+      inert={dismissed}
       className={cn(
+        dismissed && 'invisible',
         'pointer-events-none absolute inset-x-0 bottom-[var(--conflict-footer-height,0px)] z-20 pt-10 pb-2 editor-content-aligned',
         !overCanvas && 'bg-gradient-to-t from-background from-65% via-background to-transparent',
       )}

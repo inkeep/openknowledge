@@ -4,10 +4,13 @@ import { t } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { RefreshCw } from 'lucide-react';
 import {
+  createContext,
   type ReactNode,
   type RefObject,
   Suspense,
+  use,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -15,6 +18,7 @@ import {
 import { createPortal } from 'react-dom';
 import { EntityName } from '@/components/entity-name';
 import { Spinner } from '@/components/ui/spinner';
+import { caretIsInView, isWritingIn, keepCaretInView } from '@/editor/caret-reveal';
 import { type PoolEntrySnapshot, useDocumentContext } from '@/editor/DocumentContext';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { evictTiptapView, peekRenameSnapshot, setActivityMountList } from '@/editor/editor-cache';
@@ -36,6 +40,7 @@ import {
   scrollSuppressionHolder,
   setScrollTopPreservingAnchor,
 } from '@/editor/scroll-restore-coordination';
+import type { EditorSurface } from '@/editor/selection-stats';
 import { loadSourceEditorModule } from '@/editor/source-editor-module';
 import { rememberPendingSourceNavigation } from '@/editor/source-editor-navigation';
 import { TiptapEditor } from '@/editor/TiptapEditor';
@@ -48,6 +53,7 @@ import {
 import { useDocConflict } from '@/hooks/use-conflicts';
 import { ParkingActivity } from '@/lib/activity-park';
 import { brainCapabilities } from '@/lib/brain-capabilities';
+import { coarsePointer } from '@/lib/coarse-pointer';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { claimScroll, holdScrollClaim } from '@/lib/local-diagnostics/scroll-claims';
 import { parseBrainSkillContentPath } from '@/lib/managed-artifact-doc-name';
@@ -485,6 +491,14 @@ function ActivityEntryHost({
   return hostMount === null ? children : createPortal(children, host);
 }
 
+export const CaretLayoutContext = createContext<{
+  surface: EditorSurface;
+  composerFolded: boolean;
+}>({
+  surface: 'wysiwyg',
+  composerFolded: false,
+});
+
 export function ScrollPreservingContainer({
   isActive,
   documentPath,
@@ -773,15 +787,49 @@ export function ScrollPreservingContainer({
     return finish;
   }, [isActive, bodyAnchorRef, documentPath]);
 
+  const { surface, composerFolded } = use(CaretLayoutContext);
+  const caretVisible = useRef(false);
+  const keepVisibleCaret = useEffectEvent(() => {
+    keepCaretInView({ documentPath, surface, wasVisible: caretVisible.current });
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: composerFolded is the trigger, not an input
+  useEffect(() => {
+    if (!isActive) return;
+    keepVisibleCaret();
+  }, [isActive, composerFolded]);
+
   useEffect(() => {
     const el = ref.current;
     if (!isActive || !el) return;
     observedWidth.current = el.clientWidth;
+    let height = el.clientHeight;
     let landing: LandingHandle | null = null;
+    let frame = 0;
+    const rememberCaret = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (el.clientWidth !== observedWidth.current || el.clientHeight !== height) return;
+        caretVisible.current = isWritingIn(el) && caretIsInView(documentPath, surface);
+      });
+    };
+    rememberCaret();
+    el.addEventListener('scroll', rememberCaret, true);
+    el.addEventListener('focusin', rememberCaret);
+    document.addEventListener('selectionchange', rememberCaret);
     const observer = new ResizeObserver(() => {
       const previousWidth = observedWidth.current;
       const width = el.clientWidth;
+      const heightChanged = height !== el.clientHeight;
       observedWidth.current = width;
+      height = el.clientHeight;
+      rememberCaret();
+      if (width !== previousWidth && !coarsePointer()) caretVisible.current = false;
+      if (heightChanged && caretVisible.current && isWritingIn(el)) {
+        landing?.cancel('superseded');
+        keepVisibleCaret();
+        return;
+      }
       const anchor = viewportAnchor.current;
       if (previousWidth === 0 || width === 0 || width === previousWidth || anchor === null) return;
       endLandedRestore.current();
@@ -797,9 +845,14 @@ export function ScrollPreservingContainer({
     observer.observe(el);
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
+      el.removeEventListener('scroll', rememberCaret, true);
+      el.removeEventListener('focusin', rememberCaret);
+      document.removeEventListener('selectionchange', rememberCaret);
+      caretVisible.current = false;
       landing?.cancel('superseded');
     };
-  }, [isActive, documentPath]);
+  }, [isActive, documentPath, surface]);
 
   return (
     <section

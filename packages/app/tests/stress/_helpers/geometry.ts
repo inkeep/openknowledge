@@ -13,3 +13,14 @@ export function ownsItsCentre(target: Locator): Promise<boolean> {
     return hit != null && element.contains(hit);
   });
 }
+
+export function caretVisible(editor: Locator) {
+  return editor.evaluate((element) => {
+    const selection = window.getSelection();
+    if (!selection?.isCollapsed || !element.contains(selection.anchorNode)) return false;
+    const box = selection.getRangeAt(0).getBoundingClientRect();
+    return [box.top + 1, box.bottom - 1].every((y) =>
+      element.contains(document.elementFromPoint(box.x, y)),
+    );
+  });
+}

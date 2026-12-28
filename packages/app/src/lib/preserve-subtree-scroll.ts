@@ -46,7 +46,7 @@ export function composedContains(host: HTMLElement, element: Element): boolean {
   return false;
 }
 
-function recordVisibleOffsets(host: HTMLElement): void {
+export function recordVisibleOffsets(host: HTMLElement): void {
   if (!hasLayout(host)) return;
   const offsets = offsetsFor(host);
   for (const root of scrollRoots(host)) {

@@ -44,11 +44,14 @@ interface EditorSizeOptions {
   apply: (state: Pick<MiddlewareState, 'elements'>) => void;
 }
 
+export function visibleTopPx(viewport: VisualViewport): number {
+  return document.documentElement.getBoundingClientRect().top + viewport.pageTop;
+}
+
 function visibleBottomPx({ bottom }: { bottom: number }): number {
   const viewport = window.visualViewport;
   if (!viewport) return Math.min(bottom, window.innerHeight);
-  const pageTop = document.documentElement.getBoundingClientRect().top;
-  return Math.min(bottom, pageTop + viewport.pageTop + viewport.height);
+  return Math.min(bottom, visibleTopPx(viewport) + viewport.height);
 }
 
 function barsAboveKeyboardPx(boundary: Element | null): number {
@@ -56,6 +59,11 @@ function barsAboveKeyboardPx(boundary: Element | null): number {
   if (!boundary) return bars;
   const box = boundary.getBoundingClientRect();
   return Math.max(0, bars - (box.bottom - visibleBottomPx(box)));
+}
+
+export function scrollportVisibleBand(scrollport: Element): { top: number; bottom: number } {
+  const box = scrollport.getBoundingClientRect();
+  return { top: box.top, bottom: visibleBottomPx(box) - barsAboveKeyboardPx(scrollport) };
 }
 
 // precedent #floating-ui-positioning

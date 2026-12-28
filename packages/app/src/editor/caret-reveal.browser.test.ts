@@ -4,9 +4,12 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { getCollector } from '../lib/perf/collector';
 import type { PerfMark } from '../lib/perf/types';
 import { getEditorForDoc, registerEditor, unregisterEditor } from './active-editor';
+import { publishAskComposerHeight } from './ask-composer-inset';
 import {
   __caretRevealTargetFor,
   CARET_REVEAL_GAP_PX,
+  caretIsInView,
+  keepCaretInView,
   revealCaretAboveComposerCard,
 } from './caret-reveal';
 import {
@@ -137,6 +140,7 @@ afterEach(() => {
   if (entry) unregisterFullPageCmView(DOC_NAME, entry.view);
   const editor = getEditorForDoc(DOC_NAME);
   if (editor) unregisterEditor(DOC_NAME, editor);
+  publishAskComposerHeight(null);
   fixture.remove();
 });
 
@@ -370,5 +374,90 @@ describe('revealCaretAboveComposerCard scrolls exactly the overlap the card crea
         'and no later exit can catch it, so this is the same inversion as the scrollport case and ' +
         'is answered by the same rule',
     ).toBe(RESTING_SCROLL_TOP);
+  });
+});
+
+describe('resizing a page follows only a caret that was in sight before reflow', () => {
+  test.each([
+    ['a line hidden by the lower page comes back', 450, 450, 150],
+    ['a line below the page stays there', 700, 700, 0],
+    ['a line above the page stays there', -20, -20, 0],
+    ['a visible line that wraps below the page comes back', 450, 700, 400],
+    ['a visible line that wraps above the page comes back', 450, -20, -38],
+    ['a line below the page can wrap closer and stay out of view', 700, 450, 0],
+    ['a line above the page can wrap below it without pulling the reader along', -20, 450, 0],
+  ])('%s', (_, before, after, scrolled) => {
+    const { scroller } = mountCmHost('textDocEditor', 500);
+    const showCaret = (bottom: number) =>
+      registerFullPageCmView(DOC_NAME, cmViewStub(scroller, bottom), 'textDocEditor');
+    showCaret(before);
+    const text = scroller.firstElementChild as HTMLElement;
+    text.contentEditable = 'true';
+    text.focus({ preventScroll: true });
+    scroller.scrollTop = RESTING_SCROLL_TOP;
+
+    const wasVisible = caretIsInView(DOC_NAME, 'source');
+    scroller.style.height = '300px';
+    showCaret(after);
+    keepCaretInView({
+      documentPath: DOC_NAME,
+      surface: 'source',
+      wasVisible,
+    });
+
+    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP + scrolled);
+  });
+
+  test.each([
+    ['a line above Ask AI stays above it', 300, 220],
+    ['a line behind Ask AI was not in sight and stays there', 450, 0],
+  ])('%s', (_, bottom, scrolled) => {
+    const { scroller } = mountCmHost('textDocEditor', 500);
+    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, bottom), 'textDocEditor');
+    const text = scroller.firstElementChild as HTMLElement;
+    text.contentEditable = 'true';
+    text.focus({ preventScroll: true });
+    scroller.scrollTop = RESTING_SCROLL_TOP;
+    publishAskComposerHeight(120);
+
+    const wasVisible = caretIsInView(DOC_NAME, 'source');
+    scroller.style.height = '200px';
+    keepCaretInView({ documentPath: DOC_NAME, surface: 'source', wasVisible });
+
+    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP + scrolled);
+  });
+
+  test('the line fits while a folding composer still reserves its old height', () => {
+    const { scroller } = mountCmHost('textDocEditor', 68);
+    publishAskComposerHeight(110);
+    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, 220), 'textDocEditor');
+    const text = scroller.firstElementChild as HTMLElement;
+    text.contentEditable = 'true';
+    text.focus({ preventScroll: true });
+    scroller.scrollTop = RESTING_SCROLL_TOP;
+
+    keepCaretInView({
+      documentPath: DOC_NAME,
+      surface: 'source',
+      wasVisible: true,
+    });
+
+    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP + 152);
+  });
+
+  test('a page that has the keyboard only for reading is left where it is', () => {
+    const { scroller } = mountCmHost('textDocEditor', 300);
+    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, 450), 'textDocEditor');
+    scroller.tabIndex = -1;
+    scroller.focus({ preventScroll: true });
+    scroller.scrollTop = RESTING_SCROLL_TOP;
+
+    keepCaretInView({
+      documentPath: DOC_NAME,
+      surface: 'source',
+      wasVisible: true,
+    });
+
+    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
   });
 });

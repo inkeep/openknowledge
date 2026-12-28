@@ -1,10 +1,12 @@
 import {
   blockMarker,
+  caretVisible,
   expect,
   expectReadingPlace,
   generateTallDoc,
   scrollWysiwygBlockToTop,
   selectText,
+  settleFrames,
   test,
   toggleMode,
 } from './_helpers';
@@ -19,8 +21,21 @@ test('switching to Markdown and back keeps the block being read, and View in sou
   const target = blockMarker(150);
   await expect(page.getByText(target)).toBeAttached();
 
+  await page.getByText(blockMarker(1)).click();
   await scrollWysiwygBlockToTop(page, target);
   await expectReadingPlace(page, { block: target, top: 0 }, 'where the reader starts');
+  for (const [height, width] of [
+    [560, 1280],
+    [640, 1000],
+    [720, 1280],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expectReadingPlace(
+      page,
+      { block: target, top: 0 },
+      `in a window of ${width} × ${height}`,
+    );
+  }
   await toggleMode(page, 'source');
   await expectReadingPlace(page, { block: target, top: 0 }, 'in Markdown');
   await toggleMode(page, 'wysiwyg');
@@ -48,4 +63,10 @@ test('switching to Markdown and back keeps the block being read, and View in sou
   await expect(highlight).toHaveCount(0);
   await page.keyboard.type('Typed ');
   await expect(line).toHaveText(new RegExp(`^\\*\\*Typed ${target}`));
+  await expect.poll(() => caretVisible(page.locator('.cm-content'))).toBe(true);
+  await settleFrames(page);
+  await page.setViewportSize({ width: 1280, height: 330 });
+  await expect
+    .poll(() => caretVisible(page.locator('.cm-content')), 'the line written in a lower window')
+    .toBe(true);
 });

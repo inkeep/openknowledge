@@ -110,6 +110,7 @@ import {
   documentPathLeaf,
   useHeldPageCreate,
 } from '@/editor/use-held-page-create';
+import { visibleTopPx } from '@/editor/utils/editor-visible-region';
 import { ConflictsProvider } from '@/hooks/use-conflicts';
 import { DocNoticesProvider } from '@/hooks/use-doc-notices';
 import { OfflineStatusProvider } from '@/hooks/use-offline-status';
@@ -1160,6 +1161,29 @@ export function BrainProviders({
   );
 }
 
+function fitAboveKeyboard(main: HTMLDivElement) {
+  const viewport = window.visualViewport;
+  const frame = main.parentElement;
+  if (!viewport || !frame) return;
+  const fit = () => {
+    if (viewport.scale !== 1 || viewport.height >= window.innerHeight) {
+      main.style.top = '';
+      main.style.maxHeight = '';
+      return;
+    }
+    const top = frame.getBoundingClientRect().top - visibleTopPx(viewport);
+    main.style.top = `${Math.max(0, -top)}px`;
+    main.style.maxHeight = `${Math.max(0, viewport.height - Math.max(0, top))}px`;
+  };
+  fit();
+  viewport.addEventListener('resize', fit);
+  viewport.addEventListener('scroll', fit);
+  return () => {
+    viewport.removeEventListener('resize', fit);
+    viewport.removeEventListener('scroll', fit);
+  };
+}
+
 export function AppBody() {
   useReportEditorMenuPresence();
   const fileAccess = useFileAccess();
@@ -1270,6 +1294,7 @@ export function AppBody() {
               fileList={<FileSidebar />}
             >
               <div
+                ref={fitAboveKeyboard}
                 data-app-main=""
                 className={cn(
                   'relative flex w-full flex-1 flex-col',
