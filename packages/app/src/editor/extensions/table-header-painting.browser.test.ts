@@ -1,4 +1,4 @@
-import { beforeEach, expect, onTestFinished, test } from 'vitest';
+import { beforeEach, expect, onTestFinished, type TaskMeta, test } from 'vitest';
 import { cdp, commands, page } from 'vitest/browser';
 import {
   centerOf,
@@ -61,7 +61,7 @@ async function zoomPage(zoom: number) {
   expect(devicePixelRatio).toBeCloseTo(zoom, 3);
 }
 
-async function paintOf({ x, y, width, height }: DOMRect): Promise<ImageData> {
+async function capturePaint({ x, y, width, height }: DOMRect) {
   const frame = window.frameElement?.getBoundingClientRect();
   const zoom = window.frameElement?.currentCSSZoom ?? 1;
   const { data } = await cdp().send('Page.captureScreenshot', {
@@ -83,7 +83,11 @@ async function paintOf({ x, y, width, height }: DOMRect): Promise<ImageData> {
   const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
   if (!context) throw new Error('no canvas to read the picture on');
   context.drawImage(bitmap, 0, 0);
-  return context.getImageData(0, 0, bitmap.width, bitmap.height);
+  return { png: data, pixels: context.getImageData(0, 0, bitmap.width, bitmap.height) };
+}
+
+async function paintOf(clip: DOMRect) {
+  return (await capturePaint(clip)).pixels;
 }
 
 function scrollRowTo({ pane, cell }: TableEditor, row: number) {
@@ -91,12 +95,19 @@ function scrollRowTo({ pane, cell }: TableEditor, row: number) {
   return twoFrames();
 }
 
-function largestDifference(a: ImageData, b: ImageData, fromRow = 0, toRow = a.height): number {
+function largestDifference(a: ImageData, b: ImageData, fromRow = 0, toRow = a.height) {
   expect([a.width, a.height]).toEqual([b.width, b.height]);
-  let largest = 0;
-  for (let i = fromRow * a.width * 4; i < toRow * a.width * 4; i++)
-    largest = Math.max(largest, Math.abs((a.data[i] ?? 0) - (b.data[i] ?? 0)));
-  return largest;
+  let value = 0;
+  let index = fromRow * a.width * 4;
+  for (let i = index; i < toRow * a.width * 4; i++) {
+    const difference = Math.abs((a.data[i] ?? 0) - (b.data[i] ?? 0));
+    if (difference > value) {
+      value = difference;
+      index = i;
+    }
+  }
+  const pixel = Math.floor(index / 4);
+  return { value, x: pixel % a.width, y: Math.floor(pixel / a.width), channel: 'RGBA'[index % 4] };
 }
 
 const cornerOf = (cell: Element) => {
@@ -106,6 +117,7 @@ const cornerOf = (cell: Element) => {
 
 async function expectNoTextThroughHeader(
   table: TableEditor,
+  meta: TaskMeta,
   density = 1,
   distances = [300, 302.5, 305, 307.5],
 ) {
@@ -124,22 +136,50 @@ async function expectNoTextThroughHeader(
       Math.floor(box.width),
       Math.ceil(header.height) + 100,
     );
-    const shown = await paintOf(clip);
+    const scrollTop = pane.scrollTop;
+    const shown = await capturePaint(clip);
+    const afterShown = table.cell(0).getBoundingClientRect();
     const style = document.createElement('style');
     style.textContent =
       '.ProseMirror .tableWrapper > table > tbody > tr:not(:first-child) > :is(td, th) > * { visibility: hidden !important; }';
     document.head.append(style);
-    const hidden = await paintOf(clip);
+    onTestFinished(() => style.remove());
+    const beforeHidden = table.cell(0).getBoundingClientRect();
+    const hidden = await capturePaint(clip);
+    const afterHidden = table.cell(0).getBoundingClientRect();
     style.remove();
     const headerEnd = Math.floor((header.bottom - clip.y) * density);
-    expect(
-      largestDifference(shown, hidden, headerEnd + Math.ceil(4 * density)),
-      'text shows below the header',
-    ).toBeGreaterThan(100);
-    expect(
-      largestDifference(shown, hidden, 0, headerEnd),
-      `text inside the header ${distance}px into the table at ${density} pixels per point`,
-    ).toBeLessThanOrEqual(8);
+    let region = 'below';
+    let peak: ReturnType<typeof largestDifference> | undefined;
+    try {
+      peak = largestDifference(shown.pixels, hidden.pixels, headerEnd + Math.ceil(4 * density));
+      expect(peak.value, 'text shows below the header').toBeGreaterThan(100);
+      region = 'header';
+      peak = largestDifference(shown.pixels, hidden.pixels, 0, headerEnd);
+      expect(
+        peak.value,
+        `text inside the header ${distance}px into the table at ${density} pixels per point`,
+      ).toBeLessThanOrEqual(8);
+    } catch (error) {
+      Object.assign(meta, {
+        headerPaint: {
+          shown: shown.png,
+          hidden: hidden.png,
+          region,
+          peak,
+          scrollTop,
+          distance,
+          density,
+          clip: clip.toJSON(),
+          headerEnd,
+          header: header.toJSON(),
+          afterShown: afterShown.toJSON(),
+          beforeHidden: beforeHidden.toJSON(),
+          afterHidden: afterHidden.toJSON(),
+        },
+      });
+      throw error;
+    }
   }
 }
 
@@ -148,21 +188,21 @@ test.for([
   { theme: 'dark', densities: [1] },
 ])(
   'no text shows through the pinned header in the $theme theme, on any screen',
-  async ({ theme, densities }) => {
+  async ({ theme, densities }, { task }) => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     onTestFinished(() => document.documentElement.classList.remove('dark'));
     const table = await openTableEditor(SURVEY, PANE);
     await expect.poll(() => document.documentElement.getAnimations()).toEqual([]);
     for (const density of densities) {
       await setDensity(density);
-      await expectNoTextThroughHeader(table, density);
+      await expectNoTextThroughHeader(table, task.meta, density);
     }
   },
 );
 
 test.for([0, 5])(
   'a first row pins with its only header in column %i and its plain cells cover the text too',
-  async (column) => {
+  async (column, { task }) => {
     const table = await openTableEditor(SURVEY, PANE);
     const { editor } = table;
     editor.commands.setTextSelection(editor.view.posAtDOM(table.cell(0), 0) + 1);
@@ -178,7 +218,7 @@ test.for([0, 5])(
     }
     expect(table.cell(0, column).nodeName).toBe('TH');
     expect(table.cell(0, 1).nodeName).toBe('TD');
-    await expectNoTextThroughHeader(table, 1, [300]);
+    await expectNoTextThroughHeader(table, task.meta, 1, [300]);
   },
 );
 
@@ -279,13 +319,13 @@ test('selected cells scrolled under the pinned header or first column leave them
   expect(long.cell(8, 2).getBoundingClientRect().top).toBeLessThan(
     long.cell(0, 2).getBoundingClientRect().bottom - 10,
   );
-  expect(largestDifference(await cornerOf(long.cell(0, 2)), header)).toBeLessThan(3);
+  expect(largestDifference(await cornerOf(long.cell(0, 2)), header).value).toBeLessThan(3);
 
   const wide = await openTableEditor(WEEKS, PANE);
   await select(wide.cell(2, 1), wide.cell(2, 2));
   expect(wide.selected()).toEqual([wide.cell(2, 1), wide.cell(2, 2)]);
   expect(
-    largestDifference(await cornerOf(wide.cell(2, 1)), await cornerOf(wide.cell(3, 1))),
+    largestDifference(await cornerOf(wide.cell(2, 1)), await cornerOf(wide.cell(3, 1))).value,
     'a selected cell is tinted',
   ).toBeGreaterThanOrEqual(6);
   const column = await cornerOf(wide.cell(2));
@@ -294,5 +334,5 @@ test('selected cells scrolled under the pinned header or first column leave them
   const probe = wide.cell(2).getBoundingClientRect().right - 6;
   expect(wide.cell(2, 1).getBoundingClientRect().left).toBeLessThan(probe);
   expect(wide.cell(2, 1).getBoundingClientRect().right).toBeGreaterThan(probe);
-  expect(largestDifference(await cornerOf(wide.cell(2)), column)).toBeLessThan(3);
+  expect(largestDifference(await cornerOf(wide.cell(2)), column).value).toBeLessThan(3);
 });
