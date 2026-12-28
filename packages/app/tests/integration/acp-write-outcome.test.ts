@@ -82,7 +82,7 @@ function writingAgent(localDir: string, writes: readonly FileWrite[], answerFile
   const agentPath = join(localDir, 'writer.mjs');
   writeFileSync(
     agentPath,
-    `import { writeFileSync } from 'node:fs';
+    `import { renameSync, writeFileSync } from 'node:fs';
 const write = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n');
 let nextId = 1000;
 const pending = new Map();
@@ -97,7 +97,8 @@ async function handlePrompt(msg) {
   for (const file of ${JSON.stringify(writes)}) {
     answers.push(await request('fs/write_text_file', file));
   }
-  writeFileSync(${JSON.stringify(answerFile)}, JSON.stringify(answers));
+  writeFileSync(${JSON.stringify(`${answerFile}.part`)}, JSON.stringify(answers));
+  renameSync(${JSON.stringify(`${answerFile}.part`)}, ${JSON.stringify(answerFile)});
   write({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'end_turn' } });
 }
 let buffer = '';

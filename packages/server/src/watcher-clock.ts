@@ -4,6 +4,7 @@ export interface WatcherTimer {
 
 export interface WatcherClock {
   now(): number;
+  monotonicNow(): number;
   setTimeout(callback: () => void, delayMs: number): WatcherTimer;
   clearTimeout(timer: WatcherTimer | null | undefined): void;
   setInterval(callback: () => void, intervalMs: number): WatcherTimer;
@@ -12,6 +13,7 @@ export interface WatcherClock {
 
 export const systemWatcherClock: WatcherClock = {
   now: () => Date.now(),
+  monotonicNow: () => performance.now(),
   setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
   clearTimeout: (timer) => {
     if (timer) clearTimeout(timer as NodeJS.Timeout);

@@ -172,6 +172,7 @@ export interface LocalFolderBrainOptions {
   readonly holdPublication?: LocalBrainRuntimeOptions['holdPublication'];
   readonly verifyNameClashes?: LocalBrainRuntimeOptions['verifyNameClashes'];
   readonly holdIntake?: LocalBrainRuntimeOptions['holdIntake'];
+  readonly outsideWriteWaits?: LocalBrainRuntimeOptions['outsideWriteWaits'];
   readonly trashProjectionDeadlineMs?: number;
   readonly trashLifetimeMs?: LocalBrainRuntimeOptions['trashLifetimeMs'];
   readonly eraseHooks?: LocalBrainRuntimeOptions['eraseHooks'];
@@ -529,6 +530,9 @@ async function openLocalFolderBrain(
         ? {}
         : { verifyNameClashes: options.verifyNameClashes }),
       ...(options.holdIntake === undefined ? {} : { holdIntake: options.holdIntake }),
+      ...(options.outsideWriteWaits === undefined
+        ? {}
+        : { outsideWriteWaits: options.outsideWriteWaits }),
       residentLifetimes: true,
       removedDocs: { forget: (path) => removedDocs.forget(path) },
       ...(options.trashLifetimeMs === undefined

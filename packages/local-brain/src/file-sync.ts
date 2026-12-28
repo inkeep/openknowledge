@@ -1344,12 +1344,13 @@ export class LocalFileSync {
 
   async #sleepUntilStopped(delayMs: number): Promise<void> {
     const { signal } = this.#waits;
-    const until = this.#clock.now() + delayMs;
-    await sleep(Math.max(0, delayMs), undefined, { signal }).catch((error: unknown) => {
-      throw signal.aborted ? new LocalFileSyncClosedError() : error;
-    });
-    const left = until - this.#clock.now();
-    if (left > 0 && left < delayMs) await this.#sleepUntilStopped(left);
+    const until = this.#clock.monotonicNow() + delayMs;
+    do {
+      const left = Math.max(0, Math.ceil(until - this.#clock.monotonicNow()));
+      await sleep(left, undefined, { signal }).catch((error: unknown) => {
+        throw signal.aborted ? new LocalFileSyncClosedError() : error;
+      });
+    } while (this.#clock.monotonicNow() < until);
   }
 
   reconcileUnlessRefused<Refusal>(
@@ -2925,7 +2926,7 @@ export class LocalFileSync {
       return;
     }
     const delays = [this.#safetyDelayMs(elapsedMs)];
-    const now = this.#clock.now();
+    const now = this.#clock.monotonicNow();
     const outsideDelay = this.#options.outsideWrites?.nextDelay(now - elapsedMs);
     if (outsideDelay !== undefined) delays.push(outsideDelay);
     if (this.#racyRead) this.#racyFollowUpAt = now + RACY_READ_FOLLOW_UP_MS;
@@ -3013,7 +3014,7 @@ export class LocalFileSync {
   async #run(tolerate?: (relPath: string) => boolean): Promise<LocalFileSyncPass> {
     this.#clearWakeups();
     this.#unexamined.clear();
-    const startedAt = this.#clock.now();
+    const startedAt = this.#clock.monotonicNow();
     let pass: LocalFileSyncPass;
     try {
       pass = await this.#pass(tolerate);
@@ -3022,7 +3023,7 @@ export class LocalFileSync {
       if (error instanceof BrainFolderGoneError) throw this.#stopForGoneFolder(error);
       if (!(error instanceof GitTransitionDuringPass)) {
         this.#passFailed = true;
-        this.#armAfterFailedPass(this.#clock.now() - startedAt);
+        this.#armAfterFailedPass(this.#clock.monotonicNow() - startedAt);
         throw error;
       }
       pass = fencedPass([GIT_TRANSITION_FENCE], this.#pendingRetirements());
@@ -3030,7 +3031,7 @@ export class LocalFileSync {
     this.#passFailed = false;
     this.#lastPass = pass;
     this.#reportFence(pass.fenced?.reasons);
-    this.#armAfterPass(pass, this.#clock.now() - startedAt);
+    this.#armAfterPass(pass, this.#clock.monotonicNow() - startedAt);
     await this.#options.onPass?.(pass);
     return pass;
   }
@@ -3403,12 +3404,12 @@ export class LocalFileSync {
         }
       });
     };
-    let nextEarlyWriteAt = this.#clock.now() + EARLY_WRITE_INTERVAL_MS;
+    let nextEarlyWriteAt = this.#clock.monotonicNow() + EARLY_WRITE_INTERVAL_MS;
     const pause = async (): Promise<void> => {
       await step();
-      if (folderRefusesWrites || this.#clock.now() < nextEarlyWriteAt) return;
+      if (folderRefusesWrites || this.#clock.monotonicNow() < nextEarlyWriteAt) return;
       await writeEditedPages();
-      nextEarlyWriteAt = this.#clock.now() + EARLY_WRITE_INTERVAL_MS;
+      nextEarlyWriteAt = this.#clock.monotonicNow() + EARLY_WRITE_INTERVAL_MS;
     };
     const directories = new Set<string>();
     const directoryIdentities = new Map<string, FolderIdentity>();

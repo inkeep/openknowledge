@@ -2074,24 +2074,24 @@ test.each([
       const settle = files.reconcileSettled.bind(files);
       vi.spyOn(files, 'reconcileSettled').mockImplementation(() => closing.run(true, settle));
       const drain = LocalProjector.prototype.drain;
-      const before = clock.now();
+      const before = clock.monotonicNow();
       vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(function (
         this: LocalProjector,
         options,
       ) {
         if (closing.getStore() && options?.skip?.('draft.md'))
-          vi.spyOn(clock, 'now').mockImplementation(() =>
+          vi.spyOn(clock, 'monotonicNow').mockImplementation(() =>
             closing.getStore() ? before + 10_000 : before,
           );
         return drain.call(this, options);
       });
       await files.project();
-      expect(clock.now()).toBe(before);
+      expect(clock.monotonicNow()).toBe(before);
     }
     await host.close();
     hosts.splice(hosts.indexOf(host), 1);
 
-    if (expire) expect(clock.now).toHaveBeenCalled();
+    if (expire) expect(clock.monotonicNow).toHaveBeenCalled();
     expect(readFileSync(file, 'utf8')).toBe(outside);
     expect(singleFileSessionSettled(box.session)).toBe(false);
   },

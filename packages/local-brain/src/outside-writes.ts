@@ -11,7 +11,12 @@ import type { LocalFileProposal } from './file-intake.ts';
 import { endsBefore, SLOWEST_WRITE_MS } from './hidden-text.ts';
 import type { ImportedFile } from './inventory.ts';
 
-const QUIET_MS = 2_000;
+export interface OutsideWriteWaits {
+  readonly quietMs: number;
+  readonly unfinishedMs: number;
+}
+
+const WAITS: OutsideWriteWaits = { quietMs: 2_000, unfinishedMs: SLOWEST_WRITE_MS };
 const MAX_WAIT_MS = 60_000;
 
 interface OutsideWrite extends DocKey {
@@ -47,6 +52,11 @@ function ageOf(file: ImportedFile): number {
 export class OutsideWrites {
   readonly #clock = watcherClock();
   readonly #writes = new Map<string, OutsideWrite>();
+  readonly #waits: OutsideWriteWaits;
+
+  constructor(waits: OutsideWriteWaits = WAITS) {
+    this.#waits = waits;
+  }
 
   rememberFile(file: ImportedFile, key: DocKey): void {
     this.#remember(file, key, undefined);
@@ -54,8 +64,8 @@ export class OutsideWrites {
 
   rememberNewFile(file: ImportedFile, key: DocKey): void {
     const empty = file.bytes.length === 0;
-    const quiet = empty ? SLOWEST_WRITE_MS : QUIET_MS;
-    const quietAt = this.#clock.now() + quiet;
+    const quiet = empty ? this.#waits.unfinishedMs : this.#waits.quietMs;
+    const quietAt = this.#clock.monotonicNow() + quiet;
     this.#remember(
       file,
       key,
@@ -83,7 +93,7 @@ export class OutsideWrites {
     for (const docId of documents) {
       const waiting = this.#writes.get(docId)?.waiting;
       if (waiting?.cut && !includeCuts) continue;
-      delay = Math.max(delay ?? 0, waiting ? dueAt(waiting) - this.#clock.now() : 0);
+      delay = Math.max(delay ?? 0, waiting ? dueAt(waiting) - this.#clock.monotonicNow() : 0);
     }
     return delay;
   }
@@ -94,7 +104,7 @@ export class OutsideWrites {
 
   holds(docId: string): boolean {
     const waiting = this.#writes.get(docId)?.waiting;
-    return waiting !== undefined && dueAt(waiting) > this.#clock.now();
+    return waiting !== undefined && dueAt(waiting) > this.#clock.monotonicNow();
   }
 
   startMoveWait(docId: string, path: string): boolean {
@@ -112,7 +122,7 @@ export class OutsideWrites {
   delaysSave(docId: string): boolean {
     const write = this.#writes.get(docId);
     if (!write?.waiting || !this.holds(docId)) return false;
-    write.waiting.saveBy ??= this.#clock.now() + MAX_WAIT_MS;
+    write.waiting.saveBy ??= this.#clock.monotonicNow() + MAX_WAIT_MS;
     return true;
   }
 
@@ -126,7 +136,7 @@ export class OutsideWrites {
     for (const { waiting } of this.#writes.values()) {
       if (waiting && dueAt(waiting) > since) earliest = Math.min(earliest, dueAt(waiting));
     }
-    return earliest === Infinity ? undefined : Math.max(0, earliest - this.#clock.now());
+    return earliest === Infinity ? undefined : Math.max(0, earliest - this.#clock.monotonicNow());
   }
 
   replaced(docId: string): void {
@@ -170,7 +180,7 @@ export class OutsideWrites {
       lexicalDocClass(renamedFrom) !== 'markdown'
     )
       return proposal;
-    const now = this.#clock.now();
+    const now = this.#clock.monotonicNow();
     if (previous?.modifiedNs === file.modifiedNs && previous.hash === hash) {
       previous.relPath = relPath;
       const { waiting } = previous;
@@ -187,7 +197,7 @@ export class OutsideWrites {
     this.#writes.delete(docId);
     const age = ageOf(file);
     const key = { workspaceId, docId };
-    if (age >= SLOWEST_WRITE_MS && !previous) {
+    if (age >= this.#waits.unfinishedMs && !previous) {
       this.rememberFile(file, key);
       return proposal;
     }
@@ -218,7 +228,7 @@ export class OutsideWrites {
       (published?.fileIdentity === identity && published.mtimeNs !== file.modifiedNs);
     const empty = bytes.length === 0;
     const cut = active?.cut === true || empty || (!sameBytes && endsBefore(bytes, before));
-    const quiet = cut ? SLOWEST_WRITE_MS : QUIET_MS;
+    const quiet = cut ? this.#waits.unfinishedMs : this.#waits.quietMs;
     const waiting =
       changed && (active || age < quiet)
         ? {
@@ -254,11 +264,12 @@ export class OutsideWrites {
       if (write.modifiedNs === observed.mtimeNs) return !this.delaysSave(key.docId);
       if (write.waiting) {
         this.delaysSave(key.docId);
-        return this.#clock.now() >= saveDeadline(write.waiting, observed.size === 0);
+        return this.#clock.monotonicNow() >= saveDeadline(write.waiting, observed.size === 0);
       }
     }
     if (lexicalDocClass(path) !== 'markdown') return true;
-    if (Date.now() - Number(BigInt(observed.ctimeNs) / 1_000_000n) >= QUIET_MS) return true;
+    if (Date.now() - Number(BigInt(observed.ctimeNs) / 1_000_000n) >= this.#waits.quietMs)
+      return true;
     return (
       write?.identity !== observed.fileIdentity &&
       (published?.fileIdentity !== observed.fileIdentity || published.mtimeNs === observed.mtimeNs)

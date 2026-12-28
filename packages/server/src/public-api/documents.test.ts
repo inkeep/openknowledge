@@ -1232,6 +1232,11 @@ describe('document edits through the public API', () => {
   ) {
     const requests: BrainEditRequest[] = [];
     const ids = new Map(NAME_IDS);
+    const removed = new Set<DocumentPath>();
+    const remove = (name: DocumentPath): void => {
+      ids.delete(name);
+      removed.add(name);
+    };
     const idOf = (name: DocumentPath): DocId => {
       const id = fixtureIdOf(name);
       ids.set(name, id);
@@ -1270,7 +1275,7 @@ describe('document edits through the public API', () => {
         editDocumentWithSource: async (request: BrainEditRequest) => {
           requests.push(request);
           const edited = await edit(request);
-          idOf(edited.documentPath);
+          if (!removed.has(edited.documentPath)) idOf(edited.documentPath);
           return edited;
         },
       } as unknown as BrainApplication,
@@ -1281,7 +1286,7 @@ describe('document edits through the public API', () => {
       origin: ORIGIN,
       fetch: (url, init) => handler(new Request(url, asCli(init))),
     });
-    return { handler, api, requests, idOf };
+    return { handler, api, requests, idOf, remove };
   }
 
   function kernelOver(
@@ -4508,6 +4513,22 @@ describe('document edits through the public API', () => {
       },
     ]);
     expect(JSON.stringify(failures[0])).not.toContain('could not read the links');
+  });
+
+  test('an edit whose page is removed before the answer is built says that it was committed', async () => {
+    const { handler, remove } = editingFixture(async () => {
+      remove(EDITED.documentPath);
+      return EDITED;
+    });
+    const answer = await handler(
+      new Request(`${ORIGIN}/v1/brains/local/documents/${ALPHA_FIXTURE_ID}/content/find-replace`, {
+        method: 'POST',
+        headers: { 'openknowledge-connection-type': 'cli', 'content-type': 'application/json' },
+        body: JSON.stringify({ brainId: 'local', find: 'a', replace: 'b', idempotencyKey: KEY }),
+      }),
+    );
+    expect(answer.status).toBe(503);
+    expect(await answer.json()).toMatchObject({ code: 'STORAGE_ERROR', data: { committed: true } });
   });
 
   test('an edit whose committed failure is a mapped refusal logs the root class without fault text', async () => {

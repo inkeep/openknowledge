@@ -65,7 +65,7 @@ import { loadManagedCopies } from './local-links.ts';
 import { movedReferenceRewriter } from './moved-references.ts';
 import { type OpenLocalBrain, type OpenLocalBrainOptions, openLocalBrain } from './open.ts';
 import type { OsTrash } from './os-trash.ts';
-import { OutsideWrites } from './outside-writes.ts';
+import { OutsideWrites, type OutsideWriteWaits } from './outside-writes.ts';
 import { LocalProjector, type LocalProjectorOptions } from './projector.ts';
 
 export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
@@ -102,6 +102,7 @@ export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   readonly retirePendingResidents?: () => Promise<PendingResidentRetirements>;
   readonly pendingResidentRetirements?: () => PendingResidentRetirements;
   readonly gitSettleMs?: number;
+  readonly outsideWriteWaits?: OutsideWriteWaits;
   readonly trashLifetimeMs?: number;
   readonly removedDocs?: { forget(path: DocumentPath): void };
   readonly eraseHooks?: LocalEraseHooks & {
@@ -312,7 +313,7 @@ export async function openLocalBrainRuntime(
         sourceRendersAsBaseline(baseline, source, parse),
     );
     const rendersAsBaseline = markdownBaseline(sourceRendersAsBaseline);
-    const outsideWrites = new OutsideWrites();
+    const outsideWrites = new OutsideWrites(options.outsideWriteWaits);
     files = new LocalFileSync({
       outsideWrites,
       ...(options.singleDocRelPath === undefined

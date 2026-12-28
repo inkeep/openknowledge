@@ -279,6 +279,7 @@ export type StoreBackedHostOptions = Pick<
   | 'singleDocRelPath'
   | 'holdPublication'
   | 'holdIntake'
+  | 'outsideWriteWaits'
   | 'verifyNameClashes'
   | 'bridgeGuards'
 >;
@@ -414,6 +415,7 @@ export function prepareStoreBackedSandbox(
         ? {}
         : { holdPublication: options.holdPublication }),
       ...(options.holdIntake === undefined ? {} : { holdIntake: options.holdIntake }),
+      outsideWriteWaits: { quietMs: 100, unfinishedMs: 500 },
       ...(options.bridgeGuards === undefined ? {} : { bridgeGuards: options.bridgeGuards }),
       verifyNameClashes: options.verifyNameClashes ?? true,
       ...(options.keepaliveGraceMs === undefined
@@ -2241,6 +2243,13 @@ export interface CreateInspectableServerOptions extends CreateTestServerOptions 
   port?: number;
 }
 
+function dropPooledConnections(): void {
+  // UPSTREAM(undici@7.30.4): a pooled connection can miss that its server closed it, and the first request to the next server on that port then fails
+  const key = Symbol.for('undici.globalDispatcher.1');
+  const { constructor: Dispatcher } = Reflect.get(globalThis, key);
+  Reflect.set(globalThis, key, new Dispatcher());
+}
+
 export async function waitForPortFree(port: number, timeoutMs = 2500): Promise<void> {
   const start = Date.now();
   let lastErr: unknown;
@@ -2255,7 +2264,10 @@ export async function waitForPortFree(port: number, timeoutMs = 2500): Promise<v
         probe.close(() => resolve(true));
       });
     });
-    if (ok) return;
+    if (ok) {
+      dropPooledConnections();
+      return;
+    }
     await wait(50);
   }
   throw new Error(

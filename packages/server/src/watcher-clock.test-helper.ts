@@ -8,11 +8,13 @@ interface ScheduledTimer extends WatcherTimer {
 
 export interface ManualClock extends WatcherClock {
   advance(ms: number): void;
+  setBack(ms: number): void;
   pendingTimers(): number;
 }
 
 export function createManualClock(startMs = 1_700_000_000_000): ManualClock {
   let current = startMs;
+  let setBackMs = 0;
   const timers: ScheduledTimer[] = [];
 
   const schedule = (callback: () => void, delayMs: number, interval: number | null) => {
@@ -33,7 +35,8 @@ export function createManualClock(startMs = 1_700_000_000_000): ManualClock {
   };
 
   return {
-    now: () => current,
+    now: () => current - setBackMs,
+    monotonicNow: () => current,
     setTimeout: (callback, delayMs) => schedule(callback, delayMs, null),
     clearTimeout: cancel,
     setInterval: (callback, intervalMs) => schedule(callback, intervalMs, Math.max(1, intervalMs)),
@@ -53,6 +56,9 @@ export function createManualClock(startMs = 1_700_000_000_000): ManualClock {
         next.callback();
       }
       current = target;
+    },
+    setBack(ms) {
+      setBackMs += ms;
     },
     pendingTimers: () => timers.length,
   };

@@ -300,6 +300,7 @@ async function openRig(
       clock.advance(ms);
       vi.advanceTimersByTime(ms);
     },
+    setClockBack: (ms: number): void => clock.setBack(ms),
     settle: () =>
       active.files.forgetDisplacedVersionsForTest(storedDocumentPath('__no-such-document__.md')),
     head: (name: DocumentPath) => active.storage.collaborationPersistence.readStoredHead(name),
@@ -836,7 +837,11 @@ test.each(['in the app', 'on disk'])(
   'a page renamed %s while a command writes it keeps the later output',
   async (where) => {
     const base = '# Page\n\nFirst.\n\nLast.\n';
-    const rig = await openRig({ files: { 'note.md': base }, dateAt: async () => Date.now() });
+    const rig = await openRig({
+      files: { 'note.md': base },
+      dateAt: async () => Date.now(),
+      controlSleep: true,
+    });
     const name = storedDocumentPath('note.md');
     const renamed = storedDocumentPath('renamed.md');
     const path = join(rig.folder, name);
@@ -863,12 +868,14 @@ test.each(['in the app', 'on disk'])(
       ).toMatchObject({ ok: true });
     await rig.writeThroughApp(renamed, first.replace('Last.', 'Last, typed.'));
     rig.advance(1_000);
-    await rig.files.project();
+    const projected = rig.files.project();
+    await rig.settle();
     await writer.writeFile('\nMore output.\n');
     await writer.close();
     rig.files.nudge();
     await rig.settle();
     rig.advance(2_000);
+    await projected;
     await rig.settle();
     const joined = '# Page\n\nFirst, outside.\n\nLast, typed.\n\nMore output.\n';
     expect(await readFile(target, 'utf8')).toBe(joined);
@@ -1099,29 +1106,41 @@ test('renaming a page in the app moves a file written a moment ago before the re
   }
 });
 
-test('a rename whose timer ends a millisecond early is reported done only once its file has moved', async () => {
-  const rig = await openRig({ dateAt: async () => Date.now(), controlSleep: true });
-  const name = storedDocumentPath('note.md');
-  const renamed = storedDocumentPath('renamed.md');
-  const text = '# Written outside\n';
-  await writeFile(join(rig.folder, name), text);
-  rig.files.nudge();
-  await rig.settle();
-  expect(
-    await rig.storage.docRegistry.rename({ scope: 'doc', from: name, to: renamed, attribution }),
-  ).toMatchObject({ ok: true });
-  const projected = rig.files.project();
-  await rig.settle();
-  rig.advance(1_999);
-  vi.advanceTimersByTime(1);
-  await rig.settle();
-  const finished = await Promise.race([projected.then(() => true), rig.settle().then(() => false)]);
-  rig.advance(1);
-  await projected;
-  expect(finished).toBe(false);
-  expect(await exists(join(rig.folder, name))).toBe(false);
-  expect(await readFile(join(rig.folder, renamed), 'utf8')).toBe(text);
-});
+test.each([
+  { left: 2_000, setBack: 0, clock: 'keeps its time' },
+  { left: 1, setBack: 0, clock: 'keeps its time' },
+  { left: 2_000, setBack: 3_600_000, clock: 'is set back an hour' },
+])(
+  'a rename with $left ms left, whose timer ends a millisecond early while the computer clock $clock, is reported done once its file has moved',
+  async ({ left, setBack }) => {
+    const rig = await openRig({ dateAt: async () => Date.now(), controlSleep: true });
+    const name = storedDocumentPath('note.md');
+    const renamed = storedDocumentPath('renamed.md');
+    const text = '# Written outside\n';
+    await writeFile(join(rig.folder, name), text);
+    rig.files.nudge();
+    await rig.settle();
+    rig.advance(2_000 - left);
+    expect(
+      await rig.storage.docRegistry.rename({ scope: 'doc', from: name, to: renamed, attribution }),
+    ).toMatchObject({ ok: true });
+    const projected = rig.files.project();
+    await rig.settle();
+    rig.setClockBack(setBack);
+    rig.advance(left - 1);
+    vi.advanceTimersByTime(1);
+    await rig.settle();
+    const finished = await Promise.race([
+      projected.then(() => true),
+      rig.settle().then(() => false),
+    ]);
+    rig.advance(1);
+    await projected;
+    expect(finished).toBe(false);
+    expect(await exists(join(rig.folder, name))).toBe(false);
+    expect(await readFile(join(rig.folder, renamed), 'utf8')).toBe(text);
+  },
+);
 
 test('a rename cancelled during a write waits again when the same name is requested', async () => {
   const rig = await openRig({ dateAt: async () => Date.now(), controlSleep: true });
