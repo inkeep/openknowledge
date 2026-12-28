@@ -305,3 +305,48 @@ test('a line in a callout stays whole when one person types at its front and ano
 
   expect(rig.ytext.toString()).toBe('> [!TIP]\n> Replan Fridays?\n');
 });
+
+test.each([
+  ['a word', 'Details', 'n', 'Details n'],
+  ['a heading', '#', 'N', '# N'],
+  ['a quote', '>', 'N', '> N'],
+  ['another space', 'Details', ' ', 'Details  '],
+])('Markdown keeps the space before %s while a tab changes', (_, line, next, expected) => {
+  const { rig } = openMarkdownWithPeer(
+    `<Tabs>\n\n<Tab label="Trip">\n\nRoute\n\n</Tab>\n\n</Tabs>\n\n${line}\n`,
+  );
+  const typeInSource = (key: string) =>
+    rig.externalYtextEdit('source', (text) => text.insert(text.length - 1, key), {
+      advanceFreshness: false,
+    });
+  const typeInTab = (key: string) =>
+    rig.doc.transact(() => {
+      const [text] = rig.xmlFragment.createTreeWalker(
+        (node) => node instanceof Y.XmlText && node.toString().startsWith('Route'),
+      );
+      if (!(text instanceof Y.XmlText)) throw new Error('Missing tab text');
+      text.insert(text.length, key);
+      const tab = text.parent?.parent;
+      if (!(tab instanceof Y.XmlElement)) throw new Error('Missing tab');
+      tab.setAttribute('sourceDirty', true);
+    });
+
+  typeInSource(' ');
+  typeInTab(' ');
+  typeInSource(next);
+  typeInTab('A');
+
+  expect(rig.ytext.toString()).toContain(`\n${expected}\n`);
+});
+
+test.each([
+  ['removes a hard break', 'One  \nTwo', 'One\nTwo'],
+  ['adds a hard break', 'One \nTwo', 'One  \nTwo'],
+  ['joins two lines', 'One  \nTwo', 'OneTwo'],
+  ['deletes a line', 'One  \nTwo', 'Two'],
+  ['removes a space in code', '~~~\nOne \nTwo\n~~~', '~~~\nOne\nTwo\n~~~'],
+])('Markdown keeps its space while the page writer %s', (_, before, after) => {
+  const { rig } = openMarkdownWithPeer(`${before}\n\nArrive \n`);
+  rig.dualMutation(`${after}\n\nArrive\n`, (text) => text.insert(text.length - 1, 'early'));
+  expect(rig.ytext.toString()).toBe(`${after}\n\nArrive early\n`);
+});

@@ -24,6 +24,7 @@ import {
   createMergeBoundarySpace,
   createSerializeBlockMemo,
   DUPLICATION_GATE_MIN_LINE_LENGTH,
+  diffLinesFast,
   docEdgeRunsDiffer,
   documentBodyLineEnding,
   documentSourceBytes,
@@ -55,6 +56,7 @@ import {
   replaceChangedWords,
 } from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { composesAmbiguously } from '@inkeep/openknowledge-core/bridge/compose';
+import { trimTrailingSpacesAndTabs } from '@inkeep/openknowledge-core/markdown/strip-trailing-edge';
 import { createRegistry } from '@inkeep/openknowledge-core/registry';
 import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
@@ -586,6 +588,36 @@ function carrierKind(child: Y.XmlElement | Y.XmlText | Y.XmlHook): string {
 
 function mintingClientId(child: Y.XmlElement | Y.XmlText | Y.XmlHook): number | undefined {
   return child._item?.id.client;
+}
+
+function keepUnprintedTrailingSpaces(base: string, previous: string, printed: string): string {
+  if (base === previous || !/[ \t]$/m.test(base)) return printed;
+  const lines = base.split('\n');
+  const trimmed = lines.map(trimTrailingSpacesAndTabs);
+  const comparable = trimmed.join('\n');
+  const matches = (page: string) => {
+    const matched = new Map<number, number>();
+    let raw = 0;
+    let shown = 0;
+    for (const { added, removed, value } of diffLinesFast(`${comparable}\n`, `${page}\n`)) {
+      const count = value.split('\n').length - 1;
+      if (!added && !removed) {
+        for (let i = 0; i < count; i++) {
+          if (lines[raw + i] !== trimmed[raw + i]) matched.set(raw + i, shown + i);
+        }
+      }
+      if (!added) raw += count;
+      if (!removed) shown += count;
+    }
+    return matched;
+  };
+  const before = matches(previous);
+  if (before.size === 0) return printed;
+  const result = printed.split('\n');
+  for (const [raw, shown] of matches(printed)) {
+    if (before.has(raw)) result[shown] = lines[raw];
+  }
+  return result.join('\n');
 }
 
 const collapseSpaces = (s: string): string => s.replace(/\s+/g, ' ').trim();
@@ -1529,6 +1561,15 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
                 stripFrontmatter(unmarked(preMergeBaseline)).body,
               );
           const boundarySpace = createMergeBoundarySpace(body);
+          const base = boundarySpace.project(mergeBase);
+          const printed = boundarySpace.project(unmarked(md));
+          const pageText = ytextInSync
+            ? printed
+            : keepUnprintedTrailingSpaces(
+                base,
+                boundarySpace.project(unmarked(lastSyncedCanonicalMd)),
+                printed,
+              );
           const projectMerged = (merged: string): string =>
             byteOrderMark + boundarySpace.unproject(merged, sourceText);
           const mergeThreeWayFn = opts.mergeThreeWay ?? mergeThreeWay;
@@ -1536,13 +1577,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           let loss: BridgeMergeContentLossError | undefined;
           try {
             mergedText = landResidualMerge(
-              projectMerged(
-                mergeThreeWayFn(
-                  boundarySpace.project(mergeBase),
-                  boundarySpace.project(unmarked(md)),
-                  boundarySpace.project(sourceText),
-                ),
-              ),
+              projectMerged(mergeThreeWayFn(base, pageText, boundarySpace.project(sourceText))),
             );
           } catch (mergeErr) {
             if (!(mergeErr instanceof BridgeMergeContentLossError)) throw mergeErr;
