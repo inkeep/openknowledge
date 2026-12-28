@@ -1,30 +1,13 @@
-import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { useMatch, useParams, useRouter } from '@tanstack/react-router';
 import { use, useLayoutEffect } from 'react';
-import {
-  addressNameForNavigationTarget,
-  documentPathForNavigationTarget,
-  type ResolvedNavigationTarget,
-} from '@/components/navigation-targets';
 import { useDocumentContext } from '@/editor/DocumentContext';
-import { brainSkillTabParts, tabParts } from '@/editor/editor-tabs';
-import { pageExtensionOf } from '@/lib/listed-entry';
-import { useUnresolvedPageAddress } from '@/lib/unresolved-page-address';
+import { useEditorTitle } from '@/editor/document-title';
 import { BrainEditorSurface } from './BrainEditorSurface';
 import { BrainShown } from './BrainShown';
 import { registerBrainEditorRoute } from './brain-switch';
 import { useFileAccess } from './file-access';
 import { SetEditorTitleContext } from './ShellDocumentTitle';
 import { shellBrainPath } from './shell-paths';
-
-function editorTabName(target: ResolvedNavigationTarget | null): string | null {
-  if (target === null || target.kind === 'skills') return null;
-  if (target.kind === 'skill-preview') return target.name;
-  if (target.kind === 'doc' && target.view === 'studio')
-    return brainSkillTabParts(target.documentPath)?.label ?? null;
-  const path = documentPathForNavigationTarget(target) ?? addressNameForNavigationTarget(target);
-  return path === '' ? null : tabParts(path, pageExtensionOf(path)).baseName;
-}
 
 export function BrainEditorRoute() {
   const fileAccess = useFileAccess();
@@ -34,12 +17,11 @@ export function BrainEditorRoute() {
   const router = useRouter();
   const { activeTarget, getFocusedRoute } = useDocumentContext();
   const setEditorTitle = use(SetEditorTitleContext);
-  const unresolved = useUnresolvedPageAddress();
   const showingBrainEditor = editorShown && fileAccess === null;
-  const title = showingBrainEditor && unresolved === null ? editorTabName(activeTarget) : null;
+  const title = useEditorTitle(showingBrainEditor ? activeTarget : null);
   useLayoutEffect(() => {
     if (setEditorTitle === null || title === null) return;
-    setEditorTitle(escapeNameForDisplay(title));
+    setEditorTitle(title);
     return () => setEditorTitle(null);
   }, [setEditorTitle, title]);
   const brainPath = shellBrainPath(workspace, brain);

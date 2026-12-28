@@ -1,6 +1,8 @@
 import { parseManagedArtifactName } from '@inkeep/openknowledge-core/constants/cc1';
 import { APP_HEADER_HEIGHT } from '@inkeep/openknowledge-core/constants/chrome';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { useLingui } from '@lingui/react/macro';
+import { useQuery } from '@tanstack/react-query';
 import {
   type ReactNode,
   type Ref,
@@ -38,10 +40,16 @@ import { RegionErrorBoundary } from '@/components/RegionErrorBoundary';
 import { SettingsButton } from '@/components/SettingsButton';
 import { SyncStatusDot } from '@/components/SyncStatusDot';
 import { useDocumentContext } from '@/editor/DocumentContext';
+import { documentTitle, useEditorTitle } from '@/editor/document-title';
 import { useTrailingOverflow } from '@/hooks/use-trailing-overflow';
-import { brainCapabilities, useServerServesSearch } from '@/lib/brain-capabilities';
+import {
+  brainCapabilities,
+  useLocalFilesConfirmed,
+  useServerServesSearch,
+} from '@/lib/brain-capabilities';
 import { useShownBrain } from '@/lib/brain-scope';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
+import { useLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { extractFolderBasename } from '@/lib/path-utils';
 import { useShowReportableDocument } from '@/lib/reportable-document';
 import { useShownBrainName, useShownLocalBrainFolder } from '@/lib/shown-brain-listing';
@@ -56,7 +64,12 @@ import { NotificationBell } from '@/notifications/NotificationBell';
 import { useHostedWorkspaceInbox } from '@/notifications/use-hosted-notifications';
 import { PresenceBar } from '@/presence/PresenceBar';
 import { usePresence } from '@/presence/use-presence';
-import { openBrainSettingsPanel } from '@/settings/today/brain-settings-panel-store';
+import { localBrainRecordReadOptions } from '@/settings/root/local-brain-record';
+import { type BrainSettingsPlace, useKnownSettingsPlace } from '@/settings/root/settings-root';
+import {
+  openBrainSettingsPanel,
+  useBrainSettingsPanel,
+} from '@/settings/today/brain-settings-panel-store';
 
 const AppMenubar = lazyWithPreload(() =>
   import('@/components/AppMenubar').then((m) => ({ default: m.AppMenubar })),
@@ -222,6 +235,24 @@ function HostActionsClaim({ claim }: { claim: () => () => void }) {
   return null;
 }
 
+function LocalDocumentTitle({ place }: { place: BrainSettingsPlace }) {
+  const { t } = useLingui();
+  const { activeTarget } = useDocumentContext();
+  const editorTitle = useEditorTitle(activeTarget);
+  const { open } = useBrainSettingsPanel();
+  const { data: brainName } = useQuery({
+    ...localBrainRecordReadOptions(place),
+    enabled: useLocalFilesConfirmed(),
+    select: (brain) => escapeNameForDisplay(brain.name),
+  });
+  return <title>{documentTitle(open ? t`Settings` : editorTitle, brainName ?? null)}</title>;
+}
+
+function LocalFileTitle() {
+  const { activeTarget } = useDocumentContext();
+  return <title>{documentTitle(useEditorTitle(activeTarget))}</title>;
+}
+
 function AppHeaderBar({
   onOpenSearch,
   onSearchIntent,
@@ -239,6 +270,7 @@ function AppHeaderBar({
 }) {
   const { i18n } = useLingui();
   const singleFile = useSingleFileMode();
+  const localFileHost = useLocalSingleFileHost();
   const searchAvailable = useServerServesSearch();
   const { cloudFolderMirror } = brainCapabilities();
   const { activePath, activeProvider, systemProvider } = useDocumentContext();
@@ -252,6 +284,7 @@ function AppHeaderBar({
   const shownFolder = useShownLocalBrainFolder();
   const shownBrainName = useShownBrainName();
   const project = useBrain();
+  const place = useKnownSettingsPlace();
   const brainName =
     hostBrainName ??
     shownBrainName ??
@@ -496,6 +529,10 @@ function AppHeaderBar({
 
   return (
     <AppHeaderFrame ref={setHeader}>
+      {!isElectronHost && !singleFile && place?.brain.host === 'device' && (
+        <LocalDocumentTitle place={place} />
+      )}
+      {localFileHost === 'browser' && <LocalFileTitle />}
       <div
         ref={setLeading}
         data-app-header-leading=""

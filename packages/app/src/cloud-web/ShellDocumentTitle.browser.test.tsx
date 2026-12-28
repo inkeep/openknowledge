@@ -1,7 +1,11 @@
 import { act, waitFor } from '@testing-library/react';
 import { useLayoutEffect } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { assetNavigationTarget, docNavigationTarget } from '@/components/navigation-targets';
+import {
+  assetNavigationTarget,
+  docNavigationTarget,
+  skillFileNavigationTarget,
+} from '@/components/navigation-targets';
 import type { useDocumentContext } from '@/editor/DocumentContext';
 import { docTabId } from '@/editor/editor-tabs';
 import { currentRoute } from '@/lib/app-route';
@@ -95,6 +99,25 @@ test('the browser title follows the focused item and clears when the editor leav
 
   act(() => router.history.push('/acme'));
   await waitFor(() => expect(document.title).toBe('Acme · OpenKnowledge'));
+});
+
+test('the browser title takes the ending off a page only, not off a file, folder or skill file', async () => {
+  await renderEditor('browser');
+
+  act(() => editor.openTarget(assetNavigationTarget('.openknowledge/raw-probe.md', undefined)));
+  expect(document.title).toBe('raw-probe.md · Roadmap · Acme · OpenKnowledge');
+
+  act(() =>
+    editor.openTarget({ kind: 'folder', target: 'notes/garden.md', folderPath: 'notes/garden.md' }),
+  );
+  expect(document.title).toBe('garden.md · Roadmap · Acme · OpenKnowledge');
+
+  act(() =>
+    editor.openTarget(
+      skillFileNavigationTarget({ scope: 'global', name: 'triage', path: 'SKILL.md' }),
+    ),
+  );
+  expect(document.title).toBe('SKILL.md · Roadmap · Acme · OpenKnowledge');
 });
 
 test('the browser title displays direction controls in filenames as visible escapes', async () => {

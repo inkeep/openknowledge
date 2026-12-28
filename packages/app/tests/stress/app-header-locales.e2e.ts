@@ -38,5 +38,5 @@ test('the served page shows the web header, in the language its address asks for
   await expect(header.getByRole('button', { name: marked('Terminal'), exact: true })).toHaveCount(
     0,
   );
-  await expect(page).toHaveTitle('OpenKnowledge');
+  await expect(page).toHaveTitle(/^header-language · .+ · OpenKnowledge$/);
 });

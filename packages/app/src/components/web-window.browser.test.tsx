@@ -238,6 +238,7 @@ test('a narrowing web header folds Settings and Resources away beside a collabor
   await expectClearLayout();
   await headerButton('Settings').click();
   await expect.element(settings.getByRole('heading', { name: 'Files and links' })).toBeVisible();
+  await expect.poll(() => document.title).toBe('Settings · Field Notes · OpenKnowledge');
   await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await expect.element(settings).not.toBeInTheDocument();
   expect(location.hash).toBe('#/note.md');
@@ -246,12 +247,30 @@ test('a narrowing web header folds Settings and Resources away beside a collabor
   await headerButton('Search brain').click();
   const search = page.getByRole('dialog', { name: 'Workspace Command Palette' });
   await expect.element(search.getByRole('combobox')).toHaveFocus();
+  expect(document.title).toBe('note · Field Notes · OpenKnowledge');
   await userEvent.keyboard('second');
   await expect.element(search.getByRole('option', { name: /^second/ })).toBeVisible();
   await userEvent.keyboard('{Enter}');
   await expect.element(search).not.toBeInTheDocument();
   await expect.element(page.getByText('A second page.', { exact: true })).toBeVisible();
   expect(location.hash).toBe('#/second.md');
+  expect(document.title).toBe('second · Field Notes · OpenKnowledge');
+});
+
+test('the browser tab names the page alone until the name of its brain arrives', async () => {
+  const { promise: brainRecordRead, resolve: answerBrainRecord } = Promise.withResolvers<void>();
+  onTestFinished(() => answerBrainRecord());
+  await openWebWindow({ documents: DOCUMENTS, brainRecordRead });
+  await expect.element(page.getByText('A note.', { exact: true })).toBeVisible();
+  await expect.poll(() => document.title).toBe('note · OpenKnowledge');
+  answerBrainRecord();
+  await expect.poll(() => document.title).toBe('note · Field Notes · OpenKnowledge');
+});
+
+test('the browser tab of a file opened on its own names the file', async () => {
+  await openWebWindow({ documents: { 'note.md': 'A note.' }, singleFile: true });
+  await expect.element(page.getByText('A note.', { exact: true })).toBeVisible();
+  await expect.poll(() => document.title).toBe('note · OpenKnowledge');
 });
 
 const SAME_IN_CHINESE = [

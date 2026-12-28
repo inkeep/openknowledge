@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from '@inkeep/openknowledge-core/constants/product';
 import { useLingui } from '@lingui/react/macro';
 import { createContext, type ReactNode, useState } from 'react';
+import { documentTitle } from '@/editor/document-title';
 import { usePageAccountGone } from '@/lib/page-account';
 import { useShownBrainName } from '@/lib/shown-brain-listing';
 import { useRouteFileAccess } from './file-access';
@@ -43,12 +44,11 @@ function BrainDocumentTitle({
   const onLocalBrain = presented.place.kind === 'local-brain';
   const accountGone = usePageAccountGone();
   if (accountGone && !desktopWindow) return <title>{PRODUCT_NAME}</title>;
-  const parts = [
+  const title = documentTitle(
     accountPage === undefined ? (location.settings ? t`Settings` : null) : t(accountPage.label),
     editorTitle,
     onLocalBrain ? shownName : (location.brainName ?? location.brainAlias),
     location.workspaceName ?? location.workspaceAlias,
-    PRODUCT_NAME,
-  ].filter((part) => part !== null);
-  return <title>{parts.join(' · ')}</title>;
+  );
+  return <title>{title}</title>;
 }
