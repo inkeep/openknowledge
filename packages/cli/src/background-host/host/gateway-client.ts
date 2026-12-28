@@ -15,6 +15,7 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { assessLockHolder, verdictHoldsLock } from '@inkeep/openknowledge-server/process-identity';
 import { GatewayRefusedError } from '../../brain/connection-errors.ts';
+import { gatewayProbeTimeout } from '../../brain/gateway-probe.ts';
 import { earlierBackgroundProcessAdvice } from '../../brain/running-product.ts';
 import type { LaunchedHost } from './launch.ts';
 
@@ -69,6 +70,7 @@ export interface GatewayClientOptions {
   readonly productName: string;
   readonly version: string;
   readonly client: ControlClientKind;
+  readonly env?: NodeJS.ProcessEnv;
   readonly launch: (expectation?: GatewayExpectation) => LaunchedHost | undefined;
   readonly waitMs?: number;
   readonly endingWaitMs?: number;
@@ -99,7 +101,7 @@ export function createGatewayClient(options: GatewayClientOptions): GatewayClien
       client: options.client,
       expectation,
       version: options.version,
-      timeoutMs: 1_000,
+      timeoutMs: options.client === 'cli' ? gatewayProbeTimeout(options.env ?? process.env) : 1_000,
       lock: { assess: assessLockHolder, holds: verdictHoldsLock },
     });
   const adopt = ({

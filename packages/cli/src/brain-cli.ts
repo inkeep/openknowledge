@@ -16,7 +16,7 @@ import type { GatewayStart } from './background-host/host/gateway-client.ts';
 import { blockedConnectionMessage } from './brain/connection-errors.ts';
 import { installDeviceSettings } from './brain/device-settings-route.ts';
 import { runLocalCommand } from './brain/folder.ts';
-import { cliInstallKind } from './brain/gateway-route.ts';
+import { cliInstallKind, loadGatewayClient, loadGatewayRoute } from './brain/gateway-route.ts';
 import { EXIT, exitWith } from './brain/generator/exit-codes.ts';
 import { createBrainCommand } from './brain/generator/index.ts';
 import { cloudUploadCommand } from './brain/generator/upload.ts';
@@ -136,22 +136,19 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
   const installKind = options.installKind ?? (await cliInstallKind(fileURLToPath(import.meta.url)));
   const deviceSettings = await installDeviceSettings(installKind);
   const releaseVersion = env.OK_RELEASE_VERSION?.trim() || undefined;
-  const ossCliEntry = () =>
-    productName === 'oss' && process.argv[1] ? process.argv[1] : undefined;
   const onStillStarting = process.stderr.isTTY
     ? () => io.err(`Waiting for ${product.productName} to start on this computer...\n`)
     : undefined;
+  const gatewayOptions = () => ({
+    home,
+    version: pkg.version,
+    brainEntry: fileURLToPath(import.meta.url),
+    ...(productName === 'oss' && process.argv[1] ? { cliEntry: process.argv[1] } : {}),
+    env: launchEnv,
+    onStillStarting,
+  });
   const startHost = async (signal?: AbortSignal) => {
-    const { loadGatewayClient } = await import('./brain/gateway-route.ts');
-    const cliEntry = ossCliEntry();
-    const { client } = await loadGatewayClient({
-      home,
-      version: pkg.version,
-      brainEntry: fileURLToPath(import.meta.url),
-      ...(cliEntry === undefined ? {} : { cliEntry }),
-      env: launchEnv,
-      onStillStarting,
-    });
+    const { client } = await loadGatewayClient(gatewayOptions());
     return client.start(signal);
   };
   const start = options.gateway ? startHost : undefined;
@@ -159,9 +156,7 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
   const resolveHost = (allowLaunch: boolean): Promise<ResolvedHost> => {
     if (!unresolved) return Promise.resolve({ kind: 'resolved', device });
     resolvedHost ??= (async (): Promise<ResolvedHost> => {
-      const { applyOssServiceToEnv, ossBuildFor, ossColdService, ossHostOrigin } = await import(
-        './brain/cli-install-kind.ts'
-      );
+      const { applyOssServiceToEnv, inspectOssHost } = await import('./brain/cli-install-kind.ts');
       const adopt = (service: Parameters<typeof applyOssServiceToEnv>[1]): ResolvedHost => {
         applyOssServiceToEnv(env, service);
         applyOssServiceToEnv(launchEnv, service);
@@ -177,6 +172,15 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
         resolvedHost = undefined;
         return { kind: 'unavailable', cliCode, failure, retryable };
       };
+      const failed = (
+        cliCode: string,
+        code: Extract<GatewayStart, { kind: 'failed' }>['code'],
+        cause: string,
+        retryable = false,
+      ) => unavailable(cliCode, { kind: 'failed', code, cause }, retryable);
+      const blocked = () =>
+        failed('local-connection-blocked', 'blocked', blockedConnectionMessage(env));
+      const unverified = (cause: string) => failed('host-unverified', 'refused', cause);
       if (allowLaunch) {
         const [started, { GATEWAY_CONFLICT }] = await Promise.all([
           startHost(),
@@ -184,21 +188,11 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
         ]);
         if (started.kind === 'live') {
           const service = started.gateway.owner?.service;
-          if (!service)
-            return unavailable(
-              'host-unverified',
-              { kind: 'failed', code: 'refused', cause: GATEWAY_CONFLICT },
-              false,
-            );
-          return adopt(service);
+          return service ? adopt(service) : unverified(GATEWAY_CONFLICT);
         }
         switch (started.code) {
           case 'blocked':
-            return unavailable(
-              'local-connection-blocked',
-              { kind: 'failed', code: 'blocked', cause: blockedConnectionMessage(env) },
-              false,
-            );
+            return blocked();
           case 'older':
             return unavailable('host-too-old', started, false);
           case 'too-new':
@@ -218,78 +212,43 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
             return started.code satisfies never;
         }
       }
-      const [
-        { backgroundHostPaths, desktopGatewayExpectation, GATEWAY_CONFLICT, inspectLiveGateway },
-        { assessLockHolder, verdictHoldsLock },
-        { gatewayConflictRefusal },
-      ] = await Promise.all([
+      const [{ GATEWAY_CONFLICT }, { gatewayConflictRefusal }] = await Promise.all([
         import('@inkeep/openknowledge-core/server'),
-        import('@inkeep/openknowledge-server/process-identity'),
         import('./background-host/host/gateway-client.ts'),
       ]);
-      const entry = process.argv[1] ?? '';
-      const state = await inspectLiveGateway(backgroundHostPaths(product, home), {
-        client: 'cli',
-        expectation: desktopGatewayExpectation(ossBuildFor(entry), ossHostOrigin(launchEnv)),
-        version: pkg.version,
-        timeoutMs: 1_000,
-        lock: { assess: assessLockHolder, holds: verdictHoldsLock },
-      });
+      const state = await inspectOssHost(process.argv[1] ?? '', home, launchEnv, pkg.version);
       switch (state.kind) {
         case 'live':
-          return state.owner
-            ? adopt(state.owner.service)
-            : unavailable(
-                'host-unverified',
-                { kind: 'failed', code: 'refused', cause: GATEWAY_CONFLICT },
-                false,
-              );
+          return state.owner ? adopt(state.owner.service) : unverified(GATEWAY_CONFLICT);
         case 'none':
-          return adopt(await ossColdService(entry, launchEnv));
+          return adopt(
+            state.server ? { kind: 'configured', server: state.server } : { kind: 'device' },
+          );
         case 'stopping':
-          return unavailable(
+          return failed(
             'host-stopping',
-            {
-              kind: 'failed',
-              code: 'still-ending',
-              cause: `The ${product.productName} background process (pid ${state.pid}) is stopping.`,
-            },
+            'still-ending',
+            `The ${product.productName} background process (pid ${state.pid}) is stopping.`,
             true,
           );
         case 'unverified':
           return unavailable('host-unverified', gatewayConflictRefusal(state.error), false);
         case 'conflict':
-          return unavailable(
-            'host-unverified',
-            { kind: 'failed', code: 'refused', cause: GATEWAY_CONFLICT },
-            false,
-          );
+          return unverified(GATEWAY_CONFLICT);
         case 'older':
-          return unavailable(
+          return failed(
             'host-too-old',
-            {
-              kind: 'failed',
-              code: 'older',
-              cause: `The ${product.productName} background process (pid ${state.pid}) is older than this CLI, so nothing ran. ${earlierBackgroundProcessAdvice()}`,
-            },
-            false,
+            'older',
+            `The ${product.productName} background process (pid ${state.pid}) is older than this CLI, so nothing ran. ${earlierBackgroundProcessAdvice()}`,
           );
         case 'too-new':
-          return unavailable(
+          return failed(
             'host-too-new',
-            {
-              kind: 'failed',
-              code: 'too-new',
-              cause: `A newer ${product.productName} background process (pid ${state.pid}) is running and cannot be controlled from this build. Update ${product.productName}, then try again.`,
-            },
-            false,
+            'too-new',
+            `A newer ${product.productName} background process (pid ${state.pid}) is running and cannot be controlled from this build. Update ${product.productName}, then try again.`,
           );
         case 'blocked':
-          return unavailable(
-            'local-connection-blocked',
-            { kind: 'failed', code: 'blocked', cause: blockedConnectionMessage(env) },
-            false,
-          );
+          return blocked();
         default:
           return state satisfies never;
       }
@@ -380,20 +339,12 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
         beforeForward: assertRequestSize,
         ...(options.gateway
           ? {
-              gateway: async () => {
-                const { loadGatewayRoute } = await import('./brain/gateway-route.ts');
-                const cliEntry = ossCliEntry();
-                return loadGatewayRoute({
+              gateway: () =>
+                loadGatewayRoute({
+                  ...gatewayOptions(),
                   startupCwd: resolve(cwd, context.cwd),
-                  home,
-                  version: pkg.version,
-                  brainEntry: fileURLToPath(import.meta.url),
-                  ...(cliEntry === undefined ? {} : { cliEntry }),
                   ...(deviceSettings ? { deviceSettings } : {}),
-                  env: launchEnv,
-                  onStillStarting,
-                });
-              },
+                }),
             }
           : {}),
       })(prepared);

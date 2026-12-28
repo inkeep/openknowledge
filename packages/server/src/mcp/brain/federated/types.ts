@@ -128,6 +128,7 @@ export interface FederatedBrains {
   findById?(id: string): Promise<BrainLookupResult>;
   qualified?(selector: string, options?: { readonly fresh?: boolean }): Promise<BrainLookupResult>;
   defaultProject?(): Promise<BrainResolution<FederatedBrain>>;
+  resolveDefault?(): Promise<BrainResolution<FederatedBrain> | undefined>;
   current?(): Promise<FederatedBrain | undefined>;
   folderBound?(project: FederatedBrain): Promise<boolean>;
   resolve?(

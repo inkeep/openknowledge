@@ -4,7 +4,10 @@ import {
   readDesktopBuild,
   readOssServeBuild,
 } from '@inkeep/openknowledge-core/brain-discovery';
-import { resolveDesktopProductName } from '@inkeep/openknowledge-core/constants/product';
+import {
+  DESKTOP_PRODUCTS,
+  resolveDesktopProductName,
+} from '@inkeep/openknowledge-core/constants/product';
 import type { DesktopBuild } from '@inkeep/openknowledge-core/desktop-build';
 import type { GatewayExpectation } from '@inkeep/openknowledge-core/server';
 
@@ -92,10 +95,32 @@ export function coldOssOrigin(
     : (expectation?.explicitOrigin ?? build.embeddedOrigin ?? undefined);
 }
 
-export async function ossColdService(entry: string, env: NodeJS.ProcessEnv): Promise<OssService> {
+export async function inspectOssHost(
+  entry: string,
+  home: string,
+  env: NodeJS.ProcessEnv,
+  version?: string,
+) {
   const build = ossBuildFor(entry);
+  const [
+    { backgroundHostPaths, desktopGatewayExpectation, inspectLiveGateway },
+    { assessLockHolder, verdictHoldsLock },
+    { gatewayProbeTimeout },
+  ] = await Promise.all([
+    import('@inkeep/openknowledge-core/server'),
+    import('@inkeep/openknowledge-server/process-identity'),
+    import('./gateway-probe.ts'),
+  ]);
   const origin = ossHostOrigin(env);
-  const { desktopGatewayExpectation } = await import('@inkeep/openknowledge-core/server');
-  const server = coldOssOrigin(build, origin, desktopGatewayExpectation(build, origin));
-  return server ? { kind: 'configured', server } : { kind: 'device' };
+  const expectation = desktopGatewayExpectation(build, origin);
+  const state = await inspectLiveGateway(backgroundHostPaths(DESKTOP_PRODUCTS.oss, home), {
+    client: 'cli',
+    expectation,
+    version: version ?? build.version,
+    timeoutMs: gatewayProbeTimeout(env),
+    lock: { assess: assessLockHolder, holds: verdictHoldsLock },
+  });
+  return state.kind === 'none'
+    ? { ...state, server: coldOssOrigin(build, origin, expectation) }
+    : state;
 }

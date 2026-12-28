@@ -12,6 +12,7 @@ import type { BrainFileExclusion } from '@inkeep/openknowledge-local-brain/brain
 import { LOCAL_BRAIN_SCOPE } from '@inkeep/openknowledge-server/brain-forwarding';
 import { Command } from 'commander';
 import { addBrainOption, inheritedBrainOptionValue } from '../brain/brain-option.ts';
+import { windowsCodex } from '../brain/gateway-probe.ts';
 import { EXIT, exitWith } from '../brain/generator/exit-codes.ts';
 import { brainErrorExitCode } from '../brain/output.ts';
 import { resolveBrainOpenTarget } from '../brain/routing.ts';
@@ -155,6 +156,13 @@ export async function launchUrl(
 export const itemToOpen = (path?: string, kind?: 'doc' | 'folder') =>
   path === undefined ? 'brain' : kind === 'folder' ? 'folder' : fileRouteOfName(path);
 
+export function openFailure(item: string, app: string) {
+  return {
+    code: 'open-failed',
+    message: `The ${item} could not be opened automatically, so open it in ${app}.`,
+  };
+}
+
 export function cloudOpenUrl(
   target: string,
   page?: { kind: 'doc' | 'folder'; path: string },
@@ -242,13 +250,34 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
           EXIT.usage,
         );
       const kind = options.folder === true || /\/\.?$/.test(path ?? '') ? 'folder' : 'doc';
-      const resolved = await (deps.resolve ?? resolveBrainOpenTarget)({
-        startupCwd: options.cwd === undefined ? deps.cwd : resolvePath(deps.cwd, options.cwd),
+      const item = itemToOpen(clean, kind);
+      const opened = (qualifiedName: string) => {
+        if (json) {
+          deps.out(
+            `${JSON.stringify({ opened: true, brain: qualifiedName, ...(clean === undefined ? {} : { kind, path: clean }) }, null, 2)}\n`,
+          );
+        } else {
+          deps.out(`Opened ${clean ?? qualifiedName} in ${app}.\n`);
+        }
+      };
+      const cwd = options.cwd === undefined ? deps.cwd : resolvePath(deps.cwd, options.cwd);
+      const failed = () => {
+        const { code, message } = openFailure(item, app);
+        return fail(code, message, EXIT.service);
+      };
+      const sandbox = windowsCodex(deps.env);
+      if (sandbox && item !== 'page' && item !== 'brain') return failed();
+      const selection = {
+        startupCwd: cwd,
         home: deps.home,
         env: deps.env,
         ...(brain === undefined ? {} : { brain }),
         ...(deps.start === undefined ? {} : { start: deps.start }),
-      });
+      };
+      const resolved = sandbox
+        ? await (await import('./host-control.ts')).openFromChat(selection, clean)
+        : await (deps.resolve ?? resolveBrainOpenTarget)(selection);
+      if ('opened' in resolved) return opened(resolved.opened);
       if (!resolved.ok && resolved.error.code === 'brain-required' && path === undefined) {
         if (deps.env.OK_FORCE_BROWSER === '1')
           return fail(
@@ -296,7 +325,6 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
         resolved.target,
         clean === undefined ? undefined : { kind, path: clean },
       );
-      const item = itemToOpen(clean, kind);
       const canForward = deps.start && (item === 'page' || item === 'brain');
       const env = deps.launchEnv ?? process.env;
       const sandboxedMac =
@@ -339,20 +367,8 @@ export function cloudOpenCommand(deps: CloudOpenDeps): Command {
           `${app} does not open ${brainCliProduct().protocolScheme}:// links on this system. Run \`xdg-mime default ${linuxHandlerDesktopName()} x-scheme-handler/${brainCliProduct().protocolScheme}\`, then try again.`,
           EXIT.service,
         );
-      if (!launched)
-        return fail(
-          'open-failed',
-          `The ${item} could not be opened automatically, so open it in ${app}.`,
-          EXIT.service,
-        );
-      const qualifiedName = `${resolved.brain.scope}/${resolved.brain.name}`;
-      if (json) {
-        deps.out(
-          `${JSON.stringify({ opened: true, brain: qualifiedName, ...(clean === undefined ? {} : { kind, path: clean }) }, null, 2)}\n`,
-        );
-      } else {
-        deps.out(`Opened ${clean ?? qualifiedName} in ${app}.\n`);
-      }
+      if (!launched) return failed();
+      opened(`${resolved.brain.scope}/${resolved.brain.name}`);
     });
   return addOutputFormatOptions(open, 'Print the complete structured result.');
 }

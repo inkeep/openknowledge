@@ -53,7 +53,12 @@ export interface GatewayFetchOptions {
   };
   readonly openInApp?: {
     readonly path: string;
-    readonly open: (body: unknown, signal: AbortSignal) => Promise<boolean>;
+    readonly open: (
+      body: unknown,
+      signal: AbortSignal,
+      scope: GatewayRequestScope,
+      projects: () => FederatedBrains,
+    ) => Promise<boolean | Response>;
   };
   readonly ownerProof?: {
     readonly path: string;
@@ -179,6 +184,20 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
       const beat = await readBody(request);
       return beat instanceof Response ? beat : options.heartbeat.record(request, beat);
     }
+    const pinned = pinnedBrain(request.headers);
+    const cwd = clientFolder(request.headers);
+    const connectionId = request.headers.get(MCP_SESSION_ID_HEADER)?.trim();
+    const acceptedConnectionId =
+      sentBrainConnectionId(connectionId) === undefined ? undefined : connectionId;
+    const sessionName = normalizeAgentDisplayName(request.headers.get(MCP_SESSION_NAME_HEADER));
+    const sentId = request.headers.get(GATEWAY_BRAIN_ID_HEADER) ?? '';
+    const pinnedId = (percentDecoded(sentId) ?? sentId).trim();
+    const scope: GatewayRequestScope = {
+      ...(cwd === undefined ? {} : { cwd }),
+      ...(pinned != null ? { pinned } : {}),
+      ...(pinnedId ? { pinnedId } : {}),
+      ...(acceptedConnectionId ? { connectionId: acceptedConnectionId } : {}),
+    };
     const open = options.openInApp;
     if (open && url.pathname === open.path) {
       if (request.method !== 'POST')
@@ -186,17 +205,18 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
       const body = await readBody(request);
       if (body instanceof Response) return body;
       if (options.admitCall?.()) return new Response(null, { status: 503 });
-      const launch = () => open.open(body, request.signal);
+      if (pinned === null) return new Response(null, { status: 400 });
+      const launch = () => open.open(body, request.signal, scope, () => options.projectsFor(scope));
       const opened = await (chat === null
         ? launch()
         : asChat(chat.accountId, launch, chat.accountEmail));
+      if (opened instanceof Response) return opened;
       return new Response(null, { status: opened ? 204 : 403 });
     }
     if (url.pathname !== '/mcp')
       return /^\/[^/]+\/mcp$/.test(url.pathname)
         ? mcpTransportError(409, 'client-outdated', EARLIER_CLIENT_MESSAGE)
         : mcpTransportError(404, 'not-found', 'Not found.');
-    const pinned = pinnedBrain(request.headers);
     if (pinned === null)
       return mcpTransportError(
         400,
@@ -231,19 +251,6 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
           id: jsonRpcIdOf(body),
         });
     }
-    const cwd = clientFolder(request.headers);
-    const connectionId = request.headers.get(MCP_SESSION_ID_HEADER)?.trim();
-    const acceptedConnectionId =
-      sentBrainConnectionId(connectionId) === undefined ? undefined : connectionId;
-    const sessionName = normalizeAgentDisplayName(request.headers.get(MCP_SESSION_NAME_HEADER));
-    const sentId = request.headers.get(GATEWAY_BRAIN_ID_HEADER) ?? '';
-    const pinnedId = (percentDecoded(sentId) ?? sentId).trim();
-    const scope: GatewayRequestScope = {
-      ...(cwd === undefined ? {} : { cwd }),
-      ...(pinned !== undefined ? { pinned } : {}),
-      ...(pinnedId ? { pinnedId } : {}),
-      ...(acceptedConnectionId ? { connectionId: acceptedConnectionId } : {}),
-    };
     const instructions = options.instructions?.();
     const answer = (served: Request) =>
       federated(served, body, options.projectsFor(scope), {

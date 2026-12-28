@@ -1,8 +1,5 @@
 import { homedir } from 'node:os';
-import {
-  DESKTOP_PRODUCTS,
-  resolveDesktopProductName,
-} from '@inkeep/openknowledge-core/constants/product';
+import { resolveDesktopProductName } from '@inkeep/openknowledge-core/constants/product';
 
 export type OssAdmission = 'resolved' | 'unresolved';
 
@@ -12,33 +9,18 @@ export async function admitOssCli(
   env: NodeJS.ProcessEnv,
 ): Promise<OssAdmission> {
   if (resolveDesktopProductName(env) !== 'oss') return 'resolved';
-  const { applyOssServiceToEnv, coldOssOrigin, ossBuildFor, ossHostOrigin } = await import(
-    './cli-install-kind.ts'
-  );
-  const build = ossBuildFor(entry);
-  const [
-    { backgroundHostPaths, desktopGatewayExpectation, GatewayConflictError, inspectLiveGateway },
-    { assessLockHolder, verdictHoldsLock },
-  ] = await Promise.all([
-    import('@inkeep/openknowledge-core/server'),
-    import('@inkeep/openknowledge-server/process-identity'),
-  ]);
-  const origin = ossHostOrigin(env);
-  const expectation = desktopGatewayExpectation(build, origin);
-  const state = await inspectLiveGateway(backgroundHostPaths(DESKTOP_PRODUCTS.oss, home), {
-    client: 'cli',
-    expectation,
-    version: build.version,
-    timeoutMs: 1000,
-    lock: { assess: assessLockHolder, holds: verdictHoldsLock },
-  });
+  const { applyOssServiceToEnv, inspectOssHost } = await import('./cli-install-kind.ts');
+  const state = await inspectOssHost(entry, home, env);
   if (state.kind === 'live') {
-    if (!state.owner) throw new GatewayConflictError();
+    if (!state.owner) {
+      const { GatewayConflictError } = await import('@inkeep/openknowledge-core/server');
+      throw new GatewayConflictError();
+    }
     applyOssServiceToEnv(env, state.owner.service);
     return 'resolved';
   }
   if (state.kind !== 'none') return 'unresolved';
-  env.OK_CLOUD_ORIGIN = coldOssOrigin(build, origin, expectation) ?? '';
+  env.OK_CLOUD_ORIGIN = state.server ?? '';
   return 'resolved';
 }
 

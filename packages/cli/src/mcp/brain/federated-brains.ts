@@ -839,6 +839,7 @@ export function createFederatedLocalBrains(
     current,
     folderBound,
     cloudUnchecked: (error) => uncheckedRefusals.has(error),
+    resolveDefault,
     resolve: resolveEarly,
     ...(createLocalBrain === undefined
       ? {}

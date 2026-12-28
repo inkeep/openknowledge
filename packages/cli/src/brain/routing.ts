@@ -7,7 +7,7 @@ import {
   readFederatedMcpPointer,
   selectedCloudServer,
 } from '@inkeep/openknowledge-core/brain-discovery';
-import type { ErrorName } from '@inkeep/openknowledge-core/public-api';
+import type { ClientErrorSchema, ErrorName } from '@inkeep/openknowledge-core/public-api';
 import {
   isAccountApiTool,
   isBrainHostedOp,
@@ -35,6 +35,7 @@ import {
   unknownProject,
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import type { FederatedDeviceSettings } from '@inkeep/openknowledge-server/brain-mcp';
+import type { z } from 'zod';
 import type { GatewayStart, LiveGateway } from '../background-host/host/gateway-client.ts';
 import type { LocalBrains, LocalBrainsOptions } from '../mcp/brain/local-brains.ts';
 import {
@@ -104,10 +105,11 @@ function selectorError(
   };
 }
 
-function pinnedEnv(env: Readonly<Record<string, string | undefined>>) {
+export function pinnedEnv(env: Readonly<Record<string, string | undefined>>, brain?: string) {
+  const project = brain ?? (env.OK_BRAIN?.trim() || undefined);
   return {
-    project: env.OK_BRAIN?.trim() || undefined,
-    projectId: env.OK_BRAIN_ID?.trim() || undefined,
+    project,
+    projectId: project ? undefined : env.OK_BRAIN_ID?.trim() || undefined,
   };
 }
 
@@ -186,6 +188,24 @@ export async function hasBrainPin(options: BrainRoutingOptions): Promise<boolean
 const BRAIN_REQUIRED =
   'Choose a brain with --brain. The `brains` command lists the ones you can reach.';
 
+export const brainRequired = () =>
+  ({
+    ok: false,
+    error: { code: 'brain-required', message: BRAIN_REQUIRED },
+  }) as const;
+
+export const missingPin = () =>
+  ({
+    ok: false,
+    error: {
+      code: 'unknown-brain',
+      message:
+        'The app’s brain pin names no reachable brain. Select a brain by name or scope/name.',
+    },
+  }) as const;
+
+export type OpenRefusal = { readonly ok: false; readonly error: z.infer<typeof ClientErrorSchema> };
+
 type BrainOpenTarget = {
   readonly target: string;
   readonly lookUpDocument?: (path: string) => Promise<DocumentLookup>;
@@ -262,18 +282,6 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
     if (folder) return folder;
     return cloud?.configured() ? cloud.bound(id) : undefined;
   };
-  const required = (): BrainResolution<FederatedBrain> => ({
-    ok: false,
-    error: { code: 'brain-required', message: BRAIN_REQUIRED },
-  });
-  const missingPin = (): BrainResolution<FederatedBrain> => ({
-    ok: false,
-    error: {
-      code: 'unknown-brain',
-      message:
-        'The app’s brain pin names no reachable brain. Select a brain by name or scope/name.',
-    },
-  });
   const cloudFileResults = new WeakSet<CallToolResult>();
   const brains: FederatedBrains = {
     selectorError,
@@ -341,7 +349,7 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
         (!binding || folder.depth > realpathOrSelf(binding.folder).length)
       )
         return { ok: true, project: folder.brain };
-      if (!binding || (await folders.mayHideNearer(cwd, binding.folder))) return required();
+      if (!binding || (await folders.mayHideNearer(cwd, binding.folder))) return brainRequired();
       const brain = await cloud?.bound(binding.projectId);
       return brain ? { ok: true, project: { ...brain, folder: binding.folder } } : missingPin();
     },
@@ -452,16 +460,7 @@ export async function resolveBrainOpenTarget(
     readonly start?: () => Promise<GatewayStart>;
   },
 ): Promise<
-  | ({ readonly ok: true; readonly brain: FederatedBrain } & BrainOpenTarget)
-  | {
-      readonly ok: false;
-      readonly error: {
-        readonly code: string;
-        readonly message: string;
-        readonly retryable?: boolean;
-        readonly status?: number;
-      };
-    }
+  ({ readonly ok: true; readonly brain: FederatedBrain } & BrainOpenTarget) | OpenRefusal
 > {
   const brains = createBrainRouting(options);
   try {
@@ -498,11 +497,7 @@ export async function resolveBrainOpenTarget(
       options.brain !== undefined
         ? await resolveFederated(brains, options.brain)
         : await brains.defaultProject?.();
-    if (resolved === undefined)
-      return {
-        ok: false,
-        error: { code: 'brain-required', message: BRAIN_REQUIRED },
-      };
+    if (resolved === undefined) return brainRequired();
     if (!resolved.ok) return resolved;
     const target = await brains.openTarget(resolved.project);
     if (target === undefined)
@@ -590,9 +585,7 @@ export function createBrainDispatcher(
   const home = options.home ?? homedir();
   const selected = selectedCloudServer(env);
   const identity = resolveAgentIdentity(env, 'cli');
-  const pins = pinnedEnv(env);
-  const pinnedBrain = options.brain ?? (pins.project || undefined);
-  const pinnedBrainId = pinnedBrain === undefined ? pins.projectId || undefined : undefined;
+  const { project: pinnedBrain, projectId: pinnedBrainId } = pinnedEnv(env, options.brain);
   const selectorOf = (call: ForwardedToolCall) =>
     options.brain ??
     (typeof call.arguments[BRAIN_SELECTOR] === 'string'

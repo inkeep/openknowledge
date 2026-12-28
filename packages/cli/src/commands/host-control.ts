@@ -13,6 +13,7 @@ import {
   START_AT_LOGIN_CALL_TIMEOUT_MS,
   type StartAtLoginChoice,
 } from '@inkeep/openknowledge-core/local-api';
+import { ClientErrorSchema } from '@inkeep/openknowledge-core/public-api';
 import {
   type BackgroundHostPaths,
   backgroundHostPaths,
@@ -52,7 +53,13 @@ import {
   READING_FOLDER_METHODS,
 } from '../background-host/sync/folder-sync-running.ts';
 import { ossBuildFor, ossHostOrigin } from '../brain/cli-install-kind.ts';
-import { LEAVE_SANDBOX_REMEDY } from '../brain/connection-errors.ts';
+import {
+  blockedConnection,
+  blockedConnectionMessage,
+  LEAVE_SANDBOX_REMEDY,
+} from '../brain/connection-errors.ts';
+import { cliScope, gatewayScopeHeaders } from '../brain/gateway-route.ts';
+import { type OpenRefusal, pinnedEnv } from '../brain/routing.ts';
 import { brainCliProduct, earlierBackgroundProcessAdvice } from '../brain/running-product.ts';
 import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import { PACKAGE_VERSION } from '../constants.ts';
@@ -387,32 +394,75 @@ export function controlTarget(home: string, version: string, env: NodeJS.Process
 
 const OPEN_ANSWER_MS = 500;
 
+const OpenReply = z.union([
+  z.object({ opened: z.string().min(1) }),
+  z.object({ error: ClientErrorSchema }),
+]);
+
 export async function openThroughHost(
   home: string,
   env: NodeJS.ProcessEnv,
   request: { id: string; target: string; path: string | undefined; deadline: number },
-): Promise<boolean> {
+) {
+  const response = await postOpen(home, env, request);
+  return response instanceof Response && response.status === 204;
+}
+
+export async function openFromChat(
+  selection: { home: string; env: NodeJS.ProcessEnv; startupCwd: string; brain?: string },
+  path: string | undefined,
+): Promise<{ opened: string } | OpenRefusal> {
+  const { home, env, startupCwd, brain } = selection;
+  const { project, projectId } = pinnedEnv(env, brain);
+  const scope = gatewayScopeHeaders(cliScope(startupCwd, env), project, projectId);
+  const response = await postOpen(home, env, { path, deadline: Date.now() + 20_000 }, scope);
+  const reply =
+    response instanceof Response && response.status === 200
+      ? OpenReply.safeParse(await response.json().catch(() => undefined)).data
+      : undefined;
+  if (reply) return 'opened' in reply ? reply : { ok: false, error: reply.error };
+  const error =
+    response === 'blocked'
+      ? { code: 'local-connection-blocked', message: blockedConnectionMessage(env) }
+      : {
+          code: 'open-failed',
+          message:
+            "OpenKnowledge didn't answer. Make sure it is running and up to date, then try again.",
+        };
+  return { ok: false, error };
+}
+
+async function postOpen(
+  home: string,
+  env: NodeJS.ProcessEnv,
+  request: { path: string | undefined; deadline: number; id?: string; target?: string },
+  scope?: Record<string, string>,
+) {
   const { paths, options } = controlTarget(home, PACKAGE_VERSION, env);
   const remaining = request.deadline - Date.now();
-  if (remaining <= 0) return false;
+  if (remaining <= 0) return undefined;
   const signal = AbortSignal.timeout(remaining);
   const live = await inspectLiveGateway(paths, {
     ...options,
-    timeoutMs: Math.min(1_000, Math.ceil(remaining / 3)),
+    get timeoutMs() {
+      return scope
+        ? Math.max(1, request.deadline - Date.now())
+        : Math.min(1_000, Math.ceil(remaining / 3));
+    },
     lock: { assess: assessLockHolder, holds: verdictHoldsLock },
   });
-  if (live.kind !== 'live') return false;
-  const response = await fetch(new URL(OPEN_IN_APP_PATH, live.discovery.url), {
+  if (live.kind !== 'live') return live.kind === 'blocked' ? 'blocked' : undefined;
+  return fetch(new URL(OPEN_IN_APP_PATH, live.discovery.url), {
     method: 'POST',
     headers: {
+      ...scope,
       authorization: `Bearer ${chatGatewayBearer(live.token, env)}`,
       'content-type': 'application/json',
     },
     redirect: 'error',
     signal,
     body: JSON.stringify({ ...request, deadline: request.deadline - OPEN_ANSWER_MS }),
-  }).catch(() => undefined);
-  return response?.status === 204;
+  }).catch((error: unknown) => (blockedConnection(error) ? 'blocked' : undefined));
 }
 
 async function controlOwner(

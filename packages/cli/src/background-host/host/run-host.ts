@@ -29,6 +29,7 @@ import {
   describeCloudError,
   type SignedInAccount,
 } from '@inkeep/openknowledge-core/cloud-auth';
+import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import type { PollingState } from '@inkeep/openknowledge-core/cloud-constants';
 import { isValidCloudDocumentPath } from '@inkeep/openknowledge-core/cloud-desktop-link';
 import { CLOUD_SIGN_IN_FILE_ENV } from '@inkeep/openknowledge-core/cloud-token-client';
@@ -149,6 +150,7 @@ import {
   tracedUnlinkSync,
   tracedWriteFileSync,
 } from '@inkeep/openknowledge-server';
+import { qualifiedName, resolveFederated } from '@inkeep/openknowledge-server/brain-forwarding';
 import { loadGatewayFetch, type SyncedFolder } from '@inkeep/openknowledge-server/brain-mcp';
 import { deviceSettingsTool } from '@inkeep/openknowledge-server/brain-mcp-device-settings';
 import { createDeviceSkillsApi } from '@inkeep/openknowledge-server/device-skills-api';
@@ -156,6 +158,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { HostKind } from '../../brain/cli-install-kind.ts';
 import { ossBuildFor, ossHostOrigin } from '../../brain/cli-install-kind.ts';
+import { brainRequired, missingPin } from '../../brain/routing.ts';
 import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
 import { catalogAccount } from '../../brain/token-subject.ts';
 import { createBrainChecks, mayBelongToLocalBrain } from '../../brain-checks/ask.ts';
@@ -167,6 +170,7 @@ import {
   itemToOpen,
   launchUrl,
   OPEN_IN_APP_PATH,
+  openFailure,
 } from '../../commands/open-in-app.ts';
 import { PACKAGE_VERSION } from '../../constants.ts';
 import {
@@ -293,8 +297,8 @@ import {
 import { createStartRetries, type StartStep } from './start-retries.ts';
 
 const OpenInAppRequest = z.strictObject({
-  id: z.string(),
-  target: z.string(),
+  id: z.string().optional(),
+  target: z.string().optional(),
   path: DocumentPathSchema.refine(
     (path) => isValidCloudDocumentPath(path) && itemToOpen(path) === 'page',
   ).optional(),
@@ -1363,26 +1367,53 @@ export async function runBackgroundHost(
     }),
     openInApp: {
       path: OPEN_IN_APP_PATH,
-      async open(body, signal) {
+      async open(body, signal, scope, projects) {
         const request = OpenInAppRequest.safeParse(body);
         if (!request.success) return false;
-        const { id, target, path, deadline } = request.data;
+        const { path, deadline } = request.data;
+        let { id, target } = request.data;
+        let brain: string | undefined;
+        const failed = () =>
+          brain
+            ? Response.json({ error: openFailure(itemToOpen(path), product.productName) })
+            : false;
+        if (id === undefined && target === undefined) {
+          const view = projects();
+          const selected =
+            scope.pinned === undefined
+              ? await view.resolveDefault?.()
+              : await resolveFederated(view, scope.pinned);
+          if (!selected) return Response.json(scope.pinnedId ? missingPin() : brainRequired());
+          if (!selected.ok) return Response.json(selected);
+          const project = selected.project;
+          brain = qualifiedName(project);
+          id = project.id;
+          if (cloudBrains?.owns(project)) {
+            const origin = knownCloudOrigin();
+            if (!origin || !project.projectId) return failed();
+            target = cloudBrainBaseUrl(origin, project.projectId);
+          } else target = project.folder;
+        }
+        if (id === undefined || target === undefined) return failed();
         const remote = parseCloudBrainUrl(target);
         if (remote) {
-          if (await cloudBrains?.chatRefusal?.()) return false;
-          if (remote.origin !== knownCloudOrigin()) return false;
+          const refusal = await cloudBrains?.chatRefusal?.();
+          if (refusal) return brain ? Response.json({ error: refusal }) : false;
+          if (remote.origin !== knownCloudOrigin()) return failed();
           const found = await cloudBrains?.findById?.(remote.projectId);
-          if (typeof found !== 'object' || !found.ok) return false;
+          if (typeof found !== 'object') return failed();
+          if (!found.ok) return brain ? Response.json(found) : false;
         } else {
           const folder = await brainChecks.folder(id, signal);
-          if (folder.kind !== 'answered' || folder.value.kind !== 'present') return false;
-          if (folder.value.contentRoot !== target) return false;
+          if (folder.kind !== 'answered' || folder.value.kind !== 'present') return failed();
+          if (folder.value.contentRoot !== target) return failed();
         }
         const page = path === undefined ? undefined : { kind: 'doc' as const, path };
         const url = cloudOpenUrl(remote?.projectUrl ?? target, page, product);
         const remaining = Math.min(5_000, deadline - Date.now());
-        if (signal.aborted || remaining <= 0) return false;
-        return (await launchUrl(url, env, remaining, product)) === true;
+        if (signal.aborted || remaining <= 0) return failed();
+        if ((await launchUrl(url, env, remaining, product)) !== true) return failed();
+        return brain ? Response.json({ opened: brain }) : true;
       },
     },
     ownerProof: {

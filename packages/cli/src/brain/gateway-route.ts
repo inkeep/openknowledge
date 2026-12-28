@@ -4,6 +4,11 @@ import {
   agentConnectionType,
   CONNECTION_TYPE_HEADER,
 } from '@inkeep/openknowledge-core/client-version';
+import {
+  GATEWAY_BRAIN_HEADER,
+  GATEWAY_BRAIN_ID_HEADER,
+  GATEWAY_CLIENT_CWD_HEADER,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import { chatGatewayBearer } from '@inkeep/openknowledge-core/cloud-token-client';
 import { folderHeaderValue } from '@inkeep/openknowledge-core/public-api';
 import {
@@ -15,11 +20,7 @@ import {
   wasNotSent,
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import type { FederatedDeviceSettings } from '@inkeep/openknowledge-server/brain-mcp';
-import type {
-  GatewayClient,
-  GatewayStart,
-  LiveGateway,
-} from '../background-host/host/gateway-client.ts';
+import type { GatewayStart, LiveGateway } from '../background-host/host/gateway-client.ts';
 import {
   envForGatewayExpectation,
   hostKindFor,
@@ -51,17 +52,39 @@ function mainCliEntry(brainEntry: string): string {
     : resolve(dirname(brainEntry), '..', 'dist', 'cli.mjs');
 }
 
-export function createGatewayRoute(options: {
-  readonly client: Pick<BrainGatewayRoute, 'live' | 'start'>;
+const headerNames = {
+  clientCwdHeader: GATEWAY_CLIENT_CWD_HEADER,
+  brainHeader: GATEWAY_BRAIN_HEADER,
+  brainIdHeader: GATEWAY_BRAIN_ID_HEADER,
+};
+
+interface GatewayScope {
   readonly startupCwd: string;
   readonly clientCwdHeader: string;
   readonly brainHeader: string;
   readonly brainIdHeader?: string;
   readonly callerHeaders: Readonly<Record<string, string>>;
-  readonly fetch?: typeof fetch;
-  readonly deviceSettings?: FederatedDeviceSettings;
-  readonly env?: NodeJS.ProcessEnv;
-}): BrainGatewayRoute {
+}
+
+export function gatewayScopeHeaders(options: GatewayScope, brain?: string, brainId?: string) {
+  return {
+    [options.clientCwdHeader]: folderHeaderValue(options.startupCwd),
+    ...options.callerHeaders,
+    ...(brain ? { [options.brainHeader]: encodeURIComponent(brain) } : {}),
+    ...(brainId && options.brainIdHeader
+      ? { [options.brainIdHeader]: encodeURIComponent(brainId) }
+      : {}),
+  };
+}
+
+export function createGatewayRoute(
+  options: GatewayScope & {
+    readonly client: Pick<BrainGatewayRoute, 'live' | 'start'>;
+    readonly fetch?: typeof fetch;
+    readonly deviceSettings?: FederatedDeviceSettings;
+    readonly env?: NodeJS.ProcessEnv;
+  },
+): BrainGatewayRoute {
   const interrupted = (call: ForwardedToolCall) =>
     call.tool === 'settings' && options.deviceSettings?.handles(call.arguments)
       ? deviceRequestInterrupted(call.readOnly)
@@ -83,12 +106,7 @@ export function createGatewayRoute(options: {
       new URL('/mcp', gateway.url).toString(),
       {
         authorization: `Bearer ${chatGatewayBearer(gateway.token, options.env)}`,
-        [options.clientCwdHeader]: folderHeaderValue(options.startupCwd),
-        ...options.callerHeaders,
-        ...(brain ? { [options.brainHeader]: encodeURIComponent(brain) } : {}),
-        ...(brainId && options.brainIdHeader
-          ? { [options.brainIdHeader]: encodeURIComponent(brainId) }
-          : {}),
+        ...gatewayScopeHeaders(options, brain, brainId),
       },
       call,
       () =>
@@ -121,19 +139,16 @@ export async function cliInstallKind(brainEntry: string): Promise<'app' | 'cli'>
   return hostKindFor(mainCliEntry(brainEntry));
 }
 
-export async function loadGatewayClient(options: {
+interface GatewayOptions {
   readonly home: string;
   readonly version: string;
   readonly brainEntry: string;
   readonly cliEntry?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly onStillStarting?: () => void;
-}): Promise<{
-  readonly client: GatewayClient;
-  readonly clientCwdHeader: string;
-  readonly brainHeader: string;
-  readonly brainIdHeader: string;
-}> {
+}
+
+export async function loadGatewayClient(options: GatewayOptions) {
   const [products, { createGatewayClient }, { launchBackgroundHost }, server] = await Promise.all([
     import('@inkeep/openknowledge-core/constants/product'),
     import('../background-host/host/gateway-client.ts'),
@@ -154,6 +169,7 @@ export async function loadGatewayClient(options: {
     productName: product.productName,
     version: options.version,
     client: 'cli',
+    env,
     expectation,
     onStillStarting: options.onStillStarting,
     launch: (pinned) =>
@@ -166,12 +182,7 @@ export async function loadGatewayClient(options: {
         ),
       }),
   });
-  return {
-    client,
-    clientCwdHeader: server.GATEWAY_CLIENT_CWD_HEADER,
-    brainHeader: server.GATEWAY_BRAIN_HEADER,
-    brainIdHeader: server.GATEWAY_BRAIN_ID_HEADER,
-  };
+  return { client, ...headerNames };
 }
 
 export function gatewayCallerHeaders(
@@ -181,24 +192,20 @@ export function gatewayCallerHeaders(
   return { [CONNECTION_TYPE_HEADER]: agentConnectionType(env, door) };
 }
 
-export async function loadGatewayRoute(options: {
-  readonly startupCwd: string;
-  readonly home: string;
-  readonly version: string;
-  readonly brainEntry: string;
-  readonly cliEntry?: string;
-  readonly deviceSettings?: FederatedDeviceSettings;
-  readonly env?: NodeJS.ProcessEnv;
-  readonly onStillStarting?: () => void;
-}): Promise<BrainGatewayRoute> {
-  const { client, clientCwdHeader, brainHeader, brainIdHeader } = await loadGatewayClient(options);
+export function cliScope(startupCwd: string, env: NodeJS.ProcessEnv) {
+  return { startupCwd, ...headerNames, callerHeaders: gatewayCallerHeaders(env, 'cli') };
+}
+
+export async function loadGatewayRoute(
+  options: GatewayOptions & {
+    readonly startupCwd: string;
+    readonly deviceSettings?: FederatedDeviceSettings;
+  },
+): Promise<BrainGatewayRoute> {
+  const { client } = await loadGatewayClient(options);
   return createGatewayRoute({
     client,
-    startupCwd: options.startupCwd,
-    clientCwdHeader,
-    brainHeader,
-    brainIdHeader,
-    callerHeaders: gatewayCallerHeaders(options.env ?? process.env, 'cli'),
+    ...cliScope(options.startupCwd, options.env ?? process.env),
     ...(options.env ? { env: options.env } : {}),
     ...(options.deviceSettings ? { deviceSettings: options.deviceSettings } : {}),
   });
