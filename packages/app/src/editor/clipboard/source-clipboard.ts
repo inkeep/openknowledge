@@ -25,10 +25,12 @@ import {
 import { isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
+import { watchClipboardCopies } from './own-clipboard-text.ts';
 import { installShiftTracker, isShiftHeld } from './shift-tracker.ts';
 
 export function createSourceClipboardExtension(): Extension {
   installShiftTracker();
+  watchClipboardCopies();
   return [
     Prec.high(
       EditorView.domEventHandlers({
@@ -44,11 +46,31 @@ export function createSourceClipboardExtension(): Extension {
   ];
 }
 
-function buildSourceModeHtml(markdown: string): string {
+const CODE_NODES: ReadonlySet<string> = new Set(['FencedCode', 'CodeBlock', 'InlineCode']);
+
+function isInsideCode(state: EditorState): boolean {
+  const { from, to } = state.selection.main;
+  const selected = state.sliceDoc(from, to);
+  const words = selected.trim() || selected;
+  const start = from + selected.indexOf(words);
+  const end = start + words.length;
+  const tree = ensureSyntaxTree(state, to, 50) ?? syntaxTree(state);
+  const innermost = tree.resolveInner(start, 1);
+  for (let node: typeof innermost | null = innermost; node; node = node.parent) {
+    if (!CODE_NODES.has(node.name)) continue;
+    const [opening = { to: node.from }, closing = { from: node.to }] = node.getChildren('CodeMark');
+    const code = node.name === 'FencedCode' ? state.doc.lineAt(node.from).to + 1 : opening.to;
+    if (start >= code && end <= closing.from) return true;
+  }
+  return false;
+}
+
+function buildSourceModeHtml(markdown: string, isCode: boolean): string {
   const pre = document.createElement('pre');
+  if (isCode) pre.setAttribute('data-pm-slice', '1 1 []');
   pre.className = 'mdx-component';
   const code = document.createElement('code');
-  code.textContent = markdown;
+  code.textContent = isCode ? markdown.replace(/\n$/, '') : markdown;
   pre.appendChild(code);
   return pre.outerHTML;
 }
@@ -68,7 +90,7 @@ function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' |
     const markdown = view.state.sliceDoc(from, to);
     dt.setData('text/plain', markdown);
     try {
-      dt.setData('text/html', buildSourceModeHtml(markdown));
+      dt.setData('text/html', buildSourceModeHtml(markdown, isInsideCode(view.state)));
     } catch (err) {
       logSerializeFail({
         view: 'source',

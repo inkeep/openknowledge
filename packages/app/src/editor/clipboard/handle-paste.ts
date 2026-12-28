@@ -37,7 +37,7 @@ import { offPageDocument } from '../utils/page-serializer.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { linksForPaste, type Rebase } from './copied-links.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
-import { htmlSayingMoreThanPlainText } from './html-flavor.ts';
+import { htmlSayingMoreThanPlainText, isCopyOfMarkdownView } from './html-flavor.ts';
 import { delimiterOf } from './inline-math-clipboard.ts';
 import {
   type ClipboardBranch,
@@ -183,11 +183,15 @@ function handleDropOrPaste(
   const editor = copy?.page && (view.dom as TiptapEditorHTMLElement).editor;
   const rebase =
     copy?.page && editor && linksForPaste(copy.page, getEditorPath(editor), getPageListCache());
-  const plainIsMarkdown = isFromEditor ? hasEnoughSigns(plain) : isMarkdown(plain, source);
+  const isFromMarkdownView = !isFromEditor && isCopyOfMarkdownView(html);
+  const plainIsMarkdown = isFromEditor
+    ? hasEnoughSigns(plain)
+    : isFromMarkdownView || isMarkdown(plain, source);
+  const written = isFromMarkdownView ? withoutOuterIndent(plain) : plain;
   const markdown =
     isNumberedLineOfNoList(plain, html) && isInWrittenTextOutsideLists(view.state)
       ? plain.trim().replace(/\d+/, '$&\\')
-      : plain;
+      : written;
 
   if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source, plain, rebase)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
@@ -217,8 +221,17 @@ function handleDropOrPaste(
     plainIsMarkdown &&
     !cells &&
     !isWholeCellsFromEditor &&
-    !isPageText(markdown, html, 'wysiwyg', source) &&
-    tryBranchMarkdown(view, withCallouts(view, markdown, source), deps, 'B', source, plain, rebase)
+    (isFromMarkdownView || !isPageText(markdown, html, 'wysiwyg', source)) &&
+    tryBranchMarkdown(
+      view,
+      withCallouts(view, markdown, source),
+      deps,
+      'B',
+      source,
+      isFromMarkdownView ? withoutIndent(plain) : plain,
+      rebase,
+      isFromMarkdownView,
+    )
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'B', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'B', source });
@@ -354,8 +367,31 @@ function withCallouts(view: EditorView, markdown: string, source: ClipboardSourc
   return source === 'notion' && !isInTable(view.state) ? asideToCallout(markdown) : markdown;
 }
 
+const ITEM_RE = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]/;
+const CODE_INDENT_RE = /^(?: {4}| {0,3}\t)/;
+
+function withoutIndent(plain: string): string {
+  const isIndented = CODE_INDENT_RE.test(plain) || (/^ {2}/.test(plain) && ITEM_RE.test(plain));
+  return isIndented ? plain.replace(/^\s+(?=\S)/, '') : plain;
+}
+
+function withoutOuterIndent(markdown: string): string {
+  const lines = markdown.split('\n');
+  const first = lines.find((line) => line.trim()) ?? '';
+  let outer = first.slice(0, first.search(/[^ \t]|$/));
+  const standsFurtherOut = (line: string) => line.trim() !== '' && !line.startsWith(outer);
+  if (!CODE_INDENT_RE.test(outer)) return markdown;
+  if (!ITEM_RE.test(first) && lines.some(standsFurtherOut)) return markdown;
+  return lines
+    .map((line) => {
+      if (standsFurtherOut(line)) outer = line.slice(0, line.search(/[^ \t]|$/));
+      return line.slice(outer.length);
+    })
+    .join('\n');
+}
+
 function isNumberedLineOfNoList(plain: string, html: string): boolean {
-  return /^\d+[.)] .+$/.test(plain.trim()) && !/<li[\s>]/i.test(html);
+  return /^\d+[.)] .+$/.test(plain.trim()) && !/<li[\s>]|<pre data-pm-slice/i.test(html);
 }
 
 export function canLinkSelection({ doc, schema, selection }: EditorState): boolean {
@@ -560,6 +596,7 @@ function tryBranchMarkdown(
   source: ClipboardSource,
   copied = '',
   rebase?: Rebase,
+  keepsLoneSigns = false,
 ): boolean {
   let json: JSONContent;
   try {
@@ -576,7 +613,33 @@ function tryBranchMarkdown(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
+  const signs = keepsLoneSigns ? copied.trim() : '';
+  const isUnseen = () => !signs.includes('\n') && showsNothing(json);
+  if (signs && (isUnseen() || (isInTable(view.state) && isLostInCell(json)))) {
+    insertPlainText(view, copied.replace(/^\n+|\n+$/g, ''));
+    return true;
+  }
   return applyJsonSlice(view, json, source, branchLabel, copied, undefined, rebase);
+}
+
+const BLOCKS_OF_TEXT: ReadonlySet<string | undefined> = new Set([
+  'doc',
+  'paragraph',
+  'heading',
+  'list',
+  'listItem',
+  'blockquote',
+  'codeBlock',
+]);
+
+function showsNothing({ type, attrs, content = [] }: JSONContent): boolean {
+  const showsSomething = typeof attrs?.checked === 'boolean' || attrs?.language;
+  return BLOCKS_OF_TEXT.has(type) && !showsSomething && content.every(showsNothing);
+}
+
+function isLostInCell({ type, content = [] }: JSONContent): boolean {
+  if (type === 'linkRefDef' || type === 'footnoteDefinition') return true;
+  return (type === 'codeBlock' && content.length === 0) || content.some(isLostInCell);
 }
 
 type ReadHtml =

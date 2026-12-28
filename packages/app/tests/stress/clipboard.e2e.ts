@@ -241,6 +241,38 @@ test('a cut pasted in another folder still opens the original files across windo
   }
 });
 
+test('words copied again in a browser window this one cannot hear are pasted as they stand there', async ({
+  api,
+  browser,
+  page,
+  workerServer,
+}) => {
+  const from = 'Field/Notes.md';
+  const to = 'Review/Summary.md';
+  const source = 'See [birds](Birds.md).\n';
+  await api.seedDocs([
+    { name: from, markdown: source },
+    { name: 'Field/Birds.md', markdown: '# Birds\n' },
+    { name: to, markdown: 'Draft\n' },
+  ]);
+  await using otherProfile = await browser.newContext();
+  const elsewhere = await otherProfile.newPage();
+  await openDocument(elsewhere, workerServer.baseURL, from);
+  await openDocument(page, workerServer.baseURL, from);
+  await waitForCopySource(page, from);
+  await selectPage(page);
+  await page.keyboard.press('ControlOrMeta+c');
+
+  await selectPage(elsewhere);
+  await elsewhere.keyboard.press('ControlOrMeta+c');
+  await openDocument(page, workerServer.baseURL, to);
+  await waitForCopySource(page, from);
+  await selectPage(page);
+  await page.keyboard.press('ControlOrMeta+v');
+
+  await expect.poll(() => sourceText(page, to)).toBe(source);
+});
+
 test('copied table cells keep their links in another folder', async ({
   api,
   page,

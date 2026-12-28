@@ -23,13 +23,14 @@ function copyPage(state: EditorState): CopyPage | undefined {
 
 interface LastCopy {
   markdown: string | null;
-  cells?: string;
+  name?: string;
+  text?: string;
   slice?: unknown;
   page?: CopyPage;
   copiedAt: number;
 }
 
-interface OfferedCopy extends Pick<LastCopy, 'markdown' | 'cells' | 'page'> {
+interface OfferedCopy extends Pick<LastCopy, 'markdown' | 'page'> {
   readonly slice: Slice | undefined;
 }
 
@@ -55,18 +56,24 @@ export function offerCopiedMarkdown(markdown: string, slice: Slice, state: Edito
   return markdown;
 }
 
-export const COPIED_CELLS_ATTRIBUTE = 'data-ok-copied-cells';
-const COPIED_CELLS_RE = new RegExp(`<table\\b[^>]*\\s${COPIED_CELLS_ATTRIBUTE}="([^"]+)"`);
+export const COPY_NAME_ATTRIBUTE = 'data-ok-copy';
+const OWN_MARK_RE = /<[^>]*\sdata-pm-slice="[^"]*"/;
+const COPY_NAME_RE = new RegExp(`<[^>]*\\s${COPY_NAME_ATTRIBUTE}="([^"]+)"`);
 
-export function offerCopiedCells(table: Element, slice: Slice, state: EditorState): void {
-  const cells = randomUUID();
-  table.setAttribute(COPIED_CELLS_ATTRIBUTE, cells);
+export function offerCopiedCells(slice: Slice, state: EditorState): void {
   offeredCopy = {
     markdown: null,
-    cells,
     page: copyPage(state),
     slice: contentHtmlWouldChange(slice, state),
   };
+}
+
+function nameCopiedHtml(clipboard: DataTransfer): string {
+  const name = randomUUID();
+  const html = clipboard.getData('text/html');
+  const named = html.replace(OWN_MARK_RE, `$& ${COPY_NAME_ATTRIBUTE}="${name}"`);
+  if (named !== html) clipboard.setData('text/html', named);
+  return name;
 }
 
 function copiesNothing(event: ClipboardEvent): boolean {
@@ -90,11 +97,13 @@ function settleCopy(event: ClipboardEvent): void {
   const offered = offeredCopy;
   withdrawOffer();
   if (copiesNothing(event)) return;
-  const written = withUnixLineEndings(event.clipboardData?.getData('text/plain') ?? '');
+  const clipboard = event.clipboardData;
+  const text = withUnixLineEndings(clipboard?.getData('text/plain') ?? '');
+  const name = clipboard ? nameCopiedHtml(clipboard) : undefined;
   const copiedAt = Math.max(Date.now(), (lastCopy?.copiedAt ?? 0) + 1);
   lastCopy =
-    offered && (offered.cells !== undefined || written === offered.markdown)
-      ? { ...offered, slice: offered.slice?.toJSON(), copiedAt }
+    offered && (offered.markdown === null || offered.markdown === text)
+      ? { ...offered, name, text, slice: offered.slice?.toJSON(), copiedAt }
       : { markdown: null, copiedAt };
   tellOtherWindows({ kind: 'copied', ...lastCopy });
 }
@@ -104,10 +113,10 @@ function hearOtherWindow({ data }: MessageEvent<CopyMessage>): void {
     if (lastCopy) tellOtherWindows({ kind: 'copied', ...lastCopy });
     return;
   }
-  const { markdown, cells, slice, page, copiedAt } = data;
+  const { markdown, name, text, slice, page, copiedAt } = data;
   const known = lastCopy?.copiedAt ?? 0;
-  if (copiedAt < known || (copiedAt === known && cells === undefined)) return;
-  lastCopy = { markdown, cells, slice, page, copiedAt };
+  if (copiedAt < known || (copiedAt === known && name === undefined)) return;
+  lastCopy = { markdown, name, text, slice, page, copiedAt };
 }
 
 export function watchClipboardCopies(): void {
@@ -125,13 +134,12 @@ export function isLastCopiedMarkdown(text: string): boolean {
 }
 
 export function lastEditorCopy(text: string, html: string, schema: Schema) {
-  const cells = COPIED_CELLS_RE.exec(html)?.[1];
-  const isLastCopy = cells === undefined ? isLastCopiedMarkdown(text) : cells === lastCopy?.cells;
-  if (!isLastCopy || !lastCopy) return undefined;
-  return {
-    slice: readSlice(schema, lastCopy.slice),
-    page: lastCopy.page,
-  };
+  const name = COPY_NAME_RE.exec(html)?.[1];
+  const isLastCopy = name
+    ? name === lastCopy?.name && text === lastCopy.text
+    : isLastCopiedMarkdown(text);
+  if (!lastCopy || !isLastCopy) return undefined;
+  return { slice: readSlice(schema, lastCopy.slice), page: name ? lastCopy.page : undefined };
 }
 
 function readSlice(schema: Schema, slice: unknown): Slice | undefined {

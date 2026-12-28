@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   COMMENT_THREAD_MARK_NAME,
   setCommentThreadMark,
@@ -16,10 +17,13 @@ import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
+import { brainDirectoryScope } from '@/lib/brain-directory-scope';
+import { documentIndexOf } from '../document-index';
 import { joinQuickChangesIntoOneUndoStep, textPosition } from '../editor-rig.test-helper';
 import { createTriggerMatcher } from '../extensions/suggestion-ime';
 import { openTableEditor, twoFrames } from '../extensions/table-editor.test-helper';
 import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
+import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache';
 import { suggestionTrigger } from '../suggestion-menu/suggestion-trigger';
 import {
   dispatchClipboardEvent,
@@ -73,8 +77,13 @@ function take(editor: Editor, select: Place, how: 'copy' | 'cut'): DataTransfer 
   return clipboard;
 }
 
-async function pasteInto(source: string, place: Place, clipboard: DataTransfer): Promise<Editor> {
-  const editor = await mountClipboardEditor(source);
+async function pasteInto(
+  source: string,
+  place: Place,
+  clipboard: DataTransfer,
+  documentPath?: string,
+): Promise<Editor> {
+  const editor = await mountClipboardEditor(source, documentPath);
   editor.view.focus();
   place(editor);
   dispatchClipboardEvent(editor, 'paste', clipboard);
@@ -381,6 +390,22 @@ test('a later copy from another editor is pasted, not the page copied before it'
   expect(saved(page)).toBe('Newer **words**\n');
 });
 
+test.each([
+  ['corrected in another app', 'Take #trip three.'],
+  ['of which another app gives only the first part', 'Take'],
+])('a copy %s is pasted as it comes from there', async (_what, words) => {
+  const copied = await copy('Take #trip two.', everything);
+  const [name] = / data-ok-copy="[^"]+"/.exec(copied.getData('text/html')) ?? [];
+  expect(name).toBeDefined();
+  const clipboard = new DataTransfer();
+  clipboard.setData('text/plain', words);
+  clipboard.setData('text/html', `<p data-pm-slice="1 1 []"${name}>${words}</p>`);
+
+  const page = await pasteInto('replace me', everything, clipboard);
+
+  expect(page.getText()).toBe(words);
+});
+
 test('the copied words dragged in from another window land where they are dropped', async () => {
   layOutEveryBlock();
   const dragged = await copy('alpha one #trip two beta', from('one', 'two'));
@@ -429,8 +454,9 @@ describe('a copy made in another window', () => {
   interface CopiedMessage {
     readonly kind: string;
     readonly markdown: string | null;
-    readonly cells?: string;
+    readonly name?: string;
     readonly slice?: unknown;
+    readonly page?: { readonly scope: string; readonly id: string; readonly path: string };
     readonly copiedAt: number;
   }
 
@@ -492,15 +518,15 @@ describe('a copy made in another window', () => {
       `| a | b |\n| - | - |\n${row}`,
       cells('Ana', 'plan'),
     );
-    const { cells: _unknownThere, ...withoutId } = { ...sent, copiedAt: sent.copiedAt + 1 };
+    const { name: _unknownThere, ...withoutName } = { ...sent, copiedAt: sent.copiedAt + 1 };
     const pasted = async () =>
       saved(await pasteInto('| A |\n| - |\n| 1 |', before('1'), clipboard));
 
-    await tell(withoutId);
+    await tell(withoutName);
     expect(await pasted()).toContain('| Ana | plan |');
-    await tell({ ...sent, copiedAt: withoutId.copiedAt });
+    await tell({ ...sent, copiedAt: withoutName.copiedAt });
     expect(await pasted()).toContain(row);
-    await tell(withoutId);
+    await tell(withoutName);
     expect(await pasted()).toContain(row);
   });
 
@@ -516,6 +542,69 @@ describe('a copy made in another window', () => {
 
     expect(await pasted(first.clipboard)).toContain('| Ana | [Open](first.md) |');
     expect(await pasted(later.clipboard)).toContain('| Ana | [Open](https://example.com/456) |');
+  });
+
+  test('does not stand in for a later one with the same words and another address behind a label', async () => {
+    const copyLinkTo = (address: string) =>
+      copyAndHear(`Read [guide][docs] now.\n\n[docs]: ${address}\n`, from('Read', 'now.'));
+    const first = await copyLinkTo('https://example.com/first');
+    const later = await copyLinkTo('https://example.com/later');
+    expect(later.sent.markdown).toBe(first.sent.markdown);
+    await tell({ ...first.sent, copiedAt: later.sent.copiedAt + 1 });
+
+    const page = (clipboard: DataTransfer) => pasteInto('', everything, clipboard);
+
+    expect(saved(await page(first.clipboard))).toBe(
+      'Read [guide](https://example.com/first) now.\n',
+    );
+    expect(saved(await page(later.clipboard))).toBe('Read [guide][docs] now.\n');
+  });
+
+  function withoutName(clipboard: DataTransfer): DataTransfer {
+    const html = clipboard.getData('text/html');
+    const nameless = new DataTransfer();
+    nameless.setData('text/plain', clipboard.getData('text/plain'));
+    nameless.setData('text/html', html.replace(/ data-ok-copy="[^"]+"/, ''));
+    expect(nameless.getData('text/html')).not.toBe(html);
+    return nameless;
+  }
+
+  test('is known by its words when the clipboard drops the name', async () => {
+    const clipboard = await copy(
+      'Read [guide][docs] now.\n\n[docs]: https://example.com/first\n',
+      from('Read', 'now.'),
+    );
+
+    expect(saved(await pasteInto('', everything, withoutName(clipboard)))).toBe(
+      'Read [guide](https://example.com/first) now.\n',
+    );
+  });
+
+  test('takes its links along only while the clipboard holds the name of the copy', async () => {
+    const [notes, birds, summary] = ['Field/Notes.md', 'Field/Birds.md', 'Review/Summary.md'];
+    const scope = brainDirectoryScope();
+    const pages = new Set([notes, birds, summary].map(storedDocumentPath));
+    setPageListCache({
+      pages,
+      folderPaths: new Set(['Field', 'Review']),
+      pagesBySlug: new Map(),
+      pagesByDocId: new Map([['notes', notes]]),
+      documentIndex: documentIndexOf(pages, true),
+      scope,
+      confirmed: true,
+    });
+    onTestFinished(__resetPageListCacheForTests);
+    const { clipboard, sent } = await copyAndHear('See [birds](Birds.md) now.');
+    await tell({
+      ...sent,
+      page: { scope, id: 'notes', path: notes },
+      copiedAt: sent.copiedAt + 1,
+    });
+    const pasted = async (copied: DataTransfer) =>
+      saved(await pasteInto('', everything, copied, summary));
+
+    expect(await pasted(clipboard)).toBe('See [birds](../Field/Birds.md) now.\n');
+    expect(await pasted(withoutName(clipboard))).toBe('See [birds](Birds.md) now.\n');
   });
 
   test('keeps the picture of a page that is only a table when nothing is heard from there', async () => {
@@ -696,11 +785,11 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
     expect(saved(page)).toContain('| https://example.com |  |');
   });
 
-  test('text that spells the mark of copied cells keeps its picture', async () => {
-    const spelled = 'Write data-ok-copied-cells="sample" by ![map][way] here.';
+  test('text that spells the name of a copy keeps its picture', async () => {
+    const spelled = 'Write data-ok-copy="sample" by ![map][way] here.';
     const clipboard = await copy(`${spelled}\n\n[way]: ./map.png\n`, from('Write', 'here.'));
 
-    expect(clipboard.getData('text/html')).toContain('data-ok-copied-cells="sample"');
+    expect(clipboard.getData('text/html')).toContain('data-ok-copy="sample"');
     expect(saved(await pasteInto('', everything, clipboard))).toContain('![map](./map.png)');
   });
 

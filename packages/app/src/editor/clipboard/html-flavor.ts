@@ -10,8 +10,8 @@ export function htmlSayingMoreThanPlainText(dt: DataTransfer): string {
 }
 
 const MARKDOWN_VIEW_COPY_RE =
-  /<pre\b(?=[^>]*\bclass\s*=\s*["'][^"']*\bmdx-component\b[^"']*["'])[^>]*>\s*<code\b/i;
+  /^<pre\b(?=[^>]*\bclass\s*=\s*["'][^"']*\bmdx-component\b[^"']*["'])[^>]*>\s*<code\b[^<]*<\/code>\s*<\/pre>$/i;
 
 export function isCopyOfMarkdownView(html: string): boolean {
-  return MARKDOWN_VIEW_COPY_RE.test(html);
+  return MARKDOWN_VIEW_COPY_RE.test(withoutWrapper(html));
 }

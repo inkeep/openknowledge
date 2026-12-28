@@ -2,7 +2,6 @@ import { htmlToMdast } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { normalizeCodeLanguage } from '../extensions/code-block-languages.ts';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
 import type { ClipboardSource } from './detect-source.ts';
-import { isCopyOfMarkdownView } from './html-flavor.ts';
 import { type ClipboardView, classifyError, logConversionFail } from './instrument.ts';
 import { hasEnoughSigns, isMarkdown, isMarkdownInCodeBlock } from './is-markdown.ts';
 
@@ -48,7 +47,7 @@ export function isPageText(
     if (inPage.size === 0) return false;
     if (isOnlyCode(page)) {
       const holdsCode = inPage.has('code') || inPage.has('inlineCode');
-      return holdsCode && !isCopyOfMarkdownView(html) && !isCodeInMarkdown(page, plain);
+      return holdsCode && !isCodeInMarkdown(page, plain);
     }
     stage = 'mdManagerParse';
     const text = getSharedMarkdownManager().parseToMdast(withoutLiteralLines(plain, page));

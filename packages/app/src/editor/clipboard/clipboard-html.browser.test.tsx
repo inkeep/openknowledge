@@ -17,7 +17,7 @@ import {
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
-import { COPIED_CELLS_ATTRIBUTE } from './own-clipboard-text';
+import { COPY_NAME_ATTRIBUTE } from './own-clipboard-text';
 
 const listedThreads = vi.hoisted(() => ({ value: [] as unknown[] }));
 vi.mock('@/comments/v1-client', async (importOriginal) => ({
@@ -68,6 +68,12 @@ function drag(editor: Editor, dragged = editor.state.selection): DataTransfer {
 
 function formats(clipboard: DataTransfer): string[] {
   return [...clipboard.types].sort();
+}
+
+const OWN_NAME = new RegExp(` ${COPY_NAME_ATTRIBUTE}="[^"]+"`);
+
+function withoutItsName(clipboard: DataTransfer, format: string): string {
+  return clipboard.getData(format).replace(OWN_NAME, '');
 }
 
 function pageOf(clipboard: DataTransfer): HTMLElement {
@@ -282,8 +288,8 @@ test.each([
 
   const onlyHtml = new DataTransfer();
   const copied = pageOf(take(editor));
-  expect(copied.querySelector(`[${COPIED_CELLS_ATTRIBUTE}]`)).not.toBeNull();
-  copied.querySelector(`[${COPIED_CELLS_ATTRIBUTE}]`)?.removeAttribute(COPIED_CELLS_ATTRIBUTE);
+  expect(copied.querySelector(`[${COPY_NAME_ATTRIBUTE}]`)).not.toBeNull();
+  copied.querySelector(`[${COPY_NAME_ATTRIBUTE}]`)?.removeAttribute(COPY_NAME_ATTRIBUTE);
   onlyHtml.setData('text/html', copied.innerHTML);
 
   const pasted = await pasteInto(table('c'), onlyHtml, (target) =>
@@ -608,7 +614,8 @@ test('text dragged out carries what a copy carries', async () => {
   );
 
   expect(copied.getData('text/plain')).toBe('# Drag me\n\nProse.\n');
-  for (const format of PUBLIC_FORMATS) expect(dragged.getData(format)).toBe(copied.getData(format));
+  for (const format of PUBLIC_FORMATS)
+    expect(dragged.getData(format)).toBe(withoutItsName(copied, format));
 });
 
 test('a copy still carries the words and their formatting when a block has nothing drawn', async () => {
@@ -850,7 +857,8 @@ describe('a private note in copied text', () => {
     const cut = take(editor, 'cut');
 
     expect(formats(cut)).toEqual(formats(copied));
-    for (const format of formats(copied)) expect(cut.getData(format)).toBe(copied.getData(format));
+    for (const format of formats(copied))
+      expect(withoutItsName(cut, format)).toBe(withoutItsName(copied, format));
     expect(markdown.serialize(editor.getJSON()).trim()).toBe('');
   });
 
@@ -882,7 +890,7 @@ describe('a private note in copied text', () => {
 });
 
 describe('comment markers on copied words', () => {
-  const THREAD_ID = 'thread-c0ffee';
+  const THREAD_ID = 'thread-zigzag';
   const DOC_ID = 'doc_01m7p56r9wf3jtg6dpvx1et073';
 
   test.each(
@@ -909,7 +917,7 @@ describe('comment markers on copied words', () => {
     expect(formats(clipboard)).toEqual([PRIVATE_FORMAT, ...PUBLIC_FORMATS]);
     for (const format of formats(clipboard)) {
       expect(clipboard.getData(format), format).toContain('commented words');
-      expect(clipboard.getData(format), format).not.toMatch(/c0ffee|thread|data-comment/i);
+      expect(clipboard.getData(format), format).not.toMatch(/zigzag|thread|data-comment/i);
     }
   });
 });
@@ -1152,7 +1160,8 @@ describe('a component in a marked part of a page', () => {
     const clipboard = await takePart(between(component), FIRST, LAST);
 
     const page = pageOf(clipboard);
-    page.querySelector('[data-pm-slice]')?.removeAttribute('data-pm-slice');
+    const first = page.querySelector('[data-pm-slice]');
+    for (const ours of ['data-pm-slice', COPY_NAME_ATTRIBUTE]) first?.removeAttribute(ours);
     expect(page.innerHTML.replace(/\n/g, '')).toBe(`<p>${FIRST}</p>${arrives}<p>${LAST}</p>`);
   });
 

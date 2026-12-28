@@ -2,11 +2,17 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { markdownSourceCollab } from '@/components/text-source-collab';
+import { textPosition } from '../editor-rig.test-helper';
 import { sourceModeSetup } from '../source-mode-setup';
+import {
+  dispatchClipboardEvent,
+  mountClipboardEditor,
+  markdown as pageMarkdown,
+} from './clipboard-editor.test-helper';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
 import { createSourceClipboardExtension } from './source-clipboard';
 
@@ -19,7 +25,10 @@ function openMarkdown(source: string, selection: { anchor: number; head?: number
     selection: EditorSelection.single(selection.anchor, selection.head ?? selection.anchor),
     extensions: [
       sourceModeSetup,
-      markdown({ base: markdownLanguage }),
+      markdown({
+        base: markdownLanguage,
+        codeLanguages: (name) => (name === 'md' ? markdownLanguage : null),
+      }),
       markdownSourceCollab(ytext, new Y.UndoManager(ytext)),
       createSourceClipboardExtension(),
     ],
@@ -603,3 +612,235 @@ test.each([
     expect(view.state.doc.toString()).toBe(page.replace(/\r\n?/g, '\n'));
   },
 );
+
+describe('text copied in the Markdown view', () => {
+  const FENCE = '```py\n‸# Beds\n  - beans‸\n```\n';
+
+  function copyFrom(marked: string): DataTransfer {
+    const [before = '', selected = '', after = ''] = marked.split('‸');
+    const [anchor, head] = [before.length, before.length + selected.length];
+    const { view } = openMarkdown(before + selected + after, { anchor, head });
+    const clipboard = new DataTransfer();
+    send(view, 'copy', clipboard);
+    expect(clipboard.getData('text/plain')).toBe(selected);
+    return clipboard;
+  }
+
+  test.each([
+    ['a word', 'Water the ‸beans‸ early.', 'Pick @ now.', 'Pick beans now.'],
+    ['a word with its space', 'Water the‸ beans‸ early.', 'Pick@ now.', 'Pick beans now.'],
+    ['a line', '‸Water the beans.\n‸\nRest.', '@', 'Water the beans.'],
+    ['three words', 'Water ‸the beans early‸.', '- one\n- @', '- one\n- the beans early'],
+    [
+      'formatted words',
+      'Water ‸**all** [beans](beans.md)‸.',
+      '| a |\n| --- |\n| @ |',
+      '| a |\n| --- |\n| **all** [beans](beans.md) |',
+    ],
+    [
+      'lines of a list inside another',
+      '- Beds\n‸    - beans\n    - peas\n‸',
+      '@',
+      '- beans\n- peas',
+    ],
+    [
+      'a point of an inner list with its parent',
+      '- Beds\n‸  - beans\n- Paths\n  - gravel‸',
+      '@',
+      '- beans\n- Paths\n  - gravel',
+    ],
+    [
+      'a point of an inner list with a code block behind the list',
+      '- Beds\n‸  - beans\n\n```py\nif dry:\n  water()\n```‸',
+      '@',
+      '- beans\n\n```py\nif dry:\n  water()\n```',
+    ],
+    [
+      'a point with the one its parent stands beside',
+      '- Beds\n  - early\n‸    - beans\n  - late\n    - peas‸',
+      '@',
+      '- beans\n- late\n  - peas',
+    ],
+    [
+      'a point with the one its parent stands beside and the outer one behind',
+      '- Beds\n  - early\n‸    - beans\n  - late\n    - peas\n- Paths‸',
+      '@',
+      '- beans\n- late\n  - peas\n- Paths',
+    ],
+    [
+      'points that each stand further out',
+      '- 1\n  - 2\n    - 3\n      - 4\n‸        - a\n      - b\n    - c\n  - d‸',
+      '@',
+      '- a\n- b\n- c\n- d',
+    ],
+    [
+      'an inner point with a point of its own and the outer one behind',
+      '- Beds\n‸  - early\n    - beans\n- Paths‸',
+      '@',
+      '- early\n  - beans\n- Paths',
+    ],
+    [
+      'the end of a sentence with indented code behind it',
+      'Call‸ this:\n\n    *args*‸\n',
+      '@',
+      'this:\n\n    *args*',
+    ],
+    ['a word behind a dash and its space', 'Water‸ - beans‸.', 'Pick@ now.', 'Pick beans now.'],
+    ['a sentence with the two spaces before it', 'Dig.‸  Rest now.‸', 'Pick.@', 'Pick.  Rest now.'],
+    ['a point of an inner list', '- Beds\n‸    - beans‸', 'Pick @ now.', 'Pick beans now.'],
+    ['a point two spaces in', '- Beds\n‸  - beans‸', 'Pick @ now.', 'Pick beans now.'],
+    [
+      'an indented paragraph of a point',
+      '1.  Beds\n\n‸    Water *all* beans.\n‸',
+      '@',
+      'Water *all* beans.',
+    ],
+    [
+      'an indented paragraph of a point into a sentence',
+      '1.  Beds\n\n‸    Water *all* beans‸.\n',
+      'Pick@ now.',
+      'PickWater *all* beans now.',
+    ],
+    [
+      'indented code with the text behind it',
+      '‸    *args*\n\nCall it.‸',
+      '@',
+      '    *args*\n\nCall it.',
+    ],
+    ['a code block with its fence', '‸```py\nx = 1\n```‸', '@', '```py\nx = 1\n```'],
+  ])('%s arrives in a page as Markdown', async (_what, marked, page, pasted) => {
+    expect(await pasteInto(page, copyFrom(marked))).toBe(`${pasted}\n`);
+  });
+
+  test.each([
+    ['a name between backticks', 'Call `‸__init__‸` first.', 'See @ now.', 'See __init__ now.'],
+    ['a line of a code block', '```py\n‸# Beds‸\n```', 'See @ now.', 'See # Beds now.'],
+    ['a whole line of a code block', '```py\n‸# Beds\n‸```', 'See @ now.', 'See # Beds now.'],
+    ['lines of a code block', FENCE, 'See @ now.', 'See # Beds\n  - beans now.'],
+    ['a line of indented code', 'Beds:\n\n    ‸*args*‸\n', 'See @ now.', 'See *args* now.'],
+    ['a numbered line of code', '```py\n‸2. __init__‸\n```', 'See @ now.', 'See 2. __init__ now.'],
+    [
+      'Markdown shown as code, from inside a code span on',
+      '```md\nRead `‸one` and **two**‸.\n```',
+      'See @ now.',
+      'See one` and **two** now.',
+    ],
+  ])('%s keeps every character in a sentence', async (_what, marked, page, shown) => {
+    const editor = await pageAfterPaste(page, copyFrom(marked));
+
+    expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, '\n')).toBe(shown);
+    expect(editor.state.doc.childCount).toBe(1);
+  });
+
+  test('lines of a code block are a code block of their own on an empty line', async () => {
+    expect(await pasteInto('@', copyFrom(FENCE))).toBe('```\n# Beds\n  - beans\n```\n');
+  });
+
+  test('whole lines of indented code are a code block on an empty line', async () => {
+    const copied = copyFrom('Beds:\n\n‸    - *beans*\n    # Peas\n‸\nRest.');
+
+    expect(await pasteInto('@', copied)).toBe('```\n    - *beans*\n    # Peas\n```\n');
+  });
+
+  test.each(['-', '#', '1.', '>', '```'])('a lone %s stays to be seen', async (sign) => {
+    const shownIn = async (page: string) => {
+      const { doc } = (await pageAfterPaste(page, copyFrom(`Type ‸${sign}‸ first.`))).state;
+      return doc.children.map(({ type, textContent }) => [type.name, textContent]);
+    };
+
+    expect(await shownIn('See @ now.')).toEqual([['paragraph', `See ${sign} now.`]]);
+    expect(await shownIn('@')).toEqual([['paragraph', sign]]);
+    expect(await shownIn('| a |\n| --- |\n| @ |')).toEqual([['table', `a${sign}`]]);
+  });
+
+  test.each([
+    ['task', '- [x] &#x20;', { type: 'list', content: [{ attrs: { checked: true } }] }],
+    ['open task', '- [ ] &#x20;', { type: 'list', content: [{ attrs: { checked: false } }] }],
+    ['code block', '```\n```', { type: 'codeBlock' }],
+    ['code block without its last line', '```js', { type: 'codeBlock', attrs: { language: 'js' } }],
+  ])('an empty %s stays one', async (_what, block, shown) => {
+    const editor = await pageAfterPaste('Beds\n\n@', copyFrom(`‸${block}‸`));
+
+    expect(editor.getJSON().content?.at(-1)).toMatchObject(shown);
+  });
+
+  test.each([
+    ['the definition of a link', '[ref]: beans.md', '[ref]: beans.md'],
+    ['two definitions', '[a]: beans.md\n[b]: peas.md', '[a]: beans.md<br />[b]: peas.md'],
+    ['the definition of a footnote', '[^1]: Early.', '[^1]: Early.'],
+    ['a text with a definition', 'Beans.\n\n[ref]: beans.md', 'Beans.<br /><br />[ref]: beans.md'],
+    [
+      'a definition in a list',
+      '- Beans\n\n  [ref]: beans.md',
+      '- Beans<br /><br />  [ref]: beans.md',
+    ],
+    ['the first line of a code block', '~~~js', '\\~\\~\\~js'],
+    ['an empty code block', '~~~js\n~~~', '\\~\\~\\~js<br />\\~\\~\\~'],
+    [
+      'a text with an empty code block',
+      'Beans.\n\n~~~js\n~~~',
+      'Beans.<br /><br />\\~\\~\\~js<br />\\~\\~\\~',
+    ],
+  ])('%s keeps its characters in a table cell', async (_what, copied, kept) => {
+    const pasted = await pasteInto('| a |\n| --- |\n| Eat @ now |', copyFrom(`‸${copied}‸\n`));
+
+    expect(pasted).toBe(`| a |\n| --- |\n| Eat ${kept} now |\n`);
+  });
+
+  test('a code block with text goes into a table cell as its lines', async () => {
+    const copied = copyFrom('‸~~~js\nx = 1\ny = 2\n~~~‸');
+    const pasted = await pasteInto('| a |\n| --- |\n| Eat @ now |', copied);
+
+    expect(pasted).toBe('| a |\n| --- |\n| Eat <br />x = 1<br />y = 2<br /> now |\n');
+  });
+
+  test('the definition of a link stays one between the paragraphs of a page', async () => {
+    const editor = await pageAfterPaste('Eat.\n\n@', copyFrom('‸[ref]: beans.md‸\n'));
+
+    expect(editor.state.doc.lastChild?.type.name).toBe('linkRefDef');
+  });
+
+  test('blank lines bring nothing into a sentence', async () => {
+    expect(await pasteInto('Pick @now.', copyFrom('Beds‸\n\n‸Rest.'))).toBe('Pick now.\n');
+  });
+
+  test('an empty table stays a table', async () => {
+    const table = '|  |  |\n| --- | --- |\n|  |  |';
+
+    expect(await pasteInto('@', copyFrom(`‸${table}‸`))).toBe(`${table}\n`);
+  });
+
+  test('its box among other content of a page keeps the formatting around it', async () => {
+    const page = clipboardWith({
+      'text/plain': 'Water early.\n<Timer />',
+      'text/html':
+        '<p>Water <b>early</b>.</p><pre class="mdx-component"><code>&lt;Timer /&gt;</code></pre>',
+    });
+
+    expect(await pasteInto('@', page)).toBe('Water **early**.\n\n```\n<Timer />\n```\n');
+  });
+
+  test.each([
+    ['lines of a code block', FENCE, '# Beds\n  - beans'],
+    ['a name between backticks', 'Call `‸__init__‸` first.', '__init__'],
+  ])('%s come back into the Markdown view as they are', (_what, marked, pasted) => {
+    const { view, ytext } = openMarkdown('one two', { anchor: 4 });
+
+    send(view, 'paste', copyFrom(marked));
+
+    expect(ytext.toString()).toBe(`one ${pasted}two`);
+  });
+
+  async function pageAfterPaste(page: string, clipboard: DataTransfer) {
+    const editor = await mountClipboardEditor(page);
+    const from = textPosition(editor, '@');
+    editor.commands.setTextSelection({ from, to: from + 1 });
+    editor.view.focus();
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+    return editor;
+  }
+
+  async function pasteInto(page: string, clipboard: DataTransfer): Promise<string> {
+    return pageMarkdown.serialize((await pageAfterPaste(page, clipboard)).getJSON());
+  }
+});

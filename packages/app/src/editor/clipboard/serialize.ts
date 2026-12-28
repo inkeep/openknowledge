@@ -369,9 +369,8 @@ class MdastClipboardSerializer extends DOMSerializer {
         );
         const copied = defaultSerializer.serializeFragment(wrapped, { document }, target);
         restorePortableLinks(copied);
-        const table = copied.querySelector('table');
         const cells = new SliceCtor(wrapAsTableFragment(fragment, schema), 1, 1);
-        if (table) offerCopiedCells(table, cells, view.state);
+        offerCopiedCells(cells, view.state);
         return copied;
       } catch (err) {
         logSerializeFail({
