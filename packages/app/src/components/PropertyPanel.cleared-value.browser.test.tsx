@@ -88,6 +88,29 @@ describe('a new property whose value you clear', () => {
   );
 });
 
+test.each(['panel', 'nested'] as const)(
+  'in the %s form, choosing Date again keeps a date that could not be read, and Add saves nothing',
+  async (form) => {
+    const { properties: fileMap } = openProperties(SOURCE);
+    const before = fileMap();
+    const { name, value } = await startDraft(form, 'Date', 'textbox');
+    await value.fill('tomorrow');
+    await userEvent.click(name);
+
+    await userEvent.click(
+      page.getByRole('button', { name: '__add__ type: Date. Click to change.' }),
+    );
+    await userEvent.click(page.getByRole('menuitemradio', { name: 'Date' }));
+    await expect.element(page.getByTestId('type-picker-menu')).not.toBeInTheDocument();
+    await expect.element(name).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+
+    await expect.element(page.getByText('Value is required')).toBeVisible();
+    await expect.element(value).toHaveValue('tomorrow');
+    expect(fileMap()).toEqual(before);
+  },
+);
+
 describe('the error of a new property', () => {
   test('two open nested forms each point to their own error', async () => {
     openProperties('---\ntitle: Page\nmeta:\n  version: 1\nmore:\n  owner: Alex\n---\n');

@@ -149,6 +149,70 @@ describe('AddPropertyRow — value-channel ADD gates on non-empty name AND value
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  test('a rejected date keeps Add from saving the default date', async () => {
+    const { onCommit } = renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
+    const input = page.getByTestId('date-widget').getByRole('textbox');
+
+    await input.fill('tomorrow');
+    await userEvent.keyboard('{Enter}');
+    await nameInput.click();
+
+    expect(input.element()).toHaveValue('tomorrow');
+    expect(input.element()).toBeInvalid();
+    expect(addButton.element()).toBeDisabled();
+    await input.fill('16 April 2026');
+    await userEvent.keyboard('{Enter}');
+    expect(onCommit.mock.calls).toEqual([['2026-04-16']]);
+  });
+
+  test('Add clicked on a mistake saves nothing, and Escape brings back the date before it', async () => {
+    const { onCommit } = renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
+    const input = page.getByTestId('date-widget').getByRole('textbox');
+
+    await input.fill('tomorrow');
+    await addButton.click();
+    await expect.element(addButton).toBeDisabled();
+    expect(input.element()).toHaveValue('tomorrow');
+    expect(onCommit).not.toHaveBeenCalled();
+
+    await input.fill('next week');
+    await nameInput.click();
+    await input.click();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(input).toHaveValue('Jan 15, 2026');
+    await expect.element(addButton).toBeEnabled();
+  });
+
+  test('after a mistake, the calendar still opens at the month of the date before it', async () => {
+    renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
+    const date = page.getByTestId('date-widget');
+
+    await date.getByRole('textbox').fill('1/32/26');
+    await nameInput.click();
+    await date.getByRole('button').click();
+
+    await expect
+      .element(page.getByRole('grid', { name: 'January 2026', exact: true }))
+      .toBeVisible();
+  });
+
+  test('a mistake that you empty stays empty after Escape', async () => {
+    renderRow({ name: 'due', type: 'date', value: '2026-01-15' });
+    const input = page.getByTestId('date-widget').getByRole('textbox');
+
+    await input.fill('tomorrow');
+    await nameInput.click();
+    expect(input.element()).toBeInvalid();
+    await input.fill('');
+    await nameInput.click();
+    await input.click();
+    await userEvent.keyboard('{Escape}');
+
+    expect(input.element()).not.toHaveFocus();
+    expect(input.element()).toHaveValue('');
+    expect(addButton.element()).toBeDisabled();
+  });
+
   test('Enter-key path bypasses the button gate — consumer must hold the line', async () => {
     const { onCommit, onCancel } = renderRow();
     await expect.element(nameInput).toHaveFocus();

@@ -478,6 +478,68 @@ describe('a property field that you change', () => {
     expect(commits).toEqual([]);
   });
 
+  test('an impossible date stays marked until corrected or dismissed', async () => {
+    const commits: string[] = [];
+    renderWithI18n(
+      <WithOtherButton>
+        <DateWidget keyName="due" value="2026-04-03" onCommit={(next) => commits.push(next)} />
+      </WithOtherButton>,
+    );
+    const input = page.getByRole('textbox', { name: 'due value' });
+
+    await input.fill('Apr 16, 202');
+    await userEvent.tab();
+    expect(input.element()).toHaveValue('Apr 16, 202');
+    expect(input.element()).toBeInvalid();
+    expect(input.element()).toHaveAccessibleDescription(
+      /^Write a date like [A-Z][a-z]{2} \d{1,2}, \d{4}\.$/,
+    );
+
+    await input.fill('4/31/26');
+    await leaveField();
+    expect(input.element()).toHaveValue('4/31/26');
+    expect(input.element()).toBeInvalid();
+
+    await input.fill('tomorrow');
+    await userEvent.keyboard('{Enter}');
+    expect(input.element()).toHaveValue('tomorrow');
+    expect(input.element()).toBeInvalid();
+    await input.click();
+    await userEvent.keyboard('{Escape}');
+    expect(input.element()).toHaveValue('Apr 3, 2026');
+    expect(input.element()).toBeValid();
+    expect(input.element()).not.toHaveAccessibleDescription();
+
+    await input.fill('Apr 16 2026');
+    await userEvent.tab();
+    expect(commits).toEqual(['2026-04-16']);
+  });
+
+  test("someone else's newer date replaces a mistake, but not a text being typed", async () => {
+    const commits: string[] = [];
+    const field = (value: string) => (
+      <WithOtherButton>
+        <DateWidget keyName="due" value={value} onCommit={(next) => commits.push(next)} />
+      </WithOtherButton>
+    );
+    const view = renderWithI18n(field('2026-04-03'));
+    const input = page.getByRole('textbox', { name: 'due value' });
+
+    await input.fill('4/31/26');
+    await leaveField();
+    expect(input.element()).toBeInvalid();
+    view.rerender(field('2026-06-01'));
+    await expect.element(input).toHaveValue('Jun 1, 2026');
+    expect(input.element()).toBeValid();
+
+    await input.fill('4/31/26');
+    view.rerender(field('2026-06-02'));
+    await expect.element(input).toHaveValue('4/31/26');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(input).toHaveValue('Jun 2, 2026');
+    expect(commits).toEqual([]);
+  });
+
   test('Enter with key code 229 in an edited date field keeps the field open', async () => {
     const commits: string[] = [];
     renderWithI18n(
@@ -492,7 +554,7 @@ describe('a property field that you change', () => {
   });
 });
 
-async function openCalendar(value: string) {
+async function openCalendar(value: string, typed?: string) {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23) });
   onTestFinished(() => {
     vi.useRealTimers();
@@ -501,7 +563,9 @@ async function openCalendar(value: string) {
   renderWithI18n(
     <DateWidget keyName="due" value={value} onCommit={(next) => commits.push(next)} />,
   );
-  await page.getByTestId('date-widget').getByRole('textbox').click();
+  const input = page.getByTestId('date-widget').getByRole('textbox');
+  await input.click();
+  if (typed) await input.fill(typed);
   await userEvent.keyboard('{ArrowDown}');
   await expect.element(page.getByRole('grid')).toBeVisible();
   const calendar = page.getByRole('dialog', { name: 'due' });
@@ -510,6 +574,18 @@ async function openCalendar(value: string) {
 }
 
 describe('the calendar of a date field', () => {
+  test('picking the saved day drops a mistake and closes the calendar', async () => {
+    const commits = await openCalendar('2026-12-23', '4/31/26');
+    const input = page.getByTestId('date-widget').getByRole('textbox', { includeHidden: true });
+    await expect.element(input).toHaveValue('4/31/26');
+
+    await page.getByRole('button', { name: /December 23, 2026, Selected$/ }).click();
+
+    await expect.element(page.getByRole('dialog', { name: 'due' })).not.toBeInTheDocument();
+    await expect.element(input).toHaveValue('Dec 23, 2026');
+    expect(commits).toEqual([]);
+  });
+
   test('in December, the next month opens and its dates can be picked', async () => {
     const commits = await openCalendar('2026-12-23');
     await expect

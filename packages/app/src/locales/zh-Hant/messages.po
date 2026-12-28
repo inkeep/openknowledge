@@ -19603,6 +19603,9 @@ msgstr "你可以加入的工作區"
 msgid "Workspaces you create or join show up here."
 msgstr "你建立或加入的工作區會顯示在這裡。"
 
+msgid "Write a date like {example}."
+msgstr "請依此格式輸入日期：{example}。"
+
 msgid "Write a handbook"
 msgstr "撰寫手冊"
 

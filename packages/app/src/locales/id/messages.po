@@ -19603,6 +19603,9 @@ msgstr "Ruang kerja yang dapat Anda gabung"
 msgid "Workspaces you create or join show up here."
 msgstr "Ruang kerja yang Anda buat atau ikuti muncul di sini."
 
+msgid "Write a date like {example}."
+msgstr "Masukkan tanggal seperti {example}."
+
 msgid "Write a handbook"
 msgstr "Tulis buku panduan"
 

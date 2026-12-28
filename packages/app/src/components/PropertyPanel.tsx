@@ -358,6 +358,7 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
   }
 
   function changeAddType(id: string, nextType: FrontmatterType) {
+    if (adding.find((entry) => entry.id === id)?.type === nextType) return;
     updateDraft(id, (draft) => ({
       ...draft,
       type: nextType,

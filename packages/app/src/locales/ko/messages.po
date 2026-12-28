@@ -19603,6 +19603,9 @@ msgstr "참여할 수 있는 워크스페이스"
 msgid "Workspaces you create or join show up here."
 msgstr "만들거나 참여한 워크스페이스가 여기에 표시됩니다."
 
+msgid "Write a date like {example}."
+msgstr "{example}처럼 날짜를 입력하세요."
+
 msgid "Write a handbook"
 msgstr "핸드북 작성"
 

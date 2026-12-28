@@ -19603,6 +19603,9 @@ msgstr "যে ওয়ার্কস্পেসগুলোতে আপন�
 msgid "Workspaces you create or join show up here."
 msgstr "আপনি যে ওয়ার্কস্পেস তৈরি করেন বা যাতে যোগ দেন সেগুলো এখানে দেখা যায়।"
 
+msgid "Write a date like {example}."
+msgstr "{example}-এর মতো একটি তারিখ লিখুন।"
+
 msgid "Write a handbook"
 msgstr "হ্যান্ডবুক লিখুন"
 

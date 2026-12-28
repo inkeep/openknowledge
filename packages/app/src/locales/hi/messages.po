@@ -19603,6 +19603,9 @@ msgstr "कार्यक्षेत्र जिनसे आप जुड़
 msgid "Workspaces you create or join show up here."
 msgstr "आप जो कार्यक्षेत्र बनाते हैं या जिनसे जुड़ते हैं, वे यहाँ दिखते हैं।"
 
+msgid "Write a date like {example}."
+msgstr "{example} जैसी तारीख़ दर्ज करें।"
+
 msgid "Write a handbook"
 msgstr "हैंडबुक लिखें"
 

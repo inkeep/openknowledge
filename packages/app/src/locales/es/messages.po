@@ -19603,6 +19603,9 @@ msgstr "Espacios de trabajo a los que puedes unirte"
 msgid "Workspaces you create or join show up here."
 msgstr "Aquí aparecen los espacios de trabajo que creas o a los que te unes."
 
+msgid "Write a date like {example}."
+msgstr "Escribe una fecha como {example}."
+
 msgid "Write a handbook"
 msgstr "Escribir un manual"
 

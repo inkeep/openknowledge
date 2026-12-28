@@ -206,7 +206,7 @@ export function ObjectWidget({
 
   function changeAddType(nextType: FrontmatterType) {
     setAdding((prev) => {
-      if (!prev) return prev;
+      if (!prev || prev.type === nextType) return prev;
       return { ...prev, type: nextType, value: defaultValueForType(nextType), error: null };
     });
   }

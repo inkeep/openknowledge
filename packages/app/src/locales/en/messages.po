@@ -19603,6 +19603,9 @@ msgstr "Workspaces you can join"
 msgid "Workspaces you create or join show up here."
 msgstr "Workspaces you create or join show up here."
 
+msgid "Write a date like {example}."
+msgstr "Write a date like {example}."
+
 msgid "Write a handbook"
 msgstr "Write a handbook"
 

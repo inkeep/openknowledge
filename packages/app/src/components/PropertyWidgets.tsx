@@ -26,7 +26,7 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import { type ComponentProps, Suspense, useEffect, useRef, useState } from 'react';
+import { type ComponentProps, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { BareButton } from '@/components/ui/bare-button';
 import { Button } from '@/components/ui/base-button';
 import { Checkbox } from '@/components/ui/base-checkbox';
@@ -275,53 +275,69 @@ export function DateWidget({
   const date = parseDate(value);
   const [month, setMonth] = useState<Date | undefined>(date);
   const [open, setOpen] = useState(false);
+  const [lastValue, setLastValue] = useState(value);
+  const priorDate = useRef<Date>(undefined);
+  const hintId = useId();
   const { begunAt, begin } = useEditStart();
-
-  useEffect(() => setMonth(parseDate(value)), [value]);
 
   function commitDate(
     next: Date | undefined,
     place?: FrontmatterPlace,
   ): ReturnType<typeof onCommit> {
-    const iso = next && format(next, 'yyyy-MM-dd');
-    return iso && iso !== value ? onCommit(iso, place) : undefined;
+    if (!next) {
+      if (onClear && date) priorDate.current = date;
+      onClear?.();
+      return 'refused';
+    }
+    priorDate.current = undefined;
+    const iso = format(next, 'yyyy-MM-dd');
+    return iso !== value ? onCommit(iso, place) : undefined;
   }
 
-  const { field, dropRefused } = usePropertyDraft(
+  const { field, dropRefused, isRefused, save } = usePropertyDraft(
     formatDateForInput(date),
     (text, place) => (text.trim() === '' ? onClear?.() : commitDate(parseFromInput(text), place)),
     onSubmit &&
       ((text) => {
         const typed = parseFromInput(text);
-        commitDate(typed);
-        if (typed) onSubmit(format(typed, 'yyyy-MM-dd'));
-        else if (text.trim() === '') onSubmit(null);
+        if (typed) {
+          commitDate(typed);
+          onSubmit(format(typed, 'yyyy-MM-dd'));
+        } else if (text.trim() === '') onSubmit(null);
       }),
   );
+
+  const draftRejected = isRefused && !parseFromInput(field.value);
+
+  if (value !== lastValue) {
+    setLastValue(value);
+    if (date) setMonth(date);
+    if (draftRejected && (date || !onClear)) dropRefused();
+  }
 
   function changeOpen(next: boolean) {
     if (next) begin();
     setOpen(next);
   }
 
-  function handleCalendarSelect(selected: Date | undefined) {
-    if (!selected) return;
+  function handleCalendarSelect(selected: Date) {
     if (commitDate(selected, begunAt.current) !== 'refused') dropRefused();
     setOpen(false);
   }
 
   return (
-    <div data-testid="date-widget" data-key={keyName} className="relative flex h-7 items-center">
+    <div data-testid="date-widget" data-key={keyName} className="relative flex flex-wrap">
       <Input
         type="text"
         {...field}
         readOnly={readOnly}
         placeholder={t`Empty`}
         aria-label={t`${keyName} value`}
-        aria-invalid={invalid ? true : undefined}
-        aria-describedby={describedBy}
+        aria-invalid={draftRejected || invalid ? true : undefined}
+        aria-describedby={`${draftRejected ? hintId : ''} ${describedBy ?? ''}`.trim() || undefined}
         onChange={(e) => {
           field.onChange(e);
+          if (e.target.value.trim() === '') priorDate.current = undefined;
           const parsed = parseFromInput(e.target.value);
           if (parsed) setMonth(parsed);
         }}
@@ -330,12 +346,16 @@ export function DateWidget({
           field.onBlur();
         }}
         onKeyDown={(e) => {
+          if (e.key === 'Escape' && !date && priorDate.current) commitDate(priorDate.current);
           if (e.key === 'ArrowDown' && !readOnly) {
             e.preventDefault();
             changeOpen(true);
+          } else if (e.key === 'Enter' && field.value.trim() && !parseFromInput(field.value)) {
+            e.preventDefault();
+            save();
           } else field.onKeyDown(e);
         }}
-        className={cn(PLAIN_FIELD_CLASS, 'pe-7')}
+        className={cn(PLAIN_FIELD_CLASS, 'pe-7 aria-invalid:text-destructive')}
       />
       {readOnly ? null : (
         <Popover open={open} onOpenChange={changeOpen}>
@@ -346,7 +366,7 @@ export function DateWidget({
                 variant="ghost"
                 size="sm"
                 aria-label={t`Open date picker for ${keyName}`}
-                className="absolute end-0 size-6 p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="absolute end-0 top-0.5 size-6 p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
               />
             }
           >
@@ -356,6 +376,7 @@ export function DateWidget({
             <Suspense fallback={<div className="h-[19rem] w-[17rem]" />}>
               <Calendar
                 mode="single"
+                required
                 locale={{ code: i18n.locale }}
                 formatters={{
                   formatCaption: (shown) => monthAndYear(shown, i18n.locale),
@@ -388,6 +409,11 @@ export function DateWidget({
             </Suspense>
           </PopoverContent>
         </Popover>
+      )}
+      {draftRejected && (
+        <span id={hintId} role="alert" className="w-full px-2 pt-0.5 text-xs text-destructive">
+          {t`Write a date like ${{ example: formatDateForInput(parseDate(localIsoDate())) }}.`}
+        </span>
       )}
     </div>
   );
@@ -451,20 +477,23 @@ function formatDateForInput(date: Date | undefined): string {
   return date ? format(date, INPUT_DATE_FORMAT) : '';
 }
 
-const INPUT_PARSE_FORMATS = [
-  'MMM d, yyyy',
-  'MMMM d, yyyy',
-  'yyyy-MM-dd',
-  'M/d/yyyy',
-  'MM/dd/yyyy',
+const INPUT_DATE_FORMS = [
+  [/^\d{4}-\d{1,2}-\d{1,2}$/, 'yyyy-MM-dd'],
+  [/^\d{1,2}\/\d{1,2}\/(\d{2}|\d{4})$/, 'M/d/'],
+  [/^\d{1,2}-\d{1,2}-(\d{2}|\d{4})$/, 'M-d-'],
+  [/^[a-z]{3,} \d{1,2},? (\d{2}|\d{4})$/i, 'MMMM d '],
+  [/^\d{1,2} [a-z]{3,},? (\d{2}|\d{4})$/i, 'd MMMM '],
 ] as const;
 
 export function parseFromInput(input: string): Date | undefined {
   const trimmed = input.trim();
   if (!trimmed) return undefined;
   const reference = new Date();
-  for (const fmt of INPUT_PARSE_FORMATS) {
-    const d = parse(trimmed, fmt, reference);
+  for (const [shape, form] of INPUT_DATE_FORMS) {
+    const match = shape.exec(trimmed);
+    if (!match) continue;
+    const year = 'y'.repeat(match[1]?.length ?? 0);
+    const d = parse(trimmed.replace(',', ''), form + year, reference);
     if (!Number.isNaN(d.getTime())) return d;
   }
   return undefined;
