@@ -23,3 +23,19 @@ export function readTsvRows(text: string): string[][] {
   }
   return rows;
 }
+
+const LIST_SIGN = /^(?:[-*+•◦▪‣–·●○■§o]|\(?(?:\d+|[a-z]|[ivxlcdm]+)[.)])(?:\s|$)/i;
+const CODE_INDENT = /^ {4}/;
+
+export function readTabbedTable(text: string): string[][] | null {
+  const rows = readTsvRows(text.replace(/\n+$/, ''));
+  const [{ length: columns }] = rows;
+  if (rows.length < 2 || columns < 2) return null;
+  const isTable =
+    rows.every((row) => row.length === columns) &&
+    rows.some(([first]) => {
+      const value = first.trim();
+      return value !== '' && !CODE_INDENT.test(first) && !LIST_SIGN.test(value);
+    });
+  return isTable ? rows : null;
+}

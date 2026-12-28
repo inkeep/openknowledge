@@ -2107,3 +2107,97 @@ describe('plain text with a blank line in it', () => {
     expect(readAsMarkdown(saved)).toHaveLength(1);
   });
 });
+
+describe('rows with tabs between their values', () => {
+  const grid = 'Route\tMinutes\tCost\nLine 1\t43\t$7\nLine 2\t44\t$8\n';
+  const asTable =
+    '| Route | Minutes | Cost |\n| - | - | - |\n| Line 1 | 43 | $7 |\n| Line 2 | 44 | $8 |\n';
+
+  test('become a table', () => {
+    const editor = editorWith('');
+    expect(paste(editor, { 'text/plain': grid })).toBe(true);
+    expect(savedMarkdown(editor)).toBe(asTable);
+    expect(
+      editor.state.doc.firstChild?.children.map((row) => row.children.map(({ type }) => type.name)),
+    ).toEqual([
+      ['tableHeader', 'tableHeader', 'tableHeader'],
+      ['tableCell', 'tableCell', 'tableCell'],
+      ['tableCell', 'tableCell', 'tableCell'],
+    ]);
+  });
+
+  test('become a table when only some rows have a value in the first column', () => {
+    const editor = editorWith('');
+    expect(paste(editor, { 'text/plain': '\tCount\nNorth\t3' })).toBe(true);
+    expect(savedMarkdown(editor)).toBe('|  | Count |\n| - | - |\n| North | 3 |\n');
+  });
+
+  test('become a table when the first column is padded to one width', () => {
+    const editor = editorWith('');
+    expect(paste(editor, { 'text/plain': '  12K\t./notes\n  40K\t./maps\n   0B\t./new' })).toBe(
+      true,
+    );
+    expect(editor.state.doc.firstChild?.type.name).toBe('table');
+  });
+
+  test('are read as Markdown when they are a Markdown table', () => {
+    const table = '| Name\t| Status |\n| ---\t| --- |\n| Soil\t| **Dry** |';
+    const page = editorWith('');
+    expect(paste(page, { 'text/plain': `${table}\n\n` })).toBe(true);
+    expect(blocksOf(page)).toEqual(readAsMarkdown(`${table}\n\n`));
+
+    const cells = editorWith(
+      '| Crop | Month |\n| --- | --- |\n| peas | May |\n| corn | June |\n| kale | July |\n',
+    );
+    selectText(cells, 'peas');
+    expect(paste(cells, { 'text/plain': table })).toBe(true);
+    expect(savedMarkdown(cells)).toBe(
+      '| Crop | Month |\n| --- | --- |\n| Name | Status |\n| Soil | **Dry** |\n| kale | July |\n',
+    );
+  });
+
+  test('become a table below the sentence they are pasted behind', () => {
+    const editor = editorWith('How to get there:');
+    expect(paste(editor, { 'text/plain': grid })).toBe(true);
+    expect(savedMarkdown(editor)).toBe(`How to get there:\n\n${asTable}`);
+  });
+
+  test('go into the cells from the cursor on', () => {
+    const editor = editorWith('| Crop | Month |\n| --- | --- |\n| peas | May |\n| corn | June |\n');
+    selectText(editor, 'peas');
+    editor.commands.setTextSelection(editor.state.selection.to);
+    expect(paste(editor, { 'text/plain': 'kale\tJuly\nleek\tAugust' })).toBe(true);
+    expect(savedMarkdown(editor)).toBe(
+      '| Crop | Month |\n| --- | --- |\n| kale | July |\n| leek | August |\n',
+    );
+  });
+
+  test('keep every sign of a value', () => {
+    const editor = editorWith('');
+    paste(editor, { 'text/plain': 'Size\tNote\n5*3*2\t"two\nlines"\na|b\t<none>' });
+    expect(
+      editor.state.doc.firstChild?.children.map((row) =>
+        row.children.map((cell) => cell.textBetween(0, cell.content.size, ' / ', ' / ')),
+      ),
+    ).toEqual([
+      ['Size', 'Note'],
+      ['5*3*2', 'two / lines'],
+      ['a|b', '<none>'],
+    ]);
+  });
+
+  test.each([
+    ['indented code', '\tif ready:\n\treturn'],
+    ['code indented with spaces', '    x = a\t+ b\n    y = c\t+ d'],
+    ['points typed with tabs', '1.\tDig\n2.\tSow'],
+    ['points with a sign of another program', '•\tDig\n•\tSow'],
+    ['points on several levels', '•\tDig\no\tDeep\n§\tTwice\n·\tSow\n●\tWater'],
+    ['points with Roman numerals', 'i.\tDig\nii.\tSow\niii.\tWater'],
+    ['rows that differ in length', 'Name\tStatus\nSoil'],
+    ['a single row', 'Name\tStatus'],
+  ])('stay text when they are %s', (_what, text) => {
+    const editor = editorWith('');
+    expect(paste(editor, { 'text/plain': text })).toBe(true);
+    expect(blocksOf(editor)).toEqual(asTyped(text));
+  });
+});

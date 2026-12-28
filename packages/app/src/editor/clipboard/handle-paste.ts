@@ -11,6 +11,7 @@ import type { JSONContent, TiptapEditorHTMLElement } from '@tiptap/core';
 import {
   DOMSerializer,
   Fragment,
+  type NodeType,
   type Node as ProseMirrorNode,
   type ResolvedPos,
   type Schema,
@@ -77,7 +78,7 @@ import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
 import { isRequestedPlainPaste } from './plain-paste-request.ts';
 import { codeOfOneBlock } from './serialize.ts';
 import { isShiftHeld } from './shift-tracker.ts';
-import { readTsvRows } from './tsv-fields.ts';
+import { readTabbedTable, readTsvRows } from './tsv-fields.ts';
 
 interface PasteDispatcherDeps {
   mdManager: MarkdownManager;
@@ -328,6 +329,12 @@ function handleDropOrPaste(
 
   if (plain) {
     const isForCells = view.state.selection instanceof CellSelection;
+    const rows = isForCells ? null : readTabbedTable(plain);
+    if (rows && !isMarkdownTable(plain.trimEnd(), deps) && insertTable(view, rows, plain)) {
+      logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'plaintext' });
+      logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'plaintext' });
+      return true;
+    }
     const readsAsMarkdown = plainIsMarkdown && (!isForCells || isMarkdownTable(plain, deps));
     if (readsAsMarkdown && tryBranchMarkdown(view, markdown, deps, 'E', 'markdown-text', plain)) {
       logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
@@ -607,16 +614,30 @@ function isMarkdownTable(text: string, { mdManager }: PasteDispatcherDeps): bool
   return blocks.length === 1 && blocks[0].type === 'table';
 }
 
+function cellOf(value: string, type: NodeType): ProseMirrorNode {
+  const { schema } = type;
+  const { paragraph, hardBreak } = schema.nodes;
+  const lines = value
+    .split('\n')
+    .flatMap((line) => [hardBreak.create(), ...(line ? [schema.text(line)] : [])]);
+  return type.create(null, paragraph.create(null, lines.slice(1)));
+}
+
+function insertTable(view: EditorView, values: readonly string[][], copied: string): boolean {
+  const { doc, table, tableRow, tableHeader, tableCell } = view.state.schema.nodes;
+  const rows = values.map((row, y) =>
+    tableRow.create(
+      null,
+      row.map((value) => cellOf(value, y === 0 ? tableHeader : tableCell)),
+    ),
+  );
+  const page: JSONContent = doc.create(null, table.create(null, rows)).toJSON();
+  return applyJsonSlice(view, page, 'plaintext', 'E', copied, { copiedRows: rows.length });
+}
+
 function fillCells(view: EditorView, values: readonly string[][], uiEvent?: 'paste'): void {
-  const { schema } = view.state;
-  const { tableCell, paragraph, hardBreak } = schema.nodes;
-  const cellOf = (value: string) => {
-    const lines = value
-      .split('\n')
-      .flatMap((line) => [hardBreak.create(), ...(line ? [schema.text(line)] : [])]);
-    return tableCell.create(null, paragraph.create(null, lines.slice(1)));
-  };
-  const rows = values.map((row) => Fragment.from(row.map(cellOf)));
+  const { tableCell } = view.state.schema.nodes;
+  const rows = values.map((row) => Fragment.from(row.map((value) => cellOf(value, tableCell))));
   const tr = buildCellsTr(view.state, rows).setMeta('paste', true).setMeta('uiEvent', uiEvent);
   view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
 }
@@ -818,7 +839,7 @@ function tryBranchHtml(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
-  return applyJsonSlice(view, json, source, 'D', copied, { bytes: html.length, copiedRows });
+  return applyJsonSlice(view, json, source, 'D', copied, { htmlBytes: html.length, copiedRows });
 }
 
 function isParagraphOrHeading(node: ProseMirrorNode): boolean {
@@ -1371,7 +1392,7 @@ function applyJsonSlice(
   source: ClipboardSource,
   branchLabel: ClipboardBranch,
   copied: string,
-  html?: { bytes: number; copiedRows: number },
+  size?: { htmlBytes?: number; copiedRows: number },
   rebase?: Rebase,
 ): boolean {
   try {
@@ -1383,7 +1404,7 @@ function applyJsonSlice(
           view.state,
           withSpacesAround(view.state, inlineParagraph, copied),
         )
-      : (pasteTableValues(view.state, node, html?.copiedRows) ??
+      : (pasteTableValues(view.state, node, size?.copiedRows) ??
         buildSiblingSpliceTr(view.state, node) ??
         replaceSelectionWithBlocks(view.state, node));
     tr.setMeta('paste', true);
@@ -1397,7 +1418,7 @@ function applyJsonSlice(
       branch: branchLabel,
       reason: (err as Error)?.message ?? 'unknown',
       errorClass: classifyError(err),
-      ...(html ? { htmlBytes: html.bytes } : {}),
+      htmlBytes: size?.htmlBytes,
     });
     notifyPasteDegraded('wysiwyg');
     return false;
