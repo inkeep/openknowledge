@@ -1294,8 +1294,8 @@ describe('createAssetWriter', () => {
       writer().write(BRAIN, dropRequest(droppedFile('banner.jpg', JPEG), 'banner.jpg')),
     ).resolves.toEqual({ ok: true, path: 'notes/banner.jpg', deduped: false });
     expect(readFileSync(join(folder, 'notes', 'banner.jpg'))).toEqual(JPEG);
-    expect(statSync(join(folder, 'notes', 'banner.jpg')).ino).not.toBe(
-      statSync(join(folder, 'notes', 'photo.jpg')).ino,
+    expect(statSync(join(folder, 'notes', 'banner.jpg'), { bigint: true }).ino).not.toBe(
+      statSync(join(folder, 'notes', 'photo.jpg'), { bigint: true }).ino,
     );
   });
 

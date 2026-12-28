@@ -123,10 +123,14 @@ function browserPlugins() {
   ];
 }
 
+// UPSTREAM(playwright@1.66.1): by default its Chromium 161 checks the graphics card 120 seconds after the start and draws nothing meanwhile, over a second on a CI machine, so whatever waits one second for a frame then fails. Remove when Chromium keeps drawing during that check.
+const CHECK_GRAPHICS_CARD_AT_LAUNCH_ARG = '--collect-dawn-info-eagerly';
+
 const CHROMIUM_LAUNCH_ARGS_WITH_WEBGL = [
   ...LOOPBACK_ONLY_LAUNCH_ARGS,
   KEEP_MODULES_IN_MEMORY_LAUNCH_ARG,
   NO_COMPILED_CODE_CACHE_LAUNCH_ARG,
+  CHECK_GRAPHICS_CARD_AT_LAUNCH_ARG,
 ];
 export const CHROMIUM_LAUNCH_ARGS = [...CHROMIUM_LAUNCH_ARGS_WITH_WEBGL, '--disable-3d-apis'];
 

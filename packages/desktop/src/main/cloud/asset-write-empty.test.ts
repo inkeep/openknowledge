@@ -83,8 +83,8 @@ test('two dropped empty .bin files land beside the page as two zero-byte files a
   });
 
   expect(statSync(join(folder, 'notes', 'empty.bin')).size).toBe(0);
-  expect(statSync(join(folder, 'notes', 'other.bin')).ino).not.toBe(
-    statSync(join(folder, 'notes', 'empty.bin')).ino,
+  expect(statSync(join(folder, 'notes', 'other.bin'), { bigint: true }).ino).not.toBe(
+    statSync(join(folder, 'notes', 'empty.bin'), { bigint: true }).ino,
   );
   expect(handoffs.map(({ relPath, sha256, size }) => ({ relPath, sha256, size }))).toEqual([
     { relPath: 'notes/empty.bin', sha256: EMPTY_SHA256, size: 0 },
