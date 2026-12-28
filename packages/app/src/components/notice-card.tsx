@@ -118,7 +118,7 @@ function MascotIcon({ busy, children }: { busy?: boolean; children: ReactNode })
       data-slot="notice-icon"
       data-kind="mascot"
       {...(busy && { role: 'status', 'aria-label': _(msg`Loading`) })}
-      className="col-start-1 row-start-1 me-1 h-lh w-7"
+      className="col-start-1 row-start-1 -ms-1 me-2.5 h-lh w-7"
     >
       {children}
     </span>

@@ -618,25 +618,28 @@ test.each<{ outcome: OkUpdateCheckOutcome; says: string; offers: string[] }>([
   expect(controls(await onlyToast(says)).sort()).toEqual(offers.sort());
 });
 
-test('a one-line answer sits in the middle of its toast, level with the blob and the close button', async () => {
+test('a one-line answer sits in the middle of its toast, with the blob evenly spaced and level with the close button', async () => {
+  await document.fonts.ready;
   const bridge = startApp({ checkNow: () => {} });
   await ask();
   settle(bridge, { kind: 'none-newer' });
   const card = await onlyToast('No newer version was found.');
-  await document.fonts.ready;
-  const middle = (element: Element | null) => {
-    if (element === null) throw new Error('The toast is missing a part');
-    const { top, height } = element.getBoundingClientRect();
-    return top + height / 2;
-  };
-  const cardMiddle = middle(card);
-  const text = within(card).getByRole('heading', { name: 'No newer version was found.' });
-  expect(middle(text)).toBeCloseTo(cardMiddle, 0);
-  expect(middle(card.querySelector('[data-slot="update-blob"]'))).toBeCloseTo(cardMiddle, 0);
-  expect(middle(within(card).getByRole('button', { name: 'Close toast' }))).toBeCloseTo(
-    cardMiddle,
-    0,
-  );
+  const cardBox = card.getBoundingClientRect();
+  const text = within(card)
+    .getByRole('heading', { name: 'No newer version was found.' })
+    .getBoundingClientRect();
+  const close = within(card).getByRole('button', { name: 'Close toast' }).getBoundingClientRect();
+  const drawing = card.querySelector('[data-slot="update-blob"]');
+  const blob = drawing?.getBoundingClientRect();
+  const body = drawing?.querySelector('[data-part="fill"]')?.getBoundingClientRect();
+  if (blob === undefined || body === undefined) throw new Error('The toast shows no blob');
+  const middle = ({ top, height }: DOMRect) => top + height / 2;
+  expect(cardBox.height).toBeGreaterThan(0);
+  expect(middle(text)).toBeCloseTo(middle(cardBox), 0);
+  expect(middle(blob)).toBeCloseTo(middle(cardBox), 0);
+  expect(middle(close)).toBeCloseTo(middle(cardBox), 0);
+  const spaceMiddle = (cardBox.left + card.clientLeft + text.left) / 2;
+  expect(body.left + body.width / 2).toBeCloseTo(spaceMiddle, 0);
 });
 
 test('a download that fails after its toast was closed still says so, and Check again asks again', async () => {
