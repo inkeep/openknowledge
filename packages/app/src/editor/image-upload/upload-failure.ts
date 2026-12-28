@@ -224,16 +224,20 @@ export function uploadProblemCopy(
     return uploadPermissionCopy(fileName);
   if (problem.type === 'urn:openknowledge:error:storage-limit-reached')
     return outOfStorageCopy('assetStorage');
-  if (problem.type === 'urn:openknowledge:error:sync-not-active') return pausedUploadCopy(fileName);
+  if (
+    problem.type === 'urn:openknowledge:error:sync-not-active' ||
+    problem.type === 'urn:openknowledge:error:brain-busy'
+  )
+    return refusedUploadCopy(fileName, uploadProblemMessage(problem));
   const refusal = uploadRefusalOfProblem(fileName, problem, advertisedMaxSize);
   return refusal === undefined
     ? messageCopy(uploadProblemMessage(problem))
     : uploadRefusalCopy(refusal, destination);
 }
 
-function pausedUploadCopy(storedName: string): UploadFailureCopy {
+function refusedUploadCopy(storedName: string, description: string): UploadFailureCopy {
   const fileName = escapeNameForDisplay(storedName);
-  return { title: t`Couldn't upload ${fileName}.`, description: folderSyncPausedReason() };
+  return { title: t`Couldn't upload ${fileName}.`, description };
 }
 
 function assetNameRefusedMessage(reason: unknown): string {

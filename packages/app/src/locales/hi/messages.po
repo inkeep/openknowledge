@@ -17172,6 +17172,9 @@ msgstr "यह बदलाव अभी पढ़ा नहीं जा सक
 msgid "This change isn't in the review anymore."
 msgstr "यह बदलाव अब समीक्षा में नहीं है।"
 
+msgid "This change wasn't made."
+msgstr "यह बदलाव नहीं किया गया।"
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "इससे इस डिवाइस पर फ़ाइल बदलती है, क्लाउड में नहीं।"
 

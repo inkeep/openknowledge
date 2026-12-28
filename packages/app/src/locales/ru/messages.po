@@ -17174,6 +17174,9 @@ msgstr "Это изменение пока не удаётся прочитат�
 msgid "This change isn't in the review anymore."
 msgstr "Этого изменения больше нет в проверке."
 
+msgid "This change wasn't made."
+msgstr "Это изменение не внесено."
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "Это изменит файл на этом устройстве, но не в облаке."
 

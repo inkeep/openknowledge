@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -15,9 +16,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brainLockDir, brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { getMachineId } from '@inkeep/openknowledge-server';
+import { uploadOverV1 } from '@inkeep/openknowledge-server/testing';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest';
 import {
   legacyServerLock,
   lockWrittenBeforeProcessStarted,
@@ -348,6 +350,29 @@ describe(`CLI Linux e2e (${SUT_MODE} SUT)`, () => {
     const reachable = await waitFor(() => tcpReachable(port as number), { timeoutMs: 15_000 });
     expect(reachable, 'server port never accepted a TCP connection').toBe(true);
   }, 70_000);
+
+  test.runIf(SUT_MODE === 'packed')(
+    'the running server returns a link for its first picture after the installed files go away',
+    async () => {
+      const url = `http://127.0.0.1:${START_PORT}`;
+      const listing = await fetch(`${url}/v1/brains/local/files`, {
+        headers: { 'openknowledge-connection-type': 'cli' },
+      });
+      expect(listing.status).toBe(200);
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      );
+      const dist = dirname(H.cliPath);
+      const removed = `${dist}.old`;
+      onTestFinished(() => renameSync(removed, dist));
+      renameSync(dist, removed);
+      expect(await uploadOverV1(url, png, { name: 'pasted.png' })).toMatchObject({
+        kind: 'completed',
+        path: expect.stringMatching(/pasted\.png$/),
+      });
+    },
+  );
 
   test('4. openknowledge mcp answers a stdio round-trip: tools/list + exec write + read-back', async () => {
     const client = await connectMcp('ok-e2e');

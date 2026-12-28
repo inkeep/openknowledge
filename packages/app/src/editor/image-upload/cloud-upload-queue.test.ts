@@ -9,6 +9,7 @@ import {
 } from '@inkeep/openknowledge-core/uploads';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { brainScopeFromPath, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
 import { clientOutdatedGuidance } from '@/lib/public-api-guidance';
@@ -727,6 +728,31 @@ describe('createCloudUploadQueue', () => {
       },
     });
     expect(cloud.log).toEqual([`POST ${TEST_UPLOADS}`]);
+  });
+
+  test.each([
+    [
+      'still opens',
+      { phase: 'checking', done: 1, total: 10 },
+      'You can edit once this brain has opened.',
+    ],
+    ['is busy', BRAIN_OPEN, 'Too many requests are running right now. Try again in a moment.'],
+  ] as const)('an upload refused while the brain %s names the file', async (_when, state, why) => {
+    setBrainOpenState(state);
+    onTestFinished(() => setBrainOpenState(BRAIN_OPEN));
+    const cloud = fakeCloud({
+      create: () => uploadRefusal('urn:openknowledge:error:brain-busy', { retryAfterSeconds: 2 }),
+    });
+    const result = await queueOver(cloud).enqueue(fileOf('lake.jpg', 4), {
+      parentPath: 'docs/a.md',
+    }).settled;
+    expect(result).toMatchObject({
+      kind: 'failed',
+      copy: {
+        title: "Couldn't upload lake.jpg.",
+        description: why,
+      },
+    });
   });
 
   test('a server refusal for size that names no cap quotes the cap the server advertised', async () => {

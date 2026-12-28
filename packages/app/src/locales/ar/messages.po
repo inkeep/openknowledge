@@ -17172,6 +17172,9 @@ msgstr "تعذرت قراءة هذا التغيير حتى الآن. حاول م
 msgid "This change isn't in the review anymore."
 msgstr "لم يعد هذا التغيير موجودًا في المراجعة."
 
+msgid "This change wasn't made."
+msgstr "لم يُجرَ هذا التغيير."
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "يؤدي هذا إلى تغيير الملف على هذا الجهاز، وليس في السحابة."
 

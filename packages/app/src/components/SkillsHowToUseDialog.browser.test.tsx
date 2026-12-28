@@ -169,12 +169,27 @@ describe('How to use in the Skills Studio dock', () => {
     ).toBeVisible();
   });
 
+  test('the local web editor links to setup for agents on this computer', async () => {
+    setBrainRuntime(true);
+
+    const page = await openHowToUseAs('editor');
+
+    expect(within(page).getByRole('link', { name: 'Setup guide for MCP' })).toHaveAttribute(
+      'href',
+      'https://openknowledge.com/docs/integrations/claude-code#brains-on-this-computer',
+    );
+  });
+
   test('a brain on this device has no address to paste and sends people to Agent connections', async () => {
     onDesktop();
 
     const page = await openHowToUseAs('editor');
 
     expect(within(page).getByRole('heading', { name: 'Connect your agent' })).toBeVisible();
+    expect(within(page).getByRole('link', { name: 'Setup guide for MCP' })).toHaveAttribute(
+      'href',
+      'https://openknowledge.com/docs/integrations/claude-code#brains-on-this-computer',
+    );
     expect(within(page).queryByRole('button', { name: 'Copy MCP address' })).toBeNull();
     expect(
       within(page).getByText('OpenKnowledge sets up your AI tools to reach brains on this device.'),

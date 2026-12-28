@@ -22,7 +22,7 @@ import { TextLink, TextLinkButton } from '@/components/ui/text-link';
 import { isCloudHost, isDesktopPage } from '@/lib/brain-capabilities';
 import { getBrainScope } from '@/lib/brain-scope';
 import { okCliCommandName } from '@/lib/channel-cli-copy';
-import { CONNECT_MCP_DOCS_URL } from '@/lib/connect-mcp-docs';
+import { CONNECT_MCP_DOCS_URL, LOCAL_MCP_DOCS_URL } from '@/lib/connect-mcp-docs';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { machineSkillsHidden } from '@/lib/device-skills';
 import { DOCS_URL } from '@/lib/social-links';
@@ -99,7 +99,11 @@ export function SkillsHowToUseDialog({
     openAgentSettings?.();
   };
   const mcpDocsLink = (
-    <TextLink href={CONNECT_MCP_DOCS_URL} external aria-label={t`Setup guide for MCP`}>
+    <TextLink
+      href={cloudBrainPath === null ? LOCAL_MCP_DOCS_URL : CONNECT_MCP_DOCS_URL}
+      external
+      aria-label={t`Setup guide for MCP`}
+    >
       <Trans>Setup guide</Trans>
     </TextLink>
   );

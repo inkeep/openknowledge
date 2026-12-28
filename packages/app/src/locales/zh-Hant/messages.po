@@ -17172,6 +17172,9 @@ msgstr "暫時無法讀取此變更。請稍後再試。"
 msgid "This change isn't in the review anymore."
 msgstr "這項變更已不在審閱中。"
 
+msgid "This change wasn't made."
+msgstr "此變更未生效。"
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "這會變更這部裝置上的檔案，而不是雲端的檔案。"
 

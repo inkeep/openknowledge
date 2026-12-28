@@ -611,7 +611,7 @@ describe('moving several files refused as busy', () => {
       expect(shownNotices()).toEqual([
         {
           type: 'error',
-          title: 'You can edit once this brain has opened.',
+          title: "This change wasn't made. You can edit once this brain has opened.",
           description: 'Nothing was moved.',
         },
       ]),

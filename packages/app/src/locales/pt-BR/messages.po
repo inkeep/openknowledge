@@ -17172,6 +17172,9 @@ msgstr "Ainda não foi possível ler esta alteração. Tente novamente em instan
 msgid "This change isn't in the review anymore."
 msgstr "Esta alteração não está mais na revisão."
 
+msgid "This change wasn't made."
+msgstr "Esta alteração não foi feita."
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "Isso altera o arquivo neste dispositivo, não na nuvem."
 

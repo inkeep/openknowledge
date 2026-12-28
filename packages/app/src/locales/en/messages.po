@@ -17172,6 +17172,9 @@ msgstr "This change couldn't be read yet. Try again in a moment."
 msgid "This change isn't in the review anymore."
 msgstr "This change isn't in the review anymore."
 
+msgid "This change wasn't made."
+msgstr "This change wasn't made."
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "This changes the file on this device, not in the cloud."
 

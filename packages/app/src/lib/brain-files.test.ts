@@ -619,7 +619,7 @@ describe('what a refusal says', () => {
     [
       'still opening',
       { phase: 'checking', done: 1, total: 10 },
-      'You can edit once this brain has opened.',
+      "This change wasn't made. You can edit once this brain has opened.",
     ],
     ['open', { phase: 'open' }, 'The project is still opening.'],
   ] as const)(
@@ -639,6 +639,20 @@ describe('what a refusal says', () => {
       ).toMatchObject({ message, refusal: { type: 'brain-busy' } });
     },
   );
+
+  it('does not say that a move changed nothing when it stopped after some pages', async () => {
+    setBrainOpenState({ phase: 'checking', done: 1, total: 10 });
+    onTestFinished(() => setBrainOpenState(BRAIN_OPEN));
+    serve(() =>
+      publicApiError(429, 'BRAIN_BUSY', 'The brain is still opening.', {
+        assetPath: 'img/b.png',
+        strandedDocs: ['notes/a'],
+      }),
+    );
+    expect(await move(BY_ID.asset, 'img/b.png')).toMatchObject({
+      message: 'You can edit once this brain has opened.',
+    });
+  });
 });
 
 const FILE_CHANGES = [

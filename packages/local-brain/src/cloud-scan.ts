@@ -9,9 +9,9 @@ import {
 } from '@inkeep/openknowledge-core';
 import {
   ASSET_CLASS_PROBE_BYTES,
-  cloudAssetClassFor,
   SKILL_FILE_ASSET_EXT,
 } from '@inkeep/openknowledge-core/asset-type';
+import { cloudAssetClassFor } from '@inkeep/openknowledge-core/asset-type-eager';
 import { foldCase } from '@inkeep/openknowledge-core/case-fold';
 import type {
   CloudConvertBlocker,

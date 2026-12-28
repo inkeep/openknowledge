@@ -2,6 +2,7 @@ import {
   publicApiCallNotSent,
   publicApiRefusalRetryAfterMs,
 } from '@inkeep/openknowledge-core/public-api';
+import { t } from '@lingui/core/macro';
 import { type Refusal, refusalOf, refusalText } from '@/lib/brain-call-failure';
 import {
   type DeletedItem,
@@ -19,9 +20,10 @@ import {
   KEYED_FILE_CHANGE_TIMING,
   type KeyedFileChangeTiming,
 } from '@/lib/keyed-file-change-timing';
-import { appliedBeforeFailing } from '@/lib/parse-api-error';
+import { appliedBeforeFailing, parseStrandedDocs } from '@/lib/parse-api-error';
 import { endedScopeInFlight } from '@/lib/public-api-client';
 import {
+  refusedWhileOpening,
   thrownAsLostConnection,
   thrownWriteMayHaveApplied,
   writeOutcomeUnknown,
@@ -79,6 +81,13 @@ function canResend(answer: Attempt<unknown>): boolean {
   }
 }
 
+function refusedChangeText(refusal: Refusal, error: unknown): string {
+  const reason = refusalText(refusal);
+  return refusedWhileOpening(error) && parseStrandedDocs(refusal.data) === null
+    ? `${t`This change wasn't made.`} ${reason}`
+    : reason;
+}
+
 function settle<Answer>(
   answer: Attempt<Answer>,
   unconfirmed: Resending['unconfirmed'],
@@ -101,7 +110,7 @@ function settle<Answer>(
       const retryAfterMs = publicApiRefusalRetryAfterMs(error, Date.now());
       return {
         ok: false,
-        message: mayBeDone ? unconfirmedFileChangeGuidance() : refusalText(refusal),
+        message: mayBeDone ? unconfirmedFileChangeGuidance() : refusedChangeText(refusal, error),
         unconfirmed: mayBeDone,
         refusal,
         ...(retryAfterMs === undefined ? {} : { retryAfterMs }),

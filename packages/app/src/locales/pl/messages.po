@@ -17172,6 +17172,9 @@ msgstr "Nie udało się jeszcze odczytać tej zmiany. Spróbuj ponownie za chwil
 msgid "This change isn't in the review anymore."
 msgstr "Tej zmiany nie ma już w przeglądzie."
 
+msgid "This change wasn't made."
+msgstr "Ta zmiana nie została wprowadzona."
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "To zmienia plik na tym urządzeniu, a nie w chmurze."
 

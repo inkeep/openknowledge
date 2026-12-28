@@ -17172,6 +17172,9 @@ msgstr "Cette modification n’a pas encore pu être lue. Réessayez dans un ins
 msgid "This change isn't in the review anymore."
 msgstr "Cette modification ne figure plus dans l’examen."
 
+msgid "This change wasn't made."
+msgstr "Cette modification n'a pas été appliquée."
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "Cela modifie le fichier sur cet appareil, pas dans le cloud."
 

@@ -17172,6 +17172,9 @@ msgstr "Perubahan ini belum dapat dibaca. Coba lagi sebentar lagi."
 msgid "This change isn't in the review anymore."
 msgstr "Perubahan ini tidak lagi ada dalam tinjauan."
 
+msgid "This change wasn't made."
+msgstr "Perubahan ini tidak dilakukan."
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "Ini mengubah file di perangkat ini, bukan di cloud."
 

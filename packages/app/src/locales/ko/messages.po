@@ -17172,6 +17172,9 @@ msgstr "아직 이 변경 사항을 읽을 수 없습니다. 잠시 후 다시 �
 msgid "This change isn't in the review anymore."
 msgstr "이 변경 사항은 더 이상 검토에 포함되어 있지 않습니다."
 
+msgid "This change wasn't made."
+msgstr "이 변경은 적용되지 않았습니다."
+
 msgid "This changes the file on this device, not in the cloud."
 msgstr "이 변경은 클라우드가 아니라 이 기기의 파일을 바꿉니다."
 

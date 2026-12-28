@@ -14,6 +14,8 @@ Start Claude Code once so it creates `~/.claude`, then connect it under **Settin
 claude mcp add --scope user openknowledge -- openknowledge mcp
 ```
 
+With OpenKnowledge Beta or OpenKnowledge-OSS, write your edition's [command](/docs/ai-tools/cli#install), such as `openknowledge-beta`, wherever these steps say `openknowledge`.
+
 It reaches brains on this computer, and cloud brains once the desktop app is signed in or you run `openknowledge login`. It doesn't include the [workspace tools](../reference/mcp.mdx#cloud-api-tools-beta) for sharing and publishing. `/mcp` in a session then lists `openknowledge`.
 
 If Claude Code runs in WSL and the desktop app on Windows, put `powershell.exe -NoProfile -Command openknowledge.cmd mcp` after the `--`. The app doesn't manage this entry. If you uninstall it, run `claude mcp remove --scope user openknowledge` in WSL.

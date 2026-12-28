@@ -1,6 +1,7 @@
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { getPageListCache, subscribePageListCache } from '@/editor/page-list-cache';
+import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { emitCreateUntitledFile } from '@/lib/create-file-events';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import {
@@ -37,6 +38,7 @@ import {
   treeRoot,
 } from './file-tree-changes.test-helper';
 import { eventually } from './file-tree-window.test-helper';
+import { shownNoticeCards } from './ui/base-toast.test-helper';
 
 const CHECK_FILES = 'Could not confirm the change. Check Files before trying again.';
 const NAME_TAKEN = 'File already exists.';
@@ -65,6 +67,23 @@ function renameFromElsewhere(path: string, name: string): void {
 beforeEach(() => {
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   return () => online.mockRestore();
+});
+
+test('a folder refused while the brain opens says that it was not made', async () => {
+  await openFilesWindow({
+    changes: {
+      'create folder': () => publicApiError(429, 'BRAIN_BUSY', 'The brain is still opening.'),
+    },
+  });
+  onTestFinished(() => setBrainOpenState(BRAIN_OPEN));
+  setBrainOpenState({ phase: 'checking', done: 1, total: 10 });
+  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  await nameField('New Folder').fill('Plans');
+  await userEvent.keyboard('{Enter}');
+
+  await expect
+    .poll(() => shownNoticeCards().map((card) => card.innerText))
+    .toContain("This change wasn't made. You can edit once this brain has opened.");
 });
 
 test('Duplicate shows a placeholder beside the source before the server answers, then opens the copy the server named', async () => {
