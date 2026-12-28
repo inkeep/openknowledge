@@ -428,11 +428,26 @@ function computeLfBodySplice(
         start: newChildren.length > 0 ? blockStartOffset(newChildren[0]) : 0,
         end: newBody.length,
       },
+      oldBody,
       newBody,
     );
   } catch (err) {
     onFallback?.('missing-position', err);
     return null;
+  }
+
+  if (walked.narrowed && walked.printedSlice !== undefined) {
+    const { splice, printedSlice } = walked;
+    let readsAsPage = false;
+    try {
+      readsAsPage = readsAs(mdManager, spliced(oldBody, splice), newChildren, memo, tally);
+    } catch (err) {
+      onFallback?.('parse-error', err);
+    }
+    walked = {
+      narrowed: true,
+      splice: readsAsPage ? splice : { ...splice, newSlice: printedSlice },
+    };
   }
 
   if (options.editorHolds && !walked.narrowed) {
@@ -461,6 +476,24 @@ function computeLfBodySplice(
     }
   }
   return walked.splice;
+}
+
+function spliced(body: string, { spliceStart, spliceEnd, newSlice }: MapDrivenSplice): string {
+  return body.slice(0, spliceStart) + newSlice + body.slice(spliceEnd);
+}
+
+function readsAs(
+  mdManager: MarkdownManager,
+  body: string,
+  expected: readonly RootContent[],
+  memo: EditorMdastMemo | undefined,
+  tally: ReparseTally | undefined,
+): boolean {
+  const children = editorMdastChildren(mdManager, body, memo, undefined, tally);
+  return (
+    children.length === expected.length &&
+    children.every((block, index) => structurallyEqual(block, expected[index]))
+  );
 }
 
 function plainTextOf(node: Nodes): string {
@@ -545,7 +578,7 @@ interface ByteRegion {
 }
 
 type ChildrenSplice =
-  | { readonly narrowed: true; readonly splice: MapDrivenSplice }
+  | { readonly narrowed: true; readonly splice: MapDrivenSplice; readonly printedSlice?: string }
   | {
       readonly narrowed: false;
       readonly splice: MapDrivenSplice;
@@ -561,7 +594,9 @@ function computeChildrenSplice(
   newChildren: readonly RootContent[],
   oldRegion: ByteRegion,
   newRegion: ByteRegion,
+  oldBody: string,
   newBody: string,
+  isAtLeftEdge?: boolean,
 ): ChildrenSplice {
   let prefixLen = 0;
   while (
@@ -590,8 +625,14 @@ function computeChildrenSplice(
   ) {
     const oldChanged = oldChildren[prefixLen];
     const newChanged = newChildren[prefixLen];
-    const narrowed = tryNarrowIntoContainer(oldChanged, newChanged, newBody);
-    if (narrowed) return { narrowed: true, splice: narrowed.splice };
+    const narrowed = tryNarrowIntoContainer(
+      oldChanged,
+      newChanged,
+      oldBody,
+      newBody,
+      isAtLeftEdge ?? standsAtLeftEdge(oldChanged, oldBody),
+    );
+    if (narrowed) return narrowed;
   }
 
   const spliceStart = prefixLen > 0 ? blockEndOffset(oldChildren[prefixLen - 1]) : oldRegion.start;
@@ -616,11 +657,18 @@ function computeChildrenSplice(
   };
 }
 
+function standsAtLeftEdge(block: RootContent, body: string): boolean {
+  const start = blockStartOffset(block);
+  return !/[ \t]/.test(body.slice(lineStartBefore(body, start), start));
+}
+
 function tryNarrowIntoContainer(
   oldNode: RootContent,
   newNode: RootContent,
+  oldBody: string,
   newBody: string,
-): ChildrenSplice | null {
+  isAtLeftEdge: boolean,
+): Extract<ChildrenSplice, { narrowed: true }> | null {
   if (oldNode.type !== newNode.type || !NARROWABLE_CONTAINER_TYPES.has(oldNode.type)) return null;
   if (!('children' in oldNode) || !('children' in newNode)) return null;
   const oldKids = oldNode.children as readonly RootContent[];
@@ -633,13 +681,202 @@ function tryNarrowIntoContainer(
   ) {
     return null;
   }
-  return computeChildrenSplice(
+  if (isAtLeftEdge && hasOnlySublists(newNode) && !hasOnlySublists(oldNode)) return null;
+  const result = computeChildrenSplice(
     oldKids,
     newKids,
     { start: blockStartOffset(oldNode), end: blockEndOffset(oldNode) },
     { start: blockStartOffset(newNode), end: blockEndOffset(newNode) },
+    oldBody,
     newBody,
+    isAtLeftEdge,
   );
+  if (result.narrowed) return result;
+  const { splice } = result;
+  if (oldNode.type === 'blockquote' || !isAtLeftEdge) return { narrowed: true, splice };
+  const keptBelow = oldKids[oldKids.length - result.suffixLen];
+  const newSlice = listSliceIndentedAsInFile(result, oldNode, newNode, oldBody, newBody, keptBelow);
+  return newSlice === splice.newSlice
+    ? { narrowed: true, splice }
+    : { narrowed: true, splice: { ...splice, newSlice }, printedSlice: splice.newSlice };
+}
+
+function listSliceIndentedAsInFile(
+  { splice, newSliceStart }: Extract<ChildrenSplice, { narrowed: false }>,
+  oldNode: RootContent,
+  newNode: RootContent,
+  oldBody: string,
+  newBody: string,
+  keptBelow: RootContent | undefined,
+): string {
+  const printed = { start: newSliceStart, end: newSliceStart + splice.newSlice.length };
+  const indents = listIndents(oldNode, oldBody, splice);
+  const oldStart = blockStartOffset(oldNode);
+  const keepsItsMarker = oldNode.type === 'listItem' && oldStart < splice.spliceStart;
+  const keptTextColumn = keepsItsMarker
+    ? listItemTextColumn(indents[0] ?? '', oldBody.slice(oldStart, blockEndOffset(oldNode)))
+    : undefined;
+  const indented = withListIndents(newNode, newBody, printed, indents, keptTextColumn);
+  if (keptBelow === undefined) return copyDetachedFromSource(indented);
+  const nextIndent = indentOfKeptBlock(oldBody, keptBelow);
+  const lastLine = lineStartBefore(indented, indented.length);
+  const nextStartsItsLine = lastLine > 0 && WHITESPACE_LINE.test(indented.slice(lastLine));
+  return copyDetachedFromSource(
+    nextStartsItsLine && nextIndent !== undefined
+      ? indented.slice(0, lastLine) + nextIndent
+      : indented,
+  );
+}
+
+function indentOfKeptBlock(body: string, block: RootContent): string | undefined {
+  const start = blockStartOffset(block);
+  const startsItsLine = WHITESPACE_LINE.test(body.slice(lineStartBefore(body, start), start));
+  return startsItsLine || block.type === 'list' || block.type === 'listItem'
+    ? indentUpTo(body, start)
+    : undefined;
+}
+
+const TASK_BOX = /^\[[ xX]\]$/;
+
+function hasOnlySublists(node: RootContent): boolean {
+  if (node.type !== 'listItem') return false;
+  const [first, second] = node.children;
+  if (first?.type !== 'paragraph') return first?.type === 'list';
+  const isEmpty = first.children.every(
+    (words) => words.type === 'text' && TASK_BOX.test(words.value),
+  );
+  return isEmpty && second?.type === 'list';
+}
+
+function listIndents(
+  root: RootContent,
+  body: string,
+  replaced: MapDrivenSplice,
+): (string | undefined)[] {
+  const { spliceStart, spliceEnd } = replaced;
+  const indents: (string | undefined)[] = [];
+  function read(node: RootContent, depth: number, neighbors: boolean): void {
+    if (node.type !== 'list' && node.type !== 'listItem') return;
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined || start > spliceEnd || end < spliceStart) return;
+    if (node.type === 'list') {
+      for (const item of node.children) read(item, depth, neighbors);
+      return;
+    }
+    const isReplaced = start >= spliceStart && start < spliceEnd;
+    if (isReplaced || neighbors) indents[depth] ??= indentUpTo(body, start);
+    for (const child of node.children) read(child, depth + 1, neighbors);
+  }
+  read(root, 0, false);
+  read(root, 0, true);
+  return indents;
+}
+
+const ONLY_LIST_MARKERS = /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*$/;
+
+function indentUpTo(body: string, start: number): string | undefined {
+  const before = body.slice(lineStartBefore(body, start), start);
+  return ONLY_LIST_MARKERS.test(before) ? before.replace(/[^\t]/g, ' ') : undefined;
+}
+
+interface ParentItem {
+  readonly indent: string;
+  readonly printedIndent: string;
+  readonly textColumn: number;
+}
+
+const LIST_ITEM_START = /^((?:[-+*]|\d{1,9}[.)]))([ \t]*)/;
+
+function withListIndents(
+  root: RootContent,
+  body: string,
+  { start: sliceStart, end: sliceEnd }: ByteRegion,
+  indentsInFile: readonly (string | undefined)[],
+  keptTextColumn: number | undefined,
+): string {
+  const parts: string[] = [];
+  let cursor = sliceStart;
+  function write(
+    node: RootContent,
+    depth: number,
+    parent?: ParentItem,
+    indentBelowNoWords?: string,
+  ): void {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined || start > sliceEnd || end < sliceStart) return;
+    const line = lineStartBefore(body, start);
+    if (node.type === 'list') {
+      for (const item of node.children) write(item, depth, parent, indentBelowNoWords);
+      return;
+    }
+    if (node.type !== 'listItem') {
+      const from = Math.max(line - 1, cursor);
+      const to = Math.min(end, sliceEnd);
+      if (parent === undefined || from >= to) return;
+      const printedLine = new RegExp(`\\n${parent.printedIndent}(?=[^\\n])`, 'g');
+      parts.push(
+        body.slice(cursor, from),
+        body.slice(from, to).replace(printedLine, `\n${parent.indent}`),
+      );
+      cursor = to;
+      return;
+    }
+    const printed = body.slice(line, start);
+    const indent =
+      indentBelowNoWords ??
+      (parent ? indentBelow(parent, indentsInFile[depth], printed.length) : indentsInFile[depth]);
+    if (indent !== undefined && start > cursor && WHITESPACE_LINE.test(printed)) {
+      parts.push(body.slice(cursor, line), indent);
+      cursor = start;
+    }
+    const below =
+      indent === undefined
+        ? undefined
+        : {
+            indent,
+            printedIndent: ' '.repeat(printed.length),
+            textColumn:
+              (node === root ? keptTextColumn : undefined) ??
+              listItemTextColumn(indent, body.slice(start, end)),
+          };
+    const sublistIndent = below && hasOnlySublists(node) ? indentToTextOf(below) : undefined;
+    for (const child of node.children) write(child, depth + 1, below, sublistIndent);
+  }
+  write(root, 0);
+  return parts.join('') + body.slice(cursor, sliceEnd);
+}
+
+function listItemTextColumn(indent: string, item: string): number {
+  const [, marker = '', gap = ''] = LIST_ITEM_START.exec(item) ?? [];
+  return columnAfter(indent + marker + (gap || ' '));
+}
+
+function indentToTextOf({ indent, textColumn }: ParentItem): string {
+  return indent + ' '.repeat(textColumn - columnAfter(indent));
+}
+
+function indentBelow(
+  parent: ParentItem,
+  inFile: string | undefined,
+  printedColumn: number,
+): string {
+  const holdsItem = (indent: string): boolean => {
+    const column = columnAfter(indent);
+    return column >= parent.textColumn && column <= parent.textColumn + 3;
+  };
+  if (inFile !== undefined && holdsItem(inFile)) return inFile;
+  const tabbed = `${parent.indent}\t`;
+  return parent.indent.endsWith('\t') && holdsItem(tabbed)
+    ? tabbed
+    : parent.indent + ' '.repeat(printedColumn - parent.printedIndent.length);
+}
+
+function columnAfter(text: string): number {
+  let column = 0;
+  for (const char of text) column += char === '\t' ? 4 - (column % 4) : 1;
+  return column;
 }
 
 interface SplicedBodyInputs {
