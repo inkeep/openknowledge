@@ -64,6 +64,7 @@ test('a cut with nothing selected leaves the line, and the next words follow a p
 const mathOf = (tex: string, display = '') =>
   `<math${display}><semantics><mi>x</mi><annotation encoding="application/x-tex">${tex}</annotation></semantics></math>`;
 const ofTex = (tex: string) => mathOf(tex, ' display="block"');
+const END_OF_LINE = '<br class="Apple-interchange-newline">';
 
 test.each([
   [
@@ -159,6 +160,9 @@ test.each([
 test.each([
   ['a formula', ofTex('x'), '$x$'],
   ['a formula with bars', ofTex('|x|'), '$\\|x\\|$'],
+  ['a formula selected with the end of its line', `${ofTex('x')}${END_OF_LINE}`, '$x$'],
+  ['a line that has a bar in it, with its end', `<p>a | b</p>${END_OF_LINE}`, 'a \\| b'],
+  ['a line with a blank line behind it', `<p>a | b</p><p>&nbsp;</p>${END_OF_LINE}`, 'a \\| b'],
   ['a formula with a line separator', ofTex('x\u2028y'), '$x\u2028y$'],
   ['formatted words', '<p>rich <b>html</b></p>', 'rich **html**'],
 ])('%s pasted into a row of a table stays in its cell', (_what, html, pasted) => {
@@ -238,14 +242,20 @@ test('a price pasted over another one stays right behind its backslash', () => {
   expect(ytext.toString()).toBe('Price: \\$5\n');
 });
 
-test('a formula with a paragraph behind it keeps its own lines when it is pasted into a cell', () => {
-  const before = `${ALIGNED}| c | draft`;
-  const { view, ytext } = openMarkdown(`${before} |`, { anchor: before.length });
+test.each([
+  ['a paragraph', '<p>so</p>', '\n\nso'],
+  ['an empty line and a paragraph', '<br><p>so</p>', '\n\n\n\nso'],
+])(
+  'a formula with %s behind it keeps its own lines when it is pasted into a cell',
+  (_what, behind, pasted) => {
+    const before = `${ALIGNED}| c | draft`;
+    const { view, ytext } = openMarkdown(`${before} |`, { anchor: before.length });
 
-  send(view, 'paste', clipboardWith({ 'text/html': `${ofTex('|x|')}<p>so</p>` }));
+    send(view, 'paste', clipboardWith({ 'text/html': `${ofTex('|x|')}${behind}` }));
 
-  expect(ytext.toString()).toBe(`${before}\n\n$$\n|x|\n$$\n\nso\n |`);
-});
+    expect(ytext.toString()).toBe(`${before}\n\n$$\n|x|\n$$${pasted}\n |`);
+  },
+);
 
 const FENCE = '```\nhost\n```\n';
 

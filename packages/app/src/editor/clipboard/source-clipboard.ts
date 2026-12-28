@@ -287,9 +287,17 @@ function tryBranchDHtml(view: EditorView, html: string, source: ClipboardSource)
 type Mdast = ReturnType<typeof htmlToMdast>;
 type Paragraph = Extract<Mdast['children'][number], { type: 'paragraph' }>;
 
+function isEmptyLine(block: Mdast['children'][number]): boolean {
+  return (
+    block.type === 'paragraph' &&
+    block.children.every((child) => child.type === 'text' && !child.value.trim())
+  );
+}
+
 function wordsForCell(mdast: Mdast): Paragraph['children'] | null {
   const [block, ...others] = mdast.children;
-  if (others.length > 0 || !(block?.type === 'math' || block?.type === 'paragraph')) return null;
+  if (!others.every(isEmptyLine)) return null;
+  if (block?.type !== 'math' && block?.type !== 'paragraph') return null;
   formulasInLines(mdast);
   const [paragraph] = mdast.children;
   return paragraph?.type === 'paragraph' ? paragraph.children : null;
