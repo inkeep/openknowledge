@@ -10,6 +10,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { dispatchAsOwnUndoStep } from './undo-isolation';
 
 const LINK_MARK = 'link';
+const IN_OPEN_CODE_RE = /(?:^|[^`\d\p{sc=Latn}\p{sc=Grek}\p{sc=Cyrl}])`[^`\s][^`]*$/u;
 
 interface TypedLink {
   start: number;
@@ -53,6 +54,7 @@ function isInCode($pos: ResolvedPos): boolean {
 function findTypedLink(text: string): MarkdownLinkMatch | null {
   const link = matchMarkdownLinks(text).at(-1);
   if (link?.end !== text.length) return null;
+  if (IN_OPEN_CODE_RE.test(text.slice(0, link.start + 1))) return null;
   const isImage = link.image || link.label.startsWith('![');
   if (isImage || link.label.includes(']') || link.titleSuffix) return null;
   if (!link.label || !link.href) return null;

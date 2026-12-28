@@ -95,6 +95,11 @@ describe('typing into a page', () => {
       '[a](https://a.example)[b](https://b.example)',
       [link('a', 'https://a.example'), link('b', 'https://b.example')],
     ],
+    [
+      'a Markdown link behind a backtick used as an apostrophe',
+      'it`s [docs](https://example.com)',
+      ['it`s ', link('docs', 'https://example.com')],
+    ],
     ['a Markdown link to nowhere', '[x]()', ['[x]()']],
     ['a Markdown link to a script', '[x](javascript:alert)', ['[x](javascript:alert)']],
     ['a formula in double dollars', '$$x+y$$', [formula('x+y', '$$')]],
@@ -139,6 +144,34 @@ describe('typing into a page', () => {
     await type(' https://example.com ');
 
     expect(shown(editor)).toEqual(['<wikiLink>', ' ', address('https://example.com'), ' ']);
+  });
+});
+
+describe('typing between backticks', () => {
+  test.each([
+    ['two stars', '`ls *.log *.gz` now'],
+    ['two variables', '`$HOST:$PORT` now'],
+    ['double equals signs', '`a == b == c` now'],
+    ['a link', '`[x](y)` now'],
+    ['a link behind a star', '`*[x](y)` now'],
+    ['two stars behind Chinese words', '使用`ls *.log *.gz`命令'],
+  ])('keeps %s: %s', async (_what, typed) => {
+    const { editor } = openPage();
+
+    await type(typed);
+
+    expect(saved(editor)).toBe(`${typed}\n`);
+  });
+
+  test.each([
+    ['behind the closing backtick', '`a*b` and *c*', '`a*b` and *c*\n'],
+    ['behind a backtick used as an apostrophe', 'it`s *late*', 'it`s *late*\n'],
+  ])('and formats again %s: %s', async (_where, typed, file) => {
+    const { editor } = openPage();
+
+    await type(typed);
+
+    expect(saved(editor)).toBe(file);
   });
 });
 
