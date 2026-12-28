@@ -29,6 +29,7 @@ import { DocumentCodeBlockFidelity } from './code-block';
 import { CodeExitCaret } from './code-exit-caret';
 import { CrossBlockNativeEdit } from './cross-block-native-edit';
 import { BlockDragHandle } from './drag-handle';
+import { EmptiedHeading } from './emptied-heading';
 import { FootnoteAnchorScroll } from './footnote-anchor-scroll';
 import { FormattingShortcuts } from './formatting-shortcuts';
 import { HardBreakArrowDown } from './hard-break-arrow-down';
@@ -130,6 +131,7 @@ export const sharedExtensions = [
   PastedCells,
   PastedFileUpload,
   LinkEnd,
+  EmptiedHeading,
   HeadingAnchors,
   HeadingCopyLink,
   TiptapFindReplace,
