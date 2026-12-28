@@ -7,7 +7,7 @@ import {
 import { hasTextDocumentExtension } from '@inkeep/openknowledge-core/constants/upload';
 import { type DocumentPath, newPagePath } from '@inkeep/openknowledge-core/document-path';
 import { t } from '@lingui/core/macro';
-import { toast } from '@/lib/toast';
+import { type GroupedNotice, toast } from '@/lib/toast';
 import { pushRoute } from './app-route';
 import { getBrainScopeGeneration } from './brain-scope';
 import { cloudCreateOfflineCopy, isCloudBrain } from './cloud-connection-copy';
@@ -57,7 +57,10 @@ export function showCreatePageError(error: CreatePageError): void {
     });
 }
 
-export function showCreatePageFailure(err: unknown): void {
+export function showCreatePageFailure(
+  err: unknown,
+  context?: Pick<GroupedNotice, 'group' | 'description' | 'scope'>,
+): void {
   if (
     err instanceof CreatePageFailure &&
     err.error.kind === 'http' &&
@@ -67,6 +70,7 @@ export function showCreatePageFailure(err: unknown): void {
     return;
   }
   toast.show({
+    ...context,
     title:
       (err instanceof CreatePageFailure && err.error.kind === 'http'
         ? err.error.noticeTitle

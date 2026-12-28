@@ -105,6 +105,8 @@ interface DocPanelProps {
   activeTab: PanelTab;
   onActiveTabChange: (tab: PanelTab) => void;
   isCollapsed?: boolean;
+  editorVisible?: boolean;
+  onLinkCreateStarted?: () => void;
   inCover?: boolean;
   onDestinationComplete?: (target?: HTMLElement) => void;
   onDestinationRequested?: (
@@ -120,6 +122,8 @@ export function DocPanel({
   activeTab,
   onActiveTabChange,
   isCollapsed = false,
+  editorVisible = true,
+  onLinkCreateStarted,
   inCover = false,
   onDestinationComplete,
   onDestinationRequested,
@@ -158,6 +162,8 @@ export function DocPanel({
         <LazyPanel>
           <LinksPanel
             documentPath={documentPath}
+            onScreen={editorVisible && !isCollapsed}
+            onCreateStarted={onLinkCreateStarted}
             onDestinationRequested={onDestinationRequested}
             onDestinationComplete={onDestinationComplete}
           />

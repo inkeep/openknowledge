@@ -1673,6 +1673,8 @@ function EditorAreaInner({
         activeTab={activeTab}
         onActiveTabChange={onActiveTabChange}
         isCollapsed={isCollapsed && !docPanelCover}
+        editorVisible={editorVisible}
+        onLinkCreateStarted={() => setPendingDocPanelDestination(null)}
         inCover={docPanelCoversEditor}
         onDestinationComplete={completeDocPanelDestination}
         onDestinationRequested={requestDocPanelDestination}
@@ -1811,6 +1813,7 @@ function EditorAreaInner({
   useEffect(() => {
     if (!docPanelCover || pendingDocPanelDestination?.documentPath !== activePath) return;
     const completeWhenSynced = () => {
+      if (pendingDocPanelDestinationRef.current !== pendingDocPanelDestination) return;
       if (!activeProvider?.isSynced) return;
       pendingDocPanelDestination.onReady?.();
       setPendingDocPanelDestination(null);

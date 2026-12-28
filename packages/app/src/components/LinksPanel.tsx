@@ -1,12 +1,15 @@
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
+import { foldCase } from '@inkeep/openknowledge-core/case-fold';
 import { parseCloudPageLink } from '@inkeep/openknowledge-core/cloud-desktop-link';
 import { isExcalidrawDocFile } from '@inkeep/openknowledge-core/constants/upload';
-import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
+import { type DocumentPath, DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
+import { resolveLinkPath } from '@inkeep/openknowledge-core/link-resolution';
 import { knownRows } from '@inkeep/openknowledge-core/public-api';
 import type { ForwardLinkAssetReference } from '@inkeep/openknowledge-core/schemas/api';
+import { plural, t } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useQuery } from '@tanstack/react-query';
+import { type QueryKey, useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -17,7 +20,8 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { renderFilePath } from '@/components/entity-name';
 import { useLinkedFilePath } from '@/components/linked-document-path';
 import { usePageList } from '@/components/PageListContext';
 import { isKnownPageOrTextPath } from '@/components/page-membership';
@@ -42,16 +46,24 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { emitLintNav, type LintNavDetail } from '@/editor/lint-nav';
 import { rememberPendingSourceNavigation } from '@/editor/source-editor-navigation';
-import { routeHref } from '@/lib/app-route';
+import { pageHistory, routeHref } from '@/lib/app-route';
 import { isDesktopPage } from '@/lib/brain-capabilities';
-import { getBrainScopeGeneration } from '@/lib/brain-scope';
+import {
+  getBrainScopeGeneration,
+  getBrainScopeLeaveCount,
+  getBrainScopeSignal,
+  registerBrainScopeReset,
+} from '@/lib/brain-scope';
 import { cloudLoadErrorMessage } from '@/lib/cloud-network-error';
 import {
-  type CreatePageSeed,
-  createPageFromSeedAndUpdate,
+  type AddCreatedPage,
+  CreatePageFailure,
+  createPagePathFromSeed,
+  registerCreatedPage,
   showCreatePageFailure,
   writeCreatedPageHash,
 } from '@/lib/create-page';
+import { createPageRequest } from '@/lib/create-page-request';
 import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { backlinksReadOptions, forwardLinksReadOptions } from '@/lib/data/graph-reads';
 import { heldReadFailure, queryClient } from '@/lib/data/query-client';
@@ -61,6 +73,10 @@ import { dispatchExternalLinkClick, isPageSchemeAddress } from '@/lib/external-l
 import { isAllowedExternalLink } from '@/lib/link-hand-off';
 import { isLinkIndexBuilding } from '@/lib/link-index-building';
 import { isShownBrainFileAddress } from '@/lib/own-link-hand-off';
+import { pageEvent } from '@/lib/page-event';
+import { renderOnLocaleChange } from '@/lib/render-localized-message';
+import type { NoticeGroup } from '@/lib/toast';
+import { UNCONFIRMED_CHANGES } from '@/lib/unconfirmed-change-toast';
 import { cn } from '@/lib/utils';
 
 const INITIAL_VISIBLE = 5;
@@ -144,6 +160,7 @@ interface LinkRowProps {
   href?: string;
   external?: boolean;
   opensLocally?: boolean;
+  busy?: boolean;
   disabled?: boolean;
   onClick?: () => void;
   trailing?: ReactNode;
@@ -161,6 +178,7 @@ function LinkRow({
   href,
   external,
   opensLocally = false,
+  busy,
   disabled,
   onClick,
   trailing,
@@ -186,7 +204,17 @@ function LinkRow({
               if (parseCloudPageLink(href) !== null && !isShownBrainFileAddress(href))
                 dispatchExternalLinkClick(event, href, true);
             }
-          : onClick
+          : (event) => {
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              onClick?.();
+            }
       }
       className={overlayClassName}
     >
@@ -205,13 +233,15 @@ function LinkRow({
   ) : (
     <BareButton
       aria-label={ariaLabel}
+      aria-busy={busy}
       translate="no"
       title={titleHover}
       disabled={disabled}
+      focusableWhenDisabled={busy}
       onClick={onClick}
       className={cn(
         overlayClassName,
-        'focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60',
+        'focus-visible:ring-0 data-disabled:cursor-not-allowed data-disabled:opacity-60',
       )}
     >
       {title}
@@ -359,16 +389,94 @@ function BacklinksSection({
   );
 }
 
+let pendingTargets: ReadonlySet<string> = new Set();
+const targetsChanged = pageEvent('openknowledge:pending-link-targets');
+
+registerBrainScopeReset(() => {
+  pendingTargets = new Set();
+  targetsChanged.emit();
+});
+
+const LINK_CREATE_FAILURES: NoticeGroup = {
+  kind: 'link-create-failed',
+  summary: (count) =>
+    renderOnLocaleChange(
+      () =>
+        t`${plural(count, { one: "# file change couldn't be made", other: "# file changes couldn't be made" })}`,
+    ),
+};
+
+function untilLinksRefresh(queryKey: QueryKey) {
+  const cache = queryClient.getQueryCache();
+  const links = cache.find({ queryKey, exact: true });
+  if (!links?.isActive()) return;
+  const signal = getBrainScopeSignal();
+  const updates = links.state.dataUpdateCount;
+  return new Promise<void>((resolve) => {
+    function finish() {
+      stop();
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    const stop = cache.subscribe((event) => {
+      if (event.query !== links) return;
+      if (event.type === 'removed' || !links.isActive() || links.state.dataUpdateCount !== updates)
+        finish();
+    });
+    signal.addEventListener('abort', finish, { once: true });
+  });
+}
+
+async function createMissingPage(
+  path: string,
+  target: string,
+  queryKey: QueryKey,
+  addPage: AddCreatedPage,
+  onCreated: (path: DocumentPath, generation: number) => void,
+) {
+  const generation = getBrainScopeGeneration();
+  pendingTargets = new Set(pendingTargets).add(target);
+  targetsChanged.emit();
+  try {
+    const result = await createPageRequest({ path });
+    if (generation !== getBrainScopeGeneration()) return;
+    if (!result.ok) throw new CreatePageFailure(result.error);
+    registerCreatedPage(result.path, addPage);
+    onCreated(result.path, generation);
+    await untilLinksRefresh(queryKey);
+  } catch (err) {
+    if (generation !== getBrainScopeGeneration()) return;
+    showCreatePageFailure(err, {
+      scope: 'brain',
+      description: renderFilePath(path),
+      group:
+        err instanceof CreatePageFailure && err.error.kind === 'unconfirmed'
+          ? UNCONFIRMED_CHANGES
+          : LINK_CREATE_FAILURES,
+    });
+  } finally {
+    if (generation === getBrainScopeGeneration()) {
+      const remaining = new Set(pendingTargets);
+      remaining.delete(target);
+      pendingTargets = remaining;
+      targetsChanged.emit();
+    }
+  }
+}
+
 function ForwardLinksSection({
   documentPath,
+  beginNavigation,
   onDestinationRequested,
 }: {
   documentPath: string;
+  beginNavigation: () => () => boolean;
   onDestinationRequested?: (documentPath: string) => void;
 }) {
   const { t } = useLingui();
   const {
     addPage,
+    links: listedLinks,
     pages,
     documentIndex,
     filePaths,
@@ -396,33 +504,23 @@ function ForwardLinksSection({
   const links = knownRows(items);
   const hasOnlyUnsupportedLinks = items.length > 0 && links.length === 0;
   const isUnresolvable = !pagesLoading && pageListError === null && !known && data !== undefined;
-  const [creatingKey, setCreatingKey] = useState<string | null>(null);
+  const creating = useSyncExternalStore(targetsChanged.subscribe, () => pendingTargets);
   const [expanded, setExpanded] = useState(false);
   const [prevPath, setPrevPath] = useState(documentPath);
   if (prevPath !== documentPath) {
     setPrevPath(documentPath);
     setExpanded(false);
-    setCreatingKey(null);
   }
   const visible = visibleRows(links, expanded);
 
-  async function handleCreatePage(seed: CreatePageSeed, key: string) {
-    if (creatingKey) return;
-    setCreatingKey(key);
-    const scopeGeneration = getBrainScopeGeneration();
-    try {
-      await createPageFromSeedAndUpdate(seed, {
-        addPage,
-        onCreated: (createdPath) => {
-          onDestinationRequested?.(createdPath);
-          writeCreatedPageHash(createdPath, scopeGeneration);
-        },
-      });
-      setCreatingKey(null);
-    } catch (err) {
-      showCreatePageFailure(err);
-      setCreatingKey(null);
-    }
+  function handleCreatePage(path: string, target: string) {
+    if (pendingTargets.has(target)) return;
+    const stillRequested = beginNavigation();
+    void createMissingPage(path, target, linksRead.queryKey, addPage, (createdPath, generation) => {
+      if (stillRequested() && writeCreatedPageHash(createdPath, generation)) {
+        onDestinationRequested?.(createdPath);
+      }
+    });
   }
 
   function renderRow(link: (typeof links)[number]) {
@@ -500,15 +598,31 @@ function ForwardLinksSection({
 
     if (link.kind === 'missing_document') {
       const linkTitle = path;
-      const seed = missingTargetDialogSeed(link.target);
+      const requestedPath = createPagePathFromSeed(missingTargetDialogSeed(link.target));
+      const resolved = resolveLinkPath(
+        {
+          linkTarget: (at) => {
+            const link = listedLinks.get(at);
+            return link?.targetKind === 'folder' && !link.broken ? link.target : undefined;
+          },
+          exists: () => true,
+        },
+        requestedPath,
+        { final: 'nofollow' },
+      );
+      const target = foldCase(
+        resolved.kind === 'resolved' ? resolved.path : requestedPath,
+      ).normalize('NFC');
+      const pending = creating.has(target);
       return (
         <LinkRow
           key={key}
-          icon={<TriangleAlert className="size-3.5" />}
-          iconColorClass="text-warning"
-          rowTooltip={creatingKey === key ? t`Creating page` : t`Missing page — click to create`}
+          icon={pending ? <Spinner className="size-3.5" /> : <TriangleAlert className="size-3.5" />}
+          iconColorClass={pending ? undefined : 'text-warning'}
+          busy={pending}
+          rowTooltip={pending ? t`Creating page` : t`Missing page — click to create`}
           ariaLabel={
-            creatingKey === key
+            pending
               ? t`Creating page: ${linkTitle}.`
               : t`Missing page: ${linkTitle}. Click to create.`
           }
@@ -516,8 +630,8 @@ function ForwardLinksSection({
           path={path}
           titleHover={link.target}
           anchor={link.anchor}
-          disabled={creatingKey !== null || pagesLoading}
-          onClick={() => void handleCreatePage(seed, key)}
+          disabled={pending || pagesLoading}
+          onClick={() => handleCreatePage(requestedPath, target)}
         />
       );
     }
@@ -616,9 +730,11 @@ function UnsupportedLinks() {
 
 function LocalFilesSection({
   documentPath,
+  onReferenceRequested,
   onDestinationComplete,
 }: {
   documentPath: string;
+  onReferenceRequested: () => void;
   onDestinationComplete?: (target?: HTMLElement) => void;
 }) {
   const { t } = useLingui();
@@ -663,6 +779,7 @@ function LocalFilesSection({
   const visible = visibleRows(rows, expanded);
 
   function navigateToReference(reference: ForwardLinkAssetReference): void {
+    onReferenceRequested();
     const detail: LintNavDetail = {
       documentPath,
       line: reference.line + 1,
@@ -792,31 +909,68 @@ function LocalFilesSection({
 export function LinksPanel({
   documentPath,
   className = '',
+  onScreen = true,
+  onCreateStarted,
   onDestinationRequested,
   onDestinationComplete,
 }: {
   documentPath: string;
   className?: string;
+  onScreen?: boolean;
+  onCreateStarted?: () => void;
   onDestinationRequested?: (documentPath: string) => void;
   onDestinationComplete?: (target?: HTMLElement) => void;
 }) {
+  const panel = useRef<{ documentPath: string; choice: number } | null>(null);
+  useLayoutEffect(() => {
+    panel.current = onScreen ? { documentPath, choice: 0 } : null;
+    return () => {
+      panel.current = null;
+    };
+  }, [documentPath, onScreen]);
+
+  function abandonCreateDestination() {
+    if (panel.current) panel.current.choice += 1;
+  }
+
+  function beginNavigation() {
+    onCreateStarted?.();
+    abandonCreateDestination();
+    const source = panel.current;
+    const choice = source?.choice;
+    const entry = pageHistory.location;
+    const address = window.location.href;
+    const leaves = getBrainScopeLeaveCount();
+    return () =>
+      source !== null &&
+      panel.current === source &&
+      source.choice === choice &&
+      pageHistory.location === entry &&
+      window.location.href === address &&
+      getBrainScopeLeaveCount() === leaves;
+  }
+
+  function requestDestination(path: string) {
+    abandonCreateDestination();
+    onDestinationRequested?.(path);
+  }
+
   return (
     <Panel className={className}>
       <PanelBody className="px-0 py-0">
         <ForwardLinksSection
           documentPath={documentPath}
-          onDestinationRequested={onDestinationRequested}
+          beginNavigation={beginNavigation}
+          onDestinationRequested={requestDestination}
         />
         <Separator />
         <LocalFilesSection
           documentPath={documentPath}
+          onReferenceRequested={abandonCreateDestination}
           onDestinationComplete={onDestinationComplete}
         />
         <Separator />
-        <BacklinksSection
-          documentPath={documentPath}
-          onDestinationRequested={onDestinationRequested}
-        />
+        <BacklinksSection documentPath={documentPath} onDestinationRequested={requestDestination} />
       </PanelBody>
     </Panel>
   );

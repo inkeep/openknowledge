@@ -2,6 +2,7 @@ import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { beforeAll, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { subscribeToDocumentsChanged } from '@/lib/documents-events';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
 import { paneButton } from './pane-window.test-helper';
@@ -263,6 +264,64 @@ test('a page made from the information cover opens once, and a refused one leave
   await expect.poll(() => document.activeElement === editorSurface()).toBe(true);
   expect(created).toEqual(['missing.md', 'missing.md']);
 });
+
+test.each(['create', 'dismiss', 'agents'])(
+  'a later Links choice owns the information cover: %s',
+  async (choice) => {
+    const listed = Object.keys(PAGES);
+    const load = Promise.withResolvers<void>();
+    const made = Promise.withResolvers<Response>();
+    onTestFinished(() => load.resolve());
+    await openNote({
+      documents: listed,
+      documentOpened: (path) => (path === 'target.md' ? load.promise : undefined),
+      answerRequest: (url, init) => {
+        if (init.method === 'POST' && url.pathname.endsWith('/documents')) return made.promise;
+        if (url.pathname.endsWith('/links/forward') && url.searchParams.get('path') === 'target.md')
+          return Response.json({
+            items: [
+              { kind: 'missing_document', target: 'missing', title: 'missing', anchor: null },
+            ],
+            assets: [],
+            nextCursor: null,
+          } satisfies LinkAnswers['forward']['list']);
+        return linksAnswer(url);
+      },
+    });
+    await openInformation('Links');
+    if (choice === 'create') await page.getByRole('link', { name: 'Target' }).click();
+    await page.getByRole('button', { name: /^Missing page: missing\./ }).click();
+    await expect
+      .element(page.getByRole('button', { name: /^Creating page: missing\./ }))
+      .toBeVisible();
+    if (choice === 'create') {
+      load.resolve();
+      await expect.poll(() => editorSurface().textContent).toContain('Target body.');
+      expect(shownCovers()).toEqual(['doc-panel']);
+    } else if (choice === 'dismiss') {
+      await backToEditor.click();
+      await expect.poll(shownCovers).toEqual([]);
+    } else {
+      await paneButton('Agents').click();
+      await expect.element(paneButton('Agents')).toHaveAttribute('aria-pressed', 'true');
+    }
+    const registered = Promise.withResolvers<void>();
+    onTestFinished(
+      subscribeToDocumentsChanged((channels) => {
+        if (channels.includes('graph') && channels.includes('files')) registered.resolve();
+      }),
+    );
+    listed.push('missing.md');
+    made.resolve(Response.json({ document: documentItem('missing.md') }, { status: 201 }));
+    await registered.promise;
+    if (choice === 'create') {
+      await expect.poll(shownCovers).toEqual([]);
+      await expect.poll(() => window.location.hash).toBe('#/missing.md');
+    } else {
+      expect(window.location.hash).toBe('#/note.md');
+    }
+  },
+);
 
 test('a link to a page still loading keeps the cover until the page arrives, and widening the window meanwhile still lands in that page', async () => {
   const loads = new Map<string, () => void>();
