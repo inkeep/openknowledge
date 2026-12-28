@@ -487,6 +487,15 @@ test.each([
     { 'text/plain': 'x', 'text/html': '<pre><code>x</code></pre>' },
     '```\nx\n```\n',
   ],
+  [
+    'a lone block from ChatGPT, as code in its language',
+    {
+      'text/plain': 'bash\n# Install dependencies\nnpm ci',
+      'text/html':
+        '<div><span>bash</span></div><pre><code data-code-language="bash"># Install dependencies\nnpm ci</code></pre>',
+    },
+    '```bash\n# Install dependencies\nnpm ci\n```\n',
+  ],
 ])('pastes %s over the selection', (_what, data, pasted) => {
   const { view, ytext } = openMarkdown('[\nold\n]', { anchor: 2, head: 5 });
 

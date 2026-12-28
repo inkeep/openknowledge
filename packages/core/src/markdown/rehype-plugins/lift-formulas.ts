@@ -2,7 +2,7 @@ import type { Element, ElementContent, Root } from 'hast';
 import type { Plugin } from 'unified';
 import { SKIP, visit } from 'unist-util-visit';
 import { texFromMathMl } from './mathml-to-tex.ts';
-import { textOf } from './text-of.ts';
+import { isBlank, textOf } from './text-of.ts';
 
 const MOST_SIGNS_IN_FORMULAS = 500_000;
 
@@ -60,10 +60,6 @@ function isDrawnCopy({ properties }: Element): boolean {
 
 function isShown(node: ElementContent): boolean {
   return node.type !== 'element' || node.properties.ariaHidden !== 'true';
-}
-
-function isBlank(node: ElementContent): boolean {
-  return node.type === 'comment' || (node.type === 'text' && node.value.trim() === '');
 }
 
 function splitAtBlocks(paragraph: Element): Element[] {

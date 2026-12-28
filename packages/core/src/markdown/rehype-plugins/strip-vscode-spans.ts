@@ -1,5 +1,6 @@
 import type { Element, ElementContent, Root } from 'hast';
 import type { Plugin } from 'unified';
+import { styleValue } from './style-value.ts';
 import { textOf } from './text-of.ts';
 
 const CODE_FONT = /(?:^|;)\s*font-family\s*:[^;]*\bmonospace\b/i;
@@ -7,6 +8,21 @@ const UNWRAPPED_LINES = /(?:^|;)\s*white-space\s*:\s*pre\s*(?:;|$)/i;
 
 export const rehypeStripVscodeSpans: Plugin<[], Root> = () => {
   return (tree) => {
+    const content = tree.children.filter((node) =>
+      node.type === 'element' ? node.tagName !== 'meta' : node.type === 'text' && node.value.trim(),
+    );
+    const [box] = content;
+    if (
+      content.length === 1 &&
+      box.type === 'element' &&
+      (box.tagName === 'span' || box.tagName === 'div') &&
+      styleValue(box, 'white-space') === 'pre' &&
+      CODE_FONT.test(String(box.properties.style)) &&
+      box.children.every(isColoredText) &&
+      textOf(box).includes('\n')
+    ) {
+      box.tagName = 'pre';
+    }
     walk(tree);
   };
 };

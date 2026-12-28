@@ -21,13 +21,18 @@ import { formulaFromHtml, formulaHandlers, settleFormulas } from './formulas-fro
 import { blankLineBeforeRunOnBlockJoin } from './position-aware-join.ts';
 import { projectMarkdownBytes } from './project-markdown-bytes.ts';
 import { dropLayoutRows } from './rehype-plugins/drop-layout-rows.ts';
+import { rehypeDropPicturesWithoutAddress } from './rehype-plugins/drop-pictures-without-address.ts';
+import { rehypeEndCodeLinesOnce } from './rehype-plugins/end-code-lines-once.ts';
 import { rehypeHeadFirstRow } from './rehype-plugins/head-first-row.ts';
 import { rehypeLiftFormulas } from './rehype-plugins/lift-formulas.ts';
 import { rehypeMarkStyledSpans } from './rehype-plugins/mark-styled-spans.ts';
+import { rehypeNameCodeBlocks } from './rehype-plugins/name-code-blocks.ts';
 import { rehypeNestMsoLists } from './rehype-plugins/nest-mso-lists.ts';
 import { rehypeNestSlackLists } from './rehype-plugins/nest-slack-lists.ts';
+import { rehypeRaiseFigures } from './rehype-plugins/raise-figures.ts';
 import { rehypeSkipNotionWhitespace } from './rehype-plugins/skip-notion-whitespace.ts';
 import { rehypeStripCocoaMeta } from './rehype-plugins/strip-cocoa-meta.ts';
+import { rehypeStripCodeControls } from './rehype-plugins/strip-code-controls.ts';
 import { rehypeStripGdocsWrapper } from './rehype-plugins/strip-gdocs-wrapper.ts';
 import { rehypeStripGithubHovercard } from './rehype-plugins/strip-github-hovercard.ts';
 import { rehypeStripGmailClasses } from './rehype-plugins/strip-gmail-classes.ts';
@@ -35,6 +40,7 @@ import { rehypeStripGsheetsWrapper } from './rehype-plugins/strip-gsheets-wrappe
 import { rehypeStripMsoStyles } from './rehype-plugins/strip-mso-styles.ts';
 import { rehypeStripSlackClasses } from './rehype-plugins/strip-slack-classes.ts';
 import { rehypeStripVscodeSpans } from './rehype-plugins/strip-vscode-spans.ts';
+import { rehypeUnlinkAnchors } from './rehype-plugins/unlink-anchors.ts';
 import { flattenTableCellsInTree } from './table-cell-flatten.ts';
 import { isUserMentionId } from './user-mention-id.ts';
 
@@ -69,6 +75,7 @@ export const cleanupPlugins: Plugin[] = [
   rehypeNestMsoLists as Plugin,
   rehypeStripMsoStyles as Plugin,
   rehypeStripCocoaMeta as Plugin,
+  rehypeStripCodeControls as Plugin,
   rehypeStripGmailClasses as Plugin,
   rehypeSkipNotionWhitespace as Plugin,
   rehypeStripVscodeSpans as Plugin,
@@ -122,6 +129,9 @@ function moveEdgesOutOfMarks(parent: MdastParents, before = '', after = ''): voi
     moveEdgesOutOfMarks(node, left, right);
     return MARK_TYPES.has(node.type) ? withEdgesOutside(node, left, right) : [node];
   });
+  if (parent.type === 'tableCell' && children.length === 1 && children[0].type === 'break') {
+    children.pop();
+  }
   if (parent.type === 'paragraph' || parent.type === 'heading') {
     while (children.at(-1)?.type === 'break') children.pop();
   }
@@ -269,14 +279,6 @@ const spanHandler: RehypeRemarkHandler = (state, node) => {
   return result;
 };
 
-function rehypeUnlinkNamedAnchors() {
-  return (tree: HastRoot) => {
-    visit(tree, 'element', (el: HastElement) => {
-      if (el.tagName === 'a' && el.properties.href === undefined) el.tagName = 'span';
-    });
-  };
-}
-
 const LIST_TAGS: ReadonlySet<string> = new Set(['ol', 'ul']);
 
 function rehypeNestListsInItems() {
@@ -378,10 +380,14 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
     processor.use(plugin);
   }
 
+  processor.use(rehypeEndCodeLinesOnce);
+  processor.use(rehypeNameCodeBlocks);
+  processor.use(rehypeDropPicturesWithoutAddress);
   processor.use(rehypeTablesInCellsAsLines);
   processor.use(rehypeHeadFirstRow);
+  processor.use(rehypeRaiseFigures);
   processor.use(rehypeMarkStyledSpans);
-  processor.use(rehypeUnlinkNamedAnchors);
+  processor.use(rehypeUnlinkAnchors);
   processor.use(rehypeNestListsInItems);
   processor.use(rehypeRemark, {
     handlers: elementHandlers,

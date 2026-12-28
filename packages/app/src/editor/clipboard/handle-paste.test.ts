@@ -676,6 +676,18 @@ describe('text that reads as Markdown beside HTML', () => {
     expect(blocksOf(editor)).toEqual(readAsMarkdown(`\`\`\`${language}\n${source}\n\`\`\``));
   });
 
+  test('code copied alone from ChatGPT stays code, without the name of its language above', () => {
+    const editor = editorWith('');
+    const source = '# Install dependencies\nnpm ci';
+
+    paste(editor, {
+      'text/plain': `bash\n${source}`,
+      'text/html': `<div><span>bash</span></div><pre><code data-code-language="bash">${source}</code></pre>`,
+    });
+
+    expect(savedMarkdown(editor)).toBe(`\`\`\`bash\n${source}\n\`\`\`\n`);
+  });
+
   test.each<[string, string, string]>([
     ['a list', '- beans\n- peas with water', '<pre><code>- beans\n- peas with water</code></pre>'],
     [
