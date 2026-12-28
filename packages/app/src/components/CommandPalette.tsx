@@ -297,7 +297,10 @@ export function NavigationItem({
           <HighlightedText query={query} text={shownPath} />
         </UserText>
         {snippet ? (
-          <UserText className="max-h-10 overflow-hidden text-muted-foreground text-xs leading-relaxed">
+          <UserText
+            translate="yes"
+            className="max-h-10 overflow-hidden text-muted-foreground text-xs leading-relaxed"
+          >
             <HighlightedText query={query} text={snippet} />
           </UserText>
         ) : null}

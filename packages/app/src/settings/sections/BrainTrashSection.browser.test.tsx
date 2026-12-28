@@ -485,6 +485,12 @@ describe('the trash page', () => {
 });
 
 describe('restoring an entry', () => {
+  const unconfirmed = {
+    type: 'error',
+    title: 'Could not confirm the change. Check Files before trying again.',
+    description: 'explainers',
+  };
+
   test('takes the entry out at once, before the server answers, keeps it out while the trash is read again, says it was restored and drops its undo step', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
     await rowNames();
@@ -555,7 +561,7 @@ describe('restoring an entry', () => {
     expect(hasFileOp('undo')).toBe(true);
   });
 
-  test('a restore whose outcome is unknown keeps the entry out, says so, and lets the next read decide', async () => {
+  test('a restore whose outcome is unknown keeps the entry out but in the count of Empty trash, says so, and lets the next read decide', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
     await rowNames();
     h.fake.failNext('brains.trash.restore', { answer: 'none', applied: false });
@@ -575,16 +581,14 @@ describe('restoring an entry', () => {
     check.release();
     await reread.reached;
 
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        {
-          type: 'warning',
-          title: 'There was a problem restoring explainers',
-          description: 'Reload the page to check whether it was restored.',
-        },
-      ]),
-    );
+    await vi.waitFor(() => expect(shownToasts()).toEqual([unconfirmed]));
     expect(await rowNames()).toEqual(['limit-warningsPage · from features/']);
+    await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
+    const confirmation = await screen.findByRole('alertdialog');
+    expect(confirmation).toHaveAccessibleDescription(
+      'All 7 items will be permanently deleted. You can’t restore them after this.',
+    );
+    await h.user.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
 
     reread.release();
 
@@ -594,6 +598,20 @@ describe('restoring an entry', () => {
         'limit-warningsPage · from features/',
       ]),
     );
+  });
+
+  test('a late lost restore reply does not name the previous brain’s folder in another brain', async () => {
+    const h = mountTrash({ entries: [EXPLAINERS] });
+    h.fake.failNext('brains.trash.restore', { answer: 'none', applied: false });
+    const answer = h.fake.hold('brains.trash.restore', { phase: 'answer' });
+    onTestFinished(() => answer.release());
+    await h.user.click(await screen.findByRole('button', { name: 'Restore explainers' }));
+    await answer.reached;
+
+    h.switchBrain(null);
+    answer.release();
+    await h.settled();
+    expect(shownToasts()).toEqual([]);
   });
 
   test('a restored entry hands focus to the next entry by name as its row leaves, so a second Enter restores nothing, and the undo step of the other entry stays', async () => {
@@ -727,29 +745,29 @@ describe('restoring an entry', () => {
     expect(await rowNames()).toEqual(['limit-warningsPage · from features/']);
   });
 
-  test('a restore whose outcome is unknown ends on the next read even when the clock has not moved since it settled', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
+  test('a skill’s restore whose outcome is unknown points to Skills and ends on the next read even when the clock has not moved since it settled', async () => {
+    const h = mountTrash({ entries: [RELEASE_NOTES, LIMIT_WARNINGS] });
     await rowNames();
     h.fake.failNext('brains.trash.restore', { answer: 'none', applied: false });
     h.fake.failNext('brains.trash.list', { answer: 'none', applied: false });
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
     onTestFinished(() => clock.mockRestore());
 
-    await h.user.click(screen.getByRole('button', { name: 'Restore explainers' }));
+    await h.user.click(screen.getByRole('button', { name: 'Restore release-notes' }));
 
     await vi.waitFor(() =>
       expect(shownToasts()).toEqual([
         {
-          type: 'warning',
-          title: 'There was a problem restoring explainers',
-          description: 'Reload the page to check whether it was restored.',
+          type: 'error',
+          title: 'Could not confirm the change. Check Skills before trying again.',
+          description: 'release-notes',
         },
       ]),
     );
     await vi.waitFor(async () =>
       expect(await rowNames()).toEqual([
-        'explainers · 6 itemsFolder · from research/',
         'limit-warningsPage · from features/',
+        'release-notesSkill · from .agents/skills/',
       ]),
     );
   });

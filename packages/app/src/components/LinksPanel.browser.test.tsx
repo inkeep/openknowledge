@@ -523,3 +523,21 @@ test('Show more brings in the links past the first five', async () => {
   expect(await screen.findByRole('link', { name: /^six/ })).toBeVisible();
   expect(screen.getByRole('link', { name: /^seven/ })).toBeVisible();
 });
+
+test('a backlink opens its source page without the section it points to', async () => {
+  backlinksAnswer = () =>
+    backlinksOf([
+      {
+        id: '00000000-0000-4000-8000-0000000000e1',
+        path: 'field/review.md',
+        title: 'Review',
+        anchor: 'Findings',
+      },
+    ]);
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
+
+  expect(await screen.findByRole('link', { name: 'Review' })).toHaveAttribute(
+    'href',
+    '#/field/review.md',
+  );
+});

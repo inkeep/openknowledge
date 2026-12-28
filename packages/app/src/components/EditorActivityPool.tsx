@@ -68,6 +68,7 @@ import {
   focusDestinationEditor,
   onDestinationFocusAbandoned,
   useEditorFocusAfterServerRestart,
+  usePageReadingKeys,
 } from './editor-destination-focus';
 import { ListingFailedState } from './ListingFailedState';
 import { type Announce, LiveAnnouncement, useAnnouncement } from './LiveAnnouncement';
@@ -396,7 +397,7 @@ function EditorActivityPoolInner({
                 : null
             }
             isSourceMode={isSourceMode}
-            editorPlaceholder={editorPlaceholder}
+            editorPlaceholder={entry.documentPath === activePath ? editorPlaceholder : undefined}
             isNewDoc={computeIsNewDoc({ documentPath: entry.documentPath, pages, loading })}
             previousPath={previousPath}
             onNavigateBack={onNavigateBack}
@@ -490,6 +491,7 @@ export function ScrollPreservingContainer({
   mode,
   initialScrollTop,
   bodyAnchorRef,
+  takesReadingKeys = false,
   children,
 }: {
   isActive: boolean;
@@ -497,9 +499,11 @@ export function ScrollPreservingContainer({
   mode: EditorModeValue;
   initialScrollTop?: number;
   bodyAnchorRef?: RefObject<HTMLElement | null>;
+  takesReadingKeys?: boolean;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
+  usePageReadingKeys(ref, isActive && takesReadingKeys ? documentPath : null);
   const savedScrollTop = useRef<number>(initialScrollTop ?? 0);
   const savedAnchorPos = useRef<number | null>(null);
   const viewportAnchor = useRef<ViewportAnchor | null>(null);
@@ -798,15 +802,16 @@ export function ScrollPreservingContainer({
   }, [isActive, documentPath]);
 
   return (
-    <div
+    <section
       ref={ref}
       data-testid="editor-scroll-container"
+      aria-label={isActive ? documentPath : undefined}
       tabIndex={-1}
       className={`${DOCUMENT_SCROLL_HOST_CLASS} subtle-scrollbar h-full overflow-y-auto scroll-pt-0 outline-none`}
       style={{ overflowAnchor: 'auto' }}
     >
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -1114,6 +1119,7 @@ function ActivityEntry({
         mode={effectiveIsSourceMode ? 'source' : 'wysiwyg'}
         initialScrollTop={warmSnapshot?.scrollTop}
         bodyAnchorRef={bodyAnchorRef}
+        takesReadingKeys={isFocusedEditor && isDualEditor}
       >
         {recoveryView ? (
           <ServerRestartRecoveryPanel view={recoveryView} />

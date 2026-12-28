@@ -64,7 +64,9 @@ function SuggestionRow({
         >
           H{item.level}
         </span>
-        <span className="truncate font-medium">{item.text}</span>
+        <span translate="no" className="truncate font-medium">
+          {item.text}
+        </span>
       </>
     );
   }
@@ -74,11 +76,16 @@ function SuggestionRow({
     <>
       <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-medium">
+        <span
+          translate={item.kind === 'create' || item.kind === 'link' ? undefined : 'no'}
+          className="truncate font-medium"
+        >
           {item.kind === 'create' || item.kind === 'link' ? item.actionLabel : item.title}
         </span>
         {detail !== null && (
-          <span className="line-clamp-2 break-all text-xs text-muted-foreground">{detail}</span>
+          <span translate="no" className="line-clamp-2 break-all text-xs text-muted-foreground">
+            {detail}
+          </span>
         )}
       </span>
     </>

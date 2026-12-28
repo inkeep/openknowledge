@@ -6,6 +6,7 @@ import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { hashNamesDocument } from '@/lib/doc-hash';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { getEditorForDoc } from './active-editor';
+import { DOCUMENT_SCROLL_HOST_SELECTOR } from './document-scrollports';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
 import { type HeldInput, heldKeyInput, replayIntoProseMirror } from './rename-focus-held-input';
 import { getEditorView } from './utils/get-editor-view';
@@ -50,6 +51,10 @@ const CHORD_KEYS_FILES_ACTS_ON = new Set(['z', 'y', 'a', 'c', 'x', 'd', 'backspa
 
 export function getRenameFocusTarget(): string | null {
   return pending?.toDocumentPath ?? null;
+}
+
+export function hasInputWaitingFor(documentPath: string): boolean {
+  return orphanedInput.some((waiting) => waiting.documentPath === documentPath);
 }
 
 const CODE_MIRROR_HOST_BY_MODE = { source: 'sourceEditor', text: 'textDocEditor' } as const;
@@ -156,6 +161,14 @@ function isFileTree(target: EventTarget | null): boolean {
   return target instanceof Element && target.matches('file-tree-container');
 }
 
+function isPageItself(target: EventTarget | null): boolean {
+  return (
+    target === document.body ||
+    target === document.documentElement ||
+    (target instanceof Element && target.matches(DOCUMENT_SCROLL_HOST_SELECTOR))
+  );
+}
+
 function takesTyping(documentPath: string | null): boolean {
   if (documentPath === null) return false;
   const kind = documentEditorKind(documentPath);
@@ -165,7 +178,7 @@ function takesTyping(documentPath: string | null): boolean {
 function holdsInputFor(event: Event): boolean {
   if (!pending || !takesTyping(pending.toDocumentPath ?? pending.fromDocumentPath)) return false;
   const { target } = event;
-  if (target === document.body || target === document.documentElement) return true;
+  if (isPageItself(target)) return true;
   if (isFileTree(target)) return !isEditableKeyboardTarget(event.composedPath()[0] ?? null);
   return (
     pending.toDocumentPath !== null &&
@@ -240,7 +253,7 @@ function isEditorTarget(target: EventTarget | null): boolean {
 }
 
 function onFocusIn(event: FocusEvent): void {
-  if (event.target === document.body) return;
+  if (isPageItself(event.target)) return;
   if (isEditorTarget(event.target)) {
     queueMicrotask(() => releaseIntoPageAt(document.activeElement));
     return;
@@ -271,7 +284,7 @@ function onPointerDown(event: PointerEvent): void {
 
 function onNavigationKeyDown(event: KeyboardEvent): void {
   if (isEditorTarget(event.target)) return;
-  if (event.target === document.body && event.key !== 'Tab' && event.key !== 'Escape') return;
+  if (isPageItself(event.target) && event.key !== 'Tab' && event.key !== 'Escape') return;
   if (
     event.key === 'Tab' ||
     event.key === 'Escape' ||

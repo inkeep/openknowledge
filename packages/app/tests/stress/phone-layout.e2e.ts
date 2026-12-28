@@ -64,3 +64,28 @@ test('on a phone a comment marker stays beside the text, and opening the comment
   expect(header.x).toBeGreaterThanOrEqual(0);
   expect(header.x + header.width).toBeLessThanOrEqual(PHONE.width);
 });
+
+test('spreading two fingers over a sentence zooms the page', async ({ page, api }) => {
+  const sentence = 'Leave the bread to cool on a rack.';
+  await api.seedDocs([{ name: 'Bread', markdown: sentence }]);
+  await page.goto('/#/Bread.md');
+  await waitForActiveProviderSynced(page);
+  const line = page.getByLabel('Page content', { exact: true }).getByText(sentence);
+  await expect(line).toBeInViewport();
+  const y = await line.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return rect.top + rect.height / 2;
+  });
+  const session = await page.context().newCDPSession(page);
+  for (let step = 0; step <= 9; step++) {
+    await session.send('Input.dispatchTouchEvent', {
+      type: step === 0 ? 'touchStart' : 'touchMove',
+      touchPoints: [
+        { id: 0, x: 150 - step * 12, y },
+        { id: 1, x: 250 + step * 12, y },
+      ],
+    });
+  }
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(() => page.evaluate(() => window.visualViewport?.scale)).toBeGreaterThan(1);
+});

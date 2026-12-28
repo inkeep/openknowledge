@@ -2,7 +2,7 @@ import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Notice } from '@/lib/toast';
 import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
-import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
+import { renderedNotice } from '@/test-utils/rendered-message.test-helper';
 import { setBrowserBrainId } from './brain-capabilities';
 import type { TrashReceipt } from './brain-files';
 import { switchBrainScope } from './brain-scope';
@@ -23,6 +23,7 @@ import {
   trashedItem,
   undoOrRedoFileOp,
 } from './content-trash';
+import { subscribeToDocumentsChanged } from './documents-events';
 import { setFolderSync } from './folder-sync-store';
 import { enterListedBrain } from './shown-brain-listing.test-helper';
 
@@ -40,7 +41,7 @@ vi.mock('@/lib/toast', async (importOriginal) => {
       ...actual.toast,
 
       show: (notice: Notice) => {
-        const rendered = { ...notice, title: renderedMessageText(notice.title) };
+        const rendered = renderedNotice(notice);
         if (notice.tone === undefined) defaultNotices(rendered);
         if (notice.tone === 'error') errorNotices(rendered);
         if (notice.tone === 'warning') warningNotices(rendered);
@@ -558,44 +559,53 @@ describe('a delete undone through the Cloud trash', () => {
     expect(successNotices).not.toHaveBeenCalled();
   });
 
-  test('undoing a two-item delete cut short by a brain change says how many came back, and in which brain', async () => {
-    onTestFinished(() => switchBrainScope({ brainPath: null }));
-    enterListedBrain({
-      brain: {
-        host: 'device',
-        brainId:
-          parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
-          expect.unreachable('the brain id parses'),
-      },
-      server: 'http://127.0.0.1:4242',
-      name: 'Atlas',
-      folder: '/Users/me/Atlas',
-    });
-    trashRestores = {
-      e1: { kind: 'document', path: 'a', restoredPath: 'a' },
-      e2: { kind: 'document', path: 'b', restoredPath: 'b' },
-    };
-    const secondRestore = Promise.withResolvers<void>();
-    heldRestores.set('e1', secondRestore.promise);
-    const step = deleteStep([trashed('e1', 'a.md'), trashed('e2', 'b.md')]);
-    if (step === null) throw new Error('the delete answered no trash entry');
-    recordFileOp(step);
+  test.each([
+    [true, 2, 'Restored 1 of 2 items in Atlas', 'One more could not be confirmed.'],
+    [false, 2, 'Restored 0 of 2 items in Atlas', 'Could not confirm 2 changes'],
+    [
+      false,
+      3,
+      'Restored 0 of 3 items in Atlas',
+      'The other one was not restored. Could not confirm 2 changes',
+    ],
+  ])(
+    'Undo on brain switch, first reply %s, of %i items',
+    async (answered, total, title, description) => {
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
+      enterListedBrain({
+        brain: {
+          host: 'device',
+          brainId:
+            parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
+            expect.unreachable('the brain id parses'),
+        },
+        server: 'http://127.0.0.1:4242',
+        name: 'Atlas',
+        folder: '/Users/me/Atlas',
+      });
+      trashRestores = {
+        e1: { kind: 'document', path: 'a', restoredPath: 'a' },
+        e2: { kind: 'document', path: 'b', restoredPath: 'b' },
+      };
+      if (!answered) unanswered.add('e2');
+      const secondRestore = Promise.withResolvers<void>();
+      heldRestores.set('e1', secondRestore.promise);
+      const deleted = [trashed('e0', 'z.md'), trashed('e1', 'a.md'), trashed('e2', 'b.md')];
+      const step = deleteStep(deleted.slice(-total));
+      if (step === null) throw new Error('the delete answered no trash entry');
+      recordFileOp(step);
 
-    const undo = undoOrRedoFileOp('undo');
-    await vi.waitFor(() => expect(requestedRestores).toEqual(['e2', 'e1']));
-    switchBrainScope({ brainPath: '/projects/prj_other' });
-    secondRestore.resolve();
-    await undo;
+      const undo = undoOrRedoFileOp('undo');
+      await vi.waitFor(() => expect(requestedRestores).toEqual(['e2', 'e1']));
+      switchBrainScope({ brainPath: '/projects/prj_other' });
+      secondRestore.resolve();
+      await undo;
 
-    expect(defaultNotices).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Restored 1 of 2 items in Atlas',
-        description: 'One more could not be confirmed.',
-      }),
-    );
-    expect(successNotices).not.toHaveBeenCalled();
-    expect(errorNotices).not.toHaveBeenCalled();
-  });
+      expect(defaultNotices).toHaveBeenCalledWith(expect.objectContaining({ title, description }));
+      expect(successNotices).not.toHaveBeenCalled();
+      expect(errorNotices).toHaveBeenCalledTimes(answered ? 0 : 1);
+    },
+  );
 
   test('undoing a two-item delete whose first restore is answered as the brain changes counts that one as restored', async () => {
     onTestFinished(() => switchBrainScope({ brainPath: null }));
@@ -760,6 +770,8 @@ describe('a delete undone through the Cloud trash', () => {
   });
 
   test('a restore whose answer never arrived stays undoable, and the next undo resends the same entry', async () => {
+    const refreshed: string[][] = [];
+    onTestFinished(subscribeToDocumentsChanged((channels) => refreshed.push(channels)));
     unanswered = new Set(['e1']);
     recordFileOp({
       kind: 'delete',
@@ -768,7 +780,13 @@ describe('a delete undone through the Cloud trash', () => {
     });
 
     await undoOrRedoFileOp('undo');
-    expect(errorNotices).toHaveBeenCalled();
+    expect(errorNotices).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        title: 'Could not confirm the change. Check Files before trying again.',
+        lifetime: { kind: 'until-closed' },
+      }),
+    );
+    expect(refreshed).toEqual([['files', 'backlinks', 'graph']]);
     expect(hasFileOp('undo')).toBe(true);
 
     unanswered.clear();
@@ -781,8 +799,17 @@ describe('a delete undone through the Cloud trash', () => {
     expect(hasFileOp('undo')).toBe(false);
   });
 
-  test('a refusal that may pass on a retry keeps only that entry undoable', async () => {
-    trashRefusals = { e1: { status: 503, code: 'SERVICE_UNAVAILABLE', reason: 'unavailable' } };
+  test.each([
+    [
+      { status: 503, code: 'SERVICE_UNAVAILABLE', reason: 'unavailable' },
+      "Couldn't restore a.md. Try again.",
+    ],
+    [
+      { status: 504, code: 'GATEWAY_TIMEOUT' },
+      'Could not confirm the change. Check Files before trying again.',
+    ],
+  ])('a partial Undo with %o keeps only that entry undoable', async (refusal, title) => {
+    trashRefusals = { e1: refusal };
     trashRestores = { e2: { kind: 'document', path: 'b.md', restoredPath: 'b.md' } };
     recordFileOp({
       kind: 'delete',
@@ -791,6 +818,7 @@ describe('a delete undone through the Cloud trash', () => {
     });
 
     await undoOrRedoFileOp('undo');
+    expect(errorNotices).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title }));
     expect(hasFileOp('undo')).toBe(true);
 
     trashRefusals = {};

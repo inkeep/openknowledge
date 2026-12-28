@@ -285,7 +285,6 @@ function buildClipboardState(): EditorClipboard {
 
 interface BuildEditorOptionsArgs {
   provider: HocuspocusProvider;
-  placeholder?: string;
   clipboard: EditorClipboard;
   ctorStart: number;
   prebuiltMapping?: ProsemirrorMapping;
@@ -584,7 +583,7 @@ function keepTableTextUncovered(editor: Editor, transaction: PMTransaction): voi
 }
 
 function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions> {
-  const { provider, placeholder, clipboard, ctorStart } = args;
+  const { provider, clipboard, ctorStart } = args;
   let created: Editor | undefined;
   return {
     editable: canEditDocument(provider),
@@ -616,7 +615,6 @@ function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions
         'aria-description': t`Press Escape twice to leave the editor.`,
         'aria-readonly': String(!created?.options.editable),
         class: 'pt-4 pb-4 h-full',
-        ...(placeholder === undefined ? {} : { 'data-empty-placeholder': placeholder }),
       }),
       ...clipboard.editorProps,
       handleScrollToSelection: scrollCaretIntoView,
@@ -635,7 +633,6 @@ function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions
 
 interface BuildPatternDConstructorOptionsArgs {
   provider: HocuspocusProvider;
-  placeholder?: string;
   clipboard: EditorClipboard;
   ctorStart: number;
   onWedged?: (detail: WedgeDetail) => void;
@@ -647,12 +644,11 @@ type PatternDConstructorOptions = Partial<EditorOptions> & { element: null };
 export function buildPatternDConstructorOptions(
   args: BuildPatternDConstructorOptionsArgs,
 ): PatternDConstructorOptions {
-  const { provider, placeholder, clipboard, ctorStart, onWedged, holdUntilServerHasEdits } = args;
+  const { provider, clipboard, ctorStart, onWedged, holdUntilServerHasEdits } = args;
   const fragment = provider.document.getXmlFragment('default');
   const prebuiltMapping: ProsemirrorMapping = new Map();
   const baseOptions = buildEditorOptions({
     provider,
-    placeholder,
     clipboard,
     ctorStart,
     prebuiltMapping,
@@ -708,7 +704,6 @@ export const TiptapEditor: FC<TiptapEditorProps> = ({
     const tipTapEditor = new Editor(
       buildPatternDConstructorOptions({
         provider,
-        placeholder,
         clipboard,
         ctorStart,
         onWedged: ({ externalSeq, appliedSeq }) => {
@@ -748,6 +743,10 @@ export const TiptapEditor: FC<TiptapEditorProps> = ({
   const retired = retiredProviderPromise(provider);
   if (retired !== undefined) use(retired);
   const editor = entry.editor;
+
+  useLayoutEffect(() => {
+    editor.view.dom.setAttribute('data-empty-placeholder', placeholder ?? t`Type '/' for commands`);
+  }, [editor, placeholder]);
 
   useEffect(() => {
     const awareness = provider.awareness;

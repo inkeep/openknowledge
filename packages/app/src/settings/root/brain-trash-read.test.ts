@@ -105,7 +105,7 @@ describe('a change to the trash whose answer was lost', () => {
       send: restoreOne,
       left: 'the entry',
       items: [entry('one')],
-      outcome: 'failed',
+      outcome: 'unanswered',
     },
     {
       change: 'a restore',

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { registerEditor, unregisterEditor } from './active-editor';
+import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports';
 import { fullPageCmCommands } from './full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
 import {
@@ -549,10 +550,16 @@ describe('typing on after Enter in the name field, before the page takes the cur
     paste(row, 'pasted ');
     row.blur();
     await userEvent.keyboard('end');
+    const pageBeingRead = document.createElement('section');
+    pageBeingRead.className = DOCUMENT_SCROLL_HOST_CLASS;
+    pageBeingRead.tabIndex = -1;
+    document.body.append(pageBeingRead);
+    pageBeingRead.focus();
+    await userEvent.keyboard('ing');
     const created = takeTheCursor('New.md');
     await userEvent.keyboard('!');
 
-    expect(created.getHTML()).toBe('<p>The</p><p>pasted end!</p>');
+    expect(created.getHTML()).toBe('<p>The</p><p>pasted ending!</p>');
     expect(reached).toEqual([]);
   });
 

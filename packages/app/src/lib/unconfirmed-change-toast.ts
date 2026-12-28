@@ -4,7 +4,7 @@ import { unconfirmedSkillChangeGuidance } from '@/lib/public-api-guidance';
 import { renderOnLocaleChange } from '@/lib/render-localized-message';
 import { type Notice, type NoticeGroup, toast } from '@/lib/toast';
 
-const UNCONFIRMED_CHANGES: NoticeGroup = {
+export const UNCONFIRMED_CHANGES: NoticeGroup = {
   kind: 'unconfirmed-change',
   summary: (count) =>
     renderOnLocaleChange(

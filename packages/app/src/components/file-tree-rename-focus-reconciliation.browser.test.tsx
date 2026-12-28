@@ -280,6 +280,7 @@ vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
     ...actual,
     useDocumentContext: () => ({
       activePath: 'foo.md',
+      getFocusedRoute: () => '#/foo.md',
       openTabs: ['foo.md', 'notes/a.md', 'notes/b.md', 'notes/missing.md'],
       providerPool: {
         localDocumentIds: async () =>

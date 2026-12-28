@@ -406,6 +406,7 @@ function OutlinePanelInner({
                         : 'text-muted-foreground group-hover/outline-row:text-foreground',
                     )}
                     style={{ paddingInlineStart: `${(heading.level - 1) * LEVEL_W + 20}px` }}
+                    translate="no"
                     title={label}
                   >
                     <span className="truncate">{label}</span>

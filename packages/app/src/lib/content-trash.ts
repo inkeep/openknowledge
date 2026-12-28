@@ -10,16 +10,13 @@ import {
   StillMovingRefusalSchema,
 } from '@inkeep/openknowledge-core/public-api';
 import type { TrashEntry } from '@inkeep/openknowledge-core/schemas/api';
+import { locateServedSkillPath } from '@inkeep/openknowledge-core/skills-catalog/served-skill';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { i18n } from '@lingui/core';
 import { msg, plural, t } from '@lingui/core/macro';
 import { createElement, Fragment, type ReactNode, useSyncExternalStore } from 'react';
 import { renderEntityName } from '@/components/entity-name';
-import {
-  type BrainRequestScope,
-  cutInFlight,
-  takeBrainRequestScope,
-} from '@/lib/public-api-client';
+import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { msUntil } from '@/lib/time';
 import { type ToastId, toast } from '@/lib/toast';
@@ -36,10 +33,17 @@ import {
   failedOpenWriteGuidance,
   publicApiCall,
   refusedAfterFailedOpen,
+  thrownWriteMayHaveApplied,
 } from './public-api-failure';
-import { clientOutdatedGuidance, unreadableAnswerGuidance } from './public-api-guidance';
+import {
+  clientOutdatedGuidance,
+  unconfirmedFileChangeGuidance,
+  unconfirmedSkillChangeGuidance,
+  unreadableAnswerGuidance,
+} from './public-api-guidance';
 import { brainNameOf } from './shown-brain-listing';
 import { formatToolList } from './tool-list-format';
+import { showUnconfirmedChange, UNCONFIRMED_CHANGES } from './unconfirmed-change-toast';
 
 export interface TreeItem {
   readonly kind: TrashEntry['kind'];
@@ -101,6 +105,7 @@ type RestoreFailureCause =
   | 'forbidden'
   | 'client-outdated'
   | 'project-open-failed'
+  | 'unconfirmed'
   | 'other'
   | { readonly kind: 'folder-sync-paused'; readonly message: string };
 
@@ -391,6 +396,10 @@ export async function restoreTrashEntry(
       restore({ brainId, entryId: id }),
     );
   } catch (error) {
+    if (thrownWriteMayHaveApplied(error)) {
+      if (!scope?.signal.aborted) console.warn('[content-trash] restore unconfirmed', error);
+      return { ok: false, refusal: 'retryable', cause: 'unconfirmed' };
+    }
     if (classifyPublicApiError(error).source !== 'api') throw error;
     const refusal = restoreRefusal(error);
     if (refusal !== 'retryable') forgetTrashed((entry) => entry.id !== id);
@@ -411,6 +420,24 @@ export async function restoreTrashEntry(
   }
   const { entry, restoredPath, filesMissing } = parsed.data;
   return { ok: true, deletedPath: entry.path, restoredPath, filesMissing };
+}
+
+interface TrashedPath {
+  readonly kind: string;
+  readonly path: string;
+}
+
+export function isSkillBundle({ kind, path }: TrashedPath): boolean {
+  return kind === 'folder' && locateServedSkillPath(`${path}/SKILL.md`)?.rel === 'SKILL.md';
+}
+
+export function showUnconfirmedRestore(label: string, item: TrashedPath): void {
+  emitDocumentsChanged(['files', 'backlinks', 'graph']);
+  showUnconfirmedChange(
+    isSkillBundle(item) ? unconfirmedSkillChangeGuidance() : unconfirmedFileChangeGuidance(),
+    renderEntityName(label),
+    'brain',
+  );
 }
 
 export function restoreFailureMessage(
@@ -563,17 +590,15 @@ async function restoreEntries(
   readonly restored: readonly RestoredItem[];
   readonly filesMissing: boolean;
   readonly unanswered: readonly TrashedItem[];
-  readonly unconfirmed: boolean;
+  readonly unconfirmed: number;
 }> {
   const restored: RestoredItem[] = [];
   const unanswered: TrashedItem[] = [];
   let filesMissing = false;
-  let unconfirmed = false;
+  let unconfirmed = 0;
   for (const entry of [...entries].reverse()) {
-    let thrown: unknown = null;
     const outcome = await restoreTrashEntry(entry.id, scope).catch(
       (error: unknown): TrashRestoreOutcome => {
-        thrown = error;
         if (!scope.signal.aborted) console.warn('[content-trash] restore failed', error);
         return { ok: false, refusal: 'retryable', cause: 'other' };
       },
@@ -588,11 +613,13 @@ async function restoreEntries(
       if (scope.signal.aborted) break;
       continue;
     }
-    if (scope.signal.aborted) {
-      unconfirmed = cutInFlight(thrown);
-      break;
-    }
+    if (outcome.cause === 'unconfirmed') unconfirmed += 1;
+    if (scope.signal.aborted) break;
     if (outcome.refusal === 'retryable') unanswered.unshift(entry);
+    if (outcome.cause === 'unconfirmed') {
+      showUnconfirmedRestore(entry.label, entry.item);
+      continue;
+    }
     const message = restoreFailureMessage(renderEntityName(entry.label), outcome);
     if (outcome.refusal === 'unreadable') toast.show({ title: message, tone: 'warning' });
     else toast.show({ title: message, tone: 'error' });
@@ -603,7 +630,7 @@ async function restoreEntries(
 interface Flipped {
   readonly step: FileOpStep | null;
   readonly filesMissing: boolean;
-  readonly unconfirmed?: boolean;
+  readonly unconfirmed: number;
   readonly message?: ReactNode;
   readonly kept?: FileOpStep;
 }
@@ -680,7 +707,8 @@ function flipFor(step: FileOpStep, actor: FileOpPerformer | null): Flip | null {
     if (actor === null) return null;
     return async (direction) => {
       const inverse = [...step.moves].reverse().map(({ from, to }) => ({ from: to, to: from }));
-      const { moved, failure, unconfirmed = false } = await actor.move(inverse);
+      const { moved, failure, unconfirmed: moveUnconfirmed } = await actor.move(inverse);
+      const unconfirmed = moveUnconfirmed ? 1 : 0;
       if (failure !== null)
         toast.show({ title: failureMessage(stepLabel(step), direction, failure), tone: 'error' });
       if (moved.length === 0)
@@ -720,7 +748,8 @@ function flipFor(step: FileOpStep, actor: FileOpPerformer | null): Flip | null {
   }
   if (actor === null) return null;
   return async (direction) => {
-    const { trashed, failure, unconfirmed = false } = await actor.trash(place.items);
+    const { trashed, failure, unconfirmed: trashUnconfirmed } = await actor.trash(place.items);
+    const unconfirmed = trashUnconfirmed ? 1 : 0;
     if (failure !== null)
       toast.show({ title: failureMessage(stepLabel(step), direction, failure), tone: 'error' });
     if (trashed.length === 0)
@@ -923,7 +952,20 @@ function showCutShort(
   brain: string,
 ): void {
   const { done, total } = cutShortCounts(step, flipped);
-  toastCutShort(cutShortChange(step, direction), done, total, brain, flipped?.unconfirmed === true);
+  const change = cutShortChange(step, direction);
+  const unconfirmed = flipped?.unconfirmed ?? 0;
+  if (unconfirmed > 1) {
+    const { counted, rest } = CUT_SHORT_WORDS[change];
+    const never = total - done - unconfirmed;
+    const uncertain = UNCONFIRMED_CHANGES.summary(unconfirmed);
+    toast.show({
+      title: counted(done, total, brain),
+      description:
+        never > 0 ? createElement(Fragment, null, rest(never), ' ', uncertain) : uncertain,
+    });
+    return;
+  }
+  toastCutShort(change, done, total, brain, unconfirmed === 1);
 }
 
 async function travel(

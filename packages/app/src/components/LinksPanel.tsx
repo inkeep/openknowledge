@@ -178,6 +178,7 @@ function LinkRow({
       target={external ? '_blank' : undefined}
       rel={external ? 'noopener noreferrer' : undefined}
       aria-label={ariaLabel}
+      translate="no"
       title={titleHover}
       onClick={
         external
@@ -191,7 +192,7 @@ function LinkRow({
     >
       {title}
       {external ? (
-        <span className="sr-only">
+        <span translate="yes" className="sr-only">
           {' '}
           {opensLocally ? (
             <Trans>(opens in its default app or shows it in its folder)</Trans>
@@ -204,6 +205,7 @@ function LinkRow({
   ) : (
     <BareButton
       aria-label={ariaLabel}
+      translate="no"
       title={titleHover}
       disabled={disabled}
       onClick={onClick}
@@ -222,7 +224,7 @@ function LinkRow({
       <div className="min-w-0 flex-1 space-y-0.5 text-1sm">
         {primaryInteractive}
         {showPath ? (
-          <div className="truncate font-mono text-xs text-muted-foreground">
+          <div translate="no" className="truncate font-mono text-xs text-muted-foreground">
             {path}
             {anchor ? <span className="ml-1">· #{anchor}</span> : null}
           </div>
@@ -335,7 +337,7 @@ function BacklinksSection({
                       path={compactDocPath(backlink.path)}
                       titleHover={backlink.path}
                       anchor={backlink.anchor}
-                      href={routeHref(hashFromDocPath(backlinkPath, backlink.anchor))}
+                      href={routeHref(hashFromDocPath(backlinkPath))}
                       onClick={() => {
                         if (backlinkDocumentPath !== undefined)
                           onDestinationRequested?.(backlinkDocumentPath);

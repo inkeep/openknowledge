@@ -647,6 +647,35 @@ test('files dragged into a folder together all show there at once, stay there wh
   expect(shownIn('notes/')).toEqual(inNotes);
 });
 
+test.each([
+  ['rename', 'other.md', 'final.md'],
+  ['folder rename', 'notes', 'archive/'],
+  ['drag', 'other.md', 'notes/other.md'],
+  ['paste', 'other.md', 'notes/other.md'],
+])(
+  'a %s that finishes after opening another page updates the old tab without selecting it',
+  async (action, source, destination) => {
+    const renaming = held();
+    const { sentPaths } = await openFilesWindow({ changes: { rename: renaming.answer } });
+    await row(source).dblClick();
+    if (action === 'folder rename') await tab('notes/').dblClick();
+    if (action === 'drag') await userEvent.dragAndDrop(row(source), row('notes'));
+    else if (action === 'paste') {
+      await userEvent.keyboard(
+        '{ControlOrMeta>}x{/ControlOrMeta}{Home}{ControlOrMeta>}v{/ControlOrMeta}',
+      );
+    } else await renameInline(source, destination.replace(/\/$/, ''));
+
+    await expect.poll(() => sentPaths('rename')).toHaveLength(1);
+    await row('source.md').click();
+    await expect.poll(shownAddress).toBe('source.md');
+    renaming.release();
+
+    await expect.element(tab(destination)).toBeVisible();
+    expect(shownAddress()).toBe('source.md');
+  },
+);
+
 test('a file still uploading stays open and moves with its folder, also when the files show the new place before the move answers, unless the person went to another tab', async ({
   signal,
 }) => {

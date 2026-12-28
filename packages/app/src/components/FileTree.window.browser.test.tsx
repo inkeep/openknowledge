@@ -833,3 +833,18 @@ test('a Skills section taller than the room left stays on screen below Files and
   const rows = () => skills.element().querySelector('[data-slot="collapsible-content"]');
   await eventually(() => rows()?.clientHeight).toBe(560);
 });
+
+test('file and folder names stay out of browser translation in Files and on tabs', async () => {
+  await openTreeWindow(['Intro.md', 'Atlas/Index.md']);
+  await open('#/Atlas/Index.md', 'Atlas/Index.md');
+
+  await expect.element(treeRow('Index.md')).toBeVisible();
+  expect.soft(treeRow('Atlas').element()).toHaveAttribute('translate', 'no');
+  expect.soft(treeRow('Index.md').element()).toHaveAttribute('translate', 'no');
+  const tab = page.getByRole('button', { name: 'Atlas/Index.md', exact: true });
+  expect.soft(tab.getByText('Index', { exact: true }).element()).toHaveProperty('translate', false);
+  await tab.hover();
+  const tooltip = page.getByRole('tooltip');
+  await expect.element(tooltip).toBeVisible();
+  expect(tooltip.element()).toHaveProperty('translate', false);
+});

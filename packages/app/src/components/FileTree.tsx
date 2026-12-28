@@ -283,6 +283,7 @@ import {
   beginExplicitRenameFocus,
   cancelRenameFocusIntent,
   dropRenameFocus,
+  hasInputWaitingFor,
   moveCreatedFileFocus,
   resolveExplicitRenameFocus,
 } from '@/editor/rename-focus-intent';
@@ -2901,17 +2902,41 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       return next;
     });
 
+    function stillFocused(from: string | null, to: string) {
+      const focused = getFocusedRoute();
+      return focused === from || focused === to;
+    }
+
     if (
       currentActiveFolderPath &&
       nextActiveFolderPath &&
-      nextActiveFolderPath !== currentActiveFolderPath
+      nextActiveFolderPath !== currentActiveFolderPath &&
+      stillFocused(
+        hashFromFolderPath(currentActiveFolderPath),
+        hashFromFolderPath(nextActiveFolderPath),
+      )
     ) {
       navigateWithPulse({ kind: 'folder', folderPath: nextActiveFolderPath });
-    } else if (nextActivePath && nextActivePath !== currentActivePath) {
+    } else if (
+      nextActivePath &&
+      nextActivePath !== currentActivePath &&
+      (hasInputWaitingFor(nextActivePath) ||
+        stillFocused(
+          currentActivePath
+            ? hashFromDocOrArtifactName(currentActivePath)
+            : currentActiveAssetPath && hashFromAssetPath(currentActiveAssetPath),
+          hashFromDocOrArtifactName(nextActivePath),
+        ))
+    ) {
       navigateWithPulse({ kind: 'doc', documentPath: nextActivePath });
     } else if (
       nextActiveAssetPath &&
-      (activeDocToAssetPath ||
+      ((activeDocToAssetPath &&
+        currentActivePath &&
+        stillFocused(
+          hashFromDocOrArtifactName(currentActivePath),
+          hashFromAssetPath(activeDocToAssetPath),
+        )) ||
         (nextActiveAssetPath !== currentActiveAssetPath &&
           getFocusedRoute() === hashFromAssetPath(nextActiveAssetPath)))
     ) {

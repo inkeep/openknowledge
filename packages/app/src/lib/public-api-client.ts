@@ -237,10 +237,6 @@ export function scopeCutOf(error: unknown): ScopeCut | null {
   return publicApiChangeMayHaveApplied(classifyPublicApiError(error)) ? 'in-flight' : 'not-sent';
 }
 
-export function cutInFlight(error: unknown): boolean {
-  return scopeCutOf(error) === 'in-flight';
-}
-
 export function endedScopeInFlight(): DOMException {
   return scopeEndedReason();
 }

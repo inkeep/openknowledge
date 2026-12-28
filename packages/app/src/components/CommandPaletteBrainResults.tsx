@@ -302,7 +302,10 @@ export function CommandPaletteBrainResults({
             <HighlightedText query={matchText} text={escapeNameForDisplay(entry.path)} />
           </UserText>
           {entry.snippet ? (
-            <UserText className="max-h-10 overflow-hidden text-muted-foreground text-xs leading-relaxed">
+            <UserText
+              translate="yes"
+              className="max-h-10 overflow-hidden text-muted-foreground text-xs leading-relaxed"
+            >
               <HighlightedText query={matchText} text={entry.snippet} />
             </UserText>
           ) : null}

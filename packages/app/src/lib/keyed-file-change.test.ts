@@ -7,7 +7,7 @@ import { createFolder, duplicateItem, type FileItem, moveItem } from './brain-fi
 import { switchBrainScope } from './brain-scope';
 import { sendFileDelete, sendKeyedFileChange } from './keyed-file-change';
 import { KEYED_FILE_CHANGE_TIMING, type KeyedFileChangeTiming } from './keyed-file-change-timing';
-import { cutInFlight, takeBrainRequestScope } from './public-api-client';
+import { scopeCutOf, takeBrainRequestScope } from './public-api-client';
 import { noteServerLost } from './server-reachability';
 
 const NOTE = documentItem('Note.md');
@@ -287,7 +287,7 @@ describe('sendKeyedFileChange', () => {
       () => undefined,
       (thrown: unknown) => thrown,
     );
-    expect(cutInFlight(error)).toBe(true);
+    expect(scopeCutOf(error)).toBe('in-flight');
     expect(sent).toHaveLength(1);
   });
 

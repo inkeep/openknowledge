@@ -316,6 +316,33 @@ describe('file operations undo and redo in order', () => {
     ]);
   });
 
+  test('a gateway timeout on Redo keeps only the unconfirmed folder to restore again', async () => {
+    recordFileOp({
+      kind: 'create',
+      label: '2 items',
+      place: {
+        in: 'tree',
+        items: [
+          { kind: 'file', path: 'notes' },
+          { kind: 'folder', path: 'drafts' },
+        ],
+      },
+    });
+    await undoOrRedoFileOp('undo');
+    fetchMock.mockResolvedValueOnce(new Response('Gateway timeout', { status: 504 }));
+
+    await undoOrRedoFileOp('redo');
+
+    expect(errorNotices).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        title: 'Could not confirm the change. Check Files before trying again.',
+      }),
+    );
+    expect(restored).toEqual(['t1']);
+    await undoOrRedoFileOp('redo');
+    expect(restored).toEqual(['t1', 't2']);
+  });
+
   test('a created item undoes into the trash and redoes by restoring that entry', async () => {
     recordFileOp({
       kind: 'create',

@@ -244,7 +244,12 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-center gap-2">
                 <FolderOpen className="size-5 text-muted-foreground" />
-                <h1 className="text-2xl font-normal tracking-tight">{heading}</h1>
+                <h1
+                  translate={data.title ? 'no' : undefined}
+                  className="text-2xl font-normal tracking-tight"
+                >
+                  {heading}
+                </h1>
               </div>
               <Button
                 onClick={() => {
@@ -308,9 +313,14 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
                           >
                             <EntryIcon entry={entry} />
                             <span className="flex min-w-0 flex-col">
-                              <span className="truncate">{entry.title}</span>
+                              <span translate="no" className="truncate">
+                                {entry.title}
+                              </span>
                               {entry.fileName && (
-                                <span className="truncate text-xs text-muted-foreground">
+                                <span
+                                  translate="no"
+                                  className="truncate text-xs text-muted-foreground"
+                                >
                                   {entry.fileName}
                                 </span>
                               )}

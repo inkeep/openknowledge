@@ -150,7 +150,7 @@ export const restoreBrainTrashEntry: BrainActionDefinition<
   send: (connection, { entryId }) =>
     connection.api.brains.trash.restore({ brainId: connection.brainId, entryId }),
   read: readBrainTrash,
-  landed: (trash, { entryId }) => entriesGone(trash, [entryId]),
+  landed: (trash, { entryId }) => (entriesGone(trash, [entryId]) === true ? true : 'unknown'),
   notFoundMayNameInput: true,
   staleReads: trashReads,
 };

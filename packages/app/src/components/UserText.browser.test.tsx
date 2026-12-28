@@ -48,6 +48,7 @@ describe('UserText', () => {
 
     const rendered = screen.getByTestId('subject');
     expect(rendered.tagName).toBe('BDI');
+    expect(within(rendered).getByText('quarterly').translate).toBe(false);
     expect(rendered.textContent).toBe('quarterly-report.md');
     expect(within(rendered).getByText('quarterly').tagName).toBe('MARK');
   });

@@ -38,7 +38,10 @@ export function CommandPaletteSettingsGroup({
         >
           <Settings />
           <span className="truncate">{row.label}</span>
-          <UserText className="ms-auto max-w-64 truncate text-muted-foreground text-xs">
+          <UserText
+            translate="yes"
+            className="ms-auto max-w-64 truncate text-muted-foreground text-xs"
+          >
             {row.place}
           </UserText>
         </CommandItem>

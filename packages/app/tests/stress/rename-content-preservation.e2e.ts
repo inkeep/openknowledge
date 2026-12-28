@@ -119,3 +119,43 @@ test('renaming the open page in the Markdown editor keeps its caret and takes th
     .poll(() => readFileSync(join(workerServer.contentDir, folder, 'roadmap.md'), 'utf-8'))
     .toBe('# Plan\n\nWritten before the rename, and after');
 });
+
+test('what I type right after a rename is saved, also when I open another page before the answer', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const folder = `rename-left-${randomUUID().slice(0, 8)}`;
+  ownedContentFolders.push(join(workerServer.contentDir, folder));
+  await api.seedDocs([
+    { name: `${folder}/plan`, markdown: 'Written before' },
+    { name: `${folder}/other`, markdown: 'Something else' },
+  ]);
+  await openWritten(page, `${folder}/plan.md`);
+  await page.locator('.ProseMirror[aria-label="Page content"]').click();
+  await page.keyboard.press('End');
+  const answer = Promise.withResolvers<void>();
+  const renamedOnServer = Promise.withResolvers<void>();
+  await page.route(/\/move$/, async (route) => {
+    const response = await route.fetch();
+    renamedOnServer.resolve();
+    await answer.promise;
+    await route.fulfill({ response });
+  });
+
+  await renameInTree(page, 'plan.md', 'roadmap');
+  await page.keyboard.type(' and after');
+  await renamedOnServer.promise;
+  await treeRow(page, 'other.md').click();
+  await expect(
+    page.locator(
+      `[data-ok-activity-host="${folder}/other.md"] .ProseMirror[contenteditable="true"]`,
+    ),
+  ).toContainText('Something else');
+  answer.resolve();
+
+  await expect
+    .poll(() => readFileSync(join(workerServer.contentDir, folder, 'roadmap.md'), 'utf-8'))
+    .toMatch(/^Written before and after\n?$/);
+  await page.unrouteAll({ behavior: 'wait' });
+});

@@ -76,3 +76,21 @@ test('an address with no page offers to create it, leaves nothing behind when le
     rmSync(onDisk, { force: true });
   }
 });
+
+test('when someone creates the empty page I am looking at, the writing hint changes in place', async ({
+  page,
+  api,
+}) => {
+  const path = `new-arrival-${randomUUID()}.md`;
+  await page.goto(`/#/${path}`);
+  const editor = page.getByRole('textbox', { name: 'Page content', exact: true });
+  const hint = () =>
+    editor.evaluate(
+      (element) => getComputedStyle(element.firstElementChild ?? element, '::before').content,
+    );
+  await expect.poll(hint).toContain('Start writing to create this page');
+
+  await api.createPage(path);
+  await expect(page.getByRole('treeitem', { name: path, exact: true })).toBeVisible();
+  await expect.poll(hint).toContain("Type '/' for commands");
+});

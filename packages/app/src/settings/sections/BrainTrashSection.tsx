@@ -1,5 +1,4 @@
 import type { OperationRefusalReason } from '@inkeep/openknowledge-core/public-api';
-import { locateServedSkillPath } from '@inkeep/openknowledge-core/skills-catalog/served-skill';
 import { msg, plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useQueryClient } from '@tanstack/react-query';
@@ -25,12 +24,15 @@ import { formatRelativeTimeAt } from '@/components/timeline-time';
 import { Button } from '@/components/ui/base-button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { TableBody, TableCell, TableRow } from '@/components/ui/table';
+import { getBrainScopeSignal } from '@/lib/brain-scope';
 import { formatLocalizedDecimalByteSize } from '@/lib/byte-size';
 import {
   forgetEveryTrashEntry,
   forgetTrashEntry,
+  isSkillBundle,
   refusalSentence,
   restoreRefusalReason,
+  showUnconfirmedRestore,
 } from '@/lib/content-trash';
 import { patchCachedReads } from '@/lib/data/cached-reads';
 import { usePendingActionInputs } from '@/lib/data/pending-action-inputs';
@@ -106,9 +108,7 @@ function shownKind(entry: BrainTrashEntry): ShownKind {
     case 'asset':
       return 'attachment';
     case 'folder':
-      return locateServedSkillPath(`${entry.path}/SKILL.md`)?.rel === 'SKILL.md'
-        ? 'skill'
-        : 'folder';
+      return isSkillBundle(entry) ? 'skill' : 'folder';
     case 'unknown':
       return 'file';
   }
@@ -180,12 +180,11 @@ export function BrainTrashSection({ unavailable }: BrainTrashSectionProps) {
   if (trash.data === undefined) return <BrainTrashPlaceholder />;
   const { retentionDays } = trash.data;
   const offersChanges = allows('brains.trash.restore') || allows('brains.trash.delete');
-  const entries = shownEntries(
-    trash.data.items.filter(
-      (entry) => entry.kind === 'unreadable' || !restoring.includes(entry.id),
-    ),
+  const listed = shownEntries(trash.data.items);
+  const entries = listed.filter(
+    (shown) => shown.kind === 'unreadable' || !restoring.includes(shown.entry.id),
   );
-  const allReadable = entries.every((shown) => shown.kind !== 'unreadable');
+  const allReadable = listed.every((shown) => shown.kind !== 'unreadable');
   const canEmpty = entries.length > 0 && allows('brains.trash.empty') && allReadable;
   return (
     <SettingsSectionLayout
@@ -205,8 +204,8 @@ export function BrainTrashSection({ unavailable }: BrainTrashSectionProps) {
             onClick={() =>
               emptying.ask(
                 {
-                  listedEntryIds: entries.map((shown) => shown.entry.id),
-                  itemCount: trashItemCount(entries),
+                  listedEntryIds: listed.map((shown) => shown.entry.id),
+                  itemCount: trashItemCount(listed),
                 },
                 emptyTrigger.current,
               )
@@ -458,7 +457,8 @@ interface RestoreFailureToast {
 
 function useRestoreFailure(shown: ShownEntry) {
   const { t } = useLingui();
-  const { name, kind } = shown;
+  const { name, entry, kind } = shown;
+  const scope = getBrainScopeSignal();
   return (error: Error): RestoreFailureToast | null => {
     const tryAgain = {
       tone: 'error',
@@ -538,6 +538,8 @@ function useRestoreFailure(shown: ShownEntry) {
           description: t`It's no longer in the trash.`,
         };
       case 'unanswered':
+        if (!scope.aborted) showUnconfirmedRestore(name, entry);
+        return null;
       case 'unconfirmed':
         return {
           tone: 'warning',

@@ -41,12 +41,12 @@ interface PropertyInlineLinksProps {
 export function PropertyInlineLinks({ text }: PropertyInlineLinksProps): ReactNode {
   const pageList = usePageListCache();
   if (!hasInlineLinks(text)) {
-    return <UserText>{text}</UserText>;
+    return <UserText translate="yes">{text}</UserText>;
   }
 
   const segments = tokenizePropertyInlineLinks(text);
   return (
-    <UserText data-testid="property-inline-links">
+    <UserText translate="yes" data-testid="property-inline-links">
       {segments.map((seg, i) => renderSegment(seg, i, pageList))}
     </UserText>
   );

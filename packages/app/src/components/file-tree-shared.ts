@@ -103,6 +103,8 @@ export function stampRowTitles(
   for (const row of shadow.querySelectorAll<HTMLElement>('[data-item-path]')) {
     const treePath = row.dataset.itemPath;
     if (!treePath) continue;
+    row.setAttribute('translate', 'no');
+    row.querySelector('[data-item-section="decoration"]')?.setAttribute('translate', 'yes');
     if (row === editing) {
       row.removeAttribute('title');
       continue;
@@ -112,6 +114,7 @@ export function stampRowTitles(
   }
   const anchor = shadow.querySelector<HTMLElement>('[data-type="context-menu-anchor"]');
   if (!anchor) return;
+  anchor.setAttribute('translate', 'no');
   const hoveredPath = shadow.querySelector<HTMLElement>(
     '[data-item-context-hover="true"][data-item-path]',
   )?.dataset.itemPath;

@@ -588,7 +588,7 @@ function TabPathTooltip({ children, path }: { children: ReactElement; path: stri
   return (
     <Tooltip>
       <TooltipTrigger render={children} />
-      <TooltipContent side="bottom" sideOffset={8} className="max-w-xs break-all">
+      <TooltipContent translate="no" side="bottom" sideOffset={8} className="max-w-xs break-all">
         {path}
       </TooltipContent>
     </Tooltip>
@@ -652,7 +652,7 @@ function DocumentTabButton({
         tabIndex={-1}
       >
         <TabConflictBadge hasConflict={hasConflict} />
-        <span className="contents" id={activeLabelId}>
+        <span translate="no" className="contents" id={activeLabelId}>
           <span className={cn('flex min-w-0 items-center', folderHint === undefined && 'flex-1')}>
             <span
               data-editor-tab-title-overflow={fadeTitle ? 'fade' : 'ellipsis'}
@@ -667,6 +667,7 @@ function DocumentTabButton({
           {folderHint !== undefined && (
             <span
               dir="auto"
+              translate={folderHint === '' ? 'yes' : 'no'}
               className="min-w-0 flex-1 truncate indent-1.5 font-normal text-muted-foreground"
             >
               {' '}
@@ -1356,6 +1357,7 @@ export function EditorTabs({
                           tabIndex={-1}
                         >
                           <span
+                            translate="no"
                             data-editor-tab-title-overflow={isActive ? 'fade' : 'ellipsis'}
                             className={cn('min-w-0 flex-1', getTabTitleOverflowClassName(isActive))}
                           >
@@ -1477,6 +1479,7 @@ export function EditorTabs({
                           tabIndex={-1}
                         >
                           <span
+                            translate="no"
                             data-editor-tab-title-overflow={isActive ? 'fade' : 'ellipsis'}
                             className={cn('min-w-0 flex-1', getTabTitleOverflowClassName(isActive))}
                           >

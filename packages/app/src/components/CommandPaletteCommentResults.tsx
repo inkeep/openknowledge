@@ -65,9 +65,8 @@ export function CommandPaletteCommentResults({
       {hits.map((hit) => {
         const { thread, message } = hit;
         const documentPath = commentPath(thread) ?? '';
-        const author = writtenByViewer(message, principalId)
-          ? t`You`
-          : (commentAuthorLabel(message) ?? '');
+        const isMine = writtenByViewer(message, principalId);
+        const author = isMine ? t`You` : (commentAuthorLabel(message) ?? '');
         return (
           <CommandItem
             key={`comment:${thread.id}`}
@@ -78,12 +77,14 @@ export function CommandPaletteCommentResults({
           >
             <MessageSquare className="mt-0.5" />
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <UserText className="truncate">
+              <UserText translate="yes" className="truncate">
                 <HighlightedText text={snippetOf(hit)} query={query} />
               </UserText>
               <span className="flex min-w-0 gap-1.5 text-muted-foreground text-xs">
                 {author === '' ? null : (
-                  <UserText className="max-w-1/2 truncate">{author}</UserText>
+                  <UserText translate={isMine ? 'yes' : 'no'} className="max-w-1/2 truncate">
+                    {author}
+                  </UserText>
                 )}
                 <UserText className="truncate">{documentPath}</UserText>
                 {thread.status === 'resolved' ? (

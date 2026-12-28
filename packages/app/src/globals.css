@@ -2330,7 +2330,7 @@ section[data-editor-pane-id] {
 }
 
 .ProseMirror p.is-empty::before,
-.ProseMirror[data-empty-placeholder]:empty::before {
+.ProseMirror[data-empty-placeholder]:read-write:empty::before {
   pointer-events: none;
   float: left;
   height: 0;
@@ -2341,7 +2341,7 @@ section[data-editor-pane-id] {
   content: attr(data-placeholder);
 }
 
-.ProseMirror[data-empty-placeholder]:empty::before {
+.ProseMirror[data-empty-placeholder]:read-write:empty::before {
   content: attr(data-empty-placeholder);
 }
 

@@ -1,8 +1,12 @@
 import { TextSelection } from '@tiptap/pm/state';
-import { useLayoutEffect } from 'react';
+import { type RefObject, useLayoutEffect } from 'react';
 import { type Doc, decodeStateVector, encodeStateVector, getState } from 'yjs';
 import { getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
-import { DOCUMENT_SCROLL_HOST_SELECTOR, type FullPageCmHost } from '@/editor/document-scrollports';
+import {
+  DOCUMENT_SCROLL_HOST_SELECTOR,
+  type FullPageCmHost,
+  focusPageForReading,
+} from '@/editor/document-scrollports';
 import {
   getFullPageCmEntryForDoc,
   subscribeFullPageCmViewRegistry,
@@ -223,6 +227,45 @@ function interruptedTypingIn(documentPath: string): InterruptedTyping | null {
     interrupted.brainPath === getBrainScope().brainPath
     ? interrupted
     : null;
+}
+
+function endAutomaticScrolling(page: HTMLElement): void {
+  page.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+}
+
+const READING_KEYS = [' ', 'ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'];
+
+export function usePageReadingKeys(
+  pane: RefObject<HTMLElement | null>,
+  documentPath: string | null,
+): void {
+  useLayoutEffect(() => {
+    if (documentPath === null) return;
+    const untilPressedElsewhere = new AbortController();
+    const { signal } = untilPressedElsewhere;
+    const readOn = (event: KeyboardEvent) => {
+      if (
+        event.target !== document.body ||
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !READING_KEYS.includes(event.key) ||
+        interruptedTypingIn(documentPath) !== null
+      )
+        return;
+      const page = pane.current;
+      if (!page || !canTakeFocus(page)) return;
+      endAutomaticScrolling(page);
+      focusPageForReading(page);
+    };
+    document.addEventListener('keydown', readOn, { signal });
+    document.addEventListener('pointerdown', () => untilPressedElsewhere.abort(), {
+      capture: true,
+      signal,
+    });
+    return () => untilPressedElsewhere.abort();
+  }, [pane, documentPath]);
 }
 
 export function useEditorFocusAfterServerRestart(

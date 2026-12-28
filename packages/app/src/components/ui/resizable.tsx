@@ -6,7 +6,13 @@ function ResizablePanelGroup({ className, ...props }: ResizablePrimitive.GroupPr
   return (
     <ResizablePrimitive.Group
       data-slot="resizable-panel-group"
-      className={cn('flex h-full w-full aria-[orientation=vertical]:flex-col', className)}
+      className={cn(
+        'flex h-full w-full aria-[orientation=vertical]:flex-col',
+        props.orientation === 'vertical'
+          ? '[&,&>[data-panel]>div]:[touch-action:pan-x_pinch-zoom]!'
+          : '[&,&>[data-panel]>div]:[touch-action:pan-y_pinch-zoom]!',
+        className,
+      )}
       {...props}
     />
   );
