@@ -1,4 +1,4 @@
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
 
 const openConnections = new Set<IDBDatabase>();
 const pendingOpens = new Map<Promise<IDBDatabase | null>, string>();
@@ -132,4 +132,5 @@ localStorage.clear();
 sessionStorage.clear();
 await deleteAllDatabases();
 
+beforeEach(() => sessionStorage.clear());
 afterEach(deleteAllDatabases);

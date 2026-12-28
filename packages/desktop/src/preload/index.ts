@@ -423,11 +423,12 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
   },
 
   landing: {
-    takeStartTarget: async () => {
+    takeStartTarget: async (onTabs) => {
       const answer = await invoke('ok:landing:dispatch', { kind: 'take-target' });
       if (answer.kind !== 'take-target') {
         throw unexpectedKind('ok:landing:dispatch', 'take-target', answer.kind);
       }
+      if (answer.tabs) onTabs?.(answer.tabs);
       return answer.result;
     },
     onTarget(listener: (handed: WindowTargetDelivery) => void) {

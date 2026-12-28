@@ -493,6 +493,23 @@ describe('the state file keys windows and recent brains on identity', () => {
     expect(reloaded?.savedWindows).toEqual(windows);
   });
 
+  test('two main windows on the same brain keep distinct identities, even if a third repeats one', () => {
+    const windows = ['left', 'right', 'left'].map(
+      (id): SavedWindow => ({
+        kind: 'main',
+        id,
+        target: { kind: 'brain', brain: localBrain(1) },
+        bounds: FRAME,
+      }),
+    );
+    const saved = saveAndRead(setSavedWindows(emptyState(), windows));
+    expect(parseAppState(saved)?.savedWindows?.map(({ id }) => id)).toEqual([
+      'left',
+      'right',
+      undefined,
+    ]);
+  });
+
   test('a signed-out quit keeps window identities and Spaces until the brain is forgotten', () => {
     const spatial = { macos: { spaceUuid: 'space-east', displayUuid: 'Main' } };
     const brain = cloudBrain(2);

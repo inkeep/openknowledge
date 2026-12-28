@@ -428,9 +428,20 @@ export function installLanding<Id>(deps: LandingInstallDeps<Id>): Landing<Id> {
     const window = senderOf(event, LANDING_CHANNEL);
     const request = LandingRequestSchema.parse(raw);
     switch (request.kind) {
-      case 'take-target':
+      case 'take-target': {
         core.pageStarted(window);
-        return { kind: 'take-target', result: deps.registry.takeStartTarget(window) };
+        const result = deps.registry.takeStartTarget(window);
+        const ids = new Map(
+          mainWindowIds().map((peer) => [peer, deps.mainWindows.identityOf(peer).id]),
+        );
+        const id = ids.get(window);
+        if (id === undefined) return { kind: 'take-target', result };
+        const keep = [...ids.values()].filter((key) => key !== undefined);
+        for (const saved of deps.state.read().savedWindows ?? []) {
+          if (saved.kind === 'main' && saved.id) keep.push(saved.id);
+        }
+        return { kind: 'take-target', result, tabs: { id, keep } };
+      }
       case 'target-not-followed':
         core.targetNotFollowed(window, request.delivery);
         return { kind: 'target-not-followed', result: null };

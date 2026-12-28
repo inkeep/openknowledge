@@ -2585,10 +2585,18 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'landing.takeStartTarget',
-      call: (bridge) => issued(bridge.landing).takeStartTarget(),
+      call: async (bridge) => {
+        const received: unknown[] = [];
+        const start = await issued(bridge.landing).takeStartTarget((tabs) => received.push(tabs));
+        return { start, received };
+      },
       sent: ['ok:landing:dispatch', { kind: 'take-target' }],
-      answer: { kind: 'take-target', result: target },
-      returns: target,
+      answer: {
+        kind: 'take-target',
+        result: target,
+        tabs: { id: 'left', keep: ['left', 'right'] },
+      },
+      returns: { start: target, received: [{ id: 'left', keep: ['left', 'right'] }] },
     },
     {
       member: 'landing.openWindow',

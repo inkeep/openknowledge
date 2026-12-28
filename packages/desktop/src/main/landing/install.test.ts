@@ -60,6 +60,10 @@ const LANDING = 'ok:landing:dispatch';
 const ACCOUNT = 'ok:account:dispatch';
 const NOW = new Date('2026-11-16T12:00:00.000Z');
 const THIS_COMPUTER_HOME: WindowView = { kind: 'home', place: { host: 'device' } };
+const START = {
+  kind: 'take-target',
+  tabs: { id: expect.any(String), keep: expect.any(Array) },
+};
 const UPDATE_CHECK_LINK = { kind: 'settings', section: 'about', checkForUpdates: true } as const;
 
 type Handler = (event: AppWindowSender, raw: unknown) => Promise<unknown>;
@@ -93,6 +97,7 @@ function installRig(options: InstallRigOptions = {}) {
   const states = createShellWindowStates();
   const handlers = new Map<string, Handler>();
   const pages = new Map<number, PageWindow>();
+  const identities = new Map<AppWindowId, string>();
   const opened: { id: AppWindowId; target: WindowTarget | null }[] = [];
   const loneFilesOpened: string[] = [];
   const displays: (number | undefined)[] = [];
@@ -111,7 +116,9 @@ function installRig(options: InstallRigOptions = {}) {
     const page = pageWindow(nextId, events);
     nextId += 1;
     pages.set(page.id, page);
-    return add(page, kind, target);
+    const added = add(page, kind, target);
+    identities.set(added.id, `window-${added.id}`);
+    return added;
   };
 
   const notes = installNoteWindows({
@@ -143,10 +150,11 @@ function installRig(options: InstallRigOptions = {}) {
         options.prepare?.(placement);
         displays.push(placement.externalOpen?.preferredDisplayId);
         const { id } = openPage('main', target);
+        if (placement.restore?.id) identities.set(id, placement.restore.id);
         opened.push({ id, target });
         return id;
       },
-      identityOf: () => ({}),
+      identityOf: (id) => ({ id: identities.get(id) }),
       boundsOf: () => null,
       bringToFront: () => undefined,
       focused: () => (focusedWindow === undefined ? undefined : registry.window(focusedWindow)),
@@ -337,7 +345,12 @@ describe('saving the current reported placement', () => {
     r.report(1, THIS_COMPUTER_HOME);
     r.landing.saveWindows();
     expect(r.state().savedWindows).toEqual([
-      { kind: 'main', target: { kind: 'home', place: { host: 'device' } }, bounds: null },
+      {
+        kind: 'main',
+        id: 'window-1',
+        target: { kind: 'home', place: { host: 'device' } },
+        bounds: null,
+      },
     ]);
   });
 
@@ -350,7 +363,7 @@ describe('saving the current reported placement', () => {
     r.report(1, THIS_COMPUTER_HOME);
     r.landing.saveWindows();
     expect(r.state().savedWindows).toEqual([
-      { kind: 'main', target: brainTarget(cloudBrain(1)), bounds: null },
+      { kind: 'main', id: 'window-1', target: brainTarget(cloudBrain(1)), bounds: null },
     ]);
   });
 });
@@ -436,13 +449,40 @@ describe('saving the note windows of a Cloud brain', () => {
 });
 
 describe("a window's landing requests", () => {
+  test('two windows restoring one brain receive their own IDs and forget a closed peer', async () => {
+    const initial = setSavedWindows(
+      emptyState(),
+      ['left', 'right'].map(
+        (id): SavedWindow => ({
+          kind: 'main',
+          id,
+          bounds: FRAME,
+          target: { kind: 'brain', brain: localBrain(1) },
+        }),
+      ),
+    );
+    const r = installRig({ initial });
+    await r.landing.start({ waitForLaunchLinks: async () => {}, drainQueuedLinks: () => {} });
+    expect(await r.load(1)).toMatchObject({
+      tabs: { id: 'right', keep: expect.arrayContaining(['left', 'right']) },
+    });
+    r.close(1);
+    expect(await r.load(2)).toMatchObject({ tabs: { id: 'left', keep: ['left'] } });
+  });
+
   test('take-target hands the window the target it was opened with, once', async () => {
     const r = installRig();
     r.landing.land(brainTarget(localBrain(1)));
-    expect(await r.load(1)).toEqual({ kind: 'take-target', result: brainTarget(localBrain(1)) });
+    const tabs = { id: 'window-1', keep: ['window-1'] };
+    expect(await r.load(1)).toEqual({
+      kind: 'take-target',
+      result: brainTarget(localBrain(1)),
+      tabs,
+    });
     expect(await r.ask(1, LANDING, { kind: 'take-target' })).toEqual({
       kind: 'take-target',
       result: null,
+      tabs,
     });
   });
 
@@ -473,7 +513,7 @@ describe("a window's landing requests", () => {
         result: null,
       });
       expect(r.sentTo(1)).toEqual([]);
-      expect(await r.load(2)).toEqual({ kind: 'take-target', result: target });
+      expect(await r.load(2)).toEqual({ ...START, result: target });
     },
   );
 
@@ -650,7 +690,7 @@ describe('the start', () => {
     });
     expect(r.opened()).toEqual([home, brainTarget(cloudBrain(1))]);
     expect(r.displays).toEqual([undefined, 7]);
-    expect(await r.load(1)).toEqual({ kind: 'take-target', result: home });
+    expect(await r.load(1)).toEqual({ ...START, result: home });
   });
 
   test('restores the saved windows, then waits for links handed over at launch, and lands them by the window rule', async () => {
@@ -674,7 +714,7 @@ describe('the start', () => {
     await starting;
     expect(drained).toBe(true);
     expect(r.opened()).toHaveLength(1);
-    expect(await r.load(1)).toEqual({ kind: 'take-target', result: brainTarget(cloudBrain(1)) });
+    expect(await r.load(1)).toEqual({ ...START, result: brainTarget(cloudBrain(1)) });
   });
 
   test('opens one window with no target when nothing was restored and no link opened one', async () => {
@@ -1187,7 +1227,7 @@ describe('a web address clicked in a window', () => {
     const r = await showingWiki();
     expect(r.landing.followCloudPageLink(clickedIn(1, true))).toBe(true);
     expect(r.sentTo(1)).toEqual([]);
-    expect(await r.load(2)).toEqual({ kind: 'take-target', result: page });
+    expect(await r.load(2)).toEqual({ ...START, result: page });
   });
 
   test('in a window that cannot show a brain, goes to the window that shows that brain', async () => {
@@ -1617,7 +1657,7 @@ describe('what windows report through the window states', () => {
         'most recent main': recent.window.id,
       }[destination];
       expect(await r.load(id)).toEqual({
-        kind: 'take-target',
+        ...START,
         result: { kind: 'settings', section: 'background-process' },
       });
     },
@@ -1664,8 +1704,8 @@ describe('what windows report through the window states', () => {
       waitForLaunchLinks: async () => undefined,
       drainQueuedLinks: () => r.landing.openSettings(),
     });
-    expect(await r.load(1)).toEqual({ kind: 'take-target', result: brainTarget(cloudBrain(1)) });
-    expect(await r.load(2)).toEqual({ kind: 'take-target', result: { kind: 'settings' } });
+    expect(await r.load(1)).toEqual({ ...START, result: brainTarget(cloudBrain(1)) });
+    expect(await r.load(2)).toEqual({ ...START, result: { kind: 'settings' } });
   });
 
   test('Settings asked for while the focused window is still loading toward a brain leaves it that brain', async () => {
@@ -1673,7 +1713,7 @@ describe('what windows report through the window states', () => {
     r.landing.land(brainTarget(localBrain(1)));
     r.setFocusedWindow(r.id(1));
     r.landing.openSettings();
-    expect(await r.load(1)).toEqual({ kind: 'take-target', result: brainTarget(localBrain(1)) });
+    expect(await r.load(1)).toEqual({ ...START, result: brainTarget(localBrain(1)) });
     expect(r.opened()).toEqual([brainTarget(localBrain(1)), { kind: 'settings' }]);
   });
 
@@ -1681,7 +1721,7 @@ describe('what windows report through the window states', () => {
     const r = installRig();
     r.landing.land(brainTarget(localBrain(1)));
     r.setFocusedWindow(r.id(1));
-    expect(await r.load(1)).toEqual({ kind: 'take-target', result: brainTarget(localBrain(1)) });
+    expect(await r.load(1)).toEqual({ ...START, result: brainTarget(localBrain(1)) });
     r.landing.openSettings();
     r.landing.openSettings(undefined, 'about');
     expect(r.opened()).toEqual([brainTarget(localBrain(1))]);
@@ -1693,7 +1733,7 @@ describe('what windows report through the window states', () => {
     r.landing.openNewWindow();
     r.landing.openSettings();
     r.landing.land(brainTarget(localBrain(1)));
-    expect(await r.load(1)).toEqual({ kind: 'take-target', result: { kind: 'settings' } });
+    expect(await r.load(1)).toEqual({ ...START, result: { kind: 'settings' } });
     expect(r.opened()).toEqual([null, brainTarget(localBrain(1))]);
   });
 
@@ -1703,7 +1743,7 @@ describe('what windows report through the window states', () => {
     r.landing.openSettings(undefined, 'about');
     expect(r.opened()).toEqual([{ kind: 'settings' }]);
     expect(await r.load(1)).toEqual({
-      kind: 'take-target',
+      ...START,
       result: { kind: 'settings', section: 'about' },
     });
   });
@@ -1715,7 +1755,7 @@ describe('what windows report through the window states', () => {
       drainQueuedLinks: () => r.landing.routeLink(UPDATE_CHECK_LINK),
     });
     expect(r.opened()).toEqual([UPDATE_CHECK_LINK]);
-    expect(await r.load(1)).toEqual({ kind: 'take-target', result: UPDATE_CHECK_LINK });
+    expect(await r.load(1)).toEqual({ ...START, result: UPDATE_CHECK_LINK });
   });
 
   test('a link to the update check reaches the window in use, and reaches it again while it shows Settings', async () => {
@@ -1753,7 +1793,7 @@ describe('what windows report through the window states', () => {
   test('Settings opens in the window used last, or in a new window when there is none', async () => {
     const empty = installRig();
     empty.landing.openSettings();
-    expect(await empty.load(1)).toEqual({ kind: 'take-target', result: { kind: 'settings' } });
+    expect(await empty.load(1)).toEqual({ ...START, result: { kind: 'settings' } });
 
     const r = installRig();
     r.landing.openNewWindow();
@@ -1762,6 +1802,6 @@ describe('what windows report through the window states', () => {
     r.report(2, THIS_COMPUTER_HOME);
     r.focus(1);
     r.landing.openSettings();
-    expect(await r.load(1)).toEqual({ kind: 'take-target', result: { kind: 'settings' } });
+    expect(await r.load(1)).toEqual({ ...START, result: { kind: 'settings' } });
   });
 });

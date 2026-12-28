@@ -29,6 +29,7 @@ const CLOUD_BRAIN = {
 } as const;
 
 function desktopWindowWithStartTarget(takeStartTarget: () => Promise<WindowTarget | null>) {
+  vi.stubGlobal('localStorage', { length: 0 });
   const landing = { takeStartTarget: vi.fn(takeStartTarget), onTarget: () => () => {} };
   vi.stubGlobal(
     'window',

@@ -19,6 +19,14 @@ const tabStrip = (page: Page) =>
     BLANK_TAB,
   );
 
+const storedTabs = (page: Page) =>
+  page.evaluate(() =>
+    Object.entries(localStorage)
+      .filter(([name]) => name.endsWith(':editor-tabs-v3'))
+      .flatMap(([, saved]) => JSON.parse(saved).panes)
+      .map((pane) => pane.openTabs.length),
+  );
+
 const ownedContentPaths: string[] = [];
 
 test.afterEach(() => {
@@ -78,4 +86,45 @@ test('restored tabs close when their files leave the brain or the disk, and a bl
     .getByTestId('editor-new-tab-placeholder-close')
     .click();
   await expect.poll(() => tabStrip(page)).toEqual([kept, storedTab, '> blank', 'blank']);
+});
+
+test('each window keeps its own tabs over a reload, and a new one begins with those of the last to close', async ({
+  page,
+  api,
+}) => {
+  const names = ['Outline.md', 'Script.md', 'Research.md', 'Budget.md'];
+  await api.seedDocs(names.map((name) => ({ name, markdown: `# ${name}` })));
+  await page.goto('/#/Outline.md');
+  await expect.poll(() => tabStrip(page)).toEqual(['> Outline.md']);
+  for (const name of names.slice(1)) {
+    await page.getByRole('treeitem', { name, exact: true }).dblclick();
+  }
+  const original = ['Outline.md', 'Script.md', 'Research.md', '> Budget.md'];
+  await expect.poll(() => tabStrip(page)).toEqual(original);
+  await expect.poll(() => storedTabs(page)).toEqual([4]);
+
+  const other = await page.context().newPage();
+  await other.goto('/#/Outline.md');
+  await expect.poll(() => tabStrip(other)).toEqual(['> Outline.md', ...names.slice(1)]);
+  await other
+    .locator('[data-editor-tab-sortable]')
+    .getByRole('button', { name: 'Outline.md', exact: true })
+    .click({ button: 'right' });
+  await other.getByRole('menuitem', { name: 'Close others', exact: true }).click();
+  await expect.poll(() => tabStrip(other)).toEqual(['> Outline.md']);
+
+  await page.reload();
+  await expect.poll(() => tabStrip(page)).toEqual(original);
+  await Promise.all([page.reload(), other.reload()]);
+  await expect.poll(() => tabStrip(page)).toEqual(original);
+  await expect.poll(() => tabStrip(other)).toEqual(['> Outline.md']);
+
+  await other.reload();
+  await expect.poll(() => tabStrip(other)).toEqual(['> Outline.md']);
+  await expect.poll(() => storedTabs(other)).toEqual([1]);
+  await Promise.all([other.waitForEvent('close'), other.close({ runBeforeUnload: true })]);
+  await page.goto('about:blank');
+  const next = await page.context().newPage();
+  await next.goto('/#/Outline.md');
+  await expect.poll(() => tabStrip(next)).toEqual(['> Outline.md', ...names.slice(1)]);
 });

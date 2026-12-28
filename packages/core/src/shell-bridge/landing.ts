@@ -99,7 +99,11 @@ export type LandingRequest = z.output<typeof LandingRequestSchema>;
 export type LandingRequestInput = z.input<typeof LandingRequestSchema>;
 
 export const LandingResultSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('take-target'), result: WindowTargetSchema.nullable() }),
+  z.object({
+    kind: z.literal('take-target'),
+    result: WindowTargetSchema.nullable(),
+    tabs: z.object({ id: name, keep: z.array(name) }).optional(),
+  }),
   z.object({ kind: z.literal('target-not-followed'), result: z.null() }),
   z.object({ kind: z.literal('open-window'), result: z.null() }),
   z.object({ kind: z.literal('recent-brains'), result: z.array(RecentBrainEntrySchema) }),

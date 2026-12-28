@@ -18,7 +18,17 @@ import { randomUUID } from '@inkeep/openknowledge-core/utils/random-uuid';
 import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { documentEditorKind, isListedTextDocument } from '@/components/document-editor-kind';
 import { boardAssetOpensAsDocument, brainCapabilities } from '@/lib/brain-capabilities';
-import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
+import {
+  baseWithTail,
+  localItemsWithBase,
+  localItemsWithBaseInEveryScope,
+} from '@/lib/browser-storage/scoped-names';
+import {
+  localItem,
+  type StoredItem,
+  sessionItem,
+  type WebStorageItem,
+} from '@/lib/browser-storage/web-storage';
 import {
   decodeSkillPreviewSegments,
   encodeSkillPreviewSegments,
@@ -545,7 +555,7 @@ export interface SavedActiveTab {
 }
 
 export function savedActiveTab(scope: ScopedStorageScope | undefined): SavedActiveTab | null {
-  const session = addressedSession(readEditorTabSession(editorTabSessionItem(scope)));
+  const session = addressedSession(readEditorTabSession(currentTabSessionItem(scope)));
   const pane = session.panes.find((candidate) => candidate.id === session.focusedPaneId);
   if (pane === undefined || pane.activeTabId === null) return null;
   const tabId = pane.activeTabId;
@@ -879,30 +889,106 @@ export function createEditorTabSessionState(
   );
 }
 
+// precedent #project-scope-as-one-unit app-wide: the main window keeps its identity across brain switches.
+let desktopWindowId: string | undefined;
+
+export function prepareWindowTabSessions() {
+  const saved = localItemsWithBaseInEveryScope(EDITOR_TAB_SESSION_BASE);
+  for (const { item, tail, scope } of saved) {
+    if (tail[0] !== 'written') continue;
+    const last = item.read();
+    const shared = localItem(EDITOR_TAB_SESSION_BASE, scope)?.read();
+    if (!last || !shared) continue;
+    const updated = decodeTabSession(shared)?.updatedAt;
+    if (!updated || updated <= last) continue;
+    const windows = localItemsWithBase(EDITOR_TAB_SESSION_BASE, scope).filter(
+      ({ tail }) => tail[0] === 'window',
+    );
+    const snapshots = windows.map(({ item }) => item.read());
+    if (snapshots.includes(null) || snapshots.includes(shared)) continue;
+    for (const window of windows) window.item.remove();
+  }
+  return ({ id, keep }: { id: string; keep: readonly string[] }) => {
+    desktopWindowId = id;
+    for (const { item, tail } of saved) {
+      if (tail[0] === 'window' && !keep.includes(tail[1])) item.remove();
+    }
+  };
+}
+
+interface TabSessionItem extends StoredItem {
+  readonly own?: WebStorageItem;
+  readonly readOrThrow?: WebStorageItem['readOrThrow'];
+  readonly written?: WebStorageItem;
+}
+
+export function currentTabSessionItem(scope: ScopedStorageScope | undefined) {
+  if (typeof window === 'undefined') return undefined;
+  return editorTabSessionItem(scope, window.okDesktop?.windowKind ?? 'browser', desktopWindowId);
+}
+
 // STOP: a note window keeps no tab record. It shares its brain's name with that brain's main window, so its snapshot would overwrite the main window's tabs and panes.
 export function editorTabSessionItem(
   scope: ScopedStorageScope | undefined,
-  windowKind?: OkDesktopWindowKind,
-): StoredItem | undefined {
+  windowKind?: OkDesktopWindowKind | 'browser',
+  windowId?: string,
+): TabSessionItem | undefined {
   if (scope === undefined || windowKind === 'note') return undefined;
-  return localItem(EDITOR_TAB_SESSION_BASE, scope);
+  const shared = localItem(EDITOR_TAB_SESSION_BASE, scope);
+  if (!shared || scope.per !== 'brain') return shared;
+  if (windowKind === 'browser')
+    return { ...shared, own: sessionItem(EDITOR_TAB_SESSION_BASE, scope) };
+  if (windowKind !== 'main' || !windowId) return shared;
+  return {
+    ...shared,
+    own: localItem(baseWithTail(EDITOR_TAB_SESSION_BASE, ['window', windowId]), scope),
+    written: localItem(baseWithTail(EDITOR_TAB_SESSION_BASE, ['written']), scope),
+  };
 }
 
-export function readEditorTabSession(item: StoredItem | undefined): EditorTabSessionState {
-  const raw = item?.read() ?? null;
-  if (raw === null) return emptyTabSessionState();
+function decodeTabSession(raw: string | null): EditorTabSessionState | undefined {
+  if (raw === null) return undefined;
   try {
     return parseEditorTabSessionState(JSON.parse(raw));
   } catch (err) {
     if (!(err instanceof SyntaxError)) throw err;
     console.warn('[editor-tabs] the saved tab session is not readable:', err);
-    return emptyTabSessionState();
+    return undefined;
   }
 }
 
+export function loadTabSession(
+  item: TabSessionItem | undefined,
+): EditorTabSessionState | undefined {
+  try {
+    if (!item) return emptyTabSessionState();
+    const own = item.own && decodeTabSession(item.own.readOrThrow());
+    if (own?.updatedAt) return own;
+    return (
+      decodeTabSession(item.readOrThrow ? item.readOrThrow() : item.read()) ??
+      emptyTabSessionState()
+    );
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+    return undefined;
+  }
+}
+
+export function readEditorTabSession(item: TabSessionItem | undefined): EditorTabSessionState {
+  return loadTabSession(item) ?? emptyTabSessionState();
+}
+
 export function writeEditorTabSession(
-  item: StoredItem | undefined,
+  item: TabSessionItem | undefined,
   state: EditorTabSessionState,
-): void {
-  item?.write(JSON.stringify(parseEditorTabSessionState(state)));
+): (() => void) | undefined {
+  if (!item) return;
+  const raw = JSON.stringify(parseEditorTabSessionState(state));
+  if (state.updatedAt) item.written?.write(state.updatedAt);
+  const saved = item.own?.write(raw);
+  if (item.write(raw) && saved === false) item.own?.remove();
+  if (!item.own) return;
+  return () => {
+    if (item.read() !== null) item.write(raw);
+  };
 }

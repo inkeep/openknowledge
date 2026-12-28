@@ -22,6 +22,7 @@ import type {
 } from '@inkeep/openknowledge-core/shell-bridge';
 import type { RouterHistory } from '@tanstack/react-router';
 import { requestOpenAgentChat } from '@/comments/open-agent-chat';
+import { prepareWindowTabSessions } from '@/editor/editor-tabs';
 import { showSoleDocument } from '@/editor/page-list-cache';
 import { siteAddress } from '@/lib/app-route';
 import { enterLoneFile } from '@/lib/brain-scope';
@@ -304,7 +305,7 @@ export async function openStartTarget(
     return;
   }
   const location = await landingBridge()
-    .takeStartTarget()
+    .takeStartTarget(windowKind === 'main' ? prepareWindowTabSessions() : undefined)
     .then((target) => (target === null ? null : startLocationOf(target, accountReady)))
     .catch((error: unknown) => {
       console.warn('[desktop-window] the window could not go to its start target', error);

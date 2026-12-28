@@ -66,7 +66,6 @@ import {
   useCollaborationBrainId,
 } from '@/lib/brain-capabilities';
 import { getBrainScopeSignal } from '@/lib/brain-scope';
-import type { StoredItem } from '@/lib/browser-storage/web-storage';
 import { bindCollaborationIdentity } from '@/lib/collaboration-identity';
 import { getCollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { CollaborationSession } from '@/lib/collaboration-session';
@@ -170,14 +169,15 @@ import {
   addressedWorkspace,
   assetTabId,
   createEditorTabSessionState,
+  currentTabSessionItem,
   docTabId,
   documentPathForTabId,
-  editorTabSessionItem,
   filterClosableTabIds,
   folderTabId,
   type KeyedWorkspace,
   keyWorkspace,
   listedDocumentId,
+  loadTabSession,
   type OpenedDocumentKind,
   openedDocumentKind,
   parseEditorTabId,
@@ -420,11 +420,6 @@ const EMPTY_SNAPSHOT: Snapshot = {
   poolEntries: [],
 };
 
-function tabSessionItem(): StoredItem | undefined {
-  if (typeof window === 'undefined') return undefined;
-  return editorTabSessionItem(brainStorageScope(), window.okDesktop?.windowKind);
-}
-
 const NEW_TAB_PREFIX = 'new-tab:';
 const LISTING_TAB_PRUNE_BREADCRUMB = 'ok-tabs-pruned-by-listing';
 
@@ -613,7 +608,7 @@ function hydrateRestoredWorkspace(session: PersistedEditorWorkspace): EditorWork
 function readInitialEditorWorkspace(): KeyedWorkspace {
   const session = shouldSuppressTabSessionRestore()
     ? parseEditorTabSessionState(null)
-    : readEditorTabSession(tabSessionItem());
+    : readEditorTabSession(currentTabSessionItem(brainStorageScope()));
   const keys = new Map(
     Object.entries(session.tabAddresses ?? {}).map(([key, address]) => [address, key]),
   );
@@ -1268,12 +1263,16 @@ export function DocumentProvider({
       return;
     }
     let cancelled = false;
-    const loaded = Promise.resolve(readEditorTabSession(tabSessionItem()));
+    const loaded = Promise.resolve(loadTabSession(currentTabSessionItem(brainStorageScope())));
 
     loaded
       .then((raw) => {
-        restoreOutcomeRef.current = 'applied';
         if (cancelled) return;
+        if (!raw) {
+          restoreOutcomeRef.current = 'suppressed';
+          return;
+        }
+        restoreOutcomeRef.current = 'applied';
         const state = addressedSession(raw);
         const restoredActiveTabId =
           state.panes.find((pane) => pane.id === state.focusedPaneId)?.activeTabId ?? null;
@@ -1432,8 +1431,8 @@ export function DocumentProvider({
     if (!tabSessionLoaded || readOnlyDocument !== undefined) return;
     if (!shouldPersistTabSession(restoreOutcomeRef.current, openTabs.length)) return;
     const restoredActiveDocument = restoredActiveDocumentRef.current;
-    writeEditorTabSession(
-      tabSessionItem(),
+    const saveLast = writeEditorTabSession(
+      currentTabSessionItem(brainStorageScope()),
       createEditorTabSessionState(
         keyed.workspace,
         {
@@ -1449,6 +1448,9 @@ export function DocumentProvider({
         keyed.items,
       ),
     );
+    if (!saveLast) return;
+    window.addEventListener('pagehide', saveLast);
+    return () => window.removeEventListener('pagehide', saveLast);
   }, [
     documentIndex,
     openTabs.length,

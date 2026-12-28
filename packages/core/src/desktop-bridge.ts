@@ -3836,7 +3836,9 @@ export interface OkOpenExternalOptions {
 }
 
 export interface OkLandingBridge {
-  takeStartTarget(): Promise<WindowTarget | null>;
+  takeStartTarget(
+    onTabs?: (tabs: { id: string; keep: readonly string[] }) => void,
+  ): Promise<WindowTarget | null>;
   onTarget(listener: (handed: WindowTargetDelivery) => void): OkUnsubscribe;
   openWindow(target: WindowTarget): Promise<void>;
   targetNotFollowed(delivery: number): Promise<void>;

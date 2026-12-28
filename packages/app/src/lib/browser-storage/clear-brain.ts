@@ -46,7 +46,11 @@ const cloudItems = new Set([
   account.offlineBootstrap,
   CANCELLED_IMPORTS_BASE,
 ]);
-const sessionItems = new Set<string>([ADD_TO_CLOUD_RESUME_BASE, NARROW_WORKSPACE_BASE]);
+const sessionItems = new Set<string>([
+  ADD_TO_CLOUD_RESUME_BASE,
+  NARROW_WORKSPACE_BASE,
+  EDITOR_TAB_SESSION_BASE,
+]);
 const caches = [OFFLINE_LISTING, COMMENT_AGENT_LAUNCHES];
 
 function deleteCache(name: StoredDatabaseName): Promise<void> {

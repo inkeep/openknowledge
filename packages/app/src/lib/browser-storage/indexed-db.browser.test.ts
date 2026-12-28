@@ -135,7 +135,7 @@ test.each([LOCAL, SHOWN])(
       'offline-bootstrap-v1',
       'cancelled-imports-v1',
     ];
-    const session = ['ok-add-to-cloud-resume-v1', 'narrow-workspace-v1'];
+    const session = ['editor-tabs-v3', 'ok-add-to-cloud-resume-v1', 'narrow-workspace-v1'];
     const protectedBases = [
       'doc-lineage-epochs-v1',
       'recovered-edits-v2',
