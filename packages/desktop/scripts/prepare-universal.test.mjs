@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 async function fixture({
-  unavailable = false,
+  unpublished = false,
   missing = false,
   hostArch = 'arm64',
   targetVersion = version,
@@ -42,8 +42,7 @@ async function fixture({
   const tarballPath = `/@napi-rs/keyring-darwin-${targetArch}/-/keyring-darwin-${targetArch}-${version}.tgz`;
   const root = mkdtempSync(join(tmpdir(), 'prepare-universal-'));
   const server = createServer((request, response) => {
-    if (unavailable) response.writeHead(503, 'Service Unavailable').end();
-    else if (request.url !== tarballPath) response.writeHead(404, 'Not Found').end();
+    if (unpublished || request.url !== tarballPath) response.writeHead(404, 'Not Found').end();
     else response.writeHead(200).end(tampered ? Buffer.from('different archive') : archive);
   });
   resources.push({ root, server });
@@ -143,10 +142,10 @@ async function run({ root, preload }) {
 }
 
 test('fails when a partial native cannot be restored', async () => {
-  const input = await fixture({ unavailable: true });
+  const input = await fixture({ unpublished: true });
   const result = await run(input);
   expect(result.code, result.stdout + result.stderr).not.toBe(0);
-  expect(result.stderr).toContain('HTTP 503');
+  expect(result.stderr).toContain('HTTP 404');
   expect(readFileSync(input.binary)).toEqual(payload.subarray(0, 3));
 });
 

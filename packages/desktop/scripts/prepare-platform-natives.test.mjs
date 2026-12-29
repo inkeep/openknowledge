@@ -278,27 +278,26 @@ describe('prepare-platform-natives', () => {
 
   test('names an HTTP failure by its status', async () => {
     const root = fixtureRoot();
-    const before = hits;
     mode = 'unavailable';
     await expect(run(root)).rejects.toThrow(/→ HTTP 503 Service Unavailable/);
-    expect(hits).toBe(before + 2);
     expect(existsSync(arm64Dir(root))).toBe(false);
   });
 
-  test('retries an HTTP 5xx response once before succeeding', async () => {
+  test('gets a download from a server that refuses it for the first ten seconds', async () => {
     const root = fixtureRoot();
-    let attempts = 0;
+    let elapsedMs = 0;
     const lines = await run(root, {
+      sleepImpl: async (ms) => {
+        elapsedMs += ms;
+      },
       fetchImpl: async (url) => {
         if (!url.endsWith(KEYRING_TARBALL)) return fetch(url);
-        attempts += 1;
-        if (attempts === 1) return new Response('unavailable', { status: 503 });
+        if (elapsedMs < 10_000) return new Response('bad gateway', { status: 502 });
         return new Response(archive, { status: 200 });
       },
     });
-    expect(attempts).toBe(2);
-    expect(lines.join('\n')).toContain('failed on attempt 1: HTTP 503');
-    expect(lines.join('\n')).toContain('on attempt 2');
+    expect(lines.join('\n')).toContain('failed on attempt 1: HTTP 502');
+    expect(lines.join('\n')).toContain(`${ARM64}@${VERSION} fetched `);
     expect(readFileSync(join(arm64Dir(root), 'keyring.win32-arm64-msvc.node'))).toEqual(
       nativeBytes,
     );
@@ -333,10 +332,14 @@ describe('prepare-platform-natives', () => {
     );
   });
 
-  test('fails after one retry when a transient connection error persists', async () => {
+  test('gives up on a connection that stays broken, after longer and longer waits', async () => {
     const root = fixtureRoot();
+    const waits = [];
     let attempts = 0;
     const failure = await run(root, {
+      sleepImpl: async (ms) => {
+        waits.push(ms);
+      },
       fetchImpl: async (url) => {
         if (!url.endsWith(KEYRING_TARBALL)) return fetch(url);
         attempts += 1;
@@ -345,11 +348,13 @@ describe('prepare-platform-natives', () => {
         throw error;
       },
     }).catch((error) => error);
-    expect(attempts).toBe(2);
+    expect(waits.length).toBeGreaterThan(1);
+    expect(waits).toEqual([...new Set(waits)].sort((a, b) => a - b));
+    expect(attempts).toBe(waits.length + 1);
     expect(failure).toBeInstanceOf(NativesError);
     expect(failure.message).toContain(`${ARM64}@${VERSION}`);
     expect(failure.message).toContain(`keyring-win32-arm64-msvc-${VERSION}.tgz`);
-    expect(failure.message).toContain('attempts: 2');
+    expect(failure.message).toContain(`attempts: ${attempts}`);
   });
 
   test('fails a not-found response without retrying', async () => {

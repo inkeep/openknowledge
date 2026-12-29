@@ -117,7 +117,7 @@ async function installAuditable(dir, fetchVerified) {
   return tool;
 }
 
-function cloneSource(source, env) {
+async function cloneSource(source, env, retryWaitsMs) {
   const clone = () =>
     execFileSync(
       'git',
@@ -139,12 +139,18 @@ function cloneSource(source, env) {
         timeout: 2 * minute,
       },
     );
-  try {
-    clone();
-  } catch (error) {
-    console.log(`Cloning the Windows keyring source failed: ${error.message}. Trying once more.`);
-    rmSync(source, { recursive: true, force: true });
-    clone();
+  for (const waitMs of [...retryWaitsMs, null]) {
+    try {
+      clone();
+      break;
+    } catch (error) {
+      if (waitMs === null) throw error;
+      console.log(
+        `Cloning the Windows keyring source failed: ${error.message}. Trying again in ${waitMs / 1000}s.`,
+      );
+      rmSync(source, { recursive: true, force: true });
+      await sleep(waitMs);
+    }
   }
   const head = execFileSync('git', ['-C', source, 'rev-parse', 'HEAD'], {
     env,
@@ -160,7 +166,7 @@ function cloneSource(source, env) {
   checkPackage(source, '@napi-rs/keyring');
 }
 
-export async function buildWindowsKeyring({ fetchVerified, removeIfPresent }) {
+export async function buildWindowsKeyring({ fetchVerified, removeIfPresent, retryWaitsMs }) {
   const { workspace, stage } = installed;
   checkInstalledPackages(workspace);
   const dir = mkdtempSync(join(tmpdir(), 'ok-keyring-'));
@@ -173,7 +179,7 @@ export async function buildWindowsKeyring({ fetchVerified, removeIfPresent }) {
         ([key]) => !/^(?:AZURE_|WIN_CSC_|CSC_|ACTIONS_|GITHUB_|GH_|RUSTUP_TOOLCHAIN$)/i.test(key),
       ),
     );
-    cloneSource(source, env);
+    await cloneSource(source, env, retryWaitsMs);
     const tool = await installAuditable(dir, fetchVerified);
     const options = { cwd: workspace, stdio: 'inherit', env };
     const provision = { ...options, timeout: 5 * minute };

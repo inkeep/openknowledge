@@ -30,8 +30,8 @@ export const PLATFORM_PACKAGES = {
 const LOG_PREFIX = '[prepare-platform-natives]';
 const DEFAULT_REGISTRY = 'https://registry.npmjs.org/';
 const BLOCK = 512;
-const MAX_FETCH_ATTEMPTS = 2;
-const RETRY_BACKOFF_MS = 250;
+const RETRY_WAITS_MS = [5_000, 15_000, 30_000];
+const MAX_FETCH_ATTEMPTS = RETRY_WAITS_MS.length + 1;
 const TRANSIENT_ERROR_CODES = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
@@ -241,15 +241,16 @@ function isTransientError(error) {
 
 async function fetchVerified({ fetchImpl, url, pkgName, version, integrity, sleepImpl, log }) {
   for (let attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt += 1) {
+    const waitMs = RETRY_WAITS_MS[attempt - 1];
     let response;
     try {
       response = await fetchImpl(url);
     } catch (error) {
       if (isTransientError(error) && attempt < MAX_FETCH_ATTEMPTS) {
         log(
-          `${LOG_PREFIX}   ${pkgName}@${version} fetch ${url} failed on attempt ${attempt}: ${describeCause(error)}; retrying in ${RETRY_BACKOFF_MS}ms`,
+          `${LOG_PREFIX}   ${pkgName}@${version} fetch ${url} failed on attempt ${attempt}: ${describeCause(error)}; retrying in ${waitMs / 1000}s`,
         );
-        await sleepImpl(RETRY_BACKOFF_MS);
+        await sleepImpl(waitMs);
         continue;
       }
       throw new NativesError(
@@ -260,9 +261,9 @@ async function fetchVerified({ fetchImpl, url, pkgName, version, integrity, slee
       const message = `HTTP ${response.status} ${response.statusText}`;
       if (response.status >= 500 && response.status < 600 && attempt < MAX_FETCH_ATTEMPTS) {
         log(
-          `${LOG_PREFIX}   ${pkgName}@${version} fetch ${url} failed on attempt ${attempt}: ${message}; retrying in ${RETRY_BACKOFF_MS}ms`,
+          `${LOG_PREFIX}   ${pkgName}@${version} fetch ${url} failed on attempt ${attempt}: ${message}; retrying in ${waitMs / 1000}s`,
         );
-        await sleepImpl(RETRY_BACKOFF_MS);
+        await sleepImpl(waitMs);
         continue;
       }
       throw new NativesError(
@@ -275,9 +276,9 @@ async function fetchVerified({ fetchImpl, url, pkgName, version, integrity, slee
     } catch (error) {
       if (isTransientError(error) && attempt < MAX_FETCH_ATTEMPTS) {
         log(
-          `${LOG_PREFIX}   ${pkgName}@${version} fetch ${url} body read failed on attempt ${attempt}: ${describeCause(error)}; retrying in ${RETRY_BACKOFF_MS}ms`,
+          `${LOG_PREFIX}   ${pkgName}@${version} fetch ${url} body read failed on attempt ${attempt}: ${describeCause(error)}; retrying in ${waitMs / 1000}s`,
         );
-        await sleepImpl(RETRY_BACKOFF_MS);
+        await sleepImpl(waitMs);
         continue;
       }
       throw new NativesError(
@@ -524,7 +525,9 @@ if (import.meta.main) {
       const { buildWindowsKeyring, verifyWindowsKeyring } = await import(
         './prepare-windows-keyring.mjs'
       );
-      if (!checkOnly) await buildWindowsKeyring({ fetchVerified, removeIfPresent });
+      if (!checkOnly) {
+        await buildWindowsKeyring({ fetchVerified, removeIfPresent, retryWaitsMs: RETRY_WAITS_MS });
+      }
       verifyWindowsKeyring();
     }
   } catch (error) {
