@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { DoorwayError } from '@/cloud-web/DoorwayError';
 import { enterWorkspaceSettingsById } from '@/cloud-web/doorway';
-import { ShellFrameOutline } from '@/cloud-web/ShellFrame';
+import { ShellSettingsOutline } from '@/cloud-web/ShellFrame';
 import { WorkspaceByIdUnavailable } from '@/cloud-web/WorkspaceByIdUnavailable';
 import { billingCheckoutStart } from '@/settings/sections/billing-view';
 
@@ -15,7 +15,7 @@ export const Route = createFileRoute('/~/workspaces/$workspaceId_/settings/$sect
       checkout === undefined ? null : { checkout, ...(interval === undefined ? {} : { interval }) },
     ),
   pendingMs: 0,
-  pendingComponent: ShellFrameOutline,
+  pendingComponent: ShellSettingsOutline,
   errorComponent: DoorwayError,
   component: WorkspaceSettingsByIdRoute,
 });

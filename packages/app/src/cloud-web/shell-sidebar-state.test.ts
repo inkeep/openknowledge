@@ -1,47 +1,42 @@
 import { describe, expect, test } from 'vitest';
 import {
-  type BrainSidebar,
-  type BrainSidebarEvent,
-  brainSidebarPlaceEvent,
   deriveShellSidebar,
-  initialBrainSidebar,
+  enterSidebarPlace,
   type ShellSidebarChange,
   type ShellSidebarView,
+  type SidebarVisit,
+  type SidebarVisitEvent,
   shellSidebarChange,
   shellSidebarOpen,
-  transitionBrainSidebar,
+  transitionSidebarVisit,
 } from './shell-sidebar-state';
 
-const OUTSIDE: BrainSidebar = { kind: 'outside-brain' };
-const COLLAPSED: BrainSidebar = { kind: 'in-brain', expanded: false };
-const EXPANDED: BrainSidebar = { kind: 'in-brain', expanded: true };
+const HOME: SidebarVisit = { place: 'home' };
+const BRAIN_FOLDED: SidebarVisit = { place: 'brain', expanded: false };
+const BRAIN_OPEN: SidebarVisit = { place: 'brain', expanded: true };
+const SETTINGS_FOLDED: SidebarVisit = { place: 'settings', expanded: false };
+const SETTINGS_OPEN: SidebarVisit = { place: 'settings', expanded: true };
 
-describe('the sidebar inside a Brain', () => {
-  test('starts collapsed in a Brain and follows the workspace preference outside one', () => {
-    expect(initialBrainSidebar(true)).toEqual(COLLAPSED);
-    expect(initialBrainSidebar(false)).toEqual(OUTSIDE);
+describe('the sidebar during a visit', () => {
+  test('starts folded in a brain and open in Settings, and follows the saved layout at Home', () => {
+    expect(enterSidebarPlace('brain')).toEqual(BRAIN_FOLDED);
+    expect(enterSidebarPlace('settings')).toEqual(SETTINGS_OPEN);
+    expect(enterSidebarPlace('home')).toEqual(HOME);
   });
 
-  const rows: readonly [BrainSidebar, BrainSidebarEvent, BrainSidebar][] = [
-    [OUTSIDE, { kind: 'entered-brain' }, COLLAPSED],
-    [COLLAPSED, { kind: 'expanded-changed', expanded: true }, EXPANDED],
-    [EXPANDED, { kind: 'expanded-changed', expanded: false }, COLLAPSED],
-    [EXPANDED, { kind: 'left-brain' }, OUTSIDE],
-    [EXPANDED, { kind: 'entered-brain' }, COLLAPSED],
-    [OUTSIDE, { kind: 'expanded-changed', expanded: true }, OUTSIDE],
+  const rows: readonly [SidebarVisit, SidebarVisitEvent, SidebarVisit][] = [
+    [HOME, { kind: 'entered', place: 'brain' }, BRAIN_FOLDED],
+    [HOME, { kind: 'entered', place: 'settings' }, SETTINGS_OPEN],
+    [BRAIN_FOLDED, { kind: 'entered', place: 'settings' }, SETTINGS_OPEN],
+    [SETTINGS_OPEN, { kind: 'entered', place: 'brain' }, BRAIN_FOLDED],
+    [BRAIN_OPEN, { kind: 'entered', place: 'home' }, HOME],
+    [BRAIN_FOLDED, { kind: 'expanded-changed', expanded: true }, BRAIN_OPEN],
+    [BRAIN_OPEN, { kind: 'expanded-changed', expanded: false }, BRAIN_FOLDED],
+    [SETTINGS_OPEN, { kind: 'expanded-changed', expanded: false }, SETTINGS_FOLDED],
+    [HOME, { kind: 'expanded-changed', expanded: true }, HOME],
   ];
   test.each(rows)('%o on %o is %o', (from, event, to) => {
-    expect(transitionBrainSidebar(from, event)).toEqual(to);
-  });
-
-  const placeRows: readonly [BrainSidebar, boolean, BrainSidebarEvent | null][] = [
-    [OUTSIDE, true, { kind: 'entered-brain' }],
-    [EXPANDED, false, { kind: 'left-brain' }],
-    [EXPANDED, true, null],
-    [OUTSIDE, false, null],
-  ];
-  test.each(placeRows)('%o with a Brain open %s moves by %o', (sidebar, brainOpen, event) => {
-    expect(brainSidebarPlaceEvent(sidebar, brainOpen)).toEqual(event);
+    expect(transitionSidebarVisit(from, event)).toEqual(to);
   });
 });
 
@@ -53,26 +48,32 @@ describe('what the sidebar shows and what a toggle does', () => {
     boolean,
   ][] = [
     [
-      'outside a Brain it follows the saved preference',
-      { brain: OUTSIDE, savedOpen: false, accountEnded: false },
+      'at Home it follows the saved preference',
+      { visit: HOME, savedOpen: false, accountEnded: false },
       { kind: 'workspace', open: false },
       false,
     ],
     [
-      'inside a Brain it follows the Brain expansion, not the preference',
-      { brain: COLLAPSED, savedOpen: true, accountEnded: false },
-      { kind: 'brain', expanded: false },
+      'inside a brain it follows the visit, not the preference',
+      { visit: BRAIN_FOLDED, savedOpen: true, accountEnded: false },
+      { kind: 'visit', expanded: false },
       false,
     ],
     [
+      'in Settings it follows the visit, not the preference',
+      { visit: SETTINGS_OPEN, savedOpen: false, accountEnded: false },
+      { kind: 'visit', expanded: true },
+      true,
+    ],
+    [
       'signed out it is held open over a collapsed preference',
-      { brain: OUTSIDE, savedOpen: false, accountEnded: true },
+      { visit: HOME, savedOpen: false, accountEnded: true },
       { kind: 'signed-out' },
       true,
     ],
     [
-      'signed out it is held open inside a Brain',
-      { brain: COLLAPSED, savedOpen: true, accountEnded: true },
+      'signed out it is held open inside a brain',
+      { visit: BRAIN_FOLDED, savedOpen: true, accountEnded: true },
       { kind: 'signed-out' },
       true,
     ],
@@ -85,9 +86,9 @@ describe('what the sidebar shows and what a toggle does', () => {
   const changes: readonly [ShellSidebarView, boolean, ShellSidebarChange][] = [
     [{ kind: 'workspace', open: true }, false, { kind: 'save-preference', open: false }],
     [
-      { kind: 'brain', expanded: false },
+      { kind: 'visit', expanded: false },
       true,
-      { kind: 'brain-sidebar', event: { kind: 'expanded-changed', expanded: true } },
+      { kind: 'visit', event: { kind: 'expanded-changed', expanded: true } },
     ],
     [{ kind: 'signed-out' }, false, { kind: 'none' }],
   ];

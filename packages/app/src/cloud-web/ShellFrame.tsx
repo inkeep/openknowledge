@@ -90,12 +90,11 @@ import { useShellPaletteBrainSwitch } from './shell-palette-brains';
 import type { ShellPlace } from './shell-place-state';
 import { setShellSidebarSavedOpen, useShellSidebarSavedOpen } from './shell-sidebar-preference';
 import {
-  brainSidebarPlaceEvent,
   deriveShellSidebar,
-  initialBrainSidebar,
+  enterSidebarPlace,
   shellSidebarChange,
   shellSidebarOpen,
-  transitionBrainSidebar,
+  transitionSidebarVisit,
 } from './shell-sidebar-state';
 import {
   usePresentedRoute,
@@ -128,10 +127,20 @@ export function ShellDoorwayOutline() {
   return <ShellFrameOutline landingBrain={landingBrain} />;
 }
 
-export function ShellFrameOutline({ landingBrain = null }: { landingBrain?: string | null }) {
+export function ShellSettingsOutline() {
+  return <ShellFrameOutline settings />;
+}
+
+export function ShellFrameOutline({
+  landingBrain = null,
+  settings = false,
+}: {
+  landingBrain?: string | null;
+  settings?: boolean;
+}) {
   const { t } = useLingui();
   const savedOpen = useShellSidebarSavedOpen();
-  const sidebarOpen = landingBrain === null && savedOpen;
+  const sidebarOpen = settings || (landingBrain === null && savedOpen);
   return (
     <>
       <span className="sr-only">
@@ -312,27 +321,28 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
     return () => setActionHolds((holds) => holds - 1);
   });
   const savedOpen = useShellSidebarSavedOpen();
-  const [brainSidebar, dispatchBrainSidebar] = useReducer(
-    transitionBrainSidebar,
-    brainOpen,
-    initialBrainSidebar,
+  const sidebarPlace = inSettings ? 'settings' : brainOpen ? 'brain' : 'home';
+  const [sidebarVisit, dispatchSidebarVisit] = useReducer(
+    transitionSidebarVisit,
+    sidebarPlace,
+    enterSidebarPlace,
   );
-  const placeEvent = brainSidebarPlaceEvent(brainSidebar, brainOpen);
-  if (placeEvent !== null) dispatchBrainSidebar(placeEvent);
+  if (sidebarVisit.place !== sidebarPlace)
+    dispatchSidebarVisit({ kind: 'entered', place: sidebarPlace });
   const paletteBrainSwitch = useShellPaletteBrainSwitch();
   const openSettingsPage = useOpenSettingsPage();
   const signedOutOnWeb = useAccountSessionEnded() && !desktopWindow;
   const updateRequired = useAppUpdateRequired();
   const pageOffersUpdate = usePageOffersUpdate();
   const sidebar = deriveShellSidebar({
-    brain: brainSidebar,
+    visit: sidebarVisit,
     savedOpen,
     accountEnded: signedOutOnWeb,
   });
   const changeSidebar = (open: boolean) => {
     const change = shellSidebarChange(sidebar, open);
     if (change.kind === 'save-preference') setShellSidebarSavedOpen(change.open);
-    else if (change.kind === 'brain-sidebar') dispatchBrainSidebar(change.event);
+    else if (change.kind === 'visit') dispatchSidebarVisit(change.event);
   };
   const { brainName } = useShellLocation();
   const joinOffered = useTopBarJoinOffer() !== null;

@@ -1,70 +1,63 @@
-export type BrainSidebar =
-  | { readonly kind: 'outside-brain' }
-  | { readonly kind: 'in-brain'; readonly expanded: boolean };
+export type VisitPlace = 'brain' | 'settings';
 
-export type BrainSidebarEvent =
-  | { readonly kind: 'entered-brain' }
-  | { readonly kind: 'left-brain' }
+export type SidebarVisit =
+  | { readonly place: 'home' }
+  | { readonly place: VisitPlace; readonly expanded: boolean };
+
+export type SidebarVisitEvent =
+  | { readonly kind: 'entered'; readonly place: SidebarVisit['place'] }
   | { readonly kind: 'expanded-changed'; readonly expanded: boolean };
 
 export type ShellSidebarView =
   | { readonly kind: 'workspace'; readonly open: boolean }
-  | { readonly kind: 'brain'; readonly expanded: boolean }
+  | { readonly kind: 'visit'; readonly expanded: boolean }
   | { readonly kind: 'signed-out' };
 
 export type ShellSidebarChange =
   | { readonly kind: 'none' }
   | { readonly kind: 'save-preference'; readonly open: boolean }
-  | { readonly kind: 'brain-sidebar'; readonly event: BrainSidebarEvent };
+  | { readonly kind: 'visit'; readonly event: SidebarVisitEvent };
 
-export function initialBrainSidebar(brainOpen: boolean): BrainSidebar {
-  return brainOpen ? { kind: 'in-brain', expanded: false } : { kind: 'outside-brain' };
+const EXPANDED_ON_ENTRY: Readonly<Record<VisitPlace, boolean>> = { brain: false, settings: true };
+
+export function enterSidebarPlace(place: SidebarVisit['place']): SidebarVisit {
+  return place === 'home' ? { place } : { place, expanded: EXPANDED_ON_ENTRY[place] };
 }
 
-export function brainSidebarPlaceEvent(
-  sidebar: BrainSidebar,
-  brainOpen: boolean,
-): BrainSidebarEvent | null {
-  if (brainOpen === (sidebar.kind === 'in-brain')) return null;
-  return brainOpen ? { kind: 'entered-brain' } : { kind: 'left-brain' };
-}
-
-export function transitionBrainSidebar(
-  sidebar: BrainSidebar,
-  event: BrainSidebarEvent,
-): BrainSidebar {
+export function transitionSidebarVisit(
+  visit: SidebarVisit,
+  event: SidebarVisitEvent,
+): SidebarVisit {
   switch (event.kind) {
-    case 'entered-brain':
-      return { kind: 'in-brain', expanded: false };
-    case 'left-brain':
-      return { kind: 'outside-brain' };
+    case 'entered':
+      return enterSidebarPlace(event.place);
     case 'expanded-changed':
-      return sidebar.kind === 'in-brain' ? { kind: 'in-brain', expanded: event.expanded } : sidebar;
+      return visit.place === 'home' ? visit : { place: visit.place, expanded: event.expanded };
     default:
-      return assertNeverBrainSidebarEvent(event);
+      return assertNeverSidebarVisitEvent(event);
   }
 }
 
 export function deriveShellSidebar({
-  brain,
+  visit,
   savedOpen,
   accountEnded,
 }: {
-  readonly brain: BrainSidebar;
+  readonly visit: SidebarVisit;
   readonly savedOpen: boolean;
   readonly accountEnded: boolean;
 }): ShellSidebarView {
   if (accountEnded) return { kind: 'signed-out' };
-  return brain.kind === 'in-brain'
-    ? { kind: 'brain', expanded: brain.expanded }
-    : { kind: 'workspace', open: savedOpen };
+  return visit.place === 'home'
+    ? { kind: 'workspace', open: savedOpen }
+    : { kind: 'visit', expanded: visit.expanded };
 }
 
 export function shellSidebarOpen(view: ShellSidebarView): boolean {
   switch (view.kind) {
     case 'workspace':
       return view.open;
-    case 'brain':
+    case 'visit':
       return view.expanded;
     case 'signed-out':
       return true;
@@ -77,8 +70,8 @@ export function shellSidebarChange(view: ShellSidebarView, open: boolean): Shell
   switch (view.kind) {
     case 'workspace':
       return { kind: 'save-preference', open };
-    case 'brain':
-      return { kind: 'brain-sidebar', event: { kind: 'expanded-changed', expanded: open } };
+    case 'visit':
+      return { kind: 'visit', event: { kind: 'expanded-changed', expanded: open } };
     case 'signed-out':
       return { kind: 'none' };
     default:
@@ -86,8 +79,8 @@ export function shellSidebarChange(view: ShellSidebarView, open: boolean): Shell
   }
 }
 
-function assertNeverBrainSidebarEvent(event: never): never {
-  throw new Error(`Unhandled brain sidebar event: ${JSON.stringify(event)}`);
+function assertNeverSidebarVisitEvent(event: never): never {
+  throw new Error(`Unhandled sidebar visit event: ${JSON.stringify(event)}`);
 }
 
 function assertNeverShellSidebarView(view: never): never {
