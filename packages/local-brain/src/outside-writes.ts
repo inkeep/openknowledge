@@ -13,16 +13,11 @@ import { endsBefore, SLOWEST_WRITE_MS } from './hidden-text.ts';
 import type { ImportedFile } from './inventory.ts';
 
 export interface OutsideWriteWaits {
-  readonly blankMs: number;
   readonly quietMs: number;
   readonly unfinishedMs: number;
 }
 
-const WAITS: OutsideWriteWaits = {
-  blankMs: 1_000,
-  quietMs: 2_000,
-  unfinishedMs: SLOWEST_WRITE_MS,
-};
+const WAITS: OutsideWriteWaits = { quietMs: 2_000, unfinishedMs: SLOWEST_WRITE_MS };
 const MAX_WAIT_MS = 60_000;
 
 interface OutsideWrite extends DocKey {
@@ -39,7 +34,8 @@ interface QuietPeriod {
   readonly quietAt: number;
   saveBy: number | undefined;
   awaitedMove?: string | undefined;
-  readonly blankAt: number | undefined;
+  readonly empty: boolean;
+  readonly pageKeepsText?: boolean;
   readonly cut: boolean;
   readonly closing?: true;
 }
@@ -48,12 +44,12 @@ function saveDeadline(waiting: QuietPeriod, empty: boolean): number {
   return empty ? Infinity : (waiting.saveBy ?? Infinity);
 }
 
-function isBlank(waiting: QuietPeriod): boolean {
-  return waiting.blankAt !== undefined;
+function dueAt(waiting: QuietPeriod): number {
+  return Math.min(waiting.quietAt, saveDeadline(waiting, waiting.empty));
 }
 
-function dueAt(waiting: QuietPeriod): number {
-  return Math.min(waiting.quietAt, saveDeadline(waiting, isBlank(waiting)));
+function isAwaited({ pageKeepsText, saveBy, awaitedMove }: QuietPeriod): boolean {
+  return pageKeepsText === true || saveBy !== undefined || awaitedMove !== undefined;
 }
 
 function beginsWith(bytes: Uint8Array, start: Uint8Array): boolean {
@@ -86,12 +82,11 @@ export class OutsideWrites {
   rememberNewFile(file: ImportedFile, key: DocKey): void {
     const cut = file.bytes.length === 0;
     const quiet = cut ? this.#waits.unfinishedMs : this.#waits.quietMs;
-    const now = this.#clock.monotonicNow();
-    const blankAt = cut ? now : undefined;
+    const quietAt = this.#clock.monotonicNow() + quiet;
     this.#remember(
       file,
       key,
-      ageOf(file) < quiet ? { quietAt: now + quiet, saveBy: undefined, blankAt, cut } : undefined,
+      ageOf(file) < quiet ? { quietAt, saveBy: undefined, empty: cut, cut } : undefined,
     );
   }
 
@@ -128,12 +123,17 @@ export class OutsideWrites {
     return this.delayFor([docId], false);
   }
 
-  beginSingleFileClose(docId: string): void {
-    const write = this.#writes.get(docId);
-    if (!write?.waiting?.cut || isBlank(write.waiting) || write.waiting.closing) return;
-    const { waiting } = write;
-    const quietAt = waiting.quietAt - this.#waits.unfinishedMs + this.#waits.quietMs;
-    this.#writes.set(docId, { ...write, waiting: { ...waiting, closing: true, quietAt } });
+  beginClose(): boolean {
+    let delaysSave = false;
+    for (const [docId, write] of this.#writes) {
+      const { waiting } = write;
+      if (!waiting || waiting.pageKeepsText) continue;
+      if (waiting.saveBy !== undefined) delaysSave = true;
+      if (!waiting.cut || waiting.closing) continue;
+      const quietAt = waiting.quietAt - this.#waits.unfinishedMs + this.#waits.quietMs;
+      this.#writes.set(docId, { ...write, waiting: { ...waiting, closing: true, quietAt } });
+    }
+    return delaysSave;
   }
 
   holds(docId: string): boolean {
@@ -142,8 +142,7 @@ export class OutsideWrites {
   }
 
   waitingOnEmpty(docId: string): boolean {
-    const waiting = this.#writes.get(docId)?.waiting;
-    return waiting !== undefined && isBlank(waiting);
+    return this.#writes.get(docId)?.waiting?.empty === true;
   }
 
   startMoveWait(docId: string, path: string): boolean {
@@ -173,9 +172,8 @@ export class OutsideWrites {
   nextDelay(since: number): number | undefined {
     let earliest = Infinity;
     for (const { waiting } of this.#writes.values()) {
-      if (!waiting) continue;
-      for (const at of [waiting.blankAt ?? Infinity, dueAt(waiting)])
-        if (at > since) earliest = Math.min(earliest, at);
+      if (waiting && isAwaited(waiting) && dueAt(waiting) > since)
+        earliest = Math.min(earliest, dueAt(waiting));
     }
     return earliest === Infinity ? undefined : Math.max(0, earliest - this.#clock.monotonicNow());
   }
@@ -225,9 +223,9 @@ export class OutsideWrites {
     if (previous?.modifiedNs === file.modifiedNs && previous.hash === hash) {
       previous.relPath = relPath;
       const { waiting } = previous;
-      if (waiting?.blankAt !== undefined) {
+      if (waiting?.empty) {
         previous.newWriting ||= proposal.keepNewer?.exempt() === true;
-        if (now < waiting.blankAt) return undefined;
+        if (waiting.pageKeepsText && now < waiting.quietAt) return undefined;
       }
       if (waiting && now >= waiting.quietAt)
         this.#writes.set(docId, { ...previous, waiting: undefined });
@@ -267,13 +265,13 @@ export class OutsideWrites {
       previous !== undefined ||
       (published?.fileIdentity === identity && published.mtimeNs !== file.modifiedNs);
     const empty = bytes.length === 0;
-    const cut = active?.cut === true || empty || (!sameBytes && endsBefore(bytes, before));
+    const writesOn = active !== undefined && now - Math.max(0, age) < active.quietAt;
+    const cut = (writesOn && active.cut) || empty || (!sameBytes && endsBefore(bytes, before));
     const quietAt = now + (cut ? this.#waits.unfinishedMs : this.#waits.quietMs);
     const olderCopy =
       (empty || !sameBytes) &&
       isDisplacedVersion(tx, key, bytes) &&
       proposal.keepNewer?.exempt() !== true;
-    const clearsAt = olderCopy ? quietAt : (active?.blankAt ?? now + this.#waits.blankMs);
     const goesOn = previous?.newWriting === true && beginsWith(bytes, before);
     const newWriting = goesOn || (!sameBytes && !olderCopy);
     const waiting =
@@ -282,7 +280,8 @@ export class OutsideWrites {
             quietAt,
             saveBy: active?.saveBy,
             awaitedMove: active?.awaitedMove,
-            blankAt: empty ? clearsAt : undefined,
+            empty,
+            pageKeepsText: empty && olderCopy,
             cut,
           }
         : undefined;
@@ -297,7 +296,7 @@ export class OutsideWrites {
       newWriting,
       waiting,
     });
-    if (waiting?.blankAt !== undefined && now < waiting.blankAt) return undefined;
+    if (waiting?.pageKeepsText) return undefined;
     return newWriting ? asNewWriting(proposal) : proposal;
   }
 

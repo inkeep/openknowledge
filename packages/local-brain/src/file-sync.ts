@@ -1430,11 +1430,8 @@ export class LocalFileSync {
     });
   }
 
-  beginSingleFileClose(): void {
-    const { singleDocument, storage, outsideWrites } = this.#options;
-    if (singleDocument === undefined) return;
-    const id = storage.docRegistry.idForPath(singleDocument);
-    if (id !== undefined) outsideWrites?.beginSingleFileClose(id);
+  beginClose(): boolean {
+    return this.#options.outsideWrites?.beginClose() ?? false;
   }
 
   async reconcileSettled(): Promise<LocalFileSyncPass> {

@@ -185,7 +185,7 @@ test.each(['excluded', 'hard link', 'not valid UTF-8'] as const)(
   },
 );
 
-test('a tool read takes a pending clear into the page before copying it', async () => {
+test('a cleared file shows as an empty page in the editor and to tools, and refuses a write made for the old text', async () => {
   onTestFinished(installWatcherClock(createManualClock()));
   const { host, file, heldIntake } = await bootFolder();
   await host.opening;
@@ -217,7 +217,7 @@ test('a tool read takes a pending clear into the page before copying it', async 
   await writeFile(file, '');
   await host.localBrain.files.reconcileUnlessRefused(() => undefined);
   const resident = host.runtime.hocuspocus.documents.get('doc.md')?.getText('source');
-  expect(resident?.toString()).toBe(SAVED);
+  expect(resident?.toString()).toBe('');
   const result = await client.callTool({
     name: 'exec',
     arguments: {

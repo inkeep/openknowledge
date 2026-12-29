@@ -593,9 +593,6 @@ test('a slow writer keeps its file through a pause in which somebody types on th
   expect((await writer.stat()).size).toBe(0);
   rig.files.nudge();
   await rig.settle();
-  expect(await rig.head(name)).toMatchObject({ ok: true, content: base });
-  rig.advance(1_000);
-  await rig.settle();
   expect(await rig.head(name)).toMatchObject({ ok: true, content: '' });
   await rig.writeThroughApp(name, 'Typed.\n');
   rig.advance(3_000);
@@ -622,7 +619,7 @@ test('a slow writer keeps its file through a pause in which somebody types on th
   expect(rig.errors).toEqual([]);
 });
 
-test('an emptied page shows blank after a second, though its file is touched meanwhile, and only what is typed then is left in it', async () => {
+test('an emptied page shows blank at once, and only what is typed then is left in it, though its file is touched meanwhile', async () => {
   const name = storedDocumentPath('note.md');
   const rig = await openRig({ dateAt: async () => Date.now() });
   const path = join(rig.folder, name);
@@ -630,20 +627,17 @@ test('an emptied page shows blank after a second, though its file is touched mea
   await writeFile(path, '');
   rig.files.nudge();
   await rig.settle();
+  expect(await rig.head(name)).toMatchObject({ ok: true, content: '' });
+  await rig.writeThroughApp(name, 'Typed.\n');
   rig.advance(900);
   await utimes(path, 1, 1);
   rig.files.nudge();
   await rig.settle();
-  rig.advance(99);
+  expect(await rig.head(name)).toMatchObject({ ok: true, content: 'Typed.\n' });
+  rig.advance(9_999);
   await rig.settle();
-  expect(await rig.head(name)).toMatchObject({ ok: true, content: '# Before\n' });
-  rig.advance(1);
-  await rig.settle();
-  expect(await rig.head(name)).toMatchObject({ ok: true, content: '' });
-  await rig.writeThroughApp(name, 'Typed.\n');
-  await rig.files.project();
   expect(await readFile(path, 'utf8')).toBe('');
-  rig.advance(9_900);
+  rig.advance(1);
   await rig.settle();
   expect(await readFile(path, 'utf8')).toBe('Typed.\n');
   expect(await rig.head(name)).toMatchObject({ ok: true, content: 'Typed.\n' });
@@ -656,6 +650,7 @@ test.each([
   { wait: 3_000, gap: 11_000, pieces: 2 },
   { wait: 12_000, gap: 12_000, pieces: 2 },
   { wait: 20_000, gap: 3_000, pieces: 2 },
+  { wait: 500, gap: 0, pieces: 1 },
   { wait: 3_000, gap: 0, pieces: 1 },
   { wait: 20_000, gap: 0, pieces: 1 },
 ])(
@@ -780,7 +775,7 @@ test.each([
   onTestFinished(() => writer.close());
   rig.files.nudge();
   await rig.settle();
-  expect(await rig.head(name)).toMatchObject({ ok: true, content: base });
+  expect(await rig.head(name)).toMatchObject({ ok: true, content: filled ? base : '' });
   await rig.files.takeInBeforeAgentWrite(name, 2_000);
   expect(await rig.head(name)).toMatchObject({ ok: true, content: '' });
   const appended = 'Pick up the key.\n';
@@ -824,8 +819,8 @@ test('an agent edit during an empty write stays on the page with an honest save 
   const path = join(rig.folder, name);
   expect(await rig.files.takeInBeforeAgentWrite(name, 2_000)).toEqual({ kind: 'none' });
   await writeFile(path, '');
-  expect(await rig.files.recheckDocuments([name])).toEqual({ checked: 0, found: 0 });
-  await rig.writeThroughApp(name, base.replace('Last.', 'Last, agent.'));
+  expect(await rig.files.recheckDocuments([name])).toEqual({ checked: 1, found: 1 });
+  await rig.writeThroughApp(name, 'Agent.\n');
   expect(await rig.files.settleAfterAgentWrite(name, { intake: true, budgetMs: 60_000 })).toEqual({
     saved: false,
     reason: 'writing',
@@ -833,18 +828,16 @@ test('an agent edit during an empty write stays on the page with an honest save 
   await rig.writeThroughApp(storedDocumentPath('other.md'), '# Other edit\n');
   await rig.files.project();
   expect(await readFile(join(rig.folder, 'other.md'), 'utf8')).toBe('# Other edit\n');
-  expect(await rig.head(name)).toMatchObject({
-    ok: true,
-    content: base.replace('Last.', 'Last, agent.'),
-  });
+  expect(await rig.head(name)).toMatchObject({ ok: true, content: 'Agent.\n' });
   expect(await readFile(path, 'utf8')).toBe('');
   rig.advance(900);
-  await writeFile(path, base.replace('First.', 'First, outside.'));
+  const output = base.replace('First.', 'First, outside.');
+  await writeFile(path, output);
   rig.files.nudge();
   await rig.settle();
   rig.advance(10_000);
   await rig.settle();
-  const joined = '# Note\n\nFirst, outside.\n\nLast, agent.\n';
+  const joined = `Agent.\n\n${output}`;
   expect(await rig.head(name)).toMatchObject({ ok: true, content: joined });
   expect(await readFile(path, 'utf8')).toBe(joined);
   expect(rig.errors).toEqual([]);
@@ -855,9 +848,12 @@ test('repeated in-place saves cannot postpone a typed edit beyond a minute', asy
   const base = '# Page\n\nFirst.\n\nLast.\n';
   const rig = await openRig({ files: { 'note.md': base }, dateAt: async () => Date.now() });
   const path = join(rig.folder, name);
-  await writeFile(path, '');
-  rig.files.nudge();
-  await rig.settle();
+  for (const text of ['', base]) {
+    await writeFile(path, text);
+    await readsInsideRacyWindow(path);
+    rig.files.nudge();
+    await rig.settle();
+  }
   await rig.writeThroughApp(name, base.replace('Last.', 'Last, typed.'));
   await rig.files.project();
   for (let i = 1; i <= 7; i++) {
@@ -1096,9 +1092,12 @@ test('a save that misses the one-minute limit does not wait another minute', asy
     await writeFile(path, base.replace('First.', text));
     await readsInsideRacyWindow(path);
   };
-  await writeFile(path, '');
-  rig.files.nudge();
-  await rig.settle();
+  for (const text of ['', base]) {
+    await writeFile(path, text);
+    await readsInsideRacyWindow(path);
+    rig.files.nudge();
+    await rig.settle();
+  }
   await rig.writeThroughApp(name, base.replace('Last.', 'Last, typed.'));
   await rig.files.project();
   for (let i = 1; i <= 7; i++) {
@@ -1120,6 +1119,35 @@ test('a save that misses the one-minute limit does not wait another minute', asy
   const joined = base.replace('First.', 'First, final.').replace('Last.', 'Last, typed.');
   expect(await rig.head(name)).toMatchObject({ ok: true, content: joined });
   expect(await readFile(path, 'utf8')).toBe(joined);
+  expect(rig.errors).toEqual([]);
+});
+
+test('a program that writes again after its ten seconds have ended holds a typed edit back for two, not for ten', async () => {
+  const name = storedDocumentPath('note.md');
+  const rig = await openRig({ dateAt: async () => Date.now() });
+  const path = join(rig.folder, name);
+  const writeOutside = async (text: string) => {
+    await writeFile(path, text);
+    await readsInsideRacyWindow(path);
+    rig.files.nudge();
+    await rig.settle();
+  };
+  await writeOutside('');
+  for (const ms of [2_000, 5_000, 4_000]) {
+    rig.advance(ms);
+    await rig.settle();
+  }
+  const output = '# Output\n\nDone.\n';
+  await writeOutside(output);
+  const typed = output.replace('Done.', 'Done, typed.');
+  await rig.writeThroughApp(name, typed);
+  await rig.files.project();
+  rig.advance(1_999);
+  await rig.settle();
+  expect(await readFile(path, 'utf8')).toBe(output);
+  rig.advance(1);
+  await rig.settle();
+  expect(await readFile(path, 'utf8')).toBe(typed);
   expect(rig.errors).toEqual([]);
 });
 
@@ -1160,7 +1188,7 @@ test('an empty file stays with its writer past the save deadline, even when empt
   expect(await rig.head(name)).toMatchObject({ ok: true, content: saved });
 });
 
-test('a page a program rewrites for more than a minute never goes blank and still waits for its output', async () => {
+test('a page a program rewrites for more than a minute shows each state of its file and still waits for its output', async () => {
   const name = storedDocumentPath('note.md');
   const base = '# Page\n\nFirst.\n\nLast.\n';
   const rig = await openRig({ files: { 'note.md': base }, dateAt: async () => Date.now() });
@@ -1171,21 +1199,18 @@ test('a page a program rewrites for more than a minute never goes blank and stil
     rig.files.nudge();
     await rig.settle();
   };
-  let shown = base;
   for (let i = 0; i <= 8; i++) {
     await writeOutside('');
-    expect(await rig.head(name)).toMatchObject({ ok: true, content: shown });
+    expect(await rig.head(name)).toMatchObject({ ok: true, content: '' });
     rig.advance(501);
     await rig.settle();
-    expect(await rig.head(name)).toMatchObject({ ok: true, content: shown });
-    shown = base.replace('First.', `First, run ${i}.`);
+    const shown = base.replace('First.', `First, run ${i}.`);
     await writeOutside(shown);
     rig.advance(7_999);
     await rig.settle();
     expect(await rig.head(name)).toMatchObject({ ok: true, content: shown });
   }
   await writeOutside('');
-  expect(await rig.head(name)).toMatchObject({ ok: true, content: shown });
   const final = base.replace('First.', 'First, final.');
   await writeOutside(final);
   await rig.writeThroughApp(name, final.replace('Last.', 'Last, typed.'));
@@ -1224,9 +1249,6 @@ test.each([
     }
     await rename(join(rig.folder, note), target);
     rig.files.nudge();
-    await rig.settle();
-    expect(await rig.head(renamed)).toMatchObject({ ok: true, content: base });
-    rig.advance(1_000);
     await rig.settle();
     expect(await rig.head(renamed)).toMatchObject({ ok: true, content: '' });
     await rig.writeThroughApp(renamed, 'Typed.\n');
@@ -1281,7 +1303,10 @@ test.each(['before the first scan', 'after the first scan', 'three seconds later
     rig.git('add', '-A');
     rig.files.nudge();
     await rig.settle();
-    expect(await rig.head(renamed)).toMatchObject({ ok: true, content: text });
+    expect(await rig.head(renamed)).toMatchObject({
+      ok: true,
+      content: when === 'before the first scan' ? '' : text,
+    });
     rig.advance(10_000);
     await rig.settle();
     expect(await rig.head(renamed)).toMatchObject({ ok: true, content: '' });
@@ -1491,16 +1516,12 @@ test('a writer opening the just-published page before its save is recorded keeps
   expect((await writer.stat()).size).toBe(0);
   rig.files.nudge();
   await rig.settle();
-  const during = await rig.head(name);
-  rig.advance(1_000);
-  await rig.settle();
   await rig.writeThroughApp(name, 'Typed later.\n');
   rig.advance(3_000);
   await rig.files.project();
   const output = page.replace('First.', 'First, outside.');
   await writer.writeFile(output);
   await writer.close();
-  expect.soft(during).toMatchObject({ ok: true, content: page });
   expect(await readFile(path, 'utf8')).toBe(output);
   rig.files.nudge();
   await rig.settle();
@@ -1690,6 +1711,24 @@ test('an outside save read by a pass inside the racy-mtime window, with no event
     ok: true,
     content: '# Saved outside\n',
   });
+  await rig.expectNextPassIn(2_000);
+  await rig.expectNextPassIn(5_000);
+  expect(rig.errors).toEqual([]);
+});
+
+test('new pages that arrive one after another share one follow-up two seconds after the last', async () => {
+  const rig = await openRig({ dateAt: async () => Date.now(), controlSleep: true });
+  const [opened] = rig.passStarts;
+  for (const name of ['one.md', 'two.md', 'three.md', 'four.md']) {
+    rig.advance(900);
+    await rig.settle();
+    const path = join(rig.folder, name);
+    await writeFile(path, `# ${name}\n`);
+    await readsInsideRacyWindow(path);
+    await rig.files.reconcile();
+  }
+
+  expect(rig.passStarts).toEqual([0, 900, 1_800, 2_700, 3_600].map((after) => opened + after));
   await rig.expectNextPassIn(2_000);
   await rig.expectNextPassIn(5_000);
   expect(rig.errors).toEqual([]);

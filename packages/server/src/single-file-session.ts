@@ -2,7 +2,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tracedWriteFile } from './fs-traced.ts';
 
-export const SINGLE_FILE_SETTLE_BUDGET_MS = 2_000;
+export const CLOSE_SETTLE_BUDGET_MS = 2_000;
 
 const SETTLED_RECEIPT_NAME = '.ok-session-settled';
 
@@ -62,7 +62,7 @@ export async function settleSingleFileSession(
 ): Promise<boolean> {
   let settled: boolean;
   try {
-    settled = await settle(SINGLE_FILE_SETTLE_BUDGET_MS);
+    settled = await settle(CLOSE_SETTLE_BUDGET_MS);
   } catch (error) {
     log.warn(
       { err: error, sessionDir },

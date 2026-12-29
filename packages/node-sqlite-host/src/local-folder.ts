@@ -47,6 +47,7 @@ import {
   assertServerContentPath,
   type BrainSettingsService,
   brainPublicApiFamilyOf,
+  CLOSE_SETTLE_BUDGET_MS,
   type ContentScope,
   canonicalContentPath,
   cleanupOrphanUploadTempfiles,
@@ -1523,22 +1524,19 @@ export async function startLocalFolderHost(
       importAgainListeners.add(listener);
       return () => importAgainListeners.delete(listener);
     },
-    close:
-      options.ephemeral === true
-        ? async (reason, detail) => {
-            await closeSteps.run('local.single-file.settle', () =>
-              settleSingleFileSession(
-                (budgetMs) => {
-                  served.brain.localBrain.files.beginSingleFileClose();
-                  return served.brain.settleProjection(budgetMs);
-                },
-                brainDir,
-                log,
-              ),
-            );
-            await served.close(reason, detail);
-          }
-        : served.close,
+    close: async (reason, detail) => {
+      const { localBrain, settleProjection } = served.brain;
+      const savesWait = localBrain.files.beginClose();
+      if (options.ephemeral === true)
+        await closeSteps.run('local.single-file.settle', () =>
+          settleSingleFileSession(settleProjection, brainDir, log),
+        );
+      else if (savesWait)
+        await closeSteps.run('local.waiting-saves.settle', () =>
+          settleProjection(CLOSE_SETTLE_BUDGET_MS),
+        );
+      await served.close(reason, detail);
+    },
     settleProjection: (budgetMs) => served.brain.settleProjection(budgetMs),
   };
 }

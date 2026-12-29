@@ -2114,20 +2114,38 @@ async function typeInDraft(host: LocalFolderHost): Promise<void> {
   await page.disconnect();
 }
 
-test.each(['finished', 'finished a second ago', 'emptied the file again'])(
-  'closing a single file after a shorter rewrite when its writer has %s',
-  async (state) => {
+const corrected = {
+  outside: 'Corrected before next visit\n',
+  typed: ' Bravo',
+  saved: 'Corrected before next visit Bravo\n',
+};
+const cleared = { outside: '', typed: 'Bravo\n', saved: 'Bravo\n' };
+
+test.each([
+  { ...corrected, closes: 'single file', state: 'finished' },
+  { ...corrected, closes: 'single file', state: 'finished a second ago' },
+  { ...corrected, closes: 'single file', state: 'emptied the file again' },
+  { ...cleared, closes: 'single file', state: 'finished' },
+  { ...cleared, closes: 'single file', state: 'finished a second ago' },
+  { ...corrected, closes: 'folder', state: 'finished' },
+  { ...corrected, closes: 'folder', state: 'emptied the file again' },
+  { ...cleared, closes: 'folder', state: 'finished a second ago' },
+])(
+  'closing a $closes with a page rewritten to "$outside" when its writer has $state',
+  async ({ outside, typed, saved, closes, state }) => {
+    const single = closes === 'single file';
     const clock = createManualClock();
     onTestFinished(installWatcherClock(clock));
     const box = await singleFileBox();
     const file = join(box.folder, 'draft.md');
     await writeFile(file, 'Monday file\n\nOne line\n\nLast word\n');
-    const host = await bootSingleFile(box);
+    if (!single) await initialiseFolder(box.folder);
+    const host = await (single ? bootSingleFile(box) : boot(box));
+    await host.opening;
     vi.useFakeTimers({ toFake: ['Date'] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const outside = 'Corrected before next visit\n';
     const writer = await open(file, 'w');
     onTestFinished(() => writer.close());
     await writer.writeFile(outside);
@@ -2137,13 +2155,14 @@ test.each(['finished', 'finished a second ago', 'emptied the file again'])(
     await page.transact((document) => {
       const source = document.getText('source');
       expect(source.toString()).toBe(outside);
-      source.insert(source.length - 1, ' Bravo');
+      source.insert(Math.max(0, source.length - 1), typed);
     });
     await page.disconnect();
+    await host.localBrain.files.project();
     clock.advance(state === 'finished a second ago' ? 1_000 : 2_000);
     expect(readFileSync(file, 'utf8')).toBe(outside);
     if (state === 'emptied the file again') await writer.truncate(0);
-    let heldAtClose = false;
+    const waitedAtClose: number[] = [];
     if (state === 'finished a second ago') {
       const delayFor = OutsideWrites.prototype.delayFor;
       vi.spyOn(OutsideWrites.prototype, 'delayFor').mockImplementation(function (
@@ -2154,24 +2173,22 @@ test.each(['finished', 'finished a second ago', 'emptied the file again'])(
         const delay = delayFor.call(this, documents, includeCuts);
         if (!delay) return delay;
         expect(readFileSync(file, 'utf8')).toBe(outside);
-        heldAtClose = true;
+        waitedAtClose.push(delay);
         clock.advance(delay);
         return delayFor.call(this, documents, includeCuts);
       });
     }
     await host.close();
     hosts.splice(hosts.indexOf(host), 1);
-    expect(heldAtClose).toBe(state === 'finished a second ago');
+    expect(waitedAtClose).toEqual(state === 'finished a second ago' ? [1_000] : []);
     if (state === 'emptied the file again') {
       clock.advance(1_000);
       await writer.write('Later.\n', 0);
       await writer.close();
       expect(readFileSync(file, 'utf8')).toBe('Later.\n');
-      expect(singleFileSessionSettled(box.session)).toBe(false);
-    } else {
-      expect(readFileSync(file, 'utf8')).toBe('Corrected before next visit Bravo\n');
-      expect(singleFileSessionSettled(box.session)).toBe(true);
-    }
+    } else expect(readFileSync(file, 'utf8')).toBe(saved);
+    if (single)
+      expect(singleFileSessionSettled(box.session)).toBe(state !== 'emptied the file again');
   },
 );
 
@@ -2186,11 +2203,18 @@ test.each([
     onTestFinished(installWatcherClock(clock));
     const box = await singleFileBox();
     const file = join(box.folder, 'draft.md');
+    if (expire) await writeFile(file, '');
     const host = await bootSingleFile(box);
     vi.useFakeTimers({ toFake: ['Date'] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
+    if (expire) {
+      await typeInDraft(host);
+      clock.advance(10_000);
+      expect(await host.settleProjection(10_000)).toBe(true);
+      expect(readFileSync(file, 'utf8')).toBe('\nTyped.\n');
+    }
     await writeFile(file, outside);
     await typeInDraft(host);
 
@@ -2225,6 +2249,31 @@ test.each([
   },
 );
 
+test('closing a single-file session leaves a file empty that was blank before its text was typed', async () => {
+  const clock = createManualClock();
+  onTestFinished(installWatcherClock(clock));
+  const box = await singleFileBox();
+  const file = join(box.folder, 'draft.md');
+  await writeFile(file, '');
+  const host = await bootSingleFile(box);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  await typeInDraft(host);
+  clock.advance(10_000);
+  expect(await host.settleProjection(10_000)).toBe(true);
+  expect(readFileSync(file, 'utf8')).toBe('\nTyped.\n');
+  await writeFile(file, '');
+  await host.localBrain.files.reconcileUnlessRefused(() => undefined);
+  clock.advance(2_500);
+
+  await host.close();
+  hosts.splice(hosts.indexOf(host), 1);
+
+  expect(readFileSync(file, 'utf8')).toBe('');
+});
+
 test.each(['in conflict', 'emptied after a conflict'])(
   'closing a single-file session keeps an unsaved edit when the file is %s',
   async (state) => {
@@ -2256,7 +2305,9 @@ test.each(['in conflict', 'emptied after a conflict'])(
       {
         lateCallers: 0,
         err: expect.objectContaining({
-          message: expect.stringContaining('draft.md are not confirmed on disk (conflict)'),
+          message: expect.stringContaining(
+            `draft.md are not confirmed on disk (${state === 'in conflict' ? 'conflict' : 'pending'})`,
+          ),
         }),
       },
     ]);

@@ -844,8 +844,8 @@ export {
   seedEphemeralBrainDir,
 } from './single-file-open.ts';
 export {
+  CLOSE_SETTLE_BUDGET_MS,
   recordSingleFileSessionSettled,
-  SINGLE_FILE_SETTLE_BUDGET_MS,
   settleSingleFileSession,
   singleFileSessionKeepReason,
 } from './single-file-session.ts';
