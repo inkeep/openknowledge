@@ -1,8 +1,8 @@
-import { OPEN_KNOWLEDGE_DOCS_URL } from '@inkeep/openknowledge-core/constants/menu-labels';
 import { type PrefixTool, TOOL_CATALOG } from '@inkeep/openknowledge-core/public-api';
 import { AssetVersionIdSchema } from '@inkeep/openknowledge-core/uploads';
 import type { ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { BRAIN_PAGE_GUIDANCE } from '../../shared/agent-guide.ts';
 import { brainsCreateLocal } from '../extras/brains-create-local.ts';
 import { brainsDelete } from '../extras/brains-delete.ts';
 import {
@@ -106,10 +106,6 @@ const SKILLS_DESCRIPTION_WITHOUT_OUTSIDE_SERVICES = [
 
 export const SKILLS_STUDIO_ADVICE =
   'The user can find and import skills in Skills Studio in the OpenKnowledge app.';
-
-export const AGENT_GUIDE_URL = `${OPEN_KNOWLEDGE_DOCS_URL}/ai-tools/agent-guide.md`;
-
-export const BRAIN_PAGE_GUIDANCE = `People read brain pages: lead with summary and actions, show data as tables, Mermaid or charts, keep their edits on refresh, and keep lasting or shared work in the chosen brain unless told not to. Guide: ${AGENT_GUIDE_URL}`;
 
 export const TOOL_TABLE = [
   {

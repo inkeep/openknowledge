@@ -1,16 +1,6 @@
 import { basename, dirname, resolve } from 'node:path';
 import { gatewayToolFetch } from '@inkeep/openknowledge-core/background-host/relay-client';
-import {
-  agentConnectionType,
-  CONNECTION_TYPE_HEADER,
-} from '@inkeep/openknowledge-core/client-version';
-import {
-  GATEWAY_BRAIN_HEADER,
-  GATEWAY_BRAIN_ID_HEADER,
-  GATEWAY_CLIENT_CWD_HEADER,
-} from '@inkeep/openknowledge-core/cloud-constants';
 import { chatGatewayBearer } from '@inkeep/openknowledge-core/cloud-token-client';
-import { folderHeaderValue } from '@inkeep/openknowledge-core/public-api';
 import {
   brainFailure,
   type CallToolResult,
@@ -29,11 +19,22 @@ import {
 } from './cli-install-kind.ts';
 import { blockedConnection, blockedConnectionError } from './connection-errors.ts';
 import { deviceRequestInterrupted } from './device-settings-route.ts';
+import {
+  cliScope,
+  type GatewayScope,
+  gatewayHeaderNames,
+  gatewayScopeHeaders,
+} from './gateway-scope.ts';
 import { brainCliProductName } from './running-product.ts';
 
 export type GatewaySent =
   | { readonly kind: 'answered'; readonly result: CallToolResult }
   | { readonly kind: 'not-sent' };
+
+export interface SentCall {
+  readonly gateway: LiveGateway;
+  readonly outcome: () => Promise<Response>;
+}
 
 export interface BrainGatewayRoute {
   live(signal?: AbortSignal): Promise<LiveGateway | null>;
@@ -52,35 +53,11 @@ function mainCliEntry(brainEntry: string): string {
     : resolve(dirname(brainEntry), '..', 'dist', 'cli.mjs');
 }
 
-const headerNames = {
-  clientCwdHeader: GATEWAY_CLIENT_CWD_HEADER,
-  brainHeader: GATEWAY_BRAIN_HEADER,
-  brainIdHeader: GATEWAY_BRAIN_ID_HEADER,
-};
-
-interface GatewayScope {
-  readonly startupCwd: string;
-  readonly clientCwdHeader: string;
-  readonly brainHeader: string;
-  readonly brainIdHeader?: string;
-  readonly callerHeaders: Readonly<Record<string, string>>;
-}
-
-export function gatewayScopeHeaders(options: GatewayScope, brain?: string, brainId?: string) {
-  return {
-    [options.clientCwdHeader]: folderHeaderValue(options.startupCwd),
-    ...options.callerHeaders,
-    ...(brain ? { [options.brainHeader]: encodeURIComponent(brain) } : {}),
-    ...(brainId && options.brainIdHeader
-      ? { [options.brainIdHeader]: encodeURIComponent(brainId) }
-      : {}),
-  };
-}
-
 export function createGatewayRoute(
   options: GatewayScope & {
     readonly client: Pick<BrainGatewayRoute, 'live' | 'start'>;
     readonly fetch?: typeof fetch;
+    readonly sent?: SentCall;
     readonly deviceSettings?: FederatedDeviceSettings;
     readonly env?: NodeJS.ProcessEnv;
   },
@@ -95,14 +72,16 @@ export function createGatewayRoute(
           false,
           true,
         );
+  let { sent } = options;
   const forwardTo = (
     gateway: LiveGateway,
     call: ForwardedToolCall,
     brain: string | undefined,
     brainId: string | undefined,
+    outcome: SentCall['outcome'] | undefined,
   ) =>
     forwardToolCall(
-      options.fetch ?? gatewayToolFetch(call.tool, call.arguments),
+      outcome ?? options.fetch ?? gatewayToolFetch(call.tool, call.arguments),
       new URL('/mcp', gateway.url).toString(),
       {
         authorization: `Bearer ${chatGatewayBearer(gateway.token, options.env)}`,
@@ -120,11 +99,16 @@ export function createGatewayRoute(
       { boundedErrors: true },
     );
   return {
-    live: (signal) => options.client.live(signal),
+    live: async (signal) => sent?.gateway ?? options.client.live(signal),
     start: (signal) => options.client.start(signal),
     async send(gateway, call, brain, brainId) {
+      const outcome = sent?.outcome;
+      sent = undefined;
       try {
-        return { kind: 'answered', result: await forwardTo(gateway, call, brain, brainId) };
+        return {
+          kind: 'answered',
+          result: await forwardTo(gateway, call, brain, brainId, outcome),
+        };
       } catch (error) {
         if (call.signal.aborted) throw error;
         if (blockedConnection(error)) return { kind: 'answered', result: blockedConnectionError() };
@@ -182,23 +166,13 @@ export async function loadGatewayClient(options: GatewayOptions) {
         ),
       }),
   });
-  return { client, ...headerNames };
-}
-
-export function gatewayCallerHeaders(
-  env: Readonly<Record<string, string | undefined>>,
-  door: 'cli' | 'mcp',
-): Record<string, string> {
-  return { [CONNECTION_TYPE_HEADER]: agentConnectionType(env, door) };
-}
-
-export function cliScope(startupCwd: string, env: NodeJS.ProcessEnv) {
-  return { startupCwd, ...headerNames, callerHeaders: gatewayCallerHeaders(env, 'cli') };
+  return { client, ...gatewayHeaderNames };
 }
 
 export async function loadGatewayRoute(
   options: GatewayOptions & {
     readonly startupCwd: string;
+    readonly sent?: SentCall;
     readonly deviceSettings?: FederatedDeviceSettings;
   },
 ): Promise<BrainGatewayRoute> {
@@ -206,6 +180,7 @@ export async function loadGatewayRoute(
   return createGatewayRoute({
     client,
     ...cliScope(options.startupCwd, options.env ?? process.env),
+    ...(options.sent ? { sent: options.sent } : {}),
     ...(options.env ? { env: options.env } : {}),
     ...(options.deviceSettings ? { deviceSettings: options.deviceSettings } : {}),
   });

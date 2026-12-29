@@ -1,5 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { BRAIN_PAGE_GUIDANCE } from '../generated/tools/registry.ts';
+import { BRAIN_PAGE_GUIDANCE } from './agent-guide.ts';
 import { FORWARDED_CALL_META_KEY } from './protocol.ts';
 
 const PAGE_PATH = /\.mdx?$/i;

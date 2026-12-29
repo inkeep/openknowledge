@@ -1,6 +1,4 @@
 import { cloudClientOutdatedMessage } from '@inkeep/openknowledge-core/cloud-constants';
-import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
-import { cloudCheckedReleaseVersion } from '@inkeep/openknowledge-core/constants/product';
 import {
   BRAIN_MISMATCH_PROBLEM_TYPE,
   BRAIN_MISMATCH_STATUS,
@@ -9,20 +7,11 @@ import {
   retryAfterMs,
 } from '@inkeep/openknowledge-core/public-api';
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { publishedToolAdvisories } from '../../../advisory-spelling.ts';
 import {
   currentErrorCode,
   currentErrorName,
-  currentNamesAnswer,
   withUnlistedCodeNote,
 } from '../shared/previous-names.ts';
-import {
-  BRAIN_NAMES_META_KEY,
-  CLIENT_INFO_META_KEY,
-  FORWARDED_CALL_META_KEY,
-  MODERN_PROTOCOL_VERSION,
-  SKILLS_HINT_META_KEY,
-} from '../shared/protocol.ts';
 import type { ToolError } from '../shared/schemas.ts';
 import {
   asSentence,
@@ -37,9 +26,12 @@ import {
   waitThenRetry,
 } from '../shared/tool-result.ts';
 import { federatedFailureOf } from './failure.ts';
-import { agentIdentityHeaders } from './identity-headers.ts';
 import { sentOnce } from './sent-once.ts';
+import { forwardedAnswer } from './tool-answer.ts';
+import { serializeToolCall, toolCallRequest } from './tool-call-request.ts';
 import type { ForwardedToolCall } from './types.ts';
+
+export { serializeToolCall };
 
 const TRY_AGAIN = 'Try again shortly.';
 
@@ -273,63 +265,8 @@ export function unknownProject(qualified: string): CallToolResult {
   return toolError(code, message);
 }
 
-export function serializeToolCall(call: ForwardedToolCall): string {
-  return JSON.stringify({
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'tools/call',
-    params: {
-      name: call.tool,
-      arguments: call.arguments,
-      _meta: {
-        'io.modelcontextprotocol/protocolVersion': MODERN_PROTOCOL_VERSION,
-        ...(call.client?.name === undefined
-          ? {}
-          : {
-              [CLIENT_INFO_META_KEY]: {
-                name: call.client.name,
-                version: call.client.version ?? '0.0.0',
-              },
-            }),
-        'io.modelcontextprotocol/clientCapabilities': {},
-        ...(call.skillsHint && { [SKILLS_HINT_META_KEY]: call.skillsHint }),
-        [BRAIN_NAMES_META_KEY]: true,
-        [FORWARDED_CALL_META_KEY]: true,
-      },
-    },
-  });
-}
-
-function releaseVersionHeader(): Record<string, string> {
-  const version = cloudCheckedReleaseVersion();
-  return version === undefined ? {} : { [CLOUD_REQUEST_HEADER.appVersion]: version };
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function canonicalAnswerText(tool: string, text: string): string {
-  return mapAnswerTextHead(text, (head) => publishedToolAdvisories(tool, head));
-}
-
-function canonicalAnswer(tool: string, result: unknown): unknown {
-  if (!isRecord(result)) return result;
-  const structuredContent = publishedToolAdvisories(tool, result.structuredContent);
-  const originalContent = result.content;
-  const content = Array.isArray(originalContent)
-    ? originalContent.map((block: unknown) =>
-        isRecord(block) && block.type === 'text' && typeof block.text === 'string'
-          ? { ...block, text: canonicalAnswerText(tool, block.text) }
-          : block,
-      )
-    : originalContent;
-  if (structuredContent === result.structuredContent && content === originalContent) return result;
-  return {
-    ...result,
-    ...(structuredContent === result.structuredContent ? {} : { structuredContent }),
-    ...(content === originalContent ? {} : { content }),
-  };
 }
 
 type ForwardErrorText =
@@ -351,23 +288,12 @@ export async function forwardToolCall(
   } = {},
 ): Promise<CallToolResult> {
   if (call.signal.aborted) return cancelledBeforeSending(call.tool);
-  const request = new Request(url, {
-    method: 'POST',
-    signal: call.signal,
-    headers: {
-      ...agentIdentityHeaders(call.identity),
-      ...headers,
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-      'mcp-protocol-version': MODERN_PROTOCOL_VERSION,
-      'mcp-method': 'tools/call',
-      'mcp-name': call.tool,
-      ...releaseVersionHeader(),
-    },
-    ...(options.brainServer
-      ? sentOnce(serializeToolCall(call))
-      : { body: serializeToolCall(call) }),
-  });
+  const request = toolCallRequest(
+    url,
+    headers,
+    call,
+    options.brainServer ? sentOnce(serializeToolCall(call)) : undefined,
+  );
   const response = await send(request);
   if (response.status === 404) return nothingRan(call.tool, unreachable());
   if (response.status === 401) return nothingRan(call.tool, refused());
@@ -462,16 +388,7 @@ export async function forwardToolCall(
       data?.retryable ?? (throttled || response.status >= 500),
     );
   }
-  if (payload?.result) {
-    return currentNamesAnswer(
-      canonicalAnswer(
-        call.tool,
-        Object.fromEntries(
-          Object.entries(payload.result).filter(([key]) => key !== '_meta' && key !== 'resultType'),
-        ),
-      ),
-    ) as CallToolResult;
-  }
+  if (payload?.result) return forwardedAnswer(call.tool, payload.result) as CallToolResult;
   return failure(
     currentErrorName(data?.code ?? 'brain-error', 'brain-error'),
     withUnlistedCodeNote(reported ?? unansweredResult(answer), data?.code),

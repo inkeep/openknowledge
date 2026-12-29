@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { hostname } from 'node:os';
 import { PassThrough, type Writable } from 'node:stream';
 import {
   agentConnectionType,
-  assessProcessIdentity,
   backgroundHostPaths,
   chatGatewayBearer,
   compareAppVersions,
@@ -19,12 +17,10 @@ import {
   normalizeAgentDisplayName,
   OK_AGENT_NAME_ENV,
   OK_CONNECTION_ID_ENV,
-  readMachineId,
-  readSystemProcessStart,
   resolveDesktopProductName,
   validateAgentConnectionId,
-  verdictHoldsLock,
 } from '@inkeep/openknowledge-core/background-host/relay-client';
+import { lightLockCheck } from '../../../background-host/light-lock-check.ts';
 import {
   AGENT_HEARTBEAT_MS,
   AGENT_HEARTBEAT_PATH,
@@ -173,23 +169,11 @@ export function runMcpRelay(options: RelayOptions): void {
   };
 
   const liveGateway = async (): Promise<Gateway | undefined> => {
-    const machineId = readMachineId(paths.home);
     const state = await inspectLiveGateway(paths, {
       client: 'pipe',
       version: options.version,
       timeoutMs: GATEWAY_CHECK_MS,
-      lock: {
-        assess: (holder, check = {}) =>
-          assessProcessIdentity(
-            holder,
-            { ...check, readProcessStart: readSystemProcessStart },
-            (lock) =>
-              typeof lock.machineId === 'string' && machineId
-                ? lock.machineId === machineId
-                : lock.hostname === hostname(),
-          ),
-        holds: verdictHoldsLock,
-      },
+      lock: lightLockCheck(paths.home),
     });
     if (state.kind !== 'live') return undefined;
     const version = state.discovery.runtimeVersion;

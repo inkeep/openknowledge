@@ -5,6 +5,7 @@ import {
   LOOPBACK_VIA_SANDBOX_PROXY_MODES,
 } from '@inkeep/openknowledge-core/cloud-token-client';
 import { packagedAppRoot } from './brain/cli-install-kind.ts';
+import { environmentProxies } from './environment-proxy-addresses.ts';
 
 const LOOPBACK_ADDRESSES = 'localhost,127.0.0.1,::1';
 
@@ -35,15 +36,14 @@ export function followEnvironmentProxy(
   env: NodeJS.ProcessEnv = process.env,
 ): (() => void) | undefined {
   if ((env.NODE_USE_ENV_PROXY ?? '1') !== '1') return undefined;
-  const httpProxy = env.http_proxy || env.HTTP_PROXY;
-  const httpsProxy = env.https_proxy || env.HTTPS_PROXY || httpProxy;
-  if (!httpsProxy) return undefined;
+  const proxies = environmentProxies(env);
+  if (!proxies.https) return undefined;
   if (packagedAppRoot(fileURLToPath(entry)) === null) return undefined;
   const bypass = proxyBypass(env);
   try {
     return (http as typeof http & GlobalProxySetter).setGlobalProxyFromEnv({
-      http_proxy: httpProxy,
-      https_proxy: httpsProxy,
+      http_proxy: proxies.http,
+      https_proxy: proxies.https,
       NO_PROXY: bypass,
     });
   } catch {

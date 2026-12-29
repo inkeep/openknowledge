@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { BRAIN_PAGE_GUIDANCE } from '../generated/tools/registry.ts';
+import { BRAIN_PAGE_GUIDANCE } from './agent-guide.ts';
 import { isForwardedCall, withPageGuidance, wrotePage } from './page-guidance.ts';
 import { FORWARDED_CALL_META_KEY } from './protocol.ts';
 

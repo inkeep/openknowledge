@@ -1,10 +1,15 @@
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportReleaseVersion } from '@inkeep/openknowledge-core/release-version';
 import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import { outliveUnwritableLog } from './background-output.ts';
 import { admitOssProcess } from './brain/oss-admission.ts';
+import { readPlainExec } from './brain/plain-exec.ts';
 import { BRAIN_CHECK_HELPER_COMMAND } from './brain-checks/helper-command.ts';
-import { delegateToBrainCli, handsToBrainCli } from './commands/brain-delegate.ts';
+import {
+  delegateToBrainCli,
+  handsToBrainCli,
+  reportSignalsAsExitCodes,
+} from './commands/brain-delegate.ts';
 import { bundledBrainCli } from './commands/bundled-brain-cli.ts';
 import { applyColorFlags } from './main-root-options.ts';
 import { FULL_MCP_COMMAND, relaySession } from './mcp/brain/relay/full-mcp-command.ts';
@@ -42,7 +47,11 @@ if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND) {
     if (relay) await relay();
     else if (handsOver) {
       exportReleaseVersion(process.env, fileURLToPath(import.meta.url));
-      process.exit(await delegateToBrainCli(process.argv.slice(2), brainCli));
+      if (brainCli === null || readPlainExec(process.argv.slice(2)) === undefined)
+        process.exit(await delegateToBrainCli(process.argv.slice(2), brainCli));
+      process.argv[1] = brainCli;
+      reportSignalsAsExitCodes();
+      await import(pathToFileURL(brainCli).href);
     } else {
       const { answerHandshakeEarly } = await import('./mcp/brain/early-handshake.ts');
       const early = await answerHandshakeEarly(process.argv.slice(2));

@@ -2,7 +2,7 @@ import {
   CLOUD_BASE_URL as CLOUD_ICON_BASE_URL,
   INTAKE_BASE_URL,
 } from '@inkeep/openknowledge-core/constants/product';
-import { AGENT_GUIDE_URL, BRAIN_PAGE_GUIDANCE } from '../generated/tools/registry.ts';
+import { AGENT_GUIDE_URL, BRAIN_PAGE_GUIDANCE } from './agent-guide.ts';
 
 export const CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
 export const MODERN_PROTOCOL_VERSION = '2026-07-28';

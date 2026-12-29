@@ -120,7 +120,9 @@ export const fromPackageSources: NonNullable<UserConfig['inputOptions']> = (
   return options;
 };
 
-const ourPackageSources = /\/packages\/[\w-]+\/src\//;
+export const onlyUsedSources: NonNullable<UserConfig['treeshake']> = {
+  moduleSideEffects: [{ test: /\/packages\/[\w-]+\/src\//, sideEffects: false }],
+};
 
 const helperInItsOwnFile = {
   name: 'brain-check-helper-file',
@@ -186,7 +188,7 @@ export default defineConfig([
   {
     entry: { 'brain-check-helper': 'src/brain-check-helper.ts' },
     outputOptions: { keepNames: true, codeSplitting: false },
-    treeshake: { moduleSideEffects: [{ test: ourPackageSources, sideEffects: false }] },
+    treeshake: onlyUsedSources,
     unbundle: false,
     format: 'esm',
     dts: false,

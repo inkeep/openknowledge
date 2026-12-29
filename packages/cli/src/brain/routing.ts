@@ -59,6 +59,7 @@ import { downloadFilesRead, saveReadFile } from './files-read.ts';
 import { bindingOnServer } from './folder-binding.ts';
 import type { BrainGatewayRoute } from './gateway-route.ts';
 import { type AgentEnvironment, resolveAgentIdentity } from './identity.ts';
+import { pinnedEnv, retiredPinsSet } from './pins.ts';
 import { brainCliProduct, brainCliProductName, DEVICE_ADVICE } from './running-product.ts';
 import { object } from './schema.ts';
 import { notSignedIn } from './sign-in-advice.ts';
@@ -105,22 +106,12 @@ function selectorError(
   };
 }
 
-export function pinnedEnv(env: Readonly<Record<string, string | undefined>>, brain?: string) {
-  const project = brain ?? (env.OK_BRAIN?.trim() || undefined);
-  return {
-    project,
-    projectId: project ? undefined : env.OK_BRAIN_ID?.trim() || undefined,
-  };
-}
-
-const RETIRED_PIN_NAMES = ['OK_PROJECT', 'OK_PROJECT_ID'] as const;
-
 function retiredPinError(
   env: Readonly<Record<string, string | undefined>>,
 ): { readonly code: ErrorName; readonly message: string } | undefined {
   const pins = pinnedEnv(env);
   if (pins.project || pins.projectId) return undefined;
-  const set = RETIRED_PIN_NAMES.filter((name) => env[name]?.trim());
+  const set = retiredPinsSet(env);
   if (set.length === 0) return undefined;
   return {
     code: 'invalid-brain',

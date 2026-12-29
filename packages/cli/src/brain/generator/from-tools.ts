@@ -19,8 +19,10 @@ import { Command } from 'commander';
 import { retiredNameMessage, skillScopeOption } from '../../commands/previous-option-names.ts';
 import { addOutputFormatOptions, outputFormat } from '../../output-format.ts';
 import { brainOptionValue } from '../brain-option.ts';
+import { emptyWriteNotice, printable } from '../exec-output.ts';
 import { cliClientInfo } from '../identity.ts';
-import { mergedWrites, printBrainResult } from '../output.ts';
+import { printBrainResult } from '../output.ts';
+import { plainCommand } from '../plain-exec.ts';
 import { quantity } from '../quantity.ts';
 import {
   addSchemaOptions,
@@ -67,39 +69,19 @@ export const QUOTING =
   "Exec takes one nonempty command. Words made only of ASCII letters, digits and _@%+=:,./- that do not start with a hyphen may be left unquoted; put the options first and quote any other command whole as one argument, for example: exec --json 'ls -la'.";
 
 const EXEC_OPERAND = "'<shell command>'";
-const PLAIN_WORD = /^[\w@%+=:,./][\w@%+=:,./-]*$/;
 
 function execCommand(words: unknown): unknown {
-  if (!Array.isArray(words) || words.length < 2) return Array.isArray(words) ? words[0] : words;
-  if (words.every((word) => typeof word === 'string' && PLAIN_WORD.test(word)))
-    return words.join(' ');
-  throw new UsageError(QUOTING);
+  if (!Array.isArray(words)) return words;
+  if (words.length === 0) return undefined;
+  const command = plainCommand(words);
+  if (command === undefined) throw new UsageError(QUOTING);
+  return command;
 }
 
 const ASKS_UPLOAD_CONSENT: ReadonlySet<string | undefined> = new Set([
   'create_from_folder',
   'bind_folder',
 ]);
-
-function emptyWritePath(body: unknown): string | undefined {
-  if (!object(body) || !Array.isArray(body.wrote)) return undefined;
-  const merged = new Set(mergedWrites(body).map(({ path }) => path));
-  for (const entry of body.wrote) {
-    if (
-      object(entry) &&
-      (entry.op === 'create' || entry.op === 'update') &&
-      entry.bytes === 0 &&
-      typeof entry.path === 'string' &&
-      !merged.has(entry.path)
-    )
-      return entry.path;
-  }
-  return undefined;
-}
-
-function printable(text: string): string {
-  return text.replace(/\p{Cc}/gu, '');
-}
 
 function uploadConsentQuestion(
   tool: string,
@@ -375,9 +357,8 @@ export function addToolCommands(
           args.stdin === undefined &&
           stdinMayHoldText()
         ) {
-          const path = emptyWritePath(result.structuredContent);
-          if (path !== undefined)
-            options.io.err(`${printable(path)} is empty. Use exec -i to read piped text.\n`);
+          const notice = emptyWriteNotice(result.structuredContent);
+          if (notice !== undefined) options.io.err(notice);
         }
       });
       return read;

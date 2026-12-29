@@ -36,6 +36,8 @@ export {
 } from './mcp/brain/federated/relay.ts';
 export { resolveFederated } from './mcp/brain/federated/resolve.ts';
 export { sentOnce } from './mcp/brain/federated/sent-once.ts';
+export { forwardedAnswer } from './mcp/brain/federated/tool-answer.ts';
+export { toolCallRequest } from './mcp/brain/federated/tool-call-request.ts';
 export type {
   FederatedBrain,
   FederatedBrains,
@@ -45,7 +47,7 @@ export type {
 } from './mcp/brain/federated/types.ts';
 export { fillRelayedRecordIds } from './mcp/brain/generated/extras/record-ids.ts';
 export type { PathDoorAnswer } from './mcp/brain/generated/extras/upload.ts';
-export { BRAIN_PAGE_GUIDANCE } from './mcp/brain/generated/tools/registry.ts';
+export { BRAIN_PAGE_GUIDANCE } from './mcp/brain/shared/agent-guide.ts';
 export type { BrainResolution } from './mcp/brain/shared/brain.ts';
 export {
   LOCAL_BRAIN_SCOPE,
@@ -61,7 +63,11 @@ export {
   withoutSelectors,
 } from './mcp/brain/shared/previous-names.ts';
 export type { ToolError } from './mcp/brain/shared/schemas.ts';
-export { forwardedToolFailure, toolResult } from './mcp/brain/shared/tool-result.ts';
+export {
+  forwardedToolFailure,
+  mayHaveRunFailure,
+  toolResult,
+} from './mcp/brain/shared/tool-result.ts';
 export {
   storageWarningAnswer,
   uploadToolError,

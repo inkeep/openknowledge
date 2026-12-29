@@ -44,7 +44,19 @@ export const BRAIN_CLI_COMMANDS: ReadonlySet<string> = new Set([
 ]);
 const LEADING_VALUE_OPTIONS = [...MAIN_ROOT_VALUE_OPTIONS, '--brain'];
 const VERSION_REQUESTS = ['--version', '-V'];
-const RELAYED_SIGNALS: readonly NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+function relayedSignals(platform: NodeJS.Platform): readonly NodeJS.Signals[] {
+  return platform === 'win32' ? [] : ['SIGINT', 'SIGTERM', 'SIGHUP'];
+}
+
+function signalExitCode(signal: NodeJS.Signals): number {
+  return 128 + constants.signals[signal];
+}
+
+export function reportSignalsAsExitCodes(): void {
+  for (const signal of relayedSignals(process.platform))
+    process.once(signal, () => process.exit(signalExitCode(signal)));
+}
 
 function bundledMainCli(brainCli: string | URL = import.meta.url): string | null {
   const path = fileURLToPath(new URL('../dist/cli.mjs', brainCli));
@@ -69,7 +81,7 @@ function run(cli: string, argv: readonly string[], handOff: HandOff): Promise<nu
       ...(upload && { env: { ...process.env, [uploadHandoff.marker]: '1' } }),
       windowsHide: true,
     });
-    const relayed = parent.platform === 'win32' ? [] : RELAYED_SIGNALS;
+    const relayed = relayedSignals(parent.platform);
     let uploadPhase: 'starting' | 'active' | 'released' = 'starting';
     let interruptedBeforeReady = false;
     const notify = (message: string) => {
@@ -114,9 +126,7 @@ function run(cli: string, argv: readonly string[], handOff: HandOff): Promise<nu
       parent.stderr.write(`Could not run ${cli}: ${error.message}\n`);
       settle(EXIT.service);
     });
-    child.on('exit', (code, signal) =>
-      settle(code ?? (signal ? 128 + constants.signals[signal] : 1)),
-    );
+    child.on('exit', (code, signal) => settle(code ?? (signal ? signalExitCode(signal) : 1)));
   });
 }
 

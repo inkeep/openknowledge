@@ -47,7 +47,8 @@ function loadedWith(bundle: Rolldown.OutputBundle, files: readonly string[]) {
 
 function chunksWith(bundle: Rolldown.OutputBundle, module: RegExp): string[] {
   return Object.values(bundle).flatMap((output) =>
-    output.type === 'chunk' && Object.keys(output.modules).some((id) => module.test(id))
+    output.type === 'chunk' &&
+    Object.keys(output.modules).some((id) => module.test(id.replaceAll('\\', '/')))
       ? [output.fileName]
       : [],
   );
@@ -102,6 +103,13 @@ export function packLateParts(): TsdownPlugin {
 }
 
 const PROGRAM = /packages\/cli\/src\/brain-cli\.ts$/;
+const QUICK_EXEC = /packages\/cli\/src\/brain\/quick-exec\.ts$/;
+const FULL_PROGRAM_MODULES = [
+  PROGRAM,
+  /(?:^|\/)node_modules\/(?:commander|yaml|@orpc)\//,
+  /packages\/core\/src\/(?:public-api|schemas\/api\/index)\.ts$/,
+  /packages\/server\/src\/mcp\/brain\/(?:definitions|generated\/tools\/registry)\.ts$/,
+];
 
 export function helperBundleGuard(): TsdownPlugin {
   return {
@@ -123,10 +131,44 @@ export function helperBundleGuard(): TsdownPlugin {
   };
 }
 
+const OWN_SOURCE = /\/packages\/[\w-]+\/src\//;
+const IMPORTED_FOR_ITS_EFFECT = /^import\s*["']([^"']+)["']/gm;
+const TYPES_ONLY = /\/packages\/core\/src\/markdown\/mdast-augmentation\.ts$/;
+
+function renderedModules(bundle: Rolldown.OutputBundle): string[] {
+  return Object.values(bundle).flatMap((output) =>
+    output.type === 'chunk'
+      ? Object.entries(output.modules).flatMap(([id, { renderedLength }]) =>
+          renderedLength > 0 ? [id] : [],
+        )
+      : [],
+  );
+}
+
 export function brainBundleGuard(): TsdownPlugin {
+  const importedForTheirEffect: { readonly source: string; readonly importer: string }[] = [];
   return {
     name: 'brain-bundle-eager-graph',
-    generateBundle(_options, bundle) {
+    buildStart() {
+      importedForTheirEffect.length = 0;
+    },
+    moduleParsed({ id, code }) {
+      if (!OWN_SOURCE.test(id)) return;
+      for (const [, source = ''] of (code ?? '').matchAll(IMPORTED_FOR_ITS_EFFECT))
+        importedForTheirEffect.push({ source, importer: id });
+    },
+    async generateBundle(_options, bundle) {
+      const rendered = new Set(renderedModules(bundle));
+      const imported = await Promise.all(
+        importedForTheirEffect.map(({ source, importer }) => this.resolve(source, importer)),
+      );
+      const dropped = imported
+        .flatMap((module) => (module ? [module.id] : []))
+        .filter((id) => OWN_SOURCE.test(id) && !TYPES_ONLY.test(id) && !rendered.has(id));
+      if (dropped.length > 0)
+        throw new Error(
+          `Modules imported only for their effect are missing from the bundle:\n${dropped.join('\n')}`,
+        );
       const entry = Object.values(bundle).find(
         (output) => output.type === 'chunk' && output.isEntry && output.name === 'openknowledge',
       );
@@ -139,12 +181,20 @@ export function brainBundleGuard(): TsdownPlugin {
       const nonBuiltin = [...externals].filter((id) => !id.startsWith('node:'));
       if (nonBuiltin.length > 0)
         throw new Error(`Unbundled eager project CLI dependencies: ${nonBuiltin.join(', ')}`);
+      const quickExecChunks = chunksWith(bundle, QUICK_EXEC);
+      const quickExec = loadedWith(bundle, quickExecChunks);
+      refuse(
+        'modules of the full program in a plain exec',
+        [...FULL_PROGRAM_MODULES, ...HEAVY_MODULES],
+        [...quickExec.modules, ...quickExec.externals],
+      );
       const gateway = loadedWith(bundle, chunksWith(bundle, GATEWAY_ENTRIES));
       const roots = [...gateway.modules].filter((id) => PACKAGE_ROOT.test(id));
       if (roots.length > 0)
         throw new Error(
           `Forbidden package roots on the way to the background process:\n${roots.join('\n')}`,
         );
+      if (quickExecChunks.length === 0) throw new Error('Missing the short path of a plain exec');
       this.emitFile({
         type: 'asset',
         fileName: 'project-graph.json',

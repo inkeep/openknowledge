@@ -22,6 +22,8 @@ import { createBrainCommand } from './brain/generator/index.ts';
 import { cloudUploadCommand } from './brain/generator/upload.ts';
 import type { OssAdmission } from './brain/oss-admission.ts';
 import { type BrainIo, printBrainResult } from './brain/output.ts';
+import { processIo } from './brain/process-io.ts';
+import type { StartedExec } from './brain/quick-exec.ts';
 import {
   createBrainDispatcher,
   gatewayStartToolError,
@@ -100,6 +102,7 @@ interface BrainCliOptions {
   readonly home?: string;
   readonly env?: NodeJS.ProcessEnv;
   readonly io?: BrainIo;
+  readonly started?: StartedExec;
   readonly gateway?: boolean;
   readonly admission?: OssAdmission;
   readonly product?: DesktopProductName;
@@ -121,18 +124,7 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
   let device = !unresolved && selectedCloudServer(env) === null;
   const productName = options.product ?? brainCliProductName();
   const product = DESKTOP_PRODUCTS[productName];
-  if (options.io === undefined)
-    process.stdout.on('error', (error: NodeJS.ErrnoException) => {
-      if (error.code !== 'EPIPE' && error.code !== 'ERR_STREAM_DESTROYED') throw error;
-    });
-  const io = options.io ?? {
-    out: (text) => {
-      process.stdout.write(text);
-    },
-    err: (text) => {
-      process.stderr.write(text);
-    },
-  };
+  const io = options.io ?? processIo();
   const installKind = options.installKind ?? (await cliInstallKind(fileURLToPath(import.meta.url)));
   const deviceSettings = await installDeviceSettings(installKind);
   const releaseVersion = env.OK_RELEASE_VERSION?.trim() || undefined;
@@ -312,7 +304,11 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
         ...(deviceSettings ? { deviceSettings } : {}),
       });
       if (refused) return refused;
-      const prepared = await prepareExecStdin(call, context.stdin, process.stdin);
+      const prepared = await prepareExecStdin(
+        call,
+        context.stdin,
+        options.started?.stdin ?? process.stdin,
+      );
       assertRequestSize(prepared);
       const host = await resolveHost(true);
       if (host.kind === 'unavailable')
@@ -342,6 +338,7 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
               gateway: () =>
                 loadGatewayRoute({
                   ...gatewayOptions(),
+                  ...(options.started?.sent ? { sent: options.started.sent } : {}),
                   startupCwd: resolve(cwd, context.cwd),
                   ...(deviceSettings ? { deviceSettings } : {}),
                 }),
@@ -573,7 +570,11 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
   return cli;
 }
 
-export function startBrainCli(argv: string[], admission: OssAdmission): Promise<number> {
+export function startBrainCli(
+  argv: string[],
+  admission: OssAdmission,
+  started?: StartedExec,
+): Promise<number> {
   trustSystemCertificates();
   followEnvironmentProxy(import.meta.url);
   registerWindowsProcessStartReader();
@@ -581,6 +582,7 @@ export function startBrainCli(argv: string[], admission: OssAdmission): Promise<
   return runBrainCli(argv, {
     gateway: reachesApp,
     admission,
+    ...(started ? { started } : {}),
     ...(reachesApp
       ? {
           openSignIn: async (launchEnv) =>

@@ -6,6 +6,7 @@ import {
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import { stringify } from 'yaml';
 import type { OutputFormat } from '../output-format.ts';
+import { type BrainIo, printExecAnswer } from './exec-output.ts';
 import {
   EXIT,
   exitForRefusal,
@@ -13,14 +14,10 @@ import {
   isClientOutdatedRefusal,
 } from './generator/exit-codes.ts';
 import { clientOutdatedGuidance } from './generator/failure.ts';
-import { quantity } from './quantity.ts';
+import { object } from './object.ts';
 import { brainCliProduct, cliUpdateEligibility } from './running-product.ts';
-import { object } from './schema.ts';
 
-export interface BrainIo {
-  readonly out: (text: string) => void;
-  readonly err: (text: string) => void;
-}
+export type { BrainIo };
 
 export const EARLIER_SERVER_CODES = [
   'comments-unavailable',
@@ -103,6 +100,7 @@ const OLDER_CLI_CODES = codes('unknown-tool', 'legacy-arguments');
 const olderCliHint = () =>
   `This CLI may be older than OpenKnowledge Cloud. Run \`${brainCliProduct().cliCommandName} status\` to check.`;
 const INPUT_VALIDATION_ERROR = 'Input validation error:';
+const UNFOLDED_YAML = { lineWidth: 0 };
 const GLOBAL_SKILL_IMPORT_HINT =
   'To import a local directory or Git repository into your skills on this computer, add --scope global.';
 
@@ -253,10 +251,6 @@ export function brainErrorExitCode(code: string, retryable: unknown, status?: un
   return errorCodeExit(code, retryable, status) ?? (retryable === true ? EXIT.retry : EXIT.service);
 }
 
-function count(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-}
-
 const BLOCKED_EXITS = {
   'review-pending': EXIT.refused,
   conflict: EXIT.refused,
@@ -319,10 +313,7 @@ function resultExitCode(tool: string, body: Record<string, unknown>, isError = f
     return 1;
   }
   if (isError) return 1;
-  if (tool === 'brains') return folderSyncResultExit(body);
-  if (tool === 'exec' && object(body.duplicateOf))
-    return count(body.duplicateOf.changedSince) > 0 ? EXIT.refused : EXIT.ok;
-  return tool === 'exec' ? count(body.exitCode) : 0;
+  return tool === 'brains' ? folderSyncResultExit(body) : EXIT.ok;
 }
 
 function refusedInput(result: CallToolResult): Record<string, unknown> | undefined {
@@ -342,80 +333,6 @@ function refusedInput(result: CallToolResult): Record<string, unknown> | undefin
 export function refusesToolInput(result: CallToolResult): boolean {
   const refused = refusedInput(result);
   return object(refused?.error) && refused.error.code === 'invalid-arguments';
-}
-
-function execChangeSummary(entries: readonly unknown[]): string {
-  const changes = entries.flatMap((entry) =>
-    object(entry) && typeof entry.path === 'string'
-      ? [{ path: entry.path, op: String(entry.op) }]
-      : [],
-  );
-  const counted = (verb: string, noun: string, matches: (op: string) => boolean) => {
-    const total = changes.filter((change) => matches(change.op)).length;
-    return total === 0 ? [] : [`${verb} ${quantity(total, noun)}`];
-  };
-  const parts = [
-    ...counted('wrote', 'path', (op) => !['delete', 'rename', 'mkdir'].includes(op)),
-    ...counted('deleted', 'path', (op) => op === 'delete'),
-    ...counted('moved', 'path', (op) => op === 'rename'),
-    ...counted('created', 'folder', (op) => op === 'mkdir'),
-  ].join(', ');
-  const paths = changes.map((change) => change.path);
-  return `${parts.charAt(0).toUpperCase()}${parts.slice(1)}: ${paths.slice(0, 5).join(', ')}${paths.length > 5 ? ', …' : ''}.`;
-}
-
-const WRITE_TIME_ADVISORIES = new Set(['content_divergence', 'disk_edit_reconciled']);
-
-function advisoryEntries(body: Record<string, unknown>): Record<string, unknown>[] {
-  return Array.isArray(body.advisories) ? body.advisories.filter(object) : [];
-}
-
-export function mergedWrites(
-  body: Record<string, unknown>,
-): { readonly path: string; readonly code: string }[] {
-  return advisoryEntries(body).flatMap((entry) =>
-    (Array.isArray(entry.warnings) ? entry.warnings : []).flatMap((warning) =>
-      object(warning) && WRITE_TIME_ADVISORIES.has(String(warning.code))
-        ? [{ path: String(entry.path), code: String(warning.code) }]
-        : [],
-    ),
-  );
-}
-
-function execAdvisoryLines(body: Record<string, unknown>): string[] {
-  const entries = advisoryEntries(body);
-  const notices = mergedWrites(body).map(
-    ({ path, code }) => `${path}: ${code}; read it again before editing.`,
-  );
-  const findings =
-    entries
-      .flatMap((entry) => [entry.warnings, entry.brokenLinks])
-      .flatMap((list) => (Array.isArray(list) ? list : [])).length - notices.length;
-  const unchanged = Array.isArray(body.unchanged)
-    ? body.unchanged.flatMap((entry) =>
-        object(entry) && typeof entry.path === 'string'
-          ? [`${entry.path} (${String(entry.op)})`]
-          : [],
-      )
-    : [];
-  const warnings = (Array.isArray(body.warnings) ? body.warnings : []).flatMap((warning) =>
-    object(warning) ? [`${String(warning.code)}: ${String(warning.detail)}`] : [],
-  );
-  const lines = [
-    ...notices,
-    ...(unchanged.length === 0
-      ? []
-      : [
-          `Unchanged ${unchanged.length} ${unchanged.length === 1 ? 'path' : 'paths'}: ${unchanged.slice(0, 5).join(', ')}${unchanged.length > 5 ? ', …' : ''}.`,
-        ]),
-    ...warnings,
-  ];
-  if (findings === 0) return lines;
-  const hint =
-    Array.isArray(body.wrote) && body.wrote.length > 0
-      ? 'read the changed files with --advise --json'
-      : 'rerun with --json';
-  return [...lines, `${findings} ${findings === 1 ? 'advisory' : 'advisories'}; ${hint}`];
 }
 
 export function printBrainResult(
@@ -449,70 +366,36 @@ export function printBrainResult(
           },
         }
       : answer;
-  const filesRead =
-    tool === 'exec' && Array.isArray(body.filesRead) ? body.filesRead.filter(object) : [];
-  const failedDownloads = filesRead.filter((file) => typeof file.downloadError === 'string');
-  const code = outdated
-    ? EXIT.outdated
-    : failedDownloads.length > 0
-      ? EXIT.service
-      : resultExitCode(tool, body, result.isError);
-  const json = format === 'json';
-  if (json) io.out(`${JSON.stringify(body, null, 2)}\n`);
-  else if (tool !== 'exec') {
-    if (!object(body.error)) io.out(stringify(body, { lineWidth: 0 }));
-  } else {
-    if (typeof body.stdout === 'string') io.out(body.stdout);
-    const saved = filesRead
-      .filter((file) => typeof file.localPath === 'string')
-      .map((file) => `Saved ${String(file.path)} to ${String(file.localPath)}\n`)
-      .join('');
-    if (saved)
-      io.out(
-        `${typeof body.stdout === 'string' && body.stdout && !body.stdout.endsWith('\n') ? '\n' : ''}${saved}`,
-      );
-    if (typeof body.stderr === 'string' && body.stderr) io.err(body.stderr);
-  }
-  let unterminated =
-    !json &&
-    tool === 'exec' &&
-    typeof body.stderr === 'string' &&
-    body.stderr !== '' &&
-    !body.stderr.endsWith('\n');
-  const summary = (text: string) => {
-    io.err(`${unterminated ? '\n' : ''}${text}\n`);
-    unterminated = false;
-  };
-  if (object(body.error)) {
-    summary(
-      `${String(body.error.code)}: ${typeof body.error.message === 'string' ? body.error.message : 'The tool failed.'}`,
+  const error = object(body.error) ? body.error : undefined;
+  if (tool === 'exec' && error === undefined)
+    return printExecAnswer(body, format, io, { isError: result.isError === true });
+  const code = outdated ? EXIT.outdated : resultExitCode(tool, body, result.isError);
+  if (error === undefined) {
+    io.out(
+      format === 'json' ? `${JSON.stringify(body, null, 2)}\n` : stringify(body, UNFOLDED_YAML),
     );
-    if (!json && tool !== 'exec') {
-      const { code: _code, message: _message, ...detail } = body.error;
-      if (Object.keys(detail).length > 0) io.err(stringify(detail, { lineWidth: 0 }));
-    }
-    if (
-      body.error.code !== 'client-outdated' &&
-      (refused !== undefined || OLDER_CLI_CODES.has(String(body.error.code)))
-    )
-      io.err(`${olderCliHint()}\n`);
-    if (
-      tool === 'skills' &&
-      (body.error.code === 'url-not-allowed' ||
-        readPublicApiRefusal(body.error.data)?.reason === 'url_not_allowed')
-    )
-      io.err(`${GLOBAL_SKILL_IMPORT_HINT}\n`);
-  } else if (tool === 'exec' && object(body.duplicateOf)) {
-    summary(
-      `Already applied at ${String(body.duplicateOf.committedAt)} (${quantity(count(body.duplicateOf.files), 'file')}; ${count(body.duplicateOf.changedSince)} changed since). Nothing ran. Use --rerun only to execute this command again explicitly.`,
-    );
-  } else if (tool === 'exec' && Array.isArray(body.wrote) && body.wrote.length > 0) {
-    summary(execChangeSummary(body.wrote));
+    return code;
   }
-  if (!json && tool === 'exec') {
-    for (const line of execAdvisoryLines(body)) summary(line);
+  const message = `${String(error.code)}: ${typeof error.message === 'string' ? error.message : 'The tool failed.'}`;
+  const hint =
+    error.code !== 'client-outdated' &&
+    (refused !== undefined || OLDER_CLI_CODES.has(String(error.code)))
+      ? olderCliHint()
+      : undefined;
+  if (tool === 'exec')
+    return printExecAnswer(body, format, io, { refusal: { code, message, hint } });
+  if (format === 'json') io.out(`${JSON.stringify(body, null, 2)}\n`);
+  io.err(`${message}\n`);
+  if (format !== 'json') {
+    const { code: _code, message: _message, ...detail } = error;
+    if (Object.keys(detail).length > 0) io.err(stringify(detail, UNFOLDED_YAML));
   }
-  for (const file of failedDownloads)
-    summary(`Could not download ${String(file.path)}: ${String(file.downloadError)}`);
+  if (hint !== undefined) io.err(`${hint}\n`);
+  if (
+    tool === 'skills' &&
+    (error.code === 'url-not-allowed' ||
+      readPublicApiRefusal(error.data)?.reason === 'url_not_allowed')
+  )
+    io.err(`${GLOBAL_SKILL_IMPORT_HINT}\n`);
   return code;
 }

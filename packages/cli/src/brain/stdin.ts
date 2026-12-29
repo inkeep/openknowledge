@@ -4,7 +4,7 @@ import {
   serializeToolCall,
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import { MAX_MCP_REQUEST_BYTES } from '@inkeep/openknowledge-server/brain-mcp-request-body';
-import { UsageError } from './schema.ts';
+import { UsageError } from './usage-error.ts';
 
 export function assertRequestSize(call: ForwardedToolCall): void {
   if (Buffer.byteLength(serializeToolCall(call), 'utf8') > MAX_MCP_REQUEST_BYTES)

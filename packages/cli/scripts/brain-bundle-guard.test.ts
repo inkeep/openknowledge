@@ -16,7 +16,7 @@ test('the actual bundled startup keeps native modules and deferred folder implem
   const graph = JSON.parse(readFileSync(resolve('project/project-graph.json'), 'utf8'));
   expect(graph.eagerModules).toContain('src/brain-bin.ts');
   expect(graph.eagerModules).toContain('src/brain-cli.ts');
-  expect(graph.eagerModules).toContain('../core/src/brain-tool-schemas.ts');
+  expect(graph.eagerModules).toContain('../server/src/mcp/brain/definitions.ts');
   expect(graph.eagerModules.some((id: string) => id.endsWith('src/commands/skills.ts'))).toBe(
     false,
   );
@@ -52,6 +52,77 @@ test('a package root on the way to the background process fails the real bundle 
     /Forbidden package roots on the way to the background process:[\s\S]*packages\/server\/src\/index\.ts/,
   );
 });
+
+test.each([
+  ['a module of the full program', 'registry', 'generated/tools/registry.ts'],
+  ['a native package', '@napi-rs/keyring', '@napi-rs/keyring'],
+] as const)('%s on the way to a plain exec fails the real bundle guard', async (_, from, named) => {
+  const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
+  roots.push(root);
+  const quickExec = join(root, 'packages/cli/src/brain/quick-exec.ts');
+  const registry = join(root, 'packages/server/src/mcp/brain/generated/tools/registry.ts');
+  for (const file of [quickExec, registry]) mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(registry, 'export const Entry = () => "guide";');
+  const source = from === 'registry' ? registry : from;
+  writeFileSync(quickExec, `export { Entry } from ${JSON.stringify(source)};`);
+  writeFileSync(
+    join(root, 'entry.ts'),
+    `console.log((await import(${JSON.stringify(quickExec)})).Entry);`,
+  );
+  await expect(
+    build({
+      ...config,
+      config: false,
+      entry: { openknowledge: join(root, 'entry.ts') },
+      outDir: join(root, 'out'),
+      logLevel: 'silent',
+    }),
+  ).rejects.toThrow(
+    new RegExp(`Forbidden modules of the full program in a plain exec:[\\s\\S]*${named}`),
+  );
+});
+
+test('a brain program without the short path of a plain exec fails its real build', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
+  roots.push(root);
+  writeFileSync(join(root, 'entry.ts'), "console.log('entry');");
+  await expect(
+    build({
+      ...config,
+      config: false,
+      entry: { openknowledge: join(root, 'entry.ts') },
+      outDir: join(root, 'out'),
+      logLevel: 'silent',
+    }),
+  ).rejects.toThrow('Missing the short path of a plain exec');
+});
+
+test.each([
+  ['its relative path', './register.ts'],
+  ['its full path', undefined],
+])(
+  'a module of ours that is imported only for its effect by %s and left out fails the real bundle guard',
+  async (_, path) => {
+    const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
+    roots.push(root);
+    const entry = join(root, 'packages/cli/src/entry.ts');
+    mkdirSync(dirname(entry), { recursive: true });
+    const register = join(dirname(entry), 'register.ts');
+    writeFileSync(register, "Object.assign(globalThis, { ready: 'yes' });");
+    writeFileSync(entry, `import ${JSON.stringify(path ?? register)};\nconsole.log('entry');`);
+    await expect(
+      build({
+        ...config,
+        config: false,
+        entry: { openknowledge: entry },
+        outDir: join(root, 'out'),
+        logLevel: 'silent',
+      }),
+    ).rejects.toThrow(
+      /imported only for their effect are missing from the bundle:\n.*register\.ts/,
+    );
+  },
+);
 
 test('an indirect generated-schema import of a server barrel fails the real bundle guard', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
@@ -146,9 +217,12 @@ test.each([
       join(root, 'flags.ts'),
       `export { parse } from ${JSON.stringify(resolve('node_modules/smol-toml/dist/index.js'))};`,
     );
+    const quickExec = join(root, 'packages/cli/src/brain/quick-exec.ts');
+    mkdirSync(dirname(quickExec), { recursive: true });
+    writeFileSync(quickExec, 'export const quick = true;');
     writeFileSync(
       join(root, 'entry.ts'),
-      "import { parse } from './flags.ts'; console.log(parse(process.argv[2]));",
+      `import { parse } from './flags.ts'; console.log(parse(process.argv[2]), await import(${JSON.stringify(quickExec)}));`,
     );
     await expect(
       build({

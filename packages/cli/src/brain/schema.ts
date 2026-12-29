@@ -5,14 +5,13 @@ import {
 import { BRAIN_SELECTOR } from '@inkeep/openknowledge-server/brain-forwarding';
 import { type Command, InvalidArgumentError, Option } from 'commander';
 import type { z } from 'zod';
+import { object } from './object.ts';
 import { quantity } from './quantity.ts';
+import { UsageError } from './usage-error.ts';
 
 export type JsonSchema = z.core.JSONSchema.JSONSchema;
-export class UsageError extends Error {}
 
-export function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+export { object, UsageError };
 
 function schema(value: JsonSchema | boolean | undefined): JsonSchema | undefined {
   return typeof value === 'object' ? value : undefined;

@@ -66,8 +66,9 @@ import {
   blockedConnectionMessage,
   LEAVE_SANDBOX_REMEDY,
 } from '../brain/connection-errors.ts';
-import { cliScope, gatewayScopeHeaders } from '../brain/gateway-route.ts';
-import { type OpenRefusal, pinnedEnv } from '../brain/routing.ts';
+import { cliScope, gatewayScopeHeaders } from '../brain/gateway-scope.ts';
+import { pinnedEnv } from '../brain/pins.ts';
+import type { OpenRefusal } from '../brain/routing.ts';
 import { brainCliProduct, earlierBackgroundProcessAdvice } from '../brain/running-product.ts';
 import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import { PACKAGE_VERSION } from '../constants.ts';

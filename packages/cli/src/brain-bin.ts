@@ -3,6 +3,8 @@ import { exportReleaseVersion } from '@inkeep/openknowledge-core/release-version
 import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import { sendConsoleLogsToStderr } from '@inkeep/openknowledge-server/runtime-logger';
 import { admitOssProcess } from './brain/oss-admission.ts';
+import { readPlainExec } from './brain/plain-exec.ts';
+import { processIo } from './brain/process-io.ts';
 import { delegateToMainCli } from './commands/brain-delegate.ts';
 import { applyColorFlags } from './main-root-options.ts';
 import { enablePrivateCompileCache } from './private-compile-cache.ts';
@@ -19,7 +21,15 @@ if (enterWorkingDirectory(argv)) {
   const admission = await admitOssProcess();
   const delegated = (await settleRetiredHomesAtStart(argv)) ? await delegateToMainCli(argv) : 1;
   if (delegated === null) {
-    const { startBrainCli } = await import('./brain-cli.ts');
-    process.exitCode = await startBrainCli(argv, admission);
+    const exec = readPlainExec(argv);
+    const quick =
+      exec && (await (await import('./brain/quick-exec.ts')).quickExec(exec, processIo()));
+    if (typeof quick === 'number') process.exitCode = quick;
+    else {
+      const answer = import('./brain-cli.ts').then(({ startBrainCli }) =>
+        startBrainCli(argv, admission, quick),
+      );
+      process.exitCode = await (quick?.sent ? answer.catch(quick.sent.unreported) : answer);
+    }
   } else process.exitCode = delegated;
 }

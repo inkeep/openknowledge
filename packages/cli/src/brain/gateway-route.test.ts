@@ -38,7 +38,7 @@ import { createGatewayRoute, loadGatewayClient, loadGatewayRoute } from './gatew
 import { createBrainDispatcher } from './routing.ts';
 import { brainCliSubprocesses } from './subprocess.test-helper.ts';
 
-const { runBrainCliProcess } = brainCliSubprocesses();
+const { runBrainCliProcess, startBrainCliProcess } = brainCliSubprocesses();
 
 let hostHome: HostHome;
 let hosts: HostProcess[];
@@ -219,6 +219,43 @@ test('a command started in a folder with a non-Latin name runs in the brain that
     folder,
   );
   expect(result).toMatchObject({ code: 0, out: '# notes\n' });
+}, 120_000);
+
+test('with a real background process running, exec saves text from standard input, keeps the exit code of the shell and ends quietly when its reader closes early', async () => {
+  await createNotes();
+  const host = startHost();
+  (await host.confirmed()).control.close();
+  const { OPENKNOWLEDGE_CHANNEL: _channel, ...hostEnv } = hostHome.env;
+  const env = { ...hostEnv, OK_NO_BACKGROUND_HOST: '0' };
+  const run = (command: readonly string[], input?: Uint8Array) =>
+    runBrainCliProcess(
+      hostHome.home,
+      ['--brain', 'projects/notes', 'exec', ...command],
+      env,
+      hostHome.home,
+      input,
+    );
+  const lines = Array.from(
+    { length: 1_300 },
+    (_, line) => `line ${line} of Ada's page, long enough that the whole does not fit a pipe`,
+  );
+  const page = `${lines.join('\n')}\n`;
+
+  expect(await run(['-i', 'cat > long.md'], Buffer.from(page))).toMatchObject({
+    code: 0,
+    out: '',
+    err: 'Wrote 1 path: /brain/long.md.\n',
+  });
+  expect(await run(['grep -c Ada long.md'])).toMatchObject({ code: 0, out: '1300\n' });
+  expect(await run(['cat long.md'])).toMatchObject({ code: 0, out: page });
+  expect(await run(['grep nobody long.md'])).toMatchObject({ code: 1, out: '' });
+  const { child, exited } = startBrainCliProcess(
+    hostHome.home,
+    ['--brain', 'projects/notes', 'exec', 'cat long.md'],
+    env,
+  );
+  child.stdout?.once('data', () => child.stdout?.destroy());
+  expect(await exited).toMatchObject({ code: 0, err: '' });
 }, 120_000);
 
 const NO_WINE =

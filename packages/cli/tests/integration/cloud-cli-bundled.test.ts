@@ -5,16 +5,21 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { resolveDesktopProductName } from '@inkeep/openknowledge-core';
 import { nativeMcpResource } from '@inkeep/openknowledge-core/cloud-auth';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { standInHost } from '../../src/brain/stand-in-host.test-helper.ts';
 import { createCliBundleLayout } from '../support/cli-bundle-layout.test-helper.ts';
 
 const cliPath = resolve(import.meta.dirname, '../../dist/cli.mjs');
@@ -158,6 +163,22 @@ describe('packaged Cloud layout', () => {
     USERPROFILE: home,
     OPENKNOWLEDGE_CHANNEL: 'cloud',
     NO_COLOR: '1',
+  };
+  const plainExecEnv = {
+    ...cloudEnv,
+    ...Object.fromEntries(
+      [
+        'OK_BRAIN',
+        'OK_BRAIN_ID',
+        'OK_PROJECT_ID',
+        'OK_CLOUD_ORIGIN',
+        'OK_NO_BACKGROUND_HOST',
+        'http_proxy',
+        'HTTP_PROXY',
+        'https_proxy',
+        'HTTPS_PROXY',
+      ].map((name) => [name, undefined]),
+    ),
   };
   const helperEnv: NodeJS.ProcessEnv = {
     ...process.env,
@@ -304,6 +325,89 @@ describe('packaged Cloud layout', () => {
         expect(forwarded.stderr).toBe(main.stderr);
         expect(forwarded.stdout).toBe('');
       }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'a plain exec runs in the process that was started, and other brain commands keep their own',
+    async () => {
+      const deadline = deadlineWithin(TEST_TIMEOUT_MS);
+      const processesFor = async (args: readonly string[]) => {
+        const log = join(mkdtempSync(join(home, 'processes-')), 'started');
+        const preload = `${log}.mjs`;
+        writeFileSync(
+          preload,
+          `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(log)}, process.pid + '\\n');`,
+        );
+        const result = await runBefore(deadline, process.execPath, [entries.main, ...args], {
+          ...plainExecEnv,
+          OK_PROJECT: 'notes',
+          NODE_OPTIONS: `--import ${pathToFileURL(preload).href}`,
+        });
+        return {
+          result,
+          started: new Set(readFileSync(log, 'utf8').split('\n').filter(Boolean)).size,
+        };
+      };
+      const [plain, other] = await Promise.all([
+        processesFor(['exec', 'ls']),
+        processesFor(['exec', '--schema']),
+      ]);
+      expect(plain.started, failure(plain.result)).toBe(1);
+      expect(plain.result.status, failure(plain.result)).toBe(64);
+      expect(plain.result.stderr).toContain('OK_PROJECT is set');
+      expect(other.started, failure(other.result)).toBe(2);
+      expect(other.result.status, failure(other.result)).toBe(0);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
+    'a plain exec whose program files are replaced after it was sent says that it may have run',
+    async () => {
+      const layout = createCliBundleLayout(mkdtempSync(join(home, 'replaced-')), 'present');
+      const project = dirname(layout.brainEntry);
+      let requests = 0;
+      const host = await standInHost(async (_request, response) => {
+        requests += 1;
+        for (const file of readdirSync(project).filter((name) => name.startsWith('brain-cli-')))
+          renameSync(join(project, file), join(project, `replaced-${file}`));
+        const error = { code: 'brain-changed', message: 'Read it again.' };
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ result: { structuredContent: { error }, isError: true } }));
+      });
+      const result = await runBefore(
+        deadlineWithin(TEST_TIMEOUT_MS),
+        process.execPath,
+        [layout.brainEntry, 'exec', 'rm a.md'],
+        { ...plainExecEnv, HOME: host.home, USERPROFILE: host.home },
+      );
+      expect(result.status, failure(result)).toBe(69);
+      expect(result.stderr).toContain('may already have run');
+      expect(requests).toBe(1);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test.skipIf(process.platform === 'win32').each([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const)(
+    'a plain exec of the npm command that %s stops exits %i',
+    async (signal, code) => {
+      const preload = join(home, `${signal}-while-reading.mjs`);
+      writeFileSync(
+        preload,
+        `process.stdin.on('newListener', (name) => { if (name === 'readable') process.kill(process.pid, '${signal}'); });`,
+      );
+      const result = await runBefore(
+        deadlineWithin(TEST_TIMEOUT_MS),
+        process.execPath,
+        [entries.main, 'exec', '-i', 'cat'],
+        { ...plainExecEnv, NODE_OPTIONS: `--import ${pathToFileURL(preload).href}` },
+      );
+      expect(result.status, failure(result)).toBe(code);
     },
     TEST_TIMEOUT_MS,
   );
