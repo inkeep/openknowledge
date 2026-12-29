@@ -1,4 +1,4 @@
-export { alignTokens } from './align-tokens.ts';
+export { alignmentBudget, alignTokens } from './align-tokens.ts';
 export {
   APPLY_FAST_DIFF_MAX_BYTES,
   applyFastDiff,

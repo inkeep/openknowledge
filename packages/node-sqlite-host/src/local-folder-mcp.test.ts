@@ -23,6 +23,7 @@ import { discoverLocalBrains } from '@inkeep/openknowledge-local-brain';
 import type { ExecCatalogRequest } from '@inkeep/openknowledge-server/storage-runtime';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { checkRewrite, rewrites } from '../../../test-support/stale-rewrite.test-helper.ts';
 import {
   isPublicationArtifactOf,
   isUnhiddenOrPublicationArtifact,
@@ -1324,3 +1325,31 @@ test('a version from an exec read and one from the versions list name the same p
     await client.close();
   }
 });
+
+for (const open of [false, true]) {
+  test.each(rewrites)(`stale rewrite with page open = ${open}: $name`, async (row) => {
+    const host = await boot();
+    const client = await connectFetchMcpClient(`${host.url}/brain-mcp`, (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('openknowledge-session-id', 'draft');
+      return fetch(input, { ...init, headers });
+    });
+    try {
+      await checkRewrite(
+        row,
+        async (command, args) =>
+          (await client.callTool({ name: 'exec', arguments: { command, ...args } }))
+            .structuredContent,
+        async (path) => {
+          if (!open) return undefined;
+          const connection = await host.runtime.hocuspocus.openDirectConnection(path);
+          onTestFinished(() => connection.disconnect());
+          if (!connection.document) throw new Error('Page did not open');
+          return connection.document.getText('source');
+        },
+      );
+    } finally {
+      await client.close();
+    }
+  });
+}

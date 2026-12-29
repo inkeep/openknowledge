@@ -103,6 +103,7 @@ import {
 } from '../text-only-write.ts';
 import { captureTransactionUpdate } from '../transaction-update.ts';
 import { shareWaitingSpelling } from '../waiting-spelling.ts';
+import { wordsWithBlankBefore } from '../words-with-blank-before.ts';
 import {
   type BrainConnection,
   type SeenHeadVersion,
@@ -421,6 +422,7 @@ function insertionAnchors(event: Y.YTextEvent): InsertionAnchor[] {
 }
 
 interface StagedUpdate {
+  readonly rewrite: StagedDocumentWrite['rewrite'];
   readonly update: Uint8Array;
   readonly insertionAnchors: readonly InsertionAnchor[];
   readonly heldPage?: StoredHeadVersion;
@@ -444,14 +446,15 @@ function editedUpdate(
       if (isTextOnlyDoc(path)) clearStaleFragment(page);
     }, STAGED_SOURCE_ORIGIN),
   );
-  return { update, insertionAnchors: appends ? [] : anchors };
+  return {
+    update,
+    insertionAnchors: appends ? [] : anchors,
+    rewrite: appends ? undefined : { base, text },
+  };
 }
 
 const applyWordEdits: typeof applyFastDiff = (source, before, after) =>
   applyDiff(source, before, after, replaceChangedWords);
-
-const WORD_AND_BLANK_BEFORE =
-  /[^\S\n]*[\p{L}\p{M}\p{N}]+|[^\S\n]*[^\p{L}\p{M}\p{N}\s]|[^\S\n]+|\n/gu;
 
 function joinAdditions(notShown: string[], added: string[]): string | undefined {
   const [above, below] = [notShown.join(''), added.join('')];
@@ -493,9 +496,7 @@ function keepingTextNotShown(
   page: Y.Doc,
 ): string | undefined {
   const [known, held] = [shown, page].map((doc) => doc.getText('source').toString());
-  const [base, theirs, own] = [known, held, text].map(
-    (source) => source.match(WORD_AND_BLANK_BEFORE) ?? [],
-  );
+  const [base, theirs, own] = [known, held, text].map(wordsWithBlankBefore);
   const merged: string[] = [];
   const [unseen, saved] = [theirs, own].map((side) => alignTokens(base, side));
   for (const { ok, conflict } of mergeAligned(theirs, base, own, unseen, saved)) {
@@ -1254,6 +1255,7 @@ async function commitStoredChanges(
           documentName,
           baseVersion,
           insertionAnchors,
+          rewrite: staged.rewrite,
           update:
             live && isTextOnlyDoc(document.path)
               ? withClearedStaleFragment(live, update)

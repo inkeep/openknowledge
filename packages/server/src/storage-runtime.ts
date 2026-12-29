@@ -159,6 +159,7 @@ export {
   updateIsRepresented,
 } from './update-representation.ts';
 export { GRAPH_BATCH_BYTES, GRAPH_BATCH_ROWS } from './whole-graph.ts';
+export { wordsWithBlankBefore } from './words-with-blank-before.ts';
 export {
   afterTextEvent,
   type WrittenText,

@@ -696,6 +696,7 @@ export interface InsertionAnchor {
 }
 
 export interface StagedDocumentWrite {
+  readonly rewrite?: { readonly base: string; readonly text: string };
   readonly insertionAnchors?: readonly InsertionAnchor[];
   readonly baseVersion?: StoredHeadVersion;
   readonly documentName: DocumentPath;

@@ -80,6 +80,7 @@ import {
   isContentSyncFrame,
   type SocketEditTracer,
 } from './capture.ts';
+import { judgeRewrite } from './damaged-rewrite.ts';
 import { classifyPendingStructs, gapSpanAttributes, runGapDetector } from './gap-detector.ts';
 import type { HeadMirrorProjector } from './head-mirror.ts';
 import {
@@ -728,12 +729,7 @@ export function createSqlitePersistence(
         hasTextBeside(document, opposite, towardsLine))
     );
   };
-  const targetsStillPresent = (
-    document: Y.Doc,
-    update: Uint8Array,
-    anchors: readonly InsertionAnchor[] = [],
-  ): boolean => {
-    if (!anchors.every((anchor) => placeStillPresent(document, anchor))) return false;
+  const targetsStillPresent = (document: Y.Doc, update: Uint8Array): boolean => {
     const { ds, structs: inserted } = Y.decodeUpdate(update);
     for (const { id } of inserted) {
       if (id.clock === 0) ds.clients.delete(id.client);
@@ -931,15 +927,23 @@ export function createSqlitePersistence(
           const { id: docId, epoch } = lineage;
           if (baseVersion.epoch !== epoch || seq < baseVersion.seq)
             throw new StagedTargetChangedError(documentName);
-          const resident = residents.get(documentName);
-          if (resident && replaysInto(resident, lineage)) {
+          const validate = (page: Y.Doc) => {
+            if (insertionAnchors?.some((anchor) => !placeStillPresent(page, anchor)))
+              throw new StagedTargetChangedError(documentName);
+            const stale = seq !== baseVersion.seq;
+            const joined =
+              stale && staged.rewrite
+                ? judgeRewrite(page, update, staged.rewrite, documentName)
+                : 'unclear';
             if (
-              !targetsStillPresent(resident, update, insertionAnchors) ||
-              (seq !== baseVersion.seq && strandsLetters(resident, update))
+              joined === 'damaged' ||
+              (joined === 'unclear' && !targetsStillPresent(page, update)) ||
+              (stale && strandsLetters(page, update))
             )
               throw new StagedTargetChangedError(documentName);
-            return;
-          }
+          };
+          const resident = residents.get(documentName);
+          if (resident && replaysInto(resident, lineage)) return validate(resident);
           if (seq === baseVersion.seq) return;
           assertNotQuarantined(rebuildGuard, { caller: 'stored-state-read', docId, epoch });
           const doc = new Y.Doc();
@@ -951,8 +955,7 @@ export function createSqlitePersistence(
               throw new StoredPayloadIntegrityError(
                 'Cannot verify staged changes against an incomplete page',
               );
-            if (!targetsStillPresent(doc, update, insertionAnchors) || strandsLetters(doc, update))
-              throw new StagedTargetChangedError(documentName);
+            validate(doc);
           } finally {
             doc.destroy();
           }
