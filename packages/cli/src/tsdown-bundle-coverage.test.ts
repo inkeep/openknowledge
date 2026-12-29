@@ -4,7 +4,7 @@ import cliPkg from '../package.json' with { type: 'json' };
 import cliConfig from '../tsdown.config';
 
 const bundledInputs = cliPkg.bundledBuildInputs;
-const buildTooling = ['ts-morph', 'tsdown', 'tsrs', 'typescript'];
+const buildTooling = ['ts-morph', 'tsdown', 'tsrs'];
 const nativeDeps = ['better-sqlite3', '@parcel/watcher', '@napi-rs/keyring'];
 const fileTypeClosure = [
   '@borewit/text-codec',

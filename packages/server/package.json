@@ -417,7 +417,6 @@
     "ts-morph": "^28.0.0",
     "tsdown": "catalog:",
     "tsrs": "7.1.0",
-    "typescript": "~7.0.2",
     "yazl": "^3.3.1"
   }
 }

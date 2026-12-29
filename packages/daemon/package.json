@@ -68,7 +68,6 @@
     "@types/node": "^24.7.0",
     "@types/ws": "^8.18.1",
     "tsdown": "catalog:",
-    "tsrs": "7.1.0",
-    "typescript": "~7.0.2"
+    "tsrs": "7.1.0"
   }
 }

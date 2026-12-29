@@ -50,21 +50,11 @@ const withTree = (files, assertions) => {
   }
 };
 
-const healthyRoot = { binVersion: '7.0.2', shimVersion: '6.0.3', tsserverBytes: 272 };
-
-const gatedMember = (over = {}) => ({
-  name: '@inkeep/openknowledge-core',
-  dir: '/ok/packages/core',
-  declaredRange: '^7.0.2',
-  resolvedVersion: '7.0.2',
-  binVersion: '7.0.2',
-  scripts: { typecheck: 'tsc --noEmit' },
-  ...over,
-});
+const healthyRoot = { binVersion: '7.1.2', shimVersion: '6.0.3', tsserverBytes: 272 };
 
 describe('versionLine', () => {
   it('reduces a full version to its minor line', () => {
-    expect(versionLine('7.0.2')).toBe('7.0');
+    expect(versionLine('7.1.2')).toBe('7.1');
     expect(versionLine('6.0.3')).toBe('6.0');
     expect(versionLine('7.1.0-beta.1')).toBe('7.1');
   });
@@ -87,13 +77,17 @@ describe('checkRoot', () => {
     expect(violation).toContain(`${GATE_LINE}.x`);
   });
 
+  it('rejects a stale root compiler on the previous minor line', () => {
+    expect(checkRoot({ ...healthyRoot, binVersion: '7.0.2' })[0]).toContain('not 7.1.x');
+  });
+
   it('rejects a root bin that is absent entirely', () => {
     expect(checkRoot({ ...healthyRoot, binVersion: null })[0]).toContain('reports nothing');
   });
 
   it('rejects a root shim bumped onto the gate line, which ships no tsserver', () => {
-    const [violation] = checkRoot({ ...healthyRoot, shimVersion: '7.0.2' });
-    expect(violation).toContain('root `typescript` package is 7.0.2');
+    const [violation] = checkRoot({ ...healthyRoot, shimVersion: '7.1.2' });
+    expect(violation).toContain('root `typescript` package is 7.1.2');
     expect(violation).toContain(`${SHIM_LINE}.x`);
   });
 
@@ -104,7 +98,7 @@ describe('checkRoot', () => {
   });
 
   it('reports the wrong-line shim once rather than also reporting its tsserver', () => {
-    expect(checkRoot({ ...healthyRoot, shimVersion: '7.0.2', tsserverBytes: 0 })).toHaveLength(1);
+    expect(checkRoot({ ...healthyRoot, shimVersion: '7.1.2', tsserverBytes: 0 })).toHaveLength(1);
   });
 });
 
@@ -112,9 +106,9 @@ const tsrsMember = (over = {}) => ({
   name: '@inkeep/openknowledge-core',
   dir: '/ok/packages/core',
   scripts: { typecheck: 'tsrs --noEmit' },
-  tsrsDeclared: '0.18.0-ts7.1.0-dev.20260929',
-  tsrsResolved: '0.18.0-ts7.1.0-dev.20260929',
-  tsrsBinVersion: '7.1.0-dev.20260930.4',
+  tsrsDeclared: '7.1.0',
+  tsrsResolved: '7.1.0',
+  tsrsBinVersion: '7.1.2',
   ...over,
 });
 
@@ -200,7 +194,7 @@ describe('checkTsrsPinsAgree', () => {
     ]);
     expect(rest).toEqual([]);
     expect(violation).toContain('2 different exact versions');
-    expect(violation).toContain('@inkeep/openknowledge-core@0.18.0-ts7.1.0-dev.20260929');
+    expect(violation).toContain('@inkeep/openknowledge-core@7.1.0');
     expect(violation).toContain('@inkeep/openknowledge-server@0.19.0-ts7.1.0-dev.20261020');
   });
 
@@ -245,23 +239,35 @@ describe('tsrsSupportsPlatform', () => {
   });
 });
 
+const docsMember = (over = {}) =>
+  tsrsMember({
+    name: '@inkeep/openknowledge-docs',
+    dir: '/ok/docs',
+    declaredRange: '~7.1.2',
+    resolvedVersion: '7.1.2',
+    binVersion: '7.1.2',
+    scripts: { build: 'next build', typecheck: 'tsrs --noEmit -p tsconfig.typecheck.json' },
+    ...over,
+  });
+
 describe('checkMember', () => {
   it('accepts a package that declares and resolves the gate compiler', () => {
-    expect(checkMember(gatedMember())).toEqual([]);
+    expect(checkMember(docsMember())).toEqual([]);
+    expect(checkMember(docsMember({ scripts: { typecheck: 'tsc --noEmit' } }))).toEqual([]);
   });
 
   it('names the package whose resolution silently sits on the shim line', () => {
-    const [violation] = checkMember(gatedMember({ resolvedVersion: '6.0.3' }));
-    expect(violation).toContain('@inkeep/openknowledge-core');
+    const [violation] = checkMember(docsMember({ resolvedVersion: '6.0.3' }));
+    expect(violation).toContain('@inkeep/openknowledge-docs');
     expect(violation).toContain('resolves 6.0.3');
   });
 
   it('catches a declared range that resolved to nothing at all', () => {
-    expect(checkMember(gatedMember({ resolvedVersion: null }))[0]).toContain('resolves nothing');
+    expect(checkMember(docsMember({ resolvedVersion: null }))[0]).toContain('resolves nothing');
   });
 
   it('catches a package whose bin disagrees with its resolved package', () => {
-    const [violation] = checkMember(gatedMember({ binVersion: '6.0.3' }));
+    const [violation] = checkMember(docsMember({ binVersion: '6.0.3' }));
     expect(violation).toContain('runs a `tsc` reporting 6.0.3');
   });
 
@@ -369,26 +375,25 @@ describe('collectViolations', () => {
   ];
 
   it('reports nothing for a healthy workspace', () => {
-    expect(collectViolations(healthyRoot, [gatedMember()], sourceSites, [baseSite])).toEqual([]);
+    expect(
+      collectViolations(healthyRoot, [tsrsMember(), docsMember()], sourceSites, [baseSite]),
+    ).toEqual([]);
   });
 
   it('reports the root and every offending member together', () => {
     const violations = collectViolations(
       { ...healthyRoot, binVersion: '6.0.3' },
-      [
-        gatedMember(),
-        gatedMember({ name: '@inkeep/openknowledge-server', resolvedVersion: '6.0.3' }),
-      ],
+      [tsrsMember(), docsMember({ resolvedVersion: '6.0.3' })],
       sourceSites,
       [baseSite],
     );
     expect(violations).toHaveLength(2);
     expect(violations[0]).toContain('root `tsc` bin');
-    expect(violations[1]).toContain('@inkeep/openknowledge-server');
+    expect(violations[1]).toContain('@inkeep/openknowledge-docs');
   });
 
   it('refuses when the source-condition corpus it was handed is empty', () => {
-    const violations = collectViolations(healthyRoot, [gatedMember()], [], [baseSite]);
+    const violations = collectViolations(healthyRoot, [docsMember()], [], [baseSite]);
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain('Refusing to report a pass');
   });
@@ -457,17 +462,9 @@ describe('memberDirs', () => {
 describe('evaluate wires every probe into the verdict', () => {
   const healthy = {
     root: '/ok',
-    rootProbe: { binVersion: '7.0.2', shimVersion: '6.0.3', tsserverBytes: 272 },
-    members: [
-      {
-        name: '@inkeep/openknowledge-core',
-        declaredRange: '^7.0.2',
-        resolvedVersion: '7.0.2',
-        binVersion: '7.0.2',
-        scripts: { typecheck: 'tsc --noEmit' },
-      },
-    ],
-    gated: [{ name: '@inkeep/openknowledge-core' }],
+    rootProbe: healthyRoot,
+    members: [tsrsMember(), docsMember()],
+    gated: [docsMember()],
     sourceSites: [
       { name: '@inkeep/openknowledge-core', private: true, total: 1, missing: [], present: ['.'] },
     ],
@@ -615,10 +612,11 @@ describe('main() refuses rather than passing', () => {
     }
   });
 
-  const fixtureRoot = (files) => writeTree('ts-resolution-', files);
+  const fixtureRoot = (files) =>
+    writeTree('ts-resolution-', { 'package.json': { name: 'root', private: true }, ...files });
 
   const WORKSPACE = "packages:\n  - 'packages/*'\n";
-  const GATED = { typescript: '^7.0.2' };
+  const GATED = { typescript: '~7.1.2' };
   const BASE_TSCONFIG = { compilerOptions: { customConditions: [SOURCE_CONDITION] } };
 
   const refusalCase = (files, expected) => {
@@ -638,6 +636,22 @@ describe('main() refuses rather than passing', () => {
       { 'pnpm-workspace.yaml': WORKSPACE, 'packages/nameless/package.json': { type: 'module' } },
       ['cannot enumerate the workspace', 'declares no name'],
     );
+  });
+
+  it('names an unreadable root package.json rather than two missing compilers', () => {
+    const result = refusalCase(
+      {
+        'package.json': '{\n<<<<<<< HEAD\n',
+        'pnpm-workspace.yaml': WORKSPACE,
+        'packages/a/package.json': { name: 'a', devDependencies: GATED },
+      },
+      ['cannot enumerate the workspace'],
+    );
+
+    expect(result.stderr).toMatch(
+      /the package\.json at .*ts-resolution-\w+ cannot be read as JSON or declares no name/,
+    );
+    expect(result.stderr).not.toContain('root `tsc` bin');
   });
 
   it('refuses when no enumerated package declares the compiler', () => {

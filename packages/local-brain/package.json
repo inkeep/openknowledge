@@ -50,7 +50,6 @@
   "devDependencies": {
     "@types/node": "^24.7.0",
     "tsdown": "catalog:",
-    "tsrs": "7.1.0",
-    "typescript": "~7.0.2"
+    "tsrs": "7.1.0"
   }
 }

@@ -81,6 +81,7 @@ overrides:
   'glob@13': 14.0.9
   'minimatch@10': 11.0.12
   'pptxgenjs@4.0.1>image-size': 2.0.3
+  'just-bash>typescript': 6.0.3
   # --- Security advisories (Dependabot). Each floor is a `~` range, so a later
   # patch advisory on the same line self-heals without another override edit.
   #

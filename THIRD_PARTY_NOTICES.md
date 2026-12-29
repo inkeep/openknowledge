@@ -1250,11 +1250,6 @@ Homepage: https://github.com/mikeal/tunnel-agent
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `typescript@5.9.3`
-Homepage: https://www.typescriptlang.org/
-
-_(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
-
 ### `typescript@6.0.3`
 Homepage: https://www.typescriptlang.org/
 

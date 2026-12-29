@@ -12,7 +12,7 @@ import {
 } from './check-override-floors.mjs';
 import { readJsoncOrError } from './read-jsonc.mjs';
 
-export const GATE_LINE = '7.0';
+export const GATE_LINE = '7.1';
 export const SHIM_LINE = '6.0';
 export const TSRS_LINE = '7.1';
 
@@ -93,7 +93,7 @@ export function checkRoot({ binVersion, shimVersion, tsserverBytes }) {
   }
   if (versionLine(shimVersion) !== SHIM_LINE) {
     violations.push(
-      `the root \`typescript\` package is ${shimVersion ?? 'absent'}, not ${SHIM_LINE}.x. That dependency exists only to supply lib/tsserver.js to typescript-language-server; TypeScript 7 ships no tsserver, so dropping or bumping it sends every language server to a machine-global fallback.`,
+      `the root \`typescript\` package is ${shimVersion ?? 'absent'}, not ${SHIM_LINE}.x. The root package supplies the JavaScript compiler API and lib/tsserver.js for editors. Keep the TypeScript 7 compiler under @typescript/native.`,
     );
   } else if (!(tsserverBytes > 0)) {
     violations.push(
@@ -124,7 +124,7 @@ export function checkMember({ name, dir, declaredRange, resolvedVersion, binVers
   );
   for (const [script, body] of tscScripts) {
     violations.push(
-      `${where} runs \`tsc\` in its \`${script}\` script (${body}) without declaring typescript. The binary then resolves by walking up to the workspace root, so this gate checks on whatever the root's @typescript/native alias happens to be rather than on a version this package declares, and any typescript API it imports resolves to the root's ${SHIM_LINE}.x language-server shim instead.`,
+      `${where} runs \`tsc\` in its \`${script}\` script (${body}) without declaring typescript. Declare typescript for direct compiler scripts so the package uses its own binary instead of inheriting the root alias.`,
     );
   }
   return violations;
@@ -353,7 +353,7 @@ export function probeMember(dir, readManifest = readJson) {
   const manifest = readManifest(path.join(dir, 'package.json'));
   if (!manifest?.name) {
     return {
-      blind: `the package.json at ${dir} is unparseable or declares no name, so this package cannot be probed`,
+      blind: `the package.json at ${dir} cannot be read as JSON or declares no name, so this package cannot be probed`,
     };
   }
   const declaredRange =
@@ -362,8 +362,9 @@ export function probeMember(dir, readManifest = readJson) {
     name: manifest.name,
     dir,
     declaredRange,
-    resolvedVersion:
-      readJson(path.join(dir, 'node_modules', 'typescript', 'package.json'))?.version ?? null,
+    resolvedVersion: declaredRange
+      ? (readJson(path.join(dir, 'node_modules', 'typescript', 'package.json'))?.version ?? null)
+      : null,
     binVersion: declaredRange ? binVersionOf(dir) : null,
     scripts: manifest.scripts ?? null,
     ...probeTsrs(dir, manifest),
@@ -435,7 +436,7 @@ export function evaluate({
       violations,
       err: [],
       out: [
-        `check-typescript-resolution: OK at ${root}${rootSource === null ? '' : ` [from ${rootSource}]`} (root tsc ${rootProbe.binVersion} over a ${rootProbe.shimVersion} tsserver shim; ${gated.length} of ${members.length} workspace packages declare typescript and all resolve ${GATE_LINE}.x for builds and the API; ${onTsrs.length} packages, the root included, type-check on an exact tsrs pin ${tsrsBinNote(onTsrs)}. ${sourceSites.length} packages declare an \`exports\` field and follow the source condition rule for their publication status; of the ${tsconfigs.files.length} tsconfig files under the root, only ${BASE_TSCONFIG} declares customConditions ["${SOURCE_CONDITION}"])`,
+        `check-typescript-resolution: OK at ${root}${rootSource === null ? '' : ` [from ${rootSource}]`} (root tsc ${rootProbe.binVersion} with TypeScript ${rootProbe.shimVersion} for the JavaScript API and tsserver. Direct declarations (${gated.length} of ${members.length} workspace packages) resolve both typescript and tsc to ${GATE_LINE}.x. ${onTsrs.length} packages, the root included, type-check on an exact tsrs pin ${tsrsBinNote(onTsrs)}. ${sourceSites.length} packages declare an \`exports\` field and follow the source condition rule for their publication status; of the ${tsconfigs.files.length} tsconfig files under the root, only ${BASE_TSCONFIG} declares customConditions ["${SOURCE_CONDITION}"])`,
       ],
     };
   }
@@ -446,7 +447,7 @@ export function evaluate({
     err: [
       'check-typescript-resolution: compiler or source resolution check failed.\n',
       ...violations.map((violation) => `  ${violation}`),
-      `\nA compiler-version violation is usually a stale install: run \`pnpm install\` from ${root}, and declare typescript in any package that was added rather than letting resolution walk up to the root shim. A tsrs violation asks for the same exact tsrs version in every package whose scripts run \`tsrs\`: declare it with \`pnpm add -D -E tsrs@<version>\` in that package, then run \`pnpm install\`; a new tsrs release on another TypeScript line also needs TSRS_LINE raised in this script.`,
+      `\nRun \`pnpm install\` from ${root} to refresh the installed compilers. Packages that run \`tsc\` or \`tsgo\` must declare typescript. Packages that run \`tsrs\` must pin the same exact version with \`pnpm add -D -E tsrs@<version>\`. If tsrs moves to another TypeScript line, update TSRS_LINE in this script.`,
     ],
   };
 }
@@ -471,7 +472,8 @@ function main() {
     (pattern) => blind.push(`packages: pattern ${JSON.stringify(pattern)} matched no package.json`),
   );
   const probed = dirs.map((dir) => probeMember(dir));
-  for (const entry of probed) {
+  const rootMember = probeMember(root);
+  for (const entry of [rootMember, ...probed]) {
     if (entry.blind) blind.push(entry.blind);
   }
   if (blind.length > 0) {
@@ -489,9 +491,8 @@ function main() {
     process.exit(1);
   }
   const rootProbe = {
-    binVersion: binVersionOf(root),
-    shimVersion:
-      readJson(path.join(root, 'node_modules', 'typescript', 'package.json'))?.version ?? null,
+    binVersion: rootMember.binVersion,
+    shimVersion: rootMember.resolvedVersion,
     tsserverBytes: (() => {
       try {
         return fs.statSync(path.join(root, 'node_modules', 'typescript', 'lib', 'tsserver.js'))
@@ -521,7 +522,7 @@ function main() {
     gated,
     sourceSites,
     tsconfigs: { files: listed.files, sites: declared.sites },
-    rootMember: probeMember(root),
+    rootMember,
   });
   for (const line of out) console.log(line);
   for (const line of err) console.error(line);
