@@ -1338,8 +1338,12 @@ test('keeps focus on the Brains label after a keyboard retry loads this computer
   const label = page.elementLocator(groupLabel);
   await expect.element(label).toHaveFocus();
 
+  await userEvent.unhover(document.body);
+  expect(navigation.element().matches(':hover')).toBe(false);
   await userEvent.tab();
-  await expect.element(navigation.getByRole('button', { name: 'Find a brain' })).toHaveFocus();
+  const findBrain = navigation.getByRole('button', { name: 'Find a brain' });
+  await expect.element(findBrain).toHaveFocus();
+  await expect.element(findBrain).toHaveStyle({ opacity: '1' });
   await label.click();
   expect(label.element()).not.toHaveFocus();
 });

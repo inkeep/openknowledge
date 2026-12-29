@@ -7,6 +7,7 @@
 @import "./color-themes.generated.css";
 @import "@inkeep/openknowledge-core/editor-content.css";
 @plugin "tailwind-scrollbar";
+@plugin "./build/group-focus.ts";
 
 @source "./**/*.{tsx,ts,jsx,js}";
 @source not "./**/*.stories.tsx";

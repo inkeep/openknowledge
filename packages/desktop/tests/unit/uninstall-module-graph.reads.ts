@@ -9,6 +9,7 @@ export const ROUND_READS = {
     'packages/app/{lingui,postcss}.config.ts',
     'packages/app/package.json',
     'packages/app/src/**/*.{css,png,svg}',
+    'packages/app/src/build/group-focus.ts',
     'packages/app/src/uninstall/**',
     'packages/core/src/**',
   ],

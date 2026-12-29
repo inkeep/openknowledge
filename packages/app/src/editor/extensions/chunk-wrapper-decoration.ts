@@ -227,6 +227,13 @@ export function chunkWrapperDecorationPlugin(): Plugin {
         };
       },
       apply(tr, previous, oldState, newState) {
+        const sameSelectionBlocks =
+          oldState.doc === newState.doc &&
+          oldState.selection.$from.index(0) === newState.selection.$from.index(0) &&
+          oldState.selection.$to.index(0) === newState.selection.$to.index(0);
+        if (tr.selectionSet && sameSelectionBlocks && previous.freshBlocks.size === 0) {
+          return previous;
+        }
         const meta = tr.getMeta(chunkWrapperDecorationKey) as ChunkWrapperMeta | undefined;
         const reservations = new Map<number, BlockReservation>();
         if (
@@ -267,7 +274,11 @@ export function chunkWrapperDecorationPlugin(): Plugin {
           });
         }
         const view = mountedView;
-        if (view && view.state === oldState && typeof view.dom.checkVisibility === 'function') {
+        if (
+          view &&
+          chunkWrapperDecorationKey.getState(view.state) === previous &&
+          typeof view.dom.checkVisibility === 'function'
+        ) {
           const pinnedBlocks = view.dom.querySelectorAll<HTMLElement>(
             `:scope > .${OK_CHUNK_WRAPPER_CLASS}[data-ok-selection-block], :scope > .${OK_CHUNK_WRAPPER_CLASS}[data-ok-fresh-block]`,
           );
@@ -340,10 +351,7 @@ export function chunkWrapperDecorationPlugin(): Plugin {
         freshBlocks.delete(selectionEndPos);
 
         const reuseDecorations =
-          oldState.doc === newState.doc &&
-          oldState.selection.$from.index(0) === newState.selection.$from.index(0) &&
-          oldState.selection.$to.index(0) === newState.selection.$to.index(0) &&
-          sameFreshBlocks(previous.freshBlocks, freshBlocks);
+          sameSelectionBlocks && sameFreshBlocks(previous.freshBlocks, freshBlocks);
         return {
           decorations: reuseDecorations
             ? previous.decorations

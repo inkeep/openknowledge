@@ -14,8 +14,9 @@ import { linkResolutionDecorationKey } from './link-resolution-decoration';
 
 const schema = new Schema({
   nodes: {
-    doc: { content: 'paragraph+' },
-    paragraph: { content: 'text*', toDOM: () => ['p', 0] },
+    doc: { content: 'block+' },
+    paragraph: { group: 'block', content: 'text*', toDOM: () => ['p', 0] },
+    list: { group: 'block', content: 'paragraph+', toDOM: () => ['ul', 0] },
     text: {},
   },
 });
@@ -53,6 +54,9 @@ test('preserves chunk decorations across updates with unchanged inputs', ({ onTe
   const height = getComputedStyle(firstBlock).height;
   expect(Number.parseFloat(height)).toBeGreaterThan(0);
   expect(selected()).toEqual(['First block']);
+  expect(firstBlock.style.getPropertyValue('--ok-cv-h')).toBe('');
+
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)));
   expect(firstBlock.style.getPropertyValue('--ok-cv-h')).toBe('');
 
   const initialBuilds = builds.mock.calls.length;
@@ -107,6 +111,26 @@ test('preserves chunk decorations across updates with unchanged inputs', ({ onTe
     ),
   );
   expect(selected()).toEqual(['First block', 'New block']);
+});
+
+test('reserves no height for a list while the caret moves between its items', () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const items = ['One', 'Two'].map((text) => schema.node('paragraph', null, schema.text(text)));
+  const doc = schema.node('doc', null, schema.node('list', null, items));
+  const view = new EditorView(host, {
+    state: EditorState.create({ doc, plugins: [chunkWrapperDecorationPlugin()] }),
+  });
+  onTestFinished(() => {
+    view.destroy();
+    host.remove();
+  });
+  const list = view.nodeDOM(0);
+  assert.instanceOf(list, HTMLElement);
+
+  view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(doc)));
+  expect(view.state.selection.$from.parent.textContent).toBe('Two');
+  expect(list.style.getPropertyValue('--ok-cv-h')).toBe('');
 });
 
 async function openPage(lines: readonly string[]) {
@@ -280,6 +304,30 @@ describe('blocks keep their place', () => {
     leave(page, left);
 
     expect(boxes(unchanged)).toEqual(before);
+  });
+
+  test('when a selection that reached into a table shrinks back out of it', async () => {
+    const { editor, blocks } = await openPage([
+      'Line above',
+      '| Name | Team |\n| - | - |\n| Ada | Docs |',
+      'Line below',
+    ]);
+    let cell: number | undefined;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.text === 'Name') cell = pos;
+    });
+    assert(cell !== undefined);
+    editor.commands.setTextSelection({ from: 1, to: cell + 1 });
+    expect(editor.state.selection.$to.index(0)).toBe(1);
+    const before = boxes(blocks());
+
+    editor.commands.setTextSelection({ from: 1, to: cell });
+    expect(editor.state.selection.$to.index(0)).toBe(0);
+    const [, table] = blocks();
+    assert(table);
+    expectReleased(table);
+
+    expect(boxes(blocks())).toEqual(before);
   });
 
   test('in every frame while someone else adds one between them', async () => {
