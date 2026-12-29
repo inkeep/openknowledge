@@ -27,7 +27,7 @@ import {
   MermaidView,
   type MermaidViewHandle,
 } from '@/editor/components/Mermaid';
-import { useDocumentAccess } from '@/editor/document-access';
+import { canEditDocument, useDocumentAccess } from '@/editor/document-access';
 import { type CmCacheEntry, mountCmEditor, parkCmEditor } from '@/editor/editor-cache';
 import { okCmTheme } from '@/editor/extensions/cm-theme';
 import { registerFullPageCmView, unregisterFullPageCmView } from '@/editor/full-page-cm-views';
@@ -351,6 +351,8 @@ export function MermaidDocEditor({
     canEdit: !readOnly,
     commitChart: (next, edits) =>
       readOnly ? editorTextForSource(ytext.toString()) : applyDiagramEdits(ytext, next, edits),
+    currentChart: () =>
+      canEditDocument(provider) ? editorTextForSource(ytext.toString()) : undefined,
     onHistoryShortcut: (direction) => {
       if (readOnly) return;
       void stepDiagramHistory(diagramRef.current, undoManager, direction);

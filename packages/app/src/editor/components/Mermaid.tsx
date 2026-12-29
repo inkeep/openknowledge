@@ -34,6 +34,7 @@ import {
 export interface MermaidSourceBinding {
   canEdit: boolean;
   commitChart: (next: string, edits: readonly TextEdit[]) => string;
+  currentChart?: () => string | undefined;
   onHistoryShortcut?: (direction: 'undo' | 'redo') => void;
 }
 
@@ -144,6 +145,8 @@ interface MermaidCanvas {
   surfaces: MermaidSurfaces;
   resolveInstalledRender: (id: string) => MermaidRenderInputs | undefined;
   panzoom: MermaidPanzoom | null;
+  stopSaving?: () => void;
+  droppedWhenHidden?: boolean;
 }
 
 function diagramInPage(host: ReturnType<typeof useJsxComponentHost>) {
@@ -221,7 +224,11 @@ export function MermaidView({
         if (!editor || coldLayout.current?.cold || !next.trim() || next === editor.code) return;
         editor.setCode(next, 'external');
       },
-      whenWritesSettle: async () => activeCanvasRef.current?.view.whenWritesSettle() ?? true,
+      whenWritesSettle: async () => {
+        const canvas = activeCanvasRef.current;
+        const settled = (await canvas?.view.whenWritesSettle()) ?? true;
+        return settled && !canvas?.droppedWhenHidden;
+      },
       hasOpenLabel: () => Boolean(canvasRef.current?.querySelector('[contenteditable="true"]')),
       showsRefusedLabel: () => Boolean(canvasRef.current && showsRefusedLabel(canvasRef.current)),
       commitEdit: async () => activeCanvasRef.current?.view.commitEdit() ?? true,
@@ -257,6 +264,7 @@ export function MermaidView({
     let canvas: MermaidCanvas | null = null;
     let hasRendered = false;
     let lastCanvasEdit: string | undefined;
+    let chartWhenHidden: string | undefined;
     const keepWhenHidden = !fullScreen;
     const offs: Array<() => void> = [];
 
@@ -280,6 +288,11 @@ export function MermaidView({
       } catch (err) {
         if (!(err instanceof RangeError)) throw err;
       }
+    }
+
+    function currentChart(): unknown {
+      const binding = editBindingRef.current;
+      return binding ? binding.currentChart?.() : diagramInPage(hostRef.current)?.props.chart;
     }
 
     const attachPanzoom = (target: MermaidCanvas): void => {
@@ -408,15 +421,24 @@ export function MermaidView({
       if (target.gantt) offs.push(target.gantt.watch(target.view));
       if (container) trackDiagramCanvas(container, target.view);
       panzoomRef.current = target.panzoom?.controls ?? null;
-      offs.push(
-        target.editor.on('change', ({ code, edits, origin }) => {
-          lastCanvasEdit = origin === 'canvas' ? code : undefined;
-          if (origin === 'external') return;
-          const committedChart = commitChartSource(code, edits);
-          if (committedChart !== undefined && committedChart !== target.editor.code) {
-            target.editor.setCode(committedChart, 'external');
+      target.droppedWhenHidden = false;
+      target.stopSaving?.();
+      target.stopSaving = target.editor.on('change', ({ code, edits, origin }) => {
+        lastCanvasEdit = origin === 'canvas' ? code : undefined;
+        if (origin === 'external') return;
+        if (chartWhenHidden !== undefined) {
+          if (currentChart() !== chartWhenHidden) {
+            target.droppedWhenHidden = true;
+            return;
           }
-        }),
+          chartWhenHidden = code;
+        }
+        const committedChart = commitChartSource(code, edits);
+        if (committedChart !== undefined && committedChart !== target.editor.code) {
+          target.editor.setCode(committedChart, 'external');
+        }
+      });
+      offs.push(
         target.view.on('render', ({ ok, error }) => {
           if (disposed) return;
           coldLayout.current?.finish(container ?? undefined);
@@ -509,9 +531,12 @@ export function MermaidView({
       panzoomRef.current = null;
       if (!canvas) return;
       if (!canvasPark || !hasRendered || !keepWhenHidden) {
+        canvas.stopSaving?.();
         destroyMermaidCanvas(canvas);
         return;
       }
+      chartWhenHidden = canvas.editor.code;
+      void canvas.view.whenWritesSettle().finally(canvas.stopSaving);
       canvasPark.park(container, canvas);
     };
   }, [hasChart, loadAttempt, canvasPark, fullScreen, inline, standalone]);

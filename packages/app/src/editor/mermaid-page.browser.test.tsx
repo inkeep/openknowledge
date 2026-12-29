@@ -131,6 +131,89 @@ async function waitForCamera(editor: Editor) {
     .toBeTruthy();
 }
 
+function pageChart(editor: Editor): string {
+  let chart = '';
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === 'jsxComponent') chart = String(node.attrs.props.chart);
+  });
+  return chart;
+}
+
+async function leaveWhileChecking(gesture: () => Promise<void>) {
+  const chart = 'flowchart LR\n  A[Harbor] --> B[Road]';
+  const tab = pageTab('survey.md');
+  const { editor } = await renderDiagramPage(fence(chart), undefined, tab.PageTab);
+  await waitForCamera(editor);
+  await page.getByText('Road', { exact: true }).click();
+  const drawing = Promise.withResolvers<void>();
+  onTestFinished(() => drawing.resolve());
+  observeRenders(() => drawing.promise);
+  await gesture();
+  tab.leave();
+  expect(pageChart(editor)).toBe(chart);
+  return { chart, editor, tab, finishCheck: drawing.resolve };
+}
+
+test.each([
+  [
+    'an added shape and its name',
+    async () => {
+      await page.getByTitle('Add connected shape').click();
+      await userEvent.keyboard('Pier{Enter}');
+    },
+    '\n  B --> C[Pier]',
+    'Pier',
+    1,
+  ],
+  ['a duplicate', () => page.getByTitle(/^Duplicate/).click(), '\n  C[Road]', 'Road', 2],
+])(
+  '%s still being checked is saved when its tab is left, and is there on return',
+  async (_, gesture, added, shown, times) => {
+    const { chart, editor, tab, finishCheck } = await leaveWhileChecking(gesture);
+    const writes = vi.fn();
+    editor.on('update', writes);
+    finishCheck();
+    await expect.poll(() => pageChart(editor), EDIT_WAIT).toBe(chart + added);
+    const saved = writes.mock.calls.length;
+
+    tab.comeBack();
+    await expect.element(page.getByRole('button', { name: 'Pan & zoom' })).toBeVisible();
+    await expect
+      .poll(() => page.getByText(shown, { exact: true }).elements(), EDIT_WAIT)
+      .toHaveLength(times);
+    expect(pageChart(editor)).toBe(chart + added);
+    expect(writes).toHaveBeenCalledTimes(saved);
+  },
+);
+
+test('a diagram whose tab comes back before a check ends still saves the next change', async () => {
+  const { chart, editor, tab, finishCheck } = await leaveWhileChecking(() =>
+    page.getByTitle(/^Duplicate/).click(),
+  );
+  tab.comeBack();
+  finishCheck();
+  await expect.poll(() => pageChart(editor), EDIT_WAIT).toBe(`${chart}\n  C[Road]`);
+  if (!canvas) throw new Error('Missing diagram');
+  await canvas.whenWritesSettle();
+  canvas.editor.deleteEntities(['node:C']);
+  await expect.poll(() => pageChart(editor), EDIT_WAIT).toBe(chart);
+});
+
+test('a change checked after its tab was left does not replace what someone else wrote meanwhile', async () => {
+  const { chart, editor, finishCheck } = await leaveWhileChecking(() =>
+    page.getByTitle(/^Duplicate/).click(),
+  );
+  const theirs = chart.replace('Harbor', 'Quay');
+  const block = editor.state.doc.firstChild;
+  if (!block || !canvas) throw new Error('Missing diagram');
+  editor.view.dispatch(
+    editor.state.tr.setNodeMarkup(0, undefined, { ...block.attrs, props: { chart: theirs } }),
+  );
+  finishCheck();
+  expect(await canvas.whenWritesSettle()).toBe(true);
+  expect(pageChart(editor)).toBe(theirs);
+});
+
 test('dragging an editable diagram background follows the pointer without dragging its block', async () => {
   const { editor } = await renderDiagramPage(fence('flowchart LR\n A[North] --> B[South]'));
   await waitForCamera(editor);
