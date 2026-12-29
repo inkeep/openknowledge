@@ -11,7 +11,7 @@ export function todayUtc(now = new Date()) {
   return now.toISOString().slice(0, 10);
 }
 
-export function isRealDate(value) {
+function isRealDate(value) {
   if (typeof value !== 'string' || !ISO_DATE.test(value)) return false;
   const time = Date.parse(`${value}T00:00:00Z`);
   return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
@@ -24,7 +24,7 @@ function asOfDay(asOf) {
   return asOf;
 }
 
-export function addDays(day, days) {
+function addDays(day, days) {
   return new Date(Date.parse(`${asOfDay(day)}T00:00:00Z`) + days * DAY_MS)
     .toISOString()
     .slice(0, 10);
