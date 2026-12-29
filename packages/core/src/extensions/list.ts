@@ -395,7 +395,8 @@ export const ListNode = Node.create({
           ordered: false,
           bulletMarker: match[1],
         }),
-        joinPredicate: (_match, node) => node.attrs.ordered === false,
+        joinPredicate: ([, sign], node) =>
+          node.attrs.ordered === false && (sign === '+') === (node.attrs.bulletMarker === '+'),
       }),
       new InputRule({
         find: ORDERED_INPUT_RE,
@@ -457,6 +458,13 @@ function firstLineOf(block: Element): string {
 export interface ListItemOptions {
   emptyTaskLabel?: () => string;
   dispatchToggle: (view: EditorView, tr: Transaction) => void;
+}
+
+function repeatedSigns(list: PmNode, index: number): readonly string[] {
+  const { ordered, start, bulletMarker } = list.attrs;
+  if (ordered) return [`${Number(start) + index}.`, `${Number(start) + index})`];
+  if (list.child(index).attrs.checked !== null) return [];
+  return bulletMarker === '+' ? ['+'] : ['-', '*'];
 }
 
 const typedMarker = new PluginKey('typedMarker');
@@ -612,8 +620,7 @@ export const ListItemNode = Node.create<ListItemOptions>({
           const pos = view.state.doc.resolve(from);
           if (pos.node(-1)?.type !== this.type || pos.node(-1).childCount !== 1) return false;
           if (pos.end() !== from || pos.parent.childCount !== 1) return false;
-          const number = Number(pos.node(-2).attrs.start) + pos.index(-2);
-          const signs = pos.node(-2).attrs.ordered ? [`${number}.`, `${number})`] : ['-', '+', '*'];
+          const signs = repeatedSigns(pos.node(-2), pos.index(-2));
           if (pos.nodeBefore?.marks.length || !signs.includes(pos.parent.textContent)) return false;
           const earlier = typedSigns.getState(view.state);
           const typed = insert();

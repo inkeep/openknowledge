@@ -48,8 +48,44 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
   {
     name: 'matching bullets and numbers repeat only as list markers',
     page: '',
-    keys: '4. north{Enter}5. east{Enter}7. west{Enter}{Enter}- sun{Enter}* sky{Enter}+ sea{Enter}- sand',
-    becomes: '4. north\n5. east\n6. 7\\. west\n\n- sun\n- sky\n- sea\n- sand\n',
+    keys: '4. north{Enter}5. east{Enter}7. west{Enter}{Enter}- sun{Enter}* sky{Enter}- sand',
+    becomes: '4. north\n5. east\n6. 7\\. west\n\n- sun\n- sky\n- sand\n',
+  },
+  {
+    name: 'a minus sign stays in a list that began with a plus',
+    page: '',
+    keys: '+ cheap{Enter}- far away{Enter}+ sunny',
+    becomes: '+ cheap\n+ \\- far away\n+ sunny\n',
+  },
+  {
+    name: 'a plus sign stays in a list that began with a dash',
+    page: '',
+    keys: '- far away{Enter}+ cheap{Enter}- loud',
+    becomes: '- far away\n- \\+ cheap\n- loud\n',
+  },
+  {
+    name: 'a minus sign typed after leaving a list of pluses begins a list of its own',
+    page: '',
+    keys: '+ 40{Enter}{Enter}- 15{Enter}- 3',
+    becomes: '+ 40\n\n- 15\n- 3\n',
+  },
+  {
+    name: 'a plus sign typed after leaving a list of dashes begins a list of its own',
+    page: '',
+    keys: '- first{Enter}{Enter}+ second{Enter}+ third',
+    becomes: '- first\n\n+ second\n+ third\n',
+  },
+  {
+    name: 'a minus sign stays in a task among plain points',
+    page: '',
+    keys: '- one{Enter}[[] two{Enter}- $10 wool',
+    becomes: '- one\n- [ ] two\n- [ ] \\- $10 wool\n',
+  },
+  {
+    name: 'plus and minus signs stay in tasks, and a whole typed box counts once',
+    page: '',
+    keys: '[[ ] Cash box{Enter}+ $15 ticket{Enter}- $10 wool{Enter}- [[ ] Receipt',
+    becomes: '- [ ] Cash box\n- [ ] \\+ $15 ticket\n- [ ] \\- $10 wool\n- [ ] Receipt\n',
   },
   {
     name: 'spaced stars and dashes separate paragraphs and keep their spelling',
@@ -85,7 +121,7 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     name: 'signs typed into a task leave the task',
     page: '',
     keys: '- [[ ] - -{Enter}x',
-    becomes: '- [ ] \\-\n- [ ] x\n',
+    becomes: '- [ ] \\- -\n- [ ] x\n',
   },
   {
     name: 'Enter behind an old point cut down to the rest of a divider adds a point',
