@@ -58,7 +58,7 @@ export interface CloudAuthLogger {
   debug(fields: Record<string, unknown>, message: string): void;
 }
 
-const RENEW_LEAD_MS = 60_000;
+export const RENEW_LEAD_MS = 60_000;
 const MIN_RENEW_DELAY_MS = 5_000;
 const RETRY_DELAY_MS = 60_000;
 

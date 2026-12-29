@@ -11,6 +11,7 @@ import {
   CloudKeyringReadError,
   CloudKeyringUnavailableError,
   createNativeAccountAuth,
+  nativeMcpResource,
   type StoredCloudCredential,
 } from '@inkeep/openknowledge-core/cloud-auth';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
@@ -23,6 +24,7 @@ import {
 import { cloudApiToolDefinitions } from '@inkeep/openknowledge-server/brain-cloud-api-tools';
 import {
   type dispatchFederatedTool,
+  type ForwardedToolCall,
   resolveFederated,
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import { mcpClientOutdated } from '@inkeep/openknowledge-server/brain-mcp-transport-error';
@@ -89,6 +91,7 @@ import {
   resolveBrainOpenTarget,
   resolveCloudBrain,
 } from './routing.ts';
+import { savedCliSignIn, TOKEN_REFUSALS } from './saved-cli-sign-in.test-helper.ts';
 import { writeSyncedFolderRegistry } from './synced-folder-registry.test-helper.ts';
 
 const cleanups: (() => Promise<unknown>)[] = [];
@@ -1700,6 +1703,120 @@ test('a signed-in CLI gets its renewed access token through the real token path'
   const token = await cliAuth.token(f.resource);
   expect(token?.token).toBe('synthetic-access');
   expect(token?.expiresAt).toBeGreaterThan(before + 500_000);
+});
+
+async function signedInTerminal() {
+  const { createCliCloudAuth } = await import('../commands/cli-auth.ts');
+  const f = await fixture();
+  writeFederatedMcpPointer(f.home, null);
+  const issuer = new URL(f.resource).origin;
+  const resource = nativeMcpResource(issuer);
+  await f.signInCli({ resource, issuer });
+  f.projects([{ id: 'brn_notes', qualifiedName: 'acme/notes' }]);
+  const signIn = savedCliSignIn({
+    create: createCliCloudAuth,
+    home: f.home,
+    issuer,
+    resource,
+    token: TOKEN,
+  });
+  return {
+    ...signIn,
+    command: async (request: ForwardedToolCall = call({ brain: 'acme/notes' })) =>
+      content(
+        await createBrainDispatcher({
+          ...f.options,
+          cliAuth: signIn.open(),
+          fetch: signIn.refusing(fetch),
+        })(request),
+      ),
+  };
+}
+
+test('commands without the background process use the CLI sign-in saved before, without asking Cloud for another', async () => {
+  const terminal = await signedInTerminal();
+  for (let run = 0; run < 2; run++) expect((await terminal.command()).stdout).toBe('/');
+  expect(terminal.sent()).toEqual([terminal.first, terminal.first]);
+  expect(terminal.requests()).toBe(0);
+});
+
+test.for(
+  TOKEN_REFUSALS.flatMap((refused) => [
+    {
+      ...refused,
+      what: 'command',
+      request: call({ brain: 'acme/notes' }),
+      proof: { data: { appliedNothing: true } },
+    },
+    {
+      ...refused,
+      what: 'brain list',
+      request: { ...call(), tool: 'brains', arguments: {} },
+      proof: {},
+    },
+  ]),
+)(
+  'a $what refused with $how under the saved CLI sign-in is not sent again without the background process, renews it and asks to be repeated',
+  async ({ refusal, request, proof }) => {
+    const terminal = await signedInTerminal();
+    terminal.refuse(terminal.first, refusal);
+    expect((await terminal.command(request)).error).toMatchObject({
+      code: 'cloud-sign-in-refused',
+      message: expect.stringContaining('supply piped input again'),
+      retryable: true,
+      ...proof,
+    });
+    expect(terminal.sent()).toEqual([terminal.first]);
+    expect(terminal.renewals()).toBe(1);
+
+    expect((await terminal.command(request)).error).toBeUndefined();
+    expect(terminal.sent()).toEqual([terminal.renewed]);
+    expect(terminal.renewals()).toBe(1);
+  },
+);
+
+test.for(TOKEN_REFUSALS)(
+  'when Cloud ended the CLI sign-in and refuses it with $how, a command without the background process answers as with an expired one',
+  async ({ refusal }) => {
+    const terminal = await signedInTerminal();
+    terminal.refuse(terminal.first, refusal);
+    terminal.end();
+    const refused = [await terminal.command(), await terminal.command()];
+
+    const expired = await signedInTerminal();
+    expired.expire();
+    expired.end();
+    expect(refused).toEqual([await expired.command(), await expired.command()]);
+    expect(refused[1]?.error).toMatchObject({ code: 'cloud-sign-in-required' });
+  },
+);
+
+test.for([
+  { what: 'command', request: call({ brain: 'acme/notes' }) },
+  { what: 'brain list', request: { ...call(), tool: 'brains', arguments: {} } },
+])(
+  'a $what whose renewed CLI sign-in Cloud refuses too gives the sign-in advice without the background process',
+  async ({ request }) => {
+    const terminal = await signedInTerminal();
+    const refusal = () => new Response(null, { status: 401 });
+    terminal.refuse(terminal.first, refusal);
+    terminal.refuse(terminal.renewed, refusal);
+    await terminal.command(request);
+
+    const { error } = await terminal.command(request);
+
+    expect(terminal.sent()).toEqual([terminal.first, terminal.renewed]);
+    expect(error).toMatchObject({ code: 'cloud-sign-in-refused' });
+    expect(error?.message).toMatch(/If it is refused again.* login`/);
+  },
+);
+
+test('a command that may have run under the saved CLI sign-in keeps its own answer', async () => {
+  const terminal = await signedInTerminal();
+  terminal.refuse(terminal.first, () => new Response('', { status: 503 }));
+  expect((await terminal.command()).error).toMatchObject({ code: 'brain-unavailable' });
+  expect(terminal.sent()).toEqual([terminal.first]);
+  expect(terminal.renewals()).toBe(0);
 });
 
 test.each(['timeout', 'unavailable', 'invalid-response'] as const)(

@@ -29,7 +29,6 @@ import {
 } from '@inkeep/openknowledge-core/cloud-token-client';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core/constants/product';
 import { createPublicApiClient, type ErrorName } from '@inkeep/openknowledge-core/public-api';
-import type { AppCloudToken } from '@inkeep/openknowledge-core/server';
 import type { BrainHrefBase } from '@inkeep/openknowledge-core/utils/asset-href';
 import { isCloudMcpWithheldCall } from '@inkeep/openknowledge-server/brain-cloud-api-tools';
 import {
@@ -53,6 +52,7 @@ import {
   wasNotSent,
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import type { GatewayStart } from '../background-host/host/gateway-client.ts';
+import type { CliCloudToken, TokenReuse } from '../commands/cli-auth.ts';
 import { isCredentialStoreFailure, printableCause } from '../commands/command-error.ts';
 import {
   cliCloudStateDirectory,
@@ -93,7 +93,7 @@ import {
 import { catalogAccount, tokenSubject } from './token-subject.ts';
 
 type CliCloudAuth = {
-  token(resource: string): Promise<AppCloudToken | undefined>;
+  token(resource: string, reuse?: TokenReuse): Promise<CliCloudToken | undefined>;
 };
 
 export type DocumentLookup =
@@ -246,11 +246,12 @@ export function appTokenRefusal(
 export async function standaloneCliSignIn(
   home: string,
   cliAuth: () => Promise<CliCloudAuth>,
-  options: { readonly audience?: string; readonly onUnreadable?: (error: unknown) => void } = {},
-): Promise<
-  | { readonly pointer: FederatedMcpPointer; readonly token: string; readonly expiresAt: number }
-  | undefined
-> {
+  options: {
+    readonly audience?: string;
+    readonly onUnreadable?: (error: unknown) => void;
+    readonly reuse?: TokenReuse;
+  } = {},
+): Promise<(CliCloudToken & { readonly pointer: FederatedMcpPointer }) | undefined> {
   let pointer: FederatedMcpPointer | undefined;
   try {
     pointer = readCliCloudPointer(home);
@@ -259,10 +260,36 @@ export async function standaloneCliSignIn(
     return undefined;
   }
   if (!pointer) return undefined;
-  const token = await (await cliAuth()).token(options.audience ?? pointer.resource);
-  return token && token.expiresAt > Date.now() + TOKEN_SKEW_MS
-    ? { pointer, token: token.token, expiresAt: token.expiresAt }
-    : undefined;
+  const token = await (await cliAuth()).token(options.audience ?? pointer.resource, options.reuse);
+  return token && token.expiresAt > Date.now() + TOKEN_SKEW_MS ? { pointer, ...token } : undefined;
+}
+
+const SIGN_IN_REFUSED = new Set<unknown>(['cloud-sign-in-refused', 'connection-unauthorized']);
+
+export function savedCliToken() {
+  type Sent = { readonly token: string; readonly reused?: true | undefined };
+  let refused: string | undefined;
+  const refuse = (sent: Sent): boolean => {
+    if (!sent.reused) return false;
+    refused = sent.token;
+    return true;
+  };
+  return {
+    reuse: (): TokenReuse => ({ exceptRefused: refused }),
+    refuse,
+    refusedBy(sent: Sent, answer: CallToolResult): boolean {
+      const { error } = (answer.structuredContent ?? {}) as { error?: { code?: unknown } };
+      return SIGN_IN_REFUSED.has(error?.code) && refuse(sent);
+    },
+  };
+}
+
+export function savedSignInRefused(next: string): ToolError {
+  return {
+    code: 'cloud-sign-in-refused',
+    message: `OpenKnowledge Cloud no longer accepts the saved sign-in, so nothing ran. ${next}`,
+    retryable: true,
+  };
 }
 
 export function createAppCloudBrains(options: {
@@ -332,7 +359,8 @@ export function createAppCloudBrains(options: {
       retryable: true,
     });
   };
-  const credential = async (audience?: string) => {
+  const savedToken = savedCliToken();
+  const credential = async (audience?: string, reuse?: TokenReuse) => {
     const appPointer = readFederatedMcpPointer(options.home);
     const chat = appPointer ? undefined : currentChatAccount(agentEnv);
     if (chat !== undefined)
@@ -372,7 +400,10 @@ export function createAppCloudBrains(options: {
     }
     let standalone: Awaited<ReturnType<typeof standaloneCliSignIn>>;
     try {
-      standalone = await standaloneCliSignIn(options.home, standaloneAuth, { audience: resource });
+      standalone = await standaloneCliSignIn(options.home, standaloneAuth, {
+        audience: resource,
+        reuse,
+      });
     } catch (error) {
       throw cliSignInUnavailable(options.home, error);
     }
@@ -386,8 +417,21 @@ export function createAppCloudBrains(options: {
       resource,
       token: standalone.token,
       expiresAt: standalone.expiresAt,
+      reused: standalone.reused,
       source: 'cli' as const,
     };
+  };
+  const renewIfRefused = async (
+    tool: string,
+    signedIn: Awaited<ReturnType<typeof credential>>,
+    answer: CallToolResult,
+  ): Promise<CallToolResult> => {
+    if (!savedToken.refusedBy(signedIn, answer)) return answer;
+    await credential(undefined, savedToken.reuse());
+    const error = savedSignInRefused(
+      `It is renewed now: run the command again, and supply piped input again. If it is refused again, the person has to sign in again. ${cliLoginAdvice()}`,
+    );
+    return nothingRan(tool, toolResult({ error }));
   };
   const brainHref = async (
     brain: FederatedBrain,
@@ -609,7 +653,7 @@ export function createAppCloudBrains(options: {
       if (cached && !listOptions.fresh) return cached.projects;
       let signedIn: Awaited<ReturnType<typeof credential>>;
       try {
-        signedIn = await credential();
+        signedIn = await credential(undefined, savedToken.reuse());
       } catch (error) {
         const saved =
           error instanceof FederatedBrainError && error.detail.code === 'cloud-token-no-app'
@@ -624,24 +668,22 @@ export function createAppCloudBrains(options: {
         throw error;
       }
       try {
+        const answer = await requestCloudBrainList(
+          send,
+          signedIn,
+          agentConnectionType(agentEnv, 'cli'),
+          () => AbortSignal.timeout(10_000),
+          {
+            boundedErrors: true,
+            ...(signedIn.source === 'cli'
+              ? { refusedMessage: `Cloud refused this CLI sign-in. ${cliLoginAdvice()}` }
+              : {}),
+            updateAdvice: brainCliUpdateAdvice(),
+            identity: resolveAgentIdentity(agentEnv, 'cli'),
+          },
+        );
         cached = {
-          ...parseCloudBrains(
-            await requestCloudBrainList(
-              send,
-              signedIn,
-              agentConnectionType(agentEnv, 'cli'),
-              () => AbortSignal.timeout(10_000),
-              {
-                boundedErrors: true,
-                ...(signedIn.source === 'cli'
-                  ? { refusedMessage: `Cloud refused this CLI sign-in. ${cliLoginAdvice()}` }
-                  : {}),
-                updateAdvice: brainCliUpdateAdvice(),
-                identity: resolveAgentIdentity(agentEnv, 'cli'),
-              },
-            ),
-            { strict: true },
-          ),
+          ...parseCloudBrains(await renewIfRefused('brains', signedIn, answer), { strict: true }),
           resource: signedIn.resource,
         };
         const listed = cached.projects;
@@ -695,8 +737,8 @@ export function createAppCloudBrains(options: {
       try {
         if (isCloudMcpWithheldCall(call.tool, call.arguments))
           return await callCloudApi(brain, call);
-        const signedIn = await credential();
-        const result = await forwardToolCall(
+        const signedIn = await credential(undefined, savedToken.reuse());
+        const answer = await forwardToolCall(
           send,
           cloudMcpUrl(signedIn.resource),
           {
@@ -715,6 +757,7 @@ export function createAppCloudBrains(options: {
           () => signInRefused(signedIn.source),
           { boundedErrors: true, updateAdvice: brainCliUpdateAdvice() },
         );
+        const result = await renewIfRefused(call.tool, signedIn, answer);
         return call.tool === 'exec' && brain
           ? await saveFilesRead(brain, result, call.signal)
           : result;

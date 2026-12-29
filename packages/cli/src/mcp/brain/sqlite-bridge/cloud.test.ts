@@ -5,10 +5,17 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
-import { accountTokenOrThrow, CloudAuthError } from '@inkeep/openknowledge-core/cloud-auth';
+import {
+  accountTokenOrThrow,
+  CloudAuthError,
+  nativeMcpResource,
+} from '@inkeep/openknowledge-core/cloud-auth';
 import { asChat } from '@inkeep/openknowledge-core/cloud-token-client';
 import { serveCloudTokens, writeFederatedMcpPointer } from '@inkeep/openknowledge-core/server';
-import { dispatchFederatedTool } from '@inkeep/openknowledge-server/brain-forwarding';
+import {
+  dispatchFederatedTool,
+  resolveFederated,
+} from '@inkeep/openknowledge-server/brain-forwarding';
 import {
   type FederatedBrain,
   type FederatedServeOptions,
@@ -24,9 +31,11 @@ import {
   startFolderBrainHost,
 } from '../../../background-host/testing/local-folder-brain.test-helper.ts';
 import { ossInstall } from '../../../brain/oss-install.test-helper.ts';
+import { savedCliSignIn, TOKEN_REFUSALS } from '../../../brain/saved-cli-sign-in.test-helper.ts';
 import { writeSyncedFolderRegistry } from '../../../brain/synced-folder-registry.test-helper.ts';
 import { catalogAccount } from '../../../brain/token-subject.ts';
 import {
+  cliCloudKeyringService,
   cliCloudPointerPath,
   cliCloudStateDirectory,
   readCliCloudPointer,
@@ -2611,11 +2620,11 @@ test('a sign-out drops the Cloud brains listed for that account, so neither the 
 
 const OTHER_RESOURCE = 'https://other.example.com/mcp';
 
-const cliLogin = async (home: string, resource: string) => {
+const cliLogin = async (home: string, resource: string, keyringService = 'cli') => {
   await mkdir(cliCloudStateDirectory(home), { recursive: true });
   await writeFile(
     cliCloudPointerPath(home),
-    JSON.stringify({ resource, issuer: new URL('/auth', resource).href, keyringService: 'cli' }),
+    JSON.stringify({ resource, issuer: new URL('/auth', resource).href, keyringService }),
   );
 };
 
@@ -2695,6 +2704,212 @@ test('with only the CLI signed in, Cloud brains built without a CLI sign-in opti
   expect(door.served.map((entry) => entry.project.id)).toEqual(['cloud-wine']);
   expect(new Set(door.authorizations)).toEqual(new Set([`Bearer ${cliStore.token}`]));
   expect(openSignIn).not.toHaveBeenCalled();
+});
+
+async function signedInTerminal(options: { readonly expiresInMs?: number } = {}) {
+  const { createCliCloudAuth, withCliAuthLock } = await vi.importActual<
+    typeof import('../../../commands/cli-auth.ts')
+  >('../../../commands/cli-auth.ts');
+  const door = await frontDoor(undefined, [{ id: 'cloud-wine', scope: 'acme', name: 'wine' }]);
+  const home = await pointedHome('ok-cloud-cli-saved-', false);
+  const { origin } = new URL(RESOURCE);
+  const resource = nativeMcpResource(origin);
+  await cliLogin(home, resource, cliCloudKeyringService(home));
+  const issuer = `${origin}/auth`;
+  const signIn = savedCliSignIn({
+    create: createCliCloudAuth,
+    home,
+    issuer,
+    resource,
+    token: cloudTestToken('cli-user'),
+    ...options,
+  });
+  return {
+    ...signIn,
+    home,
+    openCloud: () =>
+      createCloudBrains({
+        home,
+        listReuseMs: 0,
+        openSignIn: async () => false,
+        cliAuth: async () => signIn.open(),
+        fetch: signIn.refusing(door.fetchStub),
+      }),
+    whileAnotherCommandHoldsTheSignIn: <T>(work: () => Promise<T>) => withCliAuthLock(home, work),
+    signInAs: (user: string) => {
+      const token = cloudTestToken(user);
+      assert(signIn.saved.record?.accessToken);
+      signIn.saved.record = {
+        ...signIn.saved.record,
+        accessToken: { token, expiresAt: Date.now() + 600_000 },
+        accountId: user,
+      };
+      return `Bearer ${token}`;
+    },
+  };
+}
+
+test('calls made in a row and at once use the CLI sign-in saved before, without asking Cloud for another or waiting for a command that holds it', async () => {
+  const terminal = await signedInTerminal();
+  await terminal.whileAnotherCommandHoldsTheSignIn(async () => {
+    const cloud = terminal.openCloud();
+    const [brain] = await cloud.list();
+    assert(brain);
+    await cloud.call(brain, exec());
+    await Promise.all([1, 2, 3].map(() => cloud.call(brain, exec())));
+  });
+  expect(terminal.sent()).toEqual(Array.from({ length: 5 }, () => terminal.first));
+  expect(terminal.requests()).toBe(0);
+});
+
+test('a CLI sign-in about to expire is renewed once for all that need it at the same time', async () => {
+  const terminal = await signedInTerminal({ expiresInMs: 30_000 });
+  const lists = await Promise.all([1, 2, 3].map(() => terminal.openCloud().list()));
+  expect(lists.map((brains) => brains.length)).toEqual([1, 1, 1]);
+  expect(terminal.sent()).toEqual([terminal.renewed, terminal.renewed, terminal.renewed]);
+  expect(terminal.renewals()).toBe(1);
+});
+
+const TRY_AGAIN = {
+  structuredContent: {
+    error: { code: 'cloud-sign-in-refused', retryable: true, data: { appliedNothing: true } },
+  },
+};
+
+test.for([
+  { how: 'its short name', selector: 'wine' },
+  { how: 'its ID', selector: 'cloud-wine' },
+])(
+  'calls that name a brain by $how use the saved CLI sign-in for the lookup too, and a refused lookup asks to be repeated',
+  async ({ selector }) => {
+    const terminal = await signedInTerminal();
+    const brains = createSqliteBrains({
+      startupCwd: terminal.home,
+      brainsRoot: join(terminal.home, 'brains'),
+      cloud: terminal.openCloud(),
+    });
+    cleanups.push(() => brains.close());
+    const calls = () =>
+      Promise.all(
+        [1, 2, 3].map(async () => {
+          const resolved = await resolveFederated(brains, selector);
+          assert(resolved.ok);
+          return brains.call(resolved.project, exec());
+        }),
+      );
+
+    await calls();
+    expect(new Set(terminal.sent())).toEqual(new Set([terminal.first]));
+    expect(terminal.requests()).toBe(0);
+
+    terminal.refuse(terminal.first, () => new Response(null, { status: 401 }));
+    expect(await resolveFederated(brains, selector)).toMatchObject({
+      ok: false,
+      error: { code: 'cloud-sign-in-refused', retryable: true },
+    });
+    expect(terminal.sent()).toEqual([terminal.first]);
+    await calls();
+    expect(new Set(terminal.sent())).toEqual(new Set([terminal.renewed]));
+    expect(terminal.renewals()).toBe(1);
+  },
+);
+
+test('deleting a brain renews the CLI sign-in first, because folder sync is off by then', async () => {
+  const terminal = await signedInTerminal();
+  const cloud = terminal.openCloud();
+  const [brain] = await cloud.list();
+  assert(brain);
+  terminal.sent();
+  await cloud.call(brain, {
+    ...exec(),
+    tool: 'brains',
+    arguments: { op: { kind: 'delete', expectedWorkspaceId: 'our-workspace' } },
+  });
+  expect(terminal.sent()).toEqual([terminal.renewed]);
+  expect(terminal.renewals()).toBe(1);
+});
+
+test.for(TOKEN_REFUSALS)(
+  'a call refused with $how under the saved CLI sign-in is not sent again and asks to be repeated, and the next one renews it',
+  async ({ refusal }) => {
+    const terminal = await signedInTerminal();
+    const cloud = terminal.openCloud();
+    const [brain] = await cloud.list();
+    assert(brain);
+    terminal.sent();
+    terminal.refuse(terminal.first, refusal);
+
+    expect(await cloud.call(brain, exec())).toMatchObject(TRY_AGAIN);
+    expect(terminal.sent()).toEqual([terminal.first]);
+    expect(terminal.renewals()).toBe(0);
+
+    expect(await cloud.call(brain, exec())).toMatchObject({
+      structuredContent: { error: { message: expect.stringContaining('served cloud-wine') } },
+    });
+    expect(terminal.sent()).toEqual([terminal.renewed]);
+    expect(terminal.renewals()).toBe(1);
+  },
+);
+
+test.for(TOKEN_REFUSALS)(
+  'a list refused with $how under the saved CLI sign-in says so, and the next one renews it',
+  async ({ refusal }) => {
+    const terminal = await signedInTerminal();
+    const cloud = terminal.openCloud();
+    terminal.refuse(terminal.first, refusal);
+    expect(await cloud.list()).toEqual([]);
+    expect(cloud.notice()).toContain('no longer accepts the saved sign-in');
+    expect(await cloud.list()).toHaveLength(1);
+    expect(terminal.sent()).toEqual([terminal.first, terminal.renewed]);
+  },
+);
+
+test.for(TOKEN_REFUSALS)(
+  'after Cloud ended the CLI sign-in and refused it with $how, the next calls answer as with an expired one',
+  async ({ refusal }) => {
+    const terminal = await signedInTerminal();
+    const cloud = terminal.openCloud();
+    const [brain] = await cloud.list();
+    assert(brain);
+    terminal.refuse(terminal.first, refusal);
+    terminal.end();
+    expect(await cloud.call(brain, exec())).toMatchObject(TRY_AGAIN);
+    const next = [await cloud.call(brain, exec()), await cloud.call(brain, exec())];
+
+    const expired = await signedInTerminal();
+    const later = expired.openCloud();
+    const [same] = await later.list();
+    assert(same);
+    expired.expire();
+    expired.end();
+    expect(next).toEqual([await later.call(same, exec()), await later.call(same, exec())]);
+    expect(next[1]).toMatchObject({
+      structuredContent: { error: { code: 'cloud-sign-in-required' } },
+    });
+  },
+);
+
+test('a renewed CLI sign-in that Cloud refuses too gives the sign-in advice', async () => {
+  const terminal = await signedInTerminal({ expiresInMs: 30_000 });
+  const cloud = terminal.openCloud();
+  const [{ refusal }] = TOKEN_REFUSALS;
+  const [brain] = await cloud.list();
+  assert(brain);
+  terminal.expire();
+  terminal.refuse(terminal.renewed, refusal);
+  const answer = await cloud.call(brain, exec());
+  expect(answer).toMatchObject({ structuredContent: { error: { code: 'cloud-sign-in-refused' } } });
+  expect(JSON.stringify(answer)).toContain('HTTP 401');
+});
+
+test('a call after the CLI signed in to another account uses that account', async () => {
+  const terminal = await signedInTerminal();
+  const cloud = terminal.openCloud();
+  await cloud.list();
+  terminal.sent();
+  const other = terminal.signInAs('other-user');
+  await cloud.list();
+  expect(terminal.sent()).toEqual([other]);
 });
 
 const dropsWhenCut = async () => {

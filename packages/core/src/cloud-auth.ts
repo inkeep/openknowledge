@@ -29,6 +29,7 @@ export {
   type FetchLike,
   fetchIssuerMetadata,
   type IssuerMetadata,
+  issuerServesResource,
   isTrustedIssuer,
   KNOWN_ISSUERS,
   resolveIssuer,
@@ -55,6 +56,7 @@ export {
   type NativeAccountHolder,
   type NativeRevocationOutcome,
   nativeMcpResource,
+  RENEW_LEAD_MS,
   type SignedInAccount,
 } from './cloud-auth/native-account-auth.ts';
 export { CLOUD_SIGN_IN_SCOPE } from './cloud-auth/oauth-client.ts';

@@ -56,6 +56,8 @@ import { cloudAppVersionHeaders } from '../../../brain/app-version.ts';
 import {
   appTokenRefusal,
   cliSignInUnavailable,
+  savedCliToken,
+  savedSignInRefused,
   standaloneCliSignIn,
 } from '../../../brain/cloud.ts';
 import {
@@ -89,7 +91,7 @@ import {
 } from '../../../brain/sign-in-advice.ts';
 import { catalogAccount, tokenSubject } from '../../../brain/token-subject.ts';
 import type { UploadSleep } from '../../../brain/upload-part-digests.ts';
-import { createCliCloudAuth } from '../../../commands/cli-auth.ts';
+import { createCliCloudAuth, type TokenReuse } from '../../../commands/cli-auth.ts';
 import {
   cliCloudPointerPath,
   cliCloudStateDirectory,
@@ -111,6 +113,7 @@ const runningAgentSignInUrl = () => agentSignInUrl(brainCliProduct().protocolSch
 const app = () => brainCliProduct().productName;
 const SUPERSEDED = { signIn: 'never' } as const;
 const CLOUD = CLOUD_DESKTOP.productName;
+const RENEWS_NEXT = 'Run the call again to renew it.';
 const OFFLINE_NOTICE = `Cloud brains are unavailable (cloud-offline): ${CLOUD} cannot be reached from this computer, so calls to them fail until the connection is back. Local brains still work.`;
 
 const uploadIdPoll = z.strictObject({ kind: z.literal('get'), uploadId: z.string() });
@@ -147,8 +150,11 @@ export interface CloudBrainsOptions {
   readonly listReuseMs?: number;
   readonly readToken?: (pointer: FederatedMcpPointer) => Promise<string | undefined>;
   readonly openSignIn?: () => Promise<boolean>;
-  readonly cliSignIn?: () => Promise<
-    { readonly pointer: FederatedMcpPointer; readonly token: string } | undefined
+  readonly cliSignIn?: (
+    reuse?: TokenReuse,
+  ) => Promise<
+    | { readonly pointer: FederatedMcpPointer; readonly token: string; readonly reused?: true }
+    | undefined
   >;
   readonly cliAuth?: () => Promise<ReturnType<typeof createCliCloudAuth>>;
   readonly log?: (message: string) => void;
@@ -301,14 +307,14 @@ function cliOwnSignIn(
     log?.(`cloud CLI sign-in unreadable (${errorClass(error)})`);
     throw error;
   };
-  return () =>
+  return (reuse) =>
     standaloneCliSignIn(
       home,
       () => {
         cliAuth ??= loadCliAuth();
         return cliAuth;
       },
-      { onUnreadable: unreadable },
+      { onUnreadable: unreadable, reuse },
     );
 }
 
@@ -407,7 +413,8 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
   const appKey = (pointer: FederatedMcpPointer | undefined) =>
     pointer ? credentialKey(pointer, false) : undefined;
 
-  const readCredential = async (attempt: { key?: string | undefined } = {}) => {
+  const savedToken = savedCliToken();
+  const readCredential = async (attempt: { key?: string | undefined } = {}, reuse?: TokenReuse) => {
     const pointer = readFederatedMcpPointer(home);
     const app = appKey(pointer);
     attempt.key = app;
@@ -422,7 +429,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         ? undefined
         : { pointer, token, cli: false, source: { key: credentialKey(pointer, false), app } };
     }
-    const standalone = await cliSignIn();
+    const standalone = await cliSignIn(reuse);
     if (!standalone) return undefined;
     return {
       ...standalone,
@@ -433,8 +440,8 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
 
   let account: string | undefined;
   let reportsByCaller = new WeakMap<AbortSignal, PathUploadReports>();
-  const credential = async (attempt?: { key?: string | undefined }) => {
-    const signedIn = await readCredential(attempt);
+  const credential = async (attempt?: { key?: string | undefined }, reuse?: TokenReuse) => {
+    const signedIn = await readCredential(attempt, reuse);
     const subject = tokenSubject(signedIn?.token);
     return (
       signedIn && {
@@ -811,7 +818,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       };
       let signedIn: Credential;
       try {
-        signedIn = await credential(attempt);
+        signedIn = await credential(attempt, savedToken.reuse());
       } catch (error) {
         const failure = failed(error, attempt);
         if (failure.kind === 'offline')
@@ -867,6 +874,8 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       } catch (error) {
         const failure = classifyPublicApiError(error);
         if (failure.source === 'transport' && failure.kind === 'network') return 'offline';
+        if ('status' in failure && failure.status === 401 && savedToken.refuse(signedIn))
+          return { ok: false, error: savedSignInRefused(RENEWS_NEXT) };
         return { ok: false, error: apiCallFailed(error, true).structuredContent.error };
       }
     },
@@ -919,7 +928,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       let principal: string | undefined;
       const commitListed = (outcome: ListOutcome) => commit(outcome, principal);
       try {
-        signedIn = await credential(attempt);
+        signedIn = await credential(attempt, savedToken.reuse());
       } catch (error) {
         if (inChatScope() && isChatRefusalCode(errorClass(error)))
           throw new ChatRefusal(brokerError(failed(error, attempt), 'before-sending'));
@@ -976,9 +985,9 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       principal = signedIn.subject;
       const { forwardToolCall, isCloudUnreachable, toolError } = await loadFederatedTools();
       let unreachable = false;
-      const listUnreadable = () =>
-        toolError('cloud-unavailable', 'The cloud brain list could not be read.', true);
-      const listed = await readCloudBrainPages(
+      const listUnreadable = (code: 'cloud-unavailable' | 'cloud-sign-in-refused') => () =>
+        toolError(code, 'The cloud brain list could not be read.', true);
+      const answer = await readCloudBrainPages(
         (cursor, signal) =>
           forwardToolCall(
             authenticatedFetch(signedIn),
@@ -992,8 +1001,8 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
               identity: resolveAgentIdentity(options.env ?? process.env, 'mcp'),
               signal,
             },
-            listUnreadable,
-            listUnreadable,
+            listUnreadable('cloud-unavailable'),
+            listUnreadable('cloud-sign-in-refused'),
             { updateAdvice: brainCliUpdateAdvice() },
           ),
         () => AbortSignal.timeout(LIST_TIMEOUT_MS),
@@ -1001,6 +1010,10 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         unreachable = isCloudUnreachable(error);
         return undefined;
       });
+      const listed =
+        answer && savedToken.refusedBy(signedIn, answer)
+          ? toolResult({ error: savedSignInRefused(RENEWS_NEXT) })
+          : answer;
       if (read.generation !== forgotten) return cloud.list(SUPERSEDED);
       const parsed = federatedBrainsOutputSchema.safeParse(listed?.structuredContent);
       const content = parsed.success ? parsed.data : undefined;
@@ -1143,9 +1156,14 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         );
       const read = beginRead();
       const attempt: { key?: string | undefined } = {};
+      const accountOperation = accountCloudMcpOperation(call.tool, call.arguments);
+      const refusalIsFree =
+        accountOperation !== 'brains_delete' &&
+        !isLocalPathUpload(call.tool, call.arguments) &&
+        !isCloudMcpWithheldCall(call.tool, call.arguments);
       let signedIn: Credential;
       try {
-        signedIn = await credential(attempt);
+        signedIn = await credential(attempt, refusalIsFree ? savedToken.reuse() : undefined);
       } catch (error) {
         return refused(error, attempt, 'before-sending');
       }
@@ -1180,7 +1198,6 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         return callCloudApi(brainId, call, signedIn, signInRefused, (error) =>
           wasNotSent(error) ? offline() : undefined,
         );
-      const accountOperation = accountCloudMcpOperation(call.tool, call.arguments);
       const result = await forwardToolCall(
         authenticatedFetch(signedIn),
         accountOperation !== undefined
@@ -1201,6 +1218,8 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         if (call.signal.aborted || !wasNotSent(error)) throw error;
         return offline();
       });
+      if (savedToken.refusedBy(signedIn, result))
+        return nothingRan(call.tool, toolResult({ error: savedSignInRefused(RENEWS_NEXT) }));
       if (
         accountOperation === 'brains_delete' &&
         result.isError !== true &&

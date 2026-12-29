@@ -496,8 +496,10 @@ it('withholds a saved CLI sign-in from an unrelated server for both token reques
     issuerServer(() => 200),
   );
 
-  expect(await auth.token(resource)).toBeUndefined();
-  expect(await auth.token(`${new URL(ISSUER).origin}/v1`)).toBeUndefined();
+  for (const reuse of [undefined, { exceptRefused: undefined }]) {
+    expect(await auth.token(resource, reuse)).toBeUndefined();
+    expect(await auth.token(`${new URL(ISSUER).origin}/v1`, reuse)).toBeUndefined();
+  }
 });
 
 it('revokes a saved sign-in at its original issuer even when the server is now refused', async () => {

@@ -16,8 +16,10 @@ import {
   CloudKeyringUnavailableError,
   createCloudCredentialStore,
   createNativeAccountAuth,
+  issuerServesResource,
   type NativeAccountHolder,
   type NativeRevocationOutcome,
+  RENEW_LEAD_MS,
   type SignedInAccount,
 } from '@inkeep/openknowledge-core/cloud-auth';
 import { ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
@@ -158,6 +160,12 @@ export interface CliCloudAuthDeps {
 
 export type CliCloudAuth = ReturnType<typeof createCliCloudAuth>;
 
+export interface TokenReuse {
+  readonly exceptRefused: string | undefined;
+}
+
+export type CliCloudToken = AppCloudToken & { readonly reused?: true };
+
 export function selectedCredentialStore(
   store: CloudCredentialStore,
   server: string | null | undefined,
@@ -170,6 +178,10 @@ export function selectedCredentialStore(
         ? []
         : (await store.list()).filter((entry) => URL.parse(entry.projectUrl)?.origin === server),
   };
+}
+
+function servesResource(pointer: FederatedMcpPointer, resource: string): boolean {
+  return resource === pointer.resource || resource === `${new URL(pointer.issuer).origin}/v1`;
 }
 
 export function loadCliNativeConfig() {
@@ -258,6 +270,19 @@ export function createCliCloudAuth(home = homedir(), deps: CliCloudAuthDeps = {}
     publish(recovered);
     return recovered;
   };
+  const pinnedOrigin = ISOLATED_PROFILE?.cloudOrigin ?? selected;
+  const acceptsOrigin =
+    pinnedOrigin === undefined ? acceptEveryOrigin : (origin: string) => origin === pinnedOrigin;
+  const savedToken = async (resource: string): Promise<AppCloudToken | undefined> => {
+    const pointer = peekCliCloudPointer(home, deps.env);
+    if (!pointer || !servesResource(pointer, resource)) return undefined;
+    if (!acceptsOrigin(new URL(pointer.resource).origin)) return undefined;
+    if (!issuerServesResource(pointer.issuer, pointer.resource, deps.env ?? process.env))
+      return undefined;
+    const record = await store.read(pointer.issuer, pointer.resource).catch(() => null);
+    const saved = record?.accessToken;
+    return saved && saved.expiresAt > Date.now() + RENEW_LEAD_MS ? saved : undefined;
+  };
   const run = <T>(
     operation: (
       auth: NativeAccountHolder,
@@ -293,11 +318,9 @@ export function createCliCloudAuth(home = homedir(), deps: CliCloudAuthDeps = {}
             if (typeof (error as NodeJS.ErrnoException).code !== 'string') throw error;
           }
         };
-        const pinnedOrigin = ISOLATED_PROFILE?.cloudOrigin ?? selected;
         const auth = (deps.createAuth ?? createNativeAccountAuth)({
           logger: quietLogger,
-          acceptsOrigin:
-            pinnedOrigin === undefined ? acceptEveryOrigin : (origin) => origin === pinnedOrigin,
+          acceptsOrigin,
           store: {
             ...store,
             async write(issuer, resource, record, options) {
@@ -440,12 +463,20 @@ export function createCliCloudAuth(home = homedir(), deps: CliCloudAuthDeps = {}
         signal,
       );
     },
-    async token(resource: string): Promise<AppCloudToken | undefined> {
+    async token(resource: string, reuse?: TokenReuse): Promise<CliCloudToken | undefined> {
+      const reusable = async (): Promise<CliCloudToken | undefined> => {
+        const saved = reuse && (await savedToken(resource));
+        return saved && saved.token !== reuse.exceptRefused
+          ? { ...saved, reused: true }
+          : undefined;
+      };
+      const saved = await reusable();
+      if (saved) return saved;
       return run(async (auth) => {
         const pointer = await recoverPointer();
-        if (!pointer) return undefined;
-        if (resource !== pointer.resource && resource !== `${new URL(pointer.issuer).origin}/v1`)
-          return undefined;
+        if (!pointer || !servesResource(pointer, resource)) return undefined;
+        const renewedMeanwhile = await reusable();
+        if (renewedMeanwhile) return renewedMeanwhile;
         const origin = new URL(pointer.resource).origin;
         const options = { interactive: false };
         if (!(await auth.ensure(origin, options))) return undefined;
@@ -467,10 +498,7 @@ export function createCliCloudAuth(home = homedir(), deps: CliCloudAuthDeps = {}
         const pointer = await recoverPointer();
         if (!pointer) return;
         const stored = await store.read(pointer.issuer, pointer.resource);
-        if (
-          stored?.accessToken?.token === token &&
-          (resource === pointer.resource || resource === `${new URL(pointer.issuer).origin}/v1`)
-        ) {
+        if (stored?.accessToken?.token === token && servesResource(pointer, resource)) {
           await store.write(pointer.issuer, pointer.resource, { ...stored, accessToken: null });
         }
       });

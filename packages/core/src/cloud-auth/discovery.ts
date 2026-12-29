@@ -112,6 +112,16 @@ function trustedApiResource(
   return null;
 }
 
+export function issuerServesResource(
+  issuer: string,
+  resource: string,
+  env: Record<string, string | undefined> = {},
+): boolean {
+  const configured = envIssuer(env);
+  if (configured && trimTrailingSlash(configured) !== trimTrailingSlash(issuer)) return false;
+  return trustedApiResource(resource, issuer, env) !== null;
+}
+
 function asString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
