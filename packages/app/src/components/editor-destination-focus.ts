@@ -272,7 +272,13 @@ function shownView(documentPath: string, mode: EditorModeValue): ShownView | und
 }
 
 const ownEdits = new WeakMap<Doc, { count: number }>();
-const textsLeft = new WeakMap<HTMLElement, () => boolean>();
+
+interface PlaceLeft {
+  readonly text: HTMLElement;
+  readonly isUnchanged: () => boolean;
+}
+
+const placeLeftLast = new WeakMap<Doc, PlaceLeft>();
 
 function countOwnEdits(shared: Doc): { readonly count: number } {
   const counted = ownEdits.get(shared);
@@ -291,12 +297,15 @@ export function leaveView(documentPath: string, mode: EditorModeValue, shared: D
   if (isInPage && field instanceof HTMLElement) field.blur();
   const view = shownView(documentPath, mode);
   if (!view) return;
-  textsLeft.delete(view.text);
-  if (field !== view.text) return;
+  const { text } = view;
+  if (field !== text) {
+    if (isInPage || placeLeftLast.get(shared)?.text === text) placeLeftLast.delete(shared);
+    return;
+  }
   const isInPlace = view.holdPlace();
   const edits = countOwnEdits(shared);
   const { count } = edits;
-  textsLeft.set(view.text, () => edits.count === count && isInPlace());
+  placeLeftLast.set(shared, { text, isUnchanged: () => edits.count === count && isInPlace() });
 }
 
 function isUsedElsewhere(focused: Element | null): boolean {
@@ -324,7 +333,8 @@ export function goOnInOtherView(
   const typeOn = () => {
     const shown = shownView(documentPath, mode);
     if (!shown?.canTypeOn() || isUsedElsewhere(document.activeElement)) return;
-    if (textsLeft.get(shown.text)?.() !== true) return;
+    const place = placeLeftLast.get(shared);
+    if (place?.text !== shown.text || !place.isUnchanged()) return;
     if (caretPlaceIsInSight(documentPath, mode)) shown.typeOn();
   };
   const stopWaiting = onDestinationFocusAbandoned((event) => {

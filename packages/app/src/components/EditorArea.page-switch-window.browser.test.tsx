@@ -278,6 +278,13 @@ test('after a look at the other view typing goes on where one stopped, if the pa
   await userEvent.keyboard('s');
   await expect.element(source).toMatchTextContent('# Morning runs');
   await changeView();
+  await expect.element(text).toBeVisible();
+  await heading('Morning walk homeward').click();
+  await changeView();
+  await expect.element(source).toBeVisible();
+  await userEvent.keyboard('x');
+  await expect.element(source).not.toMatchTextContent(/x/);
+  await changeView();
 
   await heading('Evening').click();
   await userEvent.keyboard('{End} swim');
@@ -360,6 +367,12 @@ test('letters stay out of a page that one has written in from its other view, or
   await userEvent.keyboard('y');
   await changeView();
   await expectNoLetters();
+  await city.click();
+  await changeView();
+  await expect.element(source).toBeVisible();
+  await userEvent.keyboard('x');
+  await expect.element(source).not.toMatchTextContent(/x/);
+  await changeView();
 
   await heading('Morning walk').click();
   await userEvent.keyboard('{End}');
