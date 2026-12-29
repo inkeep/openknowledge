@@ -2051,6 +2051,85 @@ describe('SetupWorkspaceApp', () => {
     expect(screen.queryByTestId('file-invitations-for-you-unavailable')).toBeNull();
   });
 
+  test.each(['Decline', 'Join'] as const)(
+    '%s keeps progress and focus on the selected invitation until refusal',
+    async (action) => {
+      const reply = Promise.withResolvers<unknown>();
+      const calls = signedIn({
+        workspaces: [{ id: 'w-mine' }],
+        invitationsList: servedInvitations([
+          invitationForYou('w-beta', { workspaceName: 'Beta' }),
+          invitationForYou('w-gamma', { workspaceName: 'Gamma' }),
+        ]),
+        decline: () => reply.promise,
+        accept: () => reply.promise,
+      });
+      renderSetup();
+      const list = within(await screen.findByTestId('join-workspaces'));
+      const declining = action === 'Decline';
+      const label = declining ? 'Decline the invitation to Gamma' : 'Join Gamma';
+      const progress = declining ? 'Declining the invitation to Gamma' : 'Joining Gamma';
+      const selected = await list.findByRole('button', { name: label });
+      selected.focus();
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() =>
+        expect(declining ? calls.decline : calls.accept).toHaveBeenCalledWith({
+          invitationId: 'i-w-gamma',
+        }),
+      );
+      expect(selected).toHaveFocus();
+      expect(selected).toHaveAccessibleName(progress);
+      expect(selected).toHaveTextContent(declining ? 'Declining' : 'Joining');
+      expect(list.getByRole('status')).toHaveTextContent(`${progress}…`);
+      const buttons = list.getAllByRole('button');
+      expect(buttons).toHaveLength(4);
+      expect(buttons.filter((button) => button.ariaBusy === 'true')).toEqual([selected]);
+      await userEvent.keyboard('{Enter}');
+      for (const button of buttons) {
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        button.click();
+      }
+      reply.reject(new Error('Request failed'));
+      const error = await list.findByTestId('join-workspace-error');
+      await waitFor(() => expect(error).toHaveFocus());
+      expect(list.getByRole('status')).toBeEmptyDOMElement();
+      expect(list.getByRole('button', { name: label })).toHaveAttribute('aria-disabled', 'false');
+      expect(calls.decline).toHaveBeenCalledTimes(declining ? 1 : 0);
+      expect(calls.accept).toHaveBeenCalledTimes(declining ? 0 : 1);
+      expect(navigations.urls()).toEqual([]);
+    },
+  );
+
+  test('a resent invitation stays locked but does not inherit the old decline', async () => {
+    const reply = Promise.withResolvers<unknown>();
+    let invitation = invitationForYou('w-beta', { workspaceName: 'Be\u200bta' });
+    const calls = signedIn({
+      workspaces: [{ id: 'w-mine' }],
+      invitationsList: (input) => servedInvitations([invitation])(input),
+      decline: () => reply.promise,
+    });
+    renderSetup();
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Decline the invitation to Be\\u200bta' }),
+    );
+    const list = within(screen.getByTestId('join-workspaces'));
+    expect(
+      await list.findByRole('button', { name: 'Declining the invitation to Be\\u200bta' }),
+    ).toHaveAttribute('aria-busy', 'true');
+    expect(list.getByRole('status')).toHaveTextContent('Declining the invitation to Be\\u200bta…');
+    invitation = invitationForYou('w-beta', { id: 'i-resent', workspaceName: 'Be\u200bta' });
+    await queryClient.refetchQueries();
+    const replacement = await list.findByRole('button', {
+      name: 'Decline the invitation to Be\\u200bta',
+    });
+    expect(replacement).toHaveAttribute('aria-disabled', 'true');
+    expect(replacement).not.toHaveAttribute('aria-busy');
+    expect(list.getByRole('status')).toBeEmptyDOMElement();
+    reply.reject(new Error('Request failed'));
+    await list.findByTestId('join-workspace-error');
+    expect(calls.decline).toHaveBeenCalledWith({ invitationId: 'i-w-beta' });
+  });
+
   test('declining an invitation removes its row and reads the invitations again', async () => {
     const calls = signedIn({
       invitationsList: servedInvitations([
@@ -2656,6 +2735,11 @@ describe('SetupWorkspaceApp', () => {
     await waitFor(() =>
       expect(navigations.urls()).toContain(resolvedHref('/~/workspaces/w-acme?arrival=joined')),
     );
+    expect(screen.getByRole('button', { name: 'Joining Acme' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+    expect(screen.getByTestId('join-workspace-status')).toHaveTextContent('Joining Acme…');
     expect(calls.updateMe).not.toHaveBeenCalled();
   });
 

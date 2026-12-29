@@ -1,4 +1,5 @@
 import type { PublicApiClient } from '@inkeep/openknowledge-core/public-api';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useEffect, useId, useRef } from 'react';
@@ -84,7 +85,10 @@ export function JoinWorkspaces({
   const decline = async (invitation: InvitationForYou) => {
     const { workspaceId, workspaceName: name } = invitation;
     onFailure(null);
-    onAction({ kind: 'action-started', action: { kind: 'declining', workspaceId } });
+    onAction({
+      kind: 'action-started',
+      action: { kind: 'declining', workspaceId, invitationId: invitation.id },
+    });
     const result = await declineInvitationForYou(api, accountId, invitation.id);
     onAction({ kind: 'action-settled' });
     if (result.ok) {
@@ -115,8 +119,13 @@ export function JoinWorkspaces({
   const locked = action.kind !== 'idle';
   const busyId = actionWorkspaceId(action);
   const joiningId = joiningWorkspaceId(action);
-  const joiningRow = rows.find((row) => rowWorkspaceId(row) === joiningId);
-  const joiningName = joiningRow === undefined ? undefined : rowName(joiningRow);
+  const busyRow = rows.find(
+    (row) =>
+      rowWorkspaceId(row) === busyId &&
+      (action.kind !== 'declining' ||
+        (row.kind === 'invitation' && row.invitation.id === action.invitationId)),
+  );
+  const busyName = busyRow === undefined ? undefined : escapeNameForDisplay(rowName(busyRow));
 
   return (
     <section
@@ -149,9 +158,9 @@ export function JoinWorkspaces({
       {rows.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {rows.map((row) => {
-            const name = rowName(row);
+            const name = escapeNameForDisplay(rowName(row));
             const workspaceId = rowWorkspaceId(row);
-            const busyThis = busyId === workspaceId;
+            const decliningThis = action.kind === 'declining' && row === busyRow;
             const joiningThis = joiningId === workspaceId;
             return (
               <li
@@ -176,13 +185,20 @@ export function JoinWorkspaces({
                       type="button"
                       size="sm"
                       variant="outline-mono"
+                      pending={decliningThis}
                       disabled={locked}
                       focusableWhenDisabled
                       onClick={() => void decline(row.invitation)}
-                      aria-label={t`Decline the invitation to ${name}`}
+                      aria-label={
+                        decliningThis
+                          ? t`Declining the invitation to ${name}`
+                          : t`Decline the invitation to ${name}`
+                      }
                       data-testid="decline-invitation-button"
                     >
-                      <Trans>Decline</Trans>
+                      <span key={decliningThis ? 'declining' : 'decline'}>
+                        {decliningThis ? <Trans>Declining</Trans> : <Trans>Decline</Trans>}
+                      </span>
                     </Button>
                   ) : null}
                   <Button
@@ -190,7 +206,7 @@ export function JoinWorkspaces({
                     size="sm"
                     disabled={locked}
                     focusableWhenDisabled
-                    pending={busyThis}
+                    pending={joiningThis}
                     onClick={() => onJoin(row)}
                     aria-label={joiningThis ? t`Joining ${name}` : t`Join ${name}`}
                     data-testid="join-workspace-button"
@@ -206,7 +222,11 @@ export function JoinWorkspaces({
         </ul>
       ) : null}
       <div role="status" aria-live="polite" className="sr-only" data-testid="join-workspace-status">
-        {joiningName === undefined ? null : t`Joining ${joiningName}…`}
+        {busyName === undefined
+          ? null
+          : action.kind === 'declining'
+            ? t`Declining the invitation to ${{ name: busyName }}…`
+            : t`Joining ${{ joiningName: busyName }}…`}
       </div>
       {truncated ? (
         <p className="text-muted-foreground text-xs" data-testid="join-workspaces-truncated">

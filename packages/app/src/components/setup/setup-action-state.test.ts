@@ -13,7 +13,7 @@ import {
 
 const ACTIONS: readonly SetupAction[] = [
   { kind: 'joining', workspaceId: 'w-acme' },
-  { kind: 'declining', workspaceId: 'w-acme' },
+  { kind: 'declining', workspaceId: 'w-acme', invitationId: 'i-acme' },
   { kind: 'opening-file', invitationId: 'fi-1' },
   { kind: 'creating' },
 ];

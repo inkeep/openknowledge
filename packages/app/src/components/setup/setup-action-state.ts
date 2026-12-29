@@ -1,6 +1,6 @@
 export type SetupAction =
   | { readonly kind: 'joining'; readonly workspaceId: string }
-  | { readonly kind: 'declining'; readonly workspaceId: string }
+  | { readonly kind: 'declining'; readonly workspaceId: string; readonly invitationId: string }
   | { readonly kind: 'opening-file'; readonly invitationId: string }
   | { readonly kind: 'creating' };
 
