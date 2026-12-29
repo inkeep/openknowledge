@@ -2229,7 +2229,7 @@ export class LocalFileSync {
         gitFence?.assertUnchanged();
         const skip = (path: string) => !selected.has(path);
         const recovered = await projector.recoverOwnedPublications({ skip });
-        const projected = await projector.drain({ skip });
+        const projected = await projector.drain({ skip, scope: 'pages' });
         if (projected.waitingForWriter !== undefined) this.nudge();
         const replaced = heldFolderPaths(recovered, projected);
         const unwritten = [
@@ -3051,7 +3051,7 @@ export class LocalFileSync {
         (await projector.recoverOwnedPublications({
           skip: (path) => skip(path) && path !== publishing,
         }));
-      const drained = pass?.projection ?? (await projector.drain({ skip }));
+      const drained = pass?.projection ?? (await projector.drain({ skip, scope: 'pages' }));
       if (recovered.fenced || drained.fenced || recovered.stopped || drained.stopped)
         return fenced();
       const outsideFile = drained.outsideFileHolds?.find((hold) => hold.relPath === relPath);

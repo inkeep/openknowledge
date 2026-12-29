@@ -33,6 +33,7 @@ import {
 } from '../../server/src/parcel-watcher-double.test-helper.ts';
 import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
 import { installWatcherClock } from '../../server/src/watcher-clock.ts';
+import { LocalAssetLane } from './asset-lane.ts';
 import type { LocalFileSyncPass } from './file-sync.ts';
 import { LocalGitFence } from './git-fence.ts';
 import { LocalProjector } from './projector.ts';
@@ -601,6 +602,26 @@ test.for<{ change: string; make: (f: Folder, note: string) => Promise<void> }>([
   }
 
   expect(ends[1]).toEqual(ends[0]);
+});
+
+test('saving one page for an agent, or looking at one again, does not go through the folder for attachments', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n', 'media/picture.png': 'picture' });
+  f.holdSavesOutsideAPass();
+  const name = storedDocumentPath('note.md');
+  const saved = '# Note\n\nSaved by an agent.\n';
+  const scans = vi.spyOn(LocalAssetLane.prototype, 'reconcile');
+
+  await f.writeThroughApp(name, saved);
+  expect(
+    await f.runtime.files.settleAfterAgentWrite(name, { intake: false, budgetMs: 30_000 }),
+  ).toEqual({ saved: true });
+  expect(await f.read('note.md')).toBe(saved);
+  await writeFile(join(f.folder, 'note.md'), `${saved}\nEdited outside.\n`);
+  expect(await f.runtime.files.recheckDocuments([name])).toEqual({ checked: 1, found: 1 });
+
+  expect(scans).not.toHaveBeenCalled();
+  await f.runtime.files.reconcile();
+  expect(scans).toHaveBeenCalled();
 });
 
 test('an app edit with no request behind it reaches disk without a full file sync pass', async () => {
