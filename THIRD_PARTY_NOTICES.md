@@ -18970,18 +18970,18 @@ The following packages are under licenses that do not require attribution (BlueO
 
 The data files below are licensed under CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/legalcode). Each entry preserves its copyright and license URI per §3(a)(1). Note: CC-BY-4.0 §5 disclaims warranties; the licensor offers the work as-is.
 
-### `@iconify-json/fa6-brands@1.2.6`
-Homepage: https://icon-sets.iconify.design/fa6-brands/
+### `@iconify-json/fa7-brands@1.2.4`
+Homepage: https://icon-sets.iconify.design/fa7-brands/
 
 _(No LICENSE file in package; SPDX identifier in `package.json` is the sole declared grant.)_
 
-### `@iconify-json/fa6-regular@1.2.4`
-Homepage: https://icon-sets.iconify.design/fa6-regular/
+### `@iconify-json/fa7-regular@1.2.3`
+Homepage: https://icon-sets.iconify.design/fa7-regular/
 
 _(No LICENSE file in package; SPDX identifier in `package.json` is the sole declared grant.)_
 
-### `@iconify-json/fa6-solid@1.2.4`
-Homepage: https://icon-sets.iconify.design/fa6-solid/
+### `@iconify-json/fa7-solid@1.2.5`
+Homepage: https://icon-sets.iconify.design/fa7-solid/
 
 _(No LICENSE file in package; SPDX identifier in `package.json` is the sole declared grant.)_
 

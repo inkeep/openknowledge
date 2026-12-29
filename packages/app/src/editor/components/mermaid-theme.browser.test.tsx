@@ -12,7 +12,7 @@ import { MermaidView } from './Mermaid';
 
 const FLOWCHART = 'flowchart LR\n  A[Start] --> B[Finish]';
 const SEQUENCE =
-  'sequenceDiagram\n  participant Ann\n  participant Bob\n  Ann->>Bob: Hello\n  Note right of Bob: Thinking';
+  'sequenceDiagram\n  autonumber\n  participant Ann\n  participant Bob\n  Ann->>Bob: Hello\n  Note right of Bob: Thinking';
 
 withAppStylesheet();
 afterEach(cleanup);
@@ -44,6 +44,13 @@ async function drawn(container: HTMLElement, selector: string, count: number): P
   );
 }
 
+function stepColors(container: HTMLElement) {
+  const step = container.querySelector('.mermaid-ready .sequenceNumber');
+  const dot = container.querySelector('.mermaid-ready .sequenceNumberCircle');
+  if (!step || !dot) throw new Error('the step has no number');
+  return { step: hex(getComputedStyle(step).fill), dot: hex(getComputedStyle(dot).fill) };
+}
+
 describe.each(THEME_CASES)('in the $id $kind theme', (theme) => {
   test('shape outlines stand out from the canvas and keep their shadow', async () => {
     applyTheme(theme);
@@ -57,7 +64,7 @@ describe.each(THEME_CASES)('in the $id $kind theme', (theme) => {
     expect(node && getComputedStyle(node).filter).toMatch(/^drop-shadow\(/);
   });
 
-  test('sequence outlines stand out and note text reads on its note', async () => {
+  test('sequence outlines stand out, and note text and step numbers read on their fill', async () => {
     applyTheme(theme);
     const { container } = renderWithI18n(<MermaidView chart={SEQUENCE} />);
 
@@ -76,8 +83,25 @@ describe.each(THEME_CASES)('in the $id $kind theme', (theme) => {
     if (!note || !text) throw new Error('the note did not draw');
     const ink = hex(getComputedStyle(text.querySelector('tspan') ?? text).fill);
     expect(contrastRatio(ink, hex(getComputedStyle(note).fill))).toBeGreaterThanOrEqual(4.5);
+    const { step, dot } = stepColors(container);
+    expect(contrastRatio(step, dot)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+test.each(['#666666', '#ffffff'])(
+  'step numbers read on the line color %s that the diagram sets',
+  async (color) => {
+    applyTheme({ id: 'default', kind: 'dark' });
+    const settings = `---\nconfig:\n  theme: forest\n  themeVariables:\n    signalColor: "${color}"\n---\n`;
+    const { container } = renderWithI18n(<MermaidView chart={settings + SEQUENCE} />);
+
+    await drawn(container, 'rect.actor', 4);
+
+    const { step, dot } = stepColors(container);
+    expect(dot).toBe(color);
+    expect(contrastRatio(step, dot)).toBeGreaterThanOrEqual(4.5);
+  },
+);
 
 test('an open diagram takes outlines for the new canvas when the color theme changes', async () => {
   applyTheme({ id: 'default', kind: 'dark' });

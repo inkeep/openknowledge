@@ -106,6 +106,9 @@ const CANVAS_COLORS = {
   text: ['signalTextColor', 'loopTextColor', 'titleColor'],
 } as const;
 
+const inkOn = (fill: string) =>
+  contrastRatio('#ffffff', fill) > contrastRatio('#000000', fill) ? '#ffffff' : '#000000';
+
 function themeVariablesFor({ mode, background, muted, foreground }: MermaidSurfaces) {
   const readable = (color: string, contrast: keyof typeof CANVAS_COLORS) =>
     nearestReading(color, foreground, (candidate) =>
@@ -113,10 +116,12 @@ function themeVariablesFor({ mode, background, muted, foreground }: MermaidSurfa
         (surface) => contrastRatio(candidate, surface) >= MINIMUM_CONTRAST_RATIO[contrast],
       ),
     ) ?? foreground;
-  const base: Record<string, string> = mode === 'dark' ? DARK_VARIABLES : LIGHT_VARIABLES;
+  const colors = mode === 'dark' ? DARK_VARIABLES : LIGHT_VARIABLES;
+  const base: Record<string, string> = colors;
   const variables: Record<string, unknown> = {
     ...base,
     borderColorArray: ACCENT_OUTLINES.map((color) => readable(color, 'graphical')),
+    sequenceNumberColor: inkOn(readable(colors.signalColor, 'graphical')),
   };
   for (const contrast of ['graphical', 'text'] as const) {
     for (const name of CANVAS_COLORS[contrast]) {
@@ -137,9 +142,7 @@ export function mermaidConfigFor(surfaces: MermaidSurfaces): Record<string, unkn
   };
 }
 
-const NAMES_OWN_THEME = /\btheme["']?\s*:/;
-
-function namesOwnTheme(chart: string): boolean {
+function ownSettings(chart: string): string {
   const lines = chart.split('\n');
   const opening = lines.findIndex((line) => line.trim() !== '' && !line.trim().startsWith('%%'));
   const isFence = (line: string | undefined) => line?.trim() === '---';
@@ -151,16 +154,22 @@ function namesOwnTheme(chart: string): boolean {
     .split('%%{')
     .slice(1)
     .map((rest) => rest.split('}%%', 1)[0] ?? '');
-  return [frontMatter, ...directives].some((block) => NAMES_OWN_THEME.test(block));
+  return [frontMatter, ...directives].join('\n');
 }
 
 export function configForChart(
   config: Record<string, unknown>,
   chart: string,
 ): Record<string, unknown> {
-  if (!namesOwnTheme(chart)) return config;
-  const { borderColorArray: _, ...variables } = config.themeVariables as Record<string, unknown>;
-  return { ...config, themeVariables: config.theme === 'dark' ? variables : undefined };
+  const own = ownSettings(chart);
+  const namesTheme = /\btheme["']?\s*:/.test(own);
+  if (namesTheme && config.theme !== 'dark') return { ...config, themeVariables: undefined };
+  const themeVariables = { ...(config.themeVariables as Record<string, unknown>) };
+  if (namesTheme) delete themeVariables.borderColorArray;
+  const [, dot] = /\bsignalColor["']?\s*:\s*["']?([^"',}\n]+)/.exec(own) ?? [];
+  const fill = dot && cssColorToHex(dot.trim());
+  if (fill) themeVariables.sequenceNumberColor = inkOn(fill);
+  return { ...config, themeVariables };
 }
 
 export function sameSurfaces(a: MermaidSurfaces, b: MermaidSurfaces): boolean {
