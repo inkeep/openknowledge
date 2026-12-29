@@ -469,7 +469,7 @@ function listFieldPages() {
   return { notes, summary, scope };
 }
 
-test('a copied section keeps the link to its own heading, also in place of one with that heading', async () => {
+test('a copied section keeps the link to its own heading, also in place of or above one with that heading', async () => {
   const { notes, summary } = listFieldPages();
   const shared = new Y.Doc();
   shared.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'notes');
@@ -480,6 +480,10 @@ test('a copied section keeps the link to its own heading, also in place of one w
 
   expect(saved(await pasteInto('## Birds\n', everything, clipboard, summary))).toBe(
     'See [birds](#birds) and [fish](../Field/Notes.md#fish).\n\n## Birds\n',
+  );
+  const above = await pasteInto('Trip.\n\n## Birds\n', from('Trip.', 'Trip.'), clipboard, summary);
+  expect(saved(above)).toBe(
+    'See [birds](#birds) and [fish](../Field/Notes.md#fish).\n\n## Birds\n\n## Birds\n',
   );
 });
 

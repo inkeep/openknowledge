@@ -36,6 +36,7 @@ import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../select
 import { undoManagerOf } from '../undo-isolation.ts';
 import { offPageDocument } from '../utils/page-serializer.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
+import type { PlaceOnPage } from './copied-headings.ts';
 import { linksForPaste, type Rebase } from './copied-links.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import {
@@ -106,6 +107,11 @@ export function createHandleDrop(deps: PasteDispatcherDeps) {
     }
     return handleDropOrPaste(view, event, 'drop', deps, slice);
   };
+}
+
+function placeOfPaste(state: EditorState): PlaceOnPage {
+  const { doc: page, selection } = state.tr.deleteSelection();
+  return { page, at: selection.from };
 }
 
 function handleDropOrPaste(
@@ -207,7 +213,7 @@ function handleDropOrPaste(
     editor &&
     linksForPaste(
       copy.page,
-      { path: getEditorPath(editor), page: view.state.tr.deleteSelection().doc },
+      { path: getEditorPath(editor), ...placeOfPaste(view.state) },
       getPageListCache(),
     );
   const isFromMarkdownView = !isFromEditor && isCopyOfMarkdownView(html);

@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent } from '@testing-library/react';
 import { Editor, type EditorOptions, isMacOS } from '@tiptap/core';
 import { useState } from 'react';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { type Locator, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { setCommentsAvailable } from '@/comments/provider';
 import { emitOpenThread, requestThreadCardFocus } from '@/comments/thread-bus';
@@ -517,6 +517,35 @@ test.each(['Replace current match', 'Replace all matches'])(
     await expect.element(find).toHaveFocus();
   },
 );
+
+test('words copied on the page are found and put in as the page shows them', async () => {
+  const editor = openPage('<p>One needle, <strong>noon</strong> and <mark>June</mark>.</p>');
+  renderWithI18n(<FindReplaceController activePath={DOC_NAME} isSourceMode={false} />);
+  const { bar, find, status } = await openReplace('needle');
+  const paste = (field: Locator, written: string, shown: string) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', written);
+    clipboardData.setData('text/html', `<p data-pm-slice="1 1 []">${shown}</p>`);
+    const options = { clipboardData, bubbles: true, cancelable: true };
+    return field.element().dispatchEvent(new ClipboardEvent('paste', options));
+  };
+
+  const replacement = bar.getByRole('textbox', { name: 'Replace', exact: true });
+  await userEvent.tripleClick(replacement);
+  const isLeftToBrowser = paste(replacement, '==June==', '<mark>June</mark>');
+  expect(isLeftToBrowser).toBe(false);
+  await userEvent.keyboard('{Enter}');
+  expect(editor.getText()).toBe('One June, noon and June.');
+
+  await userEvent.tripleClick(find);
+  paste(find, '**noon**', '<strong>noon</strong>');
+  await expect.element(find).toHaveValue('noon');
+  await expect.element(status).toHaveTextContent('1 / 1');
+
+  expect(paste(find, 'alpha\\\nbeta', 'alpha<br>beta')).toBe(true);
+  expect(paste(find, 'Red\tBlue', '<table><tr><td>Red</td><td>Blue</td></tr></table>')).toBe(true);
+  await expect.element(find).toHaveValue('noon');
+});
 
 test('Enter in the Replace box on the last match leaves focus there', async () => {
   const editor = openPage('<p>One needle here.</p>');

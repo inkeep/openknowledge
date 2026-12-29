@@ -25,14 +25,19 @@ export function headingNamesKept(copied: Fragment, page: Node): string[] {
   return along.names.filter((name) => openedBy(name) === along.openedBy(name));
 }
 
+export interface PlaceOnPage {
+  readonly page: Node;
+  readonly at?: number;
+}
+
 export function opensCopiedHeading(
   copied: Fragment,
-  destination: Node,
+  { page, at = page.content.size }: PlaceOnPage,
   namesKept: readonly string[] = [],
 ): (anchor: string) => boolean {
   if (namesKept.length === 0) return () => false;
   const along = headingsIn(copied);
-  const together = headingsIn(destination.content.append(copied));
+  const together = headingsIn(page.content.cut(0, at).append(copied).append(page.content.cut(at)));
   return (anchor) => {
     const heading = along.openedBy(anchor);
     return (

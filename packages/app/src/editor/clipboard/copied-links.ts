@@ -20,7 +20,7 @@ import { DOC_RELATIVE_SRC_COMPONENTS } from '../extensions/media-render-props';
 import { listedFileTargets } from '../listed-file-targets';
 import type { PageListCacheSnapshot } from '../page-list-cache';
 import { markdownLinkUnlessWikiLinkHolds } from '../wiki-link-suggestion/picked-link';
-import { opensCopiedHeading } from './copied-headings';
+import { opensCopiedHeading, type PlaceOnPage } from './copied-headings';
 import type { CopyPage } from './own-clipboard-text';
 
 function folder(path: string): string {
@@ -29,9 +29,8 @@ function folder(path: string): string {
 
 export type Rebase = (content: Fragment) => Fragment;
 
-interface Destination {
+interface Destination extends PlaceOnPage {
   readonly path: string | null;
-  readonly page: Node;
 }
 
 interface CopiedAlong {
@@ -58,7 +57,7 @@ function labelsIn(content: Fragment) {
 
 export function linksForPaste(
   from: CopyPage,
-  { path: to, page }: Destination,
+  { path: to, page, at }: Destination,
   cache: PageListCacheSnapshot | null,
 ): Rebase | undefined {
   if (
@@ -116,7 +115,7 @@ export function linksForPaste(
   };
 
   const copiedAlong = (content: Fragment): CopiedAlong => {
-    const opensHere = opensCopiedHeading(content, page, from.headings);
+    const opensHere = opensCopiedHeading(content, { page, at }, from.headings);
     const { definitions, links, pictures } = labelsIn(content);
     const taken = definitions.size > 0 ? labelsIn(page.content).definitions : definitions;
     const clashes = (label: string) => {

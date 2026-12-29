@@ -8,6 +8,7 @@ import {
   sliceToDocJson,
   stripEnclosingMarkerWrappers,
 } from './serialize.ts';
+import { withoutTouchedHeadings } from './touched-headings.ts';
 import {
   sliceContainsUserMention,
   type UserMentionNameResolver,
@@ -29,7 +30,7 @@ export function createCopyCutHandler(deps: CopyCutHandlerDeps) {
       if (selection.empty) return false;
       const data = event.clipboardData;
       if (!data) return false;
-      const slice = selection.content();
+      const slice = withoutTouchedHeadings(selection.content());
       const carriesUserMention =
         deps.resolveUserMentionName !== undefined && sliceContainsUserMention(slice);
       const carriesInternal = carriesUserMention || sliceContainsClipboardOmitted(slice, schema);

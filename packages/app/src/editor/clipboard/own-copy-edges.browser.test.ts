@@ -1,7 +1,10 @@
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
+import * as Y from 'yjs';
 import { textPosition } from '../editor-rig.test-helper';
+import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
+import { appendToParagraph, applyRemoteChange } from '../pattern-d-provider.test-helper';
 import {
   dispatchClipboardEvent,
   markdown,
@@ -115,6 +118,103 @@ describe.each([
         expect(saved).toBe(expected);
       },
     );
+  },
+);
+
+describe.each<[string, string, Position, Position]>([
+  ['down to the next heading', 'Intro.\n\n', startOf('Costs'), startOf('Dates')],
+  ['from the end of the heading above', '# Plan\n\n', endOf('Plan'), endOf('two')],
+])('a section selected %s', (_how, above, from, to) => {
+  const source = `${above}## Costs\n\nNine.\n\n- one\n- two\n\n## Dates\n\nMay.`;
+  const section = '## Costs\n\nNine.\n\n- one\n- two\n';
+
+  test('brings no empty heading along', async () => {
+    const { saved } = await pasted(source, range(from, to), '', () => {});
+
+    expect(saved).toBe(section);
+  });
+
+  test('has none in what other programs get', async () => {
+    const editor = await mountClipboardEditor(source);
+    range(from, to)(editor);
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+
+    expect(clipboard.getData('text/plain')).toBe(section);
+    const { body } = new DOMParser().parseFromString(clipboard.getData('text/html'), 'text/html');
+    expect([...body.querySelectorAll('h1, h2')].map((heading) => heading.textContent)).toEqual([
+      'Costs',
+    ]);
+  });
+});
+
+test('a section in a callout selected down to the next heading has no empty heading', async () => {
+  const editor = await mountClipboardEditor(
+    '<Callout type="info">\n  ## Costs\n\n  Nine.\n\n  ## Dates\n\n  May.\n</Callout>',
+  );
+  range(startOf('Costs'), startOf('Dates'))(editor);
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+
+  expect(clipboard.getData('text/plain')).toBe('## Costs\n\nNine.\n');
+  const { body } = new DOMParser().parseFromString(clipboard.getData('text/html'), 'text/html');
+  expect([...body.querySelectorAll('h2')].map((heading) => heading.textContent)).toEqual(['Costs']);
+});
+
+test('a section dragged down to the next heading brings none along after somebody else types', async () => {
+  layOutEveryBlock();
+  const shared = new Y.Doc();
+  onTestFinished(() => shared.destroy());
+  const editor = await mountClipboardEditor(
+    'Intro.\n\n## Costs\n\nNine.\n\n## Dates\n\nMay.',
+    null,
+    { shared },
+  );
+  editor.view.focus();
+  range(startOf('Costs'), startOf('Dates'))(editor);
+  const dataTransfer = new DataTransfer();
+  const at = (position: number) => {
+    const { left, top, bottom } = editor.view.coordsAtPos(position);
+    return { clientX: left, clientY: (top + bottom) / 2, bubbles: true, cancelable: true };
+  };
+  const { dom } = editor.view;
+  dom.dispatchEvent(
+    new DragEvent('dragstart', { ...at(textPosition(editor, 'Nine') + 2), dataTransfer }),
+  );
+  applyRemoteChange(shared, (theirs) =>
+    appendToParagraph(theirs.getXmlFragment('default'), 0, ' New.'),
+  );
+  expect(editor.getText()).toContain('Intro. New.');
+  dom.dispatchEvent(new DragEvent('drop', { ...at(endOf('May.')(editor)), dataTransfer }));
+
+  expect(markdown.serialize(editor.getJSON())).toBe(
+    'Intro. New.\n\n## Dates\n\nMay.Costs\n\nNine.\n',
+  );
+});
+
+test('a section cut down to the next heading leaves that heading as it was', async () => {
+  const editor = await mountClipboardEditor('Intro.\n\n## Costs\n\nNine.\n\n### Dates\n\nMay.');
+  editor.view.focus();
+  range(startOf('Costs'), startOf('Dates'))(editor);
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, 'cut', clipboard);
+
+  expect(clipboard.getData('text/plain')).toBe('## Costs\n\nNine.\n');
+  expect(markdown.serialize(editor.getJSON())).toBe('Intro.\n\n### Dates\n\nMay.\n');
+});
+
+test.each([
+  ['a line', 'next line', 'next line'],
+  ['a heading', '## Next', 'Next'],
+])(
+  'a section copied down to the next heading stands above %s it is pasted before',
+  async (...row) => {
+    const [_what, target, words] = row;
+    const plan = '## Costs\n\nNine.\n\n## Dates\n\nMay.';
+    const place = caretAt(startOf(words));
+    const { saved } = await pasted(plan, range(startOf('Costs'), startOf('Dates')), target, place);
+
+    expect(saved).toBe(`## Costs\n\nNine.\n\n${target}\n`);
   },
 );
 

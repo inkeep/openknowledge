@@ -27,6 +27,7 @@ import { componentsAsWords } from './components-as-words.ts';
 import { copiedFormulaMdast, delimiterOf } from './inline-math-clipboard.ts';
 import { classifyError, logSerializeFail } from './instrument.ts';
 import { offerCopiedCells, offerCopiedMarkdown } from './own-clipboard-text.ts';
+import { withoutTouchedHeadings } from './touched-headings.ts';
 import { encodeTsvField } from './tsv-fields.ts';
 import {
   labelUserMentionSpans,
@@ -107,6 +108,19 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
       return slice.content.textBetween(0, slice.content.size, '\n\n');
     }
   };
+}
+
+function writeOutFormulas(copied: ParentNode, cells: Fragment): void {
+  const formulas: Node[] = [];
+  cells.descendants((node) => {
+    if (node.type.name === 'mathInline') formulas.push(node);
+  });
+  for (const [index, drawn] of copied.querySelectorAll('[data-math-inline]').entries()) {
+    const { formula, sourceDelimiter } = formulas[index].attrs;
+    const delimiter = delimiterOf(sourceDelimiter);
+    drawn.setAttribute('data-source-delimiter', delimiter);
+    drawn.textContent = `${delimiter}${formula}${delimiter}`;
+  }
 }
 
 function serializeCellSelectionAsText(
@@ -379,6 +393,7 @@ class MdastClipboardSerializer extends DOMSerializer {
         );
         const copied = defaultSerializer.serializeFragment(wrapped, { document }, target);
         restorePortableLinks(copied);
+        writeOutFormulas(copied, wrapped);
         const cells = new SliceCtor(wrapAsTableFragment(fragment, schema), 1, 1);
         offerCopiedCells(cells, view.state);
         return copied;
@@ -416,8 +431,9 @@ class MdastClipboardSerializer extends DOMSerializer {
       let slice = new SliceCtor(fragment, 0, 0);
       if (view && view.state.selection instanceof TextSelection && !view.state.selection.empty) {
         try {
-          const selectedSlice =
-            this.getProjectedCopySlice?.(view) ?? view.state.selection.content();
+          const selectedSlice = withoutTouchedHeadings(
+            this.getProjectedCopySlice?.(view) ?? view.state.selection.content(),
+          );
           slice = stripEnclosingMarkerWrappers(selectedSlice, view.state);
         } catch (err) {
           logSerializeFail({

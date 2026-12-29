@@ -16,6 +16,7 @@ import {
 import type { XmlElement } from 'yjs';
 import { createDragMenuLifecycle } from '../bubble-menu/drag-menu-lifecycle.ts';
 import { OPT_OUT_ATTR } from '../clipboard/index.ts';
+import { withoutTouchedHeadings } from '../clipboard/touched-headings.ts';
 import { getDescriptor } from '../registry/index.ts';
 import { getEntryLabel } from '../selection/entry-label.ts';
 import { createChildNode, focusInsertedComponent } from '../slash-command/component-items.tsx';
@@ -195,7 +196,7 @@ function keepDraggedPieceCurrent(isListItemDrag: (state: EditorState) => boolean
           const pos = taken.length === 1 ? posOfYElement(state, taken[0]) : null;
           const node = pos === null ? undefined : NodeSelection.create(state.doc, pos);
           const current: Dragging = {
-            slice: (node ?? state.selection).content(),
+            slice: withoutTouchedHeadings((node ?? state.selection).content()),
             move: dragged.move,
             node,
           };

@@ -44,13 +44,18 @@ function withLinksFor(
   content: Fragment,
   { state, dragging }: EditorView,
   to: EditorView,
+  at: number,
 ): Fragment {
   const page = copyPage(state, dragging?.slice.content);
   const { editor } = to.dom as TiptapEditorHTMLElement;
   const rebase =
     page &&
     editor &&
-    linksForPaste(page, { path: getEditorPath(editor), page: to.state.doc }, getPageListCache());
+    linksForPaste(
+      page,
+      { path: getEditorPath(editor), page: to.state.doc, at },
+      getPageListCache(),
+    );
   return rebase ? rebase(content) : content;
 }
 
@@ -79,10 +84,10 @@ function pieceAt(to: EditorView, event: DragEvent, from: EditorView): DraggedPie
     schema,
     withoutTiesTo(from.state.doc, piece.slice.content).toJSON(),
   );
-  const linked = withLinksFor(content, from, to);
+  const place = dropPoint(doc, target, new Slice(content, openStart, openEnd));
+  const linked = withLinksFor(content, from, to, place ?? target);
   const written = piece.list ? withoutNumbers(linked) : linked;
   const slice = new Slice(written, openStart, openEnd);
-  const place = piece.list ? dropPoint(doc, target, slice) : null;
   const joinsList = place !== null && doc.resolve(place).parent.type.name === 'list';
   const list = piece.list && !joinsList ? schema.nodeFromJSON(piece.list.toJSON()) : null;
   return {

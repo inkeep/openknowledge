@@ -131,11 +131,13 @@ describe('dragging into another page', () => {
     gripName: string,
     {
       target = 'Studio notes.\n\nInstall lights.\n',
+      dropOnto,
       documents = [],
       beforeDrag,
       duringDrag,
     }: {
       target?: string;
+      dropOnto?: string;
       documents?: readonly Y.Doc[];
       beforeDrag?: (editor: Editor, other: Editor) => void;
       duringDrag?: (editor: Editor, other: Editor) => void;
@@ -156,7 +158,9 @@ describe('dragging into another page', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     handle.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
 
-    const { bottom, right } = blockWith(second, 'Install').getBoundingClientRect();
+    const { bottom, right } = dropOnto
+      ? second.view.coordsAtPos(textPosition(second, dropOnto))
+      : blockWith(second, 'Install').getBoundingClientRect();
     const place = { bubbles: true, cancelable: true, clientX: right - 1, clientY: bottom - 1 };
     second.view.dom.dispatchEvent(new DragEvent('dragover', { ...place, dataTransfer }));
     duringDrag?.(first, second);
@@ -208,7 +212,7 @@ describe('dragging into another page', () => {
     );
   });
 
-  test('links lead where they did, and one Undo takes the copy back and no typing', async () => {
+  function listPages(): Y.Doc[] {
     const paths = ['Field/workshop.md', 'Field/Timber.md', 'Review/studio.md'];
     const pages = new Set(paths.map(storedDocumentPath));
     setPageListCache({
@@ -223,6 +227,38 @@ describe('dragging into another page', () => {
     disposers.push(__resetPageListCacheForTests);
     const documents = [new Y.Doc(), new Y.Doc()];
     documents[0].getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'workshop');
+    return documents;
+  }
+
+  test.each([
+    [
+      'keeps leading there when dropped above one of the same name',
+      'Studio notes.\n\nInstall lights.\n\n## Boards\n',
+      'lights',
+      '#boards',
+    ],
+    [
+      'leads back to its page when dropped onto one of the same name, which stays first',
+      'Studio notes.\n\n## Boards\n',
+      'ds',
+      '../Field/workshop.md#boards',
+    ],
+  ])('a link to a heading in the same callout %s', async (_what, target, dropOnto, address) => {
+    const callout = '<Callout type="info">\n  ## Boards\n\n  Cut [boards](#boards).\n</Callout>\n';
+
+    const { second } = await dragAcross(callout, 'Select Callout', {
+      documents: listPages(),
+      target,
+      dropOnto,
+    });
+
+    const copy = callout.replace('#boards', address);
+    const [above, below = ''] = target.split(/(?<=lights\.\n)\n/);
+    expect(second).toBe([above, copy, below].filter(Boolean).join('\n'));
+  });
+
+  test('links lead where they did, and one Undo takes the copy back and no typing', async () => {
+    const documents = listPages();
     let studio: Editor | undefined;
     const type = (text: string) => {
       if (!studio) throw new Error('The receiving page did not mount');

@@ -59,6 +59,7 @@ function pastedOnto(
   firstBlock = 0,
   cache = listing,
   path = 'Review/New.md',
+  at?: number,
 ) {
   const parse = (markdown: string, sourcePath: string) =>
     schema.nodeFromJSON(md.parse(markdown, { sourcePath }));
@@ -66,7 +67,7 @@ function pastedOnto(
   const copied = Fragment.fromArray(doc.content.content.slice(firstBlock));
   const rebase = linksForPaste(
     { ...from, headings: headingNamesKept(copied, doc) },
-    { path, page: parse(destination, path) },
+    { path, page: parse(destination, path), at },
     cache,
   );
   return doc.copy(rebase ? rebase(copied) : copied);
@@ -291,6 +292,16 @@ test.each([
   'a link to a heading that is copied into a page with %s heading leads to %s',
   (_, href, page) => {
     expect(saved(pastedOnto(page, '[Song](#song)\n\n## Song'))).toBe(`[Song](${href})\n\n## Song`);
+  },
+);
+
+test.each(['[Song](#song)', '[[#Song]]'])(
+  '%s keeps leading to the heading that is copied along, put in above one of the same name',
+  (link) => {
+    const section = `${link}\n\n## Song`;
+    expect(saved(pastedOnto('Trip\n\n## Song', section, 0, listing, 'Review/New.md', 0))).toBe(
+      section,
+    );
   },
 );
 

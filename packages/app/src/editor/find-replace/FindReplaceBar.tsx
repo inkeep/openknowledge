@@ -8,12 +8,21 @@ import {
   WholeWord,
   X,
 } from 'lucide-react';
-import type { KeyboardEvent, RefObject } from 'react';
+import type { ClipboardEvent, KeyboardEvent, RefObject } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { Toggle } from '@/components/ui/base-toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { shownWordsOfCopy } from '../clipboard/own-clipboard-text';
+
+function pasteAsShown(event: ClipboardEvent<HTMLInputElement>) {
+  const words = shownWordsOfCopy(event.clipboardData);
+  if (words === undefined) return;
+  event.preventDefault();
+  // oxlint-disable-next-line typescript/no-deprecated -- execCommand is the only way to edit a text field that keeps the browser's undo history
+  document.execCommand('insertText', false, words);
+}
 
 interface FindReplaceBarProps {
   findInputRef: RefObject<HTMLInputElement | null>;
@@ -104,6 +113,7 @@ export function FindReplaceBar({
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={handleFindKeyDown}
+          onPaste={pasteAsShown}
           placeholder={t`Find`}
           autoComplete="off"
           spellCheck={false}
@@ -233,6 +243,7 @@ export function FindReplaceBar({
             value={replacement}
             onChange={(event) => onReplacementChange(event.target.value)}
             onKeyDown={handleReplaceKeyDown}
+            onPaste={pasteAsShown}
             placeholder={t`Replace`}
             autoComplete="off"
             spellCheck={false}

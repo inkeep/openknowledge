@@ -17,6 +17,7 @@ import {
   projectComponentCopySlice,
 } from './serialize.ts';
 import { installShiftTracker } from './shift-tracker.ts';
+import { withoutTouchedHeadings } from './touched-headings.ts';
 import type { UserMentionNameResolver } from './user-mention-clipboard.ts';
 
 type EditorClipboardProps = Pick<
@@ -27,6 +28,7 @@ type EditorClipboardProps = Pick<
   | 'handlePaste'
   | 'handleDrop'
   | 'handleDOMEvents'
+  | 'transformCopied'
 >;
 
 export interface EditorClipboard {
@@ -165,6 +167,7 @@ export function createEditorClipboard(deps: {
         return written || (sliceContainsClipboardOmitted(slice, view.state.schema) ? '\n' : '');
       },
       clipboardSerializer: html.serializer,
+      transformCopied: withoutTouchedHeadings,
       handlePaste: renewingCaret(paste),
       handleDrop: renewingCaret(createHandleDrop({ mdManager, selectDropPoint })),
       handleDOMEvents: {

@@ -10,7 +10,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
-import { isLastCopiedMarkdown } from './own-clipboard-text';
+import { isLastCopiedMarkdown, shownWordsOfCopy } from './own-clipboard-text';
 import { installPasteWithoutFormattingMenuRoute } from './plain-paste-request';
 import { createSourceClipboardExtension } from './source-clipboard';
 
@@ -212,6 +212,18 @@ describe('Paste without formatting, for text copied from the visual editor', () 
     );
 
     expect(pasted).toEqual(plainText('1. Milk\ttwo liters for the trip, #food, $a+b$'));
+  });
+
+  test('copied cells show their formulas to another app', async () => {
+    const editor = await mountClipboardEditor('| Cabin | $4 \\times 6$ | $$a+b$$ |\n| - | - | - |');
+    editor.view.focus();
+    selectCells(editor, 0, 2);
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+
+    const { body } = new DOMParser().parseFromString(clipboard.getData('text/html'), 'text/html');
+    const cells = [...body.querySelectorAll('td, th')].map((cell) => cell.textContent);
+    expect(cells).toEqual(['Cabin', '$4 \\times 6$', '$$a+b$$']);
   });
 
   test('puts copied cells into other cells by row and column', async () => {
@@ -513,5 +525,40 @@ describe('text copied in one window and pasted in another', () => {
 
     expect(other.copies.isLastCopiedMarkdown(older)).toBe(false);
     expect(other.copies.isLastCopiedMarkdown('Copied **over there**.')).toBe(true);
+  });
+});
+
+describe('the words a copy gives to a box for one line', () => {
+  const copied = async (page: string, first: string, last: string) => {
+    const editor = await mountClipboardEditor(page);
+    editor.view.focus();
+    const to = textPosition(editor, last) + last.length;
+    editor.commands.setTextSelection({ from: textPosition(editor, first), to });
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+    return shownWordsOfCopy(clipboard);
+  };
+
+  test.each([
+    ['bold and highlighted words', 'By **noon** ==in June==.', 'noon', 'June', 'noon in June'],
+    ['part of a heading', '# Plan *one* here', 'one', 'here', 'one here'],
+    ['part of a list item', '- Red\n- Call **Ada** now', 'Call', 'now', 'Call Ada now'],
+    ['a whole to-do', '- [ ] Call **Ada**', 'Call', 'Ada', 'Call Ada'],
+    ['part of a cell', '| A |\n| - |\n| Call **Ada** |', 'Call', 'Ada', 'Call Ada'],
+    ['a link whose title has two lines', '[the plan](/a "one\ntwo")', 'the', 'plan', 'the plan'],
+  ])('are those the page shows: %s', async (_what, page, first, last, shown) => {
+    expect(await copied(page, first, last)).toBe(shown);
+  });
+
+  test.each([
+    ['a line break', 'first\\\nsecond'],
+    ['a line break in a cell', '| A |\n| - |\n| first<br />second |'],
+    ['a line break in a heading', '# first<br />second'],
+    ['two paragraphs', 'first\n\nsecond'],
+    ['two list items', '- first\n- second'],
+    ['an item and the one under it', '- first\n  - second'],
+    ['two lines of code', '```\nfirst\nsecond\n```'],
+  ])('are left as they are across %s', async (_what, page) => {
+    expect(await copied(page, 'first', 'second')).toBeUndefined();
   });
 });

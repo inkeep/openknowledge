@@ -78,6 +78,20 @@ export const COPY_NAME_ATTRIBUTE = 'data-ok-copy';
 const OWN_MARK_RE = /<[^>]*\sdata-pm-slice="[^"]*"/;
 const COPY_NAME_RE = new RegExp(`<[^>]*\\s${COPY_NAME_ATTRIBUTE}="([^"]+)"`);
 
+const BLOCK = ':is(p, h1, h2, h3, h4, h5, h6, li, td, th, pre)';
+const LINE = `${BLOCK}:not(:has(${BLOCK}))`;
+
+export function shownWordsOfCopy(clipboard: DataTransfer): string | undefined {
+  const html = clipboard.getData('text/html');
+  if (!OWN_MARK_RE.test(html)) return undefined;
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  const line = body.querySelector(LINE);
+  const checkbox = line?.querySelector('input[type="checkbox"]');
+  const words = checkbox ? line?.textContent.trimStart() : line?.textContent;
+  const isOneLine = words?.trim() === body.textContent.trim() && !body.querySelector('br');
+  return words && isOneLine && !words.includes('\n') ? words : undefined;
+}
+
 export function offerCopiedCells(slice: Slice, state: EditorState): void {
   offeredCopy = {
     markdown: null,
