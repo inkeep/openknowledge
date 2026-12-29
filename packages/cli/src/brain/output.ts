@@ -344,16 +344,6 @@ export function refusesToolInput(result: CallToolResult): boolean {
   return object(refused?.error) && refused.error.code === 'invalid-arguments';
 }
 
-export function refusesOnlyArgument(result: CallToolResult, tool: string, name: string): boolean {
-  const refused = refusedInput(result);
-  return (
-    object(refused?.error) &&
-    refused.error.code === 'invalid-arguments' &&
-    typeof refused.error.message === 'string' &&
-    refused.error.message.includes(`\`${tool}\` does not take \`${name}\`. It takes `)
-  );
-}
-
 function execChangeSummary(entries: readonly unknown[]): string {
   const changes = entries.flatMap((entry) =>
     object(entry) && typeof entry.path === 'string'

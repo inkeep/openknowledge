@@ -20,7 +20,7 @@ import { retiredNameMessage, skillScopeOption } from '../../commands/previous-op
 import { addOutputFormatOptions, outputFormat } from '../../output-format.ts';
 import { brainOptionValue } from '../brain-option.ts';
 import { cliClientInfo } from '../identity.ts';
-import { mergedWrites, printBrainResult, refusesOnlyArgument } from '../output.ts';
+import { mergedWrites, printBrainResult } from '../output.ts';
 import { quantity } from '../quantity.ts';
 import {
   addSchemaOptions,
@@ -326,7 +326,7 @@ export function addToolCommands(
         };
         const asked = await options.dispatch(call, context);
         const consent = uploadConsentQuestion(definition.name, kind, asked);
-        const first =
+        const result =
           consent !== undefined &&
           options.confirm !== undefined &&
           object(args.op) &&
@@ -350,36 +350,24 @@ export function addToolCommands(
                 )
               : undefined
             : asked;
-        if (first === undefined) {
+        if (result === undefined) {
           options.io.err('Nothing was uploaded.\n');
           setExit(EXIT.cancelled);
           return;
         }
-        const passed = first.structuredContent;
+        const passed = result.structuredContent;
         if (
           watches &&
           opts.watch === true &&
           options.watchFolder !== undefined &&
-          first.isError !== true &&
+          result.isError !== true &&
           object(passed) &&
           typeof passed.folder === 'string'
         ) {
-          printBrainResult(definition.name, first, format, options.io);
+          printBrainResult(definition.name, result, format, options.io);
           setExit(await options.watchFolder(passed.folder));
           return;
         }
-        const result =
-          definition.name === 'exec' && refusesOnlyArgument(first, 'exec', 'attachImages')
-            ? await options.dispatch(
-                {
-                  ...call,
-                  arguments: Object.fromEntries(
-                    Object.entries(call.arguments).filter(([key]) => key !== 'attachImages'),
-                  ),
-                },
-                context,
-              )
-            : first;
         setExit(printBrainResult(definition.name, result, format, options.io));
         if (
           definition.name === 'exec' &&

@@ -333,63 +333,25 @@ test('every exec call asks for no image blocks, since binary files reach the CLI
   expect(help.out.join('')).toContain("with --json, its filesRead entry's localPath does");
 });
 
-const BASE_EXEC_ARGUMENTS = '`command`, `stdin`, `summary`, `rerun`, `advise`, `cwd`, `brain`';
-
-function hostRefusing(refusal: string, ran = { stdout: 'hi\n', exitCode: 3 }) {
-  const out: string[] = [];
+test.each([
+  'Invalid arguments for tool exec: `exec` does not take `attachImages`. It takes `command`, `stdin`. Nothing ran.',
+  'Invalid arguments for tool exec: Too big: expected string to have <=100 characters',
+])('an exec the host refuses is reported and not sent again: %s', async (refusal) => {
   const err: string[] = [];
-  const dispatch = vi.fn(async (call: ForwardedToolCall) =>
-    Object.hasOwn(call.arguments, 'attachImages')
-      ? {
-          content: [{ type: 'text' as const, text: `Input validation error: ${refusal}` }],
-          isError: true,
-        }
-      : { content: [], structuredContent: ran },
-  );
+  const dispatch = vi.fn(async (_call: ForwardedToolCall) => ({
+    content: [{ type: 'text' as const, text: `Input validation error: ${refusal}` }],
+    isError: true,
+  }));
   const cli = createBrainCommand({
     name: 'test-ok',
     version: '1.2.3',
     cwd: '/invoked',
     dispatch,
-    io: { out: (text) => out.push(text), err: (text) => err.push(text) },
+    io: { out: () => {}, err: (text) => err.push(text) },
   });
-  return { ...cli, dispatch, out, err };
-}
-
-test('exec on a host that predates attachImages runs the command once without it and exits with the shell status', async () => {
-  const host = hostRefusing(
-    `Invalid arguments for tool exec: \`exec\` does not take \`attachImages\`. It takes ${BASE_EXEC_ARGUMENTS}. Nothing ran.`,
-  );
-  expect(await host.run(['exec', '--summary', 'Greet', 'echo hi'])).toBe(3);
-  expect(host.dispatch).toHaveBeenCalledTimes(2);
-  expect(host.dispatch.mock.calls[0]?.[0].arguments).toEqual({
-    command: 'echo hi',
-    summary: 'Greet',
-    attachImages: false,
-  });
-  expect(host.dispatch.mock.calls[1]?.[0]).toMatchObject({
-    tool: 'exec',
-    arguments: { command: 'echo hi', summary: 'Greet' },
-  });
-  expect(host.dispatch.mock.calls[1]?.[0].arguments).not.toHaveProperty('attachImages');
-  expect(host.out.join('')).toBe('hi\n');
-  expect(host.err.join('')).toBe('');
-  const json = hostRefusing(
-    `Invalid arguments for tool exec: \`exec\` does not take \`attachImages\`. It takes ${BASE_EXEC_ARGUMENTS}. Nothing ran.`,
-    { stdout: '', exitCode: 1 },
-  );
-  expect(await json.run(['exec', '--json', 'cat img/logo.png'])).toBe(1);
-  expect(JSON.parse(json.out.join(''))).toEqual({ stdout: '', exitCode: 1 });
-});
-
-test.each([
-  `Invalid arguments for tool exec: \`exec\` does not take \`advise\`, \`attachImages\`. It takes \`command\`. Nothing ran.`,
-  'Invalid arguments for tool exec: Too big: expected string to have <=100 characters',
-])('exec keeps any other refusal, without a second call: %s', async (refusal) => {
-  const host = hostRefusing(refusal);
-  expect(await host.run(['exec', 'echo hi'])).toBe(64);
-  expect(host.dispatch).toHaveBeenCalledOnce();
-  expect(host.err.join('')).toContain(refusal);
+  expect(await cli.run(['exec', '-i', 'cat > page.md'])).toBe(64);
+  expect(dispatch).toHaveBeenCalledOnce();
+  expect(err.join('')).toContain(refusal);
 });
 
 test('the help summary lists every brain tool and no longer limits exec to text files', async () => {
