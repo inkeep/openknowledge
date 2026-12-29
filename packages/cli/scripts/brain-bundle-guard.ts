@@ -1,4 +1,5 @@
 import { relative } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import type { Rolldown, TsdownPlugin } from 'tsdown';
 
 const LIBRARY_ROOTS =
@@ -72,6 +73,29 @@ export function lightEntryGuard(names: readonly string[]): TsdownPlugin {
           throw new Error(
             `Forbidden packages in the ${output.name} entry, which loads before the command’s program is known:\n${packages.join('\n')}`,
           );
+      }
+    },
+  };
+}
+
+const CLI_PROGRAM = /packages\/cli\/src\/cli\.ts$/;
+
+export function packLateParts(): TsdownPlugin {
+  return {
+    name: 'late-parts-copy',
+    generateBundle(_options, bundle) {
+      for (const program of chunksWith(bundle, CLI_PROGRAM)) {
+        const { chunks } = loadedWith(bundle, [program]);
+        const late = Object.values(bundle).flatMap((output) =>
+          output.type === 'chunk' && !output.isEntry && !chunks.has(output.fileName)
+            ? [[output.fileName, output.code]]
+            : [],
+        );
+        this.emitFile({
+          type: 'asset',
+          fileName: `${program}.late-parts.gz`,
+          source: gzipSync(JSON.stringify(Object.fromEntries(late))),
+        });
       }
     },
   };

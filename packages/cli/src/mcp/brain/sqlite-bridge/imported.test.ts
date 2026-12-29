@@ -12,15 +12,23 @@ import {
 } from '@inkeep/openknowledge-local-brain';
 import { startLocalFolderHost } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
 import {
+  acquireProcessLock,
   acquireServerLock,
+  RUNTIME_VERSION,
   readServerLock,
   releaseServerLock,
   resolveLockDir,
   updateServerLockPort,
 } from '@inkeep/openknowledge-server';
-import { loadFederatedMcpFetch } from '@inkeep/openknowledge-server/brain-mcp';
+import {
+  BRAIN_MCP_CONTRACT,
+  BRAIN_MCP_CONTRACT_HEADER,
+  BRAIN_MCP_ID_HEADER,
+  BRAIN_MCP_PATH,
+  loadFederatedMcpFetch,
+} from '@inkeep/openknowledge-server/brain-mcp';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { testAuthorityRegistryPath } from '../../../../../../test-support/server-authority-registry.test-helper.ts';
 import { createLocalBrains } from '../local-brains.ts';
 import { createSqliteBrains, type SqliteBrainsOptions } from './brains.ts';
@@ -106,7 +114,7 @@ async function connect(options: SqliteBrainsOptions) {
       structuredContent?: {
         stdout?: string;
         enrichedPaths?: { path: string; version?: string }[];
-        error?: { code: string; message: string };
+        error?: { code: string; message: string; retryable?: boolean };
         brainSkills?: unknown;
       };
     };
@@ -672,6 +680,122 @@ test('a folder served by an older OpenKnowledge is refused with an update instru
   expect(readServerLock(lockDir)?.port).toBe(address.port);
   expect(started).toBe(0);
 }, 120_000);
+
+test.each([
+  {
+    server: 'of another version that cannot serve AI tools gets the command that stops it',
+    channel: undefined,
+    runtimeVersion: '0.0.1',
+    replacedWhileAsked: false,
+    error: {
+      code: 'brain-unavailable',
+      message:
+        'OpenKnowledge 0.0.1 is still serving `this-device/handbook`, so nothing ran. Run `openknowledge stop this-device/handbook`, then retry. An agent should ask the user to do this instead of running it.',
+      retryable: false,
+    },
+  },
+  {
+    server: 'of another Beta version that cannot serve AI tools gets the command and its setting',
+    channel: 'beta',
+    runtimeVersion: '0.0.1',
+    replacedWhileAsked: false,
+    error: {
+      code: 'brain-unavailable',
+      message:
+        'OpenKnowledge 0.0.1 is still serving `this-device/handbook`, so nothing ran. Run `openknowledge stop this-device/handbook`, then retry. In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to beta first. An agent should ask the user to do this instead of running it.',
+      retryable: false,
+    },
+  },
+  {
+    server: 'of another version that is replaced while it fails gets the advice to retry',
+    channel: undefined,
+    runtimeVersion: '0.0.1',
+    replacedWhileAsked: true,
+    error: {
+      code: 'brain-unavailable',
+      message:
+        '`this-device/handbook` did not answer, so nothing ran. Retry, or open it in OpenKnowledge.',
+      retryable: true,
+    },
+  },
+  {
+    server: 'of this version that fails gets the advice to retry',
+    channel: undefined,
+    runtimeVersion: RUNTIME_VERSION,
+    replacedWhileAsked: false,
+    error: {
+      code: 'brain-unavailable',
+      message:
+        '`this-device/handbook` did not answer, so nothing ran. Retry, or open it in OpenKnowledge.',
+      retryable: true,
+    },
+  },
+  {
+    server: 'of another version that still works runs the command',
+    channel: undefined,
+    runtimeVersion: '0.0.1',
+    replacedWhileAsked: false,
+    error: undefined,
+  },
+])(
+  'a server $server',
+  async ({ channel, runtimeVersion, replacedWhileAsked, error }) => {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const { stateRoot, projectsRoot: brainsRoot, folder } = await workspace();
+    const lockDir = resolveLockDir(folder);
+    const lockPath = join(lockDir, 'server.lock');
+    const changeLock = async (change: { runtimeVersion?: string; startedAt?: string }) =>
+      writeFile(
+        lockPath,
+        JSON.stringify({ ...JSON.parse(await readFile(lockPath, 'utf8')), ...change }),
+      );
+    const host = await bootFolder(folder, stateRoot);
+    await host.opening;
+    const asked: (string | undefined)[] = [];
+    if (error === undefined) {
+      await changeLock({ runtimeVersion });
+    } else {
+      await host.close();
+      const [brain] = discoverLocalBrains({ stateRoot });
+      const failing = createServer(async (request, response) => {
+        if (replacedWhileAsked) await changeLock({ startedAt: '2100-01-01T00:00:00.000Z' });
+        asked.push(request.url);
+        response
+          .writeHead(500, {
+            [BRAIN_MCP_CONTRACT_HEADER]: BRAIN_MCP_CONTRACT,
+            [BRAIN_MCP_ID_HEADER]: brain?.projectId,
+          })
+          .end('Internal Server Error');
+      });
+      await new Promise<void>((resolve) => failing.listen(0, '127.0.0.1', resolve));
+      cleanups.push(() => new Promise<void>((resolve) => failing.close(() => resolve())));
+      const address = failing.address();
+      if (!address || typeof address === 'string') throw new Error('Expected a TCP listener');
+      acquireProcessLock({
+        lockName: 'server',
+        lockDir,
+        metadata: { port: address.port, worktreeRoot: folder, runtimeVersion },
+      });
+      cleanups.push(async () => releaseServerLock(lockDir));
+    }
+
+    const { exec } = await connect({
+      startupCwd: stateRoot,
+      brainsRoot,
+      startFolder: async () => {
+        throw new Error('a served folder must not get a second host');
+      },
+    });
+    const result = await exec('cat intro.md', 'this-device/handbook');
+    if (error === undefined) expect(result.structuredContent?.stdout).toBe('# Handbook\n');
+    else {
+      expect(result.structuredContent?.error).toMatchObject(error);
+      expect(asked).toEqual([BRAIN_MCP_PATH]);
+    }
+  },
+  120_000,
+);
 
 test('local brains keep working while cloud brains cannot be listed', async () => {
   const { stateRoot, projectsRoot: brainsRoot, folder } = await workspace();

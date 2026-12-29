@@ -9,7 +9,7 @@ import {
   isStartRecordLine,
   sliceLastSpawnAttempt,
 } from '@inkeep/openknowledge-core';
-import { localBrainsFolder } from '@inkeep/openknowledge-core/brain-discovery';
+import { AGENT_ASKS_USER, localBrainsFolder } from '@inkeep/openknowledge-core/brain-discovery';
 import {
   agentConnectionType,
   CONNECTION_TYPE_HEADER,
@@ -27,6 +27,7 @@ import {
   isProcessAlive,
   LOCAL_BRAIN_SCOPE,
   lockBaseUrl,
+  RUNTIME_VERSION,
   readServerLock,
 } from '@inkeep/openknowledge-server';
 import {
@@ -84,7 +85,7 @@ function readFolderStartDiagnostic(path: string): string {
     : diagnostic;
 }
 
-export type HostReadiness = 'ready' | 'outdated' | 'other-project' | 'unreachable';
+export type HostReadiness = 'ready' | 'outdated' | 'other-project' | 'failing' | 'unreachable';
 
 export function hostAnswer(response: Response): { contract: string | null; id: string | null } {
   return {
@@ -114,6 +115,7 @@ export function liveHost(brain: ImportedLocalBrain) {
         base,
         pid: lock.pid,
         startedAt: lock.startedAt,
+        runtimeVersion: lock.runtimeVersion,
       };
 }
 
@@ -307,7 +309,7 @@ export async function probeBrainHost(
         await wait(100);
         continue;
       }
-      return 'unreachable';
+      return response.status === 500 ? 'failing' : 'unreachable';
     }
     return 'outdated';
   }
@@ -371,7 +373,7 @@ function safeKeepaliveCause(event: string, context?: Record<string, unknown>): s
   if (
     context?.errorName === HOST_NOT_READY_ERROR_NAME &&
     typeof context.errorMessage === 'string' &&
-    /^Host readiness (outdated|other-project|unreachable)\.$/.test(context.errorMessage)
+    /^Host readiness (outdated|other-project|failing|unreachable)\.$/.test(context.errorMessage)
   )
     return context.errorMessage;
   if (
@@ -667,6 +669,7 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
     const next = (async () => {
       const base = await folderBase(brain);
       const url = `${base}${BRAIN_MCP_PATH}`;
+      const asked = liveHost(brain);
       const readiness = await probeBrainHost(send, url, brain.projectId, {
         nameBrain: true,
         ...(options.onConnectionError ? { onConnectionError: options.onConnectionError } : {}),
@@ -675,7 +678,17 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
         kind: 'folder',
         readiness,
       });
-      if (readiness !== 'ready') throw new HostNotReadyError(readiness);
+      if (readiness !== 'ready') {
+        const server = readiness === 'failing' ? liveHost(brain) : undefined;
+        throw new HostNotReadyError(
+          readiness,
+          server?.base === base &&
+            server.startedAt === asked?.startedAt &&
+            server.runtimeVersion !== RUNTIME_VERSION
+            ? server.runtimeVersion
+            : undefined,
+        );
+      }
       return url;
     })().catch((error: unknown) => {
       if (hosts.get(brain.projectId) === next) hosts.delete(brain.projectId);
@@ -689,6 +702,13 @@ export function createLocalBrains(options: LocalBrainsOptions): LocalBrains {
     const fail = nothingRan(tool);
     if (error instanceof ConnectionBlockedError) return provenNothingRan(tool, error.result);
     const label = `${LOCAL_BRAIN_SCOPE}/${brain.alias}`;
+    if (error instanceof HostNotReadyError && error.otherVersion !== undefined) {
+      const { command, selection } = terminalSignInAdvice();
+      return fail(
+        'brain-unavailable',
+        `OpenKnowledge ${error.otherVersion} is still serving \`${label}\`, so nothing ran. Run \`${command} stop ${label}\`, then retry. ${selection ? `${selection} ` : ''}${AGENT_ASKS_USER}`,
+      );
+    }
     if (error instanceof HostNotReadyError)
       return error.readiness === 'outdated'
         ? fail(
@@ -1029,8 +1049,10 @@ class ConnectionBlockedError extends Error {
 
 class HostNotReadyError extends Error {
   readonly readiness: HostReadiness;
-  constructor(readiness: HostReadiness) {
+  readonly otherVersion: string | undefined;
+  constructor(readiness: HostReadiness, otherVersion?: string) {
     super(`Host readiness ${readiness}.`);
+    this.otherVersion = otherVersion;
     this.name = HOST_NOT_READY_ERROR_NAME;
     this.readiness = readiness;
   }

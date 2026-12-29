@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import type { UserConfig } from 'tsdown';
 import { defineConfig } from 'tsdown';
-import { helperBundleGuard, lightEntryGuard } from './scripts/brain-bundle-guard.ts';
+import { helperBundleGuard, lightEntryGuard, packLateParts } from './scripts/brain-bundle-guard.ts';
 import { libraryBundleGuard } from './scripts/library-bundle-guard.ts';
 
 // jsonc-parser's package `main` is a UMD bundle whose `require('./impl/format')`
@@ -156,7 +156,12 @@ export default defineConfig([
     dts: false,
     clean: false,
     minify: true,
-    plugins: [...sharedPlugins, helperInItsOwnFile, lightEntryGuard(['cli', 'openknowledge'])],
+    plugins: [
+      ...sharedPlugins,
+      helperInItsOwnFile,
+      lightEntryGuard(['cli', 'openknowledge']),
+      packLateParts(),
+    ],
     inputOptions: sharedInputOptions,
     deps: {
       neverBundle: nativeAddonNeverBundle,

@@ -7,7 +7,10 @@ registerWindowsProcessStartReader({
   warn: (data, message) => getCliLogger()?.warn(data, message),
 });
 
+import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { CLI_NAME } from '@inkeep/openknowledge-core';
 import {
   exportReleaseVersion,
@@ -32,6 +35,41 @@ import { chosenLogLevel, unsupportedLogLevelMessage } from './main-root-options.
 import { earlyHandshakeAnswers, WorkingDirectoryError } from './working-directory.ts';
 
 exportReleaseVersion(process.env, fileURLToPath(import.meta.url));
+
+const RUNS_THROUGH_UPDATES = ['start', 'host', 'folder-sync', 'mcp', 'mcp-proxy'];
+
+function keepLateParts(command: string): void {
+  if (process.versions.electron || !RUNS_THROUGH_UPDATES.includes(command)) return;
+  let packed: Buffer;
+  try {
+    packed = readFileSync(`${import.meta.filename}.late-parts.gz`);
+  } catch {
+    return;
+  }
+  const folder = new URL('./', import.meta.url).href;
+  let parts: Record<string, string> | undefined;
+  registerHooks({
+    resolve(specifier, context, next) {
+      try {
+        return next(specifier, context);
+      } catch (error) {
+        if (!specifier.startsWith('./') || !context.parentURL?.startsWith(folder)) throw error;
+        return { url: new URL(specifier, context.parentURL).href, shortCircuit: true };
+      }
+    },
+    load(url, context, next) {
+      try {
+        return next(url, context);
+      } catch (error) {
+        if (!url.startsWith(folder)) throw error;
+        parts ??= JSON.parse(gunzipSync(packed).toString('utf8'));
+        const source = parts?.[url.slice(folder.length)];
+        if (source === undefined) throw error;
+        return { format: 'module', source, shortCircuit: true };
+      }
+    },
+  });
+}
 
 function applyLogLevel(word: string): void {
   const level = chosenLogLevel(word);
@@ -61,6 +99,7 @@ const program = createCliProgram(process, async (thisCommand, actionCommand) => 
     applyLogLevel(String(thisCommand.opts().logLevel));
 
   const actionName = actionCommand.name();
+  keepLateParts(actionCommand === thisCommand ? 'start' : actionName);
   if (
     (actionName === 'mcp-proxy' ||
       actionName === 'folder-sync' ||
@@ -129,6 +168,7 @@ if (followsEnvironmentProxy(argv)) followEnvironmentProxy(import.meta.url);
 
 const dispatch = await parseCli(program, process.argv, process.cwd());
 if (dispatch !== null) {
+  keepLateParts('start');
   if (dispatch.logLevel !== null) applyLogLevel(dispatch.logLevel);
   initCliLogger({ command: 'open-file', cwd: process.cwd() });
   getCliLogger()?.info(

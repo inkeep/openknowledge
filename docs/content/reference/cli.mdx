@@ -339,12 +339,12 @@ To settle a conflict, run `folder-sync conflicts stage <conflictId> --strategy m
 
 ## Manage local servers
 
-Each local folder brain has a server. The desktop app manages them through a background process. With only npm, the first command or MCP tool that needs one starts it, and it exits after ten idle minutes or once an npm update has replaced it.
+Each local folder brain has a server. The desktop app manages them through a background process. With only npm, the first command or MCP tool that needs the background process starts it, and it exits after ten idle minutes or once an npm update has replaced it. A brain's server can outlive it, and keeps the version it started with until it restarts.
 
 | Command | What it does |
 | --- | --- |
 | `openknowledge ps` | List the background process, synced folders, servers, MCP connections and chats. Add `--json` for one object. |
-| `openknowledge stop <brain>` | Stop a server. The next agent request can restart it. Pass its `qualifiedName` or alias. |
+| `openknowledge stop <brain>` | Stop a server the background process manages. The next agent request can restart it. Pass its `qualifiedName` or alias. |
 | `openknowledge stop all` | Stop every local server this edition manages. |
 | `openknowledge start-at-login` | Choose `off`, `background` or `app`. `status` shows [what starts at login](./configuration.mdx#start-at-login). |
 | `openknowledge rotate-token` | Replace and print the token agents use to connect by URL. |

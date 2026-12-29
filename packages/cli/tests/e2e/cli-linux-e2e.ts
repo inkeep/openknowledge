@@ -1,7 +1,9 @@
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
   existsSync,
+  globSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -19,6 +21,7 @@ import { getMachineId } from '@inkeep/openknowledge-server';
 import { uploadOverV1 } from '@inkeep/openknowledge-server/testing';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest';
 import {
   legacyServerLock,
@@ -352,8 +355,21 @@ describe(`CLI Linux e2e (${SUT_MODE} SUT)`, () => {
   }, 70_000);
 
   test.runIf(SUT_MODE === 'packed')(
-    'the running server returns a link for its first picture after the installed files go away',
-    async () => {
+    'start finds the running brain also when the package lacks its copy of the late parts',
+    () => {
+      const [copy] = globSync(join(dirname(H.cliPath), '*.late-parts.gz'));
+      const away = `${copy}.away`;
+      renameSync(copy, away);
+      onTestFinished(() => renameSync(away, copy));
+      const result = runOk(['start', '--no-open-browser']);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain(`(pid ${H.server?.pid})`);
+    },
+  );
+
+  test.runIf(SUT_MODE === 'packed')(
+    'the running server handles its first picture, API reference and MCP calls after the installed files go away',
+    async ({ signal }) => {
       const url = `http://127.0.0.1:${START_PORT}`;
       const listing = await fetch(`${url}/v1/brains/local/files`, {
         headers: { 'openknowledge-connection-type': 'cli' },
@@ -371,6 +387,66 @@ describe(`CLI Linux e2e (${SUT_MODE} SUT)`, () => {
         kind: 'completed',
         path: expect.stringMatching(/pasted\.png$/),
       });
+
+      for (const path of ['/v1/docs/openapi.json', '/v1/local/openapi.json']) {
+        const schema = await fetch(url + path, {
+          headers: { 'openknowledge-connection-type': 'cli' },
+          signal,
+        });
+        expect.soft(schema.status, path).toBe(200);
+      }
+
+      const client = new Client({ name: 'ok-e2e', version: '0.0.0' });
+      onTestFinished(() => client.close());
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(`${url}/brain-mcp`), {
+          requestInit: { headers: { 'openknowledge-connection-type': 'local_mcp' } },
+        }),
+        { signal },
+      );
+      const upload = await client.callTool(
+        {
+          name: 'upload',
+          arguments: {
+            name: 'agent.png',
+            content: png.toString('base64'),
+            size: png.length,
+            sha256: createHash('sha256').update(png).digest('hex'),
+          },
+        },
+        undefined,
+        { signal },
+      );
+      expect.soft(upload.structuredContent, JSON.stringify(upload)).toBeOneOf([
+        expect.objectContaining({ asset: expect.objectContaining({ path: 'agent.png' }) }),
+        {
+          error: expect.objectContaining({
+            code: 'asset-not-ready',
+            message: expect.stringContaining('the brain has not indexed it yet'),
+          }),
+        },
+      ]);
+      const uploaded = join(H.contentDir, 'agent.png');
+      expect.soft(existsSync(uploaded), JSON.stringify(upload)).toBe(true);
+      if (existsSync(uploaded)) expect.soft(readFileSync(uploaded)).toEqual(png);
+      const shell = await client.callTool(
+        { name: 'exec', arguments: { command: "echo sand | sed 's/sand/stone/'" } },
+        undefined,
+        { signal },
+      );
+      expect(shell.structuredContent).toMatchObject({ exitCode: 0, stdout: 'stone\n' });
+      await expect
+        .poll(
+          async () => {
+            const files = await fetch(`${url}/v1/brains/local/files`, {
+              headers: { 'openknowledge-connection-type': 'cli' },
+              signal,
+            });
+            return files.text();
+          },
+          { timeout: 15_000 },
+        )
+        .toContain('"agent.png"');
     },
   );
 

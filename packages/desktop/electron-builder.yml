@@ -37,6 +37,7 @@ files:
   - "!**/node_modules/@inkeep/*/{.env*,.dev.vars*}"
   - "!**/node_modules/**/*.{ts,mts,cts,tsx}"
   - "!**/node_modules/@inkeep/openknowledge/dist/public/**"
+  - "!**/node_modules/@inkeep/openknowledge/dist/*.late-parts.gz"
   - "!**/node_modules/@inkeep/openknowledge-native-config/!(index.js|package.json|native-config.*.node){,/**}"
   - "!**/node_modules/@inkeep/openknowledge-native-config/*/**"
   - "!**/node_modules/mermaid/dist/mermaid{.js,.min.js,.esm.mjs,.esm.min.mjs}"
@@ -101,6 +102,7 @@ extraResources:
       - "!**/*.d.mts.map"
       - "!**/*.d.ts"
       - "!**/*.d.ts.map"
+      - "!**/*.late-parts.gz"
   # WARN: Keep the Windows shell, .cmd and .ps1 wrappers in cli/bin.
   #   build/installer.nsh adds that directory to PATH.
   # `@inkeep/openknowledge-server`'s `version-constants.ts` reads its
