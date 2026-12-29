@@ -350,6 +350,23 @@ describe('compiled slide admission', () => {
     expect((await compiledSlide(preview.direct, 1)).body).toContain('Edit 8');
   }, 60_000);
 
+  test('serves each compiled heading when its edit is acknowledged', async () => {
+    const source = deck('---\nslides: true\n---\n\n# Edit 0\n');
+    const rig = await previewRig();
+    const preview = await rig.open(source);
+    for (let seq = 1; seq <= 8; seq++) {
+      const heading = `Edit ${seq}`;
+      await preview.runtime.update({
+        ...source,
+        seq,
+        content: source.content.replace('Edit 0', heading),
+      });
+      const slide = await compiledSlide(preview.direct, 1);
+      expect(slide.status).toBe(200);
+      expect(slide.body).toContain(heading);
+    }
+  }, 60_000);
+
   test('serves only the slide modules the deck itself imports', async () => {
     const source = deck('---\nslides: true\n---\n\n# Native one\n\n---\n\n# Native two\n');
     const rig = await previewRig();
