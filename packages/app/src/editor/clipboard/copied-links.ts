@@ -1,3 +1,4 @@
+import { wikiLinkHoldsTarget } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import {
   replaceHtmlTags,
   replaceTagReferenceAttrs,
@@ -10,7 +11,10 @@ import {
   buildRelativeMarkdownHref,
   classifyMarkdownHref,
 } from '@inkeep/openknowledge-core/utils/link-targets';
-import { decodeHrefPathSegment } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
+import {
+  decodeHrefPathSegment,
+  encodeHrefPath,
+} from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import { wikiLinkTargetForPage } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { Fragment, type Node } from '@tiptap/pm/model';
 import { resolveNavigationTarget } from '../../components/navigation-targets';
@@ -19,6 +23,7 @@ import { resolveAssetHrefPath, resolveDocumentForFileHref } from '../extensions/
 import { DOC_RELATIVE_SRC_COMPONENTS } from '../extensions/media-render-props';
 import { listedFileTargets } from '../listed-file-targets';
 import type { PageListCacheSnapshot } from '../page-list-cache';
+import { resolveUnresolvedWikiEmbedSrc, WIKI_EMBED_COMPONENTS } from '../wiki-embed-target';
 import { markdownLinkUnlessWikiLinkHolds } from '../wiki-link-suggestion/picked-link';
 import { opensCopiedHeading, type PlaceOnPage } from './copied-headings';
 import type { CopyPage } from './own-clipboard-text';
@@ -96,6 +101,29 @@ export function linksForPaste(
     }
   };
 
+  const changesFolder = folder(from.path) !== folder(to);
+  const pathToKeep = (resolve: (page: string) => { path: string; opens: string } | undefined) => {
+    if (!changesFolder) return;
+    const before = resolve(from.path);
+    if (before && before.opens !== resolve(to)?.opens) return before.path;
+  };
+
+  const wikiAddress = (target: unknown, src: unknown) => {
+    if (typeof target !== 'string') return;
+    const path = pathToKeep((page) => {
+      const original = page === from.path ? src : target;
+      const resolved = resolveUnresolvedWikiEmbedSrc(original, target, page, cache) ?? original;
+      if (typeof resolved !== 'string' || !resolved.startsWith('/')) return;
+      const file = resolved.slice(1);
+      if (cache.assetPaths?.has(file) || listedFileTargets(cache)?.has(file))
+        return { path: file, opens: file };
+    });
+    if (!path) return;
+    const name = `/${path}`;
+    const written = wikiLinkHoldsTarget(name) && !name.includes('?') ? name : encodeHrefPath(name);
+    return { target: written, sourceTarget: null, src: name };
+  };
+
   const address = (href: unknown, { opensHere }: Pick<CopiedAlong, 'opensHere'>, media = false) => {
     if (typeof href !== 'string' || href.startsWith('/')) return;
     if (!media && href.startsWith('#') && href.length > 1) {
@@ -103,13 +131,12 @@ export function linksForPaste(
       if (opensHere(decodeHrefPathSegment(anchor))) return;
       return buildRelativeMarkdownHref(to, from.path, anchor);
     }
-    if (folder(from.path) === folder(to)) return;
-    const before = target(href, from.path, media);
-    if (!before || before.opens === target(href, to, media)?.opens) return;
+    const before = pathToKeep((page) => target(href, page, media));
+    if (!before) return;
     const suffix = href.search(/[?#]/);
     const slash = (suffix < 0 ? href : href.slice(0, suffix)).endsWith('/') ? '/' : '';
-    let path = buildRelativeMarkdownHref(to, before.path);
-    if (folder(to) === `${before.path}/`) path = `.${path}`;
+    let path = buildRelativeMarkdownHref(to, before);
+    if (folder(to) === `${before}/`) path = `.${path}`;
     const next = path + slash + (suffix < 0 ? '' : href.slice(suffix));
     if (next !== href) return next;
   };
@@ -160,7 +187,17 @@ export function linksForPaste(
     const { type, attrs } = node;
     let result = node;
     for (const mark of node.marks) {
-      if (mark.type.name !== 'link' || mark.attrs.sourceForm === 'wikiembed') continue;
+      if (mark.type.name !== 'link') continue;
+      if (mark.attrs.sourceForm === 'wikiembed') {
+        const embed = wikiAddress(mark.attrs.target, mark.attrs.href);
+        if (embed) {
+          const { src: href, ...target } = embed;
+          const alias = mark.attrs.alias ?? node.text;
+          const link = mark.type.create({ ...mark.attrs, ...target, href, alias });
+          result = result.mark(link.addToSet(result.marks));
+        }
+        continue;
+      }
       const href = address(mark.attrs.href, along);
       const label = mark.attrs.refLabel;
       const inline = label && mark.attrs.href && along.inlineLabels(normalizeReferenceLabel(label));
@@ -199,6 +236,14 @@ export function linksForPaste(
       (type.name === 'jsxComponent' || type.name === 'jsxInline')
     ) {
       const props = { ...attrs.props };
+      const isWrittenAsEmbed = 'sourceTarget' in props || attrs.sourceRaw.startsWith('![[');
+      if (WIKI_EMBED_COMPONENTS.has(attrs.componentName) && isWrittenAsEmbed) {
+        const embed = wikiAddress(props.target, props.src);
+        if (embed) {
+          Object.assign(props, embed);
+          next = { ...attrs, props };
+        }
+      }
       if (type.name === 'jsxComponent' && attrs.componentName === 'CommonMarkImage') {
         props.src = authoredImageUrl(props.src, props.sourceUrl);
         delete props.sourceUrl;

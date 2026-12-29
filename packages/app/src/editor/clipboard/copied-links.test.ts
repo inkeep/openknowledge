@@ -4,11 +4,13 @@ import { attributeOnTag } from '@inkeep/openknowledge-core/registry';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { getSchema } from '@tiptap/core';
 import { Fragment, type Node } from '@tiptap/pm/model';
+import { AllSelection, EditorState } from '@tiptap/pm/state';
 import { assert, expect, test } from 'vitest';
 import { documentIndexOf } from '../document-index';
 import type { PageListCacheSnapshot } from '../page-list-cache';
 import { headingNamesKept } from './copied-headings';
 import { linksForPaste } from './copied-links';
+import { contentHtmlWouldChange } from './page-independent-content';
 
 const md = new MarkdownManager({
   extensions: sharedExtensions,
@@ -93,6 +95,11 @@ test.each([
   ['unchanged destination', '[Listen](../Field/./Birds.md)', '[Listen](../Field/./Birds.md)'],
   ['page with a namesake in Review', '[Map](Map.md)', '[Map](../Field/Map.md)'],
   ['picture with a namesake in Review', '![Bird](robin.png)', '![Bird](../Field/robin.png)'],
+  [
+    'wiki pictures, qualifying only the name that would open another file',
+    '![[robin.png|240]]\n\nSee ![[robin.png|Red breast]] and ![[cover.png]].',
+    '![[/Field/robin.png|240]]\n\nSee ![[/Field/robin.png|Red breast]] and ![[cover.png]].',
+  ],
   ['heading on the source page', '[Listen](#song)', '[Listen](../Field/Notes.md#song)'],
   [
     'heading that is copied along',
@@ -199,6 +206,77 @@ test.each([
   ],
 ])('a paste into a new page keeps the original %s', (_, markdown, expected) => {
   expect(saved(pasted(markdown))).toBe(expected);
+});
+
+test.each([
+  ['a short name', 'Field', 'robin.png', '/Field/robin.png'],
+  ['a file found already', 'Field', '/Field/robin.png', '/Field/robin.png'],
+  ['a folder with brackets', 'Field [1]', 'robin.png', '/Field%20%5B1%5D/robin.png'],
+])(
+  'a pasted wiki picture, copied with %s, shows and saves the same file',
+  (_, folder, src, target) => {
+    const path = `${folder}/Notes.md`;
+    const doc = schema.nodeFromJSON(md.parse('![[robin.png|240]]', { sourcePath: path }));
+    const [picture] = doc.children;
+    assert(picture);
+    const copied = Fragment.from(
+      picture.type.create({ ...picture.attrs, props: { ...picture.attrs.props, src } }),
+    );
+    const rebase = linksForPaste(
+      { ...from, path, headings: headingNamesKept(copied, doc) },
+      { path: 'Review/New.md', page: schema.nodeFromJSON(md.parse('')) },
+      {
+        ...listing,
+        assetPaths: new Set([`${folder}/robin.png`, 'Review/robin.png']),
+        pagesByDocId: new Map([[from.id, path]]),
+      },
+    );
+    assert(rebase);
+    expect(rebase(copied).firstChild?.attrs.props).toMatchObject({
+      src: `/${folder}/robin.png`,
+      target,
+    });
+  },
+);
+
+test('an inline wiki picture that came back from a copied cell keeps its file, too', () => {
+  const doc = pasted('See ![[robin.png|Red breast]].');
+  const line = doc.firstChild;
+  assert(line);
+  const cell = line.children.map((node) => {
+    const { sourceTarget: _, ...props } = node.attrs.props ?? {};
+    const sourceRaw = '![[robin.png|Red breast]]';
+    return node.isText
+      ? node
+      : node.type.create({
+          ...node.attrs,
+          sourceRaw,
+          props: { ...props, src: 'robin.png', target: 'robin.png' },
+        });
+  });
+  const copied = Fragment.from(line.copy(Fragment.from(cell)));
+  const rebase = linksForPaste(
+    { ...from, headings: headingNamesKept(copied, doc) },
+    { path: 'Review/New.md', page: doc },
+    listing,
+  );
+  assert(rebase);
+  const kept = doc.copy(rebase(copied));
+  expect(saved(kept)).toBe('See ![[/Field/robin.png|Red breast]].');
+  expect(kept.firstChild?.child(1).attrs.props.src).toBe('/Field/robin.png');
+});
+
+test('copying a pasted inline file again keeps the wiki embed and its page number', () => {
+  const doc = pasted('See ![[info.pdf#page=3]].', {
+    ...listing,
+    assetPaths: new Set(['Field/info.pdf', 'Review/info.pdf']),
+  });
+  expect(doc.firstChild?.child(1).marks[0]?.attrs.href).toBe('/Field/info.pdf');
+  const state = EditorState.create({ doc, selection: new AllSelection(doc) });
+  const copied = contentHtmlWouldChange(state.selection.content(), state);
+  expect(copied && saved(doc.copy(copied.content))).toBe(
+    'See ![[/Field/info.pdf#page=3|info.pdf#page=3]].',
+  );
 });
 
 test.each([
