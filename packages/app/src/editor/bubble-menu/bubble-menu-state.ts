@@ -3,7 +3,9 @@ import type { EditorView } from '@tiptap/pm/view';
 import type { Editor } from '@tiptap/react';
 import { getEditorSourceMode } from '../extensions/editor-mode-context';
 import { findMarkIdAt } from '../extensions/mark-identity';
+import { getCurrentMarkInfo } from '../extensions/mark-interaction-bridge';
 import { findOwnsSelection } from '../find-replace/tiptap-find-replace-extension';
+import { cutsHtmlTag, isHtmlTagAddress } from '../html-attribute-link';
 import { isFileNodeSelected } from './FileBubbleButtons';
 import { isImageNodeSelected } from './ImageAlignButtons';
 
@@ -80,9 +82,11 @@ export function resolveAddLinkShortcutAction(editor: Editor): AddLinkShortcutAct
   if (selection.empty) {
     if (selection.$from.parentOffset > 0 && !editor.isActive('link')) return null;
     const markId = findMarkIdAt(editor.state, selection.from, 'link');
-    return markId === null ? null : { kind: 'edit-link', markId };
+    const link = markId === null ? null : getCurrentMarkInfo(editor.state, markId);
+    if (!link || isHtmlTagAddress(editor.state, link)) return null;
+    return { kind: 'edit-link', markId: link.id };
   }
-  if (!selectionShowsBubbleMenu({ editor })) return null;
+  if (!selectionShowsBubbleMenu({ editor }) || cutsHtmlTag(selection)) return null;
   if (isImageNodeSelected(editor) || isFileNodeSelected(editor)) return null;
   return { kind: 'open-popover' };
 }

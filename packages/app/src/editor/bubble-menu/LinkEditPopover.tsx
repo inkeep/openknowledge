@@ -1,6 +1,6 @@
 import { Toolbar } from '@base-ui/react/toolbar';
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { Editor } from '@tiptap/react';
+import { type Editor, useEditorState } from '@tiptap/react';
 import { ArrowUpRight, CornerDownLeft, Link, Trash2 } from 'lucide-react';
 import {
   type Dispatch,
@@ -18,6 +18,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { formatShortcut, matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { detectClipboardPrefillUrl } from '../clipboard/lone-url';
 import { setPendingLinkEdit } from '../extensions/link-edit-autoopen';
+import { cutsHtmlTag } from '../html-attribute-link';
 import { getInteractionLayer } from '../interaction-layer-host';
 import { buildCurrentRelativeMarkdownHref, openLinkInNewTab } from '../internal-link-helpers';
 import { type LinkPathSuggestion, LinkPathSuggestionInput } from '../link-path-suggestions';
@@ -83,6 +84,10 @@ export function LinkEditPopover({
   const listing = usePageList();
   const { folderPaths, loading, pages } = listing;
 
+  const cutsTag = useEditorState({
+    editor,
+    selector: ({ editor }) => cutsHtmlTag(editor.state.selection),
+  });
   const isLinkActive = editor.state.selection.empty && editor.isActive('link');
   const currentUrl = editor.getAttributes('link').href ?? '';
 
@@ -280,6 +285,8 @@ export function LinkEditPopover({
       </Toolbar.Group>
     );
   }
+
+  if (cutsTag) return null;
 
   return (
     <Tooltip>

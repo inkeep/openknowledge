@@ -818,6 +818,19 @@ describe('what the toolbar of a link calls it and offers', () => {
     ]);
   });
 
+  test('only the address inside the HTML tag leaves out Edit and Remove', async () => {
+    const url = 'https://garden.example/fern';
+    const components = '<Highlight>x</Highlight> '.repeat(20);
+    const { editor } = mountNote(`${components}Photo <img src="${url}" width="40"> from ${url}`);
+    const { firstChild } = editor.state.doc;
+    expect(firstChild?.firstChild?.type.name).toBe('jsxInline');
+    const name = `External link: ${url}`;
+    expect(await readToolbars(editor)).toEqual([
+      { name, follows: true, offers: ['Copy link'], says: null },
+      { name, follows: true, offers: EDITABLE, says: null },
+    ]);
+  });
+
   test('in a brain: a missing page can be created', async () => {
     const missing = { follows: false, offers: ['Create page', ...EDITABLE] };
     const rows: readonly Row[] = [
@@ -1092,6 +1105,24 @@ test.each([
     expect(savedText(editor)).toBe(`See ${saved} today`);
   },
 );
+
+test('the text toolbar leaves out Insert link over part of an HTML address', async () => {
+  const text = "See <a\nhref = 'https://garden.example/fern' title='Plant'>Fern</a>";
+  const { editor } = mountNote(text, { formatting: true });
+  const from = text.indexOf('garden') + 1;
+  act(
+    () =>
+      void editor
+        .chain()
+        .focus()
+        .setTextSelection({ from, to: from + 6 })
+        .run(),
+  );
+
+  const formatting = page.getByTestId('bubble-menu-bar');
+  await expect.element(formatting.getByRole('button', { name: 'Bold' })).toBeVisible();
+  expect(formatting.getByRole('button', { name: 'Insert link' }).query()).toBeNull();
+});
 
 async function linkWordsInTextToolbar(typed: string): Promise<string> {
   const { editor } = mountNote('See hours today', { formatting: true });

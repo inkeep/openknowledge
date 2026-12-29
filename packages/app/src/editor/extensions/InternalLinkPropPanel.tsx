@@ -53,6 +53,7 @@ import { normalizeDocPathInput } from '../../lib/doc-paths';
 import { pageLabelOf } from '../../lib/listed-entry';
 import { cn } from '../../lib/utils';
 import { editorOpensFileUrlLinks, opensFileUrlLink } from '../file-url-link-click';
+import { isHtmlTagAddress } from '../html-attribute-link';
 import {
   type ChipLinkNavigation,
   chipLinkActivation,
@@ -277,8 +278,9 @@ export function InternalLinkPropPanel({
     (info?.attrs?.href as string | undefined) ??
     '';
   const linkStyle = info?.attrs?.linkStyle;
+  const inHtmlTag = info && isHtmlTagAddress(editor.state, info);
   const canEditDestination =
-    linkStyle !== 'full' && linkStyle !== 'collapsed' && linkStyle !== 'shortcut';
+    !inHtmlTag && linkStyle !== 'full' && linkStyle !== 'collapsed' && linkStyle !== 'shortcut';
 
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
@@ -752,7 +754,7 @@ export function InternalLinkPropPanel({
               </Tooltip>
             ) : null}
             <CopyButton text={href} label={t`Copy link`} size="icon-sm" />
-            {readOnly ? null : (
+            {readOnly || inHtmlTag ? null : (
               <Tooltip>
                 <TooltipTrigger
                   render={
