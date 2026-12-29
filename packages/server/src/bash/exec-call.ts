@@ -98,7 +98,7 @@ import { SearchLiterals } from './search-literals.ts';
 
 const log = getLogger('bash:exec-call');
 
-export const EXEC_QUEUE_BOUND = 16;
+export const EXEC_QUEUE_BOUND = 256;
 
 export const EXEC_QUEUE_MAX_WAIT_MS = 10_000;
 
@@ -933,7 +933,8 @@ async function runTracedExecCall(
 ): Promise<ExecCallOutcome> {
   const waitSeconds = Math.ceil(deps.queue.maxWaitMs / 1000);
   const retryAfter = () => {
-    const seconds = Math.max(1, Math.ceil(deps.queue.estimatedWaitMs() / 1000));
+    const estimated = Math.ceil(deps.queue.estimatedWaitMs() / 1000);
+    const seconds = Math.min(waitSeconds, Math.max(1, estimated));
     return `Retry after ${seconds} second${seconds === 1 ? '' : 's'}.`;
   };
   const search = execSearchOf(request.command);

@@ -45,6 +45,26 @@ test('a read gets the next turn while a committed move waits for its file', asyn
   expect(await move).toMatchObject({ kind: 'ran', waiting: new Map() });
 });
 
+test('a refused command is told to wait no longer than the queue lets any command wait', async () => {
+  const queue = new ExecQueue(256, 40);
+  await queue.enter(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  const gate = Promise.withResolvers<void>();
+  const running = queue.enter(() => gate.promise);
+  const waiting = Array.from({ length: 60 }, () => queue.enter(async () => undefined));
+  expect(queue.estimatedWaitMs()).toBeGreaterThan(2_000);
+
+  expect(await runExecCall({ ...testExecDeps(), queue }, { command: 'ls', attribution })).toEqual({
+    kind: 'busy',
+    error: {
+      code: 'brain-busy',
+      retryable: true,
+      message: expect.stringMatching(/Nothing was applied\. Retry after 1 second\.$/),
+    },
+  });
+  gate.resolve();
+  await Promise.all([running, ...waiting]);
+});
+
 test('an exec save refused while the writes held during the open are still being applied says so and stays retryable', async () => {
   const result = await runExecCall(
     { ...testExecDeps(), writeAdmission: refusingAdmission(BrainOpenRefusal.applying()) },

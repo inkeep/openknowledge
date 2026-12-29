@@ -17,6 +17,12 @@ test('a custom bound admits one running call plus the configured waiters', async
   await expect(Promise.all([first, second, third])).resolves.toEqual([undefined, 2, 3]);
 });
 
+test('forty short commands that arrive at once all get their turn', async () => {
+  const queue = new ExecQueue();
+  const calls = Array.from({ length: 40 }, (_, index) => queue.enter(async () => index));
+  expect(await Promise.all(calls)).toEqual(Array.from(calls.keys()));
+});
+
 test.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1])('refuses an invalid queue bound: %s', (bound) => {
   expect(() => new ExecQueue(bound)).toThrow(
     'Exec queue bound must be a non-negative safe integer.',
