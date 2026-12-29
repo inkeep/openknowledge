@@ -460,8 +460,14 @@ msgstr "{agentName} জানিয়েছে: {headline}"
 msgid "{agentName} restarted during the sign-in. Sign in again."
 msgstr "সাইন ইনের সময় {agentName} আবার চালু হয়েছে। আবার সাইন ইন করুন।"
 
+msgid "{agentName} stopped before finishing. Check what it did before you send this message again."
+msgstr "{agentName} কাজ শেষ করার আগেই থেমে গেছে। এই বার্তাটি আবার পাঠানোর আগে কী কী কাজ হয়েছে তা দেখে নিন।"
+
 msgid "{agentName} stopped unexpectedly."
 msgstr "{agentName} অপ্রত্যাশিতভাবে থেমে গেছে।"
+
+msgid "{agentName} stopped unexpectedly. Check what it did before you send this message again."
+msgstr "{agentName} অপ্রত্যাশিতভাবে থেমে গেছে। এই বার্তাটি আবার পাঠানোর আগে কী কী কাজ হয়েছে তা দেখে নিন।"
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} একটি ত্রুটি নিয়ে থেমে গেছে।"

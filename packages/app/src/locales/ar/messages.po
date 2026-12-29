@@ -460,8 +460,14 @@ msgstr "{agentName} أبلغ: {headline}"
 msgid "{agentName} restarted during the sign-in. Sign in again."
 msgstr "أُعيد تشغيل {agentName} أثناء تسجيل الدخول. سجّل الدخول مرة أخرى."
 
+msgid "{agentName} stopped before finishing. Check what it did before you send this message again."
+msgstr "توقّف {agentName} قبل إكمال المهمة. تحقّق مما فعله قبل إرسال هذه الرسالة مرة أخرى."
+
 msgid "{agentName} stopped unexpectedly."
 msgstr "توقّف {agentName} بشكل غير متوقّع."
+
+msgid "{agentName} stopped unexpectedly. Check what it did before you send this message again."
+msgstr "توقّف {agentName} بشكل غير متوقّع. تحقّق مما فعله قبل إرسال هذه الرسالة مرة أخرى."
 
 msgid "{agentName} stopped with an error."
 msgstr "توقّف {agentName} بسبب خطأ."

@@ -460,8 +460,14 @@ msgstr "{agentName} 보고: {headline}"
 msgid "{agentName} restarted during the sign-in. Sign in again."
 msgstr "로그인 중에 {agentName}이(가) 다시 시작되었습니다. 다시 로그인하세요."
 
+msgid "{agentName} stopped before finishing. Check what it did before you send this message again."
+msgstr "{agentName}이(가) 작업을 마치기 전에 중지되었습니다. 이 메시지를 다시 보내기 전에 어떤 작업을 했는지 확인하세요."
+
 msgid "{agentName} stopped unexpectedly."
 msgstr "{agentName}이(가) 예기치 않게 중지되었습니다."
+
+msgid "{agentName} stopped unexpectedly. Check what it did before you send this message again."
+msgstr "{agentName}이(가) 예기치 않게 중지되었습니다. 이 메시지를 다시 보내기 전에 어떤 작업을 했는지 확인하세요."
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName}이(가) 오류로 중지되었습니다."

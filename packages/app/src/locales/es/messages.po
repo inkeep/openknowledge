@@ -460,8 +460,14 @@ msgstr "{agentName} informa: {headline}"
 msgid "{agentName} restarted during the sign-in. Sign in again."
 msgstr "{agentName} se reinició durante el inicio de sesión. Vuelve a iniciar sesión."
 
+msgid "{agentName} stopped before finishing. Check what it did before you send this message again."
+msgstr "{agentName} se detuvo antes de terminar. Revisa lo que hizo antes de volver a enviar este mensaje."
+
 msgid "{agentName} stopped unexpectedly."
 msgstr "{agentName} se detuvo inesperadamente."
+
+msgid "{agentName} stopped unexpectedly. Check what it did before you send this message again."
+msgstr "{agentName} se detuvo inesperadamente. Revisa lo que hizo antes de volver a enviar este mensaje."
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} se detuvo con un error."

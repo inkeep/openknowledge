@@ -4,6 +4,7 @@ import {
   type ThreadInstallFailureReason,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { t } from '@lingui/core/macro';
+import type { RenderedItem } from './thread-event-model';
 
 export function threadInstallFailureCopy(
   reason: ThreadInstallFailureReason,
@@ -47,7 +48,14 @@ export function threadInstallFailureHeadline(
     : null;
 }
 
-export function promptFailureHeadline(agentExited: boolean, agentName: string): string {
+export function promptFailureHeadline(
+  { agentExited, hadAgentOutput }: Extract<RenderedItem, { kind: 'notice' }>,
+  agentName: string,
+): string {
+  if (hadAgentOutput)
+    return agentExited
+      ? t`${agentName} stopped unexpectedly. Check what it did before you send this message again.`
+      : t`${agentName} stopped before finishing. Check what it did before you send this message again.`;
   return agentExited
     ? t`${agentName} stopped unexpectedly.`
     : t`Your message didn't reach ${agentName}.`;

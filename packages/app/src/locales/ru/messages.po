@@ -462,8 +462,14 @@ msgstr "Сообщение от агента {agentName}: {headline}"
 msgid "{agentName} restarted during the sign-in. Sign in again."
 msgstr "Агент {agentName} перезапустился во время входа. Войдите снова."
 
+msgid "{agentName} stopped before finishing. Check what it did before you send this message again."
+msgstr "Агент {agentName} остановился, не закончив работу. Прежде чем снова отправлять это сообщение, проверьте, что он уже сделал."
+
 msgid "{agentName} stopped unexpectedly."
 msgstr "Агент {agentName} неожиданно остановился."
+
+msgid "{agentName} stopped unexpectedly. Check what it did before you send this message again."
+msgstr "Агент {agentName} неожиданно остановился. Прежде чем снова отправлять это сообщение, проверьте, что он уже сделал."
 
 msgid "{agentName} stopped with an error."
 msgstr "Агент {agentName} остановился из-за ошибки."

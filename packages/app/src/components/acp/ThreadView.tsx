@@ -4032,7 +4032,7 @@ function ThreadNotice({
       case 'session-setup':
         return t`${agentName} couldn't start a conversation.`;
       case 'prompt':
-        return promptFailureHeadline(item.agentExited === true, agentName);
+        return promptFailureHeadline(item, agentName);
       case 'exited':
         return t`${agentName} stopped unexpectedly.`;
       default:

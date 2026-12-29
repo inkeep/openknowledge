@@ -460,8 +460,14 @@ msgstr "{agentName} 报告：{headline}"
 msgid "{agentName} restarted during the sign-in. Sign in again."
 msgstr "{agentName} 在登录过程中重新启动了。请重新登录。"
 
+msgid "{agentName} stopped before finishing. Check what it did before you send this message again."
+msgstr "{agentName} 还没完成任务就停了下来。再次发送这条消息前，请先查看它已经做了什么。"
+
 msgid "{agentName} stopped unexpectedly."
 msgstr "{agentName} 意外停止了。"
+
+msgid "{agentName} stopped unexpectedly. Check what it did before you send this message again."
+msgstr "{agentName} 意外停止了。再次发送这条消息前，请先查看它已经做了什么。"
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} 因错误已停止。"

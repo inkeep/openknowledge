@@ -103,6 +103,7 @@ interface RenderedNotice {
   attempts: number;
   shownUserMessageSeq?: number;
   agentExited?: true;
+  hadAgentOutput?: true;
 }
 
 interface RenderedDivider {
@@ -380,6 +381,10 @@ function isAgentWork(item: RenderedItem): boolean {
   return item.kind === 'tool_call' || item.kind === 'permission' || item.kind === 'elicitation';
 }
 
+function showsAgentWork(item: RenderedItem): boolean {
+  return isAgentWork(item) && (item.kind !== 'message' || item.text.trim() !== '');
+}
+
 function decidesEndedTurn(event: Extract<ThreadEvent, { kind: 'status' }>): boolean {
   return event.failure !== undefined || event.status !== 'exited';
 }
@@ -398,6 +403,7 @@ export class ThreadRenderModelBuilder {
   private currentTurn: CurrentTurn | null = null;
   private turn = 0;
   private turnFrom = 0;
+  private turnWorkedWithoutRow = false;
   private lastOutput: ThreadOutput | undefined;
   private lastReply: ThreadReply | undefined;
   private tokenUsage: ThreadRenderModel['tokenUsage'] = null;
@@ -498,6 +504,7 @@ export class ThreadRenderModelBuilder {
     this.lastOutput = undefined;
     this.lastReply = undefined;
     this.turnFrom = 0;
+    this.turnWorkedWithoutRow = false;
     this.tokenUsage = null;
     this.terminals = {};
     this.toolCallIndex = new Map();
@@ -687,6 +694,7 @@ export class ThreadRenderModelBuilder {
         break;
       case 'turn_started':
         this.turnFrom = this.items.length;
+        this.turnWorkedWithoutRow = false;
         if (this.currentTurn?.phase !== 'running') this.turn += 1;
         this.closeTurn(seq);
         this.stopUnfinishedToolCalls();
@@ -762,8 +770,10 @@ export class ThreadRenderModelBuilder {
             };
             if (this.shownUserMessageSeq !== null)
               next.shownUserMessageSeq = this.shownUserMessageSeq;
-            if (event.failure?.reason === 'prompt' && this.currentTurn?.phase === 'exited')
-              next.agentExited = true;
+            if (event.failure?.reason === 'prompt') {
+              if (this.currentTurn?.phase === 'exited') next.agentExited = true;
+              if (this.hadAgentOutput()) next.hadAgentOutput = true;
+            }
             const last = this.items[this.items.length - 1];
             if (last?.kind === 'notice' && last.superseded !== true && isSameFailure(last, next)) {
               const merged: RenderedNotice = {
@@ -990,6 +1000,7 @@ export class ThreadRenderModelBuilder {
         break;
       }
       case 'terminal_created':
+        this.turnWorkedWithoutRow = true;
         this.terminals[event.terminalId] = {
           terminalId: event.terminalId,
           command: event.command,
@@ -1092,6 +1103,12 @@ export class ThreadRenderModelBuilder {
         ? { kind: 'message', role, text, messageId }
         : { kind: 'message', role, text, messageId, turn: this.turn, sentAt: ts },
     );
+  }
+
+  private hadAgentOutput(): boolean {
+    const turn = this.currentTurn;
+    if (turn === null || turn.phase === 'ended' || turn.phase === 'settled') return false;
+    return this.turnWorkedWithoutRow || this.items.slice(this.turnFrom).some(showsAgentWork);
   }
 
   private endRunningTurn({
@@ -1278,6 +1295,7 @@ export class ThreadRenderModelBuilder {
       case 'plan': {
         const entries = (update as { entries?: unknown }).entries;
         if (Array.isArray(entries)) {
+          this.turnWorkedWithoutRow = true;
           this.plan = entries
             .map((e) => e as Record<string, unknown>)
             .filter((e) => typeof e.content === 'string')
@@ -1368,6 +1386,7 @@ function normalizeLocations(locations: unknown): Array<{ path: string; line?: nu
 function isSameFailure(a: RenderedNotice, b: RenderedNotice): boolean {
   if (a.tone !== b.tone) return false;
   if (a.text !== b.text) return false;
+  if (a.hadAgentOutput !== b.hadAgentOutput) return false;
   if ((a.failure === null) !== (b.failure === null)) return false;
   if (a.failure !== null && b.failure !== null) {
     if (a.failure.reason !== b.failure.reason) return false;

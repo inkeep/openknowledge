@@ -161,11 +161,11 @@ function outputText(
 }
 
 function promptFailureText(
-  { agentExited, failure }: Extract<RenderedItem, { kind: 'notice' }>,
+  item: Extract<RenderedItem, { kind: 'notice' }>,
   agentName: string,
 ): string {
-  const reason = failure?.agentMessage;
-  const headline = promptFailureHeadline(agentExited === true, agentName);
+  const reason = item.failure?.agentMessage;
+  const headline = promptFailureHeadline(item, agentName);
   return reason ? `${headline} ${reason}` : headline;
 }
 

@@ -446,6 +446,13 @@ describe('composed transcript: a screen reader hears that the agent answered', (
       kind: 'execute',
       status: 'completed',
     });
+  const startedCommand: ThreadEvent = {
+    kind: 'terminal_created',
+    terminalId: 'send',
+    command: 'send',
+    args: [],
+    ts: 2,
+  };
   const promptFailed = (agentMessage: string): ThreadEvent => ({
     kind: 'status',
     status: 'error',
@@ -676,6 +683,99 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     ]);
   });
 
+  test.for<{ after: string; output: ThreadEvent[]; followUp?: true; exited?: true }>([
+    { after: 'a finished step', output: [command('a')] },
+    { after: 'a step recorded before a follow-up', output: [command('a')], followUp: true },
+    { after: 'a reply', output: [chunk('I found the list.')] },
+    {
+      after: 'an unfinished step',
+      output: [
+        su({
+          sessionUpdate: 'tool_call',
+          toolCallId: 'b',
+          title: 'Update the list',
+          kind: 'edit',
+          status: 'in_progress',
+        }),
+      ],
+    },
+    {
+      after: 'a thought',
+      output: [
+        su({
+          sessionUpdate: 'agent_thought_chunk',
+          content: { type: 'text', text: 'I should check the list.' },
+        }),
+      ],
+    },
+    {
+      after: 'an approved request',
+      output: [
+        asked('edit', 'Update the list'),
+        { kind: 'permission_resolved', requestId: 'edit', optionId: 'yes', auto: false, ts: 2 },
+      ],
+    },
+    {
+      after: 'a started command',
+      output: [startedCommand],
+    },
+    {
+      after: 'a plan',
+      output: [
+        su({
+          sessionUpdate: 'plan',
+          entries: [{ content: 'Update the list', priority: 'medium', status: 'completed' }],
+        }),
+      ],
+    },
+    { after: 'a reply followed by a crash', output: [chunk('I found the list.')], exited: true },
+  ])(
+    'a failure after $after shows and announces what to check before resending',
+    async ({ output, followUp, exited }) => {
+      render(<ThreadView info={openThread()} />);
+      const heard = recordAnnouncements();
+      const events: ThreadEvent[] = [
+        { kind: 'user_message', content: 'Update the list and send it.', ts: 1 },
+        started,
+        ...output,
+      ];
+      if (followUp) events.push({ kind: 'user_message', content: 'Include the dates.', ts: 2 });
+      events.push(ended('cancelled'));
+      pushEvents(events, 0);
+      let seq = events.length;
+      if (exited) pushEvent({ kind: 'status', status: 'exited', detail: 'gone', ts: 9 }, seq++);
+      const reason = exited ? 'Connection closed' : 'Usage limit reached';
+      pushEvent(promptFailed(reason), seq);
+      const stopped = exited ? 'Codex stopped unexpectedly.' : 'Codex stopped before finishing.';
+      const headline = `${stopped} Check what it did before you send this message again.`;
+      expect(within(screen.getByTestId('agent-thread-notice')).getByText(headline)).toBeVisible();
+      await waitFor(() => expect(heard).toEqual([`${headline} ${reason}`]));
+    },
+  );
+
+  test('work on an earlier message does not count for the next one', async () => {
+    render(<ThreadView info={openThread()} />);
+    const heard = recordAnnouncements();
+    pushEvents(
+      [
+        started,
+        command('a'),
+        startedCommand,
+        ended('end_turn'),
+        { kind: 'user_message', content: 'Now send it.', ts: 2 },
+        started,
+        ended('cancelled'),
+        promptFailed('Usage limit reached'),
+      ],
+      0,
+    );
+    const notice = within(screen.getByTestId('agent-thread-notice'));
+    expect(notice.getByText("Your message didn't reach Codex.")).toBeVisible();
+    await waitFor(() =>
+      expect(heard.at(-1)).toBe("Your message didn't reach Codex. Usage limit reached"),
+    );
+  });
+
   test('an agent that dies mid-turn is heard to stop, not to miss a message or be interrupted', async () => {
     render(<ThreadView info={openThread()} />);
     screen.getByTestId('agent-thread-composer').focus();
@@ -830,7 +930,9 @@ describe('composed transcript: a screen reader hears that the agent answered', (
       2,
     );
     await waitFor(() =>
-      expect(heard.at(-1)).toBe("Your message didn't reach Codex. Rate limit reached"),
+      expect(heard.at(-1)).toBe(
+        'Codex stopped before finishing. Check what it did before you send this message again. Rate limit reached',
+      ),
     );
     expect(
       within(screen.getByTestId('agent-thread-notice')).getByText('Rate limit reached'),

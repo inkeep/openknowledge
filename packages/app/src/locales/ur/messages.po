@@ -460,8 +460,14 @@ msgstr "{agentName} نے اطلاع دی: {headline}"
 msgid "{agentName} restarted during the sign-in. Sign in again."
 msgstr "سائن ان کے دوران {agentName} دوبارہ شروع ہو گیا۔ دوبارہ سائن ان کریں۔"
 
+msgid "{agentName} stopped before finishing. Check what it did before you send this message again."
+msgstr "{agentName} کام مکمل کرنے سے پہلے رک گیا۔ یہ پیغام دوبارہ بھیجنے سے پہلے دیکھ لیں کہ اس نے کیا کیا ہے۔"
+
 msgid "{agentName} stopped unexpectedly."
 msgstr "{agentName} غیر متوقع طور پر رک گیا۔"
+
+msgid "{agentName} stopped unexpectedly. Check what it did before you send this message again."
+msgstr "{agentName} غیر متوقع طور پر رک گیا۔ یہ پیغام دوبارہ بھیجنے سے پہلے دیکھ لیں کہ اس نے کیا کیا ہے۔"
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} ایک خرابی کے ساتھ رک گیا۔"

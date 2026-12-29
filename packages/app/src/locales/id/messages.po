@@ -460,8 +460,14 @@ msgstr "{agentName} melaporkan: {headline}"
 msgid "{agentName} restarted during the sign-in. Sign in again."
 msgstr "{agentName} dimulai ulang saat proses masuk. Masuk lagi."
 
+msgid "{agentName} stopped before finishing. Check what it did before you send this message again."
+msgstr "{agentName} berhenti sebelum selesai. Periksa apa yang sudah dikerjakannya sebelum mengirim ulang pesan ini."
+
 msgid "{agentName} stopped unexpectedly."
 msgstr "{agentName} berhenti secara tak terduga."
+
+msgid "{agentName} stopped unexpectedly. Check what it did before you send this message again."
+msgstr "{agentName} berhenti secara tak terduga. Periksa apa yang sudah dikerjakannya sebelum mengirim ulang pesan ini."
 
 msgid "{agentName} stopped with an error."
 msgstr "{agentName} berhenti dengan galat."
