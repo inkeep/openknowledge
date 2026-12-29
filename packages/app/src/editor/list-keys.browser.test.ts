@@ -88,6 +88,32 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: '- [ ] Cash box\n- [ ] \\+ $15 ticket\n- [ ] \\- $10 wool\n- [ ] Receipt\n',
   },
   {
+    name: 'two Enters behind a subtask go on with a task',
+    page: '',
+    keys: '[[ ] Kitchen{Enter}{Tab}Mugs{Enter}{Enter}Tent{Enter}Rope',
+    becomes: '- [ ] Kitchen\n  - [ ] Mugs\n- [ ] Tent\n- [ ] Rope\n',
+  },
+  {
+    name: 'two Enters behind a plain point under a done task go on with an open task',
+    page: '- [x] Kitchen\n  - mugs\n',
+    caretBefore: 'mugs',
+    keys: '{End}{Enter}{Enter}Tent',
+    becomes: '- [x] Kitchen\n  - mugs\n- [ ] Tent\n',
+  },
+  {
+    name: 'two Enters behind a subtask of a plain point go on with a plain point',
+    page: '',
+    keys: '- Kitchen{Enter}{Tab}[[ ] Mugs{Enter}{Enter}Tent',
+    becomes: '- Kitchen\n  - [ ] Mugs\n- Tent\n',
+  },
+  {
+    name: 'Enter over the last word of a done task adds an open one',
+    page: '- [x] Pay deposit today\n- [ ] Sign\n',
+    caretBefore: ' today',
+    keys: '{End}{Shift>}{ArrowLeft>5/}{/Shift}{Enter}Book taxi',
+    becomes: '- [x] Pay deposit\n- [ ] Book taxi\n- [ ] Sign\n',
+  },
+  {
     name: 'spaced stars and dashes separate paragraphs and keep their spelling',
     page: '',
     keys: 'Dusk{Enter}* * *{Enter}Dawn{Enter}- - -{Enter}Noon',
@@ -287,6 +313,38 @@ test('a step put into a gap and taken out leaves the original numbers', async ()
   editor.commands.setTextSelection(textPosition(editor, 'one') + 3);
   await userEvent.keyboard('{Enter}two{Backspace>4/}');
   expect(markdown.serialize(editor.getJSON())).toBe('1. one\n3. three\n');
+});
+
+test.each([
+  ['its subtask', '- [x] Alpha\n  - [x] Bravo\n'],
+  ['its second paragraph', '- [x] Alpha\n\n  Bravo\n'],
+])('Enter over words of a done task that reach into %s leaves its tick', async (_where, source) => {
+  const editor = openPage(source);
+  editor.commands.setTextSelection({
+    from: textPosition(editor, 'Alpha'),
+    to: textPosition(editor, 'Bravo') + 2,
+  });
+
+  await userEvent.keyboard('{Enter}');
+
+  expect(markdown.serialize(editor.getJSON())).toBe('- [x] &#x20;\n\n  avo\n');
+});
+
+test('a click on a box leaves the caret where one is writing', async () => {
+  const editor = openPage('# Proofs\n\n- [ ] Clear invoice\n- [ ] Send proofs\n');
+  editor.commands.setTextSelection(textPosition(editor, 'Send proofs') + 'Send proofs'.length);
+  const first = page.getByRole('checkbox').first();
+
+  await userEvent.click(first);
+  await expect.element(first).toBeChecked();
+  await userEvent.keyboard(' to');
+  await userEvent.click(first);
+  await expect.element(first).not.toBeChecked();
+  await userEvent.keyboard(' Ann');
+
+  expect(markdown.serialize(editor.getJSON())).toBe(
+    '# Proofs\n\n- [ ] Clear invoice\n- [ ] Send proofs to Ann\n',
+  );
 });
 
 test('Tab moves between checkboxes even when the caret is on a different line', async () => {

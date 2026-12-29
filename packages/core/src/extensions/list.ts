@@ -455,6 +455,10 @@ function firstLineOf(block: Element): string {
   return line.trim();
 }
 
+function isTask(item: PmNode | null): boolean {
+  return item !== null && item.attrs.checked !== null && item.attrs.checked !== undefined;
+}
+
 export interface ListItemOptions {
   emptyTaskLabel?: () => string;
   dispatchToggle: (view: EditorView, tr: Transaction) => void;
@@ -693,6 +697,10 @@ export const ListItemNode = Node.create<ListItemOptions>({
           );
         });
 
+        checkboxLabel.addEventListener('mousedown', (press) => {
+          if (editor.view.hasFocus()) press.preventDefault();
+        });
+
         checkboxLabel.appendChild(checkbox);
         li.appendChild(checkboxLabel);
       }
@@ -734,16 +742,21 @@ export const ListItemNode = Node.create<ListItemOptions>({
     return {
       Enter: () => {
         if (insertSpacedDivider(this.editor.view, this.options.dispatchToggle, '')) return true;
-        const { $from, empty } = this.editor.state.selection;
+        const { $from, $to } = this.editor.state.selection;
         const item = $from.depth >= 2 ? $from.node(-1) : null;
-        const isInTask = empty && item?.type.name === this.name && item.attrs.checked !== null;
-        const startsNewTask = isInTask && $from.pos === $from.end();
+        const isInTask =
+          item?.type.name === this.name && item.attrs.checked !== null && $from.sameParent($to);
+        const startsNewTask = isInTask && $to.pos === $to.end();
         const opensLineAbove = isInTask && !startsNewTask && $from.pos === $from.start(-1) + 1;
         return this.editor
           .chain()
           .splitListItem(this.name, startsNewTask ? { checked: false } : {})
           .command(({ tr }) => {
             if (opensLineAbove) tr.setNodeAttribute($from.before(-1), 'checked', false);
+            const { $from: $now } = tr.selection;
+            const leavesSublist = $now.depth < $from.depth && $now.depth >= 2;
+            if (leavesSublist && isTask($now.node(-2).maybeChild($now.index(-2) - 1)))
+              tr.setNodeAttribute($now.before(-1), 'checked', false);
             return true;
           })
           .run();

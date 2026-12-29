@@ -6,6 +6,7 @@ import { cellAround } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { droppedThisWindowSidebarDragPayloads, hasSidebarDragType } from '@/lib/sidebar-drag';
 import { existingPathInsertContent } from '../image-upload/existing-path-content';
+import { caretOnLineBelow } from '../selection/place-caret.ts';
 import {
   insertableCountOfThisWindowSidebarDrag,
   SIDEBAR_DROP_INSERT_ATTRIBUTE,
@@ -302,18 +303,22 @@ function insertSidebarDrop(view: EditorView, event: DragEvent, documentPath: str
   }
   const [node] = nodes;
   const target = dropped.pos;
+  const { parent, parentOffset } = view.state.doc.resolve(target);
+  const isBlockAtLineEnd =
+    node.isBlock && parent.isTextblock && parentOffset === parent.content.size;
   const tr = view.state.tr.replaceRangeWith(target, target, node);
   const insertMap = tr.mapping.maps.at(-1);
   if (!insertMap) return;
   const $pos = tr.doc.resolve(target);
-  if (NodeSelection.isSelectable(node) && $pos.nodeAfter?.sameMarkup(node)) {
+  if (node.isBlock && NodeSelection.isSelectable(node) && $pos.nodeAfter?.sameMarkup(node)) {
     tr.setSelection(new NodeSelection($pos));
   } else {
     let end = target;
     insertMap.forEach((_from, _to, _newFrom, newTo) => {
       end = newTo;
     });
-    tr.setSelection(Selection.near(tr.doc.resolve(end), -1));
+    const caret = isBlockAtLineEnd ? caretOnLineBelow(tr, end) : null;
+    tr.setSelection(caret ?? Selection.near(tr.doc.resolve(end), -1));
   }
   tr.scrollIntoView();
   view.focus();

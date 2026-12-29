@@ -1,7 +1,7 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, assert, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import {
   forgetSidebarDragPayload,
@@ -72,6 +72,16 @@ function dragOnText(
     if (at >= 0) pos ??= start + at + before.length;
   });
   if (pos === undefined) throw new Error(`The page does not say ${before}`);
+  return dropAt(editor, type, pos, transfer, height);
+}
+
+function dropAt(
+  editor: Editor,
+  type: 'dragover' | 'drop',
+  pos: number,
+  transfer: DataTransfer,
+  height: keyof typeof HEIGHTS = 'middle',
+) {
   const caret = editor.view.coordsAtPos(pos);
   const point = {
     clientX: caret.left,
@@ -150,6 +160,66 @@ test.each([
   dropOnText(editor, before, dragged(payload));
   expect(pageMarkdown(editor)).toBe(page);
 });
+
+test.each([
+  {
+    line: 'an empty step',
+    page: '1. Verify\n2.\n3. Count',
+    saved: '1. Verify\n2. <img src="/assets/diagram.png" />\n   Use drawer two.\n3. Count',
+  },
+  {
+    line: 'an empty line between two lists',
+    page: '1. Verify\n\n\n\n- Count',
+    saved: '1. Verify\n\n<img src="/assets/diagram.png" />\n\nUse drawer two.\n\n- Count',
+  },
+])('words typed after an image is dropped on $line go below it', ({ page, saved }) => {
+  const editor = mountPage(page);
+  let empty: number | undefined;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.isTextblock && node.content.size === 0) empty ??= pos + 1;
+  });
+  assert(empty !== undefined);
+  dropAt(editor, 'drop', empty, dragged(image));
+  editor.view.dispatch(editor.state.tr.insertText('Use drawer two.'));
+  expect(pageMarkdown(editor)).toBe(saved);
+});
+
+test.each([
+  {
+    item: 'a picture',
+    into: 'the end of a done to-do',
+    payload: image,
+    page: '- [x] Secure the gate\n- [ ] Check power',
+    before: 'gate',
+    saved:
+      '- [x] Secure the gate\n  <img src="/assets/diagram.png" />\n  East entrance\n- [ ] Check power',
+  },
+  {
+    item: 'a picture',
+    into: 'a table cell',
+    payload: image,
+    page: '| Taxi | Proof |\n| --- | --- |\n| Finn | Bill |',
+    before: 'Bill',
+    saved:
+      '| Taxi | Proof |\n| --- | --- |\n| Finn | Bill![diagram](/assets/diagram.png)East entrance |',
+  },
+  {
+    item: 'a page',
+    into: 'a sentence',
+    payload: setup,
+    page: 'Alpha Bravo',
+    before: 'Alp',
+    saved: 'Alp[[guides/setup]]East entranceha Bravo',
+  },
+])(
+  'words typed after $item is dropped into $into go behind it',
+  ({ payload, page, before, saved }) => {
+    const editor = mountPage(page);
+    dropOnText(editor, before, dragged(payload));
+    editor.view.dispatch(editor.state.tr.insertText('East entrance'));
+    expect(pageMarkdown(editor)).toBe(saved);
+  },
+);
 
 test('a page dropped in a heading, quote, list or table lands inside it', () => {
   const page = (link: string) =>

@@ -97,6 +97,14 @@ export function caretOnLineBelow(tr: Transaction, end: number): Selection | null
   return TextSelection.create(tr.doc, end + 1);
 }
 
+export function moveCaretToLineBelow(view: EditorView, end: number): boolean {
+  const { tr } = view.state;
+  const caret = caretOnLineBelow(tr, end);
+  if (!caret) return false;
+  view.dispatch(tr.setSelection(caret).scrollIntoView());
+  return true;
+}
+
 interface PastedRange {
   readonly from: number;
   readonly to: number;

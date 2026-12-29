@@ -159,17 +159,111 @@ describe('typing after a change to the properties of a block component', () => {
     },
   );
 
-  test('goes to the text below an image that has some, and keeps the image', async () => {
-    const image = (alt: string) => `<img src="${DISPLAYABLE}" alt="${alt}" />\n`;
-    const editor = mountEditor(`${image('Shot')}\nBelow\n`);
-    await expect.element(page.getByAltText('Shot')).toBeVisible();
+  const openAsJustInserted = async (editor: Editor) =>
     act(() => focusInsertedComponent(editor, 0, getDescriptor('img')));
+
+  test.each([
+    {
+      where: 'on a line of its own below a new image closed with Escape',
+      open: openAsJustInserted,
+      close: pressEscape,
+      below: 'Below\n',
+      becomes: 'After\n\nBelow\n',
+    },
+    {
+      where: 'on a line of its own below a new image closed with Done, above a finished task',
+      open: openAsJustInserted,
+      close: pressDone,
+      below: '- [x] Pack\n',
+      becomes: 'After\n\n- [x] Pack\n',
+    },
+    {
+      where: 'on the free line below a new image',
+      open: async (editor: Editor) => {
+        const belowImage = editor.state.doc.child(0).nodeSize;
+        act(() => editor.commands.insertContentAt(belowImage, { type: 'paragraph' }));
+        await openAsJustInserted(editor);
+      },
+      close: pressDone,
+      below: 'Below\n',
+      becomes: 'After\n\nBelow\n',
+    },
+    {
+      where: 'to the text below an image that was there before',
+      open: openFromTheToolbar,
+      close: pressEscape,
+      below: 'Below\n',
+      becomes: 'AfterBelow\n',
+    },
+  ])('goes $where, and keeps the image', async ({ open, close, below, becomes }) => {
+    const image = (alt: string) => `<img src="${DISPLAYABLE}" alt="${alt}" />\n`;
+    const editor = mountEditor(`${image('Shot')}\n${below}`);
+    await expect.element(page.getByAltText('Shot')).toBeVisible();
+    await open(editor);
     await userEvent.fill(page.getByRole('textbox', { name: 'Alt' }), 'A screenshot');
 
-    await pressEscape();
-    await typeOnceClosed(editor, 'After ');
+    await close();
+    await typeOnceClosed(editor, 'After');
 
-    expect(manager.serialize(editor.getJSON())).toBe(`${image('A screenshot')}\nAfter Below\n`);
+    expect(manager.serialize(editor.getJSON())).toBe(`${image('A screenshot')}\n${becomes}`);
+  });
+
+  test('adds no line when one clicks beside the page after inserting an image', async () => {
+    const editor = mountEditor(`<img src="${DISPLAYABLE}" alt="Shot" />\n\nBelow\n`);
+    const beside = document.body.appendChild(document.createElement('button'));
+    beside.textContent = 'Search';
+    onTestFinished(() => beside.remove());
+    await expect.element(page.getByAltText('Shot')).toBeVisible();
+    await openAsJustInserted(editor);
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+
+    await userEvent.click(beside);
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+    expect(editor.state.doc.childCount).toBe(2);
+  });
+
+  test('goes to the text below an image that is no longer new, its first panel closed by the loss of edit rights', async () => {
+    const image = `<img src="${DISPLAYABLE}" alt="Shot" />\n`;
+    const editor = createEditor(`${image}\nBelow\n`);
+    const document = (takesEdits: boolean) => (
+      <DocumentEditsContext value={takesEdits}>
+        <EditorContent editor={editor} />
+      </DocumentEditsContext>
+    );
+    const view = renderWithI18n(document(true));
+    await expect.element(page.getByAltText('Shot')).toBeVisible();
+    await openAsJustInserted(editor);
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+    view.rerender(document(false));
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    view.rerender(document(true));
+
+    await openFromTheToolbar();
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+    await pressEscape();
+    await typeOnceClosed(editor, 'After');
+
+    expect(manager.serialize(editor.getJSON())).toBe(`${image}\nAfterBelow\n`);
+  });
+
+  test('takes the first letter typed after Done', async () => {
+    const editor = mountEditor(`<img src="${DISPLAYABLE}" alt="Shot" />\n\nBelow\n`);
+    await expect.element(page.getByAltText('Shot')).toBeVisible();
+    await openAsJustInserted(editor);
+    await userEvent.fill(page.getByRole('textbox', { name: 'Alt' }), 'A basket');
+
+    const takesLettersAtOnce = new Promise((resolve) => {
+      window.addEventListener('click', () => resolve(editor.view.hasFocus()), { once: true });
+    });
+    await pressDone();
+    expect(await takesLettersAtOnce).toBe(true);
+    await userEvent.keyboard('150 rolls');
+
+    expect(manager.serialize(editor.getJSON())).toBe(
+      `<img src="${DISPLAYABLE}" alt="A basket" />\n\n150 rolls\n\nBelow\n`,
+    );
   });
 
   test.each([

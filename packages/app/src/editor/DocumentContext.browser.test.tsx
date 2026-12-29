@@ -6,7 +6,8 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   afterEach,
   beforeEach,
@@ -20,8 +21,13 @@ import {
 import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import { trackTrash } from '@/components/file-tree-pending-removals';
 import { docNavigationTarget } from '@/components/navigation-targets';
+import { PageListProvider } from '@/components/PageListContext';
+import { TextWidget } from '@/components/PropertyWidgets';
+import { SidebarProvider } from '@/components/ui/base-sidebar';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
+import { ConflictsProvider } from '@/hooks/use-conflicts';
 import { pushRoute } from '@/lib/app-route';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { hashFromAssetPath, hashFromFolderPath, hashFromThreadId } from '@/lib/doc-hash';
@@ -90,6 +96,7 @@ vi.doMock('@/hooks/use-skills', () => ({
 setBrainRuntime(false);
 
 const { DocumentProvider, useDocumentContext } = await import('./DocumentContext');
+const { EditorWorkspace } = await import('@/components/EditorWorkspace');
 const { documentIndexOf } = await import('./document-index');
 const { __resetPageListCacheForTests, beginPageListRefresh, setPageListCache } = await import(
   './page-list-cache'
@@ -451,6 +458,21 @@ function ProviderHarness({ children }: { children: ReactNode }) {
   return <DocumentProvider>{children}</DocumentProvider>;
 }
 
+function PageHeldAcrossMounts({
+  mount,
+  children,
+}: {
+  mount: HTMLElement | null | undefined;
+  children: ReactNode;
+}) {
+  const [host] = useState(() => document.createElement('div'));
+  useLayoutEffect(() => {
+    mount?.append(host);
+    return () => host.remove();
+  }, [host, mount]);
+  return createPortal(children, host);
+}
+
 function PreviewEditHarness() {
   const ctx = useDocumentContext();
   const openPreview = (documentPath: string) =>
@@ -754,6 +776,122 @@ describe('DocumentContext tab close force contract', () => {
 
     expect(requests).toEqual([{ pane: 'editor', open: true }]);
     expect(screen.getByTestId('open-tabs').textContent).toBe(PINNED_TAB_ID);
+  });
+
+  async function openBesidePropertyAndQuestion(pinned: string[], shown: string) {
+    seedActiveOtherTabSession();
+    const stub = makeEditorBridgeStub(
+      persistedTabSession(
+        [PINNED_TAB_ID, OTHER_TAB_ID, THIRD_TAB_ID],
+        pinned,
+        shown,
+        new Date('2026-05-13T00:00:00.000Z').toISOString(),
+      ),
+    );
+    const openTabs = () => screen.getByTestId('open-tabs').textContent?.split('|') ?? [];
+    const saved: unknown[] = [];
+    renderWithI18n(
+      <ProviderHarness>
+        <BridgeCloseActiveHarness bridge={stub.bridge} />
+        <fieldset data-property-place='["owner"]'>
+          <TextWidget
+            keyName="owner"
+            value="Rita"
+            onCommit={(text) => {
+              saved.push([text, openTabs()]);
+            }}
+          />
+        </fieldset>
+        <textarea aria-label="Question" />
+      </ProviderHarness>,
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByTestId('active-tab').textContent).toBe(shown);
+    return { closeTab: () => stub.fire('close-active-tab-or-window'), openTabs, saved };
+  }
+
+  test('Close Tab saves a property that is being typed, and leaves a question its cursor', async () => {
+    const { closeTab, openTabs, saved } = await openBesidePropertyAndQuestion([], OTHER_TAB_ID);
+    const user = userEvent.setup();
+    await user.type(screen.getByDisplayValue('Rita'), ' Moss');
+    expect(saved).toEqual([]);
+
+    closeTab();
+
+    expect(saved).toEqual([['Rita Moss', [PINNED_TAB_ID, OTHER_TAB_ID, THIRD_TAB_ID]]]);
+    expect(openTabs()).toEqual([PINNED_TAB_ID, THIRD_TAB_ID]);
+
+    const question = screen.getByRole('textbox', { name: 'Question' });
+    await user.type(question, 'Who owns');
+    closeTab();
+    expect(openTabs()).toHaveLength(1);
+    expect(question).toHaveFocus();
+  });
+
+  test('Close Tab on a pinned page closes another tab and leaves its property the cursor', async () => {
+    const { closeTab, openTabs, saved } = await openBesidePropertyAndQuestion(
+      [PINNED_TAB_ID],
+      PINNED_TAB_ID,
+    );
+    const owner = screen.getByDisplayValue('Rita');
+    await userEvent.setup().type(owner, ' Moss');
+
+    closeTab();
+
+    expect(openTabs()).toHaveLength(2);
+    expect(owner).toHaveFocus();
+    expect(saved).toEqual([]);
+  });
+
+  test('Close Tab on a pinned page that closes the pane beside it leaves its property the cursor', async () => {
+    const pane = (id: string, activeTabId: string, pinnedTabIds: string[]) => {
+      return { id, openTabs: [activeTabId], pinnedTabIds, activeTabId, size: 50 };
+    };
+    window.localStorage.setItem(
+      TAB_SESSION_NAME,
+      JSON.stringify({
+        panes: [
+          pane('pane-left', PINNED_TAB_ID, [PINNED_TAB_ID]),
+          pane('pane-right', THIRD_TAB_ID, []),
+        ],
+        focusedPaneId: 'pane-left',
+        updatedAt: new Date('2026-07-23T00:00:00.000Z').toISOString(),
+      }),
+    );
+    renderWithI18n(
+      <ProviderHarness>
+        <TooltipProvider>
+          <SidebarProvider>
+            <PageListProvider enabled={false}>
+              <ConflictsProvider enabled={false}>
+                <EditorWorkspace
+                  renderHeader={() => null}
+                  renderPane={({ activityMount }) => activityMount}
+                  renderActivityPool={({ activityHosts, parkingHost }) => (
+                    <PageHeldAcrossMounts mount={activityHosts.get('Pinned.md') ?? parkingHost}>
+                      <fieldset data-property-place='["owner"]'>
+                        <TextWidget keyName="owner" value="Rita" onCommit={() => {}} />
+                      </fieldset>
+                    </PageHeldAcrossMounts>
+                  )}
+                />
+              </ConflictsProvider>
+            </PageListProvider>
+          </SidebarProvider>
+        </TooltipProvider>
+      </ProviderHarness>,
+    );
+    await waitFor(() => expect(screen.getAllByRole('region')).toHaveLength(2));
+    const owner = screen.getByDisplayValue<HTMLTextAreaElement>('Rita');
+    await userEvent.setup().type(owner, ' Moss');
+    owner.setSelectionRange(4, 4);
+
+    act(() => emitLocalMenuAction('close-active-tab-or-window'));
+
+    expect(screen.getAllByRole('region')).toHaveLength(1);
+    expect(owner).toHaveFocus();
+    expect(owner.value).toBe('Rita Moss');
+    expect(owner.selectionStart).toBe(4);
   });
 
   test('a non-deliberate skills sync leaves a hidden editor hidden, while Blob Run shows it', async () => {

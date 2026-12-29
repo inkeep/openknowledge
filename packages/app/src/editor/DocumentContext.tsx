@@ -723,6 +723,11 @@ function selectedPathForNavigationTarget(target: ResolvedNavigationTarget): stri
   }
 }
 
+function focusedPropertyField(): HTMLElement | null {
+  const field = deepActiveElement();
+  return field?.closest('[data-property-place]') ? field : null;
+}
+
 function paneRoute(pane: EditorPaneState, studioPaths: ReadonlySet<string>): string {
   return pane.activeNewTabId === null && pane.activeTabId !== null
     ? hashFromTabId(pane.activeTabId, studioPaths)
@@ -2483,11 +2488,16 @@ export function DocumentProvider({
     closeNewTabInPaneById(workspaceRef.current.focusedPaneId, tabId);
 
   const closeActiveTabOrWindow = (): boolean => {
-    if (showsOneDocument()) return false;
-    const next = tabToCloseNext(workspaceRef.current, visibleTabIdsByPaneRef.current);
+    const next = showsOneDocument()
+      ? null
+      : tabToCloseNext(workspaceRef.current, visibleTabIdsByPaneRef.current);
+    if (next === null || next.tabId === focusedPane(workspaceRef.current).activeTabId)
+      flushSync(() => focusedPropertyField()?.blur());
     if (next === null) return false;
+    const fieldOnShownPage = focusedPropertyField();
     const close = next.isNewTab ? closeNewTabInPaneById : closeTabInPaneById;
-    close(next.paneId, next.tabId);
+    flushSync(() => close(next.paneId, next.tabId));
+    if (focusIsDropped()) fieldOnShownPage?.focus({ preventScroll: true });
     return true;
   };
 
@@ -2687,11 +2697,7 @@ export function DocumentProvider({
       if (openingTabIdRef.current !== null && !showsOneDocument()) return;
       guardCommentDraftNavigation(() => {
         revealEditorBeforeActing();
-        let closedTab = false;
-        flushSync(() => {
-          closedTab = closeActiveTabOrWindow();
-        });
-        if (!closedTab) closeWithoutAskingAgain(closeDesktopWindow);
+        if (!closeActiveTabOrWindow()) closeWithoutAskingAgain(closeDesktopWindow);
         else if (focusIsDropped()) focusShownPage();
       })();
     });

@@ -93,6 +93,7 @@ import { noteRenderFailure } from '../render-failed-sources.ts';
 import {
   moveCaretAfterNode,
   moveCaretIntoNode,
+  moveCaretToLineBelow,
   placeGapCursorAfterNode,
 } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
@@ -338,6 +339,11 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   const panelInteractedOutside = useRef(false);
   const placeholderRef = useRef<HTMLDivElement>(null);
   const wasSelected = useRef(false);
+  const isJustInserted = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!popoverOpen) isJustInserted.current = false;
+  }, [popoverOpen]);
 
   useLayoutEffect(() => {
     if (!isActiveDocument) return;
@@ -434,6 +440,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
       consumeAutoOpen(pos)
     ) {
       if (hasEditableProps) {
+        isJustInserted.current = true;
         setPanelFocusProp(undefined);
         setPopoverOpen(true);
       } else {
@@ -905,12 +912,15 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   const moveCaretOffBlock = ({
     intoContent,
     keepSelection = false,
+    takesFocus = false,
   }: {
     intoContent: boolean;
     keepSelection?: boolean;
+    takesFocus?: boolean;
   }) => {
+    const startsNewLine = isJustInserted.current && !keepSelection;
     if (!isActiveDocument) return;
-    requestAnimationFrame(() => {
+    const move = () => {
       try {
         const target = resolveElementTarget();
         if (typeof target === 'string') return;
@@ -923,8 +933,10 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         if (!isWholePage && !isInBlock) return;
         if (keepSelection && !isWholePage && !isThisBlock) return;
         const moveCaretBelow = () =>
-          placeGapCursorAfterNode(editor.view, p, nodeSize) ||
-          moveCaretAfterNode(editor.view, p, nodeSize);
+          startsNewLine && isSelfClosingLeaf
+            ? moveCaretToLineBelow(editor.view, p + nodeSize)
+            : placeGapCursorAfterNode(editor.view, p, nodeSize) ||
+              moveCaretAfterNode(editor.view, p, nodeSize);
         if (isSelfClosingLeaf) {
           if (moveCaretBelow()) return;
         } else if (intoContent) {
@@ -944,7 +956,13 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           }),
         );
       }
-    });
+    };
+    if (!takesFocus) {
+      requestAnimationFrame(move);
+      return;
+    }
+    move();
+    getEditorView(editor)?.focus();
   };
 
   const handleOpenChange = (open: boolean, reason: BasePopover.Root.ChangeEventReason) => {
@@ -960,9 +978,10 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   };
 
   const finishProperties = () => {
+    const isLeavingField = document.activeElement?.matches('input, textarea') === true;
     settleFocusedProp();
     setPopoverOpen(false);
-    moveCaretOffBlock({ intoContent: true });
+    moveCaretOffBlock({ intoContent: true, takesFocus: !isLeavingField });
   };
 
   const componentHost =
