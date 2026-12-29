@@ -13162,12 +13162,12 @@ Homepage: https://github.com/vimeo/player.js
 
 Copyright (c) 2016 [Vimeo](https://vimeo.com)
 
-### `@visimer/core@2.1.1`
+### `@visimer/core@2.1.2`
 Homepage: https://github.com/inkeep/visimer#readme
 
 Copyright (c) 2026 Inkeep
 
-### `@visimer/dom@2.1.1`
+### `@visimer/dom@2.1.2`
 Homepage: https://github.com/inkeep/visimer#readme
 
 Copyright (c) 2026 Inkeep

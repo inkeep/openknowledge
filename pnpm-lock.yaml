@@ -615,11 +615,11 @@ importers:
         specifier: ^0.9.12
         version: 0.9.12(react@19.3.1)
       '@visimer/core':
-        specifier: ^2.1.1
-        version: 2.1.1
+        specifier: ^2.1.2
+        version: 2.1.2
       '@visimer/dom':
-        specifier: ^2.1.1
-        version: 2.1.1(mermaid@13.0.0)(pele@1.13.0)
+        specifier: ^2.1.2
+        version: 2.1.2(mermaid@13.0.0)(pele@1.13.0)
       '@xterm/addon-fit':
         specifier: 0.11.0
         version: 0.11.0
@@ -10482,11 +10482,11 @@ packages:
   '@vimeo/player@2.30.4':
     resolution: {integrity: sha512-M8m1UAhJSb+KCWuXDLWHViwj+3YY/0ogwFquRfMHs9e9LYjXT9iB7n+sOCKwUusbiXuU2HKmXx+FEGHtYZfUSg==}
 
-  '@visimer/core@2.1.1':
-    resolution: {integrity: sha512-3sZds34XmCXV293YF8vkqH01AMOegB3iFzJcljTlD7GptICvd6g3z3FOtR7l78rqKdAhVhwryI2RM1L/e5p4Cg==}
+  '@visimer/core@2.1.2':
+    resolution: {integrity: sha512-+9VT3dC3EP682ymkQ0Y/0T45oovtHMmXKfzXhGCkj40seKamv3bY7FYAPx4Mf8E7blXr8q6Cr2MRAa/iBKHXUw==}
 
-  '@visimer/dom@2.1.1':
-    resolution: {integrity: sha512-+/ruAmrppy61rmLaXTV+9BAjdj1U2Lp8cKxemPxS6mD1HJ+NP4dLli2W7PbkVIIVCTJzVHICQZteNIbpL0STgA==}
+  '@visimer/dom@2.1.2':
+    resolution: {integrity: sha512-IO/Ep/LtJKnqxMpNH7MF/MRgEB3DD+7Q/5MJttgHGLX+XdHPBbqwkIg3PLZLWrCMN/T5l0p/oMzahdIM7hkwEQ==}
     peerDependencies:
       mermaid: ~11.16.1
       pele: ^1.13.0
@@ -26912,11 +26912,11 @@ snapshots:
       native-promise-only: 0.8.1
       weakmap-polyfill: 2.0.4
 
-  '@visimer/core@2.1.1': {}
+  '@visimer/core@2.1.2': {}
 
-  '@visimer/dom@2.1.1(mermaid@13.0.0)(pele@1.13.0)':
+  '@visimer/dom@2.1.2(mermaid@13.0.0)(pele@1.13.0)':
     dependencies:
-      '@visimer/core': 2.1.1
+      '@visimer/core': 2.1.2
     optionalDependencies:
       mermaid: 13.0.0
       pele: 1.13.0
