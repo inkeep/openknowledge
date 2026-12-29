@@ -63,6 +63,17 @@ test('the skills lock for the home directory stays at the home directory', () =>
   expect(skillsLockPath(home).startsWith(join(home, '.openknowledge', 'folders'))).toBe(false);
 });
 
+test('a lock kept inside a folder belongs to that folder, whatever folder its record names', () => {
+  const { home, folder } = brainFolder();
+  const dir = join(folder, '.openknowledge', 'local');
+  acquireServerLock(dir, { port: 3000, worktreeRoot: join(home, 'elsewhere') });
+  try {
+    expect(brainDirOfLockDir(dir)).toBe(folder);
+  } finally {
+    releaseServerLock(dir);
+  }
+});
+
 test('a live server still identifies its notes folder if the folder record is damaged', () => {
   const { folder } = brainFolder();
   initContent(folder);

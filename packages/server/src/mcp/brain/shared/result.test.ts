@@ -1,37 +1,45 @@
-import { afterEach, expect, test } from 'vitest';
-import { z } from 'zod';
-import { connectInMemoryMcpClient } from '../../client.test-helper.ts';
-import { failureMessage, registerBrainTool } from './result.ts';
-import { toolErrorSchema } from './schemas.ts';
+import { expect, onTestFinished, test } from 'vitest';
+import { connectFetchMcpClient } from '../../client.test-helper.ts';
+import { testExecDeps } from '../exec-tool.test-helper.ts';
+import { createBrainMcpFetch } from '../server.ts';
+import { brainCaller } from './caller.ts';
 
-const opened: Array<{ close: () => Promise<void> }> = [];
+test('exec returns a thrown action refusal as a structured MCP error and matching text', async () => {
+  const stale = new Error('Access changed');
+  const serve = createBrainMcpFetch();
+  const client = await connectFetchMcpClient(
+    'https://brain.invalid/mcp',
+    async (url, init) => {
+      const request = new Request(String(url), init);
+      return serve(request, await request.clone().json(), {
+        caller: brainCaller('principal', {}),
+        version: '0.0.0',
+        exec: {
+          ...testExecDeps(),
+          shell: async () => {
+            throw stale;
+          },
+        },
+        mapActionRefusal: (error) =>
+          error === stale
+            ? { code: 'brain-action-stale', message: 'Check access again.', retryable: true }
+            : undefined,
+      });
+    },
+    { era: 'modern' },
+  );
+  onTestFinished(() => client.close());
 
-afterEach(async () => {
-  while (opened.length > 0) await opened.pop()?.close();
-});
-
-test('a throwing tool handler returns its declared error through MCP', async () => {
-  const connection = await connectInMemoryMcpClient((server) => {
-    registerBrainTool(
-      server,
-      'throwing-probe',
-      {
-        description: 'Exercise a tool failure.',
-        inputSchema: z.object({ brain: z.string().optional() }),
-        outputSchema: z.object({ error: toolErrorSchema.optional() }),
-        annotations: { title: 'Probe', readOnlyHint: true },
-      },
-      async () => {
-        throw new Error('The operation failed.');
-      },
-      (error) => ({ error: { code: 'internal', message: failureMessage(error) } }),
-    );
-  });
-  opened.push(connection);
-  const result = await connection.client.callTool({ name: 'throwing-probe', arguments: {} });
+  const result = await client.callTool({ name: 'exec', arguments: { command: 'cat notes.md' } });
   expect(result.isError).toBe(true);
-  expect(result.structuredContent).toEqual({
-    error: { code: 'internal', message: 'The operation failed.' },
+  expect(result.structuredContent).toMatchObject({
+    exitCode: 1,
+    wrote: [],
+    error: {
+      code: 'brain-action-stale',
+      message: 'Check access again. Nothing was applied.',
+      retryable: true,
+    },
   });
   expect(result.content).toEqual([
     { type: 'text', text: JSON.stringify(result.structuredContent) },

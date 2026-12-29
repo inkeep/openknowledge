@@ -127,9 +127,7 @@ export type SymlinkLeafCheck =
   | { kind: 'unverifiable'; code: string | undefined };
 
 /* STOP: a `<folder>/.openknowledge` directory must never be a symlink on the
-   arms this guard fronts, even though the sync plane admits in-root
-   shareable-artifact symlinks via `assertRealpathWithinDir`'s
-   `allowShareableOpenKnowledgeArtifact`. Do not harmonize the `symlink` case
+   arms this guard fronts. Do not harmonize the `symlink` case
    back to containment semantics. `unverifiable` (a non-ENOENT lstat failure —
    EACCES/ELOOP/ENOTDIR) is reported DISTINCTLY from `symlink` so callers never
    assert "it is a symlink" for a path that is not one; the follow-on syscall

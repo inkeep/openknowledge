@@ -14,6 +14,10 @@ import {
   SymlinkEscapeError,
 } from './fs-safety.ts';
 import { loggerFactory } from './logger.ts';
+import { snapshotServerContentScope } from './server-content-policy.ts';
+import { scopedDeleteSource } from './services/trash-guards.ts';
+import { diskLinkFinder } from './symlink-finder.ts';
+import { refuseSymlinkedPaths } from './symlinked-path-refusal.ts';
 
 describe('containment error family classification', () => {
   test('admits both containment halves and rejects everything else', () => {
@@ -88,13 +92,23 @@ describe('containment error family classification', () => {
   });
 });
 
-describe('assertNoSymlinkEscape refuses links into private repository state', () => {
+describe('repository path admission', () => {
   function withRepo(run: (contentDir: string) => void): void {
-    const contentDir = mkdtempSync(join(tmpdir(), 'fs-safety-private-'));
+    const root = mkdtempSync(join(tmpdir(), 'fs-safety-private-'));
+    const contentDir = join(root, 'content');
     try {
-      for (const dir of ['.ok/local', '.ok/templates', '.git', 'notes', 'shared', 'docs/.ok']) {
+      for (const dir of [
+        '.openknowledge/local',
+        '.ok/local',
+        '.ok/templates',
+        '.git/hooks',
+        'notes',
+        'shared',
+        'docs/.ok',
+      ]) {
         mkdirSync(join(contentDir, dir), { recursive: true });
       }
+      writeFileSync(join(contentDir, '.openknowledge/local/config.yml'), '');
       writeFileSync(join(contentDir, '.ok/local/principal.json'), '{"secret":true}');
       writeFileSync(join(contentDir, '.ok/config.yml'), '');
       writeFileSync(join(contentDir, '.ok/templates/t.md'), '# T');
@@ -102,7 +116,7 @@ describe('assertNoSymlinkEscape refuses links into private repository state', ()
       writeFileSync(join(contentDir, 'shared/a.md'), '# A');
       run(contentDir);
     } finally {
-      rmSync(contentDir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
     }
   }
 
@@ -121,6 +135,18 @@ describe('assertNoSymlinkEscape refuses links into private repository state', ()
       'notes/leak.md',
       '../.ok/local/principal.json',
       'notes/leak.md',
+    ],
+    [
+      'a content link to the local config',
+      'notes/config.md',
+      '../.openknowledge/local/config.yml',
+      'notes/config.md',
+    ],
+    [
+      'a shared config linked to the local config',
+      '.openknowledge/config.yml',
+      './local/config.yml',
+      '.openknowledge/config.yml',
     ],
     ['a file link to the git config', 'notes/cfg.md', '../.git/config', 'notes/cfg.md'],
     ['a link to the config dir itself', 'notes/ok', '../.ok', 'notes/ok'],
@@ -141,6 +167,7 @@ describe('assertNoSymlinkEscape refuses links into private repository state', ()
   });
 
   test.each([
+    ['a new note', 'notes/new.md'],
     ['the config file', '.ok/config.yml'],
     ['the templates dir', '.ok/templates'],
     ['a nested folder config dir', 'docs/.ok'],
@@ -151,8 +178,61 @@ describe('assertNoSymlinkEscape refuses links into private repository state', ()
     });
   });
 
+  test('the shared config stays inside the root before and after creation', () => {
+    withRepo((contentDir) => {
+      const config = '.openknowledge/config.yml';
+      expect(refusal(join(contentDir, config), contentDir)).toBeNull();
+      writeFileSync(join(contentDir, config), '');
+      expect(refusal(join(contentDir, config), contentDir)).toBeNull();
+    });
+  });
+
+  test.each([
+    '.openknowledge/config.yml',
+    '.openknowledge/local/config.yml',
+    '.OPEN-KNOWLEDGE/local/evil.yml',
+    '.ok/local/evil.yml',
+    '.ok/config.yml',
+    '.GIT/hooks/post-checkout',
+    '.OPEN-KNOWLEDGE/config.yml',
+  ])('deletion refuses the reserved path %s', (path) => {
+    withRepo((contentDir) => {
+      writeFileSync(join(contentDir, '.openknowledge/config.yml'), '');
+      const deleteSource = scopedDeleteSource(snapshotServerContentScope(contentDir), contentDir);
+      expect(() => deleteSource(path)).toThrow(
+        expect.objectContaining({
+          problem: expect.objectContaining({
+            type: 'urn:openknowledge:error:reserved-document-name',
+          }),
+        }),
+      );
+    });
+  });
+
+  test.each([
+    ['notes/daily.md', '../.git/hooks/post-checkout'],
+    ['notes/escape.md', '../../outside.md'],
+    ['.openknowledge/config.yml', './local/missing.yml'],
+    ['.openknowledge/config.yml', '../.git/hooks/post-checkout'],
+    ['.openknowledge/config.yml', '../../outside.yml'],
+  ])('refuses a dangling destination %s pointing to %s', (path, target) => {
+    withRepo((contentDir) => {
+      symlinkSync(target, join(contentDir, path));
+      const findLink = diskLinkFinder(contentDir);
+      expect(() =>
+        refuseSymlinkedPaths((name) => findLink(name)?.path, 'destination', [path]),
+      ).toThrow(
+        expect.objectContaining({
+          problem: expect.objectContaining({ type: 'urn:openknowledge:error:symlink-refused' }),
+        }),
+      );
+    });
+  });
+
   test('in-root links to ordinary content still pass', () => {
     withRepo((contentDir) => {
+      symlinkSync('./a.md', join(contentDir, 'shared/sibling.md'));
+      expect(refusal(join(contentDir, 'shared/sibling.md'), contentDir)).toBeNull();
       symlinkSync('../shared/a.md', join(contentDir, 'notes/alias.md'));
       symlinkSync('../shared', join(contentDir, 'notes/shared-dir'));
       expect(refusal(join(contentDir, 'notes/alias.md'), contentDir)).toBeNull();

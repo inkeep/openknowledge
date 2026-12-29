@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { SESSION_ID_HEADER } from '@inkeep/openknowledge-core/public-api';
-import { FilePageSchema } from '@inkeep/openknowledge-core/schemas/api';
+import {
+  type BacklinksSuccess,
+  BacklinksSuccessSchema,
+  FilePageSchema,
+  SearchSuccessSchema,
+} from '@inkeep/openknowledge-core/schemas/api';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { getLogger } from '@inkeep/openknowledge-server';
@@ -232,7 +237,7 @@ async function drained(brain: LocalFolderBrain, stillWritten: readonly DocumentP
 }
 
 interface Read {
-  readonly backlinks: unknown;
+  readonly backlinks: BacklinksSuccess;
   readonly search: { readonly paths: readonly string[] };
 }
 
@@ -253,9 +258,9 @@ async function readsOf(brain: LocalFolderBrain, count: number): Promise<Read[]> 
       }),
     );
     expect(search.status, await search.clone().text()).toBe(200);
-    const found = (await search.json()) as { items: { path: string }[] };
+    const found = SearchSuccessSchema.parse(await search.json());
     reads.push({
-      backlinks: await backlinks.json(),
+      backlinks: BacklinksSuccessSchema.parse(await backlinks.json()),
       search: { paths: found.items.map((result) => result.path) },
     });
   }
@@ -355,8 +360,10 @@ test('a brain whose newest derived commits are missing boots to the same backlin
   expect(mirrored).toBeLessThan(count);
   expect(queued).toBeGreaterThan(0);
   finished.forEach((read, i) => {
-    expect(JSON.stringify(read)).toContain(`page-${(i + count - 1) % count}`);
-    expect(JSON.stringify(read.search.paths)).toContain(`page-${i}`);
+    expect(read.backlinks.items.map((item) => item.path)).toContain(
+      `notes/page-${(i + count - 1) % count}.md`,
+    );
+    expect(read.search.paths).toContain(`notes/page-${i}.md`);
   });
 
   const databaseFile = db.file;

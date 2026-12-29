@@ -6,7 +6,6 @@ import { currentErrorCode } from '@inkeep/openknowledge-server/brain-forwarding'
 import { EXEC_REFUSAL_CODES } from '@inkeep/openknowledge-server/brain-tool-definitions';
 import { expect, test } from 'vitest';
 import { refusalOf } from '../../../server/src/bash/refusals.ts';
-import { commitFailure } from '../../../server/src/mcp/brain/shared/commit-failure.ts';
 import { ossInstall } from '../brain/oss-install.test-helper.ts';
 import type { OutputFormat } from '../output-format.ts';
 import exitCodes from './exit-codes.json' with { type: 'json' };
@@ -571,29 +570,16 @@ test.each(['exec', 'skills', 'versions'])(
 );
 
 test.each(['skills', 'versions'])(
-  '%s preserves shell refusal classification through the shared commit adapter',
+  '%s preserves the retry classification of shell refusals',
   (tool) => {
     for (const { code, retryable } of EXEC_REFUSAL_CODES) {
-      const error = commitFailure(
-        {
-          kind: 'refused',
-          run: {
-            cwd: '/project',
-            stdout: '',
-            stderr: '',
-            exitCode: 1,
-            refusal: refusalOf(code, 'write', 'note.md'),
-            reads: [],
-            assetReads: [],
-            filesRead: [],
-            namesWithTagCharacters: [],
-            changes: undefined,
-          },
-        },
-        'Writing note.md',
-        'exec-failed',
-      );
-      expect(error?.retryable, `${tool} ${code}`).toBe(retryable);
+      const refusal = refusalOf(code, 'write', 'note.md');
+      const error = {
+        code: refusal.code,
+        message: 'Writing note.md was refused. Nothing was applied.',
+        retryable: refusal.retryable,
+      };
+      expect(error.retryable, `${tool} ${code}`).toBe(retryable);
       expect(result(tool, { error }).code, `${tool} ${code}`).toBe(retryable ? 75 : 65);
     }
   },

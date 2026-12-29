@@ -4,11 +4,7 @@ import {
   sharedExtensions,
 } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
-import {
-  applyRenameMap,
-  buildRenameMap,
-  ManagedRenameCollisionError,
-} from './apply-managed-rename.ts';
+import { applyRenameMap } from './managed-rename-map.ts';
 import { createWikiRenameContext, folderLinkDestinations } from './managed-rename-rewrite.ts';
 
 const markdownManager = new MarkdownManager({ extensions: sharedExtensions });
@@ -24,81 +20,6 @@ function rewriteInCorpus(content: string, source: string, renames: ReadonlyMap<s
     createWikiRenameContext([source, ...renames.keys()], renames),
   );
 }
-
-describe('buildRenameMap — collision detection', () => {
-  test('builds a map for non-colliding entries', () => {
-    const map = buildRenameMap([
-      { from: 'a', to: 'b' },
-      { from: 'c', to: 'd' },
-    ]);
-    expect(map.size).toBe(2);
-    expect(map.get('a')).toBe('b');
-    expect(map.get('c')).toBe('d');
-  });
-
-  test('handles a swap cycle without collision (different sources, different destinations)', () => {
-    const map = buildRenameMap([
-      { from: 'a', to: 'b' },
-      { from: 'b', to: 'a' },
-    ]);
-    expect(map.size).toBe(2);
-    expect(map.get('a')).toBe('b');
-    expect(map.get('b')).toBe('a');
-  });
-
-  test('throws ManagedRenameCollisionError when two entries share a destination', () => {
-    expect(() =>
-      buildRenameMap([
-        { from: 'a', to: 'shared' },
-        { from: 'b', to: 'shared' },
-      ]),
-    ).toThrow(ManagedRenameCollisionError);
-  });
-
-  test('collision error carries the colliding paths', () => {
-    let error: ManagedRenameCollisionError | undefined;
-    try {
-      buildRenameMap([
-        { from: 'a', to: 'shared' },
-        { from: 'b', to: 'shared' },
-      ]);
-    } catch (e) {
-      if (e instanceof ManagedRenameCollisionError) error = e;
-    }
-    expect(error).toBeDefined();
-    expect(error?.colliding).toEqual([{ existing: 'a', incoming: 'b', to: 'shared' }]);
-  });
-
-  test('collision error message includes the colliding paths', () => {
-    try {
-      buildRenameMap([
-        { from: 'articles/x', to: 'essays/x' },
-        { from: 'notes/x', to: 'essays/x' },
-      ]);
-      throw new Error('expected ManagedRenameCollisionError');
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      expect(msg).toContain('articles/x');
-      expect(msg).toContain('notes/x');
-      expect(msg).toContain('essays/x');
-    }
-  });
-
-  test('multiple entries collide on different destinations — all reported', () => {
-    let error: ManagedRenameCollisionError | undefined;
-    try {
-      buildRenameMap([
-        { from: 'a', to: 'x' },
-        { from: 'b', to: 'x' },
-        { from: 'c', to: 'y' },
-        { from: 'd', to: 'y' },
-      ]);
-    } catch (e) {
-      if (e instanceof ManagedRenameCollisionError) error = e;
-    }
-    expect(error?.colliding).toHaveLength(2);
-  });
-});
 
 describe('applyRenameMap — single-entry rewrites', () => {
   test('rewrites wiki-links for a single entry', () => {

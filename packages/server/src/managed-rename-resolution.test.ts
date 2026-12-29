@@ -5,8 +5,8 @@ import {
   skillLivePath,
 } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
-import { applyRenameMap } from './apply-managed-rename.ts';
 import { matchWikiLinks } from './link-syntax.ts';
+import { applyRenameMap } from './managed-rename-map.ts';
 import { createWikiRenameContext, rewriteWikiLinksForRenameMap } from './managed-rename-rewrite.ts';
 import { referenceRewriter } from './services/store-rename-references.ts';
 

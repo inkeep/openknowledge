@@ -199,7 +199,8 @@ test('a text-only document follows its file', async () => {
           identity as never,
         ]).rows,
     );
-    expect(deleted[0]?.deleted_at).not.toBeNull();
+    expect(deleted).toHaveLength(1);
+    expect(deleted[0]?.deleted_at).toBeTypeOf('number');
   });
 });
 
