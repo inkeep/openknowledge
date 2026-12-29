@@ -16,6 +16,7 @@ import {
 import {
   EditorState,
   Plugin,
+  PluginKey,
   type Command as PmCommand,
   type Selection,
   TextSelection,
@@ -458,6 +459,55 @@ export interface ListItemOptions {
   dispatchToggle: (view: EditorView, tr: Transaction) => void;
 }
 
+const typedMarker = new PluginKey('typedMarker');
+const typedSigns = new PluginKey<string | null>('typedSigns');
+const SPACED_DIVIDER_RE = /^([-*])( \1){2,}$/;
+
+function insertSpacedDivider(
+  view: EditorView,
+  dispatch: ListItemOptions['dispatchToggle'],
+  typed: string,
+) {
+  const { selection, schema } = view.state;
+  const { $from, empty } = selection;
+  const { paragraph, thematicBreak, listItem } = schema.nodes;
+  if (view.composing || !empty || $from.pos !== $from.end() || !thematicBreak) return false;
+  const line = $from.parent;
+  if (line.type !== paragraph || line.childCount > 1) return false;
+  if (line.firstChild && (!line.firstChild.isText || line.firstChild.marks.length)) return false;
+
+  const item = $from.node(-1);
+  const inList = item.type === listItem;
+  const depth = inList ? $from.depth - 2 : $from.depth;
+  if (typed ? depth === 1 : !inList) return false;
+  let literalSigns = line.textContent + typed;
+  if (inList) {
+    const list = $from.node(-2);
+    if (item.attrs.checked !== null || item.childCount !== 1) return false;
+    if (!isBulletList(list) || list.childCount !== 1) return false;
+    for (let d = depth - 1; d > 0; d--) {
+      if ($from.node(d).type === listItem) return false;
+    }
+    const signs = typedSigns.getState(view.state);
+    if (!signs) return false;
+    literalSigns = `${signs} ${literalSigns}`;
+  }
+  const sourceRaw = literalSigns.trimEnd();
+  if (!SPACED_DIVIDER_RE.test(sourceRaw)) return false;
+
+  const start = $from.before(depth);
+  const literal = paragraph.create(null, schema.text(literalSigns));
+  const signs = view.state.tr.replaceWith(start, $from.after(depth), literal);
+  view.dispatch(signs.setSelection(TextSelection.create(signs.doc, start + literal.nodeSize - 1)));
+  if (!view.state.doc.eq(signs.doc) || !view.state.selection.eq(signs.selection)) return true;
+
+  const { $from: cursor, from, to } = view.state.selection;
+  const tr = view.state.tr.delete(cursor.start(), from);
+  tr.insert(cursor.before(), thematicBreak.create({ sourceRaw }));
+  dispatch(view, tr.setMeta(typedMarker, { transform: tr, from, to }).scrollIntoView());
+  return true;
+}
+
 export const ListItemNode = Node.create<ListItemOptions>({
   name: 'listItem',
   content: 'paragraph block*',
@@ -519,8 +569,32 @@ export const ListItemNode = Node.create<ListItemOptions>({
   },
 
   addProseMirrorPlugins() {
+    const { type } = this;
+    const signsOfLine = new Plugin<string | null>({
+      key: typedSigns,
+      state: {
+        init: () => null,
+        apply(tr, last, before) {
+          const signs = tr.getMeta(typedSigns);
+          if (signs) return signs;
+          const previous = before.selection.$from;
+          const next = tr.selection.$from;
+          const startsList = previous.node(-1)?.type !== type && next.node(-1)?.type === type;
+          if (startsList && !next.parent.content.size) {
+            const sign = previous.parent.textContent.trim();
+            return /^[-+*]$/.test(sign) ? sign : null;
+          }
+          if (!last) return null;
+          if (next.parent === previous.parent) return last;
+          if (previous.parent.content.size || tr.mapping.map(previous.pos, -1) !== next.start())
+            return null;
+          return /^[-+*]$/.test(next.parent.textContent) ? last : null;
+        },
+      },
+    });
     type Undo = { transform: Transaction; from: number; to: number } | null;
     const rule: Plugin<Undo> = new Plugin<Undo>({
+      key: typedMarker,
       isInputRules: true,
       state: {
         init: () => null,
@@ -528,23 +602,31 @@ export const ListItemNode = Node.create<ListItemOptions>({
       },
       props: {
         handleTextInput: (view, from, to, text, insert) => {
-          if (text !== ' ' || from !== to || view.composing) return false;
+          if (from !== to || view.composing || (text !== ' ' && !/[-*]$/.test(text))) return false;
+          if (text !== ' ') {
+            return (
+              view.state.selection.from === from &&
+              insertSpacedDivider(view, this.options.dispatchToggle, text)
+            );
+          }
           const pos = view.state.doc.resolve(from);
           if (pos.node(-1)?.type !== this.type || pos.node(-1).childCount !== 1) return false;
           if (pos.end() !== from || pos.parent.childCount !== 1) return false;
           const number = Number(pos.node(-2).attrs.start) + pos.index(-2);
           const signs = pos.node(-2).attrs.ordered ? [`${number}.`, `${number})`] : ['-', '+', '*'];
           if (pos.nodeBefore?.marks.length || !signs.includes(pos.parent.textContent)) return false;
+          const earlier = typedSigns.getState(view.state);
           const typed = insert();
           view.dispatch(typed);
           if (!view.state.doc.eq(typed.doc)) return true;
           const tr = view.state.tr.delete(pos.start(), to + 1);
+          if (earlier) tr.setMeta(typedSigns, `${earlier} ${pos.parent.textContent}`);
           this.options.dispatchToggle(view, tr.setMeta(rule, { transform: tr, from, to }));
           return true;
         },
       },
     });
-    return [rule];
+    return [rule, signsOfLine];
   },
 
   addNodeView() {
@@ -644,6 +726,7 @@ export const ListItemNode = Node.create<ListItemOptions>({
   addKeyboardShortcuts() {
     return {
       Enter: () => {
+        if (insertSpacedDivider(this.editor.view, this.options.dispatchToggle, '')) return true;
         const { $from, empty } = this.editor.state.selection;
         const item = $from.depth >= 2 ? $from.node(-1) : null;
         const startsNewTask =

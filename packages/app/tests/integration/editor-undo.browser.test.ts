@@ -347,6 +347,28 @@ test.each(['![map](map.png)', '---', '``` ', '- ', '1. ', '[x] ', '> ', '```ts{E
   },
 );
 
+test('Undo restores the spaced divider signs and keeps an edit above them', async () => {
+  const { editor, page, read } = openVisualEditor();
+  joinQuickChangesIntoOneUndoStep(editor);
+  editor.view.focus();
+  await userEvent.keyboard('{End}{Enter}* * ');
+  applyRemoteChange(page.ydoc, (remote) =>
+    appendToParagraph(remote.getXmlFragment('default'), 0, ' today'),
+  );
+  await userEvent.keyboard('*{Enter}');
+  const divided = editor.state.doc;
+  expect(divided.child(1).type.name).toBe('thematicBreak');
+
+  await userEvent.keyboard('a');
+  await userEvent.keyboard(UNDO);
+  expect(editor.state.doc.eq(divided)).toBe(true);
+  await userEvent.keyboard(UNDO);
+  expect(editor.state.doc.childCount).toBe(2);
+  expect(read().shown).toBe('Meeting notes today\n* * *');
+  await userEvent.keyboard(REDO_KEYS[0].press);
+  expect(editor.state.doc.eq(divided)).toBe(true);
+});
+
 test('Undo restores the whole composition when committing it makes text bold', async () => {
   const { editor } = openVisualEditor();
   joinQuickChangesIntoOneUndoStep(editor);

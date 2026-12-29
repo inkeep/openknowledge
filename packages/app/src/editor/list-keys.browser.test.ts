@@ -4,7 +4,7 @@ import Collaboration from '@tiptap/extension-collaboration';
 import { Fragment } from '@tiptap/pm/model';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { assert, expect, onTestFinished, test } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { mountClipboardEditor } from './clipboard/clipboard-editor.test-helper';
 import { dispatchPaste } from './clipboard/paste-event.test-helper';
@@ -50,6 +50,55 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     page: '',
     keys: '4. north{Enter}5. east{Enter}7. west{Enter}{Enter}- sun{Enter}* sky{Enter}+ sea{Enter}- sand',
     becomes: '4. north\n5. east\n6. 7\\. west\n\n- sun\n- sky\n- sea\n- sand\n',
+  },
+  {
+    name: 'spaced stars and dashes separate paragraphs and keep their spelling',
+    page: '',
+    keys: 'Dusk{Enter}* * *{Enter}Dawn{Enter}- - -{Enter}Noon',
+    becomes: 'Dusk\n\n* * *\n\nDawn\n\n- - -\n\nNoon\n',
+  },
+  {
+    name: 'a spaced divider can end with a blank or have a fourth sign',
+    page: '',
+    keys: 'Dusk{Enter}* * * {Enter}Dawn{Enter}- - - -{Enter}Noon',
+    becomes: 'Dusk\n\n* * *\n\nDawn\n\n- - - -\n\nNoon\n',
+  },
+  {
+    name: 'different signs with blanks between them do not make a divider',
+    page: '',
+    keys: '* - * *{Enter}x',
+    becomes: '* \\*\n* x\n',
+  },
+  {
+    name: 'signs typed into the second point of a list replace no point',
+    page: '',
+    keys: '- keep{Enter}- -{Enter}x',
+    becomes: '- keep\n- \\-\n- x\n',
+  },
+  {
+    name: 'signs typed into a point inside a point replace no point',
+    page: '',
+    keys: '- keep{Enter}{Tab}- -{Enter}x',
+    becomes: '- keep\n  - \\-\n  - x\n',
+  },
+  {
+    name: 'signs typed into a task leave the task',
+    page: '',
+    keys: '- [[ ] - -{Enter}x',
+    becomes: '- [ ] \\-\n- [ ] x\n',
+  },
+  {
+    name: 'Enter behind an old point cut down to the rest of a divider adds a point',
+    page: '- x- -',
+    caretBefore: 'x',
+    keys: '{Delete}{End}{Enter}y',
+    becomes: '- \\- -\n- y\n',
+  },
+  {
+    name: 'signs typed into an old point emptied of its own sign leave its list',
+    page: '- \\-',
+    keys: '{End}{Backspace}- -{Enter}x',
+    becomes: '- \\-\n- x\n',
   },
   {
     name: 'a number typed below a list stays in the next paragraph when it skips ahead',
@@ -118,6 +167,34 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
   await userEvent.keyboard(keys);
 
   expect(markdown.serialize(editor.getJSON())).toBe(becomes);
+});
+
+test.each(['- - -', '* * * '])(
+  'Backspace turns the divider from "%s" back into signs that Enter leaves alone',
+  async (typed) => {
+    const editor = openPage('');
+    await userEvent.keyboard(`${typed}{Enter}`);
+    expect(editor.state.doc.firstChild?.type.name).toBe('thematicBreak');
+    await userEvent.keyboard('{Backspace}{Enter}!');
+    expect(editor.getText({ blockSeparator: '\n' })).toBe(`${typed}\n!`);
+  },
+);
+
+test('a spaced divider can end with a composed star', async () => {
+  const editor = openPage('');
+  await userEvent.keyboard('* * ');
+  await cdp().send('Input.imeSetComposition', { text: '*', selectionStart: 1, selectionEnd: 1 });
+  await cdp().send('Input.insertText', { text: '*' });
+  await userEvent.keyboard('{Enter}After');
+  expect(markdown.serialize(editor.getJSON())).toBe('* * *\n\nAfter\n');
+});
+
+test('a spaced divider in a table cell leaves Enter free to move down', async () => {
+  const editor = openPage('| Day |\n| - |\n| A |');
+  editor.commands.setTextSelection(textPosition(editor, 'A') + 1);
+  await userEvent.keyboard('{Backspace}* * *{Enter}B');
+  expect(editor.view.dom.querySelector('td hr')).not.toBeNull();
+  expect(markdown.serialize(editor.getJSON())).toBe('| Day |\n| - |\n| * * * |\n| B |\n');
 });
 
 test.each([
