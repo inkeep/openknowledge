@@ -1052,6 +1052,8 @@ export function startHostSync(options: HostSyncOptions): HostSync {
   };
 
   const unsubscribeDeletions = options.credentials.onBrainDeleted((brainUrl) => {
+    disconnected.delete(brainUrl);
+    reachability.unwatch(brainUrl);
     try {
       registry.markDeleted(brainUrl);
       logger.info(

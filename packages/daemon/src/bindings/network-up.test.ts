@@ -1,4 +1,4 @@
-import { createServer, type RequestListener, type Server } from 'node:http';
+import { createServer, type RequestListener, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { DaemonEvent } from '@inkeep/openknowledge-daemon';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -24,7 +24,7 @@ const WAITING: DaemonEvent = {
 };
 
 function rig(draw = 0.5) {
-  const answers = new Map<string, CloudAnswer>();
+  const answers = new Map<string, CloudAnswer | Promise<CloudAnswer>>();
   const probes: { projectUrl: string; atMs: number }[] = [];
   const announcements: number[] = [];
   const watch = createCloudReachabilityWatch({
@@ -232,6 +232,104 @@ describe('the cloud reachability watch', () => {
     expect(r.announcements).toHaveLength(1);
   });
 
+  test('one origin recovering leaves another origin on its own backoff and spaces announcements', async () => {
+    const r = rig();
+    const other = 'https://cloud.example:8443/projects/other';
+    const slow = Promise.withResolvers<CloudAnswer>();
+    r.answers.set(URL_A, slow.promise);
+    r.watch.observe(URL_A, LOST);
+    await vi.advanceTimersByTimeAsync(1_000);
+    r.watch.observe(URL_B, WAITING);
+    r.watch.watch(other);
+    r.answers.set(other, 'up');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(r.announcements).toEqual([r.startMs + 2_000]);
+
+    slow.resolve('none');
+    r.answers.set(URL_A, 'up');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(r.probes).toEqual([
+      { projectUrl: URL_A, atMs: r.startMs + 1_000 },
+      { projectUrl: other, atMs: r.startMs + 2_000 },
+      { projectUrl: URL_A, atMs: r.startMs + 4_000 },
+    ]);
+    expect(r.announcements).toEqual([r.startMs + 2_000]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(r.announcements).toEqual([r.startMs + 2_000, r.startMs + 7_000]);
+    expect(r.probes).toHaveLength(3);
+  });
+
+  test('a brain joining during a probe can report recovery but an unwatched brain cannot', async () => {
+    const r = rig();
+    const slow = Promise.withResolvers<CloudAnswer>();
+    r.answers.set(URL_A, slow.promise);
+    r.watch.observe(URL_A, LOST);
+    await vi.advanceTimersByTimeAsync(1_000);
+    r.watch.observe(URL_B, FOUND);
+    expect(r.announcements).toEqual([]);
+
+    r.watch.observe(URL_B, WAITING);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(r.probes).toEqual([{ projectUrl: URL_A, atMs: r.startMs + 1_000 }]);
+    r.watch.observe(URL_B, FOUND);
+    expect(r.announcements).toEqual([Date.now()]);
+    slow.resolve('none');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(r.probes).toHaveLength(1);
+    expect(r.announcements).toHaveLength(1);
+  });
+
+  test('removing a brain keeps the shared backoff until the last brain is removed', async () => {
+    const r = rig();
+    const slow = Promise.withResolvers<CloudAnswer>();
+    r.answers.set(URL_A, slow.promise);
+    r.watch.observe(URL_A, LOST);
+    r.watch.watch(URL_B);
+    r.watch.observe(URL_B, WAITING);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(r.probes).toHaveLength(1);
+
+    r.watch.unwatch(URL_A);
+    slow.resolve('none');
+    r.watch.observe(URL_A, FOUND);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(r.probes).toEqual([
+      { projectUrl: URL_A, atMs: r.startMs + 1_000 },
+      { projectUrl: URL_B, atMs: r.startMs + 3_000 },
+    ]);
+
+    r.watch.unwatch(URL_B);
+    r.watch.observe(URL_B, FOUND);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(r.probes).toHaveLength(2);
+    expect(r.announcements).toEqual([]);
+  });
+
+  test('a fresh watch waits for a removed brain’s in-flight request and ignores its answer', async () => {
+    const r = rig();
+    const first = Promise.withResolvers<CloudAnswer>();
+    const next = Promise.withResolvers<CloudAnswer>();
+    r.answers.set(URL_A, first.promise);
+    r.answers.set(URL_B, next.promise);
+    r.watch.watch(URL_A);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(r.probes).toHaveLength(1);
+    r.watch.unwatch(URL_A);
+    r.watch.watch(URL_B);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(r.probes).toHaveLength(1);
+
+    first.resolve('up');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(r.probes.map((probe) => probe.projectUrl)).toEqual([URL_A, URL_B]);
+    expect(r.announcements).toEqual([]);
+    r.watch.dispose();
+    next.resolve('up');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(r.announcements).toEqual([]);
+    expect(r.probes).toHaveLength(2);
+  });
+
   test('a second recovery inside the spacing is announced when the spacing ends, not dropped', async () => {
     const r = rig();
     r.answers.set(URL_A, 'up');
@@ -316,6 +414,65 @@ describe('probing the cloud origin', () => {
     response.write('o', () => response.destroy());
   };
   const signInPage = '<!doctype html><title>Guest network</title>';
+
+  test('32 offline brains share one health check per wave and announce recovery once', async ({
+    onTestFinished,
+  }) => {
+    const pending: Promise<CloudAnswer>[] = [];
+    const waiting: ServerResponse[] = [];
+    const requests: string[] = [];
+    const waves: number[] = [];
+    let peakSockets = 0;
+    const url = await listen((request, response) => {
+      requests.push(`${request.method} ${request.url}`);
+      waiting.push(response);
+      if (waiting.length !== pending.length) return;
+      peakSockets = Math.max(peakSockets, new Set(waiting.map((reply) => reply.socket)).size);
+      waves.push(waiting.length);
+      const down = waves.length <= 2;
+      for (const reply of waiting.splice(0))
+        reply.writeHead(down ? 503 : 200).end(down ? '' : 'ok\n');
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const ask = askCloudOrigin(fetch);
+    const watch = createCloudReachabilityWatch({
+      ask(brainUrl) {
+        const result = ask(brainUrl);
+        pending.push(result);
+        return result;
+      },
+      random: () => 0.5,
+    });
+    onTestFinished(watch.dispose);
+    const announcements: number[] = [];
+    watch.onNetworkUp(() => announcements.push(Date.now()));
+    for (let i = 0; i < 32; i++) watch.observe(`${url}-${i}`, LOST);
+
+    async function advance(ms: number) {
+      vi.advanceTimersByTime(ms);
+      await Promise.all(pending);
+      pending.length = 0;
+    }
+
+    await advance(1_000);
+    await advance(2_000);
+    expect({ waves, requests: requests.length, peakSockets }).toEqual({
+      waves: [1, 1],
+      requests: 2,
+      peakSockets: 1,
+    });
+    await advance(4_000);
+    expect(announcements).toEqual([]);
+    await advance(15_000);
+    expect(announcements).toEqual([Date.now()]);
+    await advance(60_000);
+    expect(announcements).toHaveLength(1);
+    expect(waves).toEqual([1, 1, 1, 1]);
+    expect(new Set(requests)).toEqual(new Set(['GET /healthz']));
+  });
 
   test.each<[string, RequestListener, CloudAnswer, boolean]>([
     ["Cloud's own answer", cloud, 'up', true],

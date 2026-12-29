@@ -18,13 +18,20 @@ interface NetworkUpSource {
 export interface CloudReachabilityWatch extends NetworkUpSource {
   observe(brainUrl: string, event: DaemonEvent): void;
   watch(brainUrl: string): void;
+  unwatch(brainUrl: string): void;
   dispose(): void;
 }
 
 interface ProbeLoop {
+  readonly origin: string;
+  readonly brainUrls: Set<string>;
   attempt: number;
   cloudFailed: boolean;
   timer: ReturnType<typeof setTimeout> | null;
+}
+
+function cloudOrigin(brainUrl: string): string {
+  return URL.parse(brainUrl)?.origin ?? brainUrl;
 }
 
 const AWAITS_CONNECTION: Readonly<Record<UploadFileStatus['kind'], boolean>> = {
@@ -103,38 +110,46 @@ export function createCloudReachabilityWatch(deps: {
   const random = deps.random ?? Math.random;
   const listeners = new Set<() => void>();
   const loops = new Map<string, ProbeLoop>();
+  const inFlight = new Map<string, Promise<CloudAnswer>>();
   let lastAnnouncedMs: number | null = null;
   let deferred: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
 
   function schedule(
-    brainUrl: string,
     loop: ProbeLoop,
     delay: number | undefined = CLOUD_PROBE_DELAYS_MS[
       Math.min(loop.attempt, CLOUD_PROBE_DELAYS_MS.length - 1)
     ],
   ): void {
-    loop.timer = unrefTimer(setTimeout(() => void probeOnce(brainUrl, loop), delay));
+    loop.timer = unrefTimer(setTimeout(() => void probeOnce(loop), delay));
   }
 
-  async function probeOnce(brainUrl: string, loop: ProbeLoop): Promise<void> {
+  async function probeOnce(loop: ProbeLoop): Promise<void> {
     loop.timer = null;
-    const answer = await deps.ask(brainUrl);
-    if (loops.get(brainUrl) !== loop) return;
+    const previous = inFlight.get(loop.origin);
+    if (previous) {
+      await previous;
+      if (loops.get(loop.origin) !== loop) return;
+    }
+    const [brainUrl] = loop.brainUrls;
+    if (brainUrl === undefined) return;
+    const request = deps.ask(brainUrl);
+    inFlight.set(loop.origin, request);
+    const answer = await request;
+    inFlight.delete(loop.origin);
+    if (loops.get(loop.origin) !== loop) return;
     const recovering = loop.cloudFailed;
     if (answer !== 'none') loop.cloudFailed = answer === 'failing';
     if (answer !== 'up') {
       loop.attempt += 1;
-      schedule(brainUrl, loop);
-    } else if (recovering) schedule(brainUrl, loop, random() * CLOUD_RECOVERY_SPREAD_MS);
-    else networkUp();
+      schedule(loop);
+    } else if (recovering) schedule(loop, random() * CLOUD_RECOVERY_SPREAD_MS);
+    else networkUp(loop);
   }
 
-  function stopProbing(): void {
-    for (const loop of loops.values()) {
-      if (loop.timer !== null) clearTimeout(loop.timer);
-    }
-    loops.clear();
+  function stopProbing(loop: ProbeLoop): void {
+    if (loop.timer !== null) clearTimeout(loop.timer);
+    loops.delete(loop.origin);
   }
 
   function announce(): void {
@@ -144,8 +159,8 @@ export function createCloudReachabilityWatch(deps: {
     for (const listener of listeners) listener();
   }
 
-  function networkUp(): void {
-    stopProbing();
+  function networkUp(loop: ProbeLoop): void {
+    stopProbing(loop);
     if (deferred !== null) return;
     const waitMs =
       lastAnnouncedMs === null ? 0 : lastAnnouncedMs + NETWORK_UP_MIN_SPACING_MS - Date.now();
@@ -157,22 +172,41 @@ export function createCloudReachabilityWatch(deps: {
   }
 
   function startProbing(brainUrl: string): void {
-    if (disposed || loops.has(brainUrl)) return;
-    const loop: ProbeLoop = { attempt: 0, cloudFailed: false, timer: null };
-    loops.set(brainUrl, loop);
-    schedule(brainUrl, loop);
+    if (disposed) return;
+    const origin = cloudOrigin(brainUrl);
+    const existing = loops.get(origin);
+    if (existing) {
+      existing.brainUrls.add(brainUrl);
+      return;
+    }
+    const loop: ProbeLoop = {
+      origin,
+      brainUrls: new Set([brainUrl]),
+      attempt: 0,
+      cloudFailed: false,
+      timer: null,
+    };
+    loops.set(origin, loop);
+    schedule(loop);
   }
 
   return {
     observe(brainUrl, event) {
       if (disposed) return;
       if (event.kind === 'reachability' && event.reachable) {
-        if (loops.has(brainUrl)) networkUp();
+        const loop = loops.get(cloudOrigin(brainUrl));
+        if (loop?.brainUrls.has(brainUrl)) networkUp(loop);
         return;
       }
       if (startsProbing(event)) startProbing(brainUrl);
     },
     watch: startProbing,
+    unwatch(brainUrl) {
+      const loop = loops.get(cloudOrigin(brainUrl));
+      if (loop === undefined) return;
+      loop.brainUrls.delete(brainUrl);
+      if (loop.brainUrls.size === 0) stopProbing(loop);
+    },
     onNetworkUp(listener) {
       listeners.add(listener);
       return () => {
@@ -181,7 +215,7 @@ export function createCloudReachabilityWatch(deps: {
     },
     dispose() {
       disposed = true;
-      stopProbing();
+      for (const loop of loops.values()) stopProbing(loop);
       if (deferred !== null) clearTimeout(deferred);
       deferred = null;
       listeners.clear();
