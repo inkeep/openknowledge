@@ -1,5 +1,4 @@
-import { mkdirSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import fs, { closeSync, mkdirSync, openSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRemoteAccountAuth } from '@inkeep/openknowledge-core/cloud-auth';
 import {
@@ -11,7 +10,6 @@ import {
 } from '@inkeep/openknowledge-core/local-api';
 import type { MenuBarReply } from '@inkeep/openknowledge-core/server';
 import { SYNC_RED_AFTER_MS } from '@inkeep/openknowledge-core/sync-tone';
-import { tracedAtomicFs } from '@inkeep/openknowledge-server/fs-traced';
 import { BRAIN_INVALID_TOKEN_CHALLENGE } from '@inkeep/openknowledge-server/public-api-boundary';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type WebSocket from 'ws';
@@ -26,6 +24,11 @@ import {
   type PageSession,
   type StandInRequest,
 } from './page-stand-in.test-helper.ts';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>();
+  return { ...real, renameSync: vi.fn(real.renameSync) };
+});
 
 vi.mock('@inkeep/openknowledge-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@inkeep/openknowledge-core')>()),
@@ -567,27 +570,24 @@ test.each(['sign-out', 'refused renewal'])(
     await choices.chooseBoth();
     if (end === 'sign-out') {
       const settingsPath = thisComputersSettingsFile(hostHome.paths).path;
-      const rename = tracedAtomicFs.rename;
-      const readerOpened = Promise.withResolvers<void>();
+      const replacedWhileRead = Promise.withResolvers<void>();
       let heldReader = false;
-      const replacement = vi
-        .spyOn(tracedAtomicFs, 'rename')
-        .mockImplementation(async (from, to) => {
-          if (heldReader || to !== settingsPath) return rename(from, to);
-          const reader = await open(to, 'r');
-          heldReader = true;
-          try {
-            readerOpened.resolve();
-            await rename(from, to);
-          } finally {
-            await reader.close();
-          }
-        });
+      vi.mocked(renameSync).mockImplementation((from, to) => {
+        if (heldReader || to !== settingsPath) return fs.renameSync(from, to);
+        const reader = openSync(to, 'r');
+        heldReader = true;
+        try {
+          fs.renameSync(from, to);
+        } finally {
+          closeSync(reader);
+          replacedWhileRead.resolve();
+        }
+      });
       onTestFinished(() => {
-        replacement.mockRestore();
+        vi.mocked(renameSync).mockReset();
       });
       await app.frontDoor.signOut(cloud.origin);
-      await readerOpened.promise;
+      await replacedWhileRead.promise;
     } else {
       cloud.refuseRenewals();
       expect(await app.frontDoor.ensure(cloud.origin, { interactive: false })).toBe(false);

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, utimesSync } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -11,24 +11,42 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { brainSettingsFile } from '@inkeep/openknowledge-core/server';
+import { basename, dirname, join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import { brainSettingsFile, isAtomicTempOf } from '@inkeep/openknowledge-core/server';
 import {
   BRAIN_SETTINGS,
   createSettingsService,
   type StoredValues,
 } from '@inkeep/openknowledge-core/settings';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { parse, stringify } from 'yaml';
 import {
   type BrainSettingsFileStore,
   brainSettingsFileStore,
+  settingsFileStore,
 } from './brain-settings-file-store.ts';
+import { tracedAtomicFs } from './fs-traced.ts';
+import { getLogger } from './logger.ts';
 import { testHandEditedSettingsStore } from './public-api/hand-edited-settings-store.test-helper.ts';
 import { describeSettingsStoreContract } from './public-api/settings-store-contract.test-helper.ts';
 
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, readFileSync: vi.fn(fs.readFileSync), renameSync: vi.fn(fs.renameSync) };
+});
+
+vi.mock('node:timers/promises', async (importOriginal) => {
+  const timers = await importOriginal<typeof import('node:timers/promises')>();
+  return { ...timers, setTimeout: vi.fn(timers.setTimeout) };
+});
+
 const LINKS = 'validation.links';
 const FOLDER = 'content.attachmentFolderPath';
+
+async function settingsTemps(path: string): Promise<string[]> {
+  return (await readdir(dirname(path))).filter((name) => isAtomicTempOf(name, basename(path)));
+}
 
 function nested(stored: StoredValues): Record<string, unknown> {
   const root: Record<string, unknown> = {};
@@ -82,6 +100,7 @@ describeSettingsStoreContract('the brain settings file', async (stored) => {
 describe('the brain settings file, as a person edits it', () => {
   const opened: Opened[] = [];
   afterEach(async () => {
+    vi.restoreAllMocks();
     await Promise.all(opened.splice(0).map((each) => each.dispose()));
   });
   const open = async (text?: string) => {
@@ -135,6 +154,136 @@ describe('the brain settings file, as a person edits it', () => {
     expect((await service.read()).settings).toMatchObject({
       [LINKS]: { value: 'off', source: 'chosen' },
       [FOLDER]: { value: './media', source: 'chosen' },
+    });
+  });
+
+  const removeGone = (folder: string) =>
+    settingsFileStore(brainSettingsFile(folder)).removeSections(
+      ['brains'],
+      (key) => key === 'gone',
+    );
+
+  test.each(['apply', 'removeSections'])(
+    '%s logs the abandoned lock it clears',
+    async (mutation) => {
+      const { folder, store, service } = await open('brains:\n  gone: {}\n');
+      const lockPath = `${store.path}.lock`;
+      await writeFile(lockPath, 'left by a crash');
+      utimesSync(lockPath, 1, 1);
+      const warn = vi.spyOn(getLogger('brain-settings'), 'warn');
+
+      const result =
+        mutation === 'apply'
+          ? await service.change({ set: { [LINKS]: 'off' } })
+          : await removeGone(folder);
+
+      expect(result.kind).toBe('stored');
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ lockPath }), expect.any(String));
+    },
+  );
+
+  test.each(['apply', 'removeSections'])(
+    'a stalled %s keeps the independent save that took over after staging',
+    async (mutation) => {
+      const { folder, store, service } = await open(
+        'validation:\n  links: on\nbrains:\n  gone: {}\n',
+      );
+      const { writeFile: stage } = tracedAtomicFs;
+      vi.spyOn(tracedAtomicFs, 'writeFile').mockImplementationOnce(async (...args) => {
+        await stage(...args);
+        utimesSync(`${store.path}.lock`, 1, 1);
+        expect(await service.change({ set: { [FOLDER]: './media' } })).toMatchObject({
+          kind: 'stored',
+        });
+      });
+
+      const result =
+        mutation === 'apply'
+          ? await service.change({ set: { [LINKS]: 'off' } })
+          : await removeGone(folder);
+
+      expect(result.kind).toBe('stored');
+      expect(parse(await readFile(store.path, 'utf8'))).toEqual({
+        validation: { links: mutation === 'apply' ? 'off' : 'on' },
+        ...(mutation === 'apply' ? { brains: { gone: {} } } : {}),
+        content: { attachmentFolderPath: './media' },
+      });
+      expect(await settingsTemps(store.path)).toEqual([]);
+    },
+  );
+
+  describe('Windows rename retries', () => {
+    const original = 'validation:\n  links: on\n';
+    const decide = vi.fn(() => ({ set: { [LINKS]: 'off' }, reset: [] }));
+    const refuseRename = (code: string) => {
+      vi.mocked(renameSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('sharing violation'), { code });
+      });
+    };
+
+    beforeEach(() => {
+      const { platform } = process;
+      onTestFinished(() => {
+        Object.defineProperty(process, 'platform', { value: platform });
+        vi.resetAllMocks();
+      });
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      vi.mocked(setTimeout).mockResolvedValue(undefined);
+    });
+
+    test.each(['EPERM', 'EACCES', 'EBUSY'])(
+      'seven %s failures allow an eighth rename without repeating the decision',
+      async (code) => {
+        const { store } = await open(original);
+        for (let i = 0; i < 7; i += 1) refuseRename(code);
+
+        expect(await store.apply([LINKS], decide, [LINKS])).toMatchObject({ kind: 'stored' });
+        expect(renameSync).toHaveBeenCalledTimes(8);
+        expect(decide).toHaveBeenCalledOnce();
+        expect(await readFile(store.path, 'utf8')).toBe('validation:\n  links: off\n');
+      },
+    );
+
+    test('a takeover between attempts prevents a second rename of the stale temp', async () => {
+      const { store, service } = await open(original);
+      refuseRename('EPERM');
+      vi.mocked(setTimeout).mockImplementationOnce(async () => {
+        utimesSync(`${store.path}.lock`, 1, 1);
+        expect(await service.change({ set: { [FOLDER]: './media' } })).toMatchObject({
+          kind: 'stored',
+        });
+      });
+
+      expect(await store.apply([LINKS], decide, [LINKS, FOLDER])).toMatchObject({
+        kind: 'stored',
+        stored: { values: { [LINKS]: 'off', [FOLDER]: './media' } },
+      });
+      const temps = vi.mocked(renameSync).mock.calls.map(([from]) => from);
+      expect(temps).toHaveLength(3);
+      expect(new Set(temps).size).toBe(3);
+      expect(decide).toHaveBeenCalledTimes(2);
+      expect(await store.load([LINKS, FOLDER])).toMatchObject({
+        values: { [LINKS]: 'off', [FOLDER]: './media' },
+      });
+      expect(await settingsTemps(store.path)).toEqual([]);
+    });
+
+    test('EPERM reading the lock stops before rename without retry or replay', async () => {
+      const { store } = await open(original);
+      const failure = Object.assign(new Error('cannot read lock'), { code: 'EPERM' });
+      vi.when(vi.mocked(readFileSync))
+        .calledWith(`${store.path}.lock`, 'utf8')
+        .thenThrowOnce(failure);
+
+      await expect(store.apply([LINKS], decide, [LINKS])).rejects.toMatchObject({
+        name: 'FileLockCheckError',
+        cause: failure,
+      });
+      expect(decide).toHaveBeenCalledOnce();
+      expect(setTimeout).not.toHaveBeenCalled();
+      expect(renameSync).not.toHaveBeenCalled();
+      expect(await readFile(store.path, 'utf8')).toBe(original);
+      expect(await settingsTemps(store.path)).toEqual([]);
     });
   });
 

@@ -1,5 +1,17 @@
-import { closeSync, openSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import {
+  type BigIntStats,
+  closeSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  rmdirSync,
+  statSync,
+  unlinkSync,
+  writeSync,
+} from 'node:fs';
 import { sleep } from '../utils/sleep.ts';
+import { boundedErrnoCode } from './cause-code.ts';
 
 export interface WithFileLockOptions {
   timeoutMs?: number;
@@ -24,32 +36,114 @@ export class FileLockTimeoutError extends Error {
   }
 }
 
-export async function withFileLock<T>(
-  lockPath: string,
-  fn: () => Promise<T>,
-  opts: WithFileLockOptions = {},
-): Promise<T> {
+export interface FileLockLease {
+  assertCurrent(): void;
+}
+
+const MAX_RUNS = 3;
+const DEFAULT_RETRY_INTERVAL_MS = 25;
+
+class FileLockLostError extends Error {
+  readonly owner: string;
+
+  constructor(lockPath: string, owner: string) {
+    super(`The file lock at ${lockPath} was cleared or taken over`);
+    this.name = 'FileLockLostError';
+    this.owner = owner;
+  }
+}
+
+class FileLockCheckError extends Error {
+  constructor(lockPath: string, cause: unknown) {
+    super(`Could not check ownership of the file lock at ${lockPath}`, { cause });
+    this.name = 'FileLockCheckError';
+  }
+}
+
+type Ownership = { kind: 'current' } | { kind: 'lost' } | { kind: 'unreadable'; error: unknown };
+
+function checkOwnership(lockPath: string, owner: string): Ownership {
+  try {
+    return { kind: readFileSync(lockPath, 'utf8') === owner ? 'current' : 'lost' };
+  } catch (error) {
+    const code = boundedErrnoCode(error);
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR') return { kind: 'lost' };
+    return { kind: 'unreadable', error };
+  }
+}
+
+function release(lockPath: string, owner: string, opts: WithFileLockOptions): void {
+  const ownership = checkOwnership(lockPath, owner);
+  if (ownership.kind === 'lost') return;
+  const warn = (error: unknown) => {
+    try {
+      opts.onWarn?.('could not release file lock', { lockPath, error });
+    } catch {}
+  };
+  if (ownership.kind === 'unreadable') {
+    warn(ownership.error);
+    return;
+  }
+  try {
+    unlinkSync(lockPath);
+  } catch (error) {
+    if (boundedErrnoCode(error) !== 'ENOENT') warn(error);
+  }
+}
+
+function createLock(lockPath: string, payload: Buffer): boolean {
+  let fd: number;
+  try {
+    fd = openSync(lockPath, 'wx', 0o600);
+  } catch (error) {
+    if (boundedErrnoCode(error) === 'EEXIST') return false;
+    throw error;
+  }
+
+  let createdStat: BigIntStats | undefined;
+  try {
+    createdStat = fstatSync(fd, { bigint: true });
+    let written = 0;
+    while (written < payload.length) {
+      const n = writeSync(fd, payload, written, payload.length - written);
+      if (n <= 0) throw new Error(`Could not write the file lock at ${lockPath}`);
+      written += n;
+    }
+  } catch (error) {
+    try {
+      closeSync(fd);
+    } catch {}
+    if (createdStat !== undefined && createdStat.ino !== 0n) {
+      try {
+        const current = statSync(lockPath, { bigint: true });
+        if (current.dev === createdStat.dev && current.ino === createdStat.ino)
+          unlinkSync(lockPath);
+      } catch {}
+    }
+    throw error;
+  }
+  closeSync(fd);
+  return true;
+}
+
+function lockAttempts(lockPath: string, owner: string, opts: WithFileLockOptions): () => boolean {
+  const payload = Buffer.from(owner, 'utf8');
   const timeoutMs = opts.timeoutMs ?? FILE_LOCK_DEFAULT_TIMEOUT_MS;
-  const retryIntervalMs = opts.retryIntervalMs ?? 25;
   const staleThresholdMs = opts.staleThresholdMs ?? timeoutMs * 2;
   const deadline = Date.now() + timeoutMs;
   let firstAttempt = true;
   let failedRemoval: unknown;
 
-  while (true) {
-    if (!firstAttempt && Date.now() >= deadline) {
-      throw new FileLockTimeoutError(lockPath, timeoutMs, failedRemoval);
-    }
-    firstAttempt = false;
-    let fd: number;
-    try {
-      fd = openSync(lockPath, 'wx', 0o600);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== 'EEXIST') throw err;
+  return () => {
+    while (true) {
+      if (!firstAttempt && Date.now() >= deadline) {
+        throw new FileLockTimeoutError(lockPath, timeoutMs, failedRemoval);
+      }
+      firstAttempt = false;
+      if (createLock(lockPath, payload)) return true;
 
       failedRemoval = undefined;
-      let ageMs: number | undefined;
+      let ageMs: number;
       let removeLock = unlinkSync;
       try {
         const st = statSync(lockPath);
@@ -80,19 +174,61 @@ export async function withFileLock<T>(
       if (Date.now() >= deadline) {
         throw new FileLockTimeoutError(lockPath, timeoutMs, failedRemoval);
       }
-      await sleep(retryIntervalMs);
-      continue;
+      return false;
     }
+  };
+}
 
+async function runWithFileLock<T>(
+  lockPath: string,
+  owner: string,
+  fn: () => Promise<T>,
+  opts: WithFileLockOptions,
+): Promise<T> {
+  const tryAcquire = lockAttempts(lockPath, owner, opts);
+  while (!tryAcquire()) await sleep(opts.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS);
+  try {
+    return await fn();
+  } finally {
+    release(lockPath, owner, opts);
+  }
+}
+
+export async function withFileLock<T>(
+  lockPath: string,
+  fn: () => Promise<T>,
+  opts: WithFileLockOptions = {},
+): Promise<T> {
+  return runWithFileLock(lockPath, randomUUID(), fn, opts);
+}
+
+export async function withRestartableFileLock<T>(
+  lockPath: string,
+  fn: (lease: FileLockLease) => Promise<T>,
+  opts: WithFileLockOptions = {},
+): Promise<T> {
+  for (let run = 1; ; run += 1) {
+    const owner = randomUUID();
+    const lease: FileLockLease = {
+      assertCurrent() {
+        const ownership = checkOwnership(lockPath, owner);
+        if (ownership.kind === 'lost') throw new FileLockLostError(lockPath, owner);
+        if (ownership.kind === 'unreadable')
+          throw new FileLockCheckError(lockPath, ownership.error);
+      },
+    };
     try {
-      return await fn();
-    } finally {
-      try {
-        closeSync(fd);
-      } catch {}
-      try {
-        unlinkSync(lockPath);
-      } catch {}
+      return await runWithFileLock(lockPath, owner, () => fn(lease), opts);
+    } catch (error) {
+      if (!(error instanceof FileLockLostError) || error.owner !== owner) throw error;
+      if (run === MAX_RUNS) {
+        throw new FileLockTimeoutError(
+          lockPath,
+          opts.timeoutMs ?? FILE_LOCK_DEFAULT_TIMEOUT_MS,
+          error,
+        );
+      }
+      await sleep(opts.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS);
     }
   }
 }
@@ -107,70 +243,12 @@ export function withFileLockSync<T>(
   fn: () => T,
   opts: WithFileLockOptions = {},
 ): T {
-  const timeoutMs = opts.timeoutMs ?? FILE_LOCK_DEFAULT_TIMEOUT_MS;
-  const retryIntervalMs = opts.retryIntervalMs ?? 25;
-  const staleThresholdMs = opts.staleThresholdMs ?? timeoutMs * 2;
-  const deadline = Date.now() + timeoutMs;
-  let firstAttempt = true;
-  let failedRemoval: unknown;
-
-  while (true) {
-    if (!firstAttempt && Date.now() >= deadline) {
-      throw new FileLockTimeoutError(lockPath, timeoutMs, failedRemoval);
-    }
-    firstAttempt = false;
-    let fd: number;
-    try {
-      fd = openSync(lockPath, 'wx', 0o600);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== 'EEXIST') throw err;
-
-      failedRemoval = undefined;
-      let ageMs: number | undefined;
-      let removeLock = unlinkSync;
-      try {
-        const st = statSync(lockPath);
-        ageMs = Date.now() - st.mtimeMs;
-        if (st.isDirectory()) removeLock = rmdirSync;
-      } catch {
-        continue;
-      }
-
-      let cleared = false;
-      if (ageMs > staleThresholdMs) {
-        try {
-          removeLock(lockPath);
-          cleared = true;
-        } catch (error) {
-          failedRemoval = error;
-        }
-      }
-
-      if (cleared) {
-        opts.onWarn?.('cleared stale file lock', {
-          lockPath,
-          ageMs,
-          staleThresholdMs,
-        });
-        continue;
-      }
-      if (Date.now() >= deadline) {
-        throw new FileLockTimeoutError(lockPath, timeoutMs, failedRemoval);
-      }
-      sleepSyncBusy(retryIntervalMs);
-      continue;
-    }
-
-    try {
-      return fn();
-    } finally {
-      try {
-        closeSync(fd);
-      } catch {}
-      try {
-        unlinkSync(lockPath);
-      } catch {}
-    }
+  const owner = randomUUID();
+  const tryAcquire = lockAttempts(lockPath, owner, opts);
+  while (!tryAcquire()) sleepSyncBusy(opts.retryIntervalMs ?? DEFAULT_RETRY_INTERVAL_MS);
+  try {
+    return fn();
+  } finally {
+    release(lockPath, owner, opts);
   }
 }

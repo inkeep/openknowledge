@@ -1,8 +1,37 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, {
+  closeSync,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { FileLockTimeoutError, withFileLock, withFileLockSync } from './file-lock.ts';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest';
+import {
+  FileLockTimeoutError,
+  withFileLock,
+  withFileLockSync,
+  withRestartableFileLock,
+} from './file-lock.ts';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...real,
+    closeSync: vi.fn(real.closeSync),
+    readFileSync: vi.fn(real.readFileSync),
+    unlinkSync: vi.fn(real.unlinkSync),
+    writeSync: vi.fn(real.writeSync),
+  };
+});
 
 let testDir: string;
 let lockPath: string;
@@ -13,7 +42,263 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.resetAllMocks();
   if (existsSync(testDir)) rmSync(testDir, { recursive: true, force: true });
+});
+
+describe('initializing the lock file', () => {
+  const write =
+    vi.mocked<(fd: number, bytes: Buffer, offset: number, length: number) => number>(writeSync);
+
+  test('a short write still leaves the complete owner token', async () => {
+    write.mockImplementationOnce((fd, bytes, offset) => fs.writeSync(fd, bytes, offset, 7));
+
+    await withRestartableFileLock(lockPath, async (lease) => {
+      expect(readFileSync(lockPath)).toHaveLength(36);
+      lease.assertCurrent();
+    });
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  test.each(['ENOSPC', 'EIO'])(
+    '%s closes the descriptor before removing the failed lock',
+    async (code) => {
+      const failure = Object.assign(new Error(code), { code });
+      write.mockImplementationOnce(() => {
+        throw failure;
+      });
+      await expect(withFileLock(lockPath, async () => 'unexpected')).rejects.toBe(failure);
+
+      const [[fd]] = write.mock.calls;
+      expect(closeSync).toHaveBeenCalledExactlyOnceWith(fd);
+      expect(closeSync).toHaveBeenCalledBefore(vi.mocked(unlinkSync));
+      expect(() => fstatSync(fd)).toThrow(expect.objectContaining({ code: 'EBADF' }));
+      expect(existsSync(lockPath)).toBe(false);
+    },
+  );
+
+  test('a replacement survives a failed write and the original error reaches the caller', async () => {
+    const failure = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+    write.mockImplementationOnce(() => {
+      renameSync(lockPath, `${lockPath}.old`);
+      writeFileSync(lockPath, 'successor');
+      throw failure;
+    });
+
+    await expect(withFileLock(lockPath, async () => 'unexpected')).rejects.toBe(failure);
+    expect(readFileSync(lockPath, 'utf8')).toBe('successor');
+  });
+
+  test('failed cleanup cannot replace the write error', () => {
+    const failure = Object.assign(new Error('write failed'), { code: 'EIO' });
+    write.mockImplementationOnce(() => {
+      throw failure;
+    });
+    vi.mocked(unlinkSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error('denied'), { code: 'EPERM' });
+    });
+
+    expect(() => withFileLockSync(lockPath, () => 'unexpected')).toThrow(failure);
+    expect(unlinkSync).toHaveBeenCalledExactlyOnceWith(lockPath);
+  });
+
+  test('a write that makes no progress fails without entering the callback', () => {
+    write.mockReturnValueOnce(0);
+    const work = vi.fn();
+    expect(() => withFileLockSync(lockPath, work)).toThrow();
+    expect(work).not.toHaveBeenCalled();
+    expect(existsSync(lockPath)).toBe(false);
+  });
+});
+
+describe('checking lock ownership', () => {
+  test.each(['EACCES', 'EPERM', 'EIO'])(
+    '%s while checking the token preserves the cause without replaying work',
+    async (code) => {
+      const failure = Object.assign(new Error(code), { code });
+      let runs = 0;
+      const work = withRestartableFileLock(lockPath, async (lease) => {
+        runs += 1;
+        vi.mocked(readFileSync).mockImplementationOnce(() => {
+          throw failure;
+        });
+        lease.assertCurrent();
+      });
+      await expect(work).rejects.toMatchObject({ name: 'FileLockCheckError', cause: failure });
+      await expect(work).rejects.not.toHaveProperty('code');
+      expect(runs).toBe(1);
+    },
+  );
+
+  test.each(['success', 'failure'])(
+    'an unreadable lock at release warns without changing callback %s',
+    async (outcome) => {
+      const denied = Object.assign(new Error('cannot read'), { code: 'EACCES' });
+      const callbackError = new Error('callback failed');
+      const onWarn = vi.fn(() => {
+        throw new Error('warning failed');
+      });
+      const work = withFileLock(
+        lockPath,
+        async () => {
+          vi.mocked(readFileSync).mockImplementationOnce(() => {
+            throw denied;
+          });
+          if (outcome === 'failure') throw callbackError;
+          return 'saved';
+        },
+        { onWarn },
+      );
+
+      if (outcome === 'failure') await expect(work).rejects.toBe(callbackError);
+      else await expect(work).resolves.toBe('saved');
+      expect(onWarn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('lock'), {
+        lockPath,
+        error: denied,
+      });
+      expect(readFileSync(lockPath)).toHaveLength(36);
+    },
+  );
+
+  test('a failed unlink warns and preserves the synchronous result', () => {
+    const busy = Object.assign(new Error('in use'), { code: 'EBUSY' });
+    const onWarn = vi.fn();
+    vi.mocked(unlinkSync).mockImplementationOnce(() => {
+      throw busy;
+    });
+    expect(withFileLockSync(lockPath, () => 'saved', { onWarn })).toBe('saved');
+    expect(onWarn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('lock'), {
+      lockPath,
+      error: busy,
+    });
+    expect(readFileSync(lockPath)).toHaveLength(36);
+  });
+});
+
+describe('a change of lock owner', () => {
+  test('legacy callbacks receive no arguments and leave a successor in place', async () => {
+    expectTypeOf<Parameters<typeof withFileLock<number>>[1]>().toEqualTypeOf<
+      () => Promise<number>
+    >();
+    expectTypeOf<Parameters<typeof withFileLockSync<number>>[1]>().toEqualTypeOf<() => number>();
+    const replace = vi.fn((value = 42) => {
+      writeFileSync(lockPath, 'successor');
+      return value;
+    });
+    expect(withFileLockSync(lockPath, replace)).toBe(42);
+    expect(replace).toHaveBeenCalledExactlyOnceWith();
+    expect(readFileSync(lockPath, 'utf8')).toBe('successor');
+    utimesSync(lockPath, 1, 1);
+    const replaceAsync = vi.fn(async (value = 42) => replace(value));
+    expect(await withFileLock(lockPath, replaceAsync)).toBe(42);
+    expect(replaceAsync).toHaveBeenCalledExactlyOnceWith();
+    expect(readFileSync(lockPath, 'utf8')).toBe('successor');
+  });
+
+  test('a paused holder cannot admit a third writer alongside its successor', async () => {
+    const resume = Promise.withResolvers<void>();
+    const first = withFileLock(lockPath, () => resume.promise);
+    try {
+      utimesSync(lockPath, 1, 1);
+      await withFileLock(lockPath, async () => {
+        const successor = readFileSync(lockPath, 'utf8');
+        resume.resolve();
+        await first;
+        expect(() =>
+          withFileLockSync(lockPath, () => 'unexpected', {
+            timeoutMs: 0,
+            staleThresholdMs: Infinity,
+          }),
+        ).toThrow(FileLockTimeoutError);
+        expect(readFileSync(lockPath, 'utf8')).toBe(successor);
+      });
+    } finally {
+      resume.resolve();
+      await first;
+    }
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  test('a restartable writer can recover an empty legacy lock and only receives the assertion', async () => {
+    writeFileSync(lockPath, '');
+    utimesSync(lockPath, 1, 1);
+    await withRestartableFileLock(lockPath, async (lease) => {
+      expect(Object.keys(lease)).toEqual(['assertCurrent']);
+      expect(lease).not.toHaveProperty('release');
+      expect(readFileSync(lockPath)).toHaveLength(36);
+      lease.assertCurrent();
+    });
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  test('three writers each resume after the writer that took over has committed', async () => {
+    const entries: string[] = [];
+    let saved = '';
+    const save = (name: string, takeover?: () => Promise<void>) => {
+      let runs = 0;
+      return withRestartableFileLock(lockPath, async (lease) => {
+        runs += 1;
+        entries.push(`${name}${runs}`);
+        const snapshot = saved;
+        if (runs === 1 && takeover) {
+          utimesSync(lockPath, 1, 1);
+          await takeover();
+        }
+        lease.assertCurrent();
+        saved = snapshot + name;
+      });
+    };
+
+    await save('A', () => save('B', () => save('C')));
+    expect(entries).toEqual(['A1', 'B1', 'C1', 'B2', 'A2']);
+    expect(saved).toBe('CBA');
+  });
+
+  test('a different token causes a restart even while the successor still holds the path', async () => {
+    let runs = 0;
+    await withRestartableFileLock(lockPath, async (lease) => {
+      runs += 1;
+      if (runs === 1) {
+        utimesSync(lockPath, 1, 1);
+        return withFileLockSync(lockPath, () => lease.assertCurrent());
+      }
+      lease.assertCurrent();
+    });
+    expect(runs).toBe(2);
+  });
+
+  test('three lost runs exhaust the lock and preserve the last loss', async () => {
+    const owners: string[] = [];
+    const work = withRestartableFileLock(lockPath, async (lease) => {
+      owners.push(readFileSync(lockPath, 'utf8'));
+      unlinkSync(lockPath);
+      lease.assertCurrent();
+    });
+
+    await expect(work).rejects.toMatchObject({
+      name: 'FileLockTimeoutError',
+      code: 'LOCK_TIMEOUT',
+      lockPath,
+      cause: { name: 'FileLockLostError', owner: expect.stringMatching(/.+/) },
+    });
+    expect(owners).toHaveLength(3);
+    expect(new Set(owners).size).toBe(3);
+    await expect(work).rejects.toHaveProperty('cause.owner', owners[2]);
+  });
+
+  test('losing the outer lock inside another lock restarts only the outer operation', async () => {
+    const entries: string[] = [];
+    await withRestartableFileLock(lockPath, async (outer) => {
+      entries.push('outer');
+      await withRestartableFileLock(join(testDir, 'inner.lock'), async (inner) => {
+        entries.push('inner');
+        if (entries.length === 2) unlinkSync(lockPath);
+        outer.assertCurrent();
+        inner.assertCurrent();
+      });
+    });
+    expect(entries).toEqual(['outer', 'inner', 'outer', 'inner']);
+  });
 });
 
 const LOCK_FORMS = [

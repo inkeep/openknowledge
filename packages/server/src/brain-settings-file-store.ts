@@ -4,9 +4,11 @@ import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/op
 import {
   atomicWriteFile,
   brainSettingsFile,
+  type FileLockLease,
   inspectBrainSettingsPath,
   type SettingsFile,
-  withFileLock,
+  type WithFileLockOptions,
+  withRestartableFileLock,
 } from '@inkeep/openknowledge-core/server';
 import type {
   AppliedSettingsChange,
@@ -25,7 +27,12 @@ import {
   parseDocument,
   type YAMLMap,
 } from 'yaml';
-import { tracedAtomicFs, tracedMkdir } from './fs-traced.ts';
+import { tracedAtomicFs, tracedMkdir, tracedRenameSync } from './fs-traced.ts';
+import { getLogger } from './logger.ts';
+
+const SETTINGS_LOCK_OPTIONS: WithFileLockOptions = {
+  onWarn: (message, context) => getLogger('brain-settings').warn(context, message),
+};
 
 export interface SettingsFileStore extends SettingsStore {
   readonly path: string;
@@ -241,6 +248,19 @@ function stringifySettingsPatch(
   return text + renderedText.slice(offset);
 }
 
+function writeSettingsFile(path: string, text: string, lease: FileLockLease): Promise<void> {
+  return atomicWriteFile(path, text, {
+    fs: {
+      ...tracedAtomicFs,
+      rename: async (from, to) => {
+        lease.assertCurrent();
+        tracedRenameSync(from, to);
+      },
+    },
+    sweepStaleTmps: false,
+  });
+}
+
 async function applyToFile(
   file: SettingsFile,
   sectionPath: readonly string[],
@@ -260,30 +280,31 @@ async function applyToFile(
   };
   const directory = dirname(path);
   await tracedMkdir(directory, { recursive: true, mode: cloudStateDirectoryMode(directory) });
-  return withFileLock(`${path}.lock`, async () => {
-    const { stored, text, changeRefusal } = await file.read(names, sectionPath);
-    if (stored.kind === 'unreadable') return stored;
-    if (changeRefusal !== undefined) return changeRefusal;
-    const toStore = decide(stored.values, stored.misplaced);
-    if (toStore === undefined) return { kind: 'unchanged', stored: readSnapshot(text) };
-    const document: Document = parseDocument(text ?? '', { keepSourceTokens: true });
-    if (!isMap(document.contents)) document.contents = document.createNode({});
-    for (const [name, value] of Object.entries(toStore.set))
-      setNamed(document, [...sectionPath, ...name.split('.')], value);
-    for (const name of toStore.reset) removeNamed(document, sectionPath, name.split('.'));
-    const changed = [...Object.keys(toStore.set), ...toStore.reset];
-    for (const name of changed) {
-      if (name.includes('.')) removeNamed(document, sectionPath, [name]);
-    }
-    const changedPaths = changed.map((name) => [...sectionPath, ...name.split('.')]);
-    const next = stringifySettingsPatch(document, sectionPath, changedPaths);
-    const accepted = readSnapshot(next);
-    await atomicWriteFile(path, next, {
-      fs: tracedAtomicFs,
-      sweepStaleTmps: false,
-    });
-    return { kind: 'stored', stored: accepted };
-  });
+  return withRestartableFileLock(
+    `${path}.lock`,
+    async (lease) => {
+      const { stored, text, changeRefusal } = await file.read(names, sectionPath);
+      if (stored.kind === 'unreadable') return stored;
+      if (changeRefusal !== undefined) return changeRefusal;
+      const toStore = decide(stored.values, stored.misplaced);
+      if (toStore === undefined) return { kind: 'unchanged', stored: readSnapshot(text) };
+      const document: Document = parseDocument(text ?? '', { keepSourceTokens: true });
+      if (!isMap(document.contents)) document.contents = document.createNode({});
+      for (const [name, value] of Object.entries(toStore.set))
+        setNamed(document, [...sectionPath, ...name.split('.')], value);
+      for (const name of toStore.reset) removeNamed(document, sectionPath, name.split('.'));
+      const changed = [...Object.keys(toStore.set), ...toStore.reset];
+      for (const name of changed) {
+        if (name.includes('.')) removeNamed(document, sectionPath, [name]);
+      }
+      const changedPaths = changed.map((name) => [...sectionPath, ...name.split('.')]);
+      const next = stringifySettingsPatch(document, sectionPath, changedPaths);
+      const accepted = readSnapshot(next);
+      await writeSettingsFile(path, next, lease);
+      return { kind: 'stored', stored: accepted };
+    },
+    SETTINGS_LOCK_OPTIONS,
+  );
 }
 
 async function removeFileSections(
@@ -294,33 +315,38 @@ async function removeFileSections(
 ): Promise<RemovedSettingsSections> {
   if (typeof state !== 'string') return state;
   if (state === 'missing') return { kind: 'unchanged' };
-  return withFileLock(`${file.path}.lock`, async () => {
-    const { stored, text } = await file.read([]);
-    if (stored.kind === 'unreadable') return stored;
-    if (text === undefined) return { kind: 'unchanged' };
-    const document = parseDocument(text, { keepSourceTokens: true });
-    const parent = document.getIn(parentPath, true);
-    if (!isMap(parent)) return { kind: 'unchanged' };
-    const paths = parent.items.flatMap(({ key }) =>
-      isScalar(key) && typeof key.value === 'string' && select(key.value)
-        ? [[...parentPath, key.value]]
-        : [],
-    );
-    if (paths.length === 0) return { kind: 'unchanged' };
-    for (const path of paths) document.deleteIn(path);
-    if (
-      parent.items.length === 0 &&
-      parentPath.length > 0 &&
-      !parent.comment &&
-      !parent.commentBefore
-    )
-      removeAt(document, parentPath, true);
-    await atomicWriteFile(file.path, stringifySettingsPatch(document, parentPath, paths), {
-      fs: tracedAtomicFs,
-      sweepStaleTmps: false,
-    });
-    return { kind: 'stored' };
-  });
+  return withRestartableFileLock(
+    `${file.path}.lock`,
+    async (lease) => {
+      const { stored, text } = await file.read([]);
+      if (stored.kind === 'unreadable') return stored;
+      if (text === undefined) return { kind: 'unchanged' };
+      const document = parseDocument(text, { keepSourceTokens: true });
+      const parent = document.getIn(parentPath, true);
+      if (!isMap(parent)) return { kind: 'unchanged' };
+      const paths = parent.items.flatMap(({ key }) =>
+        isScalar(key) && typeof key.value === 'string' && select(key.value)
+          ? [[...parentPath, key.value]]
+          : [],
+      );
+      if (paths.length === 0) return { kind: 'unchanged' };
+      for (const path of paths) document.deleteIn(path);
+      if (
+        parent.items.length === 0 &&
+        parentPath.length > 0 &&
+        !parent.comment &&
+        !parent.commentBefore
+      )
+        removeAt(document, parentPath, true);
+      await writeSettingsFile(
+        file.path,
+        stringifySettingsPatch(document, parentPath, paths),
+        lease,
+      );
+      return { kind: 'stored' };
+    },
+    SETTINGS_LOCK_OPTIONS,
+  );
 }
 
 function createFileStore(

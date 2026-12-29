@@ -557,10 +557,12 @@ export { boundedErrnoCode } from './util/cause-code.ts';
 export {
   FILE_LOCK_DEFAULT_TIMEOUT_MS,
   FILE_LOCK_TIMEOUT_CODE,
+  type FileLockLease,
   FileLockTimeoutError,
   type WithFileLockOptions,
   withFileLock,
   withFileLockSync,
+  withRestartableFileLock,
 } from './util/file-lock.ts';
 export { classifyHost, type HostClassification, isPublicUnicastIp } from './util/ip-classifier.ts';
 export { newFileMode, replacedFileMode, savedFileMode } from './util/replaced-file-mode.ts';
