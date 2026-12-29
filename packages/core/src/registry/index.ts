@@ -1,4 +1,4 @@
-export { propToMdxJsxAttribute } from '../markdown/serialize-helpers.ts';
+export { attributeOnTag } from '../markdown/serialize-helpers.ts';
 export { DEFAULT_COMPONENTS } from './default-components.generated.ts';
 export { builtInComponents } from './default-components.ts';
 export { type JsxAttributeValueSource, jsxAttributeValue } from './jsx-attribute-value.ts';

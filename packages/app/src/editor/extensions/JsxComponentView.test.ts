@@ -354,7 +354,7 @@ describe('what a page saves after one component on it was edited', () => {
     return found ?? expect.unreachable('the page has no component');
   }
 
-  function editProp(editor: Editor, propName: string, value: string): void {
+  function editProp(editor: Editor, propName: string, value: unknown): void {
     const { pos, attrs } = firstComponent(editor);
     const element = getElementJsxAttrs(attrs) ?? expect.unreachable('not an element');
     editor.view.dispatch(
@@ -406,6 +406,20 @@ describe('what a page saves after one component on it was edited', () => {
     editProp(editor, 'type', 'note');
     expect(saved(editor)).toBe(source);
   });
+
+  test.each(['width={200}', 'width="200"'])(
+    'a new size for a picture written with %s is saved as HTML reads it, and other edits leave it',
+    (size) => {
+      const source = `<img src="shot.png" alt="Shot" ${size} />\n\nAfter.\n`;
+      const editor = openPage(source);
+
+      editProp(editor, 'alt', 'A shot');
+      expect(saved(editor)).toBe(source.replace('alt="Shot"', 'alt="A shot"'));
+
+      editProp(editor, 'width', 180);
+      expect(saved(editor)).toBe('<img src="shot.png" alt="A shot" width="180" />\n\nAfter.\n');
+    },
+  );
 
   test('a property edit keeps text typed into the body before it', () => {
     const editor = openPage('<Callout type="note">\nFirst line.\n</Callout>\n\nAfter.\n');

@@ -11,7 +11,10 @@ import { authoredInlineBody } from './jsx-authored-body.ts';
 import { restoreParserSource } from './parser-reservations.ts';
 import { authoredAttribute } from './protected-fields.ts';
 
+const HTML_TAG = /^[a-z][a-z0-9]*$/;
+
 function reconstructAttrs(
+  componentName: string,
   { attributes, sourceRaw }: PmNode['attrs'],
   structuredProps: Record<string, unknown>,
   props?: readonly PropDef[],
@@ -63,7 +66,7 @@ function reconstructAttrs(
 
     if (unchanged) continue;
 
-    const newAttr = propToMdxJsxAttribute(key, value);
+    const newAttr = attributeOnTag(componentName, key, value);
     if (existingIdx >= 0) {
       preserved[existingIdx] = newAttr;
     } else {
@@ -88,6 +91,15 @@ function authoredSpelling({ name, value }: MdxJsxAttribute, sourceRaw: string): 
   const authored = authoredAttribute(sourceRaw, name);
   const text = read === undefined ? null : restoreParserSource(read);
   return authored?.text === text ? authored.written : undefined;
+}
+
+export function attributeOnTag(
+  componentName: string,
+  name: string,
+  value: unknown,
+): MdxJsxAttribute {
+  const isHtmlNumber = typeof value === 'number' && HTML_TAG.test(componentName);
+  return propToMdxJsxAttribute(name, isHtmlNumber ? String(value) : value);
 }
 
 export function propToMdxJsxAttribute(name: string, value: unknown): MdxJsxAttribute {
@@ -145,7 +157,7 @@ export function emitMdxJsx(
   return {
     type: 'mdxJsxFlowElement',
     name: componentName,
-    attributes: reconstructAttrs(pmNode.attrs, pmNode.attrs.props ?? {}, props),
+    attributes: reconstructAttrs(componentName, pmNode.attrs, pmNode.attrs.props ?? {}, props),
     children: ctx.all(pmNode) as MdxJsxFlowElement['children'],
     data: {},
   };
@@ -162,7 +174,7 @@ export function emitMdxJsxTextFromNode(
   return {
     type: 'mdxJsxTextElement',
     name: componentName,
-    attributes: reconstructAttrs(pmNode.attrs, tagProps, props),
+    attributes: reconstructAttrs(componentName, pmNode.attrs, tagProps, props),
     children: typeof body === 'string' && body !== '' ? [{ type: 'text', value: body }] : [],
     data: {},
   };

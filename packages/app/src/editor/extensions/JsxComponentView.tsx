@@ -17,7 +17,7 @@ import {
   incrementJsxStuckDeleteFailed,
   type JsxNodeAction,
 } from '@inkeep/openknowledge-core/metrics/parse-health';
-import { propToMdxJsxAttribute } from '@inkeep/openknowledge-core/registry';
+import { attributeOnTag } from '@inkeep/openknowledge-core/registry';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { NodeViewProps } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
@@ -195,6 +195,7 @@ export function stableHash(value: unknown): string {
 
 interface ElementJsxAttrs extends Record<string, unknown> {
   kind: 'element';
+  componentName: string;
   props: Record<string, unknown>;
 }
 
@@ -221,13 +222,16 @@ function isMdxJsxAttributeNamed(attribute: unknown, names: ReadonlySet<string>):
 }
 
 function attributesWithEditedProp(
+  componentName: string,
   attributes: readonly unknown[],
   propName: string,
   value: unknown,
 ): unknown[] {
   const edited = new Set([propName]);
   return attributes.map((attribute) =>
-    isMdxJsxAttributeNamed(attribute, edited) ? propToMdxJsxAttribute(propName, value) : attribute,
+    isMdxJsxAttributeNamed(attribute, edited)
+      ? attributeOnTag(componentName, propName, value)
+      : attribute,
   );
 }
 
@@ -243,10 +247,11 @@ export function attrsWithSavedSource(
 ): ElementJsxAttrs | null {
   const elementAttrs = getElementJsxAttrs(attrs);
   if (!elementAttrs || sourceTextShown(elementAttrs.props, propName) === value) return null;
+  const { attributes, componentName } = elementAttrs;
   return {
     ...elementAttrs,
-    ...(Array.isArray(elementAttrs.attributes)
-      ? { attributes: attributesWithEditedProp(elementAttrs.attributes, propName, value) }
+    ...(Array.isArray(attributes)
+      ? { attributes: attributesWithEditedProp(componentName, attributes, propName, value) }
       : {}),
     props: { ...elementAttrs.props, [propName]: value },
     sourceDirty: true,
@@ -288,7 +293,10 @@ export function attrsWithChangedProp(
       : attributes.filter((attribute) => !isMdxJsxAttributeNamed(attribute, removedNames));
   return {
     ...elementAttrs,
-    attributes: value === undefined ? kept : attributesWithEditedProp(kept, propName, value),
+    attributes:
+      value === undefined
+        ? kept
+        : attributesWithEditedProp(elementAttrs.componentName, kept, propName, value),
     props: nextProps,
     sourceDirty: true,
   };
