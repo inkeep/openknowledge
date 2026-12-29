@@ -25,6 +25,7 @@ export const SourceDirtyObserver = Extension.create({
           const invertedMapping = combinedMapping.invert();
 
           const updates: Array<{ pos: number }> = [];
+          let unchangedBefore: Map<string, PMNode[]> | undefined;
 
           newState.doc.descendants((node, pos) => {
             if (node.type.name !== 'jsxComponent') return;
@@ -33,10 +34,17 @@ export const SourceDirtyObserver = Extension.create({
             const oldPos = invertedMapping.map(pos);
             const oldNode = oldState.doc.nodeAt(oldPos);
 
-            const isFreshInsert = oldNode?.type.name !== 'jsxComponent';
+            const isFreshInsert =
+              oldNode?.type.name !== 'jsxComponent' ||
+              oldNode.attrs.sourceRaw !== node.attrs.sourceRaw;
             const hasAuthoritativeSource =
               typeof node.attrs.sourceRaw === 'string' && node.attrs.sourceRaw.length > 0;
             if (isFreshInsert && hasAuthoritativeSource) {
+              unchangedBefore ??= unchangedComponentsBySource(oldState.doc);
+              const sameSource = unchangedBefore.get(node.attrs.sourceRaw);
+              if (sameSource && !sameSource.some((old) => holdsTheSameText(old, node))) {
+                updates.push({ pos });
+              }
               return;
             }
 
@@ -74,6 +82,21 @@ export const SourceDirtyObserver = Extension.create({
     ];
   },
 });
+
+function unchangedComponentsBySource(doc: PMNode): Map<string, PMNode[]> {
+  const bySource = new Map<string, PMNode[]>();
+  doc.descendants((node) => {
+    if (node.type.name !== 'jsxComponent' || node.attrs.sourceDirty) return;
+    const sameSource = bySource.get(node.attrs.sourceRaw);
+    if (sameSource) sameSource.push(node);
+    else bySource.set(node.attrs.sourceRaw, [node]);
+  });
+  return bySource;
+}
+
+function holdsTheSameText(a: PMNode, b: PMNode): boolean {
+  return a.content.size === b.content.size && a.textContent === b.textContent;
+}
 
 function withoutColumnWidths(node: PMNode): PMNode {
   if (node.isTextblock || node.isLeaf) return node;

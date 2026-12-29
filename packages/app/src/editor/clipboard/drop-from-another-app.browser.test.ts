@@ -618,7 +618,7 @@ test.each<[string, string, Place, Readonly<Record<string, string>>, string]>([
     ACCORDION,
     middleOf('[data-jsx-component]'),
     CALLOUT_OF_NOTION,
-    `> [!note]\n> Rest\n\n${ACCORDION}`,
+    `${NOTE}\n${ACCORDION}`,
   ],
 ])(
   '%s, and the table with the cursor stays as it is',
