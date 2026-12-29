@@ -487,6 +487,15 @@ test.each<[string, string, (editor: Editor) => void, string, string]>([
   expect(saved(editor)).toBe(expected);
 });
 
+test('a closing tag dropped from a code editor goes in at the pointer', async () => {
+  const editor = await mountClipboardEditor('Insert here.');
+  select(editor, 'Insert');
+  drop(editor, before('here'), { 'text/plain': '</Panel> ' });
+  expect(editor.state.doc.children.map((block) => block.textContent)).toEqual([
+    'Insert </Panel> here.',
+  ]);
+});
+
 test('a drop the page refuses leaves the selected words selected', async () => {
   const editor = await mountClipboardEditor('First line.\n\nLast part.');
   select(editor, 'First');

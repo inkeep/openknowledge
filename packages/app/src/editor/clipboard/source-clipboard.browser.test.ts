@@ -64,6 +64,33 @@ function clipboardWith(data: Readonly<Record<string, string>>): DataTransfer {
 
 const everything = (source: string) => ({ anchor: 0, head: source.length });
 
+test('a command dragged from a page keeps its spelling at the drop point in Markdown', async () => {
+  const command = 'cp "\\$SRC" "\\$DST"';
+  const editor = await mountClipboardEditor(command);
+  editor.view.focus();
+  editor.commands.selectAll();
+  const dataTransfer = new DataTransfer();
+  editor.view.dom.dispatchEvent(
+    new DragEvent('dragstart', { dataTransfer, bubbles: true, cancelable: true }),
+  );
+  expect(dataTransfer.getData('text/plain')).toBe('cp "$SRC" "$DST"');
+  const { view, ytext } = openMarkdown('Run .', { anchor: 0 });
+  const point = view.coordsAtPos(4);
+  if (!point) throw new Error('The end of the word is not visible');
+  view.contentDOM.dispatchEvent(
+    new DragEvent('drop', {
+      dataTransfer,
+      bubbles: true,
+      cancelable: true,
+      clientX: point.left,
+      clientY: (point.top + point.bottom) / 2,
+    }),
+  );
+  expect(ytext.toString()).toBe(`Run ${command}.`);
+  const { from, to } = view.state.selection.main;
+  expect(view.state.sliceDoc(from, to)).toBe(command);
+});
+
 const NOTION_CALLOUT =
   '<p>&lt;aside&gt;<br>\n💡 Rest</p>\n<p>&lt;/aside&gt;</p>\n<!-- notionvc: 1 -->';
 

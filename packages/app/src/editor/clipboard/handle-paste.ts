@@ -37,8 +37,9 @@ import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
 import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { undoManagerOf } from '../undo-isolation.ts';
+import { getEditorContentMarkdownManager } from '../utils/md-singleton.ts';
 import { offPageDocument } from '../utils/page-serializer.ts';
-import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
+import { copiedMarkdownWithoutNotes, OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import type { PlaceOnPage } from './copied-headings.ts';
 import { linksForPaste, type Rebase } from './copied-links.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
@@ -81,7 +82,7 @@ import {
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
 import { isPlainPaste } from './plain-paste-request.ts';
-import { codeOfOneBlock } from './serialize.ts';
+import { codeOfOneBlock, textOfParagraphs } from './serialize.ts';
 import { readTabbedTable, readTsvRows } from './tsv-fields.ts';
 
 export type LinkToOwnPage = (address: string, sourcePath: string) => PageLink | null;
@@ -237,8 +238,12 @@ function handleDropOrPaste(
       getPageListCache(),
     );
   const isFromMarkdownView = !isFromEditor && isCopyOfMarkdownView(html);
+  const isLiteralForCells =
+    isFromEditor &&
+    view.state.selection instanceof CellSelection &&
+    copiedMarkdownWithoutNotes(dt) === internal;
   const plainIsMarkdown = isFromEditor
-    ? hasEnoughSigns(plain)
+    ? !isLiteralForCells && hasEnoughSigns(plain)
     : isFromMarkdownView ||
       isMarkdown(plain, source, startsInTable(view.state) ? 'tableCell' : 'page');
   const copied = isFromMarkdownView ? markdownViewCopyForPage(plain, html) : plain;
@@ -250,7 +255,11 @@ function handleDropOrPaste(
         ? withoutLineEnd(plain)
         : written;
 
-  if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source, plain, rebase)) {
+  if (
+    internal &&
+    !isLiteralForCells &&
+    tryBranchMarkdown(view, internal, deps, 'internal', source, plain, rebase)
+  ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'internal', source });
     return true;
@@ -580,7 +589,7 @@ function renderedBlocks(
 }
 
 function textOfBlocks(blocks: readonly VisibleBlock[]): string {
-  return blocks.flat().join('\n\n');
+  return textOfParagraphs(blocks.flat());
 }
 
 function leafText(leaf: ProseMirrorNode, draw: (leaf: ProseMirrorNode) => Node): string {
@@ -623,21 +632,55 @@ function takesSeveralParagraphs($pos: ResolvedPos): boolean {
   return true;
 }
 
-function paragraphsSlice({ schema, selection, storedMarks }: EditorState, parts: string[]): Slice {
-  const { $from, $to, empty } = selection;
-  const marks = storedMarks ?? (empty ? $from.marks() : $from.marksAcross($to));
-  const paragraphs = parts.map((part) =>
-    schema.nodes.paragraph.create(null, part ? schema.text(part, marks) : null),
+const INLINE_OPENERS = /([{`$]+|%%|==|\[\[|<(?=!--|br>|[\w.-]+[:/ \t][^<>\n]*>))/;
+
+const SHELL_NAME = /^\{?[A-Za-z_](?:[A-Za-z\d]|.*[^\w)}\]]$)/;
+const NEXT_SHELL_NAME = /^(?!(?:s|st|nd|rd|th)\b)[A-Za-z_{(]/;
+
+function isShellVariable(formula: string, next = ''): boolean {
+  return /["']/.test(formula) || (SHELL_NAME.test(formula) && NEXT_SHELL_NAME.test(next));
+}
+
+function needsEscapes(text: string): boolean {
+  if (!/<\S|[`$]|%%|==|\[\[|^[ \t]*\{/m.test(text)) return false;
+  const { content = [] } = getEditorContentMarkdownManager().parseWithFallback(text);
+  return content.some(
+    (block) =>
+      block.type !== 'paragraph' ||
+      block.content?.some(({ type, attrs, marks }, at, line) => {
+        if (type === 'mathInline') {
+          const formula = String(attrs?.formula);
+          return isShellVariable(formula, line[at + 1]?.text) || !/\\[a-zA-Z]+|[_^]/.test(formula);
+        }
+        if (type === 'wikiLink')
+          return !/^[\p{L}][\p{L}\p{M}\p{N} ./_-]*$/u.test(String(attrs?.target));
+        return (
+          type !== 'text' ||
+          marks?.some((mark) => ['code', 'highlight', 'comment'].includes(mark.type))
+        );
+      }),
   );
+}
+
+function plainTextSlice(state: EditorState, text: string): Slice {
+  const { schema } = state;
+  const marks = formatsAtCursor(state);
+  const escaped = schema.marks.escapeMark.create().addToSet(marks);
+  const parts = partsBetweenBlankLines(text);
+  const runsOf = (part: string) => {
+    const runs = needsEscapes(part) ? part.split(INLINE_OPENERS) : [part];
+    return runs.flatMap((value, i) => (value ? [schema.text(value, i % 2 ? escaped : marks)] : []));
+  };
+  if (parts.length === 1) return new Slice(Fragment.fromArray(runsOf(text)), 0, 0);
+  const paragraphs = parts.map((part) => schema.nodes.paragraph.create(null, runsOf(part)));
   return new Slice(Fragment.fromArray(paragraphs), 1, 1);
 }
 
 function insertPlainText(view: EditorView, text: string): void {
   const { schema, selection, tr } = view.state;
   if (!text) return;
-  const parts = partsBetweenBlankLines(text);
-  if (parts.length > 1 && takesSeveralParagraphs(selection.$from)) {
-    tr.replaceSelection(paragraphsSlice(view.state, parts));
+  if (takesSeveralParagraphs(selection.$from)) {
+    tr.replaceSelection(plainTextSlice(view.state, text));
   } else {
     tr.replaceSelectionWith(schema.text(text));
   }
@@ -860,6 +903,8 @@ function tryBranchMarkdown(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
+  const mayLeaveToText = copied !== '' && branchLabel !== 'internal' && !keepsLoneSigns;
+  if (mayLeaveToText && showsNothing(json) && !hasClosedFence(json)) return false;
   const signs = keepsLoneSigns ? copied.trim() : '';
   const isUnseen = () => !signs.includes('\n') && showsNothing(json);
   if (signs && (isUnseen() || (isInTable(view.state) && isLostInCell(json)))) {
@@ -882,6 +927,10 @@ const BLOCKS_OF_TEXT: ReadonlySet<string | undefined> = new Set([
 function showsNothing({ type, attrs, content = [] }: JSONContent): boolean {
   const showsSomething = typeof attrs?.checked === 'boolean' || attrs?.language;
   return BLOCKS_OF_TEXT.has(type) && !showsSomething && content.every(showsNothing);
+}
+
+function hasClosedFence({ attrs, content = [] }: JSONContent): boolean {
+  return attrs?.sourceUnclosedFence === false || content.some(hasClosedFence);
 }
 
 function isLostInCell({ type, content = [] }: JSONContent): boolean {
@@ -956,6 +1005,7 @@ function tryBranchHtml(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
+  if (copied && showsNothing(json)) return false;
   return applyJsonSlice(view, json, source, 'D', copied, { htmlBytes: html.length, copiedRows });
 }
 

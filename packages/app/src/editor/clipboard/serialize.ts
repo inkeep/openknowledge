@@ -1,3 +1,4 @@
+import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
 import type { LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
 import { type MarkdownManager, withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { markdownToHtml } from '@inkeep/openknowledge-core/markdown/mdast-to-html';
@@ -27,7 +28,11 @@ import {
 import { componentsAsWords } from './components-as-words.ts';
 import { copiedFormulaMdast, delimiterOf } from './inline-math-clipboard.ts';
 import { classifyError, logSerializeFail } from './instrument.ts';
-import { offerCopiedCells, offerCopiedMarkdown } from './own-clipboard-text.ts';
+import {
+  offerCopiedCells,
+  offerCopiedMarkdown,
+  offerCopiedPlainText,
+} from './own-clipboard-text.ts';
 import { withoutTouchedHeadings } from './touched-headings.ts';
 import { encodeTsvField } from './tsv-fields.ts';
 import {
@@ -50,6 +55,30 @@ export interface ClipboardHtmlSerializerHandle {
   setView: (view: EditorView) => void;
 }
 
+export function textOfParagraphs(lines: readonly string[]): string {
+  const last = lines.length - 1;
+  return lines.map((line, i) => (i > 0 && (line || i === last) ? `\n${line}` : line)).join('\n');
+}
+
+function plainParagraphText({ content, openEnd }: Slice): string | undefined {
+  const plain = (node: Node) =>
+    node.isText &&
+    node.marks.every(
+      ({ type }) =>
+        type.name === 'escapeMark' ||
+        type.name === 'sourceLiteral' ||
+        type.name === COMMENT_THREAD_MARK_NAME,
+    );
+  if (content.content.every(plain)) return content.textBetween(0, content.size);
+  const lines: string[] = [];
+  for (const block of content.content) {
+    if (block.type.name !== 'paragraph' || !block.children.every(plain)) return;
+    lines.push(block.textContent);
+  }
+  const endsAtStartOfLine = openEnd > 0 && lines.at(-1) === '';
+  return textOfParagraphs(lines).slice(0, endsAtStartOfLine ? -1 : undefined);
+}
+
 export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
   const resolveName = deps.resolveUserMentionName;
   return (rawSlice: Slice, view: EditorView): string => {
@@ -70,6 +99,16 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
         });
       }
     }
+    const offer = (selected: Slice, retained: Slice) => {
+      const markdown = sliceToMarkdown(selected, view.state.schema, deps.mdManager);
+      const plain = rawSlice === slice && plainParagraphText(selected);
+      if (plain) {
+        const endsWithEmptyLine = selected.openEnd === 0 && plain.endsWith('\n\n');
+        const internal = endsWithEmptyLine ? markdown : markdown.replace(/\n$/, '');
+        if (internal !== plain) return offerCopiedPlainText(plain, internal);
+      }
+      return offerCopiedMarkdown(plain || markdown, retained, view.state);
+    };
     if (view.state.selection instanceof TextSelection && !view.state.selection.empty) {
       if (isPartOfGfmAutolink(view.state.selection)) {
         return slice.content.textBetween(0, slice.content.size);
@@ -77,11 +116,7 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
       try {
         const stripped = stripEnclosingMarkerWrappers(slice, view.state);
         if (stripped !== slice) {
-          return offerCopiedMarkdown(
-            sliceToMarkdown(stripped, view.state.schema, deps.mdManager),
-            withoutPartialMarkers(slice, stripped, view.state.schema),
-            view.state,
-          );
+          return offer(stripped, withoutPartialMarkers(slice, stripped, view.state.schema));
         }
       } catch (err) {
         logSerializeFail({
@@ -93,13 +128,10 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
     }
     try {
       const isWhole = slice.openStart === 0 && slice.openEnd === 0;
-      return offerCopiedMarkdown(
-        sliceToMarkdown(slice, view.state.schema, deps.mdManager),
-        isWhole
-          ? new SliceCtor(liftUnfittableChildren(slice.content, view.state.schema), 0, 0)
-          : slice,
-        view.state,
-      );
+      const retained = isWhole
+        ? new SliceCtor(liftUnfittableChildren(slice.content, view.state.schema), 0, 0)
+        : slice;
+      return offer(slice, retained);
     } catch (err) {
       logSerializeFail({
         view: 'wysiwyg',

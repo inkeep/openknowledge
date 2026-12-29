@@ -119,7 +119,7 @@ test('Select All and Copy on a button above one pane leave the page of the other
 
   const aboveFirst = newTab.nth(0).element();
   aboveFirst.focus();
-  expect(await selectAllAndCopy(aboveFirst)).toBe(`${BRAIN_NOTE_TEXT}\n`);
+  expect(await selectAllAndCopy(aboveFirst)).toBe(BRAIN_NOTE_TEXT);
 });
 
 test('a menu open in the page closes when search opens over it and when the page turns to Markdown', async () => {

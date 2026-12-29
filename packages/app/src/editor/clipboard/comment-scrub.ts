@@ -3,6 +3,15 @@ import { Fragment, Slice as SliceCtor } from '@tiptap/pm/model';
 
 export const OK_INTERNAL_CLIPBOARD_MIME = 'application/x-openknowledge-markdown';
 
+const ESCAPE_OR_SPACE_RE = /\\([!-/:-@[-`{-~])|&#(?:32|9|160|x20|x9|xa0);|\s+/gi;
+
+export function copiedMarkdownWithoutNotes(data: DataTransfer): string {
+  const plain = data.getData('text/plain');
+  const internal = data.getData(OK_INTERNAL_CLIPBOARD_MIME);
+  const signs = internal.replace(ESCAPE_OR_SPACE_RE, '$1');
+  return signs && signs === plain.replace(/\s+/g, '') ? internal : plain;
+}
+
 const OMIT_ATTR = 'data-clipboard-omit';
 
 interface OmittedTypes {

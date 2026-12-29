@@ -63,6 +63,15 @@ function drop(
   } as unknown as DragEvent);
 }
 
+function expectPlainParagraph({ state }: Editor, text: string): void {
+  expect(state.doc.children.map((block) => block.type.name)).toEqual(['paragraph']);
+  expect(state.doc.textContent).toBe(text);
+  for (const run of state.doc.child(0).children) {
+    expect(run.isText).toBe(true);
+    for (const mark of run.marks) expect(['escapeMark', 'sourceLiteral']).toContain(mark.type.name);
+  }
+}
+
 const savedMarkdown = (editor: Editor) => mdManager.serialize(editor.getJSON());
 
 const blocksOf = (editor: Editor) => editor.state.doc.content.toJSON();
@@ -72,6 +81,51 @@ const asTyped = (text: string) => [{ type: 'paragraph', content: [{ type: 'text'
 const fromProseMirror = (html: string) => `<div data-pm-slice="0 0 paragraph">${html}</div>`;
 
 describe('a paste into an empty paragraph', () => {
+  test.each([
+    'Tickets cost between $5 and $10.',
+    'a == b',
+    'see [[Page name]] today',
+    '$\\pi r^2$',
+    '$x_1$',
+    '$x^2$',
+    'the $n_i$th row',
+    'the $idx_i$th of all $row_k$s',
+    '设$x_1$为常数',
+  ])('keeps the spelling on disk: %s', (text) => {
+    const editor = editorWith('');
+    expect(paste(editor, { 'text/plain': text })).toBe(true);
+    expect(savedMarkdown(editor)).toBe(`${text}\n`);
+  });
+
+  test.each<[string, Clipboard]>([
+    ['as plain text', { 'text/plain': '```' }],
+    ['with HTML beside it', { 'text/plain': '```', 'text/html': '<p>```</p>' }],
+  ])('a fence copied on its own %s stays visible', (_how, clipboard) => {
+    const editor = editorWith('');
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(editor.state.doc.textContent).toBe('```');
+    expect(editorWith(savedMarkdown(editor)).state.doc.textContent).toBe('```');
+  });
+
+  test.each([
+    'type = List<Set<T>>\nmessage = `error`',
+    'cp "$SRC" "$DST"',
+    'echo "$this_test.$test_count"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell expands this, not JavaScript
+    'cp ${SRC_DIR}/${FILE} .',
+    'tee $LOG_DIR/$(date +%F)',
+    'cp $A_DIR/$FILE .',
+    'curl $BASE_URL$ENDPOINT',
+    'if (a==b && c==d) return x;',
+    '{\n  "scripts": {\n    "build": "tsc"\n  }\n}',
+  ])('a pasted program keeps its literal signs when the page reopens: %s', (text) => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': text })).toBe(true);
+    expect(editor.state.doc.textContent).toBe(text);
+    expect(editorWith(savedMarkdown(editor)).state.doc.textContent).toBe(text);
+  });
+
   test.each<[string, Clipboard, string]>([
     [
       'code from VS Code becomes a code block in its language',
@@ -112,10 +166,21 @@ describe('a paste into an empty paragraph', () => {
       { 'text/plain': '# H\n\n- a\n- b' },
       '# H\n\n- a\n- b',
     ],
+    ['an empty code fence becomes a code block', { 'text/plain': '```\n```' }, '```\n```'],
+    [
+      'an opening fence that comes only as Markdown becomes a code block',
+      { 'text/markdown': '```' },
+      '```',
+    ],
     [
       'web content is converted from its HTML',
       { 'text/plain': 'rich html', 'text/html': '<p>rich <b>html</b></p>' },
       'rich **html**',
+    ],
+    [
+      'an empty HTML fragment leaves the copied text to paste',
+      { 'text/plain': 'Keep this line', 'text/html': '<!--StartFragment--><!--EndFragment-->' },
+      'Keep this line',
     ],
     [
       'an image copied from OpenKnowledge stays an image',
@@ -224,7 +289,7 @@ describe('a paste into an empty paragraph', () => {
     const editor = editorWith('');
 
     expect(paste(editor, clipboard)).toBe(true);
-    expect(blocksOf(editor)).toEqual(asTyped(text));
+    expectPlainParagraph(editor, text);
   });
 
   test.each<[string, Clipboard]>([
@@ -302,9 +367,9 @@ describe('double brackets in pasted words', () => {
 
     paste(editor, { 'text/plain': code });
 
-    expect(editor.getJSON().content).toEqual([
-      { type: 'paragraph', content: [{ type: 'text', text: code }] },
-    ]);
+    expectPlainParagraph(editor, code);
+    if (code === '[[products]]') expect(savedMarkdown(editor)).toBe('[[products]]\n');
+    else expectPlainParagraph(editorWith(savedMarkdown(editor)), code);
   });
 });
 
@@ -444,6 +509,7 @@ describe('the spaces at the ends of copied words', () => {
       },
       'Take the **red** one today\n',
     ],
+    ['spaces on their own', { 'text/plain': '  ' }, 'Take  today\n'],
     ['Markdown as plain text', { 'text/plain': ' the `red` one ' }, 'Take the `red` one today\n'],
     [
       'words from this app, whose Markdown spells the spaces out,',
@@ -1498,7 +1564,8 @@ describe('plain text under the name of HTML', () => {
     const editor = editorWith('');
 
     expect(paste(editor, { 'text/plain': text, 'text/html': copiedOnWindows(text) })).toBe(true);
-    expect(blocksOf(editor)).toEqual(asTyped(text));
+    expectPlainParagraph(editor, text);
+    expectPlainParagraph(editorWith(savedMarkdown(editor)), text);
   });
 
   test('is still pasted when nothing else was copied', () => {

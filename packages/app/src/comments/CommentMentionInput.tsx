@@ -23,6 +23,7 @@ import { FrimousseEmojiPicker } from '@/components/emoji-picker';
 import { focusComposerInputOnCardPointer } from '@/components/focus-composer-on-card-pointer';
 import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
+import { copiedMarkdownWithoutNotes } from '@/editor/clipboard/comment-scrub';
 import { copiedWebLine, isBeforeFirstWord, withoutLineEnd } from '@/editor/clipboard/html-flavor';
 import { insertEmojiAtCaret } from '@/editor/components/EmojiInsertPopover';
 import { LinkEnd } from '@/editor/extensions/link-end';
@@ -335,9 +336,10 @@ export function CommentMentionInput({
             .insertContent(content)
             .run();
         const names = allowMentions ? commentMentionNames() : null;
-        const html = event.clipboardData?.getData('text/html') ?? '';
-        const plain = event.clipboardData?.getData('text/plain');
-        if (plain === undefined) return false;
+        const data = event.clipboardData;
+        if (!data) return false;
+        const html = data.getData('text/html');
+        const plain = copiedMarkdownWithoutNotes(data);
         const pasted =
           copiedWebLine(html, plain) && !isBeforeFirstWord(view.state.selection.$to)
             ? withoutLineEnd(plain)

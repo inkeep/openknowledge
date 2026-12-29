@@ -6,7 +6,13 @@
 import { isolateHistory } from '@codemirror/commands';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { EditorState, type Extension, Prec, type SelectionRange } from '@codemirror/state';
+import {
+  EditorSelection,
+  EditorState,
+  type Extension,
+  Prec,
+  type SelectionRange,
+} from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { asideToCallout } from '@inkeep/openknowledge-core/markdown';
 import {
@@ -320,6 +326,19 @@ function handleDrop(event: DragEvent, view: EditorView): boolean {
   const data = event.dataTransfer;
   if (!data) return false;
   if (refusedForLocalRenderUrl(event, data)) return true;
+  const internal = data.getData(OK_INTERNAL_CLIPBOARD_MIME);
+  if (internal && !event.shiftKey && !data.files.length && !view.state.readOnly) {
+    const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+    if (isInsideCode(view.state, EditorSelection.cursor(pos))) return false;
+    const changes = view.state.changes({ from: pos, insert: internal });
+    view.focus();
+    view.dispatch({
+      changes,
+      selection: { anchor: pos, head: changes.mapPos(pos, 1) },
+      userEvent: 'input.drop',
+    });
+    return true;
+  }
   if (
     !data.files?.length ||
     data.getData('text/plain') ||

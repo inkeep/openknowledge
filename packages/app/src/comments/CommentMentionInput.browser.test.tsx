@@ -4,6 +4,10 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import {
+  dispatchClipboardEvent,
+  mountClipboardEditor,
+} from '@/editor/clipboard/clipboard-editor.test-helper';
+import {
   __resetMentionDirectoryForTests,
   loadMentionNamingList,
 } from '@/editor/mentions/mention-discovery';
@@ -176,6 +180,33 @@ function pasteText(text: string): void {
   const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
   document.activeElement?.dispatchEvent(paste);
 }
+
+test.each([
+  ['literal punctuation', 'Open \\_\\_init\\_\\_.py', 'Open __init__.py'],
+  ['the indent of a literal line', 'Open\n&#x9;\\_\\_init\\_\\_.py', 'Open\n\t__init__.py'],
+  ['a written-out space', 'Open&#32;\\_\\_init\\_\\_.py', 'Open __init__.py'],
+  ['a written-out letter', '&#x41; \\_\\_init\\_\\_.py', '&#x41; __init__.py'],
+  ['nothing of a note copied on its own', '%%hidden%%', ''],
+  ['the words around a hidden note', 'Ask %%hidden%%today.', 'Ask today.'],
+  [
+    'only the words between two dividers',
+    '---\n\nAsk %%hidden%%today.\n\n---',
+    '---\n\nAsk today.\n\n---\n',
+  ],
+  ['every visible word beside a hidden note', 'a %%**one**%% y %%two%% z', 'a %%one%% y  z'],
+])('a comment keeps %s copied from a page', async (_what, source, expected) => {
+  const editor = await mountClipboardEditor(source);
+  editor.view.focus();
+  editor.commands.selectAll();
+  const clipboardData = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', clipboardData);
+  renderWithI18n(<UnsharedComment />);
+  const field = page.getByRole('textbox', { name: 'Unshared comment' });
+  await expect.element(field).toHaveFocus();
+  field.element().dispatchEvent(new ClipboardEvent('paste', { clipboardData, cancelable: true }));
+
+  expect(field.element().textContent).toBe(expected);
+});
 
 test.each<[string, string, () => unknown, string]>([
   [

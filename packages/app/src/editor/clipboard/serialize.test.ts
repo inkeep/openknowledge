@@ -47,12 +47,35 @@ function copiedText(source: string, select: (doc: PmNode) => Selection): string 
 
 const NESTED = '- one\n- two\n  - alpha\n  - beta\n- three';
 
+test('copying a whole plain command adds no Enter at the end', () => {
+  const command = 'ls -l';
+  expect(copiedText(command, words(command))).toBe(command);
+});
+
+test.each(['1. Run', '> Run', '# Run', 'Run'])(
+  'copying the command after "%s" gives the terminal the selected characters',
+  (before) => {
+    const source = `${before} cp "\\$SRC" "\\$DST" now.`;
+    expect(copiedText(source, words('cp', 'DST"'))).toBe('cp "$SRC" "$DST"');
+  },
+);
+
+test('two empty lines stay two when copied', () => {
+  const lines = 'start\n\n\nfinish';
+  expect(copiedText(lines, words('start', 'finish'))).toBe(lines);
+});
+
+test('a line copied up to the start of the next one ends with one Enter', () => {
+  const line = (doc: PmNode) => TextSelection.create(doc, 1, doc.child(0).nodeSize + 1);
+  expect(copiedText('ls -l\n\nfinish', line)).toBe('ls -l\n');
+});
+
 describe('text copied from inside a block leaves the marker of that block behind', () => {
   test.each([
     ['a paragraph', 'some prose here', 'prose', 'prose'],
     ['a quote', '> run command now', 'command', 'command'],
-    ['a quote, in inline code', '> run `command` now', 'command', '`command`'],
-    ['a quote, in bold', '> run **command** now', 'command', '**command**'],
+    ['a quote, in inline code', '> run `command` now', 'command', '`command`\n'],
+    ['a quote, in bold', '> run **command** now', 'command', '**command**\n'],
     ['a heading', '# run command now', 'command', 'command'],
     ['a bullet', '- one\n- two\n- three', 'wo', 'wo'],
     ['a numbered item', '1. one\n2. two\n3. three', 'wo', 'wo'],
@@ -60,9 +83,9 @@ describe('text copied from inside a block leaves the marker of that block behind
     ['a nested bullet', NESTED, 'alph', 'alph'],
     ['a footnote', '[^1]: footnote body', 'body', 'body'],
     ['a table cell', '| H1 | H2 |\n| --- | --- |\n| alpha | bravo |', 'bravo', 'bravo'],
-    ['a table cell, in inline code', '| `npm run build` |\n| --- |', 'run', '`run`'],
+    ['a table cell, in inline code', '| `npm run build` |\n| --- |', 'run', '`run`\n'],
   ])('%s', (_block, source, selected, copied) => {
-    expect(copiedText(source, words(selected))).toBe(`${copied}\n`);
+    expect(copiedText(source, words(selected))).toBe(copied);
   });
 
   test.each([

@@ -8,6 +8,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
+import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
 
 type Selection = 'whole node' | { from: string; to?: string; text: string };
 
@@ -168,14 +169,18 @@ describe('inline math clipboard fidelity', () => {
     await expect.element(page.elementLocator(editor.view.dom).getByRole('math')).toHaveLength(1);
     pasteClipboard(editor, { plain: '$r+37$', html: '' }, 'sample');
     expect(inlineFormulas(editor)).toEqual(['r+37']);
-    expect(editor.state.doc.firstChild?.lastChild?.text).toBe(' beside $r+37$.');
+    const words = () => {
+      const { doc } = editor.state;
+      return doc.textBetween(0, doc.content.size, '\n', '\uFFFC');
+    };
+    expect(words()).toBe('Measure \uFFFC beside $r+37$.');
     const before = markdown.serialize(editor.getJSON());
     editor.view.focus();
     expect(editor.commands.selectAll()).toBe(true);
 
     pasteOverCopiedSelection(editor, before);
 
-    expect.soft(editor.state.doc.firstChild?.lastChild?.text).toBe(' beside $r+37$.');
+    expect.soft(words()).toBe('Measure \uFFFC beside $r+37$.');
     expect.soft(markdown.serialize(editor.getJSON())).toBe(before);
     expect(inlineFormulas(editor)).toEqual(['r+37']);
   });
@@ -244,7 +249,7 @@ test('copies only the selected word inside an Accordion callout', async () => {
   await openAccordion(editor);
   selectForClipboard(editor, { from: 'nsi', text: 'nsi' });
   const { plain, html, htmlText } = performClipboardAction(editor, 'copy');
-  expect.soft(plain.replace(/\n$/, '')).toBe('nsi');
+  expect.soft(plain).toBe('nsi');
   expect.soft(htmlText.trim()).toBe('nsi');
   expect.soft(html).not.toMatch(/Opening|Inside|Outer/);
 });
@@ -256,7 +261,7 @@ test('copies only the selected word inside a Callout accordion', async () => {
   await openAccordion(editor);
   selectForClipboard(editor, { from: 'ore', text: 'ore' });
   const { plain, html, htmlText } = performClipboardAction(editor, 'copy');
-  expect.soft(plain.replace(/\n$/, '')).toBe('ore');
+  expect.soft(plain).toBe('ore');
   expect.soft(htmlText.trim()).toBe('ore');
   expect.soft(html).not.toMatch(/Intro text|Details|More info/);
   const receiver = await mountClipboardEditor('Paste destination.');
@@ -278,7 +283,7 @@ test('cuts only the selected callout text and removes that range', async () => {
   const editor = await mountClipboardEditor(gfmCallout);
   selectForClipboard(editor, shortSelection);
   const { plain, html, htmlText } = performClipboardAction(editor, 'cut');
-  expect.soft(plain.replace(/\n$/, '')).toBe('alpha');
+  expect.soft(plain).toBe('alpha');
   expect.soft(htmlText.trim()).toBe('alpha');
   expect.soft(html).not.toMatch(/omega|Second delta tail/);
   expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, '\n\n')).toBe(
@@ -287,18 +292,25 @@ test('cuts only the selected callout text and removes that range', async () => {
 });
 
 test.each([
-  ['https://example.org/route', 'https://example.org/route'],
-  ['https://example.org/search?q=hello!', 'https://example.org/search?q=hello!'],
-  ['https://example.org/search?q=hello&', 'https://example.org/search?q=hello&'],
-  ['https://example.org/<u>draft</u>done!', 'https\\://example.org/\\<u>draft\\</u>done!\n'],
-  ['alex@example.org**draft**', 'alex@example.org\\*\\*draft\\*\\*\n'],
-])('copies the plain text %s before Enter as %s', async (words, copied) => {
-  const editor = await mountClipboardEditor('Map at ');
-  editor.view.dispatch(editor.state.tr.insertText(words, editor.state.doc.content.size - 1));
-  selectForClipboard(editor, { from: words, text: words });
+  ['https://example.org/route', ''],
+  ['https://example.org/search?q=hello!', ''],
+  ['https://example.org/search?q=hello&', ''],
+  ['https://example.org/<u>draft</u>done!', 'https\\://example.org/\\<u>draft\\</u>done!'],
+  ['alex@example.org**draft**', 'alex@example.org\\*\\*draft\\*\\*'],
+])(
+  'copies the text %s before Enter as it stands, with the Markdown "%s" beside it',
+  async (words, spelling) => {
+    const editor = await mountClipboardEditor('Map at ');
+    editor.view.dispatch(editor.state.tr.insertText(words, editor.state.doc.content.size - 1));
+    selectForClipboard(editor, { from: words, text: words });
+    const clipboardData = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboardData);
 
-  expect(performClipboardAction(editor, 'copy').plain).toBe(copied);
-});
+    expect(clipboardData.getData('text/plain')).toBe(words);
+    expect(visibleClipboardText(clipboardData.getData('text/html'))).toBe(words);
+    expect(clipboardData.getData(OK_INTERNAL_CLIPBOARD_MIME)).toBe(spelling);
+  },
+);
 
 const completeUrl = 'https://www.example.com/docs';
 
@@ -358,7 +370,7 @@ describe.each([
       const before = sender.state.doc;
       const payload = performClipboardAction(sender, action);
 
-      expect.soft(payload.plain).toBe(`${selected}\n`);
+      expect.soft(payload.plain).toBe(hrefs.length ? `${selected}\n` : selected);
       expect.soft(payload.htmlText).toBe(selected);
       expect.soft(payload.html).not.toMatch(unselected);
       const rich = new DOMParser().parseFromString(payload.html, 'text/html');

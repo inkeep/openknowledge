@@ -32,13 +32,25 @@ function pasteInto(editor: Editor, text: string, html = ''): void {
   dispatchClipboardEvent(editor, 'paste', clipboard);
 }
 
-async function pastedWithoutFormatting(copied: string, html?: string): Promise<unknown> {
+async function pageWithoutFormatting(copied: string, html?: string): Promise<Editor> {
   const editor = await mountClipboardEditor('');
   editor.view.focus();
   await userEvent.keyboard('{Shift>}');
   pasteInto(editor, copied, html);
   await userEvent.keyboard('{/Shift}');
-  return editor.getJSON().content;
+  return editor;
+}
+
+async function pastedWithoutFormatting(copied: string, html?: string): Promise<string[]> {
+  const editor = await pageWithoutFormatting(copied, html);
+  return editor.state.doc.children.map((block) => {
+    expect(block.type.name).toBe('paragraph');
+    for (const run of block.children) {
+      expect(run.isText).toBe(true);
+      for (const mark of run.marks) expect(mark.type.name).toBe('escapeMark');
+    }
+    return block.textContent;
+  });
 }
 
 const plainText = (text: string) =>
@@ -75,6 +87,15 @@ function copyInTextField(text: string): void {
   copyHere(document.activeElement ?? document.body, text);
 }
 
+function selectCells(editor: Editor, first: number, last: number): void {
+  const { doc, tr } = editor.state;
+  const cells: number[] = [];
+  doc.descendants((node, pos) => {
+    if (/^(?:cell|header_cell)$/.test(node.type.spec.tableRole ?? '')) cells.push(pos);
+  });
+  editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cells[first], cells[last])));
+}
+
 function dragEverything(editor: Editor): string {
   editor.commands.selectAll();
   const dataTransfer = new DataTransfer();
@@ -88,7 +109,7 @@ describe('Paste without formatting, for text from another app', () => {
     ['a lone web address', 'https://inkeep.com', undefined],
     ['formatting signs in a sentence', 'Review the **launch checklist** with Sarah', undefined],
   ])('keeps every character of %s', async (_what, text, html) => {
-    expect(await pastedWithoutFormatting(text, html)).toEqual(plainText(text));
+    expect(await pastedWithoutFormatting(text, html)).toEqual([text]);
   });
 
   test.each(['copy', 'cut'] as const)(
@@ -175,6 +196,100 @@ describe('Paste without formatting, for text from another app', () => {
   });
 });
 
+test('copying a pasted shell script gives the terminal the original commands', async () => {
+  const script = 'cp "$SRC" "$DST"\nrm -rf "$TMP"/cache';
+  const editor = await mountClipboardEditor('');
+  editor.view.focus();
+  pasteInto(editor, script);
+
+  expect(copyEverything(editor)).toBe(script);
+  const reopened = await mountClipboardEditor(markdown.serialize(editor.getJSON()));
+  expect(copyEverything(reopened)).toBe(script);
+});
+
+test('a script copied to a second page keeps its lines and literal punctuation', async () => {
+  const script = 'cp "$SRC" "$DST"\nrm -rf "$TMP"/cache';
+  const editor = await mountClipboardEditor('');
+  editor.view.focus();
+  pasteInto(editor, script);
+  editor.commands.selectAll();
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+  const other = await mountClipboardEditor('');
+  other.view.focus();
+  dispatchClipboardEvent(other, 'paste', clipboard);
+
+  expect(other.state.doc.textContent).toBe(script);
+  expect(copyEverything(other)).toBe(script);
+});
+
+test.each([
+  ['', '\\# A\n\\- B\n', '# A\n- B'],
+  [' above an empty last line', '\\# A\n\\- B\n\n', '# A\n- B\n\n'],
+])('a literal copy%s stays as it is in an editor with no record of it', async (...row) => {
+  const [_where, original, seen] = row;
+  const editor = await mountClipboardEditor(original);
+  editor.view.focus();
+  editor.commands.selectAll();
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+  expect(clipboard.getData('text/plain')).toBe(seen);
+  copyInTextField('a different copy');
+
+  const other = await mountClipboardEditor('');
+  other.view.focus();
+  dispatchClipboardEvent(other, 'paste', clipboard);
+  expect(other.state.doc.textContent).toBe('# A\n- B');
+  expect(markdown.serialize(other.getJSON())).toBe(original);
+});
+
+test('a literal copy keeps its punctuation when pasted into Markdown', async () => {
+  const original = 'Room \\*12\\*\n\ncp "\\$SRC" "\\$DST"\n';
+  const editor = await mountClipboardEditor(original);
+  editor.view.focus();
+  editor.commands.selectAll();
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+  expect(clipboard.getData('text/plain')).toBe('Room *12*\n\ncp "$SRC" "$DST"');
+  copyInTextField('a different copy');
+
+  const source = new SourceView({
+    extensions: [createSourceClipboardExtension()],
+    parent: document.body,
+  });
+  onTestFinished(() => source.destroy());
+  source.focus();
+  source.contentDOM.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }),
+  );
+  expect(source.state.doc.toString().trimEnd()).toBe(original.trimEnd());
+});
+
+test.each([
+  ['paragraphs', '\\$SRC\n\n\\$DST', '\\$SRC<br />\\$DST'],
+  ['lines', '\\$SRC\n\\$DST', '\\$SRC<br />\\$DST'],
+  [
+    'paragraphs that look like Markdown',
+    '\\*\\*rush\\*\\* and \\`code\\`\n\n\\*\\*late\\*\\* order',
+    '\\*\\*rush\\*\\* and \\`code\\`<br />\\*\\*late\\*\\* order',
+  ],
+])('a literal copy of two %s fills every selected cell', async (_what, original, inCell) => {
+  const editor = await mountClipboardEditor(original);
+  editor.view.focus();
+  editor.commands.selectAll();
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+
+  const page = (first: string, second: string, third: string, fourth: string) =>
+    `| Crop | Month |\n| - | - |\n| ${first} | ${second} |\n| ${third} | ${fourth} |\n| corn | July |\n`;
+  const table = await mountClipboardEditor(page('peas', 'May', 'kale', 'June'));
+  table.view.focus();
+  selectCells(table, 2, 5);
+  dispatchClipboardEvent(table, 'paste', clipboard);
+
+  expect(markdown.serialize(table.getJSON())).toBe(page(inCell, inCell, inCell, inCell));
+});
+
 test('an ordinary paste of our own copy keeps its formatting when only its text arrives', async () => {
   const editor = await mountClipboardEditor(PAGE);
   const copied = copyEverything(editor);
@@ -206,7 +321,7 @@ describe('Paste without formatting, for text copied from the visual editor', () 
   ])('pastes what the reader saw: %s', async (_what, source, seen) => {
     const editor = await mountClipboardEditor(source);
 
-    expect(await pastedWithoutFormatting(copyEverything(editor))).toEqual(plainText(seen));
+    expect(await pastedWithoutFormatting(copyEverything(editor))).toEqual(seen.split('\n\n'));
   });
 
   test('pastes copied table cells as their text, as another app gets it', async () => {
@@ -225,7 +340,7 @@ describe('Paste without formatting, for text copied from the visual editor', () 
       clipboard.getData('text/html'),
     );
 
-    expect(pasted).toEqual(plainText('1. Milk\ttwo liters for the trip, #food, $a+b$'));
+    expect(pasted).toEqual(['1. Milk\ttwo liters for the trip, #food, $a+b$']);
   });
 
   test('copied cells show their formulas to another app', async () => {
@@ -267,15 +382,6 @@ describe('Paste without formatting, for text copied from the visual editor', () 
   const TARGET =
     '| Crop | Month |\n| - | - |\n| peas | May |\n| kale | June |\n| corn | July |\n| beet | Aug |\n';
 
-  function selectCells(editor: Editor, first: number, last: number): void {
-    const { doc, tr } = editor.state;
-    const cells: number[] = [];
-    doc.descendants((node, pos) => {
-      if (/^(?:cell|header_cell)$/.test(node.type.spec.tableRole ?? '')) cells.push(pos);
-    });
-    editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cells[first], cells[last])));
-  }
-
   async function pastedOverCells(copied: string, first: number, last: number): Promise<string> {
     const editor = await mountClipboardEditor(TARGET);
     editor.view.focus();
@@ -296,6 +402,12 @@ describe('Paste without formatting, for text copied from the visual editor', () 
     [
       'paragraphs, one in each cell',
       'one\n\ntwo',
+      [2, 4],
+      TARGET.replace('peas', 'one').replace('kale', 'two'),
+    ],
+    [
+      'paragraphs above an empty last line, one in each cell',
+      'one\n\ntwo\n\n',
       [2, 4],
       TARGET.replace('peas', 'one').replace('kale', 'two'),
     ],
@@ -357,13 +469,24 @@ describe('Paste without formatting, for text copied from the visual editor', () 
     expect(pasted.replace(/ +/g, ' ')).toBe(filled.replace(/ +/g, ' '));
   });
 
+  test.each([
+    ['two empty lines', 'Dec 29: confirm catering\n\n\nCall Yuki at 09:45.\nBring 2 trays.'],
+    ['an empty last line', 'Call Yuki at 09:45.\nBring 2 trays.\n\n'],
+  ])('keeps %s, however often a note is pasted and copied again', async (_what, note) => {
+    const first = copyEverything(await pageWithoutFormatting(note));
+    const second = copyEverything(await pageWithoutFormatting(first));
+    const third = copyEverything(await pageWithoutFormatting(second));
+
+    expect([first, second, third]).toEqual([note, note, note]);
+  });
+
   test('does the same after a cut', async () => {
     const editor = await mountClipboardEditor(PAGE);
 
     const cut = copyEverything(editor, 'cut');
 
     expect(cut).toContain('**bold**');
-    expect(await pastedWithoutFormatting(cut)).toEqual(plainText(AS_READ));
+    expect(await pastedWithoutFormatting(cut)).toEqual([AS_READ]);
   });
 
   test('knows its own text when the system hands it back with Windows line endings', async () => {
@@ -371,9 +494,7 @@ describe('Paste without formatting, for text copied from the visual editor', () 
 
     const copied = copyEverything(editor).replaceAll('\n', '\r\n');
 
-    expect(await pastedWithoutFormatting(copied)).toEqual(
-      plainText('First bold line.\n\nSecond line.'),
-    );
+    expect(await pastedWithoutFormatting(copied)).toEqual(['First bold line.', 'Second line.']);
   });
 
   test.each<[string, (editor: Editor) => Promise<void> | void]>([
@@ -419,7 +540,7 @@ describe('Paste without formatting, for text copied from the visual editor', () 
 
     await meanwhile(editor);
 
-    expect(await pastedWithoutFormatting(copied)).toEqual(plainText(AS_READ));
+    expect(await pastedWithoutFormatting(copied)).toEqual([AS_READ]);
   });
 
   test.each<[string, (copied: string, editor: Editor) => void]>([
@@ -440,7 +561,7 @@ describe('Paste without formatting, for text copied from the visual editor', () 
 
     copyAgain(copied, editor);
 
-    expect(await pastedWithoutFormatting(copied)).toEqual(plainText(copied));
+    expect(await pastedWithoutFormatting(copied)).toEqual([copied]);
   });
 });
 
@@ -513,9 +634,7 @@ describe('text copied in one window and pasted in another', () => {
 
     await copyPageIn(other, 'Copied **over there**.');
     await expect.poll(() => isLastCopiedMarkdown('Copied **over there**.')).toBe(true);
-    expect(await pastedWithoutFormatting('Copied **over there**.')).toEqual(
-      plainText('Copied over there.'),
-    );
+    expect(await pastedWithoutFormatting('Copied **over there**.')).toEqual(['Copied over there.']);
   });
 
   test('is known to a window opened after the copy', async () => {

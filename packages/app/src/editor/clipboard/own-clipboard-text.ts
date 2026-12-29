@@ -4,6 +4,7 @@ import type { EditorState } from '@tiptap/pm/state';
 import { documentLineageId } from '../extensions/doc-context';
 import { getPageListCache } from '../page-list-cache';
 import { ySyncPositions } from '../ysync-positions';
+import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { headingNamesKept } from './copied-headings.ts';
 import { classifyError, logConversionFail } from './instrument.ts';
 import { contentHtmlWouldChange } from './page-independent-content.ts';
@@ -43,7 +44,7 @@ interface OfferedCopy extends Pick<LastCopy, 'markdown' | 'page'> {
 type CopyMessage = ({ kind: 'copied' } & LastCopy) | { kind: 'ask' };
 
 // precedent #project-scope-as-one-unit app-wide: the content offered during the copy being dispatched
-let offeredCopy: OfferedCopy | undefined;
+let offeredCopy: OfferedCopy | { plain: string; internal: string } | undefined;
 // precedent #project-scope-as-one-unit app-wide: mirrors the system clipboard, which keeps a copy across a brain switch
 let lastCopy: LastCopy | undefined;
 // precedent #project-scope-as-one-unit app-wide: one copy watcher per page
@@ -72,6 +73,11 @@ export function offerCopiedMarkdown(markdown: string, slice: Slice, state: Edito
     slice: contentHtmlWouldChange(slice, state),
   };
   return markdown;
+}
+
+export function offerCopiedPlainText(plain: string, internal: string): string {
+  offeredCopy = { plain, internal };
+  return plain;
 }
 
 export const COPY_NAME_ATTRIBUTE = 'data-ok-copy';
@@ -117,8 +123,13 @@ function copiesNothing(event: ClipboardEvent): boolean {
   return document.getSelection()?.isCollapsed !== false;
 }
 
-function withdrawOffer(): void {
+function takeOffer(data: DataTransfer | null): OfferedCopy | undefined {
+  const offered = offeredCopy;
   offeredCopy = undefined;
+  if (!offered || 'markdown' in offered) return offered;
+  if (data && offered.plain === withUnixLineEndings(data.getData('text/plain'))) {
+    data.setData(OK_INTERNAL_CLIPBOARD_MIME, offered.internal);
+  }
 }
 
 function tellOtherWindows(message: CopyMessage): void {
@@ -126,10 +137,9 @@ function tellOtherWindows(message: CopyMessage): void {
 }
 
 function settleCopy(event: ClipboardEvent): void {
-  const offered = offeredCopy;
-  withdrawOffer();
-  if (copiesNothing(event)) return;
   const clipboard = event.clipboardData;
+  const offered = takeOffer(clipboard);
+  if (copiesNothing(event)) return;
   const text = withUnixLineEndings(clipboard?.getData('text/plain') ?? '');
   const name = clipboard ? nameCopiedHtml(clipboard) : undefined;
   const copiedAt = Math.max(Date.now(), (lastCopy?.copiedAt ?? 0) + 1);
@@ -158,7 +168,7 @@ export function watchClipboardCopies(): void {
   copyChannel.onmessage = hearOtherWindow;
   window.addEventListener('copy', settleCopy);
   window.addEventListener('cut', settleCopy);
-  window.addEventListener('dragstart', withdrawOffer);
+  window.addEventListener('dragstart', (event) => takeOffer(event.dataTransfer));
   tellOtherWindows({ kind: 'ask' });
 }
 

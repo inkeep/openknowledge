@@ -1,5 +1,5 @@
 import { GapCursor } from '@tiptap/pm/gapcursor';
-import { type ResolvedPos, Slice } from '@tiptap/pm/model';
+import { Fragment, type ResolvedPos, Slice } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import type { EditorProps, EditorView } from '@tiptap/pm/view';
 import { positionOutsideSelfClosingComponent } from '../extensions/self-closing-component-selection.ts';
@@ -162,12 +162,8 @@ export function createEditorClipboard(deps: {
   return {
     attach: (view) => html.setView(view),
     editorProps: {
-      clipboardTextParser: (pasted, _context, _plain, view) => {
-        const json = mdManager.parse(pasted);
-        const node = view.state.schema.nodeFromJSON(json);
-        // biome-ignore lint/suspicious/noExplicitAny: TipTap's clipboardTextParser expects a Slice-like return but ProseMirror Fragment works at runtime; no public type expresses the union
-        return node.content as any;
-      },
+      clipboardTextParser: (text, _context, _plain, { state }) =>
+        new Slice(Fragment.from(state.schema.text(text)), 0, 0),
       clipboardTextSerializer: (slice, view) => {
         const written = text(slice, view);
         // UPSTREAM(prosemirror-view@1.44.3): an empty answer makes serializeForClipboard write the slice's raw text

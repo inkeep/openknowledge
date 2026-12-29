@@ -116,6 +116,17 @@ async function pasteInto(
   return markdown.serialize(editor.getJSON());
 }
 
+test('pasting a type with nested brackets replaces the selected word', async () => {
+  const editor = await mountClipboardEditor('Use this type.');
+  selectSpan(editor, 'this', 'this');
+  const clipboard = new DataTransfer();
+  clipboard.setData('text/plain', 'List<Set<T>>');
+  dispatchClipboardEvent(editor, 'paste', clipboard);
+  expect(editor.state.doc.children.map((block) => block.textContent)).toEqual([
+    'Use List<Set<T>> type.',
+  ]);
+});
+
 describe.each(EVERY_WAY)('line breaks copied with %s', (_way, selectEverything) => {
   test.each([
     ['a paragraph', 'alpha\nbeta'],
@@ -976,6 +987,12 @@ describe('comment markers on copied words', () => {
       doc.textBetween(from, to),
     ]);
   }
+
+  test('a comment on a command leaves its characters alone on the clipboard', async () => {
+    const editor = await markedPage('Run cp "\\$SRC" "\\$DST" now.', ['SRC']);
+    selectSpan(editor, 'cp', 'DST"');
+    expect(take(editor).getData('text/plain')).toBe('cp "$SRC" "$DST"');
+  });
 
   test.each([
     ['a paragraph', 'Pack spare socks.', 'Pack spare socks.'],

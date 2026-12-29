@@ -9,9 +9,9 @@ import {
 import { createSourceClipboardExtension } from './source-clipboard';
 
 test('code copied before any page is open stays code when a page copies the same words', async () => {
-  const words = 'beans early\n';
+  const words = 'beans early';
   const view = new EditorView({
-    doc: `\`\`\`\n${words}\`\`\`\n`,
+    doc: `\`\`\`\n${words}\n\`\`\`\n`,
     selection: { anchor: 4, head: 4 + words.length },
     extensions: [markdown({ base: markdownLanguage }), createSourceClipboardExtension()],
     parent: document.body.appendChild(document.createElement('div')),
