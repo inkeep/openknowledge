@@ -10,9 +10,9 @@ import {
   settleRequests,
   skillsPage,
 } from '@/test-utils/brain-stand-in.test-helper';
+import { advanceTime, useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
 import { useSkills } from './use-skills';
 
-const pause = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 function Probe() {
   const state = useSkills();
   return (
@@ -63,28 +63,33 @@ test('a signal on a channel other than files reads no skills again', async () =>
 });
 
 test('an agent that writes through four reads in a row: a list opened later shows what it wrote', async () => {
-  const brain = serveBrain();
-  let reads = 0;
-  let writing = false;
-  let name = 'old';
-  brain.answer('brains.skills.list', async () => {
-    reads += 1;
-    const answer = skillsPage([brainSkill(name)]);
-    if (!writing) return answer;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    name = `written-${reads}`;
-    emitDocumentsChanged(['files']);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    if (reads >= 5) writing = false;
-    return answer;
-  });
+  const brain = serveBrain([brainSkill('old')]);
   render(<Probe />);
   await vi.waitFor(() => expect(shown()).toBe('old'), { timeout: 5000 });
-  await pause(300);
-  writing = true;
+  useControlledTime();
+
+  const reads = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
+  let started = 0;
+  let name = 'old';
+  brain.answer('brains.skills.list', async () => {
+    const snapshot = skillsPage([brainSkill(name)]);
+    const read = reads[started++];
+    if (read) await read.promise;
+    return snapshot;
+  });
+
   act(() => emitDocumentsChanged(['files']));
-  await vi.waitFor(() => expect(writing).toBe(false), { timeout: 8000 });
-  await pause(1500);
+  await advanceTime(300);
+  for (const [index, read] of reads.entries()) {
+    await vi.waitFor(() => expect(started).toBe(index + 1));
+    name = `written-${index + 1}`;
+    act(() => emitDocumentsChanged(['files']));
+    await advanceTime(300);
+    read.resolve();
+  }
+  await advanceTime(1500);
+  await vi.waitFor(() => expect(shown()).toBe('written-4'));
+
   cleanup();
   render(<Probe />);
   await vi.waitFor(() => expect(shown()).toBe(name), { timeout: 4000 });

@@ -212,7 +212,10 @@ function leaveWritingWaitingForTheBrain() {
 
 function startUploadBeside({ path }: HandbookPage) {
   const answer = Promise.withResolvers<Response>();
-  const queue = createCloudUploadQueue({ client: testUploadClient(() => answer.promise) });
+  const queue = createCloudUploadQueue({
+    sleep: async () => undefined,
+    client: testUploadClient(() => answer.promise),
+  });
   __resetCloudUploadQueueForTests(queue);
   const upload = queue.enqueue(new File(['image'], 'photo.png', { type: 'image/png' }), {
     parentPath: path,

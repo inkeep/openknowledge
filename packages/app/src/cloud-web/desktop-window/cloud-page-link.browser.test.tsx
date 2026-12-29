@@ -145,7 +145,10 @@ async function holdAccountRead(window: { endpoint: LocalEndpointStandIn }) {
 
 function uploadRunning(): CloudUploadHandle {
   const response = Promise.withResolvers<Response>();
-  const queue = createCloudUploadQueue({ client: testUploadClient(() => response.promise) });
+  const queue = createCloudUploadQueue({
+    sleep: async () => undefined,
+    client: testUploadClient(() => response.promise),
+  });
   __resetCloudUploadQueueForTests(queue);
   const upload = queue.enqueue(new File(['image'], 'photo.png', { type: 'image/png' }), {
     parentPath: 'notes',
@@ -417,18 +420,7 @@ test('a place chosen after a page link, while the link still asks who is signed 
 
 test('a page link that its reader keeps from stopping an upload leaves the panes of the window as they were', async () => {
   const window = await openAt(WIKI);
-  const response = Promise.withResolvers<Response>();
-  const queue = createCloudUploadQueue({ client: testUploadClient(() => response.promise) });
-  __resetCloudUploadQueueForTests(queue);
-  const upload = queue.enqueue(new File(['image'], 'photo.png', { type: 'image/png' }), {
-    parentPath: 'notes',
-  });
-  onTestFinished(async () => {
-    upload.cancel();
-    response.resolve(new Response(null, { status: 503 }));
-    await upload.settled;
-    __resetCloudUploadQueueForTests();
-  });
+  uploadRunning();
   const panes: PaneVisibilityRequest[] = [];
   onTestFinished(paneVisibilityStore.subscribeRequests((request) => panes.push(request)));
   panes.length = 0;
@@ -1562,18 +1554,7 @@ test('a page link overtaken by a settings page before it loads leaves the panes 
 
 test('a heading chosen in the editor while a page link asks about uploads is where the window stays', async () => {
   const window = await openAt('/acme/wiki/~/first');
-  const response = Promise.withResolvers<Response>();
-  const queue = createCloudUploadQueue({ client: testUploadClient(() => response.promise) });
-  __resetCloudUploadQueueForTests(queue);
-  const upload = queue.enqueue(new File(['image'], 'photo.png', { type: 'image/png' }), {
-    parentPath: 'notes',
-  });
-  onTestFinished(async () => {
-    upload.cancel();
-    response.resolve(new Response(null, { status: 503 }));
-    await upload.settled;
-    __resetCloudUploadQueueForTests();
-  });
+  uploadRunning();
 
   admitsReader(window);
   window.bridge.sendTarget(pageAt(LAUNCH));

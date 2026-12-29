@@ -1,4 +1,6 @@
 import { cleanup, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
+import type { GraphData } from 'react-force-graph-2d';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { fallbackGraphPalette } from '@/components/graph-theme';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
@@ -7,7 +9,14 @@ import { brainApiQuery, brainApiRoute } from '@/test-utils/brain-api-fetch.test-
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-vi.mock('react-force-graph-2d', () => ({ default: () => null }));
+vi.mock('react-force-graph-2d', () => ({
+  default: function Graph({ graphData }: { graphData: GraphData }) {
+    useLayoutEffect(() => {
+      drawn.push(graphData.nodes.length);
+    });
+    return <p>{`${graphData.nodes.length} nodes`}</p>;
+  },
+}));
 vi.mock('@/components/PageListContext', () => ({
   usePageList: () => pageListDouble({ pages: new Set(['notes', 'elsewhere', 'third']) }),
 }));
@@ -26,9 +35,9 @@ const node = (key: string, n: number) => ({
   tags: [],
   managed: false,
 });
-let stats: [number, number, boolean][];
+let drawn: number[];
 beforeEach(() => {
-  stats = [];
+  drawn = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -54,6 +63,7 @@ afterEach(() => {
 });
 
 test('the small graph of a page not yet in the list never draws the whole graph', async () => {
+  const stats: [number, number, boolean][] = [];
   const view = (activePath: string, isExpanded: boolean) => (
     <GraphView
       activePath={activePath}
@@ -62,11 +72,19 @@ test('the small graph of a page not yet in the list never draws the whole graph'
       onStatsChange={(nodes, links, loading) => stats.push([nodes, links, loading])}
     />
   );
-  const { rerender } = renderWithI18n(view('notes', true));
+  const { getByText, rerender } = renderWithI18n(view('notes', true));
   await waitFor(() => expect(stats.at(-1)).toEqual([3, 1, false]));
+  expect(drawn.at(-1)).toBe(3);
   rerender(view('notes', false));
   await waitFor(() => expect(stats.at(-1)).toEqual([2, 1, false]));
+  expect(drawn.at(-1)).toBe(2);
+
+  stats.length = 0;
+  drawn.length = 0;
   rerender(view('just-created', false));
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(stats.at(-1)).toEqual([2, 1, true]);
+  expect(getByText('2 nodes')).toBeVisible();
+  expect(stats.map(([nodes]) => nodes)).not.toContain(3);
+  expect(drawn.filter((nodes) => nodes !== 2)).toEqual([]);
 });

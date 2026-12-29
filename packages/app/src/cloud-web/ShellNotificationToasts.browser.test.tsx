@@ -503,6 +503,7 @@ test.each(['Inbox', 'arrival toast'] as const)(
     const response = Promise.withResolvers<Response>();
     let uploadRequested = false;
     const queue = createCloudUploadQueue({
+      sleep: async () => undefined,
       client: testUploadClient(() => {
         uploadRequested = true;
         return response.promise;
@@ -566,6 +567,7 @@ test("with an upload running, opening a mention asks in the sync dot's popover w
   const response = Promise.withResolvers<Response>();
   let uploadRequested = false;
   const queue = createCloudUploadQueue({
+    sleep: async () => undefined,
     client: testUploadClient(() => {
       uploadRequested = true;
       return response.promise;

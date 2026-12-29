@@ -32,6 +32,7 @@ async function openBrainWhileUploading(moreBrains: readonly SettingsApiBrainSeed
   const response = Promise.withResolvers<Response>();
   let uploadRequested = false;
   const queue = createCloudUploadQueue({
+    sleep: async () => undefined,
     client: testUploadClient(() => {
       uploadRequested = true;
       return response.promise;
