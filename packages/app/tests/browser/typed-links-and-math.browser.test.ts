@@ -714,6 +714,43 @@ test('a page link typed to its end wins over the page highlighted in the menu', 
   expect(shown(editor)).toEqual(['See ', pageLink('[[Plan]]'), ' ok']);
 });
 
+test.each([
+  ['Planets|the plan', 'old guide', '[[Planets|the plan]]'],
+  ['notes', 'old guide', '[C# notes](./C%23%20notes.md)'],
+  ['Planets', 'old', '[[Planets]][ guide](https://a.example)'],
+])('picking %s over %s in a web link replaces the address there', async (query, over, written) => {
+  listPages.mockResolvedValue(
+    listingOf([
+      { kind: 'document', documentPath: 'Planets.md', docExt: '.md', title: 'Planets' },
+      { kind: 'document', documentPath: 'C# notes.md', docExt: '.md', title: 'C# notes' },
+    ]),
+  );
+  const editor = await mountClipboardEditor('See [old guide](https://a.example) now');
+  editor.view.focus();
+  const from = textPosition(editor, over);
+  editor.commands.setTextSelection({ from, to: from + over.length });
+
+  await type(`[[${query}`);
+  await expect.element(page.getByRole('option', { selected: true })).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+
+  expect(saved(editor)).toBe(`See ${written} now\n`);
+});
+
+test.each(['{Enter}', ']]'])(
+  'bold switched off before %s stays off after a page link',
+  async (end) => {
+    const editor = await mountClipboardEditor('');
+    putCaretAtEnd(editor);
+    await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+    await type('see [[Planets');
+    await expect.element(page.getByRole('option', { selected: true })).toBeVisible();
+    await userEvent.keyboard(`{ControlOrMeta>}b{/ControlOrMeta}${end} now`);
+
+    expect(saved(editor)).toBe('**see [[Planets]]** now\n');
+  },
+);
+
 test('a page link typed with spaces inside its brackets is saved as typed', async () => {
   const { editor } = openPage();
 
@@ -739,6 +776,56 @@ test('a page link typed in bold text stays bold', async () => {
   await type('see [[Plan]] now');
 
   expect(saved(editor)).toBe('**see [[Plan]] now**\n');
+});
+
+test('a Markdown link typed in bold text stays bold, and so does what follows', async () => {
+  const { editor } = openPage();
+
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+  await type('see [docs](https://a.example) now');
+
+  expect(saved(editor)).toBe('**see [docs](https://a.example) now**\n');
+});
+
+test.each([
+  {
+    what: 'its name',
+    typed: ['see [', 'docs', '](https://a.example) now'],
+    written: 'see **[docs](https://a.example)** now',
+  },
+  {
+    what: 'the last word of its name',
+    typed: ['see [the ', 'docs', '](https://a.example) now'],
+    written: 'see [the **docs**](https://a.example) now',
+  },
+  {
+    what: 'the words in front of it and its name',
+    typed: ['', 'see [docs', '](https://a.example) now'],
+    written: '**see [docs](https://a.example)** now',
+  },
+])('bold switched off in a typed link stays off behind it, with $what in bold', async (row) => {
+  const [before, bold, after] = row.typed;
+  const { editor } = openPage();
+
+  if (before) await type(before);
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+  await type(bold);
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+  await type(after);
+
+  expect(saved(editor)).toBe(`${row.written}\n`);
+});
+
+test('a link typed around a word in italics keeps them on that word', async () => {
+  const { editor } = openPage();
+
+  await type('see [the ');
+  await userEvent.keyboard('{ControlOrMeta>}i{/ControlOrMeta}');
+  await type('new');
+  await userEvent.keyboard('{ControlOrMeta>}i{/ControlOrMeta}');
+  await type(' docs](https://a.example) now');
+
+  expect(saved(editor)).toBe('see [the *new* docs](https://a.example) now\n');
 });
 
 describe('text that a program hands over in one piece', () => {

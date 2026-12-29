@@ -247,6 +247,27 @@ const codeFromVsCode = (lines: readonly string[]) =>
     .map((line) => (line ? `<div><span style="color: #cccccc;">${line}</span></div>` : '<br>'))
     .join('')}</div>`;
 
+describe('double brackets in pasted words', () => {
+  test.each([
+    "sed 's/^[[:space:]]*//; s/[[:space:]]*$//' notes.txt",
+    'if [[ -f notes.md ]]; then echo yes; fi',
+    'def grid(n):\n    rows = [[0]]\n    return rows',
+    'grid[[row, 1]] = np.array([[5.1, 3.5]])',
+    'new Map([["a", 1]])',
+    'np.array([[a, b]])',
+    '[[true, false]]',
+    '[[products]]',
+  ])('stay letters in code, and all around them stays as it was: %s', (code) => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': code });
+
+    expect(editor.getJSON().content).toEqual([
+      { type: 'paragraph', content: [{ type: 'text', text: code }] },
+    ]);
+  });
+});
+
 describe('a paste from another app drops what that app adds around the words', () => {
   test.each([
     [

@@ -94,12 +94,7 @@ function sourceUnlessClean(raw: string | null, clean: string | null): string | n
   return raw === clean ? null : raw;
 }
 
-function linkedNode(schema: Schema, link: LinkMatch, marks: readonly Mark[]): PmNode {
-  if ('href' in link) {
-    const sourceUrlForm = link.href.startsWith('<') ? 'angle-bracketed' : null;
-    const mark = schema.marks[LINK_MARK].create({ href: link.href, sourceUrlForm });
-    return schema.text(link.label, [mark]);
-  }
+function wikiLinkNode(schema: Schema, link: WikiLinkMatch, marks: readonly Mark[]): PmNode {
   const { target, anchor, alias } = link;
   const attrs = {
     target,
@@ -123,10 +118,23 @@ function collapseToLink(view: EditorView, { start, fullMatch, link }: TypedLink)
   if (state.doc.textBetween(start, end) !== fullMatch) return;
   if (state.doc.rangeHasMark(start, end, markType)) return;
 
-  const marks = state.doc.nodeAt(start)?.marks ?? [];
-  const linked = linkedNode(state.schema, link, marks);
+  const { selection, storedMarks, tr } = state;
   try {
-    dispatchAsOwnUndoStep(view, state.tr.replaceRangeWith(start, end, linked));
+    if ('href' in link) {
+      const labelStart = start + 1;
+      const labelEnd = labelStart + link.label.length;
+      const sourceUrlForm = link.href.startsWith('<') ? 'angle-bracketed' : null;
+      tr.addMark(labelStart, labelEnd, markType.create({ href: link.href, sourceUrlForm }))
+        .delete(labelEnd, end)
+        .delete(start, labelStart);
+    } else {
+      const marks = state.doc.nodeAt(start)?.marks ?? [];
+      tr.replaceRangeWith(start, end, wikiLinkNode(state.schema, link, marks));
+    }
+    if (selection.empty && selection.from === end) {
+      tr.setStoredMarks(storedMarks ?? selection.$from.marks());
+    }
+    dispatchAsOwnUndoStep(view, tr);
   } catch (err) {
     console.warn('[inline-link-rule] collapse dispatch failed', { start, fullMatch }, err);
   }

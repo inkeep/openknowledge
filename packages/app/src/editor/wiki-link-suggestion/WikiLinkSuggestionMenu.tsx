@@ -1,3 +1,5 @@
+import { docExtensionOf } from '@inkeep/openknowledge-core/constants/doc-extensions';
+import { newPagePath } from '@inkeep/openknowledge-core/document-path';
 import { useLingui } from '@lingui/react/macro';
 import { FilePlus2, Link } from 'lucide-react';
 import { viewerExtensionOfPath } from '@/lib/asset-view';
@@ -42,7 +44,7 @@ function detailOf(item: TargetSuggestion, sharedTitles: ReadonlySet<string>): st
     case 'asset':
       return item.path;
     case 'create':
-      return `${item.documentPath}.md`;
+      return docExtensionOf(item.documentPath) ? item.documentPath : newPagePath(item.documentPath);
     case 'link':
       return null;
   }

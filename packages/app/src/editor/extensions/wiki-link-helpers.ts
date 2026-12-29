@@ -1,3 +1,6 @@
+import { wikiLinkHoldsTarget } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { isValidPath } from '@inkeep/openknowledge-core/util/doc-name';
+import { classifyWikiLinkTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import { toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import {
   getWikiLinkResolutionCandidates,
@@ -14,20 +17,21 @@ export {
   toWikiLinkSlug,
 };
 
-export function buildUnresolvedWikiLinkAttrs(query: string): {
+function canNameNewPage(name: string): boolean {
+  const isPage = classifyWikiLinkTarget(name, null)?.kind === 'doc';
+  return isPage && wikiLinkHoldsTarget(name) && isValidPath(name);
+}
+
+export function buildUnresolvedWikiLinkAttrs(name: string): {
   target: string;
   alias: string | null;
   anchor: null;
 } | null {
-  const trimmed = query.trim();
+  const trimmed = name.trim();
   if (!trimmed) return null;
 
-  const slug = toWikiLinkSlug(trimmed);
-  if (!slug) return null;
+  const target = canNameNewPage(trimmed) ? trimmed : toWikiLinkSlug(trimmed);
+  if (!target) return null;
 
-  return {
-    target: slug,
-    alias: slug === trimmed ? null : trimmed,
-    anchor: null,
-  };
+  return { target, alias: target === trimmed ? null : trimmed, anchor: null };
 }

@@ -38,7 +38,7 @@ import { isSelectionInTableCell } from '../table-cell-context';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton';
 import { markdownLinkUnlessWikiLinkHolds, type Picked } from '../wiki-link-suggestion/picked-link';
 import { WikiLinkSuggestionMenu } from '../wiki-link-suggestion/WikiLinkSuggestionMenu';
-import { parseQuery } from '../wiki-link-suggestion/wiki-link-query';
+import { parseQuery, splitAlias } from '../wiki-link-suggestion/wiki-link-query';
 import { getEditorPath } from './doc-context';
 import { headingAnchorTargets } from './heading-anchors';
 import { suggestionAllow, wikiLinkSuggestionKey } from './suggestion-allow';
@@ -280,13 +280,13 @@ function readOwnHeadingLink(written: string): WikiLinkAttrs | null {
   return link && { target: link.target, alias: link.alias, anchor: link.anchor };
 }
 
-export function computeFallbackAttrs(query: string): WikiLinkAttrs | null {
-  const { mode, pageTarget, anchorQuery } = parseQuery(query);
-  if (mode === 'anchor' && pageTarget) {
-    return { target: pageTarget, alias: null, anchor: anchorQuery.trim() || null };
-  }
-  if (mode === 'anchor') return readOwnHeadingLink(`[[#${anchorQuery}]]`);
-  return buildUnresolvedWikiLinkAttrs(query);
+export function computeFallbackAttrs(query: string, embed = false): WikiLinkAttrs | null {
+  const { address, alias } = embed ? { address: query, alias: null } : splitAlias(query);
+  const { mode, pageTarget, anchorQuery } = parseQuery(address);
+  if (mode === 'anchor' && !pageTarget) return readOwnHeadingLink(`[[${query}]]`);
+  if (mode === 'anchor') return { target: pageTarget, alias, anchor: anchorQuery.trim() || null };
+  const page = buildUnresolvedWikiLinkAttrs(address);
+  return page && { ...page, alias: alias ?? page.alias };
 }
 
 export function wikiLinkMatcher(config: {
@@ -299,7 +299,15 @@ export function wikiLinkMatcher(config: {
   if (!match) return null;
 
   const range = rangeOfTyped($position, typed);
-  return range && { range, query: match[1], text: typed };
+  if (!range) return null;
+  const query = match[1];
+  if (!query.includes('|') || asksForEmbed($position.doc.resolve(range.from))) {
+    return { range, query, text: typed };
+  }
+  const { address, alias } = splitAlias(query);
+  if (alias?.includes('[')) return null;
+  if (address.startsWith('#') && alias && !readOwnHeadingLink(`[[#heading|${alias}]]`)) return null;
+  return { range, query: address, text: typed };
 }
 
 export interface FetchPagesOptions {
@@ -435,23 +443,31 @@ function ownHeadingAnchor({ text, slug }: Pick<HeadingEntry, 'text' | 'slug'>): 
   return isReadBack && toWikiLinkSlug(text) === slug ? text : slug;
 }
 
-function linkAttrs(item: WikiLinkSuggestionItem, pages: readonly PageItem[]): WikiLinkAttrs | null {
+function linkAttrs(
+  item: WikiLinkSuggestionItem,
+  alias: string | null,
+  pages: readonly PageItem[],
+): WikiLinkAttrs {
   switch (item.kind) {
     case 'page': {
       const paths = pages
         .filter((page) => page.kind !== 'folder' && page.kind !== 'asset')
         .map((page) => page.documentPath);
-      return { target: wikiLinkTargetForPage(item.documentPath, paths), alias: null, anchor: null };
+      return { target: wikiLinkTargetForPage(item.documentPath, paths), alias, anchor: null };
     }
     case 'asset':
-      return { target: item.target, alias: item.title, anchor: null };
+      return { target: item.target, alias: alias ?? item.title, anchor: null };
     case 'anchor': {
       const target = item.documentPath.trim();
-      return { target, alias: null, anchor: target ? item.slug : ownHeadingAnchor(item) };
+      return { target, alias, anchor: target ? item.slug : ownHeadingAnchor(item) };
     }
     case 'create':
     case 'link':
-      return buildUnresolvedWikiLinkAttrs(item.title);
+      return {
+        target: item.documentPath,
+        alias: alias ?? (item.title === item.documentPath ? null : item.title),
+        anchor: null,
+      };
   }
 }
 
@@ -535,14 +551,24 @@ function insertLink(
   const bang = { from: range.from - 1, to: range.from };
   const embed = asksForEmbed($from) ? embedMarkdown(attrs, picked, markdownLink) : null;
   if (embed !== null && insertEmbed(editor, { from: bang.from, to: range.to }, embed)) return true;
-  const chain = editor.chain().focus().deleteRange(range);
+  const link: JSONContent = markdownLink ?? { type: 'wikiLink', attrs };
+  const { doc, schema, selection, storedMarks } = editor.state;
+  const formats = schema.marks.link.removeFromSet(doc.nodeAt(range.from)?.marks ?? []);
+  const marks = [...formats.map((mark) => mark.toJSON()), ...(link.marks ?? [])];
+  const typing = schema.marks.link.removeFromSet(storedMarks ?? selection.$from.marks());
+  const chain = editor.chain().focus();
   if (followsBangInSameText($from))
     chain.command(({ tr, state }) => {
       tr.addMark(bang.from, bang.to, state.schema.marks.escapeMark.create());
       return true;
     });
-  if (markdownLink === null) chain.insertContent({ type: 'wikiLink', attrs }).run();
-  else chain.insertContent(markdownLink).run();
+  chain
+    .insertContentAt(range, { ...link, marks })
+    .command(({ tr }) => {
+      tr.setStoredMarks(typing);
+      return true;
+    })
+    .run();
   return true;
 }
 
@@ -583,10 +609,18 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
     menu: WikiLinkSuggestionMenu,
     itemKey: wikiLinkItemKey,
     open,
-    command: ({ range, props: item }) =>
-      insertLink(editor, range, linkAttrs(item, knownPages), pickedFrom(item)),
-    commitQuery: ({ range, query }) => {
-      const attrs = computeFallbackAttrs(query);
+    command: ({ range, props: item }) => {
+      const typed = editor.state.doc.textBetween(range.from, range.to).slice('[['.length);
+      const alias = asksForEmbed(editor.state.doc.resolve(range.from))
+        ? null
+        : splitAlias(typed).alias;
+      const attrs = linkAttrs(item, alias, knownPages);
+      return insertLink(editor, range, attrs, pickedFrom(item));
+    },
+    commitQuery: ({ range, text }) => {
+      const query = text.slice('[['.length);
+      const embed = asksForEmbed(editor.state.doc.resolve(range.from));
+      const attrs = computeFallbackAttrs(query, embed);
       if (attrs === null && query.startsWith('#')) return false;
       return insertLink(editor, range, attrs, null);
     },

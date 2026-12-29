@@ -1,7 +1,33 @@
+import { getPageListCache } from '../page-list-cache';
+
 interface ParsedQuery {
   mode: 'page' | 'anchor';
   pageTarget: string;
   anchorQuery: string;
+}
+
+const keyOf = (words: string) => `/${words.normalize().toLowerCase()}`;
+
+function beginsNameWithBar(words: string): boolean {
+  const listing = getPageListCache();
+  return Array.from(listing?.pages ?? []).some((page) =>
+    [...page.split('/'), listing?.pageTitles?.get(page) ?? ''].some((name) => {
+      const bar = name.indexOf('|');
+      return bar !== -1 && keyOf(words).endsWith(keyOf(name.slice(0, bar)));
+    }),
+  );
+}
+
+export function splitAlias(typed: string): { address: string; alias: string | null } {
+  const bar = typed.indexOf('|');
+  const words = typed.slice(0, bar).trimStart();
+  const isName = !words.startsWith('#') && beginsNameWithBar(words);
+  if (bar === -1 || isName) return { address: typed, alias: null };
+  const label = typed
+    .slice(bar + 1)
+    .trim()
+    .replaceAll('\\|', '|');
+  return { address: typed.slice(0, bar), alias: label || null };
 }
 
 export function parseQuery(query: string): ParsedQuery {

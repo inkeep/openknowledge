@@ -167,7 +167,7 @@ describe('the [[ fallback row in a local single-file window', () => {
     { host: 'desktop-single-file', by: 'Enter' },
     { host: 'browser-single-file', by: 'a click' },
   ] as const)(
-    '$host: offers to insert a link, names no file, is the one announced, and $by inserts the link with the typed text as its label',
+    '$host: offers to insert a link, names no file, is the one announced, and $by inserts the link to the name as typed',
     async ({ host, by }) => {
       listOnlyTheNote();
       const note = await openNote(host);
@@ -185,7 +185,7 @@ describe('the [[ fallback row in a local single-file window', () => {
       else await userEvent.click(row);
 
       expect(wikiLinksIn(note.getJSON())).toEqual([
-        expect.objectContaining({ target: 'packing-list', alias: 'Packing List', anchor: null }),
+        expect.objectContaining({ target: 'Packing List', alias: null, anchor: null }),
       ]);
     },
   );
@@ -222,6 +222,21 @@ describe('the [[ fallback row outside a local single-file window', () => {
     },
   );
 
+  test.each([
+    ['Brand New.md', 'Brand New.md'],
+    ['Brand New.mdx', 'Brand New.mdx'],
+    ['tools/Makefile', 'tools/Makefile.md'],
+  ])('previews the filename that Create page uses for %s', async (name, filename) => {
+    listOnlyTheNote();
+    await openNote('brain');
+
+    await typeWikiQuery(name);
+
+    expect(await screen.findByRole('option')).toHaveAccessibleName(
+      `Insert unresolved link "${name}" ${filename}`,
+    );
+  });
+
   test('brain: a failed page load says so in English', async () => {
     listBrainEntries.mockRejectedValue(listingUnreachable());
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -239,6 +254,13 @@ describe('the [[ fallback row outside a local single-file window', () => {
 test.each([
   { picks: 'a page', query: 'notes', text: 'C# notes', href: '../C%23%20notes.md' },
   { picks: 'an uploaded file', query: 'scan', text: 'scan#1.pdf', href: '../scan%231.pdf' },
+  { picks: 'a page typed in full', query: 'a|b', text: 'a|b', href: '../a%7Cb.md' },
+  {
+    picks: 'a page with a label',
+    query: 'notes|the plan',
+    text: 'the plan',
+    href: '../C%23%20notes.md',
+  },
   { picks: 'a heading', query: 'a|b#', text: 'a|b#gear', href: '../a%7Cb.md#gear' },
 ])(
   '$picks whose name a wiki link cannot hold becomes a Markdown link that later typing stays out of',
@@ -344,6 +366,23 @@ describe('a name picked behind ![[ is what the page shows once it is opened agai
     );
   });
 
+  test('Enter before the file list arrives keeps the full embed query', async () => {
+    const listing = Promise.withResolvers<BrainListing>();
+    listBrainEntries.mockReturnValue(listing.promise);
+    const note = await openNote('brain', WITH_COMPONENTS);
+    await userEvent.keyboard('![[[[Shelf|200{Enter}');
+    listing.resolve(listingOf([]));
+
+    expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trim()).toBe(
+      '![[shelf-200\\|Shelf\\|200]]',
+    );
+  });
+
+  test('a number after a bar keeps the picture’s filename on the embed', async () => {
+    const picked = await pickOn('', '![[[[Shelf|200');
+    expect(picked.saved).toBe(SHELF);
+  });
+
   test.each([
     { place: 'a cell', prepare: () => {} },
     { place: 'a list in a cell', prepare: (note: Editor) => note.commands.toggleBulletList() },
@@ -420,6 +459,12 @@ describe('[[# lists the headings of the page one is on', () => {
   test.each([
     { typed: '#loan', offered: ['H2Loan kit', 'H2Loan kit'], picked: '[[#Loan kit]]' },
     { typed: '#loan', offered: ['H2Loan kit', 'H2Loan kit'], down: 1, picked: '[[#loan-kit-1]]' },
+    {
+      typed: '#loan|the list',
+      offered: ['H2Loan kit', 'H2Loan kit'],
+      down: 1,
+      picked: '[[#loan-kit-1|the list]]',
+    },
     { typed: '#rope', offered: ['H2Rope | knots'], picked: '[[#rope-knots]]' },
     { typed: '#plan', offered: ['H2Plan [draft'], picked: '[[#plan-draft]]' },
     { typed: '#cost', offered: ['H2Costs'], picked: '[[#Costs]]' },
@@ -433,6 +478,33 @@ describe('[[# lists the headings of the page one is on', () => {
 
     const saved = getEditorContentMarkdownManager().serialize(note.getJSON());
     expect(saved).toContain(`Bring ${picked} along.`);
+  });
+
+  test('an unreadable label leaves the heading query editable', async () => {
+    listOnlyTheNote();
+    const note = await openPageWithHeadings();
+    await typeWikiQuery('#loan|under < 5');
+    await userEvent.keyboard('{Enter}Next');
+
+    expect(note.state.doc.textBetween(0, note.state.doc.content.size, '\n')).toContain(
+      'Bring [[#loan|under < 5\nNext',
+    );
+  });
+
+  test.each([
+    ['#loan', 'loan-kit-1'],
+    ['#', 'Loan kit'],
+  ])('a label keeps the heading chosen with the arrow keys after %s', async (query, anchor) => {
+    listOnlyTheNote();
+    const note = await openPageWithHeadings();
+    await typeWikiQuery(query);
+    await expect.poll(() => options()[1]).toBe('H2Loan kit');
+
+    await userEvent.keyboard('{ArrowDown}|the list{Enter}');
+
+    expect(getEditorContentMarkdownManager().serialize(note.getJSON())).toContain(
+      `Bring [[#${anchor}|the list]]`,
+    );
   });
 
   test('Enter behind a query that names no heading begins a new line', async () => {
@@ -453,6 +525,63 @@ describe('[[# lists the headings of the page one is on', () => {
     await typeWikiQuery('#');
     await expect.element(screen.getByRole('status')).toHaveTextContent('No headings yet.');
   });
+});
+
+test.each([
+  { picks: 'a page', query: 'plan|what we do', target: 'Plan', anchor: null },
+  { picks: 'a heading', query: 'Plan#ge|what we do', target: 'Plan', anchor: 'gear' },
+  { picks: 'a file', query: 'scan|what we do', target: '/scan.pdf', anchor: null },
+])('$picks picked behind a bar shows the words typed there', async ({ query, target, anchor }) => {
+  listBrainEntries.mockResolvedValue(
+    listingOf([
+      { kind: 'document', documentPath: 'Plan.md', docExt: '.md', title: 'Plan' },
+      { kind: 'document', documentPath: 'What we do.md', docExt: '.md', title: 'What we do' },
+      { kind: 'asset', path: 'scan.pdf' },
+    ]),
+  );
+  publishListedDocuments(['Plan.md', 'What we do.md']);
+  onTestFinished(() => __resetPageListCacheForTests());
+  listWikiLinkTargetHeadings.mockResolvedValue([
+    { level: 2, text: 'What we do', slug: 'what-we-do' },
+    { level: 2, text: 'Gear', slug: 'gear' },
+  ]);
+  const note = await openNote('brain');
+
+  await typeWikiQuery(query);
+  await screen.findByRole('option');
+  await userEvent.keyboard('{Enter}');
+
+  expect(note.getJSON().content?.[0]?.content).toEqual([
+    { type: 'wikiLink', attrs: expect.objectContaining({ target, alias: 'what we do', anchor }) },
+  ]);
+  const chip = within(note.view.dom).getByRole('button');
+  expect.soft(chip).toHaveAccessibleName(/what we do/);
+
+  act(() => note.view.dispatch(note.state.tr.setNodeAttribute(1, 'alias', 'next steps')));
+
+  expect(chip).toHaveTextContent('next steps');
+  expect(chip).toHaveAccessibleName(/next steps/);
+});
+
+test('a page picked while bold is on is bold, and so is what is typed behind it', async () => {
+  listBrainEntries.mockResolvedValue(
+    listingOf([{ kind: 'document', documentPath: 'Plan.md', docExt: '.md', title: 'Plan' }]),
+  );
+  publishListedDocuments(['Plan.md']);
+  onTestFinished(() => __resetPageListCacheForTests());
+  const note = await openNote('brain');
+
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}see ');
+  await typeWikiQuery('Plan');
+  await screen.findByRole('option');
+  await userEvent.keyboard('{Enter} now');
+
+  const bold = [{ type: 'bold' }];
+  expect(note.getJSON().content?.[0]?.content).toMatchObject([
+    { type: 'text', text: 'see ', marks: bold },
+    { type: 'wikiLink', attrs: { target: 'Plan' }, marks: bold },
+    { type: 'text', text: ' now', marks: bold },
+  ]);
 });
 
 describe('headings that take a while', () => {

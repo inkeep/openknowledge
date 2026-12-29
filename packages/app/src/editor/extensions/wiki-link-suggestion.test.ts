@@ -1,9 +1,13 @@
-import type { HeadingEntry } from '@inkeep/openknowledge-core';
+import { type HeadingEntry, toWikiLinkSlug } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { Schema } from '@tiptap/pm/model';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { documentIndexOf } from '@/editor/document-index';
-import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import {
+  __resetPageListCacheForTests,
+  buildPagesBySlugIndex,
+  setPageListCache,
+} from '@/editor/page-list-cache';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf, listingUnreachable, symlinkRow } from '@/lib/brain-listing.test-helper';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
@@ -11,7 +15,7 @@ import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
-import { parseQuery } from '../wiki-link-suggestion/wiki-link-query';
+import { parseQuery, splitAlias } from '../wiki-link-suggestion/wiki-link-query';
 import {
   autocompleteBoost,
   buildAnchorItems,
@@ -140,7 +144,7 @@ describe('buildSuggestionItems', () => {
     expect(buildSuggestionItems(pages, 'A Brand New Page')).toEqual([
       {
         kind: 'create',
-        documentPath: 'a-brand-new-page',
+        documentPath: 'A Brand New Page',
         title: 'A Brand New Page',
         actionLabel: 'Insert unresolved link "A Brand New Page"',
       },
@@ -151,7 +155,7 @@ describe('buildSuggestionItems', () => {
     expect(buildSuggestionItems(pages, ' Packing List ', undefined, 'link')).toEqual([
       {
         kind: 'link',
-        documentPath: 'packing-list',
+        documentPath: 'Packing List',
         title: 'Packing List',
         actionLabel: 'Insert link to “Packing List”',
       },
@@ -238,12 +242,30 @@ describe('computeFallbackAttrs', () => {
     expect(computeFallbackAttrs('   ')).toBeNull();
   });
 
-  test('page mode: derives unresolved link attrs from query', () => {
+  test('page mode: the link names the page as typed', () => {
     expect(computeFallbackAttrs('My New Page')).toEqual({
-      target: 'my-new-page',
-      alias: 'My New Page',
+      target: 'My New Page',
+      alias: null,
       anchor: null,
     });
+  });
+
+  test.each([
+    ['guides/setup|Setup guide', 'guides/setup', 'Setup guide'],
+    ['Plan|issue #42', 'Plan', 'issue #42'],
+    ['Brand New|', 'Brand New', null],
+    ['Plan|A\\|B', 'Plan', 'A|B'],
+  ])('page mode: words behind a bar show in place of the name: %s', (query, target, alias) => {
+    expect(computeFallbackAttrs(query)).toEqual({ target, alias, anchor: null });
+  });
+
+  test.each([
+    ['Release 1.3', 'release-1-3', 'would be read as a file'],
+    ["What's next?", 'what-s-next', 'no file can have'],
+    ['Retro: December', 'retro-december', 'no file can have'],
+  ])('page mode: %s, a name that %s, keeps its short form', (name, target) => {
+    expect(computeFallbackAttrs(name)).toEqual({ target, alias: name, anchor: null });
+    expect(computeFallbackAttrs(`${name}|the page`)).toMatchObject({ target, alias: 'the page' });
   });
 
   test('page mode: slug equals original when already slugified', () => {
@@ -258,6 +280,30 @@ describe('computeFallbackAttrs', () => {
     expect(computeFallbackAttrs('release-notes#changes')).toEqual({
       target: 'release-notes',
       alias: null,
+      anchor: 'changes',
+    });
+  });
+
+  test.each(['../parent', '/scan.pdf', 'scan.pdf', 'Release 1.3', 'Retro: December'])(
+    'anchor mode: %s stays the address as typed, since no list says yet what it names',
+    (target) => {
+      expect(computeFallbackAttrs(`${target}#gear`)).toEqual({
+        target,
+        alias: null,
+        anchor: 'gear',
+      });
+      expect(computeFallbackAttrs(`${target}#gear|the list`)).toEqual({
+        target,
+        alias: 'the list',
+        anchor: 'gear',
+      });
+    },
+  );
+
+  test('anchor mode: words behind a bar show in place of the name', () => {
+    expect(computeFallbackAttrs('release-notes#changes|What changed')).toEqual({
+      target: 'release-notes',
+      alias: 'What changed',
       anchor: 'changes',
     });
   });
@@ -311,6 +357,53 @@ describe('wikiLinkMatcher', () => {
     };
   }
 
+  test.each(['#42', 'issue #1'])('a label containing %s stays in page search', (label) => {
+    const paths = new Set(['Plan.md', 'Plan issue.md']);
+    setPageListCache({
+      pages: paths,
+      pagesBySlug: buildPagesBySlugIndex(paths, toWikiLinkSlug),
+      folderPaths: new Set(),
+    });
+    onTestFinished(() => __resetPageListCacheForTests());
+
+    const schema = new Schema({ nodes: { doc: { content: 'text*' }, text: {} } });
+    const text = `[[Plan|${label}`;
+    const doc = schema.node('doc', null, schema.text(text));
+    expect(wikiLinkMatcher({ $position: doc.resolve(doc.content.size) })).toMatchObject({
+      query: 'Plan',
+      text,
+    });
+  });
+
+  test.each([
+    ['Costs|Budget', 'Costs|Budget', null],
+    [' costs|budg', ' costs|budg', null],
+    ['Costs|Budget.md#q1|first', 'Costs|Budget.md#q1|first', null],
+    ['../Costs|Budget.md#q1', '../Costs|Budget.md#q1', null],
+    ['work/R|D/pl', 'work/R|D/pl', null],
+    ['Docs | Gui', 'Docs | Gui', null],
+    ['Docs|Guides', 'Docs', 'Guides'],
+    ['All costs|Budget', 'All costs', 'Budget'],
+    ['Plan|Costs|Budget', 'Plan', 'Costs|Budget'],
+    ['#Work/Costs|Budget', '#Work/Costs', 'Budget'],
+  ])('beside names and titles with a bar, %s searches for %s with the label %s', (...row) => {
+    const [typed, address, alias] = row;
+    const pages = new Set(['Costs.md', 'old/Costs|Budget.md', 'work/R|D/plan.md', 'start.md']);
+    setPageListCache({
+      pages,
+      pagesBySlug: buildPagesBySlugIndex(pages, toWikiLinkSlug),
+      folderPaths: new Set(),
+      pageTitles: new Map([['start.md', 'Docs | Guides']]),
+    });
+    onTestFinished(() => __resetPageListCacheForTests());
+
+    const schema = new Schema({ nodes: { doc: { content: 'text*' }, text: {} } });
+    const doc = schema.node('doc', null, schema.text(`[[${typed}`));
+    const match = wikiLinkMatcher({ $position: doc.resolve(doc.content.size) });
+    expect(match).toMatchObject({ query: address });
+    expect(splitAlias(typed)).toEqual({ address, alias });
+  });
+
   test('matches [[ at start of block', () => {
     const result = wikiLinkMatcher(stubPosition('[[', 1) as never);
     expect(result).toEqual({
@@ -338,6 +431,7 @@ describe('wikiLinkMatcher', () => {
       return wikiLinkMatcher({ $position: doc.resolve(doc.content.size) });
     };
     expect(matchAtEnd('more notes')).toBeNull();
+    expect(matchAtEnd('[[Plan|FYI [Draft')).toBeNull();
     expect(matchAtEnd('[[al')?.query).toBe('al');
     expect(matchAtEnd('more notes', 'jsxInline')).toBeNull();
     expect(matchAtEnd('[[al', 'jsxInline')?.range).toEqual({ from: 8, to: 12 });
