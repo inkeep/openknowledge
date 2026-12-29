@@ -1,8 +1,36 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 92c83e9..b69d7ea 100644
+index 92c83e9..3acf69f 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -3596,7 +3596,7 @@ var MouseDown = function () {
+@@ -3134,2 +3134,3 @@
+   this.lastFocus = 0;
++  this.pendingNavigation = null;
+   this.lastTouch = 0;
+@@ -3231,6 +3232,21 @@
+   }
+-  if (event.keyCode != 229) view.domObserver.forceFlush(true);
+-  if (dispatchKey(view, event) || captureKeyDown(view, event)) event.preventDefault();else setSelectionOrigin(view, "key");
++  if (event.keyCode != 229) {
++    view.domObserver.forceFlush(true);
++    view.input.pendingNavigation = null;
++  }
++  if (dispatchKey(view, event) || captureKeyDown(view, event)) event.preventDefault();else {
++    if (event.keyCode >= 33 && event.keyCode <= 40 && event.isTrusted && !view.composing && !event.isComposing)
++      view.input.pendingNavigation = {event, selection: view.state.selection};
++    setSelectionOrigin(view, "key");
++  }
+ };
++function navigationPending(view) {
++  var nav = view.input.pendingNavigation;
++  return !!nav && !nav.event.defaultPrevented && nav.selection.eq(view.state.selection);
++}
+ editHandlers.keyup = function (view, event) {
++  if (view.input.pendingNavigation) {
++    view.domObserver.forceFlush(true);
++    view.input.pendingNavigation = null;
++  }
+   if (event.keyCode == 16) view.input.shiftKey = false;
+@@ -3596,7 +3612,7 @@ var MouseDown = function () {
          this.didMove = true;
          this.mightDrag = false;
        }
@@ -11,7 +39,20 @@ index 92c83e9..b69d7ea 100644
          var pos = this.view.posAtCoords(eventCoords(event));
          if (pos) this.select(pos);
        }
-@@ -4197,6 +4197,7 @@ var DecorationSet = function () {
+@@ -3699,2 +3715,3 @@
+     view.domObserver.flush();
++    view.input.pendingNavigation = null;
+     var state = view.state,
+@@ -3975,2 +3992,3 @@
+   view.input.lastFocus = Date.now();
++  view.input.pendingNavigation = null;
+   if (!view.focused) {
+@@ -3985,3 +4003,3 @@
+         var curSel = view.domSel.readRange();
+-        if (curSel && startSel.eq(curSel)) view.domSel.sync();
++        if (curSel && startSel.eq(curSel) && !navigationPending(view)) view.domSel.sync();
+       }, 20);
+@@ -4197,6 +4215,7 @@ var DecorationSet = function () {
    function DecorationSet(local, children) {
      _classCallCheck(this, DecorationSet);
      this.local = local.length ? local : none;
@@ -19,7 +60,7 @@ index 92c83e9..b69d7ea 100644
      this.children = children.length ? children : none;
    }
    return _createClass(DecorationSet, [{
-@@ -4331,6 +4332,7 @@ var DecorationSet = function () {
+@@ -4331,6 +4350,7 @@ var DecorationSet = function () {
            break;
          }
        }
@@ -27,7 +68,7 @@ index 92c83e9..b69d7ea 100644
        var start = offset + 1,
          end = start + node.content.size;
        for (var i = 0; i < this.local.length; i++) {
-@@ -4380,7 +4382,14 @@ var DecorationSet = function () {
+@@ -4380,7 +4400,14 @@ var DecorationSet = function () {
    }], [{
      key: "create",
      value: function create(doc, decorations) {
@@ -43,7 +84,15 @@ index 92c83e9..b69d7ea 100644
      }
    }]);
  }();
-@@ -5171,7 +5180,7 @@ var DOMObserver = function () {
+@@ -5149,4 +5176,6 @@
+       }
++      var navigating = navigationPending(view);
++      if (selChange) view.input.pendingNavigation = null;
+       var newSel = null;
+-      if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 && view.input.lastTouch < Date.now() - 300 && selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) && newSel.eq(prosemirrorState.Selection.near(view.state.doc.resolve(0), 1))) {
++      if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 && !navigating && view.input.lastTouch < Date.now() - 300 && selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) && newSel.eq(prosemirrorState.Selection.near(view.state.doc.resolve(0), 1))) {
+         view.input.lastFocus = 0;
+@@ -5171,7 +5200,7 @@ var DOMObserver = function () {
        for (var scan = mut.target; scan; scan = scan.parentNode) {
          if (desc = this.view.docView.getDesc(scan)) break;
        }
@@ -52,7 +101,7 @@ index 92c83e9..b69d7ea 100644
        if (!desc || desc.ignoreMutation(mut)) return null;
        if (mut.type == "childList") {
          for (var i = 0; i < mut.addedNodes.length; i++) {
-@@ -5376,9 +5385,11 @@ var EditorView = function () {
+@@ -5376,9 +5405,11 @@ var EditorView = function () {
          outerDeco = computeDocDeco(this);
        var scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset" : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
        var updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
@@ -65,7 +114,7 @@ index 92c83e9..b69d7ea 100644
          var forceSelUpdate = updateDoc && chrome && !_this14.composing && !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
          if (updateDoc) {
            var chromeKludge = chrome ? _this14.trackWrites = _this14.domSel.range.focusNode : null;
-@@ -5390,7 +5401,8 @@ var EditorView = function () {
+@@ -5390,7 +5421,8 @@ var EditorView = function () {
            }
            if (chromeKludge && (!_this14.trackWrites || !_this14.dom.contains(_this14.trackWrites))) forceSelUpdate = true;
          }
@@ -76,10 +125,40 @@ index 92c83e9..b69d7ea 100644
        this.updatePluginViews(prev);
        if (((_a = this.dragging) === null || _a === void 0 ? void 0 : _a.node) && !prev.doc.eq(state.doc)) this.updateDraggedNode(this.dragging, prev);
 diff --git a/dist/index.js b/dist/index.js
-index c6d4a18..8b5d83c 100644
+index c6d4a18..8b553e1 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -3729,7 +3729,8 @@ class MouseDown {
+@@ -3248,2 +3248,3 @@
+         this.lastFocus = 0;
++        this.pendingNavigation = null;
+         this.lastTouch = 0;
+@@ -3372,10 +3373,23 @@
+     }
+-    if (event.keyCode != 229)
++    if (event.keyCode != 229) {
+         view.domObserver.forceFlush(true);
++        view.input.pendingNavigation = null;
++    }
+     if (dispatchKey(view, event) || captureKeyDown(view, event))
+         event.preventDefault();
+-    else
++    else {
++        if (event.keyCode >= 33 && event.keyCode <= 40 && event.isTrusted && !view.composing && !event.isComposing)
++            view.input.pendingNavigation = {event, selection: view.state.selection};
+         setSelectionOrigin(view, "key");
++    }
+ };
++function navigationPending(view) {
++    let nav = view.input.pendingNavigation;
++    return !!nav && !nav.event.defaultPrevented && nav.selection.eq(view.state.selection);
++}
+ editHandlers.keyup = (view, event) => {
++    if (view.input.pendingNavigation) {
++        view.domObserver.forceFlush(true);
++        view.input.pendingNavigation = null;
++    }
+     if (event.keyCode == 16)
+@@ -3729,7 +3743,8 @@ class MouseDown {
              this.didMove = true;
              this.mightDrag = false;
          }
@@ -89,7 +168,20 @@ index c6d4a18..8b5d83c 100644
              let pos = this.view.posAtCoords(eventCoords(event));
              if (pos)
                  this.select(pos);
-@@ -4415,6 +4416,7 @@ class DecorationSet {
+@@ -3837,2 +3852,3 @@
+         view.domObserver.flush();
++        view.input.pendingNavigation = null;
+         let { state } = view, $pos = state.selection.$to;
+@@ -4174,2 +4190,3 @@
+     view.input.lastFocus = Date.now();
++    view.input.pendingNavigation = null;
+     if (!view.focused) {
+@@ -4182,3 +4199,3 @@
+                 let curSel = view.domSel.readRange();
+-                if (curSel && startSel.eq(curSel))
++                if (curSel && startSel.eq(curSel) && !navigationPending(view))
+                     view.domSel.sync();
+@@ -4415,6 +4432,7 @@ class DecorationSet {
      */
      constructor(local, children) {
          this.local = local.length ? local : none;
@@ -97,7 +189,7 @@ index c6d4a18..8b5d83c 100644
          this.children = children.length ? children : none;
      }
      /**
-@@ -4423,7 +4425,14 @@ class DecorationSet {
+@@ -4423,7 +4441,14 @@ class DecorationSet {
      you must make a copy if you want need to preserve that.
      */
      static create(doc, decorations) {
@@ -113,7 +205,7 @@ index c6d4a18..8b5d83c 100644
      }
      /**
      Find all decorations in this set which touch the given range
-@@ -4593,6 +4602,7 @@ class DecorationSet {
+@@ -4593,6 +4618,7 @@ class DecorationSet {
                  break;
              }
          }
@@ -121,7 +213,17 @@ index c6d4a18..8b5d83c 100644
          let start = offset + 1, end = start + node.content.size;
          for (let i = 0; i < this.local.length; i++) {
              let dec = this.local[i];
-@@ -5495,6 +5505,7 @@ class DOMObserver {
+@@ -5459,2 +5485,4 @@
+         }
++        let navigating = navigationPending(view);
++        if (selChange) view.input.pendingNavigation = null;
+         let newSel = null;
+@@ -5464,3 +5492,4 @@
+         if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 &&
++            !navigating &&
+             view.input.lastTouch < Date.now() - 300 &&
+             selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) &&
+@@ -5495,6 +5524,7 @@ class DOMObserver {
          }
          if (mut.type == "attributes" &&
              (desc == this.view.docView || mut.attributeName == "contenteditable" ||
@@ -129,7 +231,7 @@ index c6d4a18..8b5d83c 100644
                  // Firefox sometimes fires spurious events for null/empty styles
                  (mut.attributeName == "style" && !mut.oldValue && !mut.target.getAttribute("style"))))
              return null;
-@@ -5762,7 +5773,7 @@ class EditorView {
+@@ -5762,7 +5792,7 @@ class EditorView {
          let scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset"
              : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
          let updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
@@ -138,7 +240,7 @@ index c6d4a18..8b5d83c 100644
              updateSel = true;
          let oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this);
          if (updateSel)
-@@ -5771,6 +5782,8 @@ class EditorView {
+@@ -5771,6 +5801,8 @@ class EditorView {
                  // an active selection puts it into a broken state where the
                  // thing the user sees differs from the selection reported by
                  // the Selection object (#710, #973, #1011, #1013, #1035).
@@ -147,7 +249,7 @@ index c6d4a18..8b5d83c 100644
                  let forceSelUpdate = updateDoc && chrome && !this.composing &&
                      !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
                  if (updateDoc) {
-@@ -5789,7 +5802,8 @@ class EditorView {
+@@ -5789,7 +5821,8 @@ class EditorView {
                      if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites)))
                          forceSelUpdate = true;
                  }
@@ -203,7 +305,19 @@ index 9c9dec7..e8dc37f 100644
 diff --git a/src/domobserver.ts b/src/domobserver.ts
 --- a/src/domobserver.ts
 +++ b/src/domobserver.ts
-@@ -187,6 +187,7 @@ export class DOMObserver {
+@@ -7,2 +7,3 @@
+ import {readDOMChange} from "./domchange"
++import {navigationPending} from "./input"
+ import {Damage, TextViewDesc, ViewDesc} from "./viewdesc"
+@@ -158,1 +159,3 @@
++    let navigating = navigationPending(view)
++    if (selChange) view.input.pendingNavigation = null
+     let newSel: Selection | null = null
+@@ -162,2 +165,3 @@
+     if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 &&
++        !navigating &&
+         view.input.lastTouch < Date.now() - 300 &&
+@@ -187,6 +191,7 @@ export class DOMObserver {
      }
      if (mut.type == "attributes" &&
          (desc == this.view.docView || mut.attributeName == "contenteditable" ||
@@ -242,10 +356,40 @@ index 2ee3a86..0c3daeb 100644
 +        this.domSel.sync(forceSelUpdate)
      })
 diff --git a/src/input.ts b/src/input.ts
-index a1d7480..e5353af 100644
+index a1d7480..f0630b2 100644
 --- a/src/input.ts
 +++ b/src/input.ts
-@@ -520,7 +520,8 @@ class MouseDown {
+@@ -31,2 +31,3 @@
+   lastFocus = 0
++  pendingNavigation: {event: KeyboardEvent, selection: Selection} | null = null
+   lastTouch = 0
+@@ -158,4 +159,11 @@
+-  if (event.keyCode != 229) view.domObserver.forceFlush(true)
++  if (event.keyCode != 229) {
++    view.domObserver.forceFlush(true)
++    view.input.pendingNavigation = null
++  }
+   if (dispatchKey(view, event) || captureKeyDown(view, event)) event.preventDefault()
+-  else setSelectionOrigin(view, "key")
++  else {
++    if (event.keyCode >= 33 && event.keyCode <= 40 && event.isTrusted && !view.composing && !event.isComposing)
++      view.input.pendingNavigation = {event, selection: view.state.selection}
++    setSelectionOrigin(view, "key")
++  }
+ }
+@@ -163,2 +171,11 @@
++export function navigationPending(view: EditorView) {
++  let nav = view.input.pendingNavigation
++  return !!nav && !nav.event.defaultPrevented && nav.selection.eq(view.state.selection)
++}
++
+ editHandlers.keyup = (view, event) => {
++  if (view.input.pendingNavigation) {
++    view.domObserver.forceFlush(true)
++    view.input.pendingNavigation = null
++  }
+   if ((event as KeyboardEvent).keyCode == 16) view.input.shiftKey = false
+@@ -520,7 +537,8 @@ class MouseDown {
        this.didMove = true
        this.mightDrag = false
      }
@@ -255,3 +399,16 @@ index a1d7480..e5353af 100644
        let pos = this.view.posAtCoords(eventCoords(event))
        if (pos) this.select(pos)
      }
+@@ -632,2 +650,3 @@
+     view.domObserver.flush()
++    view.input.pendingNavigation = null
+     let {state} = view, $pos = state.selection.$to
+@@ -953,2 +972,3 @@
+   view.input.lastFocus = Date.now()
++  view.input.pendingNavigation = null
+   if (!view.focused) {
+@@ -961,3 +981,3 @@
+         let curSel = view.domSel.readRange()
+-        if (curSel && startSel.eq(curSel)) view.domSel.sync()
++        if (curSel && startSel.eq(curSel) && !navigationPending(view)) view.domSel.sync()
+       }, 20)

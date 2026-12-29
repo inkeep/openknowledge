@@ -4,7 +4,7 @@ import { Editor, getSchema, isMacOS } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { afterEach, assert, beforeEach, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { initializeBrainScope } from '@/lib/brain-scope';
@@ -133,6 +133,23 @@ function pressLineEnd(editor: Editor): void {
   );
 }
 
+function holdTimeoutsStartedByFocus(editor: Editor): Array<() => void> {
+  const held: Array<() => void> = [];
+  const { dom } = editor.view;
+  dom.addEventListener(
+    'focus',
+    () => {
+      const timeout = vi.spyOn(window, 'setTimeout').mockImplementation((callback) => {
+        held.push(callback);
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      });
+      dom.addEventListener('focus', () => timeout.mockRestore(), { once: true });
+    },
+    { capture: true, once: true },
+  );
+  return held;
+}
+
 function textblocks(doc: PmNode): string[] {
   const texts: string[] = [];
   doc.descendants((node) => {
@@ -156,6 +173,106 @@ test('a click in an unfocused editor moves the caret to the clicked cell before 
   press(editor, 'Tab');
   expect(editor.state.selection.$from.parent.textContent).toBe('2');
   expect(textblocks(editor.state.doc)).toEqual(['a', 'b', '1', '2']);
+});
+
+test.for([
+  { does: 'Left', keys: '{ArrowLeft}' },
+  {
+    does: 'going to the start of the line',
+    keys: isMacOS() ? '{Meta>}{ArrowLeft}{/Meta}' : '{Home}',
+  },
+])(
+  '$does just after a double-click lets you type before the first word',
+  async ({ keys }, { onTestFinished }) => {
+    const editor = mountedEditor('**Elephants** travel together.');
+    expect(editor.view.hasFocus()).toBe(false);
+    vi.setSystemTime(new Date());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await page.getByText('Elephants', { exact: true }).dblClick();
+    expect(selectedText(editor)).toBe('Elephants');
+
+    await userEvent.keyboard(`${keys}x`);
+
+    expect(editor.state.doc.textContent).toBe('xElephants travel together.');
+  },
+);
+
+test.for([
+  { page: 'quick', sinceFocus: 0 },
+  { page: 'busy', sinceFocus: 300 },
+])(
+  'Left keeps the first word on a $page page when the check after focus runs before the editor sees the move',
+  async ({ sinceFocus }, { onTestFinished }) => {
+    const editor = mountedEditor('**Elephants** travel together.');
+    const focusedAt = Date.now();
+    vi.setSystemTime(focusedAt);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const heldChecks = holdTimeoutsStartedByFocus(editor);
+    await page.getByText('Elephants', { exact: true }).dblClick();
+    expect(selectedText(editor)).toBe('Elephants');
+    expect(heldChecks).not.toHaveLength(0);
+    vi.setSystemTime(focusedAt + sinceFocus);
+
+    const selectedWhenChecked: string[] = [];
+    const checkBeforeTheEditorSeesTheMove = () => {
+      if (!document.getSelection()?.isCollapsed) return;
+      for (const check of heldChecks.splice(0)) {
+        selectedWhenChecked.push(selectedText(editor));
+        check();
+      }
+    };
+    window.addEventListener('selectionchange', checkBeforeTheEditorSeesTheMove, true);
+    onTestFinished(() => {
+      window.removeEventListener('selectionchange', checkBeforeTheEditorSeesTheMove, true);
+    });
+    await userEvent.keyboard('{ArrowLeft>}');
+    await expect.poll(() => heldChecks).toHaveLength(0);
+    await userEvent.keyboard('{/ArrowLeft}x');
+
+    expect(new Set(selectedWhenChecked)).toEqual(new Set(['Elephants']));
+    expect(editor.state.doc.textContent).toBe('xElephants travel together.');
+  },
+);
+
+test('a held Right at the end does not let a focus reset undo the next click', async ({
+  onTestFinished,
+}) => {
+  const editor = mountedEditor('First\n\nLast');
+  vi.setSystemTime(new Date());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  await page.getByText('Last').click();
+  expect(editor.state.selection.head).toBe(endOfTextblock(editor.state.doc, 'Last'));
+  await userEvent.keyboard('{ArrowRight>}');
+  await page.getByText('First').click();
+  expect(editor.state.selection.head).toBe(endOfTextblock(editor.state.doc, 'First'));
+
+  const { node, offset } = editor.view.domAtPos(1);
+  const selection = document.getSelection();
+  assert(selection);
+  selection.collapse(node, offset);
+  await userEvent.keyboard('{/ArrowRight}x');
+
+  expect(textblocks(editor.state.doc)).toEqual(['Firstx', 'Last']);
+});
+
+test('the check after focus returns the caret to its place on a page that starts with a checklist', async () => {
+  const editor = mountedEditor('- [ ] Pack\n\nLast');
+  editor.commands.setTextSelection(endOfTextblock(editor.state.doc, 'Last'));
+  const heldChecks = holdTimeoutsStartedByFocus(editor);
+
+  editor.view.dom.focus();
+  expect(domCaretBlockText()).not.toBe('Last');
+  for (const check of heldChecks) check();
+  expect(domCaretBlockText()).toBe('Last');
+  await userEvent.keyboard('x');
+
+  expect(textblocks(editor.state.doc)).toEqual(['Pack', 'Lastx']);
 });
 
 test('a word selected before the editor has focus, as a long press does, stays selected', async () => {
