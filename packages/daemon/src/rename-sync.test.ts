@@ -7,18 +7,21 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { contentHash } from './content-hash.ts';
 import { CustodyStore, type DocKey } from './custody-store.ts';
 import { DocumentAdmissionRefused } from './failure-classes.ts';
 import { hasBirthTimeSample } from './file-birth.test-helper.ts';
 import { WriteEscapeError } from './folder-escape.ts';
-import { fileStatHints, statKeepsBirthTimesNow } from './fs-identity.ts';
+import { birthsAgree, fileStatHints, statKeepsBirthTimesNow } from './fs-identity.ts';
 import { Materializer } from './materializer.ts';
 import {
   custodyLookup,
@@ -426,6 +429,59 @@ describe('RenameSync', () => {
     expect(outcome).toBe('occupied');
     expect(custody.readMapping(KEY)?.relPath).toBe('foo.md');
   });
+
+  test.each([
+    { saved: 'in place', save: (path: string, text: string) => writeFileSync(path, text) },
+    {
+      saved: 'as a new file',
+      save: (path: string, text: string) => {
+        writeFileSync(`${path}.new`, text);
+        renameSync(`${path}.new`, path);
+      },
+    },
+  ])(
+    'a page saved $saved while a server rename reads it keeps its identity but is not recorded as synced',
+    async ({ save }) => {
+      seed('foo.md', 1);
+      const from = join(folder, 'foo.md');
+      const to = join(folder, 'bar.md');
+      const { readFile } = fsPromises;
+      const reads = vi.spyOn(fsPromises, 'readFile').mockImplementationOnce(async (...args) => {
+        const content = await readFile(...args);
+        save(from, 'a longer body saved meanwhile\n');
+        return content;
+      });
+      onTestFinished(() => {
+        reads.mockRestore();
+        syncBuiltinESMExports();
+      });
+      syncBuiltinESMExports();
+      const sync = new RenameSync({
+        workspaceId: 'ws-1',
+        boundFolder: folder,
+        custody,
+        server: recordingServer().client,
+      });
+
+      const outcome = await sync.applyServerRename({
+        key: KEY,
+        fromRelPath: 'foo.md',
+        toRelPath: 'bar.md',
+        fromAbsPath: from,
+        toAbsPath: to,
+        content: 'seed body\n',
+        replicaUpdate: bytes(2),
+        generation: 2,
+      });
+
+      expect(outcome).toBe('applied');
+      expect(readFileSync(to, 'utf8')).toBe('a longer body saved meanwhile\n');
+      const { inode, fileBirth } = fileStatHints(to);
+      const mapping = custody.readMapping(KEY);
+      expect(mapping).toMatchObject({ relPath: 'bar.md', inode, size: null, mtimeMs: null });
+      expect(birthsAgree(mapping?.fileBirth, fileBirth)).toBe(true);
+    },
+  );
 
   test('a server rename whose new path is another name for the source file is applied', async () => {
     seed('foo.md', 1);

@@ -1404,7 +1404,7 @@ export class BindingSettling {
       this.#carry(pass.dirty);
       this.#log.debug(
         { edited: counts.edited, deleted: counts.deleted },
-        'the watcher lost events, so the local changes wait to be counted by a full read of the folder',
+        'a save may have gone unnoticed, so the local changes wait to be counted by a full read of the folder',
       );
     }
     const verdict = this.#settler.completePass(pass);

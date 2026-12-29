@@ -9,6 +9,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  readFileSync,
   readSync,
   realpathSync,
   type Stats,
@@ -1778,6 +1779,7 @@ export class SyncCoordinator {
   #reconcileOwed = false;
   #assetsReconnectOwed = false;
   readonly #ownEffects = new Map<PathFold, OwnEffect>();
+  #movingPage: { from: string; to: string; text: string } | null = null;
   #pendingRestore: { readonly documents: readonly string[]; readonly whole: boolean } | null = null;
   #lastListing: ServerListing | null = null;
   readonly #git: GitCoverageGuard;
@@ -6198,6 +6200,14 @@ export class SyncCoordinator {
   }
 
   #verifiedOwnEffect(relPath: string): boolean {
+    const move = this.#movingPage;
+    if (
+      move !== null &&
+      [move.from, move.to].some((path) => pathFold(path) === pathFold(relPath)) &&
+      fileHoldsSync(join(this.#boundFolder, move.to), move.text) &&
+      absenceConfirmed(() => lstatSync(join(this.#boundFolder, move.from)))
+    )
+      return true;
     const own = this.#ownEffects.get(pathFold(relPath));
     if (own === undefined) return false;
     if (own.untilMs <= Date.now()) {
@@ -8698,9 +8708,16 @@ export class SyncCoordinator {
               'could not settle a dropped push after Cloud rematerialization',
             );
           }
-        } else if (droppedPush) fenceDropped('after');
+        } else if (droppedPush) {
+          fenceDropped('after');
+          if (materialized === 'safety-held') this.#publicationRecoveryOwed = true;
+        }
       } catch (err) {
         fenceDropped('after');
+        if (droppedPush && isSafetyRefusal(err)) {
+          this.#deferredIncoming.add(docId);
+          this.#publicationRecoveryOwed = true;
+        }
         throw err;
       }
     }
@@ -11089,13 +11106,14 @@ export class SyncCoordinator {
           to.documentPath,
           'The Cloud identity changed before applying the rename; discovery must be retried.',
         );
+      const content = to.base ?? conn.readSource();
       const intent = {
         key,
         fromRelPath,
         toRelPath: to.relPath,
         fromAbsPath,
         toAbsPath,
-        content: to.base ?? conn.readSource(),
+        content,
         replicaUpdate,
         generation: this.#nextSeq(key),
         awaitsChoice: this.#holdMovesWithPage(key),
@@ -11103,7 +11121,10 @@ export class SyncCoordinator {
           assertAdmitted: (relPath: string) =>
             this.#assertDocumentAdmitted(relPath, routing.unread),
         }),
-        beforeMove: () => this.#keepIgnoreRules(fromRelPath),
+        beforeMove: () => {
+          this.#keepIgnoreRules(fromRelPath);
+          this.#movingPage = { from: fromRelPath, to: to.relPath, text: content };
+        },
       } satisfies ServerRename;
       let outcome = await this.#renameSync.applyServerRename(intent);
       if (
@@ -11118,11 +11139,22 @@ export class SyncCoordinator {
       transferred = true;
       this.#noteOwnRemoval(fromRelPath);
       this.#noteOwnLanding(to.relPath);
+      if (!fileHoldsSync(toAbsPath, content)) {
+        this.#forgetStatHints(key);
+        if (this.#stuck.get(key.docId) === null) this.#settling.eventsLost();
+      }
       this.#emit({ kind: 'renamed', from: fromRelPath, to: to.relPath, direction: 'remote' });
       return true;
     } finally {
+      this.#movingPage = null;
       if (!transferred) conn.destroy();
     }
+  }
+
+  #forgetStatHints(key: DocKey): void {
+    const mapping = this.#custody.readMapping(key);
+    if (mapping === null) return;
+    this.#custody.commitMapping(key, this.#nextSeq(key), { ...mapping, size: null, mtimeMs: null });
   }
 
   async #applyServerDelete(entry: BoundCloudDocument): Promise<boolean> {
@@ -11134,7 +11166,7 @@ export class SyncCoordinator {
     if (!(await this.#settlePublicationBeforeReset(key, 'hold'))) return false;
     await this.#admitOriginal(boundTarget(entry), 'cloud-delete');
     const keepLocalAsFile = (await this.#oversizeOnDisk(admission.path)) !== undefined;
-    this.#dropBinding(entry.docId);
+    if (this.#dropBinding(entry.docId) !== null) this.#forgetStatHints(key);
     const outcome = await this.#deleteSync.applyRemoteDelete({
       key,
       relPath: entry.relPath,
@@ -11155,6 +11187,8 @@ export class SyncCoordinator {
     if (outcome.kind === 'kept') {
       const operation = this.#originalOperations.get(entry.docId);
       if (operation !== undefined) operation.unconverged = true;
+      if (this.#custody.readMapping(key)?.size === null)
+        await this.#recordRecoveredDelete(key, boundTarget(entry), admission.path, true);
     }
     return outcome.kind === 'propagated' || outcome.kind === 'unbound';
   }
@@ -17927,6 +17961,16 @@ function observeFileSync(absPath: string): FileObservation | null {
     };
   } catch {
     return null;
+  }
+}
+
+function fileHoldsSync(absPath: string, text: string): boolean {
+  const bytes = Buffer.from(text);
+  if (observeFileSync(absPath)?.size !== bytes.length) return false;
+  try {
+    return readFileSync(absPath).equals(bytes);
+  } catch {
+    return false;
   }
 }
 
