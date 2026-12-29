@@ -96,9 +96,13 @@ function sleep(ms: number): Promise<void> {
   });
 }
 
-function nestWithSavepoint(run: (text: string, params: readonly unknown[]) => unknown) {
+function transactionControl(
+  run: (text: string, params: readonly unknown[]) => unknown,
+  inTransaction: () => boolean,
+) {
   let depth = 0;
-  return <R>(body: () => Synchronous<R>): R => {
+  let cleanupFailure: AggregateError | undefined;
+  const nested = <R>(body: () => Synchronous<R>): R => {
     depth += 1;
     const name = `nested_${depth}`;
     run(`SAVEPOINT ${name}`, []);
@@ -107,13 +111,28 @@ function nestWithSavepoint(run: (text: string, params: readonly unknown[]) => un
       run(`RELEASE ${name}`, []);
       return result;
     } catch (error) {
-      run(`ROLLBACK TO ${name}`, []);
-      run(`RELEASE ${name}`, []);
+      if (!inTransaction()) throw error;
+      try {
+        run(`ROLLBACK TO ${name}`, []);
+        run(`RELEASE ${name}`, []);
+      } catch (cleanupError) {
+        cleanupFailure = new AggregateError(
+          [error, cleanupError],
+          'SQLite savepoint cleanup failed',
+          { cause: cleanupError },
+        );
+        throw cleanupFailure;
+      }
       throw error;
     } finally {
       depth -= 1;
     }
   };
+  const commit = () => {
+    if (cleanupFailure) throw cleanupFailure;
+    run('COMMIT', []);
+  };
+  return { nested, commit };
 }
 
 export function openNodeSqliteDb(file: string, options: OpenNodeSqliteDbOptions = {}): NodeBrainDb {
@@ -389,7 +408,7 @@ export function openNodeSqliteDb(file: string, options: OpenNodeSqliteDbOptions 
     cause: unknown,
   ): Promise<void> => {
     try {
-      await target.query('ROLLBACK');
+      if (handleInTransaction()) await target.query('ROLLBACK');
     } catch (rollbackErr) {
       if (handleInTransaction()) {
         log.error(
@@ -561,21 +580,14 @@ export function openNodeSqliteDb(file: string, options: OpenNodeSqliteDbOptions 
             if (relaxSync) await held.query('PRAGMA synchronous = NORMAL');
             if (transactionOptions?.mode === 'deferred') await held.query('BEGIN');
             else await beginImmediateOn(held, transactionOptions);
-            let open = true;
             try {
-              const result = runTransactionBody(
-                run,
-                body,
-                written,
-                nestWithSavepoint(run),
-                options.writeAudit,
-              );
-              run('COMMIT', []);
-              open = false;
+              const { nested, commit } = transactionControl(run, handleInTransaction);
+              const result = runTransactionBody(run, body, written, nested, options.writeAudit);
+              commit();
               committed = true;
               return result;
             } catch (err) {
-              if (open) await rollbackAfterFailure(held, err);
+              await rollbackAfterFailure(held, err);
               throw err;
             }
           } finally {

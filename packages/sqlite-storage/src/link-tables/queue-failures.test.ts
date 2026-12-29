@@ -1,6 +1,7 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { getMetrics } from '@inkeep/openknowledge-server/storage-runtime';
 import { expect, test } from 'vitest';
+import type { BrainTransaction } from '../db/contract.ts';
 import {
   attribution,
   close,
@@ -24,12 +25,14 @@ import {
   waiting,
 } from './queue.test-helper.ts';
 import {
+  catalogLinks,
   LINK_CHUNK_STUCK_EVENT,
   LINK_RESOLVE_MAX_ATTEMPTS,
   LINK_SOURCE_QUARANTINED_EVENT,
   linkResolveQueueDueQuery,
   rearmParkedLinkWork,
   runLinkResolveQueue,
+  settleCatalogLinks,
   stuckLinkChunks,
 } from './queue.ts';
 
@@ -306,6 +309,28 @@ test('a storage error inside the inline re-resolution still fails the catalog ch
   expect(await rows("SELECT name FROM lg_doc WHERE name = 'ghost.md'")).toEqual([]);
   expect(await rows("SELECT name FROM docs WHERE name = 'ghost.md'")).toEqual([]);
   expect(await queued()).toEqual([]);
+});
+
+test('writes after a page failure do not outlive a transaction SQLite dropped while undoing that page', async () => {
+  await createPage(storedDocumentPath('notes/a.md'), '# A\n\nSee [[ghost]].\n');
+  await mirrorAll();
+  await fx.db.query("UPDATE lg_doc SET links = 'not json' WHERE name = 'notes/a.md'");
+  await close();
+  let current: BrainTransaction | undefined;
+  await open(undefined, (text) => {
+    if (text.startsWith('ROLLBACK TO')) current?.query('ROLLBACK');
+  });
+
+  await expect(
+    fx.db.transaction((tx) => {
+      current = tx;
+      catalogLinks(tx, ['ghost'], fx.clock);
+      settleCatalogLinks(tx, fx.clock);
+      tx.query("UPDATE docs SET name = 'renamed.md'");
+    }),
+  ).rejects.toThrow('SQLite savepoint cleanup failed');
+
+  expect(await rows('SELECT name FROM docs')).toEqual([{ name: 'a.md' }]);
 });
 
 test('a storage failure during an alarm pass fails the pass and spends no source attempts', async () => {

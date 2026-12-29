@@ -12,7 +12,7 @@ import { type BrainStorageBundle, createBrainStorageProviders } from '../brain-s
 import type { BrainDb, BrainTransaction } from '../db/contract.ts';
 import { applyMigrationBundle } from '../db/migration-bundle.ts';
 import { migrations } from '../db/migrations.generated.ts';
-import { type NodeBrainDb, openNodeSqliteDb } from '../db/open.ts';
+import { type NodeBrainDb, openNodeSqliteDb, type StatementInterceptor } from '../db/open.ts';
 import { UpdateAppender } from '../persistence/append.ts';
 import { HeadMirrorProjection } from '../search-projection.ts';
 import { LINK_RESOLUTION_QUEUED_SQL, type LinkResolveStep, runLinkResolveQueue } from './queue.ts';
@@ -55,8 +55,14 @@ let brainId: string;
 let releaseLease: () => Promise<void>;
 let trashLifetimeMs: number | undefined;
 
-export async function open(wrap: (inner: BrainDb) => BrainDb = (inner) => inner): Promise<void> {
-  const db = openNodeSqliteDb(file, { now: () => fx.clock });
+export async function open(
+  wrap: (inner: BrainDb) => BrainDb = (inner) => inner,
+  interceptor?: StatementInterceptor,
+): Promise<void> {
+  const db = openNodeSqliteDb(file, {
+    now: () => fx.clock,
+    ...(interceptor === undefined ? {} : { interceptor }),
+  });
   await applyMigrationBundle(db, migrations);
   const storage = await createBrainStorageProviders({
     archive: ARCHIVE_OFF,

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { classifyAppendFailure } from '../persistence/append.ts';
 import { DERIVED_WRITE_ENTITIES, derivedTransaction, WRITE_ENTITIES } from './contract.ts';
 import { dbErrorFields } from './error-fields.ts';
-import { DerivedTransactionWriteError, isClosedHandleError } from './errors.ts';
+import { DerivedTransactionWriteError, isCapacityFailure, isClosedHandleError } from './errors.ts';
 import { applyLocalBrainMigrations } from './migrate.ts';
 import {
   type BrainTransaction,
@@ -479,6 +479,70 @@ describe('transaction', () => {
     expect(db.laneDepth).toBe(0);
     const rows = await db.query<{ c: number }>('SELECT count(*) AS c FROM t');
     expect(rows.rows[0]?.c).toBe(0);
+  });
+
+  test('preserves SQLITE_FULL when a nested write aborts the entire transaction', async () => {
+    const db = freshDb();
+    await db.query('CREATE TABLE t (data BLOB)');
+    await db.query('PRAGMA max_page_count = 2');
+    const insert = 'INSERT INTO t VALUES (zeroblob(100000))';
+
+    const failed = db.transaction((tx) => {
+      tx.query("INSERT INTO t VALUES (X'01')");
+      tx.nested(() => tx.query(insert));
+    });
+    await expect(failed).rejects.toMatchObject({ code: 'SQLITE_FULL' });
+    await expect(failed).rejects.toSatisfy(isCapacityFailure);
+    expect(db.inTransaction).toBe(false);
+    expect((await db.query('SELECT * FROM t')).rows).toEqual([]);
+
+    await db.query('PRAGMA max_page_count = 1024');
+    await db.transaction((tx) => tx.nested(() => tx.query(insert)));
+    expect((await db.query('SELECT length(data) AS size FROM t')).rows).toEqual([{ size: 100000 }]);
+  });
+
+  test('rolls back only the nested writes when the outer transaction handles the error', async () => {
+    const db = freshDb();
+    await db.query('CREATE TABLE t (n INTEGER)');
+
+    await db.transaction((tx) => {
+      tx.query('INSERT INTO t VALUES (1)');
+      expect(() =>
+        tx.nested(() => {
+          tx.query('INSERT INTO t VALUES (2)');
+          throw new Error('nested failure');
+        }),
+      ).toThrow('nested failure');
+      tx.query('INSERT INTO t VALUES (3)');
+    });
+
+    expect((await db.query('SELECT n FROM t ORDER BY n')).rows).toEqual([{ n: 1 }, { n: 3 }]);
+  });
+
+  test('preserves both failures and refuses to commit if savepoint cleanup fails', async () => {
+    const db = freshDb();
+    await db.query('CREATE TABLE t (n INTEGER)');
+    const failure = new Error('nested failure');
+    const cleanupError = expect.objectContaining({ code: 'SQLITE_ERROR' });
+    const bothFailures = expect.objectContaining({
+      cause: cleanupError,
+      errors: [failure, cleanupError],
+    });
+
+    await expect(
+      db.transaction((tx) => {
+        tx.query('SAVEPOINT earlier');
+        expect(() =>
+          tx.nested(() => {
+            tx.query('INSERT INTO t VALUES (1)');
+            tx.query('RELEASE earlier');
+            throw failure;
+          }),
+        ).toThrow(bothFailures);
+      }),
+    ).rejects.toEqual(bothFailures);
+
+    expect((await db.query('SELECT n FROM t')).rows).toEqual([]);
   });
 
   test('hands the writes a committed transaction declared to onWrites, once each', async () => {
