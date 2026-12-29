@@ -708,6 +708,226 @@ describe('a question about a quoted passage', () => {
     });
   }
 
+  function recordPrompts() {
+    const prompts: (string | null)[] = [];
+    onTestFinished(subscribeToAgentThreadLaunchRequests(({ prompt }) => prompts.push(prompt)));
+    return prompts;
+  }
+
+  test.for([
+    {
+      surface: 'wysiwyg',
+      passage: 'Blossoms open in April.',
+      label: 'selection',
+      where: 'on another page',
+      place: { documentPath: 'calendar.md' },
+    },
+    {
+      surface: 'source',
+      passage: 'Blossoms open in April.\nFruit ripens in August.',
+      label: '2 lines',
+      where: 'in a folder',
+      place: { folderPath: 'plans' },
+    },
+  ] as const)(
+    'reload $where sends the original $surface passage as text, with the pages gathered for it',
+    async ({ surface, passage, label, place }) => {
+      saveStickyAgent(IN_APP_THREAD_ID);
+      publishSelectionContext('notes.md', surface, {
+        surface,
+        documentPath: 'notes.md',
+        markdown: passage,
+        charLen: passage.length,
+        lineCount: passage.split('\n').length,
+        ...(surface === 'source' ? { sourceLineStart: 12, sourceLineEnd: 13 } : {}),
+      });
+      const view = show(<BottomComposer documentPath="notes.md" surface={surface} />);
+      await expect.element(quote).toBeVisible();
+      await bar.click();
+      await userEvent.keyboard('Check the date');
+      view.rerender(inWindow(<BottomComposer documentPath="calendar.md" />));
+      const calendar = page.getByRole('button', { name: 'Remove calendar.md from context' });
+      await expect.element(calendar).toBeVisible();
+      view.unmount();
+      publishSelectionContext('notes.md', surface, null);
+      __resetComposerDraftForTests();
+
+      const restored = show(<BottomComposer {...place} />);
+      await expect.element(bar).toMatchTextContent('Check the date');
+      await expect.element(calendar).toBeVisible();
+      const peek = page.getByRole('button', { name: 'Show selection preview' });
+      await expect.element(peek).toHaveTextContent(`notes.md (${label})`);
+      await peek.click();
+      await expect
+        .element(page.getByTestId('composer-selection-preview'))
+        .toMatchTextContent(passage.split('\n').join(' '));
+      const prompts = recordPrompts();
+      await bar.click();
+      await userEvent.keyboard('{Enter}');
+      await expect.poll(() => prompts[0]).toContain(passage);
+      expect(prompts[0]).toContain('@notes.md');
+      expect(prompts[0]).toContain('@calendar.md');
+      act(() => accept[0]?.());
+      await expect.poll(() => written(bar)).toBe('');
+      restored.unmount();
+      __resetComposerDraftForTests();
+      show(<BottomComposer {...place} />);
+      expect(quote.elements()).toEqual([]);
+      expect(calendar.elements()).toEqual([]);
+    },
+  );
+
+  test('erasing the words keeps the passage and page choices for the rewrite, also after a reload', async () => {
+    saveStickyAgent(IN_APP_THREAD_ID);
+    select('The gate closes at dusk.');
+    onTestFinished(() => publishSelectionContext('notes.md', 'wysiwyg', null));
+    const view = show(<BottomComposer documentPath="notes.md" />);
+    await bar.click();
+    await userEvent.keyboard('Summarize');
+    view.rerender(inWindow(<BottomComposer documentPath="map.md" />));
+    await page.getByRole('button', { name: 'Remove map.md from context' }).click();
+    await bar.click();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+    await expect.element(quote).toBeVisible();
+    const notes = page.getByRole('button', { name: 'Remove notes.md from context' });
+    await expect.element(notes).toBeVisible();
+    await userEvent.keyboard('Translate');
+    view.unmount();
+    publishSelectionContext('notes.md', 'wysiwyg', null);
+    __resetComposerDraftForTests();
+
+    show(<BottomComposer documentPath="map.md" />);
+    await expect.element(bar).toMatchTextContent('Translate');
+    const prompts = recordPrompts();
+    await bar.click();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => prompts[0]).toContain('The gate closes at dusk.');
+    expect(prompts[0]).toContain('@notes.md');
+    expect(prompts[0]).not.toContain('map.md');
+    act(() => accept[0]?.());
+    await expect.element(quote).not.toBeInTheDocument();
+    expect(notes.elements()).toEqual([]);
+  });
+
+  test('replacing the words in a new tab keeps the page draft but emptying it starts over', async () => {
+    select('The gate closes at dusk.');
+    const first = show(<BottomComposer documentPath="notes.md" />);
+    await bar.click();
+    await userEvent.keyboard('Summarize');
+    first.unmount();
+    publishSelectionContext('notes.md', 'wysiwyg', null);
+
+    const tab = show(<CreatePromptComposer scenario="existing-repo" />);
+    await newTab.click();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Translate');
+    expect(getComposerDraft()).toMatchObject({
+      selection: { markdown: 'The gate closes at dusk.' },
+      touchedFiles: ['notes.md'],
+    });
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+    expect(getComposerDraft()).toMatchObject({ doc: null, selection: null, touchedFiles: [] });
+    tab.unmount();
+    __resetComposerDraftForTests();
+    expect(getComposerDraft()).toMatchObject({ doc: null, selection: null, touchedFiles: [] });
+  });
+
+  test('a new tab sends only its words, and a page question refused meanwhile comes back with its passage and pages', async () => {
+    saveStickyAgent(IN_APP_THREAD_ID);
+    select('The gate closes at dusk.');
+    const first = show(<BottomComposer documentPath="notes.md" />);
+    await expect.element(quote).toBeVisible();
+    await bar.click();
+    await userEvent.keyboard('Summarize{Enter}');
+    await expect.poll(() => decline).toHaveLength(1);
+    first.unmount();
+    publishSelectionContext('notes.md', 'wysiwyg', null);
+
+    const prompts = recordPrompts();
+    show(<CreatePromptComposer scenario="existing-repo" />);
+    await newTab.click();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Translate{Enter}');
+    await expect.poll(() => prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('Translate');
+    expect(prompts[0]).not.toContain('The gate closes at dusk.');
+    expect(prompts[0]).not.toContain('notes.md');
+
+    act(() => decline[0]?.());
+    act(() => accept[1]?.());
+    await expect.poll(() => written(newTab)).toBe('Summarize');
+    __resetComposerDraftForTests();
+    expect(getComposerDraft()).toMatchObject({
+      selection: { markdown: 'The gate closes at dusk.' },
+      touchedFiles: ['notes.md'],
+    });
+  });
+
+  test('a question refused while its open box was emptied comes back beside its passage', async () => {
+    saveStickyAgent(IN_APP_THREAD_ID);
+    select('The gate closes at dusk.');
+    onTestFinished(() => publishSelectionContext('notes.md', 'wysiwyg', null));
+    show(<BottomComposer documentPath="notes.md" />);
+    await expect.element(quote).toBeVisible();
+    await bar.click();
+    await userEvent.keyboard('Summarize{Enter}');
+    await expect.poll(() => decline).toHaveLength(1);
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+    await expect.poll(() => written(bar)).toBe('');
+    await expect.element(quote).toBeVisible();
+
+    act(() => decline[0]?.());
+
+    await expect.poll(() => written(bar)).toBe('Summarize');
+    await expect.element(quote).toBeVisible();
+  });
+
+  test('a sent passage stays away when its brain was left and opened again meanwhile', async () => {
+    const open = () => enterBrain({ brain: OTHER_BRAIN, server: 'http://127.0.0.1:4999' });
+    open();
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    saveStickyAgent(IN_APP_THREAD_ID);
+    select('The gate closes at dusk.');
+    const first = show(<BottomComposer documentPath="notes.md" />);
+    await expect.element(quote).toBeVisible();
+    await bar.click();
+    await userEvent.keyboard('Summarize{Enter}');
+    await expect.poll(() => accept).toHaveLength(1);
+    first.unmount();
+    publishSelectionContext('notes.md', 'wysiwyg', null);
+    switchBrainScope({ brainPath: null });
+    expect(getComposerDraft().selection).toBeNull();
+    open();
+    expect(getComposerDraft().selection?.markdown).toBe('The gate closes at dusk.');
+
+    accept[0]?.();
+
+    expect(getComposerDraft()).toMatchObject({ doc: null, selection: null });
+  });
+
+  test('a folder taken out of a box without a question is back when the box opens again', async () => {
+    const chip = page.getByRole('button', { name: 'Remove plans from context' });
+    const first = show(<BottomComposer folderPath="plans" />);
+    await chip.click();
+    await expect.element(chip).not.toBeInTheDocument();
+    first.unmount();
+    show(<BottomComposer folderPath="plans" />);
+    await expect.element(chip).toBeVisible();
+  });
+
+  test('a reopened box keeps the passage selected while the old question was sending', async () => {
+    const first = show(<BottomComposer documentPath="garden.md" />);
+    await bar.click();
+    await userEvent.keyboard('Check the dates{Enter}');
+    await expect.poll(() => accept).toHaveLength(1);
+    first.unmount();
+    show(<BottomComposer documentPath="notes.md" surface="wysiwyg" />);
+    act(() => select('Spring bloom'));
+    onTestFinished(() => publishSelectionContext('notes.md', 'wysiwyg', null));
+    await expect.element(quote).toBeVisible();
+    act(() => accept[0]?.());
+    await expect.poll(() => written(bar)).toBe('');
+    await expect.element(quote).toBeVisible();
+  });
+
   async function askAbout(passage: string, agent: string) {
     const folderIsKnown = readBrainFolder();
     saveStickyAgent(agent);

@@ -123,9 +123,11 @@ import { cn } from '@/lib/utils';
 import { useSettingValue } from '@/settings/root/use-setting';
 import { emitOpenAskAiComposer, subscribeToOpenAskAiComposer } from './ask-ai-composer-events';
 import {
+  dropContextWithoutWords,
   getComposerDraft,
   promptIsOnItsWay,
   sentComposerDraft,
+  setComposerContext,
   setComposerDraftAgent,
   setComposerDraftDoc,
   subscribeComposerDraft,
@@ -206,10 +208,14 @@ export function BottomComposer({
   const clampRef = useRef<(() => void) | null>(null);
 
   useDraftSettlement(inputRef);
-  const { doc: savedDraftDoc, agent: pick } = useSyncExternalStore(
-    subscribeComposerDraft,
-    getComposerDraft,
-  );
+  const {
+    doc: savedDraftDoc,
+    agent: pick,
+    selection: pinnedSelection,
+    touchedFiles,
+    dismissedFiles,
+  } = useSyncExternalStore(subscribeComposerDraft, getComposerDraft);
+  useEffect(() => dropContextWithoutWords, []);
 
   const [launchError, setLaunchError] = useLaunchError();
   const launchSequence = useRef(0);
@@ -386,31 +392,31 @@ export function BottomComposer({
     if (wasDismissed && !dismissed && !onAutoFoldChange) inputRef.current?.focus();
   }, [dismissed, onAutoFoldChange]);
 
-  const [touchedFiles, setTouchedFiles] = useState<readonly string[]>([]);
-  const [dismissedFiles, setDismissedFiles] = useState<ReadonlySet<string>>(() => new Set());
   const [inlineMentions, setInlineMentions] = useState<readonly string[]>([]);
 
   const activeFilePath = folderMode || documentPath == null ? '' : documentPath;
   useEffect(() => {
     if (folderMode || isEmpty) return;
-    setTouchedFiles((prev) => nextTouchedFiles(prev, activeFilePath, dismissedFiles, isSeedIntact));
-  }, [folderMode, isEmpty, isSeedIntact, activeFilePath, dismissedFiles]);
+    const dismissed = new Set(dismissedFiles);
+    const next = nextTouchedFiles(touchedFiles, activeFilePath, dismissed, isSeedIntact);
+    if (next !== touchedFiles) setComposerContext({ touchedFiles: next });
+  }, [folderMode, isEmpty, isSeedIntact, activeFilePath, dismissedFiles, touchedFiles]);
 
-  const fileChips = folderMode
-    ? folderPath && !dismissedFiles.has(folderPath) && !inlineMentions.includes(folderPath)
-      ? [folderPath]
-      : []
-    : touchedFiles.filter((path) => !dismissedFiles.has(path) && !inlineMentions.includes(path));
+  const contextFiles = folderMode
+    ? [folderPath, ...(pinnedSelection === null ? [] : touchedFiles)]
+    : touchedFiles;
+  const fileChips = contextFiles.filter(
+    (path) => path !== '' && !dismissedFiles.includes(path) && !inlineMentions.includes(path),
+  );
 
   const liveSelection = useSelectionContext(activeDocOrNull, effectiveSurface);
   const liveFrontmatterSelection = useSelectionContext(activeDocOrNull, 'frontmatter');
-  const [pinnedSelection, setPinnedSelection] = useState<SelectionSnapshot | null>(null);
   const [selectionExpanded, setSelectionExpanded] = useState(false);
   useEffect(() => {
-    if (liveSelection) setPinnedSelection(liveSelection);
+    if (liveSelection) setComposerContext({ selection: liveSelection });
   }, [liveSelection]);
   useEffect(() => {
-    if (liveFrontmatterSelection) setPinnedSelection(liveFrontmatterSelection);
+    if (liveFrontmatterSelection) setComposerContext({ selection: liveFrontmatterSelection });
   }, [liveFrontmatterSelection]);
 
   const defaultRegisteredAgent = useDefaultRegisteredAgent();
@@ -484,7 +490,7 @@ export function BottomComposer({
   const onSelectionChange = useEffectEvent((replaced?: SelectionSnapshot) => {
     if (replaced !== pinnedSelection || !isEmpty) return;
     if (showSubmissionPending || pendingAttachments.length > 0) return;
-    setPinnedSelection(null);
+    setComposerContext({ selection: null });
     setSelectionExpanded(false);
   });
   useEffect(() => subscribeSelectionContext(onSelectionChange), []);
@@ -623,10 +629,7 @@ export function BottomComposer({
   const submissionPending = useRef(false);
   const primarySelection = pendingRecipient ?? selection;
   const clearSentContext = (attachments: ReturnType<typeof getAttachments>) => {
-    setPinnedSelection((quoted) => (quoted === pinnedSelection ? null : quoted));
     setSelectionExpanded(false);
-    setTouchedFiles([]);
-    setDismissedFiles(new Set());
     clearSent(attachments);
   };
 
@@ -772,7 +775,7 @@ export function BottomComposer({
         attachmentDraftId: submission.attachmentDraftId,
       });
     }
-    if (folderMode) {
+    if (folderMode && !pinnedSelection) {
       const dispatchMentions = allMentions.filter((path) => path !== folderPath);
       return buildComposerHandoffInput({
         documentPath: null,
@@ -929,13 +932,7 @@ export function BottomComposer({
       ) : null}
       <ComposerContextChips
         files={fileChips}
-        onRemoveFile={(path) =>
-          setDismissedFiles((prev) => {
-            const next = new Set(prev);
-            next.add(path);
-            return next;
-          })
-        }
+        onRemoveFile={(path) => setComposerContext({ dismissedFiles: [...dismissedFiles, path] })}
       >
         {pinnedSelection ? (
           <>
@@ -950,7 +947,7 @@ export function BottomComposer({
                 size="icon"
                 aria-label={t`Remove selection`}
                 onClick={() => {
-                  setPinnedSelection(null);
+                  setComposerContext({ selection: null });
                   setSelectionExpanded(false);
                 }}
                 className="group/remove relative size-3.5 shrink-0 rounded-sm text-muted-foreground/80 hover:text-foreground"

@@ -1121,7 +1121,8 @@ export function CreatePromptComposer({
                   )
                     return;
                   untouchedSeed.current = null;
-                  setComposerDraftDoc(doc);
+                  if (composerDocHasContent(doc)) setComposerDraftDoc(doc);
+                  else clearComposerDraft();
                 }}
                 onSubmit={handleSubmit}
                 initialDoc={initialDraftDoc}

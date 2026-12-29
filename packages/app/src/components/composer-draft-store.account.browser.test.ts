@@ -170,13 +170,14 @@ describe('the Ask AI draft of a signed-in account', () => {
   test('is neither read nor kept while the page and the shown brain name different accounts', () => {
     signInAs('usr_1a2b');
     setComposerDraftDoc(draft('summarize the launch notes'));
+    const stored = { ...localStorage };
+    expect(stored).toEqual({
+      [DRAFT_OF_USR_1A2B]: expect.stringContaining('summarize the launch notes'),
+    });
     showCloudBrainSignedInAs('usr_9z9z');
 
     expect(getComposerDraft().doc).toBeNull();
     setComposerDraftDoc(draft('typed while the accounts disagree'));
-    expect(Object.keys(localStorage)).toEqual([DRAFT_OF_USR_1A2B]);
-    expect(JSON.parse(localStorage.getItem(DRAFT_OF_USR_1A2B) ?? 'null')).toEqual(
-      draft('summarize the launch notes'),
-    );
+    expect({ ...localStorage }).toEqual(stored);
   });
 });

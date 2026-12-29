@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { readComposerDoc } from '@/editor/composer-mention/composer-doc';
 import {
   __resetComposerDraftForTests,
@@ -7,6 +7,7 @@ import {
   getComposerDraft,
   promptIsOnItsWay,
   sentComposerDraft,
+  setComposerContext,
   setComposerDismissed,
   setComposerDraftAgent,
   setComposerDraftDoc,
@@ -26,6 +27,15 @@ function paragraphs(...lines: string[]): JSONContent {
 }
 function mention(path: string, label = path): JSONContent {
   return { type: 'composerMention', attrs: { path, label } };
+}
+function passage(markdown: string) {
+  return {
+    surface: 'wysiwyg',
+    documentPath: 'notes.md',
+    markdown,
+    charLen: markdown.length,
+    lineCount: 1,
+  } as const;
 }
 
 function openWindow() {
@@ -72,7 +82,7 @@ describe('the Ask AI draft while signed out', () => {
   test('persists the draft doc to localStorage for reload survival', () => {
     const d = doc(text('research flightless birds'));
     setComposerDraftDoc(d);
-    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')).toEqual(d);
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')).toMatchObject(d);
     __resetComposerDraftForTests();
     expect(getComposerDraft().doc).toEqual(d);
   });
@@ -136,6 +146,200 @@ describe('the Ask AI draft while signed out', () => {
 
     expect(other.load(() => getComposerDraft().doc)).toBeNull();
     expect(one.load(() => getComposerDraft().doc)).toEqual(first);
+  });
+
+  test.each([
+    {
+      about: 'another page',
+      older: { touchedFiles: ['atlas.md'] },
+      newer: { touchedFiles: ['budget.md'] },
+    },
+    {
+      about: 'another passage of the same page',
+      older: { touchedFiles: ['notes.md'], selection: passage('The gate opens at dawn.') },
+      newer: { touchedFiles: ['notes.md'], selection: passage('The gate closes at dusk.') },
+    },
+    {
+      about: 'a passage of the page that the older one is about',
+      older: { touchedFiles: ['notes.md'] },
+      newer: { touchedFiles: ['notes.md'], selection: passage('The gate closes at dusk.') },
+    },
+    {
+      about: 'the same pages without one of them',
+      older: { touchedFiles: ['notes.md', 'map.md'] },
+      newer: { touchedFiles: ['notes.md', 'map.md'], dismissedFiles: ['map.md'] },
+    },
+  ])(
+    'sending the older of two questions with the same words leaves the newer one, about $about, to a new window',
+    ({ older, newer }) => {
+      const [one, other] = [openWindow(), openWindow()];
+      for (const empty of [one, other]) empty.load(getComposerDraft);
+      const words = doc(text('summarize'));
+      one.load(() => setComposerDraftDoc(words));
+      one.load(() => setComposerContext(older));
+      other.load(() => setComposerDraftDoc(words));
+      other.load(() => setComposerContext(newer));
+
+      one.load(() => sentComposerDraft(words).delivered());
+
+      expect(one.load(() => getComposerDraft().doc)).toBeNull();
+      expect(openWindow().load(getComposerDraft)).toMatchObject({ doc: words, ...newer });
+    },
+  );
+
+  test('a question that a second tab picked up on another page is gone for a new window once the first tab has sent it', () => {
+    const [one, other] = [openWindow(), openWindow()];
+    const words = doc(text('summarize'));
+    one.load(() => setComposerDraftDoc(words));
+    other.load(() => setComposerContext({ touchedFiles: ['budget.md'] }));
+
+    one.load(() => sentComposerDraft(words).delivered());
+
+    expect(openWindow().load(() => getComposerDraft().doc)).toBeNull();
+    expect(other.load(getComposerDraft)).toMatchObject({ doc: words, touchedFiles: ['budget.md'] });
+  });
+
+  test('two tabs that share the words each mark a passage: a new window gets the one marked last, also once the first tab has sent its own', () => {
+    const [one, other] = [openWindow(), openWindow()];
+    const words = doc(text('summarize'));
+    const selection = passage('The gate closes at dusk.');
+    const last = { doc: words, selection };
+    one.load(() => setComposerDraftDoc(words));
+    other.load(getComposerDraft);
+    one.load(() => setComposerContext({ selection: passage('The gate opens at dawn.') }));
+    other.load(() => setComposerContext({ selection }));
+    expect(openWindow().load(getComposerDraft)).toMatchObject(last);
+
+    one.load(() => sentComposerDraft(words).delivered());
+
+    expect(openWindow().load(getComposerDraft)).toMatchObject(last);
+  });
+
+  test('a passage marked for an older question leaves the newer words of another window to a new one', () => {
+    const [one, other] = [openWindow(), openWindow()];
+    const newer = doc(text('compare the two budgets'));
+    one.load(() => setComposerDraftDoc(doc(text('summarize'))));
+    other.load(() => setComposerDraftDoc(newer));
+
+    one.load(() => setComposerContext({ selection: passage('The gate closes at dusk.') }));
+
+    expect(openWindow().load(getComposerDraft)).toMatchObject({ doc: newer, selection: null });
+  });
+
+  test('the words are saved even when the browser has no room for anything beside them, and are gone once sent', () => {
+    const markdown = 'The gate closes at dusk.';
+    const { setItem } = Storage.prototype;
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      name,
+      value,
+    ) {
+      if (value.includes(markdown) || value.includes('"id"'))
+        throw new DOMException('no room', 'QuotaExceededError');
+      setItem.call(this, name, value);
+    });
+    onTestFinished(() => full.mockRestore());
+    const words = doc(text('summarize'));
+    const askAboutPassage = () => {
+      setComposerContext({ selection: passage(markdown) });
+      setComposerDraftDoc(words);
+      expect(getComposerDraft().selection?.markdown).toBe(markdown);
+    };
+    const window = openWindow();
+    window.load(askAboutPassage);
+
+    expect(window.load(getComposerDraft)).toMatchObject({ doc: words, selection: null });
+    expect(openWindow().load(() => getComposerDraft().doc)).toEqual(words);
+
+    window.load(() => {
+      askAboutPassage();
+      sentComposerDraft(words).delivered();
+    });
+    expect(openWindow().load(() => getComposerDraft().doc)).toBeNull();
+  });
+
+  test.each([
+    {
+      how: 'to an empty box as it was, whatever has been marked since',
+      newer: null,
+      selection: passage('The gate closes at dusk.'),
+      touchedFiles: ['notes.md', 'map.md'],
+      dismissedFiles: ['map.md', 'plans'],
+    },
+    {
+      how: 'beside newer words, whose own passage and choice of pages count',
+      newer: {
+        words: 'compare the two budgets',
+        selection: passage('The gate opens at dawn.'),
+        touchedFiles: ['map.md', 'calendar.md'],
+        dismissedFiles: ['calendar.md'],
+      },
+      selection: passage('The gate opens at dawn.'),
+      touchedFiles: ['notes.md', 'map.md', 'calendar.md'],
+      dismissedFiles: ['calendar.md'],
+    },
+    {
+      how: 'beside newer words, without the pages and the folder that had been taken out of it',
+      newer: {
+        words: 'compare the two budgets',
+        selection: null,
+        touchedFiles: [],
+        dismissedFiles: [],
+      },
+      selection: passage('The gate closes at dusk.'),
+      touchedFiles: ['notes.md'],
+      dismissedFiles: [],
+    },
+  ])('a refused question comes back $how', ({ newer, ...context }) => {
+    const words = 'summarize the plan';
+    setComposerDraftDoc(paragraphs(words));
+    setComposerContext({
+      selection: passage('The gate closes at dusk.'),
+      touchedFiles: ['notes.md', 'map.md'],
+      dismissedFiles: ['map.md', 'plans'],
+    });
+    const prompt = sentComposerDraft(paragraphs(words), { words });
+    clearComposerDraft();
+    if (newer === null) setComposerContext({ selection: passage('The gate opens at dawn.') });
+    else {
+      const { words: newerWords, ...own } = newer;
+      setComposerDraftDoc(paragraphs(newerWords));
+      setComposerContext(own);
+    }
+
+    prompt.failed();
+
+    const { how: _how, ...expected } = context;
+    expect(getComposerDraft()).toMatchObject({
+      ...expected,
+      doc: paragraphs(words, ...(newer === null ? [] : [newer.words])),
+    });
+  });
+
+  test.each([
+    { left: 'goes with it at the second try', kept: null },
+    {
+      left: 'stays when the newer words are about it too',
+      kept: passage('The gate closes at dusk.'),
+    },
+  ])('the passage of a refused question that came back above newer words $left', ({ kept }) => {
+    const [words, newer] = ['summarize', 'translate'];
+    const quoted = passage('The gate closes at dusk.');
+    setComposerContext({ selection: quoted });
+    setComposerDraftDoc(paragraphs(words));
+    const prompt = sentComposerDraft(paragraphs(words), { words });
+    setComposerDraftDoc(paragraphs(newer));
+    if (kept === null) setComposerContext({ selection: null });
+    prompt.failed();
+    expect(getComposerDraft()).toMatchObject({ doc: paragraphs(words, newer), selection: quoted });
+
+    prompt.retry();
+    prompt.delivered(() => 'holds-newer-draft');
+
+    const remaining = { doc: paragraphs(newer), selection: kept };
+    expect(getComposerDraft()).toMatchObject(remaining);
+    __resetComposerDraftForTests();
+    expect(getComposerDraft()).toMatchObject(remaining);
   });
 
   test('a prompt on its way stays stored as the draft it was, with no sign of the send, so a reload brings it back unsent', () => {
@@ -447,7 +651,7 @@ describe('the Ask AI draft while signed out', () => {
   test('a draft stored with an agent keeps its words at the root, where every released version reads them', () => {
     setComposerDraftDoc(doc(text('condense my AGENTS.md')));
     setComposerDraftAgent('cursor');
-    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')).toEqual({
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')).toMatchObject({
       ...doc(text('condense my AGENTS.md')),
       agent: 'cursor',
     });
@@ -495,6 +699,6 @@ describe('the Ask AI draft while signed out', () => {
     expect(getComposerDraft()).toMatchObject({ doc: d, dismissed: true });
     setComposerDismissed(false);
     expect(getComposerDraft().dismissed).toBe(false);
-    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')).toEqual(d);
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')).toMatchObject(d);
   });
 });

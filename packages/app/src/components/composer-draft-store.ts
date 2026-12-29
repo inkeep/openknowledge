@@ -1,8 +1,10 @@
 import { storageName } from '@inkeep/openknowledge-core/names';
 import type { JSONContent } from '@tiptap/core';
 import { type RefObject, useEffect, useSyncExternalStore } from 'react';
+import { z } from 'zod';
 import type { ComposerMentionInputHandle } from '@/editor/ComposerMentionInput';
 import { composerDocHasContent, readComposerDoc } from '@/editor/composer-mention/composer-doc';
+import type { SelectionSnapshot } from '@/editor/selection-context';
 import {
   type BrowserStorageScope,
   localItem,
@@ -14,7 +16,31 @@ import { brainStorageScope, pageAccountForStorage, subscribePageBrain } from '@/
 const DRAFT_BASE = 'ask-ai-draft-v2';
 const SIGNED_OUT_DRAFT_NAME = 'ok-ask-ai-draft-v2';
 
-interface StoredDraft {
+interface DraftContext {
+  readonly selection: SelectionSnapshot | null;
+  readonly touchedFiles: readonly string[];
+  readonly dismissedFiles: readonly string[];
+}
+
+const NO_CONTEXT: DraftContext = { selection: null, touchedFiles: [], dismissedFiles: [] };
+
+const selectionSchema = z.object({
+  surface: z.enum(['wysiwyg', 'source', 'frontmatter']),
+  documentPath: z.string().min(1),
+  markdown: z.string().min(1),
+  charLen: z.number(),
+  lineCount: z.number(),
+});
+
+const contextSchema = z.object({
+  id: z.string().optional().catch(undefined),
+  selection: selectionSchema.nullable().catch(null),
+  touchedFiles: z.array(z.string()).catch([]),
+  dismissedFiles: z.array(z.string()).catch([]),
+});
+
+interface StoredDraft extends DraftContext {
+  readonly id?: string;
   readonly doc: JSONContent | null;
   readonly agent: string | null;
 }
@@ -23,7 +49,7 @@ interface ComposerDraftState extends StoredDraft {
   readonly dismissed: boolean;
 }
 
-const EMPTY: ComposerDraftState = { doc: null, agent: null, dismissed: false };
+const EMPTY: ComposerDraftState = { ...NO_CONTEXT, doc: null, agent: null, dismissed: false };
 
 interface DraftPlace {
   readonly owner: string;
@@ -79,6 +105,7 @@ interface SentPrompt {
   readonly owner: string | undefined;
   readonly words: string;
   unsent?: 'stayed' | 'returned';
+  returnedPassage?: SelectionSnapshot | null;
 }
 
 interface OtherPlace {
@@ -88,6 +115,7 @@ interface OtherPlace {
 
 interface UnsentPrompt {
   readonly prompt: SentPrompt;
+  readonly context: DraftContext & Pick<StoredDraft, 'id'>;
   readonly from: DraftPlace | null;
   readonly doc: JSONContent;
   readonly agent: string | null;
@@ -109,8 +137,9 @@ function storedDraft(item: StoredItem): StoredDraft | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const { agent, ...doc }: JSONContent & { agent?: unknown } = parsed;
-    return { doc, agent: typeof agent === 'string' ? agent : null };
+    const { agent, attrs, ...doc }: JSONContent & { agent?: unknown } = parsed;
+    const context = contextSchema.safeParse(attrs).data ?? NO_CONTEXT;
+    return { ...context, doc, agent: typeof agent === 'string' ? agent : null };
   } catch (err) {
     console.warn('failed to parse stored draft — clearing', err);
     return null;
@@ -132,22 +161,44 @@ function ensureLoaded(): LoadedDraft {
   return loaded;
 }
 
+function samePassage(a: SelectionSnapshot | null, b: SelectionSnapshot | null): boolean {
+  return a?.documentPath === b?.documentPath && a?.markdown === b?.markdown;
+}
+
 function sameDoc(a: JSONContent | null, b: JSONContent | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function draftRecord({ doc, agent }: StoredDraft): string {
-  return JSON.stringify(doc === null || agent === null ? doc : { ...doc, agent });
+function draftRecord({ doc, agent, ...draft }: StoredDraft): string {
+  const { id, ...context } = contextSchema.parse(draft);
+  const { selection, touchedFiles, dismissedFiles } = context;
+  const hasContext = selection !== null || touchedFiles.length > 0 || dismissedFiles.length > 0;
+  const attrs = hasContext ? { id, ...context } : id && { id };
+  return JSON.stringify(doc && { ...doc, agent: agent ?? undefined, attrs });
 }
 
-function holds(item: StoredItem, doc: JSONContent | null): boolean {
-  return sameDoc(storedDraft(item)?.doc ?? null, doc);
+function holds(item: StoredItem, { id, doc }: StoredDraft): boolean {
+  const stored = storedDraft(item) ?? EMPTY;
+  const isAnotherQuestion = id !== undefined && stored.id !== undefined && id !== stored.id;
+  return !isAnotherQuestion && sameDoc(stored.doc, doc);
 }
 
-function emptyStored(place: DraftPlace | null, expected: JSONContent | null): void {
+function writeDraft(item: StoredItem, draft: StoredDraft): void {
+  if (item.write(draftRecord(draft))) return;
+  item.write(draftRecord({ ...draft, ...NO_CONTEXT, id: undefined }));
+}
+
+function saveDraft(
+  place: DraftPlace | null,
+  before: StoredDraft,
+  draft: StoredDraft,
+  isTyped = false,
+): void {
   if (place === null) return;
-  if (holds(place.own, expected)) place.own.write(draftRecord(EMPTY));
-  if (holds(place.shared, expected)) place.shared.remove();
+  writeDraft(place.own, draft);
+  if (!isTyped && !holds(place.shared, before)) return;
+  if (draft.doc === null) place.shared.remove();
+  else writeDraft(place.shared, draft);
 }
 
 function notify(change?: DraftChange): void {
@@ -158,28 +209,33 @@ export function getComposerDraft(): ComposerDraftState {
   return ensureLoaded().state;
 }
 
-export function setComposerDraftDoc(doc: JSONContent | null): void {
-  const next = composerDocHasContent(doc) ? doc : null;
+function updateDraft(change: Partial<StoredDraft>): void {
   const { place, state } = ensureLoaded();
-  const draft = { doc: next, agent: next === null ? null : state.agent };
-  loaded = { place, state: { ...state, ...draft } };
-  if (next === null) emptyStored(place, state.doc);
-  else {
-    place?.own.write(draftRecord(draft));
-    place?.shared.write(draftRecord(draft));
-  }
+  const marked = change.selection ?? null;
+  const isAnotherQuestion =
+    state.doc === null || (marked !== null && !samePassage(marked, state.selection));
+  const id = isAnotherQuestion ? crypto.randomUUID() : state.id;
+  const draft = { ...state, id, ...change };
+  loaded = { place, state: draft };
+  const before = isAnotherQuestion ? { ...state, id: undefined } : state;
+  if (state.doc !== null || draft.doc !== null) saveDraft(place, before, draft, change.doc != null);
   notify();
 }
 
+export function setComposerDraftDoc(doc: JSONContent | null): void {
+  updateDraft(composerDocHasContent(doc) ? { doc } : { doc: null, agent: null });
+}
+
 export function setComposerDraftAgent(agent: string | null): void {
-  const { place, state } = ensureLoaded();
-  const draft = { doc: state.doc, agent };
-  loaded = { place, state: { ...state, ...draft } };
-  if (place !== null && draft.doc !== null) {
-    place.own.write(draftRecord(draft));
-    if (holds(place.shared, draft.doc)) place.shared.write(draftRecord(draft));
-  }
-  notify();
+  updateDraft({ agent });
+}
+
+export function setComposerContext(change: Partial<DraftContext>): void {
+  updateDraft(change);
+}
+
+export function dropContextWithoutWords(): void {
+  if (getComposerDraft().doc === null) updateDraft(NO_CONTEXT);
 }
 
 export function setComposerDismissed(dismissed: boolean): void {
@@ -190,7 +246,7 @@ export function setComposerDismissed(dismissed: boolean): void {
 }
 
 export function clearComposerDraft(): void {
-  setComposerDraftDoc(null);
+  updateDraft({ ...NO_CONTEXT, doc: null, agent: null });
 }
 
 export function sentComposerDraft(
@@ -226,6 +282,8 @@ export function sentComposerDraft(
 } {
   const from = draftPlace(writtenOn);
   const { doc: before } = getComposerDraft();
+  const { id, selection, touchedFiles, dismissedFiles } = draftAt(from);
+  const context = { id, selection, touchedFiles, dismissedFiles };
   const doc = composerDocHasContent(sent) ? sent : null;
   const prompt: SentPrompt = { owner: from?.owner, words };
   const mark = () => {
@@ -238,15 +296,16 @@ export function sentComposerDraft(
     const content = readComposerDoc(left);
     return doc === null ? content.instruction === words : JSON.stringify(content) === sentContent;
   };
-  const clearWords = () => {
-    const left = draftAt(from).doc;
-    const isWhole = sameDoc(left, doc) || isAllOf(left);
+  const clearDraft = (left: ComposerDraftState) => {
+    const isWhole = sameDoc(left.doc, doc) || isAllOf(left.doc);
     if (draftPlace()?.owner !== from?.owner) {
-      emptyStored(from, isWhole ? left : doc);
+      if (isWhole) saveDraft(from, left, EMPTY);
       return;
     }
     if (isWhole) clearComposerDraft();
     notify({ kind: 'sent', isAllOf });
+    if (isWhole && !samePassage(left.selection, selection))
+      setComposerContext({ selection: left.selection });
   };
   const retry = () => {
     const sharesWords = [...onTheirWay].some(
@@ -279,15 +338,16 @@ export function sentComposerDraft(
     delivered(clearBox) {
       owedBack = owedBack.filter((unsent) => unsent.prompt !== prompt);
       if (doc !== null && prompt.unsent !== undefined) takeOut(prompt, from, doc, elsewhere);
+      const left = draftAt(from);
       const box = clearBox?.() ?? 'cleared';
-      if (box === 'cleared') clearWords();
+      if (box === 'cleared') clearDraft(left);
       release();
     },
     failed() {
       if (!onTheirWay.has(prompt)) return;
       prompt.unsent ??= 'stayed';
       if (doc !== null && !standsElsewhere(draftAt(from).doc))
-        owedBack = [...owedBack, { prompt, from, doc, agent, elsewhere }];
+        owedBack = [...owedBack, { prompt, context, from, doc, agent, elsewhere }];
       release();
     },
     release,
@@ -356,7 +416,7 @@ function above(prompt: JSONContent, left: JSONContent | null): JSONContent {
   return { ...prompt, content: [...(prompt.content ?? []), ...(left?.content ?? [])] };
 }
 
-function giveBack({ from, doc, agent, elsewhere }: UnsentPrompt): boolean {
+function giveBack({ prompt, context, from, doc, agent, elsewhere }: UnsentPrompt): boolean {
   const left = draftAt(from);
   const other = elsewhere?.read() ?? null;
   if (other !== null && (other.isOpen || left.doc === null)) {
@@ -368,8 +428,20 @@ function giveBack({ from, doc, agent, elsewhere }: UnsentPrompt): boolean {
     }
   }
   if (placeIn(left.doc, doc) !== -1) return false;
-  const draft = { doc: above(doc, left.doc), agent: left.agent ?? agent };
-  rewriteDraft(from, left.doc, draft, { kind: 'given-back', doc, above: left.doc });
+  const passageBeside = left.doc === null ? null : left.selection;
+  if (passageBeside === null) prompt.returnedPassage = context.selection;
+  const pages = context.touchedFiles.filter((path) => !context.dismissedFiles.includes(path));
+  const draft = {
+    ...(left.doc === null
+      ? context
+      : {
+          selection: passageBeside ?? context.selection,
+          touchedFiles: [...new Set([...pages, ...left.touchedFiles])],
+        }),
+    doc: above(doc, left.doc),
+    agent: left.agent ?? agent,
+  };
+  rewriteDraft(from, left, draft, { kind: 'given-back', doc, above: left.doc });
   return true;
 }
 
@@ -394,10 +466,17 @@ function takeOut(
   const other = withoutPrompt(prompt, recorded, doc);
   if (other !== null && elsewhere?.write(other) && draftPlace()?.owner === from?.owner)
     notify({ kind: 'rewritten', before: recorded, left: other });
-  const { doc: before, agent } = draftAt(from);
-  const left = withoutPrompt(prompt, before, doc);
-  if (left !== null)
-    rewriteDraft(from, before, { doc: left, agent }, { kind: 'rewritten', before, left });
+  const before = draftAt(from);
+  const left = withoutPrompt(prompt, before.doc, doc);
+  if (left === null) return;
+  const isReturned = samePassage(before.selection, prompt.returnedPassage ?? null);
+  const selection = isReturned ? null : before.selection;
+  rewriteDraft(
+    from,
+    before,
+    { doc: left, selection },
+    { kind: 'rewritten', before: before.doc, left },
+  );
 }
 
 export function keepArrivalEditHere() {
@@ -410,21 +489,20 @@ export function keepArrivalEditHere() {
       draftPlace()?.owner === home?.owner &&
       [...openBoxes].some((box) => holdsInstruction(box, readComposerDoc(edit).instruction));
     const place = onHome === null && isShownOnHome ? home : from;
-    const { doc: before, agent: chosen } = draftAt(place);
-    const left = { ...edit, content: [...(before?.content ?? []), ...(edit.content ?? [])] };
-    const draft = { doc: left, agent: agent ?? chosen };
-    rewriteDraft(place, before, draft, { kind: 'rewritten', before, left });
+    const before = draftAt(place);
+    const left = { ...edit, content: [...(before.doc?.content ?? []), ...(edit.content ?? [])] };
+    const draft = { doc: left, agent: agent ?? before.agent };
+    rewriteDraft(place, before, draft, { kind: 'rewritten', before: before.doc, left });
   };
 }
 
 function rewriteDraft(
   from: DraftPlace | null,
-  before: JSONContent | null,
-  draft: StoredDraft,
+  before: StoredDraft,
+  draft: Partial<StoredDraft>,
   change: DraftChange,
 ): void {
-  from?.own.write(draftRecord(draft));
-  if (from !== null && holds(from.shared, before)) from.shared.write(draftRecord(draft));
+  saveDraft(from, before, { ...before, ...draft });
   const shown = ensureLoaded();
   if (shown.place?.owner !== from?.owner) return;
   loaded = { place: shown.place, state: { ...shown.state, ...draft } };
