@@ -1,3 +1,4 @@
+import { foldCase } from '@inkeep/openknowledge-core/case-fold';
 import type { CommentMessage, CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import {
   commentThreadStatusOf,
@@ -725,6 +726,13 @@ export function V1ThreadCard({
 
   const storedQuote =
     thread.target.kind === 'text' && thread.target.quote ? thread.target.quote : null;
+  let replaced = false;
+  if (storedQuote !== null && anchorText !== null && storedQuote !== anchorText) {
+    const word = /[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}]*/gu;
+    const marked = new Set(foldCase(storedQuote).match(word));
+    const current = foldCase(anchorText).match(word);
+    replaced = !current?.some((part) => marked.has(part));
+  }
   const contextLost = anchorState === 'context-lost' || anchorState === 'text-missing';
   const reattachButton =
     onReattach === undefined ? null : (
@@ -967,7 +975,12 @@ export function V1ThreadCard({
                 onAnchorSelect?.();
               }}
             >
-              <span className="line-clamp-2">“{anchorText}”</span>
+              {replaced && (
+                <del className="max-w-2/5 shrink-0 truncate decoration-muted-foreground/50">
+                  “{storedQuote}”
+                </del>
+              )}
+              <span className="line-clamp-2 wrap-anywhere">“{anchorText}”</span>
             </Button>
           ) : anchorState === 'loading' ? (
             <div className={cn('w-full px-2.5 py-1', COMMENT_ANCHOR_RULE_CLASS)}>

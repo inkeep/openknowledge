@@ -108,7 +108,7 @@ function soleMessageThread(): CommentThread {
 function renderThreadCard(
   canDeleteThread: boolean,
   thread = soleMessageThread(),
-  anchorState: Parameters<typeof V1ThreadCard>[0]['anchorState'] = 'attached',
+  anchorText = 'Selected passage',
   active = true,
 ) {
   const onDeleteMessage = vi.fn(async () => ({ kind: 'applied' as const }));
@@ -117,8 +117,8 @@ function renderThreadCard(
     <CommentOutboxProvider>
       <V1ThreadCard
         thread={shown}
-        anchorState={anchorState}
-        anchorText="Selected passage"
+        anchorState="attached"
+        anchorText={anchorText}
         principalId="principal-me"
         active={active}
         focused={false}
@@ -360,7 +360,7 @@ async function renderUnreadableDraft(
     id: kind === 'edit' ? `edit:${thread.messages[0].id}` : `reply:${thread.id}`,
     docId: thread.documentId,
   });
-  renderThreadCard(true, thread, 'attached', active);
+  renderThreadCard(true, thread, undefined, active);
   if (kind === 'edit') await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
   return screen.findByRole('button', { name: 'Set draft aside' });
 }
@@ -444,6 +444,24 @@ test('a click on the reply box around its text puts the caret in the reply and l
 
   await waitFor(() => expect(field.contains(document.activeElement)).toBe(true));
   expect(getOpenThread()).toBeNull();
+});
+
+test.each([
+  ['Select', 'Selected passage', '“Select” “Selected passage”'],
+  ['Earlier PASSAGE.', 'Selected passage', '“Selected passage”'],
+  ['सीता', 'गीता', '“सीता” “गीता”'],
+])('the card shows what replaced “%s” in one button', async (quote, current, name) => {
+  renderThreadCard(
+    true,
+    { ...soleMessageThread(), target: { kind: 'text', quote, prefix: null, suffix: null } },
+    current,
+  );
+
+  const button = page.getByRole('button', { name, exact: true });
+  await expect.element(button).toBeVisible();
+  if (quote === 'Select') {
+    await expect.element(button.getByRole('deletion')).toHaveTextContent('“Select”');
+  }
 });
 
 function renderLostCard(
