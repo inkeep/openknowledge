@@ -3,13 +3,16 @@ import {
   parseCloudServer,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { listedTabItems } from '@/editor/editor-tabs';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import {
+  followRecentMoves,
   loadOmnibarRecents,
   type OmnibarRecentEntry,
   rememberNavigation,
   saveOmnibarRecents,
+  subscribeListedRecents,
 } from './command-palette-recents';
 
 function issued<T>(value: T | undefined): T {
@@ -94,6 +97,33 @@ describe('recent files on a local brain', () => {
       ),
     ).toEqual([PLAN]);
     expect(loadOmnibarRecents()).toEqual([PLAN]);
+  });
+
+  const listing = (path: string) =>
+    listedTabItems([{ kind: 'document', path, documentPath: path, docId: 'same-page' }]);
+
+  test('a move replaces a stale destination once and keeps the original visit time', () => {
+    showLocalBrain();
+    const moved = { ...PLAN, path: 'archive/plan.md' };
+    saveOmnibarRecents([PLAN, { ...moved, lastOpenedAt: '2026-09-01T00:00:00Z' }]);
+
+    followRecentMoves(listing(PLAN.path), listing(moved.path));
+
+    expect(loadOmnibarRecents()).toEqual([moved]);
+  });
+
+  test('a page already opened at its new address keeps that latest visit when the move is listed', () => {
+    showLocalBrain();
+    const latest = { ...PLAN, path: 'archive/plan.md', lastOpenedAt: '2026-10-31T00:00:00Z' };
+    const between = { ...PLAN, path: 'budget.md', lastOpenedAt: '2026-10-30T00:00:00Z' };
+    saveOmnibarRecents([latest, between, PLAN]);
+    const shown = vi.fn();
+    onTestFinished(subscribeListedRecents(shown));
+
+    followRecentMoves(listing(PLAN.path), listing(latest.path));
+
+    expect(loadOmnibarRecents()).toEqual([latest, between]);
+    expect(shown).toHaveBeenCalledExactlyOnceWith([latest, between]);
   });
 
   test('a stored value that is not a list of recents reads as none', () => {

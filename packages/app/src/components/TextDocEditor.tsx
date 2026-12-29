@@ -23,6 +23,7 @@ import { useDocumentAccess } from '@/editor/document-access';
 import { okCmTheme } from '@/editor/extensions/cm-theme';
 import { fullPageCmCommands } from '@/editor/full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from '@/editor/full-page-cm-views';
+import { receiveCodeMirrorDraft } from '@/editor/named-page-draft';
 import { landingFlashField } from '@/editor/plugins/landing-flash-source';
 import { claimRenameFocus, finishRenameFocus } from '@/editor/rename-focus-intent';
 import { sourceModeSetup } from '@/editor/source-mode-setup';
@@ -117,11 +118,12 @@ export function TextDocEditor({
   useEffect(() => {
     const view = viewRef.current;
     if (!view?.dom.isConnected) return;
+    if (canClaimRenameFocus && !readOnly) receiveCodeMirrorDraft(provider, view);
     claimRenameFocus(documentPath, 'text', canClaimRenameFocus, view, view.contentDOM, true, () =>
       view.focus(),
     );
     if (canClaimRenameFocus) finishRenameFocus(view, view.contentDOM);
-  }, [documentPath, canClaimRenameFocus]);
+  }, [documentPath, canClaimRenameFocus, provider, readOnly]);
 
   return (
     <section

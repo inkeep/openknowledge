@@ -1635,6 +1635,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   });
   const activeAncestorTreePathsRef = useRef<string[]>([]);
   const collapsedActiveAncestorsRef = useRef<Set<string>>(new Set());
+  const selectionEventRef = useRef<Event | null>(null);
   const pinnedFolderClickRef = useRef<{ event: MouseEvent; path: string } | null>(null);
   const pendingCreateRef = useRef<PendingCreate | null>(null);
   const committingCreateRef = useRef<PendingCreate | null>(null);
@@ -4331,6 +4332,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       mirroredSelectionPathRef.current = mirroredPathMoved ? (selectedPaths[0] ?? null) : null;
       if (dropHiddenMirroredSelection(model, selectedPaths, mirrored, suppressSelectionRef)) return;
       if (suppressSelectionRef.current || sidebarDragInProgressRef.current) return;
+      const selectionEvent = selectionEventRef.current;
+      if (!selectionEvent || selectionEvent.eventPhase === Event.NONE) return;
       if (selectedPaths.length !== 1) return;
       const selected = selectedPaths[0];
       if (selected) {
@@ -5450,6 +5453,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
   function handleTreeClickCapture(event: ReactMouseEvent<HTMLElement>) {
     if (cancelClickOnAnotherRow(event)) return;
+    selectionEventRef.current = event.nativeEvent;
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     const item = findTreeItemElement(event.nativeEvent);
@@ -5757,6 +5761,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           }}
           data-state={anyActionBusy ? 'busy' : 'idle'}
           onKeyDownCapture={(event) => {
+            selectionEventRef.current = event.nativeEvent;
             noteFileTreeKey(event);
             handleTreeSelectionKeyDown(event);
           }}

@@ -3,7 +3,7 @@ import { userEvent } from 'vitest/browser';
 import { currentRoute } from '@/lib/app-route';
 import { pressPointerOn } from '../../tests/foundation/native-pointer.test-helper';
 import { addFromOutside, openFilesWindow, row } from './file-tree-changes.test-helper';
-import { anotherPersonTrashes } from './file-tree-window.test-helper';
+import { anotherPersonTrashes, selectedRowNames, twoFrames } from './file-tree-window.test-helper';
 
 function focusRow(name: string) {
   const element = row(name).element();
@@ -53,4 +53,22 @@ test('a held Space on a page that is gone by the time it comes up does not open 
   await userEvent.keyboard('[Space]');
   await expect.poll(() => visited.at(-1)).toBe('#/zebra.md');
   expect(visited).not.toContain('#/source.md');
+});
+
+test('when someone trashes one marked file, only a new selection opens the other', async () => {
+  const { files } = await openFilesWindow({ documents: ['source.md', 'first.md', 'second.md'] });
+  await row('source.md').click();
+  await expect.poll(currentRoute).toBe('#/source.md');
+  for (const path of ['first.md', 'second.md', 'source.md']) {
+    await row(path).click({ modifiers: ['ControlOrMeta'] });
+  }
+  await expect.poll(() => selectedRowNames().sort()).toEqual(['first.md', 'second.md']);
+  const visited = watchVisitedRoutes();
+
+  anotherPersonTrashes(files, 'second.md');
+  await expect.element(row('second.md')).not.toBeInTheDocument();
+  await twoFrames();
+  expect(visited).not.toContain('#/first.md');
+  await row('first.md').click();
+  await expect.poll(currentRoute).toBe('#/first.md');
 });

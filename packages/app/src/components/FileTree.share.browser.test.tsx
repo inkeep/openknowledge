@@ -578,7 +578,9 @@ describe('FileTree sidebar row drag', () => {
     const selectRow = treeSelectionChange;
 
     await act(async () => {
-      selectRow(['notes/source.mdx']);
+      const tree = screen.getByTestId('fake-pierre-tree');
+      tree.addEventListener('click', () => selectRow(['notes/source.mdx']), { once: true });
+      tree.click();
     });
 
     expect(openTargetMock).toHaveBeenCalledWith(
@@ -596,7 +598,9 @@ describe('FileTree sidebar row drag', () => {
     const selectRow = treeSelectionChange;
 
     await act(async () => {
-      selectRow(['notes/source.mdx']);
+      const tree = screen.getByTestId('fake-pierre-tree');
+      tree.addEventListener('click', () => selectRow(['notes/source.mdx']), { once: true });
+      tree.click();
     });
 
     expect(openTargetMock).not.toHaveBeenCalled();

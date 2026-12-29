@@ -19,6 +19,7 @@ import {
 } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { MESSAGE_TOO_BIG_CLOSE_CODE } from '@inkeep/openknowledge-core/collaboration-liveness';
 import { isManagedArtifactRoom } from '@inkeep/openknowledge-core/constants/cc1';
+import { isEditableTextDocFile } from '@inkeep/openknowledge-core/constants/code-languages';
 import {
   LIFECYCLE_ROOT,
   LINEAGE_EPOCH_KEY,
@@ -5198,7 +5199,7 @@ export class ProviderPool {
                   documentPath,
                   branch: UNKNOWN_BRANCH_SENTINEL,
                   reason: 'named-page-draft',
-                  editorKind: 'markdown',
+                  editorKind: isEditableTextDocFile(documentPath) ? 'text' : 'markdown',
                   markdown,
                   heldBy: copies.lock,
                 }),

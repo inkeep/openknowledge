@@ -2,9 +2,12 @@ import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core/constants/d
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { getPageListCache } from '@/editor/page-list-cache';
 import { hashFromDocPath, pushPreviewHash } from '@/lib/doc-hash';
+import { emitDocumentsChanged } from '@/lib/documents-events';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
+import { loadOmnibarRecents, saveOmnibarRecents } from './command-palette-recents';
 import { openPaneWindow } from './pane-window.test-helper';
 
 const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
@@ -76,4 +79,32 @@ test('Recently opened lists a page too large to edit that was opened from Files'
   await page.getByRole('treeitem', { name: 'winter.md', exact: true }).dblClick();
   await openFromFiles('spring.md');
   await expectRecentlyOpened(['spring.md', 'winter.md']);
+});
+
+test('Recently opened follows renames in place even when the palette is open', async () => {
+  const { files } = await openPaneWindow({ documents: ['spring.md', 'summer.md'], documentText });
+  await openFromFiles('spring.md');
+  await openFromFiles('summer.md');
+  const move = new URL(
+    `/v1/brains/local/documents/${files.idAt('spring.md')}/move`,
+    location.origin,
+  );
+  const rename = (path: string) => {
+    files.answer(move, { method: 'POST', body: JSON.stringify({ path }) });
+    emitDocumentsChanged(['files']);
+  };
+  rename('autumn.md');
+  await expect.poll(() => getPageListCache()?.pages.has('autumn.md')).toBe(true);
+  await expectRecentlyOpened(['summer.md', 'autumn.md']);
+
+  rename('winter.md');
+  await expect.element(palette.getByTestId('command-palette-nav-file-winter.md')).toBeVisible();
+
+  saveOmnibarRecents(
+    loadOmnibarRecents().map((item) =>
+      item.path === 'winter.md' ? { ...item, path: 'thaw.md' } : item,
+    ),
+  );
+  rename('thaw.md');
+  await expect.element(palette.getByTestId('command-palette-nav-file-thaw.md')).toBeVisible();
 });

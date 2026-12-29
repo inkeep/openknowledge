@@ -27,7 +27,7 @@ import {
   installCommentDraftUnloadHandler,
 } from '@/comments/comment-draft-lifecycle';
 import type { PrincipalState } from '@/comments/machines/principal-machine';
-import { rememberNavigation } from '@/components/command-palette-recents';
+import { followRecentMoves, rememberNavigation } from '@/components/command-palette-recents';
 import {
   type PendingTreeRemoval,
   removalCovers,
@@ -2900,6 +2900,7 @@ export function DocumentProvider({
         for (const [address, key] of retiredListingKeysRef.current)
           if (tabItems.byAddress.get(address) !== key)
             retiredListingKeysRef.current.delete(address);
+        if (newListing && listingRef.current) followRecentMoves(listingRef.current, tabItems);
         listingRef.current = tabItems;
         const changes = new Map<string, string | null>();
         const carries: ListedEditCarry[] = [];

@@ -123,9 +123,62 @@ test('dismissing a create with the name of an open text file leaves that file un
   await runPaneCommand('New file', 'new-file');
   await page.getByRole('textbox', { name: 'File name' }).fill('plan.txt');
   await userEvent.keyboard('{Enter}Other{Escape}');
-  await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+  await expect.element(page.getByRole('dialog', { name: 'New file' })).not.toBeInTheDocument();
+  await expect.element(page.getByText(/Kept unsent edits to/)).toBeVisible();
   create.release();
-  expect(page.getByRole('textbox', { name: 'plan.txt — text editor' }).element().textContent).toBe(
-    'Original',
-  );
+  await line.click();
+  await userEvent.keyboard('{End}!');
+  await expect
+    .element(page.getByRole('textbox', { name: 'plan.txt — text editor' }))
+    .toHaveTextContent('Original!');
+});
+
+test('a long draft opens in its text file where the typing goes on', async () => {
+  const create = held();
+  await openFilesWindow({ changes: { create: create.answer } });
+  await runPaneCommand('New file', 'new-file');
+  await page.getByRole('textbox', { name: 'File name' }).fill('long.csv');
+  await userEvent.keyboard('{Enter}');
+  const rows = Array.from({ length: 200 }, (_, index) => `row ${index + 1}`);
+  await page.getByRole('textbox', { name: 'Draft body' }).fill(rows.join('\n'));
+  create.release();
+  await expect.element(page.getByRole('textbox', { name: 'long.csv — text editor' })).toHaveFocus();
+  const lastRow = page.getByText('row 200', { exact: true });
+  await expect
+    .poll(() => lastRow.element().getBoundingClientRect().bottom)
+    .toBeLessThanOrEqual(window.innerHeight);
+});
+
+test('typing through two refused names reaches only the corrected text file', async () => {
+  const create = held();
+  const { sentPaths } = await openFilesWindow({
+    documents: ['first.csv', 'second.csv'],
+    changes: { create: create.answer },
+  });
+  await runPaneCommand('New file', 'new-file');
+  const name = page.getByRole('textbox', { name: 'File name' });
+  await name.fill('first.csv');
+  await userEvent.keyboard('{Enter}city');
+  create.release();
+  await expect.element(page.getByRole('alert')).toHaveTextContent('File already exists.');
+  await userEvent.keyboard(',rank{Enter}Oslo,1');
+  await expect.element(name).toHaveValue('first.csv');
+
+  await name.click();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}second.csv');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByRole('alert')).toHaveTextContent('File already exists.');
+  await userEvent.keyboard('{Enter}Lima,2');
+  await name.click();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}final.csv');
+  await userEvent.keyboard('{Enter}');
+  const editor = page.getByRole('textbox', { name: 'final.csv — text editor' });
+  await expect.element(editor).toHaveFocus();
+  await userEvent.keyboard('0');
+  expect(Array.from(editor.element().children, (line) => line.textContent)).toEqual([
+    'city,rank',
+    'Oslo,1',
+    'Lima,20',
+  ]);
+  expect(sentPaths('create')).toEqual(['first.csv', 'second.csv', 'final.csv']);
 });

@@ -644,6 +644,8 @@ export function claimRenameFocus(
   claimedTarget = target;
   claimedFocus = focus;
   if (!target.contains(document.activeElement)) restoreSourceSelection(pending, target);
+  if (pending.fromDocumentPath === null)
+    pending.sourceSelection ??= captureSourceSelection(documentPath, mode);
   focus();
   if (target.contains(document.activeElement)) releaseHeldInput(documentPath, mode);
   return true;

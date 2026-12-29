@@ -53,7 +53,7 @@ import { returnToPassageOnBack } from './heading-history';
 import { markHumanPresenceActivity } from './human-presence-activity';
 import { sourceUploads } from './image-upload/source-upload';
 import { getMountId } from './mount-id-registry';
-import { receiveNamedPageDraft } from './named-page-draft';
+import { receiveCodeMirrorDraft } from './named-page-draft';
 import { landingFlashSource } from './plugins/landing-flash-source';
 import { requestPreviewTabPromotion } from './preview-tab-promotion';
 import {
@@ -469,13 +469,7 @@ export function SourceEditor({
   useEffect(() => {
     const view = viewRef.current;
     if (!view?.dom.isConnected) return;
-    if (canClaimRenameFocus && !readOnly) {
-      receiveNamedPageDraft(provider, (text) => {
-        if (view.state.doc.length > 0) return false;
-        view.dispatch({ changes: { from: 0, insert: text }, selection: { anchor: text.length } });
-        return true;
-      });
-    }
+    if (canClaimRenameFocus && !readOnly) receiveCodeMirrorDraft(provider, view);
     claimRenameFocus(documentPath, 'source', canClaimRenameFocus, view, view.contentDOM, true, () =>
       view.focus(),
     );

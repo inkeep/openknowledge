@@ -1,3 +1,10 @@
+import {
+  assetTabId,
+  docTabId,
+  folderTabId,
+  parseEditorTabId,
+  type TabItems,
+} from '@/editor/editor-tabs';
 import { localItem } from '@/lib/browser-storage/web-storage';
 import { brainStorageScope } from '@/lib/storage-scope';
 
@@ -44,6 +51,46 @@ function readRecents(): OmnibarRecentEntry[] | undefined {
   } catch {
     return undefined;
   }
+}
+
+type RecentListener = (entries: OmnibarRecentEntry[]) => void;
+const listingListeners = new Set<RecentListener>();
+
+export function subscribeListedRecents(listener: RecentListener): () => void {
+  listingListeners.add(listener);
+  return () => {
+    listingListeners.delete(listener);
+  };
+}
+
+export function followRecentMoves(previous: TabItems, current: TabItems): void {
+  const entries = readRecents();
+  if (!entries) return;
+  const updated = entries.map((entry) => {
+    const key =
+      entry.kind === 'folder'
+        ? previous.byAddress.get(folderTabId(entry.path))
+        : (previous.byAddress.get(docTabId(entry.path)) ??
+          previous.byAddress.get(assetTabId(entry.path)));
+    const address = key && current.byKey.get(key);
+    if (!address) return entry;
+    const tab = parseEditorTabId(address);
+    const path =
+      tab.kind === 'folder'
+        ? tab.folderPath
+        : tab.kind === 'asset'
+          ? tab.assetPath
+          : tab.kind === 'doc'
+            ? tab.documentPath
+            : entry.path;
+    return path === entry.path ? entry : { ...entry, path };
+  });
+  const recents = updated.filter(
+    ({ kind, path }, index) =>
+      updated.findIndex((entry) => entry.kind === kind && entry.path === path) === index,
+  );
+  if (updated.some((entry, index) => entry !== entries[index])) saveOmnibarRecents(recents);
+  for (const listener of listingListeners) listener(recents);
 }
 
 export function rememberNavigation(entry: Pick<OmnibarRecentEntry, 'kind' | 'path'>): void {

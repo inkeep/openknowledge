@@ -1,4 +1,6 @@
+import type { EditorView } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { isEditableTextDocFile } from '@inkeep/openknowledge-core/constants/code-languages';
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { currentRoute, subscribeAddress } from '@/lib/app-route';
 import { getBrainScopeSignal, registerBrainScopeReset } from '@/lib/brain-scope';
@@ -53,7 +55,7 @@ export function deliverNamedPageDraft(
 ): void {
   const scope = getBrainScopeSignal();
   const name = provider.configuration.name;
-  const source = stripFrontmatter(text).frontmatter !== '';
+  const source = !isEditableTextDocFile(name) && stripFrontmatter(text).frontmatter !== '';
   const openInSource = () => {
     if (name && isOpenDoc(name)) {
       stopWaiting?.();
@@ -90,4 +92,16 @@ export function deliverNamedPageDraft(
 
 export function receiveNamedPageDraft(provider: HocuspocusProvider, insert: Insert): void {
   deliveries.get(provider)?.finish(insert);
+}
+
+export function receiveCodeMirrorDraft(provider: HocuspocusProvider, view: EditorView): void {
+  receiveNamedPageDraft(provider, (text) => {
+    if (view.state.doc.length > 0) return false;
+    view.dispatch({
+      changes: { from: 0, insert: text },
+      selection: { anchor: text.length },
+      scrollIntoView: true,
+    });
+    return true;
+  });
 }

@@ -1,3 +1,4 @@
+import { isEditableTextDocFile } from '@inkeep/openknowledge-core/constants/code-languages';
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ReactNode } from 'react';
@@ -129,7 +130,7 @@ export function NewItemDialog({
   const body = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const afterComposition = useRef<(() => void) | null>(null);
-  const [writing, setWriting] = useState(false);
+  const [writing, setWriting] = useState<'markdown' | 'text' | null>(null);
   const [review, setReview] = useState(false);
   const [draftStorage, setDraftStorage] = useState<NamedDraftStorage>('empty');
   function reportStorage(next: NamedDraftStorage) {
@@ -142,7 +143,7 @@ export function NewItemDialog({
   useLayoutEffect(() => {
     if (open) {
       setOpenedIn(getBrainScopeGeneration());
-      setWriting(false);
+      setWriting(null);
       setReview(false);
       setDraftStorage('empty');
       openingEditor.current = false;
@@ -174,7 +175,11 @@ export function NewItemDialog({
     .filter(Boolean)
     .join('/');
   const needsMarkdownName =
-    writing && draftStorage !== 'empty' && destination.ok && !isPagePath(destination.path);
+    writing !== null &&
+    draftStorage !== 'empty' &&
+    destination.ok &&
+    !isPagePath(destination.path) &&
+    !(writing === 'text' && isEditableTextDocFile(destination.path));
   const hint = needsMarkdownName
     ? t`Give this draft a .md or .mdx file name.`
     : destination.ok
@@ -214,18 +219,20 @@ export function NewItemDialog({
     const unconfirmedPath = `/${path}`;
     const route = currentRoute();
     let moved = false;
-    const heldPool = kind === 'file' && isPagePath(path) ? poolForHeldPage(pool) : null;
+    const textFile = isEditableTextDocFile(path);
+    const heldPool =
+      kind === 'file' && (isPagePath(path) || textFile) ? poolForHeldPage(pool) : null;
     if (heldPool) {
       if (!draft.current) draft.current = heldPool.startNamedPageDraft(path, reportStorage);
-      setWriting(true);
+      setWriting(textFile || writing === 'text' ? 'text' : 'markdown');
       if (body.current) {
         draft.current.update(body.current.value, path);
         body.current.focus();
       }
-    } else if (!isPagePath(path)) {
+    } else if (!isPagePath(path) && !textFile) {
       draft.current?.leave();
       draft.current = null;
-      setWriting(false);
+      setWriting(null);
     }
     const local = draft.current;
     const attempt = {
@@ -268,9 +275,11 @@ export function NewItemDialog({
       setErrorField('form');
       setError(createPageErrorMessage({ kind: 'unconfirmed' }));
     };
+    const text = body.current?.value ?? '';
+    const isDraft = local !== null && (!textFile || text !== '');
     if (!result.ok) {
       if (
-        local &&
+        isDraft &&
         (result.error.kind === 'unconfirmed' ||
           (result.error.kind === 'network' && !result.error.notSent))
       ) {
@@ -278,12 +287,12 @@ export function NewItemDialog({
         return;
       }
       dropRenameFocus(attempt.focus);
-      if (!local && endsTheAttempt(result.error)) {
+      if (!isDraft && endsTheAttempt(result.error)) {
         onOpenChange(false);
         showCreatePageError(result.error);
         return;
       }
-      if (!body.current?.value) fileInputRef.current?.focus();
+      if (!text) fileInputRef.current?.focus();
       const message = createPageErrorMessage(result.error);
       setError(message);
       setErrorField('form');
@@ -291,10 +300,8 @@ export function NewItemDialog({
       return;
     }
     if (local) {
-      const text = body.current?.value ?? '';
       if (
-        moved ||
-        route !== currentRoute() ||
+        (isDraft && (moved || route !== currentRoute())) ||
         pool?.isDisposed ||
         result.path !== path ||
         !result.documentId ||

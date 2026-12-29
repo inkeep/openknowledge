@@ -155,17 +155,96 @@ test('moving away does not turn a definite refusal into an unknown outcome', asy
   expect(location.hash).toBe('#/other.md');
 });
 
-test('plain text keeps the existing create flow rather than offering a draft for review', async () => {
+test('an empty text file still finishes creation when the route changes', async () => {
   const reply = Promise.withResolvers<Response>();
   vi.stubGlobal('fetch', () => reply.promise);
   renderWithI18n(<Dialog />);
   await userEvent.fill(name(), 'log.txt');
   await userEvent.click(create());
-  expect(screen.queryByRole('textbox', { name: 'Draft body' })).toBeNull();
+  expect(body()).toHaveFocus();
+  expect(body()).toHaveValue('');
   await act(async () => pushRoute('#/other.md'));
   reply.resolve(accepted('notes/log.txt'));
   await waitFor(() => expect(created).toHaveBeenCalledWith('notes/log.txt'));
   expect(added).toHaveBeenCalledWith('notes/log.txt', '');
+});
+
+test.each<[string, () => Promise<Response>]>([
+  ['taken', async () => collision()],
+  ['not answered', async () => Promise.reject(new TypeError('Failed to fetch'))],
+])(
+  'a text file whose name is %s takes another name while nothing is written',
+  async (_what, answer) => {
+    vi.stubGlobal('fetch', answer);
+    renderWithI18n(<Dialog />);
+    await userEvent.fill(name(), 'log.txt');
+    await userEvent.click(create());
+    await screen.findByRole('alert');
+    await userEvent.keyboard('diary');
+    expect(name()).toHaveValue('diary.txt');
+    expect(body()).toHaveValue('');
+    expect(create()).toBeEnabled();
+  },
+);
+
+test('typing goes on in a recoverable text draft while its name is refused', async () => {
+  const reply = Promise.withResolvers<Response>();
+  vi.stubGlobal('fetch', () => reply.promise);
+  const dialog = renderWithI18n(<Dialog />);
+  await userEvent.fill(name(), 'log.txt');
+  await userEvent.click(create());
+  await userEvent.keyboard('first');
+  reply.resolve(collision());
+  await screen.findByRole('alert');
+  await userEvent.keyboard('{Enter}second');
+  expect(name()).toHaveValue('log.txt');
+  expect(body()).toHaveValue('first\nsecond');
+  dialog.unmount();
+  await editsBeingKeptSettled();
+  expect(await recovered()).toMatchObject([
+    { documentPath: 'notes/log.txt', editorKind: 'text', markdown: 'first\nsecond' },
+  ]);
+});
+
+test('a text draft can still become a text file after a page name was refused', async () => {
+  vi.stubGlobal('fetch', async () => collision());
+  renderWithI18n(<Dialog />);
+  await userEvent.fill(name(), 'first.csv');
+  await userEvent.click(create());
+  await screen.findByRole('alert');
+  await userEvent.fill(body(), 'city,rank');
+  const replaceName = async (next: string) => {
+    await userEvent.click(name());
+    await userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${next}`);
+    expect(name()).toHaveValue(next);
+  };
+  await replaceName('notes.md');
+  await userEvent.click(create());
+  await screen.findByRole('alert');
+  await replaceName('final.csv');
+  expect(create()).toBeEnabled();
+  expect(body()).toHaveValue('city,rank');
+});
+
+test('a text file that was not answered cannot be sent again once something is written, and closing keeps a copy', async () => {
+  const reply = Promise.withResolvers<Response>();
+  const send = vi.fn(() => reply.promise);
+  vi.stubGlobal('fetch', send);
+  const dialog = renderWithI18n(<Dialog />);
+  await userEvent.fill(name(), 'log.txt');
+  await userEvent.click(create());
+  await userEvent.keyboard('first');
+  await waitFor(() => expect(send).toHaveBeenCalled());
+  reply.reject(new TypeError('Failed to fetch'));
+  await screen.findByRole('alert');
+  expect(create()).toBeDisabled();
+  expect(name()).toHaveAttribute('readonly');
+  expect(body()).toHaveValue('first');
+  dialog.unmount();
+  await editsBeingKeptSettled();
+  expect(await recovered()).toMatchObject([
+    { documentPath: 'notes/log.txt', editorKind: 'text', markdown: 'first' },
+  ]);
 });
 
 test.each(['wrong path', 'leave and return', 'unknown outcome'])(

@@ -81,6 +81,7 @@ import {
   makeOmnibarRecentKey,
   type OmnibarRecentEntry,
   rememberNavigation,
+  subscribeListedRecents,
 } from '@/components/command-palette-recents';
 import {
   type BrainEntry,
@@ -692,8 +693,13 @@ function CommandPaletteBody({
   }, [open]);
 
   useEffect(() => {
+    if (!open) return;
+    setRecentNavigation(loadOmnibarRecents());
+    return subscribeListedRecents(setRecentNavigation);
+  }, [open]);
+
+  useEffect(() => {
     if (open) {
-      setRecentNavigation(loadOmnibarRecents());
       void refreshInstallStates();
       const landing = bridge?.landing;
       if (landing !== undefined) {
