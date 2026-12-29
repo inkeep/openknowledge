@@ -586,7 +586,10 @@ export interface BrainRuntimeOptions {
   readonly fetch?: typeof fetch;
   readonly websiteTransport: WebsiteSkillTransport;
   readonly localSkillImports?: LocalSkillImports;
-  readonly storageWriteSequence?: () => number;
+  readonly storageWriteSequence?: () => {
+    readonly listing: number;
+    readonly tree: number;
+  };
   readonly awarenessUpkeep?: 'interval' | 'on-demand';
   readonly agentPresenceEvictionMs?: number;
   readonly onDocumentsDeleted?: (deleted: readonly DocDeleteEntry[]) => Promise<void>;
@@ -644,11 +647,12 @@ export interface BrainRuntimeOptions {
 
 function listingRevisionOf(
   epoch: string,
-  writeSequence: () => number,
+  writeSequence: NonNullable<BrainRuntimeOptions['storageWriteSequence']>,
   changeSignal: Pick<StorageProviders['changeSignal'], 'getGeneration'>,
 ): ReadListingRevision {
   return createListingRevisionReader(
-    () => `${epoch}.${writeSequence()}.${changeSignal.getGeneration()}`,
+    () => `${epoch}.${writeSequence().listing}.${changeSignal.getGeneration()}`,
+    () => `${epoch}.${writeSequence().tree}.${changeSignal.getGeneration()}`,
   );
 }
 

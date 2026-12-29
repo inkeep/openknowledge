@@ -603,7 +603,7 @@ describe('/files with a listing revision, as OpenKnowledge Cloud serves it', () 
       serverInstanceId: BRAIN_ID,
       maxResidentDocuments: 64,
       principalResolver: localTokenResolver(TOKEN, 'listing-person'),
-      storageWriteSequence: () => writes,
+      storageWriteSequence: () => ({ listing: writes, tree: writes }),
     });
     cleanups.push(() => runtime.destroy());
     return runtime;

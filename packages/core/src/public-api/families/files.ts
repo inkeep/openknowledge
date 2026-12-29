@@ -88,7 +88,7 @@ export const SymlinkNotFoundSchema = z
 
 const ETagHeaderSchema = z.string().min(1).meta({
   description:
-    'ETag for the entire listing. On subsequent first-page requests, pass it in `If-None-Match` to revalidate it. A `304` lets you reuse all pages, including the listed upload times. Omitted locally and with `includeDownloadLink=true`.',
+    'ETag for the entire listing. Pass it in `If-None-Match` on later first-page requests. A `304` lets you reuse all pages, including the listed upload times. Omitted locally, with `includeDownloadLink=true` and on later pages of a `recursive` listing after an edit.',
 });
 
 export const listFiles = procedure(

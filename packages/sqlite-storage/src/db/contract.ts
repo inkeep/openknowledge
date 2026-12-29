@@ -71,6 +71,7 @@ export type Synchronous<T> = T extends PromiseLike<unknown> ? never : T;
 
 export const WRITE_ENTITIES = [
   'document',
+  'document-modified-time',
   'document-head',
   'document-log',
   'folder',

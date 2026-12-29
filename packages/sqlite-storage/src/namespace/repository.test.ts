@@ -199,6 +199,30 @@ describe('SqliteNamespaceRepository', () => {
     expect(listing.rows.some((row) => row.id === pageId)).toBe(false);
   });
 
+  test('a tree read earlier finds what progressed since: the history of an edited document and the time of a running upload', async () => {
+    const documentId = await createDoc(storedDocumentPath('edited.md'));
+    const uploadId = await reserveHeldUpload('clip.mp4', 'mp4');
+    const tree = await repository.listFileTree({ folder: null, recursive: true });
+    const ids = { documents: [documentId], uploads: [uploadId] };
+    const before = await tree.readProgress(ids);
+    expect(before.uploadTimes).toEqual(new Map([[uploadId, 10]]));
+    expect(before.historyBytes.get(documentId)).toBe(0);
+
+    await db.query('UPDATE uploads SET last_progress_at = 99 WHERE asset_id = ?', [uploadId]);
+    const { rows } = await db.query<{ current_epoch: string }>(
+      'SELECT current_epoch FROM docs WHERE doc_id = ?',
+      [documentId],
+    );
+    await db.query(
+      'INSERT INTO doc_log_state (doc_id, epoch, head_seq, live_bytes) VALUES (?, ?, 1, 7)',
+      [documentId, rows[0]?.current_epoch],
+    );
+
+    const after = await tree.readProgress(ids);
+    expect(after.uploadTimes).toEqual(new Map([[uploadId, 99]]));
+    expect(after.historyBytes.get(documentId)).toBe(7);
+  });
+
   test('lists an upload that ended before it completed as an asset in the unfinished state', async () => {
     const assetId = await reserveHeldUpload('clip.mp4', 'mp4');
     await db.query("UPDATE uploads SET state = 'unfinished' WHERE asset_id = ?", [assetId]);

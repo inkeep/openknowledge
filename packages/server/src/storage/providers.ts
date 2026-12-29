@@ -1869,9 +1869,18 @@ export interface FileListingScope {
   readonly recursive: boolean;
 }
 
+export interface StoredFileProgress {
+  readonly historyBytes: ReadonlyMap<string, number>;
+  readonly uploadTimes: ReadonlyMap<string, number>;
+}
+
 export interface StoredFileTree extends Omit<StoredFileListing, 'rows'> {
   readonly children: ReadonlyMap<string | null, readonly StoredListedFileLeaf[]>;
   materialize(leaf: StoredFileLeaf, path: string): StoredFileRow;
+  readProgress(ids: {
+    readonly documents: readonly string[];
+    readonly uploads: readonly string[];
+  }): Promise<StoredFileProgress>;
 }
 
 export type StoredFileKind = 'folder' | 'asset' | 'symlink';

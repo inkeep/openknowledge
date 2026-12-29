@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   declaredSortValues,
   FILE_SORT_FIELDS,
+  PAGE_CURSOR_MAX_LENGTH,
   publicApiContract,
 } from '@inkeep/openknowledge-core/public-api';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -22,7 +24,7 @@ import {
   InvalidListingCursorError,
   ListingChangedError,
 } from './file-listing.ts';
-import { fileTreeOf } from './storage/file-tree.test-helper.ts';
+import { fileTreeOf, progressOf } from './storage/file-tree.test-helper.ts';
 import type {
   StoredAssetRow,
   StoredDocumentRow,
@@ -169,12 +171,15 @@ function storeOf(rows: readonly StoredListedFileRow[]): {
           store.failingReads -= 1;
           throw new Error('the namespace read failed');
         }
-        return fileTreeOf({
-          rows: store.rows.filter((row) => recursive || row.parentFolderId === store.folderId),
-          folderId: store.folderId,
-          folderPath: store.folderId?.slice('folder:'.length) ?? '',
-          folderRevision: store.folderRevision,
-        });
+        return {
+          ...fileTreeOf({
+            rows: store.rows.filter((row) => recursive || row.parentFolderId === store.folderId),
+            folderId: store.folderId,
+            folderPath: store.folderId?.slice('folder:'.length) ?? '',
+            folderRevision: store.folderRevision,
+          }),
+          readProgress: async (ids) => progressOf(store.rows, ids),
+        };
       },
     },
   };
@@ -218,6 +223,14 @@ function itemAt(items: readonly FileListItem[], path: string): FileListItem {
   if (found === undefined) throw new Error(`nothing listed at ${path}`);
   return found;
 }
+
+const EIGHT_OTHER_ORDERS = (['upper', 'lower', 'unicode'] as const)
+  .flatMap((nameOrder) =>
+    (['none', 'folders', 'files'] as const).map(
+      (group) => ({ sortBy: 'updatedAt', nameOrder, group }) as const,
+    ),
+  )
+  .slice(0, 8);
 
 function mintingLinks() {
   let minted = 0;
@@ -991,6 +1004,182 @@ describe('createFileListing whole listings on a host with a revision', () => {
 
     await expect(
       listPage(listing, { sortBy: 'size', limit: 1, cursor: first.nextCursor ?? undefined }),
+    ).rejects.toThrow(ListingChangedError);
+  });
+
+  function editedListing() {
+    const stored = { listing: 1, tree: 1, seq: 1, title: 'First title' };
+    const setup = listingOf([page('a.md', false, 10), page('b.md', false, 10)], {
+      revision: createListingRevisionReader(
+        () => `${stored.tree}.${stored.listing}`,
+        () => String(stored.tree),
+      ),
+      stats: {
+        statStoredHeads: async (names) =>
+          new Map(
+            names.map((name) => [
+              name,
+              {
+                size: name === 'a.md' ? 100 : 100 * stored.seq,
+                modifiedAt: EDITED,
+                version: { epoch: 'e1', seq: stored.seq },
+                title: stored.title,
+              },
+            ]),
+          ),
+      },
+    });
+    const edit = () => {
+      stored.listing += 1;
+      stored.seq += 1;
+      stored.title = 'Second title';
+      setup.store.rows = [page('a.md', false, 10), page('b.md', false, 25)];
+    };
+    return { ...setup, stored, edit };
+  }
+
+  test.each([{ sortBy: 'name' }, { sortBy: 'extension' }] as const)(
+    'a cursor by $sortBy continues while pages are edited, without reading the tree again, and shows what they hold now',
+    async ({ sortBy }) => {
+      const { store, listing, edit } = editedListing();
+      const query = { recursive: true, sortBy, limit: 1 } as const;
+      const first = await listPage(listing, query);
+
+      edit();
+
+      const second = await listPage(listing, { ...query, cursor: first.nextCursor ?? undefined });
+      expect(second.items).toMatchObject([
+        { path: 'b.md', title: 'Second title', version: 'e1.2', size: 200, historyBytes: 25 },
+      ]);
+      expect(second.nextCursor).toBeNull();
+      expect(store.reads).toBe(1);
+    },
+  );
+
+  test('a page read after an edit carries no ETag, since it does not match the pages read before', async () => {
+    const { listing, edit } = editedListing();
+    const query = { ...QUERY, recursive: true, limit: 1 } as const;
+    const first = await listing.list(query);
+    const next = { ...query, cursor: pageOf(first).nextCursor ?? undefined };
+    expect((await listing.list(next)).etag).toBe(first.etag);
+
+    edit();
+
+    expect((await listing.list(next)).etag).toBeUndefined();
+    expect(await listing.list({ ...query, ifNoneMatch: first.etag })).toMatchObject({
+      kind: 'page',
+    });
+  });
+
+  test('history sizes shown after an edit stay the same for as long as the ETag does', async () => {
+    const { store, listing, edit } = editedListing();
+    const query = { ...QUERY, recursive: true } as const;
+    await listing.list(query);
+    edit();
+    const shown = await listing.list(query);
+    expect(itemAt(pageOf(shown).items, 'b.md')).toMatchObject({ historyBytes: 25 });
+
+    store.rows = [page('a.md', false, 10), page('b.md', false, 40)];
+
+    expect(await listing.list({ ...query, ifNoneMatch: shown.etag })).toMatchObject({
+      kind: 'unchanged',
+    });
+    expect(await listing.list(query)).toEqual(shown);
+
+    for (const other of EIGHT_OTHER_ORDERS) await listPage(listing, other);
+    const reads = store.reads;
+    expect(await listing.list(query)).toEqual(shown);
+    expect(store.reads).toBe(reads + 1);
+  });
+
+  test.each([{ sortBy: 'size' }, { sortBy: 'sizeWithHistory' }, { sortBy: 'updatedAt' }] as const)(
+    'a cursor by $sortBy answers ListingChangedError once a page was edited, since the order may be another',
+    async ({ sortBy }) => {
+      const { listing, edit } = editedListing();
+      const query = { recursive: true, sortBy, limit: 1 } as const;
+      const first = await listPage(listing, query);
+
+      edit();
+
+      await expect(
+        listPage(listing, { ...query, cursor: first.nextCursor ?? undefined }),
+      ).rejects.toThrow(ListingChangedError);
+      const again = await listPage(listing, { recursive: true, sortBy });
+      expect(itemAt(again.items, 'b.md')).toMatchObject({ size: 200, historyBytes: 25 });
+    },
+  );
+
+  test('a cursor by size with history ends once its order is no longer held, since housekeeping can change that order without a new revision', async () => {
+    const { store, listing } = editedListing();
+    const query = { recursive: true, sortBy: 'sizeWithHistory', limit: 1 } as const;
+    const first = await listPage(listing, query);
+    const next = { ...query, cursor: first.nextCursor ?? undefined };
+    expect((await listPage(listing, next)).items).toHaveLength(1);
+    for (const other of EIGHT_OTHER_ORDERS) await listPage(listing, other);
+    store.rows = [page('a.md', false, 90), page('b.md', false, 10)];
+
+    await expect(listPage(listing, next)).rejects.toThrow(ListingChangedError);
+  });
+
+  test('an index only an evicted listing used is read again, though an older one of the same folder is still held', async () => {
+    const { store, listing, stored } = editedListing();
+    await listPage(listing, { recursive: true });
+    stored.listing += 1;
+    await listPage(listing, { recursive: true, sortBy: 'size' });
+    await listPage(listing, { recursive: true });
+    expect(store.reads).toBe(2);
+    for (const other of EIGHT_OTHER_ORDERS.slice(0, 7)) await listPage(listing, other);
+    const reads = store.reads;
+
+    await listPage(listing, { recursive: true, sortBy: 'updatedAt' });
+
+    expect(store.reads).toBe(reads + 1);
+  });
+
+  test.each([{ sortBy: 'name' }, { sortBy: 'size' }] as const)(
+    'a cursor by $sortBy stays within the length the API accepts in a brain with a long history',
+    async ({ sortBy }) => {
+      const long = `${randomUUID()}.${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`;
+      const { listing } = listingOf([page('a.md'), page('b.md')], {
+        revision: createListingRevisionReader(
+          () => long,
+          () => long,
+        ),
+      });
+      const first = await listPage(listing, { recursive: true, sortBy, limit: 1 });
+      expect(first.nextCursor?.length).toBeLessThan(PAGE_CURSOR_MAX_LENGTH);
+    },
+  );
+
+  test('an upload shows its latest progress once a page was edited, however the listing is sorted', async () => {
+    const { store, listing, stored } = editedListing();
+    const moving = upload('moving.png', 'uploading');
+    store.rows = [moving];
+    const shownAt = async (query: Partial<FileListingQuery>) =>
+      itemAt((await listPage(listing, { recursive: true, ...query })).items, 'moving.png')
+        .updatedAt;
+    expect(await shownAt({})).toBe(new Date(CREATED).toISOString());
+
+    stored.listing += 1;
+    store.rows = [{ ...moving, updatedAt: EDITED }];
+
+    for (const sortBy of ['extension', 'name', 'updatedAt'] as const)
+      expect(await shownAt({ sortBy }), sortBy).toBe(new Date(EDITED).toISOString());
+
+    store.rows = [{ ...moving, updatedAt: EDITED + 1 }];
+
+    expect(await shownAt({ recursive: false })).toBe(new Date(EDITED).toISOString());
+  });
+
+  test('a cursor by name answers ListingChangedError once an entry was added', async () => {
+    const { store, listing, stored } = editedListing();
+    const first = await listPage(listing, { recursive: true, limit: 1 });
+
+    stored.tree += 1;
+    store.rows = [page('0.md'), ...store.rows];
+
+    await expect(
+      listPage(listing, { recursive: true, limit: 1, cursor: first.nextCursor ?? undefined }),
     ).rejects.toThrow(ListingChangedError);
   });
 

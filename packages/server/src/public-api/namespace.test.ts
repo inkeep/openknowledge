@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { generateResourceId } from '@inkeep/openknowledge-core';
 import { assert, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createListingRevisionReader } from '../file-listing.ts';
 import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import { fileTreeOf } from '../storage/file-tree.test-helper.ts';
 import {
@@ -100,7 +101,7 @@ describe('brain files public API', () => {
       projectId: 'local',
       files: {
         ...filesOption(repository()),
-        revision: () => ({ value: 'v1', uploadTimes: new Map() }),
+        revision: createListingRevisionReader(() => 'v1'),
       },
       authorize: resolved,
     });

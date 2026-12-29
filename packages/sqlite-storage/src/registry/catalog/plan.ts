@@ -1284,7 +1284,7 @@ export function planExecCatalog(
       } catch (error) {
         deps.replicaDiverged(error);
       }
-      bump(discardedAssetIds);
+      if (steps.length > 0) bump(discardedAssetIds);
       deps.notifyDiscards(discards);
       if (recordedVersions.length > 0) deps.onAssetVersionRecorded?.(recordedVersions);
       const { origin, assetLinkRewrites, createdAssets, importedAssets = [] } = request;

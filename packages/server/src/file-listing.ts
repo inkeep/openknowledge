@@ -81,18 +81,50 @@ export interface FileItemOptions
 
 interface ListingRevision {
   readonly value: string;
+  readonly tree: string;
   readonly uploadTimes: Map<string, number>;
+  readonly historyBytes: Map<string, number>;
 }
 
 export type ReadListingRevision = () => ListingRevision;
 
-export function createListingRevisionReader(read: () => string): ReadListingRevision {
+function digest(value: string): string {
+  return createHash('sha256').update(value).digest('base64url').slice(0, 32);
+}
+
+export function createListingRevisionReader(
+  read: () => string,
+  readTree: () => string = read,
+): ReadListingRevision {
+  let latest: string | undefined;
   let current: ListingRevision | undefined;
   return () => {
-    const value = read();
-    if (current?.value !== value) current = { value, uploadTimes: new Map() };
+    const revision = read();
+    if (current === undefined || latest !== revision) {
+      latest = revision;
+      current = {
+        value: digest(revision),
+        tree: digest(readTree()),
+        uploadTimes: new Map(),
+        historyBytes: new Map(),
+      };
+    }
     return current;
   };
+}
+
+function isUploading(row: Pick<StoredFileRow, 'kind'> & { readonly state?: string }): boolean {
+  return row.kind === 'asset' && row.state === 'uploading';
+}
+
+function listedUploadTime(
+  view: ListingRevision,
+  upload: { readonly id: string; readonly updatedAt: number },
+): number {
+  const listed = view.uploadTimes.get(upload.id);
+  if (listed !== undefined) return listed;
+  view.uploadTimes.set(upload.id, upload.updatedAt);
+  return upload.updatedAt;
 }
 
 export interface FileListingOptions extends FileItemOptions {
@@ -309,6 +341,7 @@ interface IndexedFile {
 interface FileIndex {
   readonly files: readonly IndexedFile[];
   readonly materialize: StoredFileTree['materialize'];
+  readonly readProgress: StoredFileTree['readProgress'];
   readonly folderPath: string;
   readonly folderId: string | null;
   readonly folderRevision: number;
@@ -385,6 +418,7 @@ function indexOf(listed: StoredFileTree): FileIndex {
     files,
     bytes,
     materialize: listed.materialize,
+    readProgress: listed.readProgress,
     folderId: listed.folderId,
     folderPath: listed.folderPath,
     folderRevision: listed.folderRevision,
@@ -448,6 +482,10 @@ function sortsBySize(query: FileListingQuery): boolean {
   return query.sortBy === 'size' || query.sortBy === 'sizeWithHistory';
 }
 
+function sortsByContent(query: FileListingQuery): boolean {
+  return sortsBySize(query) || query.sortBy === 'updatedAt';
+}
+
 function primaryOf(file: IndexedFile, query: FileListingQuery, value: number | undefined) {
   if (query.sortBy === 'extension') return file.key.extension;
   if (sortsBySize(query) && file.row.kind !== 'document' && file.row.kind !== 'asset')
@@ -465,9 +503,13 @@ function sortedSizeOf(leaf: StoredListedFileLeaf, size: number, query: FileListi
   return query.sortBy === 'sizeWithHistory' ? size + historyBytesOf(leaf) : size;
 }
 
-function listedItemOf(leaf: StoredListedFileLeaf, item: FileEntry): FileListItem {
+function listedItemOf(
+  leaf: StoredListedFileLeaf,
+  item: FileEntry,
+  historyBytes: ReadonlyMap<string, number> | undefined,
+): FileListItem {
   if (item.kind === 'folder' || item.kind === 'symlink') return item;
-  return { ...item, historyBytes: historyBytesOf(leaf) };
+  return { ...item, historyBytes: historyBytes?.get(leaf.id) ?? historyBytesOf(leaf) };
 }
 
 function compareFileOrder(
@@ -498,6 +540,7 @@ function compareFileOrder(
 
 interface BuiltListing {
   readonly index: FileIndex;
+  readonly revision: string | undefined;
   readonly order: Uint32Array;
   readonly values?: Float64Array;
   readonly held?: ReadonlyMap<number, HeldEntry>;
@@ -513,10 +556,7 @@ async function buildListing(
 ): Promise<BuiltListing> {
   const kinds = query.kinds === undefined ? undefined : new Set(query.kinds);
   const selected: number[] = [];
-  const values =
-    sortsBySize(query) || query.sortBy === 'updatedAt'
-      ? new Float64Array(index.files.length)
-      : undefined;
+  const values = sortsByContent(query) ? new Float64Array(index.files.length) : undefined;
   const held = hold ? new Map<number, HeldEntry>() : undefined;
   const reasons = hold ? new Map<number, StoredFileReason | null>() : undefined;
   const lagging = new Set<number>();
@@ -556,13 +596,6 @@ async function buildListing(
   for (const [ordinal, { row }] of index.files.entries()) {
     if (kinds !== undefined && !kinds.has(row.kind)) continue;
     selected.push(ordinal);
-    if (
-      view !== undefined &&
-      row.kind === 'asset' &&
-      row.state === 'uploading' &&
-      !view.uploadTimes.has(row.id)
-    )
-      view.uploadTimes.set(row.id, row.updatedAt);
     if (row.kind === 'document') {
       if (values === undefined && held === undefined) continue;
       documents.push(ordinal);
@@ -577,9 +610,7 @@ async function buildListing(
     if (values === undefined) continue;
     if (query.sortBy === 'updatedAt') {
       values[ordinal] =
-        row.kind === 'asset' && row.state === 'uploading'
-          ? (view?.uploadTimes.get(row.id) ?? row.updatedAt)
-          : row.updatedAt;
+        view !== undefined && isUploading(row) ? listedUploadTime(view, row) : row.updatedAt;
     } else if (row.kind === 'asset') values[ordinal] = sortedSizeOf(row, row.size, query);
   }
   if (documents.length > 0) await readStats();
@@ -591,7 +622,25 @@ async function buildListing(
   order.sort((a, b) =>
     compareFileOrder(index.files[a], index.files[b], query, values?.[a], values?.[b]),
   );
-  return { index, order, values, held, lagging, reasons };
+  return { index, revision: view?.value, order, values, held, lagging, reasons };
+}
+
+async function refreshProgress(
+  index: FileIndex,
+  view: ListingRevision,
+  rows: readonly StoredFileRow[],
+): Promise<void> {
+  const documents = rows.flatMap((row) =>
+    row.kind === 'document' && !view.historyBytes.has(row.id) ? [row.id] : [],
+  );
+  const uploads = rows.flatMap((row) =>
+    isUploading(row) && !view.uploadTimes.has(row.id) ? [row.id] : [],
+  );
+  if (documents.length === 0 && uploads.length === 0) return;
+  const progress = await index.readProgress({ documents, uploads });
+  for (const [id, bytes] of progress.historyBytes)
+    if (!view.historyBytes.has(id)) view.historyBytes.set(id, bytes);
+  for (const [id, updatedAt] of progress.uploadTimes) listedUploadTime(view, { id, updatedAt });
 }
 
 async function pageOf(
@@ -602,18 +651,18 @@ async function pageOf(
   next: (end: number) => string,
   view?: ListingRevision,
 ): Promise<FilePage> {
-  const { index, order, values, held, lagging, reasons } = built;
+  const { index, revision, order, values, held, lagging, reasons } = built;
   const ordinals = order.subarray(offset, offset + query.limit);
-  const rows: StoredFileRow[] = [];
-  for (const ordinal of ordinals) {
-    if (held?.has(ordinal) && !lagging.has(ordinal)) continue;
-    const row = rowAt(index, ordinal);
-    rows.push(
-      view !== undefined && row.kind === 'asset' && row.state === 'uploading'
-        ? { ...row, updatedAt: view.uploadTimes.get(row.id) ?? row.updatedAt }
-        : row,
-    );
-  }
+  const read: StoredFileRow[] = [];
+  for (const ordinal of ordinals)
+    if (!held?.has(ordinal) || lagging.has(ordinal)) read.push(rowAt(index, ordinal));
+  const edited = view !== undefined && revision !== view.value;
+  if (edited) await refreshProgress(index, view, read);
+  const rows = read.map((row) =>
+    view === undefined || !isUploading(row)
+      ? row
+      : { ...row, updatedAt: listedUploadTime(view, row) },
+  );
   const fresh = await fileItemsOf(options, rows, query.includeDownloadLink);
   let unheld = 0;
   const items = Array.from(ordinals, (ordinal) => {
@@ -641,8 +690,9 @@ async function pageOf(
     }
   }
   const end = offset + items.length;
+  const shownHistory = values === undefined ? view?.historyBytes : undefined;
   return {
-    items: items.map((item, i) => listedItemOf(index.files[ordinals[i]].row, item)),
+    items: items.map((item, i) => listedItemOf(index.files[ordinals[i]].row, item, shownHistory)),
     nextCursor: end < order.length ? next(end) : null,
     ...(query.includeTotalCount ? { totalCount: order.length } : {}),
     folderRevision: query.recursive ? null : String(index.folderRevision),
@@ -660,10 +710,6 @@ function queryKeyOf(query: FileListingQuery): string {
     query.nameOrder,
     query.includeDownloadLink,
   ]);
-}
-
-function digest(value: string): string {
-  return createHash('sha256').update(value).digest('base64url').slice(0, 32);
 }
 
 type CursorMode = 'brain' | 'folder' | 'snapshot';
@@ -708,33 +754,41 @@ function matchesNoneOf(ifNoneMatch: string, etag: string): boolean {
 const MEMOIZED_LISTINGS = 8;
 const MEMO_BYTES = 8 * 1024 * 1024;
 
-function revisionMemo(options: FileListingOptions, view: ListingRevision) {
-  const indexes = new Map<string, Promise<FileIndex>>();
-  const pending = new Map<string, { scope: string; build: Promise<BuiltListing> }>();
-  const completed = new Map<string, { scope: string; listing: BuiltListing }>();
+interface IndexRead {
+  readonly scope: string;
+  readonly revision: string;
+  readonly index: Promise<FileIndex>;
+}
+
+function treeMemo(options: FileListingOptions, tree: string) {
+  const indexes = new Map<string, IndexRead>();
+  const pending = new Map<string, { read: IndexRead; build: Promise<BuiltListing> }>();
+  const completed = new Map<string, { read: IndexRead; listing: BuiltListing }>();
 
   function trim() {
-    const used = new Set<string>();
+    const used = new Set<IndexRead>();
     let bytes = 0;
     let count = 0;
-    for (const [key, { scope, listing }] of Array.from(completed).reverse()) {
+    for (const [key, { read, listing }] of Array.from(completed).reverse()) {
       bytes +=
-        2 * (key.length + scope.length) +
+        2 * (key.length + read.scope.length) +
         listing.order.byteLength +
         (listing.values?.byteLength ?? 0);
-      if (!used.has(scope)) bytes += listing.index.bytes;
+      if (!used.has(read)) bytes += listing.index.bytes;
       if (count > 0 && (count >= MEMOIZED_LISTINGS || bytes > (options.memoBytes ?? MEMO_BYTES))) {
         completed.delete(key);
       } else {
-        used.add(scope);
+        used.add(read);
         count++;
       }
     }
-    for (const { scope } of pending.values()) used.add(scope);
-    for (const scope of indexes.keys()) if (!used.has(scope)) indexes.delete(scope);
+    for (const { read } of pending.values()) used.add(read);
+    for (const [scope, read] of indexes) if (!used.has(read)) indexes.delete(scope);
   }
 
-  async function get(key: string, query: FileListingQuery, reading: FileListingOptions) {
+  async function get(query: FileListingQuery, reading: FileListingOptions, view: ListingRevision) {
+    const ordersContent = sortsByContent(query);
+    const key = `${ordersContent ? view.value : ''}|${queryKeyOf({ ...query, includeDownloadLink: false })}`;
     const hit = completed.get(key);
     if (hit !== undefined) {
       completed.delete(key);
@@ -743,6 +797,8 @@ function revisionMemo(options: FileListingOptions, view: ListingRevision) {
     }
     const active = pending.get(key);
     if (active !== undefined) return active.build;
+    if (query.cursor !== undefined && query.sortBy === 'sizeWithHistory')
+      throw new ListingChangedError();
     let folder = query.folder;
     if (folder !== null && 'path' in folder) {
       const resolved = await options.namespace.resolveDirectory(folder.path);
@@ -752,21 +808,31 @@ function revisionMemo(options: FileListingOptions, view: ListingRevision) {
       if (shared !== undefined) return shared;
     }
     const scope = JSON.stringify([folder, query.recursive]);
-    const index =
-      indexes.get(scope) ?? readIndex(options.namespace, { folder, recursive: query.recursive });
-    indexes.set(scope, index);
-    const build = index.then((tree) => buildListing(reading, tree, query, { view }));
-    pending.set(key, { scope, build });
+    const latest = indexes.get(scope);
+    const read =
+      latest !== undefined && (!ordersContent || latest.revision === view.value)
+        ? latest
+        : {
+            scope,
+            revision: view.value,
+            index: readIndex(options.namespace, { folder, recursive: query.recursive }),
+          };
+    indexes.set(scope, read);
+    const build = read.index.then(async (index) => ({
+      ...(await buildListing(reading, index, query, { view })),
+      revision: read.revision,
+    }));
+    pending.set(key, { read, build });
     try {
       const listing = await build;
-      completed.set(key, { scope, listing });
+      completed.set(key, { read, listing });
       return listing;
     } finally {
       if (pending.get(key)?.build === build) pending.delete(key);
       trim();
     }
   }
-  return { revision: view.value, get };
+  return { tree, get };
 }
 
 const SNAPSHOTS = 8;
@@ -777,7 +843,7 @@ export interface FileListing {
 }
 
 export function createFileListing(listingOptions: FileListingOptions): FileListing {
-  let memo: ReturnType<typeof revisionMemo> | undefined;
+  let memo: ReturnType<typeof treeMemo> | undefined;
   const snapshots = new Map<
     string,
     { readonly query: string; readonly listing: BuiltListing; expiresAt: number }
@@ -803,28 +869,30 @@ export function createFileListing(listingOptions: FileListingOptions): FileListi
       )
         return { kind: 'unchanged', etag };
       const offset = cursor?.offset ?? 0;
-      const wholeListing = query.recursive || sortsBySize(query) || query.sortBy === 'updatedAt';
+      const wholeListing = query.recursive || sortsByContent(query);
 
       if (wholeListing && view !== undefined) {
-        const revision = view.value;
-        if (cursor !== undefined && (cursor.mode !== 'brain' || cursor.validator !== revision))
+        const validator = cursor?.validator ?? `${view.tree}|${view.value}`;
+        const [tree, listed] = validator.split('|');
+        const unedited = listed === view.value;
+        if (
+          (cursor !== undefined && cursor.mode !== 'brain') ||
+          !listed ||
+          tree !== view.tree ||
+          (sortsByContent(query) && !unedited)
+        )
           throw new ListingChangedError();
-        if (memo?.revision !== revision) memo = revisionMemo(listingOptions, view);
-        const built = await memo.get(
-          queryKeyOf({ ...query, includeDownloadLink: false }),
-          query,
-          options,
-        );
+        if (memo?.tree !== view.tree) memo = treeMemo(listingOptions, view.tree);
+        const built = await memo.get(query, options, view);
         return {
           kind: 'page',
-          etag,
+          etag: unedited ? etag : undefined,
           page: await pageOf(
             options,
             built,
             query,
             offset,
-            (end) =>
-              encodeCursor({ query: queryDigest, mode: 'brain', validator: revision, offset: end }),
+            (end) => encodeCursor({ query: queryDigest, mode: 'brain', validator, offset: end }),
             view,
           ),
         };

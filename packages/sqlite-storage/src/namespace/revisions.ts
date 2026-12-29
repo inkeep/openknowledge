@@ -191,7 +191,7 @@ export function touchDocumentNamespaceContent(
     fileModifiedAt ?? timestamp,
     docId,
   ]);
-  tx.wrote('document');
+  tx.wrote('document-modified-time');
   recordNamespaceContentChange(tx, {
     brainId: doc.brain_id,
     parentFolderId: doc.parent_folder_id,

@@ -7,6 +7,7 @@ import {
   type StoredFileKind,
   type StoredFileLeaf,
   type StoredFileListing,
+  type StoredFileProgress,
   type StoredFileReference,
   type StoredFileRow,
   type StoredFileTree,
@@ -87,12 +88,12 @@ const FOLDER_COLUMNS = `n.folder_id, n.parent_folder_id, n.name, n.created_at, n
   r.child_count`;
 const FOLDER_JOIN = 'LEFT JOIN directory_revisions r ON r.parent_folder_key = n.folder_id';
 const FOLDER_FROM = `folders n ${FOLDER_JOIN}`;
-const DOC_COLUMNS = `doc_id, parent_folder_id, name, executable, created_at,
-  content_modified_at,
-  COALESCE((SELECT s.live_bytes FROM doc_log_state s
+const DOC_HISTORY_BYTES = `COALESCE((SELECT s.live_bytes FROM doc_log_state s
     WHERE s.doc_id = docs.doc_id AND s.epoch = docs.current_epoch), 0)
   + COALESCE((SELECT SUM(k.total_bytes) FROM doc_keyframes k
     WHERE k.doc_id = docs.doc_id AND k.epoch = docs.current_epoch), 0) AS history_bytes`;
+const DOC_COLUMNS = `doc_id, parent_folder_id, name, executable, created_at,
+  content_modified_at, ${DOC_HISTORY_BYTES}`;
 const ASSET_COLUMNS = `asset_id, parent_folder_id, name, ext, sha256, digest_kind, part_size,
   byte_length, content_type, executable, created_at, content_modified_at`;
 const LISTED_ASSET_COLUMNS = `${ASSET_COLUMNS},
@@ -269,8 +270,37 @@ export class SqliteNamespaceRepository {
         folderPath,
         folderRevision: this.#folderRevision(tx, folderId),
         materialize: this.#materialize.bind(this),
+        readProgress: this.#readProgress.bind(this),
       };
     });
+  }
+
+  async #readProgress(ids: {
+    readonly documents: readonly string[];
+    readonly uploads: readonly string[];
+  }): Promise<StoredFileProgress> {
+    return this.#db.transaction(
+      (tx) => ({
+        historyBytes: new Map(
+          tx
+            .query<{ doc_id: string; history_bytes: number }>(
+              `SELECT docs.doc_id, ${DOC_HISTORY_BYTES}
+             FROM json_each(?) requested CROSS JOIN docs
+             WHERE docs.doc_id = requested.value AND docs.brain_id = ? AND docs.deleted_at IS NULL`,
+              [JSON.stringify(ids.documents), this.#brainId],
+            )
+            .rows.map((row) => [row.doc_id, Number(row.history_bytes)]),
+        ),
+        uploadTimes: new Map(
+          this.#uploadRows(
+            tx,
+            `brain_id = ? AND ${HELD_UPLOAD} AND asset_id IN (SELECT value FROM json_each(?))`,
+            [this.#brainId, JSON.stringify(ids.uploads)],
+          ).map((upload) => [upload.id, upload.updatedAt]),
+        ),
+      }),
+      { mode: 'deferred' },
+    );
   }
 
   async fileById(kind: StoredFileKind, id: string): Promise<StoredFileRow | undefined> {
