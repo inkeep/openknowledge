@@ -190,6 +190,19 @@ describe('a taken cloud name', () => {
     });
   });
 
+  test('can use the last admitted suffix after a case-folded collision', () => {
+    const filename = 'CAFE\u0301.tar.gz';
+    const last = 'CAFE\u0301.tar-99.gz';
+    expect(
+      resolveCloudAssetName({
+        filename,
+        now: FIXED_CLOCK,
+        takenFolds: new Set(['café.tar.gz']),
+        admits: (name) => name === filename || name === last,
+      }),
+    ).toEqual({ ok: true, name: last, fold: 'café.tar-99.gz' });
+  });
+
   test('a suffix that would push the name past the byte limit is never offered', () => {
     const atLimit = `${'a'.repeat(STORED_ASSET_NAME_MAX_BYTES - 4)}.png`;
     expect(stored(atLimit, { taken: [atLimit] })).toEqual({

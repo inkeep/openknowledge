@@ -393,22 +393,27 @@ function linkedMentions(text: string, anchors: ReadonlyMap<string, string>): str
   );
 }
 
-function linkedDescriptions(node: unknown, anchors: ReadonlyMap<string, string>): unknown {
-  if (Array.isArray(node)) return node.map((item) => linkedDescriptions(item, anchors));
+function linkedDescriptions(node: unknown, link: (text: string) => string): unknown {
+  if (Array.isArray(node)) return node.map((item) => linkedDescriptions(item, link));
   if (!isRecord(node)) return node;
   return Object.fromEntries(
     Object.entries(node).map(([key, value]) => {
       if (VALUE_KEYWORDS.has(key)) return [key, value];
-      if (key === 'description' && typeof value === 'string')
-        return [key, linkedMentions(value, anchors)];
-      return [key, linkedDescriptions(value, anchors)];
+      if (key === 'description' && typeof value === 'string') return [key, link(value)];
+      return [key, linkedDescriptions(value, link)];
     }),
   );
 }
 
 function linkOperationMentions(document: ReferenceDocument): void {
   const anchors = operationAnchors(document);
-  Object.assign(document, linkedDescriptions(document, anchors));
+  const ids = [...anchors.keys()];
+  const hasComplexIds = ids.some((id) => /\W/.test(id));
+  const link = (text: string) =>
+    text.includes('`') && (hasComplexIds || ids.some((id) => text.includes(id)))
+      ? linkedMentions(text, anchors)
+      : text;
+  Object.assign(document, linkedDescriptions(document, link));
 }
 
 function sortModels(document: ReferenceDocument): void {

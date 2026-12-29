@@ -325,6 +325,11 @@ describe('the API reference view of a published document', () => {
       '[See `me_get` details](#elsewhere) and ``me_get``.',
       '[See `me_get` details](#elsewhere) and [``me_get``](#tag/account/GET/v1/me).',
     ],
+    [
+      'a padded mention after escaped backticks',
+      '\\`me_get\\` and ` me_get `.',
+      '\\`me_get\\` and [` me_get `](#tag/account/GET/v1/me).',
+    ],
     ['a fenced block', 'Call it:\n\n```\n`me_get`\n```', 'Call it:\n\n```\n`me_get`\n```'],
     [
       'a reference link',
@@ -336,6 +341,24 @@ describe('the API reference view of a published document', () => {
     (at(published, 'paths', '/v1/brains/{brainId}', 'get') as Json).description = written;
     expect(at(viewOf(published), 'paths', '/v1/brains/{brainId}', 'get', 'description')).toBe(
       shown,
+    );
+  });
+
+  test('links an operation ID with an escaped pipe in a Markdown table', () => {
+    const published = publishedFixture();
+    published.paths = {
+      '/v1/me': {
+        get: {
+          operationId: 'read|page',
+          tags: ['account'],
+          description: '| Operation |\n| --- |\n| `read\\|page` |',
+          responses: {},
+        },
+      },
+    };
+
+    expect(at(viewOf(published), 'paths', '/v1/me', 'get', 'description')).toBe(
+      '| Operation |\n| --- |\n| [`read\\|page`](#tag/account/GET/v1/me) |',
     );
   });
 

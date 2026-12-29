@@ -67,16 +67,17 @@ function extensionOf(name: string): string {
   return dot <= 0 ? '' : name.slice(dot);
 }
 
-export function assetCollisionCandidates(name: string): readonly string[] {
+function* iterAssetCollisionCandidates(name: string): Iterable<string> {
+  yield name;
   const ext = extensionOf(name);
   const stem = name.slice(0, name.length - ext.length);
-  return [
-    name,
-    ...Array.from(
-      { length: ASSET_COLLISION_SUFFIX_LIMIT },
-      (_unused, index) => `${stem}-${index + 1}${ext}`,
-    ),
-  ];
+  for (let suffix = 1; suffix <= ASSET_COLLISION_SUFFIX_LIMIT; suffix++) {
+    yield `${stem}-${suffix}${ext}`;
+  }
+}
+
+export function assetCollisionCandidates(name: string): readonly string[] {
+  return [...iterAssetCollisionCandidates(name)];
 }
 
 export type AssetNameRefusalReason = 'reserved-name' | 'trailing-space' | 'collision-exhausted';
@@ -164,7 +165,7 @@ function firstFreeCandidate(
   takenFolds: ReadonlySet<string>,
   admits: (candidate: string) => boolean = () => true,
 ): Extract<AssetNameResolution, { ok: true }> | undefined {
-  for (const candidate of assetCollisionCandidates(proposed)) {
+  for (const candidate of iterAssetCollisionCandidates(proposed)) {
     if (!admits(candidate)) continue;
     const fold = foldAssetName(candidate);
     if (!takenFolds.has(fold)) return { ok: true, name: candidate, fold };
