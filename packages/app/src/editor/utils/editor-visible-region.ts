@@ -61,9 +61,19 @@ function barsAboveKeyboardPx(boundary: Element | null): number {
   return Math.max(0, bars - (box.bottom - visibleBottomPx(box)));
 }
 
-export function scrollportVisibleBand(scrollport: Element): { top: number; bottom: number } {
+export interface ScrollportBand {
+  readonly top: number;
+  readonly bottom: number;
+}
+
+export function scrollportVisibleBand(scrollport: Element): ScrollportBand {
   const box = scrollport.getBoundingClientRect();
   return { top: box.top, bottom: visibleBottomPx(box) - barsAboveKeyboardPx(scrollport) };
+}
+
+export function scrollportBandAboveBars(scrollport: Element): ScrollportBand {
+  const { top, bottom } = scrollport.getBoundingClientRect();
+  return { top, bottom: bottom - barsAboveKeyboardPx(null) };
 }
 
 // precedent #floating-ui-positioning

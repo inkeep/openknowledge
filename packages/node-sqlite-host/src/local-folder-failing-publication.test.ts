@@ -690,6 +690,7 @@ test('a page renamed in the app while another program holds its old file leaves 
     await pageRenamedWhileItsOldFileIsHeld('EBUSY');
   const renamed = host.localBrain.storage.docRegistry.idForPath(storedDocumentPath('renamed.md'));
 
+  await files.reconcile();
   writeFileSync(oldFile, '# A\n\nSaved by the other program.\n');
   await files.reconcile();
   await files.reconcile();

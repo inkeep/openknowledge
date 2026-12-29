@@ -1,6 +1,9 @@
+import { sharedExtensions } from '@inkeep/openknowledge-core';
 import { render } from '@testing-library/react';
+import { Editor } from '@tiptap/core';
 import { createRef } from 'react';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { type LandingOutcome, startLanding } from '@/editor/landing-controller';
 import {
   BODY_ANCHOR_ATTR,
@@ -213,4 +216,58 @@ test('restores the rich-text reading position after a source-mode reveal lands a
   expect(scroller.scrollTop, 'rich-text pane after returning from source mode').toBe(
     grownHeaderHeight + readingOffset,
   );
+});
+
+test('the line one writes comes back above the keyboard when the page gets lower only after the visible part has', async ({
+  onTestFinished,
+}) => {
+  const documentPath = `written-line-${crypto.randomUUID()}.md`;
+  const element = document.createElement('div');
+  const editor = new Editor({
+    element,
+    extensions: sharedExtensions,
+    content: '<p>Flour</p>'.repeat(60),
+  });
+  registerEditor(documentPath, editor);
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    unregisterEditor(documentPath, editor);
+    editor.destroy();
+  });
+  const holdEditor = (slot: HTMLDivElement | null) => {
+    slot?.append(element);
+  };
+  const page = (height: number) => (
+    <div style={{ height }}>
+      <ScrollPreservingContainer isActive documentPath={documentPath} mode="wysiwyg">
+        <div ref={holdEditor} />
+      </ScrollPreservingContainer>
+    </div>
+  );
+  const { getByTestId, rerender } = render(page(500));
+  const scroller = getByTestId('editor-scroll-container');
+  const line = () => editor.view.coordsAtPos(editor.state.selection.head);
+  const lineIsOnThePage = () => {
+    const { top, bottom } = scroller.getBoundingClientRect();
+    return line().top >= top && line().bottom <= bottom;
+  };
+  const twoFrames = () =>
+    new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  editor.view.focus();
+  editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+  scroller.scrollTop = scroller.scrollHeight;
+  await expect.poll(lineIsOnThePage).toBe(true);
+  await twoFrames();
+
+  const keyboardTop = 200;
+  expect(line().top).toBeGreaterThan(keyboardTop);
+  vi.stubGlobal('visualViewport', { pageTop: 0, height: keyboardTop });
+  document.dispatchEvent(new Event('selectionchange'));
+  await twoFrames();
+  rerender(page(keyboardTop - scroller.getBoundingClientRect().top));
+
+  await expect.poll(lineIsOnThePage).toBe(true);
+  expect(editor.view.hasFocus()).toBe(true);
 });

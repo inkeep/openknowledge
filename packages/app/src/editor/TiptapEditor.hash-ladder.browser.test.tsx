@@ -175,7 +175,7 @@ describe('TiptapEditor deep-link hash ladder', () => {
 
     window.history.back();
     await expect.poll(() => belowPaneTop('garden'), SETTLES).toBe(0);
-    editorEntry?.editor.view.dom.focus({ preventScroll: true });
+    editorEntry?.editor.view.focus();
     window.history.back();
     await expect.poll(() => portalTarget.scrollTop, SETTLES).toBe(123);
     expect(document.activeElement).toBe(portalTarget);

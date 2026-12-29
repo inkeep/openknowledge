@@ -3,7 +3,11 @@ import { getVisibleEditorForDoc } from './active-editor';
 import { DOCUMENT_SCROLL_HOST_SELECTOR, FULL_PAGE_CM_SCROLLPORTS } from './document-scrollports';
 import { getFullPageCmEntryForDoc } from './full-page-cm-views';
 import type { EditorSurface } from './selection-stats';
-import { scrollportVisibleBand } from './utils/editor-visible-region';
+import {
+  type ScrollportBand,
+  scrollportBandAboveBars,
+  scrollportVisibleBand,
+} from './utils/editor-visible-region';
 import { getEditorView } from './utils/get-editor-view';
 
 export const CARET_REVEAL_GAP_PX = 28;
@@ -109,26 +113,42 @@ export function isWritingIn(area: HTMLElement): boolean {
   );
 }
 
-function visibleBandFor({ scrollport, caretTop, caretBottom }: CaretRevealTarget) {
-  const { top, bottom } = scrollportVisibleBand(scrollport);
+function bandFor(
+  { scrollport, caretTop, caretBottom }: CaretRevealTarget,
+  { top, bottom }: ScrollportBand,
+): ScrollportBand {
   const roomForTheLine = bottom - top >= caretBottom - caretTop;
   return { top, bottom: roomForTheLine ? bottom : scrollport.getBoundingClientRect().bottom };
 }
 
-function isInSight(target: CaretRevealTarget): boolean {
-  const { top, bottom } = visibleBandFor(target);
+function isWithin(target: CaretRevealTarget, band: ScrollportBand): boolean {
+  const { top, bottom } = bandFor(target, band);
   const middle = (target.caretTop + target.caretBottom) / 2;
   return middle >= top && middle <= bottom;
 }
 
 export function caretPlaceIsInSight(documentPath: string, surface: EditorSurface): boolean {
   const target = __caretRevealTargetFor(documentPath, surface);
-  return target !== null && isInSight(target);
+  return target !== null && isWithin(target, scrollportVisibleBand(target.scrollport));
+}
+
+function writtenLineIsWithin(
+  documentPath: string,
+  surface: EditorSurface,
+  bandOf: (scrollport: Element) => ScrollportBand,
+): boolean {
+  const target = __caretRevealTargetFor(documentPath, surface);
+  return (
+    target !== null && isWritingIn(target.scrollport) && isWithin(target, bandOf(target.scrollport))
+  );
 }
 
 export function caretIsInView(documentPath: string, surface: EditorSurface): boolean {
-  const target = __caretRevealTargetFor(documentPath, surface);
-  return target !== null && isWritingIn(target.scrollport) && isInSight(target);
+  return writtenLineIsWithin(documentPath, surface, scrollportVisibleBand);
+}
+
+export function caretIsInScrollport(documentPath: string, surface: EditorSurface): boolean {
+  return writtenLineIsWithin(documentPath, surface, scrollportBandAboveBars);
 }
 
 export function keepCaretInView({
@@ -144,7 +164,7 @@ export function keepCaretInView({
   const target = __caretRevealTargetFor(documentPath, surface);
   if (!target || !isWritingIn(target.scrollport)) return;
   const { scrollport, caretTop, caretBottom } = target;
-  const { top, bottom } = visibleBandFor(target);
+  const { top, bottom } = bandFor(target, scrollportVisibleBand(scrollport));
   if (bottom - top < caretBottom - caretTop) return;
   if (caretBottom > bottom) scrollport.scrollTop += Math.ceil(caretBottom - bottom);
   else if (caretTop < top) scrollport.scrollTop -= Math.ceil(top - caretTop);

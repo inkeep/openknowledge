@@ -8,7 +8,7 @@ import { publishAskComposerHeight } from './ask-composer-inset';
 import {
   __caretRevealTargetFor,
   CARET_REVEAL_GAP_PX,
-  caretIsInView,
+  caretIsInScrollport,
   keepCaretInView,
   revealCaretAboveComposerCard,
 } from './caret-reveal';
@@ -396,7 +396,7 @@ describe('resizing a page follows only a caret that was in sight before reflow',
     text.focus({ preventScroll: true });
     scroller.scrollTop = RESTING_SCROLL_TOP;
 
-    const wasVisible = caretIsInView(DOC_NAME, 'source');
+    const wasVisible = caretIsInScrollport(DOC_NAME, 'source');
     scroller.style.height = '300px';
     showCaret(after);
     keepCaretInView({
@@ -420,7 +420,7 @@ describe('resizing a page follows only a caret that was in sight before reflow',
     scroller.scrollTop = RESTING_SCROLL_TOP;
     publishAskComposerHeight(120);
 
-    const wasVisible = caretIsInView(DOC_NAME, 'source');
+    const wasVisible = caretIsInScrollport(DOC_NAME, 'source');
     scroller.style.height = '200px';
     keepCaretInView({ documentPath: DOC_NAME, surface: 'source', wasVisible });
 

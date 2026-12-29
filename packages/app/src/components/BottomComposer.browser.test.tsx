@@ -1328,30 +1328,51 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
   });
 
   test.each([
-    ['keeps the line written on the page above Ask AI', 0, true],
-    ['leaves a page alone whose line was already behind Ask AI', 60, false],
-  ])('a notice that a message was not sent %s', async (_, behindPx, follows) => {
-    const { scrollportVisibleBand } = await import('@/editor/utils/editor-visible-region');
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    const port = plantScrollport(100);
-    renderComposer();
-    await typePrompt('summarize this doc');
-    await pressEnterInPrompt();
-    await waitFor(() => expect(startThreadOpts).toHaveLength(1));
-    await cardResizeDelivered();
-    const before = scrollportVisibleBand(port.el).bottom;
-    const editor = caretEditor(port, before + behindPx + port.el.scrollTop);
-    await registerCaseEditor('notes.md', editor);
-    editor.view.focus();
-    expect(editor.view.hasFocus()).toBe(true);
+    { page: 'keeps the line written on the page above Ask AI', behindPx: 0, follows: true },
+    {
+      page: 'leaves a page alone whose line was already behind Ask AI',
+      behindPx: 60,
+      follows: false,
+    },
+    {
+      page: 'leaves a zoomed page alone whose line is out of sight',
+      behindPx: 0,
+      outOfSightPx: 100,
+      follows: false,
+    },
+  ])(
+    'a notice that a message was not sent $page',
+    async ({ behindPx, outOfSightPx = 0, follows }) => {
+      const { publishedAskComposerHeightPx } = await import('@/editor/ask-composer-inset');
+      const { scrollportVisibleBand } = await import('@/editor/utils/editor-visible-region');
+      registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+      const port = plantScrollport(100);
+      renderComposer();
+      await typePrompt('summarize this doc');
+      await pressEnterInPrompt();
+      await waitFor(() => expect(startThreadOpts).toHaveLength(1));
+      await cardResizeDelivered();
+      const heightBefore = publishedAskComposerHeightPx();
+      const cardEdge = scrollportVisibleBand(port.el).bottom;
+      const editor = caretEditor(port, cardEdge + behindPx + port.el.scrollTop);
+      await registerCaseEditor('notes.md', editor);
+      editor.view.focus();
+      expect(editor.view.hasFocus()).toBe(true);
+      if (outOfSightPx > 0) {
+        onTestFinished(() => {
+          vi.unstubAllGlobals();
+        });
+        vi.stubGlobal('visualViewport', { pageTop: 0, height: cardEdge - outOfSightPx });
+      }
 
-    act(() => startThreadOpts[0]?.onSettled?.(false));
-    await screen.findByRole('alert');
-    await waitFor(() => expect(scrollportVisibleBand(port.el).bottom).toBeLessThan(before));
+      act(() => startThreadOpts[0]?.onSettled?.(false));
+      await screen.findByRole('alert');
+      await waitFor(() => expect(publishedAskComposerHeightPx()).toBeGreaterThan(heightBefore));
 
-    const grownBy = before - scrollportVisibleBand(port.el).bottom;
-    expect(port.el.scrollTop).toBe(100 + (follows ? Math.ceil(grownBy) : 0));
-  });
+      const grownBy = publishedAskComposerHeightPx() - heightBefore;
+      expect(port.el.scrollTop).toBe(100 + (follows ? Math.ceil(grownBy) : 0));
+    },
+  );
 
   test('reveals the caret when the composer opens and leaves the scrollport alone on a document switch', async () => {
     const port = plantScrollport(100);

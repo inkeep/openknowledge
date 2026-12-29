@@ -18,7 +18,7 @@ import {
 import { createPortal } from 'react-dom';
 import { EntityName } from '@/components/entity-name';
 import { Spinner } from '@/components/ui/spinner';
-import { caretIsInView, isWritingIn, keepCaretInView } from '@/editor/caret-reveal';
+import { caretIsInScrollport, isWritingIn, keepCaretInView } from '@/editor/caret-reveal';
 import { type PoolEntrySnapshot, useDocumentContext } from '@/editor/DocumentContext';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { evictTiptapView, peekRenameSnapshot, setActivityMountList } from '@/editor/editor-cache';
@@ -812,7 +812,7 @@ export function ScrollPreservingContainer({
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (el.clientWidth !== observedWidth.current || el.clientHeight !== height) return;
-        caretVisible.current = isWritingIn(el) && caretIsInView(documentPath, surface);
+        caretVisible.current = isWritingIn(el) && caretIsInScrollport(documentPath, surface);
       });
     };
     rememberCaret();
