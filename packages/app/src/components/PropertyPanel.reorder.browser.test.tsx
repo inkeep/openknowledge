@@ -2,6 +2,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
+import { recordStatusMessages } from '../../tests/foundation/status-messages.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import {
   announced,
@@ -54,12 +55,16 @@ describe('putting properties in another order', () => {
     );
     expect(shownProperties()).toEqual(['metadata', 'version', 'author', 'license']);
 
+    await expect.element(grip('license')).toHaveAccessibleDescription(/Space.*arrow keys.*Escape/);
     await liftWithKeyboard(grip('license'));
     await moveLiftedOver('ArrowUp', 'author');
     await userEvent.keyboard('[Space]');
 
     await expect.poll(shownProperties).toEqual(['metadata', 'version', 'license', 'author']);
     await expect.element(grip('license')).toHaveFocus();
+    await expect
+      .element(page.getByRole('status').filter({ hasText: 'Moved license to position 2 of 3' }))
+      .toBeInTheDocument();
     expect(source()).toBe(
       '---\nmetadata:\n  version: 1.0.0\n  license: MIT\n  author: Alex\n---\n\n# Body\n',
     );
@@ -100,6 +105,16 @@ describe('putting properties in another order', () => {
     await userEvent.keyboard('{Enter}');
     await expect.poll(shownProperties).toEqual(['status', 'cluster', 'title']);
   });
+});
+
+test('a property back over its own row says where it is, not that it was picked up again', async () => {
+  openProperties(PAGE);
+  await liftWithKeyboard(grip('title'));
+  await announced(/^Picked up title from Properties\. 1 of 3$/);
+  await moveLiftedOver('ArrowDown', 'status');
+  await moveLiftedOver('ArrowUp', 'title');
+  await userEvent.keyboard('{Escape}');
+  await announced(/^Cancelled moving title\.$/);
 });
 
 describe('a move that would change the value of a property', () => {
@@ -187,10 +202,50 @@ describe('a drag while the properties change', () => {
     await moveLiftedOver('ArrowDown', 'status');
     await userEvent.keyboard('[Space]');
 
-    await announced(/Dragging was cancelled/);
+    await announced(/^Cancelled moving title\.$/);
     await expect.element(grip('title')).not.toHaveAttribute('aria-pressed', 'true');
     expect(shownProperties()).toEqual(['title', 'status', 'cluster', 'priority']);
     expect(source()).toBe(edited);
+  });
+
+  test.each([
+    {
+      change: 'renames the property',
+      before: PAGE,
+      lifted: 'title',
+      after: PAGE.replace('title:', 'heading:'),
+      shown: ['heading', 'status', 'cluster'],
+      message: /^Cancelled moving title\.$/,
+    },
+    {
+      change: 'removes the property',
+      before: PAGE,
+      lifted: 'title',
+      after: PAGE.replace('title: Initial\n', ''),
+      shown: ['status', 'cluster'],
+      message: /^Cancelled moving title\.$/,
+    },
+    {
+      change: 'removes the property from the one it is inside',
+      before: '---\nmetadata:\n  version: 1.0.0\n  author: Alex\n  license: MIT\n---\n',
+      lifted: 'license',
+      after: '---\nmetadata:\n  version: 1.0.0\n  author: Alex\n---\n',
+      shown: ['metadata', 'version', 'author'],
+      message: /^license was not moved\.$/,
+    },
+  ])('only says so, by its first name, when someone else $change', async (move) => {
+    const { source, someoneElseSaves } = openProperties(move.before);
+    await liftWithKeyboard(grip(move.lifted));
+    const messages = recordStatusMessages(document.body);
+
+    someoneElseSaves(move.after);
+    await expect.poll(shownProperties).toEqual(move.shown);
+    await userEvent.keyboard('[Space]');
+
+    await announced(move.message);
+    expect(messages).toContainEqual(expect.stringMatching(move.message));
+    expect(messages).not.toContainEqual(expect.stringMatching(/ is over /));
+    expect(source()).toBe(move.after);
   });
 
   const REPEATED = '---\nstatus: draft\nowner: Alex\nstatus: final\npriority: high\n---';
@@ -204,7 +259,7 @@ describe('a drag while the properties change', () => {
     await moveLiftedOver('ArrowDown', 'owner');
     await userEvent.keyboard('[Space]');
 
-    await announced(/Dragging was cancelled/);
+    await announced(/^Cancelled moving status\.$/);
     expect(source()).toBe(edited);
   });
 
@@ -216,7 +271,7 @@ describe('a drag while the properties change', () => {
     for (const passed of ['owner', 'status', 'priority']) await moveLiftedOver('ArrowDown', passed);
     await userEvent.keyboard('[Space]');
 
-    await announced(/Dragging was cancelled/);
+    await announced(/^Cancelled moving status\.$/);
     expect(shownProperties()).toEqual(['status', 'owner', 'status', 'priority']);
     expect(source()).toBe(REPEATED);
   });
@@ -232,7 +287,9 @@ describe('a drag while the properties change', () => {
     await moveLiftedOver('ArrowDown', 'owner');
     await userEvent.keyboard('[Space]');
 
-    await announced(/was dropped over droppable area owner/);
+    await expect
+      .element(page.getByRole('status').filter({ hasText: 'Moved status to position 2 of 4' }))
+      .toBeInTheDocument();
     await expect
       .poll(source)
       .toBe(edited.replace('status: draft\nowner: Alex\n', 'owner: Alex\nstatus: draft\n'));

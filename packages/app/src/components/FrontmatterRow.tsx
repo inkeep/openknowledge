@@ -322,7 +322,8 @@ const MENU_FOCUS_BY_KEY: Partial<Record<string, 'first' | 'last'>> = {
   ArrowUp: 'last',
 };
 
-const SORTABLE_ROW_BEING_DRAGGED = '[aria-roledescription="sortable"][aria-pressed="true"]';
+const SORTABLE_ROW_BEING_DRAGGED =
+  ':is([aria-roledescription="sortable"], [data-property-grip])[aria-pressed="true"]';
 
 function SortableRowBody({
   sortableId,
@@ -400,6 +401,8 @@ function SortableRowBody({
         aria-expanded={movable ? moveMenuOpen : undefined}
         aria-keyshortcuts={movable ? 'ArrowDown ArrowUp' : undefined}
         {...attributes}
+        data-property-grip=""
+        aria-roledescription={undefined}
         {...listeners}
         onKeyDown={(event) => {
           listeners?.onKeyDown?.(event);

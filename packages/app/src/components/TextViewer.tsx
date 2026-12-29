@@ -8,12 +8,14 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { codeMirrorContentAttributes } from '@/editor/code-mirror-content-attributes';
 import { ignoreNonTextPaste } from '@/editor/code-mirror-paste';
 import { okCmTheme, okSyntaxHighlight } from '@/editor/extensions/cm-theme';
+import { searchPhrases } from '@/editor/source-mode-setup';
 import { type AssetTextRefusal, isUnreadableAsText } from '@/lib/asset-text-client';
 import { cn } from '@/lib/utils';
 import { useCopyFromTextViewer } from './copy-while-reading';
 import { FileViewerRegion } from './file-viewer-region';
 import { indentUnitFromDocument } from './indent-unit-from-document';
 import { loadCodeHighlight, textViewerLanguage } from './text-viewer-languages';
+import { useTextFileFind } from './use-text-file-find';
 import { useViewerText, type ViewerTextSource } from './use-viewer-text';
 import { ViewerErrorPane, ViewerLoadingPane } from './ViewerStatusPane';
 import { resolveViewerOpenFile } from './viewer-open-file';
@@ -64,6 +66,7 @@ export function TextViewer({
 }: TextViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  useTextFileFind(viewRef);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -97,6 +100,7 @@ export function TextViewer({
       const extensions = [
         codeMirrorContentAttributes(fileName),
         ignoreNonTextPaste,
+        searchPhrases,
         basicSetup,
         syntaxHighlighting(okSyntaxHighlight),
         ...(language ? [language] : []),

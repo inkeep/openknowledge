@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { PaletteBrainSwitchContext } from '@/components/palette-brain-switch';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { recordStatusMessages } from '../../tests/foundation/status-messages.test-helper';
 import { ShellSearchPalette } from './ShellSearchPalette';
 
 test('typing finds a brain, Enter opens it, the shortcut opens the search again, picking a brain to search in starts from the first row, and a browser that translates the page leaves every name', async () => {
@@ -146,4 +147,62 @@ test('the message for no matches fills a status that was there while rows were s
   const status = message.element().closest('[role="status"]');
   expect(waiting).toContain(status);
   expect(status?.closest('[role="listbox"]')).toBeNull();
+});
+
+test.each([
+  { opened: 'a page', query: 'harbor', rows: ['Trip'] },
+  { opened: 'a brain of another workspace', query: 'orchard', rows: ['Orchard manual', 'Trip'] },
+])('opening $opened announces nothing while the search closes', async ({ opened, query, rows }) => {
+  const trip = { kind: 'file', path: 'Trip.md', name: 'Trip', title: 'Trip' } as const;
+  const open = vi.fn();
+  renderWithI18n(
+    <PaletteBrainSwitchContext
+      value={{
+        workspaceKey: 'north',
+        brains: [
+          {
+            key: 'orchard',
+            name: 'Orchard manual',
+            workspaceName: 'South',
+            icon: null,
+            switchTo: () => open('a brain of another workspace'),
+          },
+        ],
+        brainSearch: {
+          current: null,
+          brains: [{ key: 'harvest', name: 'Harvest plans', icon: null }],
+          queryKey: (brainKey, text) => ['quiet close', brainKey, text],
+          search: (_brainKey, text) =>
+            Promise.resolve({
+              entries: text === 'zebra' ? [] : [trip],
+              pageFiles: [],
+              rows: 0,
+              truncated: false,
+            }),
+          open: () => open('a page'),
+        },
+      }}
+    >
+      <ShellSearchPalette />
+    </PaletteBrainSwitchContext>,
+  );
+  const search = page.getByRole('combobox', { name: 'Search' });
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect.element(search).toHaveFocus();
+  const popup = page.getByRole('dialog').element();
+  const messages = recordStatusMessages(popup);
+  await search.fill('zebra');
+  await expect.poll(() => messages).toContain('No matches.');
+  await search.fill(query);
+  const shownRows = () =>
+    page
+      .getByRole('option')
+      .elements()
+      .map((row) => row.textContent);
+  await expect.poll(shownRows).toEqual(rows.map((name) => expect.stringContaining(name)));
+  messages.length = 0;
+  await userEvent.keyboard('{Enter}');
+  await expect.element(popup).not.toBeInTheDocument();
+  expect(open.mock.calls).toEqual([[opened]]);
+  expect(messages).toEqual([]);
 });

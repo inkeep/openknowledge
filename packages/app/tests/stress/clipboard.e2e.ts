@@ -230,14 +230,21 @@ test('Select All with a version from the Timeline open does not take the page un
   await entry.click();
   const version = page.getByTestId('timeline-diff-pane');
   await expect(version.getByText('pears', { exact: true })).toBeVisible();
-  const copied = async () => {
+  const copyAll = async () => {
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('ControlOrMeta+c');
-    return clipboardFormats(page);
+  };
+  const copiedSource = async () => {
+    await copyAll();
+    return page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      return { types: item?.types, text: (await navigator.clipboard.readText()).trim() };
+    });
   };
 
   await expect(page.locator('[data-timeline-entry-version][aria-pressed="true"]')).toBeFocused();
-  const formatted = await copied();
+  await copyAll();
+  const formatted = await clipboardFormats(page);
   expect(
     await version.evaluate((pane) => document.getSelection()?.getRangeAt(0).intersectsNode(pane)),
   ).toBe(true);
@@ -251,13 +258,14 @@ test('Select All with a version from the Timeline open does not take the page un
   ).toContainText('Three plums.');
   await version.getByTestId('timeline-diff-render-source').click();
   await version.getByText('Two **pears**.').click();
-  expect((await copied()).text.trim()).toMatch(
-    /^Two \*\*pears\*\*\.\s+```js\s+const weight = 3;\s+```$/,
-  );
+  expect(await copiedSource()).toEqual({
+    types: ['text/plain'],
+    text: `Two **pears**.\n\n${code}`,
+  });
 
   await version.getByTestId('timeline-diff-compare-current').click();
   await expect(version.getByText('Three plums.')).toBeVisible();
-  expect((await copied()).text.trim()).toMatch(
+  expect((await copiedSource()).text).toMatch(
     /^Three plums\.\s+Two \*\*pears\*\*\.\s+```js\s+const weight = 3;\s+```$/,
   );
 });

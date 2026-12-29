@@ -1,6 +1,8 @@
+import { act } from '@testing-library/react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { getPageListCache, subscribePageListCache } from '@/editor/page-list-cache';
+import { setBrowserBrainEntryAccess, VIEW_ONLY_ACCESS } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { emitCreateUntitledFile } from '@/lib/create-file-events';
 import { emitDocumentsChanged } from '@/lib/documents-events';
@@ -154,6 +156,22 @@ test('a Duplicate that gets no answer keeps the placeholder, says it could not c
   await expect.element(row('source.md')).toBeVisible();
 });
 
+function recordClipboardMessages(): string[] {
+  const heard: string[] = [];
+  const observer = new MutationObserver((changes) => {
+    for (const { target, addedNodes } of changes) {
+      if (!(target instanceof Element)) continue;
+      const region = target.closest('[role="status"], [aria-live]');
+      if (region === null || region.getAttribute('aria-live') === 'off') continue;
+      for (const { textContent } of addedNodes)
+        if (textContent && /^(Copied|Cut): /.test(textContent)) heard.push(textContent);
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  onTestFinished(() => observer.disconnect());
+  return heard;
+}
+
 async function markTwoPages() {
   await row('source.md').click();
   await expect.element(notice(BRAIN_NOTE_TEXT)).toBeVisible();
@@ -165,10 +183,12 @@ async function markTwoPages() {
 test('cut moves both marked pages to the focused folder in one undo step', async () => {
   const { paths } = await openFilesWindow({ trashRetentionDays: 30 });
   await markTwoPages();
+  const heard = recordClipboardMessages();
   await userEvent.keyboard(
     '{ControlOrMeta>}x{/ControlOrMeta}{Home}{ControlOrMeta>}v{/ControlOrMeta}',
   );
   await expect.poll(paths).toEqual(expect.arrayContaining(['notes/source.md', 'notes/other.md']));
+  expect(heard).toEqual(['Cut: 2 items']);
   await expect.element(notice('Moved 2 items')).toBeVisible();
 
   await expect.poll(shownAddress).toBe('notes/source.md');
@@ -1230,3 +1250,38 @@ test.each(['shortcut', 'menu'])(
     await expect.poll(paths).toContain('source copy.md');
   },
 );
+
+test('Copy and Cut announce the focused file even when the open page is selected', async () => {
+  const { paths } = await openFilesWindow();
+  await row('source.md').dblClick();
+  await row('other.md').click();
+  await expect.poll(shownAddress).toBe('other.md');
+  await tab('source.md').click();
+  await expect.poll(shownAddress).toBe('source.md');
+  await expect.element(row('source.md')).toHaveAttribute('aria-selected', 'true');
+  const current = row('source.md').element();
+  if (!(current instanceof HTMLElement)) throw new Error('The row cannot take focus');
+  current.focus();
+  await userEvent.keyboard('{ArrowUp}');
+  expect(treeRoot()?.activeElement).toBe(row('other.md').element());
+  await expect.element(row('source.md')).toHaveAttribute('aria-selected', 'true');
+  const heard = recordClipboardMessages();
+  await userEvent.keyboard('{ControlOrMeta>}ccx{/ControlOrMeta}');
+  expect(heard).toEqual(['Copied: other.md', 'Copied: other.md', 'Cut: other.md']);
+  await userEvent.keyboard('{Home}{ControlOrMeta>}v{/ControlOrMeta}');
+  await expect.poll(paths).toContain('notes/other.md');
+});
+
+test('Copy announces nothing once you may only view, because Paste does nothing then', async () => {
+  await openFilesWindow();
+  await row('other.md').click();
+  await expect.poll(shownAddress).toBe('other.md');
+  const heard = recordClipboardMessages();
+  await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}');
+  expect(heard).toEqual(['Copied: other.md']);
+
+  onTestFinished(() => setBrowserBrainEntryAccess(null));
+  act(() => setBrowserBrainEntryAccess(VIEW_ONLY_ACCESS));
+  await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}');
+  expect(heard).toEqual(['Copied: other.md']);
+});

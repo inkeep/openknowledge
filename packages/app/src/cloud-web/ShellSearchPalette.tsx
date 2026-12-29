@@ -291,12 +291,13 @@ function ShellSearchDialog({
       ) : null}
       <p
         ref={setCapNoticeSlot}
+        inert={!open}
         role="status"
         className="border-b px-4 py-1.5 text-muted-foreground text-xs empty:sr-only empty:border-0 empty:p-0"
         data-testid="command-palette-brains-cap"
       />
       <CommandEmpty>
-        {hasRows ? null : (
+        {!open || hasRows ? null : (
           <span>
             {trimmedQuery === '' ? <Trans>Type to search.</Trans> : <Trans>No matches.</Trans>}
           </span>

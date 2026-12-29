@@ -135,6 +135,14 @@ msgstr "{0, plural, other {#회 사용}}"
 msgid "{0, plural, one {A folder couldn't be read on this device} other {# folders couldn't be read on this device}}"
 msgstr "{0, plural, other {이 기기에서 폴더 #개를 읽을 수 없습니다}}"
 
+msgctxt "files clipboard"
+msgid "{0, plural, one {Copied: # item} other {Copied: # items}}"
+msgstr "{0, plural, other {복사됨: 항목 #개}}"
+
+msgctxt "files clipboard"
+msgid "{0, plural, one {Cut: # item} other {Cut: # items}}"
+msgstr "{0, plural, other {잘라냄: 항목 #개}}"
+
 msgid "{0, plural, one {Delete the other copy} other {Delete the other copies}}"
 msgstr "{0, plural, other {다른 사본 삭제}}"
 
@@ -1076,6 +1084,10 @@ msgstr "{label}을(를) 더 이상 복원할 수 없습니다."
 msgid "{label} is no longer in the trash."
 msgstr "{label}은(는) 더 이상 휴지통에 없습니다."
 
+msgctxt "property move"
+msgid "{label} is over {destination}. {position} of {total}"
+msgstr "{label}, 현재 {destination} 위에 있습니다. {total}개 중 {position}번째"
+
 msgid "{label} moved to the trash"
 msgstr "{label}을(를) 휴지통으로 이동했습니다"
 
@@ -1090,6 +1102,10 @@ msgstr "{label} 켬"
 
 msgid "{label} was changed again after it was deleted, so this delete can't be undone."
 msgstr "{label}이(가) 삭제된 후 다시 변경되어 이 삭제는 취소할 수 없습니다."
+
+msgctxt "property move"
+msgid "{label} was not moved."
+msgstr "{label} 위치가 바뀌지 않았습니다."
 
 msgid "{label} was restored. {guidance}"
 msgstr "{label}을(를) 복원했습니다. {guidance}"
@@ -3743,6 +3759,10 @@ msgstr "취소됨"
 msgid "Cancelled moving {0}."
 msgstr "{0} 이동을 취소했습니다."
 
+msgctxt "property move"
+msgid "Cancelled moving {label}."
+msgstr "{label} 이동을 취소했습니다."
+
 msgid "Cancelled uploads of {names} may still have made pages in the brain you added them to, under those names or numbered versions of them. A page that already had one of those names is not from these uploads."
 msgstr "취소된 {names} 업로드가 추가한 브레인에 이 이름들이나 번호가 붙은 이름으로 페이지를 만들었을 수 있습니다. 이 이름 중 하나를 이미 쓰고 있던 페이지는 이 업로드로 만들어진 것이 아닙니다."
 
@@ -4710,6 +4730,10 @@ msgstr "현재 블록을 문단으로 변환합니다."
 
 msgid "Copied"
 msgstr "복사됨"
+
+msgctxt "files clipboard"
+msgid "Copied: {fileName}"
+msgstr "복사됨: {fileName}"
 
 msgid "Copy"
 msgstr "복사"
@@ -6102,6 +6126,10 @@ msgstr "{limit}(으)로 잘렸습니다."
 
 msgid "Cut to fit."
 msgstr "크기에 맞게 잘렸습니다."
+
+msgctxt "files clipboard"
+msgid "Cut: {fileName}"
+msgstr "잘라냄: {fileName}"
 
 msgid "Danger"
 msgstr "위험"
@@ -10192,6 +10220,10 @@ msgstr "{label}을 왼쪽의 새 패널로 이동했습니다."
 msgid "Moved {label} to a new pane on the right."
 msgstr "{label}을 오른쪽의 새 패널로 이동했습니다."
 
+msgctxt "property move"
+msgid "Moved {label} to position {position} of {total}"
+msgstr "{label} 이동 완료. {total}개 중 {position}번째"
+
 msgid "Moved {label} to the Trash"
 msgstr "{label}을(를) 휴지통으로 이동했습니다"
 
@@ -12592,6 +12624,10 @@ msgstr "복사본을 저장할 위치를 선택하세요. 대상을 선택하면
 msgid "Picked up {0} from {1}."
 msgstr "{0}을 {1}에서 가져왔습니다."
 
+msgctxt "property move"
+msgid "Picked up {label} from {list}. {position} of {total}"
+msgstr "{list}에서 {label} 이동을 시작했습니다. {total}개 중 {position}번째"
+
 msgid "Pin tab"
 msgstr "탭 고정"
 
@@ -12700,6 +12736,9 @@ msgstr "편집기에서 나가려면 Escape 키를 두 번 누르세요."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "스페이스를 눌러 탭을 집습니다. 화살표 키로 탭 스트립 안에서 이동한 다음 스페이스 또는 Enter를 눌러 놓습니다. Shift+F10 또는 Menu 키를 눌러 분할, 닫기, 고정 및 기타 탭 작업을 위한 탭 컨텍스트 메뉴를 엽니다."
+
+msgid "Press Space to pick up an item, use the arrow keys to move it, then press Space to drop it or Escape to cancel."
+msgstr "스페이스바를 눌러 항목을 선택하고 화살표 키로 이동한 다음 스페이스바를 눌러 놓거나 Esc 키를 눌러 취소하세요."
 
 msgid "Preview"
 msgstr "미리 보기"

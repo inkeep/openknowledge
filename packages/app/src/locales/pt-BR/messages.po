@@ -135,6 +135,14 @@ msgstr "{0, plural, one {# uso} many {# usos} other {# usos}}"
 msgid "{0, plural, one {A folder couldn't be read on this device} other {# folders couldn't be read on this device}}"
 msgstr "{0, plural, one {Não foi possível ler uma pasta neste dispositivo} many {Não foi possível ler # pastas neste dispositivo} other {Não foi possível ler # pastas neste dispositivo}}"
 
+msgctxt "files clipboard"
+msgid "{0, plural, one {Copied: # item} other {Copied: # items}}"
+msgstr "{0, plural, one {Copiado: # item} many {Copiados: # itens} other {Copiados: # itens}}"
+
+msgctxt "files clipboard"
+msgid "{0, plural, one {Cut: # item} other {Cut: # items}}"
+msgstr "{0, plural, one {Recortado: # item} many {Recortados: # itens} other {Recortados: # itens}}"
+
 msgid "{0, plural, one {Delete the other copy} other {Delete the other copies}}"
 msgstr "{0, plural, one {Excluir a outra cópia} many {Excluir as outras cópias} other {Excluir as outras cópias}}"
 
@@ -1076,6 +1084,10 @@ msgstr "{label} não pode mais ser restaurado."
 msgid "{label} is no longer in the trash."
 msgstr "{label} não está mais no Lixo."
 
+msgctxt "property move"
+msgid "{label} is over {destination}. {position} of {total}"
+msgstr "{label} está sobre {destination}. Posição {position} de {total}"
+
 msgid "{label} moved to the trash"
 msgstr "{label} foi movido para o Lixo"
 
@@ -1090,6 +1102,10 @@ msgstr "{label} ativado"
 
 msgid "{label} was changed again after it was deleted, so this delete can't be undone."
 msgstr "{label} foi alterado de novo depois de ser excluído, então esta exclusão não pode ser desfeita."
+
+msgctxt "property move"
+msgid "{label} was not moved."
+msgstr "{label} não mudou de posição."
 
 msgid "{label} was restored. {guidance}"
 msgstr "Restaurado: {label}. {guidance}"
@@ -3743,6 +3759,10 @@ msgstr "Cancelado"
 msgid "Cancelled moving {0}."
 msgstr "Movimentação de {0} cancelada."
 
+msgctxt "property move"
+msgid "Cancelled moving {label}."
+msgstr "Movimentação de {label} cancelada."
+
 msgid "Cancelled uploads of {names} may still have made pages in the brain you added them to, under those names or numbered versions of them. A page that already had one of those names is not from these uploads."
 msgstr "Os envios cancelados de {names} podem ter criado páginas no cérebro em que você os adicionou, com esses nomes ou versões numeradas deles. Uma página que já tinha um desses nomes não é destes envios."
 
@@ -4710,6 +4730,10 @@ msgstr "Converte o bloco atual em um parágrafo."
 
 msgid "Copied"
 msgstr "Copiado"
+
+msgctxt "files clipboard"
+msgid "Copied: {fileName}"
+msgstr "Copiado: {fileName}"
 
 msgid "Copy"
 msgstr "Copiar"
@@ -6102,6 +6126,10 @@ msgstr "Cortado para {limit}."
 
 msgid "Cut to fit."
 msgstr "Cortado para caber."
+
+msgctxt "files clipboard"
+msgid "Cut: {fileName}"
+msgstr "Recortado: {fileName}"
 
 msgid "Danger"
 msgstr "Perigo"
@@ -10192,6 +10220,10 @@ msgstr "{label} movido para um novo painel à esquerda."
 msgid "Moved {label} to a new pane on the right."
 msgstr "{label} movido para um novo painel à direita."
 
+msgctxt "property move"
+msgid "Moved {label} to position {position} of {total}"
+msgstr "{label} movido para a posição {position} de {total}"
+
 msgid "Moved {label} to the Trash"
 msgstr "{label} movido para o Lixo"
 
@@ -12592,6 +12624,10 @@ msgstr "Escolha onde sua cópia vai ficar. Escolher um destino a cria."
 msgid "Picked up {0} from {1}."
 msgstr "{0} pego de {1}."
 
+msgctxt "property move"
+msgid "Picked up {label} from {list}. {position} of {total}"
+msgstr "Você pegou {label} de {list}. Posição {position} de {total}"
+
 msgid "Pin tab"
 msgstr "Fixar aba"
 
@@ -12700,6 +12736,9 @@ msgstr "Pressione Esc duas vezes para sair do editor."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Pressione Espaço para pegar uma aba. Use as setas para movê-la dentro da barra de abas e pressione Espaço ou Enter para soltá-la. Pressione Shift+F10 ou a tecla Menu para abrir o menu de contexto da aba, com as ações de dividir, fechar, fixar e outras."
+
+msgid "Press Space to pick up an item, use the arrow keys to move it, then press Space to drop it or Escape to cancel."
+msgstr "Pressione Espaço para pegar um item, use as setas para movê-lo e pressione Espaço para soltá-lo ou Esc para cancelar."
 
 msgid "Preview"
 msgstr "Prévia"

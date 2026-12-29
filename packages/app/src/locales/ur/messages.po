@@ -135,6 +135,14 @@ msgstr "{0, plural, one {# استعمال} other {# استعمالات}}"
 msgid "{0, plural, one {A folder couldn't be read on this device} other {# folders couldn't be read on this device}}"
 msgstr "{0, plural, one {اس ڈیوائس پر ایک فولڈر پڑھا نہیں جا سکا} other {اس ڈیوائس پر # فولڈر پڑھے نہیں جا سکے}}"
 
+msgctxt "files clipboard"
+msgid "{0, plural, one {Copied: # item} other {Copied: # items}}"
+msgstr "{0, plural, one {نقل ہو گیا: # آئٹم} other {نقل ہو گئے: # آئٹمز}}"
+
+msgctxt "files clipboard"
+msgid "{0, plural, one {Cut: # item} other {Cut: # items}}"
+msgstr "{0, plural, one {کاٹ لیا گیا: # آئٹم} other {کاٹ لیے گئے: # آئٹمز}}"
+
 msgid "{0, plural, one {Delete the other copy} other {Delete the other copies}}"
 msgstr "{0, plural, one {دوسری کاپی حذف کریں} other {باقی کاپیاں حذف کریں}}"
 
@@ -1076,6 +1084,10 @@ msgstr "{label} اب بحال نہیں کیا جا سکتا۔"
 msgid "{label} is no longer in the trash."
 msgstr "{label} اب ردی میں نہیں ہے۔"
 
+msgctxt "property move"
+msgid "{label} is over {destination}. {position} of {total}"
+msgstr "{label} {destination} کے اوپر ہے۔ {total} میں سے پوزیشن {position}"
+
 msgid "{label} moved to the trash"
 msgstr "{label} ردی میں منتقل کر دیا گیا"
 
@@ -1090,6 +1102,10 @@ msgstr "{label} آن کیا گیا"
 
 msgid "{label} was changed again after it was deleted, so this delete can't be undone."
 msgstr "{label} حذف ہونے کے بعد دوبارہ تبدیل ہوا، اس لیے یہ حذف واپس نہیں لیا جا سکتا۔"
+
+msgctxt "property move"
+msgid "{label} was not moved."
+msgstr "{label} منتقل نہیں کیا گیا۔"
 
 msgid "{label} was restored. {guidance}"
 msgstr "بحال کیا گیا: {label}۔ {guidance}"
@@ -3743,6 +3759,10 @@ msgstr "منسوخ شدہ"
 msgid "Cancelled moving {0}."
 msgstr "{0} کی منتقلی منسوخ کر دی گئی۔"
 
+msgctxt "property move"
+msgid "Cancelled moving {label}."
+msgstr "{label} کی منتقلی منسوخ کر دی گئی۔"
+
 msgid "Cancelled uploads of {names} may still have made pages in the brain you added them to, under those names or numbered versions of them. A page that already had one of those names is not from these uploads."
 msgstr "{names} کے منسوخ کیے گئے اپ لوڈز نے ہو سکتا ہے اسی دماغ میں جس میں آپ نے انہیں شامل کیا تھا، انہی ناموں سے یا ان کے نمبر والے روپ سے صفحات بنا دیے ہوں۔ جس صفحے کا ان میں سے کوئی نام پہلے سے تھا، وہ ان اپ لوڈز کا نہیں ہے۔"
 
@@ -4710,6 +4730,10 @@ msgstr "موجودہ بلاک کو پیراگراف میں بدلیں۔"
 
 msgid "Copied"
 msgstr "نقل ہو گیا"
+
+msgctxt "files clipboard"
+msgid "Copied: {fileName}"
+msgstr "نقل ہو گیا: {fileName}"
 
 msgid "Copy"
 msgstr "نقل کریں"
@@ -6102,6 +6126,10 @@ msgstr "{limit} تک کاٹ دی گئی۔"
 
 msgid "Cut to fit."
 msgstr "فٹ کرنے کے لیے کاٹ دی گئی۔"
+
+msgctxt "files clipboard"
+msgid "Cut: {fileName}"
+msgstr "کاٹ لیا گیا: {fileName}"
 
 msgid "Danger"
 msgstr "خطرہ"
@@ -10192,6 +10220,10 @@ msgstr "{label} کو بائیں جانب کے نئے پین میں منتقل ک
 msgid "Moved {label} to a new pane on the right."
 msgstr "{label} کو دائیں جانب کے نئے پین میں منتقل کر دیا گیا۔"
 
+msgctxt "property move"
+msgid "Moved {label} to position {position} of {total}"
+msgstr "{label} کو {total} میں سے پوزیشن {position} پر منتقل کر دیا گیا"
+
 msgid "Moved {label} to the Trash"
 msgstr "{label} کو ردی میں منتقل کر دیا گیا"
 
@@ -12592,6 +12624,10 @@ msgstr "منتخب کریں کہ آپ کی نقل کہاں جائے گی۔ من�
 msgid "Picked up {0} from {1}."
 msgstr "{1} سے {0} اٹھایا گیا۔"
 
+msgctxt "property move"
+msgid "Picked up {label} from {list}. {position} of {total}"
+msgstr "{list} سے {label} اٹھایا گیا۔ {total} میں سے پوزیشن {position}"
+
 msgid "Pin tab"
 msgstr "ٹیب پن کریں"
 
@@ -12700,6 +12736,9 @@ msgstr "ایڈیٹر سے باہر نکلنے کے لیے Escape دو بار د�
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "ٹیب اٹھانے کے لیے Space دبائیں۔ اسے ٹیب پٹی کے اندر منتقل کرنے کے لیے تیر والی کلیدیں استعمال کریں، پھر چھوڑنے کے لیے Space یا Enter دبائیں۔ تقسیم، بند، پن اور دیگر ٹیب اعمال والا سیاقی مینو کھولنے کے لیے Shift+F10 یا Menu کلید دبائیں۔"
+
+msgid "Press Space to pick up an item, use the arrow keys to move it, then press Space to drop it or Escape to cancel."
+msgstr "آئٹم اٹھانے کے لیے اسپیس دبائیں، اسے منتقل کرنے کے لیے تیر والی کلیدیں استعمال کریں، پھر اسے رکھنے کے لیے اسپیس یا منسوخ کرنے کے لیے Escape دبائیں۔"
 
 msgid "Preview"
 msgstr "پیش منظر"

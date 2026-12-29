@@ -81,7 +81,7 @@ export function ObjectWidget({
 }: ObjectWidgetProps) {
   const { t } = useLingui();
   const binding = useFrontmatterBinding();
-  const { announce, clear, announcer } = usePropertyMoveAnnouncer();
+  const { announce, clear, announcer, accessibility, announceMove } = usePropertyMoveAnnouncer();
   const place = use(EditPlaceContext);
   const drag = useEditStart();
   const childrenRef = useRef<HTMLDivElement>(null);
@@ -269,6 +269,7 @@ export function ObjectWidget({
     return `${path.join('.')}::${childKey}`;
   }
 
+  const rowIds = entries.map(([key]) => nestedRowId(key));
   function handleDragEnd(event: DragEndEvent): void {
     if (!binding) return;
     const activeId = String(event.active.id);
@@ -276,9 +277,8 @@ export function ObjectWidget({
     if (!overId || activeId === overId) return;
 
     const childKeys = entries.map(([k]) => k);
-    const ids = childKeys.map(nestedRowId);
-    const oldIndex = ids.indexOf(activeId);
-    const newIndex = ids.indexOf(overId);
+    const oldIndex = rowIds.indexOf(activeId);
+    const newIndex = rowIds.indexOf(overId);
     if (oldIndex < 0 || newIndex < 0) return;
 
     const next = childKeys.slice();
@@ -289,7 +289,7 @@ export function ObjectWidget({
     const result = binding.reorderPath(path, next, { begunAt: drag.begunAt.current });
     if (result.ok) {
       clearError(moved);
-      clear();
+      announceMove(moved, newIndex + 1, childKeys.length);
       return;
     }
     const message = describeError(result.error, moved, t`Failed to reorder`);
@@ -356,15 +356,13 @@ export function ObjectWidget({
             className="mt-0.5 ml-2 border-l border-border/60 pl-2"
           >
             <DndContext
+              accessibility={accessibility(keyName, rowIds, (index) => entries[index][0])}
               sensors={sensors}
               collisionDetection={closestCenter}
               onDragStart={drag.begin}
               onDragEnd={handleDragEnd}
             >
-              <SortableContext
-                items={entries.map(([k]) => nestedRowId(k))}
-                strategy={verticalListSortingStrategy}
-              >
+              <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
                 {entries.map(([childKey, childValue]) => {
                   const declared = inferType(childValue);
                   const renameState = renaming?.key === childKey ? renaming : null;

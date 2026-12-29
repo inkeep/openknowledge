@@ -135,6 +135,14 @@ msgstr "{0, plural, one {# ব্যবহার} other {# ব্যবহার
 msgid "{0, plural, one {A folder couldn't be read on this device} other {# folders couldn't be read on this device}}"
 msgstr "{0, plural, one {একটি ফোল্ডার এই ডিভাইসে পড়া যায়নি} other {#টি ফোল্ডার এই ডিভাইসে পড়া যায়নি}}"
 
+msgctxt "files clipboard"
+msgid "{0, plural, one {Copied: # item} other {Copied: # items}}"
+msgstr "{0, plural, one {কপি হয়েছে: # আইটেম} other {কপি হয়েছে: # আইটেম}}"
+
+msgctxt "files clipboard"
+msgid "{0, plural, one {Cut: # item} other {Cut: # items}}"
+msgstr "{0, plural, one {কাটা হয়েছে: # আইটেম} other {কাটা হয়েছে: # আইটেম}}"
+
 msgid "{0, plural, one {Delete the other copy} other {Delete the other copies}}"
 msgstr "{0, plural, one {অন্য কপিটি মুছুন} other {অন্য কপিগুলো মুছুন}}"
 
@@ -1076,6 +1084,10 @@ msgstr "{label} আর ফিরিয়ে আনা যাবে না।"
 msgid "{label} is no longer in the trash."
 msgstr "{label} আর ট্র্যাশে নেই।"
 
+msgctxt "property move"
+msgid "{label} is over {destination}. {position} of {total}"
+msgstr "{label} {destination}-এর উপরে রয়েছে। {total}-এর মধ্যে {position} নম্বর অবস্থান"
+
 msgid "{label} moved to the trash"
 msgstr "{label} ট্র্যাশে সরানো হয়েছে"
 
@@ -1090,6 +1102,10 @@ msgstr "{label} চালু হয়েছে"
 
 msgid "{label} was changed again after it was deleted, so this delete can't be undone."
 msgstr "মোছার পরে {label} আবার বদলানো হয়েছে, তাই এই মোছা ফেরানো যাবে না।"
+
+msgctxt "property move"
+msgid "{label} was not moved."
+msgstr "{label} সরানো হয়নি।"
 
 msgid "{label} was restored. {guidance}"
 msgstr "{label} ফিরিয়ে আনা হয়েছে। {guidance}"
@@ -3743,6 +3759,10 @@ msgstr "বাতিল করা হয়েছে"
 msgid "Cancelled moving {0}."
 msgstr "{0} সরানো বাতিল করা হয়েছে।"
 
+msgctxt "property move"
+msgid "Cancelled moving {label}."
+msgstr "{label} সরানো বাতিল করা হয়েছে।"
+
 msgid "Cancelled uploads of {names} may still have made pages in the brain you added them to, under those names or numbered versions of them. A page that already had one of those names is not from these uploads."
 msgstr "{names} এর বাতিল করা আপলোডগুলো হয়তো যে ব্রেইনে আপনি এগুলো যোগ করেছিলেন সেখানে এই নামগুলোতে বা এগুলোর সংখ্যাযুক্ত রূপে পৃষ্ঠা তৈরি করেছে। আগে থেকেই এই নামগুলোর কোনোটি থাকা পৃষ্ঠা এই আপলোডগুলোর নয়।"
 
@@ -4710,6 +4730,10 @@ msgstr "বর্তমান ব্লকটিকে অনুচ্ছেদ�
 
 msgid "Copied"
 msgstr "কপি হয়েছে"
+
+msgctxt "files clipboard"
+msgid "Copied: {fileName}"
+msgstr "কপি হয়েছে: {fileName}"
 
 msgid "Copy"
 msgstr "কপি করুন"
@@ -6102,6 +6126,10 @@ msgstr "{limit}-এ কাটা হয়েছে।"
 
 msgid "Cut to fit."
 msgstr "আঁটাতে কাটা হয়েছে।"
+
+msgctxt "files clipboard"
+msgid "Cut: {fileName}"
+msgstr "কাটা হয়েছে: {fileName}"
 
 msgid "Danger"
 msgstr "বিপদ"
@@ -10192,6 +10220,10 @@ msgstr "{label}-কে বাঁ পাশের নতুন প্যানে
 msgid "Moved {label} to a new pane on the right."
 msgstr "{label}-কে ডান পাশের নতুন প্যানে সরানো হয়েছে।"
 
+msgctxt "property move"
+msgid "Moved {label} to position {position} of {total}"
+msgstr "{label}-কে {total}-এর মধ্যে {position} নম্বর অবস্থানে সরানো হয়েছে"
+
 msgid "Moved {label} to the Trash"
 msgstr "{label} ট্র্যাশে পাঠানো হয়েছে"
 
@@ -12592,6 +12624,10 @@ msgstr "আপনার অনুলিপি কোথায় যাবে �
 msgid "Picked up {0} from {1}."
 msgstr "{1} থেকে {0} তোলা হয়েছে।"
 
+msgctxt "property move"
+msgid "Picked up {label} from {list}. {position} of {total}"
+msgstr "{list} থেকে {label} তোলা হয়েছে। {total}-এর মধ্যে {position} নম্বর অবস্থান"
+
 msgid "Pin tab"
 msgstr "ট্যাব পিন করুন"
 
@@ -12700,6 +12736,9 @@ msgstr "এডিটর থেকে বের হতে দুবার Escape 
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "একটি ট্যাব তুলতে Space চাপুন। ট্যাব স্ট্রিপের মধ্যে সরাতে তির চিহ্নের কী ব্যবহার করুন, তারপর নামাতে Space বা Enter চাপুন। বিভাজন, বন্ধ, পিন এবং অন্যান্য ট্যাব ক্রিয়া সহ কনটেক্সট মেনু খুলতে Shift+F10 বা Menu কী চাপুন।"
+
+msgid "Press Space to pick up an item, use the arrow keys to move it, then press Space to drop it or Escape to cancel."
+msgstr "কোনো আইটেম তুলতে স্পেস চাপুন, সরাতে তীরচিহ্নের কীগুলো ব্যবহার করুন, তারপর রাখার জন্য স্পেস বা বাতিল করতে এস্কেপ চাপুন।"
 
 msgid "Preview"
 msgstr "প্রাকদর্শন"

@@ -22,7 +22,7 @@ import {
 import { t } from '@lingui/core/macro';
 import { ignoreNonTextPaste } from './code-mirror-paste';
 
-const searchPhrases = EditorState.phrases.of({
+export const searchPhrases = EditorState.phrases.of({
   get Find() {
     return t`Find`;
   },

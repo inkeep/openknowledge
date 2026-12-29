@@ -135,6 +135,14 @@ msgstr "{0, plural, one {# użycie} few {# użycia} many {# użyć} other {# uż
 msgid "{0, plural, one {A folder couldn't be read on this device} other {# folders couldn't be read on this device}}"
 msgstr "{0, plural, one {Nie udało się odczytać folderu na tym urządzeniu} few {Nie udało się odczytać # folderów na tym urządzeniu} many {Nie udało się odczytać # folderów na tym urządzeniu} other {Nie udało się odczytać # folderu na tym urządzeniu}}"
 
+msgctxt "files clipboard"
+msgid "{0, plural, one {Copied: # item} other {Copied: # items}}"
+msgstr "{0, plural, one {Skopiowano: # element} few {Skopiowano: # elementy} many {Skopiowano: # elementów} other {Skopiowano: # elementu}}"
+
+msgctxt "files clipboard"
+msgid "{0, plural, one {Cut: # item} other {Cut: # items}}"
+msgstr "{0, plural, one {Wycięto: # element} few {Wycięto: # elementy} many {Wycięto: # elementów} other {Wycięto: # elementu}}"
+
 msgid "{0, plural, one {Delete the other copy} other {Delete the other copies}}"
 msgstr "{0, plural, one {Usuń drugą kopię} few {Usuń pozostałe kopie} many {Usuń pozostałe kopie} other {Usuń pozostałe kopie}}"
 
@@ -1076,6 +1084,10 @@ msgstr "Nie można już przywrócić {label}."
 msgid "{label} is no longer in the trash."
 msgstr "{label} nie ma już w Koszu."
 
+msgctxt "property move"
+msgid "{label} is over {destination}. {position} of {total}"
+msgstr "{label} jest nad {destination}. Pozycja {position} z {total}"
+
 msgid "{label} moved to the trash"
 msgstr "Przeniesiono {label} do Kosza"
 
@@ -1090,6 +1102,10 @@ msgstr "Włączono: {label}"
 
 msgid "{label} was changed again after it was deleted, so this delete can't be undone."
 msgstr "{label} zmieniono ponownie po usunięciu, więc tego usunięcia nie można cofnąć."
+
+msgctxt "property move"
+msgid "{label} was not moved."
+msgstr "Nie przeniesiono {label}."
 
 msgid "{label} was restored. {guidance}"
 msgstr "Przywrócono {label}. {guidance}"
@@ -3743,6 +3759,10 @@ msgstr "Anulowano"
 msgid "Cancelled moving {0}."
 msgstr "Anulowano przenoszenie {0}."
 
+msgctxt "property move"
+msgid "Cancelled moving {label}."
+msgstr "Anulowano przenoszenie {label}."
+
 msgid "Cancelled uploads of {names} may still have made pages in the brain you added them to, under those names or numbered versions of them. A page that already had one of those names is not from these uploads."
 msgstr "Anulowane przesyłanie {names} mogło już utworzyć strony w mózgu, do którego je dodano, pod tymi nazwami lub ich numerowanymi wersjami. Strona, która miała jedną z tych nazw wcześniej, nie pochodzi z tych przesyłań."
 
@@ -4710,6 +4730,10 @@ msgstr "Zamień bieżący blok na akapit."
 
 msgid "Copied"
 msgstr "Skopiowano"
+
+msgctxt "files clipboard"
+msgid "Copied: {fileName}"
+msgstr "Skopiowano: {fileName}"
 
 msgid "Copy"
 msgstr "Kopiuj"
@@ -6102,6 +6126,10 @@ msgstr "Przycięto do {limit}."
 
 msgid "Cut to fit."
 msgstr "Przycięto, by się zmieścił."
+
+msgctxt "files clipboard"
+msgid "Cut: {fileName}"
+msgstr "Wycięto: {fileName}"
 
 msgid "Danger"
 msgstr "Niebezpieczeństwo"
@@ -10192,6 +10220,10 @@ msgstr "Przeniesiono {label} do nowego panelu po lewej."
 msgid "Moved {label} to a new pane on the right."
 msgstr "Przeniesiono {label} do nowego panelu po prawej."
 
+msgctxt "property move"
+msgid "Moved {label} to position {position} of {total}"
+msgstr "Przeniesiono {label} na pozycję {position} z {total}"
+
 msgid "Moved {label} to the Trash"
 msgstr "Przeniesiono {label} do Kosza"
 
@@ -12592,6 +12624,10 @@ msgstr "Wybierz, gdzie trafia Twoja kopia. Wybór miejsca docelowego ją tworzy.
 msgid "Picked up {0} from {1}."
 msgstr "Przejęto {0} z {1}."
 
+msgctxt "property move"
+msgid "Picked up {label} from {list}. {position} of {total}"
+msgstr "Podniesiono {label} z listy {list}. Pozycja {position} z {total}"
+
 msgid "Pin tab"
 msgstr "Przypnij kartę"
 
@@ -12700,6 +12736,9 @@ msgstr "Aby opuścić edytor, naciśnij dwukrotnie klawisz Escape."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Naciśnij Spację, aby podnieść kartę. Użyj klawiszy strzałek, aby przenieść ją w pasku kart, a następnie naciśnij Spację lub Enter, aby ją upuścić. Naciśnij Shift+F10 lub klawisz Menu, aby otworzyć menu kontekstowe karty z opcjami podziału, zamykania, przypinania i innych działań."
+
+msgid "Press Space to pick up an item, use the arrow keys to move it, then press Space to drop it or Escape to cancel."
+msgstr "Naciśnij spację, aby podnieść element, przesuń go strzałkami, a następnie naciśnij spację, aby go upuścić, lub Esc, aby anulować."
 
 msgid "Preview"
 msgstr "Podgląd"

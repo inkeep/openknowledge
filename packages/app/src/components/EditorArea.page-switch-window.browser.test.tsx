@@ -560,6 +560,14 @@ test('a page last written in the Markdown view takes the next letters there, but
 
   await openBySearch('numbers.txt');
   await scrollsByKey(() => source('numbers.txt')?.scrollDOM);
+  const reading = document.activeElement;
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  const find = page.getByRole('textbox', { name: 'Find', exact: true });
+  await expect.element(find).toHaveFocus();
+  await find.fill('numbers');
+  await userEvent.keyboard('{Enter}{Escape}');
+  expect(document.activeElement).toBe(reading);
+  expect(find.query()).toBeNull();
   await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
   await expect.poll(activeTab).toMatch(/morning/);
   await expect.poll(() => source('morning.md')?.hasFocus).toBe(true);

@@ -29,6 +29,7 @@ import { acquireDocUndoManager } from './doc-undo-manager';
 import { indentUnitFromDocument } from './indent-unit-from-document';
 import { editorTextForSource, textSourceCollab } from './text-source-collab';
 import { loadCodeHighlight } from './text-viewer-languages';
+import { useTextFileFind } from './use-text-file-find';
 
 const darkTheme = okCmTheme({
   dark: true,
@@ -55,6 +56,7 @@ export function TextDocEditor({
   const basename = escapeNameForDisplay(fileName);
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  useTextFileFind(viewRef);
   const { resolvedTheme } = useTheme();
   const ytext = provider.document.getText('source');
   const undoManager = acquireDocUndoManager(provider, ytext);

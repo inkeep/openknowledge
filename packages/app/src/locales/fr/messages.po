@@ -135,6 +135,14 @@ msgstr "{0, plural, one {# utilisation} many {# utilisations} other {# utilisati
 msgid "{0, plural, one {A folder couldn't be read on this device} other {# folders couldn't be read on this device}}"
 msgstr "{0, plural, one {Un dossier n’a pas pu être lu sur cet appareil} many {# dossiers n’ont pas pu être lus sur cet appareil} other {# dossiers n’ont pas pu être lus sur cet appareil}}"
 
+msgctxt "files clipboard"
+msgid "{0, plural, one {Copied: # item} other {Copied: # items}}"
+msgstr "{0, plural, one {Copié : # élément} many {Copiés : # éléments} other {Copiés : # éléments}}"
+
+msgctxt "files clipboard"
+msgid "{0, plural, one {Cut: # item} other {Cut: # items}}"
+msgstr "{0, plural, one {Coupé : # élément} many {Coupés : # éléments} other {Coupés : # éléments}}"
+
 msgid "{0, plural, one {Delete the other copy} other {Delete the other copies}}"
 msgstr "{0, plural, one {Supprimer l'autre copie} many {Supprimer les autres copies} other {Supprimer les autres copies}}"
 
@@ -1076,6 +1084,10 @@ msgstr "{label} ne peut plus être restauré."
 msgid "{label} is no longer in the trash."
 msgstr "{label} ne se trouve plus dans la corbeille."
 
+msgctxt "property move"
+msgid "{label} is over {destination}. {position} of {total}"
+msgstr "{label} se trouve sur {destination}. Position {position} sur {total}"
+
 msgid "{label} moved to the trash"
 msgstr "{label} a été placé dans la corbeille"
 
@@ -1090,6 +1102,10 @@ msgstr "Option activée : {label}"
 
 msgid "{label} was changed again after it was deleted, so this delete can't be undone."
 msgstr "{label} a de nouveau été modifié après sa suppression, donc cette suppression ne peut pas être annulée."
+
+msgctxt "property move"
+msgid "{label} was not moved."
+msgstr "{label} n’a pas été déplacé."
 
 msgid "{label} was restored. {guidance}"
 msgstr "Restauré : {label}. {guidance}"
@@ -3743,6 +3759,10 @@ msgstr "Annulé"
 msgid "Cancelled moving {0}."
 msgstr "Déplacement de {0} annulé."
 
+msgctxt "property move"
+msgid "Cancelled moving {label}."
+msgstr "Déplacement de {label} annulé."
+
 msgid "Cancelled uploads of {names} may still have made pages in the brain you added them to, under those names or numbered versions of them. A page that already had one of those names is not from these uploads."
 msgstr "Les envois annulés de {names} ont peut-être créé des pages dans le cerveau où vous les avez ajoutés, sous ces noms ou des versions numérotées de ces noms. Une page qui portait déjà l'un de ces noms ne vient pas de ces envois."
 
@@ -4710,6 +4730,10 @@ msgstr "Convertit le bloc actuel en paragraphe."
 
 msgid "Copied"
 msgstr "Copié"
+
+msgctxt "files clipboard"
+msgid "Copied: {fileName}"
+msgstr "Copié : {fileName}"
 
 msgid "Copy"
 msgstr "Copier"
@@ -6102,6 +6126,10 @@ msgstr "Coupée à {limit}."
 
 msgid "Cut to fit."
 msgstr "Coupée pour tenir."
+
+msgctxt "files clipboard"
+msgid "Cut: {fileName}"
+msgstr "Coupé : {fileName}"
 
 msgid "Danger"
 msgstr "Danger"
@@ -10192,6 +10220,10 @@ msgstr "{label} déplacé vers un nouveau volet à gauche."
 msgid "Moved {label} to a new pane on the right."
 msgstr "{label} déplacé vers un nouveau volet à droite."
 
+msgctxt "property move"
+msgid "Moved {label} to position {position} of {total}"
+msgstr "{label} déplacé en position {position} sur {total}"
+
 msgid "Moved {label} to the Trash"
 msgstr "{label} mis à la corbeille"
 
@@ -12592,6 +12624,10 @@ msgstr "Choisissez où ira votre copie. Choisir une destination la crée."
 msgid "Picked up {0} from {1}."
 msgstr "{0} pris depuis {1}."
 
+msgctxt "property move"
+msgid "Picked up {label} from {list}. {position} of {total}"
+msgstr "{label} pris depuis {list}. Position {position} sur {total}"
+
 msgid "Pin tab"
 msgstr "Épingler l'onglet"
 
@@ -12700,6 +12736,9 @@ msgstr "Appuyez deux fois sur Échap pour quitter l’éditeur."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Appuyez sur Espace pour saisir un onglet. Utilisez les touches fléchées pour le déplacer dans la barre d’onglets, puis appuyez sur Espace ou Entrée pour le déposer. Appuyez sur Maj+F10 ou sur la touche Menu pour ouvrir le menu contextuel de l’onglet (fractionner, fermer, épingler et autres actions)."
+
+msgid "Press Space to pick up an item, use the arrow keys to move it, then press Space to drop it or Escape to cancel."
+msgstr "Appuyez sur Espace pour saisir un élément, déplacez-le avec les flèches, puis appuyez sur Espace pour le déposer ou sur Échap pour annuler."
 
 msgid "Preview"
 msgstr "Aperçu"

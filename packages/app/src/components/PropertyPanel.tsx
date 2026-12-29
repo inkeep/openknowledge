@@ -106,7 +106,7 @@ function readInitialSnapshot(provider: PropertyPanelProps['provider']): Frontmat
 
 export function PropertyPanel({ provider, reservedKeys, identitySlot }: PropertyPanelProps) {
   const { t } = useLingui();
-  const { announce, clear, announcer } = usePropertyMoveAnnouncer();
+  const { announce, announcer, accessibility, announceMove } = usePropertyMoveAnnouncer();
   const readOnly = !useDocumentAccess(provider).canEdit;
   const reserved = new Set(reservedKeys ?? []);
   const [binding, setBinding] = useState<FrontmatterBinding | null>(null);
@@ -272,7 +272,7 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
     const result = binding.reorder(next);
     if (result.ok) {
       clearError(moved);
-      clear();
+      announceMove(moved, to + 1, shownSlots.length);
       return;
     }
     console.warn('[PropertyPanel] reorder failed:', result.error);
@@ -669,6 +669,7 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
           {identitySlot}
           {announcer}
           <DndContext
+            accessibility={accessibility(t`Properties`, rowIds, (index) => renderKeys[index])}
             sensors={sensors}
             collisionDetection={closestCenter}
             onDragStart={handleDragStart}

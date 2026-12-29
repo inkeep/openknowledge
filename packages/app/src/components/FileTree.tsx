@@ -230,6 +230,7 @@ import {
   isFolderEntry,
   isHiddenByHiddenFilesToggle,
 } from '@/components/file-tree-utils';
+import { useAnnouncement } from '@/components/LiveAnnouncement';
 import {
   largeFileNavigationTarget,
   type ResolvedNavigationTarget,
@@ -1280,6 +1281,24 @@ function pathsCoveredByTreeMoves(paths: readonly string[], moves: readonly TreeM
       move.from.endsWith('/') ? path.startsWith(move.from) : path === move.from,
     ),
   );
+}
+
+function clipboardMessage(treePaths: readonly string[], cut: boolean): string {
+  if (treePaths.length === 1) {
+    const fileName = treePathDisplayName(treePaths[0]);
+    return cut
+      ? t({ message: `Cut: ${fileName}`, context: 'files clipboard' })
+      : t({ message: `Copied: ${fileName}`, context: 'files clipboard' });
+  }
+  return cut
+    ? t({
+        message: plural(treePaths.length, { one: 'Cut: # item', other: 'Cut: # items' }),
+        context: 'files clipboard',
+      })
+    : t({
+        message: plural(treePaths.length, { one: 'Copied: # item', other: 'Copied: # items' }),
+        context: 'files clipboard',
+      });
 }
 
 export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
@@ -4456,9 +4475,13 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     return 'moved';
   });
 
-  const takeSelection = useEffectEvent((targets: FileTreeTarget[], cut: boolean) =>
-    targets.filter((target) => canTakeRow(target, cut ? 'cut' : 'copy')),
-  );
+  const [clipboardNotice, announceClipboard] = useAnnouncement();
+  const takeSelection = useEffectEvent((targets: FileTreeTarget[], cut: boolean) => {
+    const selected = targets.filter((target) => canTakeRow(target, cut ? 'cut' : 'copy'));
+    if (selected.length > 0 && canEditRef.current)
+      announceClipboard(clipboardMessage(selected.map(targetTreePath), cut));
+    return selected;
+  });
 
   const duplicateSelection = useEffectEvent((targets: ClipboardTarget[]) =>
     finishBeforeUndo(duplicateTargets(targets)),
@@ -5675,6 +5698,9 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           }
         }}
       />
+      <p aria-live="polite" aria-atomic="true" className="sr-only">
+        {clipboardNotice && <span key={clipboardNotice.id}>{clipboardNotice.text}</span>}
+      </p>
       <p aria-live="polite" aria-atomic="true" className="sr-only">
         {renameHint?.description}
       </p>

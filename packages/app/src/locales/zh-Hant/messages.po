@@ -135,6 +135,14 @@ msgstr "{0, plural, other {# 次使用}}"
 msgid "{0, plural, one {A folder couldn't be read on this device} other {# folders couldn't be read on this device}}"
 msgstr "{0, plural, other {無法在這部裝置上讀取 # 個資料夾}}"
 
+msgctxt "files clipboard"
+msgid "{0, plural, one {Copied: # item} other {Copied: # items}}"
+msgstr "{0, plural, other {已複製：# 個項目}}"
+
+msgctxt "files clipboard"
+msgid "{0, plural, one {Cut: # item} other {Cut: # items}}"
+msgstr "{0, plural, other {已剪下：# 個項目}}"
+
 msgid "{0, plural, one {Delete the other copy} other {Delete the other copies}}"
 msgstr "{0, plural, other {刪除其他副本}}"
 
@@ -1076,6 +1084,10 @@ msgstr "{label} 已無法還原。"
 msgid "{label} is no longer in the trash."
 msgstr "{label} 已不在垃圾桶中。"
 
+msgctxt "property move"
+msgid "{label} is over {destination}. {position} of {total}"
+msgstr "{label} 在 {destination} 的位置上。第 {position} 個，共 {total} 個"
+
 msgid "{label} moved to the trash"
 msgstr "{label} 已移至垃圾桶"
 
@@ -1090,6 +1102,10 @@ msgstr "已開啟{label}"
 
 msgid "{label} was changed again after it was deleted, so this delete can't be undone."
 msgstr "{label} 在刪除後又被變更，因此無法復原這次刪除。"
+
+msgctxt "property move"
+msgid "{label} was not moved."
+msgstr "未移動 {label}。"
 
 msgid "{label} was restored. {guidance}"
 msgstr "已還原 {label}。{guidance}"
@@ -3743,6 +3759,10 @@ msgstr "已取消"
 msgid "Cancelled moving {0}."
 msgstr "已取消移動 {0}。"
 
+msgctxt "property move"
+msgid "Cancelled moving {label}."
+msgstr "已取消移動 {label}。"
+
 msgid "Cancelled uploads of {names} may still have made pages in the brain you added them to, under those names or numbered versions of them. A page that already had one of those names is not from these uploads."
 msgstr "已取消的 {names} 上傳可能已在你新增它們的那個大腦中建立了頁面，名稱為這些名稱或其帶編號的版本。原本就使用其中某個名稱的頁面並非來自這些上傳。"
 
@@ -4710,6 +4730,10 @@ msgstr "把目前的區塊轉換成段落。"
 
 msgid "Copied"
 msgstr "已複製"
+
+msgctxt "files clipboard"
+msgid "Copied: {fileName}"
+msgstr "已複製：{fileName}"
 
 msgid "Copy"
 msgstr "複製"
@@ -6102,6 +6126,10 @@ msgstr "已剪短為 {limit}。"
 
 msgid "Cut to fit."
 msgstr "已剪短以符合。"
+
+msgctxt "files clipboard"
+msgid "Cut: {fileName}"
+msgstr "已剪下：{fileName}"
 
 msgid "Danger"
 msgstr "危險"
@@ -10192,6 +10220,10 @@ msgstr "已將 {label} 移動到左側的新窗格。"
 msgid "Moved {label} to a new pane on the right."
 msgstr "已將 {label} 移動到右側的新窗格。"
 
+msgctxt "property move"
+msgid "Moved {label} to position {position} of {total}"
+msgstr "已將 {label} 移到第 {position} 個位置，共 {total} 個"
+
 msgid "Moved {label} to the Trash"
 msgstr "已將 {label} 移到垃圾桶"
 
@@ -12592,6 +12624,10 @@ msgstr "選擇副本的存放位置。選定目標位置即會建立副本。"
 msgid "Picked up {0} from {1}."
 msgstr "已從 {1} 拾取 {0}。"
 
+msgctxt "property move"
+msgid "Picked up {label} from {list}. {position} of {total}"
+msgstr "已從 {list} 拿起 {label}。第 {position} 個，共 {total} 個"
+
 msgid "Pin tab"
 msgstr "釘選分頁"
 
@@ -12700,6 +12736,9 @@ msgstr "按兩次 Esc 離開編輯器。"
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "按空白鍵拾取分頁。使用方向鍵在分頁列內移動，然後按空白鍵或 Enter 鍵放下。按 Shift+F10 或選單鍵開啟分頁的快顯功能表，其中包含分割、關閉、釘選等操作。"
+
+msgid "Press Space to pick up an item, use the arrow keys to move it, then press Space to drop it or Escape to cancel."
+msgstr "按空白鍵拿起項目，用方向鍵移動，再按空白鍵放下，或按 Esc 鍵取消。"
 
 msgid "Preview"
 msgstr "預覽"

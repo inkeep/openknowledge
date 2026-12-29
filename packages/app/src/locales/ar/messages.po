@@ -135,6 +135,14 @@ msgstr "{0, plural, zero {# استخدام} one {استخدام واحد} two {�
 msgid "{0, plural, one {A folder couldn't be read on this device} other {# folders couldn't be read on this device}}"
 msgstr "{0, plural, zero {تعذّرت قراءة # مجلد على هذا الجهاز} one {تعذّرت قراءة مجلد على هذا الجهاز} two {تعذّرت قراءة مجلدين على هذا الجهاز} few {تعذّرت قراءة # مجلدات على هذا الجهاز} many {تعذّرت قراءة # مجلدًا على هذا الجهاز} other {تعذّرت قراءة # مجلد على هذا الجهاز}}"
 
+msgctxt "files clipboard"
+msgid "{0, plural, one {Copied: # item} other {Copied: # items}}"
+msgstr "{0, plural, zero {تم النسخ: # عنصر} one {تم النسخ: عنصر واحد} two {تم النسخ: عنصران} few {تم النسخ: # عناصر} many {تم النسخ: # عنصرًا} other {تم النسخ: # عنصر}}"
+
+msgctxt "files clipboard"
+msgid "{0, plural, one {Cut: # item} other {Cut: # items}}"
+msgstr "{0, plural, zero {تم القص: # عنصر} one {تم القص: عنصر واحد} two {تم القص: عنصران} few {تم القص: # عناصر} many {تم القص: # عنصرًا} other {تم القص: # عنصر}}"
+
 msgid "{0, plural, one {Delete the other copy} other {Delete the other copies}}"
 msgstr "{0, plural, zero {حذف النسخ الأخرى} one {حذف النسخة الأخرى} two {حذف النسختين الأخريين} few {حذف النسخ الأخرى} many {حذف النسخ الأخرى} other {حذف النسخ الأخرى}}"
 
@@ -1076,6 +1084,10 @@ msgstr "لم يعد بالإمكان استعادة {label}."
 msgid "{label} is no longer in the trash."
 msgstr "لم يعد {label} موجودًا في المهملات."
 
+msgctxt "property move"
+msgid "{label} is over {destination}. {position} of {total}"
+msgstr "{label} فوق {destination}. الموضع {position} من {total}"
+
 msgid "{label} moved to the trash"
 msgstr "تم نقل {label} إلى المهملات"
 
@@ -1090,6 +1102,10 @@ msgstr "تم تشغيل {label}"
 
 msgid "{label} was changed again after it was deleted, so this delete can't be undone."
 msgstr "تغيّر {label} مجددًا بعد حذفه، لذا لا يمكن التراجع عن هذا الحذف."
+
+msgctxt "property move"
+msgid "{label} was not moved."
+msgstr "لم يتم نقل {label}."
 
 msgid "{label} was restored. {guidance}"
 msgstr "تمت استعادة {label}. {guidance}"
@@ -3743,6 +3759,10 @@ msgstr "أُلغي"
 msgid "Cancelled moving {0}."
 msgstr "تم إلغاء نقل {0}."
 
+msgctxt "property move"
+msgid "Cancelled moving {label}."
+msgstr "تم إلغاء نقل {label}."
+
 msgid "Cancelled uploads of {names} may still have made pages in the brain you added them to, under those names or numbered versions of them. A page that already had one of those names is not from these uploads."
 msgstr "ربما أنشأت عمليات الرفع الملغاة لـ {names} صفحات في الدماغ الذي أضفتها إليه، بهذه الأسماء أو بنسخ مرقّمة منها. الصفحة التي كانت تحمل أحد هذه الأسماء من قبل ليست من عمليات الرفع هذه."
 
@@ -4710,6 +4730,10 @@ msgstr "حوّل الكتلة الحالية إلى فقرة."
 
 msgid "Copied"
 msgstr "تم النسخ"
+
+msgctxt "files clipboard"
+msgid "Copied: {fileName}"
+msgstr "تم النسخ: {fileName}"
 
 msgid "Copy"
 msgstr "نسخ"
@@ -6102,6 +6126,10 @@ msgstr "تم قصّه إلى {limit}."
 
 msgid "Cut to fit."
 msgstr "تم قصّه ليناسب."
+
+msgctxt "files clipboard"
+msgid "Cut: {fileName}"
+msgstr "تم القص: {fileName}"
 
 msgid "Danger"
 msgstr "خطر"
@@ -10192,6 +10220,10 @@ msgstr "تم نقل {label} إلى جزء جديد على اليسار."
 msgid "Moved {label} to a new pane on the right."
 msgstr "تم نقل {label} إلى جزء جديد على اليمين."
 
+msgctxt "property move"
+msgid "Moved {label} to position {position} of {total}"
+msgstr "تم نقل {label} إلى الموضع {position} من {total}"
+
 msgid "Moved {label} to the Trash"
 msgstr "تم نقل {label} إلى المهملات"
 
@@ -12592,6 +12624,10 @@ msgstr "اختر مكان نسختك. اختيار وجهة يُنشئها."
 msgid "Picked up {0} from {1}."
 msgstr "تم التقاط {0} من {1}."
 
+msgctxt "property move"
+msgid "Picked up {label} from {list}. {position} of {total}"
+msgstr "تم التقاط {label} من {list}. الموضع {position} من {total}"
+
 msgid "Pin tab"
 msgstr "تثبيت التبويب"
 
@@ -12700,6 +12736,9 @@ msgstr "لمغادرة المحرر، اضغط على مفتاح Escape مرتي
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "اضغط مفتاح المسافة لالتقاط علامة تبويب. استخدم مفاتيح الأسهم لتحريكها داخل شريط علامات التبويب، ثم اضغط المسافة أو Enter لإفلاتها. اضغط Shift+F10 أو مفتاح القائمة لفتح قائمة سياق علامة التبويب، وفيها إجراءات التقسيم والإغلاق والتثبيت وغيرها."
+
+msgid "Press Space to pick up an item, use the arrow keys to move it, then press Space to drop it or Escape to cancel."
+msgstr "اضغط على مفتاح المسافة لاختيار عنصر، واستخدم مفاتيح الأسهم لنقله، ثم اضغط على مفتاح المسافة لإفلاته أو على Escape للإلغاء."
 
 msgid "Preview"
 msgstr "معاينة"

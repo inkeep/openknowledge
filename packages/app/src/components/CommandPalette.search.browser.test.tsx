@@ -37,6 +37,7 @@ import {
 import { __resetViewMenuStateForTests, setViewMenuState } from '@/lib/view-menu-state-store';
 import { replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { recordStatusMessages } from '../../tests/foundation/status-messages.test-helper';
 import { loadOmnibarRecents, saveOmnibarRecents } from './command-palette-recents';
 import { type PaletteBrainSwitch, PaletteBrainSwitchContext } from './palette-brain-switch';
 import { PaletteSettingsContext, type PaletteSettingsProps } from './palette-settings';
@@ -1244,3 +1245,32 @@ test.each(['offline', 'disabled'])(
     expect(dialog.getByTestId(`command-palette-nav-file-${skill}`).query()).not.toBeNull();
   },
 );
+
+test('opening a passage announces no empty result while the search closes', async () => {
+  stubBrainSearch((_call, query) =>
+    Response.json({
+      items:
+        query === 'harbor'
+          ? [{ kind: 'document', path: 'Trip.md', title: 'Trip', snippet: 'harbor' }]
+          : [],
+    }),
+  );
+  function Palette() {
+    const [open, setOpen] = useState(true);
+    return <CommandPalette open={open} onOpenChange={setOpen} />;
+  }
+  renderWithI18n(<Palette />);
+  const dialog = page.getByRole('dialog');
+  await expect.element(dialog).toBeVisible();
+  const popup = dialog.element();
+  const messages = recordStatusMessages(popup);
+  await dialog.getByRole('combobox').fill('zebra');
+  await expect.poll(() => messages).toContainEqual(expect.stringMatching(/^No match/));
+  await dialog.getByRole('combobox').fill('harbor');
+  await expect.element(dialog.getByRole('option', { name: /Trip/ })).toBeVisible();
+  messages.length = 0;
+  await userEvent.keyboard('{Enter}');
+  await expect.element(popup).not.toBeInTheDocument();
+  expect(window.location.hash).toMatch(/^#\/Trip/);
+  expect(messages).toEqual([]);
+});

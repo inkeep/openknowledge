@@ -28,7 +28,7 @@ function dragHandle(panel: Locator, key: string): Locator {
 }
 
 async function expectMovedOver(panel: Locator, targetKey: string): Promise<void> {
-  const over = new RegExp(`over droppable area (\\S*::)?${targetKey}((::| )\\d+)?\\.$`);
+  const over = new RegExp(` is over ${targetKey}\\. \\d+ of \\d+$`);
   await expect(dragAnnouncement(panel).filter({ hasText: over })).toHaveCount(1);
 }
 
@@ -290,7 +290,7 @@ test.describe('PropertyPanel — realtime frontmatter', () => {
     const dropOverOwner = async () => {
       await afterKeyboardSensorAttaches(page);
       await page.keyboard.press('ArrowDown');
-      await expect(dragAnnouncement(panel)).toContainText('over droppable area owner');
+      await expect(dragAnnouncement(panel)).toContainText('status is over owner. 2 of 3');
       await page.keyboard.press('Space');
     };
 
@@ -299,7 +299,7 @@ test.describe('PropertyPanel — realtime frontmatter', () => {
     await rewriteOnDisk(page, workerServer, documentPath, edited);
     await dropOverOwner();
 
-    await expect(dragAnnouncement(panel)).toContainText('Dragging was cancelled');
+    await expect(dragAnnouncement(panel)).toContainText('Cancelled moving status.');
     expect(await clientSource(page)).toBe(edited);
     expect(await servedSource(page, documentPath)).toBe(edited);
 
@@ -310,7 +310,9 @@ test.describe('PropertyPanel — realtime frontmatter', () => {
     await expect(grip).toHaveAttribute('aria-pressed', 'true');
     await dropOverOwner();
 
-    await expect(dragAnnouncement(panel)).toContainText('was dropped over droppable area owner');
+    await expect(
+      panel.getByRole('status').filter({ hasText: 'Moved status to position 2 of 3' }),
+    ).toHaveCount(1);
     const moved = withParagraph.replace(
       'status: review\nowner: Alex\n',
       'owner: Alex\nstatus: review\n',

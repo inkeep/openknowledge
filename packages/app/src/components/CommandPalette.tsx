@@ -1694,12 +1694,16 @@ function CommandPaletteBody({
       </div>
       <p
         ref={setCapNoticeSlot}
+        inert={!open}
         role="status"
         className="border-b px-4 py-1.5 text-muted-foreground text-xs empty:sr-only empty:border-0 empty:p-0"
         data-testid="command-palette-brains-cap"
       />
       <CommandEmpty>
-        {!hasAnyResults && !readsUnavailable && !SEARCH_HINT_REPLACES_EMPTY_ROW[searchHintMode] ? (
+        {open &&
+        !hasAnyResults &&
+        !readsUnavailable &&
+        !SEARCH_HINT_REPLACES_EMPTY_ROW[searchHintMode] ? (
           <span>
             <Trans>No matching commands.</Trans>
           </span>
@@ -1913,6 +1917,7 @@ function CommandPaletteBody({
       <div
         role="status"
         aria-live="polite"
+        inert={!open}
         className={cn('text-center text-sm', readsUnavailable && 'py-6')}
       >
         {searchSettingUp
@@ -1921,7 +1926,7 @@ function CommandPaletteBody({
             ? cloudUnavailableOfflineCopy()
             : null}
       </div>
-      {showSearchPreparing ? (
+      {open && showSearchPreparing ? (
         <div
           className="flex items-center justify-center gap-2 py-6 text-muted-foreground text-sm"
           role="status"
@@ -1938,13 +1943,15 @@ function CommandPaletteBody({
         </CommandNote>
       ) : null}
 
-      <SearchHint
-        query={trimmedDeferredQuery}
-        mode={searchAvailable ? footerHintMode : 'files-and-commands'}
-        inExclusiveMode={inExclusiveMode}
-        paletteModeKind={paletteMode.kind}
-        bridge={bridge}
-      />
+      {open ? (
+        <SearchHint
+          query={trimmedDeferredQuery}
+          mode={searchAvailable ? footerHintMode : 'files-and-commands'}
+          inExclusiveMode={inExclusiveMode}
+          paletteModeKind={paletteMode.kind}
+          bridge={bridge}
+        />
+      ) : null}
     </CommandDialog>
   );
 }

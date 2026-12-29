@@ -1,7 +1,6 @@
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
 import {
-  type Announcements,
   closestCenter,
   DndContext,
   type DragEndEvent,
@@ -87,7 +86,7 @@ export function ArrayOfObjectsWidget({
   const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
   const [addError, setAddError] = useState<string | null>(null);
   const [identity, setIdentity] = useState(() => identifyItems(NO_ITEMS, value));
-  const { announce, clear, announcer } = usePropertyMoveAnnouncer();
+  const { announce, clear, announcer, accessibility, announceMove } = usePropertyMoveAnnouncer();
   let currentIdentity = identity;
   if (identity.items !== value) {
     currentIdentity = identifyItems(identity, value);
@@ -179,8 +178,7 @@ export function ArrayOfObjectsWidget({
         ids: arrayMove(current.ids, oldIndex, newIndex),
       }));
       setItemErrors({});
-      const moved = { label: t`Item ${oldIndex + 1}`, position: newIndex + 1 };
-      announce(t`Moved ${moved.label} to position ${moved.position} of ${value.length}`);
+      announceMove(t`Item ${oldIndex + 1}`, newIndex + 1, value.length);
       return;
     }
     const message = describeError(result.error, String(oldIndex), t`Failed to reorder`);
@@ -188,35 +186,7 @@ export function ArrayOfObjectsWidget({
     applyItemError(itemIds[oldIndex], message);
   }
 
-  function dragItem(id: string | number) {
-    const index = value.findIndex((_, i) => sortableItemId(i) === String(id));
-    if (index < 0) return null;
-    return { label: t`Item ${index + 1}`, list: keyName, position: index + 1 };
-  }
-
-  const announcements: Announcements = {
-    onDragStart: ({ active }) => {
-      const item = dragItem(active.id);
-      return item ? t`Picked up ${item.label} from ${item.list}.` : undefined;
-    },
-    onDragOver: ({ active, over }) => {
-      const item = dragItem(active.id);
-      const target = over ? dragItem(over.id) : null;
-      if (!item || !target) return undefined;
-      const destination = target.label;
-      return t`${item.label} is over ${destination}.`;
-    },
-    onDragEnd: ({ active, over }) => {
-      const item = dragItem(active.id);
-      const target = over ? dragItem(over.id) : null;
-      if (!item || (target && target.position !== item.position)) return undefined;
-      return t`${item.label} was not moved.`;
-    },
-    onDragCancel: ({ active }) => {
-      const item = dragItem(active.id);
-      return item ? t`Cancelled moving ${item.label}.` : undefined;
-    },
-  };
+  const rowIds = value.map((_, i) => sortableItemId(i));
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -277,12 +247,9 @@ export function ArrayOfObjectsWidget({
               collisionDetection={closestCenter}
               onDragStart={drag.begin}
               onDragEnd={handleDragEnd}
-              accessibility={{ announcements }}
+              accessibility={accessibility(keyName, rowIds, (index) => t`Item ${index + 1}`)}
             >
-              <SortableContext
-                items={value.map((_, i) => sortableItemId(i))}
-                strategy={verticalListSortingStrategy}
-              >
+              <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
                 {value.map((item, idx) => (
                   <ArrayItemRow
                     key={itemIds[idx] ?? idx}
@@ -413,6 +380,8 @@ function SortableItemShell({
       data-index={index}
       aria-label={t`Drag item ${index + 1} to reorder`}
       {...attributes}
+      data-property-grip=""
+      aria-roledescription={undefined}
       {...listeners}
       className="h-7 w-4 shrink-0 cursor-grab touch-none px-0 text-muted-foreground/0 hover:text-foreground focus-visible:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:cursor-grabbing group-hover:text-muted-foreground/60"
     >

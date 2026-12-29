@@ -137,6 +137,14 @@ msgstr "{0, plural, one {# использование} few {# использов
 msgid "{0, plural, one {A folder couldn't be read on this device} other {# folders couldn't be read on this device}}"
 msgstr "{0, plural, one {Не удалось прочитать # папку на этом устройстве} few {Не удалось прочитать # папки на этом устройстве} many {Не удалось прочитать # папок на этом устройстве} other {Не удалось прочитать # папки на этом устройстве}}"
 
+msgctxt "files clipboard"
+msgid "{0, plural, one {Copied: # item} other {Copied: # items}}"
+msgstr "{0, plural, one {Скопировано: # элемент} few {Скопировано: # элемента} many {Скопировано: # элементов} other {Скопировано: # элемента}}"
+
+msgctxt "files clipboard"
+msgid "{0, plural, one {Cut: # item} other {Cut: # items}}"
+msgstr "{0, plural, one {Вырезано: # элемент} few {Вырезано: # элемента} many {Вырезано: # элементов} other {Вырезано: # элемента}}"
+
 msgid "{0, plural, one {Delete the other copy} other {Delete the other copies}}"
 msgstr "{0, plural, one {Удалить другую копию} few {Удалить остальные копии} many {Удалить остальные копии} other {Удалить остальные копии}}"
 
@@ -1078,6 +1086,10 @@ msgstr "{label}: восстановление больше невозможно.
 msgid "{label} is no longer in the trash."
 msgstr "{label}: элемента больше нет в корзине."
 
+msgctxt "property move"
+msgid "{label} is over {destination}. {position} of {total}"
+msgstr "«{label}» над «{destination}». Позиция {position} из {total}"
+
 msgid "{label} moved to the trash"
 msgstr "Элемент «{label}» перемещён в корзину"
 
@@ -1092,6 +1104,10 @@ msgstr "{label}: включено"
 
 msgid "{label} was changed again after it was deleted, so this delete can't be undone."
 msgstr "{label}: после удаления внесены новые изменения, поэтому отменить удаление невозможно."
+
+msgctxt "property move"
+msgid "{label} was not moved."
+msgstr "«{label}» остаётся на месте."
 
 msgid "{label} was restored. {guidance}"
 msgstr "{label}: восстановлено. {guidance}"
@@ -3745,6 +3761,10 @@ msgstr "Отменено"
 msgid "Cancelled moving {0}."
 msgstr "Перемещение вкладки «{0}» отменено."
 
+msgctxt "property move"
+msgid "Cancelled moving {label}."
+msgstr "Перемещение «{label}» отменено."
+
 msgid "Cancelled uploads of {names} may still have made pages in the brain you added them to, under those names or numbered versions of them. A page that already had one of those names is not from these uploads."
 msgstr "Отменённые загрузки ({names}) всё же могли создать страницы в мозге, куда вы добавляли эти файлы, — с такими же именами или с теми же именами и номером. Страница, у которой такое имя уже было, к этим загрузкам не относится."
 
@@ -4712,6 +4732,10 @@ msgstr "Преобразовать текущий блок в абзац."
 
 msgid "Copied"
 msgstr "Скопировано"
+
+msgctxt "files clipboard"
+msgid "Copied: {fileName}"
+msgstr "Скопировано: {fileName}"
 
 msgid "Copy"
 msgstr "Копировать"
@@ -6104,6 +6128,10 @@ msgstr "Обрезано до {limit}."
 
 msgid "Cut to fit."
 msgstr "Обрезано по размеру."
+
+msgctxt "files clipboard"
+msgid "Cut: {fileName}"
+msgstr "Вырезано: {fileName}"
 
 msgid "Danger"
 msgstr "Опасность"
@@ -10194,6 +10222,10 @@ msgstr "Вкладка «{label}» перемещена в новую панел
 msgid "Moved {label} to a new pane on the right."
 msgstr "Вкладка «{label}» перемещена в новую панель справа."
 
+msgctxt "property move"
+msgid "Moved {label} to position {position} of {total}"
+msgstr "«{label}» теперь на позиции {position} из {total}"
+
 msgid "Moved {label} to the Trash"
 msgstr "Элемент {label} перемещён в корзину"
 
@@ -12594,6 +12626,10 @@ msgstr "Выберите, куда поместить копию. Она буд�
 msgid "Picked up {0} from {1}."
 msgstr "Вкладка «{0}» взята из области «{1}»."
 
+msgctxt "property move"
+msgid "Picked up {label} from {list}. {position} of {total}"
+msgstr "Начато перемещение «{label}» из «{list}». Позиция {position} из {total}"
+
 msgid "Pin tab"
 msgstr "Закрепить вкладку"
 
@@ -12702,6 +12738,9 @@ msgstr "Чтобы выйти из редактора, дважды нажмит
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Нажмите Пробел, чтобы взять вкладку. Перемещайте её клавишами со стрелками в пределах полосы вкладок, затем нажмите Пробел или Enter, чтобы отпустить. Нажмите Shift+F10 или клавишу Menu, чтобы открыть контекстное меню вкладки с командами разделения, закрытия, закрепления и другими."
+
+msgid "Press Space to pick up an item, use the arrow keys to move it, then press Space to drop it or Escape to cancel."
+msgstr "Нажмите пробел, чтобы взять элемент, переместите его стрелками, затем нажмите пробел, чтобы отпустить, или Esc, чтобы отменить."
 
 msgid "Preview"
 msgstr "Предпросмотр"

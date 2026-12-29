@@ -114,7 +114,7 @@ export async function announced(text: RegExp) {
 }
 
 function overProperty(key: string): RegExp {
-  return new RegExp(`over droppable area (\\S*::)?${key}( \\d+)?\\.$`);
+  return new RegExp(` is over ${key}\\. \\d+ of \\d+$`);
 }
 
 export async function dragProperty(key: string, target: string) {

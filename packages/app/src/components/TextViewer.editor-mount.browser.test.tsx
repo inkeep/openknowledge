@@ -2,7 +2,7 @@ import type { Language } from '@codemirror/language';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider, useTheme } from 'next-themes';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { TextViewer } from './TextViewer';
@@ -127,4 +127,64 @@ test('unsaved text stays when a theme change rebuilds the editor', async () => {
   await waitFor(() =>
     expect(container.querySelector('.cm-content')?.textContent).toBe('Saved. Unsaved.'),
   );
+});
+
+test('Find from outside the read-only viewers searches only the focused pane', async () => {
+  const loadText = async () => ({ ok: true as const, text: 'Harbor' });
+  const { container } = renderWithI18n(
+    <>
+      <input aria-label="Title" />
+      <Button>Files</Button>
+      <div>
+        <TextViewer loadText={loadText} fileName="one.txt" extension="txt" />
+      </div>
+      <div data-editor-pane-focused>
+        <TextViewer loadText={loadText} fileName="two.txt" extension="txt" />
+      </div>
+    </>,
+  );
+  await waitFor(() => expect(languageLoads.pending).toHaveLength(2));
+  await act(async () => {
+    for (const load of languageLoads.pending) load.resolve(null);
+  });
+  await waitFor(() => expect(container.querySelectorAll('.cm-content')).toHaveLength(2));
+  const keptFromBrowser: boolean[] = [];
+  const listening = new AbortController();
+  onTestFinished(() => listening.abort());
+  window.addEventListener(
+    'keydown',
+    ({ key, defaultPrevented }) => {
+      if (key === 'f') keptFromBrowser.push(defaultPrevented);
+    },
+    { signal: listening.signal },
+  );
+  const find = '{ControlOrMeta>}f{/ControlOrMeta}';
+  const title = screen.getByLabelText('Title');
+  title.focus();
+  await userEvent.keyboard(find);
+  expect(document.activeElement).toBe(title);
+  const files = screen.getByRole('button', { name: 'Files' });
+  files.focus();
+  await userEvent.keyboard(find);
+  expect(container.querySelector('[data-editor-pane-focused] .cm-search input')).toBe(
+    document.activeElement,
+  );
+  expect(keptFromBrowser).toEqual([false, true]);
+  await expect.element(page.getByRole('checkbox', { name: 'Whole word' })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  expect(document.activeElement).toBe(files);
+
+  await userEvent.keyboard(find);
+  await page.getByRole('button', { name: 'Close' }).click();
+  expect(container.querySelector('.cm-search')).toBeNull();
+  expect(document.activeElement).toBe(files);
+
+  await userEvent.keyboard(find);
+  const text = container.querySelector<HTMLElement>('[data-editor-pane-focused] .cm-content');
+  if (!text) throw new Error('No text in the focused pane');
+  text.focus();
+  await userEvent.keyboard(find);
+  expect(document.activeElement).toBe(container.querySelector('.cm-search input'));
+  await userEvent.keyboard('{Escape}');
+  expect(document.activeElement).toBe(text);
 });

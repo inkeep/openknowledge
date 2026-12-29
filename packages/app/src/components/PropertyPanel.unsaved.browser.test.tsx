@@ -51,6 +51,9 @@ describe('a property you have typed and not saved', () => {
       item(0),
       /Item 2 is over Item 1\./,
     );
+    await expect
+      .element(page.getByRole('status').filter({ hasText: 'Moved Item 2 to position 1 of 2' }))
+      .toBeInTheDocument();
 
     await expect.element(item(0).getByText('B', { exact: true })).toBeVisible();
     await expect.element(newName(item(0))).not.toBeInTheDocument();

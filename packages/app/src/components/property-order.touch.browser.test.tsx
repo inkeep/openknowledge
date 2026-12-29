@@ -12,6 +12,7 @@ import {
 } from '../../tests/foundation/theme-contrast.test-helper';
 import { PropertyProvider } from './PropertyContext';
 import { PropertyPanel } from './PropertyPanel';
+import { liftWithKeyboard } from './property-panel.test-helper';
 
 afterEach(cleanup);
 
@@ -56,7 +57,7 @@ async function touchDrag(from: Element, to: Element) {
   await touch('touchStart', start.y);
   for (const share of [0.25, 0.5, 0.75, 1])
     await touch('touchMove', start.y + (end.y - start.y) * share);
-  await expect.element(page.getByText(/was moved over droppable area status/)).toBeInTheDocument();
+  await expect.element(page.getByText(/owner is over status\. 1 of 4/)).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, FINGER_RESTS_MS));
   await touch('touchMove', end.y);
   await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -98,15 +99,12 @@ test('on a phone a property moves by a drag on its visible grip, by the menu a t
   await chooseMove('owner', 'Move up');
   await expect.poll(storedKeys).toEqual(['status', 'owner', 'title', 'tags']);
 
-  grip('title').focus();
-  await userEvent.keyboard(' ');
+  await liftWithKeyboard(page.getByRole('button', { name: 'Drag title to reorder' }));
   await expect
-    .element(page.getByText(/title \d+ was moved over droppable area title/))
+    .element(page.getByText(/Picked up title from Properties\. 3 of 4/))
     .toBeInTheDocument();
   await userEvent.keyboard('{ArrowUp}');
-  await expect
-    .element(page.getByText(/title \d+ was moved over droppable area owner/))
-    .toBeInTheDocument();
+  await expect.element(page.getByText(/title is over owner\. 2 of 4/)).toBeInTheDocument();
   await userEvent.keyboard(' ');
   await expect.poll(storedKeys).toEqual(['status', 'title', 'owner', 'tags']);
   await settleAnimations();
