@@ -32,6 +32,7 @@ export interface BrainEntry {
   kind: 'file' | 'folder';
   path: string;
   documentPath?: DocumentPath;
+  docId?: string;
   name: string;
   title?: string;
   docExt?: string;
@@ -118,6 +119,7 @@ export function buildWorkspaceEntries(
       path,
       name: brainSearchBasename(path),
       ...(title && { title }),
+      ...(meta?.docId && { docId: meta.docId }),
       ...(meta?.docExt && { docExt: meta.docExt }),
       ...(modifiedAt !== undefined && { modifiedTs: modifiedAt }),
     });
@@ -250,6 +252,7 @@ export function splitTextByQueryMatches(text: string, query: string): HighlightS
 }
 
 interface BrainSearchRow {
+  id?: unknown;
   kind?: unknown;
   path?: unknown;
   title?: unknown;
@@ -296,6 +299,7 @@ function toBrainSearchEntry(answer: unknown): BrainSearchEntry | null {
     kind,
     path: row.path,
     ...(row.kind === 'document' && { documentPath: DocumentPathSchema.parse(row.path) }),
+    ...(row.kind === 'document' && typeof row.id === 'string' && row.id && { docId: row.id }),
     name: brainSearchBasename(row.path),
     ...(row.kind === 'asset' && { bodyIndexed: false }),
     ...(typeof row.title === 'string' && row.title && { title: row.title }),

@@ -1,5 +1,10 @@
 import { commentMentionToken } from '@inkeep/openknowledge-core/comments-api';
+import {
+  LIFECYCLE_ROOT,
+  LINEAGE_DOC_ID_KEY,
+} from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { act, cleanup } from '@testing-library/react';
+import { Editor } from '@tiptap/core';
 import { type ComponentType, useEffect, useState } from 'react';
 import type { RootOptions } from 'react-dom/client';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -8,12 +13,20 @@ import { setCommentsAvailable } from '@/comments/provider';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { Button } from '@/components/ui/base-button';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
+import { registerEditor, unregisterEditor } from '@/editor/active-editor';
+import { setEditorDocument } from '@/editor/extensions/doc-context';
 import { __resetMentionDirectoryForTests } from '@/editor/mentions/mention-discovery';
+import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import {
+  buildSeededPatternDProvider,
+  fakeClipboard,
+} from '@/editor/pattern-d-provider.test-helper';
 import { currentRoute } from '@/lib/app-route';
 import { resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { queryClient } from '@/lib/data/query-client';
+import { replaceHashWithoutNavigation } from '@/lib/doc-hash';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { schedulePagePoll } from '@/lib/page-polling';
@@ -22,7 +35,9 @@ import {
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
 import { __resetViewMenuStateForTests, setViewMenuState } from '@/lib/view-menu-state-store';
+import { replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { loadOmnibarRecents, saveOmnibarRecents } from './command-palette-recents';
 import { type PaletteBrainSwitch, PaletteBrainSwitchContext } from './palette-brain-switch';
 import { PaletteSettingsContext, type PaletteSettingsProps } from './palette-settings';
 
@@ -34,6 +49,7 @@ const SEARCH_FAILURE =
   /^(Try again later\.|Search is unavailable|Search is still being prepared|Not available offline|This brain's server is older|Available when setup finishes)/;
 const originalUrl = window.location.href;
 let listing = pageListDouble();
+const openTargetTransition = vi.fn();
 
 vi.mock(import('@/lib/page-polling'), { spy: true });
 
@@ -48,6 +64,7 @@ vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
     ...actual,
     useOpenBlobRunner: () => null,
     useDocumentContext: () => ({
+      openTargetTransition,
       activePath: 'notes',
       activeTarget: { kind: 'doc', target: 'notes', documentPath: 'notes' },
     }),
@@ -60,10 +77,12 @@ vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
 });
 
 const { HIDDEN_FILES_PALETTE_ROW } = await import('@/lib/command-menu-parity.test-helper');
+const { buildPatternDConstructorOptions } = await import('@/editor/TiptapEditor');
 const { CommandPalette } = await import('./CommandPalette');
 const { COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS } = await import('./command-palette-search');
 
 beforeEach(() => {
+  openTargetTransition.mockClear();
   listing = pageListDouble();
   window.history.replaceState(null, '', `/projects/${BRAIN_ID}/`);
   setBrowserBrainId(BRAIN_ID);
@@ -185,6 +204,103 @@ async function searchPalette(
   expect(dialog.getByText(SEARCH_FAILURE).query()).toBeNull();
   return dialog;
 }
+
+const plan = {
+  kind: 'document',
+  id: 'doc_01m991fh9yev8bsxrk897n4e4q',
+  path: 'Plan.md',
+  title: 'Plan',
+};
+
+test.each(['search', 'file name', 'tag'])(
+  'opens the same page when a %s result moves and its old name is reused',
+  async (source) => {
+    saveOmnibarRecents([]);
+    if (source === 'file name') {
+      listing = pageListDouble({
+        pages: new Set([plan.path]),
+        pageMeta: new Map([[plan.path, { docId: plan.id, modified: '2026-01-01', size: 42 }]]),
+      });
+    }
+    if (source === 'tag') {
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+        const { pathname } = new URL(
+          input instanceof Request ? input.url : input,
+          window.location.href,
+        );
+        const items = pathname.endsWith('/tags/documents')
+          ? [{ ...plan, matchingTags: ['topic'] }]
+          : pathname.endsWith('/tags')
+            ? [{ name: 'topic', count: 1, isLeaf: true }]
+            : [];
+        return Response.json({ items, nextCursor: null });
+      });
+    } else {
+      stubBrainSearch(() =>
+        source === 'search'
+          ? Response.json({ items: [plan] })
+          : indexBuilding({ reason: 'index_building' }),
+      );
+    }
+    const dialog = await typeInPalette(source === 'tag' ? 'tag:topic' : 'Plan');
+    const result = dialog.getByTestId(
+      source === 'tag' ? 'command-palette-tag-doc-Plan.md' : 'command-palette-nav-file-Plan.md',
+    );
+    await expect.element(result).toBeVisible();
+    onTestFinished(__resetPageListCacheForTests);
+    setPageListCache({
+      pages: new Set([plan.path, 'Archive/Draft.md']),
+      pagesByDocId: new Map([
+        [plan.id, 'Archive/Draft.md'],
+        ['doc_01m991fh9yev8bsxrk897n4e4r', plan.path],
+      ]),
+      pagesBySlug: new Map(),
+      folderPaths: new Set(['Archive']),
+    });
+    await result.click();
+    expect(currentRoute()).toBe('#/Archive/Draft.md');
+    expect(loadOmnibarRecents().map(({ path }) => path)).toEqual(['Archive/Draft.md']);
+  },
+);
+
+test('opens an unlisted search result by its document ID and marks the passage where the server sends it', async () => {
+  const snippet = 'The spillway drops to the river.';
+  stubBrainSearch(() => Response.json({ items: [{ ...plan, snippet }] }));
+  const dialog = await typeInPalette('spillway');
+  await dialog.getByTestId('command-palette-nav-file-Plan.md').click();
+  expect(openTargetTransition).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: 'doc', documentPath: plan.path }),
+    expect.objectContaining({ itemId: plan.id }),
+  );
+  expect(currentRoute()).toBe('#/Plan.md');
+
+  const moved = 'Archive/Draft.md';
+  const shared = buildSeededPatternDProvider('moved-result', (doc) => {
+    replaceRawBody(doc, snippet);
+    doc.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, plan.id);
+  });
+  const editor = new Editor(
+    buildPatternDConstructorOptions({
+      provider: shared.provider,
+      clipboard: fakeClipboard,
+      ctorStart: 0,
+    }),
+  );
+  const pane = document.body.appendChild(document.createElement('div'));
+  onTestFinished(() => {
+    unregisterEditor(moved, editor);
+    editor.destroy();
+    shared.cleanup();
+    pane.remove();
+  });
+  editor.mount(pane);
+  setEditorDocument(editor, shared.ydoc);
+  replaceHashWithoutNavigation(`#/${moved}`, 'permanent');
+  registerEditor(moved, editor);
+  await expect
+    .poll(() => editor.view.dom.querySelector('.ok-find-match-active'))
+    .toHaveTextContent('spillway');
+});
 
 test.each([
   { kind: 'file', brainId: 'local', route: '#/coral-note.md' },

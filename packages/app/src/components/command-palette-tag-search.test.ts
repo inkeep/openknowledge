@@ -177,6 +177,7 @@ describe('filterTagList — rank order', () => {
       title: 'Résumé',
       matchingTags: ['notes'],
     });
+    expect(doc.docId).toBe('doc_01m991fh9yev8bsxrk897n4e4q');
     expect.soft(filterTagDocs([doc], 'ete')).toEqual([doc]);
     expect.soft(filterTagDocs([doc], 'resume')).toEqual([doc]);
     const exact = { ...doc, title: 'Resume' };
@@ -218,6 +219,7 @@ describe('tagPageEntryOf — a tagged page as a brain palette entry', () => {
     ).toEqual({
       kind: 'file',
       path,
+      docId: 'doc_01m991fh9yev8bsxrk897n4e4q',
       documentPath: path,
       name: leaf,
       bodyIndexed: true,

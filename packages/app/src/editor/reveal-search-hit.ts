@@ -9,8 +9,9 @@ import { findScrollContainer } from '@/comments/scroll-to-anchor';
 import { isFoundByName, splitTextByQueryMatches } from '@/components/command-palette-search';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { getBrainScopeSignal } from '@/lib/brain-scope';
-import { hashNamesDocument } from '@/lib/doc-hash';
+import { docPathFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { getVisibleEditorForDoc, subscribeEditorRegistry } from './active-editor';
+import { getEditorPageId } from './extensions/doc-context';
 import { getEditorSourceMode } from './extensions/editor-mode-context';
 import { findRenderedNodeText } from './find-replace/find-node-text';
 import { EMPTY_FIND_STATE, findMatchParts } from './find-replace/find-types';
@@ -18,6 +19,7 @@ import { findLiteralMatchesInDoc, findLiteralMatchesInText } from './find-replac
 import { frontmatterFenceLines } from './frontmatter-fence-lines';
 import { getFullPageCmEntryForDoc, subscribeFullPageCmViewRegistry } from './full-page-cm-views';
 import { startHeadingLanding } from './heading-landing';
+import { getPageListCache, subscribePageListCache } from './page-list-cache';
 import { SEARCH_HIT_MARK_SELECTOR, setSearchHitMark } from './plugins/search-hit-mark';
 import { runScrollNavigation } from './scroll-restore-coordination';
 
@@ -46,7 +48,12 @@ export function isPassage(
   return !isFoundByName(hit, query) && wordsShownIn(hit.snippet ?? '', query) !== undefined;
 }
 
-export function revealSearchHit(path: string, query: string, snippet: string): void {
+export function revealSearchHit(
+  requestedPath: string,
+  query: string,
+  snippet: string,
+  docId?: string,
+): void {
   const hit = wordsShownIn(snippet, query);
   if (!hit) return;
   const words = hit.text;
@@ -101,8 +108,11 @@ export function revealSearchHit(path: string, query: string, snippet: string): v
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const stop = () => lifetime.abort();
-  const checkRoute = () => {
-    if (!hashNamesDocument(currentRoute(), path)) stop();
+  let landedPath: string | undefined;
+  const checkRoute = (_previousRoute?: string, traversed = false) => {
+    const route = currentRoute();
+    if (docId && !landedPath && !traversed && docPathFromHash(route)) return;
+    if (!hashNamesDocument(route, landedPath ?? requestedPath)) stop();
   };
   const unsubscribe = subscribeRoute(checkRoute);
   signal.addEventListener('abort', unsubscribe);
@@ -113,10 +123,17 @@ export function revealSearchHit(path: string, query: string, snippet: string): v
   function land() {
     checkRoute();
     if (signal.aborted) return;
+    const path = docPathFromHash(currentRoute()) ?? requestedPath;
     const cm = getFullPageCmEntryForDoc(path);
     const source = cm?.view.dom.checkVisibility({ visibilityProperty: true }) ? cm : null;
     const editor = getVisibleEditorForDoc(path);
     if (!source && (!editor || getEditorSourceMode(editor))) return;
+    if (docId) {
+      const editorId = editor && getEditorPageId(editor);
+      const listed = getPageListCache()?.pagesByDocId?.get(docId);
+      if (editorId ? editorId !== docId : listed !== path) return;
+    }
+    landedPath = path;
     stopWaiting();
     if (source) {
       const { view, commands, host } = source;
@@ -152,10 +169,12 @@ export function revealSearchHit(path: string, query: string, snippet: string): v
   };
   const unsubscribeEditor = subscribeEditorRegistry(schedule);
   const unsubscribeSource = subscribeFullPageCmViewRegistry(schedule);
+  const unsubscribePageList = subscribePageListCache(schedule);
   function stopWaiting() {
     cancelAnimationFrame(frame);
     unsubscribeEditor();
     unsubscribeSource();
+    unsubscribePageList();
   }
   signal.addEventListener('abort', stopWaiting);
   schedule();

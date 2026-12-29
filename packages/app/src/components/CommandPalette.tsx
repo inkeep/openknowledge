@@ -119,7 +119,11 @@ import { FeedbackFormDialog } from '@/components/FeedbackFormDialog';
 import { FileEntryIcon } from '@/components/file-entry-icon';
 import { BrainIcon } from '@/components/icons/BrainIcon';
 import { NewItemDialog } from '@/components/NewItemDialog';
-import { createDirForNavigationTarget } from '@/components/navigation-targets';
+import {
+  createDirForNavigationTarget,
+  docNavigationTarget,
+  withLargeFileOpenGuard,
+} from '@/components/navigation-targets';
 import { OutdatedServerRestart } from '@/components/OutdatedServerRestart';
 import { usePageList } from '@/components/PageListContext';
 import {
@@ -150,7 +154,7 @@ import {
   mentionPeopleAvailable,
   subscribeMentionPeopleAvailability,
 } from '@/editor/mentions/mention-discovery';
-import { currentDocumentIndex } from '@/editor/page-list-cache';
+import { currentDocumentIndex, getPageListCache } from '@/editor/page-list-cache';
 import { isPassage, revealSearchHit } from '@/editor/reveal-search-hit';
 import { useCreateBlankSkill } from '@/hooks/use-create-blank-skill';
 import { useIsEmbedded } from '@/hooks/use-is-embedded';
@@ -178,9 +182,9 @@ import {
   documentPathFromHash,
   hashFromAssetPath,
   hashFromDocOrArtifactName,
-  hashFromDocPath,
   hashFromFolderPath,
   hashFromThreadId,
+  pushHashWithoutNavigation,
   urlHasLeftScopedBrain,
 } from '@/lib/doc-hash';
 import { runWithToast as runWithToastBase } from '@/lib/error-state';
@@ -252,15 +256,10 @@ interface CommandPaletteProps {
   onOpenChange: (open: boolean) => void;
 }
 
-function openFromPalette(
-  hash: string,
-  hit?: Pick<BrainSearchEntry, 'path' | 'snippet'>,
-  query?: string,
-): void {
+function openFromPalette(hash: string): void {
   if (urlHasLeftScopedBrain()) return;
   revealEditor();
   pushRoute(hash);
-  if (hit?.snippet && query) revealSearchHit(hit.path, query, hit.snippet);
 }
 
 export function NavigationItem({
@@ -653,7 +652,7 @@ function CommandPaletteBody({
   );
   const tagsListFetchedRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { activePath, activeTarget, focusedPaneId } = useDocumentContext();
+  const { activePath, activeTarget, focusedPaneId, openTargetTransition } = useDocumentContext();
   const pageLeftRef = useRef<{ readonly path: string | null; readonly toWrite: boolean }>(null);
   const {
     pages,
@@ -1112,13 +1111,27 @@ function CommandPaletteBody({
   };
 
   function openPage(
-    hash: string,
-    hit?: BrainSearchEntry | OmnibarRecentEntry,
+    hit: Pick<BrainSearchEntry, 'path' | 'documentPath' | 'docId' | 'title' | 'snippet'>,
     searchedFor?: string,
   ) {
-    const passage = hit && searchedFor && isPassage(hit, searchedFor) ? hit : undefined;
+    if (urlHasLeftScopedBrain()) return;
+    const passage = searchedFor && isPassage(hit, searchedFor);
     pageLeftRef.current = { path: activePath, toWrite: lastInputWasKeyboard() && !passage };
-    openFromPalette(hash, passage, searchedFor);
+    const listed = hit.docId ? getPageListCache()?.pagesByDocId?.get(hit.docId) : undefined;
+    const path = listed ?? hit.path;
+    const hash = path === hit.path ? documentEntryHash(hit) : hashFromDocOrArtifactName(path);
+    rememberNavigation({ kind: 'file', path });
+    if (hit.docId && listed === undefined) {
+      openTargetTransition(withLargeFileOpenGuard(docNavigationTarget(path, 'plain'), pageMeta), {
+        itemId: hit.docId,
+        disposition: 'permanent',
+      });
+      pushHashWithoutNavigation(hash, 'permanent');
+    } else {
+      openFromPalette(hash);
+    }
+    if (passage && hit.snippet && searchedFor)
+      revealSearchHit(path, searchedFor, hit.snippet, hit.docId);
   }
 
   function giveKeyboardToOpenedPage() {
@@ -1137,13 +1150,13 @@ function CommandPaletteBody({
 
   function navigateToEntry(entry: BrainSearchEntry | OmnibarRecentEntry, query?: string) {
     onOpenChange(false);
-    rememberNavigation(entry);
     if (entry.kind === 'folder') {
+      rememberNavigation(entry);
       openFromPalette(hashFromFolderPath(entry.path));
       return;
     }
     if ('documentPath' in entry && entry.documentPath !== undefined) {
-      openPage(hashFromDocPath(entry.documentPath), entry, query);
+      openPage(entry, query);
       return;
     }
 
@@ -1152,10 +1165,16 @@ function CommandPaletteBody({
       (filePaths.has(entry.path) || assetPaths.has(entry.path) || !isPagePath(entry.path)) &&
       !isTextDocumentName(entry.path);
     if (opensAsAsset) {
+      rememberNavigation(entry);
       openFromPalette(hashFromAssetPath(entry.path));
       return;
     }
-    openPage(hashFromDocOrArtifactName(entry.path), entry, query);
+    openPage(
+      'lastOpenedAt' in entry
+        ? { path: entry.path, docId: pageMeta.get(entry.path)?.docId }
+        : entry,
+      query,
+    );
   }
 
   const showRecentNavigation =
@@ -1388,8 +1407,7 @@ function CommandPaletteBody({
     if (brainKey === currentBrain?.key) {
       if (entry.kind === 'file' && entry.bodyIndexed === true) {
         onOpenChange(false);
-        rememberNavigation(entry);
-        openPage(documentEntryHash(entry), entry, settledSearch.query);
+        openPage(entry, settledSearch.query);
         return;
       }
       navigateToEntry(entry, settledSearch.query);
@@ -1762,7 +1780,7 @@ function CommandPaletteBody({
                   value={`tag-doc ${doc.documentPath}`}
                   onSelect={() => {
                     onOpenChange(false);
-                    openPage(hashFromDocPath(doc.path));
+                    openPage({ path: doc.path, documentPath: doc.path, docId: doc.docId });
                   }}
                   data-testid={`command-palette-tag-doc-${doc.documentPath}`}
                   className="items-start"

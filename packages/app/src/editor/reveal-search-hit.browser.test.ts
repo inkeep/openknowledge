@@ -1,11 +1,19 @@
 import { EditorView } from '@codemirror/view';
+import {
+  LIFECYCLE_ROOT,
+  LINEAGE_DOC_ID_KEY,
+} from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { Editor } from '@tiptap/core';
 import { beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { currentRoute, pushRoute } from '@/lib/app-route';
+import { replaceHashWithoutNavigation } from '@/lib/doc-hash';
 import { replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { registerEditor, unregisterEditor } from './active-editor';
+import { setEditorDocument } from './extensions/doc-context';
 import { fullPageCmCommands } from './full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
+import { __resetPageListCacheForTests, setPageListCache } from './page-list-cache';
 import {
   applyRemoteChange,
   buildSeededPatternDProvider,
@@ -17,6 +25,8 @@ import { __resetScrollRestoreCoordination } from './scroll-restore-coordination'
 import { buildPatternDConstructorOptions } from './TiptapEditor';
 
 const PAGE = 'guides/river.md';
+const FOUND_ID = 'doc_01m991fh9yev8bsxrk897n4e4q';
+const OTHER_ID = 'doc_01m991fh9yev8bsxrk897n4e4r';
 const BEDS = 'The path runs between the flower beds.\n\n'.repeat(40);
 
 beforeEach(() => {
@@ -35,8 +45,20 @@ function pane(className = '') {
   return element;
 }
 
-function openInPageEditor(markdown: string) {
-  const shared = buildSeededPatternDProvider('search-hit', (doc) => replaceRawBody(doc, markdown));
+function listFoundPageAt(path: string) {
+  setPageListCache({
+    pages: new Set([path]),
+    pagesByDocId: new Map([[FOUND_ID, path]]),
+    pagesBySlug: new Map(),
+    folderPaths: new Set(),
+  });
+}
+
+function openInPageEditor(markdown: string, path = PAGE, pageId?: string) {
+  const shared = buildSeededPatternDProvider('search-hit', (doc) => {
+    replaceRawBody(doc, markdown);
+    if (pageId) doc.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, pageId);
+  });
   const editor = new Editor(
     buildPatternDConstructorOptions({
       provider: shared.provider,
@@ -45,9 +67,10 @@ function openInPageEditor(markdown: string) {
     }),
   );
   editor.mount(pane());
-  registerEditor(PAGE, editor);
+  setEditorDocument(editor, shared.ydoc);
+  registerEditor(path, editor);
   onTestFinished(() => {
-    unregisterEditor(PAGE, editor);
+    unregisterEditor(path, editor);
     editor.destroy();
     shared.cleanup();
   });
@@ -80,6 +103,73 @@ const framesLater = () =>
   new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
 describe('a search result opened in the page editor', () => {
+  test('marks a passage after the server redirects the same page to a new address', async () => {
+    window.location.hash = '#/before.md';
+    revealSearchHit('before.md', 'spillway', 'The spillway drops to the river.', FOUND_ID);
+    onTestFinished(__resetPageListCacheForTests);
+    listFoundPageAt(PAGE);
+    replaceHashWithoutNavigation(`#/${PAGE}`, 'permanent');
+    const { marked } = openInPageEditor('The spillway drops to the river.');
+    await expect.poll(marked).toHaveTextContent('spillway');
+  });
+
+  test('passes over another page at the old address and marks the page that was found', async () => {
+    const text = 'The spillway drops to the river.';
+    const other = openInPageEditor(text, PAGE, OTHER_ID);
+    revealSearchHit(PAGE, 'spillway', text, FOUND_ID);
+    await framesLater();
+    replaceHashWithoutNavigation('#/guides/moved.md', 'permanent');
+    const found = openInPageEditor(text, 'guides/moved.md', FOUND_ID);
+    await expect.poll(found.marked).toHaveTextContent('spillway');
+    expect(other.marked()).toBeNull();
+  });
+
+  test('marks a passage in Markdown view once the page list has the new address', async () => {
+    onTestFinished(__resetPageListCacheForTests);
+    listFoundPageAt('before.md');
+    window.location.hash = '#/before.md';
+    revealSearchHit('before.md', 'spillway', 'The spillway drops to the river.', FOUND_ID);
+    replaceHashWithoutNavigation(`#/${PAGE}`, 'permanent');
+    const { marked } = openInMarkdownView('The spillway drops to the river.');
+    await framesLater();
+    expect(marked()).toEqual([]);
+    listFoundPageAt(PAGE);
+    await expect.poll(marked).toEqual(['spillway']);
+  });
+
+  test('leaves the same words on a different page alone', async () => {
+    window.location.hash = '#/before.md';
+    revealSearchHit('before.md', 'spillway', 'The spillway drops to the river.', FOUND_ID);
+    replaceHashWithoutNavigation(`#/${PAGE}`, 'permanent');
+    const { marked } = openInPageEditor('The spillway drops to the river.');
+    await framesLater();
+    expect(marked()).toBeNull();
+  });
+
+  test('gives up its mark when Back leaves the result, also on an earlier visit to the same page', async () => {
+    pushRoute('#/other.md');
+    pushRoute(`#/${PAGE}`);
+    revealSearchHit(PAGE, 'spillway', 'The spillway drops to the river.', FOUND_ID);
+    window.history.back();
+    await expect.poll(currentRoute).toBe('#/other.md');
+    await framesLater();
+    window.history.back();
+    await expect.poll(currentRoute).toBe(`#/${PAGE}`);
+    const { marked } = openInPageEditor('The spillway drops to the river.', PAGE, FOUND_ID);
+    await framesLater();
+    expect(marked()).toBeNull();
+  });
+
+  test('marks a passage in Markdown view only once the page list has the page that was found', async () => {
+    onTestFinished(__resetPageListCacheForTests);
+    const { marked } = openInMarkdownView('The spillway drops to the river.');
+    revealSearchHit(PAGE, 'spillway', 'The spillway drops to the river.', FOUND_ID);
+    await framesLater();
+    expect(marked()).toEqual([]);
+    listFoundPageAt(PAGE);
+    await expect.poll(marked).toEqual(['spillway']);
+  });
+
   test('marks the longest searched word in the sentence it showed, with the cursor behind it, until the next key', async () => {
     const { editor, marked, markedParagraph } = openInPageEditor(
       `Past the gate the spillway drops to the lake.\n\n${BEDS}Past the gate the spillway drops to the river.\n`,

@@ -46,6 +46,7 @@ export function filterTagList(tags: readonly TagSummaryEntry[], query: string): 
 }
 
 export interface TagDocEntry {
+  docId: string;
   documentPath: string;
   path: DocumentPath;
   title: string;
@@ -54,6 +55,7 @@ export interface TagDocEntry {
 
 export function tagDocEntryOf(row: TaggedDocument): TagDocEntry {
   return {
+    docId: row.id,
     documentPath: row.path,
     path: DocumentPathSchema.parse(row.path),
     title: row.title,
@@ -64,6 +66,7 @@ export function tagDocEntryOf(row: TaggedDocument): TagDocEntry {
 export function tagPageEntryOf(row: TaggedDocument): BrainSearchEntry {
   return {
     kind: 'file',
+    docId: row.id,
     path: row.path,
     documentPath: DocumentPathSchema.parse(row.path),
     name: brainSearchBasename(row.path),
