@@ -392,7 +392,7 @@ export function createSkillCopySync(deps: SkillCopySyncDeps): SkillCopySync {
     timer.unref?.();
   };
 
-  let signature = skillPathSignature(deps.catalogSnapshot(), deps.folderGraph());
+  let signature: string | undefined;
   const unsubscribes = [
     deps.onAppended((docId) => {
       const name = deps.pathForId(docId);

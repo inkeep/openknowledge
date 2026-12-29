@@ -30,6 +30,8 @@ function synthEntry(entry: CatalogSnapshotEntry, size: number): FileIndexEntry {
   };
 }
 
+export const EVERY_PAGE_SIZE_SQL = 'SELECT doc_id, total_bytes, epoch, seq FROM doc_md_heads';
+
 export class SqliteChangeSignal implements ChangeSignal {
   private readonly registry: SqliteDocRegistry;
   private readonly markdownBytes = new Map<DocId, StoredHeadVersion & { readonly bytes: number }>();
@@ -110,7 +112,7 @@ export class SqliteChangeSignal implements ChangeSignal {
 
   async loadMarkdownBytes(db: BrainDb): Promise<void> {
     const rows = await db.query<{ doc_id: DocId; total_bytes: number; epoch: string; seq: number }>(
-      'SELECT doc_id, total_bytes, epoch, seq FROM doc_md_heads',
+      EVERY_PAGE_SIZE_SQL,
     );
     for (const row of rows.rows) {
       this.recordMarkdownBytes(row.doc_id, row.total_bytes, { epoch: row.epoch, seq: row.seq });

@@ -243,7 +243,7 @@ export async function createBrainStorageProviders(
     log: options.log,
   });
   const changeSignal = new SqliteChangeSignal(registry);
-  await changeSignal.loadMarkdownBytes(db);
+  if (options.persistedSearch !== true) await changeSignal.loadMarkdownBytes(db);
   const headMirror = options.persistedSearch
     ? undefined
     : new HeadMirrorProjector({

@@ -663,6 +663,16 @@ export class NamespaceReplica {
     return node;
   }
 
+  isEmpty(): boolean {
+    return (
+      this.nodeById.size +
+        this.assetById.size +
+        this.symlinkById.size +
+        this.uploadByAssetId.size ===
+      0
+    );
+  }
+
   foldCollisions(): readonly FoldCollision[] {
     const collisions: FoldCollision[] = [];
     for (const [parentFolderId, bucket] of this.childrenByParent) {

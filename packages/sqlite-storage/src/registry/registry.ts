@@ -801,8 +801,15 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     });
   }
 
+  async load(): Promise<void> {
+    await this.runExclusive(() => this.reloadReplica());
+  }
+
   async enumerate(): Promise<readonly DocumentPath[]> {
-    return this.runExclusive(() => this.reloadReplica());
+    return this.runExclusive(async () => {
+      await this.reloadReplica();
+      return this.list();
+    });
   }
 
   async admittedNames(): Promise<readonly DocumentPath[]> {
@@ -953,7 +960,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     return row.length > 0;
   }
 
-  private async reloadReplica(): Promise<readonly DocumentPath[]> {
+  private async reloadReplica(): Promise<void> {
     const folderRows = await this.db.drizzle
       .select({
         folderId: folders.folderId,
@@ -1039,12 +1046,11 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       heldUploads.map(uploadRowOf),
       symlinkRows.map((row) => ({ ...row, createdAt: row.createdAt.getTime() })),
     );
-    const before = this.listingSignature();
+    const previous = this.replica;
     this.replica = next;
     this.replicaStale = false;
     const repaired = this.releaseRepairedPublications();
-    if (repaired || this.listingSignature() !== before) this.bump();
-    return this.list();
+    if (repaired || !sameListing(previous, next)) this.bump();
   }
 
   private async repairReplica(): Promise<void> {
@@ -1069,11 +1075,6 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
 
   heldUploads(): readonly ReplicaUploadNode[] {
     return this.replica.heldUploads();
-  }
-
-  private listingSignature(): string {
-    const graph = this.folderGraph().toSorted((a, b) => a.path.localeCompare(b.path));
-    return JSON.stringify(graph);
   }
 
   getGeneration(): number {
@@ -5072,6 +5073,14 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
   }
 }
 
+function sameListing(before: NamespaceReplica, after: NamespaceReplica): boolean {
+  if (before.isEmpty() || after.isEmpty()) return before.isEmpty() === after.isEmpty();
+  const [left, right] = [before, after].map((replica) =>
+    JSON.stringify(folderGraphOf(replica).toSorted((a, b) => a.path.localeCompare(b.path))),
+  );
+  return left === right;
+}
+
 export async function createSqliteDocRegistry(
   options: SqliteDocRegistryOptions,
 ): Promise<SqliteDocRegistry> {
@@ -5084,7 +5093,7 @@ export async function createSqliteDocRegistry(
   );
   const registry = new SqliteDocRegistry(options);
   await registry.foldUnheldNames();
-  await registry.enumerate();
+  await registry.load();
   const collisions = registry.foldCollisions();
   if (collisions.length > 0) {
     log.warn(
