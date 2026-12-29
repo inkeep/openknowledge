@@ -1,5 +1,6 @@
 import { once } from 'node:events';
-import { connect, createServer, type Server, type Socket } from 'node:net';
+import { connect, type Server, type Socket } from 'node:net';
+import { listenOnFreePort } from '../packages/app/tests/free-port.test-helper.ts';
 
 export interface HeldPort {
   release(): void;
@@ -14,10 +15,8 @@ function tcpAddressOf(server: Server) {
 
 export async function stopListeningAndHoldPort(server: Server): Promise<HeldPort> {
   const { address: host, port } = tcpAddressOf(server);
-  const keeper = createServer();
+  const keeper = await listenOnFreePort(host);
   const accepted = new Promise<Socket>((resolve) => keeper.once('connection', resolve));
-  keeper.listen(0, host);
-  await once(keeper, 'listening');
   server.close();
   const holder = connect({
     host,

@@ -14,31 +14,47 @@ export function lowestPortTheSystemHandsOut(): number {
   return Number(range.trim().split(/\s+/)[0]);
 }
 
-export function listenOn(port: number, loopbackHost: LoopbackHost): Promise<Server | null> {
+export function listenOn(port: number, host: string): Promise<Server | null> {
   return new Promise((resolve, reject) => {
     const s = createNetServer();
     s.once('error', (error: NodeJS.ErrnoException) => {
       if (error.code === 'EADDRINUSE' || error.code === 'EACCES') resolve(null);
       else reject(error);
     });
-    s.listen(port, loopbackHost, () => resolve(s));
+    s.listen(port, host, () => {
+      s.removeAllListeners('error');
+      resolve(s);
+    });
   });
+}
+
+async function claimFreePort(host: string, start = randomInt(PORTS)) {
+  for (let tried = 0; tried < PORTS; tried += 1) {
+    const port = FIRST_PORT + ((start + tried) % PORTS);
+    const claim = await listenOn(port + PORTS, host);
+    if (claim === null) continue;
+    claim.unref();
+    const listener = await listenOn(port, host).catch((error: unknown) => {
+      claim.close();
+      throw error;
+    });
+    if (listener !== null) return { port, claim, listener };
+    await claim[Symbol.asyncDispose]();
+  }
+  throw new Error(`Every port from ${FIRST_PORT} to ${FIRST_PORT + PORTS - 1} is taken on ${host}`);
 }
 
 export async function getFreePort(
   loopbackHost: LoopbackHost = '127.0.0.1',
   start = randomInt(PORTS),
 ): Promise<number> {
-  for (let tried = 0; tried < PORTS; tried += 1) {
-    const port = FIRST_PORT + ((start + tried) % PORTS);
-    const claim = await listenOn(port + PORTS, loopbackHost);
-    if (claim === null) continue;
-    claim.unref();
-    await using probe = await listenOn(port, loopbackHost);
-    if (probe !== null) return port;
-    await claim[Symbol.asyncDispose]();
-  }
-  throw new Error(
-    `Every port from ${FIRST_PORT} to ${FIRST_PORT + PORTS - 1} is taken on ${loopbackHost}`,
-  );
+  const { port, listener } = await claimFreePort(loopbackHost, start);
+  await listener[Symbol.asyncDispose]();
+  return port;
+}
+
+export async function listenOnFreePort(host: string): Promise<Server> {
+  const { claim, listener } = await claimFreePort(host);
+  listener.once('close', () => claim.close());
+  return listener;
 }
