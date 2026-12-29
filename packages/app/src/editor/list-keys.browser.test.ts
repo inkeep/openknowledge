@@ -18,11 +18,11 @@ import { placePeerCaret } from './peer-caret.test-helper';
 
 const markdown = new MarkdownManager({ extensions: sharedExtensions });
 
-function openPage(source: string): Editor {
+function openPage(source: string, extensions = sharedExtensions): Editor {
   const host = document.body.appendChild(document.createElement('div'));
   const editor = new Editor({
     element: host,
-    extensions: sharedExtensions,
+    extensions,
     content: markdown.parse(source),
   });
   onTestFinished(() => {
@@ -317,6 +317,51 @@ test('a note between steps continues the count on the page and in Markdown', asy
   );
   await userEvent.keyboard('{Backspace>5/}');
   expect(markdown.serialize(editor.getJSON())).toBe('1. one\n2. two\n3. three\n4. four\n5. five\n');
+});
+
+test.each<[string, (editor: Editor) => unknown]>([
+  ['Enter', () => userEvent.keyboard('{End}{Enter}new')],
+  ['Enter twice', () => userEvent.keyboard('{End}{Enter}{Enter}new')],
+  ['Shift+Enter', () => userEvent.keyboard('{End}{Shift>}{Enter}{/Shift}new')],
+  ['Backspace', () => userEvent.keyboard('{Home}{Backspace}new')],
+  ['Delete', () => userEvent.keyboard('{End}{Delete}new')],
+  [
+    'a heading',
+    (editor) => {
+      editor.commands.toggleHeading({ level: 2 });
+      return userEvent.keyboard('{End}new');
+    },
+  ],
+  ['a typed divider', () => userEvent.keyboard('{End}{Enter}---new')],
+  ['a new code block', (editor) => editor.commands.insertContent({ type: 'codeBlock' })],
+  [
+    'a pasted list',
+    (editor) => dispatchPaste(editor, { 'text/html': '<ol><li>red</li><li>blue</li></ol>' }, []),
+  ],
+])('%s beside the parts of a list changes only their numbers', async (_name, act) => {
+  const withoutNumbers = sharedExtensions.filter(({ name }) => name !== 'listNumbering');
+  const source = 'top\n\n1. one\n2. two\n\nnote\n\n3. three\n4. four\n\n> quote\n\nend\n';
+  const blocks = (editor: Editor) => {
+    const saved = markdown.serialize(editor.getJSON());
+    const seen = saved.replace(/\d+([.)]) /g, '1$1 ').split(/\n+/);
+    editor.state.doc.descendants((block, _pos, parent) => {
+      if (block.isTextblock || (block.isBlock && block.isLeaf))
+        seen.push(`${parent?.type.name} > ${block.type.name}: ${block.textContent}`);
+    });
+    return seen;
+  };
+  for (const place of ['top', 'one', 'two', 'note', 'three', 'four', 'quote', 'end']) {
+    const results: string[][] = [];
+    for (const extensions of [withoutNumbers, sharedExtensions]) {
+      const editor = openPage(source, extensions);
+      const before = blocks(editor);
+      editor.commands.setTextSelection(textPosition(editor, place));
+      await act(editor);
+      expect.soft(blocks(editor), place).not.toEqual(before);
+      results.push(blocks(editor));
+    }
+    expect.soft(results[1], place).toEqual(results[0]);
+  }
 });
 
 test('putting a step back between the two parts rejoins the list', () => {

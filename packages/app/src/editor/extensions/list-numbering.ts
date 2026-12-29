@@ -53,7 +53,8 @@ function runsOfParts(tr: Transaction, before: PmNode, after: PmNode, home: numbe
     const { attrs } = children[i];
     const isBetween = !above.has(attrs);
     const isEdited = !old.includes(children[i]);
-    const isNew = isBetween && !old.some((was) => was.children.includes(list.child(0)));
+    const isNew =
+      isBetween && isNumbered(list) && !old.some((was) => was.children.includes(list.child(0)));
     const part = { pos, list, isNew };
     pos += list.nodeSize;
     if (!isNumbered(list) || !countsByPosition(list)) {
