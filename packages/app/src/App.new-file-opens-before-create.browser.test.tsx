@@ -6,12 +6,24 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import {
+  assetBytes,
+  type LifecycleCloud,
+  lifecycleCloud,
+  uploadRefusal,
+} from '@/editor/image-upload/cloud-lifecycle.test-helper';
+import {
+  __resetCloudUploadQueueForTests,
+  cloudUploadQueue,
+} from '@/editor/image-upload/cloud-upload-queue';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { TEST_LOCAL_BRAIN_ID } from '@/editor/stored-names.test-helper';
 import { rememberBrowserLocalBrainId } from '@/lib/brain-scope';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
 import { queryClient } from '@/lib/data/query-client';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
+import { pageCreateRefusals, retryPageCreate } from '@/lib/page-create-refusals';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { toast } from '@/lib/toast';
 import { brainApiRoute, publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -127,10 +139,12 @@ interface HeldCreate {
 }
 
 let creates: HeldCreate[] = [];
+let uploads: LifecycleCloud = lifecycleCloud();
 let settingsApi: SettingsApiFake | undefined;
 
 async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  if (brainApiRoute(input)?.startsWith('uploads')) return uploads.fetch(input, init);
   if (brainApiRoute(input) !== 'documents' || method !== 'POST')
     return new Response(null, { status: 204 });
   const body = JSON.parse(String(init?.body ?? '{}')) as { path?: string; idempotencyKey?: string };
@@ -167,6 +181,7 @@ rememberBrowserLocalBrainId(TEST_LOCAL_BRAIN_ID);
 
 beforeEach(() => {
   creates = [];
+  uploads = lifecycleCloud();
   settingsApi = installSettingsApi({ brainSettings: { local: {} } });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.stubGlobal('fetch', answer);
@@ -178,6 +193,7 @@ beforeEach(() => {
 afterEach(() => {
   toast.clearAll();
   cleanup();
+  __resetCloudUploadQueueForTests();
   __resetPageListCacheForTests();
   queryClient.clear();
   setBrainRuntime(false);
@@ -229,4 +245,58 @@ test('a new page takes typing before its create is answered, is sent again under
 
   window.history.back();
   await waitFor(() => expect(window.location.hash).toBe('#/notes/page-a.md'));
+});
+
+test('a picture pasted into a new page waits through a refused create and stands in the page once it is created, also when that gets the next name', async () => {
+  const newPage = 'notes/untitled.md';
+  const nextName = 'notes/untitled-2.md';
+  const uploadPhases = () => [...cloudUploadQueue().jobs().values()].map(({ phase }) => phase.kind);
+  let isPageOnServer = false;
+  uploads = lifecycleCloud({
+    refuseCreate: () =>
+      isPageOnServer ? undefined : uploadRefusal('urn:openknowledge:error:document-not-found'),
+  });
+  await renderApp();
+  await userEvent.keyboard(isMacOS() ? '{Meta>}n{/Meta}' : '{Control>}n{/Control}');
+  await waitFor(() => expect(window.location.hash).toBe(`#/${newPage}`));
+  await waitFor(() => expect(focusedEditor()).not.toBeNull());
+  const create = await heldCreate(0);
+
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([assetBytes('png')], 'image.png', { type: 'image/png' }));
+  focusedEditor()?.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+  );
+  await waitFor(() => expect(uploadPhases()).toEqual(['waiting']));
+
+  create.answer(publicApiError(403, 'FORBIDDEN', 'Project access denied', {}));
+  await waitFor(() =>
+    expect(pageCreateRefusals().map(({ documentPath }) => documentPath)).toEqual([newPage]),
+  );
+  expect(uploadPhases()).toEqual(['waiting']);
+  const retried = retryPageCreate(newPage);
+  const again = await heldCreate(1);
+  expect(uploadPhases()).toEqual(['waiting']);
+  expect(uploads.createBodies).toHaveLength(1);
+
+  isPageOnServer = true;
+  again.answer(
+    publicApiError(409, 'CONFLICT', 'File already exists.', { reason: 'already_exists' }),
+  );
+  const moved = await heldCreate(2);
+  moved.answer(Response.json({ document: documentItem(nextName) }, { status: 201 }));
+  expect(await retried).toBe(true);
+  await waitFor(() => expect(window.location.hash).toBe(`#/${nextName}`));
+  await waitFor(() => expect(cloudUploadQueue().hasPending()).toBe(false));
+  expect(
+    uploads.createBodies.map(({ target }) =>
+      target.kind === 'new' ? target.parentDocumentPath : target.kind,
+    ),
+  ).toEqual([newPage, newPage]);
+  await waitFor(() =>
+    expect(focusedEditor()?.querySelector('img:not(.ProseMirror-separator)')).toBeInstanceOf(
+      HTMLImageElement,
+    ),
+  );
+  await waitFor(() => expect(shownNotices()).toEqual([]));
 });

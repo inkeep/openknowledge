@@ -19,10 +19,13 @@ import {
 } from '@/lib/desktop-cloud-host.test-helper';
 import type { Notice } from '@/lib/toast';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { createEditorClipboard } from '../clipboard/editor-clipboard';
 import { dispatchPaste } from '../clipboard/paste-event.test-helper';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
 import { PageHistory } from '../page-history.ts';
+import { buildSeededPatternDProvider } from '../pattern-d-provider.test-helper';
+import { buildPatternDConstructorOptions } from '../TiptapEditor';
 import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import {
   completedUploadAnswer,
@@ -1125,6 +1128,33 @@ test.each([
   await userEvent.keyboard('Harbor');
 
   expect(savedPage(editor).startsWith(saved), savedPage(editor)).toBe(true);
+});
+
+test('the first words in a page with no paragraph go below a picture pasted first', async () => {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  network.reachable = false;
+  const { provider, cleanup } = buildSeededPatternDProvider('page', () => {});
+  const editor = new Editor(
+    buildPatternDConstructorOptions({
+      provider,
+      clipboard: createEditorClipboard({}),
+      ctorStart: 0,
+    }),
+  );
+  onTestFinished(() => {
+    editor.destroy();
+    cleanup();
+  });
+  editor.mount(document.createElement('div'));
+  setEditorPath(editor, 'docs/note.md');
+  renderWithI18n(createElement(EditorContent, { editor }));
+  editor.view.focus();
+  dispatchPaste(editor, {}, [photo()]);
+  await userEvent.keyboard('Morning');
+  network.goOnline();
+  await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+  expect(savedPage(editor)).toBe('PICTURE\n\nMorning\n');
 });
 
 test.each(PLACES.filter(({ page }) => page.includes('<p></p>')))(

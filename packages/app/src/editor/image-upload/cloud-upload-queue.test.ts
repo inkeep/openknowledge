@@ -12,6 +12,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { brainScopeFromPath, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
+import { notePageCreateSettled, notePageCreateStarted } from '@/lib/page-create-refusals';
 import { clientOutdatedGuidance } from '@/lib/public-api-guidance';
 import { toast } from '@/lib/toast';
 import { assetItem, documentItem, uploadedAssetItem } from '@/test-utils/file-items.test-helper';
@@ -2328,6 +2329,182 @@ describe('a tab that loses its connection', () => {
       'notes/row.jpg',
       'top.jpg',
     ]);
+  });
+});
+
+describe('a file added to a page that is still to be created', () => {
+  const NEW_PAGE = 'docs/new.md';
+
+  function startCreating() {
+    let isOnServer = false;
+    const reachServer = () => {
+      isOnServer = true;
+    };
+    const cloud = fakeCloud({
+      create: (body) =>
+        pageOf(body) === NEW_PAGE && !isOnServer
+          ? uploadRefusal('urn:openknowledge:error:document-not-found')
+          : undefined,
+    });
+    onTestFinished(() => notePageCreateSettled(NEW_PAGE));
+    notePageCreateStarted(NEW_PAGE);
+    return {
+      cloud,
+      reachServer,
+      finish: () => {
+        reachServer();
+        notePageCreateSettled(NEW_PAGE);
+      },
+      pagesSentFor: () => cloud.createBodies.map(pageOf),
+    };
+  }
+
+  function pageOf(body: unknown): string | undefined {
+    const { target } = UploadCreateRequestSchema.parse(body);
+    return target.kind === 'new' ? target.parentDocumentPath : undefined;
+  }
+
+  test('waits once the server does not know the page, while files of other pages go ahead', async () => {
+    const { cloud, finish, pagesSentFor } = startCreating();
+    const queue = queueOver(cloud, { maxActive: 1 });
+    const held = queue.enqueue(fileOf('first.jpg', 4), { parentPath: NEW_PAGE });
+    const other = queue.enqueue(fileOf('other.jpg', 4), { parentPath: 'docs/a.md' });
+    expect((await other.settled).kind).toBe('done');
+    expect(phaseOf(queue, held.id)).toBe('waiting');
+    expect(pagesSentFor()).toEqual([NEW_PAGE, 'docs/a.md']);
+
+    finish();
+    expect((await held.settled).kind).toBe('done');
+    expect(pagesSentFor()).toEqual([NEW_PAGE, 'docs/a.md', NEW_PAGE]);
+  });
+
+  test('is uploaded at once when the server has the page and only its answer is late', async () => {
+    const { cloud, reachServer, pagesSentFor } = startCreating();
+    reachServer();
+    const queue = queueOver(cloud);
+    const added = queue.enqueue(fileOf('first.jpg', 4), { parentPath: NEW_PAGE });
+    expect((await added.settled).kind).toBe('done');
+    expect(pagesSentFor()).toEqual([NEW_PAGE]);
+  });
+
+  test('is sent again when the page was created while the refusal was on its way', async () => {
+    onTestFinished(() => notePageCreateSettled(NEW_PAGE));
+    notePageCreateStarted(NEW_PAGE);
+    const cloud = fakeCloud({
+      create: (_body, attempt) => {
+        if (attempt > 1) return undefined;
+        notePageCreateSettled(NEW_PAGE);
+        return uploadRefusal('urn:openknowledge:error:document-not-found');
+      },
+    });
+    const queue = queueOver(cloud);
+    const added = queue.enqueue(fileOf('first.jpg', 4), { parentPath: NEW_PAGE });
+    expect((await added.settled).kind).toBe('done');
+    expect(cloud.createBodies).toHaveLength(2);
+  });
+
+  test('is tried as often as any other new file once its page is created', async () => {
+    onTestFinished(() => notePageCreateSettled(NEW_PAGE));
+    notePageCreateStarted(NEW_PAGE);
+    const cloud = fakeCloud({
+      create: (_body, attempt) => {
+        if (attempt === 1) return uploadRefusal('urn:openknowledge:error:document-not-found');
+        return attempt < 5
+          ? uploadRefusal('urn:openknowledge:error:brain-busy', { retryAfterSeconds: 2 })
+          : undefined;
+      },
+    });
+    const queue = queueOver(cloud);
+    const held = queue.enqueue(fileOf('first.jpg', 4), { parentPath: NEW_PAGE });
+    await until('the file waits', () => phaseOf(queue, held.id) === 'waiting');
+
+    notePageCreateSettled(NEW_PAGE);
+    expect((await held.settled).kind).toBe('done');
+  });
+
+  test('is made anew like any other file when the cloud ends it during a later outage', async () => {
+    onTestFinished(() => notePageCreateSettled(NEW_PAGE));
+    notePageCreateStarted(NEW_PAGE);
+    const cloud = fakeCloud({
+      create: (_body, attempt) =>
+        attempt === 1 ? uploadRefusal('urn:openknowledge:error:document-not-found') : undefined,
+      part: () => {
+        if (cloud.ended.has('u1')) return undefined;
+        cloud.unreachable = true;
+        cloud.ended.add('u1');
+        return undefined;
+      },
+    });
+    const connectivity = fakeConnectivity();
+    const queue = queueOver(cloud, { connectivity });
+    const held = queue.enqueue(fileOf('first.jpg', 4), { parentPath: NEW_PAGE });
+    await until('the file waits for its page', () => phaseOf(queue, held.id) === 'waiting');
+    notePageCreateSettled(NEW_PAGE);
+    await until('the line is gone', () => cloud.unreachable);
+    await until('the file waits for the line', () => phaseOf(queue, held.id) === 'waiting');
+
+    cloud.unreachable = false;
+    connectivity.goOnline();
+    expect((await held.settled).kind).toBe('done');
+    expect(new Set(cloud.createKeys).size).toBe(2);
+  });
+
+  test('fails at once when the server refuses the file and not its page', async () => {
+    onTestFinished(() => notePageCreateSettled(NEW_PAGE));
+    notePageCreateStarted(NEW_PAGE);
+    const cloud = fakeCloud({
+      create: () => uploadRefusal('urn:openknowledge:error:asset-name-refused'),
+    });
+    const added = queueOver(cloud).enqueue(fileOf('first.jpg', 4), { parentPath: NEW_PAGE });
+    expect((await added.settled).kind).toBe('failed');
+    expect(cloud.createBodies).toHaveLength(1);
+  });
+
+  test('fails when the page is given up', async () => {
+    const { cloud, pagesSentFor } = startCreating();
+    const queue = queueOver(cloud);
+    const held = queue.enqueue(fileOf('first.jpg', 4), { parentPath: NEW_PAGE });
+    await until('the file waits', () => phaseOf(queue, held.id) === 'waiting');
+
+    notePageCreateSettled(NEW_PAGE);
+    expect((await held.settled).kind).toBe('failed');
+    expect(pagesSentFor()).toEqual([NEW_PAGE, NEW_PAGE]);
+  });
+
+  test('is sent when the connection comes back while the file is still being read', async () => {
+    const { cloud, finish, pagesSentFor } = startCreating();
+    const connectivity = fakeConnectivity(false);
+    const queue = queueOver(cloud, { connectivity });
+    const held = queue.enqueue(fileOf('first.jpg', 4), { parentPath: NEW_PAGE });
+    expect(phaseOf(queue, held.id)).toBe('creating');
+    connectivity.goOnline();
+    await until('the file waits', () => phaseOf(queue, held.id) === 'waiting');
+    expect(pagesSentFor()).toEqual([NEW_PAGE]);
+
+    finish();
+    expect((await held.settled).kind).toBe('done');
+  });
+
+  test('keeps waiting when the connection is back before the page is created', async () => {
+    const { cloud, finish, pagesSentFor } = startCreating();
+    const connectivity = fakeConnectivity(false);
+    const queue = queueOver(cloud, { connectivity });
+    const held = queue.enqueue(fileOf('first.jpg', 4), { parentPath: NEW_PAGE });
+    const other = queue.enqueue(fileOf('other.jpg', 4), { parentPath: 'docs/a.md' });
+    await until('both files wait', () =>
+      [held, other].every((handle) => phaseOf(queue, handle.id) === 'waiting'),
+    );
+    expect(pagesSentFor()).toEqual([]);
+
+    connectivity.goOnline();
+    expect((await other.settled).kind).toBe('done');
+    await until('the file waits again', () => phaseOf(queue, held.id) === 'waiting');
+    connectivity.goOnline();
+    expect(phaseOf(queue, held.id)).toBe('waiting');
+
+    finish();
+    expect((await held.settled).kind).toBe('done');
+    expect(pagesSentFor().filter((path) => path === NEW_PAGE)).toHaveLength(2);
   });
 });
 

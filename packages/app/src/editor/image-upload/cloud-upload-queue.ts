@@ -1,4 +1,7 @@
-import { resolveUploadPlacement } from '@inkeep/openknowledge-core/asset-naming';
+import {
+  resolveUploadPlacement,
+  uploadAnchorDocument,
+} from '@inkeep/openknowledge-core/asset-naming';
 import {
   ASSET_CLASS_PROBE_BYTES,
   cloudUploadContentType,
@@ -51,6 +54,7 @@ import { type UploadDestination, uploadClientTo } from '@/lib/cloud-brain-upload
 import { holdDesktopClose } from '@/lib/desktop-close';
 import { latestDocumentListRequest } from '@/lib/document-list-requests';
 import { createKeyStillRemembered } from '@/lib/new-page-create';
+import { isPageStillToBeCreated, subscribePageCreateRefusals } from '@/lib/page-create-refusals';
 import { shownBrainPublicApiEndpoint } from '@/lib/public-api-client';
 import { clientOutdatedGuidance, unconfirmedFileChangeGuidance } from '@/lib/public-api-guidance';
 import { recordCreateStorageWarning } from '@/lib/storage-usage-store';
@@ -113,6 +117,8 @@ const RESUME_RETRY_POLICY: Partial<UploadRetryPolicy> = {
 const RATE_LIMITED = 'urn:openknowledge:error:rate-limited';
 
 const UPLOAD_GONE = 'urn:openknowledge:error:upload-not-found';
+
+const PAGE_UNKNOWN = 'urn:openknowledge:error:document-not-found';
 
 export type PastedUploadIntake = Extract<UploadIntake, 'clipboard_paste'>;
 
@@ -394,6 +400,7 @@ interface Runtime {
   readonly resolve: (result: CloudUploadResult) => void;
   idempotencyKey: string;
   attempt: UploadAttempt;
+  awaitsItsPage: boolean;
   link?: CloudUploadLink;
   shortfall?: DocumentBytesShortfall;
   sentImport?: SentMarkdownImport & { readonly firstSentAt: number };
@@ -482,6 +489,15 @@ function uploadWentAway(outcome: RunUploadOutcome): boolean {
   );
 }
 
+function pageIsUnknown(outcome: RunUploadOutcome): boolean {
+  return (
+    outcome.kind === 'refused' &&
+    outcome.phase === 'create' &&
+    outcome.failure.kind === 'problem' &&
+    outcome.failure.problem.type === PAGE_UNKNOWN
+  );
+}
+
 function browserConnectivity(): CloudUploadConnectivity {
   return {
     isOnline: () => globalThis.navigator?.onLine !== false,
@@ -491,6 +507,25 @@ function browserConnectivity(): CloudUploadConnectivity {
       return () => window.removeEventListener('online', listener);
     },
   };
+}
+
+function watchWhileNeeded(
+  subscribe: (listener: () => void) => () => void,
+  listener: () => void,
+): (needed: boolean) => void {
+  let stop: (() => void) | undefined;
+  return (needed) => {
+    if (needed) stop ??= subscribe(listener);
+    else {
+      stop?.();
+      stop = undefined;
+    }
+  };
+}
+
+function hangsOnPageStillToBeCreated(target: CloudUploadTarget): boolean {
+  const page = uploadAnchorDocument(target);
+  return page !== undefined && isPageStillToBeCreated(page);
 }
 
 function folderOf(target: CloudUploadTarget): string | undefined {
@@ -530,7 +565,6 @@ export function createCloudUploadQueue(options: CloudUploadQueueOptions): CloudU
   const runtimes = new Map<string, Runtime>();
   const listeners = new Set<() => void>();
   let wakeTimer: ReturnType<typeof setTimeout> | undefined;
-  let stopWatchingOnline: (() => void) | undefined;
 
   const dispatch = (event: CloudUploadEvent): void => {
     const previous = state;
@@ -804,6 +838,7 @@ export function createCloudUploadQueue(options: CloudUploadQueueOptions): CloudU
 
   const run = async (id: string, runtime: Runtime): Promise<void> => {
     const previousImport = runtime.sentImport;
+    runtime.awaitsItsPage = false;
     dispatch({ type: 'started', id });
     const started = state.get(id)?.phase;
     let outcome: CloudUploadOutcome;
@@ -820,6 +855,7 @@ export function createCloudUploadQueue(options: CloudUploadQueueOptions): CloudU
       } else if (!connectivity.isOnline()) {
         outcome = { kind: 'unreachable', retryAfterMs: probeIntervalMs };
       } else {
+        const isPageComing = hangsOnPageStillToBeCreated(runtime.target);
         let ran = await send(id, runtime, request, noteCreated);
         if (runtime.attempt === 'resumed' && uploadWentAway(ran)) {
           runtime.attempt = 'recreated';
@@ -828,6 +864,10 @@ export function createCloudUploadQueue(options: CloudUploadQueueOptions): CloudU
         }
         if (ran.kind === 'digest-mismatch') ran = await replaceOnce(id, runtime, request, ran);
         outcome = outcomeFromRun(ran, probeIntervalMs);
+        if (isPageComing && pageIsUnknown(ran)) {
+          runtime.awaitsItsPage = true;
+          outcome = { kind: 'unreachable', retryAfterMs: 0 };
+        }
         const phase = state.get(id)?.phase;
         if (outcome.kind === 'done' && phase !== undefined && isPendingUploadPhase(phase)) {
           const { kind: _kind, ...link } = outcome;
@@ -844,7 +884,8 @@ export function createCloudUploadQueue(options: CloudUploadQueueOptions): CloudU
     }
     const before = state.get(id)?.phase;
     dispatch({ type: 'settled', id, outcome, at: now(), listing: latestListingRequest() });
-    if (outcome.kind === 'unreachable' && runtime.attempt === 'first') runtime.attempt = 'resumed';
+    if (outcome.kind === 'unreachable' && !runtime.awaitsItsPage && runtime.attempt === 'first')
+      runtime.attempt = 'resumed';
     if (before?.kind === 'cancelling') {
       if (previousImport !== undefined) settleCancelledImport(runtime, previousImport);
       else if (before.importSent === true && runtime.sentImport !== undefined)
@@ -876,14 +917,8 @@ export function createCloudUploadQueue(options: CloudUploadQueueOptions): CloudU
     pump();
   };
 
-  const watchOnline = (waiting: boolean): void => {
-    if (waiting && stopWatchingOnline === undefined) {
-      stopWatchingOnline = connectivity.onOnline(reconnect);
-    } else if (!waiting && stopWatchingOnline !== undefined) {
-      stopWatchingOnline();
-      stopWatchingOnline = undefined;
-    }
-  };
+  const watchOnline = watchWhileNeeded((listener) => connectivity.onOnline(listener), reconnect);
+  const watchPageCreates = watchWhileNeeded(subscribePageCreateRefusals, () => pump());
 
   const pump = (): void => {
     if (wakeTimer !== undefined) {
@@ -900,6 +935,7 @@ export function createCloudUploadQueue(options: CloudUploadQueueOptions): CloudU
     const online = connectivity.isOnline();
     const at = now();
     let nextWake: number | undefined;
+    let isPageAwaited = false;
     for (const job of state.values()) {
       const phase = job.phase;
       if (phase.kind !== 'queued' && phase.kind !== 'waiting') continue;
@@ -909,12 +945,17 @@ export function createCloudUploadQueue(options: CloudUploadQueueOptions): CloudU
         nextWake = Math.min(nextWake ?? Number.POSITIVE_INFINITY, due);
         continue;
       }
-      if (active >= maxActive) break;
       const runtime = runtimes.get(job.id);
       if (runtime === undefined) continue;
+      if (runtime.awaitsItsPage && hangsOnPageStillToBeCreated(runtime.target)) {
+        isPageAwaited = true;
+        continue;
+      }
+      if (active >= maxActive) break;
       active++;
       void run(job.id, runtime);
     }
+    watchPageCreates(isPageAwaited);
     if (nextWake !== undefined) wakeTimer = setTimeout(pump, Math.max(0, nextWake - at));
   };
 
@@ -967,6 +1008,7 @@ export function createCloudUploadQueue(options: CloudUploadQueueOptions): CloudU
         importsPage: importsMarkdown() && importsAsPage(file, target.name),
         idempotencyKey: newIdempotencyKey(),
         attempt: 'first',
+        awaitsItsPage: false,
         resolve,
       });
       const folder = folderOf(target);

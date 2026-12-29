@@ -25,6 +25,7 @@ interface Refused {
 }
 
 const refused = new Map<string, Refused>();
+const started = new Set<string>();
 const listeners = new Set<() => void>();
 const NONE: readonly RefusedPageCreate[] = [];
 let snapshot = NONE;
@@ -55,9 +56,18 @@ export function notePageCreateRefused(
   notify();
 }
 
+export function notePageCreateStarted(documentPath: string): void {
+  started.add(documentPath);
+}
+
+export function isPageStillToBeCreated(documentPath: string): boolean {
+  return started.has(documentPath);
+}
+
 export function notePageCreateSettled(documentPath: string): void {
-  if (!refused.delete(documentPath)) return;
-  notify();
+  const wasStarted = started.delete(documentPath);
+  const wasRefused = refused.delete(documentPath);
+  if (wasStarted || wasRefused) notify();
 }
 
 export function pageCreateRefusals(): readonly RefusedPageCreate[] {
@@ -90,7 +100,8 @@ export function subscribePageCreateRefusals(listener: () => void): () => void {
 }
 
 registerBrainScopeReset(() => {
-  if (refused.size === 0) return;
+  if (refused.size === 0 && started.size === 0) return;
   refused.clear();
+  started.clear();
   notify();
 });

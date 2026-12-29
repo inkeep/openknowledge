@@ -400,7 +400,7 @@ function pendingUploadsAfter(
     if (id === landing) shownBeforeLanding = false;
     const after =
       landed === undefined || pos !== landingPos
-        ? tr.mapping.map(pos)
+        ? tr.mapping.map(pos, oldState.doc.childCount === 0 ? -1 : 1)
         : shownBeforeLanding
           ? landed.from
           : landed.to;

@@ -28,7 +28,11 @@ import {
   type NewPageCreateKey,
   waitToResendCreate,
 } from '@/lib/new-page-create';
-import { notePageCreateRefused, notePageCreateSettled } from '@/lib/page-create-refusals';
+import {
+  notePageCreateRefused,
+  notePageCreateSettled,
+  notePageCreateStarted,
+} from '@/lib/page-create-refusals';
 import { presentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { takeBrainRequestScope } from '@/lib/public-api-client';
 import { offlineWithoutServer } from '@/lib/server-reachability';
@@ -91,6 +95,7 @@ export function useHeldPageCreate() {
     options: HeldPageCreateOptions = {},
   ): Promise<void> => {
     dropListedTabKey(documentPath);
+    notePageCreateStarted(documentPath);
     const brainPath = getBrainScope().brainPath;
     const dir = documentPathDir(documentPath);
     const holdRow = (name: string) => holdPendingTreeCreate('file', name, { awaitingCreate: true });
@@ -111,6 +116,7 @@ export function useHeldPageCreate() {
         );
       });
       if (!moved) return false;
+      notePageCreateStarted(toDocumentPath);
       notePageCreateSettled(fromDocumentPath);
       row.moveTo(toDocumentPath);
       return true;
