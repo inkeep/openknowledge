@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 import { attachRelaunchStateSubscribers, resetRelaunchStoreForTest } from '@/lib/relaunch-store';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import type { BrainFilesStandIn } from '@/test-utils/brain-files-stand-in.test-helper';
@@ -883,6 +883,45 @@ test('names that arrive above a tab’s page after the switch leave its row in v
   await twoFrames();
   expect(listings).toEqual([null, '200']);
 });
+
+test.for(['Note-185.md', 'Note-198.md'])(
+  'a refused next page keeps %s under the pointer',
+  async (name) => {
+    const refusal = Promise.withResolvers<void>();
+    onTestFinished(() => refusal.resolve());
+    let requested = false;
+    await openTreeWindow(numbered('Note', 201), {
+      answerRequest: (url, init, files) => {
+        if (
+          init.method !== 'GET' ||
+          !url.searchParams.has('cursor') ||
+          !isListingOf(url, '', files)
+        )
+          return undefined;
+        requested = true;
+        return refusal.promise.then(() =>
+          publicApiError(500, 'INTERNAL_ERROR', 'The next page is sealed.'),
+        );
+      },
+    });
+    const scroller = await treeScroller();
+    scroller.scrollTop = scroller.scrollHeight;
+    await eventually(() => requested).toBe(true);
+    const note = treeRow(name);
+    await note.hover();
+    expect(note.element().matches(':hover')).toBe(true);
+
+    refusal.resolve();
+
+    const sidebar = page.getByRole('navigation', { name: 'File sidebar' });
+    const alert = sidebar.getByRole('alert');
+    await expect.element(alert).toMatchTextContent('The next page is sealed.');
+    await expect.element(alert).toBeInViewport();
+    await commands.mouse(['down', 'up']);
+    await eventually(() => window.location.hash).toBe('#/' + name);
+    await pageIsOpen(name);
+  },
+);
 
 test('names the server refused are asked for again when the arrow keys reach them, not when a person switches tabs', async () => {
   let asked = 0;

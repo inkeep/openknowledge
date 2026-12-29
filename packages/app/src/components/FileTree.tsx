@@ -5746,7 +5746,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       >
         <PierreFileTree
           header={
-            (error ||
+            (serverUnreachable ||
               reconnectNotice !== null ||
               truncationNotice !== null ||
               searchNotice !== null) && (
@@ -5754,10 +5754,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
                 {reconnectNotice !== null ? (
                   <FileTreeHeaderNotice kind="reconnecting">{reconnectNotice}</FileTreeHeaderNotice>
                 ) : (
-                  error && (
+                  serverUnreachable && (
                     <>
                       <FileTreeHeaderNotice kind="error">{error}</FileTreeHeaderNotice>
-                      {serverUnreachable ? <RestartServerButton className="mx-2 mb-1" /> : null}
+                      <RestartServerButton className="mx-2 mb-1" />
                     </>
                   )
                 )}
@@ -5840,6 +5840,15 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             )
           }
         />
+        {error && !serverUnreachable && reconnectNotice === null && (
+          <p
+            role="alert"
+            className="flex items-start gap-1.5 px-3.5 py-1 text-destructive text-xs wrap-anywhere"
+          >
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            {error}
+          </p>
+        )}
         {folderCheckStatus}
         {treeSearch.open ? (
           <p
