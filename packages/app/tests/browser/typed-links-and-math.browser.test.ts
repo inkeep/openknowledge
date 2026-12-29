@@ -1287,7 +1287,11 @@ describe('the end of a link is closed', () => {
   });
 
   test('a word composed in front of it before the editor has heard where the caret went', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
     const { editor } = openPage(`[guide](${GUIDE}) first`);
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
     const withhold = (event: Event) => event.stopImmediatePropagation();
     window.addEventListener('selectionchange', withhold, true);
     onTestFinished(() => window.removeEventListener('selectionchange', withhold, true));

@@ -7,7 +7,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { Editor, isMacOS } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { commands, userEvent } from 'vitest/browser';
 import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
 import {
   __resetFileOpsCapabilityStoreForTests,
@@ -263,6 +263,7 @@ describe('Edit menu', () => {
     installBridge('win32');
     render(<button type="button">Action</button>);
     renderMenubar();
+    await commands.parkPointerOutsideViewport();
     screen.getByRole('button', { name: 'Action' }).focus();
     await userEvent.tab();
     await userEvent.keyboard('{ArrowDown}');
