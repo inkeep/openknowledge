@@ -1,3 +1,4 @@
+import { fireEvent } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
@@ -31,6 +32,20 @@ test('Remove takes a property off the page, whether it holds a value or other pr
 
   await button(page, 'Remove title').click();
   await expect.poll(properties).toEqual({ status: 'draft' });
+});
+
+test('a property is not renamed until its new name is finished, after a look at another window', async () => {
+  const { properties } = openProperties('---\nprice: 12\n---\n');
+  await page.getByRole('button', { name: 'price', exact: true }).click();
+  const rename = page.getByRole('textbox', { name: 'Rename price', exact: true });
+  await rename.fill('price per ');
+  fireEvent.blur(rename.element());
+  await expect.element(rename).toHaveFocus();
+  expect(properties()).toEqual({ price: 12 });
+
+  await userEvent.keyboard('hour{Enter}');
+
+  expect(properties()).toEqual({ 'price per hour': 12 });
 });
 
 test('a new property whose name the page already uses is refused, and the value there stays', async () => {

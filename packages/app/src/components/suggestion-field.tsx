@@ -20,6 +20,7 @@ import {
   AutocompleteList,
   AutocompleteTrigger,
 } from '@/components/ui/autocomplete';
+import { isLeftForAnotherWindow } from '@/lib/left-for-another-window';
 import { cn } from '@/lib/utils';
 
 export interface Suggestion {
@@ -168,8 +169,7 @@ export function SuggestionField<Item extends Suggestion>({
             event.currentTarget.select();
           }}
           onBlur={(event) => {
-            const leftForAnotherWindow = document.activeElement === event.currentTarget;
-            if (!leftForAnotherWindow) close();
+            if (!isLeftForAnotherWindow(event)) close();
             onBlur?.(event);
           }}
           onKeyDown={(

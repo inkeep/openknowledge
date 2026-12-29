@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
@@ -40,6 +40,18 @@ function hidePage() {
 }
 
 const leaveField = () => userEvent.click(page.getByRole('button', { name: 'Elsewhere' }));
+
+function lookAtAnotherWindow() {
+  const field = document.activeElement ?? document.body;
+  fireEvent.blur(field);
+  expect(field).toHaveFocus();
+  fireEvent.focus(field);
+}
+
+function lookAtAnotherTab() {
+  hidePage();
+  lookAtAnotherWindow();
+}
 
 afterEach(() => {
   cleanup();
@@ -278,6 +290,212 @@ describe('a page that is closed with an entry of a list still being typed', () =
     window.dispatchEvent(new PageTransitionEvent('pagehide'));
 
     expect(commits).toEqual([['Ann', 'Bo']]);
+    await expect.element(page.getByRole('textbox', { name: 'people value' })).toHaveValue('');
+  });
+});
+
+describe('a property field that you come back to', () => {
+  const elsewhere = [
+    ['window', lookAtAnotherWindow],
+    ['tab', lookAtAnotherTab],
+  ] as const;
+
+  function renderPrice() {
+    const commits: number[] = [];
+    function Price() {
+      const [value, setValue] = useState(85);
+      return (
+        <NumberWidget
+          keyName="price"
+          value={value}
+          onCommit={(next) => {
+            commits.push(next);
+            setValue(next);
+          }}
+        />
+      );
+    }
+    renderWithI18n(<Price />);
+    return { input: page.getByRole('spinbutton', { name: 'price value' }), commits };
+  }
+
+  test.each(elsewhere)(
+    'a number is saved and goes on behind its point after a look at another %s',
+    async (_kind, look) => {
+      const { input, commits } = renderPrice();
+      await userEvent.fill(input, '12.');
+      look();
+      expect(commits).toEqual([12]);
+
+      await userEvent.keyboard('50{Enter}');
+
+      expect(commits).toEqual([12, 12.5]);
+      await expect.element(input).toHaveValue('12.5');
+    },
+  );
+
+  test.each([
+    { left: '12.', saved: 12.5 },
+    { left: '', saved: 50 },
+  ])(
+    '"$left" stays through two looks with a slip taken back between them',
+    async ({ left, saved }) => {
+      const { input, commits } = renderPrice();
+      await userEvent.fill(input, left);
+      lookAtAnotherWindow();
+      await userEvent.keyboard('4{Backspace}');
+      lookAtAnotherWindow();
+
+      await userEvent.keyboard('50{Enter}');
+
+      expect(commits.at(-1)).toBe(saved);
+    },
+  );
+
+  test('what you add between two looks is saved at the second one', async () => {
+    const { input, commits } = renderPrice();
+    await userEvent.fill(input, '12.');
+    lookAtAnotherWindow();
+    await userEvent.keyboard('5');
+
+    lookAtAnotherWindow();
+
+    expect(commits).toEqual([12, 12.5]);
+  });
+
+  test.each(elsewhere)(
+    'a number that you emptied is still empty after a look at another %s',
+    async (_kind, look) => {
+      const { input, commits } = renderPrice();
+      await userEvent.clear(input);
+      look();
+
+      await userEvent.keyboard('50{Enter}');
+
+      expect(commits).toEqual([50]);
+    },
+  );
+
+  test('a year goes on after its first two digits', async () => {
+    const commits: string[] = [];
+    const field = (value: string) => (
+      <DateWidget keyName="due" value={value} onCommit={(next) => commits.push(next)} />
+    );
+    const view = renderWithI18n(field('2026-12-29'));
+    const input = page.getByRole('textbox', { name: 'due value' });
+    await userEvent.fill(input, '1/5/20');
+    lookAtAnotherWindow();
+    expect(commits).toEqual(['2020-01-05']);
+    view.rerender(field('2020-01-05'));
+
+    await userEvent.keyboard('27{Enter}');
+
+    expect(commits).toEqual(['2020-01-05', '2027-01-05']);
+  });
+
+  test('a web address is saved and stays open for the rest of it', async () => {
+    const commits: string[] = [];
+    const field = (value: string) => (
+      <TextWidget keyName="site" value={value} onCommit={(next) => commits.push(next)} />
+    );
+    const view = renderWithI18n(field('https://example.com/a'));
+    await page.getByRole('button', { name: 'Edit site' }).click();
+    lookAtAnotherWindow();
+    await userEvent.keyboard('b');
+    lookAtAnotherWindow();
+    expect(commits).toEqual(['https://example.com/ab']);
+    view.rerender(field('https://example.com/ab'));
+
+    await userEvent.keyboard('c');
+
+    await expect
+      .element(page.getByRole('textbox', { name: 'site value' }))
+      .toHaveValue('https://example.com/abc');
+  });
+
+  test("a number put back as it was shows someone else's newer one", async () => {
+    const commits: number[] = [];
+    const field = (value: number) => (
+      <NumberWidget keyName="price" value={value} onCommit={(next) => commits.push(next)} />
+    );
+    const view = renderWithI18n(field(1));
+    const input = page.getByRole('spinbutton', { name: 'price value' });
+    await userEvent.fill(input, '2');
+    view.rerender(field(3));
+    await userEvent.fill(input, '1');
+
+    lookAtAnotherWindow();
+
+    await expect.element(input).toHaveValue('3');
+    expect(commits).toEqual([]);
+  });
+
+  describe("someone else's numbers while you type one digit more and take it back", () => {
+    async function typeOnBeside(values: number[]) {
+      const commits: number[] = [];
+      const field = (value: number) => (
+        <NumberWidget keyName="price" value={value} onCommit={(next) => commits.push(next)} />
+      );
+      const view = renderWithI18n(field(85));
+      const input = page.getByRole('spinbutton', { name: 'price value' });
+      await userEvent.fill(input, '12.');
+      lookAtAnotherWindow();
+      view.rerender(field(12));
+      await userEvent.keyboard('4');
+      for (const value of values) view.rerender(field(value));
+      await userEvent.keyboard('{Backspace}');
+      return { input, commits, arrives: (value: number) => view.rerender(field(value)) };
+    }
+
+    test('the newest shows at the next look', async () => {
+      const { input, commits } = await typeOnBeside([15]);
+
+      lookAtAnotherWindow();
+
+      await expect.element(input).toHaveValue('15');
+      expect(commits).toEqual([12]);
+    });
+
+    test('one that comes after the digit is gone shows at once', async () => {
+      const { input, arrives } = await typeOnBeside([15]);
+
+      arrives(17);
+
+      await expect.element(input).toHaveValue('17');
+    });
+
+    test('the one from before you shows, too, when they put it back', async () => {
+      const { input } = await typeOnBeside([85]);
+
+      lookAtAnotherWindow();
+
+      await expect.element(input).toHaveValue('85');
+    });
+
+    test('yours stays open behind its point when they put it back', async () => {
+      const { commits } = await typeOnBeside([15, 12]);
+      lookAtAnotherWindow();
+
+      await userEvent.keyboard('50{Enter}');
+
+      expect(commits).toEqual([12, 12.5]);
+    });
+  });
+
+  test("shows someone else's newer number instead of the one you left there", async () => {
+    const field = (value: number) => (
+      <NumberWidget keyName="price" value={value} onCommit={vi.fn()} />
+    );
+    const view = renderWithI18n(field(85));
+    const input = page.getByRole('spinbutton', { name: 'price value' });
+    await userEvent.fill(input, '12.');
+    lookAtAnotherWindow();
+    view.rerender(field(12));
+    await expect.element(input).toHaveValue('12.');
+
+    view.rerender(field(15));
+
+    await expect.element(input).toHaveValue('15');
   });
 });
 

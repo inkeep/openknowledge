@@ -3240,6 +3240,19 @@ describe('invite teammates step', () => {
     expect(chips()).toEqual(['ana@acme.com', 'bo@acme.com']);
   });
 
+  test('an address goes on in the field after a look at another window', async () => {
+    await reachInvites();
+    const field = invitationsField();
+    await userEvent.click(field);
+    await userEvent.keyboard('ana@acme.co');
+    fireEvent.blur(field);
+    expect(document.activeElement).toBe(field);
+
+    await userEvent.keyboard('m{Enter}');
+
+    expect(chips()).toEqual(['ana@acme.com']);
+  });
+
   test('double-clicking an added address, or Enter on it, puts it back in the field to fix', async () => {
     await reachInvites();
     const field = invitationsField();

@@ -45,6 +45,7 @@ import {
 } from '@/components/ui/base-dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { PLAIN_FIELD_CLASS } from '@/components/ui/plain-field';
+import { isLeftForAnotherWindow } from '@/lib/left-for-another-window';
 
 export interface AddDraft {
   name: string;
@@ -513,8 +514,8 @@ function RenameInput({
         aria-invalid={error ? true : undefined}
         aria-describedby={errorId}
         onChange={(e) => onChangeDraft(e.target.value)}
-        onBlur={() => {
-          if (!error) onCommit();
+        onBlur={(event) => {
+          if (!error && !isLeftForAnotherWindow(event)) onCommit();
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {

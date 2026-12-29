@@ -2,6 +2,7 @@ import type { FrontmatterPlace } from '@inkeep/openknowledge-core/bridge';
 import type { FrontmatterValue } from '@inkeep/openknowledge-core/frontmatter/schema';
 import {
   type ChangeEvent,
+  type FocusEvent,
   type KeyboardEvent,
   use,
   useEffect,
@@ -11,6 +12,7 @@ import {
 import { flushSync } from 'react-dom';
 import { EditPlaceContext, useFrontmatterBinding } from '@/components/FrontmatterBindingContext';
 import type { CommitHandler } from '@/components/PropertyWidgets';
+import { isLeftForAnotherWindow } from '@/lib/left-for-another-window';
 import { mergePropertyText } from './merge-property-text';
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
@@ -18,7 +20,21 @@ type TextField = HTMLInputElement | HTMLTextAreaElement;
 interface PropertyDraft {
   readonly text: string;
   readonly base: string;
-  readonly begunAt: FrontmatterPlace | 'refused';
+  readonly begunAt?: FrontmatterPlace;
+  readonly isRefused?: true;
+  readonly savedText?: string;
+  readonly isSaveReplaced?: boolean;
+}
+
+type DraftCommitHandler = (
+  text: string,
+  begunAt: FrontmatterPlace,
+) => ReturnType<CommitHandler<string>> | 'added';
+
+interface PropertyDraftOptions {
+  readonly onSubmit?: (text: string) => void;
+  readonly textPath?: FrontmatterPlace['path'];
+  readonly asSaved?: (text: string) => string;
 }
 
 function textAt(value: FrontmatterValue, path: FrontmatterPlace['path']) {
@@ -45,32 +61,54 @@ function onPageLeft(leave: () => void): () => void {
 
 export function usePropertyDraft(
   saved: string,
-  onCommit: CommitHandler<string>,
-  onSubmit?: (text: string) => void,
-  textPath?: FrontmatterPlace['path'],
+  onCommit: DraftCommitHandler,
+  { onSubmit, textPath, asSaved }: PropertyDraftOptions = {},
 ) {
   const place = use(EditPlaceContext);
   const binding = useFrontmatterBinding();
   const [draft, setDraft] = useState<PropertyDraft | null>(null);
+  const [lastSaved, setLastSaved] = useState(saved);
   const text = draft?.text ?? saved;
   const base = onSubmit ? saved : (draft?.base ?? saved);
-  const isRefused = draft?.begunAt === 'refused';
-  const begunAt = draft === null || draft.begunAt === 'refused' ? place : draft.begunAt;
+  const isRefused = draft?.isRefused === true;
+  const begunAt = draft?.begunAt ?? place;
 
-  function commitDraft() {
+  if (saved !== lastSaved) {
+    setLastSaved(saved);
+    const own = draft?.savedText;
+    if (draft && own !== undefined) {
+      const isSaveReplaced = (asSaved?.(own) ?? own) !== saved;
+      setDraft(isSaveReplaced && text === own ? null : { ...draft, isSaveReplaced });
+    }
+  }
+
+  function commitDraft(at = begunAt) {
     if (text === base) return;
     const current = (textPath && binding && textAt(binding.current().map, textPath)) ?? saved;
     const next =
       textPath && current !== text ? (mergePropertyText(base, text, current) ?? text) : text;
-    if (next !== current) return onCommit(next, begunAt);
+    if (next !== current) return onCommit(next, at);
   }
 
-  const save = () =>
-    setDraft(commitDraft() === 'refused' ? { text, base, begunAt: 'refused' } : null);
+  const save = () => {
+    const outcome = commitDraft(isRefused ? place : begunAt);
+    setDraft(outcome === 'refused' ? { text, base, isRefused: true } : null);
+  };
+
+  const saveAndGoOn = () => {
+    if (text === base) {
+      if (draft?.savedText !== text || draft.isSaveReplaced) setDraft(null);
+      return;
+    }
+    const outcome = commitDraft();
+    if (outcome !== 'refused')
+      setDraft(outcome === 'added' ? null : { text, base: text, begunAt, savedText: text });
+    return outcome;
+  };
 
   const isDrafting = draft !== null;
   const saveOnLeaving = useEffectEvent(() => {
-    if (!isRefused && commitDraft() !== 'refused') setDraft(null);
+    if (!isRefused) saveAndGoOn();
   });
   useEffect(
     () => (isDrafting ? onPageLeft(() => flushSync(() => saveOnLeaving())) : undefined),
@@ -78,7 +116,7 @@ export function usePropertyDraft(
   );
 
   const renew = () => {
-    if (isRefused) setDraft({ text, base, begunAt });
+    if (isRefused) setDraft({ text, base, begunAt: place });
   };
 
   return {
@@ -86,13 +124,21 @@ export function usePropertyDraft(
     isRefused,
     save,
     renew,
-    dropRefused: () => setDraft((current) => (current?.begunAt === 'refused' ? null : current)),
+    dropRefused: () => setDraft((current) => (current?.isRefused ? null : current)),
     field: {
       value: text,
       onChange: (event: ChangeEvent<TextField>) =>
-        setDraft({ text: event.target.value, base, begunAt }),
-      onBlur: () => {
-        if (draft !== null && !isRefused) save();
+        setDraft({
+          text: event.target.value,
+          base,
+          begunAt,
+          savedText: draft?.savedText,
+          isSaveReplaced: draft?.isSaveReplaced,
+        }),
+      onBlur: (event: FocusEvent<TextField>) => {
+        if (draft === null || isRefused) return;
+        if (!isLeftForAnotherWindow(event)) save();
+        else if (saveAndGoOn() === 'refused') setDraft({ text, base, begunAt, isRefused: true });
       },
       onKeyDown: (event: KeyboardEvent<TextField>) => {
         const field = event.currentTarget;

@@ -1,3 +1,4 @@
+import { fireEvent } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
@@ -258,6 +259,23 @@ describe('a property changed while you type', () => {
     await userEvent.keyboard('{Enter}');
 
     expect(source()).toBe('---\ntask: send slides today\ncopy: done\n---\n');
+  });
+
+  test('a refusal while you look at another window is not tried again by itself', async () => {
+    const { source, someoneElseSaves } = openProperties(
+      '---\ntask: &task send notes\ncopy: *task\n---\n',
+    );
+    const task = page.getByRole('textbox', { name: 'task value' });
+    await task.fill('send notes today');
+    fireEvent.blur(task.element());
+    await expect.element(page.getByText(UNCHECKED)).toBeVisible();
+    const repaired = '---\ntask: send slides\ncopy: done\n---\n';
+    someoneElseSaves(repaired);
+
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+
+    expect(source()).toBe(repaired);
+    await expect.element(task).toHaveValue('send notes today');
   });
 
   test('what you typed is saved even when someone else has just broken the property block', async () => {

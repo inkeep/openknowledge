@@ -1,5 +1,6 @@
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { readFmMap } from '@inkeep/openknowledge-core';
+import { fireEvent } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
@@ -234,6 +235,64 @@ describe('PropertyPanel — text typed for a list item that someone else replace
       await expect.poll(readItems).toEqual([{ ...C, [name]: now }, B]);
     },
   );
+
+  test.for([
+    {
+      name: 'count',
+      saved: 1,
+      typed: '12.',
+      shared: 12,
+      rest: '50',
+      role: 'spinbutton' as const,
+    },
+    { name: 'due', saved: '2026-01-05', typed: '1/5/', shared: '2026-01-05', rest: '2027' },
+  ])(
+    'going on in $name after a look at another window does not change the item someone else put there',
+    async ({ name, saved, typed, shared, rest, role }) => {
+      const { readItems, peerWrites } = renderList([{ ...A, [name]: saved }, B]);
+      const input = field(1, name, role);
+      await input.fill(typed);
+      fireEvent.blur(input.element());
+      await expect.poll(readItems).toEqual([{ ...A, [name]: shared }, B]);
+      const live = [{ ...C, [name]: shared }, B];
+      peerWrites(live);
+      await expect.poll(shownNames).toEqual(['C', 'B']);
+
+      await userEvent.keyboard(rest);
+      await field(2, 'name').click();
+
+      expect(readItems()).toEqual(live);
+      await expect.element(item(1).getByText(LIST_CHANGED)).toBeVisible();
+    },
+  );
+
+  test('going on after a look at another window saves the rest in the same item', async () => {
+    const { readItems } = renderList([{ ...A, count: 1 }, B]);
+    const input = field(1, 'count', 'spinbutton');
+    await input.fill('12.');
+    fireEvent.blur(input.element());
+    await expect.poll(readItems).toEqual([{ ...A, count: 12 }, B]);
+
+    await userEvent.keyboard('50');
+    await field(2, 'name').click();
+
+    await expect.poll(readItems).toEqual([{ ...A, count: 12.5 }, B]);
+  });
+
+  test('an entry refused at a look at another window is added with one Enter', async () => {
+    const { readItems, peerWrites } = renderList([{ ...A, labels: ['one'] }, B]);
+    const input = field(1, 'labels');
+    await input.fill('two');
+    peerWrites([{ ...C, labels: ['three'] }, B]);
+    await expect.poll(shownNames).toEqual(['C', 'B']);
+    fireEvent.blur(input.element());
+    await expect.element(item(1).getByText(LIST_CHANGED)).toBeVisible();
+
+    await userEvent.keyboard('{Enter}');
+
+    await expect.poll(readItems).toEqual([{ ...C, labels: ['three', 'two'] }, B]);
+    await expect.element(input).toHaveValue('');
+  });
 
   test('correcting an invalid number still checks the item where typing began, also after the page was hidden', async () => {
     const { readItems, peerWrites } = renderList([{ ...A, count: 1 }, B]);

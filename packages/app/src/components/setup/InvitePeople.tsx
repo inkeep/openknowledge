@@ -16,6 +16,7 @@ import {
   ComboboxValue,
 } from '@/components/ui/combobox';
 import { separateEmailDraft, splitEmailList } from '@/lib/email-list';
+import { isLeftForAnotherWindow } from '@/lib/left-for-another-window';
 import { isolatePath } from '@/lib/path-utils';
 import { absoluteTime } from '@/lib/time-display';
 import { cn } from '@/lib/utils';
@@ -331,7 +332,9 @@ export function InvitePeopleFields({
                   entries.length === 0 ? t`email@company.com, email2@company.com` : undefined
                 }
                 className="bg-transparent"
-                onBlur={() => commit(draft)}
+                onBlur={(event) => {
+                  if (!isLeftForAnotherWindow(event)) commit(draft);
+                }}
                 onKeyDown={(event) => {
                   const { form } = event.currentTarget;
                   handleChipsInputKey(event, draft, undefined, () => {

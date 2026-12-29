@@ -47,6 +47,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { dispatchTagClickEvent } from '@/editor/extensions/tag-click-plugin';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
+import { isLeftForAnotherWindow } from '@/lib/left-for-another-window';
 import { cn } from '@/lib/utils';
 import { useEditStart } from './FrontmatterBindingContext';
 import { PropertyInlineLinks } from './PropertyInlineLinks';
@@ -85,16 +86,15 @@ export function TextWidget({
   describedBy,
 }: CommonWidgetProps<string>) {
   const { t } = useLingui();
-  const { field, isDrafting } = usePropertyDraft(
-    value,
-    onCommit,
-    onSubmit &&
+  const { field, isDrafting } = usePropertyDraft(value, onCommit, {
+    onSubmit:
+      onSubmit &&
       ((text) => {
         if (text !== value) onCommit(text);
         onSubmit(text);
       }),
     textPath,
-  );
+  });
   const [isEditing, setIsEditing] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -189,10 +189,12 @@ export function TextWidget({
       aria-invalid={invalid ? true : undefined}
       aria-describedby={describedBy}
       onFocus={() => setHasFocus(true)}
-      onBlur={() => {
-        setHasFocus(false);
-        setIsEditing(false);
-        field.onBlur();
+      onBlur={(event) => {
+        if (!isLeftForAnotherWindow(event)) {
+          setHasFocus(false);
+          setIsEditing(false);
+        }
+        field.onBlur(event);
       }}
       className={cn(PLAIN_FIELD_CLASS, 'h-auto min-h-7 resize-none py-1 leading-tight')}
     />
@@ -375,13 +377,17 @@ export function NumberWidget({
       if (next === null) return onClear?.();
       if (next !== value) return onCommit(next, begunAt);
     },
-    onSubmit &&
-      ((text) => {
-        const parsed = text === shown ? value : parseNumberInput(text);
-        if (parsed === undefined) return;
-        if (parsed !== null && parsed !== value) onCommit(parsed);
-        onSubmit(parsed);
-      }),
+    {
+      onSubmit:
+        onSubmit &&
+        ((text) => {
+          const parsed = text === shown ? value : parseNumberInput(text);
+          if (parsed === undefined) return;
+          if (parsed !== null && parsed !== value) onCommit(parsed);
+          onSubmit(parsed);
+        }),
+      asSaved: (text) => String(parseNumberInput(text) ?? ''),
+    },
   );
   const parsed = field.value === shown ? value : parseNumberInput(field.value);
   function reject() {
@@ -520,14 +526,18 @@ export function DateWidget({
   const { field, dropRefused, isRefused, save } = usePropertyDraft(
     formatDateForInput(date, language),
     (text, place) => (text.trim() === '' ? onClear?.() : commitDate(readDate(text), place)),
-    onSubmit &&
-      ((text) => {
-        const typed = readDate(text);
-        if (typed) {
-          commitDate(typed);
-          onSubmit(format(typed, 'yyyy-MM-dd'));
-        } else if (text.trim() === '') onSubmit(null);
-      }),
+    {
+      onSubmit:
+        onSubmit &&
+        ((text) => {
+          const typed = readDate(text);
+          if (typed) {
+            commitDate(typed);
+            onSubmit(format(typed, 'yyyy-MM-dd'));
+          } else if (text.trim() === '') onSubmit(null);
+        }),
+      asSaved: (text) => formatDateForInput(readDate(text), language),
+    },
   );
 
   const draftRejected = isRefused && !readDate(field.value);
@@ -564,9 +574,9 @@ export function DateWidget({
           const parsed = readDate(e.target.value);
           if (parsed) setMonth(parsed);
         }}
-        onBlur={() => {
+        onBlur={(event) => {
           setMonth(date ?? priorDate.current);
-          field.onBlur();
+          field.onBlur(event);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape' && !date && priorDate.current) commitDate(priorDate.current);
@@ -788,7 +798,7 @@ export function ListWidget({
     if (!trimmed) return undefined;
     if (isInvalidTag(trimmed)) return 'refused';
     const normalized = isTagsField && trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
-    return onCommit([...value, normalized], begunAt);
+    return onCommit([...value, normalized], begunAt) === 'refused' ? 'refused' : 'added';
   });
   const draftRejected = isRefused && isInvalidTag(field.value);
   function removeChip(index: number) {
