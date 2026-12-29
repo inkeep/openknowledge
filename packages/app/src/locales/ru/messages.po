@@ -499,6 +499,12 @@ msgstr "{attachments, plural, one {# вложение} few {# вложения} 
 msgid "{basename} — text editor"
 msgstr "{basename} — текстовый редактор"
 
+msgid "{basename} ({lineCount, plural, one {# line} other {# lines}})"
+msgstr "{basename} ({lineCount, plural, one {# строка} few {# строки} many {# строк} other {# строки}})"
+
+msgid "{basename} (selection)"
+msgstr "{basename} (выделение)"
+
 msgid "{blocked, plural, one {# can't be deleted yet} other {# can't be deleted yet}}"
 msgstr "{blocked, plural, one {Пока нельзя удалить: #} few {Пока нельзя удалить: #} many {Пока нельзя удалить: #} other {Пока нельзя удалить: #}}"
 

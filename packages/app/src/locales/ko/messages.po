@@ -497,6 +497,12 @@ msgstr "{attachments, plural, other {첨부 파일 #개}}"
 msgid "{basename} — text editor"
 msgstr "{basename} 텍스트 편집기"
 
+msgid "{basename} ({lineCount, plural, one {# line} other {# lines}})"
+msgstr "{basename} ({lineCount, plural, other {#줄}})"
+
+msgid "{basename} (selection)"
+msgstr "{basename} (선택 영역)"
+
 msgid "{blocked, plural, one {# can't be deleted yet} other {# can't be deleted yet}}"
 msgstr "{blocked, plural, other {#개는 아직 삭제할 수 없음}}"
 

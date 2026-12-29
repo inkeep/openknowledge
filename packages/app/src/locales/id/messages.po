@@ -497,6 +497,12 @@ msgstr "{attachments, plural, other {# lampiran}}"
 msgid "{basename} — text editor"
 msgstr "{basename} — penyunting teks"
 
+msgid "{basename} ({lineCount, plural, one {# line} other {# lines}})"
+msgstr "{basename} ({lineCount, plural, other {# baris}})"
+
+msgid "{basename} (selection)"
+msgstr "{basename} (pilihan)"
+
 msgid "{blocked, plural, one {# can't be deleted yet} other {# can't be deleted yet}}"
 msgstr "{blocked, plural, other {# belum dapat dihapus}}"
 

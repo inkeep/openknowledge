@@ -497,6 +497,12 @@ msgstr "{attachments, plural, one {# अनुलग्नक} other {# अन�
 msgid "{basename} — text editor"
 msgstr "{basename} — टेक्स्ट संपादक"
 
+msgid "{basename} ({lineCount, plural, one {# line} other {# lines}})"
+msgstr "{basename} ({lineCount, plural, one {# पंक्ति} other {# पंक्तियाँ}})"
+
+msgid "{basename} (selection)"
+msgstr "{basename} (चयन)"
+
 msgid "{blocked, plural, one {# can't be deleted yet} other {# can't be deleted yet}}"
 msgstr "{blocked, plural, one {# अभी हटाया नहीं जा सकता} other {# अभी हटाए नहीं जा सकते}}"
 

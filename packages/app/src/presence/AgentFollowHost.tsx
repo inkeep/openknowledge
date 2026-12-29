@@ -11,7 +11,10 @@ export function AgentFollowHost() {
     systemProvider,
     activePath,
     openDocument: (documentPath) =>
-      openDocument(documentPath, { disposition: previewOpenDisposition(previewTabsEnabled) }),
+      openDocument(documentPath, {
+        disposition: previewOpenDisposition(previewTabsEnabled),
+        follow: true,
+      }),
   });
   return null;
 }

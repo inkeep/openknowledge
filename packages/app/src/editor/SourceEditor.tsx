@@ -6,7 +6,12 @@ import {
   StateEffect,
   Transaction,
 } from '@codemirror/state';
-import { placeholder as cmPlaceholder, EditorView, ViewPlugin } from '@codemirror/view';
+import {
+  placeholder as cmPlaceholder,
+  EditorView,
+  ViewPlugin,
+  type ViewUpdate,
+} from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { findMarkdownHeading } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { useLingui } from '@lingui/react/macro';
@@ -171,6 +176,17 @@ interface SourceEditorProps {
   isSourceModeActive: boolean;
   isSlideDeck: boolean;
   canClaimRenameFocus?: boolean;
+}
+
+function removesSelectedText({ changes, startState, state }: ViewUpdate): boolean {
+  if (!state.selection.main.empty) return false;
+  return startState.selection.ranges.some(({ from, to }) => {
+    let left = '';
+    changes.iterGaps((start, _newStart, length) => {
+      left += startState.sliceDoc(Math.max(from, start), Math.min(to, start + length));
+    });
+    return from < to && !left.trim();
+  });
 }
 
 function cleanupSourceEditorEntry(documentPath: string, entry: CmCacheEntry): void {
@@ -347,6 +363,8 @@ export function SourceEditor({
                 sourceEditOperationRecorder(resolvedPath),
                 EditorView.updateListener.of((update) => {
                   if (!isUserIntentCmUpdate(update)) return;
+                  if (removesSelectedText(update))
+                    publishSelectionContext(resolvedPath, 'source', 'replaced');
                   requestPreviewTabPromotion(resolvedPath);
                 }),
                 EditorView.updateListener.of((update) => {

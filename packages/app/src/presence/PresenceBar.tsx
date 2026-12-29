@@ -321,7 +321,7 @@ export function PresenceBar({ current, crossDoc }: ReturnType<typeof usePresence
     activeProvider,
     systemProvider,
     activePath,
-    openDocument,
+    openDocument: (path) => openDocument(path, { follow: true }),
   });
   const agentTarget = useFollowedAgent();
   const ownPrincipalId = useSyncExternalStore(

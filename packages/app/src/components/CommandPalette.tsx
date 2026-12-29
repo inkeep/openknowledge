@@ -80,8 +80,7 @@ import {
   loadOmnibarRecents,
   makeOmnibarRecentKey,
   type OmnibarRecentEntry,
-  rememberOmnibarRecent,
-  saveOmnibarRecents,
+  rememberNavigation,
 } from '@/components/command-palette-recents';
 import {
   type BrainEntry,
@@ -1111,17 +1110,6 @@ function CommandPaletteBody({
       );
     }, t`Failed to remove brain.`);
   };
-
-  function rememberNavigation(entry: BrainEntry | OmnibarRecentEntry) {
-    const nextEntry = {
-      kind: entry.kind,
-      path: entry.path,
-      lastOpenedAt: new Date().toISOString(),
-    } satisfies OmnibarRecentEntry;
-    const nextRecents = rememberOmnibarRecent(loadOmnibarRecents(), nextEntry);
-    saveOmnibarRecents(nextRecents);
-    setRecentNavigation(nextRecents);
-  }
 
   function openPage(
     hash: string,

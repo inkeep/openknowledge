@@ -8,6 +8,7 @@ import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import {
   loadOmnibarRecents,
   type OmnibarRecentEntry,
+  rememberNavigation,
   saveOmnibarRecents,
 } from './command-palette-recents';
 
@@ -103,6 +104,10 @@ describe('recent files on a local brain', () => {
     );
 
     expect(loadOmnibarRecents()).toEqual([]);
+    rememberNavigation(PLAN);
+    expect(
+      localStorage.getItem('ok@local/11111111-2222-4333-8444-555555555555:omnibar-recents-v1'),
+    ).toBe('{"bad":true}');
   });
 });
 

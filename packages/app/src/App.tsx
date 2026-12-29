@@ -491,6 +491,9 @@ function NavigationHandler({
       const openHashTarget = (target: ResolvedNavigationTarget) => {
         clearUnresolvedPageAddress();
         clearSurfaceHash();
+        const { disposition = 'permanent' } =
+          readManagedHashHistoryEntry(window.history.state) ?? {};
+        const followsChat = disposition === 'preview' && !isHistoryTraversal;
         openTargetTransition(target, {
           deliberate,
           ...sidebarOptions,
@@ -498,8 +501,9 @@ function NavigationHandler({
           disposition:
             isHistoryTraversal || !previewTabsEnabled
               ? previewOpenDisposition(previewTabsEnabled)
-              : (readManagedHashHistoryEntry(window.history.state)?.disposition ?? 'permanent'),
+              : disposition,
           consumeActiveNewTab: true,
+          ...(followsChat && { follow: true }),
         });
       };
 

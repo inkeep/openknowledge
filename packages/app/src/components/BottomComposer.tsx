@@ -6,6 +6,7 @@ import {
   TERMINAL_CLIS,
   type TerminalCli,
 } from '@inkeep/openknowledge-core/handoff';
+import { plural } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { ArrowUpRight, ChevronDown, TextQuote, X } from 'lucide-react';
 import {
@@ -66,6 +67,7 @@ import {
   type SelectionSnapshot,
   selectionChipLabel,
   selectionSnapshotToCompose,
+  subscribeSelectionContext,
 } from '@/editor/selection-context';
 import type { EditorSurface } from '@/editor/selection-stats';
 import type { SuggestionPopupLabel } from '@/editor/suggestion-menu/suggestion-menu';
@@ -479,6 +481,13 @@ export function BottomComposer({
   const holdsPromptOnItsWay = useHoldsPromptOnItsWay(inputRef);
   const showSubmissionPending =
     pendingRecipient !== null || owedSend !== null || holdsPromptOnItsWay;
+  const onSelectionChange = useEffectEvent((replaced?: SelectionSnapshot) => {
+    if (replaced !== pinnedSelection || !isEmpty) return;
+    if (showSubmissionPending || pendingAttachments.length > 0) return;
+    setPinnedSelection(null);
+    setSelectionExpanded(false);
+  });
+  useEffect(() => subscribeSelectionContext(onSelectionChange), []);
   const hasSendToShow = showSubmissionPending || launchError.text !== null;
   useLayoutEffect(() => {
     const overlay = overlayRef.current;
@@ -877,7 +886,13 @@ export function BottomComposer({
   let pinnedPreview = '';
   if (pinnedSelection) {
     const basename = pinnedSelection.documentPath.split('/').pop() ?? '';
-    pinnedLabel = selectionChipLabel(pinnedSelection, basename);
+    const { lineCount, sourceLineStart } = pinnedSelection;
+    pinnedLabel =
+      sourceLineStart !== undefined
+        ? selectionChipLabel(pinnedSelection, basename)
+        : lineCount > 1
+          ? t`${basename} (${plural(lineCount, { one: '# line', other: '# lines' })})`
+          : t`${basename} (selection)`;
     pinnedPreview = lightRenderMarkdownPreview(pinnedSelection.markdown);
   }
 

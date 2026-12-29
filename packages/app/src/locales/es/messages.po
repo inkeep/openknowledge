@@ -497,6 +497,12 @@ msgstr "{attachments, plural, one {# adjunto} many {# adjuntos} other {# adjunto
 msgid "{basename} — text editor"
 msgstr "{basename} — editor de texto"
 
+msgid "{basename} ({lineCount, plural, one {# line} other {# lines}})"
+msgstr "{basename} ({lineCount, plural, one {# línea} many {# líneas} other {# líneas}})"
+
+msgid "{basename} (selection)"
+msgstr "{basename} (selección)"
+
 msgid "{blocked, plural, one {# can't be deleted yet} other {# can't be deleted yet}}"
 msgstr "{blocked, plural, one {# no se puede eliminar todavía} many {# no se pueden eliminar todavía} other {# no se pueden eliminar todavía}}"
 

@@ -497,6 +497,12 @@ msgstr "{attachments, plural, one {# সংযুক্তি} other {# সং�
 msgid "{basename} — text editor"
 msgstr "{basename} — টেক্সট সম্পাদক"
 
+msgid "{basename} ({lineCount, plural, one {# line} other {# lines}})"
+msgstr "{basename} ({lineCount, plural, one {# লাইন} other {# লাইন}})"
+
+msgid "{basename} (selection)"
+msgstr "{basename} (নির্বাচিত অংশ)"
+
 msgid "{blocked, plural, one {# can't be deleted yet} other {# can't be deleted yet}}"
 msgstr "{blocked, plural, one {# এখনও মুছে ফেলা যাবে না} other {# এখনও মুছে ফেলা যাবে না}}"
 

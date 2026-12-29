@@ -46,7 +46,7 @@ import { claimRenameFocus, finishRenameFocus } from './rename-focus-intent';
 const editorCtorStartTimes = new WeakMap<object, number>();
 
 import type { ResolvedPos } from '@tiptap/pm/model';
-import { type Transaction as PMTransaction, TextSelection } from '@tiptap/pm/state';
+import { type Transaction as PMTransaction, type Selection, TextSelection } from '@tiptap/pm/state';
 import { cellAround } from '@tiptap/pm/tables';
 import type { EditorView as PMEditorView } from '@tiptap/pm/view';
 import { CommentAnchorLayer } from '@/comments/anchor-decorations';
@@ -542,6 +542,20 @@ function boxOf(view: PMEditorView, from: number, to: number): DOMRect {
   return range.getBoundingClientRect();
 }
 
+function removesSelectedText(
+  { before, mapping, selection }: PMTransaction,
+  { empty, ranges }: Selection,
+): boolean {
+  if (empty || !selection.empty) return false;
+  return ranges.every(({ $from, $to }) => {
+    for (let pos = $from.pos; pos < $to.pos; pos++) {
+      const kept = !mapping.mapResult(pos).deleted;
+      if (kept && before.textBetween(pos, pos + 1, '', '\ufffc').trim()) return false;
+    }
+    return true;
+  });
+}
+
 function changesTextAtCursor({ before, doc, selection: { $head } }: PMTransaction): boolean {
   const start = before.content.findDiffStart(doc.content);
   const end = before.content.findDiffEnd(doc.content);
@@ -924,11 +938,19 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
         selectionSnapshotFromWysiwyg(editor, documentPath),
       );
     };
+    const onEdit = ({ transaction }: { transaction: PMTransaction }) => {
+      if (!transaction.docChanged || isRemoteDocumentChange(transaction)) return;
+      if (removesSelectedText(transaction, editor.state.selection)) {
+        publishSelectionContext(documentPath, 'wysiwyg', 'replaced');
+      }
+    };
     publish();
+    editor.on('beforeTransaction', onEdit);
     editor.on('selectionUpdate', schedule);
     editor.on('update', schedule);
     return () => {
       if (timer) clearTimeout(timer);
+      editor.off('beforeTransaction', onEdit);
       editor.off('selectionUpdate', schedule);
       editor.off('update', schedule);
       publishSelectionStats(documentPath, 'wysiwyg', null);

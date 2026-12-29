@@ -27,6 +27,7 @@ import {
   installCommentDraftUnloadHandler,
 } from '@/comments/comment-draft-lifecycle';
 import type { PrincipalState } from '@/comments/machines/principal-machine';
+import { rememberNavigation } from '@/components/command-palette-recents';
 import {
   type PendingTreeRemoval,
   removalCovers,
@@ -282,7 +283,10 @@ export interface DocumentContextValue {
   tabSessionLoaded: boolean;
   serverRestartRecovery: ServerRestartRecoveryState;
   poolEntries: ReadonlyArray<PoolEntrySnapshot>;
-  openDocument: (documentPath: string, options?: Pick<OpenTargetOptions, 'disposition'>) => void;
+  openDocument: (
+    documentPath: string,
+    options?: Pick<OpenTargetTransitionOptions, 'disposition' | 'follow'>,
+  ) => void;
   openDocumentTransition: (documentPath: string) => void;
   openTarget: (target: ResolvedNavigationTarget, options?: OpenTargetOptions) => void;
   openTargetInPane: (
@@ -388,6 +392,7 @@ function captureFileTreeOpenFocus(
 }
 
 type OpenTargetTransitionOptions = OpenTargetOptions & {
+  follow?: boolean;
   preserveActiveTarget?: boolean;
   sidebarActivation?: SidebarActivationKind;
 };
@@ -1166,7 +1171,7 @@ export function DocumentProvider({
     nextWorkspace: EditorWorkspaceState,
     updateHash = false,
     hashWrite: RenamedTabRouteWrite = 'push',
-    activation: SidebarActivationKind = 'deliberate',
+    activation: SidebarActivationKind | 'visit' = 'deliberate',
     fileTreeOpen?: { row: HTMLElement; documentPath: string; tabId: string },
   ) {
     if (updateHash) navigationSeqRef.current += 1;
@@ -1174,7 +1179,17 @@ export function DocumentProvider({
     pruneStudioViews(normalizedTabs);
     const normalized = workspaceWithResolvedTargets(normalizedTabs, studioPathsRef.current);
     const nextPane = focusedPane(normalized);
-    if (updateHash || matchesOpeningTab(nextPane, openingTabIdRef.current)) finishOpeningTab();
+    const opening = openingTabIdRef.current;
+    const opened = matchesOpeningTab(nextPane, opening);
+    const cameByAddress = opening !== null && opened;
+    const target = nextPane.activeTarget;
+    if (
+      (activation === 'visit' || cameByAddress) &&
+      (target?.kind === 'doc' || target?.kind === 'large-file')
+    ) {
+      rememberNavigation({ kind: 'file', path: target.documentPath });
+    }
+    if (updateHash || opened) finishOpeningTab();
     refreshPersistedTextTabIds(normalized);
     if (
       keysRef.current === keyedRef.current.items.byAddress &&
@@ -1220,9 +1235,10 @@ export function DocumentProvider({
     const nextKeyed = keyWorkspace(normalized, keysRef.current, listedTabKey, keyedRef.current);
     keyedRef.current = nextKeyed;
     keysRef.current = nextKeyed.items.byAddress;
+    const sidebar = activation === 'visit' ? 'deliberate' : activation;
     setWorkspaceCommit((current) => ({
       keyed: nextKeyed,
-      sidebarActivation: activeTabChanged ? activation : current.sidebarActivation,
+      sidebarActivation: activeTabChanged ? sidebar : current.sidebarActivation,
       fileTreeOpenFocus: nextFileTreeOpenFocus,
     }));
     syncPoolToWorkspace(normalized, updateHash, hashWrite);
@@ -2144,6 +2160,8 @@ export function DocumentProvider({
         paneId,
       ),
       updateHash,
+      'push',
+      'visit',
     );
   }
 
@@ -2158,17 +2176,19 @@ export function DocumentProvider({
         tabId,
       }).workspace,
       updateHash,
+      'push',
+      'visit',
     );
   }
 
   const openDocument = (
     documentPath: string,
-    { disposition = 'permanent' }: Pick<OpenTargetOptions, 'disposition'> = {},
+    options: Pick<OpenTargetTransitionOptions, 'disposition' | 'follow'> = {},
   ) => {
     mark('ok/nav/open-document', { documentPath, transition: false });
     openTargetWithOptions(
       { kind: 'doc', target: documentPath, documentPath },
-      { disposition, consumeActiveNewTab: true },
+      { ...options, consumeActiveNewTab: true },
     );
     navigateToWorkspaceHash(hashFromDocTab(documentPath, studioPathsRef.current));
   };
@@ -2279,7 +2299,7 @@ export function DocumentProvider({
       if (!entry) return;
       consumePrewarmClick(documentPath, entry.poolEventId);
     }
-    finishOpeningTab();
+    if (openingTabIdRef.current !== nextTabId) finishOpeningTab();
     recordDocumentView(target);
     if (selectedKey !== undefined && currentKey !== selectedKey) {
       keysRef.current = new Map(keysRef.current).set(nextTabId, selectedKey);
@@ -2343,7 +2363,7 @@ export function DocumentProvider({
       nextWorkspace,
       updateHash,
       'push',
-      sidebarActivation,
+      sidebarActivation === 'deliberate' && !options.follow ? 'visit' : sidebarActivation,
       target.kind === 'doc' && options.fileTreeRow
         ? { row: options.fileTreeRow, documentPath: target.documentPath, tabId: nextTabId }
         : undefined,
@@ -2537,7 +2557,8 @@ export function DocumentProvider({
       paneId: targetPaneId,
       index: targetBucketIndex,
     }).workspace;
-    if (sourcePane.id !== targetPaneId) {
+    const moved = sourcePane.id !== targetPaneId;
+    if (moved) {
       visibleTabIdsByPaneRef.current.set(
         sourcePane.id,
         reconcileVisibleTabOrder(
@@ -2549,7 +2570,7 @@ export function DocumentProvider({
       targetOrder.splice(visibleTargetIndex, 0, tabId);
       visibleTabIdsByPaneRef.current.set(targetPaneId, targetOrder);
     }
-    commitWorkspace(nextWorkspace, true);
+    commitWorkspace(nextWorkspace, true, 'push', moved ? 'visit' : 'deliberate');
   }
 
   function splitTabById(
@@ -2580,7 +2601,7 @@ export function DocumentProvider({
       ).filter((candidate) => candidate !== tabId),
     );
     visibleTabIdsByPaneRef.current.set(newPane.id, [tabId]);
-    commitWorkspace(nextWorkspace, true);
+    commitWorkspace(nextWorkspace, true, 'push', 'visit');
     return newPane.id;
   }
 
@@ -2768,6 +2789,8 @@ export function DocumentProvider({
             consumeActiveNewTab: false,
           }).workspace,
           true,
+          'push',
+          'visit',
         );
         return;
       }

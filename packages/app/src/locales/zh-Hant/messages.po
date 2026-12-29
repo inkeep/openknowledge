@@ -497,6 +497,12 @@ msgstr "{attachments, plural, other {# 個附件}}"
 msgid "{basename} — text editor"
 msgstr "{basename} — 文字編輯器"
 
+msgid "{basename} ({lineCount, plural, one {# line} other {# lines}})"
+msgstr "{basename}（{lineCount, plural, other {# 行}}）"
+
+msgid "{basename} (selection)"
+msgstr "{basename}（選取範圍）"
+
 msgid "{blocked, plural, one {# can't be deleted yet} other {# can't be deleted yet}}"
 msgstr "{blocked, plural, other {# 個暫時無法刪除}}"
 

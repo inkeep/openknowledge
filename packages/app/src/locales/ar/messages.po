@@ -497,6 +497,12 @@ msgstr "{attachments, plural, zero {# مرفق} one {# مرفق} two {# مرفق
 msgid "{basename} — text editor"
 msgstr "{basename} — محرر نصوص"
 
+msgid "{basename} ({lineCount, plural, one {# line} other {# lines}})"
+msgstr "{basename} ({lineCount, plural, zero {# أسطر} one {# سطر} two {# سطران} few {# أسطر} many {# سطرًا} other {# سطر}})"
+
+msgid "{basename} (selection)"
+msgstr "{basename} (تحديد)"
+
 msgid "{blocked, plural, one {# can't be deleted yet} other {# can't be deleted yet}}"
 msgstr "{blocked, plural, zero {لا يمكن حذف # بعد} one {لا يمكن حذف # بعد} two {لا يمكن حذف # بعد} few {لا يمكن حذف # بعد} many {لا يمكن حذف # بعد} other {لا يمكن حذف # بعد}}"
 

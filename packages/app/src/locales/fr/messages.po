@@ -497,6 +497,12 @@ msgstr "{attachments, plural, one {# pièce jointe} many {# pièces jointes} oth
 msgid "{basename} — text editor"
 msgstr "{basename} — éditeur de texte"
 
+msgid "{basename} ({lineCount, plural, one {# line} other {# lines}})"
+msgstr "{basename} ({lineCount, plural, one {# ligne} many {# lignes} other {# lignes}})"
+
+msgid "{basename} (selection)"
+msgstr "{basename} (sélection)"
+
 msgid "{blocked, plural, one {# can't be deleted yet} other {# can't be deleted yet}}"
 msgstr "{blocked, plural, one {# ne peut pas encore être supprimé} many {# ne peuvent pas encore être supprimés} other {# ne peuvent pas encore être supprimés}}"
 

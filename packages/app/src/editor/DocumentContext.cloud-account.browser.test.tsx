@@ -11,6 +11,7 @@ import {
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { lastOpenDocumentPath } from '@/cloud-web/brain-preview';
+import { loadOmnibarRecents } from '@/components/command-palette-recents';
 import { fetchApiConfig } from '@/lib/api-config';
 import { brainAdmissionAllowed } from '@/lib/brain-admission';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -72,7 +73,7 @@ beforeAll(() => {
 
 const testerLocation = `${location.pathname}${location.search}${location.hash}`;
 
-let openDocument: ((documentPath: string) => void) | null = null;
+let openDocument: ReturnType<typeof useDocumentContext>['openDocument'] | null = null;
 
 function Harness() {
   const context = useDocumentContext();
@@ -85,8 +86,8 @@ function Harness() {
   );
 }
 
-async function openCloudBrainAs(accountId: string) {
-  window.history.replaceState(null, '', `/projects/${RAW_BRAIN_ID}/`);
+async function openCloudBrainAs(accountId: string, route = '') {
+  window.history.replaceState(null, '', `/projects/${RAW_BRAIN_ID}/${route}`);
   setBrowserBrainId(null);
   switchBrainScope({ brainPath: `/projects/${RAW_BRAIN_ID}` });
   vi.stubGlobal(
@@ -288,4 +289,22 @@ test('a file-only tab stops its document connection as soon as another tab start
     await waitFor(() => expect(brainSessionSigningOut()).toBe(false));
     spy.mockRestore();
   }
+});
+
+test('a followed page is listed once its address opens the window, not when its tab comes back', async () => {
+  await openCloudBrainAs('account-a');
+  act(() => openDocument?.('Plan.mdx'));
+  act(() => openDocument?.('Notes.md', { follow: true }));
+  await waitFor(() =>
+    expect(savedTabSessions().some((value) => value.includes(docTabId('Notes.md')))).toBe(true),
+  );
+  expect(loadOmnibarRecents().map((entry) => entry.path)).toEqual(['Plan.mdx']);
+  cleanup();
+  await openCloudBrainAs('account-a');
+  await waitFor(() => expect(screen.getByTestId('tabs').textContent).toContain('Notes.md'));
+  expect(loadOmnibarRecents().map((entry) => entry.path)).toEqual(['Plan.mdx']);
+  cleanup();
+  await openCloudBrainAs('account-a', '#/Notes.md');
+  await waitFor(() => expect(screen.getByTestId('tabs').textContent).toContain('Notes.md'));
+  expect(loadOmnibarRecents().map((entry) => entry.path)).toEqual(['Notes.md', 'Plan.mdx']);
 });

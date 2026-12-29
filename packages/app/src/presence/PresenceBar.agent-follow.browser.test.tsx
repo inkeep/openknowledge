@@ -243,7 +243,23 @@ test.each([
   }
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('plans') });
   await expect.poll(() => context.opened).toEqual(['plans']);
-  expect(context.onOpen).toHaveBeenCalledWith('plans', { disposition: expected });
+  expect(context.onOpen).toHaveBeenCalledWith('plans', { disposition: expected, follow: true });
+});
+
+test('following a person to their next page opens it as a follow', async () => {
+  const leadOn = (currentDoc: string) =>
+    awareness.setLocalStateField('humanPresence', {
+      user: lead.user,
+      mode: 'wysiwyg',
+      currentDoc,
+      lastActiveAt: lead.lastActiveAt,
+    });
+  leadOn('notes');
+  showPresence([lead]);
+  await userEvent.click(screen.getByRole('button', { name: 'Follow Lead Person' }));
+  leadOn('plans');
+  await expect.poll(() => context.opened).toEqual(['plans']);
+  expect(context.onOpen).toHaveBeenCalledWith('plans', { follow: true });
 });
 
 test('keeps following when a pending Studio address opens the same file in plain view', async () => {

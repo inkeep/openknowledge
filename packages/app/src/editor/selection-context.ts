@@ -87,7 +87,8 @@ export function lightRenderMarkdownPreview(markdown: string): string {
 
 const byDocSurface = new Map<string, SelectionSnapshot>();
 const pendingReads = new Map<string, () => SelectionSnapshot | null>();
-const listeners = new Set<() => void>();
+type SelectionListener = (replaced?: SelectionSnapshot) => void;
+const listeners = new Set<SelectionListener>();
 
 registerBrainScopeReset(() => {
   pendingReads.clear();
@@ -99,8 +100,8 @@ registerBrainScopeReset(() => {
 const keyFor = (documentPath: string, surface: EditorSurface): string =>
   `${surface}:${documentPath}`;
 
-function notify(): void {
-  for (const listener of listeners) listener();
+function notify(replaced?: SelectionSnapshot): void {
+  for (const listener of listeners) listener(replaced);
 }
 
 function sameSnapshot(a: SelectionSnapshot, b: SelectionSnapshot): boolean {
@@ -122,15 +123,15 @@ export function markSelectionContextPending(
 export function publishSelectionContext(
   documentPath: string,
   surface: EditorSurface,
-  snapshot: SelectionSnapshot | null,
+  snapshot: SelectionSnapshot | null | 'replaced',
 ): void {
   const key = keyFor(documentPath, surface);
   pendingReads.delete(key);
-  if (snapshot === null) {
-    if (byDocSurface.delete(key)) notify();
+  const prev = byDocSurface.get(key);
+  if (snapshot === null || snapshot === 'replaced') {
+    if (byDocSurface.delete(key)) notify(snapshot === 'replaced' ? prev : undefined);
     return;
   }
-  const prev = byDocSurface.get(key);
   if (prev && sameSnapshot(prev, snapshot)) return;
   byDocSurface.set(key, snapshot);
   notify();
@@ -153,7 +154,7 @@ export function readCurrentSelectionContext(
   return read === undefined ? (byDocSurface.get(key) ?? null) : read();
 }
 
-export function subscribeSelectionContext(listener: () => void): () => void {
+export function subscribeSelectionContext(listener: SelectionListener): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

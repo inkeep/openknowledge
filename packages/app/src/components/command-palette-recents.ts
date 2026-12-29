@@ -1,4 +1,4 @@
-import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
+import { localItem } from '@/lib/browser-storage/web-storage';
 import { brainStorageScope } from '@/lib/storage-scope';
 
 export interface OmnibarRecentEntry {
@@ -21,7 +21,7 @@ function isRecentEntry(value: unknown): value is OmnibarRecentEntry {
   );
 }
 
-function shownRecents(): StoredItem | undefined {
+function shownRecents() {
   const scope = brainStorageScope();
   return scope === undefined ? undefined : localItem(OMNIBAR_RECENTS_BASE, scope);
 }
@@ -31,15 +31,28 @@ export function makeOmnibarRecentKey(kind: 'file' | 'folder', path: string): str
 }
 
 export function loadOmnibarRecents(): OmnibarRecentEntry[] {
-  const raw = shownRecents()?.read();
-  if (!raw) return [];
+  return readRecents() ?? [];
+}
+
+function readRecents(): OmnibarRecentEntry[] | undefined {
   try {
+    const raw = shownRecents()?.readOrThrow();
+    if (raw == null) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) return undefined;
     return parsed.filter(isRecentEntry).slice(0, OMNIBAR_RECENTS_LIMIT);
   } catch {
-    return [];
+    return undefined;
   }
+}
+
+export function rememberNavigation(entry: Pick<OmnibarRecentEntry, 'kind' | 'path'>): void {
+  const { kind, path } = entry;
+  const entries = readRecents();
+  if (!entries || (entries[0]?.path === path && entries[0].kind === kind)) return;
+  saveOmnibarRecents(
+    rememberOmnibarRecent(entries, { kind, path, lastOpenedAt: new Date().toISOString() }),
+  );
 }
 
 export function saveOmnibarRecents(entries: readonly OmnibarRecentEntry[]): void {

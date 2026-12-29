@@ -59,8 +59,15 @@ export function usePublishFrontmatterSelection(
         text === '' ? null : selectionSnapshotFromFrontmatter(text, documentPath),
       );
     };
+    const onInput = (event: Event) => {
+      if (event.target instanceof Node && containerRef.current?.contains(event.target)) {
+        publishSelectionContext(documentPath, 'frontmatter', 'replaced');
+      }
+    };
+    document.addEventListener('input', onInput, true);
     document.addEventListener('selectionchange', onSelectionChange);
     return () => {
+      document.removeEventListener('input', onInput, true);
       document.removeEventListener('selectionchange', onSelectionChange);
       publishSelectionContext(documentPath, 'frontmatter', null);
     };
