@@ -138,7 +138,13 @@ export {
   type StructuralEquivalenceResult,
   structuralDivergence,
 } from './pm-structural-equivalence.ts';
-export { endStepsAtRestore, markRestored } from './restored-version.ts';
+export {
+  blockKey,
+  enclosingBlock,
+  endStepsAtRestore,
+  markReplaced,
+  markRestored,
+} from './restored-version.ts';
 export { defaultScheduler, type Scheduler } from './scheduler.ts';
 export {
   createStructuralFreshnessChecker,

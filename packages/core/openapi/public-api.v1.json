@@ -49549,7 +49549,7 @@
       "post": {
         "operationId": "brains_documents_content_write",
         "summary": "Write document source",
-        "description": "Appends, prepends or replaces source. In Markdown, appends and prepends preserve frontmatter and separate nonempty bodies with a blank line. Plain text joins exactly. Recent edits can block `replace` even with a matching `ifMatch`. Open editors show the change immediately.\n\n### Required permissions\n\nRequires `can_edit` on the document (capability `edit`) through a brain role. A document share alone is insufficient. The workspace must allow writes. Access through a document share alone returns `403` (`DOCUMENT_SHARE_ONLY`). Documents outside the share return `404`. Missing or deleted documents return `404`. This operation never creates a document. OpenKnowledge credits the change to you by default. Local requests need no credentials.",
+        "description": "Appends, prepends or replaces source. In Markdown, appends and prepends preserve frontmatter and separate nonempty bodies with a blank line. Plain text joins exactly. Recent edits can block `replace` even with a matching `ifMatch`. A changed Markdown replacement ends earlier Undo steps for other sessions. Prefer a targeted edit for a small change. Open editors show the change immediately.\n\n### Required permissions\n\nRequires `can_edit` on the document (capability `edit`) through a brain role. A document share alone is insufficient. The workspace must allow writes. Access through a document share alone returns `403` (`DOCUMENT_SHARE_ONLY`). Documents outside the share return `404`. Missing or deleted documents return `404`. This operation never creates a document. OpenKnowledge credits the change to you by default. Local requests need no credentials.",
         "tags": ["shared_with_me"],
         "parameters": [
           {
@@ -49789,7 +49789,7 @@
       "post": {
         "operationId": "brains_documents_content_findReplace",
         "summary": "Replace an exact match in a document",
-        "description": "Replaces one exact, case-sensitive match (no regex) in a Markdown body or text file. Pass `occurrence` with `ifMatch` when multiple matches exist. Use `brains_documents_content_frontmatter_patch` for frontmatter. Open editors show the change immediately.\n\n### Required permissions\n\nRequires `can_edit` on the document (capability `edit`) through a brain role. A document share alone is insufficient. The workspace must allow writes. Access through a document share alone returns `403` (`DOCUMENT_SHARE_ONLY`). Documents outside the share return `404`. Missing or deleted documents return `404`. This operation never creates a document. OpenKnowledge credits the change to you by default. Local requests need no credentials.",
+        "description": "Replaces one exact, case-sensitive match (no regex) in a Markdown body or text file. Pass `occurrence` with `ifMatch` when multiple matches exist. Use `brains_documents_content_frontmatter_patch` for frontmatter. If the change leaves no original text except whitespace, other sessions lose earlier Undo steps. Open editors show the change immediately.\n\n### Required permissions\n\nRequires `can_edit` on the document (capability `edit`) through a brain role. A document share alone is insufficient. The workspace must allow writes. Access through a document share alone returns `403` (`DOCUMENT_SHARE_ONLY`). Documents outside the share return `404`. Missing or deleted documents return `404`. This operation never creates a document. OpenKnowledge credits the change to you by default. Local requests need no credentials.",
         "tags": ["shared_with_me"],
         "parameters": [
           {
@@ -51048,7 +51048,7 @@
       "post": {
         "operationId": "brains_documents_undo",
         "summary": "Undo a session's edits to a document",
-        "description": "Undoes the latest edits from one session on a document, updating open editors immediately. Returns `undoneSteps: 0` if nothing remains to undo. Pass `idempotencyKey` when retrying; use `brains_documents_versions_restore` for saved versions.\n\n### Required permissions\n\nRequires `can_edit` on the brain and `participant` on its workspace (capability `edit`). The workspace must allow writes. OpenKnowledge credits the change to you by default. Local requests need no credentials.",
+        "description": "Undoes the latest edits from one session on a document, updating open editors immediately. Restoring different content or another session replacing the entire Markdown source ends earlier steps. Undo that leaves no original text except whitespace also ends earlier steps for other sessions. Returns `undoneSteps: 0` if nothing remains to undo. Pass `idempotencyKey` when retrying; use `brains_documents_versions_restore` for saved versions.\n\n### Required permissions\n\nRequires `can_edit` on the brain and `participant` on its workspace (capability `edit`). The workspace must allow writes. OpenKnowledge credits the change to you by default. Local requests need no credentials.",
         "tags": ["shared_with_me"],
         "parameters": [
           {

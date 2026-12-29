@@ -253,7 +253,7 @@ You can't edit an invitation. To change one, cancel it with `delete` and create 
 
 ### Files shared with you
 
-Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain` and `id` as `--op.documentId` for `get`, `get_content` and `list_headings`, or pass `--op.path` to `lookup` and `lookup_content`. With edit permission, `write_content` and `find_replace_content` take the current `etag` as `--op.ifMatch`, and `undo` reverts the session's edits. Someone with only a shared page can read it but not edit or comment. A Guest Editor of a brain can do both.
+Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain` and `id` as `--op.documentId` for `get`, `get_content` and `list_headings`, or pass `--op.path` to `lookup` and `lookup_content`. With edit permission, `write_content` and `find_replace_content` take the current `etag` as `--op.ifMatch`, and `undo` reverts the session's remaining edits. Prefer a targeted change. Replacing the whole Markdown source, including a find-and-replace or Undo that leaves only whitespace from the old text, ends other sessions’ earlier steps. A restore ends earlier steps for everyone only if it changes the content. Someone with only a shared page can read it but not edit or comment. A Guest Editor of a brain can do both.
 
 ### Publish a page
 

@@ -123,7 +123,7 @@ type UndoStep = UndoManager['undoStack'][number];
 interface PendingUpload {
   readonly batch: symbol;
   readonly batchesBefore: ReadonlySet<symbol>;
-  readonly stepBefore: UndoStep | undefined;
+  readonly stepsBefore: WeakSet<UndoStep>;
   readonly anchors: readonly RelativePosition[] | null;
   readonly isWriterWaiting: boolean;
   readonly isAtCaret: boolean;
@@ -173,7 +173,7 @@ type UploadMeta =
   | {
       type: 'add';
       batch: symbol;
-      stepBefore: UndoStep | undefined;
+      stepsBefore: WeakSet<UndoStep>;
       id: string;
       pos: number;
       widget: HTMLElement;
@@ -457,7 +457,7 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
             batchesBefore: new Set(
               Array.from(uploads.values(), ({ batch }) => batch).filter((b) => b !== meta.batch),
             ),
-            stepBefore: meta.stepBefore,
+            stepsBefore: meta.stepsBefore,
             pos: tr.mapping.map(meta.pos),
             widget: meta.widget,
             anchors: null,
@@ -500,9 +500,9 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
 
 function placeInHistory(
   undoStack: readonly UndoStep[],
-  { stepBefore, batchesBefore }: PendingUpload,
+  { stepsBefore, batchesBefore }: PendingUpload,
 ): number {
-  const start = undoStack.findIndex((step) => step === stepBefore) + 1;
+  const start = undoStack.findLastIndex((step) => stepsBefore.has(step)) + 1;
   const place = undoStack.findIndex(
     ({ meta }, at) => at >= start && ![...batchesBefore].some((batch) => meta.has(batch)),
   );
@@ -814,7 +814,7 @@ function pageUploadSite(
     editor.state.tr.setMeta(uploadPluginKey, {
       type: 'add',
       batch: batch ?? Symbol(),
-      stepBefore: history?.undoStack.at(-1),
+      stepsBefore: new WeakSet(history?.undoStack),
       id: uploadId,
       pos: place,
       widget: skeletonWidget,

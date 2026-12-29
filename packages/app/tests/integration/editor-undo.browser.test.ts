@@ -1,5 +1,5 @@
 import { bindFrontmatterDoc, MAX_FM_REGION_BYTES } from '@inkeep/openknowledge-core';
-import { markRestored } from '@inkeep/openknowledge-core/bridge';
+import { markReplaced, markRestored } from '@inkeep/openknowledge-core/bridge';
 import { Editor, isMacOS } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { createElement, type ReactElement } from 'react';
@@ -260,6 +260,101 @@ test('Redo in the visual editor with Caps Lock on and nothing to redo leaves the
 
   expect(opened.read()).toEqual(typed);
 });
+
+test.each([
+  {
+    change: 'keeps the edited paragraph',
+    replacement: 'Agent intro\n\nMeeting notes mine\n',
+    afterUndo: 'Agent intro\nMeeting notes',
+  },
+  {
+    change: 'rewrites the edited paragraph',
+    replacement: 'Something else\n',
+    afterUndo: 'Something else',
+  },
+])('visual Undo after an agent replacement that $change', async ({ replacement, afterUndo }) => {
+  const opened = openVisualEditor();
+  await typeAtEndInOneStep(opened, ' mine');
+  expect(opened.read().shared).toBe('Meeting notes mine');
+  applyRemoteChange(opened.page.ydoc, (server) => {
+    replaceRawBody(server, replacement);
+    markReplaced(server);
+  });
+  await userEvent.keyboard(UNDO);
+  expect(opened.read()).toEqual({ shown: afterUndo, shared: afterUndo });
+});
+
+test('a replacement removes only the affected visual steps from mixed history', async () => {
+  const opened = openVisualEditor('First\n\nLast\n');
+  await userEvent.click(opened.surface);
+  opened.editor.commands.setTextSelection('First'.length + 1);
+  await cdp().send('Input.insertText', { text: ' mine' });
+  const history = readUndoManager(opened.editor);
+  assert(history);
+  history.stopCapturing();
+  await typeAtEndInOneStep(opened, ' too');
+  expect(opened.read().shared).toBe('First mine\nLast too');
+  applyRemoteChange(opened.page.ydoc, (server) => {
+    replaceRawBody(server, 'First mine\n\nOther\n');
+    markReplaced(server);
+  });
+  await userEvent.keyboard(UNDO);
+  expect(opened.read()).toEqual({ shown: 'First\nOther', shared: 'First\nOther' });
+  await userEvent.keyboard(REDO_KEYS[0].press);
+  expect(opened.read()).toEqual({ shown: 'First mine\nOther', shared: 'First mine\nOther' });
+});
+
+test('an intro received together with a peer edit keeps Undo in the paragraph the agent kept', async () => {
+  const opened = openVisualEditor();
+  await typeAtEndInOneStep(opened, ' mine');
+  const remote = new Y.Doc();
+  const local = opened.page.ydoc;
+  Y.applyUpdate(remote, Y.encodeStateAsUpdate(local));
+  remote.transact(() => {
+    replaceRawBody(remote, 'Intro\n\nMeeting notes mine\n');
+    markReplaced(remote);
+  });
+  appendToParagraph(remote.getXmlFragment('default'), 1, ' theirs');
+  Y.applyUpdate(local, Y.encodeStateAsUpdate(remote, Y.encodeStateVector(local)));
+  remote.destroy();
+  await userEvent.keyboard(UNDO);
+  expect(opened.read().shared).toBe('Intro\nMeeting notes theirs');
+});
+
+test('Undo follows typing into a restored paragraph after a replacement keeps it', async () => {
+  const opened = openVisualEditor('Intro\n\nMeeting notes\n');
+  await typeAtEndInOneStep(opened, ' mine');
+  readUndoManager(opened.editor)?.stopCapturing();
+  const doc = opened.editor.state.doc;
+  opened.editor.commands.deleteRange({ from: doc.child(0).nodeSize, to: doc.content.size });
+  expect(opened.read().shared).toBe('Intro');
+  await userEvent.keyboard(UNDO);
+  expect(opened.read().shared).toBe('Intro\nMeeting notes mine');
+  applyRemoteChange(opened.page.ydoc, (server) => {
+    replaceRawBody(server, 'New intro\n\nMeeting notes mine\n');
+    markReplaced(server);
+  });
+  await userEvent.keyboard(UNDO);
+  expect(opened.read().shared).toBe('New intro\nMeeting notes');
+});
+
+test.each([
+  ['Intro\n\nMeeting notes\n', 'Intro\nMeeting notes mine'],
+  ['Rewritten\n', 'Rewritten'],
+])(
+  'a replacement with %s respects existing Redo only in an unchanged paragraph',
+  async (source, expected) => {
+    const opened = openVisualEditor();
+    await typeAtEndInOneStep(opened, ' mine');
+    await userEvent.keyboard(UNDO);
+    applyRemoteChange(opened.page.ydoc, (server) => {
+      replaceRawBody(server, source);
+      markReplaced(server);
+    });
+    await userEvent.keyboard(REDO_KEYS[0].press);
+    expect(opened.read().shared).toBe(expected);
+  },
+);
 
 const STEPS_BEFORE_A_RESTORE = [
   {

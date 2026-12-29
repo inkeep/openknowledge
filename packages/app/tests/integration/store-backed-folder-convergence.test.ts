@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { DocumentSchema, MarkdownManager, readFmMap } from '@inkeep/openknowledge-core';
+import { endStepsAtRestore } from '@inkeep/openknowledge-core/bridge';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
+import {
+  LIFECYCLE_ROOT,
+  REPLACEMENT_KEY,
+} from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   SESSION_ID_HEADER,
@@ -18,7 +23,11 @@ import {
   type LocalFolderHost,
   startLocalFolderHost,
 } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
-import { parseAuthRejectionWire, toBroadcasterKey } from '@inkeep/openknowledge-server';
+import {
+  CONCURRENT_REPLACE_WINDOW_MS,
+  parseAuthRejectionWire,
+  toBroadcasterKey,
+} from '@inkeep/openknowledge-server';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -851,6 +860,75 @@ describe('two peers on the store-backed folder host', () => {
     expect(response.status, await response.clone().text()).toBe(200);
     return DocumentSchema.parse(await response.json()).id;
   }
+
+  test('undo by an earlier writer cannot put deleted text into a whole-page replacement', async () => {
+    const a = await connectPeer('notes.md');
+    const b = await connectPeer('notes.md');
+    const id = await documentIdAt('notes.md');
+    const earlier = await edit('find-replace', id, { find: 'Alpha', replace: 'Alxha' });
+    const patched = '# Notes\n\nAlxha.\n\nOmega.\n';
+    await expectConverged('notes.md', patched, [a, b]);
+
+    const source = a.document.getText('source');
+    const local = new Y.UndoManager(source);
+    onTestFinished(() => local.destroy());
+    onTestFinished(endStepsAtRestore(local));
+    a.insertAfter('Notes', ' today');
+    const before = patched.replace('Notes', 'Notes today');
+    await expectConverged('notes.md', before, [a, b]);
+    expect(local.canUndo()).toBe(true);
+
+    const replaced = before.replace('Omega.', 'Last.');
+    const replace = () =>
+      v1(`documents/${id}/content/write`, {
+        method: 'POST',
+        headers: { [SESSION_ID_HEADER]: 'later', [SESSION_NAME_HEADER]: 'later' },
+        json: { mode: 'replace', content: replaced },
+      });
+    const published: { source: string; together: boolean }[] = [];
+    a.document.getMap(LIFECYCLE_ROOT).observe(({ keysChanged, transaction }) => {
+      const changed: ReadonlyMap<unknown, unknown> = transaction.changed;
+      if (keysChanged.has(REPLACEMENT_KEY))
+        published.push({ source: source.toString(), together: changed.has(source) });
+    });
+    const now = Date.now;
+    const clock = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => now() + CONCURRENT_REPLACE_WINDOW_MS);
+    onTestFinished(() => clock.mockRestore());
+    try {
+      const { storage } = host.localBrain;
+      await storage.transactCanonical((tx) => {
+        tx.query(`CREATE TRIGGER refuse_replace BEFORE INSERT ON doc_updates
+                  BEGIN SELECT RAISE(ABORT, 'replacement refused'); END`);
+      });
+      try {
+        expect(await answered(await replace(), 503)).toMatchObject({ code: 'STORAGE_ERROR' });
+      } finally {
+        await storage.transactCanonical((tx) => {
+          tx.query('DROP TRIGGER refuse_replace');
+        });
+      }
+      expect(local.canUndo()).toBe(true);
+      expect(published).toEqual([]);
+      const later = await answered(await replace(), 200);
+      expect(later.sessionId).not.toBe(earlier.sessionId);
+      await expectConverged('notes.md', replaced, [a, b]);
+      expect(published).toEqual([{ source: replaced, together: true }]);
+      expect(local.canUndo()).toBe(false);
+      const stale = await answered(await undoIn('notes.md', earlier.sessionId), 200);
+      expect((await readDocument('notes.md'))?.content).toBe(replaced);
+      expect(stale).toMatchObject({ undone: false, undoneSteps: 0 });
+      await expectConverged('notes.md', replaced, [a, b]);
+      expect(await answered(await undoIn('notes.md', later.sessionId), 200)).toMatchObject({
+        undone: true,
+        undoneSteps: 1,
+      });
+      await expectConverged('notes.md', before, [a, b]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 
   test('agent writes, patches and property changes through /v1 converge everywhere', async () => {
     const a = await connectPeer('notes.md');

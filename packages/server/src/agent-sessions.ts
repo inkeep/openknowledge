@@ -14,10 +14,10 @@ import { splitPayloadFrontmatter } from './payload-frontmatter.ts';
 
 export { colorFromSeed } from '@inkeep/openknowledge-core';
 
-import { endStepsAtRestore } from '@inkeep/openknowledge-core/bridge';
+import { endStepsAtRestore, markReplaced } from '@inkeep/openknowledge-core/bridge';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import * as Y from 'yjs';
-import type { YjsStackItemShape } from './agent-activity.ts';
+import { walkYTextItems, type YjsStackItemShape } from './agent-activity.ts';
 import { type RawWriterId, UNIDENTIFIED_WRITER_ID } from './agent-id.ts';
 import { mayDeriveAppendedTail } from './bridge-appended-tail.ts';
 import {
@@ -436,6 +436,20 @@ function assertComposedFrontmatter(
   return false;
 }
 
+function nextSourceId(source: Y.Text): Y.ID | undefined {
+  const doc = source.doc;
+  return doc ? Y.createID(doc.clientID, Y.getState(doc.store, doc.clientID)) : undefined;
+}
+
+function lostSourceAnchors(source: Y.Text, start: Y.ID): boolean {
+  for (const item of walkYTextItems(source)) {
+    if (item.deleted || !item.countable) continue;
+    if (item.content instanceof Y.ContentString && !/\S/.test(item.content.str)) continue;
+    if (item.id.client !== start.client || item.id.clock < start.clock) return false;
+  }
+  return true;
+}
+
 function applyAgentMarkdownWriteInner(
   document: NamedDocument,
   liveDocument: Document,
@@ -478,6 +492,10 @@ function applyAgentMarkdownWriteInner(
       composed.kind === 'markdown' && assertComposedFrontmatter(document.name, composed);
 
     assertConcurrentReplaceAllowed(liveDocument, position, suppliedWriterId, Date.now());
+    const start =
+      (position === 'patch' || composed.kind === 'text') && currentYText.length > 0
+        ? nextSourceId(ytext)
+        : undefined;
     if (composed.kind === 'text') {
       write?.admit(newContent, 'unbounded');
       writeTextOnlyContent(document, newContent);
@@ -499,6 +517,12 @@ function applyAgentMarkdownWriteInner(
     if (frontmatterEdited) recordFrontmatterEditSurface('mcp-write');
 
     const actualYText = document.getText('source').toString();
+    if (
+      actualYText !== currentYText &&
+      ((composed.kind === 'markdown' && position === 'replace') ||
+        (start && lostSourceAnchors(ytext, start)))
+    )
+      markReplaced(document);
     if (suppliedWriterId !== undefined && actualYText !== currentYText) {
       const record = () => recordAgentWrite(liveDocument, suppliedWriterId);
       if (onCommitted) onCommitted(record);
@@ -681,15 +705,22 @@ function applyAgentUndoInner(
   document.transact((transaction) => {
     const source = document.getText('source');
     const before = source.toString();
+    const start = before.length > 0 ? nextSourceId(source) : undefined;
     undoneSteps = popUndoFrames(um, framesToPop);
     um.stopCapturing();
     const changed: ReadonlyMap<unknown, unknown> = transaction.changed;
     const activity = document.getMap('agent-flash');
     if (changed.has(activity)) evictStaleEntries(activity);
     undone = changed.has(source);
-    if (undone && !isTextOnlyDoc(session.documentPath)) {
-      returnStrandedProperties(document, before, [transaction], 'undo');
-      deriveFragmentFromYtext(document, embedResolver, detect);
+    if (undone) {
+      try {
+        if (!isTextOnlyDoc(session.documentPath)) {
+          returnStrandedProperties(document, before, [transaction], 'undo');
+          deriveFragmentFromYtext(document, embedResolver, detect);
+        }
+      } finally {
+        if (start && lostSourceAnchors(source, start)) markReplaced(document);
+      }
     }
   }, undoOrigin);
 
@@ -1504,7 +1535,9 @@ export class AgentSessionManager {
       origin,
       undoOrigin,
       um,
-      stopEndingSteps: endStepsAtRestore(um),
+      stopEndingSteps: endStepsAtRestore(um, (transaction) => {
+        if (transaction.origin !== origin && transaction.origin !== undoOrigin) um.clear();
+      }),
       agentId,
       documentPath,
       lastUsedAt: Date.now(),

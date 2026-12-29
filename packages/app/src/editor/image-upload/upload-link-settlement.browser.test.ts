@@ -1,4 +1,5 @@
 import { bindFrontmatterDoc, MarkdownManager } from '@inkeep/openknowledge-core';
+import { markReplaced } from '@inkeep/openknowledge-core/bridge';
 import { CLOUD_ASSET_LINK_WAIT_MS } from '@inkeep/openknowledge-core/desktop-bridge';
 import { UploadCreateRequestSchema, type UploadFetch } from '@inkeep/openknowledge-core/uploads';
 import { Editor, Extension, type JSONContent } from '@tiptap/core';
@@ -18,11 +19,13 @@ import {
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
 import type { Notice } from '@/lib/toast';
+import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { createEditorClipboard } from '../clipboard/editor-clipboard';
 import { dispatchPaste } from '../clipboard/paste-event.test-helper';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
+import { StepsEndAtRestore } from '../extensions/steps-end-at-restore.ts';
 import { PageHistory } from '../page-history.ts';
 import { buildSeededPatternDProvider } from '../pattern-d-provider.test-helper';
 import { buildPatternDConstructorOptions } from '../TiptapEditor';
@@ -184,6 +187,7 @@ function mountShared(html: string): SharedPage {
     extensions: [
       ...sharedExtensions,
       Collaboration.configure({ document: ours }),
+      StepsEndAtRestore,
       PageHistory,
       uploadDecoration,
     ],
@@ -1402,6 +1406,25 @@ test.each(['drop', 'paste'] as const)(
     expect(blocksOf(editor)).toEqual(['Our Northern coast', 'Southern coast']);
   },
 );
+
+test('Undo still cancels a waiting paste when a replacement removes the preceding step', async () => {
+  const { editor, doc, held, release } = await pageWithHeldUploads();
+  editor.commands.insertContentAt(startOf(editor, 'Northern'), 'Our ');
+  undoManagerOf(editor.state)?.stopCapturing();
+  editor.commands.insertContentAt(startOf(editor, 'Southern'), 'Old ');
+  editor.commands.setTextSelection(1);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  doc.transact(() => {
+    replaceRawBody(doc, 'Our Northern coast\n\nChanged coast\n');
+    markReplaced(doc);
+  }, PEER);
+  editor.commands.undo();
+  await release(1);
+  expect(blocksOf(editor)).toEqual(['Our Northern coast', 'Changed coast']);
+  editor.commands.undo();
+  expect(blocksOf(editor)).toEqual(['Northern coast', 'Changed coast']);
+});
 
 test('Undo takes a caption typed during a paste, then the picture, then the words before both', async () => {
   const { editor, held, release } = await pageWithHeldUploads();

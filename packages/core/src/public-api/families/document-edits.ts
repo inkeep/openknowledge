@@ -243,7 +243,7 @@ const writeContentField = agentContentField.meta({
 });
 
 const writeBehavior =
-  'In Markdown, appends and prepends preserve frontmatter and separate nonempty bodies with a blank line. Plain text joins exactly. Recent edits can block `replace` even with a matching `ifMatch`.';
+  'In Markdown, appends and prepends preserve frontmatter and separate nonempty bodies with a blank line. Plain text joins exactly. Recent edits can block `replace` even with a matching `ifMatch`. A changed Markdown replacement ends earlier Undo steps for other sessions. Prefer a targeted edit for a small change.';
 
 const OrphanDocumentHintSchema = z
   .object({
@@ -324,7 +324,7 @@ export const findReplaceDocumentContent = contentEdit(
     operationId: 'brains_documents_content_findReplace',
     summary: 'Replace an exact match in a document',
     description:
-      'Replaces one exact, case-sensitive match (no regex) in a Markdown body or text file. Pass `occurrence` with `ifMatch` when multiple matches exist. Use `brains_documents_content_frontmatter_patch` for frontmatter.',
+      'Replaces one exact, case-sensitive match (no regex) in a Markdown body or text file. Pass `occurrence` with `ifMatch` when multiple matches exist. Use `brains_documents_content_frontmatter_patch` for frontmatter. If the change leaves no original text except whitespace, other sessions lose earlier Undo steps.',
   },
   {
     mcp: {

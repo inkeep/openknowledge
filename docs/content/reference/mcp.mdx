@@ -542,7 +542,7 @@ Content-Type: application/json
 {"sessionId":"mcp-editor-1"}
 ```
 
-Check `undone` and `undoneSteps`. The default is one step. Pass `steps` to undo more, or `"all"` for the whole session on that page, back to its last restored version. If the session expired or the page closed, inspect [version history](#version-history).
+Check `undone` and `undoneSteps`. The default is one step. Pass `steps` to undo more, or `"all"` for the steps the session still has on that page. Restoring a version ends earlier steps only if the content changes. Another session replacing the entire Markdown source through the document API also ends earlier steps, as can a find-and-replace or Undo that leaves no original text except whitespace. For older changes, a closed page or an expired session, inspect [version history](#version-history).
 
 ## Page components
 
@@ -619,7 +619,7 @@ Call `shared_with_me` with `list_my_shared` and no brain. Match the shared link'
 | Read metadata or source by ID | Use `get` or `get_content` with `documentId`. |
 | Read by path | Use `lookup` or `lookup_content` with the full `path`. |
 | Read headings | Use `list_headings` with `documentId`. On `listing-changed`, restart without `cursor`. |
-| Edit | Use `write_content` or `find_replace_content` with `documentId`. Send the current `etag` as `ifMatch`. |
+| Edit | Use `write_content` or `find_replace_content` with `documentId`. Send the current `etag` as `ifMatch`. Prefer a targeted edit. A whole Markdown replacement, or a find-and-replace or Undo that removes all original text except whitespace, ends other sessions’ earlier Undo steps. |
 | Undo | Use `undo` with `documentId` and the edit's `sessionId`. Set `steps` to undo more than the last step. |
 
 Guest Viewers can read shared pages and [embedded files](#read-an-asset). Editing requires `can_edit`.

@@ -1976,7 +1976,89 @@ describe('applyAgentMarkdownWrite — position: "replace" atomic-overwrite contr
     const undone = applyAgentUndo(session, 1).undone;
     expect(undone).toBe(true);
     expect(ytext.toString()).toBe(seed);
+    expect(applyAgentUndo(session, 1).undone).toBe(true);
+    expect(ytext.toString()).toBe('');
   });
+
+  test('an unchanged replacement leaves another session’s undo available', async () => {
+    const first = await manager.getSession('unchanged.md', 'agent-first');
+    const other = await manager.getSession('unchanged.md', 'agent-other');
+    const source = first.dc.document.getText('source');
+    first.dc.document.transact(() => source.insert(0, 'Still here.\n'), first.origin);
+    other.dc.document.transact(() => {
+      applyAgentMarkdownWrite(
+        other.dc.document,
+        source.toString(),
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
+    }, other.origin);
+
+    expect(applyAgentUndo(first, 'all').undone).toBe(true);
+    expect(source.toString()).toBe('');
+  });
+
+  test('restoring a letter on an empty page keeps the other writer’s deletion undoable', async () => {
+    const first = await manager.getSession('empty.md', 'agent-first');
+    const peer = await manager.getSession('empty.md', 'agent-peer');
+    const source = first.dc.document.getText('source');
+    source.insert(0, 'AB');
+    first.dc.document.transact(() => source.delete(0, 1), first.origin);
+    peer.dc.document.transact(() => source.delete(0, 1), peer.origin);
+    expect(applyAgentUndo(first, 1).undone).toBe(true);
+    expect(source.toString()).toBe('A');
+    expect(applyAgentUndo(peer, 1).undone).toBe(true);
+    expect(source.toString()).toBe('AB');
+  });
+
+  test('a targeted patch leaves another writer’s Undo in unchanged text', async () => {
+    const first = await manager.getSession('part.md', 'agent-first');
+    const peer = await manager.getSession('part.md', 'agent-peer');
+    const source = first.dc.document.getText('source');
+    source.insert(0, 'Alpha. Old.');
+    peer.dc.document.transact(() => source.delete(2, 1), peer.origin);
+    first.dc.document.transact(() => {
+      applyAgentMarkdownWrite(
+        first.dc.document,
+        'Alha. New.',
+        'patch',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
+    }, first.origin);
+    expect(applyAgentUndo(peer, 1).undone).toBe(true);
+    expect(source.toString()).toBe('Alpha. New.');
+  });
+
+  test.each(['patch', 'undo', 'patch with final newline', 'text file'] as const)(
+    'a %s that removes every source anchor ends the other writer’s old deletion',
+    async (action) => {
+      const name = action === 'text file' ? 'page.txt' : 'page.md';
+      const first = await manager.getSession(name, 'agent-first');
+      const peer = await manager.getSession(name, 'agent-peer');
+      const doc = first.dc.document;
+      const source = doc.getText('source');
+      source.insert(0, 'Original');
+      const write = (value: string, mode: 'replace' | 'patch') =>
+        doc.transact(() => {
+          applyAgentMarkdownWrite(doc, value, mode, undefined, undefined, undefined, undefined);
+        }, first.origin);
+      const newline = action === 'patch with final newline' ? '\n' : '';
+      write(`Alpha${newline}`, 'replace');
+      peer.dc.document.transact(() => source.delete(2, 1), peer.origin);
+      expect(source.toString()).toBe(`Alha${newline}`);
+      if (action !== 'undo') write(`Z${newline}`, 'patch');
+      else expect(applyAgentUndo(first, 1).undone).toBe(true);
+
+      expect(applyAgentUndo(peer, 'all')).toEqual({ undone: false, undoneSteps: 0 });
+      expect(source.toString()).toBe(action === 'undo' ? 'Original' : `Z${newline}`);
+    },
+  );
 
   test('refuses a peer replace when a backward clock step future-dates the peer stamp', async () => {
     const first = await manager.getSession('backward-clock-step.md', 'agent-a');
