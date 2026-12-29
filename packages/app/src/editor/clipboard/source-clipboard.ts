@@ -4,8 +4,9 @@
  */
 
 import { isolateHistory } from '@codemirror/commands';
+import { markdownLanguage } from '@codemirror/lang-markdown';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension, Prec, type SelectionRange } from '@codemirror/state';
+import { EditorState, type Extension, Prec, type SelectionRange } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { asideToCallout } from '@inkeep/openknowledge-core/markdown';
 import {
@@ -14,6 +15,7 @@ import {
   mdastToMarkdown,
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { sourceUploads } from '../image-upload/source-upload';
+import { refuseUntilPageOpens } from '../image-upload/upload-failure.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import {
@@ -35,7 +37,7 @@ import {
 import { isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
-import { watchClipboardCopies } from './own-clipboard-text.ts';
+import { isLastCopiedMarkdown, watchClipboardCopies } from './own-clipboard-text.ts';
 import { isPlainPaste } from './plain-paste-request';
 import { installShiftTracker } from './shift-tracker.ts';
 
@@ -138,9 +140,21 @@ function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' |
   }
 }
 
+type PasteTarget = EditorView | { state: EditorState; field: HTMLTextAreaElement };
+
+export function pasteIntoMarkdownDraft(event: ClipboardEvent, field: HTMLTextAreaElement): void {
+  const state = EditorState.create({
+    doc: field.value,
+    selection: { anchor: field.selectionStart, head: field.selectionEnd },
+    extensions: markdownLanguage,
+  });
+  const target = { state, field };
+  if (pasteIntoCodeBlock(event, target) || handlePaste(event, target)) event.preventDefault();
+}
+
 type Block = 'FencedCode' | 'CodeBlock';
 
-function isWithin({ state }: EditorView, block: Block, side: -1 | 1): boolean {
+function isWithin({ state }: PasteTarget, block: Block, side: -1 | 1): boolean {
   const { from } = state.selection.main;
   const tree = ensureSyntaxTree(state, from, 50) ?? syntaxTree(state);
   let node = tree.resolveInner(from, side);
@@ -148,7 +162,7 @@ function isWithin({ state }: EditorView, block: Block, side: -1 | 1): boolean {
   return node.name === block;
 }
 
-function isInCodeBlock(view: EditorView): boolean {
+function isInCodeBlock(view: PasteTarget): boolean {
   return (
     isWithin(view, 'FencedCode', -1) ||
     isWithin(view, 'CodeBlock', -1) ||
@@ -173,7 +187,7 @@ function isInCell(
   return cell >= 0 && cell < columns.length;
 }
 
-function pasteIntoCodeBlock(event: ClipboardEvent, view: EditorView): boolean {
+function pasteIntoCodeBlock(event: ClipboardEvent, view: PasteTarget): boolean {
   const dt = event.clipboardData;
   const plain = dt?.getData('text/plain');
   if (!dt || !plain || !isInCodeBlock(view)) return false;
@@ -184,7 +198,7 @@ function pasteIntoCodeBlock(event: ClipboardEvent, view: EditorView): boolean {
   return true;
 }
 
-function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
+function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   const dt = event.clipboardData;
   if (!dt || dt.types.length === 0) return false;
   if (refusedForLocalRenderUrl(event, dt)) return true;
@@ -201,7 +215,9 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
     return false;
   }
 
-  const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
+  const internal =
+    dt.getData(OK_INTERNAL_CLIPBOARD_MIME) ||
+    ('field' in view && /data-pm-slice/i.test(html) && isLastCopiedMarkdown(plain) ? plain : '');
   if (internal) {
     event.preventDefault();
     insertMarkdown(view, internal);
@@ -281,12 +297,18 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
     }
   }
 
+  const address = 'field' in view && !plain ? dt.getData('text/uri-list').trim() : '';
+  if (address) insertMarkdown(view, address);
   logSourceDetected({ view: 'source', branch: 'E', source });
   logIfSlow(start, { op: 'paste', view: 'source', branch: 'E', source });
-  return false;
+  return address !== '';
 }
 
-function pastePictures(view: EditorView, data: DataTransfer): boolean {
+function pastePictures(view: PasteTarget, data: DataTransfer): boolean {
+  if ('field' in view) {
+    refuseUntilPageOpens(data.files);
+    return true;
+  }
   return (
     view
       .plugin(sourceUploads)
@@ -321,7 +343,7 @@ function refusedForLocalRenderUrl(event: Event, transfer: DataTransfer): boolean
 }
 
 function tryBranchDHtml(
-  view: EditorView,
+  view: PasteTarget,
   html: string,
   source: ClipboardSource,
   line: string | null,
@@ -358,6 +380,7 @@ function tryBranchDHtml(
   try {
     markdown = cell ? cellMarkdown(cell) : mdastToMarkdown(mdast);
     if (line) markdown = markdown.trimEnd();
+    else if ('field' in view) markdown = withRoomForNextWords(view.state, markdown, mdast);
   } catch (err) {
     logConversionFail({
       view: 'source',
@@ -377,6 +400,13 @@ function tryBranchDHtml(
 }
 
 type Mdast = ReturnType<typeof htmlToMdast>;
+
+function withRoomForNextWords(state: EditorState, markdown: string, { children }: Mdast): string {
+  const last = children.at(-1)?.type;
+  if (last === 'table' || last === 'code') return `${markdown}\n`;
+  return keepsLineEnd(state) ? markdown : markdown.replace(/\n$/, '');
+}
+
 type Paragraph = Extract<Mdast['children'][number], { type: 'paragraph' }>;
 
 function isEmptyLine(block: Mdast['children'][number]): boolean {
@@ -416,7 +446,7 @@ function startsWithFormula({ children: [block] }: Mdast): boolean {
   );
 }
 
-function apartFromFormulas({ state }: EditorView, words: string, isFormula: boolean): string {
+function apartFromFormulas({ state }: PasteTarget, words: string, isFormula: boolean): string {
   const { from, to } = state.selection.main;
   const before = state.sliceDoc(state.doc.lineAt(from).from, from);
   const isBehindFormula = words.startsWith('$') && (isFormula ? /[$\\]$/ : /\$$/).test(before);
@@ -455,7 +485,7 @@ function keepsLineEnd({ doc, selection }: EditorState): boolean {
   return nextWords !== '' && !(before.trim() && BLOCK_LINE_RE.test(nextWords));
 }
 
-function fittedToLine({ state }: EditorView, markdown: string): string {
+function fittedToLine({ state }: PasteTarget, markdown: string): string {
   const { from, to } = state.selection.main;
   const before = state.sliceDoc(state.doc.lineAt(from).from, from);
   const [container = ''] = CONTAINER_RE.exec(before) ?? [];
@@ -475,7 +505,22 @@ function fittedToLine({ state }: EditorView, markdown: string): string {
   return gapAbove + piece + gapBelow;
 }
 
-function insertMarkdown(view: EditorView, pasted: string): void {
+function separateUndoStep(field: HTMLTextAreaElement): void {
+  const { selectionStart, selectionEnd, selectionDirection } = field;
+  const away = selectionStart === 0 ? field.value.length : 0;
+  field.setSelectionRange(away, away);
+  field.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+}
+
+function insertMarkdown(view: PasteTarget, pasted: string): void {
+  if ('field' in view) {
+    const { field } = view;
+    separateUndoStep(field);
+    // oxlint-disable-next-line typescript/no-deprecated -- insertText preserves the text field's native undo history
+    field.ownerDocument.execCommand('insertText', false, pasted);
+    separateUndoStep(field);
+    return;
+  }
   view.dispatch(view.state.replaceSelection(pasted.replace(/\r\n?/g, '\n')), {
     userEvent: 'input.paste',
     scrollIntoView: true,

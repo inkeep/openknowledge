@@ -19,7 +19,7 @@ import {
   markdown as pageMarkdown,
 } from './clipboard-editor.test-helper';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
-import { createSourceClipboardExtension } from './source-clipboard';
+import { createSourceClipboardExtension, pasteIntoMarkdownDraft } from './source-clipboard';
 
 function openMarkdown(source: string, selection: { anchor: number; head?: number }) {
   const ydoc = new Y.Doc();
@@ -215,6 +215,39 @@ test.each([
   send(view, 'paste', clipboardWith(RED_ROSES));
 
   expect(ytext.toString()).toBe(markdown);
+});
+
+function pasteIntoDraft(draft: string, clipboardData: DataTransfer): string {
+  const [before = '', marked = '', after = ''] = draft.split('‸');
+  const field = document.body.appendChild(document.createElement('textarea'));
+  onTestFinished(() => field.remove());
+  field.value = before + marked + after;
+  field.focus();
+  field.setSelectionRange(before.length, before.length + marked.length);
+  pasteIntoMarkdownDraft(new ClipboardEvent('paste', { clipboardData, cancelable: true }), field);
+  return field.value;
+}
+
+test('a triple-clicked line leaves the next words of a draft apart', () => {
+  expect(pasteIntoDraft('‸We saw\n‸Next', clipboardWith(RED_ROSES))).toBe('red **roses**\n\nNext');
+});
+
+test('a sheet pasted above the next words of a draft leaves a free line below its last row', () => {
+  const sheet = clipboardWith({
+    'text/html': '<table><tr><th>Size</th></tr><tr><td>Small</td></tr></table>',
+    'text/plain': 'Size\nSmall',
+  });
+  expect(pasteIntoDraft('‸‸\nNext', sheet)).toBe('| Size  |\n| ----- |\n| Small |\n\n\nNext');
+});
+
+test('a line copied from an open page keeps its end in a draft', async () => {
+  const page = await mountClipboardEditor('A **bold** plan\n');
+  page.commands.focus();
+  page.commands.selectAll();
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(page, 'copy', clipboard);
+
+  expect(pasteIntoDraft('‸‸', clipboard)).toBe('A **bold** plan\n');
 });
 
 test('a triple-clicked line pasted at several cursors ends its line at each', () => {

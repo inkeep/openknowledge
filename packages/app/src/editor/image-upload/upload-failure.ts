@@ -5,7 +5,8 @@ import {
   UploadProblemTypeSchema,
   uploadRefusalOfProblem,
 } from '@inkeep/openknowledge-core/uploads';
-import { t } from '@lingui/core/macro';
+import { msg, t } from '@lingui/core/macro';
+import { renderEntityName } from '@/components/entity-name';
 import { getBrainOpenState } from '@/lib/brain-open-store';
 import { formatLocalizedDecimalByteSize, formatLocalizedFileSize } from '@/lib/byte-size';
 import { folderSyncPausedReason } from '@/lib/folder-sync-refusal';
@@ -21,8 +22,10 @@ import { singleFileUploadMessage } from './upload-admission.ts';
 import {
   messageCopy,
   outOfStorageCopy,
+  toastUploadFailure,
   type UploadFailureCopy,
   uploadRefusalCopy,
+  uploadTitle,
 } from './upload-refusal-copy.ts';
 
 export type UploadFailureKind = 'file-unreadable' | 'network' | 'single-file-mode';
@@ -239,9 +242,18 @@ export function uploadProblemCopy(
     : uploadRefusalCopy(refusal, destination);
 }
 
+export function refuseUntilPageOpens(files: FileList): void {
+  for (const { name } of files)
+    toastUploadFailure(() => refusedUploadCopy(name, t`Paste again once the page is open.`));
+}
+
 function refusedUploadCopy(storedName: string, description: string): UploadFailureCopy {
-  const fileName = escapeNameForDisplay(storedName);
-  return { title: t`Couldn't upload ${fileName}.`, description };
+  const title = uploadTitle(
+    msg({ message: "Couldn't upload {fileName}." }),
+    { fileName: escapeNameForDisplay(storedName) },
+    { fileName: renderEntityName(storedName) },
+  );
+  return { ...title, description };
 }
 
 function assetNameRefusedMessage(reason: unknown): string {

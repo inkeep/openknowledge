@@ -12435,6 +12435,9 @@ msgstr "Parte desta pasta não pode ser lida."
 msgid "Paste"
 msgstr "Colar"
 
+msgid "Paste again once the page is open."
+msgstr "Cole de novo quando a página estiver aberta."
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "Cola o texto copiado sem a formatação. No Safari, pressione ⌥⇧⌘V."
 

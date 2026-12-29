@@ -12437,6 +12437,9 @@ msgstr "Часть этой папки не удаётся прочитать."
 msgid "Paste"
 msgstr "Вставить"
 
+msgid "Paste again once the page is open."
+msgstr "Вставьте снова, когда страница откроется."
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "Вставить скопированный текст без форматирования. В Safari нажмите ⌥⇧⌘V."
 

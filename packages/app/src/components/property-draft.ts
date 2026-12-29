@@ -13,6 +13,7 @@ import { flushSync } from 'react-dom';
 import { EditPlaceContext, useFrontmatterBinding } from '@/components/FrontmatterBindingContext';
 import type { CommitHandler } from '@/components/PropertyWidgets';
 import { isLeftForAnotherWindow } from '@/lib/left-for-another-window';
+import { pasteRaisedFigures } from '@/lib/paste-raised-figures';
 import { mergePropertyText } from './merge-property-text';
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
@@ -135,6 +136,7 @@ export function usePropertyDraft(
           savedText: draft?.savedText,
           isSaveReplaced: draft?.isSaveReplaced,
         }),
+      onPaste: pasteRaisedFigures,
       onBlur: (event: FocusEvent<TextField>) => {
         if (draft === null || isRefused) return;
         if (!isLeftForAnotherWindow(event)) save();

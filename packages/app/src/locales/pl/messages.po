@@ -12435,6 +12435,9 @@ msgstr "Części tego folderu nie można odczytać."
 msgid "Paste"
 msgstr "Wklej"
 
+msgid "Paste again once the page is open."
+msgstr "Wklej ponownie, gdy strona będzie otwarta."
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "Wklej skopiowany tekst bez formatowania. W Safari naciśnij ⌥⇧⌘V."
 

@@ -63,7 +63,7 @@ export function uploadRefusalCopy(refusal: UploadRefusal, destination?: string):
   };
 }
 
-function uploadTitle(
+export function uploadTitle(
   message: MessageDescriptor,
   values: Record<string, string>,
   noticeValues: Record<string, ReactElement>,

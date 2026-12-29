@@ -12435,6 +12435,9 @@ msgstr "এই ফোল্ডারের একটি অংশ পড়া �
 msgid "Paste"
 msgstr "পেস্ট করুন"
 
+msgid "Paste again once the page is open."
+msgstr "পেজটি খোলার পরে আবার পেস্ট করুন।"
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "কপি করা লেখা বিন্যাস ছাড়াই পেস্ট করুন। Safari-তে ⌥⇧⌘V চাপুন।"
 

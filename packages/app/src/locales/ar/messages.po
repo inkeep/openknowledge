@@ -12435,6 +12435,9 @@ msgstr "تتعذّر قراءة جزء من هذا المجلد."
 msgid "Paste"
 msgstr "لصق"
 
+msgid "Paste again once the page is open."
+msgstr "الصق مرة أخرى بعد فتح الصفحة."
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "يلصق النص المنسوخ دون تنسيقه. في Safari، اضغط ⌥⇧⌘V."
 

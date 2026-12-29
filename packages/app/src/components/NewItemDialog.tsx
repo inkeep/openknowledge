@@ -1,7 +1,7 @@
 import { isEditableTextDocFile } from '@inkeep/openknowledge-core/constants/code-languages';
 import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { ReactNode } from 'react';
+import type { ClipboardEvent, ReactNode } from 'react';
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { showFailureToast } from '@/components/failure-toast';
 import { DialogFailureMessage } from '@/components/notice-message';
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/base-dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { installShiftTracker } from '@/editor/clipboard/shift-tracker';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
 import type { NamedDraftStorage, ProviderPool } from '@/editor/provider-pool';
 import {
@@ -46,10 +47,16 @@ import {
   type ShortcutEventLike,
   type ShortcutPlatform,
 } from '@/lib/keyboard-shortcuts';
+import { lazyModule } from '@/lib/lazy-with-preload';
 import { isPagePath } from '@/lib/listed-entry';
 import { normalizePathInput } from '@/lib/path-input';
 import { pathInputError, pathInputHint } from '@/lib/path-input-message';
 import { takeBrainRequestScope } from '@/lib/public-api-client';
+import { toast } from '@/lib/toast';
+
+const markdownPaste = lazyModule(() =>
+  import('@/editor/clipboard/source-clipboard').then((mod) => mod.pasteIntoMarkdownDraft),
+);
 
 interface NewItemDialogProps {
   open: boolean;
@@ -152,6 +159,7 @@ export function NewItemDialog({
       setBusy(false);
       setFolderName('');
       setFileName(kind === 'file' ? (suggestedName ?? 'untitled') : 'index');
+      if (kind === 'file') markdownPaste.load().catch(() => {});
     }
     return () => {
       pending.current?.stop();
@@ -164,6 +172,18 @@ export function NewItemDialog({
       afterComposition.current = null;
     };
   }, [open, kind, suggestedName]);
+
+  function pasteIntoDraft({
+    nativeEvent,
+    currentTarget: field,
+  }: ClipboardEvent<HTMLTextAreaElement>) {
+    const isMarkdown = writing === 'markdown';
+    const paste = isMarkdown ? markdownPaste.loaded() : undefined;
+    if (paste) return paste(nativeEvent, field);
+    if (nativeEvent.clipboardData?.getData('text/plain')) return;
+    nativeEvent.preventDefault();
+    if (isMarkdown) toast.show({ title: t`Couldn't paste the text. Try again.`, tone: 'error' });
+  }
 
   function handleFileNameChange(next: string) {
     setFileName(next);
@@ -479,6 +499,8 @@ export function NewItemDialog({
                 aria-label={t`Draft body`}
                 aria-describedby={draftStatusId}
                 className="max-h-48"
+                onFocus={installShiftTracker}
+                onPaste={pasteIntoDraft}
                 onKeyDown={(event) => {
                   if (event.repeat && event.key === 'Enter' && !event.currentTarget.value)
                     event.preventDefault();

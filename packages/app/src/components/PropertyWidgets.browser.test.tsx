@@ -5,6 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { pasteShopPrice } from '@/lib/paste-raised-figures.test-helper';
 import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
@@ -674,6 +675,67 @@ describe('a property field that you change', () => {
     await leaveField();
     expect(commits).toEqual([32.45]);
   });
+
+  test.each([
+    {
+      copied: 'by itself',
+      html: '29<sup>99 €</sup>',
+      plain: '2999 €\r\n',
+      saves: [29.99, '29⁹⁹ €'],
+    },
+    {
+      copied: 'as a link to the shop',
+      html: '<a href="https://shop.example/tent">$1,299<sup>95</sup></a>',
+      plain: '$1,29995',
+      saves: [1299.95, '$1,299⁹⁵'],
+    },
+    {
+      copied: 'with a currency in letters beyond ASCII',
+      html: '29<sup>99 zł</sup>',
+      plain: '2999 zł',
+      saves: [29.99, '29⁹⁹ zł'],
+    },
+    {
+      copied: 'with a currency in letters',
+      html: '29<sup>99 Rs.</sup>',
+      plain: '2999 Rs.',
+      saves: [29.99, '29⁹⁹ Rs.'],
+    },
+    {
+      copied: 'with its decimal sign',
+      html: '29,<sup>99</sup> kr',
+      plain: '29,99 kr',
+      saves: [29.99, '29,99 kr'],
+    },
+    {
+      copied: 'with the cell in front of it',
+      html: '<table><tr><td>2</td><td>29<sup>99 €</sup></td></tr></table>',
+      plain: '2\t2999 €',
+      saves: ['2\t29⁹⁹ €'],
+    },
+    { copied: 'as a power', html: '10<sup>23</sup>', plain: '1023', saves: ['10²³'] },
+  ])(
+    'a price with small raised cents, $copied, is saved as it was printed',
+    async ({ html, plain, saves }) => {
+      const saved: (number | string)[] = [];
+      const commit = (next: number | string) => void saved.push(next);
+      renderWithI18n(
+        <WithOtherButton>
+          <NumberWidget keyName="rate" value={5} onCommit={commit} />
+          <TextWidget keyName="offer" value="none" onCommit={commit} />
+        </WithOtherButton>,
+      );
+      const rate = page.getByRole('spinbutton', { name: 'rate value' });
+      const offer = page.getByRole('textbox', { name: 'offer value' });
+      for (const field of [rate, offer]) {
+        await userEvent.clear(field);
+        pasteShopPrice(field.element(), html, plain);
+        await leaveField();
+      }
+      expect(saved).toEqual(saves);
+      if (saves.length === 1) expect(rate.element()).toHaveValue(saves[0]);
+    },
+  );
 
   test('an entry that is no number stays for correction and leaves the saved one alone', async () => {
     const commits: number[] = [];

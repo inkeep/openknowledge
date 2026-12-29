@@ -48,6 +48,7 @@ import { dispatchTagClickEvent } from '@/editor/extensions/tag-click-plugin';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { isLeftForAnotherWindow } from '@/lib/left-for-another-window';
+import { CURRENCY_NAMES, pasteRaisedFigures } from '@/lib/paste-raised-figures';
 import { cn } from '@/lib/utils';
 import { useEditStart } from './FrontmatterBindingContext';
 import { PropertyInlineLinks } from './PropertyInlineLinks';
@@ -210,6 +211,12 @@ const DIRECTION_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 const RAISED_DIGITS = '\u2070\u00b9\u00b2\u00b3\u2074-\u2079';
 const RAISED_IN_UNIT = new RegExp(`(?<=\\p{L})[${RAISED_DIGITS}]`, 'gu');
 const RAISED = new RegExp(`[${RAISED_DIGITS}]`, 'g');
+const RAISED_CENTS = new RegExp(
+  String.raw`(?<![\d.,]|\d )(\d[\d.,]*)([${RAISED_DIGITS}]{2})(?![${RAISED_DIGITS}])`,
+);
+const RAISED_BEHIND_A_SIGN = new RegExp(
+  `(?<=\\d[.,])[${RAISED_DIGITS}]{1,2}(?![${RAISED_DIGITS}])`,
+);
 const BESIDE_THE_NUMBER = String.raw`(?:[^\d.,^(-]|(?<=\p{L})[.,])*`;
 const ONE_NUMBER = new RegExp(
   String.raw`^${BESIDE_THE_NUMBER}(?:(?<!\p{L})(-)${BESIDE_THE_NUMBER})?([.,]?\d(?:.*?\d)??)(e[+-]?\d+)?(?!e(?!\p{L}))([^\d+-]*)$`,
@@ -247,7 +254,7 @@ const ATTACHED_CURRENCY = new RegExp(
   'u',
 );
 const MONEY = new RegExp(
-  String.raw`\p{Sc}|(?<!\p{Script=Latin})(?:${CURRENCY_CODES}|RMB|usd|eur|gbp|Rs|[Dd]ollars?|[Ee]uros?)(?!\p{Script=Latin})`,
+  String.raw`\p{Sc}|(?<!\p{Script=Latin})(?:${CURRENCY_CODES}|RMB|${CURRENCY_NAMES})(?!\p{Script=Latin})`,
   'u',
 );
 const SCALES_ONLY_OF_MONEY = new Set(['m', 'mm', 'cr', 'l']);
@@ -274,11 +281,22 @@ function decimalSignIn(text: string, isDecimalComma: boolean): string | undefine
   return signs.every((sign) => sign === last) ? undefined : last;
 }
 
+function withCentsOnTheLine(input: string): string {
+  const onTheLine = (figures: string) => figures.normalize('NFKC');
+  const text = input.replace(RAISED_BEHIND_A_SIGN, onTheLine);
+  if (!MONEY.test(text)) return text;
+  return text.replace(
+    RAISED_CENTS,
+    (_, whole: string, cents: string) =>
+      `${whole}${whole.includes('.') ? ',' : '.'}${onTheLine(cents)}`,
+  );
+}
+
 export function parseNumberInput(
   input: string,
   isDecimalComma = (1.5).toLocaleString().includes(','),
 ): number | null | undefined {
-  const text = input
+  const text = withCentsOnTheLine(input)
     .replace(RAISED_IN_UNIT, '')
     .replace(RAISED, '^$&')
     .normalize('NFKC')
@@ -419,8 +437,10 @@ export function NumberWidget({
           field.onChange(e);
         }}
         onPaste={(e) => {
+          if (readOnly) return;
+          pasteRaisedFigures(e);
           const pasted = e.clipboardData.getData('text/plain');
-          if (readOnly || !/[\r\n]/.test(pasted)) return;
+          if (e.defaultPrevented || !/[\r\n]/.test(pasted)) return;
           e.preventDefault();
           const input = e.currentTarget;
           const { selectionStart, selectionEnd } = input;

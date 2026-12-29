@@ -12435,6 +12435,9 @@ msgstr "이 폴더의 일부를 읽을 수 없습니다."
 msgid "Paste"
 msgstr "붙여넣기"
 
+msgid "Paste again once the page is open."
+msgstr "페이지가 열리면 다시 붙여넣으세요."
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "복사한 텍스트를 서식 없이 붙여넣습니다. Safari에서는 ⌥⇧⌘V를 누르세요."
 

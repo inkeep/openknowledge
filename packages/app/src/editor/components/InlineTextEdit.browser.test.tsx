@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { pasteShopPrice } from '@/lib/paste-raised-figures.test-helper';
 import { toast } from '@/lib/toast';
 import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
 import { openMarkdownPage } from '../open-markdown-page.test-helper';
@@ -78,6 +79,24 @@ test('a title typed in its header is saved in that title and nowhere else, and a
   await expect.element(titleField).toHaveLength(0);
   for (const title of ['New title', 'New tip', 'new.ts', 'Fresh title'])
     await expect.element(page.getByText(title, { exact: true })).toBeVisible();
+});
+
+test('a shop price pasted into a title keeps its small raised cents and the spaces around it, and one Undo takes it out', async () => {
+  const markdown = '> [!NOTE] Setuptoday\n> Fee\n\nAfter.\n';
+  const { saved } = openMarkdownPage(markdown);
+  await titleField.click();
+  await userEvent.keyboard('{Home}{ArrowRight>5/}');
+  const paste = () =>
+    pasteShopPrice(titleField.element(), '<b>&nbsp;29<sup>99 €</sup>&nbsp;</b>', ' 2999 € ');
+  paste();
+  await expect.element(titleField).toHaveTextContent('Setup 29⁹⁹ € today');
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(titleField.element().textContent).toBe('Setuptoday');
+
+  paste();
+  await userEvent.keyboard('{Enter}');
+  expect(saved()).toBe('> [!NOTE] Setup 29⁹⁹ € today\n> Fee\n\nAfter.\n');
 });
 
 test('Escape puts a title back, and an emptied one is removed or, where a title is required, put back', async () => {

@@ -12435,6 +12435,9 @@ msgstr "這個資料夾的部分內容無法讀取。"
 msgid "Paste"
 msgstr "貼上"
 
+msgid "Paste again once the page is open."
+msgstr "請在頁面開啟後再貼上一次。"
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "貼上複製的文字，不含格式。在 Safari 中，請按 ⌥⇧⌘V。"
 

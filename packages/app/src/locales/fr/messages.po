@@ -12435,6 +12435,9 @@ msgstr "Une partie de ce dossier ne peut pas être lue."
 msgid "Paste"
 msgstr "Coller"
 
+msgid "Paste again once the page is open."
+msgstr "Collez de nouveau une fois la page ouverte."
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "Colle le texte copié sans sa mise en forme. Dans Safari, appuyez sur ⌥⇧⌘V."
 

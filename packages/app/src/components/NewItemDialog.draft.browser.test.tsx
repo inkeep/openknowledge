@@ -4,6 +4,8 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { OK_INTERNAL_CLIPBOARD_MIME } from '@/editor/clipboard/comment-scrub';
 import { recordKeyRepeats } from '@/editor/gesture-recorder.test-helper';
 import { ProviderPool } from '@/editor/provider-pool.test-helper';
 import {
@@ -37,6 +39,7 @@ vi.mock('@/editor/DocumentContext', async (load) => ({
   useOptionalDocumentContext: () => ({ providerPool: pool }),
 }));
 const { NewItemDialog } = await import('./NewItemDialog');
+await import('@/editor/clipboard/source-clipboard');
 const address = location.href;
 const text = 'Moon 🌓\n\nA **second** paragraph.';
 const original = 'notes/plan.md';
@@ -109,6 +112,121 @@ async function begin() {
   expect(await requests[0]?.json()).toMatchObject({ path: original, content: '' });
   return { reply, requests, mounted };
 }
+
+test('Undo removes just the last paste and the recovery copy keeps the raised digits', async () => {
+  const { reply } = await begin();
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', '1675 €');
+  clipboardData.setData('text/html', '16<sup>75 €</sup>');
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  const paste = () =>
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+  fireEvent(body(), paste());
+  fireEvent(body(), paste());
+  expect(body()).toHaveValue('16⁷⁵ €16⁷⁵ €');
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  reply.resolve(collision());
+  await screen.findByRole('alert');
+  await editsBeingKeptSettled();
+  expect(await recovered()).toMatchObject([{ markdown: '16⁷⁵ €' }]);
+});
+
+test('a sheet that brings a picture of its cells is pasted as a table, without a warning', async () => {
+  renderWithI18n(<BaseToaster />);
+  const { reply } = await begin();
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', 'Size\tCount\nSmall\t8');
+  clipboardData.setData(
+    'text/html',
+    '<table><tr><th>Size</th><th>Count</th></tr><tr><td>Small</td><td>8</td></tr></table>',
+  );
+  clipboardData.items.add(new File(['PNG'], 'image.png', { type: 'image/png' }));
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  fireEvent(
+    body(),
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+  );
+  await userEvent.keyboard('Check stock');
+  expect(body()).toHaveValue(
+    '| Size  | Count |\n| ----- | ----- |\n| Small | 8     |\n\nCheck stock',
+  );
+  reply.resolve(collision());
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/^Couldn't upload/)).toBeNull();
+});
+
+test('a line copied from another page keeps its end, so that the next words start a new one', async () => {
+  const { reply } = await begin();
+  const clipboardData = new DataTransfer();
+  clipboardData.setData(OK_INTERNAL_CLIPBOARD_MIME, 'A **bold** plan\n');
+  clipboardData.setData('text/plain', 'A **bold** plan\n');
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  fireEvent(
+    body(),
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+  );
+  await userEvent.keyboard('Next step.');
+  expect(body()).toHaveValue('A **bold** plan\nNext step.');
+  reply.resolve(collision());
+  await screen.findByRole('alert');
+});
+
+test.each(['bird.png', 'list.txt'])(
+  'a pasted %s is refused before the new page opens, and the selected words stay',
+  async (fileName) => {
+    renderWithI18n(<BaseToaster />);
+    const { reply } = await begin();
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['file'], fileName));
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+    const isLeftToBrowser = fireEvent(
+      body(),
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+    expect(isLeftToBrowser).toBe(false);
+    expect(
+      await screen.findByText(
+        (_, notice) => notice?.textContent === `Couldn't upload ${fileName}.`,
+      ),
+    ).toBeVisible();
+    expect(screen.getByText(fileName).localName).toBe('bdi');
+    expect(screen.getByText('Paste again once the page is open.')).toBeVisible();
+    expect(body()).toHaveValue(text);
+    reply.resolve(collision());
+    await screen.findByRole('alert');
+  },
+);
+
+test.each([
+  {
+    brings: 'a web address alone',
+    fill: (data: DataTransfer) => data.setData('text/uri-list', 'https://example.com/list'),
+    written: 'https://example.com/list',
+  },
+  {
+    brings: 'a picture from the web with its address',
+    fill: (data: DataTransfer) => {
+      data.setData('text/uri-list', 'https://example.com/bird.png');
+      data.setData('text/html', '<img src="https://example.com/bird.png" alt="Bird">');
+      data.items.add(new File(['PNG'], 'bird.png', { type: 'image/png' }));
+    },
+    written: '![Bird](https://example.com/bird.png)',
+  },
+])('$brings goes into the draft, and no file is refused', async ({ fill, written }) => {
+  renderWithI18n(<BaseToaster />);
+  const { reply } = await begin();
+  const clipboardData = new DataTransfer();
+  fill(clipboardData);
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  fireEvent(
+    body(),
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+  );
+  expect(body()).toHaveValue(written);
+  reply.resolve(collision());
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/^Couldn't upload/)).toBeNull();
+});
 
 test.each([
   { reason: 'collision', refuse: collision },
@@ -204,6 +322,29 @@ test('typing goes on in a recoverable text draft while its name is refused', asy
   expect(await recovered()).toMatchObject([
     { documentPath: 'notes/log.txt', editorKind: 'text', markdown: 'first\nsecond' },
   ]);
+});
+
+test('a sheet pasted into a new text file is left to the browser, and a picture takes no words away', async () => {
+  vi.stubGlobal('fetch', async () => collision());
+  renderWithI18n(<Dialog />);
+  await userEvent.fill(name(), 'prices.csv');
+  await userEvent.click(create());
+  await screen.findByRole('alert');
+  await userEvent.fill(body(), 'city,rank');
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  const isLeftToBrowser = (clipboardData: DataTransfer) =>
+    fireEvent(
+      body(),
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+  const sheet = new DataTransfer();
+  sheet.setData('text/plain', 'Size\tCount');
+  sheet.setData('text/html', '<table><tr><td>Size</td><td>Count</td></tr></table>');
+  expect(isLeftToBrowser(sheet)).toBe(true);
+  const picture = new DataTransfer();
+  picture.items.add(new File(['PNG'], 'bird.png', { type: 'image/png' }));
+  expect(isLeftToBrowser(picture)).toBe(false);
+  expect(body()).toHaveValue('city,rank');
 });
 
 test('a text draft can still become a text file after a page name was refused', async () => {

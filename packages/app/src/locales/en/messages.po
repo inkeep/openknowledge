@@ -12435,6 +12435,9 @@ msgstr "Part of this folder can't be read."
 msgid "Paste"
 msgstr "Paste"
 
+msgid "Paste again once the page is open."
+msgstr "Paste again once the page is open."
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 

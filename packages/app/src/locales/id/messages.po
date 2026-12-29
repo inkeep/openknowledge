@@ -12435,6 +12435,9 @@ msgstr "Sebagian folder ini tidak dapat dibaca."
 msgid "Paste"
 msgstr "Tempel"
 
+msgid "Paste again once the page is open."
+msgstr "Tempel lagi setelah halaman terbuka."
+
 msgid "Paste copied text without its formatting. In Safari, press ⌥⇧⌘V."
 msgstr "Menempelkan teks yang disalin tanpa formatnya. Di Safari, tekan ⌥⇧⌘V."
 

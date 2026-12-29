@@ -2,6 +2,7 @@ import type { Editor } from '@tiptap/core';
 import { useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { isImeCompositionKey } from '@/lib/ime-composition';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
+import { pasteRaisedFigures } from '@/lib/paste-raised-figures';
 import { OPT_OUT_ATTR } from '../clipboard/clipboard-sanitize.ts';
 import { caretAfterBlock, isInHiddenPart } from '../selection/place-caret.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
@@ -151,6 +152,7 @@ export function InlineTextEdit({
         showValue();
         onDone?.();
       }}
+      onPaste={pasteRaisedFigures}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (isImeCompositionKey(e)) return;
