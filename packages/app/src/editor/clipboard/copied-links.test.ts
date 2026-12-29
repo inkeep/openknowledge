@@ -1,5 +1,6 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { attributeOnTag } from '@inkeep/openknowledge-core/registry';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { getSchema } from '@tiptap/core';
 import { Fragment, type Node } from '@tiptap/pm/model';
@@ -221,6 +222,26 @@ test('an inline picture uses its written src even beside a sourceUrl', () => {
     src: '../Field/cover.png',
     sourceUrl: 'big.png',
   });
+});
+
+test('a picture whose address was edited to hold quotes is pasted with its new address', () => {
+  const src = 'cover.png?crop="wide"';
+  const picture = schema.nodeFromJSON(md.parse('<img src="big.png" />')).child(0);
+  const edited = picture.type.create({
+    ...picture.attrs,
+    props: { ...picture.attrs.props, src },
+    attributes: [attributeOnTag('img', 'src', src)],
+    sourceDirty: true,
+  });
+  const page = schema.topNodeType.create(null, edited);
+  expect(saved(page)).toBe(`<img src='${src}' />`);
+
+  const rebase = linksForPaste(
+    { ...from, headings: headingNamesKept(page.content, page) },
+    { path: 'Review/New.md', page: schema.nodeFromJSON(md.parse('')) },
+    listing,
+  );
+  expect(rebase && saved(page.copy(rebase(page.content)))).toBe(`<img src='../Field/${src}' />`);
 });
 
 test('a heading link still opens the source page from a page beside it', () => {

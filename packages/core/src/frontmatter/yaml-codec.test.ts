@@ -395,6 +395,57 @@ describe('applyPatchToDocument', () => {
     expect(patched(['axle'])).toBe('parts:\n  # ordered\n  - axle\n');
   });
 
+  test.each([
+    ['a country code', 'country: DE # ship\n', { country: 'NO' }, 'country: "NO" # ship\n'],
+    ['one in a new property', 'title: a\n', { country: 'NO' }, 'title: a\ncountry: "NO"\n'],
+    ['a word in a list', 'tags: [a]\n', { tags: ['a', 'on'] }, 'tags: [a, "on"]\n'],
+    ['a time', 'starts: noon\n', { starts: '12:30' }, 'starts: "12:30"\n'],
+    [
+      'a value inside another, and no name',
+      'ship: {}\n',
+      { ship: { no: 'NO', days: ['on'] } },
+      'ship: {no: "NO", days: ["on"]}\n',
+    ],
+    [
+      'nothing in another property',
+      'country: NO\nname: a\n',
+      { name: 'b' },
+      'country: NO\nname: b\n',
+    ],
+  ])('quotes what older YAML readers take for no text: %s', (_what, yaml, patch, written) => {
+    expect(applyPatchToDocument(parseFrontmatterYaml(yaml).doc, patch)).toBe(written);
+  });
+
+  test('keeps the note beside a value that becomes a list, and back', () => {
+    const list = applyPatchToDocument(
+      parseFrontmatterYaml('reviewer: Rita # call on Tuesday\n').doc,
+      {
+        reviewer: ['Rita'],
+      },
+    );
+    expect(list).toBe('reviewer:\n  - Rita # call on Tuesday\n');
+    const text = applyPatchToDocument(parseFrontmatterYaml(list).doc, { reviewer: 'Rita' });
+    expect(text).toBe('reviewer: Rita # call on Tuesday\n');
+  });
+
+  test.each([
+    ['a list on one line', 'tags: [plan] # weekly\n', 'plan', 'tags: plan # weekly\n'],
+    [
+      'the first of several items',
+      'tags:\n  - plan # weekly\n  - team\n',
+      'plan, team',
+      'tags: plan, team # weekly\n',
+    ],
+    [
+      'several items',
+      'tags:\n  - plan # weekly\n  - team # all\n',
+      'plan, team',
+      'tags: plan, team # weekly, all\n',
+    ],
+  ])('keeps the notes when a list becomes text: beside %s', (_where, yaml, tags, written) => {
+    expect(applyPatchToDocument(parseFrontmatterYaml(yaml).doc, { tags })).toBe(written);
+  });
+
   test('null deletes the key', () => {
     const { doc } = parseFrontmatterYaml('title: Foo\ndraft: true\n');
     const out = applyPatchToDocument(doc, { draft: null });

@@ -29,6 +29,7 @@ import {
 import { type PropertyReading, parseYaml } from '../frontmatter/unique-keys.ts';
 import {
   buildValueNode,
+  createValueNode,
   stringifyFrontmatterDocument,
   withFences,
 } from '../frontmatter/yaml-codec.ts';
@@ -319,7 +320,7 @@ function changeTextList(
   const held = new Set(texts);
   const added = add.filter((value) => !held.has(value));
   if (kept.length === node.items.length && added.length === 0) return 'unchanged';
-  node.items = [...kept, ...added.map((value) => doc.createNode(value))];
+  node.items = [...kept, ...added.map((value) => createValueNode(doc, value))];
   return 'changed';
 }
 

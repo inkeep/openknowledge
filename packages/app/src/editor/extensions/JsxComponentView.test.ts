@@ -421,6 +421,17 @@ describe('what a page saves after one component on it was edited', () => {
     },
   );
 
+  test("quotes in a picture's description are saved as HTML reads them", () => {
+    const editor = openPage('<img src="shot.png" alt="Shot" width="200" />\n\nAfter.\n');
+
+    editProp(editor, 'alt', 'Status: "Ready"');
+    const written = `<img src="shot.png" alt='Status: "Ready"' width="200" />\n\nAfter.\n`;
+    expect(saved(editor)).toBe(written);
+
+    editProp(editor, 'width', 180);
+    expect(saved(editor)).toBe(written.replace('200', '180'));
+  });
+
   test('a property edit keeps text typed into the body before it', () => {
     const editor = openPage('<Callout type="note">\nFirst line.\n</Callout>\n\nAfter.\n');
     const { pos } = firstComponent(editor);

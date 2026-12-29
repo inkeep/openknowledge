@@ -64,9 +64,9 @@ function reconstructAttrs(
       continue;
     }
 
-    if (unchanged) continue;
+    if (unchanged && typeof existing.value !== 'string') continue;
 
-    const newAttr = attributeOnTag(componentName, key, value);
+    const newAttr = attributeOnTag(componentName, key, unchanged ? existing.value : value);
     if (existingIdx >= 0) {
       preserved[existingIdx] = newAttr;
     } else {
@@ -98,8 +98,10 @@ export function attributeOnTag(
   name: string,
   value: unknown,
 ): MdxJsxAttribute {
-  const isHtmlNumber = typeof value === 'number' && HTML_TAG.test(componentName);
-  return propToMdxJsxAttribute(name, isHtmlNumber ? String(value) : value);
+  if (!HTML_TAG.test(componentName)) return propToMdxJsxAttribute(name, value);
+  const attribute = propToMdxJsxAttribute(name, typeof value === 'number' ? String(value) : value);
+  if (typeof value !== 'string' || !value.includes('"') || /['<]/.test(value)) return attribute;
+  return { ...attribute, data: { sourceRaw: `${name}='${value}'` } };
 }
 
 export function propToMdxJsxAttribute(name: string, value: unknown): MdxJsxAttribute {

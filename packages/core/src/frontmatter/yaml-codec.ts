@@ -1,9 +1,11 @@
 import {
   Document,
+  isCollection,
   isMap,
   isNode,
   isScalar,
   isSeq,
+  type Node,
   type Pair,
   parseDocument,
   Scalar,
@@ -153,17 +155,44 @@ function readsBackUnderTag(existing: Scalar, data: unknown): boolean {
   return read.errors.length === 0 && read.toJS() === data;
 }
 
+const NO_TEXT_IN_YAML_1_1 = /^(?:y|yes|n|no|on|off|[-+]?\d[\d_]*(?::[0-5]?\d)+)$/i;
+
+function quoteForOlderReaders(written: Node): void {
+  visit(written, {
+    Scalar(key, node) {
+      if (key === 'key' || typeof node.value !== 'string') return;
+      const isPlain = node.type === undefined || node.type === Scalar.PLAIN;
+      if (isPlain && NO_TEXT_IN_YAML_1_1.test(node.value)) node.type = Scalar.QUOTE_DOUBLE;
+    },
+  });
+}
+
+export function createValueNode(doc: Document, data: unknown): Node {
+  const node = doc.createNode(data);
+  quoteForOlderReaders(node);
+  return node;
+}
+
+function notesBeside(existing: unknown): string | undefined {
+  const noted = isSeq(existing) ? [...existing.items, existing] : [existing];
+  const notes = noted.flatMap((node) => {
+    const isBeside = isScalar(node) || (isCollection(node) && node.flow === true);
+    return isBeside && node.comment ? [node.comment] : [];
+  });
+  return notes.length > 0 ? notes.join(',') : undefined;
+}
+
 export function buildValueNode(doc: Document, existing: unknown, data: unknown): unknown {
   if (Array.isArray(data)) {
-    const node = doc.createNode(data) as YAMLSeq;
+    const node = createValueNode(doc, data) as YAMLSeq;
     if (isSeq(existing)) {
       keepStyle(node, existing);
       keepUnchangedItems(doc, node, existing);
-    }
+    } else if (isScalar(node.items[0])) node.items[0].comment = notesBeside(existing);
     return node;
   }
   if (isPlainObject(data)) {
-    const node = doc.createNode(data) as YAMLMap;
+    const node = createValueNode(doc, data) as YAMLMap;
     if (isMap(existing)) keepStyle(node, existing);
     return node;
   }
@@ -175,7 +204,12 @@ export function buildValueNode(doc: Document, existing: unknown, data: unknown):
     // UPSTREAM(yaml@2.9.1): a plain text is written without quotes although one of its lines ends in a colon
     if (existing.type === Scalar.PLAIN) existing.type = Scalar.QUOTE_DOUBLE;
   }
-  return data;
+  if (isScalar(existing) && existing.value === data) return data;
+  const written = isScalar(existing) ? (existing.clone() as Scalar) : new Scalar(data);
+  written.value = data;
+  written.comment = notesBeside(existing);
+  quoteForOlderReaders(written);
+  return written;
 }
 
 export function withFences(yamlBody: string): string {
