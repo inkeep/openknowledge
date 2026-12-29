@@ -2,7 +2,6 @@ import { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { setImmediate } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { gracefulTerminate } from './graceful-terminate.ts';
 import { adaptSlidevChild, signalSlidevChild } from './slidev-server.ts';
 
 const sends = vi.hoisted(() => ({
@@ -113,27 +112,17 @@ describe('Slidev child lifetime', () => {
     },
   );
 
-  it('leaves the child untouched when it exits during the final grace wait', async () => {
+  it('signals through the adapter while the child lives and sends nothing once it has exited', async () => {
     const owned = await ownedSlidevChild();
-    let clock = 0;
-    let waited = false;
-    await gracefulTerminate({
-      sendSignal: (signal) => owned.adapted.signal(signal),
-      isAlive: () => owned.adapted.isAlive(),
-      now: () => clock,
-      sleep: async (ms) => {
-        expect(sends.records).not.toEqual([]);
-        expect(owned.adapted.isAlive()).toBe(true);
-        expect(await owned.release()).toEqual({ code: 0, signal: null });
-        expect(owned.adapted.isAlive()).toBe(false);
-        sends.records.length = 0;
-        clock += ms;
-        waited = true;
-      },
-      graceMs: 1,
-      pollMs: 1,
-    });
-    expect(waited).toBe(true);
+    await owned.adapted.signal('SIGKILL');
+    expect(sends.records).toEqual([
+      process.platform === 'win32'
+        ? expect.objectContaining({ route: 'spawn', command: 'taskkill' })
+        : { route: 'process', target: -Number(owned.child.pid), signal: 'SIGKILL' },
+    ]);
+    sends.records.length = 0;
+    expect(await owned.release()).toEqual({ code: 0, signal: null });
+    await owned.adapted.signal('SIGKILL');
     expect(sends.records).toEqual([]);
   });
 });

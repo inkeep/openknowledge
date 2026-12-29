@@ -34,8 +34,6 @@ export interface CloudAgentSessionDestination {
 
 export type CloudWindowDestination = CloudThreadDestination | CloudAgentSessionDestination;
 
-export type CloudBrainDestination = CloudDocumentDestination | CloudWindowDestination;
-
 export function isValidCloudDocumentPath(path: DocumentPath): boolean {
   return isValidDocRouteName(path) && !isReservedCatalogPath(path);
 }

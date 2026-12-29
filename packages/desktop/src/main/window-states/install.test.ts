@@ -195,15 +195,15 @@ describe("the background process's report of open brains", () => {
     registry.open(2);
     const brainId = deviceBrainId();
     const cloud = cloudBrain();
+    const localEntry = { kind: 'local', path: '/Users/someone/Notes' };
+    const cloudEntry = { kind: 'cloud', origin: cloudServer, brainId: cloud.brainId };
     ipc.invoke(
       'ok:shell-window:dispatch',
       registry.eventFrom(1),
       report({ host: 'device', brainId }),
     );
     ipc.invoke('ok:shell-window:dispatch', registry.eventFrom(2), report(cloud));
-    expect(host.reports.at(-1)).toEqual([
-      { kind: 'cloud', origin: 'https://cloud.example.test', brainId: cloud.brainId },
-    ]);
+    expect(host.reports).toEqual([[cloudEntry]]);
     const opened = ipc.invoke('ok:local-brains:dispatch', registry.eventFrom(1), {
       kind: 'open',
       waiterId: 'w1',
@@ -211,11 +211,9 @@ describe("the background process's report of open brains", () => {
     });
     (await starts.nextStart()).answer(readyReply('/Users/someone/Notes'));
     await opened;
+    expect(host.reports.at(-1)).toEqual([localEntry, cloudEntry]);
     registry.focus(2);
-    expect(host.reports.at(-1)).toEqual([
-      { kind: 'cloud', origin: 'https://cloud.example.test', brainId: cloud.brainId },
-      { kind: 'local', path: '/Users/someone/Notes' },
-    ]);
+    expect(host.reports.at(-1)).toEqual([cloudEntry, localEntry]);
     const sent = host.reports.length;
     ipc.invoke(
       'ok:shell-window:dispatch',
@@ -224,7 +222,38 @@ describe("the background process's report of open brains", () => {
     );
     expect(host.reports).toHaveLength(sent);
     registry.close(2);
-    expect(host.reports.at(-1)).toEqual([{ kind: 'local', path: '/Users/someone/Notes' }]);
+    expect(host.reports.at(-1)).toEqual([localEntry]);
+    registry.close(1);
+    expect(host.reports.at(-1)).toEqual([]);
+  });
+
+  test('a window focused before its first report leads the unfocused brains until it returns Home', () => {
+    const { registry, ipc, host } = installWithStandIns();
+    const first = cloudBrain();
+    const second = cloudBrain();
+    const focused = cloudBrain();
+    for (const id of [1, 2, 3]) registry.open(id);
+    ipc.invoke('ok:shell-window:dispatch', registry.eventFrom(1), report(first));
+    ipc.invoke('ok:shell-window:dispatch', registry.eventFrom(2), report(second));
+    registry.focus(3);
+    ipc.invoke('ok:shell-window:dispatch', registry.eventFrom(3), report(focused));
+    const unfocused = [
+      { kind: 'cloud', origin: cloudServer, brainId: first.brainId },
+      { kind: 'cloud', origin: cloudServer, brainId: second.brainId },
+    ];
+    expect(host.reports.at(-1)).toEqual([
+      { kind: 'cloud', origin: cloudServer, brainId: focused.brainId },
+      ...unfocused,
+    ]);
+    ipc.invoke('ok:shell-window:dispatch', registry.eventFrom(3), {
+      kind: 'report',
+      view: { kind: 'home', place: { host: 'device' } },
+      toasts: null,
+    });
+    expect(host.reports.at(-1)).toEqual(unfocused);
+    const sent = host.reports.length;
+    registry.focus(1);
+    expect(host.reports).toHaveLength(sent);
   });
 });
 

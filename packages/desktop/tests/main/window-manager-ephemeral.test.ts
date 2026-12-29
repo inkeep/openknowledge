@@ -32,7 +32,6 @@ import {
   type BrowserWindowLike,
   type EphemeralOpenIdentity,
   heldChildServer,
-  RESTART_SIGTERM_GRACE_MS,
   type ServerLockMetadataLike,
   SPAWN_WAIT_HEARTBEAT_MS,
   type SpawnedServer,
@@ -500,7 +499,7 @@ describe('createEphemeralWindow', () => {
 
       let elapsed = 0;
       const began = Date.now();
-      const cooperativeExitAt = (RESTART_SIGTERM_GRACE_MS + DEFAULT_SIGTERM_GRACE_MS) / 2;
+      const cooperativeExitAt = 9_500;
       const originalTimer = env.deps.setTimeout;
       const now = vi.spyOn(Date, 'now').mockImplementation(() => began + elapsed);
       env.deps.setTimeout = (cb, ms) => {
@@ -590,8 +589,11 @@ describe('createEphemeralWindow', () => {
       env.removedDirs.push(dir);
       await rm(dir, { recursive: true, force: true });
     };
+    let elapsed = 0;
+    let killElapsed: number | undefined;
     env.deps.killProbe = (pid, signal) => {
       env.killCalls.push({ pid, signal });
+      if (signal === 'SIGKILL') killElapsed = elapsed;
     };
     const stopRequests: number[] = [];
     const spawn = env.deps.spawnSingleFileServer;
@@ -613,7 +615,6 @@ describe('createEphemeralWindow', () => {
       documentPath: 'todo.md',
     });
     expect(await recordSingleFileSessionSettled(sessionDir, { warn: () => {} })).toBe(true);
-    let elapsed = 0;
     const began = Date.now();
     const now = vi.spyOn(Date, 'now').mockImplementation(() => began + elapsed);
     onTestFinished(() => now.mockRestore());
@@ -629,6 +630,8 @@ describe('createEphemeralWindow', () => {
     expect(existsSync(sessionDir)).toBe(true);
     expect(readFileSync(pending)).toEqual(bytes);
     expect(opened.ephemeral?.server.readExit()).toBeNull();
+    expect(killElapsed).toBeGreaterThanOrEqual(9_800);
+    expect(elapsed).toBeGreaterThanOrEqual(10_000);
     expect(elapsed).toBe(DEFAULT_SIGTERM_GRACE_MS);
     expect(stopRequests).toEqual([42001]);
     expect(env.killCalls).toEqual([{ pid: 42001, signal: 'SIGKILL' }]);

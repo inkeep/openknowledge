@@ -316,7 +316,6 @@ export {
   buildOpenInDesktopLink,
   type CloudAgentSessionDestination,
   type CloudBrainAddress,
-  type CloudBrainDestination,
   type CloudDocumentDestination,
   type CloudPageLink,
   type CloudThreadDestination,
