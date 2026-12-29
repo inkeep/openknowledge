@@ -40,6 +40,21 @@ const desktopReleaseRef = '${{ github.event.client_payload.release_tag || inputs
 const publishRef =
   '${{ github.event.client_payload.ref || needs.cut-commit.outputs.ref || github.sha }}';
 
+const stepAfter = (source, name, next) => {
+  const start = source.indexOf(`- name: ${name}`);
+  if (start === -1) throw new Error(`no step named ${name}`);
+  const end = next === undefined ? source.length : source.indexOf(`- name: ${next}`, start + 1);
+  if (end === -1) throw new Error(`no step named ${next} after ${name}`);
+  return source.slice(start, end);
+};
+
+test('a workflow span requires both named steps in order', () => {
+  const source = '- name: A\n- name: B';
+  expect(stepAfter(source, 'A', 'B')).toBe('- name: A\n');
+  expect(() => stepAfter(source, 'missing')).toThrow('no step named missing');
+  expect(() => stepAfter(source, 'B', 'A')).toThrow('no step named A after B');
+});
+
 const workflowStep = (source, workflowName, name) => {
   const start = source.indexOf(`- name: ${name}`);
   if (start === -1) throw new Error(`${workflowName} has no step named ${name}`);
@@ -184,13 +199,15 @@ describe('the stable gate is upstream of everything that ships', () => {
     expect(smoke).toBeLessThan(indexOfStep(names, 'Announce stable release to Discord'));
   });
 
-  test('a contained artifact upload after the smoke gate ships nothing, and an uncontained one is a shipping step', () => {
-    const gate = desktopRelease.indexOf('- name: Smoke the packaged DMG');
-    expect(gate, 'the packaged DMG smoke step').toBeGreaterThan(-1);
-    const afterGate = desktopRelease.slice(gate);
+  const afterSmoke = () => {
+    const afterGate = stepAfter(desktopRelease, 'Smoke the packaged DMG');
     const consumers = afterGate.indexOf('  release-consumers:');
-    expect(consumers, 'the release-consumers job after the smoke gate').toBeGreaterThan(-1);
-    const span = afterGate.slice(0, consumers);
+    if (consumers === -1) throw new Error('no release-consumers job after the smoke gate');
+    return afterGate.slice(0, consumers);
+  };
+
+  test('a contained artifact upload after the smoke gate ships nothing, and an uncontained one is a shipping step', () => {
+    const span = afterSmoke();
     const contained = span.split(STEP_OR_JOB).filter(isContainedUpload);
     expect(contained.length).toBeGreaterThan(0);
     const [first] = contained;
@@ -204,12 +221,7 @@ describe('the stable gate is upstream of everything that ships', () => {
   });
 
   test('a step after the smoke gate that keeps continue-on-error but downloads an artifact is a shipping step', () => {
-    const gate = desktopRelease.indexOf('- name: Smoke the packaged DMG');
-    expect(gate, 'the packaged DMG smoke step').toBeGreaterThan(-1);
-    const afterGate = desktopRelease.slice(gate);
-    const consumers = afterGate.indexOf('  release-consumers:');
-    expect(consumers, 'the release-consumers job after the smoke gate').toBeGreaterThan(-1);
-    const span = afterGate.slice(0, consumers);
+    const span = afterSmoke();
     const [first] = span.split(STEP_OR_JOB).filter(isContainedUpload);
     expect(first, 'a contained artifact upload after the smoke gate').toBeDefined();
     const condition = stepLevelIfConditions(first)[0];
@@ -226,10 +238,7 @@ describe('the stable gate is upstream of everything that ships', () => {
   });
 
   test('no shipping STEP opts out of the implicit success() guard', () => {
-    const afterGate = desktopRelease.slice(
-      desktopRelease.indexOf('- name: Smoke the packaged DMG'),
-    );
-    const shipping = shippingSteps(afterGate.slice(0, afterGate.indexOf('  release-consumers:')));
+    const shipping = shippingSteps(afterSmoke());
     const stepIfs = stepLevelIfConditions(shipping);
     expect(stepIfs.length).toBeGreaterThan(0);
     for (const condition of stepIfs) {
@@ -243,10 +252,7 @@ describe('the stable gate is upstream of everything that ships', () => {
   });
 
   test('every shipping step with an explicit if: spells success() itself', () => {
-    const afterGate = desktopRelease.slice(
-      desktopRelease.indexOf('- name: Smoke the packaged DMG'),
-    );
-    const shipping = shippingSteps(afterGate.slice(0, afterGate.indexOf('  release-consumers:')));
+    const shipping = shippingSteps(afterSmoke());
     const conditions = stepLevelIfConditions(shipping);
     const shippingConditions = conditions.filter(
       (c) => c !== "steps.channel.outputs.channel == 'latest'",
@@ -716,9 +722,7 @@ describe('the moved dispatch keeps the contract release.yml consumes', () => {
   });
 
   test('the payload carries the same three field names release.yml reads', () => {
-    const dispatch = desktopRelease.slice(
-      desktopRelease.indexOf('- name: Trigger release.yml to publish stable to npm'),
-    );
+    const dispatch = stepAfter(desktopRelease, 'Trigger release.yml to publish stable to npm');
     const payload = dispatch.slice(dispatch.indexOf('jq -nc'), dispatch.indexOf('gh api -X POST'));
     for (const field of ['ref: $ref', 'version: $version', 'dispatched_by: $by']) {
       expect(payload).toContain(field);
@@ -818,10 +822,7 @@ describe('a forced smoke failure pages Slack, not just an annotation', () => {
   });
 
   test('the workflow posts to the Slack webhook in addition to annotating', () => {
-    const step = desktopRelease.slice(
-      desktopRelease.indexOf('- name: Alert on a blocked release'),
-      desktopRelease.indexOf('- name: Warn on stuck draft'),
-    );
+    const step = stepAfter(desktopRelease, 'Alert on a blocked release', 'Warn on stuck draft');
     expect(step).toContain('post "${SLACK_RELEASES_WEBHOOK_URL:-${SLACK_WEBHOOK_URL:-}}" Slack');
     expect(step).toContain('::error::RELEASE BLOCKED');
   });
@@ -960,9 +961,10 @@ describe('the bug lane hands off instead of verifying in the evaluator', () => {
   });
 
   test('the evaluator will not queue a second verify behind a running one', () => {
-    const inflight = bugLane.slice(
-      bugLane.indexOf('- name: Skip while a release'),
-      bugLane.indexOf('- name: Hand the batch to the verify workflow'),
+    const inflight = stepAfter(
+      bugLane,
+      'Skip while a release',
+      'Hand the batch to the verify workflow',
     );
     expect(inflight.length).toBeGreaterThan(0);
     expect(inflight).toMatch(/for wf in [^\n]*bug-lane-verify\.yml/);
@@ -1008,9 +1010,10 @@ describe('the failing-test names reach the refusal page', () => {
 });
 
 describe('the bug lane verifies the synthetic tree at the same bar as main', () => {
-  const verify = bugLaneVerify.slice(
-    bugLaneVerify.indexOf('- name: Verify the synthetic tree'),
-    bugLaneVerify.indexOf('- name: Dispatch the point release'),
+  const verify = stepAfter(
+    bugLaneVerify,
+    'Verify the synthetic tree',
+    'Dispatch the point release',
   );
 
   test('a red tier gets one retry before the tick is refused', () => {
@@ -1096,9 +1099,10 @@ describe('the bug lane verifies the synthetic tree at the same bar as main', () 
   });
 
   test('an unchanged refusal is paged once, not once per tick', () => {
-    const page = bugLaneVerify.slice(
-      bugLaneVerify.indexOf('- name: Page on a refusal'),
-      bugLaneVerify.indexOf('- name: Record that this refusal was paged'),
+    const page = stepAfter(
+      bugLaneVerify,
+      'Page on a refusal',
+      'Record that this refusal was paged',
     );
     expect(page).toContain("steps.paged_before.outputs.cache-hit != 'true'");
     expect(bugLaneVerify).toContain('actions/cache/save@');
@@ -1184,18 +1188,20 @@ describe('the bug lane verifies the synthetic tree at the same bar as main', () 
   });
 
   test('the one page it does send is built by the refusal payload module', () => {
-    const page = bugLaneVerify.slice(
-      bugLaneVerify.indexOf('- name: Page on a refusal'),
-      bugLaneVerify.indexOf('- name: Record that this refusal was paged'),
+    const page = stepAfter(
+      bugLaneVerify,
+      'Page on a refusal',
+      'Record that this refusal was paged',
     );
     expect(page).toContain('bug-lane-refusal-payload.mjs');
   });
 });
 
 describe('every release-pipeline post prefers the releases webhook', () => {
-  const announce = desktopRelease.slice(
-    desktopRelease.indexOf('- name: Announce stable release to Slack'),
-    desktopRelease.indexOf('- name: Announce stable release to Discord'),
+  const announce = stepAfter(
+    desktopRelease,
+    'Announce stable release to Slack',
+    'Announce stable release to Discord',
   );
 
   test('the announcement prefers the releases webhook, falling back to the shared one', () => {
@@ -1217,9 +1223,7 @@ describe('every release-pipeline post prefers the releases webhook', () => {
   });
 
   test('the blocked-release alarm resolves the same way the announcement does', () => {
-    const alert = desktopRelease.slice(
-      desktopRelease.indexOf('- name: Alert on a blocked release'),
-    );
+    const alert = stepAfter(desktopRelease, 'Alert on a blocked release');
     expect(alert).toContain(
       'SLACK_RELEASES_WEBHOOK_URL: ${{ secrets.SLACK_RELEASES_WEBHOOK_URL }}',
     );
@@ -1228,12 +1232,6 @@ describe('every release-pipeline post prefers the releases webhook', () => {
   });
 
   const RESOLVED = 'WEBHOOK_URL="${SLACK_RELEASES_WEBHOOK_URL:-${SLACK_WEBHOOK_URL:-}}"';
-  const stepAfter = (source, name, next) => {
-    const start = source.indexOf(`- name: ${name}`);
-    if (start === -1) throw new Error(`no step named ${name}`);
-    return source.slice(start, next === undefined ? undefined : source.indexOf(`- name: ${next}`));
-  };
-
   for (const { label, step } of [
     {
       label: "the bug lane's refusal page",
