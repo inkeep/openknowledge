@@ -626,7 +626,12 @@ describe('typing the next server took but had not written', () => {
         25,
         'the window to hear what the file holds',
       );
-      expect(occurrences(shownText(after), marker)).toBe(1);
+      await pollUntil(
+        () => occurrences(shownText(after), marker) === 1,
+        10_000,
+        25,
+        `${marker} in the Markdown of the page`,
+      );
       expect(readTestDoc(next.contentDir, documentPath)).toBe(SEED_MD);
 
       await after.closeAndClearPersistence(documentPath, false, 'document-deleted');
