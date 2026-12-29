@@ -9,11 +9,12 @@ import {
   toWikiLinkSlug,
   VIDEO_EXTENSIONS,
 } from '@inkeep/openknowledge-core';
+import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import { extractLocalTargetOccurrences } from './local-target-occurrences.ts';
 import { extractWikiLinkMarkup } from './markdown-link-analysis.ts';
 import { extractRenameReferences, type RenameReference } from './rename-reference-sites.ts';
 
-export const LINK_INDEX_VERSION = 19;
+export const LINK_INDEX_VERSION = 20;
 const LINK_TARGET_MAX_BYTES = 4096;
 
 const utf8 = new TextEncoder();
@@ -33,8 +34,9 @@ function lastToken(text: string): string {
 }
 
 function leafOf(path: string): string {
-  const trimmed = path.replace(/\/+$/, '');
-  return trimmed.slice(trimmed.lastIndexOf('/') + 1);
+  let end = path.length;
+  while (path[end - 1] === '/') end--;
+  return path.slice(path.lastIndexOf('/', end - 1) + 1, end);
 }
 
 function decoded(text: string): string {
@@ -94,7 +96,9 @@ function memoizedLastToken(): (text: string) => string {
 function isRewritableTarget({ form, target }: RenameReference): boolean {
   const trimmed = target.trim();
   if (trimmed === '') return false;
-  return form === 'jsx-src' || (!trimmed.startsWith('#') && !isExternalHref(trimmed));
+  if (form === 'jsx-src') return true;
+  const isExternal = form === 'wiki-target' ? isExternalWikiTarget : isExternalHref;
+  return !trimmed.startsWith('#') && !isExternal(trimmed);
 }
 
 export function linkIndexKeys(markdown: string): Set<string> {

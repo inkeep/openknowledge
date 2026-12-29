@@ -7,7 +7,11 @@ import {
 } from '@inkeep/openknowledge-core/rename-links';
 import type { DocumentCorpusReadService } from './storage/document-corpus-read-service.ts';
 import type { CappedStoredHeads, StoredHeadEntry } from './storage/providers.ts';
-import { doubleQuotedYamlScalar, singleQuotedYamlScalar } from './yaml-scalar-quoting.ts';
+import {
+  asciiYamlSpellings,
+  doubleQuotedYamlScalar,
+  singleQuotedYamlScalar,
+} from './yaml-scalar-quoting.ts';
 
 export const ASSET_REFERENCE_NEEDLES_PER_READ = 200;
 
@@ -39,6 +43,7 @@ export function assetReferenceNeedles(assetPaths: Iterable<string>): string[] {
         encodeURIComponent(form),
         doubleQuotedYamlScalar(form).slice(1, -1),
         singleQuotedYamlScalar(form).slice(1, -1),
+        ...asciiYamlSpellings(form),
       ]),
     ),
   ];

@@ -5,12 +5,14 @@ import {
   classifyMarkdownHref,
   classifyWikiLinkTarget,
   type ForwardLinkAssetSchema,
+  isExternalHref,
   type LocalTargetDiagnosticEvidence,
   type LocalTargetSourceForm,
   resolveAssetBrainPath,
   toWikiLinkSlug,
   type UnresolvedAssetReason,
 } from '@inkeep/openknowledge-core';
+import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import { compareSpellings } from '@inkeep/openknowledge-core/utils/target-identity';
 import {
   wikiEmbedNamesPlace,
@@ -23,6 +25,7 @@ import {
   type LocalTargetOccurrence,
   type OccurrenceSourceForm,
 } from './local-target-occurrences.ts';
+import { propertyLinks, readPageProperties, scalarPositions } from './rename-reference-sites.ts';
 
 type LocalTargetKind = 'document' | 'file' | 'unknown';
 
@@ -345,8 +348,39 @@ export function assessLocalTargets(
   sourceDocumentPath: string,
   inventory: LocalTargetInventory,
 ): LocalTargetAssessment[] {
+  const inProperties: LocalTargetOccurrence[] = [];
+  const page = readPageProperties(markdown);
+  if (page) {
+    let line = 1;
+    let lineStart = page.opening.length;
+    let scanned = lineStart;
+    for (const { node, range, links } of propertyLinks(page.map)) {
+      const position = scalarPositions(page.region, node, range);
+      for (const { segment, offset } of links) {
+        const wiki = segment.type === 'wikilink';
+        const href = wiki ? segment.target : segment.url;
+        if (href.startsWith('#') || (wiki ? isExternalWikiTarget : isExternalHref)(href)) continue;
+        const start = page.opening.length + position.startAt(offset);
+        const end = page.opening.length + position.endAt(offset + segment.raw.length);
+        for (; scanned < start; scanned++) {
+          if (markdown[scanned] === '\n') {
+            line++;
+            lineStart = scanned + 1;
+          }
+        }
+        inProperties.push({
+          role: 'link',
+          sourceForm: wiki ? 'wiki-link' : 'markdown-inline',
+          href,
+          range: { start, end },
+          line,
+          column: start - lineStart,
+        });
+      }
+    }
+  }
   return assessLocalTargetOccurrences(
-    extractLocalTargetOccurrences(markdown),
+    [...inProperties, ...extractLocalTargetOccurrences(markdown)],
     sourceDocumentPath,
     inventory,
   );

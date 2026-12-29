@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import {
   buildRelativeMarkdownHref,
   classifyWikiLinkTarget,
@@ -27,6 +28,7 @@ import {
   formatRawDestination,
   isExternalHref,
   type JsxSrcRefTagSpec,
+  prependFrontmatter,
   rawSegmentOr,
   resolveAssetBrainPath,
   resolveInternalHrefPath,
@@ -39,7 +41,16 @@ import {
   wikiEmbedNamesPlace,
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast';
-import { isScalar, Scalar, visit, type YAMLMap } from 'yaml';
+import {
+  isAlias,
+  isCollection,
+  isScalar,
+  isSeq,
+  parseDocument,
+  Scalar,
+  visit,
+  type YAMLMap,
+} from 'yaml';
 import { buildBrainWikiLinkLookup } from './brain-wiki-link-lookup.ts';
 import { wikiLinkStem } from './doc-extensions.ts';
 import { resolveJsxSrcRefTarget, URL_SUFFIX } from './jsx-src-ref-tags.ts';
@@ -67,11 +78,15 @@ import {
   leadingMarkdownPrefixLength,
   opaqueSpanScanner,
   PAGE_COVER_KEYS,
+  type PageFrontmatter,
+  type PropertyLink,
   pageCoverScalars,
+  propertyLinks,
   type RenameRewriteResult,
   readFrontmatterMap,
   readImageRef,
   readPageFrontmatter,
+  readPageProperties,
   replaceFileEmbedTargetAttrs,
   replaceUntil,
   rewriteAssetReferenceSitesInLine,
@@ -80,6 +95,7 @@ import {
   rewriteMarkdownLinkSitesInLine,
   rewriteSourceMoveFileSitesInLine,
   rewriteWikiLinkSitesInLine,
+  scalarPositions,
   splitLines,
   startLineWalk,
   tagEndScanner,
@@ -547,6 +563,20 @@ function rewritePageLinkDestinations(
   });
 }
 
+function renamedPageHref(
+  href: string,
+  source: string,
+  destination: RenamedDocDestination,
+  folder?: FolderLinkDestination,
+) {
+  const resolved = resolveInternalHrefPath(href, source);
+  if (!resolved) return null;
+  const nextPath = destination(resolved.documentPath);
+  if (nextPath !== undefined) return recomputeRelativePageHref(href, source, nextPath);
+  const moved = folder?.(href, resolved.documentPath);
+  return moved === undefined ? null : recomputeRelativeFolderHref(href, source, moved);
+}
+
 function rewriteMarkdownLinks(
   markdown: string,
   sourceDocumentPath: string,
@@ -555,17 +585,13 @@ function rewriteMarkdownLinks(
 ): RenameRewriteResult {
   return rewritePageLinkDestinations(
     markdown,
-    (href) => {
-      const resolved = resolveInternalHrefPath(href, sourceDocumentPath);
-      if (resolved === null) return null;
-      const nextPath = retarget.destination(canonical(resolved.documentPath));
-      if (nextPath !== undefined)
-        return recomputeRelativePageHref(href, sourceDocumentPath, nextPath);
-      const folder = retarget.folder?.(href, resolved.documentPath);
-      return folder === undefined
-        ? null
-        : recomputeRelativeFolderHref(href, sourceDocumentPath, folder);
-    },
+    (href) =>
+      renamedPageHref(
+        href,
+        sourceDocumentPath,
+        (path) => retarget.destination(canonical(path)),
+        retarget.folder,
+      ),
     (href) =>
       retarget.containingDocTo === undefined
         ? null
@@ -669,15 +695,24 @@ function readsAsFile(wikiTarget: string): boolean {
   return classifyWikiLinkTarget(wikiTarget, null)?.kind === 'asset';
 }
 
-function wikiLinkStillReaches(link: WikiLinkMatch, nextTarget: string): boolean {
+function wikiLinkStillReaches(link: Pick<WikiLinkMatch, 'target'>, nextTarget: string): boolean {
   return wikiLinkHoldsTarget(nextTarget) && (readsAsFile(nextTarget) || !readsAsFile(link.target));
+}
+
+interface AssetLineReading {
+  readonly referenceUses?: ReferenceUses;
+  readonly asMarkdownLink?: (link: WikiLinkMatch, href: string) => string | null;
+  readonly startsPropertyLink?: (column: number) => boolean;
 }
 
 function rewriteAssetReferencesInLine(
   line: string,
   rewrite: AssetHrefRewrite,
-  referenceUses?: ReferenceUses,
-  asMarkdownLink: (link: WikiLinkMatch, href: string) => string | null = () => null,
+  {
+    referenceUses,
+    asMarkdownLink = () => null,
+    startsPropertyLink = () => false,
+  }: AssetLineReading,
 ): RenameRewriteResult {
   const markdownHref = (link: MarkdownLinkMatch) => {
     const nextHref = rewriteAssetHrefForRename(link.href, rewrite, { literal: false });
@@ -686,6 +721,7 @@ function rewriteAssetReferencesInLine(
   return rewriteAssetReferenceSitesInLine(line, {
     referenceUses,
     wiki: (link) => {
+      if (startsPropertyLink(link.start)) return null;
       const nextTarget = rewriteWikiAssetTarget(link.target, rewrite, link.embed);
       if (nextTarget === null) return null;
       const rendered =
@@ -701,7 +737,7 @@ function rewriteAssetReferencesInLine(
     },
     tag: (tag) => rewriteHtmlAssetAttrsInTag(tag, rewrite),
     image: markdownHref,
-    link: markdownHref,
+    link: (link) => (startsPropertyLink(link.start) ? null : markdownHref(link)),
   });
 }
 
@@ -845,7 +881,7 @@ function renamedWikiTarget(
   if (reaches(target)) return null;
   const names = [linkTextFor(target, desired), desired];
   const nextTarget = [...names, ...names.map((name) => `/${name}`)].find(reaches) ?? desired;
-  return { desired, nextTarget };
+  return { original, desired, nextTarget };
 }
 
 const LOOKED_UP_BESIDE_PAGE = /^\.{1,2}\/|^[^/]*$/;
@@ -1002,6 +1038,8 @@ export function rewriteAssetReferencesForMoves(
   };
   const references = markdownReferences(markdown);
   const { frontmatter, body } = stripFrontmatter(markdown);
+  const properties = mayHoldPropertyLinks(frontmatter) ? readPageProperties(frontmatter) : null;
+  const propertyLinkStarts = findPropertyLinkStarts(properties);
   const { asMarkdownLink } = wikiLinkSyntax(
     `${'\n'.repeat(frontmatterRowCount(frontmatter))}${body}`,
   );
@@ -1009,14 +1047,59 @@ export function rewriteAssetReferencesForMoves(
   const rewritten = rewriteLinesOutsideFences(markdown, (line, row) =>
     references?.definitionLines.has(row)
       ? rewriteDefinitionLine(line, references.destinations.get(row), fileHref, fileHref)
-      : rewriteAssetReferencesInLine(line, rewrite, references?.uses.get(row), (link, href) =>
-          asMarkdownLink(link, row, href),
-        ),
+      : rewriteAssetReferencesInLine(line, rewrite, {
+          referenceUses: references?.uses.get(row),
+          asMarkdownLink: (link, href) => asMarkdownLink(link, row, href),
+          startsPropertyLink: (column) => propertyLinkStarts.inRow(row, column),
+        }),
   );
-  const readable = keepFrontmatterReadable(markdown, rewritten, (text) =>
-    rewriteAssetReferencesInLine(text, rewrite),
+  const readable = keepFrontmatterReadable(markdown, rewritten, {
+    written: (text, from) =>
+      rewriteAssetReferencesInLine(text, rewrite, {
+        startsPropertyLink: (column) => propertyLinkStarts.inRegion(from + column),
+      }),
+    decoded: ({ start, value }) =>
+      rewriteAssetReferencesInLine(value, rewrite, {
+        startsPropertyLink: (offset) => propertyLinkStarts.inValue(start, offset),
+      }),
+  });
+  if (properties === null) return { ...readable, rewrittenAssets: rewrite.rewritten };
+  const next = stripFrontmatter(readable.markdown);
+  const edited = editPropertyLinks(
+    next.frontmatter,
+    next.frontmatter === frontmatter ? properties : readPageProperties(next.frontmatter),
+    ({ segment, embed }) => (embed ? null : propertyFileEdit(segment, rewrite)),
   );
-  return { ...readable, rewrittenAssets: rewrite.rewritten };
+  return {
+    markdown:
+      edited.rewrites === 0 ? readable.markdown : prependFrontmatter(edited.markdown, next.body),
+    rewrites: readable.rewrites + edited.rewrites,
+    rewrittenAssets: rewrite.rewritten,
+  };
+}
+
+function findPropertyLinkStarts(page: PageFrontmatter | null) {
+  const inRegion = new Set<number>();
+  const inValue = new Map<number, ReadonlySet<number>>();
+  const region = page?.region ?? '';
+  const lineStarts = lineStartsOf(region);
+  for (const { node, range, links } of page ? propertyLinks(page.map) : []) {
+    const position = scalarPositions(region, node, range);
+    const offsets = links.flatMap(({ segment, offset, embed }) =>
+      segment.type === 'autolink' || embed ? [] : [offset],
+    );
+    for (const offset of offsets) inRegion.add(position.startAt(offset));
+    inValue.set(range[0], new Set(offsets));
+  }
+  return {
+    inRow: (row: number, column: number) => {
+      const lineStart = lineStarts[row - 1];
+      return lineStart !== undefined && inRegion.has(lineStart + column);
+    },
+    inRegion: (at: number) => inRegion.has(at),
+    inValue: (scalarStart: number, offset: number) =>
+      inValue.get(scalarStart)?.has(offset) === true,
+  };
 }
 
 interface QuotedScalar {
@@ -1066,7 +1149,10 @@ function quotedScalars(map: YAMLMap): QuotedScalar[] {
 function keepFrontmatterReadable(
   original: string,
   rewritten: RenameRewriteResult,
-  rewriteText: (text: string) => RenameRewriteResult,
+  rewrite: {
+    readonly written: (text: string, from: number) => RenameRewriteResult;
+    readonly decoded: (scalar: QuotedScalar) => RenameRewriteResult;
+  },
 ): RenameRewriteResult {
   const { frontmatter: head } = stripFrontmatter(original);
   if (head === '' || rewritten.markdown.startsWith(head)) return rewritten;
@@ -1094,7 +1180,7 @@ function keepFrontmatterReadable(
     let touched = false;
     for (let row = first; row <= last; row++) touched ||= changedRows.has(row);
     if (!touched) return [];
-    const next = rewriteText(scalar.value);
+    const next = rewrite.decoded(scalar);
     if (next.markdown === scalar.value || next.markdown === written?.value) return [];
     for (let row = first; row <= last; row++) repairedRows.add(row);
     return [{ ...scalar, next }];
@@ -1102,14 +1188,15 @@ function keepFrontmatterReadable(
   if (repairs.length === 0) return rewritten;
 
   let rewrites = rewritten.rewrites;
-  for (const row of repairedRows) rewrites -= rewriteText(originalLines[row] ?? '').rewrites;
+  for (const row of repairedRows)
+    rewrites -= rewrite.written(originalLines[row] ?? '', lineStarts[row] ?? 0).rewrites;
   const rewriteGap = (gap: string, from: number) =>
     gap
       .split('\n')
       .map((piece, index) => {
         const row = rowOf(lineStarts, from) + index;
         if (!repairedRows.has(row)) return rewrittenLines[row] ?? piece;
-        const next = rewriteText(piece);
+        const next = rewrite.written(piece, index === 0 ? from : (lineStarts[row] ?? 0));
         rewrites += next.rewrites;
         return next.markdown;
       })
@@ -1668,6 +1755,177 @@ function rebaseOutboundMarkdownHref(
         ? recomputeRelativePageHref(href, newSourcePath, movedPage)
         : recomputeRelativeDocHref(href, newSourcePath, desired, endsWithSlash(href) ? '/' : '');
   return next === href ? null : next;
+}
+
+interface PropertyLinkEdit {
+  readonly start: number;
+  readonly length: number;
+  readonly replacement: string;
+}
+
+function propertyHrefEdit(
+  segment: Extract<PropertyLink, { type: 'link' }>,
+  next: string | null,
+): PropertyLinkEdit | null {
+  if (next === null || next === segment.url) return null;
+  const raw = readMarkdownLinkAt(segment.raw, 0)?.hrefRaw ?? segment.url;
+  const withoutAngles = (href: string) => (href.startsWith('<') ? href.slice(1, -1) : href);
+  const path = splitInternalHrefPathAndSuffix(withoutAngles(raw)).pathPart;
+  return {
+    start: segment.raw.indexOf(path, segment.text.length + 3),
+    length: path.length,
+    replacement: withoutAngles(
+      formatDestination(raw, splitInternalHrefPathAndSuffix(next).pathPart),
+    ),
+  };
+}
+
+function propertyFileEdit(
+  segment: PropertyLink,
+  rewrite: AssetHrefRewrite,
+): PropertyLinkEdit | null {
+  if (segment.type === 'link')
+    return propertyHrefEdit(
+      segment,
+      rewriteAssetHrefForRename(segment.url, rewrite, { literal: false }),
+    );
+  const next = rewriteWikiAssetTarget(segment.target, rewrite, false);
+  if (next === null || !wikiLinkStillReaches(segment, next.href)) return null;
+  rewrite.rewritten.add(next.move.from);
+  return {
+    start: segment.raw.indexOf(segment.target, 2),
+    length: segment.target.length,
+    replacement: next.href,
+  };
+}
+
+function propertyTargetEdit(
+  segment: PropertyLink,
+  source: string,
+  nextSource: string,
+  context: WikiRenameContext,
+  lookup: MoveLookup,
+): PropertyLinkEdit | null {
+  if (segment.type === 'wikilink') {
+    const renamed = renamedWikiTarget(segment.target, source, nextSource, context, false);
+    if (!renamed) return null;
+    if (!wikiLinkHoldsTarget(renamed.nextTarget)) {
+      const heading = segment.anchor && toWikiLinkSlug(segment.anchor);
+      const href = buildRelativeMarkdownHref(nextSource, renamed.desired, heading);
+      return {
+        start: 0,
+        length: segment.raw.length,
+        replacement: `[${getWikiLinkText(segment)}](${href})`,
+      };
+    }
+    const short = posix.basename(renamed.nextTarget);
+    const keepShort =
+      !segment.target.includes('/') &&
+      renamed.original.includes('/') &&
+      resolveRenameWikiTarget(short, nextSource, context.after, false) === renamed.desired;
+    return {
+      start: segment.raw.indexOf(segment.target, 2),
+      length: segment.target.length,
+      replacement: keepShort ? short : renamed.nextTarget,
+    };
+  }
+  const next =
+    source === nextSource
+      ? renamedPageHref(segment.url, source, lookup.page, lookup.folder)
+      : resolveInternalHrefPath(segment.url, source) === null
+        ? rebaseSourceMoveHref(segment.url, source, nextSource, lookup, { literal: false })
+        : rebaseOutboundMarkdownHref(segment.url, source, nextSource, lookup);
+  return propertyHrefEdit(segment, next);
+}
+
+function readsBackAs(written: string, value: string): boolean {
+  const { errors, contents } = parseDocument(`- ${written}`);
+  const item = isSeq(contents) && contents.items.length === 1 ? contents.items[0] : null;
+  return errors.length === 0 && isScalar(item) && item.value === value;
+}
+
+function yamlContent(map: YAMLMap): unknown[] {
+  const content: unknown[] = [];
+  visit(map, (_, node) => {
+    if (isScalar(node)) content.push(node.value);
+    else if (isAlias(node)) content.push(node.source);
+    else if (isCollection(node)) content.push(node.items.length);
+  });
+  return content;
+}
+
+function mayHoldPropertyLinks(frontmatter: string): boolean {
+  return /[[\\]/.test(frontmatter);
+}
+
+export function rewritePropertyLinks(
+  frontmatter: string,
+  source: string,
+  nextSource: string,
+  context: WikiRenameContext,
+  folders?: FolderLinkDestinations,
+  files?: Pick<SourceMoveTargets, 'files' | 'hasTargetBefore'>,
+): RenameRewriteResult {
+  const page = mayHoldPropertyLinks(frontmatter) ? readPageProperties(frontmatter) : null;
+  const lookup = moveLookup({
+    ...files,
+    canonical: canonicalPathBeforeRename(context),
+    pages: context.renames,
+    folder: source === nextSource ? folders?.named : folders?.holding,
+  });
+  return editPropertyLinks(frontmatter, page, ({ segment }) =>
+    propertyTargetEdit(segment, source, nextSource, context, lookup),
+  );
+}
+
+function editPropertyLinks(
+  frontmatter: string,
+  page: PageFrontmatter | null,
+  editOf: (link: { segment: PropertyLink; embed: boolean }) => PropertyLinkEdit | null,
+): RenameRewriteResult {
+  const unchanged = { markdown: frontmatter, rewrites: 0 };
+  if (!page) return unchanged;
+  let region = '';
+  let keptFrom = 0;
+  let rewrites = 0;
+  for (const { node, range, links } of propertyLinks(page.map)) {
+    const position = scalarPositions(page.region, node, range);
+    const quoted = node.type === Scalar.QUOTE_DOUBLE || node.type === Scalar.QUOTE_SINGLE;
+    let written = '';
+    let writtenFrom = range[0];
+    let value = '';
+    let from = 0;
+    for (const { segment, offset, embed } of links) {
+      if (segment.type === 'autolink') continue;
+      const edit = editOf({ segment, embed });
+      if (!edit || edit.start < 0) continue;
+      const start = offset + edit.start;
+      const end = start + edit.length;
+      written +=
+        page.region.slice(writtenFrom, position.startAt(start)) +
+        (quoted ? yamlScalarInStyle(node.type, edit.replacement).slice(1, -1) : edit.replacement);
+      writtenFrom = position.endAt(end);
+      value += node.value.slice(from, start) + edit.replacement;
+      from = end;
+      rewrites++;
+    }
+    if (from === 0) continue;
+    value += node.value.slice(from);
+    written += page.region.slice(writtenFrom, range[1]);
+    const inFlowStyle = quoted || node.type === Scalar.PLAIN;
+    region +=
+      page.region.slice(keptFrom, range[0]) +
+      (inFlowStyle && !readsBackAs(written, value)
+        ? yamlScalarInStyle(Scalar.QUOTE_DOUBLE, value)
+        : written);
+    keptFrom = range[1];
+    node.value = value;
+  }
+  if (!rewrites) return unchanged;
+  region += page.region.slice(keptFrom);
+  const check = readFrontmatterMap(region);
+  if (!check || !isDeepStrictEqual(yamlContent(check), yamlContent(page.map))) return unchanged;
+  return { markdown: page.opening + region + page.closing, rewrites };
 }
 
 export function rewriteOutboundMarkdownLinksForSourceMove(

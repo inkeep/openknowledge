@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { startWorkProfiler } from '../../../../test-support/work-growth.vitest.test-helper.ts';
 import { tokenizePropertyInlineLinks } from './property-inline-link-tokens';
 
-const readerModules = ['/components/property-inline-link-tokens.ts', '/markdown/inline-link.ts'];
+const readerModules = ['/frontmatter/property-inline-link-tokens.ts', '/markdown/inline-link.ts'];
 
 test('property values with many unclosed link titles keep tokenizing work linear', async () => {
   const measureWork = await startWorkProfiler(Session, (url) =>

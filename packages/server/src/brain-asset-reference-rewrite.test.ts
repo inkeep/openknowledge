@@ -295,6 +295,24 @@ describe('collectAssetReferenceRewrites', () => {
     },
   );
 
+  test.each([
+    ['café.pdf', 'file: "[Map](./caf\\xE9.pdf)"'],
+    ['café.pdf', 'file: "[[caf\\u00e9.pdf]]"'],
+    ['Łódź 🗺.pdf', 'file: "[[\\u0141\\xF3d\\u017A \\U0001F5FA.pdf]]"'],
+    ['Łódź 🗺.pdf', 'file: "[[\\u0141\\u00f3d\\u017a \\ud83d\\uddfa.pdf]]"'],
+    ["Hiker's.pdf", "file: '[[Hiker''s.pdf]]'"],
+    ['my map.pdf', 'file: "[Map](./my map.pdf)"'],
+  ])('moving %s rewrites a stored page whose only link is the property %s', async (name, line) => {
+    const sources = { 'trip.md': `---\n${line}\n---\n` };
+    const pending = await collectAssetReferenceRewrites(
+      { ...storedCorpusOf(headsOf(sources)), docRegistry: assetCatalog([name]) },
+      [{ fromPath: name, toPath: 'plan.pdf' }],
+    );
+    expect(rewrittenTexts(pending, sources)).toEqual([
+      ['trip.md', `---\n${line.replace(/(\[\[|\/)[^\]/]*\.pdf/, '$1plan.pdf')}\n---\n`],
+    ]);
+  });
+
   test('a body link and a cover in one document are both rewritten', async () => {
     const sources = {
       'notes/trip.md': '---\nbanner: "notes/beach.png"\n---\n![x](beach.png)\n',

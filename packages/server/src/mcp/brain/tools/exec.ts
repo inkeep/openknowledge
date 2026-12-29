@@ -488,7 +488,7 @@ function reportNotices(
     const needles = assetReferenceNeedles(new Set(listed.map((move) => move.root)));
     notices.push({
       code: 'exec_advisories_omitted',
-      detail: `Documents linking to the old paths ${listPaths(moves.map((move) => move.from))} ${reason}. Links are relative to the document holding them and may drop the .md extension or percent-encode the name, so grep for ${needles.map((needle) => `\`${needle}\``).join(', ')} and fix the links you find.`,
+      detail: `Documents linking to the old paths ${listPaths(moves.map((move) => move.from))} ${reason}. Links are relative to the document holding them and may drop the .md extension or percent-encode the name, so use \`grep -F\` for ${needles.map((needle) => `\`${needle}\``).join(', ')} and fix the links you find.`,
     });
   }
   if (report.links !== undefined) {

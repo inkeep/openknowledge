@@ -31,3 +31,32 @@ describe('titles that fall back to the file name', () => {
     expect(documentNotificationTitle(null)).toBeNull();
   });
 });
+
+test.each([
+  ['backticks', '```sh\n# Start\n```', 'Run'],
+  ['a longer tilde fence', '  ~~~~sh\n~~~\n# Start\n~~~~\n# Commands', 'Commands'],
+  ['an unfinished block', '```\n# Start', 'Run'],
+  [
+    'a list followed by a code block',
+    '- ```\n  # List\n  ```\n\n```sh\n# Start\n```\n# Commands',
+    'Commands',
+  ],
+  ['a quote followed by a code block', '> ~~~\n> # Quote\n> ~~~\n\n~~~\n# Start\n~~~', 'Run'],
+  ['indented code', '    # Indented\n\n```\n# Start\n```\n# Commands', 'Commands'],
+  [
+    'a block that shows a fence four spaces in',
+    '```md\n    ```\n# Start\n\t```\n# More\n```\n# Commands',
+    'Commands',
+  ],
+  ['a numbered item', '10. ~~~\n    # List\n    ~~~\n\n```\n# Start\n```\n# Commands', 'Commands'],
+  ['Windows line endings', '```sh\r\n# Start\r\n```\r\n# Commands', 'Commands'],
+])('a comment in %s cannot name a page', (_, example, title) => {
+  expect(extractPageTitle(`Run it.\n\n${example}\n`, 'Run.md')).toBe(title);
+});
+
+test.each(['    ```', ' \t~~~'])(
+  'a fence sign written as indented code (%j) hides no title',
+  (sign) => {
+    expect(extractPageTitle(`Run it.\n\n${sign}\n\n# Setup\n`, 'Run.md')).toBe('Setup');
+  },
+);

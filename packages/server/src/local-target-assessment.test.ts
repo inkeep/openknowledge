@@ -743,3 +743,55 @@ describe('file targets that exist but are excluded by ignore rules (PRD-8896)', 
     });
   });
 });
+
+test('property file links point at their written positions in Assets', () => {
+  const markdown =
+    '---\r\nfiles:\r\n  - "a\\u0020[map](./map.pdf)"\r\n  - "[[chart.png]]"\r\n  - |-\r\n    [map](./map.pdf)\r\n---\r\n';
+  const assessed = assessLocalTargets(
+    markdown,
+    SOURCE,
+    inventory({ files: ['notes/map.pdf', 'chart.png'] }),
+  );
+  expect(toForwardLinkAssets(assessed, () => undefined)).toMatchObject([
+    {
+      path: 'notes/map.pdf',
+      references: [
+        { role: 'link', line: 2, column: 12 },
+        { role: 'link', line: 5, column: 4 },
+      ],
+    },
+    { path: 'chart.png', references: [{ role: 'link', line: 3, column: 5 }] },
+  ]);
+});
+
+test('property file links come before the body in Assets and count lines through wrapped values', () => {
+  const markdown = [
+    '---',
+    'see: "caf\\xE9 and a walk\\',
+    '  \\ to [map](./map.pdf)"',
+    'also: "a walk  ',
+    '  to [map](./map.pdf)"',
+    'file: "[[Re: Plan.pdf]]"',
+    'next: "a walk to\\',
+    '  [map](./map.pdf)"',
+    '---',
+    '[map](./map.pdf)',
+  ].join('\n');
+  const assessed = assessLocalTargets(
+    markdown,
+    SOURCE,
+    inventory({ files: ['notes/map.pdf', 'Re: Plan.pdf'] }),
+  );
+  expect(toForwardLinkAssets(assessed, () => undefined)).toMatchObject([
+    {
+      path: 'notes/map.pdf',
+      references: [
+        { line: 2, column: 7 },
+        { line: 4, column: 5 },
+        { line: 7, column: 2 },
+        { line: 9, column: 0 },
+      ],
+    },
+    { path: 'Re: Plan.pdf', references: [{ line: 5, column: 7 }] },
+  ]);
+});
