@@ -1,8 +1,8 @@
 import { CONTROL_MAX_FRAME_BYTES } from '@inkeep/openknowledge-core/server';
 import { describe, expect, it } from 'vitest';
 import { DETECTOR_POLICY_VERSION } from './bulk-policy.ts';
+import { assembleReviewPages } from './review-snapshot.test-helper.ts';
 import {
-  assembleReviewPages,
   buildReviewSnapshot,
   type CloudGuard,
   type CloudItemPresence,
@@ -22,7 +22,6 @@ import {
   type ReviewStaleCode,
   restoreReviewSnapshot,
   type StagedConflictChoice,
-  verifyReviewSnapshot,
 } from './review-snapshot.ts';
 
 const base = {
@@ -432,7 +431,7 @@ describe('restoreReviewSnapshot', () => {
     const restored = restoreReviewSnapshot(JSON.parse(JSON.stringify(snapshot)));
     expect(restored?.revision).toBe(snapshot.revision);
     expect(restored).toEqual(snapshot);
-    expect(verifyReviewSnapshot(snapshot)).toBe(true);
+    expect(restoreReviewSnapshot(snapshot)).toEqual(snapshot);
   });
 
   it('refuses tampered content, another detector version or garbage', () => {
@@ -759,7 +758,7 @@ describe('pageReview and assembleReviewPages', () => {
     });
 
     const malformed: unknown = { ...first, entries: 'lost' };
-    expect(assembleReviewPages([malformed as ReviewPage, ...rest])).toEqual({
+    expect(assembleReviewPages([malformed, ...rest])).toEqual({
       kind: 'inconsistent',
       problem: 'malformed',
     });
@@ -963,7 +962,7 @@ describe('deletions of pages that moved in the cloud', () => {
     const snapshot = snapshotOf({ operations: [deleteOp(1)] });
 
     expect(snapshot.operations[0]).not.toHaveProperty('cloudPath');
-    expect(verifyReviewSnapshot(snapshot)).toBe(true);
+    expect(restoreReviewSnapshot(snapshot)).toEqual(snapshot);
   });
 
   it('only a deletion names a cloud location, and only one other than its local path', () => {

@@ -621,14 +621,12 @@ function hashedPart(snapshot: HashedReview): HashedContent {
   };
 }
 
-export function canonicalReviewContent(snapshot: ReviewSnapshot): string {
+export function canonicalReviewContent(snapshot: HashedReview): string {
   return canonicalJson(hashedPart(snapshot));
 }
 
 function revisionOf(content: HashedReview): string {
-  return createHash('sha256')
-    .update(canonicalJson(hashedPart(content)), 'utf8')
-    .digest('hex');
+  return createHash('sha256').update(canonicalReviewContent(content), 'utf8').digest('hex');
 }
 
 export function buildReviewSnapshot(input: ReviewSnapshotInput): ReviewSnapshot {
@@ -736,10 +734,6 @@ export function restoreReviewSnapshot(value: unknown): ReviewSnapshot | null {
     throw error;
   }
   return rebuilt.revision === value.revision ? rebuilt : null;
-}
-
-export function verifyReviewSnapshot(snapshot: ReviewSnapshot): boolean {
-  return restoreReviewSnapshot(snapshot) !== null;
 }
 
 export function isZeroChangeReview(snapshot: ReviewSnapshot): boolean {
@@ -1141,100 +1135,4 @@ export function pageReview(snapshot: ReviewSnapshot, request: ReviewPageRequest)
       complete,
     }),
   });
-}
-
-type ReviewAssemblyProblem =
-  | 'malformed'
-  | 'mixed-revision'
-  | 'overlap'
-  | 'misplaced-completion'
-  | 'count-mismatch'
-  | 'revision-mismatch';
-
-export type ReviewAssembly =
-  | { readonly kind: 'complete'; readonly snapshot: ReviewSnapshot }
-  | { readonly kind: 'incomplete'; readonly next: string | null }
-  | { readonly kind: 'inconsistent'; readonly problem: ReviewAssemblyProblem };
-
-function inconsistent(problem: ReviewAssemblyProblem): ReviewAssembly {
-  return Object.freeze({ kind: 'inconsistent', problem });
-}
-
-function pageShapeValid(page: unknown): page is ReviewPage {
-  if (!isRecord(page) || !isRecord(page.header) || !isRecord(page.header.totals)) return false;
-  const { totals } = page.header;
-  return (
-    typeof page.revision === 'string' &&
-    typeof page.start === 'number' &&
-    Number.isSafeInteger(page.start) &&
-    page.start >= 0 &&
-    Array.isArray(page.entries) &&
-    page.entries.every(isRecord) &&
-    typeof page.complete === 'boolean' &&
-    (page.next === null || typeof page.next === 'string') &&
-    [totals.operations, totals.stagedChoices, totals.localEffects].every(
-      (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0,
-    )
-  );
-}
-
-export function assembleReviewPages(pages: readonly ReviewPage[]): ReviewAssembly {
-  if (!pages.every(pageShapeValid)) return inconsistent('malformed');
-  const [first] = pages;
-  if (first === undefined) return Object.freeze({ kind: 'incomplete', next: null });
-  const revision = first.revision;
-  const headerKey = canonicalJson(first.header);
-  for (const page of pages) {
-    if (page.format !== REVIEW_PAGE_FORMAT || page.revision !== revision) {
-      return inconsistent('mixed-revision');
-    }
-    if (page.header.revision !== revision || canonicalJson(page.header) !== headerKey) {
-      return inconsistent('mixed-revision');
-    }
-  }
-  const { totals } = first.header;
-  const total = totals.operations + totals.stagedChoices + totals.localEffects;
-  const ordered = [...pages].sort((a, b) => a.start - b.start);
-  const entries: ReviewPageEntry[] = [];
-  for (const [position, page] of ordered.entries()) {
-    if (page.start < entries.length) return inconsistent('overlap');
-    if (page.start > entries.length) {
-      return Object.freeze({ kind: 'incomplete', next: cursorFor(revision, entries.length) });
-    }
-    entries.push(...page.entries);
-    const last = position === ordered.length - 1;
-    if (page.complete) {
-      if (!last) return inconsistent('misplaced-completion');
-      if (page.next !== null || entries.length !== total) return inconsistent('count-mismatch');
-    } else if (page.next !== cursorFor(revision, entries.length) || entries.length >= total) {
-      return inconsistent('count-mismatch');
-    }
-  }
-  const tail = ordered[ordered.length - 1];
-  if (tail === undefined || !tail.complete) {
-    return Object.freeze({ kind: 'incomplete', next: cursorFor(revision, entries.length) });
-  }
-  const operations: unknown[] = [];
-  const stagedChoices: unknown[] = [];
-  const localEffects: unknown[] = [];
-  for (const entry of entries) {
-    if (entry.kind === 'operation') operations.push(entry.value);
-    else if (entry.kind === 'staged-choice') stagedChoices.push(entry.value);
-    else localEffects.push(entry.value);
-  }
-  if (
-    operations.length !== totals.operations ||
-    stagedChoices.length !== totals.stagedChoices ||
-    localEffects.length !== totals.localEffects
-  ) {
-    return inconsistent('count-mismatch');
-  }
-  const snapshot = restoreReviewSnapshot({
-    ...first.header,
-    operations,
-    stagedChoices,
-    localEffects,
-  });
-  if (snapshot === null) return inconsistent('revision-mismatch');
-  return Object.freeze({ kind: 'complete', snapshot });
 }

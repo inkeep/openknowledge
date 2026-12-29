@@ -42,8 +42,7 @@ const CHECKS: BuildArtifactCheck[] = [
       resolve(DESKTOP_PKG, 'src/main/uninstall-window.ts'),
       resolve(DESKTOP_PKG, 'src/main/desktop-uninstall-handoff.ts'),
       resolve(DESKTOP_PKG, 'src/main/desktop-uninstall-result.ts'),
-      resolve(DESKTOP_PKG, 'src/main/folder-admission.ts'),
-      resolve(DESKTOP_PKG, 'src/main/fs-walk-budget.ts'),
+      resolve(DESKTOP_PKG, 'src/main/state-store.ts'),
     ],
   },
   {

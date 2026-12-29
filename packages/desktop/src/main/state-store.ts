@@ -586,41 +586,6 @@ function parseRecentFiles(raw: unknown): RecentFile[] {
   return out;
 }
 
-export function addRecentBrain(state: AppState, brainPath: string, name: string): AppState {
-  const now = new Date().toISOString();
-  const filtered = state.recentProjects.filter((p) => p.path !== brainPath);
-  const entry: StoredRecentBrain = {
-    path: brainPath,
-    name,
-    lastOpenedAt: now,
-    kind: 'local',
-  };
-  const updated: StoredRecentBrain[] = [entry, ...filtered].slice(0, RECENT_CAP);
-  return { ...state, recentProjects: updated, lastOpenedProject: brainPath };
-}
-
-export function addRecentCloudBrain(
-  state: AppState,
-  brainUrl: string,
-  name: string,
-  issuer?: string,
-): AppState {
-  const now = new Date().toISOString();
-  const prior = state.recentProjects.find((p) => p.path === brainUrl);
-  const filtered = state.recentProjects.filter((p) => p.path !== brainUrl);
-  const entry: StoredRecentBrain = {
-    path: brainUrl,
-    name,
-    lastOpenedAt: now,
-    kind: 'cloud',
-    projectUrl: brainUrl,
-  };
-  const rememberedIssuer = issuer !== undefined && issuer.length > 0 ? issuer : prior?.issuer;
-  if (rememberedIssuer !== undefined) entry.issuer = rememberedIssuer;
-  const updated: StoredRecentBrain[] = [entry, ...filtered].slice(0, RECENT_CAP);
-  return { ...state, recentProjects: updated, lastOpenedProject: brainUrl };
-}
-
 export function addRecentFile(state: AppState, filePath: string, name: string): AppState {
   const now = new Date().toISOString();
   const filtered = state.recentFiles.filter((f) => f.path !== filePath);
@@ -629,23 +594,6 @@ export function addRecentFile(state: AppState, filePath: string, name: string): 
     RECENT_FILES_CAP,
   );
   return { ...state, recentFiles: updated };
-}
-
-export function removeRecentBrain(state: AppState, brainPath: string): AppState {
-  const brainWindowBounds = { ...state.projectWindowBounds };
-  delete brainWindowBounds[brainPath];
-  const noteWindowBounds = { ...state.noteWindowBounds };
-  delete noteWindowBounds[brainPath];
-  const terminalDockStates = { ...state.terminalDockStates };
-  delete terminalDockStates[brainPath];
-  return {
-    ...state,
-    recentProjects: state.recentProjects.filter((p) => p.path !== brainPath),
-    lastOpenedProject: state.lastOpenedProject === brainPath ? null : state.lastOpenedProject,
-    projectWindowBounds: brainWindowBounds,
-    noteWindowBounds,
-    terminalDockStates,
-  };
 }
 
 export function recordRecentBrain(state: AppState, recent: RecentBrain): AppState {

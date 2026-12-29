@@ -11,8 +11,6 @@ import {
   workspace,
 } from '../../src/main/landing/references.test-helper.ts';
 import {
-  addRecentBrain,
-  addRecentCloudBrain,
   addRecentFile,
   backupV0RecentProjects,
   clearRecentBrains,
@@ -21,13 +19,13 @@ import {
   dockStateOf,
   emptyState,
   forgetBrainRecords,
+  forgetRecentBrain,
   forgetRecentCloudBrains,
   getTerminalDockState,
   noteWindowBoundsOf,
   type PersistedWindowBounds,
   parseAppState,
   recordRecentBrain,
-  removeRecentBrain,
   restoreNeedsDiskProbe,
   restoreSurvivorPath,
   type SaveAppStateFs,
@@ -41,52 +39,26 @@ import {
   setNoteWindowBounds,
   setNoteWindowBoundsOf,
   setSavedWindows,
-  setTerminalDockState,
   windowRestoreKey,
 } from '../../src/main/state-store.ts';
 
 describe('state-store (recent brains + LRU)', () => {
-  test('addRecentBrain prepends to empty list', () => {
-    const next = addRecentBrain(emptyState(), '/tmp/p1', 'p1');
-    expect(next.recentProjects.length).toBe(1);
-    expect(next.recentProjects[0]?.path).toBe('/tmp/p1');
-    expect(next.recentProjects[0]?.name).toBe('p1');
-    expect(next.lastOpenedProject).toBe('/tmp/p1');
+  const first = { brain: localBrain(1), name: 'Notes', openedAt: '2026-11-16T10:00:00Z' };
+  const second = { brain: localBrain(2), name: 'Work', openedAt: '2026-11-16T11:00:00Z' };
+
+  test('opening a brain puts it first, including when it was already listed', () => {
+    const initial = recordRecentBrain(emptyState(), first);
+    expect(initial.recentBrains).toEqual([first]);
+    const both = recordRecentBrain(initial, second);
+    expect(both.recentBrains).toEqual([second, first]);
+    const reopened = { ...first, openedAt: '2026-11-16T12:00:00Z' };
+    expect(recordRecentBrain(both, reopened).recentBrains).toEqual([reopened, second]);
   });
 
-  test('addRecentBrain moves existing entry to front', () => {
-    let s = addRecentBrain(emptyState(), '/tmp/a', 'a');
-    s = addRecentBrain(s, '/tmp/b', 'b');
-    s = addRecentBrain(s, '/tmp/a', 'a');
-    expect(s.recentProjects.map((p) => p.path)).toEqual(['/tmp/a', '/tmp/b']);
-    expect(s.lastOpenedProject).toBe('/tmp/a');
-  });
-
-  test('LRU caps at 20 entries', () => {
-    let s = emptyState();
-    for (let i = 0; i < 25; i++) {
-      s = addRecentBrain(s, `/tmp/p${i}`, `p${i}`);
-    }
-    expect(s.recentProjects.length).toBe(20);
-    expect(s.recentProjects[0]?.path).toBe('/tmp/p24');
-    expect(s.recentProjects.find((p) => p.path === '/tmp/p0')).toBeUndefined();
-  });
-
-  test('removeRecentBrain drops the entry', () => {
-    let s = addRecentBrain(emptyState(), '/tmp/a', 'a');
-    s = addRecentBrain(s, '/tmp/b', 'b');
-    const next = removeRecentBrain(s, '/tmp/a');
-    expect(next.recentProjects.map((p) => p.path)).toEqual(['/tmp/b']);
-    expect(next.lastOpenedProject).toBe('/tmp/b');
-  });
-
-  test('removeRecentBrain clears lastOpenedProject when it matches', () => {
-    let s = addRecentBrain(emptyState(), '/tmp/a', 'a');
-    s = addRecentBrain(s, '/tmp/b', 'b');
-    s = addRecentBrain(s, '/tmp/a', 'a');
-    const next = removeRecentBrain(s, '/tmp/a');
-    expect(next.recentProjects.map((p) => p.path)).toEqual(['/tmp/b']);
-    expect(next.lastOpenedProject).toBe(null);
+  test('removing either the newest or the oldest recent keeps the other', () => {
+    const state = recordRecentBrain(recordRecentBrain(emptyState(), first), second);
+    expect(forgetRecentBrain(state, first.brain).recentBrains).toEqual([second]);
+    expect(forgetRecentBrain(state, second.brain).recentBrains).toEqual([first]);
   });
 
   test('parseAppState returns null for non-object input', () => {
@@ -282,14 +254,23 @@ describe('state-store (terminal full-restart state)', () => {
     });
   });
 
-  test('removing a recent brain also removes its terminal state', () => {
-    let state = addRecentBrain(emptyState(), '/tmp/project', 'project');
-    state = setTerminalDockState(state, '/tmp/project', {
+  test('removing a recent keeps the dock until the brain itself is forgotten', () => {
+    const brain = localBrain(1);
+    const recent = { brain, name: 'Notes', openedAt: '2026-11-16T10:00:00Z' };
+    const dock = {
       terminalVisible: true,
       terminalSnapshot: { tabs: [{ ordinal: 1, customLabel: null }], activeOrdinal: 1 },
       agentPanelVisible: false,
-    });
-    expect(removeRecentBrain(state, '/tmp/project').terminalDockStates).toEqual({});
+    };
+    const state = setDockStateOf(
+      recordRecentBrain(emptyState(), recent),
+      { kind: 'brain', brain },
+      dock,
+    );
+    const unlisted = forgetRecentBrain(state, brain);
+    expect(unlisted.recentBrains).toEqual([]);
+    expect(dockStateOf(unlisted, { kind: 'brain', brain })).toEqual(dock);
+    expect(forgetBrainRecords(unlisted, brain).terminalDockStates).toEqual({});
   });
 });
 
@@ -353,8 +334,18 @@ describe('the state file keys windows and recent brains on identity', () => {
       recentProjects: [
         { ...available, lastOpenedAt: '2026-12-16', gitRemoteUrl: 'https://example.org/repo' },
         null,
+        {
+          kind: 'cloud',
+          name: 'Team Wiki',
+          path: 'https://ok.example.com/projects/abc-123',
+          projectUrl: 'https://ok.example.com/projects/abc-123',
+          issuer: 'https://cp.example.com/auth',
+          lastOpenedAt: '2026-12-16',
+        },
         { ...missing, lastOpenedAt: '2026-12-15', missing: true },
       ],
+      lastOpenedProject: available.path,
+      projectWindowBounds: { [available.path]: FRAME },
     };
     backupV0RecentProjects(dir, v0);
     const original = readFileSync(backup, 'utf8');
@@ -365,6 +356,8 @@ describe('the state file keys windows and recent brains on identity', () => {
     expect(saveAppStateToDir(dir, { ...state, lastSeenVersion: '1.0.0-beta.1' })).toBe(true);
     const saved = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
     expect(saved).not.toHaveProperty('recentProjects');
+    expect(saved).not.toHaveProperty('lastOpenedProject');
+    expect(saved).not.toHaveProperty('projectWindowBounds');
     expect(saved.recentBrains).toEqual([]);
     backupV0RecentProjects(dir, saved);
     backupV0RecentProjects(dir, { recentProjects: [available] });
@@ -431,8 +424,14 @@ describe('the state file keys windows and recent brains on identity', () => {
       openedAt: '2026-11-16T10:00:00.000Z',
     });
     state = setSavedWindows(state, windows);
-    state = addRecentBrain(state, '/work/notes', 'notes');
-    state = setBrainWindowBounds(state, '/work/notes', FRAME);
+    state = {
+      ...state,
+      recentProjects: [
+        { kind: 'local', path: '/work/notes', name: 'notes', lastOpenedAt: '2026-11-12' },
+      ],
+      lastOpenedProject: '/work/notes',
+      projectWindowBounds: { '/work/notes': FRAME },
+    };
     state = setLastUsedBrainParent(state, '/work');
     const saved = saveAndRead(state);
     expect(saved.recentBrains).toEqual([
@@ -582,6 +581,9 @@ describe('the state file keys windows and recent brains on identity', () => {
         openedAt: '2026-11-16T10:00:00.000Z',
       });
     }
+    expect(state.recentBrains).toHaveLength(20);
+    expect(state.recentBrains[0]?.brain).toEqual(localBrain(22));
+    expect(state.recentBrains.at(-1)?.brain).toEqual(localBrain(3));
     state = recordRecentBrain(state, {
       brain: localBrain(10),
       name: 'Renamed',
@@ -626,7 +628,7 @@ describe('the state file keys windows and recent brains on identity', () => {
     });
     state = setSavedWindows(state, [
       { kind: 'main', target: { kind: 'brain', brain: localBrain(1) }, bounds: null },
-      { kind: 'main', target: { kind: 'brain', brain: localBrain(2) }, bounds: null },
+      { kind: 'main', target: { kind: 'brain', brain: localBrain(2) }, bounds: FRAME },
       { kind: 'main', target: { kind: 'brain', brain: localBrain(1) }, bounds: FRAME },
       {
         kind: 'note',
@@ -647,13 +649,18 @@ describe('the state file keys windows and recent brains on identity', () => {
         agentPanelVisible: false,
       },
     );
+    const savedWindows = structuredClone(state.savedWindows);
+    const unlisted = forgetRecentBrain(state, localBrain(1));
+    expect(unlisted.savedWindows).toEqual(savedWindows);
+    expect(noteWindowBoundsOf(unlisted, localBrain(1))).toEqual(FRAME);
+
     const forgotten = forgetBrainRecords(state, localBrain(1));
     expect(noteWindowBoundsOf(forgotten, localBrain(1))).toBeUndefined();
     expect(noteWindowBoundsOf(forgotten, localBrain(2))).toEqual(FRAME);
     expect(forgotten.terminalDockStates).toEqual({});
     expect(forgotten.recentBrains.map(({ name }) => name)).toEqual(['Kept']);
     expect(forgotten.savedWindows).toEqual([
-      { kind: 'main', target: { kind: 'brain', brain: localBrain(2) }, bounds: null },
+      { kind: 'main', target: { kind: 'brain', brain: localBrain(2) }, bounds: FRAME },
       { kind: 'main', target: null, bounds: null },
     ]);
   });
@@ -817,7 +824,7 @@ describe('state-store (recentFiles — durable loose-file LRU)', () => {
   });
 
   test('addRecentFile prepends and does NOT touch lastOpenedProject', () => {
-    const withBrain = addRecentBrain(emptyState(), '/tmp/proj', 'proj');
+    const withBrain = { ...emptyState(), lastOpenedProject: '/tmp/proj' };
     const next = addRecentFile(withBrain, '/notes/todo.md', 'todo.md');
     expect(next.recentFiles.length).toBe(1);
     expect(next.recentFiles[0]?.path).toBe('/notes/todo.md');
@@ -889,15 +896,6 @@ describe('state-store (projectWindowBounds — per-project window frame memory)'
     let s = setBrainWindowBounds(emptyState(), '/tmp/a', BOUNDS);
     s = setBrainWindowBounds(s, '/tmp/a', { ...BOUNDS, x: 640, isMaximized: true });
     expect(s.projectWindowBounds['/tmp/a']).toEqual({ ...BOUNDS, x: 640, isMaximized: true });
-  });
-
-  test('removeRecentBrain drops the window-bounds entry alongside the recent entry', () => {
-    let s = addRecentBrain(emptyState(), '/tmp/a', 'a');
-    s = setBrainWindowBounds(s, '/tmp/a', BOUNDS);
-    s = setBrainWindowBounds(s, '/tmp/b', BOUNDS);
-    const next = removeRecentBrain(s, '/tmp/a');
-    expect(next.projectWindowBounds['/tmp/a']).toBeUndefined();
-    expect(next.projectWindowBounds['/tmp/b']).toEqual(BOUNDS);
   });
 });
 
@@ -979,13 +977,15 @@ describe('state-store (noteWindowBounds — per-project pop-out frame memory)', 
     expect(noteWindowBoundsOf(parsed ?? emptyState(), localBrain(2))).toBeUndefined();
   });
 
-  test('removeRecentBrain clears the pop-out slot with everything else', () => {
-    let s = setNoteWindowBounds(emptyState(), '/tmp/a', FRAME);
-    s = setBrainWindowBounds(s, '/tmp/a', FRAME);
-    s = removeRecentBrain(s, '/tmp/a');
-
-    expect(s.noteWindowBounds['/tmp/a']).toBeUndefined();
-    expect(s.projectWindowBounds['/tmp/a']).toBeUndefined();
+  test('loading legacy state discards both the pop-out and main frame keyed by path', () => {
+    const state = parseAppState({
+      recentProjects: [{ path: '/tmp/a', name: 'a', lastOpenedAt: '2026-11-12' }],
+      projectWindowBounds: { '/tmp/a': FRAME },
+      noteWindowBounds: { '/tmp/a': FRAME },
+    });
+    assert(state);
+    expect(state.noteWindowBounds['/tmp/a']).toBeUndefined();
+    expect(state.projectWindowBounds['/tmp/a']).toBeUndefined();
   });
 
   test('the schema version is unchanged — the field is additive', () => {
@@ -1031,35 +1031,15 @@ describe('state-store (doc restore entries — popped-out note windows)', () => 
 describe('cloud brain recents and restore', () => {
   const URL = 'https://ok.example.com/projects/abc-123';
 
-  test('addRecentCloudBrain records the brain url and makes it last-opened', () => {
-    const state = addRecentCloudBrain(emptyState(), URL, 'Team Wiki');
-    expect(state.recentProjects[0]).toMatchObject({
-      path: URL,
-      name: 'Team Wiki',
-      kind: 'cloud',
-      projectUrl: URL,
-    });
-    expect(state.lastOpenedProject).toBe(URL);
-  });
-
-  test('addRecentCloudBrain de-duplicates by brain url', () => {
-    let state = addRecentCloudBrain(emptyState(), URL, 'Team Wiki');
-    state = addRecentCloudBrain(state, URL, 'Team Wiki (renamed)');
-    expect(state.recentProjects.length).toBe(1);
-    expect(state.recentProjects[0]?.name).toBe('Team Wiki (renamed)');
-  });
-
-  test('addRecentCloudBrain remembers the issuer and keeps it when reopened without one', () => {
-    let state = addRecentCloudBrain(emptyState(), URL, 'Team Wiki', 'https://cp.inkeep.com/auth');
-    expect(state.recentProjects[0]?.issuer).toBe('https://cp.inkeep.com/auth');
-    state = addRecentCloudBrain(state, URL, 'Team Wiki');
-    expect(state.recentProjects[0]?.issuer).toBe('https://cp.inkeep.com/auth');
-  });
-
-  test('removeRecentBrain drops a cloud recent by its url key', () => {
-    const state = removeRecentBrain(addRecentCloudBrain(emptyState(), URL, 'Team Wiki'), URL);
-    expect(state.recentProjects).toEqual([]);
-    expect(state.lastOpenedProject).toBeNull();
+  test('reopening and forgetting a cloud brain preserve the device brain with the same ID', () => {
+    const local = { brain: localBrain(1), name: 'Notes', openedAt: '2026-11-16T10:00:00Z' };
+    const cloud = { brain: cloudBrain(1), name: 'Team Wiki', openedAt: '2026-11-16T11:00:00Z' };
+    const both = recordRecentBrain(recordRecentBrain(emptyState(), local), cloud);
+    expect(both.recentBrains).toEqual([cloud, local]);
+    const renamed = { ...cloud, name: 'Renamed', openedAt: '2026-11-16T12:00:00Z' };
+    const reopened = recordRecentBrain(both, renamed);
+    expect(reopened.recentBrains).toEqual([renamed, local]);
+    expect(forgetRecentBrain(reopened, cloud.brain).recentBrains).toEqual([local]);
   });
 
   test('a cloud RestoredWindow keys and survives without a disk probe', () => {
