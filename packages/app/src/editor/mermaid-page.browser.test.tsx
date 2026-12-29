@@ -2,7 +2,7 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { act } from '@testing-library/react';
 import { type Editor, isMacOS } from '@tiptap/core';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, type Locator, page, userEvent } from 'vitest/browser';
+import { cdp, commands, type Locator, page, userEvent } from 'vitest/browser';
 import { getDiagramFind } from '@/editor/active-editor';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
@@ -782,6 +782,15 @@ describe('a label edited in the diagram', () => {
 
   const openLabels = (editor: Editor) =>
     editor.view.dom.querySelectorAll('.ok-mermaid-svg [contenteditable="true"]').length;
+
+  test('typing follows a phrase inserted after a space in a diagram label', async () => {
+    const { editor } = await renderDiagramPage(fence('sequenceDiagram\nGuide->>Reader: Signal'));
+    await openLabel(label('Signal'));
+    await userEvent.keyboard('{End} ');
+    await cdp().send('Input.insertText', { text: 'from the ' });
+    await userEvent.keyboard('dock{Enter}');
+    await expect.poll(() => saved(editor)).toContain('Guide->>Reader: Signal from the dock');
+  });
 
   test.each([
     ['Gantt', schedule, 'Survey readers', 'ControlOrMeta'],
