@@ -105,6 +105,7 @@ import {
 import { EditorHeader } from './EditorHeader';
 import { EditorModeToggle } from './EditorModeToggle';
 import { EditorSidebarsContextMenu } from './EditorSidebarsContextMenu';
+import { goOnInOtherView, leaveView } from './editor-destination-focus';
 import {
   type AskAiAboutSelectionRequest,
   requestAskAiBox,
@@ -146,6 +147,7 @@ type ModeChangeState = {
 
 function useModeChangeHandler(state: ModeChangeState) {
   const current = useRef(state);
+  const goingOn = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     current.current = state;
   });
@@ -155,14 +157,19 @@ function useModeChangeHandler(state: ModeChangeState) {
       return;
     }
     const currentState = current.current;
+    goingOn.current?.();
+    goingOn.current = null;
     if (currentState.documentPath && currentState.provider && currentState.mode !== mode) {
+      const shared = currentState.provider.document;
+      leaveView(currentState.documentPath, currentState.mode, shared);
       captureModeSwitchAnchor({
         from: currentState.mode,
         to: mode,
         documentPath: currentState.documentPath,
-        ytext: currentState.provider.document.getText('source'),
+        ytext: shared.getText('source'),
       });
       requestPreviewTabPromotion(currentState.documentPath);
+      goingOn.current = goOnInOtherView(currentState.documentPath, mode, shared);
     }
     currentState.setMode(mode);
     currentState.setPersistedMode(mode);
@@ -1248,11 +1255,15 @@ export function EditorPane() {
     });
   }, []);
 
+  const viewInSource = useEffectEvent((documentPath: string) => {
+    if (documentPath !== activePath) return;
+    if (canViewInSource && activeProvider)
+      leaveView(activePath, 'wysiwyg', activeProvider.document);
+    setEditorMode('source');
+  });
   useEffect(() => {
-    return subscribeToViewInSource(({ documentPath }) => {
-      if (documentPath === activePath) setEditorMode('source');
-    });
-  }, [activePath, setEditorMode]);
+    return subscribeToViewInSource(({ documentPath }) => viewInSource(documentPath));
+  }, []);
 
   return (
     <>

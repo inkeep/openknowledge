@@ -156,6 +156,10 @@ export interface LandingScrollOwner {
 
 const landingScrollOwners = new Map<string, Set<LandingScrollOwner>>();
 
+export function isLanding(documentPath: string): boolean {
+  return landingScrollOwners.has(documentPath);
+}
+
 export function registerLandingScrollOwner(
   documentPath: string,
   owner: LandingScrollOwner,

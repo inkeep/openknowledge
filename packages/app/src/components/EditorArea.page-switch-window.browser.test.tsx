@@ -1,7 +1,11 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, XmlText } from 'yjs';
+import { getEditorForDoc } from '@/editor/active-editor';
 import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
+import { isLanding } from '@/editor/scroll-restore-coordination';
+import { ySyncPositions } from '@/editor/ysync-positions';
 import { openPaneWindow } from './pane-window.test-helper';
 
 const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
@@ -221,6 +225,157 @@ test('an empty page returned to after several others holds only its own words, i
   await page.getByRole('textbox', { name: 'Page content' }).click();
   await userEvent.keyboard('First words');
   await expect.poll(editorsOnScreen).toEqual(['First words']);
+});
+
+function writeElsewhere(path: string, words: string) {
+  const editor = getEditorForDoc(path);
+  const page = editor && ySyncPositions(editor.state)?.doc;
+  if (!page) throw new Error(`${path} is not open`);
+  const elsewhere = new Doc();
+  applyUpdate(elsewhere, encodeStateAsUpdate(page));
+  const paragraph = new XmlElement('paragraph');
+  paragraph.insert(0, [new XmlText(words)]);
+  elsewhere.getXmlFragment('default').push([paragraph]);
+  applyUpdate(page, encodeStateAsUpdate(elsewhere));
+  elsewhere.destroy();
+}
+
+test('after a look at the other view typing goes on where one stopped, if the page is still the same and the place in sight, and what else has the keyboard keeps it', async () => {
+  const steps = Array.from({ length: 80 }, (_, nth) => `Step ${nth}`).join('\n\n');
+  await openPaneWindow({
+    documents: ['morning.md'],
+    documentText: () => `# Morning\n\n${steps}\n\n# Evening`,
+  });
+  const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+  const source = page.getByRole('textbox', { name: 'Markdown source', exact: true });
+  const markdown = page.getByRole('button', { name: 'Markdown editor' });
+  const changeView = () => userEvent.keyboard('{ControlOrMeta>}{Alt>}m{/Alt}{/ControlOrMeta}');
+  const scrolled = () => document.querySelector('.editor-doc-scroll')?.scrollTop;
+  await row('morning.md').dblClick();
+  await heading('Morning').click();
+  await userEvent.keyboard('{End} walk');
+
+  await changeView();
+  await expect.element(source).toBeVisible();
+  await userEvent.keyboard('x');
+  await expect.element(source).not.toMatchTextContent(/x/);
+  await changeView();
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard(' home');
+  await expect.element(heading('Morning walk home')).toBeVisible();
+  await changeView();
+  await changeView();
+  await expect.element(text).toBeVisible();
+  await userEvent.keyboard('ward');
+  await expect.element(heading('Morning walk homeward')).toBeVisible();
+  await changeView();
+  await source.getByText('# Morning').click();
+  await userEvent.keyboard('{End} run');
+  await changeView();
+  await expect.element(text).toBeVisible();
+  await changeView();
+  await expect.element(source).toHaveFocus();
+  await userEvent.keyboard('s');
+  await expect.element(source).toMatchTextContent('# Morning runs');
+  await changeView();
+
+  await heading('Evening').click();
+  await userEvent.keyboard('{End} swim');
+  await changeView();
+  await expect.element(source).toBeVisible();
+  await expect.poll(scrolled).toBeGreaterThan(0);
+  await expect.poll(() => isLanding('morning.md')).toBe(false);
+  await userEvent.keyboard('{Home}');
+  await expect.poll(scrolled).toBe(0);
+  await changeView();
+  await expect.element(heading('Morning walk homeward')).toBeInViewport();
+  await userEvent.keyboard('x');
+  await expect.element(text).not.toMatchTextContent(/x/);
+
+  await heading('Evening swim').click();
+  await userEvent.keyboard('{End}');
+  await changeView();
+  await expect.element(source).toBeVisible();
+  writeElsewhere('morning.md', 'From elsewhere');
+  await changeView();
+  await expect.element(page.getByText('From elsewhere')).toBeInViewport();
+  await userEvent.keyboard('x');
+  await expect.element(text).not.toMatchTextContent(/x/);
+
+  const message = document.createElement('input');
+  document.body.append(message);
+  onTestFinished(() => message.remove());
+  await heading('Evening swim').click();
+  await userEvent.keyboard('{End}s');
+  await changeView();
+  await expect.element(source).toBeVisible();
+  message.focus();
+  await changeView();
+  await expect.element(text).toBeVisible();
+  await userEvent.keyboard('a');
+  expect(message.value).toBe('a');
+
+  await heading('Evening swims').click();
+  await changeView();
+  await expect.element(source).toBeVisible();
+  const button = markdown.element();
+  const giveNoFocusLikeSafari16 = () => button.blur();
+  button.addEventListener('focus', giveNoFocusLikeSafari16);
+  await markdown.click();
+  button.removeEventListener('focus', giveNoFocusLikeSafari16);
+  await expect.element(text).toBeVisible();
+  await userEvent.keyboard('x');
+  await expect.element(text).not.toMatchTextContent(/x/);
+  await changeView();
+  await expect.element(source).toBeVisible();
+
+  const region = document.querySelector<HTMLElement>('.editor-doc-scroll');
+  region?.focus();
+  await changeView();
+  await expect.element(text).toBeVisible();
+  expect(document.activeElement).toBe(region);
+});
+
+test('letters stay out of a page that one has written in from its other view, or whose property one typed last, and that property is saved', async () => {
+  await openPaneWindow({
+    documents: ['morning.md'],
+    documentText: () => '---\ncity: London\n---\n\n# Morning',
+  });
+  const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+  const city = page.getByRole('textbox', { name: 'city value', exact: true });
+  const source = page.getByRole('textbox', { name: 'Markdown source', exact: true });
+  const markdown = page.getByRole('button', { name: 'Markdown editor' });
+  const changeView = () => userEvent.keyboard('{ControlOrMeta>}{Alt>}m{/Alt}{/ControlOrMeta}');
+  const expectNoLetters = async () => {
+    await expect.element(text).toBeVisible();
+    await userEvent.keyboard('x');
+    await expect.element(text).toHaveTextContent('Morning walk');
+  };
+  await row('morning.md').dblClick();
+  await heading('Morning').click();
+  await userEvent.keyboard('{End} walk');
+
+  await changeView();
+  await source.click();
+  await userEvent.keyboard('y');
+  await changeView();
+  await expectNoLetters();
+
+  await heading('Morning walk').click();
+  await userEvent.keyboard('{End}');
+  await city.fill('Paris');
+  await changeView();
+  await expect.element(source).toMatchTextContent('city: Paris');
+  await changeView();
+  await expectNoLetters();
+  await city.fill('Rome');
+  await markdown.click();
+  await expect.element(source).toMatchTextContent('city: Rome');
+  await markdown.click();
+  await expectNoLetters();
+  await city.fill('Oslo');
+  await userEvent.keyboard('{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}');
+  await expect.element(source).toMatchTextContent('city: Oslo');
 });
 
 test('a tab shortcut returns the keyboard to a page that appears late, also after letters, but not after a key that scrolls, and to the one chosen last', async () => {

@@ -1,7 +1,12 @@
+import type { EditorView as SourceView } from '@codemirror/view';
+import type { Editor } from '@tiptap/core';
+import type { Node as PageNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
+import type { EditorView as PageView } from '@tiptap/pm/view';
 import { type RefObject, useLayoutEffect } from 'react';
-import { type Doc, decodeStateVector, encodeStateVector, getState } from 'yjs';
+import { type Doc, decodeStateVector, encodeStateVector, getState, type Transaction } from 'yjs';
 import { getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
+import { caretPlaceIsInSight } from '@/editor/caret-reveal';
 import {
   DOCUMENT_SCROLL_HOST_SELECTOR,
   FULL_PAGE_CM_SCROLLPORTS,
@@ -14,11 +19,17 @@ import {
   subscribeFullPageCmViewRegistry,
 } from '@/editor/full-page-cm-views';
 import type { ProviderPool } from '@/editor/provider-pool';
+import { isLanding } from '@/editor/scroll-restore-coordination';
+import {
+  peekPendingSourceNavigation,
+  peekPendingWysiwygNavigation,
+} from '@/editor/source-editor-navigation';
+import type { EditorModeValue } from '@/editor/use-editor-mode';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { positionsAt, type SelectionPlace, selectionPlace } from '@/editor/ysync-positions';
 import { getBrainScope } from '@/lib/brain-scope';
 import { coarsePointer } from '@/lib/coarse-pointer';
-import { lastInputWasTouch } from '@/lib/input-modality';
+import { lastInputWasKeyboard, lastInputWasTouch } from '@/lib/input-modality';
 
 const DESTINATION_FOCUS_DEADLINE_MS = 10_000;
 export const UNREAD_LETTERS_DEADLINE_MS = 2_000;
@@ -147,19 +158,33 @@ const KEYS_THAT_MOVE_ON = [
   'End',
 ];
 
-function goToSource({ view, host, commands }: FullPageCmEntry, toWrite: boolean): void {
+function canTypeOnInSource({ view, host, commands }: FullPageCmEntry): boolean {
   const { readOnly, selection } = view.state;
   const keepsItsCaret = host === 'sourceEditor';
-  const hasWrittenHere = commands?.canUndo(view);
+  const hasWrittenHere = commands?.canUndo(view) === true;
   const hasOneCaret = selection.ranges.length === 1 && selection.main.empty;
-  if (!toWrite || !keepsItsCaret || !hasWrittenHere || readOnly || !hasOneCaret) {
+  return keepsItsCaret && hasWrittenHere && !readOnly && hasOneCaret;
+}
+
+function canTypeOnInPage(editor: Editor, view: PageView): boolean {
+  const hasWrittenHere = editor.can().undo();
+  return hasWrittenHere && view.editable && view.state.selection.empty;
+}
+
+function drawCaretAtOnce(view: SourceView): void {
+  const { node, offset } = view.domAtPos(view.state.selection.main.head);
+  getSelection()?.collapse(node, offset);
+}
+
+function goToSource(entry: FullPageCmEntry, toWrite: boolean): void {
+  const { view, host } = entry;
+  if (!toWrite || !canTypeOnInSource(entry)) {
     focusPageForReading(view.contentDOM.closest<HTMLElement>(FULL_PAGE_CM_SCROLLPORTS[host]));
     return;
   }
   view.focus();
   view.dispatch({ scrollIntoView: true });
-  const { node, offset } = view.domAtPos(selection.main.head);
-  getSelection()?.collapse(node, offset);
+  drawCaretAtOnce(view);
 }
 
 export function goToOpenedPage(
@@ -196,11 +221,126 @@ export function goToOpenedPage(
       return;
     }
     stop();
-    const hasWrittenHere = editor.can().undo();
-    if (toWrite && hasWrittenHere && view.editable && view.state.selection.empty) view.focus();
+    if (toWrite && canTypeOnInPage(editor, view)) view.focus();
     else focusPageForReading(view.dom.closest<HTMLElement>(DOCUMENT_SCROLL_HOST_SELECTOR));
   };
   frame = requestAnimationFrame(focusOnceShown);
+  return stop;
+}
+
+interface ShownView {
+  readonly text: HTMLElement;
+  readonly holdPlace: () => () => boolean;
+  readonly canTypeOn: () => boolean;
+  readonly typeOn: () => void;
+}
+
+function hasSameText(page: PageNode, before: PageNode): boolean {
+  return page.content.size === before.content.size && page.textContent === before.textContent;
+}
+
+function shownView(documentPath: string, mode: EditorModeValue): ShownView | undefined {
+  if (mode === 'source') {
+    const source = getFullPageCmEntryForDoc(documentPath);
+    if (source?.host !== 'sourceEditor' || !canTakeFocus(source.view.contentDOM)) return undefined;
+    const { view } = source;
+    return {
+      text: view.contentDOM,
+      holdPlace: () => {
+        const { doc, selection } = view.state;
+        return () => view.state.doc.eq(doc) && view.state.selection.eq(selection);
+      },
+      canTypeOn: () => canTypeOnInSource(source),
+      typeOn: () => {
+        view.focus();
+        drawCaretAtOnce(view);
+      },
+    };
+  }
+  const editor = getEditorForDoc(documentPath);
+  const view = editor ? getEditorView(editor) : undefined;
+  if (!editor || !view || !canTakeFocus(view.dom)) return undefined;
+  return {
+    text: view.dom,
+    holdPlace: () => {
+      const { doc, selection } = view.state;
+      return () => hasSameText(view.state.doc, doc) && view.state.selection.eq(selection);
+    },
+    canTypeOn: () => canTypeOnInPage(editor, view),
+    typeOn: () => view.focus(),
+  };
+}
+
+const ownEdits = new WeakMap<Doc, { count: number }>();
+const textsLeft = new WeakMap<HTMLElement, () => boolean>();
+
+function countOwnEdits(shared: Doc): { readonly count: number } {
+  const counted = ownEdits.get(shared);
+  if (counted) return counted;
+  const edits = { count: 0 };
+  ownEdits.set(shared, edits);
+  shared.on('afterTransaction', ({ local, changed }: Transaction) => {
+    if (local && changed.size > 0) edits.count += 1;
+  });
+  return edits;
+}
+
+export function leaveView(documentPath: string, mode: EditorModeValue, shared: Doc): void {
+  const field = document.activeElement;
+  const isInPage = field?.parentElement?.closest(DOCUMENT_SCROLL_HOST_SELECTOR);
+  if (isInPage && field instanceof HTMLElement) field.blur();
+  const view = shownView(documentPath, mode);
+  if (!view) return;
+  textsLeft.delete(view.text);
+  if (field !== view.text) return;
+  const isInPlace = view.holdPlace();
+  const edits = countOwnEdits(shared);
+  const { count } = edits;
+  textsLeft.set(view.text, () => edits.count === count && isInPlace());
+}
+
+function isUsedElsewhere(focused: Element | null): boolean {
+  return (
+    focused instanceof HTMLElement &&
+    focused !== document.body &&
+    !focused.matches(READING_PLACES) &&
+    canTakeFocus(focused)
+  );
+}
+
+export function goOnInOtherView(
+  documentPath: string,
+  mode: EditorModeValue,
+  shared: Doc,
+): () => void {
+  if (coarsePointer() || !lastInputWasKeyboard() || !ownEdits.has(shared)) return () => {};
+  const placeToShow =
+    mode === 'source' ? peekPendingSourceNavigation : peekPendingWysiwygNavigation;
+  let frame = 0;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    stopWaiting();
+  };
+  const typeOn = () => {
+    const shown = shownView(documentPath, mode);
+    if (!shown?.canTypeOn() || isUsedElsewhere(document.activeElement)) return;
+    if (textsLeft.get(shown.text)?.() !== true) return;
+    if (caretPlaceIsInSight(documentPath, mode)) shown.typeOn();
+  };
+  const stopWaiting = onDestinationFocusAbandoned((event) => {
+    if (!(event instanceof KeyboardEvent) || KEYS_THAT_MOVE_ON.includes(event.key)) return stop();
+    if (!event.altKey && !event.ctrlKey && !event.metaKey) typeOn();
+  });
+  const follow = () => {
+    const isMoving = isLanding(documentPath) || placeToShow(documentPath) !== null;
+    if (isMoving || shownView(documentPath, mode) === undefined) {
+      frame = requestAnimationFrame(follow);
+      return;
+    }
+    typeOn();
+    stop();
+  };
+  frame = requestAnimationFrame(follow);
   return stop;
 }
 

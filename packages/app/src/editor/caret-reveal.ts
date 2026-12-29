@@ -115,12 +115,20 @@ function visibleBandFor({ scrollport, caretTop, caretBottom }: CaretRevealTarget
   return { top, bottom: roomForTheLine ? bottom : scrollport.getBoundingClientRect().bottom };
 }
 
-export function caretIsInView(documentPath: string, surface: EditorSurface): boolean {
-  const target = __caretRevealTargetFor(documentPath, surface);
-  if (!target || !isWritingIn(target.scrollport)) return false;
+function isInSight(target: CaretRevealTarget): boolean {
   const { top, bottom } = visibleBandFor(target);
   const middle = (target.caretTop + target.caretBottom) / 2;
   return middle >= top && middle <= bottom;
+}
+
+export function caretPlaceIsInSight(documentPath: string, surface: EditorSurface): boolean {
+  const target = __caretRevealTargetFor(documentPath, surface);
+  return target !== null && isInSight(target);
+}
+
+export function caretIsInView(documentPath: string, surface: EditorSurface): boolean {
+  const target = __caretRevealTargetFor(documentPath, surface);
+  return target !== null && isWritingIn(target.scrollport) && isInSight(target);
 }
 
 export function keepCaretInView({

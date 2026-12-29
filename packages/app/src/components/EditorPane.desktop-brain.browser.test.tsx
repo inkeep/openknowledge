@@ -989,7 +989,10 @@ describe('EditorPane pane visibility for the header', () => {
     );
     const editor = {
       isDestroyed: false,
-      editorView: { state: { doc, selection: { from: doc.child(0).nodeSize + 1 } } },
+      editorView: {
+        dom: document.createElement('div'),
+        state: { doc, selection: { from: doc.child(0).nodeSize + 1 } },
+      },
     } as unknown as Editor;
     registerEditor(TEST_DOC, editor);
     const shownAtJump: Array<string | null> = [];
