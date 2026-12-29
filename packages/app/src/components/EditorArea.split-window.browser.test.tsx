@@ -108,7 +108,9 @@ test('a heading picked in the panel cover focuses the page that was just split o
   release();
   const heading = pane(2).getByRole('heading', { name: 'Heading of second.md' });
   await expect.element(heading).toBeVisible();
-  await expect.element(page.elementLocator(focusableAround(heading.element()))).toHaveFocus();
+  await expect
+    .element(pane(2).getByRole('region', { name: 'second.md', exact: true }))
+    .toHaveFocus();
 
   await pressBefore(pane(1).getByText('Words in first.md', { exact: true }), 'in');
   await userEvent.keyboard('x');

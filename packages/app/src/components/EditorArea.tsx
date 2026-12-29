@@ -64,6 +64,7 @@ import {
   useDocumentContext,
   useDocumentTransition,
 } from '@/editor/DocumentContext';
+import { focusPageForReading } from '@/editor/document-scrollports';
 import { savedSessionOpensDocument } from '@/editor/editor-tabs';
 import {
   FindReplaceController,
@@ -580,7 +581,7 @@ function useDocPanelDestinationCompletion(
         return;
       }
       if (target.closest('[inert]') !== null || target.getClientRects().length === 0) return;
-      target.focus({ preventScroll: true });
+      focusPageForReading(target);
       if (target.ownerDocument.activeElement === target) abandon();
     };
     const observer = new MutationObserver(focusDestination);

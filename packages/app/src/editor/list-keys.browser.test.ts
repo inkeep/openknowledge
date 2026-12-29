@@ -52,6 +52,13 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: '4. north\n5. east\n6. 7\\. west\n\n- sun\n- sky\n- sand\n',
   },
   {
+    name: 'a code block begun in a point and taken back leaves the cursor behind its backticks',
+    page: '- Above\n\nblue plum\n',
+    caretBefore: 'blue',
+    keys: '{ArrowLeft}{Enter}```{Enter}{Backspace}x',
+    becomes: '- Above\n- \\`\\`\\`x\n\nblue plum\n',
+  },
+  {
     name: 'a minus sign stays in a list that began with a plus',
     page: '',
     keys: '+ cheap{Enter}- far away{Enter}+ sunny',
@@ -229,6 +236,15 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
   await userEvent.keyboard(keys);
 
   expect(markdown.serialize(editor.getJSON())).toBe(becomes);
+});
+
+test('a code block begun on a line and taken back leaves the cursor behind its backticks', async () => {
+  const editor = openPage('Above\n\nblue plum\n');
+  editor.commands.setTextSelection(textPosition(editor, 'blue'));
+  await userEvent.keyboard('{ArrowLeft}{Enter}```{Enter}');
+  expect(editor.isActive('codeBlock')).toBe(true);
+  await userEvent.keyboard('{Backspace}x');
+  expect(markdown.serialize(editor.getJSON())).toBe('Above\n\n\\`\\`\\`x\n\nblue plum\n');
 });
 
 test.each(['- - -', '* * * '])(

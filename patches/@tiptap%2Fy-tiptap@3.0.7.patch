@@ -1,5 +1,5 @@
 diff --git a/dist/y-tiptap.cjs b/dist/y-tiptap.cjs
-index 824431ff7f54b8883442bc063c5addaa781ed5c5..13fe0b297ff00e032bc3808735dc1499f3601571 100644
+index 824431ff7f54b8883442bc063c5addaa781ed5c5..d6431858e1ee080e4e4889ecbd78cd72ee4320ab 100644
 --- a/dist/y-tiptap.cjs
 +++ b/dist/y-tiptap.cjs
 @@ -21,6 +21,7 @@ var map = require('lib0/map');
@@ -38,7 +38,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..13fe0b297ff00e032bc3808735dc1499
                  /** @type {Y.Doc} */ (pluginState.doc).transact((tr) => {
                    tr.meta.set('addToHistory', pluginState.addToHistory);
                    binding._prosemirrorChanged(view.state.doc);
-@@ -315,98 +319,115 @@ const ySyncPlugin = (yXmlFragment, {
+@@ -315,98 +319,119 @@ const ySyncPlugin = (yXmlFragment, {
    return plugin
  };
  
@@ -216,6 +216,10 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..13fe0b297ff00e032bc3808735dc1499
 +      const h = head.pos ?? anchor.pos;
 +      if (a === null || h === null) return
 +      const $anchor = tr.doc.resolve(a);
++      if (relSel.type === 'gapcursor' && !lost && !$anchor.parent.inlineContent) {
++        tr.setSelection(new GapCursor($anchor));
++        return
++      }
 +      let selection = prosemirrorState.TextSelection.between($anchor, tr.doc.resolve(h));
 +      if (!(selection instanceof prosemirrorState.TextSelection)) {
 +        if (!GapCursor.valid($anchor)) return
@@ -1350,7 +1354,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..13fe0b297ff00e032bc3808735dc1499
      return {
        destroy: () => {
 diff --git a/dist/y-tiptap.js b/dist/y-tiptap.js
-index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..c6b00121298f4d255baeb200fbbf24b7dd81aec3 100644
+index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..0a343ae4514dbdcdf96b03ad366b0b24a8d6bce8 100644
 --- a/dist/y-tiptap.js
 +++ b/dist/y-tiptap.js
 @@ -19,6 +19,7 @@ import * as map from 'lib0/map';
@@ -1389,7 +1393,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..c6b00121298f4d255baeb200fbbf24b7
                  /** @type {Y.Doc} */ (pluginState.doc).transact((tr) => {
                    tr.meta.set('addToHistory', pluginState.addToHistory);
                    binding._prosemirrorChanged(view.state.doc);
-@@ -281,98 +285,115 @@ const ySyncPlugin = (yXmlFragment, {
+@@ -281,98 +285,119 @@ const ySyncPlugin = (yXmlFragment, {
    return plugin
  };
  
@@ -1567,6 +1571,10 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..c6b00121298f4d255baeb200fbbf24b7
 +      const h = head.pos ?? anchor.pos;
 +      if (a === null || h === null) return
 +      const $anchor = tr.doc.resolve(a);
++      if (relSel.type === 'gapcursor' && !lost && !$anchor.parent.inlineContent) {
++        tr.setSelection(new GapCursor($anchor));
++        return
++      }
 +      let selection = TextSelection.between($anchor, tr.doc.resolve(h));
 +      if (!(selection instanceof TextSelection)) {
 +        if (!GapCursor.valid($anchor)) return

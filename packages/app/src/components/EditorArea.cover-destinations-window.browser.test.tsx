@@ -143,10 +143,21 @@ async function expectReading(text: string) {
 test('a place picked in the information cover opens in front of it with the keyboard in the page', async () => {
   await openNote();
   for (let visit = 0; visit < 2; visit += 1) {
+    editorSurface().focus();
+    await userEvent.keyboard('{ControlOrMeta>}{Home}{/ControlOrMeta}{Shift>}{End}{/Shift}');
+    expect(getSelection()?.toString()).toBe('Note');
     await openInformation('Outline');
     await page.getByRole('button', { name: 'Destination heading', exact: true }).click();
-    await expectReading('Destination heading');
+    await expect.poll(shownCovers).toEqual([]);
     await expect.element(heading('Destination heading')).toBeInViewport();
+    const region = page.getByRole('region', { name: 'note.md', exact: true });
+    await expect.element(region).toHaveFocus();
+    expect(getSelection()?.toString()).toBe('');
+    await scrollPageToTop();
+    await expect.element(heading('Note')).toBeInViewport();
+    await userEvent.keyboard(' x');
+    await expect.element(heading('Note')).not.toBeInViewport();
+    await expect.element(heading('Note')).toBeInTheDocument();
     await scrollPageToTop();
   }
 

@@ -23,6 +23,9 @@ const WRAPPERS: ReadonlySet<string> = new Set([
 const LINKS_AND_WRAPPERS: ReadonlySet<string> = new Set(['a', ...WRAPPERS]);
 const RAISED = forms('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁼⁽⁾ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂ', '⁻');
 const LOWERED = forms('₀₁₂₃₄₅₆₇₈₉₊₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ', '₋');
+const CURRENCY_SIGN = /(?<=^\d+)\s*\p{Sc}$/u;
+const CURRENCY_NAME =
+  /(?<=^\d+)\s*(?:[A-Z]{3}|usd|eur|gbp|Rs|[Dd]ollars?|[Ee]uros?|Fr|kr|zł|Kč|lei|руб|грн)\.?$/u;
 
 function forms(letters: string, minus: string): ReadonlyMap<string, string> {
   return new Map([
@@ -42,18 +45,21 @@ export const rehypeRaiseFigures: Plugin<[], Root> = () => {
       const isRaised = isAt('super', 'sup', el);
       const figures = textOf(el).trim();
       const base = bases.get(el) ?? '';
-      const isCents = isRaised && /^[.,]\d\d$/.test(figures) && /\d ?$/.test(base);
+      const isCents = isRaised && /^[.,]\d\d$/.test(figures) && /\d[ \0]*$/.test(base);
       if (isCents) return SKIP;
       const alphabet = isRaised ? RAISED : LOWERED;
+      const withoutSign = figures.replace(CURRENCY_SIGN, '');
+      const amount = isRaised ? withoutSign.replace(CURRENCY_NAME, '') : withoutSign;
       if (needsSign(figures, alphabet, /[^ \0]$/.test(base))) {
         const isFraction = figures.includes('/');
         const sign = isRaised ? '^' : '_';
         el.children.unshift({ type: 'text', value: isFraction ? `${sign}(` : sign });
         if (isFraction) el.children.push({ type: 'text', value: ')' });
-      } else if (hasForm(figures, alphabet)) {
+      } else if (hasForm(amount, alphabet)) {
         if (holdsOnlyText(el, WRAPPERS)) el.children = [{ type: 'text', value: textOf(el) }];
+        const raised = amount === figures ? /./gsu : /\d/g;
         visit(el, 'text', (node) => {
-          node.value = Array.from(node.value, (character) => formOf(character, alphabet)).join('');
+          node.value = node.value.replace(raised, (character) => formOf(character, alphabet));
         });
       }
       return SKIP;
@@ -76,8 +82,7 @@ function formOf(character: string, alphabet: ReadonlyMap<string, string>): strin
 
 function hasForm(figures: string, alphabet: ReadonlyMap<string, string>): boolean {
   const isWord = /\p{L}{2}/u.test(figures);
-  const [amount] = figures.split(/(?<=^\d+)\s*\p{Sc}$/u);
-  return !isWord && Array.from(amount).every((c) => alphabet.has(c) || /\s/.test(c));
+  return !isWord && Array.from(figures).every((c) => alphabet.has(c) || /\s/.test(c));
 }
 
 function needsSign(
@@ -96,19 +101,22 @@ const SHOWN_OBJECT = '\ufffc';
 function readBases(tree: Root): ReadonlyMap<Element, string> {
   let last = '';
   const bases = new Map<Element, string>();
+  const breakLine = () => {
+    last = last.replace(/[ \0]+$/, '').slice(-1) + SHOWN_BREAK;
+  };
   const read = (node: RootContent): void => {
     if (node.type === 'text') {
       const text = last + node.value;
       const shown = text.trimEnd();
-      last = shown.slice(-1) + (shown === text ? '' : ' ');
+      last = shown.slice(-2) + (shown === text ? '' : ' ');
     }
     if (node.type !== 'element') return;
     if (node.tagName === 'img') last = SHOWN_OBJECT;
     const isApart = node.tagName === 'br' || BLOCK.test(node.tagName);
-    if (isApart) last = SHOWN_BREAK;
+    if (isApart) breakLine();
     bases.set(node, last);
     for (const child of node.children) read(child);
-    if (isApart) last = SHOWN_BREAK;
+    if (isApart) breakLine();
     else if (isAnyLevel(node) && textOf(node).trim() !== '') last = SHOWN_OBJECT;
   };
   for (const node of tree.children) read(node);

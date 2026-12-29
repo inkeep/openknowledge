@@ -1616,7 +1616,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
         scrollHeightBefore,
       });
       if (!claimed) return;
-      detail.onNavigated?.(realView.dom);
+      if (scroller) detail.onNavigated?.(scroller);
       clearTimeout(settleTimer);
       settleTimer = setTimeout(() => {
         emitDiagnosticBreadcrumb(OUTLINE_NAV_SETTLED_BREADCRUMB, {

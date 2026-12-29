@@ -1,6 +1,7 @@
 import { getSchema } from '@tiptap/core';
 import { NodeRangeSelection } from '@tiptap/extension-node-range';
 import { splitBlock } from '@tiptap/pm/commands';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { splitListItem } from '@tiptap/pm/schema-list';
 import {
@@ -1349,6 +1350,26 @@ describe('a writer’s caret while another writer edits the page', () => {
     expect(writer.editor.state.selection.empty).toBe(true);
     type(writer, 'Z');
     expectSavedAndShown(blockTexts, [writer, peer], ['Z'], ['Alpha Z end.', 'Bravo.']);
+  });
+
+  test.each([
+    { where: 'at the end of a page', below: '', rest: [] },
+    { where: 'before a heading', below: '\n## Next\n', rest: ['Next'] },
+  ])('a caret below a picture $where stays there when a peer types above it', ({ below, rest }) => {
+    const [writer, peer] = writersOn(`First\n\n![Orchard](pear.png)\n${below}`);
+    const { editor } = writer;
+    const { tr } = editor.state;
+    editor.dispatch(tr.setSelection(new GapCursor(tr.doc.resolve(blockStart(tr.doc, 2)))));
+
+    typeAtEndOfBlock(peer, 0, ' row');
+    type(writer, 'Caption');
+
+    expectSavedAndShown(
+      blockTexts,
+      [writer, peer],
+      ['Caption'],
+      ['First row', '', 'Caption', ...rest],
+    );
   });
 
   test('list items selected as a range the other writer deletes leave the next key beside the only divider', () => {

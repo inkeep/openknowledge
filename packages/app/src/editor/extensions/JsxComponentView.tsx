@@ -19,9 +19,10 @@ import {
 } from '@inkeep/openknowledge-core/metrics/parse-health';
 import { attributeOnTag } from '@inkeep/openknowledge-core/registry';
 import { Trans, useLingui } from '@lingui/react/macro';
-import type { NodeViewProps } from '@tiptap/core';
+import type { Editor, NodeViewProps } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as PmNode } from '@tiptap/pm/model';
-import { AllSelection, NodeSelection } from '@tiptap/pm/state';
+import { AllSelection, NodeSelection, Selection } from '@tiptap/pm/state';
 import { NodeViewContent, NodeViewWrapper } from '@tiptap/react';
 import {
   ArrowDown,
@@ -104,6 +105,7 @@ import {
 } from '../slash-command/component-items.tsx';
 import { authoredText } from '../utils/authored-text.ts';
 import { formatContainerAriaLabel } from '../utils/editor-strings.ts';
+import { editorVisibleBand } from '../utils/editor-visible-region.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
 import { reconstructSource } from '../utils/reconstruct-source.ts';
 import { WIKI_EMBED_COMPONENTS, wikiEmbedPropsFor } from '../wiki-embed-target.ts';
@@ -323,6 +325,14 @@ export function attrsWithChangedProp(
     props: nextProps,
     sourceDirty: true,
   };
+}
+
+function isCursorPlacedInSight(editor: Editor): boolean {
+  const { doc, selection } = editor.state;
+  if (!selection.empty || selection.eq(Selection.atStart(doc))) return false;
+  const { top, bottom } = editorVisibleBand(editor, selection.head);
+  const cursor = editor.view.coordsAtPos(selection.head);
+  return cursor.top < bottom && cursor.bottom > top;
 }
 
 const MAX_AUTO_CONVERT_ATTEMPTS = 3;
@@ -932,13 +942,11 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   };
 
   const moveCaretOffBlock = ({
-    intoContent,
+    action,
     keepSelection = false,
-    takesFocus = false,
   }: {
-    intoContent: boolean;
+    action: 'finish-properties' | 'dismiss' | 'save-source';
     keepSelection?: boolean;
-    takesFocus?: boolean;
   }) => {
     const startsNewLine = isJustInserted.current && !keepSelection;
     if (!isActiveDocument) return;
@@ -952,6 +960,13 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         const isWholePage = selection instanceof AllSelection;
         const isInBlock = selection.from >= p && selection.from < p + nodeSize;
         const isThisBlock = selection instanceof NodeSelection && selection.from === p;
+        if (action === 'finish-properties' && !isWholePage && !isThisBlock) {
+          if (selectionInside(editor.view, p, nodeSize) || isCursorPlacedInSight(editor)) return;
+          const { tr } = editor.state;
+          const gap = new GapCursor(tr.doc.resolve(p + nodeSize));
+          editor.view.dispatch(tr.setSelection(gap).scrollIntoView());
+          return;
+        }
         if (!isWholePage && !isInBlock) return;
         if (keepSelection && !isWholePage && !isThisBlock) return;
         const moveCaretBelow = () =>
@@ -961,7 +976,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
               moveCaretAfterNode(editor.view, p, nodeSize);
         if (isSelfClosingLeaf) {
           if (moveCaretBelow()) return;
-        } else if (intoContent) {
+        } else if (action !== 'dismiss') {
           if (!isWholePage && !isThisBlock) return;
           if (moveCaretIntoNode(editor.view, p, nodeSize) || moveCaretBelow()) return;
         }
@@ -979,7 +994,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         );
       }
     };
-    if (!takesFocus) {
+    if (action !== 'finish-properties') {
       requestAnimationFrame(move);
       return;
     }
@@ -993,17 +1008,16 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     setPopoverOpen(open);
     if (!open) {
       moveCaretOffBlock({
-        intoContent: false,
+        action: 'dismiss',
         keepSelection: reason === 'outside-press' || reason === 'focus-out',
       });
     }
   };
 
   const finishProperties = () => {
-    const isLeavingField = document.activeElement?.matches('input, textarea') === true;
     settleFocusedProp();
     setPopoverOpen(false);
-    moveCaretOffBlock({ intoContent: true, takesFocus: !isLeavingField });
+    moveCaretOffBlock({ action: 'finish-properties' });
   };
 
   const componentHost =
@@ -1427,7 +1441,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           onSave={(value) => {
             const target = resolveElementActionTarget('edit-source');
             if (!target) return;
-            moveCaretOffBlock({ intoContent: true });
+            moveCaretOffBlock({ action: 'save-source' });
             const { pos: livePos, node: curNode } = target;
             const nextAttrs = attrsWithSavedSource(curNode.attrs, editableSource.propName, value);
             if (!nextAttrs) return;

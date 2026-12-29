@@ -166,6 +166,12 @@ describe('typing after a change to the properties of a block component', () => {
     ['below text, inserted and closed with Escape', 'Notes\n\n', openAsAnInsertDoes, pressEscape],
     ['below text, inserted and closed with Enter', 'Notes\n\n', openAsAnInsertDoes, pressEnter],
     ['below text, inserted and closed with Done', 'Notes\n\n', openAsAnInsertDoes, pressDone],
+    [
+      'below a heading, opened from the toolbar and closed with Done',
+      '# Notes\n\n',
+      openFromTheToolbar,
+      pressDone,
+    ],
     ['below another image, inserted', FIRST_IMAGE, openAsAnInsertDoes, pressEscape],
     ['below another image, opened from the toolbar', FIRST_IMAGE, openFromTheToolbar, pressEscape],
     [
@@ -347,6 +353,85 @@ describe('typing after a change to the properties of a block component', () => {
     await typeOnceClosed(editor, 'Typed ');
 
     await expect.element(page.getByText('Typed Second')).toBeVisible();
+  });
+
+  test('goes below the callout whose settings were opened from another paragraph', async () => {
+    const editor = mountEditor(`Notes\n\n${CALLOUT}`);
+    await openCalloutProperties(await renderedCalloutParagraph());
+    await pressDone();
+    await typeOnceClosed(editor, 'After');
+
+    expect(manager.serialize(editor.getJSON())).toBe(`Notes\n\n${CALLOUT}\nAfter\n`);
+  });
+
+  test('takes the first letter typed after Enter in an existing picture’s description', async () => {
+    const editor = mountEditor(`Notes\n\n<img src="${DISPLAYABLE}" alt="Shot" />\n`);
+    await openFromTheToolbar();
+    await userEvent.fill(page.getByRole('textbox', { name: 'Alt' }), 'A basket');
+
+    const takesLettersAtOnce = new Promise((resolve) => {
+      window.addEventListener('keydown', () => resolve(editor.view.hasFocus()), { once: true });
+    });
+    await pressEnter();
+    expect(await takesLettersAtOnce).toBe(true);
+    await userEvent.keyboard('New');
+
+    expect(manager.serialize(editor.getJSON())).toBe(
+      `Notes\n\n<img src="${DISPLAYABLE}" alt="A basket" />\n\nNew\n`,
+    );
+  });
+
+  test('waits for typing to add a line between an existing picture and the next heading', async () => {
+    const image = `<img src="${DISPLAYABLE}" alt="Shot" />`;
+    const source = `Notes\n\n${image}\n\n## Next\n`;
+    const editor = mountEditor(source);
+    await openFromTheToolbar();
+    await pressDone();
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    expect(manager.serialize(editor.getJSON())).toBe(source);
+
+    await userEvent.keyboard('After');
+    expect(manager.serialize(editor.getJSON())).toBe(`Notes\n\n${image}\n\nAfter\n\n## Next\n`);
+  });
+
+  test.each([
+    {
+      goes: 'on in a sentence in sight',
+      marked: 0,
+      linesBetween: 1,
+      typed: ' here',
+      sentence: 'Keep going here',
+      below: '',
+    },
+    {
+      goes: 'below the picture when the cursor stood out of sight',
+      marked: 0,
+      linesBetween: 80,
+      typed: 'Low tide',
+      sentence: 'Keep going',
+      below: '\nLow tide\n',
+    },
+    {
+      goes: 'below the picture and not over marked words',
+      marked: 'Keep going'.length,
+      linesBetween: 1,
+      typed: 'Low tide',
+      sentence: 'Keep going',
+      below: '\nLow tide\n',
+    },
+  ])('goes $goes', async ({ marked, linesBetween, typed, sentence, below }) => {
+    const image = `<img src="${DISPLAYABLE}" alt="Shot" />\n`;
+    const lines = 'More to read.\n\n'.repeat(linesBetween);
+    const editor = mountEditor(`Notes\n\nKeep going\n\n${lines}${image}`);
+    const to = textPosition(editor, 'Keep going');
+    act(() => editor.commands.setTextSelection({ from: to - marked, to }));
+    await openFromTheToolbar();
+    await pressDone();
+    await typeOnceClosed(editor, typed);
+
+    expect(manager.serialize(editor.getJSON())).toBe(
+      `Notes\n\n${sentence}\n\n${lines}${image}${below}`,
+    );
   });
 
   test('stays at a caret that was already inside the callout', async () => {

@@ -4,7 +4,7 @@
  * tag/wiki-link at the 200 band, precedent #structural-keyboard-contract) keep their Enter/Tab precedence untouched.
  */
 
-import { Extension } from '@tiptap/core';
+import { type Editor, Extension } from '@tiptap/core';
 import { listHelpers } from '@tiptap/extension-list';
 import { joinTextblockBackward, joinTextblockForward } from '@tiptap/pm/commands';
 import type { Node as PmNode, ResolvedPos } from '@tiptap/pm/model';
@@ -110,6 +110,21 @@ function emptyTaskAtCursor(state: EditorState): Range | null {
   return next?.$from.parent.content.size ? task : null;
 }
 
+function takeBackInputRule(editor: Editor): boolean {
+  const { state } = editor;
+  const applied = state.plugins.find(({ spec }) => spec.isInputRules)?.getState(state);
+  if (applied?.text !== '\n') return editor.commands.undoInputRule();
+  const { from } = applied;
+  return editor
+    .chain()
+    .undoInputRule()
+    .command(({ tr }) => {
+      tr.setSelection(TextSelection.create(tr.doc, from)).delete(from, from + 1);
+      return true;
+    })
+    .run();
+}
+
 export const ListBoundaryMerge = Extension.create({
   name: 'listBoundaryMerge',
 
@@ -122,7 +137,7 @@ export const ListBoundaryMerge = Extension.create({
       });
     const backspace = () => {
       const { editor } = this;
-      if (editor.commands.undoInputRule()) return true;
+      if (takeBackInputRule(editor)) return true;
       if (takeOut(emptyTaskAbove(editor.state))) return true;
       const previousItem = previousItemAtStart(editor.state);
       if (!previousItem) return listHelpers.handleBackspace(editor, 'listItem', ['list']);
