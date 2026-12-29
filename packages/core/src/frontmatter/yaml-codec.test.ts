@@ -74,6 +74,26 @@ describe('parseFrontmatterYaml', () => {
     expect(map).toBeNull();
   });
 
+  test.each([
+    { yaml: 'x: &x [*x]', place: 'x.0' },
+    { yaml: 'x: &x {next: *x}', place: 'x.next' },
+  ])('names the place of a cycle and keeps the document for $yaml', ({ yaml, place }) => {
+    const { doc, map, parseError } = parseFrontmatterYaml(yaml);
+    expect(map).toBeNull();
+    expect(parseError).toMatch(/cycl/i);
+    expect(parseError).toContain(`"${place}"`);
+    expect(doc.toString()).toContain('*x');
+  });
+
+  test('normalizes shared lists and mappings at every alias', () => {
+    const { map, parseError } = parseFrontmatterYaml(
+      'tags: &tags [one, null, two]\nitem: &item {tags: *tags, note: null}\ncopy: *item',
+    );
+    const tags = ['one', 'two'];
+    expect(parseError).toBeUndefined();
+    expect(map).toEqual({ tags, item: { tags, note: '' }, copy: { tags, note: '' } });
+  });
+
   test('returns null map when top-level value is not a mapping', () => {
     expect(parseFrontmatterYaml('- one\n- two').map).toBeNull();
     expect(parseFrontmatterYaml('"just a string"').map).toBeNull();

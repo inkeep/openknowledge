@@ -56,10 +56,16 @@ describe('groupSkillsByIdentity', () => {
     ]);
   });
 
-  test('precedence: opencode/pi/copilot lose to claude even when listed first', () => {
-    const groups = groupSkillsByIdentity([occ('foo', 'copilot', 'h'), occ('foo', 'claude', 'h')]);
-    expect(groups[0]?.canonical.editor).toBe('claude');
-  });
+  test.each<EditorId>(['cursor', 'codex', 'opencode', 'pi', 'copilot'])(
+    'claude is canonical even when the identical %s copy is listed first',
+    (editor) => {
+      const copy = occ('foo', editor, 'h');
+      const canonical = occ('foo', 'claude', 'h');
+      expect(groupSkillsByIdentity([copy, canonical])).toMatchObject([
+        { canonical, copies: [copy] },
+      ]);
+    },
+  );
 
   test('a project skill and a global skill with the same name never merge or fork', () => {
     const groups = groupSkillsByIdentity([

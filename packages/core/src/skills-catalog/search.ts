@@ -47,11 +47,11 @@ export function parseOpenGraph(html: string): {
   image?: string;
 } {
   const out: { title?: string; description?: string; image?: string } = {};
-  const metas = html.match(/<meta\b[^>]*>/gi) ?? [];
+  const metas = html.match(/<meta\b(?:"[^"]*"|'[^']*'|[^"'>])*>/gi) ?? [];
   for (const tag of metas) {
     const prop = tag.match(/\bproperty\s*=\s*["'](og:[^"']+)["']/i)?.[1]?.toLowerCase();
     if (!prop) continue;
-    const content = tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i)?.[1];
+    const content = tag.match(/\bcontent\s*=\s*(["'])(.*?)\1/is)?.[2];
     if (content == null) continue;
     const value = decodeEntities(content);
     if (prop === 'og:title' && out.title == null) out.title = value;

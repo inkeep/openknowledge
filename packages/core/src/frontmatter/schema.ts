@@ -116,6 +116,23 @@ export function inferType(value: FrontmatterValue): FrontmatterType {
   return 'text';
 }
 
+function findCyclePath(
+  value: unknown,
+  ancestors = new Set<object>(),
+  cleared = new Set<object>(),
+): string[] | null {
+  if (value === null || typeof value !== 'object' || cleared.has(value)) return null;
+  if (ancestors.has(value)) return [];
+  ancestors.add(value);
+  for (const [key, child] of Object.entries(value)) {
+    const path = findCyclePath(child, ancestors, cleared);
+    if (path !== null) return [key, ...path];
+  }
+  ancestors.delete(value);
+  cleared.add(value);
+  return null;
+}
+
 function coerceNullFrontmatter(value: unknown): unknown {
   if (Array.isArray(value)) {
     const out: unknown[] = [];
@@ -136,7 +153,12 @@ function coerceNullFrontmatter(value: unknown): unknown {
 }
 
 export const FrontmatterMapSchema = z.preprocess(
-  coerceNullFrontmatter,
+  (value, ctx) => {
+    const path = findCyclePath(value);
+    if (path === null) return coerceNullFrontmatter(value);
+    ctx.addIssue({ code: 'custom', path, message: 'Cyclic alias in frontmatter' });
+    return z.NEVER;
+  },
   z.record(z.string(), FrontmatterValueSchema),
 );
 export type FrontmatterMap = Record<string, FrontmatterValue>;

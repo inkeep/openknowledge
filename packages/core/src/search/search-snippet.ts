@@ -27,8 +27,8 @@ export function searchSnippet(markdown: string, term: string | undefined): strin
   const lower = markdown.toLowerCase();
   if (!lower.includes(term)) return undefined;
   const bodyFrom = stripFrontmatter(markdown).frontmatter.length;
-  const at = lower.indexOf(term, bodyFrom);
-  const start = at < 0 ? bodyFrom : Math.max(bodyFrom, at - SEARCH_EXCERPT_BEFORE);
+  const match = findMatch(markdown, lower, term, bodyFrom);
+  const start = Math.max(bodyFrom, (match?.start ?? bodyFrom) - SEARCH_EXCERPT_BEFORE);
   return searchSnippetFromExcerpt(markdown.slice(start, start + SEARCH_EXCERPT_LENGTH), term);
 }
 
@@ -52,11 +52,30 @@ export function searchSnippetWithPhrase(
   return undefined;
 }
 
-function snippetWindow(text: string, term: string): string | undefined {
-  const index = text.toLowerCase().indexOf(term);
+function findMatch(text: string, lower: string, term: string, from = 0) {
+  const aligned = lower.length === text.length;
+  let folded = aligned ? from : text.slice(0, from).toLowerCase().length;
+  const index = lower.indexOf(term, folded);
   if (index < 0) return undefined;
-  const start = Math.max(0, index - CONTEXT_BEFORE);
-  const end = Math.min(text.length, index + term.length + CONTEXT_AFTER);
+  const limit = index + term.length;
+  if (aligned) return { start: index, end: limit };
+
+  let start = from;
+  let end = from;
+  for (const char of text.slice(from)) {
+    if (folded >= limit) break;
+    if (folded <= index) start = end;
+    folded += char.toLowerCase().length;
+    end += char.length;
+  }
+  return { start, end };
+}
+
+function snippetWindow(text: string, term: string): string | undefined {
+  const match = findMatch(text, text.toLowerCase(), term);
+  if (match === undefined) return undefined;
+  const start = Math.max(0, match.start - CONTEXT_BEFORE);
+  const end = Math.min(text.length, match.end + CONTEXT_AFTER);
   const prefix = start > 0 ? '…' : '';
   const suffix = end < text.length ? '…' : '';
   return readable(`${prefix}${text.slice(start, end).replace(/\s+/g, ' ').trim()}${suffix}`);

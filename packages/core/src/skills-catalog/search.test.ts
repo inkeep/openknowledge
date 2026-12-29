@@ -81,6 +81,23 @@ describe('parseGitHubRepoSearch', () => {
 });
 
 describe('parseOpenGraph', () => {
+  test.each(["A writer's guide", 'Result x > y'])(
+    'reads the entire double-quoted description %s',
+    (description) => {
+      expect(parseOpenGraph(`<meta property="og:description" content="${description}">`)).toEqual({
+        description,
+      });
+    },
+  );
+
+  test('reads single-quoted content first and keeps the first value for each property', () => {
+    const html = `
+      <META CONTENT = 'Say "hello" &amp; compare x > y' PROPERTY = 'OG:Description' />
+      <meta property="og:description" content="Later">
+      <meta property="og:title" content="" content="Second">`;
+    expect(parseOpenGraph(html)).toEqual({ description: 'Say "hello" & compare x > y', title: '' });
+  });
+
   test('extracts og tags, decodes entities, tolerates attribute order', () => {
     const html = `
       <meta content="find-skills — vercel-labs/skills" property="og:title"/>

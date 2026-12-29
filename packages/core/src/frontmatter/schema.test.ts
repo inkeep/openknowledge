@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { parseDocument } from 'yaml';
 import {
   FRONTMATTER_TYPES,
   FrontmatterMapSchema,
@@ -123,6 +124,16 @@ describe('frontmatterValuesEqual', () => {
 
   test('same key count but different key set is unequal (Object.hasOwn guard)', () => {
     expect(frontmatterValuesEqual({ a: 1, b: 2 }, { a: 1, c: 2 })).toBe(false);
+  });
+});
+
+describe('FrontmatterMapSchema — cyclic aliases', () => {
+  test('stops at the first cycle when many shared aliases lead to it', () => {
+    const layers = Array.from({ length: 10 }, (_, i) => `  - &l${i + 1} [*l${i}, *l${i}]\n`);
+    const cyclic = parseDocument(`x: &l0\n${layers.join('')}`).toJS();
+    expect(FrontmatterMapSchema.safeParse(cyclic).error?.issues).toMatchObject([
+      { path: ['x', '0', '0'], message: 'Cyclic alias in frontmatter' },
+    ]);
   });
 });
 
