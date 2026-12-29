@@ -1,109 +1,172 @@
 import { PassThrough } from 'node:stream';
 import { MAX_MCP_REQUEST_BYTES } from '@inkeep/openknowledge-server/brain-mcp-request-body';
-import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { type JSONRPCMessage, JSONRPCMessageSchema } from '@modelcontextprotocol/sdk/types.js';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { bridgeStdioToHttpMcp } from './stdio-http-bridge.ts';
 
-interface FakeTransport {
-  onerror: ((err: Error) => void) | undefined;
-  onclose: (() => void) | undefined;
-  onmessage: ((msg: JSONRPCMessage) => void) | undefined;
-  setProtocolVersion: ((v: string) => void) | undefined;
-  start(): Promise<void>;
-  close(): Promise<void>;
-  send(msg: JSONRPCMessage): Promise<void>;
+function makeFakeTransport(send: Transport['send']): Transport {
+  return { start: async () => undefined, close: async () => undefined, send };
 }
 
-function makeFakeTransport(
-  overrides: {
-    send?: (msg: JSONRPCMessage) => Promise<void>;
-    start?: () => Promise<void>;
-    close?: () => Promise<void>;
-  } = {},
-): FakeTransport {
-  return {
-    onerror: undefined,
-    onclose: undefined,
-    onmessage: undefined,
-    setProtocolVersion: undefined,
-    async start() {
-      await overrides.start?.();
-    },
-    async close() {
-      await overrides.close?.();
-    },
-    async send(msg: JSONRPCMessage) {
-      await overrides.send?.(msg);
-    },
-  };
+function captureStderr() {
+  const stderr = new PassThrough();
+  let output = '';
+  stderr.on('data', (chunk: Buffer) => {
+    output += chunk.toString();
+  });
+  return { stderr, diagnostics: () => output };
 }
 
-function makeStderr(): { write: (s: string) => void; output: () => string } {
-  const parts: string[] = [];
-  return {
-    write: (s: string) => {
-      parts.push(s);
-    },
-    output: () => parts.join(''),
-  };
+async function startHttpBridge(
+  respond: (message: JSONRPCMessage, request: Request) => Response | Promise<Response>,
+) {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const { stderr, diagnostics } = captureStderr();
+  const posts: JSONRPCMessage[] = [];
+  const replies: unknown[] = [];
+  stdout.on('data', (line: Buffer) => {
+    replies.push(JSON.parse(line.toString()));
+  });
+  const bridge = await bridgeStdioToHttpMcp('https://example.invalid/mcp', {
+    stdin,
+    stdout,
+    stderr,
+    createHttpTransport: (url) =>
+      new StreamableHTTPClientTransport(url, {
+        async fetch(input, init) {
+          if (init?.method === 'GET') return new Response(null, { status: 405 });
+          const request = new Request(input, init);
+          const message = JSONRPCMessageSchema.parse(await request.json());
+          posts.push(message);
+          return respond(message, request);
+        },
+      }),
+  });
+  onTestFinished(() => bridge.close());
+  function send(message: JSONRPCMessage) {
+    stdin.write(`${JSON.stringify(message)}\n`);
+    return message;
+  }
+  return { send, posts, replies, diagnostics };
 }
+
+describe('bridgeStdioToHttpMcp cancellation', () => {
+  async function holdFirstCall() {
+    const release = Promise.withResolvers<void>();
+    onTestFinished(() => release.resolve());
+    const protocolVersion = '2025-06-18';
+    let initializedVersion: string | null = null;
+    const { send, posts, replies } = await startHttpBridge(async (message, request) => {
+      if ('method' in message && message.method === 'notifications/initialized') {
+        initializedVersion = request.headers.get('mcp-protocol-version');
+      }
+      if (!('id' in message)) return new Response(null, { status: 202 });
+      if (message.id === 1) await release.promise;
+      const result = message.id === 0 ? { protocolVersion } : {};
+      return Response.json({ jsonrpc: '2.0', id: message.id, result });
+    });
+    const initialize = send({
+      jsonrpc: '2.0',
+      id: 0,
+      method: 'initialize',
+      params: { protocolVersion, capabilities: {}, clientInfo: { name: 'test', version: '1' } },
+    });
+    const ready = { jsonrpc: '2.0', id: 0, result: { protocolVersion } };
+    await vi.waitFor(() => expect(replies).toEqual([ready]));
+    const initialized = send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    const call = (id: string | number) =>
+      send({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'write', arguments: {} } });
+    const first = call(1);
+    const setup = [initialize, initialized, first];
+    await vi.waitFor(() => expect(posts).toEqual(setup));
+    expect(initializedVersion).toBe(protocolVersion);
+    return { send, posts, replies, call, ready, setup, release: release.resolve };
+  }
+
+  test.each([
+    [2, '2'],
+    ['2', 2],
+  ])('drops queued %j and its cancellation while forwarding %j', async (cancelled, kept) => {
+    const { send, posts, replies, call, ready, setup, release } = await holdFirstCall();
+    const numeric = call(2);
+    const text = call('2');
+    const control = kept === 2 ? numeric : text;
+    send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: cancelled } });
+    const ping = send({ jsonrpc: '2.0', id: 3, method: 'ping' });
+    release();
+
+    const pong = { jsonrpc: '2.0', id: 3, result: {} };
+    await vi.waitFor(() => expect(replies).toContainEqual(pong));
+    expect(posts).toEqual([...setup, control, ping]);
+    expect(replies).toEqual([
+      ready,
+      { jsonrpc: '2.0', id: 1, result: {} },
+      { jsonrpc: '2.0', id: kept, result: {} },
+      pong,
+    ]);
+  });
+
+  test('a malformed cancellation leaves the queued request to run', async () => {
+    const { send, replies, call, release } = await holdFirstCall();
+    call(2);
+    send({
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: 2, reason: false },
+    });
+    release();
+    await vi.waitFor(() => expect(replies).toContainEqual({ jsonrpc: '2.0', id: 2, result: {} }));
+  });
+
+  test('forwards cancellation of a dispatched request past its held headers and a queued call', async () => {
+    const { send, posts, replies, call, setup, release } = await holdFirstCall();
+    const queued = call(2);
+    const cancel = send({
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: 1, reason: 'client stopped' },
+    });
+    await vi.waitFor(() => expect(posts).toEqual([...setup, cancel]));
+    release();
+    const ping = send({ jsonrpc: '2.0', id: 3, method: 'ping' });
+    await vi.waitFor(() => expect(replies).toContainEqual({ jsonrpc: '2.0', id: 3, result: {} }));
+    expect(posts).toEqual([...setup, cancel, queued, ping]);
+  });
+});
 
 describe('bridgeStdioToHttpMcp error paths', () => {
   test('notification-forward failure logs to stderr and leaves bridge alive', async () => {
-    const stderr = makeStderr();
-    let httpSendCalled = false;
-
-    const fakeHttp = makeFakeTransport({
-      send: async () => {
-        httpSendCalled = true;
-        throw new Error('connection refused');
-      },
-    });
-    const fakeStdio = makeFakeTransport({
-      send: async () => {
-        throw new Error('send should not be called for a notification');
-      },
-    });
-
-    const bridge = await bridgeStdioToHttpMcp('http://localhost:9999/mcp', {
-      stderr: stderr as unknown as NodeJS.WritableStream,
-      createStdioTransport: () => fakeStdio,
-      createHttpTransport: () => fakeHttp,
-    });
-
-    fakeStdio.onmessage?.({
-      jsonrpc: '2.0',
-      method: 'notifications/initialized',
-    } as JSONRPCMessage);
-
-    await vi.waitFor(
-      () => {
-        expect(httpSendCalled).toBe(true);
-        expect(stderr.output()).toContain('failed to forward stdio notification');
-        expect(stderr.output()).toContain('connection refused');
-      },
-      { timeout: 5_000, interval: 5 },
+    const { send, posts, replies, diagnostics } = await startHttpBridge((message) =>
+      'id' in message
+        ? Response.json({ jsonrpc: '2.0', id: message.id, result: { tools: [] } })
+        : new Response('connection refused', { status: 503 }),
+    );
+    const notification = send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    await vi.waitFor(() =>
+      expect(diagnostics()).toMatch(/failed to forward stdio notification: .*connection refused/),
     );
 
-    await bridge.close();
+    const list = send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+    await vi.waitFor(() =>
+      expect(replies).toEqual([{ jsonrpc: '2.0', id: 2, result: { tools: [] } }]),
+    );
+    expect(posts).toEqual([notification, list]);
   });
 
   test('double-fault: http.send throws and stdio error-response send also throws — logs both', async () => {
-    const stderr = makeStderr();
-
-    const fakeHttp = makeFakeTransport({
-      send: async () => {
-        throw new Error('http send failed');
-      },
+    const { stderr, diagnostics } = captureStderr();
+    const fakeHttp = makeFakeTransport(async () => {
+      throw new Error('http send failed');
     });
-    const fakeStdio = makeFakeTransport({
-      send: async () => {
-        throw new Error('stdio send failed');
-      },
+    const fakeStdio = makeFakeTransport(async () => {
+      throw new Error('stdio send failed');
     });
 
     const bridge = await bridgeStdioToHttpMcp('http://localhost:9999/mcp', {
-      stderr: stderr as unknown as NodeJS.WritableStream,
+      stderr,
       createStdioTransport: () => fakeStdio,
       createHttpTransport: () => fakeHttp,
     });
@@ -113,11 +176,11 @@ describe('bridgeStdioToHttpMcp error paths', () => {
       id: 42,
       method: 'tools/list',
       params: {},
-    } as JSONRPCMessage);
+    });
 
     await vi.waitFor(
       () => {
-        const out = stderr.output();
+        const out = diagnostics();
         expect(out).toContain('failed to write stdio error response');
         expect(out).toContain('stdio send failed');
       },
@@ -153,13 +216,11 @@ describe('bridgeStdioToHttpMcp oversize stdin messages', () => {
     });
     const forwarded: JSONRPCMessage[] = [];
     const state = { closed: false };
-    const fakeHttp = makeFakeTransport({
-      send: async (msg) => {
-        forwarded.push(msg);
-      },
+    const fakeHttp = makeFakeTransport(async (msg) => {
+      forwarded.push(msg);
     });
     const bridge = await bridgeStdioToHttpMcp('http://localhost:9999/mcp', {
-      stderr: makeStderr() as unknown as NodeJS.WritableStream,
+      stderr: new PassThrough(),
       stdin,
       stdout,
       onclose: () => {

@@ -20,8 +20,8 @@ import {
 } from '@inkeep/openknowledge-server/brain-mcp';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, test } from 'vitest';
-import { agentServeOptions } from './run.ts';
-import { fixedPortBrains, McpLaunchError, parseLaunchPort, runUnifiedMcp } from './unified-run.ts';
+import { agentServeOptions, runBrainMcp } from './run.ts';
+import { fixedPortBrains, McpLaunchError, parseLaunchPort } from './unified-run.ts';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 
@@ -339,7 +339,7 @@ test('a fixed-port call that reaches a different brain is named as that when the
 });
 
 test('conflicting launch arguments and bad ports are refused', async () => {
-  await expect(runUnifiedMcp({ startupCwd: '/', port: '4000', pinned: 'notes' })).rejects.toThrow(
+  await expect(runBrainMcp({ startupCwd: '/', port: '4000', project: 'notes' })).rejects.toThrow(
     'cannot be combined',
   );
   expect(() => parseLaunchPort('nope')).toThrow(McpLaunchError);

@@ -14,15 +14,13 @@ import {
 } from '@inkeep/openknowledge-server/brain-mcp';
 import { forwardedTypeHeaders } from '../../brain/identity.ts';
 import { startHostLivenessWatch } from '../shared/host-liveness.ts';
-import { createFederatedLocalBrains } from './federated-brains.ts';
 import { hostAnswer, nothingRan, probeBrainHost } from './local-brains.ts';
 
-export interface UnifiedMcpOptions {
-  readonly startupCwd: string;
+interface UnifiedMcpOptions {
   readonly pinned?: string;
   readonly pinnedId?: string;
-  readonly port?: string;
-  readonly serve?: FederatedServeOptions;
+  readonly port: string;
+  readonly serve: FederatedServeOptions;
 }
 
 export class McpLaunchError extends Error {}
@@ -156,28 +154,16 @@ export async function fixedPortBrains(
 }
 
 export async function runUnifiedMcp(options: UnifiedMcpOptions): Promise<void> {
-  if (
-    options.port !== undefined &&
-    (options.pinned !== undefined || options.pinnedId !== undefined)
-  )
+  if (options.pinned !== undefined || options.pinnedId !== undefined)
     throw new McpLaunchError('--port cannot be combined with --brain or --brain-id.');
   quiet();
-  if (options.port !== undefined) {
-    const port = parseLaunchPort(options.port);
-    const brains = await fixedPortBrains(port, fetch, async (brainId) => {
-      const { discoverLocalBrains } = await import('@inkeep/openknowledge-local-brain');
-      const entry = discoverLocalBrains().find(
-        (candidate) => candidate.kind !== 'unavailable' && candidate.projectId === brainId,
-      );
-      return entry && entry.kind !== 'unavailable' ? entry.alias : undefined;
-    });
-    serveFederatedBrains(brains, `brain on port ${port} ready`, options.serve);
-    return;
-  }
-  const brains = createFederatedLocalBrains({
-    startupCwd: options.startupCwd,
-    ...(options.pinned !== undefined ? { pinned: options.pinned } : {}),
-    ...(options.pinnedId !== undefined ? { pinnedId: options.pinnedId } : {}),
+  const port = parseLaunchPort(options.port);
+  const brains = await fixedPortBrains(port, fetch, async (brainId) => {
+    const { discoverLocalBrains } = await import('@inkeep/openknowledge-local-brain');
+    const entry = discoverLocalBrains().find(
+      (candidate) => candidate.kind !== 'unavailable' && candidate.projectId === brainId,
+    );
+    return entry && entry.kind !== 'unavailable' ? entry.alias : undefined;
   });
-  serveFederatedBrains(brains, 'local brain bridge ready', options.serve);
+  serveFederatedBrains(brains, `brain on port ${port} ready`, options.serve);
 }

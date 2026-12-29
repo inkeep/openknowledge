@@ -1,64 +1,23 @@
 import type { Readable, Writable } from 'node:stream';
+import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
-  agentConnectionType,
-  CONNECTION_TYPE_HEADER,
-  clientRuntimeHeaders,
-} from '@inkeep/openknowledge-core';
-import { MCP_SESSION_ID_HEADER, RUNTIME_VERSION } from '@inkeep/openknowledge-server';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { JSONRPCMessage, RequestId } from '@modelcontextprotocol/sdk/types.js';
+  CancelledNotificationSchema,
+  type JSONRPCMessage,
+  type RequestId,
+} from '@modelcontextprotocol/sdk/types.js';
 import { createCappedStdioTransport } from '../shared/stdin-message-cap.ts';
-
-const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
-interface ShimTransport {
-  onerror: ((err: Error) => void) | undefined;
-  onclose: (() => void) | undefined;
-  onmessage: ((msg: JSONRPCMessage) => void) | undefined;
-  setProtocolVersion?: (version: string) => void;
-  start(): Promise<void>;
-  close(): Promise<void>;
-  send(msg: JSONRPCMessage): Promise<void>;
-}
-
-function makeFetchWithTimeout(
-  timeoutMs: number,
-): (url: string | URL, init?: RequestInit) => Promise<Response> {
-  return (url, init) => {
-    if ((init?.method ?? 'GET').toUpperCase() === 'GET') {
-      return globalThis.fetch(url as URL, init);
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new Error(`MCP request timed out after ${timeoutMs}ms`)),
-      timeoutMs,
-    );
-    const signal =
-      init?.signal instanceof AbortSignal
-        ? AbortSignal.any([init.signal, controller.signal])
-        : controller.signal;
-    return globalThis.fetch(url as URL, { ...init, signal }).finally(() => clearTimeout(timer));
-  };
-}
 
 interface BridgeStdioToHttpMcpOptions {
   stderr?: NodeJS.WritableStream;
   stdin?: Readable;
   stdout?: Writable;
-  requestTimeoutMs?: number;
-  connectionId?: string;
   onclose?: () => void;
-  createStdioTransport?: (
-    stdin: Readable | undefined,
-    stdout: Writable | undefined,
-  ) => ShimTransport;
-  createHttpTransport?: (url: URL) => ShimTransport;
+  createStdioTransport?: (stdin: Readable | undefined, stdout: Writable | undefined) => Transport;
+  createHttpTransport: (url: URL) => Transport;
 }
 
 function requestIdOf(message: JSONRPCMessage): RequestId | undefined {
-  if (message && typeof message === 'object' && 'method' in message && 'id' in message) {
-    return message.id;
-  }
-  return undefined;
+  return 'method' in message && 'id' in message ? message.id : undefined;
 }
 
 function maybeProtocolVersion(message: JSONRPCMessage): string | undefined {
@@ -82,37 +41,23 @@ function toErrorResponse(id: RequestId, err: unknown): JSONRPCMessage {
 
 export async function bridgeStdioToHttpMcp(
   endpointUrl: string,
-  opts: BridgeStdioToHttpMcpOptions = {},
+  opts: BridgeStdioToHttpMcpOptions,
 ): Promise<{ close: () => Promise<void> }> {
   const stderr = opts.stderr ?? process.stderr;
-  const requestTimeoutMs = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-
-  const stdio: ShimTransport = opts.createStdioTransport
+  const stdio: Transport = opts.createStdioTransport
     ? opts.createStdioTransport(opts.stdin, opts.stdout)
-    : (createCappedStdioTransport(opts.stdin ?? process.stdin, opts.stdout, (line) =>
+    : createCappedStdioTransport(opts.stdin ?? process.stdin, opts.stdout, (line) =>
         stderr.write(`[mcp-shim] ${line}\n`),
-      ) as unknown as ShimTransport);
+      );
+  const http = opts.createHttpTransport(new URL(endpointUrl));
 
-  const http: ShimTransport = opts.createHttpTransport
-    ? opts.createHttpTransport(new URL(endpointUrl))
-    : (new StreamableHTTPClientTransport(new URL(endpointUrl), {
-        fetch: makeFetchWithTimeout(requestTimeoutMs),
-        requestInit: {
-          headers: {
-            ...clientRuntimeHeaders(RUNTIME_VERSION),
-            [CONNECTION_TYPE_HEADER]: agentConnectionType(process.env, 'mcp'),
-            ...(opts.connectionId !== undefined
-              ? { [MCP_SESSION_ID_HEADER]: opts.connectionId }
-              : {}),
-          },
-        },
-      }) as unknown as ShimTransport);
-
+  const pending = new Map<RequestId | symbol, JSONRPCMessage>();
   let closed = false;
 
   const closeBoth = async (): Promise<void> => {
     if (closed) return;
     closed = true;
+    pending.clear();
     opts.onclose?.();
     await Promise.allSettled([stdio.close(), http.close()]);
   };
@@ -130,32 +75,45 @@ export async function bridgeStdioToHttpMcp(
     void closeBoth();
   };
 
-  let forwardQueue = Promise.resolve();
-  stdio.onmessage = (message) => {
-    forwardQueue = forwardQueue
-      .then(async () => {
-        try {
-          await http.send(message);
-        } catch (err) {
-          const id = requestIdOf(message);
-          if (id === undefined) {
-            stderr.write(
-              `[mcp-shim] failed to forward stdio notification: ${err instanceof Error ? err.message : String(err)}\n`,
-            );
-            return;
-          }
-          await stdio.send(toErrorResponse(id, err)).catch((sendErr) => {
-            stderr.write(
-              `[mcp-shim] failed to write stdio error response: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}\n`,
-            );
-          });
-        }
-      })
-      .catch((err) => {
+  async function forward(message: JSONRPCMessage): Promise<void> {
+    try {
+      await http.send(message);
+    } catch (err) {
+      const id = requestIdOf(message);
+      if (id === undefined) {
         stderr.write(
-          `[mcp-shim] unexpected stdio forwarding failure: ${err instanceof Error ? err.message : String(err)}\n`,
+          `[mcp-shim] failed to forward stdio notification: ${err instanceof Error ? err.message : String(err)}\n`,
         );
-      });
+        return;
+      }
+      try {
+        await stdio.send(toErrorResponse(id, err));
+      } catch (sendErr) {
+        stderr.write(
+          `[mcp-shim] failed to write stdio error response: ${sendErr instanceof Error ? sendErr.message : String(sendErr)}\n`,
+        );
+      }
+    }
+  }
+
+  let forwarding = false;
+  async function drain(): Promise<void> {
+    forwarding = true;
+    for (const [key, message] of pending) {
+      pending.delete(key);
+      await forward(message);
+    }
+    forwarding = false;
+  }
+
+  stdio.onmessage = (message) => {
+    const cancelledId = CancelledNotificationSchema.safeParse(message).data?.params.requestId;
+    if (cancelledId !== undefined && !('id' in message)) {
+      if (!pending.delete(cancelledId)) void forward(message);
+      return;
+    }
+    pending.set(requestIdOf(message) ?? Symbol(), message);
+    if (!forwarding) void drain();
   };
 
   http.onmessage = (message) => {

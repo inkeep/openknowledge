@@ -77,11 +77,15 @@ export function authenticatedCloudFetch(
   send: typeof fetch = fetch,
 ): typeof fetch {
   const url = new URL(endpoint);
+  let signInRead: ReturnType<typeof credential> | undefined;
   return async (input, init) => {
     const target = new URL(input instanceof Request ? input.url : input);
     if (target.origin !== url.origin || target.pathname !== url.pathname)
       throw new Error('Cloud MCP redirected to an unexpected resource.');
-    const signedIn = await credential();
+    signInRead ??= credential().finally(() => {
+      signInRead = undefined;
+    });
+    const signedIn = await signInRead;
     if (signedIn.resource !== resource)
       throw new Error('Cloud sign-in changed. Restart this agent session.');
     const headers = new Headers(input instanceof Request ? input.headers : undefined);

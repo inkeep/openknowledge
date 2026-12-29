@@ -36,6 +36,40 @@ describe('authenticatedCloudFetch', () => {
     expect(send.mock.calls[0]?.[1]?.redirect).toBe('error');
   });
 
+  test('sends overlapping requests in call order after one sign-in read, without waiting for a response', async () => {
+    const signedIn = { resource, token: 'token' };
+    const firstRead = Promise.withResolvers<typeof signedIn>();
+    const laterRead = Promise.withResolvers<typeof signedIn>();
+    const heldResponse = Promise.withResolvers<Response>();
+    const credential = vi.fn(() => laterRead.promise).mockReturnValueOnce(firstRead.promise);
+    const sent: unknown[] = [];
+    const authorized = authenticatedCloudFetch(endpoint, resource, credential, async (_, init) => {
+      sent.push(init?.body);
+      return init?.body === 'call' ? heldResponse.promise : new Response();
+    });
+    const requests = ['call', 'cancellation'].map((body) =>
+      authorized(endpoint, { method: 'POST', body }),
+    );
+    firstRead.resolve(signedIn);
+    await vi.waitFor(() => expect(sent).toEqual(['call', 'cancellation']));
+    heldResponse.resolve(new Response());
+    await Promise.all(requests);
+  });
+
+  test('sends the next request after a sign-in read fails', async () => {
+    const credential = vi
+      .fn(async () => ({ resource, token: 'token' }))
+      .mockRejectedValueOnce(new Error('sign-in unavailable'));
+    const authorized = authenticatedCloudFetch(
+      endpoint,
+      resource,
+      credential,
+      async () => new Response('sent'),
+    );
+    await expect(authorized(endpoint)).rejects.toThrow('sign-in unavailable');
+    expect(await (await authorized(endpoint)).text()).toBe('sent');
+  });
+
   test('refuses a different target before sending a credential', async () => {
     const credential = vi.fn(async () => ({ resource, token: 'secret' }));
     const send = vi.fn(async () => new Response());

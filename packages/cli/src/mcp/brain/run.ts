@@ -38,8 +38,7 @@ export async function runBrainMcp(opts: BrainMcpOptions): Promise<void> {
 
   const { runUnifiedMcp } = await import('./unified-run.ts');
   await runUnifiedMcp({
-    startupCwd: opts.startupCwd,
-    ...(opts.port !== undefined ? { port: opts.port } : {}),
+    port: opts.port,
     ...(opts.project !== undefined ? { pinned: opts.project } : {}),
     ...(opts.projectId !== undefined ? { pinnedId: opts.projectId } : {}),
     serve,
