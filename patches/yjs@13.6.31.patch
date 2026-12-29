@@ -1,5 +1,5 @@
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index 5b5690e..31c656f 100644
+index 5b5690e..abb130d 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
 @@ -3525,15 +3525,32 @@ const popStackItem = (undoManager, stack, eventType) => {
@@ -43,6 +43,22 @@ index 5b5690e..31c656f 100644
            }
          }
        });
+@@ -3719,5 +3736,4 @@ class UndoManager extends observable.ObservableV2 {
+     this.doc.on('afterTransaction', this.afterTransactionHandler);
+-    this.doc.on('destroy', () => {
+-      this.destroy();
+-    });
++    this.docDestroyHandler = () => this.destroy();
++    this.doc.on('destroy', this.docDestroyHandler);
+   }
+@@ -3846,6 +3862,7 @@ class UndoManager extends observable.ObservableV2 {
+   destroy () {
+     this.trackedOrigins.delete(this);
+     this.doc.off('afterTransaction', this.afterTransactionHandler);
++    this.doc.off('destroy', this.docDestroyHandler);
+     super.destroy();
+   }
+ }
 @@ -9651,6 +9668,44 @@ const splitItem = (transaction, leftItem, diff) => {
   */
  const isDeletedByUndoStack = (stack, id) => array__namespace.some(stack, /** @param {StackItem} s */ s => isDeleted(s.deletions, id));
@@ -173,7 +189,7 @@ index 5b5690e..31c656f 100644
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index 10d633d..82a4363 100644
+index 10d633d..61c57c0 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
 @@ -3488,15 +3488,32 @@ const popStackItem = (undoManager, stack, eventType) => {
@@ -217,6 +233,22 @@ index 10d633d..82a4363 100644
            }
          }
        });
+@@ -3682,5 +3699,4 @@ class UndoManager extends ObservableV2 {
+     this.doc.on('afterTransaction', this.afterTransactionHandler);
+-    this.doc.on('destroy', () => {
+-      this.destroy();
+-    });
++    this.docDestroyHandler = () => this.destroy();
++    this.doc.on('destroy', this.docDestroyHandler);
+   }
+@@ -3809,6 +3825,7 @@ class UndoManager extends ObservableV2 {
+   destroy () {
+     this.trackedOrigins.delete(this);
+     this.doc.off('afterTransaction', this.afterTransactionHandler);
++    this.doc.off('destroy', this.docDestroyHandler);
+     super.destroy();
+   }
+ }
 @@ -9614,6 +9631,44 @@ const splitItem = (transaction, leftItem, diff) => {
   */
  const isDeletedByUndoStack = (stack, id) => array.some(stack, /** @param {StackItem} s */ s => isDeleted(s.deletions, id));
@@ -480,7 +512,7 @@ index fca5827..5a4166c 100644
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
 diff --git a/src/utils/UndoManager.js b/src/utils/UndoManager.js
-index 98410e4..c168243 100644
+index 98410e4..c387710 100644
 --- a/src/utils/UndoManager.js
 +++ b/src/utils/UndoManager.js
 @@ -6,7 +6,7 @@ import {
@@ -541,3 +573,19 @@ index 98410e4..c168243 100644
            }
          }
        })
+@@ -268,5 +286,4 @@ export class UndoManager extends ObservableV2 {
+     this.doc.on('afterTransaction', this.afterTransactionHandler)
+-    this.doc.on('destroy', () => {
+-      this.destroy()
+-    })
++    this.docDestroyHandler = () => this.destroy()
++    this.doc.on('destroy', this.docDestroyHandler)
+   }
+@@ -395,6 +412,7 @@ export class UndoManager extends ObservableV2 {
+   destroy () {
+     this.trackedOrigins.delete(this)
+     this.doc.off('afterTransaction', this.afterTransactionHandler)
++    this.doc.off('destroy', this.docDestroyHandler)
+     super.destroy()
+   }
+ }

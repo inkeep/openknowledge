@@ -228,6 +228,26 @@ describe('sessions an avatar key links to', () => {
 });
 
 describe('closeSession', () => {
+  test('a page only notifies still-open undo managers when destroyed', async () => {
+    const active = await manager.getSession('doc.md', 'agent-alice');
+    const document = active.um.doc;
+    const destroyActive = vi.spyOn(active.um, 'destroy');
+    const listeners = () => document._observers.get('destroy')?.size ?? 0;
+    const initial = listeners();
+    for (let i = 0; i < 3; i++) {
+      const session = await manager.getSession('doc.md', 'agent-bob');
+      const destroy = vi.spyOn(session.um, 'destroy');
+      expect(listeners()).toBe(initial + 1);
+      await manager.closeSession('doc.md', 'agent-bob');
+      expect(destroy).toHaveBeenCalledOnce();
+      expect(listeners()).toBe(initial);
+    }
+
+    expect(destroyActive).not.toHaveBeenCalled();
+    document.destroy();
+    expect(destroyActive).toHaveBeenCalledOnce();
+  });
+
   test('removes only the targeted (documentPath, agentId) session', async () => {
     await manager.getSession('doc.md', 'agent-alice');
     await manager.getSession('doc.md', 'agent-bob');
