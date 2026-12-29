@@ -1,6 +1,6 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
-import { expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { applyUpdate, Doc, encodeStateAsUpdate, XmlElement, XmlText } from 'yjs';
 import { getEditorForDoc } from '@/editor/active-editor';
 import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
@@ -14,6 +14,11 @@ const tab = (path: string) => page.getByRole('button', { name: path, exact: true
 const activeTab = () =>
   document.querySelector('[data-editor-tab-sortable][data-active-tab="true"]')?.textContent;
 const counts = page.getByRole('region', { name: 'Document statistics' });
+
+afterEach(() => {
+  Reflect.deleteProperty(window, '__OK_EDITOR_MODE__');
+  localStorage.removeItem('ok-editor-mode-v1');
+});
 
 function holdRendering() {
   const deliver = MessagePort.prototype.postMessage;
@@ -244,7 +249,8 @@ test('after a look at the other view typing goes on where one stopped, if the pa
   const steps = Array.from({ length: 80 }, (_, nth) => `Step ${nth}`).join('\n\n');
   await openPaneWindow({
     documents: ['morning.md'],
-    documentText: () => `# Morning\n\n${steps}\n\n# Evening`,
+    documentText: () =>
+      `# Morning\n\n<Callout type="note" title="Plan">\n\nPlan ahead\n\n</Callout>\n\n${steps}\n\n# Evening`,
   });
   const text = page.getByRole('textbox', { name: 'Page content', exact: true });
   const source = page.getByRole('textbox', { name: 'Markdown source', exact: true });
@@ -266,7 +272,13 @@ test('after a look at the other view typing goes on where one stopped, if the pa
   await changeView();
   await changeView();
   await expect.element(text).toBeVisible();
-  await userEvent.keyboard('ward');
+  await userEvent.keyboard('war');
+  await expect.element(heading('Morning walk homewar')).toBeVisible();
+  await userEvent.keyboard('{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}');
+  await expect.element(source).toHaveFocus();
+  await changeView();
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard('d');
   await expect.element(heading('Morning walk homeward')).toBeVisible();
   await changeView();
   await source.getByText('# Morning').click();
@@ -277,13 +289,56 @@ test('after a look at the other view typing goes on where one stopped, if the pa
   await expect.element(source).toHaveFocus();
   await userEvent.keyboard('s');
   await expect.element(source).toMatchTextContent('# Morning runs');
+
+  const find = async (words: string, result: RegExp) => {
+    await userEvent.keyboard(`{ControlOrMeta>}f{/ControlOrMeta}${words}`);
+    await expect
+      .element(page.getByRole('textbox', { name: 'Find', exact: true }))
+      .toHaveValue(words);
+    await expect.element(page.getByText(result)).toBeVisible();
+  };
   await changeView();
   await expect.element(text).toBeVisible();
-  await heading('Morning walk homeward').click();
+  await find('Step', /^\d+ \/ 80$/);
+  await find('Stair', /^No results$/);
+  await userEvent.keyboard('{Enter}{Escape}');
   await changeView();
-  await expect.element(source).toBeVisible();
-  await userEvent.keyboard('x');
-  await expect.element(source).not.toMatchTextContent(/x/);
+  await expect.element(source).toHaveFocus();
+  await userEvent.keyboard('s');
+  await expect.element(source).toMatchTextContent('# Morning runss');
+
+  const useThePage = [
+    async () => {
+      await find('Step', /^\d+ \/ 80$/);
+      await userEvent.keyboard('{Enter}{Escape}');
+      await expect.element(text).toHaveFocus();
+    },
+    async () => {
+      await find('Step', /^\d+ \/ 80$/);
+      await userEvent.keyboard('{Enter}');
+    },
+    async () => {
+      await find('Plan', /^1 \/ 2$/);
+      await page.getByRole('button', { name: 'Show replace' }).click();
+      await page.getByRole('button', { name: 'Replace current match' }).click();
+      await expect.element(page.getByText(/^2 \/ 2$/)).toBeVisible();
+      await userEvent.keyboard('{Escape}');
+    },
+    () => heading('Morning walk homeward').click(),
+    () => heading('Morning walk homeward').click({ button: 'right' }),
+  ];
+  for (const use of useThePage) {
+    await source.getByText(/^# Morning run/).click();
+    await userEvent.keyboard('{End}s');
+    await changeView();
+    await expect.element(text).toBeVisible();
+    await use();
+    await changeView();
+    await expect.element(source).toBeVisible();
+    await expect.poll(() => isLanding('morning.md')).toBe(false);
+    await userEvent.keyboard('x');
+    await expect.element(source).not.toMatchTextContent(/x/);
+  }
   await changeView();
 
   await heading('Evening').click();
@@ -362,17 +417,36 @@ test('letters stay out of a page that one has written in from its other view, or
   await heading('Morning').click();
   await userEvent.keyboard('{End} walk');
 
-  await changeView();
-  await source.click();
-  await userEvent.keyboard('y');
+  const touchThePage = [
+    () => city.click(),
+    async () => {
+      await heading('Morning walk').click();
+      await userEvent.keyboard('{Escape}{Escape}');
+    },
+  ];
+  for (const touch of touchThePage) {
+    await changeView();
+    await source.click();
+    await userEvent.keyboard('y');
+    await changeView();
+    await expectNoLetters();
+    await touch();
+    await changeView();
+    await expect.element(source).toBeVisible();
+    await userEvent.keyboard('x');
+    await expect.element(source).not.toMatchTextContent(/x/);
+    await changeView();
+  }
+
+  await heading('Morning walk').click();
+  await userEvent.keyboard('{End}{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}');
+  await expect.element(source).toHaveFocus();
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  await expect.element(page.getByRole('textbox', { name: 'Find', exact: true })).toHaveFocus();
+  await userEvent.keyboard('London{Enter}{Escape}');
+  await expect.element(source).toHaveFocus();
   await changeView();
   await expectNoLetters();
-  await city.click();
-  await changeView();
-  await expect.element(source).toBeVisible();
-  await userEvent.keyboard('x');
-  await expect.element(source).not.toMatchTextContent(/x/);
-  await changeView();
 
   await heading('Morning walk').click();
   await userEvent.keyboard('{End}');
@@ -627,3 +701,145 @@ test('a page last written in the Markdown view takes the next letters there, but
     await isThereToRead();
   }
 });
+
+test.for(['tab shortcut', 'search'])(
+  'returning by %s to a page types nothing after another of its fields was used, and goes on once one is back in the text',
+  async (route) => {
+    await openPaneWindow({
+      documents: ['garden.md', 'catalog.md'],
+      documentText: (path) =>
+        path === 'garden.md'
+          ? '---\namount: 375\npaid: false\n---\n\n# Order\n\nPots[^1]\n\n```mermaid\nflowchart LR\nA[Shed] --> B[Gate]\n```\n\n[^1]: Clay'
+          : '# Catalog',
+    });
+    const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+    const amount = page.getByRole('spinbutton', { name: 'amount value' });
+    const pageWithKeyboard = () =>
+      document.activeElement?.closest('.editor-doc-scroll')?.textContent ?? '';
+    const words = () => getEditorForDoc('garden.md')?.getText();
+    const lookAtTheCatalog = async () => {
+      await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+      await heading('Catalog').click();
+      if (route === 'tab shortcut') {
+        await userEvent.keyboard('{ControlOrMeta>}2{/ControlOrMeta}');
+      } else {
+        await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+        await expect.element(page.getByRole('combobox')).toHaveFocus();
+        await userEvent.keyboard('garden.md');
+        await expect
+          .element(page.getByTestId('command-palette-nav-file-garden.md'))
+          .toHaveAttribute('aria-selected', 'true');
+        await userEvent.keyboard('{Enter}');
+      }
+      await expect.poll(pageWithKeyboard).toContain('Order plants');
+    };
+    const useField = [
+      async () => {
+        await amount.click();
+        await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}489.');
+      },
+      () => page.getByRole('checkbox', { name: 'paid value' }).click(),
+      () => page.getByRole('link', { name: '[1]', exact: true }).click(),
+      async () => {
+        await expect.element(text.getByText('Shed', { exact: true })).toBeVisible();
+        await amount.click();
+        await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}Shed');
+        await expect.element(page.getByText(/^1 \/ 1/)).toBeVisible();
+        await userEvent.keyboard('{Enter}');
+      },
+    ];
+    await row('catalog.md').dblClick();
+    await row('garden.md').dblClick();
+    for (const [nth, use] of useField.entries()) {
+      await heading(`Order${' plants'.repeat(nth)}`).click();
+      await userEvent.keyboard('{End} plants');
+      const written = words();
+      await use();
+      await lookAtTheCatalog();
+      await userEvent.keyboard('65');
+      expect(words()).toBe(written);
+      await expect.element(amount).toHaveAttribute('aria-valuenow', '489');
+    }
+
+    await heading('Order plants plants plants plants').click();
+    await amount.click();
+    for (let tabs = 0; tabs < 20 && document.activeElement !== text.element(); tabs += 1)
+      await userEvent.tab();
+    await expect.element(text).toHaveFocus();
+    await lookAtTheCatalog();
+    await expect.element(text).toHaveFocus();
+    await userEvent.keyboard('65');
+    await expect.element(text).toMatchTextContent(/65/);
+
+    const source = page.getByRole('textbox', { name: 'Markdown source', exact: true });
+    const sourceText = () => getFullPageCmEntryForDoc('garden.md')?.view.state.doc.toString();
+    const viewInSource = () => userEvent.keyboard('{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}');
+    await viewInSource();
+    await source.getByText('# Order', { exact: true }).click();
+    await userEvent.keyboard('{End}s{ControlOrMeta>}{Alt>}m{/Alt}{/ControlOrMeta}');
+    await text.getByText(/^Pots/).click();
+    page.getByRole('button', { name: 'Markdown editor' }).element().focus();
+    await viewInSource();
+    await expect.element(source).toHaveFocus();
+    const onlyRead = sourceText();
+    expect(onlyRead).toContain('# Orders');
+    await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+    await page.getByText('# Catalog', { exact: true }).click();
+    await userEvent.keyboard('{ControlOrMeta>}2{/ControlOrMeta}');
+    await expect.poll(pageWithKeyboard).toContain('# Orders');
+    await userEvent.keyboard('7');
+    expect(sourceText()).toBe(onlyRead);
+  },
+);
+
+test.for<[string, () => Promise<unknown>]>([
+  ['typed', () => userEvent.keyboard(' later')],
+  ['wrote without a key', () => cdp().send('Input.insertText', { text: ' later' })],
+  ['indented a line', () => userEvent.keyboard('{Tab}')],
+  [
+    'pasted',
+    async () => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', ' later');
+      document.activeElement?.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+      );
+    },
+  ],
+  [
+    'typed and then searched',
+    async () => {
+      await userEvent.keyboard(' later{ControlOrMeta>}f{/ControlOrMeta}');
+      await expect.element(page.getByRole('textbox', { name: 'Find', exact: true })).toHaveFocus();
+      await userEvent.keyboard('pots{Escape}');
+    },
+  ],
+])(
+  'typing goes on where one last %s in the Markdown, without a click there and after four other pages',
+  async ([, write]) => {
+    const garden = 'Water the pots';
+    const others = ['second.md', 'third.md', 'fourth.md', 'fifth.md'];
+    await openPaneWindow({
+      documents: ['garden.md', ...others],
+      documentText: (path) => (path === 'garden.md' ? garden : `About ${path}`),
+    });
+    const source = page.getByRole('textbox', { name: 'Markdown source', exact: true });
+    const written = () => getFullPageCmEntryForDoc('garden.md')?.view.state.doc.toString() ?? '';
+    for (const path of ['garden.md', ...others]) await row(path).dblClick();
+    await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+    await page.getByText(garden, { exact: true }).click();
+    await userEvent.keyboard('{End}{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}');
+    await expect.element(source).toHaveFocus();
+    await write();
+    await expect.poll(() => written().length).toBeGreaterThan(garden.length);
+    const beforeLeaving = written();
+    for (const [nth, path] of others.entries()) {
+      await userEvent.keyboard(`{ControlOrMeta>}${nth + 2}{/ControlOrMeta}`);
+      await expect.element(source.getByText(`About ${path}`, { exact: true })).toBeVisible();
+    }
+    await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+    await expect.element(source).toHaveFocus();
+    await userEvent.keyboard('65');
+    await expect.poll(written).toBe(`${beforeLeaving}65`);
+  },
+);

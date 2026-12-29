@@ -27,7 +27,7 @@ import {
 import type { EditorModeValue } from '@/editor/use-editor-mode';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { positionsAt, type SelectionPlace, selectionPlace } from '@/editor/ysync-positions';
-import { getBrainScope } from '@/lib/brain-scope';
+import { getBrainScope, registerBrainScopeReset } from '@/lib/brain-scope';
 import { coarsePointer } from '@/lib/coarse-pointer';
 import { lastInputWasKeyboard, lastInputWasTouch } from '@/lib/input-modality';
 
@@ -176,6 +176,14 @@ function drawCaretAtOnce(view: SourceView): void {
   getSelection()?.collapse(node, offset);
 }
 
+const viewUsedLast = new Map<string, PageEditorKind>();
+
+registerBrainScopeReset(() => viewUsedLast.clear());
+
+export function forgetViewUsedLast(documentPath: string): void {
+  viewUsedLast.delete(documentPath);
+}
+
 function goToSource(entry: FullPageCmEntry, toWrite: boolean): void {
   const { view, host } = entry;
   if (!toWrite || !canTypeOnInSource(entry)) {
@@ -204,9 +212,10 @@ export function goToOpenedPage(
   const focusOnceShown = () => {
     if (document.activeElement !== region) return stop();
     const source = getFullPageCmEntryForDoc(documentPath);
+    const used = viewUsedLast.get(documentPath);
     if (source && canTakeFocus(source.view.contentDOM)) {
       stop();
-      return goToSource(source, toWrite);
+      return goToSource(source, toWrite && used === source.host);
     }
     const editor = getEditorForDoc(documentPath);
     const view = editor ? getEditorView(editor) : undefined;
@@ -221,7 +230,7 @@ export function goToOpenedPage(
       return;
     }
     stop();
-    if (toWrite && canTypeOnInPage(editor, view)) view.focus();
+    if (toWrite && used === 'visual' && canTypeOnInPage(editor, view)) view.focus();
     else focusPageForReading(view.dom.closest<HTMLElement>(DOCUMENT_SCROLL_HOST_SELECTOR));
   };
   frame = requestAnimationFrame(focusOnceShown);
@@ -273,12 +282,7 @@ function shownView(documentPath: string, mode: EditorModeValue): ShownView | und
 
 const ownEdits = new WeakMap<Doc, { count: number }>();
 
-interface PlaceLeft {
-  readonly text: HTMLElement;
-  readonly isUnchanged: () => boolean;
-}
-
-const placeLeftLast = new WeakMap<Doc, PlaceLeft>();
+const placesLeft = new WeakMap<HTMLElement, () => boolean>();
 
 function countOwnEdits(shared: Doc): { readonly count: number } {
   const counted = ownEdits.get(shared);
@@ -299,13 +303,13 @@ export function leaveView(documentPath: string, mode: EditorModeValue, shared: D
   if (!view) return;
   const { text } = view;
   if (field !== text) {
-    if (isInPage || placeLeftLast.get(shared)?.text === text) placeLeftLast.delete(shared);
+    placesLeft.delete(text);
     return;
   }
   const isInPlace = view.holdPlace();
   const edits = countOwnEdits(shared);
   const { count } = edits;
-  placeLeftLast.set(shared, { text, isUnchanged: () => edits.count === count && isInPlace() });
+  placesLeft.set(text, () => edits.count === count && isInPlace());
 }
 
 function isUsedElsewhere(focused: Element | null): boolean {
@@ -325,6 +329,7 @@ export function goOnInOtherView(
   if (coarsePointer() || !lastInputWasKeyboard() || !ownEdits.has(shared)) return () => {};
   const placeToShow =
     mode === 'source' ? peekPendingSourceNavigation : peekPendingWysiwygNavigation;
+  const kind = mode === 'source' ? 'sourceEditor' : 'visual';
   let frame = 0;
   const stop = () => {
     cancelAnimationFrame(frame);
@@ -333,8 +338,7 @@ export function goOnInOtherView(
   const typeOn = () => {
     const shown = shownView(documentPath, mode);
     if (!shown?.canTypeOn() || isUsedElsewhere(document.activeElement)) return;
-    const place = placeLeftLast.get(shared);
-    if (place?.text !== shown.text || !place.isUnchanged()) return;
+    if (viewUsedLast.get(documentPath) !== kind || !placesLeft.get(shown.text)?.()) return;
     if (caretPlaceIsInSight(documentPath, mode)) shown.typeOn();
   };
   const stopWaiting = onDestinationFocusAbandoned((event) => {
@@ -412,6 +416,39 @@ function endAutomaticScrolling(page: HTMLElement): void {
 }
 
 const READING_KEYS = [' ', 'ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'];
+
+function isUse(event: Event): boolean {
+  if (!(event instanceof KeyboardEvent)) return true;
+  const { key, altKey, ctrlKey, metaKey } = event;
+  if (key === 'Escape' || key === 'Shift') return false;
+  if (!altKey && !ctrlKey && !metaKey) return true;
+  return key !== 'Tab' && KEYS_THAT_MOVE_ON.includes(key);
+}
+
+export function useViewUsedLast(pane: RefObject<HTMLElement | null>, documentPath: string): void {
+  useLayoutEffect(() => {
+    const page = pane.current;
+    if (!page) return;
+    const untilGone = new AbortController();
+    const options = { capture: true, signal: untilGone.signal };
+    const viewOf = (field: EventTarget | null) =>
+      field instanceof Element ? focusedPageEditorKind(documentPath, field) : null;
+    const noteUse = (event: Event) => {
+      const view = viewOf(document.activeElement);
+      if (view && isUse(event)) viewUsedLast.set(documentPath, view);
+    };
+    for (const use of ['click', 'contextmenu', 'keydown', 'beforeinput', 'paste'])
+      page.addEventListener(use, noteUse, options);
+    const noteField = ({ target, relatedTarget }: FocusEvent) => {
+      const view = viewOf(target);
+      const cameFromPage = relatedTarget instanceof Node && page.contains(relatedTarget);
+      if (view && cameFromPage) viewUsedLast.set(documentPath, view);
+      if (!view && (cameFromPage || target !== page)) viewUsedLast.delete(documentPath);
+    };
+    page.addEventListener('focusin', noteField, options);
+    return () => untilGone.abort();
+  }, [pane, documentPath]);
+}
 
 export function usePageReadingKeys(
   pane: RefObject<HTMLElement | null>,

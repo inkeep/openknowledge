@@ -902,6 +902,7 @@ describe('a label edited in the diagram', () => {
     const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' });
     await expect.element(dialog).toBeVisible();
     await expect.element(dialog.getByText('Signal', { exact: true })).toBeVisible();
+    await expect.element(dialog).toSatisfy((shown) => shown.contains(document.activeElement));
     await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
     const query = dialog.getByRole('textbox', { name: 'Find', exact: true });
     await expect.element(query).toHaveFocus();

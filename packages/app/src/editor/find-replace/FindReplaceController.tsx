@@ -22,6 +22,7 @@ import {
 import { useCommentsAvailable } from '@/comments/provider';
 import { revealComments } from '@/comments/reveal-queue';
 import { useCommentThreads } from '@/comments/v1-store';
+import { forgetViewUsedLast } from '@/components/editor-destination-focus';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
 import { getDiagramFind, getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
 import { getEditorPageId, subscribeEditorPageId } from '@/editor/extensions/doc-context';
@@ -323,6 +324,7 @@ function showActiveFindMatch(
   action: 'step' | 'replace' | 'replaceAll',
 ): MatchVisit {
   if (editor.isDestroyed) return 'unseen';
+  forgetViewUsedLast(documentPath);
   const { matches, activeIndex } = getFindReplaceState(editor.state);
   const match = matches[activeIndex];
   if (match?.target === 'comment') {

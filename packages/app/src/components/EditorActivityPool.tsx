@@ -76,6 +76,7 @@ import {
   onDestinationFocusAbandoned,
   useEditorFocusAfterServerRestart,
   usePageReadingKeys,
+  useViewUsedLast,
 } from './editor-destination-focus';
 import { ListingFailedState } from './ListingFailedState';
 import { type Announce, LiveAnnouncement, useAnnouncement } from './LiveAnnouncement';
@@ -518,6 +519,7 @@ export function ScrollPreservingContainer({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
+  useViewUsedLast(ref, documentPath);
   usePageReadingKeys(ref, isActive && takesReadingKeys ? documentPath : null);
   useCopyWhileReading(ref, isActive ? documentPath : null, mode);
   const savedScrollTop = useRef<number>(initialScrollTop ?? 0);
