@@ -1,12 +1,19 @@
 import type { FrontmatterDocProvider } from '@inkeep/openknowledge-core/bridge';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import {
+  LIFECYCLE_ROOT,
+  LINEAGE_DOC_ID_KEY,
+} from '@inkeep/openknowledge-core/constants/doc-lifecycle';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { __resetRenameSnapshotStore, storeRenameSnapshot } from '@/editor/editor-cache';
 import type { ServerRestartRecoveryState } from '@/editor/provider-pool';
+import { READING_PLACES_BASE } from '@/editor/reading-place';
+import { forgetDocScrollState } from '@/editor/scroll-restore-coordination';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { toast } from '@/lib/toast';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -189,6 +196,62 @@ describe('what each entry of the pool mounts', () => {
     expect(scroller?.scrollTop).toBe(500);
     expect(scroller?.contains(screen.getByTestId('skeleton'))).toBe(false);
   });
+
+  test.each([
+    { left: 'closed', closes: true },
+    { left: 'left for another page', closes: false },
+  ])(
+    'a page $left right after a scroll is remembered where it was scrolled to',
+    async ({ closes }) => {
+      localStorage.clear();
+      setBrowserBrainId('b2058f9d-ef68-4ce4-88f1-02eab6d09ae4');
+      const host = document.createElement('div');
+      const parkingHost = document.createElement('div');
+      host.style.height = '300px';
+      const tallText = document.createElement('style');
+      tallText.textContent = '[data-testid="tiptap-editor"] { height: 3000px }';
+      document.body.append(host, parkingHost, tallText);
+      onTestFinished(() => {
+        host.remove();
+        parkingHost.remove();
+        tallText.remove();
+        forgetDocScrollState('doc-active');
+        setBrowserBrainId(null);
+        localStorage.clear();
+      });
+      poolEntries[0]?.provider.document
+        .getMap(LIFECYCLE_ROOT)
+        .set(LINEAGE_DOC_ID_KEY, 'the-long-page');
+      const showing = (activePath: string) => (
+        <EditorActivityPool
+          activePath={activePath}
+          activityHosts={new Map([[activePath, host]])}
+          parkingHost={parkingHost}
+          isSourceMode={false}
+          onRecycle={() => {}}
+        />
+      );
+      const { rerender, unmount } = render(showing('doc-active'));
+      const scroller = within(host).getByTestId('editor-scroll-container');
+      const scrolled = new Promise<void>((resolve) =>
+        scroller.addEventListener('scroll', () => requestAnimationFrame(() => resolve()), {
+          once: true,
+        }),
+      );
+      scroller.scrollTop = 1000;
+      await scrolled;
+      const fraction = scroller.scrollTop / (scroller.scrollHeight - scroller.clientHeight);
+      expect(fraction).toBeGreaterThan(0);
+
+      if (closes) unmount();
+      else rerender(showing('doc-hidden'));
+
+      const kept = Object.entries({ ...localStorage })
+        .filter(([name]) => name.includes(READING_PLACES_BASE))
+        .flatMap(([, places]) => JSON.parse(places));
+      expect(kept).toEqual([expect.objectContaining({ documentId: 'the-long-page', fraction })]);
+    },
+  );
 
   test('in the Markdown view a renamed page waiting for its editor shows the skeleton, not the copy of its visual view', () => {
     suspendedDocs.add('doc-active').add('doc-hidden');

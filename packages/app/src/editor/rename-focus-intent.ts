@@ -8,6 +8,7 @@ import { docPathFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { deepActiveElement } from '@/lib/focus-return';
 import { matchesPrimaryModifier, shortcutKey } from '@/lib/keyboard-shortcuts';
 import { getEditorForDoc } from './active-editor';
+import { caretPlaceIsInSight } from './caret-reveal';
 import { isReplayedPaste } from './clipboard/plain-paste-request';
 import { installShiftTracker } from './clipboard/shift-tracker';
 import {
@@ -563,8 +564,10 @@ export function beginExplicitRenameFocus(
   const mode = activeIdentity?.mode ?? null;
   const sourceDom = editingDom(fromDocumentPath, mode);
   const pane = sourceDom && readingPaneOf(sourceDom);
+  const surface = mode === 'text' ? 'source' : mode;
+  const wouldTypeOutOfSight = surface !== null && !caretPlaceIsInSight(fromDocumentPath, surface);
   return setPending({
-    reading: !!pane && readingPanes.has(pane),
+    reading: !!pane && (readingPanes.has(pane) || wouldTypeOutOfSight),
     fromDocumentPath,
     keepTreeFocus,
     toDocumentPath: null,

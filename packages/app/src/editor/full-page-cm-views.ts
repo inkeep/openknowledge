@@ -12,9 +12,7 @@ export interface FullPageCmCommands {
   ): { readonly anchor: number; readonly head: number } | null;
   markSearchHit(view: EditorView, from: number, to: number, signal: AbortSignal): void;
   revealRange(view: EditorView, range: { from: number; to: number } | null): void;
-  sourceTextOf(
-    view: EditorView,
-  ): { readonly text: string; editorPosition(sourceIndex: number): number } | null;
+  sourceTextOf: typeof import('@/components/text-source-collab').sourceTextOf;
   showPosition(view: EditorView, position: number): void;
   formatJson(view: EditorView): 'formatted' | 'invalid';
   openFind(view: EditorView): void;

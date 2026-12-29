@@ -22,8 +22,11 @@ import { caretIsInScrollport, isWritingIn, keepCaretInView } from '@/editor/care
 import { type PoolEntrySnapshot, useDocumentContext } from '@/editor/DocumentContext';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { evictTiptapView, peekRenameSnapshot, setActivityMountList } from '@/editor/editor-cache';
+import { documentLineageId } from '@/editor/extensions/doc-context';
+import { installEditorLifecycleFlush } from '@/editor/install-editor-lifecycle-flush';
 import { isSystemDoc } from '@/editor/is-system-doc';
 import type { LandingHandle } from '@/editor/landing-controller';
+import { readingPlace } from '@/editor/mode-switch-landing';
 import { clearMountId, getMountId, setMountId } from '@/editor/mount-id-registry';
 import { PendingBrainPresence } from '@/editor/PendingBrainPresence';
 import type { ServerRestartRecoveryState } from '@/editor/provider-pool';
@@ -36,6 +39,7 @@ import {
   holdScrollAnchoringOff,
   isScrollRestoreSuppressed,
   rememberDocScrollState,
+  scrollDocuments,
   scrollFraction,
   scrollSuppressionHolder,
   setScrollTopPreservingAnchor,
@@ -505,6 +509,7 @@ export function ScrollPreservingContainer({
   isActive,
   documentPath,
   mode,
+  ydoc,
   initialScrollTop,
   bodyAnchorRef,
   takesReadingKeys = false,
@@ -513,6 +518,7 @@ export function ScrollPreservingContainer({
   isActive: boolean;
   documentPath: string;
   mode: EditorModeValue;
+  ydoc?: PoolEntrySnapshot['provider']['document'] | null;
   initialScrollTop?: number;
   bodyAnchorRef?: RefObject<HTMLElement | null>;
   takesReadingKeys?: boolean;
@@ -522,54 +528,73 @@ export function ScrollPreservingContainer({
   useViewUsedLast(ref, documentPath);
   usePageReadingKeys(ref, isActive && takesReadingKeys ? documentPath : null);
   useCopyWhileReading(ref, isActive ? documentPath : null, mode);
+  const place = useRef<ReturnType<typeof readingPlace> | null>(null);
   const savedScrollTop = useRef<number>(initialScrollTop ?? 0);
   const savedAnchorPos = useRef<number | null>(null);
   const viewportAnchor = useRef<ViewportAnchor | null>(null);
   const observedWidth = useRef(0);
 
-  const isActiveRef = useRef(isActive);
   const isRestoringRef = useRef(false);
   const endLandedRestore = useRef(() => {});
-  useLayoutEffect(() => {
-    isActiveRef.current = isActive;
-  }, [isActive]);
 
   const modeRef = useRef(mode);
   useLayoutEffect(() => {
     modeRef.current = mode;
   }, [mode]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!isActive || !el) return;
+    if (ydoc) scrollDocuments.set(el, ydoc);
+    let timer: ReturnType<typeof setTimeout>;
+    let save: ReturnType<ReturnType<typeof readingPlace>['capture']> | undefined;
+    let measureAgain: (() => void) | undefined;
+    let textChanged = false;
+    const noteChange = () => {
+      textChanged = true;
+    };
+    const text = ydoc?.getText('source');
+    text?.observe(noteChange);
     const recordViewportAnchor = () => {
       if (el.clientWidth !== observedWidth.current) return;
-      const viewIsAnchorable =
-        isActiveRef.current && modeRef.current === 'wysiwyg' && el.scrollTop > 0;
+      const viewIsAnchorable = modeRef.current === 'wysiwyg' && el.scrollTop > 0;
       viewportAnchor.current = viewIsAnchorable
         ? captureViewportAnchor(documentPath, el, viewportAnchor.current)
         : null;
     };
-    const recordScrollPosition = (trustedScroll: boolean) => {
+    const recordScrollPosition = (scrolledAt: number) => {
       recordViewportAnchor();
       const { scrollTop } = el;
-      const preserveAnchor =
-        (trustedScroll || scrollTop > 0) && consumeAnchorPreservingTopScroll(el);
-      if (!isActiveRef.current || isRestoringRef.current) return;
+      const preserveAnchor = (scrolledAt || scrollTop > 0) && consumeAnchorPreservingTopScroll(el);
+      if (isRestoringRef.current) return;
       if (scrollTop < 0) return;
       const atTop = scrollTop === 0;
-      if (
-        atTop &&
-        (!trustedScroll ||
-          preserveAnchor ||
-          el.clientHeight === 0 ||
-          el.scrollHeight <= el.clientHeight ||
-          scrollSuppressionHolder(documentPath) === 'landing')
-      ) {
+      if (atTop && (!scrolledAt || el.clientHeight === 0 || el.scrollHeight <= el.clientHeight)) {
         return;
       }
       const anchor = measureAnchor(el, bodyAnchorRef?.current);
       if (!shouldRecordScrollPosition(anchor)) return;
+      const keptMode = getDocScrollState(documentPath)?.mode ?? modeRef.current;
+      const onlyRevealed = atTop && preserveAnchor && keptMode !== modeRef.current;
+      if (scrolledAt && !onlyRevealed && anchor.kind === 'measured' && place.current) {
+        const { capture } = place.current;
+        const scrolledMode = modeRef.current;
+        const measure = () => {
+          textChanged = false;
+          return capture(scrolledMode, viewportAnchor.current, scrolledAt);
+        };
+        save = measure();
+        measureAgain = () => {
+          const body = el.querySelector<HTMLElement>(`[${BODY_ANCHOR_ATTR}]`);
+          const textIsShown = measureAnchor(el, body).kind === 'measured';
+          if (!textIsShown || modeRef.current !== scrolledMode) return;
+          recordViewportAnchor();
+          save = measure();
+        };
+        clearTimeout(timer);
+        timer = setTimeout(flush, 200);
+      }
+      if (atTop && (preserveAnchor || scrollSuppressionHolder(documentPath) === 'landing')) return;
       savedScrollTop.current = scrollTop;
       if (atTop) {
         savedAnchorPos.current = null;
@@ -579,6 +604,7 @@ export function ScrollPreservingContainer({
       savedAnchorPos.current = anchor.kind === 'measured' ? anchor.contentPos : null;
       if (anchor.kind === 'measured') {
         rememberDocScrollState(documentPath, {
+          documentId: ydoc && documentLineageId(ydoc),
           offset: scrollTop - anchor.contentPos,
           mode: modeRef.current,
           fraction: scrollFraction(scrollTop, el.scrollHeight, el.clientHeight),
@@ -587,34 +613,53 @@ export function ScrollPreservingContainer({
       }
     };
     let recordFrame = 0;
-    let trustedScroll = false;
-    const recordInNextFrame = (event: Event) => {
-      if (event.type === 'scroll' && event.isTrusted) trustedScroll = true;
-      if (recordFrame !== 0) return;
-      recordFrame = requestAnimationFrame(() => {
-        recordFrame = 0;
-        const scrolled = trustedScroll;
-        trustedScroll = false;
-        recordScrollPosition(scrolled);
-      });
+    let scrolledAt = 0;
+    const record = () => {
+      recordFrame = 0;
+      recordScrollPosition(scrolledAt);
+      scrolledAt = 0;
     };
+    const recordInNextFrame = (event: Event) => {
+      if (event.type === 'scroll' && event.isTrusted) scrolledAt = Date.now();
+      if (!recordFrame) recordFrame = requestAnimationFrame(record);
+    };
+    const flush = () => {
+      if (scrolledAt) {
+        cancelAnimationFrame(recordFrame);
+        record();
+      }
+      clearTimeout(timer);
+      measureAgain?.();
+      save?.(textChanged);
+      measureAgain = undefined;
+      save = undefined;
+    };
+    const stop = installEditorLifecycleFlush({ onHide: flush, onVisible: () => {} });
     // UPSTREAM(WebKit/WebKit#66714): measuring inside the scroll event can switch scroll anchoring off for good.
     el.addEventListener('scroll', recordInNextFrame, { passive: true });
     el.addEventListener('contentvisibilityautostatechange', recordInNextFrame, true);
     return () => {
+      stop();
+      flush();
+      text?.unobserve(noteChange);
+      scrollDocuments.delete(el);
       el.removeEventListener('scroll', recordInNextFrame);
       el.removeEventListener('contentvisibilityautostatechange', recordInNextFrame, true);
       cancelAnimationFrame(recordFrame);
     };
-  }, [bodyAnchorRef, documentPath]);
+  }, [bodyAnchorRef, documentPath, isActive, ydoc]);
 
   useLayoutEffect(() => {
     if (!isActive) return;
     const el = ref.current;
     if (!el) return;
+    if (place.current?.ydoc !== ydoc)
+      place.current = ydoc ? readingPlace(documentPath, ydoc, el) : null;
     if (scrollSuppressionHolder(documentPath) === 'landing') return;
 
-    const saved = getDocScrollState(documentPath);
+    const previous = getDocScrollState(documentPath);
+    const documentId = ydoc && documentLineageId(ydoc);
+    const saved = documentId !== null && previous?.documentId === documentId ? previous : undefined;
     if (saved && saved.mode !== modeRef.current) {
       const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
       const target = Math.round(saved.fraction * maxScroll);
@@ -641,10 +686,15 @@ export function ScrollPreservingContainer({
     const instanceOffset =
       savedAnchorPos.current !== null ? rawTarget - savedAnchorPos.current : null;
     const bodyOffset: number | null = sharedOffset ?? instanceOffset;
-    if (rawTarget === 0 && bodyOffset === null) return;
+    const reopen =
+      !saved && savedAnchorPos.current === null && !isScrollRestoreSuppressed(documentPath)
+        ? place.current?.restore(modeRef.current)
+        : undefined;
+    if (!reopen && rawTarget === 0 && bodyOffset === null) return;
     const measureFrame = (): { target: number | null; contentBottom: number | null } => {
       const contentBottom = measureContentExtent(el);
       const target =
+        reopen?.() ??
         followBlockAnchor(el, saved?.block) ??
         computeRestoreTarget(rawTarget, bodyOffset, measureAnchor(el, bodyAnchorRef?.current));
       return {
@@ -789,7 +839,7 @@ export function ScrollPreservingContainer({
     }, RESTORE_BACKSTOP_MS);
 
     return finish;
-  }, [isActive, bodyAnchorRef, documentPath]);
+  }, [isActive, bodyAnchorRef, documentPath, ydoc]);
 
   const { surface, composerFolded } = use(CaretLayoutContext);
   const caretVisible = useRef(false);
@@ -1071,6 +1121,7 @@ function ActivityEntry({
   });
 
   const bodyAnchorRef = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState<PoolEntrySnapshot['provider']['document']>();
 
   /** Small and medium docs keep pre-mount-both, the precedent #activity-suspense-use-promise(warm-activity-cold-suspense) default. */
   const ytextLength = entry.provider.document.getText('source').length;
@@ -1175,6 +1226,7 @@ function ActivityEntry({
         isActive={isVisible && isPresented}
         documentPath={entry.documentPath}
         mode={effectiveIsSourceMode ? 'source' : 'wysiwyg'}
+        ydoc={isDualEditor ? (opened === entry.provider.document ? opened : null) : undefined}
         initialScrollTop={warmSnapshot?.scrollTop}
         bodyAnchorRef={bodyAnchorRef}
         takesReadingKeys={isFocusedEditor && isDualEditor}
@@ -1294,7 +1346,10 @@ function ActivityEntry({
                               </>
                             ))}
                           <div
-                            ref={bodyAnchorRef}
+                            ref={(node) => {
+                              bodyAnchorRef.current = node;
+                              if (node) setOpened(entry.provider.document);
+                            }}
                             aria-hidden
                             className="h-0"
                             {...{ [BODY_ANCHOR_ATTR]: '' }}

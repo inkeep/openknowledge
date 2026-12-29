@@ -1,9 +1,14 @@
+import type * as Y from 'yjs';
 import { type BlockAnchor, measureAnchor, measureBlockAnchor } from '@/components/scroll-restore';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { mark } from '@/lib/perf/mark';
+import { documentLineageId } from './extensions/doc-context';
 import type { EditorModeValue } from './use-editor-mode';
 
+export const scrollDocuments = new WeakMap<HTMLElement, Y.Doc>();
+
 export interface DocScrollState {
+  documentId?: string | null;
   offset: number;
   mode: EditorModeValue;
   fraction: number;
@@ -87,7 +92,9 @@ export function writeLandingResult(params: {
     params.anchor ?? params.container.querySelector<HTMLElement>(`[${BODY_ANCHOR_ATTR}]`);
   const measurement = measureAnchor(params.container, anchor);
   const anchorPos = measurement.kind === 'measured' ? measurement.contentPos : 0;
+  const doc = scrollDocuments.get(params.container);
   rememberDocScrollState(params.documentPath, {
+    documentId: doc && documentLineageId(doc),
     offset: params.targetScrollTop - anchorPos,
     mode: params.mode,
     fraction: scrollFraction(

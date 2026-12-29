@@ -5,6 +5,7 @@ import { ADD_TO_CLOUD_RESUME_BASE } from '@/components/cloud/add-to-cloud-resume
 import { OMNIBAR_RECENTS_BASE } from '@/components/command-palette-recents';
 import { EDITOR_TAB_SESSION_BASE } from '@/editor/editor-tabs';
 import { CANCELLED_IMPORTS_BASE } from '@/editor/image-upload/cancelled-import-journal';
+import { READING_PLACES_BASE } from '@/editor/reading-place';
 import { SCOPED_BASE as AGENT_COMMANDS } from '@/lib/acp/agent-commands';
 import { DISMISSED_BASE as CAPACITY_DISMISSED } from '@/lib/brain-capacity-dismissal';
 import { DISMISSED_INCIDENTS_BASE } from '@/lib/cloud-folder-dismissals';
@@ -27,6 +28,7 @@ import {
 import { removeScopedItems } from './web-storage';
 
 const localItems = new Set<string>([
+  READING_PLACES_BASE,
   EDITOR_TAB_SESSION_BASE,
   OMNIBAR_RECENTS_BASE,
   DOCK_ARRANGEMENT_BASE,

@@ -215,9 +215,10 @@ export function editorScrollContainerOf(el: Element): HTMLDivElement | null {
   return el.closest<HTMLDivElement>(EDITOR_SCROLL_CONTAINER_SELECTOR);
 }
 
-function readActiveScrollTop(): number {
+function readOwnScrollTop(editor: Editor): number {
   try {
-    return visibleEditorScrollContainer()?.scrollTop ?? 0;
+    const view = getTiptapEditorView(editor);
+    return (view && editorScrollContainerOf(view.dom)?.scrollTop) ?? 0;
   } catch (err) {
     mark('ok/cache/snapshot-scroll-read-failed', {
       message: err instanceof Error ? err.message : String(err),
@@ -268,7 +269,7 @@ export function captureRenameSnapshots(renamed: readonly RenamedDocMapping[]): v
         }
         storeRenameSnapshot(renamedDoc.toPath, {
           html: pageHtml(cachedEntry.editor, renamedDoc.fromPath),
-          scrollTop: readActiveScrollTop(),
+          scrollTop: readOwnScrollTop(cachedEntry.editor),
           selection: captureSelection(cachedEntry.editor),
         });
       } else {

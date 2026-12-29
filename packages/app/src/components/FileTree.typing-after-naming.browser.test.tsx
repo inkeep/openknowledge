@@ -506,6 +506,47 @@ test('Space after following a heading and renaming the page scrolls past the hea
   await expectSpaceScrollsPastTheHeading('Summary.md');
 });
 
+test.each([
+  { cursor: 'was never placed', place: async () => {} },
+  {
+    cursor: 'was left further up',
+    place: async () => {
+      await page.getByText('Introduction.').first().click();
+      await eventually(pageWithTheCursor).toBe('source.md');
+    },
+  },
+])(
+  'a letter after renaming a page scrolled away from a cursor that $cursor changes nothing until one clicks into the text',
+  async ({ place }) => {
+    await openFilesWindow({ documents: ['source.md'], documentText: () => LONG_PAGE });
+    await row('source.md').dblClick();
+    const heading = page.getByRole('heading', { name: 'Details', exact: true });
+    await expect.element(heading).toBeInTheDocument();
+    await place();
+    heading.element().scrollIntoView({ block: 'start' });
+    await eventually(() => Math.abs(headingBelowTop('source.md'))).toBeLessThan(150);
+    const lines = linesOf('source.md');
+
+    await row('source.md').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+    await nameField('source.md').fill('Summary');
+    await userEvent.keyboard('{Enter}');
+    await eventually(shownAddress).toBe('Summary.md');
+    await eventually(() =>
+      document.activeElement
+        ?.closest('[data-ok-activity-host]')
+        ?.getAttribute('data-ok-activity-host'),
+    ).toBe('Summary.md');
+    await userEvent.keyboard('x');
+
+    expect(linesOf('Summary.md')).toEqual(lines);
+
+    await heading.click();
+    await userEvent.keyboard('{End}!');
+    await expect.element(page.getByRole('heading', { name: 'Details!' })).toBeVisible();
+  },
+);
+
 test('clicking back into the text while renaming a page being read keeps the caret for typing', async () => {
   const answer = held();
   await openFilesWindow({

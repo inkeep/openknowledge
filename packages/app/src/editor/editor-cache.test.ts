@@ -57,11 +57,16 @@ vi.mock('./utils/page-serializer', () => ({
 class FakeNode {
   parentElement: FakeNode | null = null;
   scrollTop = 0;
+  testId = '';
   readonly children: FakeNode[] = [];
   readonly style = {};
   setAttribute() {}
   contains(node: unknown): boolean {
     return node === this || this.children.some((child) => child.contains(node));
+  }
+  closest(selector: string): FakeNode | null {
+    if (selector === `[data-testid="${this.testId}"]`) return this;
+    return this.parentElement?.closest(selector) ?? null;
   }
   appendChild(child: FakeNode): FakeNode {
     child.parentElement?.removeChild(child);
@@ -667,6 +672,32 @@ describe('what a renamed page shows until its editor is ready', () => {
     expect(peekRenameSnapshot('new-a')).toBe(snapshot);
     expect(peekRenameSnapshot('new-b')?.html).toBe('<p>b as it was</p>');
     for (const name of ['a', 'b', 'new-c']) expect(peekRenameSnapshot(name)).toBeNull();
+  });
+
+  test('keeps how far down each page was itself, not the page on screen', () => {
+    for (const [name, scrollTop] of [
+      ['on screen', 900],
+      ['in the background', 0],
+    ] as const) {
+      const scroller = Object.assign(new FakeNode(), {
+        testId: 'editor-scroll-container',
+        scrollTop,
+        getClientRects: () => (name === 'on screen' ? [{}] : []),
+      });
+      scroller.appendChild(openWritten(name).dom);
+      if (name === 'on screen') Object.assign(document, { querySelectorAll: () => [scroller] });
+    }
+    openWritten('parked');
+
+    captureRenameSnapshots([
+      { fromPath: 'on screen', toPath: 'new on screen' },
+      { fromPath: 'in the background', toPath: 'new in the background' },
+      { fromPath: 'parked', toPath: 'new parked' },
+    ]);
+
+    expect(peekRenameSnapshot('new on screen')?.scrollTop).toBe(900);
+    expect(peekRenameSnapshot('new in the background')?.scrollTop).toBe(0);
+    expect(peekRenameSnapshot('new parked')?.scrollTop).toBe(0);
   });
 
   test('carries the reading place of a page whose editor is closed, and drops the one an earlier page left under the new name', () => {

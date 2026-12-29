@@ -1,16 +1,24 @@
 import { sharedExtensions } from '@inkeep/openknowledge-core';
-import { render } from '@testing-library/react';
+import {
+  LIFECYCLE_ROOT,
+  LINEAGE_DOC_ID_KEY,
+} from '@inkeep/openknowledge-core/constants/doc-lifecycle';
+import { cleanup, render, screen } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { createRef } from 'react';
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { type LandingOutcome, startLanding } from '@/editor/landing-controller';
+import { READING_PLACES_BASE } from '@/editor/reading-place';
 import {
   BODY_ANCHOR_ATTR,
   forgetDocScrollState,
   getDocScrollState,
 } from '@/editor/scroll-restore-coordination';
+import { resolveNavigationPin } from '@/editor/source-editor-navigation';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { ScrollPreservingContainer } from './EditorActivityPool';
 
 test('keeps the document at the top when a split pane is revealed', async ({ signal }) => {
@@ -93,6 +101,9 @@ test('restores the landed reading position after a landing at the top and header
 }) => {
   const documentPath = `landing-position-${crypto.randomUUID()}.md`;
   onTestFinished(() => forgetDocScrollState(documentPath));
+  const ydoc = new Y.Doc();
+  onTestFinished(() => ydoc.destroy());
+  ydoc.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'landed-page');
   const bodyAnchorRef = createRef<HTMLDivElement>();
   const viewportHeight = 200;
   const initialHeaderHeight = 300;
@@ -105,6 +116,7 @@ test('restores the landed reading position after a landing at the top and header
         isActive={presented}
         documentPath={documentPath}
         mode="wysiwyg"
+        ydoc={ydoc}
         bodyAnchorRef={bodyAnchorRef}
       >
         <div style={{ height: headerHeight }}>Document title</div>
@@ -270,4 +282,258 @@ test('the line one writes comes back above the keyboard when the page gets lower
 
   await expect.poll(lineIsOnThePage).toBe(true);
   expect(editor.view.hasFocus()).toBe(true);
+});
+
+test('only the same page can reuse a reading position in this window', async ({
+  onTestFinished,
+  signal,
+}) => {
+  const documentPath = `${crypto.randomUUID()}.md`;
+  onTestFinished(() => forgetDocScrollState(documentPath));
+  const pane = (id: string) => {
+    const ydoc = new Y.Doc();
+    onTestFinished(() => ydoc.destroy());
+    ydoc.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, id);
+    const bodyAnchorRef = createRef<HTMLDivElement>();
+    return (
+      <div key={ydoc.guid} style={{ height: 200 }}>
+        <ScrollPreservingContainer
+          isActive
+          documentPath={documentPath}
+          mode="wysiwyg"
+          ydoc={ydoc}
+          bodyAnchorRef={bodyAnchorRef}
+        >
+          <div ref={bodyAnchorRef} />
+          <div style={{ height: 800 }}>Page body</div>
+        </ScrollPreservingContainer>
+      </div>
+    );
+  };
+  const { getByTestId, rerender } = render(pane('original'));
+  const scroller = () => getByTestId('editor-scroll-container');
+  const moved = nextScroll(scroller(), signal);
+  scroller().scrollTop = 400;
+  await moved;
+  rerender(pane('original'));
+  expect(scroller().scrollTop).toBe(400);
+  rerender(pane('replacement'));
+  expect(scroller().scrollTop).toBe(0);
+});
+
+describe('the place kept in the browser', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    setBrowserBrainId('b2058f9d-ef68-4ce4-88f1-02eab6d09ae4');
+  });
+
+  afterEach(() => {
+    cleanup();
+    setBrowserBrainId(null);
+    localStorage.clear();
+  });
+
+  const keptPlaces = () =>
+    Object.entries({ ...localStorage })
+      .filter(([name]) => name.includes(READING_PLACES_BASE))
+      .flatMap(([, places]) => JSON.parse(places));
+  const keptFractions = (): number[] => keptPlaces().map(({ fraction }) => fraction);
+
+  function longPage(text?: { html: string; markdown: string }) {
+    const documentPath = `${crypto.randomUUID()}.md`;
+    onTestFinished(() => forgetDocScrollState(documentPath));
+    const ydoc = new Y.Doc();
+    onTestFinished(() => ydoc.destroy());
+    ydoc.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'long-page');
+    const bodyAnchorRef = createRef<HTMLDivElement>();
+    const element = document.createElement('div');
+    const editor = new Editor({ element, extensions: sharedExtensions, content: text?.html });
+    onTestFinished(() => editor.destroy());
+    if (text) {
+      ydoc.getText('source').insert(0, text.markdown);
+      registerEditor(documentPath, editor);
+      onTestFinished(() => unregisterEditor(documentPath, editor));
+    }
+    const page = ({
+      path = documentPath,
+      mode = 'wysiwyg',
+      height = 1000,
+      active = true,
+      copiedScrollTop,
+    }: {
+      path?: string;
+      mode?: EditorModeValue;
+      height?: number;
+      active?: boolean;
+      copiedScrollTop?: number;
+    } = {}) => (
+      <div style={{ height: 200, visibility: active ? 'visible' : 'hidden' }}>
+        <ScrollPreservingContainer
+          isActive={active}
+          documentPath={path}
+          mode={mode}
+          ydoc={ydoc}
+          initialScrollTop={copiedScrollTop}
+          bodyAnchorRef={bodyAnchorRef}
+        >
+          <div ref={bodyAnchorRef} {...{ [BODY_ANCHOR_ATTR]: '' }} />
+          {text && mode === 'wysiwyg' ? (
+            <div ref={(slot) => slot?.append(element)} />
+          ) : (
+            <div style={{ height }}>Page body</div>
+          )}
+        </ScrollPreservingContainer>
+      </div>
+    );
+    return { documentPath, editor, page, ydoc };
+  }
+
+  const scroller = () => screen.getByTestId('editor-scroll-container');
+
+  async function scrollTo(top: number, signal: AbortSignal) {
+    const moved = nextScroll(scroller(), signal);
+    scroller().scrollTop = top;
+    expect(await moved).toEqual({ top, trusted: true });
+  }
+
+  const belowTop = (text: string) =>
+    screen.getByText(text, { exact: true }).getBoundingClientRect().top -
+    scroller().getBoundingClientRect().top;
+
+  test.for([
+    { when: 'at once', target: 20 },
+    { when: 'only as it settles', target: 490 },
+  ])('is the top after a jump that ends there $when', async ({ target }, { signal }) => {
+    let top = target;
+    const { documentPath, page } = longPage();
+    render(page());
+    await scrollTo(400, signal);
+    await expect.poll(keptFractions).toEqual([0.5]);
+
+    const landing = startLanding({
+      documentPath,
+      container: scroller(),
+      placement: 'center',
+      intent: 'jump',
+      grade: 'exact',
+      landedMode: 'wysiwyg',
+      measureTarget: () => ({ top, height: 20 }),
+      readyToSettle: () => {
+        top = 20;
+        return true;
+      },
+    });
+    onTestFinished(() => landing.cancel('superseded'));
+
+    await expect.poll(keptFractions).toEqual([0]);
+    expect(scroller().scrollTop).toBe(0);
+  });
+
+  test('wins over the depth in pixels copied when its page is renamed', async ({ signal }) => {
+    const { page } = longPage();
+    const { unmount } = render(page());
+    await scrollTo(400, signal);
+    unmount();
+
+    render(page({ path: `${crypto.randomUUID()}.md`, copiedScrollTop: 100 }));
+
+    expect(scroller().scrollTop).toBe(400);
+  });
+
+  test.for([
+    { edit: 'nobody writes', moves: false, leadsTo: /^Line 30\n/ },
+    { edit: 'someone moves its line', moves: true, leadsTo: null },
+  ])(
+    'when the other editor replaces the text before the save and $edit, leads to the line that was read or to the depth only',
+    async ({ moves, leadsTo }, { signal }) => {
+      const lines = Array.from({ length: 60 }, (_, index) => `Line ${index + 1}`);
+      const { page, ydoc } = longPage({
+        html: lines.map((line) => `<p>${line}</p>`).join(''),
+        markdown: lines.join('\n\n'),
+      });
+      const { rerender, unmount } = render(page());
+      await scrollTo(400, signal);
+      await expect.poll(keptFractions).toHaveLength(1);
+      await scrollTo(400 + Math.floor(belowTop('Line 30')), signal);
+      const fraction = scroller().scrollTop / (scroller().scrollHeight - scroller().clientHeight);
+
+      const source = ydoc.getText('source');
+      if (moves) {
+        const { length } = source;
+        source.delete(source.toString().indexOf('Line 50'), 'Line 50\n\n'.length);
+        source.insert(source.toString().indexOf('Line 20'), 'Line 50\n\n');
+        expect(source.length).toBe(length);
+      }
+      rerender(page({ mode: 'source', height: 10 }));
+      unmount();
+
+      expect(keptFractions()).toEqual([fraction]);
+      const { pin } = keptPlaces()[0];
+      const start = pin && resolveNavigationPin(pin, ydoc);
+      if (leadsTo) expect(source.toString().slice(start)).toMatch(leadsTo);
+      else expect(pin).toBeUndefined();
+    },
+  );
+
+  test('stays when the other editor of the page is only shown and has no room to scroll that far', async ({
+    signal,
+  }) => {
+    const { page } = longPage();
+    const { rerender, unmount } = render(page());
+    await scrollTo(100, signal);
+    await expect.poll(keptFractions).toEqual([0.125]);
+    const lower = nextScroll(scroller(), signal);
+    rerender(page({ mode: 'source', height: 202, active: false }));
+    expect(await lower).toEqual({ top: 2, trusted: true });
+
+    const shown = nextScroll(scroller(), signal);
+    rerender(page({ mode: 'source', height: 202 }));
+    expect(await shown).toEqual({ top: 0, trusted: true });
+    unmount();
+
+    expect(keptFractions()).toEqual([0.125]);
+  });
+
+  test('leads back into the second of two lists that Markdown joins into one', async ({
+    signal,
+  }) => {
+    const items = Array.from({ length: 60 }, (_, index) => `Item ${index + 1}`);
+    const list = (texts: string[]) =>
+      `<ul>${texts.map((text) => `<li><p>${text}</p></li>`).join('')}</ul>`;
+    const { documentPath, editor, page } = longPage({
+      html: list(items.slice(0, 30)) + list(items.slice(30)),
+      markdown: items.map((item) => `- ${item}`).join('\n'),
+    });
+    expect(editor.state.doc.childCount).toBeGreaterThanOrEqual(2);
+    const { unmount } = render(page());
+    await scrollTo(Math.floor(belowTop('Item 45')), signal);
+    const itemHeight = belowTop('Item 46') - belowTop('Item 45');
+    await expect.poll(keptFractions).toHaveLength(1);
+    unmount();
+
+    forgetDocScrollState(documentPath);
+    editor.commands.setContent(list(items));
+    render(page());
+
+    expect(Math.abs(belowTop('Item 45'))).toBeLessThan(itemHeight);
+  });
+
+  test('follows a new scroll after the clock was set back', async ({ signal }) => {
+    const { page } = longPage();
+    render(page());
+    await scrollTo(400, signal);
+    await expect.poll(keptFractions).toEqual([0.5]);
+    for (const [name, places] of Object.entries({ ...localStorage })) {
+      if (!name.includes(READING_PLACES_BASE)) continue;
+      const inAnHour = Date.now() + 3_600_000;
+      localStorage.setItem(
+        name,
+        JSON.stringify(JSON.parse(places).map((place: object) => ({ ...place, at: inAnHour }))),
+      );
+    }
+
+    await scrollTo(600, signal);
+
+    await expect.poll(keptFractions).toEqual([0.75]);
+  });
 });

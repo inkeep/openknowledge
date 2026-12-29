@@ -6,16 +6,19 @@ import type * as Y from 'yjs';
 import { getEditorForDoc } from './active-editor';
 import { visibleEditorScrollContainer } from './editor-cache';
 import { headerHeightOverBodyRow, pinnedHeaderBands } from './frozen-header-geometry';
-import { getMarkdownSourceViewForDoc } from './full-page-cm-views';
+import { getFullPageCmEntryForDoc, getMarkdownSourceViewForDoc } from './full-page-cm-views';
 import { type LandingHandle, startLanding, type TargetMetrics } from './landing-controller';
 import {
   createApproxResolver,
   type ModeSwitchPositionResolver,
   type ResolvedPosition,
 } from './mode-switch-position-resolver';
+import { readingPlaceStorage } from './reading-place';
+import { scrollFraction } from './scroll-restore-coordination';
 import {
   clearPendingWysiwygNavigation,
   createNavigationPin,
+  type NavigationPin,
   peekPendingSourceNavigation,
   rememberPendingSourceNavigation,
   rememberPendingWysiwygNavigation,
@@ -308,4 +311,88 @@ export function startWysiwygLanding(params: {
     transition,
     onDiscardQueuedTarget: () => clearPendingWysiwygNavigation(documentPath),
   });
+}
+
+export function readingPlace(path: string, ydoc: Y.Doc, el: HTMLElement) {
+  const storage = readingPlaceStorage(ydoc);
+  let initial = storage.read();
+  const text = ydoc.getText('source');
+  const markdown = () => {
+    const entry = getFullPageCmEntryForDoc(path);
+    const source = entry?.commands?.sourceTextOf(entry.view);
+    return entry && source ? { view: entry.view, source } : null;
+  };
+  let resolved: { doc: PmNode; index: number; pos: number } | undefined;
+  function blockAt(index: number, doc: PmNode) {
+    if (resolved?.doc !== doc || resolved.index !== index) {
+      const resolver = getSharedResolver();
+      const source = text.toString();
+      const anchor = resolver.captureFromSource(source, index);
+      const block = anchor && resolver.resolveInWysiwyg(anchor, { source, doc });
+      if (!block) return;
+      resolved = { doc, index, pos: block.blockStart };
+    }
+    return resolved.pos;
+  }
+  function top(mode: EditorModeValue, pin: NavigationPin) {
+    const index = resolveNavigationPin(pin, ydoc);
+    if (index === null) return;
+    if (mode === 'source') {
+      const cm = markdown();
+      if (cm) return sourceTargetMetrics(cm.view, el, cm.source.editorPosition(index))?.top;
+      return;
+    }
+    const editor = getEditorForDoc(path);
+    const view = editor && getEditorView(editor);
+    if (!view || view.isDestroyed) return;
+    const block = blockAt(index, view.state.doc);
+    return block === undefined ? undefined : wysiwygTargetMetrics(view, el, block)?.top;
+  }
+  return {
+    ydoc,
+    restore(mode: EditorModeValue) {
+      const saved = initial;
+      if (!saved?.fraction) return;
+      return () => {
+        const start = saved.pin && top(mode, saved.pin);
+        return start === undefined
+          ? saved.fraction * (el.scrollHeight - el.clientHeight)
+          : start - saved.offset;
+      };
+    },
+    capture(mode: EditorModeValue, anchor: { doc: PmNode; pos: number } | null, at: number) {
+      initial = undefined;
+      const { scrollTop } = el;
+      const fraction = scrollFraction(scrollTop, el.scrollHeight, el.clientHeight);
+      const saveFrom =
+        (start: number, makePin?: () => NavigationPin | undefined) => (textChanged: boolean) =>
+          storage.save(at, fraction, start - scrollTop, textChanged ? undefined : makePin?.());
+      const cm = mode === 'source' && markdown();
+      if (fraction && cm) {
+        const { view, source } = cm;
+        const { from, to } = view.lineBlockAtHeight(
+          el.getBoundingClientRect().top - view.documentTop,
+        );
+        const start = sourceTargetMetrics(view, el, from)?.top ?? scrollTop;
+        return saveFrom(start, () =>
+          createNavigationPin(text, source.sourceIndex(from), source.sourceIndex(to + 1)),
+        );
+      }
+      const editor = getEditorForDoc(path);
+      const view = editor && getEditorView(editor);
+      if (fraction && mode === 'wysiwyg' && anchor && view?.state.doc === anchor.doc) {
+        const place = anchor.doc.resolve(anchor.pos);
+        const block = place.depth > 0 ? place.before(1) : anchor.pos;
+        const start = wysiwygTargetMetrics(view, el, block)?.top ?? scrollTop;
+        return saveFrom(start, () => {
+          const nav = buildSourceLandingNav(anchor.doc, anchor.pos, text, getSharedResolver());
+          if (!nav?.pin) return;
+          const index = resolveNavigationPin(nav.pin, ydoc);
+          const leadsBack = index !== null && blockAt(index, anchor.doc) === block;
+          return leadsBack ? nav.pin : undefined;
+        });
+      }
+      return saveFrom(scrollTop);
+    },
+  };
 }
