@@ -528,7 +528,7 @@ msgid "{column}: {task}"
 msgstr "{column}: {task}"
 
 msgid "{componentLabel} (empty)"
-msgstr "{componentLabel} (vazio)"
+msgstr "{componentLabel} (sem itens)"
 
 msgid "{componentLabel} with {childCount, plural, one {# item} other {# items}}"
 msgstr "{componentLabel} com {childCount, plural, one {# item} many {# itens} other {# itens}}"
@@ -4434,8 +4434,8 @@ msgstr "Comentar em {address}"
 msgid "Comment on selection"
 msgstr "Comentar na seleção"
 
-msgid "Comment on this {0}"
-msgstr "Comente sobre este {0}"
+msgid "Comment on this {componentLabel}"
+msgstr "Comentar: {componentLabel}"
 
 msgid "Comment on this code block"
 msgstr "Comente sobre este bloco de código"
@@ -4443,8 +4443,8 @@ msgstr "Comente sobre este bloco de código"
 msgid "Comment on this selection"
 msgstr "Comentar esta seleção"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "Comente ou pergunte à IA sobre este {0}"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "Comentar ou perguntar à IA: {componentLabel}"
 
 msgid "Comment or ask AI about this code block"
 msgstr "Comente ou pergunte à IA sobre este bloco de código"
@@ -6753,8 +6753,8 @@ msgstr "Editar"
 msgid "Edit {0}"
 msgstr "Editar {0}"
 
-msgid "Edit {0} source"
-msgstr "Editar o código de {0}"
+msgid "Edit {componentLabel} source"
+msgstr "Editar o código: {componentLabel}"
 
 msgid "Edit {keyName}"
 msgstr "Editar {keyName}"
@@ -14238,8 +14238,14 @@ msgstr "Selecionar todo o código"
 msgid "Select block"
 msgstr "Selecionar bloco"
 
+msgid "Select code block"
+msgstr "Selecionar bloco de código"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "Seleciona todas as linhas visíveis da árvore de arquivos quando o foco está na barra lateral Arquivos."
+
+msgid "Select heading"
+msgstr "Selecionar título"
 
 msgid "Select list item"
 msgstr "Selecionar item da lista"
@@ -14247,8 +14253,20 @@ msgstr "Selecionar item da lista"
 msgid "Select next occurrence"
 msgstr "Selecionar a próxima ocorrência"
 
+msgid "Select paragraph"
+msgstr "Selecionar parágrafo"
+
+msgid "Select quote"
+msgstr "Selecionar citação"
+
+msgid "Select separator"
+msgstr "Selecionar separador"
+
 msgid "Select spelling languages"
 msgstr "Selecionar idiomas de verificação ortográfica"
+
+msgid "Select table"
+msgstr "Selecionar tabela"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "Selecione um texto no documento e continue este comentário."

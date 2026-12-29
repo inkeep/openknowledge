@@ -1,6 +1,7 @@
 import type { Language } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
 import {
+  codeLanguageForBareFilename,
   codeLanguageForExtension,
   EDITABLE_TEXT_EXTRA_LANGUAGE,
 } from '@inkeep/openknowledge-core/constants/code-languages';
@@ -180,12 +181,14 @@ export async function loadCodeMirrorLanguageForExtension(
   return null;
 }
 
-export async function loadCodeHighlightForExtension(
+export async function loadCodeHighlight(
+  fileName: string,
   extension: string,
-  canonical: string | null,
+  extensionLanguage: string | null,
 ): Promise<Extension | null> {
+  const canonical = extension ? extensionLanguage : codeLanguageForBareFilename(fileName);
   try {
-    const language = await loadCodeMirrorLanguageForExtension(extension, canonical);
+    const language = await loadCodeMirrorLanguageForExtension(extension, extensionLanguage);
     if (language !== null || canonical === null) return language;
     const { loadShikiHighlight } = await import('./shiki-cm-highlight');
     return await loadShikiHighlight(canonical);

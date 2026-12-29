@@ -528,10 +528,10 @@ msgid "{column}: {task}"
 msgstr "{column}: {task}"
 
 msgid "{componentLabel} (empty)"
-msgstr "{componentLabel} (فارغ)"
+msgstr "{componentLabel} (بلا عناصر)"
 
 msgid "{componentLabel} with {childCount, plural, one {# item} other {# items}}"
-msgstr "{componentLabel} ويحتوي على {childCount, plural, zero {# عنصر} one {عنصر واحد} two {عنصرين} few {# عناصر} many {# عنصرًا} other {# عنصر}}"
+msgstr "{componentLabel}: {childCount, plural, zero {# عنصر} one {عنصر واحد} two {عنصران} few {# عناصر} many {# عنصرًا} other {# عنصر}}"
 
 msgid "{componentName} (unregistered)"
 msgstr "{componentName} (غير مسجل)"
@@ -4434,8 +4434,8 @@ msgstr "تعليق على {address}"
 msgid "Comment on selection"
 msgstr "تعليق على التحديد"
 
-msgid "Comment on this {0}"
-msgstr "علّق على {0} هذا"
+msgid "Comment on this {componentLabel}"
+msgstr "تعليق: {componentLabel}"
 
 msgid "Comment on this code block"
 msgstr "علّق على كتلة الشيفرة هذه"
@@ -4443,8 +4443,8 @@ msgstr "علّق على كتلة الشيفرة هذه"
 msgid "Comment on this selection"
 msgstr "التعليق على هذا التحديد"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "علّق على {0} هذا أو اسأل الذكاء الاصطناعي عنه"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "تعليق أو سؤال للذكاء الاصطناعي: {componentLabel}"
 
 msgid "Comment or ask AI about this code block"
 msgstr "علّق على كتلة الشيفرة هذه أو اسأل الذكاء الاصطناعي عنها"
@@ -6753,8 +6753,8 @@ msgstr "تحرير"
 msgid "Edit {0}"
 msgstr "تحرير {0}"
 
-msgid "Edit {0} source"
-msgstr "تحرير مصدر {0}"
+msgid "Edit {componentLabel} source"
+msgstr "تحرير المصدر: {componentLabel}"
 
 msgid "Edit {keyName}"
 msgstr "تحرير {keyName}"
@@ -14238,8 +14238,14 @@ msgstr "تحديد كل المصدر"
 msgid "Select block"
 msgstr "تحديد الكتلة"
 
+msgid "Select code block"
+msgstr "تحديد كتلة الكود"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "حدّد كل صفوف شجرة الملفات الظاهرة عندما يكون التركيز في شريط الملفات الجانبي."
+
+msgid "Select heading"
+msgstr "تحديد العنوان"
 
 msgid "Select list item"
 msgstr "تحديد عنصر القائمة"
@@ -14247,8 +14253,20 @@ msgstr "تحديد عنصر القائمة"
 msgid "Select next occurrence"
 msgstr "تحديد التكرار التالي"
 
+msgid "Select paragraph"
+msgstr "تحديد الفقرة"
+
+msgid "Select quote"
+msgstr "تحديد الاقتباس"
+
+msgid "Select separator"
+msgstr "تحديد الفاصل"
+
 msgid "Select spelling languages"
 msgstr "اختيار لغات التدقيق الإملائي"
+
+msgid "Select table"
+msgstr "تحديد الجدول"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "حدد نصًا في المستند، ثم تابع هذا التعليق."

@@ -1947,7 +1947,7 @@ msgid "+{otherOwners}"
 msgstr "+{otherOwners}"
 
 msgid "<{descriptorLabel}> failed to render (likely a bad prop). Copy the source to see what went wrong, or delete the block."
-msgstr "<{descriptorLabel}> रेंडर नहीं हो सका (शायद कोई ग़लत प्रॉप)। क्या ग़लत हुआ यह देखने के लिए स्रोत कॉपी करें, या ब्लॉक हटा दें।"
+msgstr "<{descriptorLabel}> को रेंडर नहीं किया जा सका (शायद कोई ग़लत प्रॉप)। क्या ग़लत हुआ यह देखने के लिए स्रोत कॉपी करें, या ब्लॉक हटा दें।"
 
 msgid "<0/> no longer exists"
 msgstr "<0/> अब मौजूद नहीं है"
@@ -4434,8 +4434,8 @@ msgstr "{address} पर टिप्पणी"
 msgid "Comment on selection"
 msgstr "चयन पर टिप्पणी"
 
-msgid "Comment on this {0}"
-msgstr "इस {0} पर टिप्पणी करें"
+msgid "Comment on this {componentLabel}"
+msgstr "इस {componentLabel} पर टिप्पणी करें"
 
 msgid "Comment on this code block"
 msgstr "इस कोड ब्लॉक पर टिप्पणी करें"
@@ -4443,8 +4443,8 @@ msgstr "इस कोड ब्लॉक पर टिप्पणी करे�
 msgid "Comment on this selection"
 msgstr "इस चयन पर टिप्पणी करें"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "इस {0} पर टिप्पणी करें या AI से पूछें"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "इस {componentLabel} पर टिप्पणी करें या AI से पूछें"
 
 msgid "Comment or ask AI about this code block"
 msgstr "इस कोड ब्लॉक पर टिप्पणी करें या AI से पूछें"
@@ -6753,8 +6753,8 @@ msgstr "संपादित करें"
 msgid "Edit {0}"
 msgstr "{0} संपादित करें"
 
-msgid "Edit {0} source"
-msgstr "{0} स्रोत संपादित करें"
+msgid "Edit {componentLabel} source"
+msgstr "{componentLabel} स्रोत संपादित करें"
 
 msgid "Edit {keyName}"
 msgstr "{keyName} संपादित करें"
@@ -14238,8 +14238,14 @@ msgstr "पूरा स्रोत चुनें"
 msgid "Select block"
 msgstr "ब्लॉक चुनें"
 
+msgid "Select code block"
+msgstr "कोड ब्लॉक चुनें"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "जब फ़ोकस Files साइडबार में हो तब हर दिखाई देने वाली फ़ाइल-ट्री पंक्ति चुनें।"
+
+msgid "Select heading"
+msgstr "शीर्षक चुनें"
 
 msgid "Select list item"
 msgstr "सूची आइटम चुनें"
@@ -14247,8 +14253,20 @@ msgstr "सूची आइटम चुनें"
 msgid "Select next occurrence"
 msgstr "अगली घटना चुनें"
 
+msgid "Select paragraph"
+msgstr "पैराग्राफ़ चुनें"
+
+msgid "Select quote"
+msgstr "उद्धरण चुनें"
+
+msgid "Select separator"
+msgstr "विभाजक चुनें"
+
 msgid "Select spelling languages"
 msgstr "वर्तनी जाँच की भाषाएँ चुनें"
+
+msgid "Select table"
+msgstr "तालिका चुनें"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "दस्तावेज़ में टेक्स्ट चुनें, फिर इस टिप्पणी को जारी रखें।"

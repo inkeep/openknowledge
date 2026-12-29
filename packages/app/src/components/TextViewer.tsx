@@ -11,7 +11,7 @@ import { type AssetTextRefusal, isUnreadableAsText } from '@/lib/asset-text-clie
 import { cn } from '@/lib/utils';
 import { FileViewerRegion } from './file-viewer-region';
 import { indentUnitFromDocument } from './indent-unit-from-document';
-import { loadCodeHighlightForExtension, textViewerLanguage } from './text-viewer-languages';
+import { loadCodeHighlight, textViewerLanguage } from './text-viewer-languages';
 import { useViewerText, type ViewerTextSource } from './use-viewer-text';
 import { ViewerErrorPane, ViewerLoadingPane } from './ViewerStatusPane';
 import { resolveViewerOpenFile } from './viewer-open-file';
@@ -88,7 +88,7 @@ export function TextViewer({
     const theme = resolvedTheme === 'dark' ? darkTheme : lightTheme;
     let aborted = false;
     let view: EditorView | null = null;
-    void loadCodeHighlightForExtension(normalized, canonical).then((language) => {
+    void loadCodeHighlight(fileName, normalized, canonical).then((language) => {
       if (aborted) return;
       if (!containerRef.current) return;
       const extensions = [

@@ -4434,8 +4434,8 @@ msgstr "{address}에 댓글 남기기"
 msgid "Comment on selection"
 msgstr "선택 영역에 댓글 달기"
 
-msgid "Comment on this {0}"
-msgstr "이 {0}에 댓글 남기기"
+msgid "Comment on this {componentLabel}"
+msgstr "이 {componentLabel}에 댓글 남기기"
 
 msgid "Comment on this code block"
 msgstr "이 코드 블록에 댓글 남기기"
@@ -4443,8 +4443,8 @@ msgstr "이 코드 블록에 댓글 남기기"
 msgid "Comment on this selection"
 msgstr "선택 영역에 댓글 남기기"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "이 {0}에 댓글을 남기거나 AI에 질문"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "이 {componentLabel}에 댓글을 남기거나 AI에 질문"
 
 msgid "Comment or ask AI about this code block"
 msgstr "이 코드 블록에 댓글을 남기거나 AI에 질문"
@@ -6753,8 +6753,8 @@ msgstr "편집"
 msgid "Edit {0}"
 msgstr "{0} 편집"
 
-msgid "Edit {0} source"
-msgstr "{0} 소스 편집"
+msgid "Edit {componentLabel} source"
+msgstr "{componentLabel} 소스 편집"
 
 msgid "Edit {keyName}"
 msgstr "{keyName} 편집"
@@ -14238,8 +14238,14 @@ msgstr "모든 소스 선택"
 msgid "Select block"
 msgstr "블록 선택"
 
+msgid "Select code block"
+msgstr "코드 블록 선택"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "파일 사이드바에 포커스가 있을 때 표시되는 모든 파일 트리 행을 선택합니다."
+
+msgid "Select heading"
+msgstr "제목 선택"
 
 msgid "Select list item"
 msgstr "목록 항목 선택"
@@ -14247,8 +14253,20 @@ msgstr "목록 항목 선택"
 msgid "Select next occurrence"
 msgstr "다음 발생 항목 선택"
 
+msgid "Select paragraph"
+msgstr "문단 선택"
+
+msgid "Select quote"
+msgstr "인용 선택"
+
+msgid "Select separator"
+msgstr "구분선 선택"
+
 msgid "Select spelling languages"
 msgstr "맞춤법 검사 언어 선택"
+
+msgid "Select table"
+msgstr "표 선택"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "문서에서 텍스트를 선택한 다음 이 댓글을 계속 작성하세요."

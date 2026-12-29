@@ -4434,8 +4434,8 @@ msgstr "Komentari {address}"
 msgid "Comment on selection"
 msgstr "Komentari pilihan"
 
-msgid "Comment on this {0}"
-msgstr "Beri komentar tentang {0} ini"
+msgid "Comment on this {componentLabel}"
+msgstr "Beri komentar tentang {componentLabel} ini"
 
 msgid "Comment on this code block"
 msgstr "Beri komentar tentang blok kode ini"
@@ -4443,8 +4443,8 @@ msgstr "Beri komentar tentang blok kode ini"
 msgid "Comment on this selection"
 msgstr "Komentari pilihan ini"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "Beri komentar atau tanya AI tentang {0} ini"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "Beri komentar atau tanya AI tentang {componentLabel} ini"
 
 msgid "Comment or ask AI about this code block"
 msgstr "Beri komentar atau tanya AI tentang blok kode ini"
@@ -6753,8 +6753,8 @@ msgstr "Sunting"
 msgid "Edit {0}"
 msgstr "Sunting {0}"
 
-msgid "Edit {0} source"
-msgstr "Sunting sumber {0}"
+msgid "Edit {componentLabel} source"
+msgstr "Sunting sumber {componentLabel}"
 
 msgid "Edit {keyName}"
 msgstr "Sunting {keyName}"
@@ -14238,8 +14238,14 @@ msgstr "Pilih seluruh sumber"
 msgid "Select block"
 msgstr "Pilih blok"
 
+msgid "Select code block"
+msgstr "Pilih blok kode"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "Memilih semua baris pohon berkas yang terlihat ketika fokus ada di bilah sisi Berkas."
+
+msgid "Select heading"
+msgstr "Pilih judul"
 
 msgid "Select list item"
 msgstr "Pilih item daftar"
@@ -14247,8 +14253,20 @@ msgstr "Pilih item daftar"
 msgid "Select next occurrence"
 msgstr "Pilih kemunculan berikutnya"
 
+msgid "Select paragraph"
+msgstr "Pilih paragraf"
+
+msgid "Select quote"
+msgstr "Pilih kutipan"
+
+msgid "Select separator"
+msgstr "Pilih pemisah"
+
 msgid "Select spelling languages"
 msgstr "Pilih bahasa pemeriksaan ejaan"
+
+msgid "Select table"
+msgstr "Pilih tabel"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "Pilih teks dalam dokumen, lalu lanjutkan komentar ini."

@@ -528,7 +528,7 @@ msgid "{column}: {task}"
 msgstr "{column}: {task}"
 
 msgid "{componentLabel} (empty)"
-msgstr "{componentLabel} (puste)"
+msgstr "{componentLabel} (brak elementów)"
 
 msgid "{componentLabel} with {childCount, plural, one {# item} other {# items}}"
 msgstr "{componentLabel} z {childCount, plural, one {# elementem} few {# elementami} many {# elementami} other {# elementem}}"
@@ -1941,13 +1941,13 @@ msgid "+ {overflow} more"
 msgstr "+ {overflow} więcej"
 
 msgid "+ Add {addChildName}"
-msgstr "+ Dodaj {addChildName}"
+msgstr "+ Dodaj: {addChildName}"
 
 msgid "+{otherOwners}"
 msgstr "+{otherOwners}"
 
 msgid "<{descriptorLabel}> failed to render (likely a bad prop). Copy the source to see what went wrong, or delete the block."
-msgstr "<{descriptorLabel}> nie wyrenderował się (prawdopodobnie zła właściwość). Skopiuj źródło, aby zobaczyć, co poszło nie tak, albo usuń blok."
+msgstr "Nie udało się wyrenderować: <{descriptorLabel}> (prawdopodobnie zła właściwość). Skopiuj źródło, aby zobaczyć, co poszło nie tak, albo usuń blok."
 
 msgid "<0/> no longer exists"
 msgstr "<0/> już nie istnieje"
@@ -4434,8 +4434,8 @@ msgstr "Skomentuj {address}"
 msgid "Comment on selection"
 msgstr "Skomentuj zaznaczenie"
 
-msgid "Comment on this {0}"
-msgstr "Dodaj komentarz do: {0}"
+msgid "Comment on this {componentLabel}"
+msgstr "Skomentuj: {componentLabel}"
 
 msgid "Comment on this code block"
 msgstr "Skomentuj ten blok kodu"
@@ -4443,8 +4443,8 @@ msgstr "Skomentuj ten blok kodu"
 msgid "Comment on this selection"
 msgstr "Skomentuj to zaznaczenie"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "Skomentuj to lub zapytaj AI o {0}"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "Skomentuj lub zapytaj AI: {componentLabel}"
 
 msgid "Comment or ask AI about this code block"
 msgstr "Skomentuj to lub zapytaj AI o ten blok kodu"
@@ -6753,8 +6753,8 @@ msgstr "Edytuj"
 msgid "Edit {0}"
 msgstr "Edytuj {0}"
 
-msgid "Edit {0} source"
-msgstr "Edytuj źródło {0}"
+msgid "Edit {componentLabel} source"
+msgstr "Edytuj źródło: {componentLabel}"
 
 msgid "Edit {keyName}"
 msgstr "Edytuj {keyName}"
@@ -14218,7 +14218,7 @@ msgid "See who has access now"
 msgstr "Zobacz, kto ma teraz dostęp"
 
 msgid "Select {name}"
-msgstr "Zaznacz {name}"
+msgstr "Zaznacz: {name}"
 
 msgid "Select {slot} — {0}"
 msgstr "Zaznacz {slot} — {0}"
@@ -14238,8 +14238,14 @@ msgstr "Zaznacz cały kod źródłowy"
 msgid "Select block"
 msgstr "Zaznacz blok"
 
+msgid "Select code block"
+msgstr "Zaznacz blok kodu"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "Zaznacz każdy widoczny wiersz drzewa plików, gdy fokus jest w panelu Pliki."
+
+msgid "Select heading"
+msgstr "Zaznacz nagłówek"
 
 msgid "Select list item"
 msgstr "Zaznacz element listy"
@@ -14247,8 +14253,20 @@ msgstr "Zaznacz element listy"
 msgid "Select next occurrence"
 msgstr "Zaznacz następne wystąpienie"
 
+msgid "Select paragraph"
+msgstr "Zaznacz akapit"
+
+msgid "Select quote"
+msgstr "Zaznacz cytat"
+
+msgid "Select separator"
+msgstr "Zaznacz separator"
+
 msgid "Select spelling languages"
 msgstr "Wybierz języki sprawdzania pisowni"
+
+msgid "Select table"
+msgstr "Zaznacz tabelę"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "Zaznacz tekst w dokumencie, a następnie kontynuuj ten komentarz."
@@ -14275,10 +14293,10 @@ msgid "Selected: {innermostLabel}"
 msgstr "Zaznaczono: {innermostLabel}"
 
 msgid "Selected: {innermostLabel} in {parentLabel}"
-msgstr "Zaznaczono: {innermostLabel} w {parentLabel}"
+msgstr "Zaznaczono: {innermostLabel}, blok nadrzędny: {parentLabel}"
 
 msgid "Selected: {innermostLabel}, {position} of {total} in {parentLabel}"
-msgstr "Zaznaczono: {innermostLabel}, {position} z {total} w {parentLabel}"
+msgstr "Zaznaczono: {innermostLabel}, {position} z {total}, blok nadrzędny: {parentLabel}"
 
 msgid "Selection"
 msgstr "Zaznaczenie"

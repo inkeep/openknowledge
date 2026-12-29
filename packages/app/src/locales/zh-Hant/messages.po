@@ -4434,8 +4434,8 @@ msgstr "對 {address} 加上註解"
 msgid "Comment on selection"
 msgstr "對選取內容加上註解"
 
-msgid "Comment on this {0}"
-msgstr "對此{0}發表評論"
+msgid "Comment on this {componentLabel}"
+msgstr "對此{componentLabel}發表評論"
 
 msgid "Comment on this code block"
 msgstr "對此程式碼區塊發表評論"
@@ -4443,8 +4443,8 @@ msgstr "對此程式碼區塊發表評論"
 msgid "Comment on this selection"
 msgstr "為選取內容新增註解"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "對此{0}發表評論或詢問 AI"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "對此{componentLabel}發表評論或詢問 AI"
 
 msgid "Comment or ask AI about this code block"
 msgstr "對此程式碼區塊發表評論或詢問 AI"
@@ -6753,8 +6753,8 @@ msgstr "編輯"
 msgid "Edit {0}"
 msgstr "編輯 {0}"
 
-msgid "Edit {0} source"
-msgstr "編輯 {0} 原始碼"
+msgid "Edit {componentLabel} source"
+msgstr "編輯 {componentLabel} 原始碼"
 
 msgid "Edit {keyName}"
 msgstr "編輯 {keyName}"
@@ -14238,8 +14238,14 @@ msgstr "全選原始碼"
 msgid "Select block"
 msgstr "選取區塊"
 
+msgid "Select code block"
+msgstr "選取程式碼區塊"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "當焦點在「檔案」側邊欄時，選取檔案樹中所有看得到的列。"
+
+msgid "Select heading"
+msgstr "選取標題"
 
 msgid "Select list item"
 msgstr "選取清單項目"
@@ -14247,8 +14253,20 @@ msgstr "選取清單項目"
 msgid "Select next occurrence"
 msgstr "選取下一個出現的位置"
 
+msgid "Select paragraph"
+msgstr "選取段落"
+
+msgid "Select quote"
+msgstr "選取引用"
+
+msgid "Select separator"
+msgstr "選取分隔線"
+
 msgid "Select spelling languages"
 msgstr "選擇拼字檢查語言"
+
+msgid "Select table"
+msgstr "選取表格"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "請在文件中選取文字，再繼續這則留言。"

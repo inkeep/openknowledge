@@ -80,9 +80,9 @@ describe('codeLanguageForBareFilename', () => {
     expect(codeLanguageForBareFilename('MAKEFILE')).toBe('makefile');
   });
 
-  test('Dockerfile resolves to bash (shell-shaped commands)', () => {
-    expect(codeLanguageForBareFilename('Dockerfile')).toBe('bash');
-    expect(codeLanguageForBareFilename('dockerfile')).toBe('bash');
+  test('Dockerfile resolves to docker', () => {
+    expect(codeLanguageForBareFilename('Dockerfile')).toBe('docker');
+    expect(codeLanguageForBareFilename('dockerfile')).toBe('docker');
   });
 
   test('Gemfile / Rakefile resolve to ruby', () => {
@@ -93,6 +93,7 @@ describe('codeLanguageForBareFilename', () => {
   test('returns null for an unrecognized bare filename', () => {
     expect(codeLanguageForBareFilename('README')).toBeNull();
     expect(codeLanguageForBareFilename('LICENSE')).toBeNull();
+    expect(codeLanguageForBareFilename('constructor')).toBeNull();
   });
 });
 
@@ -103,7 +104,7 @@ describe('CODE_FILE_EXTENSIONS — internal consistency', () => {
     }
   });
 
-  test('every canonical language ID is present in CODE_BLOCK_LANGUAGES', () => {
+  test('every canonical language ID is one the app can highlight', () => {
     const knownCanonical = new Set([
       'plaintext',
       'bash',
@@ -112,6 +113,7 @@ describe('CODE_FILE_EXTENSIONS — internal consistency', () => {
       'csharp',
       'css',
       'diff',
+      'docker',
       'gherkin',
       'go',
       'graphql',

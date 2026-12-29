@@ -28,7 +28,7 @@ import { sourceModeSetup } from '@/editor/source-mode-setup';
 import { acquireDocUndoManager } from './doc-undo-manager';
 import { indentUnitFromDocument } from './indent-unit-from-document';
 import { editorTextForSource, textSourceCollab } from './text-source-collab';
-import { loadCodeHighlightForExtension } from './text-viewer-languages';
+import { loadCodeHighlight } from './text-viewer-languages';
 
 const darkTheme = okCmTheme({
   dark: true,
@@ -51,7 +51,8 @@ export function TextDocEditor({
   canClaimRenameFocus?: boolean;
 }) {
   const { t } = useLingui();
-  const basename = escapeNameForDisplay(documentPath.slice(documentPath.lastIndexOf('/') + 1));
+  const fileName = documentPath.slice(documentPath.lastIndexOf('/') + 1);
+  const basename = escapeNameForDisplay(fileName);
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const { resolvedTheme } = useTheme();
@@ -65,10 +66,8 @@ export function TextDocEditor({
     const theme = resolvedTheme === 'dark' ? darkTheme : lightTheme;
     const languageSlot = new Compartment();
     const wrapSlot = new Compartment();
-    const hasGrammar =
-      (EDITABLE_TEXT_EXTRA_LANGUAGE[extensionOf(documentPath)] ??
-        codeLanguageForExtension(extensionOf(documentPath))) !== null &&
-      extensionOf(documentPath) !== '';
+    const extension = extensionOf(documentPath);
+    const language = EDITABLE_TEXT_EXTRA_LANGUAGE[extension] ?? codeLanguageForExtension(extension);
     const view = new EditorView({
       state: EditorState.create({
         doc: editorTextForSource(ytext.toString()),
@@ -89,7 +88,7 @@ export function TextDocEditor({
           languageSlot.of([]),
           syntaxHighlighting(propEditorHighlight),
           indentUnitFromDocument(documentPath),
-          wrapSlot.of(hasGrammar ? [] : EditorView.lineWrapping),
+          wrapSlot.of(language === null ? EditorView.lineWrapping : []),
           EditorView.theme({ '&': { height: '100%' } }),
           theme,
         ],
@@ -99,23 +98,17 @@ export function TextDocEditor({
     registerFullPageCmView(documentPath, view, 'textDocEditor', fullPageCmCommands);
     viewRef.current = view;
     let disposed = false;
-    const extension = extensionOf(documentPath) || null;
-    if (extension) {
-      void loadCodeHighlightForExtension(
-        extension,
-        EDITABLE_TEXT_EXTRA_LANGUAGE[extension] ?? codeLanguageForExtension(extension),
-      ).then((highlight) => {
-        if (disposed || !highlight) return;
-        view.dispatch({ effects: languageSlot.reconfigure(highlight) });
-      });
-    }
+    void loadCodeHighlight(fileName, extension, language).then((highlight) => {
+      if (disposed || !highlight) return;
+      view.dispatch({ effects: languageSlot.reconfigure(highlight) });
+    });
     return () => {
       disposed = true;
       if (viewRef.current === view) viewRef.current = null;
       unregisterFullPageCmView(documentPath, view);
       view.destroy();
     };
-  }, [ytext, provider, resolvedTheme, documentPath, undoManager, basename, t, readOnly]);
+  }, [ytext, provider, resolvedTheme, documentPath, undoManager, basename, fileName, t, readOnly]);
 
   useEffect(() => {
     const view = viewRef.current;

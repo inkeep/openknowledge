@@ -4434,8 +4434,8 @@ msgstr "对 {address} 发表评论"
 msgid "Comment on selection"
 msgstr "对所选内容发表评论"
 
-msgid "Comment on this {0}"
-msgstr "对此{0}发表评论"
+msgid "Comment on this {componentLabel}"
+msgstr "对此{componentLabel}发表评论"
 
 msgid "Comment on this code block"
 msgstr "对此代码块发表评论"
@@ -4443,8 +4443,8 @@ msgstr "对此代码块发表评论"
 msgid "Comment on this selection"
 msgstr "对选中内容添加评论"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "对此{0}发表评论或询问 AI"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "对此{componentLabel}发表评论或询问 AI"
 
 msgid "Comment or ask AI about this code block"
 msgstr "对此代码块发表评论或询问 AI"
@@ -6753,8 +6753,8 @@ msgstr "编辑"
 msgid "Edit {0}"
 msgstr "编辑 {0}"
 
-msgid "Edit {0} source"
-msgstr "编辑 {0} 源码"
+msgid "Edit {componentLabel} source"
+msgstr "编辑 {componentLabel} 源码"
 
 msgid "Edit {keyName}"
 msgstr "编辑 {keyName}"
@@ -14238,8 +14238,14 @@ msgstr "全选源码"
 msgid "Select block"
 msgstr "选择块"
 
+msgid "Select code block"
+msgstr "选择代码块"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "当焦点在「文件」侧边栏时，选中文件树中所有可见的行。"
+
+msgid "Select heading"
+msgstr "选择标题"
 
 msgid "Select list item"
 msgstr "选择列表项"
@@ -14247,8 +14253,20 @@ msgstr "选择列表项"
 msgid "Select next occurrence"
 msgstr "选中下一处出现"
 
+msgid "Select paragraph"
+msgstr "选择段落"
+
+msgid "Select quote"
+msgstr "选择引用"
+
+msgid "Select separator"
+msgstr "选择分隔符"
+
 msgid "Select spelling languages"
 msgstr "选择拼写检查语言"
+
+msgid "Select table"
+msgstr "选择表格"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "请在文档中选择文本，然后继续这条评论。"

@@ -4434,8 +4434,8 @@ msgstr "Commenter {address}"
 msgid "Comment on selection"
 msgstr "Commenter la sélection"
 
-msgid "Comment on this {0}"
-msgstr "Commenter ce {0}"
+msgid "Comment on this {componentLabel}"
+msgstr "Commenter : {componentLabel}"
 
 msgid "Comment on this code block"
 msgstr "Commenter ce bloc de code"
@@ -4443,8 +4443,8 @@ msgstr "Commenter ce bloc de code"
 msgid "Comment on this selection"
 msgstr "Commenter cette sélection"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "Commenter ce {0} ou interroger l’IA à son sujet"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "Commenter ou interroger l’IA : {componentLabel}"
 
 msgid "Comment or ask AI about this code block"
 msgstr "Commenter ce bloc de code ou interroger l’IA à son sujet"
@@ -6753,8 +6753,8 @@ msgstr "Modifier"
 msgid "Edit {0}"
 msgstr "Modifier {0}"
 
-msgid "Edit {0} source"
-msgstr "Modifier la source de {0}"
+msgid "Edit {componentLabel} source"
+msgstr "Modifier la source : {componentLabel}"
 
 msgid "Edit {keyName}"
 msgstr "Modifier {keyName}"
@@ -14238,8 +14238,14 @@ msgstr "Sélectionner toute la source"
 msgid "Select block"
 msgstr "Sélectionner le bloc"
 
+msgid "Select code block"
+msgstr "Sélectionner le bloc de code"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "Sélectionne toutes les lignes visibles de l'arborescence lorsque le focus est dans la barre latérale Fichiers."
+
+msgid "Select heading"
+msgstr "Sélectionner le titre"
 
 msgid "Select list item"
 msgstr "Sélectionner un élément de liste"
@@ -14247,8 +14253,20 @@ msgstr "Sélectionner un élément de liste"
 msgid "Select next occurrence"
 msgstr "Sélectionner l'occurrence suivante"
 
+msgid "Select paragraph"
+msgstr "Sélectionner le paragraphe"
+
+msgid "Select quote"
+msgstr "Sélectionner la citation"
+
+msgid "Select separator"
+msgstr "Sélectionner le séparateur"
+
 msgid "Select spelling languages"
 msgstr "Sélectionner les langues de vérification orthographique"
+
+msgid "Select table"
+msgstr "Sélectionner le tableau"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "Sélectionnez du texte dans le document, puis reprenez ce commentaire."

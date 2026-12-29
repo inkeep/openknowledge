@@ -4434,8 +4434,8 @@ msgstr "{address}-এ মন্তব্য"
 msgid "Comment on selection"
 msgstr "নির্বাচনের উপর মন্তব্য"
 
-msgid "Comment on this {0}"
-msgstr "এই {0} নিয়ে মন্তব্য করুন"
+msgid "Comment on this {componentLabel}"
+msgstr "এই {componentLabel} নিয়ে মন্তব্য করুন"
 
 msgid "Comment on this code block"
 msgstr "এই কোড ব্লক নিয়ে মন্তব্য করুন"
@@ -4443,8 +4443,8 @@ msgstr "এই কোড ব্লক নিয়ে মন্তব্য ক�
 msgid "Comment on this selection"
 msgstr "এই নির্বাচিত অংশে মন্তব্য করুন"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "এই {0} নিয়ে মন্তব্য করুন বা AI-কে জিজ্ঞাসা করুন"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "এই {componentLabel} নিয়ে মন্তব্য করুন বা AI-কে জিজ্ঞাসা করুন"
 
 msgid "Comment or ask AI about this code block"
 msgstr "এই কোড ব্লক নিয়ে মন্তব্য করুন বা AI-কে জিজ্ঞাসা করুন"
@@ -6753,8 +6753,8 @@ msgstr "সম্পাদনা করুন"
 msgid "Edit {0}"
 msgstr "{0} সম্পাদনা করুন"
 
-msgid "Edit {0} source"
-msgstr "{0} সোর্স সম্পাদনা করুন"
+msgid "Edit {componentLabel} source"
+msgstr "{componentLabel} সোর্স সম্পাদনা করুন"
 
 msgid "Edit {keyName}"
 msgstr "{keyName} সম্পাদনা করুন"
@@ -14238,8 +14238,14 @@ msgstr "পুরো সোর্স নির্বাচন করুন"
 msgid "Select block"
 msgstr "ব্লক নির্বাচন করুন"
 
+msgid "Select code block"
+msgstr "কোড ব্লক নির্বাচন করুন"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "ফোকাস Files সাইডবারে থাকলে দৃশ্যমান প্রতিটি ফাইল-ট্রি সারি নির্বাচন করুন।"
+
+msgid "Select heading"
+msgstr "শিরোনাম নির্বাচন করুন"
 
 msgid "Select list item"
 msgstr "তালিকার আইটেম নির্বাচন করুন"
@@ -14247,8 +14253,20 @@ msgstr "তালিকার আইটেম নির্বাচন করু
 msgid "Select next occurrence"
 msgstr "পরবর্তী উপস্থিতি নির্বাচন করুন"
 
+msgid "Select paragraph"
+msgstr "অনুচ্ছেদ নির্বাচন করুন"
+
+msgid "Select quote"
+msgstr "উদ্ধৃতি নির্বাচন করুন"
+
+msgid "Select separator"
+msgstr "বিভাজক নির্বাচন করুন"
+
 msgid "Select spelling languages"
 msgstr "বানান পরীক্ষার ভাষা নির্বাচন করুন"
+
+msgid "Select table"
+msgstr "টেবিল নির্বাচন করুন"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "নথিতে লেখা নির্বাচন করুন, তারপর এই মন্তব্য চালিয়ে যান।"

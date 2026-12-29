@@ -320,6 +320,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   const settingsDescriptorLabel = usePropertyComponentName(
     descriptor.displayName ?? descriptor.name,
   );
+  const addChildName = usePropertyComponentName(descriptor.emptyChildName ?? '');
   const [renderError, setRenderError] = useState<Error | null>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [panelFocusProp, setPanelFocusProp] = useState<string | undefined>(undefined);
@@ -744,7 +745,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   }, [documentRefusesEdits, needsConversion, node, editor, getPos, descriptor, renderError, stuck]);
 
   if (stuck) {
-    const descriptorLabel = descriptor.displayName ?? descriptor.name;
+    const descriptorLabel = settingsDescriptorLabel;
     const label = t`<${descriptorLabel}> failed to render (likely a bad prop). Copy the source to see what went wrong, or delete the block.`;
     const readSource = () => {
       try {
@@ -790,7 +791,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
 
   if (needsConversion || unknownComponent) {
     const componentName = node.attrs.componentName as string;
-    const descriptorLabel = descriptor.displayName ?? descriptor.name;
+    const descriptorLabel = settingsDescriptorLabel;
     const label = unknownComponent
       ? t`Unknown component: ${componentName} — source editable below`
       : t`${descriptorLabel} — render error, source editable below`;
@@ -833,7 +834,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   };
   const openPanel = () => openPanelOn(undefined);
 
-  const componentLabel = descriptor.displayName ?? descriptor.name;
+  const componentLabel = settingsDescriptorLabel;
   const isGroupContainer = Boolean(descriptor.emptyChildName);
   const groupAriaLabel = isGroupContainer
     ? formatContainerAriaLabel(componentLabel, descriptor.emptyChildName, node.childCount)
@@ -1145,7 +1146,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           )}
           {editable && editableSource && typeof pos === 'number' ? (
             <ChromeButton
-              aria-label={t`Edit ${descriptor.displayName ?? descriptor.name} source`}
+              aria-label={t`Edit ${componentLabel} source`}
               data-testid="jsx-component-edit-btn"
               onPointerEnter={preloadCodePreviewEditModal}
               onFocus={preloadCodePreviewEditModal}
@@ -1181,8 +1182,8 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
             <ChromeButton
               aria-label={
                 commentReachesAgents
-                  ? t`Comment or ask AI about this ${descriptor.displayName ?? descriptor.name}`
-                  : t`Comment on this ${descriptor.displayName ?? descriptor.name}`
+                  ? t`Comment or ask AI about this ${componentLabel}`
+                  : t`Comment on this ${componentLabel}`
               }
               data-testid="jsx-component-ask-ai-btn"
               onClick={() => {
@@ -1318,28 +1319,22 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
             </JsxComponentHostProvider>
           </ComponentErrorBoundary>
         )}
-        {editable &&
-          descriptor.emptyChildName &&
-          node.childCount === 0 &&
-          (() => {
-            const addChildName = descriptor.emptyChildName;
-            return (
-              <BareButton
-                contentEditable={false}
-                className="jsx-empty-child-placeholder"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => {
-                  const childName = descriptor.emptyChildName as string;
-                  insertChild(childName);
-                }}
-                {...{ [OPT_OUT_ATTR]: 'true' }}
-              >
-                <span>
-                  <Trans>+ Add {addChildName}</Trans>
-                </span>
-              </BareButton>
-            );
-          })()}
+        {editable && descriptor.emptyChildName && node.childCount === 0 && (
+          <BareButton
+            contentEditable={false}
+            className="jsx-empty-child-placeholder"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => {
+              const childName = descriptor.emptyChildName as string;
+              insertChild(childName);
+            }}
+            {...{ [OPT_OUT_ATTR]: 'true' }}
+          >
+            <span>
+              <Trans>+ Add {addChildName}</Trans>
+            </span>
+          </BareButton>
+        )}
       </NodeViewWrapper>
       {expandableChart !== null ? (
         <JsxComponentHostProvider value={componentHost}>
@@ -1362,7 +1357,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           }
           value={sourceTextShown(currentProps, editableSource.propName)}
           language={editableSource.language}
-          title={t`Edit ${descriptor.displayName ?? descriptor.name} source`}
+          title={t`Edit ${componentLabel} source`}
           renderPreview={(value, setValue) => {
             const Component = descriptor.Component;
             const previewProps = {

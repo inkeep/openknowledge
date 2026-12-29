@@ -13,7 +13,7 @@ const languageLoads = vi.hoisted(() => ({
 
 vi.mock('./text-viewer-languages', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./text-viewer-languages')>()),
-  loadCodeHighlightForExtension: () => {
+  loadCodeHighlight: () => {
     const load = Promise.withResolvers<Language | null>();
     languageLoads.pending.push(load);
     return load.promise;

@@ -4436,8 +4436,8 @@ msgstr "Комментировать свойство {address}"
 msgid "Comment on selection"
 msgstr "Комментировать выделенное"
 
-msgid "Comment on this {0}"
-msgstr "Прокомментировать: {0}"
+msgid "Comment on this {componentLabel}"
+msgstr "Прокомментировать: {componentLabel}"
 
 msgid "Comment on this code block"
 msgstr "Прокомментировать этот блок кода"
@@ -4445,8 +4445,8 @@ msgstr "Прокомментировать этот блок кода"
 msgid "Comment on this selection"
 msgstr "Прокомментировать выделенный фрагмент"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "Прокомментировать или спросить ИИ: {0}"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "Прокомментировать или спросить ИИ: {componentLabel}"
 
 msgid "Comment or ask AI about this code block"
 msgstr "Прокомментировать этот блок кода или спросить о нём ИИ"
@@ -6755,8 +6755,8 @@ msgstr "Изменить"
 msgid "Edit {0}"
 msgstr "Изменить тему «{0}»"
 
-msgid "Edit {0} source"
-msgstr "Редактировать исходный код: {0}"
+msgid "Edit {componentLabel} source"
+msgstr "Редактировать исходный код: {componentLabel}"
 
 msgid "Edit {keyName}"
 msgstr "Изменить: {keyName}"
@@ -14240,8 +14240,14 @@ msgstr "Выделить весь исходный код"
 msgid "Select block"
 msgstr "Выбрать блок"
 
+msgid "Select code block"
+msgstr "Выбрать блок кода"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "Выделить все видимые строки дерева файлов, когда фокус находится на боковой панели «Файлы»."
+
+msgid "Select heading"
+msgstr "Выбрать заголовок"
 
 msgid "Select list item"
 msgstr "Выбрать элемент списка"
@@ -14249,8 +14255,20 @@ msgstr "Выбрать элемент списка"
 msgid "Select next occurrence"
 msgstr "Выделить следующее вхождение"
 
+msgid "Select paragraph"
+msgstr "Выбрать абзац"
+
+msgid "Select quote"
+msgstr "Выбрать цитату"
+
+msgid "Select separator"
+msgstr "Выбрать разделитель"
+
 msgid "Select spelling languages"
 msgstr "Выбрать языки проверки орфографии"
+
+msgid "Select table"
+msgstr "Выбрать таблицу"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "Выделите текст в документе и продолжите этот комментарий."

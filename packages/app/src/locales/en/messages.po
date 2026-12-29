@@ -4434,8 +4434,8 @@ msgstr "Comment on {address}"
 msgid "Comment on selection"
 msgstr "Comment on selection"
 
-msgid "Comment on this {0}"
-msgstr "Comment on this {0}"
+msgid "Comment on this {componentLabel}"
+msgstr "Comment on this {componentLabel}"
 
 msgid "Comment on this code block"
 msgstr "Comment on this code block"
@@ -4443,8 +4443,8 @@ msgstr "Comment on this code block"
 msgid "Comment on this selection"
 msgstr "Comment on this selection"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "Comment or ask AI about this {0}"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "Comment or ask AI about this {componentLabel}"
 
 msgid "Comment or ask AI about this code block"
 msgstr "Comment or ask AI about this code block"
@@ -6753,8 +6753,8 @@ msgstr "Edit"
 msgid "Edit {0}"
 msgstr "Edit {0}"
 
-msgid "Edit {0} source"
-msgstr "Edit {0} source"
+msgid "Edit {componentLabel} source"
+msgstr "Edit {componentLabel} source"
 
 msgid "Edit {keyName}"
 msgstr "Edit {keyName}"
@@ -14238,8 +14238,14 @@ msgstr "Select all source"
 msgid "Select block"
 msgstr "Select block"
 
+msgid "Select code block"
+msgstr "Select code block"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "Select every visible file-tree row when focus is in the Files sidebar."
+
+msgid "Select heading"
+msgstr "Select heading"
 
 msgid "Select list item"
 msgstr "Select list item"
@@ -14247,8 +14253,20 @@ msgstr "Select list item"
 msgid "Select next occurrence"
 msgstr "Select next occurrence"
 
+msgid "Select paragraph"
+msgstr "Select paragraph"
+
+msgid "Select quote"
+msgstr "Select quote"
+
+msgid "Select separator"
+msgstr "Select separator"
+
 msgid "Select spelling languages"
 msgstr "Select spelling languages"
+
+msgid "Select table"
+msgstr "Select table"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "Select text in the document, then continue this comment."

@@ -242,6 +242,47 @@ test('the handle of a paragraph, a component and an image selects that block', a
   expect(saved()).toBe('Last\n');
 });
 
+test('the grip, selection and group use the Spanish names of their blocks', async () => {
+  onTestFinished(() => dynamicActivate('en'));
+  await dynamicActivate('es');
+  await open(
+    '<Callout type="note">\n\nDentro\n\n</Callout>\n\n<Tabs>\n<Tab label="Uno">\n\nTexto\n\n</Tab>\n</Tabs>\n\n<Tabs></Tabs>\n',
+  );
+  await selectWithHandle(middle(boxOf('Dentro')), 'Seleccionar Aviso');
+  await expect.element(page.getByRole('status')).toHaveTextContent('Seleccionado: Aviso');
+  await expect.element(page.getByRole('group', { name: 'Pestañas con 1 elemento' })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: '+ Añadir Pestaña' })).toBeVisible();
+});
+
+test('the grip names ordinary blocks in Spanish', async () => {
+  onTestFinished(() => dynamicActivate('en'));
+  await dynamicActivate('es');
+  await open(
+    [
+      '## Titular',
+      'Relato[^1]',
+      '> Refrán',
+      '```\nconsola\n```',
+      '| Celda |\n| --- |\n| Dato |',
+      '---',
+      '[^1]: Fuente',
+    ].join('\n\n'),
+  );
+  const line = editor.view.dom.querySelector('hr');
+  assert(line);
+  for (const [at, name] of [
+    [boxOf('Titular'), 'Seleccionar encabezado'],
+    [boxOf('Relato'), 'Seleccionar párrafo'],
+    [boxOf('Refrán'), 'Seleccionar cita'],
+    [boxOf('consola'), 'Seleccionar bloque de código'],
+    [boxOf('Dato'), 'Seleccionar tabla'],
+    [line.getBoundingClientRect(), 'Seleccionar separador'],
+    [boxOf('Fuente'), 'Seleccionar bloque'],
+  ] as const) {
+    await handleOver(middle(at), name);
+  }
+});
+
 test('each kind of text looks selected when its handle takes it, and is copied without that look', async ({
   task,
 }) => {

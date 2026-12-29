@@ -15,6 +15,7 @@ import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { advanceTime, useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { SkillFileViewer } from './SkillFileViewer';
+import { loadCodeHighlight } from './text-viewer-languages';
 
 const SKILL_MD = '---\nname: pdf\ndescription: Fill PDFs.\n---\n# PDF\n';
 const NO_BRAIN_SKILLS = {
@@ -143,6 +144,7 @@ function returnToWindow(): void {
 }
 
 test('an edited global skill file saves what the editor shows, with a Makefile recipe line kept on a tab', async () => {
+  await loadCodeHighlight('Makefile', '', null);
   const makefile = 'SRC = a \\\n    b \\\n    c\nall:\n\techo first';
   const skill = serveSkill('scripts/Makefile', makefile);
   open('scripts/Makefile');

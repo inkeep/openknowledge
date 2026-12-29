@@ -17,7 +17,7 @@ import {
   stubListedAssetReplace,
 } from './listed-asset-replace.test-helper';
 import { PageListProvider, usePageList } from './PageListContext';
-import { loadCodeHighlightForExtension, textViewerLanguage } from './text-viewer-languages';
+import { loadCodeHighlight, textViewerLanguage } from './text-viewer-languages';
 
 vi.mock(
   '@/lib/brain-listing',
@@ -132,7 +132,7 @@ const MEDIA: readonly PreviewedMedia[] = [
 ];
 
 await import('pdfjs-dist');
-await loadCodeHighlightForExtension('json', textViewerLanguage('json'));
+await loadCodeHighlight('data.json', 'json', textViewerLanguage('json'));
 const readFixture = globalThis.fetch.bind(globalThis);
 async function serveMedia(mode: ReplaceMode, { mediaKind }: PreviewedMedia) {
   if (mediaKind === 'pdf') return;

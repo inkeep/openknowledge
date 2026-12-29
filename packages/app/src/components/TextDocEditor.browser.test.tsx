@@ -10,6 +10,7 @@ import { getFullPageCmEntryForDoc, getMarkdownSourceViewForDoc } from '@/editor/
 import { revealSearchHit } from '@/editor/reveal-search-hit';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { TextDocEditor } from './TextDocEditor';
+import { loadCodeHighlight } from './text-viewer-languages';
 
 const DOC_NAME = 'notes/scratch.txt';
 
@@ -56,6 +57,19 @@ describe('TextDocEditor host contract', () => {
     ).toBe(container.querySelector('.cm-content'));
 
     unmount();
+  });
+
+  test('shows syntax colors in a Rakefile inside a folder', async () => {
+    await loadCodeHighlight('Rakefile', '', null);
+    const path = 'tools/Rakefile';
+    const { container } = mountTextDocEditor(path);
+    const view = getFullPageCmEntryForDoc(path)?.view;
+    if (!view) throw new Error('the text editor did not mount');
+    view.dispatch({ changes: { from: 0, insert: 'puts "ready"' } });
+    const text = within(container).getByRole('textbox');
+    const colors = () =>
+      Array.from(text.querySelectorAll('span'), (token) => getComputedStyle(token).color);
+    await expect.poll(() => new Set(colors()).size).toBeGreaterThan(1);
   });
 
   test('the replace keys open Find with its Replace field, and are kept from the browser in that field too', async () => {

@@ -83,7 +83,7 @@ export const CODE_FILE_EXTENSIONS_TO_LANGUAGE: Readonly<Record<string, string>> 
 
 export const CODE_FILE_BARE_NAMES_TO_LANGUAGE: Readonly<Record<string, string>> = {
   makefile: 'makefile',
-  dockerfile: 'bash',
+  dockerfile: 'docker',
   gemfile: 'ruby',
   rakefile: 'ruby',
 };
@@ -97,7 +97,10 @@ export function codeLanguageForExtension(ext: string): string | null {
 }
 
 export function codeLanguageForBareFilename(name: string): string | null {
-  return CODE_FILE_BARE_NAMES_TO_LANGUAGE[name.toLowerCase()] ?? null;
+  const bareName = name.toLowerCase();
+  return Object.hasOwn(CODE_FILE_BARE_NAMES_TO_LANGUAGE, bareName)
+    ? CODE_FILE_BARE_NAMES_TO_LANGUAGE[bareName]
+    : null;
 }
 
 const EDITABLE_TEXT_EXCLUDED: ReadonlySet<string> = /* @__PURE__ */ new Set([

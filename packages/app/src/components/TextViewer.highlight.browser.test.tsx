@@ -2,6 +2,7 @@ import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { TextViewer } from './TextViewer';
+import { loadCodeHighlight } from './text-viewer-languages';
 
 afterEach(() => {
   cleanup();
@@ -32,6 +33,20 @@ test(
   },
   COLD_HIGHLIGHT_TEST_BUDGET_MS,
 );
+
+test('a Makefile preview highlights the variable name', async () => {
+  await loadCodeHighlight('Makefile', '', null);
+  const { container } = renderWithI18n(
+    <TextViewer
+      loadText={async () => ({ ok: true, text: 'TARGET = app\n' })}
+      fileName="Makefile"
+      extension=""
+    />,
+  );
+  await expect
+    .poll(() => highlightedSpans(container).map((span) => span.textContent?.trim()))
+    .toContain('TARGET');
+});
 
 test('a plain text file stays unhighlighted', async () => {
   const { container } = renderWithI18n(

@@ -17,6 +17,7 @@ import type { XmlElement } from 'yjs';
 import { createDragMenuLifecycle } from '../bubble-menu/drag-menu-lifecycle.ts';
 import { OPT_OUT_ATTR } from '../clipboard/index.ts';
 import { getDescriptor } from '../registry/index.ts';
+import { getEntryLabel } from '../selection/entry-label.ts';
 import { createChildNode, focusInsertedComponent } from '../slash-command/component-items.tsx';
 import { isYSyncTransaction } from '../ysync-positions.ts';
 import { getEditorPath } from './doc-context.ts';
@@ -31,23 +32,31 @@ const BODY_LINE_HEIGHT = 28;
 
 export const blockDragHoverKey = new PluginKey('blockDragHover');
 
-function selectNamed(name: string): string {
-  return t`Select ${name}`;
-}
-
 function describeBlockForGrip(node: PmNode | null): string {
-  if (!node) return t`Select block`;
-  if (node.type.name === 'listItem') return t`Select list item`;
-  if (node.type.name === 'jsxComponent') {
-    const componentName = (node.attrs.componentName as string | undefined) ?? '';
-    if (componentName) {
-      const descriptor = getDescriptor(componentName);
-      const label =
-        descriptor.name === '*' ? componentName : (descriptor.displayName ?? descriptor.name);
-      if (label) return selectNamed(label);
+  switch (node?.type.name) {
+    case 'jsxComponent': {
+      const componentName = (node.attrs.componentName as string | undefined) ?? '';
+      if (!componentName) return t`Select block`;
+      const name = getEntryLabel({ componentName });
+      return t`Select ${name}`;
     }
+    case 'listItem':
+      return t`Select list item`;
+    case 'paragraph':
+      return t`Select paragraph`;
+    case 'heading':
+      return t`Select heading`;
+    case 'codeBlock':
+      return t`Select code block`;
+    case 'table':
+      return t`Select table`;
+    case 'blockquote':
+      return t`Select quote`;
+    case 'thematicBreak':
+      return t`Select separator`;
+    default:
+      return t`Select block`;
   }
-  return selectNamed(node.type.name);
 }
 
 function createBlockControlsElement(): {

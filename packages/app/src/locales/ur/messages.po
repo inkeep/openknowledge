@@ -1947,7 +1947,7 @@ msgid "+{otherOwners}"
 msgstr "+{otherOwners}"
 
 msgid "<{descriptorLabel}> failed to render (likely a bad prop). Copy the source to see what went wrong, or delete the block."
-msgstr "<{descriptorLabel}> رینڈر نہیں ہو سکا (غالباً کوئی غلط پراپ)۔ خرابی دیکھنے کے لیے سورس کاپی کریں، یا بلاک حذف کر دیں۔"
+msgstr "<{descriptorLabel}> کو رینڈر نہیں کیا جا سکا (غالباً کوئی غلط پراپ)۔ خرابی دیکھنے کے لیے سورس کاپی کریں، یا بلاک حذف کر دیں۔"
 
 msgid "<0/> no longer exists"
 msgstr "<0/> اب موجود نہیں ہے"
@@ -4434,8 +4434,8 @@ msgstr "{address} پر تبصرہ"
 msgid "Comment on selection"
 msgstr "انتخاب پر تبصرہ"
 
-msgid "Comment on this {0}"
-msgstr "اس {0} پر تبصرہ کریں"
+msgid "Comment on this {componentLabel}"
+msgstr "اس {componentLabel} پر تبصرہ کریں"
 
 msgid "Comment on this code block"
 msgstr "اس کوڈ بلاک پر تبصرہ کریں"
@@ -4443,8 +4443,8 @@ msgstr "اس کوڈ بلاک پر تبصرہ کریں"
 msgid "Comment on this selection"
 msgstr "اس انتخاب پر تبصرہ کریں"
 
-msgid "Comment or ask AI about this {0}"
-msgstr "اس {0} پر تبصرہ کریں یا AI سے پوچھیں"
+msgid "Comment or ask AI about this {componentLabel}"
+msgstr "اس {componentLabel} پر تبصرہ کریں یا AI سے پوچھیں"
 
 msgid "Comment or ask AI about this code block"
 msgstr "اس کوڈ بلاک پر تبصرہ کریں یا AI سے پوچھیں"
@@ -6753,8 +6753,8 @@ msgstr "ترمیم"
 msgid "Edit {0}"
 msgstr "{0} میں ترمیم کریں"
 
-msgid "Edit {0} source"
-msgstr "{0} کا سورس ترمیم کریں"
+msgid "Edit {componentLabel} source"
+msgstr "{componentLabel} کا سورس ترمیم کریں"
 
 msgid "Edit {keyName}"
 msgstr "{keyName} میں ترمیم کریں"
@@ -14238,8 +14238,14 @@ msgstr "پورا سورس منتخب کریں"
 msgid "Select block"
 msgstr "بلاک منتخب کریں"
 
+msgid "Select code block"
+msgstr "کوڈ بلاک منتخب کریں"
+
 msgid "Select every visible file-tree row when focus is in the Files sidebar."
 msgstr "جب فوکس فائلوں کے سائیڈ بار میں ہو تو فائل ٹری کی ہر نظر آنے والی قطار منتخب کریں۔"
+
+msgid "Select heading"
+msgstr "عنوان منتخب کریں"
 
 msgid "Select list item"
 msgstr "فہرست کا آئٹم منتخب کریں"
@@ -14247,8 +14253,20 @@ msgstr "فہرست کا آئٹم منتخب کریں"
 msgid "Select next occurrence"
 msgstr "اگلا موقع منتخب کریں"
 
+msgid "Select paragraph"
+msgstr "پیراگراف منتخب کریں"
+
+msgid "Select quote"
+msgstr "اقتباس منتخب کریں"
+
+msgid "Select separator"
+msgstr "علیحدہ کنندہ منتخب کریں"
+
 msgid "Select spelling languages"
 msgstr "ہجے کی جانچ کی زبانیں منتخب کریں"
+
+msgid "Select table"
+msgstr "ٹیبل منتخب کریں"
 
 msgid "Select text in the document, then continue this comment."
 msgstr "دستاویز میں متن منتخب کریں، پھر یہ تبصرہ جاری رکھیں۔"
