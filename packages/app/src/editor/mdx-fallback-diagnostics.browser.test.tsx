@@ -239,3 +239,17 @@ test('a keystroke the raw source box can no longer deliver records that it was d
   expect(dropped).toMatchObject({ reason: 'unpositioned', chars: box.state.doc.length });
   expect(await exportedText()).not.toContain(CANARY);
 });
+
+test('a picture without text keeps selected source in a broken block', async () => {
+  await mountEditor(BROKEN_BLOCK);
+  const box = CodeMirrorView.findFromDOM(await rawSourceBox());
+  if (!box) throw new Error('Expected a code editor');
+  const source = box.state.sliceDoc();
+  box.dispatch({ selection: { anchor: 0, head: source.length } });
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File(['png'], 'map.png', { type: 'image/png' }));
+  box.contentDOM.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+  );
+  expect(box.state.sliceDoc()).toBe(source);
+});

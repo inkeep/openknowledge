@@ -19,6 +19,7 @@ import type { PropDefString } from '@inkeep/openknowledge-core/registry/types';
 import { tags } from '@lezer/highlight';
 import { mermaid } from 'codemirror-lang-mermaid';
 import { useEffect, useRef } from 'react';
+import { ignoreNonTextPaste } from '@/editor/code-mirror-paste';
 import { leaveMarkdownList } from '../extensions/leave-markdown-list';
 import { computeChange } from '../extensions/RawMdxFallbackCMView';
 
@@ -102,6 +103,7 @@ export function CodeMirrorPropInput({
     if (!wrapper) return;
 
     const extensions: Extension[] = [
+      ignoreNonTextPaste,
       lineNumbers(),
       history(),
       indentOnInput(),

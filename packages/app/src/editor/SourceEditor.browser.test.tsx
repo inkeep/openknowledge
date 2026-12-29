@@ -18,9 +18,11 @@ import { LINT_NAV_EVENT, type LintNavDetail } from '@/editor/lint-nav';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { pushRoute } from '@/lib/app-route';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import type { BrainListing } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
 import { hashFromDocPath, pushHashWithoutNavigation } from '@/lib/doc-hash';
 import { fetchDocumentListShared } from '@/lib/documents-fetch';
 import { i18n } from '@/lib/i18n';
@@ -29,11 +31,24 @@ import {
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
 import { writeSidebarDragPayload } from '@/lib/sidebar-drag';
+import { toast } from '@/lib/toast';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
-import { evictCmEditor } from './editor-cache';
+import { evictCmEditor, subscribePoolEviction } from './editor-cache';
 import { docTabId } from './editor-tabs';
+import {
+  assetBytes,
+  installOfflineCloudUploadQueue,
+  installTestCloudUploadQueue,
+  lifecycleCloud,
+  uploadRefusal,
+} from './image-upload/cloud-lifecycle.test-helper';
+import {
+  __resetCloudUploadQueueForTests,
+  hasPendingCloudUploads,
+} from './image-upload/cloud-upload-queue';
 import { subscribePreviewTabPromotion } from './preview-tab-promotion';
+import { ProviderPool } from './provider-pool.test-helper';
 import { markReadOnlyDocumentProvider } from './read-only-document';
 import { applyRawMdxNavigation, SourceEditor } from './SourceEditor';
 import {
@@ -145,13 +160,514 @@ describe('SourceEditor host contract', () => {
     expect(within(container).getByRole('textbox', { name: 'Source markdown' })).toBe(content);
   });
 
-  afterEach(() => {
-    cleanup();
-    i18n.activate('en');
-    for (const documentPath of mountedPaths) {
-      evictCmEditor(documentPath);
+  const heldUploads: (() => void)[] = [];
+
+  afterEach(async () => {
+    for (const release of heldUploads.splice(0)) release();
+    try {
+      await vi.waitFor(() => expect(hasPendingCloudUploads()).toBe(false));
+    } finally {
+      cleanup();
+      i18n.activate('en');
+      for (const documentPath of mountedPaths) {
+        evictCmEditor(documentPath);
+      }
+      mountedPaths.clear();
     }
-    mountedPaths.clear();
+  });
+
+  async function openForPictures(text: string, at: number, end = at, isSlideDeck = false) {
+    const path = 'docs/note.md';
+    const { provider, ytext } = makeProvider(path, text);
+    const editor = (sourceModeActive: boolean) => (
+      <Harness
+        provider={provider}
+        ytext={ytext}
+        wordWrap
+        sourceModeActive={sourceModeActive}
+        isSlideDeck={isSlideDeck}
+      />
+    );
+    const { container, rerender } = render(editor(true));
+    const content = await findCmContent(container);
+    const entry = getFullPageCmEntryForDoc(path);
+    if (!entry) throw new Error('Expected the Markdown editor');
+    const { view } = entry;
+    view.dispatch({ selection: { anchor: at, head: end } });
+    view.focus();
+    const cloud = lifecycleCloud();
+    installTestCloudUploadQueue();
+    vi.stubGlobal('fetch', cloud.fetch);
+    onTestFinished(() => {
+      __resetCloudUploadQueueForTests();
+      setBrowserBrainId(null);
+      vi.unstubAllGlobals();
+    });
+    const pictures = (...names: string[]) => {
+      const transfer = new DataTransfer();
+      for (const name of names) {
+        transfer.items.add(new File([assetBytes('png')], name, { type: 'image/png' }));
+      }
+      return transfer;
+    };
+    const paste = (clipboardData = pictures('map.png')) =>
+      content.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+      );
+    const drop = (x: number, y: number) =>
+      content.dispatchEvent(
+        new DragEvent('drop', {
+          dataTransfer: pictures('map.png'),
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+        }),
+      );
+    const addPropertyInPageView = () => {
+      rerender(editor(false));
+      ytext.doc?.transact(() => ytext.insert(0, properties), 'page view');
+      rerender(editor(true));
+    };
+    const placeholders = () => content.querySelectorAll('[data-upload-widget]').length;
+    return {
+      view,
+      content,
+      ytext,
+      cloud,
+      paste,
+      drop,
+      pictures,
+      placeholders,
+      addPropertyInPageView,
+    };
+  }
+
+  function holdUpload(name: string) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    heldUploads.push(resolve);
+    const { fetch } = globalThis;
+    globalThis.fetch = async (input, init) => {
+      const answer = await fetch(input, init);
+      if (answer.status === 201 && (await answer.clone().json()).name === name) await promise;
+      return answer;
+    };
+    return resolve;
+  }
+
+  function holdBytes({ refused }: { readonly refused: boolean }) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    heldUploads.push(resolve);
+    const { fetch } = globalThis;
+    globalThis.fetch = async (input, init) => {
+      if (init?.method !== 'PUT') return fetch(input, init);
+      await promise;
+      return refused ? uploadRefusal('urn:openknowledge:error:file-too-large') : fetch(input, init);
+    };
+    return resolve;
+  }
+
+  const caret = ({ state }: EditorView) => state.selection.main.head;
+  const uploadsSettle = () => vi.waitFor(() => expect(hasPendingCloudUploads()).toBe(false));
+
+  const properties = '---\ntitle: Coast\n---\n';
+  const image = '<img src="/docs/map.png" />';
+  const secondImage = '<img src="/docs/bay.png" />';
+  const undo = () => userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  const redo = () => userEvent.keyboard('{ControlOrMeta>}{Shift>}Z{/Shift}{/ControlOrMeta}');
+
+  test.each([
+    { text: '', at: 0, saved: `${image}\n\n` },
+    { text: 'Coast\n', at: 5, saved: `Coast\n\n${image}\n` },
+    { text: '- Coast\n', at: 7, saved: `- Coast\n  ${image}\n` },
+    { text: 'Coast\n', at: 0, end: 5, saved: `${image}\n\nCoast\n` },
+    { text: '| A |\n| - |\n| B |\n', at: 15, saved: `| A |\n| - |\n| B${image} |\n` },
+    {
+      text: '---\ntitle: Coast\n---\nBay\n',
+      at: 0,
+      saved: `---\ntitle: Coast\n---\n${image}\n\nBay\n`,
+    },
+  ])(
+    'a picture pasted at $at in "$text" is stored beside the page and linked without losing words',
+    async ({ text, at, end, saved }) => {
+      const { ytext, cloud, paste } = await openForPictures(text, at, end);
+      paste();
+      await vi.waitFor(() => expect(ytext.toString()).toBe(saved));
+      expect(cloud.createBodies[0]?.target).toMatchObject({
+        name: 'map.png',
+        parentDocumentPath: 'docs/note.md',
+        naming: 'paste',
+      });
+      await vi.waitFor(() => expect(hasPendingCloudUploads()).toBe(false));
+      await undo();
+      expect(ytext.toString()).toBe(text);
+    },
+  );
+
+  test('pending pictures follow edits above them and undo together, after the words typed below them', async () => {
+    const { view, ytext, paste, pictures } = await openForPictures('Coast\n\nSouth\n', 5);
+    const releaseFirst = holdUpload('map.png');
+    paste(pictures('map.png', 'bay.png'));
+    ytext.doc?.transact(() => ytext.insert(0, 'North\n\n'), 'peer');
+    view.dispatch({ changes: { from: ytext.length, insert: 'Wind' }, userEvent: 'input.type' });
+    await vi.waitFor(() => expect(ytext.toString()).toContain('bay.png'));
+    releaseFirst();
+    await vi.waitFor(() =>
+      expect(ytext.toString()).toBe(
+        `North\n\nCoast\n\n${image}\n\n<img src="/docs/bay.png" />\n\n\nSouth\nWind`,
+      ),
+    );
+    await vi.waitFor(() => expect(hasPendingCloudUploads()).toBe(false));
+    await undo();
+    expect(ytext.toString()).toBe(
+      `North\n\nCoast\n\n${image}\n\n<img src="/docs/bay.png" />\n\n\nSouth\n`,
+    );
+    await undo();
+    expect(ytext.toString()).toBe('North\n\nCoast\n\nSouth\n');
+  });
+
+  type PicturePage = Awaited<ReturnType<typeof openForPictures>>;
+
+  test.each<{
+    meanwhile: string;
+    names?: string[];
+    act?: (page: PicturePage, answerBytes: () => void) => void | Promise<void>;
+    above?: string;
+  }>([
+    { meanwhile: 'nothing else happened' },
+    {
+      meanwhile: 'a letter was typed and erased',
+      act({ view, ytext }) {
+        ytext.doc?.transact(() => {
+          view.dispatch({ changes: { from: 0, insert: 'x' }, userEvent: 'input.type' });
+          view.dispatch({ changes: { from: 0, to: 1 }, userEvent: 'delete.backward' });
+        });
+      },
+    },
+    {
+      meanwhile: 'the first picture of the paste was refused',
+      names: ['map.png', 'bay.png'],
+      async act({ ytext }, answerBytes) {
+        await vi.waitFor(() => expect(ytext.toString()).toContain(image));
+        answerBytes();
+        await vi.waitFor(() => expect(ytext.toString()).toBe('Coast Road\n'));
+      },
+    },
+    {
+      meanwhile: 'a property was added in the page view',
+      act: ({ addPropertyInPageView }) => addPropertyInPageView(),
+      above: properties,
+    },
+  ])(
+    'Undo while a pasted picture waits takes back the paste, not the words before it, when $meanwhile',
+    async ({ act: meantime, names = ['bay.png'], above = '' }) => {
+      const page = await openForPictures('Coast\n', 5);
+      const { view, ytext, paste, pictures, placeholders } = page;
+      const release = holdUpload('bay.png');
+      const answerBytes = holdBytes({ refused: true });
+      view.dispatch({ changes: { from: 5, insert: ' Road' }, userEvent: 'input.type' });
+      paste(pictures(...names));
+      await meantime?.(page, answerBytes);
+      expect(placeholders()).toBe(1);
+      await undo();
+      expect(placeholders()).toBe(0);
+      view.dispatch({ changes: { from: ytext.length, insert: 'Bay' }, userEvent: 'input.type' });
+      await vi.waitFor(() => expect(page.cloud.createBodies).toHaveLength(names.length));
+      release();
+      answerBytes();
+      await uploadsSettle();
+      expect(ytext.toString()).toBe(`${above}Coast Road\nBay`);
+      await undo();
+      expect(ytext.toString()).toBe(`${above}Coast Road\n`);
+      if (above) return;
+      await undo();
+      expect(ytext.toString()).toBe('Coast\n');
+      await redo();
+      expect(ytext.toString()).toBe('Coast Road\n');
+    },
+  );
+
+  test('Undo and Redo follow the order of pasting and typing, whenever the pictures arrive', async () => {
+    const { view, ytext, paste, pictures, placeholders } = await openForPictures('Coast\n', 5);
+    const releaseFirst = holdUpload('map.png');
+    const releaseSecond = holdUpload('bay.png');
+    paste();
+    paste(pictures('bay.png'));
+    expect(placeholders()).toBe(2);
+    view.dispatch({ selection: { anchor: 6 } });
+    view.dispatch({
+      changes: { from: 6, insert: 'Wind' },
+      userEvent: 'input.type',
+    });
+    view.dispatch({ selection: { anchor: 2 } });
+    await undo();
+    expect(ytext.toString()).toBe('Coast\n');
+    expect(caret(view)).toBe(6);
+    releaseFirst();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`Coast\n\n${image}\n`));
+    releaseSecond();
+    const both = `Coast\n\n${image}\n\n${secondImage}\n`;
+    await vi.waitFor(() => expect(ytext.toString()).toBe(both));
+    await redo();
+    expect(ytext.toString()).toBe(`${both}Wind`);
+    expect(caret(view)).toBe(2);
+    await undo();
+    expect(ytext.toString()).toBe(both);
+    await undo();
+    expect(ytext.toString()).toBe(`Coast\n\n${image}\n`);
+    await undo();
+    expect(ytext.toString()).toBe('Coast\n');
+    await vi.waitFor(() => expect(hasPendingCloudUploads()).toBe(false));
+  });
+
+  test('Undo partway through a paste keeps later pictures out, and Redo restores the first ones', async () => {
+    const { ytext, paste, pictures } = await openForPictures('Coast\n', 5);
+    const releaseSecond = holdUpload('bay.png');
+    paste(pictures('map.png', 'bay.png'));
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`Coast\n\n${image}\n`));
+    await undo();
+    releaseSecond();
+    await vi.waitFor(() => expect(hasPendingCloudUploads()).toBe(false));
+    expect(ytext.toString()).toBe('Coast\n');
+    await redo();
+    expect(ytext.toString()).toBe(`Coast\n\n${image}\n`);
+  });
+
+  test('dropping a picture on an unfocused editor inserts it at the pointer, and Undo takes it back', async () => {
+    const { view, content, drop, cloud, ytext } = await openForPictures('Coast\n', 0);
+    const rect = view.coordsAtPos(5);
+    if (!rect) throw new Error('Expected a visible line');
+    content.blur();
+    drop(rect.right, (rect.top + rect.bottom) / 2);
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`Coast\n\n${image}\n`));
+    expect(cloud.createBodies[0]?.target).not.toHaveProperty('naming');
+    await uploadsSettle();
+    await undo();
+    expect(ytext.toString()).toBe('Coast\n');
+  });
+
+  test('a picture pasted into a slide deck is an image that the deck can show', async () => {
+    const { ytext, paste } = await openForPictures('# Coast\n', 7, 7, true);
+    paste();
+    await vi.waitFor(() => expect(ytext.toString()).toBe('# Coast\n\n![map](/docs/map.png)\n'));
+    await uploadsSettle();
+  });
+
+  test.each([
+    { text: '- Coast', at: 7, order: 'map, sea, bay', before: '- Coast\n  ', after: '\n' },
+    { text: '- Coast', at: 7, order: 'sea, map, bay', before: '- Coast\n  ', after: '\n' },
+    {
+      text: '- Coast Road',
+      at: 7,
+      order: 'map, bay, sea',
+      before: '- Coast\n  ',
+      after: '\n   Road',
+    },
+    {
+      text: '- Coast Road',
+      at: 7,
+      order: 'map, sea, bay',
+      before: '- Coast\n  ',
+      after: '\n   Road',
+    },
+    { text: '- Coast', at: 2, order: 'map, bay, sea', before: '- ', after: '\n  Coast' },
+  ])(
+    'pictures pasted at $at in "$text" stay in the list item with all its words when they arrive as $order',
+    async ({ text, at, order, before, after }) => {
+      const { ytext, paste, pictures } = await openForPictures(text, at);
+      const arrivals = order
+        .split(', ')
+        .map((name) => ({ name, release: holdUpload(`${name}.png`) }));
+      paste(pictures('map.png', 'bay.png', 'sea.png'));
+      for (const { name, release } of arrivals) {
+        release();
+        await vi.waitFor(() => expect(ytext.toString()).toContain(`/docs/${name}.png`));
+      }
+      const all = [image, secondImage, '<img src="/docs/sea.png" />'].join('\n  ');
+      expect(ytext.toString()).toBe(`${before}${all}${after}`);
+      await uploadsSettle();
+    },
+  );
+
+  test('pictures waiting at the top go in below properties that somebody adds meanwhile', async () => {
+    const { ytext, paste, pictures } = await openForPictures('Bay\n', 0);
+    const releaseFirst = holdUpload('map.png');
+    const releaseSecond = holdUpload('bay.png');
+    paste(pictures('map.png', 'bay.png'));
+    ytext.doc?.transact(() => ytext.insert(0, properties), 'peer');
+    releaseFirst();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`${properties}${image}\n\nBay\n`));
+    releaseSecond();
+    await vi.waitFor(() =>
+      expect(ytext.toString()).toBe(`${properties}${image}\n\n${secondImage}\n\nBay\n`),
+    );
+    await uploadsSettle();
+  });
+
+  test('an arriving picture keeps the words selected meanwhile and every further caret', async () => {
+    const { view, ytext, paste } = await openForPictures('Coast\n', 0);
+    const release = holdUpload('map.png');
+    paste();
+    view.dispatch({
+      selection: EditorSelection.create([EditorSelection.range(0, 5), EditorSelection.cursor(6)]),
+    });
+    release();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`${image}\n\nCoast\n`));
+    const { ranges } = view.state.selection;
+    expect(ranges.map(({ from, to }) => view.state.sliceDoc(from, to))).toEqual(['Coast', '']);
+    expect(ranges[1]?.from).toBe(view.state.doc.length);
+    await uploadsSettle();
+  });
+
+  test('a folder on this computer is told which files the Markdown links, so a new picture takes none of their names', async () => {
+    const { ytext, paste, pictures } = await openForPictures(
+      '---\ncover: /covers/top.png\n---\n![](diagram.png)\n',
+      45,
+    );
+    const host = installDesktopCloudHost({ bound: true });
+    onTestFinished(() => host.uninstall());
+    host.answer({ ok: true, path: 'docs/map.png', deduped: true });
+    paste(pictures('map.png'));
+    await vi.waitFor(() => expect(ytext.toString()).toContain(image));
+    expect(host.writes.map(({ target }) => target.linkedAssetPaths)).toEqual([
+      ['docs/diagram.png', 'covers/top.png'],
+    ]);
+  });
+
+  test.each([
+    { text: '', edit: { from: 28, to: 29 }, refused: true, saved: '' },
+    { text: '', edit: { from: 28, to: 29 }, refused: false, saved: `${image}\n` },
+    {
+      text: 'Coast',
+      edit: { from: 35, insert: 'Bay' },
+      refused: true,
+      saved: 'Coast\n\n\nBay',
+    },
+    { text: 'Coast\r', edit: { from: 35, insert: 'Bay' }, refused: true, saved: 'Coast\r\nBay' },
+  ])(
+    'an edit right below a link in "$text" keeps the link followed and other words apart (refused: $refused)',
+    async ({ text, edit, refused, saved }) => {
+      const { view, ytext, paste } = await openForPictures(text, text.length);
+      const { fetch } = globalThis;
+      globalThis.fetch = async (input, init) => {
+        const answer = await fetch(input, init);
+        if (answer.status !== 201) return answer;
+        const created = { ...(await answer.json()), path: 'docs/new.png', name: 'new.png' };
+        return Response.json(created, { status: 201 });
+      };
+      const answerBytes = holdBytes({ refused });
+      paste();
+      await vi.waitFor(() => expect(ytext.toString()).toContain('<img src="/docs/new.png" />'));
+      view.dispatch({ changes: edit, userEvent: 'input' });
+      answerBytes();
+      await uploadsSettle();
+      expect(ytext.toString()).toBe(saved);
+    },
+  );
+
+  test('Undo never brings back a refused picture once a property edit in the page view cleared the history', async () => {
+    const { ytext, paste, addPropertyInPageView } = await openForPictures('Coast\n', 5);
+    const answerBytes = holdBytes({ refused: true });
+    paste();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`Coast\n\n${image}\n`));
+    addPropertyInPageView();
+    answerBytes();
+    await uploadsSettle();
+    await undo();
+    expect(ytext.toString()).toBe(`${properties}Coast\n`);
+  });
+
+  test('a picture refused after the link appeared removes only the new link, even after more typing', async () => {
+    const text = `${image}\n\nCoast\n`;
+    const { view, ytext, paste } = await openForPictures(text, text.length - 1);
+    const answerBytes = holdBytes({ refused: true });
+    const notices = vi.spyOn(toast, 'show');
+    onTestFinished(() => notices.mockRestore());
+    paste();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`${image}\n\nCoast\n\n${image}\n`));
+    view.dispatch({ changes: { from: 0, insert: 'North\n\n' }, userEvent: 'input.type' });
+    answerBytes();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`North\n\n${text}`));
+    expect(notices).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
+    await undo();
+    expect(ytext.toString()).toBe(text);
+  });
+
+  test('a picture gets its final name in front of the caret, and one undo removes the whole link', async () => {
+    const { view, ytext, paste, cloud } = await openForPictures('Coast\n', 5);
+    globalThis.fetch = async (input, init) => {
+      const answer = await cloud.fetch(input, init);
+      if (answer.status !== 201) return answer;
+      return Response.json(
+        { ...(await answer.json()), path: 'docs/provisional.png', name: 'provisional.png' },
+        { status: 201 },
+      );
+    };
+    const states: string[] = [];
+    ytext.observe(() => states.push(ytext.toString()));
+    paste();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`Coast\n\n${image}\n`));
+    expect(states).toContain('Coast\n\n<img src="/docs/provisional.png" />\n');
+    expect(caret(view)).toBe(ytext.length - 1);
+    await undo();
+    expect(ytext.toString()).toBe('Coast\n');
+  });
+
+  test.each([
+    {
+      event: 'closing',
+      leave: (pool: ProviderPool) => pool.close('docs/note.md'),
+      why: 'you left the page.',
+    },
+    {
+      event: 'renaming',
+      leave: (pool: ProviderPool) =>
+        pool.renameAndClearPersistence('docs/note.md', 'docs/renamed.md'),
+      why: 'the page was moved or renamed. Add it again.',
+    },
+  ])(
+    '$event a page cancels a picture that still waits and tells the writer why',
+    async ({ leave, why }) => {
+      const { content, paste, cloud } = await openForPictures('Coast\n', 5);
+      const pool = new ProviderPool(3, 'ws://localhost:1/collab');
+      onTestFinished(() => pool.dispose());
+      pool.open('docs/note.md');
+      onTestFinished(subscribePoolEviction(pool));
+      const offline = installOfflineCloudUploadQueue(cloud.fetch);
+      const notices = vi.spyOn(toast, 'show');
+      onTestFinished(() => notices.mockRestore());
+      paste();
+      await vi.waitFor(() =>
+        expect(content.querySelector('[data-upload-widget="waiting"]')).not.toBeNull(),
+      );
+      await leave(pool);
+      await vi.waitFor(() =>
+        expect(notices).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: `Upload of map.png was cancelled because ${why}`,
+          }),
+        ),
+      );
+      expect(offline.queue.hasPending()).toBe(false);
+      expect(cloud.routes).toEqual([]);
+    },
+  );
+
+  test('a picture alongside words or pasted with Shift never starts an upload', async () => {
+    const { view, paste, pictures, ytext, cloud } = await openForPictures('Coast\n', 0, 5);
+    const data = pictures('map.png');
+    data.setData('text/plain', 'Bay');
+    paste(data);
+    view.dispatch({ selection: { anchor: 0, head: 3 } });
+    await userEvent.keyboard('{Shift>}');
+    try {
+      paste();
+    } finally {
+      await userEvent.keyboard('{/Shift}');
+    }
+    expect(ytext.toString()).toBe('Bay\n');
+    expect(hasPendingCloudUploads()).toBe(false);
+    expect(cloud.routes).toEqual([]);
   });
 
   test('a file Viewer can select raw source but cannot modify it', async () => {

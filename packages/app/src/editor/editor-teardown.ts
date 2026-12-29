@@ -1,10 +1,14 @@
+import type { EditorView } from '@codemirror/view';
 import type { Editor } from '@tiptap/core';
 
 export type EditorTeardownCause = 'closed' | 'renamed';
 
-const teardownCauses = new WeakMap<Editor, EditorTeardownCause>();
+const teardownCauses = new WeakMap<Editor | EditorView, EditorTeardownCause>();
 
-export function recordEditorTeardownCause(editor: Editor, cause: EditorTeardownCause): void {
+export function recordEditorTeardownCause(
+  editor: Editor | EditorView,
+  cause: EditorTeardownCause,
+): void {
   teardownCauses.set(editor, cause);
 }
 
@@ -13,6 +17,6 @@ export function destroyEditor(editor: Editor, cause: EditorTeardownCause): void 
   editor.destroy();
 }
 
-export function editorTeardownCause(editor: Editor): EditorTeardownCause {
+export function editorTeardownCause(editor: Editor | EditorView): EditorTeardownCause {
   return teardownCauses.get(editor) ?? 'closed';
 }

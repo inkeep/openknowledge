@@ -43,6 +43,7 @@ import {
   copiedWebLine,
   hasTextOnLine,
   htmlSayingMoreThanPlainText,
+  imageCountOfImageOnlyTree,
   isBeforeFirstWord,
   isCopyOfMarkdownView,
   markdownViewCopyForPage,
@@ -369,30 +370,6 @@ function takeRepeatedImageFiles(
   const images = imageCountOfImageOnlyTree(mdast);
   if (images === null || images === 0 || images > imageFiles.length) return false;
   return deps.takePastedImageFiles(view, imageFiles);
-}
-
-function imageCountOfImageOnlyTree(mdast: ClipboardMdast): number | null {
-  let images = 0;
-  const pending: ClipboardMdast['children'][number][] = [...mdast.children];
-  for (let node = pending.pop(); node; node = pending.pop()) {
-    switch (node.type) {
-      case 'image':
-        images++;
-        break;
-      case 'break':
-        break;
-      case 'text':
-        if (node.value.trim() !== '') return null;
-        break;
-      case 'paragraph':
-      case 'link':
-        pending.push(...node.children);
-        break;
-      default:
-        return null;
-    }
-  }
-  return images;
 }
 
 function isPlainPasteForSurface(

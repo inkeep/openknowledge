@@ -58,7 +58,7 @@ import {
   type StorageRefusedLimit,
   showWorkspaceStorageRefusal,
 } from '@/lib/workspace-storage-refusal';
-import { editorTeardownCause } from '../editor-teardown.ts';
+import { type EditorTeardownCause, editorTeardownCause } from '../editor-teardown.ts';
 import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edit.ts';
 import { getEditorPageId, getEditorPath } from '../extensions/doc-context.ts';
 import { getEditorSingleFileMode } from '../extensions/editor-mode-context.ts';
@@ -688,20 +688,36 @@ type AssetUploadRefusal =
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'storage-limit'; readonly limit: StorageRefusedLimit };
 
-function assetUploadRefusal(editor: Editor, files?: readonly File[]): AssetUploadRefusal | null {
-  if (!editor.isEditable) return { kind: 'not-editable' };
-  if (getEditorSingleFileMode(editor)) return { kind: 'single-file' };
+interface UploadAccess {
+  readonly editable: boolean;
+  readonly singleFile: boolean;
+}
+
+function uploadAccess(editor: Editor): UploadAccess {
+  return { editable: editor.isEditable, singleFile: getEditorSingleFileMode(editor) };
+}
+
+function assetUploadRefusal(
+  access: UploadAccess,
+  files?: readonly File[],
+): AssetUploadRefusal | null {
+  if (!access.editable) return { kind: 'not-editable' };
+  if (access.singleFile) return { kind: 'single-file' };
   if (!getFileOpsCapabilities().upload) return { kind: 'unavailable' };
   const limit = files === undefined ? null : storageLimitRefusingAny(files.map(uploadActionOf));
   return limit === null ? null : { kind: 'storage-limit', limit };
 }
 
 export function assetUploadAdmissible(editor: Editor, files: readonly File[]): boolean {
-  return assetUploadRefusal(editor, files) === null;
+  return assetUploadRefusal(uploadAccess(editor), files) === null;
 }
 
 export function admitAssetUpload(editor: Editor, files?: readonly File[]): boolean {
-  const refusal = assetUploadRefusal(editor, files);
+  return admitPageUpload(uploadAccess(editor), files);
+}
+
+export function admitPageUpload(access: UploadAccess, files?: readonly File[]): boolean {
+  const refusal = assetUploadRefusal(access, files);
   if (refusal === null) return true;
   switch (refusal.kind) {
     case 'not-editable':
@@ -741,15 +757,30 @@ function isOwnBlock(fileName: string): boolean {
   return pickInsertShape(fileName).kind.startsWith('jsx-');
 }
 
+interface UploadOrigin {
+  readonly entry?: EditorUploadEntry;
+  readonly batch?: symbol;
+  readonly intake?: PastedUploadIntake;
+}
+
+interface UploadSite {
+  readonly pageId: string | null;
+  readonly isDestroyed: boolean;
+  onDestroy(listener: () => void): () => void;
+  teardownCause(): EditorTeardownCause;
+  linkedAssetPaths(): readonly string[];
+  insert(link: UploadedLink): void;
+  retarget(from: string, to: string): void;
+  remove(path: string, undoable: boolean): void;
+  clear(): void;
+  forget(): void;
+}
+
 export async function uploadAndInsert(
   file: File,
   editor: Editor,
   insertPos: number,
-  origin: {
-    readonly entry?: EditorUploadEntry;
-    readonly batch?: symbol;
-    readonly intake?: PastedUploadIntake;
-  } = {},
+  origin: UploadOrigin = {},
 ): Promise<void> {
   if (!admitAssetUpload(editor, [file])) return;
   const parentPath = documentPathFromEditor(editor);
@@ -757,21 +788,32 @@ export async function uploadAndInsert(
     toast.show({ title: t`Cannot upload: no document is open`, tone: 'error' });
     return;
   }
-  const attempt = noteUploadAttempt(file, origin.entry, { documentPath: parentPath });
-  const uploadId = attempt.id;
+  return uploadAt(file, parentPath, origin, (id, widget) =>
+    pageUploadSite(editor, parentPath, file, insertPos, origin.batch, id, widget),
+  );
+}
+
+function pageUploadSite(
+  editor: Editor,
+  parentPath: string,
+  file: File,
+  insertPos: number,
+  batch: symbol | undefined,
+  uploadId: string,
+  skeletonWidget: HTMLElement,
+): UploadSite {
   const { selection } = editor.state;
   const { $from } = selection;
   const isBehindAllWords = !$from.parent.isTextblock || $from.nodeAfter === null;
   const isAtCaret = selection.empty && $from.pos === insertPos && isBehindAllWords;
   const place = isOwnBlock(file.name) ? aboveEmptyLine(editor.state, insertPos) : insertPos;
 
-  const skeletonWidget = createSkeletonWidget(file);
   const history = undoManagerOf(editor.state);
   history?.stopCapturing();
   editor.view.dispatch(
     editor.state.tr.setMeta(uploadPluginKey, {
       type: 'add',
-      batch: origin.batch ?? Symbol(),
+      batch: batch ?? Symbol(),
       stepBefore: history?.undoStack.at(-1),
       id: uploadId,
       pos: place,
@@ -781,7 +823,36 @@ export async function uploadAndInsert(
     }),
   );
 
-  const pageId = getEditorPageId(editor);
+  return {
+    pageId: getEditorPageId(editor),
+    get isDestroyed() {
+      return editor.isDestroyed;
+    },
+    onDestroy(listener) {
+      editor.on('destroy', listener);
+      return () => editor.off('destroy', listener);
+    },
+    teardownCause: () => editorTeardownCause(editor),
+    linkedAssetPaths: () => pageLinkedAssetPaths(editor),
+    insert: (link) => insertUploadedLink(editor, uploadId, place, link),
+    retarget: (from, to) => retargetOwnUploadLink(editor, uploadId, parentPath, from, to),
+    remove: (path, undoable) =>
+      removeOwnUploadLink(editor, uploadId, parentPath, path, { undoable }),
+    clear: () => clearSkeleton(editor, uploadId),
+    forget: () => forgetOwnUploadLink(editor, uploadId),
+  };
+}
+
+export async function uploadAt(
+  file: File,
+  parentPath: string,
+  origin: UploadOrigin,
+  start: (id: string, widget: HTMLElement) => UploadSite,
+): Promise<void> {
+  const attempt = noteUploadAttempt(file, origin.entry, { documentPath: parentPath });
+  const skeletonWidget = createSkeletonWidget(file);
+  const editor = start(attempt.id, skeletonWidget);
+  const { pageId } = editor;
   const releasePage = holdPage(parentPath);
   let written: DaemonWrite;
   try {
@@ -793,10 +864,10 @@ export async function uploadAndInsert(
         ...(pageId === null ? {} : { pageId }),
         ...(origin.intake === undefined ? {} : { intake: origin.intake }),
       },
-      { linkedAssetPaths: () => pageLinkedAssetPaths(editor) },
+      { linkedAssetPaths: editor.linkedAssetPaths },
     );
     if (written.kind !== 'not-active')
-      await insertDaemonWrite(editor, attempt, place, file, parentPath, written);
+      await insertDaemonWrite(editor, attempt, file, parentPath, written);
   } finally {
     releasePage();
   }
@@ -804,7 +875,6 @@ export async function uploadAndInsert(
     await uploadCloudAndInsert(
       file,
       editor,
-      place,
       { parentPath, ...(origin.intake === undefined ? {} : { intake: origin.intake }) },
       attempt,
       skeletonWidget,
@@ -828,18 +898,14 @@ interface EditorLifetime {
   release(): void;
 }
 
-function editorLifetime(editor: Editor): EditorLifetime {
+function editorLifetime(editor: UploadSite): EditorLifetime {
   const controller = new AbortController();
-  const onDestroy = () => controller.abort();
-  editor.on('destroy', onDestroy);
-  return {
-    signal: controller.signal,
-    release: () => editor.off('destroy', onDestroy),
-  };
+  const release = editor.onDestroy(() => controller.abort());
+  return { signal: controller.signal, release };
 }
 
 function daemonFollowLifetime(
-  editor: Editor,
+  editor: UploadSite,
   brainUrl: string,
   relPath: string,
   parentPath: string,
@@ -856,19 +922,17 @@ function daemonFollowLifetime(
 }
 
 async function insertDaemonWrite(
-  editor: Editor,
+  editor: UploadSite,
   attempt: UploadAttempt,
-  insertPos: number,
   file: File,
   parentPath: string,
   written: Exclude<DaemonWrite, { readonly kind: 'not-active' }>,
 ): Promise<void> {
-  const uploadId = attempt.id;
   noteDaemonUploadSettled(attempt, written);
   if (written.kind === 'refused') {
     const copy = daemonWriteRefusalCopy(written.refusal, file.name);
-    if (editor.isDestroyed) toastUploadFailure(copy);
-    else showError(editor, uploadId, copy);
+    if (!editor.isDestroyed) editor.clear();
+    toastUploadFailure(copy);
     return;
   }
   if (editor.isDestroyed) {
@@ -885,12 +949,12 @@ async function insertDaemonWrite(
     track,
   });
   if (written.page) {
-    insertUploadedLink(editor, uploadId, insertPos, linkTo(written.path, false));
+    editor.insert(linkTo(written.path, false));
     return;
   }
   if (written.deduped) {
     announceDeduped(written.path);
-    insertUploadedLink(editor, uploadId, insertPos, linkTo(written.path, false));
+    editor.insert(linkTo(written.path, false));
     recordAssetLinkInserted('existing');
     return;
   }
@@ -904,20 +968,18 @@ async function insertDaemonWrite(
   if (reserved?.deduped === true) {
     lifetime.release();
     announceDeduped(reserved.path);
-    insertUploadedLink(editor, uploadId, insertPos, linkTo(reserved.path, false));
+    editor.insert(linkTo(reserved.path, false));
     recordAssetLinkInserted('reserved');
     return;
   }
   const linked = reserved?.path ?? written.path;
-  insertUploadedLink(editor, uploadId, insertPos, linkTo(linked, true));
+  editor.insert(linkTo(linked, true));
   recordAssetLinkInserted(reserved === null ? 'local' : 'reserved');
-  void followDaemonUpload(editor, uploadId, parentPath, written.path, linked, lifetime);
+  void followDaemonUpload(editor, written.path, linked, lifetime);
 }
 
 async function followDaemonUpload(
-  editor: Editor,
-  uploadId: string,
-  parentPath: string,
+  editor: UploadSite,
   localPath: string,
   linkedPath: string,
   lifetime: EditorLifetime,
@@ -925,12 +987,12 @@ async function followDaemonUpload(
   let linked = linkedPath;
   const untrack = trackOwnDaemonLink(localPath, {
     remove: () => {
-      if (!editor.isDestroyed) removeOwnUploadLink(editor, uploadId, parentPath, linked);
+      if (!editor.isDestroyed) editor.remove(linked, true);
     },
   });
   const follow = (path: string | null): void => {
     if (path === null || path === linked || editor.isDestroyed) return;
-    retargetOwnUploadLink(editor, uploadId, parentPath, linked, path);
+    editor.retarget(linked, path);
     linked = path;
   };
   try {
@@ -942,15 +1004,14 @@ async function followDaemonUpload(
     untrack();
     lifetime.release();
     if (!editor.isDestroyed && !daemonUploadRemovalPending(localPath)) {
-      forgetOwnUploadLink(editor, uploadId);
+      editor.forget();
     }
   }
 }
 
 async function uploadCloudAndInsert(
   file: File,
-  editor: Editor,
-  insertPos: number,
+  editor: UploadSite,
   target: CloudUploadTarget,
   attempt: UploadAttempt,
   skeleton: HTMLElement,
@@ -960,7 +1021,7 @@ async function uploadCloudAndInsert(
   if (editor.isDestroyed) {
     noteUploadFailed(attempt, { route: 'cloud', reason: 'cancelled' });
     toast.show({
-      title: uploadCancelledMessage(editorTeardownCause(editor), file.name),
+      title: uploadCancelledMessage(editor.teardownCause(), file.name),
       tone: 'warning',
     });
     return;
@@ -984,7 +1045,7 @@ async function uploadCloudAndInsert(
       case 'insert-link': {
         const link = effect.link;
         if (link.deduped) announceDeduped(link.path);
-        insertUploadedLink(editor, uploadId, insertPos, {
+        editor.insert({
           fileName: file.name,
           fileSize: file.size,
           parentPath,
@@ -996,27 +1057,24 @@ async function uploadCloudAndInsert(
         return;
       }
       case 'retarget-link':
-        retargetOwnUploadLink(editor, uploadId, parentPath, effect.from, effect.to);
+        editor.retarget(effect.from, effect.to);
         return;
       case 'clear-page':
-        clearSkeleton(editor, uploadId);
-        if (effect.linkPath !== undefined)
-          removeOwnUploadLink(editor, uploadId, parentPath, effect.linkPath);
+        editor.clear();
+        if (effect.linkPath !== undefined) editor.remove(effect.linkPath, true);
         return;
       case 'cancel-upload':
         handle.cancel();
         return;
       case 'release':
-        forgetOwnUploadLink(editor, uploadId);
-        clearSkeleton(editor, uploadId);
+        editor.forget();
+        editor.clear();
         return;
       case 'fail-in-page':
         logFailure(effect.failed);
-        if (effect.linkPath !== undefined)
-          removeOwnUploadLink(editor, uploadId, parentPath, effect.linkPath, {
-            undoable: false,
-          });
-        showError(editor, uploadId, () => effect.failed.copy);
+        if (effect.linkPath !== undefined) editor.remove(effect.linkPath, false);
+        editor.clear();
+        toastUploadFailure(() => effect.failed.copy);
         return;
       case 'fail-off-page':
         logFailure(effect.failed);
@@ -1040,16 +1098,15 @@ async function uploadCloudAndInsert(
     onWaiting: (waiting) => on({ kind: 'waiting', waiting }),
     onCancel: () => on({ kind: 'cancelled' }),
   });
-  const lifetime = editorLifetime(editor);
-  lifetime.signal.addEventListener('abort', () =>
-    on({ kind: 'editor-destroyed', cause: editorTeardownCause(editor) }),
+  const unsubscribeDestroy = editor.onDestroy(() =>
+    on({ kind: 'editor-destroyed', cause: editor.teardownCause() }),
   );
   const unsubscribeLocale = i18n.on('change', () => {
     if (upload.kind === 'skeleton' && upload.waiting) updateSkeletonWaitingLabel(skeleton);
   });
   const result = await handle.settled;
   unsubscribeLocale();
-  lifetime.release();
+  unsubscribeDestroy();
   noteCloudUploadSettled(attempt, result);
   on({ kind: 'settled', result });
 }

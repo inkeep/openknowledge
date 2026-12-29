@@ -13,11 +13,13 @@ import {
   htmlToMdast,
   mdastToMarkdown,
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
+import { sourceUploads } from '../image-upload/source-upload';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
 import {
   copiedWebLine,
   htmlSayingMoreThanPlainText,
+  imageCountOfImageOnlyTree,
   isCopyOfMarkdownView,
   onlyCodeIn,
   WHOLE_PAGE_ATTR,
@@ -34,6 +36,7 @@ import { isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import { watchClipboardCopies } from './own-clipboard-text.ts';
+import { isRequestedPlainPaste } from './plain-paste-request';
 import { installShiftTracker, isShiftHeld } from './shift-tracker.ts';
 
 export function createSourceClipboardExtension(): Extension {
@@ -49,7 +52,7 @@ export function createSourceClipboardExtension(): Extension {
       copy: (event: ClipboardEvent, view: EditorView) => handleCopyOrCut(event, view, 'copy'),
       cut: (event: ClipboardEvent, view: EditorView) => handleCopyOrCut(event, view, 'cut'),
       paste: (event: ClipboardEvent, view: EditorView) => handlePaste(event, view),
-      drop: (event: DragEvent) => handleDrop(event),
+      drop: handleDrop,
     }),
   ];
 }
@@ -153,8 +156,10 @@ function isInCodeBlock(view: EditorView): boolean {
   );
 }
 
-function isInCell(state: EditorState): boolean {
-  const { from, to } = state.selection.main;
+function isInCell(
+  state: EditorState,
+  { from, to }: { from: number; to: number } = state.selection.main,
+): boolean {
   const line = state.doc.lineAt(from);
   if (to > line.to) return false;
   const tree = ensureSyntaxTree(state, line.to, 50) ?? syntaxTree(state);
@@ -220,6 +225,16 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
     return true;
   }
 
+  const pictures =
+    !plain && !dt.getData('text/uri-list') && !isRequestedPlainPaste(event) && dt.files?.length
+      ? dt
+      : null;
+  if (pictures && !html && pastePictures(view, pictures)) {
+    logSourceDetected({ view: 'source', branch: 'file', source });
+    logIfSlow(start, { op: 'paste', view: 'source', branch: 'file', source });
+    return true;
+  }
+
   if (plain && html && isCopyOfMarkdownView(html)) {
     logSourceDetected({ view: 'source', branch: 'B-wrapper', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'B-wrapper', source });
@@ -250,7 +265,7 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
   }
 
   if (html) {
-    const handled = tryBranchDHtml(view, html, source, line);
+    const handled = tryBranchDHtml(view, html, source, line, pictures);
     if (handled) {
       event.preventDefault();
       logSourceDetected({
@@ -274,8 +289,31 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
   return false;
 }
 
-function handleDrop(event: DragEvent): boolean {
-  return event.dataTransfer !== null && refusedForLocalRenderUrl(event, event.dataTransfer);
+function pastePictures(view: EditorView, data: DataTransfer): boolean {
+  return (
+    view
+      .plugin(sourceUploads)
+      ?.take(data, 'paste', view.state.selection.main.from, isInCell(view.state)) ?? false
+  );
+}
+
+function handleDrop(event: DragEvent, view: EditorView): boolean {
+  const data = event.dataTransfer;
+  if (!data) return false;
+  if (refusedForLocalRenderUrl(event, data)) return true;
+  if (
+    !data.files?.length ||
+    data.getData('text/plain') ||
+    data.getData('text/html') ||
+    data.getData('text/uri-list')
+  )
+    return false;
+  const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+  const isTaken = view
+    .plugin(sourceUploads)
+    ?.take(data, 'drop', pos, isInCell(view.state, { from: pos, to: pos }));
+  if (isTaken) view.focus();
+  return isTaken ?? false;
 }
 
 function refusedForLocalRenderUrl(event: Event, transfer: DataTransfer): boolean {
@@ -290,6 +328,7 @@ function tryBranchDHtml(
   html: string,
   source: ClipboardSource,
   line: string | null,
+  pictures: DataTransfer | null,
 ): boolean {
   let mdast: Mdast;
   try {
@@ -305,6 +344,11 @@ function tryBranchDHtml(
       htmlBytes: html.length,
     });
     return false;
+  }
+  if (pictures) {
+    const images = imageCountOfImageOnlyTree(mdast);
+    if (images !== null && images <= pictures.files.length && pastePictures(view, pictures))
+      return true;
   }
   const inCell = isInCell(view.state);
   const code = onlyCodeIn(mdast);

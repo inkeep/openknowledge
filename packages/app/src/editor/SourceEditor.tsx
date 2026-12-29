@@ -35,6 +35,7 @@ import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { emitDiagnosticBreadcrumb } from '@/lib/diagnostic-breadcrumb';
 import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { claimNoteWindowInitialFocus } from '@/lib/note-window-focus';
+import { useSingleFileMode } from '@/lib/single-file-mode';
 import { useSettingValue } from '@/settings/root/use-setting';
 import { publishedAskComposerHeightPx } from './ask-composer-inset';
 import { createSourceClipboardExtension } from './clipboard/source-clipboard.ts';
@@ -49,6 +50,7 @@ import { fullPageCmCommands } from './full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
 import { returnToPassageOnBack } from './heading-history';
 import { markHumanPresenceActivity } from './human-presence-activity';
+import { sourceUploads } from './image-upload/source-upload';
 import { getMountId } from './mount-id-registry';
 import { receiveNamedPageDraft } from './named-page-draft';
 import { landingFlashSource } from './plugins/landing-flash-source';
@@ -282,6 +284,7 @@ export function SourceEditor({
   isSlideDeck,
   canClaimRenameFocus = false,
 }: SourceEditorProps) {
+  const singleFile = useSingleFileMode();
   const fileView = isReadOnlyDocumentProvider(provider);
   const readOnly = !useDocumentAccess(provider).canEdit;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -355,6 +358,7 @@ export function SourceEditor({
                 createSkillPathLinksSourceExtension(resolvedPath),
                 landingFlashSource(),
                 createSourceClipboardExtension(),
+                sourceUploads.of({ documentPath: resolvedPath, undoManager, singleFile, provider }),
                 createSidebarDropSourceExtension({
                   documentPath: resolvedPath,
                   undoManager,

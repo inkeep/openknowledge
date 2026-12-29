@@ -6,6 +6,7 @@ import { basicSetup } from 'codemirror';
 import { useTheme } from 'next-themes';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { codeMirrorContentAttributes } from '@/editor/code-mirror-content-attributes';
+import { ignoreNonTextPaste } from '@/editor/code-mirror-paste';
 import { okCmTheme, okSyntaxHighlight } from '@/editor/extensions/cm-theme';
 import { type AssetTextRefusal, isUnreadableAsText } from '@/lib/asset-text-client';
 import { cn } from '@/lib/utils';
@@ -95,6 +96,7 @@ export function TextViewer({
       if (!containerRef.current) return;
       const extensions = [
         codeMirrorContentAttributes(fileName),
+        ignoreNonTextPaste,
         basicSetup,
         syntaxHighlighting(okSyntaxHighlight),
         ...(language ? [language] : []),

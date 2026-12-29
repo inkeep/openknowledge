@@ -51,6 +51,7 @@ import {
   codeMirrorContentAttributes,
   relabelCodeMirrorContent,
 } from '@/editor/code-mirror-content-attributes';
+import { ignoreNonTextPaste } from '@/editor/code-mirror-paste';
 import { leaveMarkdownList } from '../extensions/leave-markdown-list';
 import { propEditorHighlight } from './CodeMirrorPropInput';
 import { commitLabelBeingEdited } from './commit-label-being-edited';
@@ -208,6 +209,7 @@ function CodePreviewEditor({
       doc: draft,
       extensions: [
         codeMirrorContentAttributes(title),
+        ignoreNonTextPaste,
         lineNumbers(),
         history(),
         indentOnInput(),

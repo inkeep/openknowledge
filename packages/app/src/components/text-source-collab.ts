@@ -880,6 +880,8 @@ export function markdownSourceCollab(ytext: Y.Text, undoManager: Y.UndoManager):
   return sourceCollab(new TextSourceBinding(ytext, undoManager, 'markdown'), null);
 }
 
+export const takesUndo = Facet.define<(view: EditorView) => boolean>();
+
 function sourceCollab(binding: TextSourceBinding, awareness: Awareness | null): Extension {
   const { undoManager } = binding;
   const extensions: Extension[] = [
@@ -899,6 +901,7 @@ function sourceCollab(binding: TextSourceBinding, awareness: Awareness | null): 
     if (binding.format === 'markdown') {
       binding.beforeMarkdownEdit = binding.relativeRange(view.state.selection.main);
     }
+    if (direction === 'undo' && view.state.facet(takesUndo).some((take) => take(view))) return true;
     if (direction === 'undo') undoManager.undo();
     else undoManager.redo();
     return true;

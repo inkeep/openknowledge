@@ -17,7 +17,7 @@ let insertSchema: Schema | null = null;
 
 const setSlideDeck = StateEffect.define<boolean>();
 
-const dropTargetsSlideDeck = StateField.define<boolean>({
+export const dropTargetsSlideDeck = StateField.define<boolean>({
   create: () => false,
   update: (slideDeck, transaction) =>
     transaction.effects.reduce(

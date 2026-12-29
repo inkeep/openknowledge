@@ -82,3 +82,27 @@ export function hasTextOnLine(
 export function isBeforeFirstWord(pos: ResolvedPos): boolean {
   return !hasTextOnLine(pos, 'before') && hasTextOnLine(pos, 'after');
 }
+
+export function imageCountOfImageOnlyTree(mdast: ReturnType<typeof htmlToMdast>): number | null {
+  let images = 0;
+  const pending: ReturnType<typeof htmlToMdast>['children'][number][] = [...mdast.children];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    switch (node.type) {
+      case 'image':
+        images++;
+        break;
+      case 'break':
+        break;
+      case 'text':
+        if (node.value.trim() !== '') return null;
+        break;
+      case 'paragraph':
+      case 'link':
+        pending.push(...node.children);
+        break;
+      default:
+        return null;
+    }
+  }
+  return images;
+}

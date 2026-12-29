@@ -865,6 +865,8 @@ export function subscribePoolEviction(pool: {
   activeProviderPool = pool;
   const unsubscribeEviction = pool.onEvict((documentPath, cause) => {
     evictTiptapEditor(documentPath, cause);
+    const source = cmCache.get(documentPath);
+    if (source) recordEditorTeardownCause(source.view, cause);
     evictCmEditor(documentPath);
   });
   return () => {

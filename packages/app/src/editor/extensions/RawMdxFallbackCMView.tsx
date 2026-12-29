@@ -29,6 +29,7 @@ import {
   codeMirrorContentAttributes,
   relabelCodeMirrorContent,
 } from '@/editor/code-mirror-content-attributes';
+import { ignoreNonTextPaste } from '@/editor/code-mirror-paste';
 import type { MdxFallbackFacts } from '@/lib/local-diagnostics/diagnostic-entry';
 import { useSettingValue } from '@/settings/root/use-setting';
 import { useEditorTakesEdits } from '../document-access';
@@ -339,7 +340,7 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
       extraKeymaps: undoRedoKeymap,
       opensFileUrlLinks: editorOpensFileUrlLinks(editor),
     });
-    extensions.push(escapeKeymap, editingKeymap);
+    extensions.push(ignoreNonTextPaste, escapeKeymap, editingKeymap);
     extensions.push(codeMirrorContentAttributes(contentLabel));
     extensions.push(sourceReadOnly.init(() => !editable));
 
