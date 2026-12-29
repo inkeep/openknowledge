@@ -138,7 +138,7 @@ export function scrollAnchorIntoView(
     const current = isShown() ? measure() : null;
     return current && { top: container.scrollTop + restingDelta(current), height: 0 };
   };
-  const needsLanding = !opts?.instant && Math.abs(delta) > container.clientHeight && isShown();
+  const needsLanding = !opts?.instant && (delta < 0 || delta > container.clientHeight) && isShown();
   if (!needsLanding) {
     container.scrollTo({
       top: container.scrollTop + delta,

@@ -965,6 +965,7 @@ export function V1ThreadCard({
             <Button
               type="button"
               variant="ghost"
+              aria-label={replaced ? t`Was “${storedQuote}”, now “${anchorText}”` : undefined}
               className={cn(
                 'h-auto w-full justify-start whitespace-normal rounded-none border-0 bg-transparent px-2.5 py-0.5 text-start font-normal text-1sm text-muted-foreground hover:bg-muted/60',
                 COMMENT_ANCHOR_RULE_CLASS,

@@ -3,6 +3,7 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
+import { panelBesideText } from '@/components/panel-beside-text';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('@/editor/DocumentContext', async (importOriginal) => {
@@ -28,8 +29,14 @@ afterEach(() => {
   setCommentsAvailable(false);
 });
 
-test('the Comments panel is busy while its code downloads; when that fails it says why inside the panel, and Try again downloads it once the connection is back', async () => {
-  vi.spyOn(console, 'error').mockImplementation(() => {});
+test('the Comments panel explains a failed download, lets you retry and loads on reconnect', async () => {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const nextFailure = () =>
+    new Promise<void>((failed) => {
+      logged.mockImplementation((message) => {
+        if (message === '[comments] the Comments panel failed to load') failed();
+      });
+    });
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   onTestFinished(() => {
     vi.restoreAllMocks();
@@ -50,8 +57,9 @@ test('the Comments panel is busy while its code downloads; when that fails it sa
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
+  const panelCode = '/src/comments/V1CommentsPanel.tsx';
   await commands.servePathBytes({
-    pathname: '/src/comments/V1CommentsPanel.tsx',
+    pathname: panelCode,
     status: 404,
     contentType: 'text/plain',
     body: 'Not Found',
@@ -74,22 +82,59 @@ test('the Comments panel is busy while its code downloads; when that fails it sa
     );
   expect(screen.getByText('The rest of the app')).toBeTruthy();
 
+  const retry = page.getByRole('button', { name: 'Try again' });
+  const offlineAlert =
+    'Comments could not load because this device is offline. Try again once it is back online.';
   online.mockReturnValue(false);
-  await page.getByRole('button', { name: 'Try again' }).click();
-
-  await expect
-    .element(page.getByRole('alert'))
-    .toHaveTextContent(
-      'Comments could not load because this device is offline. Try again once it is back online.',
-    );
-
+  window.dispatchEvent(new Event('offline'));
+  await expect.element(page.getByRole('alert')).toHaveTextContent(offlineAlert);
+  const failedOnReconnect = nextFailure();
   online.mockReturnValue(true);
+  window.dispatchEvent(new Event('online'));
+  await failedOnReconnect;
+
+  online.mockReturnValue(false);
+  const failedOffline = nextFailure();
+  await retry.click();
+  await failedOffline;
+  await expect.element(page.getByRole('alert')).toHaveTextContent(offlineAlert);
+  const failedOfflineAgain = nextFailure();
+  await retry.click();
+  await failedOfflineAgain;
+  await expect.element(page.getByRole('alert')).toHaveTextContent(offlineAlert);
+
+  expect(panelBesideText(document.activeElement)).toBe('comments');
+
+  await commands.servePathBytes({
+    pathname: panelCode,
+    contentType: 'text/javascript',
+    body: { pending: true },
+  });
+  screen.getByRole('button', { name: 'Try again' }).focus();
+  online.mockReturnValue(true);
+  window.dispatchEvent(new Event('online'));
+  const thisDoc = await screen.findByRole('button', { name: 'This doc' });
+  expect(panelBesideText(document.activeElement)).toBe('comments');
+  await expect.poll(() => commands.servedPathsRequested()).toContain(panelCode);
+  thisDoc.focus();
+  const failedWhileLoading = nextFailure();
   await commands.stopServingPathBytes();
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await failedWhileLoading;
+  await expect.element(page.getByRole('alert')).toBeVisible();
+  expect(thisDoc.isConnected).toBe(false);
+  expect(panelBesideText(document.activeElement)).toBe('comments');
+
+  online.mockReturnValue(false);
+  window.dispatchEvent(new Event('offline'));
+  await expect.element(page.getByRole('alert')).toHaveTextContent(offlineAlert);
+  screen.getByRole('button', { name: 'Try again' }).focus();
+  online.mockReturnValue(true);
+  window.dispatchEvent(new Event('online'));
 
   expect(
     await screen.findByText('No comments yet. Select text in the document to add one.'),
   ).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect(panelBesideText(document.activeElement)).toBe('comments');
   expect(screen.getByText('The rest of the app')).toBeTruthy();
 });

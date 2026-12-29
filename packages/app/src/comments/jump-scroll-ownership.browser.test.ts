@@ -113,6 +113,22 @@ function longPage() {
 
 const passageNamed = (text: string) => (doc: PMNode) => findQuoteRange(doc, text);
 
+test('a short jump up still shows the passage after the page above it shrinks', async () => {
+  const { editor, scroller, topOf } = longPage();
+  const passage = 'Passage 150.';
+  scroller.style.overflowAnchor = 'none';
+  editor.view.dom.style.paddingTop = '120px';
+  scroller.scrollTop = topOf(passage) + 100;
+  expect(topOf(passage)).toBeCloseTo(-100, 0);
+
+  scrollAnchorIntoView(editor, passageNamed(passage), DOC);
+  editor.view.dom.style.paddingTop = '';
+  vi.advanceTimersByTime(3_000);
+
+  await expect.poll(() => topOf(passage)).toBeGreaterThanOrEqual(0);
+  expect(topOf(passage)).toBeLessThan(SCROLLER_HEIGHT);
+});
+
 async function landingEnds() {
   expect(scrollSuppressionHolder(DOC)).toBe('landing');
   await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));

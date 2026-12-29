@@ -19434,6 +19434,9 @@ msgstr "Ожидает загрузки"
 msgid "Warning"
 msgstr "Предупреждение"
 
+msgid "Was “{storedQuote}”, now “{anchorText}”"
+msgstr "Было «{storedQuote}», теперь «{anchorText}»"
+
 msgctxt "play a video"
 msgid "Watch"
 msgstr "Смотреть"

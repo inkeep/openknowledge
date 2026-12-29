@@ -1,6 +1,6 @@
 const ADD_PROPERTIES = '[data-testid="add-properties-button"]';
 const PROPERTIES = `[data-testid="property-panel"], ${ADD_PROPERTIES}`;
-const COMMENTS = '[data-comments-state]';
+const COMMENTS = '[data-comments-tab], [data-comments-state]';
 
 export function panelBesideText(
   target: EventTarget | null | undefined,

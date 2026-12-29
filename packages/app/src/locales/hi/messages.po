@@ -19432,6 +19432,9 @@ msgstr "अपलोड की प्रतीक्षा में"
 msgid "Warning"
 msgstr "चेतावनी"
 
+msgid "Was “{storedQuote}”, now “{anchorText}”"
+msgstr "पहले “{storedQuote}” था, अब “{anchorText}” है"
+
 msgctxt "play a video"
 msgid "Watch"
 msgstr "देखें:"

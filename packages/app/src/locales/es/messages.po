@@ -19432,6 +19432,9 @@ msgstr "Pendiente de subir"
 msgid "Warning"
 msgstr "Advertencia"
 
+msgid "Was “{storedQuote}”, now “{anchorText}”"
+msgstr "Antes decía «{storedQuote}», ahora dice «{anchorText}»"
+
 msgctxt "play a video"
 msgid "Watch"
 msgstr "Ver"

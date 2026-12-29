@@ -19432,6 +19432,9 @@ msgstr "Menunggu unggahan"
 msgid "Warning"
 msgstr "Peringatan"
 
+msgid "Was “{storedQuote}”, now “{anchorText}”"
+msgstr "Sebelumnya “{storedQuote}”, sekarang “{anchorText}”"
+
 msgctxt "play a video"
 msgid "Watch"
 msgstr "Tonton"

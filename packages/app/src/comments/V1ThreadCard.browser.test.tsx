@@ -447,11 +447,11 @@ test('a click on the reply box around its text puts the caret in the reply and l
 });
 
 test.each([
-  ['Select', 'Selected passage', '“Select” “Selected passage”'],
+  ['Select', 'Selected passage', 'Was “Select”, now “Selected passage”'],
   ['Earlier PASSAGE.', 'Selected passage', '“Selected passage”'],
-  ['£12.50', '£21.50', '“£12.50” “£21.50”'],
+  ['£12.50', '£21.50', 'Was “£12.50”, now “£21.50”'],
   ['12.50', '12.50.', '“12.50.”'],
-  ['सीता', 'गीता', '“सीता” “गीता”'],
+  ['सीता', 'गीता', 'Was “सीता”, now “गीता”'],
 ])('the card shows what replaced “%s” in one button', async (quote, current, name) => {
   renderThreadCard(
     true,
@@ -461,8 +461,9 @@ test.each([
 
   const button = page.getByRole('button', { name, exact: true });
   await expect.element(button).toBeVisible();
-  if (quote === 'Select') {
-    await expect.element(button.getByRole('deletion')).toHaveTextContent('“Select”');
+  if (name.startsWith('Was')) {
+    await expect.element(button.getByRole('deletion')).toHaveTextContent(`“${quote}”`);
+    await expect.element(button.getByText(`“${current}”`)).toBeVisible();
   }
 });
 

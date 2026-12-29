@@ -19432,6 +19432,9 @@ msgstr "Oczekiwanie na przesłanie"
 msgid "Warning"
 msgstr "Ostrzeżenie"
 
+msgid "Was “{storedQuote}”, now “{anchorText}”"
+msgstr "Było „{storedQuote}”, teraz jest „{anchorText}”"
+
 msgctxt "play a video"
 msgid "Watch"
 msgstr "Obejrzyj"

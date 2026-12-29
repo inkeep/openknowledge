@@ -19432,6 +19432,9 @@ msgstr "업로드 대기 중"
 msgid "Warning"
 msgstr "경고"
 
+msgid "Was “{storedQuote}”, now “{anchorText}”"
+msgstr "이전에는 “{storedQuote}”, 지금은 “{anchorText}”"
+
 msgctxt "play a video"
 msgid "Watch"
 msgstr "시청:"

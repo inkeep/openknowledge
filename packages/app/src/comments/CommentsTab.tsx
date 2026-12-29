@@ -7,7 +7,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { type ReactNode, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, type Ref, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { type PanelScope, PanelScopeHeader } from '@/components/PanelScopeHeader';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -22,6 +22,7 @@ import { useVisibleEditorForDoc } from '@/editor/active-editor';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { useControlPlane } from '@/lib/brain-capabilities';
 import { BRAIN_SETUP_STARTS_MESSAGE } from '@/lib/cloud-connection-copy';
+import { focusIsDropped, useHandFocusOn } from '@/lib/focus-return';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { type ShareBrainRead, useShareBrain } from '@/lib/share/share-reads';
@@ -60,15 +61,23 @@ function CommentsPanelLoading({
   readiness,
   scopeSwitch,
   awaiting,
+  panelRef,
 }: {
   readiness: Extract<CommentsPanelReadiness, { kind: 'waiting' }>;
   scopeSwitch?: ReactNode;
   awaiting?: ReactNode;
+  panelRef?: Ref<HTMLElement>;
 }) {
   const titleId = useId();
   const state = useCommentsPanelState(readiness);
   return (
-    <Panel aria-labelledby={titleId} aria-busy="true" tabIndex={-1} data-comments-state={state}>
+    <Panel
+      ref={panelRef}
+      aria-labelledby={titleId}
+      aria-busy="true"
+      tabIndex={-1}
+      data-comments-state={state}
+    >
       <PanelHeader>
         <PanelTitle id={titleId}>
           <Trans>Comments</Trans>
@@ -292,6 +301,8 @@ export function CommentsTab({
     <CommentsPanelTrackerContext value={tracker}>
       <div
         ref={tabRef}
+        tabIndex={-1}
+        data-comments-tab=""
         className="flex h-full min-h-0 flex-col"
         onFocusCapture={(event) => {
           if (retainScopeSwitch) focusFrom.current = { panelKey, from: event.target, to: 'panel' };
@@ -460,6 +471,11 @@ function OpenCommentsPanel({
 }) {
   const editor = useVisibleEditorForDoc(documentPath);
   const [LazyV1CommentsPanel, setLazyV1CommentsPanel] = useState(() => latestV1CommentsPanel);
+  const handFocusToTab = useHandFocusOn((tab) =>
+    queueMicrotask(() => {
+      if (focusIsDropped()) tab?.focus();
+    }),
+  );
   const scope = listScope.view;
   useEffect(() => {
     const pending = consumePendingCommentScope();
@@ -468,6 +484,7 @@ function OpenCommentsPanel({
   }, [onScopeRequest]);
   return (
     <CommentsPanelBoundary
+      panelRef={handFocusToTab}
       onRetry={() => {
         latestV1CommentsPanel = loadV1CommentsPanel();
         setLazyV1CommentsPanel(() => latestV1CommentsPanel);
@@ -479,6 +496,7 @@ function OpenCommentsPanel({
             readiness={{ kind: 'waiting', on: 'panel-code' }}
             scopeSwitch={scopeSwitch}
             awaiting={scope === 'doc' ? awaiting : awaitingInBrain}
+            panelRef={handFocusToTab}
           />
         }
       >

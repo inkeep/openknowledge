@@ -19432,6 +19432,9 @@ msgstr "等待上傳"
 msgid "Warning"
 msgstr "警告"
 
+msgid "Was “{storedQuote}”, now “{anchorText}”"
+msgstr "原本是「{storedQuote}」，現在是「{anchorText}」"
+
 msgctxt "play a video"
 msgid "Watch"
 msgstr "觀看"

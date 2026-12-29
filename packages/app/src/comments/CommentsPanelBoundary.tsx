@@ -1,18 +1,29 @@
 import { Trans } from '@lingui/react/macro';
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, type Ref, useEffect, useId, useState } from 'react';
 import { ErrorBoundary, type FallbackProps } from 'react-error-boundary';
 import { Button } from '@/components/ui/base-button';
 import { Panel, PanelBody, PanelError, PanelHeader, PanelTitle } from '@/components/ui/panel';
+import { useOfflineWithoutServer } from '@/hooks/use-offline-without-server';
 import { isChunkLoadError } from '@/lib/chunk-load-error';
+import { browserReportsOffline, offlineWithoutServer } from '@/lib/server-reachability';
 import { useCommentsPanelState } from './machines/panel-readiness';
 
-function CommentsPanelFailure({ error, resetErrorBoundary }: FallbackProps) {
+function CommentsPanelFailure({
+  error,
+  resetErrorBoundary,
+  panelRef,
+}: FallbackProps & { panelRef?: Ref<HTMLElement> }) {
   const titleId = useId();
-  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const offline = useOfflineWithoutServer();
+  const [wentOffline, setWentOffline] = useState(offline);
+  if (offline && !wentOffline) setWentOffline(true);
   const chunk = isChunkLoadError(error);
+  useEffect(() => {
+    if (chunk && wentOffline && !offline) resetErrorBoundary();
+  }, [chunk, wentOffline, offline, resetErrorBoundary]);
   const state = useCommentsPanelState({ kind: 'failed', on: 'panel-code' });
   return (
-    <Panel aria-labelledby={titleId} tabIndex={-1} data-comments-state={state}>
+    <Panel ref={panelRef} aria-labelledby={titleId} tabIndex={-1} data-comments-state={state}>
       <PanelHeader>
         <PanelTitle id={titleId}>
           <Trans>Comments</Trans>
@@ -56,19 +67,22 @@ function CommentsPanelFailure({ error, resetErrorBoundary }: FallbackProps) {
 
 export function CommentsPanelBoundary({
   children,
+  panelRef,
   onRetry,
 }: {
   children: ReactNode;
+  panelRef?: Ref<HTMLElement>;
   onRetry?: () => void;
 }) {
   return (
     <ErrorBoundary
-      fallbackRender={(props) => <CommentsPanelFailure {...props} />}
+      fallbackRender={(props) => <CommentsPanelFailure {...props} panelRef={panelRef} />}
       onReset={onRetry}
       onError={(error) => {
         console.error('[comments] the Comments panel failed to load', {
           name: error instanceof Error ? error.name : typeof error,
-          offline: typeof navigator !== 'undefined' && !navigator.onLine,
+          offline: offlineWithoutServer(),
+          browserReportsOffline: browserReportsOffline(),
         });
       }}
     >

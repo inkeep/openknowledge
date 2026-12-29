@@ -19432,6 +19432,9 @@ msgstr "بانتظار الرفع"
 msgid "Warning"
 msgstr "تحذير"
 
+msgid "Was “{storedQuote}”, now “{anchorText}”"
+msgstr "كان النص «{storedQuote}»، وأصبح الآن «{anchorText}»"
+
 msgctxt "play a video"
 msgid "Watch"
 msgstr "مشاهدة"

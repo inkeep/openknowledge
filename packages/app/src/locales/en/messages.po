@@ -19432,6 +19432,9 @@ msgstr "Waiting to upload"
 msgid "Warning"
 msgstr "Warning"
 
+msgid "Was “{storedQuote}”, now “{anchorText}”"
+msgstr "Was “{storedQuote}”, now “{anchorText}”"
+
 msgctxt "play a video"
 msgid "Watch"
 msgstr "Watch"
