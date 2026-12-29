@@ -452,13 +452,13 @@ const component = (componentName: string, props: object, ...content: object[]) =
 });
 const callout = (...content: object[]) => component('Callout', { type: 'note' }, ...content);
 const closedAccordion = component('Accordion', { title: 'Closed' }, paragraph('hidden'));
-const tableOf = (...rows: string[][]) => ({
+const tableOf = (...rows: (string | object[])[][]) => ({
   type: 'table',
   content: rows.map((cells, row) => ({
     type: 'tableRow',
     content: cells.map((cell) => ({
       type: row === 0 ? 'tableHeader' : 'tableCell',
-      content: [paragraph(cell)],
+      content: typeof cell === 'string' ? [paragraph(cell)] : cell,
     })),
   })),
 });
@@ -903,6 +903,125 @@ test.each([
     expect(await markThenPress(key, lines, marked, { below: [closedTable] })).toEqual(landed);
   },
 );
+
+test.each([
+  { key: 'ArrowDown', text: 'Start' },
+  { key: 'ArrowRight', text: 'Start' },
+  { key: 'ArrowLeft', text: hebrew },
+])('typing after $key at the end of "$text" skips an HTML preview', async ({ key, text }) => {
+  const editor = await openBlocks(paragraph(text), htmlPreview, paragraph('Next'));
+  await putCaretIn(editor, text, 'end');
+
+  await userEvent.keyboard(`{${key}}X`);
+
+  expect(textsOf(editor)).toEqual([text, 'hidden', 'XNext']);
+});
+
+test.each(['ArrowUp', 'ArrowLeft'])('typing after %s skips an empty HTML preview', async (key) => {
+  const emptyPreview = { ...htmlPreview, content: [] };
+  const editor = await openBlocks(paragraph('Start'), emptyPreview, paragraph('Next'));
+  await putCaretIn(editor, 'Next', 'start');
+
+  await userEvent.keyboard(`{${key}}X`);
+
+  expect(textsOf(editor)).toEqual(['StartX', '', 'Next']);
+});
+
+test.each([
+  {
+    place: 'behind the words of a cell',
+    key: 'ArrowDown',
+    from: 'one',
+    rows: [
+      [[paragraph('one'), htmlPreview], 'two'],
+      ['three', 'four'],
+    ],
+    line: 'Xthree',
+  },
+  {
+    place: 'above the words of a cell',
+    key: 'ArrowUp',
+    from: 'four',
+    rows: [
+      ['one', 'two'],
+      ['three', [htmlPreview, paragraph('four')]],
+    ],
+    line: 'twoX',
+  },
+  {
+    place: 'first in the next cell',
+    key: 'ArrowDown',
+    from: 'one',
+    rows: [
+      ['one', 'two'],
+      [[htmlPreview, paragraph('three')], 'four'],
+    ],
+    line: 'Xthree',
+  },
+  {
+    place: 'alone in the next cell',
+    key: 'ArrowUp',
+    from: 'five',
+    rows: [
+      ['one', 'two'],
+      [[htmlPreview], 'four'],
+      ['five', 'six'],
+    ],
+    line: 'oneX',
+  },
+  {
+    place: 'above an inner table',
+    key: 'ArrowDown',
+    from: 'one',
+    rows: [
+      [[paragraph('one'), htmlPreview, tableOf(['three'])], 'two'],
+      ['four', 'five'],
+    ],
+    line: 'Xthree',
+  },
+  {
+    place: 'at the end of the column',
+    key: 'ArrowDown',
+    from: 'three',
+    rows: [
+      ['one', 'two'],
+      [[paragraph('three'), htmlPreview], 'four'],
+    ],
+    line: 'XNext',
+  },
+])('typing after $key passes an HTML preview $place in the same column', async (each) => {
+  const { key, from, rows, line } = each;
+  const editor = await openBlocks(paragraph('Top'), tableOf(...rows), paragraph('Next'));
+  await putCaretIn(editor, from, key === 'ArrowDown' ? 'end' : 'start');
+
+  await userEvent.keyboard(`{${key}}X`);
+
+  expect(editor.state.selection.$head.parent.textContent).toBe(line);
+});
+
+test('Down goes into a table whose first cell holds only an HTML preview', async () => {
+  const editor = await openBlocks(paragraph('Top'), tableOf([[htmlPreview], 'two']));
+  await putCaretIn(editor, 'Top', 'end');
+
+  await userEvent.keyboard('{ArrowDown}X');
+
+  expect(editor.state.selection.$head.parent.textContent).toBe('Xtwo');
+});
+
+test('an empty line in Hebrew text goes back with Right and past an HTML preview with Left', async () => {
+  const editor = await openBlocks(
+    quote(paragraph(hebrew), divider, paragraph(''), htmlPreview, paragraph('Next')),
+  );
+  const line = textPosition(editor, hebrew) + hebrew.length + 3;
+
+  editor.commands.setTextSelection(line);
+  await userEvent.keyboard('{ArrowRight}');
+  expect(describeSelection(editor.state.selection).nodeType).toBe('thematicBreak');
+
+  editor.commands.setTextSelection(line);
+  await userEvent.keyboard('{ArrowLeft}X');
+  expect(editor.state.selection.$head.parent.textContent).toBe('XNext');
+});
 
 test('Up out of a callout skips the hidden code of the HTML preview above it', async () => {
   const editor = await openBlocks(paragraph('Top'), htmlPreview, callout(paragraph('Inside')));

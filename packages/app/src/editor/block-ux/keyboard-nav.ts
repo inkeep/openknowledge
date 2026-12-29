@@ -3,7 +3,7 @@ import type { Editor } from '@tiptap/core';
 import { Extension, isiOS, isMacOS } from '@tiptap/core';
 import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
-import { CellSelection, nextCell } from '@tiptap/pm/tables';
+import { CellSelection, cellAround, nextCell } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { DOCUMENT_SCROLL_HOST_SELECTOR } from '../document-scrollports.ts';
 import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edit.ts';
@@ -116,6 +116,31 @@ function blockBeside($edge: ResolvedPos, forward: boolean): PMNode | null {
   return forward ? $edge.nodeAfter : $edge.nodeBefore;
 }
 
+function inOrBeyondNextCell($cell: ResolvedPos, direction: 1 | -1): ResolvedPos {
+  const { doc, depth } = $cell;
+  const $next = nextCell($cell, 'vert', direction);
+  if (!$next)
+    return doc.resolve(direction === 1 ? $cell.after(depth - 1) : $cell.before(depth - 1));
+  const size = $next.nodeAfter?.nodeSize ?? 0;
+  return doc.resolve(direction === 1 ? $next.pos + 1 : $next.pos + size - 1);
+}
+
+function shownCaretInColumn(
+  view: EditorView,
+  $from: ResolvedPos,
+  direction: 1 | -1,
+): Selection | null {
+  let $at = $from;
+  for (;;) {
+    const caret = shownTextCaretFrom(view, $at, direction);
+    const $cell = cellAround($at);
+    if (!caret || !$cell) return caret;
+    const end = $cell.pos + ($cell.nodeAfter?.nodeSize ?? 0);
+    if (caret.head > $cell.pos && caret.head < end) return caret;
+    $at = inOrBeyondNextCell($cell, direction);
+  }
+}
+
 interface PlaceBesideFold {
   readonly $at: ResolvedPos;
   readonly isBehindBlock: boolean;
@@ -125,7 +150,7 @@ function placeBesideFold(
   view: EditorView,
   $from: ResolvedPos,
   forward: boolean,
-  isByColumn: boolean,
+  search: 'gap' | 'caret' | 'column',
 ): PlaceBesideFold | null {
   const { doc } = $from;
   let $at = $from;
@@ -134,20 +159,22 @@ function placeBesideFold(
     const block = blockBeside($at, forward);
     if (block) {
       const start = forward ? $at.pos : $at.pos - block.nodeSize;
-      if (!isShownSelection(view, NodeSelection.create(doc, start))) return { $at, isBehindBlock };
+      const target =
+        block.isTextblock && search !== 'gap'
+          ? TextSelection.create(doc, start + 1)
+          : NodeSelection.create(doc, start);
+      if (!isShownSelection(view, target)) return { $at, isBehindBlock };
       if (block.isAtom || block.isTextblock) return null;
       const steps = block.childCount === 0 ? block.nodeSize : 1;
       isBehindBlock ||= block.childCount === 0;
       $at = doc.resolve(forward ? $at.pos + steps : $at.pos - steps);
       continue;
     }
-    let { depth } = $at;
-    if (depth === 0) return null;
-    if (isByColumn && $at.parent.type.spec.tableRole?.endsWith('cell')) {
-      if (nextCell(doc.resolve($at.before()), 'vert', forward ? 1 : -1)) return null;
-      depth -= 2;
-    }
-    $at = doc.resolve(forward ? $at.after(depth) : $at.before(depth));
+    if ($at.depth === 0) return null;
+    $at =
+      search === 'column' && $at.parent.type.spec.tableRole?.endsWith('cell')
+        ? inOrBeyondNextCell(doc.resolve($at.before()), forward ? 1 : -1)
+        : doc.resolve(forward ? $at.after() : $at.before());
   }
 }
 
@@ -160,7 +187,7 @@ function dropsMarkingBesideFold(view: EditorView, event: KeyboardEvent): boolean
   const $side = forward ? selection.$to : selection.$from;
   if (!$side.parent.isTextblock) return false;
   const $edge = doc.resolve(forward ? $side.after() : $side.before());
-  return placeBesideFold(view, $edge, forward, false) !== null;
+  return placeBesideFold(view, $edge, forward, 'caret') !== null;
 }
 
 function isInRightToLeftBlock(view: EditorView, $pos: ResolvedPos): boolean {
@@ -181,7 +208,7 @@ function tryEnterCompoundJsx(
   const isReversed =
     isSideways && !isTextSelection && !isCells && isInRightToLeftBlock(view, selection.$from);
   const forward = (dir === 'down' || dir === 'right') !== isReversed;
-  const step = forward ? 1 : -1;
+  let step: 1 | -1 = forward ? 1 : -1;
   const $side = forward ? selection.$to : selection.$from;
   const isText = isTextSelection && $side.parent.isTextblock;
   if (phase === 'normal' && !(isText && selection.empty)) return false;
@@ -192,8 +219,10 @@ function tryEnterCompoundJsx(
   try {
     let $edge = $side;
     if (isText) $edge = doc.resolve(forward ? $side.after() : $side.before());
+    const isInColumn = isText && !isSideways && cellAround($side) !== null;
     const beside = blockBeside($edge, forward);
-    const isEmptyBeside = beside?.isAtom === false && beside.childCount === 0;
+    const isEmptyBeside =
+      beside?.isAtom === false && !beside.isTextblock && beside.childCount === 0;
     const gap = selection.empty || isText || isCells ? null : gapCursorAt($side);
     let isBehindBlock = false;
     if (phase === 'normal') {
@@ -201,10 +230,22 @@ function tryEnterCompoundJsx(
     } else {
       const isTakenByL0OrL2 = isText || (!isSideways && selection instanceof NodeSelection);
       if (isEmptyBeside && isTakenByL0OrL2) return false;
-      const fold = placeBesideFold(view, $edge, forward, isText && !isSideways);
+      const isReversedCaret =
+        isText &&
+        isSideways &&
+        ($side.parent.content.size > 0
+          ? $side.pos === (forward ? $side.start() : $side.end())
+          : isInRightToLeftBlock(view, $side));
+      const search = isInColumn ? 'column' : 'caret';
+      let fold = placeBesideFold(view, $edge, forward, isReversedCaret ? 'gap' : search);
+      if (!fold && isReversedCaret) {
+        step = forward ? -1 : 1;
+        const $other = doc.resolve(forward ? $side.before() : $side.after());
+        fold = placeBesideFold(view, $other, !forward, 'caret');
+      }
       if (!fold) {
         const $behind = forward ? selection.$from : selection.$to;
-        if (!isReversed || !placeBesideFold(view, $behind, !forward, false)) return false;
+        if (!isReversed || !placeBesideFold(view, $behind, !forward, 'gap')) return false;
         const next = gap ?? Selection.findFrom($side, step);
         if (next) view.dispatch(state.tr.setSelection(next).scrollIntoView());
         return true;
@@ -213,7 +254,8 @@ function tryEnterCompoundJsx(
     }
     const collapsed = isText && !selection.empty ? TextSelection.create(doc, $side.pos) : null;
     let found: Selection | null = isBehindBlock ? gap : null;
-    found ??= shownTextCaretFrom(view, $edge, step) ?? collapsed ?? gap;
+    const shownCaretFrom = isInColumn ? shownCaretInColumn : shownTextCaretFrom;
+    found ??= shownCaretFrom(view, $edge, step) ?? collapsed ?? gap;
     if (!found && !selection.empty) found = shownTextCaretFrom(view, $edge, forward ? -1 : 1);
     if (!found) return true;
     editor.view.dispatch(state.tr.setSelection(found).scrollIntoView());
