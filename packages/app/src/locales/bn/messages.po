@@ -9230,6 +9230,12 @@ msgstr "শেয়ার করা পৃষ্ঠাগুলোর অ্য
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "{path}-এর আপনার কপি এবং ক্লাউডের সংস্করণ, দুটোই রাখা হয়েছে"
 
+msgid "Kept offline edits to {name}"
+msgstr "{name}-এ অফলাইনে করা সম্পাদনা রাখা হয়েছে"
+
+msgid "Kept recovery copies"
+msgstr "পুনরুদ্ধারের কপিগুলো রাখা হয়েছে"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "{folder} থেকে {skillName}-এর কপিটি রাখা হয়েছে"
 
@@ -19562,6 +19568,9 @@ msgstr "আপনার ইমেল কী?"
 
 msgid "Wheee!"
 msgstr "ইয়াহু!"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "{documentPath} সিঙ্ক হওয়ার পর অফলাইনে লেখা আপনার কিছু শব্দ ছিল না। এই কপিতে সেগুলো আছে।"
 
 msgid "When it's sent"
 msgstr "কখন পাঠানো হয়"

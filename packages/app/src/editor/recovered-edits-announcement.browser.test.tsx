@@ -253,3 +253,86 @@ test.each(['document-changed', 'merge-unavailable'] as const)(
     expect(item.getByRole('button', { name: /Save as new document/ }).query()).toBeNull();
   },
 );
+
+test('the notice quotes the missing words from the offline copy', async () => {
+  openWindow();
+  const copy = await keep('Take the ferry. Saved.', 'Plan.md', 'missing-words');
+  act(() => showRecoveredEdit(scope, copy, 'Take the ferry.'));
+  await waitFor(() =>
+    expect(shownNotices().map(({ title }) => title)).toEqual(['Kept offline edits to Plan']),
+  );
+  await expect.element(page.getByText(/Take the ferry/)).toBeVisible();
+  await page.getByRole('button', { name: 'Show' }).click();
+  const copies = page.getByTestId('sync-status-recovery-copies');
+  await expect.element(copies).toBeVisible();
+  expect(copies.element().textContent).toContain(
+    'When Plan synced, some words you wrote offline were missing. This copy has them.',
+  );
+});
+
+test.each([true, false])(
+  'a generic recovery never quotes the previous copy (dismissed %s)',
+  async (dismissed) => {
+    openWindow();
+    const first = await keep('South', 'Plan.md', 'missing-words');
+    act(() => showRecoveredEdit(scope, first, 'South'));
+    await expect.element(page.getByText('South')).toBeVisible();
+    if (dismissed) {
+      await page.getByRole('button', { name: 'Close toast' }).click();
+      await waitFor(() => expect(shownNotices()).toEqual([]));
+    }
+    const next = await keep('West', 'Budget.md');
+    act(() => showRecoveredEdit(scope, next));
+    await expect
+      .poll(async () => (await storedAnnouncements()).toSorted())
+      .toEqual([
+        ['South', true],
+        ['West', true],
+      ]);
+    expect(shownNoticeCards()[0]?.textContent).not.toContain('South');
+  },
+);
+
+test('the notice quotes the missing words when another copy arrives with them', async () => {
+  openWindow();
+  const lost = await keep('South', 'Plan.md', 'missing-words');
+  const other = await keep('West', 'Budget.md');
+  act(() => {
+    showRecoveredEdit(scope, lost, 'South');
+    showRecoveredEdit(scope, other);
+  });
+  await expect
+    .poll(async () => (await storedAnnouncements()).toSorted())
+    .toEqual([
+      ['South', true],
+      ['West', true],
+    ]);
+  expect(shownNotices().map(({ title }) => title)).toEqual(['Kept recovery copies']);
+  expect(shownNoticeCards()[0]?.textContent).toContain('South');
+});
+
+test('discarding the quoted version updates the quote on the open notice', async () => {
+  openWindow();
+  const first = await keep('South', 'Plan.md', 'missing-words');
+  act(() => showRecoveredEdit(scope, first, 'South'));
+  await expect.element(page.getByText('South')).toBeVisible();
+  const next = await keep('West', 'Plan.md', 'missing-words');
+  act(() => showRecoveredEdit(scope, next, 'West'));
+  await expect.element(page.getByText('West')).toBeVisible();
+  await act(async () => {
+    await recoveryCopyOffers()
+      .find((copy) => copy.id === next.id)
+      ?.onDiscard();
+  });
+  await waitFor(() => expect(shownNoticeCards()[0]?.textContent).toContain('South'));
+});
+
+test('the quote does not cut through a combining mark', async () => {
+  openWindow();
+  const prefix = 'a'.repeat(79);
+  const words = `${prefix}e\u0301nd`;
+  const copy = await keep(words, 'Plan.md', 'missing-words');
+  act(() => showRecoveredEdit(scope, copy, words));
+  await waitFor(() => expect(shownNotices()).toHaveLength(1));
+  expect(shownNoticeCards()[0]?.textContent).toContain(`${prefix}…`);
+});

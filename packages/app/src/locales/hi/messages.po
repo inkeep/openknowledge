@@ -9230,6 +9230,12 @@ msgstr "साझा पेजों की पहुँच बनी रहे�
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "{path} की आपकी प्रति और क्लाउड वाला संस्करण, दोनों रखे गए"
 
+msgid "Kept offline edits to {name}"
+msgstr "{name} में ऑफ़लाइन किए गए बदलाव रखे गए"
+
+msgid "Kept recovery copies"
+msgstr "रिकवरी कॉपियाँ रखी गई हैं"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "{folder} से {skillName} की कॉपी रखी गई"
 
@@ -19562,6 +19568,9 @@ msgstr "आपका ईमेल क्या है?"
 
 msgid "Wheee!"
 msgstr "व्हीईई!"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "{documentPath} के सिंक होने पर आपके ऑफ़लाइन लिखे कुछ शब्द गायब थे। वे इस कॉपी में हैं।"
 
 msgid "When it's sent"
 msgstr "कब भेजा जाता है"

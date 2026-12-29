@@ -9230,6 +9230,12 @@ msgstr "Tetap dapat mengakses halaman yang dibagikan."
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "Salinan Anda dan versi cloud dari {path} sama-sama disimpan"
 
+msgid "Kept offline edits to {name}"
+msgstr "Perubahan offline pada {name} disimpan"
+
+msgid "Kept recovery copies"
+msgstr "Salinan pemulihan disimpan"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "Salinan {skillName} dari {folder} disimpan"
 
@@ -19562,6 +19568,9 @@ msgstr "Apa email Anda?"
 
 msgid "Wheee!"
 msgstr "Wiii!"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "Saat {documentPath} selesai disinkronkan, beberapa kata yang Anda tulis saat offline hilang. Kata-kata itu ada di salinan ini."
 
 msgid "When it's sent"
 msgstr "Kapan dikirim"

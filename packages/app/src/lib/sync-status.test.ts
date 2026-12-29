@@ -893,3 +893,35 @@ describe('sync paused because access could not be checked', () => {
     });
   });
 });
+
+describe.each([
+  ['cloud', { kind: 'back-online', pages: 1 }],
+  ['local', { kind: 'fixed' }],
+] as const)('words typed offline that are gone after catching up (%s)', (brain, saved) => {
+  test('removing the recovery copy never confirms the missing words as saved', () => {
+    const dot = rig({ brain, connection: 'offline', pending: ['Plan'] });
+    dot.set({ connection: 'synced' });
+    dot.set({ keptPages: ['Plan'], missingWords: true });
+    dot.set({ pending: [] });
+    dot.set({ keptPages: [], missingWords: false });
+    expect(dot.status).toEqual({ kind: 'hidden' });
+  });
+
+  test('the saved message waits for the recovery write', () => {
+    const dot = rig({ brain, connection: 'offline', pending: ['Plan'] });
+    dot.set({ connection: 'synced' });
+    dot.set({ pending: [], keepingEdits: true });
+    expect(dot.status).toEqual({ kind: 'hidden' });
+    dot.set({ keepingEdits: false });
+    expect(dot.status).toEqual(saved);
+  });
+
+  test('a check that begins later takes the saved message down', () => {
+    const dot = rig({ brain, connection: 'offline', pending: ['Plan'] });
+    dot.set({ connection: 'synced' });
+    dot.set({ pending: [] });
+    expect(dot.status).toEqual(saved);
+    dot.set({ keepingEdits: true });
+    expect(dot.status).toEqual({ kind: 'hidden' });
+  });
+});

@@ -9230,6 +9230,12 @@ msgstr "仍可存取共用頁面。"
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "已同時保留你的副本和 {path} 的雲端版本"
 
+msgid "Kept offline edits to {name}"
+msgstr "已保留您離線時對「{name}」所做的編輯"
+
+msgid "Kept recovery copies"
+msgstr "已保留復原副本"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "已保留 {folder} 中的{skillName}副本"
 
@@ -19562,6 +19568,9 @@ msgstr "你的電子郵件是什麼？"
 
 msgid "Wheee!"
 msgstr "哇嗚！"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "「{documentPath}」同步後，少了您離線時輸入的部分文字。這份副本中有這些文字。"
 
 msgid "When it's sent"
 msgstr "何時傳送"

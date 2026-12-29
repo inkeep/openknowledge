@@ -9230,6 +9230,12 @@ msgstr "Keeps shared pages."
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "Kept both your copy and the cloud's version of {path}"
 
+msgid "Kept offline edits to {name}"
+msgstr "Kept offline edits to {name}"
+
+msgid "Kept recovery copies"
+msgstr "Kept recovery copies"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "Kept the copy of {skillName} from {folder}"
 
@@ -19562,6 +19568,9 @@ msgstr "What's your email?"
 
 msgid "Wheee!"
 msgstr "Wheee!"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
 
 msgid "When it's sent"
 msgstr "When it's sent"

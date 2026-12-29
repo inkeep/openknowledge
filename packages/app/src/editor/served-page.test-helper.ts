@@ -113,7 +113,8 @@ export class PageServer {
     const page = new Y.Doc();
     page.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, lineage);
     page.on('update', (update: Uint8Array) => {
-      if (!this.heard) return;
+      if (!this.heard || this.subscriptions.size === 0) return;
+      this.collect();
       for (const address of this.subscriptions)
         this.send(serverSyncFrame(address, 'update', update));
     });

@@ -9230,6 +9230,12 @@ msgstr "Conserva las páginas compartidas."
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "Se conservaron tu copia y la versión de la nube de {path}"
 
+msgid "Kept offline edits to {name}"
+msgstr "Se conservaron los cambios que hiciste sin conexión en {name}"
+
+msgid "Kept recovery copies"
+msgstr "Se conservaron copias de recuperación"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "Se conservó la copia de {skillName} de {folder}"
 
@@ -19562,6 +19568,9 @@ msgstr "¿Cuál es tu correo electrónico?"
 
 msgid "Wheee!"
 msgstr "¡Yujuuu!"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "Al sincronizarse {documentPath}, faltaban algunas palabras que escribiste sin conexión. Esta copia las contiene."
 
 msgid "When it's sent"
 msgstr "Cuándo se envía"

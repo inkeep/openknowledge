@@ -104,8 +104,10 @@ export function clearRecoveryFailure(edits: UnkeptEdits, whileShown: AbortSignal
 export function noteEditsBeingKept(keeping: Promise<void>, whileShown: AbortSignal): void {
   if (whileShown.aborted) return;
   beingKept.add(keeping);
+  if (beingKept.size === 1) for (const listener of listeners) listener();
   const settle = () => {
-    beingKept.delete(keeping);
+    if (beingKept.delete(keeping) && beingKept.size === 0)
+      for (const listener of listeners) listener();
   };
   void keeping.then(settle, settle);
 }

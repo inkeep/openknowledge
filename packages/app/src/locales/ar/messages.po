@@ -9230,6 +9230,12 @@ msgstr "يحتفظ بالوصول إلى الصفحات المشاركة."
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "تم الاحتفاظ بنسختك وبنسخة السحابة من {path}"
 
+msgid "Kept offline edits to {name}"
+msgstr "تم الاحتفاظ بتعديلاتك على {name} أثناء عدم الاتصال"
+
+msgid "Kept recovery copies"
+msgstr "تم الاحتفاظ بنسخ الاسترداد"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "تم الاحتفاظ بنسخة {skillName} الموجودة في {folder}"
 
@@ -19562,6 +19568,9 @@ msgstr "ما بريدك الإلكتروني؟"
 
 msgid "Wheee!"
 msgstr "ووووي!"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "عند مزامنة {documentPath}، كانت بعض الكلمات التي كتبتها أثناء عدم الاتصال مفقودة. وهي موجودة في هذه النسخة."
 
 msgid "When it's sent"
 msgstr "متى يُرسَل"

@@ -39,6 +39,7 @@ export type RecoveredEditReason =
   | 'document-deleted'
   | 'document-deleted-here'
   | 'document-converted'
+  | 'missing-words'
   | 'merge-unavailable'
   | 'edit-refused'
   | 'named-page-draft'

@@ -154,6 +154,8 @@ function namedStatusTitle(status: ShownSyncStatus) {
     case 'save-refused':
       return { documentPath, message: msg({ message: "Couldn't save {name}" }) };
     case 'edits-kept':
+      if (status.missingWords)
+        return { documentPath, message: msg({ message: 'Kept offline edits to {name}' }) };
       return { documentPath, message: msg({ message: 'Kept unsent edits to {name}' }) };
   }
 }
@@ -217,6 +219,7 @@ function useStatusTitle(status: ShownSyncStatus | null, brain: SyncBrainKind): s
     case 'save-refused':
       return t`Couldn't save ${plural(status.documentPaths.length, { one: '# page', other: '# pages' })}`;
     case 'edits-kept':
+      if (status.missingWords) return t`Kept recovery copies`;
       return t`Kept unsent edits to ${plural(status.documentPaths.length, { one: '# page', other: '# pages' })}`;
   }
 }
@@ -746,6 +749,7 @@ interface ShownSyncToast {
   dismissed: boolean;
   changedSinceDismissed: boolean;
   readonly announcedIds: Set<string>;
+  quotedId?: string;
 }
 
 const shownSyncToasts = new Map<string, ShownSyncToast>();
@@ -787,6 +791,10 @@ function closeAllSyncToasts(): void {
 
 registerBrainScopeReset(closeAllSyncToasts);
 
+function quotesMissingWords(copy: RecoveryCopyOffer): boolean {
+  return !copy.refused && copy.missingWords === true;
+}
+
 function showSyncToasts(requests: readonly SyncToastRequest[]): void {
   const active = new Set(requests.map((request) => request.key));
   for (const key of shownSyncToasts.keys()) if (!active.has(key)) closeSyncToast(key);
@@ -816,14 +824,21 @@ function showSyncToasts(requests: readonly SyncToastRequest[]): void {
       }
       continue;
     }
+    const announced =
+      fresh.findLast(quotesMissingWords) ??
+      fresh.at(-1) ??
+      kept.find((copy) => copy.id === shown?.quotedId) ??
+      kept.findLast((copy) => shown?.announcedIds.has(copy.id));
+    const quoted = announced && quotesMissingWords(announced) ? announced : undefined;
     if (
+      shown?.quotedId === quoted?.id &&
       fresh.length === 0 &&
       shown !== undefined &&
       shown.content === content &&
       shown.pool === pool
     )
       continue;
-    const entry = shown ?? {
+    const entry: ShownSyncToast = shown ?? {
       id: toastId(`sync-status:${key}:${crypto.randomUUID()}`),
       content,
       pool,
@@ -831,6 +846,7 @@ function showSyncToasts(requests: readonly SyncToastRequest[]): void {
       announcedIds: new Set<string>(),
       changedSinceDismissed: false,
     };
+    entry.quotedId = quoted?.id;
     entry.content = content;
     entry.pool = pool;
     shownSyncToasts.set(key, entry);
@@ -843,7 +859,7 @@ function showSyncToasts(requests: readonly SyncToastRequest[]): void {
     toast.show({
       id: entry.id,
       title,
-      description,
+      description: quoted?.detail ?? description,
       tone: 'error',
       lifetime: { kind: request.dismissible ? 'until-closed' : 'until-cleared' },
       actions: request.actions,

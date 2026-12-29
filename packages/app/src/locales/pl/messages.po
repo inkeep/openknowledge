@@ -9230,6 +9230,12 @@ msgstr "Zachowuje dostęp do udostępnionych stron."
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "Zachowano zarówno Twoją kopię, jak i wersję z chmury pliku {path}"
 
+msgid "Kept offline edits to {name}"
+msgstr "Zachowano zmiany wprowadzone offline w {name}"
+
+msgid "Kept recovery copies"
+msgstr "Zachowano kopie odzyskiwania"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "Zachowano kopię {skillName} z {folder}"
 
@@ -19562,6 +19568,9 @@ msgstr "Jaki jest Twój adres e-mail?"
 
 msgid "Wheee!"
 msgstr "Juhuuu!"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "Po synchronizacji w {documentPath} brakowało kilku słów wpisanych offline. Są one w tej kopii."
 
 msgid "When it's sent"
 msgstr "Kiedy jest wysyłany"

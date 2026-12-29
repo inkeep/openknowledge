@@ -3,7 +3,11 @@ import { useDocumentContext } from '@/editor/DocumentContext';
 import { docSavesRefused, subscribeDocSavesRefused } from '@/editor/document-save-notices';
 import type { ProviderPool } from '@/editor/provider-pool';
 import { recoveryCopyOffers, subscribeRecoveryCopyOffers } from '@/editor/recovery-copy-offers';
-import { useRecoveryFailure } from '@/editor/recovery-failure';
+import {
+  editsAreBeingKept,
+  subscribeRecoveryFailure,
+  useRecoveryFailure,
+} from '@/editor/recovery-failure';
 import { useAppUpdateRequiredForShownBrain } from '@/lib/app-update-required';
 import { brainSyncPausedForAccess, subscribeBrainAdmission } from '@/lib/brain-admission';
 import {
@@ -98,6 +102,8 @@ function sameFacts(current: SyncFacts, next: SyncFacts): boolean {
     current.settingUp === next.settingUp &&
     current.setupFailed === next.setupFailed &&
     current.movingToCloud === next.movingToCloud &&
+    current.missingWords === next.missingWords &&
+    current.keepingEdits === next.keepingEdits &&
     samePages(current.keptPages, next.keptPages) &&
     current.recoveryFailed === next.recoveryFailed &&
     current.account === next.account &&
@@ -328,6 +334,7 @@ function useMovingToCloud(): boolean {
 
 function useSyncProblems(cloud: boolean): {
   readonly problems: readonly SyncProblem[];
+  readonly missingWords: boolean;
   readonly keptPages: readonly string[];
   readonly account: SyncAccountProblem | null;
 } {
@@ -395,7 +402,8 @@ function useSyncProblems(cloud: boolean): {
       : accountEnded || navigation.loginUrl !== null
         ? 'signed-out'
         : null;
-  return { problems, keptPages, account };
+  const missingWords = shownRecoveries.some((copy) => !copy.refused && copy.missingWords);
+  return { problems, keptPages, missingWords, account };
 }
 
 export function useBrainSyncStatus(): BrainSyncStatus {
@@ -411,8 +419,13 @@ export function useBrainSyncStatus(): BrainSyncStatus {
   const unreadable = usePoolRead(pool, unreadablePages, samePages, NO_PENDING);
   const held = usePoolRead(pool, heldNewPages, sameHolds, NO_HELD_PAGES);
   const setup = usePendingBrainSetup();
-  const { problems, keptPages, account } = useSyncProblems(cloud);
+  const { problems, keptPages, missingWords, account } = useSyncProblems(cloud);
   const movingToCloud = useMovingToCloud();
+  const keepingEdits = useSyncExternalStore(
+    subscribeRecoveryFailure,
+    editsAreBeingKept,
+    editsAreBeingKept,
+  );
   const recoveryFailed = useRecoveryFailure() !== null;
   const accessPaused = useSyncExternalStore(
     subscribeBrainAdmission,
@@ -433,6 +446,8 @@ export function useBrainSyncStatus(): BrainSyncStatus {
           setupFailed: cloud && setup.failed,
           movingToCloud,
           keptPages,
+          missingWords,
+          keepingEdits,
           recoveryFailed,
           problems,
           account,

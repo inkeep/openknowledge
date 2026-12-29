@@ -55,11 +55,13 @@ async function closedByTheBrowser(openPage = () => openServedPage({ holds })) {
   });
   const page = await openPage();
   opens.mockRestore();
-  const [connection] = connections.filter(({ name }) => name === page.copyName);
-  const closed = new Promise((resolve) => connection?.addEventListener('close', resolve));
-  // @ts-expect-error fake-indexeddb 6.2.5 types the parameter as the IDBDatabase constructor, not a connection
-  forceCloseDatabase(connection);
-  await closed;
+  for (const connection of connections) {
+    if (connection.name !== page.copyName) continue;
+    const closed = new Promise((resolve) => connection.addEventListener('close', resolve));
+    // @ts-expect-error fake-indexeddb 6.2.5 types the parameter as the IDBDatabase constructor, not a connection
+    forceCloseDatabase(connection);
+    await closed;
+  }
   return { page };
 }
 

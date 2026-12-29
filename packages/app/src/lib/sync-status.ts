@@ -41,6 +41,8 @@ export interface SyncFacts {
   readonly settingUp: boolean;
   readonly setupFailed: boolean;
   readonly movingToCloud: boolean;
+  readonly missingWords?: boolean;
+  readonly keepingEdits?: boolean;
   readonly keptPages: readonly string[];
   readonly recoveryFailed: boolean;
   readonly problems: readonly SyncProblem[];
@@ -77,7 +79,11 @@ export type SyncDotStatus =
   | { readonly kind: 'access-paused'; readonly pages: readonly string[] }
   | { readonly kind: 'access-paused-unsaved'; readonly pages: readonly string[] }
   | { readonly kind: 'server-stopped' }
-  | { readonly kind: 'edits-kept'; readonly documentPaths: readonly string[] }
+  | {
+      readonly kind: 'edits-kept';
+      readonly missingWords?: true;
+      readonly documentPaths: readonly string[];
+    }
   | { readonly kind: 'recovery-failed' }
   | SyncProblem;
 
@@ -516,7 +522,12 @@ function settledIssues(model: SyncDotModel, now: number): readonly ShownSyncStat
     (syncStatusTone(connection.kind) === 'red' ? red : later).push(connection);
   const creating = creatingStatus(model, now);
   if (creating !== null) later.push(creating);
-  if (facts.keptPages.length > 0) red.push({ kind: 'edits-kept', documentPaths: facts.keptPages });
+  if (facts.keptPages.length > 0)
+    red.push({
+      kind: 'edits-kept',
+      documentPaths: facts.keptPages,
+      ...(facts.missingWords && { missingWords: true }),
+    });
   if (facts.recoveryFailed) red.push({ kind: 'recovery-failed' });
   return [...red, ...later];
 }
@@ -627,16 +638,18 @@ function settle(
   previousWaits = model.waits,
 ): SyncDotModel {
   const firstIssues = settledIssues(model, now);
-  const owed = owedAfter(
-    model.settled,
-    firstIssues.at(0) ?? HIDDEN,
-    model.owed,
-    model.facts,
-    signedBackIn,
-    previousWaits,
-    model.waits,
-    model.stuckPageSaved,
-  );
+  const owed = model.facts.missingWords
+    ? null
+    : owedAfter(
+        model.settled,
+        firstIssues.at(0) ?? HIDDEN,
+        model.owed,
+        model.facts,
+        signedBackIn,
+        previousWaits,
+        model.waits,
+        model.stuckPageSaved,
+      );
   const issues = owed === model.owed ? firstIssues : settledIssues({ ...model, owed }, now);
   const settled = issues.at(0) ?? HIDDEN;
   let success = model.success !== null && model.success.until > now ? model.success : null;
@@ -646,12 +659,12 @@ function settle(
     model.facts.connection === 'synced' &&
     model.facts.pending.length === 0 &&
     model.facts.creating.length === 0;
-  if (nextOwed !== null && clean) {
+  if (nextOwed !== null && clean && !model.facts.keepingEdits) {
     const status = successOf(nextOwed, model.facts);
     if (status !== null) success = { status, until: now + SYNC_SUCCESS_SHOWN_MS };
     nextOwed = null;
   }
-  if (settled.kind !== 'hidden') success = null;
+  if (settled.kind !== 'hidden' || model.facts.keepingEdits) success = null;
   const status = success?.status ?? settled;
   return {
     ...model,

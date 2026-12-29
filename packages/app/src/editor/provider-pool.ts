@@ -74,6 +74,7 @@ import { readNumericOverride } from '../lib/perf/env-override';
 import { mark } from '../lib/perf/mark';
 import { emitColdMountChild } from '../lib/perf/otel-spans';
 import { withResponsiveDeadline } from '../lib/responsive-deadline';
+import { offlineWithoutServer } from '../lib/server-reachability';
 import { createUnfinishedSteps } from '../lib/unfinished-steps';
 import type { UnsavedWorkReport, UnsavedWorkSourceKind } from '../lib/unsaved-work';
 import {
@@ -98,6 +99,7 @@ import {
   mergeStateVectors,
   type PeekStoredLineageEpochArgs,
   peekStoredLineageEpoch,
+  readBeforeSync,
   StoredCopyChangedError,
   UNKNOWN_BRANCH_SENTINEL,
 } from './client-persistence';
@@ -193,6 +195,7 @@ import {
   hasUnsentDocumentContent,
   liveDeletedShownText,
   markdownForms,
+  missingOfflineWords,
   pageHasAllOf,
   preserveDocument,
   preserveReplacedLineage,
@@ -333,6 +336,12 @@ interface PoolEntryBase {
   editorKind?: DocumentEditorKind;
   editorKindScope?: string;
   closedSaved?: true;
+}
+
+interface OfflineEdits {
+  start?: number;
+  restored?: ReturnType<typeof readBeforeSync>;
+  before?: Uint8Array;
 }
 
 interface ClockRange {
@@ -2002,6 +2011,20 @@ export class ProviderPool {
       this.storageNamespace !== null &&
       this.isPendingBrain(this.storageNamespace);
     const idbAttachStart = import.meta.env.PROD === true ? 0 : performance.now();
+    const restored =
+      pendingClearForPath === undefined &&
+      !openedAwaitingCreate &&
+      (lineageEpochRecordAtOpen !== null ||
+        this.pendingDocumentSync?.pendingPaths().includes(documentPath))
+        ? readBeforeSync({
+            ...this.recoveryScope(),
+            branch: UNKNOWN_BRANCH_SENTINEL,
+            documentPath,
+          }).catch((error: unknown) => {
+            this.reportUnreadableStoredCopy(documentPath, error);
+            return undefined;
+          })
+        : undefined;
     const persistence: ClientPersistenceProvider | null =
       this.storage !== undefined &&
       pendingClearForPath === undefined &&
@@ -2073,10 +2096,36 @@ export class ProviderPool {
     mark('ok/pool/open', { documentPath, hit: false, poolEventId });
     mark.count('ok/pool/open', { hit: false });
 
+    let offline: OfflineEdits | undefined = restored && { restored };
+    const noteUnsentEdits = () => {
+      const held = entry.serverHeldClocks?.get(document.clientID) ?? 0;
+      if (Y.getState(document.store, document.clientID) > held)
+        offline = { start: held, ...offline };
+    };
+    const settleOfflineWords = () => {
+      const pending = offline;
+      offline = undefined;
+      noteUnsentEdits();
+      if (!pending || (!pending.before && !pending.restored)) return;
+      const whileShown = getBrainScopeSignal();
+      const check = this.keepMissingWords(entry, pending, whileShown).catch((error: unknown) =>
+        console.warn('[Recovery] checking offline words failed', error),
+      );
+      if (pending.before || pending.restored === undefined) noteEditsBeingKept(check, whileShown);
+      else
+        void pending.restored.then((stored) => {
+          if (stored) noteEditsBeingKept(check, whileShown);
+        });
+    };
     const onServerMessage = ({ message }: onMessageParameters) => {
       if (entry.kind !== 'active' || this.entries.get(documentPath) !== entry) return;
       const sync = readServerSyncUpdate(message.decoder.arr);
       if (sync === null) return;
+      if (!connectionSynced) noteUnsentEdits();
+      if (offline !== undefined) {
+        if (localRevision > 0) offline.before ??= Y.encodeStateAsUpdate(document);
+        if (sync.kind === 'snapshot') settleOfflineWords();
+      }
       entry.serverHeldClocks ??= new Map();
       advanceHeldClocks(entry.serverHeldClocks, updateRanges(sync.decoded.structs));
       entry.deletionReceipts ??= new DocumentDeletionReceipts();
@@ -2140,6 +2189,7 @@ export class ProviderPool {
       if (entry.kind !== 'active' || this.entries.get(documentPath) !== entry) return;
       const serverClocks = readServerStateVector(message.decoder.arr);
       if (serverClocks === null) return;
+      if (!connectionSynced) noteUnsentEdits();
       entry.serverHeldClocks ??= new Map();
       advanceHeldClocks(entry.serverHeldClocks, stateVectorRanges(serverClocks));
       this.recordConfirmedServerState(entry);
@@ -2634,6 +2684,7 @@ export class ProviderPool {
       let tokenBranch = branch;
       let tokenBacked: boolean;
       const buffered = this.bufferedUpdates.get(documentPath);
+      const whileShown = getBrainScopeSignal();
       if (buffered !== undefined) {
         source = buffered;
         tokenBranch = buffered.branch;
@@ -2716,7 +2767,7 @@ export class ProviderPool {
           scratch.destroy();
         }
       }
-      let replayBackups: RecoveredEdit[] = [];
+      let replayBackups: RecoveredEdit[] | undefined;
       if (tokenBacked && source.fullState !== null) {
         const scratch = new Y.Doc();
         try {
@@ -2748,7 +2799,7 @@ export class ProviderPool {
         }
       }
       const finishReplay = async () => {
-        if (replayBackups.length === 0) return;
+        if (replayBackups === undefined) return;
         await pendingClearForPath;
         await entry.persistenceAttachTask;
         if (entry.kind === 'active' && entry.persistence !== null) {
@@ -2885,7 +2936,23 @@ export class ProviderPool {
         if (!contentApplied) Y.applyUpdate(provider.document, source.delta, TAB_REPLAY_ORIGIN);
         this.bufferedUpdates.delete(documentPath);
         if (!rowLeft) replayCannotChangeDocument();
-        await finishReplay();
+        const finished = finishReplay();
+        if (buffered?.requireSameLineage && buffered.confirmedServerState && buffered.fullState) {
+          const { fullState, confirmedServerState } = buffered;
+          const checked = finished.then(() =>
+            this.keepMissingWords(
+              entry,
+              { before: fullState },
+              whileShown,
+              confirmedServerState.sv,
+            ),
+          );
+          noteEditsBeingKept(
+            checked.catch(() => undefined),
+            whileShown,
+          );
+          await checked;
+        } else await finished;
         if (!contentApplied)
           this.emitStructuredClientBreadcrumb({
             event: 'ok-pool-buffer-replay-delta-applied',
@@ -2893,7 +2960,7 @@ export class ProviderPool {
             deltaBytes: source.delta.byteLength,
           });
       } catch (err: unknown) {
-        for (const edit of replayBackups) showRecoveredEdit(this.recoveryScope(), edit);
+        for (const edit of replayBackups ?? []) showRecoveredEdit(this.recoveryScope(), edit);
         const errorName = err instanceof Error ? err.name : 'non-error-throw';
         this.emitStructuredClientRecoveryEvent({
           event: 'ok-buffer-replay-failed',
@@ -2956,7 +3023,20 @@ export class ProviderPool {
       _doc: Y.Doc,
       transaction: Y.Transaction,
     ): void => {
-      if (transaction.local) localRevision += 1;
+      if (origin === provider && offline?.start !== undefined) {
+        const start = offline.start;
+        if (
+          transaction.deleteSet.clients
+            .get(document.clientID)
+            ?.some(({ clock, len }) => clock + len > start)
+        )
+          settleOfflineWords();
+      }
+      if (transaction.local) {
+        localRevision += 1;
+        if (!provider.isAttached || offlineWithoutServer()) noteUnsentEdits();
+        if (offline !== undefined) delete offline.before;
+      }
       if (origin === TAB_REPLAY_ORIGIN && entry.kind === 'active')
         entry.replayAwaitingReceipt = true;
       if (
@@ -3001,6 +3081,12 @@ export class ProviderPool {
             if (entry.kind !== 'active' || this.entries.get(documentPath) !== entry) return;
             entry.serverHeldClocks ??= new Map();
             advanceHeldClocks(entry.serverHeldClocks, ranges);
+            if (
+              offline?.start !== undefined &&
+              entry.serverHeldClocks.get(document.clientID) ===
+                Y.getState(document.store, document.clientID)
+            )
+              settleOfflineWords();
             entry.deletionReceipts ??= new DocumentDeletionReceipts();
             entry.deletionReceipts.confirm(decoded.ds);
             this.recordConfirmedServerState(entry);
@@ -3090,6 +3176,58 @@ export class ProviderPool {
     }
 
     return entry;
+  }
+
+  private async keepMissingWords(
+    entry: ActivePoolEntry,
+    offline: OfflineEdits,
+    whileShown: AbortSignal,
+    replay?: ReadonlyMap<number, number>,
+  ): Promise<void> {
+    const {
+      documentPath,
+      provider: { document },
+    } = entry;
+    const stored = await offline.restored;
+    if (!offline.before && !stored) return;
+    if (whileShown.aborted || entry.replacedLineage) return;
+    const before = new Y.Doc();
+    if (stored) for (const row of stored.rows) Y.applyUpdate(before, row);
+    if (offline.before) Y.applyUpdate(before, offline.before);
+    if (lineageEpochOf(before) !== lineageEpochOf(document)) return before.destroy();
+    const held = stored?.confirmed ?? Y.decodeStateVector(Y.encodeStateVector(before));
+    if (offline.start !== undefined) held.set(document.clientID, offline.start);
+    const after = stored ? new Y.Doc() : document;
+    if (stored)
+      for (const doc of [document, before]) Y.applyUpdate(after, Y.encodeStateAsUpdate(doc));
+    const words = missingOfflineWords(before, replay ?? held, after);
+    if (words === undefined) return before.destroy();
+
+    const scope = this.recoveryScope();
+    const keep = async () => {
+      let copies: RecoveredEdit[];
+      try {
+        copies = await preserveDocument(
+          'offline',
+          scope,
+          documentPath,
+          entry.persistenceBranch,
+          entry.editorKind,
+          before,
+          undefined,
+          false,
+          'missing-words',
+        );
+      } catch (error) {
+        console.warn('[Recovery] saving offline words failed', error);
+        showRecoveryFailure(before, whileShown, keep);
+        return;
+      }
+      before.destroy();
+      clearRecoveryFailure(before, whileShown);
+      if (!whileShown.aborted) for (const copy of copies) showRecoveredEdit(scope, copy, words);
+    };
+    await keep();
   }
 
   private attachDeferredPersistenceForEntry(entry: ActivePoolEntry): Promise<void> {

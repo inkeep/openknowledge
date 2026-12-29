@@ -9232,6 +9232,12 @@ msgstr "Сохранит доступ к общим страницам."
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "Сохранены и ваша копия файла {path}, и его версия из облака"
 
+msgid "Kept offline edits to {name}"
+msgstr "Сохранены офлайн-правки в {name}"
+
+msgid "Kept recovery copies"
+msgstr "Сохранены копии для восстановления"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "Оставлена копия {skillName} из {folder}"
 
@@ -19564,6 +19570,9 @@ msgstr "Какой у вас адрес электронной почты?"
 
 msgid "Wheee!"
 msgstr "Уиии!"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "После синхронизации в {documentPath} не хватало некоторых слов, которые вы написали без подключения к сети. Они есть в этой копии."
 
 msgid "When it's sent"
 msgstr "Когда отправляется"

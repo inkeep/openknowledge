@@ -9230,6 +9230,12 @@ msgstr "保留对共享页面的访问权限。"
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "已同时保留你的副本和 {path} 的云端版本"
 
+msgid "Kept offline edits to {name}"
+msgstr "已保留对{name}的离线修改"
+
+msgid "Kept recovery copies"
+msgstr "已保留恢复副本"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "已保留 {folder} 中的{skillName}副本"
 
@@ -19562,6 +19568,9 @@ msgstr "你的电子邮件是什么？"
 
 msgid "Wheee!"
 msgstr "哇呜！"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "{documentPath} 同步完成后，您离线时输入的部分文字不见了。这份副本中保留了这些文字。"
 
 msgid "When it's sent"
 msgstr "何时发送"

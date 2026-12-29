@@ -27,6 +27,7 @@ import {
 } from './provider-pool-scenes.test-helper';
 import { readStoredDocument } from './recovered-edits';
 import { showRecoveredEdit, showRecoveryFailure } from './recovered-edits-notice';
+import { editsAreBeingKept } from './recovery-failure';
 import { readReplayOutboxEntry } from './replay-outbox';
 import { readServerSyncUpdate } from './server-sync-update';
 
@@ -1559,4 +1560,23 @@ test('the pages this device keeps in a folder are found by their identity when t
     'notes/saved.md': 'id of notes/saved.md',
     'notes/waiting.md': 'id of waiting.md',
   });
+});
+
+test('keeps words carried to the new name after a colleague removed the line', async ({
+  signal,
+}) => {
+  const window = openWindow();
+  const page = pageOnServer();
+  const doc = await show(window, page);
+  type(doc, ' by noon', ['visual']);
+  page.server.getXmlFragment('default').delete(0, 1);
+  const moved = await move(window, page);
+  const keptMeanwhile: boolean[] = [];
+  vi.mocked(showRecoveredEdit).mockImplementationOnce(() => {
+    keptMeanwhile.push(editsAreBeingKept());
+  });
+  await openMoved(window, moved, signal);
+  expect(await offeredFor(moved)).toEqual(['Page by noon\n']);
+  expect((await edits()).map(({ reason }) => reason)).toEqual(['missing-words']);
+  expect(keptMeanwhile).toEqual([true]);
 });

@@ -396,6 +396,124 @@ export function markdownForms(doc: Y.Doc): ReadonlySet<string> {
   return new Set(recoverableDocumentForms(doc).map((form) => form.markdown));
 }
 
+const wordBreaks = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+function holdsDigit({ segment }: Intl.SegmentData): boolean {
+  return /\p{N}/u.test(segment);
+}
+
+function endOfNumber(
+  pieces: Intl.Segments,
+  from: Intl.SegmentData | undefined,
+  beside: (piece: Intl.SegmentData) => number,
+  reach: number,
+) {
+  let end = from;
+  for (let steps = 0; end && holdsDigit(end) && steps < reach; steps++) {
+    const next = pieces.containing(beside(end));
+    if (!next || !holdsDigit(next)) break;
+    end = next;
+  }
+  return end;
+}
+
+function wholeWords(
+  pieces: Intl.Segments,
+  at: number,
+  typed: string,
+  reach = Number.POSITIVE_INFINITY,
+) {
+  const end = at + typed.length;
+  const first = pieces.containing(at);
+  const last = pieces.containing(end - 1);
+  const start = endOfNumber(pieces, first, ({ index }) => index - 1, reach);
+  const stop = endOfNumber(pieces, last, ({ index, segment }) => index + segment.length, reach);
+  const startsInWord = /^[\p{L}\p{M}]/u.test(typed) || (first && holdsDigit(first));
+  const endsInWord = /[\p{L}\p{M}]$/u.test(typed) || (last && holdsDigit(last));
+  return {
+    from: start && startsInWord ? start.index : at,
+    to: stop && endsInWord ? stop.index + stop.segment.length : end,
+  };
+}
+
+function countWords(text: string, words: string): number {
+  let at = text.indexOf(words);
+  if (at < 0) return 0;
+  const pieces = wordBreaks.segment(text);
+  let count = 0;
+  for (; at >= 0; at = text.indexOf(words, at + 1)) {
+    const { from, to } = wholeWords(pieces, at, words, 1);
+    if (from === at && to === at + words.length) count++;
+  }
+  return count;
+}
+
+function visibleText(doc: Y.Doc): string {
+  const lines: string[] = [];
+  for (const node of doc.getXmlFragment('default').createTreeWalker(() => true))
+    if (node instanceof Y.XmlText) lines.push(Y.Text.prototype.toString.call(node));
+  return lines.join('\n');
+}
+
+function quoteNumber(line: string, pieces: Intl.Segments, start: number, end: number) {
+  let left = pieces.containing(start - 1);
+  while (left && !left.isWordLike) left = pieces.containing(left.index - 1);
+  let right = pieces.containing(end);
+  while (right && !right.isWordLike) right = pieces.containing(right.index + right.segment.length);
+  return line.slice(left?.index ?? start, right ? right.index + right.segment.length : end).trim();
+}
+
+export function missingOfflineWords(
+  before: Y.Doc,
+  confirmed: ReadonlyMap<number, number>,
+  after: Y.Doc,
+): string | undefined {
+  let written: string | undefined;
+  let synced: string | undefined;
+  let markdown: string | undefined;
+  const original = stripFrontmatter(before.getText('source').toString()).body;
+  const deleted = Y.createDeleteSetFromStructStore(after.store);
+  for (const node of before.getXmlFragment('default').createTreeWalker(() => true)) {
+    if (!(node instanceof Y.XmlText)) continue;
+    let line = '';
+    const additions: { start: number; end: number; clock: number }[] = [];
+    for (let item = node._start; item !== null; item = item.right) {
+      if (item.deleted || !(item.content instanceof Y.ContentString)) continue;
+      const { client, clock } = item.id;
+      const start = Math.max(clock, confirmed.get(client) ?? 0);
+      const offset = line.length + start - clock;
+      line += item.content.str;
+      if (
+        offset >= line.length ||
+        rangesNotCovered(start, clock + item.length, deleted.clients.get(client) ?? []).length > 0
+      )
+        continue;
+      const last = additions.at(-1);
+      if (last?.end === offset && !/\s/u.test(line.slice(offset - 1, offset + 1))) {
+        last.end = line.length;
+        last.clock = Math.min(start, last.clock);
+      } else additions.push({ start: offset, end: line.length, clock: start });
+    }
+    for (const { start, end } of additions.sort((a, b) => a.clock - b.clock)) {
+      const typed = line.slice(start, end);
+      const pieces = wordBreaks.segment(line);
+      const { from, to } = wholeWords(pieces, start, typed);
+      const words = line.slice(from, to).trim();
+      if (!/\p{N}/u.test(words) && !/\p{L}.*\p{L}/su.test(typed)) continue;
+      written ??= visibleText(before);
+      synced ??= visibleText(after);
+      if (countWords(synced, words) >= countWords(written, words)) continue;
+      if (original.includes(line)) {
+        markdown ??= markdownOfFragment(before.getXmlFragment('default'));
+        const linesWritten = Math.max(countWords(markdown, line), countWords(written, line));
+        if (countWords(original, line) >= linesWritten) continue;
+      }
+      return /\p{L}/u.test(words) ? words : quoteNumber(line, pieces, from, to);
+    }
+  }
+  return undefined;
+}
+
 function isCopyWithOneInsertion(text: string, copy: string): boolean {
   if (text.length < copy.length) return false;
   let head = 0;
@@ -458,6 +576,7 @@ export type KeepingStep =
   | 'move-late-copy'
   | 'move-queued-edits'
   | 'move-stored-copy'
+  | 'offline'
   | 'navigation'
   | 'new-page'
   | 'replaced-page'
@@ -483,7 +602,18 @@ export async function preserveDocument(
   cleared?: ClearedPageEdits,
 ): Promise<RecoveredEdit[]> {
   const edits: RecoveredEdit[] = [];
-  const candidates = recoverableDocumentForms(doc, selection);
+  const candidates =
+    step === 'offline'
+      ? [
+          {
+            view: 'visual' as const,
+            markdown: composeWithSourceHead(
+              doc.getText('source').toString(),
+              markdownOfFragment(doc.getXmlFragment('default')),
+            ).md,
+          },
+        ]
+      : recoverableDocumentForms(doc, selection);
   const heldState = held === undefined ? undefined : Y.encodeStateAsUpdate(doc);
   const clearing = cleared && {
     ...cleared,

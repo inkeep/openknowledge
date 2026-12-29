@@ -3,6 +3,7 @@ import {
   classifyPublicApiError,
   readPublicApiRefusal,
 } from '@inkeep/openknowledge-core/public-api';
+import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import { msg, t } from '@lingui/core/macro';
 import { createElement, type ReactNode } from 'react';
 import { listedDocumentEditorKind } from '@/components/document-editor-kind';
@@ -13,7 +14,7 @@ import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { renderLocalizedMessage, renderOnLocaleChange } from '@/lib/render-localized-message';
 import { brainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 import { brainCapabilities, resolveStorageNamespace } from '../lib/brain-capabilities';
-import { getShownBrain, subscribeShownBrain } from '../lib/brain-scope';
+import { getBrainScopeSignal, getShownBrain, subscribeShownBrain } from '../lib/brain-scope';
 import { hashFromDocPath, navigateToHash } from '../lib/doc-hash';
 import { emitDocumentsChanged } from '../lib/documents-events';
 import { downloadMarkdown, downloadRecoveredFile } from '../lib/download-markdown';
@@ -121,7 +122,7 @@ function saveRetryDetail(failure: ReturnType<typeof classifyPublicApiError>): st
 
 type RecoverySaveStep = 'create' | 'receipt' | 'notify' | 'navigate' | 'remove';
 
-function recoveredEditMessage(edit: RecoveredEdit) {
+function recoveredEditMessage(edit: RecoveredEdit, missingWords?: string) {
   const documentPath = renderEntityName(pageLabelOf(edit.documentPath));
   if (
     readLocalSingleFileHost() !== null &&
@@ -137,6 +138,25 @@ function recoveredEditMessage(edit: RecoveredEdit) {
       { documentPath },
     );
   switch (edit.reason) {
+    case 'missing-words': {
+      const excerpt =
+        missingWords && missingWords.length > 80
+          ? `${graphemePrefix(missingWords, 80)}…`
+          : missingWords;
+      return createElement(
+        'span',
+        { className: 'wrap-anywhere' },
+        renderLocalizedMessage(
+          msg({
+            message:
+              'When {documentPath} synced, some words you wrote offline were missing. This copy has them.',
+          }),
+          { documentPath },
+        ),
+        excerpt &&
+          createElement('q', { className: 'block', dir: 'auto', translate: 'no' }, excerpt),
+      );
+    }
     case 'edit-refused':
       return renderLocalizedMessage(
         msg({
@@ -216,7 +236,11 @@ function recoveredEditMessage(edit: RecoveredEdit) {
   );
 }
 
-export function showRecoveredEdit(scope: RecoveryScope, edit: RecoveredEdit): void {
+export function showRecoveredEdit(
+  scope: RecoveryScope,
+  edit: RecoveredEdit,
+  missingWords?: string,
+): void {
   const database = recoveredEditsDatabaseName(scope);
   const key = JSON.stringify([database ?? null, edit.id]);
   if (shown.has(key)) return;
@@ -234,6 +258,7 @@ export function showRecoveredEdit(scope: RecoveryScope, edit: RecoveredEdit): vo
       console.warn('[Recovery] could not record announcement', error),
     );
   };
+  const whileShown = getBrainScopeSignal();
   const ownBrain = resolveStorageNamespace() === scope.namespace ? getShownBrain() : null;
   let createsWithContent = false;
   let preferDownload = false;
@@ -372,7 +397,8 @@ export function showRecoveredEdit(scope: RecoveryScope, edit: RecoveredEdit): vo
   const kind = recordedKind ?? listedDocumentEditorKind(edit.documentPath);
   const fileCopy = edit.reason === 'document-converted' || kind !== 'markdown';
   const downloadedFile = fileCopy ? edit.documentPath : undefined;
-  const suffix = edit.reason === 'edit-refused' ? 'recovery' : 'unsaved';
+  const suffix =
+    edit.reason === 'edit-refused' || edit.reason === 'missing-words' ? 'recovery' : 'unsaved';
   const saveable = () =>
     (!catalog || !fileCopy || edit.editorKind !== undefined) && savedPath === undefined;
   const awayDetail = (): ReactNode => {
@@ -415,7 +441,8 @@ export function showRecoveredEdit(scope: RecoveryScope, edit: RecoveredEdit): vo
           : renderLocalizedMessage(
               msg`A new document was saved, but it cannot be opened here. Your recovery copy is still on this device.`,
             );
-    const editMessage = savedMessage ?? recoveredEditMessage(edit);
+    const editMessage =
+      savedMessage ?? recoveredEditMessage(edit, whileShown.aborted ? undefined : missingWords);
     const controls = {
       documentPath: edit.documentPath,
       version,
@@ -438,6 +465,7 @@ export function showRecoveredEdit(scope: RecoveryScope, edit: RecoveredEdit): vo
           : {
               ...offer,
               refused: false,
+              missingWords: edit.reason === 'missing-words',
               detail: editMessage,
               onAnnounce: announced ? undefined : onAnnounce,
             },

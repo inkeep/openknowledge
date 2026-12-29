@@ -9230,6 +9230,12 @@ msgstr "شیئر کیے گئے صفحات تک رسائی برقرار رہے گ
 msgid "Kept both your copy and the cloud's version of {path}"
 msgstr "{path} کی آپ کی کاپی اور کلاؤڈ والا ورژن، دونوں رکھ لیے گئے"
 
+msgid "Kept offline edits to {name}"
+msgstr "{name} میں آف لائن کی گئی ترامیم محفوظ کر لی گئیں"
+
+msgid "Kept recovery copies"
+msgstr "بحالی کی نقول محفوظ کر لی گئیں"
+
 msgid "Kept the copy of {skillName} from {folder}"
 msgstr "{folder} سے {skillName} کی کاپی رکھ لی گئی"
 
@@ -19562,6 +19568,9 @@ msgstr "آپ کی ای میل کیا ہے؟"
 
 msgid "Wheee!"
 msgstr "واہوو!"
+
+msgid "When {documentPath} synced, some words you wrote offline were missing. This copy has them."
+msgstr "جب {documentPath} کی مطابقت پذیری مکمل ہوئی تو آپ کے آف لائن لکھے ہوئے کچھ الفاظ غائب تھے۔ وہ اس نقل میں موجود ہیں۔"
 
 msgid "When it's sent"
 msgstr "کب بھیجا جاتا ہے"

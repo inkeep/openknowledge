@@ -22,7 +22,11 @@ export type RecoveryCopyOffer = RecoveryCopyActions & {
   readonly namespace: string | null;
 } & (
     | { readonly refused: true; readonly detail: string | ReactElement | undefined }
-    | { readonly refused: false; readonly detail: string | ReactElement }
+    | {
+        readonly refused: false;
+        readonly missingWords?: boolean;
+        readonly detail: string | ReactElement;
+      }
   );
 
 const NONE: readonly RecoveryCopyOffer[] = [];

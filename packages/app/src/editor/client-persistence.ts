@@ -573,6 +573,30 @@ function openStoreDatabase(dbName: StoredDatabaseName): Promise<IDBDatabase> {
   });
 }
 
+export async function readBeforeSync(args: PeekStoredLineageEpochArgs) {
+  const name = clientPersistenceDbName(args);
+  if (name === undefined || !indexedDbAvailable()) return;
+  const db = await openStoreDatabase(name);
+  try {
+    if (!db.objectStoreNames.contains(CUSTOM_STORE_NAME)) return;
+    const { rows, state } = await new Promise<{ rows: Uint8Array[]; state: unknown }>(
+      (resolve, reject) => {
+        const tx = db.transaction([UPDATES_STORE_NAME, CUSTOM_STORE_NAME], 'readonly');
+        const rows = tx.objectStore(UPDATES_STORE_NAME).getAll();
+        const state = tx.objectStore(CUSTOM_STORE_NAME).get(SERVER_CONFIRMED_STATE_KEY);
+        tx.oncomplete = () => resolve({ rows: rows.result, state: state.result });
+        tx.onabort = () => reject(tx.error);
+      },
+    );
+    if (!(state instanceof Uint8Array)) return;
+    const confirmed = Y.decodeSnapshot(state);
+    if (rows.some((row) => !Y.snapshotContainsUpdate(confirmed, row)))
+      return { rows, confirmed: confirmed.sv };
+  } finally {
+    db.close();
+  }
+}
+
 export async function peekStoredLineageEpoch(
   args: PeekStoredLineageEpochArgs,
 ): Promise<string | null> {
