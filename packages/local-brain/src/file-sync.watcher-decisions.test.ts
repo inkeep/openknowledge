@@ -17,7 +17,7 @@ import {
   holdNextEventLoopTurn,
   releaseHeldEventLoopTurn,
 } from './event-loop-turn-hold.test-helper.ts';
-import { LocalFileSync } from './file-sync.ts';
+import { LocalFileSync, type LocalFileSyncPass } from './file-sync.ts';
 import { LocalGitFence } from './git-fence.ts';
 import { identifyRoot } from './inventory.ts';
 import { LocalProjector } from './projector.ts';
@@ -83,6 +83,7 @@ async function watchedFolder(
   const folders = () => runtime.storage.docRegistry.folderGraph().map((entry) => entry.path);
   const folderDecisions: Array<[decision: string, kind: string, folders: string[]]> = [];
   const errors: unknown[] = [];
+  const passes: LocalFileSyncPass[] = [];
   const failed = Promise.withResolvers<void>();
   const files = new LocalFileSync({
     db: runtime.project.db,
@@ -97,6 +98,9 @@ async function watchedFolder(
       folder,
       transactCanonical: runtime.storage.transactCanonical,
     }),
+    onPass: (pass) => {
+      passes.push(pass);
+    },
     recordWatcherDecision: (decision, kind, path) => {
       decisions.push([decision, path, kind]);
       if (kind.startsWith('folder-')) folderDecisions.push([decision, kind, folders()]);
@@ -130,6 +134,8 @@ async function watchedFolder(
     startFailure,
     decisions,
     errors,
+    passes,
+    stored: (name: DocumentPath) => runtime.storage.collaborationPersistence.readStoredHead(name),
     failed: failed.promise,
     deliver,
     deliverAs,
@@ -215,8 +221,9 @@ test('a pass that fails keeps its unrecorded events for the next pass and record
   target = f.docId(storedDocumentPath('z.md'));
   expect(target).toBeDefined();
   await writeFile(join(f.folder, 'z.md'), '# Z\n\nEdited outside.\n');
+  await writeFile(join(f.folder, 'new.md'), '# Made outside\n');
 
-  await f.deliver('a.md', 'z.md');
+  await f.deliver('a.md', 'z.md', 'new.md');
   await f.failed;
   expect(f.errors).toEqual([expect.objectContaining({ message: 'Resident publication failed' })]);
   expect(f.about('z.md')).toEqual([]);
@@ -225,6 +232,51 @@ test('a pass that fails keeps its unrecorded events for the next pass and record
 
   expect(f.about('a.md')).toEqual(['self-write-skip']);
   expect(f.about('z.md')).toEqual(['dispatched']);
+});
+
+test('a page that cannot reach its window does not keep the other pages of the same event from being taken in', async () => {
+  let failures = 0;
+  const f = await watchedFolder({ publication: () => failures++ === 0 });
+  await writeFile(join(f.folder, 'a.md'), '# A\n\nEdited outside.\n');
+  await writeFile(join(f.folder, 'z.md'), '# Z\n\nEdited outside.\n');
+
+  await f.deliver('a.md', 'z.md');
+  await f.files.project();
+
+  expect(failures).toBeGreaterThan(1);
+  for (const [name, title] of [
+    ['a.md', 'A'],
+    ['z.md', 'Z'],
+  ] as const)
+    expect(await f.stored(storedDocumentPath(name))).toMatchObject({
+      ok: true,
+      content: `# ${title}\n\nEdited outside.\n`,
+    });
+});
+
+test("the app's own rename is recorded as its own write and its own removal without a full pass", async () => {
+  const f = await watchedFolder();
+  const renamed = await f.registry.rename({
+    scope: 'doc',
+    from: storedDocumentPath('a.md'),
+    to: storedDocumentPath('renamed.md'),
+    attribution: { actor: 'user', session: 'editor', summary: undefined },
+  });
+  expect(renamed).toMatchObject({ ok: true });
+  await f.files.project();
+  const passesBefore = f.passes.length;
+
+  await nativeSubscriptionOn(f.folder).deliver([
+    { path: join(f.folder, 'renamed.md'), type: 'create' },
+    { path: join(f.folder, 'a.md'), type: 'delete' },
+  ]);
+  await f.files.project();
+
+  expect(f.passes).toHaveLength(passesBefore);
+
+  expect(f.about('renamed.md')).toEqual(['self-write-skip']);
+  expect(f.about('a.md')).toEqual(['self-removal-skip']);
+  expect(f.errors).toEqual([]);
 });
 
 test('an event for a file that is gone before it can be read records a stat failure', async () => {

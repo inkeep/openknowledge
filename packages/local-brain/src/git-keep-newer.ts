@@ -36,6 +36,11 @@ export class GitKeepNewer {
     };
   }
 
+  hasSettledHistory(): boolean {
+    const mark = this.#fence?.historyMark();
+    return mark !== null && mark === this.#settled;
+  }
+
   refresh(): KeepNewerGate {
     const fence = this.#fence;
     return fence === undefined ? NOT_EXEMPT : this.pass(fence.historyMark());

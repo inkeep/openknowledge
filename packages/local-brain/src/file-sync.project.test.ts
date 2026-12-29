@@ -9,6 +9,7 @@ import {
   rename,
   rm,
   stat,
+  symlink,
   utimes,
   writeFile,
 } from 'node:fs/promises';
@@ -423,7 +424,7 @@ test("the watcher's report of the host's own page write queues no full file sync
   expect(f.errors).toEqual([]);
 });
 
-test("one watcher report mixing the host's own write with an outside edit runs the full pass that takes the edit in", async () => {
+test("one watcher report mixing the host's own write with an outside edit takes the edit in without a full file sync pass", async () => {
   const f = await openFolder({ 'note.md': '# Note\n' });
   expect(await f.create(storedDocumentPath('new.md'), '# Typed in the app\n')).toMatchObject({
     ok: true,
@@ -435,12 +436,171 @@ test("one watcher report mixing the host's own write with an outside edit runs t
   await f.deliver(['create', 'new.md'], ['update', 'note.md']);
   await f.runtime.files.project();
 
-  expect(f.passes.length).toBeGreaterThan(passesAfterCreate);
+  expect(f.passes).toHaveLength(passesAfterCreate);
   expect(await f.head(storedDocumentPath('note.md'))).toMatchObject({
     ok: true,
     content: '# Note\n\nEdited outside.\n',
   });
   expect(f.errors).toEqual([]);
+});
+
+test('a page saved outside through a temporary file is taken in without a full file sync pass', async () => {
+  const f = await openFolder({ 'folder/note.md': '# Note\n', 'other.md': '# Other\n' });
+  const passesAtStart = f.passes.length;
+  await writeFile(join(f.folder, 'folder/note.md.tmp'), '# Note\n\nEdited outside.\n');
+  await rename(join(f.folder, 'folder/note.md.tmp'), join(f.folder, 'folder/note.md'));
+
+  await f.deliver(['delete', 'folder/note.md.tmp'], ['create', 'folder/note.md']);
+  const projected = await f.runtime.files.project();
+
+  expect(await f.head(storedDocumentPath('folder/note.md'))).toMatchObject({
+    ok: true,
+    content: '# Note\n\nEdited outside.\n',
+  });
+  expect(projected).toMatchObject({ conflicts: [], projection: { conflicts: [] } });
+  expect(f.passes).toHaveLength(passesAtStart);
+  expect(f.errors).toEqual([]);
+});
+
+test('a page keeps its newer text over an older copy saved outside after Git staged another page during its intake', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n', 'other.md': '# Other\n' });
+  const newer = '# Other\n\nTyped in the app.\n';
+  await f.writeThroughApp(storedDocumentPath('other.md'), newer);
+  await f.runtime.files.project();
+  commitAll(f.folder);
+  await f.runtime.files.reconcile();
+  const drain = LocalProjector.prototype.drain;
+  const staged = vi.spyOn(LocalProjector.prototype, 'drain').mockImplementationOnce(async function (
+    this: LocalProjector,
+    options,
+  ) {
+    commitAll(f.folder);
+    return drain.call(this, options);
+  });
+  await writeFile(join(f.folder, 'note.md'), '# Note\n\nEdited outside.\n');
+  await f.deliver(['update', 'note.md']);
+  await f.runtime.files.project();
+  expect(staged).toHaveBeenCalled();
+
+  await writeFile(join(f.folder, 'other.md'), '# Other\n');
+  await f.deliver(['update', 'other.md']);
+  f.clock.advance(3_000);
+  vi.setSystemTime(Date.now() + 3_000);
+  await f.runtime.files.reconcile();
+
+  expect(await f.head(storedDocumentPath('other.md'))).toMatchObject({ content: newer });
+  expect(await f.read('other.md')).toBe(newer);
+  expect(await f.head(storedDocumentPath('note.md'))).toMatchObject({
+    content: '# Note\n\nEdited outside.\n',
+  });
+});
+
+test('an event for a new page beside an edited one runs the full pass that takes both in', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n' });
+  const passesAtStart = f.passes.length;
+  await writeFile(join(f.folder, 'note.md'), '# Note\n\nEdited outside.\n');
+  await writeFile(join(f.folder, 'new.md'), '# Made outside\n');
+
+  await f.deliver(['update', 'note.md'], ['create', 'new.md']);
+  await f.runtime.files.project();
+
+  expect(f.passes.length).toBeGreaterThan(passesAtStart);
+  expect(await f.head(storedDocumentPath('note.md'))).toMatchObject({
+    content: '# Note\n\nEdited outside.\n',
+  });
+  expect(await f.head(storedDocumentPath('new.md'))).toMatchObject({
+    content: '# Made outside\n',
+  });
+});
+
+test('an event that says a link was deleted removes the link the brain had there', async () => {
+  const f = await openFolder({ 'docs/a.md': '# A\n' });
+  await symlink('docs', join(f.folder, 'notes'));
+  await f.runtime.files.reconcile();
+  const links = () => f.runtime.storage.docRegistry.listSymlinks().map(({ path }) => path);
+  expect(links()).toEqual(['notes']);
+  await rm(join(f.folder, 'notes'));
+
+  await f.deliver(['delete', 'notes']);
+  await f.runtime.files.project();
+
+  expect(links()).toEqual([]);
+  expect(await f.read('docs/a.md')).toBe('# A\n');
+});
+
+test('an event that says a folder was deleted removes its pages, in any spelling of its name', async () => {
+  const f = await openFolder({ 'caf\u00e9/a.md': '# A\n', 'note.md': '# Note\n' });
+  await rm(join(f.folder, 'caf\u00e9'), { recursive: true });
+
+  await f.deliver(['delete', 'cafe\u0301']);
+  await f.runtime.files.project();
+
+  expect((await f.head(storedDocumentPath('caf\u00e9/a.md'))).ok).toBe(false);
+  expect((await f.head(storedDocumentPath('note.md'))).ok).toBe(true);
+});
+
+const PARAGRAPHS = '# Note\n\nFirst.\n\nSecond.\n\nThird.\n';
+
+test.for<{ change: string; make: (f: Folder, note: string) => Promise<void> }>([
+  {
+    change: 'an edit',
+    make: (_, note) => writeFile(note, PARAGRAPHS.replace('First.', 'First, outside.')),
+  },
+  {
+    change: 'a new date alone',
+    make: (_, note) => utimes(note, new Date('2024-05-16'), new Date('2024-05-16')),
+  },
+  {
+    change: 'text that is not UTF-8',
+    make: (_, note) => writeFile(note, Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0a])),
+  },
+  {
+    change: 'an emptied file',
+    make: (_, note) => writeFile(note, ''),
+  },
+  {
+    change: 'a deletion',
+    make: (_, note) => rm(note),
+  },
+  {
+    change: 'an edit beside an app edit elsewhere in the page',
+    make: async (f, note) => {
+      await f.writeThroughApp(
+        storedDocumentPath('note.md'),
+        PARAGRAPHS.replace('Third.', 'Third, typed.'),
+      );
+      await writeFile(note, PARAGRAPHS.replace('First.', 'First, outside.'));
+    },
+  },
+  {
+    change: 'an edit to a paragraph the app also changed',
+    make: async (f, note) => {
+      await f.writeThroughApp(
+        storedDocumentPath('note.md'),
+        PARAGRAPHS.replace('Second.', 'Second, typed.'),
+      );
+      await writeFile(note, PARAGRAPHS.replace('Second.', 'Second, outside.'));
+    },
+  },
+])('$change ends the same when an event names the page as after a full pass', async ({ make }) => {
+  const ends = [];
+  for (const settle of ['full pass', 'event'] as const) {
+    const f = await openFolder({ 'note.md': PARAGRAPHS, 'other.md': '# Other\n' });
+    f.holdSavesOutsideAPass();
+    await make(f, join(f.folder, 'note.md'));
+    if (settle === 'event') await f.deliver(['update', 'note.md']);
+    const pass =
+      settle === 'event' ? await f.runtime.files.project() : await f.runtime.files.reconcile();
+    const onDisk = existsSync(join(f.folder, 'note.md')) ? ['note.md', 'other.md'] : ['other.md'];
+    const page = await f.head(storedDocumentPath('note.md'));
+    ends.push({
+      ...(await endState(f, pass, onDisk)),
+      page: page.ok ? { content: page.content, seq: page.version?.seq } : 'gone',
+    });
+    await f.close();
+  }
+
+  expect(ends[1]).toEqual(ends[0]);
 });
 
 test('an app edit with no request behind it reaches disk without a full file sync pass', async () => {

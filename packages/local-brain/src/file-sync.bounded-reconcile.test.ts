@@ -553,7 +553,7 @@ test('a pass that throws is retried after one second, then after five, ahead of 
   const note = join(rig.folder, 'note.md');
   await writeFile(note, '# Applied once the store recovers\n');
   rig.failNextPasses(2);
-  await nativeSubscriptionOn(rig.folder).deliver([{ path: note, type: 'update' }]);
+  rig.files.nudge();
   await rig.settle();
   expect(rig.errors).toHaveLength(1);
 
@@ -581,6 +581,29 @@ test('a pass that throws is retried after one second, then after five, ahead of 
     expect.objectContaining({ message: 'Resident retirement failed' }),
     expect.objectContaining({ message: 'Resident retirement failed' }),
   ]);
+});
+
+test('a second save that no event reports is taken in two seconds after the first, without a full pass', async () => {
+  const rig = await openRig();
+  await rig.settle();
+  const passesBefore = rig.passes.length;
+  const note = join(rig.folder, 'note.md');
+  await writeFile(note, '# First save\n');
+  await nativeSubscriptionOn(rig.folder).deliver([{ path: note, type: 'update' }]);
+  await rig.settle();
+  expect(await rig.head(storedDocumentPath('note.md'))).toMatchObject({
+    content: '# First save\n',
+  });
+
+  await writeFile(note, '# Other save\n');
+  rig.advance(2_000);
+  await rig.settle();
+
+  expect(await rig.head(storedDocumentPath('note.md'))).toMatchObject({
+    content: '# Other save\n',
+  });
+  expect(rig.passes).toHaveLength(passesBefore);
+  expect(rig.errors).toEqual([]);
 });
 
 test('a slow writer keeps its file through a pause in which somebody types on the emptied page', async () => {

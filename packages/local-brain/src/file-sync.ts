@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { type BigIntStats, lstatSync } from 'node:fs';
 import { lstat, open, stat } from 'node:fs/promises';
@@ -382,6 +383,9 @@ const STORE_HOLD_SETTLE_MS = 250;
 const LINKED_HOLD_PROBE_LIMIT = 256;
 const EARLY_WRITE_INTERVAL_MS = 250;
 const FAILED_PASS_RETRIES_MS: readonly number[] = [1_000, 5_000];
+const REPORTED_PATHS_LIMIT = 64;
+const EDITED_PAGES_LIMIT = 16;
+const EDITED_PAGE_BUDGET_MS = 5_000;
 export const BASE_SEQS_TEXT = 'SELECT doc_id, seq FROM base_content WHERE workspace_id = ?';
 
 const log = getLogger('local-file-sync');
@@ -453,6 +457,12 @@ interface PublicationFailedHold {
 }
 
 type ProjectionStatus = Awaited<ReturnType<typeof LocalProjectionJournal.status>>;
+
+interface ReportedPaths {
+  readonly relPaths: readonly string[];
+  readonly observed: Map<string, ObservedEvents[]>;
+  readonly observedFolders: Map<string, ObservedEvents[]>;
+}
 
 interface WaitingForWriter {
   readonly id: DocId;
@@ -1506,17 +1516,33 @@ export class LocalFileSync {
     return this.#settledPass(undefined, 'settle-only');
   }
 
-  async #projectWithoutIntake(): Promise<LocalFileSyncPass | FullPassReason> {
-    const { projector, gitFence } = this.#options;
+  async #intakeWithoutPass(): Promise<
+    | {
+        readonly last: LocalFileSyncPass;
+        readonly waiting: readonly string[];
+        readonly standing: ReadonlySet<string>;
+      }
+    | Extract<FullPassReason, 'no-clean-pass' | 'last-pass-held' | 'intake-pending'>
+  > {
     const last = this.#lastPass;
     if (last === undefined || this.#passFailed) return 'no-clean-pass';
     const conflicts = await this.#standingConflicts();
-    const waiting = new Set(last.held?.filter((id) => this.#options.outsideWrites?.holds(id)));
-    const waitingPaths = new Set([...waiting].map(this.#pathOf));
-    const standing = waiting.size ? new Set([...conflicts, ...waiting]) : conflicts;
+    const waiting = last.held?.filter((id) => this.#options.outsideWrites?.holds(id)) ?? [];
+    const standing = waiting.length > 0 ? new Set([...conflicts, ...waiting]) : conflicts;
     if (!intakeLeftNothingHeld(last, standing, this.#excluded)) return 'last-pass-held';
     if (!this.#intakeIsCurrent(conflicts)) return 'intake-pending';
-    if (!(await this.#examineOwnWrites())) return 'outside-change-reported';
+    return { last, waiting, standing };
+  }
+
+  async #projectWithoutIntake(): Promise<LocalFileSyncPass | FullPassReason> {
+    const { projector, gitFence } = this.#options;
+    const intake = await this.#intakeWithoutPass();
+    if (typeof intake === 'string') return intake;
+    const { last, waiting, standing } = intake;
+    const waitingPaths = new Set(waiting.map(this.#pathOf));
+    const reported = this.#reportedPaths();
+    if (!(await this.#examineOwnWrites()) && !(await this.#takeInReportedEdits(reported)))
+      return 'outside-change-reported';
     if (!(await this.#committedPathsMatchDisk(standing))) return 'disk-differs-from-custody';
     await this.#assertRoot();
     if (gitFence?.observe().kind === 'busy') return 'git-busy';
@@ -1594,18 +1620,176 @@ export class LocalFileSync {
     this.#enqueue(async () => {
       this.#examining = false;
       if (this.#scheduled) return;
-      let own: boolean;
+      const reported = this.#reportedPaths();
+      let accounted: boolean;
       try {
-        own = await this.#examineOwnWrites();
+        accounted = (await this.#examineOwnWrites()) || (await this.#takeInReportedEdits(reported));
       } catch (error) {
         log.warn(
           { err: error, outcome: 'own-write-check-failed' },
           "Checking whether folder events were the host's own writes failed, so a full file sync pass runs",
         );
-        own = false;
+        accounted = false;
       }
-      if (!own && !this.#scheduled) await this.#run();
+      if (!accounted && !this.#scheduled) await this.#run();
     });
+  }
+
+  #reportedPaths(): ReportedPaths {
+    return {
+      relPaths: [...this.#unexamined],
+      observed: snapshotObserved(this.#observed),
+      observedFolders: snapshotObserved(this.#observedFolders),
+    };
+  }
+
+  async #takeInReportedEdits(reported: ReportedPaths): Promise<boolean> {
+    try {
+      return await this.#takeInEditedPages(reported);
+    } catch (error) {
+      log.warn(
+        { err: error, outcome: 'reported-edits-intake-failed' },
+        'Taking in only the pages that folder events named failed, so a full file sync pass runs',
+      );
+      return false;
+    }
+  }
+
+  async #takeInEditedPages({
+    relPaths,
+    observed,
+    observedFolders,
+  }: ReportedPaths): Promise<boolean> {
+    const { projector, root, storage, gitFence } = this.#options;
+    if (relPaths.length > REPORTED_PATHS_LIMIT) return false;
+    const current = await this.#intakeWithoutPass();
+    if (
+      typeof current === 'string' ||
+      gitFence?.unchanged() === false ||
+      !this.#gitKeepNewer.hasSettledHistory()
+    )
+      return false;
+    const decisions = new Map<string, Parameters<WatcherDecisionRecorder>[0]>();
+    const edited: string[] = [];
+    for (const relPath of relPaths) {
+      if (ATOMIC_TEMP_PATH_RE.test(relPath)) continue;
+      const change = await this.#reportedChange(relPath);
+      if (change === 'other') return false;
+      if (change === 'came-and-went') continue;
+      const own = (await this.#ownWriteDecisions([relPath]))?.get(relPath);
+      if (own !== undefined) decisions.set(relPath, own);
+      else if (current.standing.has(change.pageId) || edited.length === EDITED_PAGES_LIMIT)
+        return false;
+      else edited.push(relPath);
+    }
+    const taken = new Set<string>();
+    for (const relPath of edited) {
+      const deadline = performance.now() + EDITED_PAGE_BUDGET_MS;
+      const intake = await this.#takeIn(documentPathOfFile(relPath), deadline, 'watcher');
+      if (intake.kind === 'deferred' || intake.kind === 'refused') return false;
+      this.#unchanged.delete(relPath);
+      if (intake.kind === 'taken-in') taken.add(relPath);
+      const decision = (await this.#ownWriteDecisions([relPath]))?.get(relPath);
+      if (decision !== undefined) decisions.set(relPath, decision);
+      else if (intake.kind === 'none') return false;
+    }
+    if (taken.size > 0) {
+      const projection = await projector.drain({
+        skip: (relPath) => !taken.has(relPath),
+        scope: 'pages',
+      });
+      if (!projectedEverything(projection, current.standing)) return false;
+    }
+    if (!this.#gitKeepNewer.hasSettledHistory()) return false;
+    const record = this.#options.recordWatcherDecision;
+    for (const relPath of relPaths) {
+      settleObservedEvents(
+        observed,
+        this.#observed,
+        relPath,
+        (type) =>
+          type === 'delete' &&
+          !decisions.has(relPath) &&
+          !this.#ingestedRemovals.delete(relPath) &&
+          storage.docRegistry.idForPath(documentPathOfFile(relPath)) === undefined
+            ? 'self-removal-skip'
+            : (decisions.get(relPath) ?? 'dispatched'),
+        record,
+      );
+      settleObservedEvents(
+        observedFolders,
+        this.#observedFolders,
+        relPath,
+        () => 'dispatched',
+        record,
+      );
+    }
+    if (edited.length > 0) {
+      const absolute = edited.map((relPath) => join(root.path, relPath));
+      this.#wakeAfter(RACY_READ_FOLLOW_UP_MS, () => this.#examineChanges(absolute));
+    }
+    return true;
+  }
+
+  async #reportedChange(
+    relPath: string,
+  ): Promise<{ readonly pageId: string } | 'came-and-went' | 'other'> {
+    const { db, bindingId, root, storage } = this.#options;
+    const path = join(root.path, relPath);
+    const onDisk = await lstat(path, { bigint: true }).catch((error: unknown) => {
+      if (isMissingEntry(error)) return undefined;
+      throw error;
+    });
+    const recorded = await db.transaction(
+      (tx) => {
+        const binding = activeBinding(tx, bindingId);
+        if (binding === undefined) return undefined;
+        const pages = tx.query<{ doc_id: string }>(
+          `SELECT m.doc_id FROM doc_mapping m JOIN docs d ON d.doc_id = m.doc_id
+          WHERE m.workspace_id = ? AND m.rel_path = ? AND d.deleted_at IS NULL`,
+          [binding.workspaceId, relPath],
+        ).rows;
+        if (onDisk !== undefined) return { pages, isKnown: true };
+        const isLink =
+          CustodyStore.fromTransaction(tx).symlinks.read(binding.workspaceId, relPath) !== null;
+        const isFolder = tx
+          .query<{ rel_path: string }>(
+            'SELECT rel_path FROM local_projected_folders WHERE binding_id = ?',
+            [bindingId],
+          )
+          .rows.some((folder) => portablePathKey(folder.rel_path) === portablePathKey(relPath));
+        return {
+          pages,
+          isKnown: isLink || isFolder || this.recordsFileAt(tx, relPath, undefined),
+        };
+      },
+      { mode: 'deferred' },
+    );
+    if (recorded === undefined) return 'other';
+    if (onDisk === undefined)
+      return recorded.isKnown || this.#isUntrackedName(relPath) ? 'other' : 'came-and-went';
+    const [page, ...others] = recorded.pages;
+    return page !== undefined &&
+      others.length === 0 &&
+      onDisk.isFile() &&
+      onDisk.nlink === 1n &&
+      !isDatalessFile(path) &&
+      lexicalDocClass(relPath) === 'markdown' &&
+      posix.basename(relPath) !== SKILL_MANIFEST &&
+      this.#options.holdIntake?.(relPath) !== true &&
+      this.#options.holdDocument?.(page.doc_id) !== true &&
+      storage.docRegistry.pathForId(parseDocId(page.doc_id)) === documentPathOfFile(relPath)
+      ? { pageId: page.doc_id }
+      : 'other';
+  }
+
+  #isUntrackedName(relPath: string): boolean {
+    const names = this.#untrackedNames;
+    if (names === undefined) return false;
+    if (names.has(relPath)) return true;
+    const key = portablePathKey(relPath);
+    for (const name of names) if (portablePathKey(name) === key) return true;
+    return false;
   }
 
   #enqueue(operation: () => Promise<unknown>): void {
@@ -2507,7 +2691,7 @@ export class LocalFileSync {
   async #takeIn(
     documentPath: DocumentPath,
     deadline: number,
-    site: 'before-agent-write' | 'agent-write' = 'agent-write',
+    site: 'watcher' | 'before-agent-write' | 'agent-write' = 'agent-write',
   ): Promise<AgentWriteIntake> {
     const { db, storage, root, filter, bindingId, projector, publishResident, gitFence } =
       this.#options;
@@ -2566,6 +2750,8 @@ export class LocalFileSync {
     );
     if (file === 'absent') return NOTHING_TAKEN_IN;
     if (file === 'unstable') return DEFERRED;
+    if (site === 'watcher' && !isUtf8(file.bytes))
+      return { kind: 'refused', reason: 'invalid-utf8' };
     try {
       gitFence?.assertUnchanged();
     } catch (error) {
@@ -2612,8 +2798,9 @@ export class LocalFileSync {
       publishResident(docId, accepted).catch((error: unknown) => {
         log.warn(
           { err: error, stage: 'publish-resident', 'doc.name': documentPath },
-          'An agent write took its file in, but publishing the take-in to the live document failed',
+          'A page took its file in, but publishing the take-in to the live document failed',
         );
+        if (site === 'watcher') throw error;
       });
     const readHiddenText = async (): Promise<readonly AcceptedDecision[] | 'git-moved'> => {
       try {
