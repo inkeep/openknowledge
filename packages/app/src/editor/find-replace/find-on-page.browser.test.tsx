@@ -37,6 +37,12 @@ import {
   textMeasurement,
 } from '../../../tests/foundation/theme-contrast.test-helper';
 import { FindReplaceController } from './FindReplaceController';
+import {
+  expectMarksTinted,
+  highlightStyle,
+  isTinted,
+  markedElements,
+} from './highlight-tint.test-helper';
 import { getFindReplaceState } from './tiptap-find-replace-extension';
 
 const DOC_NAME = 'notes/find-on-page';
@@ -590,7 +596,7 @@ test('Match case and Whole word narrow what Find counts', async () => {
 });
 
 test('in a contrast theme the match Find stands on is filled and the others have a frame', async () => {
-  const { query } = await openPage('One mint, two mints, three mints.');
+  const { query } = await openPage('One mint, two mints, three mints. See #mint and #mints.');
   await userEvent.keyboard(FIND);
   await userEvent.fill(query, 'mint');
   await expect.poll(() => document.querySelectorAll('.ok-find-match')).toHaveLength(3);
@@ -604,6 +610,14 @@ test('in a contrast theme the match Find stands on is filled and the others have
   expect(filled.background).not.toEqual(plain.background);
   expect(filled.ratio).toBeGreaterThanOrEqual(4.5);
   for (const match of others) expect(getComputedStyle(match).outlineStyle).toBe('solid');
+
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  const [tag] = markedElements('ok-find-node-match');
+  expect(highlightStyle(tag, 'ok-find-node-match').textDecorationLine).toBe('underline');
+  const [currentTag] = markedElements('ok-find-node-match-active');
+  expect(highlightStyle(currentTag, 'ok-find-node-match-active').color).not.toBe(
+    highlightStyle(tag, 'ok-find-node-match').color,
+  );
 });
 
 test('Find that is open keeps its words, its count and its marks while a search result shows its place on the page', async () => {
@@ -722,6 +736,9 @@ test('Find lights up the name of a person and the title and description a compon
     { prop: 'title', text: 'Needle' },
     { prop: 'description', text: 'needle' },
   ]);
+  expectMarksTinted('ok-find-node-match', 'ok-find-node-match-active');
+  for (const name of ['ok-find-node-match', 'ok-find-node-match-active'])
+    expect(isTinted(page.getByText('Before').element(), name)).toBe(false);
 
   await bar.getByRole('button', { name: 'Next match' }).click();
   await expect
@@ -731,6 +748,7 @@ test('Find lights up the name of a person and the title and description a compon
     { prop: undefined, text: 'Needle' },
     { prop: 'description', text: 'needle' },
   ]);
+  expectMarksTinted('ok-find-node-match', 'ok-find-node-match-active');
   expect(getComputedStyle(title).backgroundColor).toBe(restingBackground);
   await expect.element(bar.getByRole('button', { name: 'Replace current match' })).toBeDisabled();
   await expect.element(bar.getByRole('button', { name: 'Replace all matches' })).toBeDisabled();

@@ -1876,27 +1876,21 @@ body > .excalidraw.excalidraw-modal-container {
   }
 }
 
-::highlight(ok-find-node-match) {
+.ok-find-atom-match::highlight(ok-find-node-match),
+.ok-find-atom-match *::highlight(ok-find-node-match),
+[data-find-prop]::highlight(ok-find-node-match),
+[data-find-prop] *::highlight(ok-find-node-match),
+[data-comment-message-id] *::highlight(ok-find-comment-match),
+[data-prose-find] *::highlight(ok-find) {
   background-color: color-mix(in oklab, var(--ok-find-match) 28%, transparent);
 }
 
-::highlight(ok-find-node-match-active) {
-  background-color: color-mix(in oklab, var(--ok-find-match-active) 34%, transparent);
-}
-
-::highlight(ok-find-comment-match) {
-  background-color: color-mix(in oklab, var(--ok-find-match) 28%, transparent);
-}
-
-::highlight(ok-find-comment-match-active) {
-  background-color: color-mix(in oklab, var(--ok-find-match-active) 34%, transparent);
-}
-
-::highlight(ok-find) {
-  background-color: color-mix(in oklab, var(--ok-find-match) 28%, transparent);
-}
-
-::highlight(ok-find-active) {
+.ok-find-atom-match::highlight(ok-find-node-match-active),
+.ok-find-atom-match *::highlight(ok-find-node-match-active),
+[data-find-prop]::highlight(ok-find-node-match-active),
+[data-find-prop] *::highlight(ok-find-node-match-active),
+[data-comment-message-id] *::highlight(ok-find-comment-match-active),
+[data-prose-find] *::highlight(ok-find-active) {
   background-color: color-mix(in oklab, var(--ok-find-match-active) 34%, transparent);
 }
 
@@ -1912,15 +1906,21 @@ body > .excalidraw.excalidraw-modal-container {
     color: HighlightText;
   }
 
-  ::highlight(ok-find-node-match),
-  ::highlight(ok-find-comment-match),
-  ::highlight(ok-find) {
+  .ok-find-atom-match::highlight(ok-find-node-match),
+  .ok-find-atom-match *::highlight(ok-find-node-match),
+  [data-find-prop]::highlight(ok-find-node-match),
+  [data-find-prop] *::highlight(ok-find-node-match),
+  [data-comment-message-id] *::highlight(ok-find-comment-match),
+  [data-prose-find] *::highlight(ok-find) {
     text-decoration: underline 2px;
   }
 
-  ::highlight(ok-find-node-match-active),
-  ::highlight(ok-find-comment-match-active),
-  ::highlight(ok-find-active) {
+  .ok-find-atom-match::highlight(ok-find-node-match-active),
+  .ok-find-atom-match *::highlight(ok-find-node-match-active),
+  [data-find-prop]::highlight(ok-find-node-match-active),
+  [data-find-prop] *::highlight(ok-find-node-match-active),
+  [data-comment-message-id] *::highlight(ok-find-comment-match-active),
+  [data-prose-find] *::highlight(ok-find-active) {
     background-color: Highlight;
     color: HighlightText;
   }

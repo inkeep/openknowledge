@@ -69,9 +69,13 @@ export function ProseFindBar({
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: containerRef is a stable ref
+  useEffect(() => () => containerRef.current?.removeAttribute('data-prose-find'), []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: containerRef is a stable ref
   useEffect(() => {
     const root = containerRef.current;
     if (!root || CSS.highlights === undefined) return;
+    root.toggleAttribute('data-prose-find', true);
     const needle = query.trim();
     const startTime = performance.now();
     const { ranges, textLength } =

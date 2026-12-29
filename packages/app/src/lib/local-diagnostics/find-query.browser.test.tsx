@@ -8,6 +8,7 @@ import { ProseFindBar } from '@/components/ProseFindBar';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import { FindReplaceController } from '@/editor/find-replace/FindReplaceController';
+import { expectMarksTinted } from '@/editor/find-replace/highlight-tint.test-helper';
 import { findReplacePluginKey } from '@/editor/find-replace/tiptap-find-replace-extension';
 import { browserDeviceSettings } from '@/settings/root/browser-device-settings';
 import { chooseRecording } from '@/settings/root/browser-device-settings.test-helper';
@@ -162,6 +163,7 @@ describe('a find query is recorded by its size, never its text', () => {
       await userEvent.fill(await screen.findByRole('textbox', { name: /find in file/i }), 'plan');
       await screen.findByText('1/3');
       await expect.poll(viewerMatches).toEqual({ current: ['Plan'], others: ['PLAN', 'plan'] });
+      expectMarksTinted('ok-find', 'ok-find-active');
 
       await userEvent.keyboard('{Enter}');
       await screen.findByText('2/3');

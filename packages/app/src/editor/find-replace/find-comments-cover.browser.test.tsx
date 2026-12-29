@@ -17,6 +17,7 @@ import {
   panelScroller,
   shownCommentMatch,
 } from './comment-match.test-helper';
+import { isTinted, markedElements } from './highlight-tint.test-helper';
 
 const DOC_ID = 'doc_01m7p56r9wf3jtg6dpvx1et073';
 const commentThread = commentThreadsOn({ documentId: DOC_ID, path: 'note.md' });
@@ -99,6 +100,8 @@ test('in a narrow window Find covers the page only for a comment match, and focu
   await expect.element(cover.getByTestId('comment-thread-tiers')).toBeVisible();
   await expect.element(cover.getByTestId('find-replace-bar')).toBeVisible();
   await expect.poll(() => markedText('ok-find-comment-match-active')).toEqual(['pricing']);
+  for (const mark of markedElements('ok-find-comment-match-active'))
+    expect(isTinted(mark, 'ok-find-comment-match-active')).toBe(true);
   await focusReturnHasRun();
   await expect.element(findInput).toHaveFocus();
 
