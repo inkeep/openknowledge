@@ -22,10 +22,12 @@ function EmbeddedDiagram() {
 }
 
 const finger = (x: number, y: number, id = 0) => ({ ...browserPoint(x, y), id });
-const touch = (
-  type: 'touchStart' | 'touchMove' | 'touchEnd',
-  ...touchPoints: ReturnType<typeof finger>[]
-) => cdp().send('Input.dispatchTouchEvent', { type, touchPoints });
+type Fingers = ReturnType<typeof finger>[];
+type TouchType = 'touchStart' | 'touchMove' | 'touchEnd';
+const touch = (type: TouchType, ...touchPoints: Fingers) =>
+  cdp().send('Input.dispatchTouchEvent', { type, touchPoints });
+const touchAt = (timestamp: number, type: TouchType, ...touchPoints: Fingers) =>
+  cdp().send('Input.dispatchTouchEvent', { type, touchPoints, timestamp });
 
 test('panning over sequence messages in an editable drawing never reorders them', async () => {
   await page.viewport(390, 740);
@@ -69,10 +71,11 @@ test('swipe reads the page, tap expands the drawing, pinch and drag explore it, 
   const scrolled = new Promise<void>((resolve) =>
     reader.addEventListener('scrollend', () => resolve(), { once: true }),
   );
-  await touch('touchStart', finger(x, y));
-  await touch('touchMove', finger(x, y - 42));
-  await touch('touchMove', finger(x, y - 80));
-  await touch('touchEnd');
+  const swipedAt = Date.now() / 1000;
+  await touchAt(swipedAt, 'touchStart', finger(x, y));
+  await touchAt(swipedAt + 0.016, 'touchMove', finger(x, y - 40));
+  await touchAt(swipedAt + 0.032, 'touchMove', finger(x, y - 80));
+  await touchAt(swipedAt + 0.048, 'touchEnd');
   await scrolled;
   expect(reader.scrollTop).toBeGreaterThan(0);
   expect(screen.queryByRole('dialog')).toBeNull();
