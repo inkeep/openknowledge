@@ -478,6 +478,8 @@ function computeLfBodySplice(
       onFallback?.('parse-error', err);
     }
   }
+  const kept = keepComponentSpaces(oldBody, oldChildren, walked.splice);
+  if (kept && readsAsPage(kept, looksEqual)) walked = { narrowed: true, splice: kept };
   if (memo !== undefined) {
     try {
       memoizeSplicedBody(memo, { oldBody, oldChildren, newBody, newChildren, walked }, onMemoSkip);
@@ -486,6 +488,55 @@ function computeLfBodySplice(
     }
   }
   return walked.splice;
+}
+
+function keepComponentSpaces(
+  body: string,
+  blocks: readonly RootContent[],
+  splice: MapDrivenSplice,
+): MapDrivenSplice | undefined {
+  const { spliceStart, spliceEnd, newSlice } = splice;
+  const before = body.slice(spliceStart, spliceEnd);
+  if (!/[ \t]$/m.test(before)) return;
+  const ends = new Set<number>();
+  const visit = (node: Nodes, inside: boolean) => {
+    const start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined || end <= spliceStart || start >= spliceEnd)
+      return;
+    if (inside && (node.type === 'paragraph' || node.type === 'heading')) {
+      for (const match of body.slice(start, end).matchAll(/[ \t]$/gm)) {
+        ends.add(start + match.index + 1 - spliceStart);
+      }
+    } else if ('children' in node) {
+      for (const child of node.children) visit(child, inside || node.type === 'mdxJsxFlowElement');
+    }
+  };
+  for (const block of blocks) visit(block, false);
+  if (!ends.size) return;
+  const changes = diffChars(before, newSlice, {
+    maxEditLength: Math.ceil(1_000_000 / Math.max(1, before.length + newSlice.length)),
+  });
+  if (!changes) return;
+  let offset = 0;
+  let kept = '';
+  for (let i = 0; i < changes.length; i++) {
+    const change = changes[i];
+    if (!change.added) offset += change.value.length;
+    if (!change.removed) {
+      kept += change.value;
+      continue;
+    }
+    if (!ends.has(offset) || change.value.includes('\n')) continue;
+    const replacement = changes[i + 1];
+    if (replacement?.added) {
+      if (replacement.value.includes('\n')) continue;
+      kept += replacement.value;
+      i++;
+    }
+    kept += change.value.slice(trimTrailingSpacesAndTabs(change.value).length);
+  }
+  if (kept !== newSlice) return { ...splice, newSlice: kept };
 }
 
 function spliced(body: string, { spliceStart, spliceEnd, newSlice }: MapDrivenSplice): string {

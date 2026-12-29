@@ -271,6 +271,92 @@ test.each([
   },
 );
 
+test.each([
+  ['tab', '<Tabs>\n  <Tab title="Trip">\n    Train leaves\n\n    Pack snacks\n  </Tab>\n</Tabs>\n'],
+  ['callout', '> [!TIP]\n> Train leaves\n>\n> Pack snacks\n'],
+  ['multiline callout', '> [!TIP]\n> Train leaves\n>\n> Pack snacks\n> Bring water\n'],
+  [
+    'accordion',
+    '<Accordion title="Trip">\r\n  Train leaves\r\n\r\n  Pack snacks\r\n</Accordion>\r\n',
+  ],
+])('both writers can finish a word after a space in the same %s', (_, source) => {
+  const { rig, peer } = openMarkdownWithPeer(source);
+  const typeOnPage = (value: string) => {
+    const [line] = peer
+      .getXmlFragment('default')
+      .createTreeWalker((node) => node instanceof Y.XmlText && node.toString().startsWith('Train'));
+    if (!(line instanceof Y.XmlText)) throw new Error('Missing departure line');
+    peer.transact(() => {
+      line.insert(line.length, value);
+      for (let parent = line.parent; parent instanceof Y.XmlElement; parent = parent.parent) {
+        if (parent.nodeName === 'jsxComponent') parent.setAttribute('sourceDirty', true);
+      }
+    });
+    Y.applyUpdate(rig.doc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(rig.doc)));
+  };
+
+  typeOnPage(' ');
+  const text = rig.ytext;
+  const at = source.indexOf('Pack snacks') + 'Pack snacks'.length;
+  text.insert(at, ' for ');
+  const cursor = Y.createRelativePositionFromTypeIndex(text, at + ' for '.length, -1);
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(rig.doc, Y.encodeStateVector(peer)));
+  typeOnPage('at sunrise');
+  const position = Y.createAbsolutePositionFromRelativePosition(cursor, rig.doc);
+  if (!position) throw new Error('Lost Markdown cursor');
+  text.insert(position.index, 'everyone.');
+
+  expect(text.toString()).toBe(
+    source.replace('leaves', 'leaves at sunrise').replace('snacks', 'snacks for everyone.'),
+  );
+  const page = yXmlFragmentToProseMirrorRootNode(rig.xmlFragment, schema).textContent;
+  expect(page).toContain('Train leaves at sunrise');
+  expect(page).toContain('Pack snacks for everyone.');
+});
+
+test.each([
+  ['adds a prefix', ' bottles ', 'Tip: Carry water bottles daily.'],
+  ['adds punctuation', ' bottles ', 'Carry water bottles, daily.'],
+  ['fixes a typo', ' bottless ', 'Carry water bottles daily.'],
+])('Markdown keeps its space when a page writer %s on the same line', (edit, words, expected) => {
+  const { rig, peer } = openMarkdownWithPeer('> [!TIP]\n> Carry water\n');
+  const text = rig.ytext;
+  text.insert(text.length - 1, words);
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(rig.doc, Y.encodeStateVector(peer)));
+  const [line] = peer
+    .getXmlFragment('default')
+    .createTreeWalker((node) => node instanceof Y.XmlText && node.toString().startsWith('Carry'));
+  if (!(line instanceof Y.XmlText)) throw new Error('Missing reminder');
+  const cursor = Y.createRelativePositionFromTypeIndex(text, text.length - 1, -1);
+  if (edit === 'adds a prefix') line.insert(0, 'Tip: ');
+  else if (edit === 'adds punctuation') line.insert(line.length, ',');
+  else line.delete(line.length - 1, 1);
+  Y.applyUpdate(rig.doc, Y.encodeStateAsUpdate(peer));
+  const position = Y.createAbsolutePositionFromRelativePosition(cursor, rig.doc);
+  if (!position) throw new Error('Lost Markdown cursor');
+  text.insert(position.index, 'daily.');
+  expect(text.toString()).toBe(`> [!TIP]\n> ${expected}\n`);
+});
+
+test('a space sent separately in Markdown does not hide the next page edit in a callout', () => {
+  const { rig, peer } = openMarkdownWithPeer('> [!TIP]\n> Train leaves\n>\n> Pack snacks\n');
+  const text = rig.ytext;
+  text.insert(text.length - 1, ' for');
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(rig.doc, Y.encodeStateVector(peer)));
+  text.insert(text.length - 1, ' ');
+  const [line] = peer
+    .getXmlFragment('default')
+    .createTreeWalker((node) => node instanceof Y.XmlText && node.toString() === 'Train leaves');
+  if (!(line instanceof Y.XmlText)) throw new Error('Missing departure line');
+  line.insert(line.length, ' at sunrise');
+  Y.applyUpdate(rig.doc, Y.encodeStateAsUpdate(peer, Y.encodeStateVector(rig.doc)));
+  text.insert(text.length - 1, 'everyone.');
+
+  expect(text.toString()).toBe(
+    '> [!TIP]\n> Train leaves at sunrise\n>\n> Pack snacks for everyone.\n',
+  );
+});
+
 test('a line in a callout stays whole when one person types at its front and another at its end in Markdown', () => {
   const { rig, peer } = openMarkdownWithPeer('> [!TIP]\n> plan Friday\n');
   const [line] = peer
@@ -349,4 +435,10 @@ test.each([
   const { rig } = openMarkdownWithPeer(`${before}\n\nArrive \n`);
   rig.dualMutation(`${after}\n\nArrive\n`, (text) => text.insert(text.length - 1, 'early'));
   expect(rig.ytext.toString()).toBe(`${after}\n\nArrive early\n`);
+});
+
+test('a line break that the page writer removes from a callout stays removed', () => {
+  const { rig } = openMarkdownWithPeer('> [!TIP]\n> One  \n> Two\n');
+  rig.churnedFragmentEdit('> [!TIP]\n> One\n> Two\n');
+  expect(rig.ytext.toString()).toContain('> One\n> Two\n');
 });
