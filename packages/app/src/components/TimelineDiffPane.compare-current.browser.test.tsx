@@ -188,6 +188,23 @@ describe('a Timeline version is compared with the current page', () => {
     expect(within(pane).queryByTestId('timeline-diff-stat')).toBeNull();
   });
 
+  test('Select All takes both excerpts of a version too large to compare', async () => {
+    openPageWith('');
+    serveVersion('New pears\n'.repeat(25_000), 'Old figs\n');
+    const pane = renderPane();
+    pane.parentElement?.setAttribute('data-editor-pane-focused', '');
+    await within(pane).findByRole('heading', { name: 'After' }, { timeout: 10_000 });
+    within(pane).getByTestId('timeline-diff-close').focus();
+
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+
+    const selected = document.getSelection()?.toString() ?? '';
+    const after = pane.querySelector('pre:last-of-type')?.textContent ?? '';
+    expect(selected).toMatch(/^Before\s+Old figs\s+After\s+(New pears\s*)+$/);
+    expect(after).toContain('New pears\nNew pears');
+    expect(selected.trimEnd().endsWith(after.trimEnd())).toBe(true);
+  });
+
   test('a page still syncing is compared only once its synced text arrives', async () => {
     const synced = `## #Hello\n\n${INVITES}`;
     const provider = openPageWith('## Stale local copy\n', { synced: false });

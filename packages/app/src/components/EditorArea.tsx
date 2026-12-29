@@ -460,14 +460,26 @@ function DocumentFrame({
   composer?: ReactNode;
   footer?: ReactNode;
 }) {
+  const pageRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    if (!pageCovered || !page) return;
+    const refuseBrowserUndo = (event: InputEvent) => event.preventDefault();
+    page.addEventListener('beforeinput', refuseBrowserUndo, { capture: true });
+    return () => page.removeEventListener('beforeinput', refuseBrowserUndo, { capture: true });
+  }, [pageCovered]);
   return (
     <div className="relative flex h-full flex-col">
       {above}
       <div className="relative min-h-0 flex-1">
-        <div className="relative h-full" data-page-covered={pageCovered || undefined}>
+        <div
+          ref={pageRef}
+          className={cn('relative h-full', pageCovered && 'invisible')}
+          inert={pageCovered}
+        >
           {activityMount}
-          {covers}
         </div>
+        {covers}
         {composer}
       </div>
       {footer}
@@ -753,6 +765,9 @@ function EditorAreaInner({
     const focused = document.activeElement;
     if (focused === null || focused === document.body) target?.focus({ preventScroll: true });
   }
+  useEffect(() => {
+    if (activeTab === 'timeline') void LazyTimelineDiffPane.preload();
+  }, [activeTab]);
   const closeStackedPanelForDiff = useEffectEvent(() => {
     if (docPanelStacked) setDocPanelCover(false);
   });
@@ -1672,7 +1687,7 @@ function EditorAreaInner({
               <DocChangeNotice documentPath={activePath} />
               <FindReplaceController
                 ref={findRef}
-                activePath={activePath}
+                activePath={showTimelineDiff ? null : activePath}
                 isSourceMode={activeDocumentShowsSource}
                 cover={
                   docPanelCoversEditor && docPanelCoverFindHost !== null

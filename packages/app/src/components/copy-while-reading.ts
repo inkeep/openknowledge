@@ -5,7 +5,11 @@ import { getVisibleEditorForDoc } from '@/editor/active-editor';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
 import { getEditorView } from '@/editor/utils/get-editor-view';
-import { matchesPrimaryModifier, shortcutKey } from '@/lib/keyboard-shortcuts';
+import {
+  isEditableShortcutTarget,
+  matchesPrimaryModifier,
+  shortcutKey,
+} from '@/lib/keyboard-shortcuts';
 import { canTakeFocus } from './editor-destination-focus';
 
 interface PageBeingRead {
@@ -80,15 +84,42 @@ export function useCopyFromTextViewer(view: RefObject<EditorView | null>): void 
   });
 }
 
+export function useCopyFromTimeline(pane: RefObject<HTMLElement | null>): void {
+  useSelectAll(true, (event, selection) => {
+    const reader = pane.current;
+    const focused = document.activeElement;
+    if (!reader || !inFocusedPane(reader) || !focused || isEditableShortcutTarget(focused)) return;
+    if (
+      !focused.contains(reader) &&
+      !reader.contains(focused) &&
+      !focused.matches('[data-timeline-entry-version][aria-pressed="true"]')
+    )
+      return;
+
+    const comparison =
+      reader.querySelector('diffs-container')?.shadowRoot?.querySelector('[data-content]') ??
+      reader.querySelector(
+        '.ok-rendered-diff, .activity-panel-diff > pre, [data-timeline-snapshot]',
+      );
+    const shown = comparison
+      ? [comparison]
+      : [...reader.querySelectorAll('h3:has(+ pre), h3 + pre')];
+    const first = shown[0];
+    const last = shown.at(-1);
+    event.preventDefault();
+    selection.removeAllRanges();
+    if (first && last) selection.setBaseAndExtent(first, 0, last, last.childNodes.length);
+  });
+}
+
+function inFocusedPane(content: HTMLElement): boolean {
+  return content.closest('[data-editor-pane-focused]') !== null && canTakeFocus(content);
+}
+
 function isBeingRead(content: HTMLElement): boolean {
   const focused = document.activeElement;
   return (
-    focused !== null &&
-    focused !== content &&
-    focused.contains(content) &&
-    content.closest('[data-editor-pane-focused]') !== null &&
-    content.closest('[data-page-covered]') === null &&
-    canTakeFocus(content)
+    focused !== null && focused !== content && focused.contains(content) && inFocusedPane(content)
   );
 }
 
@@ -115,7 +146,34 @@ const KEYS_THAT_STRETCH_A_SELECTION = [
   'PageDown',
 ];
 
+function useSelectAll(
+  enabled: boolean,
+  select: (event: KeyboardEvent, selection: Selection) => void,
+) {
+  const selectPage = useEffectEvent(select);
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+      if (!matchesPrimaryModifier(event) || shortcutKey(event) !== 'a') return;
+      const selection = document.getSelection();
+      if (selection) selectPage(event, selection);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [enabled]);
+}
+
 function useReadingSelection(enabled: boolean, resolve: () => PageBeingRead | undefined): void {
+  useSelectAll(enabled, (event, selection) => {
+    const page = resolve();
+    if (!page) return;
+    event.preventDefault();
+    const range = new Range();
+    range.selectNode(page.content);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
   const pageBeingRead = useEffectEvent(resolve);
   useLayoutEffect(() => {
     if (!enabled) return;
@@ -124,18 +182,6 @@ function useReadingSelection(enabled: boolean, resolve: () => PageBeingRead | un
       if (!KEYS_THAT_STRETCH_A_SELECTION.includes(event.key)) return;
       const page = pageBeingRead();
       if (page && isAllMarked(page.content)) event.preventDefault();
-    };
-    const selectPage = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
-      if (!matchesPrimaryModifier(event) || shortcutKey(event) !== 'a') return;
-      const page = pageBeingRead();
-      const selection = document.getSelection();
-      if (!page || !selection) return;
-      event.preventDefault();
-      const range = new Range();
-      range.selectNode(page.content);
-      selection.removeAllRanges();
-      selection.addRange(range);
     };
     const copyPage = (event: ClipboardEvent) => {
       const { clipboardData } = event;
@@ -147,7 +193,6 @@ function useReadingSelection(enabled: boolean, resolve: () => PageBeingRead | un
     };
     const listening = new AbortController();
     const { signal } = listening;
-    document.addEventListener('keydown', selectPage, { signal });
     document.addEventListener('keydown', keepAllMarked, { capture: true, signal });
     document.addEventListener('copy', copyPage, { capture: true, signal });
     return () => listening.abort();

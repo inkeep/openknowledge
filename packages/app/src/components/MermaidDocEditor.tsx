@@ -335,12 +335,14 @@ export function MermaidDocEditor({
     },
   };
 
+  const sectionRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (isSourceMode || readOnly) return;
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (e.defaultPrevented || !mod || shortcutKey(e) !== 'z') return;
       if (isOverlayLayerOpen() || panelBesideText(e.target) !== null) return;
+      if (sectionRef.current?.closest('[inert]')) return;
       const target = e.target;
       if (target instanceof HTMLElement) {
         const tag = target.tagName;
@@ -356,6 +358,7 @@ export function MermaidDocEditor({
 
   return (
     <section
+      ref={sectionRef}
       className="flex h-full min-h-0 flex-col bg-background"
       aria-label={t`Mermaid diagram`}
       data-mermaid-doc-editor=""

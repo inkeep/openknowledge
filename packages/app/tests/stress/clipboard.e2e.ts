@@ -221,16 +221,45 @@ test('Select All with a version from the Timeline open does not take the page un
   workerServer,
 }) => {
   const target = 'recipe.md';
-  await api.seedDocs([{ name: target, markdown: 'Two pears.\n' }]);
+  const code = '```js\nconst weight = 3;\n```';
+  await api.seedDocs([{ name: target, markdown: `Two **pears**.\n\n${code}\n` }]);
+  await page.context().grantPermissions(['clipboard-read'], { origin: workerServer.baseURL });
   await openDocument(page, workerServer.baseURL, target);
   await page.getByRole('tab', { name: 'Timeline' }).click();
-  await page.getByTestId('timeline-entry-open').first().click();
+  const entry = page.getByTestId('timeline-entry-open').first();
+  await entry.click();
   const version = page.getByTestId('timeline-diff-pane');
-  await version.getByText('Two pears.').click();
-  await page.keyboard.press('ControlOrMeta+a');
+  await expect(version.getByText('pears', { exact: true })).toBeVisible();
+  const copied = async () => {
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+c');
+    return clipboardFormats(page);
+  };
+
+  await expect(page.locator('[data-timeline-entry-version][aria-pressed="true"]')).toBeFocused();
+  const formatted = await copied();
   expect(
     await version.evaluate((pane) => document.getSelection()?.getRangeAt(0).intersectsNode(pane)),
   ).toBe(true);
+  expect(formatted.text.trim()).toMatch(/^Two pears\.\s+const weight = 3;$/);
+  expect(formatted.html).toContain('pears');
+  expect(formatted.html).not.toContain('JavaScript');
+
+  await api.replaceDoc(target, 'Three plums.\n');
+  await expect(
+    page.getByRole('textbox', { name: 'Page content', includeHidden: true }),
+  ).toContainText('Three plums.');
+  await version.getByTestId('timeline-diff-render-source').click();
+  await version.getByText('Two **pears**.').click();
+  expect((await copied()).text.trim()).toMatch(
+    /^Two \*\*pears\*\*\.\s+```js\s+const weight = 3;\s+```$/,
+  );
+
+  await version.getByTestId('timeline-diff-compare-current').click();
+  await expect(version.getByText('Three plums.')).toBeVisible();
+  expect((await copied()).text.trim()).toMatch(
+    /^Three plums\.\s+Two \*\*pears\*\*\.\s+```js\s+const weight = 3;\s+```$/,
+  );
 });
 
 test('copying a page for reading leaves its embedded source box alone', async ({

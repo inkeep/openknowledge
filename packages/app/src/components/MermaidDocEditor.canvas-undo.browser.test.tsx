@@ -183,3 +183,26 @@ test.each([
   await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
   expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Alpha] --> B[Beta]\n');
 });
+
+test('undo and redo leave a diagram alone while something covers it, and work again after', async () => {
+  const diagram = await diagramDocument({ readOnly: false });
+  diagram.ownEdit('Alpha', 'Amber');
+  const covered = diagram.canvas.closest('[data-mermaid-doc-editor]')?.parentElement;
+  if (!covered) throw new Error('the diagram has no surrounding page');
+  const close = document.createElement('button');
+  document.body.append(close);
+  onTestFinished(() => close.remove());
+
+  covered.inert = true;
+  close.focus();
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Amber] --> B[Beta]\n');
+
+  covered.inert = false;
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(diagram.ytext.toString()).toBe(SOURCE);
+
+  covered.inert = true;
+  await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+  expect(diagram.ytext.toString()).toBe(SOURCE);
+});

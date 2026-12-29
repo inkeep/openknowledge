@@ -3,6 +3,7 @@
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { Undo2, X } from 'lucide-react';
 import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
+import { useCopyFromTimeline } from '@/components/copy-while-reading';
 import { DiffPresentationBody } from '@/components/DiffPresentationBody';
 import MarkdownIcon from '@/components/icons/markdown.svg?react';
 import TextboxIcon from '@/components/icons/textbox.svg?react';
@@ -144,6 +145,8 @@ export function TimelineDiffPane({
     [version],
   );
   const diffBodyRef = useRef<HTMLDivElement>(null);
+  const paneRef = useRef<HTMLDivElement>(null);
+  useCopyFromTimeline(paneRef);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const restoreButtonRef = useRef<HTMLButtonElement | null>(null);
   const [propertiesOpen, setPropertiesOpen] = useState(true);
@@ -319,6 +322,7 @@ export function TimelineDiffPane({
   return (
     <div
       className="absolute inset-0 z-20 flex flex-col bg-background @container/diff-pane"
+      ref={paneRef}
       data-testid="timeline-diff-pane"
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border px-3 py-2 @[48rem]/diff-pane:grid @[48rem]/diff-pane:grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]">
@@ -492,7 +496,10 @@ export function TimelineDiffPane({
         </div>
       </div>
 
-      <div ref={diffBodyRef} className="min-h-0 flex-1 overflow-auto subtle-scrollbar">
+      <div
+        ref={diffBodyRef}
+        className="min-h-0 flex-1 overflow-auto subtle-scrollbar [&_.ok-codeblock-chrome]:select-none"
+      >
         {result.status === 'ready' && properties !== null && (
           <PropertyDiffBlock
             delta={properties}
@@ -534,7 +541,10 @@ export function TimelineDiffPane({
           retryReason={presentation.retryReason}
         />
         {result.status === 'parent-error' && (
-          <pre className="whitespace-pre-wrap px-4 py-3 font-mono text-xs text-foreground/90">
+          <pre
+            data-timeline-snapshot=""
+            className="whitespace-pre-wrap px-4 py-3 font-mono text-xs text-foreground/90"
+          >
             {result.after}
           </pre>
         )}
