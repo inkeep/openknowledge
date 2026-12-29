@@ -1491,7 +1491,8 @@ section[data-editor-pane-id] {
   inherits: false;
 }
 
-body:has([data-writing-space]) [data-slot="dialog-content"]:has([data-slot="command-input"]) {
+/* STOP: keep this marker on body. With body:has() before a data-slot part, Chrome restyles every such part at each insertion, and pages open slower. */
+body[data-writing-space] [data-slot="dialog-content"]:has([data-slot="command-input"]) {
   top: 0;
 
   @supports (anchor-name: --ok-editor-card) {
@@ -1513,12 +1514,12 @@ body:has([data-writing-space]) [data-slot="dialog-content"]:has([data-slot="comm
   }
 }
 
-body:has([data-writing-space]) [data-app-header],
+body[data-writing-space] [data-app-header],
 [data-writing-space] :is([data-editor-area-header], [data-editor-footer]) {
   display: none;
 }
 
-[data-slot="sidebar-wrapper"]:has(> [data-writing-space]) {
+[data-writing-space] [data-slot="sidebar-wrapper"] {
   --ok-app-header-height: 0px;
 }
 

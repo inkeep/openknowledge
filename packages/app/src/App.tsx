@@ -1189,6 +1189,7 @@ function fitAboveKeyboard(main: HTMLDivElement) {
   const bringBarsBack = () => {
     shownPage.disconnect();
     main.removeAttribute('data-writing-space');
+    document.body.removeAttribute('data-writing-space');
     main.style.removeProperty('--writing-room');
     fit();
   };
@@ -1216,6 +1217,7 @@ function fitAboveKeyboard(main: HTMLDivElement) {
         const height = input ? viewport.height : barsAndTwoLines;
         main.style.setProperty('--writing-room', `${height - top}px`);
         main.setAttribute('data-writing-space', '');
+        document.body.setAttribute('data-writing-space', '');
         shownPage.observe(scroller);
       }
     }
@@ -1229,6 +1231,7 @@ function fitAboveKeyboard(main: HTMLDivElement) {
   viewport.addEventListener('scroll', fit);
   return () => {
     shownPage.disconnect();
+    document.body.removeAttribute('data-writing-space');
     main.removeEventListener('click', resize);
     main.removeEventListener('keyup', resize);
     touch.removeEventListener('change', resize);
