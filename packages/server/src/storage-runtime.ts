@@ -17,6 +17,7 @@ export {
   isReservedForUserTree,
   isSystemDoc,
 } from './cc1-broadcast.ts';
+export { copyDetachedFromSource } from './detached-string.ts';
 export type { ListedPageIdentity, PageReads } from './document-listing.ts';
 export { acquireDocumentMutation, withDocumentMutation } from './document-mutation.ts';
 export { isEditorSession } from './editor-session.ts';

@@ -13,6 +13,7 @@ import type {
   StoredHeadsMentionOptions,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import {
+  copyDetachedFromSource,
   extractPageTitle,
   getLogger,
   isSystemDoc,
@@ -608,6 +609,8 @@ const UNMIRRORED_SQL = `SELECT w.key AS position, s.head_seq AS seq, s.live_byte
   LEFT JOIN doc_md_heads h ON h.doc_id = w.doc_id
  ORDER BY w.key`;
 
+const REMEMBERED_REPLAYS = 2_000;
+
 export function createUnmirroredPageReader(options: {
   readonly db: BrainDb;
   readonly registry: DocLineageResolver;
@@ -617,6 +620,16 @@ export function createUnmirroredPageReader(options: {
 ) => Promise<ReadonlyMap<DocumentPath, ListedPageIdentity>> {
   const { db, registry } = options;
   const reported: UnreplayableReports = new Map();
+  const replayed = new Map<DocId, { readonly state: string; readonly page: ListedPageIdentity }>();
+  const remember = (id: DocId, state: string, page: ListedPageIdentity) => {
+    replayed.delete(id);
+    replayed.set(id, { state, page });
+    if (replayed.size <= REMEMBERED_REPLAYS) return;
+    for (const oldest of replayed.keys()) {
+      replayed.delete(oldest);
+      break;
+    }
+  };
   return async (names, reads = { historyBytes: 0, pages: new Map() }) => {
     const { pages } = reads;
     const targets = names.flatMap((name): StatTarget[] => {
@@ -641,16 +654,25 @@ export function createUnmirroredPageReader(options: {
       }
       if (reads.historyBytes + bytes >= REBUILD_WATCH_BYTES) continue;
       reads.historyBytes += bytes;
+      const state = `${epoch}.${seq}.${name}`;
+      const earlier = replayed.get(id);
+      if (earlier?.state === state) {
+        remember(id, state, earlier.page);
+        pages.set(name, earlier.page);
+        continue;
+      }
       const head = { docId: id, name, epoch, seq };
       const read = await readLaggingHead(db, head, reported, 'listed-empty');
       if (read.outcome === 'omitted') continue;
       const { content } = read.head;
-      pages.set(name, {
+      const page = {
         title: isDocExtension(docFileSuffix(name))
-          ? extractPageTitle(content, name)
+          ? copyDetachedFromSource(extractPageTitle(content, name))
           : fileNameTitle(name),
         size: utf8.encode(content).length,
-      });
+      };
+      pages.set(name, page);
+      if (read.outcome === 'replayed') remember(id, state, page);
     }
     return pages;
   };
