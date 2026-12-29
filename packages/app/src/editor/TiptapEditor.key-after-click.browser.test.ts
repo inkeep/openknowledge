@@ -4,7 +4,7 @@ import { Editor, getSchema, isMacOS } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { afterEach, assert, beforeEach, expect, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { initializeBrainScope } from '@/lib/brain-scope';
@@ -173,6 +173,28 @@ test('a click in an unfocused editor moves the caret to the clicked cell before 
   press(editor, 'Tab');
   expect(editor.state.selection.$from.parent.textContent).toBe('2');
   expect(textblocks(editor.state.doc)).toEqual(['a', 'b', '1', '2']);
+});
+
+test('a double-click and a drag from it select whole words without spaces, even when the page changes meanwhile', async ({
+  onTestFinished,
+}) => {
+  const editor = mountedEditor('我们在本周的**会议**上讨论预算');
+  vi.setSystemTime(new Date());
+  onTestFinished(async () => {
+    vi.useRealTimers();
+    await commands.mouse(['up']);
+  });
+  const word = page.getByText('会议', { exact: true }).element().getBoundingClientRect();
+  const y = word.top + word.height / 2;
+
+  await commands.mouse([{ to: { x: word.left + word.width / 8, y } }, 'down', 'up', 'down']);
+  expect(selectedText(editor)).toBe('会议');
+
+  const { state, view } = editor;
+  view.dom.style.textIndent = `${word.width / 4}px`;
+  view.dispatch(state.tr.insertText('。', endOfTextblock(state.doc, state.doc.textContent)));
+  await commands.mouse([{ to: { x: word.left + word.width / 8, y: y + 4 } }]);
+  expect(selectedText(editor)).toBe('的会议');
 });
 
 test.for([
