@@ -8,6 +8,7 @@ import { switchBrainScope } from '@/lib/brain-scope';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
 import {
   clickWithPointer,
+  dragPressedBlockTo,
   moveHeldPointer,
   pressPointerOn,
 } from '../../tests/foundation/native-pointer.test-helper';
@@ -146,6 +147,108 @@ test('dragging an editable diagram background follows the pointer without draggi
   await userEvent.keyboard('{Escape}');
   await expect.element(page.getByRole('button', { name: 'Pan & zoom' })).toBeVisible();
   expect(editor.state.doc.eq(original)).toBe(true);
+});
+
+const EDIT_WAIT = { timeout: 10_000 };
+
+const SEQUENCE = [
+  'sequenceDiagram',
+  '  participant A as Alice',
+  '  participant B as Bob',
+  '  A->>B: First',
+  '  B->>A: Second',
+  '  A->>B: Last',
+].join('\n');
+
+function middleOf(text: string) {
+  const { left, top, width, height } = page
+    .getByText(text, { exact: true })
+    .first()
+    .element()
+    .getBoundingClientRect();
+  return { x: left + width / 2, y: top + height / 2 };
+}
+
+async function renderSequencePage() {
+  const { editor } = await renderDiagramPage(
+    `Route notes.\n\n${fence(SEQUENCE)}`,
+    'section { height: 590px !important; padding-left: 64px }',
+  );
+  await waitForCamera(editor);
+  const blockDrags = vi.fn();
+  editor.view.dom.addEventListener('dragstart', (event) => {
+    if (!event.defaultPrevented) blockDrags();
+  });
+  const messages = () => {
+    let chart = '';
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'jsxComponent') chart = String(node.attrs.props.chart);
+    });
+    return chart.split('\n').flatMap((line) => (line.includes('->>') ? [line.trim()] : []));
+  };
+  return { editor, blockDrags, messages };
+}
+
+test('a message dragged down a page diagram moves in the sequence, not the block', async () => {
+  const { editor, blockDrags, messages } = await renderSequencePage();
+  const from = middleOf('First');
+  const below = middleOf('Last').y + 30;
+  await commands.mouse([
+    { to: from },
+    'down',
+    { to: { x: from.x, y: from.y + 24 }, steps: 4 },
+    { to: { x: from.x, y: below }, steps: 8 },
+    'up',
+  ]);
+  await expect.poll(messages, EDIT_WAIT).toEqual(['B->>A: Second', 'A->>B: Last', 'A->>B: First']);
+  expect(blockDrags).not.toHaveBeenCalled();
+  expect(editor.state.doc.child(0).textContent).toBe('Route notes.');
+  await userEvent.click(page.getByText('Route notes.'));
+  await userEvent.keyboard('{End} Done.');
+  expect(editor.state.doc.child(0).textContent).toBe('Route notes. Done.');
+});
+
+test('the grip still drags the whole block of an editable page diagram', async () => {
+  const { editor, messages } = await renderSequencePage();
+  const before = messages();
+  const block = editor.view.dom.querySelector('[data-component-type="mermaid"]');
+  if (!block) throw new Error('Missing the diagram block');
+  await commands.mouse([{ to: middleOf('First') }]);
+  const grip = await vi.waitUntil(() => {
+    const found = document.querySelector('.ok-drag-grip');
+    if (!found?.checkVisibility({ visibilityProperty: true })) return null;
+    const { top, bottom } = block.getBoundingClientRect();
+    const box = found.getBoundingClientRect();
+    return box.top + box.height / 2 > top && box.top < bottom ? found : null;
+  });
+  const { left, top, height } = grip.getBoundingClientRect();
+  await pressPointerOn(grip);
+  const note = page.getByText('Route notes.').element().getBoundingClientRect();
+  await dragPressedBlockTo(
+    { clientX: left + 8, clientY: top + height / 2 },
+    { clientX: note.left + 1, clientY: note.top + 2 },
+  );
+  const diagrams = () => editor.state.doc.children.map((node) => node.type.name === 'jsxComponent');
+  await expect.poll(diagrams).toEqual([true, false]);
+  expect(messages()).toEqual(before);
+});
+
+test('a message drawn from a lifeline of a page diagram is added, and the block stays', async () => {
+  const { editor, blockDrags, messages } = await renderSequencePage();
+  const lifeline = { x: middleOf('Alice').x, y: middleOf('First').y };
+  await commands.mouse([{ to: lifeline }, { to: { x: lifeline.x + 3, y: lifeline.y } }]);
+  const plus = await vi.waitUntil(() => editor.view.dom.querySelector('.mw-lifeline-plus'));
+  const { left, top, width, height } = plus.getBoundingClientRect();
+  const from = { x: left + width / 2, y: top + height / 2 };
+  await commands.mouse([
+    { to: from },
+    'down',
+    { to: { x: middleOf('Bob').x, y: from.y }, steps: 10 },
+    'up',
+  ]);
+  await expect.poll(messages, EDIT_WAIT).toHaveLength(4);
+  expect(messages()).toEqual(expect.arrayContaining(['A->>B: message']));
+  expect(blockDrags).not.toHaveBeenCalled();
 });
 
 test('the overview follows toolbar zoom, keyboard pan and reset after motion settles', async () => {

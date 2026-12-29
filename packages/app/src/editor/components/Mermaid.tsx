@@ -565,10 +565,32 @@ export function MermaidView({
         label.ownerDocument.getSelection()?.selectAllChildren(label);
       }
     };
+    let heldPointer: number | undefined;
+    const holdBlock = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') heldPointer = e.pointerId;
+    };
+    const releaseBlock = (e: PointerEvent) => {
+      if (e.pointerId === heldPointer) heldPointer = undefined;
+    };
+    const keepBlockStill = (e: DragEvent) => {
+      if (heldPointer === undefined) return;
+      if (!(e.target instanceof Node) || !e.target.contains(container)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const page = container.ownerDocument;
+    page.addEventListener('dragstart', keepBlockStill, true);
+    page.addEventListener('pointerup', releaseBlock, true);
+    page.addEventListener('pointercancel', releaseBlock, true);
     container.addEventListener('keydown', handleLabelKey, true);
+    container.addEventListener('pointerdown', holdBlock, true);
     for (const type of CANVAS_CONTAINED_EVENTS) container.addEventListener(type, stop);
     return () => {
       container.removeEventListener('keydown', handleLabelKey, true);
+      container.removeEventListener('pointerdown', holdBlock, true);
+      page.removeEventListener('dragstart', keepBlockStill, true);
+      page.removeEventListener('pointerup', releaseBlock, true);
+      page.removeEventListener('pointercancel', releaseBlock, true);
       for (const type of CANVAS_CONTAINED_EVENTS) container.removeEventListener(type, stop);
     };
   }, [canEdit, hasChart, fullScreen]);
