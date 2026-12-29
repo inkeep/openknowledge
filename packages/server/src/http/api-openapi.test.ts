@@ -4,12 +4,7 @@ import { z } from 'zod';
 import type { RouteConfig } from '../api-contract.ts';
 import { documentSchemaCompiler, expectValidOpenApi31Document } from './api-openapi.test-helper.ts';
 import { createApiOpenApiDocument } from './api-openapi.ts';
-import { apiValidationResponses } from './fetch-request.ts';
-import { API_PROBLEMS, apiProblemRef, problemResponse } from './fetch-response.ts';
-import {
-  createPipelineFixture,
-  pipelineFixtureOperation,
-} from './validated-operation.test-helper.ts';
+import { problemResponse } from './fetch-response.ts';
 
 type Document = OpenAPIV3_1.OpenAPIObject;
 type Method = 'get' | 'post' | 'put' | 'delete' | 'head';
@@ -428,6 +423,43 @@ describe('parameters', () => {
     ]);
   });
 
+  test('a POST keeps its parameters beside distinct named input and 201 schemas', () => {
+    const input = z
+      .object({ name: z.string().min(1), count: z.number().int().positive() })
+      .meta({ id: 'NewItem' });
+    const created = z
+      .object({ id: z.number(), count: z.number(), label: z.string() })
+      .meta({ id: 'CreatedItem' });
+    const document = documentOf({
+      method: 'post',
+      path: listing.path,
+      request: {
+        ...listing.request,
+        body: { required: true, content: { 'application/json': { schema: input } } },
+      },
+      responses: { 201: ok(created) },
+    });
+    const operation = operationOf(document, listing.path);
+    expect(operation.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ in: 'path', name: 'projectId', required: true }),
+        expect.objectContaining({ in: 'query', name: 'limit' }),
+        expect.objectContaining({ in: 'header', name: 'x-client', required: true }),
+      ]),
+    );
+    expect(operation.requestBody).toMatchObject({ required: true });
+    const request = requestSchema(document, listing.path);
+    const response = responseSchema(document, listing.path, '201');
+    expect(request).toEqual({ $ref: '#/components/schemas/NewItem' });
+    expect(response).toEqual({ $ref: '#/components/schemas/CreatedItem' });
+    const compile = documentSchemaCompiler(document);
+    const validate = compile(request);
+    expect(validate({ name: 'n', count: 2 })).toBe(true);
+    expect(validate({ name: '', count: 0 })).toBe(false);
+    expect(compile(response)({ id: 7, count: 6, label: 'n' })).toBe(true);
+    expectValidOpenApi31Document(document);
+  });
+
   test('a parameter schema describes the values the request schema accepts', () => {
     const document = documentOf(listing);
     const compile = documentSchemaCompiler(document);
@@ -605,58 +637,17 @@ describe('responses', () => {
     expect(document.components?.schemas).toHaveProperty('ProblemDetails');
   });
 
-  test('shared problem responses are components that exist only when an operation references them', () => {
-    const document = documentOf({
-      method: 'head',
-      path: '/config',
-      request: { query: z.object({}) },
-      responses: {
-        200: { description: 'Configuration headers.' },
-        ...apiValidationResponses({ query: z.object({}) }, true),
-        405: apiProblemRef('MethodNotAllowed'),
-      },
-    });
-    expect(operationOf(document, '/config', 'head').responses?.['400']).toEqual({
-      $ref: '#/components/responses/InvalidRequestHeaders',
-    });
-    expect(Object.keys(document.components?.responses ?? {}).sort()).toEqual([
-      'InternalServerErrorHeaders',
-      'InvalidRequestHeaders',
-      'MethodNotAllowed',
-    ]);
-    expect(document.components?.responses?.InvalidRequestHeaders).toEqual({
-      description: API_PROBLEMS.InvalidRequest.title,
-    });
-    expect(document.components?.responses?.MethodNotAllowed).toEqual({
-      description: API_PROBLEMS.MethodNotAllowed.title,
-      content: {
-        'application/problem+json': { schema: { $ref: '#/components/schemas/ProblemDetails' } },
-      },
-    });
-  });
-
-  test('a problem response uses its own description when it has one', () => {
-    const document = documentOf({
-      method: 'get',
-      path: '/admitted',
-      responses: { 200: ok(z.object({})), 403: apiProblemRef('Forbidden') },
-    });
-    expect(document.components?.responses?.Forbidden).toMatchObject({
-      description: API_PROBLEMS.Forbidden.description,
-    });
-  });
-
   test('the ProblemDetails component accepts the problem bodies the server sends', async () => {
-    const document = documentOf({
-      method: 'get',
-      path: '/problem',
-      responses: { 200: ok(z.object({})), 400: apiProblemRef('InvalidRequest') },
-    });
+    const document = documentOf();
     const validate = documentSchemaCompiler(document)({
       $ref: '#/components/schemas/ProblemDetails',
     });
-    const { status, type, title } = API_PROBLEMS.InvalidRequest;
-    const body = await problemResponse(status, type, title, { detail: 'Bad field.' }).json();
+    const body = await problemResponse(
+      400,
+      'urn:openknowledge:error:invalid-request',
+      'Invalid request.',
+      { detail: 'Bad field.' },
+    ).json();
     expect(validate(body)).toBe(true);
     expect(validate({ ...body, type: 'about:blank' })).toBe(false);
     expect(validate({ ...body, status: 200 })).toBe(false);
@@ -772,68 +763,5 @@ describe('documents', () => {
     );
     expect(document.openapi).toBe('3.1.0');
     expect(document.info).toEqual({ title: 'Titled fixture', version: '1.0.0' });
-  });
-
-  test('uses the same request models, success status and shared validation errors as the runtime', () => {
-    const document = createApiOpenApiDocument([pipelineFixtureOperation], 'Pipeline fixture');
-    const operation = document.paths?.['/items/{id}']?.post;
-    expect(operation?.parameters).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ in: 'path', name: 'id', required: true }),
-        expect.objectContaining({ in: 'query', name: 'multiplier' }),
-        expect.objectContaining({ in: 'header', name: 'x-client', required: true }),
-      ]),
-    );
-    expect(operation?.requestBody).toMatchObject({
-      required: true,
-      content: { 'application/json': { schema: { $ref: '#/components/schemas/FixtureInput' } } },
-    });
-    expect(operation?.responses?.['201']).toMatchObject({
-      content: { 'application/json': { schema: { $ref: '#/components/schemas/FixtureOutput' } } },
-    });
-    expect(Object.keys(operation?.responses ?? {})).toEqual([
-      '201',
-      '400',
-      '408',
-      '413',
-      '415',
-      '500',
-    ]);
-    expect(Object.keys(document.components?.responses ?? {})).toHaveLength(5);
-    expectValidOpenApi31Document(document);
-  });
-
-  test('what the runtime pipeline sends and refuses agrees with its document', async () => {
-    const document = createApiOpenApiDocument([pipelineFixtureOperation], 'Pipeline fixture');
-    const compile = documentSchemaCompiler(document);
-    const app = createPipelineFixture();
-    const send = (body: unknown) =>
-      app.request('/items/7?multiplier=3', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-client': 'pipeline-test' },
-        body: JSON.stringify(body),
-      });
-
-    const created = await send({ name: 'n', count: 2 });
-    expect(created.status).toBe(201);
-    expect(compile(responseSchema(document, '/items/{id}', '201'))(await created.json())).toBe(
-      true,
-    );
-    expect(compile(requestSchema(document, '/items/{id}'))({ name: 'n', count: 2 })).toBe(true);
-
-    const refused = await send({ name: '', count: 0 });
-    expect(refused.status).toBe(400);
-    expect(compile(requestSchema(document, '/items/{id}'))({ name: '', count: 0 })).toBe(false);
-    const declared = operationOf(document, '/items/{id}').responses?.['400'];
-    const invalid =
-      declared !== undefined && '$ref' in declared
-        ? document.components?.responses?.[declared.$ref.replace('#/components/responses/', '')]
-        : declared;
-    const problem =
-      invalid !== undefined && 'content' in invalid
-        ? invalid.content?.['application/problem+json']?.schema
-        : undefined;
-    expect(problem).toBeDefined();
-    expect(compile(problem)(await refused.json())).toBe(true);
   });
 });

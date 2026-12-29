@@ -26,6 +26,7 @@ describe('isJsonContentType', () => {
     ['application/jsonp'],
     ['application/+json'],
     ['text/json'],
+    ['text/application/json'],
     ['application/xml'],
   ])('refuses %s', (contentType) => {
     expect(isJsonContentType(contentType)).toBe(false);

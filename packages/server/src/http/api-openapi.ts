@@ -8,7 +8,6 @@ import {
   type ZodOpenApiResponseObject,
 } from 'zod-openapi';
 import type { ReferenceConfig, ResponseConfig, RouteConfig } from '../api-contract.ts';
-import { API_PROBLEMS, apiProblemRef } from './fetch-response.ts';
 
 interface ApiKeySecurityScheme {
   readonly [extension: `x-${string}`]: unknown;
@@ -96,34 +95,6 @@ function zodOperation(operation: RouteConfig): ZodOpenApiOperationObject {
   };
 }
 
-function problemResponses(
-  operations: readonly RouteConfig[],
-): Record<string, ZodOpenApiResponseObject> {
-  const references = new Set(
-    operations.flatMap(({ responses }) => Object.values(responses).flatMap(authoredRefs)),
-  );
-  const responses: Record<string, ZodOpenApiResponseObject> = {};
-  for (const name of Object.keys(API_PROBLEMS) as Array<keyof typeof API_PROBLEMS>) {
-    for (const head of [false, true]) {
-      if (!references.has(apiProblemRef(name, head).$ref)) continue;
-      const problem = API_PROBLEMS[name];
-      responses[`${name}${head ? 'Headers' : ''}`] = {
-        description: 'description' in problem ? problem.description : problem.title,
-        ...(head
-          ? {}
-          : {
-              content: {
-                'application/problem+json': {
-                  schema: { $ref: '#/components/schemas/ProblemDetails' },
-                },
-              },
-            }),
-      };
-    }
-  }
-  return responses;
-}
-
 function resolves(document: unknown, ref: string): boolean {
   if (!ref.startsWith('#/')) return false;
   let node = document;
@@ -183,7 +154,6 @@ export function createApiOpenApiDocument(
       paths,
       components: {
         schemas: { ProblemDetails: ProblemDetailsSchema },
-        responses: problemResponses(operations),
         securitySchemes: { ...securitySchemes },
       },
     },
