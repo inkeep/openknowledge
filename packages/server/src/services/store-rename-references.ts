@@ -6,7 +6,7 @@ import {
   SUPPORTED_DOC_EXTENSIONS,
 } from '@inkeep/openknowledge-core';
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { applyFastDiff } from '@inkeep/openknowledge-core/rename-links';
+import { applyFastDiff, stripFrontmatter } from '@inkeep/openknowledge-core/rename-links';
 import type {
   LinksNotRewrittenReason,
   SkippedLinkPage,
@@ -377,32 +377,17 @@ function skippedPage(
 
 type PageStageDeps = Pick<
   StoreRenameReferenceDeps,
-  'documents' | 'replayStoredState' | 'pageGrowthLimit' | 'rewritesPage'
+  'documents' | 'replayStoredState' | 'pageGrowthLimit'
 >;
 
 type PageRewrite = (content: string, name: DocumentPath) => RenameRewriteResult;
 
-async function stagePageRewrite(
-  deps: PageStageDeps,
-  name: DocumentPath,
-  content: string | undefined,
-  rewrite: PageRewrite,
-): Promise<PageStage> {
-  if (!rewritesReferencesIn(deps, name)) return { kind: 'unchanged' };
-  try {
-    return await preparePageRewrite(deps, name, content, rewrite);
-  } catch (error) {
-    return skippedPage(name, 'rewrite_failed', { err: error });
-  }
-}
-
 async function preparePageRewrite(
   deps: PageStageDeps,
   name: DocumentPath,
-  content: string | undefined,
   rewrite: PageRewrite,
+  stagedEpoch?: string,
 ): Promise<PageStage> {
-  if (content !== undefined && rewrite(content, name).rewrites === 0) return { kind: 'unchanged' };
   const scratch = new Y.Doc();
   try {
     let replayed: StoredStateReplay;
@@ -417,6 +402,8 @@ async function preparePageRewrite(
       if (replayed.reason === 'not-found') return { kind: 'unchanged' };
       return skippedPage(name, 'unreadable', { read: replayed.reason, cause: replayed.cause });
     }
+    if (stagedEpoch !== undefined && replayed.version.epoch !== stagedEpoch)
+      return { kind: 'unchanged' };
     const document = deps.documents.get(name);
     const resident =
       document === undefined ? undefined : { document, state: Y.encodeStateAsUpdate(document) };
@@ -744,7 +731,7 @@ function chunkCommitter(
     readonly onUncaptured: StagedWritesCommit['onUncaptured'];
     readonly extendWindow: OpenLinkRenameWindow['extend'] | undefined;
   },
-  restage: (name: DocumentPath) => Promise<PageStage>,
+  restage: (name: DocumentPath, stagedEpoch: string) => Promise<PageStage>,
 ): ChunkCommitter {
   let chunk: PreparedRenameWrite[] = [];
   const stopWith = (notRewritten: LinkRewriteStop, error: unknown) =>
@@ -801,9 +788,9 @@ function chunkCommitter(
   };
   const commitPages = (writes: readonly PreparedRenameWrite[]) =>
     withActionRenewal(commit.authority, () => commitPagesOnce(writes));
-  const commitAlone = async (name: DocumentPath) => {
+  const commitAlone = async ({ documentName: name, version }: PreparedRenameWrite) => {
     for (let attempt = 1; ; attempt++) {
-      const staged = await restage(name);
+      const staged = await restage(name, version.epoch);
       if (staged.kind === 'unchanged') return;
       if (staged.kind === 'stopped') return stopWith(staged.stop, staged.error);
       if (staged.kind === 'skipped') {
@@ -860,9 +847,9 @@ function chunkCommitter(
         'a rename could not commit a chunk of linking pages together and retries them one by one',
       );
     }
-    for (const { documentName } of writes) {
+    for (const write of writes) {
       if (progress.notRewritten !== undefined) return;
-      await commitAlone(documentName);
+      await commitAlone(write);
     }
   };
   const flush = async () => {
@@ -1011,6 +998,29 @@ export async function rewriteStoreRenameReferences(
       log.warn(rewriteOutcomeLog(progress, mappings), 'a rename rewrote no links');
       return report();
     }
+    const propertyOnly: DocumentPath[] = [];
+    let stagedPages = 0;
+    const prepare = async (
+      name: DocumentPath,
+      content?: string,
+      stagedEpoch?: string,
+    ): Promise<PageStage> => {
+      if (!rewritesReferencesIn(deps, name)) return { kind: 'unchanged' };
+      const moved = (previousNames.get(name) ?? name) !== name;
+      try {
+        if (content !== undefined) {
+          const result = rewrite(content, name);
+          if (result.rewrites === 0) return { kind: 'unchanged' };
+          if (!moved && stripFrontmatter(content).body === stripFrontmatter(result.markdown).body) {
+            propertyOnly.push(name);
+            return { kind: 'unchanged' };
+          }
+        }
+        return await preparePageRewrite(deps, name, rewrite, moved ? stagedEpoch : undefined);
+      } catch (error) {
+        return skippedPage(name, 'rewrite_failed', { err: error });
+      }
+    };
     const committer = chunkCommitter(
       deps,
       progress,
@@ -1023,13 +1033,15 @@ export async function rewriteStoreRenameReferences(
         onUncaptured,
         extendWindow,
       },
-      (name) => stagePageRewrite(deps, name, undefined, rewrite),
+      (name, stagedEpoch) => prepare(name, undefined, stagedEpoch),
     );
     const stopped = () => progress.notRewritten !== undefined;
     const stage = async (name: DocumentPath, content: string | undefined) => {
-      const staged = await stagePageRewrite(deps, name, content, rewrite);
-      if (staged.kind === 'staged') await committer.add(staged.write);
-      else if (staged.kind === 'skipped') progress.skipped.push(staged.skip);
+      const staged = await prepare(name, content);
+      if (staged.kind === 'staged') {
+        stagedPages++;
+        await committer.add(staged.write);
+      } else if (staged.kind === 'skipped') progress.skipped.push(staged.skip);
       else if (staged.kind === 'stopped')
         stopRewrite(progress, mappings, staged.stop, staged.error);
     };
@@ -1043,6 +1055,11 @@ export async function rewriteStoreRenameReferences(
     for (const [name, content] of residents) {
       if (stopped()) break;
       await stage(name, content);
+    }
+    if (stagedPages + propertyOnly.length > LINK_REWRITE_CHUNK_PAGES) await committer.flush();
+    for (const name of propertyOnly) {
+      if (stopped()) break;
+      await stage(name, undefined);
     }
     await committer.flush();
     log.info(rewriteOutcomeLog(progress, mappings), 'a rename rewrote links to the moved pages');

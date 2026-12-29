@@ -18,6 +18,7 @@ import {
   StaleStagedWriteError,
   StorageFullRefusedError,
   type StoredHeadEntry,
+  type StoredHeadVersion,
   type UnsettledResident,
   WRITE_LEASE_LOST_ERROR_NAME,
 } from '../storage/providers.ts';
@@ -463,6 +464,78 @@ describe('rewriting links after a rename in the store', () => {
     } finally {
       live.destroy();
     }
+  });
+
+  test('when pages change before their commit, a page made in the place of a moved one is neither changed nor reported', async () => {
+    const pages: Record<string, string> = {
+      'new-name.md': '# Project\n',
+      'archive/edited.md': '[Plan](./plan.md)\n',
+      'archive/late.md': '[Plan](./plan.md)\n',
+      'archive/ref.md': '[Plan](./plan.md)\n',
+      'notes/plan.md': '# Plan\n',
+      'notes.md': 'See [[old-name]].\n',
+    };
+    const { deps, commits } = storeDeps({ pages });
+    const versions = new Map<string, StoredHeadVersion>();
+    const versionOf = (name: string) => versions.get(name) ?? { epoch: 'e1', seq: 1 };
+    const replacePage = (name: string) => versions.set(name, { epoch: 'e2', seq: 1 });
+    const attempts: string[][] = [];
+
+    const links = await rewriteStoreRenameReferences(
+      {
+        ...deps,
+        pageGrowthLimit: 100,
+        replayStoredState: async (name, into) => {
+          const replayed = await deps.replayStoredState(name, into);
+          return replayed.ok ? { ok: true, version: versionOf(name) } : replayed;
+        },
+        commitStagedWrites: async (commit) => {
+          const names: string[] = commit.writes.map(({ documentName }) => documentName).sort();
+          attempts.push(names);
+          if (attempts.length === 1) {
+            versions.set('archive/edited.md', { epoch: 'e1', seq: 2 });
+            replacePage('archive/ref.md');
+            pages['archive/ref.md'] = `${'x'.repeat(100)} [Plan](./plan.md)\n`;
+            replacePage('notes.md');
+          } else if (names.includes('archive/late.md')) replacePage('archive/late.md');
+          for (const { name, version } of commit.expectedHeads ?? []) {
+            const current = versionOf(name);
+            if (version.epoch !== current.epoch || version.seq !== current.seq)
+              throw new StaleStagedWriteError();
+          }
+          return deps.commitStagedWrites(commit);
+        },
+      },
+      [
+        { from: storedDocumentPath('old-name.md'), to: storedDocumentPath('new-name.md') },
+        ...['edited.md', 'late.md', 'ref.md'].map((name) => ({
+          from: storedDocumentPath(`notes/${name}`),
+          to: storedDocumentPath(`archive/${name}`),
+        })),
+      ],
+      [],
+      [],
+      attribution,
+      undefined,
+    );
+
+    expect(attempts[0]).toEqual([
+      'archive/edited.md',
+      'archive/late.md',
+      'archive/ref.md',
+      'notes.md',
+    ]);
+    expect(attempts).toContainEqual(['archive/late.md']);
+    expect(
+      commits.flatMap(({ writes }) => writes.map(({ documentName }) => documentName)).sort(),
+    ).toEqual(['archive/edited.md', 'notes.md']);
+    expect(links).toEqual({
+      rewritten: [
+        { documentPath: 'archive/edited.md', rewrites: 1 },
+        { documentPath: 'notes.md', rewrites: 1 },
+      ],
+      skipped: [],
+    });
   });
 
   test('an untouched linking page commits in one batch', async () => {
@@ -926,6 +999,85 @@ describe('links a move cannot rewrite are skipped or reported, never thrown', ()
       skipped: [{ documentPath: 'notes/a.md', reason: 'changing' }],
     });
     expect([admissions, commits.length]).toEqual([1, 0]);
+  });
+
+  const PROPERTY_LINK = '---\nproject: "[[old-name]]"\n---\n';
+
+  function propertyLinkingPages(count: number): Record<string, string> {
+    return Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [
+        `meeting-${i}.md`,
+        `${PROPERTY_LINK}See [[other]].\n`,
+      ]),
+    );
+  }
+
+  test('a large rename commits pages with body changes and moved pages before pages with only property changes', async () => {
+    const meetings = propertyLinkingPages(LINK_REWRITE_CHUNK_PAGES);
+    const live = openDocument('See [[old-name]].\n');
+    const { deps, commits } = storeDeps({
+      pages: {
+        'new-name.md': '# Project\n',
+        ...meetings,
+        'archive/ref.md': '---\nplan: "[Plan](./plan.md)"\n---\n',
+        'notes/plan.md': '# Plan\n',
+        'mixed.md': `${PROPERTY_LINK}[Project](old-name.md)\n`,
+        'open.md': '',
+        'notes.md': '[[old-name]]\n',
+      },
+      resident: new Map([['open.md', live]]),
+    });
+
+    await rewriteStoreRenameReferences(
+      {
+        ...deps,
+        commitStagedWrites: async (commit) => {
+          if (commit.writes.length < LINK_REWRITE_CHUNK_PAGES)
+            await new Promise((resolve) => setImmediate(resolve));
+          return deps.commitStagedWrites(commit);
+        },
+      },
+      [
+        ...MOVE,
+        { from: storedDocumentPath('notes/ref.md'), to: storedDocumentPath('archive/ref.md') },
+      ],
+      [],
+      [],
+      attribution,
+      undefined,
+    );
+
+    live.destroy();
+    expect(commits.map(({ writes }) => writes.map((write) => write.documentName).sort())).toEqual([
+      ['archive/ref.md', 'mixed.md', 'notes.md', 'open.md'],
+      Object.keys(meetings).sort(),
+    ]);
+  });
+
+  test('one full chunk of pages with body and property changes stays one commit beside a page that is too large', async () => {
+    const meetings = propertyLinkingPages(LINK_REWRITE_CHUNK_PAGES - 1);
+    const { deps, commits } = storeDeps({
+      pages: {
+        'new-name.md': '# Project\n',
+        ...meetings,
+        'notes.md': '[[old-name]]\n',
+        'long.md': `${'x'.repeat(100)} [[old-name]]\n`,
+      },
+    });
+
+    const links = await rewriteStoreRenameReferences(
+      { ...deps, pageGrowthLimit: 100 },
+      MOVE,
+      [],
+      [],
+      attribution,
+      undefined,
+    );
+
+    expect(links.skipped).toEqual([{ documentPath: 'long.md', reason: 'too_large' }]);
+    expect(commits.map(({ writes }) => writes.map((write) => write.documentName).sort())).toEqual([
+      [...Object.keys(meetings), 'notes.md'].sort(),
+    ]);
   });
 
   test('130 linking pages commit in three chunks', async () => {
