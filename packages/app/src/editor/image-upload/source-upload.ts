@@ -1,5 +1,13 @@
 import { isolateHistory } from '@codemirror/commands';
-import { Annotation, type ChangeSpec, type Text, type TransactionSpec } from '@codemirror/state';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import {
+  Annotation,
+  countColumn,
+  EditorSelection,
+  type EditorState,
+  type Text,
+  type TransactionSpec,
+} from '@codemirror/state';
 import {
   Decoration,
   type EditorView,
@@ -40,12 +48,25 @@ interface Paste {
   step?: UndoStep;
 }
 
+interface Stretch {
+  from: number;
+  to: number;
+  gaps: number;
+  readonly splitsLine: boolean;
+}
+
 interface Picture {
   pos: number;
+  tag?: string;
+  stretch?: Stretch;
+  follows?: Picture;
+  captionStays?: boolean;
+  overtakenBy?: Picture;
   readonly widget: UploadWidget;
   readonly paste: Paste;
-  link?: { tag: string; from: number; to: number; readonly splitsLine: boolean };
 }
+
+const endOf = ({ pos, tag = '' }: Picture) => pos + tag.length;
 
 interface SourcePage {
   readonly documentPath: string;
@@ -54,38 +75,93 @@ interface SourcePage {
   readonly provider: HocuspocusProvider;
 }
 
-const PICTURE_START = /^ *(?:(?:[-*+]|\d+[.)])\s+)?(?=<img |!\[)/;
-const pictureIndent = (line: string) => ' '.repeat(PICTURE_START.exec(line)?.[0].length ?? 0);
+const QUOTE_SIGNS = /^(?: {0,3}> ?)+/;
+const LONE_PICTURE = /^<img [^>]*\/>$/;
+const ITEM_START = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
+const spaceBefore = (line: string) => /^[ \t]*/.exec(line)?.[0] ?? '';
+const columns = (space: string) => countColumn(space, 4);
 
-function pictureText(doc: Text, pos: number, image: string, cell: boolean, first: boolean): string {
-  if (cell) return image;
+interface Gaps {
+  readonly before: string;
+  readonly after: string;
+}
+
+const NO_GAPS: Gaps = { before: '', after: '' };
+
+function gapsAround(state: EditorState, pos: number, top: number): Gaps {
+  const { doc } = state;
   const line = doc.lineAt(pos);
-  const left = doc.sliceString(line.from, pos);
+  const typed = doc.sliceString(line.from, pos);
+  const [quote = ''] = QUOTE_SIGNS.exec(typed) ?? [];
+  const left = typed.slice(quote.length);
   const right = doc.sliceString(pos, line.to);
-  const [marker = ''] = /^\s*(?:[-*+]|\d+[.)])\s+/.exec(left) ?? [];
-  if (!first) {
-    const indent = pictureIndent(left);
-    if (indent) return `\n${indent}${image}`;
-    const mayFollow = left ? !left.trim() : !right || pictureIndent(right);
-    const indentAbove =
-      mayFollow && line.number > 1 ? pictureIndent(doc.line(line.number - 1).text) : '';
-    if (indentAbove) return `${indentAbove.slice(left.length)}${image}\n${left}`;
+  const lineAt = (number: number) => {
+    const text = number > 0 && number <= doc.lines ? doc.line(number).text : '';
+    return text.startsWith(quote.trimEnd()) ? text.slice(quote.length) : text;
+  };
+  const isItem = (number: number, marker: string) => {
+    const { to } = doc.line(number);
+    const start = to - lineAt(number).length;
+    return blockAround(state, start + marker.trimEnd().length, -1, 'ListItem') !== null;
+  };
+  const isCode =
+    (blockAround(state, pos, -1, 'CodeBlock') ?? blockAround(state, pos, 1, 'CodeBlock')) !== null;
+  const [marker = ''] = (!isCode && ITEM_START.exec(left)) || [];
+  const words = left.slice(marker.length).trim();
+  const below = lineAt(line.number + 1);
+  const ownIndent = marker ? marker.replace(/\S/g, ' ') : spaceBefore(left);
+  const isEmptyLine = !left && !right;
+  const mayBeInStep = !isCode || blockAround(state, pos, -1, 'ListItem') !== null;
+  const step = mayBeInStep
+    ? stepAround(isEmptyLine ? spaceBefore(below) : ownIndent, line.number, lineAt, isItem)
+    : 0;
+  const isAsDeepAsCode = !left.trim() && !right && columns(ownIndent) - step > 3;
+  const indent =
+    isEmptyLine || isCode || isAsDeepAsCode ? ' '.repeat(step) : marker || step ? ownIndent : '';
+  const quoted = quote && `${quote.trimEnd()} `;
+  const nextLine = `\n${quoted}${indent}`;
+  const atEnd = pos === doc.length ? '\n' : '';
+  const paragraph = blockAround(state, pos, -1, 'Paragraph', 'Task');
+  const isLonePicture = LONE_PICTURE.test(words) && paragraph && paragraph.from >= line.from;
+  if (indent && paragraph && !isLonePicture)
+    return { before: words && nextLine, after: right ? nextLine : atEnd };
+  const blankLine = `\n${quote.trimEnd()}`;
+  const above = marker || line.from <= top ? '' : lineAt(line.number - 1);
+  const touchesAbove = above.trim() || (!marker && spaceBefore(left) !== indent);
+  const touchesBelow = below.trim() && columns(spaceBefore(below)) >= columns(indent);
+  const rest = `${blankLine}\n${quoted}${isCode ? ownIndent : indent}`;
+  return {
+    before: words ? blankLine + nextLine : touchesAbove ? nextLine : '',
+    after: right ? rest : touchesBelow ? blankLine : atEnd,
+  };
+}
+
+const hasTextOnBothSides = (doc: Text, from: number, to: number) =>
+  Boolean(
+    doc.sliceString(doc.lineAt(from).from, from).trim() &&
+      doc.sliceString(to, doc.lineAt(to).to).trim(),
+  );
+
+function stepAround(
+  indent: string,
+  from: number,
+  lineAt: (number: number) => string,
+  isItem: (number: number, marker: string) => boolean,
+): number {
+  for (let number = from - 1; indent && number > 0; number--) {
+    const text = lineAt(number);
+    const [marker = ''] = ITEM_START.exec(text) ?? [];
+    const step = columns(marker);
+    if (step && step <= columns(indent) && isItem(number, marker)) return step;
+    if (/^\S/.test(text)) return 0;
   }
-  const gap = marker ? `\n${' '.repeat(marker.length)}` : '\n\n';
-  const before = left.length > marker.length ? gap : '';
-  if (right) return before + image + gap;
-  if (!left)
-    return (
-      (line.number > 1 && doc.line(line.number - 1).length ? '\n' : '') +
-      image +
-      (pos === doc.length ? '\n\n' : '\n')
-    );
-  const following = doc.sliceString(pos, pos + 3);
-  const after =
-    !following || (first && !marker && following.startsWith('\n\n') && following.length > 2)
-      ? '\n'
-      : '';
-  return before + image + after;
+  return 0;
+}
+
+function blockAround(state: EditorState, pos: number, side: -1 | 1, ...blocks: string[]) {
+  let node = (ensureSyntaxTree(state, pos, 50) ?? syntaxTree(state)).resolveInner(pos, side);
+  while (node.parent && !blocks.includes(node.name)) node = node.parent;
+  return node.parent && node;
 }
 
 const changingPicture = Annotation.define<Picture>();
@@ -137,13 +213,40 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
       if (later.after === paste.after) later.after = step;
     paste.step = step;
   };
+  const isWaiting = ({ tag }: Picture) => tag === undefined;
+  const stretches = () =>
+    new Set(
+      Array.from(pictures, ({ stretch }) => stretch).filter((stretch) => stretch !== undefined),
+    );
+  const placeOf = ({ pos, follows }: Picture) =>
+    follows?.tag || follows?.captionStays ? view.state.doc.lineAt(pos).to : pos;
+  const withItsGap = (picture: Picture, { from, to, gaps, splitsLine }: Stretch) => {
+    const { doc } = view.state;
+    const { pos } = picture;
+    const end = endOf(picture);
+    const lead = doc.sliceString(doc.lineAt(pos).from, pos).replace('\uFEFF', '');
+    const plain = (text: string) => (QUOTE_SIGNS.test(lead) ? text.replaceAll('>', ' ') : text);
+    const above = plain(doc.sliceString(from, pos));
+    const below = plain(doc.sliceString(end, to));
+    const isUntouched = !(above + below).trim() && to - from - (end - pos) <= gaps;
+    if (isUntouched && (splitsLine || !hasTextOnBothSides(doc, from, to))) return { from, to };
+    if (!below.trim()) {
+      const [gap = ''] = /(?:\n[ \t]*)+$/.exec(above) ?? [];
+      return { from: pos - gap.length, to: end };
+    }
+    const indent = plain(lead).replace(/\S/g, ' ');
+    const [blankLines = ''] = /^(?:[ \t]*\n)+/.exec(below) ?? [];
+    const next = end + blankLines.length;
+    const isIndented = plain(doc.sliceString(next, next + indent.length)) === indent;
+    return { from: pos, to: blankLines && isIndented ? next + indent.length : end };
+  };
   const leaveOut = (paste: Paste) => {
     for (const picture of pictures)
-      if (!picture.link && picture.paste === paste) pictures.delete(picture);
+      if (isWaiting(picture) && picture.paste === paste) pictures.delete(picture);
     view.dispatch({});
   };
   const undoWhileWaiting = () => {
-    const newest = Array.from(pictures).findLast(({ link }) => !link);
+    const newest = Array.from(pictures).findLast(isWaiting);
     if (!newest) return false;
     const { undoStack } = undoManager;
     const older = undoStack.splice(0, placeInHistory(newest.paste));
@@ -159,7 +262,7 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
   };
   const keepAwayAfterUndo = ({ stackItem, type }: { stackItem: UndoStep; type: string }) => {
     const waiting = Array.from(pictures).find(
-      ({ link, paste }) => !link && paste.step === stackItem,
+      (picture) => isWaiting(picture) && picture.paste.step === stackItem,
     );
     if (type === 'undo' && waiting) leaveOut(waiting.paste);
   };
@@ -171,8 +274,14 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
     if (!admitPageUpload({ editable: editable(), singleFile }, files)) return true;
     undoManager.stopCapturing();
     const paste: Paste = { after: undoManager.undoStack.at(-1) };
-    const place = Math.max(pos, endOfProperties());
-    let first = true;
+    const { doc, selection } = view.state;
+    const line = doc.lineAt(Math.max(pos, endOfProperties()));
+    const [head = ''] = /^\uFEFF?[ \t]*/.exec(line.text) ?? [];
+    const place = Math.max(pos, line.from + head.length);
+    const cursors = selection.ranges.filter((range) => range.empty && range !== selection.main);
+    view.dispatch({
+      selection: EditorSelection.create([EditorSelection.cursor(place), ...cursors]),
+    });
     let linkedPaths: readonly string[] | undefined;
     const imageOf = (path: string) =>
       sidebarDropSourceText({ kind: 'file', path }, documentPath, {
@@ -182,28 +291,25 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
       const origin =
         entry === 'paste' ? ({ entry, intake: 'clipboard_paste' } as const) : { entry };
       void uploadAt(file, documentPath, origin, (_, element) => {
-        const picture: Picture = { pos: place, widget: new UploadWidget(element), paste };
+        const widget = new UploadWidget(element);
+        const picture: Picture = { pos: place, widget, paste };
         pictures.add(picture);
         view.dispatch({});
         const forget = () => {
-          if (pictures.delete(picture) && !picture.link) view.dispatch({});
+          if (pictures.delete(picture) && isWaiting(picture)) view.dispatch({});
         };
         const replace = (path: string | null, undoable: boolean) => {
-          const { pos, link } = picture;
-          if (!pictures.has(picture) || !link || !editable()) return;
-          const end = pos + link.tag.length;
-          const { doc } = view.state;
-          if (doc.sliceString(pos, end) !== link.tag) return;
-          const isAlone =
-            !`${doc.sliceString(link.from, pos)}${doc.sliceString(end, link.to)}`.trim();
-          const joinsLines =
-            !link.splitsLine &&
-            doc.lineAt(link.from).from < link.from &&
-            doc.lineAt(link.to).to > link.to;
+          const { pos, tag, stretch } = picture;
+          if (!pictures.has(picture) || !tag || !stretch || !editable()) return;
+          const end = endOf(picture);
+          if (view.state.sliceDoc(pos, end) !== tag) return;
           const { from, to } =
-            path === null && isAlone && !joinsLines ? link : { from: pos, to: end };
-          link.tag = path === null ? '' : imageOf(path);
-          edit(picture, { changes: { from, to, insert: link.tag } }, undoable);
+            path === null ? withItsGap(picture, stretch) : { from: pos, to: end };
+          const insert = path === null ? '' : imageOf(path);
+          picture.captionStays =
+            path === null && /^[ \t]*\S/.test(view.state.sliceDoc(end, stretch.to));
+          Object.assign(picture, { pos: from, tag: insert });
+          edit(picture, { changes: { from, to, insert } }, undoable);
         };
         return {
           pageId: documentLineageId(undoManager.doc),
@@ -230,31 +336,52 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
               return;
             }
             noteUploadedAssetLinks([assetContentPath]);
-            const top = endOfProperties();
-            for (const each of pictures) if (!each.link) each.pos = Math.max(each.pos, top);
             const { doc, selection } = view.state;
-            const from = picture.pos;
+            const cursor = picture.pos;
+            const top = endOfProperties();
+            for (const each of pictures) if (isWaiting(each)) each.pos = Math.max(each.pos, top);
+            const from = placeOf(picture);
             const tag = imageOf(assetContentPath);
-            const changes: ChangeSpec = { from, insert: pictureText(doc, from, tag, cell, first) };
-            first = false;
-            const line = doc.lineAt(from);
-            const splitsLine = line.from < from && from < line.to;
-            picture.link = { tag, from, to: from, splitsLine };
-            const isCaretHere = selection.ranges.some(
-              (range) => range.empty && range.from === from,
+            const { before, after } = cell ? NO_GAPS : gapsAround(view.state, from, top);
+            const changes = view.state.changes({ from, insert: before + tag + after });
+            const waitingHere = Array.from(pictures).filter(
+              (each) => isWaiting(each) && (each.pos === picture.pos || each.pos === from),
             );
+            const around = Array.from(stretches()).find(
+              (each) => each.from <= from && from <= each.to,
+            );
+            const isOvertaken = Boolean(picture.overtakenBy?.tag);
+            Object.assign(picture, { pos: from + before.length, tag });
             edit(
               picture,
               {
                 changes,
-                ...(isCaretHere
-                  ? { selection: selection.map(view.state.changes(changes), 1) }
-                  : {}),
+                selection: EditorSelection.create(
+                  selection.ranges.map((range) =>
+                    !isOvertaken && range.empty && range.from === cursor
+                      ? EditorSelection.cursor(endOf(picture))
+                      : range.map(changes, -1),
+                  ),
+                  selection.mainIndex,
+                ),
                 userEvent: entry === 'paste' ? 'input.paste' : 'input.drop',
               },
               true,
             );
+            picture.pos = from + view.state.sliceDoc(from, endOf(picture)).indexOf(tag);
+            const to = from + view.state.doc.length - doc.length;
+            const splitsLine = hasTextOnBothSides(doc, from, from);
+            const stretch = around ?? { from, to, gaps: 0, splitsLine };
+            stretch.from = Math.min(stretch.from, from);
+            stretch.to = Math.max(stretch.to, to);
+            stretch.gaps += to - from - tag.length;
+            picture.stretch = stretch;
+            const own = waitingHere.indexOf(picture);
+            for (const each of waitingHere.slice(0, own)) each.overtakenBy = picture;
+            for (const each of waitingHere.slice(own + 1))
+              Object.assign(each, { pos: endOf(picture), follows: cell ? undefined : picture });
             if (!track) forget();
+            view.dispatch({});
           },
           retarget: (_from, to) => replace(to, false),
           remove(_path, undoable) {
@@ -262,7 +389,7 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
             forget();
           },
           clear() {
-            if (!picture.link) forget();
+            if (isWaiting(picture)) forget();
           },
           forget,
         };
@@ -271,31 +398,29 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
     return true;
   }
   return {
-    pictures,
+    waiting: () =>
+      Array.from(pictures)
+        .filter(isWaiting)
+        .map((picture) => ({ widget: picture.widget, at: placeOf(picture) })),
     undoWhileWaiting,
     destroy() {
       undoManager.off('stack-item-popped', keepAwayAfterUndo);
       lifetime.abort();
     },
-    update({ changes, state, transactions }: ViewUpdate) {
+    update({ changes, transactions }: ViewUpdate) {
       if (changes.empty) return;
       const landing = transactions[0]?.annotation(changingPicture);
-      let after = false;
+      for (const stretch of stretches()) {
+        stretch.from = changes.mapPos(stretch.from, -1);
+        stretch.to = changes.mapPos(stretch.to, 1);
+      }
       for (const picture of pictures) {
-        const { pos, link } = picture;
-        if (picture === landing && link) {
-          after = true;
-          link.from = changes.mapPos(link.from, -1);
-          link.to = changes.mapPos(link.to, 1);
-          picture.pos = link.from + state.sliceDoc(link.from, link.to).indexOf(link.tag);
-          continue;
-        }
-        picture.pos = changes.mapPos(pos, link || after ? 1 : -1);
-        if (!link) continue;
-        link.from = changes.mapPos(link.from, 1);
-        link.to = changes.mapPos(link.to, -1);
-        const { length } = link.tag;
-        if (changes.mapPos(pos + length, -1) !== picture.pos + length) pictures.delete(picture);
+        if (picture === landing) continue;
+        const end = changes.mapPos(endOf(picture), -1);
+        picture.pos = changes.mapPos(picture.pos, picture.tag ? 1 : -1);
+        if (!picture.tag || end === endOf(picture)) continue;
+        picture.tag = '';
+        pictures.delete(picture);
       }
     },
     take,
@@ -303,11 +428,9 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
 }
 
 export const sourceUploads = ViewPlugin.define(sourceUploadPlugin, {
-  decorations: ({ pictures }) =>
+  decorations: ({ waiting }) =>
     Decoration.set(
-      Array.from(pictures).flatMap(({ widget, pos, link }) =>
-        link ? [] : [Decoration.widget({ widget, side: 1 }).range(pos)],
-      ),
+      waiting().map(({ widget, at }) => Decoration.widget({ widget, side: 1 }).range(at)),
       true,
     ),
   provide: (plugin) => takesUndo.of((view) => view.plugin(plugin)?.undoWhileWaiting() ?? false),

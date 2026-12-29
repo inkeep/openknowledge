@@ -277,7 +277,7 @@ describe('SourceEditor host contract', () => {
   const redo = () => userEvent.keyboard('{ControlOrMeta>}{Shift>}Z{/Shift}{/ControlOrMeta}');
 
   test.each([
-    { text: '', at: 0, saved: `${image}\n\n` },
+    { text: '', at: 0, saved: `${image}\n` },
     { text: 'Coast\n', at: 5, saved: `Coast\n\n${image}\n` },
     { text: '- Coast\n', at: 7, saved: `- Coast\n  ${image}\n` },
     { text: 'Coast\n', at: 0, end: 5, saved: `${image}\n\nCoast\n` },
@@ -304,6 +304,308 @@ describe('SourceEditor host contract', () => {
     },
   );
 
+  test.each([
+    {
+      where: 'above a list',
+      text: 'Check these:‸\n- [ ] Dock\n',
+      page: `Check these:\n\n${image}Fig. 1\n\n- [ ] Dock\n`,
+    },
+    {
+      where: 'on the empty line above a list',
+      text: 'Check these:\n‸\n- [ ] Dock\n',
+      page: `Check these:\n\n${image}Fig. 1\n\n- [ ] Dock\n`,
+    },
+    {
+      where: 'in front of a title',
+      text: '‸# Coast\n',
+      page: `${image}Fig. 1\n\n# Coast\n`,
+    },
+    {
+      where: 'on the second line of a step',
+      text: '1. Open\n   Compare‸\n   Close\n2. Pack\n',
+      page: `1. Open\n   Compare\n   ${image}Fig. 1\n   Close\n2. Pack\n`,
+    },
+    {
+      where: 'on an empty line of a warning',
+      text: '> [!WARNING]\n> Look.\n> ‸\n> Leave it on.\n',
+      page: `> [!WARNING]\n> Look.\n> \n> ${image}Fig. 1\n>\n> Leave it on.\n`,
+    },
+    {
+      where: 'in a sentence of a quote',
+      text: '> Look at it.‸ Leave it on.\n',
+      page: `> Look at it.\n>\n> ${image}Fig. 1\n>\n>  Leave it on.\n`,
+    },
+    {
+      where: 'behind a step in a quote',
+      text: '> 1. Open‸\n> 2. Pack\n',
+      page: `> 1. Open\n>    ${image}Fig. 1\n> 2. Pack\n`,
+    },
+    {
+      where: 'behind code that only looks like a step',
+      text: 'Run:\n\n    ls‸\n\nDone\n',
+      page: `Run:\n\n    ls\n\n${image}Fig. 1\n\nDone\n`,
+    },
+    {
+      where: 'behind indented code of a step',
+      text: '- Open\n\n      ls‸\n- Pack\n',
+      page: `- Open\n\n      ls\n\n  ${image}Fig. 1\n- Pack\n`,
+    },
+    {
+      where: 'in front of a to-do inside a step',
+      text: '- Open\n\n  ‸- [ ] Dock\n',
+      page: `- Open\n\n  ${image}Fig. 1\n\n  - [ ] Dock\n`,
+    },
+    {
+      where: 'on the empty line above a to-do inside a step',
+      text: '1. Open\n\n   ‸\n   - [ ] Dock\n',
+      page: `1. Open\n\n   ${image}Fig. 1\n\n   - [ ] Dock\n`,
+    },
+    {
+      where: 'on the second line of a step indented with a tab',
+      text: '1. Open\n\tCompare‸\n\tClose\n2. Pack\n',
+      page: `1. Open\n\tCompare\n\t${image}Fig. 1\n\tClose\n2. Pack\n`,
+    },
+    {
+      where: 'on a line with a tab above a to-do with spaces',
+      text: '1. Open\n\n\t‸\n    - [ ] Dock\n',
+      page: `1. Open\n\n\t${image}Fig. 1\n\n    - [ ] Dock\n`,
+    },
+    {
+      where: 'on a second line of a step that hangs far in',
+      text: '- Open\n      Compare‸\n      Close\n- Pack\n',
+      page: `- Open\n      Compare\n      ${image}Fig. 1\n      Close\n- Pack\n`,
+    },
+    {
+      where: 'in front of indented code of a step',
+      text: '- Open\n\n      ‸ls\n',
+      page: `- Open\n\n      \n  ${image}Fig. 1\n\n      ls\n`,
+    },
+    {
+      where: 'behind code that reads like a list',
+      text: 'Run:\n\n    - flag‸\n\nDone\n',
+      page: `Run:\n\n    - flag\n\n${image}Fig. 1\n\nDone\n`,
+    },
+    {
+      where: 'behind a title in a step',
+      text: '- # Open‸\n  - [ ] Dock\n',
+      page: `- # Open\n\n  ${image}Fig. 1\n\n  - [ ] Dock\n`,
+    },
+    {
+      where: 'behind a code block in a step',
+      text: '- Open\n\n  ```\n  ls\n  ```‸\n  - [ ] Dock\n',
+      page: `- Open\n\n  \`\`\`\n  ls\n  \`\`\`\n\n  ${image}Fig. 1\n\n  - [ ] Dock\n`,
+    },
+    {
+      where: 'on the empty line between two parts of a step',
+      text: '1. Open\n‸\n   Compare\n2. Pack\n',
+      page: `1. Open\n\n   ${image}Fig. 1\n\n   Compare\n2. Pack\n`,
+    },
+    {
+      where: 'above code, below a sentence whose second line reads like a step',
+      text: 'Paragraph\n42. second\n‸\n    ls\n',
+      page: `Paragraph\n42. second\n\n${image}Fig. 1\n\n    ls\n`,
+    },
+    {
+      where: 'between two parts of a step with a wide number',
+      text: '42. second\n‸\n    ls\n',
+      page: `42. second\n\n    ${image}Fig. 1\n\n    ls\n`,
+    },
+    {
+      where: 'in a sentence that hangs in',
+      text: '   Coast‸ Road\n',
+      page: `   Coast\n\n${image}Fig. 1\n\n Road\n`,
+    },
+    {
+      where: 'in front of a word with a nonbreaking space',
+      text: '‸\u00A0Coast\n',
+      page: `${image}Fig. 1\n\n\u00A0Coast\n`,
+    },
+    {
+      where: 'in front of a title behind a byte-order mark',
+      text: '\uFEFF‸# Coast\n',
+      page: `\uFEFF${image}Fig. 1\n\n# Coast\n`,
+    },
+  ])(
+    'a picture pasted $where leaves what follows apart, with its caption',
+    async ({ text, page }) => {
+      const at = text.indexOf('‸');
+      const { ytext, paste } = await openForPictures(text.replace('‸', ''), at);
+      paste();
+      await vi.waitFor(() => expect(ytext.toString()).toContain(image));
+      await userEvent.keyboard('Fig. 1');
+      expect(ytext.toString()).toBe(page);
+      await uploadsSettle();
+    },
+  );
+
+  test.each(
+    [
+      {
+        where: 'in front of a step',
+        text: '- ‸Coast\n',
+        page: `- ${image}\n\n  ${secondImage}1\n\n  Coast\n`,
+      },
+      {
+        where: 'above a list',
+        text: 'Check these:‸\n- [ ] Dock\n',
+        page: `Check these:\n\n${image}\n\n${secondImage}1\n\n- [ ] Dock\n`,
+      },
+      {
+        where: 'on an empty line of a quote',
+        text: '> Look.\n> ‸\n> - [ ] Dock\n',
+        page: `> Look.\n> \n> ${image}\n>\n> ${secondImage}1\n>\n> - [ ] Dock\n`,
+      },
+    ].flatMap((place) => [
+      { ...place, order: ['map', 'bay'] },
+      { ...place, order: ['bay', 'map'] },
+    ]),
+  )(
+    'two pictures pasted $where take a caption behind both, and leave the page as it was when both are refused, arriving as $order',
+    async ({ text, page, order }) => {
+      const before = text.replace('‸', '');
+      const { ytext, paste, pictures } = await openForPictures(before, text.indexOf('‸'));
+      const arrivals = order.map((name) => ({ name, release: holdUpload(`${name}.png`) }));
+      const refuse = holdBytes({ refused: true });
+      paste(pictures('map.png', 'bay.png'));
+      for (const { name, release } of arrivals) {
+        release();
+        await vi.waitFor(() => expect(ytext.toString()).toContain(`/docs/${name}.png`));
+      }
+      await userEvent.keyboard('1');
+      expect(ytext.toString()).toBe(page);
+      await userEvent.keyboard('{Backspace}');
+      refuse();
+      await uploadsSettle();
+      expect(ytext.toString()).toBe(before);
+    },
+  );
+
+  test('a refused picture leaves another one that still waits at its place', async () => {
+    const { view, ytext, paste, pictures } = await openForPictures('', 0);
+    const { fetch } = globalThis;
+    const answerBytes = holdBytes({ refused: true });
+    const releaseSecond = holdUpload('bay.png');
+    paste();
+    await vi.waitFor(() => expect(ytext.toString()).toContain(image));
+    view.dispatch({ selection: { anchor: 0 } });
+    paste(pictures('bay.png'));
+    answerBytes();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(''));
+    globalThis.fetch = fetch;
+    releaseSecond();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`${secondImage}\n`));
+    await uploadsSettle();
+    expect(ytext.toString()).toBe(`${secondImage}\n`);
+  });
+
+  test('when only the first of two pictures is refused, the second stands in the sentence as if it came alone', async () => {
+    const { ytext, paste, pictures } = await openForPictures('Coast Road\n', 5);
+    const releaseSecond = holdUpload('bay.png');
+    const { promise: isAnswered, resolve: refuseFirst } = Promise.withResolvers<void>();
+    heldUploads.push(refuseFirst);
+    const { fetch } = globalThis;
+    let sent = 0;
+    globalThis.fetch = async (input, init) => {
+      if (init?.method !== 'PUT' || ++sent > 1) return fetch(input, init);
+      await isAnswered;
+      return uploadRefusal('urn:openknowledge:error:file-too-large');
+    };
+    paste(pictures('map.png', 'bay.png'));
+    await vi.waitFor(() => expect(sent).toBe(1));
+    releaseSecond();
+    await vi.waitFor(() => expect(ytext.toString()).toContain(secondImage));
+    refuseFirst();
+    await uploadsSettle();
+    expect(ytext.toString()).toBe(`Coast\n\n${secondImage}\n\n Road\n`);
+  });
+
+  test('two pictures pasted one after the other in front of a step leave it as it was when both are refused', async () => {
+    const { ytext, paste, pictures } = await openForPictures('- Coast\n', 2);
+    const refuse = holdBytes({ refused: true });
+    for (const name of ['map', 'bay']) {
+      paste(pictures(`${name}.png`));
+      await vi.waitFor(() => expect(ytext.toString()).toContain(`/docs/${name}.png`));
+    }
+    refuse();
+    await uploadsSettle();
+    expect(ytext.toString()).toBe('- Coast\n');
+  });
+
+  test('a refused picture leaves a title a title when somebody typed in front of the picture', async () => {
+    const { ytext, paste } = await openForPictures('# Coast\n', 0);
+    const refuse = holdBytes({ refused: true });
+    paste();
+    await vi.waitFor(() => expect(ytext.toString()).toContain(image));
+    ytext.doc?.transact(() => ytext.insert(0, 'North'), 'peer');
+    refuse();
+    await uploadsSettle();
+    expect(ytext.toString()).toBe('North\n\n# Coast\n');
+  });
+
+  test('words typed over a selection while its picture waits replace nothing', async () => {
+    const { ytext, paste } = await openForPictures('Coast\n', 0, 5);
+    const release = holdUpload('map.png');
+    paste();
+    await userEvent.keyboard('F');
+    expect(ytext.toString()).toBe('FCoast\n');
+    release();
+    await vi.waitFor(() => expect(ytext.toString()).toBe(`${image}\n\nFCoast\n`));
+    await uploadsSettle();
+  });
+
+  test('with two passages marked, words typed while a picture waits replace neither', async () => {
+    const { view, ytext, paste } = await openForPictures('Coast Road Bay\n', 0);
+    const release = holdUpload('map.png');
+    view.dispatch({
+      selection: EditorSelection.create([
+        EditorSelection.range(0, 5),
+        EditorSelection.range(11, 14),
+      ]),
+    });
+    paste();
+    await userEvent.keyboard('F');
+    expect(ytext.toString()).toBe('FCoast Road Bay\n');
+    release();
+    await uploadsSettle();
+  });
+
+  test('a picture dropped into the second of two marked passages leaves nothing marked', async () => {
+    const { view, ytext, drop } = await openForPictures('Coast Road Bay\n', 0);
+    view.dispatch({
+      selection: EditorSelection.create([
+        EditorSelection.range(0, 5),
+        EditorSelection.range(6, 14),
+      ]),
+    });
+    const rect = view.coordsAtPos(10);
+    if (!rect) throw new Error('Expected a visible line');
+    drop(rect.left, (rect.top + rect.bottom) / 2);
+    await vi.waitFor(() => expect(ytext.toString()).toContain(image));
+    await userEvent.keyboard('F');
+    expect(ytext.toString()).toBe(`Coast Road\n\n${image}F\n\n Bay\n`);
+    await uploadsSettle();
+  });
+
+  test('words typed after pasting over a selection go behind the picture and replace nothing', async () => {
+    const { ytext, paste } = await openForPictures('Coast\n', 0, 5);
+    paste();
+    await vi.waitFor(() => expect(ytext.toString()).toContain(image));
+    await userEvent.keyboard('Fig. 1');
+    expect(ytext.toString()).toBe(`${image}Fig. 1\n\nCoast\n`);
+    await uploadsSettle();
+  });
+
+  test('a refused picture leaves a quote as it was', async () => {
+    const text = '> Look.\n> Leave it on.\n';
+    const { ytext, paste } = await openForPictures(text, 7);
+    const answerBytes = holdBytes({ refused: true });
+    paste();
+    await vi.waitFor(() => expect(ytext.toString()).toContain(image));
+    answerBytes();
+    await uploadsSettle();
+    expect(ytext.toString()).toBe(text);
+  });
+
   test('pending pictures follow edits above them and undo together, after the words typed below them', async () => {
     const { view, ytext, paste, pictures } = await openForPictures('Coast\n\nSouth\n', 5);
     const releaseFirst = holdUpload('map.png');
@@ -314,13 +616,13 @@ describe('SourceEditor host contract', () => {
     releaseFirst();
     await vi.waitFor(() =>
       expect(ytext.toString()).toBe(
-        `North\n\nCoast\n\n${image}\n\n<img src="/docs/bay.png" />\n\n\nSouth\nWind`,
+        `North\n\nCoast\n\n${image}\n\n<img src="/docs/bay.png" />\n\nSouth\nWind`,
       ),
     );
     await vi.waitFor(() => expect(hasPendingCloudUploads()).toBe(false));
     await undo();
     expect(ytext.toString()).toBe(
-      `North\n\nCoast\n\n${image}\n\n<img src="/docs/bay.png" />\n\n\nSouth\n`,
+      `North\n\nCoast\n\n${image}\n\n<img src="/docs/bay.png" />\n\nSouth\n`,
     );
     await undo();
     expect(ytext.toString()).toBe('North\n\nCoast\n\nSouth\n');
@@ -433,13 +735,16 @@ describe('SourceEditor host contract', () => {
     expect(ytext.toString()).toBe(`Coast\n\n${image}\n`);
   });
 
-  test('dropping a picture on an unfocused editor inserts it at the pointer, and Undo takes it back', async () => {
-    const { view, content, drop, cloud, ytext } = await openForPictures('Coast\n', 0);
+  test('a picture dropped on an unfocused editor stands at the pointer, takes a caption and not the words marked before, and Undo takes it back', async () => {
+    const { view, content, drop, cloud, ytext } = await openForPictures('Coast\n', 0, 5);
     const rect = view.coordsAtPos(5);
     if (!rect) throw new Error('Expected a visible line');
     content.blur();
     drop(rect.right, (rect.top + rect.bottom) / 2);
     await vi.waitFor(() => expect(ytext.toString()).toBe(`Coast\n\n${image}\n`));
+    await userEvent.keyboard('1');
+    expect(ytext.toString()).toBe(`Coast\n\n${image}1\n`);
+    await undo();
     expect(cloud.createBodies[0]?.target).not.toHaveProperty('naming');
     await uploadsSettle();
     await undo();
@@ -454,37 +759,21 @@ describe('SourceEditor host contract', () => {
   });
 
   test.each([
-    { text: '- Coast', at: 7, order: 'map, sea, bay', before: '- Coast\n  ', after: '\n' },
-    { text: '- Coast', at: 7, order: 'sea, map, bay', before: '- Coast\n  ', after: '\n' },
-    {
-      text: '- Coast Road',
-      at: 7,
-      order: 'map, bay, sea',
-      before: '- Coast\n  ',
-      after: '\n   Road',
-    },
-    {
-      text: '- Coast Road',
-      at: 7,
-      order: 'map, sea, bay',
-      before: '- Coast\n  ',
-      after: '\n   Road',
-    },
-    { text: '- Coast', at: 2, order: 'map, bay, sea', before: '- ', after: '\n  Coast' },
+    { text: '- Coast', after: '\n', order: ['sea', 'map', 'bay'] },
+    { text: '- Coast Road', after: '\n   Road', order: ['map', 'sea', 'bay'] },
   ])(
-    'pictures pasted at $at in "$text" stay in the list item with all its words when they arrive as $order',
-    async ({ text, at, order, before, after }) => {
-      const { ytext, paste, pictures } = await openForPictures(text, at);
-      const arrivals = order
-        .split(', ')
-        .map((name) => ({ name, release: holdUpload(`${name}.png`) }));
+    'three pictures pasted behind "Coast" in "$text" stay in the step with all its words when they arrive as $order',
+    async ({ text, after, order }) => {
+      const { ytext, paste, pictures } = await openForPictures(text, 7);
+      const arrivals = order.map((name) => ({ name, release: holdUpload(`${name}.png`) }));
       paste(pictures('map.png', 'bay.png', 'sea.png'));
       for (const { name, release } of arrivals) {
         release();
         await vi.waitFor(() => expect(ytext.toString()).toContain(`/docs/${name}.png`));
       }
-      const all = [image, secondImage, '<img src="/docs/sea.png" />'].join('\n  ');
-      expect(ytext.toString()).toBe(`${before}${all}${after}`);
+      expect(ytext.toString()).toBe(
+        `- Coast\n  ${image}\n  ${secondImage}\n  <img src="/docs/sea.png" />${after}`,
+      );
       await uploadsSettle();
     },
   );
@@ -507,7 +796,11 @@ describe('SourceEditor host contract', () => {
   test('an arriving picture keeps the words selected meanwhile and every further caret', async () => {
     const { view, ytext, paste } = await openForPictures('Coast\n', 0);
     const release = holdUpload('map.png');
+    view.dispatch({
+      selection: EditorSelection.create([EditorSelection.cursor(0), EditorSelection.cursor(6)]),
+    });
     paste();
+    expect(view.state.selection.ranges.map(({ from }) => from)).toEqual([0, 6]);
     view.dispatch({
       selection: EditorSelection.create([EditorSelection.range(0, 5), EditorSelection.cursor(6)]),
     });
@@ -535,15 +828,16 @@ describe('SourceEditor host contract', () => {
   });
 
   test.each([
-    { text: '', edit: { from: 28, to: 29 }, refused: true, saved: '' },
-    { text: '', edit: { from: 28, to: 29 }, refused: false, saved: `${image}\n` },
+    { text: '', edit: { from: 27, to: 28 }, refused: true, saved: '' },
+    { text: '', edit: { from: 27, to: 28 }, refused: false, saved: image },
+    { text: '', edit: { from: 27, insert: '> ' }, refused: true, saved: '> \n' },
     {
       text: 'Coast',
       edit: { from: 35, insert: 'Bay' },
       refused: true,
-      saved: 'Coast\n\n\nBay',
+      saved: 'Coast\n\nBay',
     },
-    { text: 'Coast\r', edit: { from: 35, insert: 'Bay' }, refused: true, saved: 'Coast\r\nBay' },
+    { text: 'Coast\r', edit: { from: 34, insert: 'Bay' }, refused: true, saved: 'Coast\r\nBay' },
   ])(
     'an edit right below a link in "$text" keeps the link followed and other words apart (refused: $refused)',
     async ({ text, edit, refused, saved }) => {

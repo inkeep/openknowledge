@@ -63,7 +63,7 @@ export function createSidebarDropSourceExtension({
         runAsOwnUndoStep(undoManager, () =>
           view.dispatch({
             changes: { from: placement.from, insert: placement.insert },
-            selection: placement.selection,
+            selection: { anchor: placement.caret },
             userEvent: 'input.drop',
           }),
         );
@@ -100,7 +100,7 @@ function isInlineContent(content: JSONContent): boolean {
 export interface SidebarDropTextPlacement {
   readonly from: number;
   readonly insert: string;
-  readonly selection: { readonly anchor: number; readonly head: number };
+  readonly caret: number;
 }
 
 interface WhitespaceRun {
@@ -124,12 +124,10 @@ export function placeSidebarDropTexts(
   const breaksBelow = breaksAfter(whitespaceRun(docText, pos, 1), pos < lineEnd);
   const lead = onText ? '' : '\n'.repeat(breaksAbove);
   const trail = onText ? '' : '\n'.repeat(breaksBelow);
-  const start = pos + lead.length;
-  const head = start + text.length;
   return {
     from: pos,
     insert: `${lead}${text}${trail}`,
-    selection: { anchor: texts.length === 1 ? start : head, head },
+    caret: pos + lead.length + text.length,
   };
 }
 

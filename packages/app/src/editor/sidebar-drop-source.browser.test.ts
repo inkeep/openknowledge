@@ -2,6 +2,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { yCollab } from 'y-codemirror.next';
 import * as Y from 'yjs';
 import {
@@ -104,7 +105,7 @@ describe('createSidebarDropSourceExtension', () => {
     expect(transfer.dropEffect).toBe('none');
   });
 
-  test('a sidebar image dropped on a blank line lands as its own block, selected', () => {
+  test('a sidebar image dropped on a blank line lands as its own block, and its caption stands behind it', async () => {
     const { view, ytext } = mountSource('Bravo\n\nCharlie\n');
     const transfer = sidebarDragData({
       v: 2,
@@ -117,8 +118,8 @@ describe('createSidebarDropSourceExtension', () => {
 
     const item = '<img src="/assets/photo.png" />';
     expect(ytext.toString()).toBe(`Bravo\n\n${item}\n\nCharlie\n`);
-    const { from, to } = view.state.selection.main;
-    expect(view.state.sliceDoc(from, to)).toBe(item);
+    await userEvent.keyboard('Fig. 1');
+    expect(ytext.toString()).toBe(`Bravo\n\n${item}Fig. 1\n\nCharlie\n`);
   });
 
   test.each([

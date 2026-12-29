@@ -4,64 +4,48 @@ import { describe, expect, test } from 'vitest';
 import { savedReferences } from './sidebar-drop-saved-references.test-helper';
 import { placeSidebarDropTexts, sidebarDropSourceText } from './sidebar-drop-source';
 
-function dropInto(docText: string, pos: number, text: string) {
-  const placement = placeSidebarDropTexts(docText, pos, [text]);
-  const result =
-    docText.slice(0, placement.from) + placement.insert + docText.slice(placement.from);
-  const selected = result.slice(placement.selection.anchor, placement.selection.head);
-  return { result, selected };
+function dropInto(docText: string, pos: number, text: string): string {
+  const { from, insert, caret } = placeSidebarDropTexts(docText, pos, [text]);
+  const dropped = docText.slice(0, from) + insert + docText.slice(from);
+  return `${dropped.slice(0, caret)}‸${dropped.slice(caret)}`;
 }
 
 describe('placeSidebarDropTexts', () => {
   test('a drop on the blank line between two paragraphs becomes its own block', () => {
     const doc = 'Bravo\n\nCharlie\n';
-    expect(dropInto(doc, doc.indexOf('\nCharlie'), '[[page]]')).toEqual({
-      result: 'Bravo\n\n[[page]]\n\nCharlie\n',
-      selected: '[[page]]',
-    });
+    expect(dropInto(doc, doc.indexOf('\nCharlie'), '[[page]]')).toBe(
+      'Bravo\n\n[[page]]‸\n\nCharlie\n',
+    );
   });
 
   test('a drop between paragraphs that already have spare blank lines adds no newlines', () => {
     const doc = 'Bravo\n\n\n\nCharlie\n';
-    expect(dropInto(doc, 'Bravo\n\n'.length, '[[page]]')).toEqual({
-      result: 'Bravo\n\n[[page]]\n\nCharlie\n',
-      selected: '[[page]]',
-    });
+    expect(dropInto(doc, 'Bravo\n\n'.length, '[[page]]')).toBe('Bravo\n\n[[page]]‸\n\nCharlie\n');
   });
 
   test('a drop on a blank first line needs no blank line above it', () => {
-    expect(dropInto('\nAlpha\n', 0, '![[spec.pdf]]')).toEqual({
-      result: '![[spec.pdf]]\n\nAlpha\n',
-      selected: '![[spec.pdf]]',
-    });
+    expect(dropInto('\nAlpha\n', 0, '![[spec.pdf]]')).toBe('![[spec.pdf]]‸\n\nAlpha\n');
   });
 
   test('a drop on the empty last line keeps the page ending in a newline', () => {
     const doc = 'Charlie\n';
-    expect(dropInto(doc, doc.length, '<img src="/a.png" />')).toEqual({
-      result: 'Charlie\n\n<img src="/a.png" />\n',
-      selected: '<img src="/a.png" />',
-    });
+    expect(dropInto(doc, doc.length, '<img src="/a.png" />')).toBe(
+      'Charlie\n\n<img src="/a.png" />‸\n',
+    );
   });
 
   test('a drop into an empty page becomes its only line', () => {
-    expect(dropInto('', 0, '[[page]]')).toEqual({ result: '[[page]]\n', selected: '[[page]]' });
+    expect(dropInto('', 0, '[[page]]')).toBe('[[page]]‸\n');
   });
 
   test('a drop inside a line of text is inserted verbatim at the caret', () => {
     const doc = 'Bravo here\n';
-    expect(dropInto(doc, 'Bravo'.length, '[[page]]')).toEqual({
-      result: 'Bravo[[page]] here\n',
-      selected: '[[page]]',
-    });
+    expect(dropInto(doc, 'Bravo'.length, '[[page]]')).toBe('Bravo[[page]]‸ here\n');
   });
 
   test('a drop inside a whitespace-only line becomes its own block without losing the spaces', () => {
     const doc = 'Bravo\n   \nCharlie\n';
-    expect(dropInto(doc, 'Bravo\n '.length, '[[page]]')).toEqual({
-      result: 'Bravo\n \n[[page]]\n  \nCharlie\n',
-      selected: '[[page]]',
-    });
+    expect(dropInto(doc, 'Bravo\n '.length, '[[page]]')).toBe('Bravo\n \n[[page]]‸\n  \nCharlie\n');
   });
 });
 
