@@ -92,6 +92,11 @@ const ADD_ROWS = `live_bytes = live_bytes + excluded.live_bytes,
   pending_since = MIN(COALESCE(pending_since, excluded.pending_since), excluded.pending_since),
   last_edit_at = MAX(COALESCE(last_edit_at, excluded.last_edit_at), excluded.last_edit_at)`;
 
+const ADD_TO_PENDING_STATE = `UPDATE doc_log_state SET head_seq = head_seq + $1,
+  live_bytes = live_bytes + $2, log_bytes = log_bytes + $2, pending_bytes = pending_bytes + $2,
+  last_edit_at = MAX(COALESCE(last_edit_at, $3), $3)
+  WHERE doc_id = $4 AND epoch = $5 AND pending_since <= $6 RETURNING head_seq`;
+
 const INSERT_STATE =
   'INSERT INTO doc_log_state (doc_id, epoch, head_seq, live_bytes, log_bytes, pending_bytes, pending_since, last_edit_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)';
 
@@ -102,10 +107,19 @@ export function allocateLogSeqs(
   rows: AppendedLogRows,
 ): number {
   tx.wrote('document-log');
-  const row = tx.query<{ head_seq: number }>(
-    `${INSERT_STATE} ON CONFLICT (doc_id, epoch) DO UPDATE SET head_seq = head_seq + excluded.head_seq, ${ADD_ROWS} RETURNING head_seq`,
-    [doc, epoch, rows.count, rows.bytes, rows.bytes, rows.bytes, rows.oldestAt, rows.newestAt],
-  ).rows[0];
+  const row =
+    tx.query<{ head_seq: number }>(ADD_TO_PENDING_STATE, [
+      rows.count,
+      rows.bytes,
+      rows.newestAt,
+      doc,
+      epoch,
+      rows.oldestAt,
+    ]).rows[0] ??
+    tx.query<{ head_seq: number }>(
+      `${INSERT_STATE} ON CONFLICT (doc_id, epoch) DO UPDATE SET head_seq = head_seq + excluded.head_seq, ${ADD_ROWS} RETURNING head_seq`,
+      [doc, epoch, rows.count, rows.bytes, rows.bytes, rows.bytes, rows.oldestAt, rows.newestAt],
+    ).rows[0];
   if (row === undefined) throw new Error('doc_log_state upsert returned no head');
   return Number(row.head_seq) - rows.count + 1;
 }

@@ -220,12 +220,18 @@ test('an empty log append does not create log state or write bookkeeping', async
 });
 
 test.each(['scalar', 'batch'] as const)(
-  '%s append rolls back rows, overflow bytes, head and recent writes when content bookkeeping fails',
+  '%s append rolls back rows, overflow bytes, head, content time and recent writes when the last bookkeeping fails',
   async (mode) => {
     const before = (await db.query('SELECT content_modified_at FROM docs WHERE doc_id = ?', [doc]))
       .rows;
-    await db.query(`CREATE TRIGGER reject_content BEFORE UPDATE OF content_modified_at ON docs
-      BEGIN SELECT RAISE(ABORT, 'content bookkeeping failed'); END`);
+    await db.query(
+      `INSERT INTO recent_writes (doc_id, session, principal, command_hash, actor_timestamp)
+       VALUES (?, 'earlier', 'owner', NULL, 1)`,
+      [doc],
+    );
+    await db.query(`CREATE TRIGGER reject_expiry BEFORE DELETE ON recent_writes
+      WHEN (SELECT COUNT(*) FROM recent_writes) = 2
+      BEGIN SELECT RAISE(ABORT, 'recent-write bookkeeping failed'); END`);
     const input = {
       bytes: new Uint8Array(PAYLOAD_CHUNK_BYTES + 1).fill(42),
       principal: 'owner',
@@ -246,9 +252,12 @@ test.each(['scalar', 'batch'] as const)(
               maxBoundParameters: db.maxBoundParameters,
             }),
       ),
-    ).rejects.toThrow('content bookkeeping failed');
-    for (const table of ['doc_updates', 'doc_update_chunks', 'doc_log_state', 'recent_writes'])
+    ).rejects.toThrow('recent-write bookkeeping failed');
+    for (const table of ['doc_updates', 'doc_update_chunks', 'doc_log_state'])
       expect((await db.query(`SELECT * FROM ${table}`)).rows).toEqual([]);
+    expect((await db.query('SELECT session FROM recent_writes')).rows).toEqual([
+      { session: 'earlier' },
+    ]);
     expect(
       (await db.query('SELECT content_modified_at FROM docs WHERE doc_id = ?', [doc])).rows,
     ).toEqual(before);

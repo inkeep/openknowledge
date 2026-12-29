@@ -287,6 +287,57 @@ test('a batch of writes from one session counts from its newest write', async ()
   expect(await recentlyWritten('conn-3', T0)).toEqual(['plan.md']);
 });
 
+test('a page typed in for a while keeps one recent write per ten seconds, and a command between two edits still hears of the later one', async () => {
+  const name = storedDocumentPath('plan.md');
+  const plan = await created(name);
+  const typist = { actor: 'principal-bob', session: 'window-1' };
+  const typeUntil = async (from: number, until: number) => {
+    for (let at = from; at <= until; at += 500) {
+      vi.setSystemTime(at);
+      await appendAs(plan, name, typist, [at]);
+    }
+  };
+  await typeUntil(T0, T0 + 24_000);
+  const kept = await db.query('SELECT 1 FROM recent_writes WHERE session = ?', [typist.session]);
+  expect(kept.rows).toHaveLength(3);
+
+  vi.setSystemTime(T0 + 24_250);
+  await commit([name], connection('conn-1'));
+  expect(await findCommitted('conn-1', T0)).toEqual({ committedAt: T0 + 24_250, files: 1 });
+  await typeUntil(T0 + 24_500, T0 + 25_000);
+  expect(await findCommitted('conn-1', T0)).toEqual({
+    committedAt: T0 + 24_250,
+    files: 1,
+    changedSince: 1,
+  });
+
+  await typeUntil(T0 + 25_500, T0 + 34_000);
+  const after = await db.query('SELECT 1 FROM recent_writes WHERE session = ?', [typist.session]);
+  expect(after.rows).toHaveLength(5);
+});
+
+test('a page stays in the recent list until the window has passed since the last edit, not since the edit that was kept', async () => {
+  const name = storedDocumentPath('plan.md');
+  const plan = await created(name);
+  const api = { actor: 'principal-bob', session: 'api-session' };
+  await appendAs(plan, name, api, [T0]);
+  await appendAs(plan, name, api, [T0 + 9_999]);
+
+  expect(await recentlyWritten(api.session, T0 + 9_999)).toEqual(['plan.md']);
+  expect(await recentlyWritten(api.session, T0 + 10_000)).toEqual([]);
+});
+
+test('an edit after a command of the same millisecond as the kept edit still counts as a change since', async () => {
+  const name = storedDocumentPath('plan.md');
+  const plan = await created(name);
+  const typist = { actor: 'principal-bob', session: 'window-1' };
+  await appendAs(plan, name, typist, [T0]);
+  await commit([name], connection('conn-1'));
+  expect(await findCommitted('conn-1', T0)).toEqual({ committedAt: T0, files: 1 });
+  await appendAs(plan, name, typist, [T0 + 500]);
+  expect(await findCommitted('conn-1', T0)).toEqual({ committedAt: T0, files: 1, changedSince: 1 });
+});
+
 test('each staged edit of an open page contributes one summary even when the words repeat', async ({
   onTestFinished,
 }) => {

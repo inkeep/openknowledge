@@ -8,6 +8,7 @@ import type { BrainTransaction } from '../db/contract.ts';
 import { isResidualEchoSession } from '../writer-sessions.ts';
 
 const RECENT_WRITES_RETENTION_MS = 3 * DUPLICATE_WINDOW_MS;
+const RECENT_WRITE_RESOLUTION_MS = 10_000;
 
 interface RecentWrite {
   readonly docId: DocId;
@@ -28,7 +29,11 @@ function writeKey(write: RecentWrite): string {
   return JSON.stringify([write.docId, write.session, write.principal, write.commandHash]);
 }
 
-export function recordRecentWrites(tx: BrainTransaction, writes: readonly RecentWrite[]): void {
+export function recordRecentWrites(
+  tx: BrainTransaction,
+  writes: readonly RecentWrite[],
+  page: { readonly writtenLately: boolean },
+): void {
   const newestByKey = new Map<string, RecentWrite>();
   for (const { session, ...written } of writes) {
     if (isResidualEchoSession(session)) continue;
@@ -40,15 +45,37 @@ export function recordRecentWrites(tx: BrainTransaction, writes: readonly Recent
   if (newestByKey.size === 0) return;
   let newest = Number.NEGATIVE_INFINITY;
   for (const write of newestByKey.values()) {
+    if (page.writtenLately && write.commandHash === null && writtenJustBefore(tx, write)) continue;
     tx.query(
       'INSERT INTO recent_writes (doc_id, session, principal, command_hash, actor_timestamp) VALUES (?, ?, ?, ?, ?)',
       [write.docId, write.session, write.principal, write.commandHash, write.actorTimestamp],
     );
     newest = Math.max(newest, write.actorTimestamp);
   }
+  if (newest === Number.NEGATIVE_INFINITY) return;
   tx.query('DELETE FROM recent_writes WHERE actor_timestamp < ?', [
     newest - RECENT_WRITES_RETENTION_MS,
   ]);
+}
+
+function writtenJustBefore(tx: BrainTransaction, write: RecentWrite): boolean {
+  return (
+    tx.query(
+      `SELECT 1 FROM recent_writes kept
+        WHERE kept.session = $1 AND kept.actor_timestamp > $2 AND kept.actor_timestamp <= $3
+          AND kept.doc_id = $4 AND kept.principal = $5 AND kept.command_hash IS NULL
+          AND NOT EXISTS (SELECT 1 FROM recent_writes command
+            WHERE command.actor_timestamp >= kept.actor_timestamp AND command.command_hash IS NOT NULL)
+        LIMIT 1`,
+      [
+        write.session,
+        write.actorTimestamp - RECENT_WRITE_RESOLUTION_MS,
+        write.actorTimestamp,
+        write.docId,
+        write.principal,
+      ],
+    ).rows.length > 0
+  );
 }
 
 const GUARDED_WRITES =
@@ -84,8 +111,9 @@ export function readRecentlyWrittenDocIds(
 ): string[] {
   return tx
     .query<{ doc_id: string }>(
-      'SELECT DISTINCT doc_id FROM recent_writes WHERE session = ? AND actor_timestamp >= ?',
-      [session, since],
+      `SELECT DISTINCT doc_id FROM recent_writes WHERE session = $1 AND actor_timestamp > $2
+         AND (actor_timestamp >= $3 OR command_hash IS NULL)`,
+      [session, since - RECENT_WRITE_RESOLUTION_MS, since],
     )
     .rows.map((row) => row.doc_id);
 }

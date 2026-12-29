@@ -7,7 +7,13 @@ import {
 import { touchDocumentNamespaceContent } from '../namespace/revisions.ts';
 import { binaryManifest, insertBinaryChunks } from '../persistence/payloads.ts';
 import { isResidualEchoSession } from '../writer-sessions.ts';
-import { allocateLogSeqs, appendedLogRows, readLogHead, recordHeldLogRow } from './log-state.ts';
+import {
+  allocateLogSeqs,
+  appendedLogRows,
+  EMPTY_LOG_HEAD,
+  readLogHead,
+  recordHeldLogRow,
+} from './log-state.ts';
 import { recordRecentWrites } from './recent-writes.ts';
 import { writerColumns } from './writer-columns.ts';
 
@@ -97,6 +103,18 @@ function appendRows(
     ),
   );
   insertRows(tx, lineage, updates, firstSeq, maxRows);
+  const contentTimes = updates
+    .filter((input) => !isResidualEchoSession(input.session))
+    .map((input) => input.actorTimestamp);
+  const contentTimeMoved =
+    contentTimes.length > 0 &&
+    touchDocumentNamespaceContent(
+      tx,
+      lineage.docId,
+      lineage.epoch,
+      Math.max(...contentTimes),
+      fileModifiedAt,
+    );
   recordRecentWrites(
     tx,
     updates.map((input) => ({
@@ -106,18 +124,8 @@ function appendRows(
       commandHash: input.command?.hash ?? null,
       actorTimestamp: input.actorTimestamp,
     })),
+    { writtenLately: !contentTimeMoved && firstSeq !== EMPTY_LOG_HEAD + 1 },
   );
-  const contentTimes = updates
-    .filter((input) => !isResidualEchoSession(input.session))
-    .map((input) => input.actorTimestamp);
-  if (contentTimes.length > 0)
-    touchDocumentNamespaceContent(
-      tx,
-      lineage.docId,
-      lineage.epoch,
-      Math.max(...contentTimes),
-      fileModifiedAt,
-    );
   return firstSeq;
 }
 

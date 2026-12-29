@@ -158,6 +158,9 @@ describe('every insert path keeps the pending record equal to its rows', () => {
     await appender.appendBatch([row(notes, 50, T0 + 90)]);
 
     expect(await pendingOf(notes)).toEqual({ bytes: 550, since: T0 + 5, lastEditAt: T0 + 90 });
+    await appender.appendBatch([row(notes, 10, T0 + 2)]);
+    await appender.appendBatch([row(notes, 5, T0 + 50)]);
+    expect(await pendingOf(notes)).toEqual({ bytes: 565, since: T0 + 2, lastEditAt: T0 + 90 });
     expect(await recomputedPendingOf(notes)).toEqual(await pendingOf(notes));
   });
 

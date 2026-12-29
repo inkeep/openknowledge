@@ -4,6 +4,7 @@ import { type WriterAttribution, writerAttributionRow } from '../db/writer-attri
 import { touchDocumentNamespaceContent } from '../namespace/revisions.ts';
 import { binaryManifest, insertBinaryChunks, type PayloadKey } from '../persistence/payloads.ts';
 import { isResidualEchoSession } from '../writer-sessions.ts';
+import { EMPTY_LOG_HEAD } from './log-state.ts';
 import { recordRecentWrites } from './recent-writes.ts';
 
 interface UpdatePayload extends PayloadKey {
@@ -53,17 +54,22 @@ export function insertUpdateFixture(tx: BrainTransaction, input: UpdatePayload):
     bytes: input.bytes.byteLength,
     at: input.actorTimestamp,
   });
-  recordRecentWrites(tx, [
-    {
-      docId: parseDocId(input.docId),
-      session: input.session,
-      principal: input.principal,
-      commandHash: null,
-      actorTimestamp: input.actorTimestamp,
-    },
-  ]);
-  if (!isResidualEchoSession(input.session))
+  const contentTimeMoved =
+    !isResidualEchoSession(input.session) &&
     touchDocumentNamespaceContent(tx, input.docId, input.epoch, input.actorTimestamp);
+  recordRecentWrites(
+    tx,
+    [
+      {
+        docId: parseDocId(input.docId),
+        session: input.session,
+        principal: input.principal,
+        commandHash: null,
+        actorTimestamp: input.actorTimestamp,
+      },
+    ],
+    { writtenLately: !contentTimeMoved && input.seq !== EMPTY_LOG_HEAD + 1 },
+  );
 }
 
 function recordLogRow(
