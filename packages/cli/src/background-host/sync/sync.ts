@@ -53,6 +53,7 @@ import {
   type AssetHandoffQueue,
   type AssetHandoffRecord,
   type AssetHandoffRecords,
+  askCloudOrigin,
   type CloudFolderBinding,
   cloudBrainHasDocuments,
   createAssetHandoffQueue,
@@ -72,7 +73,6 @@ import {
   type LocalFolderBindingManager,
   parseAssetHandoffs,
   parseBranchSelections,
-  probeCloudOrigin,
   probeContentFolderPublication,
   RELAYED_FOLDER_METHODS,
   RELAYED_FOLDER_QUERIES,
@@ -762,7 +762,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
 
   for (const brainUrl of registry.current().deletedBrains)
     options.credentials.brainDeleted(brainUrl);
-  const reachability = createCloudReachabilityWatch({ probe: probeCloudOrigin(fetch) });
+  const reachability = createCloudReachabilityWatch({ ask: askCloudOrigin(fetch) });
   const disconnected = new Set<string>();
   reachability.onNetworkUp(() => {
     const unchecked = [...disconnected];

@@ -3,7 +3,12 @@ import type { DaemonEvent, UploadFileStatus } from '@inkeep/openknowledge-daemon
 export const CLOUD_PROBE_DELAYS_MS = [1_000, 2_000, 4_000, 8_000] as const;
 export const NETWORK_UP_MIN_SPACING_MS = 5_000;
 const CLOUD_PROBE_TIMEOUT_MS = 5_000;
+const CLOUD_HEALTH_PATH = '/healthz';
+const CLOUD_HEALTH_ANSWER = 'ok\n';
+const NETWORK_ASKS_FOR_SIGN_IN = 511;
+export const CLOUD_RECOVERY_SPREAD_MS = 30_000;
 
+export type CloudAnswer = 'up' | 'failing' | 'none';
 export type CloudProbe = (brainUrl: string) => Promise<boolean>;
 
 interface NetworkUpSource {
@@ -18,6 +23,7 @@ export interface CloudReachabilityWatch extends NetworkUpSource {
 
 interface ProbeLoop {
   attempt: number;
+  cloudFailed: boolean;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -42,19 +48,29 @@ function unrefTimer(timer: ReturnType<typeof setTimeout>): ReturnType<typeof set
   return timer;
 }
 
-export function probeCloudOrigin(fetchImpl: typeof fetch): CloudProbe {
+export function askCloudOrigin(
+  fetchImpl: typeof fetch,
+): (brainUrl: string) => Promise<CloudAnswer> {
   return async (brainUrl) => {
     try {
-      await fetchImpl(new URL('/', brainUrl), {
-        method: 'HEAD',
+      const response = await fetchImpl(new URL(CLOUD_HEALTH_PATH, brainUrl), {
         redirect: 'manual',
         signal: AbortSignal.timeout(CLOUD_PROBE_TIMEOUT_MS),
       });
-      return true;
+      if (response.ok) return (await response.text()) === CLOUD_HEALTH_ANSWER ? 'up' : 'none';
+      await response.body?.cancel();
+      return response.status >= 500 && response.status !== NETWORK_ASKS_FOR_SIGN_IN
+        ? 'failing'
+        : 'none';
     } catch {
-      return false;
+      return 'none';
     }
   };
+}
+
+export function probeCloudOrigin(fetchImpl: typeof fetch): CloudProbe {
+  const ask = askCloudOrigin(fetchImpl);
+  return async (brainUrl) => (await ask(brainUrl)) !== 'none';
 }
 
 export class PendingUploadConnection {
@@ -81,29 +97,37 @@ export class PendingUploadConnection {
 }
 
 export function createCloudReachabilityWatch(deps: {
-  readonly probe: CloudProbe;
+  readonly ask: (brainUrl: string) => Promise<CloudAnswer>;
+  readonly random?: () => number;
 }): CloudReachabilityWatch {
+  const random = deps.random ?? Math.random;
   const listeners = new Set<() => void>();
   const loops = new Map<string, ProbeLoop>();
   let lastAnnouncedMs: number | null = null;
   let deferred: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
 
-  function schedule(brainUrl: string, loop: ProbeLoop): void {
-    const delay = CLOUD_PROBE_DELAYS_MS[Math.min(loop.attempt, CLOUD_PROBE_DELAYS_MS.length - 1)];
+  function schedule(
+    brainUrl: string,
+    loop: ProbeLoop,
+    delay: number | undefined = CLOUD_PROBE_DELAYS_MS[
+      Math.min(loop.attempt, CLOUD_PROBE_DELAYS_MS.length - 1)
+    ],
+  ): void {
     loop.timer = unrefTimer(setTimeout(() => void probeOnce(brainUrl, loop), delay));
   }
 
   async function probeOnce(brainUrl: string, loop: ProbeLoop): Promise<void> {
     loop.timer = null;
-    const answered = await deps.probe(brainUrl);
+    const answer = await deps.ask(brainUrl);
     if (loops.get(brainUrl) !== loop) return;
-    if (answered) {
-      networkUp();
-      return;
-    }
-    loop.attempt += 1;
-    schedule(brainUrl, loop);
+    const recovering = loop.cloudFailed;
+    if (answer !== 'none') loop.cloudFailed = answer === 'failing';
+    if (answer !== 'up') {
+      loop.attempt += 1;
+      schedule(brainUrl, loop);
+    } else if (recovering) schedule(brainUrl, loop, random() * CLOUD_RECOVERY_SPREAD_MS);
+    else networkUp();
   }
 
   function stopProbing(): void {
@@ -134,7 +158,7 @@ export function createCloudReachabilityWatch(deps: {
 
   function startProbing(brainUrl: string): void {
     if (disposed || loops.has(brainUrl)) return;
-    const loop: ProbeLoop = { attempt: 0, timer: null };
+    const loop: ProbeLoop = { attempt: 0, cloudFailed: false, timer: null };
     loops.set(brainUrl, loop);
     schedule(brainUrl, loop);
   }

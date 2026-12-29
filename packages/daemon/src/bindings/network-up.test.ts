@@ -1,9 +1,12 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { DaemonEvent } from '@inkeep/openknowledge-daemon';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
+  askCloudOrigin,
   CLOUD_PROBE_DELAYS_MS,
+  CLOUD_RECOVERY_SPREAD_MS,
+  type CloudAnswer,
   createCloudReachabilityWatch,
   NETWORK_UP_MIN_SPACING_MS,
   probeCloudOrigin,
@@ -20,15 +23,16 @@ const WAITING: DaemonEvent = {
   status: { kind: 'waiting-for-connection' },
 };
 
-function rig() {
-  const answers = new Map<string, boolean>();
+function rig(draw = 0.5) {
+  const answers = new Map<string, CloudAnswer>();
   const probes: { projectUrl: string; atMs: number }[] = [];
   const announcements: number[] = [];
   const watch = createCloudReachabilityWatch({
-    probe: async (brainUrl) => {
+    ask: async (brainUrl) => {
       probes.push({ projectUrl: brainUrl, atMs: Date.now() });
-      return answers.get(brainUrl) ?? false;
+      return answers.get(brainUrl) ?? 'none';
     },
+    random: () => draw,
   });
   watch.onNetworkUp(() => announcements.push(Date.now()));
   return { watch, answers, probes, announcements, startMs: Date.now() };
@@ -52,7 +56,7 @@ describe('the cloud reachability watch', () => {
     expect(r.probes).toEqual([{ projectUrl: URL_A, atMs: r.startMs + CLOUD_PROBE_DELAYS_MS[0] }]);
     expect(r.announcements).toEqual([]);
 
-    r.answers.set(URL_A, true);
+    r.answers.set(URL_A, 'up');
     await vi.advanceTimersByTimeAsync(CLOUD_PROBE_DELAYS_MS[1]);
 
     expect(r.announcements).toEqual([
@@ -77,6 +81,46 @@ describe('the cloud reachability watch', () => {
     expect(cap).toBeLessThanOrEqual(10_000);
   });
 
+  test.each<[string, readonly CloudAnswer[], number]>([
+    ['a server error', ['failing'], 0.1],
+    ['a server error and then no answer', ['failing', 'none'], 0.9],
+  ])(
+    'after %s, the first good answer is asked for again within a random half minute before the network is announced',
+    async (_label, before, draw) => {
+      const r = rig(draw);
+
+      r.watch.observe(URL_A, LOST);
+      for (const answer of before) {
+        r.answers.set(URL_A, answer);
+        await vi.advanceTimersToNextTimerAsync();
+      }
+      r.answers.set(URL_A, 'up');
+      await vi.advanceTimersToNextTimerAsync();
+      const goodAnswerAtMs = Date.now();
+      expect(r.announcements).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(r.announcements).toEqual([goodAnswerAtMs + draw * CLOUD_RECOVERY_SPREAD_MS]);
+    },
+  );
+
+  test('a Cloud that fails again within that half minute is not announced, and is asked on', async () => {
+    const r = rig();
+    r.answers.set(URL_A, 'failing');
+
+    r.watch.observe(URL_A, LOST);
+    await vi.advanceTimersByTimeAsync(CLOUD_PROBE_DELAYS_MS[0]);
+    r.answers.set(URL_A, 'up');
+    await vi.advanceTimersByTimeAsync(CLOUD_PROBE_DELAYS_MS[1]);
+    r.answers.set(URL_A, 'failing');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(r.announcements).toEqual([]);
+
+    r.answers.set(URL_A, 'up');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(r.announcements).toHaveLength(1);
+  });
+
   test('main can start probing a brain with no daemon running, and the first answered probe announces the network is back', async () => {
     const r = rig();
 
@@ -85,7 +129,7 @@ describe('the cloud reachability watch', () => {
     expect(r.probes).toEqual([{ projectUrl: URL_A, atMs: r.startMs + CLOUD_PROBE_DELAYS_MS[0] }]);
     expect(r.announcements).toEqual([]);
 
-    r.answers.set(URL_A, true);
+    r.answers.set(URL_A, 'up');
     await vi.advanceTimersByTimeAsync(CLOUD_PROBE_DELAYS_MS[1]);
 
     expect(r.announcements).toEqual([
@@ -176,8 +220,8 @@ describe('the cloud reachability watch', () => {
 
   test('two brains coming back together announce the network once', async () => {
     const r = rig();
-    r.answers.set(URL_A, true);
-    r.answers.set(URL_B, true);
+    r.answers.set(URL_A, 'up');
+    r.answers.set(URL_B, 'up');
 
     r.watch.observe(URL_A, LOST);
     r.watch.observe(URL_B, WAITING);
@@ -190,7 +234,7 @@ describe('the cloud reachability watch', () => {
 
   test('a second recovery inside the spacing is announced when the spacing ends, not dropped', async () => {
     const r = rig();
-    r.answers.set(URL_A, true);
+    r.answers.set(URL_A, 'up');
 
     r.watch.observe(URL_A, LOST);
     await vi.advanceTimersByTimeAsync(CLOUD_PROBE_DELAYS_MS[0]);
@@ -206,13 +250,13 @@ describe('the cloud reachability watch', () => {
   });
 
   test('a probe still in flight when the network is announced does not start a new round of probing', async () => {
-    let settleSlowProbe: (answered: boolean) => void = () => {};
+    let settleSlowProbe: (answer: CloudAnswer) => void = () => {};
     const probes: string[] = [];
     const announcements: number[] = [];
     const watch = createCloudReachabilityWatch({
-      probe: (brainUrl) => {
+      ask: (brainUrl) => {
         probes.push(brainUrl);
-        const { promise, resolve } = Promise.withResolvers<boolean>();
+        const { promise, resolve } = Promise.withResolvers<CloudAnswer>();
         settleSlowProbe = resolve;
         return promise;
       },
@@ -222,7 +266,7 @@ describe('the cloud reachability watch', () => {
     watch.observe(URL_A, LOST);
     await vi.advanceTimersByTimeAsync(CLOUD_PROBE_DELAYS_MS[0]);
     watch.observe(URL_A, FOUND);
-    settleSlowProbe(false);
+    settleSlowProbe('none');
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(probes).toEqual([URL_A]);
@@ -231,7 +275,7 @@ describe('the cloud reachability watch', () => {
 
   test('a disposed watch probes nothing more and announces nothing', async () => {
     const r = rig();
-    r.answers.set(URL_A, true);
+    r.answers.set(URL_A, 'up');
 
     r.watch.observe(URL_A, LOST);
     r.watch.dispose();
@@ -252,36 +296,48 @@ describe('probing the cloud origin', () => {
     if (open !== null) await new Promise<void>((resolve) => open.close(() => resolve()));
   });
 
-  async function listen(status: number): Promise<number> {
-    const started = createServer((_req, res) => {
-      res.writeHead(status);
-      res.end();
-    });
+  async function listen(respond: RequestListener): Promise<string> {
+    const started = createServer(respond);
     server = started;
     await new Promise<void>((resolve) => started.listen(0, '127.0.0.1', () => resolve()));
-    return (started.address() as AddressInfo).port;
+    return `http://127.0.0.1:${(started.address() as AddressInfo).port}/projects/p1`;
   }
 
-  test.each([200, 302, 404, 503])(
-    'any answer from the host, here %i, counts as reachable',
-    async (status) => {
-      const port = await listen(status);
+  const answer =
+    (status: number, body: string): RequestListener =>
+    (_request, response) => {
+      response.writeHead(status);
+      response.end(body);
+    };
+  const cloud: RequestListener = (request, response) =>
+    (request.url === '/healthz' ? answer(200, 'ok\n') : answer(404, ''))(request, response);
+  const dropsBehindTheHeaders: RequestListener = (_request, response) => {
+    response.writeHead(200, { 'content-length': '3' });
+    response.write('o', () => response.destroy());
+  };
+  const signInPage = '<!doctype html><title>Guest network</title>';
 
-      await expect(probeCloudOrigin(fetch)(`http://127.0.0.1:${port}/projects/p1`)).resolves.toBe(
-        true,
-      );
-    },
-  );
+  test.each<[string, RequestListener, CloudAnswer, boolean]>([
+    ["Cloud's own answer", cloud, 'up', true],
+    ['a Cloud that is failing', answer(503, 'ok\n'), 'failing', true],
+    ["the network's own sign-in page", answer(200, signInPage), 'none', false],
+    ['a redirect to that page', answer(302, ''), 'none', false],
+    ['a network that asks for a sign-in', answer(511, signInPage), 'none', false],
+    ['a connection that drops behind the headers', dropsBehindTheHeaders, 'none', false],
+  ])('%s', async (_name, respond, expected, reached) => {
+    const url = await listen(respond);
+
+    await expect(askCloudOrigin(fetch)(url)).resolves.toBe(expected);
+    await expect(probeCloudOrigin(fetch)(url)).resolves.toBe(reached);
+  });
 
   test('a host that refuses the connection is not reachable', async () => {
-    const port = await listen(200);
+    const url = await listen(cloud);
     const open = server;
     server = null;
     await new Promise<void>((resolve) => open?.close(() => resolve()));
 
-    await expect(probeCloudOrigin(fetch)(`http://127.0.0.1:${port}/projects/p1`)).resolves.toBe(
-      false,
-    );
+    await expect(probeCloudOrigin(fetch)(url)).resolves.toBe(false);
   });
 
   test('a brain address that is not a URL is not reachable', async () => {

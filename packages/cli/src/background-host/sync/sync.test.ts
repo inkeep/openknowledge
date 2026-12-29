@@ -3190,7 +3190,7 @@ process.on('message', (message) => {
 
 function startWithFakeWorkers(auth: HostBrainCredentials, names: readonly string[]) {
   isolateHome();
-  vi.stubGlobal('fetch', async () => new Response(null));
+  vi.stubGlobal('fetch', async () => new Response('ok\n'));
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
