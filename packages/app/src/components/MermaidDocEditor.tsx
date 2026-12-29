@@ -20,7 +20,11 @@ import {
   relabelCodeMirrorContent,
 } from '@/editor/code-mirror-content-attributes';
 import { propEditorHighlight } from '@/editor/components/CodeMirrorPropInput';
-import { type MermaidSourceBinding, MermaidView } from '@/editor/components/Mermaid';
+import {
+  type MermaidSourceBinding,
+  MermaidView,
+  type MermaidViewHandle,
+} from '@/editor/components/Mermaid';
 import { useDocumentAccess } from '@/editor/document-access';
 import { type CmCacheEntry, mountCmEditor, parkCmEditor } from '@/editor/editor-cache';
 import { okCmTheme } from '@/editor/extensions/cm-theme';
@@ -301,6 +305,16 @@ export function acquireMermaidUndoManager(
   return undoManager;
 }
 
+async function stepDiagramHistory(
+  diagram: MermaidViewHandle | null,
+  undoManager: Y.UndoManager,
+  direction: 'undo' | 'redo',
+): Promise<void> {
+  if (diagram && (!(await diagram.whenWritesSettle()) || diagram.hasOpenLabel())) return;
+  if (direction === 'redo') undoManager.redo();
+  else undoManager.undo();
+}
+
 export function MermaidDocEditor({
   documentPath,
   provider,
@@ -313,9 +327,14 @@ export function MermaidDocEditor({
   const { t } = useLingui();
   const ytext = provider.document.getText('source');
 
+  const diagramRef = useRef<MermaidViewHandle>(null);
   const [source, setSource] = useState(() => ytext.toString());
   useEffect(() => {
-    const sync = () => setSource(ytext.toString());
+    const sync = () => {
+      const next = ytext.toString();
+      diagramRef.current?.followSource(editorTextForSource(next));
+      setSource(next);
+    };
     ytext.observe(sync);
     sync();
     return () => ytext.unobserve(sync);
@@ -330,8 +349,7 @@ export function MermaidDocEditor({
       readOnly ? editorTextForSource(ytext.toString()) : applyDiagramEdits(ytext, next, edits),
     onHistoryShortcut: (direction) => {
       if (readOnly) return;
-      if (direction === 'redo') undoManager.redo();
-      else undoManager.undo();
+      void stepDiagramHistory(diagramRef.current, undoManager, direction);
     },
   };
 
@@ -349,8 +367,7 @@ export function MermaidDocEditor({
         if (tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable) return;
       }
       e.preventDefault();
-      if (e.shiftKey) undoManager.redo();
-      else undoManager.undo();
+      void stepDiagramHistory(diagramRef.current, undoManager, e.shiftKey ? 'redo' : 'undo');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -377,6 +394,7 @@ export function MermaidDocEditor({
         ) : (
           <div className="flex h-full min-h-0 flex-col p-3">
             <MermaidView
+              ref={diagramRef}
               chart={editorTextForSource(source)}
               editBinding={editBinding}
               className="min-h-0 flex-1"

@@ -1534,6 +1534,50 @@ test('the PDF reloads a no-store picture after another picture times out', async
   expect((await commands.servedPathsRequested()).filter((path) => path === chart)).toHaveLength(2);
 });
 
+test('the PDF keeps a loaded picture inside a diagram, and waits for and counts one that never loads', async () => {
+  const host = installDesktopCloudHost({ bound: false });
+  onTestFinished(() => host.uninstall());
+  onTestFinished(() => commands.stopServingPathBytes());
+  const pathname = '/notes/stalled.png';
+  await commands.servePathBytes({
+    pathname,
+    contentType: 'image/png',
+    headers: { 'Cache-Control': 'no-store' },
+    body: { pending: true },
+  });
+  const editor = openEditor(
+    'map',
+    `\`\`\`mermaid\nflowchart LR\n  A@{ img: "${pathname}", label: "Map", w: 60, h: 60 }\n  B@{ img: "${PIXEL_PNG}", label: "Key", w: 60, h: 60 }\n\`\`\``,
+  );
+  await expect.poll(() => commands.servedPathsRequested(), { timeout: 20_000 }).toContain(pathname);
+  await expect.element(page.getByText('Map', { exact: true })).toBeVisible();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => void vi.useRealTimers());
+  let kept: (string | null)[] = [];
+  inspectDesktopCopy((copy) => {
+    kept = [...copy.querySelectorAll('.mw-svg-host > svg image')].map((image) =>
+      image.getAttribute('href'),
+    );
+  });
+  let ended: unknown;
+  const printing = printPageContent(editor, 'Notes', () => null).then((result) => {
+    ended = result;
+  });
+  await expect
+    .poll(() =>
+      document
+        .querySelector<HTMLIFrameElement>('iframe[data-ok-print-frame]')
+        ?.contentDocument?.querySelector('.mw-svg-host > svg image'),
+    )
+    .toBeTruthy();
+  await vi.advanceTimersByTimeAsync(9_000);
+  expect(ended).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(1_000);
+  await printing;
+  expect(ended).toMatchObject({ status: 'cancelled', missingImages: 1 });
+  expect(kept).toEqual([PIXEL_PNG]);
+});
+
 test('the PDF goes out without a picture that stalls only when the copy asks for it again', async () => {
   const host = installDesktopCloudHost({ bound: false });
   onTestFinished(() => host.uninstall());

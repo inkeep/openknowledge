@@ -434,6 +434,11 @@ async function preparePage(content: HTMLElement, page: Document, title: string) 
   });
   const fonts = Promise.all(styles).then(() => page.fonts.ready);
   for (const image of page.images) if (!image.complete) images.push(settled(image));
+  const unloaded = new Set(page.querySelectorAll('.mw-svg-host > svg image'));
+  for (const image of unloaded) {
+    image.addEventListener('load', () => unloaded.delete(image), { once: true });
+    images.push(settled(image));
+  }
   const limit = Promise.withResolvers<void>();
   const timer = setTimeout(limit.resolve, LOAD_LIMIT_MS);
   await Promise.race([
@@ -442,9 +447,9 @@ async function preparePage(content: HTMLElement, page: Document, title: string) 
   ]).finally(() => clearTimeout(timer));
   loading.abort();
   const failed = [...page.images].filter((image) => !image.complete || !image.naturalWidth);
-  for (const image of failed) image.remove();
+  for (const image of [...failed, ...unloaded]) image.remove();
   for (const [snapshot, picture] of pictures) snapshot.append(picture);
-  return missing + failed.length + pdfs.length - pictures.size;
+  return missing + failed.length + unloaded.size + pdfs.length - pictures.size;
 }
 
 export async function printPageContent(

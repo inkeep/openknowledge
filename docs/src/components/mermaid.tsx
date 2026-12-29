@@ -139,15 +139,33 @@ const cachePromise = createPromiseCache<RenderResult>();
 let renderCount = 0;
 let previousRender: Promise<unknown> = Promise.resolve();
 
+async function importMermaid() {
+  const [{ default: mermaid }, { registerMermaidPlugins }] = await Promise.all([
+    import('mermaid'),
+    import('./mermaid-plugins'),
+  ]);
+  await registerMermaidPlugins(mermaid);
+  return mermaid;
+}
+
+let loadedMermaid: ReturnType<typeof importMermaid> | undefined;
+
+function loadMermaid() {
+  loadedMermaid ??= importMermaid().catch((error) => {
+    loadedMermaid = undefined;
+    throw error;
+  });
+  return loadedMermaid;
+}
+
 function renderDiagram(chart: string, theme: string | undefined) {
   const render = async () => {
-    const { default: mermaid } = await import('mermaid');
+    const mermaid = await loadMermaid();
     mermaid.initialize({
       startOnLoad: false,
       suppressErrorRendering: true,
       securityLevel: 'loose',
-      fontFamily: 'inherit',
-      themeCSS: 'margin: 1.5rem auto 0;',
+      fontFamily: getComputedStyle(document.body).fontFamily,
       theme: theme === 'dark' ? 'dark' : 'default',
     });
 

@@ -1,25 +1,75 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, normalizePath, type Plugin } from 'vite';
 import { MERMAID_CONVERTER_PACKAGE } from '../../vite.mermaid-converter.ts';
 
 const converterAdapter = fileURLToPath(new URL('../lib/excalidraw-mermaid.ts', import.meta.url));
 const entryPath = 'src/build/mermaid-layout-entry.ts';
+const bundledSources = [entryPath, 'src/build/mermaid-plugins.ts', 'src/lib/zod-jitless.ts'];
 
-async function bundleRenderer(root: string) {
-  const entry = normalizePath(join(root, entryPath));
-  const packageRequire = createRequire(join(root, 'package.json'));
-  const mermaidPackage = packageRequire.resolve('mermaid/package.json');
-  const mermaidEntry = normalizePath(join(dirname(mermaidPackage), 'dist/mermaid.core.mjs'));
-  const purifierDir = normalizePath(dirname(createRequire(mermaidPackage).resolve('dompurify')));
+interface AssetFile {
+  code: string;
+  fileName: string;
+}
+
+async function bundleOnDemand(root: string, input: string): Promise<AssetFile> {
   const result = await build({
     root,
     configFile: false,
     publicDir: false,
     envDir: false,
     logLevel: 'silent',
+    build: {
+      write: false,
+      modulePreload: false,
+      rolldownOptions: {
+        input,
+        preserveEntrySignatures: 'strict',
+        output: { format: 'es', codeSplitting: false, comments: { legal: true } },
+      },
+    },
+  });
+  if (Array.isArray(result) || !('output' in result))
+    throw new Error('Expected a single on-demand diagram build');
+  const [chunk, ...rest] = result.output;
+  if (rest.length || chunk.imports.length || chunk.dynamicImports.length)
+    throw new Error(`Incomplete on-demand diagram file for ${input}`);
+  const hash = createHash('sha384').update(chunk.code).digest('hex');
+  return { code: chunk.code, fileName: `assets/mermaid-part-${hash}.js` };
+}
+
+const ON_DEMAND_MODULE =
+  /\/@mermaid-js\/plugin-math\/dist\/engine\.js$|\/@iconify-json\/[^/]+\/icons\.json$/;
+
+function loadOnDemand(root: string, files: Map<string, Promise<AssetFile>>): Plugin {
+  return {
+    name: 'ok:mermaid-on-demand',
+    enforce: 'pre',
+    async resolveId(specifier, importer, { kind }) {
+      if (kind !== 'dynamic-import') return;
+      const resolved = await this.resolve(specifier, importer, { kind, skipSelf: true });
+      if (!resolved || !ON_DEMAND_MODULE.test(normalizePath(resolved.id))) return;
+      const file = files.get(resolved.id) ?? bundleOnDemand(root, resolved.id);
+      files.set(resolved.id, file);
+      return { id: `./${basename((await file).fileName)}`, external: 'absolute' };
+    },
+  };
+}
+
+async function bundleRenderer(root: string) {
+  const entry = normalizePath(join(root, entryPath));
+  const packageRequire = createRequire(join(root, 'package.json'));
+  const mermaidEntry = normalizePath(packageRequire.resolve('mermaid'));
+  const onDemand = new Map<string, Promise<AssetFile>>();
+  const result = await build({
+    root,
+    configFile: false,
+    publicDir: false,
+    envDir: false,
+    logLevel: 'silent',
+    plugins: [loadOnDemand(root, onDemand)],
     build: {
       write: false,
       modulePreload: false,
@@ -33,21 +83,23 @@ async function bundleRenderer(root: string) {
     throw new Error('Expected a single layout build');
   const { output } = result;
   const chunk = output[0];
+  const parts = await Promise.all(onDemand.values());
+  const loadable = new Set(parts.map((part) => `./${basename(part.fileName)}`));
   if (
     output.length !== 1 ||
     chunk?.type !== 'chunk' ||
     normalizePath(chunk.facadeModuleId ?? '') !== entry ||
     chunk.imports.length ||
-    chunk.dynamicImports.some((file) => file !== chunk.fileName) ||
-    !chunk.moduleIds.some((id) => normalizePath(id) === mermaidEntry) ||
-    !chunk.moduleIds.some((id) => normalizePath(id).startsWith(`${purifierDir}/`))
+    loadable.size !== 4 ||
+    chunk.dynamicImports.some((file) => file !== chunk.fileName && !loadable.has(file)) ||
+    !chunk.moduleIds.some((id) => normalizePath(id) === mermaidEntry)
   ) {
     throw new Error('Incomplete diagram layout bundle');
   }
   const hash = createHash('sha384').update(chunk.code);
   const integrity = `sha384-${hash.copy().digest('base64')}`;
   const fileName = `assets/mermaid-layout-${hash.digest('hex')}.js`;
-  return { code: chunk.code, integrity, fileName };
+  return { code: chunk.code, integrity, fileName, parts };
 }
 
 export function mermaidLayoutPlugin(): Plugin {
@@ -100,6 +152,9 @@ export function mermaidLayoutPlugin(): Plugin {
       }
       if (resource !== pending) throw new Error('Diagram layout inputs changed during preparation');
       served = asset;
+      if (building)
+        for (const part of asset.parts)
+          this.emitFile({ type: 'asset', fileName: part.fileName, source: part.code });
       const url = building
         ? `import.meta.ROLLUP_FILE_URL_${this.emitFile({ type: 'asset', fileName: asset.fileName, source: asset.code })}`
         : JSON.stringify(base + asset.fileName);
@@ -107,11 +162,7 @@ export function mermaidLayoutPlugin(): Plugin {
     },
     hotUpdate({ file, timestamp }) {
       if (this.environment.name !== 'client') return;
-      if (
-        file !== normalizePath(join(root, entryPath)) &&
-        file !== normalizePath(join(root, 'src/lib/zod-jitless.ts'))
-      )
-        return;
+      if (!bundledSources.some((source) => file === normalizePath(join(root, source)))) return;
       resource = undefined;
       const graph = this.environment.moduleGraph;
       const descriptor = graph.getModuleById(descriptorId);
@@ -122,12 +173,13 @@ export function mermaidLayoutPlugin(): Plugin {
       }
     },
     configureServer(server) {
-      server.watcher.add([join(root, entryPath), join(root, 'src/lib/zod-jitless.ts')]);
+      server.watcher.add(bundledSources.map((source) => join(root, source)));
       server.middlewares.use((req, res, next) => {
-        if (!served || req.url !== base + served.fileName) return next();
+        const file = served && [served, ...served.parts].find((f) => req.url === base + f.fileName);
+        if (!file) return next();
         res.setHeader('content-type', 'text/javascript; charset=utf-8');
         res.setHeader('cache-control', 'public, max-age=31536000, immutable');
-        res.end(served.code);
+        res.end(file.code);
       });
     },
   };

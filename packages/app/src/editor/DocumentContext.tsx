@@ -138,6 +138,7 @@ import {
   type RenamedTabRouteWrite,
   type SidebarActivationKind,
 } from './client-removal-reconciliation';
+import { commitFocusedDiagramEdit } from './components/focused-diagram-edit';
 import { createConflictHeldRemoval, reconnectHeldDocument } from './conflict-held-removal';
 import type { DocumentIndex } from './document-index';
 import { captureRenameSnapshots, subscribePoolEviction } from './editor-cache';
@@ -2487,10 +2488,8 @@ export function DocumentProvider({
   const closeNewTabById = (tabId: string) =>
     closeNewTabInPaneById(workspaceRef.current.focusedPaneId, tabId);
 
-  const closeActiveTabOrWindow = (): boolean => {
-    const next = showsOneDocument()
-      ? null
-      : tabToCloseNext(workspaceRef.current, visibleTabIdsByPaneRef.current);
+  const closeActiveTabOrWindow = (pressedIn: ReturnType<typeof tabToCloseNext>): boolean => {
+    const next = showsOneDocument() ? null : pressedIn;
     if (next === null || next.tabId === focusedPane(workspaceRef.current).activeTabId)
       flushSync(() => focusedPropertyField()?.blur());
     if (next === null) return false;
@@ -2697,8 +2696,14 @@ export function DocumentProvider({
       if (openingTabIdRef.current !== null && !showsOneDocument()) return;
       guardCommentDraftNavigation(() => {
         revealEditorBeforeActing();
-        if (!closeActiveTabOrWindow()) closeWithoutAskingAgain(closeDesktopWindow);
-        else if (focusIsDropped()) focusShownPage();
+        const pressedIn = tabToCloseNext(workspaceRef.current, visibleTabIdsByPaneRef.current);
+        const close = () => {
+          if (!closeActiveTabOrWindow(pressedIn)) closeWithoutAskingAgain(closeDesktopWindow);
+          else if (focusIsDropped()) focusShownPage();
+        };
+        const saving = commitFocusedDiagramEdit();
+        if (saving) void saving.then((written) => written && close());
+        else close();
       })();
     });
   }, [

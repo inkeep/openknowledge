@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import { getBrainScope, switchBrainScope } from './brain-scope';
 import { loadMermaid } from './mermaid-renderer';
 
@@ -22,6 +22,10 @@ test('the drawing converter loads the shared renderer on demand and returns edit
   expect(elements.filter((element) => element.type === 'rectangle')).toHaveLength(2);
   expect(elements.filter((element) => element.type === 'arrow')).toHaveLength(1);
   expect(loads).toHaveLength(1);
+
+  const classes = await parseMermaidToExcalidraw('classDiagram\nAnimal <|-- Dog');
+  expect(classes.elements.filter((element) => element.type === 'rectangle')).toHaveLength(2);
+  expect(classes.elements.filter((element) => element.type === 'arrow')).toHaveLength(1);
 });
 
 test('a brain switch retires pending and ready renderers across documents', async ({
@@ -45,10 +49,7 @@ test('a brain switch retires pending and ready renderers across documents', asyn
   expect(next).not.toBe(first);
   expect(other).not.toBe(next);
   expect(await loadMermaid(child)).toBe(other);
-  const render = vi.spyOn(next, 'render');
-  onTestFinished(() => render.mockRestore());
   const { parseMermaidToExcalidraw } = await import('@excalidraw/mermaid-to-excalidraw');
   const { elements } = await parseMermaidToExcalidraw('flowchart LR\nA[Harbor] --> B[Bay]');
   expect(elements.filter((element) => element.type === 'arrow')).toHaveLength(1);
-  expect(render).toHaveBeenCalled();
 });

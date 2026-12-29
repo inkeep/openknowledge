@@ -1,8 +1,10 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { contrastRatio } from '@inkeep/openknowledge-core/theme/base16';
 import { sha256Hex } from '@inkeep/openknowledge-core/uploads';
 import { Editor } from '@tiptap/core';
 import { expect, test } from 'vitest';
 import { sharedExtensions } from '@/editor/extensions/shared';
+import { cssColorToHex } from '@/lib/css-color-to-hex';
 import { drawDiagrams } from './diagrams';
 
 test('publish draws both themes with one host renderer and omits only invalid diagrams', async ({
@@ -60,11 +62,16 @@ test('overlapping publishes draw the light picture of a chart in light colors', 
     onTestFinished(() => editor.destroy());
     return editor;
   };
-  const fillsOf = (svg: string | undefined) =>
-    Array.from(
-      new DOMParser().parseFromString(svg ?? '', 'image/svg+xml').querySelectorAll('.pieCircle'),
-      (slice) => slice.getAttribute('fill'),
+  const fillsOf = (svg: string | undefined) => {
+    const drawing = document.createElement('div');
+    drawing.innerHTML = svg ?? '';
+    document.body.append(drawing);
+    onTestFinished(() => drawing.remove());
+    return Array.from(
+      drawing.querySelectorAll('.pieCircle'),
+      (slice) => getComputedStyle(slice).fill,
     );
+  };
   const [alone] = await drawDiagrams(open());
   const light = fillsOf(alone?.light);
   expect(light).toHaveLength(3);
@@ -73,4 +80,38 @@ test('overlapping publishes draw the light picture of a chart in light colors', 
   const overlapping = await Promise.all([1, 2, 3].map(() => drawDiagrams(open())));
 
   expect(overlapping.map(([drawn]) => fillsOf(drawn?.light))).toEqual([light, light, light]);
+});
+
+test('published shapes stand out from the light and dark page whatever theme the author uses', async ({
+  onTestFinished,
+}) => {
+  const root = document.documentElement;
+  root.style.setProperty('--background', '#b3123a');
+  onTestFinished(() => {
+    root.style.removeProperty('--background');
+  });
+  const manager = new MarkdownManager({ extensions: sharedExtensions });
+  const editor = new Editor({
+    extensions: sharedExtensions,
+    content: manager.parse('```mermaid\nflowchart LR\nA[West] --> B[East]\n```'),
+  });
+  onTestFinished(() => editor.destroy());
+
+  const [diagram] = await drawDiagrams(editor);
+
+  for (const [svg, page] of [
+    [diagram.light, '#ffffff'],
+    [diagram.dark, '#181818'],
+  ]) {
+    const drawing = document.createElement('div');
+    drawing.innerHTML = svg;
+    document.body.append(drawing);
+    onTestFinished(() => drawing.remove());
+    const outlines = Array.from(drawing.querySelectorAll('g.node rect'), (node) =>
+      cssColorToHex(getComputedStyle(node).stroke),
+    );
+    expect(outlines).toHaveLength(2);
+    for (const outline of outlines)
+      expect(contrastRatio(outline ?? page, page)).toBeGreaterThanOrEqual(3);
+  }
 });

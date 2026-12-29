@@ -67,7 +67,7 @@ describe('advisory warnings on POST /api/agent-write-md', () => {
     const w = body.warnings?.[0];
     expect(w?.code).toBe('mermaid_parse_error');
     expect(w?.detail).toMatch(
-      /^Mermaid diagram 1 in the document, starting "sequenceDiagram", will not render \(line [1-9]\d* of the diagram\): .*Parse error/s,
+      /^Mermaid diagram 1 in the document, starting "sequenceDiagram", will not render \(line [1-9]\d* of the diagram\): .*Error at line/s,
     );
     expect(body.warning).toBeUndefined();
   });

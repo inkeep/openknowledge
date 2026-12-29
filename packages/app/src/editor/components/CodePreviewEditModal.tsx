@@ -55,6 +55,7 @@ import { ignoreNonTextPaste } from '@/editor/code-mirror-paste';
 import { leaveMarkdownList } from '../extensions/leave-markdown-list';
 import { propEditorHighlight } from './CodeMirrorPropInput';
 import { commitLabelBeingEdited } from './commit-label-being-edited';
+import { commitDiagramEditIn } from './focused-diagram-edit';
 
 type SupportedLanguage =
   | 'html'
@@ -178,9 +179,11 @@ function CodePreviewEditor({
   const block = useRef({ text: '', typed: ChangeSet.empty(0) });
 
   const previewRef = useRef<HTMLDivElement>(null);
+  const cancelled = useRef(false);
   const fieldInUse = useRef<HTMLInputElement | null>(null);
   useImperativeHandle(confirmDiscard, () => () => {
     if (previewRef.current?.contains(document.activeElement)) commitLabelBeingEdited();
+    cancelled.current = true;
     if (!view || view.state.doc.toString() === block.current.text) return false;
     const { activeElement } = document;
     fieldInUse.current = activeElement instanceof HTMLInputElement ? activeElement : null;
@@ -195,11 +198,23 @@ function CodePreviewEditor({
     return () => window.clearTimeout(timer);
   }, [draft, debouncedDraft, renderPreview, previewDebounceMs]);
 
-  const save = (text: string) => {
-    if (saveDisabled) return;
+  const cancel = () => {
+    cancelled.current = true;
+    onClose();
+  };
+  const write = (text: string) => {
     block.current = { text, typed: ChangeSet.empty(text.length) };
     onSave(text);
     onClose();
+  };
+  const save = () => {
+    if (saveDisabled || !view) return;
+    cancelled.current = false;
+    const written = commitDiagramEditIn(previewRef.current);
+    if (!written) return write(view.state.doc.toString());
+    void written.then((ok) => {
+      if (ok && !cancelled.current) write(view.state.doc.toString());
+    });
   };
   const saveFromKeyboard = useEffectEvent(save);
 
@@ -220,8 +235,8 @@ function CodePreviewEditor({
           {
             key: 'Mod-Enter',
             preventDefault: true,
-            run: (view) => {
-              saveFromKeyboard(view.state.doc.toString());
+            run: () => {
+              saveFromKeyboard();
               return true;
             },
           },
@@ -332,13 +347,13 @@ function CodePreviewEditor({
         ) : null}
       </div>
       <DialogFooter className="gap-2">
-        <Button variant="ghost" onClick={onClose}>
+        <Button variant="ghost" onClick={cancel}>
           <Trans>Cancel</Trans>
         </Button>
         <Button
           disabled={saveDisabled}
           focusableWhenDisabled
-          onClick={() => save(draft)}
+          onClick={save}
           aria-label={t`Save changes`}
         >
           <Trans>Save</Trans>
@@ -351,7 +366,7 @@ function CodePreviewEditor({
         cancel={t`Keep editing`}
         action={t`Discard`}
         destructive
-        onConfirm={onClose}
+        onConfirm={cancel}
         finalFocus={() =>
           (fieldInUse.current?.isConnected ? fieldInUse.current : view?.contentDOM) ?? null
         }

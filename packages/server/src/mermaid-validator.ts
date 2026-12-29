@@ -63,11 +63,16 @@ export async function readyMermaid(mermaid: MermaidModule): Promise<MermaidParse
   return mermaid;
 }
 
-function extractLineNumber(message: string): number | undefined {
-  const match = message.match(/Parse error on line (\d+)/);
-  if (!match?.[1]) return undefined;
-  const line = Number(match[1]);
-  return Number.isSafeInteger(line) && line > 0 ? line : undefined;
+function isEnvironmentFailure(err: unknown): boolean {
+  return (
+    err instanceof TypeError || (err instanceof Error && 'code' in err && err.code === 'INTERNAL')
+  );
+}
+
+function errorLine(err: unknown): number | undefined {
+  return err instanceof Error && 'line' in err && typeof err.line === 'number' && err.line > 0
+    ? err.line
+    : undefined;
 }
 
 export type MermaidFenceValidator = (
@@ -135,7 +140,7 @@ async function validateFences(
         parsed++;
         await mermaid.parse(fence.body);
       } catch (err) {
-        if (err instanceof TypeError) {
+        if (isEnvironmentFailure(err)) {
           log.debug(
             { err, 'doc.name': documentPath, fenceIndex: i + 1 },
             'mermaid validation skipped fence — environment failure',
@@ -144,7 +149,7 @@ async function validateFences(
         }
         const rawMessage = err instanceof Error ? err.message : String(err);
         const message = rawMessage.slice(0, MAX_MESSAGE_CHARS);
-        const line = extractLineNumber(rawMessage);
+        const line = errorLine(err);
         warnings.push({
           kind: 'mermaid_parse_error',
           fenceIndex: i + 1,

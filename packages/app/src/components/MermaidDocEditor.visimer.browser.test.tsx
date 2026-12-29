@@ -150,19 +150,17 @@ test('a real multi-span diagram edit preserves untouched mixed line endings', as
   const change = changes.find(({ origin }) => origin === 'canvas');
   expect(change?.origin).toBe('canvas');
   expect(change?.edits).toEqual([
-    { start: 9, end: 20, text: '    A' },
-    { start: 33, end: 44, text: '    C' },
+    { start: 14, end: 20, text: '' },
+    { start: 37, end: 43, text: '' },
   ]);
   expect(ytext.toString()).toBe(expected);
   expect(transactions).toHaveLength(1);
   expect(transactions[0]?.origin).toBe(MERMAID_DIAGRAM_EDIT_ORIGIN);
   expect(transactions[0]?.delta).toEqual([
-    { retain: 11 },
-    { delete: 11 },
-    { insert: '    A' },
-    { retain: 14 },
-    { delete: 11 },
-    { insert: '    C' },
+    { retain: 16 },
+    { delete: 6 },
+    { retain: 18 },
+    { delete: 6 },
   ]);
   const undoManager = acquireMermaidUndoManager(provider, ytext);
   expect(undoManager.canUndo()).toBe(true);
@@ -173,13 +171,11 @@ test('a real multi-span diagram edit preserves untouched mixed line endings', as
   dispose();
 });
 
-test('rapid real selection deletes keep producer and source snapshots aligned', async () => {
+test('a real multi-selection delete reaches the source as one aligned step', async () => {
   const initial = '\uFEFFgraph TD\r\n    A --> B\r\n    X --> Y\n    B --> C\r\n';
-  const afterFirst = '\uFEFFgraph TD\r\n    A\r\n    X --> Y\n    C\r\n';
-  const afterSecond = '\uFEFFgraph TD\r\n    A\r\n    Y\n    C\r\n';
+  const afterDelete = '\uFEFFgraph TD\r\n    A\r\n    Y\n    C\r\n';
   const initialEditor = 'graph TD\n    A --> B\n    X --> Y\n    B --> C\n';
-  const afterFirstEditor = 'graph TD\n    A\n    X --> Y\n    C\n';
-  const afterSecondEditor = 'graph TD\n    A\n    Y\n    C\n';
+  const afterDeleteEditor = 'graph TD\n    A\n    Y\n    C\n';
   const { provider, ytext, dispose } = mountDiagram(initial);
 
   await waitFor(() => expect(producer).toBeDefined());
@@ -214,33 +210,26 @@ test('rapid real selection deletes keep producer and source snapshots aligned', 
 
   expect(census).toEqual([
     {
-      eventCode: afterFirstEditor,
+      eventCode: afterDeleteEditor,
       eventEdits: [
-        { start: 9, end: 20, text: '    A' },
-        { start: 33, end: 44, text: '    C' },
+        { start: 14, end: 20, text: '' },
+        { start: 25, end: 31, text: '' },
+        { start: 37, end: 43, text: '' },
       ],
-      producerCode: afterFirstEditor,
+      producerCode: afterDeleteEditor,
       boundChart: initialEditor,
-      sourceText: afterFirst,
-      sourceAcknowledgements: [],
-    },
-    {
-      eventCode: afterSecondEditor,
-      eventEdits: [{ start: 15, end: 26, text: '    Y' }],
-      producerCode: afterSecondEditor,
-      boundChart: initialEditor,
-      sourceText: afterSecond,
+      sourceText: afterDelete,
       sourceAcknowledgements: [],
     },
   ]);
-  expect(ytext.toString()).toBe(afterSecond);
+  expect(ytext.toString()).toBe(afterDelete);
   const undoManager = acquireMermaidUndoManager(provider, ytext);
   act(() => undoManager.undo());
   expect(ytext.toString()).toBe(initial);
   expect(editor.code).toBe(initialEditor);
   act(() => undoManager.redo());
-  expect(ytext.toString()).toBe(afterSecond);
-  expect(editor.code).toBe(afterSecondEditor);
+  expect(ytext.toString()).toBe(afterDelete);
+  expect(editor.code).toBe(afterDeleteEditor);
 
   off();
   dispose();

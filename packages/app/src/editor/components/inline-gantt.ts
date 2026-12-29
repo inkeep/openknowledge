@@ -2,7 +2,6 @@ import type { MermaidWysiwygEditor } from '@visimer/core';
 import type { MermaidCanvasView } from '@visimer/dom';
 
 const REDRAW_DELAY_MS = 150;
-const TASK_TAG = /^(active|done|crit|milestone|vert)$/;
 
 function fitNames(svg: SVGSVGElement) {
   const box = svg.viewBox.baseVal;
@@ -37,34 +36,6 @@ function spaceDates(svg: SVGSVGElement) {
 export function fitGantt(svg: SVGSVGElement) {
   fitNames(svg);
   if (svg.dataset.columnWidth) spaceDates(svg);
-}
-
-// UPSTREAM(@visimer/dom@1.2.2): correlateGantt pairs tasks in source order with bars that Mermaid draws by start date.
-function pairTasks(svg: SVGSVGElement, editor: MermaidWysiwygEditor) {
-  const tasks = editor.result.gantt?.tasks ?? [];
-  const bars = svg.querySelectorAll('rect.task');
-  if (bars.length !== tasks.length) return;
-  const names = svg.querySelectorAll('rect.task ~ text');
-  let unnamed = 0;
-  const drawn = tasks.map(({ entityId, name, meta }) => {
-    const parts = meta.split(',').map((part) => part.trim());
-    while (TASK_TAG.test(parts[0])) parts.shift();
-    return { entityId, name, id: parts.length === 3 ? parts[0] : `task${++unnamed}` };
-  });
-  bars.forEach((bar, i) => {
-    const sameId = drawn.filter(({ id }) => bar.id === `${svg.id}-${id}`);
-    const own =
-      sameId.length > 1
-        ? sameId.filter(({ name }) => name === names[i].textContent.trim())
-        : sameId;
-    for (const part of [bar, names[i]]) {
-      if (own.length === 1) part.setAttribute('data-mw-entity', own[0].entityId);
-      else part.removeAttribute('data-mw-entity');
-    }
-  });
-  const { selection } = editor;
-  editor.clearSelection();
-  editor.setSelection(selection);
 }
 
 export function ganttLayout(shell: HTMLElement, editor: MermaidWysiwygEditor) {
@@ -111,10 +82,10 @@ export function ganttLayout(shell: HTMLElement, editor: MermaidWysiwygEditor) {
         observer.disconnect();
         const svg = drawing();
         if (!svg || !editor.result.gantt) return;
-        if (requestedWidth && svg.viewBox.baseVal.width === requestedWidth) {
+        const { x, width: drawn } = svg.viewBox.baseVal;
+        if (requestedWidth && Math.abs(x + drawn - requestedWidth) <= 1) {
           svg.dataset.columnWidth = String(requestedWidth);
         }
-        pairTasks(svg, editor);
         fitLabels();
         observer.observe(shell);
       };

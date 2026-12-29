@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -7,6 +7,7 @@ import { ParkingActivity } from '@/lib/activity-park';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { CodePreviewEditModal } from './CodePreviewEditModal';
+import { trackDiagramCanvas } from './focused-diagram-edit';
 
 const modalBody = page.getByTestId('ok-code-preview-edit-modal-body');
 const sourcePane = page.getByTestId('ok-code-preview-edit-modal-source');
@@ -77,6 +78,67 @@ describe('CodePreviewEditModal', () => {
     await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
     await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
     expect(saved).toEqual([]);
+  });
+
+  function pendingDiagram() {
+    const label = Promise.withResolvers<boolean>();
+    const preview = (drawn: string, setValue: (value: string) => void) => (
+      <div
+        className="ok-mermaid-svg"
+        ref={(canvas) => {
+          if (!canvas) return;
+          trackDiagramCanvas(canvas, {
+            commitEdit: () =>
+              label.promise.then((written) => {
+                if (written) act(() => setValue(`${drawn} label`));
+                return written;
+              }),
+          });
+        }}
+      />
+    );
+    return { label, preview };
+  }
+
+  test('Save waits for the label still being checked in the diagram and includes it', async () => {
+    const saved: string[] = [];
+    const { label, preview } = pendingDiagram();
+    renderWithI18n(<Harness onSave={(text) => saved.push(text)} renderPreview={preview} />);
+    await userEvent.click(page.getByRole('button', { name: 'Save changes' }));
+    expect(saved).toEqual([]);
+    label.resolve(true);
+    await expect.poll(() => saved).toEqual(['<p>hello</p> label']);
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('Cancel pressed while Save waits for the diagram saves nothing', async () => {
+    const saved: string[] = [];
+    const { label, preview } = pendingDiagram();
+    renderWithI18n(<Harness onSave={(text) => saved.push(text)} renderPreview={preview} />);
+    await userEvent.click(page.getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(page.getByRole('button', { name: 'Cancel' }));
+    await act(async () => label.resolve(true));
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    expect(saved).toEqual([]);
+  });
+
+  test('Escape pressed while Save waits for the diagram asks before anything is saved', async () => {
+    const saved: string[] = [];
+    const { label, preview } = pendingDiagram();
+    renderWithI18n(<Harness onSave={(text) => saved.push(text)} renderPreview={preview} />);
+    await userEvent.click(editor);
+    await userEvent.keyboard('x');
+    await userEvent.click(page.getByRole('button', { name: 'Save changes' }));
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByRole('alertdialog')).toBeVisible();
+    await act(async () => label.resolve(true));
+    await expect.element(page.getByRole('alertdialog')).toBeVisible();
+    expect(saved).toEqual([]);
+
+    await userEvent.click(page.getByRole('button', { name: 'Keep editing' }));
+    await userEvent.click(page.getByRole('button', { name: 'Save changes' }));
+    await expect.poll(() => saved).toHaveLength(1);
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
   });
 
   test('Escape closes immediately after undoing the only local edit', async () => {

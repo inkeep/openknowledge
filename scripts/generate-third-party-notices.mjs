@@ -1473,7 +1473,9 @@ async function build() {
       category,
       licenseText: readLicenseText(dir),
       noticeText: readNoticeText(dir),
-      embeddedNotices: readTextOrNull(findFileCaseInsensitive(dir, ['THIRD_PARTY_NOTICES.md'])),
+      embeddedNotices: readTextOrNull(
+        findFileCaseInsensitive(dir, ['THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES']),
+      ),
     };
     if (!grouped.has(category)) grouped.set(category, []);
     grouped.get(category).push(entry);

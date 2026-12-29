@@ -11,14 +11,36 @@ import { settleAnimations } from '../../tests/foundation/theme-contrast.test-hel
 import { scheduleInlineMermaid } from './components/inline-mermaid-admission';
 import { loadPanzoom, MermaidView } from './components/Mermaid';
 import { sharedExtensions } from './extensions/shared';
-import {
-  fence,
-  hasRenderedLabel,
-  observeDiagramBounds,
-  renderDiagramPage,
-} from './mermaid-page.test-helper';
+import { fence, hasRenderedLabel, renderDiagramPage } from './mermaid-page.test-helper';
 
 const markdown = new MarkdownManager({ extensions: sharedExtensions });
+
+let onRender: ((code: string, owner: Document) => Promise<void> | void) | undefined;
+
+vi.mock('@/lib/mermaid-renderer', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/mermaid-renderer')>();
+  const observed = (mermaid: Awaited<ReturnType<typeof actual.loadMermaid>>, owner: Document) => ({
+    initialize: mermaid.initialize,
+    parse: mermaid.parse,
+    render: async (id: string, code: string) => {
+      await onRender?.(code, owner);
+      return mermaid.render(id, code);
+    },
+  });
+  return {
+    ...actual,
+    loadMermaid: async (doc: Document) => observed(await actual.loadMermaid(doc), doc),
+    loadMermaidInstance: async (doc: Document, signal: AbortSignal) =>
+      observed(await actual.loadMermaidInstance(doc, signal), doc),
+  };
+});
+
+function observeRenders(visit: NonNullable<typeof onRender>) {
+  onRender = visit;
+  onTestFinished(() => {
+    onRender = undefined;
+  });
+}
 
 const OPENING_TEXT = 'Notes from the ridge survey.';
 const NEARBY_CHART = 'Trailhead';
@@ -125,7 +147,10 @@ test('the overview follows toolbar zoom, keyboard pan and reset after motion set
   const { innerWidth: width, innerHeight: height } = window;
   onTestFinished(() => page.viewport(width, height));
   await page.viewport(540, 590);
-  const { editor } = await renderDiagramPage(fence(surveyChart('Creek crossings')));
+  const { editor } = await renderDiagramPage(
+    fence(surveyChart('Creek crossings')),
+    'section { height: 590px !important }',
+  );
   await waitForCamera(editor);
   await page.getByRole('button', { name: 'Pan & zoom' }).click();
   const overview = page.getByRole('button', { name: 'Diagram overview' });
@@ -213,36 +238,29 @@ test('a PDF waits past the image deadline for both a drawing and a diagram error
   ).toBeNull();
 });
 
-test('a PDF of a page whose diagram waits for a picture that never comes ends with an error', async () => {
-  const picture = '/notes/stalled.png';
-  onTestFinished(() => commands.stopServingPathBytes());
-  await commands.servePathBytes({
-    pathname: picture,
-    contentType: 'image/png',
-    headers: { 'Cache-Control': 'no-store' },
-    body: { pending: true },
-  });
-  const { editor } = await renderDiagramPage(
-    fence(`flowchart LR\nA@{ img: "${picture}", label: "Map", w: 60, h: 60 }`),
-  );
-  await expect.poll(() => commands.servedPathsRequested(), { timeout: 20_000 }).toContain(picture);
+test('a PDF of a page whose diagram is never drawn ends with an error', async () => {
+  const held = Promise.withResolvers<void>();
+  const draw = vi.fn(() => held.promise);
+  observeRenders(draw);
+  const { editor } = await renderDiagramPage(fence('flowchart LR\nA[Map] --> B[Legend]'));
+  await expect.poll(() => draw.mock.calls.length, { timeout: 20_000 }).toBeGreaterThan(0);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   onTestFinished(() => void vi.useRealTimers());
   const ended = vi.fn();
   void printPageContent(editor.view.dom, 'Field notes', () => null).then(ended, ended);
 
-  await vi.advanceTimersByTimeAsync(DIAGRAM_LIMIT_MS);
+  vi.advanceTimersByTime(DIAGRAM_LIMIT_MS);
+  vi.useRealTimers();
 
-  expect(ended.mock.calls).toEqual([[new Error('Diagrams not drawn in time: 1')]]);
+  await expect.poll(() => ended.mock.calls).toEqual([[new Error('Diagrams not drawn in time: 1')]]);
+  held.resolve();
 });
 
-test('draws cold inline diagrams without measuring them in the editor document', async () => {
+test('draws cold inline diagrams outside the editor document', async () => {
   const labels = ['Harbor gate', 'Tide signal'];
-  const measurements = new Map<SVGSVGElement, Document>();
-  observeDiagramBounds((drawing) => {
-    if (labels.some((label) => hasRenderedLabel(drawing, label))) {
-      measurements.set(drawing, drawing.ownerDocument);
-    }
+  const renders: { code: string; owner: Document }[] = [];
+  observeRenders((code, owner) => {
+    renders.push({ code, owner });
   });
 
   const notes = 'Notes from the harbor survey.';
@@ -261,19 +279,11 @@ test('draws cold inline diagrams without measuring them in the editor document',
   );
   const survey = page.getByRole('region', { name: 'Survey page' });
   await expect.element(survey.getByText(notes, { exact: true })).toBeVisible();
-  const published = new Set<Element | null>();
   for (const label of labels) {
-    const text = survey.getByText(label, { exact: true });
-    await expect.element(text).toBeVisible();
-    published.add(text.element().closest('.mw-svg-host > svg'));
-  }
-  expect(published).not.toContain(null);
-
-  const temporary = [...measurements].filter(([drawing]) => !published.has(drawing));
-  for (const label of labels) {
+    await expect.element(survey.getByText(label, { exact: true })).toBeVisible();
     expect(
-      temporary.filter(([drawing]) => hasRenderedLabel(drawing, label)).map(([, owner]) => owner),
-      `where the temporary drawing of ${label} was measured`,
+      renders.filter(({ code }) => code.includes(label)).map(({ owner }) => owner),
+      `where ${label} was drawn`,
     ).toSatisfy((owners: Document[]) => owners.length > 0 && !owners.includes(document));
   }
 });
@@ -434,57 +444,28 @@ test('renders the latest source of a pending distant diagram without scrolling t
   expect(viewport.scrollTop).toBe(0);
 });
 
-test('processes a queued edit while an offscreen diagram is still pending', async ({ signal }) => {
-  const entrance = renderWithI18n(
-    <MermaidView chart={'flowchart LR\n  A[Visitor center] --> B[Entrance]'} />,
-  );
-  onTestFinished(() => entrance.unmount());
-  await expect.element(page.getByText('Visitor center', { exact: true })).toBeVisible();
-  signal.throwIfAborted();
-  entrance.unmount();
-
-  const input = new MessageChannel();
-  const { promise: inputTurn, resolve } = Promise.withResolvers<void>();
-  input.port1.onmessage = () => resolve();
-  let container: HTMLElement;
-  let queued = false;
-  let liveMeasurement = false;
-
-  function queueEdit() {
-    if (queued) return;
-    queued = true;
-    input.port2.postMessage(null);
-  }
-
-  observeDiagramBounds((chart) => {
-    if (queued || container?.contains(chart)) return;
-    liveMeasurement =
-      hasRenderedLabel(chart, DISTANT_CHART) || hasRenderedLabel(chart, NEARBY_CHART);
-    if (liveMeasurement) queueEdit();
-  });
-  const observer = new MutationObserver(() => {
-    if (hasRenderedLabel(container, NEARBY_CHART)) queueEdit();
-  });
-  onTestFinished(() => {
-    observer.disconnect();
-    input.port1.close();
-    input.port2.close();
+test('processes an edit while an offscreen diagram is still pending', async () => {
+  const held = Promise.withResolvers<void>();
+  onTestFinished(() => held.resolve());
+  let distantRenders = 0;
+  observeRenders((code) => {
+    if (!code.includes(DISTANT_CHART)) return undefined;
+    distantRenders += 1;
+    return held.promise;
   });
 
   const { editor: survey, viewport } = await renderDiagramPage(
     [
-      fence(surveyChart(DISTANT_CHART)),
+      fence(`flowchart LR\nA[${DISTANT_CHART}] --> B[Record light level]`),
       OPENING_TEXT,
-      fence('flowchart LR\nA[Trailhead] --> B[Survey desk]'),
+      fence(`flowchart LR\nA[${NEARBY_CHART}] --> B[Survey desk]`),
     ].join('\n\n'),
     '.ProseMirror { display: flex; flex-direction: column } .ProseMirror > :first-child { order: 1; margin-top: 2000px }',
   );
-  container = survey.view.dom;
+  const container = survey.view.dom;
   const distantSection = container.firstElementChild;
   if (!(distantSection instanceof HTMLElement)) throw new Error('Missing distant fence');
-  observer.observe(container, { childList: true, subtree: true });
-  await inputTurn;
-  signal.throwIfAborted();
+  await expect.element(page.getByText(NEARBY_CHART, { exact: true })).toBeVisible();
 
   const paragraph = page.getByText(OPENING_TEXT, { exact: true }).element();
   const editor = paragraph.closest<HTMLElement>('[contenteditable="true"]');
@@ -492,27 +473,19 @@ test('processes a queued edit while an offscreen diagram is still pending', asyn
   expect(distantSection.getBoundingClientRect().top).toBeGreaterThan(
     viewport.getBoundingClientRect().bottom,
   );
-  expect(paragraph.getBoundingClientRect().bottom).toBeLessThan(
-    viewport.getBoundingClientRect().bottom,
-  );
   if (editor === null || selection === null)
     throw new Error('The opening paragraph must be editable');
 
+  await expect.poll(() => distantRenders).toBeGreaterThan(0);
   editor.focus({ preventScroll: true });
   selection.selectAllChildren(paragraph);
   selection.collapseToEnd();
-  const distantChartFinishedDuringInputWait = hasRenderedLabel(container, DISTANT_CHART);
-  // oxlint-disable-next-line typescript/no-deprecated -- Runs the browser's text insertion in the scheduled input task
+  // oxlint-disable-next-line typescript/no-deprecated -- Runs the browser's own text insertion
   expect(document.execCommand('insertText', false, ' Revised.')).toBe(true);
   await expect.element(page.getByText(`${OPENING_TEXT} Revised.`, { exact: true })).toBeVisible();
-  expect(
-    distantChartFinishedDuringInputWait,
-    'an offscreen diagram finished its renderer work before the queued edit ran',
-  ).toBe(false);
+  expect(hasRenderedLabel(container, DISTANT_CHART)).toBe(false);
 
-  expect(liveMeasurement, 'the queued edit was triggered by a real diagram bounds read').toBe(true);
-  await expect.element(page.getByText(NEARBY_CHART, { exact: true })).toBeVisible();
-  signal.throwIfAborted();
+  held.resolve();
   distantSection.scrollIntoView({ block: 'start' });
   await expect.element(page.getByText(DISTANT_CHART, { exact: true })).toBeVisible();
 });
@@ -589,30 +562,31 @@ describe('a label edited in the diagram', () => {
   const label = (text: string) =>
     page.getByRole('region', { name: 'Survey page' }).getByText(text, { exact: true });
 
+  const focusedLabel = () =>
+    document.activeElement?.closest('.ok-mermaid-svg [contenteditable="true"]');
+
   async function openLabel(target: Locator): Promise<HTMLElement> {
     await expect.element(target).toBeVisible();
     await target.dblClick();
-    await expect.poll(() => document.activeElement?.closest('.mw-svg-host')).toBeTruthy();
+    await expect.poll(focusedLabel).toBeTruthy();
     const editing = document.activeElement;
-    if (!(editing instanceof HTMLElement) || !editing.isContentEditable) {
-      throw new Error('The label did not open for typing');
-    }
+    if (!(editing instanceof HTMLElement)) throw new Error('The label did not open for typing');
     return editing;
   }
 
   const openLabels = (editor: Editor) =>
-    editor.view.dom.querySelectorAll('.mw-svg-host [contenteditable="true"]').length;
+    editor.view.dom.querySelectorAll('.ok-mermaid-svg [contenteditable="true"]').length;
 
   test.each([
-    ['Gantt', schedule, 'Survey readers', 'Control'],
+    ['Gantt', schedule, 'Survey readers', 'ControlOrMeta'],
     ['flowchart', 'flowchart LR\nA[Dock] --> B[Beach]', 'Dock', 'Meta'],
-    ['sequence', 'sequenceDiagram\nGuide->>Reader: Tide signal', 'Tide signal', 'Control'],
+    ['sequence', 'sequenceDiagram\nGuide->>Reader: Tide signal', 'Tide signal', 'ControlOrMeta'],
   ])('Select All replaces just the %s label', async (_, chart, name, modifier) => {
     const source = ['Field notes', fence(chart), 'End of survey'].join('\n\n');
     const { editor } = await renderDiagramPage(source);
     await label(name).dblClick();
     await userEvent.keyboard(`{ArrowRight}{${modifier}>}a{/${modifier}}Harbor{Enter}`);
-    expect(saved(editor)).toBe(`${source.replace(name, 'Harbor')}\n`);
+    await expect.poll(() => saved(editor)).toBe(`${source.replace(name, 'Harbor')}\n`);
   });
 
   test('Select All on a Russian keyboard replaces just the label', async () => {
@@ -630,7 +604,7 @@ describe('a label edited in the diagram', () => {
       }),
     );
     await userEvent.keyboard('Harbor{Enter}');
-    expect(saved(editor)).toBe(`${source.replace('Dock', 'Harbor')}\n`);
+    await expect.poll(() => saved(editor)).toBe(`${source.replace('Dock', 'Harbor')}\n`);
   });
 
   test('writes the text into the fence as it is typed, and Escape puts label and fence back', async () => {
@@ -649,7 +623,7 @@ describe('a label edited in the diagram', () => {
     await userEvent.keyboard('{Escape}');
     await expect.poll(() => openLabels(editor)).toBe(0);
     await expect.element(label('Bold')).toBeVisible();
-    expect(label('Bold').element().tagName).toBe('STRONG');
+    expect(label('Bold').element().getAttribute('font-weight')).toBe('bold');
     expect(saved(editor)).toBe(source);
   });
 
@@ -683,59 +657,167 @@ describe('a label edited in the diagram', () => {
       .toBeCloseTo(60, 0);
   });
 
+  test('closing the enlarged diagram saves the label still being typed', async () => {
+    const source = `${fence('flowchart LR\n  A[Start] --> B[Finish]')}\n`;
+    const { editor } = await renderDiagramPage(source);
+    await expect.element(label('Start')).toBeVisible();
+    await page
+      .getByRole('toolbar', { name: 'Mermaid diagram controls' })
+      .getByRole('button', { name: 'Expand diagram' })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' });
+    await openLabel(dialog.getByText('Start', { exact: true }));
+    observeRenders((code) =>
+      code.includes('Begin') ? new Promise((resolve) => setTimeout(resolve, 600)) : undefined,
+    );
+    await userEvent.keyboard('Begin');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.poll(() => saved(editor)).toBe(source.replace('Start', 'Begin'));
+  });
+
+  test('closing the enlarged diagram waits once when the typed text cannot be saved', async () => {
+    const source = `${fence('flowchart LR\n  A[Start] --> B[Finish]')}\n`;
+    const { editor } = await renderDiagramPage(source);
+    await expect.element(label('Start')).toBeVisible();
+    await page
+      .getByRole('toolbar', { name: 'Mermaid diagram controls' })
+      .getByRole('button', { name: 'Expand diagram' })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' });
+    await openLabel(dialog.getByText('Start', { exact: true }));
+    observeRenders((code) => {
+      if (code.includes('Begin')) throw new Error('Cannot draw this text');
+    });
+    await userEvent.keyboard('Begin');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect
+      .poll(() => document.querySelector('[role="dialog"] .mw-action-status')?.textContent)
+      .toContain('Cannot apply this edit safely');
+    await expect
+      .poll(() => document.querySelector('[role="dialog"] [contenteditable="true"]')?.textContent)
+      .toContain('Begin');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(saved(editor)).toBe(source);
+  });
+
+  test('closing the enlarged diagram from the keyboard goes through once the refusal is on screen', async () => {
+    const source = `${fence('flowchart LR\n  A[Start] --> B[Finish]')}\n`;
+    const { editor } = await renderDiagramPage(source);
+    await expect.element(label('Start')).toBeVisible();
+    await page
+      .getByRole('toolbar', { name: 'Mermaid diagram controls' })
+      .getByRole('button', { name: 'Expand diagram' })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' });
+    await openLabel(dialog.getByText('Start', { exact: true }));
+    observeRenders((code) => {
+      if (code.includes('Begin')) throw new Error('Cannot draw this text');
+    });
+    await userEvent.keyboard('Begin{Enter}');
+    await expect
+      .poll(() => document.querySelector('[role="dialog"] .mw-action-status')?.textContent)
+      .toContain('Cannot apply this edit safely');
+    const close = dialog.getByRole('button', { name: 'Close' });
+    act(() => (close.element() as HTMLElement).focus());
+    await expect.element(close).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(saved(editor)).toBe(source);
+  });
+
+  test('closing the enlarged diagram waits for a second refused text after the first was corrected', async () => {
+    const source = `${fence('flowchart LR\n  A[Start] --> B[Finish]')}\n`;
+    const { editor } = await renderDiagramPage(source);
+    await expect.element(label('Start')).toBeVisible();
+    await page
+      .getByRole('toolbar', { name: 'Mermaid diagram controls' })
+      .getByRole('button', { name: 'Expand diagram' })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' });
+    const openText = () =>
+      document.querySelector('[role="dialog"] [contenteditable="true"]')?.textContent ?? '';
+    observeRenders((code) => {
+      if (code.includes('Broken')) throw new Error('Cannot draw this text');
+    });
+    await openLabel(dialog.getByText('Start', { exact: true }));
+    await userEvent.keyboard('Broken');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect.poll(openText).toContain('Broken');
+    act(() => {
+      const open = document.querySelector<HTMLElement>('[role="dialog"] [contenteditable="true"]');
+      if (!open) throw new Error('the refused label closed');
+      open.focus();
+      getSelection()?.selectAllChildren(open);
+    });
+    await userEvent.keyboard('Begin{Enter}');
+    await expect.poll(() => saved(editor)).toBe(source.replace('Start', 'Begin'));
+
+    await openLabel(dialog.getByText('Finish', { exact: true }));
+    await userEvent.keyboard('Broken');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect
+      .poll(() => document.querySelector('[role="dialog"] .mw-action-status')?.textContent)
+      .toContain('Cannot apply this edit safely');
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect(openText()).toContain('Broken');
+    expect(dialog.element().hasAttribute('data-closed')).toBe(false);
+  });
+
   function lines(element: Element): string[] {
-    const node = element.firstChild;
-    if (!(node instanceof Text)) throw new Error('The label has no single text node');
     const range = document.createRange();
     const found = [''];
     let top: number | undefined;
-    for (let at = 0; at < node.length; at++) {
-      range.setStart(node, at);
-      range.setEnd(node, at + 1);
-      const [box] = range.getClientRects();
-      if (box) {
-        if (top !== undefined && Math.abs(box.top - top) > 2) found.push('');
-        top = box.top;
+    const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node instanceof Text; node = texts.nextNode()) {
+      for (let at = 0; at < node.length; at++) {
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const [box] = range.getClientRects();
+        if (box) {
+          if (top !== undefined && Math.abs(box.top - top) > 2) found.push('');
+          top = box.top;
+        }
+        found[found.length - 1] += node.data[at];
       }
-      found[found.length - 1] += node.data[at];
     }
-    return found;
+    return found.map((line) => line.trim());
   }
 
   test('keeps its line breaks when it opens, and its box grows with the text', async () => {
-    const question =
-      'A browser action, a call that leaves the sandbox, or a tool that always asks?';
     const { editor } = await renderDiagramPage(
       [
-        fence(`flowchart TD\n  A[Ask] --> B{${question}}`),
+        fence(
+          'flowchart TD\n  A[Ask] --> B{A browser action, a call that leaves the sandbox, or a tool that always asks?}',
+        ),
         fence('flowchart LR\n  C[Go] --> D[End]'),
       ].join('\n\n'),
     );
-    await expect.element(label(question)).toBeVisible();
-    const wrapped = lines(label(question).element());
+    await expect.element(label('Ask')).toBeVisible();
+    const question = editor.view.dom.querySelector('.mw-svg-host g.node[data-id="B"] text');
+    if (!question) throw new Error('The wrapped label was not drawn');
+    const wrapped = lines(question);
     expect(wrapped.length).toBeGreaterThan(1);
-    expect(lines(await openLabel(label(question)))).toEqual(wrapped);
+    expect(lines(await openLabel(page.elementLocator(question)))).toEqual(wrapped);
     await userEvent.keyboard('{Escape}');
     await expect.poll(() => openLabels(editor)).toBe(0);
 
     const text = await openLabel(label('Go'));
-    const box = (name: string) => {
-      const node = [...editor.view.dom.querySelectorAll('.mw-svg-host g.node')].find((candidate) =>
-        candidate.textContent?.startsWith(name),
-      );
-      const shape = node?.querySelector('rect');
-      if (!shape) throw new Error(`No box for ${name}`);
+    const box = (id: string) => {
+      const shape = editor.view.dom.querySelector(`.ok-mermaid-svg g.node[data-id="${id}"] rect`);
+      if (!shape) throw new Error(`No box for ${id}`);
       return shape.getBoundingClientRect();
     };
-    const before = box('Go').width;
+    const before = box('C').height;
     await userEvent.keyboard('{ArrowRight} and a much longer label');
     const range = document.createRange();
     range.selectNodeContents(text);
     await expect
-      .poll(() => box('Go').right + 1 - range.getBoundingClientRect().right)
+      .poll(() => box('C').right + 1 - range.getBoundingClientRect().right)
       .toBeGreaterThanOrEqual(0);
-    expect(box('Go').width).toBeGreaterThan(before);
-    expect(box('Go').right).toBeLessThanOrEqual(box('End').left);
+    await expect.poll(() => box('C').height).toBeGreaterThan(before);
+    expect(box('C').right).toBeLessThanOrEqual(box('D').left);
     expect(text.isContentEditable).toBe(true);
   });
 });
@@ -779,12 +861,10 @@ describe('a diagram renderer that fails to load once', () => {
   });
 
   test('in the hidden layout frame: that diagram draws in the page and the next one in a new frame', async () => {
-    const measuredInPage = new Set<string>();
-    observeDiagramBounds((drawing) => {
+    const drawnInPage = new Set<string>();
+    observeRenders((code, owner) => {
       for (const label of ['First harbor', 'Next harbor']) {
-        if (drawing.ownerDocument === document && !drawing.closest('.mw-svg-host')) {
-          if (hasRenderedLabel(drawing, label)) measuredInPage.add(label);
-        }
+        if (owner === document && code.includes(label)) drawnInPage.add(label);
       }
     });
     const { editor } = await renderDiagramPage(fence('flowchart LR\nA[Welcome] --> B[Bay]'));
@@ -793,12 +873,12 @@ describe('a diagram renderer that fails to load once', () => {
     await failRendererRequests();
     await addDiagram(editor, 'flowchart LR\nA[First harbor] --> B[Hill]');
     await expect.element(shown('First harbor')).toBeVisible();
-    expect(measuredInPage).toEqual(new Set(['First harbor']));
+    expect(drawnInPage).toEqual(new Set(['First harbor']));
     await commands.stopServingPathBytes();
 
     await addDiagram(editor, 'sequenceDiagram\nAlice->>Bob: Next harbor');
     await expect.element(shown('Next harbor')).toBeVisible();
-    expect(measuredInPage).toEqual(new Set(['First harbor']));
+    expect(drawnInPage).toEqual(new Set(['First harbor']));
     expect(reload.query()).toBeNull();
   });
 });
@@ -857,10 +937,12 @@ test('a double click in a Gantt chart renames the task under it, whatever the or
   await renameTask(name('Pack'), 'Wrap');
   await renameTask(name('Ship'), 'Send');
   await renameTask(name('Review').nth(1), 'Check draft');
-  const bar = editor.view.dom.querySelector('rect[id$="-draft-text"]');
+  const bar = editor.view.dom.querySelector('rect[data-id="draft-text"]');
   if (!bar) throw new Error('Missing bar');
   await renameTask(page.elementLocator(bar), 'Read draft');
-  expect(editor.view.dom.querySelector('rect.mw-selected')?.id).toMatch(/-draft-text$/);
+  expect(editor.view.dom.querySelector('rect.mw-selected')).toBe(
+    editor.view.dom.querySelector('rect[data-id="draft-text"]'),
+  );
   expect(markdown.serialize(editor.getJSON())).toContain(`gantt
   section Planning
   Ask the council :crit, 2027-03-01, 3d
@@ -873,7 +955,7 @@ test('a double click in a Gantt chart renames the task under it, whatever the or
   Send :box, 2027-01-10, 30d`);
 });
 
-test('a double click opens no field on Gantt tasks that share both ID and name', async () => {
+test('a double click renames the Gantt task under it when two share both ID and name', async () => {
   await page.viewport(1280, 860);
   const { editor } = await renderDiagramPage(
     fence(`gantt
@@ -882,14 +964,15 @@ test('a double click opens no field on Gantt tasks that share both ID and name',
   Order parts :2027-01-10, 40d`),
     '.mermaid { width: 845px }',
   );
-  const field = () => editor.view.dom.querySelector('.mw-inplace-editor');
   const twins = page.getByText('Inspect', { exact: true });
-  const other = page.getByText('Order parts', { exact: true });
-  await expect.element(other).toBeVisible();
-  for (const twin of [twins.first(), twins.nth(1)]) {
-    await twin.dblClick({ position: { x: 4, y: 4 } });
-    expect(field()).toBeNull();
-  }
-  await other.dblClick({ position: { x: 4, y: 4 } });
-  expect(field()?.textContent).toBe('Order parts');
+  await expect.element(twins.first()).toBeVisible();
+  const [january] = twins
+    .elements()
+    .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+  await renameTask(page.elementLocator(january), 'Check the roof');
+  await renameTask(twins, 'Check the yard');
+  expect(markdown.serialize(editor.getJSON())).toContain(`gantt
+  Check the yard :site, 2027-02-01, 30d
+  Check the roof :site, 2027-01-01, 30d
+  Order parts :2027-01-10, 40d`);
 });

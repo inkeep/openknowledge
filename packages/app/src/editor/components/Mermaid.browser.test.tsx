@@ -217,7 +217,7 @@ describe('MermaidView controls', () => {
     await waitFor(() => expect(readViewport().viewport).toEqual(original.viewport));
   });
 
-  test('keeps viewport when an edit overlaps a font redraw', async () => {
+  test('keeps the drawing and its viewport when a broken edit overtakes a font redraw', async () => {
     const { default: Panzoom } =
       await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
     createPanzoom.mockImplementation(Panzoom);
@@ -288,17 +288,11 @@ describe('MermaidView controls', () => {
     expect(readViewport().svg).toBe(original.svg);
     redraw.resolve();
 
-    const replacement = await waitFor(() => {
-      const { svg } = readViewport();
-      expect(svg.id).toBe(redrawId);
-      return svg;
-    });
-    expect(original.svg.isConnected).toBe(false);
     await expect.element(page.getByText('render error: invalid mermaid')).toBeVisible();
     expect(renderMermaid).toHaveBeenLastCalledWith(expect.any(String), pendingChart);
     await waitFor(() => {
       const { svg, viewport } = readViewport();
-      expect(svg).toBe(replacement);
+      expect(svg).toBe(original.svg);
       expect(viewport).toEqual(panned);
     });
   });
@@ -834,7 +828,7 @@ describe('MermaidLightbox', () => {
     const panzoom = await waitForPanzoomInstance();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(onOpenChange).toHaveBeenCalledWith(false);
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
 
     rerender(<MermaidLightbox chart="graph TD; A-->B;" open={false} onOpenChange={onOpenChange} />);
     await waitFor(() => {

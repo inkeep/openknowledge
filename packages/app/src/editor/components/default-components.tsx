@@ -445,7 +445,10 @@ export const defaultComponents = {
    *
    * In sequence diagrams, a raw `;` or `#` ends the message or label text. A comma, or the
    * escapes `#59;` and `#35;`, keeps the text whole. A flowchart label with punctuation needs
-   * quotes: `A["label (with) punctuation"]`.
+   * quotes: `A["label (with) punctuation"]`. A label can hold `<br/>`, `$$math$$`,
+   * Font Awesome icons such as `fa:fa-car`, and text styles such as `<b>`, `<i>`, `<u>`, `<s>`,
+   * `<sub>` and `<sup>`, or Markdown between backticks: ``A["`**Bold**`"]``. `<img>` and `<span>`
+   * show as text. Slides use Mermaid 11, so newer syntax can fail there.
    *
    * If a write returns a Mermaid parse warning, fix the fence and write it again.
    *

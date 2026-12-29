@@ -1,6 +1,10 @@
 import { sha256Hex } from '@inkeep/openknowledge-core/uploads';
 import type { Editor } from '@tiptap/core';
-import { mermaidConfigFor } from '@/editor/components/Mermaid';
+import {
+  configForChart,
+  DEFAULT_SURFACES,
+  mermaidConfigFor,
+} from '@/editor/components/mermaid-theme';
 import { loadMermaid } from '@/lib/mermaid-renderer';
 import type { PublishDiagram } from './site-api';
 
@@ -40,7 +44,8 @@ async function drawOne(
 ): Promise<string | undefined> {
   try {
     const { svg } = await inTurn(() => {
-      mermaid.initialize(mermaidConfigFor(mode) as Parameters<MermaidModule['initialize']>[0]);
+      const config = configForChart(mermaidConfigFor(DEFAULT_SURFACES[mode]), chart);
+      mermaid.initialize(config as Parameters<MermaidModule['initialize']>[0]);
       return mermaid.render(`ok-publish-${mode}-${index}-${Date.now()}`, chart);
     });
     return svg;

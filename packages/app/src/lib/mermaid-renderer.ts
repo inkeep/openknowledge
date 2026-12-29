@@ -42,6 +42,8 @@ async function loadRuntime(doc: Document, signal?: AbortSignal) {
     await loadElement(script, signal);
     signal?.throwIfAborted();
     if (!script.renderer || !script.convert) throw new Error('Diagram layout renderer unavailable');
+    await script.ready;
+    signal?.throwIfAborted();
     return { renderer: script.renderer, convert: script.convert };
   } finally {
     script.remove();

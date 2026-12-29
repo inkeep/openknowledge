@@ -157,27 +157,15 @@ export function registerFirstLayout(owner: Document | HTMLElement) {
         parse: (code, options) => direct.parse(code, options),
         render(id, code) {
           const version = ++generation;
-          const current = config;
           const width = ganttWidth?.();
-          const drawIn = async (owner: Document, engine: MermaidLike) => {
-            if (!width) return engine.render(id, code);
-            const host = owner.createElement('div');
-            host.className = 'invisible fixed pointer-events-none';
-            host.style.width = `${width}px`;
-            owner.body.append(host);
-            try {
-              return await engine.render(id, code, host);
-            } finally {
-              host.remove();
-            }
-          };
+          const current = width ? { ...config, gantt: { useWidth: width } } : config;
           const check = () => {
             if (version !== generation) throw new DOMException('Diagram replaced', 'AbortError');
           };
           const drawDirect = () => {
             check();
             direct.initialize(current);
-            return drawIn(doc, direct);
+            return direct.render(id, code);
           };
           if (!cold || !prepared || !surface) return drawDirect();
           const lifetime = surface.signal;
@@ -206,7 +194,7 @@ export function registerFirstLayout(owner: Document | HTMLElement) {
             check();
             renderer.initialize(current);
             try {
-              let result = await drawIn(child, renderer);
+              let result = await renderer.render(id, code);
               check();
               const fontsLoading = child.fonts.status === 'loading';
               try {
@@ -235,7 +223,7 @@ export function registerFirstLayout(owner: Document | HTMLElement) {
                 return fontFallback(error);
               }
               check();
-              if (fontsLoading) result = await drawIn(child, renderer);
+              if (fontsLoading) result = await renderer.render(id, code);
               check();
               const css = result.svg.match(/<style\b[^>]*>([\s\S]*?)<\/style>/gi) ?? [];
               if (

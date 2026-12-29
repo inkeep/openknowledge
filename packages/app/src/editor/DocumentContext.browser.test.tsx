@@ -48,6 +48,7 @@ import { toast } from '@/lib/toast';
 import { useWithholdEditorMenu } from '@/lib/view-menu-state-store';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { trackDiagramCanvas } from './components/focused-diagram-edit';
 import {
   assetTabId,
   docTabId,
@@ -926,6 +927,37 @@ describe('DocumentContext tab close force contract', () => {
     act(() => screen.getByRole('button', { name: 'Clear target' }).click());
 
     expect(requests).toEqual([]);
+  });
+
+  test('Close Tab closes the diagram it was pressed in, even when another tab opens while its label is saved', async () => {
+    mockCollabUrl = 'ws://localhost:1/collab';
+    const stub = makeEditorBridgeStub(
+      persistedTabSession(
+        [PINNED_TAB_ID, OTHER_TAB_ID],
+        [],
+        OTHER_TAB_ID,
+        new Date('2026-05-13T00:00:00.000Z').toISOString(),
+      ),
+    );
+    render(<BridgeCloseActiveHarness bridge={stub.bridge} />, { wrapper: ProviderHarness });
+    await waitFor(() => expect(screen.getByTestId('active-tab').textContent).toBe(OTHER_TAB_ID));
+    const saving = Promise.withResolvers<boolean>();
+    const canvas = document.createElement('div');
+    canvas.className = 'ok-mermaid-svg';
+    canvas.tabIndex = 0;
+    document.body.append(canvas);
+    onTestFinished(() => canvas.remove());
+    trackDiagramCanvas(canvas, { commitEdit: () => saving.promise });
+    canvas.focus();
+
+    stub.fire('close-active-tab-or-window');
+    act(() => screen.getByRole('button', { name: 'Open new' }).click());
+    const opened = screen.getByTestId('active-new-tab').textContent;
+    expect(opened).not.toBe('');
+    await act(async () => saving.resolve(true));
+
+    await waitFor(() => expect(screen.getByTestId('open-tabs').textContent).toBe(PINNED_TAB_ID));
+    expect(screen.getByTestId('active-new-tab').textContent).toBe(opened);
   });
 
   test('the desktop Close Tab command closes the tabs one by one, leaves no blank tab, and then closes the window', async () => {

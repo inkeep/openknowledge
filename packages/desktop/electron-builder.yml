@@ -41,7 +41,7 @@ files:
   - "!**/node_modules/@inkeep/openknowledge-native-config/!(index.js|package.json|native-config.*.node){,/**}"
   - "!**/node_modules/@inkeep/openknowledge-native-config/*/**"
   - "!**/node_modules/mermaid/dist/mermaid{.js,.min.js,.esm.mjs,.esm.min.mjs}"
-  - "!**/node_modules/mermaid/dist/chunks/mermaid.esm{,.min}/**"
+  - "!**/node_modules/mermaid/dist/chunks/{*.mjs,esm/**,mermaid.esm*/**}"
   - "!**/node_modules/@mermaid-js/parser/dist/mermaid-parser.esm{,.min}.mjs"
   - "!**/node_modules/@mermaid-js/parser/dist/chunks/mermaid-parser.esm{,.min}/**"
   - "!**/node_modules/cytoscape-fcose/demo/**"

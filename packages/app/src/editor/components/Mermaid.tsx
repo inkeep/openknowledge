@@ -3,7 +3,7 @@ import type { PanzoomObject } from '@panzoom/panzoom';
 import type { MermaidWysiwygEditor, TextEdit } from '@visimer/core';
 import type { MermaidCanvasView, MermaidLike } from '@visimer/dom';
 import { AlertTriangle } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/base-dialog';
 import { createActivityParks, useActivityPark } from '@/lib/activity-park.tsx';
@@ -16,13 +16,19 @@ import { createRetryingLoader } from '@/lib/retrying-loader.ts';
 import { cn } from '@/lib/utils.ts';
 import { useEditorTakesEdits } from '../document-access';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
-import { commitLabelBeingEdited } from './commit-label-being-edited';
+import { showsRefusedLabel, trackDiagramCanvas } from './focused-diagram-edit';
 import { ganttLayout } from './inline-gantt';
 import { scheduleInlineMermaid } from './inline-mermaid-admission';
 import { registerFirstLayout } from './inline-mermaid-layout';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
 import { DEFAULT_PANZOOM_VIEWPORT, MermaidNavigation } from './MermaidNavigation';
-import { useAppColorMode } from './use-app-color-mode.ts';
+import {
+  configForChart,
+  type MermaidSurfaces,
+  mermaidConfigFor,
+  sameSurfaces,
+  useMermaidSurfaces,
+} from './mermaid-theme';
 
 export interface MermaidSourceBinding {
   canEdit: boolean;
@@ -30,7 +36,16 @@ export interface MermaidSourceBinding {
   onHistoryShortcut?: (direction: 'undo' | 'redo') => void;
 }
 
+export interface MermaidViewHandle {
+  followSource: (chart: string) => void;
+  whenWritesSettle: () => Promise<boolean>;
+  hasOpenLabel: () => boolean;
+  showsRefusedLabel: () => boolean;
+  commitEdit: () => Promise<boolean>;
+}
+
 interface MermaidProps {
+  ref?: Ref<MermaidViewHandle>;
   chart?: string;
   className?: string;
   editBinding?: MermaidSourceBinding;
@@ -58,55 +73,6 @@ const loadWysiwyg = createRetryingLoader(() =>
   Promise.all([import('@visimer/core'), import('@visimer/dom')]),
 );
 
-const MERMAID_DARK_THEME_VARIABLES = {
-  fontFamily:
-    'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
-  background: '#0b0b0d',
-  primaryColor: '#1c1c1f',
-  primaryTextColor: '#f5f5f7',
-  primaryBorderColor: '#2a2a2e',
-  secondaryColor: '#242427',
-  secondaryTextColor: '#f5f5f7',
-  secondaryBorderColor: '#2a2a2e',
-  tertiaryColor: '#2c2c30',
-  tertiaryTextColor: '#f5f5f7',
-  tertiaryBorderColor: '#2a2a2e',
-  mainBkg: '#1c1c1f',
-  lineColor: '#5a5a63',
-  textColor: '#f5f5f7',
-  actorBkg: '#1c1c1f',
-  actorBorder: '#2a2a2e',
-  actorTextColor: '#f5f5f7',
-  actorLineColor: '#4a4a52',
-  signalColor: '#8b8b93',
-  signalTextColor: '#a1a1a9',
-  labelBoxBkgColor: '#1c1c1f',
-  labelBoxBorderColor: '#4a4a52',
-  labelTextColor: '#a1a1a9',
-  loopTextColor: '#a1a1a9',
-  nodeBorder: '#1c1c1f',
-  clusterBkg: '#141416',
-  clusterBorder: '#2a2a2e',
-  defaultLinkColor: '#5a5a63',
-  edgeLabelBackground: '#0b0b0d',
-  titleColor: '#a1a1a9',
-  noteBkgColor: '#c88a1e',
-  noteTextColor: '#ffffff',
-  noteBorderColor: '#c88a1e',
-  activationBkgColor: '#2c2c30',
-  activationBorderColor: '#3a3a40',
-} as const;
-
-export function mermaidConfigFor(colorMode: 'light' | 'dark'): Record<string, unknown> {
-  return {
-    startOnLoad: false,
-    securityLevel: 'strict',
-    theme: colorMode === 'dark' ? 'dark' : 'default',
-    themeVariables: colorMode === 'dark' ? MERMAID_DARK_THEME_VARIABLES : undefined,
-    suppressErrorRendering: true,
-  };
-}
-
 export const loadPanzoom = createRetryingLoader(() =>
   import('@panzoom/panzoom').then((mod) => mod.default),
 );
@@ -130,7 +96,7 @@ interface MermaidRenderInputs {
 }
 
 function trackMermaidRenderInputs(mermaid: MermaidLike, container: HTMLElement) {
-  let theme: unknown;
+  let config: Record<string, unknown> = {};
   let candidate: MermaidRenderInputs | undefined;
   let installed: MermaidRenderInputs | undefined;
 
@@ -143,17 +109,18 @@ function trackMermaidRenderInputs(mermaid: MermaidLike, container: HTMLElement) 
   }
 
   const renderer: MermaidLike = {
-    initialize(config) {
-      theme = config.theme;
-      mermaid.initialize(config);
+    initialize(next) {
+      config = next;
+      mermaid.initialize(next);
     },
     parse: (code, options) => mermaid.parse(code, options),
     render(id, chart) {
       if (id.startsWith('mw-render-')) {
         const svg = container.querySelector('svg');
         if (svg) resolveInstalledRender(svg.id);
-        candidate = { id, chart, theme };
+        candidate = { id, chart, theme: config.theme };
       }
+      mermaid.initialize(configForChart(config, chart));
       return mermaid.render(id, chart);
     },
   };
@@ -172,7 +139,7 @@ interface MermaidCanvas {
   editor: MermaidWysiwygEditor;
   view: MermaidCanvasView;
   gantt: ReturnType<typeof ganttLayout> | undefined;
-  colorMode: 'light' | 'dark';
+  surfaces: MermaidSurfaces;
   resolveInstalledRender: (id: string) => MermaidRenderInputs | undefined;
   panzoom: MermaidPanzoom | null;
 }
@@ -197,6 +164,7 @@ const canvasParks = createActivityParks<HTMLElement, MermaidCanvas>({
 const READY_STATE: RenderState = { status: 'ready' };
 
 export function MermaidView({
+  ref,
   chart = '',
   className,
   editBinding,
@@ -206,7 +174,7 @@ export function MermaidView({
 }: MermaidProps) {
   const [state, setState] = useState<RenderState>({ status: 'rendering' });
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const colorMode = useAppColorMode();
+  const surfaces = useMermaidSurfaces();
   const host = useJsxComponentHost();
   const canvasPark = useActivityPark(canvasParks);
   const hostTakesEdits = useEditorTakesEdits(host?.editor);
@@ -228,14 +196,29 @@ export function MermaidView({
   useLayoutEffect(() => {
     canEditRef.current = canEdit;
   }, [canEdit]);
-  const colorModeRef = useRef(colorMode);
+  const surfacesRef = useRef(surfaces);
   useLayoutEffect(() => {
-    colorModeRef.current = colorMode;
-  }, [colorMode]);
+    surfacesRef.current = surfaces;
+  }, [surfaces]);
   const activeCanvasRef = useRef<MermaidCanvas | null>(null);
+  const coldLayout = useRef<ReturnType<typeof registerFirstLayout> | null>(null);
+  useImperativeHandle(
+    ref,
+    () => ({
+      followSource: (next) => {
+        const editor = activeCanvasRef.current?.editor;
+        if (!editor || coldLayout.current?.cold || !next.trim() || next === editor.code) return;
+        editor.setCode(next, 'external');
+      },
+      whenWritesSettle: async () => activeCanvasRef.current?.view.whenWritesSettle() ?? true,
+      hasOpenLabel: () => Boolean(canvasRef.current?.querySelector('[contenteditable="true"]')),
+      showsRefusedLabel: () => Boolean(canvasRef.current && showsRefusedLabel(canvasRef.current)),
+      commitEdit: async () => activeCanvasRef.current?.view.commitEdit() ?? true,
+    }),
+    [],
+  );
   const panzoomRef = useRef<PanzoomObject | null>(null);
   const [panzoomFailed, setPanzoomFailed] = useState(false);
-  const coldLayout = useRef<ReturnType<typeof registerFirstLayout> | null>(null);
   const loadFailedRef = useRef(false);
 
   const hasChart = Boolean(chart.trim());
@@ -404,6 +387,7 @@ export function MermaidView({
       canvas = target;
       activeCanvasRef.current = target;
       if (target.gantt) offs.push(target.gantt.watch(target.view));
+      if (container) trackDiagramCanvas(container, target.view);
       panzoomRef.current = target.panzoom?.controls ?? null;
       offs.push(
         target.editor.on('change', ({ code, edits, origin }) => {
@@ -454,7 +438,7 @@ export function MermaidView({
           .then(([mermaid, [core, dom]]) => {
             if (disposed) return;
             const editor = new core.MermaidWysiwygEditor({ code: chartRef.current });
-            const canvasColorMode = colorModeRef.current;
+            const canvasSurfaces = surfacesRef.current;
             const gantt = shell ? ganttLayout(shell, editor) : undefined;
             const { renderer, resolveInstalledRender } = trackMermaidRenderInputs(
               layout ? layout.renderer(mermaid, inline ? gantt?.measure : undefined) : mermaid,
@@ -464,7 +448,7 @@ export function MermaidView({
               editor,
               container,
               mermaid: renderer,
-              mermaidConfig: mermaidConfigFor(canvasColorMode),
+              mermaidConfig: mermaidConfigFor(canvasSurfaces),
               readOnly: !canEditRef.current,
               accentColor: 'var(--ring)',
             });
@@ -472,7 +456,7 @@ export function MermaidView({
               editor,
               view,
               gantt,
-              colorMode: canvasColorMode,
+              surfaces: canvasSurfaces,
               resolveInstalledRender,
               panzoom: null,
             });
@@ -522,11 +506,11 @@ export function MermaidView({
     if (!canvas || !coldLayout.current?.cold) return;
     const changed = chart !== canvas.editor.code;
     if (changed) canvas.editor.setCode(chart, 'external');
-    if (canvas.colorMode !== colorMode) {
-      canvas.colorMode = colorMode;
-      canvas.view.setMermaidConfig(mermaidConfigFor(colorMode));
+    if (!sameSurfaces(canvas.surfaces, surfaces)) {
+      canvas.surfaces = surfaces;
+      canvas.view.setMermaidConfig(mermaidConfigFor(surfaces));
     } else if (changed) void canvas.view.render();
-  }, [chart, colorMode]);
+  }, [chart, surfaces]);
 
   useEffect(() => {
     const canvas = activeCanvasRef.current;
@@ -544,10 +528,10 @@ export function MermaidView({
 
   useEffect(() => {
     const canvas = activeCanvasRef.current;
-    if (!canvas || canvas.colorMode === colorMode) return;
-    canvas.colorMode = colorMode;
-    canvas.view.setMermaidConfig(mermaidConfigFor(colorMode));
-  }, [colorMode]);
+    if (!canvas || sameSurfaces(canvas.surfaces, surfaces)) return;
+    canvas.surfaces = surfaces;
+    canvas.view.setMermaidConfig(mermaidConfigFor(surfaces));
+  }, [surfaces]);
 
   useEffect(() => {
     const container = canvasRef.current;
@@ -709,12 +693,37 @@ export function MermaidLightbox({
   const { t } = useLingui();
   const host = useJsxComponentHost();
   const canEdit = useEditorTakesEdits(host?.editor);
+  const viewRef = useRef<MermaidViewHandle>(null);
+  const refusedAtPress = useRef<boolean>(undefined);
+  const closing = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    const notePress = () => {
+      refusedAtPress.current = viewRef.current?.showsRefusedLabel();
+    };
+    window.addEventListener('pointerdown', notePress, true);
+    window.addEventListener('keydown', notePress, true);
+    return () => {
+      window.removeEventListener('pointerdown', notePress, true);
+      window.removeEventListener('keydown', notePress, true);
+    };
+  }, [open]);
+  async function close() {
+    if (closing.current) return;
+    closing.current = true;
+    const view = viewRef.current;
+    const alreadyRefused = refusedAtPress.current ?? view?.showsRefusedLabel();
+    refusedAtPress.current = undefined;
+    const written = (await view?.commitEdit()) ?? true;
+    closing.current = false;
+    if ((written && !view?.showsRefusedLabel()) || alreadyRefused) onOpenChange(false);
+  }
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) commitLabelBeingEdited();
-        onOpenChange(next);
+        if (next) onOpenChange(true);
+        else void close();
       }}
     >
       <DialogContent
@@ -729,13 +738,11 @@ export function MermaidLightbox({
         )}
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <MermaidView
+            ref={viewRef}
             chart={chart}
             fullScreen
             className="min-h-0"
-            onDone={() => {
-              commitLabelBeingEdited();
-              onOpenChange(false);
-            }}
+            onDone={() => void close()}
           />
         </div>
       </DialogContent>

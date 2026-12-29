@@ -113,12 +113,12 @@ test('undo on a Russian keyboard works on the focused diagram, which keeps the k
 
   diagram.ownEdit('Alpha', 'Amber');
   pressUndoOn(diagram.canvas);
-  expect(diagram.ytext.toString()).toBe(SOURCE);
+  await expect.poll(() => diagram.ytext.toString()).toBe(SOURCE);
   expect(reachedPage).toEqual([]);
 
   diagram.ownEdit('Alpha', 'Azure');
   pressUndoOn(document.body);
-  expect(diagram.ytext.toString()).toBe(SOURCE);
+  await expect.poll(() => diagram.ytext.toString()).toBe(SOURCE);
   expect(reachedPage).toEqual(['я']);
 });
 

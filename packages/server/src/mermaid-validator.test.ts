@@ -129,7 +129,7 @@ describe('validateMermaidFences — real mermaid (type sweep + globals hygiene)'
       expect(w?.kind).toBe('mermaid_parse_error');
       expect(w?.fenceIndex).toBe(1);
       expect(w?.fenceFirstLine).toBe(firstLine);
-      expect(w?.message).toContain('Parse error');
+      expect(w?.message).toMatch(/^Error at line \d+/);
       expect(w?.line).toBeGreaterThan(0);
     }
   });
@@ -285,6 +285,17 @@ describe('validateMermaidFences — containment (seamed parser)', () => {
     const warnings = await validateMermaidFences(hugeFence, 'line-cap');
     expect(warnings).toBeUndefined();
     expect(parsed).toBe(0);
+  });
+
+  test('a failure inside Mermaid itself is not reported as a mistake in the diagram', async () => {
+    setMermaidImporterForTests(async () => ({
+      parse: async () => {
+        throw Object.assign(new Error('Extension "math" failed in parse'), { code: 'INTERNAL' });
+      },
+    }));
+    expect(
+      await validateMermaidFences('```mermaid\ngraph LR\n  A-->B\n```\n', 'internal'),
+    ).toBeUndefined();
   });
 
   test('fences beyond MAX_FENCES_PARSED (20) are not parsed', async () => {

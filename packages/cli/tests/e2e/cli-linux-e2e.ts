@@ -480,7 +480,7 @@ describe(`CLI Linux e2e (${SUT_MODE} SUT)`, () => {
       });
       const badWarnings = mermaidWarnings(bad, '/brain/e2e/mermaid-smoke.md');
       expect(badWarnings, JSON.stringify(bad)).toHaveLength(1);
-      expect(badWarnings[0]?.detail).toContain('Parse error');
+      expect(badWarnings[0]?.detail).toMatch(/Error at line \d+/);
 
       const edited = await execCommand(
         client,

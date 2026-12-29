@@ -242,7 +242,7 @@ test('the editor, Mermaid, Excalidraw, highlighting, properties and html preview
   );
 
   await expect(
-    page.locator('[data-component-type="mermaid"].mermaid-ready .nodeLabel', { hasText: 'Start' }),
+    page.locator('[data-component-type="mermaid"].mermaid-ready g.node text', { hasText: 'Start' }),
   ).toBeVisible();
   await expect(page.frameLocator('iframe[title="HTML preview"]').locator('#probe')).toHaveText(
     'ran',

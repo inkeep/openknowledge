@@ -1,7 +1,7 @@
 import { catchError } from 'next/error';
 import { Children, isValidElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   __test_announceFailure as announceFailure,
   __test_createPromiseCache as createPromiseCache,
@@ -36,8 +36,14 @@ const { mermaid, invalidChart } = vi.hoisted(() => {
 
 vi.mock(import('next/error'), { spy: true });
 vi.mock('mermaid', () => ({ default: mermaid }));
+vi.mock('./mermaid-plugins', () => ({ registerMermaidPlugins: async () => {} }));
 
 const [failedDiagram] = vi.mocked(catchError).mock.calls.flat();
+
+beforeEach(() => {
+  vi.stubGlobal('document', { body: {} });
+  vi.stubGlobal('getComputedStyle', () => ({ fontFamily: 'Inter' }));
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();

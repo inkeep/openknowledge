@@ -77,7 +77,7 @@ const DOTFILES: readonly DotfileCase[] = [
   },
   {
     name: '.mmd',
-    presentation: 'a Mermaid diagram, though too large to open as a document',
+    presentation: 'a Mermaid file too large to draw',
     assetClass: 'text',
     liveBody: overDocumentLimit('graph TD; A[Alpha]-->B[Bravo]'),
     olderBody: overDocumentLimit('graph LR; A[Charlie]-->B[Delta]'),
@@ -221,11 +221,16 @@ async function expectPreview(region: Locator, { name, expected }: DotfileCase, b
     }
     case 'mermaid': {
       await expect.element(region.getByRole('radio', { name: 'Show diagram' })).toBeChecked();
-      const nodes = Array.from(body.matchAll(/\[(\w+)\]/g), ([, label = '']) => label);
-      expect(nodes).toHaveLength(2);
-      for (const node of nodes) {
-        await expect.element(region.getByText(node, { exact: true })).toBeVisible();
-      }
+      await expect
+        .element(
+          region
+            .getByRole('alert')
+            .getByText(
+              `The diagram text is ${body.length} characters long, over the limit of 50000.`,
+              { exact: false },
+            ),
+        )
+        .toBeVisible();
       await region.getByRole('radio', { name: 'Show source' }).click();
       expect((await openedText(region, name)).doc.toString()).toBe(body);
       break;

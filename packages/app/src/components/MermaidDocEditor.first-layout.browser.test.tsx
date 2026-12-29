@@ -5,7 +5,7 @@ import { hasRenderedLabel, observeDiagramBounds } from '@/editor/mermaid-page.te
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { MermaidDocEditor } from './MermaidDocEditor';
 
-test('a standalone Mermaid file opens without measuring temporary drawings in the editor document', async ({
+test('a standalone Mermaid file opens without measuring temporary drawings', async ({
   onTestFinished,
 }) => {
   const websocketProvider = new HocuspocusProviderWebsocket({
@@ -36,7 +36,5 @@ test('a standalone Mermaid file opens without measuring temporary drawings in th
   if (!published) throw new Error('Missing rendered diagram');
 
   const temporary = [...measurements].filter(([drawing]) => drawing !== published);
-  expect(temporary.length, 'measured temporary drawings').toBeGreaterThan(0);
-  const inEditor = temporary.filter(([, owner]) => owner === published.ownerDocument);
-  expect(inEditor.length, 'temporary drawings measured in the editor document').toBe(0);
+  expect(temporary.length, 'measured temporary drawings').toBe(0);
 });
