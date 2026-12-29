@@ -21,6 +21,8 @@ const GUARD_COLON = '\uE002';
 const GUARD_AT = '\uE003';
 export const GUARD_OPEN_BRACE = '\uE004';
 const GUARD_WWW = '\uE00A';
+const GUARD_DOUBLE_QUOTE = '\v';
+const GUARD_SINGLE_QUOTE = '\f';
 
 const LITERAL_SENTINEL_ESCAPES: ReadonlyArray<readonly [string, string]> = [
   [GUARD_OPEN, '\uE005'],
@@ -29,9 +31,11 @@ const LITERAL_SENTINEL_ESCAPES: ReadonlyArray<readonly [string, string]> = [
   [GUARD_AT, '\uE008'],
   [GUARD_OPEN_BRACE, '\uE009'],
   [GUARD_WWW, '\uE00B'],
+  [GUARD_DOUBLE_QUOTE, '\uE00C'],
+  [GUARD_SINGLE_QUOTE, '\uE00D'],
 ];
-const HAS_LITERAL_SENTINEL_RE = /[\uE000-\uE004\uE00A]/;
-const HAS_ESCAPED_LITERAL_SENTINEL_RE = /[\uE005-\uE009\uE00B]/;
+const HAS_LITERAL_SENTINEL_RE = /[\uE000-\uE004\uE00A\v\f]/;
+const HAS_ESCAPED_LITERAL_SENTINEL_RE = /[\uE005-\uE009\uE00B-\uE00D]/;
 
 export const R23_GUARD_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: string }> = [
   { from: '<', to: GUARD_OPEN },
@@ -40,6 +44,8 @@ export const R23_GUARD_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: string }
   { from: '@', to: GUARD_AT },
   { from: '{', to: GUARD_OPEN_BRACE },
   { from: 'w', to: GUARD_WWW },
+  { from: '"', to: GUARD_DOUBLE_QUOTE },
+  { from: "'", to: GUARD_SINGLE_QUOTE },
 ];
 
 export const R23_SENTINEL_ESCAPE_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: string }> =
@@ -485,6 +491,19 @@ function guardAngleBrackets(
   return out;
 }
 
+const QUOTED_ADDRESS_RE = /=\s*(["'])https?:\/\/(?:(?!\1)[^\s<>])*(?<![*_~])\1/gi;
+
+export function addressStartsInTags(text: string): ReadonlySet<number> {
+  const starts = new Set<number>();
+  replaceLowercaseHtmlTags(text, (match, _tag, offset) => {
+    for (const { 0: address, 1: quote, index } of match.matchAll(QUOTED_ADDRESS_RE)) {
+      starts.add(offset + index + address.indexOf(quote) + 1);
+    }
+    return match;
+  });
+  return starts;
+}
+
 function tagCloseInParagraph(
   offset: number,
   greaterThanOffsets: number[],
@@ -705,6 +724,7 @@ export function protectFromMdx(source: string): string {
     return match.replace(/</g, GUARD_OPEN).replace(/>/g, GUARD_CLOSE);
   });
 
+  const lateGuards = new Map<number, string>();
   result = replaceLowercaseHtmlTags(result, (match, tag, offset) => {
     if (angleDestinations.opens.has(offset)) return match;
     if (LOWERCASE_JSX_CANONICAL_TAGS.has(tag) && match.endsWith('/>')) {
@@ -714,6 +734,10 @@ export function protectFromMdx(source: string): string {
       return match;
     }
     if (tag[0] === tag[0].toLowerCase() && tag[0] !== tag[0].toUpperCase()) {
+      for (const { 0: address, 1: quote, index } of match.matchAll(QUOTED_ADDRESS_RE)) {
+        const guard = quote === '"' ? GUARD_DOUBLE_QUOTE : GUARD_SINGLE_QUOTE;
+        lateGuards.set(offset + index + address.length - 1, guard);
+      }
       return guardAngleBrackets(match, offset, angleDestinations);
     }
     return match;
@@ -805,11 +829,12 @@ export function protectFromMdx(source: string): string {
 
   {
     const { unmatched } = scanBraceSpans(result, { escapeAware: true });
+    for (const pos of unmatched) lateGuards.set(pos, GUARD_OPEN_BRACE);
 
-    if (unmatched.length > 0) {
+    if (lateGuards.size > 0) {
       const chars = result.split('');
-      for (const pos of unmatched) {
-        chars[pos] = GUARD_OPEN_BRACE;
+      for (const [pos, guard] of lateGuards) {
+        chars[pos] = guard;
       }
       result = chars.join('');
     }
@@ -883,7 +908,9 @@ export function restoreFromMdxString(s: string): string {
     .replaceAll(GUARD_COLON, ':')
     .replaceAll(GUARD_AT, '@')
     .replaceAll(GUARD_OPEN_BRACE, '{')
-    .replaceAll(GUARD_WWW, 'w');
+    .replaceAll(GUARD_WWW, 'w')
+    .replaceAll(GUARD_DOUBLE_QUOTE, '"')
+    .replaceAll(GUARD_SINGLE_QUOTE, "'");
   if (HAS_ESCAPED_LITERAL_SENTINEL_RE.test(out)) {
     for (const [sentinel, escapeChar] of LITERAL_SENTINEL_ESCAPES) {
       out = out.replaceAll(escapeChar, sentinel);

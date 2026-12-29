@@ -1,6 +1,7 @@
 import type { Definition, Image, InlineCode, Link, ListItem, Nodes, Parents, Text } from 'mdast';
 import type { MdxJsxAttribute, MdxJsxExpressionAttribute, MdxJsxFlowElement } from 'mdast-util-mdx';
 import { defaultHandlers, type Handle, type Info, type State } from 'mdast-util-to-markdown';
+import { toString as mdastToString } from 'mdast-util-to-string';
 import { classifyCharacter } from 'micromark-util-classify-character';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
@@ -11,6 +12,7 @@ import {
   formatRawDestination,
 } from './angle-destination-escapes.ts';
 import {
+  addressStartsInTags,
   escapeReadableTags,
   GUARD_OPEN_BRACE,
   protectFromMdx,
@@ -293,6 +295,7 @@ export const toMarkdownHandlers = {
       return `<${node.url}>`;
     }
     if (node.data?.sourceStyle === 'gfm-autolink') {
+      if (standsInTag(node, parent)) return addressWithin(state, mdastToString(node));
       const onlyChild = node.children?.length === 1 ? node.children[0] : null;
       if (onlyChild?.type === 'text' && typeof onlyChild.value === 'string') {
         const form = gfmLiteralForm(onlyChild.value, node.url);
@@ -1118,6 +1121,33 @@ function codeBefore(node: Link, parent: Parents | undefined, info: Info): number
   const previous = siblings[siblings.indexOf(node) - 1];
   const before = previous?.type === 'text' ? previous.value : info.before;
   return before.charCodeAt(before.length - 1);
+}
+
+function textInFile(node: Nodes): string {
+  if (node.type === 'break') return '\n';
+  if (node.type === 'inlineCode') return `\`${node.value}\``;
+  return mdastToString(node);
+}
+
+const nodesInTags = new WeakMap<Parents, ReadonlySet<Nodes>>();
+
+function standsInTag(node: Link, parent: Parents | undefined): boolean {
+  if (parent === undefined || node.children.some(({ type }) => type !== 'text')) return false;
+  let inTags = nodesInTags.get(parent);
+  if (inTags === undefined) {
+    const starts = addressStartsInTags(parent.children.map(textInFile).join(''));
+    const children: readonly Nodes[] = parent.children;
+    let end = 0;
+    inTags = new Set(
+      children.filter((child) => {
+        const start = end;
+        end += textInFile(child).length;
+        return starts.has(start);
+      }),
+    );
+    nodesInTags.set(parent, inTags);
+  }
+  return inTags.has(node);
 }
 
 function emailDomainContinuesAt(after: number, afterNext: number): boolean {
