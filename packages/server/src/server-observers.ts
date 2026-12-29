@@ -628,12 +628,6 @@ function keepUnprintedTrailingSpaces(base: string, previous: string, printed: st
   return result.join('\n');
 }
 
-const withoutLineEndSpaces = (text: string) =>
-  text
-    .split(/([\r\n])/)
-    .map(trimTrailingSpacesAndTabs)
-    .join('');
-
 const collapseSpaces = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 const HARD_BREAK_SPACES_RE = /(?<=[^ \t\n]) {2,}(?=\r?\n[ \t>]*[^ \t\r\n>])/g;
@@ -1143,12 +1137,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       const ytextQuiescent = Date.now() - lastExternalYtextChangeMs >= FRESHNESS_QUIESCENCE_MS;
       const freshnessSafe = rawWitnessCoherent && ytextQuiescent;
       const comparesComponents =
-        freshnessSafe ||
-        (hasRegisteredComponent(json) &&
-          (rawWitnessCoherent ||
-            (canonicalWitnessCoherent &&
-              withoutLineEndSpaces(ytext.toString()) ===
-                withoutLineEndSpaces(lastSyncedYTextBytes))));
+        rawWitnessCoherent && (ytextQuiescent || hasRegisteredComponent(json));
       const isTextAsOpened = textsBesideStandingPage.includes(ytext.toString());
       const serializedNewPm = serializeEditorBody(
         mdManager,

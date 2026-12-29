@@ -1,6 +1,5 @@
 import { createJsxSourceCache } from '../markdown/jsx-source-cache.ts';
 import { authoredImageUrl } from '../markdown/resolve-image-url.ts';
-import { trimTrailingSpacesAndTabs } from '../markdown/strip-trailing-edge.ts';
 import { type PmStructuralNode, structuralDivergence } from './pm-structural-equivalence.ts';
 
 const RESOLVER_DERIVED_ATTRS = new Set(['src', 'href', 'size']);
@@ -98,20 +97,6 @@ function withExactStandInsRestored(
   };
 }
 
-function withoutPendingSpaces(node: PmStructuralNode): PmStructuralNode {
-  if (!node.content) return node;
-  if (node.type !== 'paragraph' && node.type !== 'heading') {
-    return { ...node, content: node.content.map(withoutPendingSpaces) };
-  }
-  const last = node.content.at(-1);
-  if (!last?.text || last.marks?.length) return node;
-  const text = trimTrailingSpacesAndTabs(last.text);
-  if (text === last.text || (!text && node.content.length === 1)) return node;
-  const content = node.content.slice(0, -1);
-  if (text) content.push({ ...last, text });
-  return { ...node, content };
-}
-
 function firstJsxComponent(root: PmStructuralNode): PmStructuralNode | undefined {
   if (root.type === 'jsxComponent') return root;
   if (root.content) {
@@ -173,12 +158,7 @@ export function createStructuralFreshnessChecker(
       if (!reparsed) return false;
       const stripped = stripResolverDerivedAttrs(stripMdastPositions(node));
       const live = opts.canonicalName ? withCanonicalNames(stripped, opts.canonicalName) : stripped;
-      const restored = withExactStandInsRestored(reparsed, live);
-      if (!structuralDivergence(reparsed, restored)) return false;
-      return (
-        !/[ \t\r]$/m.test(sourceRaw) ||
-        structuralDivergence(reparsed, withoutPendingSpaces(restored))
-      );
+      return structuralDivergence(reparsed, withExactStandInsRestored(reparsed, live));
     },
   };
 }
