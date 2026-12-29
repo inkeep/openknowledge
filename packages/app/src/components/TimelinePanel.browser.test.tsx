@@ -29,11 +29,13 @@ import {
   versionRestoredAnswer,
 } from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
-import { preferMotion } from '../../tests/foundation/preferred-motion.test-helper';
+import { reduceMotionInThisFile } from '../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const { TimelineContent } = await import('./TimelinePanel');
 await import('@inkeep/openknowledge-core/local-api');
+
+reduceMotionInThisFile();
 
 let originalFetch: typeof globalThis.fetch;
 
@@ -331,7 +333,6 @@ describe('TimelineContent — a listed history that can no longer be read', () =
   ])(
     'a refresh that $failure keeps the versions, an open restore box and a restore on its way, and says so until one succeeds',
     async ({ answer, copy }) => {
-      await preferMotion('reduce');
       const brainId = '0195ca00-0000-7000-8000-000000000001';
       window.history.replaceState(null, '', `/projects/${brainId}/`);
       setBrowserBrainId(brainId);

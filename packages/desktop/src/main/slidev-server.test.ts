@@ -30,6 +30,7 @@ import {
   excludeWorkingDirectoryFromProgramLookup,
   isProgramLookupSwitch,
 } from '@inkeep/openknowledge-core/util/windows-program-lookup';
+import { REFUSED_LOOPBACK_ORIGIN } from '../../../../test-support/refused-loopback.test-helper.ts';
 import {
   okChildEnvOptionsFromProcess,
   okChildPathEntries,
@@ -401,7 +402,7 @@ describe('probeSlidevReady', () => {
   });
 
   it('reports not-reachable when nothing is listening on the port', async () => {
-    const port = await findFreePort();
+    const port = Number(new URL(REFUSED_LOOPBACK_ORIGIN).port);
     expect(await probeSlidevReady(port, token)).toEqual({ reachable: false });
   });
 });

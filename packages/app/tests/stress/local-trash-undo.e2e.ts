@@ -134,6 +134,9 @@ test('a folder deleted from the sidebar and a page created there go to the trash
     await input.press('Enter');
     await expect(sidebarTreeItem(page, `${CREATED}.md`)).toBeVisible({ timeout: 15_000 });
     await expect.poll(() => existsSync(created)).toBe(true);
+    await expect(page.locator(`[data-ok-activity-host="${CREATED}.md"] .ProseMirror`)).toBeFocused({
+      timeout: 15_000,
+    });
 
     await pressOutsideTextFields(page, 'ControlOrMeta+z');
     await expect(sidebarTreeItem(page, `${CREATED}.md`)).toHaveCount(0, { timeout: 15_000 });

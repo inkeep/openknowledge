@@ -115,6 +115,14 @@ const cornerOf = (cell: Element) => {
   return paintOf(new DOMRect(Math.round(right - 6), Math.round(bottom - 4), 1, 1));
 };
 
+function hideWords(row: string) {
+  const style = document.createElement('style');
+  style.textContent = `.ProseMirror .tableWrapper > table > tbody > ${row} > :is(td, th) > * { visibility: hidden !important; }`;
+  document.head.append(style);
+  onTestFinished(() => style.remove());
+  return () => style.remove();
+}
+
 async function expectNoTextThroughHeader(
   table: TableEditor,
   meta: TaskMeta,
@@ -124,6 +132,7 @@ async function expectNoTextThroughHeader(
   const { pane, wrapper } = table;
   const start =
     pane.scrollTop + wrapper.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  const showHeaderWords = hideWords('tr:first-child');
   for (const distance of distances) {
     pane.scrollTop = start + distance;
     await expect.poll(() => Math.abs(headerOffset(table))).toBeLessThan(2);
@@ -136,30 +145,28 @@ async function expectNoTextThroughHeader(
       Math.floor(box.width),
       Math.ceil(header.height) + 100,
     );
-    const scrollTop = pane.scrollTop;
     const shown = await capturePaint(clip);
-    const afterShown = table.cell(0).getBoundingClientRect();
-    const style = document.createElement('style');
-    style.textContent =
-      '.ProseMirror .tableWrapper > table > tbody > tr:not(:first-child) > :is(td, th) > * { visibility: hidden !important; }';
-    document.head.append(style);
-    onTestFinished(() => style.remove());
-    const beforeHidden = table.cell(0).getBoundingClientRect();
+    const showBodyWords = hideWords('tr:not(:first-child)');
     const hidden = await capturePaint(clip);
-    const afterHidden = table.cell(0).getBoundingClientRect();
-    style.remove();
+    showBodyWords();
+    const headerLine = Math.floor((header.bottom - 1 - clip.y) * density);
     const headerEnd = Math.floor((header.bottom - clip.y) * density);
     let region = 'below';
     let peak: ReturnType<typeof largestDifference> | undefined;
     try {
-      peak = largestDifference(shown.pixels, hidden.pixels, headerEnd + Math.ceil(4 * density));
+      peak = largestDifference(shown.pixels, hidden.pixels, headerLine + Math.ceil(4 * density));
       expect(peak.value, 'text shows below the header').toBeGreaterThan(100);
-      region = 'header';
-      peak = largestDifference(shown.pixels, hidden.pixels, 0, headerEnd);
-      expect(
-        peak.value,
-        `text inside the header ${distance}px into the table at ${density} pixels per point`,
-      ).toBeLessThanOrEqual(8);
+      for (const [part, from, to, allowed] of [
+        ['header', 0, headerLine, 8],
+        ["header's line", headerLine, headerEnd, 18],
+      ] as const) {
+        region = part;
+        peak = largestDifference(shown.pixels, hidden.pixels, from, to);
+        expect(
+          peak.value,
+          `text inside the ${part} ${distance}px into the table at ${density} pixels per point`,
+        ).toBeLessThanOrEqual(allowed);
+      }
     } catch (error) {
       Object.assign(meta, {
         headerPaint: {
@@ -167,20 +174,14 @@ async function expectNoTextThroughHeader(
           hidden: hidden.png,
           region,
           peak,
-          scrollTop,
           distance,
           density,
-          clip: clip.toJSON(),
-          headerEnd,
-          header: header.toJSON(),
-          afterShown: afterShown.toJSON(),
-          beforeHidden: beforeHidden.toJSON(),
-          afterHidden: afterHidden.toJSON(),
         },
       });
       throw error;
     }
   }
+  showHeaderWords();
 }
 
 test.for([

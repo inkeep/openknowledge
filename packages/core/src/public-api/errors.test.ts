@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { isDefinedError, MalformedResponseError, ORPCError, ResponseError } from '@orpc/client';
 import { ValidationError } from '@orpc/contract';
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
+import { REFUSED_LOOPBACK_ORIGIN } from '../../../../test-support/refused-loopback.test-helper.ts';
 import { ProblemTypeSchema, problemType } from '../schemas/api/_envelope.ts';
 import { createPublicApiClient, type PublicApiClient } from './client.ts';
 import { PUBLIC_API_ERROR_STATUS_MAP } from './error-codes.ts';
@@ -1083,11 +1084,9 @@ describe('classifyPublicApiError for transport failures', () => {
   });
 
   it('classifies a refused connection as a network failure', async () => {
-    const server = await serve(reply(200, 'application/json', '{}'));
-    await server.close();
     const api = createPublicApiClient({
       connection: { connectionType: 'cli' },
-      origin: server.origin,
+      origin: REFUSED_LOOPBACK_ORIGIN,
       validation: 'full',
     });
 

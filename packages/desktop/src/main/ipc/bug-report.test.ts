@@ -1988,10 +1988,7 @@ describe('handleBugReportSend — email fallback', () => {
   });
 
   test('a network error (endpoint unreachable) falls back instead of throwing', async () => {
-    const stub = await startIntakeStub();
-    await stub.stop();
-
-    const rig = makeSendRig(stub.url);
+    const rig = makeSendRig(REFUSED_LOOPBACK_ORIGIN);
     const result = await handleBugReportSend(rig.deps, {
       kind: 'send',
       zipPath: rig.zipPath,

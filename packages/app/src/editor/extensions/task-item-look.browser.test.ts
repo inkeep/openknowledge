@@ -3,6 +3,7 @@ import { Editor } from '@tiptap/core';
 import { beforeAll, expect, onTestFinished, test } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { exposedAccessibilityNodes } from '../../test-utils/chromium-accessibility.test-helper';
+import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
 import { sharedExtensions } from './shared';
 
 const markdown = new MarkdownManager({ extensions: sharedExtensions });
@@ -58,6 +59,7 @@ test('the nearest to-do decides whether words below a ticked one look done', () 
 });
 
 test('a numbered to-do shows its number beside its box, and the steps below it keep theirs', async () => {
+  layOutEveryBlock();
   openStyled('1. Collect\n2. [ ] Load\n3. [x] Tie\n4. Leave\n\n- [ ] Rest\n');
 
   const markers = (await exposedAccessibilityNodes())
