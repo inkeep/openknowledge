@@ -104,9 +104,9 @@ export function createSqliteBrainReadBackend(options: {
            SELECT folder_id, name FROM folders
             WHERE brain_id = ? AND deleted_at IS NULL AND parent_folder_id IS NULL
            UNION ALL
-           SELECT f.folder_id, p.path || '/' || f.name FROM folders f
-             JOIN paths p ON f.parent_folder_id = p.folder_id
-            WHERE f.brain_id = ? AND f.deleted_at IS NULL
+           SELECT f.folder_id, p.path || '/' || f.name FROM paths p
+             CROSS JOIN folders f ON f.parent_folder_id = p.folder_id
+            WHERE +f.brain_id = ? AND f.deleted_at IS NULL
          ) SELECT folder_id, path FROM paths ORDER BY path LIMIT ?`,
           [registry.brainId, registry.brainId, maxEntries + 1],
         ).rows;

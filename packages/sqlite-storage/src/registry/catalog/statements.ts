@@ -281,8 +281,8 @@ function subtreeDeletionTime(
     `WITH RECURSIVE subtree(folder_id) AS (
        SELECT folder_id FROM folders WHERE folder_id = $1 AND brain_id = $2 AND deleted_at IS NULL
        UNION ALL
-       SELECT f.folder_id FROM folders f JOIN subtree s ON f.parent_folder_id = s.folder_id
-       WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+       SELECT f.folder_id FROM subtree s CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+       WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
      )
      SELECT MAX(deleted_at) AS latest FROM (
        SELECT deleted_at FROM docs
@@ -306,8 +306,8 @@ function subtreeDeletionTime(
 const TRASHED_UNDER = `WITH RECURSIVE subtree(folder_id) AS (
   SELECT folder_id FROM folders WHERE folder_id = $1 AND brain_id = $2 AND deleted_at = $3
   UNION ALL
-  SELECT f.folder_id FROM folders f JOIN subtree s ON f.parent_folder_id = s.folder_id
-   WHERE f.brain_id = $2 AND f.deleted_at IS NOT NULL
+  SELECT f.folder_id FROM subtree s CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+   WHERE +f.brain_id = $2 AND +f.deleted_at IS NOT NULL
 )`;
 
 export function sqlEndTrashEntriesUnder(
@@ -356,8 +356,8 @@ export function sqlDeleteSubtree(
     `WITH RECURSIVE subtree(folder_id) AS (
        SELECT folder_id FROM folders WHERE folder_id = $1 AND brain_id = $2 AND deleted_at IS NULL
        UNION ALL
-       SELECT f.folder_id FROM folders f JOIN subtree s ON f.parent_folder_id = s.folder_id
-       WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+       SELECT f.folder_id FROM subtree s CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+       WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
      ) SELECT folder_id FROM subtree`,
     [folderId, ctx.brainId],
   ).rows;
@@ -370,9 +370,9 @@ export function sqlDeleteSubtree(
          SELECT f.folder_id,
                 CASE WHEN s.rel_path = '' THEN f.name
                      ELSE s.rel_path || '/' || f.name END
-           FROM folders f
-           JOIN subtree s ON f.parent_folder_id = s.folder_id
-          WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+           FROM subtree s
+           CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+          WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
        )
        SELECT d.doc_id, d.current_epoch,
               CASE WHEN s.rel_path = '' THEN d.name
@@ -396,9 +396,9 @@ export function sqlDeleteSubtree(
                WHERE folder_id = $3 AND brain_id = $2 AND deleted_at IS NULL
               UNION ALL
               SELECT f.folder_id
-                FROM folders f
-                JOIN subtree s ON f.parent_folder_id = s.folder_id
-               WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+                FROM subtree s
+                CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+               WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
             )
             SELECT folder_id FROM subtree
           )`,
@@ -426,9 +426,9 @@ export function sqlDeleteSubtree(
                WHERE folder_id = $3 AND brain_id = $2 AND deleted_at IS NULL
               UNION ALL
               SELECT f.folder_id
-                FROM folders f
-                JOIN subtree s ON f.parent_folder_id = s.folder_id
-               WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+                FROM subtree s
+                CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+               WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
             )
             SELECT folder_id FROM subtree
           )`,
@@ -446,9 +446,9 @@ export function sqlDeleteSubtree(
                WHERE folder_id = $3 AND brain_id = $2 AND deleted_at IS NULL
               UNION ALL
               SELECT f.folder_id
-                FROM folders f
-                JOIN subtree s ON f.parent_folder_id = s.folder_id
-               WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+                FROM subtree s
+                CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+               WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
             )
             SELECT folder_id FROM subtree
           )`,
@@ -465,9 +465,9 @@ export function sqlDeleteSubtree(
                WHERE folder_id = $3 AND brain_id = $2 AND deleted_at IS NULL
               UNION ALL
               SELECT f.folder_id
-                FROM folders f
-                JOIN subtree s ON f.parent_folder_id = s.folder_id
-               WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+                FROM subtree s
+                CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+               WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
             )
             SELECT folder_id FROM subtree
           )`,
@@ -524,9 +524,9 @@ export function sqlLiveAssetsUnder(
          SELECT f.folder_id,
                 CASE WHEN s.rel_path = '' THEN f.name
                      ELSE s.rel_path || '/' || f.name END
-           FROM folders f
-           JOIN subtree s ON f.parent_folder_id = s.folder_id
-          WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+           FROM subtree s
+           CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+          WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
        )
        SELECT a.asset_id AS "assetId",
               CASE WHEN s.rel_path = '' THEN a.name
@@ -825,8 +825,8 @@ function liveDocsUnder(
       `WITH RECURSIVE subtree(folder_id) AS (
         SELECT folder_id FROM folders WHERE folder_id = $1 AND brain_id = $2 AND deleted_at IS NULL
         UNION ALL
-        SELECT f.folder_id FROM folders f JOIN subtree s ON f.parent_folder_id = s.folder_id
-        WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+        SELECT f.folder_id FROM subtree s CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+        WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
       )
       SELECT doc_id FROM docs
         WHERE brain_id = $2 AND deleted_at IS NULL
@@ -839,8 +839,8 @@ function liveDocsUnder(
 export const TOMBSTONED_SUBTREE = `WITH RECURSIVE subtree(folder_id) AS (
   SELECT folder_id FROM folders WHERE folder_id = $1 AND brain_id = $2 AND deleted_at = $3
   UNION ALL
-  SELECT f.folder_id FROM folders f JOIN subtree s ON f.parent_folder_id = s.folder_id
-  WHERE f.brain_id = $2 AND f.deleted_at = $3
+  SELECT f.folder_id FROM subtree s CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+  WHERE +f.brain_id = $2 AND +f.deleted_at = $3
 )`;
 
 function subtreeRestoreRefusedAsArchived(
@@ -1256,8 +1256,8 @@ export function sqlRenameFolder(
             WITH RECURSIVE subtree(folder_id) AS (
               SELECT folder_id FROM folders WHERE folder_id = $1 AND brain_id = $2 AND deleted_at IS NULL
               UNION ALL
-              SELECT f.folder_id FROM folders f JOIN subtree s ON f.parent_folder_id = s.folder_id
-              WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+              SELECT f.folder_id FROM subtree s CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+              WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
             )
             SELECT folder_id FROM subtree
           )`,

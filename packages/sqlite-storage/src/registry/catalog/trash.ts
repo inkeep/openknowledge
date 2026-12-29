@@ -346,8 +346,8 @@ export function sqlLiveFilePathsUnder(
          SELECT $1, $2
          UNION ALL
          SELECT f.folder_id, sub.path || '/' || f.name
-           FROM folders f JOIN sub ON f.parent_folder_id = sub.folder_id
-          WHERE f.brain_id = $3 AND f.deleted_at IS NULL
+           FROM sub CROSS JOIN folders f ON f.parent_folder_id = sub.folder_id
+          WHERE +f.brain_id = $3 AND f.deleted_at IS NULL
        )
        SELECT sub.path AS folder, d.name
          FROM docs d JOIN sub ON d.parent_folder_id = sub.folder_id
@@ -473,8 +473,8 @@ export function sqlJoinFolderTombstone(
 const LIVE_SUBTREE = `WITH RECURSIVE subtree(folder_id) AS (
   SELECT folder_id FROM folders WHERE folder_id = $1 AND brain_id = $2 AND deleted_at IS NULL
   UNION ALL
-  SELECT f.folder_id FROM folders f JOIN subtree s ON f.parent_folder_id = s.folder_id
-  WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+  SELECT f.folder_id FROM subtree s CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+  WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
 )`;
 
 function liveContents(

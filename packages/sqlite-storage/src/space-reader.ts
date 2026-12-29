@@ -16,8 +16,8 @@ export const LIVE_FOLDER_PATHS = `folder_paths(folder_id, path) AS (
       WHERE brain_id = $1 AND parent_folder_id IS NULL AND deleted_at IS NULL
     UNION ALL
     SELECT f.folder_id, p.path || '/' || f.name
-      FROM folders f JOIN folder_paths p ON f.parent_folder_id = p.folder_id
-      WHERE f.brain_id = $1 AND f.deleted_at IS NULL
+      FROM folder_paths p CROSS JOIN folders f ON f.parent_folder_id = p.folder_id
+      WHERE +f.brain_id = $1 AND f.deleted_at IS NULL
   )`;
 
 const COUNTED_BREAKDOWN_SQL = `WITH doc_storage(trashed, bytes, history_bytes) AS (
