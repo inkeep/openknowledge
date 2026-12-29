@@ -33,6 +33,7 @@ interface DeckWindow {
   viewerId: string;
   session?: SlidePreviewSession;
   origin?: string;
+  position?: string;
   runtimeId?: string;
   paused: boolean;
   closed: boolean;
@@ -66,6 +67,14 @@ type BrainShownListener = Parameters<ShownBrains['onBrainShown']>[0];
 
 function viewingRefusals(): ViewingRefusals {
   return { request: slideRefusalEpisode(), presentation: slideRefusalEpisode() };
+}
+
+function rememberPosition(entry: DeckWindow): void {
+  const current = URL.parse(entry.window.webContents.getURL());
+  if (!current || current.origin !== entry.origin || !/^\/\d+\/?$/.test(current.pathname)) return;
+  const clicks = current.searchParams.get('clicks');
+  entry.position =
+    clicks && /^\d+$/.test(clicks) ? `${current.pathname}?clicks=${clicks}` : current.pathname;
 }
 
 export class CloudSlidesCoordinator implements ShownBrains {
@@ -137,7 +146,10 @@ export class CloudSlidesCoordinator implements ShownBrains {
     clearTimeout(entry.timer);
     entry.refusal = undefined;
     entry.refusals = viewingRefusals();
-    if (!entry.window.isDestroyed()) this.track(entry, entry.window.loadURL('about:blank'));
+    if (!entry.window.isDestroyed()) {
+      rememberPosition(entry);
+      this.track(entry, entry.window.loadURL('about:blank'));
+    }
     const id = entry.viewerId;
     this.track(
       entry,
@@ -204,7 +216,7 @@ export class CloudSlidesCoordinator implements ShownBrains {
         { event: 'cloud.slides.presentation.recovered', ...slideDeckLogFields(entry.deck) },
         'Presentation preview recovered',
       );
-    await entry.window.loadURL(url.href);
+    await entry.window.loadURL(new URL(entry.position ?? '', url).href);
     const outcome = await waitForSlidevRenderer({
       probe: () => entry.window.webContents.executeJavaScript(SLIDEV_RENDERED_CHECK),
       isProcessAlive: () => this.shows(entry, id),
@@ -253,12 +265,10 @@ export class CloudSlidesCoordinator implements ShownBrains {
       renewed.previewUrl !== session.previewUrl ||
       (entry.runtimeId && entry.runtimeId !== state.runtimeId)
     ) {
-      const current = new URL(entry.window.webContents.getURL());
       const next = new URL(renewed.previewUrl);
-      if (current.origin === entry.origin && /^\/\d+$/.test(current.pathname))
-        next.pathname = current.pathname;
       if (next.origin !== entry.origin) throw new Error('Deck origin changed');
-      await entry.window.loadURL(next.href);
+      rememberPosition(entry);
+      await entry.window.loadURL(new URL(entry.position ?? '', next).href);
       if (!this.shows(entry, id)) return;
     }
     entry.runtimeId = state.runtimeId;
@@ -277,6 +287,7 @@ export class CloudSlidesCoordinator implements ShownBrains {
     if (entry.unreachable !== unreachable) entry.failures = 0;
     entry.unreachable = unreachable;
     if (!imageChangeCanClear) entry.failures += 1;
+    rememberPosition(entry);
     entry.session = undefined;
     entry.origin = undefined;
     this.track(entry, this.request(entry, { operation: 'release', leaseId: id }));

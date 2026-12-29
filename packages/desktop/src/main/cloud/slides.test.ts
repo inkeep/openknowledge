@@ -4,7 +4,7 @@ import type {
   LocalSlidePreviewResult,
   SlidePreviewCommand,
 } from '@inkeep/openknowledge-core/slides-preview';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { DeviceBrainIdentity } from '../brain-opening/brain-opener.ts';
 import type { SlideDeckBrain } from './local-slides.ts';
 import { presentationCopy as copy, presentationWindow } from './presentation-window.test-helper.ts';
@@ -92,6 +92,40 @@ test.each(['', 'decks/talk', 'x'.repeat(129)])(
     });
     expect(f.createWindow).not.toHaveBeenCalled();
     expect(f.preview).not.toHaveBeenCalled();
+  },
+);
+
+test.each(['2?clicks=1', '2/'])(
+  'restoring and refreshing a presentation keep its place at %s, also when the preview has moved to another address',
+  async (position) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const f = fixture();
+    onTestFinished(() => f.coordinator.closeAll());
+    let previewUrl = 'http://cap.preview.localhost:54321/';
+    const original = f.preview.getMockImplementation();
+    f.preview.mockImplementation(async (...args) => {
+      if (!original) throw new Error('Missing preview fixture');
+      const result = await original(...args);
+      return result.ok && result.kind === 'session'
+        ? { ...result, session: { ...result.session, previewUrl } }
+        : result;
+    });
+    await f.coordinator.open(spec, 'deck', copy);
+    await f.window.loadURL(`${previewUrl}${position}`);
+    f.events.emit('minimize');
+    expect(f.contents.getURL()).toBe('about:blank');
+    previewUrl = 'http://next.preview.localhost:54321/';
+    f.events.emit('restore');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.contents.getURL()).toBe(`${previewUrl}${position}`);
+    const nextStep = `${previewUrl}2?clicks=2`;
+    await f.window.loadURL(nextStep);
+    f.window.loadURL.mockClear();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(f.window.loadURL.mock.calls).toEqual([[nextStep]]);
   },
 );
 
@@ -326,7 +360,7 @@ test.each(['asset', 'limit'] as const)(
 );
 
 test.each(['asset', 'limit'] as const)(
-  'a presentation refused for a %s image keeps the refusal on screen and shows the deck once the image is whole, without Try again',
+  'a presentation refused for a %s image keeps the refusal on screen and shows the same slide once the image is whole, without Try again',
   async (code) => {
     vi.useFakeTimers();
     const deckUrl = 'http://cap.preview.localhost:54321/';
@@ -344,6 +378,8 @@ test.each(['asset', 'limit'] as const)(
     try {
       expect(await f.coordinator.open(spec, 'deck', copy)).toMatchObject({ ok: true });
       expect(f.contents.getURL()).toBe(deckUrl);
+      const position = `${deckUrl}2?clicks=1`;
+      await f.window.loadURL(position);
       refused = true;
       await vi.advanceTimersByTimeAsync(2_100);
       expect(decodeURIComponent(f.contents.getURL())).toContain(copy[code]);
@@ -354,7 +390,7 @@ test.each(['asset', 'limit'] as const)(
       expect(f.window.show).toHaveBeenCalledTimes(shownWithRefusal);
       refused = false;
       await vi.advanceTimersByTimeAsync(4_200);
-      expect(f.contents.getURL()).toBe(deckUrl);
+      expect(f.contents.getURL()).toBe(position);
     } finally {
       await f.coordinator.closeAll();
       vi.useRealTimers();
