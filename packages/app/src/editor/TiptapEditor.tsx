@@ -167,6 +167,7 @@ import { closeSuggestions } from './suggestion-menu/suggestion-trigger';
 import { retiredProviderPromise } from './sync-promise';
 import { TableCellHandles } from './table-controls/TableCellHandles';
 import { attachTypingBurstDetector } from './typing-burst-detector';
+import { parseUnfinishedText } from './unfinished-text';
 import { replaceNodeViewsWithPlaceholders } from './utils/draw-placeholders';
 import { editorVisibleBand } from './utils/editor-visible-region';
 import { getEditorView } from './utils/get-editor-view';
@@ -1073,7 +1074,9 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       if (canClaimRenameFocus && access.canEdit && !draftNeedsSource(provider)) {
         receiveNamedPageDraft(provider, (text) => {
           if (!editor.isEmpty) return false;
-          const body = getEditorContentMarkdownManager().parseWithFallback(text);
+          const body = parseUnfinishedText(text, (markdown) =>
+            getEditorContentMarkdownManager().parseWithFallback(markdown),
+          );
           if (!body.content?.length) return false;
           return editor.commands.insertContentAt(
             { from: 0, to: editor.state.doc.content.size },

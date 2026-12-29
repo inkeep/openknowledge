@@ -179,6 +179,40 @@ test('a lost receipt retries the same create and transfers the draft once', asyn
   }
 });
 
+for (const { end, draft, next, saved } of [
+  { end: 'space', draft: 'We met at ', next: 'ten', saved: 'We met at ten\n' },
+  { end: 'new line', draft: 'Bag\n- map\n', next: '- rope', saved: 'Bag\n\n- map\n- rope\n' },
+]) {
+  test(`typing goes on behind the last ${end} of a draft`, async ({ page, workerServer }) => {
+    const name = `last-${randomUUID()}.md`;
+    const reply = Promise.withResolvers<void>();
+    const created = Promise.withResolvers<number>();
+    try {
+      await routeBrainMutation(page, 'create-page', async (route) => {
+        const response = await route.fetch();
+        created.resolve(response.status());
+        await reply.promise;
+        await route.fulfill({ response });
+      });
+      await openNewFile(page, name);
+      const draftBody = page.getByRole('textbox', { name: 'Draft body' });
+      await expect(draftBody).toBeFocused();
+      await page.keyboard.type(draft);
+      await expect(draftBody).toHaveValue(draft);
+      expect(await created.promise).toBe(201);
+      reply.resolve();
+      await expect(page.locator('.ProseMirror:focus')).toContainText(draft.trim().slice(-4));
+      await page.keyboard.type(next);
+      await expect
+        .poll(() => readFileSync(join(workerServer.contentDir, name), 'utf8'))
+        .toBe(saved);
+    } finally {
+      reply.resolve();
+      await deleteBrainPath(workerServer.baseURL, 'file', name);
+    }
+  });
+}
+
 test('a draft kept while offline survives a renderer crash without another create', async ({
   page,
 }) => {
