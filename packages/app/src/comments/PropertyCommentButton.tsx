@@ -125,7 +125,7 @@ export function PropertyCommentButton({
             aria-label={t`Comment on ${address}`}
             variant="ghost"
             size="icon-sm"
-            className="flex shrink-0 items-center justify-center rounded text-muted-foreground/0 hover:bg-muted hover:text-foreground focus-visible:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:text-muted-foreground pointer-coarse:text-muted-foreground pointer-coarse:group-not-data-read-only/property:not-group-focus-within/property:not-data-popup-open:sr-only"
+            className="flex shrink-0 items-center justify-center rounded text-muted-foreground/0 hover:bg-muted hover:text-foreground focus-visible:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:text-muted-foreground pointer-coarse:text-muted-foreground pointer-coarse:group-has-data-end-control/property:-mb-3 pointer-coarse:group-has-data-end-control/property:group-not-data-read-only/property:not-group-focus-within/property:not-data-popup-open:pointer-events-none pointer-coarse:group-has-data-end-control/property:group-not-data-read-only/property:not-group-focus-within/property:not-data-popup-open:opacity-0 pointer-coarse:group-not-has-data-end-control/property:group-not-data-read-only/property:not-group-focus-within/property:not-data-popup-open:sr-only"
           />
         }
       >

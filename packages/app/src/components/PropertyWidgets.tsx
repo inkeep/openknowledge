@@ -63,6 +63,7 @@ export type CommitHandler<T> =
 export interface CommonWidgetProps<T extends FrontmatterValue> {
   keyName: string;
   textPath?: FrontmatterPlace['path'];
+  endsRow?: boolean;
   value: T;
   onCommit: CommitHandler<T>;
   onSubmit?: (next: T | null) => void;
@@ -77,6 +78,7 @@ interface ClearableWidgetProps {
 
 export function TextWidget({
   textPath,
+  endsRow = false,
   keyName,
   value,
   onCommit,
@@ -136,6 +138,7 @@ export function TextWidget({
             aria-label={t`Edit ${keyName}`}
             onClick={() => setIsEditing(true)}
             data-testid="link-widget-edit"
+            data-end-control={endsRow ? '' : undefined}
             className="text-muted-foreground/0 hover:text-foreground focus-visible:text-muted-foreground group-hover:text-muted-foreground/60"
           >
             <Pencil className="size-3.5" aria-hidden />
@@ -167,6 +170,7 @@ export function TextWidget({
             aria-label={t`Edit ${keyName}`}
             onClick={() => setIsEditing(true)}
             data-testid="mixed-link-widget-edit"
+            data-end-control={endsRow ? '' : undefined}
             className="text-muted-foreground/0 hover:text-foreground focus-visible:text-muted-foreground group-hover:text-muted-foreground/60"
           >
             <Pencil className="size-3.5" aria-hidden />
@@ -488,6 +492,7 @@ const Calendar = lazyWithPreload(() =>
 );
 
 export function DateWidget({
+  endsRow = false,
   keyName,
   value,
   onCommit,
@@ -599,6 +604,7 @@ export function DateWidget({
                 variant="ghost"
                 size="sm"
                 aria-label={t`Open date picker for ${keyName}`}
+                data-end-control={endsRow ? '' : undefined}
                 className="absolute end-0 top-0.5 size-6 p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
               />
             }

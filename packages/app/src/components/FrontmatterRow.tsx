@@ -216,7 +216,7 @@ export function FrontmatterRow({
                 onClick={onRemove}
                 variant="ghost"
                 size="icon-sm"
-                className="flex shrink-0 items-center justify-center rounded text-muted-foreground/0 hover:bg-muted hover:text-foreground focus-visible:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:text-muted-foreground pointer-coarse:text-muted-foreground pointer-coarse:not-group-focus-within/property:sr-only"
+                className="flex shrink-0 items-center justify-center rounded text-muted-foreground/0 hover:bg-muted hover:text-foreground focus-visible:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:text-muted-foreground pointer-coarse:text-muted-foreground pointer-coarse:group-has-data-end-control/property:-mb-3 pointer-coarse:group-has-data-end-control/property:not-group-focus-within/property:pointer-events-none pointer-coarse:group-has-data-end-control/property:not-group-focus-within/property:opacity-0 pointer-coarse:group-not-has-data-end-control/property:not-group-focus-within/property:sr-only"
               >
                 <Trash2 className="size-3.5" />
               </Button>
@@ -837,10 +837,12 @@ function Widget({
       />
     );
   }
+  const endsRow = path.length === 1 && !onSubmit;
   if (widgetType === 'date') {
     const str = typeof value === 'string' ? value : '';
     return (
       <DateWidget
+        endsRow={endsRow}
         keyName={keyName}
         value={str}
         readOnly={readOnly}
@@ -861,6 +863,7 @@ function Widget({
   return (
     <TextWidget
       textPath={textPath}
+      endsRow={endsRow}
       keyName={keyName}
       value={str}
       readOnly={readOnly}

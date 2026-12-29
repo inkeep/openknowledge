@@ -1,11 +1,12 @@
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { cleanup, screen } from '@testing-library/react';
-import { afterEach, assert, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { SKILL_RESERVED_KEYS } from '@/lib/reserved-property-keys';
 import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
 import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import {
   settleAnimations,
   textMeasurement,
@@ -121,4 +122,30 @@ test('on a skill page a moved property passes the name, which keeps its place in
   );
   await chooseMove('description', 'Move down');
   await expect.poll(storedKeys).toEqual(['license', 'name', 'description', 'owner', 'tags']);
+});
+
+describe('with the styles of the app', () => {
+  withAppStylesheet();
+
+  test('a group gives up no width on a tablet for a date inside it, saved or half typed', async () => {
+    await page.viewport(1024, 800);
+    openProperties('---\nreviewed:\n  due: 2027-04-12\n---\n');
+    await page.getByRole('button', { name: 'Add property to reviewed' }).click();
+    await page.getByRole('textbox', { name: 'New property name' }).fill('sent');
+    await page.getByRole('button', { name: 'sent type: Text. Click to change.' }).click();
+    await page.getByRole('menuitemradio', { name: 'Date' }).click();
+    for (const key of ['due', 'sent']) {
+      const calendar = page.getByRole('button', { name: `Open date picker for ${key}` });
+      await expect.element(calendar).toBeVisible();
+    }
+    assert(document.activeElement instanceof HTMLElement);
+    document.activeElement.blur();
+
+    const [group] = screen.getAllByTestId('property-row');
+    const value = group.querySelector('[data-slot="property-value"]');
+    assert(value !== null);
+    await expect
+      .poll(() => group.getBoundingClientRect().right - value.getBoundingClientRect().right)
+      .toBeLessThan(8);
+  });
 });
