@@ -9,14 +9,20 @@ import type { BrainCommandResult } from './brain-shell.ts';
 
 export interface SeenHeadVersion extends StoredHeadVersion {
   readonly shownThrough?: number;
+  readonly unshown?: boolean;
 }
 
-interface SeenDocument {
+export interface SeenDocument {
   readonly documentPath: DocumentPath;
   readonly version: SeenHeadVersion | undefined;
+  readonly unread?: boolean;
 }
 
-type Admitted = SeenHeadVersion | { readonly epoch: null; readonly seq: null };
+export interface Note extends SeenHeadVersion {
+  readonly readAt: number;
+}
+
+type Admitted = Note | { readonly epoch: null; readonly seq: null };
 
 type SeenVersion = Admitted & {
   readonly at: number;
@@ -37,6 +43,35 @@ const DEFAULT_LIMITS = {
 
 function older(prior: StoredHeadVersion, version: StoredHeadVersion): boolean {
   return prior.epoch === version.epoch && prior.seq > version.seq;
+}
+
+function whatWasShown(
+  notes: readonly SeenHeadVersion[],
+  seq: number,
+): Pick<SeenHeadVersion, 'shownThrough' | 'unshown'> {
+  const limits = (of: readonly SeenHeadVersion[]) =>
+    of.map((note) => note.shownThrough ?? note.seq);
+  const shown = limits(notes.filter((note) => !note.unshown));
+  const unshown = shown.length === 0;
+  const through = unshown ? Math.min(...limits(notes)) : Math.max(...shown);
+  return {
+    ...(through < seq ? { shownThrough: through } : {}),
+    ...(unshown ? { unshown } : {}),
+  };
+}
+
+const wasAnswered = (note: Note) => note.readAt > -Infinity;
+
+function joined(prior: Note, read: Note, start: number): Note | undefined {
+  if (prior.epoch !== read.epoch) return read;
+  const isOlder = older(prior, read);
+  const counts = prior.readAt > start;
+  const keepsPrior = wasAnswered(read) ? isOlder && counts : isOlder || wasAnswered(prior);
+  const { epoch, seq } = keepsPrior ? prior : read;
+  const shown = whatWasShown([prior, read], seq);
+  const movesNoLimit = shown.shownThrough === prior.shownThrough && shown.unshown === prior.unshown;
+  if (isOlder && counts && movesNoLimit) return undefined;
+  return { epoch, seq, ...shown, readAt: Math.max(prior.readAt, read.readAt) };
 }
 
 function entryBytes(path: DocumentPath, version: Admitted): number {
@@ -83,6 +118,7 @@ export interface SeenSnapshot {
 export interface ConnectionView {
   windowStart(): number;
   lastSeen(connection: string, documentPath: DocumentPath): SeenHeadVersion | undefined;
+  lastNoted(connection: string, documentPath: DocumentPath): Note | undefined;
   seenBy(connection: string): SeenSnapshot[];
   mark(): number;
   remember(connection: string, seen: Iterable<SeenDocument>, since?: number): void;
@@ -109,6 +145,7 @@ export class ConnectionViews implements ConnectionView {
       return {
         windowStart: () => this.windowStart(),
         lastSeen: () => undefined,
+        lastNoted: () => undefined,
         seenBy: () => [],
         mark: () => this.mark(),
         remember: () => {},
@@ -116,6 +153,7 @@ export class ConnectionViews implements ConnectionView {
     return {
       windowStart: () => this.windowStart(),
       lastSeen: (connection, path) => this.lastSeenBy(id, connection, path),
+      lastNoted: (connection, path) => this.lastNotedBy(id, connection, path),
       seenBy: (connection) => this.snapshot(id, connection),
       mark: () => this.mark(),
       remember: (connection, seen, since) => this.record(id, connection, seen, since),
@@ -134,6 +172,10 @@ export class ConnectionViews implements ConnectionView {
     return this.lastSeenBy(null, connection, documentPath);
   }
 
+  lastNoted(connection: string, documentPath: DocumentPath): Note | undefined {
+    return this.lastNotedBy(null, connection, documentPath);
+  }
+
   seenBy(connection: string): SeenSnapshot[] {
     return this.snapshot(null, connection);
   }
@@ -142,15 +184,26 @@ export class ConnectionViews implements ConnectionView {
     this.record(null, connection, seen, since);
   }
 
+  private lastNotedBy(
+    owner: string | null,
+    connection: string,
+    documentPath: DocumentPath,
+  ): Note | undefined {
+    const entry = this.members.get(owner)?.sessions.get(connection)?.paths.get(documentPath);
+    if (!entry || entry.epoch === null || entry.at <= this.windowStart()) return undefined;
+    const { epoch, seq, shownThrough, unshown, readAt } = entry;
+    return { epoch, seq, shownThrough, unshown, readAt };
+  }
+
   private lastSeenBy(
     owner: string | null,
     connection: string,
     documentPath: DocumentPath,
   ): SeenHeadVersion | undefined {
-    const entry = this.members.get(owner)?.sessions.get(connection)?.paths.get(documentPath);
-    return entry && entry.epoch !== null && entry.at > this.windowStart()
-      ? { epoch: entry.epoch, seq: entry.seq, shownThrough: entry.shownThrough }
-      : undefined;
+    const note = this.lastNotedBy(owner, connection, documentPath);
+    if (!note || note.readAt <= this.windowStart()) return undefined;
+    const { epoch, seq, shownThrough, unshown } = note;
+    return { epoch, seq, shownThrough, unshown };
   }
 
   private snapshot(owner: string | null, connection: string): SeenSnapshot[] {
@@ -276,21 +329,24 @@ export class ConnectionViews implements ConnectionView {
     connection: string,
     seen: Iterable<SeenDocument>,
     since: number | undefined,
+    at: number,
   ): Map<DocumentPath, Admitted> {
     const session = member?.sessions.get(connection);
     const evicted = session?.evicted ?? member?.evicted ?? this.evicted;
     const overlaps = (order: number) => since !== undefined && order >= since;
     const admitted = new Map<DocumentPath, Admitted>();
-    for (const { documentPath, version } of seen) {
+    const start = at - DUPLICATE_WINDOW_MS;
+    for (const { documentPath, version, unread } of seen) {
       if (!version) continue;
+      const read: Note = { ...version, readAt: unread ? -Infinity : at };
       const earlier = admitted.get(documentPath);
       const stored = session?.paths.get(documentPath);
       let next: Admitted | undefined;
       if (earlier !== undefined)
-        next = earlier.epoch === null || older(earlier, version) ? undefined : version;
-      else if (stored === undefined) next = overlaps(evicted) ? UNKNOWN : version;
-      else if (stored.epoch === null) next = overlaps(stored.order) ? UNKNOWN : version;
-      else next = older(stored, version) ? undefined : version;
+        next = earlier.epoch === null ? undefined : joined(earlier, read, start);
+      else if (stored === undefined) next = overlaps(evicted) ? UNKNOWN : read;
+      else if (stored.epoch === null) next = overlaps(stored.order) ? UNKNOWN : read;
+      else next = joined(stored, read, start);
       if (next === undefined) continue;
       admitted.delete(documentPath);
       admitted.set(documentPath, next);
@@ -306,7 +362,7 @@ export class ConnectionViews implements ConnectionView {
   ): void {
     const at = this.now();
     this.prune(at - DUPLICATE_WINDOW_MS);
-    const admitted = this.admitted(this.members.get(owner), connection, seen, since);
+    const admitted = this.admitted(this.members.get(owner), connection, seen, since, at);
     if (admitted.size === 0) return;
     const member = this.members.get(owner) ?? new Member(owner, this.evicted);
     const session = member.sessions.get(connection) ?? new Session(member, connection);
@@ -367,12 +423,11 @@ export function shownShortOf(
   path: DocumentPath,
   { epoch, seq }: StoredHeadVersion,
   alsoShown: readonly (SeenHeadVersion | undefined)[] = [],
-): number | undefined {
-  const shown = [views.lastSeen(id, path), ...alsoShown].flatMap((version) =>
-    version?.epoch === epoch ? [version.shownThrough ?? version.seq] : [],
+): Pick<SeenHeadVersion, 'shownThrough' | 'unshown'> {
+  const notes = [views.lastNoted(id, path), ...alsoShown].flatMap((note) =>
+    note?.epoch === epoch ? [note] : [],
   );
-  const through = Math.max(...shown);
-  return shown.length > 0 && through < seq ? through : undefined;
+  return whatWasShown(notes, seq);
 }
 
 export function basesWithWhatWasShown(
@@ -381,13 +436,10 @@ export function basesWithWhatWasShown(
 ): Map<string, SeenHeadVersion> {
   return new Map(
     [...base].map(([path, named]) => {
-      const seen = views.lastSeen(id, storedDocumentPath(path));
-      const shownThrough =
-        seen?.epoch === named.epoch && named.seq <= seen.seq ? seen.shownThrough : undefined;
-      return [
-        path,
-        shownThrough !== undefined && shownThrough < named.seq ? { ...named, shownThrough } : named,
-      ];
+      const note = views.lastNoted(id, storedDocumentPath(path));
+      const isKnown =
+        note && wasAnswered(note) && note.epoch === named.epoch && named.seq <= note.seq;
+      return [path, isKnown ? { ...named, ...whatWasShown([note], named.seq) } : named];
     }),
   );
 }
@@ -402,10 +454,29 @@ export function rememberReads(
     documentPath,
     version:
       version && printedNothing
-        ? { ...version, shownThrough: shownShortOf(connection, documentPath, version) }
+        ? { ...version, ...shownShortOf(connection, documentPath, version) }
         : version,
   }));
   connection.views.remember(connection.id, seen, since);
+}
+
+export function asLimit({ documentPath, version }: SeenDocument): SeenDocument {
+  return { documentPath, version: version && { ...version, unshown: true }, unread: true };
+}
+
+export function countAsRead(
+  { id, views }: BrainConnection,
+  reads: readonly SeenDocument[],
+  movedDocs: readonly { readonly from: string; readonly to: DocumentPath }[],
+): void {
+  const movedTo = new Map(movedDocs.map(({ from, to }) => [from, to]));
+  const answered = reads.flatMap((read) => {
+    const documentPath = movedTo.get(read.documentPath);
+    return documentPath === undefined ? [read] : [read, { ...read, documentPath }];
+  });
+  const isStillNoted = ({ documentPath, version }: SeenDocument) =>
+    version !== undefined && views.lastNoted(id, documentPath)?.epoch === version.epoch;
+  views.remember(id, answered.filter(isStillNoted));
 }
 
 export function sessionsOf({ id, apiSession }: BrainConnection): string[] {

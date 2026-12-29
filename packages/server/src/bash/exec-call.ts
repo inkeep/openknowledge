@@ -58,9 +58,11 @@ import {
   stagesWrites,
 } from './commit-staged.ts';
 import {
+  asLimit,
   type BrainConnection,
   basesWithWhatWasShown,
   ConnectionViews,
+  countAsRead,
 } from './connection-views.ts';
 import {
   type StagedStoredFile,
@@ -384,6 +386,22 @@ export async function runExecShellAndSave(
   }
   const base =
     connection && request.base ? basesWithWhatWasShown(connection, request.base) : request.base;
+  let countReads: ((movedDocs: StagedCommand['changes']['movedDocs']) => void) | undefined;
+  const reading: BrainConnection | undefined = connection && {
+    ...connection,
+    views: {
+      windowStart: () => connection.views.windowStart(),
+      mark: () => connection.views.mark(),
+      lastSeen: (id, path) => connection.views.lastSeen(id, path),
+      lastNoted: (id, path) => connection.views.lastNoted(id, path),
+      seenBy: (id) => connection.views.seenBy(id),
+      remember: (id, seen, since) => {
+        const reads = [...seen];
+        connection.views.remember(id, reads.map(asLimit), since);
+        countReads = (movedDocs) => countAsRead(connection, reads, movedDocs);
+      },
+    },
+  };
   const shell = deps.shell;
   const searchClock = shell === undefined ? new SearchClock() : undefined;
   const searchLiterals = shell === undefined ? new SearchLiterals() : undefined;
@@ -406,8 +424,8 @@ export async function runExecShellAndSave(
         command,
         stdin: request.stdin,
         cwd: request.cwd,
-        connection,
-        base: request.base,
+        connection: reading,
+        base,
         expectedHeads:
           request.expectedHeads === undefined
             ? undefined
@@ -477,6 +495,7 @@ export async function runExecShellAndSave(
     ).finally(() => {
       if (writing) request.presence?.settled();
     });
+    if (committed.kind === 'committed') countReads?.(run.changes.movedDocs);
     if (committed.kind === 'duplicate') return duplicate(committed.duplicateOf);
     if (committed.kind === 'refused') {
       return {

@@ -171,6 +171,7 @@ export async function runRemoteShellRequest(
             views: {
               windowStart: () => views.windowStart(),
               lastSeen: (connection, path) => views.lastSeen(connection, path),
+              lastNoted: (connection, path) => views.lastNoted(connection, path),
               seenBy: (connection) => views.seenBy(connection),
               mark: () => views.mark(),
               remember: () => {},

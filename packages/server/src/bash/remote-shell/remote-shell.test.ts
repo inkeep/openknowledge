@@ -8,8 +8,9 @@ import { declaredActionAccess, ENTRY_ACTIONS } from '../../entry-actions.ts';
 import { testExecDeps } from '../../mcp/brain/exec-tool.test-helper.ts';
 import { recordingOperations } from '../../operation-tracing.test-helper.ts';
 import { withOperationTracing } from '../../operation-tracing.ts';
-import type { AssetStore } from '../../storage/providers.ts';
-import { ConnectionViews } from '../connection-views.ts';
+import { type AssetStore, DUPLICATE_WINDOW_MS } from '../../storage/providers.ts';
+import { refusingExecCommit } from '../commit-staged.test-helper.ts';
+import { asLimit, ConnectionViews } from '../connection-views.ts';
 import { memoryStore, storedFilesOf } from '../crdt-fs.test-helper.ts';
 import { runExecCall } from '../exec-call.ts';
 import {
@@ -1308,6 +1309,62 @@ test('a refused runner command leaves no view behind, as the local shell does', 
     kind: 'refused',
     run: { refusal: { code: 'overwrite-unread' } },
   });
+});
+
+test('what a command read is not handed to the next runner when its save is refused', async () => {
+  const store = memoryStore({ 'read.md': 'first' });
+  const { shell, requests } = wired(store);
+  const deps = {
+    ...testExecDeps(store, refusingExecCommit('duplicate', 'other.md')),
+    shell,
+    views: new ConnectionViews(() => 1),
+  };
+  const caller = { attribution: { ...attribution, onBehalfOf: 'alex' }, connectionId: 's' };
+  const refused = await runExecCall(deps, {
+    ...caller,
+    command: 'cat read.md; echo new > other.md',
+  });
+  expect(refused).toMatchObject({ kind: 'refused', run: { refusal: { code: 'name-collision' } } });
+  const views = deps.views.forMember('alex');
+  expect(views.lastNoted('s', storedDocumentPath('read.md'))).toMatchObject({ seq: 1 });
+  await runExecCall(deps, { ...caller, command: 'cat read.md' });
+  expect(requests.map(({ seen }) => seen)).toEqual([[], []]);
+});
+
+test('a version that the caller names keeps how far its text was shown on the runner, also when its read has expired', async () => {
+  const store = memoryStore({ 'read.md': 'first' });
+  const replies: RemoteShellReply[] = [];
+  const { shell, requests } = wired(store, async (request, main) => {
+    const reply = await runRemoteShellRequest(request, { main, reads: readsOver(store) });
+    replies.push(reply);
+    return reply;
+  });
+  let now = 1_000;
+  const views = new ConnectionViews(() => now);
+  const member = views.forMember('alex');
+  const read = {
+    documentPath: storedDocumentPath('read.md'),
+    version: { epoch: 'e1', seq: 1, shownThrough: 0 },
+  };
+  member.remember('s', [read]);
+  now += DUPLICATE_WINDOW_MS - 1;
+  member.remember('s', [asLimit(read)]);
+  now += 1;
+
+  await runExecCall(
+    { ...testExecDeps(store), shell, views },
+    {
+      attribution: { ...attribution, onBehalfOf: 'alex' },
+      connectionId: 's',
+      command: 'echo new > read.md',
+      base: new Map([['read.md', { epoch: 'e1', seq: 1 }]]),
+    },
+  );
+
+  expect(requests[0]?.seen).toEqual([]);
+  expect(replies).toMatchObject([
+    { run: { changes: { documents: [{ baseVersion: read.version }] } } },
+  ]);
 });
 
 test('the runner refuses unreadable frontmatter only for a caller that asks it to', async () => {

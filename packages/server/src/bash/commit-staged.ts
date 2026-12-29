@@ -1413,7 +1413,7 @@ async function commitStoredChanges(
             documentPath: documentName,
             version: {
               ...version,
-              shownThrough: origin && shownShortOf(connection, origin, before, alsoShown),
+              ...(origin && shownShortOf(connection, origin, before, alsoShown)),
             },
           };
         }),

@@ -1,7 +1,12 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test } from 'vitest';
 import { DUPLICATE_WINDOW_MS } from '../storage/providers.ts';
-import { ConnectionViews } from './connection-views.ts';
+import {
+  asLimit,
+  basesWithWhatWasShown,
+  ConnectionViews,
+  countAsRead,
+} from './connection-views.ts';
 
 describe('ConnectionViews', () => {
   test('a connection keeps the version it saw for the window, then forgets it', () => {
@@ -36,6 +41,147 @@ describe('ConnectionViews', () => {
       seq: 7,
     });
   });
+
+  test.each([
+    {
+      read: 'a newer page searched before anything was shown',
+      notes: [{ seq: 5, unshown: true }, { seq: 3 }],
+      known: { seq: 5, shownThrough: 3 },
+    },
+    {
+      read: 'a newer page shown less far',
+      notes: [{ seq: 5, shownThrough: 2 }, { seq: 3 }],
+      known: { seq: 5, shownThrough: 3 },
+    },
+    {
+      read: 'the same page shown in part and in full',
+      notes: [{ seq: 5, shownThrough: 2 }, { seq: 5 }],
+      known: { seq: 5 },
+    },
+    {
+      read: 'two pages shown in part',
+      notes: [
+        { seq: 5, shownThrough: 4 },
+        { seq: 7, shownThrough: 2 },
+      ],
+      known: { seq: 7, shownThrough: 4 },
+    },
+    {
+      read: 'the same page searched and shown',
+      notes: [{ seq: 5, unshown: true }, { seq: 5 }],
+      known: { seq: 5 },
+    },
+    {
+      read: 'two versions only searched, of which the older one counts as shown',
+      notes: [
+        { seq: 5, unshown: true },
+        { seq: 3, unshown: true },
+      ],
+      known: { seq: 5, shownThrough: 3, unshown: true },
+    },
+    {
+      read: 'an older page only searched',
+      notes: [{ seq: 7 }, { seq: 5, unshown: true }],
+      known: { seq: 7 },
+    },
+  ])(
+    'the newest version and the most that was shown count, in whatever order the notes come: $read',
+    ({ notes, known }) => {
+      const plan = storedDocumentPath('plan.md');
+      for (const inOrder of [notes, notes.toReversed()]) {
+        const views = new ConnectionViews(() => 0);
+        for (const note of inOrder)
+          views.remember('conn-a', [{ documentPath: plan, version: { epoch: 'e1', ...note } }]);
+        expect(views.lastSeen('conn-a', plan)).toEqual({ epoch: 'e1', ...known });
+      }
+    },
+  );
+
+  test.each(['before', 'after'])(
+    'a page searched in silence counts as read as far as the search saw it, also when a refused command read a newer version %s the answer',
+    (order) => {
+      const plan = storedDocumentPath('plan.md');
+      const views = new ConnectionViews(() => 0);
+      const searched = { documentPath: plan, version: { epoch: 'e1', seq: 1, unshown: true } };
+      views.remember('conn-a', [asLimit(searched)]);
+      expect(views.lastSeen('conn-a', plan)).toBeUndefined();
+
+      const steps = [
+        () => countAsRead({ id: 'conn-a', views }, [searched], []),
+        () =>
+          views.remember('conn-a', [
+            asLimit({ documentPath: plan, version: { epoch: 'e1', seq: 2 } }),
+          ]),
+      ];
+      for (const step of order === 'after' ? steps : steps.toReversed()) step();
+
+      expect(views.lastSeen('conn-a', plan)).toEqual({ epoch: 'e1', seq: 1, unshown: true });
+    },
+  );
+
+  test('an older version printed again is what the tool has read once its newer print has expired', () => {
+    const plan = storedDocumentPath('plan.md');
+    let now = 1_000;
+    const views = new ConnectionViews(() => now);
+    const read = (seq: number) => ({ documentPath: plan, version: { epoch: 'e1', seq } });
+    views.remember('conn-a', [read(2)]);
+    now += DUPLICATE_WINDOW_MS - 1;
+    views.remember('conn-a', [asLimit(read(2))]);
+    now += 1;
+
+    views.remember('conn-a', [read(1)]);
+
+    expect(views.lastSeen('conn-a', plan)).toEqual({ epoch: 'e1', seq: 1 });
+  });
+
+  test('a version that a search gave the tool keeps its limit while a refused command still holds the note', () => {
+    const plan = storedDocumentPath('plan.md');
+    let now = 1_000;
+    const views = new ConnectionViews(() => now);
+    const searched = {
+      documentPath: plan,
+      version: { epoch: 'e1', seq: 2, shownThrough: 1 },
+    };
+    views.remember('conn-a', [searched]);
+    now += DUPLICATE_WINDOW_MS - 1;
+    views.remember('conn-a', [asLimit(searched)]);
+    now += 1;
+    expect(views.lastSeen('conn-a', plan)).toBeUndefined();
+
+    const named = new Map([['plan.md', { epoch: 'e1', seq: 2 }]]);
+
+    expect(basesWithWhatWasShown({ id: 'conn-a', views }, named)).toEqual(
+      new Map([['plan.md', searched.version]]),
+    );
+  });
+
+  test.each([false, true])(
+    'commands that were refused put no limit on the version they read and take none from an older one (which a search gave the tool and has expired: %s)',
+    (wasSearched) => {
+      const plan = storedDocumentPath('plan.md');
+      let now = 1_000;
+      const views = new ConnectionViews(() => now);
+      const read = (seq: number) => ({ documentPath: plan, version: { epoch: 'e1', seq } });
+      const searched = {
+        documentPath: plan,
+        version: { epoch: 'e1', seq: 1, shownThrough: 0 },
+      };
+      if (wasSearched) views.remember('conn-a', [searched]);
+      now += DUPLICATE_WINDOW_MS - 1;
+      views.remember('conn-a', [asLimit(read(1))]);
+      now += 1;
+      views.remember('conn-a', [asLimit(read(2))]);
+
+      const baseOf = (seq: number) =>
+        basesWithWhatWasShown(
+          { id: 'conn-a', views },
+          new Map([['plan.md', { epoch: 'e1', seq }]]),
+        ).get('plan.md');
+
+      expect(baseOf(2)).toEqual({ epoch: 'e1', seq: 2 });
+      expect(baseOf(1)).toEqual(wasSearched ? searched.version : { epoch: 'e1', seq: 1 });
+    },
+  );
 
   test('an older view remembered last keeps the newer version, a new epoch replaces it', () => {
     const views = new ConnectionViews();
