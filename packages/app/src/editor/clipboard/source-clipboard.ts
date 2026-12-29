@@ -36,8 +36,8 @@ import { isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import { watchClipboardCopies } from './own-clipboard-text.ts';
-import { isRequestedPlainPaste } from './plain-paste-request';
-import { installShiftTracker, isShiftHeld } from './shift-tracker.ts';
+import { isPlainPaste } from './plain-paste-request';
+import { installShiftTracker } from './shift-tracker.ts';
 
 export function createSourceClipboardExtension(): Extension {
   installShiftTracker();
@@ -195,7 +195,7 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
   const html = htmlSayingMoreThanPlainText(dt);
   const vscodeData = dt.getData('vscode-editor-data');
 
-  if (isShiftHeld()) {
+  if (isPlainPaste(event)) {
     logSourceDetected({ view: 'source', branch: 'shift', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'shift', source });
     return false;
@@ -225,10 +225,7 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
     return true;
   }
 
-  const pictures =
-    !plain && !dt.getData('text/uri-list') && !isRequestedPlainPaste(event) && dt.files?.length
-      ? dt
-      : null;
+  const pictures = !plain && !dt.getData('text/uri-list') && dt.files?.length ? dt : null;
   if (pictures && !html && pastePictures(view, pictures)) {
     logSourceDetected({ view: 'source', branch: 'file', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'file', source });

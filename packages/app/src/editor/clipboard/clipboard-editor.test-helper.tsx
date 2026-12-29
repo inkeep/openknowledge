@@ -10,6 +10,7 @@ import { CollaborationSessionContext } from '@/lib/collaboration-session-context
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { DocumentEditsContext } from '../document-access';
 import { setEditorPath } from '../extensions/doc-context';
+import { RedoKeys } from '../extensions/redo-keys';
 import { sharedExtensions } from '../extensions/shared';
 import { createEditorClipboard } from './editor-clipboard';
 
@@ -33,7 +34,7 @@ function ClipboardEditor({
     extensions: [
       ...sharedExtensions,
       V1CommentAnchors,
-      ...(shared ? [Collaboration.configure({ document: shared })] : []),
+      ...(shared ? [RedoKeys, Collaboration.configure({ document: shared })] : []),
     ],
     immediatelyRender: true,
     editable: !readOnly,

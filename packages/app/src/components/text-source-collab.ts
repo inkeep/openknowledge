@@ -219,8 +219,8 @@ export function sourceTextOf(view: EditorView): SourceText | null {
   return view.state.facet(sourceBinding)?.source ?? null;
 }
 
-export function sourceCanUndo(view: EditorView): boolean {
-  return view.state.facet(sourceBinding)?.undoManager.canUndo() ?? false;
+export function sourceUndoManager(view: EditorView): Y.UndoManager | undefined {
+  return view.state.facet(sourceBinding)?.undoManager;
 }
 
 export function sourceSelectionPlace(view: EditorView): SelectionPlace | null {

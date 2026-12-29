@@ -1,12 +1,15 @@
 import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { documentEditorKind } from '@/components/document-editor-kind';
 import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { docPathFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { deepActiveElement } from '@/lib/focus-return';
-import { shortcutKey } from '@/lib/keyboard-shortcuts';
+import { matchesPrimaryModifier, shortcutKey } from '@/lib/keyboard-shortcuts';
 import { getEditorForDoc } from './active-editor';
+import { isReplayedPaste } from './clipboard/plain-paste-request';
+import { installShiftTracker } from './clipboard/shift-tracker';
 import {
   DOCUMENT_SCROLL_HOST_SELECTOR,
   FULL_PAGE_CM_SCROLLPORTS,
@@ -14,7 +17,13 @@ import {
 } from './document-scrollports';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
 import { tellWhetherPageTakesTyping } from './page-taking-typing';
-import { type HeldInput, heldKeyInput, replayIntoProseMirror } from './rename-focus-held-input';
+import {
+  type HeldInput,
+  heldKeyInput,
+  heldPaste,
+  replayIntoProseMirror,
+  withoutCommands,
+} from './rename-focus-held-input';
 import { getEditorView } from './utils/get-editor-view';
 import type { SelectionPlace } from './ysync-positions';
 
@@ -144,7 +153,8 @@ function replayHeldInput(
   if (mode !== 'wysiwyg') {
     const entry = codeMirrorEntry(documentPath, mode);
     if (!entry?.commands || !entry.view.dom.isConnected) return false;
-    entry.commands.replayHeldInput(entry.view, input);
+    const isBlank = entry.view.state.doc.length === 0;
+    entry.commands.replayHeldInput(entry.view, isBlank ? input : withoutCommands(input));
     if (pending?.toDocumentPath === documentPath)
       pending.sourceSelection = captureSourceSelection(documentPath, mode);
     return true;
@@ -152,8 +162,12 @@ function replayHeldInput(
   const editor = getEditorForDoc(documentPath);
   const view = editor && !editor.isDestroyed ? getEditorView(editor) : undefined;
   if (!view?.dom.isConnected) return false;
-  replayIntoProseMirror(view, input);
+  replayIntoProseMirror(view, isBlankPage(view.state.doc) ? input : withoutCommands(input));
   return true;
+}
+
+function isBlankPage({ childCount, firstChild }: ProseMirrorNode): boolean {
+  return childCount === 1 && firstChild?.type.name === 'paragraph' && firstChild.content.size === 0;
 }
 
 function releaseHeldInput(documentPath: string, mode: RenameFocusMode): void {
@@ -261,6 +275,15 @@ function holdsInputAt(target: EventTarget | null, innermost: EventTarget | null)
 
 function heldKey(event: KeyboardEvent): HeldInput | null {
   const input = heldKeyInput(event, pending?.mode === 'source' || pending?.mode === 'text');
+  if (input?.kind === 'key' && (input.ctrlKey || input.metaKey)) {
+    if (pending?.fromDocumentPath !== null) return null;
+    const selectsPage =
+      chordKey(event) === 'a' &&
+      !input.shiftKey &&
+      matchesPrimaryModifier(event) &&
+      !isFileTree(event.target);
+    return heldInput.length > 0 || selectsPage ? input : null;
+  }
   const onControl = isFileTree(event.target) || controlAt(event.target) !== null;
   if (onControl && input?.kind === 'key' && !KEYS_TYPED_INTO_A_PAGE.has(input.key)) return null;
   return input;
@@ -312,12 +335,13 @@ function onKeyDown(event: Event): void {
 }
 
 function onPaste(event: ClipboardEvent): void {
+  if (isReplayedPaste(event)) return;
   if (!holdsInputFor(event) && !holdsInputAt(document.activeElement, deepActiveElement())) return;
-  const text = event.clipboardData?.getData('text/plain');
-  if (!text) return;
+  const input = heldPaste(event);
+  if (!input) return;
   event.preventDefault();
   event.stopImmediatePropagation();
-  heldInput.push({ kind: 'paste', text });
+  heldInput.push(input);
 }
 
 function isInPaneOfNewPage(target: Element): boolean {
@@ -412,6 +436,7 @@ function setPending(intent: Omit<FocusIntent, 'generation' | 'unsubscribeRoute'>
   claimedFocus = null;
   document.addEventListener('focusin', onFocusIn, true);
   document.addEventListener('pointerdown', onPointerDown, true);
+  installShiftTracker();
   window.addEventListener('keydown', onKeyDown, true);
   document.addEventListener('paste', onPaste, true);
   return generation;

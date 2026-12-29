@@ -144,7 +144,7 @@ test('a new Makefile takes typing before the file list refreshes', async () => {
   await eventually(() => linesOf(path)).toEqual(['all:']);
 });
 
-test('Undo, Redo, Select all, Copy, Cut, Duplicate and Delete change no file while letters wait for the new one', async () => {
+test('Select all marks the letters that wait for a new file, and no command changes another file meanwhile', async () => {
   const answer = held();
   const { sent, paths } = await openFilesWindow({
     documents: ['source.md'],
@@ -160,7 +160,7 @@ test('Undo, Redo, Select all, Copy, Cut, Duplicate and Delete change no file whi
   answer.release();
 
   await eventually(pageWithTheCursor).toBe('ideas.py');
-  await eventually(() => linesOf('ideas.py')).toEqual(['abc']);
+  await eventually(() => linesOf('ideas.py')).toEqual(['c']);
   expect(sent.map(({ change }) => change)).toEqual(['create']);
   expect(paths().toSorted()).toEqual(['ideas.py', 'source.md']);
 });

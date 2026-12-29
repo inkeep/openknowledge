@@ -1,10 +1,21 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Selection, TextSelection } from '@tiptap/pm/state';
 import type { EditorView as ProseMirrorView } from '@tiptap/pm/view';
+import { shortcutKey } from '@/lib/keyboard-shortcuts';
+import { isPlainPaste, markReplayedPaste } from './clipboard/plain-paste-request';
+import { runAsOwnUndoStep, undoManagerOf } from './undo-isolation';
 
-type HeldKey = { kind: 'key'; key: string; code: string; shiftKey: boolean; altKey: boolean };
+type HeldKey = { kind: 'key' } & Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey' | 'altKey'> &
+  Partial<Pick<KeyboardEvent, 'ctrlKey' | 'metaKey'>> & { keyCode?: number };
 
-export type HeldInput = { kind: 'text'; text: string } | { kind: 'paste'; text: string } | HeldKey;
+interface HeldPaste {
+  kind: 'paste';
+  texts: ReadonlyMap<string, string>;
+  files: readonly File[];
+  isPlain: boolean;
+}
+
+export type HeldInput = { kind: 'text'; text: string } | HeldPaste | HeldKey;
 
 const REPLAYED_KEYS = new Set([
   'Enter',
@@ -18,25 +29,53 @@ const REPLAYED_KEYS = new Set([
   'End',
 ]);
 
+const REPLAYED_CHORDS = new Set(['z', 'y', 'a']);
+
 export function heldKeyInput(event: KeyboardEvent, replaysAltChords: boolean): HeldInput | null {
-  if (event.isComposing || event.ctrlKey || event.metaKey) return null;
-  if ([...event.key].length === 1) return { kind: 'text', text: event.key };
-  if (!REPLAYED_KEYS.has(event.key) || (event.altKey && !replaysAltChords)) return null;
+  if (event.isComposing) return null;
+  // oxlint-disable-next-line typescript/no-deprecated -- the editors' keymaps know a key pressed with Shift or in another alphabet by keyCode alone
+  const { key, code, keyCode, shiftKey, altKey, ctrlKey, metaKey } = event;
+  if (ctrlKey || metaKey) {
+    if (altKey || !REPLAYED_CHORDS.has(shortcutKey(event) ?? '')) return null;
+  } else {
+    if ([...key].length === 1) return { kind: 'text', text: key };
+    if (!REPLAYED_KEYS.has(key) || (altKey && !replaysAltChords)) return null;
+  }
+  return { kind: 'key', key, code, keyCode, shiftKey, altKey, ctrlKey, metaKey };
+}
+
+export function withoutCommands(input: readonly HeldInput[]): readonly HeldInput[] {
+  return input.filter((item) => item.kind !== 'key' || !(item.ctrlKey || item.metaKey));
+}
+
+export function heldPaste(event: ClipboardEvent): HeldPaste | null {
+  const clipboard = event.clipboardData;
+  if (!clipboard || clipboard.types.length === 0) return null;
+  const types = clipboard.types.filter((type) => type !== 'Files');
   return {
-    kind: 'key',
-    key: event.key,
-    code: event.code,
-    shiftKey: event.shiftKey,
-    altKey: event.altKey,
+    kind: 'paste',
+    texts: new Map(types.map((type) => [type, clipboard.getData(type)])),
+    files: [...clipboard.files],
+    isPlain: isPlainPaste(event),
   };
+}
+
+export function pasteEventFor({ texts, files, isPlain }: HeldPaste): ClipboardEvent {
+  const event = new ClipboardEvent('paste', {
+    clipboardData: new DataTransfer(),
+    bubbles: true,
+    cancelable: true,
+  });
+  const clipboardAlsoInFirefox = event.clipboardData;
+  for (const [type, text] of texts) clipboardAlsoInFirefox?.setData(type, text);
+  for (const file of files) clipboardAlsoInFirefox?.items.add(file);
+  markReplayedPaste(event, isPlain);
+  return event;
 }
 
 export function keyboardEventFor(held: HeldKey): KeyboardEvent {
   return new KeyboardEvent('keydown', {
-    key: held.key,
-    code: held.code,
-    shiftKey: held.shiftKey,
-    altKey: held.altKey,
+    ...held,
     bubbles: true,
     cancelable: true,
   });
@@ -52,7 +91,7 @@ export function replayIntoProseMirror(view: ProseMirrorView, input: readonly Hel
       continue;
     }
     if (item.kind === 'paste') {
-      view.pasteText(item.text);
+      runAsOwnUndoStep(undoManagerOf(view.state), () => pasteIntoProseMirror(view, item));
       continue;
     }
     const press = new KeyboardEvent('keypress', { key: item.text });
@@ -63,6 +102,17 @@ export function replayIntoProseMirror(view: ProseMirrorView, input: readonly Hel
       handler(view, from, to, item.text, insert),
     );
     if (!handled) view.dispatch(insert().scrollIntoView());
+  }
+}
+
+function pasteIntoProseMirror(view: ProseMirrorView, held: HeldPaste): void {
+  const event = pasteEventFor(held);
+  const html = held.isPlain ? undefined : held.texts.get('text/html');
+  if (html) view.pasteHTML(html, event);
+  else {
+    const text =
+      held.texts.get('text/plain') || held.texts.get('text/uri-list')?.replace(/\r?\n/g, ' ');
+    view.pasteText(text ?? '', event);
   }
 }
 

@@ -2,15 +2,16 @@ import { foldedRanges, indentUnit, unfoldEffect } from '@codemirror/language';
 import { openSearchPanel } from '@codemirror/search';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import {
-  sourceCanUndo,
   sourcePositionsAt,
   sourceSelectionPlace,
   sourceTextOf,
+  sourceUndoManager,
 } from '@/components/text-source-collab';
 import { jsonFormattingEdits } from '@/lib/format-json';
 import type { FullPageCmCommands } from './full-page-cm-views';
 import { markSearchHit } from './plugins/landing-flash-source';
-import { type HeldInput, keyboardEventFor } from './rename-focus-held-input';
+import { type HeldInput, keyboardEventFor, pasteEventFor } from './rename-focus-held-input';
+import { runAsOwnUndoStep } from './undo-isolation';
 
 function replayHeldInput(view: EditorView, input: readonly HeldInput[]): void {
   if (view.state.readOnly || !view.state.facet(EditorView.editable)) return;
@@ -20,10 +21,9 @@ function replayHeldInput(view: EditorView, input: readonly HeldInput[]): void {
       continue;
     }
     if (item.kind === 'paste') {
-      view.dispatch(view.state.replaceSelection(item.text), {
-        userEvent: 'input.paste',
-        scrollIntoView: true,
-      });
+      runAsOwnUndoStep(sourceUndoManager(view), () =>
+        view.contentDOM.dispatchEvent(pasteEventFor(item)),
+      );
       continue;
     }
     const { from, to } = view.state.selection.main;
@@ -76,5 +76,5 @@ export const fullPageCmCommands: FullPageCmCommands = {
   showPosition,
   formatJson,
   openFind: openSearchPanel,
-  canUndo: sourceCanUndo,
+  canUndo: (view) => sourceUndoManager(view)?.canUndo() ?? false,
 };

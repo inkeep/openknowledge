@@ -1,14 +1,35 @@
 import { EditorView } from '@codemirror/view';
-import { Editor } from '@tiptap/core';
+import { HocuspocusProvider } from '@hocuspocus/provider';
+import { Editor, isMacOS, type JSONContent } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
+import { eventually } from '@/components/file-tree-window.test-helper';
+import { markdownSourceCollab } from '@/components/text-source-collab';
 import { pushRoute } from '@/lib/app-route';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { switchBrainScope } from '@/lib/brain-scope';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { registerEditor, unregisterEditor } from './active-editor';
+import { markdown, mountClipboardEditor } from './clipboard/clipboard-editor.test-helper';
+import { OK_INTERNAL_CLIPBOARD_MIME } from './clipboard/comment-scrub';
+import { installPasteWithoutFormattingMenuRoute } from './clipboard/plain-paste-request';
+import { createSourceClipboardExtension } from './clipboard/source-clipboard';
 import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports';
 import { fullPageCmCommands } from './full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
+import {
+  assetBytes,
+  installTestCloudUploadQueue,
+  lifecycleCloud,
+} from './image-upload/cloud-lifecycle.test-helper';
+import {
+  __resetCloudUploadQueueForTests,
+  hasPendingCloudUploads,
+} from './image-upload/cloud-upload-queue';
+import { sourceUploads } from './image-upload/source-upload';
 import { isPageTakingTyping } from './page-taking-typing';
 import {
   beginCreatedFileFocus,
@@ -26,8 +47,24 @@ import {
   publishRenameFocusIdentity,
   resolveExplicitRenameFocus,
 } from './rename-focus-intent';
+import { dropTargetsSlideDeck } from './sidebar-drop-source';
+import { sourceModeSetup } from './source-mode-setup';
 
+const mod = isMacOS() ? 'Meta' : 'Control';
+const chord = (keys: string) => `{${mod}>}${keys}{/${mod}}`;
+const undo = chord('z');
+const redoWithShift = chord('{Shift>}Z{/Shift}');
+const redo = isMacOS() ? redoWithShift : chord('y');
+const undoInCyrillic = { key: 'я', code: 'KeyZ', windowsVirtualKeyCode: 90 };
+const selectAllInGreek = { key: 'α', code: 'KeyA', windowsVirtualKeyCode: 65 };
 const originalUrl = window.location.href;
+
+async function press(command: string | typeof undoInCyrillic): Promise<void> {
+  if (typeof command === 'string') return userEvent.keyboard(command);
+  const key = { ...command, modifiers: isMacOS() ? 4 : 2 };
+  await cdp().send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
+  await cdp().send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
+}
 
 afterEach(() => {
   window.history.replaceState(null, '', originalUrl);
@@ -238,9 +275,56 @@ function filesWithTheFocus() {
   return { tree, row, field, reached };
 }
 
-function paste(target: EventTarget, text: string): void {
+async function openPageWithClipboard(documentPath: string): Promise<Editor> {
+  const editor = await mountClipboardEditor('', documentPath, { shared: new Y.Doc() });
+  editor.view.dom.parentElement?.setAttribute('data-ok-activity-host', documentPath);
+  registerEditor(documentPath, editor);
+  onTestFinished(() => unregisterEditor(documentPath, editor));
+  return editor;
+}
+
+function takeSourceCursor(written = '') {
+  const provider = new HocuspocusProvider({ ...UNCONNECTED_SOCKET, name: 'New.md' });
+  const source = provider.document.getText('source');
+  source.insert(0, written);
+  const undoManager = new Y.UndoManager(source, { captureTimeout: Number.POSITIVE_INFINITY });
+  const view = new EditorView({
+    parent: document.body,
+    doc: written,
+    extensions: [
+      sourceModeSetup,
+      markdownSourceCollab(source, undoManager),
+      dropTargetsSlideDeck,
+      sourceUploads.of({ documentPath: 'New.md', undoManager, singleFile: false, provider }),
+      createSourceClipboardExtension(),
+    ],
+  });
+  registerFullPageCmView('New.md', view, 'sourceEditor', fullPageCmCommands);
+  onTestFinished(() => {
+    unregisterFullPageCmView('New.md', view);
+    view.destroy();
+    provider.destroy();
+    provider.document.destroy();
+  });
+  publishRenameFocusIdentity({ documentPath: 'New.md', mode: 'source' });
+  claimRenameFocus('New.md', 'source', true, {}, view.contentDOM, true, () => view.focus());
+  return view;
+}
+
+async function newPageText(mode: 'source' | 'wysiwyg', written = '') {
+  if (mode === 'source') return takeSourceCursor(written).state.doc.toString();
+  const editor = await openPageWithClipboard('New.md');
+  if (written) editor.commands.insertContent(written);
+  return takeTheCursor('New.md', editor).getText();
+}
+
+function paste(target: EventTarget, content: string | Record<string, string> | File): void {
   const clipboardData = new DataTransfer();
-  clipboardData.setData('text/plain', text);
+  if (content instanceof File) clipboardData.items.add(content);
+  else {
+    const texts = typeof content === 'string' ? { 'text/plain': content } : content;
+    for (const [type, text] of Object.entries(texts)) clipboardData.setData(type, text);
+  }
   target.dispatchEvent(
     new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true, composed: true }),
   );
@@ -574,6 +658,23 @@ describe('typing on after "Create page", while the page is being made', () => {
     return { card, create, askAi };
   }
 
+  test.each(['wysiwyg', 'source'] as const)(
+    'Shift at paste time keeps literal text after Shift is released (%s)',
+    async (mode) => {
+      const { create } = cardWithCreateButton();
+      await userEvent.click(create);
+      await userEvent.keyboard('{Shift>}');
+      paste(create, {
+        [OK_INTERNAL_CLIPBOARD_MIME]: '%%note%%**save**',
+        'text/plain': '**save**',
+        'text/html': '<p><strong>save</strong></p>',
+      });
+      await userEvent.keyboard('{/Shift}');
+
+      expect(await newPageText(mode)).toBe('**save**');
+    },
+  );
+
   test('no letter is lost when the button goes first and its card gets the focus', async () => {
     const { card, create } = cardWithCreateButton();
     await userEvent.click(create);
@@ -613,6 +714,173 @@ describe('typing on after "Create page", while the page is being made', () => {
     await userEvent.keyboard(' ok');
 
     expect(takeTheCursor('New.md').getText()).toBe('150 rolls ok');
+  });
+
+  test('a copied address with only a URI list reaches the new page', async () => {
+    const { create } = cardWithCreateButton();
+    await userEvent.click(create);
+
+    paste(create, { 'text/uri-list': 'https://example.org/room' });
+
+    expect(await newPageText('wysiwyg')).toBe('https://example.org/room');
+  });
+
+  test.each<[string, Record<string, string>, string, string]>([
+    ['words with a blank behind them', { 'text/plain': 'Room 1 ' }, '2 pm', 'Room 1 2 pm'],
+    [
+      'rows of a spreadsheet',
+      { 'text/plain': 'Soil\tpH\nClay\t6.8\n' },
+      '',
+      '| Soil | pH |\n| - | - |\n| Clay | 6.8 |',
+    ],
+    [
+      'a passage of a web page',
+      { 'text/html': '<h2>Costs</h2><p>See <b>below</b></p>', 'text/plain': 'Costs\nSee below' },
+      '',
+      '## Costs\n\nSee **below**',
+    ],
+  ])('%s, pasted meanwhile, read as in a page that is open', async (_what, copied, typed, page) => {
+    const { create } = cardWithCreateButton();
+    await userEvent.click(create);
+
+    paste(create, copied);
+    if (typed) await userEvent.keyboard(typed);
+
+    const editor = takeTheCursor('New.md', await openPageWithClipboard('New.md'));
+    expect(markdown.serialize(editor.getJSON()).trimEnd()).toBe(page);
+  });
+
+  test.each(['wysiwyg', 'source'] as const)(
+    'a screenshot goes only to the new page even with Shift down when it opens (%s)',
+    async (mode) => {
+      const cloud = lifecycleCloud();
+      installTestCloudUploadQueue();
+      vi.stubGlobal('fetch', cloud.fetch);
+      onTestFinished(() => {
+        __resetCloudUploadQueueForTests();
+        setBrowserBrainId(null);
+        vi.unstubAllGlobals();
+      });
+      const old = await openPageWithClipboard('Orders.md');
+      old.commands.setContent('<p>Bath mats</p>');
+      old.view.focus();
+      const { create } = cardWithCreateButton();
+      await userEvent.click(create);
+
+      paste(old.view.dom, new File([assetBytes('png')], 'meter.png', { type: 'image/png' }));
+      create.remove();
+      await userEvent.keyboard('{Shift>}');
+      const page =
+        mode === 'source'
+          ? takeSourceCursor()
+          : takeTheCursor('New.md', await openPageWithClipboard('New.md'));
+      await userEvent.keyboard('{/Shift}');
+
+      const written = () =>
+        page instanceof EditorView ? page.state.doc.toString() : markdown.serialize(page.getJSON());
+      await eventually(written).toContain('meter.png');
+      await eventually(hasPendingCloudUploads).toBe(false);
+      expect(written()).toContain('meter.png');
+      expect(cloud.createBodies.map(({ target }) => target)).toMatchObject([
+        { name: 'meter.png', parentDocumentPath: 'New.md' },
+      ]);
+      expect(old.getHTML()).toBe('<p>Bath mats</p>');
+    },
+  );
+
+  describe.each(['wysiwyg', 'source'] as const)('%s', (mode) => {
+    test.each<[string, Parameters<typeof press>[0], string]>([
+      ['Undo takes a paste back', undo, 'Bring Room 16'],
+      ['Undo takes back what was typed behind a paste', `!${undo}`, 'Bring Room 14Room 16'],
+      ['Select all lets the next words replace the first', chord('a'), 'Room 16'],
+      ['Redo restores an undone paste', undo + redo, 'Bring Room 14Room 16'],
+      ['Redo with Shift restores it, too', undo + redoWithShift, 'Bring Room 14Room 16'],
+      ['Undo in Cyrillic', undoInCyrillic, 'Bring Room 16'],
+      ['Select all in Greek', selectAllInGreek, 'Room 16'],
+    ])('%s, pressed while the page is being made', async (_what, command, expected) => {
+      const { create } = cardWithCreateButton();
+      await userEvent.click(create);
+      await userEvent.keyboard('Bring ');
+      paste(create, 'Room 14');
+
+      await press(command);
+      await userEvent.keyboard('Room 16');
+
+      expect(await newPageText(mode)).toBe(expected);
+    });
+  });
+
+  describe.each(['wysiwyg', 'source'] as const)('beside a colleague (%s)', (mode) => {
+    test.each<[string, Parameters<typeof press>[0]]>([
+      ['Select all', chord('a')],
+      ['Select all in Greek', selectAllInGreek],
+      ['Undo', undo],
+    ])('%s leaves their words and what was typed alone', async (_what, command) => {
+      const { create } = cardWithCreateButton();
+      await userEvent.click(create);
+      create.remove();
+      await userEvent.keyboard('Room ');
+      paste(document.body, '14');
+      await press(command);
+      await userEvent.keyboard('{Backspace}5');
+
+      const text = await newPageText(mode, 'Sam booked a train');
+      expect(['Room 15Sam booked a train', 'Sam booked a trainRoom 15']).toContain(text);
+    });
+  });
+
+  test.each<[string, string, JSONContent[], string]>([
+    ['a picture', '![Plan](plan.png)', [{ type: 'paragraph' }], 'plan.png'],
+    ['an empty code block', '```js\n```', [], '```js'],
+  ])(
+    'Select all leaves %s that a colleague has put into the new page',
+    async (_what, written, below, stays) => {
+      const { create } = cardWithCreateButton();
+      await userEvent.click(create);
+      await userEvent.keyboard(`${chord('a')}Room 16`);
+
+      const editor = await openPageWithClipboard('New.md');
+      const { content = [] } = markdown.parse(written);
+      editor.commands.setContent({ type: 'doc', content: [...content, ...below] });
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      const text = markdown.serialize(takeTheCursor('New.md', editor).getJSON());
+      expect(text).toContain(stays);
+      expect(text).toContain('Room 16');
+    },
+  );
+
+  test.each([
+    ['Latin', chord('a')],
+    ['Greek', selectAllInGreek],
+  ])('Select all (%s) before any words leaves the old page alone', async (_letters, command) => {
+    const old = openPage('Orders.md');
+    old.commands.setContent('<p>Bath mats</p>');
+    old.view.focus();
+    const { create } = cardWithCreateButton();
+    await userEvent.click(create);
+    const reached: string[] = [];
+    create.addEventListener('keydown', ({ key }) => reached.push(key));
+
+    await press(command);
+    await userEvent.keyboard('Fresh');
+
+    expect(reached.filter((key) => key !== mod)).toEqual([]);
+    expect(old.getText()).toBe('Bath mats');
+    expect(takeTheCursor('New.md').getText()).toBe('Fresh');
+  });
+
+  test('a held Markdown paste leaves Paste without formatting for the next paste', async () => {
+    onTestFinished(installPasteWithoutFormattingMenuRoute({ dispatch: async () => undefined }));
+    const { create } = cardWithCreateButton();
+    await userEvent.click(create);
+    const copy = { 'text/plain': 'save', 'text/markdown': '**save**' };
+    paste(create, copy);
+    emitLocalMenuAction('paste-without-formatting');
+
+    const page = takeSourceCursor();
+    expect(page.state.doc.toString()).toBe('**save**');
+    paste(page.contentDOM, copy);
+    expect(page.state.doc.toString()).toBe('**save**save');
   });
 
   test('a second press on the button keeps what is typed for the page', async () => {
@@ -775,66 +1043,63 @@ describe('typing on after Enter in the name field, before the page takes the cur
     expect(old.getText()).toBe('Bath mats');
   });
 
-  test.each<string | KeyboardEventInit>([
-    '{Control>}z{/Control}',
-    { key: 'я', code: 'KeyZ', ctrlKey: true },
-    '{Control>}{Shift>}Z{/Shift}{/Control}',
-    '{Control>}y{/Control}',
-    '{Control>}a{/Control}',
-    '{Control>}c{/Control}',
-    '{Control>}x{/Control}',
-    '{Control>}d{/Control}',
-    '{Control>}{Backspace}{/Control}',
-    '{Meta>}{Backspace}{/Meta}',
-    '{Delete}',
-  ])('%s does nothing while letters wait, and is for Files again when none do', async (command) => {
-    const { row, reached } = filesWithTheFocus();
-    const reachedDocument: string[] = [];
-    const note = ({ key }: KeyboardEvent) => reachedDocument.push(key);
-    document.addEventListener('keydown', note, true);
-    onTestFinished(() => document.removeEventListener('keydown', note, true));
-    const modifiers = ['Control', 'Meta', 'Shift'];
-    const commandsAmong = (keys: string[]) => keys.filter((key) => !modifiers.includes(key));
-    const press = async () => {
-      if (typeof command === 'string') await userEvent.keyboard(command);
-      else
-        row.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            ...command,
-            bubbles: true,
-            cancelable: true,
-            composed: true,
-          }),
-        );
-    };
+  test.each<[Parameters<typeof press>[0], string, string?]>([
+    [undo, 'ab'],
+    [undoInCyrillic, 'ab'],
+    [redoWithShift, 'abcd', undo],
+    [chord('y'), 'abcd', undo],
+    [chord('a'), ''],
+    [chord('c'), 'abcd'],
+    [chord('x'), 'abcd'],
+    [chord('d'), 'abcd'],
+    ['{Control>}{Backspace}{/Control}', 'abcd'],
+    ['{Meta>}{Backspace}{/Meta}', 'abcd'],
+    ['{Delete}', 'abcd'],
+  ])(
+    '%s reaches Files only when nothing waits for the new page',
+    async (command, remaining, before = '') => {
+      const { row, reached } = filesWithTheFocus();
+      const reachedDocument: string[] = [];
+      const note = ({ key }: KeyboardEvent) => reachedDocument.push(key);
+      document.addEventListener('keydown', note, true);
+      onTestFinished(() => document.removeEventListener('keydown', note, true));
+      const modifiers = ['Control', 'Meta', 'Shift'];
+      const commandsAmong = (keys: string[]) => keys.filter((key) => !modifiers.includes(key));
 
-    beginCreatedFileFocus('New.md');
-    await userEvent.keyboard('ab');
-    reachedDocument.length = 0;
-    await press();
-    expect(commandsAmong(reachedDocument)).toEqual([]);
-    const created = takeTheCursor('New.md');
-    expect(created.getText()).toBe('ab');
+      beginCreatedFileFocus('New.md');
+      await userEvent.keyboard('ab');
+      paste(row, 'cd');
+      if (before) await userEvent.keyboard(before);
+      reachedDocument.length = 0;
+      await press(command);
+      expect(commandsAmong(reachedDocument)).toEqual([]);
+      await userEvent.keyboard('!');
+      const created = takeTheCursor('New.md', await openPageWithClipboard('New.md'));
+      expect(created.getText()).toBe(`${remaining}!`);
 
-    row.focus();
-    beginCreatedFileFocus('Next.md');
-    await press();
-    expect(commandsAmong(reachedDocument)).toHaveLength(1);
-    expect(commandsAmong(reached)).toHaveLength(1);
-  });
+      row.focus();
+      beginCreatedFileFocus('Next.md');
+      await press(command);
+      expect(commandsAmong(reachedDocument)).toHaveLength(1);
+      expect(commandsAmong(reached)).toHaveLength(1);
+    },
+  );
 
-  test('Undo in the open page stays with it while letters wait for its new name', async () => {
-    const source = openPage('old.md');
-    const reached: string[] = [];
-    source.view.dom.addEventListener('keydown', ({ key }) => reached.push(key));
-    publishRenameFocusIdentity({ documentPath: 'old.md', mode: 'wysiwyg' });
-    source.view.focus();
-    beginDomOwnedRenameFocus('old.md', 'new.md');
+  test.each(['z', 'a'])(
+    '%s in the open page stays with it while letters wait for its new name',
+    async (key) => {
+      const source = openPage('old.md');
+      const reached: string[] = [];
+      source.view.dom.addEventListener('keydown', ({ key }) => reached.push(key));
+      publishRenameFocusIdentity({ documentPath: 'old.md', mode: 'wysiwyg' });
+      source.view.focus();
+      beginDomOwnedRenameFocus('old.md', 'new.md');
 
-    await userEvent.keyboard('a{Control>}z{/Control}');
+      await userEvent.keyboard(`a${chord(key)}`);
 
-    expect(reached).toEqual(['Control', 'z']);
-  });
+      expect(reached).toEqual([mod, key]);
+    },
+  );
 
   test('the letters are in the new page as soon as it has the cursor, without another key', async () => {
     filesWithTheFocus();

@@ -77,9 +77,8 @@ import {
 } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
-import { isRequestedPlainPaste } from './plain-paste-request.ts';
+import { isPlainPaste } from './plain-paste-request.ts';
 import { codeOfOneBlock } from './serialize.ts';
-import { isShiftHeld } from './shift-tracker.ts';
 import { readTabbedTable, readTsvRows } from './tsv-fields.ts';
 
 interface PasteDispatcherDeps {
@@ -379,7 +378,7 @@ function isPlainPasteForSurface(
   surface: DispatchSurface,
 ): boolean {
   if (surface === 'paste') {
-    return isShiftHeld() || isRequestedPlainPaste(event);
+    return isPlainPaste(event);
   }
   return (event as DragEvent).shiftKey === true;
 }
