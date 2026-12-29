@@ -17,6 +17,7 @@ import {
   createRemoteShell,
   REMOTE_SHELL_PROTOCOL,
   type RemoteShellMain,
+  type RemoteShellReplica,
   runRemoteMovesRequest,
   runRemoteShellRequest,
 } from './index.ts';
@@ -373,12 +374,14 @@ describe('what an exec runner reports about the pages it read', () => {
   });
 });
 
+const STALE = { 'stale.md': 'Old link to [note](xa/note.md).\n' };
+
 describe('the follow-up an exec runner runs after main commits a move', () => {
-  const committed = () =>
+  const committed = (justMade: Record<string, string> = STALE) =>
     memoryStore(
       {
         'xb/note.md': '# Note\n\nSee [gone](gone.md).\n',
-        'stale.md': 'Old link to [note](xa/note.md).\n',
+        ...justMade,
         'fixed.md': 'Rewritten link to [note](xb/note.md), once [xa/note](xa/note.md).\n',
         'prose.md': 'We used to keep xa/note here.\n',
       },
@@ -430,57 +433,80 @@ describe('the follow-up an exec runner runs after main commits a move', () => {
     expect(reply).toMatchObject({ outcome: 'ran', moves: { failedChecks: ['xb/note.md'] } });
   });
 
-  test('reports the moved page and its referrers as main would, while main neither replays, lints nor scans', async () => {
-    const store = committed();
-    store.editAfterMirror('fixed.md', (text) => {
-      text.delete(0, text.length);
-      text.insert(0, 'Rewritten link to [note](xb/note.md).\n');
+  const lateReplica = (): RemoteShellReplica => {
+    const { registry, corpus } = committed({});
+    const tree: RemoteShellReplica['tree'] = async () => ({
+      catalog: registry.catalogSnapshot(),
+      folders: registry.folderGraph(),
     });
+    return {
+      tree: vi.fn(tree).mockResolvedValueOnce(undefined),
+      stats: async () => undefined,
+      mentions: (texts, limit) => corpus.readStoredHeadsMentioning(texts, { limit }),
+    };
+  };
 
-    const onMain = await buildExecReport(
-      {
-        ledger: store.ledger,
-        advise: mainAdvisorOf(store),
-        mentions: corpusMentions(store.corpus, () => store.registry.catalogSnapshot()),
-      },
-      movesRequest,
-    );
-    const onWire: MovesReport[] = [];
-    const fromRunner = await buildExecReport(
-      {
-        ledger: untouched,
-        advise: onMainOnly,
-        mentions: onMainOnly,
-        remoteMoves: async (moves) => {
-          const reply = await runRemoteMovesRequest(
-            structuredClone({
-              protocol: REMOTE_SHELL_PROTOCOL,
-              invocationId: 'follow-up',
-              tree: null,
-              maxDocBytes: store.maxDocBytes,
-              moves,
-            }),
-            { main: mainOf(store), reads: readsOver(store) },
-          );
-          if (reply.outcome !== 'ran') throw new Error('the runner was busy');
-          onWire.push(structuredClone(reply.moves));
-          return structuredClone(reply.moves);
+  test.each([
+    ['without a read copy', undefined],
+    ['with a read copy that has not seen the page that links to it', lateReplica],
+  ])(
+    '%s, reports the moved page and its referrers as main would, while main neither replays, lints nor scans',
+    async (_, replicaOf) => {
+      const replica = replicaOf?.();
+      const store = committed();
+      store.editAfterMirror('fixed.md', (text) => {
+        text.delete(0, text.length);
+        text.insert(0, 'Rewritten link to [note](xb/note.md).\n');
+      });
+
+      const onMain = await buildExecReport(
+        {
+          ledger: store.ledger,
+          advise: mainAdvisorOf(store),
+          mentions: corpusMentions(store.corpus, () => store.registry.catalogSnapshot()),
         },
-      },
-      movesRequest,
-    );
+        movesRequest,
+      );
+      const onWire: MovesReport[] = [];
+      const fromRunner = await buildExecReport(
+        {
+          ledger: untouched,
+          advise: onMainOnly,
+          mentions: onMainOnly,
+          remoteMoves: async (moves) => {
+            const reply = await runRemoteMovesRequest(
+              structuredClone({
+                protocol: REMOTE_SHELL_PROTOCOL,
+                invocationId: 'follow-up',
+                tree:
+                  replica === undefined
+                    ? null
+                    : { version: { feedId: 'feed-1', pos: 7 }, uploads: [] },
+                maxDocBytes: store.maxDocBytes,
+                moves,
+              }),
+              { main: mainOf(store), reads: readsOver(store), ...(replica && { replica }) },
+            );
+            if (reply.outcome !== 'ran') throw new Error('the runner was busy');
+            onWire.push(structuredClone(reply.moves));
+            return structuredClone(reply.moves);
+          },
+        },
+        movesRequest,
+      );
 
-    expect(
-      onWire.flatMap((moves) =>
-        moves.advisories.flatMap((entry) => entry.brokenLinks.map((link) => link.reason)),
-      ),
-    ).toEqual(['no-such-doc', 'no-such-doc']);
-    expect(fromRunner).toEqual(onMain);
-    expect(
-      onMain.advisories.map((entry) => [entry.path, entry.brokenLinks.map((link) => link.href)]),
-    ).toEqual([
-      ['xb/note.md', ['gone.md']],
-      ['stale.md', ['xa/note.md']],
-    ]);
-  });
+      expect(
+        onWire.flatMap((moves) =>
+          moves.advisories.flatMap((entry) => entry.brokenLinks.map((link) => link.reason)),
+        ),
+      ).toEqual(['no-such-doc', 'no-such-doc']);
+      expect(fromRunner).toEqual(onMain);
+      expect(
+        onMain.advisories.map((entry) => [entry.path, entry.brokenLinks.map((link) => link.href)]),
+      ).toEqual([
+        ['xb/note.md', ['gone.md']],
+        ['stale.md', ['xa/note.md']],
+      ]);
+    },
+  );
 });

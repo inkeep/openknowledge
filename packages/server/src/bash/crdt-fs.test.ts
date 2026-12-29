@@ -2565,6 +2565,33 @@ describe('CrdtFileSystem asset link rewrites', () => {
     expect(fs.stagedChanges().wrote.filter((entry) => entry.op === 'update')).toHaveLength(1);
   });
 
+  test('a deadline that passes while pages made since the listing are checked refuses exec-budget-exceeded', async () => {
+    const store = memoryStore({ 'a.md': '# A\n' }, [], { assets: logo });
+    const later = memoryStore({
+      'names-it.md': 'We need logo.png in blue.\n',
+      'shows-it.md': '![Logo](img/logo.png)\n',
+    });
+    const deadline = new AbortController();
+    const fs = new CrdtFileSystem({
+      ...store,
+      corpus: {
+        ...store.corpus,
+        readStoredHeadsMentioning: (needles) => later.corpus.readStoredHeadsMentioning(needles),
+      },
+      rewriteAssetLinks: (...rewrite) => {
+        deadline.abort();
+        return store.rewriteAssetLinks(...rewrite);
+      },
+    });
+    await execSettled(mountAtWorkspace(fs), 'mv img/logo.png logo.png');
+
+    await expect(fs.stageAssetLinkRewrites(deadline.signal)).rejects.toThrow();
+
+    expect(store.refusals.entries()).toMatchObject([
+      { code: 'exec-budget-exceeded', op: 'rename', path: 'img/logo.png' },
+    ]);
+  });
+
   test('a command that moves no asset, or only copies one, asks the corpus for nothing', async () => {
     for (const command of ['mv a.md b.md', 'cp img/logo.png img/copy.png']) {
       const { store, refusals } = await moved({ 'a.md': '![Logo](img/logo.png)\n' }, command);

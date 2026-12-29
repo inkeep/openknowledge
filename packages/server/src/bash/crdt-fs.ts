@@ -2700,8 +2700,23 @@ export class CrdtFileSystem implements IFileSystem {
     const filePaths = [...this.originalAssets.keys()];
     const afterPaths = placed.flatMap((entry) => (entry.kind === 'asset' ? [entry.path] : []));
     const rewriteContext = this.deps.createAssetMoveRewriteContext(moves, filePaths, afterPaths);
-    const linking = new Map<string, number>();
     let candidates = 0;
+    const checkDeadline = async () => {
+      candidates += 1;
+      const stop =
+        candidates % LINK_REWRITE_YIELD_INTERVAL === 0
+          ? await stopRequested(signal)
+          : signal?.aborted === true;
+      if (stop) throw pastDeadline();
+    };
+    for (const { name, content } of mention.heads) {
+      if (this.originalFiles.has(name) || isReservedPath(name)) continue;
+      await checkDeadline();
+      const page = { from: name, to: name };
+      if (this.deps.rewriteAssetLinks(content, page, rewriteContext).rewrittenAssets.size > 0)
+        throw this.refuse('brain-changed', 'rename', name);
+    }
+    const linking = new Map<string, number>();
     for (const entry of placed) {
       if (entry.kind !== 'file') continue;
       const { node, path, carried } = entry;
@@ -2711,12 +2726,7 @@ export class CrdtFileSystem implements IFileSystem {
           (mentioned.has(node.origin.path) ||
             mayLinkWithoutFolderName(path, node.origin, carried)));
       if (!candidate) continue;
-      candidates += 1;
-      const stop =
-        candidates % LINK_REWRITE_YIELD_INTERVAL === 0
-          ? await stopRequested(signal)
-          : signal?.aborted === true;
-      if (stop) throw pastDeadline();
+      await checkDeadline();
       const page = {
         from: node.origin?.path ?? path,
         to: path,

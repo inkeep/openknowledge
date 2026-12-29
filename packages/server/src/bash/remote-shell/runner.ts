@@ -146,7 +146,7 @@ export async function runRemoteShellRequest(
   },
 ): Promise<RemoteShellReply> {
   const now = deps.now ?? Date.now;
-  const tree = await treeAt(request.tree, deps);
+  const { tree, reads, replica } = await listedAt(request.tree, deps);
   const views = new ConnectionViews(now);
   if (request.connectionId !== undefined) {
     const listed = new Set<string>(tree.catalog.map((entry) => entry.path));
@@ -159,8 +159,8 @@ export async function runRemoteShellRequest(
   const searchClock = new SearchClock();
   const searchLiterals = new SearchLiterals();
   const run = await runBrainCommand({
-    store: runnerStore(request, tree, deps.main, deps.replica, deps.assets),
-    projectReads: deps.reads,
+    store: runnerStore(request, tree, deps.main, replica, deps.assets),
+    projectReads: reads,
     recalledTexts: recalled,
     readBudget: RUNNER_READ_BUDGET,
     command: request.command,
@@ -202,7 +202,13 @@ export async function runRemoteShellRequest(
   const searchLiteral = searchLiterals.share();
   const report =
     request.report !== undefined && run.refusal === undefined
-      ? await reportStagedRun(request, request.report, tree, run, { ...deps, now, recalled })
+      ? await reportStagedRun(request, request.report, tree, run, {
+          main: deps.main,
+          reads,
+          replica,
+          now,
+          recalled,
+        })
       : undefined;
   return {
     protocol: REMOTE_SHELL_PROTOCOL,
@@ -215,13 +221,66 @@ export async function runRemoteShellRequest(
   };
 }
 
-async function treeAt(
+interface ListingSources {
+  readonly main: Pick<RemoteShellMain, 'tree'>;
+  readonly reads: BrainReadClient;
+  readonly replica?: RemoteShellReplica;
+}
+
+async function listedAt(
   ref: RemoteShellTreeRef | null,
-  deps: { readonly main: Pick<RemoteShellMain, 'tree'>; readonly replica?: RemoteShellReplica },
-): Promise<RemoteShellTree> {
-  return (
-    (ref === null ? undefined : await deps.replica?.tree(ref.uploads)) ?? (await deps.main.tree())
-  );
+  { main, reads, replica }: ListingSources,
+): Promise<{
+  readonly tree: RemoteShellTree;
+  readonly reads: BrainReadClient;
+  readonly replica: RemoteShellReplica | undefined;
+}> {
+  const listed = ref === null ? undefined : await replica?.tree(ref.uploads);
+  if (listed !== undefined) return { tree: listed, reads, replica };
+  const tree = await main.tree();
+  return ref === null || replica === undefined
+    ? { tree, reads, replica }
+    : { tree, ...checkedAgainst(tree, ref, reads, replica) };
+}
+
+function checkedAgainst(
+  tree: RemoteShellTree,
+  ref: RemoteShellTreeRef,
+  reads: BrainReadClient,
+  replica: RemoteShellReplica,
+): { readonly reads: BrainReadClient; readonly replica: RemoteShellReplica } {
+  let holdsAll = false;
+  const pagesReplicaLacks = async (): Promise<readonly string[] | undefined> => {
+    if (holdsAll) return [];
+    const copy = await replica.tree(ref.uploads);
+    if (copy === undefined) return undefined;
+    const held = new Map<string, string>(copy.catalog.map((entry) => [entry.id, entry.path]));
+    const lacking = tree.catalog.filter((entry) => held.get(entry.id) !== entry.path);
+    holdsAll = lacking.length === 0;
+    return lacking.map((entry) => entry.id);
+  };
+  const onceItHoldsAll = async <T>(ask: () => Promise<T | undefined>): Promise<T | undefined> =>
+    (await pagesReplicaLacks())?.length === 0 ? ask() : undefined;
+  return {
+    replica: {
+      tree: (uploads) => replica.tree(uploads),
+      stats: (...asked) => onceItHoldsAll(() => replica.stats(...asked)),
+      mentions: (texts, limit) => onceItHoldsAll(() => replica.mentions(texts, limit)),
+    },
+    reads: {
+      listProjectEntries: reads.listProjectEntries,
+      readDocumentTexts: reads.readDocumentTexts,
+      streamDocumentTexts: reads.streamDocumentTexts,
+      getDocumentMetadata: reads.getDocumentMetadata,
+      async findDocumentsPossiblyContainingText(input, call) {
+        const lacking = input.cursor === undefined ? await pagesReplicaLacks() : [];
+        if (lacking === undefined)
+          return { documentIds: [], revision: 'main', coverage: 'incomplete', nextCursor: null };
+        const found = await reads.findDocumentsPossiblyContainingText(input, call);
+        return { ...found, documentIds: [...found.documentIds, ...lacking] };
+      },
+    },
+  };
 }
 
 function startReportDeadline(deadlineAt: number | undefined, now: () => number) {
@@ -250,7 +309,7 @@ async function reportStagedRun(
   deps: {
     readonly main: RemoteShellMain;
     readonly reads: BrainReadClient;
-    readonly replica?: RemoteShellReplica;
+    readonly replica: RemoteShellReplica | undefined;
     readonly now: () => number;
     readonly recalled: RecalledTexts;
   },
@@ -284,11 +343,11 @@ export async function runRemoteMovesRequest(
   },
 ): Promise<RemoteMovesReply> {
   using deadline = startReportDeadline(request.deadlineAt, deps.now ?? Date.now);
-  const tree = await treeAt(request.tree, deps);
-  const store = runnerStore({ ...request, recent: [] }, tree, deps.main, deps.replica);
+  const { tree, reads, replica } = await listedAt(request.tree, deps);
+  const store = runnerStore({ ...request, recent: [] }, tree, deps.main, replica);
   const moves = await checkMovesOnRunner(
     {
-      ledger: withBrainReadTexts(store, deps.reads, deadline.signal).ledger,
+      ledger: withBrainReadTexts(store, reads, deadline.signal).ledger,
       advise: storeAdvisor(
         tree.catalog.map((entry) => entry.path),
         { folderGraph: () => tree.folders, catalogSnapshot: () => tree.catalog },

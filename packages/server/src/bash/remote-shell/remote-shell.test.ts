@@ -8,6 +8,7 @@ import { declaredActionAccess, ENTRY_ACTIONS } from '../../entry-actions.ts';
 import { testExecDeps } from '../../mcp/brain/exec-tool.test-helper.ts';
 import { recordingOperations } from '../../operation-tracing.test-helper.ts';
 import { withOperationTracing } from '../../operation-tracing.ts';
+import { parseDocId } from '../../storage/doc-id.ts';
 import { type AssetStore, DUPLICATE_WINDOW_MS } from '../../storage/providers.ts';
 import { refusingExecCommit } from '../commit-staged.test-helper.ts';
 import { asLimit, ConnectionViews } from '../connection-views.ts';
@@ -700,6 +701,106 @@ describe('a remote exec shell', () => {
     expect(store.calls.catalogSnapshot).toBeGreaterThan(before.catalogSnapshot);
     expect(store.calls.statStoredHeads).toBeGreaterThan(before.statStoredHeads);
     expect(store.calls.mentionReads).toBeGreaterThan(before.mentionReads);
+  });
+
+  test.each(
+    (
+      [
+        ['finds it in a search', 'grep -l webhook *.md', 'just-made.md\nnotes.md\n'],
+        ['shows its date', 'stat just-made.md | grep Modify', 'Modify: 2026-01-02T00:00:00.000Z\n'],
+        ['carries its links along with a moved file', 'mv image.png moved.png', ''],
+      ] as const
+    ).flatMap(([what, command, stdout]) => [
+      [what, 'that catches up later', command, stdout] as const,
+      [what, 'that stays behind', command, stdout] as const,
+      [what, 'that knows it by an older name', command, stdout] as const,
+    ]),
+  )(
+    'a command %s when only main, not a replica %s, lists the page',
+    async (_, replicaIs, command, stdout) => {
+      const files = {
+        'notes.md': 'webhook\n',
+        'just-made.md': {
+          content: 'webhook ![chart](image.png) is new\n',
+          modifiedAt: Date.UTC(2026, 0, 2),
+        },
+      };
+      const assets = {
+        assets: { 'image.png': { byteLength: 4, bytes: Uint8Array.of(1, 2, 3, 4) } },
+      };
+      const store = memoryStore(files, [], assets);
+      const behind = memoryStore({ 'notes.md': files['notes.md'] }, [], assets);
+      const reads = readsOver(store, async ({ revision }) => ({
+        revision,
+        documentIds: behind.registry.catalogSnapshot().map((entry) => entry.id),
+      }));
+      const caughtUp = replicaOf(behind);
+      const older = { id: parseDocId('just-made.md'), path: storedDocumentPath('older-name.md') };
+      const listed = async () => {
+        const tree = await caughtUp.tree([]);
+        return tree && replicaIs === 'that knows it by an older name'
+          ? { ...tree, catalog: [...tree.catalog, older] }
+          : tree;
+      };
+      const replica =
+        replicaIs === 'that stays behind'
+          ? lagging
+          : { ...caughtUp, tree: vi.fn(listed).mockResolvedValueOnce(undefined) };
+      const replies: RemoteShellReply[] = [];
+      const { shell } = wired(
+        store,
+        async (request, main) => {
+          const reply = await runRemoteShellRequest(request, { main, reads, replica });
+          replies.push(reply);
+          return reply;
+        },
+        AT_VERSION,
+      );
+
+      const result = await runExecCall({ ...testExecDeps(store), shell }, { command, attribution });
+
+      expect(result).toMatchObject({ kind: 'ran', run: { stdout, exitCode: 0 } });
+      const [reply] = replies;
+      expect(
+        reply?.outcome === 'ran' ? reply.run.changes?.documents.map(({ path }) => path) : undefined,
+      ).toEqual(command.startsWith('mv') ? ['just-made.md'] : []);
+    },
+  );
+
+  test('once a late replica has caught up, a search reads only the matches and the page it still lacks', async () => {
+    const pages = Object.fromEntries(
+      Array.from({ length: 40 }, (_, index) => [
+        `p${index}.md`,
+        index === 7 ? 'webhook\n' : 'no\n',
+      ]),
+    );
+    const store = memoryStore({ ...pages, 'just-made.md': 'webhook too\n' });
+    const behind = memoryStore(pages);
+    const served = readsOver(store, async ({ revision }) => ({ revision, documentIds: ['p7.md'] }));
+    const asked: string[] = [];
+    const reads: typeof served = {
+      ...served,
+      streamDocumentTexts: (input, call) => {
+        if ('documents' in input) asked.push(...input.documents.map((page) => page.documentId));
+        return served.streamDocumentTexts(input, call);
+      },
+    };
+    const caughtUp = replicaOf(behind);
+    const tree = vi.fn(caughtUp.tree).mockResolvedValueOnce(undefined);
+    const { shell } = wired(
+      store,
+      (request, main) =>
+        runRemoteShellRequest(request, { main, reads, replica: { ...caughtUp, tree } }),
+      AT_VERSION,
+    );
+
+    const result = await runExecCall(
+      { ...testExecDeps(store), shell },
+      { command: 'grep -l webhook *.md', attribution },
+    );
+
+    expect(result).toMatchObject({ kind: 'ran', run: { stdout: 'just-made.md\np7.md\n' } });
+    expect(new Set(asked)).toEqual(new Set(['just-made.md', 'p7.md']));
   });
 
   test('a busy runner answers brain-busy with nothing applied', async () => {
