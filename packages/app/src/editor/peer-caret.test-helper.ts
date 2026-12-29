@@ -1,4 +1,3 @@
-import type { HocuspocusProvider } from '@hocuspocus/provider';
 import type { Editor } from '@tiptap/core';
 import { assert, onTestFinished } from 'vitest';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
@@ -7,9 +6,12 @@ import { textPosition } from './editor-rig.test-helper';
 import { toRelativePosition, ySyncPositions } from './ysync-positions';
 
 export function placePeerCaret(
-  { editor, provider }: { readonly editor: Editor; readonly provider: HocuspocusProvider },
+  {
+    editor,
+    provider,
+  }: { readonly editor: Editor; readonly provider: { readonly awareness: Awareness | null } },
   after: string,
-): void {
+): Awareness {
   const sync = ySyncPositions(editor.state);
   assert(sync && provider.awareness);
   const peerDoc = new Y.Doc();
@@ -24,4 +26,5 @@ export function placePeerCaret(
     cursor: { anchor: head, head },
   });
   applyAwarenessUpdate(provider.awareness, encodeAwarenessUpdate(peer, [peer.clientID]), 'remote');
+  return peer;
 }

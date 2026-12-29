@@ -1,6 +1,6 @@
 import { autoUpdate, computePosition, hide, offset, platform, shift } from '@floating-ui/dom';
 import type { AwarenessUser } from '@inkeep/openknowledge-core/types/awareness';
-import { type EditorState, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
+import { type EditorState, Plugin, type Transaction } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { setMeta, ySyncPluginKey } from '@tiptap/y-tiptap';
 import type { Awareness } from 'y-protocols/awareness';
@@ -12,6 +12,7 @@ import {
   type PinnedHeaderBand,
   pinnedHeaderBands,
 } from './frozen-header-geometry';
+import { collaborationCursorOverlayKey } from './others-on-page';
 import { readRelativePosition } from './peer-relative-position';
 import { toAbsolutePosition, toRelativePosition, ySyncPositions } from './ysync-positions';
 
@@ -43,16 +44,13 @@ interface RemoteCaretTarget {
   user: RemoteCursorUser;
 }
 
-interface CollaborationCursorState {
+export interface CollaborationCursorState {
+  awareness: Awareness;
   decorations: DecorationSet;
   carets: readonly RemoteCaretTarget[];
 }
 
 type AwarenessChange = Record<'added' | 'updated' | 'removed', readonly number[]>;
-
-export const collaborationCursorOverlayKey = new PluginKey<CollaborationCursorState>(
-  'collaborationCursorOverlay',
-);
 
 interface MountedCaret {
   caret: HTMLElement;
@@ -161,7 +159,7 @@ function computeCursorState(
 ): CollaborationCursorState {
   const sync = ySyncPositions(state);
   if (!sync) {
-    return { decorations: DecorationSet.empty, carets: [] };
+    return { awareness, decorations: DecorationSet.empty, carets: [] };
   }
   const decorations: Decoration[] = [];
   const carets: RemoteCaretTarget[] = [];
@@ -200,6 +198,7 @@ function computeCursorState(
   });
 
   return {
+    awareness,
     decorations: DecorationSet.create(state.doc, decorations),
     carets,
   };
@@ -614,6 +613,7 @@ export function collaborationCursorOverlayPlugin(
         if (!tr.docChanged || prevState.carets.length === 0) return prevState;
         const maxSize = Math.max(newState.doc.content.size - 1, 0);
         return {
+          awareness,
           decorations: prevState.decorations.map(tr.mapping, tr.doc),
           carets: prevState.carets.map((caret) => ({
             ...caret,

@@ -1,15 +1,20 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
-import { Editor, getSchema } from '@tiptap/core';
+import { Editor, Extension, getSchema } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { Fragment } from '@tiptap/pm/model';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { assert, expect, onTestFinished, test } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { mountClipboardEditor } from './clipboard/clipboard-editor.test-helper';
+import { createEditorClipboard } from './clipboard/editor-clipboard';
 import { dispatchPaste } from './clipboard/paste-event.test-helper';
+import { collaborationCursorOverlayPlugin } from './collaboration-cursor-overlay';
 import { textPosition } from './editor-rig.test-helper';
 import { sharedExtensions } from './extensions/shared';
+import { isAloneOnPage } from './others-on-page';
+import { placePeerCaret } from './peer-caret.test-helper';
 
 const markdown = new MarkdownManager({ extensions: sharedExtensions });
 
@@ -324,6 +329,14 @@ test('putting a step back between the two parts rejoins the list', () => {
   expect(markdown.serialize(editor.getJSON())).toBe(source);
 });
 
+test('a list of its own keeps its numbers when the line above it goes', () => {
+  const editor = openPage('1. one\n2. two\n\nnote\n\n1. other\n\nline\n\n2. more\n');
+  editor.commands.setTextSelection(textPosition(editor, 'note'));
+  editor.commands.deleteNode('paragraph');
+  expect(editor.state.doc.textContent).toBe('onetwootherlinemore');
+  expect([...editor.view.dom.querySelectorAll('ol')].map((list) => list.start)).toEqual([1, 1, 2]);
+});
+
 test('a step put into a gap and taken out leaves the original numbers', async () => {
   const editor = openPage('1. one\n3. three\n');
   editor.commands.setTextSelection(textPosition(editor, 'one') + 3);
@@ -527,14 +540,35 @@ test('pasting a paragraph and steps before a stored step continues the list', as
   );
 });
 
-function writers() {
-  const docs = [new Y.Doc(), new Y.Doc()];
-  const source = markdown.parse('1. one\n2. two\n3. three\n4. four\n');
-  const steps = source.content?.[0].content;
-  assert(steps);
-  steps.forEach((item, i) => {
-    item.attrs = { ...item.attrs, sourceOrdinal: i + 1 };
+function showsCursors(awareness: Awareness) {
+  const element = () => document.createElement('span');
+  return Extension.create({
+    name: 'otherCursors',
+    addProseMirrorPlugins: () => [
+      collaborationCursorOverlayPlugin(awareness, {
+        caretBuilder: () => ({ caret: element(), label: element() }),
+        selectionBuilder: () => ({ class: 'other' }),
+      }),
+    ],
   });
+}
+
+function seesSomeoneAt(person: Parameters<typeof placePeerCaret>[0], after: string) {
+  const peer = placePeerCaret(person, after);
+  expect(isAloneOnPage(person.editor.state)).toBe(false);
+  return peer;
+}
+
+function leaves({ editor, provider }: Parameters<typeof placePeerCaret>[0], peer: Awareness) {
+  assert(provider.awareness);
+  peer.setLocalState(null);
+  const left = encodeAwarenessUpdate(peer, [peer.clientID]);
+  applyAwarenessUpdate(provider.awareness, left, 'remote');
+  expect(isAloneOnPage(editor.state)).toBe(true);
+}
+
+function writers(source: ReturnType<typeof markdown.parse>, caret: string) {
+  const docs = [new Y.Doc(), new Y.Doc()].sort((a, b) => a.clientID - b.clientID);
   prosemirrorJSONToYXmlFragment(
     getSchema(sharedExtensions),
     source,
@@ -545,40 +579,230 @@ function writers() {
     Y.applyUpdate(docs[0], Y.encodeStateAsUpdate(docs[1]), 'peer');
   };
   sync();
-  const editors = docs.map((doc) => {
+  const people = docs.map((doc) => {
     const stored = Y.encodeStateAsUpdate(doc);
+    const awareness = new Awareness(doc);
+    const clipboard = createEditorClipboard({});
     const host = document.body.appendChild(document.createElement('div'));
     const editor = new Editor({
       element: host,
-      extensions: [...sharedExtensions, Collaboration.configure({ document: doc })],
+      extensions: [
+        ...sharedExtensions,
+        Collaboration.configure({ document: doc }),
+        showsCursors(awareness),
+      ],
+      editorProps: clipboard.editorProps,
     });
+    clipboard.attach(editor.view);
     onTestFinished(() => {
       editor.destroy();
       host.remove();
+      awareness.destroy();
       doc.destroy();
     });
     expect(Y.encodeStateAsUpdate(doc)).toEqual(stored);
-    editor.commands.setTextSelection(textPosition(editor, 'four'));
-    return editor;
+    editor.commands.setTextSelection(textPosition(editor, caret));
+    return { editor, provider: { awareness } };
   });
   const expectBoth = async (expected: string) => {
     sync();
-    await expect.poll(() => markdown.serialize(editors[0].getJSON())).toBe(expected);
+    await expect.poll(() => markdown.serialize(people[0].editor.getJSON())).toBe(expected);
     sync();
-    for (const editor of editors) expect.soft(markdown.serialize(editor.getJSON())).toBe(expected);
+    for (const { editor } of people)
+      expect.soft(markdown.serialize(editor.getJSON())).toBe(expected);
   };
-  return { first: editors[0], second: editors[1], expectBoth };
+  return { first: people[0], second: people[1], expectBoth };
 }
 
+const betweenSteps: Record<string, (editor: Editor) => unknown> = {
+  'made a step with the button': (editor) => editor.commands.toggleOrderedList(),
+  'made a step by typing its number': () => userEvent.keyboard('{Home}3. '),
+  'taken out': () => userEvent.keyboard('{End}{Backspace>5/}'),
+  'replaced by pasted steps': (editor) => {
+    editor.commands.selectParentNode();
+    dispatchPaste(editor, { 'text/html': '<ol><li>red</li><li>blue</li></ol>' }, []);
+  },
+};
+
+test.each([
+  ['made a step with the button', 'three', '3. note\n\n4. last three\n5. four'],
+  ['made a step by typing its number', 'three', '3. note\n\n4. last three\n5. four'],
+  ['taken out', 'three', '\n3. last three\n4. four'],
+  ['replaced by pasted steps', 'three', '3. red\n4. blue\n\n5. last three\n6. four'],
+  ['made a step with the button', 'two', '3. note\n\n4. three\n5. four'],
+  ['taken out', 'two', '\n3. three\n4. four'],
+])(
+  'a line between two parts of a list %s keeps what someone else writes at "%s"',
+  async (how, writtenAt, rest) => {
+    const source = '1. one\n2. two\n\nnote\n\n3. three\n4. four\n';
+    for (const isReversed of [false, true]) {
+      const { first, second, expectBoth } = writers(markdown.parse(source), 'note');
+      const [mine, theirs] = isReversed ? [second, first] : [first, second];
+      seesSomeoneAt(mine, writtenAt);
+      mine.editor.view.focus();
+      await betweenSteps[how](mine.editor);
+      theirs.editor.commands.insertContentAt(textPosition(theirs.editor, writtenAt), 'last ');
+      const above = writtenAt === 'two' ? 'last two' : 'two';
+      await expectBoth(`1. one\n2. ${above}\n${rest}\n`);
+    }
+  },
+);
+
+test.each(['two', 'three', 'elsewhere'])(
+  'two parts of a list join once the one at "%s" has left the page',
+  async (place) => {
+    const { first, expectBoth } = writers(
+      markdown.parse('1) one\n2) two\n\nnote\n\n3) three\n4) four\n\nelsewhere\n'),
+      'note',
+    );
+    const { editor } = first;
+    const peer = seesSomeoneAt(first, place);
+    editor.commands.toggleOrderedList();
+    editor.view.focus();
+    await userEvent.keyboard('{End}{Enter}new');
+    await expectBoth('1) one\n2) two\n3) note\n4) new\n\n5) three\n6) four\n\nelsewhere\n');
+
+    leaves(first, peer);
+    await userEvent.keyboard('{Enter}last');
+    await expectBoth('1) one\n2) two\n3) note\n4) new\n5) last\n6) three\n7) four\n\nelsewhere\n');
+  },
+);
+
+test('bullets between two parts of a list become steps where they stand while someone else is there', async () => {
+  const { first, second, expectBoth } = writers(
+    markdown.parse('1. one\n\n- red\n- note\n- blue\n\n2. two\n'),
+    'note',
+  );
+  const peer = seesSomeoneAt(first, 'one');
+  first.editor.commands.toggleOrderedList();
+  second.editor.commands.insertContentAt(textPosition(second.editor, 'one'), 'last ');
+  second.editor.commands.insertContentAt(textPosition(second.editor, 'blue'), 'last ');
+  await expectBoth('1. last one\n\n2. red\n3. note\n4. last blue\n\n5. two\n');
+
+  leaves(first, peer);
+  first.editor.commands.setTextSelection(textPosition(first.editor, 'note') + 4);
+  first.editor.view.focus();
+  await userEvent.keyboard('{Enter}new');
+  await expectBoth('1. last one\n2. red\n3. note\n4. new\n5. last blue\n6. two\n');
+});
+
+test('two people who change other lines leave two parts of a list as they are', async () => {
+  const { first, second, expectBoth } = writers(
+    markdown.parse('red\n\nblue\n\n1. one\n\nnote\n\n2. two\n\nred\n\nblue\n'),
+    'note',
+  );
+  const peer = seesSomeoneAt(first, 'two');
+  first.editor.commands.deleteNode('paragraph');
+  await expectBoth('red\n\nblue\n\n1. one\n\n2. two\n\nred\n\nblue\n');
+
+  leaves(first, peer);
+  for (const [{ editor }, word] of [
+    [first, 'red'],
+    [second, 'blue'],
+  ] as const) {
+    const { tr, doc } = editor.state;
+    doc.descendants((node, pos) => {
+      if (node.text === word) tr.insertText('x', tr.mapping.map(pos), tr.mapping.map(pos + 1));
+    });
+    editor.view.dispatch(tr);
+  }
+  await expectBoth('xed\n\nxlue\n\n1. one\n\n2. two\n\nxed\n\nxlue\n');
+});
+
+test('two people who take out the line between two parts at once keep each step once', async () => {
+  const { first, second, expectBoth } = writers(
+    markdown.parse('1. one\n\nnote\n\n2. two\n'),
+    'note',
+  );
+  for (const person of [first, second]) seesSomeoneAt(person, 'note');
+  for (const { editor } of [first, second]) {
+    editor.commands.deleteNode('paragraph');
+    expect(editor.state.doc.textContent).toBe('onetwo');
+  }
+  await expectBoth('1. one\n\n2. two\n');
+});
+
+test('two people in the first of three parts leave the others as they are', async () => {
+  const { first, second, expectBoth } = writers(
+    markdown.parse('1. one\n2. two\n\nnote\n\n3. three\n\nline\n\n4. four\n'),
+    'note',
+  );
+  const peer = seesSomeoneAt(first, 'three');
+  for (const line of ['note', 'line']) {
+    first.editor.commands.setTextSelection(textPosition(first.editor, line));
+    first.editor.commands.deleteNode('paragraph');
+  }
+  await expectBoth('1. one\n2. two\n\n3. three\n\n4. four\n');
+
+  leaves(first, peer);
+  const other = seesSomeoneAt(first, 'two');
+  seesSomeoneAt(second, 'one');
+  for (const [{ editor }, step] of [
+    [first, 'one'],
+    [second, 'two'],
+  ] as const) {
+    const end = textPosition(editor, step) + step.length;
+    editor.view.dispatch(editor.state.tr.delete(end - 1, end));
+  }
+  await expectBoth('1. on\n2. tw\n\n3. three\n\n4. four\n');
+
+  leaves(first, other);
+  first.editor.commands.setTextSelection(textPosition(first.editor, 'tw') + 2);
+  first.editor.view.focus();
+  await userEvent.keyboard('{Enter}new');
+  await expectBoth('1. on\n2. tw\n3. new\n4. three\n5. four\n');
+});
+
+test('a new step joins the part above while someone else changes the next ones', async () => {
+  const { first, second, expectBoth } = writers(
+    markdown.parse('1. one\n2. two\n\nnote\n\n3. three\n\nline\n\n4. four\n'),
+    'note',
+  );
+  seesSomeoneAt(first, 'four');
+  first.editor.commands.setTextSelection(textPosition(first.editor, 'line'));
+  first.editor.commands.deleteNode('paragraph');
+  await expectBoth('1. one\n2. two\n\nnote\n\n3. three\n\n4. four\n');
+
+  seesSomeoneAt(second, 'note');
+  first.editor.commands.setTextSelection(textPosition(first.editor, 'note'));
+  first.editor.commands.toggleOrderedList();
+  const end = textPosition(second.editor, 'four') + 'four'.length;
+  second.editor.view.dispatch(second.editor.state.tr.delete(end - 1, end));
+  await expectBoth('1. one\n2. two\n3. note\n\n4. three\n\n5. fou\n');
+});
+
+test('parts of a list join together with those of the list inside it', async () => {
+  const { first, expectBoth } = writers(
+    markdown.parse('1. one\n\nnote\n\n2. two\n   1. red\n\n   line\n\n   2. blue\n3. three\n'),
+    'note',
+  );
+  const { editor } = first;
+  const peer = seesSomeoneAt(first, 'three');
+  editor.commands.deleteNode('paragraph');
+  await expectBoth('1. one\n\n2. two\n\n   1. red\n\n   line\n\n   2. blue\n3. three\n');
+
+  leaves(first, peer);
+  const line = editor.state.doc.resolve(textPosition(editor, 'line'));
+  editor.view.dispatch(editor.state.tr.delete(line.before(), line.after()));
+  await expectBoth('1. one\n2. two\n\n   1. red\n   2. blue\n3. three\n');
+});
+
 test('undoing a deletion on a stored list keeps the other writer’s words', async () => {
-  const { first, second, expectBoth } = writers();
-  const step = first.state.doc.resolve(textPosition(first, 'two'));
-  first.view.dispatch(first.state.tr.delete(step.before(-1), step.after(-1)));
-  second.commands.insertContentAt(textPosition(second, 'four'), 'last ');
+  const source = markdown.parse('1. one\n2. two\n3. three\n4. four\n');
+  const steps = source.content?.[0].content;
+  assert(steps);
+  steps.forEach((item, i) => {
+    item.attrs = { ...item.attrs, sourceOrdinal: i + 1 };
+  });
+  const { first, second, expectBoth } = writers(source, 'four');
+  const { editor } = first;
+  const step = editor.state.doc.resolve(textPosition(editor, 'two'));
+  editor.view.dispatch(editor.state.tr.delete(step.before(-1), step.after(-1)));
+  second.editor.commands.insertContentAt(textPosition(second.editor, 'four'), 'last ');
   await expectBoth('1. one\n2. three\n3. last four\n');
-  first.commands.undo();
+  editor.commands.undo();
   await expectBoth('1. one\n2. two\n3. three\n4. last four\n');
-  first.commands.redo();
+  editor.commands.redo();
   await expectBoth('1. one\n2. three\n3. last four\n');
 });
 

@@ -7,12 +7,12 @@ import { commands } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import {
-  collaborationCursorOverlayKey,
   collaborationCursorOverlayPlugin,
   type RemoteCaretElements,
   type RemoteCursorUser,
 } from './collaboration-cursor-overlay.ts';
 import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports.ts';
+import { collaborationCursorOverlayKey } from './others-on-page.ts';
 
 const schema = new Schema({
   nodes: {

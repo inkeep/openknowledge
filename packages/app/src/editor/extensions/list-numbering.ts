@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core';
 import type { Attrs, Node as PmNode } from '@tiptap/pm/model';
-import { Plugin, type Transaction } from '@tiptap/pm/state';
+import { type EditorState, Plugin, type Transaction } from '@tiptap/pm/state';
+import { isAloneOnPage } from '../others-on-page';
 import { isUserIntentOrigin } from './autonomous-fragment-edit';
 import { normalizeList } from './list-editing-helpers';
 import { plainTextInsertion } from './plain-text-insertion';
@@ -12,31 +13,83 @@ function countsByPosition(list: PmNode): boolean {
   );
 }
 
-function rejoin(tr: Transaction, before: PmNode, end: { a: number; b: number }) {
-  const $old = before.resolve(end.a);
-  const $new = tr.doc.resolve(end.b);
-  const right = $new.nodeAfter;
-  if (!right?.attrs.ordered || right !== $old.nodeAfter || !countsByPosition(right)) return;
-  const left = $old.parent.maybeChild($old.index() - 2);
-  if (
-    !left?.attrs.ordered ||
-    left.attrs.listMarkerDelimiter !== right.attrs.listMarkerDelimiter ||
-    right.attrs.start !== left.attrs.start + left.childCount ||
-    !countsByPosition(left)
-  )
-    return;
-  const last = $new.nodeBefore;
-  if (!last?.attrs.ordered || !countsByPosition(last)) return;
-  let pos = end.b - last.nodeSize;
-  if (last.attrs !== left.attrs) {
-    if (tr.doc.resolve(pos).nodeBefore !== left) return;
-    tr.join(end.b);
-    tr.join(pos);
-    pos -= left.nodeSize;
-  } else {
-    tr.join(end.b);
+function isNumbered(node: PmNode | undefined): boolean {
+  return node?.type.name === 'list' && Boolean(node.attrs.ordered);
+}
+
+function partsThatGoOn(children: readonly PmNode[]): ReadonlyMap<Attrs, Attrs> {
+  const parts = new Map<Attrs, Attrs>();
+  for (const [i, list] of children.entries()) {
+    const above = [children[i - 1], children[i - 2]].find(isNumbered);
+    if (
+      above &&
+      isNumbered(list) &&
+      above.attrs.listMarkerDelimiter === list.attrs.listMarkerDelimiter &&
+      list.attrs.start === above.attrs.start + above.childCount &&
+      countsByPosition(above) &&
+      countsByPosition(list)
+    )
+      parts.set(list.attrs, above.attrs);
   }
-  normalizeList(tr, pos);
+  return parts;
+}
+
+interface Run {
+  readonly parts: { readonly pos: number; readonly list: PmNode; readonly isNew: boolean }[];
+  last: Attrs;
+  isEdited: boolean;
+}
+
+function runsOfParts(tr: Transaction, before: PmNode, after: PmNode, home: number): Run[] {
+  const old = before.resolve(home).parent.children;
+  const goesOnFrom = partsThatGoOn(old);
+  if (goesOnFrom.size === 0) return [];
+  const above = new Map(old.map(({ attrs }, i) => [attrs, old[i - 1]?.attrs]));
+  const { children } = after.resolve(home).parent;
+  const runs: Run[] = [];
+  let run: Run | undefined;
+  let pos = home;
+  for (const [i, list] of tr.doc.resolve(home).parent.children.entries()) {
+    const { attrs } = children[i];
+    const isBetween = !above.has(attrs);
+    const isEdited = !old.includes(children[i]);
+    const isNew = isBetween && !old.some((was) => was.children.includes(list.child(0)));
+    const part = { pos, list, isNew };
+    pos += list.nodeSize;
+    if (!isNumbered(list) || !countsByPosition(list)) {
+      run = undefined;
+    } else if (run && run.last === goesOnFrom.get(isBetween ? children[i + 1]?.attrs : attrs)) {
+      run.isEdited ||= isEdited || above.get(attrs) !== children[i - 1].attrs;
+      run.parts.push(part);
+      if (!isBetween) run.last = attrs;
+    } else {
+      run = { parts: [part], last: attrs, isEdited };
+      runs.push(run);
+    }
+  }
+  return runs;
+}
+
+function rejoin(tr: Transaction, before: PmNode, after: EditorState, home: number) {
+  const isAlone = isAloneOnPage(after);
+  for (const { parts, isEdited } of runsOfParts(tr, before, after.doc, home).reverse()) {
+    const { start, listMarkerDelimiter } = parts[0].list.attrs;
+    let next: number = start;
+    for (const { pos, list } of parts) {
+      if (list.attrs.listMarkerDelimiter !== listMarkerDelimiter)
+        tr.setNodeAttribute(pos, 'listMarkerDelimiter', listMarkerDelimiter);
+      if (list.attrs.start !== next) {
+        tr.setNodeAttribute(pos, 'start', next);
+        normalizeList(tr, pos);
+      }
+      next += list.childCount;
+    }
+    for (let i = parts.length - 1; i > 0; i--) {
+      if (!parts[i].isNew && !(isAlone && isEdited)) continue;
+      tr.join(parts[i].pos);
+      normalizeList(tr, parts[i - 1].pos);
+    }
+  }
 }
 
 export const ListNumbering = Extension.create({
@@ -67,9 +120,12 @@ export const ListNumbering = Extension.create({
           });
 
           const { tr } = after;
+          const homes = new Set([after.doc.resolve(start).start()]);
           const parts = new Map<PmNode, { parent: PmNode | null; next: number; last: number }>();
           after.doc.nodesBetween(start, Math.max(start, end.b), (list, pos, parent) => {
             if (list.type.name !== 'list' || !list.attrs.ordered) return;
+            const home = after.doc.resolve(pos).start();
+            if (home <= start) homes.add(home);
             const alike = listsBySettings.get(list.attrs) ?? [];
             const kept = list.children.flatMap((step) => steps.get(step) ?? []);
             const source =
@@ -91,7 +147,7 @@ export const ListNumbering = Extension.create({
             if (moves) tr.setNodeAttribute(pos, 'start', first);
             if (moves || !countsByPosition(list)) normalizeList(tr, pos);
           });
-          if (end.a > start && end.b >= start) rejoin(tr, before.doc, end);
+          for (const home of [...homes].sort((a, b) => b - a)) rejoin(tr, before.doc, after, home);
           return tr.docChanged ? tr : null;
         },
       }),
