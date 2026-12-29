@@ -1,7 +1,16 @@
 diff --git a/dist/yjs.cjs b/dist/yjs.cjs
-index 5b5690e..abb130d 100644
+index 5b5690e..3bdcc28 100644
 --- a/dist/yjs.cjs
 +++ b/dist/yjs.cjs
+@@ -3311,7 +3311,7 @@ const cleanupTransactions = (transactionCleanups, i) => {
+         transaction.changedParentTypes.forEach((events, type) => {
+           // We need to think about the possibility that the user transforms the
+           // Y.Doc in the event.
+-          if (type._dEH.l.length > 0 && (type._item === null || !type._item.deleted)) {
++          if (type._deepHandlers !== null && type._deepHandlers.l.length > 0 && (type._item === null || !type._item.deleted)) {
+             events = events
+               .filter(event =>
+                 event.target._item === null || !event.target._item.deleted
 @@ -3525,15 +3525,32 @@ const popStackItem = (undoManager, stack, eventType) => {
        let performedChange = false;
        iterateDeletedStructs(transaction, stackItem.insertions, struct => {
@@ -59,7 +68,132 @@ index 5b5690e..abb130d 100644
      super.destroy();
    }
  }
-@@ -9651,6 +9668,44 @@ const splitItem = (transaction, leftItem, diff) => {
+@@ -5037,3 +5054,3 @@ const callTypeObservers = (type, transaction, event) => {
+   }
+-  callEventHandlerListeners(changedType._eH, event, transaction);
++  if (changedType._directHandlers !== null) callEventHandlerListeners(changedType._directHandlers, event, transaction);
+ };
+@@ -5043,15 +5060,31 @@ const callTypeObservers = (type, transaction, event) => {
+  * Abstract Yjs Type class
+  */
+ class AbstractType {
++  get _map () {
++    return this._mapStorage ??= new Map()
++  }
++
++  set _map (value) {
++    this._mapStorage = value;
++  }
++
++  get _eH () {
++    return this._directHandlers ??= createEventHandler()
++  }
++
++  get _dEH () {
++    return this._deepHandlers ??= createEventHandler()
++  }
++
+   constructor () {
+     /**
+      * @type {Item|null}
+      */
+     this._item = null;
+     /**
+-     * @type {Map<string,Item>}
++     * @type {Map<string,Item>|null}
+      */
+-    this._map = new Map();
++    this._mapStorage = null;
+     /**
+      * @type {Item|null}
+      */
+@@ -5063,14 +5096,14 @@ class AbstractType {
+     this._length = 0;
+     /**
+      * Event handlers
+-     * @type {EventHandler<EventType,Transaction>}
++     * @type {EventHandler<EventType,Transaction>|null}
+      */
+-    this._eH = createEventHandler();
++    this._directHandlers = null;
+     /**
+      * Deep event handlers
+-     * @type {EventHandler<Array<YEvent<any>>,Transaction>}
++     * @type {EventHandler<Array<YEvent<any>>,Transaction>|null}
+      */
+-    this._dEH = createEventHandler();
++    this._deepHandlers = null;
+     /**
+      * @type {null | Array<ArraySearchMarker>}
+      */
+@@ -5587,7 +5620,7 @@ const typeListDelete = (transaction, parent, index, length) => {
+  * @function
+  */
+ const typeMapDelete = (transaction, parent, key) => {
+-  const c = parent._map.get(key);
++  const c = parent._mapStorage?.get(key);
+   if (c !== undefined) {
+     c.delete(transaction);
+   }
+@@ -5649,3 +5682,3 @@ const typeMapSet = (transaction, parent, key, value) => {
+   parent.doc ?? warnPrematureAccess();
+-  const val = parent._map.get(key);
++  const val = parent._mapStorage?.get(key);
+   return val !== undefined && !val.deleted ? val.content.getContent()[val.length - 1] : undefined
+@@ -5664,7 +5697,7 @@ const typeMapGetAll = (parent) => {
+    */
+   const res = {};
+   parent.doc ?? warnPrematureAccess();
+-  parent._map.forEach((value, key) => {
++  parent._mapStorage?.forEach((value, key) => {
+     if (!value.deleted) {
+       res[key] = value.content.getContent()[value.length - 1];
+     }
+@@ -5684,3 +5717,3 @@ const typeMapGetAll = (parent) => {
+   parent.doc ?? warnPrematureAccess();
+-  const val = parent._map.get(key);
++  const val = parent._mapStorage?.get(key);
+   return val !== undefined && !val.deleted
+@@ -5696,7 +5729,7 @@ const typeMapHas = (parent, key) => {
+  * @function
+  */
+ const typeMapGetSnapshot = (parent, key, snapshot) => {
+-  let v = parent._map.get(key) || null;
++  let v = parent._mapStorage?.get(key) || null;
+   while (v !== null && (!snapshot.sv.has(v.id.client) || v.id.clock >= (snapshot.sv.get(v.id.client) || 0))) {
+     v = v.left;
+   }
+@@ -5716,7 +5749,7 @@ const typeMapGetAllSnapshot = (parent, snapshot) => {
+    * @type {Object<string,any>}
+    */
+   const res = {};
+-  parent._map.forEach((value, key) => {
++  parent._mapStorage?.forEach((value, key) => {
+     /**
+      * @type {Item|null}
+      */
+@@ -9500,7 +9533,7 @@ class ContentType {
+       }
+       item = item.right;
+     }
+-    this.type._map.forEach(item => {
++    this.type._mapStorage?.forEach(item => {
+       if (!item.deleted) {
+         item.delete(transaction);
+       } else if (item.id.clock < (transaction.beforeState.get(item.id.client) || 0)) {
+@@ -9523,9 +9556,9 @@ class ContentType {
+     this.type._start = null;
+-    this.type._map.forEach(/** @param {Item | null} item */ (item) => {
++    this.type._mapStorage?.forEach(/** @param {Item | null} item */ (item) => {
+       while (item !== null) {
+         item.gc(store, true);
+         item = item.left;
+       }
+     });
+-    this.type._map = new Map();
++    this.type._mapStorage = null;
+   }
+@@ -9651,6 +9684,44 @@ const splitItem = (transaction, leftItem, diff) => {
   */
  const isDeletedByUndoStack = (stack, id) => array__namespace.some(stack, /** @param {StackItem} s */ s => isDeleted(s.deletions, id));
  
@@ -104,7 +238,7 @@ index 5b5690e..abb130d 100644
  /**
   * Redoes the effect of this operation.
   *
-@@ -9671,7 +9726,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9671,7 +9742,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
    const ownClientID = doc.clientID;
    const redone = item.redone;
    if (redone !== null) {
@@ -113,7 +247,7 @@ index 5b5690e..abb130d 100644
    }
    let parentItem = /** @type {AbstractType<any>} */ (item.parent)._item;
    /**
-@@ -9689,7 +9744,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9689,7 +9760,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        return null
      }
      while (parentItem.redone !== null) {
@@ -122,7 +256,7 @@ index 5b5690e..abb130d 100644
      }
    }
    const parentType = parentItem === null ? /** @type {AbstractType<any>} */ (item.parent) : /** @type {ContentType} */ (parentItem.content).type;
-@@ -9704,9 +9759,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9704,9 +9775,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
         * @type {Item|null}
         */
        let leftTrace = left;
@@ -142,7 +276,7 @@ index 5b5690e..abb130d 100644
        }
        if (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item === parentItem) {
          left = leftTrace;
-@@ -9721,7 +9785,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9721,7 +9801,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        let rightTrace = right;
        // trace redone until parent matches
        while (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item !== parentItem) {
@@ -153,7 +287,7 @@ index 5b5690e..abb130d 100644
        }
        if (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item === parentItem) {
          right = rightTrace;
-@@ -9729,6 +9795,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9729,6 +9811,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        }
        right = right.right;
      }
@@ -179,7 +313,7 @@ index 5b5690e..abb130d 100644
    } else {
      right = null;
      if (item.right && !ignoreRemoteMapChanges) {
-@@ -9738,7 +9823,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9738,7 +9839,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        while (left !== null && left.right !== null && (left.right.redone || isDeleted(itemsToDelete, left.right.id) || isDeletedByUndoStack(um.undoStack, left.right.id) || isDeletedByUndoStack(um.redoStack, left.right.id))) {
          left = left.right;
          // follow redone
@@ -189,9 +323,18 @@ index 5b5690e..abb130d 100644
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
 diff --git a/dist/yjs.mjs b/dist/yjs.mjs
-index 10d633d..61c57c0 100644
+index 10d633d..d1a4e96 100644
 --- a/dist/yjs.mjs
 +++ b/dist/yjs.mjs
+@@ -3274,7 +3274,7 @@ const cleanupTransactions = (transactionCleanups, i) => {
+         transaction.changedParentTypes.forEach((events, type) => {
+           // We need to think about the possibility that the user transforms the
+           // Y.Doc in the event.
+-          if (type._dEH.l.length > 0 && (type._item === null || !type._item.deleted)) {
++          if (type._deepHandlers !== null && type._deepHandlers.l.length > 0 && (type._item === null || !type._item.deleted)) {
+             events = events
+               .filter(event =>
+                 event.target._item === null || !event.target._item.deleted
 @@ -3488,15 +3488,32 @@ const popStackItem = (undoManager, stack, eventType) => {
        let performedChange = false;
        iterateDeletedStructs(transaction, stackItem.insertions, struct => {
@@ -249,7 +392,132 @@ index 10d633d..61c57c0 100644
      super.destroy();
    }
  }
-@@ -9614,6 +9631,44 @@ const splitItem = (transaction, leftItem, diff) => {
+@@ -5000,3 +5017,3 @@ const callTypeObservers = (type, transaction, event) => {
+   }
+-  callEventHandlerListeners(changedType._eH, event, transaction);
++  if (changedType._directHandlers !== null) callEventHandlerListeners(changedType._directHandlers, event, transaction);
+ };
+@@ -5006,15 +5023,31 @@ const callTypeObservers = (type, transaction, event) => {
+  * Abstract Yjs Type class
+  */
+ class AbstractType {
++  get _map () {
++    return this._mapStorage ??= new Map()
++  }
++
++  set _map (value) {
++    this._mapStorage = value;
++  }
++
++  get _eH () {
++    return this._directHandlers ??= createEventHandler()
++  }
++
++  get _dEH () {
++    return this._deepHandlers ??= createEventHandler()
++  }
++
+   constructor () {
+     /**
+      * @type {Item|null}
+      */
+     this._item = null;
+     /**
+-     * @type {Map<string,Item>}
++     * @type {Map<string,Item>|null}
+      */
+-    this._map = new Map();
++    this._mapStorage = null;
+     /**
+      * @type {Item|null}
+      */
+@@ -5026,14 +5059,14 @@ class AbstractType {
+     this._length = 0;
+     /**
+      * Event handlers
+-     * @type {EventHandler<EventType,Transaction>}
++     * @type {EventHandler<EventType,Transaction>|null}
+      */
+-    this._eH = createEventHandler();
++    this._directHandlers = null;
+     /**
+      * Deep event handlers
+-     * @type {EventHandler<Array<YEvent<any>>,Transaction>}
++     * @type {EventHandler<Array<YEvent<any>>,Transaction>|null}
+      */
+-    this._dEH = createEventHandler();
++    this._deepHandlers = null;
+     /**
+      * @type {null | Array<ArraySearchMarker>}
+      */
+@@ -5550,7 +5583,7 @@ const typeListDelete = (transaction, parent, index, length) => {
+  * @function
+  */
+ const typeMapDelete = (transaction, parent, key) => {
+-  const c = parent._map.get(key);
++  const c = parent._mapStorage?.get(key);
+   if (c !== undefined) {
+     c.delete(transaction);
+   }
+@@ -5612,3 +5645,3 @@ const typeMapSet = (transaction, parent, key, value) => {
+   parent.doc ?? warnPrematureAccess();
+-  const val = parent._map.get(key);
++  const val = parent._mapStorage?.get(key);
+   return val !== undefined && !val.deleted ? val.content.getContent()[val.length - 1] : undefined
+@@ -5627,7 +5660,7 @@ const typeMapGetAll = (parent) => {
+    */
+   const res = {};
+   parent.doc ?? warnPrematureAccess();
+-  parent._map.forEach((value, key) => {
++  parent._mapStorage?.forEach((value, key) => {
+     if (!value.deleted) {
+       res[key] = value.content.getContent()[value.length - 1];
+     }
+@@ -5647,3 +5680,3 @@ const typeMapGetAll = (parent) => {
+   parent.doc ?? warnPrematureAccess();
+-  const val = parent._map.get(key);
++  const val = parent._mapStorage?.get(key);
+   return val !== undefined && !val.deleted
+@@ -5659,7 +5692,7 @@ const typeMapHas = (parent, key) => {
+  * @function
+  */
+ const typeMapGetSnapshot = (parent, key, snapshot) => {
+-  let v = parent._map.get(key) || null;
++  let v = parent._mapStorage?.get(key) || null;
+   while (v !== null && (!snapshot.sv.has(v.id.client) || v.id.clock >= (snapshot.sv.get(v.id.client) || 0))) {
+     v = v.left;
+   }
+@@ -5679,7 +5712,7 @@ const typeMapGetAllSnapshot = (parent, snapshot) => {
+    * @type {Object<string,any>}
+    */
+   const res = {};
+-  parent._map.forEach((value, key) => {
++  parent._mapStorage?.forEach((value, key) => {
+     /**
+      * @type {Item|null}
+      */
+@@ -9463,7 +9496,7 @@ class ContentType {
+       }
+       item = item.right;
+     }
+-    this.type._map.forEach(item => {
++    this.type._mapStorage?.forEach(item => {
+       if (!item.deleted) {
+         item.delete(transaction);
+       } else if (item.id.clock < (transaction.beforeState.get(item.id.client) || 0)) {
+@@ -9486,9 +9519,9 @@ class ContentType {
+     this.type._start = null;
+-    this.type._map.forEach(/** @param {Item | null} item */ (item) => {
++    this.type._mapStorage?.forEach(/** @param {Item | null} item */ (item) => {
+       while (item !== null) {
+         item.gc(store, true);
+         item = item.left;
+       }
+     });
+-    this.type._map = new Map();
++    this.type._mapStorage = null;
+   }
+@@ -9614,6 +9647,44 @@ const splitItem = (transaction, leftItem, diff) => {
   */
  const isDeletedByUndoStack = (stack, id) => array.some(stack, /** @param {StackItem} s */ s => isDeleted(s.deletions, id));
  
@@ -294,7 +562,7 @@ index 10d633d..61c57c0 100644
  /**
   * Redoes the effect of this operation.
   *
-@@ -9634,7 +9689,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9634,7 +9705,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
    const ownClientID = doc.clientID;
    const redone = item.redone;
    if (redone !== null) {
@@ -303,7 +571,7 @@ index 10d633d..61c57c0 100644
    }
    let parentItem = /** @type {AbstractType<any>} */ (item.parent)._item;
    /**
-@@ -9652,7 +9707,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9652,7 +9723,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        return null
      }
      while (parentItem.redone !== null) {
@@ -312,7 +580,7 @@ index 10d633d..61c57c0 100644
      }
    }
    const parentType = parentItem === null ? /** @type {AbstractType<any>} */ (item.parent) : /** @type {ContentType} */ (parentItem.content).type;
-@@ -9667,9 +9722,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9667,9 +9738,18 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
         * @type {Item|null}
         */
        let leftTrace = left;
@@ -332,7 +600,7 @@ index 10d633d..61c57c0 100644
        }
        if (leftTrace !== null && /** @type {AbstractType<any>} */ (leftTrace.parent)._item === parentItem) {
          left = leftTrace;
-@@ -9684,7 +9748,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9684,7 +9764,9 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        let rightTrace = right;
        // trace redone until parent matches
        while (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item !== parentItem) {
@@ -343,7 +611,7 @@ index 10d633d..61c57c0 100644
        }
        if (rightTrace !== null && /** @type {AbstractType<any>} */ (rightTrace.parent)._item === parentItem) {
          right = rightTrace;
-@@ -9692,6 +9758,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9692,6 +9774,25 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        }
        right = right.right;
      }
@@ -369,7 +637,7 @@ index 10d633d..61c57c0 100644
    } else {
      right = null;
      if (item.right && !ignoreRemoteMapChanges) {
-@@ -9701,7 +9786,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
+@@ -9701,7 +9802,7 @@ const redoItem = (transaction, item, redoitems, itemsToDelete, ignoreRemoteMapCh
        while (left !== null && left.right !== null && (left.right.redone || isDeleted(itemsToDelete, left.right.id) || isDeletedByUndoStack(um.undoStack, left.right.id) || isDeletedByUndoStack(um.redoStack, left.right.id))) {
          left = left.right;
          // follow redone
@@ -378,6 +646,31 @@ index 10d633d..61c57c0 100644
        }
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
+diff --git a/src/structs/ContentType.js b/src/structs/ContentType.js
+index 630efeb..66db1da 100644
+--- a/src/structs/ContentType.js
++++ b/src/structs/ContentType.js
+@@ -116,7 +116,7 @@ export class ContentType {
+       }
+       item = item.right
+     }
+-    this.type._map.forEach(item => {
++    this.type._mapStorage?.forEach(item => {
+       if (!item.deleted) {
+         item.delete(transaction)
+       } else if (item.id.clock < (transaction.beforeState.get(item.id.client) || 0)) {
+@@ -139,9 +139,9 @@ export class ContentType {
+     this.type._start = null
+-    this.type._map.forEach(/** @param {Item | null} item */ (item) => {
++    this.type._mapStorage?.forEach(/** @param {Item | null} item */ (item) => {
+       while (item !== null) {
+         item.gc(store, true)
+         item = item.left
+       }
+     })
+-    this.type._map = new Map()
++    this.type._mapStorage = null
+   }
 diff --git a/src/structs/Item.js b/src/structs/Item.js
 index fca5827..5a4166c 100644
 --- a/src/structs/Item.js
@@ -511,6 +804,127 @@ index fca5827..5a4166c 100644
        }
        if (left && left.right !== null) {
          // It is not possible to redo this item because it conflicts with a
+diff --git a/src/types/AbstractType.js b/src/types/AbstractType.js
+index a83f3a5..653a4c1 100644
+--- a/src/types/AbstractType.js
++++ b/src/types/AbstractType.js
+@@ -253,3 +253,3 @@ export const callTypeObservers = (type, transaction, event) => {
+   }
+-  callEventHandlerListeners(changedType._eH, event, transaction)
++  if (changedType._directHandlers !== null) callEventHandlerListeners(changedType._directHandlers, event, transaction)
+ }
+@@ -259,15 +259,31 @@ export const callTypeObservers = (type, transaction, event) => {
+  * Abstract Yjs Type class
+  */
+ export class AbstractType {
++  get _map () {
++    return this._mapStorage ??= new Map()
++  }
++
++  set _map (value) {
++    this._mapStorage = value
++  }
++
++  get _eH () {
++    return this._directHandlers ??= createEventHandler()
++  }
++
++  get _dEH () {
++    return this._deepHandlers ??= createEventHandler()
++  }
++
+   constructor () {
+     /**
+      * @type {Item|null}
+      */
+     this._item = null
+     /**
+-     * @type {Map<string,Item>}
++     * @type {Map<string,Item>|null}
+      */
+-    this._map = new Map()
++    this._mapStorage = null
+     /**
+      * @type {Item|null}
+      */
+@@ -279,14 +295,14 @@ export class AbstractType {
+     this._length = 0
+     /**
+      * Event handlers
+-     * @type {EventHandler<EventType,Transaction>}
++     * @type {EventHandler<EventType,Transaction>|null}
+      */
+-    this._eH = createEventHandler()
++    this._directHandlers = null
+     /**
+      * Deep event handlers
+-     * @type {EventHandler<Array<YEvent<any>>,Transaction>}
++     * @type {EventHandler<Array<YEvent<any>>,Transaction>|null}
+      */
+-    this._dEH = createEventHandler()
++    this._deepHandlers = null
+     /**
+      * @type {null | Array<ArraySearchMarker>}
+      */
+@@ -828,7 +844,7 @@ export const typeListDelete = (transaction, parent, index, length) => {
+  * @function
+  */
+ export const typeMapDelete = (transaction, parent, key) => {
+-  const c = parent._map.get(key)
++  const c = parent._mapStorage?.get(key)
+   if (c !== undefined) {
+     c.delete(transaction)
+   }
+@@ -890,3 +906,3 @@ export const typeMapSet = (transaction, parent, key, value) => {
+   parent.doc ?? warnPrematureAccess()
+-  const val = parent._map.get(key)
++  const val = parent._mapStorage?.get(key)
+   return val !== undefined && !val.deleted ? val.content.getContent()[val.length - 1] : undefined
+@@ -905,7 +921,7 @@ export const typeMapGetAll = (parent) => {
+    */
+   const res = {}
+   parent.doc ?? warnPrematureAccess()
+-  parent._map.forEach((value, key) => {
++  parent._mapStorage?.forEach((value, key) => {
+     if (!value.deleted) {
+       res[key] = value.content.getContent()[value.length - 1]
+     }
+@@ -925,3 +941,3 @@ export const typeMapGetAll = (parent) => {
+   parent.doc ?? warnPrematureAccess()
+-  const val = parent._map.get(key)
++  const val = parent._mapStorage?.get(key)
+   return val !== undefined && !val.deleted
+@@ -937,7 +953,7 @@ export const typeMapHas = (parent, key) => {
+  * @function
+  */
+ export const typeMapGetSnapshot = (parent, key, snapshot) => {
+-  let v = parent._map.get(key) || null
++  let v = parent._mapStorage?.get(key) || null
+   while (v !== null && (!snapshot.sv.has(v.id.client) || v.id.clock >= (snapshot.sv.get(v.id.client) || 0))) {
+     v = v.left
+   }
+@@ -957,7 +973,7 @@ export const typeMapGetAllSnapshot = (parent, snapshot) => {
+    * @type {Object<string,any>}
+    */
+   const res = {}
+-  parent._map.forEach((value, key) => {
++  parent._mapStorage?.forEach((value, key) => {
+     /**
+      * @type {Item|null}
+      */
+diff --git a/src/utils/Transaction.js b/src/utils/Transaction.js
+index 44771b0..04f12bd 100644
+--- a/src/utils/Transaction.js
++++ b/src/utils/Transaction.js
+@@ -289,7 +289,7 @@ const cleanupTransactions = (transactionCleanups, i) => {
+         transaction.changedParentTypes.forEach((events, type) => {
+           // We need to think about the possibility that the user transforms the
+           // Y.Doc in the event.
+-          if (type._dEH.l.length > 0 && (type._item === null || !type._item.deleted)) {
++          if (type._deepHandlers !== null && type._deepHandlers.l.length > 0 && (type._item === null || !type._item.deleted)) {
+             events = events
+               .filter(event =>
+                 event.target._item === null || !event.target._item.deleted
 diff --git a/src/utils/UndoManager.js b/src/utils/UndoManager.js
 index 98410e4..c387710 100644
 --- a/src/utils/UndoManager.js
