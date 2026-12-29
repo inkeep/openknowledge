@@ -206,7 +206,7 @@ const RAISED_IN_UNIT = new RegExp(`(?<=\\p{L})[${RAISED_DIGITS}]`, 'gu');
 const RAISED = new RegExp(`[${RAISED_DIGITS}]`, 'g');
 const BESIDE_THE_NUMBER = String.raw`(?:[^\d.,^(-]|(?<=\p{L})[.,])*`;
 const ONE_NUMBER = new RegExp(
-  String.raw`^${BESIDE_THE_NUMBER}(?:(?<!\p{L})(-)${BESIDE_THE_NUMBER})?([.,]?\d(?:.*?\d)??)(e[+-]?\d+)?(?!e(?!\p{L}))[^\d+-]*$`,
+  String.raw`^${BESIDE_THE_NUMBER}(?:(?<!\p{L})(-)${BESIDE_THE_NUMBER})?([.,]?\d(?:.*?\d)??)(e[+-]?\d+)?(?!e(?!\p{L}))([^\d+-]*)$`,
   'isu',
 );
 const GROUPS_SET_APART = /^\d{1,3}(?:[ '’٬]\d{3})+(?!\d)/;
@@ -214,6 +214,51 @@ const PLAIN_NUMBER = /^(?:\d+\.?\d*|\.\d+)$/;
 const PRICE_OR_MEASURE = /[\p{L}\p{Sc}]/u;
 const GROUPED_BY_DOTS = /^[1-9]\d{0,2}(?:\.\d{3})+$/;
 const GROUPED_DIGITS = /^(?:\d+|\d{1,3}(?:[.,]\d{2,3})*[.,]\d{3})?$/;
+
+const NUMBER_SCALES = new Set(
+  [
+    'k mn bn tn thousand thousands million billion trillion trillions lakh lakhs crore crores',
+    'mil millón millones billón billones',
+    'mille millier milliers millions milliard milliards billions md mds',
+    'mi bi tri milhão milhões bilhão bilhões trilhão trilhões',
+    'tsd mio mrd bio tausend millionen milliarde milliarden billionen',
+    'rb jt ribu juta miliar triliun',
+    'tys mln mld bln tysiąc tysiące tysięcy tysiąca milion miliona miliony milionów miliard miliarda miliardy miliardów bilion biliona biliony bilionów',
+    'тыс млн млрд трлн тысяча тысячи тысяч миллион миллиона миллионов миллиард миллиарда миллиардов триллион триллиона триллионов',
+    'ألف آلاف مليون ملايين مليار مليارات تريليون ترليون',
+    'हजार हज़ार लाख करोड़ करोड अरब खरब नील मिलियन बिलियन ट्रिलियन',
+    'হা লা শত কো হাজার লাখ লক্ষ কোটি মিলিয়ন বিলিয়ন ট্রিলিয়ন',
+    'ہزار لاکھ کروڑ ارب کھرب ملین بلین ٹریلین',
+  ].flatMap((words) => words.split(' ')),
+);
+
+const PLACE_VALUE =
+  /^[\s.,]*(?:[十万萬亿億십천만억]|[百백](?![分帕분])|조(?!각)|[千兆](?![兆米瓦赫帕焦伏卡升安牛]|克(?![朗拉])|字[节節]|比特|位元))/u;
+
+const CURRENCY_CODES = [...Intl.supportedValuesOf('currency'), 'CNH'].join('|');
+const ATTACHED_CURRENCY = new RegExp(
+  String.raw`(?<=[\p{L}\p{M}])(?:[A-Z]{1,2}\p{Sc}|(?:${CURRENCY_CODES})\b)|(?<=^\s*\p{L}{1,2})(?:usd|eur|gbp)\b`,
+  'u',
+);
+const MONEY = new RegExp(
+  String.raw`\p{Sc}|(?<!\p{Script=Latin})(?:${CURRENCY_CODES}|RMB|usd|eur|gbp|Rs|[Dd]ollars?|[Ee]uros?)(?!\p{Script=Latin})`,
+  'u',
+);
+const SCALES_ONLY_OF_MONEY = new Set(['m', 'mm', 'cr', 'l']);
+
+function hasNumberScale(suffix: string, text: string, isDecimalComma: boolean): boolean {
+  if (PLACE_VALUE.test(suffix)) return true;
+  if (/^\s*[कअख]॰/u.test(suffix)) return true;
+  const measure = suffix.replace(ATTACHED_CURRENCY, ' ');
+  const unit = measure.match(/^[^\p{L}\p{M}/]*([\p{L}\p{M}]+)/u)?.[1];
+  if (!unit || unit === 'CR') return false;
+  if (/^(?:[MBT]|Cr)$/.test(unit)) return true;
+  const word = unit.toLowerCase();
+  const milesOrMinutes = isDecimalComma ? 'mn' : 'mi';
+  if (SCALES_ONLY_OF_MONEY.has(word) || word === milesOrMinutes)
+    return measure !== suffix || MONEY.test(text);
+  return NUMBER_SCALES.has(word);
+}
 
 function decimalSignIn(text: string, isDecimalComma: boolean): string | undefined {
   const signs = text.match(/[.,]/g) ?? [];
@@ -237,8 +282,8 @@ export function parseNumberInput(
     .replace(/[−–]/g, '-')
     .trim();
   if (text === '') return null;
-  const [, minus = '', entered, exponent = ''] = ONE_NUMBER.exec(text) ?? [];
-  if (entered === undefined) return undefined;
+  const [, minus = '', entered, exponent = '', suffix = ''] = ONE_NUMBER.exec(text) ?? [];
+  if (entered === undefined || hasNumberScale(suffix, text, isDecimalComma)) return undefined;
   const isGroupedByDots =
     isDecimalComma &&
     !exponent &&

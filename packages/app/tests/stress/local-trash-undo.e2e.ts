@@ -43,6 +43,20 @@ function toast(page: Page, text: string) {
     .filter({ hasText: text });
 }
 
+async function recordNoticeTitles(page: Page): Promise<() => Promise<string[]>> {
+  const titles = await page.evaluateHandle(() => {
+    const seen = new Map<Element, string>();
+    new MutationObserver(() => {
+      for (const title of document.querySelectorAll(
+        '[data-slot="toast-viewport"] [data-slot="notice-title"]',
+      ))
+        if (!seen.has(title)) seen.set(title, title.textContent ?? '');
+    }).observe(document.body, { childList: true, subtree: true });
+    return seen;
+  });
+  return () => titles.evaluate((seen) => [...seen.values()]);
+}
+
 function leafHeading(page: Page) {
   return page.getByRole('main').getByRole('heading', { name: 'Leaf', exact: true });
 }
@@ -279,4 +293,41 @@ test('a rename and a drag move in the sidebar undo with Cmd/Ctrl+Z, the rename r
       { kind: 'file', path: NUDGE },
     ]);
   }
+});
+
+test('Back to a page in a folder just trashed here leaves only the Trash notice', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  await api.seedDocs([
+    { name: PAGE, markdown: '# Page\n' },
+    { name: `${FOLDER}/leaf`, markdown: '# Leaf\n' },
+  ]);
+  await page.goto(`/#/${PAGE}.md`);
+  await sidebarTreeItem(page, FOLDER).click();
+  await sidebarTreeItem(page, 'leaf.md').dblclick();
+  await expect(leafHeading(page)).toBeVisible();
+  const noticesSoFar = await recordNoticeTitles(page);
+  await deleteFolderFromSidebar(page);
+  await expect.poll(noticesSoFar).toEqual([`Moved ${FOLDER}/ to the Trash`]);
+  await expect(page).toHaveURL(`/#/${PAGE}.md`);
+
+  const returning = page.waitForURL(`/#/${FOLDER}/leaf.md`);
+  await page.goBack();
+  await returning;
+  await expect(page).toHaveURL(`/#/${PAGE}.md`);
+
+  await pressOutsideTextFields(page, 'ControlOrMeta+z');
+  await expect(sidebarTreeItem(page, FOLDER)).toBeVisible();
+  await page.goto(`/#/${FOLDER}/leaf.md`);
+  await expect(leafHeading(page)).toBeVisible();
+  await brainFileActions(workerServer.baseURL).delete({ kind: 'file', path: `${FOLDER}/leaf.md` });
+  await expect
+    .poll(noticesSoFar)
+    .toEqual([
+      `Moved ${FOLDER}/ to the Trash`,
+      `Restored ${FOLDER}/`,
+      'Closed leaf.md because it was deleted elsewhere.',
+    ]);
 });

@@ -1990,21 +1990,45 @@ export function DocumentProvider({
         );
       })();
     });
-    const deletedHere = new WeakSet<HocuspocusProvider>();
-    const stopTrackingDeletes = subscribeToLocalDeletes((target, request) => {
+    const deletedPaths = new Set<string>();
+    const deletedConnections = new WeakSet<HocuspocusProvider>();
+    const unansweredDeletions = new Set<ReadonlySet<string>>();
+    const forgetDeletionsOfReopenedPages = () => {
       for (const [path, entry] of p.entries) {
-        const { provider } = entry;
-        if (target.kind === 'file') {
-          const id = listedDocumentId(keyedRef.current.items, path);
-          if (id === undefined ? path !== target.path : id !== target.id) continue;
-        } else if (!removalCovers(target, { kind: 'file', path })) continue;
-        if (deletedHere.has(provider)) continue;
-        deletedHere.add(provider);
-        void request.catch((error: unknown) => {
-          if (!publicApiChangeMayHaveApplied(classifyPublicApiError(error)))
-            deletedHere.delete(provider);
-        });
+        if (!entry.hasSynced || deletedConnections.has(entry.provider)) continue;
+        if ([...unansweredDeletions].some((paths) => paths.has(path))) continue;
+        deletedPaths.delete(path);
       }
+    };
+    const stopTrackingDeletes = subscribeToLocalDeletes((target, request) => {
+      const isDeleted = (path: string) => {
+        if (target.kind !== 'file') return removalCovers(target, { kind: 'file', path });
+        const id = listedDocumentId(keyedRef.current.items, path);
+        return id === undefined ? path === target.path : id === target.id;
+      };
+      const listed = target.kind === 'file' ? [target.path] : currentDocumentIndex().paths;
+      const paths = new Set([...listed, ...p.entries.keys()].filter(isDeleted));
+      const newPaths = [...paths].filter((path) => !deletedPaths.has(path));
+      const newConnections = new Set<HocuspocusProvider>();
+      const addOpenConnections = () => {
+        for (const path of paths) {
+          const provider = p.peek(path)?.provider;
+          if (!provider || deletedConnections.has(provider)) continue;
+          deletedConnections.add(provider);
+          newConnections.add(provider);
+        }
+      };
+      for (const path of newPaths) deletedPaths.add(path);
+      addOpenConnections();
+      unansweredDeletions.add(paths);
+      void request
+        .then(addOpenConnections, (error: unknown) => {
+          if (publicApiChangeMayHaveApplied(classifyPublicApiError(error)))
+            return addOpenConnections();
+          for (const path of newPaths) deletedPaths.delete(path);
+          for (const connection of newConnections) deletedConnections.delete(connection);
+        })
+        .finally(() => unansweredDeletions.delete(paths));
     });
     const conflictHeldRemoval = createConflictHeldRemoval({
       read: readCloudConflict,
@@ -2021,7 +2045,8 @@ export function DocumentProvider({
             const brain = getBrainScopeSignal();
             const announce =
               entry !== null &&
-              !deletedHere.has(entry.provider) &&
+              !deletedPaths.has(documentPath) &&
+              !deletedConnections.has(entry.provider) &&
               !isProjectSkillBundlePath(documentPath) &&
               !isManagedArtifactRoom(documentPath) &&
               !isNoteWindow() &&
@@ -2068,7 +2093,10 @@ export function DocumentProvider({
     });
     p.setOnDocDeleted(conflictHeldRemoval.docDeleted);
 
-    p.setOnChange(commitSnapshot);
+    p.setOnChange(() => {
+      forgetDeletionsOfReopenedPages();
+      commitSnapshot();
+    });
 
     if (readOnlyDocument !== undefined)
       return () => {

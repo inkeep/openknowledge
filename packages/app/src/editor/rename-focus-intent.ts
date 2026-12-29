@@ -6,7 +6,11 @@ import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { hashNamesDocument } from '@/lib/doc-hash';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { getEditorForDoc } from './active-editor';
-import { DOCUMENT_SCROLL_HOST_SELECTOR } from './document-scrollports';
+import {
+  DOCUMENT_SCROLL_HOST_SELECTOR,
+  FULL_PAGE_CM_SCROLLPORTS,
+  focusPageForReading,
+} from './document-scrollports';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
 import { type HeldInput, heldKeyInput, replayIntoProseMirror } from './rename-focus-held-input';
 import { getEditorView } from './utils/get-editor-view';
@@ -23,10 +27,26 @@ type FocusIntent = {
   reason: 'dom-owner' | 'explicit-ui';
   actionInFlight: boolean;
   keepTreeFocus?: boolean;
+  reading?: boolean;
   sourceSelection: { anchor: number; head: number; place: SelectionPlace | null } | null;
   sourceDom: HTMLElement | null;
   unsubscribeRoute: () => void;
 };
+
+const readingPanes = new WeakSet<HTMLElement>();
+
+function readingPaneOf(dom: Element): HTMLElement | null {
+  return dom.closest<HTMLElement>(
+    `${FULL_PAGE_CM_SCROLLPORTS.textDocEditor}, ${DOCUMENT_SCROLL_HOST_SELECTOR}`,
+  );
+}
+
+export function rememberPageFocus(target: Element): void {
+  const pane = readingPaneOf(target);
+  if (!pane) return;
+  if (target === pane) readingPanes.add(pane);
+  else readingPanes.delete(pane);
+}
 
 let activeIdentity: FocusIdentity = null;
 let pending: FocusIntent | null = null;
@@ -179,7 +199,12 @@ function takesTyping(documentPath: string | null): boolean {
 }
 
 function holdsInputFor(event: Event): boolean {
-  if (!pending || !takesTyping(pending.toDocumentPath ?? pending.fromDocumentPath)) return false;
+  if (
+    !pending ||
+    pending.reading ||
+    !takesTyping(pending.toDocumentPath ?? pending.fromDocumentPath)
+  )
+    return false;
   const { target } = event;
   if (isPageItself(target)) return true;
   if (isFileTree(target)) return !isEditableKeyboardTarget(event.composedPath()[0] ?? null);
@@ -256,8 +281,13 @@ function isEditorTarget(target: EventTarget | null): boolean {
 }
 
 function onFocusIn(event: FocusEvent): void {
-  if (isPageItself(event.target)) return;
+  if (isPageItself(event.target)) {
+    if (pending?.fromDocumentPath && pending.sourceDom)
+      pending.reading ||= event.target === readingPaneOf(pending.sourceDom);
+    return;
+  }
   if (isEditorTarget(event.target)) {
+    if (pending?.reading) pending.reading = false;
     queueMicrotask(() => releaseIntoPageAt(document.activeElement));
     return;
   }
@@ -428,7 +458,10 @@ export function beginExplicitRenameFocus(
   cancelRenameFocusIntent();
   if (activeIdentity && activeIdentity.documentPath !== fromDocumentPath) return null;
   const mode = activeIdentity?.mode ?? null;
+  const sourceDom = editingDom(fromDocumentPath, mode);
+  const pane = sourceDom && readingPaneOf(sourceDom);
   return setPending({
+    reading: !!pane && readingPanes.has(pane),
     fromDocumentPath,
     keepTreeFocus,
     toDocumentPath: null,
@@ -436,7 +469,7 @@ export function beginExplicitRenameFocus(
     reason: 'explicit-ui',
     actionInFlight: true,
     sourceSelection: null,
-    sourceDom: editingDom(fromDocumentPath, mode),
+    sourceDom,
   });
 }
 
@@ -499,6 +532,13 @@ export function claimRenameFocus(
   if (pending.keepTreeFocus && heldInput.length === 0 && isFileTree(document.activeElement)) {
     cancelRenameFocusIntent(pending.generation);
     return false;
+  }
+  if (pending.reading) {
+    if (!settled) return false;
+    const pane = readingPaneOf(target);
+    cancelRenameFocusIntent(pending.generation);
+    focusPageForReading(pane);
+    return document.activeElement === pane;
   }
   if (lastClaimedMount === mount) {
     if (!settled) return false;

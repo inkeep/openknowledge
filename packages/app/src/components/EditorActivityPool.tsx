@@ -27,7 +27,7 @@ import type { LandingHandle } from '@/editor/landing-controller';
 import { clearMountId, getMountId, setMountId } from '@/editor/mount-id-registry';
 import { PendingBrainPresence } from '@/editor/PendingBrainPresence';
 import type { ServerRestartRecoveryState } from '@/editor/provider-pool';
-import { publishRenameFocusIdentity } from '@/editor/rename-focus-intent';
+import { publishRenameFocusIdentity, rememberPageFocus } from '@/editor/rename-focus-intent';
 import {
   BODY_ANCHOR_ATTR,
   consumeAnchorPreservingTopScroll,
@@ -859,6 +859,7 @@ export function ScrollPreservingContainer({
   return (
     <section
       ref={ref}
+      onFocusCapture={(event) => rememberPageFocus(event.target)}
       data-testid="editor-scroll-container"
       aria-label={isActive ? documentPath : undefined}
       tabIndex={-1}

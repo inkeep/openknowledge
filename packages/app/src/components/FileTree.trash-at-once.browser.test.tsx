@@ -2,11 +2,12 @@ import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { offlineWithoutServer } from '@/lib/server-reachability';
+import type { BrainFilesStandIn } from '@/test-utils/brain-files-stand-in.test-helper';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { sentFileDelete } from './file-tree-delete-window.test-helper';
 import { openPaneWindow } from './pane-window.test-helper';
-import { recordNoticeAttachments } from './ui/base-toast.test-helper';
+import { noticeTitlesUntilNow, recordNoticeAttachments } from './ui/base-toast.test-helper';
 
 const FILE_ERROR =
   'The trash could not keep this item, so nothing was deleted. OpenKnowledge could not move the file to the trash (EBUSY: resource busy or locked). Delete it again once that error clears.';
@@ -41,16 +42,23 @@ function held() {
   return { answer, release: answered.resolve };
 }
 
-async function openTrashWindow(answerDelete: DeleteAnswer) {
+async function openTrashWindow(answerDelete: DeleteAnswer, firstOpening?: Promise<void>) {
   const deletes: string[] = [];
   let listings = 0;
+  const heldListing = Promise.withResolvers<void>();
   let listingHold: Promise<void> | undefined;
+  let openedFiles: BrainFilesStandIn | undefined;
   const { files } = await openPaneWindow({
     documents: ['source.md', 'other.md', 'notes/Ideas.md'],
+    documentOpened: (path) =>
+      openedFiles !== undefined && openedFiles.idAt(path) === undefined
+        ? Promise.withResolvers<void>().promise
+        : firstOpening,
     answerRequest: (url, init, files) => {
       const answered = () => files.answer(url, init) ?? Response.error();
       if (url.pathname.endsWith('/files') && listingHold !== undefined) {
         listings += 1;
+        heldListing.resolve();
         return listingHold.then(answered);
       }
       const sent = sentFileDelete(url, init);
@@ -61,10 +69,12 @@ async function openTrashWindow(answerDelete: DeleteAnswer) {
       return answerDelete(answered);
     },
   });
+  openedFiles = files;
   return {
     files,
     deletes,
     listings: () => listings,
+    heldListing: heldListing.promise,
     holdListings: () => {
       const gate = Promise.withResolvers<void>();
       onTestFinished(() => gate.resolve());
@@ -169,6 +179,135 @@ test.each([
     expect(notices()).toEqual([notice]);
   },
 );
+
+async function openThenClose(path: string): Promise<void> {
+  window.location.hash = `#/${path}`;
+  await expect.poll(() => window.__providerPool?.peek(path)?.hasSynced).toBe(true);
+  window.location.hash = '#/other.md';
+  await expect.poll(() => window.__providerPool?.getActivePath()).toBe('other.md');
+  await page.getByRole('button', { name: path, exact: true }).hover();
+  await page.getByRole('button', { name: `Close ${path}`, exact: true }).click();
+  await expect.poll(() => window.__providerPool?.peek(path)).toBeNull();
+}
+
+async function goBackTo(path: string): Promise<void> {
+  window.history.back();
+  await expect.poll(() => window.__providerPool?.getActivePath()).toBe(path);
+}
+
+async function noticesOnceServerCloses(path: string): Promise<string[]> {
+  const provider = window.__activeProvider;
+  if (!provider) throw new Error('The deleted page has no connection');
+  const pageBehind = page.getByRole('region', { name: 'other.md', exact: true });
+  await expect.element(page.getByRole('button', { name: path, exact: true })).toBeVisible();
+  await expect.element(pageBehind).not.toBeInTheDocument();
+  emitProviderEvent(provider, 'authenticationFailed', { reason: 'doc-deleted' });
+  await expect.element(pageBehind).toBeVisible();
+  return noticeTitlesUntilNow();
+}
+
+function closedAsDeletedElsewhere(path: string): string {
+  return `Closed ${path.split('/').at(-1)} because it was deleted elsewhere.`;
+}
+
+function undoButton() {
+  return page.getByRole('button', { name: 'Undo', exact: true });
+}
+
+test.each([
+  { trashedItem: 'source.md', visited: 'source.md' },
+  { trashedItem: 'notes', visited: 'notes/Ideas.md' },
+])(
+  'Back to $visited, closed before Trash of $trashedItem, does not say it was deleted elsewhere',
+  async ({ trashedItem, visited }) => {
+    await openTrashWindow(trashed);
+    await openThenClose(visited);
+    await moveToTrash(trashedItem);
+    await expect.element(undoButton()).toBeVisible();
+    await goBackTo(visited);
+    expect(await noticesOnceServerCloses(visited)).not.toContain(closedAsDeletedElsewhere(visited));
+  },
+);
+
+test.each(['before', 'after'])(
+  'Back to a page that still opens while Trash of its folder is on its way does not say it was deleted elsewhere when the server closes it %s its answer, nor on a later visit',
+  async (closed) => {
+    const visited = 'notes/Ideas.md';
+    const pending = held();
+    const server = await openTrashWindow(pending.answer);
+    const elsewhere = closedAsDeletedElsewhere(visited);
+    await openThenClose(visited);
+    await moveToTrash('notes');
+    await expect.poll(() => server.deletes).toEqual(['notes']);
+    await goBackTo(visited);
+    await expect.poll(() => window.__providerPool?.peek(visited)?.hasSynced).toBe(true);
+    if (closed === 'before')
+      expect(await noticesOnceServerCloses(visited)).not.toContain(elsewhere);
+    const releaseListings = server.holdListings();
+    pending.release(trashed);
+    await server.heldListing;
+    if (closed === 'after') expect(await noticesOnceServerCloses(visited)).not.toContain(elsewhere);
+    releaseListings();
+    await expect.element(undoButton()).toBeVisible();
+
+    window.location.hash = `#/${visited}`;
+    await expect.poll(() => window.__providerPool?.getActivePath()).toBe(visited);
+    expect(await noticesOnceServerCloses(visited)).not.toContain(elsewhere);
+  },
+);
+
+test.each([
+  { trashedItem: 'source.md', visited: 'source.md' },
+  { trashedItem: 'notes', visited: 'notes/Ideas.md' },
+])(
+  'Back to $visited says it was deleted elsewhere when it came back from Trash of $trashedItem, was open here again, and somebody else then deleted it',
+  async ({ trashedItem, visited }) => {
+    const server = await openTrashWindow(trashed);
+    const id = server.files.idAt(visited);
+    await openThenClose(visited);
+    await moveToTrash(trashedItem);
+    await undoButton().click();
+    await expect.element(row(trashedItem)).toBeVisible();
+    await openThenClose(visited);
+    server.files.answer(new URL(`/v1/brains/local/documents/${id}`, window.location.origin), {
+      method: 'DELETE',
+    });
+    await goBackTo(visited);
+    expect(await noticesOnceServerCloses(visited)).toContain(closedAsDeletedElsewhere(visited));
+  },
+);
+
+test('a page trashed again before it has reopened after Undo is not called deleted elsewhere', async () => {
+  const pending = held();
+  const opening = Promise.withResolvers<void>();
+  onTestFinished(() => opening.resolve());
+  let answered = 0;
+  const server = await openTrashWindow((trash) => {
+    answered += 1;
+    return answered === 1 ? trash() : pending.answer(trash);
+  }, opening.promise);
+  const notices = recordNoticeAttachments();
+  window.location.hash = '#/other.md';
+  await expect.poll(() => window.__providerPool?.getActivePath()).toBe('other.md');
+  await moveToTrash('source.md');
+  await undoButton().click();
+  await expect.element(row('source.md')).toBeVisible();
+  window.location.hash = '#/source.md';
+  await expect.poll(() => window.__providerPool?.getActivePath()).toBe('source.md');
+  expect(window.__providerPool?.peek('source.md')?.hasSynced).toBe(false);
+
+  await moveToTrash('source.md');
+  await expect.poll(() => server.deletes).toHaveLength(2);
+  opening.resolve();
+  await expect.poll(() => window.__providerPool?.peek('source.md')?.hasSynced).toBe(true);
+  await noticesOnceServerCloses('source.md');
+  pending.release(trashed);
+
+  const moved = 'Moved source.md to the Trash';
+  await expect
+    .poll(() => notices().filter((title) => title === moved || title.endsWith('elsewhere.')))
+    .toEqual([moved, moved]);
+});
 
 test('Move to Trash takes the page a person saw, not the one another person has put under its name since', async () => {
   const { files, deletes } = await openTrashWindow(trashed);

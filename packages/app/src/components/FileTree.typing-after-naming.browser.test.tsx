@@ -468,3 +468,116 @@ test('what is typed after Undo has moved the open page back is in it, also when 
   await eventually(() => linesOf('beta.md')).toEqual([`ab${BRAIN_NOTE_TEXT}`]);
   expect(sentPaths('rename')).toHaveLength(4);
 });
+
+const LONG_PAGE = `See [[#Details]]\n\n${'Introduction.\n\n'.repeat(30)}## Details\n\n${'Example.\n\n'.repeat(40)}`;
+
+function region(name: string) {
+  return page.getByRole('region', { name, exact: true });
+}
+
+function headingBelowTop(name: string): number {
+  const pane = region(name);
+  const heading = pane.getByRole('heading', { name: 'Details', exact: true });
+  return heading.element().getBoundingClientRect().top - pane.element().getBoundingClientRect().top;
+}
+
+async function expectSpaceScrollsPastTheHeading(name: string): Promise<void> {
+  await expect.element(region(name)).toHaveFocus();
+  await eventually(() => Math.abs(headingBelowTop(name))).toBeLessThan(150);
+  await userEvent.keyboard('{ }');
+  await eventually(() => headingBelowTop(name)).toBeLessThan(-150);
+  await expect
+    .element(page.getByRole('button', { name: 'Wiki link: Details' }))
+    .toBeInTheDocument();
+}
+
+test('Space after following a heading and renaming the page scrolls past the heading and keeps the link', async () => {
+  await openFilesWindow({ documents: ['source.md'], documentText: () => LONG_PAGE });
+  await row('source.md').dblClick();
+  await page.getByRole('button', { name: 'Wiki link: Details' }).click();
+  await expect.element(region('source.md')).toHaveFocus();
+  await eventually(() => Math.abs(headingBelowTop('source.md'))).toBeLessThan(150);
+
+  await row('source.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await nameField('source.md').fill('Summary');
+  await userEvent.keyboard('{Enter}');
+
+  await expectSpaceScrollsPastTheHeading('Summary.md');
+});
+
+test('clicking back into the text while renaming a page being read keeps the caret for typing', async () => {
+  const answer = held();
+  await openFilesWindow({
+    documents: ['source.md'],
+    documentText: () => 'See [[#Details]]\n\n## Details\n\nAt noon.',
+    changes: { rename: answer.answer },
+  });
+  await row('source.md').dblClick();
+  await page.getByRole('button', { name: 'Wiki link: Details' }).click();
+  await expect.element(page.getByRole('region', { name: 'source.md', exact: true })).toHaveFocus();
+  await row('source.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await nameField('source.md').fill('Summary');
+  await userEvent.keyboard('{Enter}');
+  await page.getByText('At noon.').click();
+  await userEvent.keyboard('{End} First');
+  answer.release();
+  await eventually(pageWithTheCursor).toBe('Summary.md');
+  await userEvent.keyboard(' second');
+  await eventually(() => linesOf('Summary.md')).toContain('At noon. First second');
+});
+
+test('following a heading while the rename is on its way keeps Space scrolling and the link', async () => {
+  const answer = held();
+  await openFilesWindow({
+    documents: ['source.md'],
+    documentText: () => LONG_PAGE,
+    changes: { rename: answer.answer },
+  });
+  await row('source.md').dblClick();
+  await page.getByText('Introduction.').first().click();
+  await eventually(pageWithTheCursor).toBe('source.md');
+  await row('source.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await nameField('source.md').fill('Summary');
+  await userEvent.keyboard('{Enter}');
+  await page.getByRole('button', { name: 'Wiki link: Details' }).click();
+  await expect.element(region('source.md')).toHaveFocus();
+  await eventually(() => Math.abs(headingBelowTop('source.md'))).toBeLessThan(150);
+  answer.release();
+
+  await expectSpaceScrollsPastTheHeading('Summary.md');
+});
+
+test.each([
+  { from: 'source.py', reads: '.cm-scroller' },
+  { from: 'source.md', reads: '.editor-doc-scroll' },
+])(
+  'Space scrolls the text file that $from becomes while it is being read',
+  async ({ from, reads }) => {
+    const text = Array.from({ length: 200 }, (_, line) => `line ${line}`).join('\n\n');
+    await openFilesWindow({ documents: ['other.md', from], documentText: () => text });
+    await row(from).dblClick();
+    await eventually(shownAddress).toBe(from);
+    await row('other.md').dblClick();
+    await eventually(shownAddress).toBe('other.md');
+    await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+    await page.getByTestId(`command-palette-nav-file-${from}`).click();
+    await eventually(() => document.activeElement?.matches(reads)).toBe(true);
+
+    await row(from).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+    await nameField(from).fill('ideas.py');
+    await userEvent.keyboard('{Enter}');
+
+    const scroller = () =>
+      document.querySelector(
+        '[data-ok-activity-host="ideas.py"] [data-text-doc-editor] .cm-scroller',
+      );
+    await eventually(() => scroller()?.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(scroller());
+    await userEvent.keyboard('{ }');
+    await eventually(() => scroller()?.scrollTop).toBeGreaterThan(100);
+  },
+);
