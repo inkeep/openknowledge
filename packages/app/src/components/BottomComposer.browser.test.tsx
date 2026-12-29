@@ -557,6 +557,51 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
+  test('while the bars make room for writing, Ask stays for its own focus and open menu and gives way to the page otherwise', async () => {
+    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+    const { container } = renderComposer();
+    container.setAttribute('data-writing-space', '');
+    const ask = screen.getByTestId('bottom-composer');
+    const height = () => ask.getBoundingClientRect().height;
+    await expect.poll(height).toBe(0);
+
+    await typePrompt('summarize this doc');
+    await expect.poll(height).toBeGreaterThan(0);
+    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
+    const option = await screen.findByTestId('ask-ai-agent-option-codex');
+    await expect
+      .poll(() => option.closest('[role="menu"]')?.contains(document.activeElement))
+      .toBe(true);
+    expect(height()).toBeGreaterThan(0);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('ask-ai-agent-option-codex')).toBeNull());
+
+    act(() => getInput().focus());
+    await pressEnterInPrompt();
+    await waitFor(() => expect(startThreadOpts).toHaveLength(1));
+    act(() => getInput().blur());
+    await expect.poll(height).toBe(0);
+    act(() => getInput().focus());
+    act(() => startThreadOpts[0]?.onSettled?.(false));
+    expect((await screen.findByRole('alert')).textContent).toContain('Message not sent.');
+    expect(height()).toBeGreaterThan(0);
+    act(() => getInput().blur());
+    await expect.poll(height).toBe(0);
+
+    container.removeAttribute('data-writing-space');
+    await expect.poll(height).toBeGreaterThan(0);
+    expect(screen.getByRole('alert').textContent).toContain('Message not sent.');
+    container.setAttribute('data-writing-space', '');
+
+    const otherMenu = document.body.appendChild(document.createElement('div'));
+    onTestFinished(() => otherMenu.remove());
+    otherMenu.setAttribute('data-composer-portal', '');
+    otherMenu.tabIndex = -1;
+    act(() => otherMenu.focus());
+    expect(document.activeElement).toBe(otherMenu);
+    await expect.poll(height).toBe(0);
+  });
+
   test('retrying an older message in a desktop agent leaves the notice that a newer one was not sent', async () => {
     dispatchImpl = () => Promise.resolve({ ok: false });
     registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });

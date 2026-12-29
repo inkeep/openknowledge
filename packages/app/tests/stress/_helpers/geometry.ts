@@ -18,9 +18,14 @@ export function caretVisible(editor: Locator) {
   return editor.evaluate((element) => {
     const selection = window.getSelection();
     if (!selection?.isCollapsed || !element.contains(selection.anchorNode)) return false;
+    const viewport = window.visualViewport;
+    if (!viewport) throw new Error('No visual viewport');
     const box = selection.getRangeAt(0).getBoundingClientRect();
-    return [box.top + 1, box.bottom - 1].every((y) =>
-      element.contains(document.elementFromPoint(box.x, y)),
+    return [box.top + 1, box.bottom - 1].every(
+      (y) =>
+        y >= viewport.offsetTop &&
+        y <= viewport.offsetTop + viewport.height &&
+        element.contains(document.elementFromPoint(box.x, y)),
     );
   });
 }

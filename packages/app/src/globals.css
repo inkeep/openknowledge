@@ -1491,8 +1491,64 @@ section[data-editor-pane-id] {
   inherits: false;
 }
 
+body:has([data-writing-space]) [data-slot="dialog-content"]:has([data-slot="command-input"]) {
+  top: 0;
+
+  @supports (anchor-name: --ok-editor-card) {
+    position-anchor: --ok-editor-card;
+    top: anchor(top, 0px);
+  }
+}
+
+[data-writing-space] [data-find-overlay] {
+  min-height: 2rem;
+  padding-top: 0;
+
+  search {
+    padding-block: 0;
+  }
+
+  & + .editor-page {
+    min-height: min(3.5lh, 50%, 100% - 2rem);
+  }
+}
+
+body:has([data-writing-space]) [data-app-header],
+[data-writing-space] :is([data-editor-area-header], [data-editor-footer]) {
+  display: none;
+}
+
+[data-slot="sidebar-wrapper"]:has(> [data-writing-space]) {
+  --ok-app-header-height: 0px;
+}
+
+[data-writing-space]
+  [data-testid="bottom-composer"]:not(
+    :focus-within,
+    :has([aria-haspopup="menu"][aria-expanded="true"])
+  ) {
+  height: 0;
+  padding-block: 0;
+  overflow: clip;
+}
+
+[data-writing-space] {
+  padding-bottom: 0;
+}
+
 .editor-doc-scroll {
+  overflow-anchor: auto;
   scroll-padding-bottom: var(--ask-composer-height, 0px);
+}
+
+[data-writing-space] .editor-doc-scroll {
+  overflow-anchor: none;
+
+  &::before {
+    content: "";
+    display: block;
+    height: max(0px, 100% - var(--writing-room));
+  }
 }
 .editor-doc-scroll :is(.ProseMirror, .cm-content) {
   /* STOP: add the trailing zone. This selector outranks .ProseMirror, so the inset alone leaves no band to click below the last block. */
@@ -2729,6 +2785,21 @@ body[data-editor-tab-dragging] * {
 .cm-editor .cm-panels .cm-search,
 [data-streamdown="code-block-body"] {
   @apply scrollbar-thin scrollbar-track-transparent scrollbar-thumb-muted-foreground/30 dark:scrollbar-thumb-muted-foreground/50;
+}
+
+[data-writing-space] .cm-editor .cm-panels .cm-search {
+  --search-inset: clamp(0px, 25cqh - 1rem, 8px);
+  padding-block: var(--search-inset);
+
+  :is(input.cm-textfield, .cm-button, button[name="close"]) {
+    height: min(2rem, 50cqh);
+    margin-block: 0;
+    line-height: normal;
+  }
+
+  button[name="close"] {
+    top: var(--search-inset);
+  }
 }
 
 /* UPSTREAM(shadcn@4.24.1): leaves these values inherited, so each step of the fade restyles everything inside. */

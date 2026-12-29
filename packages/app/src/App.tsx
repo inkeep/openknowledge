@@ -81,6 +81,7 @@ import {
   useDocumentTransition,
 } from '@/editor/DocumentContext';
 import { useDocumentAccess } from '@/editor/document-access';
+import { DOCUMENT_SCROLL_HOST_SELECTOR } from '@/editor/document-scrollports';
 import { EditorLifecycleFlush } from '@/editor/EditorLifecycleFlush';
 import type { EditorPaneState } from '@/editor/editor-panes';
 import {
@@ -140,6 +141,7 @@ import {
 } from '@/lib/brain-capabilities';
 import { getBrainScope, getBrainScopeGeneration } from '@/lib/brain-scope';
 import { announceSearchOpen } from '@/lib/cloud-search-open';
+import { COARSE_POINTER_QUERY } from '@/lib/coarse-pointer';
 import { subscribeToCreateUntitledFile } from '@/lib/create-file-events';
 import { nextFreePagePath, openCreatedPage, showCreatePageError } from '@/lib/create-page';
 import { createPageRequest } from '@/lib/create-page-request';
@@ -1170,8 +1172,12 @@ function fitAboveKeyboard(main: HTMLDivElement) {
   const viewport = window.visualViewport;
   const frame = main.parentElement;
   if (!viewport || !frame) return;
+  const touch = window.matchMedia(COARSE_POINTER_QUERY);
   const fit = () => {
-    if (viewport.scale !== 1 || viewport.height >= window.innerHeight) {
+    if (
+      (viewport.scale !== 1 && !main.hasAttribute('data-writing-space')) ||
+      viewport.height >= window.innerHeight
+    ) {
       main.style.top = '';
       main.style.maxHeight = '';
       return;
@@ -1180,11 +1186,53 @@ function fitAboveKeyboard(main: HTMLDivElement) {
     main.style.top = `${Math.max(0, -top)}px`;
     main.style.maxHeight = `${Math.max(0, viewport.height - Math.max(0, top))}px`;
   };
+  const bringBarsBack = () => {
+    shownPage.disconnect();
+    main.removeAttribute('data-writing-space');
+    main.style.removeProperty('--writing-room');
+    fit();
+  };
+  const shownPage = new ResizeObserver(([page]) => {
+    if (page?.target.clientHeight === 0) bringBarsBack();
+  });
+  const resize = (event: Event) => {
+    const barsAndTwoLines = 168;
+    const input = event.type === 'click' || event.type === 'keyup';
+    if (!touch.matches || viewport.scale > 1 || viewport.height >= barsAndTwoLines) {
+      if (!input) bringBarsBack();
+      return;
+    }
+    if (!main.hasAttribute('data-writing-space')) {
+      const focused = document.activeElement;
+      const scroller = focused?.closest(DOCUMENT_SCROLL_HOST_SELECTOR);
+      if (
+        focused instanceof HTMLElement &&
+        focused.isContentEditable &&
+        focused.closest('.tiptap-editor-portal-content, .source-editor') &&
+        scroller &&
+        main.contains(scroller)
+      ) {
+        const top = scroller.getBoundingClientRect().top - visibleTopPx(viewport);
+        const height = input ? viewport.height : barsAndTwoLines;
+        main.style.setProperty('--writing-room', `${height - top}px`);
+        main.setAttribute('data-writing-space', '');
+        shownPage.observe(scroller);
+      }
+    }
+    fit();
+  };
   fit();
-  viewport.addEventListener('resize', fit);
+  main.addEventListener('click', resize);
+  main.addEventListener('keyup', resize);
+  touch.addEventListener('change', resize);
+  viewport.addEventListener('resize', resize);
   viewport.addEventListener('scroll', fit);
   return () => {
-    viewport.removeEventListener('resize', fit);
+    shownPage.disconnect();
+    main.removeEventListener('click', resize);
+    main.removeEventListener('keyup', resize);
+    touch.removeEventListener('change', resize);
+    viewport.removeEventListener('resize', resize);
     viewport.removeEventListener('scroll', fit);
   };
 }

@@ -309,7 +309,8 @@ export function BottomComposer({
       frame = requestAnimationFrame(step);
     };
     const card = cardRef.current;
-    if (dismissed || !card) {
+    const overlay = overlayRef.current;
+    if (dismissed || !card || !overlay) {
       followBottom();
       return () => {
         clampRef.current?.();
@@ -317,11 +318,13 @@ export function BottomComposer({
     }
     const apply = () => {
       followBottom();
-      publishAskComposerHeight(card.offsetHeight + ASK_COMPOSER_HEIGHT_RESERVE_PX);
+      publishAskComposerHeight(
+        overlay.offsetHeight === 0 ? null : card.offsetHeight + ASK_COMPOSER_HEIGHT_RESERVE_PX,
+      );
     };
     apply();
     const observer = new ResizeObserver(() => keepWrittenLineAbove(documentPath, apply));
-    observer.observe(card);
+    observer.observe(overlay);
     return () => {
       observer.disconnect();
       followBottom();

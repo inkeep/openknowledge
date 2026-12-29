@@ -53,6 +53,7 @@ export function EditorFooter({
   const { words, chars, tokens } = active;
   return (
     <section
+      data-editor-footer=""
       aria-label={
         !statsShown
           ? t`Editor status bar`

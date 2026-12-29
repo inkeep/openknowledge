@@ -3,12 +3,14 @@ import { expect, test } from './_helpers/fixtures.ts';
 import {
   blockMarker,
   caretVisible,
+  centerOf,
   expectReadingPlace,
   generateTallDoc,
   ownsItsCentre,
   scrollWysiwygBlockToTop,
   selectText,
   settleFrames,
+  toggleMode,
 } from './_helpers/index.ts';
 import { waitForActiveProviderSynced } from './_helpers/provider.ts';
 
@@ -41,6 +43,21 @@ function panBy(page: Page, offset: number, measuresFrom: 'the page' | 'its visib
     },
     { offset, shifted: measuresFrom === 'its visible part' },
   );
+}
+
+async function doubleTap(page: Page, point: { x: number; y: number }) {
+  const session = await page.context().newCDPSession(page);
+  const start = Date.now() / 1000;
+  await Promise.all(
+    [0, 0.02, 0.1, 0.12].map((after, step) =>
+      session.send('Input.dispatchTouchEvent', {
+        type: step % 2 === 0 ? 'touchStart' : 'touchEnd',
+        touchPoints: step % 2 === 0 ? [point] : [],
+        timestamp: start + after,
+      }),
+    ),
+  );
+  await session.detach();
 }
 
 test('on a phone a comment marker stays beside the text, and opening the comment shows its passage above the comments without moving the page sideways', async ({
@@ -580,6 +597,303 @@ for (const position of ['above', 'below', 'in sight'] as const) {
     await check('a line at the end of a low page when Ask AI comes back', false);
   });
 }
+
+for (const mode of ['page', 'Markdown'] as const) {
+  test(`turning a phone keeps the line being written in sight in the ${mode} editor`, async ({
+    page,
+    api,
+  }) => {
+    await api.seedDocs([
+      { name: 'Picnic', markdown: 'Bring plates.\n\nPack the basket.\n\nMeet at noon.' },
+    ]);
+    await page.goto('/#/Picnic.md');
+    await waitForActiveProviderSynced(page);
+    await page.setViewportSize({ width: 852, height: 393 });
+    if (mode === 'Markdown') await toggleMode(page, 'source');
+    const editor =
+      mode === 'page'
+        ? page.getByLabel('Page content', { exact: true })
+        : page.locator('.source-editor .cm-content');
+    await editor.getByText('Pack the basket.').tap();
+    await page.keyboard.press('End');
+    await expect.poll(() => caretVisible(editor)).toBe(true);
+    await settleFrames(page);
+    const bar = page.locator('[data-app-header]');
+    await expect(bar).toBeVisible();
+    const lineTop = () =>
+      editor.getByText('Pack the basket.').evaluate((line) => line.getBoundingClientRect().top);
+    for (const height of [275, 240, 170, 168, 167, 106, 52, 106, 170, 393]) {
+      const before = await lineTop();
+      await keyboard(page, height);
+      await settleFrames(page);
+      await expect.poll(() => caretVisible(editor), `at ${height}px`).toBe(true);
+      await expect(bar).toBeVisible({ visible: height >= 168 });
+      if (height === 167) expect(Math.abs((await lineTop()) - before)).toBeLessThanOrEqual(2);
+      if (height === 52) {
+        await page.keyboard.type(' Add fruit.');
+        await expect(editor).toContainText('Pack the basket. Add fruit.');
+        await expect.poll(() => caretVisible(editor)).toBe(true);
+      }
+    }
+  });
+}
+
+for (const [gesture, title] of [
+  ['click', 'a short window keeps both bars and edits the chosen word'],
+  ['tap', 'with the keyboard open a tap edits the word under the finger and leaves it in place'],
+  ['double tap', 'after the keyboard pans the page both taps land on the same word'],
+] as const) {
+  test.describe(gesture, () => {
+    const touch = gesture !== 'click';
+    test.use({ hasTouch: touch, isMobile: touch, viewport: { width: 852, height: 393 } });
+
+    test(title, async ({ page, api }) => {
+      await api.seedDocs([
+        {
+          name: 'Trip',
+          markdown: 'Bring the **maps**.\n\nCheck the tide.\n\nBook the train.\n\nPack the tent.',
+        },
+      ]);
+      await page.goto('/#/Trip.md');
+      await waitForActiveProviderSynced(page);
+      const editor = page.getByLabel('Page content', { exact: true });
+      const word = editor.getByText('maps', { exact: true });
+      const header = page.locator('[data-app-header]');
+      const toolbar = page.locator('[data-editor-area-header]');
+      if (touch) await keyboard(page, 160);
+      else await page.setViewportSize({ width: 852, height: 160 });
+      if (gesture === 'double tap') await panBy(page, 44, 'the page');
+      await word.scrollIntoViewIfNeeded();
+      await expect.poll(() => ownsItsCentre(word)).toBe(true);
+      await expect(editor).not.toBeFocused();
+      await expect(header).toBeVisible();
+      await expect(toolbar).toBeVisible();
+      const before = await centerOf(word);
+      if (gesture === 'click') await word.click();
+      else if (gesture === 'tap') await page.touchscreen.tap(before.x, before.y);
+      else await doubleTap(page, before);
+      await expect(editor).toBeFocused();
+      await settleFrames(page);
+      expect(await centerOf(word)).toEqual(before);
+      await page.keyboard.type('x');
+      await expect(editor).toContainText(
+        gesture === 'double tap' ? 'Bring the x.' : 'Bring the maxps.',
+      );
+      await expect(header).toBeVisible({ visible: !touch });
+      await expect(toolbar).toBeVisible({ visible: !touch });
+    });
+  });
+}
+
+for (const [mode, height, command] of [
+  ['page', 124, 'Find'],
+  ['Markdown', 52, 'Find'],
+  ['page', 52, 'Search'],
+] as const) {
+  test(`${command} opens with the whole field above the keyboard in the ${mode} editor`, async ({
+    page,
+    api,
+  }) => {
+    await api.seedDocs([{ name: 'List', markdown: 'Bread and milk.\n\nFruit and tea.' }]);
+    await page.goto('/#/List.md');
+    await waitForActiveProviderSynced(page);
+    await page.setViewportSize({ width: 852, height: 393 });
+    if (mode === 'Markdown') await toggleMode(page, 'source');
+    const editor =
+      mode === 'page'
+        ? page.getByLabel('Page content', { exact: true })
+        : page.locator('.source-editor .cm-content');
+    await editor.getByText('Bread and milk.').tap();
+    await expect(editor).toBeFocused();
+    await keyboard(page, height);
+    await expect(page.locator('[data-app-header]')).toBeHidden();
+    await page.keyboard.press(command === 'Find' ? 'ControlOrMeta+f' : 'ControlOrMeta+k');
+    const field =
+      command === 'Find'
+        ? page.getByRole('textbox', { name: 'Find', exact: true })
+        : page.getByRole('combobox', { name: 'Search files, folders, or commands' });
+    await expect(field).toBeFocused();
+    const wholeFieldVisible = () =>
+      field.evaluate((el) => {
+        const viewport = window.visualViewport;
+        if (!viewport) throw new Error('No visual viewport');
+        const { x, width, top, bottom } = el.getBoundingClientRect();
+        return (
+          top >= viewport.offsetTop &&
+          bottom <= viewport.offsetTop + viewport.height &&
+          [top + 1, bottom - 1].every((y) => document.elementFromPoint(x + width / 2, y) === el)
+        );
+      });
+    await expect.poll(wholeFieldVisible).toBe(true);
+    if (command === 'Find') {
+      await keyboard(page, 52);
+      await page.keyboard.type('tea');
+      await expect(field).toHaveValue('tea');
+      await settleFrames(page);
+      await expect.poll(wholeFieldVisible).toBe(true);
+    } else {
+      await panBy(page, 44, 'the page');
+      await expect.poll(wholeFieldVisible).toBe(true);
+    }
+  });
+}
+
+test('the first letter after closing Find with Escape shows above the keyboard', async ({
+  page,
+  api,
+}) => {
+  await api.seedDocs([{ name: 'List', markdown: 'Bread and milk.\n\nFruit and tea.' }]);
+  await page.goto('/#/List.md');
+  await waitForActiveProviderSynced(page);
+  await page.setViewportSize({ width: 852, height: 393 });
+  const editor = page.getByLabel('Page content', { exact: true });
+  const header = page.locator('[data-app-header]');
+  await editor.getByText('Bread and milk.').tap();
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+f');
+  const find = page.getByRole('textbox', { name: 'Find', exact: true });
+  await expect(find).toBeFocused();
+  await keyboard(page, 106);
+  await expect(header).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeFocused();
+  await expect(header).toBeHidden();
+  await page.keyboard.type('x');
+  await expect(editor).toContainText('x');
+  await expect.poll(() => caretVisible(editor)).toBe(true);
+});
+
+test('beside a hidden pane, opening another page or a folder brings the bars back until one writes again', async ({
+  page,
+  api,
+}) => {
+  await api.seedDocs([
+    { name: 'Trip', markdown: 'Check the tide.' },
+    { name: 'Luggage', markdown: 'Fill the bags.' },
+    { name: 'Weather', markdown: 'Watch the wind.' },
+    { name: 'Recipes/Soup', markdown: 'Chop the leeks.' },
+  ]);
+  await page.goto('/#/Trip.md');
+  await waitForActiveProviderSynced(page);
+  await page.setViewportSize({ width: 2200, height: 1000 });
+  const header = page.locator('[data-app-header]');
+  const openBySearch = async (name: string) => {
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByRole('combobox', { name: 'Search files, folders, or commands' }).fill(name);
+    const option = page.getByRole('option', { name: new RegExp(`^${name}`), selected: true });
+    await expect(option).toBeVisible();
+    await page.keyboard.press('Enter');
+  };
+  const trip = page.getByText('Check the tide.', { exact: true });
+  const luggage = page.getByText('Fill the bags.', { exact: true });
+  await page.getByTestId('editor-new-tab-button').click();
+  await openBySearch('Luggage');
+  await expect(luggage).toBeVisible();
+  await page.locator('[data-editor-tab-id="Trip.md"]').click({ button: 'right' });
+  await page.getByTestId('editor-tab-context-split-right').click();
+  await expect(trip).toBeVisible();
+  await expect(luggage).toBeVisible();
+  await page.setViewportSize({ width: 852, height: 160 });
+  await expect(luggage).toBeHidden();
+  await trip.tap();
+  await expect(header).toBeHidden();
+  await openBySearch('Weather');
+  const weather = page.getByText('Watch the wind.', { exact: true });
+  await expect(weather).toBeVisible();
+  await expect(trip).toBeHidden();
+  await expect(header).toBeVisible();
+  await weather.tap();
+  await expect(header).toBeHidden();
+  await openBySearch('Recipes');
+  await expect(weather).toBeHidden();
+  await expect(header).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Ask AI', exact: true })).toBeVisible();
+});
+
+test('the edited code stays visible when the phone changes width before the keyboard closes', async ({
+  page,
+  api,
+}) => {
+  const steps = Array.from({ length: 16 }, (_, i) => `Step ${i + 1}`);
+  await api.seedDocs([
+    {
+      name: 'Recipe',
+      markdown: [...steps, '```js\nlet cups = 4\n```', 'Serve warm.', ...steps].join('\n\n'),
+    },
+  ]);
+  await page.goto('/#/Recipe.md');
+  await waitForActiveProviderSynced(page);
+  const editor = page.getByLabel('Page content', { exact: true });
+  const code = editor.getByText('let cups = 4', { exact: true });
+  await code.evaluate((line) => line.scrollIntoView({ block: 'center' }));
+  await code.tap();
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('End');
+  await expect.poll(() => caretVisible(editor)).toBe(true);
+  await settleFrames(page);
+  await page.setViewportSize({ width: 852, height: 393 });
+  await keyboard(page, 106);
+  await settleFrames(page);
+  await page.setViewportSize({ width: 800, height: 393 });
+  await settleFrames(page);
+  await keyboard(page, 52);
+  await page.keyboard.type('2');
+  await expect(editor).toContainText('let cups = 42');
+  await expect.poll(() => caretVisible(editor)).toBe(true);
+  await settleFrames(page);
+  await page.setViewportSize({ width: 852, height: 393 });
+  await settleFrames(page);
+  await expect.poll(() => caretVisible(editor), 'back at the original width').toBe(true);
+  for (const height of [167, 168, 393]) {
+    await keyboard(page, height);
+    await settleFrames(page);
+    await expect.poll(() => caretVisible(editor), `at ${height}px`).toBe(true);
+  }
+});
+
+test('Ask takes the next words when opened over Markdown and keeps the draft separate', async ({
+  page,
+  api,
+}) => {
+  const steps = Array.from({ length: 24 }, (_, i) => `Step ${i + 1}.`);
+  await api.seedDocs([{ name: 'Instructions', markdown: steps.join('\n\n') }]);
+  await page.goto('/#/Instructions.md');
+  await waitForActiveProviderSynced(page);
+  await page.setViewportSize({ width: 852, height: 393 });
+  await toggleMode(page, 'source');
+  const editor = page.locator('.source-editor .cm-content');
+  const ask = page.getByRole('textbox', { name: 'Ask AI', exact: true });
+  await page.getByTestId('ask-ai-collapse').tap();
+  await editor.getByText('Step 1.', { exact: true }).tap();
+  await expect(editor).toBeFocused();
+  await keyboard(page, 124);
+  await expect(page.locator('[data-app-header]')).toBeHidden();
+  await page.keyboard.press('ControlOrMeta+Shift+l');
+  await expect(ask).toBeFocused();
+  await page.keyboard.type('Explain this');
+  await expect(ask).toHaveText('Explain this');
+  await expect.poll(() => caretVisible(ask)).toBe(true);
+  await keyboard(page, 393);
+  const line = editor.getByText('Step 15.', { exact: true });
+  await line.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await line.tap();
+  await page.keyboard.press('End');
+  await expect.poll(() => caretVisible(editor)).toBe(true);
+  await settleFrames(page);
+  await keyboard(page, 106);
+  await settleFrames(page);
+  await page.keyboard.type(' Done');
+  await expect.poll(() => caretVisible(editor)).toBe(true);
+  await settleFrames(page);
+  await keyboard(page, 52);
+  await settleFrames(page);
+  await page.keyboard.type('.');
+  await expect(editor).toContainText('Step 15. Done.');
+  await expect.poll(() => caretVisible(editor)).toBe(true);
+  await keyboard(page, 393);
+  await expect(ask).toBeVisible();
+  await expect(ask).toHaveText('Explain this');
+});
 
 test('a panel being read returns below the page unless closed while sideways', async ({
   page,
