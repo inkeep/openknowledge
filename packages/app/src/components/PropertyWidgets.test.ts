@@ -180,6 +180,20 @@ describe('PropertyWidgets — parseNumberInput', () => {
     expect(parseNumberInput(input, false)).toBe(expected);
   });
 
+  test.each([
+    ['R$ 1.500', 1500, 1.5],
+    ['12.500 €', 12500, 12.5],
+    ['−1.250 kg', -1250, -1.25],
+    ['0.750 kg', 0.75, 0.75],
+    ['1.500', 1.5, 1.5],
+    ['1.5e3', 1500, 1500],
+    ['1.234e3', 1234, 1234],
+    ['١٫٥٠٠ kg', 1.5, 1.5],
+  ])('%s reads as %j where a comma is the decimal sign, else as %j', (input, comma, point) => {
+    expect(parseNumberInput(input, true)).toBe(comma);
+    expect(parseNumberInput(input, false)).toBe(point);
+  });
+
   test('a lone comma before three digits follows the decimal sign of the computer', () => {
     expect(parseNumberInput('1,234', false)).toBe(1234);
     expect(parseNumberInput('1,234', true)).toBe(1.234);

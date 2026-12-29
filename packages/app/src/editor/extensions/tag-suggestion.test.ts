@@ -46,6 +46,12 @@ test.each<[string, Record<string, number>, string, string[]]>([
     'resume',
     ['résumé (2)', 'create resume'],
   ],
+  [
+    'a name is found without the strokes of its letters',
+    { łøđı: 2 },
+    'lodi',
+    ['łøđı (2)', 'create lodi'],
+  ],
   ['a name in another script can become a tag', { 日本: 2 }, '日本語', ['create 日本語']],
   ['a name that starts with a digit cannot', {}, '9invalid', []],
   ['a name that starts with a hyphen cannot', {}, '-bad', []],

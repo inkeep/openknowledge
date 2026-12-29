@@ -29,8 +29,9 @@ export interface PaletteQueryParts {
 export function pickedValueFilter(rest: string, picked: string | null): string | null {
   if (picked === null || picked === '') return null;
   const typed = rest.trimStart();
-  if (typed === picked) return '';
-  return typed.startsWith(`${picked} `) ? typed.slice(picked.length + 1) : null;
+  const name = typed.startsWith(`#${picked}`) ? `#${picked}` : picked;
+  if (typed === name) return '';
+  return typed.startsWith(`${name} `) ? typed.slice(name.length + 1) : null;
 }
 
 function partsAfter(
@@ -111,7 +112,7 @@ export function settledBrainsSearchText(settled: string, current: string): strin
 
 export function typedTagPick(query: string, knownTagNames: ReadonlySet<string>): string | null {
   if (!query.toLowerCase().startsWith(TAG_QUERY_PREFIX)) return null;
-  const typed = query.slice(TAG_QUERY_PREFIX.length).trimStart();
+  const typed = query.slice(TAG_QUERY_PREFIX.length).trimStart().replace(/^#/, '');
   const nameEnd = typed.indexOf(' ');
   if (nameEnd <= 0) return null;
   const name = typed.slice(0, nameEnd);

@@ -30,7 +30,7 @@ export function parseTagPaletteQuery(
   if (pickedTag !== null && pickedFilter !== null) {
     return { kind: 'tag-docs', tagName: pickedTag, filter: pickedFilter.trim() };
   }
-  const suffix = rest.replace(/^\s+/, '').trim();
+  const suffix = rest.trim().replace(/^#/, '');
   if (suffix && knownTagNames.has(suffix)) {
     return { kind: 'tag-docs', tagName: suffix, filter: '' };
   }

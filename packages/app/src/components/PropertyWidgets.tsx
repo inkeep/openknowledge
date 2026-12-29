@@ -210,6 +210,8 @@ const ONE_NUMBER = new RegExp(
 );
 const GROUPS_SET_APART = /^\d{1,3}(?:[ '’٬]\d{3})+(?!\d)/;
 const PLAIN_NUMBER = /^(?:\d+\.?\d*|\.\d+)$/;
+const PRICE_OR_MEASURE = /[\p{L}\p{Sc}]/u;
+const GROUPED_BY_DOTS = /^[1-9]\d{0,2}(?:\.\d{3})+$/;
 const GROUPED_DIGITS = /^(?:\d+|\d{1,3}(?:[.,]\d{2,3})*[.,]\d{3})?$/;
 
 function decimalSignIn(text: string, isDecimalComma: boolean): string | undefined {
@@ -236,7 +238,15 @@ export function parseNumberInput(
   if (text === '') return null;
   const [, minus = '', entered, exponent = ''] = ONE_NUMBER.exec(text) ?? [];
   if (entered === undefined) return undefined;
-  const digits = entered.replace(GROUPS_SET_APART, (groups) => groups.replace(/\D/g, ''));
+  const isGroupedByDots =
+    isDecimalComma &&
+    !exponent &&
+    !input.includes('٫') &&
+    PRICE_OR_MEASURE.test(text) &&
+    GROUPED_BY_DOTS.test(entered);
+  const digits = isGroupedByDots
+    ? entered.replaceAll('.', '')
+    : entered.replace(GROUPS_SET_APART, (groups) => groups.replace(/\D/g, ''));
   let written = digits;
   if (!PLAIN_NUMBER.test(digits)) {
     const decimal = decimalSignIn(digits, isDecimalComma);

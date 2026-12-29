@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { TagSummaryEntry } from '../editor/extensions/tag-suggestion.ts';
+import { splitPaletteQuery, typedTagPick } from './command-palette-filters.ts';
 import {
   filterTagDocs,
   filterTagList,
@@ -44,6 +45,41 @@ describe('parseTagPaletteQuery — mode discrimination', () => {
       kind: 'tag-docs',
       tagName: 'frontend',
       filter: '',
+    });
+  });
+
+  test('a tag typed with its # is the same tag', () => {
+    expect(parseTagPaletteQuery('tag:#sky/events', known('sky/events'))).toEqual({
+      kind: 'tag-docs',
+      tagName: 'sky/events',
+      filter: '',
+    });
+    expect(parseTagPaletteQuery('tag:#sky', known('sky/events'))).toEqual({
+      kind: 'tag-list',
+      query: 'sky',
+    });
+  });
+
+  test('words after a tag typed with its # look through the pages of that tag', () => {
+    const query = 'tag:#sky/events launch';
+    const pickedTag = typedTagPick(query, known('sky/events'));
+    expect(parseTagPaletteQuery(query, known('sky/events'), pickedTag)).toEqual({
+      kind: 'tag-docs',
+      tagName: 'sky/events',
+      filter: 'launch',
+    });
+    expect(
+      splitPaletteQuery(query, {
+        filters: true,
+        mentions: false,
+        comments: false,
+        pickedTag,
+        pickedMention: null,
+      }),
+    ).toEqual({
+      badge: { kind: 'tag', value: 'sky/events' },
+      prefix: 'tag:sky/events ',
+      text: 'launch',
     });
   });
 
