@@ -15468,12 +15468,15 @@ export class SyncCoordinator {
   }
 
   async #inventoryPass(): Promise<void> {
-    if (this.#inputsClosed() || this.#effectsClosed()) return;
+    if (this.#inputsClosed()) return;
     this.#log.debug(
       { event: 'inventory.start', diskFullHeld: this.#diskFull.held },
       'starting an inventory pass',
     );
-    if (!(await this.#git.revalidate())) return;
+    if (this.#effectsClosed() || !(await this.#git.revalidate())) {
+      this.#lastInventoryMs = 0;
+      return;
+    }
     if (this.#diskFull.held && !(await this.#diskSpaceRecovered())) return;
     return withSpan('daemon.inventory', {}, async (span) => {
       this.#injectFailure('inventory', { documentPath: null, relPath: null });
