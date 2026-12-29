@@ -654,7 +654,7 @@ function buildMdastToPmHandlers(
   }
 
   if (m.escapeMark) {
-    handlers.text = (node: Text) => {
+    handlers.text = (node: Text, parent?: MdastParent) => {
       const value: string = node.value ?? '';
       const sourceRaw = typeof node.data?.sourceRaw === 'string' ? node.data.sourceRaw : null;
       if (!value && !sourceRaw) return null;
@@ -663,37 +663,42 @@ function buildMdastToPmHandlers(
           ? schema.text(value, [m.sourceLiteral.create({ sourceRaw })])
           : schema.text(value);
       }
-      const escapedChars: Array<{ offset: number; char: string }> | undefined =
-        node.data?.escapedChars;
-      const entityRefSpans: Array<{ offset: number; length: number; raw: string }> | undefined =
-        node.data?.entityRefSpans;
-      if (!escapedChars?.length && !entityRefSpans?.length) {
-        return schema.text(value);
-      }
+      const escapedChars = node.data?.escapedChars ?? [];
+      const entityRefSpans = node.data?.entityRefSpans ?? [];
+      const isAddress = parent?.type === 'link' && escapedChars.length === 0;
+      if (isAddress && value.endsWith('\\')) return schema.text(value);
+      const keepsSpelling = m.sourceLiteral && value.endsWith('\\');
+      const plainText = (text: string) =>
+        schema.text(text, keepsSpelling ? [m.sourceLiteral.create({ sourceRaw: text })] : []);
+      const last = value.length - 1;
+      const endsInBareBackslash =
+        value.endsWith('\\') && !escapedChars.some(({ offset }) => offset === last);
       type Marker =
         | { kind: 'escape'; offset: number; length: number }
-        | { kind: 'entity'; offset: number; length: number; raw: string };
+        | { kind: 'literal'; offset: number; length: number; raw: string };
       const markers: Marker[] = [
-        ...(escapedChars ?? []).map(
-          (e) => ({ kind: 'escape', offset: e.offset, length: 1 }) as const,
-        ),
-        ...(entityRefSpans ?? []).map(
-          (e) => ({ kind: 'entity', offset: e.offset, length: e.length, raw: e.raw }) as const,
+        ...escapedChars.map((e) => ({ kind: 'escape', offset: e.offset, length: 1 }) as const),
+        ...entityRefSpans.map(
+          (e) => ({ kind: 'literal', offset: e.offset, length: e.length, raw: e.raw }) as const,
         ),
       ];
+      if (endsInBareBackslash) {
+        markers.push({ kind: 'literal', offset: last, length: 1, raw: '\\' });
+      }
+      if (markers.length === 0) return schema.text(value);
       markers.sort((a, b) => a.offset - b.offset);
       const coalesced: Marker[] = [];
       for (const marker of markers) {
         const prev = coalesced[coalesced.length - 1];
         if (
-          marker.kind === 'entity' &&
-          prev?.kind === 'entity' &&
+          marker.kind === 'literal' &&
+          prev?.kind === 'literal' &&
           prev.offset + prev.length === marker.offset &&
           decodeInlineWhitespaceNumericCharRefRun(prev.raw) !== null &&
           isInlineWhitespaceNumericCharRef(marker.raw)
         ) {
           coalesced[coalesced.length - 1] = {
-            kind: 'entity',
+            kind: 'literal',
             offset: prev.offset,
             length: prev.length + marker.length,
             raw: prev.raw + marker.raw,
@@ -707,7 +712,7 @@ function buildMdastToPmHandlers(
       for (const marker of coalesced) {
         if (marker.offset > lastIdx) {
           const segment = value.slice(lastIdx, marker.offset);
-          if (segment) fragments.push(schema.text(segment));
+          if (segment) fragments.push(plainText(segment));
         }
         if (marker.offset < value.length) {
           const segmentText = value.slice(marker.offset, marker.offset + marker.length);
@@ -730,7 +735,7 @@ function buildMdastToPmHandlers(
       }
       if (lastIdx < value.length) {
         const remaining = value.slice(lastIdx);
-        if (remaining) fragments.push(schema.text(remaining));
+        if (remaining) fragments.push(plainText(remaining));
       }
       return fragments.length === 1 ? fragments[0] : fragments;
     };
@@ -1675,10 +1680,11 @@ function buildPmToMdastHandlers(
       const meta = storedName ? registry.get(storedName) : undefined;
       const componentName = meta?.name ?? storedName;
       const raw = (pmNode.attrs.sourceRaw as string) || pmNode.textContent || '';
-      if (raw.startsWith('![[') && pmNode.attrs.props?.target) {
+      const isEmbed = raw.startsWith('![[') || (raw === '' && storedName.startsWith('WikiEmbed'));
+      if (isEmbed && pmNode.attrs.props?.target) {
         return serializeWikiEmbed(pmNode);
       }
-      if (componentName && pmNode.attrs.sourceDirty) {
+      if (componentName && (raw === '' || pmNode.attrs.sourceDirty)) {
         return emitMdxJsxTextFromNode(componentName, pmNode, meta?.props);
       }
       const attrsFromNode = pmNode.attrs.attributes;

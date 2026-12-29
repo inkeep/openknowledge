@@ -950,6 +950,11 @@ const PAGES_AN_EARLIER_VERSION_WROTE: [string, string, string][] = [
     '- [ ] one\n- [ ] ```js\n  abc\n  ```\n',
     '- [ ] one\n- [ ] &#x20;\n  ```js\n  abc\n  ```\n',
   ],
+  [
+    'a picture in a line that has lost its source',
+    'see  here\n',
+    'see ![[photo.png|caption]] here\n',
+  ],
 ];
 
 const BELOW = '\nIt has ~250 lines.\n\n-\tLast words\n';
@@ -1303,6 +1308,16 @@ describe('a line that nobody but others wrote', () => {
     );
   });
 
+  function withOneSpellingForItsText(node: JSONContent): JSONContent {
+    const content = node.content?.map(withOneSpellingForItsText);
+    const [words, last, ...rest] = content ?? [];
+    const spelling = words?.marks?.find(({ type }) => type === 'sourceLiteral');
+    if (!spelling || last?.text !== '\\' || rest.length > 0) return { ...node, content };
+    const attrs = { sourceRaw: `${spelling.attrs?.sourceRaw}\\\\` };
+    const text = `${words.text}\\`;
+    return { ...node, content: [{ ...words, text, marks: [{ type: 'sourceLiteral', attrs }] }] };
+  }
+
   function loadRow(file: string, now: string, changedCell: string, readCell?: string) {
     let [changed, read] = ['', ''];
     return load(
@@ -1318,7 +1333,7 @@ describe('a line that nobody but others wrote', () => {
         }),
       },
       (stored) => {
-        const page = schema.nodeFromJSON(mdManager.parse(now + BELOW));
+        const page = schema.nodeFromJSON(withOneSpellingForItsText(mdManager.parse(now + BELOW)));
         writeFragment(stored, withoutEscapeMarks(page));
         const cellWith = (words: string) => {
           const { parent } = xmlTextContaining(stored.getXmlFragment('default'), words);
@@ -2204,6 +2219,231 @@ test.each(['this is ~old~ and ~~older~~\n', 'See ~old~[now](https://example.com/
     expect(updates).toEqual([]);
   },
 );
+
+describe('a line that an earlier version read otherwise', () => {
+  const words = (text: string, href?: string): JSONContent => ({
+    type: 'text',
+    text,
+    marks: href === undefined ? [] : [{ type: 'link', attrs: { href, linkStyle: 'inline' } }],
+  });
+  const TAG = { type: 'hardBreak', attrs: { hardBreakStyle: 'html', sourceRaw: '<br>' } };
+  const NOTE = [words('June'), TAG, words('_[Corrected: July]_')];
+
+  function openStored(file: string, page: JSONContent, change = (stored: PmNode) => stored) {
+    return load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      { readTextAuthorship: async () => savedWith(file, file) },
+      (document) => writeFragment(document, change(schema.nodeFromJSON(page))),
+    );
+  }
+
+  function openReadAs(file: string, stored: JSONContent[], change?: (page: PmNode) => PmNode) {
+    const page = mdManager.parse(file);
+    let line: JSONContent = page;
+    while (line.type !== 'paragraph')
+      [line] = (line.content ?? []).filter(({ type }) => type !== 'codeBlock');
+    line.content = stored;
+    return openStored(file, page, change);
+  }
+
+  function expectPageAndFileKept(document: Y.Doc, file: string) {
+    expect(pageOf(document).toJSON()).toEqual(schema.nodeFromJSON(mdManager.parse(file)).toJSON());
+
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      file.replace('Last words', 'Last words, typed'),
+    );
+  }
+
+  test.each<[string, string, JSONContent[]]>([
+    ['italics behind a line-break tag', 'June<br>_[Corrected: July]_\n', NOTE],
+    ['italics behind one in a table', '| June<br>_[Corrected: July]_ | b |\n| - | - |\n', NOTE],
+    [
+      'italics behind one in a callout, where it stands as text',
+      '<Callout type="info">\n  June<br>_[Corrected: July]_\n</Callout>\n',
+      [words('June<br>_[Corrected: July]_')],
+    ],
+    [
+      'a bold link in front of one',
+      '**[one](https://example.com/a)**<br>two\n',
+      [words('**'), words('one', 'https://example.com/a'), words('**'), TAG, words('two')],
+    ],
+    [
+      'a web address in brackets',
+      'See [https://example.com] today\n',
+      [words('See ['), words('https://example.com', 'https://example.com'), words('] today')],
+    ],
+    [
+      'a mail address in brackets',
+      'Ask [me@example.org] today\n',
+      [words('Ask ['), words('me@example.org', 'mailto:me@example.org'), words('] today')],
+    ],
+    [
+      'a web address in brackets above the same words with another link',
+      'See [www.example.org] today\n\nSee [[www.example.org](www.example.org)] today\n',
+      [words('See ['), words('www.example.org', 'http://www.example.org'), words('] today')],
+    ],
+  ])('follows the file, which stays as it is: %s', async (_what, line, stored) => {
+    const file = `${line}\nLast words\n`;
+    const { document } = await openReadAs(file, stored);
+    expectPageAndFileKept(document, file);
+  });
+
+  test.each([
+    ['a page link', 'Link [[Plan|A &amp; B]] today\n'],
+    ['an embedded page', 'See ![[Plan|A &amp; B]] today\n'],
+    ['a footnote', 'See this[^a&amp;b] today\n\n[^a&amp;b]: great\n'],
+    ['a reference', 'Use [site][x { y] today\n\n[x { y]: https://example.org\n'],
+    ['a property', '<Callout title="A &amp; B">\n  Body\n</Callout>\n'],
+  ])(
+    'gets the signs of the file back that were stored as placeholders: %s',
+    async (_what, line) => {
+      const file = `${line}\nLast words\n`;
+      const stored = JSON.parse(JSON.stringify(mdManager.parse(file)), (name, value) =>
+        typeof value === 'string' && !['text', 'sourceRaw'].includes(name)
+          ? value.replaceAll('&amp;', '\uE100amp\uE101').replaceAll('{', '\uE004')
+          : value,
+      );
+      const { document } = await openStored(file, stored);
+      expectPageAndFileKept(document, file);
+    },
+  );
+
+  test('leaves a line alone that the file holds in two readings', async () => {
+    const italic = 'June<br>_[Corrected: July]_\n\n';
+    const file = `${italic}June<br>\\_[Corrected: July]\\_\n\n${italic}Last words\n`;
+    const page = mdManager.parse(file);
+    if (page.content) page.content[1].content = NOTE;
+    const { document } = await openStored(file, page);
+    expect(rendered(document)).toBe(file);
+
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      file.replace('Last words', 'Last words, typed'),
+    );
+  });
+
+  const code = (text: string): JSONContent => ({ type: 'text', text, marks: [{ type: 'code' }] });
+  test.each<[string, string, JSONContent[]]>([
+    [
+      'a web address that leads to another page',
+      'See [www.example.org] today',
+      [words('See ['), words('www.example.org', 'https://www.example.org'), words('] today')],
+    ],
+    [
+      'a web address that leads to a page of its name',
+      'See [www.example.org] today',
+      [words('See ['), words('www.example.org', 'www.example.org'), words('] today')],
+    ],
+    [
+      'a mail address that leads to the web',
+      'Ask [me@example.org] today',
+      [words('Ask ['), words('me@example.org', 'http://me@example.org'), words('] today')],
+    ],
+    [
+      'a mail address that leads to a page of its name',
+      'Ask [me@example.md] today',
+      [words('Ask ['), words('me@example.md', 'me@example.md'), words('] today')],
+    ],
+    [
+      'the second of three links, which leads where the third does',
+      '[Mail](mailto:me@example.org) or [me@example.org] or [Web](http://me@example.org)',
+      [
+        words('Mail', 'mailto:me@example.org'),
+        words(' or ['),
+        words('me@example.org', 'http://me@example.org'),
+        words('] or '),
+        words('Web', 'http://me@example.org'),
+      ],
+    ],
+    [
+      'code beside an address in brackets',
+      'See [https://example.com] or `me@example.org` today',
+      [
+        words('See ['),
+        words('https://example.com', 'https://example.com'),
+        words('] or '),
+        code('[me@example.org](http://me@example.org)'),
+        words(' today'),
+      ],
+    ],
+    [
+      'two pieces of code beside one that changed places',
+      'See [https://example.com] or `a*b` or `a\\*b`',
+      [
+        words('See ['),
+        words('https://example.com', 'https://example.com'),
+        words('] or '),
+        code('a\\*b'),
+        words(' or '),
+        code('a*b'),
+      ],
+    ],
+  ])('keeps what somebody just changed: %s', async (_what, line, stored) => {
+    const { document } = await openReadAs(`${line}\n\nLast words\n`, stored);
+    const page = pageOf(document).child(0).toJSON();
+    expect(page).toEqual(schema.nodeFromJSON({ type: 'paragraph', content: stored }).toJSON());
+
+    typeBelow(document);
+    const written = schema.nodeFromJSON(mdManager.parse(document.getText('source').toString()));
+    expect(written.lastChild?.textContent).toBe('Last words, typed');
+    expect(written.child(0).toJSON()).toEqual(page);
+    expect(pageOf(document).child(0).toJSON()).toEqual(page);
+  });
+
+  test('goes on showing a line-break tag that somebody typed as text', async () => {
+    const file = 'Type <br>\\_\\_here\\_\\_\n\nLast words\n';
+    const { document } = await openReadAs(file, [words('Type <br>__here__')]);
+    expect(pageOf(document).textContent).toContain('Type <br>__here__');
+  });
+
+  test('gets its signs back when an older app pastes it with placeholders', async () => {
+    const file = 'Last words\n';
+    const pasted = `Link [[Plan|A &amp; B]] today\n\n${file}`;
+    const page = mdManager.parse(pasted);
+    const link = page.content?.[0]?.content?.[1];
+    assert(link?.type === 'wikiLink');
+    link.attrs = { ...link.attrs, alias: 'A \uE100amp\uE101 B' };
+    const { document } = await openStored(file, mdManager.parse(file));
+    writeFragment(document, schema.nodeFromJSON(page));
+    expect(document.getText('source').toString()).toBe(pasted);
+    expect(rendered(document)).toBe(pasted);
+  });
+
+  test('keeps a typed icon that is one of the placeholders', async () => {
+    const file = '<Callout title="\uE004 timer">\n  Body\n</Callout>\n\nLast words\n';
+    const { document } = await openStored(file, mdManager.parse(file));
+    expectPageAndFileKept(document, file);
+  });
+
+  test.each<[string, JSONContent[], string]>([
+    ['June<br>_[Corrected: July]_', NOTE, 'Corrected'],
+    [
+      'See [https://example.com] today',
+      [words('See ['), words('https://example.com', 'https://example.com'), words('] today')],
+      'example',
+    ],
+    [
+      '```\nJune<br>_[Corrected]_\n```\n\n<Callout type="info">\n  June<br>_[Corrected]_\n</Callout>',
+      [words('June<br>_[Corrected]_')],
+      '_',
+    ],
+  ])('keeps a comment on its words: %s', async (line, stored, passage) => {
+    const file = `${line}\n\nLast words\n`;
+    const { document } = await openReadAs(file, stored, (page) =>
+      withThread(page, passage, 'on-a-word'),
+    );
+    expect(threadPassages(document)).toEqual({ 'on-a-word': [passage] });
+
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      file.replace('Last words', 'Last words, typed'),
+    );
+  });
+});
 
 describe('a line that an earlier version once read as words, stars and all', () => {
   const LINES: [string, string][] = [

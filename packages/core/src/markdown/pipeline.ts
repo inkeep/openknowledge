@@ -52,7 +52,7 @@ import { mermaidPromoterPlugin } from './mermaid-promoter.ts';
 import { nonRenderingContextDemotePlugin } from './non-rendering-context-demote.ts';
 import { maskNonRenderingContexts } from './non-rendering-contexts.ts';
 import { remarkNoteLine } from './note-line-micromark.ts';
-import { protectParserSource } from './parser-reservations.ts';
+import { protectParserSource, restoreProtectedFieldsPlugin } from './parser-reservations.ts';
 import { positionAwareBlankLineJoin } from './position-aware-join.ts';
 import { withSharedPositionLookups } from './promoter-position.ts';
 import { normalizeReferenceLabel } from './reference-label.ts';
@@ -125,6 +125,7 @@ export const ACTIVE_MDAST_PLUGINS = [
   { name: 'mermaid-promoter', plugin: mermaidPromoterPlugin },
   { name: 'comment-promoter', plugin: commentPromoterPlugin },
   { name: 'merged-post-parse-walker', plugin: mergedPostParseWalkerPlugin },
+  { name: 'restore-protected-fields', plugin: restoreProtectedFieldsPlugin },
   { name: 'empty-task-item-unmint', plugin: emptyTaskItemUnmintPlugin },
   { name: 'link-reference-destination', plugin: linkReferenceDestinationPlugin },
   { name: 'non-rendering-context-demote', plugin: nonRenderingContextDemotePlugin },

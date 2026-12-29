@@ -299,12 +299,16 @@ export const toMarkdownHandlers = {
       const onlyChild = node.children?.length === 1 ? node.children[0] : null;
       if (onlyChild?.type === 'text' && typeof onlyChild.value === 'string') {
         const form = gfmLiteralForm(onlyChild.value, node.url);
-        const before = codeBefore(node, parent, info);
         if (form !== undefined) {
           const literal = addressWithin(state, onlyChild.value);
+          const before = textBefore(node, parent, info);
           const behind = textBehind(literal, node, parent, state, info);
-          if (bareGfmLiteralReadsBack(form, before, behind)) return literal;
-          if (form === 'protocol' && readsBackAsAngleAutolink(literal)) return `<${literal}>`;
+          if (!literal.endsWith('\\') && standsInBrackets(before, behind)) {
+            if (readsBackAsAddress(literal, node.url, before, behind)) return literal;
+          } else {
+            if (bareGfmLiteralReadsBack(form, before, behind)) return literal;
+            if (form === 'protocol' && readsBackAsAngleAutolink(literal)) return `<${literal}>`;
+          }
         } else {
           const literal = escapeHtmlNoteMarks(state, onlyChild.value);
           const behind = textBehind(literal, node, parent, state, info);
@@ -378,6 +382,16 @@ export const toMarkdownHandlers = {
     value += tracker.move(')');
     exit();
     return value;
+  },
+
+  footnoteReference(node, _parent, state) {
+    const { stack } = state;
+    state.stack = stack.filter((construct) => construct === 'tableCell');
+    const exit = state.enter('reference');
+    const label = state.safe(state.associationId(node), { before: '^', after: ']' });
+    exit();
+    state.stack = stack;
+    return `[^${label}]`;
   },
 
   definition(node, _parent, state, info) {
@@ -1009,12 +1023,16 @@ function readsBackAsAddress(
 ): boolean {
   const page = addressReader.parse(protectParserSource(before + literal + behind));
   const wordsEnd = before.length + literal.length;
+  const asTyped = (read: string) => read.replaceAll(GUARD_OPEN_BRACE, '{');
   let readsBack = false;
   visitMdastNodes(page, 'link', (link) => {
-    const start = link.position?.start.offset ?? -1;
-    const end = link.position?.end.offset ?? Number.POSITIVE_INFINITY;
-    if (start < before.length || end > wordsEnd) return;
-    const url = link.url.replaceAll(GUARD_OPEN_BRACE, '{');
+    const { start, end } = link.position ?? {};
+    const url = asTyped(link.url);
+    if (start?.offset === undefined || end?.offset === undefined) {
+      readsBack ||= url === href && asTyped(mdastToString(link)) === literal;
+      return;
+    }
+    if (start.offset < before.length || end.offset > wordsEnd) return;
     readsBack ||= url === href || gfmLiteralForm(literal, url) !== undefined;
   });
   return readsBack;
@@ -1116,11 +1134,25 @@ function textBehind(
   return behind.join('') + (end?.textBehind() ?? '');
 }
 
-function codeBefore(node: Link, parent: Parents | undefined, info: Info): number {
+function withEscapes({ value, data }: Text): string {
+  let written = '';
+  let end = 0;
+  for (const { offset } of data?.escapedChars ?? []) {
+    written += `${value.slice(end, offset)}\\`;
+    end = offset;
+  }
+  return written + value.slice(end);
+}
+
+function textBefore(node: Link, parent: Parents | undefined, info: Info): string {
   const siblings: readonly Nodes[] = parent?.children ?? [];
   const previous = siblings[siblings.indexOf(node) - 1];
-  const before = previous?.type === 'text' ? previous.value : info.before;
-  return before.charCodeAt(before.length - 1);
+  return previous?.type === 'text' ? withEscapes(previous) : info.before;
+}
+
+function standsInBrackets(before: string, behind: string): boolean {
+  const open = before.lastIndexOf('[');
+  return behind.startsWith(']') && open > before.lastIndexOf(']') && before[open - 1] !== '\\';
 }
 
 function textInFile(node: Nodes): string {
@@ -1156,17 +1188,18 @@ function emailDomainContinuesAt(after: number, afterNext: number): boolean {
 
 const EQUALS_SIGN = 0x3d;
 
-function bareGfmLiteralReadsBack(form: GfmLiteralForm, before: number, behind: string): boolean {
+function bareGfmLiteralReadsBack(form: GfmLiteralForm, before: string, behind: string): boolean {
+  const previous = before.charCodeAt(before.length - 1);
   if (form === 'email') {
     return (
-      emailLiteralOpensAfter(before) &&
+      emailLiteralOpensAfter(previous) &&
       !emailDomainContinuesAt(behind.charCodeAt(0), behind.charCodeAt(1))
     );
   }
   const opens =
     form === 'protocol'
-      ? !isAsciiAlpha(before)
-      : classifyFlank(before) !== 'other' && before !== EQUALS_SIGN;
+      ? !isAsciiAlpha(previous)
+      : classifyFlank(previous) !== 'other' && previous !== EQUALS_SIGN;
   return opens && ADDRESS_END_RE.test(protectParserSource(behind));
 }
 

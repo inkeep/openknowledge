@@ -21,6 +21,17 @@ export const HANDLER_SHADOW_ADJUDICATIONS: Record<string, HandlerShadowAdjudicat
       { input: 'a ~b~ c', expect: 'byte' },
     ],
   },
+  footnoteReference: {
+    shadows: 'mdast-util-gfm-footnote handlers.footnoteReference (via remark-gfm)',
+    obligation:
+      'emit [^label]; OK writes the label as upstream writes the label of a link reference, ' +
+      'because an escape in it is not read as one and would part the reference from its note; ' +
+      'inside a tableCell, re-escape |',
+    witnesses: [
+      { input: 'a[^b&c]\n\n[^b&c]: note', expect: 'byte' },
+      { input: '| a[^b\\|c] |\n| - |\n\n[^b|c]: note', expect: 'byte' },
+    ],
+  },
   inlineCode: {
     shadows: 'mdast-util-gfm-table inlineCodeWithTable (via remark-gfm)',
     obligation:

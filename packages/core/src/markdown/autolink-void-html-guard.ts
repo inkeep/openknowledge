@@ -24,6 +24,19 @@ const GUARD_WWW = '\uE00A';
 const GUARD_DOUBLE_QUOTE = '\v';
 const GUARD_SINGLE_QUOTE = '\f';
 
+const GUARD_LINE_BREAK_TAG = '\uFFFC';
+
+const WORD = String.raw`(?:[^\s\p{P}\p{S}]|&#?\w+;)`;
+const LINE_BREAK_TAG_AFTER_RUN_RE = new RegExp(
+  String.raw`\uE000(?<=[*_~]\uE000)(?<!${WORD}[*~]+\uE000)(?=br[ \t]*/?\uE001)`,
+  'gu',
+);
+const LINE_BREAK_TAG_BEFORE_RUN_RE = new RegExp(
+  String.raw`\uE001(?<=[\uE000\uFFFC]br[ \t]*/?\uE001)(?=[*_~])(?![*~]+${WORD})`,
+  'gu',
+);
+const LINE_BREAK_TAG_STAND_IN_RE = /\uFFFC(?=br(?:[ \t/>\uE001]|$))/g;
+
 const LITERAL_SENTINEL_ESCAPES: ReadonlyArray<readonly [string, string]> = [
   [GUARD_OPEN, '\uE005'],
   [GUARD_CLOSE, '\uE006'],
@@ -46,6 +59,10 @@ export const R23_GUARD_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: string }
   { from: 'w', to: GUARD_WWW },
   { from: '"', to: GUARD_DOUBLE_QUOTE },
   { from: "'", to: GUARD_SINGLE_QUOTE },
+];
+
+export const LINE_BREAK_TAG_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: string }> = [
+  { from: '<', to: GUARD_LINE_BREAK_TAG },
 ];
 
 export const R23_SENTINEL_ESCAPE_SUBSTITUTIONS: ReadonlyArray<{ from: string; to: string }> =
@@ -840,7 +857,9 @@ export function protectFromMdx(source: string): string {
     }
   }
 
-  return result;
+  return result
+    .replace(LINE_BREAK_TAG_AFTER_RUN_RE, GUARD_LINE_BREAK_TAG)
+    .replace(LINE_BREAK_TAG_BEFORE_RUN_RE, '>');
 }
 
 export function readableTagsOf(markdown: string): (at: number) => boolean {
@@ -865,7 +884,11 @@ export function escapeReadableTags(markdown: string): string {
 }
 
 function hasSentinels(s: string): boolean {
-  return HAS_LITERAL_SENTINEL_RE.test(s) || HAS_ESCAPED_LITERAL_SENTINEL_RE.test(s);
+  return (
+    HAS_LITERAL_SENTINEL_RE.test(s) ||
+    HAS_ESCAPED_LITERAL_SENTINEL_RE.test(s) ||
+    s.includes(GUARD_LINE_BREAK_TAG)
+  );
 }
 
 export function restoreFromMdx() {
@@ -903,6 +926,7 @@ function recordGuardedDestinationOpen(node: Nodes): void {
 
 export function restoreFromMdxString(s: string): string {
   let out = s
+    .replace(LINE_BREAK_TAG_STAND_IN_RE, '<')
     .replaceAll(GUARD_OPEN, '<')
     .replaceAll(GUARD_CLOSE, '>')
     .replaceAll(GUARD_COLON, ':')

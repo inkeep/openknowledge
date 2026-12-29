@@ -6,7 +6,6 @@ import {
   isPercentInWords,
   maskMarkdownCode,
 } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
-import { restoreParserDocument } from '@inkeep/openknowledge-core/markdown/parser-reservations';
 import {
   holdsWikiLabel,
   isRawHtmlBlock,
@@ -407,9 +406,7 @@ export function pageSummaryOf(
   const frontTitle = frontmatterText(provider, 'title', nameOf);
   const frontDescription = frontmatterText(provider, 'description', nameOf);
   const lead =
-    doc === undefined
-      ? {}
-      : leadOf(restoreParserDocument(doc.toJSON()), nameOf).select(frontTitle, frontDescription);
+    doc === undefined ? {} : leadOf(doc.toJSON(), nameOf).select(frontTitle, frontDescription);
   const title = frontTitle ?? lead.heading ?? leafOf(documentPath) ?? untitled;
   const description = frontDescription ?? lead.paragraph ?? '';
   return {

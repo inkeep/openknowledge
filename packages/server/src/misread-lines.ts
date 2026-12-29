@@ -1,4 +1,8 @@
-import { findCommentThreadRanges } from '@inkeep/openknowledge-core';
+import { COMMENT_THREAD_MARK_NAME, findCommentThreadRanges } from '@inkeep/openknowledge-core';
+import {
+  holdsParserPlaceholder,
+  restoreParserSource,
+} from '@inkeep/openknowledge-core/markdown/parser-reservations';
 import { trimTrailingSpacesAndTabs } from '@inkeep/openknowledge-core/markdown/strip-trailing-edge';
 import type { JSONContent } from '@tiptap/core';
 import { Fragment, type Node as PmNode, type Schema } from '@tiptap/pm/model';
@@ -80,12 +84,67 @@ function isPartOfWord({ text }: PmNode, end: 'first' | 'last'): boolean {
   return !SPACE_OR_SIGN.test(text.charAt(end === 'first' ? 0 : text.length - 1));
 }
 
-export function isStruckInsideWord(block: PmNode): boolean {
+function isStruckInsideWord(block: PmNode): boolean {
   return block.children.some((node, index) => {
     const before = block.maybeChild(index - 1);
     if (!before || isStruckOnce(before) === isStruckOnce(node)) return false;
     return isStruckOnce(node) ? isPartOfWord(before, 'last') : isPartOfWord(node, 'first');
   });
+}
+
+function plainTextAt(block: PmNode, index: number): string {
+  const node = block.maybeChild(index);
+  const isLiteral = node?.marks.some(({ type }) => type.spec.code || type.name === 'escapeMark');
+  return isLiteral ? '' : (node?.text ?? '');
+}
+
+const BREAK_TAG = /<br[ \t]*\/?>/;
+
+const SIGN_BESIDE_BREAK_TAG = new RegExp(`[*_~]${BREAK_TAG.source}|${BREAK_TAG.source}[*_~]`);
+
+function holdsSignsBesideBreakTag(block: PmNode): boolean {
+  return block.children.some(({ type, attrs }, index) => {
+    if (SIGN_BESIDE_BREAK_TAG.test(plainTextAt(block, index))) return true;
+    return (
+      type.name === 'hardBreak' &&
+      attrs.hardBreakStyle === 'html' &&
+      (/[*_~]$/.test(plainTextAt(block, index - 1)) || /^[*_~]/.test(plainTextAt(block, index + 1)))
+    );
+  });
+}
+
+const ADDRESS = String.raw`(?:https?:\/\/|www\.)[^[\]\s]+|[^[\]\s@]+@[^[\]\s@]+`;
+
+const LINK_TO_ITSELF = new RegExp(String.raw`\[(${ADDRESS})\]\((?:mailto:|http:\/\/)?\1\)`, 'gu');
+
+function holdsAddressInBrackets(block: PmNode): boolean {
+  return block.children.some(({ text, marks }, index) => {
+    const link = marks.find(({ type }) => type.name === 'link');
+    return (
+      link?.attrs.linkStyle === 'inline' &&
+      `[${text}](${link.attrs.href})`.replace(LINK_TO_ITSELF, '') === '' &&
+      plainTextAt(block, index - 1).endsWith('[') &&
+      plainTextAt(block, index + 1).startsWith(']')
+    );
+  });
+}
+
+const holdsPlaceholder = (value: unknown): boolean =>
+  typeof value === 'string'
+    ? holdsParserPlaceholder(value)
+    : value !== null && typeof value === 'object' && Object.values(value).some(holdsPlaceholder);
+
+export function withPlaceholdersRestored(page: PmNode, source: string): PmNode {
+  let holdsAny = false;
+  page.descendants(({ attrs, marks }) => {
+    holdsAny ||= holdsPlaceholder(attrs) || marks.some((mark) => holdsPlaceholder(mark.attrs));
+    return !holdsAny;
+  });
+  if (!holdsAny || holdsParserPlaceholder(source)) return page;
+  const restored = JSON.parse(JSON.stringify(page), (_key, value: unknown) =>
+    typeof value === 'string' ? restoreParserSource(value) : value,
+  );
+  return page.type.schema.nodeFromJSON(restored);
 }
 
 function withoutWhatNoTextHolds(block: PmNode): PmNode {
@@ -99,18 +158,44 @@ function withoutWhatNoTextHolds(block: PmNode): PmNode {
   return block.copy(Fragment.fromArray(words));
 }
 
+const isSource = ({ type }: PmNode): boolean => !!type.spec.code || type.name === 'rawMdxFallback';
+
+export function mayBeReadOtherwise(stored: PmNode): boolean {
+  if (isSource(stored)) return false;
+  const isCommentedOn = stored.children.some(({ marks }) =>
+    marks.some(({ type }) => type.name === COMMENT_THREAD_MARK_NAME),
+  );
+  const block = isCommentedOn ? withoutWhatNoTextHolds(stored) : stored;
+  return (
+    isStruckInsideWord(block) || holdsSignsBesideBreakTag(block) || holdsAddressInBrackets(block)
+  );
+}
+
 const BACKSLASH_OF_ESCAPE = /\\(?=[\p{P}\p{S}])/gu;
 
-function writtenLines(lines: readonly PmNode[], print: (page: JSONContent) => string): string[] {
-  const content = lines.map((line) => ({
-    type: 'paragraph',
-    content: withoutWhatNoTextHolds(line).content.toJSON(),
-  }));
+const breaksIn = ({ children }: PmNode): number =>
+  children.filter(({ type }) => type.name === 'hardBreak').length;
+
+function linksAndCodeIn({ children }: PmNode): string {
+  const held = children.map(({ text, marks }) => {
+    const href = marks.find(({ type }) => type.name === 'link')?.attrs.href;
+    const isCode = marks.some(({ type }) => type.spec.code);
+    return href === undefined && !isCode ? '' : JSON.stringify([href, isCode && text]);
+  });
+  return held.filter((value, index) => value !== '' && value !== held[index - 1]).join(' ');
+}
+
+function writtenLines(blocks: readonly PmNode[], print: (page: JSONContent) => string): string[] {
+  const lines = blocks.map(withoutWhatNoTextHolds);
+  const content = lines.map((line) => ({ type: 'paragraph', content: line.content.toJSON() }));
   const written = print({ type: 'doc', content })
     .trimEnd()
     .split(/\n{2,}/);
   return written.length === lines.length
-    ? written.map((line) => line.replace(BACKSLASH_OF_ESCAPE, ''))
+    ? written.map((line, index) => {
+        const words = line.replace(BACKSLASH_OF_ESCAPE, '').replace(LINK_TO_ITSELF, '$1');
+        return `${breaksIn(lines[index])} ${linksAndCodeIn(lines[index])} ${words}`;
+      })
     : [];
 }
 
@@ -149,19 +234,27 @@ function withWhatNoTextHoldsOf(stored: PmNode, line: PmNode): PmNode {
   return read.doc;
 }
 
-export function withRangesShown(
+const holdsBreak = (line: PmNode) => BREAK_TAG.test(line.textContent) || breaksIn(line) > 0;
+
+export function withLinesReadAgain(
   page: PmNode,
   again: PmNode,
   print: (page: JSONContent) => string,
 ): PmNode {
-  const struck = textblocksOf(page).filter(isStruckInsideWord);
+  const misread = textblocksOf(page).filter(mayBeReadOtherwise);
   const lines = textblocksOf(again).filter(
-    ({ type, textContent }) =>
-      !type.spec.code && type.name !== 'rawMdxFallback' && textContent.includes('~'),
+    (line) => !isSource(line) && (/[~[]/.test(line.textContent) || holdsBreak(line)),
   );
-  const byText = new Map(writtenLines(lines, print).map((text, index) => [text, lines[index]]));
+  const byText = Map.groupBy(
+    writtenLines(lines, print).map((text, index) => ({ text, line: lines[index] })),
+    ({ text }) => text,
+  );
   const readAgain = new Map(
-    writtenLines(struck, print).map((text, index) => [struck[index], byText.get(text)]),
+    writtenLines(misread, print).map((text, index) => {
+      const [first, ...others] = byText.get(text) ?? [];
+      const isOneReading = others.every(({ line }) => line.eq(first.line));
+      return [misread[index], isOneReading ? first?.line : undefined];
+    }),
   );
   const shown = (node: PmNode): PmNode => {
     if (node.isTextblock) {

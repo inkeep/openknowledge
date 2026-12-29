@@ -1036,6 +1036,11 @@
       "hasOptions": false
     },
     {
+      "name": "restore-protected-fields",
+      "version": null,
+      "hasOptions": false
+    },
+    {
       "name": "empty-task-item-unmint",
       "version": null,
       "hasOptions": false

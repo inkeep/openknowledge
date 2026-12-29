@@ -1,5 +1,7 @@
-import type { JSONContent } from '@tiptap/core';
+import type { Root } from 'mdast';
+import type { VFile } from 'vfile';
 import {
+  LINE_BREAK_TAG_SUBSTITUTIONS,
   protectFromMdx,
   R23_GUARD_SUBSTITUTIONS,
   R23_SENTINEL_ESCAPE_SUBSTITUTIONS,
@@ -64,7 +66,7 @@ const MUTATING_PARSER_RESERVATIONS: ReadonlySet<string> = new Set(
 );
 
 const PARSER_PLACEHOLDERS: ReadonlySet<string> = new Set([
-  ...R23_GUARD_SUBSTITUTIONS.map(({ to }) => to),
+  ...[...R23_GUARD_SUBSTITUTIONS, ...LINE_BREAK_TAG_SUBSTITUTIONS].map(({ to }) => to),
   ...MUTATING_PARSER_RESERVATIONS,
 ]);
 
@@ -100,8 +102,25 @@ export function restoreParserSource(protectedSource: string): string {
   return PARSER_MUTATION_SOURCES.reduceRight(restoreWithMutationSource, protectedSource);
 }
 
-export function restoreParserDocument(doc: JSONContent): JSONContent {
-  return restoreProtectedFields(doc, restoreParserSource);
+const ESCAPED_SENTINELS = R23_SENTINEL_ESCAPE_SUBSTITUTIONS.map(({ from }) => from);
+
+const TYPED_ESCAPE_RE = new RegExp(
+  `([${R23_SENTINEL_ESCAPE_SUBSTITUTIONS.map(({ to }) => to).join('')}])`,
+);
+
+export function restoreBesideTypedEscapes(value: string): string {
+  return value
+    .split(TYPED_ESCAPE_RE)
+    .map((part) => (TYPED_ESCAPE_RE.test(part) ? part : restoreParserSource(part)))
+    .join('');
+}
+
+export function restoreProtectedFieldsPlugin() {
+  return (tree: Root, file: VFile) => {
+    const source = String(file.value);
+    const holdsEscapes = ESCAPED_SENTINELS.some((sentinel) => source.includes(sentinel));
+    restoreProtectedFields(tree, holdsEscapes ? restoreParserSource : restoreBesideTypedEscapes);
+  };
 }
 
 export function isMutatingParserReservation(value: string): boolean {
@@ -110,4 +129,10 @@ export function isMutatingParserReservation(value: string): boolean {
 
 export function isParserPlaceholder(character: string): boolean {
   return PARSER_PLACEHOLDERS.has(character);
+}
+
+const PARSER_PLACEHOLDER_RE = new RegExp(`[${[...PARSER_PLACEHOLDERS].join('')}]`);
+
+export function holdsParserPlaceholder(text: string): boolean {
+  return PARSER_PLACEHOLDER_RE.test(text);
 }

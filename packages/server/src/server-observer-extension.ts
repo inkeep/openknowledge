@@ -32,7 +32,12 @@ import type { LossCaptureSink } from './loss-capture-model.ts';
 import type { MarkdownParseEmbedResolver } from './markdown-parse.ts';
 import { mdManager, schema } from './md-manager.ts';
 import { incrementServerObserverError } from './metrics.ts';
-import { blocksInLog, isStruckInsideWord, withRangesShown } from './misread-lines.ts';
+import {
+  blocksInLog,
+  mayBeReadOtherwise,
+  withLinesReadAgain,
+  withPlaceholdersRestored,
+} from './misread-lines.ts';
 import { type ParseEquivalenceMemo, watchEmbedLookups } from './parse-equivalence-memo.ts';
 import { getLogger } from './runtime-logger.ts';
 import {
@@ -389,14 +394,14 @@ function storedReading(stored: Node, source: string) {
   let pictures = 0;
   let hasOldTask = false;
   let hasHeadingLink = false;
-  let hasStruckRange = false;
+  let hasMisreadLine = false;
   stored.descendants((node) => {
     if (storedPictureLink(node) !== undefined) pictures++;
     hasOldTask ||= oldTaskMarker(node) !== undefined;
     hasHeadingLink ||= mayHoldHeadingLinks && holdsHeadingLinkAsText(node);
-    hasStruckRange ||= node.isTextblock && isStruckInsideWord(node);
+    hasMisreadLine ||= node.isTextblock && mayBeReadOtherwise(node);
   });
-  return { pictures, hasOldTask, hasHeadingLink, hasStruckRange };
+  return { pictures, hasOldTask, hasHeadingLink, hasMisreadLine };
 }
 
 function withStoredPictures(stored: Node, documentName: string, check: FragmentSourceCheck): Node {
@@ -420,9 +425,10 @@ function withStoredPictures(stored: Node, documentName: string, check: FragmentS
 function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentSourceCheck): Node {
   const { mdManager, schema, resolveEmbed, resolveSize } = check;
   const xmlFragment = doc.getXmlFragment('default');
-  const { doc: stored, meta } = initProseMirrorDoc(xmlFragment, schema);
+  const { doc: page, meta } = initProseMirrorDoc(xmlFragment, schema);
   const source = doc.getText('source').toString();
-  const { pictures, hasOldTask, hasHeadingLink, hasStruckRange } = storedReading(stored, source);
+  const stored = withPlaceholdersRestored(page, source);
+  const { pictures, hasOldTask, hasHeadingLink, hasMisreadLine } = storedReading(stored, source);
   let upgraded =
     pictures <= MAX_STORED_PICTURES ? withStoredPictures(stored, documentName, check) : stored;
   const fillsBlankLines =
@@ -430,7 +436,7 @@ function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentS
     lacksWindowsBlankLines(stored, source, check) ||
     hasOldTask;
   const hasOldNote = hasNoteOfOlderLayout(stored, source);
-  if (fillsBlankLines || hasHeadingLink || hasOldNote || hasStruckRange) {
+  if (fillsBlankLines || hasHeadingLink || hasOldNote || hasMisreadLine) {
     const parsed = schema.nodeFromJSON(
       mdManager.parseWithFallback(
         parsedBodyOf(source),
@@ -439,10 +445,10 @@ function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentS
     );
     upgraded = withParsedSourceBlocks(upgraded, parsed, { ...check, fillsBlankLines });
     if (hasOldNote) upgraded = withNotesOf(parsed, upgraded, check);
-    if (hasStruckRange)
-      upgraded = withRangesShown(upgraded, parsed, (page) => mdManager.serialize(page));
+    if (hasMisreadLine)
+      upgraded = withLinesReadAgain(upgraded, parsed, (page) => mdManager.serialize(page));
   }
-  if (upgraded === stored) return stored;
+  if (upgraded === page) return page;
   doc.transact(() => {
     updateYFragment(doc, xmlFragment, upgraded, meta);
   }, OBSERVER_SYNC_ORIGIN);

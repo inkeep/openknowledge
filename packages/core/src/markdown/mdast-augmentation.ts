@@ -310,6 +310,7 @@ declare module 'mdast-util-mdx-expression' {
 
 declare module 'mdast-util-math' {
   interface InlineMathData {
+    hChildren?: Array<{ type: 'text'; value: string }>;
     sourceDelimiter?: string;
   }
 }

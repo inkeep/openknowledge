@@ -33,6 +33,10 @@ function withoutQuoteMarkersAndIndent(line: string): string {
   return line.replace(/^[ \t>]+/, '');
 }
 
+function holdsEscape(node: Nodes): boolean {
+  return hasEscapeProvenance(node.data) && node.data.escapedChars.length > 0;
+}
+
 export function applyPositionSliceToNode(
   node: Nodes,
   source: string,
@@ -42,6 +46,9 @@ export function applyPositionSliceToNode(
   if (!source) return;
   const pos = node.position;
   if (!pos || typeof pos.start?.offset !== 'number') {
+    if (node.type === 'link' && !node.title && !node.children.some(holdsEscape)) {
+      node.data = { sourceStyle: 'gfm-autolink', ...node.data };
+    }
     if (debug) {
       console.warn(
         `[position-slice] node type=${node.type} has no position — fidelity defaults apply`,
@@ -91,10 +98,6 @@ export function applyPositionSliceToNode(
         if (escaped.length > 0) {
           node.data.escapedChars = escaped;
         }
-      }
-
-      if (raw.endsWith('\\') && value.endsWith('\\')) {
-        node.data.sourceRaw = raw;
       }
       break;
     }
