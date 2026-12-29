@@ -449,6 +449,8 @@ test('a click on the reply box around its text puts the caret in the reply and l
 test.each([
   ['Select', 'Selected passage', '“Select” “Selected passage”'],
   ['Earlier PASSAGE.', 'Selected passage', '“Selected passage”'],
+  ['£12.50', '£21.50', '“£12.50” “£21.50”'],
+  ['12.50', '12.50.', '“12.50.”'],
   ['सीता', 'गीता', '“सीता” “गीता”'],
 ])('the card shows what replaced “%s” in one button', async (quote, current, name) => {
   renderThreadCard(

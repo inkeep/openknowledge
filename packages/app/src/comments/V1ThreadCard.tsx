@@ -728,7 +728,7 @@ export function V1ThreadCard({
     thread.target.kind === 'text' && thread.target.quote ? thread.target.quote : null;
   let replaced = false;
   if (storedQuote !== null && anchorText !== null && storedQuote !== anchorText) {
-    const word = /[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}]*/gu;
+    const word = /[\p{L}\p{Nd}](?:[\p{L}\p{M}\p{Nd}]|(?<=\p{Nd})[.,:/-](?=\p{Nd}))*/gu;
     const marked = new Set(foldCase(storedQuote).match(word));
     const current = foldCase(anchorText).match(word);
     replaced = !current?.some((part) => marked.has(part));
