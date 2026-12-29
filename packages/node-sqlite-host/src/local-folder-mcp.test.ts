@@ -1218,6 +1218,48 @@ test.each([
   }
 });
 
+test('what somebody edits on disk stays when a tool saves twice without a version, and after a restart it has to read again', async () => {
+  const before = '# Garden\n\nStart early.\n\nSow peas.\n';
+  const first = before.replace('peas.', 'peas, leeks and kale.');
+  const second = `${first}\nWater them weekly.\n`;
+  const file = join(folder, 'garden.md');
+  await writeFile(file, before);
+  const exec = async (args: Record<string, unknown>) => {
+    const { url } = server ?? (await boot());
+    const client = await connectFetchMcpClient(`${url}/brain-mcp`, (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set('openknowledge-session-id', 'garden-plan');
+      return fetch(input, { ...init, headers });
+    });
+    try {
+      return (await client.callTool({ name: 'exec', arguments: args })).structuredContent;
+    } finally {
+      await client.close();
+    }
+  };
+  const save = (stdin: string) => exec({ command: 'cat > garden.md', stdin });
+  const host = await boot();
+  await host.opening;
+  await exec({ command: 'cat garden.md' });
+
+  const written = join(root, 'garden.md');
+  await writeFile(written, before.replace('early', 'early, by Ada'));
+  await rename(written, file);
+  await host.localBrain.files.reconcile();
+  expect(await save(first)).toMatchObject({ exitCode: 0 });
+  expect(await save(second)).toMatchObject({ exitCode: 0 });
+
+  const kept = second.replace('early', 'early, by Ada');
+  const onDisk = () => readFile(file, 'utf8');
+  expect(await eventually(onDisk, (value) => value === kept)).toBe(kept);
+  await host.close();
+  server = undefined;
+  expect(await save(`${second}Bring rope.\n`)).toMatchObject({
+    error: { code: 'overwrite-unread' },
+  });
+  expect(await onDisk()).toBe(kept);
+}, 60_000);
+
 test('a version from an exec read and one from the versions list name the same page version in both tools', async () => {
   const booted = await boot();
   const client = await connectFetchMcpClient(`${booted.url}/brain-mcp`, fetch);

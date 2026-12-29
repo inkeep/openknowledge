@@ -1360,6 +1360,22 @@ test.each([
   });
 });
 
+test('save refuses with the path the page still has when the log no longer holds what the tool wrote since it was shown the page', async () => {
+  const baseVersion = { epoch: 'page-epoch', seq: 4, shownThrough: 2 };
+  expect(
+    await stagedUpdate(
+      async (_name, _into, _at, laterWritesOf) =>
+        laterWritesOf === undefined
+          ? { ok: true, version: { epoch: 'page-epoch', seq: 4 } }
+          : { ok: false, reason: 'version-unreadable', cause: 'gap' },
+      { ...existingPage, path: storedDocumentPath('renamed.md'), baseVersion },
+      1024,
+    ),
+  ).toMatchObject({
+    refusal: { code: 'base-unreadable', op: 'commit', path: existingPage.documentPath },
+  });
+});
+
 test('a delete that a recovering page refuses names the page as busy, not the brain history', async () => {
   const lineage = { id: parseDocId('doc-old-name'), epoch: 'epoch-1' };
   const admission = new DocumentAdmission({

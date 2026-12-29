@@ -12,6 +12,7 @@ import type {
   SymlinkTreeEntry,
 } from '../../storage/providers.ts';
 import type { BrainCommandInput, BrainCommandResult } from '../brain-shell.ts';
+import type { SeenSnapshot } from '../connection-views.ts';
 import type { MovesReport, RemoteMovesInput, RunnerReport } from '../exec-report.ts';
 
 export const REMOTE_SHELL_PROTOCOL = 4;
@@ -86,10 +87,7 @@ export interface RemoteShellRequest {
   readonly env?: Readonly<Record<string, string>>;
   readonly tree: RemoteShellTreeRef | null;
   readonly connectionId?: string;
-  readonly seen: readonly {
-    readonly documentPath: DocumentPath;
-    readonly version: StoredHeadVersion;
-  }[];
+  readonly seen: readonly SeenSnapshot[];
   readonly recent: RecentlyWritten;
   readonly base: readonly (readonly [string, StoredHeadVersion])[];
   readonly expectedHeads: readonly (readonly [DocumentPath, StoredHeadVersion])[];

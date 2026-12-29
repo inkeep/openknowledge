@@ -1,8 +1,10 @@
 import {
+  askingSession,
   type CollaborationPersistence,
   type DocId,
   getLogger,
   type HistoryReadRefusal,
+  type LaterWritesOf,
   type VersionContentResult,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import * as Y from 'yjs';
@@ -15,6 +17,7 @@ import type { DocLineageResolver } from '../persistence/capture.ts';
 import { readBinaryPayloadRange, StoredPayloadIntegrityError } from '../persistence/payloads.ts';
 import {
   applyLiveRowsInTransaction,
+  applyStoredUpdate,
   readLiveGap,
   replayContiguousInTransaction,
   replayDocStateInTransaction,
@@ -396,6 +399,25 @@ export async function readLogState(
   }
 }
 
+function applyLaterWritesOf(
+  tx: BrainTransaction,
+  into: Y.Doc,
+  segment: { readonly docId: DocId; readonly epoch: string },
+  after: number,
+  { sessions, through }: LaterWritesOf,
+): boolean {
+  const { rows } = tx.query<{ seq: number; session: string }>(
+    'SELECT seq, session FROM doc_updates WHERE doc_id = ? AND epoch = ? AND seq > ? AND seq <= ? ORDER BY seq',
+    [segment.docId, segment.epoch, after, through],
+  );
+  for (const { seq, session } of rows) {
+    if (!sessions.includes(askingSession(session))) continue;
+    for (const update of readBinaryPayloadRange(tx, 'update', segment, seq - 1, seq))
+      applyStoredUpdate(into, update);
+  }
+  return rows.length === through - after;
+}
+
 export function createStoredStateReplayer(options: {
   readonly db: BrainDb;
   readonly registry: DocLineageResolver;
@@ -403,7 +425,7 @@ export function createStoredStateReplayer(options: {
   readonly reads: ArchivedReadGate;
 }): NonNullable<CollaborationPersistence['replayStoredState']> {
   const { db, registry, archive, reads } = options;
-  return async (name, into, at) => {
+  return async (name, into, at, laterWritesOf) => {
     const lineage = registry.lookupForLoad(name);
     if (!lineage) return { ok: false, reason: 'not-found' };
     const read = await readLogState(
@@ -415,6 +437,16 @@ export function createStoredStateReplayer(options: {
       lineage.epoch,
       at?.epoch === lineage.epoch ? at.seq : undefined,
     );
-    return read.ok ? { ok: true, version: { epoch: lineage.epoch, seq: read.seq } } : read;
+    if (!read.ok) return read;
+    const { id: docId, epoch } = lineage;
+    const isLogWhole =
+      laterWritesOf === undefined ||
+      (await db.transaction(
+        (tx) => applyLaterWritesOf(tx, into, { docId, epoch }, read.seq, laterWritesOf),
+        { mode: 'deferred' },
+      ));
+    return isLogWhole
+      ? { ok: true, version: { epoch, seq: read.seq } }
+      : { ok: false, reason: 'version-unreadable', cause: 'gap' };
   };
 }

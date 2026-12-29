@@ -220,7 +220,11 @@ test('an import seal enqueues search at the stored head of a document pruned thr
   expect(jobs.rows).toEqual([{ doc_id: doc.id, epoch: doc.epoch, through_seq: 3 }]);
 });
 
-async function appendText(name: DocumentPath, text: string): Promise<number> {
+async function appendText(
+  name: DocumentPath,
+  text: string,
+  { session = 'socket', atStart = false } = {},
+): Promise<number> {
   const lineage = registry.lookupForLoad(name);
   if (!lineage) throw new Error(`${name} is not registered`);
   const source = new Y.Doc();
@@ -232,13 +236,13 @@ async function appendText(name: DocumentPath, text: string): Promise<number> {
   }).replayStoredState?.(name, source);
   if (!replayed?.ok) throw new Error(`${name} did not replay`);
   const before = Y.encodeStateVector(source);
-  source.getText('source').insert(source.getText('source').length, text);
+  source.getText('source').insert(atStart ? 0 : source.getText('source').length, text);
   await appender.append({
     epoch: lineage.epoch,
     bytes: Y.encodeStateAsUpdate(source, before),
     metadata: {
       actor: 'editor',
-      session: 'socket',
+      session,
       onBehalfOf: 'principal',
       workspace: brainId,
       doc: lineage.id,
@@ -307,6 +311,35 @@ test('a store whose head mirror is projected in the background reads pages the m
       { name: 'notes/edited.md', content: 'alpha ![](pic.png)', changeKey: `${edited.epoch}:2` },
     ],
   });
+});
+
+test('a page replayed at an earlier version takes in the later writes of the sessions asked for, unless the log no longer holds them all', async () => {
+  const path = storedDocumentPath('notes/shared.md');
+  const doc = await written(path, ['shown ']);
+  await appendText(path, 'typed ');
+  await appendText(path, 'mine ', { session: 'writer', atStart: true });
+  await appendText(path, 'restored ', { session: 'restore-1:writer', atStart: true });
+  await appendText(path, 'later ', { session: 'writer', atStart: true });
+  const { replayStoredState } = createSqlitePersistence({
+    archivedReads: new ArchivedReadGate(),
+    archive: NULL_ARCHIVE,
+    db,
+    registry,
+  });
+  const at = { epoch: doc.epoch, seq: 1 };
+  const replayed = async () => {
+    const into = new Y.Doc();
+    const outcome = await replayStoredState?.(path, into, at, { sessions: ['writer'], through: 4 });
+    return { outcome, text: into.getText('source').toString() };
+  };
+
+  expect(await replayed()).toEqual({
+    outcome: { ok: true, version: at },
+    text: 'restored mine shown ',
+  });
+
+  await pruneLogThroughHead(db, doc, 3);
+  expect((await replayed()).outcome).toMatchObject({ ok: false });
 });
 
 function unreplayableReports(warn: { mock: { calls: unknown[][] } }) {

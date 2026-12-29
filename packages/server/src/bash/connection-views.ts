@@ -5,13 +5,18 @@ import {
   DUPLICATE_WINDOW_MS,
   type StoredHeadVersion,
 } from '../storage/providers.ts';
+import type { BrainCommandResult } from './brain-shell.ts';
+
+export interface SeenHeadVersion extends StoredHeadVersion {
+  readonly shownThrough?: number;
+}
 
 interface SeenDocument {
   readonly documentPath: DocumentPath;
-  readonly version: StoredHeadVersion | undefined;
+  readonly version: SeenHeadVersion | undefined;
 }
 
-type Admitted = StoredHeadVersion | { readonly epoch: null; readonly seq: null };
+type Admitted = SeenHeadVersion | { readonly epoch: null; readonly seq: null };
 
 type SeenVersion = Admitted & {
   readonly at: number;
@@ -72,12 +77,12 @@ class Session {
 
 export interface SeenSnapshot {
   readonly documentPath: DocumentPath;
-  readonly version: StoredHeadVersion;
+  readonly version: SeenHeadVersion;
 }
 
 export interface ConnectionView {
   windowStart(): number;
-  lastSeen(connection: string, documentPath: DocumentPath): StoredHeadVersion | undefined;
+  lastSeen(connection: string, documentPath: DocumentPath): SeenHeadVersion | undefined;
   seenBy(connection: string): SeenSnapshot[];
   mark(): number;
   remember(connection: string, seen: Iterable<SeenDocument>, since?: number): void;
@@ -125,7 +130,7 @@ export class ConnectionViews implements ConnectionView {
     return this.order;
   }
 
-  lastSeen(connection: string, documentPath: DocumentPath): StoredHeadVersion | undefined {
+  lastSeen(connection: string, documentPath: DocumentPath): SeenHeadVersion | undefined {
     return this.lastSeenBy(null, connection, documentPath);
   }
 
@@ -141,21 +146,19 @@ export class ConnectionViews implements ConnectionView {
     owner: string | null,
     connection: string,
     documentPath: DocumentPath,
-  ): StoredHeadVersion | undefined {
+  ): SeenHeadVersion | undefined {
     const entry = this.members.get(owner)?.sessions.get(connection)?.paths.get(documentPath);
     return entry && entry.epoch !== null && entry.at > this.windowStart()
-      ? { epoch: entry.epoch, seq: entry.seq }
+      ? { epoch: entry.epoch, seq: entry.seq, shownThrough: entry.shownThrough }
       : undefined;
   }
 
   private snapshot(owner: string | null, connection: string): SeenSnapshot[] {
-    const start = this.windowStart();
     const snapshot: SeenSnapshot[] = [];
     const session = this.members.get(owner)?.sessions.get(connection);
-    if (session) {
-      for (const [documentPath, entry] of session.paths)
-        if (entry.epoch !== null && entry.at > start)
-          snapshot.push({ documentPath, version: { epoch: entry.epoch, seq: entry.seq } });
+    for (const documentPath of session?.paths.keys() ?? []) {
+      const version = this.lastSeenBy(owner, connection, documentPath);
+      if (version) snapshot.push({ documentPath, version });
     }
     return snapshot;
   }
@@ -340,7 +343,7 @@ export class ConnectionViews implements ConnectionView {
         storedDocumentPath(copyDetachedFromSource(documentPath)),
         version.epoch === null
           ? { epoch: null, seq: null, at, order }
-          : { epoch: copyDetachedFromSource(version.epoch), seq: version.seq, at, order },
+          : { ...version, epoch: copyDetachedFromSource(version.epoch), at, order },
       );
       this.earliest = Math.min(this.earliest, at);
       member.entries++;
@@ -359,14 +362,63 @@ export interface BrainConnection {
   readonly views: ConnectionView;
 }
 
+export function shownShortOf(
+  { id, views }: BrainConnection,
+  path: DocumentPath,
+  { epoch, seq }: StoredHeadVersion,
+  alsoShown: readonly (SeenHeadVersion | undefined)[] = [],
+): number | undefined {
+  const shown = [views.lastSeen(id, path), ...alsoShown].flatMap((version) =>
+    version?.epoch === epoch ? [version.shownThrough ?? version.seq] : [],
+  );
+  const through = Math.max(...shown);
+  return shown.length > 0 && through < seq ? through : undefined;
+}
+
+export function basesWithWhatWasShown(
+  { id, views }: BrainConnection,
+  base: ReadonlyMap<string, StoredHeadVersion>,
+): Map<string, SeenHeadVersion> {
+  return new Map(
+    [...base].map(([path, named]) => {
+      const seen = views.lastSeen(id, storedDocumentPath(path));
+      const shownThrough =
+        seen?.epoch === named.epoch && named.seq <= seen.seq ? seen.shownThrough : undefined;
+      return [
+        path,
+        shownThrough !== undefined && shownThrough < named.seq ? { ...named, shownThrough } : named,
+      ];
+    }),
+  );
+}
+
+export function rememberReads(
+  connection: BrainConnection,
+  { reads, stdout, stderr }: Pick<BrainCommandResult, 'reads' | 'stdout' | 'stderr'>,
+  since: number | undefined,
+): void {
+  const printedNothing = stdout === '' && stderr === '';
+  const seen = reads.map(({ documentPath, version }) => ({
+    documentPath,
+    version:
+      version && printedNothing
+        ? { ...version, shownThrough: shownShortOf(connection, documentPath, version) }
+        : version,
+  }));
+  connection.views.remember(connection.id, seen, since);
+}
+
+export function sessionsOf({ id, apiSession }: BrainConnection): string[] {
+  return apiSession === undefined ? [id] : [id, apiSession];
+}
+
 export async function docsWrittenRecentlyBy(
-  { id, apiSession, views }: BrainConnection,
+  connection: BrainConnection,
   ledger: Required<Pick<CollaborationPersistence, 'recentlyWrittenDocs'>>,
 ): Promise<DocumentPath[]> {
-  const since = views.windowStart();
-  const sessions = apiSession === undefined ? [id] : [id, apiSession];
+  const since = connection.views.windowStart();
   const written = await Promise.all(
-    sessions.map((session) => ledger.recentlyWrittenDocs(session, since)),
+    sessionsOf(connection).map((session) => ledger.recentlyWrittenDocs(session, since)),
   );
   return written.flat();
 }

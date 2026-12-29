@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BrainActionDeniedError } from '@inkeep/openknowledge-core/public-api';
 import type { BrainActionAccess, BrainActionAuthority } from '../../brain-action-authority.ts';
 import { getLogger } from '../../runtime-logger.ts';
-import { docsWrittenRecentlyBy } from '../connection-views.ts';
+import { docsWrittenRecentlyBy, rememberReads } from '../connection-views.ts';
 import type { RemoteFollowUp, RemoteShell } from '../exec-call.ts';
 import {
   type LineMatcherMode,
@@ -278,7 +278,7 @@ export function createRemoteShell(
       throw new RemoteShellBusyError(reply.reason);
     }
     if (connection !== undefined && reply.run.refusal === undefined)
-      connection.views.remember(connection.id, reply.run.reads, since);
+      rememberReads(connection, reply.run, since);
     const { held } = reply;
     const followUp: RemoteFollowUp | undefined = held && {
       release: () => held.release(),

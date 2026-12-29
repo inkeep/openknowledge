@@ -1310,6 +1310,11 @@ export type GuardedOpen =
   | { readonly kind: 'admitted'; readonly run: <T>(body: () => Promise<T>) => Promise<T> }
   | { readonly kind: 'refused'; readonly reason: RebuildRefusalReason };
 
+export interface LaterWritesOf {
+  readonly sessions: readonly string[];
+  readonly through: number;
+}
+
 export interface CollaborationPersistence {
   readonly extension: Extension;
 
@@ -1346,6 +1351,7 @@ export interface CollaborationPersistence {
     name: DocumentPath,
     into: YDoc,
     at?: StoredHeadVersion,
+    laterWritesOf?: LaterWritesOf,
   ) => Promise<StoredStateReplay>;
 
   readonly readTextAuthorship?: (name: DocumentPath) => Promise<TextAuthorship | undefined>;

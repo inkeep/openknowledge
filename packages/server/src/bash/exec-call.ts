@@ -57,7 +57,11 @@ import {
   type StoredFileOutcome,
   stagesWrites,
 } from './commit-staged.ts';
-import { type BrainConnection, ConnectionViews } from './connection-views.ts';
+import {
+  type BrainConnection,
+  basesWithWhatWasShown,
+  ConnectionViews,
+} from './connection-views.ts';
 import {
   type StagedStoredFile,
   type StoredAssetRef,
@@ -378,6 +382,8 @@ export async function runExecShellAndSave(
     );
     if (earlier) return duplicate(earlier);
   }
+  const base =
+    connection && request.base ? basesWithWhatWasShown(connection, request.base) : request.base;
   const shell = deps.shell;
   const searchClock = shell === undefined ? new SearchClock() : undefined;
   const searchLiterals = shell === undefined ? new SearchLiterals() : undefined;
@@ -456,6 +462,7 @@ export async function runExecShellAndSave(
         ...(request.limitWrittenFiles === true ? { limitWrittenFiles: true } : {}),
         stdinDigest,
         connection,
+        base,
         writerIdentity: request.writerIdentity,
         suppliedWriterId: request.suppliedWriterId,
         publishedPages: request.publishedPages,
@@ -726,7 +733,8 @@ export function brainExecDeps(
         : { admitContentPath: storeFileOps.admitContentPath }),
       persistence: {
         commitStagedWrites: (commit) => commitStagedWrites.call(persistence, commit),
-        replayStoredState: (name, into, at) => replayStoredState.call(persistence, name, into, at),
+        replayStoredState: (name, into, at, laterWritesOf) =>
+          replayStoredState.call(persistence, name, into, at, laterWritesOf),
         unwrittenEmptyPageSeed: (name) => persistence.unwrittenEmptyPageSeed?.(name),
         ...(persistence.linkRenameWindows === undefined
           ? {}

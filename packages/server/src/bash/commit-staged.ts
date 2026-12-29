@@ -1,6 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { applyFastDiff } from '@inkeep/openknowledge-core';
-import { applySourceEdits } from '@inkeep/openknowledge-core/bridge/apply-diff';
+import {
+  applyFastDiff,
+  detectFmRegion,
+  parseFrontmatterYaml,
+  unwrapFrontmatterFences,
+} from '@inkeep/openknowledge-core';
+import { alignTokens, mergeAligned } from '@inkeep/openknowledge-core/bridge';
+import {
+  applyDiff,
+  applySourceEdits,
+  replaceChangedWords,
+} from '@inkeep/openknowledge-core/bridge/apply-diff';
 import {
   documentSourceBytes,
   documentSourceLimitDetail,
@@ -68,6 +78,7 @@ import type {
   ResidentDocuments,
   StagedDocumentWrite,
   StagedWriteFlash,
+  StoredHeadVersion,
   StoredStateReplay,
 } from '../storage/providers.ts';
 import {
@@ -92,7 +103,12 @@ import {
 } from '../text-only-write.ts';
 import { captureTransactionUpdate } from '../transaction-update.ts';
 import { shareWaitingSpelling } from '../waiting-spelling.ts';
-import type { BrainConnection } from './connection-views.ts';
+import {
+  type BrainConnection,
+  type SeenHeadVersion,
+  sessionsOf,
+  shownShortOf,
+} from './connection-views.ts';
 import type {
   StagedCatalog,
   StagedChanges,
@@ -407,6 +423,117 @@ function insertionAnchors(event: Y.YTextEvent): InsertionAnchor[] {
 interface StagedUpdate {
   readonly update: Uint8Array;
   readonly insertionAnchors: readonly InsertionAnchor[];
+  readonly heldPage?: StoredHeadVersion;
+}
+
+function editedUpdate(
+  { path, appends }: StagedDocument,
+  text: string,
+  editSource: (source: Y.Text, before: string, after: string) => void,
+  page: Y.Doc,
+): StagedUpdate {
+  const source = page.getText('source');
+  const base = source.toString();
+  let anchors: InsertionAnchor[] = [];
+  source.observe((event) => {
+    anchors = insertionAnchors(event);
+  });
+  const update = captureTransactionUpdate(page, () =>
+    page.transact(() => {
+      editSource(source, base, text);
+      if (isTextOnlyDoc(path)) clearStaleFragment(page);
+    }, STAGED_SOURCE_ORIGIN),
+  );
+  return { update, insertionAnchors: appends ? [] : anchors };
+}
+
+const applyWordEdits: typeof applyFastDiff = (source, before, after) =>
+  applyDiff(source, before, after, replaceChangedWords);
+
+const WORD_AND_BLANK_BEFORE =
+  /[^\S\n]*[\p{L}\p{M}\p{N}]+|[^\S\n]*[^\p{L}\p{M}\p{N}\s]|[^\S\n]+|\n/gu;
+
+function joinAdditions(notShown: string[], added: string[]): string | undefined {
+  const [above, below] = [notShown.join(''), added.join('')];
+  if (notShown.every((word, i) => added[i] === word)) return below;
+  if (notShown.at(-1) !== '\n' && added[0] !== '\n') return undefined;
+  const [theirs, own] = [above, below].map((text) => text.split('\n'));
+  const lines = new Set(theirs.filter((line) => line.trim() !== ''));
+  if (!own.some((line) => lines.has(line))) return above + below;
+  let found = 0;
+  for (const line of own) if (line === theirs[found]) found += 1;
+  return found === theirs.length ? below : undefined;
+}
+
+const SENTENCE_OR_LINE_END = /(?<=[.!?])(?<!^[^\S\n]*\d+\.)\s+|(?<=[。！？])|\n/mu;
+
+function sentenceCounts(text: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const part of text.split(SENTENCE_OR_LINE_END)) {
+    const sentence = part.trim();
+    if (/[\p{L}\p{N}]/u.test(sentence)) counts.set(sentence, (counts.get(sentence) ?? 0) + 1);
+  }
+  return counts;
+}
+
+function repeatsSentence(merged: string, held: string, own: string): boolean {
+  const [counts, ...sides] = [merged, held, own].map(sentenceCounts);
+  return [...counts].some(
+    ([sentence, count]) => count > 1 && sides.every((side) => count > (side.get(sentence) ?? 0)),
+  );
+}
+
+function hasReadableProperties(text: string): boolean {
+  return parseFrontmatterYaml(unwrapFrontmatterFences(detectFmRegion(text).fenced)).map !== null;
+}
+
+function keepingTextNotShown(
+  { path, text }: StagedDocument,
+  shown: Y.Doc,
+  page: Y.Doc,
+): string | undefined {
+  const [known, held] = [shown, page].map((doc) => doc.getText('source').toString());
+  const [base, theirs, own] = [known, held, text].map(
+    (source) => source.match(WORD_AND_BLANK_BEFORE) ?? [],
+  );
+  const merged: string[] = [];
+  const [unseen, saved] = [theirs, own].map((side) => alignTokens(base, side));
+  for (const { ok, conflict } of mergeAligned(theirs, base, own, unseen, saved)) {
+    if (conflict && conflict.o.length > 0) return undefined;
+    const part = conflict ? joinAdditions(conflict.a, conflict.b) : ok.join('');
+    if (part === undefined) return undefined;
+    merged.push(part);
+  }
+  const result = merged.join('');
+  if (repeatsSentence(result, held, text)) return undefined;
+  const losesProperties =
+    !isTextOnlyDoc(path) && hasReadableProperties(held) && !hasReadableProperties(result);
+  return losesProperties ? undefined : result;
+}
+
+function writersOfWaitingText(shown: Y.Doc, page: Y.Doc): Set<number> {
+  const pending = shown.store.pendingStructs;
+  const source = page.getText('source');
+  const waiting = pending ? Y.decodeUpdateV2(pending.update).structs : [];
+  return new Set(
+    waiting
+      .filter(
+        (struct) => struct instanceof Y.Item && Y.getItem(page.store, struct.id).parent === source,
+      )
+      .map(({ id }) => id.client),
+  );
+}
+
+function takesOutTextNotShown(
+  update: Uint8Array,
+  shown: Y.Doc,
+  ownWriters: ReadonlySet<number>,
+): boolean {
+  return [...Y.decodeUpdate(update).ds.clients].some(
+    ([client, removed]) =>
+      !ownWriters.has(client) &&
+      removed.some(({ clock, len }) => clock + len > Y.getState(shown.store, client)),
+  );
 }
 
 export async function stagedUpdate(
@@ -415,21 +542,44 @@ export async function stagedUpdate(
   maxDocBytes: number,
   connectionId?: string,
   editSource = applyFastDiff,
+  ownSessions: readonly string[] = [],
 ): Promise<StagedUpdate | { readonly refusal: Refusal }> {
-  const bytes = documentSourceBytes(document.text);
-  if (bytes > maxDocBytes)
-    return {
-      refusal: {
-        ...refusalOf('document-too-large', 'commit', document.path),
-        detail: documentSourceLimitDetail(bytes, maxDocBytes),
-      },
-    };
+  const pathOfPage = document.documentPath ?? document.path;
+  const tooLarge = (text: string) => {
+    const bytes = documentSourceBytes(text);
+    return bytes > maxDocBytes
+      ? {
+          refusal: {
+            ...refusalOf('document-too-large', 'commit', pathOfPage),
+            detail: documentSourceLimitDetail(bytes, maxDocBytes),
+          },
+        }
+      : undefined;
+  };
+  const refused = tooLarge(document.text);
+  if (refused) return refused;
   const doc = new Y.Doc();
+  const shown = new Y.Doc();
+  const page = new Y.Doc();
   try {
+    let heldPage: StoredHeadVersion | undefined;
+    let ownWriters: ReadonlySet<number> | undefined;
     if (document.documentPath !== undefined) {
+      const { epoch, seq, shownThrough } = document.baseVersion;
       let replayed: StoredStateReplay;
       try {
         replayed = await replay(document.documentPath, doc, document.baseVersion);
+        if (replayed.ok && shownThrough !== undefined) {
+          heldPage = { epoch, seq };
+          const replayedShown = await replay(
+            document.documentPath,
+            shown,
+            { epoch, seq: shownThrough },
+            { sessions: ownSessions, through: seq },
+          );
+          if (!replayedShown.ok) return { refusal: baseRefusal(replayedShown, pathOfPage) };
+          ownWriters = writersOfWaitingText(shown, doc);
+        }
       } catch (error) {
         log.warn(
           {
@@ -442,39 +592,38 @@ export async function stagedUpdate(
           },
           'exec could not read the store',
         );
-        return { refusal: refusalOf('read-failed', 'commit', document.path) };
+        return { refusal: refusalOf('read-failed', 'commit', pathOfPage) };
       }
-      if (!replayed.ok) return { refusal: baseRefusal(replayed, document.path) };
+      if (!replayed.ok) return { refusal: baseRefusal(replayed, pathOfPage) };
       if (
         replayed.version.epoch !== document.baseVersion.epoch ||
         replayed.version.seq !== document.baseVersion.seq
       )
-        return { refusal: refusalOf('brain-changed', 'commit', document.path) };
+        return { refusal: refusalOf('brain-changed', 'commit', pathOfPage) };
     }
-    const text = doc.getText('source');
-    const base = text.toString();
-    const textOnly = isTextOnlyDoc(document.path);
-    let anchors: InsertionAnchor[] = [];
-    text.observe((event) => {
-      anchors = insertionAnchors(event);
-    });
-    const update = captureTransactionUpdate(doc, () =>
-      doc.transact(() => {
-        if (textOnly) applyTextOnlySource(text, base, document.text);
-        else editSource(text, base, document.text);
-        if (textOnly) clearStaleFragment(doc);
-      }, STAGED_SOURCE_ORIGIN),
+    if (ownWriters) Y.applyUpdate(page, Y.encodeStateAsUpdate(doc));
+    const staged = editedUpdate(
+      document,
+      document.text,
+      isTextOnlyDoc(document.path) ? applyTextOnlySource : editSource,
+      doc,
     );
     if (Y.encodeStateAsUpdate(doc).byteLength > MAX_DOCUMENT_STATE_BYTES)
       return {
         refusal: {
-          ...refusalOf('document-too-large', 'commit', document.path),
+          ...refusalOf('document-too-large', 'commit', pathOfPage),
           detail: documentStateLimitDetail(MAX_DOCUMENT_STATE_BYTES),
         },
       };
-    return { update, insertionAnchors: document.appends ? [] : anchors };
+    if (!ownWriters || !takesOutTextNotShown(staged.update, shown, ownWriters))
+      return { ...staged, heldPage };
+    const text = ownWriters.size === 0 ? keepingTextNotShown(document, shown, page) : undefined;
+    if (text === undefined) return { refusal: refusalOf('brain-changed', 'commit', pathOfPage) };
+    return tooLarge(text) ?? editedUpdate(document, text, applyWordEdits, page);
   } finally {
     doc.destroy();
+    shown.destroy();
+    page.destroy();
   }
 }
 
@@ -496,6 +645,7 @@ export interface StagedCommitRequest {
   readonly limitWrittenFiles?: true;
   readonly stdinDigest?: string;
   readonly connection?: BrainConnection;
+  readonly base?: ReadonlyMap<string, SeenHeadVersion>;
   readonly duplicateSince?: number;
   readonly expectedHeads?: readonly {
     readonly name: DocumentPath;
@@ -1048,11 +1198,13 @@ async function commitStoredChanges(
         ? document.baseVersion.epoch
         : undefined;
     const staged = await stagedUpdate(
-      (name, into, at) => persistence.replayStoredState(name, into, at),
+      (name, into, at, laterWritesOf) =>
+        persistence.replayStoredState(name, into, at, laterWritesOf),
       document,
       deps.maxDocBytes,
       request.connection?.id,
       writerEpoch === undefined ? applyFastDiff : applySourceEdits,
+      request.connection && sessionsOf(request.connection),
     );
     if ('refusal' in staged) return refused(staged.refusal);
     encodedBytes += staged.update.byteLength;
@@ -1242,13 +1394,29 @@ async function commitStoredChanges(
           if (createdPages.has(name)) agentCreates.recordAgentCreate(id, suppliedWriterId);
       }
 
-      const { connection } = request;
+      const { connection, base } = request;
+      const preparedAs = new Map(
+        preparedWrites.map((write) => [storedPath(write.documentName), write]),
+      );
       connection?.views.remember(
         connection.id,
-        outcome.committed.map(({ documentName, version }) => ({
-          documentPath: documentName,
-          version,
-        })),
+        outcome.committed.map(({ documentName, version }) => {
+          const write = preparedAs.get(documentName);
+          const origin = write?.document.documentPath;
+          const before = { epoch: version.epoch, seq: version.seq - 1 };
+          const alsoShown = origin && [
+            base?.get(origin),
+            write?.staged.heldPage,
+            write?.document.shownWhole ? write.document.baseVersion : undefined,
+          ];
+          return {
+            documentPath: documentName,
+            version: {
+              ...version,
+              shownThrough: origin && shownShortOf(connection, origin, before, alsoShown),
+            },
+          };
+        }),
       );
       await afterCommit(async () => {
         const settlement = plan.settle();

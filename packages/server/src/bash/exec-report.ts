@@ -190,7 +190,9 @@ function landedUnmerged(document: StagedDocument, version: StoredHeadVersion): b
   const base = document.baseVersion;
   return base === undefined
     ? version.seq === 1
-    : version.epoch === base.epoch && version.seq === base.seq + 1;
+    : base.shownThrough === undefined &&
+        version.epoch === base.epoch &&
+        version.seq === base.seq + 1;
 }
 
 function measure(text: string): Measured {

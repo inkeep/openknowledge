@@ -19,9 +19,10 @@ import type {
 } from 'just-bash/browser';
 import { BUILT_IN_COMPONENTS } from '../component-reference.ts';
 import { BRAIN_ROOT, PREVIOUS_PROJECT_ROOT } from '../mcp/brain/shared/mount-root.ts';
+import type { StoredHeadVersion } from '../storage/providers.ts';
 import { type RecalledTexts, withBrainReadTexts } from './brain-read-text.ts';
 import { componentsCommand } from './components-command.ts';
-import type { BrainConnection } from './connection-views.ts';
+import { type BrainConnection, basesWithWhatWasShown, rememberReads } from './connection-views.ts';
 import {
   type AssetReadNote,
   CrdtFileSystem,
@@ -518,7 +519,7 @@ export interface BrainCommandInput {
   readonly stdin?: string;
   readonly cwd?: string;
   readonly connection?: BrainConnection;
-  readonly base?: CrdtFileSystemDeps['base'];
+  readonly base?: ReadonlyMap<string, StoredHeadVersion>;
   readonly expectedHeads?: CrdtFileSystemDeps['expectedHeads'];
   readonly readBudget?: ReadBudget;
   readonly signal?: AbortSignal;
@@ -779,7 +780,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
         )),
     refusals,
     connection,
-    base,
+    base: connection && base ? basesWithWhatWasShown(connection, base) : base,
     readBudget,
     expectedHeads,
     searchClock,
@@ -876,7 +877,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     });
     const [refusal] = refusals.entries();
     if (refusal) return refusedWith(refusal);
-    const changes = project.stagedChanges();
+    const changes = project.stagedChanges(shown.stdout !== '' || shown.stderr !== '');
     if (stopped()) return refusedWith(refusalOf('exec-budget-exceeded', 'exec', ''));
     const found = respelledPaths(missed, () => project.paths().map((path) => path.slice(1))).filter(
       (path) => !missed.includes(path),
@@ -893,7 +894,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     const destinations = changes.wrote.flatMap(({ op, path }) =>
       op === 'delete' || op === 'update' ? [] : withFoldersAbove(path),
     );
-    connection?.views.remember(connection.id, output.reads, since);
+    if (connection) rememberReads(connection, output, since);
     return {
       ...output,
       refusal: undefined,

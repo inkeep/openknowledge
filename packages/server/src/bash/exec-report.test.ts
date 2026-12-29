@@ -514,6 +514,11 @@ describe('buildExecReport with the advisories an exec runner linted', () => {
   test.each([
     { landing: 'one past its base under another epoch', base: { epoch: 'old', seq: 4 }, seq: 5 },
     { landing: 'as a new page above its first version', base: undefined, seq: 2 },
+    {
+      landing: 'one past a base that held words the command was not shown',
+      base: { epoch: 'e', seq: 4, shownThrough: 2 },
+      seq: 5,
+    },
   ])(
     'a page committed $landing is replayed and linted on main with the committed text',
     async ({ base, seq }) => {

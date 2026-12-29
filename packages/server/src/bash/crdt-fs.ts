@@ -102,7 +102,11 @@ import type {
   StoredTextAt,
 } from '../storage/providers.ts';
 import { QUARANTINED_PAGE_DETAIL, QuarantinedDocumentError } from '../storage/providers.ts';
-import { type BrainConnection, docsWrittenRecentlyBy } from './connection-views.ts';
+import {
+  type BrainConnection,
+  docsWrittenRecentlyBy,
+  type SeenHeadVersion,
+} from './connection-views.ts';
 import { type RefusalCode, type RefusalLog, refusedNamePreview } from './refusals.ts';
 import { isReplicaOverloaded } from './remote-shell/contract.ts';
 import type { SearchClock } from './search-clock.ts';
@@ -142,7 +146,7 @@ export interface CrdtFileSystemDeps {
   readonly storesFiles?: StoredFileDeps;
   readonly guardsFrontmatter?: boolean;
   readonly connection?: BrainConnection;
-  readonly base?: ReadonlyMap<string, StoredHeadVersion>;
+  readonly base?: ReadonlyMap<string, SeenHeadVersion>;
   readonly expectedHeads?: ReadonlyMap<DocumentPath, StoredHeadVersion>;
   readonly readBudget?: ReadBudget;
   readonly linkCandidateCap?: number;
@@ -215,8 +219,9 @@ export type StagedDocument = {
   readonly bytes: number;
   readonly digest: string;
   readonly appends?: boolean;
+  readonly shownWhole?: boolean;
 } & (
-  | { readonly documentPath: DocumentPath; readonly baseVersion: StoredHeadVersion }
+  | { readonly documentPath: DocumentPath; readonly baseVersion: SeenHeadVersion }
   | { readonly documentPath: undefined; readonly baseVersion: undefined }
 );
 
@@ -297,7 +302,7 @@ interface StagedContent {
 
 interface PageBase {
   readonly documentPath: DocumentPath;
-  readonly version: StoredHeadVersion;
+  readonly version: SeenHeadVersion;
   readonly text: string;
   readonly read: boolean;
 }
@@ -1321,7 +1326,7 @@ export class CrdtFileSystem implements IFileSystem {
     });
   }
 
-  private lastReadVersion(path: DocumentPath): StoredHeadVersion | undefined {
+  private lastReadVersion(path: DocumentPath): SeenHeadVersion | undefined {
     const read = this.reads.findLast((entry) => entry.documentPath === path);
     if (read?.version) return read.version;
     const { connection, base } = this.deps;
@@ -1331,7 +1336,7 @@ export class CrdtFileSystem implements IFileSystem {
   private async versionToEdit(
     path: DocumentPath,
     fromHead: boolean,
-  ): Promise<StoredHeadVersion | undefined> {
+  ): Promise<SeenHeadVersion | undefined> {
     const read = this.reads.findLast((entry) => entry.documentPath === path)?.version;
     if (read && !fromHead) return read;
     if (await this.deps.takeInClearedPage?.(path, 'write'))
@@ -1363,10 +1368,11 @@ export class CrdtFileSystem implements IFileSystem {
   ): Promise<PageBase> {
     if (node.base) return node.base;
     const read = await this.versionToEdit(origin.path, fromHead);
+    const at = fromHead || !read ? undefined : { epoch: read.epoch, seq: read.seq };
     const stored = await this.readStore(
       op,
       path,
-      () => this.deps.ledger.readStoredTextAt(origin.path, fromHead ? undefined : read),
+      () => this.deps.ledger.readStoredTextAt(origin.path, at),
       origin.path,
     );
     if (!stored.ok)
@@ -1377,11 +1383,12 @@ export class CrdtFileSystem implements IFileSystem {
         read && read === this.deps.base?.get(origin.path) ? read : undefined,
       );
     this.spendReadBudget(documentSourceBytes(stored.content), op, path);
+    const isVersionRead = read?.epoch === stored.version.epoch && read.seq === stored.version.seq;
     node.base = {
       documentPath: origin.path,
-      version: stored.version,
+      version: isVersionRead ? read : stored.version,
       text: stored.content,
-      read: read?.epoch === stored.version.epoch && read.seq === stored.version.seq,
+      read: isVersionRead,
     };
     return node.base;
   }
@@ -2746,7 +2753,7 @@ export class CrdtFileSystem implements IFileSystem {
     }
   }
 
-  stagedChanges(): StagedChanges {
+  stagedChanges(printed = false): StagedChanges {
     const ranked: { readonly key: number; readonly entry: WroteEntry }[] = [];
     const documents: StagedDocument[] = [];
     const files: StagedStoredFile[] = [];
@@ -2860,15 +2867,23 @@ export class CrdtFileSystem implements IFileSystem {
         key,
         entry: { path, op: origin ? 'update' : 'create', bytes: staged.bytes },
       });
+      const readWhole = this.seenWhole.has(placed.node);
+      const replacesFromMemory = this.replaced.has(placed.node) && !readWhole;
       documents.push({
         path: documentPath,
         ...(base
-          ? { documentPath: base.documentPath, baseVersion: base.version }
+          ? {
+              documentPath: base.documentPath,
+              baseVersion: replacesFromMemory
+                ? base.version
+                : { epoch: base.version.epoch, seq: base.version.seq },
+            }
           : { documentPath: undefined, baseVersion: undefined }),
         text: staged.text,
         bytes: staged.bytes,
         digest: staged.digest,
         ...(staged.appends ? { appends: true } : {}),
+        ...(printed && readWhole ? { shownWhole: true } : {}),
       });
     }
 

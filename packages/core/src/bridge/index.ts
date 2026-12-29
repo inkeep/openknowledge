@@ -1,3 +1,4 @@
+export { alignTokens } from './align-tokens.ts';
 export {
   APPLY_FAST_DIFF_MAX_BYTES,
   applyFastDiff,
@@ -39,6 +40,7 @@ export {
   composeWithSourceHead,
 } from './compose.ts';
 export { type DiffChange, diffLinesFast } from './diff-lines.ts';
+export { mergeAligned } from './diff3-merge.ts';
 export {
   BRIDGE_LINE_KINDS,
   type BridgeDivergenceLocation,
