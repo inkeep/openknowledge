@@ -1,15 +1,20 @@
 import { Extension } from '@tiptap/core';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { TextSelection } from '@tiptap/pm/state';
-import { addRow, cellAround, fixTables, TableMap } from '@tiptap/pm/tables';
+import { addRow, CellSelection, cellAround, fixTables, TableMap } from '@tiptap/pm/tables';
+import { endsOnMissingCell } from './cross-block-native-edit';
 
 export function tableEnterDown(
   state: EditorState,
   key: 'Enter' | 'Tab' = 'Enter',
 ): Transaction | null {
   const { selection } = state;
-  if (!(selection instanceof TextSelection)) return null;
-  const $cell = cellAround(selection.$from);
+  const $cell =
+    selection instanceof CellSelection && key === 'Enter' && !endsOnMissingCell(selection)
+      ? selection.$headCell
+      : selection instanceof TextSelection
+        ? cellAround(selection.$from)
+        : null;
   if (!$cell) return null;
 
   const table = $cell.node(-1);
@@ -70,6 +75,13 @@ export const TableRowEnter = Extension.create({
     };
     return {
       Enter: () => moveDown('Enter'),
+      'Shift-Enter': () => {
+        const { selection } = this.editor.state;
+        if (!(selection instanceof CellSelection) || endsOnMissingCell(selection)) return false;
+        const end = TextSelection.findFrom(selection.$to, -1, true);
+        if (!end || end.from < selection.from) return false;
+        return this.editor.chain().setTextSelection(end.from).setHardBreak().run();
+      },
       Tab: () => moveDown('Tab'),
     };
   },

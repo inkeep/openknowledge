@@ -180,16 +180,33 @@ describe('tableEnterDown', () => {
     expect(rect.left).toBe(0);
   });
 
-  test('a CellSelection (whole-cell drag) falls through to default handling', () => {
+  test.each([
+    [1, 0],
+    [0, 1],
+    [2, 1],
+  ])('Enter from a selection ending at row %i, column %i moves down', (row, col) => {
     const doc = makeTableDoc(3, 2, true);
-    const table = doc.nodeAt(0) as PmNode;
-    const cellPos = 1 + TableMap.get(table).positionAt(1, 0, table);
+    const table = doc.firstChild;
+    assert(table);
+    const map = TableMap.get(table);
+    const anchor = 1 + map.positionAt(1, 0, table);
+    const head = 1 + map.positionAt(row, col, table);
     const state = EditorState.create({
       schema,
       doc,
-      selection: CellSelection.create(doc, cellPos),
+      selection: CellSelection.create(doc, anchor, head),
     });
-    expect(tableEnterDown(state)).toBeNull();
+    const tr = tableEnterDown(state);
+    assert(tr);
+    expect(caretCellRect(state.apply(tr))).toMatchObject({ top: row + 1, left: col });
+  });
+
+  test('Enter with a whole table selected falls through when its last row is short', () => {
+    const cells = raggedTableDoc();
+    const state = EditorState.create({ schema, doc: cells });
+    const wholeTable = CellSelection.create(cells, 2, 1);
+    expect(wholeTable.$headCell.parent.type.name).toBe('table');
+    expect(tableEnterDown(state.apply(state.tr.setSelection(wholeTable)))).toBeNull();
   });
 
   test('caret outside any table falls through', () => {

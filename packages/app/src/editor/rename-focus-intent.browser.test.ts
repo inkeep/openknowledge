@@ -734,6 +734,12 @@ describe('typing on after "Create page", while the page is being made', () => {
       '| Soil | pH |\n| - | - |\n| Clay | 6.8 |',
     ],
     [
+      'rows of a spreadsheet that begin with a dotted date',
+      { 'text/plain': '14. 11. 2028\tTrain\n15. 11. 2028\tBus\n' },
+      '',
+      '| 14. 11. 2028 | Train |\n| - | - |\n| 15. 11. 2028 | Bus |',
+    ],
+    [
       'a passage of a web page',
       { 'text/html': '<h2>Costs</h2><p>See <b>below</b></p>', 'text/plain': 'Costs\nSee below' },
       '',

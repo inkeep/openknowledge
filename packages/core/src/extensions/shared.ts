@@ -26,6 +26,7 @@ import { ListBoundaryMerge } from './list-boundary-merge.ts';
 import { MathInline } from './math-inline.ts';
 import { PlainTextClipboard } from './plain-text-clipboard.ts';
 import { RawMdxFallback } from './raw-mdx-fallback.ts';
+import { keepingSignsInCells } from './signs-in-cells.ts';
 import { SourceLiteralMark } from './source-literal-mark.ts';
 import { StrikeFidelity } from './strike-fidelity.ts';
 import { TableCellFidelity, TableFidelity, TableHeaderFidelity } from './table-fidelity.ts';
@@ -52,7 +53,7 @@ export const sharedExtensions = [
   UserMention,
   WikiLinkEmbed,
   Tag,
-  List,
+  keepingSignsInCells(List),
   ListItem,
   EmphasisFidelity,
   StrongFidelity,
@@ -60,9 +61,9 @@ export const sharedExtensions = [
   UnderlineFidelity,
   CodeMarkFidelity,
   DocumentCodeBlockFidelity,
-  BlockquoteFidelity.configure({ HTMLAttributes: { dir: 'auto' } }),
-  HeadingFidelity,
-  ThematicBreakFidelity,
+  keepingSignsInCells(BlockquoteFidelity.configure({ HTMLAttributes: { dir: 'auto' } })),
+  keepingSignsInCells(HeadingFidelity),
+  keepingSignsInCells(ThematicBreakFidelity),
   LinkFidelity,
   HtmlBlockFidelity,
   LinkRefDefFidelity,

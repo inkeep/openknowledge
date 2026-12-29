@@ -606,3 +606,16 @@ test('splitting the first part again keeps both continuations in order', async (
     '1. one\n\nnote\n\n2. two\n\nthree\n\n3. four\n',
   );
 });
+
+test.each(['-', '+', '*', '1.', '2)', '[ ]', '[x]', '- [ ]'])(
+  'typing %s and a space in a cell keeps the marker as text',
+  async (marker) => {
+    const editor = openPage('| Notes |\n| --- |\n| |\n');
+    const cell = editor.view.dom.querySelector('td');
+    assert(cell);
+    await userEvent.click(cell);
+    await userEvent.keyboard(`${marker.replaceAll('[', '[[')} 12 pens`);
+
+    expect(cell.textContent).toBe(`${marker} 12 pens`);
+  },
+);

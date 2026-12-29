@@ -271,7 +271,7 @@ describe('Backspace and Delete in a list', () => {
     {
       name: 'Delete in a table cell that holds only an empty task leaves the row as it is',
       page: '| a | b | c |\n| - | - | - |\n| one | ^ | three |',
-      keys: '[] {Delete}',
+      keys: '{Mod-Shift-9}{Delete}',
       becomes: '| a | b | c |\n| - | - | - |\n| one | - | ^three |\n',
     },
     {
@@ -781,6 +781,13 @@ describe('a kind of block chosen for several lines', () => {
   });
 });
 
+test('typing --- in a table cell leaves a line of text there', () => {
+  const editor = openPage('| Notes |\n| --- |\n| ^ |');
+  type(editor, '---');
+  expect(editor.state.selection.$from.parent.textContent).toBe('---');
+  expect(shown(editor)).toBe('| Notes |\n| --- |\n| ---^ |\n');
+});
+
 describe('typing a list', () => {
   test.each<Edit>([
     {
@@ -812,6 +819,54 @@ describe('typing a list', () => {
       page: '^',
       keys: '5) fifth',
       becomes: '5) fifth^\n',
+    },
+    {
+      name: 'a typed task marker stays in the saved table cell',
+      page: '| Notes |\n| --- |\n| ^ |',
+      keys: '[] Check',
+      becomes: '| Notes |\n| --- |\n| [] Check^ |\n',
+    },
+    {
+      name: 'a typed quote sign stays in the saved table cell',
+      page: '| Notes |\n| --- |\n| ^ |',
+      keys: '> 5',
+      becomes: '| Notes |\n| --- |\n| > 5^ |\n',
+    },
+    {
+      name: 'a typed heading sign stays in the saved heading cell',
+      page: '| ^ |\n| --- |\n| Notes |',
+      keys: '# 5',
+      becomes: '| # 5^ |\n| --- |\n| Notes |\n',
+    },
+    {
+      name: 'a quote sign typed where a row begins without a pipe leaves the row in its table',
+      page: 'Color | Count\n--- | ---\n^Blue | 17\nRed | 4\n',
+      keys: '> ',
+      becomes: 'Color | Count\n--- | ---\n^Blue | 17\nRed | 4\n',
+    },
+    {
+      name: 'a heading sign typed where a row begins without a pipe leaves the row in its table',
+      page: 'Color | Count\n--- | ---\n^Blue | 17\nRed | 4\n',
+      keys: '# ',
+      becomes: 'Color | Count\n--- | ---\n^Blue | 17\nRed | 4\n',
+    },
+    {
+      name: 'a quote sign typed further along a row without outer pipes stays',
+      page: 'Color | Count\n--- | ---\nBlue | ^17\n',
+      keys: '> ',
+      becomes: 'Color | Count\n--- | ---\nBlue | > ^17\n',
+    },
+    {
+      name: 'a quote sign typed in a row that has only its leading pipe stays',
+      page: '| Color | Count\n| --- | ---\n| ^Blue | 17\n',
+      keys: '> ',
+      becomes: '| Color | Count\n| --- | ---\n| > ^Blue | 17\n',
+    },
+    {
+      name: 'signs typed around words in a table cell still format them',
+      page: '| Notes |\n| --- |\n| ^ |',
+      keys: '**5**',
+      becomes: '| Notes |\n| --- |\n| **5**^ |\n',
     },
     {
       name: '"[] " in an item makes it a task',

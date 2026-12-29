@@ -2287,6 +2287,18 @@ describe('rows with tabs between their values', () => {
     ]);
   });
 
+  test.each([
+    ['an empty page', '@', '1. 8. 2030', '1. 9. 2030'],
+    ['empty cells', '| @ |  |  |\n| - | - | - |\n|  |  |  |\n', '14. 11. 2028', '21. 12. 2028'],
+  ])('keep dotted dates in the first column when pasted into %s', (_where, page, first, second) => {
+    const editor = editorWith('');
+    placeCaret(editor, page);
+    paste(editor, { 'text/plain': `${first}\tPeas\t42\n${second}\tKale\t8` });
+    expect(savedMarkdown(editor)).toBe(
+      `| ${first} | Peas | 42 |\n| - | - | - |\n| ${second} | Kale | 8 |\n`,
+    );
+  });
+
   test('become a table when only some rows have a value in the first column', () => {
     const editor = editorWith('');
     expect(paste(editor, { 'text/plain': '\tCount\nNorth\t3' })).toBe(true);
@@ -2400,5 +2412,12 @@ describe('rows with tabs between their values', () => {
     const editor = editorWith('');
     expect(paste(editor, { 'text/plain': text })).toBe(true);
     expect(blocksOf(editor)).toEqual(asTyped(text));
+  });
+
+  test('stay a list when only one of its points begins with a date', () => {
+    const list = '1. 8. 2030\tKickoff\n2. **Review**\tOwner';
+    const editor = editorWith('');
+    expect(paste(editor, { 'text/plain': list })).toBe(true);
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(list));
   });
 });

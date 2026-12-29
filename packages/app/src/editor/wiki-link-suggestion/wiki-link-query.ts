@@ -20,9 +20,10 @@ function beginsNameWithBar(words: string): boolean {
 
 export function splitAlias(typed: string): { address: string; alias: string | null } {
   const bar = typed.indexOf('|');
+  if (bar === -1) return { address: typed, alias: null };
   const words = typed.slice(0, bar).trimStart();
   const isName = !words.startsWith('#') && beginsNameWithBar(words);
-  if (bar === -1 || isName) return { address: typed, alias: null };
+  if (isName) return { address: typed, alias: null };
   const label = typed
     .slice(bar + 1)
     .trim()

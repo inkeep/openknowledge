@@ -27,9 +27,12 @@ function editorInputFor({ inputType, data }: InputEvent): HeldInput | null {
   return inputType === 'insertText' && data ? { kind: 'text', text: data } : null;
 }
 
+export function endsOnMissingCell(selection: CellSelection): boolean {
+  return selection.$headCell.parent.type.name === 'table';
+}
+
 function coversWholeTable(selection: CellSelection): boolean {
-  const endsOnMissingCell = selection.$headCell.parent.type.name === 'table';
-  return endsOnMissingCell || (selection.isRowSelection() && selection.isColSelection());
+  return endsOnMissingCell(selection) || (selection.isRowSelection() && selection.isColSelection());
 }
 
 function placeCaretForTyping(view: EditorView): false {

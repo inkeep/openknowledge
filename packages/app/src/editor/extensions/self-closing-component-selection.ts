@@ -1,16 +1,17 @@
+import { createRegistry } from '@inkeep/openknowledge-core/registry';
 import type { Editor } from '@tiptap/core';
 import type { Node as PmNode, ResolvedPos, Slice } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
 import { dropPoint } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
-import { getDescriptor, hasEditableChildren } from '../registry/index.ts';
 import { putDroppedPiece } from './put-dropped-piece.ts';
 
+const components = createRegistry();
+
 export function isSelfClosingComponent(node: PmNode): boolean {
-  return (
-    node.type.name === 'jsxComponent' &&
-    !hasEditableChildren(getDescriptor(String(node.attrs.componentName)))
-  );
+  if (node.type.name !== 'jsxComponent') return false;
+  const component = components.getOrWildcard(String(node.attrs.componentName));
+  return !component.hasChildren || component.isSelfClosing === true;
 }
 
 function outermostSelfClosingComponentDepth($pos: ResolvedPos): number | undefined {

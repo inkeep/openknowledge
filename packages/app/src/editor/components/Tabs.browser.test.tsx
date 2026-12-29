@@ -401,3 +401,110 @@ test('an ArrowUp held during a rename and replayed at the start of the open pane
   expect(editor.state.selection).toBeInstanceOf(TextSelection);
   expect(saved()).toBe(TWO_TABS.replace('Before the tabs.', 'Before the tabs.X'));
 });
+
+const SHELVES = `<Tab label="Storage">
+
+| Shelf | Boxes |
+| --- | --- |
+| Blue | 17 |
+| Red | 28 |
+
+</Tab>`;
+
+async function selectFourCells(editor: Editor): Promise<void> {
+  await page.getByText('Blue').click();
+  await page.getByText('28').click({ modifiers: ['Shift'] });
+  expect(editor.state.selection.ranges).toHaveLength(4);
+}
+
+test('changing tabs by a click or an arrow key leaves the selected cells and edits the open tab', async () => {
+  const { editor } = openMarkdownPage(
+    `<Tabs>\n${SHELVES}\n<Tab label="Orders">\n\nNext week\n\n</Tab>\n</Tabs>\n`,
+  );
+  const cells = ['Shelf', 'Boxes', 'Blue', '17', 'Red', '28'];
+  await selectFourCells(editor);
+  await tab('Orders').click();
+  await userEvent.keyboard('Due ');
+  expect(lines(editor)).toEqual([...cells, 'Due Next week']);
+
+  await tab('Storage').click();
+  await selectFourCells(editor);
+  tab('Storage').element().focus();
+  await userEvent.keyboard('{ArrowRight}');
+  await expect.element(tab('Orders')).toHaveFocus();
+  editor.view.focus();
+  await userEvent.keyboard('{Delete}');
+  expect(lines(editor)).toEqual([...cells, 'ue Next week']);
+});
+
+const PREVIEW = '```html preview\n<p>Hello</p>\n```';
+
+test.each([
+  {
+    only: 'a File',
+    block: '<File src="./plan.zip" name="Plan" />',
+    place: 'the text above',
+    around: (tabs: string, typed: string) => `Above${typed}\n\n${tabs}\n\n${PREVIEW}\n`,
+  },
+  {
+    only: 'a preview',
+    block: `<Tab label="Tab 2">\n\n${PREVIEW}\n\n</Tab>`,
+    place: 'the text below',
+    around: (tabs: string, typed: string) => `Above\n\n${tabs}\n\n${typed}Below\n`,
+  },
+  {
+    only: 'a closed Accordion',
+    block: '<Accordion title="More">\n\n<File src="./plan.zip" name="Plan" />\n\n</Accordion>',
+    place: 'a new line between them and a File above where no text is visible',
+    around: (tabs: string, typed: string) =>
+      `<File src="./notes.zip" name="Notes" />\n\n${typed && `${typed}\n\n`}${tabs}\n\n${PREVIEW}\n`,
+  },
+])(
+  'changing to a tab that holds only $only selects nothing, keys change nothing, and back on the page typing goes to $place',
+  async ({ block, around }) => {
+    const tabs = `<Tabs>\n${SHELVES}\n\n${block}\n</Tabs>`;
+    const { editor, saved } = openMarkdownPage(around(tabs, ''));
+    await selectFourCells(editor);
+    tab('Tab 2')
+      .element()
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(editor.state.selection.empty).toBe(true);
+    expect(editor.view.hasFocus()).toBe(false);
+    await expectSelected('Tab 2');
+    await userEvent.keyboard('x{Delete}{Backspace}');
+    expect(saved()).toBe(around(tabs, ''));
+    editor.view.focus();
+    await userEvent.keyboard('Later');
+    expect(saved()).toBe(around(tabs, 'Later'));
+  },
+);
+
+test('changing tabs on a page of nothing but Files takes the mark off the File one left', async () => {
+  const { editor } = openMarkdownPage(
+    '<Tabs>\n<File src="./plan.zip" name="Plan" />\n\n<File src="./notes.zip" name="Notes" />\n</Tabs>\n',
+  );
+  editor.commands.setNodeSelection(1);
+  expect(editor.state.selection.empty).toBe(false);
+  await tab('Tab 2').click();
+  await expectSelected('Tab 2');
+  expect(editor.state.selection.empty).toBe(true);
+  editor.view.focus();
+  await userEvent.keyboard('Later');
+  expect(lines(editor)).toEqual(['Later']);
+});
+
+test('switching back to nested tabs moves a text selection to the open inner panel', async () => {
+  const { editor } = openMarkdownPage(NESTED);
+  const before = lines(editor);
+  await tab('Inner two').click();
+  await tab('Setup').click();
+  putCaret(editor, 'After the accordion.', 'start');
+  const { from } = editor.state.selection;
+  editor.commands.setTextSelection({ from, to: from + 'After the accordion.'.length });
+  expect(document.getSelection()?.toString()).toBe('After the accordion.');
+  await tab('Guide').click();
+  await userEvent.keyboard('{Delete}');
+  expect(lines(editor)).toEqual(
+    before.map((line) => (line === 'Inner two text.' ? 'nner two text.' : line)),
+  );
+});

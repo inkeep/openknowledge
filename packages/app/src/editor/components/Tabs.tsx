@@ -5,12 +5,15 @@
  */
 
 import { useLingui } from '@lingui/react/macro';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Transaction } from '@tiptap/pm/state';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { subscribeToRepeatAnchorNavigation } from '../anchor-navigation-event.ts';
+import { shownTextCaretFrom } from '../block-ux/keyboard-nav.ts';
 import { useEditorDocumentName } from '../document-activity-context.tsx';
+import { gapCursorAt, moveCaretIntoNode } from '../selection/place-caret.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
 import { isYSyncTransaction } from '../ysync-positions.ts';
 import type { TabsProps } from './default-components.tsx';
@@ -219,6 +222,35 @@ export function Tabs({ id, children }: TabsProps) {
     stripRef.current?.querySelector<HTMLElement>('[data-inline-text-edit]')?.blur();
   };
 
+  const switchTab = (index: number) => {
+    if (index === safeActive) return;
+    setActiveIndex(index);
+    const root = contentRef.current;
+    const view = host && getEditorView(host.editor);
+    if (!root || !view) return;
+    const slot = root.querySelectorAll<HTMLElement>(SLOT_SELECTOR)[index];
+    if (!slot) return;
+    const { doc, selection } = view.state;
+    const $panel = doc.resolve(view.posAtDOM(slot, 0));
+    if (selection.to <= $panel.before(-1) || selection.from >= $panel.after(-1)) return;
+
+    root.dataset.activeIndex = String(index);
+    if (moveCaretIntoNode(view, $panel.before(), $panel.parent.nodeSize)) return;
+    const gap = isTabRenderer(slot) ? gapCursorAt($panel) : null;
+    if (gap) {
+      view.dispatch(view.state.tr.setSelection(gap));
+      return;
+    }
+    const $above = doc.resolve($panel.before(-1));
+    const outsideTabs =
+      shownTextCaretFrom(view, doc.resolve($panel.after(-1)), 1) ??
+      shownTextCaretFrom(view, $above, -1) ??
+      new GapCursor($above);
+    view.dispatch(view.state.tr.setSelection(outsideTabs));
+    view.dom.blur();
+    document.getSelection()?.removeAllRanges();
+  };
+
   const handleStripKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (labels.length === 0) return;
     let nextIndex: number | null = null;
@@ -228,7 +260,7 @@ export function Tabs({ id, children }: TabsProps) {
     else if (e.key === 'End') nextIndex = labels.length - 1;
     if (nextIndex === null) return;
     e.preventDefault();
-    setActiveIndex(nextIndex);
+    switchTab(nextIndex);
     const buttons = stripRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
     buttons?.[nextIndex]?.focus();
   };
@@ -275,7 +307,7 @@ export function Tabs({ id, children }: TabsProps) {
                 onMouseDown={keepEditorFocus}
                 onClick={() => {
                   if (s.index !== safeActive) {
-                    setActiveIndex(s.index);
+                    switchTab(s.index);
                     return;
                   }
                   const root = contentRef.current;
