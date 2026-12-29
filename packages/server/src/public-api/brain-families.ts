@@ -13,6 +13,7 @@ import type { FolderSyncService } from '../folder-sync/service.ts';
 import type { LinkGraphApiReads } from '../link-graph-reads.ts';
 import type { LocalUploads } from '../local-uploads.ts';
 import type { AgentPresenceWriter } from '../mcp/brain/shared/presence.ts';
+import { searchAtCurrentPaths } from '../services/search.ts';
 import type { WebsiteSkillTransport } from '../skills-marketplace/acquire.ts';
 import type { StudioSkillProvenanceHost } from '../skills-served/studio-provenance.ts';
 import type { LocalSkillHost, StudioSkillStoreFor } from '../skills-served/studio-store.ts';
@@ -200,7 +201,9 @@ export function createBrainPublicApiFamilies(
         }),
     search: createBrainSearchPublicApi({
       ...family,
-      search: application.searchService,
+      search:
+        application.searchService &&
+        searchAtCurrentPaths(application.searchService, application.docRegistry),
     }),
     ...(source.settings === undefined
       ? {}

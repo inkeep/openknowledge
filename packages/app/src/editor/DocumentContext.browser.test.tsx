@@ -1548,9 +1548,13 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     },
   );
 
-  test.each(['click', 'hover'])(
-    'a Files row opened by %s names the page it stands for, so the server can answer where that page moved',
-    async (gesture) => {
+  test.each([
+    ['a click on its row in Files', 'clicked'],
+    ['a hover over its row in Files', 'listed'],
+    ['its address', 'listed'],
+  ])(
+    'a page opened by %s names the %s page, so the server can answer where it moved',
+    async (gesture, named) => {
       mockCollabUrl = 'ws://localhost:1/collab';
       globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
       const { result } = renderHook(useDocumentContext, { wrapper: ProviderHarness });
@@ -1570,12 +1574,15 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
         }),
       );
       act(() => {
-        if (gesture === 'hover') result.current.prewarm('plan.md');
+        if (gesture === 'a hover over its row in Files') result.current.prewarm('plan.md');
         else
-          result.current.openTarget(docNavigationTarget('plan.md', 'plain'), { itemId: 'listed' });
+          result.current.openTarget(
+            docNavigationTarget('plan.md', 'plain'),
+            gesture === 'its address' ? undefined : { itemId: 'clicked' },
+          );
       });
       const token = await window.__providerPool?.peek('plan.md')?.provider.getToken();
-      expect(JSON.parse(token ?? '{}')).toMatchObject({ expectedDocumentId: 'listed' });
+      expect(JSON.parse(token ?? '{}')).toMatchObject({ expectedDocumentId: named });
     },
   );
 

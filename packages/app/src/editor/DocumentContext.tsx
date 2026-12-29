@@ -2274,7 +2274,8 @@ export function DocumentProvider({
       return;
     }
     if (documentPath && target.kind !== 'large-file') {
-      const entry = p.open(documentPath, false, target.kind === 'doc' ? options.itemId : undefined);
+      const listedId = options.itemId ?? listedDocumentId(listingRef.current, documentPath);
+      const entry = p.open(documentPath, false, target.kind === 'doc' ? listedId : undefined);
       if (!entry) return;
       consumePrewarmClick(documentPath, entry.poolEventId);
     }
