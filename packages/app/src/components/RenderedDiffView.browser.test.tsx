@@ -1,3 +1,4 @@
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import {
   afterEach,
@@ -20,6 +21,7 @@ import {
 import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { RENDERED_DIFF_CHANGE_SELECTOR } from '@/lib/rendered-diff/diff-decorations';
 import { computeRenderedDiff } from '@/test-utils/rendered-diff.test-helper';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { imageRequestsDuring } from '../../tests/foundation/image-requests.test-helper';
 import { preferMotion } from '../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -78,7 +80,7 @@ describe('RenderedDiffView', () => {
   test('a deletion produces a struck [data-diff-deleted] widget', async () => {
     const pane = await mountDiff('Keep this.\n\nDrop this one.', 'Keep this.');
     const deleted = pane.querySelector('[data-diff-deleted]');
-    expect(deleted).toBeTruthy();
+    expect(deleted?.localName).toBe('del');
     expect(deleted?.textContent).toContain('Drop this one');
   });
 
@@ -88,12 +90,16 @@ describe('RenderedDiffView', () => {
       '[Map](https://example.org/c) [Plan](https://example.org/d) *Today*',
     );
     const looks = '[role="link"], strong, em';
+    expect(pane.querySelector('p')?.textContent).toBe(
+      'Map (https://example.org/a)Map (https://example.org/c) ' +
+        'Plan (https://example.org/b)Plan (https://example.org/d) TodayToday',
+    );
     expect(
       Array.from(pane.querySelectorAll(RENDERED_DIFF_CHANGE_SELECTOR), (node) => {
         const look = node.querySelector(looks) ?? node.closest(looks);
         return [
           node.hasAttribute('data-diff-deleted') ? 'old' : 'new',
-          node.textContent,
+          look?.textContent,
           look?.ariaDescription ?? look?.localName,
         ];
       }),
@@ -107,6 +113,56 @@ describe('RenderedDiffView', () => {
     ]);
   });
 
+  test.each([
+    ['See [[trip#morning|map]]', 'See [[route|map]]', 'See map (trip#morning)map (route)'],
+    [
+      'See [[trip#morning|map]] on Monday',
+      'See [[trip#evening|map]] on Friday',
+      'See map (trip#morning)map (trip#evening) on MondayFriday',
+    ],
+  ])('a repeated wiki alias reveals where %s and %s lead', async (before, after, shown) => {
+    const pane = await mountDiff(before, after);
+    expect(pane.querySelector('p')?.textContent).toBe(shown);
+  });
+
+  test('neighboring links that swap destinations show where each one led and leads', async () => {
+    const pane = await mountDiff('[Map](a.md)[Plan](b.md)', '[Map](b.md)[Plan](a.md)');
+    expect(pane.querySelector('del')?.textContent).toBe('Map (a.md)Plan (b.md)');
+    expect(pane.querySelector('p')?.textContent).toBe('Map (a.md)Plan (b.md)Map (b.md)Plan (a.md)');
+  });
+
+  test('an address leaves the Arabic words around it in reading order', async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(900, 600);
+    const before = 'See [خريطة](a.md) ثم [خطة](k.md)';
+    const pane = await mountDiff(before, before.replace('a.md', 'b.md'));
+    const address = pane.querySelector('.ok-diff-address') ?? expect.unreachable();
+    expect(address.textContent).toBe(' (b.md)');
+    const next = screen.getByText('خطة').getBoundingClientRect();
+    const place = address.getBoundingClientRect();
+    expect(Math.abs(next.bottom - place.bottom)).toBeLessThan(place.height / 2);
+    expect(next.right).toBeLessThanOrEqual(place.left);
+  });
+
+  test('a deleted link with the same label does not lend its address to a later change', async () => {
+    const pane = await mountDiff(
+      '[Guide](archive.md)\n\nKeep this.\n\nRead the [Guide](old.md) today.',
+      'Keep this.\n\nRead the [Guide](new.md) today.',
+    );
+    expect(pane.querySelector('del.ok-diff-del-block')?.textContent).toBe('Guide');
+    expect(pane.querySelector('p:has(ins)')?.textContent).toBe(
+      'Read the Guide (old.md)Guide (new.md) today.',
+    );
+  });
+
+  test('a hidden character in a changed page name is spelled out', async () => {
+    const pane = await mountDiff('Read [[Plan]] today.', 'Read [[Pl\u200ban]] today.');
+    const address = pane.querySelector('.ok-diff-address')?.textContent;
+    expect(address).toBe(` (${escapeNameForDisplay('Pl\u200ban')})`);
+    expect(address).not.toContain('\u200b');
+  });
+
   test('editing one list item leaves sibling items un-highlighted', async () => {
     const before =
       '- [[proposals/0001|Proposal 0001]] vision.\n- [[specs/x/spec|Spec A]] tasks.\n- Old third item.';
@@ -117,9 +173,210 @@ describe('RenderedDiffView', () => {
     const marked = Array.from(pane.querySelectorAll(RENDERED_DIFF_CHANGE_SELECTOR))
       .map((el) => el.textContent ?? '')
       .join(' ');
-    expect(marked).toContain('third item');
-    expect(marked).not.toContain('Proposal');
-    expect(marked).not.toContain('Spec');
+    expect(marked).toBe('Old Reworded');
+    expect(pane.querySelectorAll('li')).toHaveLength(3);
+  });
+
+  test('a changed number appears beside the old one in the same table cell', async () => {
+    const before = '| Stop | Guests |\n| --- | --- |\n| Orchard | 18 |\n| Mill | 16 |';
+    const pane = await mountDiff(before, before.replace('18', '24'));
+    expect(pane.querySelectorAll('table')).toHaveLength(1);
+    const changed = pane.querySelector('td:has(del)');
+    expect(changed?.querySelector('del')?.textContent).toBe('18');
+    expect(changed?.querySelector('ins')?.textContent).toBe('24');
+    const cell = changed ?? expect.unreachable('missing the edited cell');
+    const selection = document.getSelection() ?? expect.unreachable('no selection');
+    onTestFinished(() => selection.removeAllRanges());
+    selection.selectAllChildren(cell);
+    expect(selection.toString().trim()).toBe('24');
+    expect(pane.querySelectorAll(RENDERED_DIFF_CHANGE_SELECTOR)).toHaveLength(2);
+  });
+
+  test.each([
+    ['- Parent\n  - Bring red pens.', 'li li'],
+    ['> Bring red pens.', 'blockquote'],
+    ['<!--\nBring red pens.\n-->', 'p'],
+    ['| Bring red pens. |\n| --- |\n| One |', 'th'],
+  ])('shows a replacement inside %s', async (body, selector) => {
+    const pane = await mountDiff(body, body.replace('red', 'blue'));
+    expect(pane.querySelector(`${selector} del`)?.textContent).toBe('red');
+    expect(pane.querySelector(`${selector} ins`)?.textContent).toBe('blue');
+  });
+
+  test.each([
+    [' ', 'x', 'Pack', 'ltr', '☐ →'],
+    ['x', ' ', 'Pack', 'ltr', '☑ →'],
+    [' ', 'x', 'احزم', 'rtl', '☐ ←'],
+    ['x', ' ', 'احزم', 'rtl', '☑ ←'],
+  ])(
+    'changing [%s] to [%s] before %s points to the new box',
+    async (from, to, label, dir, arrow) => {
+      const task = (marker: string, name: string) => `- [${marker}] ${name}${label} 12`;
+      const pane = await mountDiff(task(from, 'Info '), task(to, ''));
+      const item = pane.querySelector('li') ?? expect.unreachable();
+      const input = item.querySelector('input') ?? expect.unreachable();
+      expect.soft(input.ariaLabel).toBe(`${label} 12`);
+      expect(input.checked).toBe(to === 'x');
+      expect.soft(getComputedStyle(item).direction).toBe(dir);
+      expect
+        .soft(
+          getComputedStyle(item.querySelector('label') ?? expect.unreachable(), '::before').content,
+        )
+        .toContain(arrow);
+      expect(
+        getComputedStyle(item.querySelector('p') ?? expect.unreachable()).textDecorationLine,
+      ).toBe('none');
+    },
+  );
+
+  test('a paragraph checkbox stays visible alongside the changed words', async () => {
+    const pane = await mountDiff('[ ] Pack red pens.', '[x] Pack blue pens.');
+    const input = pane.querySelector('p input') ?? expect.unreachable();
+    expect(input.checkVisibility()).toBe(true);
+    expect(input).toBeChecked();
+    expect(pane.querySelector('p del')?.textContent).toBe('[ ]');
+    expect(pane.querySelector('p ins:last-of-type')?.textContent).toBe('blue');
+  });
+
+  test('removed indentation has width inside a code block', async () => {
+    const pane = await mountDiff(
+      '~~~py\nif ready:\n    run()\n~~~',
+      '~~~py\nif ready:\nrun()\n~~~',
+    );
+    const indent = pane.querySelector('pre del') ?? expect.unreachable();
+    expect(indent.textContent).toBe('    ');
+    expect(indent.getBoundingClientRect().width).toBeGreaterThan(10);
+  });
+
+  test('a price sort marks whole rows and leaves the prices intact', async () => {
+    const head = '| Job | Price |\n| --- | --- |\n';
+    const rows = ['| Leaflet | 122 |', '| Poster | 88 |', '| Booklet | 140 |', '| Cards | 49 |'];
+    const pane = await mountDiff(
+      head + rows.join('\n'),
+      head + [rows[3], rows[1], rows[0], rows[2]].join('\n'),
+    );
+    expect(pane.querySelectorAll('table')).toHaveLength(1);
+    const cells = (selector: string) =>
+      Array.from(pane.querySelectorAll<HTMLTableRowElement>(selector), (row) =>
+        Array.from(row.cells, (cell) => cell.textContent),
+      );
+    expect(cells('tr[data-diff-deleted]')).toEqual(cells('tr.ok-diff-ins-block').toReversed());
+    expect(cells('tr[data-diff-deleted]')).toHaveLength(2);
+    expect(cells('tr').filter(([job]) => job === 'Cards')).toEqual([
+      ['Cards', '49'],
+      ['Cards', '49'],
+    ]);
+    expect(pane.querySelector('td .ok-diff-ins')).toBeNull();
+    for (const row of pane.querySelectorAll<HTMLTableRowElement>(
+      'tr:is(.ok-diff-ins-block,.ok-diff-del)',
+    )) {
+      expect(getComputedStyle(row.cells[0]).backgroundColor).toBe(
+        getComputedStyle(row.cells[1]).backgroundColor,
+      );
+    }
+  });
+
+  test('inserting a new row beside an edited one keeps the other rows once', async () => {
+    const before =
+      '| Job | Price |\n| --- | --- |\n| Leaflet | 122 |\n| Poster | 85 |\n| Cards | 49 |';
+    const pane = await mountDiff(before, before.replace('85 |', '88 |\n| Booklet | 140 |'));
+    expect(pane.querySelectorAll('table')).toHaveLength(1);
+    expect(pane.querySelectorAll('tr')).toHaveLength(5);
+    const added = pane.querySelector('tr.ok-diff-ins-block') ?? expect.unreachable();
+    expect(Array.from(added.querySelectorAll('ins'), (cell) => cell.textContent)).toEqual([
+      'Booklet',
+      '140',
+    ]);
+    expect(pane.querySelector('td ins')?.textContent).toBe('88');
+    expect(pane.querySelector('td del')?.textContent).toBe('85');
+    await emulateForcedColors('light');
+    const cue = (text: string) =>
+      getComputedStyle(screen.getByText(text).closest('p') ?? expect.unreachable(), '::before')
+        .content;
+    expect(cue('Booklet')).toContain('+');
+    expect(cue('Poster')).not.toContain('+');
+  });
+
+  test('a changed address appears once per formatted link', async () => {
+    const body =
+      '[proof **printing** guide](https://example.org/old) and [desk](https://example.org/desk)';
+    const pane = await mountDiff(body, body.replace('/old', '/new'));
+    expect(pane.querySelector('p')?.textContent).toBe(
+      'proof printing guide (https://example.org/old)' +
+        'proof printing guide (https://example.org/new) and desk',
+    );
+  });
+
+  test('a link label change leaves its address out of the comparison', async () => {
+    const pane = await mountDiff(
+      'See [our red pens](https://example.org) today.',
+      'See [our blue pens](https://example.org) today.',
+    );
+    expect(pane.querySelectorAll('[role="link"]')).toHaveLength(1);
+    expect(pane.textContent).not.toContain('example.org');
+  });
+
+  test.each([
+    [
+      '## Read [map](road.md) first\n\n## Pack [bag](kit.md) now',
+      '## Collect [bag](kit.md) at noon\n\n## Consult [map](road.md) tomorrow',
+    ],
+    ['[map](road.md)\n\nKeep this.', 'Keep this.\n\n[bag](kit.md)'],
+    ['Look here.', 'Look [here](guide.md).'],
+  ])('moved or unrelated links do not announce changed addresses in %s', async (before, after) => {
+    const pane = await mountDiff(before, after);
+    expect(pane.textContent).not.toContain('.md');
+  });
+
+  test('a removed task cannot be ticked', async () => {
+    const pane = await mountDiff('Keep this.\n\n- [ ] Pack', 'Keep this.');
+    await expect.element(page.elementLocator(pane).getByRole('checkbox')).toBeDisabled();
+  });
+
+  test('checking a task keeps its text once and leaves its sibling alone', async () => {
+    const pane = await mountDiff('- [ ] Pack\n- [ ] Wait', '- [x] Pack\n- [ ] Wait');
+    expect(pane.querySelectorAll('li')).toHaveLength(2);
+    expect(pane.querySelector<HTMLInputElement>('li input')?.checked).toBe(true);
+    expect(pane.querySelector(RENDERED_DIFF_CHANGE_SELECTOR)?.textContent).toBe('Pack');
+    expect(pane.querySelectorAll(RENDERED_DIFF_CHANGE_SELECTOR)).toHaveLength(1);
+  });
+
+  test('a code change survives syntax coloring and an inline comment retains its context', async () => {
+    const before = '~~~js\nconst weight = 4;\n~~~\n\nRead <!-- the small note --> tomorrow.';
+    const pane = await mountDiff(before, before.replace('4', '12').replace('small', 'large'));
+    await waitFor(() => expect(pane.querySelector('pre ins')?.textContent).toBe('12'));
+    expect(pane.querySelector('pre del')?.textContent).toBe('4');
+    expect(pane.querySelector('p del')?.textContent).toBe('small');
+    expect(pane.querySelector('p ins')?.textContent).toBe('large');
+  });
+
+  test('a checkbox in a table cell does not hide a changed marker', async () => {
+    const before = '| Done |\n| --- |\n| [ ] |';
+    const pane = await mountDiff(before, before.replace('[ ]', '[x]'));
+    const change = pane.querySelector('td ins');
+    expect(change?.checkVisibility()).toBe(true);
+    expect(change?.textContent).toBe('[x]');
+    expect(pane.querySelector('td del')?.textContent).toBe('[ ]');
+  });
+
+  test('keeps changed words next to unchanged markup across insertions and deletions', async () => {
+    const pane = await mountDiff(
+      '## Trip to Rome\n\nTake the **small** bus back today.',
+      '## Trip to Lima\n\nTake the **small** blue bus today.',
+    );
+    expect(pane.querySelectorAll('h2')).toHaveLength(1);
+    expect(pane.querySelector('strong')?.textContent).toBe('small');
+    expect(
+      Array.from(pane.querySelectorAll(RENDERED_DIFF_CHANGE_SELECTOR), (el) => [
+        el.tagName,
+        el.textContent?.trim(),
+      ]),
+    ).toEqual([
+      ['DEL', 'Rome'],
+      ['INS', 'Lima'],
+      ['INS', 'blue'],
+      ['DEL', 'back'],
+    ]);
   });
 
   test('a relative link resolves against the changed document, not the project root', async () => {
@@ -538,6 +795,9 @@ test.each([
 ])('$what when struck out', async ({ before, after, lists }) => {
   const pane = await mountDiff(before, after);
   const struck = [...pane.querySelectorAll('[data-diff-deleted] > :is(ol, ul)')];
+  for (const list of struck) {
+    expect(getComputedStyle(list).listStyleType).toBe(list.tagName === 'UL' ? 'disc' : 'decimal');
+  }
   expect(
     struck.map((list) => ({
       tag: list.tagName,

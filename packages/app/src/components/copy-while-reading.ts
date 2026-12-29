@@ -1,4 +1,5 @@
 import type { EditorView } from '@codemirror/view';
+import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import { AllSelection } from '@tiptap/pm/state';
 import { type RefObject, useEffectEvent, useLayoutEffect } from 'react';
 import { getVisibleEditorForDoc } from '@/editor/active-editor';
@@ -96,10 +97,10 @@ export function useCopyFromTimeline(pane: RefObject<HTMLElement | null>): void {
     )
       return;
 
-    const comparison =
+    const comparison: TiptapEditorHTMLElement | null =
       reader.querySelector('diffs-container')?.shadowRoot?.querySelector('[data-content]') ??
       reader.querySelector(
-        '.ok-rendered-diff, .activity-panel-diff > pre, [data-timeline-snapshot]',
+        '.ok-rendered-diff .ProseMirror, .activity-panel-diff > pre, [data-timeline-snapshot]',
       );
     const shown = comparison
       ? [comparison]
@@ -109,6 +110,7 @@ export function useCopyFromTimeline(pane: RefObject<HTMLElement | null>): void {
     event.preventDefault();
     selection.removeAllRanges();
     if (first && last) selection.setBaseAndExtent(first, 0, last, last.childNodes.length);
+    comparison?.editor?.commands.selectAll();
   });
 }
 

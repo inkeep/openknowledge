@@ -26,9 +26,11 @@ import {
   documentMetadataAnswer,
   readsDocumentVersion,
 } from '@/test-utils/document-versions-fetch.test-helper';
+import { InThreadDiffWorker } from '@/test-utils/in-thread-diff-worker.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { computeRenderedDiff } from '@/test-utils/rendered-diff.test-helper';
 import { SourceDiffWorker } from '@/test-utils/source-diff-worker.test-helper';
+import { preferMotion } from '../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const { TimelineDiffPane } = await import('./TimelineDiffPane');
@@ -80,6 +82,142 @@ afterEach(() => {
 });
 
 describe('TimelineDiffPane render mode', () => {
+  async function openLongComparison() {
+    vi.stubGlobal('Worker', InThreadDiffWorker);
+    const before = Array.from(
+      { length: 180 },
+      (_, i) =>
+        '## Order ' +
+        i +
+        '\n\nBind the archive copy of job ' +
+        i +
+        ' in grey and keep two spare sheets for the sample book.',
+    ).join('\n\n');
+    mockVersions(before, before.replace('134 in grey', '134 in green'));
+    openTimelineDiff(view);
+    renderWithI18n(
+      <div style={{ position: 'relative', height: 420, width: 520 }}>
+        <TimelineDiffPane view={view} />
+      </div>,
+    );
+    return vi.waitFor(() => screen.getByText('green', { selector: 'ins' }));
+  }
+
+  test('opens a long rendered version at its first change', async () => {
+    const change = await openLongComparison();
+    const scroller = change.closest('.overflow-auto') ?? expect.unreachable();
+    await waitFor(() => {
+      const rect = scroller.getBoundingClientRect();
+      expect(change.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.top);
+      expect(change.getBoundingClientRect().bottom).toBeLessThanOrEqual(rect.bottom);
+    });
+  });
+
+  test('a narrow comparison reveals the whole changed price cell', async () => {
+    vi.stubGlobal('Worker', InThreadDiffWorker);
+    const prices =
+      '| Run | Copies | Turnaround | Price |\n| --- | --- | --- | --- |\n| Booklet | 50 | 5 days | $155.00 |';
+    mockVersions(prices, prices.replace('155', '175'));
+    openTimelineDiff(view);
+    renderWithI18n(
+      <div style={{ position: 'relative', height: 844, width: 390 }}>
+        <TimelineDiffPane view={view} />
+      </div>,
+    );
+    const replacement = await screen.findByText('175.00', { selector: 'ins' });
+    const cell = replacement.closest('td') ?? expect.unreachable();
+    const viewport = cell.closest('.tableWrapper') ?? expect.unreachable();
+    expect(viewport.scrollWidth).toBeGreaterThan(viewport.clientWidth);
+    await waitFor(() => {
+      expect(cell.getBoundingClientRect().right).toBeLessThanOrEqual(
+        viewport.getBoundingClientRect().right + 1,
+      );
+      expect(cell.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        viewport.getBoundingClientRect().left,
+      );
+    });
+  });
+
+  test('a change at the end of a cell taller than the pane is in sight', async () => {
+    vi.stubGlobal('Worker', InThreadDiffWorker);
+    const steps = Array.from({ length: 160 }, (_, i) => `Check sheet ${i} for ink.`).join(' ');
+    const table = `| Job | Steps |\n| --- | --- |\n| Poster | ${steps} Ship on Monday. |`;
+    mockVersions(table, table.replace('Monday', 'Friday'));
+    openTimelineDiff(view);
+    renderWithI18n(
+      <div style={{ position: 'relative', height: 420, width: 390 }}>
+        <TimelineDiffPane view={view} />
+      </div>,
+    );
+    const change = await screen.findByText('Friday', { selector: 'ins' });
+    const scroller = change.closest('.overflow-auto') ?? expect.unreachable();
+    const cell = change.closest('td') ?? expect.unreachable();
+    expect(cell.clientHeight).toBeGreaterThan(2 * scroller.clientHeight);
+    await waitFor(() => {
+      const rect = scroller.getBoundingClientRect();
+      expect(change.getBoundingClientRect().top).toBeGreaterThanOrEqual(rect.top);
+      expect(change.getBoundingClientRect().bottom).toBeLessThanOrEqual(rect.bottom);
+    });
+  });
+
+  test('a wheel gesture while opening the comparison takes precedence', async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const change = await openLongComparison();
+    const scroller = change.closest('.overflow-auto') ?? expect.unreachable();
+    scroller.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 80 }));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  test('reading through changed properties before the comparison is ready keeps the place', async ({
+    onTestFinished,
+  }) => {
+    await preferMotion('reduce');
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const compared = Promise.withResolvers<() => void>();
+    class HeldWorker extends InThreadDiffWorker {
+      override postMessage(job: DiffJob) {
+        compared.resolve(() => super.postMessage(job));
+      }
+    }
+    vi.stubGlobal('Worker', HeldWorker);
+    const version = (price: number) =>
+      '---\n' +
+      Array.from({ length: 30 }, (_, i) => `price${i}: ${price}`).join('\n') +
+      `\n---\n\nThe price is ${price}.`;
+    mockVersions(version(85), version(88));
+    openTimelineDiff(view);
+    renderWithI18n(
+      <div style={{ position: 'relative', height: 420, width: 520 }}>
+        <TimelineDiffPane view={view} />
+      </div>,
+    );
+    const last = await vi.waitFor(() => screen.getByText('price29'));
+    const compare = await compared.promise;
+    const scroller = last.closest('.overflow-auto') ?? expect.unreachable();
+    const scrolled = new Promise((resolve) => {
+      scroller.addEventListener('scroll', resolve, { once: true });
+    });
+    scroller.scrollTop = 200;
+    await scrolled;
+    compare();
+    await vi.waitFor(() => screen.getByText('88', { selector: 'ins' }));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(scroller.scrollTop).toBe(200);
+  });
+
   test('a rendered comparison that exceeds its deadline shows Source and offers Try again', async ({
     onTestFinished,
   }) => {

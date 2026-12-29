@@ -207,23 +207,34 @@ export function TimelineDiffPane({
       : `${presentation.generation}:${presentation.body.status}`;
   useEffect(() => {
     const container = diffBodyRef.current;
-    if (diffKey === '' || !container) return;
+    if (diffKey === '' || !container || container.scrollTop > 0) return;
 
-    let hasScrolled = false;
-    let observer: MutationObserver | null = null;
+    const pending = new AbortController();
     let settleTimer: ReturnType<typeof setTimeout> | undefined;
     let rafId: number | undefined;
 
+    function stop() {
+      pending.abort();
+      observer.disconnect();
+      shadowWatcher.disconnect();
+      if (settleTimer !== undefined) clearTimeout(settleTimer);
+      if (rafId !== undefined) cancelAnimationFrame(rafId);
+      clearTimeout(failsafe);
+    }
+
     const scrollToFirstChange = (): void => {
-      if (hasScrolled) return;
       shadowWatcher.sync();
       const el =
         container.querySelector<HTMLElement>(PROPERTY_CHANGE_ANCHOR_SELECTOR) ??
         container.querySelector<HTMLElement>(RENDERED_DIFF_CHANGE_SELECTOR) ??
         collectChangeAnchors(container)[0];
       if (!el) return;
-      hasScrolled = true;
-      el.scrollIntoView({ block: 'center', behavior: smoothScrollBehavior() });
+      el.closest('.ok-rendered-diff :is(td, th)')?.scrollIntoView({ behavior: 'instant' });
+      el.scrollIntoView({
+        block: 'center',
+        behavior: el.closest('.ok-rendered-diff') ? 'instant' : smoothScrollBehavior(),
+      });
+      stop();
     };
 
     const settleMs = 120;
@@ -239,21 +250,16 @@ export function TimelineDiffPane({
 
     const shadowWatcher = watchPierreShadowRoots(container, scheduleAfterSettle);
 
-    observer = new MutationObserver(scheduleAfterSettle);
+    const observer = new MutationObserver(scheduleAfterSettle);
     observer.observe(container, { childList: true, subtree: true });
+    for (const type of ['wheel', 'touchstart', 'pointerdown', 'scroll']) {
+      container.addEventListener(type, stop, { signal: pending.signal, passive: true });
+    }
+    document.addEventListener('keydown', stop, { signal: pending.signal });
     scheduleAfterSettle();
 
-    const failsafe = setTimeout(() => {
-      observer?.disconnect();
-      shadowWatcher.disconnect();
-    }, 5000);
-    return () => {
-      observer?.disconnect();
-      shadowWatcher.disconnect();
-      if (settleTimer !== undefined) clearTimeout(settleTimer);
-      if (rafId !== undefined) cancelAnimationFrame(rafId);
-      clearTimeout(failsafe);
-    };
+    const failsafe = setTimeout(stop, 5000);
+    return stop;
   }, [diffKey]);
 
   useEffect(() => {

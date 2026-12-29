@@ -1,7 +1,7 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 
 const live = vi.hoisted(() => ({ provider: null as unknown, cloud: false }));
@@ -23,6 +23,7 @@ vi.mock('@/lib/cloud-connection-copy', async (importOriginal) => ({
 }));
 
 import { __resetSyncPromiseCache, retireSyncPromise } from '@/editor/sync-promise';
+import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import {
   closeTimelineDiff,
   openTimelineDiff,
@@ -386,6 +387,58 @@ describe('a Timeline version whose properties differ from the current page', () 
 describe('a Timeline version compared with the version before it', () => {
   const ADDED = 'Jane sent invites to these:\n\n- Example Cloud\n- Example Database\n';
   const BEFORE = 'Jane sent invites to these:\n\n- Example Cloud\n';
+
+  test('Copy immediately after Select All takes the whole rendered version after a smaller selection', async () => {
+    const line = 'Send the invoice.';
+    serveVersion(
+      `# Dispatch\n\n${line}\n\nPay by **Friday**.\n`,
+      `# Dispatch\n\n${line}\n\nPay by **Monday**.\n`,
+    );
+    const pane = renderPane();
+    pane.parentElement?.setAttribute('data-editor-pane-focused', '');
+    const rendered = page.getByTestId('rendered-diff-view');
+    await expect.element(rendered.getByText('Monday')).toBeVisible();
+    const heading = rendered.getByRole('heading', { name: 'Dispatch' }).element();
+    const sentence = rendered.getByText(line).element();
+    const selection = document.getSelection();
+    if (!selection) throw new Error('Cannot select the comparison');
+    onTestFinished(() => selection.removeAllRanges());
+
+    function copy(target: Element) {
+      const clipboardData = new DataTransfer();
+      target.dispatchEvent(
+        new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }),
+      );
+      const html = new DOMParser().parseFromString(clipboardData.getData('text/html'), 'text/html');
+      return {
+        plain: clipboardData.getData('text/plain').trim().split(/\n+/),
+        rich: Array.from(html.body.children, (block) => block.textContent),
+        bold: html.querySelector('strong')?.textContent,
+      };
+    }
+
+    selection.selectAllChildren(sentence);
+    document.dispatchEvent(new Event('selectionchange'));
+    expect(copy(sentence)).toEqual({ plain: [line], rich: [line], bold: undefined });
+
+    const modifier = primaryModifierKey();
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'a',
+        ctrlKey: modifier === 'Control',
+        metaKey: modifier === 'Meta',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    const lines = ['Dispatch', line, 'Pay by Friday.'];
+    expect(selection.toString().trim().split(/\n+/)).toEqual(lines);
+    const immediate = copy(heading);
+    document.dispatchEvent(new Event('selectionchange'));
+    const full = { plain: lines, rich: lines, bold: 'Friday' };
+    expect(copy(heading)).toEqual(full);
+    expect(immediate).toEqual(full);
+  });
 
   test('closing the comparison during lookup cancels the request and sends neither version read', async () => {
     openPageWith(ADDED);

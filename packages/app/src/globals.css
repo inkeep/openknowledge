@@ -4800,9 +4800,11 @@ html:not([data-color-theme]):not(.dark) .ProseMirror a.tag {
   @apply font-mono bg-muted text-inherit border border-border rounded-md px-1 py-0.5 text-sm;
 }
 
-.ProseMirror .ok-diff-ins {
+.ProseMirror :is(.ok-diff-ins, .ok-diff-address) {
   background-color: color-mix(in srgb, var(--ok-diff-ins) 18%, transparent);
   border-radius: 2px;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
@@ -4815,11 +4817,10 @@ html:not([data-color-theme]):not(.dark) .ProseMirror a.tag {
 }
 
 .ProseMirror .ok-diff-del {
-  color: var(--ok-diff-del-foreground);
+  color: color-mix(in srgb, var(--ok-diff-del-foreground) 65%, var(--foreground));
   text-decoration: line-through;
   background-color: color-mix(in srgb, var(--ok-diff-del) 10%, transparent);
   border-radius: 2px;
-  opacity: 0.85;
 }
 
 .ProseMirror .ok-diff-del-block {
@@ -4829,9 +4830,81 @@ html:not([data-color-theme]):not(.dark) .ProseMirror a.tag {
   border-left: 2px solid var(--ok-diff-del);
 }
 
+.ok-rendered-diff .ProseMirror li[data-type="taskItem"][data-checked="true"] {
+  --task-line: none;
+}
+
+.ProseMirror .ok-diff-del-block > ul {
+  list-style-type: disc;
+}
+
+.ok-rendered-diff .ok-diff-checkbox > label {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+  line-height: 1;
+}
+
+.ok-rendered-diff .ok-diff-checkbox > label::before {
+  content: "☑ →";
+  color: var(--ok-diff-del-foreground);
+}
+
+.ok-rendered-diff .ok-diff-checkbox[data-checked="true"] > label::before {
+  content: "☐ →";
+}
+
+.ok-rendered-diff .ok-diff-checkbox:dir(rtl) > label::before {
+  content: "☑ ←";
+}
+
+.ok-rendered-diff .ok-diff-checkbox[data-checked="true"]:dir(rtl) > label::before {
+  content: "☐ ←";
+}
+
+.ok-rendered-diff .ProseMirror td p:has(.ok-diff-ins, del) .ok-markdown-checkbox-marker {
+  display: inline;
+}
+
+.ok-rendered-diff .ProseMirror td p:has(.ok-diff-ins, del) input.ok-markdown-checkbox {
+  display: none;
+}
+
+.ok-rendered-diff .ok-diff-del :is([data-link], [data-wiki-link]),
+.ok-rendered-diff [data-link]:has(.ok-diff-ins) {
+  color: inherit;
+}
+
+.ProseMirror .ok-diff-address,
 .ProseMirror .ok-diff-del,
 .ProseMirror .ok-diff-del * {
   cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ProseMirror .ok-diff-replaced {
+  margin-inline-end: 0.25em;
+}
+
+.ok-rendered-diff .ProseMirror .tableWrapper tr.ok-diff-del > :is(td, th) {
+  background-color: color-mix(in srgb, var(--ok-diff-del) 10%, var(--background));
+}
+
+.ok-rendered-diff .ProseMirror .tableWrapper tr.ok-diff-ins-block > :is(td, th) {
+  background-color: color-mix(in srgb, var(--ok-diff-ins) 14%, var(--background));
+}
+
+.ProseMirror tr.ok-diff-ins-block ins {
+  text-decoration: none;
+}
+
+.ProseMirror tr.ok-diff-del > td > del > p {
+  margin-bottom: 0;
+}
+
+.ProseMirror pre .ok-diff-del {
+  white-space: pre-wrap;
 }
 
 .ok-rendered-diff .tabs-strip {
@@ -5180,6 +5253,10 @@ summary [data-inline-text-edit]:not([role="textbox"], [data-pressed]) {
 }
 
 @media (forced-colors: active) {
+  .ok-rendered-diff tr.ok-diff-ins-block > :first-child > p:first-child::before {
+    content: "+ ";
+  }
+
   .tabs-strip-pill[data-inline-text-edit]:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 1px;

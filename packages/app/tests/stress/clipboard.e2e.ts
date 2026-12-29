@@ -270,6 +270,60 @@ test('Select All with a version from the Timeline open does not take the page un
   );
 });
 
+test('dragging and Select All in a Timeline comparison copy only the shown version', async ({
+  api,
+  page,
+  workerServer,
+}) => {
+  const target = 'invoice.md';
+  const shown = 'Do send the invoice.';
+  const deadline = 'Pay by Friday.';
+  await api.seedDocs([{ name: target, markdown: `${shown}\n\n${deadline}\n` }]);
+  await page
+    .context()
+    .grantPermissions(['clipboard-read', 'clipboard-write'], { origin: workerServer.baseURL });
+  await openDocument(page, workerServer.baseURL, target);
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('timeline-entry-open').first().click();
+  const pane = page.getByTestId('timeline-diff-pane');
+  await expect(pane.getByText(shown)).toBeVisible();
+  await api.replaceDoc(target, `Do not send the invoice.\n\n${deadline}\n\nAn extra paragraph.\n`);
+  await expect(
+    page.getByRole('textbox', { name: 'Page content', includeHidden: true }),
+  ).toContainText('Do not');
+  await pane.getByTestId('timeline-diff-compare-current').click();
+  const line = pane.locator('p:has(del)').filter({ hasText: 'invoice' });
+  await expect(line).toBeVisible();
+  const copy = async (selection: 'drag' | 'all') => {
+    await page.evaluate(() => navigator.clipboard.writeText('untouched'));
+    if (selection === 'all') await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+c');
+    const copied = await clipboardFormats(page);
+    const expected = selection === 'all' ? [shown, deadline] : [shown];
+    expect.soft(copied.text.trim()).toBe(expected.join('\n\n'));
+    const richText = await page.evaluate(
+      (html) => new DOMParser().parseFromString(html, 'text/html').body.textContent.trim(),
+      copied.html,
+    );
+    expect.soft(richText).toBe(expected.join(''));
+  };
+  const [left, right, y] = await line.evaluate((element) => {
+    const range = new Range();
+    range.selectNodeContents(element);
+    const rects = Array.from(range.getClientRects());
+    const start = rects[0];
+    const end = rects[rects.length - 1];
+    return [start.left + 1, end.right - 1, start.top + start.height / 2];
+  });
+  await page.mouse.move(left, y);
+  await page.mouse.down();
+  await page.mouse.move(right, y, { steps: 18 });
+  await page.mouse.up();
+  expect.soft(await page.evaluate(() => document.getSelection()?.toString())).toBe(shown);
+  await copy('drag');
+  await copy('all');
+});
+
 test('copying a page for reading leaves its embedded source box alone', async ({
   page,
   api,

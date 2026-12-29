@@ -431,7 +431,7 @@ export const ListNode = Node.create({
   },
 });
 
-const UNREAD_SELECTOR = '[aria-hidden="true"], semantics > :not(annotation)';
+const UNREAD_SELECTOR = '[aria-hidden="true"], [data-diff-deleted], semantics > :not(annotation)';
 
 function shownWords(node: globalThis.Node): string {
   if (node instanceof HTMLImageElement) return node.alt;

@@ -16,6 +16,13 @@ function ok(before: string, after: string): RenderedDiff {
   return r;
 }
 
+function changedText(result: RenderedDiff) {
+  return result.changes.map(({ fromA, toA, fromB, toB }) => [
+    result.beforeDoc.textBetween(fromA, toA),
+    result.afterDoc.textBetween(fromB, toB),
+  ]);
+}
+
 function counts(changes: readonly SpanChange[]): { ins: number; del: number } {
   let ins = 0;
   let del = 0;
@@ -48,9 +55,7 @@ describe('buildRenderedDiff', () => {
 
   test('word replacement → both an insertion and a deletion', () => {
     const r = ok('The north star guides us.', 'The polar star guides us.');
-    const { ins, del } = counts(r.changes);
-    expect(ins).toBeGreaterThan(0);
-    expect(del).toBeGreaterThan(0);
+    expect(changedText(r)).toEqual([['north', 'polar']]);
   });
 
   test('reconstructed after-doc round-trips the after body', () => {
@@ -149,17 +154,7 @@ describe('buildRenderedDiff', () => {
 - [[specs/x/spec|Spec A]] tasks.
 - Reworded third item.`;
     const r = ok(before, after);
-    expect(r.changes.length).toBe(2);
-    const touched = r.changes
-      .map(
-        (c) =>
-          (c.toB > c.fromB ? r.afterDoc.textBetween(c.fromB, c.toB, ' ') : '') +
-          (c.toA > c.fromA ? r.beforeDoc.textBetween(c.fromA, c.toA, ' ') : ''),
-      )
-      .join('');
-    expect(touched).toContain('third item');
-    expect(touched).not.toContain('Proposal');
-    expect(touched).not.toContain('Spec');
+    expect(changedText(r)).toEqual([['Old', 'Reworded']]);
   });
 
   test('inserting an ordered item keeps renumbered existing items aligned', () => {
@@ -168,6 +163,295 @@ describe('buildRenderedDiff', () => {
     const [change] = result.changes;
     expect(result.afterDoc.textBetween(change.fromB, change.toB, ' ')).toBe('Inserted');
     expect(result.markChanges).toEqual([]);
+  });
+
+  test('a moved bullet does not displace the paragraphs edited just after it', () => {
+    const result = ok(
+      '- A\n- B\n- C\n\nEl tren sale a las nueve.\n\n来週の水曜日です。',
+      '- C\n- A\n- B\n\nEl tren sale a las diez.\n\n来週の金曜日です。',
+    );
+    expect(changedText(result)).toEqual([
+      ['', 'C'],
+      ['C', ''],
+      ['nueve', 'diez'],
+      ['水曜日', '金曜日'],
+    ]);
+  });
+
+  test('items stay aligned across adjacent lists', () => {
+    expect(changedText(ok('- A\n- B', '- A\n\n* B\n* C'))).toEqual([['', 'C']]);
+    expect(changedText(ok('- A\n- B', '- A\n\n* B'))).toEqual([]);
+  });
+
+  test('consecutive replacements read as one phrase without marking a different bold delimiter', () => {
+    expect(
+      changedText(
+        ok(
+          'Take the **red** morning train home today.',
+          'Take the __red__ evening bus home today.',
+        ),
+      ),
+    ).toEqual([['morning train', 'evening bus']]);
+  });
+
+  test('a rewritten Slidev instruction reads once in each version before the unchanged sentence', () => {
+    const old = 'Open the document to see the preview beside the Markdown';
+    const next =
+      'A document with `slides: true` opens as Markdown in every window, without the visual editor. For a brain in the desktop app, the preview appears beside it';
+    const tail =
+      '. After the download finishes, choose **Open in Slidev** in the page actions or under **More actions** to present in a separate window.';
+    expect(changedText(ok(old + tail, next + tail))).toEqual([[old, next.replaceAll('`', '')]]);
+  });
+
+  test('a date range reads as a single replacement across the shared word to', () => {
+    const dates = (range: string) => `The order window runs from ${range} this year.`;
+    const old = 'March 3 to May 9';
+    const next = 'April 4 to June 8';
+    expect(changedText(ok(dates(old), dates(next)))).toEqual([[old, next]]);
+  });
+
+  test('a joined phrase cannot also count as unchanged context for a rewrite', () => {
+    const before = 'Please take red pens to school early today.';
+    const after = 'Please take new books to camp late today.';
+    expect(changedText(ok(before, after))).toEqual([
+      [before, ''],
+      ['', after],
+    ]);
+  });
+
+  test('a newline alone in code shows the two layouts', () => {
+    const code = '~~~txt\nfirst\nsecond\nthird\n~~~';
+    const diff = ok(code, code.replace('second', '\nsecond'));
+    expect(changedText(diff)).toEqual([
+      ['first\nsecond\nthird', ''],
+      ['', 'first\n\nsecond\nthird'],
+    ]);
+  });
+
+  test('the removed paragraph stays under its heading before the next list', () => {
+    const diff = ok(
+      '## People\n\n- Leo\n- Tess\n\n## Delivery\n\nWe expect sixteen boxes today. Please use the ramp.\n\n## Decision',
+      '## Delivery\n\nTwelve crates.\n\n## People\n\n- Tess drives\n- Leo waits\n\n## Decision',
+    );
+    const removal = diff.changes.find((c) =>
+      diff.beforeDoc.textBetween(c.fromA, c.toA).startsWith('We expect'),
+    );
+    expect(removal?.fromB).toBe(diff.afterDoc.firstChild?.nodeSize);
+  });
+
+  test('aligns inserted and moved rows before comparing cells', () => {
+    const head = '| Fruit | Qty |\n| --- | --- |\n';
+    const pear = '| Pear | 18 |\n';
+    const plum = '| Plum | 16 |\n';
+    const fig = '| Fig | 20 |\n';
+    const body = head + pear + plum;
+    expect(changedText(ok(body, head + pear + fig + plum))).toEqual([['', 'Fig20']]);
+    expect(changedText(ok(body, head + plum + pear))).toEqual([
+      ['Pear18', ''],
+      ['', 'Pear18'],
+    ]);
+  });
+
+  test.each(['above', 'below'])(
+    'a new row %s an edited price stays separate in both directions',
+    (where) => {
+      const head = '| Job | Copies | Price |\n| --- | --- | --- |\n';
+      const old = `${head}| Poster | 20 | $85 |`;
+      const poster = '| Poster | 20 | $88 |';
+      const booklet = '| Booklet | 50 | $140 |';
+      const rows = where === 'above' ? [booklet, poster] : [poster, booklet];
+      const next = head + rows.join('\n');
+      const added = ['', 'Booklet50$140'];
+      const price = ['85', '88'];
+      const edits = where === 'above' ? [added, price] : [price, added];
+      expect.soft(changedText(ok(old, next))).toEqual(edits);
+      expect(changedText(ok(next, old))).toEqual(edits.map(([a, b]) => [b, a]));
+    },
+  );
+
+  test.each(['Poster', ''])(
+    'a repeated or empty row name "%s" cannot identify a changed price',
+    (label) => {
+      const head = '| Job | Price |\n| --- | --- |\n';
+      const old = `${head}| ${label} | $85 |\n| ${label} | $40 |`;
+      const next = old.replace('$85', '$88');
+      expect(changedText(ok(old, next))).toEqual([
+        [`${label}$85`, ''],
+        ['', `${label}$88`],
+      ]);
+    },
+  );
+
+  test('swapping edited rows never pairs prices from different products', () => {
+    const head = '| Job | Price |\n| --- | --- |\n';
+    const old = `${head}| Poster | $85 |\n| Booklet | $140 |`;
+    const next = `${head}| Booklet | $155 |\n| Poster | $88 |`;
+    expect.soft(changedText(ok(old, next))).toEqual([
+      ['Poster$85', ''],
+      ['140', '155'],
+      ['', 'Poster$88'],
+    ]);
+    expect(changedText(ok(next, old))).toEqual([
+      ['Booklet$155', ''],
+      ['88', '85'],
+      ['', 'Booklet$140'],
+    ]);
+  });
+
+  test.each([
+    [
+      'a sentence',
+      'The desk opens at nine.',
+      'The shop opens at eight.\n\nThe desk opens at ten.',
+      [
+        ['', 'The shop opens at eight.'],
+        ['nine', 'ten'],
+      ],
+    ],
+    [
+      'a sentence replacing another',
+      'The desk opens at nine.\n\nBring red pens.',
+      'The shop opens at eight.\n\nThe desk opens at ten.',
+      [
+        ['', 'The shop opens at eight.'],
+        ['nine', 'ten'],
+        ['Bring red pens.', ''],
+      ],
+    ],
+    [
+      'a sentence whose emphasis splits a word',
+      'Check the pass**word** now.',
+      'Check the word now.\n\nCheck the password now!',
+      [
+        ['', 'Check the word now.'],
+        ['password', 'password'],
+        ['.', '!'],
+      ],
+    ],
+    [
+      'a price table',
+      '| Job | Price |\n| --- | --- |\n| Poster | $85 |\n| Booklet | $140 |\n| Cards | $49 |',
+      '| Job | Price |\n| --- | --- |\n| Poster | $10 |\n\nPrices from May:\n\n| Job | Price |\n| --- | --- |\n| Poster | $88 |\n| Booklet | $140 |\n| Cards | $49 |',
+      [
+        ['', 'JobPricePoster$10'],
+        ['', 'Prices from May:'],
+        ['85', '88'],
+      ],
+    ],
+  ])('%s added above a similar one is not taken for its revision', (_, old, next, edits) => {
+    expect(changedText(ok(old, next))).toEqual(edits);
+  });
+
+  test('a paragraph removed between two bullets stays between them', () => {
+    const diff = ok('- Leo\n\nCall the printer.\n\n- Tess', '- Leo\n- Tess');
+    const removal = diff.changes.find((c) =>
+      diff.beforeDoc.textBetween(c.fromA, c.toA).startsWith('Call'),
+    );
+    const list = diff.afterDoc.child(0);
+    expect(removal?.fromB).toBe(1 + list.child(0).nodeSize);
+  });
+
+  test('a product named by a wiki link keeps its row when only the price changes', () => {
+    const table = '| Job | Price |\n| --- | --- |\n| [[Poster]] | $85 |\n| [[Booklet]] | $140 |';
+    expect(changedText(ok(table, table.replace('85', '88')))).toEqual([['85', '88']]);
+  });
+
+  test('a changed picture in one row leaves the other rows alone', () => {
+    const table =
+      '| Job | Price | Proof |\n| --- | --- | --- |\n| Poster | $85 | ![proof](a.png) |\n| Booklet | $140 | None |';
+    const revised = table.replace('$85', '$88').replace('a.png', 'b.png');
+    expect(changedText(ok(table, revised))).toEqual([
+      ['Poster$85', ''],
+      ['', 'Poster$88'],
+    ]);
+  });
+
+  test('replacing an unrelated row leaves both records intact', () => {
+    const head = '| Job | Copies | Stock | Price |\n| --- | --- | --- | --- |\n';
+    const old = `${head}| Poster | 20 | Matte | $85 |`;
+    const next = `${head}| Booklet | 50 | Gloss | $140 |`;
+    expect(changedText(ok(old, next))).toEqual([
+      ['Poster20Matte$85', ''],
+      ['', 'Booklet50Gloss$140'],
+    ]);
+  });
+
+  test('a line number alone does not tie one product to another', () => {
+    const head = '| No. | Job | Price |\n| --- | --- | --- |\n';
+    expect(changedText(ok(`${head}| 1 | Poster | $85 |`, `${head}| 1 | Booklet | $140 |`))).toEqual(
+      [
+        ['1Poster$85', ''],
+        ['', '1Booklet$140'],
+      ],
+    );
+  });
+
+  test('a numeric code with a matching explanation can keep an edit in place', () => {
+    const table =
+      '| Exit | Meaning |\n| --- | --- |\n| 75 | Busy. Try the same command in ten minutes. |';
+    expect(changedText(ok(table, table.replace('ten', 'five')))).toEqual([['ten', 'five']]);
+  });
+
+  test('a single item in a column can also be replaced by an unrelated product', () => {
+    const table = '| Job |\n| --- |\n| Poster |';
+    expect(changedText(ok(table, table.replace('Poster', 'Booklet')))).toEqual([
+      ['Poster', ''],
+      ['', 'Booklet'],
+    ]);
+  });
+
+  test('a rewrite stays in two complete blocks, even with scattered common words', () => {
+    const before = 'One red, two red, three red, four red, five red, six red, seven red.';
+    const after = before.replaceAll('red', 'blue');
+    expect(changedText(ok(before, after))).toEqual([
+      [before, ''],
+      ['', after],
+    ]);
+  });
+
+  test('a change of text never hides a changed destination or a removed mark', () => {
+    const result = ok(
+      'Take **three** days to read [this](old) short guide in May.',
+      'Take three days to read [this](new) short guide in June.',
+    );
+    expect(changedText(result)).toEqual([
+      ['three', 'three'],
+      ['this', 'this'],
+      ['May', 'June'],
+    ]);
+  });
+
+  test('a later change to table structure cancels earlier inline matches', () => {
+    const before = '| Stop | Guests |\n| --- | --- |\n| Orchard | 18 |\n| Mill | 16 |';
+    const after = before.replace('18', '24').replace('--- |', '---: |');
+    const result = ok(before, after);
+    expect(changedText(result)).toEqual([
+      [result.beforeDoc.textContent, ''],
+      ['', result.afterDoc.textContent],
+    ]);
+  });
+
+  test('an edit in a code fence leaves the following component at its new source offset alone', () => {
+    const before = '~~~js\nconst weight = 4;\n~~~\n\n<Card position="left" />';
+    const result = ok(before, before.replace('4', '12'));
+    expect(changedText(result)).toEqual([['4', '12']]);
+    expect(result.afterDoc.lastChild?.attrs).not.toEqual(result.beforeDoc.lastChild?.attrs);
+    expect(counts(ok(before, before.replace('left', 'right')).changes)).toEqual({ ins: 1, del: 1 });
+  });
+
+  test('a preview can hide its code so both versions must be marked in full', () => {
+    const before = '~~~html preview\n<p>Old text for today.</p>\n~~~';
+    const result = ok(before, before.replace('Old', 'New'));
+    expect(changedText(result)).toEqual([
+      [result.beforeDoc.textContent, ''],
+      ['', result.afterDoc.textContent],
+    ]);
+  });
+
+  test('a table edit is still local when the pipe padding is adjusted', () => {
+    const before = '| Item | Qty |\n| ---- | --- |\n| Pear |  10 |\n| Plum |   6 |';
+    const result = ok(before, before.replace('  10', ' 100'));
+    expect(changedText(result)).toEqual([['10', '100']]);
   });
 
   test.each([
@@ -211,6 +495,24 @@ describe('buildRenderedDiff', () => {
 });
 
 describe('direct structural comparison', () => {
+  test('the first row of a headerless table is data when a product is inserted above it', () => {
+    function table(rows: string) {
+      const doc = schema.nodeFromJSON(
+        md.parseWithFallback(`| Job | Price |\n| --- | --- |\n${rows}`),
+      );
+      const table = doc.child(0);
+      return schema.node('doc', null, table.copy(table.content.cut(table.child(0).nodeSize)));
+    }
+    const beforeDoc = table('| Poster | $85 |');
+    const afterDoc = table('| Booklet | $140 |\n| Poster | $88 |');
+    const diff = compareBlocks(beforeDoc, afterDoc);
+    if (!diff.ok) throw new Error(diff.reason);
+    expect(changedText({ ...diff, beforeDoc, afterDoc })).toEqual([
+      ['', 'Booklet$140'],
+      ['85', '88'],
+    ]);
+  });
+
   test.each([
     ['# Same', '## Same'],
     ['1. Same', '3. Same'],
@@ -347,7 +649,22 @@ test('large tables, marks, and JSX compare directly within a bounded unit budget
     if (node.type.name === 'userMention') mentions++;
   });
   expect(mentions).toBe(113);
-  expect(result.changes).toHaveLength(26);
+  expect(changedText(result).map(([oldText, newText]) => [oldText.trim(), newText.trim()])).toEqual(
+    [
+      ['', 'changed'],
+      [expect.stringContaining('Column 0'), ''],
+      ['', expect.stringContaining('Column 0')],
+      [
+        expect.stringMatching(/^Record t2r1c0 .*value-t2r1c0.*value-t2r1c1.*t2r1c6 .*reference$/),
+        '',
+      ],
+      ['', expect.stringMatching(/^Record t2r1c0 (?!.*value-).*t2r1c6 .*reference$/)],
+      [expect.stringContaining('Column 0'), ''],
+      ['', expect.stringContaining('Column 0')],
+      [expect.stringContaining('Column 0'), ''],
+      ['', expect.stringContaining('Column 0')],
+    ],
+  );
   expect(result.markChanges).toEqual([]);
   expect(result.afterDoc.toJSON()).toEqual(
     schema.nodeFromJSON(md.parseWithFallback(after)).toJSON(),
