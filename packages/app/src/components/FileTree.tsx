@@ -432,6 +432,7 @@ import {
   treeMovesToConfirmedPaths,
   withPendingTreeMoves,
 } from './file-tree-pending-moves';
+import { type FileTreeReveal, unscrolledRevealPath } from './file-tree-reveal';
 import {
   compareFileTreeCandidates,
   directoryPagingTailPaths,
@@ -1666,6 +1667,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const skipNextResetSignatureRef = useRef<string | null>(null);
   const hoveredPrewarmDocRef = useRef<string | null>(null);
   const mirroredSelectionPathRef = useRef<string | null>(null);
+  const revealRef = useRef<FileTreeReveal | null>(null);
   const preserveDuplicateSelectionRef = useRef(false);
   const suppressSelectionRef = useRef(false);
   const sidebarDragInProgressRef = useRef(false);
@@ -2691,6 +2693,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       ready: !loading,
       collapsedAncestorsRef: collapsedActiveAncestorsRef,
       preserveDuplicateSelectionRef,
+      revealRef,
     },
   );
 
@@ -2836,6 +2839,17 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   }, [fileTreeMounted]);
 
   useEffect(() => {
+    if (!fileTreeMounted) return;
+    const shadow = fileTreeHostRef.current?.querySelector(FILE_TREE_TAG_NAME)?.shadowRoot;
+    if (!shadow) return;
+    const endRevealOnceScrolled = () => {
+      if (unscrolledRevealPath(model, revealRef.current) === null) revealRef.current = null;
+    };
+    shadow.addEventListener('scroll', endRevealOnceScrolled, { capture: true, passive: true });
+    return () => shadow.removeEventListener('scroll', endRevealOnceScrolled, { capture: true });
+  }, [fileTreeMounted, model]);
+
+  useEffect(() => {
     if (loading || directoriesWithMore.size === 0) return;
     const shadow = fileTreeHostRef.current?.querySelector(FILE_TREE_TAG_NAME)?.shadowRoot;
     if (!shadow) return;
@@ -2843,13 +2857,17 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const requestRenderedTails = () => {
       const tails = pagingTailPathsRef.current;
       if (tails.size === 0) return;
+      const browsing = shadow.activeElement && lastInputWasKeyboard();
+      const revealedPath = browsing ? null : unscrolledRevealPath(model, revealRef.current);
       const inView = new Set<string>();
       for (const row of shadow.querySelectorAll<HTMLElement>('[data-item-path]')) {
         const path = row.dataset.itemPath ?? '';
         const directory = tails.get(path);
         if (directory === undefined) continue;
-        inView.add(path);
-        loadMoreRef.current(directory, !tailsInView.has(path));
+        const wasInView = tailsInView.has(path);
+        const held = revealedPath !== null && !revealedPath.startsWith(directory);
+        if (wasInView || !held) inView.add(path);
+        if (!held) loadMoreRef.current(directory, !wasInView);
       }
       tailsInView = inView;
     };
@@ -2859,10 +2877,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['data-item-path'],
+      attributeFilter: ['data-item-path', 'tabindex'],
     });
     return () => observer.disconnect();
-  }, [loading, directoriesWithMore]);
+  }, [loading, directoriesWithMore, model]);
 
   useEffect(() => {
     return model.subscribe(() => {

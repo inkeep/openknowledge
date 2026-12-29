@@ -799,6 +799,169 @@ test('a next page the server refused is asked for again at the end of the list, 
   await expect.poll(() => asked).toBeGreaterThan(askedAtTheEnd);
 });
 
+test.for([
+  { way: 'scrolling', moves: -1, browse: () => scrollTreeBy(-160) },
+  {
+    way: 'the arrow keys',
+    moves: 0,
+    browse: async () => {
+      await focusRow('Overview.md');
+      await userEvent.keyboard('{ArrowUp}');
+    },
+  },
+  {
+    way: 'a jump to the top and back',
+    moves: 0,
+    browse: async () => {
+      const scroller = await treeScroller();
+      const end = scroller.scrollTop;
+      scroller.scrollTop = 0;
+      await expect.element(treeRow('Note-00.md')).toBeInViewport();
+      await twoFrames();
+      scroller.scrollTop = end;
+    },
+  },
+])(
+  'returning to a tab below a long folder leaves the next page for $way',
+  async ({ moves, browse }) => {
+    const listings: (string | null)[] = [];
+    await openTreeWindow(['Overview.md', ...numbered('Archive/Note', 450)], {
+      answerRequest: (url, _init, files) => {
+        if (isListingOf(url, 'Archive', files)) listings.push(url.searchParams.get('cursor'));
+        return undefined;
+      },
+    });
+    await open('#/Overview.md', 'Overview.md');
+    await toggleFolderByCaret('Archive');
+    await treeRow('Note-00.md').click();
+    await pageIsOpen('Archive/Note-00.md');
+    await page.getByRole('button', { name: 'Overview.md', exact: true }).click();
+    await pageIsOpen('Overview.md');
+    await expect.element(treeRow('Overview.md')).toBeInViewport();
+    await eventually(selectedRowNames).toEqual(['Overview.md']);
+    await twoFrames();
+    expect(listings).toEqual([null]);
+
+    const scroller = await treeScroller();
+    const position = scroller.scrollTop;
+    await browse();
+    await eventually(() => listings).toEqual([null, '200']);
+    await expect.element(treeRow('Note-180.md')).toHaveAttribute('aria-setsize', '400');
+    expect(Math.sign(scroller.scrollTop - position)).toBe(moves);
+  },
+);
+
+test('names that arrive above a tab’s page after the switch leave its row in view', async () => {
+  const listings: (string | null)[] = [];
+  const late = Promise.withResolvers<void>();
+  onTestFinished(() => late.resolve());
+  await openTreeWindow(['Overview.md', ...numbered('Archive/Note', 650)], {
+    answerRequest: (url, init, files) => {
+      if (!isListingOf(url, 'Archive', files)) return undefined;
+      const cursor = url.searchParams.get('cursor');
+      listings.push(cursor);
+      const answered = cursor === '200' ? files.answer(url, init) : undefined;
+      return answered && late.promise.then(() => answered);
+    },
+  });
+  await open('#/Overview.md', 'Overview.md');
+  await toggleFolderByCaret('Archive');
+  await treeRow('Note-00.md').click();
+  await pageIsOpen('Archive/Note-00.md');
+  const scroller = await treeScroller();
+  scroller.scrollTop = scroller.scrollHeight;
+  await eventually(() => listings).toEqual([null, '200']);
+  await page.getByRole('button', { name: 'Overview.md', exact: true }).click();
+  await pageIsOpen('Overview.md');
+  await eventually(selectedRowNames).toEqual(['Overview.md']);
+  const height = scroller.scrollHeight;
+
+  late.resolve();
+
+  await eventually(() => scroller.scrollHeight).toBeGreaterThan(height);
+  await expect.element(treeRow('Overview.md')).toBeInViewport();
+  await twoFrames();
+  expect(listings).toEqual([null, '200']);
+});
+
+test('names the server refused are asked for again when the arrow keys reach them, not when a person switches tabs', async () => {
+  let asked = 0;
+  await openTreeWindow(['Overview.md', ...numbered('Archive/Note', 450)], {
+    answerRequest: (url, _init, files) => {
+      if (url.searchParams.get('cursor') === null || !isListingOf(url, 'Archive', files))
+        return undefined;
+      asked += 1;
+      return publicApiError(500, 'INTERNAL_ERROR', 'The next page is sealed.');
+    },
+  });
+  await open('#/Overview.md', 'Overview.md');
+  await toggleFolderByCaret('Archive');
+  await expect.element(treeRow('Note-00.md')).toBeVisible();
+  const scroller = await treeScroller();
+  scroller.scrollTop = scroller.scrollHeight;
+  await expect.element(page.getByText('The next page is sealed.').first()).toBeVisible();
+  await treeRow('Note-199.md').click();
+  await pageIsOpen('Archive/Note-199.md');
+  const askedByScrolling = asked;
+
+  for (const path of ['Overview.md', 'Archive/Note-199.md']) {
+    await page.getByRole('button', { name: path, exact: true }).click();
+    await pageIsOpen(path);
+    await eventually(selectedRowNames).toEqual([path.replace('Archive/', '')]);
+    await twoFrames();
+  }
+  expect(asked).toBe(askedByScrolling);
+
+  scroller.scrollTop = 0;
+  await treeRow('Note-00.md').click();
+  await pageIsOpen('Archive/Note-00.md');
+  await page.getByRole('button', { name: 'Overview.md', exact: true }).click();
+  await pageIsOpen('Overview.md');
+  await expect.element(treeRow('Overview.md')).toBeInViewport();
+  await focusRow('Overview.md');
+  await twoFrames();
+  expect(asked).toBe(askedByScrolling);
+
+  await userEvent.keyboard('{ArrowUp}');
+  await eventually(focusedInTree).toBe('Note-199.md');
+  await eventually(() => asked).toBeGreaterThan(askedByScrolling);
+});
+
+test('a file that arrives after a person scrolled away and back leaves the list where they put it', async () => {
+  const { files } = await openTreeWindow([...numbered('Filler', 40), 'zz-last.md'], {
+    viewport: SHORT_WINDOW,
+  });
+  await open('#/zz-last.md', 'zz-last.md');
+  await expect.element(treeRow('zz-last.md')).toBeInViewport();
+  const scroller = await treeScroller();
+  const end = scroller.scrollTop;
+  await scrollTreeBy(-2000);
+  await scrollTreeBy(2000);
+  expect(scroller.scrollTop).toBe(end);
+  const height = scroller.scrollHeight;
+
+  anotherPersonAdds(files, 'Filler-00a.md');
+
+  await eventually(() => scroller.scrollHeight).toBeGreaterThan(height);
+  await twoFrames();
+  expect(scroller.scrollTop).toBe(end);
+});
+
+test('a linked page past the first names of a folder that shows few of them gets its row', async () => {
+  await openTreeWindow([
+    'Overview.md',
+    ...numbered('Archive/.hidden', 195),
+    ...numbered('Archive/Note', 40),
+  ]);
+  await open('#/Overview.md', 'Overview.md');
+  await eventually(selectedRowNames).toEqual(['Overview.md']);
+
+  await open('#/Archive/Note-30.md', 'Archive/Note-30.md');
+
+  await expect.element(treeRow('Note-30.md')).toBeInViewport();
+  await eventually(selectedRowNames).toEqual(['Note-30.md']);
+});
+
 test('a long folder loads as a person scrolls to its end', async () => {
   const pages = Array.from({ length: 450 }, (_, index) => `Archive/${index + 100}.md`);
   const listings: (string | null)[] = [];

@@ -810,6 +810,23 @@ test('Enter while search is still preparing opens the first match once the brain
   await expect.poll(currentRoute).toContain('Walk.md');
 });
 
+test('a page renamed while search is open is listed under its new name only', async () => {
+  listing = pageListDouble({ pages: new Set(['qzxv-note.md']) });
+  stubBrainSearch(() =>
+    indexBuilding({ reason: 'index_building', retryAfterSeconds: RETRY_AFTER_SECONDS }),
+  );
+  const { rerender } = renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
+  await userEvent.fill(page.getByRole('combobox'), 'qzxv');
+  const earlier = page.getByTestId('command-palette-nav-file-qzxv-note.md');
+  await expect.element(earlier).toBeVisible();
+
+  listing = pageListDouble({ pages: new Set(['qzxv-ledger.md']) });
+  rerender(<CommandPalette open onOpenChange={() => {}} />);
+
+  await expect.element(page.getByTestId('command-palette-nav-file-qzxv-ledger.md')).toBeVisible();
+  await expect.element(earlier).not.toBeInTheDocument();
+});
+
 test('Down right behind the last letter reaches the second row for the whole text', async () => {
   setAdvertisedServerCapabilities({ linkGraph: true });
   stubBrainSearch(() => Response.json({ items: [] }));

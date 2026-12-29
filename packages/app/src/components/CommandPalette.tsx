@@ -25,6 +25,7 @@ import {
   Fragment,
   type ReactNode,
   Suspense,
+  startTransition,
   use,
   useDeferredValue,
   useEffect,
@@ -577,6 +578,23 @@ interface CommandPaletteBodyProps {
 
 const KEYS_THAT_NEED_CURRENT_ROWS: ReadonlySet<string> = new Set(['Enter', 'ArrowDown', 'ArrowUp']);
 
+function usePaletteEntries() {
+  const listing = usePageList();
+  const { pages, folderPaths, pageTitles, pageMeta, filePaths, assetPaths } = listing;
+  const searchAvailable = useServerServesSearch();
+  const workspaceEntries = buildWorkspaceEntries(
+    pages,
+    folderPaths,
+    pageTitles,
+    pageMeta,
+    searchAvailable ? filePaths : new Set([...filePaths, ...assetPaths]),
+  );
+  const validRecentKeys = new Set(
+    workspaceEntries.map((entry) => makeOmnibarRecentKey(entry.kind, entry.path)),
+  );
+  return { listing, searchAvailable, workspaceEntries, validRecentKeys };
+}
+
 function CommandPaletteBody({
   bridge,
   open,
@@ -655,30 +673,12 @@ function CommandPaletteBody({
   const inputRef = useRef<HTMLInputElement>(null);
   const { activePath, activeTarget, focusedPaneId, openTargetTransition } = useDocumentContext();
   const pageLeftRef = useRef<{ readonly path: string | null; readonly toWrite: boolean }>(null);
-  const {
-    pages,
-    pageTitles,
-    pageMeta,
-    folderPaths,
-    filePaths,
-    assetPaths,
-    loading: pagesLoading,
-  } = usePageList();
+  const { listing, searchAvailable, workspaceEntries, validRecentKeys } = usePaletteEntries();
+  const { pages, pageMeta, filePaths, assetPaths, loading: pagesLoading } = listing;
   const workspace = useBrain();
   const { dispatch: dispatchHandoff } = useHandoffDispatch();
   const handoffInput = buildHandoffInput({ documentPath: activePath, workspace });
 
-  const searchAvailable = useServerServesSearch();
-  const workspaceEntries = buildWorkspaceEntries(
-    pages,
-    folderPaths,
-    pageTitles,
-    pageMeta,
-    searchAvailable ? filePaths : new Set([...filePaths, ...assetPaths]),
-  );
-  const validRecentKeys = new Set(
-    workspaceEntries.map((entry) => makeOmnibarRecentKey(entry.kind, entry.path)),
-  );
   const visibleRecents = filterOmnibarRecents(recentNavigation, validRecentKeys);
   const otherRecentBrains = recentBrains
     .filter((entry) => !isShownBrain(entry.brain, shownBrain))
@@ -717,14 +717,14 @@ function CommandPaletteBody({
     setQuery('');
     resetBadges();
     setSettingsEngaged(false);
-    setTagsList([]);
-    setTagsListStatus('idle');
     tagsListFetchedRef.current = false;
-    setTagDocs([]);
-    setTagDocsStatus('idle');
-    setSearchOfflineError(null);
-    setTagsListOfflineError(null);
-    setTagDocsOfflineError(null);
+    startTransition(() => {
+      setTagsList([]);
+      setTagsListStatus('idle');
+      setSearchOfflineError(null);
+      setTagsListOfflineError(null);
+      setTagDocsOfflineError(null);
+    });
   }, [open, bridge, refreshInstallStates, t]);
 
   const brainFilters = searchesShownBrain ? null : (brainSearch?.filters ?? null);

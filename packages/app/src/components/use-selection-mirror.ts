@@ -1,7 +1,12 @@
 import type { FileTreeDirectoryHandle, FileTree as PierreFileTreeModel } from '@pierre/trees';
 import { type RefObject, useEffect, useEffectEvent, useRef } from 'react';
 import { computeTreeAncestorPaths } from './file-tree-adapter';
-import { revealActiveRow } from './file-tree-reveal';
+import {
+  type FileTreeReveal,
+  recordRevealOnceDrawn,
+  revealActiveRow,
+  unscrolledRevealPath,
+} from './file-tree-reveal';
 
 export function asDirectoryHandle(
   item: ReturnType<PierreFileTreeModel['getItem']>,
@@ -118,6 +123,7 @@ export function useSelectionMirror(
     ready,
     collapsedAncestorsRef,
     preserveDuplicateSelectionRef,
+    revealRef,
   }: {
     activeSelectionId: string | null;
     mirroredSelectionPathRef?: RefObject<string | null>;
@@ -126,6 +132,7 @@ export function useSelectionMirror(
     ready: boolean;
     collapsedAncestorsRef?: RefObject<Set<string>>;
     preserveDuplicateSelectionRef?: RefObject<boolean>;
+    revealRef?: RefObject<FileTreeReveal | null>;
   },
 ): void {
   const lastActiveSelectionIdRef = useRef<string | null>(null);
@@ -179,6 +186,7 @@ export function useSelectionMirror(
     const item = model.getItem(activeTreePath);
     if (!item) {
       lastReadyTreePathRef.current = null;
+      if (revealRef) revealRef.current = null;
       deselectAllTreeItems(model);
       releaseSelectionSuppression();
       return;
@@ -199,8 +207,14 @@ export function useSelectionMirror(
         rowBecameReady ||
         !keyboardFocusIsHeldByAnotherRow(model, activeTreePath);
     if (!hasCollapsedAncestor && shouldFocusActiveRow) {
+      const stillRevealed =
+        revealRef !== undefined &&
+        unscrolledRevealPath(model, revealRef.current) === activeTreePath;
       item.focus();
-      if (!treeHasDOMFocus) revealActiveRow(model, activeTreePath);
+      if (activeSelectionChanged || rowBecameReady || stillRevealed) {
+        if (!treeHasDOMFocus) revealActiveRow(model, activeTreePath);
+        if (revealRef) recordRevealOnceDrawn(model, revealRef, activeTreePath);
+      }
     }
     releaseSelectionSuppression();
   }, [
@@ -212,6 +226,7 @@ export function useSelectionMirror(
     ready,
     model,
     mirroredSelectionPathRef,
+    revealRef,
     suppressSelectionRef,
     treePathsSignature,
   ]);
