@@ -87,7 +87,7 @@ test('ps lists the background process, flags a paused folder, and shows only the
     /mcp-design {3}Folder ~\/Documents\/OpenKnowledge\/mcp-design {3}Sign in to continue/,
   );
   expect(text).toMatch(
-    /harbor {3}~\/\.openknowledge\/projects\/harbor {3}running {3}pid 27036 {3}port 56802/,
+    /harbor {3}running {3}pid 27036 {3}port 56802 {3}~\/\.openknowledge\/projects\/harbor/,
   );
   expect(text).not.toContain('cobalt');
   expect(text).not.toContain('In use');
@@ -132,7 +132,7 @@ test('ps shows a terminal restart once beside a managed brain with the same name
     .soft(text.out.match(/^ +harbor +.*$/gm))
     .toEqual([
       expect.stringContaining('pid 27036'),
-      expect.stringMatching(/~\/south\/harbor.*pid 902/),
+      expect.stringMatching(/running +pid 902 +port 4012 +~\/south\/harbor/),
     ]);
 });
 
@@ -176,9 +176,9 @@ test('ps shows the server identified by each brain ID and leaves uncertain match
     { id: 'b4', name: 'ambiguous', serving: 'running', pid: null, port: null },
   ]);
   const text = await runPs([], control);
-  expect(text.out).toMatch(/log +~\/north\/log +running +pid 101 +port 4011\n/);
-  expect(text.out).toMatch(/log +~\/south\/log +running +pid 102 +port 4012\n/);
-  expect(text.out).toMatch(/\n +legacy +~\/legacy +running\n +ambiguous +~\/ambiguous +running\n/);
+  expect(text.out).toMatch(/log +running +pid 101 +port 4011 +~\/north\/log\n/);
+  expect(text.out).toMatch(/log +running +pid 102 +port 4012 +~\/south\/log\n/);
+  expect(text.out).toMatch(/\n +legacy +running +~\/legacy\n +ambiguous +running +~\/ambiguous\n/);
 });
 
 test('ps takes the process of a server from the process list of an app that sends none with its brain ID, unless two servers share the name', async () => {
@@ -598,7 +598,7 @@ test('ps on a background process whose answer this CLI cannot read says so and s
     'Quit OpenKnowledge from the menu bar or tray and open it again. Without the app, the background process ends by itself once nothing has used it for ten minutes, which `openknowledge ps` shows without counting as a use.',
   );
   expect(text.out).toContain('Background process: pid 22642');
-  expect(text.out).toMatch(/~\/south\/harbor.*pid 902/);
+  expect(text.out).toMatch(/running +pid 902 +port 4012 +~\/south\/harbor/);
   expect(text.out).toContain('The lock of orchard could not be read.');
   const json = await runPs(['--format', 'json'], control);
   expect(JSON.parse(json.out)).toMatchObject({

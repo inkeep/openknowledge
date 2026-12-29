@@ -187,10 +187,10 @@ export function independentServerText(servers: readonly IndependentServer[]): st
   const rows = columns(
     servers.map(({ name, folder, serving, pid, port }) => [
       name,
-      folder,
       serving === 'stopping' ? 'shutting down' : SERVING_TEXT[serving],
       `pid ${pid}`,
       port === null ? '' : `port ${port}`,
+      folder,
     ]),
   );
   return `\n\nLocal brains running outside the background process\n${rows.join('\n')}\nIf you ran \`${brainCliProduct().cliCommandName} start\`, press Ctrl+C in that terminal to stop the server.`;
@@ -390,10 +390,10 @@ export function renderCloudPs(
       ...columns(
         local.map(({ row, pid, port }) => [
           row.name,
-          row.detail,
           row.serving === undefined ? '' : (SERVING_TEXT[row.serving] ?? ''),
           pid === null ? '' : `pid ${pid}`,
           port === null ? '' : `port ${port}`,
+          row.detail,
         ]),
       ),
     );

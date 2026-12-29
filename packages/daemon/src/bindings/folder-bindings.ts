@@ -85,7 +85,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import { REQUEST_ID_HEADER } from '@inkeep/openknowledge-server/public-api-boundary';
 import { retentionFailureCause } from '../admission-retention.ts';
-import { parseCloudEtag } from '../asset-model.ts';
+import { parseCloudEtag, pathFold } from '../asset-model.ts';
 import { syncStateProblemOf } from '../custody-preservation.ts';
 import { messageOf } from '../error-message.ts';
 import {
@@ -1849,12 +1849,15 @@ export function createFolderBindingManager(
     const stuck = stuckByAge(runtime.stuck);
     const incoming = runtime.reachable ? runtime.incoming : 0;
     const pending = runtime.pending.size + runtime.uploads.size + incoming;
-    const heldPaths = new Set(
-      stuck.filter((doc) => cloudFolderStuckNeedsAttention(doc)).map((doc) => doc.relPath),
-    );
+    const held = stuck
+      .filter((doc) => cloudFolderStuckNeedsAttention(doc))
+      .map((doc) => doc.relPath);
+    const heldPages = new Set<string>(held.map(pathFold));
+    const heldFiles = new Set(held);
     const heldPending =
       incoming +
-      [...runtime.pending, ...runtime.uploads].filter((relPath) => heldPaths.has(relPath)).length;
+      [...runtime.pending].filter((relPath) => heldPages.has(relPath)).length +
+      [...runtime.uploads].filter((relPath) => heldFiles.has(relPath)).length;
     const recheck =
       view === 'sync-pass' && !runtime.clientOutdated
         ? safetyDuringUpdateCheck(runtime.safety)

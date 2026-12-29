@@ -1690,7 +1690,7 @@ test('ps lists a terminal server from its start until it has ended, without star
     .soft(await ps({ port: 4000, draining: true }))
     .toEqual({ ...rest, localBrains: [{ ...row, serving: 'stopping', port: '4000' }] });
   const text = await cli(['ps']);
-  expect.soft(text.out).toMatch(/notes +~\/notes +shutting down +pid \d+ +port 4000\n.*Ctrl\+C/);
+  expect.soft(text.out).toMatch(/notes +shutting down +pid \d+ +port 4000 +~\/notes\n.*Ctrl\+C/);
   expect(await ps({ pid: 2147483647 })).toEqual(rest);
 });
 

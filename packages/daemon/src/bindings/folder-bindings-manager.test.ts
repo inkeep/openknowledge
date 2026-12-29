@@ -1538,6 +1538,79 @@ describe('state folding', () => {
     expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'up-to-date', pending: 0 });
   });
 
+  test('a page whose file spells an accent as two characters is not pending once Cloud has it', async () => {
+    const h = makeHarness();
+    const host = await bindAndSettle(h);
+
+    host.send({
+      type: 'event',
+      event: { kind: 'pushed', documentPath: 'Caf\u00e9', relPath: 'Cafe\u0301.md' },
+    });
+    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'syncing', pending: 1 });
+
+    host.send({
+      type: 'event',
+      event: { kind: 'acked', documentPath: 'Caf\u00e9', relPath: 'Caf\u00e9.md' },
+    });
+    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'up-to-date', pending: 0 });
+  });
+
+  test('a refused page whose file spells an accent as two characters needs attention', async () => {
+    const h = makeHarness();
+    const host = await bindAndSettle(h);
+
+    host.send({
+      type: 'event',
+      event: { kind: 'pushed', documentPath: 'Caf\u00e9', relPath: 'Cafe\u0301.md' },
+    });
+    host.send({
+      type: 'event',
+      event: stuckEvent({
+        incidentId: 'refused-1',
+        documentPath: 'Caf\u00e9',
+        relPath: 'Cafe\u0301.md',
+        reason: 'too-large',
+        shape: null,
+        detail: null,
+        limitBytes: 20 * 1024 ** 2,
+      }),
+    });
+    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'needs-attention', pending: 1 });
+
+    host.send({
+      type: 'event',
+      event: { kind: 'push-dropped', documentPath: 'Caf\u00e9', relPath: 'Cafe\u0301.md' },
+    });
+    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'needs-attention', pending: 0 });
+  });
+
+  test('an upload goes on counting as syncing beside a refused file whose name differs only in its accent', async () => {
+    const h = makeHarness();
+    const host = await bindAndSettle(h);
+
+    host.send({
+      type: 'event',
+      event: { kind: 'upload-status', relPath: 'Caf\u00e9.png', status: { kind: 'settling' } },
+    });
+    host.send({
+      type: 'event',
+      event: stuckEvent({
+        incidentId: 'clash-1',
+        documentPath: 'Cafe\u0301.png',
+        relPath: 'Cafe\u0301.png',
+        reason: 'name-clash',
+        shape: null,
+        detail: null,
+        clashesWith: 'Caf\u00e9.png',
+      }),
+    });
+    expect(h.manager.getState(URL_A)).toMatchObject({
+      phase: 'syncing',
+      pending: 1,
+      stuck: [{ relPath: 'Cafe\u0301.png', reason: 'name-clash' }],
+    });
+  });
+
   test('an upload counts as pending until it settles, and a held upload does not', async () => {
     const h = makeHarness();
     const host = await bindAndSettle(h);
@@ -1705,20 +1778,37 @@ describe('state folding', () => {
     expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'starting', lastSyncedAt: null });
   });
 
-  test('a rename carries the unsent change to the new path instead of dropping it', async () => {
-    const h = makeHarness();
-    const host = await bindAndSettle(h);
+  test.each([
+    { pushed: 'a.md', from: 'a.md', to: 'b.md', acked: 'b.md' },
+    {
+      pushed: 'Caf\u00e9.md',
+      from: 'Cafe\u0301.md',
+      to: 'Re\u0301sume\u0301.md',
+      acked: 'R\u00e9sum\u00e9.md',
+    },
+  ])(
+    'a rename to $to carries the unsent change to the new path instead of dropping it',
+    async (name) => {
+      const h = makeHarness();
+      const host = await bindAndSettle(h);
 
-    host.send({ type: 'event', event: { kind: 'pushed', documentPath: 'a', relPath: 'a.md' } });
-    host.send({
-      type: 'event',
-      event: { kind: 'renamed', from: 'a.md', to: 'b.md', direction: 'local' },
-    });
-    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'syncing', pending: 1 });
+      host.send({
+        type: 'event',
+        event: { kind: 'pushed', documentPath: 'a', relPath: name.pushed },
+      });
+      host.send({
+        type: 'event',
+        event: { kind: 'renamed', from: name.from, to: name.to, direction: 'local' },
+      });
+      expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'syncing', pending: 1 });
 
-    host.send({ type: 'event', event: { kind: 'acked', documentPath: 'b', relPath: 'b.md' } });
-    expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'up-to-date', pending: 0 });
-  });
+      host.send({
+        type: 'event',
+        event: { kind: 'acked', documentPath: 'b', relPath: name.acked },
+      });
+      expect(h.manager.getState(URL_A)).toMatchObject({ phase: 'up-to-date', pending: 0 });
+    },
+  );
 
   test('a rename of a settled path does not invent pending work', async () => {
     const h = makeHarness();

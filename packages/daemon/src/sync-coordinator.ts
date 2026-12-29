@@ -12956,14 +12956,10 @@ export class SyncCoordinator {
     const confirmed = conn.confirmedSource;
     if (confirmed === null) return false;
     const replica = this.#custody.readReplica(key);
-    const mapping = this.#custody.readMapping(key);
-    const replicaText = replica === null ? null : replicaSource(replica.updateBytes);
     if (
       replica === null ||
-      mapping === null ||
-      mapping.relPath !== relPath ||
-      mapping.contentHash !== contentHash(confirmed) ||
-      replicaText !== confirmed
+      replicaSource(replica.updateBytes) !== confirmed ||
+      !this.#mappingRecords(key, relPath, confirmed)
     )
       return false;
     return this.#commitAgreedBase(key, documentPath, relPath, replica.seq, confirmed, observedFile);
@@ -12977,12 +12973,9 @@ export class SyncCoordinator {
     observedFile?: FileObservation,
   ): boolean {
     if (outstanding.kind !== 'pending' || outstanding.settledSeq === undefined) return false;
-    const mapping = this.#custody.readMapping(key);
     if (
       this.#custody.readReplicaSeq(key) !== outstanding.settledSeq ||
-      mapping === null ||
-      mapping.relPath !== relPath ||
-      mapping.contentHash !== contentHash(outstanding.content)
+      !this.#mappingRecords(key, relPath, outstanding.content)
     )
       return false;
     return this.#commitAgreedBase(
@@ -12992,6 +12985,15 @@ export class SyncCoordinator {
       outstanding.settledSeq,
       outstanding.content,
       observedFile,
+    );
+  }
+
+  #mappingRecords(key: DocKey, relPath: string, text: string): boolean {
+    const mapping = this.#custody.readMapping(key);
+    return (
+      mapping !== null &&
+      pathFold(mapping.relPath) === pathFold(relPath) &&
+      mapping.contentHash === contentHash(text)
     );
   }
 
