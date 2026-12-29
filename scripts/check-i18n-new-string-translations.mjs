@@ -73,8 +73,9 @@ export function parsePoCatalog(text) {
 }
 
 export function pluralSelectorsIn(icu) {
-  const found = new Set();
-  for (const match of icu.matchAll(/,\s*plural\s*,/g)) {
+  const expressions = [];
+  for (const match of icu.matchAll(/\{\s*([^,{}\s]+)\s*,\s*plural\s*,/g)) {
+    const selectors = new Set();
     let depth = 0;
     let token = '';
     for (let i = match.index + match[0].length; i < icu.length; i++) {
@@ -82,7 +83,7 @@ export function pluralSelectorsIn(icu) {
       if (ch === '{') {
         if (depth === 0) {
           const selector = token.trim().split(/\s+/).pop();
-          if (selector) found.add(selector);
+          if (selector) selectors.add(selector);
           token = '';
         }
         depth++;
@@ -93,8 +94,9 @@ export function pluralSelectorsIn(icu) {
         token += ch;
       }
     }
+    expressions.push({ variable: match[1], selectors });
   }
-  return found;
+  return expressions;
 }
 
 export function requiredPluralCategories(locale) {

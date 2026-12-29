@@ -95,6 +95,72 @@ describe('plural completeness', () => {
   const source = catalogOf({
     '{n, plural, one {# file} other {# files}}': '{n, plural, one {# file} other {# files}}',
   });
+  const counts = catalogOf({
+    summary: '{files, plural, one {#} other {#}} {folders, plural, one {#} other {#}}',
+  });
+
+  test.each([
+    [
+      'files',
+      1,
+      '{files, plural, one {#} other {#}} {folders, plural, one {#} many {#} other {#}}',
+    ],
+    [
+      'folders',
+      2,
+      '{files, plural, one {#} many {#} other {#}} {folders, plural, one {#} other {#}}',
+    ],
+  ])('reports the missing Spanish category only for %s', (variable, expression, summary) => {
+    const result = measureCoverage({
+      locale: 'es',
+      sourceMessages: counts,
+      catalog: catalogOf({ summary }),
+    });
+    expect(result.pluralGaps).toEqual([{ id: 'summary', variable, expression, missing: ['many'] }]);
+    expect(formatShortfalls([result])).toContain(`${variable} (plural ${expression})`);
+  });
+
+  test('identifies the incomplete occurrence when a variable is used twice', () => {
+    const result = measureCoverage({
+      locale: 'es',
+      sourceMessages: catalogOf({ summary: '{n, plural, other {#}} {n, plural, other {#}}' }),
+      catalog: catalogOf({
+        summary: '{n, plural, one {#} many {#} other {#}} {n, plural, one {#} other {#}}',
+      }),
+    });
+    expect(formatShortfalls([result])).toContain('n (plural 2)');
+    expect(result.pluralGaps).toHaveLength(1);
+  });
+
+  test('accepts reordered plurals with only other in Simplified Chinese', () => {
+    const result = measureCoverage({
+      locale: 'zh-Hans',
+      sourceMessages: counts,
+      catalog: catalogOf({ summary: '{folders, plural, other {#}} {files, plural, other {#}}' }),
+    });
+    expect(result.pluralGaps).toEqual([]);
+  });
+
+  test('accepts one complete plural where English nests the variable in two branches', () => {
+    const result = measureCoverage({
+      locale: 'zh-Hans',
+      sourceMessages: catalogOf({
+        summary:
+          '{books, plural, one {{articles, plural, one {#} other {#}}} other {{articles, plural, one {#} other {#}}}}',
+      }),
+      catalog: catalogOf({ summary: '{books, plural, other {{articles, plural, other {#}}}}' }),
+    });
+    expect(result.pluralGaps).toEqual([]);
+  });
+
+  test('reports a plural omitted from an otherwise complete translation', () => {
+    const result = measureCoverage({
+      locale: 'zh-Hans',
+      sourceMessages: counts,
+      catalog: catalogOf({ summary: '{folders, plural, other {#}}' }),
+    });
+    expect(result.pluralGaps).toEqual([{ id: 'summary', variable: 'files', missing: ['other'] }]);
+  });
 
   test("accepts a translation carrying its own locale's categories", () => {
     const result = measureCoverage({
@@ -118,7 +184,12 @@ describe('plural completeness', () => {
       }),
     });
     expect(result.pluralGaps).toEqual([
-      { id: '{n, plural, one {# file} other {# files}}', missing: ['many'] },
+      {
+        id: '{n, plural, one {# file} other {# files}}',
+        variable: 'n',
+        expression: 1,
+        missing: ['many'],
+      },
     ]);
   });
 
@@ -162,7 +233,7 @@ describe('reporting', () => {
         total: 1,
         translated: 1,
         untranslated: [],
-        pluralGaps: [{ id: '{n, plural, …}', missing: ['many'] }],
+        pluralGaps: [{ id: '{n, plural, …}', variable: 'n', expression: 1, missing: ['many'] }],
       },
     ]);
     expect(report).toMatch(/many/);
@@ -175,7 +246,7 @@ const GATE_FILES = [
   'packages/app/scripts/lingui-message-origins.mjs',
 ];
 
-function runGateWithArabic(arabic) {
+function runGateWithArabic(arabic, source = 'msgid "Save"\nmsgstr "Save"\n') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'picker-completeness-')));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const write = (rel, text) => {
@@ -187,7 +258,7 @@ function runGateWithArabic(arabic) {
     'packages/core/src/i18n/locales.ts',
     "export const SUPPORTED_LOCALES = ['en', 'ar'] as const;\nexport const PICKER_LOCALES = ['en'] as const;\n",
   );
-  write('packages/app/src/locales/en/messages.po', 'msgid "Save"\nmsgstr "Save"\n');
+  write('packages/app/src/locales/en/messages.po', source);
   write(
     'packages/app/src/locales/ar/messages.po',
     `msgid "Save"\nmsgstr ${JSON.stringify(arabic)}\n`,
@@ -201,8 +272,15 @@ function runGateWithArabic(arabic) {
 }
 
 describe('the gate on a tree whose supported locale is not offered in the picker', () => {
-  test('fails and names that locale when it leaves a message untranslated', () => {
-    const result = runGateWithArabic('');
+  test.each([
+    ['leaves a message untranslated', '', undefined],
+    [
+      'lacks a plural category',
+      '{n, plural, other {#}}',
+      'msgid "Save"\nmsgstr "{n, plural, one {#} other {#}}"\n',
+    ],
+  ])('fails and names that locale when it %s', (_, arabic, source) => {
+    const result = runGateWithArabic(arabic, source);
     expect(result.error).toBeUndefined();
     expect(result.signal).toBeNull();
     expect(result.status).toBe(1);

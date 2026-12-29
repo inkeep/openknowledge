@@ -101,26 +101,34 @@ describe('po parsing', () => {
 });
 
 describe('plural selectors', () => {
+  test('keeps the selectors of nested plurals separate even for the same variable', () => {
+    const message = '{n, plural, one {{n, plural, other {#}}} many {#} other {#}}';
+    expect(pluralSelectorsIn(message)).toEqual([
+      { variable: 'n', selectors: new Set(['one', 'many', 'other']) },
+      { variable: 'n', selectors: new Set(['other']) },
+    ]);
+  });
+
   test('finds the selectors of an ICU plural argument', () => {
-    expect([...pluralSelectorsIn('{n, plural, one {# item} other {# items}}')].sort()).toEqual([
-      'one',
-      'other',
+    expect(pluralSelectorsIn('{n, plural, one {# item} other {# items}}')).toEqual([
+      { variable: 'n', selectors: new Set(['one', 'other']) },
     ]);
   });
 
   test('is not confused by braces inside a selector body', () => {
-    expect([...pluralSelectorsIn('{n, plural, one {a {b} c} other {d}} trailing')].sort()).toEqual([
-      'one',
-      'other',
+    expect(pluralSelectorsIn('{n, plural, one {a {b} c} other {d}} trailing')).toEqual([
+      { variable: 'n', selectors: new Set(['one', 'other']) },
     ]);
   });
 
   test('reads the selector, not an offset prefix', () => {
-    expect([...pluralSelectorsIn('{n, plural, offset:1 one {#} other {#}}')]).toContain('one');
+    expect(pluralSelectorsIn('{n, plural, offset:1 one {#} other {#}}')).toEqual([
+      { variable: 'n', selectors: new Set(['one', 'other']) },
+    ]);
   });
 
   test('finds nothing in a message with no plural', () => {
-    expect(pluralSelectorsIn('Just {count} words').size).toBe(0);
+    expect(pluralSelectorsIn('Just {count} words')).toEqual([]);
   });
 });
 

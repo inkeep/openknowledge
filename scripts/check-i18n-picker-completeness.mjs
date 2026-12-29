@@ -46,10 +46,14 @@ export function measureCoverage({ locale, sourceMessages, catalog, isSource = fa
       untranslated.push(id);
       continue;
     }
-    if (pluralSelectorsIn(sourceText || id).size > 0) {
-      const declared = pluralSelectorsIn(translation);
-      const missing = required.filter((category) => !declared.has(category));
-      if (missing.length > 0) pluralGaps.push({ id, missing });
+    const omitted = new Set(pluralSelectorsIn(sourceText || id).map(({ variable }) => variable));
+    for (const [index, { variable, selectors }] of pluralSelectorsIn(translation).entries()) {
+      omitted.delete(variable);
+      const missing = required.filter((category) => !selectors.has(category));
+      if (missing.length > 0) pluralGaps.push({ id, variable, expression: index + 1, missing });
+    }
+    for (const variable of omitted) {
+      pluralGaps.push({ id, variable, missing: required });
     }
   }
 
@@ -83,8 +87,9 @@ export function formatShortfalls(rows) {
       for (const id of row.untranslated.slice(0, 5)) lines.push(`      ${JSON.stringify(id)}`);
     }
     for (const gap of row.pluralGaps.slice(0, 5)) {
+      const location = gap.expression ? ` (plural ${gap.expression})` : ' (plural omitted)';
       lines.push(
-        `    ${JSON.stringify(gap.id)} is missing plural categories: ${gap.missing.join(', ')}`,
+        `    ${JSON.stringify(gap.id)} is missing plural categories for ${gap.variable}${location}: ${gap.missing.join(', ')}`,
       );
     }
   }
