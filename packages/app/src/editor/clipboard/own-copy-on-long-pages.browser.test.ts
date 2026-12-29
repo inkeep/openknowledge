@@ -886,6 +886,19 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
     expect(saved(page)).toContain('| East | WestNorth | three |');
   });
 
+  test('rows of text pasted next leave the values pasted beside a blank one', async () => {
+    const withBlank = new DataTransfer();
+    withBlank.setData('text/html', '<table><tr><td>North</td><td></td></tr></table>');
+    const page = await pasteInto(target, cells('two', 'three'), withBlank);
+    expect(saved(page)).toContain('| one | North |  |');
+
+    const rows = new DataTransfer();
+    rows.setData('text/plain', 'a\tb\nc\td');
+    dispatchClipboardEvent(page, 'paste', rows);
+
+    expect(saved(page)).toContain('| one | North | a\tb<br />c\td |');
+  });
+
   test('two different cell pastes can be undone separately', async () => {
     const pair = await copiedHeadings();
     const next = await copyCellWith('North');

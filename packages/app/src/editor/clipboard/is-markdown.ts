@@ -47,7 +47,7 @@ const TITLE_ALONE_RE = /(?<=^|\n[ \t]*\n)# .*(?=\n[ \t]*\n)/g;
 const LIST_OR_TABLE_LINE_RE =
   /^[ \t]*(?:(?!(?:\*[ \t]+){3,}[^*\s])[-*] |\d+\\?[.)] |> |\|.*\|[ \t]*$)/;
 const ASSIGNMENT_RE = /^[ \t]*(?:export )?[\w.-]+[ \t]*=/;
-const OPENS_TEXT_RE = /: [|>][-+]?$/;
+const OPENS_TEXT_RE = /:[ \t]+[|>][-+]?[ \t]*$/;
 const SETTING_RE = /^[ \t]*(?:[\w.-]+|"[^"]*"|'[^']*'):(?:\s|$)/;
 const OPENS_PYTHON_RE = /^\s*(?:class|def)\s.*:$/;
 const HTML_RE = /^[ \t]*<[a-z!/]/i;
@@ -55,7 +55,7 @@ const CODE_LINE_RE = /^[ \t]*(?:#|\/\/|(?:- )?[\w.-]+:(?:\s|$))|[;{}=<>]/;
 const SET_IN_CODE_RE = /^[ \t]+(?:\/\/|[\w.]+\()|[;{]$|[{}=<>]/;
 const LETTER_OR_SPACE_RE = /[\p{L}\p{M}\s]/gu;
 const DIFF_OR_COMMENT_RE = /^(?:\+ | \*(?: @\w|$)|[ \t]*(?:\/\*|\*\/))/m;
-const LANGUAGES_WITH_DOTTED_DAYS = 'de de-AT da nb fi is et lv cs sk sl hr sr-Latn'.split(' ');
+const LANGUAGES_WITH_DOTTED_DAYS = 'de de-AT da nb fi is et lv cs sk sl hr sr sr-Latn'.split(' ');
 
 const READ_LENGTH = 32 * 1024;
 const HEURISTIC_SAMPLE_THRESHOLD = 256 * 1024;
@@ -120,6 +120,13 @@ function keepsLayout(root: MdastRoot, lines: string[]): boolean {
     if (node.type !== 'paragraph') return true;
     const { position } = node;
     if (!position) return false;
+    const last = lines[position.end.line - 1];
+    const column = inList ? position.start.column - 1 : indentation(last);
+    if (OPENS_TEXT_RE.test(last) && SETTING_RE.test(last.slice(column))) {
+      let next = position.end.line;
+      while (next < lines.length && !lines[next].trim()) next++;
+      if (next < lines.length && indentation(lines[next]) > column) return false;
+    }
     const block = lines.slice(position.start.line - 1, position.end.line);
     if (inList) return keepsLinesOfItem(block, position.start.column - 1);
     const [start = ''] = block;
@@ -135,22 +142,34 @@ function keepsLayout(root: MdastRoot, lines: string[]): boolean {
 }
 
 function namesOfMonths(): readonly string[] {
-  const names = LANGUAGES_WITH_DOTTED_DAYS.flatMap((language) => {
-    const days = new Intl.DateTimeFormat(language, {
-      day: 'numeric',
-      month: 'long',
-      timeZone: 'UTC',
-    });
-    return Array.from({ length: 12 }, (_, month) =>
-      days.formatToParts(Date.UTC(2027, month, 1)).find(({ type }) => type === 'month'),
-    );
-  });
-  return names.map((name) => name?.value.toLowerCase() ?? '');
+  const names = ['mrz', 'maerz'];
+  const formats: Intl.DateTimeFormatOptions[] = [
+    { day: 'numeric', month: 'long' },
+    { day: 'numeric', month: 'short' },
+    { month: 'short' },
+  ];
+  for (const language of LANGUAGES_WITH_DOTTED_DAYS) {
+    for (const options of formats) {
+      const days = new Intl.DateTimeFormat(language, { ...options, timeZone: 'UTC' });
+      for (let month = 0; month < 12; month++) {
+        const parts = days.formatToParts(Date.UTC(2027, month, 1));
+        const name = parts.find(({ type }) => type === 'month');
+        if (name) names.push(name.value.toLowerCase());
+      }
+    }
+  }
+  return names;
 }
 
-function monthFinder(): (item: MdastNode) => boolean {
+function monthFinder(text: string): (item: MdastNode) => boolean {
   let months: readonly string[] | undefined;
   return (item) => {
+    const offset = item.position?.start.offset;
+    if (
+      offset !== undefined &&
+      /^0?1\.[ \t]+(?:0?[1-9]|1[0-2])\.[ \t]+\d{4}\b/.test(text.slice(offset))
+    )
+      return true;
     let first: MdastNode | undefined = item;
     while (first && 'children' in first) first = first.children[0];
     if (first?.type !== 'text') return false;
@@ -269,7 +288,7 @@ function matchesMarkdown(sample: string, allowProse: boolean): boolean {
   if (needsList && (root.children[0]?.type !== 'paragraph' || root.children[1]?.type !== 'list'))
     return false;
   return (
-    keepsNumbers(root, enoughWithNumber || signals > 0, monthFinder()) &&
+    keepsNumbers(root, enoughWithNumber || signals > 0, monthFinder(read)) &&
     (enoughWithNumber || keepsLayout(root, read.split('\n')))
   );
 }

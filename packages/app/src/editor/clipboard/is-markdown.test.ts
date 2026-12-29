@@ -341,6 +341,14 @@ test.each([
     'an outline set in below points',
     numbered(4, (n) => `- Group ${n}\n  Parent heading\n    Child heading`),
   ],
+  ...['|', '|-', '|+', '>', '>-', '>+', '   >-', '|  '].map((style) => [
+    `a blank line before the text of a "${style}" setting`,
+    `## Notice\n\nsubject: Opening times\nbody: ${style}\n\n  We open at nine.\n\n  See you there.\n\nsend: true`,
+  ]),
+  [
+    'a blank line before the text of a setting in a list',
+    numbered(4, (n) => `- body: |\n\n    Visit room ${n}.`),
+  ],
   ['scripts set in below points', numbered(4, (n) => `- run: |\n    echo ${n}\n    npm test`)],
   ...['service', '"service one"', "'service one'"].map((key) => [
     `settings set in below ${key}`,
@@ -363,6 +371,11 @@ test.each([
     ['1. ', 'ledna', 'února', 'března'],
     ['1. ', 'januar', 'februar', 'mart'],
     ['1. ', 'Jan.', 'Sept.', 'Dezember'],
+    ['1. ', 'Mrz.', 'Apr.', 'Mai'],
+    ['1. ', 'Maerz', 'April', 'Mai'],
+    ['1. ', 'čvn', 'čvc', 'srp'],
+    ['1. ', 'јан', 'феб', 'мар'],
+    ['1. ', '1. 2028', '2. 2028', '12. 2028'],
   ].flatMap(([first, ...months]) =>
     ['## Rent\n\nDue in 2027:\n\n', '## Rent\n'].map((title) => [
       `firsts of months such as ${first}${months[0]} below ${JSON.stringify(title)}`,

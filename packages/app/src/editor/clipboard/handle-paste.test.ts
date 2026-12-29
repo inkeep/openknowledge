@@ -2162,13 +2162,53 @@ describe('rows with tabs between their values', () => {
     expect(savedMarkdown(editor)).toBe(`How to get there:\n\n${asTable}`);
   });
 
-  test('go into the cells from the cursor on', () => {
-    const editor = editorWith('| Crop | Month |\n| --- | --- |\n| peas | May |\n| corn | June |\n');
+  test.each([
+    ['behind', 'to', 'peaskale\tJuly<br />leek\tAugust'],
+    ['in front of', 'from', 'kale\tJuly<br />leek\tAugustpeas'],
+  ] as const)('stay in one cell when the cursor is %s its text', (_where, side, cell) => {
+    const editor = editorWith('| Crop | Month |\n| --- | --- |\n| peas |  |\n|  |  |\n');
     selectText(editor, 'peas');
-    editor.commands.setTextSelection(editor.state.selection.to);
+    editor.commands.setTextSelection(editor.state.selection[side]);
     expect(paste(editor, { 'text/plain': 'kale\tJuly\nleek\tAugust' })).toBe(true);
     expect(savedMarkdown(editor)).toBe(
+      `| Crop | Month |\n| --- | --- |\n| ${cell} |  |\n|  |  |\n`,
+    );
+  });
+
+  test('replace only a selected picture when there are words in the same cell', () => {
+    const editor = editorWith('| Crop | Month |\n| --- | --- |\n| peas ![pod](pod.png) |  |\n');
+    selectText(editor, 'peas ');
+    editor.commands.setNodeSelection(editor.state.selection.to);
+    paste(editor, { 'text/plain': 'kale\tJuly\nleek\tAugust' });
+    expect(savedMarkdown(editor)).toBe(
+      '| Crop | Month |\n| --- | --- |\n| peas kale\tJuly<br />leek\tAugust |  |\n',
+    );
+  });
+
+  test('stay in one cell when a value would be lost in the last row', () => {
+    const editor = editorWith('| Crop | Month |\n| --- | --- |\n| peas |  |\n|  | June |\n');
+    selectText(editor, 'peas');
+    paste(editor, { 'text/plain': 'kale\tJuly\nleek\tAugust' });
+    expect(savedMarkdown(editor)).toBe(
+      '| Crop | Month |\n| --- | --- |\n| kale\tJuly<br />leek\tAugust |  |\n|  | June |\n',
+    );
+  });
+
+  test('fill empty cells and grow the table when all the first value is selected', () => {
+    const editor = editorWith('| Crop | Month |\n| --- | --- |\n| peas |  |\n');
+    selectText(editor, 'peas');
+    paste(editor, { 'text/plain': 'kale\tJuly\nleek\tAugust' });
+    expect(savedMarkdown(editor)).toBe(
       '| Crop | Month |\n| --- | --- |\n| kale | July |\n| leek | August |\n',
+    );
+  });
+
+  test('fill empty cells and grow the table from the cursor on', () => {
+    const editor = editorWith('');
+    placeCaret(editor, '| Crop | Month |\n| --- | --- |\n| peas | May |\n| @ |  |\n');
+    paste(editor, { 'text/plain': 'kale\tJuly\nleek\tAugust' });
+    expect(savedMarkdown(editor)).toBe(
+      '| Crop | Month |\n| --- | --- |\n| peas | May |\n| kale | July |\n| leek | August |\n',
     );
   });
 

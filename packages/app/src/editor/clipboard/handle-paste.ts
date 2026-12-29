@@ -629,7 +629,26 @@ function cellOf(value: string, type: NodeType): ProseMirrorNode {
   return type.create(null, paragraph.create(null, lines.slice(1)));
 }
 
+function wouldOverwriteCells(state: EditorState, values: readonly string[][]): boolean {
+  if (!isInOneTable(state)) return false;
+  const { $from, to } = state.selection;
+  if (pastedCellsKey.getState(state) || $from.parentOffset > 0 || to !== $from.end()) return true;
+  const { table, map, left, top } = selectedRect(state);
+  const right = Math.min(map.width, left + values[0].length);
+  const bottom = Math.min(map.height, top + values.length);
+  return map.cellsInRect({ top, left, right, bottom }).some((pos, index) => {
+    const cell = table.nodeAt(pos);
+    const block = cell && onlyChildOf(cell);
+    if (block?.type.name !== 'paragraph') return true;
+    return index === 0 ? block !== $from.parent : block.content.size > 0;
+  });
+}
+
 function insertTable(view: EditorView, values: readonly string[][], copied: string): boolean {
+  if (wouldOverwriteCells(view.state, values)) {
+    insertPlainText(view, copied);
+    return true;
+  }
   const { doc, table, tableRow, tableHeader, tableCell } = view.state.schema.nodes;
   const rows = values.map((row, y) =>
     tableRow.create(
