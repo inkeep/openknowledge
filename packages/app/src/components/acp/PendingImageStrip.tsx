@@ -1,4 +1,5 @@
 import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { useLingui } from '@lingui/react/macro';
 import { X } from 'lucide-react';
 import { createContext, type ReactNode, use } from 'react';
@@ -29,6 +30,7 @@ export function PendingImageStrip({
   refused = [],
   onRemoveRefused,
   imagesAccepted,
+  showFileNames,
 }: {
   testIdPrefix: string;
   images: readonly AttachmentPart[];
@@ -37,6 +39,7 @@ export function PendingImageStrip({
   refused?: readonly RefusedComposerAttachment[];
   onRemoveRefused?: (id: string) => void;
   imagesAccepted?: boolean;
+  showFileNames?: boolean;
 }): ReactNode {
   const { t } = useLingui();
   const openPreview = use(ImagePreviewContext);
@@ -63,7 +66,8 @@ export function PendingImageStrip({
           );
         }
         const src = image.kind === 'image' ? `data:${image.mimeType};base64,${image.data}` : null;
-        const showName = window.okDesktop !== undefined && src === null;
+        const name = escapeNameForDisplay(image.name);
+        const showName = src === null && (showFileNames ?? window.okDesktop !== undefined);
         const label =
           image.kind === 'file' ||
           image.kind === 'folder' ||
@@ -78,7 +82,7 @@ export function PendingImageStrip({
               'group relative inline-flex',
               showName ? 'h-14 w-56 max-w-full min-w-0' : 'size-14',
             )}
-            title={image.name}
+            title={name}
           >
             {src !== null && openPreview !== null ? (
               <Button
@@ -86,12 +90,12 @@ export function PendingImageStrip({
                 variant="ghost"
                 onClick={() => openPreview({ src, name: image.name })}
                 className="size-full items-center justify-center overflow-hidden rounded-md border border-input bg-muted p-0 hover:bg-muted"
-                aria-label={image.name}
+                aria-label={name}
                 data-testid={`${testIdPrefix}-pending-image-preview`}
               >
                 <img
                   src={src}
-                  alt={image.name}
+                  alt={name}
                   className="h-full w-full object-cover"
                   draggable={false}
                 />
@@ -106,14 +110,12 @@ export function PendingImageStrip({
                 {src !== null ? (
                   <img
                     src={src}
-                    alt={image.name}
+                    alt={name}
                     className="h-full w-full object-cover"
                     draggable={false}
                   />
                 ) : showName ? (
-                  <span className="min-w-0 truncate text-muted-foreground text-xs">
-                    {image.name}
-                  </span>
+                  <span className="min-w-0 truncate text-muted-foreground text-xs">{name}</span>
                 ) : (
                   <span className="text-muted-foreground text-xs uppercase">{label}</span>
                 )}
@@ -127,7 +129,7 @@ export function PendingImageStrip({
                 event.stopPropagation();
                 onRemove(index);
               }}
-              aria-label={t`Remove ${image.name}`}
+              aria-label={t`Remove ${escapeNameForDisplay(image.name)}`}
               className="absolute top-0.5 end-0.5 size-5 rounded-full border border-border bg-background/80 p-0 shadow-sm opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
               data-testid={`${testIdPrefix}-pending-image-remove`}
             >

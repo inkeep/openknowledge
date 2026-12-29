@@ -34,8 +34,10 @@ import { enabledThreadAgents } from '@/lib/acp/launcher-selection';
 import { isPassageAttachment, type PassageAttachment } from '@/lib/acp/passage-attachment';
 import { type RegisteredAgent, useRegisteredAgents } from '@/lib/acp/registered-agents';
 import { unnamedMentionMessage } from '@/lib/brain-guest';
+import { lastInputWasTouch } from '@/lib/input-modality';
 import { cn } from '@/lib/utils';
 import { MentionRecencyContext } from './mention-recency-context';
+import { PendingImageStrip } from './PendingImageStrip';
 
 export type ResendTarget =
   | { kind: 'this-thread' }
@@ -153,12 +155,13 @@ export function UserMessageActions({
 }
 
 export interface EditDraft {
-  readonly drafts: Map<string, JSONContent>;
+  readonly drafts: Map<string, { doc: JSONContent; attachments: readonly AttachmentPart[] }>;
   readonly key: string;
 }
 
 export function UserMessageEditor({
   initialText,
+  initialAttachments,
   draft: draftSlot,
   currentAgent,
   canSendHere,
@@ -166,6 +169,7 @@ export function UserMessageEditor({
   onSend,
 }: {
   initialText: string;
+  initialAttachments: readonly AttachmentPart[];
   draft?: EditDraft;
   currentAgent: { source: 'registry' | 'custom'; id: string; name: string; iconUrl?: string };
   canSendHere: boolean;
@@ -182,7 +186,16 @@ export function UserMessageEditor({
 
   const [draft] = useState(draftSlot);
 
-  const [initialDoc] = useState(() => draft?.drafts.get(draft.key) ?? composerDocOf(initialText));
+  const [saved] = useState(() => draft?.drafts.get(draft.key));
+  const [initialDoc] = useState(() => saved?.doc ?? composerDocOf(initialText));
+  const [attachments, setAttachments] = useState(saved?.attachments ?? initialAttachments);
+  const removeAttachment = (index: number) => {
+    const remaining = attachments.filter((_, i) => i !== index);
+    setAttachments(remaining);
+    const doc = draft?.drafts.get(draft.key)?.doc ?? initialDoc;
+    draft?.drafts.set(draft.key, { doc, attachments: remaining });
+    if (!lastInputWasTouch()) fieldRef.current?.focus();
+  };
 
   useEffect(() => {
     fieldRef.current?.focusEnd();
@@ -194,7 +207,8 @@ export function UserMessageEditor({
     const next = content?.instruction.trim() ?? '';
     if (next === '') return;
     setSending(true);
-    void onSend(next, target, content?.attachments ?? []).finally(() => setSending(false));
+    const parts = [...attachments, ...(content?.attachments ?? [])];
+    void onSend(next, target, parts).finally(() => setSending(false));
   };
 
   const sendHere = (): void => {
@@ -204,6 +218,17 @@ export function UserMessageEditor({
 
   return (
     <div className="flex flex-col gap-2" data-testid="agent-thread-user-message-editor">
+      {attachments.length > 0 ? (
+        <fieldset disabled={sending} className="min-w-0 any-pointer-coarse:[&_button]:opacity-100">
+          <PendingImageStrip
+            testIdPrefix="agent-thread-user-message-edit"
+            images={attachments}
+            showFileNames
+            uploads={[]}
+            onRemove={removeAttachment}
+          />
+        </fieldset>
+      ) : null}
       <ComposerMentionInput
         ref={fieldRef}
         initialDoc={initialDoc}
@@ -211,9 +236,7 @@ export function UserMessageEditor({
         placeholder={t`Edit and send again`}
         attachmentDrop={{ kind: 'host' }}
         onEmptyChange={setDraftEmpty}
-        onContentChange={
-          draft === undefined ? undefined : (doc) => draft.drafts.set(draft.key, doc)
-        }
+        onContentChange={(doc) => draft?.drafts.set(draft.key, { doc, attachments })}
         onSubmit={sendHere}
         onEscape={onCancel}
         className="max-h-60 overflow-y-auto text-sm"

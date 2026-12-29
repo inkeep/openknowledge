@@ -1,4 +1,8 @@
-import type { AttachmentPart, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type {
+  AttachmentPart,
+  ThreadEvent,
+  ThreadInfo,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -14,6 +18,7 @@ import {
   sendAwaitingReceipt,
   showThread,
   threadRoot,
+  typeDraft,
 } from './thread-view-socket.test-helper';
 
 vi.mock('@/editor/DocumentContext', () => ({
@@ -24,6 +29,7 @@ vi.mock('@/editor/DocumentContext', () => ({
 afterEach(resetThreadView);
 
 const composer = page.getByRole('textbox', { name: 'Message Echo' });
+const sendButton = page.getByRole('button', { name: 'Send', exact: true });
 const VIAS = {
   Send: { control: 'agent-thread-send', op: 'prompt' },
   'Steer now': { control: 'agent-thread-steer', op: 'steer' },
@@ -101,9 +107,8 @@ function fileChecks(): {
   };
 }
 
-async function openRunningThread(): Promise<ThreadInfo> {
-  const info = echoThread({ status: 'running' });
-  mountThread(info, [{ kind: 'turn_started', ts: 1 }]);
+async function openThread(info: ThreadInfo, events?: ThreadEvent[]): Promise<ThreadInfo> {
+  mountThread(info, events);
   await receive({
     op: 'threads',
     threads: [info],
@@ -111,6 +116,10 @@ async function openRunningThread(): Promise<ThreadInfo> {
   });
   await expect.element(composer).toBeInTheDocument();
   return info;
+}
+
+function openRunningThread(): Promise<ThreadInfo> {
+  return openThread(echoThread({ status: 'running' }), [{ kind: 'turn_started', ts: 1 }]);
 }
 
 function draft(
@@ -130,6 +139,63 @@ function accept(reqId: string): Promise<void> {
 async function settled(): Promise<void> {
   await expect.poll(() => threadRoot().getAttribute('data-composer-send-state')).toBe('idle');
 }
+
+function sendDomButton(): HTMLElement {
+  const button = sendButton.element();
+  if (!(button instanceof HTMLElement)) throw new Error('Expected the Send button');
+  return button;
+}
+
+test.for([
+  { how: 'a click', press: () => sendButton.click() },
+  {
+    how: 'the keyboard',
+    press: () => {
+      sendDomButton().focus();
+      return userEvent.keyboard('{Enter}');
+    },
+  },
+])('typing after Send with $how starts the next message', async ({ press }) => {
+  await openThread(echoThread({}));
+  await composer.click();
+  await userEvent.keyboard('First question');
+  await press();
+  await accept(await nextFrame('prompt', 1));
+  await expect.element(composer).toHaveTextContent('');
+  await expect.element(composer).toHaveFocus();
+  await userEvent.keyboard('Next question');
+  expect(composer.element().textContent).toBe('Next question');
+});
+
+test('a touch on Send leaves the box without the keyboard', async () => {
+  const info = await openThread(echoThread({}));
+  await typeDraft(info.threadId, 'First question');
+  const button = sendDomButton();
+  expect(composer.element()).not.toHaveFocus();
+
+  button.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }));
+  button.click();
+  await accept(await nextFrame('prompt', 1));
+  await expect.element(composer).toHaveTextContent('');
+
+  expect(composer.element()).not.toHaveFocus();
+});
+
+test('words typed after Send while the agent still starts do not go along', async () => {
+  const info = echoThread({ status: 'spawning' });
+  mountThread(info);
+  await composer.click();
+  await userEvent.keyboard('First question');
+  await page.getByRole('button', { name: 'Send when Echo is ready' }).click();
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  expect(composer.element()).not.toHaveFocus();
+  await userEvent.keyboard('AndMore');
+
+  await receive({ op: 'info', info: { ...info, status: 'ready' } });
+
+  await nextFrame('prompt', 1);
+  expect(framesOf('prompt')[0]?.content).toBe('First question');
+});
 
 test.for([
   { via: 'Send', during: 'the file check' },
@@ -364,7 +430,8 @@ test.for(['Send', 'Steer now'] as const)(
     await composer.click();
     await userEvent.keyboard('Report');
     const reqId = await sendAwaitingReceipt(op, () => page.getByTestId(control).click());
-    await composer.click();
+    if (via === 'Steer now') await composer.click();
+    await expect.element(composer).toHaveFocus();
     await userEvent.keyboard('{End} later');
     await receive({ op: 'error', reqId, code: 'capacity', message: 'at capacity' });
     await expect

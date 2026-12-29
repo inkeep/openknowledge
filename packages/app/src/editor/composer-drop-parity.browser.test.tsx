@@ -207,6 +207,7 @@ describe('every ComposerMentionInput surface either refuses the drop with a reas
         <MentionRecencyContext value={EMPTY_MENTION_RECENCY}>
           <UserMessageEditor
             initialText="try again with the screenshot"
+            initialAttachments={[]}
             currentAgent={{ source: 'registry', id: 'claude-acp', name: 'Claude Agent' }}
             canSendHere
             onCancel={() => {}}

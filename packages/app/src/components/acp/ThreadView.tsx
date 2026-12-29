@@ -738,7 +738,7 @@ export function ThreadView({
       new Map(previous).set(itemId, { ...previous.get(itemId), [part]: open }),
     );
   };
-  const [editDrafts] = useState(() => new Map<string, JSONContent>());
+  const [editDrafts] = useState<EditDraft['drafts']>(() => new Map());
   const [unfoldedTurns, setUnfoldedTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
   const toggleTurn = (turnIndex: number): void => {
     holdStill(transcriptViewport, scrollApiRef, turnEndToggles.current.get(turnIndex) ?? null, () =>
@@ -3452,7 +3452,7 @@ function ThreadItem({
   itemId: string;
   chosen: ChosenParts | undefined;
   onChooseOpen: ChooseOpen;
-  editDrafts: Map<string, JSONContent>;
+  editDrafts: EditDraft['drafts'];
   transcriptViewport: RefObject<HTMLDivElement | null>;
   scrollApiRef: RefObject<ScrollApi | null>;
   showRetry: boolean;
@@ -4261,13 +4261,14 @@ function MessageBubble({
         {editing ? (
           <UserMessageEditor
             initialText={editable.text}
+            initialAttachments={editable.attachments}
             draft={editDraft}
             currentAgent={agent}
             canSendHere={canSendHere}
             onCancel={() => closeEditor(true)}
             onSend={async (text, target, chips) => {
               const session = editSession.current;
-              const message = outgoingMessage(text, [...editable.attachments, ...chips]);
+              const message = outgoingMessage(text, chips);
               if (!(await onResend(message.text, target, message.attachments))) return;
               if (editSession.current !== session) return;
               closeEditor(target.kind === 'this-thread');
@@ -6183,6 +6184,7 @@ function ThreadComposer({
   const queue = info.queue ?? [];
 
   const hasSendableContent = !isEmpty || pendingAttachments.length > 0;
+  const waitsForAgent = canHoldUntilReady && !canQueue;
 
   const agentHasCommands = (info.availableCommands ?? []).length > 0;
   const composerHintId = useId();
@@ -6220,13 +6222,12 @@ function ThreadComposer({
       }
       aria-busy={submissionBusy}
       aria-disabled={submissionBusy || undefined}
-      onClick={onSubmit}
+      onClick={() => {
+        onSubmit();
+        if (!waitsForAgent && !lastInputWasTouch()) composerRef.current?.focus();
+      }}
       aria-label={
-        canQueue
-          ? t`Queue message`
-          : canHoldUntilReady
-            ? t`Send when ${agentName} is ready`
-            : t`Send`
+        canQueue ? t`Queue message` : waitsForAgent ? t`Send when ${agentName} is ready` : t`Send`
       }
       data-testid="agent-thread-send"
     >

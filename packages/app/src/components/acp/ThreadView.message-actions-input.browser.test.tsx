@@ -126,6 +126,23 @@ async function startUnhovered(): Promise<void> {
 }
 
 describe(`message actions on ${profile.device}`, () => {
+  if (profile.media['(any-pointer: coarse)']) {
+    test('an edited attachment shows its remove button without a hover', async () => {
+      mountThread(echoThread({}), [
+        {
+          kind: 'user_message',
+          content: 'Check this file',
+          ts: 1,
+          attachments: [{ kind: 'file', path: 'plan.md', name: 'plan.md' }],
+        },
+      ]);
+      await userEvent.click(await screen.findByRole('button', { name: 'Edit and send again' }));
+      await commands.parkPointerOutsideViewport();
+      const remove = await screen.findByRole('button', { name: 'Remove plan.md' });
+      await vi.waitFor(() => expect(shownOpacity(remove)).toBe(1));
+    });
+  }
+
   if (profile.actionsShownWithoutHover) {
     test('an earlier message shows its Copy and Edit actions without being hovered', async () => {
       await startUnhovered();

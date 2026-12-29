@@ -424,6 +424,64 @@ test('editing separate text leaves each passage question with its passage', asyn
   await receive({ op: 'message_accepted', reqId });
 });
 
+test('a new agent gets only the attachments left in the edit box', async () => {
+  mountAnswered({ attachments: [SHOT, seedList, garden] });
+  await revise('List the varieties.');
+
+  const removeFile = editor.getByRole('button', { name: 'Remove seeds.txt' });
+  await expect.element(editor.getByRole('img', { name: 'shot.png' })).toBeVisible();
+  expect(editor.getByText('seeds.txt', { exact: true }).element()).toBeVisible();
+  await editor.getByRole('button', { name: 'Remove shot.png' }).click();
+  await editor.getByRole('button', { name: 'Remove the passage from Garden' }).click();
+  await expect.element(field).toHaveFocus();
+  await sendTo('Codex');
+
+  const reqId = await nextFrame('create', 1);
+  expect(framesOf('create')[0]?.attachments).toEqual([seedList]);
+  await expect.element(removeFile).toBeDisabled();
+  await receive({ op: 'created', reqId, info: echoThread({ status: 'spawning' }) });
+  await expect.element(editor).not.toBeInTheDocument();
+  await expect.element(page.getByRole('img', { name: 'shot.png' })).toBeVisible();
+});
+
+test('signing back in restores an edit with just the files left in it', async () => {
+  const { info, events } = mountAnswered({ attachments: [SHOT, seedList] });
+  await revise('Only');
+  await editor.getByRole('button', { name: 'Remove shot.png' }).click();
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard('{End} the list');
+
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: events.length,
+    events: [
+      {
+        kind: 'status',
+        status: 'auth_required',
+        failure: {
+          reason: 'auth-required',
+          authMethods: [{ id: 'login', name: 'Log in' }],
+        },
+        ts: 3,
+      },
+    ],
+  });
+  await expect.element(editor).not.toBeInTheDocument();
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: events.length + 1,
+    events: [{ kind: 'status', status: 'ready', ts: 4 }],
+  });
+
+  await expect.element(field).toHaveTextContent('Only the list');
+  await send.click();
+  const reqId = await nextFrame('prompt', 1);
+  expect(framesOf('prompt')[0]?.attachments).toEqual([seedList]);
+  await receive({ op: 'message_accepted', reqId });
+});
+
 test('a revision goes to the same chat with the attachments of its message, which stays as it was', async () => {
   const { info } = mountAnswered({ attachments: [SHOT] });
 
