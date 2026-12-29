@@ -120,6 +120,50 @@ describe('PropertyDiffBlock', () => {
     expect(screen.getByText('10 more property changes not shown')).toBeTruthy();
   });
 
+  test('wraps a long unbroken note instead of leaving its end out of reach', () => {
+    const long = `---\nlink: a # ${'x'.repeat(500)}`;
+    const { container } = render(
+      <PropertyDiffBlock
+        delta={{ ...delta([]), sourceOnly: { before: `${long}1\n---`, after: `${long}2\n---` } }}
+      />,
+    );
+    const ends = screen.getAllByText(/^---/).map((region) => {
+      const text = region.firstChild as Text;
+      const at = text.data.lastIndexOf('x') + 1;
+      const end = new Range();
+      end.setStart(text, at);
+      end.setEnd(text, at + 1);
+      const shown = end.getBoundingClientRect();
+      expect(shown.width).toBeGreaterThan(0);
+      for (const box of [region.getBoundingClientRect(), container.getBoundingClientRect()]) {
+        expect(shown.right).toBeLessThanOrEqual(box.right);
+        expect(shown.bottom).toBeLessThanOrEqual(box.bottom);
+      }
+      return end.toString();
+    });
+    expect(ends).toEqual(['1', '2']);
+  });
+
+  test.each([
+    { change: 'that could not be compared', after: 'status: [oops', region: 'unparseable' },
+    { change: 'of a note', after: 'status: draft # signed off', region: 'sourceOnly' },
+  ])('folded away, a change $change still says what it is and where it is', ({ after, region }) => {
+    const regions = { before: '---\nstatus: draft\n---\n', after: `---\n${after}\n---\n` };
+    const { container } = render(
+      <PropertyDiffBlock
+        delta={{ changes: [], unparseable: null, [region]: regions }}
+        open={false}
+      />,
+    );
+    expect(screen.queryByText(/status:/)).toBeNull();
+    expect(screen.queryAllByText(/could not be compared/)).toHaveLength(
+      region === 'unparseable' ? 1 : 0,
+    );
+    expect(container.querySelector('[data-property-change]')).toContainElement(
+      screen.getByRole('button', { name: 'Properties' }),
+    );
+  });
+
   test('says so when the region could not be parsed, and shows both raw sides', () => {
     render(
       <PropertyDiffBlock

@@ -17,3 +17,15 @@ test('a version is compared body with body, its properties apart', () => {
     },
   );
 });
+
+test.each([
+  ['Windows line endings', '---\r\ntitle: a # note\r\n---\r\n'],
+  ['no line break after the closing dashes', '---\ntitle: a # note\n---'],
+])('%s alone are no change to the text of the properties', (_, other) => {
+  const page = '---\ntitle: a # note\n---\n';
+  expect(timelineSnapshots(page, other).properties.sourceOnly).toBeUndefined();
+  expect(timelineSnapshots(page, other.replace('note', 'memo')).properties.sourceOnly).toEqual({
+    before: page,
+    after: other.replace('note', 'memo'),
+  });
+});

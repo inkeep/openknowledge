@@ -26,6 +26,10 @@ export type TimelineParentDiffError =
   | { status: 'parent-error'; diff: null; cause: 'failed' | 'unreadable'; after: string }
   | { status: 'parent-error'; diff: null; cause: 'unavailable'; retrying: boolean; after: string };
 
+export type TimelinePropertyDelta = FrontmatterDelta & {
+  sourceOnly?: { before: string; after: string };
+};
+
 type UseTimelineEntryDiffResult =
   | { status: 'idle'; diff: null }
   | { status: 'loading'; diff: null }
@@ -37,7 +41,7 @@ type UseTimelineEntryDiffResult =
       identity: string;
       before: string;
       after: string;
-      properties: FrontmatterDelta;
+      properties: TimelinePropertyDelta;
       identical: boolean;
     };
 
@@ -45,12 +49,23 @@ export function timelineEntryCacheKey(documentPath: string, version: string): st
   return `${documentPath}\u0000${version}`;
 }
 
+function visiblePropertyText(frontmatter: string): string {
+  const lines = frontmatter.split('\n').map((line) => line.trimEnd());
+  return lines.join('\n').trim();
+}
+
 export function timelineSnapshots(beforeRaw: string, afterRaw: string) {
-  return {
-    before: stripFrontmatter(beforeRaw).body,
-    after: stripFrontmatter(afterRaw).body,
-    properties: diffFrontmatter(beforeRaw, afterRaw),
-  };
+  const before = stripFrontmatter(beforeRaw);
+  const after = stripFrontmatter(afterRaw);
+  const properties: TimelinePropertyDelta = diffFrontmatter(beforeRaw, afterRaw);
+  if (
+    properties.changes.length === 0 &&
+    properties.unparseable === null &&
+    visiblePropertyText(before.frontmatter) !== visiblePropertyText(after.frontmatter)
+  ) {
+    properties.sourceOnly = { before: before.frontmatter, after: after.frontmatter };
+  }
+  return { before: before.body, after: after.body, properties };
 }
 
 export type TimelineDiffBase = 'current' | 'previous';

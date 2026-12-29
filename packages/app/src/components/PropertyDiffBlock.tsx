@@ -1,11 +1,12 @@
 import { type FrontmatterValue, inferType } from '@inkeep/openknowledge-core/frontmatter/schema';
-import type { FrontmatterDelta, PropertyChange } from '@inkeep/openknowledge-core/frontmatter-diff';
+import type { PropertyChange } from '@inkeep/openknowledge-core/frontmatter-diff';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { Minus, Pencil, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PropertyDisclosure } from '@/components/PropertyDisclosure';
 import { PropertyDisplayRow } from '@/components/PropertyDisplayRow';
 import { ComplexValueWidget, isComplexValue, TYPE_ICON } from '@/components/PropertyWidgets';
+import type { TimelinePropertyDelta } from '@/lib/use-timeline-entry-diff';
 
 const MAX_RENDERED_CHANGES = 50;
 
@@ -16,12 +17,39 @@ export function PropertyDiffBlock({
   open,
   onOpenChange,
 }: {
-  delta: FrontmatterDelta;
+  delta: TimelinePropertyDelta;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
-  if (delta.unparseable !== null) {
-    return <UnparseableProperties regions={delta.unparseable} />;
+  const regions = delta.unparseable ?? delta.sourceOnly;
+  if (regions) {
+    return (
+      <div data-property-change="" className="border-b border-border py-3">
+        {delta.unparseable !== null && (
+          <div className="property-panel editor-content-aligned">
+            <p
+              data-testid="property-diff-unparseable"
+              className="mb-1.5 px-1 text-xs text-muted-foreground italic"
+            >
+              <Trans>
+                The properties changed, but could not be compared — the YAML did not parse. Both
+                versions are shown as written.
+              </Trans>
+            </p>
+          </div>
+        )}
+        <PropertyDisclosure
+          title={<Trans>Properties</Trans>}
+          open={open}
+          onOpenChange={onOpenChange}
+        >
+          <div className="grid gap-2 sm:grid-cols-2">
+            <RawRegion label={<Trans>Before</Trans>} text={regions.before} />
+            <RawRegion label={<Trans>After</Trans>} text={regions.after} />
+          </div>
+        </PropertyDisclosure>
+      </div>
+    );
   }
   if (delta.changes.length === 0) return null;
 
@@ -143,32 +171,11 @@ function ValueView({
   );
 }
 
-function UnparseableProperties({ regions }: { regions: { before: string; after: string } }) {
-  return (
-    <div
-      className="border-b border-border px-4 py-3"
-      data-testid="property-diff-unparseable"
-      data-property-change=""
-    >
-      <p className="text-xs text-muted-foreground italic">
-        <Trans>
-          The properties changed, but could not be compared — the YAML did not parse. Both versions
-          are shown as written.
-        </Trans>
-      </p>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        <RawRegion label={<Trans>Before</Trans>} text={regions.before} />
-        <RawRegion label={<Trans>After</Trans>} text={regions.after} />
-      </div>
-    </div>
-  );
-}
-
 function RawRegion({ label, text }: { label: ReactNode; text: string }) {
   return (
     <div>
-      <p className="mb-1 text-xs font-medium text-muted-foreground">{label}</p>
-      <pre className="overflow-x-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs whitespace-pre-wrap">
+      <h3 className="mb-1 text-xs font-medium text-muted-foreground">{label}</h3>
+      <pre className="rounded-md bg-muted px-2 py-1.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
         {text === '' ? '—' : text}
       </pre>
     </div>

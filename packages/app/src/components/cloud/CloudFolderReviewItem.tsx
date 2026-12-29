@@ -24,6 +24,7 @@ import {
   reviewSideLabel,
 } from '@/lib/cloud-folder-review';
 import { fetchCloudFolderReviewItem } from '@/lib/cloud-folder-state';
+import { copyDiffAsText, preserveBlankLines } from '@/lib/pierre-selection';
 import { okPierreTheme } from '@/lib/pierre-theme';
 
 export interface ReviewItemTarget {
@@ -174,12 +175,17 @@ function DocumentComparison({
             </pre>
           }
         >
-          <div data-testid="cloud-folder-review-diff">
+          <div ref={copyDiffAsText} data-testid="cloud-folder-review-diff">
             <MultiFileDiff
               className="pierre-diff"
               oldFile={{ name, contents: oldText }}
               newFile={{ name, contents: newText }}
-              options={{ overflow: 'wrap', diffStyle: 'unified', theme: okPierreTheme() }}
+              options={{
+                overflow: 'wrap',
+                diffStyle: 'unified',
+                theme: okPierreTheme(),
+                onPostRender: preserveBlankLines,
+              }}
             />
           </div>
         </ErrorBoundary>

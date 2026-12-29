@@ -1,6 +1,7 @@
 import { useLingui } from '@lingui/react/macro';
 import { File as PierreFile } from '@pierre/diffs';
 import { useEffect, useRef } from 'react';
+import { copyDiffAsText, preserveBlankLines } from '@/lib/pierre-selection';
 import { okPierreTheme } from '@/lib/pierre-theme';
 
 interface ConflictFilePreviewProps {
@@ -16,13 +17,19 @@ export function ConflictFilePreview({ filename, content }: ConflictFilePreviewPr
     const container = containerRef.current;
     if (!container) return;
 
-    const inst = new PierreFile({ overflow: 'wrap', theme: okPierreTheme() });
+    const inst = new PierreFile({
+      overflow: 'wrap',
+      theme: okPierreTheme(),
+      onPostRender: preserveBlankLines,
+    });
     inst.render({
       file: { name: filename, contents: content },
       containerWrapper: container,
     });
 
+    const stopCopy = copyDiffAsText(container);
     return () => {
+      stopCopy?.();
       inst.cleanUp();
     };
   }, [filename, content]);

@@ -16,6 +16,7 @@ import { type ReactNode, useEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/base-button';
 import { useConflictFooterHeightVar } from '@/hooks/use-conflict-footer-height';
+import { copyDiffAsText, preserveBlankLines } from '@/lib/pierre-selection';
 import { okPierreTheme } from '@/lib/pierre-theme';
 import type { ConflictSnapshot } from './conflict-history';
 import { ConflictHistory } from './conflict-history';
@@ -256,6 +257,7 @@ export function ConflictView({
       unsafeCSS: CONFLICT_CSS,
       onPostRender: (node, _instance, phase) => {
         if (phase === 'unmount') return;
+        preserveBlankLines(node);
         labelConflictMarkers(node.shadowRoot, headingsRef.current);
       },
       onMergeConflictAction: (payload) => {
@@ -428,7 +430,9 @@ export function ConflictView({
       });
     }
 
+    const stopCopy = copyDiffAsText(container);
     return () => {
+      stopCopy?.();
       inst.cleanUp();
       handleActionRef.current = null;
       handleUndoRef.current = null;

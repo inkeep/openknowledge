@@ -184,7 +184,8 @@ export function TimelineDiffPane({
   const properties = result.status === 'ready' ? result.properties : null;
   const propertyCount = properties?.changes.length ?? 0;
   const hasPropertyBlock =
-    properties !== null && (propertyCount > 0 || properties.unparseable !== null);
+    properties !== null &&
+    (propertyCount > 0 || properties.unparseable !== null || properties.sourceOnly !== undefined);
   const identical = result.status === 'ready' && result.identical;
   const unchangedLabel =
     compareWith === 'current' ? (

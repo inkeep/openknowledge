@@ -3,6 +3,7 @@ import { FileDiff } from '@pierre/diffs/react';
 import type * as React from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import type { PreparedSourceDiff } from '@/lib/diff-presentation/protocol';
+import { copyDiffAsText, preserveBlankLines } from '@/lib/pierre-selection';
 import { okPierreTheme } from '@/lib/pierre-theme';
 
 const GLYPH_STYLE_ATTR = 'data-ok-glyph-override';
@@ -52,7 +53,7 @@ export function ActivityPanelDiffView({
     );
   }
   return (
-    <div className="activity-panel-diff">
+    <div ref={copyDiffAsText} className="activity-panel-diff">
       <ErrorBoundary
         resetKeys={[diff]}
         fallback={null}
@@ -77,7 +78,11 @@ export function ActivityPanelDiffView({
             theme: okPierreTheme(),
             disableFileHeader: true,
             diffIndicators: 'classic',
-            onPostRender: hideGutterFromAssistiveTech,
+            onPostRender: (node, _instance, phase) => {
+              if (phase === 'unmount') return;
+              preserveBlankLines(node);
+              hideGutterFromAssistiveTech(node);
+            },
           }}
         />
       </ErrorBoundary>

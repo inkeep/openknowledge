@@ -320,6 +320,56 @@ describe('a Timeline version whose properties differ from the current page', () 
     expect(within(pane).queryByText('This version matches the current page')).toBeNull();
   });
 
+  test('shows the property notes a restore would replace and the ones an edit replaced', async () => {
+    const original = '---\nteam:\n  - Robin # mornings\n---\n';
+    const selected = '---\nteam:\n  - Robin # early shift\n---\n';
+    const latest = '---\nteam:\n  - Robin # opening shift\n---\n';
+    openPageWith(latest);
+    serveVersion(selected, original);
+    const pane = within(renderPane());
+
+    for (const comparison of ['view-edits', 'compare-current']) {
+      await userEvent.click(pane.getByTestId(`timeline-diff-${comparison}`));
+      const previous = comparison === 'view-edits';
+      for (const mode of ['rendered', 'source']) {
+        await userEvent.click(pane.getByTestId(`timeline-diff-render-${mode}`));
+        await pane.findByText(
+          mode === 'rendered' ? 'Rendered comparison ready.' : 'Source comparison ready.',
+        );
+        expect(pane.getAllByText(/^---/).map((region) => region.textContent)).toEqual([
+          previous ? original : latest,
+          selected,
+        ]);
+        expect(pane.queryByText(/could not be compared/)).toBeNull();
+        expect(
+          pane.getByText(
+            previous
+              ? 'No body changes in this version'
+              : 'Only properties differ from the current page',
+          ),
+        ).toBeVisible();
+      }
+    }
+  });
+
+  test('properties folded away stay folded in the other comparison', async () => {
+    openPageWith('---\nstatus: ready # signed off\n---\n');
+    serveVersion('---\nstatus: ready\n---\n', '---\nstatus: draft\n---\n');
+    const pane = within(renderPane());
+    await pane.findByTestId('property-diff-row');
+    await userEvent.click(pane.getByRole('button', { name: /Properties/ }));
+    await waitFor(() => expect(pane.queryByTestId('property-diff-row')).toBeNull());
+
+    await userEvent.click(pane.getByTestId('timeline-diff-compare-current'));
+    await pane.findByText('Only properties differ from the current page');
+    const properties = pane.getByRole('button', { name: 'Properties' });
+    expect(properties).toHaveAttribute('aria-expanded', 'false');
+    expect(pane.queryByText(/signed off/)).toBeNull();
+
+    await userEvent.click(properties);
+    expect(await pane.findByText(/signed off/)).toBeVisible();
+  });
+
   test('frontmatter that differs only in key order is not called a match', async () => {
     openPageWith('---\ntitle: Notes\nstatus: draft\n---\nSame body.\n');
     serveVersion('---\nstatus: draft\ntitle: Notes\n---\nSame body.\n');
