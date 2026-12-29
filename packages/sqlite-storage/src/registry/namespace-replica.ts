@@ -124,12 +124,24 @@ function delist<T>(index: Map<string, T[]> | undefined, name: string, node: T): 
   else index?.set(fold, rest);
 }
 
+let latestVersion = 0;
+
 export class NamespaceReplica {
   private readonly nodeById = new Map<string, ReplicaNode>();
   private readonly assetById = new Map<string, ReplicaAssetNode>();
   private readonly uploadByAssetId = new Map<string, ReplicaUploadNode>();
   private readonly symlinkById = new Map<string, ReplicaSymlinkNode>();
   private readonly childrenByParent = new Map<string | null, ChildBucket>();
+  private changedAs = 0;
+
+  get version(): number {
+    return this.changedAs;
+  }
+
+  private changed(): void {
+    latestVersion += 1;
+    this.changedAs = latestVersion;
+  }
 
   static fromRows(
     folderRows: readonly FolderRowInput[],
@@ -195,6 +207,7 @@ export class NamespaceReplica {
   }
 
   addFolder(row: FolderRowInput): void {
+    this.changed();
     if (row.parentFolderId !== null) this.requireFolder(row.parentFolderId);
     const bucket = this.bucketFor(row.parentFolderId);
     if (bucket.folders.has(row.name)) {
@@ -215,6 +228,7 @@ export class NamespaceReplica {
   }
 
   addDoc(row: DocRowInput): void {
+    this.changed();
     if (row.parentFolderId !== null) this.requireFolder(row.parentFolderId);
     const bucket = this.bucketFor(row.parentFolderId);
     if (bucket.docs.has(row.name)) {
@@ -235,6 +249,7 @@ export class NamespaceReplica {
   }
 
   setDocExecutable(id: DocId, executable: boolean): void {
+    this.changed();
     const node = this.nodeById.get(id);
     if (node?.kind !== 'doc') throw new Error(`namespace replica: cannot mark unknown doc ${id}`);
     const bucket = this.bucketFor(node.parentFolderId);
@@ -247,6 +262,7 @@ export class NamespaceReplica {
   }
 
   addAsset(row: AssetRowInput): void {
+    this.changed();
     if (row.parentFolderId !== null) this.requireFolder(row.parentFolderId);
     const bucket = this.bucketFor(row.parentFolderId);
     if (bucket.assets.has(row.nameFold)) {
@@ -268,6 +284,7 @@ export class NamespaceReplica {
       readonly updatedAt: number;
     },
   ): void {
+    this.changed();
     const node = this.assetById.get(assetId);
     if (!node) throw new Error(`namespace replica: cannot move unknown asset ${assetId}`);
     if (destination.parentFolderId !== null) this.requireFolder(destination.parentFolderId);
@@ -291,6 +308,7 @@ export class NamespaceReplica {
   }
 
   removeAsset(assetId: string): void {
+    this.changed();
     const node = this.assetById.get(assetId);
     if (!node) return;
     this.childrenByParent.get(node.parentFolderId)?.assets.delete(node.nameFold);
@@ -298,6 +316,7 @@ export class NamespaceReplica {
   }
 
   addUpload(row: UploadRowInput): void {
+    this.changed();
     if (row.parentFolderId !== null) this.requireFolder(row.parentFolderId);
     const bucket = this.bucketFor(row.parentFolderId);
     if (bucket.uploads.has(row.nameFold) || bucket.assets.has(row.nameFold)) {
@@ -311,6 +330,7 @@ export class NamespaceReplica {
   }
 
   removeUpload(assetId: string): void {
+    this.changed();
     const node = this.uploadByAssetId.get(assetId);
     if (!node) return;
     this.childrenByParent.get(node.parentFolderId)?.uploads.delete(node.nameFold);
@@ -318,6 +338,7 @@ export class NamespaceReplica {
   }
 
   addSymlink(row: SymlinkRowInput): void {
+    this.changed();
     if (row.parentFolderId !== null) this.requireFolder(row.parentFolderId);
     const bucket = this.bucketFor(row.parentFolderId);
     if (bucket.symlinks.has(row.nameFold)) {
@@ -338,6 +359,7 @@ export class NamespaceReplica {
       readonly nameFold: string;
     },
   ): void {
+    this.changed();
     const node = this.symlinkById.get(symlinkId);
     if (!node) throw new Error(`namespace replica: cannot move unknown symlink ${symlinkId}`);
     if (destination.parentFolderId !== null) this.requireFolder(destination.parentFolderId);
@@ -355,6 +377,7 @@ export class NamespaceReplica {
   }
 
   repointSymlink(symlinkId: string, target: string, targetKind: SymlinkTargetKind): void {
+    this.changed();
     const node = this.symlinkById.get(symlinkId);
     if (!node) throw new Error(`namespace replica: cannot repoint unknown symlink ${symlinkId}`);
     const repointed: ReplicaSymlinkNode = { ...node, target, targetKind };
@@ -363,6 +386,7 @@ export class NamespaceReplica {
   }
 
   removeSymlink(symlinkId: string): void {
+    this.changed();
     const node = this.symlinkById.get(symlinkId);
     if (!node) return;
     this.childrenByParent.get(node.parentFolderId)?.symlinks.delete(node.nameFold);
@@ -508,6 +532,7 @@ export class NamespaceReplica {
       readonly name: string;
     },
   ): void {
+    this.changed();
     const node = this.nodeById.get(id);
     if (!node) throw new Error(`namespace replica: cannot move unknown node ${id}`);
     if (destination.parentFolderId !== null) {
@@ -560,6 +585,7 @@ export class NamespaceReplica {
   }
 
   removeNode(id: string): void {
+    this.changed();
     const node = this.nodeById.get(id);
     if (!node) throw new Error(`namespace replica: cannot remove unknown node ${id}`);
     const siblings = this.childrenByParent.get(node.parentFolderId);

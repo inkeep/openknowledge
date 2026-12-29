@@ -421,9 +421,25 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
     readStoredHeadsMentioning: (needles, options) =>
       store.corpus.readStoredHeadsMentioning(needles, options),
   };
+  const listings = new WeakMap<
+    ReturnType<typeof store.registry.folderGraph>,
+    ReturnType<typeof listingOf>
+  >();
+  const listingOf = (
+    snapshot: ReturnType<typeof store.registry.catalogSnapshot>,
+    folders: ReturnType<typeof store.registry.folderGraph>,
+  ) => ({
+    snapshot,
+    documents: new Map(snapshot.map((entry) => [entry.path, entry])),
+    skills: skillFolders(snapshot, folders),
+  });
   const open = () => {
     const snapshot = store.registry.catalogSnapshot();
     const folders = store.registry.folderGraph();
+    const held = listings.get(folders);
+    const listing = held?.snapshot === snapshot ? held : listingOf(snapshot, folders);
+    listings.set(folders, listing);
+    const { documents, skills } = listing;
     const readerAt = (stats: ReadonlyMap<DocumentPath, StoredHeadStat> | undefined) =>
       new CrdtFileSystem({
         registry: { catalogSnapshot: () => snapshot, folderGraph: () => folders },
@@ -440,8 +456,7 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
           ),
         ),
       });
-    const documents = new Map(snapshot.map((entry) => [entry.path, entry]));
-    return { readerAt, documents, folders: skillFolders(snapshot, folders) };
+    return { readerAt, documents, folders: skills };
   };
   const headVersions = async (
     folders: readonly SkillFolder[],

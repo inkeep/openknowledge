@@ -12,7 +12,23 @@ export function joinFolderPath(folder: string, leaf: string): string {
   return folder === '' ? leaf : `${folder}/${leaf}`;
 }
 
-export function catalogSnapshotOf(replica: NamespaceReplica): CatalogSnapshotEntry[] {
+function untilChanged<T extends object>(
+  read: (replica: NamespaceReplica) => T,
+): (replica: NamespaceReplica) => T {
+  const latest = new WeakMap<NamespaceReplica, { readonly version: number; readonly value: T }>();
+  return (replica) => {
+    const { version } = replica;
+    const held = latest.get(replica);
+    if (held?.version === version) return held.value;
+    const value = read(replica);
+    latest.set(replica, { version, value });
+    return value;
+  };
+}
+
+export const catalogSnapshotOf = untilChanged(readCatalogSnapshot);
+
+function readCatalogSnapshot(replica: NamespaceReplica): readonly CatalogSnapshotEntry[] {
   const entries: CatalogSnapshotEntry[] = [];
   for (const { node, path } of replica.walk()) {
     if (node.kind === 'doc') {
@@ -54,7 +70,9 @@ export function recordedTimesOf(replica: NamespaceReplica): RecordedTimes {
   return { folders, documents, files, links };
 }
 
-export function folderGraphOf(replica: NamespaceReplica): FolderNode[] {
+export const folderGraphOf = untilChanged(readFolderGraph);
+
+function readFolderGraph(replica: NamespaceReplica): readonly FolderNode[] {
   interface GraphEntry {
     childFolders: Set<string>;
     docs: DocumentPath[];

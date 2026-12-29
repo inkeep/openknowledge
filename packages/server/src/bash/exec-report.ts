@@ -74,8 +74,26 @@ export interface RunnerReport {
   readonly linkTargetsKey: string;
 }
 
+const linkTargetsKeys = new WeakMap<
+  object,
+  {
+    readonly catalog: ReturnType<NonNullable<WriteTargetInventory['catalogSnapshot']>> | undefined;
+    readonly key: string;
+  }
+>();
+
 export function linkTargetsKey(inventory: WriteTargetInventory): string {
-  return textDigest(JSON.stringify([...registryLinkTargetKeys(inventory)].sort()));
+  const folders = inventory.folderGraph();
+  const catalog = inventory.catalogSnapshot?.();
+  const held = linkTargetsKeys.get(folders);
+  if (held !== undefined && held.catalog === catalog) return held.key;
+  const targets = registryLinkTargetKeys({
+    folderGraph: () => folders,
+    catalogSnapshot: () => catalog ?? [],
+  });
+  const key = textDigest(JSON.stringify([...targets].sort()));
+  linkTargetsKeys.set(folders, { catalog, key });
+  return key;
 }
 
 interface BudgetLeft {
