@@ -352,6 +352,7 @@ export type SteerMode = 'into-turn' | 'stop-and-send';
 
 export interface ThreadInfo {
   acpPreviewAvailable?: boolean;
+  acpPreviewDefault?: true;
   acpPreview?: 'pending' | 'v1' | 'v2';
   threadId: string;
   attachmentDraftId?: string;
@@ -441,7 +442,8 @@ export type ThreadEvent =
       reason?: PermissionResolutionReason;
       ts: number;
     } & ElicitationOutcome)
-  | { kind: 'turn_started'; ts: number }
+  | { kind: 'first_message_unsent'; ts: number }
+  | { kind: 'turn_started'; ts: number; agentInitiated?: true }
   | {
       kind: 'turn_ended';
       stopReason: ThreadStopReason;

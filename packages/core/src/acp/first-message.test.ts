@@ -30,6 +30,23 @@ describe('the fate of the first message of a chat', () => {
     ['a chat still starting', [status('installing'), status('spawning')], pending(null)],
     ['a message the host shows before ready', [status('spawning'), shown], pending(1)],
     [
+      'a replacement starts its own turn without acknowledging the returned opening message',
+      [
+        shown,
+        { ...turn, agentInitiated: true },
+        { kind: 'first_message_unsent', ts: 4 },
+        ended,
+        echoed,
+        turn,
+      ],
+      unsent(0),
+    ],
+    [
+      'a message still waiting when the agent starts its own work and exits',
+      [shown, status('ready'), { ...turn, agentInitiated: true }, status('exited')],
+      unsent(0),
+    ],
+    [
       'that message once its turn started',
       [status('spawning'), shown, status('ready'), turn],
       sent(1),

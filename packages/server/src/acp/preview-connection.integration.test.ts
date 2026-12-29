@@ -1,15 +1,18 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import {
+  firstMessageState,
+  type ThreadEvent,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { expect, test } from 'vitest';
 import { cleanUpAfterEachTest, makeManager, tmp } from './thread-manager.test-helper.ts';
 
 cleanUpAfterEachTest();
 
 function fixture(
-  enabled: boolean,
+  enabled: boolean | 'default',
   downgrade = false,
-  busyOnResume: boolean | 'unknown' | 'reject' = false,
+  busyOnResume: boolean | 'unknown' | 'reject' | 'start' | 'after-reply' = false,
   readDocText?: () => Promise<string>,
 ) {
   const local = tmp(),
@@ -46,6 +49,7 @@ for await(const line of createInterface({input:process.stdin})){
    protocolVersion=${downgrade} ? 1 : params.protocolVersion;
    reply(protocolVersion===1 ? {protocolVersion,agentCapabilities:{sessionCapabilities:{resume:{}}}} : {protocolVersion,info:{name:'preview',version:'1'},capabilities:{session:{mcp:{stdio:{},http:{}},title:{},options:{}}}});
  }else if(method==='session/new'||method==='session/resume'){
+   if(method==='session/new' && ${JSON.stringify(busyOnResume === 'start')})notify({sessionUpdate:'state_update',state:'running'});
    if(method==='session/new')appendFileSync(${JSON.stringify(journal)},JSON.stringify(['created',sessionId])+'\\n');
    if(method==='session/resume'){
      if(${JSON.stringify(busyOnResume === 'reject')}){send({id,error:{code:-32603,message:'resume rejected'}});continue;}
@@ -67,6 +71,7 @@ for await(const line of createInterface({input:process.stdin})){
      }
    }
    reply({sessionId,availableCommands:[{type:'command',name:'review',description:'Review'}],configOptions:[{type:'select',configId:'model',name:'Model',category:'model',currentValue:'one',options:[{value:'one',name:'First'},{value:'two',name:'Second'}]}]});
+   if(method==='session/new' && ${JSON.stringify(busyOnResume === 'start' || busyOnResume === 'after-reply')})notify({sessionUpdate:'state_update',state:'running'});
  }else if(method==='session/options'){
    reply({configOptions:[],availableCommands:[{type:'command',name:'early',description:'Early'}]});
  }else if(method==='session/set_title'){
@@ -181,18 +186,26 @@ for await(const line of createInterface({input:process.stdin})){
     join(local, 'acp-agents.json'),
     JSON.stringify([{ id: 'preview', name: 'Preview', command: 'node', args: [executable] }]),
   );
-  const boot = (available: boolean) =>
-    makeManager(cwd, local, { acpPreviewAvailable: available, hostFileAccess: false, readDocText });
+  const boot = (mode: boolean | 'default') =>
+    makeManager(cwd, local, {
+      acpPreviewAvailable: !!mode,
+      acpPreviewDefault: mode === 'default',
+      hostFileAccess: false,
+      readDocText,
+    });
   const manager = boot(enabled);
   const agent = { source: 'custom', id: 'preview' } as const;
-  const open = async (preview = true) => {
+  const open = async (preview = true, prompt?: string) => {
     await manager.init();
     const { threadId } = await manager.createThread({
       agent,
+      prompt,
       ...(preview ? { acpPreview: true as const } : {}),
     });
     const info = () => manager.getInfo(threadId);
-    await expect.poll(() => info()?.status, { timeout: 10000 }).toBe('ready');
+    await expect
+      .poll(() => info()?.status, { timeout: 10000 })
+      .toBe(busyOnResume === 'start' || busyOnResume === 'after-reply' ? 'running' : 'ready');
     const events: ThreadEvent[] = [];
     await manager.subscribe(threadId, 0, (frame) => {
       if (frame.op === 'event') events.push(frame.event);
@@ -204,9 +217,9 @@ for await(const line of createInterface({input:process.stdin})){
     cwd,
     manager,
     open,
-    async restart() {
+    async restart(mode: boolean | 'default' = false) {
       await manager.destroy();
-      const next = boot(false);
+      const next = boot(mode);
       await next.init();
       return next;
     },
@@ -219,10 +232,101 @@ for await(const line of createInterface({input:process.stdin})){
   };
 }
 
-test('the host rejects preview requests without the opt-in', async () => {
+test('a host without preview support rejects explicit preview requests', async () => {
   const { open } = fixture(false);
   await expect(open()).rejects.toThrow('ACP preview is unavailable');
 });
+
+test('a one-off preview leaves the next ordinary chat on v1', async () => {
+  const { open, requests } = fixture(true);
+  const first = await open(false);
+  expect(first.info()?.acpPreviewAvailable).toBe(true);
+  const trial = await open();
+  const next = await open(false);
+  for (const chat of [first, trial, next]) expect(chat.info()?.acpPreviewDefault).toBeUndefined();
+  expect(first.info()?.acpPreview).toBeUndefined();
+  expect(trial.info()?.acpPreview).toBe('v2');
+  expect(next.info()?.acpPreview).toBeUndefined();
+  expect(
+    requests()
+      .filter(([m]) => m === 'initialize')
+      .map(([, version]) => version),
+  ).toEqual([1, 2, 1]);
+});
+
+test('the launch default requests v2 for ordinary chats, including a prestarted one', async () => {
+  const { open, manager, requests } = fixture('default');
+  const first = await open(false);
+  expect(first.info()?.acpPreview).toBe('v2');
+  expect(first.info()?.acpPreviewDefault).toBe(true);
+  manager.startOnIntent({ agent: { source: 'custom', id: 'preview' } }, {});
+  await expect
+    .poll(() => requests().filter(([m]) => m === 'session/new'), { timeout: 10000 })
+    .toHaveLength(2);
+  const next = await open(false);
+  expect(next.info()?.acpPreview).toBe('v2');
+  expect(next.info()?.acpPreviewDefault).toBe(true);
+  expect(
+    requests()
+      .filter(([m]) => m === 'initialize')
+      .map(([, version]) => version),
+  ).toEqual([2, 2]);
+});
+
+test('a default v2 request still reports a v1 fallback and sends the prompt once', async () => {
+  const { open, requests } = fixture('default', true);
+  const { info, events } = await open(false, 'hello');
+  expect(info()?.acpPreview).toBe('v1');
+  expect(info()?.acpPreviewDefault).toBe(true);
+  expect(events.filter((e) => e.kind === 'user_message')).toMatchObject([
+    { beforeReady: true, content: 'hello' },
+  ]);
+  await expect
+    .poll(() => events.some((e) => e.kind === 'turn_ended'), { timeout: 10000 })
+    .toBe(true);
+  expect(
+    requests()
+      .filter(([m]) => m === 'initialize')
+      .map(([, version]) => version),
+  ).toEqual([2, 1]);
+  expect(requests().filter(([m]) => m === 'session/prompt')).toHaveLength(1);
+});
+
+test.each(['start', 'after-reply'] as const)(
+  'agent work at launch (%s) leaves the opening prompt pending until its own turn starts',
+  async (timing) => {
+    const { manager, open, requests } = fixture('default', false, timing);
+    const { threadId, events } = await open(false, 'opening prompt');
+    expect(events.some((e) => e.kind === 'turn_started')).toBe(true);
+    expect(firstMessageState(events).fate).toBe('pending');
+    expect(requests().filter(([m]) => m === 'session/prompt')).toHaveLength(0);
+    await manager.renameThread(threadId, 'finish');
+    await expect
+      .poll(() => events.filter((e) => e.kind === 'turn_ended'), { timeout: 10000 })
+      .toHaveLength(2);
+    expect(firstMessageState(events).fate).toBe('sent');
+    expect(requests().filter(([m]) => m === 'session/prompt')).toHaveLength(1);
+  },
+);
+
+test.each(['stop', 'replace', 'auth'])(
+  'startup work ending with %s leaves the prompt only in recovery',
+  async (action) => {
+    const { manager, open, requests } = fixture('default', false, 'start');
+    const { threadId, events, info } = await open(false, 'original');
+    if (action === 'stop') manager.cancel(threadId);
+    if (action === 'replace') manager.steerPrompt(threadId, 'replacement');
+    if (action === 'auth') await manager.renameThread(threadId, 'auth');
+    await expect
+      .poll(() => info()?.status, { timeout: 10000 })
+      .toBe(action === 'auth' ? 'auth_required' : 'ready');
+    await expect.poll(() => firstMessageState(events).fate, { timeout: 3000 }).toBe('unsent');
+    expect(info()?.queue).toBeUndefined();
+    expect(requests().filter(([method]) => method === 'session/prompt')).toHaveLength(
+      action === 'replace' ? 1 : 0,
+    );
+  },
+);
 
 test('agent-initiated work queues a prompt until the agent reports idle', async () => {
   const { open, manager, requests } = fixture(true);
@@ -606,6 +710,27 @@ test('the same agent runs v1 and v2 turns concurrently and cancellation stays lo
       .toEqual(['cancelled']);
     expect(events.filter((e) => e.kind === 'user_message')).toHaveLength(1);
   }
+});
+
+test('enabling the launch default does not upgrade a saved v1 chat', async () => {
+  const { open, manager, restart, requests } = fixture(true);
+  const { threadId, events } = await open(false);
+  manager.sendPrompt(threadId, 'remember this');
+  await expect
+    .poll(() => events.some((e) => e.kind === 'turn_ended'), { timeout: 10000 })
+    .toBe(true);
+  await manager.closeThread(threadId);
+  const next = await restart('default');
+  await next.resumeThread(threadId);
+  await expect.poll(() => next.getInfo(threadId)?.status, { timeout: 10000 }).toBe('ready');
+  expect(next.getInfo(threadId)?.acpPreview).toBeUndefined();
+  expect(next.getInfo(threadId)?.acpPreviewAvailable).toBe(true);
+  expect(next.getInfo(threadId)?.acpPreviewDefault).toBe(true);
+  expect(
+    requests()
+      .filter(([m]) => m === 'initialize')
+      .map(([, version]) => version),
+  ).toEqual([1, 1]);
 });
 
 test('restart with preview disabled keeps each saved protocol and defaults new chats to v1', async () => {

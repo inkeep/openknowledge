@@ -17,7 +17,7 @@ import {
   compiledBuildId,
   desktopBuildInputs,
 } from './scripts/desktop-build-config.ts';
-import { acpPreviewPolicy } from './src/shared/acp-preview.ts';
+import { supportsAcpPreview } from './src/shared/acp-preview.ts';
 
 injectAppVersionEnv();
 
@@ -99,7 +99,7 @@ export default defineConfig(({ command, mode }) => {
         __OK_CLOUD_ORIGIN__: JSON.stringify(manifest.embeddedOrigin ?? ''),
         __OK_BUILD_SHA__: JSON.stringify(manifest.buildSha ?? ''),
         __OK_SIMULATE_OFFLINE__: JSON.stringify(manifest.simulateOffline ? '1' : ''),
-        __OK_ACP_PREVIEW_POLICY__: JSON.stringify(acpPreviewPolicy(manifest)),
+        __OK_ACP_PREVIEW_AVAILABLE__: JSON.stringify(supportsAcpPreview(manifest)),
       },
       build: {
         externalizeDeps: true,

@@ -2771,7 +2771,10 @@ export function ThreadView({
                   !archived &&
                   !replayPending &&
                   model !== null &&
-                  !threadHasUserMessage(model) && (
+                  (!threadHasUserMessage(model) ||
+                    (info.acpPreviewDefault &&
+                      state?.events.findLast((event) => event.kind === 'user_message')
+                        ?.beforeReady)) && (
                     <div
                       className="mx-3 mb-2 flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm"
                       data-testid="agent-thread-preview-fallback"

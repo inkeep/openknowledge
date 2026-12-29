@@ -33,7 +33,9 @@ export function nextFirstMessageState(
     case 'user_message':
       return { fate: 'sent', seq: state.seq ?? seq };
     case 'turn_started':
-      return state.seq === null ? state : { fate: 'sent', seq: state.seq };
+      return event.agentInitiated || state.seq === null ? state : { fate: 'sent', seq: state.seq };
+    case 'first_message_unsent':
+      return { fate: 'unsent', seq: state.seq };
     case 'status':
       return FIRST_MESSAGE_DROPPING_STATUSES.has(event.status)
         ? { fate: 'unsent', seq: state.seq }

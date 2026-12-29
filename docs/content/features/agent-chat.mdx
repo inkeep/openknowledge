@@ -55,13 +55,15 @@ If an agent is missing, choose **Configure agents** and check it under **Chat in
 
 ### Compare ACP v2 with a regular chat
 
-Regular chats use ACP v1. To try v2 in OpenKnowledge Beta, quit the desktop app and launch it with `OK_ACP_V2_PREVIEW=1` in its environment. In an agent's chat settings, choose **New chat · ACP v2** (Beta). This opens a separate, empty chat. The original chat and its draft stay where they are.
+In OpenKnowledge Beta, choose **New chat · ACP v2** (Beta) in an agent's chat settings to try v2 once. No setup is needed. This opens a separate, empty chat with the same agent. The original chat and its draft stay where they are. The next regular chat still uses ACP v1.
 
-For example, on macOS run this in Terminal after quitting Beta:
+To request v2 for every new chat instead, set `OK_ACP_V2_PREVIEW=1` in the environment that launches Beta. On macOS, quit Beta and run this in Terminal to set the default for one launch:
 
 ```sh
 open --env OK_ACP_V2_PREVIEW=1 "/Applications/OpenKnowledge Beta.app"
 ```
+
+Keep the variable set on each launch to retain the v2 default. Quit and relaunch without it to go back to v1 for new chats. Existing chats keep their protocol either way.
 
 Look for **ACP v2** in the new chat's header. If the agent selects v1, the chat explains that above the input and in settings. In v2, **Stop and send** interrupts the current run, even when the same agent supports **Steer now** in v1. Send normally to queue a message without interrupting.
 

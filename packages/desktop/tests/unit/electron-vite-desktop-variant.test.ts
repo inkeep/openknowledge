@@ -14,6 +14,7 @@ async function bundledVariants(command: 'build' | 'serve'): Promise<unknown[]> {
   return [
     config.main?.define?.__OK_DESKTOP_VARIANT__,
     config.preload?.define?.__OK_DESKTOP_VARIANT__,
+    config.main?.define?.__OK_ACP_PREVIEW_AVAILABLE__,
   ];
 }
 
@@ -22,13 +23,22 @@ describe('the desktop variant the bundle carries', () => {
 
   test('a run from source with no variant named builds the Cloud variant', async () => {
     vi.stubEnv('OK_DESKTOP_VARIANT', undefined);
-    expect(await bundledVariants('serve')).toEqual(['"cloud"', '"cloud"']);
+    expect(await bundledVariants('serve')).toEqual(['"cloud"', '"cloud"', 'true']);
   });
 
   test('a build with no variant named keeps the shared default', async () => {
     vi.stubEnv('OK_DESKTOP_VARIANT', undefined);
+    vi.stubEnv('OK_DESKTOP_BUILD_PURPOSE', 'distribution');
     vi.stubEnv('OK_CLOUD_ORIGIN', 'https://build.example');
-    expect(await bundledVariants('build')).toEqual(['"stable"', '"stable"']);
+    expect(await bundledVariants('build')).toEqual(['"stable"', '"stable"', 'false']);
+  });
+
+  test('the Beta agent host gets the preview menu without a flag at build time', async () => {
+    vi.stubEnv('OK_DESKTOP_VARIANT', 'beta');
+    vi.stubEnv('OK_DESKTOP_BUILD_PURPOSE', 'distribution');
+    vi.stubEnv('OK_ACP_V2_PREVIEW', undefined);
+    vi.stubEnv('OK_CLOUD_ORIGIN', 'https://build.example');
+    expect(await bundledVariants('build')).toEqual(['"beta"', '"beta"', 'true']);
   });
 
   test('a missing origin blocks distribution while an isolated QA build keeps Beta', async () => {
@@ -38,11 +48,11 @@ describe('the desktop variant the bundle carries', () => {
     vi.stubEnv('OK_DESKTOP_BUILD_PURPOSE', 'distribution');
     await expect(bundledVariants('build')).rejects.toThrow('OK_CLOUD_ORIGIN');
     vi.stubEnv('OK_DESKTOP_BUILD_PURPOSE', 'isolated-qa');
-    expect(await bundledVariants('build')).toEqual(['"beta"', '"beta"']);
+    expect(await bundledVariants('build')).toEqual(['"beta"', '"beta"', 'true']);
   });
 
   test('a run from source builds the variant it names', async () => {
     vi.stubEnv('OK_DESKTOP_VARIANT', 'beta');
-    expect(await bundledVariants('serve')).toEqual(['"beta"', '"beta"']);
+    expect(await bundledVariants('serve')).toEqual(['"beta"', '"beta"', 'true']);
   });
 });

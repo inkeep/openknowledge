@@ -130,6 +130,49 @@ test('opening a preview leaves the regular chat settings and values alone', asyn
   await expect.element(value).toHaveTextContent('true');
 });
 
+test.each(['v2', 'v1'] as const)(
+  'a default v2 chat negotiating %s supplies the regular composer, not a reopened v1 chat',
+  async (acpPreview) => {
+    const agent = { ...ATLAS, id: crypto.randomUUID() };
+    const options = (name: string, currentValue: boolean) => [
+      { id: 'fast', name, type: 'boolean' as const, currentValue },
+    ];
+    function Composer() {
+      const values = useAgentChatValues(agent.id);
+      return (
+        <>
+          <OfferedCommands agentId={agent.id} />
+          <output aria-label="current">{String(values.configOptions.fast)}</output>
+        </>
+      );
+    }
+    const { unmount } = renderWithI18n(<Composer />);
+    onTestFinished(unmount);
+    const host = { agent, acpPreviewDefault: true as const };
+    report(chat('new', null, { ...host, acpPreview: 'pending' }));
+    report(chat('new', [REVIEW], { ...host, acpPreview, configOptions: options('Current', true) }));
+    await expectOffered(agent, 'review');
+    const current = page.getByRole('status', { name: 'current' });
+    await expect.element(current).toHaveTextContent('true');
+    report(chat('saved-v1', null, host));
+    report(chat('saved-v1', [OLD_COMMAND], { ...host, configOptions: options('Old', false) }));
+    await expectOffered(agent, 'review');
+    await expect.element(current).toHaveTextContent('true');
+    expect(getAgentOffer(agent.id)?.configOptions).toMatchObject([{ name: 'Current' }]);
+  },
+);
+
+test('claiming an already prepared default chat replaces commands from the previous launch', async () => {
+  showOffers();
+  announce('old', [OLD_COMMAND]);
+  await expectOffered(ATLAS, 'old-command');
+  const info = chat('prestarted', [REVIEW], { acpPreviewDefault: true, acpPreview: 'v2' });
+  getAgentThreadClient().receiveServerFrame(
+    JSON.stringify({ op: 'created', reqId: 'claim', earlyStart: 'claimed', info }),
+  );
+  await expectOffered(ATLAS, 'review');
+});
+
 test('preview commands never replace the suggestions for a standard chat', async () => {
   showOffers();
   report(chat('regular', [REVIEW]));

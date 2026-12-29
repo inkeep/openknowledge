@@ -145,12 +145,18 @@ function sameCommands(
 export interface ThreadInfoUpdate {
   readonly previous: ThreadInfo | undefined;
   readonly info: ThreadInfo;
+  readonly claimed?: boolean;
+}
+
+export function usesNewChatDefault(info: ThreadInfo): boolean {
+  return info.acpPreviewDefault ? info.acpPreview !== undefined : info.acpPreview === undefined;
 }
 
 function announces(update: ThreadInfoUpdate, record: Record<string, unknown>): boolean {
-  if (update.info.acpPreview !== undefined) return false;
+  if (!usesNewChatDefault(update.info)) return false;
   const announced = update.info.availableCommands;
   if (announced == null) return false;
+  if (update.claimed) return true;
   if (update.previous === undefined) return record[update.info.agent.id] === undefined;
   return !sameCommands(update.previous.availableCommands, announced);
 }

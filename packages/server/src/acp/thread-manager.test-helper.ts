@@ -54,6 +54,7 @@ function createManager(
   localDir: string,
   extra?: {
     acpPreviewAvailable?: boolean;
+    acpPreviewDefault?: boolean;
     probePiAcpBridge?: AcpThreadManagerOptions['probePiAcpBridge'];
     ensurePiAcpBridge?: AcpThreadManagerOptions['ensurePiAcpBridge'];
     steerStallMs?: number;

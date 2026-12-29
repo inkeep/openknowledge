@@ -40,6 +40,7 @@ import {
   agentCommandsScope,
   rememberAnnouncedCommands,
   type ThreadInfoUpdate,
+  usesNewChatDefault,
 } from '@/lib/acp/agent-commands';
 import { shownHome, subscribeWindowReportTaken } from '@/lib/acp/agent-host';
 import { rememberAgentOffer } from '@/lib/acp/agent-offers';
@@ -2130,7 +2131,7 @@ export class AgentThreadClient {
         if (frame.earlyStart === 'claimed' || frame.earlyStart === 'missed')
           chatOpenTimings.noteEarlyStart(frame.info.threadId, frame.earlyStart);
         this.pick(frame.info.threadId);
-        this.upsertInfo(frame.info);
+        this.upsertInfo(frame.info, undefined, frame.earlyStart === 'claimed');
         return;
       }
       case 'threads': {
@@ -2438,16 +2439,20 @@ export class AgentThreadClient {
     else this.bump();
   }
 
-  private upsertInfo(info: ThreadInfo, batchedCommands?: ThreadInfoUpdate[]): void {
+  private upsertInfo(
+    info: ThreadInfo,
+    batchedCommands?: ThreadInfoUpdate[],
+    claimed = false,
+  ): void {
     if (this.abandonedReplacements.has(info.threadId) && info.archived !== true) return;
     chatOpenTimings.observe(info);
     const existing = this.threads.get(info.threadId);
     if (info.archived !== true) {
       this.openedArchived.delete(info.threadId);
-      if (!info.acpPreview) {
+      if (usesNewChatDefault(info)) {
         rememberAgentOffer(info);
         rememberChatValues(info);
-        const update = { previous: existing?.info, info };
+        const update = { previous: existing?.info, info, claimed };
         if (batchedCommands === undefined) rememberAnnouncedCommands(this.commandsScope, [update]);
         else batchedCommands.push(update);
       }

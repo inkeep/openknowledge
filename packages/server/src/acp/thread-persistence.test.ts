@@ -195,6 +195,19 @@ describe('ThreadPersistenceStore', () => {
     expect(missing.openTurn).toBeNull();
   });
 
+  test('a returned opening prompt is settled even if the host exits before the agent stops', async () => {
+    const store = await makeStore();
+    store.appendEvents(T1, [
+      { kind: 'user_message', content: 'draft', ts: 1, beforeReady: true },
+      { kind: 'turn_started', ts: 2, agentInitiated: true },
+    ]);
+    await store.whenIdle(T1);
+    expect((await store.resolveEventLog(T1)).firstMessageUnsettled).toBe(true);
+    store.appendEvents(T1, [{ kind: 'first_message_unsent', ts: 3 }]);
+    await store.whenIdle(T1);
+    expect((await store.resolveEventLog(T1)).firstMessageUnsettled).toBe(false);
+  });
+
   test('resolveEventLog reports an open turn whose last entry a torn write left unreadable', async () => {
     const store = await makeStore();
     store.appendEvents(T1, [ev(0), { kind: 'turn_started', ts: 1 }]);

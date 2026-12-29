@@ -41,7 +41,7 @@ import {
   ThreadPersistenceStore,
 } from '@inkeep/openknowledge-server';
 import { isTerminalAvailable } from '../../main/terminal-capability.ts';
-import { type AcpPreviewPolicy, offersAcpPreview } from '../../shared/acp-preview.ts';
+import { acpPreviewOptions } from '../../shared/acp-preview.ts';
 import { ensureAgentCliBinDir } from '../../shared/agent-cli-bin-dir.ts';
 import {
   type AgentBrain,
@@ -89,7 +89,7 @@ import {
 } from './thread-sign-in.ts';
 import { createUpdateHold, type UpdateHoldRequest, updateWakeUpFile } from './update-hold.ts';
 
-declare const __OK_ACP_PREVIEW_POLICY__: AcpPreviewPolicy;
+declare const __OK_ACP_PREVIEW_AVAILABLE__: boolean;
 
 export interface AgentBrains {
   readonly log: ReturnType<typeof getLogger>;
@@ -606,8 +606,8 @@ export function createAgentBrains(
       }
     };
     const manager = new AcpThreadManager({
-      acpPreviewAvailable: offersAcpPreview(
-        typeof __OK_ACP_PREVIEW_POLICY__ === 'undefined' ? 'disabled' : __OK_ACP_PREVIEW_POLICY__,
+      ...acpPreviewOptions(
+        typeof __OK_ACP_PREVIEW_AVAILABLE__ !== 'undefined' && __OK_ACP_PREVIEW_AVAILABLE__,
         process.env.OK_ACP_V2_PREVIEW,
       ),
       onThreadsChanged: threadsChanged,

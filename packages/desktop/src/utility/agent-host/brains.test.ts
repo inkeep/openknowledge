@@ -1271,7 +1271,7 @@ process.stdin.on('data', (chunk) => {
         writeFileSync(sessionLog + '.phase', 'waiting for trust');
         continue;
       }
-      const inTerminal = msg.params.clientCapabilities.auth?.terminal ? [{id: 'terminal-login', name: 'Sign in', type: 'terminal', args: ['--login']}] : [];
+      const inTerminal = msg.params.clientCapabilities?.auth?.terminal ? [{id: 'terminal-login', name: 'Sign in', type: 'terminal', args: ['--login']}] : [];
       const authMethods = sessionLog && existsSync(sessionLog + '.login') ? [{id: 'login', name: 'Sign in'}, ...inTerminal] : [];
       reply({ protocolVersion: 1, authMethods, agentCapabilities: { sessionCapabilities: { resume: {} }, ...(process.env.PROMPT_EMBEDDED === '1' ? { promptCapabilities: { embeddedContext: true } } : {}) } });
     } else if (msg.method === 'session/new' || msg.method === 'session/resume') {
@@ -1636,6 +1636,25 @@ async function readyDelivered(manager: AcpThreadManager, threadId: string) {
   });
   await vi.waitFor(() => expect(ready).toBe(true), { timeout: 15_000 });
 }
+
+test.each([undefined, '1'])(
+  'a preview-enabled desktop with flag %s offers one-off v2 and distinguishes fallback from plain v1',
+  async (flag) => {
+    const home = agentHome('oss');
+    vi.stubGlobal('__OK_ACP_PREVIEW_AVAILABLE__', true);
+    vi.stubEnv('OK_ACP_V2_PREVIEW', flag);
+    const { manager, ready } = await registryHost(home, cloudChatBrain(home, null), 'codex-acp');
+    const agent = { source: 'registry', id: 'codex-acp' } as const;
+    const ordinary = await manager.createThread({ agent });
+    await ready(ordinary.threadId);
+    expect(manager.getInfo(ordinary.threadId)?.acpPreviewAvailable).toBe(true);
+    expect(manager.getInfo(ordinary.threadId)?.acpPreview).toBe(flag === '1' ? 'v1' : undefined);
+    const preview = await manager.createThread({ agent, acpPreview: true });
+    await ready(preview.threadId);
+    expect(manager.getInfo(preview.threadId)?.acpPreview).toBe('v1');
+  },
+  60000,
+);
 
 test.each(chatBrainKinds)(
   'the next chat in an allowed $kind brain names the config that changed since the last one',

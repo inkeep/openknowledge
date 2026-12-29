@@ -361,6 +361,31 @@ test('a requested preview that negotiates v1 explains the fallback before the fi
   await waitFor(() => expect(screen.queryByTestId('agent-thread-preview-fallback')).toBeNull());
 });
 
+test('a chat launched with a prompt shows a default-v2 fallback until the next send', async () => {
+  const info: ThreadInfo = {
+    ...codexChat(),
+    acpPreviewAvailable: true,
+    acpPreviewDefault: true,
+    acpPreview: 'v1',
+    lastSeq: 2,
+  };
+  mountThread(info, [
+    { kind: 'user_message', content: 'Hello', beforeReady: true, ts: 1 },
+    { kind: 'turn_started', ts: 2 },
+    { kind: 'turn_ended', stopReason: 'end_turn', ts: 3 },
+  ]);
+  expect(await screen.findByTestId('agent-thread-preview-fallback')).toBeVisible();
+  getAgentThreadClient().receiveServerFrame(
+    JSON.stringify({
+      op: 'event',
+      threadId: info.threadId,
+      seq: 3,
+      event: { kind: 'user_message', content: 'Follow up', ts: 4 },
+    }),
+  );
+  await waitFor(() => expect(screen.queryByTestId('agent-thread-preview-fallback')).toBeNull());
+});
+
 test('a reopened fallback chat keeps the explanation in settings, not above the composer', async () => {
   const info: ThreadInfo = {
     ...codexChat(),

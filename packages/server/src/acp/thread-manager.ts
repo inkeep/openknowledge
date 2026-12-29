@@ -787,6 +787,7 @@ function isPiBridgeAgent(agentRef: { source: 'registry' | 'custom'; id: string }
 
 interface AcpThreadManagerCommonOptions {
   readonly acpPreviewAvailable?: boolean;
+  readonly acpPreviewDefault?: boolean;
   contentDir: string | (() => string);
   writeAdmission?: WriteAdmission;
   legacyCwds?: readonly string[];
@@ -1828,6 +1829,10 @@ export class AcpThreadManager {
     return typeof contentDir === 'string' ? contentDir : contentDir();
   }
 
+  private get previewDefault(): boolean {
+    return this.opts.acpPreviewAvailable === true && this.opts.acpPreviewDefault === true;
+  }
+
   async init(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
@@ -1840,6 +1845,8 @@ export class AcpThreadManager {
       const record = rehydratedRecord(meta, this.opts.globalDir);
       if (this.opts.acpPreviewAvailable) record.info.acpPreviewAvailable = true;
       else delete record.info.acpPreviewAvailable;
+      if (this.previewDefault) record.info.acpPreviewDefault = true;
+      else delete record.info.acpPreviewDefault;
       this.threads.set(threadId, record);
     }
     if (metas.length > 0) {
@@ -2255,7 +2262,8 @@ export class AcpThreadManager {
             : { attachmentDraftId: params.attachmentDraftId }),
           agent: agentInfo,
           ...(this.opts.acpPreviewAvailable ? { acpPreviewAvailable: true } : {}),
-          ...(params.acpPreview ? { acpPreview: 'pending' as const } : {}),
+          ...(this.previewDefault ? { acpPreviewDefault: true as const } : {}),
+          ...(params.acpPreview || this.previewDefault ? { acpPreview: 'pending' as const } : {}),
           title: agentInfo.name,
           status: 'spawning',
           createdAt: now,
@@ -2721,7 +2729,7 @@ export class AcpThreadManager {
             return;
           if (error) {
             this.holdUnsentInput(record);
-            this.holdWaitingPreview(record);
+            this.returnPreviewOpening(record);
             void this.reportPromptFailure(record, agent, error);
           } else if (record.info.status === 'ready' && !awaitingPerson(record)) {
             this.resumePreviewInput(record);
@@ -4954,23 +4962,19 @@ export class AcpThreadManager {
     }
   }
 
-  private holdWaitingPreview(t: ThreadRecord): void {
-    if (!(t.agent?.conn instanceof PreviewConnection)) return;
-    const waiting = this.firstMessages.unsent(t);
-    if (!waiting) return;
+  private returnPreviewOpening(t: ThreadRecord): void {
+    if (!(t.agent?.conn instanceof PreviewConnection) || !this.firstMessages.holdsBackPrompts(t))
+      return;
     this.firstMessages.forget(t);
-    t.info.queue = [
-      { ...queuedFromSteer(steerMessage(waiting)), held: true },
-      ...(t.info.queue ?? []),
-    ];
-    this.emitInfo(t);
+    t.titleHint = undefined;
+    this.appendEvent(t, { kind: 'first_message_unsent', ts: Date.now() });
   }
 
   private parkAndCancel(t: ThreadRecord, steer: SteerMessage): void {
     if (this.stepTurn(t, { kind: 'steer', steer }).kind === 'refuse') throw noLiveSession();
     t.info.lastActivityAt = Date.now();
     this.emitInfo(t);
-    this.holdWaitingPreview(t);
+    this.returnPreviewOpening(t);
     if (t.previewOpeningId && t.info.queue) {
       t.info.queue = t.info.queue.map((m) =>
         m.id === t.previewOpeningId ? { ...m, held: true } : m,
@@ -5116,7 +5120,7 @@ export class AcpThreadManager {
     const request = this.nextTurnRequest();
     t.agentActivityAt = at;
     this.stepTurn(t, { kind: 'started', at, request });
-    this.appendEvent(t, { kind: 'turn_started', ts: at });
+    this.appendEvent(t, { kind: 'turn_started', ts: at, agentInitiated: true });
     this.transition(t, 'turn-started');
     if ([...t.pendingPermissions.values(), ...t.pendingElicitations.values()].some((q) => !q.child))
       this.transition(t, 'permission-requested');
@@ -5693,7 +5697,7 @@ export class AcpThreadManager {
       stop.kind === 'failed' &&
       (!turnCancelRequested(before) || isAuthRequiredError(stop.error))
     ) {
-      this.holdWaitingPreview(t);
+      this.returnPreviewOpening(t);
       this.holdUnsentInput(t);
       if (before.kind === 'steering')
         t.info.queue = [{ ...queuedFromSteer(before.steer), held: true }, ...(t.info.queue ?? [])];
@@ -5797,7 +5801,7 @@ export class AcpThreadManager {
     const shown =
       t.info.queue !== undefined || t.turn.kind === 'steering' || t.turn.kind === 'stalled';
     if (event.kind === 'stop') this.userStoppedDuringUpdate(t);
-    this.holdWaitingPreview(t);
+    this.returnPreviewOpening(t);
     this.holdUnsentInput(t);
     this.stepTurn(t, event);
     if (shown) this.emitInfo(t);
@@ -7138,6 +7142,7 @@ export class AcpThreadManager {
   private buildMeta(t: ThreadRecord, current: ThreadInfo = t.info): PersistedThreadMeta {
     const {
       acpPreviewAvailable: _acpPreviewAvailable,
+      acpPreviewDefault: _acpPreviewDefault,
       queue: _queue,
       steer: _steer,
       steerMode: _steerMode,

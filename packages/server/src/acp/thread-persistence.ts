@@ -496,7 +496,10 @@ export class ThreadPersistenceStore {
         const event = parseEventLine(line);
         if (event.kind === 'user_message') userMessageDigests.set(count, userMessageDigest(event));
         first = nextFirstMessageState(first, event, count);
-      } else if (waiting && line.startsWith('{"kind":"status"')) {
+      } else if (
+        waiting &&
+        (line.startsWith('{"kind":"status"') || line.startsWith('{"kind":"first_message_unsent"'))
+      ) {
         first = nextFirstMessageState(first, parseEventLine(line), count);
       }
       count += 1;

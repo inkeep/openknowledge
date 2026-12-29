@@ -1,26 +1,28 @@
 import { expect, test } from 'vitest';
-import { acpPreviewPolicy, offersAcpPreview } from './acp-preview.ts';
+import { acpPreviewOptions, supportsAcpPreview } from './acp-preview.ts';
 
 test.each([null, 'stable', 'cloud'] as const)(
   'distribution %s cannot enable preview chats',
   (rawVariant) => {
-    const policy = acpPreviewPolicy({ purpose: 'distribution', rawVariant });
-    expect(offersAcpPreview(policy, '1')).toBe(false);
+    const available = supportsAcpPreview({ purpose: 'distribution', rawVariant });
+    expect(acpPreviewOptions(available, '1')).toEqual({
+      acpPreviewAvailable: false,
+      acpPreviewDefault: false,
+    });
   },
 );
 
-test('Beta requires opt-in at launch', () => {
-  const policy = acpPreviewPolicy({ purpose: 'distribution', rawVariant: 'beta' });
-  expect(offersAcpPreview(policy, undefined)).toBe(false);
-  expect(offersAcpPreview(policy, '0')).toBe(false);
-  expect(offersAcpPreview(policy, '1')).toBe(true);
-});
-
-test('QA offers the action while local builds can opt in at launch', () => {
-  const build = { purpose: 'local', rawVariant: null } as const;
-  expect(offersAcpPreview(acpPreviewPolicy({ ...build, purpose: 'isolated-qa' }), undefined)).toBe(
-    true,
-  );
-  expect(offersAcpPreview(acpPreviewPolicy(build), undefined)).toBe(false);
-  expect(offersAcpPreview(acpPreviewPolicy(build), '1')).toBe(true);
+test.each([
+  { purpose: 'distribution', rawVariant: 'beta' },
+  { purpose: 'isolated-qa', rawVariant: null },
+  { purpose: 'local', rawVariant: null },
+  { purpose: 'local-dev', rawVariant: null },
+] as const)('$purpose offers one-off chats and only defaults to v2 with the flag', (build) => {
+  const available = supportsAcpPreview(build);
+  for (const flag of [undefined, '0', 'true', '1']) {
+    expect(acpPreviewOptions(available, flag)).toEqual({
+      acpPreviewAvailable: true,
+      acpPreviewDefault: flag === '1',
+    });
+  }
 });

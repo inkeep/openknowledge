@@ -478,10 +478,15 @@ export class AgentSession {
           modes?: SessionModeState | null;
           configOptions?: SessionConfigOption[] | null;
         };
-        const open = (): Promise<typeof created> =>
-          conn instanceof PreviewConnection
-            ? conn.open(request, undefined, params.previewOptions)
-            : conn.agent.request(acpMethods.agent.session.new, request);
+        const open = async (): Promise<typeof created> => {
+          if (!(conn instanceof PreviewConnection))
+            return conn.agent.request(acpMethods.agent.session.new, request);
+          const session = await conn.open(request, undefined, params.previewOptions);
+          // UPSTREAM(@agentclientprotocol/sdk@2.16.1): session/new and its adjacent state update dispatch on separate MessageChannel tasks across the poll phase.
+          await afterEarlierUpdates();
+          await afterEarlierUpdates();
+          return session;
+        };
         if (deadline === undefined) {
           created = await open();
         } else {
