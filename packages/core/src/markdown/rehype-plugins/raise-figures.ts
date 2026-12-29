@@ -35,17 +35,17 @@ function forms(letters: string, minus: string): ReadonlyMap<string, string> {
 
 export const rehypeRaiseFigures: Plugin<[], Root> = () => {
   return (tree) => {
-    const { text, places } = readInOrder(tree);
+    const bases = readBases(tree);
     visit(tree, 'element', (el) => {
       if (el.tagName === 'code' || el.tagName === 'pre') return SKIP;
+      if (!isAnyLevel(el) || !holdsOnlyText(el, LINKS_AND_WRAPPERS)) return;
       const isRaised = isAt('super', 'sup', el);
-      if (!(isRaised || isAt('sub', 'sub', el)) || !holdsOnlyText(el, LINKS_AND_WRAPPERS)) return;
       const figures = textOf(el).trim();
-      const place = places.get(el);
-      if (place && /^[.,]\d\d$/.test(figures) && isPriceAt(text, place)) return SKIP;
+      const base = bases.get(el) ?? '';
+      const isCents = isRaised && /^[.,]\d\d$/.test(figures) && /\d ?$/.test(base);
+      if (isCents) return SKIP;
       const alphabet = isRaised ? RAISED : LOWERED;
-      const hasBase = place !== undefined && /[^\s\0]/.test(text.charAt(place.start - 1));
-      if (needsSign(figures, alphabet, hasBase)) {
+      if (needsSign(figures, alphabet, /[^ \0]$/.test(base))) {
         const isFraction = figures.includes('/');
         const sign = isRaised ? '^' : '_';
         el.children.unshift({ type: 'text', value: isFraction ? `${sign}(` : sign });
@@ -60,6 +60,10 @@ export const rehypeRaiseFigures: Plugin<[], Root> = () => {
     });
   };
 };
+
+function isAnyLevel(el: Element): boolean {
+  return isAt('super', 'sup', el) || isAt('sub', 'sub', el);
+}
 
 function isAt(level: 'super' | 'sub', tagName: 'sup' | 'sub', el: Element): boolean {
   if (el.tagName === tagName) return true;
@@ -86,36 +90,27 @@ function needsSign(
   return hasBase && /^[+−–-]?(?:\d*\.\d+|\d+\/\d+)$/.test(figures);
 }
 
-interface Place {
-  readonly start: number;
-  readonly end: number;
-}
-
 const SHOWN_BREAK = '\0';
-const SHOWN_IMAGE = '\ufffc';
+const SHOWN_OBJECT = '\ufffc';
 
-function readInOrder(tree: Root): { text: string; places: ReadonlyMap<Element, Place> } {
-  let text = '';
-  const places = new Map<Element, Place>();
+function readBases(tree: Root): ReadonlyMap<Element, string> {
+  let last = '';
+  const bases = new Map<Element, string>();
   const read = (node: RootContent): void => {
-    if (node.type === 'text') text += node.value;
+    if (node.type === 'text') {
+      const text = last + node.value;
+      const shown = text.trimEnd();
+      last = shown.slice(-1) + (shown === text ? '' : ' ');
+    }
     if (node.type !== 'element') return;
-    if (node.tagName === 'img') text += SHOWN_IMAGE;
+    if (node.tagName === 'img') last = SHOWN_OBJECT;
     const isApart = node.tagName === 'br' || BLOCK.test(node.tagName);
-    if (isApart) text += SHOWN_BREAK;
-    const start = text.length;
+    if (isApart) last = SHOWN_BREAK;
+    bases.set(node, last);
     for (const child of node.children) read(child);
-    places.set(node, { start, end: text.length });
-    if (isApart) text += SHOWN_BREAK;
+    if (isApart) last = SHOWN_BREAK;
+    else if (isAnyLevel(node) && textOf(node).trim() !== '') last = SHOWN_OBJECT;
   };
   for (const node of tree.children) read(node);
-  return { text, places };
-}
-
-const PRICE_REACH = 48;
-
-function isPriceAt(text: string, { start, end }: Place): boolean {
-  const before = text.slice(Math.max(0, start - PRICE_REACH), start);
-  const after = text.slice(end, end + PRICE_REACH);
-  return /\p{Sc}\s*\d+(?:[.,]\d{2,3}|\s\d{3})*$/u.test(before) || /^\s*\p{Sc}(?!\d)/u.test(after);
+  return bases;
 }
