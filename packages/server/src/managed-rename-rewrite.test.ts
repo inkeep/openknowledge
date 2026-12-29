@@ -3,6 +3,7 @@ import {
   parseWikiLink,
   resolveAssetBrainPath,
   resolveInternalHrefPath,
+  resolveWikiLinkTargetPath,
   sharedExtensions,
 } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
@@ -1359,6 +1360,26 @@ describe('rewritten hrefs round-trip back through the canonical resolvers', () =
     expect(resolveAssetBrainPath('./final/my%23file.png', 'docs/guide', { literal: false })).toBe(
       'docs/final/my#file.png',
     );
+  });
+});
+
+describe('wiki renames with a global skill reference sharing the basename', () => {
+  const global = '__skill__/global/demo/references/Plan.md';
+  const context = createWikiRenameContext(
+    ['index.md', 'notes/Plan.mdx', global, 'team/Plan.md'],
+    new Map([['team/Plan.md', 'team/Release.md']]),
+  );
+
+  test('rewrites the matching local page and preserves the alias and explicit global link', () => {
+    expect(
+      rewriteWikiLinksForRenameMap(`Visit [[Plan.md|Plan]] and [[${global}]]`, 'index.md', context),
+    ).toEqual({ markdown: `Visit [[team/Release.md|Plan]] and [[${global}]]`, rewrites: 1 });
+  });
+
+  test('only an explicit path reaches the global reference after the local page moves', () => {
+    expect(resolveWikiLinkTargetPath(global, context.after)).toBe(global);
+    expect(resolveWikiLinkTargetPath('Plan.mdx', context.after)).toBe('notes/Plan.mdx');
+    expect(resolveWikiLinkTargetPath('Plan.md', context.after)).toBeUndefined();
   });
 });
 

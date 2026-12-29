@@ -9,13 +9,12 @@ import {
   isExternalHref,
   JSX_SRC_REF_TAGS,
   leafKey,
-  parseGlobalSkillBundleDoc,
   resolveSkillBundleWikiTarget,
   resolveWikiLinkTargetIn,
   stripFrontmatter,
-  toWikiLinkSlug,
   type WikiLinkTargetLookup,
 } from '@inkeep/openknowledge-core';
+import { brainPageSlugs } from './brain-wiki-link-lookup.ts';
 import { wikiLinkStem } from './doc-extensions.ts';
 import { resolveJsxSrcRefTarget } from './jsx-src-ref-tags.ts';
 import {
@@ -410,14 +409,8 @@ export function fileDependencyKeys(contentRootRelativePath: string): DependencyK
 }
 
 export function pageCatalogKeys(path: string): PageCatalogKeys {
-  const stem = wikiLinkStem(path);
-  const identity = identityKey('document', stem);
-  if (parseGlobalSkillBundleDoc(path)) return { identity, pathSlug: null, basenameSlug: null };
-  return {
-    identity,
-    pathSlug: toWikiLinkSlug(stem) || null,
-    basenameSlug: toWikiLinkSlug(stem.slice(stem.lastIndexOf('/') + 1)) || null,
-  };
+  const { stem, pathSlug, basenameSlug } = brainPageSlugs(path);
+  return { identity: identityKey('document', stem), pathSlug, basenameSlug };
 }
 
 function lastExternalPerUrl(externals: readonly ExtractedExternalLink[]): ExtractedExternalLink[] {

@@ -123,11 +123,11 @@ export function addDocumentFolders(
   return folders;
 }
 
-export function isTargetNamespace(
-  names: ReadonlySet<string>,
-): names is TargetNamespace<TargetKind> {
+export function isTargetNamespace(names: Iterable<string>): names is TargetNamespace<TargetKind> {
   return (
-    (names as { readonly [TARGET_NAMESPACE_BRAND]?: unknown })[TARGET_NAMESPACE_BRAND] === true
+    typeof names === 'object' &&
+    TARGET_NAMESPACE_BRAND in names &&
+    names[TARGET_NAMESPACE_BRAND] === true
   );
 }
 
@@ -140,10 +140,7 @@ function isNamespaceOfKind<K extends TargetKind>(
   names: Iterable<string>,
   kind: K,
 ): names is TargetNamespace<K> {
-  const candidate = names as Partial<TargetNamespace<K>> & {
-    readonly [TARGET_NAMESPACE_BRAND]?: unknown;
-  };
-  return candidate[TARGET_NAMESPACE_BRAND] === true && candidate.kind === kind;
+  return isTargetNamespace(names) && names.kind === kind;
 }
 
 export function asTargetNamespace<K extends TargetKind>(

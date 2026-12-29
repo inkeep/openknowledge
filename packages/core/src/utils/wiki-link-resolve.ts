@@ -12,12 +12,14 @@ import { type BasenameIndex, createBasenameIndex } from './path-resolve.ts';
 import { encodeHrefPath } from './resolve-internal-href.ts';
 import { toWikiLinkSlug } from './slug.ts';
 import { compareSpellings, identityKey, leafKey, wikiAssetPathKey } from './target-identity.ts';
-import { asTargetNamespace, resolveName } from './target-namespace.ts';
+import { asTargetNamespace, isTargetNamespace, resolveName } from './target-namespace.ts';
 
 export interface WikiLinkLookupIndex {
   readonly pages: ReadonlySet<string>;
   readonly pagesBySlug: ReadonlyMap<string, string>;
   readonly pagesByBasename?: ReadonlyMap<string, string>;
+  readonly candidatesForSlug?: (slug: string) => Iterable<string>;
+  readonly candidatesForBasename?: (slug: string) => Iterable<string>;
   readonly assetPaths?: ReadonlySet<string>;
   readonly assetTargetKeys?: ReadonlySet<string>;
   readonly filePaths?: ReadonlySet<string>;
@@ -81,7 +83,9 @@ function pagesMatching(
   pages: ReadonlySet<string>,
   slug: string,
   slugOf: (page: string) => string,
+  candidates?: Iterable<string>,
 ): string[] {
+  if (candidates !== undefined) return [...candidates].sort(compareSpellings);
   return [...pages].filter((page) => slugOf(page) === slug).sort(compareSpellings);
 }
 
@@ -116,9 +120,11 @@ export function wikiLinkTargetLookup(input: WikiLinkPagesInput): WikiLinkTargetL
     return {
       resolvePage: (spelling) => pages.resolve(spelling),
       pageWithSlug: (slug) => input.pagesBySlug.get(slug),
-      pagesWithSlug: (slug) => pagesMatching(pages, slug, pathSlugOf),
+      pagesWithSlug: (slug) =>
+        pagesMatching(pages, slug, pathSlugOf, input.candidatesForSlug?.(slug)),
       pageWithBasenameSlug: (slug) => input.pagesByBasename?.get(slug),
-      pagesWithBasenameSlug: (slug) => pagesMatching(pages, slug, basenameSlugOf),
+      pagesWithBasenameSlug: (slug) =>
+        pagesMatching(pages, slug, basenameSlugOf, input.candidatesForBasename?.(slug)),
     };
   }
   return {
@@ -183,6 +189,17 @@ function resolveEmbeddedPage(
 export function wikiLinkTargetForPage(path: string, pages: Iterable<string>): string {
   const stem = wikiLinkStem(path);
   if (stem === path) return path;
+  if (
+    isTargetNamespace(pages) &&
+    pages.kind === 'document' &&
+    pages.has(path) &&
+    stem.length > 0 &&
+    stem.trim() === stem &&
+    docExtensionOf(stem) === ''
+  ) {
+    const match = pages.lookup(stem);
+    return match.kind === 'equivalent' && match.name === path ? stem : path;
+  }
   const pageSet = new Set(pages).add(path);
   const stemId = identityKey('document', stem);
   for (const candidate of pageSet) {

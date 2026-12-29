@@ -16,13 +16,13 @@ import {
   type WikiLinkLookupIndex,
   wikiLinkTargetLookup,
 } from '@inkeep/openknowledge-core';
+import { createBrainWikiLinkIndex } from './brain-wiki-link-lookup.ts';
 import { isLinkIndexExcludedDoc } from './cc1-broadcast.ts';
 import {
   classifyPageLinks,
   type DependencyKey,
   type LinkMeta,
   mergeLinkMeta,
-  pageCatalogKeys,
   pageDependencyKeys,
   resolveClassifiedLinks,
 } from './link-resolution.ts';
@@ -184,12 +184,9 @@ function unregisterSourceKeys<K extends string>(
   }
 }
 
-interface CachedDocumentLookup {
+interface CachedDocumentLookup extends ReturnType<typeof createBrainWikiLinkIndex> {
   epoch: number;
-  lookup: WikiLinkLookupIndex;
   pages: MutableTargetNamespace<'document'>;
-  slugBuckets: Map<string, Set<string>>;
-  basenameBuckets: Map<string, Set<string>>;
 }
 
 export function parseSkillBundleDocAnyScope(
@@ -476,21 +473,6 @@ export function withBundlePartners(
     if (!entries.has(partner))
       entries.set(partner, { source: partner, anchor: null, snippet: null });
   return [...entries.values()].sort((a, b) => a.source.localeCompare(b.source));
-}
-
-function addToBucket(buckets: Map<string, Set<string>>, key: string, page: string): void {
-  const bucket = buckets.get(key) ?? new Set<string>();
-  bucket.add(page);
-  buckets.set(key, bucket);
-}
-
-function bucketWinners(buckets: ReadonlyMap<string, ReadonlySet<string>>): Map<string, string> {
-  const winners = new Map<string, string>();
-  for (const [key, bucket] of buckets) {
-    const best = [...bucket].sort()[0];
-    if (best !== undefined) winners.set(key, best);
-  }
-  return winners;
 }
 
 export class LinkGraphIndex {
@@ -901,26 +883,9 @@ export class LinkGraphIndex {
       ...this.documentNames,
       ...this.textDocuments,
     ]);
-    const slugBuckets = new Map<string, Set<string>>();
-    const basenameBuckets = new Map<string, Set<string>>();
-    for (const page of pages) {
-      const { pathSlug, basenameSlug } = pageCatalogKeys(page);
-      if (pathSlug) addToBucket(slugBuckets, pathSlug, page);
-      if (basenameSlug) addToBucket(basenameBuckets, basenameSlug, page);
-    }
-    const mutableLookup: WikiLinkLookupIndex = {
-      pages,
-      pagesBySlug: bucketWinners(slugBuckets),
-      pagesByBasename: bucketWinners(basenameBuckets),
-    };
-    this.documentLookups.set(state, {
-      epoch: state.inventoryEpoch,
-      lookup: mutableLookup,
-      pages,
-      slugBuckets,
-      basenameBuckets,
-    });
-    return mutableLookup;
+    const index = createBrainWikiLinkIndex(pages);
+    this.documentLookups.set(state, { epoch: state.inventoryEpoch, pages, ...index });
+    return index.lookup;
   }
 
   private updateDocumentLookup(
@@ -940,25 +905,7 @@ export class LinkGraphIndex {
     if (added ? pages.has(documentPath) : !pages.has(documentPath)) return;
     if (added) pages.add(documentPath);
     else pages.delete(documentPath);
-    const { pathSlug, basenameSlug } = pageCatalogKeys(documentPath);
-    const refresh = (
-      key: string | null,
-      buckets: Map<string, Set<string>>,
-      winners: ReadonlyMap<string, string>,
-    ) => {
-      if (!key) return;
-      const bucket = buckets.get(key) ?? new Set<string>();
-      if (added) bucket.add(documentPath);
-      else bucket.delete(documentPath);
-      if (bucket.size) buckets.set(key, bucket);
-      else buckets.delete(key);
-      const mutableWinners = winners as Map<string, string>;
-      const best = [...bucket].sort()[0];
-      if (best) mutableWinners.set(key, best);
-      else mutableWinners.delete(key);
-    };
-    refresh(pathSlug, cached.slugBuckets, cached.lookup.pagesBySlug);
-    refresh(basenameSlug, cached.basenameBuckets, cached.lookup.pagesByBasename ?? new Map());
+    cached.update(documentPath, added);
   }
 
   private inventoryChanged(state: BranchGraphState, documentPath: string, added: boolean): void {

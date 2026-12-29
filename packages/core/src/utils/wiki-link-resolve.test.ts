@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { classifyWikiLinkTarget } from './link-targets.ts';
 import { createBasenameIndex } from './path-resolve.ts';
 import { toWikiLinkSlug } from './slug.ts';
@@ -516,6 +516,33 @@ describe('composed wiki-link resolution', () => {
 });
 
 describe('explicit Markdown suffix precedence', () => {
+  test('basename fallbacks stay within the eligible pages even when the winner has another suffix', () => {
+    const global = '__skill__/global/demo/references/Plan.md';
+    const eligible = new Set(['z/Plan.md', 'team/Plan.md', 'notes/Plan.mdx']);
+    const index: WikiLinkLookupIndex = {
+      pages: createTargetNamespace('document', [global, ...eligible]),
+      pagesBySlug: buildPagesBySlugIndex(eligible, toWikiLinkSlug),
+      pagesByBasename: buildPagesByBasenameIndex(eligible, toWikiLinkSlug),
+      candidatesForBasename: (slug) => (slug === 'plan' ? eligible : []),
+    };
+    expect(resolveWikiLinkTargetPath(global, index)).toBe(global);
+    expect(resolveWikiLinkTargetPath('Plan.md', index)).toBe('team/Plan.md');
+  });
+
+  test('path fallbacks use only eligible candidates and honor an empty result', () => {
+    const eligible = new Set(['team/Plan.MD', 'TEAM/PLAN.mdx']);
+    const pages = createTargetNamespace('document', ['Team/Plan.md', ...eligible]);
+    const index: WikiLinkLookupIndex = {
+      pages,
+      pagesBySlug: buildPagesBySlugIndex(eligible, toWikiLinkSlug),
+      candidatesForSlug: (slug) => (slug === 'team-plan' ? eligible : []),
+    };
+    expect(resolveWikiLinkTargetPath('Team Plan.md', index)).toBe('team/Plan.MD');
+    expect(
+      resolveWikiLinkTargetPath('Team Plan.md', { ...index, candidatesForSlug: () => [] }),
+    ).toBeUndefined();
+  });
+
   test.each([
     ['x.md', ['x.md', 'x.md.md'], 'x.md'],
     ['x.md.md', ['x.md', 'x.md.md', 'x.md.md.md'], 'x.md.md'],
@@ -585,6 +612,54 @@ describe('explicit Markdown suffix precedence', () => {
     expect(wikiLinkTargetForPage('plan.md.mdx', ['plan.md', 'plan.md.mdx'])).toBe('plan.md.mdx');
     expect(wikiLinkTargetForPage('x.md.md', ['x.md', 'x.md.md'])).toBe('x.md.md');
     expect(wikiLinkTargetForPage('plan.md.mdx', ['plan.md.mdx'])).toBe('plan.md');
+  });
+});
+
+describe('wiki target spelling with an indexed inventory', () => {
+  test.each([
+    ['Guide.MDX', ['Guide.MDX', 'guide.md'], 'Guide'],
+    ['Guide.md', ['Guide.md', 'Guide.mdx'], 'Guide.md'],
+    ['Guide.md', ['Guide.md', 'Guide'], 'Guide.md'],
+    ['Café.md', ['Café.md', 'Cafe\u0301.mdx'], 'Café.md'],
+    ['Cafe\u0301.md', ['Cafe\u0301.md'], 'Cafe\u0301'],
+    ['Guide .md', ['Guide .md'], 'Guide '],
+    [' Guide.md', [' Guide.md', 'Guide.md'], ' Guide.md'],
+    ['Guide .md', ['Guide .md', 'Guide.md'], 'Guide .md'],
+    ['.md', ['.md'], '.md'],
+    ['  .md', ['  .md'], '  .md'],
+    ['plan.md.mdx', ['plan.md.mdx'], 'plan.md'],
+    ['plan.md.mdx', ['plan.md.mdx', 'plan.md'], 'plan.md.mdx'],
+    ['new.md', [], 'new'],
+    ['new.md', ['new.mdx'], 'new.md'],
+  ] satisfies Array<[string, string[], string]>)(
+    '%j in %j spells as %j for documents and generic iterables',
+    (path, names, expected) => {
+      expect(wikiLinkTargetForPage(path, createTargetNamespace('document', names))).toBe(expected);
+      expect(wikiLinkTargetForPage(path, createTargetNamespace('file', names))).toBe(expected);
+      expect(wikiLinkTargetForPage(path, names.values())).toBe(expected);
+    },
+  );
+
+  test('the same namespace reflects conflicts, winner removal and empty buckets', () => {
+    const pages = createTargetNamespace('document', ['plan.mdx']);
+    expect(wikiLinkTargetForPage('plan.mdx', pages)).toBe('plan');
+    pages.add('plan.md');
+    expect(wikiLinkTargetForPage('plan.mdx', pages)).toBe('plan.mdx');
+    expect(wikiLinkTargetForPage('plan.md', pages)).toBe('plan.md');
+    pages.delete('plan.md');
+    expect(wikiLinkTargetForPage('plan.mdx', pages)).toBe('plan');
+    pages.clear();
+    expect(wikiLinkTargetForPage('plan.mdx', pages)).toBe('plan');
+  });
+
+  test('spelling an existing page does not scan the inventory', () => {
+    const pages = createTargetNamespace('document', ['guide.md', 'plan.md', 'plan.mdx']);
+    const scan = vi.spyOn(pages, Symbol.iterator);
+    expect(wikiLinkTargetForPage('guide.md', pages)).toBe('guide');
+    expect(wikiLinkTargetForPage('plan.md', pages)).toBe('plan.md');
+    expect(scan).not.toHaveBeenCalled();
+    expect([...pages]).toHaveLength(3);
+    expect(scan).toHaveBeenCalledOnce();
   });
 });
 
