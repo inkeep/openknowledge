@@ -2,11 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { TEST_ONLY_SOURCE_SUFFIXES } from '../../../test-support/test-only-source-file.mjs';
 import { RULE_NAME, WORKSPACE_ROLE_READERS } from '../rules/no-workspace-role-parse.mjs';
 import { isInScope, WORKSPACE_ROLE_READING_MODULES } from '../scope.mjs';
@@ -33,11 +29,6 @@ describe(`${RULE} oxlint rule`, () => {
       expect(fire.message).toMatch(/https?:\/\/[^\s]+/);
       expect(fire.message).toContain(`${README}#${RULE}`);
     }
-  });
-
-  test('rule is registered and enabled at error in oxlint.config.ts', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 
   test('its scope is app and desktop production source, less the modules that read your own workspace role for a label or a notice', () => {

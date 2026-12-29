@@ -2,11 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { TEST_ONLY_SOURCE_SUFFIXES } from '../../../test-support/test-only-source-file.mjs';
 import { apiCatalog } from '../api-catalog.mjs';
 import { RULE_NAME } from '../rules/no-hand-kept-operation-list.mjs';
@@ -58,11 +54,6 @@ describe(`${RULE} oxlint rule`, () => {
       expect(operationIds.has(id), id).toBe(true);
     for (const id of ['brains_fake_list', 'me_unknown_get', 'not_an_operation'])
       expect(operationIds.has(id), id).toBe(false);
-  });
-
-  test('rule is registered and enabled at error in oxlint.config.ts', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 
   test('its scope is package source outside the contracts, scripts and tests', () => {

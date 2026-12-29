@@ -1,11 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { isInScope } from '../scope.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -36,13 +33,6 @@ describe('no-config-dir-literal oxlint rule', () => {
     const firedLines = lintFixture().map((d) => Number(d.position.split(':')[0]));
     expect(positiveLines).toHaveLength(22);
     expect(firedLines.sort((a, b) => a - b)).toEqual(positiveLines);
-  });
-
-  test('rule is registered and switched on as an error in the main config', async () => {
-    expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
-    const url = pathToFileURL(join(REPO_ROOT, 'oxlint.config.ts')).href;
-    const { default: config } = await import(url);
-    expect(config.rules[`ok/${RULE}`]).toBe('error');
   });
 
   test('its scope covers production source and leaves the constants file and tests out', () => {

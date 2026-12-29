@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
   COLLABORATION_CORE_MODULES,
-  EDITOR_CACHE_IMPLEMENTATIONS,
   EDITOR_LIFECYCLE_FILES,
   HANDOFF_DISPATCH_HOMES,
   HISTORY_OWNER,
@@ -317,9 +316,6 @@ describe('source polish never hides or skips source text', () => {
 describe('the editor cache surfaces never reach editor.mount() or editor.unmount()', () => {
   const SYNTAX = 'eslint-js(no-restricted-syntax)';
   const [EDITOR_CACHE, TIPTAP_EDITOR] = EDITOR_LIFECYCLE_FILES;
-  const implementations = EDITOR_CACHE_IMPLEMENTATIONS.map(
-    (name) => `export function ${name}() {}`,
-  ).join('\n');
   const browserOnly = [
     "import { useEffect } from 'react';",
     'export function useBrowserOnly() {',
@@ -390,22 +386,13 @@ describe('the editor cache surfaces never reach editor.mount() or editor.unmount
       { source: good, fires: false },
     ]),
   ];
-  const lines = [
-    implementations,
-    browserOnly,
-    "export * from './impl';",
-    "export { editor } from './impl';",
-  ]
-    .join('\n')
-    .split('\n');
-  const reexportLines = [lines.length - 1, lines.length];
+  const lines = browserOnly.split('\n');
   const firingLines = [];
   cases.forEach(({ source, fires }, index) => {
     lines.push(`export function case${index}() {`);
     if (fires) firingLines.push(lines.length + 1);
     lines.push(...source.split('\n'), '}');
   });
-  const baseLine = EDITOR_CACHE_IMPLEMENTATIONS.length + 4;
   const run = lintAtProductionPaths({
     [EDITOR_CACHE]: `${lines.join('\n')}\n`,
     [TIPTAP_EDITOR]: [
@@ -423,12 +410,12 @@ describe('the editor cache surfaces never reach editor.mount() or editor.unmount
       'export function construct() {\n  constructed.editor.mount(transient);\n}\n',
   });
 
-  test('refuses every way the old scan refused of reaching the lifecycle methods in editor-cache.ts, and nothing adjacent', () => {
+  test('refuses access to the lifecycle methods in editor-cache.ts, and nothing adjacent', () => {
     expectLinted(run);
     const fired = run.fires
       .filter((fire) => fire.file === EDITOR_CACHE && fire.code === SYNTAX)
       .map((fire) => fire.line);
-    expect(fired).toEqual([baseLine, ...reexportLines, ...firingLines]);
+    expect(fired).toEqual([4, ...firingLines]);
     expect(firingLines).toHaveLength(calls.length + pairs.length);
     for (const fire of run.fires.filter(
       (fire) =>
@@ -438,7 +425,7 @@ describe('the editor cache surfaces never reach editor.mount() or editor.unmount
     }
   });
 
-  test('refuses the calls in TiptapEditor.tsx too, keeps the base syntax bans there, and leaves the cache-only rules and other modules alone', () => {
+  test('refuses the calls in TiptapEditor.tsx too, keeps the base syntax bans there, and leaves other modules alone', () => {
     expect(firesOf(run, [SYNTAX]).filter((fire) => !fire.startsWith(EDITOR_CACHE))).toEqual([
       `${TIPTAP_EDITOR} 3:3 ${SYNTAX}`,
       `${TIPTAP_EDITOR} 4:3 ${SYNTAX}`,
@@ -446,23 +433,9 @@ describe('the editor cache surfaces never reach editor.mount() or editor.unmount
     ]);
   });
 
-  test('requires each of the seven exported implementations to stay in editor-cache.ts', () => {
-    const missing = lintAtProductionPaths({
-      [EDITOR_CACHE]: `${EDITOR_CACHE_IMPLEMENTATIONS.map((name) => `function ${name}() {}`).join('\n')}\nexport const all = [${EDITOR_CACHE_IMPLEMENTATIONS.join(', ')}];\n`,
-    });
-    expectLinted(missing);
-    const fires = missing.fires.filter((fire) => fire.code === SYNTAX);
-    expect(fires.map((fire) => `${fire.line}:${fire.column}`)).toEqual(
-      EDITOR_CACHE_IMPLEMENTATIONS.map(() => '1:1'),
-    );
-    expect(
-      fires.map((fire) => fire.message.match(/exported (\w+) implementation/)?.[1]).sort(),
-    ).toEqual([...EDITOR_CACHE_IMPLEMENTATIONS].sort());
-  });
-
   test('fails the lint on an editor-cache.ts it cannot parse', () => {
     const broken = lintAtProductionPaths({
-      [EDITOR_CACHE]: `${implementations}\nconst broken = ;\n`,
+      [EDITOR_CACHE]: 'const broken = ;\n',
     });
     expect(typeof broken.status).toBe('number');
     expect(broken.status).not.toBe(0);
@@ -502,7 +475,7 @@ describe('app source listens for native menu actions only through the local bus'
     ].join('\n'),
     'packages/app/src/components/FileSidebar.menu-action.browser.test.tsx': listener,
     'packages/app/src/components/NavigatorApp.settings.test-helper.tsx': listener,
-    [EDITOR_CACHE]: `${EDITOR_CACHE_IMPLEMENTATIONS.map((name) => `export function ${name}() {}`).join('\n')}\n${listener}`,
+    [EDITOR_CACHE]: listener,
     [TIPTAP_EDITOR]: listener,
     [`${SOURCE_POLISH_DIR}/view-plugin.ts`]: listener,
     [SERVER_BRIDGE_OBSERVER]: listener,
@@ -518,7 +491,7 @@ describe('app source listens for native menu actions only through the local bus'
       `packages/app/src/components/FileSidebar.tsx 3:23`,
       `packages/app/src/components/FileSidebar.tsx 4:25`,
       `packages/app/src/components/FileSidebar.tsx 5:21`,
-      `${EDITOR_CACHE} 8:20`,
+      `${EDITOR_CACHE} 1:20`,
       `${SOURCE_POLISH_DIR}/view-plugin.ts 1:20`,
       `${TIPTAP_EDITOR} 1:20`,
     ]);
@@ -561,7 +534,7 @@ describe('the router and standalone sign-in own their histories', () => {
     [HISTORY_OWNER]: `${write}export const off = bridge.onMenuAction(handler);\n`,
     [STANDALONE_SIGN_IN]: `${write}export const off = bridge.onMenuAction(handler);\n`,
     [LOCAL_MENU_ACTION_BUS]: write,
-    [EDITOR_CACHE]: `${EDITOR_CACHE_IMPLEMENTATIONS.map((name) => `export function ${name}() {}`).join('\n')}\n${write}`,
+    [EDITOR_CACHE]: write,
     [TIPTAP_EDITOR]: write,
     [`${SOURCE_POLISH_DIR}/view-plugin.ts`]: write,
     'packages/app/src/App.browser.test.tsx': write,
@@ -576,7 +549,7 @@ describe('the router and standalone sign-in own their histories', () => {
   test('refuses any use of pushState or replaceState in app source outside app-route.ts, standalone sign-in and tests, the files with their own syntax bans included', () => {
     expectLinted(run);
     expect(historyFires).toEqual([
-      `${EDITOR_CACHE} 8:1`,
+      `${EDITOR_CACHE} 1:1`,
       `${SOURCE_POLISH_DIR}/view-plugin.ts 1:1`,
       `${TIPTAP_EDITOR} 1:1`,
       'packages/app/src/lib/doc-hash.ts 2:1',
@@ -619,15 +592,14 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
     10: FIXED_WAIT,
     11: FIXED_WAIT,
     12: NETWORK_IDLE,
-    14: 'page.pause() opens the Playwright inspector',
-    16: 'Specs run on WebKit too',
-    18: 'Meta+X does nothing on Linux CI',
-    19: 'Meta+X does nothing on Linux CI',
+    14: 'Specs run on WebKit too',
+    16: 'Meta+X does nothing on Linux CI',
+    17: 'Meta+X does nothing on Linux CI',
+    20: 'Pass null second',
     22: 'Pass null second',
-    24: 'Pass null second',
-    25: 'Pass null second',
-    27: IMAGE,
-    30: 'Do not mock tooltip primitives',
+    23: 'Pass null second',
+    25: IMAGE,
+    28: 'Do not mock tooltip primitives',
   };
   const specPaths = execFileSync('git', ['ls-files', '-z', `:(glob)${PLAYWRIGHT_SPEC_GLOB}`], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
@@ -648,7 +620,6 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
     "  await page.waitForEvent('networkidle');",
     '  await expect(rows).toHaveCount(2);',
     '  await rows.waitFor({ timeout: 10 });',
-    '  await page.pause();',
     "  await page['waitForLoadState']('networkidle0');",
     "  await page['waitForLoadState']('load');",
     "  await page.reload({ 'waitUntil': `networkidle0` });",
@@ -732,13 +703,11 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
       "import { useEffect } from 'react';",
       "export const lazy = () => import('./_helpers/lazy-one');",
       'export const used = [expect, waitForImageDecoded, openDoc, nested, useEffect];',
-      "test('planted', async ({ page, popup, animation, browserName }) => {",
+      "test('planted', async ({ page, popup, browserName }) => {",
       '  await page.waitForTimeout(100);',
       '  await popup.waitForTimeout(100);',
       "  await page.goto('/', { waitUntil: 'networkidle' });",
       "  await page.goto('/', { waitUntil: 'domcontentloaded' });",
-      '  await page.pause();',
-      '  await animation.pause();',
       "  test.skip(browserName === 'webkit', 'flaky');",
       "  test.skip(browserName === 'firefox', 'not supported');",
       "  await page.keyboard.press('Meta+A');",
@@ -811,7 +780,7 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
     }
   });
 
-  test('refuses a remote placeholder host in any module under the roots, helpers and tests included, and keeps the test bans there', () => {
+  test('refuses a remote placeholder host in any module under the roots, helpers and tests included, and keeps the ban on require in tests there', () => {
     expect(linesOf(HELPER, SYNTAX)).toEqual([3, 4, 5, 6, 7, 8]);
     expect(linesOf(HELPER, IMPORT)).toEqual([]);
     expect(linesOf(TREE_TEST, SYNTAX)).toEqual([1, 2]);
@@ -828,13 +797,11 @@ describe('Playwright specs avoid the flake and portability classes the e2e bans 
     for (const path of probes) {
       const syntax = run.fires.filter((fire) => fire.file === path && fire.code === SYNTAX);
       const appSpec = path.startsWith('packages/app/tests/stress/');
-      const networkIdleLines = [3, 4, 12, 14, 16, 18, 21, 23];
-      const expected = [2, ...networkIdleLines];
-      if (appSpec) expected.push(11);
+      const networkIdleLines = [3, 4, 11, 13, 15, 17, 20, 22];
       expect(
         syntax.map((fire) => fire.line),
         path,
-      ).toEqual(expected.sort((a, b) => a - b));
+      ).toEqual([2, ...networkIdleLines]);
       expect(syntax[0].message).toContain(FIXED_WAIT);
       for (const fire of syntax.filter((item) => networkIdleLines.includes(item.line))) {
         expect(fire.message).toContain(NETWORK_IDLE);

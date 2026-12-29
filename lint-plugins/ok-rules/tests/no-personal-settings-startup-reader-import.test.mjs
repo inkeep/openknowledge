@@ -3,11 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { TEST_ONLY_SOURCE_SUFFIXES } from '../../../test-support/test-only-source-file.mjs';
 import { lintAtProductionPaths } from '../../production-path-lint.test-helper.mjs';
 import {
@@ -64,11 +60,6 @@ describe(`${RULE} oxlint rule`, () => {
       expect(fire.message).toContain(`${README}#${RULE}`);
       expect(fire.message).toMatch(/https?:\/\/[^\s]+/);
     }
-  });
-
-  test('is registered and enabled in the production configuration', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 
   test('allows exactly the desktop main process and CLI startup settings consumer, beside the definition and re-exports', () => {

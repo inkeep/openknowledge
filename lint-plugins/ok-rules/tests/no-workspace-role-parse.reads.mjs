@@ -6,7 +6,6 @@ export const ROUND_READS = {
     'the rule, its fixture, and the modules its scope leaves out, which it reads to check each still reads a workspace role',
   include: [
     'lint-plugins/ok-rules/**',
-    'oxlint.config.ts',
     'test-support/test-only-source-file.mjs',
     ...WORKSPACE_ROLE_READING_MODULES,
   ],

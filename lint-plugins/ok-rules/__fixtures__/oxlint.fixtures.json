@@ -3,7 +3,6 @@
   "jsPlugins": ["../index.mjs"],
   "rules": {
     "ok/destructive-action-variant": "error",
-    "ok/microcopy-ellipsis": "error",
     "ok/microcopy-length": "error",
     "ok/no-adjacent-primary-buttons": "error",
     "ok/no-app-core-barrel-import": "error",

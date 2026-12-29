@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
   lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
   readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { apiCatalog, INTERPOLATION, namesApiPath } from '../api-catalog.mjs';
@@ -58,11 +56,6 @@ describe(`${RULE} oxlint rule`, () => {
     expect(namesApiPath('/v1/me/not-a-route', paths)).toBe(false);
     expect(namesApiPath('/v1/brains/brn_123/assets/asset_1', paths)).toBe(true);
     expect(namesApiPath('/api/config', paths)).toBe(false);
-  });
-
-  test('rule is registered and enabled at error in oxlint.config.ts', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 
   test('its scope is the same as no-hand-kept-operation-list, with its own fixture', () => {

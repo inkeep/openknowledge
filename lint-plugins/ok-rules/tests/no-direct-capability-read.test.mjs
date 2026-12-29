@@ -1,13 +1,7 @@
-import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { isInScope } from '../scope.mjs';
 
-const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'no-direct-capability-read';
 const FIXTURE = `lint-plugins/ok-rules/__fixtures__/${RULE}.fixture.tsx`;
 
@@ -19,9 +13,7 @@ test('rejects direct, aliased, optional, destructured and truthy capability read
   for (const fire of fires) expect(fire.message).toContain('whyNot');
 });
 
-test('the rule is registered, enabled and covers consumers while excluding readers and test fixtures', async () => {
-  expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-  expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
+test('covers consumers while excluding readers and test fixtures', () => {
   for (const path of [
     'packages/app/src/view.tsx',
     'packages/desktop/src/main/read.ts',

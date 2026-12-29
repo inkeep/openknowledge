@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
   lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
   readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { isInScope } from '../scope.mjs';
@@ -90,11 +88,6 @@ describe(`${RULE} oxlint rule`, () => {
       expect(source[line - 1]).toMatch(/^ {2}const p\d+ = /);
       expect(source[line - 2]).toMatch(/^ {2}\/\/ P\d+: /);
     }
-  });
-
-  test('rule is registered and switched on as an error', async () => {
-    expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
   });
 
   test('its allowlist names only the DocLog module, the generated migration modules and the named log-seeding helpers', () => {

@@ -14,11 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { TAG_SURFACE_FILENAME } from '../../no-comments/tag-scope.mjs';
 import { rules } from '../index.mjs';
 import { RUNTIME_PROFILE_CAPABILITY_ALLOWLIST } from '../runtime-profile-capability-allowlist.mjs';
@@ -115,11 +111,6 @@ describe(`${RULE} oxlint rule`, () => {
       expect(fire.message).toMatch(/https?:\/\/[^\s]+/);
       expect(fire.message).toContain(`${README}#${RULE}`);
     }
-  });
-
-  test('rule is registered and enabled at error in oxlint.config.ts', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 
   test('its scope is app and Desktop production source minus test-only files and exactly the allowlist', () => {

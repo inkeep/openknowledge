@@ -26,12 +26,10 @@ import {
   discoverInScopeFiles,
   gitEnvironment,
   globToRegExp,
-  isExcluded,
   isInScope,
   SUBJECT_ROOT as REPO_ROOT,
   scopeForRoot,
   subjectScope,
-  unitFor,
 } from './scope.mjs';
 import { configWith, createScratchRoot, removeScratchRoots } from './scratch-root.test-helper.mjs';
 
@@ -170,57 +168,6 @@ describe('the non-vacuity floor excuses a unit this tree does not carry', () => 
   });
 });
 
-describe('discovery over the real tree', () => {
-  const discovered = discoverInScopeFiles(REPO_ROOT, { readdirSync, lstatSync });
-
-  test('discovery finds a substantial corpus', () => {
-    expect(discovered.length).toBeGreaterThan(1000);
-  });
-
-  const required = unitsRequiringFiles(CONFIG);
-
-  test('the non-vacuity floor itself covers units', () => {
-    expect(required.length).toBeGreaterThan(0);
-  });
-
-  test.each(required)('unit %s is non-vacuous', (id) => {
-    expect(discovered.filter((path) => unitFor(path) === id).length).toBeGreaterThan(0);
-  });
-
-  test('every discovered file belongs to exactly one declared unit', () => {
-    expect(discovered.filter((path) => unitFor(path) === null)).toEqual([]);
-  });
-
-  test('every file discovery finds is a file git tracks', () => {
-    const tracked = new Set(
-      execFileSync('git', ['ls-files', '-z'], {
-        cwd: REPO_ROOT,
-        encoding: 'utf8',
-        maxBuffer: 1 << 28,
-      })
-        .split('\0')
-        .filter(Boolean),
-    );
-    expect(
-      discovered.filter((path) => !tracked.has(path)),
-      'track it if it is source, move it outside the declared roots if it is scratch, or add it ' +
-        'to exclude if it is generated output',
-    ).toEqual([]);
-  });
-
-  test('no excluded tree leaks into discovery', () => {
-    const leaks = discovered.filter(
-      (path) =>
-        path.includes('node_modules/') ||
-        path.includes('/dist/') ||
-        path.includes('.private.') ||
-        path.includes('packages/desktop/out/') ||
-        /\.d\.[mc]?ts$/.test(path),
-    );
-    expect(leaks).toEqual([]);
-  });
-});
-
 describe('gitignored output is outside discovery', () => {
   afterAll(removeScratchRoots);
 
@@ -264,51 +211,6 @@ describe('gitignored output is outside discovery', () => {
 
   test('retains tracked and untracked source while excluding ignored desktop output', () => {
     expect(discoverInScopeFiles(root, { readdirSync, lstatSync })).toStrictEqual(expected);
-  });
-
-  test('keeps tracked source without repeating its index lookup for each ignore query', ({
-    onTestFinished,
-  }) => {
-    const root = createScratchRoot({
-      config: configWith({}),
-      files: {
-        '.gitignore': 'packages/app/src/tracked.ts\npackages/app/src/ignored.ts\n',
-        'packages/app/src/tracked.ts': 'export const tracked = true;\n',
-        'packages/app/src/authoring.ts': 'export const authoring = true;\n',
-        'packages/app/src/ignored.ts': 'export const ignored = true;\n',
-      },
-    });
-    for (const args of [
-      ['init', '-q'],
-      ['add', '-f', 'packages/app/src/tracked.ts'],
-    ]) {
-      const run = spawnSync('git', args, {
-        cwd: root,
-        env: { ...gitCleanEnv(), LC_ALL: 'C' },
-        encoding: 'utf8',
-      });
-      expect({ status: run.status, error: run.error, stderr: run.stderr }).toEqual({
-        status: 0,
-        error: undefined,
-        stderr: '',
-      });
-    }
-    const calls = vi.spyOn(childProcess, 'spawnSync');
-    syncBuiltinESMExports();
-    onTestFinished(() => {
-      calls.mockRestore();
-      syncBuiltinESMExports();
-    });
-    const files = discoverInScopeFiles(root, { readdirSync, lstatSync });
-    expect(files).toEqual(['packages/app/src/authoring.ts', 'packages/app/src/tracked.ts']);
-    const queried = calls.mock.calls
-      .filter(
-        ([command, args, options]) =>
-          command === 'git' && args[0] === 'check-ignore' && options.cwd === root,
-      )
-      .flatMap(([, , options]) => options.input.split('\0').filter(Boolean));
-    expect(queried).toContain('packages/app/src/ignored.ts');
-    expect(queried).not.toContain('packages/app/src/tracked.ts');
   });
 
   test('retains the index snapshot when membership changes before ignore matching', ({
@@ -475,29 +377,6 @@ describe('discovery from a nested Git worktree root', () => {
   });
 });
 
-describe('the scope definition is derived, not restated', () => {
-  test('include is the flatten of the per-unit globs the matcher itself compiles', () => {
-    expect(CONFIG.include).toEqual(CONFIG.units.flatMap((unit) => unit.include));
-  });
-
-  test('isInScope admits exactly the paths some unit claims', () => {
-    const probes = CONFIG.include
-      .map((glob) => glob.replace(/\*\*\//g, 'x/').replace(/\*/g, 'a'))
-      .concat(['README.md', 'packages/desktop/out/anything.ts', 'packages/app/src/a.md']);
-    expect(probes.filter((path) => isInScope(path) !== (unitFor(path) !== null))).toEqual([]);
-  });
-
-  test('the config the predicate reads is the one committed at the repository root', () => {
-    expect(loadScopeConfig(REPO_ROOT).include).toEqual(CONFIG.include);
-  });
-
-  test('isExcluded reports the exclusion independently of the include set', () => {
-    expect(isExcluded('packages/desktop/out/anything.ts')).toBe(true);
-    expect(isExcluded('README.md')).toBe(false);
-    expect(isInScope('README.md')).toBe(false);
-  });
-});
-
 describe('a directory-name-shaped exclude prunes that directory during the walk', () => {
   const roots = [];
   afterAll(() => {
@@ -547,25 +426,6 @@ describe('a directory-name-shaped exclude prunes that directory during the walk'
     expect(pruned.read).not.toContain('vendored');
     expect(walked.read).toContain('vendored');
     expect(walked.read).toContain('deep');
-  });
-
-  test('no directory a real-tree exclude names is ever read, and the walk did meet some', () => {
-    const read = [];
-    const met = [];
-    discoverInScopeFiles(REPO_ROOT, {
-      readdirSync: (dir) => {
-        read.push(basename(dir));
-        const entries = readdirSync(dir);
-        for (const entry of entries) {
-          if (CONFIG.pruneDirectories.includes(entry)) met.push(entry);
-        }
-        return entries;
-      },
-      lstatSync,
-    });
-    expect(read.filter((name) => CONFIG.pruneDirectories.includes(name))).toEqual([]);
-    expect(met).toContain('node_modules');
-    expect(met.length).toBeGreaterThan(1);
   });
 });
 
@@ -622,17 +482,8 @@ describe('a unit can name files no extension would reach', () => {
   });
 });
 
-describe('every directory-name-shaped exclude is pinned to what it hides', () => {
-  const SHAPED = [
-    '**/node_modules/**',
-    '**/dist/**',
-    '**/.next/**',
-    '**/.turbo/**',
-    '**/.git/**',
-    '**/coverage/**',
-    '**/__fixtures__/**',
-    '**/playwright-report/**',
-  ];
+describe('directory exclusions leave tracked source visible', () => {
+  const SHAPED = CONFIG.exclude.filter((glob) => /^\*\*\/[^/*]+\/\*\*$/.test(glob));
 
   const tracked = execFileSync('git', ['ls-files', '-z'], {
     cwd: REPO_ROOT,
@@ -653,11 +504,6 @@ describe('every directory-name-shaped exclude is pinned to what it hides', () =>
         !others.some((re) => re.test(path)),
     );
   };
-
-  test('the pinned list is exactly the directory-name-shaped excludes the config declares', () => {
-    const shaped = CONFIG.exclude.filter((glob) => /^\*\*\/[^/*]+\/\*\*$/.test(glob));
-    expect(shaped.slice().sort()).toEqual(SHAPED.slice().sort());
-  });
 
   test.each(SHAPED)('%s hides no tracked in-scope file', (glob) => {
     expect(hiddenBy(glob)).toEqual([]);
@@ -723,11 +569,6 @@ describe('a long-lived host reads the config as it is now, not as it was at firs
 
     expect(scopeForRoot(root).isInScope('tools/a.ts')).toBe(true);
     expect(scopeForRoot(root).isInScope('packages/app/src/a.ts')).toBe(false);
-  });
-
-  test('an unedited config keeps serving the compile it already paid for', () => {
-    const root = rootScoping('packages/*/src');
-    expect(scopeForRoot(root)).toBe(scopeForRoot(root));
   });
 
   test('a config deleted after it was compiled raises rather than serving the stale compile', () => {

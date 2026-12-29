@@ -233,28 +233,22 @@ function assertGrammarContract(config) {
 function compileScope(config) {
   assertGrammarContract(config);
   const excludeRes = compile(config.exclude);
-  const includeRes = compile(config.include);
   const unitRes = config.units.map((unit) => ({
     id: unit.id,
     family: config.families[unit.family],
     regexes: compile(unit.include),
   }));
   const byExtension = familiesByExtension(config);
-  const isExcluded = (relPath) => excludeRes.some((re) => re.test(normalizeRelativePath(relPath)));
-  const isInScope = (relPath) => {
-    const path = normalizeRelativePath(relPath);
-    if (excludeRes.some((re) => re.test(path))) return false;
-    return includeRes.some((re) => re.test(path));
-  };
   const unitEntryFor = (relPath) => {
     const path = normalizeRelativePath(relPath);
-    if (isExcluded(path)) return null;
+    if (excludeRes.some((re) => re.test(path))) return null;
     return unitRes.find((unit) => unit.regexes.some((re) => re.test(path))) ?? null;
   };
   return {
     config,
-    isExcluded,
-    isInScope,
+    isInScope(relPath) {
+      return unitEntryFor(relPath) !== null;
+    },
     unitFor(relPath) {
       return unitEntryFor(relPath)?.id ?? null;
     },
@@ -329,16 +323,8 @@ export function subjectScope() {
   return scopeForRoot(SUBJECT_ROOT);
 }
 
-export function isExcluded(relPath) {
-  return subjectScope().isExcluded(relPath);
-}
-
 export function isInScope(relPath) {
   return subjectScope().isInScope(relPath);
-}
-
-export function unitFor(relPath) {
-  return subjectScope().unitFor(relPath);
 }
 
 export function familyFor(relPath) {

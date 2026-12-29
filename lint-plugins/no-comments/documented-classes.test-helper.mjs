@@ -25,15 +25,8 @@ export function documentedViolationClasses() {
   return classes;
 }
 
-function classLiterals(pattern) {
-  const source = readFileSync(join(MODULE_DIR, 'allowlist.mjs'), 'utf8');
-  return [...new Set([...source.matchAll(pattern)].map((match) => match[1]))];
-}
-
-export function admittedClasses() {
-  return classLiterals(/\ballowed\('([a-z-]+)'/g);
-}
-
 export function emittedViolationClasses() {
-  return classLiterals(/\bviolation\(\s*'([a-z-]+)'/g);
+  const source = readFileSync(join(MODULE_DIR, 'allowlist.mjs'), 'utf8');
+  const pattern = /\bviolation\(\s*'([a-z-]+)'/g;
+  return [...new Set([...source.matchAll(pattern)].map((match) => match[1]))];
 }

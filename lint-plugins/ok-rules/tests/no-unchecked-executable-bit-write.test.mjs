@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
   lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
   readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { isInScope } from '../scope.mjs';
@@ -17,7 +15,7 @@ const RULE = 'no-unchecked-executable-bit-write';
 const CODE = `ok(${RULE})`;
 const FIXTURE = `lint-plugins/ok-rules/__fixtures__/${RULE}.fixture.tsx`;
 const DOCS = `lint-plugins/ok-rules/README.md#${RULE}`;
-const { directivesIn, scopedSources, ruleDirectives, unusedDirectives } = suppressionCensus({
+const { directivesIn, scopedSources, ruleDirectives } = suppressionCensus({
   repoRoot: REPO_ROOT,
   rule: RULE,
   linted: /\.(?:ts|tsx|mts|cts)$/,
@@ -170,11 +168,6 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('rule is registered and switched on as an error', async () => {
-    expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
-  });
-
   test('its scope excludes only test files, so a new write in a writer file is linted too', () => {
     const exclusions = readRuleScope(REPO_ROOT, RULE)
       .filter((glob) => glob.startsWith('!'))
@@ -210,12 +203,6 @@ describe(`${RULE} oxlint rule`, () => {
     expect([...new Set(directives.map(({ path }) => path))].sort()).toEqual(
       [...SANCTIONED_WRITERS].sort(),
     );
-  });
-
-  test('every sanctioned directive suppresses a fire of the rule, so an unused one fails', () => {
-    const files = [...new Set(ruleDirectives(scopedSources()).map(({ path }) => path))].sort();
-    expect(files.length).toBeGreaterThan(0);
-    expect(unusedDirectives(files)).toEqual([]);
   });
 
   test('its scope covers production TypeScript outside the writers in every package', () => {

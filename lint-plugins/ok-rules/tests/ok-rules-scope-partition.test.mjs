@@ -3,11 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readJsPluginSpecifiers,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import config from '../../../oxlint.config.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import fixtureConfig from '../__fixtures__/oxlint.fixtures.json';
 import plugin, { rules } from '../index.mjs';
 import { noAppCoreBarrelImport } from '../rules/no-app-core-barrel-import.mjs';
 import { isInScope, RULE_SCOPES, scoped, UNSCOPED_RULES } from '../scope.mjs';
@@ -52,13 +50,19 @@ describe('ok-rules scope table', () => {
     expect(isInScope(unscopedName, 'packages/app/src/x.tsx')).toBe(true);
   });
 
-  test('oxlint.config.ts still loads the `ok` plugin these rules are exported from', async () => {
-    expect(await readJsPluginSpecifiers(REPO_ROOT)).toContain('./lint-plugins/ok-rules/index.mjs');
+  test('oxlint.config.ts still loads the `ok` plugin these rules are exported from', () => {
+    const paths = config.jsPlugins.map((entry) =>
+      typeof entry === 'string' ? entry : entry.specifier,
+    );
+    expect(paths).toContain('./lint-plugins/ok-rules/index.mjs');
   });
 
-  test('oxlint.config.ts enables every rule the `ok` plugin registers', async () => {
-    const enabled = await readEnabledRuleIds(REPO_ROOT);
-    expect(registered.filter((rule) => !enabled.includes(`ok/${rule}`))).toEqual([]);
+  test('production and fixture configs enable every registered rule at error severity', () => {
+    const expected = Object.fromEntries(registered.map((rule) => [`ok/${rule}`, 'error']));
+    const okRules = (rules) =>
+      Object.fromEntries(Object.entries(rules).filter(([id]) => id.startsWith('ok/')));
+    expect(okRules(config.rules)).toEqual(expected);
+    expect(okRules(fixtureConfig.rules)).toEqual(expected);
   });
 
   test('every scope entry names its own fixture, so the fixture test can fire', () => {

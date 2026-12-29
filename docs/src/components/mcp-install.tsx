@@ -42,7 +42,6 @@ export function McpInstall({ editor, children }: { editor: string; children?: Re
           <strong>Desktop app</strong> (macOS, Windows, Linux). On first launch, look for {editor}{' '}
           in the list of detected tools. Check the MCP server option to connect them. It starts
           unchecked. To reopen setup, choose{' '}
-          {/* oxlint-disable-next-line ok/microcopy-ellipsis -- quoting the literal menu label (menu.ts) */}
           <strong>File → Set up OpenKnowledge integrations…</strong>.
         </li>
         <li>

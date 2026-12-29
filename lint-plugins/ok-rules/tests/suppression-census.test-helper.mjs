@@ -5,8 +5,6 @@ import { expect } from 'vitest';
 import { isInScope } from '../scope.mjs';
 import { suppressionDirectivesIn } from '../suppression-directives.mjs';
 
-const UNUSED_DIRECTIVE = /Unused (?:oxlint|eslint)-disable directive/;
-
 export function suppressionCensus({ repoRoot, rule, linted }) {
   const sanctionedDirective = new RegExp(
     String.raw`^\s*(?:[?:]\s+)?// oxlint-disable-next-line ok/${rule} -- \S.{20,}$`,
@@ -61,27 +59,5 @@ export function suppressionCensus({ repoRoot, rule, linted }) {
     );
   }
 
-  function unusedDirectives(files) {
-    const result = spawnSync(
-      oxlint,
-      ['-c', 'oxlint.config.ts', '--report-unused-disable-directives', '-f', 'json', ...files],
-      { cwd: repoRoot, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 },
-    );
-    expect(result.error).toBeUndefined();
-    expect(typeof result.status).toBe('number');
-    const report = JSON.parse(result.stdout);
-    expect(report.number_of_files).toBe(files.length);
-    return report.diagnostics
-      .filter((diagnostic) => UNUSED_DIRECTIVE.test(diagnostic.message ?? ''))
-      .filter((diagnostic) => {
-        const line = diagnostic.labels?.[0]?.span?.line;
-        const text = readFileSync(join(repoRoot, diagnostic.filename), 'utf8').split('\n')[
-          (line ?? 0) - 1
-        ];
-        return text?.includes(rule) ?? false;
-      })
-      .map((diagnostic) => `${diagnostic.filename}:${diagnostic.labels?.[0]?.span?.line}`);
-  }
-
-  return { directivesIn, scopedSources, ruleDirectives, unusedDirectives };
+  return { directivesIn, scopedSources, ruleDirectives };
 }

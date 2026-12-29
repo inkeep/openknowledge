@@ -264,15 +264,11 @@ function readUnits(value, families, fail) {
     if (roots.length === 0 && files.length === 0) {
       fail(`${at}.roots`, 'a unit with no roots and no files can never discover anything');
     }
-    if (unit.allowEmpty !== undefined && typeof unit.allowEmpty !== 'boolean') {
-      fail(`${at}.allowEmpty`, 'must be a boolean');
-    }
     return {
       id: unit.id,
       family: unit.family,
       roots,
       files,
-      allowEmpty: unit.allowEmpty === true,
       include: [
         ...roots.flatMap((root) =>
           families[unit.family].extensions.map((extension) => includeGlobFor(root, extension)),
@@ -367,7 +363,6 @@ export function unitsRequiringFiles(config) {
   const key = ({ unit, kind, path }) => `${unit}\u0000${kind}\u0000${path}`;
   const absent = new Set(config.declaredAbsent.map(key));
   return config.units
-    .filter((unit) => !unit.allowEmpty)
     .filter((unit) => {
       const declared = config.declaredPaths.filter((entry) => entry.unit === unit.id);
       return !(declared.length > 0 && declared.every((entry) => absent.has(key(entry))));

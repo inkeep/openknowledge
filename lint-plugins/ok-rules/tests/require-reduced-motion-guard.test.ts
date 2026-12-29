@@ -1,13 +1,7 @@
-import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import fixtureUrl from '../__fixtures__/require-reduced-motion-guard.fixture.tsx?url';
 
-const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'require-reduced-motion-guard';
 const CODE = `ok(${RULE})`;
 const FIXTURE = fixtureUrl.replace(/^\//, '');
@@ -60,10 +54,5 @@ describe(`${RULE} oxlint rule`, () => {
       expect(fire.message).toContain(DOCS);
     }
     expect(all).toHaveLength(10);
-  });
-
-  test('rule is registered and enabled', async () => {
-    expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
   });
 });

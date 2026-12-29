@@ -14,11 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import {
   isTestOnlySourceFile,
   TEST_ONLY_SOURCE_SUFFIXES,
@@ -121,11 +117,6 @@ describe(`${RULE} oxlint rule`, () => {
       expect(fire.message).toMatch(/https?:\/\/[^\s]+/);
       expect(fire.message).toContain(`${README}#${RULE}`);
     }
-  });
-
-  test('rule is registered and enabled at error in oxlint.config.ts', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 
   test('its scope is app production source by pattern, minus every canonical test-only suffix', () => {

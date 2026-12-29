@@ -17,7 +17,6 @@ function matches(glob, path) {
 }
 
 export const UNSCOPED_RULES = new Set([
-  'microcopy-ellipsis',
   'no-bare-text-beside-conditional',
   'no-empty-jsx-expression',
   'no-hand-rolled-spinner',

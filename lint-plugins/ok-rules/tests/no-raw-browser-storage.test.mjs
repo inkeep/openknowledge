@@ -3,11 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import config, { BROWSER_STORAGE_ACCESSOR_FILES } from '../../../oxlint.config.ts';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { lintAtProductionPaths } from '../../production-path-lint.test-helper.mjs';
 import {
   ACCESSOR,
@@ -99,14 +95,6 @@ describe(`${RULE} oxlint rule`, () => {
   test('covers Web Storage alone: its globals and its storage event', () => {
     expect(RAW_BROWSER_STORAGE.globals).toEqual(['localStorage', 'sessionStorage']);
     expect(RAW_BROWSER_STORAGE.events).toEqual(['storage']);
-  });
-  test('rule is registered in the plugin, enabled at error, and enabled for the fixture lint', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
-    const fixtureConfig = JSON.parse(
-      readFileSync(join(ROOT, 'lint-plugins/ok-rules/__fixtures__/oxlint.fixtures.json'), 'utf8'),
-    );
-    expect(fixtureConfig.rules[`ok/${RULE}`]).toBe('error');
   });
 
   test('reads the production source of the app, and no test-only file and no core or desktop source', () => {

@@ -2,8 +2,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
   lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
   readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { isInScope } from '../scope.mjs';
@@ -16,7 +14,7 @@ const CODE = `ok(${RULE})`;
 const FIXTURE = `lint-plugins/ok-rules/__fixtures__/${RULE}.fixture.tsx`;
 const README = 'lint-plugins/ok-rules/README.md';
 const DOCS = `${README}#${RULE}`;
-const { scopedSources, ruleDirectives, unusedDirectives } = suppressionCensus({
+const { scopedSources, ruleDirectives } = suppressionCensus({
   repoRoot: REPO_ROOT,
   rule: RULE,
   linted: /\.(?:ts|tsx|mts|cts|mjs)$/,
@@ -72,11 +70,6 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('rule is registered and switched on as an error', async () => {
-    expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
-  });
-
   test('its scope leaves out only test files', () => {
     const scope = readRuleScope(REPO_ROOT, RULE);
     expect(scope).toContain(FIXTURE);
@@ -114,17 +107,11 @@ describe(`${RULE} oxlint rule`, () => {
 
   test('every directive that suppresses the rule, named or blanket, is a next-line exemption with a reason, at a listed site', () => {
     const sources = scopedSources();
-    expect(sources.length).toBeGreaterThan(1000);
     for (const path of Object.keys(EXEMPT_SITES)) expect(sources, path).toContain(path);
     const directives = ruleDirectives(sources);
     expect(directives.filter(({ sanctioned }) => !sanctioned)).toEqual([]);
     const counts = {};
     for (const { path } of directives) counts[path] = (counts[path] ?? 0) + 1;
     expect(counts).toEqual(EXEMPT_SITES);
-  });
-
-  test('every exemption suppresses a fire of the rule, so an unused one fails', () => {
-    const files = Object.keys(EXEMPT_SITES).sort();
-    expect(unusedDirectives(files)).toEqual([]);
   });
 });

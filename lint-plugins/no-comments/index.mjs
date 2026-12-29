@@ -142,22 +142,6 @@ export function analyzeSource({ source, relPath, precedentRegistry, root = SUBJE
   return { comments, violations, kept, extractor: grammar.extractor, fileClass: grammar.fileClass };
 }
 
-export function analyzeFile({ repoRoot, relPath }) {
-  const path = normalizeRelativePath(relPath);
-  if (!scopeForRoot(repoRoot).isInScope(path)) {
-    return { skipped: true, comments: [], violations: [], kept: [] };
-  }
-  return {
-    skipped: false,
-    ...analyzeSource({
-      source: readFileSync(join(repoRoot, path), 'utf8'),
-      relPath: path,
-      precedentRegistry: loadPrecedentRegistry(repoRoot),
-      root: repoRoot,
-    }),
-  };
-}
-
 export function describeViolation(violation) {
   return `${violation.class}: ${violation.detail}. ${violation.fix} See ${violation.docsUrl}`;
 }

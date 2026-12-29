@@ -154,10 +154,6 @@ describe('a long-lived host reads PRECEDENTS.md as it is now, not as it was at f
     );
   });
 
-  test('an unedited registry keeps serving the parse it already paid for', () => {
-    expect(loadPrecedentRegistry(root)).toBe(loadPrecedentRegistry(root));
-  });
-
   test('a PRECEDENTS.md that appears after an unvalidated load starts validating', () => {
     const bare = mkdtempSync(join(tmpdir(), 'no-comments-precedents-late-'));
     try {

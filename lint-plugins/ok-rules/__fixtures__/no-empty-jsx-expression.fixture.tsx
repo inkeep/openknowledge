@@ -83,7 +83,7 @@ export function NegativeBiomeIgnore() {
 export function NegativeOxlintBeforeTextElement() {
   return (
     <p>
-      {/* oxlint-disable-next-line ok/microcopy-ellipsis -- quoting a menu label */}
+      {/* oxlint-disable-next-line ok/no-unwrapped-user-facing-string -- quoting a menu label */}
       <strong>Open…</strong>
     </p>
   );
@@ -93,7 +93,7 @@ export function NegativeOxlintBeforeTextElement() {
 export function NegativeOxlintBeforeText() {
   return (
     <p>
-      {/* oxlint-disable-next-line ok/microcopy-ellipsis -- quoting a menu label */}
+      {/* oxlint-disable-next-line ok/no-unwrapped-user-facing-string -- quoting a menu label */}
       Open…
     </p>
   );

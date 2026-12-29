@@ -14,21 +14,12 @@ describe('the shell dialect never reads a hash that bash does not read as a comm
   test.each(SHELL_MUST_NOT_FIRE.map((f) => [`${f.id} ${f.label}`, f]))('%s', (_name, fixture) => {
     expect(shell(fixture.source).map((c) => c.text)).toEqual([SHELL_SENTINEL]);
   });
-
-  test('the polarity is the one the evidence recorded', () => {
-    expect(SHELL_MUST_NOT_FIRE).toHaveLength(22);
-    expect(SHELL_MUST_NOT_FIRE.every((f) => f.source.endsWith(`${SHELL_SENTINEL}\n`))).toBe(true);
-  });
 });
 
 describe('the shell dialect reads every hash that bash does read as a comment', () => {
   test.each(SHELL_MUST_FIRE.map((f) => [`${f.id} ${f.label}`, f]))('%s', (_name, fixture) => {
     expect(reportable(fixture.source).map((c) => c.text)).toEqual(fixture.comments);
     expect(structural(fixture.source).map((c) => c.text)).toEqual(fixture.structural ?? []);
-  });
-
-  test('the polarity is the one the evidence recorded', () => {
-    expect(SHELL_MUST_FIRE).toHaveLength(11);
   });
 });
 

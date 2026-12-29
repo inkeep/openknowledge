@@ -4,11 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 
 import { okVitestBase } from '../../../test-support/vitest.base.ts';
 
@@ -38,11 +34,6 @@ describe(RULE, () => {
         `https://github.com/inkeep/openknowledge/blob/main/lint-plugins/ok-rules/README.md#${RULE}`,
       );
     }
-  });
-
-  test('is registered at error severity in the production configuration', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 });
 

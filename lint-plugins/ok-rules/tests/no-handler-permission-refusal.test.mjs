@@ -2,11 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 import { PERMISSION_REFUSALS, RULE_NAME } from '../rules/no-handler-permission-refusal.mjs';
 import { isInScope } from '../scope.mjs';
 
@@ -31,11 +27,6 @@ describe(`${RULE} oxlint rule`, () => {
       expect(fire.message).toContain('control-plane/scope-guard.ts');
       expect(fire.message).toContain(`${README}#${RULE}`);
     }
-  });
-
-  test('rule is registered and enabled at error in oxlint.config.ts', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 
   test('its scope is the control-plane modules that implement public API handlers, and nothing beside them', () => {

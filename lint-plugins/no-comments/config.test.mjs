@@ -91,9 +91,7 @@ describe('membership derivation', () => {
   test('explicit files are members whatever their extension', () => {
     const config = parse({
       ...MINIMAL,
-      units: [
-        { id: 'hooks', family: 'ts', roots: [], files: ['.husky/pre-push'], allowEmpty: true },
-      ],
+      units: [{ id: 'hooks', family: 'ts', roots: [], files: ['.husky/pre-push'] }],
     });
     expect(config.include).toEqual(['.husky/pre-push']);
     expect(config.units[0].files).toEqual(['.husky/pre-push']);
@@ -130,7 +128,7 @@ describe('declared paths', () => {
       ...MINIMAL,
       units: [
         { id: 'a', family: 'ts', roots: ['packages/**/src', '.github/scripts', '.'] },
-        { id: 'b', family: 'ts', roots: [], files: ['.husky/pre-push'], allowEmpty: true },
+        { id: 'b', family: 'ts', roots: [], files: ['.husky/pre-push'] },
       ],
     });
     expect(config.declaredPaths).toEqual([

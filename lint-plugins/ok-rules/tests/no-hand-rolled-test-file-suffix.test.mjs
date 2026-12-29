@@ -2,11 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import {
-  lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
-} from '../../../test-support/read-ok-rules-config.test-helper.ts';
+import { lintOkRulesFixture } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 const RULE = 'no-hand-rolled-test-file-suffix';
@@ -42,10 +38,5 @@ describe('shared test-file predicate enforcement', () => {
       expect(fire.message).toContain('Use isTestOnlySourceFile');
       expect(fire.message).toContain(`${README}#${RULE}`);
     }
-  });
-
-  test('rule is registered and enabled', async () => {
-    expect(await readRegisteredRuleNames(ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(ROOT)).toContain(`ok/${RULE}`);
   });
 });

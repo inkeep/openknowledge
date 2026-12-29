@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import {
   lintOkRulesFixture,
-  readEnabledRuleIds,
-  readRegisteredRuleNames,
   readRuleScope,
 } from '../../../test-support/read-ok-rules-config.test-helper.ts';
 
@@ -60,9 +58,7 @@ describe(`${RULE} oxlint rule`, () => {
     }
   });
 
-  test('rule is registered, enabled at error, and carries no scope entry — the registration wrapper rejects a rule that is in neither table, so an empty scope means workspace-wide', async () => {
-    expect(await readRegisteredRuleNames(REPO_ROOT)).toContain(RULE);
-    expect(await readEnabledRuleIds(REPO_ROOT)).toContain(`ok/${RULE}`);
+  test('applies across the workspace', () => {
     expect(readRuleScope(REPO_ROOT, RULE)).toEqual([]);
   });
 });

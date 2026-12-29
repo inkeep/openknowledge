@@ -1,7 +1,6 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { destructiveActionVariant } from './rules/destructive-action-variant.mjs';
-import { microcopyEllipsis } from './rules/microcopy-ellipsis.mjs';
 import { microcopyLength } from './rules/microcopy-length.mjs';
 import { noAdjacentPrimaryButtons } from './rules/no-adjacent-primary-buttons.mjs';
 import { noAppCoreBarrelImport } from './rules/no-app-core-barrel-import.mjs';
@@ -54,7 +53,6 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const declared = {
   'destructive-action-variant': destructiveActionVariant,
-  'microcopy-ellipsis': microcopyEllipsis,
   'microcopy-length': microcopyLength,
   'no-adjacent-primary-buttons': noAdjacentPrimaryButtons,
   'no-app-core-barrel-import': noAppCoreBarrelImport,

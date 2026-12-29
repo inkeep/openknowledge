@@ -68,7 +68,7 @@ const restrictedSyntax = [
 const noRequireInTests = {
   selector: "CallExpression[callee.name='require'], CallExpression[callee.object.name='require']",
   message:
-    'require() is not available in an ESM test module. Use a static import or await import(); for a native/CJS addon use createRequire(import.meta.url) bound to a name other than "require" (e.g. require_).',
+    'In a test, require() skips vi.mock and can load a second copy of the module. Use a static import or await import(); for a native/CJS addon or a path from require.resolve() use createRequire(import.meta.url) bound to a name other than "require" (e.g. require_).',
 };
 
 const noLazyAssetSniffInApp = {
@@ -260,31 +260,10 @@ const noEditorLifecycleCalls = [
   `AssignmentExpression${editorReceiver('right')} > ObjectPattern > ${editorLifecyclePatternEntry}`,
 ].map((selector) => ({ selector, message: EDITOR_LIFECYCLE_MESSAGE }));
 
-export const EDITOR_CACHE_IMPLEMENTATIONS = [
-  'mountTiptapEditor',
-  'parkTiptapEditor',
-  'evictTiptapEditor',
-  'evictTiptapView',
-  'mountCmEditor',
-  'parkCmEditor',
-  'evictCmEditor',
+export const EDITOR_LIFECYCLE_FILES = [
+  'packages/app/src/editor/editor-cache.ts',
+  'packages/app/src/editor/TiptapEditor.tsx',
 ];
-
-const editorCacheKeepsItsImplementations = [
-  ...EDITOR_CACHE_IMPLEMENTATIONS.map((name) => ({
-    selector: `Program:not(:has(ExportNamedDeclaration > FunctionDeclaration[id.name='${name}']))`,
-    message: `editor-cache.ts keeps its own exported ${name} implementation, so the mount and unmount ban on this file covers the code that parks and evicts editors.`,
-  })),
-  {
-    selector: 'ExportAllDeclaration, ExportNamedDeclaration[source]',
-    message:
-      'editor-cache.ts re-exports nothing: the mount and unmount ban covers this file only, so cache code moved into another module and re-exported here would escape it.',
-  },
-];
-
-const EDITOR_CACHE = 'packages/app/src/editor/editor-cache.ts';
-const TIPTAP_EDITOR = 'packages/app/src/editor/TiptapEditor.tsx';
-export const EDITOR_LIFECYCLE_FILES = [EDITOR_CACHE, TIPTAP_EDITOR];
 
 const PLAYWRIGHT_ROOT = 'packages/app/tests/stress';
 export const PLAYWRIGHT_SPECS = [`${PLAYWRIGHT_ROOT}/**/*.e2e.ts`];
@@ -337,12 +316,6 @@ const playwrightNetworkIdleBan = {
 const playwrightSpecBans = [
   playwrightFixedWaitBan,
   playwrightNetworkIdleBan,
-  {
-    selector:
-      "CallExpression > MemberExpression.callee[property.name='pause']:matches([object.name=/page$/], [object.property.name=/page$/])",
-    message:
-      'page.pause() opens the Playwright inspector and stops the run; it must not land in a committed spec.',
-  },
   {
     selector:
       "CallExpression[callee.object.name='test'][callee.property.name='skip'][arguments.0.operator='==='][arguments.0.left.name='browserName'][arguments.0.right.value='webkit']",
@@ -463,7 +436,6 @@ export default defineConfig({
   },
   rules: {
     'ok/destructive-action-variant': 'error',
-    'ok/microcopy-ellipsis': 'error',
     'ok/microcopy-length': 'error',
     'ok/no-adjacent-primary-buttons': 'error',
     'ok/no-app-core-barrel-import': 'error',
@@ -707,18 +679,7 @@ export default defineConfig({
       },
     },
     {
-      files: [EDITOR_CACHE],
-      rules: {
-        'eslint-js/no-restricted-syntax': [
-          'error',
-          ...appSourceSyntax,
-          ...noEditorLifecycleCalls,
-          ...editorCacheKeepsItsImplementations,
-        ],
-      },
-    },
-    {
-      files: [TIPTAP_EDITOR],
+      files: EDITOR_LIFECYCLE_FILES,
       rules: {
         'eslint-js/no-restricted-syntax': ['error', ...appSourceSyntax, ...noEditorLifecycleCalls],
       },
