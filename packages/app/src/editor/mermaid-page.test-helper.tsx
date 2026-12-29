@@ -1,6 +1,7 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { act, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
+import { type ComponentType, Fragment, type ReactNode } from 'react';
 import { onTestFinished, vi } from 'vitest';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { EditorContent } from './EditorContent';
@@ -53,17 +54,23 @@ export function observeDiagramBounds(visit: (drawing: SVGSVGElement) => void) {
   frames.observe(document.body, { childList: true, subtree: true });
 }
 
-export async function renderDiagramPage(markdown: string, layout?: string) {
+export async function renderDiagramPage(
+  markdown: string,
+  layout?: string,
+  Tab: ComponentType<{ children: ReactNode }> = Fragment,
+) {
   const editor = new Editor({
     extensions: sharedExtensions,
     content: new MarkdownManager({ extensions: sharedExtensions }).parse(markdown),
   });
   onTestFinished(() => editor.destroy());
   const view = renderWithPersonalSettings(
-    <section aria-label="Survey page" style={{ height: 320, overflow: 'auto' }}>
-      {layout && <style>{layout}</style>}
-      <EditorContent editor={editor} />
-    </section>,
+    <Tab>
+      <section aria-label="Survey page" style={{ height: 320, overflow: 'auto' }}>
+        {layout && <style>{layout}</style>}
+        <EditorContent editor={editor} />
+      </section>
+    </Tab>,
   );
   onTestFinished(() => view.unmount());
   await act(() => Promise.resolve());

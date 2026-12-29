@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 581b73e67b4b3455f74188e41c2954b92514cdce..31d68ad70160e9e339f0dba5a6091735202c3b6d 100644
+index 581b73e67b4b..756ed25c2a47 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -8146,21 +8146,34 @@ var MermaidCanvasView = class {
@@ -39,3 +39,20 @@ index 581b73e67b4b3455f74188e41c2954b92514cdce..31d68ad70160e9e339f0dba5a6091735
      input.addEventListener("input", restore, true);
    }
    captureLayout() {
+@@ -8572,6 +8585,7 @@ var MermaidCanvasView = class {
+     this.inlineInput = div;
+     const liveState = live ? { history: null, stop: () => {
+       if (liveTimer) clearTimeout(liveTimer);
++      liveTimer = null;
+     }, write: () => {
+     } } : null;
+     this.overlayLive = liveState;
+@@ -9022,7 +9036,7 @@ var MermaidCanvasView = class {
+         this.overlayHeld = true;
+         if (liveState) {
+           liveState.history = null;
+-          if (!stale) liveState.write();
++          if (!stale && liveTimer === null && !this.composing) liveState.write();
+         }
+         this.resubmit(div, () => commit());
+       }

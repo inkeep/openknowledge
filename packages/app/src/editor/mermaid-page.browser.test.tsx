@@ -1,8 +1,13 @@
+import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { act } from '@testing-library/react';
 import { type Editor, isMacOS } from '@tiptap/core';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import type { MermaidCanvasView } from '@visimer/dom';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, type Locator, page, userEvent } from 'vitest/browser';
+import { Awareness } from 'y-protocols/awareness';
+import * as Y from 'yjs';
+import { MermaidDocEditor } from '@/components/MermaidDocEditor';
 import { getDiagramFind } from '@/editor/active-editor';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
@@ -16,10 +21,26 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { scheduleInlineMermaid } from './components/inline-mermaid-admission';
 import { loadPanzoom, MermaidView } from './components/Mermaid';
+import { pageTab } from './extensions/property-page.test-helper';
 import { sharedExtensions } from './extensions/shared';
 import { fence, hasRenderedLabel, renderDiagramPage } from './mermaid-page.test-helper';
 
 const markdown = new MarkdownManager({ extensions: sharedExtensions });
+
+let canvas: MermaidCanvasView | undefined;
+
+vi.mock('@visimer/dom', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@visimer/dom')>();
+  return {
+    ...actual,
+    MermaidCanvasView: class extends actual.MermaidCanvasView {
+      constructor(options: ConstructorParameters<typeof actual.MermaidCanvasView>[0]) {
+        super(options);
+        canvas = this;
+      }
+    },
+  };
+});
 
 let onRender: ((code: string, owner: Document) => Promise<void> | void) | undefined;
 
@@ -763,6 +784,10 @@ test('closing the second diagram search preserves the first highlight', async ()
 });
 
 describe('a label edited in the diagram', () => {
+  beforeEach(() => {
+    canvas = undefined;
+  });
+
   const saved = (editor: Editor) => markdown.serialize(editor.getJSON());
 
   const label = (text: string) =>
@@ -791,6 +816,142 @@ describe('a label edited in the diagram', () => {
     await userEvent.keyboard('dock{Enter}');
     await expect.poll(() => saved(editor)).toContain('Guide->>Reader: Signal from the dock');
   });
+
+  function holdPauses() {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+  }
+
+  test.each([
+    ['flowchart', 'flowchart LR\nA[Harbor] --> B[Road]'],
+    ['class', 'classDiagram\nclass Harbor\nHarbor --> Road'],
+    ['sequence', 'sequenceDiagram\nGuide->>Reader: Harbor'],
+  ])(
+    'a %s label still being typed is saved when its tab is hidden, and shown on return',
+    async (_, chart) => {
+      const tab = pageTab('survey.md');
+      const { editor } = await renderDiagramPage(fence(chart), undefined, tab.PageTab);
+      await openLabel(label('Harbor'));
+      holdPauses();
+      await userEvent.keyboard('Pier');
+      expect(saved(editor)).toContain(chart);
+
+      tab.leave();
+      expect(saved(editor)).toContain(chart.replaceAll('Harbor', 'Pier'));
+
+      vi.useRealTimers();
+      tab.comeBack();
+      await expect.element(label('Pier')).toBeVisible();
+      expect(saved(editor)).toContain(chart.replaceAll('Harbor', 'Pier'));
+    },
+  );
+
+  test.each([
+    ['flowchart', 'flowchart LR\nA[Harbor] --> B[Road]'],
+    ['class', 'classDiagram\nclass Harbor\nHarbor --> Road'],
+    ['sequence', 'sequenceDiagram\nGuide->>Reader: Harbor'],
+  ])(
+    'a %s label still being typed is saved when a diagram file changes to its source',
+    async (kind, chart) => {
+      const document = new Y.Doc();
+      const source = document.getText('source');
+      source.insert(0, chart);
+      const awareness = new Awareness(document);
+      const provider = { document, awareness, on() {}, off() {} } as unknown as HocuspocusProvider;
+      const file = (isSourceMode: boolean) => (
+        <MermaidDocEditor
+          documentPath={`${kind}.mmd`}
+          provider={provider}
+          isSourceMode={isSourceMode}
+        />
+      );
+      const drawing = renderWithI18n(file(false));
+      onTestFinished(() => {
+        drawing.unmount();
+        awareness.destroy();
+        document.destroy();
+      });
+      await openLabel(page.getByText('Harbor', { exact: true }));
+      holdPauses();
+      await userEvent.keyboard('Pier');
+      expect(source.toString()).toBe(chart);
+
+      drawing.rerender(file(true));
+      expect(source.toString()).toBe(chart.replaceAll('Harbor', 'Pier'));
+      vi.useRealTimers();
+      await expect
+        .element(page.getByRole('textbox', { name: 'Mermaid diagram' }))
+        .toMatchTextContent(/Pier/);
+    },
+  );
+
+  test('a diagram that someone else empties stays empty beside a label still being typed', async () => {
+    const { editor } = await renderDiagramPage(fence('flowchart LR\nA[Harbor] --> B[Road]'));
+    await openLabel(label('Harbor'));
+    holdPauses();
+    await userEvent.keyboard('Pier');
+
+    const block = editor.state.doc.firstChild;
+    if (!block) throw new Error('Missing diagram');
+    await act(async () => {
+      editor.view.dispatch(
+        editor.state.tr.setNodeMarkup(0, undefined, { ...block.attrs, props: { chart: '' } }),
+      );
+    });
+    expect(focusedLabel()).toBeNull();
+    expect(editor.state.doc.firstChild?.attrs).toMatchObject({
+      componentName: 'MermaidFence',
+      props: { chart: '' },
+    });
+  });
+
+  test.each([
+    ['typed', () => userEvent.keyboard('li'), 'Signal li', () => userEvent.keyboard('ght')],
+    [
+      'composed',
+      () =>
+        cdp().send('Input.imeSetComposition', { text: 'li', selectionStart: 2, selectionEnd: 2 }),
+      'Signal',
+      () => cdp().send('Input.insertText', { text: 'light' }),
+    ],
+  ])(
+    'a half-%s word stays unsaved until its pause when someone else changes the diagram',
+    async (_, begin, afterPause, end) => {
+      const { editor } = await renderDiagramPage(fence('flowchart LR\nA[Signal] --> B[Reply]'));
+      const states: string[] = [];
+      editor.on('update', () => states.push(saved(editor)));
+      await openLabel(label('Signal'));
+      await userEvent.keyboard('{End} ');
+      holdPauses();
+      await begin();
+
+      const block = editor.state.doc.firstChild;
+      if (!block) throw new Error('Missing diagram');
+      const chart = String(block.attrs.props.chart).replace('Reply', 'Answer');
+      await act(async () => {
+        editor.view.dispatch(
+          editor.state.tr.setNodeMarkup(0, undefined, { ...block.attrs, props: { chart } }),
+        );
+      });
+      if (!canvas) throw new Error('Missing canvas');
+      await canvas.whenWritesSettle();
+      expect(states.join()).toContain('Answer');
+      expect(states.join()).not.toContain('Signal li');
+      expect(focusedLabel()?.textContent).toContain('Signal li');
+
+      await vi.runOnlyPendingTimersAsync();
+      vi.useRealTimers();
+      await canvas.whenWritesSettle();
+      expect(saved(editor)).toContain(`A[${afterPause}] --> B[Answer]`);
+
+      await end();
+      await userEvent.keyboard('{Enter}');
+      await canvas.whenWritesSettle();
+      expect(saved(editor)).toContain('A[Signal light] --> B[Answer]');
+    },
+  );
 
   test.each([
     ['Gantt', schedule, 'Survey readers', 'ControlOrMeta'],

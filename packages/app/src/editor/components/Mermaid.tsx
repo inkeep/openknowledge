@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils.ts';
 import { useEditorTakesEdits } from '../document-access';
 import { DiagramFind } from '../find-replace/DiagramFind';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
-import { showsRefusedLabel, trackDiagramCanvas } from './focused-diagram-edit';
+import { saveOpenLabels, showsRefusedLabel, trackDiagramCanvas } from './focused-diagram-edit';
 import { ganttLayout } from './inline-gantt';
 import { scheduleInlineMermaid } from './inline-mermaid-admission';
 import { registerFirstLayout } from './inline-mermaid-layout';
@@ -146,6 +146,14 @@ interface MermaidCanvas {
   panzoom: MermaidPanzoom | null;
 }
 
+function diagramInPage(host: ReturnType<typeof useJsxComponentHost>) {
+  const pos = host?.getPos();
+  if (!host || typeof pos !== 'number') return undefined;
+  const node = host.editor.state.doc.nodeAt(pos);
+  if (node?.type.name !== 'jsxComponent') return undefined;
+  return { pos, node, props: (node.attrs.props as Record<string, unknown>) ?? {} };
+}
+
 function destroyPanzoom(panzoom: MermaidPanzoom | null): void {
   panzoom?.instance.destroy();
   panzoom?.maxScaleObserver?.disconnect();
@@ -220,6 +228,17 @@ export function MermaidView({
     }),
     [],
   );
+  useLayoutEffect(
+    () => () => {
+      const canvas = canvasRef.current;
+      if (!canvas?.querySelector('[contenteditable="true"]')) return;
+      const isInPage =
+        editBindingRef.current ||
+        diagramInPage(hostRef.current)?.props.chart === activeCanvasRef.current?.editor.code;
+      if (isInPage) saveOpenLabels(canvas);
+    },
+    [],
+  );
   const panzoomRef = useRef<PanzoomObject | null>(null);
   const [panzoomFailed, setPanzoomFailed] = useState(false);
   const loadFailedRef = useRef(false);
@@ -247,17 +266,14 @@ export function MermaidView({
         return binding.commitChart(newChart, edits);
       }
       const h = hostRef.current;
-      if (!h) return undefined;
-      const pos = h.getPos();
-      if (typeof pos !== 'number') return undefined;
-      const node = h.editor.state.doc.nodeAt(pos);
-      if (node?.type.name !== 'jsxComponent') return undefined;
-      const currentProps = (node.attrs.props as Record<string, unknown>) ?? {};
+      const diagram = diagramInPage(h);
+      if (!h || !diagram) return undefined;
+      const { pos, node, props } = diagram;
       try {
         h.editor.view.dispatch(
           setNodeAttrsKeepingSelection(h.editor.state.tr, pos, {
             ...node.attrs,
-            props: { ...currentProps, chart: newChart },
+            props: { ...props, chart: newChart },
             sourceDirty: true,
           }),
         );

@@ -17,6 +17,12 @@ export function showsRefusedLabel(canvas: Element): boolean {
   );
 }
 
+export function saveOpenLabels(within: ParentNode): void {
+  for (const label of within.querySelectorAll('.ok-mermaid-svg [contenteditable="true"]')) {
+    label.dispatchEvent(new FocusEvent('blur', { relatedTarget: label.ownerDocument.body }));
+  }
+}
+
 export function commitDiagramEditIn(preview: Element | null): Promise<boolean> | undefined {
   const canvas = preview?.querySelector('.ok-mermaid-svg');
   return canvas ? viewsByCanvas.get(canvas)?.commitEdit() : undefined;

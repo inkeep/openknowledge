@@ -159,7 +159,7 @@ patchedDependencies:
   '@tiptap/extension-drag-handle@3.30.5': b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013
   '@tiptap/react@3.30.5': ba0e781a191fd9bef1878a0e7e68397f1fa9b53348a3001ee6249aa209b21dd6
   '@tiptap/y-tiptap@3.0.7': 60d303b4fea46089aaa7c8a55b0897c84063128738085928805098eaa6d7eda0
-  '@visimer/dom@2.0.1': d46db0dddf243376aa868e7d0df04b2ce62960602d0a0decbf9da115a0e99679
+  '@visimer/dom@2.0.1': 82a3906d1ce83f00eb88629f6753df28b03ccafe0ee89e2b4d2b7f299de60444
   '@vitest/browser@5.1.2': a00ca6215104b391293042c5dc46c15924ac8450f87be95420a6be28b5a4c815
   '@xterm/xterm@6.0.0': eca55493b44dd4ecc8681b7386e02d3c9316a91db8634c2d2a4a9228f6762efa
   chokidar@5.0.0: e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006
@@ -620,7 +620,7 @@ importers:
         version: 2.0.1
       '@visimer/dom':
         specifier: ^2.0.1
-        version: 2.0.1(patch_hash=d46db0dddf243376aa868e7d0df04b2ce62960602d0a0decbf9da115a0e99679)(mermaid@13.0.0)(pele@1.13.0)
+        version: 2.0.1(patch_hash=82a3906d1ce83f00eb88629f6753df28b03ccafe0ee89e2b4d2b7f299de60444)(mermaid@13.0.0)(pele@1.13.0)
       '@xterm/addon-fit':
         specifier: 0.11.0
         version: 0.11.0
@@ -26897,7 +26897,7 @@ snapshots:
 
   '@visimer/core@2.0.1': {}
 
-  '@visimer/dom@2.0.1(patch_hash=d46db0dddf243376aa868e7d0df04b2ce62960602d0a0decbf9da115a0e99679)(mermaid@13.0.0)(pele@1.13.0)':
+  '@visimer/dom@2.0.1(patch_hash=82a3906d1ce83f00eb88629f6753df28b03ccafe0ee89e2b4d2b7f299de60444)(mermaid@13.0.0)(pele@1.13.0)':
     dependencies:
       '@visimer/core': 2.0.1
     optionalDependencies:

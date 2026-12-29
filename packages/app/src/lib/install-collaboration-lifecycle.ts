@@ -15,6 +15,7 @@ export interface InstallCollaborationLifecycleOptions {
   lifecycle?: CollaborationLifecycle;
   windowObj?: WindowLike;
   documentObj?: DocumentLike;
+  beforeSuspend?: () => void;
 }
 
 export function installCollaborationLifecycle(
@@ -26,7 +27,10 @@ export function installCollaborationLifecycle(
   if (!windowObj || !documentObj) return undefined;
   const lifecycle = options.lifecycle ?? getCollaborationLifecycle();
   const setVisibility = () => lifecycle.setHidden(documentObj.hidden);
-  const suspend = () => lifecycle.suspendNow();
+  const suspend = () => {
+    options.beforeSuspend?.();
+    lifecycle.suspendNow();
+  };
   const resumeWhenVisible = () => {
     lifecycle.setHidden(documentObj.hidden);
     if (!documentObj.hidden) lifecycle.resume();
