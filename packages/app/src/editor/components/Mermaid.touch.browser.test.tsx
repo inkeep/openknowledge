@@ -107,6 +107,17 @@ test('swipe reads the page, tap expands the drawing, pinch and drag explore it, 
     const centered = drawing();
     expect(centered.left + centered.width / 2).toBeCloseTo(innerWidth / 2, 0);
   });
+  await tapElementCenter(within(dialog).getByRole('button', { name: 'Find' }));
+  const search = page.getByRole('dialog').getByRole('textbox', { name: 'Find', exact: true });
+  await expect.element(search).toHaveFocus();
+  await search.fill('Review');
+  await expect
+    .element(page.getByRole('dialog').getByTestId('find-replace-bar').getByRole('status'))
+    .toMatchTextContent(/1 \/ 1/);
+  await tapElementCenter(within(dialog).getByRole('button', { name: 'Close find' }));
+  await expect
+    .element(page.getByRole('dialog').getByRole('button', { name: 'Find' }))
+    .toHaveFocus();
   await tapElementCenter(within(dialog).getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(reader.scrollTop).toBe(offset);

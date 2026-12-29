@@ -3,7 +3,7 @@ import { Mark, type Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type {
   FindCommentMatch,
   FindCommentText,
-  FindMatchPart,
+  FindInlinePart,
   FindMatchRange,
   FindNodeText,
   FindOptions,
@@ -190,7 +190,7 @@ interface InlineSpan {
   end: number;
 }
 
-function matchedPart(span: InlineSpan, text: string, start: number, end: number): FindMatchPart {
+function matchedPart(span: InlineSpan, text: string, start: number, end: number): FindInlinePart {
   const left = Math.max(span.start, start);
   const right = Math.min(span.end, end);
   const value = text.slice(left, right);
@@ -223,7 +223,7 @@ export function findLiteralMatchesInDoc(
       const start = lines.toRawOffset(match.start);
       const end = lines.toRawOffset(match.end);
       while (spans[first].end <= start) first++;
-      const parts: FindMatchPart[] = [];
+      const parts: FindInlinePart[] = [];
       for (let i = first; i < spans.length && spans[i].start < end; i++) {
         parts.push(matchedPart(spans[i], text, start, end));
       }

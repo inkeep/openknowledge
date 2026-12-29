@@ -1,5 +1,6 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { Selection } from '@tiptap/pm/state';
+import type { DiagramLabel, DiagramTexts } from './diagram-text';
 
 export interface FindOptions {
   caseSensitive: boolean;
@@ -14,6 +15,7 @@ interface FindTextMatch {
 }
 
 export type FindRenderedText =
+  | DiagramLabel
   | { target: 'atom'; text: string; searchPrefixes?: readonly string[] }
   | { target: 'prop'; prop: string; text: string };
 
@@ -26,9 +28,11 @@ export type FindRenderedMatch = FindRenderedText & {
 
 export type FindMatchPart = FindTextMatch | FindRenderedMatch;
 
+export type FindInlinePart = Extract<FindMatchPart, { target: 'text' | 'atom' }>;
+
 export type FindMatchRange =
   | FindMatchPart
-  | { target: 'mixed'; from: number; to: number; text: string; parts: FindMatchPart[] };
+  | { target: 'mixed'; from: number; to: number; text: string; parts: FindInlinePart[] };
 
 export type FindMatchTarget = FindMatchPart['target'];
 
@@ -48,7 +52,7 @@ export interface FindCommentMatch {
 
 export type FindMatch = FindMatchRange | FindCommentMatch;
 
-export function findMatchParts(match: FindMatch): FindMatchPart[] {
+export function findMatchParts(match: FindMatch): readonly FindMatchPart[] {
   if (match.target === 'comment') return [];
   return match.target === 'mixed' ? match.parts : [match];
 }
@@ -61,6 +65,8 @@ export interface FindReplacePluginState {
   activeIndex: number;
   matches: readonly FindMatch[];
   comments: readonly FindCommentText[];
+  diagrams?: DiagramTexts;
+  pendingDiagram?: Pick<DiagramLabel, 'caption' | 'occurrence'> & { from: number; start: number };
   ownedSelection: Selection | null;
 }
 

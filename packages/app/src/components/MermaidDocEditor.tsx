@@ -5,6 +5,7 @@
  */
 
 import { syntaxHighlighting } from '@codemirror/language';
+import { openSearchPanel } from '@codemirror/search';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
@@ -15,6 +16,7 @@ import { useTheme } from 'next-themes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { panelBesideText } from '@/components/panel-beside-text';
+import { registerDiagramFind } from '@/editor/active-editor';
 import {
   codeMirrorContentAttributes,
   relabelCodeMirrorContent,
@@ -198,7 +200,9 @@ function MermaidSourcePane({
     if (lastScroll) entry.view.dispatch({ effects: lastScroll });
     cmEntryRef.current = entry;
     registerFullPageCmView(documentPath, entry.view, 'mermaidDocEditor');
+    const unregisterFind = registerDiagramFind(documentPath, () => openSearchPanel(entry.view));
     return () => {
+      unregisterFind();
       cmEntryRef.current = null;
       unregisterFullPageCmView(documentPath, entry.view);
       parkCmEditor(entry);
@@ -395,6 +399,7 @@ export function MermaidDocEditor({
           <div className="flex h-full min-h-0 flex-col p-3">
             <MermaidView
               ref={diagramRef}
+              documentPath={documentPath}
               chart={editorTextForSource(source)}
               editBinding={editBinding}
               className="min-h-0 flex-1"

@@ -53,6 +53,7 @@ import {
 } from '@/editor/code-mirror-content-attributes';
 import { ignoreNonTextPaste } from '@/editor/code-mirror-paste';
 import { leaveMarkdownList } from '../extensions/leave-markdown-list';
+import { searchPhrases, sourceSearchKeymap } from '../source-mode-setup';
 import { propEditorHighlight } from './CodeMirrorPropInput';
 import { commitLabelBeingEdited } from './commit-label-being-edited';
 import { commitDiagramEditIn } from './focused-diagram-edit';
@@ -90,6 +91,12 @@ function resolveLanguageExtension(lang: SupportedLanguage): Extension | null {
       return null;
   }
 }
+
+const dialogSearch = keymap.of(
+  sourceSearchKeymap.map((binding) =>
+    binding.key === 'Escape' ? { ...binding, stopPropagation: true } : binding,
+  ),
+);
 
 const fromDocument = Annotation.define<true>();
 
@@ -225,6 +232,7 @@ function CodePreviewEditor({
       extensions: [
         codeMirrorContentAttributes(title),
         ignoreNonTextPaste,
+        ...(language === 'mermaid' ? [searchPhrases, dialogSearch] : []),
         lineNumbers(),
         history(),
         indentOnInput(),

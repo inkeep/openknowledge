@@ -8,12 +8,13 @@ import {
   WholeWord,
   X,
 } from 'lucide-react';
-import type { ClipboardEvent, KeyboardEvent, RefObject } from 'react';
+import { type ClipboardEvent, type KeyboardEvent, type RefObject, useId } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { Toggle } from '@/components/ui/base-toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
+import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { shownWordsOfCopy } from '../clipboard/own-clipboard-text';
 
 function pasteAsShown(event: ClipboardEvent<HTMLInputElement>) {
@@ -27,54 +28,54 @@ function pasteAsShown(event: ClipboardEvent<HTMLInputElement>) {
 interface FindReplaceBarProps {
   findInputRef: RefObject<HTMLInputElement | null>;
   query: string;
-  replacement: string;
-  replaceOpen: boolean;
+  replace?: {
+    value: string;
+    open: boolean;
+    enabled: boolean;
+    onChange: (replacement: string) => void;
+    onOpenChange: (open: boolean) => void;
+    current: () => void;
+    all: () => void;
+  };
   caseSensitive: boolean;
   wholeWord: boolean;
   current: number;
   total: number;
-  canReplace: boolean;
   inComment: boolean;
+  context?: string;
   onQueryChange: (query: string) => void;
-  onReplacementChange: (replacement: string) => void;
-  onReplaceOpenChange: (open: boolean) => void;
   onCaseSensitiveChange: (caseSensitive: boolean) => void;
   onWholeWordChange: (wholeWord: boolean) => void;
   onNext: () => void;
   onPrevious: () => void;
-  onReplaceCurrent: () => void;
-  onReplaceAll: () => void;
   onClose: () => void;
 }
 
 export function FindReplaceBar({
   findInputRef,
   query,
-  replacement,
-  replaceOpen,
+  replace,
   caseSensitive,
   wholeWord,
   current,
   total,
-  canReplace,
   inComment,
+  context,
   onQueryChange,
-  onReplacementChange,
-  onReplaceOpenChange,
   onCaseSensitiveChange,
   onWholeWordChange,
   onNext,
   onPrevious,
-  onReplaceCurrent,
-  onReplaceAll,
   onClose,
 }: FindReplaceBarProps) {
   const { t } = useLingui();
+  const findId = useId();
   const hasQuery = query.length > 0;
   const hasMatch = total > 0;
   const statusText = !hasQuery ? '' : !hasMatch ? t`No results` : `${current} / ${total}`;
 
   function handleFindKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (isNativeImeCompositionKey(event.nativeEvent)) return;
     if (event.key === 'Enter') {
       event.preventDefault();
       if (event.shiftKey) onPrevious();
@@ -88,7 +89,7 @@ export function FindReplaceBar({
   function handleReplaceKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === 'Enter') {
       event.preventDefault();
-      onReplaceCurrent();
+      replace?.current();
     } else if (event.key === 'Escape') {
       event.preventDefault();
       onClose();
@@ -100,16 +101,16 @@ export function FindReplaceBar({
       data-testid="find-replace-bar"
       data-find-current={current}
       data-find-total={total}
-      aria-label={t`Find and replace`}
+      aria-label={replace ? t`Find and replace` : t`Find`}
       className="subtle-scrollbar pointer-events-auto flex max-w-[min(100%,720px)] overflow-y-auto max-sm:w-full @max-2xl:flex-wrap @max-sm:pointer-coarse:gap-x-0 touch-manipulation items-center gap-1 rounded-[calc(var(--radius)+2px)] border border-input bg-popover/95 p-1 text-popover-foreground shadow-md shadow-black/10 backdrop-blur"
     >
-      <label className="sr-only" htmlFor="ok-find-input">
+      <label className="sr-only" htmlFor={findId}>
         <Trans>Find</Trans>
       </label>
       <InputGroup className="h-7 w-56 rounded-[min(var(--radius-md),12px)] min-w-40 @max-2xl:flex-1 @max-xs:min-w-full">
         <InputGroupInput
           ref={findInputRef}
-          id="ok-find-input"
+          id={findId}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={handleFindKeyDown}
@@ -168,6 +169,7 @@ export function FindReplaceBar({
         className="min-w-14 px-1 text-right max-sm:min-w-0 max-sm:empty:sr-only @max-xs:me-auto @max-sm:pointer-coarse:px-0 text-muted-foreground text-xs tabular-nums shrink-0"
       >
         {statusText}
+        {hasMatch && context && <span className="sr-only"> {context}</span>}
         {hasMatch && inComment ? <span className="sr-only"> {t`in a comment`}</span> : null}
       </span>
 
@@ -211,28 +213,30 @@ export function FindReplaceBar({
         </TooltipContent>
       </Tooltip>
 
-      <Tooltip disableHoverablePopup>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant={replaceOpen ? 'secondary' : 'ghost'}
-              size="icon-sm"
-              aria-label={replaceOpen ? t`Hide replace` : t`Show replace`}
-              aria-expanded={replaceOpen}
-              aria-controls={replaceOpen ? 'ok-replace-input' : undefined}
-              onClick={() => onReplaceOpenChange(!replaceOpen)}
-            />
-          }
-        >
-          <Replace data-icon="inline-start" aria-hidden="true" />
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          {replaceOpen ? <Trans>Hide replace</Trans> : <Trans>Show replace</Trans>}
-        </TooltipContent>
-      </Tooltip>
+      {replace && (
+        <Tooltip disableHoverablePopup>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant={replace.open ? 'secondary' : 'ghost'}
+                size="icon-sm"
+                aria-label={replace.open ? t`Hide replace` : t`Show replace`}
+                aria-expanded={replace.open}
+                aria-controls={replace.open ? 'ok-replace-input' : undefined}
+                onClick={() => replace.onOpenChange(!replace.open)}
+              />
+            }
+          >
+            <Replace data-icon="inline-start" aria-hidden="true" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {replace.open ? <Trans>Hide replace</Trans> : <Trans>Show replace</Trans>}
+          </TooltipContent>
+        </Tooltip>
+      )}
 
-      {replaceOpen ? (
+      {replace?.open ? (
         <>
           <div aria-hidden="true" className="hidden basis-full @max-2xl:block" />
           <label className="sr-only" htmlFor="ok-replace-input">
@@ -240,8 +244,8 @@ export function FindReplaceBar({
           </label>
           <Input
             id="ok-replace-input"
-            value={replacement}
-            onChange={(event) => onReplacementChange(event.target.value)}
+            value={replace.value}
+            onChange={(event) => replace.onChange(event.target.value)}
             onKeyDown={handleReplaceKeyDown}
             onPaste={pasteAsShown}
             placeholder={t`Replace`}
@@ -258,8 +262,8 @@ export function FindReplaceBar({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={t`Replace current match`}
-                  disabled={!canReplace}
-                  onClick={onReplaceCurrent}
+                  disabled={!replace.enabled}
+                  onClick={replace.current}
                 />
               }
             >
@@ -278,8 +282,8 @@ export function FindReplaceBar({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={t`Replace all matches`}
-                  disabled={!canReplace}
-                  onClick={onReplaceAll}
+                  disabled={!replace.enabled}
+                  onClick={replace.all}
                 />
               }
             >

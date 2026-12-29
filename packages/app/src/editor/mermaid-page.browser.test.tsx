@@ -1,11 +1,16 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { act } from '@testing-library/react';
-import type { Editor } from '@tiptap/core';
+import { type Editor, isMacOS } from '@tiptap/core';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, type Locator, page, userEvent } from 'vitest/browser';
+import { getDiagramFind } from '@/editor/active-editor';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
-import { moveHeldPointer, pressPointerOn } from '../../tests/foundation/native-pointer.test-helper';
+import {
+  clickWithPointer,
+  moveHeldPointer,
+  pressPointerOn,
+} from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { scheduleInlineMermaid } from './components/inline-mermaid-admission';
@@ -556,6 +561,104 @@ test('removing a stalled chart admits the newly visible chart after scrolling', 
   expect(started).toEqual([removed, current]);
 });
 
+test('Next brings the only match back after a zoom, including without custom highlights', async () => {
+  const chart =
+    'flowchart LR\nA[Western] --> B[Central] --> C[Waterfront] --> D[Plaza] --> E[Eastern]';
+  const viewer = renderWithI18n(
+    <div style={{ width: 400, height: 360 }}>
+      <MermaidView chart={chart} className="h-full" />
+    </div>,
+  );
+  onTestFinished(() => viewer.unmount());
+  const target = page.getByRole('img').getByText('Western', { exact: true });
+  await expect.element(target).toBeVisible();
+  await loadPanzoom();
+  const host = target.element().closest('.ok-mermaid-svg');
+  if (!host) throw new Error('Missing diagram viewport');
+  await expect.poll(() => host.querySelector('svg')?.style.transform).toBeTruthy();
+  const saved = Object.getOwnPropertyDescriptor(CSS, 'highlights');
+  Reflect.deleteProperty(CSS, 'highlights');
+  expect(CSS.highlights).toBeUndefined();
+  onTestFinished(() => {
+    if (saved) Object.defineProperty(CSS, 'highlights', saved);
+    else Reflect.deleteProperty(CSS, 'highlights');
+  });
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  const bar = page.getByTestId('find-replace-bar');
+  await bar.getByRole('textbox', { name: 'Find', exact: true }).fill('Western');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  const left = () =>
+    target.element().getBoundingClientRect().left - host.getBoundingClientRect().left;
+  const zoom = page.getByRole('button', { name: 'Zoom in', exact: true });
+  for (let i = 0; i < 4; i++) {
+    await zoom.click();
+    await settleAnimations();
+  }
+  expect(left()).toBeLessThan(0);
+  await bar.getByRole('button', { name: 'Next match', exact: true }).click();
+  await expect.poll(left).toBeGreaterThan(0);
+  await expect
+    .poll(
+      () =>
+        viewer.container.querySelector('[data-diagram-find-active]')?.getBoundingClientRect().left,
+    )
+    .toBeCloseTo(target.element().getBoundingClientRect().left, 0);
+});
+
+test('a shorter result set cannot bring back an old diagram position', async () => {
+  const viewer = renderWithI18n(
+    <MermaidView chart={'flowchart LR\nA[Harbor] --> B[harbor] --> C[harbor]'} />,
+  );
+  onTestFinished(() => viewer.unmount());
+  await expect.element(page.getByText('Harbor', { exact: true })).toBeVisible();
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  const bar = page.getByTestId('find-replace-bar');
+  await bar.getByRole('textbox', { name: 'Find', exact: true }).fill('Harbor');
+  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  await expect.element(bar).toMatchTextContent(/3 \/ 3/);
+  const toggle = bar.getByRole('button', { name: 'Match case' });
+  await toggle.click();
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await bar.getByRole('button', { name: 'Next match', exact: true }).click();
+  await toggle.click();
+  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+});
+
+test('closing the second diagram search preserves the first highlight', async () => {
+  const drawing = renderWithI18n(
+    <>
+      <section aria-label="Left chart">
+        <MermaidView documentPath="left.mmd" chart={'flowchart LR\nA[Travel] --> B[Stop]'} />
+      </section>
+      <section aria-label="Right chart">
+        <MermaidView documentPath="right.mmd" chart={'flowchart LR\nA[Stay] --> B[Rest]'} />
+      </section>
+    </>,
+  );
+  onTestFinished(() => drawing.unmount());
+  for (const [file, region, word] of [
+    ['left.mmd', 'Left chart', 'Travel'],
+    ['right.mmd', 'Right chart', 'Stay'],
+  ]) {
+    const chart = page.getByRole('region', { name: region });
+    await expect.element(chart.getByText(word, { exact: true })).toBeVisible();
+    act(() => getDiagramFind(file)?.());
+    await chart.getByRole('textbox', { name: 'Find', exact: true }).fill(word);
+    await expect
+      .element(chart.getByTestId('find-replace-bar').getByRole('status'))
+      .toMatchTextContent(/1 \/ 1/);
+  }
+  const marked = () =>
+    Array.from(
+      CSS.highlights.get('ok-find-active') ?? [],
+      (r) => r.startContainer.textContent,
+    ).sort();
+  expect(marked()).toEqual(['Stay', 'Travel']);
+  await userEvent.keyboard('{Escape}');
+  expect(marked()).toEqual(['Travel']);
+});
+
 describe('a label edited in the diagram', () => {
   const saved = (editor: Editor) => markdown.serialize(editor.getJSON());
 
@@ -587,6 +690,125 @@ describe('a label edited in the diagram', () => {
     await label(name).dblClick();
     await userEvent.keyboard(`{ArrowRight}{${modifier}>}a{/${modifier}}Harbor{Enter}`);
     await expect.poll(() => saved(editor)).toBe(`${source.replace(name, 'Harbor')}\n`);
+  });
+
+  test.each([
+    ['node', 'flowchart LR\nA[Harbor] -->|Signal| B[Road]', 'Harbor'],
+    ['edge', 'flowchart LR\nA[Harbor] -->|Signal| B[Road]', 'Signal'],
+    ['message', 'sequenceDiagram\nGuide->>Reader: Signal', 'Signal'],
+  ])('Find searches the live %s without ending the edit', async (_, chart, word) => {
+    const { editor } = await renderDiagramPage(fence(chart));
+    await label(word).dblClick();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Lighthouse');
+    const editing = document.activeElement;
+    await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+    const find = page.getByRole('textbox', { name: 'Find', exact: true });
+    await expect.element(find).toHaveFocus();
+    await find.fill('Lighthouse');
+    const bar = page.getByTestId('find-replace-bar');
+    await expect.element(bar).toHaveAttribute('data-find-total', '1');
+    await find.fill(word);
+    await expect.element(bar).toHaveAttribute('data-find-total', '0');
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => document.activeElement).toBe(editing);
+    await userEvent.keyboard('{Escape}');
+    await expect
+      .poll(() =>
+        editor.view.dom.querySelector('.mw-inplace-editor, .mw-svg-host [contenteditable="true"]'),
+      )
+      .toBeNull();
+    await expect.element(label(word)).toBeVisible();
+    await expect.poll(() => saved(editor)).toContain(chart);
+  });
+
+  test('a press inside Find keeps the draft while leaving both commits it', async () => {
+    const { editor } = await renderDiagramPage(
+      ['Harbor notes', fence('sequenceDiagram\nGuide->>Reader: Signal')].join('\n\n'),
+    );
+    await label('Signal').dblClick();
+    await userEvent.keyboard(
+      '{ControlOrMeta>}a{/ControlOrMeta}Bright{ControlOrMeta>}f{/ControlOrMeta}',
+    );
+    const field = page.getByRole('textbox', { name: 'Find', exact: true });
+    await field.fill('Absent');
+    const bar = page.getByTestId('find-replace-bar');
+    await bar.getByRole('status').click();
+    expect(field.element()).toHaveFocus();
+    const next = bar.getByRole('button', { name: 'Next match', exact: true });
+    await expect.element(next).toBeDisabled();
+    await clickWithPointer(next.element());
+    expect(field.element()).toHaveFocus();
+    expect(saved(editor)).toContain('Reader: Signal');
+    await label('Harbor notes').click();
+    await expect.element(bar).not.toBeInTheDocument();
+    await expect.poll(() => saved(editor)).toContain('Reader: Bright');
+  });
+
+  test('closing Find leaves a draft ready for more typing and Enter', async () => {
+    const { editor } = await renderDiagramPage(fence('sequenceDiagram\nGuide->>Reader: Signal'));
+    await label('Signal').dblClick();
+    await userEvent.keyboard(
+      '{ControlOrMeta>}a{/ControlOrMeta}Bright{ArrowLeft}{ArrowLeft}{ArrowLeft}{ControlOrMeta>}f{/ControlOrMeta}',
+    );
+    const field = page.getByRole('textbox', { name: 'Find', exact: true });
+    await expect.element(field).toHaveFocus();
+    await field.fill('Bright');
+    await page.getByRole('button', { name: 'Close find' }).click();
+    expect(saved(editor)).toContain('Reader: Signal');
+    await userEvent.keyboard('X{Enter}');
+    await expect.poll(() => saved(editor)).toContain('Reader: BriXght');
+  });
+
+  test('Find in Mermaid source searches the code, not the preview', async () => {
+    const { editor } = await renderDiagramPage(
+      fence('flowchart LR\n%% Secretmoss\nA[Harbor] --> B[Road]'),
+    );
+    await expect.element(label('Harbor')).toBeVisible();
+    editor.view.dom.querySelector<HTMLElement>('[data-testid="jsx-component-edit-btn"]')?.click();
+    const source = page.getByTestId('ok-code-preview-edit-modal-source');
+    await expect.element(source.getByRole('textbox')).toBeVisible();
+    await expect
+      .element(
+        page.getByTestId('ok-code-preview-edit-modal-preview').getByText('Harbor', { exact: true }),
+      )
+      .toBeVisible();
+    await source.getByRole('textbox').click();
+    await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+    expect(source.element().querySelector('.cm-search')).toBeTruthy();
+    expect(document.querySelector('[data-testid="find-replace-bar"]')).toBeNull();
+    await userEvent.keyboard('Secretmoss{Enter}');
+    expect(source.element().querySelector('.cm-searchMatch')?.textContent).toContain('Secretmoss');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(source.getByRole('textbox')).toHaveFocus();
+    await userEvent.keyboard(isMacOS() ? '{Meta>}{Alt>}f{/Alt}{/Meta}' : '{Control>}h{/Control}');
+    await expect.poll(() => document.activeElement?.closest('.cm-search')).toBeTruthy();
+    const content = source.element().querySelector<HTMLElement>('.cm-content');
+    if (!content) throw new Error('Missing source editor');
+    content.focus();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(source.getByRole('textbox')).toHaveFocus();
+    expect(source.element().querySelector('.cm-search')).toBeNull();
+  });
+
+  test('Find on the expanded canvas stays inside the dialog', async () => {
+    const { editor } = await renderDiagramPage(
+      fence('flowchart LR\nA[Harbor] -->|Signal| B[Road]'),
+    );
+    await expect.element(label('Harbor')).toBeVisible();
+    editor.view.dom.querySelector<HTMLElement>('[data-testid="jsx-component-expand-btn"]')?.click();
+    const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' });
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText('Signal', { exact: true })).toBeVisible();
+    await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+    const query = dialog.getByRole('textbox', { name: 'Find', exact: true });
+    await expect.element(query).toHaveFocus();
+    await query.fill('Signal');
+    await expect
+      .element(dialog.getByTestId('find-replace-bar'))
+      .toHaveAttribute('data-find-total', '1');
+    await userEvent.keyboard('{Escape}');
+    await expect.element(query).not.toBeInTheDocument();
+    await expect.element(dialog).toBeVisible();
   });
 
   test('Select All on a Russian keyboard replaces just the label', async () => {

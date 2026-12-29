@@ -5,6 +5,9 @@ import { NodeSelection, Plugin, PluginKey, Selection, TextSelection } from '@tip
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { EDITOR_BUBBLE_MENU_KEY } from '../bubble-menu/bubble-menu-key';
+import { getEditorView } from '../utils/get-editor-view';
+import { type DiagramTexts, pageDiagramTexts } from './diagram-text';
+import { marksChanged } from './find-highlights';
 import { paintNodeMatchHighlights } from './find-node-highlights';
 import { findRenderedNodeText } from './find-node-text';
 import {
@@ -26,6 +29,7 @@ import {
 
 interface SetFindQueryMeta {
   type: 'setQuery';
+  diagrams?: DiagramTexts;
   query: string;
   options?: Partial<FindOptions>;
   activeIndex?: number;
@@ -83,9 +87,17 @@ function findMatches(
   query: string,
   options: FindOptions,
   comments: readonly FindCommentText[],
+  diagrams?: DiagramTexts,
 ): FindMatch[] {
+  const occurrence = new Map<ProseMirrorNode, number>();
   return [
-    ...findLiteralMatchesInDoc(doc, query, options, findRenderedNodeText),
+    ...findLiteralMatchesInDoc(doc, query, options, (node) => {
+      const labels = diagrams?.get(node);
+      if (!labels) return findRenderedNodeText(node);
+      const index = occurrence.get(node) ?? 0;
+      occurrence.set(node, index + 1);
+      return labels[index] ?? [];
+    }),
     ...findLiteralMatchesInComments(comments, query, options),
   ];
 }
@@ -93,6 +105,7 @@ function findMatches(
 function matchSelection(doc: ProseMirrorNode, match: FindMatch): Selection | null {
   switch (match.target) {
     case 'comment':
+    case 'diagram':
       return null;
     case 'mixed':
     case 'text':
@@ -112,13 +125,17 @@ function selectMatch(tr: Transaction, match: FindMatch | undefined): Transaction
   return selection ? tr.setSelection(selection).setMeta(EDITOR_BUBBLE_MENU_KEY, 'hide') : tr;
 }
 
-const MATCH_CLASS: Record<FindMatchTarget, string> = {
+const MATCH_CLASS: Record<Exclude<FindMatchTarget, 'diagram'>, string> = {
   text: 'ok-find-match',
   atom: 'ok-find-atom-match',
   prop: 'ok-find-prop-match',
 };
 
-function matchDecoration(doc: ProseMirrorNode, match: FindMatchPart, active: boolean): Decoration {
+function matchDecoration(
+  doc: ProseMirrorNode,
+  match: Exclude<FindMatchPart, { target: 'diagram' }>,
+  active: boolean,
+): Decoration {
   const base = MATCH_CLASS[match.target];
   const attrs = { class: active ? `${base} ${base}-active` : base };
   if (match.target !== 'text') return Decoration.node(match.from, match.to, attrs);
@@ -140,19 +157,22 @@ function recomputeState(
   options: FindOptions,
   activeIndex: number,
   comments: readonly FindCommentText[],
+  diagrams?: DiagramTexts,
 ): Omit<FindReplacePluginState, 'ownedSelection'> {
-  const matches = findMatches(state.doc, query, options, comments);
+  const matches = findMatches(state.doc, query, options, comments, diagrams);
   return {
     query,
     options,
     activeIndex: normalizeActiveIndex(activeIndex, matches.length),
     matches,
     comments,
+    diagrams,
   };
 }
 
 function nextIndex(current: number, total: number, direction: 1 | 0 | -1): number {
   if (total <= 0) return 0;
+  if (current < 0) return direction === -1 ? total - 1 : 0;
   return (normalizeActiveIndex(current, total) + direction + total) % total;
 }
 
@@ -213,6 +233,7 @@ export function createReplaceAllFindMatchesTransaction(
     pluginState.query,
     pluginState.options,
     pluginState.comments,
+    pluginState.diagrams,
   );
   const activeIndex = normalizeActiveIndex(0, nextMatches.length);
   const nextMatch = nextMatches[activeIndex];
@@ -234,7 +255,7 @@ function selectMatchTransaction(state: EditorState, activeIndex: number): Transa
     } satisfies FindReplaceMeta),
     match,
   );
-  return match.target === 'comment' ? tr : tr.scrollIntoView();
+  return match.target === 'comment' || match.target === 'diagram' ? tr : tr.scrollIntoView();
 }
 
 export function getFindReplaceState(state: EditorState) {
@@ -275,16 +296,69 @@ function ownedSelectionAfter(
   return mapped.eq(selection) ? mapped : null;
 }
 
+function sameFindTarget(a: FindMatch, b: FindMatch, tr: Transaction): boolean {
+  if (a.target === 'comment' || b.target === 'comment')
+    return (
+      a.target === 'comment' &&
+      b.target === 'comment' &&
+      a.messageId === b.messageId &&
+      a.threadId === b.threadId &&
+      a.occurrence === b.occurrence
+    );
+  if (
+    a.target !== b.target ||
+    tr.mapping.map(a.from) !== b.from ||
+    tr.mapping.map(a.to, -1) !== b.to
+  )
+    return false;
+  if (a.target === 'diagram' && b.target === 'diagram')
+    return a.runs[0]?.node === b.runs[0]?.node && a.start === b.start;
+  if (a.target === 'prop' && b.target === 'prop') return a.prop === b.prop && a.start === b.start;
+  if (a.target === 'atom' && b.target === 'atom') return a.start === b.start;
+  return true;
+}
+
+function keepFindTarget(
+  previous: FindReplacePluginState,
+  next: Omit<FindReplacePluginState, 'ownedSelection'>,
+  tr: Transaction,
+) {
+  const current = previous.matches[previous.activeIndex];
+  if (current) {
+    const index = next.matches.findIndex((match) => sameFindTarget(current, match, tr));
+    if (index !== -1) return { ...next, activeIndex: index };
+  }
+  const diagram = current?.target === 'diagram' ? current : previous.pendingDiagram;
+  if (!diagram) return next;
+  const { caption, start, occurrence } = diagram;
+  const mapped = tr.mapping.mapResult(diagram.from);
+  const from = mapped.deleted ? tr.mapping.map(diagram.from, -1) : mapped.pos;
+  const activeIndex = next.matches.findIndex(
+    (match) =>
+      match.target === 'diagram' &&
+      match.from === from &&
+      match.caption === caption &&
+      match.occurrence === occurrence &&
+      match.start === start,
+  );
+  return {
+    ...next,
+    activeIndex,
+    pendingDiagram: activeIndex < 0 ? { from, caption, start, occurrence } : undefined,
+  };
+}
+
 function applyFindMeta(
   previous: FindReplacePluginState,
   meta: FindReplaceMeta | undefined,
-  docChanged: boolean,
+  tr: Transaction,
   newState: EditorState,
 ) {
-  let { query, options, activeIndex, comments } = previous;
+  let { query, options, activeIndex, comments, diagrams } = previous;
 
   if (meta?.type === 'setQuery') {
     query = meta.query;
+    diagrams = meta.diagrams;
     options = { ...options, ...meta.options };
     activeIndex = meta.activeIndex ?? 0;
     comments = meta.comments ?? comments;
@@ -293,12 +367,21 @@ function applyFindMeta(
     activeIndex = meta.activeIndex ?? activeIndex;
   } else if (meta?.type === 'setActiveIndex') {
     activeIndex = meta.activeIndex;
-  } else if (!docChanged) {
+  } else if (!tr.docChanged) {
     return previous;
   }
 
   if (query.length === 0) return { query, options, activeIndex: 0, matches: [], comments };
-  return recomputeState(newState, query, options, activeIndex, comments);
+  const next = recomputeState(newState, query, options, activeIndex, comments, diagrams);
+  if (
+    (!meta || meta.type === 'setQuery') &&
+    query === previous.query &&
+    activeIndex === previous.activeIndex &&
+    (diagrams || previous.diagrams || previous.pendingDiagram)
+  ) {
+    return keepFindTarget(previous, next, tr);
+  }
+  return next;
 }
 
 export function findReplacePlugin(): Plugin {
@@ -310,7 +393,7 @@ export function findReplacePlugin(): Plugin {
         const meta = tr.getMeta(findReplacePluginKey) as FindReplaceMeta | undefined;
         if (meta?.type === 'clear') return EMPTY_FIND_STATE;
 
-        const next = applyFindMeta(previous, meta, tr.docChanged, newState);
+        const next = applyFindMeta(previous, meta, tr, newState);
         const ownedSelection = ownedSelectionAfter(
           tr,
           meta,
@@ -328,8 +411,36 @@ export function findReplacePlugin(): Plugin {
         clear = paintNodeMatchHighlights(editorView, getFindReplaceState(editorView.state));
       };
       repaint();
-      const nodeViewRewrites = new MutationObserver(repaint);
+      const nodeViewRewrites = new MutationObserver((changes) => {
+        if (changes.every(marksChanged)) return;
+        const { query, activeIndex } = getFindReplaceState(editorView.state);
+        if (
+          query &&
+          changes.some((change) => {
+            if (marksChanged(change)) return false;
+            const { target, type } = change;
+            const element = target instanceof Element ? target : target.parentElement;
+            if (type === 'attributes') return !!element?.querySelector('.ok-mermaid-svg');
+            if (element?.closest('[data-component-type="mermaid"]')) return true;
+            return [...change.removedNodes, ...change.addedNodes].some(
+              (node) =>
+                node instanceof Element &&
+                (node.matches('.ok-mermaid-svg') || node.querySelector('.ok-mermaid-svg')),
+            );
+          })
+        ) {
+          editorView.dispatch(
+            editorView.state.tr.setMeta(findReplacePluginKey, {
+              type: 'setQuery',
+              query,
+              activeIndex,
+              diagrams: pageDiagramTexts(editorView),
+            } satisfies FindReplaceMeta),
+          );
+        } else repaint();
+      });
       nodeViewRewrites.observe(editorView.dom, {
+        attributeFilter: ['open', 'hidden'],
         childList: true,
         characterData: true,
         subtree: true,
@@ -350,9 +461,9 @@ export function findReplacePlugin(): Plugin {
         return DecorationSet.create(
           state.doc,
           pluginState.matches.flatMap((match, index) =>
-            findMatchParts(match).map((part) =>
-              matchDecoration(state.doc, part, index === pluginState.activeIndex),
-            ),
+            findMatchParts(match)
+              .filter((part) => part.target !== 'diagram')
+              .map((part) => matchDecoration(state.doc, part, index === pluginState.activeIndex)),
           ),
         );
       },
@@ -367,12 +478,14 @@ export const TiptapFindReplace = Extension.create({
     return {
       setFindQuery:
         (query, payload) =>
-        ({ state, dispatch }) => {
+        ({ state, dispatch, editor }) => {
           if (!dispatch) return true;
+          const view = getEditorView(editor);
           dispatch(
             state.tr.setMeta(findReplacePluginKey, {
               type: 'setQuery',
               query,
+              diagrams: query && view ? pageDiagramTexts(view) : undefined,
               options: payload?.options,
               activeIndex: payload?.activeIndex,
               comments: payload?.comments,
@@ -417,8 +530,8 @@ export const TiptapFindReplace = Extension.create({
         ({ state, dispatch }) => {
           const pluginState = getFindReplaceState(state);
           const match = pluginState.matches[pluginState.activeIndex];
-          if (!match || !dispatch) return false;
-          if (match.target !== 'text') {
+          if (!dispatch || !pluginState.matches.length) return false;
+          if (match?.target !== 'text') {
             const skipped = selectMatchTransaction(
               state,
               nextIndex(pluginState.activeIndex, pluginState.matches.length, 1),
@@ -434,6 +547,7 @@ export const TiptapFindReplace = Extension.create({
             pluginState.query,
             pluginState.options,
             pluginState.comments,
+            pluginState.diagrams,
           );
           const activeIndex = findNextActiveIndexAfterReplacement(
             nextMatches,

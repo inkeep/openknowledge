@@ -10,11 +10,12 @@ import { createActivityParks, useActivityPark } from '@/lib/activity-park.tsx';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy.ts';
 import { isChunkLoadError, isChunkLoadMessage } from '@/lib/chunk-load-error.ts';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
-import { shortcutKey } from '@/lib/keyboard-shortcuts';
+import { matchesKeyboardShortcut, shortcutKey } from '@/lib/keyboard-shortcuts';
 import { loadMermaid, MermaidResourceLoadError } from '@/lib/mermaid-renderer';
 import { createRetryingLoader } from '@/lib/retrying-loader.ts';
 import { cn } from '@/lib/utils.ts';
 import { useEditorTakesEdits } from '../document-access';
+import { DiagramFind } from '../find-replace/DiagramFind';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import { showsRefusedLabel, trackDiagramCanvas } from './focused-diagram-edit';
 import { ganttLayout } from './inline-gantt';
@@ -46,6 +47,7 @@ export interface MermaidViewHandle {
 
 interface MermaidProps {
   ref?: Ref<MermaidViewHandle>;
+  documentPath?: string;
   chart?: string;
   className?: string;
   editBinding?: MermaidSourceBinding;
@@ -165,6 +167,7 @@ const READY_STATE: RenderState = { status: 'ready' };
 
 export function MermaidView({
   ref,
+  documentPath,
   chart = '',
   className,
   editBinding,
@@ -537,7 +540,14 @@ export function MermaidView({
     const container = canvasRef.current;
     if (!container || !canEdit || !hasChart) return;
     const stop = (e: Event) => {
-      if (fullScreen && e instanceof KeyboardEvent && e.type === 'keydown' && e.key === 'Escape')
+      if (
+        e instanceof KeyboardEvent &&
+        e.type === 'keydown' &&
+        ((fullScreen && e.key === 'Escape') ||
+          matchesKeyboardShortcut(e, 'find') ||
+          matchesKeyboardShortcut(e, 'find-next') ||
+          matchesKeyboardShortcut(e, 'find-previous'))
+      )
         return;
       e.stopPropagation();
     };
@@ -653,6 +663,15 @@ export function MermaidView({
         )}
       >
         <div ref={canvasRef} className="ok-mermaid-svg flex min-h-0 flex-1" />
+        {showCanvas && (
+          <DiagramFind
+            expanded={fullScreen}
+            documentPath={documentPath}
+            canvas={canvasRef}
+            inline={inline}
+            panzoom={panzoomRef}
+          />
+        )}
         {showCanvas && (
           <MermaidNavigation
             canvas={canvasRef}

@@ -1,9 +1,31 @@
 import type { Editor } from '@tiptap/core';
 import { useSyncExternalStore } from 'react';
 import { getEditorView } from '@/editor/utils/get-editor-view';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 
 const editors = new Map<string, Editor>();
 const listeners = new Set<() => void>();
+const diagramFind = new Map<string, () => void>();
+
+registerBrainScopeReset(() => {
+  if (diagramFind.size === 0) return;
+  diagramFind.clear();
+  notifyListeners();
+});
+
+export function registerDiagramFind(documentPath: string, open: () => void): () => void {
+  diagramFind.set(documentPath, open);
+  notifyListeners();
+  return () => {
+    if (diagramFind.get(documentPath) !== open) return;
+    diagramFind.delete(documentPath);
+    notifyListeners();
+  };
+}
+
+export function getDiagramFind(documentPath: string) {
+  return diagramFind.get(documentPath);
+}
 
 function notifyListeners(): void {
   for (const listener of listeners) listener();

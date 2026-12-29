@@ -4,7 +4,7 @@ import { useId, useState, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { DropdownMenuItem } from '@/components/ui/base-dropdown-menu';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
-import { getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
+import { getDiagramFind, getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
 import {
   getFullPageCmEntryForDoc,
   subscribeFullPageCmViewRegistry,
@@ -41,9 +41,11 @@ export function FindAction({
   const canOpen = useSyncExternalStore(
     subscribeEditingSurfaces,
     () =>
-      isSourceMode || editorKind === 'text'
-        ? getFullPageCmEntryForDoc(documentPath)?.commands != null
-        : getEditorForDoc(documentPath) !== null,
+      editorKind === 'mermaid'
+        ? getDiagramFind(documentPath) !== undefined
+        : isSourceMode || editorKind === 'text'
+          ? getFullPageCmEntryForDoc(documentPath)?.commands != null
+          : getEditorForDoc(documentPath) !== null,
     () => false,
   );
   const [choice, setChoice] = useState<{ opening: number; offered: boolean } | null>(null);
@@ -56,7 +58,7 @@ export function FindAction({
   if (openingChoice !== choice) setChoice(openingChoice);
   const reasonId = useId();
   if (!(openingChoice?.offered ?? offered)) return null;
-  const label = t`Find and replace`;
+  const label = editorKind === 'mermaid' && !isSourceMode ? t`Find` : t`Find and replace`;
   const reason = canOpen ? null : t`Loading editor`;
   if (menu)
     return (

@@ -9,12 +9,15 @@ import { PageListProvider } from '@/components/PageListContext';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { BubbleMenuBar } from '@/editor/bubble-menu/BubbleMenuBar';
 import { shouldShowBubbleMenu } from '@/editor/bubble-menu/bubble-menu-state';
+import { scheduleInlineMermaid } from '@/editor/components/inline-mermaid-admission';
+import { loadPanzoom } from '@/editor/components/Mermaid';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { scopeExtensionsToDocument, sharedExtensions } from '@/editor/extensions/shared';
 import { startHeadingLanding } from '@/editor/heading-landing';
 import { InteractionLayerView } from '@/editor/interaction-layer';
 import { getInteractionLayer } from '@/editor/interaction-layer-host';
 import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
+import { fence } from '@/editor/mermaid-page.test-helper';
 import {
   applyRemoteChange,
   buildSeededPatternDProvider,
@@ -29,8 +32,12 @@ import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-h
 import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
 import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
-import { textMeasurement } from '../../../tests/foundation/theme-contrast.test-helper';
+import {
+  settleAnimations,
+  textMeasurement,
+} from '../../../tests/foundation/theme-contrast.test-helper';
 import { FindReplaceController } from './FindReplaceController';
+import { getFindReplaceState } from './tiptap-find-replace-extension';
 
 const DOC_NAME = 'notes/find-on-page';
 const FIND = '{ControlOrMeta>}f{/ControlOrMeta}';
@@ -100,6 +107,373 @@ async function openPage(markdown: string) {
     markdown: () => markdownManager.serialize(editor.getJSON()),
   };
 }
+
+test('a late Mermaid hit keeps Replace on the selected paragraph', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = scheduleInlineMermaid(document.body, started.resolve);
+  onTestFinished(release);
+  await started.promise;
+  const { editor, bar, query, replacement, markdown } = await openPage(
+    [fence('flowchart LR\nA[Harbor] --> B[Road]'), 'First Harbor', 'Second Harbor'].join('\n\n'),
+  );
+  await userEvent.keyboard(REPLACE);
+  await query.fill('Harbor');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  expect(editor.state.selection.$from.parent.textContent).toBe('Second Harbor');
+  release();
+  await expect.element(bar).toMatchTextContent(/\/ 3/);
+  await replacement.fill('Dock');
+  await bar.getByRole('button', { name: 'Replace current match' }).click();
+  expect(markdown()).toContain('First Harbor\n\nSecond Dock');
+});
+
+test('a diagram finishing the old query cannot choose the replacement for a new query', async () => {
+  const { editor, bar, query, replacement, markdown } = await openPage(
+    [fence('flowchart LR\nA[Harbor] --> B[Road]'), 'First Harbor gate', 'Second Harbor gate'].join(
+      '\n\n',
+    ),
+  );
+  await expect.element(page.getByText('Road', { exact: true })).toBeVisible();
+  const drawing = editor.view.dom.querySelector<HTMLElement>('[data-component-type="mermaid"]');
+  assert(drawing);
+  drawing.hidden = true;
+  await userEvent.keyboard(REPLACE);
+  await query.fill('Harbor');
+  await expect.element(bar).toHaveAttribute('data-find-total', '2');
+  await replacement.fill('entrance');
+  fireEvent.change(query.element(), { target: { value: 'gate' } });
+  drawing.hidden = false;
+  await Promise.resolve();
+  expect(getFindReplaceState(editor.state).activeIndex).toBe(1);
+  fireEvent.keyDown(replacement.element(), { key: 'Enter' });
+  expect(markdown()).toContain('First Harbor entrance\n\nSecond Harbor gate');
+});
+
+test('editing a different label keeps Replace on the selected paragraph', async () => {
+  const chart = 'flowchart LR\nA[Harbor] --> B[Road]';
+  const { editor, bar, query, replacement, markdown } = await openPage(
+    [fence(chart), 'First Harbor', 'Second Harbor'].join('\n\n'),
+  );
+  await expect.element(page.getByText('Road', { exact: true })).toBeVisible();
+  await userEvent.keyboard(REPLACE);
+  await query.fill('Harbor');
+  await expect.element(bar).toHaveAttribute('data-find-total', '3');
+  editor.commands.setActiveFindIndex(1);
+  editor.commands.selectCurrentFindMatch();
+  expect(editor.state.selection.$from.parent.textContent).toBe('First Harbor');
+  const block = editor.state.doc.firstChild;
+  assert(block);
+  editor.view.dispatch(
+    editor.state.tr.setNodeMarkup(0, undefined, {
+      ...block.attrs,
+      props: { chart: chart.replace('Road', 'Bridge') },
+    }),
+  );
+  await expect.element(page.getByText('Bridge', { exact: true })).toBeVisible();
+  await replacement.fill('Dock');
+  await bar.getByRole('button', { name: 'Replace current match' }).click();
+  expect(markdown()).toContain('First Dock\n\nSecond Harbor');
+});
+
+test('a redrawn or hidden diagram match cannot turn Replace into a prose edit', async () => {
+  const chart = 'flowchart LR\nA[Harbor tick] --> B[Harbor task]';
+  const { editor, bar, query, replacement, markdown } = await openPage(
+    [fence(chart), 'Harbor notes'].join('\n\n'),
+  );
+  await expect.element(page.getByText('Harbor task', { exact: true })).toBeVisible();
+  await userEvent.keyboard(REPLACE);
+  await query.fill('Harbor');
+  await expect.element(bar).toHaveAttribute('data-find-total', '3');
+  editor.commands.setActiveFindIndex(1);
+  expect(activeDiagramText()?.textContent).toBe('Harbor task');
+  const block = editor.state.doc.firstChild;
+  assert(block);
+  editor.view.dispatch(
+    editor.state.tr.setNodeMarkup(0, undefined, {
+      ...block.attrs,
+      props: { chart: chart.replace('Harbor tick', 'Pier') },
+    }),
+  );
+  await expect.element(page.getByText('Pier', { exact: true })).toBeVisible();
+  await expect.element(bar).toHaveAttribute('data-find-total', '2');
+  expect(activeDiagramText()?.textContent).toBe('Harbor task');
+  const drawing = editor.view.dom.querySelector<HTMLElement>('[data-component-type="mermaid"]');
+  assert(drawing);
+  drawing.hidden = true;
+  await expect.element(bar).toHaveAttribute('data-find-total', '1');
+  await replacement.fill('Dock');
+  const replace = bar.getByRole('button', { name: 'Replace current match' });
+  await replace.click();
+  expect(markdown()).toContain('Harbor notes');
+  await replace.click();
+  expect(markdown()).toContain('Dock notes');
+});
+
+test('Find paints diagram matches without the custom highlight registry', async () => {
+  const { editor, query, bar } = await openPage(
+    fence('flowchart LR\nA[Harbor] --> B[Harbor road]'),
+  );
+  await expect.element(page.getByText('Harbor', { exact: true })).toBeVisible();
+  const saved = Object.getOwnPropertyDescriptor(CSS, 'highlights');
+  Reflect.deleteProperty(CSS, 'highlights');
+  expect(CSS.highlights).toBeUndefined();
+  onTestFinished(() => {
+    if (saved) Object.defineProperty(CSS, 'highlights', saved);
+    else Reflect.deleteProperty(CSS, 'highlights');
+  });
+  await userEvent.keyboard(FIND);
+  await query.fill('Harbor');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  expect(editor.view.dom.querySelectorAll('[data-diagram-find-marks] span')).toHaveLength(2);
+  const marker = editor.view.dom.querySelector('[data-diagram-find-active]');
+  assert(marker);
+  expect(marker.getBoundingClientRect().width).toBeGreaterThan(0);
+  await userEvent.keyboard('{Escape}');
+  expect(editor.view.dom.querySelector('[data-diagram-find-marks]')).toBeNull();
+});
+
+test('Find visits visible Mermaid labels in page order and only replaces prose', async () => {
+  const chart = 'flowchart LR\n%% NotDisplayed\nHiddenId[North] -->|North| B[South]';
+  const { editor, bar, query, markdown, replacement } = await openPage(
+    ['North of town', fence(chart), 'Go North'].join('\n\n'),
+  );
+  const canvas = editor.view.dom.querySelector('[data-component-type="mermaid"]');
+  assert(canvas);
+  await expect.element(page.getByText('South', { exact: true })).toBeVisible();
+  await userEvent.keyboard(FIND);
+  for (const hidden of ['NotDisplayed', 'HiddenId', 'flowchart']) {
+    await query.fill(hidden);
+    await expect.poll(() => getFindReplaceState(editor.state).query).toBe(hidden);
+    await expect.element(bar).toMatchTextContent(/No results/);
+  }
+  await query.fill('North');
+  await expect.element(bar).toMatchTextContent(/1 \/ 4/);
+  for (const current of [2, 3]) {
+    await userEvent.keyboard('{Enter}');
+    await expect.element(bar).toMatchTextContent(new RegExp(`${current} / 4`));
+    expect(canvas.contains(activeDiagramText() ?? null)).toBe(true);
+    expect(activeDiagramText()?.textContent).toContain('North');
+  }
+  await userEvent.keyboard('{Enter}');
+  await expect.element(bar).toMatchTextContent(/4 \/ 4/);
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  await expect.element(bar).toMatchTextContent(/3 \/ 4/);
+  await bar.getByRole('button', { name: 'Show replace' }).click();
+  await replacement.fill('East');
+  await bar.getByRole('button', { name: 'Replace all matches' }).click();
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  expect(markdown()).toContain(chart);
+  expect(markdown()).toContain('East of town');
+  expect(markdown()).toContain('Go East');
+  await userEvent.keyboard('{Escape}');
+  expect(activeDiagramText()).toBeUndefined();
+});
+
+test('switching from the page to a live diagram draft leaves only one Find bar', async () => {
+  const started = Promise.withResolvers<void>();
+  const release = scheduleInlineMermaid(document.body, started.resolve);
+  onTestFinished(release);
+  await started.promise;
+  const { editor, query, bar } = await openPage(fence('flowchart LR\nA[Harbor] --> B[Road]'));
+  await userEvent.keyboard(FIND);
+  await query.fill('Harbor');
+  await expect.poll(() => getFindReplaceState(editor.state).query).toBe('Harbor');
+  await expect.element(bar).toMatchTextContent(/No results/);
+  release();
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await page.getByTestId('editor-scroll-container').getByText('Harbor', { exact: true }).dblClick();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Dock');
+  await expect.element(bar).toMatchTextContent(/No results/);
+  await userEvent.keyboard(FIND);
+  await expect.element(query).toHaveFocus();
+  await query.fill('Dock');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(page.getByText('Harbor', { exact: true })).toBeVisible();
+});
+
+test('Find pans a clipped label into the diagram viewport', async () => {
+  const chart =
+    'flowchart LR\n A[Hillside] --> B[Bridge] --> C[Crossroads] --> D[Ferry] --> E[Harbor] --> F[Lighthouse]';
+  const { editor, query, bar } = await openPage(fence(chart));
+  const expand = page.getByRole('button', { name: 'Pan & zoom' });
+  await expect.element(expand).toBeEnabled();
+  await loadPanzoom();
+  await expect
+    .poll(() => editor.view.dom.querySelector<SVGSVGElement>('.mw-svg-host > svg')?.style.transform)
+    .toBeTruthy();
+  await expand.click();
+  const zoom = page.getByRole('button', { name: 'Zoom in' });
+  for (let i = 0; i < 3; i++) {
+    await zoom.click();
+    await settleAnimations();
+  }
+  const canvas = editor.view.dom.querySelector('.ok-mermaid-svg');
+  assert(canvas);
+  const clipped = (name: string) => {
+    const bounds = canvas.getBoundingClientRect();
+    const box = page
+      .getByTestId('editor-scroll-container')
+      .getByText(name, { exact: true })
+      .element()
+      .getBoundingClientRect();
+    return box.left < bounds.left || box.right > bounds.right;
+  };
+  const target = ['Hillside', 'Lighthouse'].find(clipped);
+  assert(target);
+  await userEvent.keyboard(FIND);
+  await query.fill(target);
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  await expect.poll(() => clipped(target)).toBe(false);
+});
+
+function activeDiagramText() {
+  return CSS.highlights.get('ok-find-node-match-active')?.values().next().value?.startContainer;
+}
+
+test.each([
+  ['timeline\n  2026 : Launch party', 'Launch party'],
+  [
+    'architecture-beta\n  service db(database)[Customer orders database]',
+    'Customer orders database',
+  ],
+])('Find follows the displayed words across space and line breaks in %s', async (chart, phrase) => {
+  const { query, bar } = await openPage(fence(chart));
+  await expect.element(page.getByRole('button', { name: 'Pan & zoom' })).toBeEnabled();
+  await userEvent.keyboard(FIND);
+  await query.fill(phrase);
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  const last = phrase.split(' ').at(-1);
+  assert(last);
+  await query.fill(last);
+  await expect
+    .poll(() => {
+      const range = CSS.highlights.get('ok-find-node-match-active')?.values().next().value;
+      return range?.startContainer.textContent?.slice(range.startOffset, range.endOffset);
+    })
+    .toBe(last);
+});
+
+test.each([
+  ['erDiagram\n CUSTOMER }|..|{ DELIVERY-ADDRESS : uses', 'DELIVERY-ADDRESS'],
+  [
+    'flowchart LR\n A[東京都千代田区丸の内中央郵便局前広場]',
+    '東京都千代田区丸の内中央郵便局前広場',
+  ],
+])('Find keeps a wrapped name intact in %s', async (chart, name) => {
+  const { bar, query } = await openPage(fence(chart));
+  await expect.element(page.getByRole('button', { name: 'Pan & zoom' })).toBeEnabled();
+  await userEvent.keyboard(FIND);
+  await query.fill(name);
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  const range = CSS.highlights.get('ok-find-node-match-active')?.values().next().value;
+  assert(range);
+  expect(range.startContainer).not.toBe(range.endContainer);
+  expect(range.startContainer.parentElement?.closest('text')?.textContent).toBe(name);
+});
+
+test('opening a disclosure makes its mounted diagram searchable', async () => {
+  const { editor, bar, query } = await openPage(
+    [
+      '<details>',
+      '<summary>Directions</summary>',
+      '',
+      fence('flowchart LR\nA[Hillside] --> B[Ferry]'),
+      '',
+      '</details>',
+    ].join('\n'),
+  );
+  const summary = page.getByText('Directions', { exact: true });
+  await expect.element(summary).toBeVisible();
+  const section = summary.element().closest('details');
+  assert(section);
+  await userEvent.keyboard(FIND);
+  await query.fill('Ferry');
+  await expect.poll(() => getFindReplaceState(editor.state).query).toBe('Ferry');
+  expect(section.open).toBe(false);
+  await expect
+    .poll(() => section.querySelector('.mw-svg-host > svg'), { timeout: 15_000 })
+    .toBeTruthy();
+  await expect.element(bar).toHaveAttribute('data-find-total', '0');
+  await summary.click();
+  await expect
+    .element(page.getByTestId('editor-scroll-container').getByText('Ferry', { exact: true }))
+    .toBeVisible();
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+});
+
+test('Find keeps each occurrence of a reused Mermaid node in its own diagram', async () => {
+  const { editor, bar, query } = await openPage(fence('flowchart LR\nA[Harbor] --> B[Road]'));
+  const node = editor.state.doc.firstChild;
+  assert(node);
+  editor.view.dispatch(editor.state.tr.insert(editor.state.doc.content.size, node));
+  await expect.element(page.getByText('Harbor', { exact: true })).toHaveLength(2);
+  const charts = editor.view.dom.querySelectorAll('[data-component-type="mermaid"]');
+  await userEvent.keyboard(FIND);
+  await query.fill('Harbor');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  expect(charts[0].contains(activeDiagramText() ?? null)).toBe(true);
+  await userEvent.keyboard('{Enter}');
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  expect(charts[1].contains(activeDiagramText() ?? null)).toBe(true);
+  const first = charts[0];
+  assert(first instanceof HTMLElement);
+  first.hidden = true;
+  await expect.element(bar).toHaveAttribute('data-find-total', '1');
+  editor.view.dispatch(editor.state.tr.delete(0, node.nodeSize));
+  await expect.element(bar).toHaveAttribute('data-find-total', '1');
+  await expect.poll(() => editor.view.dom.contains(activeDiagramText() ?? null)).toBe(true);
+});
+
+test('Find counts each painted label, not its transparent editing copy', async () => {
+  const { editor, query, bar } = await openPage(fence('flowchart LR\nA[Orchard] --> B[Orchard]'));
+  await expect.element(page.getByText('Orchard', { exact: true }).first()).toBeVisible();
+  const canvas = editor.view.dom.querySelector('.ok-mermaid-svg');
+  assert(canvas);
+  const input = document.createElement('div');
+  input.className = 'mw-inplace-editor';
+  input.style.color = 'transparent';
+  input.textContent = 'Orchard';
+  canvas.append(input);
+  await userEvent.keyboard(FIND);
+  await query.fill('Orchard');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  const first = activeDiagramText();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  expect(activeDiagramText()).not.toBe(first);
+  const block = editor.state.doc.firstChild;
+  assert(block);
+  editor.view.dispatch(
+    editor.state.tr.setNodeMarkup(0, undefined, {
+      ...block.attrs,
+      props: { chart: 'flowchart LR\nA[Orchard] -->|Road| B[Orchard]' },
+    }),
+  );
+  await expect.element(page.getByText('Road', { exact: true })).toBeVisible();
+  await expect.element(bar).toHaveAttribute('data-find-current', '2');
+  await expect.element(bar).toHaveAttribute('data-find-total', '2');
+});
+
+test('Find follows Mermaid redraws, including generated SVG text and formatted labels', async () => {
+  const { editor, bar, query } = await openPage(fence('pie\n "Pears" : 1\n "Apples" : 3'));
+  await userEvent.keyboard(FIND);
+  await query.fill('75%');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  expect(activeDiagramText()?.parentElement?.closest('svg text')).toBeTruthy();
+  const next = fence('flowchart LR\nA["`**Bright** horizon`"] --> B[Dark]');
+  editor.commands.setContent(markdownManager.parse(next) as object);
+  await expect.element(bar).toMatchTextContent(/No results/);
+  await query.fill('bright horizon');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  expect(activeDiagramText()?.textContent).toContain('Bright');
+  await bar.getByRole('button', { name: 'Match case' }).click();
+  await expect.element(bar).toMatchTextContent(/No results/);
+});
 
 function isShown(element: Element | null): boolean {
   return element?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) === true;

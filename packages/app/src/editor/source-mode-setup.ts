@@ -15,6 +15,7 @@ import {
   highlightActiveLine,
   highlightActiveLineGutter,
   highlightSpecialChars,
+  type KeyBinding,
   keymap,
   lineNumbers,
   rectangularSelection,
@@ -76,6 +77,17 @@ export const searchPhrases = EditorState.phrases.of({
   },
 });
 
+export const sourceSearchKeymap: readonly KeyBinding[] = [
+  ...searchKeymap,
+  {
+    win: 'Ctrl-h',
+    linux: 'Ctrl-h',
+    mac: 'Cmd-Alt-f',
+    run: openSearchPanel,
+    scope: 'editor search-panel',
+  },
+];
+
 export const sourceModeSetup: Extension = [
   searchPhrases,
   ignoreNonTextPaste,
@@ -97,14 +109,7 @@ export const sourceModeSetup: Extension = [
   keymap.of([
     ...closeBracketsKeymap,
     ...defaultKeymap,
-    ...searchKeymap,
-    {
-      win: 'Ctrl-h',
-      linux: 'Ctrl-h',
-      mac: 'Cmd-Alt-f',
-      run: openSearchPanel,
-      scope: 'editor search-panel',
-    },
+    ...sourceSearchKeymap,
     ...foldKeymap,
     ...completionKeymap,
     indentWithTab,

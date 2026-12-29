@@ -22,7 +22,8 @@ import {
 import { useCommentsAvailable } from '@/comments/provider';
 import { revealComments } from '@/comments/reveal-queue';
 import { useCommentThreads } from '@/comments/v1-store';
-import { getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
+import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
+import { getDiagramFind, getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
 import { getEditorPageId, subscribeEditorPageId } from '@/editor/extensions/doc-context';
 import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
@@ -37,6 +38,8 @@ import { revealEditorTarget } from '../reveal-editor-target';
 import { claimScrollerForNavigation, runScrollNavigation } from '../scroll-restore-coordination';
 import { editorVisibleBand } from '../utils/editor-visible-region';
 import { getEditorView } from '../utils/get-editor-view';
+import { revealDiagramLabel } from './DiagramFind';
+import { diagramRange } from './diagram-text';
 import { FindReplaceBar } from './FindReplaceBar';
 import {
   EMPTY_FIND_STATE,
@@ -70,7 +73,6 @@ interface FindReplaceUiState {
   replacement: string;
   caseSensitive: boolean;
   wholeWord: boolean;
-  activeIndex: number;
 }
 
 type MatchVisit = 'newWords' | 'unseen' | 'seen';
@@ -80,6 +82,7 @@ interface MatchSummary {
   total: number;
   replaceable: boolean;
   inComment: boolean;
+  context?: string;
 }
 
 const EMPTY_MATCH_SUMMARY: MatchSummary = {
@@ -128,11 +131,13 @@ function selectedTextForFind(editor: Editor | null): string | null {
 
 function matchSummaryFromEditor(editor: Editor): MatchSummary {
   const pluginState = getFindReplaceState(editor.state);
+  const active = pluginState.matches[pluginState.activeIndex];
   return {
     current: pluginState.matches.length === 0 ? 0 : pluginState.activeIndex + 1,
     total: pluginState.matches.length,
     replaceable: pluginState.matches.some((match) => match.target === 'text'),
-    inComment: pluginState.matches[pluginState.activeIndex]?.target === 'comment',
+    inComment: active?.target === 'comment',
+    context: active?.target === 'diagram' ? active.caption : undefined,
   };
 }
 
@@ -143,8 +148,9 @@ type FindQuery = Pick<FindReplaceUiState, 'query' | 'caseSensitive' | 'wholeWord
 function dispatchFindQuery(
   editor: Editor,
   { query, caseSensitive, wholeWord, comments }: FindQuery,
-  activeIndex: number,
 ) {
+  const current = getFindReplaceState(editor.state);
+  const activeIndex = current.query === query ? current.activeIndex : 0;
   const docSize = editor.state.doc.content.size;
   const finished =
     query === '' ? null : noteFindForDiagnostics({ queryLength: query.length, docSize });
@@ -178,7 +184,8 @@ function isSameMatchSummary(a: MatchSummary, b: MatchSummary): boolean {
     a.current === b.current &&
     a.total === b.total &&
     a.replaceable === b.replaceable &&
-    a.inComment === b.inComment
+    a.inComment === b.inComment &&
+    a.context === b.context
   );
 }
 
@@ -194,7 +201,6 @@ function openFindForEditor(
       open: true,
       replaceOpen,
       query: selectedText ?? prev.query,
-      activeIndex: 0,
     }));
   });
 }
@@ -213,7 +219,7 @@ function closeFindForEditor(
     if (selection.$head.parent.type.name === 'rawMdxFallback')
       editor.emit('selectionUpdate', { editor, transaction: tr });
   }
-  setFindState((prev) => ({ ...prev, open: false, activeIndex: 0 }));
+  setFindState((prev) => ({ ...prev, open: false }));
   setMatchSummary(EMPTY_MATCH_SUMMARY);
   if (findHadFocus) cover?.onFindClose();
 }
@@ -231,6 +237,8 @@ function matchElement(view: EditorView, match: FindMatch | undefined): Element |
   const part = match && findMatchParts(match)[0];
   if (part === undefined) return null;
   if (part.target === 'text') return view.domAtPos(part.from, 1).node.parentElement;
+  if (part.target === 'diagram')
+    return diagramRange(part.runs, part.start, part.end)?.startContainer.parentElement ?? null;
   const dom = view.nodeDOM(part.from);
   if (!(dom instanceof Element)) return null;
   return part.target === 'prop' ? dom.querySelector(`[data-find-prop="${part.prop}"]`) : dom;
@@ -346,6 +354,13 @@ function scrollMatchIntoView(editor: Editor, match: Element, block: 'center' | '
   const depth = depthInSourceBox(editor);
   const box = depth === undefined ? null : match.closest<HTMLElement>('.ok-find-match-active');
   if (depth === undefined || box === null) {
+    const { matches, activeIndex } = getFindReplaceState(editor.state);
+    const current = matches[activeIndex];
+    if (current?.target === 'diagram') {
+      const range = diagramRange(current.runs, current.start, current.end);
+      if (range) revealDiagramLabel(range);
+      match = match.closest('.ok-mermaid-svg') ?? match;
+    }
     const pane = editorScrollContainerOf(match);
     const pinnedHeader = block === 'center' ? headerHeightOverBodyRow(match) : 0;
     pane?.style.setProperty('scroll-padding-top', `${pinnedHeader}px`);
@@ -368,9 +383,13 @@ function scrollActiveFindMatchIntoView(editor: Editor | null): void {
     const view = getEditorView(editor);
     if (!view) return;
 
-    const activeMatch = view.dom.querySelector(
-      '.ok-find-match-active:not([data-search-hit]), .ok-find-atom-match-active, .ok-find-prop-match-active [data-find-prop]',
-    );
+    const { matches, activeIndex } = getFindReplaceState(editor.state);
+    const activeMatch =
+      matches[activeIndex]?.target === 'diagram'
+        ? matchElement(view, matches[activeIndex])
+        : view.dom.querySelector(
+            '.ok-find-match-active:not([data-search-hit]), .ok-find-atom-match-active, .ok-find-prop-match-active [data-find-prop]',
+          );
     if (activeMatch) scrollMatchIntoView(editor, activeMatch, 'center');
   });
 }
@@ -383,12 +402,36 @@ export function FindReplaceController({
 }: FindReplaceControllerProps) {
   const coverHost = cover?.host ?? null;
   const editor = useActiveEditor(activePath);
+  const kind = useDocumentEditorKind(activePath);
+  const diagramPath = kind === 'mermaid' && !isSourceMode ? activePath : null;
+  const openDiagram = useSyncExternalStore(
+    subscribeEditorRegistry,
+    () => (diagramPath ? getDiagramFind(diagramPath) : undefined),
+    () => undefined,
+  );
+  const [requestedDiagram, setRequestedDiagram] = useState<string | null>(null);
+  function requestDiagramFind() {
+    if (!diagramPath) return;
+    if (!cover && openDiagram) return openDiagram();
+    setRequestedDiagram(diagramPath);
+    cover?.onPageMatch();
+  }
+  const requestFromKeyboard = useEffectEvent(requestDiagramFind);
+  useLayoutEffect(() => {
+    if (!requestedDiagram) return;
+    if (requestedDiagram !== diagramPath) {
+      setRequestedDiagram(null);
+      return;
+    }
+    if (cover || !openDiagram) return;
+    setRequestedDiagram(null);
+    openDiagram();
+  }, [cover, diagramPath, openDiagram, requestedDiagram]);
   const barRef = useRef<HTMLDivElement | null>(null);
   const focusedControlRef = useRef(-1);
   const findInputRef = useRef<HTMLInputElement | null>(null);
   const previousEditorRef = useRef<Editor | null>(null);
   const previousPathRef = useRef<string | null>(activePath);
-  const activeIndexRef = useRef(0);
   const visitRef = useRef<MatchVisit>('unseen');
   const [findState, setFindState] = useState<FindReplaceUiState>({
     open: false,
@@ -397,7 +440,6 @@ export function FindReplaceController({
     replacement: '',
     caseSensitive: false,
     wholeWord: false,
-    activeIndex: 0,
   });
   const [matchSummary, setMatchSummary] = useState<MatchSummary>(EMPTY_MATCH_SUMMARY);
   const findComments = useFindCommentTexts(editor, findState.open && !isSourceMode);
@@ -406,12 +448,7 @@ export function FindReplaceController({
     if (previousPathRef.current === activePath) return;
     previousPathRef.current = activePath;
     visitRef.current = 'unseen';
-    setFindState((prev) => ({ ...prev, activeIndex: 0 }));
   }, [activePath]);
-
-  useEffect(() => {
-    activeIndexRef.current = findState.activeIndex;
-  }, [findState.activeIndex]);
 
   useEffect(() => {
     const previousEditor = previousEditorRef.current;
@@ -440,9 +477,9 @@ export function FindReplaceController({
   }, [matchSummary]);
 
   useEffect(() => {
-    if (!findState.open || !isSourceMode) return;
-    setFindState((prev) => ({ ...prev, open: false, activeIndex: 0 }));
-  }, [findState.open, isSourceMode]);
+    if (!findState.open || (!isSourceMode && !diagramPath)) return;
+    setFindState((prev) => ({ ...prev, open: false }));
+  }, [findState.open, isSourceMode, diagramPath]);
 
   const lookAtMatches = useEffectEvent((editor: Editor) => {
     if (visitRef.current === 'seen' || activePath === null) return;
@@ -468,16 +505,12 @@ export function FindReplaceController({
 
     const handle = window.setTimeout(() => {
       if (editor.isDestroyed) return;
-      dispatchFindQuery(
-        editor,
-        {
-          query: findState.query,
-          caseSensitive: findState.caseSensitive,
-          wholeWord: findState.wholeWord,
-          comments: findComments,
-        },
-        activeIndexRef.current,
-      );
+      dispatchFindQuery(editor, {
+        query: findState.query,
+        caseSensitive: findState.caseSensitive,
+        wholeWord: findState.wholeWord,
+        comments: findComments,
+      });
       lookAtMatches(editor);
 
       const nextSummary = matchSummaryFromEditor(editor);
@@ -503,14 +536,20 @@ export function FindReplaceController({
       showCommentFindMatches(pluginState);
       const nextSummary = matchSummaryFromEditor(editor);
       setMatchSummary((prev) => (isSameMatchSummary(prev, nextSummary) ? prev : nextSummary));
-      setFindState((prev) =>
-        prev.activeIndex === pluginState.activeIndex
-          ? prev
-          : { ...prev, activeIndex: pluginState.activeIndex },
-      );
     };
+    const page = getEditorView(editor)?.dom;
+    function onDiagramFind(event: FocusEvent) {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('.ok-mermaid-svg [data-find-overlay]')
+      ) {
+        setFindState((prev) => ({ ...prev, open: false }));
+      }
+    }
+    page?.addEventListener('focusin', onDiagramFind);
     editor.on('transaction', onTransaction);
     return () => {
+      page?.removeEventListener('focusin', onDiagramFind);
       editor.off('transaction', onTransaction);
       showCommentFindMatches(EMPTY_FIND_STATE);
     };
@@ -518,20 +557,14 @@ export function FindReplaceController({
 
   function applyFindQueryToEditor(): boolean {
     if (!editor || editor.isDestroyed) return false;
-    dispatchFindQuery(editor, { ...findState, comments: findComments }, activeIndexRef.current);
+    dispatchFindQuery(editor, { ...findState, comments: findComments });
     return true;
   }
 
   function syncSummaryFromEditor() {
     if (!editor || editor.isDestroyed) return;
-    const pluginState = getFindReplaceState(editor.state);
     const nextSummary = matchSummaryFromEditor(editor);
     setMatchSummary((prev) => (isSameMatchSummary(prev, nextSummary) ? prev : nextSummary));
-    setFindState((prev) =>
-      prev.activeIndex === pluginState.activeIndex
-        ? prev
-        : { ...prev, activeIndex: pluginState.activeIndex },
-    );
   }
 
   function searchFor(words: Partial<FindReplaceUiState>) {
@@ -543,7 +576,10 @@ export function FindReplaceController({
     if (!editor || editor.isDestroyed || activePath === null) return;
     applyFindQueryToEditor();
     const isNew = visitRef.current === 'newWords';
-    const isShown = visitRef.current === 'seen' || standOnShownMatch(editor, cover);
+    const isShown =
+      visitRef.current === 'seen' ||
+      !!getFindReplaceState(editor.state).pendingDiagram ||
+      standOnShownMatch(editor, cover);
     const didSelect = previous
       ? editor.commands.selectPreviousFindMatch()
       : isShown && !isNew
@@ -565,6 +601,10 @@ export function FindReplaceController({
       if (replace || matchesKeyboardShortcut(event, 'find')) {
         if (isOverlayLayerOpen()) return;
         event.preventDefault();
+        if (diagramPath) {
+          if (!replace) requestFromKeyboard();
+          return;
+        }
         if (!findState.open) openFindForEditor(editor, replace, setFindState);
         else if (replace) setFindState((prev) => ({ ...prev, replaceOpen: true }));
         focusAndSelect(findInputRef.current);
@@ -582,33 +622,37 @@ export function FindReplaceController({
         }
       }
 
-      if (event.key === 'Escape' && findState.open && !isNativeImeCompositionKey(event)) {
+      if (
+        event.key === 'Escape' &&
+        (findState.open || requestedDiagram) &&
+        !isNativeImeCompositionKey(event)
+      ) {
         if (isOverlayLayerOpen()) return;
         event.preventDefault();
-        closeFindFromKeyboard();
+        if (requestedDiagram) setRequestedDiagram(null);
+        else closeFindFromKeyboard();
       }
     }
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activePath, editor, findState.open, isSourceMode]);
+  }, [activePath, editor, findState.open, isSourceMode, diagramPath, requestedDiagram]);
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      openFind(documentPath) {
-        if (documentPath !== activePath) return;
-        if (isSourceMode || editor === null) {
-          const source = getFullPageCmEntryForDoc(documentPath);
-          source?.commands?.openFind(source.view);
-          return;
-        }
-        if (!findState.open) openFindForEditor(editor, false, setFindState);
-        focusAndSelect(findInputRef.current);
-      },
-    }),
-    [activePath, editor, findState.open, isSourceMode],
-  );
+  useImperativeHandle(ref, () => ({
+    openFind(documentPath) {
+      if (documentPath !== activePath) return;
+      if (diagramPath) return requestDiagramFind();
+      const diagramSource = getDiagramFind(documentPath);
+      if (isSourceMode && diagramSource) return diagramSource();
+      if (isSourceMode || editor === null) {
+        const source = getFullPageCmEntryForDoc(documentPath);
+        source?.commands?.openFind(source.view);
+        return;
+      }
+      if (!findState.open) openFindForEditor(editor, false, setFindState);
+      focusAndSelect(findInputRef.current);
+    },
+  }));
 
   function closeFind() {
     closeFindForEditor(editor, setFindState, setMatchSummary, cover);
@@ -630,7 +674,7 @@ export function FindReplaceController({
     syncSummaryFromEditor();
   }
 
-  if (!findState.open || !activePath || isSourceMode) return null;
+  if (!findState.open || !activePath || isSourceMode || diagramPath) return null;
 
   const overlay = (
     <div
@@ -653,23 +697,26 @@ export function FindReplaceController({
         <FindReplaceBar
           findInputRef={findInputRef}
           query={findState.query}
-          replacement={findState.replacement}
-          replaceOpen={findState.replaceOpen}
+          replace={{
+            value: findState.replacement,
+            open: findState.replaceOpen,
+            enabled: matchSummary.replaceable,
+            onChange: (replacement) => setFindState((prev) => ({ ...prev, replacement })),
+            onOpenChange: (replaceOpen) => setFindState((prev) => ({ ...prev, replaceOpen })),
+            current: replaceCurrent,
+            all: replaceAll,
+          }}
           caseSensitive={findState.caseSensitive}
           wholeWord={findState.wholeWord}
           current={matchSummary.current}
           total={matchSummary.total}
-          canReplace={matchSummary.replaceable}
           inComment={matchSummary.inComment}
-          onQueryChange={(query) => searchFor({ query, activeIndex: 0 })}
-          onReplacementChange={(replacement) => setFindState((prev) => ({ ...prev, replacement }))}
-          onReplaceOpenChange={(replaceOpen) => setFindState((prev) => ({ ...prev, replaceOpen }))}
+          context={matchSummary.context}
+          onQueryChange={(query) => searchFor({ query })}
           onCaseSensitiveChange={(caseSensitive) => searchFor({ caseSensitive })}
           onWholeWordChange={(wholeWord) => searchFor({ wholeWord })}
           onNext={() => step(false)}
           onPrevious={() => step(true)}
-          onReplaceCurrent={replaceCurrent}
-          onReplaceAll={replaceAll}
           onClose={closeFind}
         />
       </div>

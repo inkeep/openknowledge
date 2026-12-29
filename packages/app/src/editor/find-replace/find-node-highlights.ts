@@ -1,4 +1,6 @@
 import type { EditorView } from '@tiptap/pm/view';
+import { diagramRange } from './diagram-text';
+import { paintRanges } from './find-highlights';
 import { type FindRenderedMatch, type FindReplacePluginState, findMatchParts } from './find-types';
 
 const MATCH_HIGHLIGHT = 'ok-find-node-match';
@@ -17,6 +19,7 @@ function renderedTextNode(view: EditorView, match: FindRenderedMatch): Text | nu
 }
 
 function matchRange(view: EditorView, match: FindRenderedMatch): StaticRange | null {
+  if (match.target === 'diagram') return diagramRange(match.runs, match.start, match.end);
   const text = renderedTextNode(view, match);
   if (text === null) return null;
   return new StaticRange({
@@ -33,7 +36,6 @@ export function paintNodeMatchHighlights(
   view: EditorView,
   state: FindReplacePluginState,
 ): () => void {
-  if (typeof CSS === 'undefined' || !('highlights' in CSS)) return noop;
   const resting: StaticRange[] = [];
   const active: StaticRange[] = [];
   state.matches.forEach((match, index) => {
@@ -45,17 +47,10 @@ export function paintNodeMatchHighlights(
   });
   if (resting.length === 0 && active.length === 0) return noop;
 
-  const restingHighlight = new Highlight(...resting);
-  const activeHighlight = new Highlight(...active);
-  activeHighlight.priority = 1;
-  CSS.highlights.set(MATCH_HIGHLIGHT, restingHighlight);
-  CSS.highlights.set(ACTIVE_HIGHLIGHT, activeHighlight);
+  const clearResting = paintRanges(MATCH_HIGHLIGHT, resting, false);
+  const clearActive = paintRanges(ACTIVE_HIGHLIGHT, active, true);
   return () => {
-    if (CSS.highlights.get(MATCH_HIGHLIGHT) === restingHighlight) {
-      CSS.highlights.delete(MATCH_HIGHLIGHT);
-    }
-    if (CSS.highlights.get(ACTIVE_HIGHLIGHT) === activeHighlight) {
-      CSS.highlights.delete(ACTIVE_HIGHLIGHT);
-    }
+    clearResting();
+    clearActive();
   };
 }

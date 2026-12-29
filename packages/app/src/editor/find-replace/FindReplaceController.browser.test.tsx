@@ -15,9 +15,10 @@ import { emitOpenThread, requestThreadCardFocus } from '@/comments/thread-bus';
 import { V1CommentsPanel } from '@/comments/V1CommentsPanel';
 import { listCommentThreads } from '@/comments/v1-client';
 import { ListWidget } from '@/components/PropertyWidgets';
-import { registerEditor, unregisterEditor } from '@/editor/active-editor';
+import { registerDiagramFind, registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { setEditorDocument } from '@/editor/extensions/doc-context';
 import { sharedExtensions } from '@/editor/extensions/shared';
+import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import {
   applyRemoteChange,
   buildSeededPatternDProvider,
@@ -72,6 +73,70 @@ function openPage(page: string | Partial<EditorOptions>): Editor {
   });
   return editor;
 }
+
+test('Find waits for the standalone canvas instead of retaining a Markdown bar', async () => {
+  openPage('<p>Map</p>');
+  const view = renderWithI18n(<FindReplaceController activePath={DOC_NAME} isSourceMode={false} />);
+  const bar = page.getByTestId('find-replace-bar');
+  await userEvent.keyboard(FIND_SHORTCUT);
+  await expect.element(bar).toBeVisible();
+  view.rerender(<FindReplaceController activePath="routes.mmd" isSourceMode={false} />);
+  await expect.element(bar).not.toBeInTheDocument();
+  await userEvent.keyboard(FIND_SHORTCUT);
+  expect(bar.query()).toBeNull();
+  const open = vi.fn();
+  const off = registerDiagramFind('routes.mmd', open);
+  onTestFinished(off);
+  await expect.poll(() => open.mock.calls.length).toBe(1);
+  expect(bar.query()).toBeNull();
+  await userEvent.keyboard(isMacOS() ? '{Meta>}{Alt>}f{/Alt}{/Meta}' : '{Control>}h{/Control}');
+  expect(open).toHaveBeenCalledTimes(1);
+});
+
+test('a Markdown page named routes.mmd.md keeps page Find while the editor loads', async () => {
+  setPageListCache({
+    pages: new Set(['routes.mmd']),
+    folderPaths: new Set(),
+    pagesBySlug: new Map(),
+    pageTitles: new Map(),
+    pageExtensions: new Map([['routes.mmd', '.md']]),
+  });
+  onTestFinished(__resetPageListCacheForTests);
+  renderWithI18n(<FindReplaceController activePath="routes.mmd" isSourceMode={false} />);
+  onTestFinished(cleanup);
+  await userEvent.keyboard(FIND_SHORTCUT);
+  await expect.element(page.getByTestId('find-replace-bar')).toBeVisible();
+});
+
+test('Escape cancels Find even if the standalone diagram is still loading', async () => {
+  renderWithI18n(<FindReplaceController activePath="routes.mmd" isSourceMode={false} />);
+  onTestFinished(cleanup);
+  await userEvent.keyboard(FIND_SHORTCUT);
+  await userEvent.keyboard('{Escape}');
+  const open = vi.fn();
+  act(() => {
+    onTestFinished(registerDiagramFind('routes.mmd', open));
+  });
+  expect(open).not.toHaveBeenCalled();
+  await userEvent.keyboard(FIND_SHORTCUT);
+  expect(open).toHaveBeenCalledOnce();
+});
+
+test('Find uncovers a standalone diagram before moving focus', async () => {
+  const open = vi.fn();
+  const off = registerDiagramFind('routes.mmd', open);
+  onTestFinished(off);
+  const cover = { host: document.createElement('div'), onPageMatch: vi.fn(), onFindClose: vi.fn() };
+  const view = renderWithI18n(
+    <FindReplaceController activePath="routes.mmd" isSourceMode={false} cover={cover} />,
+  );
+  onTestFinished(cleanup);
+  await userEvent.keyboard(FIND_SHORTCUT);
+  expect(cover.onPageMatch).toHaveBeenCalledOnce();
+  expect(open).not.toHaveBeenCalled();
+  view.rerender(<FindReplaceController activePath="routes.mmd" isSourceMode={false} />);
+  expect(open).toHaveBeenCalledOnce();
+});
 
 function openPageWithListProperty() {
   openPage('<p>Body</p>');

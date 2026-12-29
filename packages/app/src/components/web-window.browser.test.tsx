@@ -4,6 +4,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { loadPanzoom } from '@/editor/components/Mermaid';
 import { dynamicActivate } from '@/lib/activate-locale';
 import type { SettingsApiTrashEntry } from '@/lib/data/settings-api.test-helper';
 import { activatePseudoLocale } from '@/lib/dev-pseudo-locale';
@@ -26,6 +27,66 @@ const DOCUMENTS = { 'note.md': 'A note.', 'second.md': 'A second page.' };
 const header = page.getByRole('banner', { name: 'Application', exact: true });
 const headerButton = (name: string) => header.getByRole('button', { name, exact: true });
 const filesToggle = page.getByRole('button', { name: /^(Hide|Show) Files \(/ });
+
+test('Find in a standalone Mermaid file visits labels without offering replacement', async () => {
+  await openWebWindow({
+    documents: { 'route.mmd': 'flowchart LR\nA[Stop] -->|Stop| B[Destination]' },
+  });
+  await expect.element(page.getByText('Destination', { exact: true })).toBeVisible();
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  const bar = page.getByTestId('find-replace-bar');
+  const query = bar.getByRole('textbox', { name: 'Find', exact: true });
+  await expect.element(query).toHaveFocus();
+  await query.fill('Stop');
+  await expect.element(bar).toMatchTextContent(/1 \/ 2/);
+  expect(bar.getByRole('button', { name: 'Show replace' }).query()).toBeNull();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+  await loadPanzoom();
+  const scale = () => document.querySelector<SVGSVGElement>('.mw-svg-host > svg')?.style.transform;
+  await expect.poll(scale).toBeTruthy();
+  const beforeZoom = scale();
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect.poll(scale).not.toBe(beforeZoom);
+  expect(bar.getByRole('status').element()).toHaveTextContent('2 / 2 Stop');
+  expect(CSS.highlights.get('ok-find-active')?.size).toBe(1);
+  await userEvent.keyboard('{F3}');
+  expect(bar.getByRole('status').element()).toHaveTextContent('1 / 2 Stop');
+  await query.fill('Absent');
+  await bar.getByRole('status').click();
+  expect(bar.getByRole('status').element()).toHaveTextContent('No results');
+  await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+  await expect.element(query).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(bar).not.toBeInTheDocument();
+  expect(CSS.highlights.get('ok-find-active')).toBeUndefined();
+
+  onTestFinished(async () => {
+    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  });
+  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await page
+    .getByTestId('editor-toolbar')
+    .getByRole('button', { name: 'Find', exact: true })
+    .click();
+  await expect.element(query).toHaveFocus();
+  await query.fill('Destination');
+  await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+  query.element().dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Escape',
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await expect.element(query).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  const toolbar = page.getByTestId('editor-toolbar');
+  await toolbar.getByRole('button', { name: 'Markdown editor' }).click();
+  await toolbar.getByRole('button', { name: 'Find and replace', exact: true }).click();
+  await expect.poll(() => document.activeElement?.closest('.cm-search')).toBeTruthy();
+});
 
 async function openNote() {
   await openWebWindow({ documents: DOCUMENTS });
