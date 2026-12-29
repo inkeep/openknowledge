@@ -1,21 +1,27 @@
 import { THREAD_DOCUMENT_PATH } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { parseCloudBrainId, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, renderHook } from '@testing-library/react';
 import type { JSONContent } from '@tiptap/core';
 import { createElement, type ReactNode } from 'react';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { getShownBrain, switchBrainScope } from '@/lib/brain-scope';
+import { endAccountSession } from '@/lib/data/end-account-session';
+import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { type PinnedPlace, PinnedPlaceContext } from '@/lib/pinned-place';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { cloudAccountRef } from '@/lib/storage-scope';
 import { removedOpenFile, saveRemovedOpenFile } from './removed-open-files';
 import { getAgentThreadClient } from './thread-client';
 import {
   adoptDraftLeftInUnsentChat,
   forgetStoredThreadDraft,
   KEPT_THREAD_DRAFTS,
+  keepHandedOverThreadDraft,
+  loadStoredDraftFiles,
   loadStoredThreadDraft,
   saveStoredThreadDraft,
   THREAD_DRAFT_MAX_AGE_MS,
+  type ThreadDraftPlace,
   threadDraftPlace,
   useThreadDraftAutosave,
 } from './thread-draft-storage';
@@ -37,6 +43,8 @@ function showBrain(): void {
       if (key.includes(brainId)) localStorage.removeItem(key);
   });
 }
+
+const EMPTY: JSONContent = { type: 'doc', content: [] };
 
 function draft(text: string): JSONContent {
   return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] };
@@ -61,6 +69,167 @@ test('a brain keeps only its most recently saved chat drafts', () => {
     loadStoredThreadDraft(threadDraftPlace(`chat-${KEPT_THREAD_DRAFTS}`, getShownBrain()), 2_000)
       ?.doc,
   ).toEqual(draft(`draft ${KEPT_THREAD_DRAFTS}`));
+});
+
+function pictureOf(characters: number) {
+  return {
+    kind: 'image',
+    mimeType: 'image/png',
+    data: 'A'.repeat(characters),
+    name: 'map.png',
+  } as const;
+}
+
+function placeOf(chat: string): ThreadDraftPlace {
+  return threadDraftPlace(chat, getShownBrain()) ?? expect.unreachable('a brain is shown');
+}
+
+function keep(chat: string, words: string, characters: number, movedFromThreadId?: string): void {
+  keepHandedOverThreadDraft(placeOf(chat), {
+    doc: words === '' ? EMPTY : draft(words),
+    attachments: [pictureOf(characters)],
+    movedFromThreadId,
+  });
+  vi.advanceTimersByTime(60_000);
+}
+
+function useFakeDate(): void {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
+const pictures = (chat: string) => loadStoredDraftFiles(placeOf(chat)).length;
+
+test('the drafts changed last keep their pictures and older ones, of any brain, give theirs up and keep their words', () => {
+  useFakeDate();
+  showBrain();
+  const atlas = getShownBrain();
+  keep('only-a-picture', '', 400_000);
+  keep('oldest', 'Which platform?', 400_000);
+  showBrain();
+  keep('older', 'Which gate?', 400_000);
+  keep('newer', 'Which seat?', 400_000);
+  keep('newest', 'Which train?', 400_000);
+
+  expect(['newest', 'newer', 'older'].map(pictures)).toEqual([1, 1, 1]);
+  const oldest = threadDraftPlace('oldest', atlas);
+  expect(loadStoredThreadDraft(oldest)?.doc).toEqual(draft('Which platform?'));
+  expect(loadStoredDraftFiles(oldest)).toEqual([]);
+  expect(loadStoredDraftFiles(threadDraftPlace('only-a-picture', atlas))).toEqual([]);
+});
+
+test('a draft that moves to a new chat counts once, so another draft within the limit keeps its picture', () => {
+  useFakeDate();
+  showBrain();
+  keep('unrelated', 'Which platform?', 500_000);
+  keep('interrupted', 'Which train?', 600_000);
+
+  keep('replacement', 'Which train?', 600_000, 'interrupted');
+
+  expect(['replacement', 'unrelated', 'interrupted'].map(pictures)).toEqual([1, 1, 0]);
+});
+
+test('of pictures that are too many for one draft those that fit are kept, and other drafts keep theirs', () => {
+  useFakeDate();
+  showBrain();
+  keep('older', 'Which gate?', 400_000);
+
+  keepHandedOverThreadDraft(placeOf('newest'), {
+    doc: draft('Which train?'),
+    attachments: [pictureOf(800_000), pictureOf(800_000)],
+  });
+
+  expect(['newest', 'older'].map(pictures)).toEqual([1, 1]);
+});
+
+function fillTheBrowsersStore(): void {
+  const names: string[] = [];
+  onTestFinished(() => {
+    for (const name of names) localStorage.removeItem(name);
+  });
+  for (let size = 1_000_000; size >= 1_000; ) {
+    const name = `filler-${names.length}`;
+    try {
+      localStorage.setItem(name, 'x'.repeat(size));
+      names.push(name);
+    } catch {
+      size = Math.floor(size / 2);
+    }
+  }
+}
+
+test('in a full store, words take the room of the picture unchanged for longest', () => {
+  useFakeDate();
+  showBrain();
+  keep('older', 'Read the error', 50_000);
+  keep('newer', 'Which train?', 50_000);
+  fillTheBrowsersStore();
+  const log = 'line of a log '.repeat(550);
+
+  expect(saveStoredThreadDraft(placeOf('question'), draft(log))).toBe(true);
+
+  expect(loadStoredThreadDraft(placeOf('question'))?.doc).toEqual(draft(log));
+  expect(loadStoredThreadDraft(placeOf('older'))?.doc).toEqual(draft('Read the error'));
+  expect(['older', 'newer'].map(pictures)).toEqual([0, 1]);
+});
+
+test('words that fit in no case cost no draft its picture', () => {
+  showBrain();
+  keepHandedOverThreadDraft(placeOf('chat'), {
+    doc: draft('Which train?'),
+    attachments: [pictureOf(50_000)],
+  });
+  fillTheBrowsersStore();
+
+  expect(saveStoredThreadDraft(placeOf('question'), draft('x'.repeat(200_000)))).toBe(false);
+
+  expect(pictures('chat')).toBe(1);
+});
+
+test('a picture lives as long as the words beside it, and alone as long as a draft', () => {
+  useFakeDate();
+  showBrain();
+  keep('alone', '', 4);
+  keep('with-words', 'Which train?', 4);
+  vi.advanceTimersByTime(THREAD_DRAFT_MAX_AGE_MS - 200_000);
+  expect(['alone', 'with-words'].map(pictures)).toEqual([1, 1]);
+  save('with-words', 'Which train, and when?', Date.now());
+
+  vi.advanceTimersByTime(200_000);
+
+  expect(['alone', 'with-words'].map(pictures)).toEqual([0, 1]);
+});
+
+test('a draft with a picture comes back whole after signing out, for its own account alone', async () => {
+  const brainId = parseCloudBrainId(crypto.randomUUID()) ?? expect.unreachable('the id parses');
+  const placeFor = (principal: string): ThreadDraftPlace => ({
+    scope: {
+      per: 'brain',
+      brain: { host: 'cloud', account: cloudAccountRef(principal), brainId },
+    },
+    threadId: 'chat',
+  });
+  onTestFinished(() => {
+    resetPageAccountForTests();
+    forgetStoredThreadDraft(placeFor('reader'));
+  });
+  bindPageAccount('reader');
+  keepHandedOverThreadDraft(placeFor('reader'), {
+    doc: draft('See the schedule'),
+    attachments: [pictureOf(4)],
+  });
+
+  await endAccountSession();
+
+  expect(loadStoredThreadDraft(placeFor('reader'))).toEqual({
+    doc: draft('See the schedule'),
+    passages: [],
+  });
+  expect(loadStoredDraftFiles(placeFor('reader'))).toEqual([{ index: 0, part: pictureOf(4) }]);
+  expect(loadStoredThreadDraft(placeFor('someone-else'))).toBeNull();
+  expect(loadStoredDraftFiles(placeFor('someone-else'))).toEqual([]);
 });
 
 test('deleting a chat forgets the page taken out of it and keeps the ones taken out of other chats', () => {

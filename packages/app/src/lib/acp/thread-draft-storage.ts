@@ -13,14 +13,25 @@ import { type ShownBrain, useShownBrain } from '@/lib/brain-scope';
 import { baseWithTail, localItemsWithBase } from '@/lib/browser-storage/scoped-names';
 import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
 import { placeStorageScope } from '@/lib/storage-scope';
-import { toast } from '@/lib/toast';
+import { toast, toastId } from '@/lib/toast';
 import { isPassageAttachment, type PassageAttachment } from './passage-attachment';
 import { removedOpenFile, saveRemovedOpenFile } from './removed-open-files';
 import type { AgentThreadClient } from './thread-client';
+import {
+  type DraftFile,
+  draftFilesOf,
+  draftFilesText,
+  newestDraftFilesLeftInUnsentChat,
+  pruneFilesWithoutWords,
+  removeDraftFiles,
+  saveDraftFiles,
+  storedDraftFiles,
+  writeWordsBeforeFiles,
+} from './thread-draft-files';
 import { threadHasUserMessage } from './thread-event-model';
 
 const THREAD_DRAFTS_BASE = 'agent-chat-drafts-v1';
-const SAVE_DELAY_MS = 400;
+export const SAVE_DELAY_MS = 400;
 export const KEPT_THREAD_DRAFTS = 50;
 export const THREAD_DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -93,21 +104,25 @@ function isFresh(draft: StoredThreadDraft, now: number): boolean {
 }
 
 function pruneThreadDrafts(scope: ScopedStorageScope, now: number): void {
-  const kept: { item: StoredItem; savedAt: number; raw: string }[] = [];
-  for (const { item } of localItemsWithBase(THREAD_DRAFTS_BASE, scope)) {
+  const kept: { item: StoredItem; threadId: string; savedAt: number; raw: string }[] = [];
+  for (const { item, tail } of localItemsWithBase(THREAD_DRAFTS_BASE, scope)) {
     const raw = item.read();
     if (raw === null) continue;
     const draft = parseStoredDraftRaw(raw);
     if (draft === null || !isFresh(draft, now)) {
       if (item.read() === raw) item.remove();
     } else {
-      kept.push({ item, savedAt: draft.savedAt, raw });
+      kept.push({ item, threadId: tail[0] ?? '', savedAt: draft.savedAt, raw });
     }
   }
   kept.sort((left, right) => right.savedAt - left.savedAt);
-  for (const { item, raw } of kept.slice(KEPT_THREAD_DRAFTS - 1)) {
-    if (item.read() === raw) item.remove();
+  for (const { item, threadId, raw } of kept.splice(KEPT_THREAD_DRAFTS - 1)) {
+    if (item.read() !== raw) continue;
+    item.remove();
+    removeDraftFiles({ scope, threadId });
   }
+  const withWords = new Set(kept.map(({ threadId }) => threadId));
+  pruneFilesWithoutWords(scope, withWords, now - THREAD_DRAFT_MAX_AGE_MS);
 }
 
 function encodeStoredThreadDraft(
@@ -147,7 +162,7 @@ export function saveStoredThreadDraft(
   const now = options.now ?? Date.now();
   const encoded = encodeStoredThreadDraft(doc, { ...options, now });
   if (item.read() === null) pruneThreadDrafts(place.scope, now);
-  if (item.write(encoded)) return true;
+  if (writeWordsBeforeFiles(item, encoded)) return true;
   console.warn('[thread-draft-storage] the browser refused to save a chat draft', {
     threadId: place.threadId,
   });
@@ -160,13 +175,20 @@ export function keepHandedOverThreadDraft(
     readonly doc?: JSONContent;
     readonly attachments: readonly AttachmentPart[];
     readonly removedOpenFilePath?: string | null;
+    readonly movedFromThreadId?: string;
   },
-): boolean {
+): 'whole' | 'words' | false {
   saveRemovedOpenFile(place, content.removedOpenFilePath ?? null);
-  return saveStoredThreadDraft(place, content.doc ?? EMPTY_DOC, {
+  const kept = saveStoredThreadDraft(place, content.doc ?? EMPTY_DOC, {
     leftInUnsentChat: true,
     passages: content.attachments.filter(isPassageAttachment),
   });
+  if (!kept) return false;
+  const { movedFromThreadId } = content;
+  if (movedFromThreadId !== undefined)
+    removeDraftFiles({ scope: place.scope, threadId: movedFromThreadId });
+  const files = draftFilesOf(content.attachments);
+  return saveDraftFiles(place, files, { leftInUnsentChat: true }) ? 'whole' : 'words';
 }
 
 export function releaseHandedOverThreadDraft(place: ThreadDraftPlace | null): void {
@@ -190,10 +212,30 @@ export function loadStoredThreadDraft(
   return null;
 }
 
+export function loadStoredDraftFiles(
+  place: ThreadDraftPlace | null,
+  now = Date.now(),
+): readonly DraftFile[] {
+  const stored = place === null ? null : storedDraftFiles(place);
+  if (place === null || stored === null) return [];
+  if (
+    now - stored.changedAt < THREAD_DRAFT_MAX_AGE_MS ||
+    loadStoredThreadDraft(place, now) !== null
+  )
+    return stored.files;
+  removeDraftFiles(place);
+  return [];
+}
+
 export function adoptDraftLeftInUnsentChat(
   place: ThreadDraftPlace | null,
   client: Pick<AgentThreadClient, 'getThread'>,
-): (StoredThreadDraftContent & { readonly removedOpenFilePath?: string }) | null {
+):
+  | (StoredThreadDraftContent & {
+      readonly files?: readonly DraftFile[];
+      readonly removedOpenFilePath?: string;
+    })
+  | null {
   if (place === null) return null;
   const { threadId } = place;
   const now = Date.now();
@@ -211,11 +253,25 @@ export function adoptDraftLeftInUnsentChat(
     if (newest === null || draft.savedAt > newest.draft.savedAt)
       newest = { item, draft, threadId: leftThreadId };
   }
-  if (newest === null) return null;
-  newest.item.remove();
-  const adopted = contentOf(newest.draft);
+  const newestFiles = newestDraftFilesLeftInUnsentChat(
+    place.scope,
+    now - THREAD_DRAFT_MAX_AGE_MS,
+    (leftThreadId) => leftThreadId !== threadId && client.getThread(leftThreadId) === null,
+  );
+  const left =
+    newestFiles !== undefined &&
+    (newest === null || newestFiles.stored.changedAt > newest.draft.savedAt)
+      ? newestFiles
+      : newest;
+  if (left === null) return null;
+  const leftPlace = { scope: place.scope, threadId: left.threadId };
+  const files = loadStoredDraftFiles(leftPlace, now);
+  const words = loadStoredThreadDraft(leftPlace, now) ?? { doc: EMPTY_DOC, passages: [] };
+  const adopted = { ...words, ...(files.length === 0 ? {} : { files }) };
+  removeStoredThreadDraft(leftPlace);
+  removeDraftFiles(leftPlace);
   saveStoredThreadDraft(place, adopted.doc, { now, passages: adopted.passages });
-  const leftPlace = { scope: place.scope, threadId: newest.threadId };
+  saveDraftFiles(place, files);
   const removedOpenFilePath = removedOpenFile(place) ?? removedOpenFile(leftPlace);
   saveRemovedOpenFile(leftPlace, null);
   saveRemovedOpenFile(place, removedOpenFilePath);
@@ -228,6 +284,7 @@ export function removeStoredThreadDraft(place: ThreadDraftPlace | null): void {
 
 export function forgetStoredThreadDraft(place: ThreadDraftPlace): void {
   removeStoredThreadDraft(place);
+  removeDraftFiles(place);
   saveRemovedOpenFile(place, null);
 }
 
@@ -236,7 +293,9 @@ function saveComposerDraft(
   { doc, passages }: StoredThreadDraftContent,
   unsent: { readonly leftInUnsentChat?: true } = {},
 ): boolean {
-  if (saveStoredThreadDraft(place, doc, { ...unsent, passages })) return true;
+  const files = draftFilesText(place);
+  if (saveStoredThreadDraft(place, doc, { ...unsent, passages }))
+    return draftFilesText(place) === files;
   const item = itemAt(place);
   if (item === undefined) return false;
   const saved = readStored(item);
@@ -245,7 +304,8 @@ function saveComposerDraft(
     composerDocHasContent(doc) &&
     JSON.stringify(readComposerDoc(doc)) !== JSON.stringify(readComposerDoc(saved?.doc ?? null))
   ) {
-    if (item.write(encodeStoredThreadDraft(doc, { ...unsent, now: Date.now() }))) return false;
+    const words = encodeStoredThreadDraft(doc, { ...unsent, now: Date.now() });
+    if (writeWordsBeforeFiles(item, words)) return false;
   }
   if (unsent.leftInUnsentChat && saved !== null && !saved.leftInUnsentChat) {
     item.write(JSON.stringify({ ...saved, leftInUnsentChat: true }));
@@ -253,7 +313,11 @@ function saveComposerDraft(
   return false;
 }
 
-function warnOnceWhenUnsaved(warned: { current: boolean }, saved: boolean): void {
+export function warnOnceWhenUnsaved(
+  threadId: string,
+  warned: { current: boolean },
+  saved: boolean,
+): void {
   if (saved) {
     warned.current = false;
     return;
@@ -261,6 +325,7 @@ function warnOnceWhenUnsaved(warned: { current: boolean }, saved: boolean): void
   if (warned.current) return;
   warned.current = true;
   toast.show({
+    id: toastId(`unsaved-chat-draft:${threadId}`),
     title: t`Couldn't save all of this chat's draft on this device. Copy anything you need to keep.`,
     tone: 'warning',
   });
@@ -286,7 +351,7 @@ export function useThreadDraftAutosave(
       const model = pageLeaving ? client.getThreadModel(threadId) : null;
       const unsent = detached || (pageLeaving && (model === null || !threadHasUserMessage(model)));
       const saved = saveComposerDraft(place, draft, unsent ? { leftInUnsentChat: true } : {});
-      if (!pageLeaving) warnOnceWhenUnsaved(warned, saved);
+      if (!pageLeaving) warnOnceWhenUnsaved(threadId, warned, saved);
     };
     const saveAsPageLeaves = () => save(true);
     window.addEventListener('pagehide', saveAsPageLeaves);
@@ -303,7 +368,7 @@ export function useThreadDraftAutosave(
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       timer.current = null;
-      warnOnceWhenUnsaved(warned, saveComposerDraft(place, draft));
+      warnOnceWhenUnsaved(threadId, warned, saveComposerDraft(place, draft));
     }, SAVE_DELAY_MS);
   };
 }

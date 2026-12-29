@@ -8,12 +8,13 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { ResolvedNavigationTarget } from '@/components/navigation-targets';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { noticeTitlesUntilNow, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { makeImageFile } from '@/editor/composer-drop.test-helper';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { launchAgentThread } from '@/lib/acp/launch-agent-thread';
 import { type PassageAttachment, passageAttachment } from '@/lib/acp/passage-attachment';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { draftFilesOf, saveDraftFiles } from '@/lib/acp/thread-draft-files';
 import {
   readThreadDraft,
   requestThreadDraftSend,
@@ -22,7 +23,9 @@ import {
   stageThreadDraftContent,
 } from '@/lib/acp/thread-draft-staging';
 import {
+  forgetStoredThreadDraft,
   KEPT_THREAD_DRAFTS,
+  loadStoredDraftFiles,
   loadStoredThreadDraft,
   saveStoredThreadDraft,
   threadDraftPlace,
@@ -94,6 +97,12 @@ function composer(): HTMLElement {
 
 function savedText(threadId: string): string {
   return JSON.stringify(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain())));
+}
+
+function savedPictures(threadId: string) {
+  return loadStoredDraftFiles(threadDraftPlace(threadId, getShownBrain())).map(
+    ({ part }) => part.name,
+  );
 }
 
 async function typeInComposer(text: string): Promise<void> {
@@ -1082,14 +1091,14 @@ async function addPassageAndSave(threadId: string, passage: PassageAttachment): 
   }
 }
 
-function refuseToStore(passage: PassageAttachment) {
+function refuseToStore({ data }: Pick<PassageAttachment, 'data'>) {
   const setItem = Storage.prototype.setItem;
   const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
     this: Storage,
     key: string,
     value: string,
   ) {
-    if (value.includes(passage.data))
+    if (value.includes(data))
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
     setItem.call(this, key, value);
   });
@@ -1821,6 +1830,403 @@ test('a draft the browser cannot fully save warns once, and warns again after a 
   await addPassageAndSave(info.threadId, billingPassage);
 
   await expect.poll(() => shownNotices().map((notice) => notice.title)).toEqual([warning]);
+});
+
+const NOT_ALL_SAVED =
+  "Couldn't save all of this chat's draft on this device. Copy anything you need to keep.";
+
+function placeOf(info: ThreadInfo) {
+  return threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown');
+}
+
+function wordsDoc(text: string): JSONContent {
+  return { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] };
+}
+
+function attachedNames(threadId: string) {
+  return readThreadDraft(threadId)?.attachments.map((part) => part.name);
+}
+
+async function whileDraftsSave(change: () => Promise<void>): Promise<void> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await change();
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
+function reopen(info: ThreadInfo): void {
+  resetThreadView();
+  resetStagedThreadDrafts();
+  mountThread(info, [earlierMessage]);
+}
+
+async function pastePicture(name: string): Promise<void> {
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(makeImageFile(name));
+  await userEvent.click(composer());
+  act(() => {
+    composer().dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }),
+    );
+  });
+  await expect.element(page.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
+}
+
+test('a reopened question sends its pasted images and quoted passage in order, once', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await pastePicture('early.png');
+  await act(async () => stageThreadDraftContent(info.threadId, { attachments: [notedPassage] }));
+  await pastePicture('late.png');
+  await typeInComposer('Compare the departures');
+  const parts = readThreadDraft(info.threadId)?.attachments;
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+
+  resetThreadView();
+  resetStagedThreadDrafts();
+  mountThread(info, [earlierMessage]);
+  expect(composer()).toHaveTextContent('Compare the departures');
+  expect(readThreadDraft(info.threadId)?.attachments).toEqual(parts);
+
+  await userEvent.click(screen.getByTestId('agent-thread-send'));
+  const reqId = await nextFrame('prompt', 1);
+  expect(framesOf('prompt')[0]?.attachments).toEqual(parts);
+  await receive({ op: 'message_accepted', reqId });
+  relaunch(info);
+  expect(readThreadDraft(info.threadId)?.attachments).toEqual([]);
+});
+
+test('a picture alone follows an unsent chat and stays gone after removal', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ promptCapabilities: { image: true } });
+  mountThread(info);
+  await pastePicture('map.png');
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+
+  const next = await relaunchIntoNewChat();
+  await userEvent.click(screen.getByRole('button', { name: 'Remove map.png' }));
+  cleanup();
+  expect(savedPictures(next)).toEqual([]);
+  expect(savedPictures(info.threadId)).toEqual([]);
+});
+
+test('a picture reopened in its own chat, which is then closed on purpose, is not offered to the next new chat', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ promptCapabilities: { image: true } });
+  mountThread(info);
+  await pastePicture('map.png');
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  resetThreadView();
+  resetStagedThreadDrafts();
+  mountThread(info);
+  expect(attachedNames(info.threadId)).toEqual(['map.png']);
+
+  const next = await relaunchIntoNewChat();
+
+  await waitFor(() => expect(readThreadDraft(next)).not.toBeNull());
+  expect(attachedNames(next)).toEqual([]);
+});
+
+test('a full device warns about a pasted picture and keeps the question and quote', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await addPassageAndSave(info.threadId, notedPassage);
+  renderWithI18n(<BaseToaster />);
+  refuseToStore({ data: 'chart.png' });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await pastePicture('chart.png');
+    await act(() => vi.runOnlyPendingTimersAsync());
+  } finally {
+    vi.useRealTimers();
+  }
+  await expect
+    .poll(() => shownNotices().map((notice) => notice.title))
+    .toEqual([
+      "Couldn't save all of this chat's draft on this device. Copy anything you need to keep.",
+    ]);
+  await typeAndSave(info.threadId, 'Read the chart');
+  relaunch(info);
+  expect(composer()).toHaveTextContent('Read the chart');
+  expect(readThreadDraft(info.threadId)?.attachments).toEqual([notedPassage]);
+});
+
+test('reopening a saved question with its picture says nothing about saving', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await typeInComposer('Read the chart');
+  await pastePicture('chart.png');
+  resetThreadView();
+  resetStagedThreadDrafts();
+  renderWithI18n(<BaseToaster />);
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    mountThread(info, [earlierMessage]);
+    expect(composer()).toHaveTextContent('Read the chart');
+    expect(readThreadDraft(info.threadId)?.attachments.map((part) => part.name)).toEqual([
+      'chart.png',
+    ]);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+  } finally {
+    vi.useRealTimers();
+  }
+
+  expect(savedPictures(info.threadId)).toEqual(['chart.png']);
+  expect(await noticeTitlesUntilNow()).toEqual([]);
+});
+
+test('reopening a draft that is only a picture leaves the question another tab saves meanwhile', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await pastePicture('map.png');
+  resetThreadView();
+  resetStagedThreadDrafts();
+  expect(savedPictures(info.threadId)).toEqual(['map.png']);
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    mountThread(info, [earlierMessage]);
+    expect(readThreadDraft(info.threadId)?.attachments.map((part) => part.name)).toEqual([
+      'map.png',
+    ]);
+    saveStoredThreadDraft(
+      threadDraftPlace(info.threadId, getShownBrain()) ?? expect.unreachable('a brain is shown'),
+      mentionDoc,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+  } finally {
+    vi.useRealTimers();
+  }
+
+  expect(savedText(info.threadId)).toContain('Review');
+});
+
+test('a picture added while sending survives the receipt and a reload', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await typeInComposer('Send the first picture');
+  await pastePicture('first.png');
+  await userEvent.click(screen.getByTestId('agent-thread-send'));
+  const reqId = await nextFrame('prompt', 1);
+  await pastePicture('second.png');
+  await receive({ op: 'message_accepted', reqId });
+  await waitFor(() => expect(composer().textContent).toBe(''));
+  relaunch(info);
+  expect(readThreadDraft(info.threadId)?.attachments.map((part) => part.name)).toEqual([
+    'second.png',
+  ]);
+});
+
+test('a replacement keeps the only copy of a pasted image after an interrupted chat reopens', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ promptCapabilities: { image: true } });
+  mountThread(info);
+  await pastePicture('outline.png');
+  const reqId = await retireIntoReplacement('ws://replacement.test/thread');
+  const fresh = echoThread({ promptCapabilities: { image: true } });
+  await receive({ op: 'created', reqId, info: fresh });
+  renderThread(fresh.threadId);
+  await typeInComposer('Fill in the details');
+  cleanup();
+  expect(savedText(fresh.threadId)).toContain('Fill in the details');
+  expect(savedPictures(fresh.threadId)).toEqual(['outline.png']);
+  expect(savedPictures(info.threadId)).toEqual([]);
+});
+
+test('a replacement without room for the picture shows it, says that it is not saved, and repeats nothing', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ promptCapabilities: { image: true } });
+  mountThread(info);
+  await addPassageAndSave(info.threadId, notedPassage);
+  await pastePicture('outline.png');
+  await typeInComposer('Fill in the details');
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  renderWithI18n(<BaseToaster />);
+  refuseToStore({ data: 'outline.png' });
+
+  const reqId = await retireIntoReplacement('ws://replacement.test/thread');
+  const fresh = echoThread({ promptCapabilities: { image: true } });
+  await receive({ op: 'created', reqId, info: fresh });
+  await whileDraftsSave(async () => renderThread(fresh.threadId));
+
+  expect(composer()).toHaveTextContent('Fill in the details');
+  expect(attachedNames(fresh.threadId)).toEqual([notedPassage.name, 'outline.png']);
+  await expect.poll(() => shownNotices().map((notice) => notice.title)).toEqual([NOT_ALL_SAVED]);
+});
+
+test('a picture pasted beside older words leaves the newer words that another window saved', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await typeAndSave(info.threadId, 'Original words');
+  saveStoredThreadDraft(placeOf(info), wordsDoc('Original words plus newer details'));
+
+  await whileDraftsSave(() => pastePicture('map.png'));
+  reopen(info);
+
+  expect(composer()).toHaveTextContent('Original words plus newer details');
+  expect(attachedNames(info.threadId)).toEqual(['map.png']);
+});
+
+test('a picture pasted for a follow-up does not bring back the words another window has sent', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await typeAndSave(info.threadId, 'Already answered?');
+  forgetStoredThreadDraft(placeOf(info));
+
+  await whileDraftsSave(() => pastePicture('follow-up.png'));
+  reopen(info);
+
+  expect(composer().textContent).toBe('');
+  expect(attachedNames(info.threadId)).toEqual(['follow-up.png']);
+});
+
+function savePictureInAnotherWindow(info: ThreadInfo, name: string): void {
+  const picture = { kind: 'image', mimeType: 'image/png', data: 'AAAA', name } as const;
+  saveDraftFiles(placeOf(info), draftFilesOf([picture]));
+}
+
+function removePicture(name: string): void {
+  act(() => screen.getByRole('button', { name: `Remove ${name}` }).click());
+}
+
+test('a picture removed after its brain was left and opened again stays gone', async () => {
+  const atlas = openAtlas();
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await whileDraftsSave(() => pastePicture('map.png'));
+  act(() => enterBrain(atlas));
+
+  removePicture('map.png');
+  cleanup();
+
+  expect(savedPictures(info.threadId)).toEqual([]);
+});
+
+test('a picture removed as soon as a replacement chat shows it stays gone', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ promptCapabilities: { image: true } });
+  mountThread(info);
+  await pastePicture('outline.png');
+  const reqId = await retireIntoReplacement('ws://replacement.test/thread');
+  const fresh = echoThread({ promptCapabilities: { image: true } });
+  await receive({ op: 'created', reqId, info: fresh });
+  renderThread(fresh.threadId);
+  expect(savedPictures(fresh.threadId)).toEqual(['outline.png']);
+
+  removePicture('outline.png');
+  cleanup();
+
+  expect(savedPictures(fresh.threadId)).toEqual([]);
+});
+
+test('a window that sent its picture leaves the one another window pastes afterwards', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await typeInComposer('Which train');
+  await whileDraftsSave(() => pastePicture('timetable.png'));
+  await userEvent.click(screen.getByTestId('agent-thread-send'));
+  const reqId = await nextFrame('prompt', 1);
+  await receive({ op: 'message_accepted', reqId });
+  await waitFor(() => expect(attachedNames(info.threadId)).toEqual([]));
+
+  savePictureInAnotherWindow(info, 'follow-up.png');
+  cleanup();
+
+  expect(savedPictures(info.threadId)).toEqual(['follow-up.png']);
+});
+
+test('closing a window whose pictures have not changed leaves the ones another window saved', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await whileDraftsSave(() => pastePicture('map.png'));
+  savePictureInAnotherWindow(info, 'newer.png');
+
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  cleanup();
+
+  expect(savedPictures(info.threadId)).toEqual(['newer.png']);
+});
+
+test('a picture the device has no room for never leaves one that was taken out in its place', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await whileDraftsSave(() => pastePicture('old.png'));
+  refuseToStore({ data: 'next.png' });
+
+  await whileDraftsSave(() => pastePicture('next.png'));
+  expect(savedPictures(info.threadId)).toEqual(['old.png']);
+  removePicture('old.png');
+  cleanup();
+
+  expect(savedPictures(info.threadId)).toEqual([]);
+});
+
+test('a picture pasted beside one the device has no room for is saved', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  refuseToStore({ data: 'large.png' });
+
+  await whileDraftsSave(() => pastePicture('large.png'));
+  await whileDraftsSave(() => pastePicture('small.png'));
+
+  expect(savedPictures(info.threadId)).toEqual(['small.png']);
+});
+
+test('a device that can save neither the question nor its picture says so once', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  renderWithI18n(<BaseToaster />);
+  refuseToStore({ data: '' });
+
+  await whileDraftsSave(async () => {
+    await pastePicture('map.png');
+    await userEvent.keyboard('Which train');
+  });
+
+  expect(await noticeTitlesUntilNow()).toEqual([NOT_ALL_SAVED]);
+});
+
+test('words that take the room of the picture beside them say that not all is saved', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ lastSeq: 0, promptCapabilities: { image: true } });
+  mountThread(info, [earlierMessage]);
+  await whileDraftsSave(() => pastePicture('map.png'));
+  renderWithI18n(<BaseToaster />);
+  const setItem = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+    this: Storage,
+    key: string,
+    value: string,
+  ) {
+    if (
+      value.includes('Which train') &&
+      Object.values(this).some((held) => held.includes('map.png'))
+    )
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    setItem.call(this, key, value);
+  });
+  onTestFinished(() => full.mockRestore());
+
+  await typeAndSave(info.threadId, 'Which train');
+
+  await expect.poll(() => shownNotices().map((notice) => notice.title)).toEqual([NOT_ALL_SAVED]);
+  expect(attachedNames(info.threadId)).toEqual(['map.png']);
 });
 
 test('attaching an image in an empty chat leaves the draft another tab saved for that chat', async () => {

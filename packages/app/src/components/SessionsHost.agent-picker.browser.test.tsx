@@ -1,4 +1,5 @@
 import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -14,7 +15,10 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { resetStagedThreadDrafts } from '@/lib/acp/thread-draft-staging';
+import { loadStoredDraftFiles, threadDraftPlace } from '@/lib/acp/thread-draft-storage';
+import { getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import { setAdvertisedServerCapabilities } from '@/lib/server-capabilities-store';
+import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -232,9 +236,20 @@ test('an unsent chat moves to another agent with its draft and file only once th
 });
 
 test('an unsent chat with only a file takes the file to another agent', async () => {
+  const brainId = parseDeviceBrainId(crypto.randomUUID()) ?? expect.unreachable('the id parses');
+  enterListedBrain({
+    brain: { host: 'device', brainId },
+    server: 'http://127.0.0.1:4310',
+    name: 'Atlas',
+    folder: null,
+  });
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  const savedFiles = (threadId: string) =>
+    loadStoredDraftFiles(threadDraftPlace(threadId, getShownBrain())).map(({ part }) => part.name);
   await openPanelWith(chat('first'));
   dropFileOnChat();
   await expect.element(attachedFile).toBeVisible();
+  await expect.poll(() => savedFiles('first')).toEqual([FILE_NAME]);
 
   await openAgentMenu();
   await agentChoice('Borealis').click();
@@ -243,6 +258,8 @@ test('an unsent chat with only a file takes the file to another agent', async ()
 
   await expect.element(messageTo('Borealis')).toBeVisible();
   await expect.element(attachedFile).toBeVisible();
+  expect(savedFiles('moved')).toEqual([FILE_NAME]);
+  expect(savedFiles('first')).toEqual([]);
 });
 
 test.for([

@@ -1436,6 +1436,7 @@ export function SessionsHost({
               doc: draft.doc,
               attachments: draft.attachments,
               removedOpenFilePath: draft.removedOpenFilePath,
+              movedFromThreadId: threadId,
             },
           }
         : {}),

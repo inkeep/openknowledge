@@ -146,6 +146,7 @@ test.each([LOCAL, SHOWN])(
       'saved-pending-markers-v1',
       'ask-ai-draft-v2',
       'agent-chat-drafts-v1',
+      'agent-chat-draft-files-v1',
       'agent-chat-drafts-evicted-v1',
       'offline-assets-v1',
       'ok-local-diagnostics-v1',

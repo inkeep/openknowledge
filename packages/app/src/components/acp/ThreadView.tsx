@@ -189,6 +189,7 @@ import {
   useAgentThreadDeliversOpenFile,
   useAgentThreadModel,
 } from '@/lib/acp/thread-client';
+import { withDraftFiles } from '@/lib/acp/thread-draft-files';
 import {
   flushStagedThreadDraft,
   flushStagedThreadDraftContent,
@@ -267,6 +268,7 @@ import {
   sendHeldFirstMessageInNewChat,
   useFirstMessageView,
 } from '@/lib/acp/unsent-first-message';
+import { useDraftFilesAutosave } from '@/lib/acp/use-draft-files-autosave';
 import { currentRoute, routeHref } from '@/lib/app-route';
 import {
   brainScopeLeaving,
@@ -795,6 +797,12 @@ export function ThreadView({
     savedPassages.current = passages;
     saveDraftWithAttachments();
   }, [pendingAttachments]);
+  const { restoreFiles, saveFilesSoon, dropWaitingFiles } = useDraftFilesAutosave(
+    info.threadId,
+    client,
+  );
+  const saveAttachedFiles = useEffectEvent(() => saveFilesSoon(attachments.getAttachments()));
+  useLayoutEffect(() => saveAttachedFiles());
   const restoreStoredDraft = (): void => {
     const composer = composerRef.current;
     if (
@@ -804,10 +812,13 @@ export function ThreadView({
     )
       return;
     const stored = loadStoredThreadDraft(threadDraftPlace(info.threadId, draftBrain));
-    if (stored === null) return;
-    composer.setDoc(stored.doc);
-    if (stored.passages.length > 0 && !attachments.getAttachments().some(isPassageAttachment))
-      attachments.appendParts(stored.passages);
+    if (stored !== null) composer.setDoc(stored.doc);
+    const held = attachments.getAttachments();
+    const missing = withDraftFiles(
+      held.some(isPassageAttachment) ? [] : (stored?.passages ?? []),
+      held.every(isPassageAttachment) ? restoreFiles() : [],
+    );
+    if (missing.length > 0) attachments.appendParts(missing);
   };
   const clearSentDraft = (): void => {
     composerRef.current?.clear();
@@ -1107,20 +1118,23 @@ export function ThreadView({
         const doc = composerRef.current?.getDoc() ?? undefined;
         const place = threadDraftPlace(created.threadId, draftBrain);
         const removedPath = readRemovedOpenFile();
+        const moved = current.map((part) => copies.get(part) ?? part);
         const kept =
           place !== null &&
           keepHandedOverThreadDraft(place, {
             doc,
-            attachments: current,
+            attachments: moved,
             removedOpenFilePath: removedPath,
+            movedFromThreadId: threadId,
           });
+        if (kept) dropWaitingFiles();
         stageThreadDraftContent(created.threadId, {
           ...(kept ? { storedAsDraft: true } : {}),
           doc,
           removedOpenFilePath: removedPath,
           focusOnRestore: paneOwnsFocus(),
           images: attachments.draftImages(),
-          attachments: current.map((part) => copies.get(part) ?? part),
+          attachments: moved,
           refused: attachments.getRefused(),
         });
         moveUnsentFirstMessage(threadId, created.threadId, parts.slice(0, first.length));

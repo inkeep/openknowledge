@@ -8,6 +8,7 @@ export interface ThreadDraftContent {
   readonly storedAsDraft?: true;
   readonly doc?: JSONContent;
   readonly removedOpenFilePath?: string | null;
+  readonly movedFromThreadId?: string;
   readonly focusOnRestore?: boolean;
   readonly images?: DraftImages;
   readonly attachments: readonly AttachmentPart[];

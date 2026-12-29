@@ -19,6 +19,7 @@ import {
   ThreadLaunchAbandonedError,
   threadInstallFailureOf,
 } from '@/lib/acp/thread-client';
+import { withDraftFiles } from '@/lib/acp/thread-draft-files';
 import {
   isEmptyThreadDraft,
   readThreadDraft,
@@ -122,7 +123,7 @@ function handOverDraftLeftInUnsentChat(
     stageThreadDraftContent(threadId, {
       storedAsDraft: true,
       doc: left.doc,
-      attachments: left.passages,
+      attachments: withDraftFiles(left.passages, left.files ?? []),
       removedOpenFilePath: left.removedOpenFilePath ?? null,
     });
 }
@@ -269,9 +270,12 @@ export function launchAgentThread({
                 info.threadId,
                 kept ? { ...stageDraft, storedAsDraft: true } : stageDraft,
               );
-            if (!kept)
+            if (!kept || (kept === 'words' && scope.aborted))
               toast.show({
-                title: t`Couldn't save the draft for your new chat. Add it again in that chat.`,
+                title:
+                  kept === 'words'
+                    ? attachFilesAgainCopy()
+                    : t`Couldn't save the draft for your new chat. Add it again in that chat.`,
                 tone: 'error',
               });
           }

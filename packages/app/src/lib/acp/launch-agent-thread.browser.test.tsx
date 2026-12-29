@@ -157,33 +157,65 @@ test('a draft handed to a chat that starts after its brain was left is saved in 
   });
 });
 
-test('a draft the browser refuses to save for a chat that starts after its brain was left is reported, and not staged in the brain shown', async () => {
-  render(
-    <I18nProvider i18n={i18n}>
-      <BaseToaster />
-    </I18nProvider>,
-  );
-  enterNewBrain('Atlas');
-  const launched = launchAgentThread({
-    agent: { source: 'registry', id: 'claude-acp' },
-    stageDraft: { doc: draft('Check the pricing'), attachments: [notedPassage] },
-  });
-  const launch = host.launches.at(-1) ?? expect.unreachable('the launch asked for a chat');
-  switchBrainScope(getBrainScope());
-  enterNewBrain('Borealis');
-  const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-    throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
-  });
-  onTestFinished(() => refuse.mockRestore());
+const picture = {
+  kind: 'image',
+  mimeType: 'image/png',
+  data: 'AAAA',
+  name: 'timetable.png',
+} as const;
 
-  launch.resolve({ threadId: 'atlas-unsaved-chat' });
-  await expect(launched).resolves.toBe('started');
+test.for([
+  {
+    what: 'a draft',
+    refused: '',
+    reported: "Couldn't save the draft for your new chat. Add it again in that chat.",
+    saved: undefined,
+  },
+  {
+    what: 'a picture',
+    refused: picture.name,
+    reported: 'Your text was kept. Attach the files again.',
+    saved: draft('Check the pricing'),
+  },
+])(
+  '$what the browser refuses to save for a chat that starts after its brain was left is reported, and not staged in the brain shown',
+  async ({ refused, reported, saved }) => {
+    render(
+      <I18nProvider i18n={i18n}>
+        <BaseToaster />
+      </I18nProvider>,
+    );
+    const returnToAtlas = enterNewBrain('Atlas');
+    const launched = launchAgentThread({
+      agent: { source: 'registry', id: 'claude-acp' },
+      stageDraft: { doc: draft('Check the pricing'), attachments: [notedPassage, picture] },
+    });
+    const launch = host.launches.at(-1) ?? expect.unreachable('the launch asked for a chat');
+    switchBrainScope(getBrainScope());
+    enterNewBrain('Borealis');
+    const setItem = Storage.prototype.setItem;
+    const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (value.includes(refused))
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    onTestFinished(() => refuse.mockRestore());
 
-  await expect
-    .poll(() => shownNotices().map((notice) => notice.title))
-    .toEqual(["Couldn't save the draft for your new chat. Add it again in that chat."]);
-  expect(hasThreadDraft('atlas-unsaved-chat')).toBe(false);
-});
+    launch.resolve({ threadId: 'atlas-unsaved-chat' });
+    await expect(launched).resolves.toBe('started');
+
+    await expect.poll(() => shownNotices().map((notice) => notice.title)).toEqual([reported]);
+    expect(hasThreadDraft('atlas-unsaved-chat')).toBe(false);
+    returnToAtlas();
+    expect(
+      loadStoredThreadDraft(threadDraftPlace('atlas-unsaved-chat', getShownBrain()))?.doc,
+    ).toEqual(saved);
+  },
+);
 
 test('a draft the browser refuses to save for a chat that starts while its brain is shown is reported, and still staged for that chat', async () => {
   render(
