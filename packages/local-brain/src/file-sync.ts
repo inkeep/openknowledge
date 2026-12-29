@@ -149,6 +149,7 @@ import {
   assertRootIdentity,
   type BrainFolderGone,
   BrainFolderGoneError,
+  DiskChangedDuringPassError,
   directoryListingsMatch,
   type FileSignatureStat,
   fileSignature,
@@ -1203,7 +1204,24 @@ export class LocalFileSync {
               : this.#options.filter.isExcluded(path),
       }));
     try {
-      return await this.#serial(() => this.#run());
+      return await this.#serial(async () => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await this.#run();
+          } catch (error) {
+            if (!(error instanceof DiskChangedDuringPassError) || !this.#wakeable()) throw error;
+            if (attempt > 0) {
+              await this.#assertRoot();
+              log.warn(
+                { err: error, outcome: 'opened-before-full-pass' },
+                'The folder kept changing while the brain opened, so it opened before it was read to the end; the next pass reads it again',
+              );
+              return stoppedPass();
+            }
+            this.#failedPasses = 0;
+          }
+        }
+      });
     } catch (error) {
       subscribed = false;
       this.#stopWakeups();

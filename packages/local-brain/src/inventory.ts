@@ -409,7 +409,9 @@ export function recordedBirth(
   return recorded?.fileIdentity === observed.fileIdentity ? (recorded.fileBirth ?? null) : null;
 }
 
-export class InventoryChangedError extends Error {}
+export class DiskChangedDuringPassError extends Error {}
+
+export class InventoryChangedError extends DiskChangedDuringPassError {}
 
 class DocumentChangedError extends InventoryChangedError {}
 
@@ -817,10 +819,11 @@ export async function* inventoryImportedDocBatches(
     const directory = parent === '' ? root.path : join(root.path, parent);
     const gone = (error: unknown): never => folderVanished(error, parent);
     if ((await realpath(directory).catch(gone)) !== directory) {
-      throw new Error('Import directory identity changed');
+      throw new DiskChangedDuringPassError('Import directory identity changed');
     }
     const directoryStat = await lstat(directory, { bigint: true }).catch(gone);
-    if (directoryStat.isSymbolicLink()) throw new Error('Import directory identity changed');
+    if (directoryStat.isSymbolicLink())
+      throw new DiskChangedDuringPassError('Import directory identity changed');
     if (!directoryStat.isDirectory()) {
       throw new InventoryChangedError(`Folder replaced during inventory: ${parent || '.'}`);
     }

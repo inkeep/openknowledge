@@ -1,4 +1,12 @@
-import { existsSync, linkSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,12 +14,14 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { stageFileContent } from '@inkeep/openknowledge-server';
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { forgetNativeSubscriptions } from '../../server/src/parcel-watcher-double.test-helper.ts';
+import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
+import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import { changeAfterBirth } from './file-birth.test-helper.ts';
 import { LocalFileSync } from './file-sync.ts';
-import { identifyRoot } from './inventory.ts';
+import { BrainFolderGoneError, identifyRoot } from './inventory.ts';
 import { LocalProjector } from './projector.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 
@@ -35,6 +45,7 @@ async function syncWithFolderChecks(
   files: readonly string[],
   onFolderCheck: OnFolderCheck,
   onInvalidation?: OnInvalidation,
+  onPageCheck?: (relPath: string, content: string) => void,
 ) {
   forgetNativeSubscriptions();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-local-inventory-race-')));
@@ -64,6 +75,12 @@ async function syncWithFolderChecks(
         checks.set(relPath, check);
         onFolderCheck(relPath, check, content);
         return base.isDirExcluded(relPath);
+      },
+    },
+    isExcluded: {
+      value: (relPath: string) => {
+        onPageCheck?.(relPath, content);
+        return base.isExcluded(relPath);
       },
     },
     createWalkSnapshot: {
@@ -557,3 +574,89 @@ test.each([false, true])(
     expect(await readFile(file, 'utf8')).toBe('Outside.\n');
   },
 );
+
+test('startup follows a folder renamed after the walk read it', async () => {
+  const f = await syncWithFolderChecks(['A/entry.md', 'Z/other.md'], (folder, check, content) => {
+    if (folder === 'Z' && check === 1) renameSync(join(content, 'A'), join(content, 'B'));
+  });
+  const id = f.registry.idForPath(storedDocumentPath('A/entry.md'));
+
+  await f.files.start(() => {});
+
+  expect(f.pages()).toEqual(['B/entry.md', 'Z/other.md']);
+  expect(f.registry.idForPath(storedDocumentPath('B/entry.md'))).toBe(id);
+});
+
+test('startup follows a folder that moves through all three inventory walks', async () => {
+  const moves = new Map([
+    ['A', 'B'],
+    ['B', 'C'],
+    ['C', 'D'],
+  ]);
+  const f = await syncWithFolderChecks(['A/entry.md'], (folder, check, content) => {
+    const next = moves.get(folder);
+    if (check === 1 && next) renameSync(join(content, folder), join(content, next));
+  });
+  const id = f.registry.idForPath(storedDocumentPath('A/entry.md'));
+
+  await f.files.start(() => {});
+
+  expect(f.registry.idForPath(storedDocumentPath('D/entry.md'))).toBe(id);
+});
+
+test('startup scans again without taking in pages through a replacement link', async () => {
+  const f = await syncWithFolderChecks(['A/entry.md', 'Z/other.md'], (folder, check, content) => {
+    if (folder === 'A' && check === 1) {
+      renameSync(join(content, 'A'), join(content, 'B'));
+      symlinkSync(join(content, 'Z'), join(content, 'A'), 'junction');
+    }
+  });
+
+  await f.files.start(() => {});
+
+  expect(f.pages()).toEqual(['B/entry.md', 'Z/other.md']);
+});
+
+test('startup leaves a continuously moving folder to the next scheduled scan', async () => {
+  const clock = createManualClock();
+  onTestFinished(installWatcherClock(clock));
+  let moving = true;
+  let current = '0';
+  const f = await syncWithFolderChecks(['0/entry.md'], (folder, check, content) => {
+    if (moving && folder === current && check === 1) {
+      current = String(Number(current) + 1);
+      renameSync(join(content, folder), join(content, current));
+    }
+  });
+
+  const pass = await f.files.start(() => {});
+  expect(pass.projection.stopped).toBe(true);
+  moving = false;
+  clock.advance(1_000);
+  await f.files.forgetDisplacedVersionsForTest(storedDocumentPath('unused.md'));
+
+  expect(f.pages()).toEqual([`${current}/entry.md`]);
+});
+
+test('startup still fails when the brain itself goes away while the last walk of its retry reads a page', async () => {
+  const moves = new Map([
+    ['A', 'B'],
+    ['B', 'C'],
+    ['C', 'D'],
+    ['D', 'E'],
+    ['E', 'F'],
+  ]);
+  const f = await syncWithFolderChecks(
+    ['A/entry.md'],
+    (folder, check, content) => {
+      const next = moves.get(folder);
+      if (check === 1 && next) renameSync(join(content, folder), join(content, next));
+    },
+    undefined,
+    (page, content) => {
+      if (page === 'F/entry.md') renameSync(content, join(dirname(content), 'elsewhere'));
+    },
+  );
+
+  await expect(f.files.start(() => {})).rejects.toThrow(BrainFolderGoneError);
+});

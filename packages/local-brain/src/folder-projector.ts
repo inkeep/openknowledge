@@ -16,7 +16,7 @@ import {
   type FolderIdentity,
   holdsRecordedFolder,
 } from './folder-identity.ts';
-import { unreadableCode } from './inventory.ts';
+import { DiskChangedDuringPassError, unreadableCode } from './inventory.ts';
 import {
   FolderContentStillMoving,
   FolderRenameConflict,
@@ -741,7 +741,7 @@ export class LocalFolderProjector {
             !this.same(this.identity(this.target(mapping.rel_path)), mapping) ||
             (!respelled && this.identity(target))
           )
-            throw new Error('Folder rename changed during publication');
+            throw new DiskChangedDuringPassError('Folder rename changed during publication');
           await tracedRename(previous, target);
         }
         const move = { folderId: folder.folder_id, from: mapping.rel_path, to: folder.path };
@@ -761,7 +761,7 @@ export class LocalFolderProjector {
     let identity = this.identity(target);
     if (mapping && !this.same(identity, mapping)) {
       if (identity === undefined)
-        throw new Error('Projected folder was removed or replaced externally');
+        throw new DiskChangedDuringPassError('Projected folder was removed or replaced externally');
       holds.hold(folder.folder_id, folder.path);
       return;
     }
@@ -771,7 +771,7 @@ export class LocalFolderProjector {
       await tracedMkdir(target, { recursive: true });
       identity = this.identity(this.target(folder.path));
     }
-    if (!identity) throw new Error('Projected folder is missing');
+    if (!identity) throw new DiskChangedDuringPassError('Projected folder is missing');
     const { birth } = identity;
     if (mapping && mapping.birth === null && birth !== null)
       await this.transact((tx) =>
@@ -899,15 +899,13 @@ export class LocalFolderProjector {
           throw error;
         }
         if (target !== undefined && identity) {
-          const reclaimed = await this.claimedByLiveFolder(state.binding.brain_id, [
-            mapping.rel_path,
-          ]);
-          if (!reclaimed && !this.same(identity, mapping))
-            throw new Error('Deleted folder was replaced externally');
+          const taken =
+            !this.same(identity, mapping) ||
+            (await this.claimedByLiveFolder(state.binding.brain_id, [mapping.rel_path]));
           await verify(mapping.folder_id, null);
-          if (!reclaimed && !this.same(this.identity(this.target(mapping.rel_path)), mapping))
-            throw new Error('Deleted folder changed during publication');
-          if (!reclaimed) {
+          if (!taken && !this.same(this.identity(this.target(mapping.rel_path)), mapping))
+            throw new DiskChangedDuringPassError('Deleted folder changed during publication');
+          if (!taken) {
             try {
               removeEmptiedFolder(target);
             } catch (error) {

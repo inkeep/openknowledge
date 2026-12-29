@@ -395,8 +395,9 @@ test('folder deletion refuses to erase untracked files or a replacement director
   ).toEqual([{ rel_path: 'retained' }]);
   await rename(join(folder, 'retained'), join(folder, 'moved-by-user'));
   mkdirSync(join(folder, 'retained'));
-  await expect(projector.drain()).rejects.toThrow('replaced externally');
+  expect(await projector.drain()).toEqual({ settled: 0, conflicts: [] });
   expect(existsSync(join(folder, 'retained'))).toBe(true);
+  expect((await db.query('SELECT rel_path FROM local_projected_folders')).rows).toEqual([]);
   expect(readFileSync(join(folder, 'moved-by-user/external.bin'), 'utf8')).toBe('retained bytes');
 });
 
