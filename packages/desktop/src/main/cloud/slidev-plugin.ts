@@ -10,8 +10,13 @@ import type {
   SlidevPluginSize,
   SlidevPluginStatus,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { withFileLock } from '@inkeep/openknowledge-core/server';
 import { isProgramLookupSwitch } from '@inkeep/openknowledge-core/util/windows-program-lookup';
-import { RuntimeInstallError, stagedInstall } from '@inkeep/openknowledge-server';
+import {
+  INSTALL_COMMIT_LOCK_TIMEOUT_MS,
+  RuntimeInstallError,
+  stagedInstall,
+} from '@inkeep/openknowledge-server';
 import { windowsPathKey } from '../../shared/windows-env.ts';
 import { getLogger } from '../desktop-logger.ts';
 import { errnoCode } from '../errno-code.ts';
@@ -105,6 +110,8 @@ const ID_PATTERN = /^([0-9a-f]{16})(\.failed)?$/;
 const STAGING_PREFIX = '.install-';
 const FAILED_SUFFIX = '.failed';
 const INSTALLED_ENTRIES = ['package.json', 'payload.mjs', 'node_modules'];
+const INSTALL_ID_FILE = '.install-id';
+const UNMARKED_INSTALL = 'unmarked';
 const STDERR_TAIL_BYTES = 8 * 1024;
 const INSTALL_DEADLINE_MS = 15 * 60 * 1000;
 const SUSPECT_VERIFY_DEADLINE_MS = 2 * 60 * 1000;
@@ -366,6 +373,15 @@ async function isInstalled(dir: string): Promise<boolean> {
   return true;
 }
 
+async function installedCopyId(dir: string): Promise<string> {
+  try {
+    return await readFile(join(dir, INSTALL_ID_FILE), 'utf8');
+  } catch (error) {
+    if (errnoCode(error) === 'ENOENT') return UNMARKED_INSTALL;
+    throw error;
+  }
+}
+
 export function createSlidevPlugin(options: SlidevPluginOptions): SlidevPlugin {
   const run = options.run ?? runCommand;
   const platform = options.platform ?? process.platform;
@@ -438,6 +454,7 @@ export function createSlidevPlugin(options: SlidevPluginOptions): SlidevPlugin {
       copyFile(options.manifest.packageJson, join(tree, 'package.json')),
       copyFile(options.manifest.lockfile, join(tree, 'package-lock.json')),
       copyFile(options.manifest.payload, join(tree, 'payload.mjs')),
+      writeFile(join(tree, INSTALL_ID_FILE), randomUUID()),
     ]);
     const { node, npmCli } = managedNode(runtime.binDir, platform);
     progress.stage = 'npm';
@@ -650,8 +667,15 @@ export function createSlidevPlugin(options: SlidevPluginOptions): SlidevPlugin {
     async suspect() {
       if (flight) return;
       const { id, dir } = await prepared();
-      if (suspectedIds.has(id) || !(await isInstalled(dir))) return;
+      if (flight || suspectedIds.has(id)) return;
       suspectedIds.add(id);
+      let inspected: string | undefined;
+      try {
+        if (await isInstalled(dir)) inspected = await installedCopyId(dir);
+      } finally {
+        if (inspected === undefined || flight) suspectedIds.delete(id);
+      }
+      if (inspected === undefined || flight) return;
       const signal = AbortSignal.timeout(
         options.suspectVerifyDeadlineMs ?? SUSPECT_VERIFY_DEADLINE_MS,
       );
@@ -688,17 +712,28 @@ export function createSlidevPlugin(options: SlidevPluginOptions): SlidevPlugin {
         );
         return;
       }
-      log.warn(
-        {
-          event: 'slidev.plugin.damaged',
-          id,
-          exitCode: verified.exitCode,
-          signal: verified.signal,
-          stderr: tail(verified.stderr),
+      await withFileLock(
+        `${dir}.install.lock`,
+        async () => {
+          const current = await installedCopyId(dir);
+          if (flight || current !== inspected) return;
+          log.warn(
+            {
+              event: 'slidev.plugin.damaged',
+              id,
+              exitCode: verified.exitCode,
+              signal: verified.signal,
+              stderr: tail(verified.stderr),
+            },
+            'The installed Slidev plugin failed verification after a compiler exited early',
+          );
+          await quarantine(id, dir);
         },
-        'The installed Slidev plugin failed verification after a compiler exited early',
-      );
-      await quarantine(id, dir);
+        { timeoutMs: INSTALL_COMMIT_LOCK_TIMEOUT_MS },
+      ).catch((error: unknown) => {
+        suspectedIds.delete(id);
+        throw error;
+      });
     },
     async removeOutdatedInstalls() {
       const { id } = await prepared();

@@ -27,6 +27,7 @@ import {
 import { createMainEndpointClient } from '../endpoint-client/main-endpoint-client.ts';
 import { PreviewManager, PreviewRuntimeStartError } from '../slides-preview/manager.ts';
 import type { SlidevProcess } from '../slidev-server.ts';
+import { LocalSlidevRefusal, LocalSlidevStartError } from './local-deck.ts';
 import { localSlidesFixture as fixture, gatewayResponse } from './local-slides.test-helper.ts';
 import { accountForSlideSource } from './local-slides.ts';
 
@@ -449,6 +450,40 @@ test('pending new viewers and live viewers share the same quota', async () => {
     await Promise.allSettled(pending);
     await f.service.close();
   }
+});
+
+test('two clean startup failures leave room for a third deck immediately', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const f = fixture();
+  onTestFinished(() => f.service.close());
+  const open = (documentId: string, viewer: string) => {
+    f.snapshot.source.docId = randomUUID();
+    f.snapshot.source.name = documentId;
+    return f.service.request(
+      f.spec,
+      { operation: 'open', documentId, viewerId: viewer.repeat(48) },
+      'renderer:1',
+    );
+  };
+  f.start
+    .mockRejectedValueOnce(new LocalSlidevRefusal(0))
+    .mockRejectedValueOnce(new LocalSlidevStartError('timeout', undefined));
+  expect(await open('refused', '1')).toMatchObject({ ok: false, diagnostic: { code: 'syntax' } });
+  expect(await open('timeout', '2')).toMatchObject({
+    ok: false,
+    diagnostic: { code: 'runtime' },
+    retryable: true,
+  });
+  for (const [, directory] of f.start.mock.calls)
+    await expect(lstat(directory)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await open('healthy', '3')).toEqual({
+    ok: true,
+    kind: 'session',
+    session: expect.objectContaining({ leaseId: '3'.repeat(48) }),
+  });
 });
 
 test('preview capacity names the resource limit and becomes available after another deck closes', async () => {

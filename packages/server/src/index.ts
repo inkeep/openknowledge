@@ -35,7 +35,11 @@ export {
   registryPlatformKey,
   testAgentsFileFromEnv,
 } from './acp/registry.ts';
-export { type InstallLog, stagedInstall } from './acp/staged-install.ts';
+export {
+  INSTALL_COMMIT_LOCK_TIMEOUT_MS,
+  type InstallLog,
+  stagedInstall,
+} from './acp/staged-install.ts';
 export {
   AcpThreadManager,
   type AcpThreadManagerOptions,

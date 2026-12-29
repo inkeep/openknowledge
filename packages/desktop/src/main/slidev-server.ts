@@ -20,9 +20,15 @@ const SlidevRefusalSchema = z.strictObject({
 });
 export type SlidevRefusal = Readonly<z.infer<typeof SlidevRefusalSchema>>;
 
+const SlidevCheckFailureSchema = z.discriminatedUnion('code', [
+  SlidevRefusalSchema,
+  z.strictObject({ code: z.literal('runtime'), detail: z.string() }),
+]);
+type SlidevCheckFailure = Readonly<z.infer<typeof SlidevCheckFailureSchema>>;
+
 export type SlidevDeckCheck =
   | { readonly digest: string; readonly admitted: true }
-  | ({ readonly digest: string; readonly admitted: false } & SlidevRefusal);
+  | ({ readonly digest: string; readonly admitted: false } & SlidevCheckFailure);
 
 export interface SlidevProcess {
   onExit(cb: (code: number | null) => void): void;
@@ -39,11 +45,17 @@ export interface SlidevProcess {
 
 export type ReadinessProbe = { reachable: false } | { reachable: true; hasVersionMeta: boolean };
 
-export type SlidevStartFailure = 'spawn-error' | 'exited-early' | 'timeout' | 'unsupported-server';
+export type SlidevStartFailure =
+  | 'spawn-error'
+  | 'exited-early'
+  | 'timeout'
+  | 'unsupported-server'
+  | 'transform-error';
 
 export type StartSlidevResult =
   | { ok: true; port: number; process: SlidevProcess }
-  | { ok: false; reason: SlidevStartFailure }
+  | { ok: false; reason: Exclude<SlidevStartFailure, 'transform-error'> }
+  | { ok: false; reason: 'transform-error'; detail: string }
   | ({ ok: false; reason: 'refused' } & SlidevRefusal);
 
 export interface StartSlidevDeps {
@@ -96,6 +108,8 @@ export async function startSlidevServer(deps: StartSlidevDeps): Promise<StartSli
     const check = child.deckCheck;
     if (check === undefined || check.admitted) return undefined;
     await cleanupFailedStart();
+    if (check.code === 'runtime')
+      return { ok: false, reason: 'transform-error', detail: check.detail };
     return { ok: false, reason: 'refused', sourceIndex: check.sourceIndex, code: check.code };
   };
 
@@ -320,7 +334,7 @@ export function slidevSpawnEnv(
 const DeckCheckMessageSchema = z.strictObject({
   type: z.literal('ok-slidev-checked/1'),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
-  refusal: SlidevRefusalSchema.nullable(),
+  refusal: SlidevCheckFailureSchema.nullable(),
 });
 
 export function slidevDeckCheck(message: unknown): SlidevDeckCheck | undefined {

@@ -9,7 +9,7 @@ import type { PinoLogger } from '../logger.ts';
 export type InstallLog = Pick<PinoLogger, 'info' | 'warn'>;
 
 export const STALE_INSTALL_ARTIFACT_AGE_MS = 24 * 60 * 60 * 1_000;
-const INSTALL_COMMIT_LOCK_TIMEOUT_MS = 60_000;
+export const INSTALL_COMMIT_LOCK_TIMEOUT_MS = 60_000;
 
 const RETRIABLE_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const RENAME_RETRY_ATTEMPTS = 6;

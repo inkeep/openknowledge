@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { SlidePreviewError } from '@inkeep/openknowledge-core/slides-preview';
 import { expect, test, vi } from 'vitest';
-import { PreviewManager, type PreviewRuntime, PreviewRuntimeStartError } from './manager.ts';
+import {
+  PreviewManager,
+  type PreviewRuntime,
+  PreviewRuntimeStartError,
+  type PreviewRuntimeStarter,
+} from './manager.ts';
 
 const source = (docId = randomUUID()) => ({
   projectId: 'project',
@@ -38,6 +43,31 @@ const runtime = (): PreviewRuntime => ({
   isAlive: () => true,
   update: async () => {},
   stop: async () => {},
+});
+
+test('a failing start keeps the correction another viewer published while it ran', async () => {
+  const failing = Promise.withResolvers<PreviewRuntime>();
+  const start = vi
+    .fn<PreviewRuntimeStarter>()
+    .mockReturnValueOnce(failing.promise)
+    .mockImplementation(async () => runtime());
+  const manager = new PreviewManager('preview.localhost', Date.now, 30_000, 2, start);
+  const deck = source();
+  const corrected = { ...deck, seq: 1, content: deck.content.replace('Deck', 'Corrected') };
+  try {
+    await manager.publish(deck);
+    const first = manager.open(deck.projectId, deck.docId, 'alice');
+    const publication = manager.publish(corrected);
+    await new Promise((resolve) => setImmediate(resolve));
+    failing.reject(new SlidePreviewError({ code: 'syntax' }, false));
+    await expect(first).rejects.toMatchObject({ diagnostic: { code: 'syntax' } });
+    await publication;
+    const lease = await manager.open(deck.projectId, deck.docId, 'bob');
+    expect(manager.admit(lease.hostname)).toBeDefined();
+    expect(start).toHaveBeenLastCalledWith(expect.objectContaining(corrected));
+  } finally {
+    await manager.stop();
+  }
 });
 
 test('a retained startup owner preserves the original admission diagnostic and retry disposition', async () => {

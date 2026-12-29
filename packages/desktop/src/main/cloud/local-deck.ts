@@ -54,7 +54,7 @@ const DECK_CHECK_TIMEOUT_MS = 20_000;
 export class LocalSlidevStartError extends SlidePreviewError {
   readonly reason: SlidevStartFailure;
   constructor(reason: SlidevStartFailure, output: string | undefined) {
-    super({ code: 'runtime' }, reason === 'timeout');
+    super({ code: 'runtime' }, reason === 'timeout' || reason === 'transform-error');
     this.reason = reason;
     this.message = `Local Slidev startup failed: ${reason}${output ? `\n${output}` : ''}`;
   }
@@ -115,7 +115,10 @@ export async function startLocalSlidev(deps: StartSlidevDeps): ReturnType<LocalS
     });
     if (result.ok) return { port: result.port, process: result.process };
     if (result.reason === 'refused') throw new LocalSlidevRefusal(result.sourceIndex, result.code);
-    const failure = new LocalSlidevStartError(result.reason, process?.failureOutput);
+    const failure = new LocalSlidevStartError(
+      result.reason,
+      result.reason === 'transform-error' ? result.detail : process?.failureOutput,
+    );
     log.warn(
       {
         event: 'cloud.slides.start.failed',
@@ -335,7 +338,7 @@ export class LocalSlidesRuntime implements PreviewRuntime {
   private readonly admission: DeckAdmission;
   private stopping: Promise<void> | undefined;
   private retired = false;
-  private compiled: string;
+  private compiled: string | undefined;
   private abandonCheck: (() => void) | undefined;
 
   private constructor(
@@ -492,8 +495,16 @@ export class LocalSlidesRuntime implements PreviewRuntime {
       }
     };
     if (digest === this.compiled) return write(false);
+    this.compiled = undefined;
     const check = await this.compile(digest, () => write(true));
-    if (!check.admitted) throw compileRefusal(validated, check, 'update');
+    if (!check.admitted) {
+      if (check.code === 'runtime') {
+        const failure = new SlidePreviewError({ code: 'runtime' }, true);
+        failure.cause = new Error(check.detail);
+        throw failure;
+      }
+      throw compileRefusal(validated, check, 'update');
+    }
     this.compiled = digest;
   }
 

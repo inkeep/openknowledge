@@ -397,35 +397,32 @@ export function createSlideCompileGate(options, report) {
     const { entry, slides } = options.data;
     const digest = createHash('sha256').update(entry.raw).digest('hex');
     const ids = [...sourceIds(), TITLE_RENDERER_ID];
-    const urls = await Promise.all(
+    const transforms = await Promise.allSettled(
       ids.map(async (id, index) => {
         const module = server.moduleGraph.getModuleById(id);
         if (module) {
           server.moduleGraph.invalidateModule(module);
-          return module.url;
+          return server.transformRequest(module.url);
         }
-        if (id === TITLE_RENDERER_ID) return id;
+        if (id === TITLE_RENDERER_ID) return server.transformRequest(id);
         await server.transformRequest(`/@slidev/slides/${index + 1}/md`);
         const slide = server.moduleGraph.getModuleById(id);
         if (!slide) throw new Error('Slidev did not register the slide module');
-        return slide.url;
+        return server.transformRequest(slide.url);
       }),
     );
-    const refusals = await Promise.all(
-      urls.map((url) =>
-        server.transformRequest(url).then(
-          () => undefined,
-          (error) => (error instanceof SlideCompileRefusal ? error : undefined),
-        ),
-      ),
-    );
-    const title = refusals.pop();
-    const body = refusals.findIndex(Boolean);
-    const refused = [
-      ...(body === -1 ? [] : [body]),
-      ...(title ? [(title.titleSlide ?? 1) - 1] : []),
-    ];
-    if (!refused.length) return { digest, refusal: null };
+    const refused = [];
+    let failure = null;
+    for (const [index, result] of transforms.entries()) {
+      if (result.status === 'rejected' && result.reason instanceof SlideCompileRefusal)
+        refused.push(index === slides.length ? (result.reason.titleSlide ?? 1) - 1 : index);
+      else if (result.status === 'rejected' || result.value === null)
+        failure ??= {
+          code: 'runtime',
+          detail: `${ids[index]}: ${result.reason ?? 'the transform returned nothing'}`,
+        };
+    }
+    if (!refused.length) return { digest, refusal: failure };
     return { digest, refusal: { sourceIndex: slides[Math.min(...refused)]?.source.index ?? 0 } };
   };
   const check = (server) => {

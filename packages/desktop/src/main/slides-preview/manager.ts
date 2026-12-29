@@ -79,7 +79,7 @@ export class PreviewManager {
   private readonly sockets = new Map<string, Set<WebSocket>>();
   private readonly reservations = new Map<
     string,
-    { projectId: string; docId: string; subject: string; task: Promise<PreviewLease> }
+    { deck: ActiveDeck; subject: string; task: Promise<PreviewLease> }
   >();
   private readonly deadlines = new Map<string, ReturnType<typeof setTimeout>>();
   private stopping = false;
@@ -260,31 +260,41 @@ export class PreviewManager {
     const reservation = this.reservations.get(id);
     if (reservation) {
       if (
-        reservation.projectId !== brainId ||
-        reservation.docId !== docId ||
+        reservation.deck.source.projectId !== brainId ||
+        reservation.deck.source.docId !== docId ||
         reservation.subject !== subject
       )
         throw new Error('Preview lease identity mismatch');
       return reservation.task;
     }
-    const task = this.startLease(brainId, docId, subject, id);
-    this.reservations.set(id, { projectId: brainId, docId, subject, task });
+    const key = deckKey(brainId, docId);
+    const deck = this.decks.get(key);
+    if (!deck || deck.retiring || deck.status === 'rejected')
+      throw new Error('Deck source unavailable');
+    const { source } = deck;
+    const task = this.startLease(deck, subject, id);
+    this.reservations.set(id, { deck, subject, task });
     try {
       return await task;
     } finally {
       this.reservations.delete(id);
+      if (
+        deck.status === 'failed' &&
+        deck.source === source &&
+        this.decks.get(key) === deck &&
+        deck.leases.size === 0 &&
+        deck.starting === undefined &&
+        deck.runtime === undefined &&
+        deck.cleanup === undefined &&
+        !deck.retiring &&
+        [...this.reservations.values()].every((pending) => pending.deck !== deck)
+      )
+        this.decks.delete(key);
     }
   }
 
-  private async startLease(
-    brainId: string,
-    docId: string,
-    subject: string,
-    id: string,
-  ): Promise<PreviewLease> {
-    const deck = this.decks.get(deckKey(brainId, docId));
-    if (!deck || deck.retiring || deck.status === 'rejected')
-      throw new Error('Deck source unavailable');
+  private async startLease(deck: ActiveDeck, subject: string, id: string): Promise<PreviewLease> {
+    const { projectId: brainId, docId } = deck.source;
     await this.readyRuntime(deck, brainId, docId);
     if (deck.retiring || this.decks.get(deckKey(brainId, docId)) !== deck)
       throw new Error('Deck source unavailable');

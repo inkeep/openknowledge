@@ -1,9 +1,18 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SlidevPluginStatus } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   ensureManagedRuntime,
+  INSTALL_COMMIT_LOCK_TIMEOUT_MS,
   type InstallLog,
   RuntimeInstallError,
 } from '@inkeep/openknowledge-server';
@@ -49,6 +58,7 @@ interface Call {
 type Step = (call: Call) => Promise<CommandResult> | CommandResult;
 
 const PASS: CommandResult = { exitCode: 0, signal: null, stderr: '' };
+const REFUSED: CommandResult = { exitCode: 2, signal: null, stderr: 'missing native' };
 const SIZE = { downloadMB: 119, installedMB: 531 };
 const UNREACHABLE_REPORTED_WITHIN_MS = 30_000;
 
@@ -160,6 +170,7 @@ test('a fresh install moves from absent through installing to a ready payload di
   const payloadRoot = await plugin.payloadRoot();
   expect(payloadRoot.startsWith(join(root, ''))).toBe(true);
   expect(readdirSync(payloadRoot).sort()).toEqual([
+    '.install-id',
     'node_modules',
     'package-lock.json',
     'package.json',
@@ -613,6 +624,124 @@ test('an unreadable plugin folder is logged, not fatal, and a failed manifest re
   await expect(retried.plugin.status()).rejects.toThrow();
   writeFileSync(missingPayload.manifest.payload, "export * from '@slidev/cli';");
   await expect(retried.plugin.status()).resolves.toEqual({ state: 'absent' });
+});
+
+test('concurrent repair checks quarantine once and leave the reinstalled plugin ready', async () => {
+  const setup = fixture();
+  const installer = harness({}, setup).plugin;
+  await installed(installer);
+  const dir = await installer.payloadRoot();
+  const first = Promise.withResolvers<CommandResult>();
+  const late = Promise.withResolvers<CommandResult>();
+  const overlap = Promise.withResolvers<void>();
+  const verify = vi
+    .fn(() => {
+      overlap.resolve();
+      return late.promise;
+    })
+    .mockReturnValueOnce(first.promise);
+  const { plugin } = harness({ verify: ({ cwd }) => (cwd === dir ? verify() : PASS) }, setup);
+  const checks = [plugin.suspect(), plugin.suspect()];
+  const finished = Promise.race(checks);
+  const duplicate = await Promise.race([
+    finished.then(() => false),
+    overlap.promise.then(() => true),
+  ]);
+  first.resolve(REFUSED);
+  try {
+    await (duplicate ? finished : Promise.all(checks));
+    expect(await plugin.status()).toEqual({ state: 'absent' });
+    expect(await installed(plugin)).toEqual({ state: 'ready' });
+  } finally {
+    late.resolve(REFUSED);
+    await Promise.all(checks);
+  }
+  expect(await plugin.status()).toEqual({ state: 'ready' });
+  expect(existsSync(join(dir, 'payload.mjs'))).toBe(true);
+  expect(verify).toHaveBeenCalledTimes(1);
+});
+
+test('an earlier session cannot quarantine a replacement at the same path', async () => {
+  const setup = fixture();
+  const installer = harness({}, setup).plugin;
+  await installed(installer);
+  const started = Promise.withResolvers<void>();
+  const verdict = Promise.withResolvers<CommandResult>();
+  const { plugin } = harness(
+    {
+      verify: () => {
+        started.resolve();
+        return verdict.promise;
+      },
+    },
+    setup,
+  );
+  const checking = plugin.suspect();
+  try {
+    await started.promise;
+    await harness({ verify: () => REFUSED }, setup).plugin.suspect();
+    expect(await installer.status()).toEqual({ state: 'absent' });
+    expect(await installed(installer)).toEqual({ state: 'ready' });
+  } finally {
+    verdict.resolve(REFUSED);
+    await checking;
+  }
+  expect(await plugin.status()).toEqual({ state: 'ready' });
+});
+
+test('a repair waits out another commit on the plugin folder and can run again afterwards', async () => {
+  const setup = fixture();
+  const refused = Promise.withResolvers<void>();
+  const { plugin } = harness(
+    {
+      verify: ({ args }) => {
+        if (args[1] !== dir) return PASS;
+        refused.resolve();
+        return REFUSED;
+      },
+    },
+    setup,
+  );
+  const dir = await plugin.payloadRoot();
+  await installed(plugin);
+  const lock = `${dir}.install.lock`;
+  writeFileSync(lock, '');
+  const heldSince = new Date(Date.now() - 30_000);
+  utimesSync(lock, heldSince, heldSince);
+
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const outcome = plugin.suspect().catch((error: unknown) => error);
+  await refused.promise;
+  await vi.advanceTimersByTimeAsync(INSTALL_COMMIT_LOCK_TIMEOUT_MS);
+  expect(await outcome).toMatchObject({ code: 'LOCK_TIMEOUT' });
+  vi.useRealTimers();
+  expect(await plugin.status()).toEqual({ state: 'ready' });
+
+  rmSync(lock);
+  await plugin.suspect();
+  expect(await plugin.status()).toEqual({ state: 'absent' });
+});
+
+test.each([
+  ['made before copies had an id', (idFile: string) => rmSync(idFile)],
+  ['whose id was lost to an empty file', (idFile: string) => writeFileSync(idFile, '')],
+])('an install %s stays ready and can be repaired', async (_state, change) => {
+  const setup = fixture();
+  const { plugin } = harness({ verify: () => REFUSED }, setup);
+  await installed(harness({}, setup).plugin);
+  change(join(await plugin.payloadRoot(), '.install-id'));
+  expect(await plugin.status()).toEqual({ state: 'ready' });
+  await plugin.suspect();
+  expect(await plugin.status()).toEqual({ state: 'absent' });
+});
+
+test('an absent plugin can still be checked after installation', async () => {
+  const setup = fixture();
+  const { plugin } = harness({ verify: () => REFUSED }, setup);
+  await plugin.suspect();
+  expect(await installed(harness({}, setup).plugin)).toEqual({ state: 'ready' });
+  await plugin.suspect();
+  expect(await plugin.status()).toEqual({ state: 'absent' });
 });
 
 test('a damaged install found after an early compiler exit is removed once, so it can be reinstalled', async () => {
