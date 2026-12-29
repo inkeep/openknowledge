@@ -159,7 +159,6 @@ patchedDependencies:
   '@tiptap/extension-drag-handle@3.30.5': b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013
   '@tiptap/react@3.30.5': ba0e781a191fd9bef1878a0e7e68397f1fa9b53348a3001ee6249aa209b21dd6
   '@tiptap/y-tiptap@3.0.7': 60d303b4fea46089aaa7c8a55b0897c84063128738085928805098eaa6d7eda0
-  '@visimer/dom@2.0.1': 82a3906d1ce83f00eb88629f6753df28b03ccafe0ee89e2b4d2b7f299de60444
   '@vitest/browser@5.1.2': a00ca6215104b391293042c5dc46c15924ac8450f87be95420a6be28b5a4c815
   '@xterm/xterm@6.0.0': eca55493b44dd4ecc8681b7386e02d3c9316a91db8634c2d2a4a9228f6762efa
   chokidar@5.0.0: e4da8f5290de2aab61922b2f2f80339a7bb29e50aff05c38c3c9fd6f1873b006
@@ -616,11 +615,11 @@ importers:
         specifier: ^0.9.12
         version: 0.9.12(react@19.3.1)
       '@visimer/core':
-        specifier: ^2.0.1
-        version: 2.0.1
+        specifier: ^2.1.1
+        version: 2.1.1
       '@visimer/dom':
-        specifier: ^2.0.1
-        version: 2.0.1(patch_hash=82a3906d1ce83f00eb88629f6753df28b03ccafe0ee89e2b4d2b7f299de60444)(mermaid@13.0.0)(pele@1.13.0)
+        specifier: ^2.1.1
+        version: 2.1.1(mermaid@13.0.0)(pele@1.13.0)
       '@xterm/addon-fit':
         specifier: 0.11.0
         version: 0.11.0
@@ -10483,11 +10482,11 @@ packages:
   '@vimeo/player@2.30.4':
     resolution: {integrity: sha512-M8m1UAhJSb+KCWuXDLWHViwj+3YY/0ogwFquRfMHs9e9LYjXT9iB7n+sOCKwUusbiXuU2HKmXx+FEGHtYZfUSg==}
 
-  '@visimer/core@2.0.1':
-    resolution: {integrity: sha512-uV9ZuYbxRyYjrFhuE8JvCN+yRR/ChTa5wqPR3bleqxMHt9hNNJcC1Ft+f4qOU4vg1OLLzW1ofmxMo3xi86EVdA==}
+  '@visimer/core@2.1.1':
+    resolution: {integrity: sha512-3sZds34XmCXV293YF8vkqH01AMOegB3iFzJcljTlD7GptICvd6g3z3FOtR7l78rqKdAhVhwryI2RM1L/e5p4Cg==}
 
-  '@visimer/dom@2.0.1':
-    resolution: {integrity: sha512-2IdwTn86jeYPKU4AIlzNPQ1ZHk8+H39nP2b/yFLJ6KY1iRFTJbK/1ansvUDsfQaABrrnWYL4LCfC6a5lq2VwWg==}
+  '@visimer/dom@2.1.1':
+    resolution: {integrity: sha512-+/ruAmrppy61rmLaXTV+9BAjdj1U2Lp8cKxemPxS6mD1HJ+NP4dLli2W7PbkVIIVCTJzVHICQZteNIbpL0STgA==}
     peerDependencies:
       mermaid: ~11.16.1
       pele: ^1.13.0
@@ -26913,11 +26912,11 @@ snapshots:
       native-promise-only: 0.8.1
       weakmap-polyfill: 2.0.4
 
-  '@visimer/core@2.0.1': {}
+  '@visimer/core@2.1.1': {}
 
-  '@visimer/dom@2.0.1(patch_hash=82a3906d1ce83f00eb88629f6753df28b03ccafe0ee89e2b4d2b7f299de60444)(mermaid@13.0.0)(pele@1.13.0)':
+  '@visimer/dom@2.1.1(mermaid@13.0.0)(pele@1.13.0)':
     dependencies:
-      '@visimer/core': 2.0.1
+      '@visimer/core': 2.1.1
     optionalDependencies:
       mermaid: 13.0.0
       pele: 1.13.0

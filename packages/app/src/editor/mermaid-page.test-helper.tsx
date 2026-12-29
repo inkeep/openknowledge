@@ -4,6 +4,7 @@ import { Editor } from '@tiptap/core';
 import { type ComponentType, Fragment, type ReactNode } from 'react';
 import { onTestFinished, vi } from 'vitest';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { DocumentEditsContext } from './document-access';
 import { EditorContent } from './EditorContent';
 import { sharedExtensions } from './extensions/shared';
 
@@ -58,8 +59,10 @@ export async function renderDiagramPage(
   markdown: string,
   layout?: string,
   Tab: ComponentType<{ children: ReactNode }> = Fragment,
+  canEdit = true,
 ) {
   const editor = new Editor({
+    editable: canEdit,
     extensions: sharedExtensions,
     content: new MarkdownManager({ extensions: sharedExtensions }).parse(markdown),
   });
@@ -68,7 +71,9 @@ export async function renderDiagramPage(
     <Tab>
       <section aria-label="Survey page" style={{ height: 320, overflow: 'auto' }}>
         {layout && <style>{layout}</style>}
-        <EditorContent editor={editor} />
+        <DocumentEditsContext value={canEdit}>
+          <EditorContent editor={editor} />
+        </DocumentEditsContext>
       </section>
     </Tab>,
   );

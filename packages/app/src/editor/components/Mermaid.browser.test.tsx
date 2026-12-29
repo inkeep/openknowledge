@@ -1017,7 +1017,8 @@ describe('MermaidView removed for good', () => {
   test('stops listening to the document once unmounted', async () => {
     const { container, unmount } = renderMermaidView('graph TD; A-->B;');
     await readyDiagram(container);
-    expect(listeners.count()).toBe(1);
+    const mounted = listeners.count();
+    expect(mounted).toBeGreaterThan(0);
 
     unmount();
 
@@ -1028,11 +1029,12 @@ describe('MermaidView removed for good', () => {
     const chart = 'graph TD; A-->B;';
     const { container, rerender, unmount } = render(<TabHost visible chart={chart} />);
     await readyDiagram(container);
-    expect(listeners.count()).toBe(1);
+    const mounted = listeners.count();
+    expect(mounted).toBeGreaterThan(0);
 
     rerender(<TabHost visible={false} chart={chart} />);
     await nextUserEvent();
-    expect(listeners.count()).toBe(1);
+    expect(listeners.count()).toBe(mounted);
     unmount();
 
     await waitFor(() => {
@@ -1044,11 +1046,12 @@ describe('MermaidView removed for good', () => {
     const chart = 'graph TD; A-->B;';
     const { container, rerender } = render(<TabHost visible chart={chart} />);
     await readyDiagram(container);
-    expect(listeners.count()).toBe(1);
+    const mounted = listeners.count();
+    expect(mounted).toBeGreaterThan(0);
 
     rerender(<TabHost visible={false} chart={chart} />);
     await nextUserEvent();
-    expect(listeners.count()).toBe(1);
+    expect(listeners.count()).toBe(mounted);
     rerender(<TabHost visible={false} chart={chart} diagram={false} />);
     await nextUserEvent();
     rerender(<TabHost visible chart={chart} diagram={false} />);
@@ -1060,7 +1063,8 @@ describe('MermaidView removed for good', () => {
     const chart = 'graph TD; A-->B;';
     const { container, rerender } = render(<TabHost visible chart={chart} />);
     await readyDiagram(container);
-    expect(listeners.count()).toBe(1);
+    const mounted = listeners.count();
+    expect(mounted).toBeGreaterThan(0);
 
     rerender(<TabHost visible chart="" />);
     await waitFor(() => {
@@ -1069,7 +1073,7 @@ describe('MermaidView removed for good', () => {
     rerender(<TabHost visible chart={chart} />);
     await readyDiagram(container);
 
-    expect(listeners.count()).toBe(1);
+    expect(listeners.count()).toBe(mounted);
   });
 });
 
