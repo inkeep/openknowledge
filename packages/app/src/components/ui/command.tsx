@@ -80,6 +80,23 @@ function Command({ label, query, onQueryChange, resetHighlightKey, children }: C
   const [composing, setComposing] = useState<string>();
   const [, onRowsChange] = useReducer((changes: number) => changes + 1, 0);
 
+  const searching = () => rootRef.current?.querySelector('[data-search-pending="true"]') != null;
+  const pendingEnter = useRef(false);
+  function cancelEnter() {
+    pendingEnter.current = false;
+  }
+  useLayoutEffect(() => {
+    const cancel = () => {
+      pendingEnter.current = false;
+    };
+    window.addEventListener('blur', cancel, true);
+    window.addEventListener('pointerdown', cancel, true);
+    return () => {
+      window.removeEventListener('blur', cancel, true);
+      window.removeEventListener('pointerdown', cancel, true);
+    };
+  }, []);
+
   const readRows = () => [
     ...(rootRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? []),
   ];
@@ -99,15 +116,23 @@ function Command({ label, query, onQueryChange, resetHighlightKey, children }: C
     settledKeyRef.current = resetHighlightKey;
     const kept = startOver ? undefined : rows.find((row) => row.dataset.value === highlight.value);
     if (kept === undefined) document.getElementById(listId)?.scrollTo({ top: 0 });
-    highlightRow(kept ?? rows.find(canRun), rows.length === 0);
+    const next = kept ?? rows.find(canRun);
+    highlightRow(next, rows.length === 0);
+    if (startOver) cancelEnter();
+    if (pendingEnter.current && !searching()) {
+      cancelEnter();
+      if (next?.closest('[data-search-result="true"]') && !isClosing(next)) next.click();
+    }
   });
 
   function onKeyDown(event: KeyboardEvent) {
+    cancelEnter();
     if (isClosing(event.currentTarget) || isImeCompositionKey(event)) return;
     const rows = readRows();
     const at = rows.findIndex((row) => row.ariaSelected === 'true');
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
       event.preventDefault();
+      pendingEnter.current = at < 0 && searching();
       rows[at]?.click();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -139,6 +164,8 @@ function Command({ label, query, onQueryChange, resetHighlightKey, children }: C
         data-slot="command"
         className="flex h-full w-full flex-col overflow-hidden rounded-md"
         onKeyDown={onKeyDown}
+        onInput={cancelEnter}
+        onCompositionStart={cancelEnter}
         onMouseDown={(event) => {
           if (event.target instanceof HTMLInputElement) return;
           event.preventDefault();
@@ -282,16 +309,22 @@ function CommandEmpty(props: ComponentProps<'div'>) {
 function CommandGroup({
   className,
   heading,
+  searchPending,
   children,
   ...props
-}: ComponentProps<'div'> & { heading?: ReactNode }) {
+}: ComponentProps<'div'> & { heading?: ReactNode; searchPending?: boolean }) {
   const headingId = useId();
+  const { onRowsChange } = useCommand();
+  useLayoutEffect(() => {
+    if (searchPending) return onRowsChange;
+  }, [searchPending, onRowsChange]);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a listbox may hold groups of options, not a fieldset
     <div
       role="group"
       aria-labelledby={heading === undefined ? undefined : headingId}
       data-slot="command-group"
+      data-search-pending={searchPending}
       className={cn('overflow-hidden px-2 py-1 text-foreground', className)}
       {...props}
     >

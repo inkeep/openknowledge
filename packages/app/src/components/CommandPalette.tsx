@@ -906,7 +906,7 @@ function CommandPaletteBody({
     setSearchStatus((previous) => (previous === 'warming' ? 'warming' : 'loading'));
 
     const settle = (status: SearchStopStatus | 'error') => {
-      setSearchAnswer(NO_SEARCH_ANSWER);
+      setSearchAnswer({ ...NO_SEARCH_ANSWER, query: trimmedDeferredQuery });
       setSearchStatus(status);
     };
     const settleError = () => settle('error');
@@ -1220,6 +1220,14 @@ function CommandPaletteBody({
     searchStatus === 'loading' &&
     !showNavigation &&
     !showSearchPreparing;
+  const isSearchPending =
+    open &&
+    searchAvailable &&
+    searchesShownBrain &&
+    !settingUp &&
+    !inExclusiveMode &&
+    trimmedDeferredQuery !== '' &&
+    (searchStatus === 'loading' || searchAnswer.query !== trimmedDeferredQuery);
   const hintSearchResults = searchStatus === 'warming' ? [] : visibleSearchResults;
   const searchHintMode =
     !searchAvailable || readsUnavailable || !searchesShownBrain
@@ -1709,7 +1717,7 @@ function CommandPaletteBody({
           </span>
         ) : null}
       </CommandEmpty>
-      <CommandList>
+      <CommandList data-search-pending={isSearchPending}>
         {pickingBrain ? (
           <CommandPaletteBrainPickGroup
             brains={brainSearch.brains}
@@ -1901,7 +1909,10 @@ function CommandPaletteBody({
             )
           : null}
         {showNavigation ? (
-          <CommandGroup heading={t`Search`}>
+          <CommandGroup
+            heading={t`Search`}
+            data-search-result={!isAnswerOutdated && searchStatus === 'success'}
+          >
             {visibleSearchResults.map((entry) => (
               <NavigationItem
                 key={makeOmnibarRecentKey(entry.kind, entry.path)}

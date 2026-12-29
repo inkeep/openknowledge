@@ -275,6 +275,7 @@ export function CommandPaletteBrainResults({
       <CommandItem
         key={key}
         value={`brain-result ${key}`}
+        data-search-result={!superseded && filter === undefined}
         disabled={superseded}
         onSelect={() => onOpen(brain.key, entry)}
         data-testid={`command-palette-brain-result-${entry.path}`}
@@ -337,7 +338,11 @@ export function CommandPaletteBrainResults({
           {rows.map(resultItem)}
         </CommandGroup>
       )}
-      <CommandGroup>
+      <CommandGroup
+        searchPending={
+          !closing && filter === undefined && (stale || (searching > 0 && rows.length === 0))
+        }
+      >
         <div
           role="status"
           className="flex flex-col gap-1 px-2 py-1.5 text-muted-foreground text-xs empty:sr-only empty:p-0"

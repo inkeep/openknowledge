@@ -481,6 +481,60 @@ test('typing on keeps the found rows until the new answer replaces them, and a m
   expect(currentRoute()).toBe(route);
 });
 
+test.each([
+  { keys: 'l{Enter}', opens: true },
+  { keys: 'l{Enter}{ArrowDown}', opens: false },
+  { keys: 'l{Enter}s', opens: false },
+])(
+  'pressing $keys while search catches up opens the new match: $opens',
+  async ({ keys, opens }) => {
+    const later = Promise.withResolvers<void>();
+    onTestFinished(() => later.resolve());
+    const hit = (path: string) => ({ kind: 'document', path, snippet: 'Bluebells' });
+    stubBrainSearch(async (_call, query) => {
+      if (query === 'bluebel') return Response.json({ items: [hit('Garden.md'), hit('Walk.md')] });
+      await later.promise;
+      return Response.json({ items: [hit('Walk.md')] });
+    });
+    const dialog = await typeInPalette('bluebel');
+    const row = (path: string) => dialog.getByTestId(`command-palette-nav-file-${path}`);
+    await expect.element(row('Garden.md')).toHaveAttribute('aria-selected', 'true');
+    await expect.element(dialog.getByRole('combobox')).toHaveFocus();
+    const start = currentRoute();
+
+    await userEvent.keyboard(keys);
+    expect(currentRoute()).toBe(start);
+    later.resolve();
+
+    if (opens) await expect.poll(currentRoute).toContain('Walk.md');
+    else {
+      await expect.element(row('Walk.md')).toHaveAttribute('aria-selected', 'true');
+      expect(currentRoute()).toBe(start);
+    }
+  },
+);
+
+test('a failed search does not open a file that only appears offline', async () => {
+  const skill = '.claude/skills/estuary/SKILL.md';
+  listing = pageListDouble({ pages: new Set([skill]) });
+  const later = Promise.withResolvers<void>();
+  onTestFinished(() => later.resolve());
+  stubBrainSearch(async () => {
+    await later.promise;
+    throw new TypeError('Failed to fetch');
+  });
+  const dialog = await typeInPalette('estuary');
+  const start = currentRoute();
+  await expect.element(dialog.getByRole('combobox')).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  later.resolve();
+
+  await expect
+    .element(dialog.getByTestId(`command-palette-nav-file-${skill}`))
+    .toHaveAttribute('aria-selected', 'true');
+  expect(currentRoute()).toBe(start);
+});
+
 test('Enter right behind another name opens the page of that name, not the row found for the name before', async () => {
   listing = pageListDouble({ pages: new Set(['Payroll.md', 'Bank fees.md']) });
   const payroll = {
@@ -708,6 +762,52 @@ test('Enter in the same moment as a name opens its page after a search that foun
   expect(typeThenPressBeforeTheRowsCatchUp('Bank fees', 'Enter')).toEqual([]);
 
   await expect.poll(currentRoute).toMatch(/Bank%20fees|Bank fees/);
+});
+
+test.each([
+  {
+    before: 'a search that found nothing',
+    answer: () => Response.json({ items: [] }),
+    shown: EMPTY_FOOTER,
+  },
+  {
+    before: 'a search that failed',
+    answer: () => indexBuilding({ reason: 'index_paused' }),
+    shown: SEARCH_FAILURE,
+  },
+])(
+  'Enter in the same moment as the last letter opens the match after $before',
+  async ({ answer, shown }) => {
+    stubBrainSearch((_call, query) =>
+      query === 'bluebel'
+        ? answer()
+        : Response.json({ items: [{ kind: 'document', path: 'Walk.md', snippet: 'Bluebells' }] }),
+    );
+    const dialog = await typeInPalette('bluebel');
+    await expect.element(dialog.getByText(shown)).toBeVisible();
+
+    typeThenPressBeforeTheRowsCatchUp('bluebell', 'Enter');
+
+    await expect.poll(currentRoute).toContain('Walk.md');
+  },
+);
+
+test('Enter while search is still preparing opens the first match once the brain has loaded', async () => {
+  listing = pageListDouble({ loading: true });
+  stubBrainSearch(() =>
+    Response.json({ items: [{ kind: 'document', path: 'Walk.md', snippet: 'Bluebells' }] }),
+  );
+  const { rerender } = renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
+  const field = page.getByRole('combobox');
+  await expect.element(field).toHaveFocus();
+  await userEvent.fill(field, 'bluebell');
+  await expect.element(page.getByText('Preparing search', { exact: true })).toBeVisible();
+  await userEvent.keyboard('{Enter}');
+
+  listing = pageListDouble();
+  rerender(<CommandPalette open onOpenChange={() => {}} />);
+
+  await expect.poll(currentRoute).toContain('Walk.md');
 });
 
 test('Down right behind the last letter reaches the second row for the whole text', async () => {

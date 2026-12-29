@@ -142,6 +142,20 @@ function undo() {
   return userEvent.keyboard(`{${primaryModifierKey()}>}z{/${primaryModifierKey()}}`);
 }
 
+test('Enter on Home opens the page when its brain answers', async () => {
+  const { fake, shownAt } = await openAt('/acme', [WIKI]);
+  const answer = fake.hold('brains.search');
+  onTestFinished(() => answer.release());
+  const { input } = await openSearch('Search');
+  await input.fill('Runbook');
+
+  await userEvent.keyboard('{Enter}');
+  await answer.reached;
+  answer.release();
+
+  await shownAt('/acme/wiki/~/Runbook.md');
+});
+
 test('the Search button on Home and on a settings page finds settings and the pages of every brain, and opens what is picked', async () => {
   const { shownAt } = await openAt('/acme');
   let search = await openSearch('Search');
