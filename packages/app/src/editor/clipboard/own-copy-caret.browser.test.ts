@@ -80,3 +80,10 @@ test('after lines that end with a rule are pasted into an empty page, typing goe
 
   expect(markdown.serialize(page.getJSON())).toBe('About #topic now.\n\n---\n\n!\n');
 });
+
+test('highlighted words copied from inside a line arrive highlighted', async () => {
+  const page = await firstLinePasted('The ==quiet hours==.', '', () => 1);
+
+  expect(page.view.dom.querySelector('mark')?.textContent).toBe('quiet hours');
+  expect(linesOf(page)).toBe('The quiet hours.');
+});

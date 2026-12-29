@@ -14,6 +14,8 @@ import { protectFromMdx, restoreFromMdx } from './autolink-void-html-guard.ts';
 import { encodeBackslashEscapes, restoreBackslashEscapesPlugin } from './backslash-escape-guard.ts';
 import { emptyTaskItemUnmintPlugin } from './empty-task-item.ts';
 import { decodeEntityRefs } from './entity-ref-guard.ts';
+import { escapeProvenancePlugin } from './escape-provenance.ts';
+import { equalsHighlightPlugin } from './highlight-promoter.ts';
 import { customNodeHandlers } from './mdast-to-hast-handlers.ts';
 import { visitMdast } from './mdast-visit.ts';
 import { relativizeNestedMdxSourceRaw } from './position-slice.ts';
@@ -294,6 +296,8 @@ function componentSourcePlugin(source: string) {
   };
 }
 
+const EQUALS_REFERENCE_RE = /&(?:#0*61|#x0*3d|equals);/i;
+
 export interface MarkdownToHtmlOptions {
   singleDollarMathFrom?: MdastRoot;
 }
@@ -304,6 +308,7 @@ export function markdownToHtml(md: string, options: MarkdownToHtmlOptions = {}):
     : [];
   const processor = unified()
     .use(remarkParse)
+    .use(escapeProvenancePlugin)
     .use(remarkFrontmatter, ['yaml'])
     .use(remarkMdxAgnostic)
     .use(remarkGfm)
@@ -314,6 +319,7 @@ export function markdownToHtml(md: string, options: MarkdownToHtmlOptions = {}):
     .use(restoreBackslashEscapesPlugin)
     .use(emptyTaskItemUnmintPlugin)
     .use(() => singleDollarMathPlugin(mathSpans, md))
+    .use(EQUALS_REFERENCE_RE.test(md) ? [] : [equalsHighlightPlugin])
     .use(() => componentSourcePlugin(md))
     .use(remarkRehype, {
       handlers: {

@@ -210,6 +210,18 @@ test.each([
   expect(markdown.serialize(editor.getJSON())).toBe(expected);
 });
 
+test('Enter in front of a done task makes room for an open one above it', async () => {
+  const editor = openPage('- [x] Buy tickets\n  - [x] two\n- [ ] Pack food\n');
+  const first = textPosition(editor, 'Buy');
+  editor.commands.setTextSelection(first);
+  await userEvent.keyboard('{Enter}');
+  editor.commands.setTextSelection(first);
+  await userEvent.keyboard('Collect cash');
+  expect(markdown.serialize(editor.getJSON())).toBe(
+    '- [ ] Collect cash\n- [x] Buy tickets\n  - [x] two\n- [ ] Pack food\n',
+  );
+});
+
 test('a note between steps continues the count on the page and in Markdown', async () => {
   const editor = openPage('1. one\n2. two\n3. three\n4. four\n5. five\n');
   editor.commands.setTextSelection(textPosition(editor, 'two') + 3);

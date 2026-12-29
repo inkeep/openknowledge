@@ -379,15 +379,79 @@ describe('a name picked behind ![[ is what the page shows once it is opened agai
     expect(wikiLinksIn(page)).toEqual([expect.objectContaining({ alias })]);
   });
 
-  test('and one writes on below the picture', async () => {
-    const note = await openNote('brain', WITH_COMPONENTS);
-    await userEvent.keyboard('![[[[Shelf');
-    await screen.findByRole('option');
-    await userEvent.keyboard('{Enter}The rack is new.');
+  test.each(['', '\n\n## Next rack', '\n\n##', '\n\n- [ ]'])(
+    'and one writes on below the picture, above %j',
+    async (below) => {
+      const note = await openNote('brain', WITH_COMPONENTS);
+      const markdown = getEditorContentMarkdownManager();
+      act(() => {
+        note
+          .chain()
+          .setContent(markdown.parse(`Rack${below}`))
+          .setTextSelection(5)
+          .run();
+      });
+      await userEvent.keyboard('{Enter}![[[[Shelf');
+      await screen.findByRole('option');
+      await userEvent.keyboard('{Enter}The rack is new.');
 
-    expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trim()).toBe(
-      '![[/Bench/Shelf.jpg|Shelf.jpg]]\n\nThe rack is new.',
+      expect(markdown.serialize(note.getJSON()).trim()).toBe(
+        `Rack\n\n![[/Bench/Shelf.jpg|Shelf.jpg]]\n\nThe rack is new.${below}`,
+      );
+    },
+  );
+});
+
+describe('[[# lists the headings of the page one is on', () => {
+  async function openPageWithHeadings() {
+    const note = await openNote(
+      'brain',
+      sharedExtensions.filter(({ name }) => name !== 'wikiLink'),
     );
+    const page =
+      '# Harbour\n\n## Loan kit\n\n## Rope | knots\n\n## Plan [draft\n\n## [[Costs]]\n\n## Loan kit\n\nBring';
+    const read = getEditorContentMarkdownManager().parse(page);
+    act(() => void note.chain().setContent(read).focus('end').run());
+    await userEvent.keyboard(' ');
+    return note;
+  }
+  const options = () => screen.queryAllByRole('option').map((option) => option.textContent);
+
+  test.each([
+    { typed: '#loan', offered: ['H2Loan kit', 'H2Loan kit'], picked: '[[#Loan kit]]' },
+    { typed: '#loan', offered: ['H2Loan kit', 'H2Loan kit'], down: 1, picked: '[[#loan-kit-1]]' },
+    { typed: '#rope', offered: ['H2Rope | knots'], picked: '[[#rope-knots]]' },
+    { typed: '#plan', offered: ['H2Plan [draft'], picked: '[[#plan-draft]]' },
+    { typed: '#cost', offered: ['H2Costs'], picked: '[[#Costs]]' },
+    { typed: '#Mooring', offered: [], picked: '[[#Mooring]]' },
+  ])('$typed: Enter writes $picked', async ({ typed, offered, down = 0, picked }) => {
+    const note = await openPageWithHeadings();
+    await typeWikiQuery(typed);
+    await expect.poll(options).toEqual(offered);
+
+    await userEvent.keyboard(`${'{ArrowDown}'.repeat(down)}{Enter} along.`);
+
+    const saved = getEditorContentMarkdownManager().serialize(note.getJSON());
+    expect(saved).toContain(`Bring ${picked} along.`);
+  });
+
+  test('Enter behind a query that names no heading begins a new line', async () => {
+    const note = await openPageWithHeadings();
+    await typeWikiQuery('#^note');
+    await expect.element(screen.getByRole('status')).toHaveTextContent('No headings match "^note"');
+
+    await userEvent.keyboard('{Enter}Next');
+
+    expect(note.state.doc.lastChild?.textContent).toBe('Next');
+    expect(note.state.doc.textBetween(0, note.state.doc.content.size, '\n')).toContain(
+      'Bring [[#^note\nNext',
+    );
+  });
+
+  test('a page without headings says so', async () => {
+    await openNote('brain');
+    await typeWikiQuery('#');
+    await expect.element(screen.getByRole('status')).toHaveTextContent('No headings yet.');
   });
 });
 

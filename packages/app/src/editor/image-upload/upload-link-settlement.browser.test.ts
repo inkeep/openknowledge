@@ -1080,6 +1080,36 @@ test.each(PLACES)(
   },
 );
 
+test.each([
+  {
+    place: 'a to-do above one that is only a picture',
+    page: '- [ ] Paste here\n- [x] ![Next](next.png)\n',
+    saved: '- [ ] Paste here\n  PICTURE\n  Harbor\n- [x] ',
+  },
+  {
+    place: 'a line above an empty to-do',
+    page: 'Paste here\n\n- [ ]\n',
+    saved: 'Paste here\n\nPICTURE\n\nHarbor\n\n- [ ]',
+  },
+  {
+    place: 'a quote above an empty line',
+    page: '> Paste here\n',
+    saved: '> Paste here\n>\n> PICTURE\n>\n> Harbor\n',
+  },
+])('words typed below a picture pasted into $place stay in it', async ({ page, saved }) => {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  const editor = await mountForPaste('<p></p>');
+  editor.commands.setContent(mdManager.parse(page));
+  editor.commands.insertContentAt(editor.state.doc.content.size, { type: 'paragraph' });
+  editor.commands.setTextSelection(startOf(editor, 'Paste here') + 10);
+  dispatchPaste(editor, {}, [photo()]);
+  await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');
+
+  await userEvent.keyboard('Harbor');
+
+  expect(savedPage(editor).startsWith(saved), savedPage(editor)).toBe(true);
+});
+
 test.each(PLACES.filter(({ page }) => page.includes('<p></p>')))(
   'words typed while a picture pasted $place waits for the network stand below it',
   async ({ page, saved }) => {

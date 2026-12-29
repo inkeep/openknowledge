@@ -729,15 +729,17 @@ export const ListItemNode = Node.create<ListItemOptions>({
         if (insertSpacedDivider(this.editor.view, this.options.dispatchToggle, '')) return true;
         const { $from, empty } = this.editor.state.selection;
         const item = $from.depth >= 2 ? $from.node(-1) : null;
-        const startsNewTask =
-          empty &&
-          item?.type.name === this.name &&
-          item.attrs.checked !== null &&
-          $from.pos === $from.end();
-        return this.editor.commands.splitListItem(
-          this.name,
-          startsNewTask ? { checked: false } : {},
-        );
+        const isInTask = empty && item?.type.name === this.name && item.attrs.checked !== null;
+        const startsNewTask = isInTask && $from.pos === $from.end();
+        const opensLineAbove = isInTask && !startsNewTask && $from.pos === $from.start(-1) + 1;
+        return this.editor
+          .chain()
+          .splitListItem(this.name, startsNewTask ? { checked: false } : {})
+          .command(({ tr }) => {
+            if (opensLineAbove) tr.setNodeAttribute($from.before(-1), 'checked', false);
+            return true;
+          })
+          .run();
       },
       Tab: () => {
         if (!selectsOrIsInListItem(this.editor.state.selection, this.type)) return false;

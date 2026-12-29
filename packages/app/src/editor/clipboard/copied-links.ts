@@ -11,6 +11,7 @@ import {
   classifyMarkdownHref,
 } from '@inkeep/openknowledge-core/utils/link-targets';
 import { decodeHrefPathSegment } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
+import { wikiLinkTargetForPage } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { Fragment, type Node } from '@tiptap/pm/model';
 import { resolveNavigationTarget } from '../../components/navigation-targets';
 import { isLiteralOnlyContext } from '../extensions/bare-html-image-decoration';
@@ -18,6 +19,7 @@ import { resolveAssetHrefPath, resolveDocumentForFileHref } from '../extensions/
 import { DOC_RELATIVE_SRC_COMPONENTS } from '../extensions/media-render-props';
 import { listedFileTargets } from '../listed-file-targets';
 import type { PageListCacheSnapshot } from '../page-list-cache';
+import { markdownLinkUnlessWikiLinkHolds } from '../wiki-link-suggestion/picked-link';
 import { opensCopiedHeading } from './copied-headings';
 import type { CopyPage } from './own-clipboard-text';
 
@@ -175,6 +177,15 @@ export function linksForPaste(
       if (!node.text?.includes('<') || isLiteralOnlyContext(node, parent)) return result;
       const text = replaceHtmlTags(node.text, (tag) => tagAddresses(tag, along));
       return text === node.text ? result : type.schema.text(text, result.marks);
+    }
+
+    if (type.name === 'wikiLink' && !attrs.target && !along.opensHere(attrs.anchor)) {
+      const { alias, anchor } = attrs;
+      const link = { target: wikiLinkTargetForPage(from.path, cache.pages), alias, anchor };
+      const written = markdownLinkUnlessWikiLinkHolds(link, { kind: 'page', path: from.path }, to);
+      if (!written) return type.create(link, null, result.marks);
+      const text = type.schema.nodeFromJSON(written);
+      return text.mark(text.marks[0].addToSet(result.marks));
     }
 
     let next = attrs;

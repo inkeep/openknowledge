@@ -210,7 +210,7 @@ function holdsEqualsSigns(node: Nodes): boolean {
   return 'children' in node && (node.children as Nodes[]).some(holdsEqualsSigns);
 }
 
-export function highlightPromoterPlugin() {
+export function equalsHighlightPlugin() {
   return (tree: Root, file: VFile) => {
     const source = typeof file.value === 'string' ? file.value : '';
     visitMdastNodes(tree, (block) => {
@@ -223,7 +223,13 @@ export function highlightPromoterPlugin() {
       }
       return SKIP;
     });
+  };
+}
 
+export function highlightPromoterPlugin() {
+  const promoteEqualsSigns = equalsHighlightPlugin();
+  return (tree: Root, file: VFile) => {
+    promoteEqualsSigns(tree, file);
     visitMdast(tree, 'mdxJsxTextElement', (node: MdxJsxTextElement, index, parent) => {
       if (parent === undefined || index === undefined || index === null) return;
       if (node.name !== 'mark') return;

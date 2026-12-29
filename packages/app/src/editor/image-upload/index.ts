@@ -57,7 +57,7 @@ import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edi
 import { getEditorPageId, getEditorPath } from '../extensions/doc-context.ts';
 import { getEditorSingleFileMode } from '../extensions/editor-mode-context.ts';
 import { holdPage } from '../page-holds.ts';
-import { caretAfterBlock } from '../selection/place-caret.ts';
+import { caretAfterBlock, caretOnLineBelow } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import { CELL_NODES } from '../table-cell-context.ts';
 import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
@@ -1073,16 +1073,6 @@ function caretBehind({ doc }: Transaction, end: number): Selection | null {
   return caretAfterBlock(doc.resolve(end));
 }
 
-function caretBelow(tr: Transaction, end: number): Selection | null {
-  const { parent } = tr.doc.resolve(end);
-  const caret = caretBehind(tr, end);
-  const runsIntoText =
-    caret instanceof TextSelection && caret.from > end && caret.$from.parent.content.size > 0;
-  if (!runsIntoText || CELL_NODES.has(parent.type.name)) return caret;
-  tr.insert(end, parent.type.schema.nodes.paragraph.create());
-  return TextSelection.create(tr.doc, end + 1);
-}
-
 function insertUploadedLink(
   editor: Editor,
   uploadId: string,
@@ -1126,7 +1116,7 @@ function insertUploadedLink(
         const isCaretFurtherDown = isAtCaret && state.selection.from > mappedPos;
         const staysPut = !isWriterWaiting || isCaretFurtherDown;
         const kept = staysPut ? selectionBeside(state.selection, chainTr) : null;
-        const place = isAtCaret ? caretBelow : caretBehind;
+        const place = isAtCaret ? caretOnLineBelow : caretBehind;
         const selection = kept ?? (owned && place(chainTr, owned.label.to));
         if (selection) chainTr.setSelection(selection);
         track(chainTr, owned);

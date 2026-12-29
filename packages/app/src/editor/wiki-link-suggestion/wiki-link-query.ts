@@ -6,7 +6,7 @@ interface ParsedQuery {
 
 export function parseQuery(query: string): ParsedQuery {
   const hashIdx = query.indexOf('#');
-  if (hashIdx > 0) {
+  if (hashIdx >= 0) {
     return {
       mode: 'anchor',
       pageTarget: query.slice(0, hashIdx),

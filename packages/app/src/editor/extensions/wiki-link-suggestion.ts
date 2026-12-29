@@ -1,6 +1,7 @@
+import { commentLeafText } from '@inkeep/openknowledge-core/comments/leaf-text';
 import { wikiLinkStem } from '@inkeep/openknowledge-core/constants/doc-extensions';
 import { IMAGE_EXTENSIONS } from '@inkeep/openknowledge-core/constants/upload';
-import { renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { parseWikiLink, renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import {
   type BrainSearchCorpus,
   type BrainSearchDocument,
@@ -12,14 +13,14 @@ import {
 } from '@inkeep/openknowledge-core/search/brain-search';
 import { isHiddenPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { extensionOf } from '@inkeep/openknowledge-core/utils/extension';
-import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
+import { type HeadingEntry, toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
 import {
   resolveWikiLinkTargetPath,
   wikiLinkTargetForPage,
 } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import { t } from '@lingui/core/macro';
 import type { Editor, JSONContent, Range } from '@tiptap/core';
-import type { ResolvedPos } from '@tiptap/pm/model';
+import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 import type { Plugin } from '@tiptap/pm/state';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { hasLinkGraph } from '@/lib/brain-capabilities';
@@ -30,7 +31,7 @@ import { listBacklinks, listForwardLinks } from '@/lib/link-graph-client';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { followsWordLetter } from '../find-replace/literal-matcher';
 import { getPageListCache } from '../page-list-cache';
-import { placeCaretBehindPastedBlocks } from '../selection/place-caret';
+import { placeCaretOnLineBelowPicture } from '../selection/place-caret';
 import { MAX_SUGGESTIONS } from '../suggestion-menu/SuggestionList';
 import { type SuggestionSource, suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { isSelectionInTableCell } from '../table-cell-context';
@@ -39,6 +40,7 @@ import { markdownLinkUnlessWikiLinkHolds, type Picked } from '../wiki-link-sugge
 import { WikiLinkSuggestionMenu } from '../wiki-link-suggestion/WikiLinkSuggestionMenu';
 import { parseQuery } from '../wiki-link-suggestion/wiki-link-query';
 import { getEditorPath } from './doc-context';
+import { headingAnchorTargets } from './heading-anchors';
 import { suggestionAllow, wikiLinkSuggestionKey } from './suggestion-allow';
 import { rangeOfTyped } from './suggestion-ime';
 import { buildUnresolvedWikiLinkAttrs } from './wiki-link-helpers';
@@ -273,11 +275,17 @@ export function buildAnchorItems(
   }));
 }
 
+function readOwnHeadingLink(written: string): WikiLinkAttrs | null {
+  const link = written.indexOf('[', 2) < 0 ? parseWikiLink(written) : null;
+  return link && { target: link.target, alias: link.alias, anchor: link.anchor };
+}
+
 export function computeFallbackAttrs(query: string): WikiLinkAttrs | null {
   const { mode, pageTarget, anchorQuery } = parseQuery(query);
   if (mode === 'anchor' && pageTarget) {
     return { target: pageTarget, alias: null, anchor: anchorQuery.trim() || null };
   }
+  if (mode === 'anchor') return readOwnHeadingLink(`[[#${anchorQuery}]]`);
   return buildUnresolvedWikiLinkAttrs(query);
 }
 
@@ -413,6 +421,20 @@ async function loadHeadings(pageTarget: string): Promise<LoadedHeadings> {
   }
 }
 
+function ownHeadings(page: ProseMirrorNode): HeadingEntry[] {
+  return headingAnchorTargets(page).map(({ node, id }) => ({
+    level: node.attrs.level,
+    text: node.textBetween(0, node.content.size, null, (leaf) => commentLeafText(leaf)),
+    slug: id,
+  }));
+}
+
+function ownHeadingAnchor({ text, slug }: Pick<HeadingEntry, 'text' | 'slug'>): string {
+  const written = renderWikiLink({ target: '', alias: null, anchor: text });
+  const isReadBack = readOwnHeadingLink(written)?.anchor === text;
+  return isReadBack && toWikiLinkSlug(text) === slug ? text : slug;
+}
+
 function linkAttrs(item: WikiLinkSuggestionItem, pages: readonly PageItem[]): WikiLinkAttrs | null {
   switch (item.kind) {
     case 'page': {
@@ -423,8 +445,10 @@ function linkAttrs(item: WikiLinkSuggestionItem, pages: readonly PageItem[]): Wi
     }
     case 'asset':
       return { target: item.target, alias: item.title, anchor: null };
-    case 'anchor':
-      return { target: item.documentPath.trim(), alias: null, anchor: item.slug };
+    case 'anchor': {
+      const target = item.documentPath.trim();
+      return { target, alias: null, anchor: target ? item.slug : ownHeadingAnchor(item) };
+    }
     case 'create':
     case 'link':
       return buildUnresolvedWikiLinkAttrs(item.title);
@@ -443,7 +467,7 @@ function pickedFrom(item: WikiLinkSuggestionItem): Picked | null {
     case 'asset':
       return { kind: 'file', path: item.path };
     case 'anchor':
-      return { kind: 'page', path: headingPagePath(item.documentPath) };
+      return item.documentPath ? { kind: 'page', path: headingPagePath(item.documentPath) } : null;
     case 'create':
     case 'link':
       return null;
@@ -480,8 +504,7 @@ function embedAsRead(embed: string, standsAlone: boolean): JSONContent | null {
 }
 
 function insertEmbed(editor: Editor, range: Range, markdown: string): boolean {
-  const { doc, selection } = editor.state;
-  const { parent } = doc.resolve(range.from);
+  const { parent } = editor.state.doc.resolve(range.from);
   const isWholeParagraph =
     parent.type.name === 'paragraph' && parent.content.size === range.to - range.from;
   const embed = embedAsRead(markdown, isWholeParagraph && !isSelectionInTableCell(editor.state));
@@ -492,7 +515,7 @@ function insertEmbed(editor: Editor, range: Range, markdown: string): boolean {
     .deleteRange(range)
     .insertContent(embed)
     .command(({ tr }) => {
-      if (embed.type === 'jsxComponent') placeCaretBehindPastedBlocks(tr, selection);
+      if (embed.type === 'jsxComponent') placeCaretOnLineBelowPicture(tr);
       return true;
     })
     .unsetMark('link')
@@ -532,6 +555,8 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
     return {
       async lookup(query) {
         const { mode, pageTarget, anchorQuery } = parseQuery(query);
+        if (mode === 'anchor' && !pageTarget)
+          return { items: buildAnchorItems('', ownHeadings(editor.state.doc), anchorQuery) };
         if (mode === 'anchor') {
           const loading = loadingHeadings.get(pageTarget) ?? loadHeadings(pageTarget);
           loadingHeadings.set(pageTarget, loading);
@@ -560,6 +585,10 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
     open,
     command: ({ range, props: item }) =>
       insertLink(editor, range, linkAttrs(item, knownPages), pickedFrom(item)),
-    commitQuery: ({ range, query }) => insertLink(editor, range, computeFallbackAttrs(query), null),
+    commitQuery: ({ range, query }) => {
+      const attrs = computeFallbackAttrs(query);
+      if (attrs === null && query.startsWith('#')) return false;
+      return insertLink(editor, range, attrs, null);
+    },
   });
 }

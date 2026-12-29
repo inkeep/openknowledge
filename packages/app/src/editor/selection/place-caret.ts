@@ -3,6 +3,7 @@ import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
+import { CELL_NODES } from '../table-cell-context.ts';
 
 export function insertParagraphAt(view: EditorView, pos: number): boolean {
   const paragraph = view.state.schema.nodes.paragraph?.create();
@@ -84,10 +85,24 @@ export function caretAfterBlock($afterBlock: ResolvedPos): Selection | null {
   }
 }
 
-export function caretBehindPastedBlocks(
-  doc: ProseMirrorNode,
-  pasted: { readonly from: number; readonly to: number },
-): Selection {
+export function caretOnLineBelow(tr: Transaction, end: number): Selection | null {
+  const $end = tr.doc.resolve(end);
+  const { parent } = $end;
+  const caret = caretAfterBlock($end);
+  const goesOn = caret instanceof TextSelection && caret.from > end;
+  const next = $end.nodeAfter;
+  const hasFreeLine = next?.type.name === 'paragraph' && next.content.size === 0;
+  if (!goesOn || hasFreeLine || CELL_NODES.has(parent.type.name)) return caret;
+  tr.insert(end, parent.type.schema.nodes.paragraph.create());
+  return TextSelection.create(tr.doc, end + 1);
+}
+
+interface PastedRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+function endOfPastedBlocks(doc: ProseMirrorNode, pasted: PastedRange) {
   let $end = doc.resolve(pasted.to);
   while ($end.depth > 0 && $end.parentOffset === 0) $end = doc.resolve($end.before());
   let pos = $end.pos;
@@ -96,9 +111,15 @@ export function caretBehindPastedBlocks(
     const isPastedWhole = pos - last.nodeSize >= pasted.from;
     if (isPastedWhole && last.type.spec.isolating) break;
     pos -= 1;
-    if (last.isTextblock) return TextSelection.create(doc, pos);
+    if (last.isTextblock) break;
     last = last.lastChild;
   }
+  return { pos, last };
+}
+
+export function caretBehindPastedBlocks(doc: ProseMirrorNode, pasted: PastedRange): Selection {
+  const { pos, last } = endOfPastedBlocks(doc, pasted);
+  if (last?.isTextblock) return TextSelection.create(doc, pos);
   const $lastBlockEnd = doc.resolve(pos);
   return caretAfterBlock($lastBlockEnd) ?? Selection.near($lastBlockEnd, -1);
 }
@@ -106,4 +127,10 @@ export function caretBehindPastedBlocks(
 export function placeCaretBehindPastedBlocks(tr: Transaction, replaced: Selection): void {
   const pasted = replaced.ranges.length === 1 ? tr.changedRange() : null;
   if (pasted) tr.setSelection(caretBehindPastedBlocks(tr.doc, pasted));
+}
+
+export function placeCaretOnLineBelowPicture(tr: Transaction): void {
+  const inserted = tr.changedRange();
+  const caret = inserted && caretOnLineBelow(tr, endOfPastedBlocks(tr.doc, inserted).pos);
+  if (caret) tr.setSelection(caret);
 }

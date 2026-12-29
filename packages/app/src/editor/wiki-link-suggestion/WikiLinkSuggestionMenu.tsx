@@ -112,9 +112,8 @@ export function WikiLinkSuggestionMenu({
     const trimmedAnchorQuery = anchorQuery.trim();
     const trimmedQuery = query.trim();
     if (listsHeadings) {
-      return trimmedAnchorQuery
-        ? t`No headings match "${trimmedAnchorQuery}"`
-        : t`No headings in ${pageTarget}`;
+      if (trimmedAnchorQuery) return t`No headings match "${trimmedAnchorQuery}"`;
+      return pageTarget ? t`No headings in ${pageTarget}` : t`No headings yet.`;
     }
     return trimmedQuery ? t`No pages found for "${trimmedQuery}"` : t`No pages found`;
   }
@@ -127,7 +126,8 @@ export function WikiLinkSuggestionMenu({
       label={listsHeadings ? t`Heading suggestions` : t`Wiki link suggestions`}
       status={status()}
       heading={
-        listsHeadings && (
+        listsHeadings &&
+        pageTarget && (
           <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
             {pageTarget}
           </div>

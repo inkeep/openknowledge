@@ -62,11 +62,11 @@ describe('parseQuery', () => {
     });
   });
 
-  test('page mode when # is at position 0', () => {
+  test('anchor mode on this page when # is at position 0', () => {
     expect(parseQuery('#heading')).toEqual({
-      mode: 'page',
+      mode: 'anchor',
       pageTarget: '',
-      anchorQuery: '',
+      anchorQuery: 'heading',
     });
   });
 
@@ -278,13 +278,22 @@ describe('computeFallbackAttrs', () => {
     });
   });
 
-  test('leading hash is treated as page mode, not anchor mode', () => {
-    expect(computeFallbackAttrs('#bar')).toEqual({
-      target: 'bar',
-      alias: '#bar',
-      anchor: null,
+  test('a leading hash links to a heading on this page, and alone to nothing', () => {
+    expect(computeFallbackAttrs('#bar')).toEqual({ target: '', alias: null, anchor: 'bar' });
+    expect(computeFallbackAttrs('#')).toBeNull();
+    expect(computeFallbackAttrs('#bar|the bar')).toEqual({
+      target: '',
+      alias: 'the bar',
+      anchor: 'bar',
     });
   });
+
+  test.each(['#^note', '#Plan [draft', '#a<b', '#|label'])(
+    '%s stays text, as the page would read it',
+    (query) => {
+      expect(computeFallbackAttrs(query)).toBeNull();
+    },
+  );
 });
 
 describe('wikiLinkMatcher', () => {

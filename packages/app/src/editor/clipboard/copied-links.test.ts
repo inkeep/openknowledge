@@ -3,7 +3,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { getSchema } from '@tiptap/core';
 import { Fragment, type Node } from '@tiptap/pm/model';
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { documentIndexOf } from '../document-index';
 import type { PageListCacheSnapshot } from '../page-list-cache';
 import { headingNamesKept } from './copied-headings';
@@ -111,6 +111,11 @@ test.each([
     'headings of one name that are copied along',
     '## Song\n\n## Song\n\n[Second](#song-1)',
     '## Song\n\n## Song\n\n[Second](#song-1)',
+  ],
+  [
+    'wiki links to a heading on the source page and to one that is copied along',
+    '[[#Dusk]], [[#Fish|the fish]], [[#Songs at dawn]]\n\n## Songs at dawn',
+    '[[Field/Notes#Dusk]], [[Field/Notes#Fish|the fish]], [[#Songs at dawn]]\n\n## Songs at dawn',
   ],
   ['page and heading', '[Listen](Birds.md#song)', '[Listen](../Field/Birds.md#song)'],
   ['file', '[Counts](counts.csv)', '[Counts](../Field/counts.csv)'],
@@ -221,6 +226,25 @@ test('an inline picture uses its written src even beside a sourceUrl', () => {
 test('a heading link still opens the source page from a page beside it', () => {
   expect(saved(pasted('[Listen](#song)', listing, 'Field/Birds.md'))).toBe(
     '[Listen](./Notes.md#song)',
+  );
+});
+
+test('a wiki link to a heading on a page whose name it cannot hold stays bold as a Markdown link', () => {
+  const path = 'Field/C# notes.md';
+  const doc = schema.nodeFromJSON(md.parse('**[[#Dusk|the dusk]]** and **[[#Dusk]]**'));
+  const cache = {
+    ...listing,
+    pages: createTargetNamespace('document', [...pages, path]),
+    pagesByDocId: new Map([[from.id, path]]),
+  };
+  const rebase = linksForPaste(
+    { ...from, path },
+    { path: 'Review/New.md', page: schema.nodeFromJSON(md.parse('')) },
+    cache,
+  );
+  assert(rebase);
+  expect(saved(doc.copy(rebase(doc.content)))).toBe(
+    '**[the dusk](../Field/C%23%20notes.md#Dusk)** and **[C# notes#Dusk](../Field/C%23%20notes.md#Dusk)**',
   );
 });
 
