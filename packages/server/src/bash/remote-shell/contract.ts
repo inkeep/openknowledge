@@ -101,6 +101,7 @@ export interface RemoteShellRequest {
   readonly refuseUnreadOverwrites?: boolean;
   readonly refuseUnreadableFrontmatter?: boolean;
   readonly report?: { readonly adviseReads: boolean };
+  readonly opensReadSession?: boolean;
 }
 
 export type RemoteShellReply =
@@ -123,6 +124,7 @@ export interface RemoteMovesRequest {
   readonly linkCandidateCap?: number;
   readonly deadlineAt?: number;
   readonly moves: RemoteMovesInput;
+  readonly opensReadSession?: boolean;
 }
 
 export type RemoteMovesReply =
