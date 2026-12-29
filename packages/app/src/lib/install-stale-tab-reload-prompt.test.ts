@@ -417,8 +417,17 @@ describe('stale tab reload prompt', () => {
     });
   });
 
+  test('saving a draft cannot clear a device refusal caused by another page', async () => {
+    const { watch } = await refuse('unsaved', {
+      waitForSavedWork: () => Promise.reject(new DeviceSaveError('page write failed')),
+      unsavedWorkReport: () => ({ sources: ['unkept-draft'], documentPaths: ['plan.md'] }),
+    });
+    expect(renderLastPrompt().props.detail).toBe(NOT_KEPT_ON_DEVICE_REFUSAL);
+    expect(watch.started()).toBe(false);
+  });
+
   test('an unkept draft withholds reload for a device save, not a network problem', async () => {
-    const { reload } = await refuse('unsaved', {
+    const { reload, watch } = await refuse('unsaved', {
       unsavedWorkReport: () => ({ sources: ['unkept-draft'], documentPaths: ['plan.md'] }),
     });
     expect(reload).not.toHaveBeenCalled();
@@ -430,6 +439,10 @@ describe('stale tab reload prompt', () => {
         documentPaths: ['plan.md'],
       }),
     );
+    expect(watch.started()).toBe(true);
+    watch.saved();
+    expect(renderLastPrompt().props.actionLabel).toBe('Reload');
+    expect(renderLastPrompt().props.detail).not.toBe(NOT_KEPT_ON_DEVICE_REFUSAL);
   });
 
   test('a withheld reload names the unopened documents holding unsaved edits', async () => {

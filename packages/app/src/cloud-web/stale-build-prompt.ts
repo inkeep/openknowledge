@@ -27,9 +27,9 @@ export function installCloudStaleBuildPrompt(): void {
         onReloadNeeded: () => listener({ drifted: true, body: RELOAD_NEEDED }),
       }),
     waitForSavedWork: () => waitForOpenBrainSavedWork(SAVE_BEFORE_RELOAD_TIMEOUT_MS),
-    watchForSavedWork: (onSaved) => {
+    watchForSavedWork: (onSaved, onPending) => {
       const brain = getOpenBrainSavedWork();
-      if (brain !== null) return watchForSavedWork(brain, onSaved);
+      if (brain !== null) return watchForSavedWork(brain, onSaved, onPending);
       onSaved();
       return () => {};
     },

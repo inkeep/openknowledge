@@ -6,7 +6,7 @@ import {
   currentRecoveryFailure,
   editsAreBeingKept,
   editsBeingKeptSettled,
-  subscribeRecoveryFailure,
+  keepUnkeptEdits,
 } from '@/editor/recovery-failure';
 import { toast, toastId } from '@/lib/toast';
 import { SIGN_OUT_REQUEST_TIMEOUT_MS, type WaitUntilSignOutSettles } from './account-sign-out';
@@ -216,32 +216,6 @@ export function registerBrainSessionRestore(restore: () => void): () => void {
   return () => {
     restoreListeners.delete(restore);
   };
-}
-
-function keepUnkeptEdits(settled: AbortSignal): Promise<void> {
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
-  if (settled.aborted) {
-    reject(new Error('Project recovery save settled before unkept edits were kept'));
-    return promise;
-  }
-  currentRecoveryFailure()?.keepAgain?.();
-  const unsubscribe = subscribeRecoveryFailure(check);
-  settled.addEventListener('abort', stop);
-  function stop(): void {
-    unsubscribe();
-    settled.removeEventListener('abort', stop);
-    reject(new Error('Project recovery save settled before unkept edits were kept'));
-  }
-  function check(): void {
-    const failure = currentRecoveryFailure();
-    if (failure?.retrying === true) return;
-    unsubscribe();
-    settled.removeEventListener('abort', stop);
-    if (failure === null) resolve();
-    else reject(new Error('Unsent edits are not kept on this device'));
-  }
-  check();
-  return promise;
 }
 
 class BrainSaveTimedOut extends Error {

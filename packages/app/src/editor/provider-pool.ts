@@ -122,7 +122,7 @@ import {
 } from './held-page-first-sync';
 import { isSystemDoc } from './is-system-doc';
 import { getMountId } from './mount-id-registry';
-import { deliverNamedPageDraft } from './named-page-draft';
+import { deliverNamedPageDraft, hasOpenDraftPool, pendingDraftWrites } from './named-page-draft';
 import { deferUntilPageReleased, isPageHeld } from './page-holds';
 import {
   getPageListCache,
@@ -171,6 +171,7 @@ import {
   type ResumableHeldPageCopy,
   readRecoveredEdits,
   readStoredDocument,
+  recoveredEditsDatabaseName,
   removeRecoveredEdit,
   resumableHeldPages,
   type StoredDocument,
@@ -212,8 +213,9 @@ import {
 import {
   clearRecoveryFailure,
   currentRecoveryFailure,
-  editsBeingKeptSettled,
+  keepUnkeptEdits,
   noteEditsBeingKept,
+  UnkeptEditsError,
 } from './recovery-failure';
 import {
   consumeReplayOutboxEntry,
@@ -388,7 +390,7 @@ interface HeldPageCopies {
   unlock: (() => void) | null;
 }
 
-export type NamedDraftStorage = 'empty' | 'writing' | 'kept' | 'failed';
+export type NamedDraftStorage = 'empty' | 'writing' | 'kept' | 'failed' | 'retrying';
 
 const HELD_PAGE_COPY_LOCK_PREFIX = 'ok-held-page-copy:';
 
@@ -794,7 +796,10 @@ export class ProviderPool {
   private readonly pendingClears = new Map<string, Promise<void>>();
   private readonly pendingRenames = new Map<string, Promise<void>>();
   private readonly pagesAwaitingCreate = new Map<string, AwaitingCreate>();
-  private readonly unkeptNamedDrafts = new Map<string, string>();
+  private readonly namedWrites: ReturnType<typeof pendingDraftWrites>;
+  private get unkeptNamedDrafts() {
+    return this.namedWrites.drafts;
+  }
   private readonly pagesMovedAway = new Map<string, MovedPage>();
   private readonly tabsClosedWhileHeld = new Set<string>();
   private readonly pagesCreatedFromHold: HeldNewPage[] = [];
@@ -864,7 +869,18 @@ export class ProviderPool {
     }
     this.unregisterRecoveryBrain =
       this.readOnlyDocument === undefined ? registerRecoveryBrain(this.recoveryScope()) : () => {};
-    if (this.readOnlyDocument === undefined)
+    this.namedWrites = pendingDraftWrites(
+      this.readOnlyDocument === undefined
+        ? recoveredEditsDatabaseName(this.recoveryScope())
+        : undefined,
+    );
+    const draftSaved = () => this.emitUnsyncedWork();
+    this.namedWrites.listeners.add(draftSaved);
+    this.disposeListeners.add(() => this.namedWrites.listeners.delete(draftSaved));
+    if (this.readOnlyDocument === undefined) {
+      const pendingLocks = new Set(
+        Array.from(this.unkeptNamedDrafts.keys(), (id) => `${HELD_PAGE_COPY_LOCK_PREFIX}${id}`),
+      );
       void readRecoveredEdits(this.recoveryScope())
         .then(async (edits) => [edits, await heldPageCopyLocks()] as const)
         .then(([edits, heldLocks]) => {
@@ -872,12 +888,15 @@ export class ProviderPool {
             globalThis.navigator?.locks === undefined ? new Map() : resumableHeldPages(edits);
           for (const edit of edits)
             if (
-              (edit.heldBy === undefined || !resumable.has(edit.heldBy)) &&
-              (edit.heldBy === undefined || !heldLocks.has(edit.heldBy))
+              edit.heldBy === undefined ||
+              (!resumable.has(edit.heldBy) &&
+                !heldLocks.has(edit.heldBy) &&
+                !pendingLocks.has(edit.heldBy))
             )
               showRecoveredEdit(this.recoveryScope(), edit);
         })
         .catch((error: unknown) => console.warn('[Recovery] read failed', error));
+    }
     this.hiddenPagesStayConnected = options.hiddenPagesStayConnected ?? true;
     this.pendingDocumentSync =
       this.readOnlyDocument === undefined
@@ -4947,16 +4966,20 @@ export class ProviderPool {
     let report = onStorage;
     let revision = 0;
     let left = false;
+    const unlock = () => {
+      copies.unlock?.();
+      copies.unlock = null;
+    };
     const offer = () => {
       this.endHeldPageCopies(copies, copies.kept, whileShown);
-      if (!whileShown.aborted && !this.disposed)
+      if (!whileShown.aborted || hasOpenDraftPool(recoveredEditsDatabaseName(scope)))
         for (const edit of copies.kept) showRecoveredEdit(scope, edit);
     };
+    const retry = () => this.unkeptNamedDrafts.get(holdId)?.keep() ?? Promise.resolve();
     const update = (markdown: string, documentPath = path) => {
       path = documentPath;
       const current = ++revision;
       report?.(markdown ? 'writing' : 'empty');
-      this.unkeptNamedDrafts.set(holdId, documentPath);
       const write = async () => {
         if (current !== revision || copies.answered) return;
         await this.lockHeldPageCopies(copies);
@@ -4980,24 +5003,44 @@ export class ProviderPool {
         report?.(markdown ? 'kept' : 'empty');
         clearRecoveryFailure(copies.lock, whileShown);
         if (left) offer();
-        this.emitUnsyncedWork();
+        for (const notify of this.namedWrites.listeners) notify();
       };
+      let failed = false;
+      let attempt: Promise<void> | undefined;
       const keep = (): Promise<void> => {
-        copies.writing = copies.writing.then(write).catch((error: unknown) => {
-          this.emitStructuredClientRecoveryEvent({
-            event: 'ok-pool-held-page-copy-failed',
-            ...this.recoveryTelemetryBase(documentPath),
-            errorName: error instanceof Error ? error.name : typeof error,
-            errorMessage: error instanceof Error ? error.message : String(error),
+        if (attempt) return attempt;
+        if (
+          whileShown.aborted ||
+          current !== revision ||
+          copies.answered ||
+          !this.unkeptNamedDrafts.has(holdId)
+        )
+          return Promise.resolve();
+        if (failed) report?.('retrying');
+        attempt = copies.writing
+          .then(write)
+          .catch((error: unknown) => {
+            this.emitStructuredClientRecoveryEvent({
+              event: 'ok-pool-held-page-copy-failed',
+              ...this.recoveryTelemetryBase(documentPath),
+              errorName: error instanceof Error ? error.name : typeof error,
+              errorMessage: error instanceof Error ? error.message : String(error),
+            });
+            if (current === revision && !copies.answered) {
+              failed = true;
+              report?.('failed');
+              showRecoveryFailure(copies.lock, whileShown, retry);
+              if (left) unlock();
+            }
+          })
+          .finally(() => {
+            attempt = undefined;
           });
-          if (current === revision && !copies.answered) {
-            report?.('failed');
-            showRecoveryFailure(copies.lock, whileShown, keep);
-          }
-        });
-        noteEditsBeingKept(copies.writing, whileShown);
-        return copies.writing;
+        copies.writing = attempt;
+        noteEditsBeingKept(attempt, whileShown);
+        return attempt;
       };
+      this.unkeptNamedDrafts.set(holdId, { documentPath, keep });
       void keep();
     };
     const leave = () => {
@@ -5005,10 +5048,7 @@ export class ProviderPool {
       void copies.writing.then(() => {
         left = true;
         if (!this.unkeptNamedDrafts.has(holdId)) offer();
-        else {
-          copies.unlock?.();
-          copies.unlock = null;
-        }
+        else unlock();
       });
     };
     const open = (documentPath: string, documentId: string, text: string): boolean => {
@@ -5040,7 +5080,7 @@ export class ProviderPool {
       });
       return true;
     };
-    return { update, leave, open };
+    return { update, leave, open, retry };
   }
 
   holdUntilCreated(documentPath: string): boolean {
@@ -5926,10 +5966,20 @@ export class ProviderPool {
       }
     };
     const saves = Array.from(this._entries.values(), savePage);
-    if (this.unkeptNamedDrafts.size > 0) saves.push(editsBeingKeptSettled());
+    for (const draft of this.unkeptNamedDrafts.values()) saves.push(draft.keep());
+    let recoveryFailure: UnkeptEditsError | undefined;
+    if (this.unkeptNamedDrafts.size > 0 && currentRecoveryFailure()?.keepAgain) {
+      saves.push(
+        keepUnkeptEdits(getBrainScopeSignal()).catch((error: unknown) => {
+          if (!(error instanceof UnkeptEditsError)) throw error;
+          recoveryFailure = error;
+        }),
+      );
+    }
     const markLeftWithoutLocalSave = () => {
       if (this.unkeptNamedDrafts.size > 0)
-        throw new Error('New file draft not kept on this device');
+        throw new UnkeptEditsError('New file draft not kept on this device');
+      if (recoveryFailure && currentRecoveryFailure()) throw recoveryFailure;
       for (const entry of leftWithoutLocalSave) this.departuresWithoutLocalSave.add(entry);
     };
     if (!device) {
@@ -6103,7 +6153,7 @@ export class ProviderPool {
     const sources: UnsavedWorkSourceKind[] = [];
     const documentPaths = new Set<string>();
     if (this.unkeptNamedDrafts.size > 0) sources.push('unkept-draft');
-    for (const path of this.unkeptNamedDrafts.values()) documentPaths.add(path);
+    for (const draft of this.unkeptNamedDrafts.values()) documentPaths.add(draft.documentPath);
     const awaiting = this.documentPathsAwaitingAcknowledgement();
     if (awaiting.length > 0) sources.push('unacknowledged');
     for (const documentPath of awaiting) documentPaths.add(documentPath);
@@ -6126,7 +6176,7 @@ export class ProviderPool {
 
   resyncUnsavedWork(): void {
     if (this.mismatchInFlight !== null) return;
-    if (this.unkeptNamedDrafts.size > 0) currentRecoveryFailure()?.keepAgain?.();
+    for (const draft of this.unkeptNamedDrafts.values()) void draft.keep();
     for (const entry of this._entries.values()) {
       if (entry.kind !== 'active' || entry.provider.unsyncedChanges === 0) continue;
       if (entry.provider.isAttached) entry.provider.forceSync();

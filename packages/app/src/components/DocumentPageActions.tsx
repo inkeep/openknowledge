@@ -257,6 +257,7 @@ function PageActionsLayout({
   const mode = (menu: boolean) =>
     showMode && (
       <EditorModeToggle
+        provider={activeProvider}
         menu={menu}
         deckSourceOnly={Boolean(activeProvider) && deckSourceOnly}
         isSourceMode={isSourceMode}

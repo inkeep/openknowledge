@@ -25,6 +25,12 @@ export type ReloadRefusalReason =
 
 export class DeviceSaveError extends Error {
   override name = 'DeviceSaveError';
+  readonly watchRecovery?: (onSaved: () => void) => () => void;
+
+  constructor(message: string, watchRecovery?: DeviceSaveError['watchRecovery']) {
+    super(message);
+    this.watchRecovery = watchRecovery;
+  }
 }
 
 export interface SavedWorkSource {
@@ -62,11 +68,19 @@ export async function waitForSavedWork(
   }
 }
 
-export function watchForSavedWork(source: SavedWorkSource, onSaved: () => void): () => void {
+export function watchForSavedWork(
+  source: SavedWorkSource,
+  onSaved: () => void,
+  onPending?: () => void,
+): () => void {
   let stopped = false;
   let unsubscribe = () => {};
   const check = (): void => {
-    if (stopped || source.isMismatchRecycleInFlight() || source.hasUnsavedWork()) return;
+    if (stopped || source.isMismatchRecycleInFlight()) return;
+    if (source.hasUnsavedWork()) {
+      onPending?.();
+      return;
+    }
     stopped = true;
     unsubscribe();
     onSaved();
@@ -160,10 +174,17 @@ function serverVersionNotices(listener: (notice: StaleTabNotice) => void): () =>
   );
 }
 
+function unsavedReason({ sources }: UnsavedWorkReport): ReloadRefusalReason {
+  if (sources.includes('unkept-draft')) return 'not-kept-on-device';
+  if (sources.length > 0 && sources.every((source) => source === 'unreadable-record'))
+    return 'unreadable-record';
+  return 'unsaved';
+}
+
 export function installStaleTabReloadPrompt(opts: {
   bridge: OkDesktopBridge | undefined;
   waitForSavedWork: () => Promise<SavedWorkResult>;
-  watchForSavedWork: (onSaved: () => void) => () => void;
+  watchForSavedWork: (onSaved: () => void, onPending?: () => void) => () => void;
   documentPathsToOpen: () => readonly string[];
   unsavedWorkReport: () => UnsavedWorkReport;
   reload: () => void;
@@ -225,11 +246,13 @@ export function installStaleTabReloadPrompt(opts: {
       lifetime: { kind: 'loading' },
     });
     let result: SavedWorkResult | ReloadRefusalReason;
+    let watchRecovery: DeviceSaveError['watchRecovery'];
     let failure: { errorName: string; errorMessage: string } | undefined;
     try {
       result = await opts.waitForSavedWork();
     } catch (err) {
       result = err instanceof DeviceSaveError ? 'not-kept-on-device' : 'unconfirmed';
+      if (err instanceof DeviceSaveError) watchRecovery = err.watchRecovery;
       failure = {
         errorName: err instanceof Error ? err.name : 'non-error-throw',
         errorMessage: err instanceof Error ? err.message : String(err),
@@ -243,14 +266,7 @@ export function installStaleTabReloadPrompt(opts: {
     }
     const documentPathsToOpen = opts.documentPathsToOpen();
     const unsaved = opts.unsavedWorkReport();
-    const reason: ReloadRefusalReason =
-      result === 'unsaved' && unsaved.sources.includes('unkept-draft')
-        ? 'not-kept-on-device'
-        : result === 'unsaved' &&
-            unsaved.sources.length > 0 &&
-            unsaved.sources.every((source) => source === 'unreadable-record')
-          ? 'unreadable-record'
-          : result;
+    const reason = result === 'unsaved' ? unsavedReason(unsaved) : result;
     console.warn(
       JSON.stringify({
         event: 'ok-stale-tab-reload-withheld',
@@ -267,10 +283,22 @@ export function installStaleTabReloadPrompt(opts: {
       return;
     }
     showPrompt(refusedFor, { reason, documentPathsToOpen });
-    if (reason === 'unconfirmed' || reason === 'not-kept-on-device') return;
-    stopWatching = opts.watchForSavedWork(() => {
+    if (result === 'unconfirmed') return;
+    const onSaved = () => {
       stopWatching = () => {};
       if (latest === refusedFor) showPrompt(refusedFor);
+    };
+    if (result === 'not-kept-on-device') {
+      if (watchRecovery) stopWatching = watchRecovery(onSaved);
+      return;
+    }
+    let shownReason = reason;
+    stopWatching = opts.watchForSavedWork(onSaved, () => {
+      if (latest !== refusedFor || result !== 'unsaved') return;
+      const next = unsavedReason(opts.unsavedWorkReport());
+      if (next === shownReason) return;
+      shownReason = next;
+      showPrompt(refusedFor, { reason: next, documentPathsToOpen: opts.documentPathsToOpen() });
     });
   };
 

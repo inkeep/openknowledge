@@ -132,6 +132,11 @@ export function NewItemDialog({
   const [writing, setWriting] = useState(false);
   const [review, setReview] = useState(false);
   const [draftStorage, setDraftStorage] = useState<NamedDraftStorage>('empty');
+  function reportStorage(next: NamedDraftStorage) {
+    setDraftStorage((previous) =>
+      next === 'writing' && (previous === 'failed' || previous === 'retrying') ? 'retrying' : next,
+    );
+  }
   const openingEditor = useRef(false);
 
   useLayoutEffect(() => {
@@ -210,7 +215,7 @@ export function NewItemDialog({
     let moved = false;
     const heldPool = kind === 'file' && isPagePath(path) ? poolForHeldPage(pool) : null;
     if (heldPool) {
-      if (!draft.current) draft.current = heldPool.startNamedPageDraft(path, setDraftStorage);
+      if (!draft.current) draft.current = heldPool.startNamedPageDraft(path, reportStorage);
       setWriting(true);
       if (body.current) {
         draft.current.update(body.current.value, path);
@@ -405,20 +410,55 @@ export function NewItemDialog({
           </div>
           {writing && (
             <div className="flex flex-col gap-2">
-              <p id={draftStatusId} role="status" className="text-sm text-muted-foreground">
-                {draftStorage === 'failed' ? (
-                  <Trans>
-                    Unfinished text could not be saved on this device. Keep this window open and try
-                    again.
-                  </Trans>
-                ) : review && draftStorage === 'kept' ? (
-                  <Trans>
-                    Draft only. After closing, check the sync indicator for a recovery copy.
-                  </Trans>
+              <p id={draftStatusId} role="status" className="grid text-sm text-muted-foreground">
+                {draftStorage === 'failed' || draftStorage === 'retrying' ? (
+                  <>
+                    <span
+                      className="col-start-1 row-start-1 aria-[hidden=true]:invisible"
+                      aria-hidden={draftStorage !== 'failed'}
+                    >
+                      <Trans>
+                        Unfinished text could not be saved on this device. Keep this window open and
+                        try again.
+                      </Trans>
+                    </span>
+                    <span
+                      className="col-start-1 row-start-1 aria-[hidden=true]:invisible"
+                      aria-hidden={draftStorage !== 'retrying'}
+                    >
+                      <Trans>
+                        Keep this window open while your edits are saved on this device.
+                      </Trans>
+                    </span>
+                  </>
                 ) : (
-                  <Trans>Draft only</Trans>
+                  <span>
+                    {review && draftStorage === 'kept' ? (
+                      <Trans>
+                        Draft only. After closing, check the sync indicator for a recovery copy.
+                      </Trans>
+                    ) : (
+                      <Trans>Draft only</Trans>
+                    )}
+                  </span>
                 )}
               </p>
+              {(draftStorage === 'failed' || draftStorage === 'retrying') && (
+                <Button
+                  className="self-start"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-describedby={draftStatusId}
+                  pending={draftStorage === 'retrying'}
+                  onClick={() => {
+                    body.current?.focus();
+                    void draft.current?.retry();
+                  }}
+                >
+                  <Trans>Try again</Trans>
+                </Button>
+              )}
               <Textarea
                 ref={body}
                 autoFocus

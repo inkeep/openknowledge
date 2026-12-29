@@ -83,6 +83,60 @@ test('a draft with frontmatter opens in source as one undoable Markdown edit', a
   }
 });
 
+test('the mode shortcut during a frontmatter handoff cannot strand the draft or change the saved mode', async ({
+  page,
+  workerServer,
+}) => {
+  const name = `early-${randomUUID()}.md`;
+  const markdown = '---\ntitle: Plan\n---\n\nOnly once 🌓\n';
+  const release = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<void>();
+  let creates = 0;
+  try {
+    await routeBrainMutation(page, 'create-page', async (route) => {
+      creates++;
+      await reply.promise;
+      await route.continue();
+    });
+    await openNewFile(page, name);
+    await page.getByRole('textbox', { name: 'Draft body' }).fill(markdown);
+    await page.evaluate(async () => {
+      const modulePath = '/src/editor/use-editor-mode.ts';
+      const mode: typeof import('../../src/editor/use-editor-mode') = await import(modulePath);
+      mode.persistMode('source');
+    });
+    const moduleUrl = '**/src/editor/SourceEditor.tsx*';
+    await page.route(moduleUrl, async (route) => {
+      await release.promise;
+      await route.continue();
+    });
+    const loading = page.waitForRequest(moduleUrl);
+    reply.resolve();
+    await loading;
+    const toggle = page.getByRole('button', { name: 'Markdown editor' });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('ControlOrMeta+Alt+KeyM');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    release.resolve();
+    const source = page.getByRole('textbox', { name: /^Markdown source/ });
+    await expect(source).toBeFocused();
+    const saved = () => readFileSync(join(workerServer.contentDir, name), 'utf8');
+    await expect.poll(saved).toBe(markdown);
+    expect(await page.evaluate(() => window.__OK_EDITOR_MODE__)).toBe('source');
+    await expect(toggle).toBeEnabled();
+    expect(creates).toBe(1);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(saved).toBe('');
+    await page.keyboard.press('ControlOrMeta+Alt+KeyM');
+    await expect(page.locator(`[data-ok-activity-host="${name}"] .ProseMirror`)).toBeVisible();
+  } finally {
+    release.resolve();
+    reply.resolve();
+    await deleteBrainPath(workerServer.baseURL, 'file', name);
+  }
+});
+
 test('a lost receipt retries the same create and transfers the draft once', async ({
   page,
   workerServer,

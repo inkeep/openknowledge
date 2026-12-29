@@ -1,6 +1,7 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { useEffect, useSyncExternalStore } from 'react';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
+import { draftNeedsSource } from '@/editor/named-page-draft';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
 import {
   isLatchedDoc,
@@ -45,6 +46,7 @@ export function useDeckSource(
     forcesSource: mode !== 'none',
     isLiveDeck: mode === 'deck',
     chooseMode: (next, applyMode) => {
+      if (next === 'wysiwyg' && provider && draftNeedsSource(provider)) return;
       if (next === 'wysiwyg' && mode === 'latched' && documentPath !== null)
         releaseLatch(documentPath);
       applyMode(next);

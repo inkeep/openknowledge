@@ -122,6 +122,36 @@ export function currentRecoveryFailure(): RecoveryFailure | null {
   return failure;
 }
 
+export class UnkeptEditsError extends Error {
+  override name = 'UnkeptEditsError';
+}
+
+export function keepUnkeptEdits(settled: AbortSignal): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  if (settled.aborted) {
+    reject(new Error('Project recovery save settled before unkept edits were kept'));
+    return promise;
+  }
+  currentRecoveryFailure()?.keepAgain?.();
+  const unsubscribe = subscribeRecoveryFailure(check);
+  settled.addEventListener('abort', stop);
+  function stop(): void {
+    unsubscribe();
+    settled.removeEventListener('abort', stop);
+    reject(new Error('Project recovery save settled before unkept edits were kept'));
+  }
+  function check(): void {
+    const failure = currentRecoveryFailure();
+    if (failure?.retrying === true) return;
+    unsubscribe();
+    settled.removeEventListener('abort', stop);
+    if (failure === null) resolve();
+    else reject(new UnkeptEditsError('Unsent edits are not kept on this device'));
+  }
+  check();
+  return promise;
+}
+
 export function useRecoveryFailure(): RecoveryFailure | null {
   return useSyncExternalStore(subscribeRecoveryFailure, snapshot, snapshot);
 }

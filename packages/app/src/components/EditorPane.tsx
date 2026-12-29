@@ -455,6 +455,7 @@ function NoteWindowModeToggle({
   const deckSource = useDeckSource(provider, documentPath);
   return (
     <EditorModeToggle
+      provider={provider}
       deckSourceOnly={deckSource.isLiveDeck}
       isSourceMode={editorMode === 'source' || deckSource.forcesSource}
       onModeChange={(mode) => deckSource.chooseMode(mode, onModeChange)}

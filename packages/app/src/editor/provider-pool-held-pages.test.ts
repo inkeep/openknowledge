@@ -5,6 +5,7 @@ import { parseHocuspocusAuthToken } from '@inkeep/openknowledge-server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
+import { switchBrainScope } from '../lib/brain-scope';
 import {
   initialSyncStatus,
   type SyncDotModel,
@@ -441,7 +442,6 @@ describe('the recovery copy of a new page a pool holds until it is created', () 
       'New file draft not kept on this device',
     );
     expect(pool.unsavedWorkReport()).toEqual({ sources: ['unkept-draft'], documentPaths: [path] });
-    pool.resyncUnsavedWork();
     await pool.prepareForNavigation();
     expect(pool.hasUnsavedWork()).toBe(false);
     draft.leave();
@@ -475,6 +475,50 @@ describe('the recovery copy of a new page a pool holds until it is created', () 
     ]);
     expect(pool.documentPathsAwaitingCreate()).toEqual([]);
   });
+
+  test.each(['same', 'different'])(
+    'opening the %s brain during retry does not expose the superseded draft',
+    async (destination) => {
+      const pool = openPool();
+      const path = `named-${randomUUID()}.md`;
+      const draft = pool.startNamedPageDraft(path);
+      draft.update('Old');
+      await editsBeingKeptSettled();
+      copyWrites.failingSaves = 1;
+      draft.update('Latest');
+      draft.leave();
+      await editsBeingKeptSettled();
+      copyWrites.removalsHeld = true;
+      const retry = draft.retry();
+      await waitUntil(
+        () => copyWrites.removalsWaiting.length === 1,
+        'the superseded draft removal',
+      );
+      expect(await heldCopyIds(path)).toHaveLength(2);
+      disposePool(pool);
+      switchBrainScope({ brainPath: null });
+      if (destination === 'same') {
+        const offers = await offeredByNextWindow();
+        expect(offers.filter((copy) => copy.documentPath === path)).toEqual([]);
+      } else {
+        pools.add(new ProviderPool(3, DUMMY_WS, { storageScope: localBrainScope(randomUUID()) }));
+      }
+      copyWrites.removalsHeld = false;
+      copyWrites.removalsWaiting.shift()?.();
+      await retry;
+      await waitUntil(
+        async () => (await heldPageCopyLocks()).length === 0,
+        'the retry to release its lock',
+      );
+      expect(await recoveryCopiesOf(path)).toEqual([
+        { markdown: 'Latest', reason: 'named-page-draft' },
+      ]);
+      const ids = offered.copies
+        .filter((copy) => copy.documentPath === path)
+        .map((copy) => copy.id);
+      expect(ids).toEqual(destination === 'same' ? await heldCopyIds(path) : []);
+    },
+  );
 
   test('a copy that fails to be kept after its page was created leaves no recovery failure', async () => {
     const pool = openPool();

@@ -16,7 +16,7 @@ export function StaleTabReloadPrompt(): null {
     return installStaleTabReloadPrompt({
       bridge: window.okDesktop,
       waitForSavedWork: () => waitForSavedWork(pool, SAVE_BEFORE_RELOAD_TIMEOUT_MS),
-      watchForSavedWork: (onSaved) => watchForSavedWork(pool, onSaved),
+      watchForSavedWork: (onSaved, onPending) => watchForSavedWork(pool, onSaved, onPending),
       documentPathsToOpen: () => pool.documentPathsToOpenForReplay(),
       unsavedWorkReport: () => pool.unsavedWorkReport(),
       reload: () => window.location.reload(),

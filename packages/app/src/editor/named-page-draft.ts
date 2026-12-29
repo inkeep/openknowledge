@@ -1,11 +1,39 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { currentRoute, subscribeAddress } from '@/lib/app-route';
-import { getBrainScopeSignal } from '@/lib/brain-scope';
+import { getBrainScopeSignal, registerBrainScopeReset } from '@/lib/brain-scope';
 import { isOpenDoc, latchOpenDoc, subscribeDeckSourceLatches } from '@/lib/deck-source-latches';
 import { hashNamesDocument } from '@/lib/doc-hash';
 
+interface PendingDraftWrites {
+  drafts: Map<string, { documentPath: string; keep: () => Promise<void> }>;
+  listeners: Set<() => void>;
+}
+
+const pendingByDatabase = new Map<string, PendingDraftWrites>();
+registerBrainScopeReset(() => pendingByDatabase.clear());
+
+export function hasOpenDraftPool(database: string | undefined): boolean {
+  return database !== undefined && (pendingByDatabase.get(database)?.listeners.size ?? 0) > 0;
+}
+
+export function pendingDraftWrites(database: string | undefined): PendingDraftWrites {
+  const pending = database === undefined ? undefined : pendingByDatabase.get(database);
+  if (pending) return pending;
+  const created: PendingDraftWrites = { drafts: new Map(), listeners: new Set() };
+  if (database !== undefined) pendingByDatabase.set(database, created);
+  return created;
+}
+
 type Insert = (text: string) => boolean;
+const listeners = new Set<() => void>();
+
+export function subscribeDraftDelivery(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 const deliveries = new WeakMap<
   HocuspocusProvider,
   {
@@ -49,10 +77,12 @@ export function deliverNamedPageDraft(
       inserted = insert?.(text) ?? false;
     } finally {
       settle(inserted);
+      if (source) for (const listener of listeners) listener();
     }
   }
   const timeout = setTimeout(leave, 30_000);
   deliveries.set(provider, { source, finish });
+  if (source) for (const listener of listeners) listener();
   scope.addEventListener('abort', leave, { once: true });
   provider.on('destroy', leave);
   if (source) openInSource();

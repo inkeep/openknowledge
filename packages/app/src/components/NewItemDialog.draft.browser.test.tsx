@@ -1,13 +1,17 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { ProviderPool } from '@/editor/provider-pool.test-helper';
-import { readRecoveredEdits, resumableHeldPages } from '@/editor/recovered-edits';
+import {
+  readRecoveredEdits,
+  recoveredEditsDatabaseName,
+  resumableHeldPages,
+} from '@/editor/recovered-edits';
 import { hostSyncStatus, recoveryCopyOffers } from '@/editor/recovery-copy-offers';
-import { currentRecoveryFailure, editsBeingKeptSettled } from '@/editor/recovery-failure';
+import { editsBeingKeptSettled } from '@/editor/recovery-failure';
 import { cancelRenameFocusIntent } from '@/editor/rename-focus-intent';
 import { localBrainScope } from '@/editor/stored-names.test-helper';
 import { pushRoute } from '@/lib/app-route';
@@ -207,10 +211,28 @@ test('an empty draft does not promise a recovery copy', async () => {
 });
 
 test('a failed device save tells the writer to keep the dialog open until Try again works', async () => {
-  const { reply } = await begin();
+  const { reply, requests } = await begin();
   await act(async () => editsBeingKeptSettled());
-  const blocked = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
-    throw new DOMException('Device full', 'QuotaExceededError');
+  const database = recoveredEditsDatabaseName({
+    namespace: null,
+    storageScope: localBrainScope(brainId),
+  });
+  const put = IDBObjectStore.prototype.put;
+  const dialog = within(screen.getByRole('dialog', { name: 'New file' }));
+  const heights: number[] = [];
+  const saving: boolean[] = [];
+  const blocked = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+    this: IDBObjectStore,
+    value,
+    key,
+  ) {
+    const request = put.call(this, value, key);
+    if (this.transaction.db.name === database && this.name === 'edits') {
+      heights.push(body().getBoundingClientRect().top);
+      saving.push(dialog.queryByRole('button', { name: 'Try again', busy: true }) !== null);
+      this.transaction.abort();
+    }
+    return request;
   });
   try {
     await userEvent.fill(body(), 'Latest');
@@ -219,15 +241,46 @@ test('a failed device save tells the writer to keep the dialog open until Try ag
     await screen.findByRole('alert');
     expect(body()).toHaveValue('Latest');
     expect(body()).toHaveAccessibleDescription(/Keep this window open/);
+    expect(dialog.getByText(/Keep this window open while/)).not.toBeVisible();
+    expect(body()).not.toHaveAccessibleDescription(/while your edits are saved/);
+    const attempts = heights.length;
+    await userEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+    await act(async () => editsBeingKeptSettled());
+    expect(heights.length).toBeGreaterThan(attempts);
+    expect(body()).toHaveValue('Latest');
+    expect(body()).toHaveAccessibleDescription(/Keep this window open/);
+    pool.dispose();
+    pool = new ProviderPool(3, 'ws://localhost:1/collab', {
+      storageScope: localBrainScope(brainId),
+    });
+    expect(pool.hasUnsavedWork()).toBe(true);
+    const top = body().getBoundingClientRect().top;
+    heights.length = 0;
+    saving.length = 0;
+    await userEvent.keyboard('{End} plus an edit');
+    await act(async () => editsBeingKeptSettled());
+    expect(heights.length).toBeGreaterThan(0);
+    expect(new Set(heights)).toEqual(new Set([top]));
+    expect(new Set(saving)).toEqual(new Set([true]));
+    const other = pool.startNamedPageDraft('notes/other.md');
+    other.update('A separate draft');
+    await act(async () => editsBeingKeptSettled());
+    other.leave();
   } finally {
     blocked.mockRestore();
   }
-  await act(async () => {
-    currentRecoveryFailure()?.keepAgain?.();
-    await editsBeingKeptSettled();
-  });
+  await userEvent.click(
+    within(screen.getByRole('dialog', { name: 'New file' })).getByRole('button', {
+      name: 'Try again',
+    }),
+  );
+  await act(async () => editsBeingKeptSettled());
   expect(body()).toHaveAccessibleDescription(/recovery copy/);
-  expect(await recovered()).toMatchObject([{ markdown: 'Latest' }]);
+  expect(await recovered()).toMatchObject([{ markdown: 'Latest plus an edit' }]);
+  expect(pool.unsavedWorkReport().documentPaths).toEqual(['notes/other.md']);
+  expect(requests).toHaveLength(1);
+  expect(create()).toBeDisabled();
+  expect(added).not.toHaveBeenCalled();
 });
 
 test('composition can finish before a refusal returns focus to the form', async () => {

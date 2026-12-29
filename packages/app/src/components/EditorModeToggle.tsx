@@ -1,9 +1,11 @@
+import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { useLingui } from '@lingui/react/macro';
-import { useId } from 'react';
+import { useId, useSyncExternalStore } from 'react';
 import { DropdownMenuCheckboxItem } from '@/components/ui/base-dropdown-menu';
 import { Toggle } from '@/components/ui/base-toggle';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { Kbd } from '@/components/ui/kbd';
+import { draftNeedsSource, subscribeDraftDelivery } from '@/editor/named-page-draft';
 import { preloadSourceEditorModule } from '@/editor/source-editor-module';
 import { type EditorModeValue, useSourceModeHeld } from '@/editor/use-editor-mode';
 import { BRAIN_SETUP_UNAVAILABLE_MESSAGE } from '@/lib/cloud-connection-copy';
@@ -12,6 +14,7 @@ import MarkdownIcon from './icons/markdown.svg?react';
 import MarkdownFilledIcon from './icons/markdown-filled.svg?react';
 
 interface EditorModeToggleProps {
+  provider?: HocuspocusProvider | null;
   menu?: boolean;
   isSourceMode: boolean;
   onModeChange: (mode: EditorModeValue) => void;
@@ -20,6 +23,7 @@ interface EditorModeToggleProps {
 }
 
 export function EditorModeToggle({
+  provider,
   menu = false,
   isSourceMode,
   onModeChange,
@@ -28,12 +32,18 @@ export function EditorModeToggle({
 }: EditorModeToggleProps) {
   const { t } = useLingui();
   const settingUp = useSourceModeHeld();
+  const waitingForDraft = useSyncExternalStore(
+    subscribeDraftDelivery,
+    () => !!provider && draftNeedsSource(provider),
+  );
   const reasonId = useId();
   const name = t`Markdown editor`;
   const pressed = isSourceMode || deckSourceOnly;
   const Icon = pressed ? MarkdownFilledIcon : MarkdownIcon;
   let reason: string | undefined;
-  if (deckSourceOnly) {
+  if (waitingForDraft) {
+    reason = t`Loading editor`;
+  } else if (deckSourceOnly) {
     reason = t`Slidev decks are edited as Markdown source.`;
   } else if (!pressed && settingUp) {
     reason = t(BRAIN_SETUP_UNAVAILABLE_MESSAGE);
