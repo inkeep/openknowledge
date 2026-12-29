@@ -1,7 +1,8 @@
+import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
 import type { LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
 import { type Editor, Extension, getMarkRange, getMarksBetween, type Range } from '@tiptap/core';
 import { isHistoryTransaction } from '@tiptap/pm/history';
-import type { Mark, Node as PmNode } from '@tiptap/pm/model';
+import { Mark, type Node as PmNode } from '@tiptap/pm/model';
 import {
   type EditorState,
   Plugin,
@@ -50,6 +51,10 @@ function codeOfLinkBeside(doc: PmNode, pos: number): Mark | undefined {
   const beside = (nodeBefore ?? nodeAfter)?.marks;
   const beyond = nodeBefore ? nodeAfter?.marks : null;
   return markIn(beside, 'link') && !markIn(beyond, 'code') ? markIn(beside, 'code') : undefined;
+}
+
+function withoutThreads({ marks }: PmNode): Mark[] {
+  return marks.filter(({ type }) => type.name !== COMMENT_THREAD_MARK_NAME);
 }
 
 function linksTouching(doc: PmNode, { from, to }: Range): LinkRun[] {
@@ -109,6 +114,10 @@ function addressAt(doc: PmNode, start: number): LinkRun | undefined {
   };
 }
 
+function breakText(node: PmNode): string {
+  return node.type.name === 'hardBreak' ? ' ' : '\ufffc';
+}
+
 function splitAddress(tr: Transaction): SplitAddress | undefined {
   const growth = tr.doc.content.size - tr.before.content.size;
   const [step] = tr.steps;
@@ -125,9 +134,7 @@ function splitAddress(tr: Transaction): SplitAddress | undefined {
   const run = addressAt(tr.before, start);
   if (!run) return;
   const to = run.to + growth;
-  const text = tr.doc.textBetween(run.from, to, ' ', (node) =>
-    node.type.name === 'hardBreak' ? ' ' : '\ufffc',
-  );
+  const text = tr.doc.textBetween(run.from, to, ' ', breakText);
   const parts = text.split(WHITESPACE);
   if (parts.length < 2 || !parts[0] || !parts.at(-1) || parts.join('') !== run.words) return;
   return { ...run, to, head: parts[0] };
@@ -179,6 +186,41 @@ function rejoinAddresses(tr: Transaction, splits: readonly FollowedSplit[]): voi
   }
 }
 
+function bareStyle(href: string): LinkStyle {
+  return CUT_OFF_A_BARE_ADDRESS.test(href) ? 'inline' : BARE_ADDRESS;
+}
+
+function textBehind(doc: PmNode, pos: number, formats: readonly Mark[]): string {
+  const $pos = doc.resolve(pos);
+  let text = '';
+  for (const node of $pos.parent.children.slice($pos.index())) {
+    if (!node.isText || !Mark.sameSet(withoutThreads(node), formats)) break;
+    text += node.text;
+  }
+  return text;
+}
+
+function extendAddresses(tr: Transaction): void {
+  for (const [index, step] of [...tr.steps].entries()) {
+    if (!(step instanceof ReplaceStep) || step.slice.size > 0) continue;
+    if (!WHITESPACE.test(tr.docs[index].textBetween(step.from, step.to, ' ', breakText))) continue;
+    const end = tr.mapping.slice(index + 1).map(step.from, -1);
+    const run = linksTouching(tr.doc, { from: end, to: end }).find(({ to }) => to === end);
+    const { nodeBefore } = tr.doc.resolve(end);
+    if (!run || !nodeBefore || !isAddress(run)) continue;
+    const { href, linkStyle } = run.link.attrs;
+    if (linkStyle !== BARE_ADDRESS && linkStyle !== bareStyle(href)) continue;
+    const formats = run.link.removeFromSet(withoutThreads(nodeBefore));
+    if (markIn(formats, 'code')) continue;
+    const [behind] = textBehind(tr.doc, end, formats).split(WHITESPACE, 1);
+    const address = detectGfmLinkToken(run.words + behind);
+    const added = address?.text.slice(run.words.length);
+    if (!address || !added || address.href !== href + added) continue;
+    const attrs = { href: address.href, linkStyle: bareStyle(address.href) };
+    tr.addMark(run.from, run.from + address.text.length, run.link.type.create(attrs));
+  }
+}
+
 function followAddresses(
   tr: Transaction,
   { from, to }: Range,
@@ -198,8 +240,7 @@ function followAddresses(
     const href: string = address?.href ?? link.attrs.href;
     let linkStyle: LinkStyle = link.attrs.linkStyle;
     if (!address && linkStyle === 'inline') linkStyle = 'autolink';
-    else if (linkStyle !== 'autolink')
-      linkStyle = CUT_OFF_A_BARE_ADDRESS.test(href) ? 'inline' : BARE_ADDRESS;
+    else if (linkStyle !== 'autolink') linkStyle = bareStyle(href);
     tr.removeMark(run.from, run.to, link);
     tr.addMark(
       run.from,
@@ -273,6 +314,7 @@ export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
       }
       settleLinks(this.editor, transaction, this.storage.isTyping);
       rejoinAddresses(transaction, splitAddresses.getState(this.editor.state) ?? []);
+      if (!transaction.doc.type.schema.marks.commentFile) extendAddresses(transaction);
     }
     next(transaction);
   },

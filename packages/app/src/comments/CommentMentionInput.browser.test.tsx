@@ -263,6 +263,12 @@ test.each<[string, string, () => unknown, string]>([
     '[https://example.com/docs](https://example.com/docs)',
   ],
   [
+    'behind an address and a space stay out of it when the space goes',
+    'https://docs.org/ help',
+    () => userEvent.keyboard(`${'{ArrowLeft}'.repeat('help'.length)}{Backspace}`),
+    '<https://docs.org/>help',
+  ],
+  [
     'typed over such an address stay a link',
     '',
     async () => {

@@ -2006,6 +2006,157 @@ describe('the end of a link is closed', () => {
     expect(shown(editor)).toContainEqual(address(url));
   });
 
+  test.each([
+    ['a space', 'https://library.example .org/notes,', '', 'https://library.example.org/notes'],
+    ['an Enter', 'https://docs.org/\n\nhelp,', '', 'https://docs.org/help'],
+    ['a Shift+Enter', 'https://docs.org/  \nhelp,', '', 'https://docs.org/help'],
+    ['a space behind www.', 'www.docs.org/ help,', 'http://', 'www.docs.org/help'],
+    ['a space in an email address', 'help@docs.org .uk,', 'mailto:', 'help@docs.org.uk'],
+    ['a space behind a brace', 'https://docs.org/{id} /notes,', '', 'https://docs.org/{id}/notes'],
+    ['a space behind an &', 'https://docs.org/?a=1& b=2,', '', 'https://docs.org/?a=1&b=2'],
+    [
+      'a space behind an underscore',
+      '[https://docs.org/New_](https://docs.org/New_) York,',
+      '',
+      'https://docs.org/New_York',
+    ],
+  ])(
+    'an address that %s split before the page was opened is whole again without it',
+    async (_what, source, scheme, text) => {
+      const { editor } = openPage(source);
+      const [first] = shown(editor);
+      if (typeof first !== 'object' || !('text' in first)) throw new Error('No link to join');
+      editor.commands.setTextSelection(1 + first.text.length);
+
+      await press('{Delete}');
+
+      expect({ page: shown(editor), file: saved(editor) }).toEqual({
+        page: [{ text, href: scheme + text, linkStyle: 'gfm-autolink' }, ','],
+        file: `${text},\n`,
+      });
+    },
+  );
+
+  test.each<[string, Formatted[]]>([
+    [
+      'https://docs.org/',
+      [
+        ['https://docs.org/', ['link', 'commentThread']],
+        ['help', ['link']],
+      ],
+    ],
+    [
+      'he',
+      [
+        ['https://docs.org/', ['link']],
+        ['he', ['link', 'commentThread']],
+        ['lp', ['link']],
+      ],
+    ],
+  ])(
+    'an address with a review comment on %s is whole again without its space',
+    async (words, shows) => {
+      const { editor } = openPage('https://docs.org/ help');
+      select(editor, words);
+      editor.commands.setCommentThread('thread');
+      editor.commands.setTextSelection(1 + 'https://docs.org/'.length);
+
+      await press('{Delete}');
+
+      expect({ page: formatted(editor), file: saved(editor) }).toEqual({
+        page: shows,
+        file: 'https://docs.org/help\n',
+      });
+    },
+  );
+
+  test('an address made code together with the words behind it leads where it did when the space goes', async () => {
+    const { editor } = openPage('https://docs.org/ help');
+    editor.commands.selectAll();
+    editor.commands.toggleCode();
+    editor.commands.setTextSelection(textPosition(editor, ' help'));
+
+    await press('{Delete}');
+
+    expect({ links: shown(editor), formats: formatted(editor) }).toEqual({
+      links: [address('https://docs.org/'), 'help'],
+      formats: [
+        ['https://docs.org/', ['code', 'link']],
+        ['help', ['code']],
+      ],
+    });
+  });
+
+  test.each([
+    ['a written link', '[https://docs.org/](https://docs.org/) help'],
+    ['a link in angle brackets', '<https://docs.org/> help'],
+    ['a link with a title', '[https://docs.org/a_](https://docs.org/a_ "Docs") help'],
+    ['a bold address', '**https://docs.org/** help'],
+    ['an address before a component', 'https://docs.org/ <Badge text="b" />help'],
+    ['an address before a link', `https://docs.org/ [guide](${GUIDE})`],
+    ['an address before code', 'https://docs.org/ `help`'],
+    ['an address before an escaped sign', String.raw`https://docs.org/ \_help`],
+    ['half an address that was no link', 'https:// docs.org/help'],
+    ['half an email address', 'help@docs .org'],
+  ])('%s leads where it did when the space behind it goes', async (_what, source) => {
+    const { editor } = openPage(source);
+    const links = () => shown(editor).filter((piece) => typeof piece === 'object');
+    const before = { text: editor.state.doc.textContent, links: links() };
+    select(editor, ' ');
+
+    await press('{Delete}');
+
+    expect({ text: editor.state.doc.textContent, links: links() }).toEqual({
+      text: before.text.replace(' ', ''),
+      links: before.links,
+    });
+  });
+
+  test('what is left of an address whose host goes with the space behind it takes in no other host', async () => {
+    const { editor } = openPage('https://docs.org/ help');
+    select(editor, 'docs.org/');
+    const { from, to } = editor.state.selection;
+    editor.commands.setTextSelection({ from, to: to + 1 });
+
+    await press('{Delete}');
+
+    expect(shown(editor)).toEqual([
+      { text: 'https://', href: 'https://docs.org/', linkStyle: 'gfm-autolink' },
+      'help',
+    ]);
+  });
+
+  test('a full stop typed over the space behind an address and deleted again leaves the link as it was', async () => {
+    const { editor } = openPage('https://docs.org help');
+    select(editor, ' ');
+
+    await type('.');
+    expect(shown(editor)).toEqual([address('https://docs.org'), '.help']);
+    await press('{Backspace}');
+
+    expect(shown(editor)).toEqual([address('https://docs.org'), 'help']);
+  });
+
+  test('a reader who opens the page after a split can rejoin the whole address', async () => {
+    const url = 'https://docs.example.org/releases';
+    const writer = openPage(url);
+    writer.editor.commands.setTextSelection(textPosition(writer.editor, '.org'));
+    await press(' ');
+
+    const { editor, page } = openPage();
+    Y.applyUpdate(page, Y.encodeStateAsUpdate(writer.page), 'open');
+    editor.commands.setTextSelection(textPosition(editor, '.org'));
+    await press('{Backspace}');
+
+    expect({ page: shown(editor), file: saved(editor) }).toEqual({
+      page: [address(url)],
+      file: `${url}\n`,
+    });
+
+    await undo();
+    expect(shown(editor)).toEqual([address('https://docs.example'), ' .org/releases']);
+  });
+
   test('an address that someone else split rejoins when the space goes', async () => {
     const url = 'https://example.com/help/start';
     const { editor, page } = openPage(url);
@@ -2119,14 +2270,15 @@ describe('the end of a link is closed', () => {
     expect(shown(editor)).toEqual(shows);
   });
 
-  test('a word that comes to stand right behind a bare address stays out of it', async () => {
+  test('a word joins a bare address without the space between them until the space returns', async () => {
     const { editor } = openPage('https://example.com today');
     editor.commands.setTextSelection(1 + 'https://example.com'.length);
 
     await press('{Delete}');
-    await press(`${LINE_END}s`);
+    expect(shown(editor)).toEqual([address('https://example.comtoday')]);
+    await press(' ');
 
-    expect(shown(editor)).toEqual([address('https://example.com'), 'todays']);
+    expect(shown(editor)).toEqual([address('https://example.com'), ' today']);
   });
 
   test.each([
