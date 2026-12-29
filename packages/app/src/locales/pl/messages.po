@@ -6109,6 +6109,9 @@ msgstr "Bieżący obszar roboczy"
 msgid "Custom display text"
 msgstr "Niestandardowy tekst wyświetlany"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "Wybór własnej ikony lub koloru zmienia format bloku Callout na JSX. Po usunięciu tych ustawień format pozostaje taki sam."
+
 msgid "Custom SVG"
 msgstr "Niestandardowy SVG"
 
@@ -11134,6 +11137,9 @@ msgstr "Nie zapisano"
 
 msgid "Not saved on this device"
 msgstr "Nie zapisano na tym urządzeniu"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "Nie zapisano. Wybierz wartość z selektora."
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "Nie zapisano. Twoje edycje pozostają tutaj, dopóki nie klikniesz Zapisz."

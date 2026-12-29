@@ -111,6 +111,7 @@ import {
   autonomousFragmentEditAllowed,
   markAutonomousFragmentEdit,
 } from './autonomous-fragment-edit.ts';
+import { findReferenceDefinition } from './image-reference-definition.ts';
 import {
   type JsxElementTarget,
   type JsxTargetLoss,
@@ -264,12 +265,33 @@ export function attrsWithChangedProp(
   descriptor: Pick<JsxComponentDescriptor, 'props'>,
   propName: string,
   value: unknown,
+  doc?: PmNode,
 ): ElementJsxAttrs {
   const legacyNames = descriptor.props.find((prop) => prop.name === propName)?.legacyNames ?? [];
   const removedNames = new Set(value === undefined ? [propName, ...legacyNames] : legacyNames);
   const nextProps: Record<string, unknown> = { ...elementAttrs.props };
   for (const removedName of removedNames) delete nextProps[removedName];
   if (value !== undefined) nextProps[propName] = value;
+  if (elementAttrs.componentName === 'GFMCallout' && propName === 'collapsible' && !value) {
+    delete nextProps.defaultOpen;
+  }
+  if (
+    elementAttrs.componentName === 'GFMCallout' &&
+    (((propName === 'icon' || propName === 'color') &&
+      typeof value === 'string' &&
+      value.trim() !== '') ||
+      (propName === 'type' && doc && findReferenceDefinition(doc, `!${value ?? 'note'}`)))
+  ) {
+    delete nextProps['data-authored-as'];
+    return {
+      ...elementAttrs,
+      componentName: 'Callout',
+      attributes: [],
+      props: nextProps,
+      sourceRaw: '',
+      sourceDirty: true,
+    };
+  }
   if (
     propName === 'src' &&
     elementAttrs.componentName === 'CommonMarkImage' &&
@@ -581,7 +603,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
       setNodeAttrsKeepingSelection(
         editor.state.tr,
         elementPos,
-        attrsWithChangedProp(elementAttrs, elementDescriptor, propName, value),
+        attrsWithChangedProp(elementAttrs, elementDescriptor, propName, value, editor.state.doc),
       ),
     );
   };
@@ -1447,7 +1469,8 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           </PopoverTitle>
           <JsxComponentHostProvider value={componentHost}>
             <PropPanel
-              descriptor={descriptor}
+              descriptor={descriptor.name === 'GFMCallout' ? getDescriptor('Callout') : descriptor}
+              markdownCallout={descriptor.name === 'GFMCallout'}
               values={primitiveProps}
               onDismiss={finishProperties}
               focusProp={panelFocusProp}

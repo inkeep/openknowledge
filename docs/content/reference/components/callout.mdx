@@ -1,12 +1,14 @@
 ---
 title: "Callout"
-description: "A note, tip or warning that stands out. In Markdown it is a GitHub alert, such as `> [!NOTE]`"
+description: "A note, tip or warning that stands out"
 keywords: "note, tip, important, warning, caution, abstract, info, todo, success, question, failure, danger"
 ---
 
+In Markdown, start with a marker such as `> [!NOTE]`. GitHub styles five types as alerts: `note`, `tip`, `important`, `warning` and `caution`. Put the marker on its own line outside other blocks. Extra types, titles, folding and nested callouts are not part of GitHub's alert syntax.
+
 The type is `note`, `tip`, `important`, `warning`, `caution`, `abstract`, `info`, `todo`, `success`, `question`, `failure`, `danger`, `bug`, `example` or `quote`, as in `> [!WARNING]`. Text after the marker is the title. A `+` or `-` right after the marker makes the callout foldable, open or closed at first: `> [!NOTE]+` or `> [!NOTE]-`.
 
-The icon and the color need the JSX form: `<Callout type="tip" icon="lucide:Rocket" color="#F05032">`. The icon is a Lucide name, and the color is a hex value.
+The icon and the color need the JSX form: `<Callout type="tip" icon="lucide:Zap" color="#F05032">`. Use a CSS color and prefix one of these names with `lucide:`: `AlertOctagon`, `AlertTriangle`, `BookOpen`, `Bug`, `ChevronRight`, `CircleCheck`, `CircleHelp`, `CircleX`, `ClipboardList`, `FlaskConical`, `Info`, `Lightbulb`, `ListTodo`, `MessageSquareWarning`, `Quote` or `Zap`.
 
 ## Example
 
@@ -27,6 +29,6 @@ The icon and the color need the JSX form: `<Callout type="tip" icon="lucide:Rock
 
 ## Author it
 
-Type `/note` in the editor or write the block in source mode. You can also search the slash menu for `alert`, `admonition` or `callout`, or type a `type` value: `/warning` inserts a warning. `/todo` and `/quote` insert a task and a quote; pick **Callout** in the list for a callout of that type. To see which fields you can edit, select the block and click its properties button at the top right. The fields depend on the syntax and source. For tag-specific options, use the `<Callout>` form in source mode.
+Type `/note` in the editor or write the block in source mode. You can also search the slash menu for `alert`, `admonition`, `callout` or a `type` value. For example, `/warning` inserts a warning. `/todo` and `/quote` insert a task and a quote; pick **Callout** in the list for a callout of that type. To see which fields you can edit, select the block and click its properties button at the top right. The fields depend on the syntax and source. Under **Advanced**, choosing a custom icon or color switches the callout to JSX. Clearing the setting keeps the JSX tag. A link definition such as `[!NOTE]: /notes` makes that marker a link. Inserting a note or changing a callout to that type uses JSX instead. To switch back, choose a marker without a matching link definition and replace the tag with Markdown in source mode.
 
 To edit a callout title in place, click it. On a collapsible callout, a click on the title opens or closes the callout instead, so double-click the title to edit it. A foldable callout without a title shows its type there, such as **Warning**, and a double-click opens an empty title. Press Enter or click away to keep the change, or press Escape to discard it.

@@ -6109,6 +6109,9 @@ msgstr "বর্তমান ওয়ার্কস্পেস"
 msgid "Custom display text"
 msgstr "কাস্টম প্রদর্শিত লেখা"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "নিজস্ব আইকন বা রং বেছে নিলে কলআউটটি JSX-এ বদলে যায়। এগুলো সরিয়ে ফেললেও সেটি JSX-এই থাকে।"
+
 msgid "Custom SVG"
 msgstr "কাস্টম SVG"
 
@@ -11134,6 +11137,9 @@ msgstr "সংরক্ষিত হয়নি"
 
 msgid "Not saved on this device"
 msgstr "এই ডিভাইসে সংরক্ষিত নেই"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "সেভ হয়নি। তালিকা থেকে একটি মান বেছে নিন।"
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "সংরক্ষিত হয়নি। সংরক্ষণ করুন ক্লিক না করা পর্যন্ত আপনার সম্পাদনাগুলো এখানেই থাকবে।"

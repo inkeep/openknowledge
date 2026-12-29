@@ -6109,6 +6109,9 @@ msgstr "موجودہ ورک اسپیس"
 msgid "Custom display text"
 msgstr "حسبِ ضرورت ظاہری متن"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "اپنی پسند کا آئیکن یا رنگ منتخب کرنے سے کال آؤٹ JSX میں بدل جاتا ہے۔ انہیں ہٹانے کے بعد بھی یہ JSX میں رہتا ہے۔"
+
 msgid "Custom SVG"
 msgstr "حسبِ ضرورت SVG"
 
@@ -11134,6 +11137,9 @@ msgstr "محفوظ نہیں ہوا"
 
 msgid "Not saved on this device"
 msgstr "اس آلے پر محفوظ نہیں ہے"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "محفوظ نہیں ہوا۔ انتخاب کے ٹول سے کوئی قدر منتخب کریں۔"
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "محفوظ نہیں ہوا۔ جب تک آپ محفوظ کریں پر کلک نہ کریں، آپ کی ترامیم یہیں رہیں گی۔"

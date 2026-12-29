@@ -6109,6 +6109,9 @@ msgstr "Ruang kerja saat ini"
 msgid "Custom display text"
 msgstr "Teks tampilan khusus"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "Memilih ikon atau warna khusus akan mengubah kotak sorot ke JSX. Formatnya tetap JSX meskipun ikon atau warna khusus dihapus."
+
 msgid "Custom SVG"
 msgstr "SVG khusus"
 
@@ -11134,6 +11137,9 @@ msgstr "Tidak disimpan"
 
 msgid "Not saved on this device"
 msgstr "Tidak tersimpan di perangkat ini"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "Belum disimpan. Pilih nilai dari pemilih."
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "Tidak disimpan. Suntingan Anda tetap di sini sampai Anda mengklik Simpan."

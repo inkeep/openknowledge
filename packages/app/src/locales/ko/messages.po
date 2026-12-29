@@ -6109,6 +6109,9 @@ msgstr "현재 워크스페이스"
 msgid "Custom display text"
 msgstr "사용자 지정 표시 텍스트"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "아이콘이나 색상을 직접 지정하면 콜아웃이 JSX로 바뀝니다. 지정을 해제해도 JSX로 유지됩니다."
+
 msgid "Custom SVG"
 msgstr "사용자 지정 SVG"
 
@@ -11134,6 +11137,9 @@ msgstr "저장되지 않음"
 
 msgid "Not saved on this device"
 msgstr "이 기기에 저장되지 않음"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "저장되지 않았습니다. 선택 도구에서 값을 선택하세요."
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "저장되지 않았습니다. 저장을 클릭할 때까지 편집 내용은 여기에 그대로 있습니다."

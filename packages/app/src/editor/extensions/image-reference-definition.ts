@@ -1,7 +1,7 @@
 import { normalizeReferenceLabel } from '@inkeep/openknowledge-core/markdown/reference-label';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 
-function findImageReferenceDefinition(
+export function findReferenceDefinition(
   doc: ProseMirrorNode,
   identifier: string,
 ): ProseMirrorNode | undefined {
@@ -28,7 +28,7 @@ export function resolveImageReferenceHref(
   doc: ProseMirrorNode,
   identifier: string,
 ): string | undefined {
-  const href = findImageReferenceDefinition(doc, identifier)?.attrs.href;
+  const href = findReferenceDefinition(doc, identifier)?.attrs.href;
   return typeof href === 'string' ? href : undefined;
 }
 
@@ -36,7 +36,7 @@ export function resolveImageReference(
   doc: ProseMirrorNode,
   identifier: string,
 ): { href: string | undefined; title: string } {
-  const definition = findImageReferenceDefinition(doc, identifier);
+  const definition = findReferenceDefinition(doc, identifier);
   const href = definition?.attrs.href;
   const title = definition?.attrs.title;
   return {

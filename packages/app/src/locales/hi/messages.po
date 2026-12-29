@@ -6109,6 +6109,9 @@ msgstr "वर्तमान कार्यक्षेत्र"
 msgid "Custom display text"
 msgstr "कस्टम प्रदर्शित पाठ"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "अपना आइकन या रंग चुनने पर कॉलआउट JSX में बदल जाता है। इन्हें हटाने पर भी यह JSX में ही रहता है।"
+
 msgid "Custom SVG"
 msgstr "कस्टम SVG"
 
@@ -11134,6 +11137,9 @@ msgstr "सहेजा नहीं गया"
 
 msgid "Not saved on this device"
 msgstr "इस डिवाइस पर सहेजा नहीं गया"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "सेव नहीं हुआ। पिकर से कोई मान चुनें।"
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "सहेजा नहीं गया। जब तक आप सहेजें पर क्लिक नहीं करते, आपके संपादन यहीं बने रहेंगे।"

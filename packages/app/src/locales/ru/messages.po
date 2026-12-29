@@ -6111,6 +6111,9 @@ msgstr "Текущее рабочее пространство"
 msgid "Custom display text"
 msgstr "Свой отображаемый текст"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "При выборе своего значка или цвета выноска переходит в формат JSX. После сброса настроек она остаётся в JSX."
+
 msgid "Custom SVG"
 msgstr "Свой SVG"
 
@@ -11136,6 +11139,9 @@ msgstr "Не сохранено"
 
 msgid "Not saved on this device"
 msgstr "Не сохранено на этом устройстве"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "Значение не сохранено. Выберите его в меню."
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "Не сохранено. Ваши правки останутся здесь, пока вы не нажмёте «Сохранить»."

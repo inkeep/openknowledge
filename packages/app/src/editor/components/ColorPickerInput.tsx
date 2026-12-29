@@ -7,6 +7,10 @@ import { cn } from '../../lib/utils';
 
 interface ColorPickerInputProps {
   id: string;
+  describedBy?: string;
+  onDraft?: (next: string) => void;
+  onBlur?: () => void;
+  invalid?: boolean;
   value: string;
   onChange: (next: string) => void;
   autoFocus?: boolean;
@@ -22,7 +26,16 @@ export function nativePickerValue(value: string): string {
   return '#000000';
 }
 
-export function ColorPickerInput({ id, value, onChange, autoFocus }: ColorPickerInputProps) {
+export function ColorPickerInput({
+  id,
+  describedBy,
+  onDraft,
+  onBlur,
+  invalid,
+  value,
+  onChange,
+  autoFocus,
+}: ColorPickerInputProps) {
   const { t } = useLingui();
   const nativePickerRef = useRef<HTMLInputElement | null>(null);
 
@@ -31,10 +44,19 @@ export function ColorPickerInput({ id, value, onChange, autoFocus }: ColorPicker
       <div className="relative flex-1">
         <Input
           id={id}
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
           type="text"
           value={value}
           placeholder="#F05032, rgb(240,80,50)"
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => (onDraft ?? onChange)(e.target.value)}
+          onBlur={onBlur}
+          onKeyDown={(event) => {
+            if (onDraft && event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
           autoFocus={autoFocus}
           data-prop-autofocus={autoFocus ? '' : undefined}
           className={cn('h-7 text-sm', value ? 'pl-7' : undefined)}
@@ -55,6 +77,7 @@ export function ColorPickerInput({ id, value, onChange, autoFocus }: ColorPicker
           variant="outline"
           size="xs"
           aria-label={t`Choose color`}
+          aria-describedby={describedBy}
           data-color-picker-trigger=""
           className="h-7 gap-1 px-2"
           onClick={() => nativePickerRef.current?.click()}

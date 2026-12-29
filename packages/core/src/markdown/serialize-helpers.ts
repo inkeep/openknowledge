@@ -98,6 +98,23 @@ export function attributeOnTag(
   name: string,
   value: unknown,
 ): MdxJsxAttribute {
+  if (
+    componentName === 'Callout' &&
+    name === 'title' &&
+    typeof value === 'string' &&
+    /[<&{}]/.test(value)
+  ) {
+    const literal = JSON.stringify(value)
+      .replaceAll('<', '\\u003c')
+      .replaceAll('&', '\\u0026')
+      .replaceAll('{', '\\u007b')
+      .replaceAll('}', '\\u007d');
+    return {
+      type: 'mdxJsxAttribute',
+      name,
+      value: { type: 'mdxJsxAttributeValueExpression', value: literal },
+    };
+  }
   if (!HTML_TAG.test(componentName)) return propToMdxJsxAttribute(name, value);
   const attribute = propToMdxJsxAttribute(name, typeof value === 'number' ? String(value) : value);
   if (typeof value !== 'string' || !value.includes('"') || /['<]/.test(value)) return attribute;

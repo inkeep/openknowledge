@@ -6109,6 +6109,9 @@ msgstr "Current workspace"
 msgid "Custom display text"
 msgstr "Custom display text"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+
 msgid "Custom SVG"
 msgstr "Custom SVG"
 
@@ -11134,6 +11137,9 @@ msgstr "Not saved"
 
 msgid "Not saved on this device"
 msgstr "Not saved on this device"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "Not saved. Choose a value from the picker."
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "Not saved. Your edits stay here until you click Save."

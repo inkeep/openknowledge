@@ -185,7 +185,7 @@ describe('what a slash command writes', () => {
       'Inline Math': '$$$$\n',
       Link: '[link]()\n',
       Tag: '#\n',
-      Callout: '<Callout type="note" collapsible={false} defaultOpen>\n\n</Callout>\n',
+      Callout: '> [!NOTE]\n',
       Accordion: '<Accordion defaultOpen={false}>\n\n</Accordion>\n',
       Tabs: '<Tabs>\n  <Tab label="Tab 1">\n\n  </Tab>\n\n  <Tab label="Tab 2">\n\n  </Tab>\n</Tabs>\n',
       'Align block': '<div align="center">\n\n\n\n</div>\n',
@@ -204,6 +204,20 @@ describe('what a slash command writes', () => {
       'Stat cards': starter('stat-cards'),
       'Custom SVG': starter('custom-svg'),
     });
+  });
+
+  test.each([
+    ['/callout', '!Note'],
+    ['/warning', '!WARNING'],
+  ])('%s remains a callout when its marker is already a link label', (typed, label) => {
+    const definition = `[${label}]: /notes`;
+    const editor = editorWithCaretAfter(`${definition}\n\n${typed}`, typed);
+    const command = offered(editor).find(({ label }) => label === 'Callout');
+    assert(command);
+    pick(editor, command, typed);
+    const saved = manager.serialize(editor.getJSON());
+    expect(saved).toContain(definition);
+    expect(manager.parse(saved).content?.at(-1)?.attrs?.componentName).toBe('Callout');
   });
 
   test.each([

@@ -6109,6 +6109,9 @@ msgstr "مساحة العمل الحالية"
 msgid "Custom display text"
 msgstr "نص عرض مخصص"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "يؤدي تخصيص الأيقونة أو اللون إلى تحويل مربع التنبيه إلى JSX. ويظل بتنسيق JSX حتى بعد إزالة التخصيص."
+
 msgid "Custom SVG"
 msgstr "SVG مخصص"
 
@@ -11134,6 +11137,9 @@ msgstr "لم يُحفظ"
 
 msgid "Not saved on this device"
 msgstr "غير محفوظ على هذا الجهاز"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "لم تُحفظ القيمة. اختر قيمة من أداة الاختيار."
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "لم يُحفظ. تبقى تعديلاتك هنا حتى تنقر على حفظ."

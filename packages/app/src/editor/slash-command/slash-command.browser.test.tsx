@@ -270,7 +270,7 @@ test('a new image opens its own properties, not those of the image above, and af
 });
 
 test.each([
-  ['callout', /^<Callout [^>]*>\n {2}Careful\n<\/Callout>\n$/],
+  ['callout', /^> \[!NOTE\]\n> Careful\n$/],
   ['tabs', /<Tab label="Tab 1">\n {4}Careful\n {2}<\/Tab>/],
   ['mirror source', /^<MirrorSource name="source">\n {2}Careful\n<\/MirrorSource>\n$/],
 ])('what is typed right after a new %s is its text', async (command, saved) => {
@@ -280,8 +280,26 @@ test.each([
   await userEvent.keyboard('Careful');
 
   await expect.element(page.getByText('Careful')).toBeVisible();
+  if (command === 'callout') {
+    const read = buildPageEditor(savedMarkdown(editor)).editor;
+    expect(read.state.doc.child(0).content.toJSON()).toEqual(
+      editor.state.doc.child(0).content.toJSON(),
+    );
+  }
   expect(savedMarkdown(editor)).toMatch(saved);
   expect(page.getByRole('dialog').query()).toBeNull();
+});
+
+test('typing into a saved empty callout puts its first paragraph beneath the marker', async () => {
+  const { editor } = await openPage('> [!NOTE]\n');
+  await userEvent.keyboard('Careful');
+  expect(savedMarkdown(editor)).toBe('> [!NOTE]\n> Careful\n');
+});
+
+test('editing a callout preserves a blank line written below the marker', async () => {
+  const { editor } = await openPage('> [!NOTE]\n>\n> Save\n');
+  await userEvent.keyboard(' first.');
+  expect(savedMarkdown(editor)).toBe('> [!NOTE]\n>\n> Save first.\n');
 });
 
 test('what is typed after a second callout, made below the words of the first, is the text of the second', async () => {
@@ -292,9 +310,7 @@ test('what is typed after a second callout, made below the words of the first, i
 
   await userEvent.keyboard('Hot stove');
 
-  expect(savedMarkdown(editor)).toMatch(
-    /^<Callout type="note"[^>]*>\s*Careful\s*<Callout type="warning"[^>]*>\s*Hot stove\s*<\/Callout>\s*<\/Callout>\n$/,
-  );
+  expect(savedMarkdown(editor)).toBe('> [!NOTE]\n> Careful\n>\n> > [!WARNING]\n> > Hot stove\n');
 });
 
 test.each([
@@ -308,7 +324,109 @@ test.each([
 
   await userEvent.click(menu.getByRole('option', { name: 'Callout' }));
 
-  await expect.poll(() => savedMarkdown(editor)).toContain(`<Callout type="${type}"`);
+  await expect.poll(() => savedMarkdown(editor)).toBe(`> [!${type.toUpperCase()}]\n`);
+});
+
+async function openCalloutProperties(text: string) {
+  await userEvent.hover(page.getByText(text, { exact: true }));
+  await page.getByRole('button', { name: 'Callout properties' }).first().click();
+  const panel = page.getByRole('dialog', { name: 'Callout Properties' });
+  const advanced = panel.getByRole('button', { name: /^Advanced/ });
+  if (advanced.element().getAttribute('aria-expanded') !== 'true') await advanced.click();
+  return panel;
+}
+
+test('editing the type, title and folding of a new warning keeps it in Markdown', async () => {
+  const { editor } = await openPage();
+  await pick(editor, 'warning');
+  await userEvent.keyboard('Save first.');
+  const panel = await openCalloutProperties('Save first.');
+  await panel.getByRole('combobox', { name: 'Type' }).click();
+  await page.getByRole('option', { name: 'Caution' }).click();
+  await panel.getByRole('textbox', { name: 'Title' }).fill('Before leaving');
+  await panel.getByRole('switch', { name: 'Collapsible' }).click();
+  expect(savedMarkdown(editor)).toBe('> [!CAUTION]+ Before leaving\n>\n> Save first.\n');
+  await panel.getByRole('switch', { name: 'Default Open' }).click();
+  expect(savedMarkdown(editor)).toContain('> [!CAUTION]-');
+  await panel.getByRole('switch', { name: 'Collapsible' }).click();
+  await panel.getByRole('switch', { name: 'Collapsible' }).click();
+  expect(savedMarkdown(editor)).toContain('> [!CAUTION]+');
+});
+
+test('a new callout cannot turn its title and body into one link', async () => {
+  const { editor } = await openPage();
+  await pick(editor, 'note');
+  await userEvent.keyboard('keys](/guide)');
+  const panel = await openCalloutProperties('keys](/guide)');
+  await panel.getByRole('textbox', { name: 'Title' }).fill('See [API');
+  const read = buildPageEditor(savedMarkdown(editor)).editor;
+  expect(read.state.doc.child(0).attrs.props.title).toBe('See [API');
+  expect(read.state.doc.child(0).textContent).toBe('keys](/guide)');
+});
+
+test('changing to a type whose marker is a link keeps the callout editable', async () => {
+  const { editor } = await openPage('[!WARNING]: /notes\n\n> [!NOTE]\n> Save first.\n');
+  const panel = await openCalloutProperties('Save first.');
+  await panel.getByRole('combobox', { name: 'Type' }).click();
+  await page.getByRole('option', { name: 'Warning' }).click();
+  const saved = savedMarkdown(editor);
+  expect(saved).toContain('<Callout type="warning"');
+  expect(buildPageEditor(saved).editor.state.doc.lastChild?.attrs.componentName).toBe('Callout');
+});
+
+test.each([
+  ['Icon', 'lucide:Zap'],
+  ['Color', '#cc1122'],
+])(
+  'setting a custom %s upgrades just that callout, even after clearing the field',
+  async (field, value) => {
+    const { editor } = await openPage(
+      '> [!warn]- Before\n> Save **first**.\n\n> [!TIP]\n> Elsewhere.\n',
+    );
+    const panel = await openCalloutProperties('Before');
+    const input = panel.getByRole('textbox', { name: field, exact: true });
+    await expect.element(input).toHaveAccessibleDescription(/switch the callout to JSX/);
+    const original = savedMarkdown(editor);
+    await input.click();
+    await userEvent.keyboard(value.slice(0, -1));
+    await expect.element(input).toHaveValue(value.slice(0, -1));
+    await expect.element(input).toHaveAccessibleDescription(/Not saved/);
+    expect(savedMarkdown(editor)).toBe(original);
+    await input.fill('');
+    expect(savedMarkdown(editor)).toBe(original);
+    await userEvent.keyboard(value);
+    await expect.element(input).toHaveValue(value);
+    expect(savedMarkdown(editor)).toBe(original);
+    await userEvent.keyboard('{Tab}');
+    const upgraded = savedMarkdown(editor);
+    await expect.element(input).not.toHaveAccessibleDescription(/switch the callout to JSX/);
+    expect(upgraded).toContain(`${field.toLowerCase()}="${value}"`);
+    await input.fill('');
+    const cleared = savedMarkdown(editor);
+    expect(cleared).not.toContain(`${field.toLowerCase()}=`);
+    for (const source of [upgraded, cleared]) {
+      expect(source).toMatch(/^<Callout .*type="warning"/);
+      expect(source).toContain('title="Before"');
+      expect(source).toMatch(/ collapsible[ >]/);
+      expect(source).toContain('defaultOpen={false}');
+      expect(source).not.toContain('data-authored-as');
+      expect(source).toContain('Save **first**.');
+      expect(source).toMatch(/<\/Callout>\n\n> \[!TIP\]\n> Elsewhere\.\n$/);
+      expect(savedMarkdown(buildPageEditor(source).editor)).toBe(source);
+    }
+  },
+);
+
+test('undo restores the Markdown callout after choosing a custom icon', async () => {
+  const source = '> [!TIP]\n> Try this.\n';
+  const { editor } = await openPage(source);
+  const panel = await openCalloutProperties('Try this.');
+  await panel.getByRole('textbox', { name: 'Icon', exact: true }).fill('lucide:Zap');
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect.element(panel).not.toBeInTheDocument();
+  expect(savedMarkdown(editor)).toContain('<Callout');
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expect.poll(() => savedMarkdown(editor)).toBe(source);
 });
 
 test('undo takes a new callout back, and typing goes on from there', async () => {

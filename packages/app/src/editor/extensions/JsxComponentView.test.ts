@@ -125,6 +125,35 @@ function serializedAttributes(componentName: string, attrs: Record<string, unkno
 }
 
 describe('attrsWithChangedProp', () => {
+  test.each(['Say "hi" & {x} <b>q</b>', '&amp;', 'R&D }', 'if (a && b) {'])(
+    'customizing a Markdown callout keeps the title %s when read back',
+    (title) => {
+      const manager = getSharedMarkdownManager();
+      const doc = manager.parse(`> [!TIP] ${title}\n> Text\n`);
+      const callout = doc.content?.[0];
+      const attrs = getElementJsxAttrs(callout?.attrs ?? {});
+      if (!callout || !attrs) throw new Error('Expected a callout');
+      expect(attrs.props.title).toBe(title);
+      callout.attrs = attrsWithChangedProp(
+        attrs,
+        componentMeta('GFMCallout'),
+        'icon',
+        'lucide:Zap',
+      );
+      const saved = manager.serialize(doc);
+      expect(saved).toContain('<Callout ');
+      expect(manager.parse(saved).content?.[0]?.attrs?.props.title, saved).toBe(title);
+      expect(serverMarkdown.parse(saved).content?.[0]?.attrs?.props.title, saved).toBe(title);
+      const edited = manager.parse('<Callout type="tip" icon="lucide:Zap">\n  Text\n</Callout>\n');
+      const tagged = edited.content?.[0];
+      const original = getElementJsxAttrs(tagged?.attrs ?? {});
+      if (!tagged || !original) throw new Error('Expected a JSX callout');
+      tagged.attrs = attrsWithChangedProp(original, componentMeta('Callout'), 'title', title);
+      const changed = manager.serialize(edited);
+      expect(manager.parse(changed).content?.[0]?.attrs?.props.title, changed).toBe(title);
+    },
+  );
+
   test('editing the name of a Mirror written with `anchor` writes `name` and drops `anchor`', () => {
     const next = attrsWithChangedProp(
       authoredElement('Mirror', { src: 'pricing', anchor: 'plans' }),

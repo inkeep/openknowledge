@@ -6109,6 +6109,9 @@ msgstr "Espace de travail actuel"
 msgid "Custom display text"
 msgstr "Texte d'affichage personnalisé"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "Personnaliser l’icône ou la couleur convertit l’encadré en JSX. Il reste en JSX même si vous supprimez la personnalisation."
+
 msgid "Custom SVG"
 msgstr "SVG personnalisé"
 
@@ -11134,6 +11137,9 @@ msgstr "Non enregistré"
 
 msgid "Not saved on this device"
 msgstr "Non enregistré sur cet appareil"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "Valeur non enregistrée. Choisissez une valeur dans le sélecteur."
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "Non enregistré. Vos modifications restent ici jusqu'à ce que vous cliquiez sur Enregistrer."

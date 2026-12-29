@@ -1,7 +1,7 @@
 import type { PropDef } from '@inkeep/openknowledge-core/registry/types';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ChevronDown, Clock, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { WAITING_TO_UPLOAD_MESSAGE } from '@/components/file-status-copy';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
@@ -46,6 +46,7 @@ import { useFileOpsCapabilities, useFileOpsWaitForSetup } from '@/lib/file-ops-c
 import { refuseOverStorageLimit } from '@/lib/storage-limit-capability.ts';
 import { toast } from '@/lib/toast';
 import { LazyCodeMirrorPropInput } from './lazy-code-mirror-surfaces.tsx';
+import { resolveLucideIcon } from './lucide-icon-allowlist.ts';
 import { propertyChoices, propertyNames } from './property-labels';
 
 function advancedOpenItem(descriptorName: string) {
@@ -97,6 +98,7 @@ export interface PropUploadTarget extends UploadOwner {
 
 interface PropPanelProps {
   descriptor: JsxComponentDescriptor;
+  markdownCallout?: boolean;
   values: Record<string, unknown>;
   onChange: (propName: string, value: unknown) => void;
   pickUploadTarget?: (propName: string) => PropUploadTarget;
@@ -106,6 +108,7 @@ interface PropPanelProps {
 
 export function PropPanel({
   descriptor,
+  markdownCallout = false,
   values,
   onChange,
   pickUploadTarget,
@@ -121,6 +124,8 @@ export function PropPanel({
   const advancedSetCount = countAdvancedSet(advancedProps, values);
   const autoFocusedPropName = focusProp ?? getAutoFocusedPropName(descriptor.props);
 
+  const noticeId = useId();
+  const [openedAsMarkdown] = useState(markdownCallout);
   const [advancedOpen, setAdvancedOpen] = useState(() => readAdvancedOpenState(descriptor.name));
   const [entered, setEntered] = useState<{ name: string; value: unknown } | null>(null);
   if (entered && entered.value === values[entered.name]) setEntered(null);
@@ -180,9 +185,18 @@ export function PropPanel({
               )}
             </CollapsibleTrigger>
             <CollapsibleContent className="flex flex-col gap-4 pt-2">
+              {openedAsMarkdown && (
+                <p id={noticeId} className="text-xs text-muted-foreground">
+                  <Trans>
+                    Custom icons and colors switch the callout to JSX. Clearing them keeps it in
+                    JSX.
+                  </Trans>
+                </p>
+              )}
               {advancedProps.map((propDef) => (
                 <PropControl
                   key={propDef.name}
+                  pickerDescription={markdownCallout ? noticeId : undefined}
                   propDef={propDef}
                   value={shownValue(propDef.name)}
                   values={values}
@@ -206,6 +220,7 @@ function assertUnreachable(x: never): never {
 
 function PropControl({
   propDef,
+  pickerDescription,
   value,
   values,
   onChange,
@@ -214,6 +229,7 @@ function PropControl({
   isAutoFocused,
 }: {
   propDef: PropDef;
+  pickerDescription?: string;
   value: unknown;
   values: Record<string, unknown>;
   onChange: (value: unknown) => void;
@@ -222,6 +238,9 @@ function PropControl({
   isAutoFocused: boolean;
 }) {
   const { t } = useLingui();
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!pickerDescription && draft !== null) setDraft(null);
+  const errorId = useId();
   const message = propertyNames.get(propDef.name);
   const label = message ? t(message) : humanizePropName(propDef.name);
   const fileOps = useFileOpsCapabilities();
@@ -272,16 +291,29 @@ function PropControl({
         );
       }
 
-      if (propDef.iconPicker) {
+      if (propDef.iconPicker || propDef.colorPicker) {
+        const Picker = propDef.iconPicker ? IconPickerInput : ColorPickerInput;
+        const invalid =
+          !!draft &&
+          (propDef.iconPicker ? !resolveLucideIcon(draft) : !CSS.supports('color', draft));
         return (
           <div className="flex flex-col gap-1">
             <label htmlFor={stringId} className="text-xs text-muted-foreground">
               {label}
             </label>
-            <IconPickerInput
+            <Picker
+              describedBy={invalid ? `${pickerDescription} ${errorId}` : pickerDescription}
               id={stringId}
-              value={stringValue}
+              value={draft ?? stringValue}
+              onDraft={pickerDescription ? setDraft : undefined}
+              invalid={invalid}
+              onBlur={() => {
+                if (invalid) return;
+                if (draft) onChange(draft);
+                setDraft(null);
+              }}
               onChange={(next) => {
+                setDraft(null);
                 if (next === '' && treatEmptyAsUndefined) {
                   onChange(undefined);
                   return;
@@ -290,28 +322,11 @@ function PropControl({
               }}
               autoFocus={isAutoFocused}
             />
-          </div>
-        );
-      }
-
-      if (propDef.colorPicker) {
-        return (
-          <div className="flex flex-col gap-1">
-            <label htmlFor={stringId} className="text-xs text-muted-foreground">
-              {label}
-            </label>
-            <ColorPickerInput
-              id={stringId}
-              value={stringValue}
-              onChange={(next) => {
-                if (next === '' && treatEmptyAsUndefined) {
-                  onChange(undefined);
-                  return;
-                }
-                onChange(next);
-              }}
-              autoFocus={isAutoFocused}
-            />
+            {invalid && (
+              <p id={errorId} className="text-xs text-destructive" aria-live="polite">
+                <Trans>Not saved. Choose a value from the picker.</Trans>
+              </p>
+            )}
           </div>
         );
       }

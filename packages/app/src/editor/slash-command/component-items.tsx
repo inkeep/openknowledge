@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { getFileOpsCapabilities } from '@/lib/file-ops-capability-store';
 import { openFilePicker } from '@/lib/file-picker';
 import { componentNames } from '../components/property-labels';
+import { findReferenceDefinition } from '../extensions/image-reference-definition.ts';
 import { setPendingLinkEdit } from '../extensions/link-edit-autoopen';
 import { findMarkIdAt } from '../extensions/mark-identity';
 import { admitAssetUpload, uploadAndInsert } from '../image-upload/index.ts';
@@ -396,10 +397,13 @@ function propNamedBy(typed: string, { props, searchTerms = [] }: JsxComponentDes
   return prop === undefined ? {} : { [prop.name]: value };
 }
 
-function createInsertCommand(
-  descriptor: JsxComponentDescriptor,
-): (ctx: SlashCommandContext) => void {
+function createInsertCommand(item: JsxComponentDescriptor): (ctx: SlashCommandContext) => void {
   return ({ chain, state, editor, typed, afterCommit }: SlashCommandContext) => {
+    const props = propNamedBy(typed, item);
+    const descriptor =
+      item.name === 'Callout' && !findReferenceDefinition(state.doc, `!${props.type ?? 'note'}`)
+        ? getDescriptor('GFMCallout')
+        : item;
     const beforeRefs = new WeakSet<object>();
     state.doc.descendants((node) => {
       if (node.type.name === 'jsxComponent' && node.attrs.componentName === descriptor.name) {
@@ -407,7 +411,7 @@ function createInsertCommand(
       }
     });
 
-    const inserted = createChildNode(descriptor.name, propNamedBy(typed, descriptor));
+    const inserted = createChildNode(descriptor.name, props);
     if (descriptor.name === 'Tabs') {
       const tab1 = createChildNode('Tab');
       const tab2 = createChildNode('Tab');

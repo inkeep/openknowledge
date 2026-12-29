@@ -35,7 +35,7 @@ const AUTHORING_NOTES: Partial<Record<string, string>> = {
   Accordion:
     'A click on the title opens or closes the accordion. To edit the title in place, double-click it: the whole title is selected, so typing replaces it. Press Enter or click away to keep the change, or press Escape to discard it. If you delete the whole title and press Enter or click away, the old title comes back, because an accordion always has a title.',
   Callout:
-    'To edit a callout title in place, click it. On a collapsible callout, a click on the title opens or closes the callout instead, so double-click the title to edit it. Press Enter or click away to keep the change, or press Escape to discard it.',
+    'To edit a callout title in place, click it. On a collapsible callout, a click on the title opens or closes the callout instead, so double-click the title to edit it. A foldable callout without a title shows its type there, such as **Warning**, and a double-click opens an empty title. Press Enter or click away to keep the change, or press Escape to discard it.',
   Excalidraw:
     "In the Properties panel, `src` suggests the `.excalidraw` boards in the brain. **New board** creates a board named after the page, in the page's folder (`plan.md` gives `plan-board.excalidraw`, then `plan-board-2.excalidraw` when that name is taken), sets `src` to it, and opens the new board. An Excalidraw block with no board offers **New board** and **Choose a board**, which opens the Properties panel.",
   File: "In the Properties panel, `src` lists the uploaded files in the brain and its text files that download, such as `.csv` and `.txt`. In a browser tab, **Download file** downloads only a file in the brain or an `http` or `https` address; for any other link, such as a `data:` or `file:` link, it shows **Couldn't download** instead. A file inserted from the slash menu is written as `![[file]]`. In its Properties panel, `target` lists the files that this form can show, so you can point the block at another file, and `alias` is the name that the block shows.",
@@ -245,10 +245,17 @@ function renderPage(
 
   const command = (meta.searchTerms?.[0] ?? meta.name).toLowerCase();
   const exampleIsMarkdown = meta.example !== undefined && !meta.example.startsWith('<');
-  const tagNote = exampleIsMarkdown
-    ? ` For tag-specific options, use the \`<${meta.name}>\` form in source mode.`
-    : '';
-  const slashSearch = renderSlashSearch(meta, command);
+  const tagNote =
+    meta.name === 'Callout'
+      ? ' Under **Advanced**, choosing a custom icon or color switches the callout to JSX. Clearing the setting keeps the JSX tag. A link definition such as `[!NOTE]: /notes` makes that marker a link. Inserting a note or changing a callout to that type uses JSX instead. To switch back, choose a marker without a matching link definition and replace the tag with Markdown in source mode.'
+      : exampleIsMarkdown
+        ? ` For tag-specific options, use the \`<${meta.name}>\` form in source mode.`
+        : '';
+  const slashSearch =
+    renderSlashSearch(meta, command) +
+    (meta.name === 'Callout'
+      ? ' For example, `/warning` inserts a warning. `/todo` and `/quote` insert a task and a quote; pick **Callout** in the list for a callout of that type.'
+      : '');
   const authoringInstructions =
     meta.name === 'MermaidFence'
       ? `Type \`/mermaid\` and enter the diagram in the source dialog, or write a \`mermaid\` code fence in source mode.${slashSearch}`

@@ -6109,6 +6109,9 @@ msgstr "目前的工作區"
 msgid "Custom display text"
 msgstr "自訂顯示文字"
 
+msgid "Custom icons and colors switch the callout to JSX. Clearing them keeps it in JSX."
+msgstr "自訂圖示或顏色會將標註框轉為 JSX。即使清除自訂設定，標註框仍會保留 JSX 格式。"
+
 msgid "Custom SVG"
 msgstr "自訂 SVG"
 
@@ -11134,6 +11137,9 @@ msgstr "未儲存"
 
 msgid "Not saved on this device"
 msgstr "未儲存在此裝置上"
+
+msgid "Not saved. Choose a value from the picker."
+msgstr "尚未儲存。請使用選擇器選取一個值。"
 
 msgid "Not saved. Your edits stay here until you click Save."
 msgstr "未儲存。你的編輯會保留在這裡，直到你點選儲存。"

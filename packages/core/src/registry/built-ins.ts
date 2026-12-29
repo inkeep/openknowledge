@@ -118,7 +118,7 @@ function textFollowsOpener(callout: PmNode, title: string): boolean {
     return false;
   }
   const lines = sourceRaw.split('\n', 2);
-  return lines.length === 2 && !QUOTED_BLANK_LINE_RE.test(lines[1]);
+  return lines.length === 1 ? !title : !QUOTED_BLANK_LINE_RE.test(lines[1]);
 }
 
 export const MARKDOWN_AUTHORED_COMPONENTS: Readonly<
@@ -174,7 +174,7 @@ export function markdownCompatComponents(canonicalProps: CanonicalProps): Compat
       icon: 'MessageSquareWarning',
       category: 'content',
       description:
-        'GFM blockquote alert (`> [!NOTE]`), a compat form. Keeps the `> [!NOTE]` syntax on round-trip, and Properties edits its type, title and folding in that syntax; insert a fresh Callout block for an icon or color.',
+        'A Markdown callout (`> [!NOTE]`). Editing its type, title or folding keeps that syntax. Choosing a custom icon or color in Properties switches the block to a <Callout> tag.',
       rendersAs: 'Callout',
       translateProps: (props) => props,
       serialize: (node, ctx) => {

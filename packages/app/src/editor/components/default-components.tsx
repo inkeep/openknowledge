@@ -257,7 +257,12 @@ const HtmlAlignBlock: Renderer<AlignBlockProps> = AlignBlock;
 
 export const defaultComponents = {
   /**
-   * A note, tip or warning that stands out. In Markdown it is a GitHub alert, such as `> [!NOTE]`.
+   * A note, tip or warning that stands out.
+   *
+   * In Markdown, start with a marker such as `> [!NOTE]`.
+   * GitHub styles five types as alerts: `note`, `tip`, `important`, `warning` and `caution`.
+   * Put the marker on its own line outside other blocks. Extra types, titles, folding and
+   * nested callouts are not part of GitHub's alert syntax.
    *
    * The type is `note`, `tip`, `important`, `warning`, `caution`, `abstract`, `info`, `todo`,
    * `success`, `question`, `failure`, `danger`, `bug`, `example` or `quote`, as in `> [!WARNING]`.
@@ -265,8 +270,10 @@ export const defaultComponents = {
    * foldable, open or closed at first: `> [!NOTE]+` or `> [!NOTE]-`.
    *
    * The icon and the color need the JSX form:
-   * `<Callout type="tip" icon="lucide:Rocket" color="#F05032">`. The icon is a Lucide name, and
-   * the color is a hex value.
+   * `<Callout type="tip" icon="lucide:Zap" color="#F05032">`. Use a CSS color and prefix
+   * one of these names with `lucide:`: `AlertOctagon`, `AlertTriangle`, `BookOpen`, `Bug`,
+   * `ChevronRight`, `CircleCheck`, `CircleHelp`, `CircleX`, `ClipboardList`, `FlaskConical`,
+   * `Info`, `Lightbulb`, `ListTodo`, `MessageSquareWarning`, `Quote` or `Zap`.
    *
    * @example
    * ```md

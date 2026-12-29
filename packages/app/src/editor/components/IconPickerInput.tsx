@@ -21,12 +21,25 @@ const ICONS = LUCIDE_ICON_ENTRIES.map(([name]) => `${ICON_PREFIX}${name}`);
 
 interface IconPickerInputProps {
   id: string;
+  describedBy?: string;
+  onDraft?: (next: string) => void;
+  onBlur?: () => void;
+  invalid?: boolean;
   value: string;
   onChange: (next: string) => void;
   autoFocus?: boolean;
 }
 
-export function IconPickerInput({ id, value, onChange, autoFocus }: IconPickerInputProps) {
+export function IconPickerInput({
+  id,
+  describedBy,
+  onDraft,
+  onBlur,
+  invalid,
+  value,
+  onChange,
+  autoFocus,
+}: IconPickerInputProps) {
   const { t } = useLingui();
   const { contains } = ComboboxPrimitive.useFilter();
   const PreviewIcon = resolveLucideIcon(value);
@@ -36,10 +49,19 @@ export function IconPickerInput({ id, value, onChange, autoFocus }: IconPickerIn
       <div className="relative flex-1">
         <Input
           id={id}
+          aria-describedby={describedBy}
+          aria-invalid={invalid || undefined}
           type="text"
           value={value}
-          placeholder="lucide:Lightbulb, 📘"
-          onChange={(e) => onChange(e.target.value)}
+          placeholder="lucide:Lightbulb"
+          onChange={(e) => (onDraft ?? onChange)(e.target.value)}
+          onBlur={onBlur}
+          onKeyDown={(event) => {
+            if (onDraft && event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.currentTarget.blur();
+            }
+          }}
           autoFocus={autoFocus}
           data-prop-autofocus={autoFocus ? '' : undefined}
           className={cn('h-7 text-sm', PreviewIcon ? 'pl-7' : undefined)}
@@ -69,6 +91,7 @@ export function IconPickerInput({ id, value, onChange, autoFocus }: IconPickerIn
               variant="outline"
               size="xs"
               aria-label={t`Choose icon`}
+              aria-describedby={describedBy}
               data-icon-picker-trigger=""
               className="h-7 gap-1 px-2"
             />
