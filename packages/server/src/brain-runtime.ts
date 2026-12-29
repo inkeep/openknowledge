@@ -66,6 +66,7 @@ import {
   type BrainWorkBudgetOptions,
   DEFAULT_BRAIN_WORK_BUDGET,
 } from './brain-work-budget.ts';
+import { TYPING_CACHE_ALLOWANCE_BYTES, trimEditCaches } from './bridge-edit-caches.ts';
 import { createDeriveLossReporter } from './bridge-loss-detector.ts';
 import {
   type CatalogLocalTargetsSource,
@@ -77,6 +78,7 @@ import {
   directoryScopeOf,
   isReservedForUserTree,
   isSystemDoc,
+  isTextOnlyDoc,
   type ServerInfoFields,
   SYSTEM_DOC_NAME,
   stillPresentPayload,
@@ -207,6 +209,8 @@ import {
   createResidentHeapMeter,
   grownResidentHeapBytes,
   loadingHeapBytes,
+  SOCKET_HEAP_BYTES,
+  shapeOfSource,
   UNLOADED_RESIDENT_HEAP_BYTES,
 } from './resident-heap-estimate.ts';
 import {
@@ -249,7 +253,7 @@ import {
   type StudioSkillHost,
   studioSkillStores,
 } from './skills-served/studio-store.ts';
-import { parseDocId } from './storage/doc-id.ts';
+import { type DocId, parseDocId } from './storage/doc-id.ts';
 import {
   createPagesOnFirstEdit,
   type FirstEdit,
@@ -349,6 +353,8 @@ export {
   createResidentHeapMeter,
   loadingHeapBytes,
   type ResidentHeapEstimate,
+  SOCKET_HEAP_BYTES,
+  shapeOfSource,
   UNLOADED_RESIDENT_HEAP_BYTES,
 } from './resident-heap-estimate.ts';
 export { RESIDENT_LIMIT_REJECTION_REASON, ResidentLimitError } from './resident-limit.ts';
@@ -399,6 +405,8 @@ export const BRAIN_SHUTDOWN_TIMEOUT_MS = 8_000;
 
 interface LoadAttempt {
   admitted: boolean;
+  isBuilt: boolean;
+  mayStay: boolean;
   loadingBytes: number | undefined;
 }
 
@@ -979,12 +987,15 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       localPageEditingLine || options.maxResidentHeapBytes !== undefined
         ? DOCUMENT_OPEN_BYTE_LIMIT
         : null;
-    const assertStoredPageSize = async (name: DocumentPath): Promise<void> => {
-      if (editorOpenByteLimit === null) return;
-      if (localPageEditingLine && !isPageDocumentName(name)) return;
+    const readStoredSource = async (name: DocumentPath): Promise<string> => {
       const head = await storage.collaborationPersistence.readStoredHead(name);
-      if (!head.ok) return;
-      const size = documentSourceBytes(head.content);
+      return head.ok ? head.content : '';
+    };
+    const readOpenableSource = async (name: DocumentPath): Promise<string> => {
+      if (editorOpenByteLimit === null) return '';
+      if (localPageEditingLine && !isPageDocumentName(name)) return '';
+      const source = await readStoredSource(name);
+      const size = documentSourceBytes(source);
       if (size > editorOpenByteLimit) {
         const error = new ResidentPageSizeLimitError(name, size, true);
         getLogger('brain').warn(
@@ -993,6 +1004,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         );
         throw error;
       }
+      return source;
     };
     const loadAttempts = new Map<string, LoadAttempt>();
     const createDocument = hocuspocus.createDocument.bind(hocuspocus);
@@ -1008,7 +1020,12 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       run: <T>(body: () => Promise<T>) => Promise<T>,
     ): Promise<Document> => {
       const [name] = args;
-      const attempt: LoadAttempt = { admitted: false, loadingBytes: undefined };
+      const attempt: LoadAttempt = {
+        admitted: false,
+        isBuilt: false,
+        mayStay: false,
+        loadingBytes: undefined,
+      };
       loadAttempts.set(name, attempt);
       try {
         return await run(() => createDocument(...args));
@@ -1076,10 +1093,23 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         if (checkedLoads.get(name) === load) checkedLoads.delete(name);
       }
     };
-    const loadingCharge = async (path: DocumentPath): Promise<number | undefined> => {
+    const refusedLoads = new Map<DocId, { storedBytes: number; heapBytes: number }>();
+    const weighStored = async (path: DocumentPath, source = '') => {
       if (options.maxResidentHeapBytes === undefined) return undefined;
       const size = await storage.collaborationPersistence.readStoredStateSize?.(path);
-      return size === undefined ? undefined : loadingHeapBytes(size.storedBytes);
+      const docId = registry.idForPath(path);
+      if (size === undefined || docId === undefined) return undefined;
+      const { storedBytes } = size;
+      const refused = refusedLoads.get(docId);
+      return Math.max(
+        loadingHeapBytes(
+          storedBytes,
+          isTextOnlyDoc(path)
+            ? { elements: 0, otherItems: 0, sourceBytes: documentSourceBytes(source) }
+            : shapeOfSource(source),
+        ),
+        refused?.storedBytes === storedBytes ? refused.heapBytes : 0,
+      );
     };
     const residentHeapOf = createResidentHeapMeter();
     const loadedHeapEstimate = (name: string, meterOptions?: { refresh: boolean }) => {
@@ -1091,11 +1121,15 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         if (!isSystemDoc(document.name)) yield document;
       }
     }
+    const openSockets = new Set<BrainConnection>();
+    let isWeighingBuiltPage = false;
     const residentSlots = new ResidentSlots(
       options.maxResidentDocuments,
       function* () {
         for (const document of residentContentDocuments()) yield document.name;
-        for (const [name, attempt] of loadAttempts) if (attempt.admitted) yield name;
+        for (const [name, attempt] of loadAttempts)
+          if (attempt.admitted || (attempt.isBuilt && (attempt.mayStay || !isWeighingBuiltPage)))
+            yield name;
       },
       options.maxResidentHeapBytes === undefined
         ? undefined
@@ -1110,8 +1144,38 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
                 ? undefined
                 : grownResidentHeapBytes(current, sourceBytes);
             },
+            heldBesidePages: (roomBytes, makesRoom) => {
+              const socketBytes = openSockets.size * SOCKET_HEAP_BYTES;
+              const cacheRoomBytes = roomBytes - socketBytes;
+              return (
+                socketBytes +
+                trimEditCaches(
+                  residentContentDocuments(),
+                  (document) => residentHeapOf(document).editCacheBytes,
+                  cacheRoomBytes,
+                  makesRoom && cacheRoomBytes >= 0 ? 0 : TYPING_CACHE_ALLOWANCE_BYTES,
+                )
+              );
+            },
           },
     );
+    const admitLoad = (name: string, attempt: LoadAttempt): boolean => {
+      isWeighingBuiltPage = attempt.isBuilt;
+      try {
+        attempt.admitted ||= !residentSlots.loadWouldExceed(name);
+      } finally {
+        isWeighingBuiltPage = false;
+      }
+      return attempt.admitted;
+    };
+    const waitsForDiskSpace = (document: Document): DocId | undefined => {
+      const lineage = admission.residentLineage(document);
+      return lineage !== undefined &&
+        admission.isRecovering(lineage.id) &&
+        frameSegmentRefusalCause(document) === 'capacity'
+        ? lineage.id
+        : undefined;
+    };
     const keepResidentDocument = (name: string): boolean =>
       residentSlots.isReserved(name) ||
       loadAttempts.get(name)?.admitted === true ||
@@ -1224,9 +1288,13 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
           });
       }
     };
-    const refuseVersionRestore = (name: string, loadingBytes: number | undefined): void => {
+    const refuseVersionRestore = (
+      name: string,
+      loadingBytes: number | undefined,
+      weighedAs: ResidentPressure['operation'],
+    ): void => {
       if (!options.onResidentPressure) return;
-      const state = residentPressureState(name, 'version-restore', loadingBytes);
+      const state = residentPressureState(name, weighedAs, loadingBytes);
       reportResidentPressure({
         operation: 'version-restore',
         outcome: 'refused',
@@ -1235,6 +1303,34 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         before: state,
         after: state,
       });
+    };
+    const restoring = new Set<string>();
+    const reserveForRestore = (
+      name: string,
+      loadingBytes: number | undefined,
+    ): (() => void) | undefined => {
+      const release = residentSlots.reserve(name, loadingBytes);
+      if (release === undefined) {
+        refuseVersionRestore(name, loadingBytes, 'version-restore');
+        return undefined;
+      }
+      restoring.add(name);
+      return () => {
+        restoring.delete(name);
+        release();
+      };
+    };
+    const makeRoomForLoad = async (
+      name: string,
+      attempt: LoadAttempt,
+      request: ReturnType<typeof residentHolderIdentity>,
+    ): Promise<boolean> => {
+      const fits = () => admitLoad(name, attempt);
+      if (!restoring.has(name))
+        return reclaimResidentDocuments(fits, name, 'document-load', undefined, request);
+      if (fits()) return true;
+      refuseVersionRestore(name, attempt.loadingBytes, 'document-load');
+      return false;
     };
     const registry = storage.docRegistry;
     const persistence = storage.collaborationPersistence;
@@ -1300,11 +1396,11 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       ...(options.agentWriteDisk === undefined ? {} : { agentWriteDisk: options.agentWriteDisk }),
       workBudget: new BrainWorkBudget(options.agentWorkBudget ?? DEFAULT_BRAIN_WORK_BUDGET),
       residentCapacity: {
-        loadingCharge,
+        loadingCharge: (name) => weighStored(name),
         reserve: (name, loadingBytes) => residentSlots.reserve(name, loadingBytes),
         reclaimUntil: (satisfied, name, loadingBytes) =>
           reclaimResidentDocuments(satisfied, name, 'agent-write', loadingBytes),
-        refuseVersionRestore,
+        reserveForRestore,
       },
       hocuspocus,
       sessionManager,
@@ -1393,29 +1489,19 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
             throw new Error('Reserved document name.');
           const attempt = loadAttempts.get(documentName);
           if (attempt === undefined) throw new Error('Document load has no admission attempt.');
-          if (residentSlots.isReserved(documentName)) {
+          const isReserved = residentSlots.isReserved(documentName);
+          if (isReserved && options.maxResidentHeapBytes === undefined) {
             attempt.admitted = true;
             return;
           }
           if (room.kind === 'document') {
-            attempt.loadingBytes = await loadingCharge(room.name);
-            await assertStoredPageSize(room.name);
+            const source = isReserved
+              ? await readStoredSource(room.name)
+              : await readOpenableSource(room.name);
+            attempt.loadingBytes = await weighStored(room.name, source);
           }
-          const admitted = (): boolean => {
-            if (attempt.admitted) return true;
-            if (residentSlots.loadWouldExceed(documentName)) return false;
-            attempt.admitted = true;
-            return true;
-          };
-          if (
-            !(await reclaimResidentDocuments(
-              admitted,
-              documentName,
-              'document-load',
-              undefined,
-              residentHolderIdentity(context, socketId),
-            ))
-          )
+          const request = residentHolderIdentity(context, socketId);
+          if (!(await makeRoomForLoad(documentName, attempt, request)))
             throw new ResidentLimitError();
         },
         async afterLoadDocument({ documentName }) {
@@ -1466,21 +1552,19 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
               BRAIN_DOCUMENT_DRAIN_TIMEOUT_MS,
               drainOptions(false),
             );
-            const lineage = admission.residentLineage(document);
+            const waiting = waitsForDiskSpace(document);
             if (
               owner !== undefined &&
               !closing &&
               !isForcedUnload(hocuspocus, document) &&
-              lineage !== undefined &&
-              admission.isRecovering(lineage.id) &&
-              frameSegmentRefusalCause(document) === 'capacity'
+              waiting !== undefined
             ) {
               getLogger('brain').warn(
-                { documentName, docId: lineage.id },
+                { documentName, docId: waiting },
                 'Document stays loaded until recovery lands the writes a full disk turned away',
               );
               throw deferUnloadUntil(
-                admission.whenRecovered(lineage.id),
+                admission.whenRecovered(waiting),
                 'A document unload deferred until the document recovered failed',
               );
             }
@@ -1753,6 +1837,42 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
           admission.admit(admission.keysForResident(document, documentName), 'mutation'),
         attachExhausted: (_documentName, document) => admission.bridgeFailed(document),
       }),
+      {
+        async afterLoadDocument({ documentName, document, context, socketId }) {
+          const attempt = loadAttempts.get(documentName);
+          const path = documentPathOfRoom(documentName);
+          const docId = path && registry.idForPath(path);
+          if (options.maxResidentHeapBytes === undefined || attempt === undefined || !docId) return;
+          const { heapBytes } = residentHeapOf(document);
+          attempt.loadingBytes = heapBytes;
+          attempt.isBuilt = true;
+          attempt.mayStay = true;
+          attempt.admitted = false;
+          if (!admitLoad(documentName, attempt)) {
+            await admission.settleResident(
+              document,
+              BRAIN_DOCUMENT_DRAIN_TIMEOUT_MS,
+              drainOptions(false),
+            );
+            if (waitsForDiskSpace(document) !== undefined) {
+              attempt.admitted = true;
+              return;
+            }
+            attempt.mayStay = false;
+            const request = residentHolderIdentity(context, socketId);
+            if (!(await makeRoomForLoad(documentName, attempt, request))) {
+              attempt.mayStay = true;
+              const stored = await storage.collaborationPersistence
+                .readStoredStateSize?.(path)
+                .catch(() => undefined);
+              if (stored !== undefined)
+                refusedLoads.set(docId, { storedBytes: stored.storedBytes, heapBytes });
+              throw new ResidentLimitError();
+            }
+          }
+          refusedLoads.delete(docId);
+        },
+      },
     );
     hocuspocus.configuration.extensions.push(folderSyncSocket.authenticate);
     const systemConnection = await hocuspocus.openDirectConnection(SYSTEM_DOC_NAME);
@@ -2319,16 +2439,19 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         } satisfies ConnectionContext);
         // UPSTREAM(@hocuspocus/server@4.6.0): ClientConnection arms its idle check in its constructor and offers no option to build one without it.
         if (lifecycle.hibernatable) clearInterval(connection.pingInterval);
-        return {
+        const opened: BrainConnection = {
           handleMessage(data) {
             negotiation.receive(data);
             connection.handleMessage(data);
           },
           handleClose() {
+            openSockets.delete(opened);
             negotiation.clear();
             connection.handleClose();
           },
         };
+        openSockets.add(opened);
+        return opened;
       },
       createPublicApiFamilies,
       folderSyncAdmission,

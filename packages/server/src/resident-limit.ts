@@ -53,6 +53,7 @@ export interface ResidentBudget {
   sizeOf(name: string, options?: { refresh: boolean }): number | undefined;
   loadingSizeOf(name: string): number | undefined;
   grownSizeOf(name: string, sourceBytes: number): number | undefined;
+  heldBesidePages(roomBytes: number, makesRoom: boolean): number;
 }
 
 export type ResidentSnapshot = {
@@ -72,6 +73,13 @@ interface Candidate {
   readonly loadingBytes: number | undefined;
 }
 
+type Assessment =
+  | { readonly purpose: 'open' | 'report'; readonly candidate?: Candidate | undefined }
+  | {
+      readonly purpose: 'grow';
+      readonly replacement: { readonly name: string; readonly bytes: number } | undefined;
+    };
+
 export class ResidentSlots {
   private readonly limit: number;
   private readonly resident: () => Iterable<string>;
@@ -87,24 +95,12 @@ export class ResidentSlots {
   private loadingCharge(budget: ResidentBudget, name: string, candidate?: Candidate): number {
     if (candidate?.name === name && candidate.loadingBytes !== undefined)
       return candidate.loadingBytes;
-    return this.reservations.get(name)?.bytes ?? budget.loadingSizeOf(name) ?? budget.unloadedBytes;
+    return budget.loadingSizeOf(name) ?? this.reservations.get(name)?.bytes ?? budget.unloadedBytes;
   }
 
-  private assess(
-    names: ReadonlySet<string>,
-    replacement?: { readonly name: string; readonly bytes: number },
-    reserved = false,
-    candidate?: Candidate,
-  ): ResidentSnapshot {
-    const state = {
-      documents: names.size,
-      document_limit: this.limit,
-      reservations: this.reservations.size,
-      heap_evaluated: false,
-    };
-    if (names.size > this.limit) return { ...state, reason: 'count' };
-    const budget = this.budget;
-    if (!budget || names.size < 2 || reserved) return { ...state, reason: 'none' };
+  private pageBytes(budget: ResidentBudget, names: ReadonlySet<string>, assessment: Assessment) {
+    const replacement = assessment.purpose === 'grow' ? assessment.replacement : undefined;
+    const candidate = assessment.purpose === 'grow' ? undefined : assessment.candidate;
     let bytes = 0;
     let estimated = 0;
     let estimatedBytes = 0;
@@ -119,9 +115,33 @@ export class ResidentSlots {
       estimatedBytes += charge;
       bytes += charge;
     }
+    return { bytes, estimated, estimatedBytes };
+  }
+
+  private assess(
+    names: ReadonlySet<string>,
+    assessment: Assessment,
+    reserved = false,
+  ): ResidentSnapshot {
+    const state = {
+      documents: names.size,
+      document_limit: this.limit,
+      reservations: this.reservations.size,
+      heap_evaluated: false,
+    };
+    if (names.size > this.limit) return { ...state, reason: 'count' };
+    const budget = this.budget;
+    if (!budget || names.size < 2 || reserved) return { ...state, reason: 'none' };
+    const pages = this.pageBytes(budget, names, assessment);
+    const besidePages = budget.heldBesidePages(
+      budget.bytes - pages.bytes,
+      assessment.purpose === 'open',
+    );
+    let bytes = assessment.purpose === 'grow' ? pages.bytes : pages.bytes + besidePages;
     if (bytes > budget.bytes) {
+      const grown = assessment.purpose === 'grow' ? assessment.replacement?.name : undefined;
       for (const name of names) {
-        if (name === replacement?.name) continue;
+        if (name === grown) continue;
         const cached = budget.sizeOf(name);
         if (cached === undefined) continue;
         const refreshed = budget.sizeOf(name, { refresh: true });
@@ -135,45 +155,55 @@ export class ResidentSlots {
       heap_evaluated: true,
       heap_bytes: bytes,
       heap_limit: budget.bytes,
-      estimated_documents: estimated,
-      estimated_bytes: estimatedBytes,
+      estimated_documents: pages.estimated,
+      estimated_bytes: pages.estimatedBytes,
     };
   }
 
-  snapshot(name?: string, reservation = false, loadingBytes?: number): ResidentSnapshot {
+  private assessName(
+    purpose: 'open' | 'report',
+    name: string | undefined,
+    reservation: boolean,
+    loadingBytes: number | undefined,
+  ): ResidentSnapshot {
     const names = this.occupiedNames();
     const reserved = reservation && name !== undefined && names.has(name);
     if (name !== undefined) names.add(name);
     return this.assess(
       names,
-      undefined,
+      { purpose, candidate: name === undefined ? undefined : { name, loadingBytes } },
       reserved,
-      name === undefined ? undefined : { name, loadingBytes },
     );
+  }
+
+  snapshot(name?: string, reservation = false, loadingBytes?: number): ResidentSnapshot {
+    return this.assessName('report', name, reservation, loadingBytes);
   }
 
   growthFits(name: string, before: number, after: number, stateBytes = 0): boolean {
-    if (after <= before) {
-      const current = this.budget?.sizeOf(name);
-      if (current === undefined || stateBytes <= current) return true;
-    }
     const names = this.occupiedNames();
     names.add(name);
+    if (after <= before) {
+      const current = this.budget?.sizeOf(name);
+      if (this.budget === undefined || current === undefined) return true;
+      if (stateBytes <= current) {
+        const { bytes } = this.pageBytes(this.budget, names, { purpose: 'report' });
+        this.budget.heldBesidePages(this.budget.bytes - bytes, false);
+        return true;
+      }
+    }
     const grown = this.budget?.grownSizeOf(name, after);
-    return (
-      this.assess(
-        names,
-        grown === undefined ? undefined : { name, bytes: Math.max(grown, stateBytes) },
-      ).reason === 'none'
-    );
+    const replacement =
+      grown === undefined ? undefined : { name, bytes: Math.max(grown, stateBytes) };
+    return this.assess(names, { purpose: 'grow', replacement }).reason === 'none';
   }
 
   loadWouldExceed(name: string): boolean {
-    return this.snapshot(name).reason !== 'none';
+    return this.assessName('open', name, false, undefined).reason !== 'none';
   }
 
   wouldExceed(name: string, loadingBytes?: number): boolean {
-    return this.snapshot(name, true, loadingBytes).reason !== 'none';
+    return this.assessName('open', name, true, loadingBytes).reason !== 'none';
   }
 
   private occupiedNames(): Set<string> {

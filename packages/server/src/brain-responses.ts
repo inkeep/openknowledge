@@ -339,7 +339,7 @@ export function agentWriteProblemOf(cause: unknown): BrainProblem | undefined {
   if (cause instanceof ResidentLimitError)
     return busyWithoutCommitClaim(
       'resident-limit',
-      "This brain has reached its limit on open documents, by count or by memory, so another one can't open right now. It clears as other documents go idle.",
+      "This brain has reached its limit on open documents, by count or by memory, so another one can't open right now. It clears as other documents go idle or people close windows.",
       5,
     );
   if (cause instanceof DocumentClosingError) return documentClosingProblem();

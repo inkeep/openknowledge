@@ -696,7 +696,9 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
         bridgeAttachments.set(doc, 'not-applicable');
         return;
       }
-      if (cleanups.has(documentName)) return;
+      if (bridgeAttachments.get(doc) === 'attached') return;
+      cleanups.get(documentName)?.();
+      cleanups.delete(documentName);
 
       const xmlFragment = doc.getXmlFragment('default');
       const ytext = doc.getText('source');

@@ -18,7 +18,7 @@ export class BrainBusyError extends Error {
   constructor(reason: BrainBusyReason, retryAfterSeconds: number) {
     super(
       reason === 'resident-limit'
-        ? "This brain has reached its limit on open documents, by count or by memory, so another one can't start right now. It clears as other documents go idle."
+        ? "This brain has reached its limit on open documents, by count or by memory, so another one can't start right now. It clears as other documents go idle or people close windows."
         : reason === 'session-limit'
           ? 'This brain has too many open documents to start another one right now.'
           : reason === 'document-closing'

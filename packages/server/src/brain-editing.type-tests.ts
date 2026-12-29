@@ -11,7 +11,7 @@ const enabled: BrainResidentCapacity = {
   loadingCharge: async () => undefined,
   reserve: () => () => undefined,
   reclaimUntil: async (satisfied) => satisfied(),
-  refuseVersionRestore: () => undefined,
+  reserveForRestore: () => undefined,
 };
 const capacityEnabled: Pick<BrainApplicationOptions, 'residentCapacity'> = {
   residentCapacity: enabled,
@@ -26,19 +26,19 @@ void capacityDisabled;
 const reservationOnly: BrainResidentCapacity = {
   loadingCharge: async () => undefined,
   reserve: () => undefined,
-  refuseVersionRestore: () => undefined,
+  reserveForRestore: () => undefined,
 };
 // @ts-expect-error Capacity-enabled writers require reservation with reclamation
 const reclamationOnly: BrainResidentCapacity = {
   loadingCharge: async () => undefined,
   reclaimUntil: async () => true,
-  refuseVersionRestore: () => undefined,
+  reserveForRestore: () => undefined,
 };
 // @ts-expect-error Capacity-enabled writers must provide a page's loading charge
 const unchargedReservation: BrainResidentCapacity = {
   reserve: () => undefined,
   reclaimUntil: async () => true,
-  refuseVersionRestore: () => undefined,
+  reserveForRestore: () => undefined,
 };
 // @ts-expect-error Capacity-disabled writers must explicitly select undefined
 const implicitDisabled: Pick<BrainEditingDependencies, 'residentCapacity'> = {};

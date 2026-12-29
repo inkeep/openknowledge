@@ -10,6 +10,7 @@ function slots(
   budgetBytes?: number,
   limit = 100,
   loading: Record<string, number | undefined> = {},
+  besidePages = 0,
 ) {
   return new ResidentSlots(
     limit,
@@ -22,6 +23,7 @@ function slots(
           sizeOf: (name) => resident[name],
           loadingSizeOf: (name) => loading[name],
           grownSizeOf: (name, sourceBytes) => (name in resident ? 2 * sourceBytes : undefined),
+          heldBesidePages: () => besidePages,
         },
   );
 }
@@ -60,6 +62,7 @@ test('reservations refresh only enough resident pages to fit the byte budget', (
     },
     loadingSizeOf: () => undefined,
     grownSizeOf: () => undefined,
+    heldBesidePages: () => 0,
   });
   expect(budgeted.wouldExceed('incoming', 20)).toBe(false);
   expect(refreshed).toEqual([]);
@@ -78,9 +81,64 @@ test('a budget refresh keeps the projected charge of the page being edited', () 
     sizeOf: (_name, options) => (options?.refresh ? 20 : 40),
     loadingSizeOf: () => undefined,
     grownSizeOf: () => 50,
+    heldBesidePages: () => 0,
   });
   expect(budgeted.growthFits('editing', 0, 1, 80)).toBe(true);
   expect(budgeted.growthFits('editing', 0, 1, 81)).toBe(false);
+});
+
+test('connected windows and editing caches leave less room for another page', () => {
+  expect(slots({ a: 40, b: 20 }, 100, 100, {}, 30).loadWouldExceed('next')).toBe(false);
+  expect(slots({ a: 40, b: 20 }, 100, 100, {}, 31).loadWouldExceed('next')).toBe(true);
+});
+
+test('what the pages leave is the room that editing caches may keep', () => {
+  const rooms: number[] = [];
+  const budgeted = new ResidentSlots(3, () => ['first', 'second'], {
+    bytes: 100,
+    unloadedBytes: 10,
+    sizeOf: (name) => (name === 'incoming' ? undefined : 40),
+    loadingSizeOf: () => undefined,
+    grownSizeOf: () => 50,
+    heldBesidePages(roomBytes) {
+      rooms.push(roomBytes);
+      return 5;
+    },
+  });
+  expect(budgeted.loadWouldExceed('incoming')).toBe(false);
+  expect(budgeted.growthFits('first', 0, 1)).toBe(true);
+  expect(rooms).toEqual([10, 10]);
+});
+
+test('only a page that opens takes back caches people are typing with, and a deletion counts what is held too', () => {
+  const asked: [number, boolean][] = [];
+  const budgeted = new ResidentSlots(3, () => ['first', 'second'], {
+    bytes: 100,
+    unloadedBytes: 10,
+    sizeOf: (name) => (name === 'incoming' ? undefined : 40),
+    loadingSizeOf: () => undefined,
+    grownSizeOf: () => 50,
+    heldBesidePages(roomBytes, makesRoom) {
+      asked.push([roomBytes, makesRoom]);
+      return 5;
+    },
+  });
+  budgeted.loadWouldExceed('incoming');
+  budgeted.snapshot('incoming');
+  budgeted.growthFits('first', 0, 1);
+  budgeted.growthFits('first', 1, 0);
+  expect(asked).toEqual([
+    [10, true],
+    [10, false],
+    [10, false],
+    [20, false],
+  ]);
+});
+
+test('connected windows and editing caches never refuse an edit that the pages leave room for', () => {
+  const busy = slots({ typing: 40, other: 20 }, 100, 100, {}, 90);
+  expect(busy.growthFits('typing', 10, 40)).toBe(true);
+  expect(busy.growthFits('typing', 10, 41)).toBe(false);
 });
 
 test('one document always fits when nothing else is resident, whatever its size', () => {

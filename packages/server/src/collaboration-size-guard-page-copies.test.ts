@@ -161,6 +161,7 @@ test('a keystroke in a brain over its resident budget is refused without copying
     loadingSizeOf: () => undefined,
     sizeOf: (name) => (name === 'other.md' ? 2_000 : undefined),
     grownSizeOf: () => undefined,
+    heldBesidePages: () => 0,
   });
   const guard = await loadedGuard(document, overBudget);
   const peer = new Y.Doc();
@@ -206,6 +207,7 @@ test('in a brain over its resident budget, a small edit that shortens the page i
     loadingSizeOf: () => undefined,
     sizeOf: (name) => (name === 'other.md' ? 2_000 : undefined),
     grownSizeOf: () => undefined,
+    heldBesidePages: () => 0,
   });
   const guard = createCollaborationSizeGuard(() => overBudget);
   const peer = new Y.Doc();

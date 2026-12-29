@@ -47,7 +47,7 @@ export async function rollbackBrainDocument(
     persistence: Pick<CollaborationPersistence, 'captureAgentWrite'>;
     historyStore: HistoryStore;
     residentCapacity:
-      | Pick<BrainResidentCapacity, 'loadingCharge' | 'reserve' | 'refuseVersionRestore'>
+      | Pick<BrainResidentCapacity, 'loadingCharge' | 'reserveForRestore'>
       | undefined;
     settleReceivedEdits: SettleReceivedEdits;
     admitDocument?: (name: DocumentPath, document: Document) => Promise<AdmissionOwner>;
@@ -81,11 +81,8 @@ export async function rollbackBrainDocument(
   const open = deps.hocuspocus.documents.get(path);
   const capacity = open ? undefined : deps.residentCapacity;
   const loadingBytes = capacity && (await capacity.loadingCharge(path));
-  const releaseResident = capacity?.reserve(path, loadingBytes);
-  if (capacity && !releaseResident) {
-    capacity.refuseVersionRestore(path, loadingBytes);
-    throw new ResidentLimitError();
-  }
+  const releaseResident = capacity?.reserveForRestore(path, loadingBytes);
+  if (capacity && !releaseResident) throw new ResidentLimitError();
   let transient: Awaited<ReturnType<Hocuspocus['openDirectConnection']>> | undefined;
   let owner: AdmissionOwner | undefined;
   try {

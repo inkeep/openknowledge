@@ -9,6 +9,7 @@ import type {
   BridgeComposition,
   MarkdownManager,
   PmStructuralNode,
+  SerializeBlockMemo,
   StructuralDivergenceReason,
 } from '@inkeep/openknowledge-core';
 import {
@@ -62,6 +63,7 @@ import type { JSONContent } from '@tiptap/core';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
+import { forgetEditCaches, registerEditCaches } from './bridge-edit-caches.ts';
 import {
   noteTypingInSourceBlocks,
   withPreservedFragmentOnlyState,
@@ -800,10 +802,20 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   let lastSyncedYTextBytes = '';
   let textsBesideStandingPage: readonly string[] = [];
   let headWitness: HeadWitness | undefined;
-  const mdastMemo = createEditorMdastMemo();
-  const serializeBlockMemo = createSerializeBlockMemo(
-    telemetry.enabled ? recordSerializeBlockMemoReport : undefined,
-  );
+  let editCaches:
+    | { readonly mdast: EditorMdastMemo; readonly blocks: SerializeBlockMemo }
+    | undefined;
+  let editCachesUsedAt = 0;
+  const useEditCaches = () => {
+    editCachesUsedAt = Date.now();
+    editCaches ??= {
+      mdast: createEditorMdastMemo(),
+      blocks: createSerializeBlockMemo(
+        telemetry.enabled ? recordSerializeBlockMemoReport : undefined,
+      ),
+    };
+    return editCaches;
+  };
   let canonicalWitnessCoherent = false;
   let xmlDirty = false;
   let textDirty = false;
@@ -1146,7 +1158,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           ? undefined
           : {
               skipFreshnessDerive: !comparesComponents && !isTextAsOpened,
-              blockMemo: serializeBlockMemo,
+              blockMemo: useEditCaches().blocks,
             },
       );
       if (comparesComponents)
@@ -1369,7 +1381,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
                 lastSyncedXmlMd: lastSyncedYTextBytes,
                 mdManager,
                 documentPath: opts.documentPath,
-                mdastMemo,
+                mdastMemo: useEditCaches().mdast,
                 serializedNewPm,
                 normalizedTarget: normMd,
                 onResidualFallback,
@@ -2254,6 +2266,12 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       return true;
     },
   });
+  registerEditCaches(doc, {
+    usedAt: () => (editCaches === undefined ? undefined : editCachesUsedAt),
+    release: () => {
+      editCaches = undefined;
+    },
+  });
   convergedFragmentWitnesses.set(doc, () => lastConvergedFragmentMd);
   externalEditorRecencies.set(doc, () =>
     lastExternalEditorChangeMs > 0 ? lastExternalEditorChangeMs : undefined,
@@ -2267,6 +2285,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
   return () => {
     detachQuiescence();
+    forgetEditCaches(doc);
     preDrainControllers.delete(doc);
     bridgeSettlementProbes.delete(doc);
     convergedFragmentWitnesses.delete(doc);

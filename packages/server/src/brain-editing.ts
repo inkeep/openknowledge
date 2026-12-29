@@ -262,7 +262,10 @@ export interface BrainResidentCapacity {
     name: DocumentPath,
     loadingBytes: number | undefined,
   ) => Promise<boolean>;
-  readonly refuseVersionRestore: (name: DocumentPath, loadingBytes: number | undefined) => void;
+  readonly reserveForRestore: (
+    name: DocumentPath,
+    loadingBytes: number | undefined,
+  ) => (() => void) | undefined;
 }
 
 export interface BrainEditingDependencies {

@@ -101,6 +101,41 @@ function rendered(document: Y.Doc): string {
   );
 }
 
+test('a page opens joined to its text after an open that was refused and could not be cleaned up', async () => {
+  const failures = vi.spyOn(console, 'error').mockImplementation(() => {});
+  onTestFinished(() => failures.mockRestore());
+  let isFirstOpen = true;
+  const hocuspocus = new Hocuspocus({
+    quiet: true,
+    extensions: [
+      {
+        async onLoadDocument({ document }) {
+          document.transact(() => composeAndWriteRawBody(document, '# Notes\n', 'agent'));
+        },
+      },
+      createServerObserverExtension({ mdManager, schema }),
+      {
+        async afterLoadDocument() {
+          if (isFirstOpen) throw new Error('refused');
+        },
+        async beforeUnloadDocument() {
+          if (isFirstOpen) throw new Error('busy');
+        },
+      },
+    ],
+  });
+  await expect(hocuspocus.openDirectConnection('notes')).rejects.toThrow('cleanup failed');
+  isFirstOpen = false;
+
+  const connection = await hocuspocus.openDirectConnection('notes');
+  cleanups.push(() => connection.disconnect());
+  const { document } = connection;
+  assert(document);
+  document.getText('source').insert(0, '# Typed\n\n');
+
+  expect(rendered(document)).toBe('# Typed\n\n# Notes\n');
+});
+
 test('attach derives a stale fragment while preserving exact source and frontmatter bytes', async () => {
   const source = '---\r\ntitle: Notes\r\n---\r\n\n# Current\n\nBody  \n';
   const { document, updates } = await load(source, '# Previous\n');

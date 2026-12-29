@@ -166,6 +166,7 @@ test('metadata growth counts toward the shared budget even when the source is un
     loadingSizeOf: () => undefined,
     sizeOf: () => 400_000,
     grownSizeOf: () => 400_000,
+    heldBesidePages: () => 0,
   });
   try {
     const update = peerFrame(document, (peer) => {
@@ -195,6 +196,7 @@ test('an oversized page admits a deletion that reduces its encoded state', async
         return name === document.name ? MAX_DOCUMENT_STATE_BYTES : 600_000;
       },
       grownSizeOf: () => 530_000,
+      heldBesidePages: () => 0,
     });
     const guard = createCollaborationSizeGuard(() => slots);
     const message = frame(document, update);
@@ -251,6 +253,7 @@ test('the shared budget includes item splits when a missing update arrives', asy
       loadingSizeOf: () => undefined,
       sizeOf: () => 0,
       grownSizeOf: () => 0,
+      heldBesidePages: () => 0,
     });
     const guard = createCollaborationSizeGuard(() => slots);
     await expect(guard.beforeSync?.(frame(document, missing))).rejects.toMatchObject({
@@ -275,6 +278,7 @@ test('a growing edit can use space freed by the previous edit before reclaiming 
     loadingSizeOf: () => undefined,
     sizeOf: () => 600_000,
     grownSizeOf: () => 530_000,
+    heldBesidePages: () => 0,
   });
   const guard = createCollaborationSizeGuard(() => slots);
   const peer = new Y.Doc();
@@ -301,6 +305,7 @@ test('a metadata replacement can free space while the brain is over budget', asy
     loadingSizeOf: () => undefined,
     sizeOf: () => bytes,
     grownSizeOf: () => 530_000,
+    heldBesidePages: () => 0,
   });
   const guard = createCollaborationSizeGuard(() => slots);
   try {
