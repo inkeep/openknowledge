@@ -19,7 +19,7 @@ import {
   emitDocumentsChanged,
   subscribeToDocumentsChanged,
 } from '@/lib/documents-events';
-import { setFolderSync } from '@/lib/folder-sync-store';
+import { announceFolderSync } from '@/lib/folder-sync-store';
 import {
   createCollaborationProvider,
   manageCollaborationProvider,
@@ -78,7 +78,7 @@ export function SystemDocSubscriber() {
           dispatchCC1Stateless(payload, {
             onServerInfo: (info) => {
               setBrainOpenState(brainOpenStateOf(info.projectOpen));
-              setFolderSync(info.folderSync);
+              announceFolderSync(info.folderSync);
               handlersRef.current.updateServerInstanceId(info.serverInstanceId);
             },
             onDiskAck: (p) => {

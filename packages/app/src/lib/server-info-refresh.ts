@@ -7,7 +7,7 @@ import { getBrainScopeSignal, getShownBrain } from './brain-scope';
 import { readShownBrainServer } from './brain-server-facts';
 import { setContentTrashRetentionDays, setDeleteUndo } from './content-trash';
 import { setFileOpsCapabilities } from './file-ops-capability-store';
-import { setFolderSync } from './folder-sync-store';
+import { startFolderSyncRead } from './folder-sync-store';
 import { setLegacyConflictRecords } from './legacy-conflict-notice';
 import {
   setEarlierBrainDatabases,
@@ -137,12 +137,16 @@ export function startServerInfoRefresh(
   };
 }
 
-function applyLiveServerValues(pool: ProviderPool, status: BrainServerStatus): void {
+function applyLiveServerValues(
+  pool: ProviderPool,
+  status: BrainServerStatus,
+  reportFolderSync: ReturnType<typeof startFolderSyncRead>,
+): void {
   setRebuildBackup(status.rebuildBackup ?? undefined);
   setSetAsideBrainDatabase(status.setAsideBrainDatabase ?? undefined);
   setEarlierBrainDatabases(status.earlierBrainDatabases);
   setLegacyConflictRecords(status.legacyConflictRecords);
-  setFolderSync(status.folderSync ?? undefined);
+  reportFolderSync(status.folderSync ?? undefined);
   const decoded: Record<string, Uint8Array> = {};
   for (const [documentPath, svBase64] of Object.entries(status.savedStateVectors)) {
     try {
@@ -158,6 +162,7 @@ async function applyShownBrainServer(
   signal?: AbortSignal,
 ): Promise<ServerRead<BrainServerStatus | null>> {
   const onDesktop = isDesktopPage();
+  const reportFolderSync = startFolderSyncRead();
   const [server, status] = await Promise.all([
     reads.server(),
     onDesktop && getShownBrain()?.kind === 'cloud' ? null : reads.status(),
@@ -194,6 +199,6 @@ async function applyShownBrainServer(
   });
   setBrainRuntime(true);
   setObservedProtocolVersion(facts.protocolVersion);
-  if (live !== null) applyLiveServerValues(pool, live);
+  if (live !== null) applyLiveServerValues(pool, live, reportFolderSync);
   return { outcome: 'answered', answer: live };
 }

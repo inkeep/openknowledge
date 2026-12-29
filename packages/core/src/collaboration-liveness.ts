@@ -5,6 +5,7 @@ import { isWatcherAwarenessState } from './types/awareness.ts';
 const COLLAB_PING_FRAME = 'ok-ping';
 export const LIVENESS_TICK_MS = 5_000;
 export const LIVENESS_IDLE_MS = 15_000;
+const SMALL_CROWD = 20;
 
 const WEBSOCKET_OPEN = 1;
 export const MESSAGE_TOO_BIG_CLOSE_CODE = 1009;
@@ -40,6 +41,19 @@ function hasAudience(awareness: Awareness): boolean {
     if (isRemoteAudience(awareness, clientID)) return true;
   }
   return false;
+}
+
+function renewsInCrowd(awareness: Awareness, newcomers: ReadonlySet<number>): boolean {
+  const others = [...awareness.getStates()].filter(
+    ([clientID, state]) =>
+      clientID !== awareness.clientID &&
+      !newcomers.has(clientID) &&
+      (hasUser(state) || isWatcherAwarenessState(state)),
+  );
+  return (
+    others.length > SMALL_CROWD &&
+    others.some(([clientID]) => isRemoteAudience(awareness, clientID))
+  );
 }
 
 function holdLoneRenewal(awareness: Awareness | null, at: number): void {
@@ -108,6 +122,7 @@ export class CollaborationLiveness {
       const local = awareness.getLocalState();
       if (local === null || !added.some((clientID) => isRemoteAudience(awareness, clientID)))
         return;
+      if (renewsInCrowd(awareness, new Set(added))) return;
       awareness.setLocalState(local);
     };
     const onClose = ({ event }: { event?: { code?: number } }): void => {

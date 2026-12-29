@@ -25,7 +25,7 @@ import { createDesktopClients } from './data/clients/desktop-clients';
 import { installClients } from './data/clients/installed-clients';
 import { createLocalEndpointStandIn } from './data/clients/local-endpoint-stand-in.test-helper';
 import { createWebClients } from './data/clients/web-clients';
-import { getFolderSync } from './folder-sync-store';
+import { announceFolderSync, getFolderSync } from './folder-sync-store';
 import { getLegacyConflictNoticeSnapshot } from './legacy-conflict-notice';
 import {
   getEarlierBrainsNoticeSnapshot,
@@ -180,6 +180,23 @@ describe('refreshServerInfo', () => {
         current: { runtimeVersion: '0.0.0-unknown', protocolVersion: 1 },
       }),
     );
+  });
+
+  test('a pause announced while the status is being read outlives the older answer', async () => {
+    serveBrainServerReads({ status: { folderSync: { kind: 'syncing', repositories: [] } } });
+    const refresh = refreshServerInfo(poolDouble());
+    const paused: NonNullable<BrainServerStatus['folderSync']> = {
+      kind: 'paused',
+      repositories: [{ path: '', lockedBranch: 'main', checkedOutBranch: 'feature' }],
+      pauses: [{ kind: 'mismatch', path: '', lockedBranch: 'main', checkedOutBranch: 'feature' }],
+      action: 'switch',
+    };
+    announceFolderSync(paused);
+    await refresh;
+    expect(getFolderSync()).toEqual(paused);
+
+    await refreshServerInfo(poolDouble());
+    expect(getFolderSync()).toEqual({ kind: 'syncing', repositories: [] });
   });
 
   test('the saved state vectors reach the pool decoded, and one that is not base64 is skipped', async () => {

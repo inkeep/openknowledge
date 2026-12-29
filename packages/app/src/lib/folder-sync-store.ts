@@ -9,6 +9,7 @@ import { registerBrainScopeReset } from './brain-scope';
 
 let current: FolderSync | null = null;
 let currentKey = 'null';
+let announcements = 0;
 const listeners = new Set<() => void>();
 
 export function getFolderSync(): FolderSync | null {
@@ -38,6 +39,18 @@ export function setFolderSync(next: FolderSyncReport | undefined): void {
   for (const listener of listeners) listener();
 }
 
+export function announceFolderSync(next: FolderSyncReport | undefined): void {
+  announcements += 1;
+  setFolderSync(next);
+}
+
+export function startFolderSyncRead(): (read: FolderSyncReport | undefined) => void {
+  const before = announcements;
+  return (read) => {
+    if (announcements === before) setFolderSync(read);
+  };
+}
+
 export function subscribeFolderSync(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -49,4 +62,7 @@ export function useFolderSync(): FolderSync | null {
   return useSyncExternalStore(subscribeFolderSync, getFolderSync, getFolderSync);
 }
 
-registerBrainScopeReset(() => setFolderSync(undefined));
+registerBrainScopeReset(() => {
+  announcements = 0;
+  setFolderSync(undefined);
+});

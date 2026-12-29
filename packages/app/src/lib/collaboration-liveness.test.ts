@@ -258,6 +258,43 @@ describe('collaboration liveness awareness', () => {
     expect(socket.sentKinds().slice(afterAnnounce)).toContain(AWARENESS_FRAME);
   });
 
+  const PERSON = { user: { name: 'Ada' } };
+  const WATCHER = { watching: true };
+  const SERVER = { agentPresence: { agent: {} } };
+  test.each([
+    ['a person among 20 people answers', PERSON, { people: 20, watchers: 0 }, [AWARENESS_FRAME]],
+    ['a person among 21 people does not answer', PERSON, { people: 21, watchers: 0 }, []],
+    [
+      'a watcher beside a person and 20 watchers does not',
+      WATCHER,
+      { people: 1, watchers: 20 },
+      [],
+    ],
+    [
+      'a watcher among 21 watchers answers the first person',
+      WATCHER,
+      { people: 0, watchers: 21 },
+      [AWARENESS_FRAME],
+    ],
+  ])('%s when somebody else arrives', async (_label, local, { people, watchers }, answer) => {
+    const { liveness } = enabledLiveness();
+    const { provider, socket } = await connectedProvider(liveness);
+    const awareness = provider.awareness;
+    if (!awareness) throw new Error('expected awareness');
+    for (const state of [
+      SERVER,
+      ...Array.from({ length: people }, () => PERSON),
+      ...Array.from({ length: watchers }, () => WATCHER),
+    ])
+      applyAwarenessUpdate(awareness, remoteState(state), provider);
+    awareness.setLocalState(local);
+    const beforeNewcomer = socket.sent.length;
+
+    applyAwarenessUpdate(awareness, remoteState({ user: { name: 'Grace' } }), provider);
+
+    expect(socket.sentKinds().slice(beforeNewcomer)).toEqual(answer);
+  });
+
   test('without the capability a lone state renews and a new peer gets no extra announcement', async () => {
     const ticker = new ManualTicker();
     const liveness = new CollaborationLiveness(ticker);

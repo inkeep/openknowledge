@@ -77,6 +77,7 @@ import {
   directoryScopeOf,
   isReservedForUserTree,
   isSystemDoc,
+  type ServerInfoFields,
   SYSTEM_DOC_NAME,
 } from './cc1-broadcast.ts';
 import { runAppVersionFloorGuard, runClientFormatGuard } from './client-format-guard.ts';
@@ -933,12 +934,12 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         return undefined;
       }
     };
-    const emitServerInfo = (): void =>
-      broadcaster.emitServerInfo(serverInstanceId, {
-        currentBranch: options.currentBranch?.(),
-        projectOpen: options.projectOpen?.(),
-        folderSync: options.folderSyncState?.(),
-      });
+    const serverInfo = (): ServerInfoFields => ({
+      currentBranch: options.currentBranch?.(),
+      projectOpen: options.projectOpen?.(),
+      folderSync: options.folderSyncState?.(),
+    });
+    const emitServerInfo = (): void => broadcaster.emitServerInfo(serverInstanceId, serverInfo());
     startupCleanup.push(() => broadcaster.destroy());
     const agentPresence = new AgentPresenceBroadcaster(hocuspocus, {
       expiry: awarenessUpkeep ? 'while-watched' : 'always',
@@ -1505,7 +1506,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
           }
           if (documentName !== SYSTEM_DOC_NAME) return;
           agentPresence.reviewExpiry();
-          emitServerInfo();
+          broadcaster.sendServerInfo(connection, serverInstanceId, serverInfo());
           if (!options.singleFilePreview) return;
           const [path] = registry.list();
           if (path === undefined) return;

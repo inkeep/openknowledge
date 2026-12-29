@@ -1,3 +1,4 @@
+import { CC1ServerInfoPayloadSchema } from '@inkeep/openknowledge-core/schemas/cc1';
 import { expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
 import { listenBrainCollab } from './brain-collab.test-helper.ts';
@@ -85,4 +86,19 @@ test('the system channel refuses document content from a client its host made wr
 
   const subscriber = await connect();
   expect(Y.encodeStateAsUpdate(subscriber.doc)).toEqual(EMPTY_STATE);
+});
+
+test('a window that joins is told about the server, and the windows already there are not told again', async () => {
+  const connect = await startSystemChannel();
+  const told = ({ announcements }: Awaited<ReturnType<typeof connect>>) =>
+    announcements.map((payload) => CC1ServerInfoPayloadSchema.parse(JSON.parse(payload)));
+  const info = expect.objectContaining({ serverInstanceId: 'system-channel-test' });
+  const first = await connect();
+  await expect.poll(() => told(first)).toEqual([info]);
+
+  const second = await connect();
+  await expect.poll(() => told(second)).toEqual([info]);
+
+  await first.sendUpdate(EMPTY_STATE);
+  expect(told(first)).toEqual([info]);
 });

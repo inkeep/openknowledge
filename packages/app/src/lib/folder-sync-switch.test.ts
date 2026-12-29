@@ -3,7 +3,7 @@ import type { FolderSync } from '@inkeep/openknowledge-core/schemas/cc1';
 import { afterEach, expect, test, vi } from 'vitest';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { switchBrainScope } from './brain-scope';
-import { getFolderSync, setFolderSync } from './folder-sync-store';
+import { announceFolderSync, getFolderSync, setFolderSync } from './folder-sync-store';
 import { folderSyncWayOut, requestFolderSyncSwitch } from './folder-sync-switch';
 
 const rig = vi.hoisted(() => ({
@@ -44,6 +44,24 @@ test('a switch answer for this brain shows its new state', async () => {
 
   expect(answer).toEqual({ kind: 'switched' });
   expect(getFolderSync()).toEqual(FIRST_BRAIN_SYNCING);
+});
+
+test('a pause announced while a switch is under way outlives its answer', async () => {
+  const answer = Promise.withResolvers<unknown>();
+  rig.switch.mockReturnValue(answer.promise);
+  const pending = requestFolderSyncSwitch({
+    action: 'switch',
+    branches: ['feature'],
+    expected: 'feature',
+    confirmed: [{ path: '', branch: 'feature' }],
+  });
+  await vi.waitFor(() => expect(rig.switch).toHaveBeenCalledOnce());
+
+  announceFolderSync(OTHER_BRAIN_PAUSED);
+  answer.resolve(FIRST_BRAIN_SYNCING);
+
+  expect(await pending).toEqual({ kind: 'switched' });
+  expect(getFolderSync()).toEqual(OTHER_BRAIN_PAUSED);
 });
 
 test('a switch answer that arrives after another brain opened leaves that brain state alone', async () => {

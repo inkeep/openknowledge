@@ -128,6 +128,20 @@ function contentPayload(docs: readonly string[] | undefined, seq: number): strin
   );
 }
 
+function serverInfoPayload(serverInstanceId: string, fields: ServerInfoFields): string {
+  return JSON.stringify(
+    CC1ServerInfoPayloadSchema.parse({
+      v: CC1_CONTRACT_VERSION,
+      ch: CC1_CHANNEL_SERVER_INFO,
+      seq: 0,
+      serverInstanceId,
+      ...(fields.currentBranch === undefined ? {} : { currentBranch: fields.currentBranch }),
+      ...(fields.projectOpen === undefined ? {} : { projectOpen: fields.projectOpen }),
+      ...(fields.folderSync === undefined ? {} : { folderSync: fields.folderSync }),
+    }),
+  );
+}
+
 export interface CC1SignalScope {
   readonly dirs: readonly string[];
 }
@@ -375,6 +389,14 @@ export class CC1Broadcaster {
     );
   }
 
+  sendServerInfo(
+    subscriber: SignalSubscriber,
+    serverInstanceId: string,
+    fields: ServerInfoFields = {},
+  ): void {
+    subscriber.sendStateless(serverInfoPayload(serverInstanceId, fields));
+  }
+
   emitServerInfo(serverInstanceId: string, fields: ServerInfoFields = {}): void {
     try {
       const doc = this.hocuspocus.documents.get(SYSTEM_DOC_NAME);
@@ -386,16 +408,7 @@ export class CC1Broadcaster {
         incrementCC1BroadcastDrop();
         return;
       }
-      const payload = CC1ServerInfoPayloadSchema.parse({
-        v: CC1_CONTRACT_VERSION,
-        ch: CC1_CHANNEL_SERVER_INFO,
-        seq: 0,
-        serverInstanceId,
-        ...(fields.currentBranch === undefined ? {} : { currentBranch: fields.currentBranch }),
-        ...(fields.projectOpen === undefined ? {} : { projectOpen: fields.projectOpen }),
-        ...(fields.folderSync === undefined ? {} : { folderSync: fields.folderSync }),
-      });
-      doc.broadcastStateless(JSON.stringify(payload));
+      doc.broadcastStateless(serverInfoPayload(serverInstanceId, fields));
       incrementCC1Broadcast();
       setCC1LastSeq(CC1_CHANNEL_SERVER_INFO, 0);
     } catch (err) {

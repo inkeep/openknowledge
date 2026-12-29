@@ -18,6 +18,7 @@ const SERVER = Symbol('server');
 interface CollabDocClient {
   readonly doc: Y.Doc;
   readonly scope: 'readonly' | 'read-write';
+  readonly announcements: readonly string[];
   replaceSource(text: string): Promise<boolean>;
   sendUpdate(update: Uint8Array): Promise<boolean>;
   handshake(): Promise<boolean>;
@@ -60,6 +61,7 @@ export async function connectCollabDocClient(
   const expectAck = (): Promise<boolean> => new Promise((resolve) => acks.push(resolve));
   const handshake = Promise.withResolvers<boolean>();
   const serverClosed = Promise.withResolvers<string>();
+  const announcements: string[] = [];
   let handshakeReplied = false;
   let timesAskedForEverything = 0;
   const { promise: failure, reject: fail } = Promise.withResolvers<never>();
@@ -109,6 +111,10 @@ export async function connectCollabDocClient(
       acks.shift()?.(decoding.readVarUint(decoder) === 1);
       return;
     }
+    if (type === MessageType.Stateless) {
+      announcements.push(decoding.readVarString(decoder));
+      return;
+    }
     if (type !== MessageType.Sync && type !== MessageType.SyncReply) return;
     const reply = header(documentName, MessageType.Sync);
     const syncType = readSyncMessage(decoder, reply, doc, SERVER);
@@ -150,6 +156,7 @@ export async function connectCollabDocClient(
   return {
     doc,
     scope: granted,
+    announcements,
     replaceSource(text) {
       const saved = expectAck();
       const source = doc.getText('source');

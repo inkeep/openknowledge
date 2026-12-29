@@ -14,7 +14,7 @@ import { CollaborationSession } from '@/lib/collaboration-session';
 import { queryClient, readFailedAgain } from '@/lib/data/query-client';
 import { DERIVED_VIEW_SIGNAL_INTERVAL_MS } from '@/lib/derived-view-signal-throttle';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
-import { getFolderSync, setFolderSync } from '@/lib/folder-sync-store';
+import { getFolderSync, setFolderSync, startFolderSyncRead } from '@/lib/folder-sync-store';
 import type { CollaborationProviderConfiguration } from '@/lib/managed-collaboration-provider';
 import { pollWhileActive } from '@/lib/page-polling';
 import { BRAIN_CHANGES, createFreshness, stampFetch } from '@/lib/return-refresh';
@@ -346,6 +346,7 @@ test('a pause and a branch switch of a synced folder reach the window with the s
     repositories: [{ path: '', lockedBranch: 'feature', checkedOutBranch: 'feature' }],
   };
   const channel = openSystemChannel();
+  const finishOlderRead = startFolderSyncRead();
 
   for (const [folderSync, currentBranch] of [
     [paused, 'main'],
@@ -360,5 +361,7 @@ test('a pause and a branch switch of a synced folder reach the window with the s
     expect(getFolderSync()).toEqual(folderSync);
     expect(page.updateServerInstanceId).toHaveBeenLastCalledWith('instance-1');
   }
+  finishOlderRead(paused);
+  expect(getFolderSync()).toEqual(switched);
   expect(page.refreshServerInfo).not.toHaveBeenCalled();
 });

@@ -9,7 +9,7 @@ import {
   type FolderSyncPause,
 } from '@inkeep/openknowledge-core/schemas/cc1';
 import { getBrainScopeGeneration } from './brain-scope';
-import { setFolderSync } from './folder-sync-store';
+import { startFolderSyncRead } from './folder-sync-store';
 import { connectLocalApi } from './local-api-client';
 
 interface ConfirmedBranch {
@@ -113,8 +113,9 @@ export async function requestFolderSyncSwitch(
       timeoutMs: FOLDER_SYNC_SWITCH_TIMEOUT_MS,
     });
     if (api === undefined) return { kind: 'failed' };
+    const reportFolderSync = startFolderSyncRead();
     const folderSync = await api.folderSync.switch(switchRequest(wayOut));
-    if (generation === getBrainScopeGeneration()) setFolderSync(folderSync);
+    if (generation === getBrainScopeGeneration()) reportFolderSync(folderSync);
     return { kind: 'switched' };
   } catch (error) {
     const refused = refusedAnswer(error);
