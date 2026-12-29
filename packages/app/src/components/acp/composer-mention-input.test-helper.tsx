@@ -80,6 +80,7 @@ export function MockComposerMentionInput({
       if (localRef.current) localRef.current.value = '';
       notify();
     },
+    followSent: () => ({ takeOut: () => {}, stop: () => {} }),
     setText: (text: string) => {
       if (localRef.current) localRef.current.value = text;
       notify();

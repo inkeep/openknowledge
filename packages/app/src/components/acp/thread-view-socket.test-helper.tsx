@@ -205,6 +205,20 @@ export async function nextFrame(op: string, count: number): Promise<string> {
   return reqId;
 }
 
+export async function sendAwaitingReceipt(
+  op: 'prompt' | 'steer',
+  press: () => Promise<void>,
+): Promise<string> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await press();
+    await expect.poll(() => framesOf(op)).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+  return framesOf(op)[0]?.reqId ?? expect.unreachable(`the ${op} frame names its request`);
+}
+
 export async function typeDraft(threadId: string, text: string): Promise<void> {
   await act(async () =>
     stageThreadDraftContent(threadId, {

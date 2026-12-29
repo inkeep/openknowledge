@@ -313,6 +313,25 @@ function saveComposerDraft(
   return false;
 }
 
+function storedWords(place: ThreadDraftPlace): string | null {
+  const item = itemAt(place);
+  const stored = item === undefined ? null : readStored(item);
+  return stored && JSON.stringify(contentOf(stored));
+}
+
+function saveAsWritten(
+  written: { current: string | null },
+  place: ThreadDraftPlace,
+  draft: StoredThreadDraftContent,
+  unsent?: { readonly leftInUnsentChat?: true },
+): boolean {
+  const before = storedWords(place);
+  const saved = saveComposerDraft(place, draft, unsent);
+  const after = storedWords(place);
+  if (saved || after !== before) written.current = after;
+  return saved;
+}
+
 export function warnOnceWhenUnsaved(
   threadId: string,
   warned: { current: boolean },
@@ -334,8 +353,9 @@ export function warnOnceWhenUnsaved(
 export function useThreadDraftAutosave(
   threadId: string,
   client: AgentThreadClient,
-): (draft: StoredThreadDraftContent) => void {
+): (draft: StoredThreadDraftContent, change?: 'sent-part-taken-out') => void {
   const shown = useShownBrain();
+  const written = useRef<string | null>(null);
   const latest = useRef<StoredThreadDraftContent | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const warned = useRef(false);
@@ -350,7 +370,7 @@ export function useThreadDraftAutosave(
       timer.current = null;
       const model = pageLeaving ? client.getThreadModel(threadId) : null;
       const unsent = detached || (pageLeaving && (model === null || !threadHasUserMessage(model)));
-      const saved = saveComposerDraft(place, draft, unsent ? { leftInUnsentChat: true } : {});
+      const saved = saveAsWritten(written, place, draft, unsent ? { leftInUnsentChat: true } : {});
       if (!pageLeaving) warnOnceWhenUnsaved(threadId, warned, saved);
     };
     const saveAsPageLeaves = () => save(true);
@@ -361,14 +381,19 @@ export function useThreadDraftAutosave(
       latest.current = null;
     };
   }, [client, threadId, shown]);
-  return (draft) => {
+  return (draft, change) => {
     const place = threadDraftPlace(threadId, shown);
     if (place === null) return;
     latest.current = draft;
+    const save = () => warnOnceWhenUnsaved(threadId, warned, saveAsWritten(written, place, draft));
+    if (change === 'sent-part-taken-out' && timer.current === null) {
+      if (storedWords(place) === written.current) save();
+      return;
+    }
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       timer.current = null;
-      warnOnceWhenUnsaved(threadId, warned, saveComposerDraft(place, draft));
+      save();
     }, SAVE_DELAY_MS);
   };
 }

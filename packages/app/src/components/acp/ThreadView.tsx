@@ -783,9 +783,15 @@ export function ThreadView({
   const uploadsPending = pendingUploads.length > 0;
   const composerText = (): string => composerInstruction(composerRef.current);
   const saveDraftSoon = useThreadDraftAutosave(info.threadId, client);
-  const saveComposerDraftSoon = (doc: JSONContent | null | undefined): void => {
+  const saveComposerDraftSoon = (
+    doc: JSONContent | null | undefined,
+    change?: 'sent-part-taken-out',
+  ): void => {
     if (doc == null) return;
-    saveDraftSoon({ doc, passages: attachments.getAttachments().filter(isPassageAttachment) });
+    saveDraftSoon(
+      { doc, passages: attachments.getAttachments().filter(isPassageAttachment) },
+      change,
+    );
   };
   const saveDraftWithAttachments = useEffectEvent(() =>
     saveComposerDraftSoon(composerRef.current?.getDoc()),
@@ -812,7 +818,7 @@ export function ThreadView({
     )
       return;
     const stored = loadStoredThreadDraft(threadDraftPlace(info.threadId, draftBrain));
-    if (stored !== null) composer.setDoc(stored.doc);
+    if (stored !== null) composer.setDoc(stored.doc, 'restore');
     const held = attachments.getAttachments();
     const missing = withDraftFiles(
       held.some(isPassageAttachment) ? [] : (stored?.passages ?? []),
@@ -820,8 +826,21 @@ export function ThreadView({
     );
     if (missing.length > 0) attachments.appendParts(missing);
   };
-  const clearSentDraft = (): void => {
-    composerRef.current?.clear();
+  const clearSentDraft = (
+    draftKey: string,
+    doc: string | null,
+    sent: ReturnType<ComposerMentionInputHandle['followSent']> | undefined,
+  ): void => {
+    const composer = composerRef.current;
+    if (composer === null || !isLatestDispatch(currentComposerSend(), draftKey)) return;
+    if (doc !== JSON.stringify(composer.getDoc())) {
+      const nextIsLeaving = currentComposerSend().inFlight.some(
+        ({ dispatch }) => dispatch === null,
+      );
+      if (!nextIsLeaving) sent?.takeOut();
+      return;
+    }
+    composer.clear('sent');
     removeStoredThreadDraft(threadDraftPlace(info.threadId, draftBrain));
   };
   const uploads = useRef(new Set<Promise<void>>());
@@ -1364,6 +1383,7 @@ export function ThreadView({
       attachments.getAttachments().map(attachments.selectionOf),
     ]);
     if (sendComposer({ kind: 'draft-submitted', draftKey, via: 'steer' }) === null) return;
+    const sent = composerRef.current?.followSent();
     const scope = getBrainScopeSignal();
     const leaves = getBrainScopeLeaveCount();
     const operation = async () => {
@@ -1401,16 +1421,15 @@ export function ThreadView({
         return;
       }
       attachments.clearSent(ready);
-      if (
-        isLatestDispatch(currentComposerSend(), draftKey) &&
-        doc === JSON.stringify(composerRef.current?.getDoc())
-      )
-        clearSentDraft();
+      clearSentDraft(draftKey, doc, sent);
       sendComposer({ kind: 'message-accepted' });
       followAgentOnSend(visit);
       scrollApiRef.current?.scrollToEnd();
     };
-    await operation().finally(() => sendComposer({ kind: 'draft-settled', draftKey }));
+    await operation().finally(() => {
+      sent?.stop();
+      sendComposer({ kind: 'draft-settled', draftKey });
+    });
   };
 
   useEffect(() => {
@@ -1722,6 +1741,7 @@ export function ThreadView({
     const draftKey = JSON.stringify([doc, selected.map(attachments.selectionOf)]);
     if (sendComposer({ kind: 'draft-submitted', draftKey, via: 'send' }) === null)
       return record('duplicate');
+    const sent = only === undefined ? composerRef.current?.followSent() : undefined;
     sendingParts.current = selected;
     const scope = getBrainScopeSignal();
     const leaves = getBrainScopeLeaveCount();
@@ -1763,12 +1783,7 @@ export function ThreadView({
       if (only !== undefined) attachments.clearSent(only);
       else {
         attachments.clearSent(ready);
-        if (
-          isLatestDispatch(currentComposerSend(), draftKey) &&
-          doc === JSON.stringify(composerRef.current?.getDoc())
-        ) {
-          clearSentDraft();
-        }
+        clearSentDraft(draftKey, doc, sent);
       }
       return 'sent';
     };
@@ -1778,6 +1793,7 @@ export function ThreadView({
         throw error;
       })
       .finally(() => {
+        sent?.stop();
         sendingParts.current = null;
         sendComposer({ kind: 'draft-settled', draftKey });
       });
@@ -6118,7 +6134,7 @@ function ThreadComposer({
   settingsTriggerRef: RefObject<HTMLButtonElement | null>;
   composerDisabled: boolean;
   onComposerReady: () => void;
-  onComposerContentChange: (doc: JSONContent) => void;
+  onComposerContentChange: (doc: JSONContent, change?: 'sent-part-taken-out') => void;
   mentionRecency: MentionRecency;
   onSubmit: () => void;
   submissionBusy: boolean;

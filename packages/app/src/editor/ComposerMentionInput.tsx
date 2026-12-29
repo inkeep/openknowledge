@@ -32,6 +32,7 @@ import {
   setSlashCommands,
   slashMenuOffersLeadingCommand,
 } from '@/editor/composer-mention/composer-slash-command';
+import { followSentPart, SENT_PART_TAKEN_OUT } from '@/editor/sent-part';
 import { collectAllFiles } from '@/lib/acp/image-attachment';
 import { cn } from '@/lib/utils';
 
@@ -50,11 +51,12 @@ export interface ComposerMentionInputHandle {
   refuseDrop: (reason: string) => void;
   focusEnd: () => void;
   blur: () => void;
-  clear: () => void;
+  clear: (reason?: 'sent') => void;
+  followSent: () => { takeOut: () => void; stop: () => void };
   setText: (text: string) => void;
   appendText: (text: string) => boolean;
   getDoc: () => JSONContent | null;
-  setDoc: (doc: JSONContent) => boolean;
+  setDoc: (doc: JSONContent, source?: 'restore') => boolean;
   prependDoc: (doc: JSONContent) => void;
   getContent: () => {
     instruction: string;
@@ -98,7 +100,7 @@ export function ComposerMentionInput({
   ariaLabel: string;
   ariaDescribedBy?: string;
   onEmptyChange: (isEmpty: boolean) => void;
-  onContentChange?: (doc: JSONContent) => void;
+  onContentChange?: (doc: JSONContent, change?: 'sent-part-taken-out') => void;
   onMentionsChange?: (mentions: string[]) => void;
   onReady?: () => void;
   onSubmit: () => void;
@@ -183,9 +185,12 @@ export function ComposerMentionInput({
     onTransaction: ({ editor }) => {
       setSlashMenuOffers(slashMenuOffersLeadingCommand(editor));
     },
-    onUpdate: ({ editor }) => {
+    onUpdate: ({ editor, transaction }) => {
       onEmptyChangeRef.current(isComposerEmpty(editor));
-      onContentChangeRef.current?.(editor.getJSON());
+      onContentChangeRef.current?.(
+        editor.getJSON(),
+        transaction.getMeta(SENT_PART_TAKEN_OUT) ? 'sent-part-taken-out' : undefined,
+      );
       onMentionsChangeRef.current?.(serializeComposerContent(editor).mentions);
       setSlashHint(resolveSlashTokenHint(composerFirstLineText(editor), getSlashCommands(editor)));
     },
@@ -268,7 +273,25 @@ export function ComposerMentionInput({
       },
       focusEnd: () => editor?.commands.focus('end'),
       blur: () => editor?.commands.blur(),
-      clear: () => editor?.commands.clearContent(true),
+      clear: (reason?: 'sent') =>
+        editor
+          ?.chain()
+          .setMeta('addToHistory', reason !== 'sent')
+          .clearContent(true)
+          .run(),
+      followSent: () => {
+        const sent = followSentPart(editor);
+        let accepted = false;
+        return {
+          takeOut: () => {
+            accepted = true;
+            sent.takeOut();
+          },
+          stop: () => {
+            if (!accepted) sent.stop();
+          },
+        };
+      },
       setText: (text: string) => {
         if (!editor) return;
         editor.commands.setContent(composerDocOf(text).content);
@@ -287,9 +310,13 @@ export function ComposerMentionInput({
         return inserted;
       },
       getDoc: () => (editor ? editor.getJSON() : null),
-      setDoc: (doc: JSONContent) => {
+      setDoc: (doc: JSONContent, source?: 'restore') => {
         if (!editor || editor.isDestroyed) return false;
-        const applied = editor.commands.setContent(doc);
+        const applied = editor
+          .chain()
+          .setMeta('addToHistory', source !== 'restore')
+          .setContent(doc)
+          .run();
         if (applied) {
           reconcileCommandNodes(editor);
           notifyContentMutation();

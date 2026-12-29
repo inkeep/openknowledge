@@ -85,6 +85,7 @@ vi.doMock('@/editor/ComposerMentionInput', async (importOriginal) => {
           onEmptyChange(text.trim() === '');
         },
         appendText: () => true,
+        followSent: () => expect.unreachable(),
         getDoc: () => null,
         setDoc: () => false,
         prependDoc: () => {},

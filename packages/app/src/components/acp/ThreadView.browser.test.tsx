@@ -974,9 +974,9 @@ describe('ThreadView steer now', () => {
   test.each([
     { meanwhile: 'a file is attached', typed: 'Read the first file instead', left: '' },
     {
-      meanwhile: 'more is typed',
-      typed: 'Read the first file instead, then the second',
-      left: 'Read the first file instead, then the second',
+      meanwhile: 'the words are changed',
+      typed: 'Read the second file instead',
+      left: 'Read the second file instead',
     },
   ])(
     'Steer now clears sent attachments when $meanwhile before the steer is confirmed',

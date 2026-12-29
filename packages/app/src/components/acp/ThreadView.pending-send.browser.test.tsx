@@ -11,6 +11,7 @@ import {
   nextFrame,
   receive,
   resetThreadView,
+  sendAwaitingReceipt,
   showThread,
   threadRoot,
 } from './thread-view-socket.test-helper';
@@ -307,3 +308,68 @@ test('Steer now and Send pressed on one draft send it once', async () => {
   expect(framesOf('steer')).toHaveLength(1);
   expect(framesOf('prompt')).toHaveLength(0);
 });
+
+test.for(['Send', 'Steer now'] as const)(
+  '%s leaves the follow-up and its cursor in place when the receipt arrives',
+  async (via) => {
+    const { control, op } = VIAS[via];
+    const info = await openRunningThread();
+    await draft(info, REVIEW, [NOTES]);
+    const reqId = await sendAwaitingReceipt(op, () => page.getByTestId(control).click());
+    await composer.click();
+    await userEvent.keyboard('{End}Lest{ArrowLeft}{ArrowLeft}{ArrowLeft}a');
+    await expect.element(composer).toMatchTextContent('Laest');
+    await act(async () => stageThreadDraftContent(info.threadId, { attachments: [PASSAGE] }));
+    await accept(reqId);
+    await settled();
+
+    await userEvent.keyboard('t');
+    expect(composer.element().textContent).toBe('Latest');
+    await page.getByTestId(control).click();
+    await nextFrame(op, 2);
+    expect(framesOf(op)[1]).toMatchObject({ content: 'Latest', attachments: [PASSAGE] });
+  },
+);
+
+test('Steer now, pressed twice on a follow-up around the first receipt, sends it once and leaves an empty box', async () => {
+  const checks = fileChecks();
+  const info = await openRunningThread();
+  await composer.click();
+  await userEvent.keyboard('Report');
+  const first = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  await userEvent.keyboard(' later');
+  await act(async () => stageThreadDraftContent(info.threadId, { attachments: [NOTES] }));
+  checks.hold();
+  await page.getByTestId('agent-thread-steer').click();
+  await expect.poll(() => checks.waiting()).toBe(1);
+
+  await accept(first);
+  await page.getByTestId('agent-thread-steer').click();
+  expect(checks.waiting()).toBe(1);
+
+  await act(async () => checks.answer('exists'));
+  const steered = await nextFrame('steer', 1);
+  expect(framesOf('steer')[0]).toMatchObject({ content: 'Report later', attachments: [NOTES] });
+  await accept(steered);
+  await settled();
+  expect(composer.element().textContent).toBe('');
+  expect(framesOf('steer')).toHaveLength(1);
+});
+
+test.for(['Send', 'Steer now'] as const)(
+  'a message refused after %s stays in the box together with what was typed behind it',
+  async (via) => {
+    const { control, op } = VIAS[via];
+    await openRunningThread();
+    await composer.click();
+    await userEvent.keyboard('Report');
+    const reqId = await sendAwaitingReceipt(op, () => page.getByTestId(control).click());
+    await composer.click();
+    await userEvent.keyboard('{End} later');
+    await receive({ op: 'error', reqId, code: 'capacity', message: 'at capacity' });
+    await expect
+      .poll(() => threadRoot().getAttribute('data-composer-send-state'))
+      .toBe('refused:capacity');
+    expect(composer.element().textContent).toBe('Report later');
+  },
+);

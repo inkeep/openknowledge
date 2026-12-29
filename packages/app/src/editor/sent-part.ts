@@ -1,7 +1,9 @@
 import type { Editor, EditorEvents } from '@tiptap/core';
+import { closeHistory } from '@tiptap/pm/history';
 import type { Node } from '@tiptap/pm/model';
 import { type EditorState, Selection, type Transaction } from '@tiptap/pm/state';
-import { markMentionsPlaced } from './comment-mention-menu';
+
+export const SENT_PART_TAKEN_OUT = 'sentPartTakenOut';
 
 function changesBefore(position: number, transactions: readonly Transaction[]): boolean {
   let changed = false;
@@ -30,7 +32,7 @@ function firstWordAfter(position: number, doc: Node): number | null {
 }
 
 function onlyAfter(position: number, state: EditorState): Transaction | null {
-  const transaction = state.tr.setMeta('addToHistory', false);
+  const transaction = state.tr.setMeta('addToHistory', false).setMeta(SENT_PART_TAKEN_OUT, true);
   const start = firstWordAfter(position, state.doc);
   if (start === null) return transaction.delete(0, state.doc.content.size);
   const $start = state.doc.resolve(start);
@@ -42,9 +44,10 @@ function onlyAfter(position: number, state: EditorState): Transaction | null {
   return transaction;
 }
 
-export function followSentPart(editor: Editor) {
-  const end = Selection.atEnd(editor.state.doc).to;
+export function followSentPart(editor: Editor, beforeTakingOut?: () => void) {
+  let end = Selection.atEnd(editor.state.doc).to;
   editor.commands.setTextSelection(end);
+  editor.view.dispatch(closeHistory(editor.state.tr));
   let intact = true;
   let due = false;
   const takeOut = (): boolean => {
@@ -54,13 +57,14 @@ export function followSentPart(editor: Editor) {
     stop();
     const transaction = intact ? onlyAfter(end, editor.state) : null;
     if (transaction !== null) {
-      markMentionsPlaced(editor);
+      beforeTakingOut?.();
       editor.view.dispatch(transaction);
     }
     return true;
   };
   const follow = ({ transaction, appendedTransactions }: EditorEvents['transaction']) => {
-    if (changesBefore(end, [transaction, ...appendedTransactions])) intact = false;
+    if (transaction.getMeta(SENT_PART_TAKEN_OUT)) end = transaction.mapping.map(end);
+    else if (changesBefore(end, [transaction, ...appendedTransactions])) intact = false;
     if (due) takeOut();
   };
   const stop = () => {

@@ -28,6 +28,7 @@ import { insertEmojiAtCaret } from '@/editor/components/EmojiInsertPopover';
 import { LinkEnd } from '@/editor/extensions/link-end';
 import { RedoKeys } from '@/editor/extensions/redo-keys';
 import { SuggestionCompositionEnd } from '@/editor/extensions/suggestion-ime';
+import { followSentPart } from '@/editor/sent-part';
 import { ARRIVED_WHOLE_META } from '@/editor/suggestion-menu/suggestion-trigger';
 import {
   knownMentionCandidates,
@@ -59,7 +60,6 @@ import {
   commentMentionKey,
   contentFromCommentDraft,
 } from './comment-rich-text';
-import { followSentPart } from './comment-sent-part';
 import type { MentionableAgent } from './use-mentionable-agents';
 
 const NO_AGENTS: readonly MentionableAgent[] = [];
@@ -87,7 +87,7 @@ function inputHandle(editor: Editor | null): CommentMentionInputHandle {
     followSent: () => {
       stopFollowing();
       if (editor === null) return () => false;
-      const sent = followSentPart(editor);
+      const sent = followSentPart(editor, () => markMentionsPlaced(editor));
       stopFollowing = sent.stop;
       return sent.takeOut;
     },

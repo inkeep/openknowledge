@@ -5,7 +5,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import type { JSONContent } from '@tiptap/core';
 import { type ReactNode, StrictMode, useSyncExternalStore } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import type { ResolvedNavigationTarget } from '@/components/navigation-targets';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { noticeTitlesUntilNow, shownNotices } from '@/components/ui/base-toast.test-helper';
@@ -27,6 +27,7 @@ import {
   KEPT_THREAD_DRAFTS,
   loadStoredDraftFiles,
   loadStoredThreadDraft,
+  removeStoredThreadDraft,
   saveStoredThreadDraft,
   threadDraftPlace,
 } from '@/lib/acp/thread-draft-storage';
@@ -52,6 +53,7 @@ import {
   receive,
   renderThread,
   resetThreadView,
+  sendAwaitingReceipt,
   showThread,
   threadRoot,
 } from './thread-view-socket.test-helper';
@@ -1104,6 +1106,12 @@ function refuseToStore({ data }: Pick<PassageAttachment, 'data'>) {
   });
   onTestFinished(() => refuse.mockRestore());
   return refuse;
+}
+
+function refusedValues({ mock }: ReturnType<typeof refuseToStore>) {
+  return mock.calls.flatMap(([, value], call) =>
+    mock.results[call]?.type === 'throw' ? [value] : [],
+  );
 }
 
 test('a passage the browser has no room for, added with no typed text, leaves the passage saved before it', async () => {
@@ -2769,3 +2777,285 @@ test('a message waiting for its agent leaves without the page taken out before S
   await nextFrame('prompt', 1);
   expect(framesOf('prompt')[0]?.attachments ?? []).toEqual([]);
 });
+
+const UNDO = '{ControlOrMeta>}z{/ControlOrMeta}';
+const NO_WORDS = { type: 'doc', content: [{ type: 'paragraph' }] };
+
+test('Undo after the first keystroke keeps the restored question', async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  await typeAndSave(info.threadId, 'Details');
+  resetThreadView();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  mountThread(info, [earlierMessage]);
+  await userEvent.click(composer());
+  await userEvent.keyboard('{End}?');
+  expect(composer().textContent).toBe('Details?');
+  await userEvent.keyboard(UNDO);
+  expect(composer().textContent).toBe('Details');
+});
+
+test.for(['before', 'after'] as const)(
+  'a follow-up saved %s acceptance is what the reopened chat holds',
+  async (when) => {
+    showBrain('Atlas');
+    const info = mountSentChat();
+    await typeAndSave(info.threadId, 'Earlier');
+    const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+    const accept = () => receive({ op: 'message_accepted', reqId });
+    await whileDraftsSave(async () => {
+      await userEvent.keyboard('Later');
+      if (when === 'after') await accept();
+    });
+    if (when === 'before') await whileDraftsSave(accept);
+    expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('Later'));
+    reopen(info);
+    expect(composer().textContent).toBe('Later');
+  },
+);
+
+test.for(['before the message is accepted', 'before the follow-up alone is saved'] as const)(
+  "another window's question saved %s stays saved until somebody types here",
+  async (when) => {
+    showBrain('Atlas');
+    const info = mountSentChat();
+    await typeAndSave(info.threadId, 'Earlier');
+    const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+    await whileDraftsSave(() => userEvent.keyboard('Later'));
+    expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('EarlierLater'));
+    const saveInOtherWindow = () =>
+      saveStoredThreadDraft(placeOf(info), wordsDoc('Another question'));
+    if (when === 'before the message is accepted') saveInOtherWindow();
+    await whileDraftsSave(async () => {
+      await receive({ op: 'message_accepted', reqId });
+      expect(composer().textContent).toBe('Later');
+      if (when === 'before the follow-up alone is saved') saveInOtherWindow();
+    });
+    expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('Another question'));
+    await whileDraftsSave(() => userEvent.keyboard('!'));
+    expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('Later!'));
+  },
+);
+
+test.for(['before', 'right after'] as const)(
+  "another window's question saved %s a message is accepted outlives closing the chat",
+  async (when) => {
+    showBrain('Atlas');
+    const info = mountSentChat();
+    await typeAndSave(info.threadId, 'Earlier');
+    const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+    await whileDraftsSave(() => userEvent.keyboard('Later'));
+    const saveInOtherWindow = () =>
+      saveStoredThreadDraft(placeOf(info), wordsDoc('Another question'));
+    if (when === 'before') saveInOtherWindow();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    await receive({ op: 'message_accepted', reqId });
+    expect(composer().textContent).toBe('Later');
+    if (when === 'right after') saveInOtherWindow();
+    resetThreadView();
+    expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('Another question'));
+  },
+);
+
+test('a follow-up that another window has sent does not come back when the first message is accepted here', async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  await typeAndSave(info.threadId, 'Earlier');
+  const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  await whileDraftsSave(() => userEvent.keyboard('Later'));
+  expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('EarlierLater'));
+  removeStoredThreadDraft(placeOf(info));
+  await whileDraftsSave(() => receive({ op: 'message_accepted', reqId }));
+  expect(composer().textContent).toBe('Later');
+  expect(loadStoredThreadDraft(placeOf(info))).toBeNull();
+});
+
+test("another window's question stays saved when the browser refused to save what was typed here", async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  await typeAndSave(info.threadId, 'Earlier');
+  const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  saveStoredThreadDraft(placeOf(info), wordsDoc('Another question'));
+  const refused = refuseToStore({ data: 'EarlierLater' });
+  await whileDraftsSave(() => userEvent.keyboard('Later'));
+  expect(refusedValues(refused)).not.toEqual([]);
+  expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('Another question'));
+  await whileDraftsSave(() => receive({ op: 'message_accepted', reqId }));
+  expect(composer().textContent).toBe('Later');
+  expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('Another question'));
+});
+
+test('a follow-up is saved alone when the browser had refused to save it with the message', async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  await typeAndSave(info.threadId, 'Earlier');
+  const first = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  await whileDraftsSave(() => receive({ op: 'message_accepted', reqId: first }));
+  expect(loadStoredThreadDraft(placeOf(info))).toBeNull();
+  const refused = refuseToStore({ data: 'Large' });
+  await whileDraftsSave(() => userEvent.keyboard('Large'));
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => framesOf('prompt')).toHaveLength(2);
+  await whileDraftsSave(() => userEvent.keyboard('Later'));
+  expect(refusedValues(refused)).toContainEqual(expect.stringContaining('LargeLater'));
+  expect(loadStoredThreadDraft(placeOf(info))).toBeNull();
+  await receive({ op: 'message_accepted', reqId: framesOf('prompt')[1]?.reqId ?? '' });
+  expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('Later'));
+});
+
+test('a passage that another window has added to the draft stays when the first message is accepted here', async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  await typeAndSave(info.threadId, 'Earlier');
+  const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  await whileDraftsSave(() => userEvent.keyboard('Later'));
+  const withPassage = { doc: wordsDoc('EarlierLater'), passages: [billingPassage] };
+  saveStoredThreadDraft(placeOf(info), withPassage.doc, { passages: withPassage.passages });
+  await whileDraftsSave(() => receive({ op: 'message_accepted', reqId }));
+  expect(composer().textContent).toBe('Later');
+  expect(loadStoredThreadDraft(placeOf(info))).toEqual(withPassage);
+});
+
+test('a window that only opens the chat meanwhile does not keep the sent words in the saved draft', async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  await typeAndSave(info.threadId, 'Earlier');
+  const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  await whileDraftsSave(() => userEvent.keyboard('Later'));
+  saveStoredThreadDraft(placeOf(info), wordsDoc('EarlierLater'), { now: Date.now() + 5_000 });
+  await receive({ op: 'message_accepted', reqId });
+  expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('Later'));
+});
+
+test("words typed just before a message is accepted are saved without it, also over another window's question", async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  await typeAndSave(info.threadId, 'Earlier');
+  const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  await whileDraftsSave(async () => {
+    await userEvent.keyboard('Later');
+    saveStoredThreadDraft(placeOf(info), wordsDoc('Another question'));
+    await receive({ op: 'message_accepted', reqId });
+  });
+  expect(loadStoredThreadDraft(placeOf(info))?.doc).toEqual(wordsDoc('Later'));
+});
+
+test.for([
+  { change: 'typed on', keys: ' After', left: wordsDoc('After') },
+  {
+    change: 'typed on from the middle of it, where the caret stood',
+    sent: 'Report{ArrowLeft}{ArrowLeft}',
+    keys: 'After',
+    left: wordsDoc('After'),
+  },
+  {
+    change: 'typed on in a new line',
+    keys: '{Shift>}{Enter}{/Shift}After',
+    left: wordsDoc('After'),
+  },
+  {
+    change: 'corrected in the middle',
+    keys: '{ArrowLeft}{ArrowLeft}{Backspace}a',
+    left: wordsDoc('Repart'),
+  },
+  {
+    change: 'replaced by text that begins the same',
+    keys: '{ControlOrMeta>}a{/ControlOrMeta}Report again',
+    left: wordsDoc('Report again'),
+  },
+  {
+    change: 'mistyped and put right',
+    keys: '{Backspace}t',
+    left: NO_WORDS,
+  },
+])(
+  'a sent message that is $change before it is accepted leaves the right words in the box',
+  async ({ sent = 'Report', keys, left }) => {
+    showBrain('Atlas');
+    const info = mountSentChat();
+    await userEvent.click(composer());
+    const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard(`${sent}{Enter}`));
+    expect(framesOf('prompt')[0]?.content).toBe('Report');
+    await userEvent.keyboard(keys);
+    await receive({ op: 'message_accepted', reqId });
+    expect(readThreadDraft(info.threadId)?.doc).toEqual(left);
+  },
+);
+
+test('a slip in a sent message that Undo puts right before it is accepted leaves the box empty', async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  const now = Date.now();
+  vi.setSystemTime(now);
+  await typeInComposer('Report');
+  const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  vi.setSystemTime(now + 1_000);
+  await userEvent.keyboard('{Backspace}');
+  expect(composer().textContent).toBe('Repor');
+  await userEvent.keyboard(UNDO);
+  expect(composer().textContent).toBe('Report');
+  await receive({ op: 'message_accepted', reqId });
+  expect(readThreadDraft(info.threadId)?.doc).toEqual(NO_WORDS);
+});
+
+test.for([
+  { next: 'right after it left', typed: '' },
+  { next: 'after the next letter', typed: '?' },
+])('Undo $next does not bring back a message that was sent', async ({ typed }) => {
+  showBrain('Atlas');
+  mountSentChat();
+  vi.setSystemTime(Date.now());
+  await typeInComposer('Report');
+  const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  await receive({ op: 'message_accepted', reqId });
+  expect(composer().textContent).toBe('');
+  if (typed !== '') await userEvent.keyboard(typed);
+  expect(composer().textContent).toBe(typed);
+  await userEvent.keyboard(UNDO);
+  expect(composer().textContent).toBe('');
+});
+
+test('Undo after a sent message has left takes back only what was typed since', async () => {
+  showBrain('Atlas');
+  mountSentChat();
+  const now = Date.now();
+  vi.setSystemTime(now);
+  await typeInComposer('Reportx');
+  vi.setSystemTime(now + 1_000);
+  await userEvent.keyboard('{Backspace}');
+  const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  vi.setSystemTime(now + 1_000);
+  await userEvent.keyboard('?');
+  await receive({ op: 'message_accepted', reqId });
+  expect(composer().textContent).toBe('?');
+  await userEvent.keyboard(UNDO);
+  expect(composer().textContent).toBe('');
+});
+
+async function compose(text: string): Promise<void> {
+  const caret = text.length;
+  await cdp().send('Input.imeSetComposition', { text, selectionStart: caret, selectionEnd: caret });
+}
+
+test.for([
+  {
+    ending: 'chosen',
+    end: () => cdp().send('Input.insertText', { text: '日本' }),
+    left: wordsDoc('日本'),
+  },
+  { ending: 'cancelled', end: () => compose(''), left: NO_WORDS },
+])(
+  'a word being composed when the message is accepted is left alone until it is $ending, and then the sent words go',
+  async ({ end, left }) => {
+    showBrain('Atlas');
+    const info = mountSentChat();
+    await typeInComposer('Report');
+    const reqId = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+    await compose('に');
+    await compose('にほ');
+    await receive({ op: 'message_accepted', reqId });
+    expect(composer().textContent).toBe('Reportにほ');
+    await end();
+    await waitFor(() => expect(readThreadDraft(info.threadId)?.doc).toEqual(left));
+  },
+);
