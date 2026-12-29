@@ -304,7 +304,7 @@ export function announceArrival(
   if (announcement.kind === 'silent' && !expected) return { state, announced: false };
   const name =
     announcement.kind === 'saying' && announcement.status.brainPath === arrivalPath
-      ? announcement.status.name
+      ? announcement.status.name || arrival.name
       : arrival.name;
   return {
     state: {

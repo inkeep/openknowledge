@@ -7082,9 +7082,6 @@ msgstr "Saisissez {minimum} ou plus."
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Saisissez une valeur hexadécimale à 6 chiffres, par ex. #1A2B3C"
 
-msgid "Enter a brain name"
-msgstr "Saisissez un nom de cerveau"
-
 msgid "Enter a brain name."
 msgstr "Saisissez un nom de cerveau."
 
@@ -12755,8 +12752,8 @@ msgstr "Appuyez sur <0>Espace</0> ou touchez le blob pour commencer"
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "Appuyez sur Entrée ou tapez une virgule après chaque adresse, ou collez une liste."
 
-msgid "Press Escape twice to leave the editor."
-msgstr "Appuyez deux fois sur Échap pour quitter l’éditeur."
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "Pour quitter l’éditeur, appuyez deux fois sur Échap, ou trois fois si le premier appui vous fait quitter le mode formulaire."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Appuyez sur Espace pour saisir un onglet. Utilisez les touches fléchées pour le déplacer dans la barre d’onglets, puis appuyez sur Espace ou Entrée pour le déposer. Appuyez sur Maj+F10 ou sur la touche Menu pour ouvrir le menu contextuel de l’onglet (fractionner, fermer, épingler et autres actions)."

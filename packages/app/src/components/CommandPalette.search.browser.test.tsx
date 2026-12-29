@@ -35,6 +35,7 @@ import {
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
 import { __resetViewMenuStateForTests, setViewMenuState } from '@/lib/view-menu-state-store';
+import { skillsPage } from '@/test-utils/brain-stand-in.test-helper';
 import { replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { recordStatusMessages } from '../../tests/foundation/status-messages.test-helper';
@@ -142,7 +143,7 @@ function stubBrainSearch(
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input, window.location.href);
     if (!url.pathname.endsWith(`/brains/${brainId}/search`)) {
-      return Response.json({ skills: [], truncated: false });
+      return Response.json(skillsPage([]));
     }
     calls += 1;
     const call = calls;
@@ -1362,6 +1363,51 @@ test.each(['offline', 'disabled'])(
     expect(dialog.getByTestId(`command-palette-nav-file-${skill}`).query()).not.toBeNull();
   },
 );
+
+test('a search with no matches says so once it is answered, and extending it does not repeat the announcements', async () => {
+  const answers = new Map(
+    ['🔴', 'qzxv', 'qzxvz'].map((query) => [query, Promise.withResolvers<Response>()]),
+  );
+  const answerEmpty = (query: string) => answers.get(query)?.resolve(Response.json({ items: [] }));
+  onTestFinished(() => [...answers.keys()].forEach(answerEmpty));
+  stubBrainSearch((_call, query) => answers.get(query)?.promise ?? Response.json({ items: [] }));
+  const messages = recordStatusMessages(document.body);
+  const dialog = await typeInPalette('🔴');
+  const searching = dialog.getByText('Searching', { exact: true });
+  await expect.element(searching).toBeVisible();
+  expect(messages).not.toContainEqual(expect.stringMatching(/^No match/));
+  answerEmpty('🔴');
+  const empty = dialog.getByText(EMPTY_FOOTER);
+  await expect.element(empty).toBeVisible();
+  expect(messages).toContainEqual(expect.stringMatching(/^No match/));
+
+  const changed = vi.fn();
+  const observer = new MutationObserver(changed);
+  onTestFinished(() => observer.disconnect());
+  const regions = [
+    ...dialog.element().querySelectorAll('[role="status"], [aria-live="polite"]'),
+  ].filter((region) => region.textContent?.startsWith('No match'));
+  for (const region of regions)
+    observer.observe(region, { childList: true, characterData: true, subtree: true });
+  await dialog.getByRole('combobox').fill('qzxv');
+  await expect.element(searching).toBeVisible();
+  expect(changed).not.toHaveBeenCalled();
+  answerEmpty('qzxv');
+  await expect.element(dialog.getByText(/^No matches\. Some files/)).toBeVisible();
+  expect(changed).toHaveBeenCalled();
+  changed.mockClear();
+
+  await dialog.getByRole('combobox').fill('qzxvz');
+  await expect.element(searching).toBeVisible();
+  answerEmpty('qzxvz');
+  await expect.element(searching).not.toBeInTheDocument();
+  await expect.element(empty).toBeVisible();
+  expect(changed).not.toHaveBeenCalled();
+  expect(regions.map(({ isConnected }) => isConnected)).toEqual([true, true]);
+  await dialog.getByRole('combobox').fill('');
+  await expect.element(empty).not.toBeInTheDocument();
+  expect(changed).toHaveBeenCalled();
+});
 
 test('opening a passage announces no empty result while the search closes', async () => {
   stubBrainSearch((_call, query) =>

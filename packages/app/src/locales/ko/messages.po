@@ -7082,9 +7082,6 @@ msgstr "{minimum} 이상의 숫자를 입력하세요."
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "6자리 16진수 입력, 예: #1A2B3C"
 
-msgid "Enter a brain name"
-msgstr "브레인 이름 입력"
-
 msgid "Enter a brain name."
 msgstr "브레인 이름을 입력하세요."
 
@@ -12755,8 +12752,8 @@ msgstr "<0>스페이스</0>를 누르거나 블롭을 탭하여 시작"
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "주소마다 Enter를 누르거나 쉼표를 입력하세요. 목록을 붙여넣어도 됩니다."
 
-msgid "Press Escape twice to leave the editor."
-msgstr "편집기에서 나가려면 Escape 키를 두 번 누르세요."
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "편집기에서 나가려면 Escape 키를 두 번 누르세요. 첫 번째 누름으로 포커스 모드가 종료되면 총 세 번 누르세요."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "스페이스를 눌러 탭을 집습니다. 화살표 키로 탭 스트립 안에서 이동한 다음 스페이스 또는 Enter를 눌러 놓습니다. Shift+F10 또는 Menu 키를 눌러 분할, 닫기, 고정 및 기타 탭 작업을 위한 탭 컨텍스트 메뉴를 엽니다."

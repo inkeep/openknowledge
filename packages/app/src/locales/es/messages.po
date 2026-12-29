@@ -7082,9 +7082,6 @@ msgstr "Escribe {minimum} o más."
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Escribe un valor hexadecimal de 6 dígitos, como #1A2B3C"
 
-msgid "Enter a brain name"
-msgstr "Escribe un nombre de cerebro"
-
 msgid "Enter a brain name."
 msgstr "Escribe un nombre para el cerebro."
 
@@ -12755,8 +12752,8 @@ msgstr "Pulsa <0>Espacio</0> o toca el blob para empezar"
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "Pulsa Intro o escribe una coma después de cada dirección, o pega una lista."
 
-msgid "Press Escape twice to leave the editor."
-msgstr "Pulsa Esc dos veces para salir del editor."
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "Pulsa Esc dos veces para salir del editor, o tres si la primera pulsación te saca del modo foco."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Pulsa Espacio para tomar una pestaña. Usa las teclas de flecha para moverla dentro de la tira de pestañas y luego pulsa Espacio o Intro para soltarla. Pulsa Mayús+F10 o la tecla Menú para abrir el menú contextual de la pestaña, con las acciones de dividir, cerrar, fijar y otras."

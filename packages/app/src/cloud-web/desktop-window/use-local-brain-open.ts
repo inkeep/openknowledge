@@ -11,6 +11,8 @@ import {
 } from 'react';
 import { registerMoveFailureArrival } from '@/components/cloud/move-failure-arrival';
 import { getBrainScope, getBrainScopeSignal, switchBrainScope } from '@/lib/brain-scope';
+import { noteArrivalInPlace } from '../brain-switch';
+import { localBrainPath } from '../this-computer-paths';
 import {
   LOCAL_BRAIN_OPENING,
   type LocalBrainOpenState,
@@ -59,7 +61,12 @@ export function useLocalBrainOpen(
   const waiting = useRef<string | null>(null);
   const deletionHold = useRef<Promise<ReopenDecision> | null>(null);
   const reopens = useRef(new Set<string>());
-  const enterReady = useEffectEvent(enter);
+  const enterReady = useEffectEvent((server: string) => {
+    const pageShown =
+      opened.kind === 'importing' || (opened.kind === 'opening' && opened.retryingAfter !== null);
+    if (pageShown) noteArrivalInPlace(localBrainPath(brainId));
+    enter(server);
+  });
 
   function tryAgain(stopHolder = false, resetScope = false) {
     dispatch({ kind: 'retried' });

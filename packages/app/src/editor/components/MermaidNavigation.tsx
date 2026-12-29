@@ -1,3 +1,4 @@
+import { Toolbar } from '@base-ui/react/toolbar';
 import { useLingui } from '@lingui/react/macro';
 import type { PanzoomObject } from '@panzoom/panzoom';
 import { Hand, Maximize2, Minus, Plus, Scan } from 'lucide-react';
@@ -56,6 +57,7 @@ export function MermaidNavigation({
   const { t } = useLingui();
   const [exploring, setExploring] = useState(false);
   const active = dedicated || exploring;
+  const expanded = !!onDone;
   const drag = useRef<{ from: PointerEvent; moved: boolean } | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const entry = useRef<HTMLButtonElement>(null);
@@ -125,9 +127,11 @@ export function MermaidNavigation({
     };
     const keys = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing) return;
+      const across =
+        e.currentTarget === controls && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
+      if (expanded && across) return;
       if (!active) {
-        if (e.currentTarget !== controls || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight'))
-          return;
+        if (!across) return;
         const buttons = [...controls.querySelectorAll<HTMLButtonElement>('button:enabled')].filter(
           (button) => button.getClientRects().length,
         );
@@ -337,14 +341,17 @@ export function MermaidNavigation({
       controller.abort();
       resize.disconnect();
     };
-  }, [active, canvas, panzoom, exploring, dedicated, unavailable, reduced]);
+  }, [active, canvas, panzoom, exploring, dedicated, expanded, unavailable, reduced]);
 
   const panLabel = t`Pan & zoom`;
   const expandLabel = t`Expand diagram`;
   const fitLabel = t`Reset view`;
   const overviewLabel = t`Diagram overview`;
   const showZoom = active || !onExpand;
+  const Controls = expanded ? Toolbar.Root : 'div';
+  const control = expanded ? <Toolbar.Button focusableWhenDisabled={false} /> : undefined;
   const icon = {
+    render: control,
     type: 'button',
     size: 'icon',
     variant: 'ghost',
@@ -364,7 +371,7 @@ export function MermaidNavigation({
       >
         <i className="pointer-events-none absolute z-10 border-2 border-ring bg-accent/30 shadow-[0_0_0_150px_#7774]" />
       </Button>
-      <div
+      <Controls
         ref={toolbar}
         role="toolbar"
         aria-label={t`Mermaid diagram controls`}
@@ -440,6 +447,7 @@ export function MermaidNavigation({
         )}
         {(exploring || onDone) && (
           <Button
+            render={control}
             type="button"
             size="sm"
             className="pointer-coarse:h-11"
@@ -452,7 +460,7 @@ export function MermaidNavigation({
             }}
           >{t`Done`}</Button>
         )}
-      </div>
+      </Controls>
     </>
   );
 }

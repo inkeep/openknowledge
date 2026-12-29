@@ -12,6 +12,10 @@ export function setFilesArrival(arrival: FilesArrival | null): void {
   filesArrival = arrival;
 }
 
+export function filesArrivalExpected(brainPath: string): boolean {
+  return filesArrival?.brainPath === brainPath;
+}
+
 export function takeFilesArrivalFocus(focus: () => boolean): void {
   const arrival = filesArrival;
   if (arrival === null || arrival.brainPath !== getBrainScope().brainPath) return;

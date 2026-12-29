@@ -21,13 +21,16 @@ import {
 } from './brain-switch';
 import { assertNeverBrainSwitchStatus } from './brain-switch-state';
 import { ACCOUNT_SETTINGS_PAGES } from './settings-sections';
-import { THIS_COMPUTER_HOME_PATH } from './this-computer-paths';
+import { isLocalBrainPath, THIS_COMPUTER_HOME_PATH } from './this-computer-paths';
 
 const SLOW_SWITCH_AFTER_MS = 1_000;
 const SLOW_SWITCH_TOAST_ID = toastId('slow-brain-switch');
 
-function useVisibleSwitch<T extends { readonly brainPath: string }>(target: T | null): T | null {
+function useVisibleSwitch<T extends Pick<BrainSwitchStatus, 'brainPath' | 'name'>>(
+  target: T | null,
+): T | null {
   const accountGone = usePageAccountGone();
+  if (target && isLocalBrainPath(target.brainPath)) return target.name ? target : null;
   if (!accountGone || target === null) return target;
   const path = target.brainPath;
   const availableSignedOut =

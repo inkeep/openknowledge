@@ -216,7 +216,7 @@ function focusLostInMove(panel: HTMLElement): boolean {
   return (
     active === null ||
     active === document.body ||
-    active.closest('[inert]') !== null ||
+    active.closest('[inert],[data-slot="arrival-heading"]') !== null ||
     panel.contains(active)
   );
 }

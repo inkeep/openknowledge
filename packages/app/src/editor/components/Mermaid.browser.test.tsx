@@ -798,11 +798,22 @@ describe('MermaidLightbox', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' });
     await waitForPanzoomInstance();
-    expect(
-      within(dialog).getByRole('toolbar', { name: 'Mermaid diagram controls' }),
-    ).not.toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Expand diagram' })).toBeNull();
     expect(within(dialog).getByText('View only')).not.toBeNull();
+
+    const controls = page.getByRole('toolbar', { name: 'Mermaid diagram controls' });
+    const zoomOut = controls.getByRole('button', { name: 'Zoom out' });
+    const close = page.getByRole('button', { name: 'Close' });
+    await expect.element(zoomOut).toBeVisible();
+    close.element().focus();
+    await userEvent.tab({ shift: true });
+    await expect.element(zoomOut).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(controls.getByRole('button', { name: 'Zoom in' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}');
+    await expect.element(zoomOut).toHaveFocus();
+    await userEvent.tab();
+    await expect.element(close).toHaveFocus();
   });
 
   test('a chart edit while open reaches the canvas', async () => {

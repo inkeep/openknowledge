@@ -149,6 +149,7 @@ export function CreateBrainDialog({
   const [location, setLocation] = useState('');
   const [locationResolving, setLocationResolving] = useState(false);
   const [name, setName] = useState('');
+  const [emptySubmits, setEmptySubmits] = useState(0);
   const [checked, setChecked] = useState<SettledCheck>({ kind: 'idle' });
   const [checking, setChecking] = useState(false);
   const [createWhenChecked, setCreateWhenChecked] = useState(false);
@@ -168,6 +169,7 @@ export function CreateBrainDialog({
     setCreateWhenChecked(false);
     setBusy(false);
     setName('');
+    setEmptySubmits(0);
 
     let cancelled = false;
 
@@ -268,7 +270,9 @@ export function CreateBrainDialog({
   const rawName = name;
   const nameRule = BRAIN_NAME_RULE.safeParse(rawName);
   const nameIssue =
-    rawName.trim() !== '' && !nameRule.success ? brainNameIssue(nameRule.error.issues[0]) : null;
+    (emptySubmits > 0 || rawName.trim() !== '') && !nameRule.success
+      ? brainNameIssue(nameRule.error.issues[0])
+      : null;
   const sanitized = rawName === '' ? '' : sanitizeFolderName(rawName);
   const sanitizeDiverged = rawName !== '' && sanitized !== rawName && sanitized !== '';
   const nameErased = (rawName !== '' && sanitized === '') || answer?.kind === 'invalid-args';
@@ -294,7 +298,6 @@ export function CreateBrainDialog({
   const awaitingCheck =
     sanitized !== '' && (locationResolving || (location !== '' && (checking || !checkedHere)));
   const canSubmit = !busy && nameRule.success && (awaitingCheck || locationFree);
-  const submitDisabled = busy || (rawName !== '' && !canSubmit);
 
   async function onBrowse() {
     try {
@@ -343,7 +346,7 @@ export function CreateBrainDialog({
     e.preventDefault();
     if (busy) return;
     if (rawName.trim() === '') {
-      toast.show({ title: t`Enter a brain name`, tone: 'error' });
+      setEmptySubmits((submits) => submits + 1);
       nameInputRef.current?.focus();
       return;
     }
@@ -401,16 +404,20 @@ export function CreateBrainDialog({
                 placeholder={t`Team Wiki`}
                 onChange={(e) => {
                   setName(e.target.value);
+                  setEmptySubmits(0);
                   setCreateWhenChecked(false);
                 }}
                 readOnly={busy}
                 className="read-only:cursor-not-allowed read-only:bg-input/50 read-only:opacity-50 dark:read-only:bg-input/80"
                 autoComplete="off"
+                aria-required="true"
                 aria-describedby={captionId}
                 data-testid="create-name"
               />
               {nameIssue !== null ? (
-                <FieldError match>{nameIssue}</FieldError>
+                <FieldError key={emptySubmits} match>
+                  {nameIssue}
+                </FieldError>
               ) : nameErased ? (
                 <FieldError match data-testid="create-name-error-erased">
                   <Trans>Add at least one letter or number.</Trans>
@@ -475,6 +482,11 @@ export function CreateBrainDialog({
                 </Button>
               </div>
               <div role="status" aria-atomic="false" className="flex flex-col gap-2">
+                {busy && (
+                  <span className="sr-only">
+                    <Trans>Creating the brain</Trans>
+                  </span>
+                )}
                 <p
                   id={captionId}
                   className="text-1sm text-muted-foreground wrap-break-word"
@@ -536,8 +548,9 @@ export function CreateBrainDialog({
           <Button
             type="submit"
             form={formId}
-            disabled={submitDisabled}
-            aria-busy={createWhenChecked || undefined}
+            disabled={rawName !== '' && !canSubmit}
+            pending={busy}
+            aria-busy={busy || createWhenChecked || undefined}
             data-testid="create-submit"
           >
             {busy ? <Trans>Creating</Trans> : <Trans>Create</Trans>}

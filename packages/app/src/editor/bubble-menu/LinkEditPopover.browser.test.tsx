@@ -4,7 +4,7 @@ import { isMacOS } from '@tiptap/core';
 import { Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { cdp, userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { documentLink } from '@/lib/document-link';
@@ -147,6 +147,9 @@ describe('LinkEditPopover', () => {
   });
 
   test('turns a web address on selected text into a website link', async () => {
+    const readClipboardPermission = () =>
+      navigator.permissions.query({ name: 'clipboard-read' as PermissionName });
+    expect((await readClipboardPermission()).state).toBe('prompt');
     const editor = makeEditor({ active: false, selectionEmpty: false });
     renderPopover(editor);
     await userEvent.click(screen.getByRole('button', { name: 'Insert link' }));
@@ -154,6 +157,8 @@ describe('LinkEditPopover', () => {
     await userEvent.keyboard('{Enter}');
 
     expect(editor.getAttributes('link').href).toBe('https://www.garden.example');
+    await readClipboardPermission();
+    expect(navigator.clipboard.readText).not.toHaveBeenCalled();
   });
 
   test('submitting an empty active collapsed link unsets it', async () => {
@@ -240,6 +245,7 @@ test.each([
   },
   { what: 'stays on a page not listed yet', open: 'reports/New.md', behind: '', isLinked: false },
 ])('the copied address of a page of this brain $what', async ({ open, behind, isLinked }) => {
+  vi.stubGlobal('okDesktop', {});
   publishListedDocuments(['guides/install.md', 'reports/May.md']);
   onTestFinished(__resetPageListCacheForTests);
   window.location.hash = `#/${open}`;
@@ -262,6 +268,19 @@ test.each([
 
 describe('LinkEditPopover ⌘K dual-role claim', () => {
   test('claims ⌘K for selected text before the palette hears it, and opens the URL input with the copied address', async () => {
+    const session = cdp();
+    const {
+      targetInfo: { browserContextId },
+    } = await session.send('Target.getTargetInfo');
+    onTestFinished(async () => {
+      await session.send('Browser.resetPermissions', { browserContextId });
+    });
+    await session.send('Browser.setPermission', {
+      browserContextId,
+      origin: location.origin,
+      permission: { name: 'clipboard-read' },
+      setting: 'granted',
+    });
     vi.mocked(navigator.clipboard.readText).mockResolvedValue('https://inkeep.com/');
     const palette = vi.fn();
     window.addEventListener('keydown', palette);
@@ -335,6 +354,10 @@ describe('LinkEditPopover ⌘K dual-role claim', () => {
 });
 
 describe('LinkEditPopover clipboard pre-fill', () => {
+  beforeEach(() => {
+    vi.stubGlobal('okDesktop', {});
+  });
+
   test('pre-fills an allowlisted-scheme clipboard URL, selected, when the Link button opens an empty input', async () => {
     const href = 'https://inkeep.com/docs';
     const clipboard = Promise.withResolvers<string>();

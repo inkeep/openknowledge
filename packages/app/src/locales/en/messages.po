@@ -7082,9 +7082,6 @@ msgstr "Enter {minimum} or more."
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Enter a 6-digit hex like #1A2B3C"
 
-msgid "Enter a brain name"
-msgstr "Enter a brain name"
-
 msgid "Enter a brain name."
 msgstr "Enter a brain name."
 
@@ -12755,8 +12752,8 @@ msgstr "Press <0>Space</0> or tap the blob to start"
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "Press Enter or type a comma after each address, or paste a list."
 
-msgid "Press Escape twice to leave the editor."
-msgstr "Press Escape twice to leave the editor."
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."

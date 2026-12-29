@@ -632,7 +632,7 @@ function buildEditorOptions(args: BuildEditorOptionsArgs): Partial<EditorOptions
         role: 'textbox',
         'aria-multiline': 'true',
         'aria-label': t`Page content`,
-        'aria-description': t`Press Escape twice to leave the editor.`,
+        'aria-description': t`Press Escape twice to leave the editor, or three times if the first press exits focus mode.`,
         'aria-readonly': String(!created?.options.editable),
         class: 'pt-4 pb-4 h-full',
       }),

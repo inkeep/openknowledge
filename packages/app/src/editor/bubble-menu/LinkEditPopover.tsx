@@ -37,6 +37,12 @@ function initialLinkInputUrl(editor: Editor): string {
 async function prefillUrlFromClipboard(
   setDraft: Dispatch<SetStateAction<LinkInputDraft>>,
 ): Promise<void> {
+  if (!window.okDesktop) {
+    const permission = await navigator.permissions
+      ?.query({ name: 'clipboard-read' as PermissionName })
+      .catch(() => null);
+    if (permission?.state !== 'granted') return;
+  }
   let text: string;
   try {
     text = await navigator.clipboard.readText();

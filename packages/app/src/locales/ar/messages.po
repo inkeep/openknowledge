@@ -7082,9 +7082,6 @@ msgstr "أدخل {minimum} أو أكثر."
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "أدخل قيمة ست عشرية من 6 خانات مثل #1A2B3C"
 
-msgid "Enter a brain name"
-msgstr "أدخل اسم دماغ"
-
 msgid "Enter a brain name."
 msgstr "أدخل اسمًا للدماغ."
 
@@ -12755,8 +12752,8 @@ msgstr "اضغط <0>مسافة</0> أو انقر على الـ blob للبدء"
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "اضغط Enter أو اكتب فاصلة بعد كل عنوان، أو الصق قائمة."
 
-msgid "Press Escape twice to leave the editor."
-msgstr "لمغادرة المحرر، اضغط على مفتاح Escape مرتين."
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "لمغادرة المحرر، اضغط على مفتاح Escape مرتين، أو ثلاث مرات إذا أنهت الضغطة الأولى وضع التركيز."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "اضغط مفتاح المسافة لالتقاط علامة تبويب. استخدم مفاتيح الأسهم لتحريكها داخل شريط علامات التبويب، ثم اضغط المسافة أو Enter لإفلاتها. اضغط Shift+F10 أو مفتاح القائمة لفتح قائمة سياق علامة التبويب، وفيها إجراءات التقسيم والإغلاق والتثبيت وغيرها."

@@ -118,6 +118,23 @@ test("the open agent panel keeps brain P's chat mounted, scrolled, with its unse
   expect(visibleEveryFrame.filter((visible) => !visible)).toEqual([]);
 });
 
+test('going back to a cloud brain returns to the unsent message and its caret', async () => {
+  const window = await openTwoBrainsAndHome(EVERY_PLACE, { pInCloud: true });
+  await paneButton('Agents').click();
+  const composer = chatComposer('p');
+  await expect.element(composer).toBeVisible();
+  (composer.element() as HTMLElement).focus();
+  await userEvent.keyboard('unsent reply{ArrowLeft>6/}');
+  await expect.element(composer).toHaveTextContent('unsent reply');
+
+  await window.goTo('q');
+  await window.goTo('p');
+
+  await expect.element(composer).toHaveFocus();
+  await userEvent.keyboard('X');
+  await expect.element(composer).toHaveTextContent('unsentX reply');
+});
+
 test('the parked agent panel stays inside the window when the window narrows while brain Q is still opening', async () => {
   const window = await openTwoBrainsAndHome(EVERY_PLACE);
   await paneButton('Agents').click();

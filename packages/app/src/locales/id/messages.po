@@ -7082,9 +7082,6 @@ msgstr "Masukkan {minimum} atau lebih."
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Masukkan nilai heksa 6 digit seperti #1A2B3C"
 
-msgid "Enter a brain name"
-msgstr "Masukkan nama otak"
-
 msgid "Enter a brain name."
 msgstr "Masukkan nama otak."
 
@@ -12755,8 +12752,8 @@ msgstr "Tekan <0>Spasi</0> atau ketuk blob untuk mulai"
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "Tekan Enter atau ketik koma setelah setiap alamat, atau tempel daftar."
 
-msgid "Press Escape twice to leave the editor."
-msgstr "Tekan Escape dua kali untuk keluar dari editor."
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "Tekan Escape dua kali untuk keluar dari editor, atau tiga kali jika tekanan pertama menonaktifkan mode fokus."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Tekan Spasi untuk mengambil tab. Gunakan tombol panah untuk memindahkannya di dalam bilah tab, lalu tekan Spasi atau Enter untuk melepaskannya. Tekan Shift+F10 atau tombol Menu untuk membuka menu konteks tab, yang berisi tindakan pisah, tutup, sematkan, dan lainnya."

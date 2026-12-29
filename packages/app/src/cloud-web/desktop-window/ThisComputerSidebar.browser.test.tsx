@@ -1,5 +1,6 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { DeviceBrainIdSchema } from '@inkeep/openknowledge-core/names';
+import type { BrainOpenAnswer } from '@inkeep/openknowledge-core/shell-bridge';
 import { notifyManager } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { TiptapEditorHTMLElement } from '@tiptap/core';
@@ -95,6 +96,12 @@ function thisMacSidebar() {
   };
 }
 
+function focusedFiles() {
+  return [...document.querySelectorAll('file-tree-container')].map((tree) =>
+    tree.shadowRoot?.activeElement?.getAttribute('data-item-path'),
+  );
+}
+
 function inReadingOrder(...elements: Element[]): boolean {
   return elements.every((element, index) => {
     const next = elements[index + 1];
@@ -169,13 +176,52 @@ test('Home search finds brains by their saved names, tells those of one name apa
   await userEvent.keyboard('{ArrowDown}{Enter}');
 
   await opened.shownAt(`/this-device/${BRAIN_ID}/`);
+  await expect.poll(focusedFiles).toContain('note.md');
+});
+
+test('Home search puts focus in the files of a brain that opens after its first import', async () => {
+  const brain = { WebSocket: brainDocumentSocket('A note in this brain.') };
+  serveBrainToThePage(brain);
+  const answer = Promise.withResolvers<BrainOpenAnswer>();
+  const opened = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: '/this-device/',
+    answers: { open: () => answer.promise },
+    prepare: (endpoint) => {
+      signedOutThisComputer(endpoint, brain);
+      endpoint.answerLocal('brains.list', () => ({
+        items: [localBrain(BRAIN_ID, 'Atlas')],
+        nextCursor: null,
+      }));
+    },
+  });
+  await opened.shownAt('/this-device/');
+  await expect.element(sidebarBrainRowLocator('Atlas')).toBeVisible();
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  const dialog = page.getByRole('dialog', { name: 'Search', exact: true });
+  await dialog.getByRole('combobox').fill('Atlas');
   await expect
-    .poll(() =>
-      [...document.querySelectorAll('file-tree-container')].map((tree) =>
-        tree.shadowRoot?.activeElement?.getAttribute('data-item-path'),
-      ),
-    )
-    .toContain('note.md');
+    .element(dialog.getByRole('group', { name: 'Open brain' }).getByRole('option'))
+    .toHaveAccessibleName('Atlas This Mac');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => opened.bridge.requests.open).toHaveLength(1);
+  const [request] = opened.bridge.requests.open;
+  if (request === undefined) throw new Error('The brain was not opened');
+  opened.bridge.sendOpenEvent({
+    kind: 'progress',
+    waiterId: request.waiterId,
+    progress: { phase: 'importing', done: 3, total: 10 },
+  });
+  await expect.element(page.getByRole('heading', { name: 'Setting up Atlas' })).toBeVisible();
+  await expect
+    .element(page.getByRole('status').filter({ hasText: 'Opening Atlas' }))
+    .not.toBeInTheDocument();
+  answer.resolve({ kind: 'ready', origin: BRAIN_SERVER });
+
+  await expect.poll(focusedFiles).toContain('note.md');
+  await expect
+    .element(page.getByRole('status').filter({ hasText: 'Opened Atlas' }))
+    .toBeInTheDocument();
 });
 
 test.each(['signed in', 'signed out'] as const)(

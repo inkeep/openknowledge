@@ -51,7 +51,7 @@ import {
   transitionBrainSwitch,
   type UploadsPrompt,
 } from './brain-switch-state';
-import { setFilesArrival } from './files-arrival';
+import { filesArrivalExpected, setFilesArrival } from './files-arrival';
 import { nextNavigationStay, noteNavigationStayed } from './navigation-stays';
 import type { ShellRouter } from './router';
 import { focusLeftOnShellPage } from './ShellPage';
@@ -265,6 +265,12 @@ export function noteWorkspaceSwitch(): void {
 
 export function requestArrivalFocus(arrivalPath: string): void {
   noteArrivalIntent({ kind: 'heading-requested', path: arrivalPath });
+}
+
+export function noteArrivalInPlace(brainPath: string): void {
+  noteArrivalIntent({ kind: 'scope-moved' });
+  if (focusLeftOnShellPage() && !filesArrivalExpected(brainPath)) requestArrivalFocus(brainPath);
+  else noteArrivalIntent({ kind: 'focus-kept-on', path: brainPath });
 }
 
 export function preserveCurrentFocus(arrivalPath: string | null): void {

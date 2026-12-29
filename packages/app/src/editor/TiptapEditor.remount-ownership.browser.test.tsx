@@ -94,6 +94,7 @@ describe('TiptapEditor remount over one cached editor', () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     __resetMountPromiseCache();
     __resetCacheForTests();
     entry.provider.awareness?.destroy();
@@ -136,6 +137,7 @@ describe('TiptapEditor remount over one cached editor', () => {
   }) => {
     const result = await mount('doc');
     const { editor } = entry;
+    vi.stubGlobal('okDesktop', {});
     const clipboard = vi.spyOn(navigator.clipboard, 'readText').mockResolvedValue('');
     onTestFinished(() => clipboard.mockRestore());
     editor.view.focus();

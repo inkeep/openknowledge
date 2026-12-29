@@ -11,12 +11,13 @@ import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import type {
   BrainCreateAnswer,
   BrainCreateCheckAnswer,
+  BrainOpenAnswer,
   FolderOpenAnswer,
 } from '@inkeep/openknowledge-core/shell-bridge';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { testUploadClient } from '@/editor/image-upload/cloud-lifecycle.test-helper';
 import {
@@ -29,6 +30,12 @@ import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-sta
 import { queryClient } from '@/lib/data/query-client';
 import { resetLeaveRequestsForTests } from '@/lib/leave-requests';
 import { resetPageAccountForTests } from '@/lib/page-account';
+import { brainDocumentSocket } from './brain-document-socket.test-helper';
+import {
+  BRAIN_SERVER,
+  serveBrainToThePage,
+  signedOutThisComputer,
+} from './brain-server-stand-in.test-helper';
 import { DESKTOP_CLOUD_SERVER, openDesktopWindow } from './desktop-window.test-helper';
 import { desktopWindowRouter } from './window-router';
 
@@ -129,6 +136,90 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   resetPageAccountForTests();
+});
+
+test('creating a brain announces its name and puts focus there when it opens', async () => {
+  const brain = { documents: [], WebSocket: brainDocumentSocket('') };
+  serveBrainToThePage(brain);
+  const ready = { kind: 'ready', origin: BRAIN_SERVER, brainId: TEAM.brainId } as const;
+  const opened = await openDesktopWindow({
+    windowKind: 'main',
+    prepare: (endpoint) => signedOutThisComputer(endpoint, brain),
+    answers: { checkCreate: () => ({ kind: 'free' }), create: () => ready, open: () => ready },
+  });
+  await opened.shownAt('/this-device/');
+  addDialogMembers();
+  opened.sendMenuAction('new-project');
+  await page.getByRole('textbox', { name: 'Brain name' }).fill('Notes');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await opened.shownAt(`/this-device/${TEAM_ID}/`);
+  await expect.element(page.getByRole('heading', { name: 'Notes', exact: true })).toHaveFocus();
+  await expect
+    .element(page.getByRole('status').filter({ hasText: 'Opened Notes' }))
+    .toBeInTheDocument();
+});
+
+async function openHeldBrain() {
+  const brain = { documents: [], WebSocket: brainDocumentSocket('') };
+  serveBrainToThePage(brain);
+  const ready = { kind: 'ready', origin: BRAIN_SERVER } as const;
+  const first = Promise.withResolvers<BrainOpenAnswer>();
+  const answers = [first.promise];
+  const opened = await openDesktopWindow({
+    windowKind: 'main',
+    startTarget: { kind: 'brain', brain: TEAM },
+    prepare: (endpoint) => signedOutThisComputer(endpoint, brain),
+    answers: { open: () => answers.shift() ?? ready },
+  });
+  await expect.poll(() => opened.bridge.requests.open).toHaveLength(1);
+  return {
+    answerFirst: first.resolve,
+    finishImport: () => first.resolve(ready),
+    showImport: async () => {
+      opened.bridge.sendOpenEvent({
+        kind: 'progress',
+        waiterId: issued(opened.bridge.requests.open[0]).waiterId,
+        progress: { phase: 'importing', done: 3, total: 10 },
+      });
+      await expect.element(page.getByRole('heading', { name: /^Setting up/ })).toHaveFocus();
+    },
+  };
+}
+
+test.each(['its first import', 'Try again'])(
+  'a brain that opens after %s announces its name and puts focus there',
+  async (after) => {
+    const held = await openHeldBrain();
+    if (after === 'Try again') {
+      held.answerFirst({
+        kind: 'failed',
+        failure: { kind: 'could-not-start', message: 'It stopped at start.' },
+      });
+      await page.getByRole('button', { name: after }).click();
+    } else {
+      await held.showImport();
+      held.finishImport();
+    }
+    await expect.element(page.getByRole('heading', { name: 'Notes', exact: true })).toHaveFocus();
+    await expect
+      .element(page.getByRole('status').filter({ hasText: 'Opened Notes' }))
+      .toBeInTheDocument();
+  },
+);
+
+test('a brain that opens after its first import announces its name and leaves focus outside its page alone', async () => {
+  const held = await openHeldBrain();
+  await held.showImport();
+  const sidebarButton = page.getByRole('button', { name: 'Workspace sidebar' });
+  (sidebarButton.element() as HTMLElement).focus();
+  held.finishImport();
+  await expect
+    .element(page.getByRole('heading', { name: 'Notes', exact: true }))
+    .toBeInTheDocument();
+  await expect
+    .element(page.getByRole('status').filter({ hasText: 'Opened Notes' }))
+    .toBeInTheDocument();
+  await expect.element(sidebarButton).toHaveFocus();
 });
 
 test('Enter keeps Brain name focused for selection while creating and for editing after a refusal', async () => {

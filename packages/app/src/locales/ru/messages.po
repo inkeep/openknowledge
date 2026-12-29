@@ -7084,9 +7084,6 @@ msgstr "Введите число не меньше {minimum}."
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Введите шестизначный hex-код, например #1A2B3C"
 
-msgid "Enter a brain name"
-msgstr "Введите название мозга"
-
 msgid "Enter a brain name."
 msgstr "Введите название мозга."
 
@@ -12757,8 +12754,8 @@ msgstr "Нажмите <0>Пробел</0> или коснитесь персо�
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "Нажимайте Enter или вводите запятую после каждого адреса либо вставьте список."
 
-msgid "Press Escape twice to leave the editor."
-msgstr "Чтобы выйти из редактора, дважды нажмите Escape."
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "Чтобы выйти из редактора, нажмите Escape дважды. Если первое нажатие отключает режим редактирования, нажмите Escape в общей сложности три раза."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Нажмите Пробел, чтобы взять вкладку. Перемещайте её клавишами со стрелками в пределах полосы вкладок, затем нажмите Пробел или Enter, чтобы отпустить. Нажмите Shift+F10 или клавишу Menu, чтобы открыть контекстное меню вкладки с командами разделения, закрытия, закрепления и другими."

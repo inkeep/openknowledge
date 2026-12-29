@@ -1218,14 +1218,6 @@ function CommandPaletteBody({
     trimmedDeferredQuery !== '' &&
     ((pagesLoading && !showNavigation) ||
       (searchesShownBrain && searchAvailable && searchStatus === 'warming'));
-  const showSearchLoading =
-    searchAvailable &&
-    !readsUnavailable &&
-    !inExclusiveMode &&
-    trimmedDeferredQuery !== '' &&
-    searchStatus === 'loading' &&
-    !showNavigation &&
-    !showSearchPreparing;
   const isSearchPending =
     open &&
     searchAvailable &&
@@ -1234,6 +1226,8 @@ function CommandPaletteBody({
     !inExclusiveMode &&
     trimmedDeferredQuery !== '' &&
     (searchStatus === 'loading' || searchAnswer.query !== trimmedDeferredQuery);
+  const showSearchLoading =
+    isSearchPending && !readsUnavailable && !showNavigation && !showSearchPreparing;
   const hintSearchResults = searchStatus === 'warming' ? [] : visibleSearchResults;
   const searchHintMode =
     !searchAvailable || readsUnavailable || !searchesShownBrain
@@ -1404,7 +1398,6 @@ function CommandPaletteBody({
     inExclusiveMode ||
     showRecentNavigation ||
     showNavigation ||
-    showSearchLoading ||
     showSearchPreparing ||
     showBrainRecents ||
     showSwitchBrains ||
@@ -1412,6 +1405,15 @@ function CommandPaletteBody({
     wantsBrainResults ||
     hasVisibleFixedCommand ||
     settingsShown;
+  const [wasEmpty, setWasEmpty] = useState(false);
+  const empty =
+    open &&
+    !hasAnyResults &&
+    !readsUnavailable &&
+    !SEARCH_HINT_REPLACES_EMPTY_ROW[searchHintMode] &&
+    (!showSearchLoading || wasEmpty);
+  if (empty !== wasEmpty) setWasEmpty(empty);
+  const waitingAfterEmpty = showSearchLoading && empty;
 
   const pickPerson = (person: CommentMentionCandidate) => {
     badges.pickPerson(person);
@@ -1713,11 +1715,8 @@ function CommandPaletteBody({
         className="border-b px-4 py-1.5 text-muted-foreground text-xs empty:sr-only empty:border-0 empty:p-0"
         data-testid="command-palette-brains-cap"
       />
-      <CommandEmpty>
-        {open &&
-        !hasAnyResults &&
-        !readsUnavailable &&
-        !SEARCH_HINT_REPLACES_EMPTY_ROW[searchHintMode] ? (
+      <CommandEmpty className={waitingAfterEmpty ? 'sr-only' : undefined}>
+        {empty ? (
           <span>
             <Trans>No matching commands.</Trans>
           </span>
@@ -1961,13 +1960,17 @@ function CommandPaletteBody({
       ) : null}
 
       {open ? (
-        <SearchHint
-          query={trimmedDeferredQuery}
-          mode={searchAvailable ? footerHintMode : 'files-and-commands'}
-          inExclusiveMode={inExclusiveMode}
-          paletteModeKind={paletteMode.kind}
-          bridge={bridge}
-        />
+        <div className={waitingAfterEmpty ? 'sr-only' : 'contents'}>
+          <SearchHint
+            query={waitingAfterEmpty ? searchAnswer.query : trimmedDeferredQuery}
+            mode={
+              waitingAfterEmpty ? 'empty' : searchAvailable ? footerHintMode : 'files-and-commands'
+            }
+            inExclusiveMode={inExclusiveMode}
+            paletteModeKind={paletteMode.kind}
+            bridge={bridge}
+          />
+        </div>
       ) : null}
     </CommandDialog>
   );

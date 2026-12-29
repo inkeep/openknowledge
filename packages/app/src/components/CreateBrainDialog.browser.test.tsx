@@ -242,11 +242,22 @@ describe('the New brain form', () => {
 
   test('Create without a name asks for one and creates nothing', async () => {
     const dialog = await renderDialog();
-    fireEvent.click(createButton());
-    await waitFor(() => expect(toastTexts()).toEqual(['Enter a brain name']));
-    expect(nameField()).toHaveFocus();
+    const name = page.getByRole('textbox', { name: 'Brain name' });
+    await expect.element(name).toHaveFocus();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await page.getByRole('button', { name: 'Create', exact: true }).click();
+      await expect.element(name).toHaveFocus();
+      await expect.element(name).toHaveAccessibleDescription('Enter a brain name.');
+    }
+    const alert = page.getByRole('alert');
+    const earlier = alert.element();
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => earlier.isConnected).toBe(false);
+    await expect.element(alert).toHaveTextContent('Enter a brain name.');
     expect(dialog.creates).toEqual([]);
     expect(dialog.openChanges).toEqual([]);
+    await name.fill('Drafts');
+    await expect.element(name).toBeValid();
   });
 
   test('Browse starts at the location shown, which stays when no folder is picked, and moves the brain to the folder picked', async () => {
@@ -301,8 +312,12 @@ describe('the New brain form', () => {
     dialog.createWith(() => pending.promise);
     expect(createButton()).toHaveTextContent('Create');
     await page.getByTestId('create-submit').dblClick();
-    await expectCreateAvailable(false);
+    expect(createButton()).toHaveFocus();
+    expect(createButton()).toHaveAttribute('aria-disabled', 'true');
     expect(createButton()).toHaveTextContent('Creating');
+    await expect
+      .element(page.getByRole('status').filter({ hasText: 'Creating the brain' }))
+      .toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await userEvent.keyboard('{Escape}');

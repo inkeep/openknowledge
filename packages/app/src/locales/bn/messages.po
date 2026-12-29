@@ -7082,9 +7082,6 @@ msgstr "{minimum} বা তার বেশি সংখ্যা লিখু�
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "#1A2B3C-এর মতো ৬-অঙ্কের হেক্স দিন"
 
-msgid "Enter a brain name"
-msgstr "একটি ব্রেইনের নাম দিন"
-
 msgid "Enter a brain name."
 msgstr "ব্রেইনের নাম লিখুন।"
 
@@ -12755,8 +12752,8 @@ msgstr "শুরু করতে <0>স্পেস</0> চাপুন বা 
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "প্রতিটি ঠিকানার পরে Enter চাপুন বা কমা লিখুন, অথবা একটি তালিকা পেস্ট করুন।"
 
-msgid "Press Escape twice to leave the editor."
-msgstr "এডিটর থেকে বের হতে দুবার Escape চাপুন।"
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "এডিটর থেকে বের হতে দুবার Escape চাপুন। প্রথমবার চাপলে ফোকাস মোড বন্ধ হলে মোট তিনবার চাপুন।"
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "একটি ট্যাব তুলতে Space চাপুন। ট্যাব স্ট্রিপের মধ্যে সরাতে তির চিহ্নের কী ব্যবহার করুন, তারপর নামাতে Space বা Enter চাপুন। বিভাজন, বন্ধ, পিন এবং অন্যান্য ট্যাব ক্রিয়া সহ কনটেক্সট মেনু খুলতে Shift+F10 বা Menu কী চাপুন।"

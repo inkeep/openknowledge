@@ -7082,9 +7082,6 @@ msgstr "Wpisz co najmniej {minimum}."
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "Wpisz szściocyfrowy kod hex, np. #1A2B3C"
 
-msgid "Enter a brain name"
-msgstr "Wpisz nazwę mózgu"
-
 msgid "Enter a brain name."
 msgstr "Wpisz nazwę mózgu."
 
@@ -12755,8 +12752,8 @@ msgstr "Naciśnij <0>Spację</0> lub dotknij bloba, aby rozpocząć"
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "Po każdym adresie naciśnij Enter lub wpisz przecinek albo wklej listę."
 
-msgid "Press Escape twice to leave the editor."
-msgstr "Aby opuścić edytor, naciśnij dwukrotnie klawisz Escape."
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "Aby opuścić edytor, naciśnij Escape dwa razy lub trzy razy, jeśli pierwsze naciśnięcie wyłącza tryb formularza."
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "Naciśnij Spację, aby podnieść kartę. Użyj klawiszy strzałek, aby przenieść ją w pasku kart, a następnie naciśnij Spację lub Enter, aby ją upuścić. Naciśnij Shift+F10 lub klawisz Menu, aby otworzyć menu kontekstowe karty z opcjami podziału, zamykania, przypinania i innych działań."

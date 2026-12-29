@@ -19,14 +19,16 @@ export function ArrivalHeading({
   }, [brainPath, arrival]);
 
   const unopened = arrival.kind === 'unopened';
+  const chatKeepsFocus = arrival.kind === 'project';
 
   useEffect(() => {
     if (leaving) return;
     const focus = takeArrivalFocus(brainPath);
     if (isAlertDialogOpen()) return;
+    if (chatKeepsFocus && document.activeElement?.closest('[data-window-agent-panel]')) return;
     if (focus === 'heading' || (focus === 'kept' && unopened && focusLeftOnShellPage()))
       heading.current?.focus({ preventScroll: true });
-  }, [brainPath, leaving, unopened]);
+  }, [brainPath, leaving, unopened, chatKeepsFocus]);
 
   return <h1 tabIndex={-1} {...props} data-slot="arrival-heading" ref={heading} />;
 }

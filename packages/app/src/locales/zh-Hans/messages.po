@@ -7082,9 +7082,6 @@ msgstr "请输入不小于 {minimum} 的数字。"
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "请输入 6 位十六进制值，例如 #1A2B3C"
 
-msgid "Enter a brain name"
-msgstr "请输入大脑名"
-
 msgid "Enter a brain name."
 msgstr "请输入大脑名称。"
 
@@ -12755,8 +12752,8 @@ msgstr "按<0>空格</0>或点击 blob 开始"
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "每输入一个地址后按 Enter 或输入逗号，也可以粘贴一个列表。"
 
-msgid "Press Escape twice to leave the editor."
-msgstr "按两次 Esc 退出编辑器。"
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "按两次 Esc 退出编辑器。如果第一次按 Esc 会退出焦点模式，请一共按三次。"
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "按空格键拾取标签页。使用方向键在标签栏内移动，然后按空格键或回车键放下。按 Shift+F10 或菜单键打开标签页的右键菜单，其中包含拆分、关闭、固定等操作。"

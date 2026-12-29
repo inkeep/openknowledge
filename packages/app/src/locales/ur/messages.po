@@ -7082,9 +7082,6 @@ msgstr "{minimum} یا اس سے زیادہ درج کریں۔"
 msgid "Enter a 6-digit hex like #1A2B3C"
 msgstr "#1A2B3C جیسی 6 ہندسوں کی ہیکس قدر درج کریں"
 
-msgid "Enter a brain name"
-msgstr "دماغ کا نام درج کریں"
-
 msgid "Enter a brain name."
 msgstr "دماغ کا نام درج کریں۔"
 
@@ -12755,8 +12752,8 @@ msgstr "شروع کرنے کے لیے <0>اسپیس</0> دبائیں یا blob �
 msgid "Press Enter or type a comma after each address, or paste a list."
 msgstr "ہر پتے کے بعد Enter دبائیں یا کاما لکھیں، یا کوئی فہرست پیسٹ کریں۔"
 
-msgid "Press Escape twice to leave the editor."
-msgstr "ایڈیٹر سے باہر نکلنے کے لیے Escape دو بار دبائیں۔"
+msgid "Press Escape twice to leave the editor, or three times if the first press exits focus mode."
+msgstr "ایڈیٹر سے نکلنے کے لیے Escape دو بار دبائیں۔ اگر پہلی بار دبانے سے فوکس موڈ بند ہو جائے تو کل تین بار دبائیں۔"
 
 msgid "Press Space to pick up a tab. Use the arrow keys to move it within a tab strip, then press Space or Enter to drop it. Press Shift+F10 or the Menu key to open the tab context menu for split, close, pin, and other tab actions."
 msgstr "ٹیب اٹھانے کے لیے Space دبائیں۔ اسے ٹیب پٹی کے اندر منتقل کرنے کے لیے تیر والی کلیدیں استعمال کریں، پھر چھوڑنے کے لیے Space یا Enter دبائیں۔ تقسیم، بند، پن اور دیگر ٹیب اعمال والا سیاقی مینو کھولنے کے لیے Shift+F10 یا Menu کلید دبائیں۔"
