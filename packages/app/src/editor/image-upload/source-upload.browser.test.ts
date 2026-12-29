@@ -143,6 +143,8 @@ const sentenceOfStep = {
 };
 const places = [
   step,
+  { text: '- [ ] ‸\n', before: '- [ ] ', between: '\n\n  ', after: '\n' },
+  { text: '- [x]  ‸\n', before: '- [x]  ', between: '\n\n  ', after: '\n' },
   sentenceOfStep,
   { text: 'Coast‸ Road\n', before: 'Coast\n\n', between: '\n\n', after: '\n\n Road\n' },
   { text: '‸# Coast\n', before: '', between: '\n\n', after: '\n\n# Coast\n' },
@@ -253,6 +255,45 @@ const bay = uploadingTagOf('bay');
 const sea = uploadingTagOf('sea');
 const properties = '---\ntitle: Coast\n---\n';
 
+test('two pictures in an empty task stand below each other in whatever order they arrive', () => {
+  for (const order of ordersOf(['map', 'bay'])) {
+    const { ytext, paste, arrive } = openPage('- [ ] ‸\n');
+    paste('map', 'bay');
+    for (const name of new Set(order)) arrive(name);
+    expect(ytext.toString()).toBe(`- [ ] ${map}\n\n  ${bay}\n`);
+    closePages();
+  }
+});
+
+test.each([
+  ['a drawing of a slide deck', '![[logo.svg]]', '- [ ] ![[logo.svg]]\n'],
+  [
+    'a picture with brackets in its label',
+    '![Bay \\[2\\]](bay.png)',
+    '- [ ] ![Bay \\[2\\]](bay.png)\n',
+  ],
+  ['a picture with brackets in its name', '![Bay](bay(2).png)', '- [ ] ![Bay](bay(2).png)\n'],
+  ['a picture still being typed', '![Bay](bay(2)', '- [ ] \n\n  ![Bay](bay(2)\n'],
+])('%s below a refused picture in an empty task', (_what, below, saved) => {
+  const { ytext, paste, arrive, type, refuse } = openPage('- [ ] ‸\n');
+  paste('map');
+  arrive('map');
+  type(`\n\n  ${below}`);
+  refuse('map');
+  expect(ytext.toString()).toBe(saved);
+});
+
+test.each(['1. [x]', '> - [X] ', '- Walk\n  - [ ] '])(
+  'a picture fills the empty task in "%s" on the same line',
+  (prefix) => {
+    const { ytext, paste, arrive, finish } = openPage(`${prefix}‸\n`);
+    paste('map');
+    arrive('map');
+    finish('map');
+    expect(ytext.toString()).toBe(`${prefix.trimEnd()} ${tagOf('map')}\n`);
+  },
+);
+
 test.each<{
   what: string;
   text: string;
@@ -269,6 +310,17 @@ test.each<{
       refuse('map');
     },
     saved: 'Coast\n\n# Bay\n\n Road\n',
+  },
+  {
+    what: 'a refused picture in an empty task leaves the lines typed behind it as they are',
+    text: '- [ ] ‸\n',
+    act({ paste, arrive, type, refuse }) {
+      paste('map');
+      arrive('map');
+      type('\n\n  ![Fig. 1\n\n      Note');
+      refuse('map');
+    },
+    saved: '- [ ] \n\n  ![Fig. 1\n\n      Note\n',
   },
   {
     what: 'a refused picture leaves a title typed right in front of it a title of its own',

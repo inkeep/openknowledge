@@ -30,6 +30,9 @@ function tryMatch(text: string, re: RegExp, delimiter: MatchedDelimiter): Matche
   };
 }
 
+const isNextAmount = (delimiter: MatchedDelimiter, formula: string, next: string) =>
+  delimiter === '$' && /^\d/.test(formula) && /^\d/.test(next);
+
 function collapseToMath(view: EditorView, from: number, match: MatchedMath): void {
   if (view.isDestroyed || view.composing) return;
   const { state } = view;
@@ -40,6 +43,8 @@ function collapseToMath(view: EditorView, from: number, match: MatchedMath): voi
   if (from < 0 || to > state.doc.content.size) return;
   const literal = `${match.delimiter}${match.formula}${match.delimiter}`;
   if (state.doc.textBetween(from, to) !== literal) return;
+  const next = state.doc.resolve(to).nodeAfter?.text ?? '';
+  if (isNextAmount(match.delimiter, match.formula, next)) return;
 
   let hasNonText = false;
   state.doc.nodesBetween(from, to, (node) => {
@@ -83,9 +88,9 @@ function makeInputRule(editor: { view: EditorView }, re: RegExp, delimiter: Matc
 
 function turnBackIntoTwoAmounts(view: EditorView, from: number, to: number, typed: string) {
   const math = view.state.doc.resolve(from).nodeBefore;
-  if (from !== to || !/^\d/.test(typed) || math?.type.name !== MATH_INLINE) return false;
+  if (from !== to || math?.type.name !== MATH_INLINE) return false;
   const { formula, sourceDelimiter } = math.attrs;
-  if (sourceDelimiter !== '$' || !/^\d/.test(formula)) return false;
+  if (!isNextAmount(sourceDelimiter, formula, typed)) return false;
   view.dispatch(view.state.tr.insertText(`$${formula}$${typed}`, from - math.nodeSize, to));
   return true;
 }

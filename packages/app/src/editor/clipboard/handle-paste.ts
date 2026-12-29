@@ -1,5 +1,6 @@
 /** WYSIWYG paste/drop dispatcher — 5-branch router per precedent #mdast-canonical-clipboard(wysiwyg-clipboard-hooks). */
 
+import { parseWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { asideToCallout, type MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import {
   formulasInLines,
@@ -11,6 +12,7 @@ import type { JSONContent, TiptapEditorHTMLElement } from '@tiptap/core';
 import {
   DOMSerializer,
   Fragment,
+  type Mark,
   type NodeType,
   type Node as ProseMirrorNode,
   type ResolvedPos,
@@ -360,7 +362,15 @@ function handleDropOrPaste(
       logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'plaintext' });
       return true;
     }
-    const readsAsMarkdown = plainIsMarkdown && (!isForCells || isMarkdownTable(plain, deps));
+    const link = parseWikiLink(plain);
+    const isHeadingLink =
+      link?.anchor &&
+      link.raw === plain &&
+      !/^\[\[\s*(?:"|'[^']*'\s*[,+/\]])|\n/.test(plain) &&
+      !isInInlineCode(view.state);
+    const readsAsMarkdown = isForCells
+      ? plainIsMarkdown && isMarkdownTable(plain, deps)
+      : plainIsMarkdown || isHeadingLink;
     if (readsAsMarkdown && tryBranchMarkdown(view, markdown, deps, 'E', 'markdown-text', plain)) {
       logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
       logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
@@ -433,8 +443,13 @@ function readsBackBesideItsOwnWords(
   return linked.map(({ text }) => text).join('') === label;
 }
 
-function isInInlineCode({ selection: { $from }, storedMarks }: EditorState): boolean {
-  return (storedMarks ?? $from.marks()).some(({ type }) => type.name === 'code');
+function formatsAtCursor({ selection, storedMarks }: EditorState): readonly Mark[] {
+  const { empty, $from, $to } = selection;
+  return storedMarks ?? (empty ? $from.marks() : $from.marksAcross($to)) ?? [];
+}
+
+function isInInlineCode(state: EditorState): boolean {
+  return formatsAtCursor(state).some(({ type }) => type.name === 'code');
 }
 
 function isCursorInCodeBlock(view: EditorView): boolean {
@@ -1258,6 +1273,15 @@ function buildSiblingSpliceTr(state: EditorState, docNode: ProseMirrorNode): Tra
   }
 }
 
+function withFormatsAtCursor(state: EditorState, words: ProseMirrorNode): ProseMirrorNode {
+  const [link, ...others] = words.children;
+  if (link?.type.name !== 'wikiLink' || others.length > 0) return words;
+  const marks = formatsAtCursor(state)
+    .filter(({ type }) => type.name !== 'link')
+    .reduce((set, mark) => mark.addToSet(set), link.marks);
+  return words.copy(Fragment.from(link.mark(marks)));
+}
+
 function withSpacesAround(
   { schema, selection }: EditorState,
   words: ProseMirrorNode,
@@ -1408,6 +1432,17 @@ function pasteTableValues(
   docNode: ProseMirrorNode,
   copiedRows?: number,
 ): Transaction | null {
+  const line = onlyChildOf(docNode);
+  if (
+    state.selection instanceof CellSelection &&
+    line &&
+    isParagraphOrHeading(line) &&
+    isOneLineOfText(line)
+  ) {
+    const { tableCell, paragraph } = state.schema.nodes;
+    const cell = tableCell.create(null, paragraph.create(null, line.content));
+    return buildCellsTr(state, [Fragment.from(cell)]);
+  }
   const rows = copiedRowsOf(docNode, copiedRows);
   if (rows.length === 0) return null;
   if (!isInOneTable(state)) return pastedCellsKey.getState(state) ? state.tr : null;
@@ -1504,7 +1539,7 @@ function applyJsonSlice(
     const tr = inlineParagraph
       ? replaceSelectionWithContent(
           view.state,
-          withSpacesAround(view.state, inlineParagraph, copied),
+          withFormatsAtCursor(view.state, withSpacesAround(view.state, inlineParagraph, copied)),
         )
       : (pasteTableValues(view.state, node, size?.copiedRows) ??
         buildSiblingSpliceTr(view.state, node) ??

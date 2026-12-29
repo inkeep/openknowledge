@@ -542,6 +542,29 @@ test('the properties of a component take the keys typed in them, and closing the
   expect(saved()).toBe('Last\n\nMore!\n');
 });
 
+test('dropping selected text on a tab name leaves both tabs intact', async () => {
+  await open(
+    '<Tabs>\n  <Tab label="Morning">\n    Load the van.\n  </Tab>\n\n  <Tab label="Evening">\n    Lock the side door.\n  </Tab>\n</Tabs>\n',
+  );
+  await page.getByRole('tab', { name: 'Evening' }).click();
+  await select('Lock the side door.');
+  const before = saved();
+  const tab = page.getByRole('tab', { name: 'Morning' }).element();
+  const over = vi.fn();
+  tab.addEventListener('dragover', over);
+
+  await drag(
+    middle(boxOf('Lock the side door.')),
+    middle(tab.getBoundingClientRect()),
+    async () => {
+      await expect.poll(() => editor.view.dragging).toBeTruthy();
+      await expect.poll(() => over).toHaveBeenCalled();
+    },
+  );
+
+  expect(saved()).toBe(before);
+});
+
 const NOTE =
   '> [!question] Test question\n> **Who decides:** Orchid.[^1]\n\nafter\n\nEnd\n\n[^1]: A note.\n';
 

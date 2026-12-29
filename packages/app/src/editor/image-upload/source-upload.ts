@@ -78,6 +78,9 @@ interface SourcePage {
 const QUOTE_SIGNS = /^(?: {0,3}> ?)+/;
 const LONE_PICTURE = /^<img [^>]*\/>$/;
 const ITEM_START = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/;
+const BOX = /\[[ xX]\][ \t]+$/;
+const PICTURE_START =
+  /^(?:<img [^>]*\/>|!\[\[[^\]\n]+\]\]|!\[(?:\\.|[^\]\\\n])*\]\((?:\\.|[^()\\\n]|\([^()\n]*\))*\))/;
 const spaceBefore = (line: string) => /^[ \t]*/.exec(line)?.[0] ?? '';
 const columns = (space: string) => countColumn(space, 4);
 
@@ -107,7 +110,11 @@ function gapsAround(state: EditorState, pos: number, top: number): Gaps {
   const isCode =
     (blockAround(state, pos, -1, 'CodeBlock') ?? blockAround(state, pos, 1, 'CodeBlock')) !== null;
   const [marker = ''] = (!isCode && ITEM_START.exec(left)) || [];
-  const words = left.slice(marker.length).trim();
+  const content = left.slice(marker.length);
+  const [box = ''] = (marker && /^\[[ xX]\](?![^ \t])/.exec(content)) || [];
+  const words = content.slice(box.length).trim();
+  const isEmptyTask = box && !words;
+  const besideTheBox = isEmptyTask && content === box ? ' ' : '';
   const below = lineAt(line.number + 1);
   const ownIndent = marker ? marker.replace(/\S/g, ' ') : spaceBefore(left);
   const isEmptyLine = !left && !right;
@@ -121,7 +128,7 @@ function gapsAround(state: EditorState, pos: number, top: number): Gaps {
   const quoted = quote && `${quote.trimEnd()} `;
   const nextLine = `\n${quoted}${indent}`;
   const atEnd = pos === doc.length ? '\n' : '';
-  const paragraph = blockAround(state, pos, -1, 'Paragraph', 'Task');
+  const paragraph = isEmptyTask ? null : blockAround(state, pos, -1, 'Paragraph', 'Task');
   const isLonePicture = LONE_PICTURE.test(words) && paragraph && paragraph.from >= line.from;
   if (indent && paragraph && !isLonePicture)
     return { before: words && nextLine, after: right ? nextLine : atEnd };
@@ -131,7 +138,7 @@ function gapsAround(state: EditorState, pos: number, top: number): Gaps {
   const touchesBelow = below.trim() && columns(spaceBefore(below)) >= columns(indent);
   const rest = `${blankLine}\n${quoted}${isCode ? ownIndent : indent}`;
   return {
-    before: words ? blankLine + nextLine : touchesAbove ? nextLine : '',
+    before: words ? blankLine + nextLine : touchesAbove ? nextLine : besideTheBox,
     after: right ? rest : touchesBelow ? blankLine : atEnd,
   };
 }
@@ -234,11 +241,13 @@ function sourceUploadPlugin(view: EditorView, page: SourcePage) {
       const [gap = ''] = /(?:\n[ \t]*)+$/.exec(above) ?? [];
       return { from: pos - gap.length, to: end };
     }
-    const indent = plain(lead).replace(/\S/g, ' ');
+    const indent = plain(lead).replace(BOX, '').replace(/\S/g, ' ');
     const [blankLines = ''] = /^(?:[ \t]*\n)+/.exec(below) ?? [];
-    const next = end + blankLines.length;
-    const isIndented = plain(doc.sliceString(next, next + indent.length)) === indent;
-    return { from: pos, to: blankLines && isIndented ? next + indent.length : end };
+    const next = end + blankLines.length + indent.length;
+    const isIndented = plain(doc.sliceString(next - indent.length, next)) === indent;
+    const movesUp =
+      isIndented && (!BOX.test(lead) || PICTURE_START.test(doc.sliceString(next, to)));
+    return { from: pos, to: blankLines && movesUp ? next : end };
   };
   const leaveOut = (paste: Paste) => {
     for (const picture of pictures)

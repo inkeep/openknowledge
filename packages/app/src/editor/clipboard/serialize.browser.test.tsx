@@ -286,6 +286,20 @@ test('cuts only the selected callout text and removes that range', async () => {
   );
 });
 
+test.each([
+  ['https://example.org/route', 'https://example.org/route'],
+  ['https://example.org/search?q=hello!', 'https://example.org/search?q=hello!'],
+  ['https://example.org/search?q=hello&', 'https://example.org/search?q=hello&'],
+  ['https://example.org/<u>draft</u>done!', 'https\\://example.org/\\<u>draft\\</u>done!\n'],
+  ['alex@example.org**draft**', 'alex@example.org\\*\\*draft\\*\\*\n'],
+])('copies the plain text %s before Enter as %s', async (words, copied) => {
+  const editor = await mountClipboardEditor('Map at ');
+  editor.view.dispatch(editor.state.tr.insertText(words, editor.state.doc.content.size - 1));
+  selectForClipboard(editor, { from: words, text: words });
+
+  expect(performClipboardAction(editor, 'copy').plain).toBe(copied);
+});
+
 const completeUrl = 'https://www.example.com/docs';
 
 describe.each([

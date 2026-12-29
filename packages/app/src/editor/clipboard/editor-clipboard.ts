@@ -181,6 +181,14 @@ export function createEditorClipboard(deps: {
         copy: (view, event) => copy(view, event, false),
         cut: (view, event) => copy(view, event, true),
         drop: (view, event) => {
+          if (
+            view.dragging &&
+            event.target instanceof Element &&
+            event.target.closest('.tabs-strip')
+          ) {
+            event.preventDefault();
+            return true;
+          }
           carryCodeAsWords(view, event);
           return false;
         },

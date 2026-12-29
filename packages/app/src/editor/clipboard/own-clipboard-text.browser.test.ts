@@ -91,6 +91,20 @@ describe('Paste without formatting, for text from another app', () => {
     expect(await pastedWithoutFormatting(text, html)).toEqual(plainText(text));
   });
 
+  test.each(['copy', 'cut'] as const)(
+    '%s sends a web address pasted without formatting as it appears on the page',
+    async (kind) => {
+      const address = 'https://example.org/map?from=a_b&to=c#route';
+      const editor = await mountClipboardEditor('');
+      editor.view.focus();
+      await userEvent.keyboard('{Shift>}');
+      pasteInto(editor, address);
+      await userEvent.keyboard('{/Shift}');
+
+      expect(copyEverything(editor, kind)).toBe(address);
+    },
+  );
+
   const BOLD = [
     {
       type: 'paragraph',

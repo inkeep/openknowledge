@@ -249,8 +249,48 @@ const codeFromVsCode = (lines: readonly string[]) =>
 
 describe('double brackets in pasted words', () => {
   test.each([
+    '[[Guide#Access]]',
+    '[[Guide#Access|Gate hours]]',
+    "[['24 Budget#Summary]]",
+    "[['24 Budget#What's new]]",
+    "[['24 Budget#Summary|'Annual plan']]",
+  ])('a copied heading link is already a link before reopening the page: %s', (link) => {
+    const editor = editorWith('');
+
+    paste(editor, { 'text/plain': link });
+
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(link));
+  });
+
+  test('a copied heading link over marked code stays code', () => {
+    const editor = editorWith('Run `make` now');
+    selectText(editor, 'make');
+
+    paste(editor, { 'text/plain': '[[Guide#Access]]' });
+
+    expect(savedMarkdown(editor)).toBe('Run `[[Guide#Access]]` now\n');
+  });
+
+  test('a copied heading link takes on the format that is on, and so do the words behind it', () => {
+    const editor = editorWith('**Budget**');
+    paste(editor, { 'text/plain': '[[Guide#Access]]' });
+    editor.view.dispatch(editor.state.tr.insertText(' today'));
+    expect(savedMarkdown(editor)).toBe('**Budget[[Guide#Access]] today**\n');
+
+    const plain = editorWith('');
+    plain.commands.toggleMark('strong');
+    paste(plain, { 'text/plain': '[[Guide#Access]]' });
+    expect(savedMarkdown(plain)).toBe('**[[Guide#Access]]**\n');
+  });
+
+  test.each([
     "sed 's/^[[:space:]]*//; s/[[:space:]]*$//' notes.txt",
     'if [[ -f notes.md ]]; then echo yes; fi',
+    '[["#done"]]',
+    '[["#done", 1]]',
+    '[["#done" + suffix]]',
+    "[['#done' /* label */, 1]]",
+    '[[ "#done", "#open" ]]',
     'def grid(n):\n    rows = [[0]]\n    return rows',
     'grid[[row, 1]] = np.array([[5.1, 3.5]])',
     'new Map([["a", 1]])',
@@ -2023,6 +2063,28 @@ describe('cells of a spreadsheet pasted into a table', () => {
     expect(paste(editor, cellsOf(['12']))).toBe(true);
     expect(typedInto(editor, '!')).toBe(
       '| Crop | Month |\n| --- | --: |\n| peas12! | May |\n| kale | June |',
+    );
+  });
+
+  test.each<[string, Clipboard]>([
+    ['**$24**', { 'text/html': '<strong>$24</strong>', 'text/plain': '$24' }],
+    [
+      '[April](https://example.org/)',
+      { 'text/html': '<a href="https://example.org/">April</a>', 'text/plain': 'April' },
+    ],
+    [
+      '**late** [[Desk]]',
+      { [OK_INTERNAL_CLIPBOARD_MIME]: '**late** [[Desk]]', 'text/plain': 'late Desk' },
+    ],
+    ['$n^2$', { [OK_INTERNAL_CLIPBOARD_MIME]: '$n^2$', 'text/plain': 'n^2' }],
+  ])('one copied line fills each selected cell with its formatting: %s', (value, clipboard) => {
+    const editor = editorWith(page);
+    selectCells(editor, 'Month', 'June');
+
+    paste(editor, clipboard);
+
+    expect(mdManager.serialize(editor.getJSON()).trim()).toBe(
+      `| Crop | ${value} |\n| --- | --: |\n| peas | ${value} |\n| kale | ${value} |`,
     );
   });
 

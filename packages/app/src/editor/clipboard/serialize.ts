@@ -9,6 +9,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { normalizeListNode } from '../extensions/list-editing-helpers.ts';
+import { detectGfmLinkToken } from '../gfm-link-detector.ts';
 import { isCodeTextblock } from '../literal-text-context.ts';
 import { offPageDocument } from '../utils/page-serializer.ts';
 import {
@@ -477,6 +478,12 @@ export function createClipboardHtmlSerializer(
 }
 
 function sliceToMarkdown(slice: Slice, schema: Schema, mdManager: MarkdownManager): string {
+  const only = slice.content.childCount === 1 ? slice.content.firstChild : null;
+  const word = only?.type.name === 'paragraph' && only.childCount === 1 ? only.firstChild : only;
+  const words = (word?.marks.length === 0 && word.text) || '';
+  const address = detectGfmLinkToken(words)?.text;
+  if (address && !address.includes('<') && /^[&?!.,:;'")]*$/.test(words.slice(address.length)))
+    return words;
   return mdManager.serialize(sliceToDocJson(slice, schema));
 }
 

@@ -32,6 +32,7 @@ import {
 } from '../../src/editor/editor-rig.test-helper';
 import { headingAnchorTargets } from '../../src/editor/extensions/heading-anchors';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
+import { replayIntoProseMirror } from '../../src/editor/rename-focus-held-input';
 
 const listPages = vi.hoisted(() => vi.fn<typeof listBrainEntries>());
 vi.mock('@/lib/brain-listing', async (importOriginal) => ({
@@ -211,6 +212,22 @@ describe('typing into a page', () => {
     const { editor } = openPage();
 
     await type(typed);
+
+    expect(shown(editor)).toEqual(shows);
+  });
+
+  test.each<[string, string, Shown[]]>([
+    ['a range of prices', 'Tickets cost $5-$10 each', ['Tickets cost $5-$10 each']],
+    ['two ranges', '$5-$10 or $20–$30', ['$5-$10 or $20–$30']],
+    ['a formula', 'so $5-3$ is 2', ['so ', formula('5-3', '$'), ' is 2']],
+  ])('%s typed before the page was there: %s', async (_what, typed, shows) => {
+    const { editor } = openPage();
+
+    replayIntoProseMirror(
+      editor.view,
+      [...typed].map((text) => ({ kind: 'text', text })),
+    );
+    await Promise.resolve();
 
     expect(shown(editor)).toEqual(shows);
   });
