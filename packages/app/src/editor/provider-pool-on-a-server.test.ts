@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { COLLABORATION_REJECTION } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { expect, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { deletePageRequest, movePathRequest } from '../../tests/integration/test-harness';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
@@ -61,6 +62,36 @@ test('words typed offline reach the server once on reconnecting, without a copy 
 
   await untilServerHas(page.documentPath, 'typed offline');
   await expectSentOnceAndAlone(page, 'typed offline\n');
+});
+
+test('words taken back with Undo on a new page come back to both people with Redo after the connection was lost', async () => {
+  const [mine, theirs] = [await openWindow(), await openWindow()];
+  const documentPath = await createPage();
+  const [page] = await show(mine, documentPath);
+  const [other] = await show(theirs, documentPath);
+  const body = page.provider.document.getXmlFragment('default');
+  body.delete(0, body.length);
+  const undo = new Y.UndoManager(body);
+  const paragraph = new Y.XmlElement('paragraph');
+  paragraph.insert(0, [new Y.XmlText('First words.')]);
+  body.insert(0, [paragraph]);
+  await eventually(() => textOf(other)).toBe('First words.\n');
+  undo.undo();
+  await untilSaved(page);
+  await eventually(() => [textOf(page), textOf(other)]).toEqual(['', '']);
+
+  await goOffline();
+  expect(mine.open(documentPath) === page).toBe(true);
+  await goOnline();
+  await untilSaved(page);
+  const [theirPage] = await show(theirs, documentPath);
+  undo.redo();
+
+  await eventually(() => [textOf(page), textOf(theirPage)]).toEqual([
+    'First words.\n',
+    'First words.\n',
+  ]);
+  await untilServerHas(documentPath, 'First words.');
 });
 
 test.each(['before', 'after'])(

@@ -1,10 +1,12 @@
 import { expect, onTestFinished, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import {
   loseConnection,
   type OpenPage,
   openSavedPage,
   openTab,
   reconnect,
+  saveOnServer,
   showPage,
   type Tab,
   textOf,
@@ -19,6 +21,10 @@ const showAnother = (tab: Tab) => {
 const stayAway = () => vi.advanceTimersByTimeAsync(4_000);
 const comeBack = async (tab: Tab, page: OpenPage) => {
   tab.pool.open(page.documentPath);
+};
+const outcomeOf = ({ pool }: Tab, page: OpenPage) => {
+  const now = pool.entries.get(page.documentPath);
+  return now === undefined ? 'closes' : now === page ? 'stays' : 'opens afresh';
 };
 
 test.each([
@@ -47,9 +53,8 @@ test.each([
   const text = textOf(page);
   await then(tab, page);
 
-  const now = tab.pool.entries.get(page.documentPath);
-  expect(now === undefined ? 'closes' : now === page ? 'stays' : 'opens afresh').toBe(outcome);
-  if (now === page) expect(textOf(page)).toBe(text);
+  expect(outcomeOf(tab, page)).toBe(outcome);
+  if (outcome === 'stays') expect(textOf(page)).toBe(text);
 });
 
 test('when the connection is lost, a page with text that is behind another stays', async () => {
@@ -67,3 +72,32 @@ test('when the connection is lost, a page with text that is behind another stays
   expect(tab.pool.entries.get(page.documentPath)).toBe(page);
   expect(textOf(page)).toBe('Saved text.');
 });
+
+test.each([
+  ['', nothing, stayAway],
+  [' when it is opened again', nothing, comeBack],
+  [' behind another page', showAnother, stayAway],
+])(
+  'when the connection is lost, a page whose words were taken back with Undo stays%s',
+  async (_, meanwhile, then) => {
+    const tab = openTab();
+    const page = await openSavedPage(tab, { text: '' });
+    const undo = new Y.UndoManager(page.provider.document.getText('source'));
+    type(page, 'First words.');
+    undo.undo();
+    saveOnServer(tab, page);
+    expect(textOf(page)).toBe('');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
+    loseConnection(tab);
+    meanwhile(tab);
+    await then(tab, page);
+
+    expect(outcomeOf(tab, page)).toBe('stays');
+    undo.redo();
+    expect(textOf(page)).toBe('First words.');
+  },
+);

@@ -302,3 +302,18 @@ test('Undo restores a heading prefix and keeps quick paragraphs and a peer edit'
   await userEvent.keyboard('{ControlOrMeta>}zz{/ControlOrMeta}');
   expect(blocks(writer)).toEqual(['Index!']);
 });
+
+test('Redo restores the first edit on a new page for both writers', async () => {
+  const { writer, peer } = openForTwoWriters('');
+  joinQuickChangesIntoOneUndoStep(writer);
+  await userEvent.keyboard('Pears ripen in August.');
+  expect(blocks(peer)).toEqual(['Pears ripen in August.']);
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(blocks(writer)).toEqual(['']);
+  expect(blocks(peer)).toEqual(['']);
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}Z{/Shift}{/ControlOrMeta}');
+  expect(blocks(writer)).toEqual(['Pears ripen in August.']);
+  expect(blocks(peer)).toEqual(blocks(writer));
+});

@@ -642,6 +642,10 @@ export function hasMaterializedLocalContent(doc: Y.Doc): boolean {
   }
 }
 
+function isEmptyAndNeverWrittenHere(doc: Y.Doc): boolean {
+  return !hasMaterializedLocalContent(doc) && Y.getState(doc.store, doc.clientID) === 0;
+}
+
 type ClientPersistenceFactory = typeof createClientPersistence;
 
 type PeekStoredLineageEpoch = (args: PeekStoredLineageEpochArgs) => Promise<string | null>;
@@ -1901,7 +1905,7 @@ export class ProviderPool {
       pooled.hasSynced &&
       pooled.syncState === 'disconnected' &&
       pooled.provider.unsyncedChanges === 0 &&
-      !hasMaterializedLocalContent(pooled.provider.document)
+      isEmptyAndNeverWrittenHere(pooled.provider.document)
     ) {
       mark('ok/pool/recycle-disconnected-on-open', { documentPath });
       this.emitStructuredClientBreadcrumb({
@@ -2218,7 +2222,7 @@ export class ProviderPool {
       if (
         entry.hasSynced &&
         provider.unsyncedChanges === 0 &&
-        !hasMaterializedLocalContent(provider.document) &&
+        isEmptyAndNeverWrittenHere(provider.document) &&
         !entry.pendingRecycleTimer
       ) {
         this.emitStructuredClientBreadcrumb({

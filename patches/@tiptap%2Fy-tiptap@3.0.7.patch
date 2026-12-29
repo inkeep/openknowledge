@@ -1,5 +1,5 @@
 diff --git a/dist/y-tiptap.cjs b/dist/y-tiptap.cjs
-index 824431ff7f54b8883442bc063c5addaa781ed5c5..4a02d42ab9a15febccf6357764792f2267f06dbc 100644
+index 824431ff7f54b8883442bc063c5addaa781ed5c5..13fe0b297ff00e032bc3808735dc1499f3601571 100644
 --- a/dist/y-tiptap.cjs
 +++ b/dist/y-tiptap.cjs
 @@ -21,6 +21,7 @@ var map = require('lib0/map');
@@ -19,6 +19,15 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..4a02d42ab9a15febccf6357764792f22
            const pluginState = plugin.getState(view.state);
            if (
              pluginState.snapshot == null && pluginState.prevSnapshot == null
+@@ -278,7 +279,7 @@ const ySyncPlugin = (yXmlFragment, {
+               // If the content doesn't change initially, we don't render anything to Yjs
+               // If the content was cleared by a user action, we want to catch the change and
+               // represent it in Yjs
+-              initialContentChanged ||
++              (initialContentChanged && yXmlFragment.length > 0) ||
+               view.state.doc.content.findDiffStart(
+                 view.state.doc.type.createAndFill().content
+               ) !== null
 @@ -298,6 +299,9 @@ const ySyncPlugin = (yXmlFragment, {
                  }
                }
@@ -1341,7 +1350,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..4a02d42ab9a15febccf6357764792f22
      return {
        destroy: () => {
 diff --git a/dist/y-tiptap.js b/dist/y-tiptap.js
-index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..7c2262b05d8a67c75ad9e9be603e706031f5478d 100644
+index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..c6b00121298f4d255baeb200fbbf24b7dd81aec3 100644
 --- a/dist/y-tiptap.js
 +++ b/dist/y-tiptap.js
 @@ -19,6 +19,7 @@ import * as map from 'lib0/map';
@@ -1361,6 +1370,15 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..7c2262b05d8a67c75ad9e9be603e7060
            const pluginState = plugin.getState(view.state);
            if (
              pluginState.snapshot == null && pluginState.prevSnapshot == null
+@@ -244,7 +245,7 @@ const ySyncPlugin = (yXmlFragment, {
+               // If the content doesn't change initially, we don't render anything to Yjs
+               // If the content was cleared by a user action, we want to catch the change and
+               // represent it in Yjs
+-              initialContentChanged ||
++              (initialContentChanged && yXmlFragment.length > 0) ||
+               view.state.doc.content.findDiffStart(
+                 view.state.doc.type.createAndFill().content
+               ) !== null
 @@ -264,6 +265,9 @@ const ySyncPlugin = (yXmlFragment, {
                  }
                }
