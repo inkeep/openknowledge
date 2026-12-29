@@ -34,7 +34,7 @@ import {
   initializeBrainScope,
   switchBrainScope,
 } from '@/lib/brain-scope';
-import { CreatePageFailure } from '@/lib/create-page';
+import type { CreatePageError } from '@/lib/create-page-request';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
@@ -45,6 +45,7 @@ import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { toast } from '@/lib/toast';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import { documentContent } from '@/test-utils/document-versions-fetch.test-helper';
+import { openPageOnScreen } from '@/test-utils/page-on-screen.test-helper';
 import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import {
   advanceTime,
@@ -86,30 +87,23 @@ vi.mock(import('@/lib/document-versions-client'), async (load) => ({
 
 const creating = vi.hoisted(() => ({
   path: '',
-  refusal: null as Error | null,
+  refusal: null as CreatePageError | null,
   answer: null as Promise<void> | null,
   answered: false,
 }));
-vi.mock(import('@/lib/create-page'), async (load) => {
-  const actual = await load();
-  return {
-    ...actual,
-    createPageFromSeedAndUpdate: async (seed, { addPage, onCreated }) => {
-      if (creating.refusal !== null) throw creating.refusal;
-      await creating.answer;
-      const path = storedDocumentPath(creating.path || actual.createPagePathFromSeed(seed));
-      const checked = validateDestinationPath(path);
-      if (!checked.ok) {
-        const title = destinationMessage(checked);
-        throw new actual.CreatePageFailure({ kind: 'http', status: 400, title });
-      }
-      addPage(path);
-      onCreated?.(path);
-      creating.answered = true;
-      return { path };
-    },
-  };
-});
+vi.mock(import('@/lib/create-page-request'), async (load) => ({
+  ...(await load()),
+  createPageRequest: async (asked) => {
+    await creating.answer;
+    creating.answered = true;
+    if (creating.refusal !== null) return { ok: false, error: creating.refusal };
+    const path = storedDocumentPath(creating.path || asked.path);
+    const checked = validateDestinationPath(path);
+    return checked.ok
+      ? { ok: true, path }
+      : { ok: false, error: { kind: 'http', status: 400, title: destinationMessage(checked) } };
+  },
+}));
 
 const NOTE = 'trip-notes.md';
 const NOTE_HASH = `#/${NOTE}`;
@@ -1219,6 +1213,28 @@ describe('Create page in the toolbar of a link', () => {
     expect(savedText(editor)).toBe('See [route](./Board.md#map) today');
   });
 
+  test.each([
+    { form: 'Markdown', markup: markdownLink('packing-list.md') },
+    { form: 'wiki', markup: wikiLink('packing-list') },
+  ])(
+    'what is typed after Create page on a $form link is in the page once it is up',
+    async ({ markup }) => {
+      const answer = Promise.withResolvers<void>();
+      creating.answer = answer.promise;
+      const { editor } = mountNote(`See ${markup} today`);
+      activate(editor);
+      await page.getByRole('button', { name: 'Create page' }).click();
+      await userEvent.keyboard('150 ');
+      answer.resolve();
+      await toolbarClosed();
+      await userEvent.keyboard('rolls');
+
+      expect(openPageOnScreen('packing-list.md').getText()).toBe('150 rolls');
+      expect(savedText(editor)).toContain('See ');
+      expect(savedText(editor)).not.toContain('rolls');
+    },
+  );
+
   test('a section cleared before creating an embedded page stays cleared', async () => {
     const { editor } = mountNote('See ![[Board#Map]] today');
     creating.path = 'Board.md';
@@ -1320,7 +1336,7 @@ describe('Create page in the toolbar of a link', () => {
   });
 
   test('says when the workspace is out of storage', async () => {
-    creating.refusal = new CreatePageFailure({ kind: 'http', status: 507, outOfStorage: true });
+    creating.refusal = { kind: 'http', status: 507, outOfStorage: true };
     const { editor } = mountNote(`See ${markdownLink('ghost/tokens.md')} today`);
     activate(editor);
 

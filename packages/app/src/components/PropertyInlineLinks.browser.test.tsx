@@ -6,6 +6,8 @@ import { page } from 'vitest/browser';
 import { REPEAT_ANCHOR_NAV_EVENT } from '@/editor/anchor-navigation-event';
 import { documentIndexOf } from '@/editor/document-index';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import { claimArrivalEditorFocus } from '@/lib/arrival-editor-focus';
+import { getBrainScope } from '@/lib/brain-scope';
 import {
   DESKTOP_CLOUD_PATH_DOWNLOAD,
   installDesktopCloudHost,
@@ -246,6 +248,22 @@ describe('PropertyInlineLinks — a link to a page the listing does not have', (
     await Promise.resolve();
     expect(window.location.hash).toBe('#/home.md');
     expect(titles).toEqual(['Page not found']);
+  });
+
+  test('a click on a wiki link opens it with the keyboard in it, and a listed page without', async () => {
+    publishListedDocuments(['home.md']);
+    onHomePage();
+    renderWithI18n(<PropertyInlineLinks text="[[Hall keys]] and [[home]]" />);
+    const keyboardWaitsFor = (path: string) =>
+      claimArrivalEditorFocus(getBrainScope().brainPath, path) !== null;
+
+    await page.getByRole('link', { name: 'Hall keys' }).click();
+    expect(window.location.hash).toBe('#/Hall%20keys.md');
+    expect(keyboardWaitsFor('Hall keys.md')).toBe(true);
+
+    await page.getByRole('link', { name: 'home' }).click();
+    expect(window.location.hash).toBe('#/home.md');
+    expect(keyboardWaitsFor('home.md')).toBe(false);
   });
 
   test('a middle click opens nothing', () => {

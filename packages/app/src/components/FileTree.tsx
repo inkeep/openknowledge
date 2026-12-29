@@ -3478,6 +3478,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     setError(null);
     const openedFirst = openNewPageFirst(pending, treePath);
     if (openedFirst !== null) {
+      notifySidebarFileSelected(treePath);
       pending.row.release();
       await openedFirst;
       return;

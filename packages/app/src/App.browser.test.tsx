@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { isMacOS } from '@tiptap/core';
 import { type ReactNode, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { setPresentedBrainAccess } from '@/cloud-web/file-access';
 import type { ResolvedNavigationTarget as NavigationTarget } from '@/components/navigation-targets';
 import type { PageMeta } from '@/components/PageListContext';
@@ -233,6 +234,10 @@ vi.doMock('@/components/EditorPane', async () => {
 });
 
 const { App } = await import('./App');
+const { PropertyInlineLinks } = await import('@/components/PropertyInlineLinks');
+const { isPageTakingTyping } = await import('@/editor/page-taking-typing');
+const { publishListedDocuments } = await import('@/test-utils/listed-documents.test-helper');
+const { openPageOnScreen } = await import('@/test-utils/page-on-screen.test-helper');
 const { installSettingsApi } = await import('@/lib/data/settings-api.test-helper');
 
 function createBridgeConfig({ ptyAvailable = true }: { ptyAvailable?: boolean } = {}) {
@@ -662,6 +667,27 @@ describe('App runtime wiring', () => {
       );
     });
   });
+
+  test.each([
+    { link: 'Brand New', path: 'Brand New.md', opens: true, kept: 'Flour' },
+    { link: 'Brand New.mdx', path: 'Brand New.mdx', opens: false, kept: '' },
+  ])(
+    'a click on [[$link]] in a property opens a page that does not exist yet: $opens, and "$kept" is typed into it',
+    async ({ link, path, opens, kept }) => {
+      publishListedDocuments([...pages]);
+      renderApp();
+      renderWithI18n(<PropertyInlineLinks text={`[[${link}]]`} />);
+
+      await page.getByRole('link', { name: link }).click();
+      await userEvent.keyboard('Flour');
+
+      expect(openTargetTransitionMock.mock.calls.map(([target]) => target)).toEqual(
+        opens ? [{ kind: 'missing', target: path }] : [],
+      );
+      expect(isPageTakingTyping()).toBe(opens);
+      expect(openPageOnScreen(path).getText()).toBe(kept);
+    },
+  );
 
   test('a document whose name contains a "#" opens instead of clearing the target', async () => {
     pages = new Set(['# 2 - Tokens.md']);

@@ -1,16 +1,20 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { isPageTakingTyping } from '@/editor/page-taking-typing';
 import { consumePendingSourceNavigation } from '@/editor/source-editor-navigation';
 import { pushRoute } from '@/lib/app-route';
-import { switchBrainScope } from '@/lib/brain-scope';
+import { claimArrivalEditorFocus, withdrawArrivalEditorFocus } from '@/lib/arrival-editor-focus';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import type { CreatePageResult } from '@/lib/create-page-request';
 import { queryClient } from '@/lib/data/query-client';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
+import { deepActiveElement } from '@/lib/focus-return';
 import { attachToastHost, type PresentedNotice } from '@/lib/toast';
+import { openPageOnScreen } from '@/test-utils/page-on-screen.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { LinksPanel } from './LinksPanel';
 
@@ -84,6 +88,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   queryClient.clear();
+  withdrawArrivalEditorFocus(getBrainScope().brainPath);
   switchBrainScope({ brainPath: null });
   history.replaceState(originalState, '', originalHref);
   vi.resetAllMocks();
@@ -129,6 +134,113 @@ test('opening a reference in another tab leaves the current destination alone', 
   expect(navigate).not.toHaveBeenCalled();
   await act(async () => first.resolve({ ok: true, path: alpha }));
   expect(navigate).toHaveBeenCalledExactlyOnceWith(alpha);
+  expect(
+    claimArrivalEditorFocus(getBrainScope().brainPath, alpha),
+    'the new page gets the keyboard',
+  ).not.toBeNull();
+});
+
+test.each<{
+  outcome: string;
+  answer: CreatePageResult;
+  page: string;
+  waits: boolean;
+  expected: string;
+}>([
+  {
+    outcome: 'made',
+    answer: { ok: true, path: alpha },
+    page: alpha,
+    waits: true,
+    expected: '150 rolls',
+  },
+  {
+    outcome: 'perhaps made',
+    answer: { ok: false, error: { kind: 'unconfirmed' } },
+    page: 'alpha.md',
+    waits: true,
+    expected: '150 rolls',
+  },
+  {
+    outcome: 'refused',
+    answer: { ok: false, error: { kind: 'http', status: 403 } },
+    page: 'alpha.md',
+    waits: false,
+    expected: '',
+  },
+  {
+    outcome: 'never asked for, being offline',
+    answer: { ok: false, error: { kind: 'network', notSent: true } },
+    page: 'alpha.md',
+    waits: false,
+    expected: '',
+  },
+  {
+    outcome: 'asked for and the connection broke',
+    answer: { ok: false, error: { kind: 'network' } },
+    page: 'alpha.md',
+    waits: true,
+    expected: '150 rolls',
+  },
+])(
+  'of words typed while a page is being made, the page has "$expected" once it is $outcome',
+  async ({ answer, page: path, waits, expected }) => {
+    const made = Promise.withResolvers<CreatePageResult>();
+    request.mockReturnValueOnce(made.promise);
+    renderWithI18n(panel());
+
+    await page.getByRole('button', { name: 'Missing page: alpha. Click to create.' }).click();
+    await userEvent.keyboard('150 rolls');
+    await act(async () => made.resolve(answer));
+
+    expect(isPageTakingTyping()).toBe(waits);
+    expect(openPageOnScreen(path).getText()).toBe(expected);
+  },
+);
+
+function boxesBesideThePanel() {
+  const askAi = document.createElement('div');
+  askAi.contentEditable = 'true';
+  askAi.role = 'textbox';
+  askAi.ariaLabel = 'Ask AI';
+  askAi.style.minHeight = '1em';
+  const files = document.createElement('file-tree-container');
+  const search = document.createElement('input');
+  search.ariaLabel = 'Search files';
+  files.attachShadow({ mode: 'open' }).append(search);
+  const info = document.createElement('button');
+  info.textContent = 'Page info';
+  document.body.append(askAi, files, info);
+  onTestFinished(() => {
+    for (const box of [askAi, files, info]) box.remove();
+  });
+}
+
+test.each([
+  ['a click into Ask AI', () => page.getByRole('textbox', { name: 'Ask AI' }).click()],
+  [
+    'a click into the search in Files',
+    () => page.getByRole('textbox', { name: 'Search files' }).click(),
+  ],
+  [
+    'a click on a button beside the page',
+    () => page.getByRole('button', { name: 'Page info' }).click(),
+  ],
+])('a page that is made after %s opens without taking the keyboard', async (_way, leave) => {
+  const made = Promise.withResolvers<CreatePageResult>();
+  request.mockReturnValueOnce(made.promise);
+  renderWithI18n(panel());
+  boxesBesideThePanel();
+  await page.getByRole('button', { name: 'Missing page: alpha. Click to create.' }).click();
+  await leave();
+  const focused = deepActiveElement();
+
+  await act(async () => made.resolve({ ok: true, path: alpha }));
+
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(alpha);
+  expect(claimArrivalEditorFocus(getBrainScope().brainPath, alpha)).toBeNull();
+  openPageOnScreen(alpha);
+  expect(deepActiveElement()).toBe(focused);
 });
 
 test.each([true, false])(
@@ -280,6 +392,7 @@ test('a response from a previous brain cannot register or release the same targe
   fireEvent.click(
     await screen.findByRole('button', { name: 'Missing page: alpha. Click to create.' }),
   );
+  await userEvent.keyboard('150 rolls');
   await act(async () => first.resolve({ ok: true, path: alpha }));
   expect(addPage).not.toHaveBeenCalled();
   expect(navigate).not.toHaveBeenCalled();
@@ -288,4 +401,5 @@ test('a response from a previous brain cannot register or release the same targe
   await act(async () => second.resolve({ ok: true, path: beta }));
   expect(addPage).toHaveBeenCalledExactlyOnceWith(beta, '.md');
   expect(navigate).toHaveBeenCalledExactlyOnceWith(beta);
+  expect(openPageOnScreen(beta).getText()).toBe('150 rolls');
 });

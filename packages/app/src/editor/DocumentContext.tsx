@@ -214,7 +214,7 @@ import { ProviderPool, type ServerRestartRecoveryState } from './provider-pool';
 import type { ReadOnlyDocument } from './read-only-document';
 import {
   beginDomOwnedRenameFocus,
-  cancelRenameFocusIntent,
+  cancelOpenPageRename,
   clearRenameFocusIdentity,
   isExplicitRenameOf,
 } from './rename-focus-intent';
@@ -1849,7 +1849,7 @@ export function DocumentProvider({
     return createClientRemovalReconciler({
       captureRenameSnapshots,
       beginAuthRenameFocus: beginDomOwnedRenameFocus,
-      cancelRenameFocus: cancelRenameFocusIntent,
+      cancelRenameFocus: cancelOpenPageRename,
       getActivePoolPath: () => (collabUrl === null ? null : currentPool().getActivePath()),
       focusedPaneShows: (documentPaths) => {
         const shown = providerPathForPane(focusedPane(workspaceRef.current));

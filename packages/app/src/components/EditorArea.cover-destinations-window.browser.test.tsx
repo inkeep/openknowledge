@@ -5,6 +5,7 @@ import { page, userEvent } from 'vitest/browser';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
+import { nameField } from './file-tree-changes.test-helper';
 import { paneButton } from './pane-window.test-helper';
 import {
   backToEditor,
@@ -215,6 +216,29 @@ test('a file, a folder or a picture picked in the Files cover opens in front of 
     .getByRole('link', { name: /inside/ })
     .click();
   await expect.poll(() => window.location.hash).toBe('#/folder/inside.md');
+});
+
+test('a file named in the Files cover opens in front of it and takes what is typed at once', async () => {
+  const listed = [...FILES];
+  await openNote({
+    documents: listed,
+    answerRequest: (url, init) => {
+      if (init.method !== 'POST' || !url.pathname.endsWith('/documents')) return undefined;
+      const { path } = JSON.parse(String(init.body)) as { path: string };
+      listed.push(path);
+      return Response.json({ document: documentItem(path) }, { status: 201 });
+    },
+  });
+  await filesToggle.click();
+  await expect.poll(shownCovers).toEqual(['files']);
+  await page
+    .getByTestId('sidebar-toolbar')
+    .getByRole('button', { name: 'New file', exact: true })
+    .click();
+  await nameField('Untitled.md').fill('Van keys');
+  await userEvent.keyboard('{Enter}Nora has them');
+  await expectReading('Nora has them');
+  expect(window.location.hash).toBe('#/Van%20keys.md');
 });
 
 test('a page made from the information cover opens once, and a refused one leaves the cover to try again', async () => {

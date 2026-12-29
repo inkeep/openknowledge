@@ -103,7 +103,7 @@ import { pendingAddressRefusal } from '@/editor/pending-page-address';
 import { previewOpenDisposition } from '@/editor/preview-open-disposition';
 import type { ProviderPool } from '@/editor/provider-pool';
 import type { ReadOnlyDocument } from '@/editor/read-only-document';
-import { getRenameFocusTarget } from '@/editor/rename-focus-intent';
+import { awaitsListingOf, dropTypingForRefusedPage } from '@/editor/rename-focus-intent';
 import { StaleTabReloadPrompt } from '@/editor/StaleTabReloadPrompt';
 import {
   documentPathDir,
@@ -486,6 +486,7 @@ function NavigationHandler({
       };
       const showAddressNotFound = (documentPath: string | null) => {
         mark('ok/nav/hash-change', { documentPath, kind: 'not-found' });
+        dropTypingForRefusedPage(documentPath);
         markPageAddressNotFound(currentRoute());
       };
       const openHashTarget = (target: ResolvedNavigationTarget) => {
@@ -727,7 +728,7 @@ function NavigationHandler({
           holdsAddressOfFollowedRename(route) ||
           (address.kind === 'doc' &&
             awaitingCreate === undefined &&
-            address.path === getRenameFocusTarget() &&
+            awaitsListingOf(address.path) &&
             documentIndex.listedPath(address.path) === undefined)
         ) {
           mark('ok/nav/hash-change', {

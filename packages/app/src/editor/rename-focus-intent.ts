@@ -3,7 +3,8 @@ import { documentEditorKind } from '@/components/document-editor-kind';
 import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
-import { hashNamesDocument } from '@/lib/doc-hash';
+import { docPathFromHash, hashNamesDocument } from '@/lib/doc-hash';
+import { deepActiveElement } from '@/lib/focus-return';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { getEditorForDoc } from './active-editor';
 import {
@@ -12,6 +13,7 @@ import {
   focusPageForReading,
 } from './document-scrollports';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
+import { tellWhetherPageTakesTyping } from './page-taking-typing';
 import { type HeldInput, heldKeyInput, replayIntoProseMirror } from './rename-focus-held-input';
 import { getEditorView } from './utils/get-editor-view';
 import type { SelectionPlace } from './ysync-positions';
@@ -21,6 +23,8 @@ export type RenameFocusMode = 'wysiwyg' | 'source' | 'text';
 type FocusIdentity = { documentPath: string; mode: RenameFocusMode } | null;
 type FocusIntent = {
   generation: number;
+  opensBeforeItIsMade?: boolean;
+  cameFromPath?: string | null;
   fromDocumentPath: string | null;
   toDocumentPath: string | null;
   mode: RenameFocusMode | null;
@@ -55,14 +59,13 @@ let lastClaimedMount: object | null = null;
 let claimedTarget: HTMLElement | null = null;
 let claimedFocus: (() => void) | null = null;
 let heldInput: HeldInput[] = [];
-let orphanedInput: {
-  generation: number;
+let orphanedInput: (Pick<FocusIntent, 'generation' | 'mode' | 'opensBeforeItIsMade'> & {
   documentPath: string;
-  mode: RenameFocusMode | null;
   input: HeldInput[];
-}[] = [];
+})[] = [];
 
 registerBrainScopeReset(() => {
+  if (pending !== null) cancelRenameFocusIntent();
   orphanedInput = [];
 });
 
@@ -73,6 +76,12 @@ const CHORD_KEYS_FILES_ACTS_ON = new Set(['z', 'y', 'a', 'c', 'x', 'd', 'backspa
 export function getRenameFocusTarget(): string | null {
   return pending?.toDocumentPath ?? null;
 }
+
+export function awaitsListingOf(documentPath: string): boolean {
+  return pending?.toDocumentPath === documentPath && !pending.opensBeforeItIsMade;
+}
+
+tellWhetherPageTakesTyping(() => getRenameFocusTarget() !== null);
 
 export function hasInputWaitingFor(documentPath: string): boolean {
   return orphanedInput.some((waiting) => waiting.documentPath === documentPath);
@@ -156,13 +165,21 @@ function releaseHeldInput(documentPath: string, mode: RenameFocusMode): void {
 
 function settleHeldInput(intent: FocusIntent): void {
   if (heldInput.length === 0) return;
-  const { generation, fromDocumentPath, toDocumentPath, mode, reason } = intent;
+  const { generation, opensBeforeItIsMade, fromDocumentPath, toDocumentPath, mode, reason } =
+    intent;
   const moved = reason === 'explicit-ui' && toDocumentPath !== null;
   const input = heldInput;
   heldInput = [];
   if (toDocumentPath && replayHeldInput(toDocumentPath, mode, input)) return;
   if (fromDocumentPath && !moved && replayHeldInput(fromDocumentPath, mode, input)) return;
-  if (toDocumentPath) orphanedInput.push({ generation, documentPath: toDocumentPath, mode, input });
+  if (toDocumentPath)
+    orphanedInput.push({
+      generation,
+      mode,
+      opensBeforeItIsMade,
+      documentPath: toDocumentPath,
+      input,
+    });
 }
 
 function deliverOrphanedInput(
@@ -188,8 +205,24 @@ function isPageItself(target: EventTarget | null): boolean {
   return (
     target === document.body ||
     target === document.documentElement ||
-    (target instanceof Element && target.matches(DOCUMENT_SCROLL_HOST_SELECTOR))
+    (target instanceof Element && target.matches(DOCUMENT_SCROLL_HOST_SELECTOR)) ||
+    isFocusedOnlyByTheApp(target)
   );
+}
+
+function isFocusedOnlyByTheApp(target: EventTarget | null): boolean {
+  const control = controlAt(target);
+  return pending?.fromDocumentPath === null && control !== null && control.tabIndex < 0;
+}
+
+function controlAt(target: EventTarget | null): HTMLElement | null {
+  return target instanceof HTMLElement &&
+    target !== document.body &&
+    !target.matches(DOCUMENT_SCROLL_HOST_SELECTOR) &&
+    !isFileTree(target) &&
+    !isEditableKeyboardTarget(target)
+    ? target
+    : null;
 }
 
 function takesTyping(documentPath: string | null): boolean {
@@ -198,16 +231,27 @@ function takesTyping(documentPath: string | null): boolean {
   return kind === 'markdown' || kind === 'text';
 }
 
+function pressesOpenerAgain({ clientX, clientY }: PointerEvent): boolean {
+  if (pending?.fromDocumentPath !== null || !(pending.sourceDom instanceof HTMLButtonElement))
+    return false;
+  const { left, right, top, bottom } = pending.sourceDom.getBoundingClientRect();
+  return clientX > left && clientX < right && clientY > top && clientY < bottom;
+}
+
 function holdsInputFor(event: Event): boolean {
+  return holdsInputAt(event.target, event.composedPath()[0] ?? null);
+}
+
+function holdsInputAt(target: EventTarget | null, innermost: EventTarget | null): boolean {
   if (
     !pending ||
     pending.reading ||
     !takesTyping(pending.toDocumentPath ?? pending.fromDocumentPath)
   )
     return false;
-  const { target } = event;
   if (isPageItself(target)) return true;
-  if (isFileTree(target)) return !isEditableKeyboardTarget(event.composedPath()[0] ?? null);
+  if (isFileTree(target)) return !isEditableKeyboardTarget(innermost);
+  if (heldInput.length > 0 && claimedTarget === null && isInEditorOfNewPage(target)) return true;
   return (
     pending.toDocumentPath !== null &&
     target instanceof Node &&
@@ -217,17 +261,18 @@ function holdsInputFor(event: Event): boolean {
 
 function heldKey(event: KeyboardEvent): HeldInput | null {
   const input = heldKeyInput(event, pending?.mode === 'source' || pending?.mode === 'text');
-  const onControl = isFileTree(event.target) || event.target instanceof HTMLButtonElement;
+  const onControl = isFileTree(event.target) || controlAt(event.target) !== null;
   if (onControl && input?.kind === 'key' && !KEYS_TYPED_INTO_A_PAGE.has(input.key)) return null;
   return input;
 }
 
+function chordKey(event: KeyboardEvent): string {
+  return ((event.ctrlKey || event.metaKey) && !event.altKey && shortcutKey(event)) || '';
+}
+
 function commandsFiles(event: KeyboardEvent): boolean {
   if (isEditorTarget(event.target)) return false;
-  const chord = (event.ctrlKey || event.metaKey) && !event.altKey;
-  return (
-    event.key === 'Delete' || (chord && CHORD_KEYS_FILES_ACTS_ON.has(shortcutKey(event) ?? ''))
-  );
+  return event.key === 'Delete' || CHORD_KEYS_FILES_ACTS_ON.has(chordKey(event));
 }
 
 function isDestinationTarget(target: EventTarget | null): boolean {
@@ -249,6 +294,10 @@ function releaseIntoPageAt(target: EventTarget | null): void {
 function onKeyDown(event: Event): void {
   if (!(event instanceof KeyboardEvent)) return;
   if (holdsInputFor(event)) {
+    if (chordKey(event) === 'v' && controlAt(event.target)) {
+      event.stopImmediatePropagation();
+      return;
+    }
     const input = heldKey(event);
     if (input || (heldInput.length > 0 && commandsFiles(event))) {
       event.preventDefault();
@@ -263,7 +312,7 @@ function onKeyDown(event: Event): void {
 }
 
 function onPaste(event: ClipboardEvent): void {
-  if (!holdsInputFor(event)) return;
+  if (!holdsInputFor(event) && !holdsInputAt(document.activeElement, deepActiveElement())) return;
   const text = event.clipboardData?.getData('text/plain');
   if (!text) return;
   event.preventDefault();
@@ -271,9 +320,18 @@ function onPaste(event: ClipboardEvent): void {
   heldInput.push({ kind: 'paste', text });
 }
 
+function isInPaneOfNewPage(target: Element): boolean {
+  const pane = target.closest('[data-ok-activity-host]');
+  return pane !== null && pane.getAttribute('data-ok-activity-host') === pending?.toDocumentPath;
+}
+
+function isInEditorOfNewPage(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.isContentEditable && isInPaneOfNewPage(target);
+}
+
 function isEditorTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Node) || !pending) return false;
-  if (claimedTarget?.contains(target)) return true;
+  if (claimedTarget?.contains(target) || isInEditorOfNewPage(target)) return true;
   return [pending.fromDocumentPath, pending.toDocumentPath].some((documentPath) => {
     const dom = documentPath ? editingDom(documentPath, pending?.mode ?? null) : null;
     return !!dom && dom.contains(target);
@@ -299,16 +357,15 @@ function onFocusIn(event: FocusEvent): void {
 }
 
 function onPointerDown(event: PointerEvent): void {
+  if (pressesOpenerAgain(event)) return;
   if (isEditorTarget(event.target)) {
     releaseIntoPageAt(event.target);
     return;
   }
   if (
-    pending?.toDocumentPath &&
     event.target instanceof HTMLElement &&
     event.target.matches('[data-testid="editor-scroll-container"]') &&
-    event.target.closest('[data-ok-activity-host]')?.getAttribute('data-ok-activity-host') ===
-      pending.toDocumentPath
+    isInPaneOfNewPage(event.target)
   ) {
     return;
   }
@@ -334,8 +391,9 @@ function onNavigationKeyDown(event: KeyboardEvent): void {
 function onHashChange(): void {
   if (!pending) return;
   const hash = currentRoute();
-  const { fromDocumentPath, toDocumentPath } = pending;
-  if (fromDocumentPath !== null && hashNamesDocument(hash, fromDocumentPath)) return;
+  const { fromDocumentPath, toDocumentPath, cameFromPath } = pending;
+  const openPath = fromDocumentPath ?? cameFromPath;
+  if (openPath && hashNamesDocument(hash, openPath)) return;
   if (toDocumentPath !== null && hashNamesDocument(hash, toDocumentPath)) return;
   cancelRenameFocusIntent();
 }
@@ -375,16 +433,32 @@ export function cancelRenameFocusIntent(expectedGeneration?: number | null): voi
   settleHeldInput(cancelled);
 }
 
+export function cancelOpenPageRename(expectedGeneration?: number | null): void {
+  if (pending?.fromDocumentPath !== null) cancelRenameFocusIntent(expectedGeneration);
+}
+
 export function dropRenameFocus(generation: number | null): void {
   if (pending?.generation === generation) heldInput = [];
   cancelRenameFocusIntent(generation);
   orphanedInput = orphanedInput.filter((waiting) => waiting.generation !== generation);
 }
 
+export function dropTypingForRefusedPage(documentPath: string | null): void {
+  if (pending?.opensBeforeItIsMade && pending.toDocumentPath === documentPath)
+    dropRenameFocus(pending.generation);
+  orphanedInput = orphanedInput.filter(
+    (waiting) => !waiting.opensBeforeItIsMade || waiting.documentPath !== documentPath,
+  );
+}
+
 export function publishRenameFocusIdentity(identity: FocusIdentity): void {
   activeIdentity = identity;
   if (!pending || !identity) return;
-  const { fromDocumentPath, toDocumentPath, mode } = pending;
+  const { fromDocumentPath, toDocumentPath, mode, cameFromPath } = pending;
+  if (fromDocumentPath === null) {
+    if (identity.documentPath === toDocumentPath) pending = { ...pending, cameFromPath: null };
+    else if (identity.documentPath === cameFromPath) return;
+  }
   if (
     (mode !== null && identity.mode !== mode) ||
     (identity.documentPath !== fromDocumentPath && identity.documentPath !== toDocumentPath)
@@ -428,6 +502,10 @@ export function beginDomOwnedRenameFocus(
   if (pending?.reason === 'explicit-ui' && pending.fromDocumentPath === fromDocumentPath) {
     pending = landedAt(pending, toDocumentPath);
     return pending.generation;
+  }
+  if (pending?.fromDocumentPath === null) {
+    moveCreatedFileFocus(fromDocumentPath, toDocumentPath);
+    return null;
   }
   cancelRenameFocusIntent();
   if (
@@ -473,22 +551,35 @@ export function beginExplicitRenameFocus(
   });
 }
 
-export function beginCreatedFileFocus(documentPath: string): number | null {
+function pageLeftFor(documentPath: string): string | null {
+  const addressed = docPathFromHash(currentRoute());
+  if (addressed !== null && addressed !== documentPath) return addressed;
+  return activeIdentity?.documentPath ?? null;
+}
+
+export function beginCreatedFileFocus(
+  documentPath: string,
+  { opensBeforeItIsMade = false } = {},
+): number | null {
   if (!takesTyping(documentPath)) return null;
   return setPending({
+    opensBeforeItIsMade,
+    cameFromPath: pageLeftFor(documentPath),
     fromDocumentPath: null,
     toDocumentPath: documentPath,
     mode: modeIn(documentPath, null),
     reason: 'explicit-ui',
     actionInFlight: true,
     sourceSelection: null,
-    sourceDom: document.activeElement instanceof HTMLButtonElement ? document.activeElement : null,
+    sourceDom: controlAt(document.activeElement),
   });
 }
 
 export function moveCreatedFileFocus(fromPath: string, toPath: string): void {
-  if (pending?.fromDocumentPath === null && pending.toDocumentPath === fromPath)
-    pending = { ...pending, toDocumentPath: toPath };
+  if (pending?.fromDocumentPath === null) {
+    if (pending.toDocumentPath === fromPath) pending = { ...pending, toDocumentPath: toPath };
+    if (pending.cameFromPath === fromPath) pending = { ...pending, cameFromPath: toPath };
+  }
   orphanedInput = orphanedInput.map((waiting) =>
     waiting.documentPath === fromPath ? { ...waiting, documentPath: toPath } : waiting,
   );

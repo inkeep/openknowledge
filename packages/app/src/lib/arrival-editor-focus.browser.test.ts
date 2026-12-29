@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import {
   claimArrivalEditorFocus,
   forgetMovedArrivalPage,
@@ -105,5 +106,50 @@ describe('focus on a new page that moves to another name before its create answe
     handFocusToMovedPage('/acme/roadmap', 'untitled', { anchor: 3, head: 3 });
 
     expect(claimArrivalEditorFocus('/acme/roadmap', 'untitled-2')).toBeNull();
+  });
+});
+
+describe('focus on a new page while the person goes elsewhere before it is up', () => {
+  function showWindowWithANewPageComingUp(): void {
+    const shown = document.createElement('div');
+    shown.innerHTML = `
+      <aside>Files <button type="button">Search files</button></aside>
+      <main>
+        <div role="status" aria-label="Loading document">...</div>
+        <div role="textbox" contenteditable="true" aria-label="Ask AI"></div>
+      </main>`;
+    document.body.append(shown);
+    onTestFinished(() => shown.remove());
+    requestArrivalEditorFocus('/acme/roadmap', 'New.md');
+  }
+
+  const newPageGetsTheKeyboard = () => claimArrivalEditorFocus('/acme/roadmap', 'New.md') !== null;
+
+  test.each([
+    ['a box for text in the page area', () => page.getByRole('textbox', { name: 'Ask AI' })],
+    ['a button beside the page', () => page.getByRole('button', { name: 'Search files' })],
+    ['an empty place beside the page', () => page.getByRole('complementary')],
+  ])('a press on %s leaves the keyboard there', async (_place, target) => {
+    showWindowWithANewPageComingUp();
+    await target().click({ position: { x: 2, y: 2 } });
+    expect(newPageGetsTheKeyboard()).toBe(false);
+  });
+
+  test('a box for text reached by key keeps the keyboard, and a button passed on the way does not', async () => {
+    showWindowWithANewPageComingUp();
+    await userEvent.tab();
+    expect(page.getByRole('button', { name: 'Search files' })).toHaveFocus();
+    expect(newPageGetsTheKeyboard()).toBe(true);
+
+    requestArrivalEditorFocus('/acme/roadmap', 'New.md');
+    await userEvent.tab();
+    expect(page.getByRole('textbox', { name: 'Ask AI' })).toHaveFocus();
+    expect(newPageGetsTheKeyboard()).toBe(false);
+  });
+
+  test('a press on the new page keeps the keyboard for it', async () => {
+    showWindowWithANewPageComingUp();
+    await page.getByRole('status', { name: 'Loading document' }).click();
+    expect(newPageGetsTheKeyboard()).toBe(true);
   });
 });

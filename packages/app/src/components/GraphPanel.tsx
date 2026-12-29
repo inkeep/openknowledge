@@ -52,7 +52,12 @@ import {
   PanelTitle,
 } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
+import { isPageTakingTyping } from '@/editor/page-taking-typing';
+import { cancelRenameFocusIntent } from '@/editor/rename-focus-intent';
+import { typeIntoPageBeingMade } from '@/editor/type-into-page-being-made';
 import { pushRoute } from '@/lib/app-route';
+import { isKeyboardBesidePage, requestArrivalEditorFocus } from '@/lib/arrival-editor-focus';
+import { getBrainScope } from '@/lib/brain-scope';
 import { cloudUnavailableOfflineCopy } from '@/lib/cloud-connection-copy';
 import { cloudLoadErrorMessage, isCloudNetworkError } from '@/lib/cloud-network-error';
 import {
@@ -616,6 +621,7 @@ export function GraphPanel({
   const selectedSkill = selectedNode?.kind === 'doc' && isSkillPath(selectedNode.documentPath);
 
   const focusGraphControl = () => {
+    if (isPageTakingTyping()) return;
     if (
       document.activeElement === document.body ||
       panelRef.current?.contains(document.activeElement)
@@ -637,6 +643,7 @@ export function GraphPanel({
     if (!isExpanded && !panelRef.current?.contains(document.activeElement)) return;
     e.preventDefault();
     e.stopPropagation();
+    cancelRenameFocusIntent();
     collapseGraph();
     focusGraphControl();
   });
@@ -702,6 +709,7 @@ export function GraphPanel({
       const epoch = selectionEpoch.current;
       const created = await createPageFromSeedAndUpdate(missingTargetDialogSeed(target), {
         addPage,
+        create: typeIntoPageBeingMade,
       })
         .then(
           ({ path }) => path,
@@ -722,6 +730,7 @@ export function GraphPanel({
           setCreating(new Set(createInFlight.current));
         });
       if (created === null || selectionEpoch.current !== epoch) return;
+      if (!isKeyboardBesidePage()) requestArrivalEditorFocus(getBrainScope().brainPath, created);
       openFullscreenDoc(created, hashFromDocPath(created, selection.anchor));
       return;
     }

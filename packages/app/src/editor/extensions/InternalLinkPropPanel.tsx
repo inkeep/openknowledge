@@ -67,6 +67,7 @@ import { useInternalDocPreview } from '../link-preview/use-internal-doc-preview.
 import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { linksToAnotherFile } from '../single-file-link-click';
+import { typeIntoPageBeingMade } from '../type-into-page-being-made';
 import { inferTypedLinkHref } from '../typed-link';
 import {
   resolveUnresolvedWikiEmbedHref,
@@ -627,6 +628,7 @@ export function InternalLinkPropPanel({
     try {
       await createPageFromSeedAndUpdate(missingCreateSeed, {
         addPage,
+        create: typeIntoPageBeingMade,
         onCreated(path) {
           if (getBrainScopeGeneration() !== createStartedInScopeGeneration) return;
           if (editor.isEditable) updateMissingLinkHref(path);

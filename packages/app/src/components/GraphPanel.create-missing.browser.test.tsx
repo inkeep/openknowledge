@@ -1,11 +1,13 @@
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent as browserUserEvent } from 'vitest/browser';
 import type { GraphNodeSelection } from '@/components/graph-view-utils';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { claimArrivalEditorFocus } from '@/lib/arrival-editor-focus';
+import { getBrainScope } from '@/lib/brain-scope';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const create = vi.fn();
@@ -214,9 +216,46 @@ test('creating a graph target waits for creation before registering and opening 
     expect.objectContaining({ detail: { channels: ['files', 'backlinks', 'graph'] } }),
   );
   expect(window.location.hash).toBe('#/docs/New.md');
+  expect(
+    claimArrivalEditorFocus(getBrainScope().brainPath, 'docs/New.md'),
+    'the new page gets the keyboard',
+  ).not.toBeNull();
   expect(screen.getByTestId('graph-view').getAttribute('data-expanded')).toBe('true');
   act(() => ready?.());
   expect(screen.getByTestId('graph-view').getAttribute('data-expanded')).toBe('false');
+});
+
+test('a blank typed while the created page opens does not press the button that expands the graph', async () => {
+  create.mockResolvedValue({ ok: true, path: 'docs/New.md' });
+  const { cancelRenameFocusIntent } = await import('@/editor/rename-focus-intent');
+  onTestFinished(() => cancelRenameFocusIntent());
+  let ready: (() => void) | undefined;
+  await selectMissing(
+    vi.fn((_documentPath: string, onReady?: () => void) => {
+      ready = onReady;
+    }),
+  );
+  await browserUserEvent.click(screen.getByRole('button', { name: 'Create page' }));
+  await waitFor(() => expect(ready).toBeDefined());
+  act(() => ready?.());
+  expect(screen.getByTestId('graph-view').getAttribute('data-expanded')).toBe('false');
+
+  await browserUserEvent.keyboard('150 rolls');
+
+  expect(screen.getByTestId('graph-view').getAttribute('data-expanded')).toBe('false');
+});
+
+test('Escape while the page is being made gives the keyboard to the button that expands the graph', async () => {
+  const made = Promise.withResolvers<{ ok: true; path: string }>();
+  create.mockReturnValue(made.promise);
+  const destination = await selectMissing();
+  await browserUserEvent.click(screen.getByRole('button', { name: 'Create page' }));
+
+  await browserUserEvent.keyboard('{Escape}');
+
+  expect(screen.getByRole('button', { name: 'Expand graph' })).toHaveFocus();
+  await act(async () => made.resolve({ ok: true, path: 'docs/New.md' }));
+  expect(destination).not.toHaveBeenCalled();
 });
 
 test('creating the target of a missing link to Makefile makes a page', async () => {

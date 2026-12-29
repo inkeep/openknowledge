@@ -1,4 +1,6 @@
+import { isPageTakingTyping } from '@/editor/page-taking-typing';
 import { registerBrainScopeReset } from './brain-scope';
+import { deepActiveElement } from './focus-return';
 
 export interface ArrivalSelection {
   readonly anchor: number;
@@ -35,11 +37,22 @@ registerBrainScopeReset(() => {
   movedPages.clear();
 });
 
+function setRequested(next: ArrivalRequest | null): void {
+  requested = next;
+  if (next === null) {
+    document.removeEventListener('pointerdown', giveUpOnPressElsewhere, true);
+    document.removeEventListener('focusin', giveUpToBoxBesidePage, true);
+  } else {
+    document.addEventListener('pointerdown', giveUpOnPressElsewhere, true);
+    document.addEventListener('focusin', giveUpToBoxBesidePage, true);
+  }
+}
+
 export function requestArrivalEditorFocus(
   brainPath: string | null,
   documentPath: string | null,
 ): void {
-  requested = { brainPath, documentPath, selection: null };
+  setRequested({ brainPath, documentPath, selection: null });
   notify();
 }
 
@@ -49,7 +62,38 @@ export function nameArrivalPage(brainPath: string | null, documentPath: string):
 }
 
 export function withdrawArrivalEditorFocus(brainPath: string | null): void {
-  if (requested?.brainPath === brainPath) requested = null;
+  if (requested?.brainPath === brainPath) setRequested(null);
+}
+
+const CONTROLS =
+  'a[href], button, input, select, textarea, [contenteditable="true"], [role="button"]';
+
+function isBarePage(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('main') !== null &&
+    target.closest(CONTROLS) === null
+  );
+}
+
+const TEXT_BOXES = 'input, textarea, [contenteditable="true"]';
+
+function focusBesidePage(): HTMLElement | null {
+  const focused = deepActiveElement();
+  return focused === document.body || focused?.closest('[data-ok-activity-host]') ? null : focused;
+}
+
+export function isKeyboardBesidePage(): boolean {
+  const focused = focusBesidePage();
+  return focused !== null && (focused.matches(TEXT_BOXES) || !isPageTakingTyping());
+}
+
+function giveUpOnPressElsewhere({ target }: PointerEvent): void {
+  if (!isBarePage(target)) setRequested(null);
+}
+
+function giveUpToBoxBesidePage(): void {
+  if (focusBesidePage()?.matches(TEXT_BOXES)) setRequested(null);
 }
 
 export function arrivalSelectionFor(
@@ -72,7 +116,7 @@ export function claimArrivalEditorFocus(
   )
     return null;
   const claim = { selection: requested.selection };
-  requested = null;
+  setRequested(null);
   return claim;
 }
 
@@ -109,7 +153,7 @@ export function handFocusToMovedPage(
   if (toDocumentPath === undefined) return;
   movedPages.delete(documentPath);
   if (selection === null) return;
-  requested = { brainPath, documentPath: toDocumentPath, selection };
+  setRequested({ brainPath, documentPath: toDocumentPath, selection });
   notify();
 }
 

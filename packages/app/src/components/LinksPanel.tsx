@@ -46,6 +46,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { emitLintNav, type LintNavDetail } from '@/editor/lint-nav';
 import { rememberPendingSourceNavigation } from '@/editor/source-editor-navigation';
+import { typeIntoPageBeingMade } from '@/editor/type-into-page-being-made';
 import { pageHistory, routeHref } from '@/lib/app-route';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 import {
@@ -61,9 +62,8 @@ import {
   createPagePathFromSeed,
   registerCreatedPage,
   showCreatePageFailure,
-  writeCreatedPageHash,
+  writeInPageCreatedFromLink,
 } from '@/lib/create-page';
-import { createPageRequest } from '@/lib/create-page-request';
 import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { backlinksReadOptions, forwardLinksReadOptions } from '@/lib/data/graph-reads';
 import { heldReadFailure, queryClient } from '@/lib/data/query-client';
@@ -438,7 +438,7 @@ async function createMissingPage(
   pendingTargets = new Set(pendingTargets).add(target);
   targetsChanged.emit();
   try {
-    const result = await createPageRequest({ path });
+    const result = await typeIntoPageBeingMade({ path });
     if (generation !== getBrainScopeGeneration()) return;
     if (!result.ok) throw new CreatePageFailure(result.error);
     registerCreatedPage(result.path, addPage);
@@ -517,7 +517,7 @@ function ForwardLinksSection({
     if (pendingTargets.has(target)) return;
     const stillRequested = beginNavigation();
     void createMissingPage(path, target, linksRead.queryKey, addPage, (createdPath, generation) => {
-      if (stillRequested() && writeCreatedPageHash(createdPath, generation)) {
+      if (stillRequested() && writeInPageCreatedFromLink(createdPath, generation)) {
         onDestinationRequested?.(createdPath);
       }
     });

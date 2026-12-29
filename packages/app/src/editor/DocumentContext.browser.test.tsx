@@ -105,9 +105,10 @@ const { __resetNoteWindowDeletedForTests, getNoteWindowDeletedDoc } = await impo
   '@/lib/note-window-deleted-store'
 );
 const { beginSkillRelocation, endSkillRelocation } = await import('@/lib/documents-events');
-const { beginExplicitRenameFocus, clearRenameFocusIdentity } = await import(
+const { beginCreatedFileFocus, beginExplicitRenameFocus, clearRenameFocusIdentity } = await import(
   './rename-focus-intent'
 );
+const { isPageTakingTyping } = await import('./page-taking-typing');
 
 function listDocuments(documents: readonly string[]): void {
   const paths = new Set(documents.map(storedDocumentPath));
@@ -2187,6 +2188,34 @@ describe('DocumentContext when a change moves the tab in front', () => {
     expect(result.current.isAutomaticSidebarActivation).toBe(false);
     return result;
   }
+
+  test.each([
+    { deleted: 'a page in another tab', waits: true },
+    { deleted: 'the page in front', waits: false },
+  ])(
+    'typing waits for a page being made after somebody else deletes $deleted: $waits',
+    async ({ deleted, waits }) => {
+      const { fakeCollabSockets } = await import('@/lib/fake-collab-socket.test-helper');
+      vi.stubGlobal('WebSocket', fakeCollabSockets().Socket);
+      onTestFinished(() => {
+        vi.unstubAllGlobals();
+      });
+      const result = await openPageThenFolder('page');
+      const open = result.current.activeProvider;
+      if (!open) throw new Error('Expected an open page');
+      await expect.poll(() => open.isAttached).toBe(true);
+      if (deleted === 'a page in another tab')
+        act(() =>
+          result.current.openTarget({ kind: 'folder', target: 'team', folderPath: 'team' }),
+        );
+      beginCreatedFileFocus('New.md');
+
+      act(() => open.permissionDeniedHandler('doc-deleted'));
+      await expect.poll(() => result.current.openTabs).not.toContain('plan.md');
+
+      await expect.poll(isPageTakingTyping).toBe(waits);
+    },
+  );
 
   test.each(['restored', 'still gone'])(
     'a second open while deletion clears finds the page %s and the next open can sync',

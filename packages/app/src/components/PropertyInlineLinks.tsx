@@ -15,11 +15,16 @@ import {
   openMarkdownLink,
   resolveMarkdownLink,
 } from '@/editor/markdown-link-destination';
-import type { PageListCacheSnapshot } from '@/editor/page-list-cache';
+import { currentDocumentIndex, type PageListCacheSnapshot } from '@/editor/page-list-cache';
+import { beginCreatedFileFocus } from '@/editor/rename-focus-intent';
 import { claimSingleFileLinkClick, linksToAnotherFile } from '@/editor/single-file-link-click';
 import { usePageListCache } from '@/editor/use-page-list-cache';
 import { routeHref, useCurrentRoute } from '@/lib/app-route';
+import { requestArrivalEditorFocus } from '@/lib/arrival-editor-focus';
+import { getBrainScope } from '@/lib/brain-scope';
+import { docPathFromHash } from '@/lib/doc-hash';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
+import { asksForNewWindow } from '@/lib/link-hand-off';
 import { useLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { toast, toastId } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -81,6 +86,9 @@ function renderSegment(
           href={hash === null ? undefined : routeHref(hash)}
           data-testid="property-inline-wikilink"
           data-target={seg.target}
+          onClick={(click) => {
+            if (hash !== null && !asksForNewWindow(click)) writeInPageNotMadeYet(hash, pageList);
+          }}
           title={seg.target}
           className={cn(
             'rounded-sm px-0.5 text-link underline decoration-link/40 underline-offset-2 hover:decoration-link',
@@ -100,6 +108,14 @@ function renderSegment(
         <ExternalLink key={key} url={seg.url} label={seg.url} testId="property-inline-autolink" />
       );
   }
+}
+
+function writeInPageNotMadeYet(hash: string, pageList: PageListCacheSnapshot | null): void {
+  const path = docPathFromHash(hash);
+  const index = pageList?.documentIndex ?? currentDocumentIndex();
+  if (path === null || index.listedPath(path) !== undefined) return;
+  beginCreatedFileFocus(path, { opensBeforeItIsMade: true });
+  requestArrivalEditorFocus(getBrainScope().brainPath, path);
 }
 
 function ExternalLink({ url, label, testId }: { url: string; label: string; testId: string }) {

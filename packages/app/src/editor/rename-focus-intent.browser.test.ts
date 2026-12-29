@@ -3,11 +3,13 @@ import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { pushRoute } from '@/lib/app-route';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { registerEditor, unregisterEditor } from './active-editor';
 import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports';
 import { fullPageCmCommands } from './full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
+import { isPageTakingTyping } from './page-taking-typing';
 import {
   beginCreatedFileFocus,
   beginDomOwnedRenameFocus,
@@ -16,6 +18,7 @@ import {
   claimRenameFocus,
   clearRenameFocusIdentity,
   dropRenameFocus,
+  dropTypingForRefusedPage,
   finishRenameFocus,
   getRenameFocusTarget,
   isExplicitRenameOf,
@@ -138,6 +141,16 @@ test('a renamed page leaves the cursor alone once it was switched to its other e
   expect(document.activeElement).toBe(tree);
 });
 
+test('Ctrl+V on a file in Files reaches Files while a page is being renamed', async () => {
+  const { reached } = filesWithTheFocus();
+  publishRenameFocusIdentity({ documentPath: 'old.md', mode: 'wysiwyg' });
+  beginExplicitRenameFocus('old.md');
+
+  await userEvent.keyboard('{Control>}v{/Control}');
+
+  expect(reached).toContain('v');
+});
+
 test('a keydown that carries no key, as browser autofill sends, raises no error and keeps the rename focus request', () => {
   const { tree, destination } = treeWithFocusBesideAnEditor();
 
@@ -196,6 +209,7 @@ function editorDom(): HTMLDivElement {
 
 function openPage(documentPath: string): Editor {
   const host = document.createElement('div');
+  host.setAttribute('data-ok-activity-host', documentPath);
   document.body.append(host);
   const editor = new Editor({ element: host, extensions: [StarterKit] });
   registerEditor(documentPath, editor);
@@ -232,8 +246,7 @@ function paste(target: EventTarget, text: string): void {
   );
 }
 
-function takeTheCursor(documentPath: string): Editor {
-  const editor = openPage(documentPath);
+function takeTheCursor(documentPath: string, editor = openPage(documentPath)): Editor {
   publishRenameFocusIdentity({ documentPath, mode: 'wysiwyg' });
   claimRenameFocus(documentPath, 'wysiwyg', true, {}, editor.view.dom, true, () =>
     editor.view.focus(),
@@ -541,6 +554,189 @@ describe('typing after clicking New tab while the page opens', () => {
   );
 });
 
+describe('typing on after "Create page", while the page is being made', () => {
+  function cardWithCreateButton() {
+    const card = document.createElement('div');
+    card.role = 'dialog';
+    card.tabIndex = -1;
+    const create = document.createElement('button');
+    create.textContent = 'Create page';
+    let isCreating = false;
+    create.onclick = () => {
+      if (isCreating) return;
+      isCreating = true;
+      beginCreatedFileFocus('New.md');
+    };
+    const askAi = document.createElement('input');
+    askAi.ariaLabel = 'Ask AI';
+    card.append(create);
+    document.body.append(card, askAi);
+    return { card, create, askAi };
+  }
+
+  test('no letter is lost when the button goes first and its card gets the focus', async () => {
+    const { card, create } = cardWithCreateButton();
+    await userEvent.click(create);
+    await userEvent.keyboard('150 ');
+
+    create.remove();
+    card.focus();
+    await userEvent.keyboard('rolls ');
+    card.remove();
+    await userEvent.keyboard('today');
+
+    expect(takeTheCursor('New.md').getText()).toBe('150 rolls today');
+  });
+
+  test('letters typed into a new page that took the cursor by itself come after those that wait for it', async () => {
+    const { create } = cardWithCreateButton();
+    await userEvent.click(create);
+    await userEvent.keyboard('Jo');
+
+    const editor = openPage('New.md');
+    editor.view.focus();
+    await userEvent.keyboard(' brings a washer');
+
+    expect(takeTheCursor('New.md', editor).getText()).toBe('Jo brings a washer');
+  });
+
+  test('a paste reaches the new page also from a button that swallows every key meanwhile', async () => {
+    const orders = openPage('Orders.md');
+    orders.chain().setContent('<p>150 rolls</p>').selectAll().run();
+    orders.view.focus();
+    await userEvent.copy();
+    const { create } = cardWithCreateButton();
+    create.onkeydown = (press) => press.preventDefault();
+    await userEvent.click(create);
+
+    await userEvent.paste();
+    await userEvent.keyboard(' ok');
+
+    expect(takeTheCursor('New.md').getText()).toBe('150 rolls ok');
+  });
+
+  test('a second press on the button keeps what is typed for the page', async () => {
+    const { create } = cardWithCreateButton();
+    await userEvent.dblClick(create);
+    await userEvent.keyboard('150 rolls');
+
+    expect(takeTheCursor('New.md').getText()).toBe('150 rolls');
+  });
+
+  test('a click into another box ends the wait, and the box keeps what is typed there', async () => {
+    const { create, askAi } = cardWithCreateButton();
+    await userEvent.click(create);
+    await userEvent.keyboard('150');
+    await userEvent.click(askAi);
+    await userEvent.keyboard('Who?');
+
+    expect(askAi.value).toBe('Who?');
+    expect(takeTheCursor('New.md').getText()).toBe('150');
+    expect(askAi).toHaveFocus();
+  });
+
+  const showPage = (documentPath: string) => {
+    publishRenameFocusIdentity({ documentPath, mode: 'wysiwyg' });
+    window.history.replaceState(null, '', `#/${documentPath}`);
+  };
+
+  test('no letter is lost when somebody else renames the page one comes from meanwhile', async () => {
+    showPage('old.md');
+    const { create } = cardWithCreateButton();
+    await userEvent.click(create);
+    await userEvent.keyboard('meet at ');
+
+    beginDomOwnedRenameFocus('old.md', 'renamed.md');
+    showPage('renamed.md');
+    await userEvent.keyboard('noon');
+
+    expect(takeTheCursor('New.md').getText()).toBe('meet at noon');
+  });
+
+  test.each<[string, () => void]>([
+    ['another page', () => showPage('other.md')],
+    ['a folder', () => pushRoute('#/team/')],
+    [
+      'another page after somebody else renamed the one they came from',
+      () => {
+        beginDomOwnedRenameFocus('old.md', 'renamed.md');
+        showPage('renamed.md');
+        showPage('other.md');
+      },
+    ],
+    [
+      'the page they came from, once the new one has been in front',
+      () => {
+        showPage('New.md');
+        showPage('old.md');
+      },
+    ],
+  ])('the wait ends when the person goes to %s by a key or a menu', async (_where, go) => {
+    showPage('old.md');
+    const { create } = cardWithCreateButton();
+    await userEvent.click(create);
+    await userEvent.keyboard('meet at ');
+    const reached: string[] = [];
+    const note = ({ key }: KeyboardEvent) => reached.push(key);
+    document.addEventListener('keydown', note);
+    onTestFinished(() => document.removeEventListener('keydown', note));
+
+    go();
+    await expect.poll(isPageTakingTyping).toBe(false);
+    await userEvent.keyboard('x');
+
+    expect(reached).toEqual(['x']);
+    expect(takeTheCursor('New.md').getText()).toBe('meet at ');
+  });
+
+  test('no letter is lost when the page they came from, just opened, is drawn after the press', async () => {
+    showPage('other.md');
+    window.history.replaceState(null, '', '#/old.md');
+    const { create } = cardWithCreateButton();
+    await userEvent.click(create);
+    await userEvent.keyboard('meet at ');
+
+    showPage('old.md');
+    await userEvent.keyboard('noon');
+
+    expect(takeTheCursor('New.md').getText()).toBe('meet at noon');
+  });
+
+  test('a new page that somebody else renames before it is up gets the letters under its new name', async () => {
+    const { create } = cardWithCreateButton();
+    await userEvent.click(create);
+    await userEvent.keyboard('meet at ');
+
+    beginDomOwnedRenameFocus('New.md', 'Newer.md');
+    await userEvent.keyboard('noon');
+
+    expect(takeTheCursor('Newer.md').getText()).toBe('meet at noon');
+  });
+
+  test('a press on another node of the graph that made the page ends the wait', async () => {
+    const graph = document.createElement('div');
+    graph.role = 'listbox';
+    graph.tabIndex = 0;
+    const node = document.createElement('span');
+    node.textContent = 'Another node';
+    node.onpointerdown = (press) => press.preventDefault();
+    node.onmousedown = (press) => press.preventDefault();
+    graph.append(node);
+    document.body.append(graph);
+    const reached: string[] = [];
+    graph.onkeydown = ({ key }) => reached.push(key);
+    graph.focus();
+    beginCreatedFileFocus('New.md');
+    await userEvent.keyboard('150');
+
+    await userEvent.click(node);
+    await userEvent.keyboard('{Enter}');
+
+    expect(reached).toEqual(['Enter']);
+    expect(takeTheCursor('New.md').getText()).toBe('150');
+  });
+});
+
 describe('typing on after Enter in the name field, before the page takes the cursor', () => {
   test('letters, Enter, Backspace and pasted text reach the new page once and in order, and none reaches Files', async () => {
     const { row, reached } = filesWithTheFocus();
@@ -555,12 +751,28 @@ describe('typing on after Enter in the name field, before the page takes the cur
     pageBeingRead.tabIndex = -1;
     document.body.append(pageBeingRead);
     pageBeingRead.focus();
-    await userEvent.keyboard('ing');
+    await userEvent.keyboard('ig{ArrowLeft}n{End}');
     const created = takeTheCursor('New.md');
     await userEvent.keyboard('!');
 
     expect(created.getHTML()).toBe('<p>The</p><p>pasted ending!</p>');
     expect(reached).toEqual([]);
+  });
+
+  test('a paste right after the button that makes the page goes into it, not over what the old page has selected', async () => {
+    const old = openPage('Orders.md');
+    old.chain().setContent('<p>Bath mats</p>').selectAll().run();
+    old.view.focus();
+    const create = document.createElement('button');
+    document.body.append(create);
+    create.focus();
+    beginCreatedFileFocus('New.md');
+
+    paste(old.view.dom, '150 rolls');
+    await userEvent.keyboard(' ok');
+
+    expect(takeTheCursor('New.md').getText()).toBe('150 rolls ok');
+    expect(old.getText()).toBe('Bath mats');
   });
 
   test.each<string | KeyboardEventInit>([
@@ -711,6 +923,23 @@ describe('typing on after Enter in the name field, before the page takes the cur
     },
   );
 
+  test.each([
+    { opensBeforeItIsMade: true, kept: '' },
+    { opensBeforeItIsMade: false, kept: 'ab' },
+  ])(
+    'an address found to have no page drops the letters set aside for it, but keeps those of a page that was asked for: %o',
+    async ({ opensBeforeItIsMade, kept }) => {
+      const { tree } = filesWithTheFocus();
+      beginCreatedFileFocus('New.md', { opensBeforeItIsMade });
+      await userEvent.keyboard('ab');
+      tree.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+
+      dropTypingForRefusedPage('New.md');
+
+      expect(takeTheCursor('New.md').getText()).toBe(kept);
+    },
+  );
+
   test('once a rename is confirmed, letters whose wait ends go into the renamed page, not into the old one still on screen', async () => {
     const { row } = filesWithTheFocus();
     const old = openPage('old.md');
@@ -797,17 +1026,21 @@ describe('typing on after Enter in the name field, before the page takes the cur
     },
   );
 
-  test('letters left waiting when another brain opens stay out of its page of the same name', async () => {
-    const { tree } = filesWithTheFocus();
-    beginCreatedFileFocus('New.md');
-    await userEvent.keyboard('ab');
-    tree.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  test.each(['while they wait', 'after a click elsewhere'])(
+    'letters stay out of a page of the same name in another brain that opens %s',
+    async (when) => {
+      const { tree } = filesWithTheFocus();
+      beginCreatedFileFocus('New.md');
+      await userEvent.keyboard('ab');
+      if (when === 'after a click elsewhere')
+        tree.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
 
-    switchBrainScope({ brainPath: '/other' });
-    onTestFinished(() => switchBrainScope({ brainPath: null }));
+      switchBrainScope({ brainPath: '/other' });
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
 
-    expect(takeTheCursor('New.md').getText()).toBe('');
-  });
+      expect(takeTheCursor('New.md').getText()).toBe('');
+    },
+  );
 
   test('without an answer Files gets its keys back after half a minute', async () => {
     const { reached } = filesWithTheFocus();

@@ -1,5 +1,6 @@
 import { type FC, useEffect, useState } from 'react';
 import { asksForNewWindow } from '@/lib/link-hand-off';
+import { isPageTakingTyping } from './page-taking-typing';
 
 interface InteractionLayerEditor {
   editorView?: { dom: HTMLElement };
@@ -354,7 +355,7 @@ export function createInteractionLayer(
     }
     const owner = focusOwner;
     focusOwner = { kind: 'none' };
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || isPageTakingTyping()) return;
     const dom = editorDom ?? getEditorDom(editor);
     const focused = document.activeElement;
     const focusLost = focused === null || focused === document.body;

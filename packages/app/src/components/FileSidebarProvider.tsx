@@ -3,6 +3,7 @@ import { useLingui } from '@lingui/react/macro';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { SidebarProvider, SidebarRail } from '@/components/ui/base-sidebar';
+import { isPageTakingTyping } from '@/editor/page-taking-typing';
 import { useShortcut } from '@/hooks/use-shortcut';
 import { useSidebarResize } from '@/hooks/use-sidebar-resize';
 import {
@@ -192,8 +193,10 @@ export function FileSidebarProvider({
   React.useLayoutEffect(() => {
     if (expanded) return;
     const sidebarEl = document.getElementById(FILE_SIDEBAR_ID);
-    if (!sidebarEl?.contains(document.activeElement)) return;
-    document.querySelector<HTMLElement>('[data-sidebar="trigger"]')?.focus();
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement) || !sidebarEl?.contains(focused)) return;
+    if (isPageTakingTyping()) focused.blur();
+    else document.querySelector<HTMLElement>('[data-sidebar="trigger"]')?.focus();
   }, [expanded]);
 
   const collapseOnEscape = React.useEffectEvent((event: KeyboardEvent) => {

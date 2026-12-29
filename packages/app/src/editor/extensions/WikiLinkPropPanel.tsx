@@ -74,6 +74,7 @@ import { InternalDocPreviewCard } from '../link-preview/InternalDocPreviewCard.t
 import { useInternalDocPreview } from '../link-preview/use-internal-doc-preview.ts';
 import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
+import { typeIntoPageBeingMade } from '../type-into-page-being-made';
 import { inferTypedLinkHref } from '../typed-link';
 import { wikiHrefAnchor } from '../wiki-embed-target';
 import { isInMissingLinkBubbleMenu, showCreatePageControl } from './missing-wiki-link-bubble-menu';
@@ -370,6 +371,7 @@ export function WikiLinkPropPanel({
     try {
       await createPageFromSeedAndUpdate(seed, {
         addPage,
+        create: typeIntoPageBeingMade,
         onCreated(path) {
           updateMissingLinkTarget(wikiLinkTargetForPage(path, pages));
           writeInPageCreatedFromLink(path, createStartedInScopeGeneration);

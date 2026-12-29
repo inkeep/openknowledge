@@ -10,7 +10,7 @@ import { type DocumentPath, newPagePath } from '@inkeep/openknowledge-core/docum
 import { t } from '@lingui/core/macro';
 import { type GroupedNotice, toast } from '@/lib/toast';
 import { pushRoute } from './app-route';
-import { requestArrivalEditorFocus } from './arrival-editor-focus';
+import { isKeyboardBesidePage, requestArrivalEditorFocus } from './arrival-editor-focus';
 import { getBrainScope, getBrainScopeGeneration } from './brain-scope';
 import { cloudCreateOfflineCopy, isCloudBrain } from './cloud-connection-copy';
 import { type CreatePageError, createPageRequest } from './create-page-request';
@@ -119,9 +119,11 @@ export async function createPageFromSeedAndUpdate(
   options: {
     addPage: AddCreatedPage;
     onCreated?: (path: DocumentPath) => void;
+    create?: typeof createPageRequest;
   },
 ): Promise<{ path: DocumentPath }> {
-  const result = await createPageRequest({ path: createPagePathFromSeed(seed) });
+  const { create = createPageRequest } = options;
+  const result = await create({ path: createPagePathFromSeed(seed) });
   if (!result.ok) throw new CreatePageFailure(result.error);
   const { path } = result;
   registerCreatedPage(path, options.addPage);
@@ -145,9 +147,10 @@ export function writeCreatedPageHash(
 export function writeInPageCreatedFromLink(
   path: DocumentPath,
   createStartedInScopeGeneration: number,
-): void {
-  if (!writeCreatedPageHash(path, createStartedInScopeGeneration)) return;
-  requestArrivalEditorFocus(getBrainScope().brainPath, path);
+): boolean {
+  if (!writeCreatedPageHash(path, createStartedInScopeGeneration)) return false;
+  if (!isKeyboardBesidePage()) requestArrivalEditorFocus(getBrainScope().brainPath, path);
+  return true;
 }
 
 export function openCreatedPage(

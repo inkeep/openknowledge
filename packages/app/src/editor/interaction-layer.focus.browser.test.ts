@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { createInteractionLayer } from './interaction-layer';
+import { beginCreatedFileFocus, cancelRenameFocusIntent } from './rename-focus-intent';
 
 let fixture: HTMLDivElement;
 
@@ -120,6 +121,20 @@ describe('createInteractionLayer focus ownership', () => {
     layer.setActiveNode(null);
 
     expect(document.activeElement).toBe(editor);
+  });
+
+  test('deactivation leaves the focus to a page that is being made and takes what is typed', () => {
+    const { chip, editor, layer } = createFocusFixture();
+    onTestFinished(() => cancelRenameFocusIntent());
+    chip.focus();
+    const createButton = appendSurfaceWithFocusableChild(PROP_PANEL);
+    createButton.focus();
+    beginCreatedFileFocus('new.md');
+
+    layer.setActiveNode(null);
+    createButton.remove();
+
+    expect(editor.contains(document.activeElement)).toBe(false);
   });
 
   test('deactivation falls back to the editor when the captured chip left the document', () => {
