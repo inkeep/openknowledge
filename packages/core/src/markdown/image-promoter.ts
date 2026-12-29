@@ -34,7 +34,8 @@ function buildImageElement(image: Image, paragraph: Paragraph): MdxJsxFlowElemen
     children: [],
   };
   if (paragraph.position) {
-    element.position = paragraph.position;
+    const { start } = image.position ?? paragraph.position;
+    element.position = { ...paragraph.position, start };
   }
   return element;
 }

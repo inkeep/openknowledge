@@ -443,6 +443,28 @@ function isEmptyMdastParagraph(node: MdastNodes): boolean {
   return children.every((c) => c.type === 'text' && (c as Text).value === '');
 }
 
+const EMBEDS_OF_ONE_LINE: ReadonlySet<unknown> = new Set([
+  'img',
+  'video',
+  'audio',
+  'CommonMarkImage',
+  'WikiEmbedImage',
+  'WikiEmbedVideo',
+  'WikiEmbedAudio',
+  'WikiEmbedFile',
+]);
+
+function withoutEmptyLabel(blocks: MdastNodes[], item: PmNode): MdastNodes[] {
+  const [label, block, ...rest] = blocks;
+  if (!block || !isEmptyMdastParagraph(label)) return blocks;
+  if (typeof item.attrs.checked !== 'boolean' || block.type === 'list') return [block, ...rest];
+  if (!EMBEDS_OF_ONE_LINE.has(item.child(1).attrs.componentName)) return blocks;
+  if (block.type !== 'mdxJsxFlowElement') return [block, ...rest];
+  if (block.data?.sourceRaw?.includes('\n')) return blocks;
+  const embed: MdxJsxTextElement = { ...block, type: 'mdxJsxTextElement', children: [] };
+  return [{ type: 'paragraph', children: [embed] }, ...rest];
+}
+
 interface InlineCodeFidelityData {
   sourceFenceChar?: string;
   sourceFenceLength?: number;
@@ -1436,13 +1458,6 @@ function buildPmToMdastHandlers(
 
   if (n.listItem) {
     nodeHandlers.listItem = (pmNode: PmNode, _parent, state) => {
-      const children = state.all(pmNode);
-      const keepsEmptyLine =
-        typeof pmNode.attrs.checked === 'boolean' && children[1]?.type !== 'list';
-      const stripped =
-        !keepsEmptyLine && children.length > 1 && isEmptyMdastParagraph(children[0])
-          ? children.slice(1)
-          : children;
       const itemData: NonNullable<ListItem['data']> = {};
       if (typeof pmNode.attrs.sourceMarkerSpacing === 'number') {
         itemData.sourceMarkerSpacing = pmNode.attrs.sourceMarkerSpacing;
@@ -1461,7 +1476,7 @@ function buildPmToMdastHandlers(
         checked: pmNode.attrs.checked ?? null,
         spread: pmNode.attrs.spread ?? false,
         ...(Object.keys(itemData).length > 0 ? { data: itemData } : {}),
-        children: stripped,
+        children: withoutEmptyLabel(state.all(pmNode) as MdastNodes[], pmNode),
       } as ListItem;
     };
   }

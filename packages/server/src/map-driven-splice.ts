@@ -694,6 +694,15 @@ function isTaskCallout(node: RootContent): boolean {
   );
 }
 
+function opensWithEmptyLineAndBlock([label, block]: readonly RootContent[]): boolean {
+  return (
+    label.type === 'paragraph' &&
+    label.children.length === 0 &&
+    block !== undefined &&
+    block.type !== 'list'
+  );
+}
+
 function tryNarrowIntoContainer(
   oldNode: RootContent,
   newNode: RootContent,
@@ -762,6 +771,15 @@ function tryNarrowIntoContainer(
         keepsTaskLines,
       };
     }
+  }
+  if (
+    newNode.type === 'listItem' &&
+    typeof newNode.checked === 'boolean' &&
+    opensWithEmptyLineAndBlock(newKids) &&
+    !opensWithEmptyLineAndBlock(oldKids) &&
+    structurallyEqual(oldKids[0], newKids[0])
+  ) {
+    return null;
   }
   const shell = (node: RootContent) =>
     stringifyIgnorePosition({

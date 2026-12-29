@@ -99,6 +99,12 @@ const deleteItsParagraph: Command = ({ selection: { $from }, tr }, dispatch) => 
   return true;
 };
 
+const putCodeBelow: Command = ({ selection: { $from }, tr }, dispatch) => {
+  const code = schema.nodes.codeBlock.create({ language: 'js' }, schema.text('x = 1'));
+  dispatch?.(tr.insert($from.after(), code));
+  return true;
+};
+
 const deleteItsWords: Command = ({ selection: { $from }, tr }, dispatch) => {
   dispatch?.(tr.delete($from.start(), $from.end()));
   return true;
@@ -1150,6 +1156,20 @@ describe('Observer A writes only the characters a WYSIWYG edit changed', () => {
       at: '',
       commands: [tickItsTask],
       becomes: '- [x] &#x20;\n  ```js\n  x = 1\n  ```\n- [ ]  \n',
+    },
+    {
+      steps: 'code put below an empty task',
+      list: '- [ ] Sow\n- [ ] \n',
+      at: '',
+      commands: [putCodeBelow, tickItsTask],
+      becomes: '- [ ] Sow\n- [x] &#x20;\n  ```js\n  x = 1\n  ```\n',
+    },
+    {
+      steps: 'deleting the words of a task above code indented by a tab',
+      list: '- [ ] Sow\n\t```js\n\tx = 1\n\t```\n',
+      at: 'Sow',
+      commands: [deleteItsWords],
+      becomes: '- [ ] &#x20;\n\t```js\n\tx = 1\n\t```\n',
     },
     {
       steps: 'ticking empty tasks together above a list and above code',
