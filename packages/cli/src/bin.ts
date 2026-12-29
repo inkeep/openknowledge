@@ -1,4 +1,4 @@
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { exportReleaseVersion } from '@inkeep/openknowledge-core/release-version';
 import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import { outliveUnwritableLog } from './background-output.ts';
@@ -51,7 +51,7 @@ if (process.argv[2] === BRAIN_CHECK_HELPER_COMMAND) {
         process.exit(await delegateToBrainCli(process.argv.slice(2), brainCli));
       process.argv[1] = brainCli;
       reportSignalsAsExitCodes();
-      await import(pathToFileURL(brainCli).href);
+      await import(new URL('../project/openknowledge.mjs', import.meta.url).href);
     } else {
       const { answerHandshakeEarly } = await import('./mcp/brain/early-handshake.ts');
       const early = await answerHandshakeEarly(process.argv.slice(2));
