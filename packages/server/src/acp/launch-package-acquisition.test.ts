@@ -21,6 +21,7 @@ import {
   executableFacts,
   findExecutable,
 } from '../../../../test-support/capabilities.test-helper.ts';
+import { REFUSED_LOOPBACK_ORIGIN } from '../../../../test-support/refused-loopback.test-helper.ts';
 import { getLogger } from '../logger.ts';
 import { waitWithinTestBudget } from '../wait-within-test-budget.test-helper.ts';
 import {
@@ -1084,13 +1085,7 @@ describe('hermetic package acquisition and native dispatch', () => {
 
   test('closed custom registry preserves transport failure without a cooldown diagnosis', async () => {
     await withAcquisitionHome(async () => {
-      const endpoint = createServer();
-      endpoint.listen(0, '127.0.0.1');
-      await once(endpoint, 'listening');
-      const address = endpoint.address();
-      if (address === null || typeof address === 'string') throw new Error('missing port');
-      await new Promise<void>((resolve) => endpoint.close(() => resolve()));
-      process.env.npm_config_registry = `http://127.0.0.1:${address.port}/`;
+      process.env.npm_config_registry = `${REFUSED_LOOPBACK_ORIGIN}/`;
       const result = await resolveRegistryLaunch(
         registryPackage('is-number@7.0.0'),
         null,

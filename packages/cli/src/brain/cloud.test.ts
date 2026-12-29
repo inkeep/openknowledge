@@ -81,6 +81,7 @@ afterEach(() => {
   tokenOverride.deadlineTimers = undefined;
 });
 
+import { REFUSED_LOOPBACK_ORIGIN } from '../../../../test-support/refused-loopback.test-helper.ts';
 import { outsideTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 import {
   createBrainDispatcher,
@@ -1342,12 +1343,7 @@ test('an unreachable Cloud is cloud-offline, retryable and nothing is sent', asy
     ...f.options,
     fetch: async (input, init) => {
       const request = new Request(input, init);
-      const closed = createSocketServer();
-      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
-      const address = closed.address();
-      await new Promise<void>((resolve) => closed.close(() => resolve()));
-      if (address === null || typeof address === 'string') throw new Error('no port');
-      return fetch(`http://127.0.0.1:${address.port}/mcp`, {
+      return fetch(`${REFUSED_LOOPBACK_ORIGIN}/mcp`, {
         method: request.method,
         body: await request.text(),
       });

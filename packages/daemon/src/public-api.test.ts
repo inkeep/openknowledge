@@ -4,6 +4,7 @@ import { context, propagation, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { REFUSED_LOOPBACK_ORIGIN } from '../../../test-support/refused-loopback.test-helper.ts';
 import { classifyFailure, isAuthFailure } from './failure-classes.ts';
 import {
   daemonPublicApi,
@@ -89,16 +90,6 @@ function orpcError(code: string, message: string, data?: unknown): unknown {
 
 function legacyNotFound(message: string): unknown {
   return { code: 'NOT_FOUND', message };
-}
-
-async function closedPortUrl(): Promise<string> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve, reject) =>
-    probe.close((err) => (err ? reject(err) : resolve())),
-  );
-  return `http://127.0.0.1:${port}`;
 }
 
 async function transportFailure(thrown: unknown): Promise<unknown> {
@@ -332,7 +323,7 @@ describe('output this build does not know', () => {
     expect(String(refused)).toBe(
       `Error: Cloud project preflight failed: 403 No access to this project (request ${seen[0]?.headers['x-request-id']})`,
     );
-    const unreachable = await preflightCloudBrain(await closedPortUrl(), localTransport).then(
+    const unreachable = await preflightCloudBrain(REFUSED_LOOPBACK_ORIGIN, localTransport).then(
       () => new Error('expected the preflight to fail'),
       (err: unknown) => err,
     );
@@ -514,7 +505,7 @@ describe('publicApiFailure', () => {
   });
 
   test('passes an unreachable server through unchanged', async () => {
-    const { client, projectId: brainId } = daemonPublicApi(await closedPortUrl());
+    const { client, projectId: brainId } = daemonPublicApi(REFUSED_LOOPBACK_ORIGIN);
     const err = await client.brains.documents.lookup({ brainId, path: 'a.md' }).catch((e) => e);
 
     expect(publicApiFailure(err, 'document read a', 'req-1')).toBe(err);

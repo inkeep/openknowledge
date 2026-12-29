@@ -11,8 +11,6 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +28,7 @@ const ABANDONED_LAUNCH_QUIET_MS = 3_000;
 const HELD_PROBE_GIVE_UP_MS = 10_000;
 
 import { ZipFile } from 'yazl';
+import { REFUSED_LOOPBACK_ORIGIN } from '../../../../test-support/refused-loopback.test-helper.ts';
 import type { AgentSessionManager } from '../agent-sessions.ts';
 import { getLogger } from '../logger.ts';
 import { waitWithinTestBudget } from '../wait-within-test-budget.test-helper.ts';
@@ -599,16 +598,11 @@ describe('managed-runtime consent + download flow', () => {
   };
 
   test('a runtime download that cannot reach its server is named a failed download', async () => {
-    const closed = createServer();
-    closed.listen(0, '127.0.0.1');
-    await new Promise<void>((resolve) => closed.once('listening', resolve));
-    const { port } = closed.address() as AddressInfo;
-    await new Promise<void>((resolve) => closed.close(() => resolve()));
     const registryOnly = fakeNodeFetch(Buffer.from('unused'), 'x'.repeat(64));
     const offlineRuntime = (async (url: string | URL | Request, init?: RequestInit) =>
       String(url).includes('agentclientprotocol')
         ? registryOnly(url, init)
-        : fetch(`http://127.0.0.1:${port}/runtime`, init)) as typeof fetch;
+        : fetch(`${REFUSED_LOOPBACK_ORIGIN}/runtime`, init)) as typeof fetch;
     const manager = makeManager({
       contentDir: tmp(),
       localDir: tmp(),

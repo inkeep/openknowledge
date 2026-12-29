@@ -18,6 +18,7 @@ import {
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { REFUSED_LOOPBACK_ORIGIN } from '../../../../../../test-support/refused-loopback.test-helper.ts';
 import {
   createLocalFolderBrain,
   startFolderBrainHost,
@@ -1650,16 +1651,6 @@ test.each([
   },
 );
 
-async function refusedPort(): Promise<number> {
-  const { createServer } = await import('node:net');
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('no port');
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return address.port;
-}
-
 const throttled = () => new Response('', { status: 429, headers: { 'retry-after': '30' } });
 
 test.each([
@@ -1841,7 +1832,7 @@ test('an unreachable Cloud answers cloud-offline with the synced folder while lo
     keyringService: 'openknowledge-cloud-host',
   });
   const door = await frontDoor();
-  const dead = `http://127.0.0.1:${await refusedPort()}/mcp`;
+  const dead = `${REFUSED_LOOPBACK_ORIGIN}/mcp`;
   let cut = false;
   const send = (async (input: RequestInfo | URL, init?: RequestInit) =>
     cut ? fetch(dead, init) : door.fetchStub(input, init)) as typeof fetch;
@@ -2599,7 +2590,7 @@ test.each([
 
 test('a sign-out drops the Cloud brains listed for that account, so neither the snapshot nor the offline fallback returns them', async () => {
   const door = await frontDoor();
-  const dead = `http://127.0.0.1:${await refusedPort()}/mcp`;
+  const dead = `${REFUSED_LOOPBACK_ORIGIN}/mcp`;
   let cut = false;
   const send = (async (input: RequestInfo | URL, init?: RequestInit) =>
     cut ? fetch(dead, init) : door.fetchStub(input, init)) as typeof fetch;
@@ -2708,7 +2699,7 @@ test('with only the CLI signed in, Cloud brains built without a CLI sign-in opti
 
 const dropsWhenCut = async () => {
   const door = await frontDoor();
-  const dead = `http://127.0.0.1:${await refusedPort()}/mcp`;
+  const dead = `${REFUSED_LOOPBACK_ORIGIN}/mcp`;
   const state = { cut: false, failing: false };
   const fetchStub = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (state.failing) return new Response('busy', { status: 500 });
@@ -3074,7 +3065,7 @@ test('an offline list that ends after an earlier sign-in’s list wrote its brai
     releaseFirst = resolve;
     return promise;
   });
-  const dead = `http://127.0.0.1:${await refusedPort()}/mcp`;
+  const dead = `${REFUSED_LOOPBACK_ORIGIN}/mcp`;
   const { promise: secondHeld, resolve: releaseSecond } = Promise.withResolvers<void>();
   let cut = false;
   let secondReached = false;
@@ -3344,7 +3335,7 @@ test('a sign-in read that fails after the app sign-in moved keeps its own failur
 
 test('a held list whose CLI sign-in ends before it fails offline returns none of the brains that sign-in listed earlier', async () => {
   const door = await frontDoor();
-  const dead = `http://127.0.0.1:${await refusedPort()}/mcp`;
+  const dead = `${REFUSED_LOOPBACK_ORIGIN}/mcp`;
   let hold: Promise<void> | undefined;
   let reached = false;
   const home = await pointedHome('ok-cloud-held-logout-', false);
@@ -3510,7 +3501,7 @@ async function twoListsUnderOneSignIn(older: ListEnd, newer: ListEnd = 'answers'
   const newerDoor = await frontDoor(async () => [
     { id: 'cloud-beer', scope: 'acme', name: 'beer' },
   ]);
-  const dead = `http://127.0.0.1:${await refusedPort()}/mcp`;
+  const dead = `${REFUSED_LOOPBACK_ORIGIN}/mcp`;
   const gates = { older: opened(), newer: opened() };
   const reached = { older: false, newer: false };
   const requests = { count: 0 };
@@ -3842,7 +3833,7 @@ test.each([
   'a newer list that %s while an older one is in flight returns the same brains to both callers',
   async (label, returned, reach) => {
     const door = await frontDoor();
-    const dead = `http://127.0.0.1:${await refusedPort()}/mcp`;
+    const dead = `${REFUSED_LOOPBACK_ORIGIN}/mcp`;
     const gates = { older: opened(), newer: opened() };
     const reached = { older: false, newer: false };
     let reads = 0;

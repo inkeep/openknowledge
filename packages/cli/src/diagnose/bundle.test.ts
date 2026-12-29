@@ -30,6 +30,7 @@ import {
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ZipFile } from 'yazl';
 import { configureTestGitRepository } from '../../../../test-support/configure-git-fixture.test-helper.ts';
+import { REFUSED_LOOPBACK_ORIGIN } from '../../../../test-support/refused-loopback.test-helper.ts';
 import type { LanguageMetadata } from '../report-language.ts';
 import {
   CHECKPOINT_REF_GIT_FORMAT,
@@ -815,18 +816,15 @@ describe('collectBundle — server status', () => {
   });
 
   test('nothing listening on the lock port → not-running, through the default readers', async () => {
-    const closed = createServer();
-    await new Promise<void>((resolveListen) => closed.listen(0, '127.0.0.1', resolveListen));
-    const freePort = (closed.address() as AddressInfo).port;
-    await new Promise<void>((resolveClose) => closed.close(() => resolveClose()));
+    const refusedPort = Number(new URL(REFUSED_LOOPBACK_ORIGIN).port);
     const collected = await collectBundle({
-      contentDir: lockedContentDir(freePort),
+      contentDir: lockedContentDir(refusedPort),
       deps: withDefaultReaders(),
     });
 
     expect(collected.manifest.serverStatus).toBe('not-running');
     expect(readFileSync(join(collected.stagingDir, 'state', 'server-status.txt'), 'utf-8')).toBe(
-      `not-running (agent-presence endpoint at :${freePort} unreachable)\n`,
+      `not-running (agent-presence endpoint at :${refusedPort} unreachable)\n`,
     );
     collected.cleanup();
   });
