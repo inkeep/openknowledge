@@ -1299,6 +1299,7 @@ function ActivityEntry({
                           <div className="relative flex-1">
                             {gate.renderSource ? (
                               <div
+                                inert={!effectiveIsSourceMode}
                                 className={
                                   effectiveIsSourceMode ? 'h-full' : 'ok-mode-hidden h-full'
                                 }
@@ -1315,6 +1316,7 @@ function ActivityEntry({
                             ) : null}
                             {rendersVisualEditor ? (
                               <div
+                                inert={effectiveIsSourceMode}
                                 className={
                                   effectiveIsSourceMode ? 'ok-mode-hidden h-full' : 'h-full'
                                 }

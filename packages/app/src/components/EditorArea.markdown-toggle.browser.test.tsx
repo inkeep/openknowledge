@@ -5,7 +5,7 @@ import { recordEveryFrame } from '../../tests/foundation/frame-recorder.test-hel
 import { openBrainWindow } from './brain-window.test-helper';
 import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 
-test('one Markdown editor toggle switches both panes and reflects the keyboard shortcut', async () => {
+test('one Markdown editor toggle switches both panes and reflects the keyboard shortcut, and the view it hides takes no input', async () => {
   await openBrainWindowWithTabs(
     { viewport: { width: 1440, height: 900 }, documents: ['first.md', 'second.md'] },
     ['first.md'],
@@ -34,6 +34,8 @@ test('one Markdown editor toggle switches both panes and reflects the keyboard s
   await expect.element(download).toHaveFocus();
   const pageContent = second.getByRole('textbox', { name: 'Page content', exact: true });
   await expect.element(pageContent).toBeVisible();
+  const visual = pageContent.element();
+  const isSwitchedOff = (text: Element) => text.closest('[inert]') !== null;
   const modifier = primaryModifierKey();
   await userEvent.keyboard(`{${modifier}>}f{/${modifier}}`);
   const find = second.getByRole('textbox', { name: 'Find', exact: true });
@@ -53,6 +55,8 @@ test('one Markdown editor toggle switches both panes and reflects the keyboard s
   const source = { name: 'Markdown source', exact: true };
   await expect.element(first.getByRole('textbox', source)).toBeVisible();
   await expect.element(second.getByRole('textbox', source)).toBeVisible();
+  const markdown = second.getByRole('textbox', source).element();
+  expect([visual, markdown].map(isSwitchedOff)).toEqual([true, false]);
   await expect.element(firstToggle).toHaveAttribute('aria-pressed', 'true');
   await expect.element(secondToggle).toHaveAttribute('aria-pressed', 'true');
   expect(group.getByRole('button', { name: 'Add properties' }).query()).toBeNull();
@@ -61,6 +65,7 @@ test('one Markdown editor toggle switches both panes and reflects the keyboard s
   await expect.element(firstToggle).toHaveAttribute('aria-pressed', 'false');
   await expect.element(secondToggle).toHaveAttribute('aria-pressed', 'false');
   await expect.element(page.getByRole('textbox', source)).not.toBeInTheDocument();
+  expect([visual, markdown].map(isSwitchedOff)).toEqual([false, true]);
 });
 
 test('a menu open in the page closes when search opens over it and when the page turns to Markdown', async () => {
