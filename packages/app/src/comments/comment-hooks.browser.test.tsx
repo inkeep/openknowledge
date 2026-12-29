@@ -2,10 +2,15 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { LINEAGE_DOC_ID_KEY } from '@inkeep/openknowledge-core';
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
-import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { DeviceBrainIdSchema, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import {
+  connectThreads,
+  framesOf,
+  resetThreadView,
+} from '@/components/acp/thread-view-socket.test-helper';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
@@ -251,4 +256,31 @@ test('a request that reopens a closed chat points to that chat once the chat ask
   expect(followed()).toEqual([['closed-chat', 'needs-you']]);
   act(() => tell({ op: 'info', info: { ...reopened, status: 'spawning' } }));
   expect(followed()).toEqual([[null, 'working']]);
+});
+
+test('a pending chat lookup cannot prevent another brain from asking for its missing chat', async ({
+  onTestFinished,
+}) => {
+  onTestFinished(resetThreadView);
+  for (const count of [1, 2]) {
+    switchBrainScope({ brainPath: null });
+    const brainId = DeviceBrainIdSchema.parse(`0195ca00-0000-7000-8000-00000000000${count}`);
+    enterBrain({ brain: { host: 'device', brainId }, server: location.origin });
+    connectThreads([]);
+    const client = getAgentThreadClient();
+    onTestFinished(() => {
+      client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [] }));
+      client.setUrl(null);
+    });
+    const launch = {
+      threadId: crypto.randomUUID(),
+      requestMessageId: crypto.randomUUID(),
+      agentId: 'held',
+    };
+    await claimCommentAgentLaunch(launch);
+    await recordCommentAgentChat(launch, { chatId: crypto.randomUUID(), sinceSeq: -1 });
+    renderHook(() => useCommentAgentRequests(true));
+    await waitFor(() => expect(framesOf('list')).toHaveLength(count));
+    cleanup();
+  }
 });

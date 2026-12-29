@@ -1,4 +1,8 @@
+import { registerBrainScopeReset } from '@/lib/brain-scope';
+
 const pendingLinkEdits = new Set<string>();
+
+registerBrainScopeReset(() => pendingLinkEdits.clear());
 
 export function setPendingLinkEdit(markId: string): void {
   pendingLinkEdits.add(markId);

@@ -1,4 +1,5 @@
 import { t } from '@lingui/core/macro';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { toast } from '@/lib/toast';
 
 const THROTTLE_MS = 3000;
@@ -13,10 +14,12 @@ export function notifyPasteDegraded(
   const last = lastShownAt.get(scope) ?? 0;
   if (now - last < THROTTLE_MS) return false;
   lastShownAt.set(scope, now);
-  toast.show({ title: message, tone: 'error' });
+  toast.show({ title: message, tone: 'error', scope: 'brain' });
   return true;
 }
 
 export function resetPasteFailureThrottle(): void {
   lastShownAt.clear();
 }
+
+registerBrainScopeReset(resetPasteFailureThrottle);

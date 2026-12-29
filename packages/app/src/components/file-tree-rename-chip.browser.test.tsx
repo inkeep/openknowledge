@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
+import { switchBrainScope } from '@/lib/brain-scope';
 import {
   __resetRenameInputAffordanceForTesting,
   applyRenameInputAffordance,
+  FILE_TREE_RENAME_INPUT_CSS,
   OK_RENAMING_ATTR,
 } from './file-tree-rename-chip';
 
@@ -223,4 +225,26 @@ describe('applyRenameInputAffordance — overlay marker for symptom 2 (icon-flas
     applyRenameInputAffordance(document);
     expect(licenseRow.getAttribute(OK_RENAMING_ATTR)).toBeNull();
   });
+});
+
+test('a rename in another brain cannot cover the selected file icon with a Markdown icon', () => {
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  switchBrainScope({ brainPath: '/this-device/0195ca00-0000-7000-8000-000000000001' });
+  buildPierreRenameRow({ path: 'notes.md', initialValue: 'notes.md' });
+  applyRenameInputAffordance(fixture);
+  fixture.replaceChildren();
+
+  switchBrainScope({ brainPath: '/this-device/0195ca00-0000-7000-8000-000000000002' });
+  const style = document.createElement('style');
+  style.textContent = FILE_TREE_RENAME_INPUT_CSS;
+  fixture.append(style);
+  const { row } = buildPierreRenameRow({ path: 'LICENSE', initialValue: 'LICENSE' });
+  row.dataset.itemSelected = 'true';
+  const icon = row.querySelector('[data-item-section="icon"]') ?? expect.unreachable();
+  const glyph = document.createElement('span');
+  glyph.textContent = '📄';
+  glyph.dataset.iconToken = 'default';
+  icon.append(glyph);
+  applyRenameInputAffordance(fixture);
+  expect(getComputedStyle(glyph).visibility).toBe('visible');
 });

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
-import { getAgentThreadClient } from '@/lib/acp/thread-client';
-import { subscribeShownBrain } from '@/lib/brain-scope';
+import { type AgentThreadClient, getAgentThreadClient } from '@/lib/acp/thread-client';
+import { registerBrainScopeReset, subscribeShownBrain } from '@/lib/brain-scope';
 import {
   type CommentAgentLaunchRow,
   listCommentAgentLaunches,
@@ -16,7 +16,11 @@ let rows: readonly CommentAgentLaunchRow[] = [];
 let requests: readonly LocalCommentAgentRequest[] = NONE;
 let generation = 0;
 let unwatch: (() => void) | null = null;
-let refreshing = false;
+let refreshing = new WeakSet<AgentThreadClient>();
+
+registerBrainScopeReset(() => {
+  refreshing = new WeakSet();
+});
 
 function sameRequests(
   a: readonly LocalCommentAgentRequest[],
@@ -51,16 +55,16 @@ function publish(): void {
   );
   if (
     rosterLoaded &&
-    !refreshing &&
+    !refreshing.has(client) &&
     next.some((entry) => entry.chatId === null && entry.state === 'working') &&
     rows.some((row) => row.chat !== undefined && client.getThread(row.chat.chatId) === null)
   ) {
-    refreshing = true;
+    refreshing.add(client);
     void client
       .refreshThreads()
       .catch(() => undefined)
       .finally(() => {
-        refreshing = false;
+        refreshing.delete(client);
       });
   }
   if (sameRequests(next, requests)) return;

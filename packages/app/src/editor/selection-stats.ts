@@ -3,6 +3,7 @@ import { getWikiLinkText } from '@inkeep/openknowledge-core/extensions/wiki-link
 import type { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { documentEditorKind, type ListedDocExt } from '@/components/document-editor-kind';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { computeSelectionStats, type DocumentStats } from '@/lib/document-stats';
 
 export const SELECTION_STATS_DEBOUNCE_MS = 120;
@@ -20,6 +21,8 @@ export function fixedEditingSurfaceFor(
 
 const statsByDocSurface = new Map<string, DocumentStats>();
 const listeners = new Set<() => void>();
+
+registerBrainScopeReset(() => statsByDocSurface.clear());
 
 const keyFor = (documentPath: string, surface: EditorSurface): string =>
   `${surface}:${documentPath}`;

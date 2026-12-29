@@ -5,6 +5,7 @@ import { Selection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
 import { CopyPlus, ExternalLink, FileUp, Hash, Link2 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { getFileOpsCapabilities } from '@/lib/file-ops-capability-store';
 import { openFilePicker } from '@/lib/file-picker';
 import { componentNames } from '../components/property-labels';
@@ -341,6 +342,7 @@ export function createChildNode(
 }
 
 const pendingAutoOpen = new Set<number>();
+registerBrainScopeReset(() => pendingAutoOpen.clear());
 
 export function setPendingAutoOpen(pos: number): void {
   pendingAutoOpen.add(pos);

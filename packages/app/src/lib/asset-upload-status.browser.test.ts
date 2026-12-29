@@ -1,7 +1,9 @@
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { withPendingUploadRows } from '@/components/file-tree-pending-uploads';
+import { File as FileBlock } from '@/editor/components/File';
 import { noteAppliedReport } from '@/lib/applied-window-report';
 import {
   useAssetUploadStatus,
@@ -17,6 +19,7 @@ import {
   LOCAL_RENDER_PREFIX,
 } from '@/lib/desktop-cloud-host.test-helper';
 import { useLocalRenderFile } from '@/lib/local-render';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import fileDeletedWhileStopped from './asset-status-file-deleted-while-stopped.fixture.json';
 
 let host: DesktopCloudHost;
@@ -232,6 +235,25 @@ function moveToAnotherCloudBrain(): void {
   enterBrain({ brain, name: 'Other Cloud brain' });
   noteAppliedReport({ kind: 'brain', brain, name: 'Other Cloud brain' });
 }
+
+test('a file in the next brain never flashes the previous upload warning', async () => {
+  host = installDesktopCloudHost({ bound: true });
+  host.seed([waitingForConnection('docs/report.pdf')]);
+  const first = renderHook(() => useAssetUploadStatuses());
+  await expect.poll(() => first.result.current.has('docs/report.pdf')).toBe(true);
+  first.unmount();
+  moveToAnotherCloudBrain();
+  host.seed([]);
+  const shown: string[] = [];
+  const ref = (row: HTMLDivElement | null) => {
+    if (row) shown.push(row.innerText);
+  };
+  renderWithI18n(
+    createElement('div', { ref }, createElement(FileBlock, { src: '/docs/report.pdf' })),
+  );
+  expect(shown[0]).toContain('report.pdf');
+  expect(shown[0]).not.toContain('Waiting to upload');
+});
 
 test('a window that moved to another Cloud brain starts from that brain’s upload states', async () => {
   host = installDesktopCloudHost({ bound: true });

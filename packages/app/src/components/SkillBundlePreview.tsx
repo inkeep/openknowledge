@@ -17,6 +17,7 @@ import { SkillMarkdownViewer } from '@/components/SkillMarkdownViewer';
 import { SkillModeBanner } from '@/components/SkillModeBanner';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useFindInViewer } from '@/hooks/use-find-in-viewer';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { subscribeToSkillsChanged } from '@/lib/documents-events';
 import { isPagePath } from '@/lib/listed-entry';
 import { subscribeToReturn } from '@/lib/return-refresh';
@@ -31,6 +32,10 @@ import {
 const SKILL_MD = 'SKILL.md';
 
 const previewCache = new Map<string, SkillPreviewData>();
+
+registerBrainScopeReset(() => {
+  previewCache.clear();
+});
 
 interface SelectedFile {
   path: string;

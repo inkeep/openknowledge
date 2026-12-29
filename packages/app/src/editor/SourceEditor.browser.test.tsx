@@ -10,12 +10,14 @@ import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
+import { EditorFooter } from '@/components/EditorFooter';
 import { OUTLINE_NAV_EVENT, type OutlineNavDetail } from '@/components/OutlinePanel';
 import { documentIndexOf } from '@/editor/document-index';
 import { FULL_PAGE_CM_HOST_SELECTORS } from '@/editor/document-scrollports';
 import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import { LINT_NAV_EVENT, type LintNavDetail } from '@/editor/lint-nav';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import { useSelectionStats } from '@/hooks/use-selection-stats';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { pushRoute } from '@/lib/app-route';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -34,6 +36,7 @@ import { writeSidebarDragPayload } from '@/lib/sidebar-drag';
 import { toast } from '@/lib/toast';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { evictCmEditor, subscribePoolEviction } from './editor-cache';
 import { docTabId } from './editor-tabs';
 import {
@@ -56,6 +59,7 @@ import {
   registerLandingScrollOwner,
 } from './scroll-restore-coordination';
 import { getSelectionContext, readCurrentSelectionContext } from './selection-context';
+import { SELECTION_STATS_DEBOUNCE_MS } from './selection-stats';
 import { SIDEBAR_DROP_INSERT_ATTRIBUTE } from './sidebar-drop';
 import {
   clearPendingSourceNavigationsForTest,
@@ -1234,6 +1238,37 @@ describe('SourceEditor selection read at the moment of a keypress', () => {
     if (!view) throw new Error('Source view missing');
     return view;
   }
+
+  test('a same-path page shows no previous selection while its source editor loads', async () => {
+    const path = 'notes.md';
+    function Footer() {
+      const selectionStats = useSelectionStats(path, 'source');
+      return (
+        <EditorFooter stats={{ words: 0, chars: 0, tokens: 0 }} selectionStats={selectionStats} />
+      );
+    }
+    switchBrainScope({ brainPath: '/team/a' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const view = await mountedSourceView(path);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    view.dispatch({ selection: EditorSelection.range(2, 9) });
+    vi.advanceTimersByTime(SELECTION_STATS_DEBOUNCE_MS);
+    expect(renderWithI18n(<Footer />).getByLabelText('Selection statistics')).toBeVisible();
+    view.dispatch({ selection: EditorSelection.range(2, 15) });
+    cleanup();
+    evictCmEditor(path);
+    switchBrainScope({ brainPath: '/team/b' });
+
+    const footer = renderWithI18n(<Footer />).getByRole('region');
+    expect.soft(footer).toHaveAccessibleName('Document statistics');
+    act(() => {
+      vi.advanceTimersByTime(SELECTION_STATS_DEBOUNCE_MS);
+    });
+    expect(footer).toHaveAccessibleName('Document statistics');
+  });
 
   test('a read of the source selection right after the person selects text returns that text', async () => {
     const documentPath = 'source-selection-read-after-select';

@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/base-button';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { resetHistoryRestoresForTests } from '@/lib/history-restore';
 import {
   closeTimelineDiff,
@@ -103,6 +104,27 @@ afterEach(() => {
   rollback.resolve(new Response(null, { status: 499 }));
   vi.unstubAllGlobals();
   setBrowserBrainId(null);
+});
+
+test('a page at the same path in the next brain opens without the earlier version', async ({
+  onTestFinished,
+}) => {
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const version = readsDocumentVersion(input);
+    return version === null
+      ? rollback.answer(input)
+      : Response.json(documentVersion(documentPath, version, 'Earlier text'));
+  });
+  switchBrainScope({ brainPath: '/team/a' });
+  publishListedDocuments([documentPath]);
+  expect(await openDiff(0)).toBeVisible();
+  cleanup();
+  switchBrainScope({ brainPath: '/team/b' });
+  publishListedDocuments([documentPath]);
+  renderTimeline();
+  expect((await screen.findAllByTestId('timeline-entry-open'))[0]).toBeVisible();
+  expect(screen.queryByTestId('timeline-diff-pane')).toBeNull();
 });
 
 describe('page Timeline restore controls for each brain role', () => {

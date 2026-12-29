@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { localBrainPath } from '@/cloud-web/this-computer-paths';
 import { replaceRoute } from '@/lib/app-route';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { hashFromThreadId, threadIdFromHash } from '@/lib/doc-hash';
 import { toast } from '@/lib/toast';
 
@@ -96,3 +98,15 @@ test.each([
     expect(window.location.hash).toBe(shown);
   },
 );
+
+test('the same thread link opened during a switch uses the new brain’s answer', async () => {
+  const previous = getBrainScope();
+  onTestFinished(() => switchBrainScope(previous));
+  switchBrainScope({ brainPath: localBrainPath('0195ca00-0000-7000-8000-000000000001') });
+  followLink();
+  switchBrainScope({ brainPath: localBrainPath('0195ca00-0000-7000-8000-000000000002') });
+  fixture.gone = true;
+  followLink();
+  await vi.advanceTimersByTimeAsync(COMMENT_REVEAL_WAIT_MS);
+  expect(window.location.hash).toBe('#/');
+});

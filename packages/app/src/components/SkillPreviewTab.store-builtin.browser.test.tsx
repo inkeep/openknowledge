@@ -1,10 +1,12 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useReducer } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { skillPreviewTabId } from '@/editor/editor-tabs';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { emitSkillsChanged, subscribeToSkillsChanged } from '@/lib/documents-events';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import {
@@ -370,4 +372,21 @@ describe('the behavior skill installed in a store-backed brain', () => {
     expect(closeTabs.mock.calls.flatMap(([ids]) => ids)).not.toContain(PREVIEW_TAB);
     expect(Object.keys(files)).toContain('.claude/skills/openknowledge/SKILL.md');
   });
+});
+
+test('shows the installed copy in the next brain at the same skill path', async () => {
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  renderPreview();
+  await waitFor(() => expect(viewerText()).toContain('Pick the project first.'));
+  cleanup();
+
+  switchBrainScope({ brainPath: null });
+  setBrainRuntime(true);
+  setBrowserBrainId('0195ca00-0000-7000-8000-000000000010');
+  files['.claude/skills/openknowledge/SKILL.md'] = BEHAVIOR_SKILL_MD.replace(
+    'Pick the project first.',
+    'Check the index first.',
+  );
+  renderPreview();
+  await waitFor(() => expect(viewerText()).toContain('Check the index first.'));
 });

@@ -6,6 +6,7 @@ import { enterBrain, enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
 import type { OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
 import { dynamicActivate } from './activate-locale';
 import { i18n } from './i18n';
+import { restartServerWithAppVersion } from './install-server-drift-listener';
 import {
   onServerRestartRunningChange,
   onServerRestartSucceeded,
@@ -17,6 +18,7 @@ import {
   serverRestartRunning,
 } from './restart-collab-server';
 import { serverLockRefusalMessage } from './server-lock-refusal';
+import { isNoticeActive, toast, toastId } from './toast';
 
 const LOCK_PATH = '/Notas de José/{draft}/server.lock';
 const LOCK_FOLDER = '/Notas de José/{draft}/.openknowledge/local';
@@ -221,6 +223,30 @@ describe('one restart per brain at a time', () => {
       message: restartServerFailureMessage({ ok: false, reason: 'other' }),
     });
     switchBrainScope({ brainPath: null });
+  });
+
+  test('the next brain can restart with this app while the first restart is pending', async () => {
+    const host = heldBridge();
+    onTestFinished(() => {
+      toast.clearAll();
+      switchBrainScope({ brainPath: null });
+    });
+    showBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+    const first = restartServerWithAppVersion(host.bridge);
+    expect(host.restartServer).toHaveBeenCalledOnce();
+    switchBrainScope({ brainPath: null });
+    showBrain('6fa459ea-ee8a-4ca4-894e-db77e160355e');
+    const progress = toastId('server-restart-progress');
+    const showsPreviousRestart = isNoticeActive(progress, 'loading');
+    const second = restartServerWithAppVersion(host.bridge);
+    host.finish({ ok: false, reason: 'other' });
+    await first;
+    const stillRestarting = isNoticeActive(progress, 'loading');
+    host.finish({ ok: true });
+    await second;
+    expect(host.restartServer).toHaveBeenCalledTimes(2);
+    expect(showsPreviousRestart).toBe(false);
+    expect(stillRestarting).toBe(true);
   });
 
   test('only a restart that succeeds for the brain the window still shows reports success', async () => {

@@ -1,6 +1,6 @@
 import { msg, t } from '@lingui/core/macro';
 import { onServerWithoutBrainApi } from '@/lib/brain-api-support';
-import { registerBrainScopeReset } from '@/lib/brain-scope';
+import { getBrainScopeSignal, registerBrainScopeReset } from '@/lib/brain-scope';
 import { okCliCommandName } from '@/lib/channel-cli-copy';
 import type { OkDesktopBridge, OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
 import { i18n } from '@/lib/i18n';
@@ -49,17 +49,21 @@ registerBrainScopeReset(() => serverRestartOffer.publish(null));
 
 export async function restartServerWithAppVersion(bridge: ServerRestartBridge): Promise<void> {
   if (serverRestartRunning()) return;
+  const signal = getBrainScopeSignal();
   const restart = restartBrainServer(bridge);
   serverRestartOffer.publish(null);
   toast.show({
     title: i18n._(restartingServerMessage),
+    scope: 'brain',
     lifetime: { kind: 'loading' },
     id: RESTART_PROGRESS_TOAST_ID,
   });
   const outcome: OkServerRestartOutcome | null = await restart.catch(() => null);
+  if (signal.aborted) return;
   if (outcome?.ok === false) {
     toast.show({
       title: restartFailureMessage(outcome),
+      scope: 'brain',
       tone: 'error',
       id: RESTART_PROGRESS_TOAST_ID,
       lifetime: { kind: 'until-closed' },

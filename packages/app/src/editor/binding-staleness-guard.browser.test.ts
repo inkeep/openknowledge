@@ -5,6 +5,7 @@ import { ySyncPluginKey, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tip
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { bindingStalenessGuardPlugin } from './binding-staleness-guard';
 import { sharedExtensions } from './extensions/shared';
 import {
@@ -321,11 +322,13 @@ describe('wedge trigger', () => {
     expect(harness.localType()).toBe(false);
   });
 
-  test('a page asks to be reopened at most three times a minute, and the gate blocks throughout', async () => {
+  test('a page asks to be reopened at most three times a minute per brain, blocking writes throughout', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     onTestFinished(() => {
       vi.useRealTimers();
     });
+    switchBrainScope({ brainPath: '/team/a' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
     const documentPath = `rate-cap-${crypto.randomUUID()}`;
     async function wedgeReports(): Promise<boolean> {
       const harness = createHarness({ documentPath });
@@ -344,6 +347,20 @@ describe('wedge trigger', () => {
 
     expect(withinAMinute).toEqual([true, true, true, false]);
     expect(await wedgeReports()).toBe(true);
+    expect(await wedgeReports()).toBe(true);
+    expect(await wedgeReports()).toBe(true);
+
+    switchBrainScope({ brainPath: '/team/b' });
+    const page = createHarness({
+      documentPath,
+      onWedged: () => dispatchYSyncRerender(page.view, page.fragment),
+    });
+    document.body.append(page.view.dom);
+    onTestFinished(() => page.view.dom.remove());
+    page.remoteReplace('new page');
+    expect(page.view.dom.textContent).toBe('seed');
+    await flushDetection();
+    expect(page.view.dom.textContent).toBe('new page');
   });
 });
 

@@ -3,6 +3,7 @@ import { Plugin } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import type * as Y from 'yjs';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { mark } from '../lib/perf/mark';
 
 export interface WedgeDetail {
@@ -44,6 +45,7 @@ export function rateCapAllows(priorFiringTimestampsMs: readonly number[], nowMs:
 }
 
 const wedgeFiringsByPath = new Map<string, number[]>();
+registerBrainScopeReset(() => wedgeFiringsByPath.clear());
 
 function transactionTouchesFragment(transaction: Y.Transaction, fragment: Y.XmlFragment): boolean {
   for (const changedType of transaction.changed.keys()) {

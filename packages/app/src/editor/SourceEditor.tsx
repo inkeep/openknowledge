@@ -32,6 +32,7 @@ import {
 import type { RawMdxNavDetail } from '@/editor/extensions/raw-mdx-nav-event';
 import { type LintNavDetail, subscribeToLintNav } from '@/editor/lint-nav';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
+import { getBrainScopeSignal } from '@/lib/brain-scope';
 import { emitDiagnosticBreadcrumb } from '@/lib/diagnostic-breadcrumb';
 import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { claimNoteWindowInitialFocus } from '@/lib/note-window-focus';
@@ -315,6 +316,7 @@ export function SourceEditor({
         container,
         sizeStats,
         factory: (el) => {
+          const lifetime = getBrainScopeSignal();
           let selectionStatsTimer: ReturnType<typeof setTimeout> | null = null;
           const undoManager = new Y.UndoManager(ytext);
           try {
@@ -383,6 +385,7 @@ export function SourceEditor({
                   if (selectionStatsTimer !== null) clearTimeout(selectionStatsTimer);
                   selectionStatsTimer = setTimeout(() => {
                     selectionStatsTimer = null;
+                    if (lifetime.aborted) return;
                     publishSelectionStats(
                       resolvedPath,
                       'source',

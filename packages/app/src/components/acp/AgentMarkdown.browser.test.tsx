@@ -888,6 +888,19 @@ describe('AgentMarkdown', () => {
     expect(container.textContent).not.toContain('```');
   });
 
+  test('a correction in the middle of a long chat code block replaces the old text', async () => {
+    await import('@/lib/acp/code-highlighter-impl');
+    const pad = 'x'.repeat(110);
+    const reply = (value: string) => (
+      <AgentMarkdown text={`\`\`\`ts\n// ${pad}\nconst total = ${value};\n// ${pad}\n\`\`\``} />
+    );
+    const { container, rerender } = renderWithI18n(reply('10'));
+    expect(await screen.findByText('10', { selector: 'pre span' })).toBeVisible();
+    rerender(reply('20'));
+    expect(await screen.findByText('20', { selector: 'pre span' })).toBeVisible();
+    expect(container.querySelector('pre')?.textContent).toContain('total = 20');
+  });
+
   test('each line of a code block sits on a line of its own', async () => {
     const { container } = renderWithI18n(
       <AgentMarkdown text={'```ts\nconst a = 1;\nconst b = 2;\nconst c = 3;\n```'} />,

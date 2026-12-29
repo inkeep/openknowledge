@@ -1,4 +1,5 @@
 import { documentSavesRefusedNotice } from '@inkeep/openknowledge-core/document-save-notices';
+import { DeviceBrainIdSchema } from '@inkeep/openknowledge-core/names';
 import {
   DismissDocNoticeRequestSchema,
   type DocNoticeListed,
@@ -11,7 +12,7 @@ import {
   showDocumentSaveNotice,
 } from '@/editor/document-save-notices';
 import { DocNoticesProvider } from '@/hooks/use-doc-notices';
-import { switchBrainScope } from '@/lib/brain-scope';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { emitDocPersisted, emitDocumentsChanged } from '@/lib/documents-events';
 import { setServedSingleFile } from '@/lib/local-single-file-host';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
@@ -395,6 +396,25 @@ describe('DocChangeNotice', () => {
     renderNotice('guides/intro.mdx');
 
     expect((await findNotice()).textContent).toContain('Both versions were kept in intro.mdx.');
+  });
+
+  test('announces a new brain’s notice even when its number and page match', async () => {
+    for (const [index, message] of ['Both versions were kept', 'was undone'].entries()) {
+      switchBrainScope({ brainPath: null });
+      const brainId = DeviceBrainIdSchema.parse(`0195ca00-0000-7000-8000-00000000000${index}`);
+      enterBrain({ brain: { host: 'device', brainId }, server: window.location.origin });
+      serverNotices = [
+        bothKept('1', 'notes.md', {
+          ...NO_BLOCKS,
+          duplicated: 1 - index,
+          restoredDeletedHere: index,
+        }),
+      ];
+      renderNotice('notes.md');
+      expect((await findNotice()).textContent).toContain(message);
+      await waitFor(() => expect(screen.getByRole('status').textContent).toContain(message));
+      cleanup();
+    }
   });
 
   test('a notice is announced once; an update to it is not announced again, a new notice is', async () => {

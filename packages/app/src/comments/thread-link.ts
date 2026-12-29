@@ -2,6 +2,7 @@ import { commentPath } from '@inkeep/openknowledge-core/comments-api';
 import { type DocumentPath, DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import { t } from '@lingui/core/macro';
 import { currentRoute } from '@/lib/app-route';
+import { getBrainScopeSignal, registerBrainScopeReset } from '@/lib/brain-scope';
 import {
   commentMessageIdFromHash,
   hashFromDocPath,
@@ -28,6 +29,10 @@ const GONE_REASONS: ReadonlySet<CommentsFailure['reason']> = new Set([
 
 let opening: string | null = null;
 
+registerBrainScopeReset(() => {
+  opening = null;
+});
+
 async function findThreadLinkTarget(threadId: string): Promise<ThreadLinkTarget> {
   const read = await readCommentThread(threadId);
   if (read.ok) {
@@ -46,8 +51,10 @@ export function openThreadLink(
 ): void {
   const threadId = threadIdFromHash(link);
   if (threadId === null || opening === link) return;
+  const signal = getBrainScopeSignal();
   opening = link;
   void findThreadLinkTarget(threadId).then((target) => {
+    if (signal.aborted) return;
     if (opening === link) opening = null;
     if (!isSameHash(currentRoute(), link)) return;
     if (target.kind === 'thread') {

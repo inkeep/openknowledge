@@ -1,5 +1,6 @@
 import { getFileExtension } from '@/components/file-tree-rename-validation';
 import { FILE_TREE_PLAIN_ROW_COLORS } from '@/components/file-tree-shared';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { createdFileName, isBareCodeFile } from '@/lib/create-page';
 import { isPagePath } from '@/lib/listed-entry';
 import { isNewFileRow } from './file-tree-pending-creates';
@@ -167,6 +168,8 @@ function clearActiveRenameExt(): void {
     activeRenameTimer = null;
   }
 }
+
+registerBrainScopeReset(clearActiveRenameExt);
 
 export function __resetRenameInputAffordanceForTesting(): void {
   clearActiveRenameExt();

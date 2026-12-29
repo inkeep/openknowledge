@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 
 export interface TimelineDiffView {
   documentPath: string;
@@ -27,6 +28,8 @@ export function closeTimelineDiff(): void {
     notify();
   }
 }
+
+registerBrainScopeReset(closeTimelineDiff);
 
 function subscribe(callback: () => void): () => void {
   listeners.add(callback);

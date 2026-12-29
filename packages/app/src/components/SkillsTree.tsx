@@ -95,6 +95,7 @@ import { useDocumentAccess } from '@/editor/document-access';
 import { useMoveSkillScopeAndFollowTab } from '@/hooks/use-move-skill-scope';
 import { useOpenSkill } from '@/hooks/use-open-skill';
 import { whenSkillListsCatchUp } from '@/hooks/use-skills';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { cutShortDescription, cutShortShape } from '@/lib/content-trash';
 import { copyFullPathWithToast } from '@/lib/copy-text-with-toast';
 import { machineSkillsHidden } from '@/lib/device-skills';
@@ -192,6 +193,12 @@ const PENDING_ROW_OPEN_TTL_MS = 3000;
 
 let rangeAnchor: string | null = null;
 let rangeCursor: string | null = null;
+
+registerBrainScopeReset(() => {
+  pendingRowOpen = null;
+  rangeAnchor = null;
+  rangeCursor = null;
+});
 
 function suppressSelection(ref: { current: number }): void {
   ref.current = performance.now() + 50;

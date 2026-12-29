@@ -6,9 +6,11 @@ import { EditorContent } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import realShotUrl from '../../../tests/stress/_fixtures/real-shot.png?url';
 import { DocumentEditsContext } from '../document-access';
+import { EditorDocumentActivityProvider } from '../document-activity-context';
 import { getDescriptor } from '../registry';
 import { focusInsertedComponent, selectForAutoOpen } from '../slash-command/component-items.tsx';
 import { JsxComponent } from './jsx-component';
@@ -119,6 +121,35 @@ describe('typing after a change to the properties of a block component', () => {
     await vi.waitFor(() => expect(editor.view.hasFocus()).toBe(true));
     await userEvent.keyboard(text);
   }
+
+  test('an insertion left in a background tab does not open properties in another brain', async () => {
+    switchBrainScope({ brainPath: '/team/a' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const first = createEditor(`Notes\n\n${FIRST_IMAGE.trim()}`);
+    const tab = renderWithI18n(
+      <EditorDocumentActivityProvider active={false} documentPath="notes.md">
+        <EditorContent editor={first} />
+      </EditorDocumentActivityProvider>,
+    );
+    openAsAnInsertDoes(first, 'img');
+    await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    expect(first.state.selection.from).toBe(lastBlock(first));
+    tab.unmount();
+    first.destroy();
+
+    switchBrainScope({ brainPath: '/team/b' });
+    const second = mountEditor(`Notes\n\n${CALLOUT}`);
+    await renderedCalloutParagraph();
+    expect(lastBlock(second)).toBe(lastBlock(first));
+    await act(async () => {
+      second.view.focus();
+      second.commands.setNodeSelection(lastBlock(second));
+      await new Promise(requestAnimationFrame);
+    });
+    expect(page.getByRole('dialog').query()).toBeNull();
+    await selectAndOpen(second, 'Callout');
+    await expect.element(page.getByRole('dialog')).toBeVisible();
+  });
 
   test('inserts a whole word inside a title', async () => {
     const editor = mountEditor('<Callout title="Team trip">\n\nInside\n\n</Callout>\n');

@@ -15,12 +15,17 @@ import { Button } from '@/components/ui/base-button';
 import { docSavesRefused, subscribeDocSavesRefused } from '@/editor/document-save-notices';
 import { focusEditorWithin } from '@/editor/utils/focus-editor-within';
 import { type KnownDocNotice, useDocNotices } from '@/hooks/use-doc-notices';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { holdUnwrittenFile, useLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { desktopUpdateGuidance } from '@/lib/public-api-guidance';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { saveHeldMessage } from '@/lib/save-held-message';
 
 const announcedNoticeIds = new Set<string>();
+
+registerBrainScopeReset(() => {
+  announcedNoticeIds.clear();
+});
 
 type BackupReason = Extract<KnownDocNotice, { kind: 'moved_to_backup' }>['reason'];
 type KnownBackupReason = Extract<DocNoticeWire, { kind: 'moved_to_backup' }>['reason'];

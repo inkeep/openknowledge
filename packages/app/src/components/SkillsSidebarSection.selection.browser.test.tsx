@@ -1,4 +1,4 @@
-import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { DeviceBrainIdSchema } from '@inkeep/openknowledge-core/names';
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { cleanup } from '@testing-library/react';
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
+import { whenSkillsListContains } from '@/hooks/use-skills';
 import { enterBrain, getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { setBrainRuntime } from '@/lib/runtime-profile';
@@ -17,6 +18,7 @@ import {
   localApiRoute,
 } from '@/test-utils/brain-api-fetch.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
+import { pressPointerOn } from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const editor = vi.hoisted(() => ({ openPath: null as string | null, closed: [] as string[] }));
@@ -111,22 +113,21 @@ function answerDelete(name: string): Response {
   return Response.json({ existed: true, skill: null });
 }
 
+function showBrain(id: string) {
+  enterBrain({
+    brain: { host: 'device', brainId: DeviceBrainIdSchema.parse(id) },
+    server: location.origin,
+  });
+  setBrainRuntime(true);
+  setServerSkillMoves(true);
+}
+
 beforeEach(() => {
   Object.assign(server, { brain: [], global: [], moves: [], deletes: [], refusesMoves: false });
   Object.assign(editor, { openPath: null, closed: [] });
   const previous = getBrainScope();
   onTestFinished(() => switchBrainScope(previous));
-  enterBrain({
-    brain: {
-      host: 'device',
-      brainId:
-        parseDeviceBrainId('5c2e8a41-7d3b-4f6a-9e1c-2b8d4f6a0c3e') ??
-        expect.unreachable('a brain ID'),
-    },
-    server: location.origin,
-  });
-  setBrainRuntime(true);
-  setServerSkillMoves(true);
+  showBrain('5c2e8a41-7d3b-4f6a-9e1c-2b8d4f6a0c3e');
   const endpoint = serveDeviceSkills();
   endpoint.answerLocal('device.skills.list', () => ({
     items: server.global.map((name) => deviceSkill(name)),
@@ -290,4 +291,40 @@ test('the Delete key removes every selected skill after asking, the open one too
   expect(server.deletes).toEqual(['alpha', 'beta', 'gamma']);
   expect(server.brain.map(({ name }) => name)).toEqual(['kept']);
   expect(editor.closed).toEqual(['.agents/skills/alpha/SKILL.md']);
+});
+
+async function switchSkillsBrain() {
+  switchBrainScope({ brainPath: null });
+  showBrain('0195ca00-0000-7000-8000-000000000010');
+  localStorage.removeItem('ok-skills-dock-expanded-v1');
+  await whenSkillsListContains('project', 'gamma');
+  await openSkillsOf([], 'Brain/gamma/');
+}
+
+test('a press in one brain cannot open the matching skill when another brain mounts', async () => {
+  await openSkillsOf(['alpha', 'gamma'], 'Brain/gamma/');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now());
+  onTestFinished(() => clock.mockRestore());
+  const release = await pressPointerOn(await shown('Brain/alpha/'));
+  cleanup();
+  await release();
+  const before = location.hash;
+  onTestFinished(() => history.replaceState(null, '', before || location.pathname));
+  history.replaceState(null, '', '#/notes.md');
+  await switchSkillsBrain();
+  expect(location.hash).toBe('#/notes.md');
+  await userEvent.click(await shown('Brain/alpha/'));
+  await expect.poll(() => location.hash).toContain('alpha');
+});
+
+test('Shift and an arrow in another brain cannot extend an earlier selection', async () => {
+  await openSkillsOf(['alpha', 'beta', 'delta', 'gamma'], 'Brain/gamma/');
+  await userEvent.click(await shown('Brain/alpha/'), { modifiers: ['ControlOrMeta'] });
+  await userEvent.click(await shown('Brain/beta/'), { modifiers: ['Shift'] });
+  await expect.poll(selected).toEqual(['Brain/alpha/', 'Brain/beta/']);
+  cleanup();
+  await switchSkillsBrain();
+  (await shown('Brain/gamma/')).focus();
+  await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+  expect(selected().filter((path) => path !== 'Brain/gamma/')).toEqual([]);
 });

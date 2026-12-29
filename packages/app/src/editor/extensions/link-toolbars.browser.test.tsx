@@ -1380,6 +1380,22 @@ describe('the edit dialog of a link', () => {
     return editor;
   }
 
+  test('leaving before the toolbar opens does not edit a link in the next brain', async () => {
+    switchBrainScope({ brainPath: '/team/a' });
+    const first = mountNewLink();
+    const id = linkIds(first)[0] ?? '';
+    expect(id).not.toBe('');
+    setPendingLinkEdit(id);
+    cleanup();
+    first.destroy();
+    liveEditors.delete(first);
+
+    switchBrainScope({ brainPath: '/team/b' });
+    const { editor } = mountNote(markdownLink('https://example.com/plan'));
+    await showLinkToolbar(editor);
+    expect(dialog().query()).toBeNull();
+  });
+
   test('opens for a link that asked for it, and only the first time its toolbar shows', async () => {
     const { editor } = mountNote(`See ${markdownLink('https://example.com/plan')} today`);
     const toolbar = page.getByRole('dialog', { name: 'External link: https://example.com/plan' });

@@ -28,6 +28,7 @@ vi.mock(import('@/lib/toast'), async (load) => {
 
 import { toast } from '@/lib/toast';
 import { _resetAppliedWindowView, noteAppliedReport } from './applied-window-report';
+import { switchBrainScope } from './brain-scope';
 import {
   _resetCloudFolderState,
   approveCloudFolderReview,
@@ -550,6 +551,33 @@ describe('cloud folder commands', () => {
     expect(await toastsFor([first], [infoRow({ id: 'row-2' }), first])).toEqual([
       "notes/a.md didn't delete: it changed in the cloud after your last sync, so your copy is back.",
     ]);
+  });
+
+  test.each([
+    ['right away', 'a2', 1_000],
+    ['after a host restart reuses an activity id', 'a1', 60_000],
+  ] as const)('a new brain announces a restoration at the same path %s', (_, nextId, delay) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const bridge = installBridge(null);
+    const next = cloudBrainBaseUrl(RETURN_SERVER, '22222222-2222-4222-8222-222222222222');
+    for (const [projectUrl, id] of [
+      [RETURN_BRAIN_URL, 'a1'],
+      [next, nextId],
+    ] as const) {
+      switchBrainScope({ brainPath: new URL(projectUrl).pathname });
+      const stop = subscribeCloudFolderState(projectUrl, () => {});
+      bridge.emit({ projectUrl, state: folderState({ projectUrl }) });
+      const state = folderState({ projectUrl, unseen: 1, activity: [infoRow({ id })] });
+      bridge.emit({ projectUrl, state });
+      stop();
+      expect(toastCalls.splice(0), projectUrl).toEqual([
+        { text: expect.stringContaining("notes/a.md didn't delete") },
+      ]);
+      vi.advanceTimersByTime(delay);
+    }
   });
 
   test.each<[CloudFolderActivityRow['reason'], string | null, string[]]>([

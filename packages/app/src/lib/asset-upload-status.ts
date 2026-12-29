@@ -7,6 +7,7 @@ import type {
 import { useSyncExternalStore } from 'react';
 import { noteSettledAssetUploads } from '@/lib/arriving-asset-links';
 import { getCloudBrain } from '@/lib/brain-capabilities';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 
 export interface ReservedAssetPath {
   readonly path: string;
@@ -142,15 +143,15 @@ function detach(): void {
   for (const relPath of linkTargetWaiters.keys()) settleWaiters(linkTargetWaiters, relPath, null);
   for (const relPath of settledWaiters.keys()) settleWaiters(settledWaiters, relPath, null);
   if (release !== null) release();
+  notify();
 }
+
+registerBrainScopeReset(detach);
 
 function attach(): void {
   const brainUrl = getCloudBrain()?.projectUrl ?? null;
   if (brainUrl !== null && brainUrl === attachedBrain) return;
-  if (attachedBrain !== null || detachBridge !== null) {
-    detach();
-    notify();
-  }
+  if (attachedBrain !== null || detachBridge !== null) detach();
   if (brainUrl === null) return;
   const cloud = cloudBridge();
   if (cloud === undefined) return;
@@ -264,6 +265,5 @@ export function waitForSettled(relPath: string, signal?: AbortSignal): Promise<s
 
 export function _resetAssetUploadStatus(): void {
   detach();
-  notify();
   listeners.clear();
 }

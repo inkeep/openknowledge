@@ -38,10 +38,6 @@ const CACHE_LIMIT = 400;
 const cache = new Map<string, TokensResult>();
 const waiters = new Map<string, Set<(result: TokensResult) => void>>();
 
-function cacheKey(code: string, language: string): string {
-  return `${language}:${code.length}:${code.slice(0, 100)}:${code.length > 100 ? code.slice(-100) : ''}`;
-}
-
 export const codeHighlighter: CodeHighlighterPlugin = {
   name: 'shiki',
   type: 'code-highlighter',
@@ -50,7 +46,7 @@ export const codeHighlighter: CodeHighlighterPlugin = {
   getThemes: () => THEMES,
   highlight(options: HighlightOptions, callback?: (result: TokensResult) => void) {
     const language = CANONICAL.get(options.language) ?? 'text';
-    const key = cacheKey(options.code, language);
+    const key = `${language}:${options.code}`;
     const cached = cache.get(key);
     if (cached !== undefined) return cached;
     if (callback !== undefined) {

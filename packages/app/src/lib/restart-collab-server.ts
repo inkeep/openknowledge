@@ -30,7 +30,7 @@ function notifyRestartRunning(): void {
 }
 
 export function serverRestartRunning(): boolean {
-  return runningRestarts.size > 0;
+  return runningRestarts.has(getShownBrain());
 }
 
 export function onServerRestartRunningChange(listener: () => void): () => void {

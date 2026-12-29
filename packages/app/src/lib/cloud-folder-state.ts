@@ -273,14 +273,16 @@ function announceInfoRows(brainUrl: string, state: CloudFolderState | null): voi
   const now = Date.now();
   for (const row of state.activity) {
     if (row.kind !== 'info' || !row.unseen) continue;
-    if (announcedRows.has(row.id)) continue;
-    announcedRows.add(row.id);
+    const rowKey = `${brainUrl}\0${row.id}`;
+    if (announcedRows.has(rowKey)) continue;
+    announcedRows.add(rowKey);
     if (first) continue;
     const text = infoToastText(row);
     if (text === null) continue;
-    const previous = announcedPaths.get(row.path);
+    const pathKey = `${brainUrl}\0${row.path}`;
+    const previous = announcedPaths.get(pathKey);
     if (previous !== undefined && now - previous < INFO_TOAST_COALESCE_MS) continue;
-    announcedPaths.set(row.path, now);
+    announcedPaths.set(pathKey, now);
     toast.show({
       title: text,
       actions: {
