@@ -600,7 +600,7 @@ function OpenFolderDialog({
                       className="min-w-0 flex-1 rounded-md border border-input bg-muted/50 px-2.5 py-1 text-sm wrap-break-word"
                     >
                       {selected === null ? (
-                        <span>
+                        <span className="text-muted-foreground">
                           <Trans>No folder selected. Use Browse to choose a folder.</Trans>
                         </span>
                       ) : (

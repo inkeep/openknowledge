@@ -118,9 +118,11 @@ function inFocusedPane(content: HTMLElement): boolean {
 
 function isBeingRead(content: HTMLElement): boolean {
   const focused = document.activeElement;
-  return (
-    focused !== null && focused !== content && focused.contains(content) && inFocusedPane(content)
-  );
+  if (focused === null || focused === content || !inFocusedPane(content)) return false;
+  if (focused.contains(content)) return true;
+  const isAboveAnotherPane =
+    focused.closest('[data-editor-pane-tab-group]:not([data-editor-pane-focused])') !== null;
+  return focused.matches('[data-editor-header] button') && !isAboveAnotherPane;
 }
 
 function isAllMarked(content: HTMLElement): boolean {

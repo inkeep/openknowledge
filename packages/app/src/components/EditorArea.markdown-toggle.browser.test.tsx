@@ -1,9 +1,22 @@
-import { expect, test } from 'vitest';
+import { beforeEach, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { persistMode } from '@/editor/use-editor-mode';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import { recordEveryFrame } from '../../tests/foundation/frame-recorder.test-helper';
-import { openBrainWindow } from './brain-window.test-helper';
+import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
 import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
+
+beforeEach(() => persistMode('wysiwyg'));
+
+async function selectAllAndCopy(from: Element): Promise<string> {
+  const modifier = primaryModifierKey();
+  await userEvent.keyboard(`{${modifier}>}a{/${modifier}}`);
+  const clipboardData = new DataTransfer();
+  from.dispatchEvent(
+    new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }),
+  );
+  return clipboardData.getData('text/plain');
+}
 
 test('one Markdown editor toggle switches both panes and reflects the keyboard shortcut, and the view it hides takes no input', async () => {
   await openBrainWindowWithTabs(
@@ -66,6 +79,47 @@ test('one Markdown editor toggle switches both panes and reflects the keyboard s
   await expect.element(secondToggle).toHaveAttribute('aria-pressed', 'false');
   await expect.element(page.getByRole('textbox', source)).not.toBeInTheDocument();
   expect([visual, markdown].map(isSwitchedOff)).toEqual([false, true]);
+});
+
+test('Select All and Copy after a click on the Markdown editor toggle take the whole page', async () => {
+  const text = Array.from({ length: 400 }, (_, crate) => `Crate ${crate} is packed.\n`).join('\n');
+  await openBrainWindow({
+    viewport: { width: 1440, height: 900 },
+    documents: ['crates.md'],
+    documentText: () => text,
+  });
+  await page.getByRole('treeitem', { name: 'crates.md', exact: true }).dblClick();
+  await expect.element(page.getByRole('textbox', { name: 'Page content' })).toBeVisible();
+  const toggle = page.getByRole('button', { name: 'Markdown editor', exact: true });
+  await toggle.click();
+  await expect.element(page.getByRole('textbox', { name: 'Markdown source' })).toBeVisible();
+  await expect.element(toggle).toHaveFocus();
+
+  expect(await selectAllAndCopy(toggle.element())).toBe(text);
+  await toggle.click();
+  await expect.element(toggle).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('Select All and Copy on a button above one pane leave the page of the other pane alone', async () => {
+  await openBrainWindowWithTabs(
+    { viewport: { width: 1440, height: 900 }, documents: ['first.md', 'second.md'] },
+    ['first.md'],
+    'first.md',
+    [],
+    ['second.md'],
+  );
+  const first = page.getByRole('region', { name: 'pane 1', exact: true });
+  await expect.element(first.getByRole('textbox', { name: 'Page content' })).toBeVisible();
+  const newTab = page.getByRole('button', { name: 'New tab', exact: true });
+
+  const aboveSecond = newTab.nth(1).element();
+  aboveSecond.focus();
+  await expect.element(first).toHaveAttribute('aria-current', 'true');
+  expect(await selectAllAndCopy(aboveSecond)).toBe('');
+
+  const aboveFirst = newTab.nth(0).element();
+  aboveFirst.focus();
+  expect(await selectAllAndCopy(aboveFirst)).toBe(`${BRAIN_NOTE_TEXT}\n`);
 });
 
 test('a menu open in the page closes when search opens over it and when the page turns to Markdown', async () => {
