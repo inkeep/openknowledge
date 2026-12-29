@@ -85,6 +85,7 @@ const NO_DIAGRAM = guide([], 30);
 let created: PromiseWithResolvers<Editor>;
 let shown: Editor;
 let restedOnFootnote: boolean[];
+let watching: AbortController;
 
 function Guide({ source, editable }: { source: string; editable: boolean }) {
   const editor = useEditor({
@@ -111,10 +112,12 @@ function Guide({ source, editable }: { source: string; editable: boolean }) {
 beforeEach(async () => {
   created = Promise.withResolvers();
   restedOnFootnote = [];
+  watching = new AbortController();
   await page.viewport(900, 600);
 });
 
 afterEach(() => {
+  watching.abort();
   cleanup();
   held.reset();
   __resetScrollRestoreCoordination();
@@ -165,7 +168,9 @@ async function openPage(source: string, editable = true): Promise<void> {
   renderWithI18n(<Guide source={source} editable={editable} />);
   shown = await created.promise;
   await expect.element(references.first()).toBeVisible();
-  pane().addEventListener('scrollend', () => restedOnFootnote.push(definitionInView()));
+  pane().addEventListener('scrollend', () => restedOnFootnote.push(definitionInView()), {
+    signal: watching.signal,
+  });
 }
 
 async function openGuide(source: string, editable = true): Promise<void> {
@@ -393,7 +398,7 @@ test.each([
     pane().addEventListener(
       'scrollend',
       () => pane().addEventListener('scroll', () => addAbove('Added next'), { once: true }),
-      { once: true },
+      { once: true, signal: watching.signal },
     );
     await references.first().click();
     await restsOnFootnote(true);
@@ -436,12 +441,16 @@ test('told by scrollend only, a correction that is cut short is taken up again',
   onlyScrollendTells();
   await openPage(NO_DIAGRAM);
   const stops: number[] = [];
-  pane().addEventListener('scroll', () => {
-    const { scrollTop } = pane();
-    if (stops.length === 2 || scrollTop < (stops.at(-1) ?? 0) + 40) return;
-    stops.push(scrollTop);
-    pane().scrollTo({ top: scrollTop + 1, behavior: 'instant' });
-  });
+  pane().addEventListener(
+    'scroll',
+    () => {
+      const { scrollTop } = pane();
+      if (stops.length === 2 || scrollTop < (stops.at(-1) ?? 0) + 40) return;
+      stops.push(scrollTop);
+      pane().scrollTo({ top: scrollTop + 1, behavior: 'instant' });
+    },
+    { signal: watching.signal },
+  );
   await references.first().click();
   await restsOnFootnote(true);
   expect(stops).toHaveLength(2);

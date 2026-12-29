@@ -196,13 +196,24 @@ async function goBackTo(path: string): Promise<void> {
 }
 
 async function noticesOnceServerCloses(path: string): Promise<string[]> {
-  const provider = window.__activeProvider;
-  if (!provider) throw new Error('The deleted page has no connection');
+  if (!window.__activeProvider) throw new Error('The deleted page has no connection');
   const pageBehind = page.getByRole('region', { name: 'other.md', exact: true });
   await expect.element(page.getByRole('button', { name: path, exact: true })).toBeVisible();
   await expect.element(pageBehind).not.toBeInTheDocument();
-  emitProviderEvent(provider, 'authenticationFailed', { reason: 'doc-deleted' });
-  await expect.element(pageBehind).toBeVisible();
+  const refused = new Set<unknown>();
+  const refuseEachConnection = () => {
+    const provider = window.__providerPool?.peek(path)?.provider;
+    if (!provider || refused.has(provider)) return;
+    refused.add(provider);
+    emitProviderEvent(provider, 'authenticationFailed', { reason: 'doc-deleted' });
+  };
+  refuseEachConnection();
+  const server = setInterval(refuseEachConnection, 10);
+  try {
+    await expect.element(pageBehind).toBeVisible();
+  } finally {
+    clearInterval(server);
+  }
   return noticeTitlesUntilNow();
 }
 
