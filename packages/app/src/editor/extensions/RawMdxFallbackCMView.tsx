@@ -14,7 +14,7 @@ import {
   selectAll,
 } from '@codemirror/commands';
 import { type EditorState as CMEditorState, Compartment } from '@codemirror/state';
-import { EditorView as CMEditorView, keymap } from '@codemirror/view';
+import { EditorView as CMEditorView, Decoration, keymap } from '@codemirror/view';
 import { useLingui } from '@lingui/react/macro';
 import type { NodeViewProps } from '@tiptap/core';
 import type { Node as PmNode, Schema } from '@tiptap/pm/model';
@@ -34,6 +34,7 @@ import type { MdxFallbackFacts } from '@/lib/local-diagnostics/diagnostic-entry'
 import { useSettingValue } from '@/settings/root/use-setting';
 import { useEditorTakesEdits } from '../document-access';
 import { editorOpensFileUrlLinks } from '../file-url-link-click';
+import { getFindReplaceState } from '../find-replace/tiptap-find-replace-extension';
 import {
   mdxFallbackFacts,
   recordMdxFallback,
@@ -439,6 +440,18 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
       }),
     );
 
+    extensions.push(
+      CMEditorView.decorations.of(({ state }) => {
+        const pos = getPos();
+        const { matches, activeIndex } = getFindReplaceState(editor.state);
+        const match = matches[activeIndex];
+        if (pos === undefined || match?.target !== 'text') return Decoration.none;
+        const [from, to] = [match.from - pos - 1, match.to - pos - 1];
+        if (from < 0 || to > state.doc.length) return Decoration.none;
+        return Decoration.set(Decoration.mark({ class: 'ok-find-match-active' }).range(from, to));
+      }),
+    );
+
     const focusedState = focusedStateRef.current;
     focusedStateRef.current = null;
     const cmView = new CMEditorView({
@@ -448,6 +461,15 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
     });
 
     cmViewRef.current = cmView;
+
+    let { matches } = getFindReplaceState(editor.state);
+    const markFoundWord = () => {
+      const found = getFindReplaceState(editor.state).matches;
+      const isNew = found !== matches && found.length + matches.length > 0;
+      matches = found;
+      if (isNew) cmView.dispatch({});
+    };
+    editor.on('transaction', markFoundWord);
 
     const { ownerDocument } = container;
     const keepSelectAllInBox = (event: Event) => {
@@ -463,6 +485,7 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
       const { doc, selection } = cmView.state;
       focusedStateRef.current = cmView.hasFocus ? { doc, selection } : null;
       ownerDocument.removeEventListener('selectstart', keepSelectAllInBox);
+      editor.off('transaction', markFoundWord);
       cmView.destroy();
       cmViewRef.current = null;
     };
@@ -509,6 +532,12 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
       if (!pmView) return;
       const currentNode = pmView.state.doc.nodeAt(pos);
       if (!currentNode) return;
+
+      const { activeElement, body } = cmView.dom.ownerDocument;
+      const source = activeElement?.closest('.raw-mdx-fallback-cm') ?? null;
+      const isInThisPage = source !== null && pmView.dom.contains(source);
+      const isElsewhere = activeElement !== null && activeElement !== body && !isInThisPage;
+      if (isElsewhere && !pmView.hasFocus()) return;
 
       const action = computeCMSelectionForwarding({
         pmSel: pmView.state.selection,

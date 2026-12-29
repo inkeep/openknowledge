@@ -1808,6 +1808,11 @@ section[data-editor-pane-id] {
   background-color: color-mix(in oklab, var(--ok-find-match-active) 34%, transparent);
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--primary) 55%, transparent);
 }
+@media (forced-colors: none) {
+  .ProseMirror .ok-find-match-active:has(.ok-find-match-active) {
+    background-color: transparent;
+  }
+}
 
 ::highlight(ok-find-node-match) {
   background-color: color-mix(in oklab, var(--ok-find-match) 28%, transparent);

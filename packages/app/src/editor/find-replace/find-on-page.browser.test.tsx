@@ -849,6 +849,88 @@ test.each([
   },
 );
 
+async function openPageWithSource(timeout: number, ...sources: string[]) {
+  const opened = await openPage('Plant basil.');
+  const { editor, scroller } = opened;
+  for (const text of sources) {
+    const block = { type: 'rawMdxFallback', content: [{ type: 'text', text }] };
+    editor.commands.insertContentAt(editor.state.doc.content.size, block);
+  }
+  const loaded = () => scroller.element().querySelectorAll('.cm-content').length;
+  await expect.poll(loaded, { timeout }).toBe(sources.length);
+  const markedWord = () =>
+    [...scroller.element().querySelectorAll('.cm-line .ok-find-match-active')].map((mark) => {
+      const words = mark.closest('.cm-line')?.textContent ?? '';
+      const before = document.createRange();
+      before.setStart(mark.closest('.cm-line') ?? mark, 0);
+      before.setEndBefore(mark);
+      return `${before.toString()}[${mark.textContent}]${words.slice(before.toString().length + (mark.textContent?.length ?? 0))}`;
+    });
+  const saved = () => editor.state.doc.children.map((block) => block.textContent);
+  return { ...opened, markedWord, saved };
+}
+
+test('Enter in Find steps between words inside source without editing them, and Escape leaves the last one selected', async ({
+  task,
+}) => {
+  const source = '<Plan herb="basil basil" />';
+  const { bar, markedWord, query, saved } = await openPageWithSource(task.timeout / 2, source);
+  await userEvent.keyboard(FIND);
+  await query.fill('basil');
+  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+  expect(markedWord()).toEqual([]);
+
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(markedWord).toEqual(['<Plan herb="[basil] basil" />']);
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(markedWord).toEqual(['<Plan herb="basil [basil]" />']);
+  await expect.element(bar).toMatchTextContent(/3 \/ 3/);
+  expect(query.element()).toHaveFocus();
+  expect(saved()).toEqual(['Plant basil.', source]);
+
+  await userEvent.keyboard('{Escape}x');
+  expect(saved()).toEqual(['Plant basil.', '<Plan herb="basil x" />']);
+});
+
+test('Enter in Replace goes on to the next word inside the changed source', async ({ task }) => {
+  const { bar, markedWord, query, replacement, saved } = await openPageWithSource(
+    task.timeout / 2,
+    '<Plan herb="basil basil" />',
+  );
+  await userEvent.keyboard(REPLACE);
+  await query.fill('basil');
+  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+  await bar.getByRole('button', { name: 'Next match' }).click();
+  await replacement.fill('sage');
+  await userEvent.keyboard('{Enter}');
+  expect(replacement.element()).toHaveFocus();
+  await expect.poll(markedWord).toEqual(['<Plan herb="sage [basil]" />']);
+  expect(saved()).toEqual(['Plant basil.', '<Plan herb="sage basil" />']);
+  await expect.element(bar).toMatchTextContent(/2 \/ 2/);
+});
+
+test('the shortcut for the next match takes the keyboard from the page into source and on to the next one', async ({
+  task,
+}) => {
+  const { bar, markedWord, paragraph, query, saved, scroller } = await openPageWithSource(
+    task.timeout / 2,
+    '<Plan herb="basil" />',
+    '<Bed herb="basil" />',
+  );
+  await userEvent.keyboard(FIND);
+  await query.fill('basil');
+  await expect.element(bar).toMatchTextContent(/1 \/ 3/);
+  await userEvent.click(paragraph('Plant basil.'));
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.element(bar).toMatchTextContent(/2 \/ 3/);
+  expect(scroller.element().querySelector('.cm-content')).toHaveFocus();
+  expect(markedWord()).toEqual(['<Plan herb="[basil]" />']);
+  await userEvent.keyboard(NEXT_MATCH);
+  await expect.poll(markedWord).toEqual(['<Bed herb="[basil]" />']);
+  await userEvent.keyboard('x');
+  expect(saved()).toEqual(['Plant basil.', '<Plan herb="basil" />', '<Bed herb="x" />']);
+});
+
 test('Find in a tall block shown as source brings each line into view, typed or stepped to', async ({
   task,
 }) => {

@@ -61,6 +61,7 @@ function makeEditor(): NodeViewProps['editor'] {
   return {
     isDestroyed: false,
     isEditable: true,
+    state: {},
     extensionManager: { extensions: [] },
     commands: {
       undo: () => true,
@@ -326,8 +327,13 @@ test('a block shown as source shows it once, and a jump to its text goes to its 
   const highlight = sourceBox.element().closest('.ok-find-match-active');
   assert(highlight);
   expect(getComputedStyle(highlight).boxShadow).not.toBe('none');
+  const word = () => sourceBox.element().querySelector('.ok-find-match-active');
+  assert(word());
+  expect(word()?.textContent).toBe('authors');
+  expect(getComputedStyle(highlight).backgroundColor).toBe('rgba(0, 0, 0, 0)');
   editor.commands.clearFindMatches();
   expect(sourceBox.element().closest('.ok-find-match')).toBeNull();
+  expect(word()).toBeNull();
 });
 
 test('typing in a box that is still loading goes on in the loaded editor, with no moment without focus', async () => {
@@ -506,6 +512,23 @@ test('text composed in the box survives edits that arrive while it is being comp
   expect(occurrences(GLYPHS)).toBe(1);
 });
 
+test.each([
+  ['another field', ''],
+  ['a source block of another page', 'raw-mdx-fallback-cm'],
+])(
+  'moving a selected source block with an edit above it leaves typing in %s',
+  async (_where, className) => {
+    const { editor } = await openPageWithSourceBox();
+    const elsewhere = document.body.appendChild(document.createElement('div'));
+    onTestFinished(() => elsewhere.remove());
+    elsewhere.className = className;
+    const field = elsewhere.appendChild(document.createElement('input'));
+    field.focus();
+    editor.view.dispatch(editor.state.tr.insertText('More ', 1));
+    expect(field).toHaveFocus();
+  },
+);
+
 async function openPageWithSourceBox() {
   const editor = new Editor({
     extensions: sharedExtensions,
@@ -521,6 +544,7 @@ async function openPageWithSourceBox() {
   await userEvent.click(page.getByText('Inside', { exact: true }));
   await waitFor(() => expect(editor.state.selection).toBeInstanceOf(NodeSelection));
   return {
+    editor,
     expectBlocks: (blocks: string[]) =>
       waitFor(() =>
         expect(editor.state.doc.children.map((block) => block.textContent)).toEqual(blocks),
