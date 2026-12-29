@@ -436,6 +436,51 @@ describe('the Ask AI box under a selection', () => {
     expect(highlightedPassage(editor)).toBe(PASSAGE);
   });
 
+  test.for([
+    ['the page', ({ view }: Editor) => view.dom],
+    [
+      "a block's own editor",
+      ({ view }: Editor) => {
+        const field = document.createElement('textarea');
+        view.dom.after(field);
+        return field;
+      },
+    ],
+  ] as const)(
+    '%s gives up the keyboard as soon as the box is asked for, so a letter typed before the box is there cannot replace the marked words',
+    async ([, keyboardHolder]) => {
+      const editor = editorWithSelection();
+      renderAskAi(editor);
+      const holder = keyboardHolder(editor);
+      holder.focus();
+      expect(document.activeElement).toBe(holder);
+
+      act(() => {
+        requestAskAiBox();
+        expect(document.activeElement).toBe(document.body);
+      });
+
+      const field = await screen.findByRole('textbox', { name: 'Ask about this passage' });
+      await waitFor(() => expect(document.activeElement).toBe(field));
+    },
+  );
+
+  test('asking again while the box is open puts the keyboard back into it, and never takes it out of it', async () => {
+    const editor = editorWithSelection();
+    renderAskAi(editor);
+    const field = await openBox();
+    editor.view.focus();
+    expect(editor.view.hasFocus()).toBe(true);
+
+    askForBox();
+
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    act(() => {
+      expect(requestAskAiBox()).toBe(true);
+      expect(document.activeElement).toBe(field);
+    });
+  });
+
   test('Shift+Enter starts a new line, and Enter sends what you typed with the passage and closes the box', async () => {
     const editor = editorWithSelection();
     renderAskAi(editor);

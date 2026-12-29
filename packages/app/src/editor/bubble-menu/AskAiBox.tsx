@@ -2,7 +2,7 @@ import { storageName } from '@inkeep/openknowledge-core/names';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import {
   CommentEmojiButton,
   CommentMentionInput,
@@ -56,15 +56,17 @@ export interface AskAiPassage {
 export function AskAiBox({
   editor,
   passage,
+  boxRef,
+  inputRef,
   onClose,
 }: {
   editor: Editor;
   passage: AskAiPassage;
+  boxRef: RefObject<HTMLDivElement | null>;
+  inputRef: RefObject<CommentMentionInputHandle | null>;
   onClose: () => void;
 }) {
   const { t } = useLingui();
-  const boxRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<CommentMentionInputHandle>(null);
   const { ranges, snapshot } = passage;
   const [about] = useState(() => questionKey(snapshot));
   const [draft, setDraft] = useState<CommentRichDraft>(
