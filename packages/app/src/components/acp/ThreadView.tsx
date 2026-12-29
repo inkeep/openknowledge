@@ -1255,7 +1255,7 @@ export function ThreadView({
   const terminalAvailable = terminalLaunchAvailable();
   const transcriptCaughtUp = state !== null && state.lastSeq >= info.lastSeq;
   const [revertedModelIndices, setRevertedModelIndices] = useState<ReadonlySet<number>>(new Set());
-  const canQueue = !archived && turnActive;
+  const canQueue = !archived && (turnActive || status === 'running');
   const pageList = useOptionalPageList();
   const placeIsLive = usePlaceIsLive();
   useLayoutEffect(() => {

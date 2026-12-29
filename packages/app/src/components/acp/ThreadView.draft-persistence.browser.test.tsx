@@ -863,6 +863,29 @@ test('a Send from Ask AI made while the first is still going out leaves a passag
   expect(framesOf('prompt')).toHaveLength(2);
 });
 
+test('a second Ask AI Send goes out once the first is accepted, before the agent has begun its turn', async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  act(() => {
+    stageThreadDraftContent(info.threadId, { attachments: [notedPassage] });
+    requestThreadDraftSend(info.threadId);
+  });
+  const reqId = await nextFrame('prompt', 1);
+  act(() => {
+    stageThreadDraftContent(info.threadId, { attachments: [billingPassage] });
+    requestThreadDraftSend(info.threadId);
+  });
+
+  await receive({ op: 'info', info: { ...info, status: 'running' } });
+  await receive({ op: 'message_accepted', reqId });
+
+  await nextFrame('prompt', 2);
+  expect(framesOf('prompt').map((prompt) => prompt.attachments)).toEqual([
+    [notedPassage],
+    [billingPassage],
+  ]);
+});
+
 test('a third Ask AI Send made while the first is going out does not repeat the second when the second receipt drops', async () => {
   showBrain('Atlas');
   const info = mountSentChat();
