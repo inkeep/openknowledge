@@ -1,5 +1,5 @@
 import { lstatSync, type PathLike, renameSync, type StatOptions } from 'node:fs';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -85,6 +85,23 @@ test('a rename over a later entry keeps the moved inode even when the destinatio
   expect(found.has(source)).toBe(false);
   expect(found.get(destination)?.inode).toBe(inode);
   expect([...found.keys()]).toEqual(paths.filter((path) => path !== source));
+});
+
+test('a folder that turns out to be a brain of its own only after the scan entered it keeps its attachments', async () => {
+  await mkdir(join(root, 'nested'));
+  await writeFile(join(root, 'nested', 'report.png'), 'image');
+  let unreadAtFirst = true;
+  const isDirExcluded = (path: string) => {
+    if (path !== 'nested') return false;
+    const excluded = !unreadAtFirst;
+    unreadAtFirst = false;
+    return excluded;
+  };
+  const { found } = await scanDiskAssets(root, { ...filter, isDirExcluded }, () => false, {
+    documented: () => false,
+  });
+  expect(found.has('0.png')).toBe(true);
+  expect(found.has('nested/report.png')).toBe(false);
 });
 
 test('vanished files are absent and read errors are retained', async () => {

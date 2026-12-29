@@ -197,7 +197,7 @@ export interface InventoryOptions {
   readonly reuse?: InventoryReuse;
   readonly holdAlias?: InventoryFileHold;
   readonly holdOnlineOnly?: InventoryFileHold;
-  readonly onOtherFile?: (relPath: string) => void;
+  readonly onOtherFile?: (relPath: string, filter: WalkFilter) => void;
   readonly onDirectoryIdentity?: (path: string, identity: FolderIdentity) => void;
   readonly onDirectoryListing?: (directory: string, names: ReadonlySet<string>) => void;
   readonly onHeldName?: InventoryNameHold;
@@ -525,7 +525,7 @@ export function sameRootFolder(
   return true;
 }
 
-export async function assertRootIdentity(root: RootIdentity): Promise<void> {
+export async function assertRootIdentity(root: RootIdentity): Promise<BigIntStats> {
   let path: string;
   let stat: BigIntStats;
   try {
@@ -539,6 +539,7 @@ export async function assertRootIdentity(root: RootIdentity): Promise<void> {
   }
   if (!stat.isDirectory() || !sameRootFolder(root, rootIdentityOf(path, stat)))
     throw new BrainFolderGoneError(root.path, 'replaced');
+  return stat;
 }
 
 interface ClashCandidate {
@@ -580,8 +581,10 @@ function siblingNameClashes(
 
 const REGULAR_FILE = { regularFile: true };
 
-type WalkFilter = Pick<ContentFilter, 'isExcluded' | 'isDirExcluded'> &
-  Partial<Pick<ContentDiscoverySnapshot, 'isSkillFolderFile' | 'wasReadAsIgnoreFile'>>;
+export type WalkFilter = Pick<ContentFilter, 'isExcluded' | 'isDirExcluded'> &
+  Partial<
+    Pick<ContentDiscoverySnapshot, 'isSkillFolderFile' | 'isPathIgnored' | 'wasReadAsIgnoreFile'>
+  >;
 
 export type InventoryFilter = WalkFilter & { readonly createWalkSnapshot?: () => WalkFilter };
 
@@ -813,25 +816,35 @@ export async function* inventoryImportedDocBatches(
       await handle.close();
     }
   };
+  const folderPath = (parent: string) => (parent === '' ? root.path : join(root.path, parent));
+  const checkFolder = async (directory: string) => {
+    const [entered] = await Promise.allSettled([access(directory, constants.X_OK)]);
+    const [resolved, stated] = await Promise.allSettled([
+      realpath(directory),
+      lstat(directory, { bigint: true }),
+    ]);
+    return { resolved, stated, entered };
+  };
   const listFolder = async (
     parent: string,
+    rootStat: BigIntStats,
+    { resolved, stated, entered }: Awaited<ReturnType<typeof checkFolder>>,
   ): Promise<{ readonly directoryStat: BigIntStats; readonly entries: Dirent[] }> => {
-    const directory = parent === '' ? root.path : join(root.path, parent);
+    const directory = folderPath(parent);
     const gone = (error: unknown): never => folderVanished(error, parent);
-    if ((await realpath(directory).catch(gone)) !== directory) {
+    if (resolved.status === 'rejected') return gone(resolved.reason);
+    if (resolved.value !== directory)
       throw new DiskChangedDuringPassError('Import directory identity changed');
-    }
-    const directoryStat = await lstat(directory, { bigint: true }).catch(gone);
+    if (stated.status === 'rejected') return gone(stated.reason);
+    const directoryStat = stated.value;
     if (directoryStat.isSymbolicLink())
       throw new DiskChangedDuringPassError('Import directory identity changed');
     if (!directoryStat.isDirectory()) {
       throw new InventoryChangedError(`Folder replaced during inventory: ${parent || '.'}`);
     }
-    if (parent && onDirectoryIdentity) {
-      const rootStat = await lstat(root.path, { bigint: true });
-      onDirectoryIdentity(parent, brainFolderIdentity(directoryStat, root.path, rootStat));
-    }
-    await access(directory, constants.X_OK).catch(gone);
+    if (parent)
+      onDirectoryIdentity?.(parent, brainFolderIdentity(directoryStat, root.path, rootStat));
+    if (entered.status === 'rejected') return gone(entered.reason);
     const listed = await readdir(directory, { withFileTypes: true }).catch(gone);
     onDirectoryListing?.(directory, listedDirectoryNames(listed));
     listed.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -856,12 +869,14 @@ export async function* inventoryImportedDocBatches(
     parent: string,
     ahead: ReadAhead,
   ): AsyncGenerator<readonly ImportedFile[]> {
-    await assertRootIdentity(root);
-    const directory = join(root.path, parent);
+    const directory = folderPath(parent);
+    const checking = checkFolder(directory);
+    const rootStat = await assertRootIdentity(root);
+    const checked = await checking;
     const listed =
       parent === ''
-        ? await listFolder(parent)
-        : await listFolder(parent).catch(holdIfUnreadable(parent, 'folder'));
+        ? await listFolder(parent, rootStat, checked)
+        : await listFolder(parent, rootStat, checked).catch(holdIfUnreadable(parent, 'folder'));
     if (typeof listed === 'function') {
       ahead.report(listed);
       return;
@@ -967,7 +982,7 @@ export async function* inventoryImportedDocBatches(
           await holdName(ahead, relPath, hazard, 'file');
           continue;
         }
-        ahead.report(() => onOtherFile?.(relPath));
+        ahead.report(() => onOtherFile?.(relPath, filter));
         continue;
       }
       if (filter.isExcluded(relPath, entry.isFile() ? REGULAR_FILE : undefined)) continue;

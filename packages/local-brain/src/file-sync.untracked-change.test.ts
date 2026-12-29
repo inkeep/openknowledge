@@ -20,6 +20,19 @@ vi.mock('../../server/src/native-watcher.ts', async () => {
   return nativeWatcherModule;
 });
 
+const ignoreFileReads = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...fs,
+    openSync(...args: Parameters<typeof fs.openSync>) {
+      if (String(args[0]).endsWith('.gitignore')) ignoreFileReads.count++;
+      return fs.openSync(...args);
+    },
+  };
+});
+
 const cleanups: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
@@ -34,7 +47,7 @@ async function watchedFolder() {
   const folder = join(root, 'content');
   await mkdir(join(folder, 'assets'), { recursive: true });
   await writeFile(join(folder, 'a.md'), '# A\n');
-  await writeFile(join(folder, '.gitignore'), 'secret.txt\n');
+  await writeFile(join(folder, '.gitignore'), 'secret.*\n');
   const runtime = await openLocalBrainRuntime({
     folder,
     projectDir: folder,
@@ -117,6 +130,7 @@ test('a file the watcher never reports is noticed by the next pass', async () =>
 test('documents, ignored files and atomic temp files announce nothing', async () => {
   const f = await watchedFolder();
   await writeFile(join(f.folder, 'assets', 'secret.txt'), 'hidden\n');
+  await writeFile(join(f.folder, 'assets', 'secret.pdf'), '%PDF-1.4\n');
   await writeFile(
     join(f.folder, 'assets', 'report.pdf.tmp.0f8e2b1c-3d4e-4f5a-8b6c-7d8e9f0a1b2c'),
     '%PDF-1.4\n',
@@ -125,9 +139,27 @@ test('documents, ignored files and atomic temp files announce nothing', async ()
 
   await f.deliver('create', 'a.md');
   await f.deliver('create', 'assets/secret.txt');
+  await f.deliver('create', 'assets/secret.pdf');
   await f.deliver('create', '.git/index');
   await f.deliver('create', 'assets/report.pdf.tmp.0f8e2b1c-3d4e-4f5a-8b6c-7d8e9f0a1b2c');
   await f.files.reconcile();
 
   expect(f.onUntrackedFileChange).not.toHaveBeenCalled();
+});
+
+test('a pass reads the ignore rules once however many attachments a folder holds', async () => {
+  const f = await watchedFolder();
+  const readsInOnePass = async () => {
+    ignoreFileReads.count = 0;
+    await f.files.reconcile();
+    return ignoreFileReads.count;
+  };
+  await writeFile(join(f.folder, 'assets', '0.pdf'), '%PDF-1.4\n');
+  const withOne = await readsInOnePass();
+  for (let index = 1; index < 20; index++)
+    await writeFile(join(f.folder, 'assets', `${index}.pdf`), '%PDF-1.4\n');
+
+  expect(withOne).toBeGreaterThan(0);
+  expect(await readsInOnePass()).toBe(withOne);
+  expect(f.onUntrackedFileChange).toHaveBeenCalledTimes(2);
 });

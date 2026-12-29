@@ -169,6 +169,7 @@ import {
   settledRead,
   UNCHANGED_SETTLE_NS,
   type UnchangedLocalFile,
+  type WalkFilter,
 } from './inventory.ts';
 import { importLocalLinks } from './local-links.ts';
 import { type RewriteMovedReferences, UnrewrittenMoves } from './moved-references.ts';
@@ -3511,12 +3512,12 @@ export class LocalFileSync {
       isDatalessFile(join(root, relPath)) ? undefined : secretFileHeadAt(root, relPath)();
   }
 
-  #untrackedFile(relPath: string): boolean {
+  #untrackedFile(relPath: string, filter: Pick<WalkFilter, 'isPathIgnored'>): boolean {
     return (
       !isStructurallyUnwatched(relPath) &&
       !isPagePath(relPath) &&
       !ATOMIC_TEMP_PATH_RE.test(relPath) &&
-      this.#options.filter.isPathIgnored?.(relPath, { readHead: this.#localHead(relPath) }) !== true
+      filter.isPathIgnored?.(relPath, { readHead: this.#localHead(relPath) }) !== true
     );
   }
 
@@ -4096,8 +4097,8 @@ export class LocalFileSync {
             ...(onUntracked === undefined
               ? {}
               : {
-                  onOtherFile: (relPath: string) => {
-                    if (this.#untrackedFile(relPath)) untrackedNames.add(relPath);
+                  onOtherFile: (relPath: string, view: WalkFilter) => {
+                    if (this.#untrackedFile(relPath, view)) untrackedNames.add(relPath);
                   },
                 }),
             onDirectoryIdentity: (path, identity) => directoryIdentities.set(path, identity),

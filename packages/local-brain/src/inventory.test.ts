@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { lstatSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import {
   chmod,
   link,
@@ -360,7 +360,7 @@ test('a check of the root finds it missing once it is moved away, and replaced b
     await expect(assertRootIdentity(root)).rejects.toEqual(gone('replaced'));
     await rm(folder);
     await rename(moved, folder);
-    await expect(assertRootIdentity(root)).resolves.toBeUndefined();
+    await expect(assertRootIdentity(root)).resolves.toMatchObject({ ino: BigInt(root.inode) });
   } finally {
     await rm(moved, { recursive: true, force: true });
   }
@@ -647,6 +647,20 @@ test('a folder removed after its parent listing reads as a changed inventory, no
   await expect(walk.next()).rejects.toThrow(
     new InventoryChangedError('Folder removed during inventory: outer'),
   );
+});
+
+test('a brain folder moved away while its folders are walked reads as gone, not as a changed inventory', async () => {
+  await mkdir(join(folder, 'outer'));
+  const moved = `${folder}-moved`;
+  onTestFinished(() => rm(moved, { recursive: true, force: true }));
+  const walk = inventoryImportedDocs(await identifyRoot(folder), filter, {
+    onDirectory: () => renameSync(folder, moved),
+  });
+
+  await expect(walk.next()).rejects.toMatchObject({
+    name: 'BrainFolderGoneError',
+    reason: 'missing',
+  });
 });
 
 test('a folder replaced by a file after its parent listing reads as a changed inventory', async () => {
