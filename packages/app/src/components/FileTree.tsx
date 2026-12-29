@@ -249,6 +249,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '@/components/ui/base-dropdown-menu';
+import { PanelError } from '@/components/ui/panel';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import {
@@ -5745,31 +5746,6 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         className="flex min-h-0 flex-1 flex-col"
       >
         <PierreFileTree
-          header={
-            (serverUnreachable ||
-              reconnectNotice !== null ||
-              truncationNotice !== null ||
-              searchNotice !== null) && (
-              <>
-                {reconnectNotice !== null ? (
-                  <FileTreeHeaderNotice kind="reconnecting">{reconnectNotice}</FileTreeHeaderNotice>
-                ) : (
-                  serverUnreachable && (
-                    <>
-                      <FileTreeHeaderNotice kind="error">{error}</FileTreeHeaderNotice>
-                      <RestartServerButton className="mx-2 mb-1" />
-                    </>
-                  )
-                )}
-                {truncationNotice !== null && (
-                  <FileTreeHeaderNotice kind="info">{truncationNotice}</FileTreeHeaderNotice>
-                )}
-                {searchNotice !== null && (
-                  <FileTreeHeaderNotice kind="info">{searchNotice}</FileTreeHeaderNotice>
-                )}
-              </>
-            )
-          }
           model={model}
           style={createFileTreeStyle(resolvedTheme, rowHeight)}
           {...{
@@ -5840,15 +5816,23 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             )
           }
         />
-        {error && !serverUnreachable && reconnectNotice === null && (
-          <p
-            role="alert"
-            className="flex items-start gap-1.5 px-3.5 py-1 text-destructive text-xs wrap-anywhere"
-          >
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            {error}
-          </p>
+        {reconnectNotice !== null ? (
+          <FileTreeNotice kind="reconnecting">{reconnectNotice}</FileTreeNotice>
+        ) : error ? (
+          <div className="flex flex-wrap items-center">
+            <FileTreeNotice kind="error">{error}</FileTreeNotice>
+            {serverUnreachable && (
+              <RestartServerButton
+                size="xs"
+                className="ms-auto me-2 max-w-full font-sans whitespace-normal normal-case"
+              />
+            )}
+          </div>
+        ) : null}
+        {truncationNotice !== null && (
+          <FileTreeNotice kind="info">{truncationNotice}</FileTreeNotice>
         )}
+        {searchNotice !== null && <FileTreeNotice kind="info">{searchNotice}</FileTreeNotice>}
         {folderCheckStatus}
         {treeSearch.open ? (
           <p
@@ -6079,21 +6063,22 @@ function FileTreeSkeleton() {
   );
 }
 
-function FileTreeHeaderNotice({
+function FileTreeNotice({
   kind,
   children,
 }: {
   kind: 'error' | 'info' | 'reconnecting';
   children: ReactNode;
 }) {
+  const Notice = kind === 'error' ? PanelError : 'span';
   const Icon = kind === 'error' ? TriangleAlert : Info;
   const iconClassName = 'mt-0.5 size-3.5 shrink-0';
   return (
-    <span
+    <Notice
       role={kind === 'error' ? 'alert' : 'status'}
       className={cn(
-        'mx-2 mb-1 flex items-start gap-1.5 rounded-md bg-muted/50 px-2 py-1.5 text-xs leading-snug',
-        kind === 'error' ? 'text-destructive' : 'text-muted-foreground',
+        'flex min-w-0 items-start gap-1.5 px-3.5 py-1 text-xs wrap-anywhere',
+        kind !== 'error' && 'text-muted-foreground',
       )}
     >
       {kind === 'reconnecting' ? (
@@ -6102,6 +6087,6 @@ function FileTreeHeaderNotice({
         <Icon aria-hidden="true" className={iconClassName} />
       )}
       <span className="min-w-0">{children}</span>
-    </span>
+    </Notice>
   );
 }

@@ -884,44 +884,48 @@ test('names that arrive above a tab’s page after the switch leave its row in v
   expect(listings).toEqual([null, '200']);
 });
 
-test.for(['Note-185.md', 'Note-198.md'])(
-  'a refused next page keeps %s under the pointer',
-  async (name) => {
-    const refusal = Promise.withResolvers<void>();
-    onTestFinished(() => refusal.resolve());
-    let requested = false;
-    await openTreeWindow(numbered('Note', 201), {
-      answerRequest: (url, init, files) => {
-        if (
-          init.method !== 'GET' ||
-          !url.searchParams.has('cursor') ||
-          !isListingOf(url, '', files)
-        )
-          return undefined;
-        requested = true;
-        return refusal.promise.then(() =>
-          publicApiError(500, 'INTERNAL_ERROR', 'The next page is sealed.'),
-        );
-      },
-    });
-    const scroller = await treeScroller();
-    scroller.scrollTop = scroller.scrollHeight;
-    await eventually(() => requested).toBe(true);
-    const note = treeRow(name);
-    await note.hover();
-    expect(note.element().matches(':hover')).toBe(true);
+test.for([
+  { failure: 'a refused next page', name: 'Note-185.md' },
+  { failure: 'a refused next page', name: 'Note-198.md' },
+  { failure: 'a lost connection', name: 'Note-185.md' },
+  { failure: 'a lost connection', name: 'Note-198.md' },
+])('$failure keeps $name under the pointer', async ({ failure, name }) => {
+  const refusal = Promise.withResolvers<void>();
+  onTestFinished(() => refusal.resolve());
+  let requested = false;
+  await openTreeWindow(numbered('Note', 201), {
+    answerRequest: (url, init, files) => {
+      if (init.method !== 'GET' || !url.searchParams.has('cursor') || !isListingOf(url, '', files))
+        return undefined;
+      requested = true;
+      return refusal.promise.then(() =>
+        publicApiError(500, 'INTERNAL_ERROR', 'The next page is sealed.'),
+      );
+    },
+  });
+  const scroller = await treeScroller();
+  scroller.scrollTop = scroller.scrollHeight;
+  await eventually(() => requested).toBe(true);
+  const note = treeRow(name);
+  await note.hover();
+  expect(note.element().matches(':hover')).toBe(true);
 
-    refusal.resolve();
+  const sidebar = page.getByRole('navigation', { name: 'File sidebar' });
+  const alert = sidebar.getByRole('alert');
+  expect(alert.elements()).toEqual([]);
 
-    const sidebar = page.getByRole('navigation', { name: 'File sidebar' });
-    const alert = sidebar.getByRole('alert');
-    await expect.element(alert).toMatchTextContent('The next page is sealed.');
-    await expect.element(alert).toBeInViewport();
-    await commands.mouse(['down', 'up']);
-    await eventually(() => window.location.hash).toBe('#/' + name);
-    await pageIsOpen(name);
-  },
-);
+  const disconnected = failure === 'a lost connection';
+  if (disconnected) refusal.reject(new TypeError('Failed to fetch'));
+  else refusal.resolve();
+
+  await expect.element(alert).toMatchTextContent(/\S/);
+  await expect.element(alert).toBeInViewport();
+  const restart = sidebar.getByRole('button', { name: 'Restart server', exact: true });
+  expect(restart.elements()).toHaveLength(disconnected ? 1 : 0);
+  await commands.mouse(['down', 'up']);
+  await eventually(() => window.location.hash).toBe('#/' + name);
+  await pageIsOpen(name);
+});
 
 test('names the server refused are asked for again when the arrow keys reach them, not when a person switches tabs', async () => {
   let asked = 0;

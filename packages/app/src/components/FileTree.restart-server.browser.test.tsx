@@ -375,7 +375,7 @@ describe('FileTree unreachable-server restart action', () => {
     expect(restartServer).toHaveBeenCalledWith();
   });
 
-  test('offers the restart action alongside the header notice on a populated tree', async () => {
+  test('keeps the restart action outside the alert on a populated tree', async () => {
     installBridge();
     listingDocuments = [docEntry('notes/a.md')];
     renderWithPersonalSettings(<FileTree />);
