@@ -793,7 +793,7 @@ describe('AcpTerminalSet', () => {
           command: 'sh',
           args: [
             '-c',
-            'mkfifo "$2" && { (trap \'echo term > "$1/term"\' TERM; : > "$1/armed"; read -r _ <"$2") </dev/null >/dev/null 2>&1 & echo "member:$!"; }',
+            'mkfifo "$2" && { (trap \'echo term > "$1/term"\' TERM; exec 3<>"$2"; : > "$1/armed"; read -r _ <&3) </dev/null >/dev/null 2>&1 & echo "member:$!"; }',
             'sh',
             dir,
             hold,

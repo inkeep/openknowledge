@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -792,9 +793,13 @@ test.describe('packaged single-file shared shell', () => {
       await editorButton.click();
       await expect(editorCard).toBeVisible();
       await expect(terminalStatus).toBeHidden();
-      writeFileSync(releasePath, 'OK_SINGLE_FILE_COMPLETED_684\n');
-      await expect.poll(() => existsSync(acknowledgementPath)).toBe(true);
-      expect(readFileSync(acknowledgementPath, 'utf8')).toContain('OK_SINGLE_FILE_COMPLETED_684');
+      writeFileSync(`${releasePath}.partial`, 'OK_SINGLE_FILE_COMPLETED_684\n');
+      renameSync(`${releasePath}.partial`, releasePath);
+      await expect
+        .poll(() =>
+          existsSync(acknowledgementPath) ? readFileSync(acknowledgementPath, 'utf8') : '',
+        )
+        .toContain('OK_SINGLE_FILE_COMPLETED_684');
       expect((await editor.evaluate(() => window.okDesktop?.terminal.list()))?.[0]?.ptyId).toBe(
         ptyId,
       );

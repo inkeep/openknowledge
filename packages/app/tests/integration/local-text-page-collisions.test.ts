@@ -66,7 +66,9 @@ describe.each(PAIRS)('the text file $text beside the page $page on the local hos
       await expect
         .poll(() => registeredPath(probe, pair.page), { timeout: 15_000, interval: 100 })
         .toBe(pair.page);
-      expect(await readLoadedDocument(probe, pair.page)).toMatchObject({ source: PAGE_SOURCE });
+      await expect
+        .poll(() => readLoadedDocument(probe, pair.page), { timeout: 15_000, interval: 100 })
+        .toMatchObject({ source: PAGE_SOURCE });
       await expectBothDocuments(probe, pair);
     });
   });

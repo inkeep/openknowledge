@@ -1391,7 +1391,8 @@ process.stdin.on('data', (chunk) => {
     writeFileSync(
       agentPath,
       `
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
+const capturePath = ${JSON.stringify(capturePath)};
 const write = (message) => process.stdout.write(JSON.stringify(message) + '\\n');
 const responses = [];
 let buffer = '';
@@ -1414,7 +1415,11 @@ process.stdin.on('data', (chunk) => {
       write({ jsonrpc: '2.0', id: 92, method: 'fs/write_text_file', params: { sessionId: 's1', path: ${JSON.stringify(writePath)}, content: 'should not land' } });
     } else if (message.id === 91 || message.id === 92) {
       responses.push(message);
-      if (responses.length === 2) writeFileSync(${JSON.stringify(capturePath)}, JSON.stringify(responses));
+      if (responses.length === 2) {
+        const pending = capturePath + '.pending';
+        writeFileSync(pending, JSON.stringify(responses));
+        renameSync(pending, capturePath);
+      }
     } else if (message.id !== undefined) {
       reply({});
     }
