@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Document } from '@hocuspocus/server';
 import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/openknowledge-core';
+import { bindFrontmatterDoc } from '@inkeep/openknowledge-core/bridge';
 import { ACTIVITY_TTL_MS } from '@inkeep/openknowledge-core/constants/activity';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { metrics } from '@opentelemetry/api';
@@ -907,6 +908,47 @@ describe('applyAgentUndo — step drain semantics (V0-14)', () => {
       undoneSteps: 1,
     });
     expect(source.toString()).toBe(' from peer');
+  });
+
+  test('taking back changed properties keeps the block whole that an app wrote anew meanwhile', async () => {
+    const page = (status: string, owner: string, team: string) =>
+      `---\nstatus: ${status}\nowner: ${owner}\nteam: ${team}\n---\n\nFirst words.\n`;
+    const path = storedDocumentPath('notes.md');
+    const document = new Document(path);
+    const source = document.getText('source');
+    source.insert(0, page('draft', 'Ada', 'north'));
+    const stopObservers = setupServerObservers({
+      doc: document,
+      xmlFragment: document.getXmlFragment('default'),
+      ytext: source,
+      mdManager: new MarkdownManager({ extensions: sharedExtensions }),
+      schema: getSchema(sharedExtensions),
+    });
+    const sessions = new AgentSessionManager({
+      documents: new Map([[path, document]]),
+      loadingDocuments: new Set<string>(),
+      openDirectConnection: async () => ({ document, disconnect: async () => {} }),
+    } as never);
+    onTestFinished(async () => {
+      await sessions.closeAll();
+      stopObservers();
+      document.destroy();
+    });
+    const session = await sessions.getSession(path, 'writer');
+    const app = new Y.Doc();
+    Y.applyUpdate(app, Y.encodeStateAsUpdate(document));
+    bindFrontmatterDoc({ document: app, on() {}, off() {} }).patch({ status: 'done' });
+    const written = page('draft', 'Bob', 'south');
+    document.transact(() => composeAndWriteRawBody(document, written, 'agent'), session.origin);
+    Y.applyUpdate(document, Y.encodeStateAsUpdate(app));
+    expect(source.toString()).toBe(page('done', 'Bob', 'south'));
+
+    expect(applyAgentUndo(session, 1).undone).toBe(true);
+
+    expect(source.toString()).toBe(page('done', 'Ada', 'north'));
+    expect(document.getXmlFragment('default').toString()).toBe(
+      '<paragraph>First words.</paragraph>',
+    );
   });
 
   test.each([

@@ -147,6 +147,7 @@ export type {
   SynchronousRead,
   UnindexedDocuments,
 } from './stored-link-graph.ts';
+export { strandsLetters } from './stranded-properties.ts';
 export { extractAuthoredTags, type TagDocMatch, type TagSummaryEntry } from './tag-catalog.ts';
 export * from './telemetry-api.ts';
 export { recordHistoryRead } from './timeline-telemetry.ts';

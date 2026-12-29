@@ -33,6 +33,8 @@ import {
   withFences,
 } from '../frontmatter/yaml-codec.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
+import { dominantLineEnding, spellLineEndings } from './line-endings.ts';
+import { isSubsequence } from './subsequence.ts';
 
 export const MAX_FM_REGION_BYTES = 65536;
 
@@ -397,6 +399,125 @@ export function applyPatchToFm(
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return { ok: false, error: { kind: 'parse_failed', reason: `yaml@2 threw: ${reason}` } };
+  }
+}
+
+function splitFences(fenced: string): [open: string, yaml: string, close: string] {
+  const [start, end] = [fenced.indexOf('\n') + 1, fenced.lastIndexOf('---')];
+  return [fenced.slice(0, start), fenced.slice(start, end), fenced.slice(end)];
+}
+
+function readPropertyLines(yaml: string) {
+  const { doc, map } = parseFmRegion(yaml);
+  if (map === null || !isMap(doc.contents)) return null;
+  const { items } = doc.contents;
+  if (!items.every(({ key }) => isScalar(key))) return null;
+  const starts = items.map(({ srcToken }) => (srcToken?.start[0] ?? srcToken?.key)?.offset ?? 0);
+  starts[0] = 0;
+  const properties = items.map(({ key, value }, i) => ({
+    key: shownKey(key, doc, new Set()) ?? '',
+    name: (isNode(key) && key.range) || [0, 0],
+    value,
+    start: starts[i],
+    lines: yaml.slice(starts[i], starts[i + 1]),
+  }));
+  return { map, properties };
+}
+
+export function putPropertyLinesInFm(
+  fenced: string,
+  lines: string,
+  mayReplace: boolean,
+): string | null {
+  if (lines === '') return fenced;
+  if (fmRegionSizeError(lines) || fmRegionSizeError(fenced)) return null;
+  try {
+    const [open, yaml, close] = splitFences(fenced);
+    const held = readPropertyLines(yaml)?.properties;
+    const added = readPropertyLines(spellLineEndings(lines, dominantLineEnding(fenced)));
+    if (!held || !added) return null;
+    const places = new Map<string, number>();
+    for (const [at, { key }] of held.entries()) places.set(key, places.has(key) ? -1 : at);
+    for (const property of added.properties) {
+      const at = places.get(property.key) ?? held.length;
+      if (at < 0 || (at < held.length && !mayReplace)) return null;
+      places.set(property.key, at);
+      held[at] = property;
+    }
+    const next = open + held.map((property) => property.lines).join('') + close;
+    return fmRegionSizeError(next) || parseFencedFmRegion(next).map === null ? null : next;
+  } catch {
+    return null;
+  }
+}
+
+export function joinFmBlocks(
+  theirs: string,
+  ours: string,
+  unseen: ReadonlySet<number>,
+): { fenced: string; unsure: string } | null {
+  if (fmRegionSizeError(theirs) || fmRegionSizeError(ours)) return null;
+  try {
+    const last = readPropertyLines(splitFences(ours)[1]);
+    const now = readPropertyLines(splitFences(theirs)[1]);
+    if (last === null || now === null) return null;
+    const theirLines = new Map(now.properties.map(({ key, lines }) => [key, lines]));
+    const firstUnseen = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => from + i).find((at) => unseen.has(at));
+    const lastPlaces = new Map(last.properties.map(({ key, start }) => [key, start]));
+    const isNamedAgain = last.properties.some(
+      ({ key, start, lines }) =>
+        lastPlaces.get(key) !== start && firstUnseen(start, start + lines.length) !== undefined,
+    );
+    if (isNamedAgain) return null;
+    const letters = (text: string) => text.replace(/^[ \t]*#.*$|[\s"']/gm, '');
+    const changed = new Map(
+      last.properties.flatMap(({ key, name, value, start, lines }) => {
+        const from = firstUnseen(start, start + lines.length);
+        if (from === undefined) return [];
+        const known = lines.replace(/./g, (letter, at) => (unseen.has(start + at) ? '' : letter));
+        const their = theirLines.get(key);
+        const [seen, held] = [letters(known), letters(their ?? '')];
+        const isNewName = !their && firstUnseen(name[0], name[1]) !== undefined;
+        const source = their ? lines : lines.slice(Math.min(from, name[0]) - start);
+        const isOld = isSubsequence(seen, held);
+        return [[key, { value, lines: source, isOld, isUntouched: isNewName || seen === held }]];
+      }),
+    );
+    const outline = (map: FrontmatterMap) =>
+      JSON.stringify(
+        Object.entries(map)
+          .filter(([key]) => !changed.has(key) || Object.hasOwn(now.map, key))
+          .map(([key, value]) => [key, changed.has(key) || value]),
+      );
+    const unclear = [...changed].filter(([, { isUntouched }]) => !isUntouched);
+    const theyChangedAnother =
+      outline(last.map) !== outline(now.map) ||
+      unclear.some(
+        ([key, { isOld }]) => !isOld || frontmatterValuesEqual(last.map[key], now.map[key]),
+      );
+    const lists: FrontmatterMap = {};
+    const kept: string[] = [];
+    const unsure: string[] = [];
+    const asRead = (entry: unknown) => JSON.stringify(typedValue(entry, new Set()));
+    for (const [key, { value, lines, isOld, isUntouched }] of changed) {
+      const [our, their] = [last.map[key], now.map[key]];
+      if (isUntouched || (isOld && theyChangedAnother)) kept.push(lines);
+      else if (Array.isArray(our) && Array.isArray(their) && isSeq(value)) {
+        const items = value.items.filter((item) => !isScalar(item) || item.value !== null);
+        const held = new Set(their.map(asRead));
+        const added = our.filter((entry, i) => {
+          const [from, to] = (isNode(items[i]) && items[i].range) || [0, 0];
+          return firstUnseen(from, to) !== undefined && !held.has(asRead(entry));
+        });
+        if (added.length > 0) lists[key] = [...their, ...added];
+      } else if (isOld && unclear.length > 1) unsure.push(lines);
+    }
+    const joined = applyPatchToFm(theirs, lists);
+    const fenced = joined.ok ? putPropertyLinesInFm(joined.nextFenced, kept.join(''), true) : null;
+    return fenced === null ? null : { fenced, unsure: unsure.join('') };
+  } catch {
+    return null;
   }
 }
 

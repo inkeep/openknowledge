@@ -40,6 +40,7 @@ import {
   StaleStagedWriteError,
   SYSTEM_ACTOR,
   sameDocumentState,
+  strandsLetters,
   type UndoDirectWrite,
   type UnsettledResident,
   type WriteRefusalEvent,
@@ -932,7 +933,10 @@ export function createSqlitePersistence(
             throw new StagedTargetChangedError(documentName);
           const resident = residents.get(documentName);
           if (resident && replaysInto(resident, lineage)) {
-            if (!targetsStillPresent(resident, update, insertionAnchors))
+            if (
+              !targetsStillPresent(resident, update, insertionAnchors) ||
+              (seq !== baseVersion.seq && strandsLetters(resident, update))
+            )
               throw new StagedTargetChangedError(documentName);
             return;
           }
@@ -947,7 +951,7 @@ export function createSqlitePersistence(
               throw new StoredPayloadIntegrityError(
                 'Cannot verify staged changes against an incomplete page',
               );
-            if (!targetsStillPresent(doc, update, insertionAnchors))
+            if (!targetsStillPresent(doc, update, insertionAnchors) || strandsLetters(doc, update))
               throw new StagedTargetChangedError(documentName);
           } finally {
             doc.destroy();

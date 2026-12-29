@@ -9,6 +9,7 @@ import {
 } from './server-observers.ts';
 import { flashAgentWrite } from './storage/agent-write-flash.ts';
 import type { StagedWriteFlash, StagedWriterPublication } from './storage/providers.ts';
+import { returnStrandedProperties } from './stranded-properties.ts';
 
 export const COMMITTED_PUBLICATION_ORIGIN = {
   source: 'local',
@@ -50,14 +51,17 @@ function applyPublication(
   };
   document.on('update', onUpdate);
   try {
-    document.transact(() => {
-      const sourceBefore = flash && document.getText('source').toString();
+    document.transact((transaction) => {
+      const isBridged = isObserverBridgedDoc(documentPath);
+      const sourceBefore = document.getText('source').toString();
       Y.applyUpdate(document, update);
-      flashed = flashAgentWrite(document, sourceBefore, flash);
-      if (!isObserverBridgedDoc(documentPath)) return;
+      const returned =
+        isBridged && returnStrandedProperties(document, sourceBefore, [transaction], 'write');
+      flashed = flashAgentWrite(document, flash && sourceBefore, flash);
+      if (!isBridged) return;
       const before = Y.snapshot(document);
       deriveFragmentFromYtext(document, embeds && { ...embeds, sourcePath: documentPath });
-      derived = !Y.equalSnapshots(before, Y.snapshot(document));
+      derived = returned || !Y.equalSnapshots(before, Y.snapshot(document));
     }, session.origin);
   } finally {
     document.off('update', onUpdate);

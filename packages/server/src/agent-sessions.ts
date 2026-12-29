@@ -61,6 +61,7 @@ import {
   isStagingRequest,
   type StagedResidentWriter,
 } from './storage/providers.ts';
+import { returnStrandedProperties } from './stranded-properties.ts';
 import { getMeter, setActiveSpanAttributes, withSpanSync } from './telemetry-api.ts';
 import { writeTextOnlyContent } from './text-only-write.ts';
 
@@ -678,14 +679,18 @@ function applyAgentUndoInner(
         }
       : undefined;
   document.transact((transaction) => {
+    const source = document.getText('source');
+    const before = source.toString();
     undoneSteps = popUndoFrames(um, framesToPop);
     um.stopCapturing();
     const changed: ReadonlyMap<unknown, unknown> = transaction.changed;
     const activity = document.getMap('agent-flash');
     if (changed.has(activity)) evictStaleEntries(activity);
-    undone = changed.has(document.getText('source'));
-    if (undone && !isTextOnlyDoc(session.documentPath))
+    undone = changed.has(source);
+    if (undone && !isTextOnlyDoc(session.documentPath)) {
+      returnStrandedProperties(document, before, [transaction], 'undo');
       deriveFragmentFromYtext(document, embedResolver, detect);
+    }
   }, undoOrigin);
 
   if (!undone && steps === 1) um.undoStack.at(-1)?.meta.set(UNCAPTURED_WRITE_AFTER_FRAME, true);

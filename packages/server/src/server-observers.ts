@@ -136,6 +136,7 @@ import {
   planPreDrain,
 } from './pre-drain-discriminator.ts';
 import { getLogger, LOG_PATH } from './runtime-logger.ts';
+import { returnStrandedProperties } from './stranded-properties.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
 import {
   awaitsSpelling,
@@ -2040,6 +2041,9 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     if (wasSettled) refreshRawWitness();
   };
 
+  const lostItsProperties = (): boolean =>
+    stripFrontmatter(lastSyncedYTextBytes).frontmatter !== '' && readCurrentFm() === '';
+
   const dispatchDrain = (transactions: Y.Transaction[], beforePublication: boolean): boolean => {
     const links = telemetry.enabled ? connectionTraceLinks(transactions) : [];
     return telemetry.span(
@@ -2067,6 +2071,15 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         drainReachedRawFixedPoint = false;
         drainDeferred = false;
         drainRefusedMerge = false;
+
+        if (textDirty && lostItsProperties())
+          span.setAttribute(
+            'observer.returned_properties',
+            doc.transact(
+              () => returnStrandedProperties(doc, lastSyncedYTextBytes, transactions, 'arrival'),
+              OBSERVER_SYNC_ORIGIN,
+            ),
+          );
 
         if (awaitsSpelling(doc) && xmlDirty && !textDirty && printsTheSame()) {
           xmlDirty = false;
