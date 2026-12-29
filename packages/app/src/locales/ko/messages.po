@@ -19705,6 +19705,9 @@ msgstr "개요 작성"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "설명은 숨겨진 서식 문자 없이 한 줄의 일반 텍스트로 작성하세요."
 
+msgid "Write true or false."
+msgstr "true 또는 false를 입력하세요."
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "직접 HTML을 작성하고 결과를 실시간으로 확인합니다."
 

@@ -6,8 +6,8 @@ import { PropertyDisplayRow } from '@/components/PropertyDisplayRow';
 import { ComplexValueWidget, isComplexValue, TYPE_ICON } from '@/components/PropertyWidgets';
 
 export function ReadonlyPropertyPanel({ text }: { text: string }) {
-  const { map } = readFmRegionWithError(text);
-  const orderedKeys = readFmKeys(text);
+  const { map } = readFmRegionWithError(text, { fromPanel: true });
+  const orderedKeys = readFmKeys(text, { fromPanel: true });
   const renderKeys = orderedKeys.length > 0 ? orderedKeys : Object.keys(map);
   if (renderKeys.length === 0) return null;
 

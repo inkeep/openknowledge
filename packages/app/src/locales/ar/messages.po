@@ -19705,6 +19705,9 @@ msgstr "اكتب نظرة عامة"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "اكتب الوصف نصًا عاديًا في سطر واحد، دون أحرف تنسيق مخفية."
 
+msgid "Write true or false."
+msgstr "اكتب true أو false."
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "اكتب HTML الخاص بك وشاهده معروضًا مباشرةً."
 

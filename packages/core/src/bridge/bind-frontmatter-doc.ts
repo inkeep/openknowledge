@@ -30,6 +30,7 @@ import {
   detectFmRegion,
   type FmEditError,
   type FmEditResult,
+  FROM_PANEL,
   MAX_FM_REGION_BYTES,
   type PanelEditOptions,
   readFmKeys,
@@ -167,8 +168,6 @@ function okPath(value: FrontmatterBindingPathSuccess): Ok<FrontmatterBindingPath
   return { ok: true, ...value };
 }
 
-const FROM_PANEL = { fromPanel: true } as const;
-
 const LIST_CHANGED = err({
   code: 'WRITE_ERROR',
   detail: 'the list changed after it was shown',
@@ -277,8 +276,8 @@ function readSnapshotFromYText(ytext: Y.Text): { snapshot: FrontmatterSnapshot; 
 }
 
 export function readFrontmatterSnapshot(raw: string): FrontmatterSnapshot {
-  const { map, parseError } = readFmRegionWithError(raw);
-  const keys = readFmKeys(raw);
+  const { map, parseError } = readFmRegionWithError(raw, FROM_PANEL);
+  const keys = readFmKeys(raw, FROM_PANEL);
   const unclosedFence = detectFmRegion(raw).fenced === '' && detectOpenFencePrefix(raw);
   return { map, keys, parseError, unclosedFence };
 }

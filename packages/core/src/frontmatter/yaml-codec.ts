@@ -1,6 +1,7 @@
 import {
   Document,
   isMap,
+  isNode,
   isScalar,
   isSeq,
   type Pair,
@@ -119,6 +120,32 @@ function keepStyle(node: YAMLSeq | YAMLMap, existing: YAMLSeq | YAMLMap): void {
   if (existing.srcToken !== undefined) node.srcToken = existing.srcToken;
 }
 
+function holdsAlias(node: YAMLSeq): boolean {
+  let found = false;
+  visit(node, {
+    Alias() {
+      found = true;
+      return visit.BREAK;
+    },
+  });
+  return found;
+}
+
+function keepUnchangedItems(doc: Document, node: YAMLSeq, existing: YAMLSeq): void {
+  node.comment = existing.comment;
+  if (holdsAlias(existing)) return;
+  const read = (item: unknown) => {
+    const items = [isNode(item) ? item.toJS(doc) : item];
+    return JSON.stringify(FrontmatterMapSchema.safeParse({ items }).data);
+  };
+  const written = Map.groupBy(existing.items, read);
+  const wanted = Map.groupBy(node.items, read);
+  for (const [value, items] of written)
+    if (items.length > (wanted.get(value)?.length ?? 0)) written.delete(value);
+  node.items = node.items.map((item) => written.get(read(item))?.shift() ?? item);
+  if (node.items[0] === existing.items[0]) node.commentBefore = existing.commentBefore;
+}
+
 function readsBackUnderTag(existing: Scalar, data: unknown): boolean {
   const written = existing.clone() as Scalar;
   written.value = data;
@@ -129,7 +156,10 @@ function readsBackUnderTag(existing: Scalar, data: unknown): boolean {
 export function buildValueNode(doc: Document, existing: unknown, data: unknown): unknown {
   if (Array.isArray(data)) {
     const node = doc.createNode(data) as YAMLSeq;
-    if (isSeq(existing)) keepStyle(node, existing);
+    if (isSeq(existing)) {
+      keepStyle(node, existing);
+      keepUnchangedItems(doc, node, existing);
+    }
     return node;
   }
   if (isPlainObject(data)) {
@@ -137,6 +167,7 @@ export function buildValueNode(doc: Document, existing: unknown, data: unknown):
     if (isMap(existing)) keepStyle(node, existing);
     return node;
   }
+  if (isScalar(existing) && existing.value !== data) delete existing.source;
   if (isScalar(existing) && existing.tag !== undefined && !readsBackUnderTag(existing, data)) {
     delete existing.tag;
   }

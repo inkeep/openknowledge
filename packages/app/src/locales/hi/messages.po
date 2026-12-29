@@ -19705,6 +19705,9 @@ msgstr "सिंहावलोकन लिखें"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "विवरण को एक ही पंक्ति में सादे टेक्स्ट के रूप में लिखें, बिना छिपे फ़ॉर्मैटिंग वर्णों के।"
 
+msgid "Write true or false."
+msgstr "true या false लिखें।"
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "अपना HTML लिखें और उसका परिणाम तुरंत देखें।"
 

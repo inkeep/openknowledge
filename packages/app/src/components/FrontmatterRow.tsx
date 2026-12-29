@@ -226,7 +226,7 @@ export function FrontmatterRow({
               role="alert"
               data-testid="property-error"
               data-key={keyName}
-              className={`ps-9 text-[10px] text-destructive ${PROPERTY_VALUE_INSET_CLASS}`}
+              className={`ps-9 whitespace-pre-line text-[10px] text-destructive ${PROPERTY_VALUE_INSET_CLASS}`}
             >
               {error}
             </div>

@@ -19705,6 +19705,9 @@ msgstr "Write an overview"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "Write the description as plain text on one line, without hidden formatting characters."
 
+msgid "Write true or false."
+msgstr "Write true or false."
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "Write your own HTML and see it rendered live."
 

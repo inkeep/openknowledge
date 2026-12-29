@@ -19707,6 +19707,9 @@ msgstr "Написать обзор"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "Напишите описание обычным текстом в одну строку, без скрытых символов форматирования."
 
+msgid "Write true or false."
+msgstr "Введите true или false."
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "Написать собственный HTML и сразу увидеть результат."
 

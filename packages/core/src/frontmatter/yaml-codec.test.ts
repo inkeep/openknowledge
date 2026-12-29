@@ -43,6 +43,23 @@ describe('parseFrontmatterYaml', () => {
     });
   });
 
+  test('reads a whole number as text only where a number would change its digits', () => {
+    const { map } = parseFrontmatterYaml(
+      'serial: 810624970001120031\npostcode: 01067\nzero: 0\ncount: 42\n',
+    );
+    expect(map).toEqual({
+      serial: '810624970001120031',
+      postcode: 1067,
+      zero: 0,
+      count: 42,
+    });
+  });
+
+  test('reports a long number and its text as one repeated key', () => {
+    const yaml = '9007199254740993: a\n"9007199254740993": b\n';
+    expect(parseFrontmatterYaml(yaml).parseError).toMatch(/unique/i);
+  });
+
   test('preserves comments via parseDocument', () => {
     const yaml = '# spec owner\ntitle: Foo\n# end\n';
     const { doc, map } = parseFrontmatterYaml(yaml);
@@ -301,6 +318,81 @@ describe('applyPatchToDocument', () => {
     expect(out).toContain('# owner');
     expect(out).toContain('title: Foo');
     expect(out).toMatch(/draft:\s*false/);
+  });
+
+  test.each([
+    ['a long serial number', 'serial: 810624970001120031'],
+    ['a postcode', 'postcode: 01067'],
+    ['a phone number', 'phone: +4930123456'],
+    ['the numbers of a list', 'codes: [007, 0.50, 1e3]\nsizes:\n  - 01\n  - .5\n  - 0x1F'],
+  ])('keeps the digits of %s when another key changes', (_what, lines) => {
+    const { doc } = parseFrontmatterYaml(`${lines}\npaid: false\n`);
+
+    expect(applyPatchToDocument(doc, { paid: true })).toBe(`${lines}\npaid: true\n`);
+  });
+
+  test('writes a new number in place of the old one', () => {
+    const { doc } = parseFrontmatterYaml(
+      'price: 1.50\nserial: 810624970001120031\ncount: 01\nspare:\n',
+    );
+
+    expect(applyPatchToDocument(doc, { price: 2, serial: '0042', count: 2, spare: 0 })).toBe(
+      'price: 2.00\nserial: "0042"\ncount: 2\nspare: 0\n',
+    );
+  });
+
+  test.each([1e16, -1e16, 2 ** 53])('a written %d reads back as that number', (large) => {
+    const { doc } = parseFrontmatterYaml('count: 1\n');
+
+    expect(parseFrontmatterYaml(applyPatchToDocument(doc, { count: large })).map).toEqual({
+      count: large,
+    });
+  });
+
+  test('keeps the notes beside the items of a list that gains or loses one', () => {
+    const parts = 'parts:\n  - wheel # under warranty\n  - axle\n  - lever # ordered\n';
+    const patched = (items: string[]) =>
+      applyPatchToDocument(parseFrontmatterYaml(parts).doc, { parts: items });
+
+    expect(patched(['wheel', 'axle', 'lever', 'pedal'])).toBe(`${parts}  - pedal\n`);
+    expect(patched(['wheel', 'lever'])).toBe(parts.replace('  - axle\n', ''));
+    expect(patched(['lever', 'axle', 'wheel'])).toBe(
+      'parts:\n  - lever # ordered\n  - axle\n  - wheel # under warranty\n',
+    );
+  });
+
+  test('drops the notes of equal items when one of them goes, because nothing tells which', () => {
+    const { doc } = parseFrontmatterYaml(
+      'parts:\n  - wheel # left\n  - wheel # right\n  - axle # spare\n',
+    );
+
+    expect(applyPatchToDocument(doc, { parts: ['wheel', 'axle'] })).toBe(
+      'parts:\n  - wheel\n  - axle # spare\n',
+    );
+  });
+
+  test('counts a number and its text as equal items', () => {
+    const { doc } = parseFrontmatterYaml('parts:\n  - 1 # left\n  - "1" # right\n');
+
+    expect(applyPatchToDocument(doc, { parts: ['1'] })).toBe('parts:\n  - "1"\n');
+  });
+
+  test('keeps the notes and digits of items that hold numbers', () => {
+    const parts = 'parts:\n  - [01, 02] # left\n  - {name: wheel, sizes: [1, 02]} # right\n';
+    const { doc, map } = parseFrontmatterYaml(parts);
+    const read = map?.parts;
+    if (!Array.isArray(read)) throw new Error('parts is not a list');
+
+    expect(applyPatchToDocument(doc, { parts: [...read, 'pedal'] })).toBe(`${parts}  - pedal\n`);
+  });
+
+  test('keeps the note above the first item only while that item stays first', () => {
+    const parts = 'parts:\n  # under warranty\n  - wheel\n  # ordered\n  - axle\n';
+    const patched = (items: string[]) =>
+      applyPatchToDocument(parseFrontmatterYaml(parts).doc, { parts: items });
+
+    expect(patched(['wheel', 'axle', 'pedal'])).toBe(`${parts}  - pedal\n`);
+    expect(patched(['axle'])).toBe('parts:\n  # ordered\n  - axle\n');
   });
 
   test('null deletes the key', () => {

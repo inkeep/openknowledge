@@ -19705,6 +19705,9 @@ msgstr "Tulis ikhtisar"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "Tulis deskripsi sebagai teks biasa dalam satu baris, tanpa karakter pemformatan tersembunyi."
 
+msgid "Write true or false."
+msgstr "Masukkan true atau false."
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "Tulis HTML Anda sendiri dan lihat hasilnya secara langsung."
 

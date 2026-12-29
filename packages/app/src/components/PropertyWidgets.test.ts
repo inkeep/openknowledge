@@ -1,3 +1,7 @@
+import type {
+  FrontmatterType,
+  FrontmatterValue,
+} from '@inkeep/openknowledge-core/frontmatter/schema';
 import { format } from 'date-fns';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { coerceValue, parseFromInput, parseNumberInput } from './PropertyWidgets';
@@ -246,10 +250,54 @@ describe('PropertyWidgets — a text whose type becomes Number', () => {
     ['32,45', 32.45],
     ['−42.75', -42.75],
     ['£35.50', 35.5],
-    ['12 of 34', 12],
-    ['Infinity', 0],
-    ['none', 0],
+    ['', 0],
   ])('%j becomes %d', (text, number) => {
-    expect(coerceValue(text, 'number')).toBe(number);
+    expect(coerceValue(text, 'number', 'en')).toBe(number);
   });
 });
+
+describe('PropertyWidgets — a text whose type becomes Date or Checkbox', () => {
+  test.each([
+    ['March 4, 2027', 'date', '2027-03-04', 'en'],
+    ['3/4/2027', 'date', '2027-03-04', 'en'],
+    ['3/4/2027', 'date', '2027-04-03', 'fr'],
+    ['2027-03-04', 'date', '2027-03-04', 'fr'],
+    ['Yes', 'boolean', true, 'en'],
+    ['no', 'boolean', false, 'en'],
+    ['', 'boolean', false, 'en'],
+  ] as const)('%j as %s is %j in %s', (text, type, value, language) => {
+    expect(coerceValue(text, type, language)).toBe(value);
+  });
+});
+
+test.each([
+  [['5'], 'number', 5],
+  [['March 4, 2027'], 'date', '2027-03-04'],
+  [['yes'], 'boolean', true],
+  [[], 'number', 0],
+  [[], 'boolean', false],
+  [0, 'boolean', false],
+  [1, 'boolean', true],
+] as const)('PropertyWidgets — %j as %s is %j', (value, type, read) => {
+  expect(coerceValue(typeof value === 'number' ? value : [...value], type, 'en')).toBe(read);
+});
+
+test.each([
+  ['80-120', 'number'],
+  ['12 of 34', 'number'],
+  ['none', 'number'],
+  [true, 'number'],
+  [['wheel', 'axle'], 'number'],
+  ['next spring', 'date'],
+  [20270304, 'date'],
+  [false, 'date'],
+  [['wheel', 'axle'], 'date'],
+  ['maybe', 'boolean'],
+  [5, 'boolean'],
+  [['wheel', 'axle'], 'boolean'],
+] satisfies [FrontmatterValue, FrontmatterType][])(
+  'PropertyWidgets — %j is not read as %s',
+  (text, type) => {
+    expect(coerceValue(text, type, 'en')).toBeUndefined();
+  },
+);

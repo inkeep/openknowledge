@@ -101,6 +101,84 @@ test.each(['3', '23'])('a Bengali date saves day %s before the month', async (da
   expect(input.element()).toHaveValue(`${day}/12/2026`);
 });
 
+test.each([
+  ['estimate', 'Number', 'Write a number like 1234.56 or 1234,56.'],
+  ['pickup', 'Date', /^Write a date like /],
+  ['paid', 'Checkbox', 'Write true or false.'],
+])('%s keeps a value that cannot be read as %s and says what it takes', async (key, type, hint) => {
+  const { properties: fileMap } = openProperties(
+    '---\nestimate: 80-120\npickup: next spring\npaid: maybe\nmeta:\n  estimate: 80-120\n  pickup: soon\n  paid: maybe\n---\n',
+  );
+  const before = fileMap();
+  const typeOf = page.getByRole('button', { name: `${key} type: Text. Click to change.` });
+
+  for (const nth of [0, 1]) {
+    await userEvent.click(typeOf.nth(nth));
+    await userEvent.click(page.getByRole('menuitemradio', { name: type }));
+    await expect.element(page.getByText(hint).nth(nth)).toBeVisible();
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+  }
+
+  expect(fileMap()).toEqual(before);
+});
+
+test('Date chosen for a text reads it in the language of the app', async () => {
+  onTestFinished(() => act(() => dynamicActivate('en')));
+  await act(() => dynamicActivate('fr'));
+  const { properties } = openProperties('---\ndue: 3/4/2027\nmeta:\n  start: 3/4/2027\n---\n');
+  const menus = page.getByTestId('type-icon-button');
+  const dateItem = page.getByRole('menuitemradio', { name: 'Date' });
+
+  for (const key of ['due', 'start']) {
+    const at = menus.elements().findIndex((menu) => menu.dataset.key === key);
+    await userEvent.click(menus.nth(at));
+    await userEvent.click(dateItem);
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+  }
+
+  expect(properties()).toEqual({ due: '2027-04-03', meta: { start: '2027-04-03' } });
+});
+
+test('the hint about a type leaves standing that typed text was not saved', async () => {
+  openProperties('---\nestimate: &range 80-120\nother: *range\n---\n');
+  await userEvent.fill(page.getByRole('textbox', { name: 'estimate value' }), '90-130');
+  await userEvent.keyboard('{Enter}');
+  const row = page.getPropertyRow('estimate');
+  await expect.element(row.getByRole('alert')).toBeVisible();
+
+  await userEvent.click(
+    page.getByRole('button', { name: 'estimate type: Text. Click to change.' }),
+  );
+  await userEvent.click(page.getByRole('menuitemradio', { name: 'Number' }));
+
+  await expect
+    .element(row.getByRole('alert'))
+    .toHaveTextContent(
+      'This change cannot be checked here. Copy what you typed, then make the change in source mode. Write a number like 1234.56 or 1234,56.',
+    );
+});
+
+test('a property named constructor shows no message of its own', async () => {
+  openProperties('---\nconstructor: Acme\n---\n');
+  const row = page.getPropertyRow('constructor');
+  await expect.element(row).toBeVisible();
+  await expect.element(row.getByRole('alert')).not.toBeInTheDocument();
+});
+
+test('the hint about a type goes when someone else corrects the value', async () => {
+  const { someoneElseSaves } = openProperties('---\nestimate: 80-120\n---\n');
+  const hint = page.getByText('Write a number like 1234.56 or 1234,56.');
+  await userEvent.click(
+    page.getByRole('button', { name: 'estimate type: Text. Click to change.' }),
+  );
+  await userEvent.click(page.getByRole('menuitemradio', { name: 'Number' }));
+  await expect.element(hint).toBeVisible();
+
+  someoneElseSaves('---\nestimate: 23\n---\n');
+
+  await expect.element(hint).not.toBeInTheDocument();
+});
+
 test.each(['panel', 'nested'] as const)(
   'in the %s form, choosing Date again keeps a date that could not be read, and Add saves nothing',
   async (form) => {

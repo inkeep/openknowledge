@@ -1,9 +1,10 @@
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
 import type { FrontmatterPlace } from '@inkeep/openknowledge-core/bridge';
-import type {
-  FrontmatterType,
-  FrontmatterValue,
+import {
+  type FrontmatterType,
+  type FrontmatterValue,
+  frontmatterValuesEqual,
 } from '@inkeep/openknowledge-core/frontmatter/schema';
 import {
   FRONTMATTER_TAG_GRAMMAR_HINT,
@@ -266,6 +267,45 @@ function stepNumber(value: number, delta: number) {
   return String(Number((value + delta).toFixed(Math.min(Math.max(places, 0), 100))));
 }
 
+export function useInputLanguage(): SupportedLocale {
+  const { i18n } = useLingui();
+  return SUPPORTED_LOCALES.find((known) => known === i18n.locale) ?? 'en';
+}
+
+export function useValueHint(): (type: FrontmatterType) => string {
+  const { t } = useLingui();
+  const language = useInputLanguage();
+  return (type) => {
+    if (type === 'number') return t`Write a number like 1234.56 or 1234,56.`;
+    if (type === 'date')
+      return t`Write a date like ${{ example: formatDateForInput(parseDate(localIsoDate()), language) }}.`;
+    return t`Write true or false.`;
+  };
+}
+
+export function useTypeHint(announce: (message: string) => void) {
+  const valueHint = useValueHint();
+  const [hint, setHint] = useState<{
+    readonly key: string;
+    readonly value: FrontmatterValue;
+    readonly type: FrontmatterType;
+  } | null>(null);
+  const hintOn = (key: string, value: FrontmatterValue): string | null =>
+    hint?.key === key && frontmatterValuesEqual(hint.value, value) ? valueHint(hint.type) : null;
+  return {
+    rowMessage(key: string, value: FrontmatterValue, errors: Record<string, string>) {
+      const error = Object.hasOwn(errors, key) && errors[key];
+      return [error, hintOn(key, value)].filter(Boolean).join('\n') || null;
+    },
+    dropHint: () => setHint(null),
+    giveHint(key: string, value: FrontmatterValue, type: FrontmatterType) {
+      const message = valueHint(type);
+      if (hintOn(key, value) === message) announce(message);
+      setHint({ key, value, type });
+    },
+  };
+}
+
 export function NumberWidget({
   keyName,
   value,
@@ -277,6 +317,7 @@ export function NumberWidget({
   describedBy,
 }: Omit<CommonWidgetProps<number>, 'value'> & ClearableWidgetProps & { value: number | null }) {
   const { t } = useLingui();
+  const valueHint = useValueHint();
   const hintId = useId();
   const prior = useRef<number | null>(null);
   const [rejected, setRejected] = useState(false);
@@ -361,7 +402,7 @@ export function NumberWidget({
       />
       {rejected && (
         <div id={hintId} role="alert" className="px-2 pt-0.5 text-xs text-destructive">
-          {t`Write a number like 1234.56 or 1234,56.`}
+          {valueHint('number')}
         </div>
       )}
     </>
@@ -405,7 +446,8 @@ export function DateWidget({
   describedBy,
 }: CommonWidgetProps<string> & ClearableWidgetProps) {
   const { t, i18n } = useLingui();
-  const language = SUPPORTED_LOCALES.find((known) => known === i18n.locale) ?? 'en';
+  const language = useInputLanguage();
+  const valueHint = useValueHint();
   const readDate = (text: string) => parseFromInput(text, language);
   const date = parseDate(value);
   const [month, setMonth] = useState<Date | undefined>(date);
@@ -547,7 +589,7 @@ export function DateWidget({
       )}
       {draftRejected && (
         <span id={hintId} role="alert" className="w-full px-2 pt-0.5 text-xs text-destructive">
-          {t`Write a date like ${{ example: formatDateForInput(parseDate(localIsoDate()), language) }}.`}
+          {valueHint('date')}
         </span>
       )}
     </div>
@@ -953,7 +995,17 @@ export function TypeIconButton({
   );
 }
 
-export function coerceValue(value: FrontmatterValue, target: FrontmatterType): FrontmatterValue {
+function onlyText(value: FrontmatterValue): string | undefined {
+  if (typeof value !== 'object') return String(value).trim();
+  if (!Array.isArray(value) || value.length > 1) return undefined;
+  return onlyText(value[0] ?? '');
+}
+
+export function coerceValue(
+  value: FrontmatterValue,
+  target: FrontmatterType,
+  language: SupportedLocale,
+): FrontmatterValue | undefined {
   switch (target) {
     case 'text': {
       if (Array.isArray(value)) return value.join(', ');
@@ -962,23 +1014,23 @@ export function coerceValue(value: FrontmatterValue, target: FrontmatterType): F
     }
     case 'number': {
       if (typeof value === 'number') return value;
-      if (typeof value === 'object' && value !== null) return 0;
-      const head = Array.isArray(value) ? value[0] : value;
-      const candidate = typeof head === 'string' ? head : head == null ? '' : String(head);
-      const leading = Number.parseFloat(candidate);
-      return parseNumberInput(candidate) ?? (Number.isFinite(leading) ? leading : 0);
+      const text = onlyText(value);
+      if (text === undefined) return undefined;
+      return text === '' ? 0 : (parseNumberInput(text) ?? undefined);
     }
     case 'boolean': {
       if (typeof value === 'boolean') return value;
-      if (typeof value === 'number') return value !== 0;
-      if (typeof value === 'object' && value !== null) return false;
-      const head = Array.isArray(value) ? value[0] : value;
-      const candidate = typeof head === 'string' ? head : head == null ? '' : String(head);
-      return candidate.toLowerCase() === 'true';
+      const text = onlyText(value);
+      if (text === undefined) return undefined;
+      if (/^(?:|0|false|no|off)$/i.test(text)) return false;
+      return /^(?:1|true|yes|on)$/i.test(text) || undefined;
     }
     case 'date': {
-      if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-      return localIsoDate();
+      const text = onlyText(value);
+      if (text === undefined) return undefined;
+      if (text === '') return localIsoDate();
+      const read = parseFromInput(text, language);
+      return read && format(read, 'yyyy-MM-dd');
     }
     case 'list': {
       if (Array.isArray(value)) return value;

@@ -58,7 +58,13 @@ import { writeHeldFrontmatter } from '@/components/held-frontmatter-writes';
 import { useProperties } from '@/components/PropertyContext';
 import { PropertyDisclosure } from '@/components/PropertyDisclosure';
 import { usePropertyMoveAnnouncer } from '@/components/PropertyMoveAnnouncer';
-import { type CommitOutcome, coerceValue, defaultValueForType } from '@/components/PropertyWidgets';
+import {
+  type CommitOutcome,
+  coerceValue,
+  defaultValueForType,
+  useInputLanguage,
+  useTypeHint,
+} from '@/components/PropertyWidgets';
 import type { PageCoverScope } from '@/components/pending-page-covers';
 import { usePropertiesCollapsed } from '@/components/properties-collapsed-store';
 import { keepKeyboardInProperties } from '@/components/property-focus-after-edit';
@@ -121,6 +127,8 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
   const blankDraftSeq = useRef(0);
   const [renaming, setRenaming] = useState<RenameDraft | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const language = useInputLanguage();
+  const { rowMessage, giveHint, dropHint } = useTypeHint(announce);
   const [propertiesHeldForEdits, setPropertiesHeldForEdits] = useState<
     Record<string, FrontmatterValue>
   >({});
@@ -319,7 +327,12 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
     const coerced =
       key === 'tags' && nextType === 'list' && typeof current === 'string'
         ? splitFrontmatterTagNames(current)
-        : coerceValue(current, nextType);
+        : coerceValue(current, nextType, language);
+    if (coerced === undefined) {
+      giveHint(key, current, nextType);
+      return;
+    }
+    dropHint();
     const changes = !Object.hasOwn(map, key) || !frontmatterValuesEqual(current, coerced);
     if (changes && commitProperty(key, coerced, begunAt) === 'refused') return;
     setOverrides((prev) => ({ ...prev, [key]: nextType }));
@@ -667,8 +680,9 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
                 const value = map[key];
                 if (value === undefined) return null;
                 const chosen = overrides[key];
+                const asChosen = chosen && coerceValue(value, chosen, language);
                 const declared =
-                  chosen !== undefined && frontmatterValuesEqual(coerceValue(value, chosen), value)
+                  chosen && asChosen !== undefined && frontmatterValuesEqual(asChosen, value)
                     ? chosen
                     : inferType(value);
                 const renameState = renaming?.key === key ? renaming : null;
@@ -683,7 +697,7 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
                     keyName={key}
                     value={value}
                     declared={declared}
-                    error={errors[key] ?? null}
+                    error={rowMessage(key, value, errors)}
                     resetCounter={resetCounters[key] ?? 0}
                     isDuplicate={isDuplicate}
                     readOnly={readOnly}

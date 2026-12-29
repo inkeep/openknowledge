@@ -19705,6 +19705,9 @@ msgstr "جائزہ لکھیں"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "تفصیل ایک ہی سطر میں سادہ متن کے طور پر لکھیں، بغیر چھپے ہوئے فارمیٹنگ حروف کے۔"
 
+msgid "Write true or false."
+msgstr "true یا false لکھیں۔"
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "اپنا HTML لکھیں اور اس کا نتیجہ فوراً دیکھیں۔"
 

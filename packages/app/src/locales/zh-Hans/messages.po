@@ -19705,6 +19705,9 @@ msgstr "写一页总览"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "请将描述写成单行纯文本，不要包含隐藏的格式字符。"
 
+msgid "Write true or false."
+msgstr "请输入 true 或 false。"
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "编写自己的 HTML，并实时查看渲染效果。"
 

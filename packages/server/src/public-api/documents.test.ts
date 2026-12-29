@@ -2070,6 +2070,21 @@ describe('document edits through the public API', () => {
     expect(live.getMap('agent-effects').size).toBe(0);
   });
 
+  test('a property patch answers with the numbers of a page, and with text where a number would change its digits', async () => {
+    const live = new Document('alpha.md');
+    const lines = 'chapter: 03\nserial: 810624970001120031\n';
+    live.getText('source').insert(0, `---\n${lines}---\n\n# Alpha\n`);
+    const kernel = kernelOver(live);
+    const { api } = editingFixture((request) => editBrainDocumentWithSource(kernel, request));
+    const answer = await api.brains.documents.content.frontmatter.patch({
+      brainId: 'local',
+      documentId: ALPHA_FIXTURE_ID,
+      set: { paid: true },
+    });
+    expect(answer.properties).toEqual({ chapter: 3, serial: '810624970001120031', paid: true });
+    expect(live.getText('source').toString()).toContain(`${lines}paid: true\n`);
+  });
+
   function pageWithFrontmatter(source: string) {
     const live = new Document('alpha.md');
     live.getText('source').insert(0, source);

@@ -26,7 +26,7 @@ import {
   frontmatterValuesEqual,
   RESERVED_FRONTMATTER_KEY,
 } from '../frontmatter/schema.ts';
-import { parseYaml } from '../frontmatter/unique-keys.ts';
+import { type PropertyReading, parseYaml } from '../frontmatter/unique-keys.ts';
 import {
   buildValueNode,
   stringifyFrontmatterDocument,
@@ -53,13 +53,13 @@ export type ParsedFmRegion =
   | { doc: Document; map: FrontmatterMap; parseError?: never }
   | { doc: Document; map: null; parseError: string };
 
-export function parseFmRegion(yamlBody: string): ParsedFmRegion {
+export function parseFmRegion(yamlBody: string, reading?: PropertyReading): ParsedFmRegion {
   if (yamlBody.trim() === '') {
-    return { doc: new Document({}), map: {} };
+    return { doc: parseYaml(''), map: {} };
   }
   let doc: Document;
   try {
-    doc = parseYaml(yamlBody);
+    doc = parseYaml(yamlBody, reading);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { doc: new Document({}), map: null, parseError: `parse threw: ${msg}` };
@@ -93,13 +93,13 @@ export function parseFmRegion(yamlBody: string): ParsedFmRegion {
   return { doc, map: result.data };
 }
 
-export function parseFencedFmRegion(fenced: string): ParsedFmRegion {
-  if (fenced === '') return { doc: new Document({}), map: {} };
-  return parseFmRegion(`${unwrapFrontmatterFences(fenced)}\n`);
+export function parseFencedFmRegion(fenced: string, reading?: PropertyReading): ParsedFmRegion {
+  if (fenced === '') return { doc: parseYaml(''), map: {} };
+  return parseFmRegion(`${unwrapFrontmatterFences(fenced)}\n`, reading);
 }
 
-function parseForAdding(fenced: string): ParsedFmRegion {
-  const parsed = parseFencedFmRegion(fenced);
+function parseForAdding(fenced: string, reading: PropertyReading): ParsedFmRegion {
+  const parsed = parseFencedFmRegion(fenced, reading);
   const { doc } = parsed;
   return doc.contents === null && doc.errors.length === 0 ? { doc, map: {} } : parsed;
 }
@@ -115,16 +115,19 @@ interface ReadFmResult {
   parseError: string | undefined;
 }
 
-export function readFmRegionWithError(ytextSnapshot: string): ReadFmResult {
+export function readFmRegionWithError(
+  ytextSnapshot: string,
+  reading?: PropertyReading,
+): ReadFmResult {
   const { fenced } = detectFmRegion(ytextSnapshot);
-  const { map, parseError } = parseFencedFmRegion(fenced);
+  const { map, parseError } = parseFencedFmRegion(fenced, reading);
   return { map: map ?? {}, parseError };
 }
 
-export function readFmKeys(ytextSnapshot: string): string[] {
+export function readFmKeys(ytextSnapshot: string, reading?: PropertyReading): string[] {
   const { fenced } = detectFmRegion(ytextSnapshot);
   if (fenced === '') return [];
-  const { doc, map } = parseFencedFmRegion(fenced);
+  const { doc, map } = parseFencedFmRegion(fenced, reading);
   if (map === null) return [];
   return getDocKeys(doc);
 }
@@ -198,10 +201,11 @@ export type FmEditError =
 
 export type FmEditResult = { ok: true; nextFenced: string } | { ok: false; error: FmEditError };
 
-export interface PanelEditOptions {
-  fromPanel?: boolean;
+export interface PanelEditOptions extends PropertyReading {
   onlyShownItems?: boolean;
 }
+
+export const FROM_PANEL = { fromPanel: true } as const;
 
 const NOT_VERIFIED: FmEditResult = { ok: false, error: { kind: 'change_not_verified' } };
 
@@ -346,7 +350,7 @@ export function applyPatchToFm(
   const twice = Object.keys(listChanges).find((key) => Object.hasOwn(patch, key));
   if (twice !== undefined) return { ok: false, error: { kind: 'duplicate_target', key: twice } };
 
-  const { doc, map } = parseForAdding(currentFenced);
+  const { doc, map } = parseForAdding(currentFenced, options);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }
@@ -531,7 +535,7 @@ export function applyRenameToFm(
     return { ok: false, error: { kind: 'reserved_key', key: RESERVED_FRONTMATTER_KEY } };
   }
 
-  const { doc, map } = parseFencedFmRegion(currentFenced);
+  const { doc, map } = parseFencedFmRegion(currentFenced, options);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }
@@ -645,7 +649,7 @@ function resolvedValues(doc: Document): Readable<TypedValue> {
 
 function valuesOf(fenced: string): RegionValues {
   try {
-    const { doc, map } = parseFencedFmRegion(fenced);
+    const { doc, map } = parseFencedFmRegion(fenced, FROM_PANEL);
     if (map === null) return { resolved: UNREADABLE, shown: UNREADABLE };
     return { resolved: resolvedValues(doc), shown: map };
   } catch {
@@ -818,7 +822,7 @@ export function applyReorderToFm(
   currentFenced: string,
   orderedKeys: readonly string[],
 ): FmEditResult {
-  const { doc, map } = parseFencedFmRegion(currentFenced);
+  const { doc, map } = parseFencedFmRegion(currentFenced, FROM_PANEL);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }
@@ -867,7 +871,7 @@ export function applyPathSetToFm(
   const pathErr = validatePath(path);
   if (pathErr) return { ok: false, error: pathErr };
 
-  const { doc, map } = parseForAdding(currentFenced);
+  const { doc, map } = parseForAdding(currentFenced, options);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }
@@ -904,7 +908,7 @@ export function applyPathDeleteToFm(
   const pathErr = validatePath(path);
   if (pathErr) return { ok: false, error: pathErr };
 
-  const { doc, map } = parseFencedFmRegion(currentFenced);
+  const { doc, map } = parseFencedFmRegion(currentFenced, options);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }
@@ -962,7 +966,7 @@ export function applyPathRenameToFm(
     return { ok: false, error: { kind: 'reserved_key', key: RESERVED_FRONTMATTER_KEY } };
   }
 
-  const { doc, map } = parseFencedFmRegion(currentFenced);
+  const { doc, map } = parseFencedFmRegion(currentFenced, options);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }
@@ -1014,7 +1018,7 @@ export function applyPathReorderToFm(
   const pathErr = validatePath(path);
   if (pathErr) return { ok: false, error: pathErr };
 
-  const { doc, map } = parseFencedFmRegion(currentFenced);
+  const { doc, map } = parseFencedFmRegion(currentFenced, FROM_PANEL);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }
@@ -1044,7 +1048,7 @@ export function applyPathReorderSeqToFm(
   const pathErr = validatePath(path);
   if (pathErr) return { ok: false, error: pathErr };
 
-  const { doc, map } = parseFencedFmRegion(currentFenced);
+  const { doc, map } = parseFencedFmRegion(currentFenced, FROM_PANEL);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }

@@ -7,7 +7,7 @@ describe('ReadonlyPropertyPanel', () => {
   test('renders a Properties row per frontmatter key with its value', () => {
     const { container } = renderWithI18n(
       <ReadonlyPropertyPanel
-        text={'---\nname: my-skill\ndescription: does a thing\n---\n\n# Body\n'}
+        text={'---\nname: my-skill\ndescription: does a thing\nchapter: 03\n---\n\n# Body\n'}
       />,
     );
     expect(screen.getByTestId('readonly-property-panel')).toBeTruthy();
@@ -21,6 +21,10 @@ describe('ReadonlyPropertyPanel', () => {
       '[data-testid="readonly-property-value"][data-key="description"]',
     );
     expect(descValue?.textContent).toBe('does a thing');
+    const digits = container.querySelector(
+      '[data-testid="readonly-property-value"][data-key="chapter"]',
+    );
+    expect(digits?.textContent).toBe('03');
     expect(container.querySelector('input, textarea')).toBeNull();
   });
 

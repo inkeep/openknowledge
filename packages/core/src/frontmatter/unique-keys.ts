@@ -8,6 +8,10 @@ import {
   type Pair,
   type ParsedNode,
   parseDocument,
+  type Scalar,
+  type ScalarTag,
+  type Tags,
+  visit,
   type YAMLParseError,
 } from 'yaml';
 
@@ -48,6 +52,7 @@ function firstRepeatedKey(yaml: string): RepeatedKey | undefined {
   const { errors } = parseDocument(yaml, {
     prettyErrors: false,
     uniqueKeys: reportEveryKey,
+    customTags: numbersAsWritten,
     lineCounter,
   });
   let compared = 0;
@@ -84,16 +89,72 @@ function namePlace(error: YAMLParseError, yaml: string, lineCounter: LineCounter
   error.message += `:\n\n${shown}\n${' '.repeat(column)}${'^'.repeat(Math.max(1, marked))}\n`;
 }
 
-export function parseYaml(yaml: string): Document.Parsed {
+const INTEGER = 'tag:yaml.org,2002:int';
+const FLOAT = 'tag:yaml.org,2002:float';
+const TEXT = 'tag:yaml.org,2002:str';
+
+export interface PropertyReading {
+  fromPanel?: boolean;
+}
+
+const WHOLE_NUMBER = /^[-+]?\d+$/;
+const ZERO_IN_FRONT = /^[-+]?0\d+$/;
+
+function losesDigits(source: string): boolean {
+  return WHOLE_NUMBER.test(source) && !Number.isSafeInteger(+source);
+}
+
+function untouchedNumber({ type, source, value }: Scalar): string | undefined {
+  if (type !== 'PLAIN' || !source) return undefined;
+  const asText = WHOLE_NUMBER.test(source) && value === source;
+  return asText || Object.is(Number(source), value) ? source : undefined;
+}
+
+function spelledAsWritten(tag: ScalarTag): ScalarTag {
+  const { resolve, stringify } = tag;
+  return {
+    ...tag,
+    resolve: (source, onError, options) =>
+      tag.tag === INTEGER && losesDigits(source) ? source : resolve(source, onError, options),
+    stringify(item, ...rest) {
+      const untouched = untouchedNumber(item);
+      if (untouched !== undefined) return untouched;
+      const { value } = item;
+      const written = stringify?.(item, ...rest) ?? String(value);
+      return typeof value === 'number' && losesDigits(written) ? value.toExponential() : written;
+    },
+  };
+}
+
+function numbersAsWritten(tags: Tags): Tags {
+  return tags.map((tag) =>
+    typeof tag !== 'string' && !tag.collection && [INTEGER, FLOAT, TEXT].includes(tag.tag)
+      ? spelledAsWritten(tag)
+      : tag,
+  );
+}
+
+function readZerosInFront(doc: Document): void {
+  visit(doc, {
+    Scalar(at, node) {
+      const { source, tag } = node;
+      if (at !== 'key' && !tag && source && ZERO_IN_FRONT.test(source)) node.value = source;
+    },
+  });
+}
+
+export function parseYaml(yaml: string, { fromPanel }: PropertyReading = {}): Document.Parsed {
   const lineCounter = new LineCounter();
   const doc = parseDocument(yaml, {
     keepSourceTokens: true,
     uniqueKeys: false,
     prettyErrors: false,
+    customTags: numbersAsWritten,
     lineCounter,
   });
   const [shownError] = doc.errors;
   if (shownError) namePlace(shownError, yaml, lineCounter);
+  if (fromPanel) readZerosInFront(doc);
   return doc;
 }
 

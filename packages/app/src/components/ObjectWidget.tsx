@@ -43,7 +43,13 @@ import {
 } from '@/components/FrontmatterRow';
 import { describeError, keepsUnsavedInput } from '@/components/frontmatter-error-utils';
 import { usePropertyMoveAnnouncer } from '@/components/PropertyMoveAnnouncer';
-import { type CommitOutcome, coerceValue, defaultValueForType } from '@/components/PropertyWidgets';
+import {
+  type CommitOutcome,
+  coerceValue,
+  defaultValueForType,
+  useInputLanguage,
+  useTypeHint,
+} from '@/components/PropertyWidgets';
 import { Button } from '@/components/ui/base-button';
 import {
   COLLAPSIBLE_CONTENT_MOTION,
@@ -87,6 +93,8 @@ export function ObjectWidget({
   const [renaming, setRenaming] = useState<(RenameDraft & Begun) | null>(null);
   const [adding, setAdding] = useState<(AddDraft & Begun) | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const language = useInputLanguage();
+  const { rowMessage, giveHint, dropHint } = useTypeHint(announce);
   const [resetCounters, setResetCounters] = useState<Record<string, number>>({});
 
   const entries = Object.entries(value);
@@ -152,7 +160,12 @@ export function ObjectWidget({
     if (!binding) return;
     const current = value[childKey];
     if (current === undefined) return;
-    const coerced = coerceValue(current, nextType);
+    const coerced = coerceValue(current, nextType, language);
+    if (coerced === undefined) {
+      giveHint(childKey, current, nextType);
+      return;
+    }
+    dropHint();
     if (frontmatterValuesEqual(current, coerced)) return;
     commitChild(childKey, coerced, begunAt);
   }
@@ -364,7 +377,7 @@ export function ObjectWidget({
                       keyName={childKey}
                       value={childValue}
                       declared={declared}
-                      error={errors[childKey] ?? null}
+                      error={rowMessage(childKey, childValue, errors)}
                       resetCounter={resetCounters[childKey] ?? 0}
                       isDuplicate={isDuplicate}
                       path={childPath}

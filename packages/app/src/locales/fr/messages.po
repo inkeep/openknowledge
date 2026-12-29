@@ -19705,6 +19705,9 @@ msgstr "Rédiger une synthèse"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "Rédigez la description en texte brut sur une seule ligne, sans caractères de mise en forme masqués."
 
+msgid "Write true or false."
+msgstr "Saisissez true ou false."
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "Écrivez votre propre HTML et voyez le rendu en direct."
 

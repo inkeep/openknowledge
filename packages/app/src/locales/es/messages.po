@@ -19705,6 +19705,9 @@ msgstr "Escribir una página general"
 msgid "Write the description as plain text on one line, without hidden formatting characters."
 msgstr "Escribe la descripción como texto sin formato en una sola línea, sin caracteres de formato ocultos."
 
+msgid "Write true or false."
+msgstr "Escribe true o false."
+
 msgid "Write your own HTML and see it rendered live."
 msgstr "Escribe tu propio HTML y míralo renderizado en vivo."
 
