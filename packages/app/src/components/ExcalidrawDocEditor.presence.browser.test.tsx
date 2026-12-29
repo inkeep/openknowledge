@@ -263,7 +263,6 @@ describe('two people with the same board open', () => {
           clientId: board.owner.awareness?.clientID ?? -1,
           user: ownerUser(board),
           currentDoc: 'board.excalidraw (member tab)',
-          lastActiveAt: 0,
         },
         stop: () => {},
       }),

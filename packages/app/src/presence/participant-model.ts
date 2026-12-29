@@ -72,12 +72,7 @@ export function participantsEqual(a: Participant[], b: Participant[]): boolean {
     const y = b[i];
     if (x.kind !== y.kind) return false;
     if (x.kind === 'human' && y.kind === 'human') {
-      if (
-        x.clientId !== y.clientId ||
-        x.tabCount !== y.tabCount ||
-        x.currentDoc !== y.currentDoc ||
-        x.lastActiveAt !== y.lastActiveAt
-      ) {
+      if (x.clientId !== y.clientId || x.tabCount !== y.tabCount || x.currentDoc !== y.currentDoc) {
         return false;
       }
       const u = x.user;

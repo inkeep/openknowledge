@@ -1,7 +1,9 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import type { AgentPresenceEntry } from '@inkeep/openknowledge-core';
-import { render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { describe, expect, onTestFinished, test } from 'vitest';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import * as Y from 'yjs';
 import type { AwarenessUser } from './identity';
 import { usePresence } from './use-presence';
 
@@ -60,8 +62,14 @@ function makeAwareness(args: {
   };
 }
 
-function asProvider(awareness: FakeAwareness): HocuspocusProvider {
+function asProvider(awareness: FakeAwareness | Awareness): HocuspocusProvider {
   return { awareness } as unknown as HocuspocusProvider;
+}
+
+function connectedAwareness(): Awareness {
+  const awareness = new Awareness(new Y.Doc());
+  onTestFinished(() => awareness.destroy());
+  return awareness;
 }
 
 function PresenceProbe({
@@ -251,4 +259,26 @@ describe('usePresence runtime self-filtering', () => {
       expect(screen.getByTestId('presence-crossdoc').textContent).toBe('');
     });
   });
+});
+
+test('presence stays as it is while someone types on another page, and follows them to their other window', () => {
+  const brain = connectedAwareness();
+  const laptop = connectedAwareness();
+  const desktop = connectedAwareness();
+  const typeIn = (window: Awareness, currentDoc: string, lastActiveAt: number) => {
+    const user = { ...makeHuman('Sam', 'principal-sam'), tabId: `tab-${window.clientID}` };
+    window.setLocalState({ user, humanPresence: { user, currentDoc, lastActiveAt } });
+    applyAwarenessUpdate(brain, encodeAwarenessUpdate(window, [window.clientID]), 'server');
+  };
+  typeIn(laptop, 'notes.md', 1);
+  typeIn(desktop, 'plans.md', 2);
+  const { result } = renderHook(() => usePresence(null, asProvider(brain), 'doc.md'));
+  const shown = result.current;
+  expect(shown.crossDoc).toMatchObject([{ currentDoc: 'plans.md', tabCount: 2 }]);
+
+  act(() => typeIn(desktop, 'plans.md', 3));
+  expect(result.current).toBe(shown);
+
+  act(() => typeIn(laptop, 'notes.md', 4));
+  expect(result.current.crossDoc).toMatchObject([{ currentDoc: 'notes.md', tabCount: 2 }]);
 });

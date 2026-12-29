@@ -18,6 +18,9 @@ export interface FollowTarget {
   clientId: number;
   user: AwarenessUser;
   currentDoc: string | null;
+}
+
+interface FollowConnection extends FollowTarget {
   lastActiveAt: number;
 }
 
@@ -61,7 +64,7 @@ function parseUser(value: unknown): AwarenessUser | null {
 function parseSystemConnection(
   clientId: number,
   state: Record<string, unknown>,
-): FollowTarget | null {
+): FollowConnection | null {
   if (!isRecord(state.humanPresence)) return null;
   const presence = state.humanPresence;
   const user = parseUser(presence.user);
@@ -77,8 +80,8 @@ function parseSystemConnection(
 export function selectFollowConnection(
   states: Map<number, Record<string, unknown>>,
   target: FollowTarget,
-): FollowTarget | null {
-  const matches: FollowTarget[] = [];
+): FollowConnection | null {
+  const matches: FollowConnection[] = [];
   for (const [clientId, state] of states) {
     const connection = parseSystemConnection(clientId, state);
     if (!connection) continue;
@@ -241,7 +244,6 @@ export function useCollaboratorFollow({
         clientId: participant.clientId,
         user: participant.user,
         currentDoc: participant.currentDoc,
-        lastActiveAt: participant.lastActiveAt,
       };
     });
   };
@@ -310,9 +312,9 @@ export function useCollaboratorFollow({
           current.clientId === connection.clientId &&
           current.user.tabId === connection.user.tabId &&
           current.user.name === connection.user.name &&
+          current.user.color === connection.user.color &&
           current.user.fallbackRole === connection.user.fallbackRole &&
-          current.currentDoc === connection.currentDoc &&
-          current.lastActiveAt === connection.lastActiveAt
+          current.currentDoc === connection.currentDoc
         ) {
           return current;
         }

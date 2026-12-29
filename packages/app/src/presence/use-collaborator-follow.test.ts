@@ -17,7 +17,6 @@ function target(): FollowTarget {
     clientId: 1,
     user: user('tab-a'),
     currentDoc: 'one.md',
-    lastActiveAt: 100,
   };
 }
 

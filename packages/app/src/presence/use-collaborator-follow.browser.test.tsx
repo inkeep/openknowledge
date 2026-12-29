@@ -303,9 +303,27 @@ describe('useCollaboratorFollow', () => {
     expect(result.current.target?.user.tabId).toBe('tab-b');
     await waitFor(() => expect(openDocument).toHaveBeenCalledWith('two.md'));
 
+    const followed = result.current.target;
+    systemAwareness.states.set(20, systemState('tab-b', 'two.md', 250));
+    act(() => systemAwareness.emit());
+    expect(result.current.target, 'their typing alone changes nothing').toBe(followed);
+
+    const recolored = systemState('tab-b', 'two.md', 260);
+    recolored.humanPresence.user.color = '#dc2626';
+    systemAwareness.states.set(20, recolored);
+    act(() => systemAwareness.emit());
+    expect(result.current.target?.user.color).toBe('#dc2626');
+
+    systemAwareness.states.set(10, systemState('tab-a', 'two.md', 270));
+    act(() => systemAwareness.emit());
+    expect(result.current.target?.user.tabId, 'the same page in their other window').toBe('tab-a');
+
     systemAwareness.states.set(10, systemState('tab-a', 'three.md', 300));
     act(() => systemAwareness.emit());
-    expect(result.current.target?.user.tabId).toBe('tab-a');
+    expect(result.current.target).toMatchObject({
+      currentDoc: 'three.md',
+      user: { tabId: 'tab-a' },
+    });
     await waitFor(() => expect(openDocument).toHaveBeenLastCalledWith('three.md'));
   });
 
