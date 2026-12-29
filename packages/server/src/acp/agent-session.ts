@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import { setImmediate as nextMacrotask } from 'node:timers/promises';
 import {
+  type AvailableCommand,
   client as acpClient,
   methods as acpMethods,
   type ClientConnection,
@@ -21,9 +22,13 @@ import {
   type ToolCallUpdate,
   type WriteTextFileResponse,
 } from '@agentclientprotocol/sdk';
+import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { ACQUISITION_DETAIL_MAX_CHARS, createDiagnosticStderrCapture } from './diagnostics.ts';
 import { hasExited, type ResolvedLaunch, spawnAcpAgent, terminateAgentTree } from './launch.ts';
+import { PreviewConnection } from './preview-connection.ts';
 import type { AcpTerminalSet } from './terminals.ts';
+
+export type AgentConnection = ClientConnection | PreviewConnection;
 
 const STDERR_DRAIN_WAIT_MS = 1_000;
 const AUTH_REQUIRED_CODE = -32000;
@@ -75,7 +80,6 @@ export function afterEarlierUpdates(): Promise<void> {
 }
 
 export function settleAfterEarlierUpdates<T>(response: Promise<T>): Promise<T> {
-  // UPSTREAM(@agentclientprotocol/sdk@1.1.0): a response settles the moment it is read, while each notification read before it still awaits every registered handler in microtasks; one macrotask lets those finish first, unless the stream has ended, when the SDK abandons them.
   return response.finally(afterEarlierUpdates);
 }
 
@@ -131,10 +135,27 @@ export interface AgentClientHandlers {
     toolCall: ToolCallUpdate,
     options: PermissionOption[],
     requestMeta: unknown,
+    signal?: AbortSignal,
+    child?: boolean,
   ): Promise<RequestPermissionResponse>;
-  createElicitation(request: CreateElicitationRequest): Promise<CreateElicitationResponse>;
+  createElicitation(
+    request: CreateElicitationRequest,
+    signal?: AbortSignal,
+    child?: boolean,
+  ): Promise<CreateElicitationResponse>;
   readonly files: AgentFileHandlers | null;
   sessionUpdate(notification: SessionNotification): void;
+  foregroundStarted?(): void;
+  visibilityRestored?(error?: Error): void;
+  awaitingDecision?(): boolean;
+  previewEvent?(
+    event:
+      | Extract<ThreadEvent, { kind: 'background_tools' | 'usage_cleared' | 'terminal_reopened' }>
+      | (Extract<ThreadEvent, { kind: 'session_update' }> & { preview: true }),
+  ): void;
+  terminalUpdate?(
+    event: Extract<ThreadEvent, { kind: 'terminal_created' | 'terminal_output' | 'terminal_exit' }>,
+  ): void;
   activity(): void;
   connectionClosed(failure: { err: unknown } | null): void;
 }
@@ -161,6 +182,7 @@ type SavedSessionMethod = 'session/resume' | 'session/load';
 export type SessionOpenMethod = 'session/new' | SavedSessionMethod;
 
 interface SessionOpenParams<T> {
+  readonly previewOptions?: (options: SessionConfigOption[], commands: AvailableCommand[]) => void;
   readonly cwd: string;
   readonly additionalDirectories: string[];
   readonly mcpServers: McpServer[];
@@ -219,7 +241,7 @@ export class AgentSession {
   readonly child: ChildProcess;
   readonly terminals: AcpTerminalSet;
   private readonly pluginReleases = new Set<() => Promise<void>>();
-  private connection: ClientConnection | null = null;
+  private connection: AgentConnection | null = null;
   private initialized: InitializeResponse | null = null;
   private openSessionId: string | null = null;
   private lastUpdateAt = Number.NEGATIVE_INFINITY;
@@ -258,7 +280,7 @@ export class AgentSession {
     return hasExited(this.child);
   }
 
-  get conn(): ClientConnection | null {
+  get conn(): AgentConnection | null {
     return this.connection;
   }
 
@@ -309,13 +331,27 @@ export class AgentSession {
     return this.stderrDrained;
   }
 
-  connect(handlers: AgentClientHandlers): ClientConnection | null {
+  connect(handlers: AgentClientHandlers, preview = false): AgentConnection | null {
     const { stdin, stdout } = this.child;
     if (stdin === null || stdout === null) return null;
     const stream = ndJsonStream(
       Writable.toWeb(stdin),
       Readable.toWeb(stdout) as unknown as ReadableStream<Uint8Array>,
     );
+    if (preview) {
+      const conn = new PreviewConnection(stream, handlers);
+      this.connection = conn;
+      conn.closed.then(
+        () => {
+          const err: unknown = conn.signal.reason;
+          handlers.connectionClosed(
+            err instanceof Error && err.message !== 'ACP connection closed' ? { err } : null,
+          );
+        },
+        (err: unknown) => handlers.connectionClosed({ err }),
+      );
+      return conn;
+    }
     const { terminals } = this;
     const client = acpClient({ name: 'openknowledge' }).onRequest(
       acpMethods.client.session.requestPermission,
@@ -376,18 +412,20 @@ export class AgentSession {
   ): Promise<InitializeResponse> {
     const conn = this.connection;
     if (conn === null) throw new Error('initialize needs a connected agent');
+    const initialize = () =>
+      conn instanceof PreviewConnection
+        ? conn.initialize(request)
+        : conn.agent.request(acpMethods.agent.initialize, request);
     let init: InitializeResponse;
     if (deadline === undefined) {
-      init = await conn.agent.request(acpMethods.agent.initialize, request);
+      init = await initialize();
     } else {
       const limitMs = deadline.remainingMs();
       if (limitMs <= 0) throw deadline.onTimeout();
-      init = await settleWithin(
-        conn.agent.request(acpMethods.agent.initialize, request),
-        limitMs,
-        deadline.onTimeout,
-      );
+      init = await settleWithin(initialize(), limitMs, deadline.onTimeout);
     }
+    if (!(conn instanceof PreviewConnection) && init.protocolVersion !== 1)
+      throw new Error('Unsupported ACP version');
     this.initialized = init;
     return init;
   }
@@ -440,26 +478,28 @@ export class AgentSession {
           modes?: SessionModeState | null;
           configOptions?: SessionConfigOption[] | null;
         };
+        const open = (): Promise<typeof created> =>
+          conn instanceof PreviewConnection
+            ? conn.open(request, undefined, params.previewOptions)
+            : conn.agent.request(acpMethods.agent.session.new, request);
         if (deadline === undefined) {
-          created = await conn.agent.request(acpMethods.agent.session.new, request);
+          created = await open();
         } else {
           const limitMs = deadline.remainingMs();
           if (limitMs <= 0) throw deadline.onTimeout();
-          created = await settleWithin(
-            conn.agent.request(acpMethods.agent.session.new, request),
-            limitMs,
-            deadline.onTimeout,
-          );
+          created = await settleWithin(open(), limitMs, deadline.onTimeout);
         }
         sessionId = created.sessionId;
         response = created;
       } else {
         sessionId = target.sessionId;
         const saved = { sessionId, ...request };
-        const reopen = () =>
-          method === 'session/resume'
-            ? conn.agent.request(acpMethods.agent.session.resume, saved)
-            : conn.agent.request(acpMethods.agent.session.load, saved);
+        const reopen = (): Promise<typeof response> =>
+          conn instanceof PreviewConnection
+            ? conn.open(request, sessionId)
+            : method === 'session/resume'
+              ? conn.agent.request(acpMethods.agent.session.resume, saved)
+              : conn.agent.request(acpMethods.agent.session.load, saved);
         const { deadline: reopenDeadline, replayStallMs } = target;
         const limitMs = reopenDeadline.remainingMs();
         if (limitMs <= 0) throw reopenDeadline.onTimeout();
@@ -495,6 +535,8 @@ export class AgentSession {
 
   async setMode(modeId: string): Promise<SetSessionModeResponse> {
     const { conn, sessionId } = this.openedSession();
+    if (conn instanceof PreviewConnection)
+      throw new Error('Select a mode through session configuration');
     return conn.agent.request(acpMethods.agent.session.setMode, { sessionId, modeId });
   }
 
@@ -503,6 +545,7 @@ export class AgentSession {
     value: string | boolean,
   ): Promise<SetSessionConfigOptionResponse> {
     const { conn, sessionId } = this.openedSession();
+    if (conn instanceof PreviewConnection) return conn.setConfigOption(sessionId, configId, value);
     return conn.agent.request(
       acpMethods.agent.session.setConfigOption,
       typeof value === 'boolean'
@@ -511,7 +554,7 @@ export class AgentSession {
     );
   }
 
-  private openedSession(): { conn: ClientConnection; sessionId: string } {
+  private openedSession(): { conn: AgentConnection; sessionId: string } {
     const conn = this.connection;
     const sessionId = this.openSessionId;
     if (conn === null || sessionId === null) throw new Error('the agent has no open session');

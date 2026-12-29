@@ -275,6 +275,22 @@ describe('a launch carrying images the agent turns out not to accept', () => {
   });
 });
 
+test('an empty preview leaves unsent draft recovery to the next regular chat', async ({
+  onTestFinished,
+}) => {
+  const storage = await import('@/lib/acp/thread-draft-storage');
+  const adopt = vi.spyOn(storage, 'adoptDraftLeftInUnsentChat').mockReturnValue(null);
+  onTestFinished(() => {
+    adopt.mockRestore();
+  });
+  createThread.mockResolvedValueOnce(startedThread('preview'));
+  expect(await launchAgentThread({ agent: nextAgent(), acpPreview: true })).toBe('started');
+  expect(adopt).not.toHaveBeenCalled();
+  createThread.mockResolvedValueOnce(startedThread('normal'));
+  expect(await launchAgentThread({ agent: nextAgent() })).toBe('started');
+  expect(adopt).toHaveBeenCalledTimes(1);
+});
+
 test('accepted creation stages the current request draft', async () => {
   createThread.mockResolvedValueOnce(startedThread('accepted'));
   expect(await launchAgentThread({ agent: nextAgent(), stageDraft: 'newer draft' })).toBe(

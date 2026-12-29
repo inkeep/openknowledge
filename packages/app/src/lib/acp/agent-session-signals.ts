@@ -87,7 +87,7 @@ function turnEndBanner(
 ): AgentSessionBannerChange | null {
   if (signals.endedByPerson) return null;
   if (signals.expiredThisTurn) return raise('stopped-unanswered');
-  if (stopReason === 'cancelled') return null;
+  if (stopReason === 'cancelled' || stopReason === 'unknown') return null;
   return raise('finished');
 }
 
@@ -120,6 +120,7 @@ function stepAgentSession(signals: AgentSessionSignals, event: ThreadEvent): Age
         banner: null,
       };
     case 'turn_ended':
+      if (event.pendingDecisions) return { signals, banner: null };
       return {
         signals: { ...signals, pending: NO_REQUESTS },
         banner: turnEndBanner(signals, event.stopReason),

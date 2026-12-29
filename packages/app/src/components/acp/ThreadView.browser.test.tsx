@@ -791,6 +791,10 @@ describe('ThreadView status + usage', () => {
     expect(label).toContain('6%');
     expect(label).toContain('12k');
     expect(label).toContain('200k');
+    screen.getByTestId('agent-thread-usage').focus();
+    model = makeModel();
+    rerender(<ThreadView info={makeInfo({ status: 'ready' })} />);
+    expect(document.activeElement).toBe(screen.getByTestId('agent-thread-composer'));
   });
 });
 
@@ -1808,7 +1812,7 @@ describe('ThreadView retry', () => {
     expect(screen.getByTestId('agent-thread-send').hasAttribute('disabled')).toBe(true);
   });
 
-  test('the header names the build OK launched', () => {
+  test('the thread title reveals the adapter build on hover without displaying it inline', () => {
     model = makeModel({ turnActive: false, items: [] });
     render(
       <ThreadView
@@ -1819,7 +1823,8 @@ describe('ThreadView retry', () => {
       />,
     );
 
-    expect(screen.getByTestId('agent-thread-agent-version').textContent).toBe('0.53.0');
+    expect(screen.getByTitle('Claude Agent version 0.53.0')).toBeInTheDocument();
+    expect(screen.queryByText('0.53.0')).toBeNull();
   });
 });
 describe('ThreadView failure notices', () => {

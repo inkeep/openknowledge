@@ -143,6 +143,7 @@ export function attachmentsUnpreparedCopy(filesLost: boolean): string {
 }
 
 export type AgentThreadLaunchRequest = {
+  readonly acpPreview?: true;
   readonly agent: { source: 'registry' | 'custom'; id: string };
   readonly owner?: { readonly brain: ShownBrain | null; readonly client: AgentThreadClient };
   readonly agentName?: string;
@@ -176,6 +177,7 @@ function launchFailureKind(
 }
 
 export function launchAgentThread({
+  acpPreview,
   agent,
   agentName: givenAgentName,
   prompt = null,
@@ -197,7 +199,7 @@ export function launchAgentThread({
   outlivesBrainSwitch,
   placeUnreached = false,
 }: AgentThreadLaunchRequest): Promise<ThreadLaunchOutcome> {
-  const launchKey = `${agent.source}:${agent.id}`;
+  const launchKey = JSON.stringify([agent.source, agent.id, acpPreview === true]);
   const { brain, client } = owner ?? {
     brain: getShownBrain(),
     client: getAgentThreadClient(),
@@ -231,6 +233,7 @@ export function launchAgentThread({
     .createThread(
       {
         agent: { source: agent.source, id: agent.id },
+        ...(acpPreview ? { acpPreview } : {}),
         ...(attachmentDraftId === undefined ? {} : { attachmentDraftId }),
         prompt: prompt ?? undefined,
         documentPath: documentPath ?? undefined,
@@ -257,7 +260,8 @@ export function launchAgentThread({
     .then((info) => {
       warnWhenLaunchedImagesAreUnsupported(client, info, attachments, scope);
       if (closedWhileStarting) return 'started' as const;
-      if (opensEmpty && !scope.aborted) handOverDraftLeftInUnsentChat(info.threadId, brain, client);
+      if (opensEmpty && !acpPreview && !scope.aborted)
+        handOverDraftLeftInUnsentChat(info.threadId, brain, client);
       if (stageDraft != null) {
         try {
           if (typeof stageDraft === 'string') stageThreadDraft(info.threadId, stageDraft);

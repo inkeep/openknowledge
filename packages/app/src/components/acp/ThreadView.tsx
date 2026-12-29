@@ -32,6 +32,7 @@ import {
   FolderInput,
   Globe,
   History,
+  Info,
   Link2,
   ListPlus,
   MousePointer2,
@@ -147,7 +148,7 @@ import { formatCompactTokens } from '@/lib/acp/format-compact-tokens';
 import { terminalLaunchAvailable, useHarnessTerminalCli } from '@/lib/acp/harness-terminal-cli';
 import { isChatHeldAcrossBrains } from '@/lib/acp/held-chats';
 import { collectAllFiles, logAttachmentRejection } from '@/lib/acp/image-attachment';
-import { computeDiffRows } from '@/lib/acp/inline-diff';
+import { computeDiffRows, gitPatchRows } from '@/lib/acp/inline-diff';
 import {
   type BrainFileAttachment,
   isOpenPage,
@@ -212,6 +213,7 @@ import {
   useThreadDraftAutosave,
 } from '@/lib/acp/thread-draft-storage';
 import {
+  agentActivityLabel,
   type ItemSpan,
   type PermissionOutcome,
   type RenderedItem,
@@ -1866,7 +1868,9 @@ export function ThreadView({
     const scope = getBrainScopeSignal();
     const leaves = getBrainScopeLeaveCount();
     const stranded =
-      awaitingSignIn && model !== null ? strandedMessageBeforeSignIn(model.items) : null;
+      awaitingSignIn && model !== null && info.acpPreview !== 'v2'
+        ? strandedMessageBeforeSignIn(model.items)
+        : null;
     void client.retryThread(info.threadId).then(
       (next) => {
         if (currentRecovery().attempt !== attempt) return;
@@ -2412,6 +2416,10 @@ export function ThreadView({
         ? { notice: signInNotice, headline: signInOffer.headline }
         : null,
   });
+  const fallbackNotice =
+    info.acpPreview === 'v1'
+      ? t`ACP v2 isn't available for ${agentName}. This chat uses ACP v1.`
+      : null;
   const switchesInPlace =
     !archived &&
     model !== null &&
@@ -2470,6 +2478,14 @@ export function ThreadView({
         >
           <DocPathResolverContext value={docPathResolver}>
             <ThreadHeader info={info} followFile={followFile} onToggleFollow={toggleFollow} />
+            {model?.markdownPlan ? (
+              <div
+                className={cn(CHAT_COLUMN_CLASS, 'max-h-40 overflow-auto px-4 py-2')}
+                data-testid="agent-markdown-plan"
+              >
+                <AgentMarkdown text={model.markdownPlan} />
+              </div>
+            ) : null}
             {model !== null && model.plan.length > 0 ? (
               <div className={CHAT_COLUMN_CLASS}>
                 <PlanChecklist
@@ -2736,6 +2752,38 @@ export function ThreadView({
                 ) : null}
               </div>
               <ThreadSavedLogNotice issue={info.savedLog} />
+              <div
+                aria-live="polite"
+                aria-atomic="false"
+                className="max-h-24 shrink overflow-y-auto"
+              >
+                {!archived &&
+                  state?.liveNotices?.map(({ severity, text }) => (
+                    <div key={severity + ':' + text} className="mx-3 mb-2">
+                      <AgentNoticeCard
+                        item={{ kind: 'agent_notice', source: 'agent', severity, text, seq: 0 }}
+                      />
+                    </div>
+                  ))}
+              </div>
+              <div role="status" aria-live="polite">
+                {fallbackNotice &&
+                  !archived &&
+                  !replayPending &&
+                  model !== null &&
+                  !threadHasUserMessage(model) && (
+                    <div
+                      className="mx-3 mb-2 flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm"
+                      data-testid="agent-thread-preview-fallback"
+                    >
+                      <Info
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                      />
+                      <span>{fallbackNotice}</span>
+                    </div>
+                  )}
+              </div>
               <StaleSettingsNotice info={info} />
               {info.steer !== undefined && !archived ? (
                 <div
@@ -2954,12 +3002,47 @@ export function ThreadView({
                   composerRef.current?.focus();
                 }}
                 agentRow={
-                  <AgentChoiceSub
-                    threadId={info.threadId}
-                    agent={info.agent}
-                    inPlace={switchesInPlace}
-                    uploading={uploadsPending}
-                  />
+                  <>
+                    <AgentChoiceSub
+                      threadId={info.threadId}
+                      agent={info.agent}
+                      inPlace={switchesInPlace}
+                      uploading={uploadsPending}
+                    />
+                    {info.agent.version && (
+                      <DropdownMenuGroup>
+                        <DropdownMenuLabel className="font-normal text-muted-foreground">{t`${info.agent.name} version ${info.agent.version}`}</DropdownMenuLabel>
+                      </DropdownMenuGroup>
+                    )}
+                    {fallbackNotice && (
+                      <DropdownMenuGroup>
+                        <DropdownMenuLabel className="whitespace-normal font-normal text-muted-foreground">
+                          {fallbackNotice}
+                        </DropdownMenuLabel>
+                      </DropdownMenuGroup>
+                    )}
+                    {info.acpPreviewAvailable && !fallbackNotice && (
+                      <DropdownMenuItem
+                        data-testid="agent-thread-preview"
+                        onClick={() => {
+                          void launchChat({
+                            owner: { brain: draftBrain, client },
+                            agent: { source: info.agent.source, id: info.agent.id },
+                            agentName: info.agent.name,
+                            entryPoint: 'thread-view',
+                            acpPreview: true,
+                          });
+                        }}
+                      >
+                        <span className="min-w-0 truncate">
+                          <Trans>New chat</Trans> · {ACP_PREVIEW_LABEL}
+                        </span>
+                        <span className="ms-auto rounded bg-muted px-1.5 py-0.5 text-muted-foreground text-xs">
+                          <Trans>Beta</Trans>
+                        </span>
+                      </DropdownMenuItem>
+                    )}
+                  </>
                 }
               />
             </div>
@@ -3001,6 +3084,8 @@ function PermissionPostureBadge({ info }: { info: ThreadInfo }): ReactNode {
   );
 }
 
+const ACP_PREVIEW_LABEL = 'ACP v2';
+
 function ThreadHeader({
   info,
   followFile,
@@ -3013,16 +3098,20 @@ function ThreadHeader({
   const { t } = useLingui();
   return (
     <div className="flex items-center gap-2 px-3 pb-1.5 pt-0">
-      <span className="min-w-0 truncate font-medium text-1sm">{info.title}</span>
-      {info.agent.version !== undefined && info.agent.version !== '' ? (
+      <span
+        className="min-w-0 truncate font-medium text-1sm"
+        title={info.agent.version ? t`${info.agent.name} version ${info.agent.version}` : undefined}
+      >
+        {info.title}
+      </span>
+      {info.acpPreview === 'v2' && (
         <span
-          className="shrink-0 text-[10px] text-muted-foreground tabular-nums"
-          title={t`${info.agent.name} version ${info.agent.version}`}
-          data-testid="agent-thread-agent-version"
+          className="shrink-0 text-muted-foreground text-xs tabular-nums"
+          data-testid="agent-thread-protocol"
         >
-          {info.agent.version}
+          {ACP_PREVIEW_LABEL}
         </span>
-      ) : null}
+      )}
       <div className="ms-auto flex shrink-0 items-center gap-1.5">
         <PermissionPostureBadge info={info} />
         <Tooltip>
@@ -3606,6 +3695,25 @@ function AgentNoticeCard({
   item: Extract<RenderedItem, { kind: 'agent_notice' }>;
 }): ReactNode {
   const { t } = useLingui();
+  if (item.source !== 'codex_legacy')
+    return (
+      <div
+        role="note"
+        className="whitespace-pre-wrap rounded-md border px-2 py-1.5 text-xs wrap-break-word"
+      >
+        {item.activityId && (
+          <div className="flex justify-between gap-2">
+            <span className="truncate font-medium">
+              {item.source === 'compaction' ? t`Context compaction` : item.label || t`Subagent`}
+            </span>
+            <span className="text-muted-foreground">{agentActivityLabel(item.status)}</span>
+          </div>
+        )}
+        {item.severity === 'warning' && <p className="font-medium text-warning">{t`Warning`}</p>}
+        {item.severity === 'error' && <p className="font-medium text-destructive">{t`Error`}</p>}
+        {item.text}
+      </div>
+    );
   return (
     <div
       role="note"
@@ -5177,18 +5285,17 @@ function ToolStatusMark({
   }
 }
 
-function InlineDiff({
-  diff,
-}: {
-  diff: { path: string; oldText: string | null; newText: string };
-}): ReactNode {
+function InlineDiff({ diff }: { diff: RenderedToolCall['diffs'][number] }): ReactNode {
   const { t } = useLingui();
-  const rows = computeDiffRows(diff.oldText, diff.newText);
+  const rows =
+    'patch' in diff ? gitPatchRows(diff.patch) : computeDiffRows(diff.oldText, diff.newText);
   return (
     <div className="overflow-hidden rounded border border-border/60">
-      <div className="bg-muted/50 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-        {diff.path}
-      </div>
+      {'path' in diff && (
+        <div className="bg-muted/50 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+          {diff.path}
+        </div>
+      )}
       <pre className="overflow-x-auto font-mono text-[11px] leading-snug">
         {rows.map((row, index) =>
           row.type === 'gap' ? (
@@ -5210,9 +5317,13 @@ function InlineDiff({
                 row.type === 'ctx' && 'text-muted-foreground',
               )}
             >
-              <span aria-hidden="true">
-                {row.type === 'add' ? '+ ' : row.type === 'del' ? '- ' : '  '}
-              </span>
+              {row.type === 'ctx' ? (
+                '  '
+              ) : (
+                <span role="img" aria-label={row.type === 'add' ? t`Added` : t`Removed`}>
+                  {row.type === 'add' ? '+ ' : '- '}
+                </span>
+              )}
               {row.text}
             </div>
           ),
@@ -6037,10 +6148,12 @@ function consentPercent(
 }
 
 function ContextUsageRing({
+  onUsageFocus,
   used,
   size,
   percent,
 }: {
+  onUsageFocus: (element: HTMLElement | null) => void;
   used: number;
   size: number;
   percent: number;
@@ -6063,6 +6176,12 @@ function ContextUsageRing({
         aria-label={t`Context window: ${percent}% used, ${usedLabel} of ${sizeLabel} tokens`}
         className="flex size-5 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         data-testid="agent-thread-usage"
+        onFocus={(e) => {
+          onUsageFocus(e.currentTarget);
+        }}
+        onBlur={(e) => {
+          if (e.currentTarget.isConnected) onUsageFocus(null);
+        }}
       >
         <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-hidden="true">
           <circle
@@ -6181,6 +6300,19 @@ function ThreadComposer({
       ? Math.min(100, Math.round((usage.used / usage.size) * 100))
       : null;
 
+  const usageFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const ring = usageFocus.current;
+    if (
+      usagePercent === null &&
+      ring &&
+      !ring.isConnected &&
+      document.activeElement === document.body
+    ) {
+      usageFocus.current = null;
+      composerRef.current?.focus();
+    }
+  }, [usagePercent, composerRef]);
   const queue = info.queue ?? [];
 
   const hasSendableContent = !isEmpty || pendingAttachments.length > 0;
@@ -6374,7 +6506,14 @@ function ThreadComposer({
             ) : null}
             <div className="ms-auto flex items-center gap-1.5">
               {usagePercent !== null && usage?.used !== undefined && usage?.size !== undefined ? (
-                <ContextUsageRing used={usage.used} size={usage.size} percent={usagePercent} />
+                <ContextUsageRing
+                  onUsageFocus={(element) => {
+                    usageFocus.current = element;
+                  }}
+                  used={usage.used}
+                  size={usage.size}
+                  percent={usagePercent}
+                />
               ) : null}
               {turnActive && (cancelPending || !hasSendableContent) ? (
                 <Tooltip>
@@ -6482,6 +6621,7 @@ function QueuedMessageList({
     <div className="mb-1.5 flex flex-col gap-1" data-testid="agent-thread-queue">
       <span
         className="px-1 font-medium text-[10px] text-muted-foreground uppercase tracking-wide"
+        role="status"
         data-testid="agent-thread-queue-heading"
       >
         {heldForUpdate && canSend ? t`Held until after the update` : heading}

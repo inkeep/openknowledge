@@ -1,7 +1,8 @@
-import type { StopReason, ToolCall, ToolCallUpdate } from '@agentclientprotocol/sdk';
+import type { ToolCall, ToolCallUpdate } from '@agentclientprotocol/sdk';
 import {
   type ThreadEvent,
   type ThreadStatus,
+  type ThreadStopReason,
   threadTabState,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { UpdateBlockerReason } from '@inkeep/openknowledge-core/desktop-bridge';
@@ -64,6 +65,7 @@ export interface UpdateBlockerSubject {
   readonly restart: ThreadRestart;
   readonly awaitingAnswer: boolean;
   readonly liveTerminals: number;
+  readonly previewWorking?: boolean;
   readonly closed: boolean;
   readonly archived: boolean;
 }
@@ -72,7 +74,8 @@ export function blockerOf(chat: UpdateBlockerSubject): UpdateBlockerReason | nul
   if (chat.closed || chat.archived) return null;
   const state = threadTabState({ status: chat.status });
   if (chat.awaitingAnswer || state === 'needs-you') return 'needs-you';
-  if (chat.turn !== 'idle' || state === 'working' || chat.restart !== 'idle') return 'working';
+  if (chat.previewWorking || chat.turn !== 'idle' || state === 'working' || chat.restart !== 'idle')
+    return 'working';
   return chat.liveTerminals > 0 ? 'background-command' : null;
 }
 
@@ -99,7 +102,7 @@ export function quietNow(
 export interface TranscriptTailEntry {
   readonly seq: number;
   readonly kind: ThreadEvent['kind'];
-  readonly stopReason?: StopReason;
+  readonly stopReason?: ThreadStopReason;
 }
 
 const ENDS_A_CUT_OFF: ReadonlySet<ThreadEvent['kind']> = new Set([

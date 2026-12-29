@@ -81,6 +81,7 @@
       "cache": false,
       "env": [
         "OK_DESKTOP_VARIANT",
+        "OK_ACP_V2_PREVIEW",
         "OK_DESKTOP_SIMULATE_OFFLINE",
         "OK_CLOUD_ORIGIN",
         "GITHUB_SHA",
@@ -95,6 +96,7 @@
       "cache": false,
       "env": [
         "OK_DESKTOP_VARIANT",
+        "OK_ACP_V2_PREVIEW",
         "OK_DESKTOP_SIMULATE_OFFLINE",
         "OK_CLOUD_ORIGIN",
         "GITHUB_SHA",
@@ -109,6 +111,7 @@
       "cache": false,
       "env": [
         "OK_DESKTOP_VARIANT",
+        "OK_ACP_V2_PREVIEW",
         "OK_DESKTOP_SIMULATE_OFFLINE",
         "OK_CLOUD_ORIGIN",
         "GITHUB_SHA",
@@ -137,6 +140,7 @@
       ],
       "env": [
         "OK_DESKTOP_VARIANT",
+        "OK_ACP_V2_PREVIEW",
         "OK_DESKTOP_SIMULATE_OFFLINE",
         "OK_CLOUD_ORIGIN",
         "GITHUB_SHA",
@@ -164,6 +168,7 @@
       ],
       "env": [
         "OK_DESKTOP_VARIANT",
+        "OK_ACP_V2_PREVIEW",
         "OK_DESKTOP_SIMULATE_OFFLINE",
         "OK_CLOUD_ORIGIN",
         "GITHUB_SHA",
@@ -191,6 +196,7 @@
       ],
       "env": [
         "OK_DESKTOP_VARIANT",
+        "OK_ACP_V2_PREVIEW",
         "OK_DESKTOP_SIMULATE_OFFLINE",
         "OK_CLOUD_ORIGIN",
         "GITHUB_SHA",
@@ -205,6 +211,7 @@
       "outputs": ["dist-desktop/**"],
       "env": [
         "OK_DESKTOP_VARIANT",
+        "OK_ACP_V2_PREVIEW",
         "OK_DESKTOP_SIMULATE_OFFLINE",
         "OK_CLOUD_ORIGIN",
         "GITHUB_SHA",
@@ -228,6 +235,7 @@
       "outputs": ["dist-desktop/**"],
       "env": [
         "OK_DESKTOP_VARIANT",
+        "OK_ACP_V2_PREVIEW",
         "OK_DESKTOP_SIMULATE_OFFLINE",
         "OK_CLOUD_ORIGIN",
         "GITHUB_SHA",
@@ -242,6 +250,7 @@
       "cache": false,
       "env": [
         "OK_DESKTOP_VARIANT",
+        "OK_ACP_V2_PREVIEW",
         "OK_DESKTOP_SIMULATE_OFFLINE",
         "OK_CLOUD_ORIGIN",
         "GITHUB_SHA",

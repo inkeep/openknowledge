@@ -351,6 +351,8 @@ export interface SteerMessage {
 export type SteerMode = 'into-turn' | 'stop-and-send';
 
 export interface ThreadInfo {
+  acpPreviewAvailable?: boolean;
+  acpPreview?: 'pending' | 'v1' | 'v2';
   threadId: string;
   attachmentDraftId?: string;
   agent: ThreadAgentInfo;
@@ -380,6 +382,8 @@ export interface ThreadInfo {
 
 export const TERMINAL_RENDER_CHAR_CAP = 64_000;
 
+export type ThreadStopReason = StopReason | 'unknown';
+
 export type ThreadEvent =
   | {
       kind: 'attachment_dropped';
@@ -397,7 +401,17 @@ export type ThreadEvent =
       beforeReady?: true;
       ts: number;
     }
-  | { kind: 'session_update'; update: SessionUpdate; ts: number }
+  | { kind: 'session_update'; update: SessionUpdate; ts: number; preview?: true }
+  | {
+      kind: 'background_tools';
+      idle?: boolean;
+      unreported?: true;
+      ids: string[];
+      terminals?: string[];
+      ts: number;
+    }
+  | { kind: 'terminal_reopened'; terminalId: string; ts: number }
+  | { kind: 'usage_cleared'; ts: number }
   | {
       kind: 'permission_request';
       requestId: string;
@@ -428,7 +442,13 @@ export type ThreadEvent =
       ts: number;
     } & ElicitationOutcome)
   | { kind: 'turn_started'; ts: number }
-  | { kind: 'turn_ended'; stopReason: StopReason; unwatchedMs?: number; ts: number }
+  | {
+      kind: 'turn_ended';
+      stopReason: ThreadStopReason;
+      pendingDecisions?: true;
+      unwatchedMs?: number;
+      ts: number;
+    }
   | { kind: 'continued_after_update'; ts: number }
   | { kind: 'agent_started_over'; ts: number }
   | {
@@ -536,6 +556,7 @@ export type ThreadEvent =
     }
   | {
       kind: 'terminal_created';
+      preserveOutput?: true;
       terminalId: string;
       command: string;
       args: string[];
@@ -573,6 +594,7 @@ export type ThreadEarlyStart = 'claimed' | 'missed';
 export type ThreadClientFrame =
   | {
       op: 'create';
+      acpPreview?: true;
       reqId: string;
       submissionId?: string;
       clickLead?: ThreadClickLead;
@@ -734,6 +756,7 @@ export type ThreadServerFrame =
   | { op: 'terminal_auth_launch_ready'; reqId: string; launch: ThreadAuthTerminalLaunch }
   | { op: 'authenticated'; reqId: string; info: ThreadInfo }
   | { op: 'subscribed'; threadId: string; fromSeq: number; info: ThreadInfo }
+  | { op: 'notice'; threadId: string; severity: string; text: string }
   | { op: 'event'; threadId: string; seq: number; event: ThreadEvent }
   | {
       op: 'events';
@@ -969,6 +992,7 @@ export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
   const str = (k: string): boolean => typeof frame[k] === 'string' && frame[k] !== '';
   switch (frame.op) {
     case 'create': {
+      if (frame.acpPreview !== undefined && frame.acpPreview !== true) return null;
       if (!str('reqId')) return null;
       if (!isAgentRef(frame.agent)) return null;
       if (frame.prompt !== undefined && typeof frame.prompt !== 'string') return null;

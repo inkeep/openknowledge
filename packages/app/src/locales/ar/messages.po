@@ -2413,6 +2413,9 @@ msgstr "لوحة قابلة للطي"
 msgid "Account menu for {displayName}"
 msgstr "قائمة حساب {displayName}"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "لا يتوفر ACP v2 مع {agentName}. تستخدم هذه المحادثة ACP v1."
+
 msgid "Actions"
 msgstr "الإجراءات"
 
@@ -4685,6 +4688,9 @@ msgstr "جذر المحتوى"
 
 msgid "Content rules"
 msgstr "قواعد المحتوى"
+
+msgid "Context compaction"
+msgstr "ضغط السياق"
 
 msgid "Context lost"
 msgstr "فُقد السياق"
@@ -15616,6 +15622,9 @@ msgstr "سيعيد Stripe محاولة الدفع بالبطاقة. إذا فش�
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "سيعيد Stripe محاولة الدفع بالبطاقة. حدّثها للإبقاء على {currentPlan}. إذا فشلت كل المحاولات، ينتهي الاشتراك وتصبح مساحة العمل للقراءة فقط ما لم يشترك أحد المالكين."
+
+msgid "Subagent"
+msgstr "وكيل فرعي"
 
 msgid "subagents"
 msgstr "subagents"

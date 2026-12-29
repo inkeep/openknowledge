@@ -28,7 +28,7 @@ import {
 const log = getLogger('project-trust-flow-test');
 
 const EXAMPLE_AGENT = fileURLToPath(
-  new URL('examples/agent.js', import.meta.resolve('@agentclientprotocol/sdk')),
+  new URL('examples/agent.js', import.meta.resolve('@agentclientprotocol/sdk-example')),
 );
 
 const fakeSessionManager = {

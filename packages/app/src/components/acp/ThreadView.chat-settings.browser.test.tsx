@@ -155,6 +155,9 @@ function mountThread(
   client.setUrl('ws://chat-settings/collab/thread');
   client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [info] }));
   client.receiveServerFrame(
+    JSON.stringify({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info }),
+  );
+  client.receiveServerFrame(
     JSON.stringify({ op: 'events', threadId: info.threadId, fromSeq: 0, events }),
   );
   const view = render(<Shell info={info} account={account} />);
@@ -245,6 +248,152 @@ async function pick(menu: HTMLElement, submenu: string, value: string): Promise<
   await userEvent.click(await screen.findByRole('menuitemradio', { name: value }));
   await waitFor(() => expect(menu).not.toBeInTheDocument());
 }
+
+test('live warning severity and agent version are accessible without hovering', async () => {
+  const info = codexChat();
+  mountThread({ ...info, agent: { ...info.agent, version: '1.2.3' } });
+  getAgentThreadClient().receiveServerFrame(
+    JSON.stringify({
+      op: 'notice',
+      threadId: info.threadId,
+      severity: 'warning',
+      text: 'Low on context',
+    }),
+  );
+  const note = await screen.findByRole('note');
+  expect(within(note).getByText('Warning')).toBeVisible();
+  expect(note.textContent).toContain('Low on context');
+  getAgentThreadClient().receiveServerFrame(
+    JSON.stringify({
+      op: 'notice',
+      threadId: info.threadId,
+      severity: 'error',
+      text: 'Low on context',
+    }),
+  );
+  await waitFor(() => expect(within(screen.getByRole('note')).getByText('Error')).toBeVisible());
+  expect(within(await openSettings()).getByText(/version 1\.2\.3/)).toBeVisible();
+});
+
+test('an expanded preview edit shows a file and its patch as changed lines', async () => {
+  mountThread({ ...codexChat(), acpPreview: 'v2' }, [
+    {
+      kind: 'session_update',
+      preview: true,
+      ts: 1,
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'patch',
+        kind: 'edit',
+        title: 'Edit',
+        status: 'completed',
+        locations: [{ path: '/example/notes.md' }],
+        content: [
+          {
+            type: 'content',
+            content: { type: 'text', text: '@@ -1 +1 @@\n-previous line\n+replacement line' },
+            _meta: { patchFormat: 'git_patch' },
+          },
+        ],
+      },
+    },
+  ]);
+  const card = await screen.findByTestId('agent-thread-tool-call');
+  await userEvent.click(within(card).getByRole('button'));
+  expect(await within(card).findByText('/example/notes.md')).toBeVisible();
+  expect(card.textContent).toContain('- previous line');
+  expect(card.textContent).toContain('+ replacement line');
+});
+
+test('a Markdown plan renders as Markdown above the conversation', async () => {
+  mountThread(codexChat(), [
+    {
+      kind: 'session_update',
+      ts: 1,
+      update: {
+        sessionUpdate: 'plan_update',
+        plan: { type: 'markdown', planId: 'p', content: '**Review the draft**' },
+      },
+    },
+  ]);
+  const plan = await screen.findByTestId('agent-markdown-plan');
+  expect(await within(plan).findByText('Review the draft')).toBeVisible();
+});
+
+test('an ordinary host has no preview action or protocol label', async () => {
+  mountThread(codexChat());
+  expect(screen.queryByTestId('agent-thread-protocol')).toBeNull();
+  expect(screen.queryByTestId('agent-thread-preview-fallback')).toBeNull();
+  expect(within(await openSettings()).queryByTestId('agent-thread-preview')).toBeNull();
+});
+
+test.each(['pending', 'v1', 'v2'] as const)(
+  'the header only labels a confirmed v2 connection: %s',
+  (acpPreview) => {
+    mountThread({ ...codexChat(), acpPreviewAvailable: true, acpPreview });
+    expect(screen.queryByTestId('agent-thread-protocol')?.textContent).toBe(
+      acpPreview === 'v2' ? 'ACP v2' : undefined,
+    );
+  },
+);
+
+test('a requested preview that negotiates v1 explains the fallback before the first send', async () => {
+  const info: ThreadInfo = {
+    ...codexChat(),
+    agent: { id: 'antigravity-acp', source: 'registry', name: 'Antigravity' },
+    acpPreviewAvailable: true,
+    acpPreview: 'pending',
+  };
+  const { agentReports } = mountThread(info);
+  expect(screen.queryByTestId('agent-thread-preview-fallback')).toBeNull();
+  agentReports({ ...info, acpPreview: 'v1' });
+  const notice = await screen.findByTestId('agent-thread-preview-fallback');
+  expect(notice.textContent).toBe("ACP v2 isn't available for Antigravity. This chat uses ACP v1.");
+  expect(screen.queryByTestId('agent-thread-protocol')).toBeNull();
+  getAgentThreadClient().receiveServerFrame(
+    JSON.stringify({
+      op: 'event',
+      threadId: info.threadId,
+      seq: 0,
+      event: { kind: 'user_message', content: 'Hello', ts: 1 },
+    }),
+  );
+  await waitFor(() => expect(screen.queryByTestId('agent-thread-preview-fallback')).toBeNull());
+});
+
+test('a reopened fallback chat keeps the explanation in settings, not above the composer', async () => {
+  const info: ThreadInfo = {
+    ...codexChat(),
+    acpPreviewAvailable: true,
+    acpPreview: 'v1',
+    lastSeq: 0,
+  };
+  mountThread(info, [{ kind: 'user_message', content: 'Hello', ts: 1 }]);
+  expect(screen.queryByTestId('agent-thread-preview-fallback')).toBeNull();
+  const menu = await openSettings();
+  expect(within(menu).getByText(/This chat uses ACP v1/)).toBeInTheDocument();
+  expect(within(menu).queryByTestId('agent-thread-preview')).toBeNull();
+});
+
+test('a tester opens a separate empty preview with the same agent', async () => {
+  const info = { ...codexChat(), acpPreviewAvailable: true };
+  mountThread(info);
+  expect(screen.queryByTestId('agent-thread-protocol')).toBeNull();
+  const menu = await openSettings();
+  const preview = within(menu).getByRole('menuitem', { name: /New chat.*ACP v2.*Beta/ });
+  sent.length = 0;
+  await userEvent.click(preview);
+  await vi.waitFor(() =>
+    expect(sent.find((f) => f.op === 'create')).toMatchObject({
+      agent: { id: info.agent.id },
+      acpPreview: true,
+    }),
+  );
+  const creates = sent.filter((f) => f.op === 'create');
+  expect(creates).toHaveLength(1);
+  expect(creates[0]?.prompt).toBeUndefined();
+  expect(creates[0]?.attachments).toBeUndefined();
+});
 
 test('answering a permission request tells the agent which of its choices was picked', async () => {
   const info: ThreadInfo = {

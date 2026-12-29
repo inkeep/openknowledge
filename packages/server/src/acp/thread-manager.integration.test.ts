@@ -122,7 +122,7 @@ cleanUpAfterEachTest();
 const BLOCKING_CONSENT_BUDGET_MS = Math.floor(THREAD_REOPEN_OP_TIMEOUT_MS / 2);
 
 const EXAMPLE_AGENT = fileURLToPath(
-  new URL('examples/agent.js', import.meta.resolve('@agentclientprotocol/sdk')),
+  new URL('examples/agent.js', import.meta.resolve('@agentclientprotocol/sdk-example')),
 );
 
 function stagedSkillPath(localDir: string): string {
@@ -13236,6 +13236,7 @@ describe.skipIf(process.platform === 'win32')('a typed session notice mid-turn',
     manager: AcpThreadManager;
     threadId: string;
     updates: () => Promise<Record<string, unknown>[]>;
+    live: ThreadServerFrame[];
     promptAgain: () => Promise<void>;
   };
 
@@ -13250,6 +13251,10 @@ describe.skipIf(process.platform === 'win32')('a typed session notice mid-turn',
     const ready = (what: string) =>
       waitUntil(() => manager.getInfo(info.threadId)?.status === 'ready', 15_000, what);
     await ready('agent ready');
+    const live: ThreadServerFrame[] = [];
+    await manager.subscribe(info.threadId, 0, (frame) => {
+      live.push(frame);
+    });
 
     const promptAgain = async () => {
       manager.sendPrompt(info.threadId, 'go');
@@ -13260,6 +13265,7 @@ describe.skipIf(process.platform === 'win32')('a typed session notice mid-turn',
     return {
       manager,
       threadId: info.threadId,
+      live,
       promptAgain,
       updates: async () => {
         const events: ThreadEvent[] = [];
@@ -13279,10 +13285,21 @@ describe.skipIf(process.platform === 'win32')('a typed session notice mid-turn',
   const textOf = (updates: Record<string, unknown>[]): string =>
     updates.map((u) => (u.content as { text?: string })?.text ?? '').join('');
 
-  test('never reaches the thread event log, while its turn-mates do', async () => {
-    const updates = await (await startThreadEmittingNotice()).updates();
-
-    expect(new Set(updates.map((u) => u.sessionUpdate))).toEqual(new Set(['agent_message_chunk']));
+  test('delivers a typed notice live without adding it to the saved conversation', async () => {
+    const thread = await startThreadEmittingNotice();
+    const updates = await thread.updates();
+    expect(thread.live.filter((f) => f.op === 'notice')).toEqual([
+      {
+        op: 'notice',
+        threadId: thread.threadId,
+        severity: typedNotice.severity,
+        text: typedNotice.title,
+      },
+    ]);
+    expect(updates.map((u) => u.sessionUpdate)).toEqual([
+      'agent_message_chunk',
+      'agent_message_chunk',
+    ]);
     expect(textOf(updates)).toContain(BEFORE);
     expect(textOf(updates)).toContain(AFTER);
   }, 45_000);

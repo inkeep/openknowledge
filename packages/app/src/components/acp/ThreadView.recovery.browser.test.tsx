@@ -320,6 +320,27 @@ test('a retry still in flight stays busy when an earlier retry answers late', as
   expect(framesOf('retry')).toHaveLength(2);
 });
 
+test('a preview sign-in retry never resends the completed request ahead of held input', async () => {
+  const info = echoThread({
+    acpPreview: 'v2',
+    status: 'auth_required',
+    lastSeq: 3,
+    queue: [{ id: 'held', content: 'wait', ts: 3, held: true }],
+  });
+  mountThread(info, [
+    { kind: 'user_message', content: 'completed request', ts: 1 },
+    { kind: 'turn_started', ts: 1 },
+    { kind: 'turn_ended', stopReason: 'end_turn', ts: 2 },
+    { kind: 'status', status: 'auth_required', failure: { reason: 'auth-required' }, ts: 3 },
+  ]);
+  await userEvent.click(await screen.findByTestId('agent-thread-retry'));
+  const reqId = await nextFrame('retry', 1);
+  const ready = { ...info, status: 'ready' as const };
+  await receive({ op: 'info', info: ready });
+  await receive({ op: 'retried', reqId, info: ready });
+  expect(framesOf('prompt')).toEqual([]);
+});
+
 test('only the latest retry can resend the message stranded at sign-in', async () => {
   const info = echoThread({ status: 'auth_required', lastSeq: 1 });
   mountThread(info, [

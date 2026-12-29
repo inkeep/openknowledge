@@ -2413,6 +2413,9 @@ msgstr "Akordeon"
 msgid "Account menu for {displayName}"
 msgstr "Menu akun {displayName}"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "ACP v2 tidak tersedia untuk {agentName}. Obrolan ini menggunakan ACP v1."
+
 msgid "Actions"
 msgstr "Tindakan"
 
@@ -4685,6 +4688,9 @@ msgstr "Akar konten"
 
 msgid "Content rules"
 msgstr "Aturan konten"
+
+msgid "Context compaction"
+msgstr "Pemadatan konteks"
 
 msgid "Context lost"
 msgstr "Konteks hilang"
@@ -15616,6 +15622,9 @@ msgstr "Stripe akan mencoba menagih kartu lagi. Jika semua percobaan gagal, ruan
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "Stripe akan mencoba menagih kartu lagi. Perbarui kartu untuk mempertahankan {currentPlan}. Jika semua percobaan gagal, langganan berakhir dan ruang kerja menjadi hanya-baca kecuali seorang pemilik berlangganan."
+
+msgid "Subagent"
+msgstr "Subagen"
 
 msgid "subagents"
 msgstr "subagen"

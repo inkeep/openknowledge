@@ -2415,6 +2415,9 @@ msgstr "Аккордеон"
 msgid "Account menu for {displayName}"
 msgstr "Меню аккаунта пользователя {displayName}"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "Для {agentName} недоступен ACP v2. В этом чате используется ACP v1."
+
 msgid "Actions"
 msgstr "Действия"
 
@@ -4687,6 +4690,9 @@ msgstr "Корневая папка содержимого"
 
 msgid "Content rules"
 msgstr "Правила для содержимого"
+
+msgid "Context compaction"
+msgstr "Сжатие контекста"
 
 msgid "Context lost"
 msgstr "Контекст утрачен"
@@ -15618,6 +15624,9 @@ msgstr "Stripe повторит попытку списания с карты. �
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "Stripe повторит списание с карты. Обновите её, чтобы сохранить тариф {currentPlan}. Если все попытки не удадутся, подписка закончится, и рабочее пространство перейдёт в режим только для чтения, если владелец не оформит подписку."
+
+msgid "Subagent"
+msgstr "Субагент"
 
 msgid "subagents"
 msgstr "субагенты"

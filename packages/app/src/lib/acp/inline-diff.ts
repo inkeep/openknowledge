@@ -7,6 +7,17 @@ export type DiffRow =
 const CONTEXT_LINES = 3;
 const COLLAPSE_THRESHOLD = CONTEXT_LINES * 2 + 2;
 
+export function gitPatchRows(patch: string): DiffRow[] {
+  let inHunk = false;
+  return toLines(patch).map((line) => {
+    if (line.startsWith('diff --git ')) inHunk = false;
+    if (line.startsWith('@@')) inHunk = true;
+    if (inHunk && line.startsWith('+')) return { type: 'add', text: line.slice(1) };
+    if (inHunk && line.startsWith('-')) return { type: 'del', text: line.slice(1) };
+    return { type: 'ctx', text: inHunk && line.startsWith(' ') ? line.slice(1) : line };
+  });
+}
+
 function toLines(value: string): string[] {
   const lines = value.split('\n');
   if (lines[lines.length - 1] === '') lines.pop();

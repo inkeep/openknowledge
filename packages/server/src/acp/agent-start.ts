@@ -41,6 +41,7 @@ import type {
 import type { ManagedRuntime, ManagedRuntimeKind } from './managed-runtime.ts';
 import type { AgentCapabilities } from './new-chat-settings/index.ts';
 import type { AgentStartRoute, OpenTimeline } from './open-timeline.ts';
+import { PreviewConnection, PreviewDowngrade } from './preview-connection.ts';
 import { steerModeOf, steerRouteFor } from './steer-route.ts';
 import { type TerminalAuthBase, terminalAuthBaseFor } from './terminal-auth.ts';
 import type { AcpTerminalSet } from './terminals.ts';
@@ -440,6 +441,7 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
         directLaunch !== null);
     const muted = (): boolean =>
       launchSuperseded ||
+      (agent?.conn instanceof PreviewConnection && agent.conn.selectedV1) ||
       (agent !== undefined && recoveryPending(agent)) ||
       !isCurrent(chat, ticket);
     agent = chats.spawn(chat, directLaunch ?? launch, terminals, muted);
@@ -449,7 +451,15 @@ export class AgentStart<Chat extends StartingChat<Ticket>, Ticket extends StartT
     const deadline = startIncludesInstall ? null : initializeDeadline;
     try {
       init = await started.initialize(this.opts.initializeRequest, deadline ?? undefined);
+      if (chat.info.acpPreview === 'pending') chat.info.acpPreview = 'v2';
     } catch (err) {
+      if (err instanceof PreviewDowngrade && chat.info.acpPreview === 'pending') {
+        launchSuperseded = true;
+        await chats.discardFailedLaunch(chat);
+        this.ensureOpen(chat, ticket);
+        chat.info.acpPreview = 'v1';
+        return { relaunch: { acquisition, npxLaunchRecovery, npxStart, repairedLaunch } };
+      }
       this.opts.log.warn({ err, threadId: chat.info.threadId }, '[acp-threads] initialize failed');
       if (err instanceof HandshakeTimeoutError || err instanceof HandshakeWindowSpentError) {
         throw new ThreadOpError('spawn-failed', `initialize failed: ${err.message}`);

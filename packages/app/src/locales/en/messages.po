@@ -2413,6 +2413,9 @@ msgstr "Accordion"
 msgid "Account menu for {displayName}"
 msgstr "Account menu for {displayName}"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+
 msgid "Actions"
 msgstr "Actions"
 
@@ -4685,6 +4688,9 @@ msgstr "Content root"
 
 msgid "Content rules"
 msgstr "Content rules"
+
+msgid "Context compaction"
+msgstr "Context compaction"
 
 msgid "Context lost"
 msgstr "Context lost"
@@ -15616,6 +15622,9 @@ msgstr "Stripe will retry the card. If every retry fails, this workspace moves t
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
+
+msgid "Subagent"
+msgstr "Subagent"
 
 msgid "subagents"
 msgstr "subagents"

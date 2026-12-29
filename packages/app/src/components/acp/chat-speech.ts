@@ -5,7 +5,12 @@ import { t } from '@lingui/core/macro';
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
 import { type StepKind, stepRunLabel, turnEndText } from '@/lib/acp/step-run-copy';
 import { isMissingLogEntry, type ThreadState } from '@/lib/acp/thread-client';
-import type { RenderedItem, ThreadOutput, ThreadRenderModel } from '@/lib/acp/thread-event-model';
+import {
+  agentActivityLabel,
+  type RenderedItem,
+  type ThreadOutput,
+  type ThreadRenderModel,
+} from '@/lib/acp/thread-event-model';
 import { promptFailureHeadline } from '@/lib/acp/thread-install-failure-copy';
 import { segmentRows, type TurnSegment } from '@/lib/acp/transcript-segments';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
@@ -342,11 +347,17 @@ export function useChatSpeech({
     if (soonest !== Infinity) reminder.current = window.setTimeout(speech.wake, soonest - now);
 
     const focused = !hidden && chat.contains(document.activeElement);
-    const latest = focused ? model.lastOutput : model.lastReply;
+    const latest =
+      focused && (info.acpPreview !== 'v2' || model.lastOutput?.kind === 'stopped')
+        ? model.lastOutput
+        : model.lastReply;
     const output = latest !== undefined && latest.seq > mark.output ? latest : undefined;
     const warning = hidden
       ? undefined
-      : model.items.find((item) => item.kind === 'agent_notice' && item.seq > mark.notice);
+      : model.items
+          .filter((item) => item.kind === 'agent_notice')
+          .filter((item) => item.seq > mark.notice)
+          .sort((a, b) => a.seq - b.seq)[0];
     const failures = model.items.filter(
       (item) =>
         item.kind === 'notice' &&
@@ -387,7 +398,13 @@ export function useChatSpeech({
       mark.output = output.seq;
       if (output.kind !== 'stopped') mark.spokenItems = output.until;
     } else if (warning?.kind === 'agent_notice' && warnedAt < failedAt) {
-      const headline = warning.text.split('\n', 1)[0].trim();
+      const headline = [
+        warning.label,
+        agentActivityLabel(warning.status),
+        warning.text.split('\n', 1)[0].trim(),
+      ]
+        .filter(Boolean)
+        .join(' — ');
       speech.say(t`${agentName} reported: ${headline}`);
       mark.notice = warnedAt;
     } else if (failure?.kind === 'notice') {

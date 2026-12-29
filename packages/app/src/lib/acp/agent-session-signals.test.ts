@@ -44,6 +44,23 @@ function replay(events: readonly ThreadEvent[]): {
   return { banners, stoppedWaiting: agentSessionStoppedWaiting(signals) };
 }
 
+test('an unknown outcome is silent and a background decision survives foreground completion', () => {
+  expect(replay([{ kind: 'turn_ended', ts: 2, stopReason: 'unknown' }]).banners).toEqual([]);
+  expect(
+    replay([
+      ...olderLog(1).slice(0, 3),
+      { kind: 'turn_ended', ts: ASKED_AT + 1, stopReason: 'end_turn', pendingDecisions: true },
+      {
+        kind: 'permission_resolved',
+        requestId: 'r1',
+        optionId: 'allow',
+        auto: false,
+        ts: ASKED_AT + 2,
+      },
+    ]).banners,
+  ).toEqual([{ kind: 'raise', state: 'needs-input' }, { kind: 'withdraw' }]);
+});
+
 describe('sessions recorded before resolutions carried a reason', () => {
   test('a request that waited the full timeout counts as expired', () => {
     expect(replay(olderLog(ACP_PERMISSION_TIMEOUT_MS))).toEqual({

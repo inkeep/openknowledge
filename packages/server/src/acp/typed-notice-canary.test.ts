@@ -6,8 +6,6 @@ import {
 } from '@agentclientprotocol/sdk';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-const INVALID_PARAMS = -32602;
-
 const SESSION_ID = 'canary-session';
 
 type Peer = {
@@ -95,7 +93,11 @@ function agentTextNotification(text: string): unknown {
 }
 
 const deliveredText = (peer: Peer): string[] =>
-  peer.delivered.map((n) => (n.update as { content?: { text?: string } }).content?.text ?? '');
+  peer.delivered.flatMap(({ update }) =>
+    update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text'
+      ? [update.content.text]
+      : [],
+  );
 
 async function until(pred: () => boolean, what: string): Promise<void> {
   const deadline = Date.now() + 5_000;
@@ -129,26 +131,31 @@ describe('installed ACP SDK versus a typed session notice', () => {
     expect(deliveredText(peer)).toEqual(['ordinary answer']);
   });
 
-  test('drops a typed notice before it reaches a session-update handler', async () => {
+  test('delivers a typed notice before the next message', async () => {
     const peer = openPeer();
 
     peer.send(typedNoticeNotification());
     peer.send(agentTextNotification('ordinary answer'));
-    await until(
-      () => refusals.length > 0 && peer.delivered.length > 0,
-      'the notice to be refused and the supported update to arrive',
-    );
+    await until(() => peer.delivered.length === 2, 'the notice and the message to arrive');
 
-    expect(peer.delivered.map((n) => n.update.sessionUpdate)).toEqual(['agent_message_chunk']);
+    expect(peer.delivered.map((n) => n.update.sessionUpdate)).toEqual([
+      'notice',
+      'agent_message_chunk',
+    ]);
   });
 
-  test('refuses the typed notice as invalid params rather than ignoring it', async () => {
+  test('retains the title and severity without a protocol refusal', async () => {
     const peer = openPeer();
 
     peer.send(typedNoticeNotification());
-    await until(() => refusals.length > 0, 'the notice to be refused');
+    await until(() => peer.delivered.length === 1, 'the notice to be delivered');
 
-    expect(refusals.map((r) => r.code)).toEqual([INVALID_PARAMS]);
+    expect(peer.delivered[0]?.update).toEqual({
+      sessionUpdate: 'notice',
+      severity: 'warning',
+      title: 'skill bundle exceeded its budget',
+    });
+    expect(refusals).toHaveLength(0);
   });
 
   test('keeps the connection open and still delivers later supported updates', async () => {
@@ -157,7 +164,7 @@ describe('installed ACP SDK versus a typed session notice', () => {
     peer.send(typedNoticeNotification());
     peer.send(agentTextNotification('answer after the notice'));
     peer.send(agentTextNotification('and the one after that'));
-    await until(() => peer.delivered.length >= 2, 'both later updates to arrive');
+    await until(() => peer.delivered.length === 3, 'both later updates to arrive');
 
     expect(peer.connectionState()).toBe('open');
     expect(deliveredText(peer)).toEqual(['answer after the notice', 'and the one after that']);
@@ -170,13 +177,14 @@ describe('installed ACP SDK versus a typed session notice', () => {
     for (let i = 0; i < run; i++) peer.send(typedNoticeNotification());
     peer.send(agentTextNotification('still answering'));
     await until(
-      () => refusals.length >= run && peer.delivered.length > 0,
-      'every notice to be refused and the supported update to arrive',
+      () => peer.delivered.length === run + 1,
+      'every notice and the supported update to arrive',
     );
 
     expect(peer.connectionState()).toBe('open');
     expect(deliveredText(peer)).toEqual(['still answering']);
-    expect(refusals).toHaveLength(run);
+    expect(peer.delivered.filter((n) => n.update.sessionUpdate === 'notice')).toHaveLength(run);
+    expect(refusals).toHaveLength(0);
   });
 
   test('settles the connection once the agent stops writing', async () => {

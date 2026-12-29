@@ -11,7 +11,6 @@ import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep 
 import { pathToFileURL } from 'node:url';
 import {
   methods as acpMethods,
-  type ClientConnection,
   type ContentBlock,
   type CreateElicitationRequest,
   type CreateElicitationResponse,
@@ -21,14 +20,12 @@ import {
   type PermissionOption,
   PROTOCOL_VERSION,
   type PromptCapabilities,
-  type PromptResponse,
   RequestError,
   type RequestPermissionResponse,
   type SessionConfigOption,
   type SessionNotification,
   type SessionUpdate,
   type SetSessionConfigOptionResponse,
-  type StopReason,
   type ToolCallUpdate,
   type ToolKind,
   type WriteTextFileResponse,
@@ -72,6 +69,7 @@ import type {
   ThreadInstallFailureReason,
   ThreadServerFrame,
   ThreadStatus,
+  ThreadStopReason,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
   ACP_PERMISSION_TIMEOUT_MS,
@@ -136,6 +134,7 @@ import { publishAgentFlash } from '../storage/agent-write-flash.ts';
 import { RUNTIME_VERSION } from '../version-constants.ts';
 import type { AgentFileClaims } from './agent-file-claims.ts';
 import {
+  type AgentConnection,
   type AgentSession,
   afterEarlierUpdates,
   type HandshakeDeadline,
@@ -230,6 +229,8 @@ import {
   sandboxEscalatingAgent,
   type ToolCallEvidence,
 } from './permissions.ts';
+import { PreviewConnection } from './preview-connection.ts';
+import { PreviewReplay } from './preview-replay.ts';
 import { ACP_AGENT_EDITOR_IDS, type AcpRegistry, type RegistryAgent } from './registry.ts';
 import {
   requestSteering,
@@ -419,6 +420,7 @@ export function inlineSkillBlock(
 const CREATE_SUBMISSION_WINDOW_MS = 10 * 60 * 1000;
 
 interface CreateThreadParams {
+  acpPreview?: true;
   agent: { source: 'registry' | 'custom'; id: string };
   submissionId?: string;
   clickLead?: ThreadClickLead;
@@ -515,6 +517,7 @@ type SessionStarter = Pick<StartedAgent, 'agent' | 'init'> & Partial<Pick<Starte
 
 interface ThreadRecord {
   info: ThreadInfo;
+  previewOpeningId?: string;
   unclaimed: boolean;
   documentPath?: string;
   agentRef: { source: 'registry' | 'custom'; id: string };
@@ -548,6 +551,7 @@ interface ThreadRecord {
     {
       resolve: (response: RequestPermissionResponse) => void;
       timer: ReturnType<typeof setTimeout>;
+      child: boolean;
       offeredOptionIds: ReadonlySet<string>;
       toolCallId: string;
     }
@@ -557,6 +561,7 @@ interface ThreadRecord {
     {
       resolve: (response: CreateElicitationResponse) => void;
       timer: ReturnType<typeof setTimeout>;
+      child: boolean;
       fields: readonly ElicitationField[];
       toolCallId: string | null;
     }
@@ -642,6 +647,7 @@ interface HeldTake {
 
 interface AfterUpdateDebt {
   cutOff: AfterUpdateCutOff | null;
+  marked?: AfterUpdateCutOff;
   saved: readonly QueuedMessage[];
   restored: readonly QueuedMessage[];
   taken: readonly HeldTake[];
@@ -780,6 +786,7 @@ function isPiBridgeAgent(agentRef: { source: 'registry' | 'custom'; id: string }
 }
 
 interface AcpThreadManagerCommonOptions {
+  readonly acpPreviewAvailable?: boolean;
   contentDir: string | (() => string);
   writeAdmission?: WriteAdmission;
   legacyCwds?: readonly string[];
@@ -1189,7 +1196,7 @@ export class AcpThreadManager {
           },
           terminal: true,
           ...(opts.terminalAuthAvailable === true ? { auth: { terminal: true } } : {}),
-          session: { configOptions: { boolean: {} } },
+          session: { configOptions: { boolean: {} }, notices: {} },
           elicitation: { form: {} },
         },
       },
@@ -1253,7 +1260,7 @@ export class AcpThreadManager {
       },
       dispatch: (t, message, shownAtSeq) => {
         if (this.heldForUpdate) this.holdAtQueueHead(t, { ...message, resendOfSeq: shownAtSeq });
-        else this.dispatchPrompt(t, message, { echo: false });
+        else this.dispatchPrompt(t, { ...message, resendOfSeq: shownAtSeq }, { echo: false });
       },
       forgetTitleHint: (t) => {
         t.titleHint = undefined;
@@ -1312,6 +1319,11 @@ export class AcpThreadManager {
         restart: t.restart,
         awaitingAnswer: awaitingPerson(t),
         liveTerminals: t.agent === null || t.agent.exited ? 0 : t.agent.terminals.liveCount(),
+        previewWorking:
+          t.agent !== null &&
+          !t.agent.exited &&
+          t.agent.conn instanceof PreviewConnection &&
+          (t.agent.conn.visibilityLost || t.agent.conn.backgroundCount > 0),
         closed: t.closed,
         archived: t.info.archived === true,
       });
@@ -1634,6 +1646,7 @@ export class AcpThreadManager {
   }
 
   private async cutOffStillStands(t: ThreadRecord): Promise<boolean> {
+    if (t.afterUpdate.marked && t.afterUpdate.marked === t.afterUpdate.cutOff) return true;
     const cutOffAtSeq = t.afterUpdate.cutOff?.atSeq;
     if (cutOffAtSeq === undefined) return false;
     const { threadId } = t.info;
@@ -1665,13 +1678,26 @@ export class AcpThreadManager {
       this.emitInfo(t);
       return;
     }
-    if (wasCutOff) debt.cutOff = null;
+    if (wasCutOff && !cutOffStillStands) debt.cutOff = null;
     if (wasCutOff && cutOffStillStands) {
-      this.appendEvent(t, { kind: 'continued_after_update', ts: Date.now() });
-      this.flushBroadcast(t);
-      this.emitInfo(t);
+      const cutOff = debt.cutOff;
+      if (cutOff && debt.marked !== cutOff) {
+        debt.marked = cutOff;
+        this.appendEvent(t, { kind: 'continued_after_update', ts: Date.now() });
+        this.flushBroadcast(t);
+        this.emitInfo(t);
+      }
       await this.persistence.whenIdle(t.info.threadId);
-      if (this.heldForUpdate || isThreadClosed(t) || !this.canPromptNow(t)) return;
+      if (
+        !cutOff ||
+        debt.cutOff !== cutOff ||
+        this.heldForUpdate ||
+        isThreadClosed(t) ||
+        !this.canPromptNow(t)
+      )
+        return;
+      debt.cutOff = null;
+      debt.marked = undefined;
       this.dispatchPrompt(
         t,
         { content: AFTER_UPDATE_NOTE },
@@ -1684,8 +1710,23 @@ export class AcpThreadManager {
     this.drainIfIdle(t);
   }
 
+  private resumePreviewInput(t: ThreadRecord) {
+    if (!this.canPromptNow(t) || isThreadClosed(t) || this.heldForUpdate) return;
+    this.firstMessages.send(t);
+    if (owesAfterUpdate(t)) {
+      void this.cutOffStillStands(t)
+        .then((stands) => this.payAfterUpdateDebt(t, stands))
+        .catch((err: unknown) =>
+          this.opts.log.error(
+            { err, threadId: t.info.threadId },
+            '[acp-threads] preview continuation failed',
+          ),
+        );
+    } else this.drainIfIdle(t);
+  }
+
   private canPromptNow(t: ThreadRecord): boolean {
-    return t.turn.kind === 'idle' && this.refusal(t, 'prompt') === null;
+    return t.turn.kind === 'idle' && !previewUnavailable(t) && this.refusal(t, 'prompt') === null;
   }
 
   private saveQueueForAfterUpdate(t: ThreadRecord): void {
@@ -1796,7 +1837,10 @@ export class AcpThreadManager {
     for (const meta of metas) {
       const threadId = meta.info.threadId;
       if (this.threads.has(threadId)) continue;
-      this.threads.set(threadId, rehydratedRecord(meta, this.opts.globalDir));
+      const record = rehydratedRecord(meta, this.opts.globalDir);
+      if (this.opts.acpPreviewAvailable) record.info.acpPreviewAvailable = true;
+      else delete record.info.acpPreviewAvailable;
+      this.threads.set(threadId, record);
     }
     if (metas.length > 0) {
       this.opts.log.info({ count: metas.length }, '[acp-threads] rehydrated archived threads');
@@ -2036,6 +2080,12 @@ export class AcpThreadManager {
   ): Promise<ThreadInfo> {
     const receivedAt = this.openClock();
     if (owner !== undefined) this.intentsInCheck.delete(owner);
+    if (params.acpPreview !== undefined) {
+      if (params.acpPreview !== true || !this.opts.acpPreviewAvailable)
+        throw new ThreadOpError('bad-frame', 'ACP preview is unavailable');
+      if (owner !== undefined) this.withdrawIntent(owner, 'withdrawn');
+      return { ...(await this.openThread(params)).info };
+    }
     const claim = this.destroyed ? null : await this.early.claim(params, owner);
     if (claim?.kind === 'claimed' && claim.adopt()) {
       const claimed = this.adoptUnclaimed(claim.record, params, receivedAt);
@@ -2204,6 +2254,8 @@ export class AcpThreadManager {
             ? {}
             : { attachmentDraftId: params.attachmentDraftId }),
           agent: agentInfo,
+          ...(this.opts.acpPreviewAvailable ? { acpPreviewAvailable: true } : {}),
+          ...(params.acpPreview ? { acpPreview: 'pending' as const } : {}),
           title: agentInfo.name,
           status: 'spawning',
           createdAt: now,
@@ -2613,69 +2665,123 @@ export class AcpThreadManager {
       this.opts.attachmentSources === 'project' && this.opts.hostFileAccess !== false
         ? this.opts
         : null;
-    const conn = agent.connect({
-      requestPermission: (toolCall, options, requestMeta) =>
-        this.handlePermissionRequest(record, agent, toolCall, options, requestMeta),
-      createElicitation: (request) => this.handleElicitationRequest(record, agent, request),
-      files:
-        brainOptions === null
-          ? null
-          : {
-              read: async (path, line, limit) => {
-                this.touchTurnActivity(record);
-                try {
-                  return await this.handleFsRead(brainOptions, path, line, limit);
-                } catch (err) {
-                  this.opts.log.warn(
-                    {
-                      kind: 'file-read-failed',
-                      threadId: record.info.threadId,
-                      agentId: record.info.agent.id,
-                    },
-                    '[acp-threads] agent file read failed',
-                  );
-                  throw err;
-                }
+    const conn = agent.connect(
+      {
+        requestPermission: (toolCall, options, requestMeta, signal, child) =>
+          this.handlePermissionRequest(
+            record,
+            agent,
+            toolCall,
+            options,
+            requestMeta,
+            signal,
+            child,
+          ),
+        createElicitation: (request, signal, child) =>
+          this.handleElicitationRequest(record, agent, request, signal, child),
+        files:
+          brainOptions === null
+            ? null
+            : {
+                read: async (path, line, limit) => {
+                  this.touchTurnActivity(record);
+                  try {
+                    return await this.handleFsRead(brainOptions, path, line, limit);
+                  } catch (err) {
+                    this.opts.log.warn(
+                      {
+                        kind: 'file-read-failed',
+                        threadId: record.info.threadId,
+                        agentId: record.info.agent.id,
+                      },
+                      '[acp-threads] agent file read failed',
+                    );
+                    throw err;
+                  }
+                },
+                write: async (path, content) => {
+                  try {
+                    return await this.handleFsWrite(brainOptions, record, path, content);
+                  } catch (err) {
+                    this.opts.log.warn(
+                      {
+                        kind: 'file-write-failed',
+                        threadId: record.info.threadId,
+                        agentId: record.info.agent.id,
+                      },
+                      '[acp-threads] agent file write failed',
+                    );
+                    throw err;
+                  }
+                },
               },
-              write: async (path, content) => {
-                try {
-                  return await this.handleFsWrite(brainOptions, record, path, content);
-                } catch (err) {
-                  this.opts.log.warn(
-                    {
-                      kind: 'file-write-failed',
-                      threadId: record.info.threadId,
-                      agentId: record.info.agent.id,
-                    },
-                    '[acp-threads] agent file write failed',
-                  );
-                  throw err;
-                }
-              },
-            },
-      sessionUpdate: (notification) => this.handleSessionUpdate(record, notification),
-      activity: () => this.touchTurnActivity(record),
-      connectionClosed: async (failure) => {
-        await agent.drainStderr();
-        if (record.agent !== agent || muted()) return;
-        if (failure !== null) {
-          this.opts.log.warn(
-            { err: failure.err, threadId: record.info.threadId },
-            '[acp-threads] agent connection closed with error',
+        sessionUpdate: (notification) => this.handleSessionUpdate(record, notification),
+        visibilityRestored: (error) => {
+          if (record.agent !== agent || isThreadClosed(record) || record.turn.kind !== 'idle')
+            return;
+          if (error) {
+            this.holdUnsentInput(record);
+            this.holdWaitingPreview(record);
+            void this.reportPromptFailure(record, agent, error);
+          } else if (record.info.status === 'ready' && !awaitingPerson(record)) {
+            this.resumePreviewInput(record);
+          }
+        },
+        foregroundStarted: () => {
+          if (
+            record.agent === agent &&
+            (record.info.status === 'ready' ||
+              (record.info.status === 'awaiting_permission' && hasOpenSession(record))) &&
+            !isThreadClosed(record)
+          )
+            this.resumePreviewForeground(record, agent);
+        },
+        awaitingDecision: () => awaitingPerson(record),
+        previewEvent: (event) => {
+          if (record.agent !== agent || record.suppressUpdates) return;
+          if (event.kind === 'session_update') {
+            const { update } = event;
+            if (
+              (update.sessionUpdate === 'tool_call' ||
+                update.sessionUpdate === 'tool_call_update') &&
+              openKnowledgeServerTool(acpReportedToolIdentity(record.info.agent.id, update)) !==
+                null
+            )
+              rememberOpenKnowledgeToolCall(record, update.toolCallId);
+            const kept = limitStreamedOutput(
+              boundSessionUpdateForLog(update),
+              record.streamedOutput,
+            );
+            if (kept) this.appendEvent(record, { ...event, update: kept });
+          } else this.appendEvent(record, event);
+        },
+        terminalUpdate: (event) => {
+          if (record.agent === agent && !record.suppressUpdates) this.appendEvent(record, event);
+        },
+        activity: () => this.touchTurnActivity(record),
+        connectionClosed: async (failure) => {
+          await agent.drainStderr();
+          if (record.agent !== agent || muted()) return;
+          if (failure !== null) {
+            this.opts.log.warn(
+              { err: failure.err, threadId: record.info.threadId },
+              '[acp-threads] agent connection closed with error',
+            );
+          }
+          if (failure === null) {
+            this.transition(record, 'connection-closed', 'agent connection closed');
+            return;
+          }
+          const { err } = failure;
+          this.transition(
+            record,
+            'connection-failed',
+            `agent connection failed: ${err instanceof Error ? err.message : String(err)}`,
           );
-        }
-        if (failure === null) {
-          this.transition(record, 'connection-closed', 'agent connection closed');
-          return;
-        }
-        const { err } = failure;
-        this.transition(
-          record,
-          'connection-failed',
-          `agent connection failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        },
       },
-    });
+      record.info.acpPreview === 'pending' || record.info.acpPreview === 'v2',
+    );
     if (conn === null) {
       throw new ThreadOpError('spawn-failed', 'agent process has no stdio');
     }
@@ -3600,7 +3706,7 @@ export class AcpThreadManager {
     );
     this.logOpenTimeline(record, ticket, launch.kind);
 
-    this.firstMessages.send(record);
+    if (record.turn.kind === 'idle' && !previewUnavailable(record)) this.firstMessages.send(record);
     if (isCurrentLaunch(record, ticket) && launch.kind === 'npx')
       await launch.incompleteClaude?.confirm();
   }
@@ -3674,6 +3780,28 @@ export class AcpThreadManager {
       }
       throw err;
     }
+    if (target.kind === 'saved' && agent.conn instanceof PreviewConnection) {
+      const history = new PreviewReplay();
+      try {
+        if (record.baseSeq > 0) {
+          await this.persistence.whenIdle(record.info.threadId);
+          await this.persistence.readEvents(
+            record.info.threadId,
+            Math.max(0, record.baseSeq - REPLAY_CHUNK_SIZE),
+            record.baseSeq,
+            (_, events) => history.remember(events),
+          );
+        }
+        history.remember(record.events);
+        agent.conn.history = history;
+      } catch (err) {
+        this.opts.log.warn(
+          { err, threadId: record.info.threadId },
+          '[acp-threads] preview history unavailable; restoring current activity only',
+        );
+        agent.conn.history = new PreviewReplay();
+      }
+    }
     const { servers: mcpServers } = builtMcp;
     if (!isCurrentLaunch(record, ticket)) return 'superseded';
     record.hostedMarker = builtMcp.hostedMarker;
@@ -3690,6 +3818,12 @@ export class AcpThreadManager {
     let result: SessionOpenResult<Promise<T> | null>;
     try {
       result = await agent.openSession(target, {
+        previewOptions: (configOptions, availableCommands) => {
+          if (!isCurrentLaunch(record, ticket) || record.agent !== agent) return;
+          record.info.configOptions = configOptions;
+          record.info.availableCommands = availableCommands;
+          this.emitInfo(record);
+        },
         cwd: record.cwd,
         additionalDirectories: record.additionalDirectories ?? [],
         mcpServers,
@@ -3778,6 +3912,7 @@ export class AcpThreadManager {
         record.settingsBeforeResume = null;
         record.envNotePending = true;
         this.transition(record, 'session-resumed');
+        this.resumePreviewForeground(record, agent);
         return true;
       },
       started.session,
@@ -3958,6 +4093,7 @@ export class AcpThreadManager {
     }
     record.settingsBeforeResume = null;
     this.transition(record, 'session-opened');
+    this.resumePreviewForeground(record, agent);
     return true;
   }
 
@@ -4084,7 +4220,11 @@ export class AcpThreadManager {
         t.openTurnOnDisk = null;
         this.appendEvent(t, { kind: 'turn_ended', stopReason: 'cancelled', ts });
       }
-      this.firstMessages.showAtResume(t, launchFirstMessage({ prompt, attachments }));
+      const openingMessage = launchFirstMessage({ prompt, attachments });
+      if (t.info.acpPreview === 'v2' && openingMessage) {
+        this.holdAtQueueHead(t, openingMessage);
+        t.previewOpeningId = t.info.queue?.[0]?.id;
+      } else this.firstMessages.showAtResume(t, openingMessage);
       this.transition(t, 'resume');
       onReopening?.();
       const savedSettings: SavedSessionSettings = {
@@ -4120,6 +4260,7 @@ export class AcpThreadManager {
         );
         if (handshake === null) throw threadClosedDuring('resume');
         const { agent, init, launch } = handshake;
+
         t.info.resumable = resumableFromCapabilities(init);
         const resumeWith = async (session: OpenedSession): Promise<void> => {
           if (!isCurrentLaunch(t, ticket)) throw threadClosedDuring('resume');
@@ -4131,7 +4272,9 @@ export class AcpThreadManager {
           t.settingsBeforeResume = null;
           if (t.envFingerprint !== contextFingerprint(this.environmentContext(t)))
             t.envNotePending = true;
+          if (t.info.status === 'auth_required' || t.info.status === 'error') return;
           this.transition(t, 'session-resumed');
+          this.resumePreviewForeground(t, agent);
           this.opts.agentPresenceBroadcaster?.announceReturn(this.presenceKey(t));
           this.opts.log.info(
             {
@@ -4143,7 +4286,7 @@ export class AcpThreadManager {
             '[acp-threads] thread resumed',
           );
           this.logOpenTimeline(t, ticket, launch.kind);
-          this.firstMessages.send(t);
+          if (t.turn.kind === 'idle' && !previewUnavailable(t)) this.firstMessages.send(t);
           this.leaveRestart(t);
           await this.payAfterUpdateDebt(t, prompt === undefined && cutOffStillStands);
           this.drainIfIdle(t);
@@ -4271,7 +4414,11 @@ export class AcpThreadManager {
       }
       if (!ownsLaunchFailure(t, ticket)) throw threadClosedDuring('retry');
       const settled = this.getInfo(threadId)?.status;
-      if (settled === 'ready' || settled === 'running') {
+      if (
+        settled === 'ready' ||
+        settled === 'running' ||
+        (settled === 'awaiting_permission' && hasOpenSession(t))
+      ) {
         this.opts.log.info(
           { threadId, agentId: t.info.agent.id },
           '[acp-threads] thread retry succeeded',
@@ -4430,15 +4577,22 @@ export class AcpThreadManager {
     };
   }
 
-  private async requestAuthenticate(conn: ClientConnection, methodId: string): Promise<void> {
+  private async requestAuthenticate(conn: AgentConnection, methodId: string): Promise<void> {
     await settleWithin(
-      conn.agent.request(acpMethods.agent.authenticate, { methodId }),
+      conn instanceof PreviewConnection
+        ? conn.authenticate(methodId)
+        : conn.agent.request(acpMethods.agent.authenticate, { methodId }),
       this.authenticateTimeoutMs,
       () => new AuthenticateTimeoutError(),
     );
   }
 
   private async abortResume(t: ThreadRecord, failure: ThreadFailureDetail): Promise<void> {
+    if (t.previewOpeningId) {
+      const remaining = t.info.queue?.filter((m) => m.id !== t.previewOpeningId);
+      t.info.queue = remaining?.length ? remaining : undefined;
+      t.previewOpeningId = undefined;
+    }
     t.launchTicket = null;
     restoreSettingsBeforeResume(t);
     if (isThreadClosed(t)) {
@@ -4548,6 +4702,10 @@ export class AcpThreadManager {
       this.holdAtQueueHead(t, steer);
       return;
     }
+    if (t.turn.kind === 'idle' && previewUnavailable(t)) {
+      this.holdAtQueueHead(t, steer);
+      return;
+    }
     if (t.turn.kind === 'idle') {
       this.dispatchPrompt(t, steer);
       return;
@@ -4595,7 +4753,7 @@ export class AcpThreadManager {
     attachments: readonly AttachmentPart[] | undefined,
     write: (
       blocks: ContentBlock[],
-      conn: ClientConnection,
+      conn: AgentConnection,
       dropped: DroppedParts,
     ) => Promise<Answer>,
     opensTurn = false,
@@ -4631,7 +4789,9 @@ export class AcpThreadManager {
         if (turnCancelRequested(t.turn)) throw new PromptCancelledBeforeDispatchError();
         this.noteAttachmentsNotSent(t, steer.attachments, dropped);
         return settleAfterEarlierUpdates(
-          conn.agent.request(acpMethods.agent.session.prompt, { sessionId, prompt: blocks }),
+          conn instanceof PreviewConnection
+            ? conn.prompt(sessionId, blocks, () => turnCancelRequested(t.turn))
+            : conn.agent.request(acpMethods.agent.session.prompt, { sessionId, prompt: blocks }),
         );
       },
     );
@@ -4685,6 +4845,8 @@ export class AcpThreadManager {
           });
         }
         this.noteAttachmentsNotSent(t, steer.attachments, dropped);
+        if (conn instanceof PreviewConnection)
+          throw new Error('This chat does not support the steering extension');
         return requestSteering(conn.agent, sessionId, blocks);
       },
     ).catch(
@@ -4715,6 +4877,8 @@ export class AcpThreadManager {
           this.keepUndeliveredSteer(t, agent, request, steer, outcome);
         }
         await afterEarlierUpdates();
+        // UPSTREAM(@agentclientprotocol/sdk@2.16.1): replies and the adjacent steer echo now dispatch one per MessageChannel task, across the poll phase.
+        if (outcome.kind === 'delivered') await afterEarlierUpdates();
         this.settleTurnRequest(t, agent, request, null);
       })
       .catch((err: unknown) => {
@@ -4790,10 +4954,29 @@ export class AcpThreadManager {
     }
   }
 
+  private holdWaitingPreview(t: ThreadRecord): void {
+    if (!(t.agent?.conn instanceof PreviewConnection)) return;
+    const waiting = this.firstMessages.unsent(t);
+    if (!waiting) return;
+    this.firstMessages.forget(t);
+    t.info.queue = [
+      { ...queuedFromSteer(steerMessage(waiting)), held: true },
+      ...(t.info.queue ?? []),
+    ];
+    this.emitInfo(t);
+  }
+
   private parkAndCancel(t: ThreadRecord, steer: SteerMessage): void {
     if (this.stepTurn(t, { kind: 'steer', steer }).kind === 'refuse') throw noLiveSession();
     t.info.lastActivityAt = Date.now();
     this.emitInfo(t);
+    this.holdWaitingPreview(t);
+    if (t.previewOpeningId && t.info.queue) {
+      t.info.queue = t.info.queue.map((m) =>
+        m.id === t.previewOpeningId ? { ...m, held: true } : m,
+      );
+      this.emitInfo(t);
+    }
     this.sendCancel(t, 'steered');
   }
 
@@ -4922,6 +5105,22 @@ export class AcpThreadManager {
       '[acp-threads] turn stalled: no agent activity',
     );
     this.emitInfo(t);
+  }
+
+  private resumePreviewForeground(t: ThreadRecord, agent: AgentSession): void {
+    if (!(agent.conn instanceof PreviewConnection) || t.turn.kind !== 'idle') return;
+    if (awaitingPerson(t) && t.info.status === 'ready') this.transition(t, 'background-question');
+    const running = agent.conn.resumeForeground();
+    if (!running) return;
+    const at = Date.now();
+    const request = this.nextTurnRequest();
+    t.agentActivityAt = at;
+    this.stepTurn(t, { kind: 'started', at, request });
+    this.appendEvent(t, { kind: 'turn_started', ts: at });
+    this.transition(t, 'turn-started');
+    if ([...t.pendingPermissions.values(), ...t.pendingElicitations.values()].some((q) => !q.child))
+      this.transition(t, 'permission-requested');
+    this.settleWhenAnswered(t, agent, request, running);
   }
 
   private openResumedTurn(t: ThreadRecord): void {
@@ -5073,7 +5272,7 @@ export class AcpThreadManager {
 
   private logTurnEnded(
     t: ThreadRecord,
-    outcome: StopReason | 'failed',
+    outcome: ThreadStopReason | 'failed',
     turn: ThreadTurnState,
   ): void {
     this.opts.log.info(
@@ -5130,7 +5329,12 @@ export class AcpThreadManager {
   }
 
   private startsTurnNow(t: ThreadRecord): boolean {
-    return t.turn.kind === 'idle' && !this.firstMessages.holdsBackPrompts(t) && !this.heldForUpdate;
+    return (
+      t.turn.kind === 'idle' &&
+      !previewUnavailable(t) &&
+      !this.firstMessages.holdsBackPrompts(t) &&
+      !this.heldForUpdate
+    );
   }
 
   private drainIfIdle(t: ThreadRecord): void {
@@ -5148,6 +5352,7 @@ export class AcpThreadManager {
     const index = queue.findIndex((m) => m.held !== true);
     if (index === -1) return null;
     const next = queue[index];
+    if (next?.id === t.previewOpeningId) t.previewOpeningId = undefined;
     const rest = [...queue.slice(0, index), ...queue.slice(index + 1)];
     t.info.queue = rest.length > 0 ? rest : undefined;
     return next ?? null;
@@ -5182,9 +5387,24 @@ export class AcpThreadManager {
   async renameThread(threadId: string, rawTitle: string): Promise<ThreadInfo> {
     const t = this.mustGet(threadId);
     this.admit(t, 'rename');
-    const title = clampThreadTitle(rawTitle);
+    let title = clampThreadTitle(rawTitle);
     if (title === '' || title === t.info.title) return { ...t.info };
     await this.ensureLogResolved(t);
+    const conn = connectionOf(t);
+    if (
+      conn instanceof PreviewConnection &&
+      t.sessionId &&
+      t.agent?.init?.agentCapabilities?.sessionCapabilities?.title
+    ) {
+      const saved = await settleWithin(
+        conn.setTitle(t.sessionId, title),
+        this.handshakeTimeoutMs,
+        () => new ThreadOpError('not-ready', 'Title change timed out'),
+      );
+      if (connectionOf(t) !== conn || isThreadClosed(t))
+        throw new ThreadOpError('not-ready', 'Chat closed while renaming');
+      title = clampThreadTitle(saved.title);
+    }
     t.info.title = title;
     this.appendEvent(t, { kind: 'title_changed', title, ts: Date.now() });
     this.flushBroadcast(t);
@@ -5208,11 +5428,18 @@ export class AcpThreadManager {
     t.afterUpdate.noteSentLast = false;
     this.promptedAgents.add(agent);
     const { content, attachments } = message;
+    const preview = agent.conn instanceof PreviewConnection;
+    let admitted = !preview;
+    const beforeCheck = t.afterUpdate.cutOff;
+    const beforeEnv = t.envNotePending;
+    const previousFailures = t.routeFailures;
     const checkFirst =
       opts.forAssistantOnly !== true && !content.startsWith('/') && this.checkBeforeNextPrompt(t);
     if (opts.echo) {
       this.echoUserMessage(t, content, attachments, message.shownAs, message.resendOfSeq);
     }
+
+    const shownAt = opts.echo ? t.info.lastSeq : message.resendOfSeq;
     let wireText = content;
     let skillBlock: ContentBlock | null = null;
     if (t.envNotePending && !content.startsWith('/')) {
@@ -5274,16 +5501,37 @@ export class AcpThreadManager {
           ...blocks,
           ...(skillBlock === null ? [] : [skillBlock]),
         ];
+        const outgoing = opts.forAssistantOnly === true ? prompt.map(assistantOnly) : prompt;
         return settleAfterEarlierUpdates(
-          conn.agent.request(acpMethods.agent.session.prompt, {
-            sessionId,
-            prompt: opts.forAssistantOnly === true ? prompt.map(assistantOnly) : prompt,
-          }),
+          conn instanceof PreviewConnection
+            ? conn.prompt(
+                sessionId,
+                outgoing,
+                () => t.closed || turnCancelRequested(t.turn),
+                () => {
+                  admitted = true;
+                },
+              )
+            : conn.agent.request(acpMethods.agent.session.prompt, { sessionId, prompt: outgoing }),
         );
       },
       true,
     );
-    this.settleWhenAnswered(t, agent, request, sent);
+    const guarded = preview
+      ? sent.finally(() => {
+          if (admitted || t.agent !== agent || isThreadClosed(t)) return;
+          if (checkFirst && t.afterUpdate.cutOff === null) t.afterUpdate.cutOff = beforeCheck;
+          if (beforeEnv) t.envNotePending = true;
+          if (!content.startsWith('/') && previousFailures !== t.routeFailures)
+            t.routeFailures = [...previousFailures, ...t.routeFailures].slice(-5);
+          if (!opts.forAssistantOnly) {
+            const held = queuedFromSteer(steerMessage({ ...message, resendOfSeq: shownAt }));
+            t.info.queue = [{ ...held, held: true }, ...(t.info.queue ?? [])];
+            this.emitInfo(t);
+          }
+        })
+      : sent;
+    this.settleWhenAnswered(t, agent, request, guarded);
   }
 
   private preparePromptBlocks<Sent>(
@@ -5293,7 +5541,7 @@ export class AcpThreadManager {
     attachments: readonly AttachmentPart[] | undefined,
     send: (
       blocks: ContentBlock[],
-      conn: ClientConnection,
+      conn: AgentConnection,
       dropped: DroppedParts,
     ) => Sent | Promise<Sent>,
   ): Promise<Sent> {
@@ -5312,7 +5560,7 @@ export class AcpThreadManager {
       (requested) => this.confinePath(requested, contentDir),
       { ...conversionDeps, contentDir, sessionCwd: t.cwd },
     ).then((built) => {
-      if (t.agent !== agent) throw noLiveSession();
+      if (t.closed || t.agent !== agent) throw noLiveSession();
       const conn = connectionOf(t);
       if (t.sessionId === null || conn === null) {
         throw noLiveSession();
@@ -5371,7 +5619,7 @@ export class AcpThreadManager {
     t: ThreadRecord,
     agent: AgentSession,
     request: TurnRequestId,
-    sent: Promise<PromptResponse>,
+    sent: Promise<{ stopReason: ThreadStopReason }>,
   ): void {
     sent
       .then(
@@ -5411,10 +5659,17 @@ export class AcpThreadManager {
     return true;
   }
 
-  private appendTurnEnd(t: ThreadRecord, before: ThreadTurnState, stopReason: StopReason): void {
+  private appendTurnEnd(
+    t: ThreadRecord,
+    before: ThreadTurnState,
+    stopReason: ThreadStopReason,
+  ): void {
     this.appendEvent(t, {
       kind: 'turn_ended',
       stopReason,
+      ...(t.agent?.conn instanceof PreviewConnection && awaitingPerson(t)
+        ? { pendingDecisions: true as const }
+        : {}),
       ...(stopReason === 'cancelled' && turnStoppedUnwatched(before)
         ? { unwatchedMs: this.unwatchedTurnCancelMs }
         : {}),
@@ -5432,6 +5687,44 @@ export class AcpThreadManager {
     this.appendTurnEnd(t, before, stopReason);
     this.turnEndedDuringUpdate(t, stopReason === 'cancelled' ? 'cancelled' : 'finished');
     const live = hasOpenSession(t);
+    if (
+      live &&
+      agent.conn instanceof PreviewConnection &&
+      stop.kind === 'failed' &&
+      (!turnCancelRequested(before) || isAuthRequiredError(stop.error))
+    ) {
+      this.holdWaitingPreview(t);
+      this.holdUnsentInput(t);
+      if (before.kind === 'steering')
+        t.info.queue = [{ ...queuedFromSteer(before.steer), held: true }, ...(t.info.queue ?? [])];
+      void this.reportPromptFailure(t, agent, stop.error);
+      return;
+    }
+    if (live && agent.conn instanceof PreviewConnection) {
+      this.resumePreviewForeground(t, agent);
+      if (agent.conn.visibilityLost) {
+        if (before.kind === 'steering') this.holdAtQueueHead(t, before.steer);
+        this.transition(t, 'turn-ended');
+        return;
+      }
+      if (t.turn.kind !== 'idle') {
+        if (before.kind === 'steering') {
+          t.info.queue = [queuedFromSteer(before.steer), ...(t.info.queue ?? [])];
+          this.emitInfo(t);
+        }
+        return;
+      }
+      if (awaitingPerson(t)) {
+        if (before.kind === 'steering') this.holdAtQueueHead(t, before.steer);
+        this.transition(t, 'permission-requested');
+        return;
+      }
+      if (this.firstMessages.holdsBackPrompts(t)) {
+        this.transition(t, 'turn-ended');
+        this.firstMessages.send(t);
+        return;
+      }
+    }
     if (before.kind === 'steering') {
       if (this.heldForUpdate) {
         this.holdAtQueueHead(t, before.steer);
@@ -5504,6 +5797,7 @@ export class AcpThreadManager {
     const shown =
       t.info.queue !== undefined || t.turn.kind === 'steering' || t.turn.kind === 'stalled';
     if (event.kind === 'stop') this.userStoppedDuringUpdate(t);
+    this.holdWaitingPreview(t);
     this.holdUnsentInput(t);
     this.stepTurn(t, event);
     if (shown) this.emitInfo(t);
@@ -5521,16 +5815,20 @@ export class AcpThreadManager {
     const conn = connectionOf(t);
     if (conn === null || t.sessionId === null) return;
     t.cancelsSent += 1;
-    this.failPendingPermissions(t, reason);
-    this.restoreRunningAfterPermission(t);
-    conn.agent
-      .notify(acpMethods.agent.session.cancel, { sessionId: t.sessionId })
-      .catch((err: unknown) => {
-        this.opts.log.debug(
-          { err, threadId: t.info.threadId },
-          '[acp-threads] cancel notification never reached the agent',
-        );
-      });
+    if (!(conn instanceof PreviewConnection)) {
+      this.failPendingPermissions(t, reason);
+      this.restoreRunningAfterPermission(t);
+    }
+    const cancelling =
+      conn instanceof PreviewConnection
+        ? conn.cancel(t.sessionId)
+        : conn.agent.notify(acpMethods.agent.session.cancel, { sessionId: t.sessionId });
+    cancelling.catch((err: unknown) => {
+      this.opts.log.debug(
+        { err, threadId: t.info.threadId },
+        '[acp-threads] cancel notification never reached the agent',
+      );
+    });
   }
 
   setMode(threadId: string, modeId: string): Promise<boolean> {
@@ -5905,7 +6203,28 @@ export class AcpThreadManager {
 
   private restoreRunningAfterPermission(t: ThreadRecord): void {
     if (t.resumedTurn !== null) this.armResumedQuiet(t);
-    if (!awaitingPerson(t) && t.turn.kind !== 'idle') {
+    if (t.agent?.conn instanceof PreviewConnection) t.agent.conn.decisionChanged();
+    if (
+      !awaitingPerson(t) &&
+      t.turn.kind === 'idle' &&
+      t.agent?.conn instanceof PreviewConnection &&
+      t.info.status === 'awaiting_permission' &&
+      !t.closed
+    ) {
+      this.transition(t, 'turn-ended');
+      if (t.agent) this.resumePreviewForeground(t, t.agent);
+      if (t.turn.kind === 'idle') this.resumePreviewInput(t);
+    } else if (
+      t.turn.kind !== 'idle' &&
+      !(
+        t.agent?.conn instanceof PreviewConnection &&
+        t.agent.conn.requiresAction &&
+        awaitingPerson(t)
+      ) &&
+      ![...t.pendingPermissions.values(), ...t.pendingElicitations.values()].some(
+        (question) => !question.child,
+      )
+    ) {
       this.transition(t, 'permission-settled');
     }
   }
@@ -5941,6 +6260,12 @@ export class AcpThreadManager {
     t.launchTicket = null;
     this.failPendingPermissions(t, 'closed');
     this.failPendingConsents(t);
+    if (byUser && t.agent?.conn instanceof PreviewConnection)
+      await t.agent.conn
+        .closeSession()
+        .catch((err: unknown) =>
+          this.opts.log.warn({ err, threadId }, '[acp-threads] closing preview session failed'),
+        );
     this.logTurnCancelled(t);
     await this.stopAgentProcess(
       t,
@@ -6090,15 +6415,23 @@ export class AcpThreadManager {
     toolCall: ToolCallUpdate,
     options: PermissionOption[],
     requestMeta?: unknown,
+    signal?: AbortSignal,
+    child = false,
   ): Promise<RequestPermissionResponse> {
     this.touchTurnActivity(record);
-    if (turnCancelRequested(record.turn)) return { outcome: { outcome: 'cancelled' } };
+    if (signal?.aborted || (!signal && turnCancelRequested(record.turn)))
+      return { outcome: { outcome: 'cancelled' } };
     const cancelsBefore = record.cancelsSent;
     const evidence = mergeToolCallEvidence(
       await reportedToolCall(record, agent, toolCall, requestMeta, this.opts.log),
       toolCall,
     );
-    if (!ownsLiveChat(record, agent) || record.cancelsSent !== cancelsBefore)
+    if (
+      !ownsLiveChat(record, agent) ||
+      record.closed ||
+      signal?.aborted ||
+      (!signal && record.cancelsSent !== cancelsBefore)
+    )
       return { outcome: { outcome: 'cancelled' } };
     const presented: ToolCallUpdate = {
       ...toolCall,
@@ -6115,27 +6448,36 @@ export class AcpThreadManager {
       options,
       ts: Date.now(),
     });
-    if (record.turn.kind !== 'idle') this.transition(record, 'permission-requested');
+    if (!child && record.turn.kind !== 'idle') this.transition(record, 'permission-requested');
+    else if (signal && record.turn.kind === 'idle') this.transition(record, 'background-question');
     return new Promise<RequestPermissionResponse>((resolvePromise) => {
-      const timer = setTimeout(() => {
-        record.pendingPermissions.delete(requestId);
+      const abort = () => finish('cancelled');
+      const finish = (reason: 'cancelled' | 'timeout') => {
+        if (!record.pendingPermissions.delete(requestId)) return;
+        clearTimeout(timer);
         this.appendEvent(record, {
           kind: 'permission_resolved',
           requestId,
           optionId: null,
           auto: true,
-          reason: 'timeout',
+          reason,
           ts: Date.now(),
         });
         this.restoreRunningAfterPermission(record);
         resolvePromise({ outcome: { outcome: 'cancelled' } });
-      }, this.permissionTimeoutMs);
+      };
+      const timer = setTimeout(() => finish('timeout'), this.permissionTimeoutMs);
+      signal?.addEventListener('abort', abort, { once: true });
       timer.unref?.();
       record.pendingPermissions.set(requestId, {
+        child,
         timer,
         offeredOptionIds: new Set(options.map((o) => o.optionId)),
         toolCallId: toolCall.toolCallId,
-        resolve: resolvePromise,
+        resolve: (response) => {
+          signal?.removeEventListener('abort', abort);
+          resolvePromise(response);
+        },
       });
       this.cutOffIfQuiet(record);
     });
@@ -6145,9 +6487,16 @@ export class AcpThreadManager {
     record: ThreadRecord,
     agent: AgentSession,
     request: CreateElicitationRequest,
+    signal?: AbortSignal,
+    child = false,
   ): Promise<CreateElicitationResponse> {
     this.touchTurnActivity(record);
-    if (!ownsLiveChat(record, agent) || turnCancelRequested(record.turn))
+    if (
+      !ownsLiveChat(record, agent) ||
+      record.closed ||
+      signal?.aborted ||
+      (!signal && turnCancelRequested(record.turn))
+    )
       return Promise.resolve({ action: 'cancel' });
     const fields =
       request.mode === 'form' && 'requestedSchema' in request
@@ -6170,30 +6519,39 @@ export class AcpThreadManager {
       fields,
       ts: Date.now(),
     });
-    if (record.turn.kind !== 'idle') this.transition(record, 'permission-requested');
+    if (!child && record.turn.kind !== 'idle') this.transition(record, 'permission-requested');
+    else if (signal && record.turn.kind === 'idle') this.transition(record, 'background-question');
     return new Promise<CreateElicitationResponse>((resolvePromise) => {
-      const timer = setTimeout(() => {
-        record.pendingElicitations.delete(requestId);
+      const abort = () => finish('cancelled');
+      const finish = (reason: 'cancelled' | 'timeout') => {
+        if (!record.pendingElicitations.delete(requestId)) return;
+        clearTimeout(timer);
         this.appendEvent(record, {
           kind: 'elicitation_resolved',
           requestId,
           action: 'cancel',
           auto: true,
-          reason: 'timeout',
+          reason,
           ts: Date.now(),
         });
         this.restoreRunningAfterPermission(record);
         resolvePromise({ action: 'cancel' });
-      }, this.permissionTimeoutMs);
+      };
+      const timer = setTimeout(() => finish('timeout'), this.permissionTimeoutMs);
+      signal?.addEventListener('abort', abort, { once: true });
       timer.unref?.();
       record.pendingElicitations.set(requestId, {
+        child,
         timer,
         fields,
         toolCallId:
           'toolCallId' in request && typeof request.toolCallId === 'string'
             ? request.toolCallId
             : null,
-        resolve: resolvePromise,
+        resolve: (response) => {
+          signal?.removeEventListener('abort', abort);
+          resolvePromise(response);
+        },
       });
       this.cutOffIfQuiet(record);
     });
@@ -6207,6 +6565,7 @@ export class AcpThreadManager {
         record.info.status === 'ready' &&
         !isThreadClosed(record) &&
         record.agent !== null &&
+        !(record.agent.conn instanceof PreviewConnection) &&
         this.promptedAgents.has(record.agent)
       )
         this.openResumedTurn(record);
@@ -6256,9 +6615,29 @@ export class AcpThreadManager {
       record.lastSuppressedAt = Date.now();
       return;
     }
+    if (update.sessionUpdate === 'notice') {
+      this.flushBroadcast(record);
+      const frame: ThreadServerFrame = {
+        op: 'notice',
+        threadId: record.info.threadId,
+        severity: update.severity,
+        text: [update.title, update.description].filter(Boolean).join('\n\n').slice(0, 8192),
+      };
+      for (const sink of record.subscribers) {
+        try {
+          sink(frame);
+        } catch {}
+      }
+      return;
+    }
     const kept = limitStreamedOutput(boundSessionUpdateForLog(update), record.streamedOutput);
     if (kept !== null)
-      this.appendEvent(record, { kind: 'session_update', update: kept, ts: Date.now() });
+      this.appendEvent(record, {
+        kind: 'session_update',
+        update: kept,
+        ts: Date.now(),
+        ...(record.agent?.conn instanceof PreviewConnection ? { preview: true as const } : {}),
+      });
   }
 
   private async handleFsRead(
@@ -6758,6 +7137,7 @@ export class AcpThreadManager {
 
   private buildMeta(t: ThreadRecord, current: ThreadInfo = t.info): PersistedThreadMeta {
     const {
+      acpPreviewAvailable: _acpPreviewAvailable,
       queue: _queue,
       steer: _steer,
       steerMode: _steerMode,
@@ -7446,7 +7826,7 @@ function suppressedStatusMessage(suppression: {
   return '[acp-threads] status suppressed for a superseded launch';
 }
 
-function connectionOf(t: ThreadRecord): ClientConnection | null {
+function connectionOf(t: ThreadRecord): AgentConnection | null {
   return t.agent?.conn ?? null;
 }
 
@@ -7457,6 +7837,12 @@ function isSessionNotFound(err: unknown): boolean {
 function hasLiveConnection(t: ThreadRecord): boolean {
   const conn = connectionOf(t);
   return conn !== null && !conn.signal.aborted;
+}
+
+function previewUnavailable(t: ThreadRecord): boolean {
+  return (
+    t.agent?.conn instanceof PreviewConnection && (t.agent.conn.visibilityLost || awaitingPerson(t))
+  );
 }
 
 function hasOpenSession(t: ThreadRecord): boolean {

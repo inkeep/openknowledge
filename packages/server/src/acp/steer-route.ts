@@ -37,7 +37,7 @@ export function steerRouteFor(
   init: InitializeResponse | null,
   declared: AgentCapabilities['steering'],
 ): SteerRoute {
-  if (init === null) return 'cancel-and-resend';
+  if (init === null || init.protocolVersion === 2) return 'cancel-and-resend';
   if (advertisesSteering(init)) return 'steering-extension';
   return declared ?? 'cancel-and-resend';
 }

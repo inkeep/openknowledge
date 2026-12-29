@@ -1,5 +1,22 @@
 import { expect, test } from 'vitest';
-import { computeDiffRows } from './inline-diff';
+import { computeDiffRows, gitPatchRows } from './inline-diff';
+
+test('git patches preserve file headers and highlight only changed lines in hunks', () => {
+  expect(
+    gitPatchRows(
+      '--- a/one\n+++ b/one\n@@ -1 +1 @@\n-old\n+new\n context\ndiff --git a/two b/two\n+++ b/two\n',
+    ),
+  ).toEqual([
+    { type: 'ctx', text: '--- a/one' },
+    { type: 'ctx', text: '+++ b/one' },
+    { type: 'ctx', text: '@@ -1 +1 @@' },
+    { type: 'del', text: 'old' },
+    { type: 'add', text: 'new' },
+    { type: 'ctx', text: 'context' },
+    { type: 'ctx', text: 'diff --git a/two b/two' },
+    { type: 'ctx', text: '+++ b/two' },
+  ]);
+});
 
 const MARKS = { add: '+', del: '-', ctx: ' ' } as const;
 

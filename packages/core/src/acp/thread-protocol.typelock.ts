@@ -32,6 +32,12 @@ export const TRIAGED_SESSION_UPDATE_KINDS = [
   'config_option_update',
   'session_info_update',
   'usage_update',
+  'notice',
+  'compaction_update',
+  'compaction_summary_chunk',
+  'subagent_update',
+  'session_message',
+  'session_message_chunk',
 ] as const;
 
 export type PinSessionUpdateKinds = Expect<
@@ -63,7 +69,7 @@ export type PinPermissionOutcome = Expect<
 >;
 
 export type PinAuthMethodKinds = Expect<
-  Equal<Extract<AuthMethod, { type: string }>['type'], 'env_var' | 'terminal'>
+  Equal<Extract<AuthMethod, { type: string }>['type'], 'terminal'>
 >;
 
 export type PinStopReason = Expect<
@@ -71,7 +77,7 @@ export type PinStopReason = Expect<
 >;
 
 export type PinToolCallContentTypes = Expect<
-  Equal<ToolCallContent['type'], 'content' | 'diff' | 'terminal'>
+  Equal<ToolCallContent['type'], 'content' | 'diff' | 'terminal' | 'session'>
 >;
 
 type UsageUpdate = Extract<SessionUpdate, { sessionUpdate: 'usage_update' }>;

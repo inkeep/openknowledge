@@ -14,6 +14,7 @@ export type AcpThreadStatusTrigger =
   | 'sign-in-failed'
   | 'turn-started'
   | 'permission-requested'
+  | 'background-question'
   | 'permission-settled'
   | 'turn-ended'
   | 'launch-failed'
@@ -54,6 +55,7 @@ export const ACP_THREAD_STATUS_RULES: Readonly<
   'sign-in-failed': { to: 'auth_required', from: { only: ['authenticating'] } },
   'turn-started': { to: 'running', from: 'any' },
   'permission-requested': { to: 'awaiting_permission', from: { only: ['running'] } },
+  'background-question': { to: 'awaiting_permission', from: { only: ['ready'] } },
   'permission-settled': { to: 'running', from: { only: ['awaiting_permission'] } },
   'turn-ended': { to: 'ready', from: { except: ['exited', 'error'] } },
   'launch-failed': { to: 'error', from: 'any' },

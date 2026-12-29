@@ -53,6 +53,20 @@ If an agent is missing, choose **Configure agents** and check it under **Chat in
 - Messages sent while an agent is working queue above the input and run next, or send mid-turn with **Steer now** / **Send now**. With some agents the button is **Stop and send**, which stops the current run first.
 - Hover over a finished reply and click **Copy reply** to copy it as Markdown, or select text in a reply and choose **Add to chat** to quote it.
 
+### Compare ACP v2 with a regular chat
+
+Regular chats use ACP v1. To try v2 in OpenKnowledge Beta, quit the desktop app and launch it with `OK_ACP_V2_PREVIEW=1` in its environment. In an agent's chat settings, choose **New chat · ACP v2** (Beta). This opens a separate, empty chat. The original chat and its draft stay where they are.
+
+For example, on macOS run this in Terminal after quitting Beta:
+
+```sh
+open --env OK_ACP_V2_PREVIEW=1 "/Applications/OpenKnowledge Beta.app"
+```
+
+Look for **ACP v2** in the new chat's header. If the agent selects v1, the chat explains that above the input and in settings. In v2, **Stop and send** interrupts the current run, even when the same agent supports **Steer now** in v1. Send normally to queue a message without interrupting.
+
+When you reopen a preview, the saved chat stays on this computer. OpenKnowledge can recover a continuation of the last partial text reply when the agent returns matching history. It may not show everything the agent did while disconnected. Check the result before repeating a request.
+
 ## Follow an agent
 
 Click an agent's avatar in the header (or under **More actions** when the header is full) to follow its edits across pages. Click **Following** or the avatar again, or click, scroll or type outside the chat to stop.

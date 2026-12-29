@@ -1,10 +1,12 @@
-import type { StopReason } from '@agentclientprotocol/sdk';
-import type { SteerMessage } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type {
+  SteerMessage,
+  ThreadStopReason,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 
 export type TurnRequestId = number & { readonly __turnRequest: unique symbol };
 
 export type TurnStop =
-  | { readonly kind: 'stopped'; readonly stopReason: StopReason }
+  | { readonly kind: 'stopped'; readonly stopReason: ThreadStopReason }
   | { readonly kind: 'failed'; readonly error: unknown };
 
 interface LiveTurn {

@@ -5,7 +5,9 @@ import { page } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { useAgentChatValues } from './agent-chat-values';
 import { useAgentCommands } from './agent-commands';
+import { getAgentOffer } from './agent-offers';
 import { getAgentThreadClient } from './thread-client';
 
 const REVIEW = { name: 'review', description: 'Review the current page', input: null };
@@ -106,6 +108,36 @@ function refuseCommandsToStore(refused: (value: string) => boolean = () => true)
   });
   onTestFinished(() => refuse.mockRestore());
 }
+
+test('opening a preview leaves the regular chat settings and values alone', async () => {
+  const agent = { ...ATLAS, id: crypto.randomUUID() };
+  const choices = (name: string, currentValue: boolean) => [
+    { id: 'fast', name, type: 'boolean' as const, currentValue },
+  ];
+  function CurrentValue() {
+    const values = useAgentChatValues(agent.id);
+    return <output aria-label={agent.id}>{String(values.configOptions.fast)}</output>;
+  }
+  const { unmount } = renderWithI18n(<CurrentValue />);
+  onTestFinished(unmount);
+  report(chat('normal', null, { agent, configOptions: choices('Normal', true) }));
+  const value = page.getByRole('status', { name: agent.id });
+  await expect.element(value).toHaveTextContent('true');
+  report(
+    chat('trial', null, { agent, configOptions: choices('Preview', false), acpPreview: 'v2' }),
+  );
+  expect(getAgentOffer(agent.id)?.configOptions).toMatchObject([{ name: 'Normal' }]);
+  await expect.element(value).toHaveTextContent('true');
+});
+
+test('preview commands never replace the suggestions for a standard chat', async () => {
+  showOffers();
+  report(chat('regular', [REVIEW]));
+  await expectOffered(ATLAS, 'review');
+  report(chat('preview', null, { acpPreview: 'pending' }));
+  report(chat('preview', [OLD_COMMAND], { acpPreview: 'v2' }));
+  await expectOffered(ATLAS, 'review');
+});
 
 test('a chat that changes its list replaces the saved one, and a chat that reports the same list again does not', async () => {
   showOffers();

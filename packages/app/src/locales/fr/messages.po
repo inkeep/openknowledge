@@ -2413,6 +2413,9 @@ msgstr "Accordéon"
 msgid "Account menu for {displayName}"
 msgstr "Menu du compte de {displayName}"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "ACP v2 n’est pas disponible pour {agentName}. Cette discussion utilise ACP v1."
+
 msgid "Actions"
 msgstr "Actions"
 
@@ -4685,6 +4688,9 @@ msgstr "Racine du contenu"
 
 msgid "Content rules"
 msgstr "Règles de contenu"
+
+msgid "Context compaction"
+msgstr "Compression du contexte"
 
 msgid "Context lost"
 msgstr "Contexte perdu"
@@ -15616,6 +15622,9 @@ msgstr "Stripe va réessayer de débiter la carte. Si toutes les tentatives éch
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "Stripe va réessayer de débiter la carte. Mettez-la à jour pour conserver {currentPlan}. Si toutes les tentatives échouent, l’abonnement prend fin et l’espace de travail passe en lecture seule si aucun propriétaire ne s’abonne."
+
+msgid "Subagent"
+msgstr "Sous-agent"
 
 msgid "subagents"
 msgstr "sous-agents"

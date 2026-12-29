@@ -2413,6 +2413,9 @@ msgstr "تہ ہونے والا پینل"
 msgid "Account menu for {displayName}"
 msgstr "{displayName} کے اکاؤنٹ کا مینو"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "{agentName} کے لیے ACP v2 دستیاب نہیں ہے۔ یہ چیٹ ACP v1 استعمال کرتی ہے۔"
+
 msgid "Actions"
 msgstr "کارروائیاں"
 
@@ -4685,6 +4688,9 @@ msgstr "مواد کی جڑ"
 
 msgid "Content rules"
 msgstr "مواد کے قواعد"
+
+msgid "Context compaction"
+msgstr "سیاق و سباق کا اختصار"
 
 msgid "Context lost"
 msgstr "سیاق کھو گیا"
@@ -15616,6 +15622,9 @@ msgstr "Stripe کارڈ پر دوبارہ کوشش کرے گا۔ اگر ہر ک�
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "Stripe کارڈ پر دوبارہ کوشش کرے گا۔ {currentPlan} برقرار رکھنے کے لیے کارڈ اپ ڈیٹ کریں۔ اگر ہر کوشش ناکام ہو تو سبسکرپشن ختم ہو جائے گی اور جب تک کوئی مالک سبسکرائب نہ کرے، ورک اسپیس صرف پڑھنے کے لیے ہو جائے گی۔"
+
+msgid "Subagent"
+msgstr "ذیلی ایجنٹ"
 
 msgid "subagents"
 msgstr "subagents"

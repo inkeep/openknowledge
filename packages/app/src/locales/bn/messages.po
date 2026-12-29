@@ -2413,6 +2413,9 @@ msgstr "অ্যাকর্ডিয়ন"
 msgid "Account menu for {displayName}"
 msgstr "{displayName}-এর অ্যাকাউন্ট মেনু"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "{agentName}-এর জন্য ACP v2 উপলভ্য নয়। এই চ্যাটে ACP v1 ব্যবহার করা হচ্ছে।"
+
 msgid "Actions"
 msgstr "কাজ"
 
@@ -4685,6 +4688,9 @@ msgstr "বিষয়বস্তুর রুট"
 
 msgid "Content rules"
 msgstr "বিষয়বস্তুর নিয়ম"
+
+msgid "Context compaction"
+msgstr "প্রসঙ্গ সংকোচন"
 
 msgid "Context lost"
 msgstr "প্রসঙ্গ হারিয়েছে"
@@ -15616,6 +15622,9 @@ msgstr "Stripe আবার কার্ডে চেষ্টা করবে�
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "Stripe আবার কার্ডে চেষ্টা করবে। {currentPlan} রাখতে কার্ডটি আপডেট করুন। সব চেষ্টা ব্যর্থ হলে সাবস্ক্রিপশন শেষ হবে এবং কোনো মালিক সাবস্ক্রাইব না করলে ওয়ার্কস্পেসটি শুধু পড়ার জন্য হয়ে যাবে।"
+
+msgid "Subagent"
+msgstr "সাব-এজেন্ট"
 
 msgid "subagents"
 msgstr "উপ-এজেন্ট"

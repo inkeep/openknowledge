@@ -148,6 +148,7 @@ export interface ThreadInfoUpdate {
 }
 
 function announces(update: ThreadInfoUpdate, record: Record<string, unknown>): boolean {
+  if (update.info.acpPreview !== undefined) return false;
   const announced = update.info.availableCommands;
   if (announced == null) return false;
   if (update.previous === undefined) return record[update.info.agent.id] === undefined;

@@ -387,7 +387,8 @@ export function reportedPaths({
   locations,
   diffs,
 }: Pick<RenderedToolCall, 'locations' | 'diffs'>): string[] {
-  return (diffs.length > 0 ? diffs : locations).map(({ path }) => path);
+  const paths = diffs.flatMap((diff) => ('path' in diff ? [diff.path] : []));
+  return paths.length ? paths : locations.map(({ path }) => path);
 }
 
 function editedFilesText(paths: readonly string[]): string {

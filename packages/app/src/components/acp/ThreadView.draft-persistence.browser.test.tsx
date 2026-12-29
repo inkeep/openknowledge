@@ -141,7 +141,10 @@ function relaunch(info: ThreadInfo): void {
   mountThread({ ...info, archived: true, status: 'exited' }, [earlierMessage]);
 }
 
-type NewChatLaunch = { readonly prompt?: string } | { readonly stageDraft: string };
+type NewChatLaunch =
+  | { readonly prompt?: string }
+  | { readonly stageDraft: string }
+  | { readonly acpPreview: true };
 
 async function relaunchIntoNewChat(
   launch: NewChatLaunch = {},
@@ -1938,6 +1941,8 @@ test('a picture alone follows an unsent chat and stays gone after removal', asyn
   await pastePicture('map.png');
   window.dispatchEvent(new PageTransitionEvent('pagehide'));
 
+  const preview = await relaunchIntoNewChat({ acpPreview: true });
+  expect(attachedNames(preview)).toEqual([]);
   const next = await relaunchIntoNewChat();
   await userEvent.click(screen.getByRole('button', { name: 'Remove map.png' }));
   cleanup();
@@ -2506,6 +2511,7 @@ test('a chat opened from history after a relaunch leaves the held message for th
 test.each([
   ['a prompt', { prompt: 'summarize this page' }],
   ['a staged draft', { stageDraft: 'tighten this passage' }],
+  ['an ACP v2 preview', { acpPreview: true }],
 ] as const)(
   'a new chat started with %s leaves the held message for the next empty new chat',
   async (_, launch) => {

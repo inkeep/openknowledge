@@ -2413,6 +2413,9 @@ msgstr "折叠面板"
 msgid "Account menu for {displayName}"
 msgstr "{displayName} 的账户菜单"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "{agentName} 暂不支持 ACP v2。本次聊天使用 ACP v1。"
+
 msgid "Actions"
 msgstr "操作"
 
@@ -4685,6 +4688,9 @@ msgstr "内容根目录"
 
 msgid "Content rules"
 msgstr "内容规则"
+
+msgid "Context compaction"
+msgstr "上下文压缩"
 
 msgid "Context lost"
 msgstr "上下文已丢失"
@@ -15616,6 +15622,9 @@ msgstr "Stripe 将重试扣款。如果所有重试都失败，此工作区将�
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "Stripe 将重试扣款。请更新银行卡以保留 {currentPlan}。如果所有重试都失败，订阅将结束，除非有所有者订阅，否则工作区将变为只读。"
+
+msgid "Subagent"
+msgstr "子智能体"
 
 msgid "subagents"
 msgstr "子智能体"

@@ -15,10 +15,12 @@ export type ToolOutputMode = 'markdown' | 'code' | 'auto';
 export function toolOutputMode(call: {
   toolKind: string;
   locations: ReadonlyArray<{ path: string }>;
-  diffs: ReadonlyArray<{ path: string }>;
+  diffs: ReadonlyArray<{ path: string } | { patch: string }>;
 }): ToolOutputMode {
   if (call.toolKind === 'execute') return 'code';
-  const paths = [...call.locations, ...call.diffs].map((entry) => entry.path);
+  const paths = [...call.locations, ...call.diffs].flatMap((entry) =>
+    'path' in entry ? [entry.path] : [],
+  );
   if (paths.some((path) => MARKDOWN_DOC.test(path))) return 'markdown';
   if (paths.length > 0) return 'code';
   return 'auto';

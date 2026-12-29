@@ -20,6 +20,7 @@ import {
 import {
   type AcpToolIdentity,
   acpReportedToolIdentity,
+  asRecord,
   CODEX_AGENT_ID,
   identifyOpenKnowledgeToolCall,
   shellCommandFromRawInput,
@@ -66,7 +67,7 @@ export interface RenderedToolCall {
   toolKind: string;
   status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'stopped';
   deniedFailure?: true;
-  diffs: Array<{ path: string; oldText: string | null; newText: string }>;
+  diffs: Array<{ path: string; oldText: string | null; newText: string } | { patch: string }>;
   terminalIds: string[];
   content: string[];
   printed?: PrintedOutput;
@@ -113,10 +114,36 @@ interface RenderedDivider {
 
 interface RenderedAgentNotice {
   kind: 'agent_notice';
-  source: 'codex_legacy';
-  severity: 'warning';
+  source: 'codex_legacy' | 'agent' | 'compaction' | 'subagent' | 'session';
+  activityId?: string;
+  sender?: string | null;
+  recipient?: string | null;
+  status?: string;
+  label?: string;
+  severity: string;
   text: string;
   seq: number;
+}
+
+export function agentActivityLabel(status: string | undefined): string {
+  switch (status) {
+    case 'completed':
+    case 'idle':
+      return t`Done`;
+    case 'failed':
+      return t`Failed`;
+    case 'cancelled':
+      return t`Cancelled`;
+    case 'requires_action':
+      return t`Waiting on you`;
+    case 'in_progress':
+    case 'running':
+      return t`Working`;
+    case undefined:
+      return '';
+    default:
+      return t`Unknown`;
+  }
 }
 
 export interface RenderedTerminal {
@@ -265,7 +292,7 @@ type CurrentTurn =
       phase: 'ended';
       startedAt: number;
       endedAt: number;
-      outcome: 'completed';
+      outcome: 'completed' | 'stopped';
       openedBy: number | null;
     }
   | {
@@ -312,6 +339,7 @@ export type ThreadOutput =
 export interface ThreadRenderModel {
   items: RenderedItem[];
   plan: PlanEntry[];
+  markdownPlan?: string;
   turnActive: boolean;
   turns: RenderedTurn[];
   supersededAttemptEnds?: number[];
@@ -349,7 +377,7 @@ function shellCommandOf(
 ): Pick<RenderedPermission, 'command' | 'stdin' | 'cwd' | 'brain'> | null {
   const tool = identifyOpenKnowledgeToolCall(identity, rawInput);
   if (tool !== null ? tool.tool !== 'exec' : toolKind !== 'execute') return null;
-  const args = tool?.args;
+  const args = tool?.args ?? asRecord(rawInput);
   const command = shellCommandFromRawInput(args ?? rawInput);
   if (command === null) return null;
   return {
@@ -398,6 +426,8 @@ export class ThreadRenderModelBuilder {
 
   private items: RenderedItem[] = [];
   private plan: PlanEntry[] = [];
+  private markdownPlan: string | undefined;
+  private planId: string | undefined;
   private settledTurns: SettledTurn[] = [];
   private supersededAttemptEnds: number[] = [];
   private currentTurn: CurrentTurn | null = null;
@@ -417,6 +447,12 @@ export class ThreadRenderModelBuilder {
   private thoughtSpans: Record<number, ItemSpan> = {};
   private openThoughtIndex: number | null = null;
   private messageIndex = new Map<string, number>();
+  private previewMessages = new Map<string, number>();
+  private backgroundUnknown = false;
+  private backgroundTools = new Set<string>();
+  private backgroundTerminals = new Set<string>();
+  private activityStart = 0;
+  private streamStart: number | null = null;
   private shownSeqOfUserMessage = new Map<number, number>();
   private shownUserMessageSeq: number | null = null;
   private firstMessage: FirstMessageState = FIRST_MESSAGE_UNSEEN;
@@ -477,6 +513,7 @@ export class ThreadRenderModelBuilder {
           return shown;
         }),
         plan: this.plan,
+        ...(this.markdownPlan ? { markdownPlan: this.markdownPlan } : {}),
         turnActive: this.currentTurn?.phase === 'running',
         turns: currentTurn === null ? settledTurns : [...settledTurns, currentTurn],
         supersededAttemptEnds: [...this.supersededAttemptEnds],
@@ -497,6 +534,8 @@ export class ThreadRenderModelBuilder {
   private reset(): void {
     this.items = [];
     this.plan = [];
+    this.markdownPlan = undefined;
+    this.planId = undefined;
     this.settledTurns = [];
     this.supersededAttemptEnds = [];
     this.currentTurn = null;
@@ -515,6 +554,12 @@ export class ThreadRenderModelBuilder {
     this.thoughtSpans = {};
     this.openThoughtIndex = null;
     this.messageIndex = new Map();
+    this.previewMessages.clear();
+    this.backgroundUnknown = false;
+    this.backgroundTools.clear();
+    this.backgroundTerminals.clear();
+    this.activityStart = 0;
+    this.streamStart = null;
     this.shownSeqOfUserMessage = new Map();
     this.shownUserMessageSeq = null;
     this.firstMessage = FIRST_MESSAGE_UNSEEN;
@@ -584,12 +629,17 @@ export class ThreadRenderModelBuilder {
     }
   }
 
-  private applyEvent(event: ThreadEvent, seq: number): void {
+  private applyEvent(raw: ThreadEvent, seq: number): void {
+    const event = this.streamStart === null ? raw : this.scopedEvent(raw, this.streamStart);
     this.dirty = true;
     this.settleFirstMessage(event, seq);
     const itemCount = this.items.length;
     this.applyEventToItems(event, seq);
-    if (this.currentTurn?.phase === 'running' && this.items.length > itemCount) {
+    if (
+      this.currentTurn?.phase === 'running' &&
+      this.items.length > itemCount &&
+      !(event.kind === 'session_update' && event.preview)
+    ) {
       const before = this.items[itemCount - 1];
       if (before?.kind === 'message' && before.role === 'agent') {
         this.lastOutput = { kind: 'message', seq, from: this.turnFrom, until: itemCount };
@@ -705,7 +755,14 @@ export class ThreadRenderModelBuilder {
         };
         break;
       case 'turn_ended':
-        if (this.currentTurn?.phase === 'running' && event.stopReason !== 'cancelled') {
+        if (
+          this.currentTurn?.phase === 'running' &&
+          event.stopReason !== 'cancelled' &&
+          (event.stopReason !== 'unknown' ||
+            this.items
+              .slice(this.turnFrom)
+              .some((i) => i.kind === 'message' && i.role === 'agent' && i.text))
+        ) {
           this.lastReply = { kind: 'reply', seq, from: this.turnFrom, until: this.items.length };
           this.lastOutput = this.lastReply;
         }
@@ -718,6 +775,16 @@ export class ThreadRenderModelBuilder {
         this.shownUserMessageSeq = null;
         break;
       case 'agent_started_over':
+        this.streamStart = seq;
+        this.backgroundUnknown = false;
+        this.backgroundTools.clear();
+        this.backgroundTerminals.clear();
+        this.stopUnfinishedToolCalls();
+        this.previewMessages.clear();
+        this.messageIndex.clear();
+        this.toolCallIndex.clear();
+        this.permissionByToolCall.clear();
+        this.activityStart = this.items.length;
         if (this.items.some(isAgentWork))
           this.items.push({ kind: 'divider', label: 'agent-started-over' });
         break;
@@ -725,6 +792,9 @@ export class ThreadRenderModelBuilder {
         this.closePendingBinaryConsents();
         if (event.status === 'spawning') this.closeEarlierProcessRequests();
         if (event.status === 'exited') {
+          this.backgroundUnknown = false;
+          this.backgroundTools.clear();
+          this.backgroundTerminals.clear();
           this.stopUnfinishedToolCalls();
         }
         if (this.lastConsentIndex !== null) {
@@ -1001,6 +1071,14 @@ export class ThreadRenderModelBuilder {
       }
       case 'terminal_created':
         this.turnWorkedWithoutRow = true;
+        if (event.preserveOutput && this.terminals[event.terminalId]) {
+          const previous = this.terminals[event.terminalId];
+          this.terminals[event.terminalId] = {
+            ...previous,
+            command: event.command || previous.command,
+          };
+          break;
+        }
         this.terminals[event.terminalId] = {
           terminalId: event.terminalId,
           command: event.command,
@@ -1031,9 +1109,23 @@ export class ThreadRenderModelBuilder {
         };
         break;
       }
+      case 'terminal_reopened': {
+        const terminal = this.terminals[event.terminalId];
+        if (terminal) this.terminals[event.terminalId] = { ...terminal, exit: null };
+        break;
+      }
+      case 'background_tools':
+        this.backgroundUnknown = event.unreported === true;
+        this.backgroundTools = new Set(event.ids);
+        this.backgroundTerminals = new Set(event.terminals);
+        if (event.idle && this.currentTurn?.phase !== 'running') this.stopUnfinishedToolCalls();
+        break;
+      case 'usage_cleared':
+        this.tokenUsage = null;
+        break;
       case 'session_update': {
         const itemCount = this.items.length;
-        this.applyUpdate(event.update, seq, event.ts);
+        this.applyUpdate(event.update, seq, event.ts, event.preview === true);
         const turn = this.currentTurn;
         if (
           turn?.phase === 'settled' &&
@@ -1086,18 +1178,21 @@ export class ThreadRenderModelBuilder {
     messageId: string,
     text: string,
     ts: number,
+    replace = false,
+    preview = false,
   ): void {
     const key = `${role}:${messageId}`;
-    const index = this.messageIndex.get(key);
-    if (index !== undefined && index === this.items.length - 1) {
+    const messages = preview ? this.previewMessages : this.messageIndex;
+    const index = messages.get(key);
+    if (index !== undefined && (preview || index === this.items.length - 1)) {
       const existing = this.items[index] as RenderedMessage;
       this.items[index] =
         existing.role === 'user'
           ? { ...existing, text: existing.text + text }
-          : { ...existing, text: existing.text + text, sentAt: ts };
+          : { ...existing, text: replace ? text : existing.text + text, sentAt: ts };
       return;
     }
-    this.messageIndex.set(key, this.items.length);
+    messages.set(key, this.items.length);
     this.items.push(
       role === 'user'
         ? { kind: 'message', role, text, messageId }
@@ -1127,7 +1222,12 @@ export class ThreadRenderModelBuilder {
             itemsBefore: null,
             ...(unwatchedMs === undefined ? {} : { unwatchedMs }),
           }
-        : { ...turn, phase: 'ended', endedAt, outcome: 'completed' };
+        : {
+            ...turn,
+            phase: 'ended',
+            endedAt,
+            outcome: 'completed',
+          };
   }
 
   private exitTurn(exitedAt: number): void {
@@ -1192,17 +1292,98 @@ export class ThreadRenderModelBuilder {
     this.currentTurn = null;
   }
 
+  private scopedEvent(event: ThreadEvent, seq: number): ThreadEvent {
+    const scope = (id: string) => JSON.stringify([seq, id]);
+    if ('terminalId' in event) return { ...event, terminalId: scope(event.terminalId) };
+    if (event.kind === 'background_tools')
+      return { ...event, ids: event.ids.map(scope), terminals: event.terminals?.map(scope) };
+    if (event.kind === 'permission_request')
+      return {
+        ...event,
+        toolCall: { ...event.toolCall, toolCallId: scope(event.toolCall.toolCallId) },
+      };
+    if (
+      event.kind === 'session_update' &&
+      (event.update.sessionUpdate === 'tool_call' ||
+        event.update.sessionUpdate === 'tool_call_update')
+    ) {
+      const update = { ...event.update };
+      update.toolCallId = scope(update.toolCallId);
+      if (update.content)
+        update.content = update.content.map((block) =>
+          block.type === 'terminal' ? { ...block, terminalId: scope(block.terminalId) } : block,
+        );
+      return { ...event, update };
+    }
+    return event;
+  }
+
   private stopUnfinishedToolCalls(): void {
+    if (this.backgroundUnknown) return;
     for (const index of this.toolCallIndex.values()) {
       const call = this.items[index];
-      if (call?.kind === 'tool_call' && isUnfinishedToolStatus(call.status)) {
+      if (
+        call?.kind === 'tool_call' &&
+        !this.backgroundTools.has(call.toolCallId) &&
+        !call.terminalIds.some((id) => this.backgroundTerminals.has(id)) &&
+        isUnfinishedToolStatus(call.status)
+      ) {
         this.items[index] = { ...call, status: 'stopped' };
       }
     }
   }
 
-  private applyUpdate(update: SessionUpdate, seq: number, ts: number): void {
+  private applyUpdate(update: SessionUpdate, seq: number, ts: number, preview: boolean): void {
+    if (
+      preview &&
+      update.sessionUpdate === 'tool_call' &&
+      this.toolCallIndex.has(update.toolCallId)
+    ) {
+      this.applyUpdate({ ...update, sessionUpdate: 'tool_call_update' }, seq, ts, true);
+      return;
+    }
     switch (update.sessionUpdate) {
+      case 'session_message':
+      case 'session_message_chunk': {
+        const id = update.messageId;
+        const index = this.items.findIndex(
+          (item, i) =>
+            i >= this.activityStart &&
+            item.kind === 'agent_notice' &&
+            item.source === 'session' &&
+            item.activityId === id,
+        );
+        const previous = this.items[index];
+        const before = previous?.kind === 'agent_notice' ? previous : undefined;
+        const sender =
+          update.sessionUpdate === 'session_message' && update.senderSessionId !== undefined
+            ? update.senderSessionId
+            : before?.sender;
+        const recipient =
+          update.sessionUpdate === 'session_message' && update.recipientSessionId !== undefined
+            ? update.recipientSessionId
+            : before?.recipient;
+        const text =
+          update.sessionUpdate === 'session_message'
+            ? update.content === undefined
+              ? (before?.text ?? '')
+              : (update.content ?? []).map(textFromContent).join('')
+            : (before?.text ?? '') + (textFromContent(update.content) ?? '');
+        const item: RenderedAgentNotice = {
+          kind: 'agent_notice',
+          source: 'session',
+          sender,
+          recipient,
+          label: [sender ?? '…', recipient ?? '…'].join(' → '),
+          activityId: id,
+          severity: 'info',
+          seq,
+          text,
+        };
+        if (index < 0) this.items.push(item);
+        else this.items[index] = item;
+        break;
+      }
       case 'agent_message_chunk': {
         const text = textFromContent(update.content);
         if (text === null) break;
@@ -1216,12 +1397,27 @@ export class ThreadRenderModelBuilder {
           });
           break;
         }
-        this.pushMessageChunk('agent', messageId(update), text, ts);
+        this.pushMessageChunk(
+          'agent',
+          messageId(update),
+          text,
+          ts,
+          preview && update._meta?.replaceMessage === true,
+          preview,
+        );
         break;
       }
       case 'agent_thought_chunk': {
         const text = textFromContent(update.content);
-        if (text !== null) this.pushMessageChunk('thought', messageId(update), text, ts);
+        if (text !== null)
+          this.pushMessageChunk(
+            'thought',
+            messageId(update),
+            text,
+            ts,
+            preview && update._meta?.replaceMessage === true,
+            preview,
+          );
         break;
       }
       case 'user_message_chunk': {
@@ -1244,7 +1440,7 @@ export class ThreadRenderModelBuilder {
           rawInput: update.rawInput,
           identity: acpReportedToolIdentity(this.agent?.id ?? null, update),
         };
-        mergeToolContent(call, update.content);
+        mergeToolContent(call, update.content, false, preview);
         if (
           this.agent?.source === 'registry' &&
           this.agent.id === CODEX_AGENT_ID &&
@@ -1277,7 +1473,19 @@ export class ThreadRenderModelBuilder {
         };
         if (update.status) call.status = update.status;
         if (update.title) call.title = update.title;
-        if (update.locations) call.locations = normalizeLocations(update.locations);
+        if (update.locations) {
+          const next = normalizeLocations(update.locations);
+          call.locations =
+            preview && update._meta?.appendToolContent === true
+              ? [
+                  ...existing.locations,
+                  ...next.filter(
+                    (location) =>
+                      !existing.locations.some((previous) => previous.path === location.path),
+                  ),
+                ]
+              : next;
+        }
         const rawInput = update.rawInput;
         if (rawInput !== undefined) {
           call.rawInput = rawInput;
@@ -1287,12 +1495,33 @@ export class ThreadRenderModelBuilder {
             _meta: update._meta,
             rawInput: call.rawInput,
           }) ?? call.identity;
-        mergeToolContent(call, update.content);
+        mergeToolContent(
+          call,
+          update.content,
+          preview && update._meta?.appendToolContent === true,
+          preview,
+        );
         this.fillPermissionCommand(call);
         this.items[index] = call;
         break;
       }
+      case 'plan_removed': {
+        if (this.planId !== update.planId) break;
+        this.plan = [];
+        this.markdownPlan = undefined;
+        this.planId = undefined;
+        break;
+      }
+      case 'plan_update': {
+        this.turnWorkedWithoutRow = true;
+        this.planId = update.plan.planId;
+        this.plan = update.plan.type === 'items' ? update.plan.entries : [];
+        this.markdownPlan = update.plan.type === 'markdown' ? update.plan.content : undefined;
+        break;
+      }
       case 'plan': {
+        this.markdownPlan = undefined;
+        this.planId = undefined;
         const entries = (update as { entries?: unknown }).entries;
         if (Array.isArray(entries)) {
           this.turnWorkedWithoutRow = true;
@@ -1305,6 +1534,53 @@ export class ThreadRenderModelBuilder {
               status: typeof e.status === 'string' ? e.status : undefined,
             }));
         }
+        break;
+      }
+      case 'compaction_update':
+      case 'compaction_summary_chunk':
+      case 'subagent_update': {
+        const child = update.sessionUpdate === 'subagent_update';
+        const source = child ? 'subagent' : 'compaction';
+        const activityId = child ? update.sessionId : update.compactionId;
+        const index = this.items.findIndex(
+          (item, i) =>
+            i >= this.activityStart &&
+            item.kind === 'agent_notice' &&
+            item.source === source &&
+            item.activityId === activityId,
+        );
+        const previous = this.items[index];
+        const item: RenderedAgentNotice =
+          previous?.kind === 'agent_notice'
+            ? { ...previous, seq }
+            : { kind: 'agent_notice', source, activityId, severity: 'info', seq, text: '' };
+        if (child) {
+          if (update.title !== undefined) item.label = update.title ?? undefined;
+          if (update.description !== undefined) item.text = update.description ?? '';
+          if (update.state !== undefined) {
+            const state = update.state;
+            const reason = state?.state === 'idle' ? state.stopReason : undefined;
+            item.status =
+              reason === 'cancelled' ? 'cancelled' : reason === 'error' ? 'failed' : state?.state;
+          }
+        } else if (update.sessionUpdate === 'compaction_update') {
+          item.status = update.status;
+          if (update.summary !== undefined)
+            item.text = update.summary?.map(textFromContent).join('') ?? '';
+          if (update.error) item.text = update.error;
+        } else item.text += textFromContent(update.content) ?? '';
+        if (index < 0) this.items.push(item);
+        else this.items[index] = item;
+        break;
+      }
+      case 'notice': {
+        this.items.push({
+          kind: 'agent_notice',
+          source: 'agent',
+          severity: update.severity,
+          text: [update.title, update.description].filter(Boolean).join('\n\n'),
+          seq,
+        });
         break;
       }
       case 'usage_update': {
@@ -1416,8 +1692,18 @@ function isDiffBlock(b: Record<string, unknown>): b is Record<string, unknown> &
   return b.type === 'diff' && typeof b.path === 'string' && typeof b.newText === 'string';
 }
 
-function mergeToolContent(call: RenderedToolCall, content: unknown): void {
+function mergeToolContent(
+  call: RenderedToolCall,
+  content: unknown,
+  append = false,
+  preview = false,
+): void {
   if (!Array.isArray(content)) return;
+  if (preview && !append) {
+    call.terminalIds = [];
+    call.diffs = [];
+    call.content = [];
+  }
   const diffs: RenderedToolCall['diffs'] = [];
   const texts: string[] = [];
   for (const block of content) {
@@ -1432,12 +1718,15 @@ function mergeToolContent(call: RenderedToolCall, content: unknown): void {
       if (!call.terminalIds.includes(b.terminalId)) call.terminalIds.push(b.terminalId);
     } else if (b.type === 'content') {
       const text = textFromContent(b.content);
-      if (text !== null) texts.push(text);
+      if (text !== null) {
+        if (preview && asRecord(b._meta)?.patchFormat === 'git_patch') diffs.push({ patch: text });
+        else texts.push(text);
+      }
     } else {
       const text = textFromContent(b);
       if (text !== null) texts.push(text);
     }
   }
-  if (diffs.length > 0) call.diffs = diffs;
-  if (texts.length > 0) call.content = texts;
+  if (diffs.length > 0) call.diffs = append ? [...call.diffs, ...diffs] : diffs;
+  if (texts.length > 0) call.content = append ? [...call.content, ...texts] : texts;
 }

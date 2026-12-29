@@ -410,6 +410,27 @@ function track(promise: Promise<unknown>): () => Outcome {
 }
 
 describe('a reopening chat that is given up after the host made it', () => {
+  test('replacing an unsent preview asks for another preview, never a regular thread', async () => {
+    vi.useFakeTimers();
+    const { client, socket } = connectedClient();
+    const source: ThreadInfo = { ...info, acpPreview: 'v2' };
+    const pending = client.createDraftReplacement(
+      source,
+      undefined,
+      () => true,
+      new AbortController().signal,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    const create = socket.sent.find((frame) => frame.op === 'create') ?? expect.unreachable();
+    expect(create.acpPreview).toBe(true);
+    socket.receive({
+      op: 'created',
+      reqId: create.reqId,
+      info: { ...source, threadId: 'preview-replacement', status: 'ready', createdAt: 2 },
+    });
+    await expect(pending).resolves.toMatchObject({ acpPreview: 'v2' });
+  });
+
   async function madeReplacement() {
     vi.useFakeTimers();
     const { client, socket } = connectedClient();

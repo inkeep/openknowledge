@@ -112,6 +112,7 @@ const COALESCIBLE_CHUNK_KINDS = new Set([
 const COALESCE_TEXT_CAP = 16_000;
 
 interface ChunkUpdate {
+  _meta?: unknown;
   sessionUpdate: string;
   messageId?: unknown;
   content?: { type?: string; text?: string } | unknown;
@@ -147,6 +148,7 @@ export function streamedChunkOf(
     return null;
   }
   const update = e.update as ChunkUpdate;
+  if (asRecord(update._meta)?.replaceMessage === true) return null;
   if (!COALESCIBLE_CHUNK_KINDS.has(update.sessionUpdate)) return null;
   if (isCodexLegacyWarningUpdate(update as SessionUpdate, agent)) return null;
   const text = chunkText(update.content);

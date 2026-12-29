@@ -696,7 +696,7 @@ Apache License
    limitations under the License.
 ```
 
-### `@agentclientprotocol/sdk@1.2.1`
+### `@agentclientprotocol/sdk@2.16.1`
 Homepage: https://github.com/agentclientprotocol/typescript-sdk#readme
 
 Copyright 2025 Zed Industries, Inc. and contributors

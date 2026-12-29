@@ -2413,6 +2413,9 @@ msgstr "अकॉर्डियन"
 msgid "Account menu for {displayName}"
 msgstr "{displayName} के लिए खाता मेन्यू"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "{agentName} के लिए ACP v2 उपलब्ध नहीं है। इस चैट में ACP v1 का इस्तेमाल हो रहा है।"
+
 msgid "Actions"
 msgstr "कार्रवाइयाँ"
 
@@ -4685,6 +4688,9 @@ msgstr "सामग्री रूट"
 
 msgid "Content rules"
 msgstr "सामग्री नियम"
+
+msgid "Context compaction"
+msgstr "संदर्भ संपीड़न"
 
 msgid "Context lost"
 msgstr "संदर्भ खो गया"
@@ -15616,6 +15622,9 @@ msgstr "Stripe कार्ड से फिर कोशिश करेगा�
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "Stripe कार्ड से फिर कोशिश करेगा। {currentPlan} बनाए रखने के लिए कार्ड अपडेट करें। अगर हर कोशिश विफल रही, तो सदस्यता समाप्त हो जाएगी और जब तक कोई स्वामी सदस्यता नहीं लेता, कार्यक्षेत्र केवल पढ़ने के लिए हो जाएगा।"
+
+msgid "Subagent"
+msgstr "उप-एजेंट"
 
 msgid "subagents"
 msgstr "उप-एजेंट"

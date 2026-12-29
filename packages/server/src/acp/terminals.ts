@@ -93,6 +93,17 @@ export class TranscriptLimit {
     return false;
   }
 
+  admitsLate(chunk: string): boolean {
+    const bytes = Buffer.byteLength(chunk, 'utf8');
+    if (this.bytes + bytes > TERMINAL_TRANSCRIPT_BYTE_CAP) return false;
+    this.bytes += bytes;
+    return true;
+  }
+  releaseTail() {
+    if (this.heldTail !== null) this.bytes = TERMINAL_TRANSCRIPT_BYTE_CAP;
+    this.heldTail = null;
+  }
+
   ending(): string | null {
     if (this.heldTail === null || !this.dropped) return this.heldTail;
     const tail = this.heldTail.replace(/^[\uDC00-\uDFFF]/, '');

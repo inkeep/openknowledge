@@ -182,6 +182,8 @@ test('an edit shows the lines it changed, and says how many it leaves out', asyn
   await row('Edit big.md').click();
 
   const diff = card('Edit big.md').element().querySelector('pre');
+  await expect.element(card('Edit big.md').getByRole('img', { name: 'Removed' })).toBeVisible();
+  await expect.element(card('Edit big.md').getByRole('img', { name: 'Added' })).toBeVisible();
   expect(Array.from(diff?.children ?? [], (line) => line.textContent)).toEqual([
     '⋯ 27 unchanged lines',
     '  line 27',

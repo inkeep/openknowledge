@@ -105,6 +105,7 @@ export interface ThreadState {
   readonly events: readonly ThreadEvent[];
   readonly lastSeq: number;
   readonly replayThroughSeq: number;
+  readonly liveNotices?: readonly Extract<ThreadServerFrame, { op: 'notice' }>[];
   readonly detachedDraft?: true;
   readonly recoveredFrom?: string;
 }
@@ -896,6 +897,7 @@ export class AgentThreadClient {
     return this.createThread(
       {
         agent: { source: agent.source, id: agent.id },
+        ...(source.acpPreview ? { acpPreview: true as const } : {}),
         attachmentDraftId,
         commentThreadId,
         newChatSettings: settings,
@@ -960,6 +962,7 @@ export class AgentThreadClient {
 
   async createThread(
     params: {
+      acpPreview?: true;
       agent: { source: 'registry' | 'custom'; id: string };
       prompt?: string;
       attachments?: readonly AttachmentPart[];
@@ -2305,6 +2308,19 @@ export class AgentThreadClient {
         this.upsertInfo(frame.info);
         return;
       }
+      case 'notice': {
+        const state = this.threads.get(frame.threadId);
+        if (!state || state.info.archived) return;
+        this.threads.set(frame.threadId, {
+          ...state,
+          liveNotices: [
+            frame,
+            ...(state.liveNotices ?? []).filter((n) => n.text !== frame.text).slice(0, 4),
+          ],
+        });
+        this.bump();
+        return;
+      }
       case 'event': {
         this.appendEvents(frame.threadId, frame.seq, [frame.event]);
         return;
@@ -2407,6 +2423,9 @@ export class AgentThreadClient {
     this.threads.set(threadId, {
       ...state,
       info,
+      liveNotices: fresh.some((event) => event.kind === 'turn_started')
+        ? undefined
+        : state.liveNotices,
       events: [
         ...state.events,
         ...(missing > 0 ? (Array(missing).fill(SEQ_GAP_EVENT) as ThreadEvent[]) : []),
@@ -2425,11 +2444,13 @@ export class AgentThreadClient {
     const existing = this.threads.get(info.threadId);
     if (info.archived !== true) {
       this.openedArchived.delete(info.threadId);
-      rememberAgentOffer(info);
-      rememberChatValues(info);
-      const update = { previous: existing?.info, info };
-      if (batchedCommands === undefined) rememberAnnouncedCommands(this.commandsScope, [update]);
-      else batchedCommands.push(update);
+      if (!info.acpPreview) {
+        rememberAgentOffer(info);
+        rememberChatValues(info);
+        const update = { previous: existing?.info, info };
+        if (batchedCommands === undefined) rememberAnnouncedCommands(this.commandsScope, [update]);
+        else batchedCommands.push(update);
+      }
     }
     if (existing === undefined) {
       this.threads.set(info.threadId, {

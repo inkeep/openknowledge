@@ -29,6 +29,7 @@ const TARGETS = {
   'sign-in-failed': 'auth_required',
   'turn-started': 'running',
   'permission-requested': 'awaiting_permission',
+  'background-question': 'awaiting_permission',
   'permission-settled': 'running',
   'turn-ended': 'ready',
   'launch-failed': 'error',
@@ -47,6 +48,7 @@ const STAYS: Readonly<Partial<Record<AcpThreadStatusTrigger, readonly ThreadStat
   'sign-in': STATUSES.filter((s) => s !== 'auth_required'),
   'sign-in-failed': STATUSES.filter((s) => s !== 'authenticating'),
   'permission-requested': STATUSES.filter((s) => s !== 'running'),
+  'background-question': STATUSES.filter((s) => s !== 'ready'),
   'permission-settled': STATUSES.filter((s) => s !== 'awaiting_permission'),
   'turn-ended': ['exited', 'error'],
   'agent-exited': ['error'],
@@ -59,7 +61,7 @@ describe('the thread status machine', () => {
     const walked = TRIGGERS.flatMap((trigger) =>
       STATUSES.map((from) => ({ trigger, from, step: stepAcpThreadStatus(from, trigger) })),
     );
-    expect(walked).toHaveLength(22 * 9);
+    expect(walked).toHaveLength(23 * 9);
     for (const { trigger, from, step } of walked) {
       const expected = (STAYS[trigger] ?? []).includes(from)
         ? { kind: 'stay' }

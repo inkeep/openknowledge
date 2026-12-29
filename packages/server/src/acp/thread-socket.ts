@@ -118,6 +118,7 @@ export function attachAcpThreadSocket(
               {
                 agent: frame.agent,
                 submissionId: frame.submissionId,
+                acpPreview: frame.acpPreview,
                 clickLead: frame.clickLead,
                 attachmentDraftId: frame.attachmentDraftId,
                 prompt: frame.prompt,

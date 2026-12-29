@@ -15,6 +15,307 @@ function ev(event: ThreadEvent): ThreadEvent {
 }
 
 describe('buildThreadRenderModel', () => {
+  test('session messages patch endpoints independently from content', () => {
+    const delivered = ev({
+      kind: 'session_update',
+      ts: 1,
+      preview: true,
+      update: {
+        sessionUpdate: 'session_message',
+        messageId: 'step',
+        senderSessionId: 'one',
+        recipientSessionId: 'two',
+        content: [{ type: 'text', text: 'old' }],
+      },
+    });
+    const edit = ev({
+      kind: 'session_update',
+      ts: 2,
+      preview: true,
+      update: {
+        sessionUpdate: 'session_message',
+        messageId: 'step',
+        content: [{ type: 'text', text: 'new' }],
+      },
+    });
+    const redirect = ev({
+      kind: 'session_update',
+      ts: 3,
+      preview: true,
+      update: { sessionUpdate: 'session_message', messageId: 'step', recipientSessionId: 'three' },
+    });
+    expect(buildThreadRenderModel([delivered, edit, redirect], null).items).toMatchObject([
+      { label: 'one → three', text: 'new' },
+    ]);
+  });
+  test('reused preview IDs cannot edit a previous session and background tools stop on exit', () => {
+    const text = (value: string) =>
+      ev({
+        kind: 'session_update',
+        ts: 1,
+        preview: true,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          messageId: '1',
+          content: { type: 'text', text: value },
+        },
+      });
+    const tool = ev({
+      kind: 'session_update',
+      preview: true,
+      ts: 2,
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: '1',
+        title: 'Work',
+        status: 'in_progress',
+        content: [{ type: 'terminal', terminalId: 't' }],
+      },
+    });
+    const events = [
+      text('old'),
+      ev({ kind: 'terminal_created', terminalId: 't', command: 'old command', args: [], ts: 1 }),
+      ev({ kind: 'terminal_output', terminalId: 't', chunk: 'old bytes', ts: 2 }),
+      tool,
+      ev({ kind: 'agent_started_over', ts: 3 }),
+      text('new'),
+      ev({
+        kind: 'terminal_created',
+        terminalId: 't',
+        command: 'new command',
+        args: [],
+        ts: 4,
+        preserveOutput: true,
+      }),
+      ev({ kind: 'terminal_output', terminalId: 't', chunk: 'new bytes', ts: 4 }),
+      tool,
+      ev({ kind: 'background_tools', ids: [], terminals: ['t'], ts: 4 }),
+      ev({ kind: 'turn_ended', stopReason: 'unknown', ts: 5 }),
+    ];
+    const restored = buildThreadRenderModel(events, null);
+    expect(
+      restored.items
+        .filter((item) => item.kind === 'tool_call')
+        .map((item) => restored.terminals[item.terminalIds[0]].output),
+    ).toEqual(['old bytes', 'new bytes']);
+    expect(restored.items).toMatchObject([
+      { text: 'old' },
+      { status: 'stopped' },
+      { kind: 'divider' },
+      { text: 'new' },
+      { status: 'in_progress' },
+    ]);
+    expect(
+      buildThreadRenderModel(
+        [...events, ev({ kind: 'status', status: 'exited', ts: 6 })],
+        null,
+      ).items.at(-1),
+    ).toMatchObject({ status: 'stopped' });
+  });
+  test('preview identity survives interleaving, idle, and replay without changing regular messages', () => {
+    const part = (text: string, replace = false) =>
+      ev({
+        kind: 'session_update',
+        preview: true,
+        ts: 1,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          messageId: 'same',
+          content: { type: 'text', text },
+          _meta: { replaceMessage: replace },
+        },
+      });
+    const tool = ev({
+      kind: 'session_update',
+      preview: true,
+      ts: 2,
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'same',
+        title: 'Reading',
+        status: 'in_progress',
+      },
+    });
+    const history = [
+      part('a'),
+      tool,
+      part('b'),
+      ev({ kind: 'background_tools', ids: ['same'], ts: 3 }),
+      ev({ kind: 'turn_ended', stopReason: 'end_turn', ts: 4 }),
+    ];
+    expect(buildThreadRenderModel(history, null).items).toMatchObject([
+      { text: 'ab' },
+      { status: 'in_progress' },
+    ]);
+    expect(
+      buildThreadRenderModel([...history, tool, part('final', true)], null).items,
+    ).toMatchObject([{ text: 'final' }, { status: 'in_progress' }]);
+  });
+  test('preview replacement retracts output and terminal links while omissions preserve them', () => {
+    const first = ev({
+      kind: 'session_update',
+      preview: true,
+      ts: 1,
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'tool',
+        title: 'Work',
+        content: [
+          { type: 'terminal', terminalId: 't' },
+          { type: 'diff', path: 'a', newText: 'b' },
+        ],
+      },
+    });
+    const change = ev({
+      kind: 'session_update',
+      preview: true,
+      ts: 2,
+      update: {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: 'tool',
+        content: [{ type: 'content', content: { type: 'text', text: 'new' } }],
+      },
+    });
+    const unchanged = ev({
+      kind: 'session_update',
+      preview: true,
+      ts: 3,
+      update: { sessionUpdate: 'tool_call_update', toolCallId: 'tool', status: 'completed' },
+    });
+    expect(buildThreadRenderModel([first, change, unchanged], null).items).toMatchObject([
+      { diffs: [], terminalIds: [], content: ['new'] },
+    ]);
+    expect(
+      buildThreadRenderModel(
+        [
+          first,
+          change,
+          ev({
+            kind: 'session_update',
+            preview: true,
+            ts: 4,
+            update: { sessionUpdate: 'tool_call_update', toolCallId: 'tool', content: [] },
+          }),
+        ],
+        null,
+      ).items,
+    ).toMatchObject([{ content: [] }]);
+  });
+  test('preserves streamed changed paths alongside a Git diff rather than ordinary output', () => {
+    const patch = '@@ -1 +1 @@\n-before\n+after';
+    const model = buildThreadRenderModel(
+      [
+        ev({
+          kind: 'session_update',
+          ts: 1,
+          preview: true,
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'edit',
+            title: 'Edit',
+            kind: 'edit',
+            locations: [{ path: '/file' }],
+            content: [
+              {
+                type: 'content',
+                _meta: { patchFormat: 'git_patch' },
+                content: { type: 'text', text: patch },
+              },
+            ],
+          },
+        }),
+        ev({
+          kind: 'session_update',
+          ts: 2,
+          preview: true,
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'edit',
+            content: [
+              {
+                type: 'content',
+                _meta: { patchFormat: 'git_patch' },
+                content: { type: 'text', text: 'second patch' },
+              },
+            ],
+            _meta: { appendToolContent: true },
+            locations: [{ path: '/other' }],
+          },
+        }),
+      ],
+      null,
+    );
+    expect(model.items).toMatchObject([
+      {
+        kind: 'tool_call',
+        diffs: [{ patch }, { patch: 'second patch' }],
+        content: [],
+        locations: [{ path: '/file' }, { path: '/other' }],
+      },
+    ]);
+  });
+  test('reconciles ACP snapshots, compaction and child activity without adding duplicate rows', () => {
+    const model = buildThreadRenderModel(
+      [
+        ev({
+          kind: 'session_update',
+          ts: 1,
+          preview: true,
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            messageId: 'a',
+            content: { type: 'text', text: 'partial' },
+          },
+        }),
+        ev({
+          kind: 'session_update',
+          ts: 2,
+          update: { sessionUpdate: 'compaction_update', compactionId: 'c', status: 'in_progress' },
+        }),
+        ev({
+          kind: 'session_update',
+          ts: 3,
+          update: {
+            sessionUpdate: 'compaction_summary_chunk',
+            compactionId: 'c',
+            content: { type: 'text', text: 'summary' },
+          },
+        }),
+        ev({
+          kind: 'session_update',
+          ts: 4,
+          update: { sessionUpdate: 'subagent_update', sessionId: 's', title: 'Research' },
+        }),
+        ev({
+          kind: 'session_update',
+          ts: 5,
+          update: { sessionUpdate: 'compaction_update', compactionId: 'c', status: 'completed' },
+        }),
+        ev({
+          kind: 'session_update',
+          ts: 6,
+          update: { sessionUpdate: 'subagent_update', sessionId: 's', state: { state: 'idle' } },
+        }),
+        ev({
+          kind: 'session_update',
+          ts: 7,
+          preview: true,
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            messageId: 'a',
+            content: { type: 'text', text: 'final' },
+            _meta: { replaceMessage: true },
+          },
+        }),
+      ],
+      null,
+    );
+    expect(model.items).toMatchObject([
+      { kind: 'message', text: 'final' },
+      { source: 'compaction', status: 'completed', text: 'summary' },
+      { source: 'subagent', label: 'Research', status: 'idle' },
+    ]);
+  });
   test('the delivery notice names a skipped file and says when an image went only as its path', ({
     onTestFinished,
   }) => {

@@ -2,6 +2,20 @@ import { describe, expect, test } from 'vitest';
 import { parseThreadClientFrame } from './thread-protocol.ts';
 
 describe('parseThreadClientFrame', () => {
+  test('only an explicit true can request a preview', () => {
+    const create = (acpPreview: unknown) =>
+      parseThreadClientFrame(
+        JSON.stringify({
+          op: 'create',
+          reqId: 'create',
+          agent: { source: 'registry', id: 'gemini' },
+          acpPreview,
+        }),
+      );
+    expect(create(undefined)).toMatchObject({ op: 'create' });
+    expect(create(true)).toMatchObject({ op: 'create', acpPreview: true });
+    for (const invalid of [null, false, 'v2', 1]) expect(create(invalid)).toBeNull();
+  });
   test('rejects non-JSON, non-object, and unknown ops', () => {
     expect(parseThreadClientFrame('not json')).toBeNull();
     expect(parseThreadClientFrame('42')).toBeNull();

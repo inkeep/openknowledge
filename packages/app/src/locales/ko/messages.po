@@ -2413,6 +2413,9 @@ msgstr "아코디언"
 msgid "Account menu for {displayName}"
 msgstr "{displayName}의 계정 메뉴"
 
+msgid "ACP v2 isn't available for {agentName}. This chat uses ACP v1."
+msgstr "{agentName}에서는 ACP v2를 사용할 수 없습니다. 이 채팅은 ACP v1을 사용합니다."
+
 msgid "Actions"
 msgstr "작업"
 
@@ -4685,6 +4688,9 @@ msgstr "콘텐츠 루트"
 
 msgid "Content rules"
 msgstr "콘텐츠 규칙"
+
+msgid "Context compaction"
+msgstr "컨텍스트 압축"
 
 msgid "Context lost"
 msgstr "문맥 손실"
@@ -15616,6 +15622,9 @@ msgstr "Stripe에서 카드 결제를 다시 시도합니다. 모든 재시도�
 
 msgid "Stripe will retry the card. Update it to keep {currentPlan}. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes."
 msgstr "Stripe에서 카드 결제를 다시 시도합니다. {currentPlan}을(를) 유지하려면 카드를 업데이트하세요. 모든 재시도가 실패하면 구독이 종료되고, 소유자가 구독하지 않으면 워크스페이스는 읽기 전용이 됩니다."
+
+msgid "Subagent"
+msgstr "하위 에이전트"
 
 msgid "subagents"
 msgstr "서브에이전트"
