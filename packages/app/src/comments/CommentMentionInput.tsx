@@ -39,6 +39,7 @@ import {
   useMentionPeople,
   useWorkspaceMentionIds,
 } from '@/lib/data/mention-people';
+import { useVoiceOverListFocus } from '@/lib/use-voice-over-list-focus';
 import { cn } from '@/lib/utils';
 import { commentAudience } from './comment-audience';
 import {
@@ -239,6 +240,7 @@ export function CommentMentionInput({
   minHeight?: number;
 }) {
   const allowMentions = audience === 'shared';
+  const onFocus = useVoiceOverListFocus();
   const latestDraft = useRef<MentionDraft>({ body: value, mentions });
   const onChangeRef = useRef(onChange);
   const onSubmitRef = useRef(onSubmit);
@@ -450,7 +452,11 @@ export function CommentMentionInput({
   const field = (
     <>
       <div ref={portalSlotRef} className="min-w-0" />
-      {portalTarget && createPortal(<EditorContent editor={editor} />, portalTarget)}
+      {portalTarget &&
+        createPortal(
+          <EditorContent editor={editor} onFocus={focusOnMount && onFocus} />,
+          portalTarget,
+        )}
       {variant === 'reply' && (
         <div className="flex items-center justify-end gap-0.5 px-1 pb-1">{actions}</div>
       )}

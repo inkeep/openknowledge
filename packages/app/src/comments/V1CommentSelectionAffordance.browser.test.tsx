@@ -447,6 +447,22 @@ test('a comment on a page this person can only read is queued without waiting fo
   expect(pendingCommentAnchors(editor.state)).toEqual([]);
 });
 
+test('Safari returns focus to the new comment for VoiceOver before browsing mentions', async () => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Macintosh Version/26.6 Safari/605.1.15');
+  fixture.agents = [{ id: 'codex-acp', name: 'Codex' }];
+  selectedDocument();
+  const focused: (EventTarget | null)[] = [];
+  const record = (event: FocusEvent) => focused.push(event.target);
+  document.addEventListener('focusin', record);
+  onTestFinished(() => document.removeEventListener('focusin', record));
+  await invokeComment();
+  const input = page.getByRole('textbox', { name: 'Add a comment' });
+  await expect.element(input).toHaveFocus();
+  await expect.poll(() => focused.filter((target) => target === input.element())).toHaveLength(2);
+  await userEvent.keyboard('@Co');
+  await expect.element(page.getByRole('option', { name: /^Codex.*Your agent/ })).toBeVisible();
+});
+
 test('a new comment can ask one of your agents, stored by its id', async () => {
   fixture.agents = [{ id: 'codex-acp', name: 'Codex' }];
   selectedDocument();

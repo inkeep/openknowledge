@@ -5,6 +5,7 @@ import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { captureBugReport } from '@/lib/bug-report-capture';
+import { useControlledTime } from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
   applyTheme,
@@ -421,6 +422,12 @@ const named = (...names: string[]): PaletteRow[] => names.map((name) => ({ name 
 const matching = (names: readonly string[]) => (query: string) =>
   named(...names.filter((name) => name.toLowerCase().includes(query.toLowerCase())));
 const field = () => screen.getByRole<HTMLInputElement>('combobox', { name: 'Search' });
+const compose = (text: string) =>
+  cdp().send('Input.imeSetComposition', {
+    text,
+    selectionStart: text.length,
+    selectionEnd: text.length,
+  });
 
 async function expectHighlight(name: string) {
   await vi.waitFor(() => {
@@ -431,6 +438,45 @@ async function expectHighlight(name: string) {
 }
 
 describe('a palette under real keys', () => {
+  test.each(['untouched', 'browsing', 'typing', 'composing', 'already filled'])(
+    'Safari search focus for VoiceOver while %s',
+    async (action) => {
+      const agent = vi
+        .spyOn(navigator, 'userAgent', 'get')
+        .mockReturnValue('Macintosh Version/26.6 Safari/605.1.15');
+      onTestFinished(() => agent.mockRestore());
+      useControlledTime();
+      renderPalette({
+        query: action === 'already filled' ? 'harbor' : '',
+        rowsFor: matching(['Harbor North', 'Harbor South']),
+      });
+      const input = field();
+      expect(input).toHaveFocus();
+      let returns = 0;
+      input.addEventListener('focus', () => returns++);
+
+      if (action === 'browsing') await userEvent.keyboard('{ArrowDown}');
+      if (action === 'typing') await userEvent.keyboard('harbor');
+      if (action === 'composing') {
+        await compose('に');
+        expect(input).toHaveValue('に');
+      }
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(returns).toBe(action === 'untouched' ? 1 : 0);
+      expect(input).toHaveFocus();
+      if (action === 'composing') {
+        await cdp().send('Input.insertText', { text: '日本' });
+        expect(input).toHaveValue('日本');
+      } else {
+        if (action === 'untouched') await userEvent.keyboard('harbor');
+        expect(input).toHaveValue(action === 'browsing' ? '' : 'harbor');
+        if (action !== 'browsing') await userEvent.keyboard('{ArrowDown}');
+        await expectHighlight('Harbor South');
+      }
+    },
+  );
+
   test.each([
     { when: 'after the old rows left', waiting: [] },
     { when: 'in place of the old rows', waiting: named('New file', 'New folder', 'Open graph') },
@@ -768,12 +814,6 @@ describe('a long palette list', () => {
 });
 
 describe('half-typed Japanese and Korean', () => {
-  const compose = (text: string) =>
-    cdp().send('Input.imeSetComposition', {
-      text,
-      selectionStart: text.length,
-      selectionEnd: text.length,
-    });
   const enterDuringComposition = () =>
     cdp().send('Input.dispatchKeyEvent', {
       type: 'rawKeyDown',

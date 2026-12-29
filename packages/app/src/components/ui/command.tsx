@@ -15,6 +15,7 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/base-dialog';
 import { useDialogFocusReturn } from '@/lib/focus-return';
 import { isImeCompositionKey } from '@/lib/ime-composition';
+import { useVoiceOverListFocus } from '@/lib/use-voice-over-list-focus';
 import { cn } from '@/lib/utils';
 import { LIST_ITEM_HIGHLIGHT_CLASSES } from './list-item-states';
 
@@ -235,6 +236,7 @@ function CommandInput({
   ...props
 }: ComponentProps<'input'> & { leading?: ReactNode }) {
   const { label, query, onQueryChange, composing, setComposing, listId, highlight } = useCommand();
+  const onFocus = useVoiceOverListFocus();
   return (
     <div
       data-slot="command-input-wrapper"
@@ -254,6 +256,7 @@ function CommandInput({
         autoCorrect="off"
         spellCheck={false}
         data-slot="command-input"
+        onFocus={onFocus}
         value={composing ?? query}
         onChange={({ nativeEvent, target }) => {
           const isComposing = nativeEvent instanceof InputEvent && nativeEvent.isComposing;
