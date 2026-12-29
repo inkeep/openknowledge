@@ -31,6 +31,8 @@ import { DIAGNOSTIC_PAGE, noteFindForDiagnostics } from '@/lib/local-diagnostics
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { mark } from '@/lib/perf/mark';
 import { changedRangeIsOnScreen } from '../agent-follow-scroll';
+import { editorScrollContainerOf } from '../editor-cache';
+import { headerHeightOverBodyRow } from '../frozen-header-geometry';
 import { revealEditorTarget } from '../reveal-editor-target';
 import { claimScrollerForNavigation, runScrollNavigation } from '../scroll-restore-coordination';
 import { editorVisibleBand } from '../utils/editor-visible-region';
@@ -344,7 +346,11 @@ function scrollMatchIntoView(editor: Editor, match: Element, block: 'center' | '
   const depth = depthInSourceBox(editor);
   const box = depth === undefined ? null : match.closest<HTMLElement>('.ok-find-match-active');
   if (depth === undefined || box === null) {
+    const pane = editorScrollContainerOf(match);
+    const pinnedHeader = block === 'center' ? headerHeightOverBodyRow(match) : 0;
+    pane?.style.setProperty('scroll-padding-top', `${pinnedHeader}px`);
     match.scrollIntoView({ block, inline: 'nearest', behavior: 'auto' });
+    pane?.style.removeProperty('scroll-padding-top');
     return;
   }
   const { height } = box.getBoundingClientRect();
@@ -638,10 +644,12 @@ export function FindReplaceController({
         focusedControlRef.current = -1;
       }}
       className={
-        coverHost === null ? 'editor-content-aligned z-30 shrink-0 px-2 pt-2' : 'shrink-0 px-2 pb-2'
+        coverHost === null
+          ? 'editor-content-aligned z-30 flex min-h-11 flex-col px-2 pt-2'
+          : 'shrink-0 px-2 pb-2'
       }
     >
-      <div className="@container flex justify-end">
+      <div className="@container flex min-h-0 justify-end">
         <FindReplaceBar
           findInputRef={findInputRef}
           query={findState.query}

@@ -341,7 +341,7 @@ export function SourceEditor({
                 search({
                   scrollToMatch: (range) =>
                     claimScrollerForNavigation(resolvedPath, 'find-match')
-                      ? EditorView.scrollIntoView(range, { y: 'start' })
+                      ? EditorView.scrollIntoView(range, { y: 'center' })
                       : noScrollEffect.of(null),
                 }),
                 markdownSourceCollab(ytext, undoManager),

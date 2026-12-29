@@ -101,7 +101,7 @@ export function FindReplaceBar({
       data-find-current={current}
       data-find-total={total}
       aria-label={t`Find and replace`}
-      className="pointer-events-auto flex max-w-[min(100%,720px)] max-sm:w-full @max-2xl:flex-wrap @max-sm:pointer-coarse:gap-x-0 touch-manipulation items-center gap-1 rounded-[calc(var(--radius)+2px)] border border-input bg-popover/95 p-1 text-popover-foreground shadow-md shadow-black/10 backdrop-blur"
+      className="subtle-scrollbar pointer-events-auto flex max-w-[min(100%,720px)] overflow-y-auto max-sm:w-full @max-2xl:flex-wrap @max-sm:pointer-coarse:gap-x-0 touch-manipulation items-center gap-1 rounded-[calc(var(--radius)+2px)] border border-input bg-popover/95 p-1 text-popover-foreground shadow-md shadow-black/10 backdrop-blur"
     >
       <label className="sr-only" htmlFor="ok-find-input">
         <Trans>Find</Trans>

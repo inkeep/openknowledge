@@ -471,7 +471,7 @@ function DocumentFrame({
   return (
     <div className="relative flex h-full flex-col">
       {above}
-      <div className="relative min-h-0 flex-1">
+      <div className="editor-page relative min-h-0 flex-1">
         <div
           ref={pageRef}
           className={cn('relative h-full', pageCovered && 'invisible')}

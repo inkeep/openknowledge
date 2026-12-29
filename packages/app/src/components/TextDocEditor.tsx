@@ -4,6 +4,7 @@
  */
 
 import { syntaxHighlighting } from '@codemirror/language';
+import { search } from '@codemirror/search';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
@@ -85,6 +86,7 @@ export function TextDocEditor({
           ),
           codeMirrorContentAttributes(t`${basename} — text editor`),
           sourceModeSetup,
+          search({ scrollToMatch: (range) => EditorView.scrollIntoView(range, { y: 'center' }) }),
           landingFlashField,
           textSourceCollab(ytext, provider.awareness, { undoManager }),
           languageSlot.of([]),

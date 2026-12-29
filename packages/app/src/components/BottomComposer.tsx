@@ -507,7 +507,8 @@ export function BottomComposer({
         '--page-end-space',
         `${card.offsetHeight + ASK_COMPOSER_HEIGHT_RESERVE_PX}px`,
       );
-      onAutoFoldChange(!writing && !hasSendToShow && room < 3 * lineHeight);
+      const lines = area.previousElementSibling?.hasAttribute('data-find-overlay') ? 6 : 3;
+      onAutoFoldChange(!writing && !hasSendToShow && room < lines * lineHeight);
     };
     measure();
     const observer = new ResizeObserver(measure);

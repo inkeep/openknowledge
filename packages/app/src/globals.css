@@ -1471,6 +1471,19 @@ section[data-editor-pane-id] {
   --space-after-text: 0px;
 }
 
+[data-find-overlay] + .editor-page {
+  min-height: min(3.5lh, 50%);
+}
+
+.editor-doc-scroll:has(.cm-search) {
+  container-type: size;
+}
+
+.cm-editor .cm-panels .cm-search {
+  max-height: 50cqh;
+  overflow-y: auto;
+}
+
 @property --ask-composer-height {
   syntax: "<length>";
   initial-value: 0px;
@@ -2703,6 +2716,7 @@ body[data-editor-tab-dragging] * {
 }
 
 .subtle-scrollbar,
+.cm-editor .cm-panels .cm-search,
 [data-streamdown="code-block-body"] {
   @apply scrollbar-thin scrollbar-track-transparent scrollbar-thumb-muted-foreground/30 dark:scrollbar-thumb-muted-foreground/50;
 }
