@@ -731,7 +731,8 @@ export const toMarkdownHandlers = {
       for (let i = 0; i < mostCellsPerRow; i++) {
         const content = cells[i] ?? '';
         const pad = paddings[i] ?? { left: 1, right: 1 };
-        out.push(' '.repeat(pad.left) + content + ' '.repeat(pad.right));
+        const spaceBehind = pad.right || (finalBackslashEscapesNext(content, '|') ? 1 : 0);
+        out.push(' '.repeat(pad.left) + content + ' '.repeat(spaceBehind));
       }
       const leading = outerPipesSafe && !outerPipesSafe.leading ? '' : '|';
       const trailing = outerPipesSafe && !outerPipesSafe.trailing ? '' : '|';
