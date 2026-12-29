@@ -44,6 +44,7 @@ test('inputs keyed from the workspace root are judged within the package directo
       [
         '<stdin>',
         'packages/cli/src/entry.ts',
+        'packages/cli/src/routes/page.tsx',
         'packages/cli/package.json',
         'packages/cli-tools/src/entry.ts',
         'packages/core/src/index.ts',
@@ -52,7 +53,7 @@ test('inputs keyed from the workspace root are judged within the package directo
         'packages/cli/scripts/bundle.mjs',
         'render-stub:katex',
       ],
-      { include: ['packages/cli/src/**'], exclude: ['**/*.test.ts'] },
+      { include: ['packages/cli/src/**/*.{ts,tsx}'], exclude: ['**/*.test.ts'] },
       { packageDir: 'packages/cli' },
     ),
   ).toEqual([
@@ -89,19 +90,4 @@ test('a judged directory that does not hold the package is refused', () => {
     });
   expect(judge('package')).toThrow(/would judge no input/);
   expect(judge('packages')()).toEqual(['lib/other.ts']);
-});
-
-test('a glob the check cannot evaluate the way the planner does is refused', () => {
-  const judge = (declaration: { include: string[]; exclude?: string[] }) => () =>
-    undeclaredBundleInputs(['src/entry.ts'], declaration, {
-      packageDir: 'packages/demo',
-      inputsFromPackage: true,
-    });
-  expect(judge({ include: ['packages/demo/src/**/*.{ts,tsx}'] })).toThrow(/cannot evaluate/);
-  expect(
-    judge({ include: ['packages/demo/src/**'], exclude: ['packages/demo/**/fixtures/**'] }),
-  ).toThrow(/cannot evaluate/);
-  expect(
-    judge({ include: ['packages/demo/src/**'], exclude: ['packages/demo/**/*.test.ts'] }),
-  ).not.toThrow();
 });

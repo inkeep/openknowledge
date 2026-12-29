@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-export function stripJsonc(text) {
+function stripJsonc(text) {
   let out = '';
   let i = 0;
   while (i < text.length) {

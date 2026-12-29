@@ -40,7 +40,7 @@ A guard that only builds a Worker passes when the Worker can't start. So beside 
 
 A Worker that loads parts only on first use can start and still hold a part that its runtime refuses to load. The guard of such a Worker also expects `partsThatCannotLoad` to find none. Keep that check, because tests are chosen by name and no name leads to such a break.
 
-- Use exact paths or `<dir>/**`. Only `exclude` also accepts `<dir>/**/*<suffix>`. Unsupported globs throw.
+- Use the same glob syntax for bundle inputs and exclusions as for other read declarations.
 - Set `judgedDir: 'packages'`. Without it, the helper judges only the files of `packageDir`.
 - The helper ignores paths outside `judgedDir`, `node_modules/`, `<stdin>` and the `package.json` and `tsconfig.json` of `packageDir`. Namespaced inputs count as undeclared unless their namespace is listed in `inertNamespaces`.
 - Set `inputsFromPackage: true` when `absWorkingDir` is the package directory. Otherwise the helper treats package-relative paths as workspace-relative and can skip every input.

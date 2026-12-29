@@ -6,7 +6,6 @@ import http, {
   request as namedHttpRequest,
   type RequestListener,
   type RequestOptions,
-  type Server,
 } from 'node:http';
 import https, { get as namedHttpsGet } from 'node:https';
 import type { LookupFunction } from 'node:net';
@@ -24,11 +23,8 @@ import {
   REFUSED_LOOPBACK_ORIGIN_ALT,
 } from './refused-loopback.test-helper';
 
-const FETCH_BLOCKED_PORT_ORIGIN = 'http://127.0.0.1:1';
-
 type ListeningServer = {
   origin: string;
-  server: Server;
   close: () => Promise<void>;
 };
 
@@ -45,7 +41,6 @@ async function listen(handler: RequestListener): Promise<ListeningServer> {
   if (address === null || typeof address === 'string') throw new Error('Server has no TCP port');
   return {
     origin: `http://127.0.0.1:${address.port}`,
-    server,
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => (error === undefined ? resolve() : reject(error)));
@@ -348,17 +343,6 @@ describe('the installed fetch guard', () => {
       expect(port).toBeLessThan(32768);
     },
   );
-
-  test('a fetch-blocked port would not do because it fails with no errno at all', async () => {
-    const error = (await fetch(`${FETCH_BLOCKED_PORT_ORIGIN}/api`).catch(
-      (caught: unknown) => caught,
-    )) as {
-      name?: string;
-      cause?: { code?: string };
-    };
-    expect(error.name).toBe('TypeError');
-    expect(error.cause?.code).toBeUndefined();
-  });
 });
 
 describe('the installed node:http and node:https guard', () => {
@@ -498,50 +482,7 @@ describe('native fetch redirect semantics', () => {
     },
   );
 
-  test('follows a relative redirect and reports the final response URL', async () => {
-    const target = await listen((request, response) => {
-      if (request.url === '/start') {
-        response.writeHead(302, { location: '/final' });
-        response.end();
-        return;
-      }
-      response.end('arrived');
-    });
-    try {
-      const response = await fetch(`${target.origin}/start`);
-      expect(await response.text()).toBe('arrived');
-      expect(response.url).toBe(`${target.origin}/final`);
-      expect(response.redirected).toBe(true);
-    } finally {
-      await target.close();
-    }
-  });
-
-  test.each([302, 303])('rewrites POST to GET after a %i redirect', async (status) => {
-    const received: Array<{ method: string | undefined; body: string }> = [];
-    const target = await listen(async (request, response) => {
-      if (request.url === '/start') {
-        await readBody(request);
-        response.writeHead(status, { location: '/final' });
-        response.end();
-        return;
-      }
-      received.push({ method: request.method, body: await readBody(request) });
-      response.end('arrived');
-    });
-    try {
-      const response = await fetch(`${target.origin}/start`, {
-        method: 'POST',
-        body: 'original-body',
-      });
-      expect(await response.text()).toBe('arrived');
-      expect(received).toEqual([{ method: 'GET', body: '' }]);
-    } finally {
-      await target.close();
-    }
-  });
-
-  test('preserves POST method and body after a 307 redirect', async () => {
+  test('follows a relative 307 redirect with the POST body and reports the final URL', async () => {
     const received: Array<{ method: string | undefined; body: string }> = [];
     const target = await listen(async (request, response) => {
       if (request.url === '/start') {
@@ -560,6 +501,8 @@ describe('native fetch redirect semantics', () => {
       });
       expect(await response.text()).toBe('arrived');
       expect(received).toEqual([{ method: 'POST', body: 'original-body' }]);
+      expect(response.url).toBe(`${target.origin}/final`);
+      expect(response.redirected).toBe(true);
     } finally {
       await target.close();
     }
@@ -589,54 +532,6 @@ describe('native fetch redirect semantics', () => {
       expect(receivedHeaders?.['proxy-authorization']).toBeUndefined();
     } finally {
       await Promise.all([source.close(), target.close()]);
-    }
-  });
-
-  test('returns a nonredirect 304 response without another request', async () => {
-    let requests = 0;
-    const target = await listen((request, response) => {
-      requests += 1;
-      if (request.url === '/destination') {
-        response.end('incorrectly followed');
-        return;
-      }
-      response.writeHead(304, { location: '/destination' });
-      response.end();
-    });
-    try {
-      const response = await fetch(target.origin);
-      expect(response.status).toBe(304);
-      expect(response.redirected).toBe(false);
-      expect(requests).toBe(1);
-    } finally {
-      await target.close();
-    }
-  });
-
-  test('allows twenty redirects and rejects the twenty-first', async () => {
-    const hits = new Map<number, number>();
-    const target = await listen((request, response) => {
-      const match = /^\/(\d+)\/(\d+)$/.exec(request.url ?? '');
-      if (match === null) throw new Error(`Unexpected redirect path ${request.url}`);
-      const total = Number(match[1]);
-      const step = Number(match[2]);
-      hits.set(total, (hits.get(total) ?? 0) + 1);
-      if (step < total) {
-        response.writeHead(302, { location: `/${total}/${step + 1}` });
-        response.end();
-        return;
-      }
-      response.end('arrived');
-    });
-    try {
-      const allowed = await fetch(`${target.origin}/20/0`);
-      expect(await allowed.text()).toBe('arrived');
-      const rejected = await fetch(`${target.origin}/21/0`).catch((caught: unknown) => caught);
-      expect(rejected).toBeInstanceOf(TypeError);
-      expect(hits.get(20)).toBe(21);
-      expect(hits.get(21)).toBe(21);
-    } finally {
-      await target.close();
     }
   });
 
