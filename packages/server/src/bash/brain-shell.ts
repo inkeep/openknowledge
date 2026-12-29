@@ -312,7 +312,7 @@ type ShellRuntime = typeof import('just-bash/browser');
 
 let shellRuntime: Promise<ShellRuntime> | undefined;
 
-function loadShellRuntime(): Promise<ShellRuntime> {
+export function loadShellRuntime(): Promise<ShellRuntime> {
   shellRuntime ??= import('just-bash/browser');
   return shellRuntime;
 }

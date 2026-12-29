@@ -4,7 +4,7 @@ export type {
   LineMatcherFactory,
   LineMatches,
 } from 'just-bash/browser';
-export { EXEC_DEADLINE_MS } from '../brain-shell.ts';
+export { EXEC_DEADLINE_MS, loadShellRuntime } from '../brain-shell.ts';
 export type { RemoteShell } from '../exec-call.ts';
 export {
   isReplicaDropped,
