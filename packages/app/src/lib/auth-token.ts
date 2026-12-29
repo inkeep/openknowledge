@@ -19,14 +19,16 @@ export function withExpectedBrainId(token: string | null | undefined, brainId: s
 }
 
 type PageClaim = {
-  readonly [Field in 'expectedDocLineageEpoch' | 'expectedDocumentId']?: Claim[Field] | null;
+  readonly [Field in 'expectedDocLineageEpoch' | 'expectedDocumentId' | 'readsPresenceRenewals']?:
+    | Claim[Field]
+    | null;
 };
 
 export function buildAuthToken(
   role: RoleHint | null,
   tabIdentity: { principalId: string; tabSessionId: string } | null,
   expectedServerInstanceId: string | null,
-  { expectedDocLineageEpoch, expectedDocumentId }: PageClaim = {},
+  { expectedDocLineageEpoch, expectedDocumentId, readsPresenceRenewals }: PageClaim = {},
 ): string {
   const claim: Claim = {
     ...browserClientVersionTokenFields(),
@@ -45,5 +47,6 @@ export function buildAuthToken(
   if (expectedDocumentId) {
     claim.expectedDocumentId = expectedDocumentId;
   }
+  if (readsPresenceRenewals) claim.readsPresenceRenewals = true;
   return serializeAuthToken(role, claim);
 }

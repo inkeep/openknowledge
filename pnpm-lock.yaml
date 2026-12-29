@@ -151,7 +151,7 @@ packageExtensionsChecksum: sha256-dpkdQB4cCfVsyLrHf0BHcnEq8nKyJFT3r6p/mm0fEIs=
 patchedDependencies:
   '@handlewithcare/remark-prosemirror@0.1.5': 6df35593c717ff2a1debe9eb736a0ccb11f9a344182cbd0846e98b0d075d5e01
   '@hocuspocus/provider@4.7.1': 155b35193a13cda539b8a806824c6fa960c96a563726c7c3d34d54d5042137b3
-  '@hocuspocus/server@4.6.0': 23eb329ff2180243b42e20d9ee4df67bd48c53acf3dfff30c7dc5e49a2c0d966
+  '@hocuspocus/server@4.6.0': c91b9bc1f0cd86ce9ef40e826bef0d8e70cdfba0c6d00bdc15d34e2e51eb59a0
   '@pierre/diffs@1.3.6': 9dd16154cbc58bdf6c65ad2b85b6b729fbc178e3d2aae780e42f195b4c68a79a
   '@pierre/trees@1.0.0-beta.4': 79bf3dc9ab453543c9ab0f03058a6a1d3d1de3fb37e15810ac5877dfd8dbbfda
   '@testing-library/dom@10.4.1': 4d79d00e4d4355a89ef4c2f4838c36b4ed4e4e4dad05cadd00d4277f05649767
@@ -755,7 +755,7 @@ importers:
     devDependencies:
       '@hocuspocus/server':
         specifier: 4.6.0
-        version: 4.6.0(patch_hash=23eb329ff2180243b42e20d9ee4df67bd48c53acf3dfff30c7dc5e49a2c0d966)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a)))(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a))
+        version: 4.6.0(patch_hash=c91b9bc1f0cd86ce9ef40e826bef0d8e70cdfba0c6d00bdc15d34e2e51eb59a0)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a)))(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a))
       '@inkeep/openknowledge-local-brain':
         specifier: workspace:*
         version: link:../local-brain
@@ -1587,7 +1587,7 @@ importers:
         version: 2.16.1(@modelcontextprotocol/server@2.5.0)(zod@4.6.7)
       '@hocuspocus/server':
         specifier: 4.6.0
-        version: 4.6.0(patch_hash=23eb329ff2180243b42e20d9ee4df67bd48c53acf3dfff30c7dc5e49a2c0d966)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a)))(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a))
+        version: 4.6.0(patch_hash=c91b9bc1f0cd86ce9ef40e826bef0d8e70cdfba0c6d00bdc15d34e2e51eb59a0)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a)))(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a))
       '@hono/node-server':
         specifier: ~2.1.13
         version: 2.1.13(hono@4.13.28)
@@ -19811,7 +19811,7 @@ snapshots:
       y-protocols: 1.0.7(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a))
       yjs: 13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a)
 
-  '@hocuspocus/server@4.6.0(patch_hash=23eb329ff2180243b42e20d9ee4df67bd48c53acf3dfff30c7dc5e49a2c0d966)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a)))(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a))':
+  '@hocuspocus/server@4.6.0(patch_hash=c91b9bc1f0cd86ce9ef40e826bef0d8e70cdfba0c6d00bdc15d34e2e51eb59a0)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a)))(yjs@13.6.31(patch_hash=267205eb8ca026dd845a42a3720e139b50e508e8bf07b1f0f6ce35713b568e0a))':
     dependencies:
       '@hocuspocus/common': 4.7.0
       async-mutex: 0.5.0

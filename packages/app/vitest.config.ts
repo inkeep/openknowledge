@@ -90,6 +90,7 @@ export const appVitestConfig = {
 export const APP_ISOLATED_TEST_FILES: readonly string[] = [
   'src/lib/asset-link.unanswered-read.test.ts',
   'src/lib/collaboration-liveness.test.ts',
+  'src/presence/peer-renewal.test.ts',
 ];
 
 export default defineConfig(

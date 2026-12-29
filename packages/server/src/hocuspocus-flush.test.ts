@@ -22,6 +22,7 @@ const PAGE = 'notes.md';
 const WINDOWS = 5;
 const FLUSH_DELAY_MS = 20;
 const VIEWER = 'viewer';
+const GONE_CLIENTS = [7, 8, 9, 10, 11, 12];
 
 const installed = realpathSync(
   fileURLToPath(new URL('../node_modules/@hocuspocus/server', import.meta.url)),
@@ -90,6 +91,68 @@ describe.each([
     vi.advanceTimersByTime(FLUSH_DELAY_MS);
 
     expect(textsOf(windows)).toEqual([document.getText('source').toString()]);
+  });
+
+  describe('with one window that reads renewals', () => {
+    async function openCrowd(flushDelay: number | false) {
+      const { windows, document } = await openWindows(hocuspocus, PAGE, WINDOWS);
+      const [reader, ada, grace, older] = windows;
+      if (!reader || !ada || !grace || !older) throw new Error('Too few windows');
+      document.flushDelay = flushDelay;
+      document.describeRenewals = (clients) => `still here: ${JSON.stringify(clients)}`;
+      for (const connection of document.getConnections())
+        connection.readsRenewals = connection.messageAddress === `${PAGE}\0window-0`;
+      const announce = async (window: typeof ada, user: string) => {
+        const before = document.awareness.meta.get(window.clientId)?.clock ?? 0;
+        window.announce(user);
+        await until(
+          () => (document.awareness.meta.get(window.clientId)?.clock ?? 0) > before,
+          `the presence of ${user}`,
+        );
+      };
+      await announce(ada, 'Ada');
+      vi.advanceTimersByTime(FLUSH_DELAY_MS);
+      for (const { heard } of windows) heard.length = 0;
+      return { reader, ada, grace, older, announce };
+    }
+
+    test('names who is unchanged to it, and repeats their presence to the others', async () => {
+      const { reader, ada, grace, older, announce } = await openCrowd(FLUSH_DELAY_MS);
+
+      await announce(ada, 'Ada');
+      await announce(grace, 'Grace');
+      await announce(grace, 'Grace');
+      vi.advanceTimersByTime(FLUSH_DELAY_MS);
+
+      expect(reader.heard).toEqual([[grace.clientId], `still here: [[${ada.clientId},2]]`]);
+      expect(older.heard).toEqual([[ada.clientId, grace.clientId]]);
+    });
+
+    test('does so for each change on its own when nothing waits', async () => {
+      const { reader, ada, older, announce } = await openCrowd(false);
+
+      await announce(ada, 'Ada');
+      await announce(ada, 'Ada, back');
+
+      expect(reader.heard).toEqual([`still here: [[${ada.clientId},2]]`, [ada.clientId]]);
+      expect(older.heard).toEqual([[ada.clientId], [ada.clientId]]);
+    });
+
+    test('answers a window that asks who is here', async () => {
+      const { reader, ada, grace, older, announce } = await openCrowd(FLUSH_DELAY_MS);
+      await announce(grace, 'Grace');
+      vi.advanceTimersByTime(FLUSH_DELAY_MS);
+      reader.heard.length = 0;
+      older.heard.length = 0;
+
+      reader.askWhoIsHere();
+      await until(() => reader.heard.length === 1, 'everybody');
+      reader.askWhoIsHere(...GONE_CLIENTS, grace.clientId, grace.clientId);
+      await until(() => reader.heard.length === 2, 'the one it asked for');
+
+      expect(reader.heard).toEqual([[ada.clientId, grace.clientId], [grace.clientId]]);
+      expect(older.heard).toEqual([]);
+    });
   });
 
   test('sends every window the waiting changes before it closes the page', async () => {
@@ -169,6 +232,27 @@ describe.each([
       }
 
       expect(everyoneHasIt()).toBe(true);
+      expect(sent() - start).toBeGreaterThan(CROWD * CHANGE_BYTES);
+      expect(Math.max(...parts)).toBeLessThan(PART_BYTES + 2 * CHANGE_BYTES);
+    });
+
+    test('counts the names of renewed clients towards a part', async () => {
+      const { windows, document } = await openWindows(hocuspocus, PAGE, CROWD);
+      document.describeRenewals = () => 'n'.repeat(CHANGE_BYTES);
+      for (const connection of document.getConnections()) connection.readsRenewals = true;
+      document.awareness.setLocalState({ user: 'server' });
+      vi.advanceTimersByTime(100);
+      const sent = () => windows.reduce((sum, { bytes }) => sum + bytes(), 0);
+      const start = sent();
+      const parts: number[] = [];
+
+      document.awareness.setLocalState({ user: 'server' });
+      while (sent() - start < CROWD * CHANGE_BYTES && parts.length < 100) {
+        const before = sent();
+        vi.advanceTimersToNextTimer();
+        parts.push(sent() - before);
+      }
+
       expect(sent() - start).toBeGreaterThan(CROWD * CHANGE_BYTES);
       expect(Math.max(...parts)).toBeLessThan(PART_BYTES + 2 * CHANGE_BYTES);
     });

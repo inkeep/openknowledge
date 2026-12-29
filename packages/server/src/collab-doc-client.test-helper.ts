@@ -2,6 +2,7 @@ import { MessageType } from '@hocuspocus/server';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import { WebSocket } from 'ws';
+import { Awareness, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import {
   messageYjsSyncStep1,
   messageYjsUpdate,
@@ -9,6 +10,7 @@ import {
   writeSyncStep1,
 } from 'y-protocols/sync';
 import * as Y from 'yjs';
+import { clientsIn } from './collab-windows.test-helper.ts';
 
 const AUTH_TOKEN = 0;
 const AUTH_PERMISSION_DENIED = 1;
@@ -19,6 +21,8 @@ interface CollabDocClient {
   readonly doc: Y.Doc;
   readonly scope: 'readonly' | 'read-write';
   readonly announcements: readonly string[];
+  readonly presenceHeard: readonly number[][];
+  announcePresence(state: Record<string, unknown>): void;
   replaceSource(text: string): Promise<boolean>;
   sendUpdate(update: Uint8Array): Promise<boolean>;
   handshake(): Promise<boolean>;
@@ -57,6 +61,8 @@ export async function connectCollabDocClient(
     ...(headers === undefined ? {} : { headers }),
   });
   const doc = options.doc ?? new Y.Doc();
+  let awareness: Awareness | undefined;
+  const presenceHeard: number[][] = [];
   const acks: Array<(saved: boolean) => void> = [];
   const expectAck = (): Promise<boolean> => new Promise((resolve) => acks.push(resolve));
   const handshake = Promise.withResolvers<boolean>();
@@ -105,6 +111,10 @@ export async function connectCollabDocClient(
     }
     if (type === MessageType.CLOSE) {
       serverClosed.resolve(decoding.readVarString(decoder));
+      return;
+    }
+    if (type === MessageType.Awareness) {
+      presenceHeard.push(clientsIn(decoding.readVarUint8Array(decoder)));
       return;
     }
     if (type === MessageType.SyncStatus) {
@@ -157,6 +167,14 @@ export async function connectCollabDocClient(
     doc,
     scope: granted,
     announcements,
+    presenceHeard,
+    announcePresence(state) {
+      awareness ??= new Awareness(doc);
+      awareness.setLocalState(state);
+      const frame = header(documentName, MessageType.Awareness);
+      encoding.writeVarUint8Array(frame, encodeAwarenessUpdate(awareness, [doc.clientID]));
+      ws.send(encoding.toUint8Array(frame));
+    },
     replaceSource(text) {
       const saved = expectAck();
       const source = doc.getText('source');

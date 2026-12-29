@@ -15,6 +15,7 @@ import {
   CC1_CHANNEL_CONTENT,
   CC1_CHANNEL_DISK_ACK,
   CC1_CHANNEL_SERVER_INFO,
+  CC1_CHANNEL_STILL_PRESENT,
   CC1_DISK_ACK_PATH,
   CC1_MAX_CONTENT_DOCS,
   CC1_MAX_SCOPED_DIRECTORIES,
@@ -24,6 +25,7 @@ import {
   CC1DerivedViewPayloadSchema,
   CC1DiskAckPayloadSchema,
   CC1ServerInfoPayloadSchema,
+  type CC1StillPresentPayload,
   type DerivedViewChannel,
   type KnownFolderSync,
 } from '@inkeep/openknowledge-core/schemas/cc1';
@@ -214,6 +216,15 @@ export function isPersistenceExcludedDoc(documentName: string): boolean {
   return (
     isSystemDoc(documentName) || isManagedArtifactDoc(documentName) || isTextOnlyDoc(documentName)
   );
+}
+
+export function stillPresentPayload(clients: CC1StillPresentPayload['clients']): string {
+  return JSON.stringify({
+    v: CC1_CONTRACT_VERSION,
+    ch: CC1_CHANNEL_STILL_PRESENT,
+    seq: 0,
+    clients,
+  } satisfies CC1StillPresentPayload);
 }
 
 export class CC1Broadcaster {

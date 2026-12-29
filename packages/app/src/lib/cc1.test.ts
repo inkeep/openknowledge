@@ -10,6 +10,7 @@ function heard(raw: string): Array<[string, unknown]> {
   };
   const handlers: Required<Handlers> = {
     onServerInfo: on('server-info'),
+    onStillPresent: on('still present'),
     onDiskAck: on('disk-ack'),
     onDerivedView: on('derived view'),
     onAgentReply: on('agent reply'),
@@ -35,6 +36,7 @@ const REPLY = {
 
 test.each([
   ['server-info', { v: 1, ch: 'server-info', seq: 0, serverInstanceId: 'abc-123' }],
+  ['still present', { v: 1, ch: 'still-present', seq: 0, clients: [[2_147_483_648, 7]] }],
   ['derived view', { v: 1, ch: 'files', seq: 3 }],
   ['content', { v: 1, ch: 'content', seq: 1, docs: ['notes/a'] }],
   ['agent reply', REPLY],

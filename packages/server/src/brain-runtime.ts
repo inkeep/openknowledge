@@ -79,6 +79,7 @@ import {
   isSystemDoc,
   type ServerInfoFields,
   SYSTEM_DOC_NAME,
+  stillPresentPayload,
 } from './cc1-broadcast.ts';
 import { runAppVersionFloorGuard, runClientFormatGuard } from './client-format-guard.ts';
 import {
@@ -508,6 +509,7 @@ const LINK_VIEW_CHANNEL_SET: ReadonlySet<DerivedViewChannel> = new Set(LINK_VIEW
 const PRESENCE_STAMP = Symbol('presence-stamp');
 
 interface ConnectionContext {
+  readonly readsPresenceRenewals?: boolean;
   readonly [CONNECTION_PRINCIPAL]?: ConnectionPrincipal;
   readonly [CONNECTION_LIFECYCLE]?: BrainConnectionOptions;
   readonly [PRESENCE_STAMP]?: AuthenticatedAwarenessIdentity;
@@ -1505,6 +1507,10 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
             return;
           }
           if (documentName !== SYSTEM_DOC_NAME) return;
+          if ((connection.context as ConnectionContext).readsPresenceRenewals) {
+            connection.document.describeRenewals = stillPresentPayload;
+            connection.readsRenewals = true;
+          }
           agentPresence.reviewExpiry();
           broadcaster.sendServerInfo(connection, serverInstanceId, serverInfo());
           if (!options.singleFilePreview) return;
@@ -1669,6 +1675,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
             kind: 'human',
             tabSessionId,
             collaborationRoleHint: parsed?.collaborationRoleHint,
+            readsPresenceRenewals: parsed?.readsPresenceRenewals,
             socketId: payload.socketId,
             ...(serverStampsPresence(resolution.principal)
               ? {

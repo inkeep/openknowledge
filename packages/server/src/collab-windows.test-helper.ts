@@ -6,6 +6,8 @@ import {
   OutgoingMessage,
   type WebSocketLike,
 } from '@hocuspocus/server';
+import { createDecoder, readVarString, readVarUint } from 'lib0/decoding';
+import { writeVarUint } from 'lib0/encoding';
 import { Awareness, applyAwarenessUpdate } from 'y-protocols/awareness';
 import { messageYjsSyncStep1, writeSyncStep1, writeSyncStep2 } from 'y-protocols/sync';
 import * as Y from 'yjs';
@@ -24,6 +26,16 @@ export async function until(check: () => boolean, label: string): Promise<void> 
   throw new Error(`Never saw ${label}`);
 }
 
+export function clientsIn(awarenessUpdate: Uint8Array): number[] {
+  const decoder = createDecoder(awarenessUpdate);
+  return Array.from({ length: readVarUint(decoder) }, () => {
+    const clientId = readVarUint(decoder);
+    readVarUint(decoder);
+    readVarString(decoder);
+    return clientId;
+  });
+}
+
 export function openWindow(
   hocuspocus: Hocuspocus,
   documentName: string,
@@ -36,6 +48,7 @@ export function openWindow(
   const received: string[] = [];
   const textAfterUpdate: string[] = [];
   const presence: Record<string, unknown>[] = [];
+  const heard: (string | number[])[] = [];
   let atAcknowledgement: Uint8Array | undefined;
   let bytes = 0;
   let readyState = SOCKET_OPEN;
@@ -58,14 +71,17 @@ export function openWindow(
           textAfterUpdate.push(text());
           received.push('update');
         } else if (type === MessageType.Awareness) {
-          applyAwarenessUpdate(awareness, message.readVarUint8Array(), null);
+          const states = message.readVarUint8Array();
+          applyAwarenessUpdate(awareness, states, null);
+          heard.push(clientsIn(states));
           presence.push(...awareness.getStates().values());
           received.push('presence');
         } else if (type === MessageType.SyncStatus) {
           const saved = message.readVarUint() === 1;
           atAcknowledgement = Y.encodeStateVector(doc);
           received.push(saved ? 'acknowledged' : 'refused');
-        } else if (type === MessageType.CLOSE) received.push('closed');
+        } else if (type === MessageType.Stateless) heard.push(message.readVarString());
+        else if (type === MessageType.CLOSE) received.push('closed');
       },
     },
     new Request('http://localhost/collab'),
@@ -102,6 +118,13 @@ export function openWindow(
       const request = new OutgoingMessage(address).createSyncMessage();
       writeSyncStep1(request.encoder, doc);
       connection.handleMessage(request.toUint8Array());
+    },
+    clientId: doc.clientID,
+    heard,
+    askWhoIsHere(...clients: number[]) {
+      const question = new OutgoingMessage(address).writeQueryAwareness();
+      for (const clientId of clients) writeVarUint(question.encoder, clientId);
+      connection.handleMessage(question.toUint8Array());
     },
     announce(user: string) {
       awareness.setLocalState({ user });

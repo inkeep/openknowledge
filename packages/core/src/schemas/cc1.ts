@@ -28,6 +28,8 @@ export const CC1_CHANNEL_AGENT_REPLY = 'agent-reply' as const;
 
 export const CC1_CHANNEL_BRAIN_OPEN = 'project-open' as const;
 
+export const CC1_CHANNEL_STILL_PRESENT = 'still-present' as const;
+
 export const DerivedViewChannelSchema = z.enum([
   'files',
   'backlinks',
@@ -55,7 +57,8 @@ export type CC1Channel =
   | typeof CC1_CHANNEL_DISK_ACK
   | typeof CC1_CHANNEL_CONTENT
   | typeof CC1_CHANNEL_AGENT_REPLY
-  | typeof CC1_CHANNEL_BRAIN_OPEN;
+  | typeof CC1_CHANNEL_BRAIN_OPEN
+  | typeof CC1_CHANNEL_STILL_PRESENT;
 
 export const CC1_MAX_OPEN_CHECK_FAILURES = 100;
 
@@ -101,6 +104,16 @@ export const CC1ServerInfoPayloadSchema = z
   })
   .loose();
 export type CC1ServerInfoPayload = z.infer<typeof CC1ServerInfoPayloadSchema>;
+
+export const CC1StillPresentPayloadSchema = z
+  .object({
+    v: z.literal(CC1_CONTRACT_VERSION),
+    ch: z.literal(CC1_CHANNEL_STILL_PRESENT),
+    seq: z.number(),
+    clients: z.array(z.tuple([z.number(), z.number()])),
+  })
+  .loose();
+export type CC1StillPresentPayload = z.infer<typeof CC1StillPresentPayloadSchema>;
 
 export const CC1_MAX_SCOPED_DIRECTORIES = 64;
 

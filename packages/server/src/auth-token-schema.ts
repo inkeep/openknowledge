@@ -23,6 +23,7 @@ export const HocuspocusAuthTokenSchema = z
     clientConnectionType: OptionalClaimText.catch('invalid'),
     collaborationRoleHint: CollaborationRoleHintSchema.optional().catch(undefined),
     understandsPageOpenLimit: z.boolean().optional(),
+    readsPresenceRenewals: z.boolean().optional(),
   })
   .loose();
 

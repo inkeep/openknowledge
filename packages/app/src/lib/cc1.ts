@@ -13,6 +13,8 @@ import {
   CC1DiskAckPayloadSchema,
   type CC1ServerInfoPayload,
   CC1ServerInfoPayloadSchema,
+  type CC1StillPresentPayload,
+  CC1StillPresentPayloadSchema,
   type DerivedViewChannel,
 } from '@inkeep/openknowledge-core/schemas/cc1';
 import type { z } from 'zod';
@@ -54,6 +56,7 @@ function decodeStateVector(svBase64: string): Uint8Array {
 
 interface CC1StatelessHandlers {
   onServerInfo?: (payload: CC1ServerInfoPayload) => void;
+  onStillPresent?: (payload: CC1StillPresentPayload) => void;
   onDiskAck?: (parsed: CC1DiskAckParsed) => void;
   onDerivedView?: (payload: CC1DerivedViewPayload) => void;
   onAgentReply?: (payload: CC1AgentReplyPayload) => void;
@@ -72,6 +75,11 @@ export function dispatchCC1Stateless(payload: string, handlers: CC1StatelessHand
     if (serverInfo.folderSync === undefined && carriesField(payload, 'folderSync'))
       handlers.onUnreadableFolderSync?.(payload);
     handlers.onServerInfo?.(serverInfo);
+    return;
+  }
+  const stillPresent = safeParseJson(payload, CC1StillPresentPayloadSchema);
+  if (stillPresent) {
+    handlers.onStillPresent?.(stillPresent);
     return;
   }
   const diskAck = parseCC1DiskAck(payload);

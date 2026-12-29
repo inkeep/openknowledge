@@ -29,6 +29,7 @@ import { resumePollingQueries } from '@/lib/page-polling';
 import { noteServerContentChanged } from '@/lib/server-content-changes';
 import { createSyncedReconnectGate } from '@/lib/server-info-refresh';
 import { bindSystemChannel } from '@/lib/system-channel-liveness';
+import { createPeerRenewal } from '@/presence/peer-renewal';
 
 export function SystemDocSubscriber() {
   const {
@@ -67,6 +68,7 @@ export function SystemDocSubscriber() {
           null,
           principal === null ? null : { principalId: principal.id, tabSessionId },
           null,
+          { readsPresenceRenewals: true },
         ),
         onAuthenticationFailed: ({ reason }) => {
           if (reason !== CLOUD_AUTH_ERROR.principalMismatch) return;
@@ -81,6 +83,7 @@ export function SystemDocSubscriber() {
               announceFolderSync(info.folderSync);
               handlersRef.current.updateServerInstanceId(info.serverInstanceId);
             },
+            onStillPresent: ({ clients }) => renewPeers(clients),
             onDiskAck: (p) => {
               handlersRef.current.observeDiskAck(p.documentPath, p.sv);
               emitDocPersisted(p.documentPath);
@@ -128,6 +131,7 @@ export function SystemDocSubscriber() {
       collaborationSession,
     );
 
+    const renewPeers = createPeerRenewal(provider);
     manageCollaborationProvider(provider, { connectedWhileHidden: true });
     const unregisterRestore = registerBrainSessionRestore(() => {
       if (!accountMismatch) return;

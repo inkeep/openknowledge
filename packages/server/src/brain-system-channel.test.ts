@@ -37,10 +37,11 @@ async function startSystemChannel(writable?: () => boolean) {
     runtime.handleConnection(socket, request, { resolution: PERSON, admit: async () => true }),
   );
   onTestFinished(() => listener.close());
-  return async (doc?: Y.Doc) => {
+  return async (doc?: Y.Doc, token?: string) => {
     const client = await connectCollabDocClient({
       port: listener.port,
       documentName: SYSTEM_DOC_NAME,
+      ...(token === undefined ? {} : { token }),
       ...(doc === undefined ? {} : { doc }),
     });
     onTestFinished(() => client.close());
@@ -101,4 +102,21 @@ test('a window that joins is told about the server, and the windows already ther
 
   await first.sendUpdate(EMPTY_STATE);
   expect(told(first)).toEqual([info]);
+});
+
+test('a presence renewed without a change is only named to a window that reads renewals, and repeated to an older one', async () => {
+  const connect = await startSystemChannel();
+  const reader = await connect(undefined, JSON.stringify({ readsPresenceRenewals: true }));
+  const older = await connect();
+  const person = await connect();
+  const id = person.doc.clientID;
+
+  person.announcePresence({ user: { name: 'Ada' } });
+  person.announcePresence({ user: { name: 'Ada' } });
+
+  await expect.poll(() => older.presenceHeard).toEqual([[id], [id]]);
+  await expect
+    .poll(() => reader.announcements.at(-1))
+    .toBe(JSON.stringify({ v: 1, ch: 'still-present', seq: 0, clients: [[id, 2]] }));
+  expect(reader.presenceHeard).toEqual([[id]]);
 });

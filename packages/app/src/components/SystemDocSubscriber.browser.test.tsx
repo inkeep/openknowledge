@@ -132,13 +132,20 @@ const fetchedNow = () => createFreshness(BRAIN_CHANGES, stampFetch());
 
 test('the system channel names its connection type, and the account only when someone is signed in', () => {
   const signedOut = openSystemChannel();
-  expect(signedOut.token).toMatchObject({ clientConnectionType: 'browser' });
+  expect(signedOut.token).toMatchObject({
+    clientConnectionType: 'browser',
+    readsPresenceRenewals: true,
+  });
   expect(signedOut.token).not.toHaveProperty('principalId');
   signedOut.close();
 
   signIn();
   const { token } = openSystemChannel();
-  expect(token).toMatchObject({ clientConnectionType: 'browser', principalId: 'account-a' });
+  expect(token).toMatchObject({
+    clientConnectionType: 'browser',
+    principalId: 'account-a',
+    readsPresenceRenewals: true,
+  });
   expect(token).not.toHaveProperty('expectedServerInstanceId');
 });
 
@@ -332,6 +339,20 @@ test('how far the brain is in opening reaches the window, and a phase it cannot 
     expect(getBrainOpenState()).toBe(BRAIN_OPEN);
   }
   expect(warn).toHaveBeenCalledTimes(2);
+});
+
+test('a person the server only names as still present counts as heard from', () => {
+  const channel = openSystemChannel();
+  const { awareness } = channel.provider;
+  if (awareness === null) throw new Error('the channel carries no presence');
+  const person = 42;
+  awareness.states.set(person, { user: { name: 'Ada' } });
+  awareness.meta.set(person, { clock: 1, lastUpdated: 0 });
+
+  channel.receive({ ch: 'still-present', clients: [[person, 2]] });
+
+  expect(awareness.meta.get(person)).toEqual({ clock: 2, lastUpdated: expect.any(Number) });
+  expect(awareness.meta.get(person)?.lastUpdated).toBeGreaterThan(0);
 });
 
 test('a pause and a branch switch of a synced folder reach the window with the server they came from', () => {
