@@ -41,8 +41,7 @@ export function useInternalDocPreview({
     title: pageList?.pageTitles.get(shownPath) ?? shownPath,
     folderPath: deriveFolderPath(shownPath),
     lastEditedAt: pageList?.pageMeta.get(shownPath)?.modified ?? null,
-    tags: contentFields?.tags,
-    excerpt: contentFields?.excerpt,
+    ...contentFields,
     backlinkCount: backlinkCount ?? undefined,
   };
 }

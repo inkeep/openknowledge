@@ -17,11 +17,7 @@ export interface InternalDocPreview {
   tags?: string[];
   backlinkCount?: number;
   excerpt?: string;
-}
-
-interface InternalDocContentFields {
-  tags: string[];
-  excerpt: string;
+  missingHeading?: string;
 }
 
 export function deriveFolderPath(documentPath: string): string | null {
@@ -39,13 +35,14 @@ export function deriveContentFields(
   documentPath: string,
   content: string,
   anchor: string | null,
-): InternalDocContentFields {
+): Pick<InternalDocPreview, 'excerpt' | 'missingHeading' | 'tags'> {
   if (!isPagePath(documentPath)) {
     return { tags: [], excerpt: extractSourceExcerpt(content) };
   }
+  const excerpt = extractDocExcerpt(content, { anchor });
   return {
     tags: extractDocTags(content),
-    excerpt: extractDocExcerpt(content, { anchor }),
+    ...(typeof excerpt === 'string' ? { excerpt } : excerpt),
   };
 }
 

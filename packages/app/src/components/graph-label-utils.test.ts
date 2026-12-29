@@ -22,15 +22,38 @@ describe('graph label clamp helpers', () => {
     expect(label).toBe('Meeting Notes');
   });
 
-  test('prefers the topic segment over a clamped generic prefix when tight', () => {
-    const descriptors = buildGraphLabelDescriptors([
-      page('docs/db-sync', 'Research Summary: Database comparison for offline sync'),
-    ]);
+  test.each([
+    { width: 60, label: 'Research Summary: Database comparison for offline sync' },
+    { width: 40, label: '… Database comparison for offline sync' },
+    { width: 32, label: '… Database comparison … sync' },
+    { width: 18, label: '… Database … sync' },
+  ])(
+    'at a width of $width prefers the topic to a clamped generic prefix, and says that the beginning is missing',
+    ({ width, label }) => {
+      const descriptors = buildGraphLabelDescriptors([
+        page('docs/db-sync', 'Research Summary: Database comparison for offline sync'),
+      ]);
 
-    const label = pickGraphLabelText(descriptors.get('docs/db-sync'), 32, (text) => text.length);
+      expect(
+        pickGraphLabelText(descriptors.get('docs/db-sync'), width, (text) => text.length),
+      ).toBe(label);
+    },
+  );
 
-    expect(label).toBe('Database comparison … sync');
-  });
+  test.each([
+    { topic: 'Configuration', label: '… Conf…' },
+    { topic: 'abc𠮷de', label: '… abc…' },
+    { topic: 'cafe\u0301s', label: '… caf…' },
+  ])(
+    'keeps the beginning of the one-word topic $topic, in whole characters',
+    ({ topic, label }) => {
+      const descriptors = buildGraphLabelDescriptors([page('docs/topic', `Notes: ${topic}`)]);
+
+      expect(pickGraphLabelText(descriptors.get('docs/topic'), 7, (text) => text.length)).toBe(
+        label,
+      );
+    },
+  );
 
   test('falls back to compressed path labels for path-like titles', () => {
     const descriptors = buildGraphLabelDescriptors([

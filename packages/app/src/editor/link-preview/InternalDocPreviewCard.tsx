@@ -1,5 +1,5 @@
 import { i18n } from '@lingui/core';
-import { Plural, Trans } from '@lingui/react/macro';
+import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { Clock3, FolderOpen, Link2 } from 'lucide-react';
 import { useState } from 'react';
 import { TooltipContent } from '@/components/ui/base-tooltip';
@@ -17,6 +17,11 @@ export function InternalDocPreviewCard({
   preview: Omit<InternalDocPreview, 'documentPath'>;
   standalone?: boolean;
 }) {
+  const { t } = useLingui();
+  const trimmedAnchorQuery = preview.missingHeading;
+  const excerpt = trimmedAnchorQuery
+    ? t`No headings match "${trimmedAnchorQuery}"`
+    : preview.excerpt;
   const [now] = useState(() => Date.now());
   const editedAgo = preview.lastEditedAt ? formatEditedAgo(preview.lastEditedAt, now) : null;
   const hasTags = preview.tags !== undefined && preview.tags.length > 0;
@@ -57,13 +62,13 @@ export function InternalDocPreviewCard({
         </div>
       ) : null}
 
-      {preview.excerpt !== undefined ? (
-        preview.excerpt ? (
+      {excerpt !== undefined ? (
+        excerpt ? (
           <p
             data-slot="internal-doc-preview-excerpt"
-            className="mt-1.5 line-clamp-3 text-xs text-muted-foreground"
+            className="mt-1.5 line-clamp-3 wrap-anywhere text-xs text-muted-foreground"
           >
-            {preview.excerpt}
+            {excerpt}
           </p>
         ) : (
           <p

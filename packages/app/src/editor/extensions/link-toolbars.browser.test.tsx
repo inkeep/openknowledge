@@ -854,7 +854,10 @@ test('the name of a link in its toolbar leads to the page, section or file the l
       const path = searchParams.get('path') ?? '';
       if (path === 'notes/roadmap.md') {
         return Response.json(
-          documentContent(path, 'Introduction.\n\n## Next steps\n\nPick a date.'),
+          documentContent(
+            path,
+            'Introduction.\n\n## Next steps\n\nPick a date.\n\n## Café\n\nGround floor.\n\n## Café\n\nUpstairs.',
+          ),
         );
       }
       return Response.json(documentContent(path, `Opening words of ${path}.`));
@@ -870,9 +873,23 @@ test('the name of a link in its toolbar leads to the page, section or file the l
       '#/targets/Case%20Sensitive.md',
       'Opening words of targets/Case Sensitive.md.',
     ],
-    [markdownLink('notes/roadmap.md#launch'), '#/notes/roadmap.md#launch'],
+    [
+      markdownLink('notes/roadmap.md#launch'),
+      '#/notes/roadmap.md#launch',
+      'No headings match "launch"',
+    ],
+    [
+      markdownLink('notes/roadmap.md#caf%C3%A9-1'),
+      '#/notes/roadmap.md#caf%C3%A9-1',
+      'Café Upstairs.',
+    ],
     [wikiLink('acp.daemon'), '#/notes/acp.daemon.md', 'Opening words of notes/acp.daemon.md.'],
-    [wikiLink('roadmap#launch'), '#/notes/roadmap.md#launch'],
+    [wikiLink('roadmap#launch'), '#/notes/roadmap.md#launch', 'No headings match "launch"'],
+    [
+      wikiLink('roadmap#Next%20steps'),
+      '#/notes/roadmap.md#Next%2520steps',
+      'No headings match "Next%20steps"',
+    ],
     [wikiLink('#Early trains'), '#/trip-notes.md#Early%20trains'],
     ['![[roadmap#Next steps|start]]', '#/notes/roadmap.md#Next%20steps', 'Next steps Pick a date.'],
     [wikiLink('meeting.pdf'), '#/__asset__/files/meeting.pdf'],

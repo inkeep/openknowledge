@@ -14,6 +14,7 @@ import {
   withoutSlideSettings,
 } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { getHeadingSlug, toWikiLinkSlug } from '@inkeep/openknowledge-core/utils/slug';
+import { mirrorSourceNameFromAnchor } from '@/lib/doc-hash';
 
 export interface DocExcerptOptions {
   anchor?: string | null;
@@ -44,9 +45,14 @@ const TRACE_LETTER = '\u{A66E}';
 const TAG_RE =
   /<(\/?)([A-Za-z][\w.:-]*)(?![\w.:-])((?:"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\}|[^<>"'{}])*)>/g;
 
+const BLOCK_NAME_RE = /(?:^|\s)(?:id|name)\s*=\s*\{?\s*(["'`]?)(.*?)\1(?=[\s}/]|$)/g;
+
 const LITERAL_RE = /\\([!-/:-@[-`{}~])|(?<!`)(`{1,3})(?!`)(.*?[^`])\2(?!`)/g;
 
-export function extractDocExcerpt(content: string, options: DocExcerptOptions = {}): string {
+export function extractDocExcerpt(
+  content: string,
+  options: DocExcerptOptions = {},
+): string | { missingHeading: string } {
   const maxLines = options.maxLines ?? DEFAULT_MAX_LINES;
   const maxChars = options.maxChars ?? DEFAULT_MAX_CHARS;
   const anchor = options.anchor?.trim() || null;
@@ -58,13 +64,17 @@ export function extractDocExcerpt(content: string, options: DocExcerptOptions = 
   const linesToParse = anchor ? lines : lines.slice(0, 2 * MAX_SCAN_LINES);
   const page = pageBlocks(linesToParse.join('\n'));
 
-  const markup = pageMarkup(linesToParse, page);
   const hasComments = body !== stripFrontmatter(markdown).body;
   const heading =
     anchor &&
     (hasComments
       ? findShownHeading(markdown, page, anchor)
       : findHeadingForAnchor(page.headings, anchor, body));
+  if (anchor && !heading && !namesBlock(linesToParse, page, anchor))
+    return { missingHeading: anchor };
+  if (heading === 'hidden') return '';
+
+  const markup = pageMarkup(linesToParse, page);
   const excerpt = (reading: PageMarkup) =>
     joinExcerpt(
       heading
@@ -182,11 +192,24 @@ function collectSection(
   return out;
 }
 
+function namesBlock(lines: readonly string[], page: PageBlocks, anchor: string): boolean {
+  const names = [anchor, toWikiLinkSlug(anchor), mirrorSourceNameFromAnchor(anchor)];
+  const markup = lines
+    .filter((_line, at) => !page.codeLines.has(at))
+    .join('\n')
+    .replace(LITERAL_RE, (literal) => (literal.includes('<') ? '' : literal));
+  return [...markup.matchAll(TAG_RE)].some(
+    ([, , tag, attributes = '']) =>
+      tag !== 'Mirror' &&
+      [...attributes.matchAll(BLOCK_NAME_RE)].some(([, , name = '']) => names.includes(name)),
+  );
+}
+
 function findShownHeading(
   markdown: string,
   shown: PageBlocks,
   anchor: string,
-): PageHeading | undefined {
+): PageHeading | 'hidden' | undefined {
   const { frontmatter, body } = stripFrontmatter(markdown);
   const target = findHeadingForAnchor(pageBlocks(body).headings, anchor, body);
   if (!target) return;
@@ -194,7 +217,7 @@ function findShownHeading(
   for (let at = target.line; at <= target.lastLine; at++)
     lines[at] = withTracedTitle(lines[at] ?? '');
   const traced = pageBlocks(bodyWithoutComments(frontmatter + lines.join('\n')));
-  return shown.headings.find(({ text }, nth) => text !== traced.headings[nth]?.text);
+  return shown.headings.find(({ text }, nth) => text !== traced.headings[nth]?.text) ?? 'hidden';
 }
 
 function withTracedTitle(line: string): string {

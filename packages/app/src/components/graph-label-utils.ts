@@ -1,3 +1,4 @@
+import { graphemePrefix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import type { GraphNode } from './graph-view-utils';
 
 export interface GraphLabelDescriptor {
@@ -46,18 +47,18 @@ export function pickGraphLabelText(
 
   const fits = (text: string) => measureWidthPx(text) <= maxWidthPx;
 
-  for (const candidate of uniqueNonEmpty([descriptor.primaryLabel, descriptor.topicLabel])) {
-    if (fits(candidate)) {
-      return candidate;
-    }
+  if (fits(descriptor.primaryLabel)) return descriptor.primaryLabel;
+
+  if (descriptor.topicLabel) {
+    const withoutBeginning = (topic: string) => `… ${topic}`;
+    const clampedTopic = clampTextToWidth(descriptor.topicLabel, maxWidthPx, (topic) =>
+      measureWidthPx(withoutBeginning(topic)),
+    );
+    if (clampedTopic) return withoutBeginning(clampedTopic);
   }
 
-  for (const candidate of uniqueNonEmpty([descriptor.topicLabel, descriptor.primaryLabel])) {
-    const clamped = clampTextToWidth(candidate, maxWidthPx, measureWidthPx);
-    if (clamped) {
-      return clamped;
-    }
-  }
+  const clampedPrimary = clampTextToWidth(descriptor.primaryLabel, maxWidthPx, measureWidthPx);
+  if (clampedPrimary) return clampedPrimary;
 
   if (descriptor.leadLabel && fits(descriptor.leadLabel)) {
     return descriptor.leadLabel;
@@ -124,8 +125,8 @@ function clampMiddleByCharacters(
   }
 
   for (let n = text.length - 1; n >= 1; n--) {
-    const candidate = `${text.slice(0, n)}${ellipsis}`;
-    if (measureWidthPx(candidate) <= maxWidthPx) return candidate;
+    if (measureWidthPx(`${text.slice(0, n)}${ellipsis}`) > maxWidthPx) continue;
+    return `${graphemePrefix(text, n)}${ellipsis}`;
   }
 
   return measureWidthPx(ellipsis) <= maxWidthPx ? ellipsis : '';

@@ -2,7 +2,7 @@ import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import { TooltipProvider } from '@/components/ui/base-tooltip';
+import { Tooltip, TooltipProvider, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
@@ -11,7 +11,7 @@ import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { documentMetadata } from '@/test-utils/document-versions-fetch.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { CloudPagePreview } from './CloudPagePreview';
-import { InternalDocPreviewCard } from './InternalDocPreviewCard';
+import { InternalDocPreviewCard, InternalDocPreviewTooltipContent } from './InternalDocPreviewCard';
 import type { InternalDocPreview } from './internal-doc-preview.ts';
 
 afterEach(() => {
@@ -66,6 +66,34 @@ test('a link to an mdx page reads that file once, by its exact path, and titles 
   await expect.element(page.getByText('Draft plan', { exact: true })).toBeVisible();
   await expect.element(page.getByText('Ship the beta first.', { exact: true })).toBeVisible();
   expect(reads).toEqual(['notes/draft.mdx']);
+});
+
+test('a link to a renamed heading says which heading is missing', async () => {
+  serveDocuments({ 'draft.md': '# Draft plan\n\nBook the hall.\n\n## New dates' });
+  renderWithI18n(preview('/studio/plans/~/draft.md#dates'));
+  await expect.element(page.getByText('No headings match "dates"')).toBeVisible();
+  expect(screen.queryByText('Book the hall.')).toBeNull();
+});
+
+test('the name of a missing heading without a space stays inside the tooltip', async () => {
+  renderWithI18n(
+    <TooltipProvider>
+      <Tooltip open>
+        <TooltipTrigger>Plan</TooltipTrigger>
+        <InternalDocPreviewTooltipContent
+          preview={{
+            title: 'Draft plan',
+            folderPath: null,
+            lastEditedAt: null,
+            missingHeading: 'release_dates_'.repeat(12),
+          }}
+        />
+      </Tooltip>
+    </TooltipProvider>,
+  );
+  const tooltip = page.getByRole('tooltip');
+  await expect.element(tooltip).toBeVisible();
+  expect(tooltip.element().scrollWidth).toBeLessThanOrEqual(tooltip.element().clientWidth);
 });
 
 test('a link naming a page without its extension reads only that literal path and shows no card', async () => {

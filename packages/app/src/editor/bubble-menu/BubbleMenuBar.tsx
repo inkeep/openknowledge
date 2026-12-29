@@ -1,5 +1,5 @@
 import { Toolbar } from '@base-ui/react/toolbar';
-import type { MiddlewareState, Placement } from '@floating-ui/dom';
+import type { HideOptions, MiddlewareState, Placement } from '@floating-ui/dom';
 import { autoUpdate, computePosition, flip, hide, offset, shift, size } from '@floating-ui/dom';
 import { useLingui } from '@lingui/react/macro';
 import { TextSelection } from '@tiptap/pm/state';
@@ -19,6 +19,7 @@ import {
   deriveEditorClipOptions,
   deriveEditorShiftOptions,
   deriveEditorSizeOptions,
+  editorVisibleBand,
   SELECTION_SURFACE_GAP_PX,
   selectionRegionAnchor,
   TOUCH_SELECTION_GAP_PX,
@@ -45,6 +46,10 @@ function closeWhenFocusIsElsewhere(editor: Editor, bar: HTMLElement) {
   const { activeElement, body } = view.dom.ownerDocument;
   if (activeElement === body || editorOrMenuHasFocus(view, bar)) return;
   view.dispatch(view.state.tr.setMeta(EDITOR_BUBBLE_MENU_KEY, 'hide'));
+}
+
+function linkFormHasFocus(bar: Element): boolean {
+  return bar.querySelector('[role="group"]:focus-within input') !== null;
 }
 
 export function BubbleMenuBar({
@@ -128,6 +133,10 @@ export function BubbleMenuBar({
 
   const anchor = selectionRegionAnchor(editor);
   const clipOptions = deriveEditorClipOptions(editor, anchor);
+  const hideOptions = ({ elements }: MiddlewareState): HideOptions => ({
+    ...clipOptions(),
+    strategy: linkFormHasFocus(elements.floating) ? 'escaped' : 'referenceHidden',
+  });
   const shiftOptions = deriveEditorShiftOptions(editor, anchor);
   const sizeOptions = deriveEditorSizeOptions(editor);
   const flipBeforeGapOptions = () => {
@@ -155,7 +164,7 @@ export function BubbleMenuBar({
           flip(clipOptions),
           shift(shiftOptions),
           size(sizeOptions),
-          hide(clipOptions),
+          hide(hideOptions),
         ],
       })
         .then(({ x, y, middlewareData }) => {
@@ -163,7 +172,8 @@ export function BubbleMenuBar({
             popup.style.position = 'fixed';
             popup.style.left = `${x}px`;
             popup.style.top = `${y}px`;
-            popup.style.visibility = middlewareData.hide?.referenceHidden ? 'hidden' : 'visible';
+            const hidden = middlewareData.hide?.referenceHidden || middlewareData.hide?.escaped;
+            popup.style.visibility = hidden ? 'hidden' : 'visible';
           }
         })
         .catch((error: unknown) => {
@@ -173,12 +183,28 @@ export function BubbleMenuBar({
         });
     });
 
+    const { boundary } = clipOptions();
+    let height = boundary?.clientHeight ?? 0;
+    const resize = new ResizeObserver(() => {
+      if (!boundary) return;
+      const isShorter = boundary.clientHeight < height;
+      height = boundary.clientHeight;
+      if (!isShorter || !linkFormHasFocus(popup)) return;
+      const { top, bottom } = editorVisibleBand(editor, editor.state.selection.from);
+      const selected = virtualEl.getBoundingClientRect();
+      if (selected.height > bottom - top) return;
+      if (selected.bottom > bottom) boundary.scrollTop += Math.ceil(selected.bottom - bottom);
+      else if (selected.top < top) boundary.scrollTop -= Math.ceil(top - selected.top);
+    });
+    if (boundary) resize.observe(boundary);
+
     const { ownerDocument } = editor.view.dom;
     const onFocusIn = () => {
       if (editor.isEditable) closeWhenFocusIsElsewhere(editor, popup);
     };
     ownerDocument.addEventListener('focusin', onFocusIn, true);
     return () => {
+      resize.disconnect();
       detach();
       ownerDocument.removeEventListener('focusin', onFocusIn, true);
       stopAutoUpdate();
@@ -217,7 +243,7 @@ export function BubbleMenuBar({
           pendingOffsetPx: gap,
         }),
         size: sizeOptions,
-        hide: clipOptions,
+        hide: hideOptions,
       }}
       className="z-50"
     >

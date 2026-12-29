@@ -245,6 +245,52 @@ test('the formatting toolbar hides once its selection has scrolled out of the pa
   expect(toolbarIsVisible()).toBe(false);
 });
 
+test('the link field stays usable when the selection scrolls out of the pane', async () => {
+  const editor = await openPage(ROOMY);
+  await selectLines(editor, 25, 25);
+  await scrollSoThat(editor, positionOf(editor, 25), PANE_TOP + 180);
+  await toolbarShows();
+  await toolbar.getByRole('button', { name: 'Insert link' }).click();
+  const field = page.getByRole('combobox', { name: 'Link URL' });
+  await expect.element(field).toHaveFocus();
+
+  await scrollSoThat(editor, positionOf(editor, 25), PANE_TOP - 60);
+
+  expect(toolbarIsVisible()).toBe(true);
+  expectInsidePane(toolbar.element().getBoundingClientRect());
+  expectInsidePane(await placedByTiptap(editor, toolbar));
+  await expect.element(field).toHaveFocus();
+
+  await userEvent.keyboard('{Tab}');
+  const apply = toolbar.getByRole('button', { name: 'Apply link' });
+  await expect.element(apply).toHaveFocus();
+  await scrollSoThat(editor, positionOf(editor, 25), PANE_TOP - 90);
+  expect(toolbarIsVisible()).toBe(true);
+  await expect.element(apply).toHaveFocus();
+});
+
+test('while an address is typed, only a shorter pane scrolls back to the selection', async () => {
+  const editor = await openPage(ROOMY);
+  await selectLines(editor, 25, 25);
+  await scrollSoThat(editor, positionOf(editor, 25), PANE_TOP + 180);
+  await toolbarShows();
+  await toolbar.getByRole('button', { name: 'Insert link' }).click();
+  await expect.element(page.getByRole('combobox', { name: 'Link URL' })).toHaveFocus();
+  await scrollSoThat(editor, positionOf(editor, 25), PANE_TOP - 60);
+  const selectionTop = () => editor.view.coordsAtPos(positionOf(editor, 25)).top;
+
+  pane().style.width = `${ROOMY - 40}px`;
+  await painted();
+  expect(selectionTop()).toBeLessThan(PANE_TOP);
+
+  pane().style.height = '460px';
+  await painted();
+  expect(selectionTop()).toBeLessThan(PANE_TOP);
+
+  pane().style.height = '440px';
+  await expect.poll(selectionTop).toBeGreaterThanOrEqual(PANE_TOP);
+});
+
 test.each([
   ['0.25', '0.08'],
   ['0.08', '0.25'],

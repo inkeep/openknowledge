@@ -332,7 +332,7 @@ export function InternalLinkPropPanel({
       docIntent.displayState === 'resolved'
         ? docIntent.hashPath
         : null,
-    anchor: heading,
+    anchor: anchor === null ? null : decodeHrefAnchor(anchor),
     enabled: true,
   });
 

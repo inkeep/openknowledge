@@ -168,6 +168,7 @@ describe('extractDocExcerpt', () => {
   test('bounds output for a very large single line', () => {
     const huge = 'word '.repeat(100_000);
     const excerpt = extractDocExcerpt(huge, { maxChars: 100 });
+    expect.assert(typeof excerpt === 'string');
     expect(excerpt.length).toBeLessThanOrEqual(101);
     expect(excerpt.endsWith('…')).toBe(true);
   });
@@ -175,9 +176,40 @@ describe('extractDocExcerpt', () => {
   test('bounds output for a document with very many lines', () => {
     const md = Array.from({ length: 20_000 }, (_, i) => `Paragraph number ${i}.`).join('\n\n');
     const excerpt = extractDocExcerpt(md, { maxLines: 3, maxChars: 240 });
+    expect.assert(typeof excerpt === 'string');
     expect(excerpt.length).toBeLessThanOrEqual(241);
     expect(excerpt).toContain('Paragraph number 0.');
     expect(excerpt).not.toContain('Paragraph number 19999.');
+  });
+
+  test.each([
+    ['tab-manual', '<Tabs>\n<Tab label="Manual" id="tab-manual">\n\nBy hand.\n\n</Tab>\n</Tabs>'],
+    ['tab-manual', '<Tab\n  label={`Manual`}\n  id={"tab-manual"}\n>\n\nBy hand.\n\n</Tab>'],
+    ['source:plans', '<MirrorSource name="plans">\n\nMirrored.\n\n</MirrorSource>'],
+    ['notes', '<Tabs>\n<Tab label="Notes" id="notes"/>\n</Tabs>'],
+    ['source:42', '<MirrorSource name={42}>\n\nMirrored.\n\n</MirrorSource>'],
+  ])('a link to the block #%s is not reported as a missing heading', (anchor, block) => {
+    const md = `Opening.\n\n## Setup\n\n${block}`;
+    expect(extractDocExcerpt(md, { anchor })).toBe('Opening.');
+    expect(extractDocExcerpt(`Opening.\n\n\`\`\`mdx\n${block}\n\`\`\``, { anchor })).toEqual({
+      missingHeading: anchor,
+    });
+  });
+
+  test.each([
+    ['a sentence', 'launch', 'Set id="launch" before continuing.'],
+    ['an example in inline code', 'launch', 'Write `<Tab id="launch">` for it.'],
+    ['a Mirror of another page', 'source:banner', '<Mirror src="other.md" name="banner" />'],
+  ])('a name in %s is no block that a link can reach', (_where, anchor, line) => {
+    expect(extractDocExcerpt(`Opening.\n\n${line}`, { anchor })).toEqual({
+      missingHeading: anchor,
+    });
+  });
+
+  test('an anchor that reaches no heading as it is spelled is missing', () => {
+    expect(extractDocExcerpt('## Phase One\n\nBuild.', { anchor: 'Phase%20One' })).toEqual({
+      missingHeading: 'Phase%20One',
+    });
   });
 
   test('previews the section named by a GitHub link', () => {
@@ -388,10 +420,10 @@ describe('extractDocExcerpt', () => {
     expect(excerpt).not.toContain('Remove everything.');
   });
 
-  test('falls back to the document head when the anchor does not resolve', () => {
+  test('reports the unresolved heading instead of quoting the opening paragraph', () => {
     const md = '# Title\n\nHead prose paragraph.\n\n## Real Section\n\nSection body.';
     const excerpt = extractDocExcerpt(md, { anchor: 'nonexistent-anchor' });
-    expect(excerpt).toBe('Head prose paragraph.');
+    expect(excerpt).toEqual({ missingHeading: 'nonexistent-anchor' });
   });
 
   test('renders wiki links, images, and list markers as plain text', () => {
@@ -401,6 +433,7 @@ describe('extractDocExcerpt', () => {
     expect(excerpt).toContain('alt text');
     expect(excerpt).not.toContain('[[');
     expect(excerpt).not.toContain('](');
+    expect.assert(typeof excerpt === 'string');
     expect(excerpt.startsWith('-')).toBe(false);
   });
 
@@ -552,11 +585,11 @@ test.each([
   expect(extractDocExcerpt(md, { anchor })).toBe(excerpt);
 });
 
-test('a link to a heading inside a note previews the start of the page', () => {
+test('a heading hidden in a note has no excerpt and keeps its place among duplicates', () => {
   const md = 'Opening.\n\n%%\n\n## Aside\n\nNot shown.\n\n%%\n\n## Plan\n\nTwo.';
-  expect(extractDocExcerpt(md, { anchor: 'aside' })).toBe('Opening.');
+  expect(extractDocExcerpt(md, { anchor: 'aside' })).toBe('');
   const sameTitleBelow = 'Opening.\n%%\n## Plan\n%%\n\n## Plan\n\nTwo.';
-  expect(extractDocExcerpt(sameTitleBelow, { anchor: 'plan' })).toBe('Opening.');
+  expect(extractDocExcerpt(sameTitleBelow, { anchor: 'plan' })).toBe('');
   expect(extractDocExcerpt(sameTitleBelow, { anchor: 'plan-1' })).toBe('Plan Two.');
 });
 

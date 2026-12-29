@@ -6,6 +6,7 @@ import { PageListProvider } from '@/components/PageListContext';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import { dragPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
 import { sharedExtensions } from '../extensions/shared';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
 import { BubbleMenuBar } from './BubbleMenuBar';
@@ -25,8 +26,10 @@ async function openPage(
   onTestFinished(() => editor.destroy());
   renderWithI18n(
     <PageListProvider enabled={false}>
-      <div style={{ paddingTop: 320, textAlign: 'center' }}>
-        <EditorContent editor={editor} />
+      <div className={DOCUMENT_SCROLL_HOST_CLASS} style={{ height: '100vh', overflow: 'auto' }}>
+        <div style={{ paddingTop: 320, textAlign: 'center' }}>
+          <EditorContent editor={editor} />
+        </div>
       </div>
       <BubbleMenuBar editor={editor} />
     </PageListProvider>,
@@ -147,4 +150,24 @@ test('the toolbar stands above a page link selected by touch, whose own panel is
       return chip.element().getBoundingClientRect().top - bottom;
     })
     .toBeGreaterThanOrEqual(0);
+});
+
+test('a shorter screen keeps the link field focused and the selected word in sight', async () => {
+  const editor = await openPage();
+  await selectByTouch(editor);
+  await expect.element(bar.getByRole('button', { name: 'Bold' })).toBeVisible();
+  await placedByTiptap(editor, bar);
+  await tapElementCenter(bar.getByRole('button', { name: 'Insert link' }).element());
+  const field = page.getByRole('combobox', { name: 'Link URL' });
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard('https://');
+
+  await page.viewport(412, 280);
+  await expect.poll(() => editor.view.coordsAtPos(1).bottom).toBeLessThanOrEqual(280);
+  await expect.element(field).toHaveFocus();
+  expect(field.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(280);
+  await userEvent.keyboard('example.org{Enter}');
+  await expect
+    .element(page.getByRole('link', { name: 'Apricots' }))
+    .toHaveAttribute('href', 'https://example.org');
 });
