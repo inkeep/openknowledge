@@ -7,13 +7,14 @@ import {
   type WebSocketLike,
 } from '@hocuspocus/server';
 import { Awareness, applyAwarenessUpdate } from 'y-protocols/awareness';
-import { writeSyncStep2 } from 'y-protocols/sync';
+import { messageYjsSyncStep1, writeSyncStep1, writeSyncStep2 } from 'y-protocols/sync';
 import * as Y from 'yjs';
 
 const SOCKET_OPEN = 1;
+const SOCKET_CLOSING = 2;
 const SOCKET_CLOSED = 3;
 
-const openedWindows = new Set<CollabWindow>();
+const openedWindows = new Set<{ leave(): void }>();
 
 export async function until(check: () => boolean, label: string): Promise<void> {
   for (let turn = 0; turn < 10_000; turn += 1) {
@@ -23,7 +24,12 @@ export async function until(check: () => boolean, label: string): Promise<void> 
   throw new Error(`Never saw ${label}`);
 }
 
-function openWindow(hocuspocus: Hocuspocus, documentName: string, index: number, token: string) {
+export function openWindow(
+  hocuspocus: Hocuspocus,
+  documentName: string,
+  index: number,
+  token = '',
+) {
   const address = `${documentName}\0window-${index}`;
   const doc = new Y.Doc();
   const awareness = new Awareness(doc);
@@ -31,6 +37,7 @@ function openWindow(hocuspocus: Hocuspocus, documentName: string, index: number,
   const textAfterUpdate: string[] = [];
   const presence: Record<string, unknown>[] = [];
   let atAcknowledgement: Uint8Array | undefined;
+  let bytes = 0;
   let readyState = SOCKET_OPEN;
   const text = () => doc.getText('source').toString();
   const connection = hocuspocus.handleConnection(
@@ -41,11 +48,12 @@ function openWindow(hocuspocus: Hocuspocus, documentName: string, index: number,
       close() {},
       send(data: Parameters<WebSocketLike['send']>[0]) {
         if (!(data instanceof Uint8Array)) return;
+        bytes += data.byteLength;
         const message = new IncomingMessage(data);
         if (message.readVarString() !== address) throw new Error('A message for another window');
         const type = message.readVarUint();
         if (type === MessageType.Sync) {
-          message.readVarUint();
+          if (message.readVarUint() === messageYjsSyncStep1) return;
           Y.applyUpdate(doc, message.readVarUint8Array());
           textAfterUpdate.push(text());
           received.push('update');
@@ -73,7 +81,7 @@ function openWindow(hocuspocus: Hocuspocus, documentName: string, index: number,
     connection.handleMessage(message.toUint8Array());
     await until(() => received.indexOf('acknowledged', seen) >= 0, 'an acknowledgement');
   };
-  return {
+  const window = {
     received,
     textAfterUpdate,
     presence,
@@ -89,11 +97,30 @@ function openWindow(hocuspocus: Hocuspocus, documentName: string, index: number,
           .writeUpdate(Y.encodeStateAsUpdate(doc, before)),
       );
     },
+    bytes: () => bytes,
+    sync() {
+      const request = new OutgoingMessage(address).createSyncMessage();
+      writeSyncStep1(request.encoder, doc);
+      connection.handleMessage(request.toUint8Array());
+    },
+    announce(user: string) {
+      awareness.setLocalState({ user });
+      connection.handleMessage(
+        new OutgoingMessage(address)
+          .createAwarenessUpdateMessage(awareness, [doc.clientID])
+          .toUint8Array(),
+      );
+    },
+    users: (): string[] =>
+      [...awareness.getStates().values()].flatMap(({ user }) => user ?? []).sort(),
     async returnWith(typedWhileAway: string) {
       write(doc, typedWhileAway);
       const everything = new OutgoingMessage(address).createSyncMessage();
       writeSyncStep2(everything.encoder, doc);
       await sendAndAwaitReceipt(everything);
+    },
+    startLeaving() {
+      readyState = SOCKET_CLOSING;
     },
     leave() {
       readyState = SOCKET_CLOSED;
@@ -101,6 +128,8 @@ function openWindow(hocuspocus: Hocuspocus, documentName: string, index: number,
       doc.destroy();
     },
   };
+  openedWindows.add(window);
+  return window;
 }
 
 export type CollabWindow = ReturnType<typeof openWindow>;
@@ -114,7 +143,6 @@ export async function openWindows(
   const windows = Array.from({ length: count }, (_, index) =>
     openWindow(hocuspocus, documentName, index, token),
   );
-  for (const window of windows) openedWindows.add(window);
   await until(() => windowsOn(hocuspocus, documentName) === count, `${count} open windows`);
   const document = hocuspocus.documents.get(documentName);
   const [first] = windows;

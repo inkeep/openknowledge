@@ -119,6 +119,7 @@ export class AgentPresenceBroadcaster {
       this.applyMode(agentId, mode, at);
       return;
     }
+    this.applyMode(agentId, 'unchanged', at);
     this.settling.set(
       agentId,
       setTimeout(() => {
@@ -133,7 +134,11 @@ export class AgentPresenceBroadcaster {
     this.settling.delete(agentId);
   }
 
-  private applyMode(agentId: string, mode: AgentPresenceEntry['mode'], at: number): void {
+  private applyMode(
+    agentId: string,
+    mode: AgentPresenceEntry['mode'] | 'unchanged',
+    at: number,
+  ): void {
     const touched: { currentDoc: string | null; ts: number }[] = [];
     let existed = false;
     const mutated = this.mutateAgentPresence((current) => {
@@ -142,7 +147,8 @@ export class AgentPresenceBroadcaster {
       existed = true;
       const ts = Math.max(existing.ts, at);
       touched.push({ currentDoc: existing.currentDoc, ts });
-      return { ...current, [agentId]: { ...existing, mode, ts } };
+      const next = mode === 'unchanged' ? existing.mode : mode;
+      return { ...current, [agentId]: { ...existing, mode: next, ts } };
     });
     const record = touched[0];
     if (mutated && record) {

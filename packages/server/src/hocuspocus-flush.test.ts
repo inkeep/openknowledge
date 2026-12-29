@@ -2,11 +2,19 @@ import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { Hocuspocus } from '@hocuspocus/server';
+import type { Document, Hocuspocus } from '@hocuspocus/server';
 import * as esm from '@hocuspocus/server';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import { leaveAllWindows, openWindows, textsOf, write } from './collab-windows.test-helper.ts';
+import {
+  leaveAllWindows,
+  openWindow,
+  openWindows,
+  textsOf,
+  until,
+  windowsOn,
+  write,
+} from './collab-windows.test-helper.ts';
 
 type HocuspocusModule = typeof esm;
 
@@ -108,4 +116,168 @@ describe.each([
     expect(windows.map(({ received }) => received)).toEqual(windows.map(() => ['presence']));
     expect(encoded).toBe(1);
   });
+
+  test('shows a window that joins between two flushes exactly who the others see', async () => {
+    const { windows, document } = await openWindows(hocuspocus, PAGE, WINDOWS);
+    const [ada, ben, cleo, dan] = windows;
+    ada?.announce('Ada');
+    ben?.announce('Ben');
+    await until(() => usersOn(document).length === 2, 'two people on the page');
+    vi.advanceTimersByTime(FLUSH_DELAY_MS);
+
+    const newcomer = openWindow(hocuspocus, PAGE, WINDOWS);
+    await until(() => windowsOn(hocuspocus, PAGE) === WINDOWS + 1, 'one more window');
+    ben?.leave();
+    dan?.announce('Dan');
+    await until(() => usersOn(document).join() === 'Ada,Dan', 'Dan in the place of Ben');
+    vi.advanceTimersByTime(FLUSH_DELAY_MS);
+
+    expect(newcomer.users()).toEqual(['Ada', 'Dan']);
+    expect(cleo?.users()).toEqual(['Ada', 'Dan']);
+  });
+
+  describe('when one flush is too large to send to everyone at once', () => {
+    const CROWD = 20;
+    const PART_BYTES = 2 * 1024 * 1024;
+    const CHANGE_BYTES = 400_000;
+    const large = (version: string) => `${version}${'.'.repeat(CHANGE_BYTES)}`;
+    const versions = (states: readonly Record<string, unknown>[]) =>
+      states.flatMap(({ user }) => (typeof user === 'string' ? user.slice(0, 2) : []));
+
+    async function partlySent() {
+      const opened = await openWindows(hocuspocus, PAGE, CROWD);
+      write(opened.document, 'a');
+      opened.document.awareness.setLocalState({ user: large('v1') });
+      const waiting = () => opened.windows.filter(({ received }) => received.length === 0);
+      for (let ms = 0; ms < 100 && waiting().length === CROWD; ms += 1) vi.advanceTimersByTime(1);
+      expect(waiting().length).toBeLessThan(CROWD);
+      expect(waiting().length).toBeGreaterThan(1);
+      return { ...opened, waiting: waiting() };
+    }
+
+    test('sends a large edit in parts from the first one on', async () => {
+      const { windows, document } = await openWindows(hocuspocus, PAGE, CROWD);
+      write(document, 'a'.repeat(CHANGE_BYTES));
+      const sent = () => windows.reduce((sum, { bytes }) => sum + bytes(), 0);
+      const start = sent();
+      const parts: number[] = [];
+      const everyoneHasIt = () => windows.every(({ text }) => text().length === CHANGE_BYTES);
+      while (!everyoneHasIt() && parts.length < 100) {
+        const before = sent();
+        vi.advanceTimersToNextTimer();
+        parts.push(sent() - before);
+      }
+
+      expect(everyoneHasIt()).toBe(true);
+      expect(sent() - start).toBeGreaterThan(CROWD * CHANGE_BYTES);
+      expect(Math.max(...parts)).toBeLessThan(PART_BYTES + 2 * CHANGE_BYTES);
+    });
+
+    test('leaves the runtime at least a millisecond between two parts, however large the change', async () => {
+      const { document } = await openWindows(hocuspocus, PAGE, CROWD);
+      const pause = vi.spyOn(globalThis, 'setTimeout');
+      write(document, 'a'.repeat(6 * CHANGE_BYTES));
+      vi.advanceTimersByTime(FLUSH_DELAY_MS);
+
+      const delays = pause.mock.calls.map(([, delay]) => delay ?? 0);
+      pause.mockRestore();
+
+      expect(Math.min(...delays)).toBe(1);
+    });
+
+    test('sends the rest before any later change', async () => {
+      const { windows, document } = await partlySent();
+      write(document, 'b');
+      document.awareness.setLocalState({ user: large('v2') });
+
+      vi.advanceTimersByTime(100);
+
+      for (const { textAfterUpdate, presence } of windows) {
+        expect(textAfterUpdate).toEqual(['a', 'ab']);
+        expect(versions(presence)).toEqual(['v1', 'v2']);
+      }
+    });
+
+    test('never sends more than a part in one go, however many flushes are asked for meanwhile', async () => {
+      const { windows, document } = await partlySent();
+      const sent = () => windows.reduce((sum, { bytes }) => sum + bytes(), 0);
+      const turns: number[] = [];
+      const turn = (work: () => void) => {
+        const before = sent();
+        work();
+        turns.push(sent() - before);
+      };
+      for (const version of ['v2', 'v3']) {
+        document.awareness.setLocalState({ user: large(version) });
+        turn(() => document.flush());
+      }
+      expect(turns).toEqual([0, 0]);
+      const allSent = () => windows.every(({ presence }) => versions(presence).at(-1) === 'v3');
+      while (!allSent() && turns.length < 100) turn(() => vi.advanceTimersToNextTimer());
+
+      expect(Math.max(...turns)).toBeLessThan(PART_BYTES + 4 * CHANGE_BYTES);
+      expect(windows.map(({ presence }) => versions(presence))).toEqual(
+        windows.map(() => ['v1', 'v2', 'v3']),
+      );
+    });
+
+    test('sends all of it when the document no longer holds changes', async () => {
+      const { windows, document } = await partlySent();
+
+      document.flushDelay = false;
+      document.flush();
+
+      expect(textsOf(windows)).toEqual(['a']);
+    });
+
+    test('brings a window that opens in the meantime to the same state', async () => {
+      const { windows, document } = await partlySent();
+      const newcomer = openWindow(hocuspocus, PAGE, CROWD);
+      await until(() => windowsOn(hocuspocus, PAGE) === CROWD + 1, 'one more window');
+      newcomer.sync();
+      await until(() => newcomer.text() === 'a', 'the page in the new window');
+      write(document, 'b');
+      document.awareness.setLocalState({ user: large('v2') });
+
+      vi.advanceTimersByTime(100);
+
+      expect(textsOf([...windows, newcomer])).toEqual(['ab']);
+      expect(versions(newcomer.presence).at(-1)).toBe('v2');
+      expect(newcomer.users()).toEqual(windows[0]?.users());
+    });
+
+    test('skips a window that leaves before its turn', async () => {
+      const { windows, waiting } = await partlySent();
+      const [leaving] = waiting;
+
+      leaving?.leave();
+      vi.advanceTimersByTime(100);
+
+      expect(leaving?.received).toEqual([]);
+      expect(textsOf(windows.filter((window) => window !== leaving))).toEqual(['a']);
+    });
+
+    test('sends a waiting window its part before it acknowledges an edit', async () => {
+      const { document, waiting } = await partlySent();
+      const writer = waiting.at(-1);
+
+      await writer?.type('b');
+
+      expect(writer?.received.slice(0, 2)).toEqual(['update', 'presence']);
+      expect(writer?.stateAtAcknowledgement()).toEqual(Y.encodeStateVector(document));
+    });
+
+    test('sends a waiting window its part before it closes the page', async () => {
+      const { windows } = await partlySent();
+
+      hocuspocus.closeConnections(PAGE);
+
+      expect(textsOf(windows)).toEqual(['a']);
+      for (const { received } of windows) expect(received.at(-1)).toBe('closed');
+    });
+  });
 });
+
+function usersOn(document: Document): string[] {
+  return [...document.awareness.getStates().values()].flatMap(({ user }) => user ?? []).sort();
+}

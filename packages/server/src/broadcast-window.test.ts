@@ -8,6 +8,8 @@ import {
   leaveAllWindows,
   openWindows,
   textsOf,
+  until,
+  windowsOn,
   write,
 } from './collab-windows.test-helper.ts';
 import { publishAgentFlash } from './storage/agent-write-flash.ts';
@@ -157,6 +159,36 @@ test('a crowd sees the last write of an agent that goes away right after it', as
   expect(windows.map(modesSeen)).toEqual(windows.map(() => ['writing', 'gone']));
 });
 
+test('an agent that writes again right away stays marked as writing', async () => {
+  const { windows } = await openWindows(hocuspocus, SYSTEM_DOC_NAME, CROWD);
+  const broadcaster = new AgentPresenceBroadcaster(hocuspocus);
+
+  broadcaster.setPresence(AGENT, { ...WRITING, ts: Date.now() });
+  broadcaster.touchMode(AGENT, 'idle');
+  vi.advanceTimersByTime(500);
+  broadcaster.setPresence(AGENT, { ...WRITING, ts: Date.now() });
+  vi.advanceTimersByTime(2_000);
+  broadcaster.destroy();
+
+  expect(windows.map((window) => modesSeen(window).at(-1))).toEqual(windows.map(() => 'writing'));
+  expect(windows.flatMap(modesSeen)).not.toContain('idle');
+});
+
+test('an agent whose write ends after its connection closed is kept as active', async () => {
+  await openWindows(hocuspocus, SYSTEM_DOC_NAME, CROWD);
+  const broadcaster = new AgentPresenceBroadcaster(hocuspocus);
+
+  broadcaster.setPresence(AGENT, { ...WRITING, ts: Date.now() });
+  const closedAt = Date.now();
+  vi.advanceTimersByTime(100);
+  broadcaster.touchMode(AGENT, 'idle');
+  broadcaster.clearPresence(AGENT, { untouchedSince: closedAt });
+  vi.advanceTimersByTime(2_000);
+  broadcaster.destroy();
+
+  expect(broadcaster.getPresenceMap()).toMatchObject({ [AGENT]: { mode: 'idle' } });
+});
+
 test('an agent whose connection closed after its write is not kept as active', async () => {
   await openWindows(hocuspocus, SYSTEM_DOC_NAME, CROWD);
   const broadcaster = new AgentPresenceBroadcaster(hocuspocus);
@@ -169,6 +201,36 @@ test('an agent whose connection closed after its write is not kept as active', a
   broadcaster.destroy();
 
   expect(broadcaster.getPresenceMap()).toEqual({});
+});
+
+test('a window that is gone says goodbye once, also when others see its presence go', async () => {
+  const { windows, document } = await openWindows(hocuspocus, PAGE, FEW);
+  const [leaving] = windows;
+  leaving?.announce('Ada');
+  await until(() => document.awareness.getStates().size > 0, 'the presence of Ada');
+  let goodbyes = 0;
+  for (const connection of document.getConnections())
+    connection.onClose(() => {
+      goodbyes += 1;
+    });
+
+  leaving?.leave();
+
+  expect(goodbyes).toBe(1);
+  expect(windowsOn(hocuspocus, PAGE)).toBe(FEW - 1);
+});
+
+test('a window that is closing no longer counts once a change is sent', async () => {
+  const { windows, document } = await openWindows(hocuspocus, PAGE, FEW + 1);
+  const staying = windows.slice(0, FEW);
+  windows.at(-1)?.startLeaving();
+
+  write(document, 'a');
+  vi.advanceTimersByTime(100);
+  expect(textsOf(staying)).toEqual(['a']);
+  write(document, 'b');
+
+  expect(textsOf(staying)).toEqual(['ab']);
 });
 
 test('a crowd that shrinks to a few windows gets the waiting changes before later ones', async () => {

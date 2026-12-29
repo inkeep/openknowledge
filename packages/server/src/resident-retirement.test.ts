@@ -53,6 +53,7 @@ function attach(document: Document) {
   const close = vi.fn();
   const connection = {
     close,
+    isOpen: true,
     messageAddress: document.name,
     send: vi.fn(),
   } as unknown as Connection;

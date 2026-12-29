@@ -38,6 +38,7 @@ function resident(name: string, bytes: string): Document {
 function stuck(document: Document): Connection {
   const connection = {
     close: vi.fn(),
+    isOpen: true,
     messageAddress: document.name,
     send: vi.fn(),
   } as unknown as Connection;
