@@ -1685,6 +1685,30 @@ describe('the edit dialog of a link', () => {
     },
   );
 
+  test('marks the section of an encoded address, and a new label leaves the address as it is', async () => {
+    listPages([NOTE, 'Guide.md']);
+    headingsRead
+      .mockReset()
+      .mockResolvedValue([{ level: 2, text: 'Costs|Budget', slug: 'costsbudget' }]);
+    const { editor } = mountNote('See [fuel](./Guide.md#Costs%7CBudget) today');
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    const section = dialog().getByRole('combobox', { name: /^Section/ });
+    const current = page.getByRole('option', { name: /^Costs\|Budget/ });
+    await section.click();
+    await expect.element(current).toHaveAttribute('aria-current', 'true');
+    await section.fill('');
+    await section.fill('Costs%7CBudget');
+    await expect.element(current).toHaveAttribute('aria-current', 'true');
+    await userEvent.keyboard('{Escape}');
+    await dialog()
+      .getByRole('textbox', { name: /^Label/ })
+      .fill('costs');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+
+    expect(savedText(editor)).toBe('See [costs](./Guide.md#Costs%7CBudget) today');
+  });
+
   test('a wiki link needs a page name only when it has no heading', async () => {
     const { editor } = mountNote('See [[#Early trains]] today');
     activate(editor);

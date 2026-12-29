@@ -1,3 +1,4 @@
+import { decodeHrefAnchor } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { ComponentProps, ReactNode } from 'react';
@@ -20,7 +21,8 @@ export function LinkSectionField({
   const { t } = useLingui();
   const entries = headings === 'failed' ? [] : (headings ?? []);
 
-  const headingQuery = (typed: string) => typed.trim().replace(/^#/, '').toLowerCase();
+  const headingQuery = (typed: string) =>
+    decodeHrefAnchor(typed).trim().replace(/^#/, '').toLowerCase();
   const suggestionsFor = (typed: string): readonly Suggestion[] => {
     const query = headingQuery(typed);
     return entries

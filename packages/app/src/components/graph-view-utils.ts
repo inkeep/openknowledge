@@ -1,5 +1,6 @@
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { LinkGraphNode, LinkGraphSuccess } from '@inkeep/openknowledge-core/schemas/api';
+import { decodeHrefAnchor } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { t } from '@lingui/core/macro';
 import type { DocumentIndex } from '@/editor/document-index';
@@ -71,7 +72,7 @@ function graphNodeOf(node: LinkGraphNode): GraphNode | null {
         label: node.title,
         documentPath: node.path,
         path: storedDocumentPath(node.path),
-        anchor: node.anchor,
+        anchor: node.anchor && decodeHrefAnchor(node.anchor),
         cluster: node.cluster,
         category: node.category,
         tags: node.tags,

@@ -133,6 +133,7 @@ import {
 } from './human-presence-activity';
 import { uploadDecorationPlugin } from './image-upload/index.ts';
 import { type LandingHandle, startLanding } from './landing-controller';
+import { linkToListedPage } from './link-to-listed-page';
 import { startWysiwygLanding } from './mode-switch-landing';
 import { getMountId } from './mount-id-registry';
 import { mountTiptapEditorPromise } from './mount-promise';
@@ -284,6 +285,7 @@ function buildClipboardState(): EditorClipboard {
   return createEditorClipboard({
     resolveUserMentionName: cachedUserMentionName,
     takePastedImageFiles,
+    linkToOwnPage: linkToListedPage,
   });
 }
 

@@ -26,6 +26,7 @@ import {
   copyLinkForHash,
   documentLink,
   loadDocumentLinkAddress,
+  pageOfLocalLink,
 } from './document-link';
 
 const BRAIN_ID = '11111111-1111-4111-8111-111111111111';
@@ -274,6 +275,25 @@ describe('document links', () => {
     expect(documentLink('note.md', 'heading')).toBe('http://localhost:5173/#/note.md#heading');
   });
 
+  test.each([
+    { address: '/#/plans/Q1%232.md#costs', page: { path: 'plans/Q1#2.md', anchor: 'costs' } },
+    { address: '/#/note.md', page: { path: 'note.md', anchor: null } },
+    { address: '/#/note.md?thread=t1', page: null },
+    { address: '/#/photos/', page: null },
+    { address: '/#/note.md#costs\nBy noon.', page: null },
+    { address: '/#/note.md#costs and more', page: null },
+    { address: '/', page: null },
+  ])('the address $address on this server is read as $page.path', async ({ address, page }) => {
+    vi.stubGlobal('window', { location: { origin: 'http://localhost:5173', pathname: '/' } });
+    expect(pageOfLocalLink(`http://localhost:5173${address}`)).toEqual(page);
+  });
+
+  test('the address of a page on another server is none of this one', async () => {
+    vi.stubGlobal('window', { location: { origin: 'http://localhost:5173', pathname: '/' } });
+    expect(pageOfLocalLink('http://localhost:5174/#/note.md')).toBeNull();
+    expect(pageOfLocalLink('note.md')).toBeNull();
+  });
+
   test('local Desktop links use the local server rather than a file renderer', async () => {
     vi.stubGlobal('window', { location: FILE_RENDERER, okDesktop: {} });
     enterListedBrain({
@@ -282,7 +302,9 @@ describe('document links', () => {
       name: 'notes',
       folder: '/Users/me/notes',
     });
-    expect(documentLink('note.mdx')).toBe('http://127.0.0.1:4242/#/note.mdx');
+    const address = 'http://127.0.0.1:4242/#/note.mdx';
+    expect(documentLink('note.mdx')).toBe(address);
+    expect(pageOfLocalLink(address)).toEqual({ path: 'note.mdx', anchor: null });
   });
 });
 

@@ -13,6 +13,7 @@ import { setEditorPath } from '../extensions/doc-context';
 import { RedoKeys } from '../extensions/redo-keys';
 import { sharedExtensions } from '../extensions/shared';
 import { createEditorClipboard } from './editor-clipboard';
+import type { LinkToOwnPage } from './handle-paste';
 
 export const markdown = new MarkdownManager({ extensions: coreExtensions });
 
@@ -21,15 +22,17 @@ function ClipboardEditor({
   documentPath,
   readOnly,
   shared,
+  linkToOwnPage,
   onReady,
 }: {
   source: string;
   documentPath: string | null;
   readOnly: boolean;
   shared: Y.Doc | undefined;
+  linkToOwnPage: LinkToOwnPage | undefined;
   onReady: (editor: Editor) => void;
 }) {
-  const [clipboard] = useState(() => createEditorClipboard({}));
+  const [clipboard] = useState(() => createEditorClipboard({ linkToOwnPage }));
   const editor = useEditor({
     extensions: [
       ...sharedExtensions,
@@ -58,7 +61,11 @@ function ClipboardEditor({
 export async function mountClipboardEditor(
   source: string,
   documentPath: string | null = null,
-  { readOnly = false, shared }: { readOnly?: boolean; shared?: Y.Doc } = {},
+  {
+    readOnly = false,
+    shared,
+    linkToOwnPage,
+  }: { readOnly?: boolean; shared?: Y.Doc; linkToOwnPage?: LinkToOwnPage } = {},
 ) {
   let mounted: Editor | undefined;
   const render = renderWithPersonalSettings(
@@ -67,6 +74,7 @@ export async function mountClipboardEditor(
       documentPath={documentPath}
       readOnly={readOnly}
       shared={shared}
+      linkToOwnPage={linkToOwnPage}
       onReady={(editor) => {
         mounted = editor;
       }}

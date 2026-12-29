@@ -5,6 +5,7 @@ import type { PageListContextValue } from '@/components/PageListContext';
 import { detectLoneTrustedUrl, endsLikeAFile } from './clipboard/lone-url';
 import { resolveLinkedFile } from './extensions/link-resolution';
 import { currentLinkSourcePath } from './internal-link-helpers';
+import { linkToListedPage } from './link-to-listed-page';
 import { isAuthoritativeListing } from './listed-file-targets';
 
 export function inferTypedLinkHref(
@@ -13,6 +14,8 @@ export function inferTypedLinkHref(
   lookup: 'path' | 'name',
 ): string | null {
   if (!isAuthoritativeListing(listing)) return null;
+  const page = lookup === 'path' ? linkToListedPage(value, currentLinkSourcePath()) : null;
+  if (page) return page.href;
   const href = detectLoneTrustedUrl(value, 'website');
   if (!href || href === value) return null;
 

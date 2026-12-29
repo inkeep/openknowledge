@@ -10,7 +10,12 @@ import { copyLinkWithToast } from './copy-text-with-toast';
 import { pageBrainReadScope, useBrainReadScope } from './data/brain-read-scope';
 import type { CloudBrainRef } from './data/clients/clients';
 import { queryClient } from './data/query-client';
-import { hashFromDocOrArtifactName, hashFromDocPath } from './doc-hash';
+import {
+  anchorFromHash,
+  docPathFromHash,
+  hashFromDocOrArtifactName,
+  hashFromDocPath,
+} from './doc-hash';
 import {
   loadCloudBrainShareAddress,
   loadShareBrain,
@@ -97,6 +102,20 @@ export function documentLink(
   address?: BrainAddress | null,
 ): string | null {
   return linkForHash(hashFromDocOrArtifactName(documentPath, anchor), address);
+}
+
+export interface LinkedPage {
+  readonly path: DocumentPath;
+  readonly anchor: string | null;
+}
+
+export function pageOfLocalLink(link: string): LinkedPage | null {
+  if (!URL.canParse(link)) return null;
+  const { hash } = new URL(link);
+  const path = docPathFromHash(hash);
+  if (path === null) return null;
+  const anchor = anchorFromHash(hash);
+  return linkForHash(hashFromDocPath(path, anchor)) === link ? { path, anchor } : null;
 }
 
 export function documentLinkForCloudBrain(

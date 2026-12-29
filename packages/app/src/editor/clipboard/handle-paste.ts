@@ -31,6 +31,7 @@ import {
 import type { EditorView } from '@tiptap/pm/view';
 import { getEditorPath } from '../extensions/doc-context';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
+import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
 import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { undoManagerOf } from '../undo-isolation.ts';
@@ -81,8 +82,11 @@ import { isPlainPaste } from './plain-paste-request.ts';
 import { codeOfOneBlock } from './serialize.ts';
 import { readTabbedTable, readTsvRows } from './tsv-fields.ts';
 
+export type LinkToOwnPage = (address: string, sourcePath: string) => PageLink | null;
+
 interface PasteDispatcherDeps {
   mdManager: MarkdownManager;
+  linkToOwnPage?: LinkToOwnPage;
   takePastedImageFiles?: (view: EditorView, files: readonly File[]) => boolean;
   selectDropPoint?: (view: EditorView, event: DragEvent, href: string | null) => void;
 }
@@ -151,7 +155,9 @@ function handleDropOrPaste(
   const mayLink = !internal && (!isFromEditor || isOnlyAddress(plain, copy?.slice ?? parsed));
   const mayLinkWords = mayLink && !view.state.selection.empty;
   const website = mayLinkWords ? detectLoneTrustedUrl(plain, 'website') : null;
-  const href = website && (detectCopiedLinkHref(plain, html) ?? detectLoneTrustedUrl(plain));
+  const ownPage = mayLink ? linkToPastedPage(view, plain, deps) : null;
+  const href =
+    website && (ownPage?.href ?? detectCopiedLinkHref(plain, html) ?? detectLoneTrustedUrl(plain));
   if (surface === 'drop') deps.selectDropPoint?.(view, event as DragEvent, href);
 
   if (isPlainPasteForSurface(event, surface)) {
@@ -198,6 +204,18 @@ function handleDropOrPaste(
         return true;
       }
     } else {
+      if (ownPage && !isInInlineCode(view.state)) {
+        const { href, label } = ownPage;
+        const link = { type: 'text', text: label, marks: [{ type: 'link', attrs: { href } }] };
+        if (
+          readsBackBesideItsOwnWords(link, ownPage, deps.mdManager) &&
+          applyJsonSlice(view, lineOf(link), source, 'url', plain)
+        ) {
+          logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
+          logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
+          return true;
+        }
+      }
       const gfmToken = detectLoneGfmUrl(plain);
       if (gfmToken && tryBranchMarkdown(view, gfmToken, deps, 'url', source)) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
@@ -207,7 +225,7 @@ function handleDropOrPaste(
     }
   }
 
-  const editor = copy?.page && (view.dom as TiptapEditorHTMLElement).editor;
+  const editor = copy?.page && editorOf(view);
   const rebase =
     copy?.page &&
     editor &&
@@ -381,6 +399,42 @@ function isPlainPasteForSurface(
     return isPlainPaste(event);
   }
   return (event as DragEvent).shiftKey === true;
+}
+
+function editorOf(view: EditorView) {
+  return (view.dom as TiptapEditorHTMLElement).editor;
+}
+
+function linkToPastedPage(
+  view: EditorView,
+  plain: string,
+  { linkToOwnPage }: PasteDispatcherDeps,
+): PageLink | null {
+  if (!linkToOwnPage) return null;
+  const editor = editorOf(view);
+  const path = editor ? getEditorPath(editor) : null;
+  return path === null ? null : linkToOwnPage(plain.trim(), path);
+}
+
+function lineOf(...content: JSONContent[]): JSONContent {
+  return { type: 'doc', content: [{ type: 'paragraph', content }] };
+}
+
+function readsBackBesideItsOwnWords(
+  link: JSONContent,
+  { href, label }: PageLink,
+  mdManager: MarkdownManager,
+): boolean {
+  const line = lineOf(link, { type: 'text', text: ` ${label}` });
+  const words = mdManager.parse(mdManager.serialize(line)).content?.[0]?.content ?? [];
+  const linked = words.filter(({ marks }) =>
+    marks?.some(({ type, attrs }) => type === 'link' && attrs?.href === href),
+  );
+  return linked.map(({ text }) => text).join('') === label;
+}
+
+function isInInlineCode({ selection: { $from }, storedMarks }: EditorState): boolean {
+  return (storedMarks ?? $from.marks()).some(({ type }) => type.name === 'code');
 }
 
 function isCursorInCodeBlock(view: EditorView): boolean {

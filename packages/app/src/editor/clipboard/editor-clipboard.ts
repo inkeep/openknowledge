@@ -6,7 +6,12 @@ import { positionOutsideSelfClosingComponent } from '../extensions/self-closing-
 import { isShownSelection } from '../selection/place-caret.ts';
 import { sliceContainsClipboardOmitted } from './comment-scrub.ts';
 import { createCopyCutHandler } from './handle-copy.ts';
-import { canLinkSelection, createHandleDrop, createHandlePaste } from './handle-paste.ts';
+import {
+  canLinkSelection,
+  createHandleDrop,
+  createHandlePaste,
+  type LinkToOwnPage,
+} from './handle-paste.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
 import { createClipboardMarkdownManager } from './markdown.ts';
 import { watchClipboardCopies } from './own-clipboard-text.ts';
@@ -122,6 +127,7 @@ function renewingCaret<Input extends Event>(
 export function createEditorClipboard(deps: {
   readonly resolveUserMentionName?: UserMentionNameResolver;
   readonly takePastedImageFiles?: (view: EditorView, files: readonly File[]) => boolean;
+  readonly linkToOwnPage?: LinkToOwnPage;
 }): EditorClipboard {
   installShiftTracker();
   watchClipboardCopies();
@@ -133,7 +139,8 @@ export function createEditorClipboard(deps: {
     resolveUserMentionName: deps.resolveUserMentionName,
     getProjectedCopySlice: (view) => (activeCopy?.view === view ? activeCopy.slice : undefined),
   });
-  const paste = createHandlePaste({ mdManager, takePastedImageFiles: deps.takePastedImageFiles });
+  const { takePastedImageFiles, linkToOwnPage } = deps;
+  const paste = createHandlePaste({ mdManager, takePastedImageFiles, linkToOwnPage });
   const copy = createCopyCutHandler({
     mdManager,
     resolveUserMentionName: deps.resolveUserMentionName,

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { documentLink } from '@/lib/document-link';
+import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
   _resetPendingLinkEditForTest,
@@ -15,10 +17,14 @@ import {
 import { findMarkIdAt } from '../extensions/mark-identity';
 import { createMarkInteractionBridgePlugin } from '../extensions/mark-interaction-bridge';
 import { getInteractionLayer } from '../interaction-layer-host';
+import { __resetPageListCacheForTests } from '../page-list-cache';
 
 vi.doMock('@/components/PageListContext', () => ({
   usePageList: () =>
-    pageListDouble({ folderPaths: new Set(['guides']), pages: new Set(['guides/install']) }),
+    pageListDouble({
+      folderPaths: new Set(['guides', 'reports']),
+      pages: new Set(['guides/install.md', 'reports/May.md']),
+    }),
 }));
 
 const { LinkEditPopover } = await import('./LinkEditPopover');
@@ -222,6 +228,36 @@ describe('LinkEditPopover', () => {
       expect(screen.queryByRole('combobox', { name: 'Link URL' })).toBeNull();
     });
   });
+});
+
+test.each([
+  { what: 'becomes a link to the page', open: 'reports/May.md', behind: '', isLinked: true },
+  {
+    what: 'stays with a full stop behind it',
+    open: 'reports/May.md',
+    behind: '.',
+    isLinked: false,
+  },
+  { what: 'stays on a page not listed yet', open: 'reports/New.md', behind: '', isLinked: false },
+])('the copied address of a page of this brain $what', async ({ open, behind, isLinked }) => {
+  publishListedDocuments(['guides/install.md', 'reports/May.md']);
+  onTestFinished(__resetPageListCacheForTests);
+  window.location.hash = `#/${open}`;
+  onTestFinished(() => {
+    window.location.hash = '';
+  });
+  const address = `${documentLink('guides/install.md', 'step-2')}${behind}`;
+  vi.mocked(navigator.clipboard.readText).mockResolvedValue(address);
+  const editor = makeEditor({ active: false, selectionEmpty: false });
+  renderPopover(editor);
+  fireEvent.click(screen.getByRole('button', { name: 'Insert link' }));
+  await waitFor(() => expect(linkInput().value).toBe(address));
+
+  await userEvent.keyboard('{Enter}');
+
+  expect(editor.getAttributes('link').href).toBe(
+    isLinked ? '../guides/install.md#step-2' : address,
+  );
 });
 
 describe('LinkEditPopover ⌘K dual-role claim', () => {

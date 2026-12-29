@@ -275,6 +275,28 @@ test('Outgoing rows follow the status the server gives each link, not a page wit
   expect(folder.getAttribute('href')).toContain('guides');
 });
 
+test('a link whose heading is encoded shows the heading, and Outgoing opens it', async () => {
+  const link = {
+    kind: 'document',
+    target: 'Friday.md',
+    id: '00000000-0000-4000-8000-0000000000f1',
+    path: 'Friday.md',
+    title: 'Plan for Friday',
+    anchor: 'Phase%20One',
+  };
+  forwardItems = [link];
+  backlinksAnswer = () =>
+    backlinksOf([{ id: link.id, path: 'review.md', title: 'Review', anchor: 'Costs%7CBudget' }]);
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
+
+  expect(await screen.findByRole('link', { name: 'Plan for Friday' })).toHaveAttribute(
+    'href',
+    '#/Friday.md#Phase%20One',
+  );
+  expect(screen.getByText('· #Phase One')).toBeVisible();
+  expect(await screen.findByText('· #Costs|Budget')).toBeVisible();
+});
+
 test('creating a missing link target opens the path the server chose', async () => {
   const addPage = vi.fn();
   pageListState.current = pageListDouble({ pages: new Set(['notes.md']), addPage });

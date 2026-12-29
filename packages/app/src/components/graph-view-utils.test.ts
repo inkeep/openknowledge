@@ -446,6 +446,18 @@ describe('graphDataOf', () => {
     managed: false,
   });
 
+  test('a page that is linked with an encoded heading opens at that heading', () => {
+    const { nodes } = graphDataOf({
+      nodes: [{ ...document('Friday'), anchor: 'Phase%20One' }],
+      links: [],
+      truncated: false,
+    } as Parameters<typeof graphDataOf>[0]);
+
+    expect(nodes.map((node) => resolveGraphNodeClickAction(node, 'navigate', INDEX))).toEqual([
+      { kind: 'navigate', documentPath: 'Friday.md', hash: '#/Friday.md#Phase%20One' },
+    ]);
+  });
+
   test('leaves out a node of a kind the app does not know, and every link that touches it', () => {
     const graph = graphDataOf({
       nodes: [

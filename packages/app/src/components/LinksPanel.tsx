@@ -7,6 +7,7 @@ import { type DocumentPath, DocumentPathSchema } from '@inkeep/openknowledge-cor
 import { resolveLinkPath } from '@inkeep/openknowledge-core/link-resolution';
 import { knownRows } from '@inkeep/openknowledge-core/public-api';
 import type { ForwardLinkAssetReference } from '@inkeep/openknowledge-core/schemas/api';
+import { decodeHrefAnchor } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import { plural, t } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { type QueryKey, useQuery } from '@tanstack/react-query';
@@ -256,7 +257,7 @@ function LinkRow({
         {showPath ? (
           <div translate="no" className="truncate font-mono text-xs text-muted-foreground">
             {path}
-            {anchor ? <span className="ml-1">· #{anchor}</span> : null}
+            {anchor ? <span className="ml-1">· #{decodeHrefAnchor(anchor)}</span> : null}
           </div>
         ) : null}
       </div>
@@ -646,7 +647,7 @@ function ForwardLinksSection({
         path={compactDocPath(link.path)}
         titleHover={link.path}
         anchor={link.anchor}
-        href={routeHref(hashFromDocPath(linkedPath, link.anchor))}
+        href={routeHref(hashFromDocPath(linkedPath, link.anchor && decodeHrefAnchor(link.anchor)))}
         onClick={() => {
           if (linkedDocumentPath !== undefined) onDestinationRequested?.(linkedDocumentPath);
         }}
