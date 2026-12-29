@@ -195,6 +195,22 @@
   --shimmer-color: color-mix(in oklab, var(--foreground) 35%, var(--muted-foreground));
 }
 
+@utility chat-composer-inset {
+  @apply mx-4 mt-1;
+}
+
+@utility chat-composer-notice {
+  @apply chat-composer-inset rounded-lg border px-3 py-1.5 text-xs wrap-anywhere;
+}
+
+@utility chat-composer-info {
+  @apply chat-composer-notice bg-muted/40 text-muted-foreground;
+}
+
+@utility chat-composer-warning {
+  @apply chat-composer-notice border-warning/30 bg-warning/5 text-warning;
+}
+
 @utility floating-card-surface {
   @apply rounded-lg border border-border bg-card shadow-[0_2px_8px_0_rgb(0_0_0/0.08),0_1px_2px_-1px_rgb(0_0_0/0.1)];
 }
@@ -2482,6 +2498,18 @@ body > .excalidraw.excalidraw-modal-container {
 
 .ProseMirror p.is-empty::before {
   content: attr(data-placeholder);
+}
+
+.create-prompt-input > .ProseMirror {
+  display: flow-root;
+
+  &::before {
+    content: attr(data-hint);
+    float: inline-start;
+    width: 100%;
+    margin-inline-end: -100%;
+    visibility: hidden;
+  }
 }
 
 .ProseMirror[data-empty-placeholder]:read-write:empty::before {

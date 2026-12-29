@@ -7,7 +7,7 @@ export function StaleSettingsNotice({ info }: { info: ThreadInfo }): ReactNode {
   if (stale.length === 0) return null;
   return (
     <div
-      className="flex flex-col gap-0.5 border-t bg-muted/40 px-3 py-1.5 text-muted-foreground text-xs"
+      className="flex flex-col gap-0.5 chat-composer-info"
       data-testid="agent-thread-new-chat-stale"
     >
       {stale.map((item) => (

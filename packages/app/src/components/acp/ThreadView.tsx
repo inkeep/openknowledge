@@ -2729,16 +2729,13 @@ export function ThreadView({
                   <div
                     key={`send-error-${composerSend.failures}`}
                     role="alert"
-                    className="text-sm text-destructive"
+                    className="chat-composer-notice border-destructive/30 bg-destructive/5 text-destructive"
                   >
                     {sendError}
                   </div>
                 ) : null}
                 {dropNotice !== null ? (
-                  <div
-                    key={dropNotice.id}
-                    className="border-t bg-muted/40 px-3 py-1.5 text-muted-foreground text-xs"
-                  >
+                  <div key={dropNotice.id} className="chat-composer-info">
                     {dropNotice.text}
                   </div>
                 ) : uploadsPending ? (
@@ -2759,7 +2756,7 @@ export function ThreadView({
               >
                 {!archived &&
                   state?.liveNotices?.map(({ severity, text }) => (
-                    <div key={severity + ':' + text} className="mx-3 mb-2">
+                    <div key={severity + ':' + text} className="chat-composer-inset">
                       <AgentNoticeCard
                         item={{ kind: 'agent_notice', source: 'agent', severity, text, seq: 0 }}
                       />
@@ -2776,7 +2773,7 @@ export function ThreadView({
                       state?.events.findLast((event) => event.kind === 'user_message')
                         ?.beforeReady)) && (
                     <div
-                      className="mx-3 mb-2 flex items-start gap-2 rounded-md bg-muted/60 px-3 py-2 text-sm"
+                      className="flex items-start gap-2 chat-composer-info"
                       data-testid="agent-thread-preview-fallback"
                     >
                       <Info
@@ -2790,11 +2787,11 @@ export function ThreadView({
               <StaleSettingsNotice info={info} />
               {info.steer !== undefined && !archived ? (
                 <div
-                  className="flex items-center gap-2 border-t bg-muted/40 px-3 py-1.5 text-muted-foreground text-xs"
+                  className="flex items-center gap-2 chat-composer-info"
                   data-testid="agent-thread-steer-pending"
                 >
                   <Spinner className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="shrink-0">{t`Steering — waiting for the current run to stop…`}</span>
+                  <span className="max-w-2/3">{t`Steering — waiting for the current run to stop…`}</span>
                   <span className="min-w-0 flex-1 truncate text-foreground/80">
                     <WaitingMessageLabel message={info.steer} />
                   </span>
@@ -2803,7 +2800,7 @@ export function ThreadView({
               <div role="status" aria-live="polite" data-testid="agent-thread-send-held-region">
                 {composerSend.heldUntilReady ? (
                   <div
-                    className="flex items-center gap-2 border-t bg-muted/40 px-3 py-1.5 text-muted-foreground text-xs"
+                    className="flex items-center gap-2 chat-composer-info"
                     data-testid="agent-thread-send-held"
                   >
                     <Spinner className="size-3.5 shrink-0" aria-hidden="true" />
@@ -2867,7 +2864,7 @@ export function ThreadView({
               <div role="status" aria-live="polite" data-testid="agent-thread-stop-unsent-region">
                 {turnRequest.kind === 'stop-unsent' && turnActive ? (
                   <div
-                    className="flex items-center gap-2 border-warning/30 border-t bg-warning/5 px-3 py-1.5 text-warning text-xs"
+                    className="flex items-center gap-2 chat-composer-warning"
                     data-testid="agent-thread-stop-unsent"
                   >
                     <span className="flex-1">
@@ -2892,7 +2889,7 @@ export function ThreadView({
               </div>
               {cancelStalled && turnActive ? (
                 <div
-                  className="flex items-center gap-2 border-warning/30 border-t bg-warning/5 px-3 py-1.5 text-warning text-xs"
+                  className="flex items-center gap-2 chat-composer-warning"
                   data-testid="agent-thread-cancel-stalled"
                 >
                   <span className="flex-1">
@@ -2919,15 +2916,15 @@ export function ThreadView({
               ) : null}
               {resumeFailureMessage !== '' && !newChatOfferInTranscript ? (
                 <div
-                  className="flex items-center gap-2 border-warning/30 border-t bg-warning/5 px-3 py-1.5 text-warning text-xs"
+                  className="flex flex-wrap items-center justify-end gap-2 chat-composer-warning"
                   data-testid="agent-thread-resume-failed"
                 >
-                  <span className="flex-1">{resumeFailureMessage}</span>
+                  <span className="flex-auto">{resumeFailureMessage}</span>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-6 shrink-0 text-xs"
+                    className="h-auto min-h-6 max-w-full whitespace-normal text-xs"
                     disabled={runningAuthAction !== null}
                     aria-busy={runningAuthAction === 'new-chat'}
                     onClick={startFreshThread}
@@ -2941,7 +2938,7 @@ export function ThreadView({
                 </div>
               ) : null}
               {detached && restore !== null ? (
-                <div className="flex items-center gap-2 px-3 py-1.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2 chat-composer-notice">
                   <span>
                     <span role="status" data-testid="agent-thread-draft-recovery-status">
                       {retryingDraft ? t`Retrying…` : ''}
@@ -4077,7 +4074,7 @@ function RetryFailedNotice({
   const [showDetail, setShowDetail] = useState(false);
   return (
     <div
-      className="flex flex-col gap-1 border-destructive/30 border-t bg-destructive/5 px-3 py-1.5 text-destructive text-xs"
+      className="flex flex-col gap-1 chat-composer-notice border-destructive/30 bg-destructive/5 text-destructive"
       data-testid="agent-thread-retry-failed"
     >
       <div className="flex items-center gap-2">

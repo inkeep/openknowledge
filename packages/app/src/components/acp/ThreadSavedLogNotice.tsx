@@ -67,7 +67,7 @@ export function ThreadSavedLogNotice({
     <div role="status" aria-live="polite" data-testid="agent-thread-saved-log-region">
       {notice !== null ? (
         <div
-          className="flex items-start gap-2 border-warning/30 border-t bg-warning/5 px-3 py-1.5 text-warning text-xs"
+          className="flex items-start gap-2 chat-composer-warning"
           data-testid="agent-thread-saved-log"
         >
           <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />

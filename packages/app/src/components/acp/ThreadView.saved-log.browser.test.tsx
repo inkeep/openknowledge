@@ -1,5 +1,6 @@
 import { act, screen } from '@testing-library/react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, assert, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { formatSentAt } from './sent-at';
 import {
@@ -20,6 +21,23 @@ afterEach(async () => {
 });
 
 const BROKE_AT = Date.UTC(2026, 10, 3, 14, 30);
+
+test.each([380, 1200])('stacked notices line up with the message box in a %ipx pane', (width) => {
+  mountThread(
+    echoThread({
+      savedLog: { state: 'not-saving', reason: 'disk-full', since: BROKE_AT },
+      newChatSettingsStale: [{ kind: 'context-window' }],
+    }),
+  );
+  page.getByTestId('agent-thread-frame').element().style.width = `${width}px`;
+  const box = page.getByTestId('agent-thread-composer-region').element().lastElementChild;
+  assert.isNotNull(box);
+  const { left, right } = box.getBoundingClientRect();
+  for (const id of ['agent-thread-saved-log', 'agent-thread-new-chat-stale']) {
+    const notice = page.getByTestId(id).element().getBoundingClientRect();
+    expect.soft([notice.left, notice.right], id).toEqual([left, right]);
+  }
+});
 
 test('a chat whose saved history stops taking writes says so, from when, and what keeps the rest saved', async () => {
   const info = echoThread({ status: 'ready' });

@@ -11,6 +11,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import {
   afterEach,
+  assert,
   beforeEach,
   describe,
   expect,
@@ -577,6 +578,27 @@ describe('Home composer', () => {
     });
     expect(onOpen).not.toHaveBeenCalled();
     expect(page.getByTestId('home-brain-picker').query()).toBeNull();
+  });
+
+  test('in a narrow pane the ask box has room for its wrapped hint and keeps its height with the first letter', async () => {
+    installDesktopWithCodex();
+    renderComposer(BRAINS, vi.fn());
+    page.getByTestId('home-composer').element().style.width = '340px';
+    await expect.element(askBox()).toBeVisible();
+    const editor = askBox().element();
+    const input = editor.parentElement;
+    assert.isNotNull(input);
+    await document.fonts.ready;
+    for (const size of ['100%', '200%']) {
+      editor.style.fontSize = size;
+      const lineHeight = Number.parseFloat(getComputedStyle(editor).lineHeight);
+      const height = editor.clientHeight;
+      expect.soft(height, size).toBeGreaterThanOrEqual(Math.floor(2 * lineHeight));
+      expect.soft(input.scrollHeight, size).toBe(input.clientHeight);
+      await askBox().fill('a');
+      expect.soft(editor.clientHeight, size).toBe(height);
+      await askBox().clear();
+    }
   });
 
   test('with brains and none chosen, the picker asks for one and Send stays on Home', async () => {

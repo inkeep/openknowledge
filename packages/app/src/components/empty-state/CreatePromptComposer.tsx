@@ -1126,7 +1126,7 @@ export function CreatePromptComposer({
                 }}
                 onSubmit={handleSubmit}
                 initialDoc={initialDraftDoc}
-                className="max-h-96 overflow-y-auto px-4 py-3 text-sm leading-relaxed subtle-scrollbar [&_.ProseMirror]:min-h-16"
+                className="create-prompt-input max-h-96 overflow-y-auto px-4 py-3 text-sm leading-relaxed subtle-scrollbar"
               />
             </div>
             {launchError.text !== null ? (

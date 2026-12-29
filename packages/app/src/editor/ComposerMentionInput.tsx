@@ -158,6 +158,7 @@ export function ComposerMentionInput({
         ...(ariaDescribedBy !== undefined ? { 'aria-describedby': ariaDescribedBy } : {}),
         'aria-multiline': 'true',
         ...(testId !== undefined ? { 'data-testid': testId } : {}),
+        'data-hint': placeholder ?? '',
         class: cn('composer-prosemirror py-1 outline-none'),
       },
       handleKeyDown: (view, event) => {
@@ -207,6 +208,7 @@ export function ComposerMentionInput({
     const view = (editor as unknown as { editorView?: ComposerEditorView }).editorView;
     if (!view) return;
     view.dom.setAttribute('aria-label', ariaLabel ?? '');
+    view.dom.setAttribute('data-hint', placeholder ?? '');
     if (ariaDescribedBy === undefined) view.dom.removeAttribute('aria-describedby');
     else view.dom.setAttribute('aria-describedby', ariaDescribedBy);
     view.dispatch(editor.state.tr.setMeta('addToHistory', false));

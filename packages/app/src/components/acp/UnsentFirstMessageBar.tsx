@@ -64,11 +64,11 @@ export function UnsentFirstMessageBar({
   });
   return (
     <div
-      className="flex flex-col gap-1 border-t bg-muted/40 px-3 py-1.5 text-xs"
+      className="flex flex-col gap-1 chat-composer-info"
       data-testid="agent-thread-unsent-first-message"
     >
-      <div className="flex items-center gap-2">
-        <span id={headlineId} className="min-w-0 flex-1 text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <span id={headlineId} className="min-w-0 flex-auto text-muted-foreground">
           {headline}
         </span>
         {offersSend ? (
