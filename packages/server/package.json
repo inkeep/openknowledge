@@ -126,6 +126,11 @@
       "development": "./src/mcp/brain/handler.ts",
       "default": "./dist/brain-mcp.mjs"
     },
+    "./brain-mcp-federated": {
+      "@inkeep/source": "./src/mcp/brain/federated/load.ts",
+      "development": "./src/mcp/brain/federated/load.ts",
+      "default": "./dist/brain-mcp-federated.mjs"
+    },
     "./brain-mcp-transport-error": {
       "@inkeep/source": "./src/mcp/brain/shared/transport-error.ts",
       "development": "./src/mcp/brain/shared/transport-error.ts",

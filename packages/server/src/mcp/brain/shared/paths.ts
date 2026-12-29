@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
-import { BRAIN_ROOT } from '../../../bash/brain-shell.ts';
+import { BRAIN_ROOT } from './mount-root.ts';
 
 export function brainRelative(
   cwd: string | undefined,

@@ -67,6 +67,7 @@ export default defineConfig({
     'entry-actions': 'src/entry-actions.ts',
     'public-brain-actions': 'src/public-brain-actions.ts',
     'brain-mcp': 'src/mcp/brain/handler.ts',
+    'brain-mcp-federated': 'src/mcp/brain/federated/load.ts',
     'brain-mcp-transport-error': 'src/mcp/brain/shared/transport-error.ts',
     'api-contract': 'src/api-contract.ts',
     'api-openapi': 'src/api-openapi.ts',

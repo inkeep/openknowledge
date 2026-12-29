@@ -72,7 +72,18 @@ export type {
   FederatedFailure,
   FederatedHostFailure,
 } from './federated/failure.ts';
-export { federatedFailure, federatedFailureOf } from './federated/failure.ts';
+export type {
+  GatewayFetch,
+  GatewayFetchOptions,
+  GatewayRequestScope,
+} from './federated/gateway.ts';
+export {
+  federatedFailure,
+  federatedFailureOf,
+  loadFederatedMcpFetch,
+  loadFederatedTools,
+  resolveBrain,
+} from './federated/load.ts';
 export type {
   FederatedApiCall,
   FederatedBrain,
@@ -99,7 +110,6 @@ export type {
   BrainNameSource,
   BrainResolution,
 } from './shared/brain.ts';
-export { resolveBrain } from './shared/brain.ts';
 export { sentBrainConnectionId } from './shared/caller.ts';
 export {
   BRAIN_MCP_CONTRACT,
@@ -127,67 +137,6 @@ export type {
   BrainUploadOps,
   BrainUploadResult,
 } from './tools/upload.ts';
-
-export async function loadFederatedTools(): Promise<
-  typeof import('./federated/forward.ts') &
-    Pick<typeof import('./federated/stdio.ts'), 'serveFederatedStdio'> &
-    Pick<typeof import('./federated/relay.ts'), 'projectCallFailed' | 'brainUnreachable'>
-> {
-  const [
-    {
-      cancelledBeforeSending,
-      cloudOffline,
-      forwardToolCall,
-      HOST_ENDING_CODE,
-      HostEndingRefusal,
-      isCloudUnreachable,
-      brainFailure,
-      nothingRan,
-      serializeToolCall,
-      toolError,
-      unknownProject,
-      unknownBrainError,
-      wasNotSent,
-    },
-    { serveFederatedStdio },
-    { projectCallFailed, brainUnreachable },
-  ] = await Promise.all([
-    import('./federated/forward.ts'),
-    import('./federated/stdio.ts'),
-    import('./federated/relay.ts'),
-  ]);
-  return {
-    cancelledBeforeSending,
-    cloudOffline,
-    forwardToolCall,
-    HOST_ENDING_CODE,
-    HostEndingRefusal,
-    isCloudUnreachable,
-    brainFailure,
-    nothingRan,
-    serializeToolCall,
-    toolError,
-    unknownProject,
-    unknownBrainError,
-    wasNotSent,
-    serveFederatedStdio,
-    projectCallFailed,
-    brainUnreachable,
-  };
-}
-
-export async function loadFederatedMcpFetch(
-  version: string,
-): Promise<import('./federated/types.ts').FederatedMcpFetch> {
-  const { createFederatedMcpFetch } = await import('./federated/http.ts');
-  return createFederatedMcpFetch(version);
-}
-
-export type {
-  GatewayFetch,
-  GatewayFetchOptions,
-  GatewayRequestScope,
-} from './federated/gateway.ts';
 
 import type { BrainApplication } from '../../brain-application.ts';
 import type { BrainAccessDecisionRead } from '../../public-api/brain-authorization.ts';

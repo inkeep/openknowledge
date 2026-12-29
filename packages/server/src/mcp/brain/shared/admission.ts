@@ -2,11 +2,11 @@ import { posix } from 'node:path';
 import { currentDesktopProduct } from '@inkeep/openknowledge-core/constants/product';
 import { type McpServer, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import { z } from 'zod';
-import { BRAIN_ROOT } from '../../../bash/brain-shell.ts';
 import { chosenOpKind } from '../generated/tools/operations.ts';
 import { SKILLS_STUDIO_ADVICE } from '../generated/tools/registry.ts';
 import {
   BASE_PATH_TOO_LONG,
+  BRAIN_ROOT,
   CWD_TOO_LONG,
   currentMountPath,
   mountedPathTooLong,
