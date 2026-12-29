@@ -570,7 +570,7 @@ export function DockWorkspace({
       data-dragging={dragging ? '' : undefined}
       data-redocking={redock === null ? undefined : redock.pane}
       className={cn(
-        'relative min-h-0 min-w-0 flex-1',
+        'relative min-h-px min-w-0 flex-1',
         dragging && 'select-none',
         redock !== null && 'cursor-grabbing',
         redockable && [

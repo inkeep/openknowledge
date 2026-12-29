@@ -863,7 +863,7 @@ export function ScrollPreservingContainer({
       data-testid="editor-scroll-container"
       aria-label={isActive ? documentPath : undefined}
       tabIndex={-1}
-      className={`${DOCUMENT_SCROLL_HOST_CLASS} subtle-scrollbar h-full overflow-y-auto scroll-pt-0 outline-none`}
+      className={`${DOCUMENT_SCROLL_HOST_CLASS} subtle-scrollbar h-full min-h-px overflow-y-auto scroll-pt-0 outline-none`}
       style={{ overflowAnchor: 'auto' }}
     >
       {children}

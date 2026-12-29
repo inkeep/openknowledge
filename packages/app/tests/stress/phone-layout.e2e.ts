@@ -373,6 +373,46 @@ for (const [name, block, line] of [
   });
 }
 
+test('a word that the phone keyboard has not finished goes on in its place when turning leaves the page no height', async ({
+  page,
+  api,
+}) => {
+  await api.seedDocs([{ name: 'Oven', markdown: 'Warm the bowl.\n\nSet the timer.\n' }]);
+  await page.goto('/#/Oven.md');
+  await waitForActiveProviderSynced(page);
+  const editor = page.getByLabel('Page content', { exact: true });
+  const line = editor.getByText('Set the timer.');
+  const session = await page.context().newCDPSession(page);
+  const underline = (text: string) =>
+    session.send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+
+  await line.tap({ position: { x: 5, y: 5 } });
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('End');
+  for (const [height, word, written] of [
+    [60, 'twice', 'Set the timer. twice'],
+    [44, 'today', 'Set the timer. twice today'],
+  ] as const) {
+    await page.keyboard.type(' ');
+    await underline(word.slice(0, 2));
+    await page.setViewportSize({ width: 844, height });
+    await settleFrames(page);
+    await underline(word.slice(0, 4));
+    await underline(word);
+    await session.send('Input.insertText', { text: word });
+    await page.setViewportSize(PHONE);
+    await settleFrames(page);
+    await expect(editor).toBeFocused();
+    await expect(line).toHaveText(written);
+  }
+  await page.keyboard.type(' again');
+  await expect(line).toHaveText('Set the timer. twice today again');
+});
+
 test('a short window keeps the last line in view and respects manual Ask choices', async ({
   page,
   api,
