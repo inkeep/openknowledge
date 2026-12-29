@@ -298,8 +298,8 @@ describe('transitionBrainSwitch', () => {
 
 describe('brainWaitedFor', () => {
   const pending = { brainPath: '/acme/roadmap', name: 'Roadmap', attempt: 4 };
-  test.each<[string, Partial<BrainSwitchState>, string | null]>([
-    ['names the brain of a switch that has not left yet', { pending }, 'Roadmap'],
+  test.each<[string, Partial<BrainSwitchState>, typeof pending | null]>([
+    ['names the brain of a switch that has not left yet', { pending }, pending],
     ['names none once the switch leaves', { pending: { ...pending, leaving: true } }, null],
     [
       'names none during a workspace switch, which its own button shows',
@@ -307,8 +307,8 @@ describe('brainWaitedFor', () => {
       null,
     ],
     ['names none without a switch', {}, null],
-  ])('%s', (_name, fields, name) => {
-    expect(brainWaitedFor(withState(fields))).toBe(name);
+  ])('%s', (_name, fields, marker) => {
+    expect(brainWaitedFor(withState(fields))).toBe(marker);
   });
 });
 

@@ -1,3 +1,4 @@
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { msg } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent } from 'react';
@@ -19,15 +20,26 @@ import {
   useUploadsPrompt,
 } from './brain-switch';
 import { assertNeverBrainSwitchStatus } from './brain-switch-state';
+import { ACCOUNT_SETTINGS_PAGES } from './settings-sections';
+import { THIS_COMPUTER_HOME_PATH } from './this-computer-paths';
 
 const SLOW_SWITCH_AFTER_MS = 1_000;
 const SLOW_SWITCH_TOAST_ID = toastId('slow-brain-switch');
 
+function useVisibleSwitch<T extends { readonly brainPath: string }>(target: T | null): T | null {
+  const accountGone = usePageAccountGone();
+  if (!accountGone || target === null) return target;
+  const path = target.brainPath;
+  const availableSignedOut =
+    path === THIS_COMPUTER_HOME_PATH ||
+    ACCOUNT_SETTINGS_PAGES.some((page) => page.path === path && page.availableSignedOut);
+  return availableSignedOut ? target : null;
+}
+
 export function ShellSwitchStatus() {
   const { t } = useLingui();
-  const status = useBrainSwitchStatus();
+  const status = useVisibleSwitch(useBrainSwitchStatus());
   const uploadsStopped = useUploadsStoppedOnLeave();
-  const accountGone = usePageAccountGone();
   const announce = (current: BrainSwitchStatus): string => {
     switch (current.kind) {
       case 'opening':
@@ -40,7 +52,8 @@ export function ShellSwitchStatus() {
         return assertNeverBrainSwitchStatus(current);
     }
   };
-  const text = status === null || accountGone ? '' : announce(status);
+  const text =
+    status === null ? '' : announce({ ...status, name: escapeNameForDisplay(status.name) });
   return (
     <div data-slot="shell-switch-status" role="status" aria-live="polite" className="sr-only">
       <span>{text}</span>
@@ -58,9 +71,7 @@ export function ShellSwitchStatus() {
 }
 
 export function SlowSwitchToast() {
-  const waitedFor = useBrainWaitedFor();
-  const accountGone = usePageAccountGone();
-  const name = accountGone ? null : waitedFor;
+  const name = useVisibleSwitch(useBrainWaitedFor())?.name ?? null;
   useEffect(() => {
     if (name === null) return;
     const timer = setTimeout(

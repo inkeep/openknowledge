@@ -264,7 +264,6 @@ function SignedInSidebar({
   const landing = landingAnswer === undefined ? null : landingWorkspaceOf(landingAnswer);
   const homeAlias =
     inCurrentWorkspace || currentGuest !== null ? currentWorkspaceAlias : (landing?.alias ?? null);
-  const homeName = current?.name ?? currentGuest?.name ?? landing?.name ?? homeAlias;
   const thisComputerHome =
     outsideListedWorkspace && landingAnswer?.kind === 'this-computer' ? thisComputer : undefined;
   const workspaceHome =
@@ -277,7 +276,7 @@ function SignedInSidebar({
           if (!isPlainActivation(event)) return;
           event.preventDefault();
           void openShellPage(router, {
-            name: homeName ?? homeAlias,
+            name: t`Home`,
             arrivalPath: workspaceHomePath(homeAlias),
             focus: 'stay',
             navigate: () =>

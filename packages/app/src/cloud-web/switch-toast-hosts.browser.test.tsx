@@ -10,7 +10,7 @@ import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { BrainSwitchFailureToast } from './BrainSwitchFailureToast';
 import type { BrainSwitchFailure } from './brain-switch';
-import { SlowSwitchToast, UploadsStoppedToast } from './ShellSwitchFeedback';
+import { ShellSwitchStatus, SlowSwitchToast, UploadsStoppedToast } from './ShellSwitchFeedback';
 
 const live = vi.hoisted(() => ({
   failure: null as BrainSwitchFailure | null,
@@ -29,7 +29,14 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('./brain-switch', () => ({
   useBrainSwitchFailure: () => live.failure,
-  useBrainWaitedFor: () => live.waitedFor,
+  useBrainSwitchStatus: () =>
+    live.waitedFor === null
+      ? null
+      : { kind: 'opening', name: live.waitedFor, brainPath: '/docs/guides' },
+  useBrainWaitedFor: () =>
+    live.waitedFor === null
+      ? null
+      : { name: live.waitedFor, brainPath: '/docs/guides', attempt: 1 },
   dismissBrainSwitchFailure: live.dismissFailure,
   retryBrainSwitch: vi.fn(),
 }));
@@ -173,6 +180,28 @@ test('a switch names the brain it opens only once the wait has lasted a second, 
 
   expect(await showing({ waitedFor: 'Guides' }, 1_000)).toEqual(['Opening Guides']);
   expect(await showing({ accountGone: true }, 1_000)).toEqual([]);
+});
+
+test('the status and the notice both spell out an invisible character in a name', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  live.waitedFor = 'Gui\u200bdes';
+  renderWithI18n(
+    <>
+      <BaseToaster />
+      <ShellSwitchStatus />
+      <SlowSwitchToast />
+    </>,
+  );
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+
+  const status = document.querySelector('[data-slot="shell-switch-status"]')?.textContent;
+  expect([status, ...shownNotices().map(({ title }) => title)]).toEqual([
+    'Opening Gui\\u200bdes',
+    'Opening Gui\\u200bdes',
+  ]);
 });
 
 test.each(['Close toast', 'Refresh list'])(

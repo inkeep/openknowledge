@@ -183,7 +183,7 @@ export function useBrainSwitchStatus(): BrainSwitchStatus | null {
   );
 }
 
-export function useBrainWaitedFor(): string | null {
+export function useBrainWaitedFor() {
   return useSwitchState(brainWaitedFor, null);
 }
 
@@ -451,7 +451,7 @@ export async function switchToWorkspace(
       });
       return;
     }
-    const left = await leaveOpenBrain(router, target.name, superseded);
+    const left = await leaveOpenBrain(router, target, attempt);
     if (left === 'stayed') return;
     noteArrivalIntent({ kind: 'focus-kept-on', path: homePath });
     await router.navigate({ to: '/$workspace', params: { workspace: target.workspace } });
@@ -472,12 +472,7 @@ export async function openShellPage(
       ? attempt.lifetime
       : null;
   try {
-    const left = await leaveOpenBrain(
-      router,
-      target.name,
-      () => isSuperseded(attempt),
-      departure?.signal,
-    );
+    const left = await leaveOpenBrain(router, target, attempt, departure?.signal);
     if (left === 'stayed' || (departure !== null && isSuperseded(attempt))) return;
     if (
       departure !== null &&
@@ -504,7 +499,7 @@ export async function openPageThrough(
 ): Promise<void> {
   const attempt = beginAttempt(router);
   dispatch({ kind: 'failure-cleared' });
-  const left = await leaveOpenBrain(router, target.name, () => isSuperseded(attempt));
+  const left = await leaveOpenBrain(router, target, attempt);
   if (left === 'stayed') return;
   noteArrivalIntent({ kind: 'leaving-for-unknown-page', through: target.href });
   await router.navigate({ href: target.href });
@@ -512,18 +507,49 @@ export async function openPageThrough(
 
 async function leaveOpenBrain(
   router: CloudWebRouter,
-  name: string,
-  superseded: () => boolean,
+  target: ShellPageTarget | PageThroughTarget | WorkspaceSwitchTarget,
+  attempt: SwitchAttempt,
   homeDeparture?: AbortSignal,
 ): Promise<'left' | 'nothing-open' | 'stayed'> {
   const open = getBrainScope().brainPath;
   if (open === null) return 'nothing-open';
   const stopUploads = hasPendingCloudUploads();
-  if (stopUploads && (await askAboutUploads(name)) === 'keep') return 'stayed';
-  if (superseded() || !(await saveBrainWorkBeforeSwitch({ homeDeparture })) || superseded())
-    return 'stayed';
+  if (stopUploads && (await askAboutUploads(target.name)) === 'keep') return 'stayed';
+  if (isSuperseded(attempt)) return 'stayed';
+  const stopWatching =
+    'landing' in target
+      ? null
+      : announceOpening(
+          router,
+          attempt,
+          'arrivalPath' in target ? target.arrivalPath : target.href,
+          target.name,
+        );
+  try {
+    if (!(await saveBrainWorkBeforeSwitch({ homeDeparture })) || isSuperseded(attempt))
+      return 'stayed';
+  } finally {
+    if (stopWatching !== null) {
+      stopWatching();
+      releaseMarkers(attempt.id);
+    }
+  }
   if (stopUploads) stopUploadsOnceLeft(router, open);
   return 'left';
+}
+
+function announceOpening(
+  router: CloudWebRouter,
+  attempt: SwitchAttempt,
+  brainPath: string,
+  name: string,
+): () => void {
+  dispatch({ kind: 'project-opening', attempt: attempt.id, brainPath, name });
+  return router.history.subscribe(() => {
+    const waiting = state.pending?.attempt === attempt.id && !state.pending.leaving;
+    if (waiting && !isSelectingDocumentAutomatically() && isSuperseded(attempt))
+      releaseMarkers(attempt.id);
+  });
 }
 
 function failureReason(access: BrainAccessClassification): BrainSwitchFailure['reason'] {
@@ -605,12 +631,8 @@ async function runBrainSwitch(
     return true;
   };
   if (!(await stillAdmitted())) return;
-  dispatch({ kind: 'project-opening', attempt: attempt.id, brainPath, name: target.name });
+  const stopWatchingReader = announceOpening(router, attempt, brainPath, target.name);
   let navigated = false;
-  const stopWatchingReader = router.history.subscribe(() => {
-    const waiting = !navigated && state.pending?.attempt === attempt.id;
-    if (waiting && !isSelectingDocumentAutomatically() && superseded()) releaseMarkers(attempt.id);
-  });
   const loadThroughSignIn = () => {
     navigated = true;
     if (stopUploads) stopCloudUploads();

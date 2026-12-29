@@ -11,6 +11,7 @@ import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import { localItem } from '@/lib/browser-storage/web-storage';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { bindPageAccount, endPageAccountSession, pageAccountId } from '@/lib/page-account';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import { sidebarBrainRowLocator } from '../shell-brain-tree.test-helper';
@@ -340,6 +341,60 @@ test.each(SETTINGS_ENTRIES)(
     expect(window.router.state.location.searchStr).toBe('?settings=preferences');
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     expect(window.bridge.requests.open.map(({ brainId }) => brainId)).toEqual([BRAIN_ID]);
+  },
+);
+
+const NAMED_WITHOUT_AN_ACCOUNT = [
+  { link: 'home', name: 'This Mac', path: '/this-device/' },
+  { link: 'settings', name: 'Agent connections', path: '/~/account/agent-connections' },
+] as const;
+
+test.each([
+  ...NAMED_WITHOUT_AN_ACCOUNT.map((opening) => ({ ...opening, account: 'signed out' })),
+  ...NAMED_WITHOUT_AN_ACCOUNT.map((opening) => ({ ...opening, account: 'session ended' })),
+])(
+  '$account, a window names $name while saving a local brain',
+  async ({ account, link, name, path }) => {
+    const brain = { WebSocket: brainDocumentSocket('Working draft') };
+    serveBrainToThePage(brain);
+    const opened = await openDesktopWindow({
+      windowKind: 'main',
+      startTarget: {
+        kind: 'brain',
+        brain: { host: 'device', brainId: BRAIN_ID },
+        destination: { kind: 'doc', path: storedDocumentPath('note.md') },
+      },
+      answers: { open: async () => ({ kind: 'ready', origin: BRAIN_SERVER }) },
+      prepare: (endpoint) => {
+        if (account === 'session ended') {
+          bindPageAccount('usr_ada');
+          endPageAccountSession();
+        }
+        signedOutThisComputer(endpoint, brain);
+        endpoint.answerLocal('brains.list', () => ({
+          items: [localBrain(BRAIN_ID, 'Atlas')],
+          nextCursor: null,
+        }));
+      },
+    });
+    await expect
+      .element(page.getByRole('paragraph').filter({ hasText: 'Working draft' }))
+      .toBeVisible();
+    expect(pageAccountId()).toBe(account === 'session ended' ? 'usr_ada' : null);
+    const saved = Promise.withResolvers<void>();
+    onTestFinished(registerBrainSessionRecovery({ save: () => saved.promise, resume: () => {} }));
+    onTestFinished(() => saved.resolve());
+
+    await userEvent.click(thisMacSidebar()[link]);
+
+    const status = () => document.querySelector('[data-slot="shell-switch-status"]')?.textContent;
+    await expect.poll(status).toBe(`Opening ${name}`);
+    const notice = page.getByRole('dialog', { name: `Opening ${name}` });
+    await expect.element(notice).toBeInTheDocument();
+    saved.resolve();
+    await opened.shownAt(path);
+    await expect.element(notice).not.toBeInTheDocument();
+    expect(status()).toBe('');
   },
 );
 

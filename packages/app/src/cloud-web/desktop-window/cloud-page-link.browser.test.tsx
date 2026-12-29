@@ -13,6 +13,7 @@ import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { REPEAT_ANCHOR_NAV_EVENT } from '@/editor/anchor-navigation-event';
 import { testUploadClient } from '@/editor/image-upload/cloud-lifecycle.test-helper';
 import {
@@ -53,6 +54,7 @@ import {
 } from '../brain-switch';
 import { noteFileState, presentedBrainAccessAt } from '../file-access';
 import { noteNavigationStayed } from '../navigation-stays';
+import { openWorkspaceSettings, openWorkspaceSettingsById } from '../open-workspace-settings';
 import { signedInSessionQueryOptions } from '../shell-data';
 import {
   answerDesktopAccount,
@@ -204,6 +206,10 @@ function addressShown(): string {
 
 function switchStatus(): string | null | undefined {
   return document.querySelector('[data-slot="shell-switch-status"]')?.textContent;
+}
+
+function noticeTitles() {
+  return shownNotices().map(({ title }) => title);
 }
 
 async function openAt(path: string, prepare = signedIn) {
@@ -966,6 +972,60 @@ test('a page link by the current name of the open brain, whose old name another 
   expect(await screen.findByRole('button', { name: 'Switch and stop uploads' })).toBeTruthy();
   expect(hasPendingCloudUploads()).toBe(true);
   expect(addressShown()).toBe('/acme/wiki/~/first');
+});
+
+test('only the latest settings choice is announced while saving and a failed save replaces its notice', async () => {
+  const window = await openAt(WIKI);
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] });
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  const save = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  onTestFinished(registerBrainSessionRecovery({ save, resume: () => {} }));
+  onTestFinished(() => {
+    first.resolve();
+    second.resolve();
+  });
+
+  const choose = (open: () => Promise<void>) => {
+    let settled = Promise.resolve();
+    act(() => {
+      settled = open();
+    });
+    return settled;
+  };
+  const members = choose(() =>
+    openWorkspaceSettings(window.router, { workspace: 'acme', section: 'members' }),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(switchStatus()).toBe('Opening Members');
+  expect(noticeTitles()).toEqual(['Opening Members']);
+  const storage = choose(() =>
+    openWorkspaceSettingsById(window.router, { workspaceId: 'ws_acme', section: 'storage' }),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(999));
+  expect(switchStatus()).toBe('Opening Storage');
+  expect(noticeTitles()).toEqual([]);
+  await act(() => vi.advanceTimersByTimeAsync(1));
+  expect(noticeTitles()).toEqual(['Opening Storage']);
+  await act(async () => {
+    first.resolve();
+    await members;
+  });
+  expect(noticeTitles()).toEqual(['Opening Storage']);
+
+  await act(async () => {
+    second.reject(new Error('device full'));
+    await storage;
+  });
+  expect(noticeTitles()).not.toContain('Opening Storage');
+  expect(switchStatus()).toBe('');
+  await expect
+    .element(page.getByText(/Your edits could not be saved on this device/))
+    .toBeVisible();
+  expect(addressShown()).toBe(WIKI);
 });
 
 test('a page link says which brain it opens while the open brain takes long to save, until the address moves', async () => {

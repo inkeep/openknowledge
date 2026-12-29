@@ -253,10 +253,11 @@ export function transitionBrainSwitch(
   }
 }
 
-export function brainWaitedFor({ pending, pendingWorkspace }: BrainSwitchState): string | null {
-  return pending === null || pending.leaving === true || pendingWorkspace !== null
-    ? null
-    : pending.name;
+export function brainWaitedFor({
+  pending,
+  pendingWorkspace,
+}: BrainSwitchState): SwitchMarker | null {
+  return pending === null || pending.leaving === true || pendingWorkspace !== null ? null : pending;
 }
 
 export function announceArrival(
@@ -268,13 +269,15 @@ export function announceArrival(
   }: { readonly arrivalPath: string; readonly arrival: Arrival; readonly expected: boolean },
 ): { readonly state: BrainSwitchState; readonly announced: boolean } {
   const { announcement, pending } = state;
+  const opensElsewhere =
+    pending !== null &&
+    announcement.kind === 'saying' &&
+    pending.attempt === announcement.attempt &&
+    pending.brainPath !== arrivalPath;
+  if (opensElsewhere && (arrival.kind !== 'project' || !pending.leaving))
+    return { state, announced: true };
   if (arrival.kind !== 'project') {
     if (announcement.kind === 'silent') return { state, announced: true };
-    const opensElsewhere =
-      pending !== null &&
-      pending.attempt === announcement.attempt &&
-      pending.brainPath !== arrivalPath;
-    if (opensElsewhere) return { state, announced: true };
     const switchFailed =
       arrival.kind === 'unopened' &&
       announcement.attempt !== null &&

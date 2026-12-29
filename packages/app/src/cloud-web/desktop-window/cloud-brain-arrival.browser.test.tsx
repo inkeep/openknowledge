@@ -2,7 +2,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { brainKey, parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { brainCapabilities, type PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
-import { cleanup, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { subscribeToOpenAgentChatRequests } from '@/comments/open-agent-chat';
@@ -1238,6 +1238,10 @@ test('a Cloud link survives automatic reconciliation at the same visible address
   expect(globalThis.window.location.pathname).toBe('/acme/team-plans/~/plans/q4%20review.md');
 });
 
+function switchStatus() {
+  return document.querySelector('[data-slot="shell-switch-status"]')?.textContent;
+}
+
 function holdBrainSave() {
   const saved = Promise.withResolvers<void>();
   let saving = false;
@@ -1268,16 +1272,29 @@ test.each([
     await page.viewport(1600, 900);
     const start = await openDuringInitialSelection(selection);
     const save = holdBrainSave();
+    const notice = page.getByRole('dialog', { name: 'Opening Home' });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await page.getByRole('link', { name: 'Home', exact: true }).click();
     await save.asked();
+    expect(switchStatus()).toBe('Opening Home');
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    await expect.element(notice).toBeInTheDocument();
+    vi.useRealTimers();
 
     start.noteLookup();
     start.releaseLookup();
     await start.allowInitialSelection();
     await start.desktop.shownAt(`/acme/team-plans/~/${first}`);
+    expect(switchStatus()).toBe('Opening Home');
+    await expect.element(notice).toBeInTheDocument();
     save.finish();
 
     await start.desktop.shownAt('/acme');
+    expect(switchStatus()).toBe('');
+    await expect.element(notice).not.toBeInTheDocument();
   },
 );
 
@@ -1343,8 +1360,10 @@ test('a page chosen before the brain had loaded opens when the brain opens the p
 test('Back after the brain opened the previous tab by itself wins over an earlier click on Home', async () => {
   await goHomeDuringInitialSelection(async (start) => {
     await showPreviousTab(start);
+    expect(switchStatus()).toBe('Opening Acme');
     start.desktop.router.history.back();
     await start.desktop.shownAt('/acme/team-plans/');
+    expect(switchStatus()).toBe('');
   });
 
   expect(globalThis.window.location.pathname).toBe('/acme/team-plans/');
