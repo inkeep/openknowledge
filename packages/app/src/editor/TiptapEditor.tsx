@@ -101,7 +101,7 @@ import {
   bindCaretClickActivity,
   bindCaretName,
   bindTemporaryCaretLabels,
-  revealCaretLabel,
+  showCaretLabel,
 } from './cursor-label-visibility';
 import { useDocumentContext } from './DocumentContext';
 import { recordWysiwygEditOperations } from './diagnostic-edit-operations';
@@ -177,7 +177,11 @@ import { getEditorContentMarkdownManager } from './utils/md-singleton';
 import { walkCurrencyExtension } from './walk-currency-extension';
 import { positionsAt } from './ysync-positions';
 
-function renderCursor(user: RemoteCursorUser, clientId: number): RemoteCaretElements {
+function renderCursor(
+  user: RemoteCursorUser,
+  clientId: number,
+  hasSelection: boolean,
+): RemoteCaretElements {
   const caret = document.createElement('span');
   caret.classList.add('collaboration-cursor__caret');
   caret.style.setProperty('--presence-caret', humanCaretColor(user.color));
@@ -190,7 +194,7 @@ function renderCursor(user: RemoteCursorUser, clientId: number): RemoteCaretElem
   label.style.backgroundColor = user.color;
   label.style.color = deriveIconColor(user.color);
   const stop = bindCaretName(label, user);
-  revealCaretLabel(label);
+  showCaretLabel(label, hasSelection);
 
   return { caret, label, stop };
 }

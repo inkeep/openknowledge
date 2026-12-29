@@ -342,6 +342,20 @@ async function drawnPeer(): Promise<{ caret: HTMLElement; name: HTMLElement }> {
   return { caret, name };
 }
 
+test('somebody who puts their caret on the page shows their name beside it for a moment', async () => {
+  const opened = await openPage(THREE_LINES);
+  placePeerCaret(opened, 'Bravo');
+  const { name } = await drawnPeer();
+  await expect.element(name).toHaveClass('is-temporarily-visible');
+});
+
+test('somebody who appears with text selected keeps their name beside it', async () => {
+  const opened = await openPage(THREE_LINES);
+  placePeerCaret(opened, 'Bravo', { selecting: 'Bravo' });
+  const { name } = await drawnPeer();
+  await expect.element(name).toHaveClass('has-active-selection');
+});
+
 test.each(['ltr', 'rtl'])(
   "a peer's name sits whole on top of its caret in a table cell, in a %s interface",
   async (direction) => {

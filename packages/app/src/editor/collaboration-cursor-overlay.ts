@@ -33,7 +33,11 @@ export interface RemoteCaretElements {
 }
 
 export interface CollaborationCursorOverlayOptions {
-  caretBuilder: (user: RemoteCursorUser, clientId: number) => RemoteCaretElements;
+  caretBuilder: (
+    user: RemoteCursorUser,
+    clientId: number,
+    hasSelection: boolean,
+  ) => RemoteCaretElements;
   selectionBuilder: (user: RemoteCursorUser, clientId: number) => { class: string; style?: string };
 }
 
@@ -41,13 +45,17 @@ interface RemoteCaretTarget {
   clientId: number;
   head: number;
   headAssoc: -1 | 1;
+  hasSelection: boolean;
   user: RemoteCursorUser;
 }
+
+type AwarenessState = Record<string, unknown>;
 
 export interface CollaborationCursorState {
   awareness: Awareness;
   decorations: DecorationSet;
   carets: readonly RemoteCaretTarget[];
+  madeFrom: ReadonlyMap<number, AwarenessState> | null;
 }
 
 type AwarenessChange = Record<'added' | 'updated' | 'removed', readonly number[]>;
@@ -147,6 +155,11 @@ function normalizeCursorUser(
   };
 }
 
+function caretContent(state: AwarenessState | undefined): string | null {
+  const cursor = state?.[CURSOR_STATE_FIELD];
+  return cursor ? JSON.stringify([cursor, state?.user]) : null;
+}
+
 function userIdentityKey(user: RemoteCursorUser): string {
   return `${user.name}\0${user.color}\0${user.principalId ?? ''}\0${user.fallbackRole ?? ''}`;
 }
@@ -159,7 +172,7 @@ function computeCursorState(
 ): CollaborationCursorState {
   const sync = ySyncPositions(state);
   if (!sync) {
-    return { awareness, decorations: DecorationSet.empty, carets: [] };
+    return { awareness, decorations: DecorationSet.empty, carets: [], madeFrom: new Map() };
   }
   const decorations: Decoration[] = [];
   const carets: RemoteCaretTarget[] = [];
@@ -183,7 +196,7 @@ function computeCursorState(
     head = Math.min(head, maxSize);
     const user = normalizeCursorUser(aw.user, clientId, warnedInvalidColors);
     const headAssoc = relHead.assoc < 0 ? -1 : 1;
-    carets.push({ clientId, head, headAssoc, user });
+    carets.push({ clientId, head, headAssoc, hasSelection: anchor !== head, user });
 
     const from = Math.min(anchor, head);
     const to = Math.max(anchor, head);
@@ -201,6 +214,7 @@ function computeCursorState(
     awareness,
     decorations: DecorationSet.create(state.doc, decorations),
     carets,
+    madeFrom: new Map(awareness.getStates()),
   };
 }
 
@@ -329,6 +343,7 @@ class CollaborationCursorOverlayView {
   private readonly onAncestorScroll: (event: Event) => void;
   private scrollRafOuterId: number | null = null;
   private scrollRafInnerId: number | null = null;
+  private updateRafId: number | null = null;
   private publishedCursor: { anchor: Y.RelativePosition; head: Y.RelativePosition } | null = null;
   private destroyed = false;
 
@@ -345,7 +360,6 @@ class CollaborationCursorOverlayView {
     this.layer.className = LAYER_CLASS;
     this.layer.setAttribute('aria-hidden', 'true');
 
-    const isPeer = (id: number) => id !== awareness.clientID;
     this.onAwarenessChange = ({ added, updated, removed }) => {
       if (this.destroyed || this.view.isDestroyed) return;
       if (
@@ -355,7 +369,12 @@ class CollaborationCursorOverlayView {
       ) {
         this.publishLocalCursor();
       }
-      if (added.some(isPeer) || updated.some(isPeer) || removed.some(isPeer)) {
+      const now = awareness.getStates();
+      const shown = collaborationCursorOverlayKey.getState(this.view.state)?.madeFrom;
+      const looksDifferent = (id: number) =>
+        id !== awareness.clientID &&
+        (!shown || caretContent(now.get(id)) !== caretContent(shown.get(id)));
+      if ([...added, ...updated, ...removed].some(looksDifferent)) {
         setMeta(this.view, collaborationCursorOverlayKey, { awarenessUpdated: true });
       }
     };
@@ -406,12 +425,16 @@ class CollaborationCursorOverlayView {
 
   update(): void {
     this.publishLocalCursor();
-    this.reconcileOverlay();
+    this.updateRafId ??= requestAnimationFrame(() => {
+      this.updateRafId = null;
+      this.reconcileOverlay();
+    });
   }
 
   destroy(): void {
     this.destroyed = true;
     this.cancelScrollReconcile();
+    if (this.updateRafId !== null) cancelAnimationFrame(this.updateRafId);
     this.resizeObserver?.disconnect();
     this.awareness.off('change', this.onAwarenessChange);
     this.view.dom.removeEventListener('focusin', this.onFocusChange);
@@ -524,7 +547,7 @@ class CollaborationCursorOverlayView {
         if (!entry) {
           entry = mountCaretEntry(
             this.layer,
-            this.caretBuilder(target.user, target.clientId),
+            this.caretBuilder(target.user, target.clientId, target.hasSelection),
             nextKey,
             this.pointer,
           );
@@ -614,6 +637,7 @@ export function collaborationCursorOverlayPlugin(
         const maxSize = Math.max(newState.doc.content.size - 1, 0);
         return {
           awareness,
+          madeFrom: null,
           decorations: prevState.decorations.map(tr.mapping, tr.doc),
           carets: prevState.carets.map((caret) => ({
             ...caret,

@@ -72,28 +72,30 @@ export function revealCaretLabel(label: Element): void {
   );
 }
 
-function setSelectionLabelVisibility(user: CaretUser, hasActiveSelection: boolean): void {
-  for (const label of matchingLabels(user)) {
-    const pending = hideTimers.get(label);
-    if (pending !== undefined) {
-      clearTimeout(pending);
-      hideTimers.delete(label);
-    }
-    if (hasActiveSelection) {
-      label.classList.add(ACTIVE_SELECTION_CLASS);
-      label.classList.remove('is-temporarily-visible');
-      continue;
-    }
-    label.classList.add('is-temporarily-visible');
-    label.classList.remove(ACTIVE_SELECTION_CLASS);
-    hideTimers.set(
-      label,
-      setTimeout(() => {
-        label.classList.remove('is-temporarily-visible');
-        hideTimers.delete(label);
-      }, CARET_LABEL_VISIBLE_MS),
-    );
+export function showCaretLabel(label: Element, hasActiveSelection: boolean): void {
+  const pending = hideTimers.get(label);
+  if (pending !== undefined) {
+    clearTimeout(pending);
+    hideTimers.delete(label);
   }
+  if (hasActiveSelection) {
+    label.classList.add(ACTIVE_SELECTION_CLASS);
+    label.classList.remove('is-temporarily-visible');
+    return;
+  }
+  label.classList.add('is-temporarily-visible');
+  label.classList.remove(ACTIVE_SELECTION_CLASS);
+  hideTimers.set(
+    label,
+    setTimeout(() => {
+      label.classList.remove('is-temporarily-visible');
+      hideTimers.delete(label);
+    }, CARET_LABEL_VISIBLE_MS),
+  );
+}
+
+function setSelectionLabelVisibility(user: CaretUser, hasActiveSelection: boolean): void {
+  for (const label of matchingLabels(user)) showCaretLabel(label, hasActiveSelection);
 }
 
 function awarenessUser(state: Record<string, unknown> | undefined): AwarenessUser | null {

@@ -11,6 +11,7 @@ export function placePeerCaret(
     provider,
   }: { readonly editor: Editor; readonly provider: { readonly awareness: Awareness | null } },
   after: string,
+  { selecting = '' }: { readonly selecting?: string } = {},
 ): Awareness {
   const sync = ySyncPositions(editor.state);
   assert(sync && provider.awareness);
@@ -20,10 +21,12 @@ export function placePeerCaret(
     peer.destroy();
     peerDoc.destroy();
   });
-  const head = toRelativePosition(sync, textPosition(editor, after) + after.length);
+  const at = textPosition(editor, after) + after.length;
+  const head = toRelativePosition(sync, at);
+  const anchor = toRelativePosition(sync, at - selecting.length);
   peer.setLocalState({
     user: { type: 'human', name: 'Alex', color: '#2563eb', tabId: 'tab-alex' },
-    cursor: { anchor: head, head },
+    cursor: { anchor, head },
   });
   applyAwarenessUpdate(provider.awareness, encodeAwarenessUpdate(peer, [peer.clientID]), 'remote');
   return peer;

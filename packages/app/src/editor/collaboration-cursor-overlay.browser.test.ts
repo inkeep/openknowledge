@@ -29,7 +29,11 @@ const schema = new Schema({
   },
 });
 
-function buildCaret(user: RemoteCursorUser, clientId: number): RemoteCaretElements {
+function buildCaret(
+  user: RemoteCursorUser,
+  clientId: number,
+  hasSelection: boolean,
+): RemoteCaretElements {
   const caret = document.createElement('span');
   caret.className = 'collaboration-cursor__caret';
   caret.style.position = 'absolute';
@@ -39,6 +43,7 @@ function buildCaret(user: RemoteCursorUser, clientId: number): RemoteCaretElemen
 
   const label = document.createElement('div');
   label.className = 'collaboration-cursor__label';
+  label.classList.toggle('has-active-selection', hasSelection);
   label.style.position = 'absolute';
   label.textContent = user.name;
   return { caret, label };
@@ -71,21 +76,23 @@ function mountCollaborativeEditor(initialText = 'Action Owner Admin') {
   };
 
   const stopCaret = vi.fn();
-  const view = new EditorView(host, {
-    state: EditorState.create({
-      schema,
-      plugins: [
-        ySyncPlugin(localFragment),
-        collaborationCursorOverlayPlugin(localAwareness, {
-          caretBuilder: (user, clientId) => ({ ...buildCaret(user, clientId), stop: stopCaret }),
-          selectionBuilder: (user) => ({
-            class: 'collaboration-cursor__selection',
-            style: `--presence-fill: ${user.color}`,
+  const openView = () =>
+    new EditorView(host, {
+      state: EditorState.create({
+        schema,
+        plugins: [
+          ySyncPlugin(localFragment),
+          collaborationCursorOverlayPlugin(localAwareness, {
+            caretBuilder: (...peer) => ({ ...buildCaret(...peer), stop: stopCaret }),
+            selectionBuilder: (user) => ({
+              class: 'collaboration-cursor__selection',
+              style: `--presence-fill: ${user.color}`,
+            }),
           }),
-        }),
-      ],
-    }),
-  });
+        ],
+      }),
+    });
+  const view = openView();
 
   const setRemoteCursor = (anchorPos: number, headPos = anchorPos) => {
     const ystate = ySyncPluginKey.getState(view.state);
@@ -112,6 +119,7 @@ function mountCollaborativeEditor(initialText = 'Action Owner Admin') {
 
   return {
     view,
+    openView,
     host,
     stopCaret,
     syncAwareness,
@@ -253,6 +261,9 @@ function carets(): HTMLElement[] {
 function labels(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>('.collaboration-cursor__label'));
 }
+
+const nextFrame = () => new Promise(requestAnimationFrame);
+const timersPassed = () => new Promise((resolve) => setTimeout(resolve));
 
 describe('collaboration cursor overlay layer', () => {
   afterEach(() => {
@@ -399,6 +410,7 @@ describe('collaboration cursor overlay layer', () => {
     await expect.poll(() => layer.childElementCount).toBe(0);
     const beforeEmptyUpdate = layerReads();
     view.dispatch(view.state.tr.setMeta('addToHistory', false));
+    await nextFrame();
     const emptyUpdateReads = layerReads() - beforeEmptyUpdate;
     expect(layer.childElementCount).toBe(0);
 
@@ -479,6 +491,95 @@ describe('collaboration cursor overlay layer', () => {
     await expect.poll(isNamed).toBe(true);
     setRemoteCursor(12);
     await expect.poll(isNamed).toBe(false);
+  });
+
+  test('however much others type and move between two frames, as in a hidden tab, a caret is placed once and where they are by then', async () => {
+    const { view, localDoc, remoteDoc, setRemoteCursor } = mountCollaborativeEditor();
+    setRemoteCursor(8);
+    await expect.poll(() => carets().length).toBe(1);
+    const paragraph = remoteDoc.getXmlFragment('default').get(0);
+    assert(paragraph instanceof Y.XmlElement);
+    const text = paragraph.get(0);
+    assert(text instanceof Y.XmlText);
+    await document.fonts.ready;
+    const heldFrames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((draw) => heldFrames.push(draw));
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const measured = vi.spyOn(view, 'coordsAtPos');
+    const head = () => collaborationCursorOverlayKey.getState(view.state)?.carets[0]?.head;
+
+    for (const [word, place] of [
+      ['Remote ', 20],
+      ['words ', 4],
+    ] as const) {
+      text.insert(0, word);
+      Y.applyUpdate(localDoc, Y.encodeStateAsUpdate(remoteDoc), 'remote');
+      setRemoteCursor(place);
+      await expect.poll(head).toBe(place);
+    }
+    expect(measured).not.toHaveBeenCalled();
+    for (const draw of heldFrames.splice(0)) draw(performance.now());
+
+    expect(measured).toHaveBeenCalledTimes(1);
+    expect(view.dom.textContent).toBe('words Remote Action Owner Admin');
+    const place = view.coordsAtPos(4, 1);
+    const [caret] = carets();
+    assert(caret);
+    const marginLeft = Number.parseFloat(getComputedStyle(caret).marginLeft);
+    expect(caret.getBoundingClientRect().left - marginLeft).toBeCloseTo(place.left, 0);
+    expect(caret.getBoundingClientRect().top).toBeCloseTo(place.top, 0);
+  });
+
+  test('a message from somebody whose caret has not moved leaves the editor alone, a new name does not', async () => {
+    const { view, remoteAwareness, setRemoteCursor, syncAwareness } = mountCollaborativeEditor();
+    setRemoteCursor(8);
+    await expect.poll(() => carets().length).toBe(1);
+    const updates = vi.spyOn(view, 'updateState');
+
+    remoteAwareness.setLocalStateField('lastActiveAt', 42);
+    syncAwareness();
+    await timersPassed();
+    expect(updates).not.toHaveBeenCalled();
+
+    remoteAwareness.setLocalStateField('user', { name: 'Alexandra', color: '#2563eb' });
+    syncAwareness();
+    await expect.poll(() => labels().map((label) => label.textContent)).toEqual(['Alexandra']);
+  });
+
+  test('a caret inside a word replaced here is back in its place with the next message, also if it did not move', async () => {
+    const { view, remoteAwareness, setRemoteCursor, syncAwareness } = mountCollaborativeEditor();
+    const inOwner = 1 + 'Action Own'.length;
+    setRemoteCursor(inOwner);
+    await expect.poll(() => carets().length).toBe(1);
+    const head = () => collaborationCursorOverlayKey.getState(view.state)?.carets[0]?.head;
+
+    const word = 1 + 'Action '.length;
+    view.dispatch(view.state.tr.insertText('Owners', word, word + 'Owner'.length));
+    expect(view.dom.textContent).toBe('Action Owners Admin');
+    remoteAwareness.setLocalStateField('cursorActivityAt', 42);
+    syncAwareness();
+
+    await expect.poll(head).toBe(inOwner);
+  });
+
+  test('somebody who was there before the page opened and never moved shows as selecting, and leaves no caret behind', async () => {
+    const { view, openView, remoteAwareness, setRemoteCursor, syncAwareness } =
+      mountCollaborativeEditor();
+    setRemoteCursor(4, 8);
+    await expect.poll(() => carets().length).toBe(1);
+    view.destroy();
+    const reopened = openView();
+    onTestFinished(() => reopened.destroy());
+    reopened.dispatch(reopened.state.tr.insertText('!', 1));
+    await expect.poll(() => carets().length).toBe(1);
+    expect(labels()[0]).toHaveClass('has-active-selection');
+
+    remoteAwareness.setLocalState(null);
+    syncAwareness();
+
+    await expect.poll(() => [...carets(), ...labels()]).toEqual([]);
   });
 
   test('recomputes the remote caret position after a remote Y.Doc edit before it', async () => {
