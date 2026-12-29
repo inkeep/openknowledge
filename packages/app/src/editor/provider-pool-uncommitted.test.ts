@@ -45,6 +45,24 @@ test('an edit the database confirmed is not uncommitted while the folder copy is
   expect(pool.documentPathsUncommitted()).toEqual([]);
 });
 
+test("a save report that overtakes another window's edit never makes the page look unsaved", () => {
+  const documentPath = `report-first-${randomUUID()}`;
+  const { pool, entry } = openSyncedPage(documentPath);
+  const { document } = entry.provider;
+  const elsewhere = new Y.Doc();
+  elsewhere.getText('source').insert(0, 'typed in another window');
+
+  pool.observeDiskAck(documentPath, Y.encodeStateVector(elsewhere));
+  expect(pool.documentPathsWithPendingEdits()).toEqual([]);
+
+  Y.applyUpdate(document, Y.encodeStateAsUpdate(elsewhere), entry.provider);
+  expect(document.getText('source').toString()).toBe('typed in another window');
+  expect(pool.documentPathsWithPendingEdits()).toEqual([]);
+
+  document.getText('source').insert(0, 'typed here, ');
+  expect(pool.documentPathsWithPendingEdits()).toEqual([documentPath]);
+});
+
 test('a page with nothing unsent is not uncommitted', () => {
   const documentPath = `clean-${randomUUID()}`;
   const { pool } = openSyncedPage(documentPath);

@@ -5,6 +5,7 @@ import {
   SYSTEM_DOC_NAME,
 } from '@inkeep/openknowledge-core';
 import { isPresenceEligibleAgentId } from './agent-id.ts';
+import { LONGEST_BRAIN_WINDOW_MS } from './broadcast-window.ts';
 import { incrementAgentPresenceMutationError } from './metrics.ts';
 import { getLogger } from './runtime-logger.ts';
 
@@ -28,6 +29,7 @@ export class AgentPresenceBroadcaster {
   private readonly setObservers = new Set<(agentId: string) => void>();
   private readonly returnObservers = new Set<(agentId: string) => void>();
   private readonly identityDerived = new Set<string>();
+  private readonly settling = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(hocuspocus: Hocuspocus, options: AgentPresenceOptions = {}) {
     this.hocuspocus = hocuspocus;
@@ -41,6 +43,7 @@ export class AgentPresenceBroadcaster {
     keyOrigin: 'sent' | 'identity' = 'sent',
   ): void {
     if (!isPresenceEligibleAgentId(agentId)) return;
+    this.stopSettling(agentId);
     let evictedCount = 0;
     const mutated = this.mutateAgentPresence((current) => {
       const now = Date.now();
@@ -91,15 +94,16 @@ export class AgentPresenceBroadcaster {
 
   clearPresence(agentId: string, { untouchedSince = Number.POSITIVE_INFINITY } = {}): void {
     if (!isPresenceEligibleAgentId(agentId)) return;
-    let removed = false;
+    const existing = this.getPresenceMap()[agentId];
+    if (!existing || existing.ts > untouchedSince) return;
+    this.stopSettling(agentId);
+    const brain = this.hocuspocus.documents.get(SYSTEM_DOC_NAME);
+    if (existing.mode === 'writing' && brain?.flushDelay) brain.flush();
     const mutated = this.mutateAgentPresence((current) => {
-      const existing = current[agentId];
-      if (!existing || existing.ts > untouchedSince) return current;
-      removed = true;
       const { [agentId]: _dropped, ...rest } = current;
       return rest;
     });
-    if (mutated && removed) {
+    if (mutated) {
       this.log.info(
         { agentId, action: 'clear', currentDoc: null, ts: Date.now() },
         '[agent-presence] clear',
@@ -109,13 +113,34 @@ export class AgentPresenceBroadcaster {
 
   touchMode(agentId: string, mode: AgentPresenceEntry['mode']): void {
     if (!isPresenceEligibleAgentId(agentId)) return;
+    this.stopSettling(agentId);
+    const at = Date.now();
+    if (mode === 'writing' || !this.hocuspocus.documents.get(SYSTEM_DOC_NAME)?.flushDelay) {
+      this.applyMode(agentId, mode, at);
+      return;
+    }
+    this.settling.set(
+      agentId,
+      setTimeout(() => {
+        this.settling.delete(agentId);
+        this.applyMode(agentId, mode, at);
+      }, LONGEST_BRAIN_WINDOW_MS),
+    );
+  }
+
+  private stopSettling(agentId: string): void {
+    clearTimeout(this.settling.get(agentId));
+    this.settling.delete(agentId);
+  }
+
+  private applyMode(agentId: string, mode: AgentPresenceEntry['mode'], at: number): void {
     const touched: { currentDoc: string | null; ts: number }[] = [];
     let existed = false;
     const mutated = this.mutateAgentPresence((current) => {
       const existing = current[agentId];
       if (!existing) return current;
       existed = true;
-      const ts = Date.now();
+      const ts = Math.max(existing.ts, at);
       touched.push({ currentDoc: existing.currentDoc, ts });
       return { ...current, [agentId]: { ...existing, mode, ts } };
     });
@@ -168,6 +193,7 @@ export class AgentPresenceBroadcaster {
     this.destroyed = true;
     if (this.expiry !== undefined) clearTimeout(this.expiry);
     this.expiry = undefined;
+    for (const agentId of this.settling.keys()) this.stopSettling(agentId);
   }
 
   private watched(): boolean {

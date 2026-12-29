@@ -1,5 +1,6 @@
 import { Hocuspocus } from '@hocuspocus/server';
 import { COLLABORATION_REJECTION } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { createBroadcastWindow } from './broadcast-window.ts';
 import {
   type FrameSegmentRefusalCause,
   installCollaborationAdmission,
@@ -32,7 +33,7 @@ export function createBrainCollaboration(options: BrainCollaborationOptions): Ho
     debounce: options.debounce,
     maxDebounce: options.maxDebounce,
     flushDelay: false,
-    extensions: [options.persistence.extension],
+    extensions: [options.persistence.extension, createBroadcastWindow()],
   });
   if (options.admission)
     installCollaborationAdmission(hocuspocus, options.admission, options.segmentRefusalCause);

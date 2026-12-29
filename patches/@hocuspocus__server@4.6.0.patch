@@ -1,8 +1,24 @@
 diff --git a/dist/hocuspocus-server.cjs b/dist/hocuspocus-server.cjs
-index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aace1e75625 100644
+index 39719e3862b1ff097c49f2673dafc445f90bd218..61dd77966bdb1b19efc132fe3ad8a0218f043a6b 100644
 --- a/dist/hocuspocus-server.cjs
 +++ b/dist/hocuspocus-server.cjs
-@@ -229,16 +229,38 @@ var MessageReceiver = class {
+@@ -129,11 +129,13 @@ var OutgoingMessage = class {
+ 		return this;
+ 	}
+ 	createAwarenessUpdateMessage(awareness, changedClients) {
++		return this.writeAwarenessUpdate((0, y_protocols_awareness.encodeAwarenessUpdate)(awareness, changedClients || Array.from(awareness.getStates().keys())));
++	}
++	writeAwarenessUpdate(update) {
+ 		this.type = MessageType.Awareness;
+ 		this.category = "Update";
+-		const message = (0, y_protocols_awareness.encodeAwarenessUpdate)(awareness, changedClients || Array.from(awareness.getStates().keys()));
+ 		(0, lib0_encoding.writeVarUint)(this.encoder, MessageType.Awareness);
+-		(0, lib0_encoding.writeVarUint8Array)(this.encoder, message);
++		(0, lib0_encoding.writeVarUint8Array)(this.encoder, update);
+ 		return this;
+ 	}
+ 	writeQueryAwareness() {
+@@ -229,16 +231,38 @@ var MessageReceiver = class {
  					source: "connection",
  					connection
  				} : this.defaultTransactionOrigin ?? { source: "local" };
@@ -32,7 +48,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
 +				for (const [clientId, winner] of winners) {
 +					const { state } = clients[winner];
 +					if (state !== null) states.set(clientId, state);
-+				}
+ 				}
 +				const originalStates = new Map(
 +					Array.from(states, ([clientId, state]) => [clientId, JSON.stringify(state)]),
 +				);
@@ -44,13 +60,78 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
 +					lib0_encoding.writeVarUint(encoder, clientId);
 +					lib0_encoding.writeVarUint(encoder, clock);
 +					lib0_encoding.writeVarString(encoder, removed ? "null" : winners.get(clientId) === index && nextState === originalStates.get(clientId) ? stateJson : nextState);
- 				}
++				}
 +				update = lib0_encoding.toUint8Array(encoder);
 +
  				(0, y_protocols_awareness.applyAwarenessUpdate)(document.awareness, update, origin);
  				break;
  			}
-@@ -824,6 +846,20 @@ function getParameters(request) {
+@@ -297,6 +321,7 @@ var MessageReceiver = class {
+ 					const update = lib0_decoding.readVarUint8Array(message.decoder);
+ 					if (yjs.snapshotContainsUpdate(snapshot, update)) {
+ 						const ackMessage = new OutgoingMessage(messageAddress).writeSyncStatus(true);
++						document.sendPendingUpdatesTo(connection);
+ 						connection.send(ackMessage.toUint8Array());
+ 					} else {
+ 						const ackMessage = new OutgoingMessage(messageAddress).writeSyncStatus(false);
+@@ -308,7 +333,10 @@ var MessageReceiver = class {
+ 					source: "connection",
+ 					connection
+ 				} : this.defaultTransactionOrigin ?? { source: "local" });
+-				if (connection) connection.send(new OutgoingMessage(messageAddress).writeSyncStatus(true).toUint8Array());
++				if (connection) {
++					document.sendPendingUpdatesTo(connection);
++					connection.send(new OutgoingMessage(messageAddress).writeSyncStatus(true).toUint8Array());
++				}
+ 				break;
+ 			case y_protocols_sync.messageYjsUpdate:
+ 				if (connection?.readOnly) {
+@@ -319,7 +347,10 @@ var MessageReceiver = class {
+ 					source: "connection",
+ 					connection
+ 				} : this.defaultTransactionOrigin ?? { source: "local" });
+-				if (connection) connection.send(new OutgoingMessage(messageAddress).writeSyncStatus(true).toUint8Array());
++				if (connection) {
++					document.sendPendingUpdatesTo(connection);
++					connection.send(new OutgoingMessage(messageAddress).writeSyncStatus(true).toUint8Array());
++				}
+ 				break;
+ 			default: throw new Error(`Received a message with an unknown type: ${type}`);
+ 		}
+@@ -448,6 +479,7 @@ var Connection = class {
+ 	close(event) {
+ 		if (this.document.hasConnection(this)) {
+ 			this.document.removeConnection(this);
++			this.document.sendPendingUpdatesTo(this);
+ 			this.callbacks.onClose.forEach((callback) => callback(this.document, event));
+ 			const closeMessage = new OutgoingMessage(this.messageAddress);
+ 			closeMessage.writeCloseMessage(event?.reason ?? "Server closed the connection");
+@@ -699,7 +731,11 @@ var Document = class extends yjs.Doc {
+ 		}
+ 	}
+ 	broadcastAwarenessUpdate(changedClients) {
+-		this.broadcast((address) => new OutgoingMessage(address).createAwarenessUpdateMessage(this.awareness, changedClients).toUint8Array());
++		let update;
++		this.broadcast((address) => {
++			update ??= (0, y_protocols_awareness.encodeAwarenessUpdate)(this.awareness, changedClients);
++			return new OutgoingMessage(address).writeAwarenessUpdate(update).toUint8Array();
++		});
+ 	}
+ 	/**
+ 	* Handle an updated document and sync changes to clients
+@@ -719,6 +755,11 @@ var Document = class extends yjs.Doc {
+ 	broadcastUpdate(update) {
+ 		this.broadcast((address) => new OutgoingMessage(address).createSyncMessage().writeUpdate(update).toUint8Array());
+ 	}
++	sendPendingUpdatesTo(connection) {
++		if (this.pendingUpdates.length === 0) return;
++		if (this.pendingUpdates.length > 1) this.pendingUpdates = [(0, yjs.mergeUpdates)(this.pendingUpdates)];
++		connection.send(new OutgoingMessage(connection.messageAddress).createSyncMessage().writeUpdate(this.pendingUpdates[0]).toUint8Array());
++	}
+ 	/**
+ 	* Fixed-window batching: the first buffered change starts the window and
+ 	* everything until it closes goes out together, so the added latency stays
+@@ -824,6 +865,20 @@ function getParameters(request) {
  * TODO-refactor:
  * - use event handlers instead of calling hooks directly, hooks should probably be called from Hocuspocus.ts
  */
@@ -71,7 +152,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  var ClientConnection = class {
  	/**
  	* The `ClientConnection` class receives incoming WebSocket connections,
-@@ -847,6 +883,9 @@ var ClientConnection = class {
+@@ -847,6 +902,9 @@ var ClientConnection = class {
  		this.incomingMessageQueueBytes = {};
  		this.documentConnectionsEstablished = /* @__PURE__ */ new Set();
  		this.hookPayloads = {};
@@ -81,7 +162,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  		this.callbacks = { onClose: [(document, payload) => {}] };
  		this.socketId = node_crypto.default.randomUUID();
  		this.lastMessageReceivedAt = Date.now();
-@@ -859,9 +898,61 @@ var ClientConnection = class {
+@@ -859,9 +917,61 @@ var ClientConnection = class {
  		};
  		this.setUpNewConnection = async (rawKey, documentName, sessionId) => {
  			const hookPayload = this.hookPayloads[rawKey];
@@ -144,7 +225,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  				delete this.hookPayloads[rawKey];
  				delete this.documentConnections[rawKey];
  				delete this.incomingMessageQueue[rawKey];
-@@ -877,6 +968,7 @@ var ClientConnection = class {
+@@ -877,6 +987,7 @@ var ClientConnection = class {
  						connection,
  						documentName
  					}, (contextAdditions) => {
@@ -152,7 +233,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  						hookPayload.context = {
  							...hookPayload.context,
  							...contextAdditions
-@@ -912,6 +1004,8 @@ var ClientConnection = class {
+@@ -912,6 +1023,8 @@ var ClientConnection = class {
  			});
  		};
  		this.handleQueueingMessage = async (data, rawKey, documentName) => {
@@ -161,7 +242,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  			try {
  				const tmpMsg = new IncomingMessage(data);
  				lib0_decoding.readVarString(tmpMsg.decoder);
-@@ -938,33 +1032,41 @@ var ClientConnection = class {
+@@ -938,33 +1051,41 @@ var ClientConnection = class {
  				const sessionId = sepIdx === -1 ? null : rawKey.substring(sepIdx + 1);
  				const responseAddress = rawKey;
  				try {
@@ -204,7 +285,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  					const error = err || _hocuspocus_common.Forbidden;
  					const message = new OutgoingMessage(responseAddress).writePermissionDenied(error.reason ?? "permission-denied");
  					this.websocket.send(message.toUint8Array());
-@@ -972,6 +1074,9 @@ var ClientConnection = class {
+@@ -972,6 +1093,9 @@ var ClientConnection = class {
  					delete this.hookPayloads[rawKey];
  					delete this.incomingMessageQueue[rawKey];
  					delete this.incomingMessageQueueBytes[rawKey];
@@ -214,7 +295,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  				}
  			} catch (error) {
  				console.error(error);
-@@ -986,15 +1091,26 @@ var ClientConnection = class {
+@@ -986,15 +1110,26 @@ var ClientConnection = class {
  				const rawKey = lib0_decoding.readVarString(tmpMsg.decoder);
  				const sepIdx = rawKey.indexOf("\0");
  				const documentName = sepIdx === -1 ? rawKey : rawKey.substring(0, sepIdx);
@@ -245,7 +326,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  						return;
  					}
  					this.incomingMessageQueue[rawKey] = [];
-@@ -1013,6 +1129,8 @@ var ClientConnection = class {
+@@ -1013,6 +1148,8 @@ var ClientConnection = class {
  						providerVersion: null
  					};
  				}
@@ -254,7 +335,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  				this.handleQueueingMessage(data, rawKey, documentName);
  			} catch (closeError) {
  				console.error(closeError);
-@@ -1030,6 +1148,7 @@ var ClientConnection = class {
+@@ -1030,6 +1167,7 @@ var ClientConnection = class {
  	* when the WebSocket connection closes.
  	*/
  	handleClose(event) {
@@ -262,7 +343,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  		this.close(event);
  		clearInterval(this.pingInterval);
  	}
-@@ -1039,7 +1158,10 @@ var ClientConnection = class {
+@@ -1039,7 +1177,10 @@ var ClientConnection = class {
  			delete this.incomingMessageQueue[rawKey];
  			delete this.incomingMessageQueueBytes[rawKey];
  		}
@@ -274,7 +355,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  		this.documentConnectionsEstablished.clear();
  	}
  	/**
-@@ -1268,9 +1390,69 @@ const defaultConfiguration = {
+@@ -1268,9 +1409,69 @@ const defaultConfiguration = {
  	maxUnauthenticatedQueueSize: 5 * 1024 * 1024,
  	maxUnauthenticatedQueueMessages: 1e3,
  	maxPendingDocuments: 100,
@@ -344,7 +425,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  var Hocuspocus = class {
  	constructor(configuration) {
  		this.configuration = {
-@@ -1509,8 +1691,14 @@ var Hocuspocus = class {
+@@ -1509,8 +1710,14 @@ var Hocuspocus = class {
  				else if (loadedDocument instanceof Uint8Array) (0, yjs.applyUpdate)(document, loadedDocument);
  			});
  		} catch (e) {
@@ -361,7 +442,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  			throw e;
  		}
  		document.isLoading = false;
-@@ -1518,7 +1706,19 @@ var Hocuspocus = class {
+@@ -1518,7 +1725,19 @@ var Hocuspocus = class {
  			document.lastChangeTime = Date.now();
  			this.handleDocumentUpdate(document, origin, update);
  		});
@@ -382,7 +463,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  		document.beforeBroadcastStateless((document, stateless) => {
  			const hookPayload = {
  				document,
-@@ -1590,7 +1790,10 @@ var Hocuspocus = class {
+@@ -1590,7 +1809,10 @@ var Hocuspocus = class {
  		const { extensions } = this.configuration;
  		let chain = Promise.resolve();
  		extensions.filter((extension) => typeof extension[name] === "function").forEach((extension) => {
@@ -394,7 +475,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  				if (error?.message) console.error(`[${name}]`, error.message);
  				throw error;
  			});
-@@ -1602,6 +1805,7 @@ var Hocuspocus = class {
+@@ -1602,6 +1824,7 @@ var Hocuspocus = class {
  		return (this.debouncer.isDebounced(`onStoreDocument-${document.name}`) || this.debouncer.isCurrentlyExecuting(`onStoreDocument-${document.name}`) || document.saveMutex.isLocked()) === false && document.getConnectionsCount() === 0;
  	}
  	async unloadDocument(document) {
@@ -402,7 +483,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  		const documentName = document.name;
  		if (!this.shouldUnloadDocument(document)) return;
  		if (!this.documents.has(documentName)) return;
-@@ -1630,10 +1834,20 @@ var Hocuspocus = class {
+@@ -1630,10 +1853,20 @@ var Hocuspocus = class {
  		this.unloadingDocuments.delete(documentName);
  	}
  	async openDirectConnection(documentName, context) {
@@ -425,7 +506,7 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  	}
  };
  
-@@ -5833,6 +6047,7 @@ exports.MessageReceiver = MessageReceiver;
+@@ -5833,6 +6066,7 @@ exports.MessageReceiver = MessageReceiver;
  exports.MessageType = MessageType;
  exports.OutgoingMessage = OutgoingMessage;
  exports.Server = Server;
@@ -434,10 +515,26 @@ index 39719e3862b1ff097c49f2673dafc445f90bd218..52e3482351027a732bf7721639d09aac
  exports.defaultServerConfiguration = defaultServerConfiguration;
  exports.isTransactionOrigin = isTransactionOrigin;
 diff --git a/dist/hocuspocus-server.esm.js b/dist/hocuspocus-server.esm.js
-index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e37861aec2 100644
+index 0fce8e277d9cb44197070c7e52c43586b65b306d..1ea8dd2debf80b9a63a3a918431123a142a7c4bf 100644
 --- a/dist/hocuspocus-server.esm.js
 +++ b/dist/hocuspocus-server.esm.js
-@@ -199,16 +199,38 @@ var MessageReceiver = class {
+@@ -99,11 +99,13 @@ var OutgoingMessage = class {
+ 		return this;
+ 	}
+ 	createAwarenessUpdateMessage(awareness, changedClients) {
++		return this.writeAwarenessUpdate(encodeAwarenessUpdate(awareness, changedClients || Array.from(awareness.getStates().keys())));
++	}
++	writeAwarenessUpdate(update) {
+ 		this.type = MessageType.Awareness;
+ 		this.category = "Update";
+-		const message = encodeAwarenessUpdate(awareness, changedClients || Array.from(awareness.getStates().keys()));
+ 		writeVarUint(this.encoder, MessageType.Awareness);
+-		writeVarUint8Array(this.encoder, message);
++		writeVarUint8Array(this.encoder, update);
+ 		return this;
+ 	}
+ 	writeQueryAwareness() {
+@@ -199,16 +201,38 @@ var MessageReceiver = class {
  					source: "connection",
  					connection
  				} : this.defaultTransactionOrigin ?? { source: "local" };
@@ -467,7 +564,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
 +				for (const [clientId, winner] of winners) {
 +					const { state } = clients[winner];
 +					if (state !== null) states.set(clientId, state);
-+				}
+ 				}
 +				const originalStates = new Map(
 +					Array.from(states, ([clientId, state]) => [clientId, JSON.stringify(state)]),
 +				);
@@ -479,13 +576,78 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
 +					writeVarUint(encoder, clientId);
 +					writeVarUint(encoder, clock);
 +					writeVarString(encoder, removed ? "null" : winners.get(clientId) === index && nextState === originalStates.get(clientId) ? stateJson : nextState);
- 				}
++				}
 +				update = toUint8Array(encoder);
 +
  				applyAwarenessUpdate(document.awareness, update, origin);
  				break;
  			}
-@@ -794,6 +816,20 @@ function getParameters(request) {
+@@ -267,6 +291,7 @@ var MessageReceiver = class {
+ 					const update = decoding.readVarUint8Array(message.decoder);
+ 					if (Y.snapshotContainsUpdate(snapshot, update)) {
+ 						const ackMessage = new OutgoingMessage(messageAddress).writeSyncStatus(true);
++						document.sendPendingUpdatesTo(connection);
+ 						connection.send(ackMessage.toUint8Array());
+ 					} else {
+ 						const ackMessage = new OutgoingMessage(messageAddress).writeSyncStatus(false);
+@@ -278,7 +303,10 @@ var MessageReceiver = class {
+ 					source: "connection",
+ 					connection
+ 				} : this.defaultTransactionOrigin ?? { source: "local" });
+-				if (connection) connection.send(new OutgoingMessage(messageAddress).writeSyncStatus(true).toUint8Array());
++				if (connection) {
++					document.sendPendingUpdatesTo(connection);
++					connection.send(new OutgoingMessage(messageAddress).writeSyncStatus(true).toUint8Array());
++				}
+ 				break;
+ 			case messageYjsUpdate:
+ 				if (connection?.readOnly) {
+@@ -289,7 +317,10 @@ var MessageReceiver = class {
+ 					source: "connection",
+ 					connection
+ 				} : this.defaultTransactionOrigin ?? { source: "local" });
+-				if (connection) connection.send(new OutgoingMessage(messageAddress).writeSyncStatus(true).toUint8Array());
++				if (connection) {
++					document.sendPendingUpdatesTo(connection);
++					connection.send(new OutgoingMessage(messageAddress).writeSyncStatus(true).toUint8Array());
++				}
+ 				break;
+ 			default: throw new Error(`Received a message with an unknown type: ${type}`);
+ 		}
+@@ -418,6 +449,7 @@ var Connection = class {
+ 	close(event) {
+ 		if (this.document.hasConnection(this)) {
+ 			this.document.removeConnection(this);
++			this.document.sendPendingUpdatesTo(this);
+ 			this.callbacks.onClose.forEach((callback) => callback(this.document, event));
+ 			const closeMessage = new OutgoingMessage(this.messageAddress);
+ 			closeMessage.writeCloseMessage(event?.reason ?? "Server closed the connection");
+@@ -669,7 +701,11 @@ var Document = class extends Doc {
+ 		}
+ 	}
+ 	broadcastAwarenessUpdate(changedClients) {
+-		this.broadcast((address) => new OutgoingMessage(address).createAwarenessUpdateMessage(this.awareness, changedClients).toUint8Array());
++		let update;
++		this.broadcast((address) => {
++			update ??= encodeAwarenessUpdate(this.awareness, changedClients);
++			return new OutgoingMessage(address).writeAwarenessUpdate(update).toUint8Array();
++		});
+ 	}
+ 	/**
+ 	* Handle an updated document and sync changes to clients
+@@ -689,6 +725,11 @@ var Document = class extends Doc {
+ 	broadcastUpdate(update) {
+ 		this.broadcast((address) => new OutgoingMessage(address).createSyncMessage().writeUpdate(update).toUint8Array());
+ 	}
++	sendPendingUpdatesTo(connection) {
++		if (this.pendingUpdates.length === 0) return;
++		if (this.pendingUpdates.length > 1) this.pendingUpdates = [mergeUpdates(this.pendingUpdates)];
++		connection.send(new OutgoingMessage(connection.messageAddress).createSyncMessage().writeUpdate(this.pendingUpdates[0]).toUint8Array());
++	}
+ 	/**
+ 	* Fixed-window batching: the first buffered change starts the window and
+ 	* everything until it closes goes out together, so the added latency stays
+@@ -794,6 +835,20 @@ function getParameters(request) {
  * TODO-refactor:
  * - use event handlers instead of calling hooks directly, hooks should probably be called from Hocuspocus.ts
  */
@@ -506,7 +668,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  var ClientConnection = class {
  	/**
  	* The `ClientConnection` class receives incoming WebSocket connections,
-@@ -817,6 +853,9 @@ var ClientConnection = class {
+@@ -817,6 +872,9 @@ var ClientConnection = class {
  		this.incomingMessageQueueBytes = {};
  		this.documentConnectionsEstablished = /* @__PURE__ */ new Set();
  		this.hookPayloads = {};
@@ -516,7 +678,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  		this.callbacks = { onClose: [(document, payload) => {}] };
  		this.socketId = crypto.randomUUID();
  		this.lastMessageReceivedAt = Date.now();
-@@ -829,9 +868,61 @@ var ClientConnection = class {
+@@ -829,9 +887,61 @@ var ClientConnection = class {
  		};
  		this.setUpNewConnection = async (rawKey, documentName, sessionId) => {
  			const hookPayload = this.hookPayloads[rawKey];
@@ -579,7 +741,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  				delete this.hookPayloads[rawKey];
  				delete this.documentConnections[rawKey];
  				delete this.incomingMessageQueue[rawKey];
-@@ -847,6 +938,7 @@ var ClientConnection = class {
+@@ -847,6 +957,7 @@ var ClientConnection = class {
  						connection,
  						documentName
  					}, (contextAdditions) => {
@@ -587,7 +749,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  						hookPayload.context = {
  							...hookPayload.context,
  							...contextAdditions
-@@ -882,6 +974,8 @@ var ClientConnection = class {
+@@ -882,6 +993,8 @@ var ClientConnection = class {
  			});
  		};
  		this.handleQueueingMessage = async (data, rawKey, documentName) => {
@@ -596,7 +758,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  			try {
  				const tmpMsg = new IncomingMessage(data);
  				decoding.readVarString(tmpMsg.decoder);
-@@ -908,33 +1002,41 @@ var ClientConnection = class {
+@@ -908,33 +1021,41 @@ var ClientConnection = class {
  				const sessionId = sepIdx === -1 ? null : rawKey.substring(sepIdx + 1);
  				const responseAddress = rawKey;
  				try {
@@ -639,7 +801,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  					const error = err || Forbidden;
  					const message = new OutgoingMessage(responseAddress).writePermissionDenied(error.reason ?? "permission-denied");
  					this.websocket.send(message.toUint8Array());
-@@ -942,6 +1044,9 @@ var ClientConnection = class {
+@@ -942,6 +1063,9 @@ var ClientConnection = class {
  					delete this.hookPayloads[rawKey];
  					delete this.incomingMessageQueue[rawKey];
  					delete this.incomingMessageQueueBytes[rawKey];
@@ -649,7 +811,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  				}
  			} catch (error) {
  				console.error(error);
-@@ -956,15 +1061,26 @@ var ClientConnection = class {
+@@ -956,15 +1080,26 @@ var ClientConnection = class {
  				const rawKey = decoding.readVarString(tmpMsg.decoder);
  				const sepIdx = rawKey.indexOf("\0");
  				const documentName = sepIdx === -1 ? rawKey : rawKey.substring(0, sepIdx);
@@ -680,7 +842,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  						return;
  					}
  					this.incomingMessageQueue[rawKey] = [];
-@@ -983,6 +1099,8 @@ var ClientConnection = class {
+@@ -983,6 +1118,8 @@ var ClientConnection = class {
  						providerVersion: null
  					};
  				}
@@ -689,7 +851,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  				this.handleQueueingMessage(data, rawKey, documentName);
  			} catch (closeError) {
  				console.error(closeError);
-@@ -1000,6 +1118,7 @@ var ClientConnection = class {
+@@ -1000,6 +1137,7 @@ var ClientConnection = class {
  	* when the WebSocket connection closes.
  	*/
  	handleClose(event) {
@@ -697,7 +859,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  		this.close(event);
  		clearInterval(this.pingInterval);
  	}
-@@ -1009,7 +1128,10 @@ var ClientConnection = class {
+@@ -1009,7 +1147,10 @@ var ClientConnection = class {
  			delete this.incomingMessageQueue[rawKey];
  			delete this.incomingMessageQueueBytes[rawKey];
  		}
@@ -709,7 +871,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  		this.documentConnectionsEstablished.clear();
  	}
  	/**
-@@ -1238,9 +1360,69 @@ const defaultConfiguration = {
+@@ -1238,9 +1379,69 @@ const defaultConfiguration = {
  	maxUnauthenticatedQueueSize: 5 * 1024 * 1024,
  	maxUnauthenticatedQueueMessages: 1e3,
  	maxPendingDocuments: 100,
@@ -779,7 +941,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  var Hocuspocus = class {
  	constructor(configuration) {
  		this.configuration = {
-@@ -1479,8 +1661,14 @@ var Hocuspocus = class {
+@@ -1479,8 +1680,14 @@ var Hocuspocus = class {
  				else if (loadedDocument instanceof Uint8Array) applyUpdate(document, loadedDocument);
  			});
  		} catch (e) {
@@ -796,7 +958,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  			throw e;
  		}
  		document.isLoading = false;
-@@ -1488,7 +1676,19 @@ var Hocuspocus = class {
+@@ -1488,7 +1695,19 @@ var Hocuspocus = class {
  			document.lastChangeTime = Date.now();
  			this.handleDocumentUpdate(document, origin, update);
  		});
@@ -817,7 +979,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  		document.beforeBroadcastStateless((document, stateless) => {
  			const hookPayload = {
  				document,
-@@ -1560,7 +1760,10 @@ var Hocuspocus = class {
+@@ -1560,7 +1779,10 @@ var Hocuspocus = class {
  		const { extensions } = this.configuration;
  		let chain = Promise.resolve();
  		extensions.filter((extension) => typeof extension[name] === "function").forEach((extension) => {
@@ -829,7 +991,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  				if (error?.message) console.error(`[${name}]`, error.message);
  				throw error;
  			});
-@@ -1572,6 +1775,7 @@ var Hocuspocus = class {
+@@ -1572,6 +1794,7 @@ var Hocuspocus = class {
  		return (this.debouncer.isDebounced(`onStoreDocument-${document.name}`) || this.debouncer.isCurrentlyExecuting(`onStoreDocument-${document.name}`) || document.saveMutex.isLocked()) === false && document.getConnectionsCount() === 0;
  	}
  	async unloadDocument(document) {
@@ -837,7 +999,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  		const documentName = document.name;
  		if (!this.shouldUnloadDocument(document)) return;
  		if (!this.documents.has(documentName)) return;
-@@ -1600,10 +1804,20 @@ var Hocuspocus = class {
+@@ -1600,10 +1823,20 @@ var Hocuspocus = class {
  		this.unloadingDocuments.delete(documentName);
  	}
  	async openDirectConnection(documentName, context) {
@@ -860,7 +1022,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  	}
  };
  
-@@ -1770,5 +1984,5 @@ var Server = class {
+@@ -1770,5 +2003,5 @@ var Server = class {
  };
  
  //#endregion
@@ -869,7 +1031,7 @@ index 0fce8e277d9cb44197070c7e52c43586b65b306d..5f1797fa906c562fd463ba5791ca52e3
  //# sourceMappingURL=hocuspocus-server.esm.js.map
 \ No newline at end of file
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index a23622934ca8129aa1368447f9302633f19cdc16..a4cab4904014875697625541c3127dfb6ecb8fc2 100644
+index a23622934ca8129aa1368447f9302633f19cdc16..4b9574ad37b552baeabd290e9a4b5b55ab58801e 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -31,6 +31,9 @@ declare class ClientConnection<Context = any> {
@@ -936,7 +1098,23 @@ index a23622934ca8129aa1368447f9302633f19cdc16..a4cab4904014875697625541c3127dfb
    /**
     * options to pass to the ydoc document
     */
-@@ -1061,4 +1079,4 @@ declare const useDebounce: () => {
+@@ -865,6 +883,7 @@ declare class Document extends Doc {
+    */
+   private handleUpdate;
+   private broadcastUpdate;
++  sendPendingUpdatesTo(connection: Connection): void;
+   /**
+    * Fixed-window batching: the first buffered change starts the window and
+    * everything until it closes goes out together, so the added latency stays
+@@ -1040,6 +1059,7 @@ declare class OutgoingMessage {
+   createSyncMessage(): OutgoingMessage;
+   createSyncReplyMessage(): OutgoingMessage;
+   createAwarenessUpdateMessage(awareness: Awareness, changedClients?: Array<any>): OutgoingMessage;
++  writeAwarenessUpdate(update: Uint8Array): OutgoingMessage;
+   writeQueryAwareness(): OutgoingMessage;
+   writeTokenSyncRequest(): OutgoingMessage;
+   writeAuthenticated(readonly: boolean): OutgoingMessage;
+@@ -1061,4 +1081,4 @@ declare const useDebounce: () => {
    executeNow: (id: string) => any;
  };
  //#endregion
@@ -1187,6 +1365,75 @@ index 9ac688ae4c7038639cfd0ce6044e56cf926d2d7a..8c6acfd0943450c945ca081646f5094a
  		} catch (closeError) {
  			// catch is needed in case an invalid payload crashes the parsing of the Uint8Array
  			console.error(closeError);
+diff --git a/src/Connection.ts b/src/Connection.ts
+index 1981acb5c99d7bacb27797dbe36dfee04d3dbf74..1baba75ba63756d1dcd96c4c73d55d1e9c727c53 100644
+--- a/src/Connection.ts
++++ b/src/Connection.ts
+@@ -208,6 +208,7 @@ export class Connection<Context = any> {
+ 	close(event?: CloseEvent): void {
+ 		if (this.document.hasConnection(this)) {
+ 			this.document.removeConnection(this);
++			this.document.sendPendingUpdatesTo(this);
+ 			this.callbacks.onClose.forEach(
+ 				(callback: (arg0: Document, arg1?: CloseEvent) => any) =>
+ 					callback(this.document, event),
+diff --git a/src/Document.ts b/src/Document.ts
+index 9fa5f85f392eb528ddecdefdc08ea19d5a233308..57475bcdecfe4599cfd57673848aa0d3b4394e4e 100644
+--- a/src/Document.ts
++++ b/src/Document.ts
+@@ -2,6 +2,7 @@ import { Mutex } from "async-mutex";
+ import {
+ 	Awareness,
+ 	applyAwarenessUpdate,
++	encodeAwarenessUpdate,
+ 	removeAwarenessStates,
+ } from "y-protocols/awareness";
+ import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from "yjs";
+@@ -319,11 +320,15 @@ export class Document extends Doc {
+ 	}
+ 
+ 	private broadcastAwarenessUpdate(changedClients: Array<number>): void {
+-		this.broadcast((address) =>
+-			new OutgoingMessage(address)
+-				.createAwarenessUpdateMessage(this.awareness, changedClients)
+-				.toUint8Array(),
+-		);
++		let update: Uint8Array | undefined;
++
++		this.broadcast((address) => {
++			update ??= encodeAwarenessUpdate(this.awareness, changedClients);
++
++			return new OutgoingMessage(address)
++				.writeAwarenessUpdate(update)
++				.toUint8Array();
++		});
+ 	}
+ 
+ 	/**
+@@ -363,6 +368,23 @@ export class Document extends Doc {
+ 		);
+ 	}
+ 
++	public sendPendingUpdatesTo(connection: Connection): void {
++		if (this.pendingUpdates.length === 0) {
++			return;
++		}
++
++		if (this.pendingUpdates.length > 1) {
++			this.pendingUpdates = [mergeUpdates(this.pendingUpdates)];
++		}
++
++		connection.send(
++			new OutgoingMessage(connection.messageAddress)
++				.createSyncMessage()
++				.writeUpdate(this.pendingUpdates[0])
++				.toUint8Array(),
++		);
++	}
++
+ 	/**
+ 	 * Fixed-window batching: the first buffered change starts the window and
+ 	 * everything until it closes goes out together, so the added latency stays
 diff --git a/src/Hocuspocus.ts b/src/Hocuspocus.ts
 index 9f9087a59a90539bad36c36b218e76c1963a0dac..d470c2d183c9ef8105c834787daba95137e6adec 100644
 --- a/src/Hocuspocus.ts
@@ -1334,7 +1581,7 @@ index 9f9087a59a90539bad36c36b218e76c1963a0dac..d470c2d183c9ef8105c834787daba951
  	}
  }
 diff --git a/src/MessageReceiver.ts b/src/MessageReceiver.ts
-index d6b185f516d1efe18f0f67aa6ff3bd1624f88fc1..74a527dc4ff83e93a3b74b66186f835477160743 100644
+index d6b185f516d1efe18f0f67aa6ff3bd1624f88fc1..64c88b1584c839500424d0c387d5ad314dae822c 100644
 --- a/src/MessageReceiver.ts
 +++ b/src/MessageReceiver.ts
 @@ -1,11 +1,8 @@
@@ -1412,6 +1659,61 @@ index d6b185f516d1efe18f0f67aa6ff3bd1624f88fc1..74a527dc4ff83e93a3b74b66186f8354
  
  				applyAwarenessUpdate(document.awareness, update, origin);
  
+@@ -226,6 +230,7 @@ export class MessageReceiver {
+ 							messageAddress,
+ 						).writeSyncStatus(true);
+ 
++						document.sendPendingUpdatesTo(connection);
+ 						connection.send(ackMessage.toUint8Array());
+ 					} else {
+ 						// new changes in update that we can't apply, because readOnly
+@@ -247,6 +252,7 @@ export class MessageReceiver {
+ 				);
+ 
+ 				if (connection) {
++					document.sendPendingUpdatesTo(connection);
+ 					connection.send(
+ 						new OutgoingMessage(messageAddress)
+ 							.writeSyncStatus(true)
+@@ -273,6 +279,7 @@ export class MessageReceiver {
+ 						: (this.defaultTransactionOrigin ?? { source: "local" as const }),
+ 				);
+ 				if (connection) {
++					document.sendPendingUpdatesTo(connection);
+ 					connection.send(
+ 						new OutgoingMessage(messageAddress)
+ 							.writeSyncStatus(true)
+diff --git a/src/OutgoingMessage.ts b/src/OutgoingMessage.ts
+index fc6e3ae45354bdb09a88f83fa4d68f2e4f256350..0f28a11bec14535cd6f2ea8c491a708fd366702e 100644
+--- a/src/OutgoingMessage.ts
++++ b/src/OutgoingMessage.ts
+@@ -47,16 +47,20 @@ export class OutgoingMessage {
+ 		awareness: Awareness,
+ 		changedClients?: Array<any>,
+ 	): OutgoingMessage {
++		return this.writeAwarenessUpdate(
++			encodeAwarenessUpdate(
++				awareness,
++				changedClients || Array.from(awareness.getStates().keys()),
++			),
++		);
++	}
++
++	writeAwarenessUpdate(update: Uint8Array): OutgoingMessage {
+ 		this.type = MessageType.Awareness;
+ 		this.category = "Update";
+ 
+-		const message = encodeAwarenessUpdate(
+-			awareness,
+-			changedClients || Array.from(awareness.getStates().keys()),
+-		);
+-
+ 		writeVarUint(this.encoder, MessageType.Awareness);
+-		writeVarUint8Array(this.encoder, message);
++		writeVarUint8Array(this.encoder, update);
+ 
+ 		return this;
+ 	}
 diff --git a/src/types.ts b/src/types.ts
 index 3c4b98c9f32ad5e85f9e9acef8be0fbee1a44b71..51cbd201c7eb8fb4e0e7f2630efe646c65e058cd 100644
 --- a/src/types.ts
