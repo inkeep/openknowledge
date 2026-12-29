@@ -71,6 +71,7 @@ import type { ByteString } from 'just-bash';
 import type {
   CpOptions,
   FileContent,
+  FsKind,
   FsStat,
   IFileSystem,
   MkdirOptions,
@@ -668,6 +669,7 @@ function kindOf(node: TreeNode, path: string): FsStat {
 }
 
 const FIRST_STATS_READ = 128;
+const LISTED_FOLDER_STATS_READ = 1_000;
 const STATS_READ_GROWTH = 8;
 
 export class CrdtFileSystem implements IFileSystem {
@@ -783,6 +785,10 @@ export class CrdtFileSystem implements IFileSystem {
 
   listingNames<T>(run: () => Promise<T>): Promise<T> {
     return namesOnly.run(true, run);
+  }
+
+  statKind(path: string): Promise<FsKind> {
+    return this.listingNames(() => this.stat(path));
   }
 
   sizedForReading<T>(run: () => Promise<T>, sizing: ReaderSizing = 'streaming'): Promise<T> {
@@ -1381,7 +1387,9 @@ export class CrdtFileSystem implements IFileSystem {
     const { beside = [], elsewhere = [] } = Object.groupBy(unread, (origin) =>
       posix.dirname(origin.path) === folder ? 'beside' : 'elsewhere',
     );
-    const wanted = Math.max(missing.length, this.statsPerRead);
+    const listed = this.listedDirs.has(folder === '.' ? '' : folder);
+    const inFolder = listed ? Math.min(beside.length, LISTED_FOLDER_STATS_READ) : 0;
+    const wanted = Math.max(missing.length, this.statsPerRead, inFolder);
     this.statsPerRead *= STATS_READ_GROWTH;
     return [...new Set([...missing, ...beside, ...elsewhere])].slice(0, wanted);
   }
@@ -1974,7 +1982,8 @@ export class CrdtFileSystem implements IFileSystem {
 
   async exists(path: string): Promise<boolean> {
     try {
-      return this.lookup(this.linkPath('access', path)) !== undefined;
+      const node = this.lookup(this.linkPath('access', path));
+      return node !== undefined && !(node.kind === 'file' && this.foundMissing(node));
     } catch {
       return false;
     }

@@ -423,7 +423,7 @@ describe('shell commands behave as bash does', () => {
     const listed = await runBrainCommand({
       store,
       command:
-        'ls; ls -a sub; ls -1F .; ls -R sub; ls -d sub; ls *.md; ls -r -- sub; ls missing; ls sub/b.md',
+        'ls; ls -a sub; ls -1Fh .; ls -R sub; ls -d sub; ls *.md; ls -r -- sub; ls missing; ls sub/b.md',
     });
     expect(listed.stdout).toBe(
       [
@@ -440,12 +440,75 @@ describe('shell commands behave as bash does', () => {
     expect(listed.stderr).toBe('ls: missing: No such file or directory\n');
     expect(store.calls.statStoredHeads).toBe(0);
 
-    for (const dated of ['ls -l sub', 'ls -lt sub', 'ls -S sub', 'ls -t sub', 'ls -ld sub']) {
+    for (const dated of [
+      'ls -l sub',
+      'ls -lh sub',
+      'ls -lt sub',
+      'ls -S sub',
+      'ls -t sub',
+      'ls -ld sub',
+    ]) {
       const store = memoryStore(files, ['sub', 'sub/deep']);
       const printed = await runBrainCommand({ store, command: dated });
       expect([dated, store.calls.statStoredHeads > 0]).toEqual([dated, true]);
       expect(printed.exitCode).toBe(0);
     }
+  });
+
+  test('cd, tests for a kind and redirects ask for no size or date', async () => {
+    const files = { 'a.md': 'a\n', 'sub/b.md': 'bb\n', 'sub/deep/c.md': 'c\n' };
+    const store = memoryStore(files, ['sub', 'sub/deep']);
+    const result = await runBrainCommand({
+      store,
+      command:
+        'pushd sub/deep > /dev/null && popd > /dev/null && cd sub && ls && [ -d deep ] && [[ -f b.md && ! -d b.md ]] && echo new > /brain/new.md && echo more >> /brain/a.md && test -r b.md && pwd',
+    });
+    expect(result).toMatchObject({ stdout: 'b.md\ndeep\n/brain/sub\n', stderr: '', exitCode: 0 });
+    expect(result.changes?.documents.map(({ path }) => path)).toEqual(['a.md', 'new.md']);
+    expect(store.calls.statStoredHeads).toBe(0);
+
+    await runBrainCommand({ store, command: '[ -s a.md ]' });
+    expect(store.calls.statStoredHeads).toBeGreaterThan(0);
+  });
+
+  test.each([
+    ['until the command learns of it', '[ -f gone.md ] && echo there', 'there\n'],
+    ['no more once it did', 'stat a.md > /dev/null; [ -f gone.md ] || echo gone', 'gone\n'],
+    ['without a size', '[ -s gone.md ] || echo empty', 'empty\n'],
+  ])('a page deleted since the command started is a file %s', async (_when, command, stdout) => {
+    const store = memoryStore({ 'a.md': 'a\n', 'gone.md': 'gone\n' });
+    const catalogSnapshot = () => {
+      const listed = store.registry.catalogSnapshot();
+      store.remove('gone.md');
+      return listed;
+    };
+    const result = await runBrainCommand({
+      store: { ...store, registry: { ...store.registry, catalogSnapshot } },
+      command,
+    });
+    expect(result).toMatchObject({ stdout, stderr: '' });
+  });
+
+  test.each([
+    ['a glob in a folder it entered', 'cd big && grep -l word *.md', [300]],
+    ['a glob of a path', 'grep -l word big/*.md', [300]],
+    ['one page of a folder it never listed', 'grep -l word big/p0.md', [128]],
+  ])('a search over %s asks for sizes and dates in one question', async (_, command, questions) => {
+    const pages = Object.fromEntries(
+      Array.from({ length: 300 }, (_, index) => [`big/p${index}.md`, 'word\n']),
+    );
+    const store = memoryStore(pages, ['big']);
+    const asked: number[] = [];
+    const statStoredHeads: typeof store.corpus.statStoredHeads = (names, ids) => {
+      asked.push(names.length);
+      return store.corpus.statStoredHeads(names, ids);
+    };
+    const result = await runBrainCommand({
+      store: { ...store, corpus: { ...store.corpus, statStoredHeads } },
+      command,
+    });
+    expect(result.exitCode).toBe(0);
+    expect(asked).toEqual(questions);
   });
 
   test('a listing by name leaves what later commands ask for as it is, and lists no page found missing', async () => {

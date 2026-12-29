@@ -1,0 +1,388 @@
+diff --git a/packages/just-bash/src/browser.ts b/packages/just-bash/src/browser.ts
+index 6263820a..b07813a9 100644
+--- a/packages/just-bash/src/browser.ts
++++ b/packages/just-bash/src/browser.ts
+@@ -44,6 +44,7 @@ export type {
+   FileInit,
+   FileSystemFactory,
+   FsEntry,
++  FsKind,
+   FsStat,
+   InitialFiles,
+   LazyFileEntry,
+diff --git a/packages/just-bash/src/fs/interface.ts b/packages/just-bash/src/fs/interface.ts
+index 5ad0accb..9c1df7ed 100644
+--- a/packages/just-bash/src/fs/interface.ts
++++ b/packages/just-bash/src/fs/interface.ts
+@@ -90,6 +90,8 @@ export interface FsStat {
+   identity?: string;
+ }
+ 
++export type FsKind = Omit<FsStat, "size" | "mtime">;
++
+ /**
+  * Options for mkdir operation
+  */
+@@ -202,6 +204,8 @@ export interface IFileSystem {
+    */
+   stat(path: string): Promise<FsStat>;
+ 
++  statKind?(path: string): Promise<FsKind>;
++
+   /**
+    * Create a directory
+    * @throws Error if parent doesn't exist (unless recursive) or path exists
+diff --git a/packages/just-bash/src/fs/mountable-fs/mountable-fs.ts b/packages/just-bash/src/fs/mountable-fs/mountable-fs.ts
+index bdc29248..765606a4 100644
+--- a/packages/just-bash/src/fs/mountable-fs/mountable-fs.ts
++++ b/packages/just-bash/src/fs/mountable-fs/mountable-fs.ts
+@@ -8,6 +8,7 @@ import type {
+   CreateExclusiveOptions,
+   DirentEntry,
+   FileContent,
++  FsKind,
+   FsStat,
+   IFileSystem,
+   MkdirOptions,
+@@ -29,6 +30,18 @@ import {
+   writeFileReplacingSymlink,
+ } from "../safe-write.js";
+ import { getHostRoots, registerHostRootProvider } from "../sanitize-error.js";
++import { statKind } from "../stat-kind.js";
++
++function virtualDirectory(): FsStat {
++  return {
++    isFile: false,
++    isDirectory: true,
++    isSymbolicLink: false,
++    mode: DEFAULT_DIR_MODE,
++    size: 0,
++    mtime: new Date(),
++  };
++}
+ 
+ /**
+  * Configuration for a mount point
+@@ -365,7 +378,18 @@ export class MountableFs implements IFileSystem {
+     return fs.exists(relativePath);
+   }
+ 
+-  async stat(path: string): Promise<FsStat> {
++  stat(path: string): Promise<FsStat> {
++    return this.statWith(path, (fs, at) => fs.stat(at));
++  }
++
++  statKind(path: string): Promise<FsKind> {
++    return this.statWith(path, statKind);
++  }
++
++  private async statWith<Kind extends FsKind>(
++    path: string,
++    read: (fs: IFileSystem, path: string) => Promise<Kind>,
++  ): Promise<Kind | FsStat> {
+     const normalized = normalizePath(path);
+ 
+     // Check if this is exactly a mount point
+@@ -373,18 +397,11 @@ export class MountableFs implements IFileSystem {
+     if (filesystem) {
+       // Return stats from the root of the mounted filesystem
+       try {
+-        return await filesystem.stat("/");
++        return await read(filesystem, "/");
+       } catch (error) {
+         rethrowFatalExecutionError(error);
+         // Fallback to synthetic directory stats
+-        return {
+-          isFile: false,
+-          isDirectory: true,
+-          isSymbolicLink: false,
+-          mode: DEFAULT_DIR_MODE,
+-          size: 0,
+-          mtime: new Date(),
+-        };
++        return virtualDirectory();
+       }
+     }
+ 
+@@ -393,25 +410,18 @@ export class MountableFs implements IFileSystem {
+     if (childMounts.length > 0) {
+       // Check if directory also exists in base fs
+       try {
+-        const baseStat = await this.baseFs.stat(normalized);
++        const baseStat = await read(this.baseFs, normalized);
+         return baseStat;
+       } catch (error) {
+         rethrowFatalExecutionError(error);
+         // Virtual directory from mount points only
+-        return {
+-          isFile: false,
+-          isDirectory: true,
+-          isSymbolicLink: false,
+-          mode: DEFAULT_DIR_MODE,
+-          size: 0,
+-          mtime: new Date(),
+-        };
++        return virtualDirectory();
+       }
+     }
+ 
+     // Route to the appropriate filesystem
+     const { fs, relativePath } = this.routePath(path);
+-    return fs.stat(relativePath);
++    return read(fs, relativePath);
+   }
+ 
+   async lstat(path: string): Promise<FsStat> {
+diff --git a/packages/just-bash/src/fs/stat-kind.ts b/packages/just-bash/src/fs/stat-kind.ts
+new file mode 100644
+index 00000000..405e0198
+--- /dev/null
++++ b/packages/just-bash/src/fs/stat-kind.ts
+@@ -0,0 +1,5 @@
++import type { FsKind, IFileSystem } from "./interface.js";
++
++export function statKind(fs: IFileSystem, path: string): Promise<FsKind> {
++  return fs.statKind ? fs.statKind(path) : fs.stat(path);
++}
+diff --git a/packages/just-bash/src/index.ts b/packages/just-bash/src/index.ts
+index aae0c5ea..aae21f9e 100644
+--- a/packages/just-bash/src/index.ts
++++ b/packages/just-bash/src/index.ts
+@@ -68,6 +68,7 @@ export type {
+   FileInit,
+   FileSystemFactory,
+   FsEntry,
++  FsKind,
+   FsStat,
+   InitialFiles,
+   LazyFileEntry,
+diff --git a/packages/just-bash/src/interpreter/builtins/cd.test.ts b/packages/just-bash/src/interpreter/builtins/cd.test.ts
+index 028d5b47..20befaaf 100644
+--- a/packages/just-bash/src/interpreter/builtins/cd.test.ts
++++ b/packages/just-bash/src/interpreter/builtins/cd.test.ts
+@@ -1,7 +1,49 @@
+ import { describe, expect, it } from "vitest";
+ import { Bash } from "../../Bash.js";
++import { InMemoryFs } from "../../fs/in-memory-fs/index.js";
++import { MountableFs } from "../../fs/mountable-fs/index.js";
+ 
+ describe("cd builtin", () => {
++  it("asks a filesystem for sizes and dates only where a command shows or compares them", async () => {
++    const asked: string[] = [];
++    class RecordingFs extends InMemoryFs {
++      override stat(path: string) {
++        asked.push(path);
++        return super.stat(path);
++      }
++      statKind(path: string) {
++        return super.stat(path);
++      }
++    }
++    const mounted = new RecordingFs({ "/notes/a.md": "a", "/notes/b.md": "b" });
++    const fs = new MountableFs({
++      mounts: [{ mountPoint: "/brain", filesystem: mounted }],
++    });
++    const bash = new Bash({ fs, cwd: "/brain" });
++    const kinds = await bash.exec(
++      "pushd notes >/dev/null && popd >/dev/null && cd notes && [ -d /brain/notes ] && [[ -f a.md && -r a.md && -w a.md ]] && echo x > a.md && pwd",
++    );
++    expect(kinds.stdout).toBe("/brain/notes\n");
++    expect(asked).toEqual([]);
++
++    await bash.exec("[ -s notes/a.md ]");
++    expect(asked.splice(0)).toEqual(["/notes/a.md"]);
++    await bash.exec("[ notes/a.md -nt notes/b.md ]");
++    expect(asked.sort()).toEqual(["/notes/a.md", "/notes/b.md"]);
++  });
++
++  it("counts a file that goes away between two looks as empty", async () => {
++    class FadingFs extends InMemoryFs {
++      override async stat(path: string) {
++        if (path === "/gone.md") await this.rm(path);
++        return super.stat(path);
++      }
++    }
++    const bash = new Bash({ fs: new FadingFs({ "/gone.md": "gone" }) });
++    const result = await bash.exec("[ -s /gone.md ] || echo empty; echo end");
++    expect(result.stdout).toBe("empty\nend\n");
++  });
++
+   describe("basic cd", () => {
+     it("should change to specified directory", async () => {
+       const env = new Bash();
+diff --git a/packages/just-bash/src/interpreter/builtins/cd.ts b/packages/just-bash/src/interpreter/builtins/cd.ts
+index e12ede4d..a9721804 100644
+--- a/packages/just-bash/src/interpreter/builtins/cd.ts
++++ b/packages/just-bash/src/interpreter/builtins/cd.ts
+@@ -3,6 +3,7 @@
+  */
+ 
+ import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
++import { statKind } from "../../fs/stat-kind.js";
+ import type { ExecResult } from "../../types.js";
+ import { isReadonly } from "../helpers/readonly.js";
+ import { failure, success } from "../helpers/result.js";
+@@ -79,7 +80,7 @@ export async function handleCd(
+               ? `${dir}/${target}`
+               : `${ctx.state.cwd}/${dir}/${target}`;
+         try {
+-          const stat = await ctx.fs.stat(candidate);
++          const stat = await statKind(ctx.fs, candidate);
+           if (stat.isDirectory) {
+             if (dir === "") {
+               // Empty CDPATH entry represents current directory and does not print
+@@ -115,7 +116,7 @@ export async function handleCd(
+     } else {
+       currentPath = currentPath ? `${currentPath}/${part}` : `/${part}`;
+       try {
+-        const stat = await ctx.fs.stat(currentPath);
++        const stat = await statKind(ctx.fs, currentPath);
+         if (!stat.isDirectory) {
+           return failure(`bash: cd: ${target}: Not a directory\n`);
+         }
+diff --git a/packages/just-bash/src/interpreter/builtins/dirs.ts b/packages/just-bash/src/interpreter/builtins/dirs.ts
+index c06bb3d1..23fbe767 100644
+--- a/packages/just-bash/src/interpreter/builtins/dirs.ts
++++ b/packages/just-bash/src/interpreter/builtins/dirs.ts
+@@ -7,6 +7,7 @@
+  */
+ 
+ import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
++import { statKind } from "../../fs/stat-kind.js";
+ import type { ExecResult } from "../../types.js";
+ import { ExecutionLimitError } from "../errors.js";
+ import { isReadonly } from "../helpers/readonly.js";
+@@ -119,7 +120,7 @@ export async function handlePushd(
+ 
+   // Check if directory exists
+   try {
+-    const stat = await ctx.fs.stat(resolvedDir);
++    const stat = await statKind(ctx.fs, resolvedDir);
+     if (!stat.isDirectory) {
+       return failure(`bash: pushd: ${targetDir}: Not a directory\n`, 1);
+     }
+diff --git a/packages/just-bash/src/interpreter/defense-aware-command-context.ts b/packages/just-bash/src/interpreter/defense-aware-command-context.ts
+index 38c3213c..b1b89765 100644
+--- a/packages/just-bash/src/interpreter/defense-aware-command-context.ts
++++ b/packages/just-bash/src/interpreter/defense-aware-command-context.ts
+@@ -199,6 +199,15 @@ function wrapFileSystem(
+     );
+   }
+ 
++  if (fs.statKind) {
++    wrappedFs.statKind = wrapFunction(
++      fs.statKind.bind(fs),
++      requireDefenseContext,
++      component,
++      "fs.statKind",
++    );
++  }
++
+   wrapAtomicSymlinkReplaceWriter(fs, wrappedFs, (writer) =>
+     wrapFunction(
+       writer,
+diff --git a/packages/just-bash/src/interpreter/helpers/file-tests.ts b/packages/just-bash/src/interpreter/helpers/file-tests.ts
+index 3ba4dd4a..78a96731 100644
+--- a/packages/just-bash/src/interpreter/helpers/file-tests.ts
++++ b/packages/just-bash/src/interpreter/helpers/file-tests.ts
+@@ -1,5 +1,7 @@
+ import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
++import { statKind } from "../../fs/stat-kind.js";
+ import type { InterpreterContext } from "../types.js";
++import { getErrorCode } from "./errors.js";
+ 
+ /**
+  * Resolve a path relative to the current working directory.
+@@ -66,7 +68,7 @@ export async function evaluateFileTest(
+     case "-f": {
+       // Regular file
+       if (await ctx.fs.exists(path)) {
+-        const stat = await ctx.fs.stat(path);
++        const stat = await statKind(ctx.fs, path);
+         return stat.isFile;
+       }
+       return false;
+@@ -75,7 +77,7 @@ export async function evaluateFileTest(
+     case "-d": {
+       // Directory
+       if (await ctx.fs.exists(path)) {
+-        const stat = await ctx.fs.stat(path);
++        const stat = await statKind(ctx.fs, path);
+         return stat.isDirectory;
+       }
+       return false;
+@@ -84,7 +86,7 @@ export async function evaluateFileTest(
+     case "-r": {
+       // Readable - check read permission bits
+       if (await ctx.fs.exists(path)) {
+-        const stat = await ctx.fs.stat(path);
++        const stat = await statKind(ctx.fs, path);
+         // Check user read bit (0o400) - in our sandboxed env, we act as owner
+         return (stat.mode & 0o400) !== 0;
+       }
+@@ -94,7 +96,7 @@ export async function evaluateFileTest(
+     case "-w": {
+       // Writable - check write permission bits
+       if (await ctx.fs.exists(path)) {
+-        const stat = await ctx.fs.stat(path);
++        const stat = await statKind(ctx.fs, path);
+         // Check user write bit (0o200)
+         return (stat.mode & 0o200) !== 0;
+       }
+@@ -104,7 +106,7 @@ export async function evaluateFileTest(
+     case "-x": {
+       // Executable - check execute permission bits
+       if (await ctx.fs.exists(path)) {
+-        const stat = await ctx.fs.stat(path);
++        const stat = await statKind(ctx.fs, path);
+         // Check user execute bit (0o100)
+         return (stat.mode & 0o100) !== 0;
+       }
+@@ -114,8 +116,12 @@ export async function evaluateFileTest(
+     case "-s": {
+       // File exists and has size > 0
+       if (await ctx.fs.exists(path)) {
+-        const stat = await ctx.fs.stat(path);
+-        return stat.size > 0;
++        try {
++          return (await ctx.fs.stat(path)).size > 0;
++        } catch (error) {
++          rethrowFatalExecutionError(error);
++          if (getErrorCode(error) !== "ENOENT") throw error;
++        }
+       }
+       return false;
+     }
+diff --git a/packages/just-bash/src/interpreter/redirections.ts b/packages/just-bash/src/interpreter/redirections.ts
+index 797b1e5d..df1672f0 100644
+--- a/packages/just-bash/src/interpreter/redirections.ts
++++ b/packages/just-bash/src/interpreter/redirections.ts
+@@ -20,6 +20,7 @@ import {
+   utf8ByteLength,
+ } from "../encoding.js";
+ import { rethrowFatalExecutionError } from "../fatal-execution-error.js";
++import { statKind } from "../fs/stat-kind.js";
+ import type { ExecResult } from "../types.js";
+ import {
+   ControlFlowError,
+@@ -73,7 +74,7 @@ async function checkOutputRedirectTarget(
+ ): Promise<string | null> {
+   try {
+     if (!(await ctx.fs.exists(filePath))) return null;
+-    const stat = await ctx.fs.stat(filePath);
++    const stat = await statKind(ctx.fs, filePath);
+     if (stat.isDirectory) {
+       return `bash: ${target}: Is a directory\n`;
+     }
+diff --git a/packages/just-bash/src/security/attacks/defense-context-invariant.test.ts b/packages/just-bash/src/security/attacks/defense-context-invariant.test.ts
+index 871ae3e6..a64da94d 100644
+--- a/packages/just-bash/src/security/attacks/defense-context-invariant.test.ts
++++ b/packages/just-bash/src/security/attacks/defense-context-invariant.test.ts
+@@ -70,6 +70,7 @@ describeDefense("Defense context invariant", () => {
+       resolvePath: true,
+       rm: true,
+       stat: true,
++  statKind: true,
+       symlink: true,
+       utimes: true,
+       writeFile: true,

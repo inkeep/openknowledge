@@ -367,7 +367,7 @@ function readerSized(project: CrdtFileSystem, name: 'head' | 'tail'): Command {
 }
 
 const NAME_LISTING_OPTION =
-  /^-(?:[aA1FrRd]+|-all|-almost-all|-classify|-directory|-recursive|-reverse)$/;
+  /^-(?:[aA1FhrRd]+|-all|-almost-all|-classify|-directory|-human-readable|-recursive|-reverse)$/;
 
 function listsNamesOnly(args: readonly string[]): boolean {
   const operandsFrom = args.indexOf('--');
