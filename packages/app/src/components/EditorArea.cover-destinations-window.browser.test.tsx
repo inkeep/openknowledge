@@ -3,6 +3,7 @@ import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-
 import { beforeAll, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
+import { swapEditorSidebars } from '@/lib/sidebar-side-store';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
 import { nameField } from './file-tree-changes.test-helper';
@@ -12,8 +13,10 @@ import {
   editorSurface,
   filesToggle,
   informationToggle,
+  part,
   scrollPageToTop,
   shownCovers,
+  takesTheClick,
   versionAnswers,
   widthOf,
 } from './side-panel-window.test-helper';
@@ -27,6 +30,9 @@ const PAGES: Readonly<Record<string, string>> = {
   'late.md': '# Late\n\nLate body.',
 };
 const PHONE_WIDTH = { width: 430, height: 700 };
+const unreadableVersion = page
+  .getByTestId('timeline-diff-pane')
+  .getByText('Diff unavailable', { exact: true });
 
 beforeAll(() => import('@/components/GraphPanel'));
 
@@ -386,7 +392,7 @@ test('a version picked in the Timeline cover opens its diff in front, and one th
   await openInformation('Timeline');
   const entry = page.getByTestId('timeline-entry-open').first();
   await entry.click();
-  await expect.element(page.getByText('Diff unavailable', { exact: true })).toBeVisible();
+  await expect.element(unreadableVersion).toBeVisible();
   expect(shownCovers()).toEqual(['doc-panel']);
   await expect.element(entry).toHaveAttribute('aria-pressed', 'true');
 
@@ -406,4 +412,28 @@ test('a version picked in the Timeline cover opens its diff in front, and one th
   await expect.element(diff).toMatchTextContent('Newer words.');
   await close.click();
   await expect.element(diff).not.toBeInTheDocument();
+
+  await page.viewport(1600, 700);
+  await entry.click();
+  await expect.element(diff).toMatchTextContent('Newer words.');
+  await expect.element(entry).toHaveFocus();
+  await page.viewport(PHONE_WIDTH.width, PHONE_WIDTH.height);
+  await expect.element(informationToggle).toHaveFocus();
+});
+
+test('with the sidebars swapped, a version that cannot be read stays behind the Timeline cover', async () => {
+  swapEditorSidebars();
+  onTestFinished(() => swapEditorSidebars());
+  const history = versionAnswers('note.md', ['Newer words.', 'Older words.']);
+  history.readable = false;
+  await openNote({ answerRequest: history.answerRequest });
+  await openInformation('Timeline');
+  const entry = page.getByTestId('timeline-entry-open').first();
+  await entry.click();
+  await expect.element(unreadableVersion).toBeVisible();
+  await expect.element(page.getByTestId('timeline-diff-pane')).toBeInTheDocument();
+  const coveredPage = part('[data-editor-workspace-column]');
+  expect(coveredPage.inert).toBe(true);
+  coveredPage.inert = false;
+  expect(takesTheClick(entry.element())).toBe(true);
 });

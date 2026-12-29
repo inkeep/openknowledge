@@ -1,6 +1,7 @@
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, onTestFinished, test } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
 import {
   commentAnswers,
@@ -9,6 +10,7 @@ import {
   shownCovers,
   takesTheClick,
   versionAnswers,
+  widthOf,
 } from './side-panel-window.test-helper';
 
 const PASSAGE = 'A passage below the fold.';
@@ -112,4 +114,101 @@ test('on a phone a History version closes the sheet and shows its diff, readable
   await page.viewport(TURNED.width, TURNED.height);
   await expect.element(informationToggle).toHaveAttribute('aria-expanded', 'false');
   expect(shownCovers()).toEqual([]);
+});
+
+async function openVersionSideways(versionLoads?: Promise<void>) {
+  const history = versionAnswers('note.md', ['Newer words.', 'Older words.']);
+  const comments = commentAnswers([
+    { path: 'note.md', body: 'On the page.', target: { kind: 'document' } },
+  ]);
+  await openBrainWindow({
+    viewport: TURNED,
+    documents: ['note.md'],
+    threads: [],
+    ...comments,
+    answerRequest: (url) => {
+      const answer = history.answerRequest(url) ?? comments.answerRequest(url);
+      if (answer === undefined || versionLoads === undefined) return answer;
+      return /\/versions\/[^/]+$/.test(url.pathname) ? versionLoads.then(() => answer) : answer;
+    },
+  });
+  await page.getByRole('treeitem', { name: 'note.md', exact: true }).click();
+  await expect.element(informationToggle).toBeVisible();
+  await page.viewport(PHONE.width, PHONE.height);
+  await openSheet('Timeline');
+  await page.viewport(TURNED.width, TURNED.height);
+  await expect.poll(shownCovers).toEqual([]);
+  await page.getByTestId('timeline-entry-open').first().click();
+  const diff = page.getByTestId('timeline-diff-pane');
+  if (versionLoads) await expect.element(diff).toBeInTheDocument();
+  else await expect.element(diff).toMatchTextContent('Newer words.');
+}
+
+test.for([
+  { turnedTo: PHONE, reading: 'the list' },
+  { turnedTo: { width: PHONE.width, height: 450 }, reading: 'the version' },
+])(
+  'on a phone a History version opened sideways keeps the sheet away after turning back to $turnedTo.height px while reading $reading',
+  async ({ turnedTo, reading }, { signal }) => {
+    await openVersionSideways();
+    const diff = page.getByTestId('timeline-diff-pane');
+    if (reading === 'the version') {
+      await tap(page.getByTestId('timeline-diff-render-source'));
+      await expect.poll(() => informationPanel().contains(document.activeElement)).toBe(false);
+    }
+
+    await page.viewport(turnedTo.width, turnedTo.height);
+    await expect.poll(() => widthOf(informationPanel())).toBe(0);
+    await framesPassed(signal);
+    expect(shownCovers()).toEqual([]);
+    await tap(page.getByTestId('timeline-diff-close'));
+    await expect.element(diff).not.toBeInTheDocument();
+    await page.viewport(PHONE.width, PHONE.height);
+    await framesPassed(signal);
+    expect(shownCovers()).toEqual([]);
+    await expect.element(informationToggle).toHaveAttribute('aria-expanded', 'false');
+  },
+);
+
+test('on a phone a reply begun beside an open History version comes back with its cursor when the phone is turned back', async () => {
+  await openVersionSideways();
+  await tap(page.getByRole('tab', { name: 'Comments' }));
+  await tap(page.getByText('On the page.', { exact: true }));
+  const reply = page.getByRole('textbox', { name: 'Reply', exact: true });
+  await tap(reply);
+  await userEvent.keyboard('Half thought{ArrowLeft>7/}');
+  const diff = page.getByTestId('timeline-diff-pane');
+  await expect.element(diff).toBeVisible();
+
+  await page.viewport(PHONE.width, PHONE.height);
+  await expect.poll(sheet).not.toBeNull();
+  await expect.element(diff).toMatchTextContent('Newer words.');
+  await expect.element(diff).toBeVisible();
+  await expect.element(reply).toHaveFocus();
+  await userEvent.keyboard('a ');
+  await expect.element(reply).toHaveTextContent('Half a thought');
+});
+
+test('on a phone a History version that loads after the turn leaves a reply its cursor in a panel over the whole page', async () => {
+  const version = Promise.withResolvers<void>();
+  onTestFinished(() => version.resolve());
+  await openVersionSideways(version.promise);
+  await tap(page.getByRole('tab', { name: 'Comments' }));
+  await tap(page.getByText('On the page.', { exact: true }));
+  const reply = page.getByRole('textbox', { name: 'Reply', exact: true });
+  await tap(reply);
+  await userEvent.keyboard('Half a ');
+  await page.viewport(PHONE.width, 450);
+  await expect.poll(shownCovers).toEqual(['doc-panel']);
+  version.resolve();
+  const diff = page.getByTestId('timeline-diff-pane');
+  await expect.element(diff).toMatchTextContent('Newer words.');
+  await expect.element(reply).toHaveFocus();
+  await userEvent.keyboard('thought');
+  await expect.element(reply).toHaveTextContent('Half a thought');
+  expect(shownCovers()).toEqual(['doc-panel']);
+
+  await tap(page.getByRole('button', { name: 'Back to editor' }));
+  await expect.poll(shownCovers).toEqual([]);
+  await expect.element(diff).toBeVisible();
 });

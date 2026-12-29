@@ -1995,7 +1995,7 @@ describe('EditorArea document panel host ownership', () => {
       </PageListProvider>,
     );
     const panel = document.getElementById('doc-panel');
-    const dock = panel?.firstElementChild;
+    const dock = panel?.querySelector('[data-doc-panel-content]');
     const host = dock?.firstElementChild;
     expect(panel).not.toBeNull();
     expect(host).not.toBeNull();

@@ -580,3 +580,79 @@ for (const position of ['above', 'below', 'in sight'] as const) {
     await check('a line at the end of a low page when Ask AI comes back', false);
   });
 }
+
+test('a panel being read returns below the page unless closed while sideways', async ({
+  page,
+  api,
+}) => {
+  await api.seedDocs([{ name: 'Route', markdown: '# Trail\n\nStop by the lake.' }]);
+  await page.goto('/#/Route.md');
+  await waitForActiveProviderSynced(page);
+  const stacked = page.locator('[data-doc-panel-stacked]');
+  const docked = page.locator('#doc-panel');
+  const sideways = { width: 852, height: 393 };
+  await page.getByRole('button', { name: /Show panel/ }).tap();
+  await stacked.getByRole('tab', { name: 'Comments' }).tap();
+  await page.setViewportSize(sideways);
+  await expect(docked).toBeVisible();
+  await expect(docked.getByRole('tab', { name: 'Comments', selected: true })).toBeVisible();
+  await page.setViewportSize(PHONE);
+  await expect(stacked.getByRole('tab', { name: 'Comments', selected: true })).toBeVisible();
+  await page.setViewportSize(sideways);
+  await expect(docked).toBeVisible();
+  await page.getByRole('button', { name: /Hide panel/ }).tap();
+  await expect(docked).toBeHidden();
+  await page.setViewportSize(PHONE);
+  await settleFrames(page);
+  await expect(page.getByRole('button', { name: /Show panel/ })).toBeVisible();
+  await expect(stacked).toBeHidden();
+});
+
+test('an unfinished word in a reply survives moving beside the page and back', async ({
+  page,
+  api,
+}) => {
+  await api.seedDocs([{ name: 'Bread', markdown: 'Slice the loaf.' }]);
+  await page.goto('/#/Bread.md');
+  await waitForActiveProviderSynced(page);
+  await expect(page.getByLabel('Page content', { exact: true })).toContainText('Slice the loaf.');
+  await selectText(page, 'the loaf');
+  await page.getByTestId('comment-bubble-button').tap();
+  await page
+    .getByRole('textbox', { name: /add a comment/i })
+    .last()
+    .tap();
+  await page.keyboard.type('When?');
+  await page.getByRole('button', { name: 'Add Comment (Enter)' }).tap();
+  const card = page.locator('[data-comment-thread-card]:not([data-outbox-card])');
+  await card.getByText('When?').tap();
+  const reply = card.getByRole('textbox', { name: 'Reply', exact: true });
+  await reply.tap();
+  await page.keyboard.type('After ');
+  const session = await page.context().newCDPSession(page);
+  const compose = (text: string) =>
+    session.send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  await compose('co');
+  await page.setViewportSize({ width: 852, height: 400 });
+  await expect(page.locator('#doc-panel')).toBeVisible();
+  await expect(page.locator('[data-doc-panel-cover]')).toBeHidden();
+  await expect(page.locator('#doc-panel').getByRole('textbox', { name: 'Reply' })).toBeFocused();
+  await compose('cool');
+  await expect(reply).toHaveText('After cool');
+  await page.setViewportSize({ width: PHONE.width, height: 400 });
+  await expect(
+    page
+      .locator('[data-doc-panel-cover]:not([data-doc-panel-stacked])')
+      .getByRole('textbox', { name: 'Reply' }),
+  ).toBeFocused();
+  await page.setViewportSize(PHONE);
+  await expect(
+    page.locator('[data-doc-panel-stacked]').getByRole('textbox', { name: 'Reply' }),
+  ).toBeFocused();
+  await session.send('Input.insertText', { text: 'cooling' });
+  await expect(reply).toHaveText('After cooling');
+});
