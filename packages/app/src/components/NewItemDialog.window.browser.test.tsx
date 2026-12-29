@@ -1,6 +1,12 @@
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { focusedEditorPage, held, openFilesWindow, row } from './file-tree-changes.test-helper';
+import {
+  focusedEditorPage,
+  held,
+  inTurn,
+  openFilesWindow,
+  row,
+} from './file-tree-changes.test-helper';
 import { eventually, findInTree } from './file-tree-window.test-helper';
 import { runPaneCommand, textBeforeTheCaret } from './pane-window.test-helper';
 
@@ -73,6 +79,27 @@ test.each(['todo.txt', 'data.csv'])(
     expect(document.activeElement?.textContent).toBe('Row two');
   },
 );
+
+test('typing goes into the code file that a taken page name is corrected to', async () => {
+  const create = held();
+  const { sentPaths } = await openFilesWindow({
+    documents: ['Tool.md'],
+    changes: { create: inTurn((apply) => apply(), create.answer) },
+  });
+  await runPaneCommand('New file', 'new-file');
+  const name = page.getByRole('textbox', { name: 'File name' });
+  await name.fill('Tool');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByRole('alert')).toHaveTextContent('File already exists.');
+  await expect.element(name).toHaveFocus();
+  await name.fill('Tool.py');
+  await userEvent.keyboard('{Enter}Row');
+  await expect.poll(() => sentPaths('create')).toEqual(['Tool.md', 'Tool.py']);
+  create.release();
+  await expect.element(page.getByRole('textbox', { name: 'Tool.py — text editor' })).toHaveFocus();
+  await userEvent.keyboard(' two');
+  expect(document.activeElement?.textContent).toBe('Row two');
+});
 
 test('a new folder accepts typing in its first page', async () => {
   await openFilesWindow();

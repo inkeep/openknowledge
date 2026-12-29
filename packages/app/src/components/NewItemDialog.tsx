@@ -173,7 +173,8 @@ export function NewItemDialog({
   const typedPath = [initialDir, kind === 'folder' ? folderName : '', fileName]
     .filter(Boolean)
     .join('/');
-  const needsMarkdownName = writing && destination.ok && !isPagePath(destination.path);
+  const needsMarkdownName =
+    writing && draftStorage !== 'empty' && destination.ok && !isPagePath(destination.path);
   const hint = needsMarkdownName
     ? t`Give this draft a .md or .mdx file name.`
     : destination.ok
@@ -221,6 +222,10 @@ export function NewItemDialog({
         draft.current.update(body.current.value, path);
         body.current.focus();
       }
+    } else if (!isPagePath(path)) {
+      draft.current?.leave();
+      draft.current = null;
+      setWriting(false);
     }
     const local = draft.current;
     const attempt = {
@@ -230,7 +235,7 @@ export function NewItemDialog({
       }),
     };
     pending.current = attempt;
-    if (!body.current && document.activeElement instanceof HTMLElement)
+    if (!(local && body.current) && document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
     const result = await createPageRequest({ path }, takeBrainRequestScope());
     if (pending.current === attempt && composing.current)
@@ -390,7 +395,9 @@ export function NewItemDialog({
               }
               onFocus={(e) => selectBasename(e.currentTarget)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !isSubmitDisabled) void handleCreate();
+                if (e.key !== 'Enter' || isSubmitDisabled) return;
+                e.preventDefault();
+                if (!e.repeat) void handleCreate();
               }}
             />
             <p
@@ -465,6 +472,10 @@ export function NewItemDialog({
                 aria-label={t`Draft body`}
                 aria-describedby={draftStatusId}
                 className="max-h-48"
+                onKeyDown={(event) => {
+                  if (event.repeat && event.key === 'Enter' && !event.currentTarget.value)
+                    event.preventDefault();
+                }}
                 onChange={(event) => {
                   draft.current?.update(event.currentTarget.value);
                 }}

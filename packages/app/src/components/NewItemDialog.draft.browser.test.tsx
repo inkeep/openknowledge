@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { recordKeyRepeats } from '@/editor/gesture-recorder.test-helper';
 import { ProviderPool } from '@/editor/provider-pool.test-helper';
 import {
   readRecoveredEdits,
@@ -281,6 +282,68 @@ test('a failed device save tells the writer to keep the dialog open until Try ag
   expect(requests).toHaveLength(1);
   expect(create()).toBeDisabled();
   expect(added).not.toHaveBeenCalled();
+});
+
+test('Enter leaves the draft empty, and a taken name gets the focus back', async () => {
+  const reply = Promise.withResolvers<Response>();
+  vi.stubGlobal('fetch', () => reply.promise);
+  renderWithI18n(<Dialog />);
+  await userEvent.click(name());
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(body()).toHaveFocus());
+  await userEvent.keyboard('---');
+  expect(body()).toHaveValue('---');
+  await userEvent.fill(body(), '');
+  reply.resolve(collision());
+  await screen.findByRole('alert');
+  await waitFor(() => expect(name()).toHaveFocus());
+  await editsBeingKeptSettled();
+  expect(await recovered()).toEqual([]);
+});
+
+test('a held Enter submits once and leaves the draft empty', async () => {
+  const first = Promise.withResolvers<Response>();
+  const answer = vi.fn(async () => collision()).mockReturnValueOnce(first.promise);
+  vi.stubGlobal('fetch', answer);
+  const enters = recordKeyRepeats('Enter');
+  renderWithI18n(<Dialog />);
+  await userEvent.click(name());
+  await userEvent.keyboard('{Enter>3/}');
+  expect(enters()).toEqual([false, true, true]);
+  expect(body()).toHaveFocus();
+  expect(body()).toHaveValue('');
+  first.resolve(collision());
+  await waitFor(() => expect(name()).toHaveFocus());
+  fireEvent.keyDown(name(), { key: 'Enter', repeat: true });
+  expect(name()).toHaveFocus();
+  expect(answer).toHaveBeenCalledOnce();
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(name()).toHaveFocus());
+  await userEvent.click(body());
+  await userEvent.keyboard('{Enter}');
+  expect(body()).toHaveValue('\n');
+});
+
+test('a taken name can become a code file while the draft is empty', async () => {
+  const replies = [collision(), accepted('notes/plan.py')];
+  const paths: unknown[] = [];
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    paths.push((await new Request(input, init).json()).path);
+    return replies.shift();
+  });
+  renderWithI18n(<Dialog />);
+  await userEvent.click(name());
+  await userEvent.keyboard('{Enter}');
+  await screen.findByRole('alert');
+  await userEvent.fill(name(), 'plan.py');
+  expect(create()).toBeEnabled();
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(created).toHaveBeenCalledWith('notes/plan.py'));
+  expect(paths).toEqual([original, 'notes/plan.py']);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await editsBeingKeptSettled();
+  expect(await recovered()).toEqual([]);
 });
 
 test('composition can finish before a refusal returns focus to the form', async () => {
