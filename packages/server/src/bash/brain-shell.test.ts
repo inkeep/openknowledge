@@ -460,17 +460,31 @@ describe('shell commands behave as bash does', () => {
     ["sed -n 's/a/b/ p'", 'a\nc\n', 'b\n'],
     ["sed 's/a/b/ 2g'", 'aa\naa\n', 'ab\nab\n'],
     ["sed -e 'R plain.md' -e 'N'", 'a\nb\nc', 'needle\na\nb\nc'],
+    ["sed 's/\\<red\\>/blue/g'", 'redé éred red\n', 'redé éred blue\n'],
+    ["sed 's/\\<été\\>/hiver/g'", 'l’été\n', 'l’hiver\n'],
+    ["sed -E 's/\\b(?:a|b) (\\w+) \\1\\b/<\\1>/g'", 'x a go go y\n', 'x <go> y\n'],
+    ["sed -E 's/\\<((?:a|b)c) \\1\\>/X/'", 'ac ac\n', 'X\n'],
+    ["sed -En '/\\<(?:a|b) (go) \\1\\>/p'", 'b go go\na go no\n', 'b go go\n'],
+    ["sed -E '/\\<(?:a)(b) (c) \\2\\>/s//\\2\\1/'", 'ab c c\n', 'cb\n'],
+    ["sed -E 's/(\\<pre){1}fix\\>/X/'", 'prefix\n', 'X\n'],
+    ["sed -E 's/(\\<pre){0,1}fix\\>/[\\1]/'", 'prefix\nfix\n', '[pre]\n[]\n'],
+    ["sed -E 's/(?i:oak)\\Q(x)\\E/X/'", 'OAK(x)\n', 'X\n'],
+    ["sed -E 's/\\Q[\\1]\\E/X/'", 'draft [\\1]\n', 'draft X\n'],
+    ["sed -E 's/\\Q\\\\E[\\101]/X/'", 'draft \\A\n', 'draft X\n'],
+    ["sed -E 's/\\Q[\\][]\\1]\\E/X/'", 'draft [\\][]\\1]\n', 'draft X\n'],
   ])('%s on %s', async (command, stdin, stdout) => {
     expect(await run(command, stdin)).toMatchObject({ exitCode: 0, stdout, stderr: '' });
   });
 
   test.each([
-    ['r', 'final\nrest\n'.repeat(3)],
-    ['R', 'final\nrest\n'],
-  ])('sed -i reads an earlier page with %s', async (op, appended) => {
+    ['r', 'draft', 'final\nrest\n'.repeat(3)],
+    ['R', 'draft', 'final\nrest\n'],
+    ['r', '\\<draft\\>', 'final\nrest\n'.repeat(3)],
+    ['R', '\\<draft\\>', 'final\nrest\n'],
+  ])('sed -i reads an earlier page with %s after replacing %s', async (op, pattern, appended) => {
     const result = await runBrainCommand({
       store: memoryStore({ 'a.md': 'draft\nrest\n', 'b.md': 'add\nadd\nadd\n' }),
-      command: `sed -ni -e 's/draft/final/' -e '/add/!p' -e '/add/${op} a.md' a.md b.md && cat b.md`,
+      command: `sed -ni -e 's/${pattern}/final/' -e '/add/!p' -e '/add/${op} a.md' a.md b.md && cat b.md`,
     });
     expect(result).toMatchObject({ exitCode: 0, stdout: appended });
   });
@@ -518,11 +532,16 @@ describe('shell commands behave as bash does', () => {
     expect(result).toMatchObject({ exitCode: 0, stdout: 'one\none\ntwo\n' });
   });
 
-  test.each(['\\<one', 'one\\>'])('sed explains both word boundaries for %s', async (pattern) => {
-    expect(await run(`sed -i 's/${pattern}/1/' a.md`)).toMatchObject({
-      exitCode: 1,
-      stderr: expect.stringContaining('\\b matches at both ends of a word'),
-      changes: { wrote: [] },
+  test.each([
+    ['s/\\<one/1/g', '1 1r stone\n'],
+    ['s/one\\>/1/g', '1 oner st1\n'],
+    ['s/\\<one\\>/1/g', '1 oner stone\n'],
+    ['s/\\(a\\)\\10/x/', 'one oner stone\n'],
+  ])('sed applies %s at the right positions', async (script, stdout) => {
+    expect(await run(`sed '${script}'`, 'one oner stone\n')).toMatchObject({
+      exitCode: 0,
+      stdout,
+      stderr: '',
     });
   });
 
@@ -554,6 +573,15 @@ describe('shell commands behave as bash does', () => {
   test.each([
     ["sed -i -e '1i\\# List' -e '/two/a\\- task' a.md", '# List\none\ntwo\n- task\nthree\nfour\n'],
     ["sed -i '#normalize titles\ns/one/first/' a.md", 'first\ntwo\nthree\nfour\n'],
+    ["sed -i 's/one/start/;s/\\<red\\>/blue/g' a.md", 'start\ntwo\nthree\nfour\n'],
+    ["sed -i 's/one/start/;s/\\(ink\\) \\1/ink/g' a.md", 'start\ntwo\nthree\nfour\n'],
+    [
+      "sed -i -E 's/two/a new new plan/;s/\\b(\\w+) \\1\\b/\\1/g' a.md",
+      'one\na new plan\nthree\nfour\n',
+    ],
+    ["sed -i 's/two/two!/;s/\\<t.*\\>/item/g' a.md", 'one\nitem!\nitem\nfour\n'],
+    ["sed -i -E 's/abc/INK ink/;s/(ink) \\1/[&]/I' b.md", '[INK ink]def'],
+    ["sed -i '/\\<TWO\\>/Id' a.md", 'one\nthree\nfour\n'],
     ["sed -i 's/./X/2g' b.md", 'aXXXXX'],
     ["sed '-i*' 's/one/first/' a.md", 'first\ntwo\nthree\nfour\n'],
     ["sed -i.bak 's/one/first/' a.md", 'first\ntwo\nthree\nfour\n'],
@@ -578,7 +606,22 @@ describe('shell commands behave as bash does', () => {
     expect(store.applyToHead(document.path, await store.stagedUpdateOf(document))).toBe(expected);
   });
 
+  test('sed -i keeps the earlier edit and names the line it cannot match', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': 'draft\n', 'b.md': 'draft\nred red blue\n' }),
+      command: "sed -i -E 's/draft/final/;s/(.*) \\1/X/' a.md b.md",
+    });
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: 'sed: b.md: line 2: cannot determine the longest match\n',
+      changes: { documents: [{ path: 'a.md', text: 'final\n' }] },
+    });
+  });
+
   test.each([
+    ['s/one/start/;s/\\<(?:(abcdef))\\>/[\\2]/', '\\2 needs a \\(group\\)', 'E'],
+    ['s/one/start/;/\\<(?i:abcdef)\\>/s//X/', 'inline flags', 'E'],
+    ['s/one/start/;s/\\Q\\1{,2}\\E/X/', 'inline flags and \\Q', 'E'],
     ['s/(abc)/\\1/', 'needs a \\(group\\)'],
     ['s/abc/docs/readme.md/', "unknown option to 's': 'r'"],
     ['s/abc/docs/README.md/', "unknown option to 's': 'R'"],
@@ -587,11 +630,10 @@ describe('shell commands behave as bash does', () => {
     ['s/abc/x\n\nSecond docs\\/api/g', 'write a line break in the replacement as \\n'],
     ['s|abc|x\nline two|', 'write a line break in the replacement as \\n'],
     ['s/abc/x\nnext heading/', 'write a line break in the replacement as \\n'],
-    ['s/\\(a\\)\\10/x/', 'back-references in a pattern are not supported'],
     ['s/a**/x/', 'Invalid regular expression'],
     ['0i top', 'the first line is 1'],
-  ])('sed refuses %s before writing the first page', async (script, reason) => {
-    const result = await run(`sed -i -e '1w hits.md' -e '${script}' a.md b.md`);
+  ])('sed refuses %s before writing the first page', async (script, reason, flags = '') => {
+    const result = await run(`sed -${flags}i -e '1w hits.md' -e '${script}' a.md b.md`);
     expect(result).toMatchObject({
       exitCode: 1,
       stderr: expect.stringContaining(reason),
@@ -720,7 +762,8 @@ describe('shell commands behave as bash does', () => {
   test.each([
     ['1i\\title: x', 'title: x'],
     ['1i\\name: y', 'name: y'],
-    ['1i\\nfoo', 'nfoo'],
+    ['1i\\nfoo', '\nfoo'],
+    ['1i\\tfile', '\tfile'],
     ['1i\\n## Notes', '\n## Notes'],
     ['1i\\nThis is new.', '\nThis is new.'],
     ['1i\\n- item', '\n- item'],
@@ -769,13 +812,16 @@ describe('shell commands behave as bash does', () => {
     },
   );
 
-  test('sed -i edits a page twice when a folder link names it again', async () => {
-    const result = await runBrainCommand({
-      store: memoryStore({ 'docs/a.md': 'one\ntwo\nthree\n' }),
-      command: "ln -s docs notes && sed -i '1d' notes/a.md docs/a.md && cat docs/a.md",
-    });
-    expect(result).toMatchObject({ exitCode: 0, stdout: 'three\n' });
-  });
+  test.each(['1d', '/\\</ {1d}'])(
+    'sed -i %s edits a page twice through a folder link',
+    async (script) => {
+      const result = await runBrainCommand({
+        store: memoryStore({ 'docs/a.md': 'one\ntwo\nthree\n' }),
+        command: `ln -s docs notes && sed -i '${script}' notes/a.md docs/a.md && cat docs/a.md`,
+      });
+      expect(result).toMatchObject({ exitCode: 0, stdout: 'three\n' });
+    },
+  );
 
   test('sed reads a script page with Windows line ends', async () => {
     const result = await run(

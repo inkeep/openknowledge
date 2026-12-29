@@ -1,8 +1,154 @@
+diff --git a/packages/just-bash/src/commands/sed/checked-pattern.ts b/packages/just-bash/src/commands/sed/checked-pattern.ts
+new file mode 100644
+index 00000000..696844c1
+--- /dev/null
++++ b/packages/just-bash/src/commands/sed/checked-pattern.ts
+@@ -0,0 +1,140 @@
++import { compilePattern } from "../../regex/user-regex.js";
++import type { CheckedPattern } from "./sed-regex.js";
++
++const WORD_START = 1;
++const WORD_END = 2;
++const TEXT_END = 8;
++const TEXT_START = 16;
++const NO_BOUNDARY = 32;
++const INSIDE_WORD = 64;
++
++export const assertions: ReadonlyMap<string, string> = new Map([
++  ["\\<", "(?m:^)"],
++  ["\\>", "(?m:$)"],
++  ["\\b", "(?m:^|$)"],
++  ["\\B", "\\B"],
++  ["^", "\\b"],
++  ["$", "$"],
++]);
++
++function wordInput(text: string) {
++  const edges = new Uint8Array(text.length + 2).fill(NO_BOUNDARY);
++  for (const word of text.matchAll(/[\p{Alphabetic}\p{Nd}_]+/gu)) {
++    const start = word.index + 1;
++    const end = start + word[0].length;
++    edges[start] = WORD_START;
++    edges.fill(NO_BOUNDARY | INSIDE_WORD, start + 1, end);
++    edges[end] = WORD_END;
++  }
++  edges[1] |= TEXT_START;
++  edges[text.length + 1] |= TEXT_END;
++  let remaining = 12 * text.length + 4096;
++  const line = {
++    endPos: () => text.length + 1,
++    canCheckPrefix: () => false,
++    context: (pos: number) => edges[pos],
++    step(pos: number) {
++      if (--remaining < 0)
++        throw new SyntaxError("too much overlapping text to check for a match");
++      const code = text.codePointAt(pos - 1);
++      return code === undefined ? -8 : (code << 3) | (code > 0xffff ? 2 : 1);
++    },
++  };
++
++  return {
++    insideWord: (pos: number) => (edges[pos + 1] & INSIDE_WORD) !== 0,
++    find(pattern: ReturnType<typeof compilePattern>, start: number) {
++      const count = 2 * (pattern.groupCount() + 1);
++      const positions: number[] | null = pattern
++        .re2()
++        .doExecuteNFA(line, start + 1, 0, count);
++      return positions?.map((pos) => pos - 1);
++    },
++  };
++}
++
++function upper(text: string | undefined) {
++  return text?.replace(/./gu, (char) => {
++    const mapped = char.toUpperCase();
++    return mapped.length === char.length ? mapped : char;
++  });
++}
++
++export function* checkedMatches(
++  pattern: CheckedPattern,
++  input: string,
++  ignoreCase: boolean,
++): Generator<{ index: number; text: string; groups: string[] }> {
++  const { groups, checks } = pattern;
++  const source = ignoreCase
++    ? pattern.source.replace(/\\\\|\\p\{(?:Lowercase|Uppercase)\}/g, (token) =>
++        token === "\\\\" ? token : "\\p{Alphabetic}",
++      )
++    : pattern.source;
++  const differentFold = /[ıϴẞΐΰΩKÅﬅ]/u;
++  if (
++    ignoreCase &&
++    (differentFold.test(source) ||
++      (differentFold.test(input) && /[ikåßθωΐΰﬆ[]/iu.test(source)))
++  )
++    throw new SyntaxError("cannot determine case-insensitive match");
++  const flags = ignoreCase ? "is" : "s";
++  const regex = compilePattern(source, flags, undefined, "longest");
++  if (!pattern.hasAssertions && !regex.test(input)) return;
++  const line = wordInput(input);
++  let lazy: typeof regex | undefined;
++  let start = 0;
++  while (start <= input.length) {
++    const match = line.find(regex, start);
++    if (!match) return;
++    const [index, end] = match;
++    if (pattern.wordRepeats.some((id) => line.insideWord(match[2 * id + 1])))
++      throw new SyntaxError("cannot determine the longest match");
++    const group = (id: number) => {
++      const from = match[id * 2];
++      const to = match[id * 2 + 1];
++      if (from === undefined || to === undefined)
++        throw new SyntaxError("missing capture offsets");
++      return from < 0 ? undefined : input.slice(from, to);
++    };
++    let unequalPrefix = -1;
++    const valid =
++      !pattern.repeated &&
++      checks.every(({ capture, expected }) => {
++        const at = match[capture * 2];
++        if (at < 0) return true;
++        const original = group(expected);
++        const copy = group(capture);
++        if (original === copy) return true;
++        if (ignoreCase) return upper(original) === upper(copy);
++        if (original && !input.startsWith(original, at))
++          unequalPrefix = capture * 2 + 1;
++        return false;
++      });
++    if (!valid) {
++      if (pattern.repeated || pattern.branch)
++        throw new SyntaxError("cannot determine the longest match");
++      lazy ??= compilePattern(`(?U)${source}`, flags);
++      const other = line.find(lazy, index);
++      if (
++        !other ||
++        match.some(
++          (pos, i) => i >= 2 && i !== unequalPrefix && pos !== other[i],
++        )
++      )
++        throw new SyntaxError("cannot determine the longest match");
++    } else {
++      yield {
++        index,
++        text: input.slice(index, end),
++        groups: groups.map((id) => group(id) ?? ""),
++      };
++      if (end === index && input.charCodeAt(index) > 127 && checks.length)
++        throw new SyntaxError("empty back-reference could split a character");
++    }
++    start =
++      valid && end > index
++        ? end
++        : index + ((input.codePointAt(index) ?? 0) > 0xffff ? 2 : 1);
++  }
++}
 diff --git a/packages/just-bash/src/commands/sed/executor.ts b/packages/just-bash/src/commands/sed/executor.ts
-index 52f237c9..660111b3 100644
+index 52f237c9..857d57e9 100644
 --- a/packages/just-bash/src/commands/sed/executor.ts
 +++ b/packages/just-bash/src/commands/sed/executor.ts
-@@ -1,10 +1,14 @@
+@@ -1,10 +1,16 @@
  // Executor for sed commands
  
 -import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
@@ -10,16 +156,18 @@ index 52f237c9..660111b3 100644
  import { createUserRegex } from "../../regex/index.js";
  import { createStringBuilder } from "../../utils/string-builder.js";
 -import { breToEre, escapeForList, normalizeForJs } from "./sed-regex.js";
++import { checkedMatches } from "./checked-pattern.js";
 +import { decodeHexEscapes } from "./lexer.js";
 +import {
 +  escapeForList,
 +  LITERAL_PARENTHESIS,
-+  MISSING_GROUP,
++  missingGroup,
++  type SedPattern,
 +} from "./sed-regex.js";
  import type {
    AddressRange,
    BranchCommand,
-@@ -25,7 +29,7 @@ const DEFAULT_MAX_ITERATIONS = 10000;
+@@ -25,7 +31,7 @@ const DEFAULT_MAX_ITERATIONS = 10000;
  export function createInitialState(
    totalLines: number,
    filename?: string,
@@ -28,7 +176,7 @@ index 52f237c9..660111b3 100644
  ): SedState {
    return {
      patternSpace: "",
-@@ -40,13 +44,14 @@ export function createInitialState(
+@@ -40,13 +46,14 @@ export function createInitialState(
      errorMessage: undefined,
      appendBuffer: [],
      substitutionMade: false,
@@ -46,7 +194,7 @@ index 52f237c9..660111b3 100644
      rangeStates: rangeStates || new Map(),
      linesConsumedInCycle: 0,
    };
-@@ -62,18 +67,19 @@ function isRelativeOffset(
+@@ -62,18 +69,19 @@ function isRelativeOffset(
    return typeof address === "object" && "offset" in address;
  }
  
@@ -57,7 +205,7 @@ index 52f237c9..660111b3 100644
 -  line: string,
 -  state?: SedState,
 -): boolean {
-+function usePattern(state: SedState, pattern: string, ignoreCase = false) {
++function usePattern(state: SedState, pattern: SedPattern, ignoreCase = false) {
 +  if (pattern) state.lastPattern = { pattern, ignoreCase };
 +  const { lastPattern = { pattern, ignoreCase } } = state;
 +  return ignoreCase ? { ...lastPattern, ignoreCase } : lastPattern;
@@ -74,7 +222,7 @@ index 52f237c9..660111b3 100644
    }
    // Step address: first~step (e.g., 0~2 matches lines 0, 2, 4, ...)
    if (isStepAddress(address)) {
-@@ -82,267 +88,72 @@ function matchesAddress(
+@@ -82,267 +90,86 @@ function matchesAddress(
      return (lineNum - first) % step === 0 && lineNum >= first;
    }
    if (typeof address === "object" && "pattern" in address) {
@@ -96,7 +244,13 @@ index 52f237c9..660111b3 100644
 -      rethrowFatalExecutionError(error);
 -      return false;
 -    }
-+    const { pattern, ignoreCase } = usePattern(state, address.pattern);
++    const { pattern, ignoreCase } = usePattern(
++      state,
++      address.pattern,
++      address.ignoreCase,
++    );
++    if (typeof pattern !== "string")
++      return !checkedMatches(pattern, line, ignoreCase).next().done;
 +    return createUserRegex(pattern, ignoreCase ? "i" : "").test(line);
    }
    return false;
@@ -360,12 +514,20 @@ index 52f237c9..660111b3 100644
 -  if (range?.negated) {
 -    return !result;
 -  }
--
--  return result;
 +function isInRange(range: AddressRange | undefined, state: SedState): boolean {
 +  if (!range) return true;
 +  const selected = matchesRange(range, state);
 +  return range.negated ? !selected : selected;
++}
+ 
+-  return result;
++function* matches(pattern: SedPattern, input: string, ignoreCase: boolean) {
++  if (typeof pattern !== "string")
++    return yield* checkedMatches(pattern, input, ignoreCase);
++  const regex = createUserRegex(pattern, ignoreCase ? "gi" : "g");
++  for (let match = regex.exec(input); match; match = regex.exec(input)) {
++    yield { index: match.index, text: match[0], groups: match.slice(1) };
++  }
  }
  
 -/**
@@ -385,11 +547,10 @@ index 52f237c9..660111b3 100644
    maxLen: number,
 -): string {
 +): string | undefined {
-+  const regex = createUserRegex(pattern, ignoreCase ? "gi" : "g");
    const result = createStringBuilder();
    let totalLen = 0;
    const appendChecked = (chunk: string): void => {
-@@ -355,98 +166,48 @@ function globalReplace(
+@@ -355,98 +182,48 @@ function globalReplace(
      totalLen += chunk.length;
      result.append(chunk);
    };
@@ -459,20 +620,20 @@ index 52f237c9..660111b3 100644
 +  let previousEnd = -1;
 +  let copied = 0;
 +  const first = cmd.nthOccurrence ?? 1;
-+  for (let match = regex.exec(input); match; match = regex.exec(input)) {
-+    const empty = match[0].length === 0;
++  for (const match of matches(pattern, input, ignoreCase)) {
++    const empty = match.text.length === 0;
 +    const skip = empty && match.index === previousEnd;
 +    if (!skip) occurrence++;
-+    previousEnd = match.index + match[0].length;
++    previousEnd = match.index + match.text.length;
 +    if (skip || occurrence < first) continue;
 +
 +    appendChecked(input.slice(copied, match.index));
 +    appendChecked(
 +      processReplacement(
 +        cmd.replacement,
-+        match[0],
-+        match.slice(1),
-+        pattern.includes(LITERAL_PARENTHESIS),
++        match.text,
++        match.groups,
++        pattern,
 +        maxLen > 0 ? maxLen - totalLen : -1,
 +        maxLen,
 +      ),
@@ -506,7 +667,7 @@ index 52f237c9..660111b3 100644
    replacement: string,
    match: string,
    groups: string[],
-+  needsGroup: boolean,
++  pattern: SedPattern,
    maxLen = -1,
    limitLabelLen?: number,
  ): string {
@@ -517,7 +678,7 @@ index 52f237c9..660111b3 100644
    const appendPart = (part: string): void => {
      if (maxLen >= 0 && part.length > maxLen - totalLen) {
        throw new ExecutionLimitError(
-@@ -455,7 +216,21 @@ function processReplacement(
+@@ -455,7 +232,21 @@ function processReplacement(
        );
      }
      totalLen += part.length;
@@ -540,7 +701,7 @@ index 52f237c9..660111b3 100644
    };
    let i = 0;
  
-@@ -463,6 +238,17 @@ function processReplacement(
+@@ -463,6 +254,17 @@ function processReplacement(
      if (replacement[i] === "\\") {
        if (i + 1 < replacement.length) {
          const next = replacement[i + 1];
@@ -558,16 +719,26 @@ index 52f237c9..660111b3 100644
          if (next === "&") {
            appendPart("&");
            i += 2;
-@@ -500,6 +286,8 @@ function processReplacement(
+@@ -500,6 +302,18 @@ function processReplacement(
            continue;
          }
          if (digit >= 1 && digit <= 9) {
-+          if (needsGroup && digit > groups.length)
-+            throw new SyntaxError(MISSING_GROUP);
++          if (typeof pattern !== "string") {
++            if (digit > groups.length)
++              throw new SyntaxError(missingGroup(digit));
++            if (pattern.ambiguousGroups)
++              throw new SyntaxError(
++                "cannot determine the capture group for this match",
++              );
++          } else if (
++            digit > groups.length &&
++            pattern.includes(LITERAL_PARENTHESIS)
++          )
++            throw new SyntaxError(missingGroup());
            appendPart(groups[digit - 1] || "");
            i += 2;
            continue;
-@@ -517,8 +305,14 @@ function processReplacement(
+@@ -517,8 +331,14 @@ function processReplacement(
        continue;
      }
  
@@ -584,7 +755,7 @@ index 52f237c9..660111b3 100644
    }
  
    return result.finish();
-@@ -554,13 +348,33 @@ function recordBufferedOutput(
+@@ -554,13 +374,33 @@ function recordBufferedOutput(
    state.bufferedOutputChars = next;
  }
  
@@ -620,7 +791,7 @@ index 52f237c9..660111b3 100644
    // Labels don't have addresses and are handled separately
    if (cmd.type === "label") {
      state.coverage?.hit(`sed:cmd:${cmd.type}`);
-@@ -568,135 +382,29 @@ function executeCommand(
+@@ -568,135 +408,29 @@ function executeCommand(
    }
  
    // Check if command applies to current line
@@ -771,7 +942,7 @@ index 52f237c9..660111b3 100644
        }
        break;
      }
-@@ -704,7 +412,7 @@ function executeCommand(
+@@ -704,7 +438,7 @@ function executeCommand(
      case "print":
        // p - immediately print pattern space
        recordBufferedOutput(state, state.patternSpace, limits);
@@ -780,7 +951,7 @@ index 52f237c9..660111b3 100644
        break;
  
      case "printFirstLine": {
-@@ -715,7 +423,7 @@ function executeCommand(
+@@ -715,7 +449,7 @@ function executeCommand(
            ? state.patternSpace.slice(0, newlineIdx)
            : state.patternSpace;
        recordBufferedOutput(state, line, limits);
@@ -789,7 +960,7 @@ index 52f237c9..660111b3 100644
        break;
      }
  
-@@ -748,24 +456,31 @@ function executeCommand(
+@@ -748,24 +482,31 @@ function executeCommand(
        break;
  
      case "insert":
@@ -827,7 +998,7 @@ index 52f237c9..660111b3 100644
        // H - Append pattern space to hold space (with newline)
        if (state.holdSpace) {
          state.holdSpace += `\n${state.patternSpace}`;
-@@ -782,9 +497,11 @@ function executeCommand(
+@@ -782,9 +523,11 @@ function executeCommand(
      case "get":
        // g - Copy hold space to pattern space
        state.patternSpace = state.holdSpace;
@@ -839,7 +1010,7 @@ index 52f237c9..660111b3 100644
        // G - Append hold space to pattern space (with newline)
        state.patternSpace += `\n${state.holdSpace}`;
        checkSpaceSize(
-@@ -799,6 +516,10 @@ function executeCommand(
+@@ -799,6 +542,10 @@ function executeCommand(
        const temp = state.patternSpace;
        state.patternSpace = state.holdSpace;
        state.holdSpace = temp;
@@ -850,7 +1021,7 @@ index 52f237c9..660111b3 100644
        break;
      }
  
-@@ -810,31 +531,30 @@ function executeCommand(
+@@ -810,31 +557,30 @@ function executeCommand(
  
      case "quit":
        state.quit = true;
@@ -889,7 +1060,7 @@ index 52f237c9..660111b3 100644
        }
        break;
  
-@@ -888,21 +608,14 @@ function executeCommand(
+@@ -888,21 +634,14 @@ function executeCommand(
      }
  
      case "readFile":
@@ -914,7 +1085,7 @@ index 52f237c9..660111b3 100644
        break;
  
      case "writeFirstLine": {
-@@ -912,10 +625,7 @@ function executeCommand(
+@@ -912,10 +651,7 @@ function executeCommand(
          newlineIdx !== -1
            ? state.patternSpace.slice(0, newlineIdx)
            : state.patternSpace;
@@ -926,7 +1097,7 @@ index 52f237c9..660111b3 100644
        break;
      }
  
-@@ -937,7 +647,8 @@ function executeCommand(
+@@ -937,7 +673,8 @@ function executeCommand(
  
      case "lineNumber":
        // = - Print line number
@@ -936,7 +1107,7 @@ index 52f237c9..660111b3 100644
        break;
  
      case "branch":
-@@ -970,8 +681,8 @@ function executeTransliterate(
+@@ -970,8 +707,8 @@ function executeTransliterate(
  }
  
  export interface ExecuteContext {
@@ -946,7 +1117,7 @@ index 52f237c9..660111b3 100644
  }
  
  export function executeCommands(
-@@ -1007,85 +718,37 @@ export function executeCommands(
+@@ -1007,85 +744,37 @@ export function executeCommands(
  
      const cmd = commands[i];
  
@@ -1053,7 +1224,7 @@ index 52f237c9..660111b3 100644
          }
        }
        i++;
-@@ -1096,16 +759,7 @@ export function executeCommands(
+@@ -1096,16 +785,7 @@ export function executeCommands(
      if (cmd.type === "branch") {
        const branchCmd = cmd as BranchCommand;
        // Check if address matches
@@ -1071,7 +1242,7 @@ index 52f237c9..660111b3 100644
          state.coverage?.hit("sed:cmd:branch");
          if (branchCmd.label) {
            const target = labelIndex.get(branchCmd.label);
-@@ -1118,6 +772,7 @@ export function executeCommands(
+@@ -1118,6 +798,7 @@ export function executeCommands(
            break;
          }
          // Branch without label means jump to end
@@ -1079,7 +1250,7 @@ index 52f237c9..660111b3 100644
          break;
        }
        i++;
-@@ -1127,16 +782,7 @@ export function executeCommands(
+@@ -1127,16 +808,7 @@ export function executeCommands(
      if (cmd.type === "branchOnSubst") {
        const branchCmd = cmd as BranchOnSubstCommand;
        // Check if address matches
@@ -1097,7 +1268,7 @@ index 52f237c9..660111b3 100644
          state.coverage?.hit("sed:cmd:branchOnSubst");
          if (state.substitutionMade) {
            state.substitutionMade = false; // Reset flag
-@@ -1151,6 +797,7 @@ export function executeCommands(
+@@ -1151,6 +823,7 @@ export function executeCommands(
              break;
            }
            // Branch without label means jump to end
@@ -1105,7 +1276,7 @@ index 52f237c9..660111b3 100644
            break;
          }
        }
-@@ -1162,16 +809,7 @@ export function executeCommands(
+@@ -1162,16 +835,7 @@ export function executeCommands(
      if (cmd.type === "branchOnNoSubst") {
        const branchCmd = cmd as BranchOnNoSubstCommand;
        // Check if address matches
@@ -1123,7 +1294,7 @@ index 52f237c9..660111b3 100644
          state.coverage?.hit("sed:cmd:branchOnNoSubst");
          if (!state.substitutionMade) {
            if (branchCmd.label) {
-@@ -1185,6 +823,7 @@ export function executeCommands(
+@@ -1185,6 +849,7 @@ export function executeCommands(
              break;
            }
            // Branch without label means jump to end
@@ -1131,7 +1302,7 @@ index 52f237c9..660111b3 100644
            break;
          }
        }
-@@ -1195,23 +834,14 @@ export function executeCommands(
+@@ -1195,23 +860,14 @@ export function executeCommands(
      // Grouped commands - execute recursively
      if (cmd.type === "group") {
        const groupCmd = cmd as GroupCommand;
@@ -1158,13 +1329,15 @@ index 52f237c9..660111b3 100644
            if (target !== undefined) {
              // Found the label in this scope - execute the branch
 diff --git a/packages/just-bash/src/commands/sed/lexer.ts b/packages/just-bash/src/commands/sed/lexer.ts
-index 2417cf36..202a97d0 100644
+index 2417cf36..8ce21d9d 100644
 --- a/packages/just-bash/src/commands/sed/lexer.ts
 +++ b/packages/just-bash/src/commands/sed/lexer.ts
-@@ -8,6 +8,31 @@
+@@ -7,6 +7,32 @@
+  */
  
  import { ExecutionLimitError } from "../../interpreter/errors.js";
- 
++import { hasChecks, namedClass } from "./sed-regex.js";
++
 +export function decodeHexEscapes(
 +  text: string,
 +  start: number,
@@ -1189,11 +1362,10 @@ index 2417cf36..202a97d0 100644
 +    `unknown option to 's': '${letter}' (write ';${letter}' to run it as a command, or use another delimiter when the text holds a '${delimiter}')`,
 +  );
 +}
-+
+ 
  export enum SedTokenType {
    // Addresses
-   NUMBER = "NUMBER",
-@@ -53,6 +78,7 @@ export interface SedToken {
+@@ -53,6 +79,7 @@ export interface SedToken {
    pattern?: string;
    replacement?: string;
    flags?: string;
@@ -1201,7 +1373,7 @@ index 2417cf36..202a97d0 100644
    source?: string;
    dest?: string;
    text?: string;
-@@ -71,11 +97,14 @@ export class SedLexer {
+@@ -71,11 +98,14 @@ export class SedLexer {
    private pos = 0;
    private line = 1;
    private column = 1;
@@ -1216,7 +1388,33 @@ index 2417cf36..202a97d0 100644
    ) {
      this.input = input;
    }
-@@ -643,27 +672,23 @@ export class SedLexer {
+@@ -365,6 +395,8 @@ export class SedLexer {
+         if (this.peek() === "]") {
+           pattern += this.advance(); // ] at start is literal
+         }
++      } else if (ch === "[" && inBracket) {
++        pattern += this.take(namedClass) || this.advance();
+       } else if (ch === "]" && inBracket) {
+         inBracket = false;
+         pattern += this.advance();
+@@ -379,6 +411,7 @@ export class SedLexer {
+ 
+     return {
+       type: SedTokenType.PATTERN,
++      flags: hasChecks(pattern) ? this.take(/[ \t]*I/y).trimStart() : "",
+       value: pattern,
+       pattern,
+       line: startLine,
+@@ -588,6 +621,8 @@ export class SedLexer {
+         if (this.peek() === "]") {
+           pattern += this.advance(); // ] at start is literal
+         }
++      } else if (ch === "[" && inBracket) {
++        pattern += this.take(namedClass) || this.advance();
+       } else if (ch === "]" && inBracket) {
+         inBracket = false;
+         pattern += this.advance();
+@@ -643,27 +678,23 @@ export class SedLexer {
        }
      }
  
@@ -1260,7 +1458,7 @@ index 2417cf36..202a97d0 100644
  
      return {
        type: SedTokenType.SUBSTITUTE,
-@@ -671,11 +696,58 @@ export class SedLexer {
+@@ -671,11 +702,58 @@ export class SedLexer {
        pattern,
        replacement,
        flags,
@@ -1319,7 +1517,7 @@ index 2417cf36..202a97d0 100644
    private readTransliterate(startLine: number, startColumn: number): SedToken {
      // Already consumed 'y'
      const delimiter = this.advance();
-@@ -712,29 +784,6 @@ export class SedLexer {
+@@ -712,29 +790,6 @@ export class SedLexer {
      }
      this.advance(); // skip closing delimiter
  
@@ -1349,7 +1547,7 @@ index 2417cf36..202a97d0 100644
      return {
        type: SedTokenType.TRANSLITERATE,
        value: `y${delimiter}${source}${delimiter}${dest}${delimiter}`,
-@@ -760,72 +809,31 @@ export class SedLexer {
+@@ -760,72 +815,31 @@ export class SedLexer {
        this.advance();
      }
  
@@ -1367,7 +1565,7 @@ index 2417cf36..202a97d0 100644
 -      if (this.peek() === "\n") {
 -        this.advance();
 -      }
-+    if (this.take(/\\(?![nt](?![a-z]))/y)) {
++    if (this.take(/\\(?!n(?![aeiouy])|t(?![aehiorsuwy]))/y)) {
 +      if (!this.peek()) return this.makeToken(SedTokenType.TEXT_CMD, cmd);
 +      if (this.peek() === "\n") this.advance();
      }
@@ -1441,12 +1639,13 @@ index 2417cf36..202a97d0 100644
        type: SedTokenType.TEXT_CMD,
        value: cmd,
 diff --git a/packages/just-bash/src/commands/sed/parser.ts b/packages/just-bash/src/commands/sed/parser.ts
-index 60e6e490..56ea5b1e 100644
+index 60e6e490..926159d9 100644
 --- a/packages/just-bash/src/commands/sed/parser.ts
 +++ b/packages/just-bash/src/commands/sed/parser.ts
-@@ -1,13 +1,27 @@
+@@ -1,13 +1,29 @@
  // Parser for sed scripts using lexer-based tokenization
  
++import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
  import { ExecutionLimitError } from "../../interpreter/errors.js";
 +import { createUserRegex } from "../../regex/index.js";
  import { utf8ByteLength } from "../printf/escapes.js";
@@ -1459,10 +1658,11 @@ index 60e6e490..56ea5b1e 100644
 +  unknownFlag,
 +} from "./lexer.js";
 +import {
-+  breToEre,
++  hasChecks,
 +  LITERAL_PARENTHESIS,
-+  MISSING_GROUP,
++  missingGroup,
 +  normalizeForJs,
++  type SedPattern,
 +} from "./sed-regex.js";
  import type { AddressRange, SedAddress, SedCommand } from "./types.js";
  
@@ -1473,7 +1673,7 @@ index 60e6e490..56ea5b1e 100644
  }
  
  // @banned-pattern-ignore: V8 call-stack invariant for recursive sed group parsing
-@@ -18,6 +32,7 @@ class SedParser {
+@@ -18,6 +34,7 @@ class SedParser {
    private pos = 0;
    private extendedRegex = false;
    private groupDepth = 0;
@@ -1481,7 +1681,7 @@ index 60e6e490..56ea5b1e 100644
  
    constructor(
      private scripts: string[],
-@@ -26,21 +41,28 @@ class SedParser {
+@@ -26,21 +43,28 @@ class SedParser {
        maxStringLength: number;
        maxArrayElements: number;
      },
@@ -1510,7 +1710,7 @@ index 60e6e490..56ea5b1e 100644
  
        while (!this.isAtEnd()) {
          // Skip empty tokens
-@@ -59,6 +81,10 @@ class SedParser {
+@@ -59,6 +83,10 @@ class SedParser {
          }
          if (result.command) {
            allCommands.push(result.command);
@@ -1521,7 +1721,7 @@ index 60e6e490..56ea5b1e 100644
          }
          // Defense-in-depth: if parseCommand() didn't consume any tokens,
          // force advance to prevent infinite loops on unexpected input.
-@@ -71,7 +97,7 @@ class SedParser {
+@@ -71,7 +99,7 @@ class SedParser {
        }
      }
  
@@ -1530,7 +1730,7 @@ index 60e6e490..56ea5b1e 100644
    }
  
    private parseCommand(): { command: SedCommand | null; error?: string } {
-@@ -83,14 +109,12 @@ class SedParser {
+@@ -83,14 +111,12 @@ class SedParser {
        return { command: null, error: addressResult.error };
      }
  
@@ -1547,7 +1747,7 @@ index 60e6e490..56ea5b1e 100644
      }
  
      // Skip whitespace tokens
-@@ -112,7 +136,113 @@ class SedParser {
+@@ -112,7 +138,113 @@ class SedParser {
        return { command: null };
      }
  
@@ -1661,7 +1861,7 @@ index 60e6e490..56ea5b1e 100644
  
      switch (token.type) {
        case SedTokenType.COMMAND:
-@@ -159,6 +289,7 @@ class SedParser {
+@@ -159,6 +291,7 @@ class SedParser {
              type: "readFile",
              address,
              filename: token.filename || "",
@@ -1669,7 +1869,7 @@ index 60e6e490..56ea5b1e 100644
            },
          };
  
-@@ -169,6 +300,7 @@ class SedParser {
+@@ -169,6 +302,7 @@ class SedParser {
              type: "readFileLine",
              address,
              filename: token.filename || "",
@@ -1677,7 +1877,7 @@ index 60e6e490..56ea5b1e 100644
            },
          };
  
-@@ -261,9 +393,13 @@ class SedParser {
+@@ -261,9 +395,13 @@ class SedParser {
        case "N":
          return { command: { type: "nextAppend", address } };
        case "q":
@@ -1693,7 +1893,7 @@ index 60e6e490..56ea5b1e 100644
        case "z":
          return { command: { type: "zap", address } };
        case "=":
-@@ -284,24 +420,44 @@ class SedParser {
+@@ -284,24 +422,50 @@ class SedParser {
    ): { command: SedCommand | null; error?: string } {
      this.advance();
  
@@ -1719,13 +1919,19 @@ index 60e6e490..56ea5b1e 100644
 +        lastReference = Math.max(lastReference, Number(next));
 +      i++;
 +    }
-+    if (lastReference && pattern.includes(LITERAL_PARENTHESIS)) {
++    if (typeof pattern !== "string" && lastReference > pattern.groups.length)
++      return { command: null, error: missingGroup(lastReference) };
++    if (
++      lastReference &&
++      typeof pattern === "string" &&
++      pattern.includes(LITERAL_PARENTHESIS)
++    ) {
 +      const matchWithEmptyAlternative = createUserRegex(`${pattern}|`).exec("");
 +      if (
 +        !matchWithEmptyAlternative ||
 +        lastReference >= matchWithEmptyAlternative.length
 +      )
-+        return { command: null, error: MISSING_GROUP };
++        return { command: null, error: missingGroup() };
      }
  
 +    const flags = token.flags || "";
@@ -1748,7 +1954,7 @@ index 60e6e490..56ea5b1e 100644
        },
      };
    }
-@@ -334,7 +490,10 @@ class SedParser {
+@@ -334,7 +498,10 @@ class SedParser {
      address?: AddressRange,
    ): { command: SedCommand | null; error?: string } {
      const cmd = token.value as string;
@@ -1760,24 +1966,29 @@ index 60e6e490..56ea5b1e 100644
  
      switch (cmd) {
        case "a":
-@@ -441,6 +600,28 @@ class SedParser {
+@@ -441,6 +608,33 @@ class SedParser {
      return { address: { start, end } };
    }
  
-+  private pattern(raw: string, extended = this.extendedRegex): string {
-+    const pattern = normalizeForJs(extended ? raw : breToEre(raw));
++  private pattern(raw: string, extended = this.extendedRegex): SedPattern {
++    const pattern = normalizeForJs(raw, extended);
 +    if (pattern) {
 +      this.hasPattern = true;
-+      createUserRegex(pattern);
++      createUserRegex(typeof pattern === "string" ? pattern : pattern.source);
 +    }
 +    return pattern;
 +  }
 +
-+  private addressPattern(raw: string): string {
++  private addressPattern(raw: string): SedPattern {
 +    try {
 +      return this.pattern(raw);
 +    } catch (error) {
-+      if (!this.extendedRegex || !(error instanceof SyntaxError)) throw error;
++      if (
++        !this.extendedRegex ||
++        !(error instanceof SyntaxError) ||
++        hasChecks(raw)
++      )
++        throw error;
 +      try {
 +        return this.pattern(raw, false);
 +      } catch {
@@ -1789,12 +2000,15 @@ index 60e6e490..56ea5b1e 100644
    private parseAddress(): SedAddress | undefined {
      const token = this.peek();
  
-@@ -455,14 +636,12 @@ class SedParser {
+@@ -455,14 +649,15 @@ class SedParser {
  
        case SedTokenType.PATTERN:
          this.advance();
 -        return { pattern: token.pattern || (token.value as string) };
-+        return { pattern: this.addressPattern(token.pattern || "") };
++        return {
++          pattern: this.addressPattern(token.pattern || ""),
++          ignoreCase: token.flags === "I",
++        };
  
        case SedTokenType.STEP:
          this.advance();
@@ -1807,7 +2021,7 @@ index 60e6e490..56ea5b1e 100644
  
        case SedTokenType.RELATIVE_OFFSET:
          this.advance();
-@@ -504,10 +683,6 @@ class SedParser {
+@@ -504,10 +699,6 @@ class SedParser {
   * Parse multiple sed scripts into a list of commands.
   * This is the main entry point for parsing sed scripts.
   *
@@ -1818,7 +2032,7 @@ index 60e6e490..56ea5b1e 100644
   * Handles backslash continuation across -e arguments:
   * - If a script ends with \, the next script is treated as continuation
   */
-@@ -518,8 +693,8 @@ export function parseMultipleScripts(
+@@ -518,8 +709,8 @@ export function parseMultipleScripts(
  ): {
    commands: SedCommand[];
    error?: string;
@@ -1828,7 +2042,7 @@ index 60e6e490..56ea5b1e 100644
  } {
    if (limits) {
      if (scripts.length > limits.maxArrayElements) {
-@@ -539,56 +714,26 @@ export function parseMultipleScripts(
+@@ -539,56 +730,27 @@ export function parseMultipleScripts(
        }
      }
    }
@@ -1895,13 +2109,14 @@ index 60e6e490..56ea5b1e 100644
 +  try {
 +    result = parser.parse();
 +  } catch (error) {
++    rethrowFatalExecutionError(error);
 +    if (!(error instanceof SyntaxError)) throw error;
 +    return { commands: [], error: error.message };
 +  }
  
    // Validate that all branch targets exist
    if (!result.error && result.commands.length > 0) {
-@@ -598,7 +743,6 @@ export function parseMultipleScripts(
+@@ -598,7 +760,6 @@ export function parseMultipleScripts(
          commands: [],
          error: labelError,
          silentMode,
@@ -1909,7 +2124,7 @@ index 60e6e490..56ea5b1e 100644
        };
      }
    }
-@@ -606,7 +750,6 @@ export function parseMultipleScripts(
+@@ -606,7 +767,6 @@ export function parseMultipleScripts(
    return {
      ...result,
      silentMode,
@@ -1918,21 +2133,195 @@ index 60e6e490..56ea5b1e 100644
  }
  
 diff --git a/packages/just-bash/src/commands/sed/sed-regex.ts b/packages/just-bash/src/commands/sed/sed-regex.ts
-index c8af6918..cb2f425d 100644
+index c8af6918..875ccf56 100644
 --- a/packages/just-bash/src/commands/sed/sed-regex.ts
 +++ b/packages/just-bash/src/commands/sed/sed-regex.ts
-@@ -26,6 +26,10 @@ const POSIX_CLASSES = new Map<string, string>([
+@@ -2,8 +2,8 @@
+  * Regex conversion utilities for sed command
+  */
+ 
+-import { ExecutionLimitError } from "../../interpreter/errors.js";
+-import { DEFAULT_MAX_REGEX_PATTERN_LENGTH } from "../../regex/index.js";
++import { assertPatternLength, type RegexLike } from "../../regex/index.js";
++import { assertions } from "./checked-pattern.js";
+ 
+ /** POSIX character class to JavaScript regex mapping (Map prevents prototype pollution) */
+ const POSIX_CLASSES = new Map<string, string>([
+@@ -26,19 +26,166 @@ const POSIX_CLASSES = new Map<string, string>([
  // @banned-pattern-ignore: static invariant derived from the longest key in POSIX_CLASSES ("xdigit")
  const MAX_POSIX_CLASS_NAME_LENGTH = 6;
  
++const WORD = "\\p{Alphabetic}\\p{Nd}_";
++const SPACE: string =
++  "\t-\r \u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000";
++const shorthand = new Map([
++  ["\\w", `[${WORD}]`],
++  ["\\W", `[^${WORD}]`],
++  ["\\s", `[${SPACE}]`],
++  ["\\S", `[^${SPACE}]`],
++]);
++
++const CHECKED_CLASSES = new Map([
++  ...POSIX_CLASSES,
++  ["alpha", "\\p{Alphabetic}"],
++  ["alnum", "\\p{Alphabetic}\\p{Nd}"],
++  ["lower", "\\p{Lowercase}"],
++  ["upper", "\\p{Uppercase}"],
++  ["space", SPACE],
++]);
++
++export const namedClass: Pick<RegexLike, "exec" | "test" | "lastIndex"> =
++  /\[:([a-z]{1,6}):\]/y;
++
++export function hasChecks(pattern: string): boolean {
++  let bracket = false;
++  for (let i = 0; i < pattern.length; i++) {
++    if (pattern[i] === "\\") {
++      const next = pattern[++i];
++      if (bracket) continue;
++      if (/[<>1-9]/.test(next)) return true;
++      if (next === "Q") {
++        const end = pattern.indexOf("\\E", i + 1);
++        if (end < 0) return false;
++        i = end + 1;
++      }
++    } else if (pattern[i] === "[" && !bracket) {
++      bracket = true;
++      if (pattern[i + 1] === "^") i++;
++      if (pattern[i + 1] === "]") i++;
++    } else if (pattern[i] === "[") {
++      namedClass.lastIndex = i;
++      if (namedClass.test(pattern)) i = namedClass.lastIndex - 1;
++    } else if (pattern[i] === "]") bracket = false;
++  }
++  return false;
++}
++
++export interface CheckedPattern {
++  source: string;
++  groups: number[];
++  checks: { capture: number; expected: number }[];
++  repeated: boolean;
++  ambiguousGroups: boolean;
++  branch: boolean;
++  hasAssertions: boolean;
++  wordRepeats: number[];
++}
++
++export type SedPattern = string | CheckedPattern;
++
++function unsupportedBesideChecks() {
++  return new SyntaxError(
++    "inline flags and \\Q are not supported with word edges or back-references",
++  );
++}
++
++function quantifierKind(token = "") {
++  if (token === "{1}" || token === "{1,1}") return "";
++  if (token === "{0,1}") return "?";
++  return token;
++}
++
++function checkedPattern(tokens: string[]): CheckedPattern {
++  let source = "";
++  let captures = 0;
++  const groups: number[] = [];
++  const checks: CheckedPattern["checks"] = [];
++  let lastVariable = -1;
++  let repeated = false;
++  let branch = false;
++  let ambiguousGroups = false;
++  let replay = "";
++  let hasAssertions = false;
++  const wordRepeats: number[] = [];
++  const copies = new Map<number, string>();
++  const open: { id: number; from: number; checks: number; at: number }[] = [];
++  for (const [i, part] of tokens.entries()) {
++    let token = shorthand.get(part) ?? part;
++    const next = quantifierKind(tokens[i + 1]);
++    const quantified = /^[*+?{]/.test(next);
++    const assertion = assertions.get(token);
++    if (assertion) {
++      if (/^[*+?{]/.test(tokens[i + 1]))
++        throw new SyntaxError("invalid boundary repetition");
++      hasAssertions = true;
++      source += assertion;
++      continue;
++    }
++    if (/^\\[1-9]$/.test(token)) {
++      const id = Number(token[1]);
++      const copy = copies.get(id);
++      if (copy === undefined)
++        throw new SyntaxError(`invalid back-reference in pattern: ${token}`);
++      checks.push({ capture: ++captures, expected: groups[id - 1] });
++      repeated ||= quantified;
++      token = `(${copy})`;
++      replay += `(?:${copy})`;
++      assertPatternLength(replay.length);
++    } else if (token.startsWith("(")) {
++      const id = token === "(?:" ? 0 : groups.push(++captures);
++      replay += "(?:";
++      open.push({ id, at: i, from: replay.length, checks: checks.length });
++    } else {
++      if (token === ")") {
++        const group = open.pop();
++        if (!group) throw new SyntaxError("unmatched parenthesis");
++        if (group.id && group.id <= 9)
++          copies.set(group.id, replay.slice(group.from));
++        repeated ||= quantified && group.checks < checks.length;
++        if (group.id && /^[+{]/.test(next) && tokens[group.at + 1] === "\\<")
++          wordRepeats.push(groups[group.id - 1]);
++        if (/^[*+{]/.test(next) && lastVariable > group.at) {
++          ambiguousGroups = true;
++          repeated = true;
++        }
++      }
++      replay += token;
++      if (/^[*+?{|]/.test(quantifierKind(token))) lastVariable = i;
++      if (token === "|" && !open.length) ambiguousGroups = true;
++      branch ||= token === "|" || (token === ")" && quantified);
++    }
++    source += token;
++  }
++  return {
++    source,
++    groups,
++    checks,
++    repeated: repeated && checks.length > 0,
++    ambiguousGroups,
++    branch,
++    wordRepeats,
++    hasAssertions,
++  };
++}
++
 +export const LITERAL_PARENTHESIS = "\\(";
-+export const MISSING_GROUP =
-+  "invalid backreference (\\1 needs a \\(group\\) in the pattern, or (group) with -E)";
++export function missingGroup(id = 1): string {
++  return `invalid backreference (\\${id} needs a \\(group\\) in the pattern, or (group) with -E)`;
++}
 +
  /**
   * Convert Basic Regular Expression (BRE) to Extended Regular Expression (ERE).
   * In BRE: +, ?, |, (, ) are literal; \+, \?, \|, \(, \) are special
-@@ -47,6 +51,7 @@ export function breToEre(pattern: string): string {
+  * In ERE: +, ?, |, (, ) are special; \+, \?, \|, \(, \) are literal
+  * Also converts POSIX character classes to JavaScript equivalents.
+  */
+-export function breToEre(pattern: string): string {
+-  if (pattern.length > DEFAULT_MAX_REGEX_PATTERN_LENGTH) {
+-    throw new ExecutionLimitError(
+-      `regular expression pattern length limit exceeded (${DEFAULT_MAX_REGEX_PATTERN_LENGTH})`,
+-      "regex_size",
+-    );
+-  }
++export function breToEre(
++  pattern: string,
++  classes: ReadonlyMap<string, string> = POSIX_CLASSES,
++): string {
++  assertPatternLength(pattern.length);
+ 
+   // This conversion handles the main differences between BRE and ERE:
+   // 1. Unescape BRE special chars (\+, \?, \|, \(, \)) to make them special in ERE
+@@ -47,6 +194,7 @@ export function breToEre(pattern: string): string {
  
    let result = "";
    let i = 0;
@@ -1940,7 +2329,34 @@ index c8af6918..cb2f425d 100644
    let inBracket = false;
    // Monotonic caches for next `:]]` and `:]` indices (-2 = unknown, -1 = none left)
    let nextCloseStandalone = -2;
-@@ -165,18 +170,27 @@ export function breToEre(pattern: string): string {
+@@ -69,7 +217,7 @@ export function breToEre(pattern: string): string {
+           nextCloseStandalone - (i + 3) <= MAX_POSIX_CLASS_NAME_LENGTH
+         ) {
+           const className = pattern.slice(i + 3, nextCloseStandalone);
+-          const jsClass = POSIX_CLASSES.get(className);
++          const jsClass = classes.get(className);
+           if (jsClass) {
+             result += `[${jsClass}]`;
+             i = nextCloseStandalone + 3;
+@@ -93,7 +241,7 @@ export function breToEre(pattern: string): string {
+           nextCloseStandalone - (i + 4) <= MAX_POSIX_CLASS_NAME_LENGTH
+         ) {
+           const className = pattern.slice(i + 4, nextCloseStandalone);
+-          const jsClass = POSIX_CLASSES.get(className);
++          const jsClass = classes.get(className);
+           if (jsClass) {
+             result += `[^${jsClass}]`;
+             i = nextCloseStandalone + 3;
+@@ -144,7 +292,7 @@ export function breToEre(pattern: string): string {
+           nextClosePosix - (i + 2) <= MAX_POSIX_CLASS_NAME_LENGTH
+         ) {
+           const className = pattern.slice(i + 2, nextClosePosix);
+-          const jsClass = POSIX_CLASSES.get(className);
++          const jsClass = classes.get(className);
+           if (jsClass) {
+             result += jsClass;
+             i = nextClosePosix + 2;
+@@ -165,18 +313,27 @@ export function breToEre(pattern: string): string {
        continue;
      }
  
@@ -1974,7 +2390,7 @@ index c8af6918..cb2f425d 100644
            i += 2;
            continue;
          }
-@@ -221,31 +235,22 @@ export function breToEre(pattern: string): string {
+@@ -221,31 +378,22 @@ export function breToEre(pattern: string): string {
        continue;
      }
  
@@ -2015,22 +2431,87 @@ index c8af6918..cb2f425d 100644
          result += "\\$"; // Escape to make it literal in ERE
          i++;
          continue;
-@@ -296,6 +301,15 @@ export function normalizeForJs(pattern: string): string {
+@@ -266,19 +414,31 @@ export function breToEre(pattern: string): string {
+  * Handles:
+  * - {,n} → {0,n} (GNU extension: "0 to n times")
+  */
+-export function normalizeForJs(pattern: string): string {
+-  if (pattern.length > DEFAULT_MAX_REGEX_PATTERN_LENGTH) {
+-    throw new ExecutionLimitError(
+-      `regular expression pattern length limit exceeded (${DEFAULT_MAX_REGEX_PATTERN_LENGTH})`,
+-      "regex_size",
+-    );
+-  }
++export function normalizeForJs(raw: string, extended = true): SedPattern {
++  assertPatternLength(raw.length);
++  const checked = hasChecks(raw);
++  const pattern = extended
++    ? raw
++    : breToEre(raw, checked ? CHECKED_CLASSES : POSIX_CLASSES);
++  assertPatternLength(pattern.length);
+   // Convert {,n} to {0,n} - handles quantifiers like {,2} meaning "0 to 2 times"
+   // Be careful not to match inside bracket expressions
+   let result = "";
+   let inBracket = false;
++  const tokens: string[] = [];
++  const special = /\(\?(?:P?<\w+>|:)|(\(\?[imsU)-]|\\Q)|\{(?:1(?:,1)?|0?,1)\}/y;
+ 
+   for (let i = 0; i < pattern.length; i++) {
++    if (checked && !inBracket) {
++      special.lastIndex = i;
++      const found = special.exec(pattern);
++      if (found) {
++        if (found[1]) throw unsupportedBesideChecks();
++        tokens.push(found[0] === "{,1}" ? "{0,1}" : found[0]);
++        i = special.lastIndex - 1;
++        continue;
++      }
++    }
+     if (pattern[i] === "[" && !inBracket) {
+       inBracket = true;
+       result += "[";
+@@ -293,9 +453,24 @@ export function normalizeForJs(pattern: string): string {
+         i++;
+       }
+       i--; // Will be incremented by loop
++    } else if (checked && inBracket && pattern[i] === "[") {
++      namedClass.lastIndex = i;
++      const found = namedClass.exec(pattern);
++      if (found) {
++        result += CHECKED_CLASSES.get(found[1]) ?? found[0];
++        i = namedClass.lastIndex - 1;
++      } else result += "[";
      } else if (pattern[i] === "]" && inBracket) {
        inBracket = false;
        result += "]";
-+    } else if (!inBracket && pattern[i] === "\\" && i + 1 < pattern.length) {
++    } else if (
++      (!inBracket || checked) &&
++      pattern[i] === "\\" &&
++      i + 1 < pattern.length
++    ) {
 +      const escaped = pattern[++i];
-+      if (escaped === "<" || escaped === ">")
-+        throw new SyntaxError(
-+          `\\${escaped} is unsupported (\\b matches at both ends of a word)`,
-+        );
-+      if (escaped >= "1" && escaped <= "9")
-+        throw new SyntaxError("back-references in a pattern are not supported");
++      if (!checked && /[<>1-9]/.test(escaped)) throw unsupportedBesideChecks();
 +      result += `\\${escaped}`;
      } else if (!inBracket && pattern[i] === "{" && pattern[i + 1] === ",") {
        // Found {,n} pattern - convert to {0,n}
        result += "{0,";
+@@ -303,9 +478,15 @@ export function normalizeForJs(pattern: string): string {
+     } else {
+       result += pattern[i];
+     }
++    if (checked && !inBracket) {
++      tokens.push(result);
++      result = "";
++    }
+   }
+ 
+-  return result;
++  if (!checked) return result;
++  if (result) tokens.push(result);
++  return checkedPattern(tokens);
+ }
+ 
+ /**
 diff --git a/packages/just-bash/src/commands/sed/sed.commands.test.ts b/packages/just-bash/src/commands/sed/sed.commands.test.ts
 index f9a82112..dde5d971 100644
 --- a/packages/just-bash/src/commands/sed/sed.commands.test.ts
@@ -2094,8 +2575,231 @@ index 66f3f80f..cadaef47 100644
      });
    });
  
+diff --git a/packages/just-bash/src/commands/sed/sed.patterns.test.ts b/packages/just-bash/src/commands/sed/sed.patterns.test.ts
+new file mode 100644
+index 00000000..1d4071a3
+--- /dev/null
++++ b/packages/just-bash/src/commands/sed/sed.patterns.test.ts
+@@ -0,0 +1,217 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++async function expectEdit(command: string, stdin: string, stdout: string) {
++  const result = await new Bash().exec(command, { stdin });
++  expect(result).toMatchObject({ exitCode: 0, stdout, stderr: "" });
++}
++
++describe("sed pattern matches", () => {
++  it.each([
++    [
++      "s/^-/+/;s/\\<red\\>/[&]/2gI",
++      "- blue\n- red redé red_ RED red",
++      "+ blue\n+ red redé red_ [RED] [red]",
++    ],
++    ["s/\\<.*\\</1/", "one\ntwo", "1one\n1two"],
++    ["s/\\<[[:lower:]]\\+\\>/X/gI", "東京\nÉté", "X\nX"],
++    ["s/\\<w.*\\>/X/", "Wait — we win!", "Wait — X!"],
++    ["s/\\<todo\\>/done/gI", "TODO: ışık", "done: ışık"],
++    ["s/\\(.\\) \\1/X/gI", "σ ς and s ſ", "X and X"],
++    ["s/\\(\\w\\+\\) \\1$/X/gI", "ß SS", "ß SS"],
++    ["s/\\([a-z]\\+\\)-\\1/\\1/g", "tick-tock tick-tick", "tick-tock tick"],
++    ["s/\\<\\(reg\\|exp\\)[a-z]\\+/X/g", "regular expressions", "X X"],
++    [
++      "N;s/^\\([0-9]\\{5\\}\\).*\\n\\1.*//",
++      "23456 oak\n12345 maple",
++      "23456 oak\n12345 maple",
++    ],
++    [
++      "s/\\b\\(\\w\\+\\) \\1\\b/\\1/g",
++      "Read read my my notes.",
++      "Read read my notes.",
++    ],
++    [
++      "s/\\b\\(\\w\\+\\) \\1\\b/\\1/g",
++      "Take notes at lunch.",
++      "Take notes at lunch.",
++    ],
++    [
++      "$!N; /^\\(.*\\)\\n\\1$/!P; D",
++      "oak\noak\nelm\nash\nash",
++      "oak\nelm\nash",
++    ],
++    ["s/^\\(.*\\),\\1$/same/", "red,blue\nred,red", "red,blue\nsame"],
++    ["s/\\([a-z]\\+\\)-\\1!/[\\1]/g", "undo-do!", "un[do]"],
++    ["s/\\<[A-Z][a-z]*\\>/X/g", "OpenSource and Code.", "OpenSource and X."],
++    ["s/\\<w.*\\>/X/", "Ask who went!", "Ask X!"],
++    ["s/\\</[/g;s/\\>/]/g", "é — a_b!", "[é] — [a_b]!"],
++    ["s/\\<\\w\\+\\>/[&]/g", "café été", "[café] [été]"],
++    ["s/\\([[:alpha:]]\\+\\) \\1/X/I", "été ÉTÉ", "X"],
++    ["2a\\nnew card", "x\ny", "x\ny\n\nnew card"],
++    ["1i\\nbring tea", "x", "\nbring tea\nx"],
++    ["1c\\tfile", "x", "\tfile"],
++    ["i\\table:", "x", "table:\nx"],
++    ["a\\new card", "x", "x\nnew card"],
++    ["i\\name: oak", "x", "name: oak\nx"],
++    ["s/\\<\\(\\w\\+\\) \\1\\>/\\1/g", "हिंदी हिंदी", "हिंदी"],
++    ["s/\\<\\S\\+\\>/[&]/g", "東京　大阪", "[東京]　[大阪]"],
++    ["s/\\b\\(caf\\) \\1\\b/X/g", "caf café", "caf café"],
++    ["s/\\B\\(caf\\) \\1\\B/X/g", "écaf café", "éXé"],
++    ["s/aba\\>/X/g", "ababa", "abX"],
++    ["s/\\<\\(a\\|ab\\)\\>/[\\1]/g", "ab", "[ab]"],
++    ["/\\<oak\\>/Is//tree/g", "OAK Oaks oak", "tree Oaks tree"],
++    [
++      "s/\\(ink\\) \\1/[&]/2gI",
++      "INK ink ink INK ink ink",
++      "INK ink [ink INK] [ink ink]",
++    ],
++    ["s/\\(a\\)\\10/X/g", "aa0 a0", "X a0"],
++    ["s/\\(.\\)\\1/X/g", "bookkeeper", "bXXXper"],
++    ["s/\\(.*\\) \\1/[\\1]/", "red red", "[red]"],
++    ["s/\\(\\(r\\)e\\)\\1\\(d\\)\\2/[\\3\\2\\1]/", "reredr", "[drre]"],
++    ["/\\(red\\) \\1/Id", "red Red\nblue", "blue"],
++  ])("matches %s", async (script, input, expected) => {
++    await expectEdit(`sed '${script}'`, `${input}\n`, `${expected}\n`);
++  });
++
++  it.each([
++    [
++      "s/\\<(cat|dog)\\>/pet/g",
++      "The café catalog. café cat",
++      "The café catalog. café pet",
++    ],
++    ["s/(\\<école\\> *)+/X/g", "école école ici", "Xici"],
++    ["s/(a|a.*X)\\1/Z/g", "aaaaaaaa", "ZZZZ"],
++    ["s/(a.*b)?(a)\\2/Z/g", "aaaaaaaa", "ZZZZ"],
++    ["s/^\\<(café|thé)\\>$/[\\1]/I", "CAFÉ", "[CAFÉ]"],
++    ["s/\\<\\b/+/g", "é\uE000a😀𐐀", "+é\uE000+a😀+𐐀"],
++    ["s/\\<[^ ]*\\>/[&]/g", "été\uE001! déjà", "[été]\uE001! [déjà]"],
++    ["s/\\<.\\B.\\>/X/g", "été déjà ça", "été déjà X"],
++    ["s/\\<\\>/X/g", "é!", "é!"],
++    ["s/\\<.\\>/X/g", "𐐀 😀", "X 😀"],
++    ["s/\\<([a-z]+) \\1\\>/\\1/g", "café go go home", "café go home"],
++    [
++      "s/\\<colou?r(s|ed)?\\>/hue\\1/g",
++      "colors coloured color",
++      "hues hueed hue",
++    ],
++    ["s/\\<[[:digit:])]/X/g", "7 8", "X X"],
++    ["s/\\<[[:digit:]/)]/X/g", "7 8", "X X"],
++    ["/\\<[[:digit:]/)]/p", "7\n8", "7\n7\n8\n8"],
++    ["s/\\<foo\\[:alpha:]/X/", "foo[:alpha:]", "X"],
++    ["s/\\<[[:lower:]]\\>/X/g", "é É", "X É"],
++    ["s/\\<[[:upper:]]+\\>/X/gI", "東京 été", "X X"],
++    ["s/\\<[[:upper:]]\\>/X/g", "é É", "é X"],
++    ["s/\\<red\\>|blue/\\\\1/", "red", "\\1"],
++    ["/\\<oak\\>/ I p", "OAK", "OAK\nOAK"],
++    ["s/(?i:oak)\\Q(x)\\E/X/", "OAK(x)", "X"],
++    ["s/\\Q[\\1]\\E/X/", "[\\1] 1", "X 1"],
++    ["s/\\Q\\\\E[\\101]/X/", "\\A", "X"],
++    ["s/\\Q[\\1]/X/", "[\\1]", "X"],
++    ["s/\\Q[\\][]\\1]\\E/X/", "[\\][]\\1]", "X"],
++    ["s/\\<((?<tree>oak)) \\1\\>/[\\2]/", "oak oak", "[oak]"],
++    ["s/\\<(?P<tree>oak) \\1\\>/[\\1]/", "oak oak", "[oak]"],
++    ["s/(\\<pre){,1}fix\\>/X/", "prefix", "X"],
++    ["s/\\<(a|b){1,1} c\\>/[\\1]/", "a c", "[a]"],
++    ["s/\\<(a) \\1{1}\\>/X/", "a a", "X"],
++  ])("matches the extended pattern in %s", async (script, input, expected) => {
++    await expectEdit(`sed -E '${script}'`, `${input}\n`, `${expected}\n`);
++  });
++
++  it("replaces separate words across the line", async () => {
++    await expectEdit(
++      "sed 's/\\<\\(reg\\|exp\\)[a-z]\\+/X/g'",
++      "regular ".repeat(30),
++      "X ".repeat(30),
++    );
++  });
++
++  it("saves earlier pages and names the line where a repeat is uncertain", async () => {
++    const bash = new Bash({
++      files: { "/a": "sky\n", "/b": "one\ntwo\nred red blue\n" },
++    });
++    const result = await bash.exec(
++      "sed -i -E -e '1w /hits' -e 's/sky/cloud/;s/(.*) \\1/X/' /a /b",
++    );
++    expect(result).toMatchObject({
++      exitCode: 1,
++      stderr: "sed: /b: line 3: cannot determine the longest match\n",
++    });
++    expect(await bash.readFile("/a")).toBe("cloud\n");
++    expect(await bash.readFile("/b")).toBe("one\ntwo\nred red blue\n");
++    expect(await bash.readFile("/hits")).toBe("sky\n");
++  });
++
++  it("stops on the page where case folding could change a word", async () => {
++    const bash = new Bash({ files: { "/a": "k\n", "/b": "K\n" } });
++    const result = await bash.exec("sed -i 's/\\<k\\>/X/I' /a /b");
++    expect(result.exitCode).toBe(1);
++    expect(result.stderr).toContain("case");
++    expect(await bash.readFile("/a")).toBe("X\n");
++    expect(await bash.readFile("/b")).toBe("K\n");
++  });
++
++  it.each([
++    ["/\\Q[[\\E\\<oak\\>\\Q]]\\E/!d", "[[oak]]\n", "inline flags"],
++    ["/(?i:oak)\\(/s//[\\2]/", "oak(\n", "sed: invalid backreference"],
++    ["s/\\<(?i:oak)/X/", "oak oak\n", "inline flags"],
++    ["/(?m:(oak) \\1$)/s//X/", "oak oak\n", "inline flags"],
++    ["s/(oak) \\1(?)+/X/", "oak oak\n", "inline flags"],
++    ["s/\\Q\\1\\E(a|ab)/X/", "oak oak\n", "\\Q"],
++    ["s/\\Q\\1{,2}\\E/X/", "\\1{,2} \\1{0,2}\n", "\\Q"],
++    ["s/\\Q[a\\]\\1]{,2}\\E/X/", "[a\\]\\1]{0,2}\n", "\\Q"],
++    ["s/(a)\\(\\Q\\1/\\1/", "a(\\1\n", "\\Q"],
++    [
++      "/\\<(?:oak) \\1\\>/d",
++      "oak oak\n",
++      "invalid back-reference in pattern: \\1",
++    ],
++    ["/\\<(?:(oak))\\>/s//[\\2]/", "oak oak\n", "\\2 needs a"],
++    ["/\\<(oak)|elm/s//[\\2]/", "oak\n", "\\2 needs a"],
++    ["s/(a*)\\1/X/g", "é\n", "character"],
++    ["s/\\<([a-z]*){2}\\1\\>/X/", "aaa"],
++    ["s/\\<([a-z]*){1,2}\\>/[\\1]/", "aaa"],
++    ["s/([ab]{1,2}){2}\\1/X/", "aaa"],
++    ["s/(\\<a)+/X/", "aa"],
++    ["s/(a|a.*X)\\1/Z/g", "a".repeat(512)],
++    ["s/(a.*b)?(a)\\2/Z/g", "a".repeat(512)],
++    ["s/\\<(a|ab)\\>|a/[\\1]/g", "a"],
++    ["s/([ab])\\1+/X/g", "aab"],
++    ["s/([ab])\\1+/X/g", "aba"],
++    ["s/([a-z]+)-\\1/X/", "go-going"],
++    ["s/(aa|a)\\1/X/", "aaa"],
++    ["s/(a+),.*\\1$/X/", "aa,zaa"],
++    ["s/(a|aa)\\1/X/", "aaa"],
++    ["s/(a*)b\\1/X/", "aabaaa"],
++  ])("rejects %s on %s", async (script, stdin, message = "match") => {
++    const result = await new Bash().exec(`sed -E '${script}'`, { stdin });
++    expect(result).toMatchObject({
++      exitCode: 1,
++      stdout: "",
++      stderr: expect.stringContaining(message),
++    });
++  });
++
++  it("bounds overlapping retries after unequal captures", async () => {
++    const result = await new Bash().exec("sed -E 's/([a-z]+)-\\1/X/g'", {
++      stdin: `${"a".repeat(512)}-b\n`,
++    });
++    expect(result).toMatchObject({
++      exitCode: 1,
++      stdout: "",
++      stderr: "sed: line 1: too much overlapping text to check for a match\n",
++    });
++  });
++
++  it("reads earlier in-place edits and appends all selected lines", async () => {
++    const bash = new Bash({ files: { "/a": "sky sky\n", "/b": "sea sea\n" } });
++    const result = await bash.exec(
++      "sed -i -E -e 's/(.*) \\1/\\1/;s/^/>/' -e '1w /hits' /a /b /a",
++    );
++    expect(result.exitCode).toBe(0);
++    expect(await bash.readFile("/a")).toBe(">>sky\n");
++    expect(await bash.readFile("/b")).toBe(">sea\n");
++    expect(await bash.readFile("/hits")).toBe(">sky\n>sea\n>>sky\n");
++  });
++});
 diff --git a/packages/just-bash/src/commands/sed/sed.test.ts b/packages/just-bash/src/commands/sed/sed.test.ts
-index 0e90805a..db55ce4a 100644
+index 0e90805a..06a58596 100644
 --- a/packages/just-bash/src/commands/sed/sed.test.ts
 +++ b/packages/just-bash/src/commands/sed/sed.test.ts
 @@ -353,6 +353,198 @@ describe("sed command", () => {
@@ -2206,8 +2910,8 @@ index 0e90805a..db55ce4a 100644
 +      "0{s/one/1/;d}",
 +      "0!s/one/1/",
 +      "s/(one)/[\\1]/",
-+      "s/\\<one/1/",
-+      "/\\(.\\)\\1/d",
++      "s/\\<\\(.*\\)\\1/1/",
++      "/\\(.*\\)n\\1/d",
 +    ])("refuses %s before it changes a file", async (script) => {
 +      const env = new Bash({ files: { "/a": "one\ntwo\n" } });
 +      const result = await env.exec(`sed -i '1w /w\n${script}' /a`);
@@ -2298,7 +3002,7 @@ index 0e90805a..db55ce4a 100644
        const env = new Bash({
          files: { "/test.txt": "old text\n" },
 diff --git a/packages/just-bash/src/commands/sed/sed.ts b/packages/just-bash/src/commands/sed/sed.ts
-index 46e854ff..1025db0a 100644
+index 46e854ff..a1df5cb2 100644
 --- a/packages/just-bash/src/commands/sed/sed.ts
 +++ b/packages/just-bash/src/commands/sed/sed.ts
 @@ -2,19 +2,14 @@ import { decodeBytesToUtf8 } from "../../encoding.js";
@@ -2469,7 +3173,7 @@ index 46e854ff..1025db0a 100644
      };
  
      // Execute commands with support for D command cycle restart
-@@ -179,86 +223,35 @@ async function processContent(
+@@ -179,86 +223,40 @@ async function processContent(
        }
  
        state.restartCycle = false;
@@ -2540,11 +3244,16 @@ index 46e854ff..1025db0a 100644
 +      try {
 +        executeCommands(commands, state, ctx, sedLimits);
 +      } catch (error) {
++        rethrowFatalExecutionError(error);
 +        if (!(error instanceof SyntaxError)) throw error;
++        const location =
++          typeof state.lastPattern?.pattern === "object"
++            ? `${filename ? `${filename}: ` : ""}line ${state.lineNumber}: `
++            : "";
 +        return {
 +          output: "",
 +          exitCode: 1,
-+          errorMessage: `sed: ${error.message}`,
++          errorMessage: `sed: ${location}${error.message}`,
 +        };
 +      }
  
@@ -2582,7 +3291,7 @@ index 46e854ff..1025db0a 100644
        }
      } while (
        state.restartCycle &&
-@@ -274,65 +267,26 @@ async function processContent(
+@@ -274,65 +272,26 @@ async function processContent(
      holdSpace = state.holdSpace;
      lastPattern = state.lastPattern;
  
@@ -2664,7 +3373,7 @@ index 46e854ff..1025db0a 100644
      // Check for quit commands or errors
      if (state.quit || state.quitSilent) {
        if (state.exitCode !== undefined) {
-@@ -350,27 +304,23 @@ async function processContent(
+@@ -350,27 +309,23 @@ async function processContent(
      }
    }
  
@@ -2706,7 +3415,7 @@ index 46e854ff..1025db0a 100644
      output = output.slice(0, -1);
    }
  
-@@ -395,21 +345,33 @@ export const sedCommand: RuntimeCommand = {
+@@ -395,21 +350,33 @@ export const sedCommand: RuntimeCommand = {
      }
  
      const scripts: string[] = [];
@@ -2743,7 +3452,7 @@ index 46e854ff..1025db0a 100644
        } else if (arg === "-E" || arg === "-r" || arg === "--regexp-extended") {
          extendedRegex = true;
        } else if (arg === "-e") {
-@@ -418,7 +380,8 @@ export const sedCommand: RuntimeCommand = {
+@@ -418,7 +385,8 @@ export const sedCommand: RuntimeCommand = {
          }
        } else if (arg === "-f") {
          if (i + 1 < args.length) {
@@ -2753,7 +3462,7 @@ index 46e854ff..1025db0a 100644
          }
        } else if (arg.startsWith("--")) {
          return unknownOption("sed", arg);
-@@ -448,14 +411,11 @@ export const sedCommand: RuntimeCommand = {
+@@ -448,14 +416,11 @@ export const sedCommand: RuntimeCommand = {
          }
          if (arg.includes("f") && !arg.includes("e")) {
            if (i + 1 < args.length) {
@@ -2771,7 +3480,7 @@ index 46e854ff..1025db0a 100644
          scripts.push(arg);
        } else if (!arg.startsWith("-")) {
          files.push(arg);
-@@ -463,19 +423,13 @@ export const sedCommand: RuntimeCommand = {
+@@ -463,19 +428,13 @@ export const sedCommand: RuntimeCommand = {
      }
  
      // Read scripts from -f files
@@ -2793,7 +3502,7 @@ index 46e854ff..1025db0a 100644
        } catch (e) {
          rethrowFatalExecutionError(e);
          return {
-@@ -486,7 +440,10 @@ export const sedCommand: RuntimeCommand = {
+@@ -486,7 +445,10 @@ export const sedCommand: RuntimeCommand = {
        }
      }
  
@@ -2805,7 +3514,7 @@ index 46e854ff..1025db0a 100644
        return {
          stdout: "",
          stderr: "sed: no script specified\n",
-@@ -494,12 +451,22 @@ export const sedCommand: RuntimeCommand = {
+@@ -494,12 +456,22 @@ export const sedCommand: RuntimeCommand = {
        };
      }
  
@@ -2834,7 +3543,7 @@ index 46e854ff..1025db0a 100644
      if (error) {
        return {
          stdout: "",
-@@ -513,199 +480,90 @@ export const sedCommand: RuntimeCommand = {
+@@ -513,199 +485,90 @@ export const sedCommand: RuntimeCommand = {
      // Enable silent mode from -n flag or #n comment
      const effectiveSilent = !!(silent || silentMode);
  
@@ -3110,10 +3819,33 @@ index 46e854ff..1025db0a 100644
    },
  };
 diff --git a/packages/just-bash/src/commands/sed/types.ts b/packages/just-bash/src/commands/sed/types.ts
-index ceb974da..1e033082 100644
+index ceb974da..1a57caf2 100644
 --- a/packages/just-bash/src/commands/sed/types.ts
 +++ b/packages/just-bash/src/commands/sed/types.ts
-@@ -69,8 +69,8 @@ export interface SubstituteCommand {
+@@ -1,6 +1,7 @@
+ // Types for sed command implementation
+ 
+ import type { FeatureCoverageWriter } from "../../types.js";
++import type { SedPattern } from "./sed-regex.js";
+ 
+ // Address with stepping support (e.g., 0~2 for every other line)
+ export interface StepAddress {
+@@ -16,7 +17,7 @@ export interface RelativeOffset {
+ export type SedAddress =
+   | number
+   | "$"
+-  | { pattern: string }
++  | { pattern: SedPattern; ignoreCase: boolean }
+   | StepAddress
+   | RelativeOffset;
+ 
+@@ -64,13 +65,13 @@ export type SedCommandType =
+ export interface SubstituteCommand {
+   type: "substitute";
+   address?: AddressRange;
+-  pattern: string;
++  pattern: SedPattern;
+   replacement: string;
    global: boolean;
    ignoreCase: boolean;
    printOnMatch: boolean;
@@ -3124,7 +3856,7 @@ index ceb974da..1e033082 100644
  }
  
  export interface PrintCommand {
-@@ -224,12 +224,14 @@ export interface ReadFileCommand {
+@@ -224,12 +225,14 @@ export interface ReadFileCommand {
    type: "readFile"; // r - read file contents and append
    address?: AddressRange;
    filename: string;
@@ -3139,7 +3871,7 @@ index ceb974da..1e033082 100644
  }
  
  export interface WriteFileCommand {
-@@ -285,6 +287,8 @@ export type SedCommand =
+@@ -285,6 +288,8 @@ export type SedCommand =
    | WriteFirstLineCommand
    | ExecuteCommand;
  
@@ -3148,7 +3880,7 @@ index ceb974da..1e033082 100644
  export interface SedState {
    patternSpace: string;
    holdSpace: string;
-@@ -296,21 +300,22 @@ export interface SedState {
+@@ -296,21 +301,22 @@ export interface SedState {
    quitSilent: boolean; // For Q command: quit without printing
    exitCode?: number; // Exit code from q/Q command
    errorMessage?: string; // Error message (for v command, etc.)
@@ -3174,7 +3906,89 @@ index ceb974da..1e033082 100644
 +  rangeStates: Map<AddressRange, RangeState>;
    // Last used regex pattern for empty regex reuse (//)
 -  lastPattern?: string;
-+  lastPattern?: { pattern: string; ignoreCase: boolean };
++  lastPattern?: { pattern: SedPattern; ignoreCase: boolean };
    // For cross-group branching: when a branch inside a group can't find its label
    branchRequest?: string;
    // Track total lines consumed during this execution cycle (for N command)
+diff --git a/packages/just-bash/src/regex/user-regex.ts b/packages/just-bash/src/regex/user-regex.ts
+index bec70dd9..83bd6795 100644
+--- a/packages/just-bash/src/regex/user-regex.ts
++++ b/packages/just-bash/src/regex/user-regex.ts
+@@ -141,13 +141,15 @@ export function assertPatternLength(
+   }
+ }
+ 
+-function compilePattern(
++export function compilePattern(
+   pattern: string,
+   flags: string,
+-  maximum: number,
++  maximum: number = DEFAULT_MAX_REGEX_PATTERN_LENGTH,
++  mode: "first" | "longest" = "first",
+ ): RE2JS {
+   assertPatternLength(pattern.length, maximum);
+-  const re2Flags = convertFlags(flags);
++  const re2Flags =
++    convertFlags(flags) | (mode === "longest" ? RE2JS.LONGEST_MATCH : 0);
+   const key = `${re2Flags} ${pattern}`;
+   const cached = compiledCache.get(key);
+   if (cached !== undefined) {
+diff --git a/packages/just-bash/src/spec-tests/sed/skips.ts b/packages/just-bash/src/spec-tests/sed/skips.ts
+index 0e2bdb77..f4d99b55 100644
+--- a/packages/just-bash/src/spec-tests/sed/skips.ts
++++ b/packages/just-bash/src/spec-tests/sed/skips.ts
+@@ -67,20 +67,12 @@ const SKIP_TESTS: Map<string, string> = new Map<string, string>([
+     "pythonsed-unit.suite:empty addresses: address range",
+     "malformed test case: empty input with non-empty expected output",
+   ],
+-  [
+-    "pythonsed-unit.suite:regexp: back reference before num in address",
+-    "\\10 backreference in address",
+-  ],
+   [
+     "pythonsed-unit.suite:regexp extended: back reference before num in address",
+     "\\10 backreference in address with ERE",
+   ],
+   ["pythonsed-unit.suite:avoid python extension - 2", "BRE grouping edge case"],
+   ["pythonsed-unit.suite:(^){2}", "#r comment and ^ quantified"],
+-  [
+-    "pythonsed-unit.suite:substitution: back reference before num in regexp",
+-    "\\10 parsed as \\1 + 0",
+-  ],
+   [
+     "pythonsed-unit.suite:regexp: ** BRE (multiple quantifier)",
+     "multiple quantifier error handling",
+@@ -101,10 +93,6 @@ const SKIP_TESTS: Map<string, string> = new Map<string, string>([
+     "pythonsed-unit.suite:regexp: *\\? BRE (multiple quantifier)",
+     "BRE multiple quantifier handling",
+   ],
+-  [
+-    "pythonsed-unit.suite:substitution: -r: back reference before num in regexp",
+-    "\\10 parsing with extended regex",
+-  ],
+   [
+     "pythonsed-unit.suite:empty regexp: case modifier propagation",
+     "empty regex reuse and /I flag",
+@@ -135,22 +123,6 @@ const SKIP_TESTS: Map<string, string> = new Map<string, string>([
+     "N command behavior",
+   ],
+   ["pythonsed-chang.suite:test at line 1516", "** not a valid command"],
+-  [
+-    "pythonsed-chang.suite:Remove almost identical lines.",
+-    "N/D/P commands with hold space",
+-  ],
+-  [
+-    'pythonsed-chang.suite:For consecutive "almost identical" lines, print only the first one.',
+-    "N/D/P commands with hold space",
+-  ],
+-  [
+-    "pythonsed-chang.suite:Remove consecutive duplicate lines.",
+-    "N/D commands with pattern matching",
+-  ],
+-  [
+-    "pythonsed-chang.suite:Retrieve the first line among consecutive lines of the same key - 1.",
+-    "N/D commands with complex branching",
+-  ],
+   [
+     "pythonsed-chang.suite:Delete the LAST N-th line through the LAST M-th line of a datafile, where N is greater than M - 1.",
+     "complex N/D branching",
