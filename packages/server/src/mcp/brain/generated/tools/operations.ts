@@ -238,6 +238,26 @@ export function apiOperationsOf(tool: string): readonly FederatedApiOperation[] 
   return operationsByTool.get(tool) ?? [];
 }
 
+const toolsForAnyBrainFirst: readonly string[] = [
+  ...TOOL_TABLE.filter((row) => 'projectHost' in row),
+  ...TOOL_TABLE,
+].map(({ name }) => name);
+
+const OPERATION_NAME = /`([a-z][A-Za-z]*(?:_[A-Za-z]+)+)`/g;
+
+export function inToolTerms(reader: string, text: string): string {
+  return text.replace(OPERATION_NAME, (quoted, operationId: string) => {
+    for (const tool of [reader, ...toolsForAnyBrainFirst]) {
+      const ops = apiOperationsOf(tool);
+      const op = ops.find(({ route }) => route.operationId === operationId)?.op;
+      if (op === undefined) continue;
+      if (ops.length === 1) return `\`${tool}\``;
+      return tool === reader ? `\`${op}\`` : `\`${tool}\` (\`${op}\`)`;
+    }
+    return quoted;
+  });
+}
+
 export function chosenOpKind(args: Record<string, unknown>): unknown {
   const op = args.op;
   return typeof op === 'object' && op !== null && 'kind' in op ? op.kind : undefined;

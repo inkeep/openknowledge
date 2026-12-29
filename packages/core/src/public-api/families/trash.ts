@@ -29,7 +29,7 @@ const trashReadErrors = { NOT_FOUND: notFoundError, ...causes('BRAIN_BUSY') } as
 const hostCoverage = PUBLIC_API_HOST_COVERAGE['local-server-and-cloud'];
 const TrashEntryIdSchema = z.string().min(1).meta({
   description:
-    'Use `trashEntry.id` from the delete response when `trashEntry` is present, or `id` from `brains_trash_list`. To list entries, run `openknowledge trash list` or use the MCP `trash` tool’s `list` operation. A deleted folder and its contents share one entry.',
+    'Use `trashEntry.id` from the delete response when `trashEntry` is present, or `id` from `brains_trash_list`. A deleted folder and its contents share one entry.',
 });
 
 export const listTrash = procedure(

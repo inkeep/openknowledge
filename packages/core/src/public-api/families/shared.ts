@@ -53,7 +53,7 @@ export const documentIdBase = `${documentBase}/{documentId}`;
 export const documentIdRef = {
   ...brainRef,
   documentId: ResourceIdSchemas.document.meta({
-    description: `${STABLE_DOCUMENT_ID_DESCRIPTION} Look up a path with \`brains_documents_lookup\` to get \`id\` or \`brains_documents_content_lookup\` to get \`document.id\`.`,
+    description: `${STABLE_DOCUMENT_ID_DESCRIPTION} \`brains_documents_lookup\` returns it as \`id\` for a path.`,
   }),
 };
 

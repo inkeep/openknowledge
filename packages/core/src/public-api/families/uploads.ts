@@ -462,7 +462,7 @@ export const lookupAsset = procedure(
         path: fileRef.path,
         documentId: DocumentIdSchema.optional().meta({
           description:
-            'Embedding document’s `id` from `me_sharedDocuments_list` or the MCP `shared_with_me` action `list_my_shared`. Required for `reference` lookups, and when only a document is shared with you.',
+            'Embedding document’s `id` from `brains_documents_lookup`, or from `me_sharedDocuments_list` for a document shared with you. Required for `reference` lookups, and when only a document is shared with you.',
         }),
         reference: z.string().min(1).max(4096).optional().meta({
           description:

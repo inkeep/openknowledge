@@ -1128,7 +1128,7 @@ const listWorkspaceBrains = procedure(
   .output(BrainPageSchema);
 
 const BRAIN_READ_INCLUDE_USAGE =
-  'Includes the brain’s storage `usage` unless creation `failed`: the plan measures and the brain’s own limits and totals. For workspace totals and plan limits, set `includeUsage` on `workspaces_get` or `workspaces_list`.';
+  'Includes the brain’s storage `usage` unless creation `failed`: the plan measures and the brain’s own limits and totals. For a Cloud workspace’s totals and plan limits, set `includeUsage` on `workspaces_get` or `workspaces_list`.';
 
 const ProjectReadIncludeUsageSchema = booleanQuery
   .optional()
@@ -2713,7 +2713,7 @@ const acceptInvitationForYou = procedure(
   .input(
     invitationForYouInput.extend({
       ifMatch: accessEtagSchema(
-        'For a brain invitation, send the etag from me_invitations_get after reviewing the offer. A missing or changed etag returns 412.',
+        'For a brain invitation, send the etag from `me_invitations_get` after reviewing the offer. A missing or changed etag returns 412.',
       ).optional(),
     }),
   )

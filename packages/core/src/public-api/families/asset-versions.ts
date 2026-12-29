@@ -168,7 +168,7 @@ export const restoreAssetVersion = procedure(
       body: z.strictObject({
         ifMatch: StrongEtagSchema.meta({
           description:
-            'Current strong `etag`, including quotes. Use `brains_assets_get`, `brains_assets_lookup`, the current entry in `brains_assets_versions_list` or MCP `read_asset` without `version`.',
+            'Current strong `etag`, including quotes, not the one of an older version. `brains_assets_lookup` returns it, and so does the current entry in `brains_assets_versions_list`.',
         }),
       }),
     }),

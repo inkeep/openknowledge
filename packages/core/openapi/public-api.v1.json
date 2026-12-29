@@ -22658,7 +22658,7 @@
         "name": "documentId",
         "schema": {
           "type": "string",
-          "description": "Document ID, preserved on rename. Opaque; new IDs start with `doc_`. Look up a path with `brains_documents_lookup` to get `id` or `brains_documents_content_lookup` to get `document.id`."
+          "description": "Document ID, preserved on rename. Opaque; new IDs start with `doc_`. `brains_documents_lookup` returns it as `id` for a path."
         }
       },
       "DocumentIdWithExample": {
@@ -22667,7 +22667,7 @@
         "name": "documentId",
         "schema": {
           "type": "string",
-          "description": "Document ID, preserved on rename. Opaque; new IDs start with `doc_`. Look up a path with `brains_documents_lookup` to get `id` or `brains_documents_content_lookup` to get `document.id`."
+          "description": "Document ID, preserved on rename. Opaque; new IDs start with `doc_`. `brains_documents_lookup` returns it as `id` for a path."
         },
         "example": "b7e2c4a9-1f3d-4a86-8c5e-9d0f2a6b3e71"
       },
@@ -22727,7 +22727,7 @@
         "schema": {
           "type": "string",
           "minLength": 1,
-          "description": "Use `trashEntry.id` from the delete response when `trashEntry` is present, or `id` from `brains_trash_list`. To list entries, run `openknowledge trash list` or use the MCP `trash` tool’s `list` operation. A deleted folder and its contents share one entry."
+          "description": "Use `trashEntry.id` from the delete response when `trashEntry` is present, or `id` from `brains_trash_list`. A deleted folder and its contents share one entry."
         }
       },
       "Filename": {
@@ -23178,7 +23178,7 @@
         "name": "assetId",
         "schema": {
           "type": "string",
-          "description": "Use `id` from `brains_assets_lookup` or an asset in `brains_files_list`, or `assetId` from MCP `read_asset`. Opaque; new IDs start with `ast_`."
+          "description": "`brains_assets_lookup` returns the asset’s ID for a path. Opaque; new IDs start with `ast_`."
         }
       },
       "VersionIfMatch": {
@@ -33188,7 +33188,7 @@
                   "ifMatch": {
                     "type": "string",
                     "pattern": "^\"[\\x21\\x23-\\x7E\\x80-\\xFF]*\"$",
-                    "description": "For a brain invitation, send the etag from me_invitations_get after reviewing the offer. A missing or changed etag returns 412."
+                    "description": "For a brain invitation, send the etag from `me_invitations_get` after reviewing the offer. A missing or changed etag returns 412."
                   }
                 },
                 "additionalProperties": false
@@ -40470,7 +40470,7 @@
             "in": "query",
             "name": "includeUsage",
             "schema": {
-              "description": "Includes the brain’s storage `usage` unless creation `failed`: the plan measures and the brain’s own limits and totals. For workspace totals and plan limits, set `includeUsage` on `workspaces_get` or `workspaces_list`.",
+              "description": "Includes the brain’s storage `usage` unless creation `failed`: the plan measures and the brain’s own limits and totals. For a Cloud workspace’s totals and plan limits, set `includeUsage` on `workspaces_get` or `workspaces_list`.",
               "type": "boolean"
             },
             "allowEmptyValue": true,
@@ -43776,7 +43776,7 @@
             "in": "query",
             "name": "includeUsage",
             "schema": {
-              "description": "Includes the brain’s storage `usage` unless creation `failed`: the plan measures and the brain’s own limits and totals. For workspace totals and plan limits, set `includeUsage` on `workspaces_get` or `workspaces_list`. Local servers ignore this flag and omit `usage`.",
+              "description": "Includes the brain’s storage `usage` unless creation `failed`: the plan measures and the brain’s own limits and totals. For a Cloud workspace’s totals and plan limits, set `includeUsage` on `workspaces_get` or `workspaces_list`. Local servers ignore this flag and omit `usage`.",
               "type": "boolean"
             },
             "allowEmptyValue": true,
@@ -57737,7 +57737,7 @@
             "in": "query",
             "name": "documentId",
             "schema": {
-              "description": "Embedding document’s `id` from `me_sharedDocuments_list` or the MCP `shared_with_me` action `list_my_shared`. Required for `reference` lookups, and when only a document is shared with you.",
+              "description": "Embedding document’s `id` from `brains_documents_lookup`, or from `me_sharedDocuments_list` for a document shared with you. Required for `reference` lookups, and when only a document is shared with you.",
               "type": "string"
             },
             "allowEmptyValue": true,
@@ -58431,7 +58431,7 @@
                   "ifMatch": {
                     "type": "string",
                     "pattern": "^\"[\\x21\\x23-\\x7E\\x80-\\xFF]*\"$",
-                    "description": "Current strong `etag`, including quotes. Use `brains_assets_get`, `brains_assets_lookup`, the current entry in `brains_assets_versions_list` or MCP `read_asset` without `version`."
+                    "description": "Current strong `etag`, including quotes, not the one of an older version. `brains_assets_lookup` returns it, and so does the current entry in `brains_assets_versions_list`."
                   }
                 },
                 "required": ["ifMatch"],

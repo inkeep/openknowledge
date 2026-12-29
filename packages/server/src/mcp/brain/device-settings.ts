@@ -14,7 +14,12 @@ import { getLogger } from '../../runtime-logger.ts';
 import type { FederatedDeviceSettings } from './federated/types.ts';
 import type { RunHandWrittenOp } from './generated/extras/types.ts';
 import { assembleApiTool } from './generated/tools/assemble.ts';
-import { apiOperationsOf, chosenOpKind, operationFields } from './generated/tools/operations.ts';
+import {
+  apiOperationsOf,
+  chosenOpKind,
+  inToolTerms,
+  operationFields,
+} from './generated/tools/operations.ts';
 import { toolRow } from './generated/tools/registry.ts';
 import {
   advertisedInputJsonSchema,
@@ -153,6 +158,7 @@ export function deviceSettingsTool(service?: DeviceSettingsService): FederatedDe
         'For `get` and `update`, use the brain name or `scope/name` if ambiguous. Omit it when `brains` marks one `pinned`. For `get_device` and `update_device`, omit `brain`. Both ignore it.',
       ),
     }),
+    (text) => inToolTerms('settings', text),
   );
   return {
     definition: {

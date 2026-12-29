@@ -10,11 +10,13 @@ import { z } from 'zod';
 import { TOOL_OPERATIONS, UNEXPOSED_OPERATIONS } from './catalog.ts';
 import { type ToolOperation, toolAnnotations } from './definitions/derive.ts';
 import { brainToolDefinitions, cloudMcpToolDefinitions } from './definitions.ts';
+import { deviceSettingsTool } from './device-settings.ts';
 import { generatedToolProcedures } from './generated/binding/brain-host.ts';
 import { cloudMcpApiTools, federatedApiTools } from './generated/definitions.ts';
 import { cloudMcpServed, requiredGeneratedTool } from './generated/tools/assemble.ts';
 import { apiOperationsOf, generatedToolOf } from './generated/tools/operations.ts';
 import { TOOL_TABLE, type ToolRow } from './generated/tools/registry.ts';
+import { advertisedInputJsonSchema } from './shared/open-output.ts';
 
 const procedures = listPublicApiProcedures(publicApiContract);
 
@@ -158,6 +160,38 @@ test('each operation reaches one tool, and each module names every op its tool t
         kinds.map((kind) => kind.value),
       );
   }
+});
+
+const advertised = [
+  ...brainToolDefinitions(),
+  ...federatedApiTools,
+  ...cloudMcpToolDefinitions(),
+  ...cloudMcpApiTools(),
+  deviceSettingsTool().definition,
+].map(({ name, config }) => ({
+  name,
+  text: `${config.description} ${JSON.stringify(advertisedInputJsonSchema(config.inputSchema))}`,
+}));
+
+test('no tool description or input names an HTTP operation, which an agent cannot run', () => {
+  const httpNames = new Set(procedures.map(({ route }) => route.operationId));
+  const misleading = advertised.flatMap(({ name, text }) =>
+    [...new Set(text.match(/\w+/g))]
+      .filter((word) => httpNames.has(word))
+      .map((word) => `${name}: ${word}`),
+  );
+
+  expect(new Set(advertised.map(({ name }) => name))).toEqual(
+    new Set(['exec', ...TOOL_TABLE.map(({ name }) => name)]),
+  );
+  expect([...new Set(misleading)]).toEqual([]);
+});
+
+test('properties sends an agent that has only a path to the tool operation that answers its ID', () => {
+  const properties = advertised.filter(({ name }) => name === 'properties');
+  expect(properties).not.toEqual([]);
+  for (const { text } of properties)
+    expect(text).toContain('`versions` (`lookup_document`) returns it as `id` for a path.');
 });
 
 test('grouped tool hints follow the aggregation rule unless pinned', () => {

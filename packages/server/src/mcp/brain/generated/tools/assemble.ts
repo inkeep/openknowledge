@@ -21,7 +21,12 @@ import {
   toolErrorSchema,
 } from '../../shared/schemas.ts';
 import type { HandWrittenOp } from '../extras/types.ts';
-import { apiOperationsOf, chosenOpKind, type FederatedApiOperation } from './operations.ts';
+import {
+  apiOperationsOf,
+  chosenOpKind,
+  type FederatedApiOperation,
+  inToolTerms,
+} from './operations.ts';
 import { TOOL_TABLE, type ToolRow, toolRow, toolTitle } from './registry.ts';
 
 export interface FederatedApiTool {
@@ -243,6 +248,7 @@ export function assembleApiTool(
               op: defaultOp === undefined && door === undefined ? op : op.optional(),
               ...project,
             }),
+        (text) => inToolTerms(name, text),
       ),
       outputSchema: outputOfOperations(
         defaultOutput instanceof z.ZodObject

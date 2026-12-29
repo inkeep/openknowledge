@@ -207,7 +207,24 @@ function convertedOnce(
   };
 }
 
-function advertising<T extends z.ZodObject>(schema: T, output: (json: Json) => Json): T {
+function withDescriptions(node: unknown, worded: (text: string) => string): unknown {
+  if (Array.isArray(node)) return node.map((item) => withDescriptions(item, worded));
+  if (!isNode(node)) return node;
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [
+      key,
+      key === 'description' && typeof value === 'string'
+        ? worded(value)
+        : withDescriptions(value, worded),
+    ]),
+  );
+}
+
+function advertising<T extends z.ZodObject>(
+  schema: T,
+  output: (json: Json) => Json,
+  input: (json: Json) => Json = (json) => json,
+): T {
   const standard = schema['~standard'];
   return Object.create(schema, {
     '~standard': {
@@ -215,7 +232,7 @@ function advertising<T extends z.ZodObject>(schema: T, output: (json: Json) => J
         ...standard,
         jsonSchema: {
           input: convertedOnce((options) =>
-            portableJsonSchema(standard.jsonSchema.input(options) as Json),
+            portableJsonSchema(input(standard.jsonSchema.input(options) as Json)),
           ),
           output: convertedOnce((options) =>
             portableJsonSchema(output(standard.jsonSchema.output(options) as Json)),
@@ -226,8 +243,15 @@ function advertising<T extends z.ZodObject>(schema: T, output: (json: Json) => J
   }) as T;
 }
 
-export function portableInput<T extends z.ZodObject>(schema: T): T {
-  return advertising(schema, (json) => json);
+export function portableInput<T extends z.ZodObject>(
+  schema: T,
+  worded: (text: string) => string = (text) => text,
+): T {
+  return advertising(
+    schema,
+    (json) => json,
+    (json) => withDescriptions(json, worded) as Json,
+  );
 }
 
 export function openedOutput<T extends z.ZodObject>(schema: T): T {
