@@ -1524,6 +1524,10 @@ section[data-editor-pane-id] {
   transform: translateY(calc(-1 * var(--ask-composer-height, 0px)));
 }
 
+body > .excalidraw.excalidraw-modal-container {
+  z-index: 50;
+}
+
 .conflict-view {
   scroll-padding-bottom: var(--ask-composer-height, 0px);
 }

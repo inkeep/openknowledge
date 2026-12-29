@@ -1,3 +1,4 @@
+import { leaveDocumentAfterBrainSave } from '@/lib/brain-session-ended';
 import { updateRequiredShownOnSyncDot } from '@/lib/sync-dot-shown-status';
 import { type Notice, toast, toastId } from '@/lib/toast';
 
@@ -20,7 +21,11 @@ export function showStaleChunkToast({
     description,
     lifetime: { kind: 'until-closed' },
     actions: {
-      main: { kind: 'act', label: reloadLabel, onSelect: () => window.location.reload() },
+      main: {
+        kind: 'act',
+        label: reloadLabel,
+        onSelect: () => leaveDocumentAfterBrainSave(() => window.location.reload(), 'reload'),
+      },
     },
   });
 }

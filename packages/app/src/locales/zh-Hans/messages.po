@@ -9554,6 +9554,9 @@ msgstr "正在加载评论"
 msgid "Loading conflict for {path}"
 msgstr "正在加载 {path} 的冲突"
 
+msgid "Loading diagram converter"
+msgstr "正在加载图示转换器"
+
 msgid "Loading diff"
 msgstr "正在加载差异"
 

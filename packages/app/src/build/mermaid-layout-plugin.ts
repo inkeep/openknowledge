@@ -9,6 +9,13 @@ const converterAdapter = fileURLToPath(new URL('../lib/excalidraw-mermaid.ts', i
 const entryPath = 'src/build/mermaid-layout-entry.ts';
 const bundledSources = [entryPath, 'src/build/mermaid-plugins.ts', 'src/lib/zod-jitless.ts'];
 
+function isHostConverterImport(id: string, importer: string | undefined) {
+  return (
+    id === MERMAID_CONVERTER_PACKAGE &&
+    normalizePath(importer ?? '') !== normalizePath(converterAdapter)
+  );
+}
+
 interface AssetFile {
   code: string;
   fileName: string;
@@ -112,20 +119,21 @@ export function mermaidLayoutPlugin(): Plugin {
   return {
     name: 'ok:mermaid-layout',
     enforce: 'pre',
-    resolveId(id) {
-      if (this.environment.config.consumer === 'client' && id === MERMAID_CONVERTER_PACKAGE)
+    resolveId(id, importer) {
+      if (this.environment.config.consumer === 'client' && isHostConverterImport(id, importer))
         return converterAdapter;
     },
     configEnvironment(name, config) {
       if ((config.consumer ?? (name === 'client' ? 'client' : 'server')) !== 'client') return;
       return {
         optimizeDeps: {
+          include: [MERMAID_CONVERTER_PACKAGE],
           rolldownOptions: {
             plugins: [
               {
                 name: 'ok:mermaid-host-imports',
-                resolveId(id) {
-                  if (id === MERMAID_CONVERTER_PACKAGE)
+                resolveId(id, importer) {
+                  if (isHostConverterImport(id, importer))
                     return { id: converterAdapter, external: 'absolute' };
                 },
               },

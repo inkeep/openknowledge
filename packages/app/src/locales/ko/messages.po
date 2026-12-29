@@ -9554,6 +9554,9 @@ msgstr "댓글 불러오는 중"
 msgid "Loading conflict for {path}"
 msgstr "{path}의 충돌 불러오는 중"
 
+msgid "Loading diagram converter"
+msgstr "다이어그램 변환기 불러오는 중"
+
 msgid "Loading diff"
 msgstr "Diff 불러오는 중"
 

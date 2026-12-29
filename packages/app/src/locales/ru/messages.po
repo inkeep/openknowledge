@@ -9556,6 +9556,9 @@ msgstr "Загрузка комментариев"
 msgid "Loading conflict for {path}"
 msgstr "Загрузка конфликта в файле {path}"
 
+msgid "Loading diagram converter"
+msgstr "Загрузка конвертера диаграмм"
+
 msgid "Loading diff"
 msgstr "Загрузка сравнения"
 

@@ -174,6 +174,12 @@ const baseConfig = (rendererPlugins: PluginOption[], mode: string): UserConfig =
               priority: 1,
             },
             { name: 'react', test: /[\\/]node_modules[\\/]react[\\/]/, priority: 1 },
+            // STOP: Vite's import helper must stay out of diagram-converter, or every page loads the converter to get it.
+            { name: 'preload-helper', test: /vite[\\/]preload-helper/, priority: 1 },
+            {
+              name: 'diagram-converter',
+              test: /[\\/]node_modules[\\/](pele|@excalidraw[\\/]mermaid-to-excalidraw)[\\/]/,
+            },
             { name: 'pierre-trees', test: /[\\/]node_modules[\\/]@pierre[\\/]trees[\\/]/ },
             // STOP: zod-jitless.ts must share zod's chunk, so it runs before any other chunk builds a schema.
             {

@@ -9554,6 +9554,9 @@ msgstr "正在載入註解"
 msgid "Loading conflict for {path}"
 msgstr "正在載入 {path} 的衝突"
 
+msgid "Loading diagram converter"
+msgstr "正在載入圖表轉換器"
+
 msgid "Loading diff"
 msgstr "正在載入差異"
 

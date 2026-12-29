@@ -32,7 +32,7 @@ export function loadLayoutStylesheet(doc: Document, css: HTMLLinkElement, signal
   return loadElement(sheet, signal);
 }
 
-async function loadRuntime(doc: Document, signal?: AbortSignal) {
+export async function loadMermaidInstance(doc: Document, signal?: AbortSignal) {
   const asset = await import('../build/mermaid-layout-entry.ts?layout-asset');
   signal?.throwIfAborted();
   const script: LayoutScript = doc.createElement('script');
@@ -41,35 +41,27 @@ async function loadRuntime(doc: Document, signal?: AbortSignal) {
   try {
     await loadElement(script, signal);
     signal?.throwIfAborted();
-    if (!script.renderer || !script.convert) throw new Error('Diagram layout renderer unavailable');
+    if (!script.renderer) throw new Error('Diagram layout renderer unavailable');
     await script.ready;
     signal?.throwIfAborted();
-    return { renderer: script.renderer, convert: script.convert };
+    return script.renderer;
   } finally {
     script.remove();
   }
 }
 
-export async function loadMermaidInstance(doc: Document, signal: AbortSignal) {
-  return (await loadRuntime(doc, signal)).renderer;
-}
-
-let hostLoaders = new WeakMap<Document, () => ReturnType<typeof loadRuntime>>();
+let hostLoaders = new WeakMap<Document, () => ReturnType<typeof loadMermaidInstance>>();
 
 registerBrainScopeReset(() => {
   hostLoaders = new WeakMap();
 });
 
-export function loadMermaidRuntime(doc: Document) {
+export function loadMermaid(doc: Document) {
   let load = hostLoaders.get(doc);
   if (!load) {
     const lifetime = getBrainScopeSignal();
-    load = createRetryingLoader(() => loadRuntime(doc, lifetime));
+    load = createRetryingLoader(() => loadMermaidInstance(doc, lifetime));
     hostLoaders.set(doc, load);
   }
   return load();
-}
-
-export async function loadMermaid(doc: Document) {
-  return (await loadMermaidRuntime(doc)).renderer;
 }

@@ -9554,6 +9554,9 @@ msgstr "Memuat komentar"
 msgid "Loading conflict for {path}"
 msgstr "Memuat konflik untuk {path}"
 
+msgid "Loading diagram converter"
+msgstr "Memuat pengonversi diagram"
+
 msgid "Loading diff"
 msgstr "Memuat perbedaan"
 

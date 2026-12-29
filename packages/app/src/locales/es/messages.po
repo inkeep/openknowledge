@@ -9554,6 +9554,9 @@ msgstr "Cargando comentarios"
 msgid "Loading conflict for {path}"
 msgstr "Cargando el conflicto de {path}"
 
+msgid "Loading diagram converter"
+msgstr "Cargando el convertidor de diagramas"
+
 msgid "Loading diff"
 msgstr "Cargando las diferencias"
 
