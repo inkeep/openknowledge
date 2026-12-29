@@ -76,7 +76,8 @@ export interface CommentMentionInputHandle {
   followSent(): () => boolean;
 }
 
-function inputHandle(editor: Editor | null): CommentMentionInputHandle {
+function inputHandle(instance: Editor | null): CommentMentionInputHandle {
+  const editor = instance?.isDestroyed ? null : instance;
   let stopFollowing = () => {};
   return {
     focus: () => editor?.commands.focus(),
@@ -243,6 +244,7 @@ export function CommentMentionInput({
   const onAltEnterRef = useRef(onAltEnter);
   const onEscapeRef = useRef(onEscape);
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
+  const parked = useRef<{ content: JSONContent; caret: number } | null>(null);
   const people = useMentionPeople({ enabled: allowMentions });
   useWorkspaceMentionIds({ enabled: allowMentions && needsWorkspaceCandidates(people.data) });
   const portalSlotRef = useRef<HTMLDivElement | null>(null);
@@ -276,6 +278,9 @@ export function CommentMentionInput({
     ],
     content: contentFromCommentDraft({ body: value, mentions }),
     editable: !disabled,
+    onBeforeCreate: ({ editor: created }) => {
+      if (parked.current) created.setOptions({ content: parked.current.content });
+    },
     editorProps: {
       attributes: {
         role: 'textbox',
@@ -401,13 +406,13 @@ export function CommentMentionInput({
     },
   });
   useEffect(() => {
-    editorRef.current = editor;
+    editorRef.current = editor?.isDestroyed ? null : editor;
   }, [editor]);
 
   useImperativeHandle(inputRef, () => inputHandle(editor), [editor]);
 
   useEffect(() => {
-    if (editor) setCommentMentionScope(editor, { audience, agents });
+    if (editor && !editor.isDestroyed) setCommentMentionScope(editor, { audience, agents });
   }, [agents, audience, editor]);
 
   const mentioning = useEditorState({
@@ -416,7 +421,7 @@ export function CommentMentionInput({
   });
 
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || editor.isDestroyed) return;
     const incoming = { body: value, mentions };
     if (JSON.stringify(incoming) === JSON.stringify(latestDraft.current)) return;
     if (value !== '' && editor.view.composing) return;
@@ -429,12 +434,15 @@ export function CommentMentionInput({
   }, [editor, mentions, value]);
 
   useEffect(() => {
-    editor?.setEditable(!disabled);
+    if (editor && !editor.isDestroyed) editor.setEditable(!disabled);
   }, [disabled, editor]);
 
   useEffect(() => {
-    if (!editor || !focusOnMount) return;
-    editor.commands.focus(focusOnMount);
+    if (!editor || editor.isDestroyed) return;
+    if (focusOnMount) editor.commands.focus(parked.current?.caret ?? focusOnMount);
+    return () => {
+      parked.current = { content: editor.getJSON(), caret: editor.state.selection.head };
+    };
   }, [editor, focusOnMount]);
 
   const field = (

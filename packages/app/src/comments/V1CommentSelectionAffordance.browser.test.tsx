@@ -3,6 +3,7 @@ import {
   type CommentMention,
   serializeCommentDraft,
 } from '@inkeep/openknowledge-core/comments-api';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   CLOUD_WEB_SHELL_META_CONTENT,
   LAUNCHER_SHELL_META_NAME,
@@ -15,7 +16,9 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
+import { documentIndexOf } from '@/editor/document-index';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
+import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { ParkingActivity } from '@/lib/activity-park';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { currentLeaveRequests, resetLeaveRequestsForTests } from '@/lib/leave-requests';
@@ -24,6 +27,7 @@ import {
   paneVisibilityStore,
 } from '@/lib/pane-visibility-store';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CommentBubbleButton } from './CommentBubbleButton';
 import {
@@ -117,6 +121,7 @@ beforeEach(() => {
 afterEach(resetLeaveRequestsForTests);
 afterEach(__resetPaneVisibilityStoreForTests);
 afterEach(__resetCommentsAvailabilityForTests);
+afterEach(__resetPageListCacheForTests);
 
 afterEach(async () => {
   try {
@@ -358,6 +363,12 @@ test('in Cloud, the arrow keys choose who can see the comment on the way to the 
 });
 
 test('restored local selection drafts post privately with person names as plain text, and leave the passage unselected', async () => {
+  setPageListCache({
+    pages: new Set(['notes/plan']),
+    folderPaths: new Set(),
+    pagesBySlug: new Map(),
+    documentIndex: documentIndexOf(new Set([storedDocumentPath('notes/plan')]), true),
+  });
   const { editor } = selectedDocument();
   const session = await commentDrafts();
   const { from, to } = editor.state.selection;
@@ -385,6 +396,13 @@ test('restored local selection drafts post privately with person names as plain 
   expect(field.querySelector('[data-comment-person]')).toBeNull();
   expect(field.querySelector('[data-comment-file]')?.textContent).toBe('Plan');
   expect(screen.queryByRole('radiogroup')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  const elsewhere = document.createElement('input');
+  document.body.append(elsewhere);
+  onTestFinished(() => elsewhere.remove());
+  act(() => elsewhere.focus());
+  await waitFor(() => expect(field.tabIndex).toBe(-1));
+  expect(field.querySelector('a[href]')?.textContent).toBe('Plan');
   await userEvent.click(screen.getByRole('button', { name: 'Add Comment (Enter)' }));
 
   await waitFor(async () =>
@@ -1173,8 +1191,22 @@ test('switching to another tab and back keeps the composer open with its text', 
 
   await expect.element(composer).toHaveTextContent('Kept');
   await userEvent.click(composer);
-  await userEvent.keyboard('{End}, too');
+  await userEvent.keyboard('{End}, too ');
   await expect.element(composer).toHaveTextContent('Kept, too');
+  await userEvent.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}{ArrowLeft}m');
+  await expect.element(composer).toHaveTextContent('Kept, mtoo');
+
+  useControlledTime();
+  act(() => showTab(false));
+  act(() => {
+    vi.runOnlyPendingTimers();
+  });
+  vi.useRealTimers();
+  act(() => showTab(true));
+
+  await expect.element(composer).toHaveFocus();
+  await userEvent.keyboard('e {End}next');
+  await expect.element(composer).toHaveTextContent('Kept, me too next');
   await flushCommentDrafts();
 });
 

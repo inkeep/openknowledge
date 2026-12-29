@@ -25,6 +25,18 @@ export function commentFilePath(target: string, pages: ReadonlySet<string> | und
 
 export const COMMENT_PERSON_CHIP_CLASS = 'rounded bg-info/10 px-0.5 font-medium text-info';
 
+function fileChipAttributes(rendered: Record<string, unknown>): Record<string, string> {
+  const target = String(rendered.target ?? '');
+  const anchor = typeof rendered.anchor === 'string' ? rendered.anchor : null;
+  const path = commentFilePath(target, getPageListCache()?.pages);
+  const hash = hashIfListed(currentDocumentIndex(), path, anchor);
+  return {
+    'data-comment-file': target,
+    ...(hash === null ? {} : { href: routeHref(hash) }),
+    class: COMMENT_FILE_CHIP_CLASS,
+  };
+}
+
 export const CommentFileMark = Mark.create({
   name: 'commentFile',
   inclusive: false,
@@ -39,19 +51,15 @@ export const CommentFileMark = Mark.create({
     return [{ tag: 'a[data-comment-file]' }];
   },
   renderHTML({ HTMLAttributes }) {
-    const target = String(HTMLAttributes.target ?? '');
-    const anchor = typeof HTMLAttributes.anchor === 'string' ? HTMLAttributes.anchor : null;
-    const path = commentFilePath(target, getPageListCache()?.pages);
-    const hash = hashIfListed(currentDocumentIndex(), path, anchor);
-    return [
-      'a',
-      {
-        'data-comment-file': target,
-        ...(hash === null ? {} : { href: routeHref(hash) }),
-        class: COMMENT_FILE_CHIP_CLASS,
-      },
-      0,
-    ];
+    return ['a', fileChipAttributes(HTMLAttributes), 0];
+  },
+  addMarkView() {
+    return ({ HTMLAttributes }) => {
+      const dom = document.createElement('a');
+      for (const [name, value] of Object.entries(fileChipAttributes(HTMLAttributes)))
+        dom.setAttribute(name, value);
+      return { dom, ignoreMutation: ({ type }) => type === 'attributes' };
+    };
   },
 });
 
