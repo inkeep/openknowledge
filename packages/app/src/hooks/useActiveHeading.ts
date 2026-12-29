@@ -12,7 +12,11 @@ import {
   headingElement,
   sameHeadings,
 } from '@/editor/outline-heading-target';
-import { sourceHeadingLines } from '@/editor/source-heading-lines';
+import {
+  type PageHeadingsRead,
+  publishedHeadingLines,
+  sourceHeadingLines,
+} from '@/editor/source-heading-lines';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 
 export interface HeldHeading {
@@ -59,13 +63,14 @@ function isOnScreen(top: number): boolean {
 export function useActiveHeading(
   headings: readonly HeadingEntry[],
   options: {
+    alreadyRead?: PageHeadingsRead;
     isSourceMode?: boolean;
     documentPath?: string;
     held?: HeldHeading | null;
     onReveal?: (slug: string) => void;
   } = {},
 ): string | undefined {
-  const { isSourceMode = false, documentPath, held = null } = options;
+  const { alreadyRead, isSourceMode = false, documentPath, held = null } = options;
   const [activeSlug, setActiveSlug] = useState<string | undefined>();
   const lastReading = useRef<Reading | null>(null);
   const reveal = useEffectEvent((slug: string) => options.onReveal?.(slug));
@@ -102,7 +107,10 @@ export function useActiveHeading(
     function measure(): Measured | null {
       if (isSourceMode) {
         if (!sourceView) return null;
-        const lines = sourceHeadingLines(sourceView.state.doc);
+        const { doc } = sourceView.state;
+        const lines = alreadyRead
+          ? publishedHeadingLines(doc, alreadyRead)
+          : sourceHeadingLines(doc);
         const documentTop = sourceView.documentTop;
         return {
           headings: lines,
@@ -223,7 +231,7 @@ export function useActiveHeading(
         rafRef.current = null;
       }
     };
-  }, [headings, isSourceMode, sourceView, editor, documentPath, held]);
+  }, [headings, alreadyRead, isSourceMode, sourceView, editor, documentPath, held]);
 
   return activeSlug;
 }

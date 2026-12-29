@@ -7,6 +7,7 @@ import { browserClientVersionTokenFields } from '@/lib/client-version';
 import type { CollaborationSession } from '@/lib/collaboration-session';
 import { useCollaborationSession } from '@/lib/collaboration-session-context';
 import { reconcileBoardWatcher } from '@/lib/excalidraw-presence';
+import { followChanges } from '@/lib/follow-changes';
 import {
   createCollaborationProvider,
   manageCollaborationProvider,
@@ -233,7 +234,7 @@ export function useLiveDoc(documentPath: string | null, retryToken = 0): LiveDoc
       setStatus((prev) => reuseIfSame(prev, next));
     };
 
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const edits = followChanges(recomputeNow, LIVE_DOC_OBSERVE_DEBOUNCE_MS);
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     const startWatchdog = () => {
       clearTimeout(watchdog);
@@ -245,18 +246,9 @@ export function useLiveDoc(documentPath: string | null, retryToken = 0): LiveDoc
       }, LIVE_DOC_SYNC_WATCHDOG_MS);
     };
     const unsubscribe = entry.subscribe({
-      onUpdate: () => {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => {
-          debounceTimer = null;
-          recomputeNow();
-        }, LIVE_DOC_OBSERVE_DEBOUNCE_MS);
-      },
+      onUpdate: edits.changed,
       onSynced: () => {
-        if (debounceTimer) {
-          clearTimeout(debounceTimer);
-          debounceTimer = null;
-        }
+        edits.cancel();
         recomputeNow();
       },
       onResuming: startWatchdog,
@@ -267,10 +259,7 @@ export function useLiveDoc(documentPath: string | null, retryToken = 0): LiveDoc
       if (released) return;
       released = true;
       setAwareness(null);
-      if (debounceTimer) {
-        clearTimeout(debounceTimer);
-        debounceTimer = null;
-      }
+      edits.cancel();
       unsubscribe();
       releaseLiveDocProvider(documentPath, collaborationSession);
     };

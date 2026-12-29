@@ -212,6 +212,25 @@ test('a subscriber to the selection store hears about a new selection once the e
   });
 });
 
+test('text selected while others type without a pause is offered about a second later', async () => {
+  await renderEditor();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { editor } = entry;
+  editor.commands.setTextSelection(textRange(editor.state.doc, PARAGRAPH));
+
+  for (let passed = 0; passed < 1_050; passed += 100) {
+    editor.view.dispatch(editor.state.tr.insertText('a', 1));
+    vi.advanceTimersByTime(100);
+  }
+
+  expect(getSelectionContext(DOC_NAME, 'wysiwyg')).toMatchObject({
+    markdown: expect.stringContaining(PARAGRAPH),
+  });
+});
+
 test('a component reading the selection through useSelectionContext shows a new selection without rendering in a loop', async () => {
   await renderEditor();
   const consoleError = vi.spyOn(console, 'error');

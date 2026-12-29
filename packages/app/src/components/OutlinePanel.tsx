@@ -4,7 +4,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { isManagedArtifactRoom } from '@inkeep/openknowledge-core/constants/cc1';
 import { publicApiNotFoundResource } from '@inkeep/openknowledge-core/public-api';
 import {
-  extractHeadings,
+  readHeadings,
   resolveHeadingMentions,
 } from '@inkeep/openknowledge-core/utils/heading-scan';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
@@ -18,6 +18,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import type { Text as YText } from 'yjs';
 import { useFileAccess } from '@/cloud-web/file-access';
 import { CopyButton } from '@/components/copy/CopyButton';
 import { usePageList } from '@/components/PageListContext';
@@ -36,9 +37,11 @@ import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { type OutlineRowRef, withSlugOccurrences } from '@/editor/outline-heading-target';
 import { rememberPendingSourceNavigation } from '@/editor/source-editor-navigation';
+import type { PageHeadingsRead } from '@/editor/source-heading-lines';
 import { getSharedMarkdownManager } from '@/editor/utils/md-singleton';
 import { useMentionName } from '@/hooks/use-mention-name';
 import { type HeldHeading, useActiveHeading } from '@/hooks/useActiveHeading';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { cloudUnavailableOfflineCopy } from '@/lib/cloud-connection-copy';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
 import { useBrainReadScope } from '@/lib/data/brain-read-scope';
@@ -51,17 +54,25 @@ import {
   readManagedHashHistoryEntry,
 } from '@/lib/doc-hash';
 import { documentLink, useDocumentLinkAddress } from '@/lib/document-link';
+import { followChanges } from '@/lib/follow-changes';
 import { pageEvent } from '@/lib/page-event';
+import { createPageHeadingsReader } from '@/lib/page-headings-reader';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { ProfilerBoundary } from '@/lib/perf';
 import { cn } from '@/lib/utils';
+
+let lastReads = new WeakMap<YText, PageHeadingsRead>();
+
+registerBrainScopeReset(() => {
+  lastReads = new WeakMap();
+});
 
 const OUTLINE_LOCAL_DERIVE_DEBOUNCE_MS = 300;
 const OUTLINE_OPEN_PAGE_WAIT_MS = 30_000;
 
 interface LocalHeadings {
   readonly provider: HocuspocusProvider;
-  readonly scan: HeadingEntry[];
+  readonly read: PageHeadingsRead;
   readonly headings: HeadingEntry[];
 }
 
@@ -76,30 +87,36 @@ function useLocalHeadings(
     if (!provider) return;
     const ytext = provider.document.getText('source');
     let publishing = false;
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const publish = () => {
-      const scan = extractHeadings(ytext.toString());
+    const publish = (read: PageHeadingsRead) => {
+      lastReads.set(ytext, read);
       setLocal((previous) => ({
         provider,
-        scan,
+        read,
         headings:
-          previous?.provider === provider ? replaceEqualDeep(previous.headings, scan) : scan,
+          previous?.provider === provider
+            ? replaceEqualDeep(previous.headings, read.headings)
+            : read.headings,
       }));
+    };
+    const reader = createPageHeadingsReader(publish);
+    const publishNow = () => {
+      const source = ytext.toString();
+      const known = lastReads.get(ytext);
+      publish(known?.source === source ? known : { source, ...readHeadings(source) });
     };
     const onSynced = () => {
       const followsCopy = trustLocalCopy || publishingFor.current === provider;
       if (publishing || !(followsCopy || provider.isSynced)) return;
       publishing = true;
       publishingFor.current = provider;
-      publish();
+      publishNow();
     };
+    const edits = followChanges(
+      () => reader.read(ytext.toString()),
+      OUTLINE_LOCAL_DERIVE_DEBOUNCE_MS,
+    );
     const onChange = () => {
-      if (!publishing) return;
-      if (debounceTimer !== null) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        debounceTimer = null;
-        publish();
-      }, OUTLINE_LOCAL_DERIVE_DEBOUNCE_MS);
+      if (publishing) edits.changed();
     };
     onSynced();
     provider.on('synced', onSynced);
@@ -107,7 +124,8 @@ function useLocalHeadings(
     return () => {
       provider.off('synced', onSynced);
       ytext.unobserve(onChange);
-      if (debounceTimer !== null) clearTimeout(debounceTimer);
+      edits.cancel();
+      reader.stop();
     };
   }, [provider, trustLocalCopy]);
 
@@ -292,7 +310,8 @@ function OutlinePanelInner({
     if (panel) initialScroll.current = { documentPath, top: panel.scrollTop };
   }, [documentPath]);
 
-  const activeSlug = useActiveHeading(localHeadings?.scan ?? headings, {
+  const activeSlug = useActiveHeading(localHeadings?.read.headings ?? headings, {
+    alreadyRead: localHeadings?.read,
     isSourceMode,
     documentPath,
     held: heldHeading,

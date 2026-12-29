@@ -1,6 +1,6 @@
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { extractHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { extractHeadings, readHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -20,6 +20,7 @@ import { getSharedMarkdownManager } from '@/editor/utils/md-singleton';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainDirectoryScope } from '@/lib/brain-directory-scope';
 import { queryClient } from '@/lib/data/query-client';
+import { outlineCatchesUp, outlineFollows } from '@/lib/page-headings-reader.test-helper';
 import { routeQueryFocusToReturns } from '@/lib/return-refresh';
 import { localApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import {
@@ -68,6 +69,7 @@ const documentContext: {
 };
 const originalLocation = location.href;
 
+vi.mock('@inkeep/openknowledge-core/utils/heading-scan', { spy: true });
 vi.doMock('@/components/PageListContext', () => ({
   usePageList: () =>
     pageListDouble({
@@ -262,30 +264,48 @@ describe('OutlinePanel derives the active document outline from the local Y.Text
     renderPanel();
     await waitFor(() => expect(outlineLabels()).toEqual(['Standup', 'Notes']));
 
-    for (let i = 0; i < 5; i += 1) {
-      await act(async () => {
-        appendRemote(provider, peer, `\n## Item ${i}\n`);
-      });
-    }
-    await waitFor(() =>
-      expect(outlineLabels()).toEqual([
-        'Standup',
-        'Notes',
-        'Item 0',
-        'Item 1',
-        'Item 2',
-        'Item 3',
-        'Item 4',
-      ]),
-    );
-
-    await act(async () => {
-      appendRemote(provider, peer, '\n```md\n# fenced, not a heading\n```\n\n## Notes\n');
+    await outlineFollows(() => {
+      for (let i = 0; i < 5; i += 1) appendRemote(provider, peer, `\n## Item ${i}\n`);
     });
-    await waitFor(() => expect(outlineLabels()).toHaveLength(8));
+    expect(outlineLabels()).toEqual([
+      'Standup',
+      'Notes',
+      'Item 0',
+      'Item 1',
+      'Item 2',
+      'Item 3',
+      'Item 4',
+    ]);
+
+    await outlineFollows(() =>
+      appendRemote(provider, peer, '\n```md\n# fenced, not a heading\n```\n\n## Notes\n'),
+    );
+    expect(outlineLabels()).toHaveLength(8);
     expect(outlineLabels().at(-1)).toBe('Notes');
 
     expect(headingRequests).toBe(0);
+  });
+
+  test('coming back to a page shows its outline at once, with what changed in the meantime', async () => {
+    const provider = createProvider();
+    const source = provider.document.getText('source');
+    source.insert(0, '# Notes\n\n```ts\n# no heading\n```\n');
+    provider.synced = true;
+    documentContext.activeProvider = provider;
+    const first = renderPanel();
+    await waitFor(() => expect(outlineLabels()).toEqual(['Notes']));
+    first.unmount();
+    expect(readHeadings).toHaveBeenCalled();
+    vi.mocked(readHeadings).mockClear();
+
+    const unchanged = renderPanel();
+    expect(outlineLabels()).toEqual(['Notes']);
+    expect(readHeadings, 'the unchanged page is not read again').not.toHaveBeenCalled();
+    unchanged.unmount();
+
+    source.insert(source.length, '\n## Added while away\n');
+    renderPanel();
+    expect(outlineLabels()).toEqual(['Notes', 'Added while away']);
   });
 
   test('editing a paragraph leaves outline labels and links alone until a heading changes', async () => {
@@ -306,17 +326,62 @@ describe('OutlinePanel derives the active document outline from the local Y.Text
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     await act(async () => {
       source.insert(source.length, ' text');
-      await vi.advanceTimersByTimeAsync(350);
     });
+    await outlineCatchesUp();
     expect(labels).not.toHaveBeenCalled();
     expect(documentLink).not.toHaveBeenCalled();
 
     await act(async () => {
       source.insert(2, 'Meeting ');
-      await vi.advanceTimersByTimeAsync(350);
     });
+    await outlineCatchesUp();
     expect(outlineLabels()).toEqual(['Meeting Notes']);
     expect(documentLink).toHaveBeenCalledWith(DOC_PATH, 'meeting-notes', null);
+  });
+
+  test('an edit made while the page is read does not hold back what was read, and the next answer shows it too', async () => {
+    const provider = createProvider();
+    const source = provider.document.getText('source');
+    source.insert(0, '# Notes\n');
+    provider.synced = true;
+    documentContext.activeProvider = provider;
+    renderPanel();
+    await waitFor(() => expect(outlineLabels()).toEqual(['Notes']));
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    source.insert(source.length, '\n## First\n');
+    await outlineCatchesUp({
+      whileReading: () => source.insert(source.length, '\n## Second\n'),
+    });
+    expect(outlineLabels()).toEqual(['Notes', 'First']);
+
+    await outlineCatchesUp();
+    expect(outlineLabels()).toEqual(['Notes', 'First', 'Second']);
+  });
+
+  test('while somebody else types without a pause, a heading they add shows about a second later', async () => {
+    const provider = createProvider();
+    const peer = seedPeer('# Meeting\n');
+    Y.applyUpdate(provider.document, Y.encodeStateAsUpdate(peer), 'remote-peer');
+    provider.synced = true;
+    documentContext.activeProvider = provider;
+    renderPanel();
+    await waitFor(() => expect(outlineLabels()).toEqual(['Meeting']));
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const asked = vi.spyOn(Worker.prototype, 'postMessage');
+    onTestFinished(() => asked.mockRestore());
+    appendRemote(provider, peer, '\n## Decisions\n\n');
+    for (let passed = 0; passed < 1_050; passed += 150) {
+      await act(async () => {
+        appendRemote(provider, peer, 'a');
+        await vi.advanceTimersByTimeAsync(150);
+      });
+    }
+
+    expect(asked).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    await waitFor(() => expect(outlineLabels()).toEqual(['Meeting', 'Decisions']));
   });
 
   test('a cloud viewer following a steady stream of remote edits never asks the server for headings', async () => {
@@ -336,8 +401,8 @@ describe('OutlinePanel derives the active document outline from the local Y.Text
     for (const speaker of speakers) {
       await act(async () => {
         appendRemote(provider, peer, `\n## ${speaker}\n\n- update\n`);
-        await vi.advanceTimersByTimeAsync(350);
       });
+      await outlineCatchesUp();
     }
 
     expect(outlineLabels()).toEqual(['Meeting', ...speakers]);
@@ -373,12 +438,8 @@ describe('OutlinePanel derives the active document outline from the local Y.Text
     });
     await waitFor(() => expect(outlineLabels()).toEqual(['Synced Title', 'Synced Section']));
 
-    await act(async () => {
-      appendRemote(provider, peer, '\n## After Sync\n');
-    });
-    await waitFor(() =>
-      expect(outlineLabels()).toEqual(['Synced Title', 'Synced Section', 'After Sync']),
-    );
+    await outlineFollows(() => appendRemote(provider, peer, '\n## After Sync\n'));
+    expect(outlineLabels()).toEqual(['Synced Title', 'Synced Section', 'After Sync']);
     expect(headingRequests).toBe(1);
   });
 
@@ -440,11 +501,11 @@ describe('OutlinePanel derives the active document outline from the local Y.Text
       provider.onClose();
       provider.forwardClose({ event: new CloseEvent('close') });
     });
-    await act(async () => {
+    await outlineFollows(() => {
       const text = provider.document.getText('source');
       text.insert(text.length, '\n## Typed While Offline\n');
     });
-    await waitFor(() => expect(outlineLabels()).toEqual(['Offline', 'Typed While Offline']));
+    expect(outlineLabels()).toEqual(['Offline', 'Typed While Offline']);
     expect(headingRequests).toBe(0);
   });
 

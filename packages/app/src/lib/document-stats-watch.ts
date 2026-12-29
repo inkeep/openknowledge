@@ -1,5 +1,7 @@
 import type { Text as YText } from 'yjs';
 import { computeBodyStats, computePlainTextStats, type DocumentStats } from './document-stats';
+import { followChanges } from './follow-changes';
+import type { PageTextQuestion } from './page-text.worker';
 
 const STATS_DEBOUNCE_MS = 300;
 const statsCache = new WeakMap<
@@ -15,23 +17,13 @@ export function watchDocumentStats(
   }: { plainText: boolean; onStats: (stats: DocumentStats | 'pending') => void },
 ): () => void {
   const computeStats = plainText ? computePlainTextStats : computeBodyStats;
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let firstCount: ReturnType<typeof setTimeout> | undefined;
   let worker: Worker | undefined;
   let workerFailed = false;
   let busy = false;
   let countDue = false;
-  let revision = 0;
-  let countShown = false;
-
-  function show(nextStats: DocumentStats) {
-    countShown = true;
-    onStats(nextStats);
-  }
-
-  function countWhenDue() {
-    timeout = undefined;
-    compute();
-  }
+  let newerShown = false;
+  const edits = followChanges(compute, STATS_DEBOUNCE_MS);
 
   function cachedStats(source: string) {
     const cached = statsCache.get(ytext);
@@ -40,7 +32,7 @@ export function watchDocumentStats(
 
   function publish(source: string, nextStats: DocumentStats) {
     statsCache.set(ytext, { source, plainText, stats: nextStats });
-    show(nextStats);
+    onStats(nextStats);
   }
 
   function stopWorker() {
@@ -65,16 +57,17 @@ export function watchDocumentStats(
     const source = ytext.toString();
     const cached = cachedStats(source);
     if (cached) {
-      show(cached);
+      newerShown = true;
+      onStats(cached);
     } else if (plainText || workerFailed) {
       publish(source, computeStats(source));
     } else if (busy) {
       countDue = true;
     } else {
-      const submittedRevision = revision;
+      newerShown = false;
       try {
         if (!worker) {
-          worker = new Worker(new URL('./document-stats.worker.ts', import.meta.url), {
+          worker = new Worker(new URL('./page-text.worker.ts', import.meta.url), {
             type: 'module',
           });
           worker.onerror = recover;
@@ -84,14 +77,15 @@ export function watchDocumentStats(
         worker.onmessage = (event: MessageEvent<DocumentStats>) => {
           if (worker !== activeWorker) return;
           busy = false;
-          if (submittedRevision === revision) publish(source, event.data);
+          const countsNothing = source === '' && ytext.length > 0;
+          if (!newerShown && !countDue && !countsNothing) publish(source, event.data);
           if (countDue) {
             countDue = false;
             compute();
           }
         };
         busy = true;
-        worker.postMessage(source);
+        worker.postMessage({ wants: 'stats', source } satisfies PageTextQuestion);
       } catch {
         recover();
       }
@@ -102,19 +96,18 @@ export function watchDocumentStats(
   const revealedStats =
     cacheEntry?.plainText === plainText ? cachedStats(ytext.toString()) : undefined;
   if (revealedStats) {
-    show(revealedStats);
+    onStats(revealedStats);
   } else {
     onStats('pending');
-    timeout = setTimeout(countWhenDue, 0);
+    firstCount = setTimeout(() => {
+      firstCount = undefined;
+      compute();
+    }, 0);
   }
 
   function handler() {
-    revision++;
     countDue = false;
-    if (countShown || timeout === undefined) {
-      clearTimeout(timeout);
-      timeout = setTimeout(countWhenDue, STATS_DEBOUNCE_MS);
-    }
+    if (firstCount === undefined) edits.changed();
   }
 
   ytext.observe(handler);
@@ -122,6 +115,7 @@ export function watchDocumentStats(
   return () => {
     stopWorker();
     ytext.unobserve(handler);
-    clearTimeout(timeout);
+    clearTimeout(firstCount);
+    edits.cancel();
   };
 }

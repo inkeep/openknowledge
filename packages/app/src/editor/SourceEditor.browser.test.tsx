@@ -1282,6 +1282,23 @@ describe('SourceEditor selection read at the moment of a keypress', () => {
     expect(atRead?.markdown).toBe('heading');
   });
 
+  test('text selected in the source while others type without a pause is offered about a second later', async () => {
+    const documentPath = 'source-selection-while-others-type';
+    const view = await mountedSourceView(documentPath);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    view.dispatch({ selection: EditorSelection.range(2, 9) });
+
+    for (let passed = 0; passed < 1_050; passed += 100) {
+      view.dispatch({ changes: { from: view.state.doc.length, insert: 'a' } });
+      vi.advanceTimersByTime(100);
+    }
+
+    expect(getSelectionContext(documentPath, 'source')?.markdown).toBe('heading');
+  });
+
   test('a read of the source selection right after the person collapses it to a caret returns no selection', async () => {
     const documentPath = 'source-selection-read-after-collapse';
     const view = await mountedSourceView(documentPath);
@@ -1355,8 +1372,9 @@ describe('SourceEditor outline navigation', () => {
     documentPath: string,
     index: number,
     slug: string,
+    occurrence = 0,
   ): Promise<void> {
-    const detail: OutlineNavDetail = { documentPath, index, slug, occurrence: 0, mode: 'source' };
+    const detail: OutlineNavDetail = { documentPath, index, slug, occurrence, mode: 'source' };
     await act(async () => {
       window.dispatchEvent(new CustomEvent(OUTLINE_NAV_EVENT, { detail }));
     });
@@ -1528,6 +1546,37 @@ describe('SourceEditor outline navigation', () => {
     const headingLine = view.state.doc.line(8);
     expect(headingLine.text).toBe('## Second');
     expect(view.state.selection.main.head).toBe(headingLine.from);
+  });
+
+  test('an outline row leads to its own heading while a section added above has yet to reach the outline', async () => {
+    const documentPath = 'source-outline-behind';
+    const { provider, ytext } = makeProvider(documentPath, '# New\n\n# First\n\n## Pricing\n');
+    const { container } = render(<Harness provider={provider} ytext={ytext} wordWrap={true} />);
+    const view = EditorView.findFromDOM(await findCmContent(container));
+    if (!view) throw new Error('The Markdown editor is not showing');
+
+    await dispatchOutlineNav(documentPath, 1, 'pricing');
+    expect(view.state.doc.lineAt(view.state.selection.main.head).text).toBe('## Pricing');
+
+    await dispatchOutlineNav(documentPath, 1, 'renamed-since');
+    expect(view.state.doc.lineAt(view.state.selection.main.head).text).toBe('# First');
+  });
+
+  test('two outline rows that share a link name lead to their own headings while a section was added above', async () => {
+    const documentPath = 'source-outline-same-names';
+    const { provider, ytext } = makeProvider(
+      documentPath,
+      '# New\n\n# Notes\n\n# Notes\n\n# Notes 1\n',
+    );
+    const { container } = render(<Harness provider={provider} ytext={ytext} wordWrap={true} />);
+    const view = EditorView.findFromDOM(await findCmContent(container));
+    if (!view) throw new Error('The Markdown editor is not showing');
+    const line = () => view.state.doc.lineAt(view.state.selection.main.head).number;
+
+    await dispatchOutlineNav(documentPath, 1, 'notes-1', 0);
+    expect(line()).toBe(5);
+    await dispatchOutlineNav(documentPath, 2, 'notes-1', 1);
+    expect(line()).toBe(7);
   });
 
   test('a jump another navigation holds back, or one to a heading that is gone, moves nothing', async () => {

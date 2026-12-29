@@ -16,6 +16,7 @@ import { extensionOf } from '@inkeep/openknowledge-core/utils/extension';
 import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { useEffect, useRef, useState } from 'react';
 import { useCollaborationSession } from '@/lib/collaboration-session-context';
+import { followChanges } from '@/lib/follow-changes';
 import { normalizeDocRelativeMediaRenderProps } from '../extensions/media-render-props.ts';
 import { authoredText } from '../utils/authored-text.ts';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
@@ -402,14 +403,7 @@ export function useMirrorSource(
       );
     };
 
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const recomputeDebounced = () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        debounceTimer = null;
-        recomputeNow();
-      }, LIVE_DOC_OBSERVE_DEBOUNCE_MS);
-    };
+    const edits = followChanges(recomputeNow, LIVE_DOC_OBSERVE_DEBOUNCE_MS);
 
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     const startWatchdog = () => {
@@ -419,12 +413,9 @@ export function useMirrorSource(
       }, LIVE_DOC_SYNC_WATCHDOG_MS);
     };
     const unsubscribe = entry.subscribe({
-      onUpdate: recomputeDebounced,
+      onUpdate: edits.changed,
       onSynced: () => {
-        if (debounceTimer) {
-          clearTimeout(debounceTimer);
-          debounceTimer = null;
-        }
+        edits.cancel();
         recomputeNow();
       },
       onResuming: startWatchdog,
@@ -437,7 +428,7 @@ export function useMirrorSource(
 
     return () => {
       clearTimeout(watchdog);
-      if (debounceTimer) clearTimeout(debounceTimer);
+      edits.cancel();
       unsubscribe();
       recomputeRef.current = null;
       releaseLiveDocProvider(src, collaborationSession);

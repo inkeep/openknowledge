@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { DocumentStats } from './document-stats';
 import { watchDocumentStats } from './document-stats-watch';
+import type { PageTextQuestion } from './page-text.worker';
 
 const workerScope: {
-  onmessage: ((event: { data: string }) => void) | null;
+  onmessage: ((event: { data: PageTextQuestion }) => void) | null;
   postMessage: (stats: DocumentStats) => void;
 } = { onmessage: null, postMessage: () => undefined };
 
@@ -16,16 +17,16 @@ class FakeWorker {
   onmessage: ((event: { data: DocumentStats }) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   onmessageerror: ((event: Event) => void) | null = null;
-  readonly awaitingReply: string[] = [];
+  readonly awaitingReply: PageTextQuestion[] = [];
   terminated = false;
 
   constructor() {
     workers.push(this);
   }
 
-  postMessage(source: string): void {
-    sent.push(source);
-    this.awaitingReply.push(source);
+  postMessage(question: PageTextQuestion): void {
+    sent.push(question.source);
+    this.awaitingReply.push(question);
   }
 
   terminate(): void {
@@ -59,24 +60,24 @@ function latestWorker(): FakeWorker {
 }
 
 function awaitingReply(): string[] {
-  return workers.flatMap((worker) => worker.awaitingReply);
+  return workers.flatMap((worker) => worker.awaitingReply.map(({ source }) => source));
 }
 
 function replyToEarliestRequest(): void {
   const worker = latestWorker();
   if (worker.terminated) throw new Error('the counting worker was stopped');
-  const source = worker.awaitingReply.shift();
-  if (source === undefined) throw new Error('no count request is waiting for a reply');
+  const question = worker.awaitingReply.shift();
+  if (question === undefined) throw new Error('no count request is waiting for a reply');
   if (!workerScope.onmessage) throw new Error('the counting worker module did not load');
   workerScope.postMessage = (stats) => worker.onmessage?.({ data: stats });
-  workerScope.onmessage({ data: source });
+  workerScope.onmessage({ data: question });
 }
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   vi.stubGlobal('Worker', FakeWorker);
   vi.stubGlobal('self', workerScope);
-  await import('./document-stats.worker');
+  await import('./page-text.worker');
 });
 
 afterEach(() => {
@@ -220,6 +221,41 @@ describe('watchDocumentStats', () => {
     expect(text.toString()).toBe(`one t${'w'.repeat(keystrokes - 1)}`);
     expect(view.emitted[0]).toBe('pending');
     expect(view.emitted.at(-1)).toEqual(expect.objectContaining({ words: 2 }));
+  });
+
+  test('a note somebody types in without a pause keeps being counted, also when a count takes longer than a letter', () => {
+    const text = noteText('one');
+    const view = watch(text);
+    vi.runOnlyPendingTimers();
+    replyToEarliestRequest();
+    text.insert(text.length, ' ');
+
+    let waited = 0;
+    for (let passed = 0; passed < 1_500; passed += 150) {
+      text.insert(text.length, 'w');
+      vi.advanceTimersByTime(150);
+      if (awaitingReply().length > 0) waited += 150;
+      if (waited >= 300) {
+        waited = 0;
+        replyToEarliestRequest();
+      }
+    }
+
+    expect(view.emitted.at(-1)).toEqual(expect.objectContaining({ words: 2 }));
+  });
+
+  test('a page whose text arrives while the empty page is counted never shows a count of nothing', () => {
+    const text = noteText('');
+    const view = watch(text);
+    vi.runOnlyPendingTimers();
+    text.insert(0, 'one two');
+
+    replyToEarliestRequest();
+    expect(view.emitted).toEqual(['pending']);
+
+    vi.runOnlyPendingTimers();
+    replyToEarliestRequest();
+    expect(view.emitted).toEqual(['pending', { words: 2, chars: 7, tokens: 2 }]);
   });
 
   test('a worker that fails hands counting to the main thread', () => {

@@ -16,8 +16,8 @@ import { EditorContent } from '@/editor/EditorContent';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { queryClient } from '@/lib/data/query-client';
+import { outlineCatchesUp, outlineFollows } from '@/lib/page-headings-reader.test-helper';
 import {
-  advanceTime,
   clickAndFlush,
   framesPassed,
   useControlledTime,
@@ -255,7 +255,7 @@ test('follows the reader, and lets go of a clicked row, while an edit is on its 
   await framesPassed(signal);
   expect(within(outline()).queryByRole('button', { name: 'Delta' })).toBeNull();
   expect(markedRow()).toBe('Alpha');
-  await advanceTime(300);
+  await outlineCatchesUp();
   expect(within(outline()).getByRole('button', { name: 'Delta' })).toBeTruthy();
   expect(markedRow()).toBe('Alpha');
 });
@@ -284,14 +284,14 @@ test('a paragraph edit can move the current section without changing headings or
   useControlledTime();
   view.source.insert(at, added);
   view.opened.commands.setContent(manager.parse(view.source.toString()));
-  await advanceTime(300);
+  await outlineCatchesUp();
   expect(scroller.scrollTop).toBe(position);
   expect(betaTop()).toBeGreaterThan(middle);
   expect(markedRow()).toBe('Alpha');
 
   view.source.delete(at, added.length);
   view.opened.commands.setContent(manager.parse(view.source.toString()));
-  await advanceTime(300);
+  await outlineCatchesUp();
   expect(markedRow()).toBe('Beta');
 });
 
@@ -305,7 +305,7 @@ test('a level change to the current heading does not reveal it in a scrolled out
   useControlledTime();
   view.opened.commands.setContent(manager.parse(`#${MANY_HEADINGS}`));
   view.source.insert(0, '#');
-  await advanceTime(300);
+  await outlineCatchesUp();
   expect(markedRow()).toBe('Heading 1');
   expect(panel.scrollTop).toBe(position);
 });
@@ -360,7 +360,7 @@ test('keeps the outline still when the source publishes a duplicate before the e
   useControlledTime();
   const duplicate = '## Heading 1\n\n';
   view.source.insert(0, duplicate);
-  await advanceTime(300);
+  await outlineCatchesUp();
   const rows = within(outline()).getAllByRole('button', { name: 'Heading 1' });
   expect(rows).toHaveLength(2);
   expect(panel.scrollTop).toBe(position);
@@ -396,8 +396,8 @@ test.for([0, 1])(
     expect(panel.scrollTop).toBe(position);
 
     const insertedAt = originalIndex === 1 ? 0 : duplicate.length;
-    view.source.insert(insertedAt, duplicate);
-    await waitFor(() => expect(firstRows()).toHaveLength(2));
+    await outlineFollows(() => view.source.insert(insertedAt, duplicate));
+    expect(firstRows()).toHaveLength(2);
     await waitFor(() =>
       expect(firstRows()[originalIndex]).toHaveAttribute('aria-current', 'location'),
     );
@@ -410,8 +410,8 @@ test.for([0, 1])(
     expect(firstRows()[originalIndex]).toHaveAttribute('aria-current', 'location');
     expect(panel.scrollTop).toBe(position);
 
-    view.source.delete(insertedAt, duplicate.length);
-    await waitFor(() => expect(firstRows()).toHaveLength(1));
+    await outlineFollows(() => view.source.delete(insertedAt, duplicate.length));
+    expect(firstRows()).toHaveLength(1);
     await waitFor(() => expect(firstRows()[0]).toHaveAttribute('aria-current', 'location'));
     expect(panel.scrollTop).toBe(position);
   },

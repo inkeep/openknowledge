@@ -8,6 +8,7 @@ import * as Y from 'yjs';
 import { FileSidebarProvider } from '@/components/FileSidebarProvider';
 import { getSelectionStats, publishSelectionStats } from '@/editor/selection-stats';
 import { DEFAULT_DOCK_TREE } from '@/lib/dock-tree';
+import type { PageTextQuestion } from '@/lib/page-text.worker';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -252,10 +253,11 @@ describe('a Slidev deck shown as source in a Desktop brain, with the stored mode
     const postMessage = Worker.prototype.postMessage;
     const intercept = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (
       this: Worker,
-      message,
+      message: PageTextQuestion,
       options,
     ) {
-      if (message === source) submitted.resolve(() => postMessage.call(this, message));
+      if (message.wants === 'stats' && message.source === source)
+        submitted.resolve(() => postMessage.call(this, message));
       else Reflect.apply(postMessage, this, [message, options]);
     });
     onTestFinished(() => intercept.mockRestore());

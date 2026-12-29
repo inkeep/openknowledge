@@ -6,6 +6,7 @@ import { getEditorForDoc } from '@/editor/active-editor';
 import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import { isLanding } from '@/editor/scroll-restore-coordination';
 import { ySyncPositions } from '@/editor/ysync-positions';
+import type { PageTextQuestion } from '@/lib/page-text.worker';
 import { openPaneWindow } from './pane-window.test-helper';
 
 const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
@@ -45,7 +46,8 @@ function holdCountOf(source: string) {
     ...args: unknown[]
   ) {
     const count = () => Reflect.apply(send, this, args);
-    if (args[0] === source) release = count;
+    const [question] = args as [PageTextQuestion];
+    if (question.wants === 'stats' && question.source === source) release = count;
     else count();
   });
   onTestFinished(() => spy.mockRestore());

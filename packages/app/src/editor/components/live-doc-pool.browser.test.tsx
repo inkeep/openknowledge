@@ -89,6 +89,38 @@ describe('useLiveDocText', () => {
     expect(result.current).toEqual({ kind: 'ready', text: '{"elements":[{"id":"a"}]}' });
   });
 
+  test('an embedded board and a mirrored part follow somebody who edits without a pause', () => {
+    const board = renderHook(() => useLiveDocText('tests/board.excalidraw'), {
+      wrapper: SessionProvider,
+    });
+    const boardPage = lastProvider();
+    const part = renderHook(() => useMirrorSource('tests/source.md', 'intro'), {
+      wrapper: SessionProvider,
+    });
+    const partPage = lastProvider();
+    const write = (letters: string) => {
+      setSource(boardPage, letters);
+      setSource(partPage, `<MirrorSource name="intro">\n\n${letters}\n\n</MirrorSource>\n`);
+    };
+    act(() => {
+      write('a');
+      boardPage.synced = true;
+      partPage.synced = true;
+    });
+
+    let letters = 'a';
+    for (let passed = 0; passed < 1_050; passed += 100) {
+      letters += 'a';
+      act(() => {
+        write(letters);
+        vi.advanceTimersByTime(100);
+      });
+    }
+
+    expect(board.result.current).toEqual({ kind: 'ready', text: expect.stringMatching(/^a{5,}$/) });
+    expect(part.result.current).toMatchObject({ html: expect.stringMatching(/a{5,}/) });
+  });
+
   test('a reconnect replay of identical text preserves status identity', () => {
     const { result } = renderHook(() => useLiveDocText('tests/board.excalidraw'), {
       wrapper: SessionProvider,

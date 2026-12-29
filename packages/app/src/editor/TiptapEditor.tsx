@@ -71,6 +71,7 @@ import {
 import { getBrainScope } from '@/lib/brain-scope';
 import { emitDiagnosticBreadcrumb } from '@/lib/diagnostic-breadcrumb';
 import { anchorFromHash } from '@/lib/doc-hash';
+import { followChanges } from '@/lib/follow-changes';
 import { claimNoteWindowInitialFocus } from '@/lib/note-window-focus';
 import { mark } from '@/lib/perf';
 import { wrapExtensionsWithTiming } from '@/lib/perf/cold-mount-instrumentation';
@@ -923,9 +924,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
   useEffect(() => {
     const documentPath = provider.configuration.name;
     if (!documentPath) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
     const publish = () => {
-      timer = null;
       publishSelectionStats(documentPath, 'wysiwyg', selectionStatsFromWysiwyg(editor));
       publishSelectionContext(
         documentPath,
@@ -933,9 +932,9 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
         selectionSnapshotFromWysiwyg(editor, documentPath),
       );
     };
+    const changes = followChanges(publish, SELECTION_STATS_DEBOUNCE_MS);
     const schedule = () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(publish, SELECTION_STATS_DEBOUNCE_MS);
+      changes.changed();
       markSelectionContextPending(documentPath, 'wysiwyg', () =>
         selectionSnapshotFromWysiwyg(editor, documentPath),
       );
@@ -951,7 +950,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
     editor.on('selectionUpdate', schedule);
     editor.on('update', schedule);
     return () => {
-      if (timer) clearTimeout(timer);
+      changes.cancel();
       editor.off('beforeTransaction', onEdit);
       editor.off('selectionUpdate', schedule);
       editor.off('update', schedule);

@@ -35,6 +35,7 @@ import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { getBrainScopeSignal } from '@/lib/brain-scope';
 import { emitDiagnosticBreadcrumb } from '@/lib/diagnostic-breadcrumb';
 import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
+import { followChanges } from '@/lib/follow-changes';
 import { claimNoteWindowInitialFocus } from '@/lib/note-window-focus';
 import { useSingleFileMode } from '@/lib/single-file-mode';
 import { useSettingValue } from '@/settings/root/use-setting';
@@ -54,6 +55,7 @@ import { markHumanPresenceActivity } from './human-presence-activity';
 import { sourceUploads } from './image-upload/source-upload';
 import { getMountId } from './mount-id-registry';
 import { receiveCodeMirrorDraft } from './named-page-draft';
+import { withSlugOccurrences } from './outline-heading-target';
 import { landingFlashSource } from './plugins/landing-flash-source';
 import { requestPreviewTabPromotion } from './preview-tab-promotion';
 import {
@@ -211,7 +213,10 @@ function applyOutlineNavigation(
   documentPath: string,
 ): boolean {
   const lines = sourceHeadingLines(view.state.doc);
-  const heading = lines[detail.index];
+  const heading =
+    withSlugOccurrences(lines).find(
+      ({ slug, occurrence }) => slug === detail.slug && occurrence === detail.occurrence,
+    ) ?? lines[detail.index];
   const trace = {
     documentPath,
     mode: 'source',
@@ -317,7 +322,6 @@ export function SourceEditor({
         sizeStats,
         factory: (el) => {
           const lifetime = getBrainScopeSignal();
-          let selectionStatsTimer: ReturnType<typeof setTimeout> | null = null;
           const undoManager = new Y.UndoManager(ytext);
           try {
             const themeCompartment = new Compartment();
@@ -382,21 +386,7 @@ export function SourceEditor({
                   if (selectedByPerson && sourceModeActiveRef.current) {
                     markHumanPresenceActivity(resolvedPath);
                   }
-                  if (selectionStatsTimer !== null) clearTimeout(selectionStatsTimer);
-                  selectionStatsTimer = setTimeout(() => {
-                    selectionStatsTimer = null;
-                    if (lifetime.aborted) return;
-                    publishSelectionStats(
-                      resolvedPath,
-                      'source',
-                      selectionStatsFromSource(update.view),
-                    );
-                    publishSelectionContext(
-                      resolvedPath,
-                      'source',
-                      selectionSnapshotFromSource(update.view, resolvedPath),
-                    );
-                  }, SELECTION_STATS_DEBOUNCE_MS);
+                  selectionChanges.changed();
                   markSelectionContextPending(resolvedPath, 'source', () =>
                     selectionSnapshotFromSource(update.view, resolvedPath),
                   );
@@ -413,6 +403,15 @@ export function SourceEditor({
               ],
             });
             const view = new EditorView({ state, parent: el });
+            const selectionChanges = followChanges(() => {
+              if (lifetime.aborted) return;
+              publishSelectionStats(resolvedPath, 'source', selectionStatsFromSource(view));
+              publishSelectionContext(
+                resolvedPath,
+                'source',
+                selectionSnapshotFromSource(view, resolvedPath),
+              );
+            }, SELECTION_STATS_DEBOUNCE_MS);
             publishSelectionStats(resolvedPath, 'source', selectionStatsFromSource(view));
             publishSelectionContext(
               resolvedPath,
@@ -569,7 +568,7 @@ export function SourceEditor({
       handledHash = hash;
       applyOutlineNavigation(
         view,
-        { documentPath, index, slug, occurrence: 0, mode: 'source' },
+        { documentPath, index, ...withSlugOccurrences(lines)[index], mode: 'source' },
         documentPath,
       );
     }

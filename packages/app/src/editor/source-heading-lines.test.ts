@@ -1,11 +1,11 @@
 import { Text } from '@codemirror/state';
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { sharedExtensions } from '@inkeep/openknowledge-core/extensions/shared';
-import { extractHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
+import { extractHeadings, readHeadings } from '@inkeep/openknowledge-core/utils/heading-scan';
 import { getSchema } from '@tiptap/core';
 import { expect, test } from 'vitest';
 import { headingAnchorTargets } from './extensions/heading-anchors';
-import { sourceHeadingLines } from './source-heading-lines';
+import { publishedHeadingLines, sourceHeadingLines } from './source-heading-lines';
 import { getSharedMarkdownManager } from './utils/md-singleton';
 
 interface Page {
@@ -359,6 +359,61 @@ test('the server gives a heading that ID on a page of its own as well', () => {
   expect(pages.map((page) => [page, extractHeadings(page).map(({ slug }) => slug)])).toEqual(
     pages.map((page) => [page, visualEditorSlugs(page)]),
   );
+});
+
+const PUBLISHED = '---\ntitle: Garden\n---\n\n# Beds\n\nMint.\n\n## Roses\n\n## Lawn';
+
+test.each<{ edit: string; page: string; lines: readonly string[] }>([
+  { edit: 'nothing', page: PUBLISHED, lines: ['# Beds', '## Roses', '## Lawn'] },
+  {
+    edit: 'a letter in a paragraph',
+    page: PUBLISHED.replace('Mint.', 'Mints.'),
+    lines: ['# Beds', '## Roses', '## Lawn'],
+  },
+  {
+    edit: 'a section added above',
+    page: PUBLISHED.replace('# Beds', '# Tools\n\nA spade.\n\n# Beds'),
+    lines: ['# Beds', '## Roses', '## Lawn'],
+  },
+  {
+    edit: 'a paragraph taken out',
+    page: PUBLISHED.replace('Mint.\n\n', ''),
+    lines: ['# Beds', '## Roses', '## Lawn'],
+  },
+  {
+    edit: 'a heading typed over',
+    page: PUBLISHED.replace('## Roses', '## Old roses'),
+    lines: ['# Beds', '## Old roses', '## Lawn'],
+  },
+  {
+    edit: 'Windows line ends in what was read, and a paragraph added',
+    page: PUBLISHED.replace('## Roses', 'Thyme.\n\n## Roses'),
+    lines: ['# Beds', '## Roses', '## Lawn'],
+  },
+])('the headings the outline shows are found again after $edit', ({ edit, page, lines }) => {
+  const read = edit.startsWith('Windows') ? PUBLISHED.replaceAll('\n', '\r\n') : PUBLISHED;
+  const doc = Text.of(page.split('\n'));
+
+  const found = publishedHeadingLines(doc, { source: read, ...readHeadings(read) });
+
+  expect(found.map(({ slug }) => slug)).toEqual(['beds', 'roses', 'lawn']);
+  expect(found.map(({ from }) => doc.lineAt(from).text)).toEqual(lines);
+  expect(found.every(({ from }) => doc.lineAt(from).from === from)).toBe(true);
+});
+
+test('a page that is only scrolled is not compared with its outline again', () => {
+  const doc = Text.of(PUBLISHED.split('\n'));
+  const read = { source: PUBLISHED, ...readHeadings(PUBLISHED) };
+  const found = publishedHeadingLines(doc, read);
+
+  expect(publishedHeadingLines(doc, read)).toBe(found);
+  expect(publishedHeadingLines(doc.append(Text.of(['', ''])), read)).not.toBe(found);
+});
+
+test('headings whose text is gone stay within the page, in order', () => {
+  const doc = Text.of(['# Beds']);
+  const found = publishedHeadingLines(doc, { source: PUBLISHED, ...readHeadings(PUBLISHED) });
+  expect(found.map(({ from }) => from)).toEqual([0, 0, 0]);
 });
 
 test('an edit is seen at once, and an undo of it as well', () => {

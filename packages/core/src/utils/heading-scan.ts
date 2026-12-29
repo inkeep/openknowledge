@@ -312,14 +312,23 @@ export function withoutSlideSettings(markdown: string): string {
   return DECK_PROPERTY.test(frontmatter) ? frontmatter + blankSlideSettings(body) : markdown;
 }
 
+export interface HeadingsRead {
+  readonly headings: HeadingEntry[];
+  readonly lines: number[];
+}
+
+export function readHeadings(content: string): HeadingsRead {
+  const { frontmatter, body } = stripFrontmatter(withoutSlideSettings(content));
+  const bodyLine = lineCounter(frontmatter)(frontmatter.length);
+  const { headings } = pageBlocks(body);
+  return {
+    headings: headings.map(({ level, text, slug }) => ({ level, text, slug })),
+    lines: headings.map(({ line }) => bodyLine + line),
+  };
+}
+
 export function extractHeadings(content: string): HeadingEntry[] {
-  return pageBlocks(stripFrontmatter(withoutSlideSettings(content)).body).headings.map(
-    ({ level, text, slug }) => ({
-      level,
-      text,
-      slug,
-    }),
-  );
+  return readHeadings(content).headings;
 }
 
 function renderedTexts(headings: readonly HeadingEntry[], markdown: string): string[] {
