@@ -59,7 +59,7 @@ import {
   logIfSlow,
   logSourceDetected,
 } from './instrument.ts';
-import { hasEnoughSigns, isMarkdown } from './is-markdown.ts';
+import { hasEnoughSigns, hasInlineSigns, isMarkdown } from './is-markdown.ts';
 import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import {
@@ -337,7 +337,8 @@ function handleDropOrPaste(
   if (plain) {
     const isForCells = view.state.selection instanceof CellSelection;
     const rows = isForCells ? null : readTabbedTable(plain);
-    if (rows && !isMarkdownTable(plain.trimEnd(), deps) && insertTable(view, rows, plain)) {
+    const isTable = rows && rows.length > 1 && !isMarkdownTable(plain.trimEnd(), deps);
+    if (isTable && insertTable(view, rows, plain)) {
       logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'plaintext' });
       logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'plaintext' });
       return true;
@@ -348,7 +349,8 @@ function handleDropOrPaste(
       logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
       return true;
     }
-    if (isForCells) fillCells(view, valuesOf(plain), 'paste');
+    const values = valuesForSelectedCells(view.state, plain);
+    if (values) fillCells(view, values, deps);
     else insertPlainText(view, plain);
     logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'plaintext' });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'plaintext' });
@@ -575,17 +577,40 @@ function insertPlainText(view: EditorView, text: string): void {
 }
 
 function pasteUnformatted(view: EditorView, plain: string, blocks?: readonly VisibleBlock[]): void {
-  if (!(view.state.selection instanceof CellSelection)) {
-    insertPlainText(view, blocks ? textOfBlocks(blocks) : plain);
-  } else if (!blocks) {
-    fillCells(view, valuesOf(plain));
-  } else if (blocks.some((block) => block.length > 0)) {
-    fillCells(view, blocks.flatMap(rowsOfBlock));
-  }
+  if (blocks?.every((block) => block.length === 0)) return;
+  const values = valuesForSelectedCells(view.state, plain, blocks);
+  if (values) fillCells(view, values);
+  else insertPlainText(view, blocks ? textOfBlocks(blocks) : plain);
 }
 
-function valuesOf(plain: string): string[][] {
-  return readTsvRows(isLastCopiedCells(plain) ? plain : plain.replace(/\n$/, ''));
+function valuesForSelectedCells(
+  state: EditorState,
+  plain: string,
+  blocks?: readonly VisibleBlock[],
+): string[][] | null {
+  if (!(state.selection instanceof CellSelection)) return null;
+  if (isLastCopiedCells(plain)) return readTsvRows(plain);
+  if (!blocks) {
+    return readTabbedTable(plain) ?? thatFit(state, readTsvRows(plain.replace(/\n$/, '')));
+  }
+  const values = blocks.flatMap(rowsOfBlock);
+  return blocks.every(Array.isArray) ? values : thatFit(state, values);
+}
+
+function thatFit(state: EditorState, rows: string[][]): string[][] | null {
+  const { table, map, left, top, right, bottom } = selectedRect(state);
+  const filled = rows.findLastIndex((row) => row.some(Boolean)) + 1;
+  const values = rows.slice(0, Math.max(filled, bottom - top));
+  const end = values.reduce((furthest, row) => Math.max(furthest, left + row.length), left);
+  if (end > right) return null;
+  const last = Math.min(map.height, top + values.length);
+  const below = map.cellsInRect({ left, right: end, top: bottom, bottom: last });
+  return below.every((pos) => isBlankCell(table.nodeAt(pos))) ? values : null;
+}
+
+function isBlankCell(cell: ProseMirrorNode | null): boolean {
+  const block = cell && onlyChildOf(cell);
+  return block?.type.name === 'paragraph' && block.content.size === 0;
 }
 
 function rowsOfBlock(block: VisibleBlock): string[][] {
@@ -604,6 +629,22 @@ function cellOf(value: string, type: NodeType): ProseMirrorNode {
     .split('\n')
     .flatMap((line) => [hardBreak.create(), ...(line ? [schema.text(line)] : [])]);
   return type.create(null, paragraph.create(null, lines.slice(1)));
+}
+
+function formattedCellOf(
+  value: string,
+  cellType: NodeType,
+  { mdManager }: PasteDispatcherDeps,
+): ProseMirrorNode | null {
+  if (value.includes('\n') || !(hasInlineSigns(value) || detectLoneGfmUrl(value))) return null;
+  const [line, ...others] = mdManager.parseWithFallback(value).content ?? [];
+  if (line?.type !== 'paragraph' || others.length > 0) return null;
+  const keepsItsWords = line.content?.every(({ type, text = '', marks = [] }) => {
+    const kinds = marks.map((mark) => mark.type);
+    const isAsPasted = value.includes(text) && !kinds.includes('escapeMark');
+    return type === 'text' && (kinds.includes('link') || isAsPasted);
+  });
+  return keepsItsWords ? cellType.create(null, cellType.schema.nodeFromJSON(line)) : null;
 }
 
 function wouldOverwriteCells(state: EditorState, values: readonly string[][]): boolean {
@@ -637,10 +678,16 @@ function insertTable(view: EditorView, values: readonly string[][], copied: stri
   return applyJsonSlice(view, page, 'plaintext', 'E', copied, { copiedRows: rows.length });
 }
 
-function fillCells(view: EditorView, values: readonly string[][], uiEvent?: 'paste'): void {
+function fillCells(
+  view: EditorView,
+  values: readonly string[][],
+  formatting?: PasteDispatcherDeps,
+): void {
   const { tableCell } = view.state.schema.nodes;
-  const rows = values.map((row) => Fragment.from(row.map((value) => cellOf(value, tableCell))));
-  const tr = buildCellsTr(view.state, rows).setMeta('paste', true).setMeta('uiEvent', uiEvent);
+  const cell = (value: string) =>
+    (formatting && formattedCellOf(value, tableCell, formatting)) ?? cellOf(value, tableCell);
+  const rows = values.map((row) => Fragment.from(row.map(cell)));
+  const tr = buildCellsTr(view.state, rows).setMeta('paste', true);
   view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
 }
 

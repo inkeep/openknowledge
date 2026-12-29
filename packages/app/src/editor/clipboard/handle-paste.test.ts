@@ -1774,6 +1774,8 @@ describe('cells of a spreadsheet pasted into a table', () => {
     ['a value on each line', 'one\ntwo', '| one | one |\n| two | two! |'],
     ['a line with its end', 'sold out\n', '| sold out | sold out |\n| sold out | sold out! |'],
     ['a blank value in the middle', 'a1\t\n\tb2', '| a1 |  |\n|  | b2! |'],
+    ['a blank last line', 'one\n\n', '| one | one |\n|  | ! |'],
+    ['a calculation', '2 * 3 * 4', '| 2 * 3 * 4 | 2 * 3 * 4 |\n| 2 * 3 * 4 | 2 * 3 * 4! |'],
     [
       'a line break and quotation marks inside a value',
       '"dug\nover"\t"a ""bed"""\nleft\t"so"',
@@ -1798,6 +1800,144 @@ describe('cells of a spreadsheet pasted into a table', () => {
 
     expect(paste(editor, { 'text/plain': text })).toBe(true);
     expect(typedInto(editor, '!')).toBe(`| Crop | Month |\n| --- | --: |\n${rows}`);
+  });
+
+  describe('text over fewer selected cells than it has lines', () => {
+    const stops = [
+      ['Stop', 'Time'],
+      ['Park', 'Noon'],
+      ['Pier', 'Dusk'],
+      ['Airport', ''],
+      ['', 'Morning'],
+      ['', 'Sunrise'],
+    ];
+
+    function pastedOver([first, last]: [string, string], text: string): string[][] {
+      const [heading, ...rows] = stops.map((row) => `| ${row.join(' | ')} |`);
+      const editor = editorWith([heading, '| --- | --- |', ...rows].join('\n'));
+      selectCells(editor, first, last);
+      expect(paste(editor, { 'text/plain': text })).toBe(true);
+      const { firstChild: table } = editor.state.doc;
+      return (table?.children ?? []).map((row) => row.children.map((cell) => cell.textContent));
+    }
+
+    test.each<[string, string]>([
+      ['a nested list', '- Tickets\n\t- Monday\n\t\t- Morning\n- Ride'],
+      ['indented code', 'function sum(a, b) {\n\tconst c = a + b;\n\treturn c;\n}'],
+      ['lines without tabs', 'tour:\n  city: Riga\n  days: 3\n  hotel: no'],
+      ['tasks', '- [x] Book tickets\n- [ ] Pack\n- [ ] Lock up'],
+      ['Markdown', '## Sunday\n\n- **Lunch**\n\n~~~js\n~~~\n\n[Map](https://example.com/map)'],
+      ['a component', '<UnknownWidget>\n\nnote\n\n</UnknownWidget>'],
+    ])('%s goes into one of them whole and leaves the others alone', (_what, text) => {
+      expect(pastedOver(['Park', 'Pier'], text)).toEqual([
+        ['Stop', 'Time'],
+        ['', 'Noon'],
+        [text, 'Dusk'],
+        ...stops.slice(3),
+      ]);
+    });
+
+    test.each<[string, [string, string], string, string[][]]>([
+      [
+        'lines go on into the empty cells below',
+        ['Airport', 'Airport'],
+        'one\ntwo\nthree\nfour',
+        [...stops.slice(0, 3), ['one', ''], ['two', 'Morning'], ['three', 'Sunrise'], ['four', '']],
+      ],
+      [
+        'blank lines at the end need no cell of their own',
+        ['Park', 'Pier'],
+        'one\ntwo\n\n',
+        [['Stop', 'Time'], ['one', 'Noon'], ['two', 'Dusk'], ...stops.slice(3)],
+      ],
+      [
+        'rows of values replace what stands beside and below, as in a spreadsheet',
+        ['Park', 'Park'],
+        'North\t9:00\nSouth\t9:30\n\n',
+        [['Stop', 'Time'], ['North', '9:00'], ['South', '9:30'], ...stops.slice(3)],
+      ],
+      [
+        'one row of values does so too',
+        ['Pier', 'Pier'],
+        'South\t9:30',
+        [...stops.slice(0, 2), ['South', '9:30'], ...stops.slice(3)],
+      ],
+    ])('%s', (_what, marked, text, expected) => {
+      expect(pastedOver(marked, text)).toEqual(expected);
+    });
+  });
+
+  const textsOfCells = (editor: Editor) =>
+    editor.state.doc.textBetween(0, editor.state.doc.content.size, '|').split('|');
+
+  const inBothCells = (words: string) =>
+    `| Crop | Month |\n| --- | --: |\n| ${words} | May |\n| ${words} | June |\n`;
+
+  test.each<[string, string, string]>([
+    ['a link', '[Map](https://example.com/map)', 'Map'],
+    ['a link with an address in its words', '[Call a.org first](/map)', 'Call a.org first'],
+    ['an address', 'https://example.com/map', 'https://example.com/map'],
+    ['a mail address', 'jane@example.com', 'jane@example.com'],
+    ['a link with a sign in its words', '[Issue \\#42](/issues/42)', 'Issue #42'],
+    ['a link with brackets in its words', '[Status \\[draft\\]](/status)', 'Status [draft]'],
+    ['a highlighted link', '==See [the plan](/plan)== today', 'See the plan today'],
+    ['highlighted words', 'See ==x=y== today', 'See x=y today'],
+    ['underlined words', 'See <u>the plan</u> today', 'See the plan today'],
+    ['bold words and code', '**Order** `beans`', 'Order beans'],
+    ['italic words', '*Order* beans', 'Order beans'],
+    ['crossed-out words', '~~Order~~ beans', 'Order beans'],
+    ['a hidden note', 'Ask %%50% off%% today', 'Ask 50% off today'],
+    ['a hidden note beside an entity', 'Ask %%Dana%% &amp; go', 'Ask Dana &amp; go'],
+    ['a hidden note as in HTML', 'Ask <!-- Dana --> today', 'Ask Dana today'],
+  ])('%s is read in each selected cell and saved as written', (_what, text, shown) => {
+    const editor = editorWith(page);
+    selectCells(editor, 'peas', 'kale');
+
+    expect(paste(editor, { 'text/plain': text })).toBe(true);
+    expect(textsOfCells(editor)).toEqual(['Crop', 'Month', shown, 'May', shown, 'June']);
+    expect(savedMarkdown(editor)).toBe(inBothCells(text));
+  });
+
+  test.each<[string, string, string]>([
+    [
+      'a link in a list',
+      '- [Map](<https://example.com/map>)',
+      '- [Map](<https\\://example.com/map>)',
+    ],
+    ['a picture', '![Map](https://example.com/map.png)', '![Map](https\\://example.com/map.png)'],
+    ['a finished task', '- [x] done', '- [x] done'],
+    [
+      'a path beside bold words',
+      '**Notes** C:\\Plans\\(new)\\notes.txt',
+      '\\*\\*Notes\\*\\* C:\\Plans\\\\(new)\\notes.txt',
+    ],
+    [
+      'the path of a folder beside bold words',
+      '**Notes** C:\\Plans\\(new)\\',
+      '\\*\\*Notes\\*\\* C:\\Plans\\\\(new)\\',
+    ],
+    [
+      'a component beside bold words',
+      '**Ask** <Tag value="review">Dana</Tag> today',
+      '\\*\\*Ask\\*\\* \\<Tag value="review">Dana\\</Tag> today',
+    ],
+  ])('%s stays text in each selected cell and is saved whole', (_what, text, markdown) => {
+    const editor = editorWith(page);
+    selectCells(editor, 'peas', 'kale');
+
+    expect(paste(editor, { 'text/plain': text })).toBe(true);
+    expect(textsOfCells(editor)).toEqual(['Crop', 'Month', text, 'May', text, 'June']);
+    expect(savedMarkdown(editor)).toBe(inBothCells(markdown));
+  });
+
+  test('values leave the signs in the cells beside them alone', () => {
+    const editor = editorWith(page.replace('May', '2 * 3 * 4'));
+    selectCells(editor, 'peas', 'kale');
+
+    expect(paste(editor, { 'text/plain': 'north\n**south**' })).toBe(true);
+    expect(savedMarkdown(editor)).toBe(
+      '| Crop | Month |\n| --- | --: |\n| north | 2 * 3 * 4 |\n| **south** | June |\n',
+    );
   });
 
   test('fill their cells, also where their text looks like Markdown', () => {

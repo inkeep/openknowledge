@@ -7,18 +7,28 @@ import { bringsSomebodyElsesChange } from '../extensions/switched-on-marks.ts';
 
 export const pastedCellsKey = new PluginKey<readonly Fragment[] | null>('pastedCells');
 
+const SPELLING_MARKS: ReadonlySet<string> = new Set(['escapeMark', 'sourceLiteral']);
+
 function contentOf(cell: Node | null): string {
-  const parts = new Set([cell?.textContent]);
-  cell?.descendants(({ type, attrs, marks, isText }) => {
+  const runs: { what: string; words: string }[] = [];
+  cell?.descendants(({ type, attrs, marks, text = '' }) => {
+    if (type.name === 'paragraph' || type.name === 'hardBreak') {
+      runs.push({ what: 'break', words: '' });
+      return;
+    }
     const link = marks.find((mark) => mark.type.name === 'link')?.attrs;
-    if (link) parts.add(JSON.stringify([link.href, link.target, link.anchor]));
-    if (isText || type.name === 'hardBreak') return;
+    const target = [link?.href, link?.target, link?.anchor, link?.title];
+    const looks = marks.map((mark) => mark.type.name).filter((name) => !SPELLING_MARKS.has(name));
     const shown = Object.entries(attrs).filter(
       ([name]) => !isRepresentationAttribute(type.name, name),
     );
-    parts.add(JSON.stringify([type.name, shown]));
+    const what = JSON.stringify([type.name, target, looks, shown]);
+    const last = runs.at(-1);
+    if (text && last?.what === what) last.words += text;
+    else runs.push({ what, words: text });
   });
-  return [...parts].join('\n');
+  const end = runs.findLastIndex(({ what }) => what !== 'break') + 1;
+  return JSON.stringify(runs.slice(0, end));
 }
 
 export function rectOfPastedCells(state: EditorState, rows: readonly Fragment[]): TableRect | null {

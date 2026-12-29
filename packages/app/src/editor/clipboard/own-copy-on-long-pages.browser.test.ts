@@ -945,43 +945,91 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
     expect(saved(editor)).toBe('| A | B | C |\n| :--- | ---: | :---: |\n| East | West | three |\n');
   });
 
-  test.each<[string, (page: Y.XmlFragment) => void, string]>([
+  const wordsOf = (page: Y.XmlFragment) => {
+    const row = (page.get(0) as Y.XmlElement).get(1) as Y.XmlElement;
+    return ((row.get(0) as Y.XmlElement).get(0) as Y.XmlElement).get(0) as Y.XmlText;
+  };
+  const plainPair = async (first: string) => {
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/plain', `${first}\tWest`);
+    return clipboard;
+  };
+  const maps = '[map](https://a.example) [map](https://b.example) [map](https://a.example)';
+
+  test.each<[string, () => Promise<DataTransfer>, (page: Y.XmlFragment) => void, string]>([
     [
       'where a link in one of them leads',
+      () => copy(`| A | B |\n| - | - |\n| ${maps} | West |`, cells('map', 'West')),
       (page) => {
-        const row = (page.get(0) as Y.XmlElement).get(1) as Y.XmlElement;
-        const words = ((row.get(0) as Y.XmlElement).get(0) as Y.XmlElement).get(0) as Y.XmlText;
-        const { link } = words.toDelta()[0].attributes;
-        words.format(0, words.length, { link: { ...link, href: 'https://other.example' } });
+        const words = wordsOf(page);
+        const { insert, attributes } = words.toDelta().at(-1);
+        const link = { ...attributes.link, href: 'https://b.example' };
+        words.format(words.length - insert.length, insert.length, { link });
       },
-      '| [guide](https://other.example) | West | three |',
+      '| [map](https://a.example) [map](https://b.example) [map](https://b.example) | West |',
     ],
-    ['the whole table by deleting it', (page) => page.delete(0), 'Notes.\n'],
-  ])('pasting cells again stops when somebody else changes %s', async (_what, change, expected) => {
+    [
+      'whether a note in one of them is hidden',
+      () => plainPair('Ask %%Dana%% today'),
+      (page) => {
+        const words = wordsOf(page);
+        const [{ insert }, note] = words.toDelta();
+        const shown = Object.keys(note.attributes).map((mark) => [mark, null]);
+        words.format(insert.length, note.insert.length, Object.fromEntries(shown));
+      },
+      '| Ask Dana today | West |',
+    ],
+    [
+      'how the words in one of them look',
+      () => plainPair('See ==the plan== today'),
+      (page) => {
+        const words = wordsOf(page);
+        const [{ insert }, plan] = words.toDelta();
+        const shown = Object.keys(plan.attributes).map((mark) => [mark, null]);
+        words.format(insert.length, plan.insert.length, Object.fromEntries(shown));
+      },
+      '| See the plan today | West |',
+    ],
+    [
+      'where a line in one of them breaks',
+      () => plainPair('Sunrise'),
+      (page) => {
+        const words = wordsOf(page);
+        words.delete('Sun'.length, 'rise'.length);
+        const added = [new Y.XmlElement('hardBreak'), new Y.XmlText('rise')];
+        (words.parent as Y.XmlElement).insert(1, added);
+      },
+      '| Sun<br />rise | West |',
+    ],
+    ['the whole table by deleting it', copiedHeadings, (page) => page.delete(0), 'Notes.\n'],
+  ])(
+    'pasting cells again stops when somebody else changes %s',
+    async (_what, take, change, expected) => {
+      const pair = await take();
+      const { editor } = await openTableEditor(`${target}\n\nNotes.`, { width: 700, height: 400 });
+      editor.view.focus();
+      cells('one', 'two')(editor);
+      dispatchClipboardEvent(editor, 'paste', pair);
+      const pasted = saved(editor);
+
+      const { page, send } = somebodyElseOn(editor);
+      change(page);
+      send();
+      expect(saved(editor)).not.toBe(pasted);
+      const htmlAlone = new DataTransfer();
+      htmlAlone.setData('text/html', '<table><tr><td>North</td><td>South</td></tr></table>');
+      const cellsAgain = pair.types.includes('text/html') ? [pair, htmlAlone] : [htmlAlone];
+      for (const clipboard of cellsAgain) dispatchClipboardEvent(editor, 'paste', clipboard);
+
+      expect(saved(editor)).toContain(expected);
+      expect(saved(editor)).not.toContain('North');
+    },
+  );
+
+  test('pasting cells again fills the same cells when only the spelling in them is new', async () => {
     const pair = await copy(
-      '| A | B |\n| - | - |\n| [guide](https://example.com/guide) | West |',
-      cells('guide', 'West'),
-    );
-    const { editor } = await openTableEditor(`${target}\n\nNotes.`, { width: 700, height: 400 });
-    editor.view.focus();
-    cells('one', 'two')(editor);
-    dispatchClipboardEvent(editor, 'paste', pair);
-
-    const { page, send } = somebodyElseOn(editor);
-    change(page);
-    send();
-    const htmlAlone = new DataTransfer();
-    htmlAlone.setData('text/html', '<table><tr><td>North</td><td>South</td></tr></table>');
-    for (const clipboard of [pair, htmlAlone]) dispatchClipboardEvent(editor, 'paste', clipboard);
-
-    expect(saved(editor)).toContain(expected);
-    expect(saved(editor)).not.toMatch(/example\.com\/guide|North/);
-  });
-
-  test('pasting cells again fills the same cells when only the spelling of a line break is new', async () => {
-    const pair = await copy(
-      '| A | B |\n| - | - |\n| East<br />side | West |',
-      cells('East', 'West'),
+      '| A | B |\n| - | - |\n| [Issue #42](https://a.example)<br />side | West<br /> |',
+      cells('Issue', 'West'),
     );
     const { editor } = await openTableEditor(target, { width: 700, height: 400 });
     editor.view.focus();
@@ -992,7 +1040,9 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
     const lineBreak = page.querySelector('hardBreak') as Y.XmlElement;
     lineBreak.setAttribute('sourceRaw', '<br />');
     lineBreak.setAttribute('hardBreakStyle', 'html');
+    wordsOf(page).format('Issue '.length, '#'.length, { escapeMark: {} });
     send();
+    expect(saved(editor)).toContain('[Issue \\#42](https://a.example)<br />side');
     dispatchClipboardEvent(editor, 'paste', await copiedHeadings());
 
     expect(saved(editor)).toContain('| East | West | three |');

@@ -30,7 +30,7 @@ const CODE_INDENT = /^ {4}/;
 export function readTabbedTable(text: string): string[][] | null {
   const rows = readTsvRows(text.replace(/\n+$/, ''));
   const [{ length: columns }] = rows;
-  if (rows.length < 2 || columns < 2) return null;
+  if (columns < 2) return null;
   const isTable =
     rows.every((row) => row.length === columns) &&
     rows.some(([first]) => {

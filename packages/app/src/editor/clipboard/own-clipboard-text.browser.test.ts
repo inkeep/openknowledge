@@ -291,6 +291,18 @@ describe('Paste without formatting, for text copied from the visual editor', () 
       [2, 5],
       TARGET.replace('peas | May', 'a1 | b1').replace('kale | June', 'a2 | b2'),
     ],
+    [
+      'a list with more items than cells, whole into the one that is selected',
+      '- one\n- **two**\n- three',
+      [2, 2],
+      TARGET.replace('peas', 'one<br /><br />two<br /><br />three'),
+    ],
+    [
+      'a whole table, also over what stands beside and below',
+      '| a1 | b1 |\n| - | - |\n| a2 | b2 |',
+      [2, 2],
+      TARGET.replace('peas | May', 'a1 | b1').replace('kale | June', 'a2 | b2'),
+    ],
     ['quotation marks as they were shown', '`""""`', [2, 2], TARGET.replace('peas', '""""')],
     ['nothing for a divider', '---', [2, 5], TARGET],
     [
@@ -308,6 +320,12 @@ describe('Paste without formatting, for text copied from the visual editor', () 
   test('over selected cells, signs from another app stay as they were copied', async () => {
     expect(await pastedOverCells('**a1**\tb1', 2, 3)).toBe(
       TARGET.replace('peas | May', '\\*\\*a1\\*\\* | b1'),
+    );
+  });
+
+  test('over fewer selected cells than lines, notes from another app go into one of them whole', async () => {
+    expect(await pastedOverCells('one\ntwo\nthree', 2, 2)).toBe(
+      TARGET.replace('peas', 'one<br />two<br />three'),
     );
   });
 

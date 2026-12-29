@@ -26,6 +26,22 @@ const SINGLE_STAR_EM_RE = /(^|\s)\*[^*\s\n][^*\n]*[^*\s\n]\*(\s|$)/m;
 const SINGLE_UNDER_EM_RE = /(^|\s)_[^_\s\n][^_\n]*[^_\s\n]_(\s|$)/m;
 const TILDE_FENCE_RE = /^~~~/m;
 const BACKSLASH_ESCAPE_RE = /\\[\\`*_{}[\]<>()#+\-.!|]/;
+const LINK_TURN_RE = /\]\(/;
+const HIDDEN_NOTE_START_RE = /%%|<!--/;
+const HIGHLIGHT_RE = /==.+==/;
+
+const INLINE_SIGNS = [
+  LINK_TURN_RE,
+  INLINE_CODE_RE,
+  STRONG_STAR_RE,
+  STRONG_UNDER_RE,
+  STRIKE_RE,
+  SINGLE_STAR_EM_RE,
+  SINGLE_UNDER_EM_RE,
+  HIDDEN_NOTE_START_RE,
+  HIGHLIGHT_RE,
+  HTML_INLINE_RE,
+];
 
 const TITLE_RE = /^#{1,6} .*\n[ \t]*$/m;
 const SIGNS_IN_TEXT = [
@@ -241,6 +257,11 @@ export function isMarkdown(
   const sample = sampleForHeuristic(text);
   if (source === 'notion' && TODO_RE.test(sample)) return true;
   return matchesMarkdown(sample, place === 'page');
+}
+
+export function hasInlineSigns(line: string): boolean {
+  const sample = sampleForHeuristic(line);
+  return INLINE_SIGNS.some((sign) => sign.test(sample));
 }
 
 export function hasEnoughSigns(text: string): boolean {
