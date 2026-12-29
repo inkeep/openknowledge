@@ -203,10 +203,37 @@ test.each<[string, string, boolean]>([
   ['x\\A', 'xA', true],
   ['x\\A', 'xa', true],
   ['x\\a', 'xA', true],
+  ['/a\n!a', 'a', false],
+  ['!a\n/a', 'a', true],
+  ['d/a\n!a', 'd/a', false],
+  ['!a\nd/a', 'd/a', true],
+  ['a\n!d/a', 'd/a', false],
+  ['!d/a\na', 'd/a', true],
 ])('case-folded Git ignore semantics: %j on %j => %s', (rules, path, ignored) => {
-  const matcher = createGitignoreMatcher();
-  for (const rule of rules.split('\n')) matcher.add([rule]);
-  expect(matcher.ignores(path)).toBe(ignored);
+  const filePerRule = createGitignoreMatcher();
+  for (const rule of rules.split('\n')) filePerRule.add([rule]);
+  const oneFile = createGitignoreMatcher();
+  oneFile.add(rules.split('\n'));
+  expect([filePerRule.ignores(path), oneFile.ignores(path)]).toEqual([ignored, ignored]);
+});
+
+test('a folder and a file of one name keep their own answers, whichever is asked first', () => {
+  const asked = (paths: readonly string[]) => {
+    const matcher = createGitignoreMatcher();
+    matcher.add(['build/', '!keep/build/']);
+    matcher.add(['build'], 'nested');
+    return paths.map((path) => [path, matcher.ignores(path)]);
+  };
+  const answers = [
+    ['build', false],
+    ['build/note.md', true],
+    ['keep/build', false],
+    ['keep/build/note.md', false],
+    ['nested/build', true],
+    ['nested/build/note.md', true],
+  ] as const;
+  expect(asked(answers.map(([path]) => path))).toEqual(answers);
+  expect(asked(answers.map(([path]) => path).reverse())).toEqual(answers.toReversed());
 });
 
 test('question marks consume individual UTF-16 units', () => {

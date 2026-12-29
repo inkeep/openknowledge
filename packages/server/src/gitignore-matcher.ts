@@ -16,11 +16,10 @@ const ANY = -2;
 type Range = readonly [number, number];
 type Bracket = { negated: boolean; singles: number[]; ranges: Range[] };
 type Token = number | Bracket;
-type Segment = Token[];
-type Rule = { rank: number; directoryOnly: boolean } & (
-  | { basename: Segment }
-  | { parts: (Segment | '**')[] }
-);
+type Segment = { tokens: Token[]; firstStar: number; shortest: number };
+type NameRule = { rank: number; directoryOnly: boolean; basename: Segment };
+type PathRule = { rank: number; directoryOnly: boolean; parts: (Segment | '**')[] };
+type Rule = NameRule | PathRule;
 
 function asciiRange(from: string, to = from): Range {
   return [from.charCodeAt(0), to.charCodeAt(0)];
@@ -85,6 +84,11 @@ function readBracket(pattern: string, start: number) {
   return null;
 }
 
+function segmentOf(tokens: Token[]): Segment {
+  const stars = tokens.filter((token) => token === STAR).length;
+  return { tokens, firstStar: tokens.indexOf(STAR), shortest: tokens.length - stars };
+}
+
 function compile(line: string, index: number): Rule | null {
   if (line.startsWith('#')) return null;
   const exception = line.startsWith('!');
@@ -93,7 +97,7 @@ function compile(line: string, index: number): Rule | null {
   const pattern = line.slice(exception ? 1 : 0, directoryOnly ? -1 : undefined);
   const anchored = pattern.includes('/');
   const parts: (Segment | '**')[] = [];
-  let tokens: Segment = [];
+  let tokens: Token[] = [];
   let start = pattern.startsWith('/') ? 1 : 0;
   for (let i = start; i <= pattern.length; i++) {
     let escapedSlash = false;
@@ -107,12 +111,12 @@ function compile(line: string, index: number): Rule | null {
     }
     if (i === pattern.length || pattern[i] === '/') {
       if (!tokens.length) return null;
-      if (!anchored) return { rank, directoryOnly, basename: tokens };
+      if (!anchored) return { rank, directoryOnly, basename: segmentOf(tokens) };
       if (tokens.length === 1 && pattern.startsWith('**', start)) {
         if (parts.at(-1) !== '**') parts.push('**');
-        if (i === pattern.length || escapedSlash) parts.push(tokens);
+        if (i === pattern.length || escapedSlash) parts.push(segmentOf(tokens));
       } else {
-        parts.push(tokens);
+        parts.push(segmentOf(tokens));
       }
       tokens = [];
       start = i + 1;
@@ -150,9 +154,8 @@ function matchesAtom(token: Token, code: number): boolean {
   return token.negated;
 }
 
-function accepts(tokens: Segment, name: string, row: Uint8Array): boolean {
-  const firstStar = tokens.indexOf(STAR);
-  if (firstStar < 0 && tokens.length !== name.length) return false;
+function accepts({ tokens, firstStar, shortest }: Segment, name: string, row: Uint8Array): boolean {
+  if (firstStar < 0 ? shortest !== name.length : shortest > name.length) return false;
   const head = firstStar < 0 ? tokens.length : firstStar;
   for (let i = 0; i < head; i++) {
     if (i >= name.length || !matchesAtom(tokens[i], name.charCodeAt(i))) return false;
@@ -198,7 +201,15 @@ function relativePath(input: string): string {
   return path;
 }
 
-type Source = { prefix: string; depth: number; repository: boolean; rules: Rule[] };
+type Source = {
+  prefix: string;
+  depth: number;
+  repository: boolean;
+  nameRules: NameRule[];
+  pathRules: PathRule[];
+  folderRanks: Map<string, number>;
+};
+const REMEMBERED_FOLDER_NAMES = 4096;
 type SameDirectory = (stored: string, requested: string) => boolean;
 
 function matchesSource(prefix: string, path: string, sameDirectory?: SameDirectory): boolean {
@@ -208,6 +219,27 @@ function matchesSource(prefix: string, path: string, sameDirectory?: SameDirecto
     if (fold[prefix.charCodeAt(i)] !== fold[path.charCodeAt(i)]) return false;
   }
   return sameDirectory(prefix.slice(0, -1), path.slice(0, prefix.length - 1));
+}
+
+function rankOfName(rules: NameRule[], name: string, isFolder: boolean, row: Uint8Array): number {
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i];
+    if ((isFolder || !rule.directoryOnly) && accepts(rule.basename, name, row)) return rule.rank;
+  }
+  return 0;
+}
+
+function rankOfFolderName(
+  { nameRules, folderRanks }: Source,
+  name: string,
+  row: Uint8Array,
+): number {
+  const known = folderRanks.get(name);
+  if (known !== undefined) return known;
+  const rank = rankOfName(nameRules, name, true, row);
+  if (folderRanks.size >= REMEMBERED_FOLDER_NAMES) folderRanks.clear();
+  folderRanks.set(name, rank);
+  return rank;
 }
 
 function ignores(
@@ -221,21 +253,26 @@ function ignores(
   const winners = new Int32Array(names.length + 1);
   const states = new Uint8Array(names.length + 1);
   const row = new Uint8Array(path.length + 1);
-  for (const { prefix, depth, rules, repository } of sources) {
+  const folders = directory ? names.length : names.length - 1;
+  for (const source of sources) {
+    const { prefix, depth, pathRules, repository } = source;
     if (depth >= names.length || !matchesSource(prefix, path, sameDirectory)) continue;
     const outer = repository ? winners.slice() : null;
-    for (const rule of rules) {
-      const end = rule.directoryOnly && !directory ? names.length - 1 : names.length;
+    for (let j = depth + 1; j <= names.length; j++) {
+      const name = names[j - 1];
+      const rank =
+        j <= folders
+          ? rankOfFolderName(source, name, row)
+          : rankOfName(source.nameRules, name, false, row);
+      if (rank !== 0) winners[j] = rank;
+    }
+    for (const { rank, directoryOnly, parts } of pathRules) {
+      const end = directoryOnly ? folders : names.length;
       if (end <= depth) continue;
-      if ('basename' in rule) {
-        for (let j = depth + 1; j <= end; j++) {
-          if (accepts(rule.basename, names[j - 1], row)) winners[j] = rule.rank;
-        }
-        continue;
-      }
+      if (parts[0] !== '**' && !accepts(parts[0], names[depth], row)) continue;
       states.fill(0);
       states[depth] = 1;
-      for (const part of rule.parts) {
+      for (const part of parts) {
         if (part === '**') {
           for (let j = depth + 1; j <= end; j++) states[j] |= states[j - 1];
         } else {
@@ -246,7 +283,7 @@ function ignores(
         }
       }
       for (let j = depth + 1; j <= end; j++) {
-        if (states[j]) winners[j] = rule.rank;
+        if (states[j] && Math.abs(rank) > Math.abs(winners[j])) winners[j] = rank;
       }
     }
     if (outer !== null)
@@ -262,12 +299,16 @@ export function createGitignoreMatcher(sameDirectory?: SameDirectory, chosenDept
     add(patterns: readonly string[], directory = '', repository = false): void {
       const prefix = directory === '' ? '' : `${directory}/`;
       const depth = directory === '' ? 0 : directory.split('/').length;
-      const rules: Rule[] = [];
+      const nameRules: NameRule[] = [];
+      const pathRules: PathRule[] = [];
       for (const pattern of patterns) {
         const rule = compile(pattern, ++line);
-        if (rule) rules.push(rule);
+        if (rule === null) continue;
+        if ('basename' in rule) nameRules.push(rule);
+        else pathRules.push(rule);
       }
-      if (rules.length > 0) sources.push({ prefix, depth, rules, repository });
+      if (nameRules.length + pathRules.length > 0)
+        sources.push({ prefix, depth, repository, nameRules, pathRules, folderRanks: new Map() });
     },
     ignores(path: string): boolean {
       return ignores(sources, relativePath(path), chosenDepth, sameDirectory);
