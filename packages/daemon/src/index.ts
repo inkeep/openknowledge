@@ -267,6 +267,7 @@ export {
 } from './materializer.ts';
 export { type NoticeEvent, type NoticeListener, NoticeRecorder } from './notices.ts';
 export {
+  type ConfirmedFile,
   encodePublication,
   equalPublicationBytes,
   equalPublishedFiles,

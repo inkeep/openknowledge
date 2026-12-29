@@ -32,6 +32,10 @@ export interface AcknowledgedFile extends FileObservation {
   readonly seq: number;
 }
 
+export interface ConfirmedFile extends FileObservation {
+  readonly contentHash: string;
+}
+
 const PUBLICATION_PHASES = ['prepared', 'captured', 'published', 'held'] as const;
 const PUBLICATION_HOLD_REASONS = [
   'unaccounted-file',
@@ -460,11 +464,33 @@ export function encodeFileObservation(file: FileObservation): Uint8Array {
 }
 
 export function decodeFileObservation(payload: Uint8Array): FileObservation {
-  const value = object(JSON.parse(Buffer.from(payload).toString('utf8')));
+  return fileObservationOf(object(JSON.parse(Buffer.from(payload).toString('utf8'))));
+}
+
+function fileObservationOf(value: Record<string, unknown>): FileObservation {
   return {
     fileIdentity: string(value.fileIdentity),
     size: integer(value.size),
     mtimeNs: string(value.mtimeNs),
     ctimeNs: string(value.ctimeNs),
   };
+}
+
+export function encodeConfirmedFile({ contentHash, ...file }: ConfirmedFile): Uint8Array {
+  return Buffer.from(
+    JSON.stringify({
+      fileIdentity: file.fileIdentity,
+      size: file.size,
+      mtimeNs: file.mtimeNs,
+      ctimeNs: file.ctimeNs,
+      contentHash,
+    }),
+  );
+}
+
+export function decodeConfirmedFile(payload: Uint8Array): ConfirmedFile | undefined {
+  const value = object(JSON.parse(Buffer.from(payload).toString('utf8')));
+  return value.contentHash === undefined
+    ? undefined
+    : { ...fileObservationOf(value), contentHash: string(value.contentHash) };
 }

@@ -487,6 +487,34 @@ describe('CustodyStore', () => {
     expect(reopened.readMapping(KEY)?.executable).toBe(true);
   });
 
+  test('a confirmed file is listed only for the base it was confirmed for, and not while its page has a conflict', () => {
+    const store = track();
+    const file = { fileIdentity: '5:7', size: 4, mtimeNs: '1000001', ctimeNs: '2000002' };
+    const confirmed = { ...file, contentHash: 'aa' };
+    const listed = () => [...store.listConfirmedFiles(KEY.workspaceId)];
+    store.commit({ ...settlement({ seq: 1 }), observedFile: file });
+    expect(listed()).toEqual([]);
+
+    store.confirmFile(KEY, 2, confirmed);
+    expect(listed()).toEqual([]);
+    expect(store.readAcknowledgedFile(KEY)).toEqual({ seq: 1, ...file });
+    store.confirmFile(KEY, 1, confirmed);
+    expect(listed()).toEqual([[KEY.docId, { seq: 1, ...confirmed }]]);
+    expect(store.readAcknowledgedFile(KEY)).toEqual({ seq: 1, ...file });
+
+    store.recordConflict(KEY, { reason: 'external-edit', base: 'a', ours: 'b', theirs: 'c' });
+    expect(listed()).toEqual([]);
+    store.clearConflicts(KEY);
+    expect(listed()).toEqual([[KEY.docId, { seq: 1, ...confirmed }]]);
+
+    store.commit({ ...settlement({ seq: 2 }), observedFile: file });
+    expect(listed()).toEqual([]);
+    store.confirmFile(KEY, 2, confirmed);
+    expect(listed()).toEqual([[KEY.docId, { seq: 2, ...confirmed }]]);
+    store.commit(settlement({ seq: 3 }));
+    expect(listed()).toEqual([]);
+  });
+
   test('an unobserved base settlement cannot inherit an old file identity proof', () => {
     const store = track();
     const observedFile = {

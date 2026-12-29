@@ -39,8 +39,11 @@ import { type DaemonLogger, getDaemonLogger } from './logger.ts';
 import {
   ACKNOWLEDGED_FILE_OP_ID,
   type AcknowledgedFile,
+  type ConfirmedFile,
+  decodeConfirmedFile,
   decodeFileObservation,
   decodePublication,
+  encodeConfirmedFile,
   encodeFileObservation,
   encodePublication,
   equalPublicationBytes,
@@ -1280,6 +1283,46 @@ export class CustodyStore {
     return row === undefined
       ? null
       : { seq: reqNumber(row.seq), ...decodeFileObservation(reqBytes(row.payload)) };
+  }
+
+  confirmFile(key: DocKey, seq: number, file: ConfirmedFile): void {
+    this.#prep(
+      `INSERT INTO pending_op (workspace_id, doc_id, op_id, seq, payload)
+       SELECT workspace_id, doc_id, ?, seq, ? FROM base_content
+       WHERE workspace_id = ? AND doc_id = ? AND seq = ?
+       ON CONFLICT(workspace_id, doc_id, op_id)
+       DO UPDATE SET seq = excluded.seq, payload = excluded.payload`,
+    ).run(ACKNOWLEDGED_FILE_OP_ID, encodeConfirmedFile(file), key.workspaceId, key.docId, seq);
+  }
+
+  listConfirmedFiles(workspaceId: string): ReadonlyMap<string, AcknowledgedFile & ConfirmedFile> {
+    const files = new Map<string, AcknowledgedFile & ConfirmedFile>();
+    for (const row of this.#prep(
+      `SELECT doc_id, seq, payload FROM pending_op NOT INDEXED
+       WHERE workspace_id = ? AND op_id = ? AND doc_id NOT IN (
+         SELECT doc_id FROM conflict_record WHERE workspace_id = ? AND resolved_at IS NULL)`,
+    ).all(workspaceId, ACKNOWLEDGED_FILE_OP_ID, workspaceId)) {
+      const file = decodeConfirmedFile(reqBytes(row.payload));
+      if (file !== undefined)
+        files.set(reqString(row.doc_id), { ...file, seq: reqNumber(row.seq) });
+    }
+    return files;
+  }
+
+  carryFilesToDevice(workspaceId: string, from: string, to: string): void {
+    const recorded = `${from}:`;
+    const identity = "CAST(payload AS TEXT) ->> 'fileIdentity'";
+    this.#transaction(() => {
+      this.#prep(
+        `UPDATE doc_mapping SET file_identity = ? || substr(file_identity, ?)
+         WHERE workspace_id = ? AND substr(file_identity, 1, ?) = ?`,
+      ).run(to, recorded.length, workspaceId, recorded.length, recorded);
+      this.#prep(
+        `UPDATE pending_op SET payload = CAST(json_patch(CAST(payload AS TEXT),
+           json_object('fileIdentity', ? || substr(${identity}, ?))) AS BLOB)
+         WHERE workspace_id = ? AND op_id = ? AND substr(${identity}, 1, ?) = ?`,
+      ).run(to, recorded.length, workspaceId, ACKNOWLEDGED_FILE_OP_ID, recorded.length, recorded);
+    });
   }
 
   #dataVersion(): number {

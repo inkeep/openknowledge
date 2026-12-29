@@ -11,6 +11,7 @@ import {
 import { boundedErrnoCode, statMtimeMs } from '@inkeep/openknowledge-core/server';
 import {
   birthsAgree,
+  type ConfirmedFile,
   fsIdentityOf,
   knownBirth,
   statKeepsBirthTimesNow,
@@ -75,6 +76,7 @@ export interface ImportedFile {
   readonly changedNs: string;
   readonly birthNs: string | null;
   readonly signature: string;
+  readonly settledWhenRead: boolean;
 }
 
 export function fileMetadata(file: ImportedFile) {
@@ -95,12 +97,44 @@ export interface UnchangedLocalFile {
 export const NO_BYTES = new Uint8Array(0);
 export const UNCHANGED_SETTLE_NS = 2_000_000_000n;
 
-export function settledRead(file: Pick<ImportedFile, 'modifiedNs' | 'changedNs'>): boolean {
+function isSettled({ mtimeNs, ctimeNs }: Pick<BigIntStats, 'mtimeNs' | 'ctimeNs'>): boolean {
   const now = BigInt(Date.now()) * 1_000_000n;
-  return (
-    now - BigInt(file.modifiedNs) > UNCHANGED_SETTLE_NS &&
-    now - BigInt(file.changedNs) > UNCHANGED_SETTLE_NS
-  );
+  return now - mtimeNs > UNCHANGED_SETTLE_NS && now - ctimeNs > UNCHANGED_SETTLE_NS;
+}
+
+export function confirmedFileOf(file: ImportedFile): ConfirmedFile {
+  const { device, inode, modifiedNs, changedNs, signature, contentHash } = file;
+  return {
+    fileIdentity: `${device}:${inode}`,
+    size: Number(signature.split(':')[2]),
+    mtimeNs: modifiedNs,
+    ctimeNs: changedNs,
+    contentHash,
+  };
+}
+
+export function fileConfirmedBefore(
+  relPath: string,
+  birthNs: string | null,
+  { fileIdentity, size, mtimeNs, ctimeNs, contentHash }: ConfirmedFile,
+): ImportedFile | undefined {
+  const docClass = lexicalDocClass(relPath);
+  const [device, inode] = fileIdentity.split(':');
+  if (docClass === undefined || device === undefined || inode === undefined) return undefined;
+  return {
+    relPath,
+    namespaceKey: portablePathKey(relPath),
+    docClass,
+    bytes: NO_BYTES,
+    contentHash,
+    device,
+    inode,
+    modifiedNs: mtimeNs,
+    changedNs: ctimeNs,
+    birthNs,
+    signature: fileSignature({ dev: device, ino: inode, size, mtimeNs, ctimeNs }),
+    settledWhenRead: true,
+  };
 }
 
 export type FileSignatureStat = Pick<BigIntStats, 'dev' | 'ino' | 'size' | 'mtimeNs' | 'ctimeNs'>;
@@ -336,8 +370,16 @@ async function collectFileIdentities(
   }
 }
 
-export function fileSignature(stat: FileSignatureStat): string {
-  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+export function fileSignature({
+  dev,
+  ino,
+  size,
+  mtimeNs,
+  ctimeNs,
+}: Readonly<
+  Record<'dev' | 'ino' | 'mtimeNs' | 'ctimeNs', bigint | string> & { size: bigint | number }
+>): string {
+  return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
 }
 
 export interface LandedFileIdentity {
@@ -758,6 +800,7 @@ export async function* inventoryImportedDocBatches(
     });
     try {
       const before = await handle.stat({ bigint: true });
+      const settledWhenRead = isSettled(before);
       if (!before.isFile())
         throw new InventoryChangedError(`Document replaced during inventory: ${relPath}`);
       if (before.nlink !== 1n) {
@@ -811,6 +854,7 @@ export async function* inventoryImportedDocBatches(
         changedNs: String(before.ctimeNs),
         birthNs: knownBirth(before, directoryStat),
         signature: fileSignature(before),
+        settledWhenRead,
       };
     } finally {
       await handle.close();

@@ -61,7 +61,10 @@ import {
 import { HeadMirrorProjection } from '@inkeep/openknowledge-sqlite-storage/search-projection';
 import * as Y from 'yjs';
 import { type AssetLaneFilter, scanStorableDiskAssets } from './asset-lane.ts';
-import { readBrainDirectoryIdentity } from './brain-directory-identity.ts';
+import {
+  compareRecordedDirectory,
+  readBrainDirectoryIdentity,
+} from './brain-directory-identity.ts';
 import { documentPathOfFile, inImportScope } from './document-class.ts';
 import { setDocumentFileTime } from './file-modified-at.ts';
 import { brainFolderIdentity, type FolderIdentity } from './folder-identity.ts';
@@ -79,7 +82,6 @@ import {
   inventoryImportedDocs,
   NO_BYTES,
   type RootIdentity,
-  settledRead,
   type UnchangedLocalFile,
   unreadableCode,
 } from './inventory.ts';
@@ -469,7 +471,8 @@ export class LocalBrainImport {
       ) {
         throw new Error('Project locator identity does not match');
       }
-      const { birth, volumeUuid } = readBrainDirectoryIdentity(root);
+      const directory = readBrainDirectoryIdentity(root);
+      const { birth, volumeUuid } = directory;
       let rebound:
         | {
             readonly from: string;
@@ -481,10 +484,11 @@ export class LocalBrainImport {
         const existing = tx.query<{
           brain_id: string;
           generation: string;
+          binding_epoch: number;
           state: string;
           root_path: string;
         }>(
-          'SELECT brain_id, generation, state, root_path FROM local_projection_bindings WHERE binding_id = ?',
+          'SELECT brain_id, generation, binding_epoch, state, root_path FROM local_projection_bindings WHERE binding_id = ?',
           [options.bindingId],
         ).rows[0];
         if (existing) {
@@ -549,6 +553,23 @@ export class LocalBrainImport {
             ],
           );
           refreshProjectedFolders(tx, options.bindingId, root.path);
+          const recordedRoot = {
+            path: existing.root_path,
+            inode: manifest.root_inode,
+            device: manifest.root_device,
+            volumeUuid: manifest.root_volume_uuid,
+            birth: manifest.root_birth_ns,
+          };
+          if (
+            manifest.root_device !== root.device &&
+            compareRecordedDirectory({ recorded: recordedRoot, current: directory }) ===
+              'full-match'
+          )
+            CustodyStore.fromTransaction(tx).carryFilesToDevice(
+              `${options.bindingId}:${existing.generation}:${existing.binding_epoch}`,
+              manifest.root_device,
+              root.device,
+            );
           rebound = { from: existing.root_path, reason: recorded.kind };
           return;
         }
@@ -1181,7 +1202,6 @@ export class LocalBrainImport {
         isStored: storedIn(owned),
       })) {
         signal?.throwIfAborted();
-        const readSettled = settledRead(file);
         const row = await db.transaction((tx) => {
           const captured = tx.query<ImportRow>(
             `SELECT f.* FROM local_import_files f JOIN docs d ON d.doc_id = f.doc_id
@@ -1192,7 +1212,7 @@ export class LocalBrainImport {
           return captured;
         });
         if (row === undefined) continue;
-        if (readSettled && row.content_hash === file.contentHash)
+        if (file.settledWhenRead && row.content_hash === file.contentHash)
           verifiedFiles.set(file.relPath, {
             docId: row.doc_id,
             file: { ...file, bytes: NO_BYTES },

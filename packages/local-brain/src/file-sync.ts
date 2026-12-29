@@ -98,6 +98,7 @@ import type { BrainDb, BrainTransaction } from '@inkeep/openknowledge-sqlite-sto
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { portablePathKey } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
 import { savedAssetFiles } from './asset-lane.ts';
+import { diskKeepsChangeTimes, keepsFineTimes } from './change-times.ts';
 import { destinationHoldPath, outsideEditAwaitsIntake } from './destination-holds.ts';
 import { forgetDisplacedVersions } from './displaced-versions.ts';
 import {
@@ -150,9 +151,11 @@ import {
   assertRootIdentity,
   type BrainFolderGone,
   BrainFolderGoneError,
+  confirmedFileOf,
   DiskChangedDuringPassError,
   directoryListingsMatch,
   type FileSignatureStat,
+  fileConfirmedBefore,
   fileSignature,
   type HeldEntryUnreadable,
   type ImportedFile,
@@ -166,7 +169,6 @@ import {
   LOCAL_DISK_NAME_RULES,
   NO_BYTES,
   type RootIdentity,
-  settledRead,
   UNCHANGED_SETTLE_NS,
   type UnchangedLocalFile,
   type WalkFilter,
@@ -362,6 +364,7 @@ function activeBinding(
 const LOGGED_HELD_NAMES = 20;
 const NATIVE_WATCH_IGNORE = ['.git', 'node_modules'];
 const OBSERVED_PATH_CAPACITY = 4096;
+const CONFIRMATIONS_PER_COMMIT = 512;
 const CONFIRMING_WALK_LIMIT = 3;
 const SKILL_MANIFEST = 'SKILL.md';
 const SHORT_FENCE_POLL_MS = 100;
@@ -388,6 +391,8 @@ const REPORTED_PATHS_LIMIT = 64;
 const EDITED_PAGES_LIMIT = 16;
 const EDITED_PAGE_BUDGET_MS = 5_000;
 export const BASE_SEQS_TEXT = 'SELECT doc_id, seq FROM base_content WHERE workspace_id = ?';
+const UNPUBLISHED_SEQS_TEXT = `SELECT operation_id FROM local_projection_obligations
+  WHERE binding_id = ? AND settled_at IS NULL AND superseded_by IS NULL`;
 
 const log = getLogger('local-file-sync');
 
@@ -900,6 +905,9 @@ export class LocalFileSync {
     return attributeChange === undefined ? {} : { attributeChange };
   }
   readonly #unchanged = new Map<string, UnchangedLocalFile>();
+  readonly #unsavedConfirmations = new Map<string, UnchangedLocalFile>();
+  #restoresConfirmed = false;
+  #keepsChangeTimes = false;
   readonly #signedStats = new WeakMap<
     ImportedFile,
     { readonly stat: FileSignatureStat; readonly identity: string }
@@ -1034,7 +1042,9 @@ export class LocalFileSync {
     if (!Number.isFinite(safetyFloorMs) || safetyFloorMs < 100)
       throw new Error('Invalid file sync interval');
     this.#safetyFloorMs = safetyFloorMs;
-    for (const file of unchanged) this.#unchanged.set(file.file.relPath, file);
+    this.#keepsChangeTimes = await diskKeepsChangeTimes(this.#options.root);
+    for (const file of unchanged) this.#confirm(file);
+    this.#restoresConfirmed = this.#keepsChangeTimes && unchanged.length === 0;
     const schedule = (): void => {
       if (this.#scheduled || !this.#wakeable()) return;
       this.#scheduled = true;
@@ -1244,6 +1254,66 @@ export class LocalFileSync {
 
   nudge(): void {
     this.#schedule?.();
+  }
+
+  #confirm(unchanged: UnchangedLocalFile): void {
+    const { docId, file } = unchanged;
+    this.#unchanged.set(file.relPath, unchanged);
+    if (this.#keepsChangeTimes && file.device === this.#options.root.device && keepsFineTimes(file))
+      this.#unsavedConfirmations.set(docId, unchanged);
+  }
+
+  async #restoreConfirmed(
+    workspaceId: string,
+    mappings: Iterable<{
+      readonly doc_id: string;
+      readonly rel_path: string;
+      readonly file_birth: string | null;
+    }>,
+  ): Promise<void> {
+    if (!this.#restoresConfirmed) return;
+    const confirmed = await this.#options.db.transaction(
+      (tx) => CustodyStore.fromTransaction(tx).listConfirmedFiles(workspaceId),
+      { mode: 'deferred' },
+    );
+    for (const { doc_id: docId, rel_path: relPath, file_birth: birth } of mappings) {
+      const record = confirmed.get(docId);
+      const file = record && fileConfirmedBefore(relPath, birth, record);
+      if (file) this.#unchanged.set(relPath, { docId, baseSeq: record.seq, file });
+    }
+    this.#restoresConfirmed = false;
+  }
+
+  async #saveConfirmedBatch(): Promise<void> {
+    const { storage, bindingId } = this.#options;
+    const batch = [...this.#unsavedConfirmations.values()].slice(0, CONFIRMATIONS_PER_COMMIT);
+    try {
+      await storage.transactCanonical((tx) => {
+        const workspaceId = activeBinding(tx, bindingId)?.workspaceId;
+        if (workspaceId === undefined) return;
+        const custody = CustodyStore.fromTransaction(tx);
+        for (const { docId, baseSeq, file } of batch)
+          custody.confirmFile({ workspaceId, docId }, baseSeq, confirmedFileOf(file));
+      });
+    } catch (error) {
+      this.#unsavedConfirmations.clear();
+      log.warn(
+        { err: error, outcome: 'confirmed-files-not-saved' },
+        'Which files had not changed was not saved, so the next start reads those files again',
+      );
+      return;
+    }
+    for (const saved of batch)
+      if (this.#unsavedConfirmations.get(saved.docId) === saved)
+        this.#unsavedConfirmations.delete(saved.docId);
+  }
+
+  #saveConfirmedInTurns(): void {
+    if (this.#unsavedConfirmations.size === 0 || !this.#wakeable()) return;
+    void this.#serial(() => this.#saveConfirmedBatch())
+      .then(nextEventLoopTurn)
+      .then(() => this.#saveConfirmedInTurns())
+      .catch(this.#reportFailure);
   }
 
   #learnsNestedRepository(path: string, relevant: (absolute: string) => boolean): boolean {
@@ -3354,6 +3424,8 @@ export class LocalFileSync {
     await this.#watcher?.close();
     this.#watcher = undefined;
     await this.#tail;
+    while (this.#unsavedConfirmations.size > 0 && this.#gone === undefined)
+      await this.#saveConfirmedBatch();
   }
 
   #wakeable(): boolean {
@@ -3545,6 +3617,7 @@ export class LocalFileSync {
     this.#reportFence(pass.fenced?.reasons);
     this.#armAfterPass(pass, this.#clock.monotonicNow() - startedAt);
     await this.#options.onPass?.(pass);
+    this.#saveConfirmedInTurns();
     return pass;
   }
 
@@ -3835,6 +3908,12 @@ export class LocalFileSync {
         (row) => [row.doc_id, row.seq],
       ),
     );
+    const unpublishedSeqs = new Set(
+      (await db.query<{ operation_id: number }>(UNPUBLISHED_SEQS_TEXT, [bindingId])).rows.map(
+        (row) => row.operation_id,
+      ),
+    );
+    await this.#restoreConfirmed(workspaceId, mappings);
     const reused = new Set<ImportedFile>();
     const reuse: InventoryReuse = (relPath, stat) => {
       const hit = this.#unchanged.get(relPath);
@@ -4575,10 +4654,11 @@ export class LocalFileSync {
       if (
         decision.kind === 'unchanged' &&
         baseSeq !== undefined &&
-        settledRead(file) &&
+        !unpublishedSeqs.has(baseSeq) &&
+        file.settledWhenRead &&
         !this.#options.outsideWrites?.holds(docId)
       )
-        this.#unchanged.set(file.relPath, { docId, baseSeq, file: { ...file, bytes: NO_BYTES } });
+        this.#confirm({ docId, baseSeq, file: { ...file, bytes: NO_BYTES } });
       else this.#unchanged.delete(file.relPath);
       if (decision.kind === 'unchanged') settleObserved(file);
       if (decision.kind === 'accepted') {
