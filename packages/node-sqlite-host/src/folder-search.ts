@@ -78,8 +78,7 @@ export function startFolderSearch(options: FolderSearchOptions): FolderSearch {
   const linkState: LinkPassState = { failures: 0, retryAt: 0, rearmed: false };
   let pass: Promise<void> | undefined;
   let closed = false;
-  let started = false;
-  let caughtUp = false;
+  let phase: 'waiting' | 'enumerating' | 'indexing' | 'ready' = 'waiting';
   let restoreCheckpoints: (() => Promise<void>) | undefined;
 
   const nextDue = async (): Promise<number | undefined> =>
@@ -121,6 +120,19 @@ export function startFolderSearch(options: FolderSearchOptions): FolderSearch {
   };
 
   const searchPass = async (): Promise<'retry' | number | undefined> => {
+    if (phase === 'enumerating') {
+      await raiseBacklogCheckpoints();
+      try {
+        const queued = await queueUnindexedPages();
+        if (closed) return undefined;
+        phase = 'indexing';
+        if (queued > 0) log.info({ queued }, 'Queued search indexing for pages that had none');
+      } catch (error) {
+        log.warn({ err: error }, 'The search index could not queue pages that had no index entry');
+        await restoreUsualCheckpoints();
+        return 'retry';
+      }
+    }
     let failed = false;
     let head: QueueHead | undefined;
     try {
@@ -149,12 +161,11 @@ export function startFolderSearch(options: FolderSearchOptions): FolderSearch {
       log.warn({ err: error }, 'The search index could not read its next due job');
       return 'retry';
     }
-    if (!caughtUp)
+    if (phase === 'indexing')
       try {
-        caughtUp = !(await projection.owesIndexing());
-        if (caughtUp) {
-          await restoreCheckpoints?.();
-          restoreCheckpoints = undefined;
+        if (!(await projection.owesIndexing())) {
+          phase = 'ready';
+          await restoreUsualCheckpoints();
           options.onCaughtUp?.();
         }
       } catch (error) {
@@ -187,7 +198,7 @@ export function startFolderSearch(options: FolderSearchOptions): FolderSearch {
   const run = (): void => {
     timer = undefined;
     timerAt = Number.POSITIVE_INFINITY;
-    if (closed || !started) return;
+    if (closed || phase === 'waiting') return;
     if (pass !== undefined) {
       void pass.then(scheduleNow);
       return;
@@ -238,31 +249,30 @@ export function startFolderSearch(options: FolderSearchOptions): FolderSearch {
     }
   };
 
+  const restoreUsualCheckpoints = async (): Promise<void> => {
+    await restoreCheckpoints?.();
+    restoreCheckpoints = undefined;
+  };
+
   const armAfterWrite = (): void => arm(db.now() + DEFAULT_SEARCH_DEBOUNCE.trailingMs);
   const stops = [
     storage.collaborationPersistence.onAppended(armAfterWrite),
     storage.docRegistry.onChange(armAfterWrite),
   ];
   void Promise.resolve(options.startAfter)
-    .then(async () => {
-      if (!closed) await raiseBacklogCheckpoints();
-      started = true;
-      return closed ? 0 : queueUnindexedPages();
+    .then(() => {
+      if (closed) return;
+      phase = 'enumerating';
+      scheduleNow();
     })
-    .then(
-      (queued) => {
-        if (queued > 0) log.info({ queued }, 'Queued search indexing for pages that had none');
-      },
-      (error: unknown) => {
-        log.warn({ err: error }, 'The search index could not queue pages that had no index entry');
-      },
-    )
-    .finally(scheduleNow);
+    .catch((error: unknown) => {
+      log.warn({ err: error }, 'The search index could not start');
+    });
 
   return {
     service: {
       async buildSearchResponse(params) {
-        if (!caughtUp) {
+        if (phase !== 'ready') {
           if (options.openFailed?.() === true) throw BrainOpenRefusal.failed().forRead();
           throw new SearchIndexBuildingError();
         }

@@ -1,4 +1,5 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { SearchIndexBuildingError } from '@inkeep/openknowledge-core/public-api/search-refused';
 import { stageFileContent } from '@inkeep/openknowledge-server';
 import { ARCHIVE_OFF } from '@inkeep/openknowledge-sqlite-storage/archive/archive-mode';
 import { BULK_WRITE_CHECKPOINT_PAGES } from '@inkeep/openknowledge-sqlite-storage/db/wal-checkpoints';
@@ -9,7 +10,7 @@ import {
   openNodeSqliteDb,
 } from '@inkeep/openknowledge-sqlite-storage/node-storage';
 import { DEFAULT_SEARCH_DEBOUNCE } from '@inkeep/openknowledge-sqlite-storage/search-projection';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { DUE_GRACE_MS, type FolderSearch, startFolderSearch } from './folder-search.ts';
 import { SHUTDOWN_TIMEOUT_MS } from './shutdown.ts';
 
@@ -144,9 +145,7 @@ function fakeDb(): NodeBrainDb {
           }
           queue.jobs = queue.jobs.filter((other) => other !== job);
         }
-        return body(tx);
       }
-      if (queue.claimFails) throw new Error('disk I/O error');
       return body(tx);
     },
   };
@@ -413,9 +412,7 @@ test('a quarantined job arms the loop at its next availability instead of retry-
   await passes([0, SEARCH_JOB_QUARANTINE_MS + DUE_GRACE_MS], 1_000);
 });
 
-test('a page becomes searchable when its indexing timer fires during a link read', async ({
-  onTestFinished,
-}) => {
+async function openSearchBrain() {
   const db = openNodeSqliteDb(':memory:');
   onTestFinished(() => db.close());
   await applyLocalBrainMigrations(db);
@@ -428,16 +425,61 @@ test('a page becomes searchable when its indexing timer fires during a link read
   });
   const lease = await storage.lease.acquire();
   onTestFinished(() => lease.release());
-  search = startFolderSearch({ db, brainId, storage });
-  await vi.runAllTimersAsync();
+  const createPage = async (name: string) => {
+    const created = await storage.docRegistry.createSeeded(
+      storedDocumentPath(name),
+      { actor: 'agent-exec', session: 'writer', summary: undefined },
+      stageFileContent(undefined, 'Nests in a rookery.'),
+    );
+    expect(created.ok).toBe(true);
+  };
+  return { db, brainId, storage, createPage };
+}
 
-  const path = storedDocumentPath('heron.md');
-  const created = await storage.docRegistry.createSeeded(
-    path,
-    { actor: 'agent-exec', session: 'writer', summary: undefined },
-    stageFileContent(undefined, 'Nests in a rookery.'),
-  );
-  expect(created.ok).toBe(true);
+async function rookeryPaths(worker: FolderSearch) {
+  const result = await worker.service.buildSearchResponse({
+    query: 'rookery',
+    intent: 'full_text',
+    ranking: undefined,
+    scopes: undefined,
+    limit: undefined,
+  });
+  return result.items.map((item) => item.path);
+}
+
+test.each([
+  { when: 'without another write', writes: [] },
+  { when: 'after a write during backoff', writes: ['ibis.md'] },
+])('a failed startup scan keeps search building and retries $when', async ({ writes }) => {
+  const { db, brainId, storage, createPage } = await openSearchBrain();
+  await createPage('heron.md');
+  await db.query('DELETE FROM search_jobs');
+  await db.query(`CREATE TEMP TRIGGER fail_enqueue BEFORE INSERT ON search_jobs
+    BEGIN SELECT RAISE(ABORT, 'cannot queue page'); END`);
+  const usualCheckpoints = (await db.query('PRAGMA wal_autocheckpoint')).rows;
+
+  search = startFolderSearch({ db, brainId, storage });
+  await vi.advanceTimersByTimeAsync(0);
+  await db.query('DROP TRIGGER fail_enqueue');
+  for (const name of writes) await createPage(name);
+  await vi.advanceTimersByTimeAsync(1_999);
+  expect((await db.query('SELECT search_initialized FROM brains')).rows).toEqual([
+    { search_initialized: 0 },
+  ]);
+  await expect(rookeryPaths(search)).rejects.toBeInstanceOf(SearchIndexBuildingError);
+  expect((await db.query('PRAGMA wal_autocheckpoint')).rows).toEqual(usualCheckpoints);
+
+  await vi.runAllTimersAsync();
+  expect((await rookeryPaths(search)).toSorted()).toEqual(['heron.md', ...writes]);
+});
+
+test('a page becomes searchable when its indexing timer fires during a link read', async () => {
+  const { db, brainId, storage, createPage } = await openSearchBrain();
+  search = startFolderSearch({ db, brainId, storage });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await rookeryPaths(search)).toEqual([]);
+
+  await createPage('heron.md');
   await vi.advanceTimersByTimeAsync(DEFAULT_SEARCH_DEBOUNCE.trailingMs + DUE_GRACE_MS - 1);
   expect(vi.getTimerCount()).toBe(1);
 
@@ -452,14 +494,7 @@ test('a page becomes searchable when its indexing timer fires during a link read
   await vi.runAllTimersAsync();
   await settling;
 
-  const result = await search.service.buildSearchResponse({
-    query: 'rookery',
-    intent: 'full_text',
-    ranking: undefined,
-    scopes: undefined,
-    limit: undefined,
-  });
-  expect(result.items.map((item) => item.path)).toEqual([path]);
+  expect(await rookeryPaths(search)).toEqual(['heron.md']);
 });
 
 test('a failing link pass backs its due work off and stops once it drains', async () => {
