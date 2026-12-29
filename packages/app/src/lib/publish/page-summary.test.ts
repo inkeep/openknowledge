@@ -46,6 +46,17 @@ describe('the link preview card summary', () => {
     expect(summary).toEqual({ title: 'Roadmap', description: 'Visible lead.' });
   });
 
+  test.each([
+    '# Roadmap %%~~~ or ``` for code%%\n\nVisible lead.',
+    '# Roadmap %%see ~~~ in [[Guide]]%%\n\nVisible lead.',
+    '# Roadmap <!-- ~~~ -->\n\nVisible lead.',
+    '# Roadmap\n\nVisible <!-- ~~~ --> lead<!-- of\nMay -->.',
+    '# Roadmap\n\nVisible <!-- of\nMay ~~~ June --> lead.',
+    '# Roadmap\n\nVisible <!-- of ~[[Guide]]~~\nor so --> lead.',
+  ])('a finished comment that names a code fence keeps the title and the lead: %j', (body) => {
+    expect(summaryOf('', `${body}\n`)).toEqual({ title: 'Roadmap', description: 'Visible lead.' });
+  });
+
   test('frontmatter comments and unknown members never reach the card', () => {
     const summary = summaryOf(
       'title: Launch <!-- not before the board meets -->plan\ndescription: Owner <@usr_someone42x00> %%ask first%%',

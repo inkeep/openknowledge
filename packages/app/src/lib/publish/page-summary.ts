@@ -29,6 +29,7 @@ const MENTION_RESIDUE = /@usr_[a-z0-9]{12}/;
 const PERCENT_SIGNS = /%%/g;
 const PERCENT_MARKER = /(?<!%)%%(?!%)/;
 const PERCENT_PAIR = new RegExp(`${PERCENT_MARKER.source}[\\s\\S]*?${PERCENT_MARKER.source}`, 'g');
+const CODE_FENCE = /`{3}|~{3}/;
 const LITERAL = '\uFFFC';
 const LITERAL_BRACE = '\uFDD0';
 const SKIPPED_BLOCKS: ReadonlySet<string> = new Set(['commentBlock', 'codeBlock']);
@@ -266,8 +267,22 @@ function holdsPercentMark(text: string): boolean {
   );
 }
 
+function endsInsideCode(content: readonly JSONContent[]): boolean {
+  const comments = content
+    .map((child) => {
+      if (!hasMark(child, 'comment')) return LITERAL;
+      return child.type === 'hardBreak' ? '\n' : (child.text ?? ' ');
+    })
+    .join('')
+    .split(LITERAL);
+  return comments.some((comment) => {
+    const [firstLine, ...below] = comment.split('\n');
+    return below.length > 0 && CODE_FENCE.test(firstLine);
+  });
+}
+
 function opensComment({ content = [] }: JSONContent): boolean {
-  if (content.map(detectionPiece).join('').includes('<!--')) return true;
+  if (content.map(detectionPiece).join('').includes('<!--') || endsInsideCode(content)) return true;
   const pieces = content.map((child) =>
     hasMark(child, 'comment') ? LITERAL : detectionPiece(child),
   );
