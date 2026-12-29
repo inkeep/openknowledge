@@ -267,6 +267,7 @@ export interface UncommittedDocDiagnostic {
 }
 
 interface BufferedReplayUpdate {
+  confirmedServerState?: Y.Snapshot;
   readonly delta: Uint8Array;
   readonly fullState: Uint8Array | null;
   readonly branch: string;
@@ -1287,6 +1288,7 @@ export class ProviderPool {
     const written = mergeStateVectors(this.diskAckedSVs.get(documentPath) ?? null, sv);
     if (written === null) return;
     this.diskAckedSVs.set(documentPath, written);
+    void this.settleSavedReplay(documentPath);
     const entry = this.entries.get(documentPath);
     if (entry?.kind !== 'active') return;
     entry.lastDiskAckedSV = written;
@@ -1300,6 +1302,42 @@ export class ProviderPool {
   }
 
   private readonly diskAckedSVs = new Map<string, Uint8Array>();
+
+  private withDiskAck(confirmed: Y.Snapshot, documentPath: string): Y.Snapshot {
+    const written = this.diskAckedSVs.get(documentPath);
+    return written === undefined
+      ? confirmed
+      : snapshotReaching(confirmed, Y.decodeStateVector(written));
+  }
+
+  private async settleSavedReplay(documentPath: string): Promise<void> {
+    const buffered = this.bufferedUpdates.get(documentPath);
+    if (buffered?.confirmedServerState === undefined || buffered.fullState === null) return;
+    const { fullState } = buffered;
+    const confirmed = this.withDiskAck(buffered.confirmedServerState, documentPath);
+    if (!Y.snapshotContainsUpdate(confirmed, fullState)) return;
+    const key = { ...this.recoveryScope(), branch: buffered.branch, documentPath };
+    const isCurrent = () => this.bufferedUpdates.get(documentPath) === buffered;
+    try {
+      let row = await readReplayOutboxEntry(key);
+      while (row !== null) {
+        if (
+          replayLineageEpoch(row.fullState) !== replayLineageEpoch(fullState) ||
+          !Y.snapshotContainsUpdate(confirmed, row.fullState)
+        )
+          return;
+        const claimed = await consumeReplayOutboxEntry(key, isCurrent, row);
+        row = typeof claimed === 'object' ? claimed : null;
+      }
+    } catch (error) {
+      this.reportOutboxDiscardFailure(documentPath, error);
+      return;
+    }
+    if (!isCurrent()) return;
+    this.bufferedUpdates.delete(documentPath);
+    this.emitUnsyncedWork();
+  }
+
   private readonly docLineages = new Map<string, LineageRecord>();
 
   private readStoredLineages(): Map<string, LineageRecord> {
@@ -3922,23 +3960,22 @@ export class ProviderPool {
     });
   }
 
-  private async readStoredCopy(
+  private readStoredCopy(documentPath: string, branch: string): Promise<StoredDocument | null> {
+    return this.withStoredCopyDeadline(
+      documentPath,
+      this.readCopyWithDiskAck(documentPath, branch),
+    );
+  }
+
+  private async readCopyWithDiskAck(
     documentPath: string,
     branch: string,
   ): Promise<StoredDocument | null> {
-    const stored = await this.withStoredCopyDeadline(
-      documentPath,
-      readStoredDocument({ branch, documentPath, ...this.recoveryScope() }),
-    );
-    const written = this.diskAckedSVs.get(documentPath);
-    if (stored === null || stored.confirmedServerState === null || written === undefined)
-      return stored;
+    const stored = await readStoredDocument({ branch, documentPath, ...this.recoveryScope() });
+    if (stored === null || stored.confirmedServerState === null) return stored;
     return {
       ...stored,
-      confirmedServerState: snapshotReaching(
-        stored.confirmedServerState,
-        Y.decodeStateVector(written),
-      ),
+      confirmedServerState: this.withDiskAck(stored.confirmedServerState, documentPath),
     };
   }
 
@@ -4159,8 +4196,7 @@ export class ProviderPool {
     const hasWaitingSource = () =>
       this.pendingDocumentSync?.waitingPaths().includes(fromDocumentPath) === true;
     const branch = entry?.persistenceBranch ?? UNKNOWN_BRANCH_SENTINEL;
-    const readSourceCopy = () =>
-      readStoredDocument({ ...this.recoveryScope(), branch, documentPath: fromDocumentPath });
+    const readSourceCopy = () => this.readCopyWithDiskAck(fromDocumentPath, branch);
     let storedSourceServerHeld: ReadonlySet<string> | undefined;
     if (entry === undefined && !this.bufferedUpdates.has(fromDocumentPath)) {
       const stored = await this.withStoredCopyDeadline(fromDocumentPath, readSourceCopy());
@@ -4208,6 +4244,12 @@ export class ProviderPool {
       localCopyLoadFailed(persistence),
     );
     let sourceClosed = false;
+    const sourceReplay = this.bufferedUpdates.get(fromDocumentPath);
+    let confirmedServerState =
+      sourceReplay?.fullState != null && replayLineageEpoch(sourceReplay.fullState) === movedLineage
+        ? sourceReplay.confirmedServerState
+        : undefined;
+    let queuedElsewhere = false;
     let sourceCopyWasRead = false;
     let lateSourceCopy: ReturnType<typeof readSourceCopy> | undefined;
     const readStoredSource = async () => {
@@ -4215,6 +4257,14 @@ export class ProviderPool {
       const read = readSourceCopy();
       try {
         const stored = await this.withStoredCopyDeadline(fromDocumentPath, read);
+        if (
+          stored?.confirmedServerState != null &&
+          lineageEpochOf(stored.document) === movedLineage
+        )
+          confirmedServerState = mergeSnapshots(
+            stored.confirmedServerState,
+            confirmedServerState ?? stored.confirmedServerState,
+          );
         sourceCopyWasRead = true;
         return stored;
       } catch (error) {
@@ -4309,6 +4359,7 @@ export class ProviderPool {
           holdServerHeldSource();
         },
       });
+      queuedElsewhere ||= sourceReplay === undefined && captured.queued !== null;
       if (captured.buffered !== null) {
         holdServerHeldSource();
         published = captured.buffered;
@@ -4373,8 +4424,19 @@ export class ProviderPool {
     this.deleteLineageRecord(fromDocumentPath);
     this.forgetOtherLineageAt(toDocumentPath, movedLineage);
     this.pendingDocumentSync?.remapDocument(fromDocumentPath, toDocumentPath);
-    if (published !== undefined)
+    if (published !== undefined) {
+      const buffered = this.bufferedUpdates.get(toDocumentPath);
+      if (
+        movedLineage !== null &&
+        !queuedElsewhere &&
+        buffered === published &&
+        confirmedServerState !== undefined
+      ) {
+        buffered.confirmedServerState = this.withDiskAck(confirmedServerState, fromDocumentPath);
+        void this.settleSavedReplay(toDocumentPath);
+      }
       pageAtDestination(replayLineageEpoch(published.fullState))?.replayQueuedEdits?.();
+    }
   }
 
   private async offerWhatAMoveLacks(
@@ -4915,12 +4977,14 @@ export class ProviderPool {
             fullState,
             ...(buffered.requireSameLineage === true ? { requireSameLineage: true } : {}),
           },
-    ).catch((err: unknown) => {
-      this.emitStructuredClientRecoveryEvent({
-        event: 'ok-buffer-replay-outbox-discard-failed',
-        ...this.recoveryTelemetryBase(documentPath),
-        ...this.outboxFailureFields(err),
-      });
+    ).catch((err: unknown) => this.reportOutboxDiscardFailure(documentPath, err));
+  }
+
+  private reportOutboxDiscardFailure(documentPath: string, err: unknown): void {
+    this.emitStructuredClientRecoveryEvent({
+      event: 'ok-buffer-replay-outbox-discard-failed',
+      ...this.recoveryTelemetryBase(documentPath),
+      ...this.outboxFailureFields(err),
     });
   }
 

@@ -385,6 +385,15 @@ const nothingUnsent: Record<string, (page: Page) => Promise<Window>> = {
     expect(window.has(page.name)).toBe(false);
     return window;
   },
+  'a page whose save was confirmed after it closed': async (page) => {
+    const window = openWindow();
+    await show(window, page);
+    window.observeDiskAck(page.name, Y.encodeStateVector(page.server));
+    serverSends(page, [window]);
+    await close(window, page.name);
+    window.observeDiskAck(page.name, Y.encodeStateVector(page.server));
+    return window;
+  },
   'an open page that has just asked the server what it holds': async (page) => {
     const window = openWindow();
     await show(window, page);
@@ -480,6 +489,183 @@ test.for(Object.entries(nothingUnsent))(
   },
 );
 
+async function closedBeforeItsLinkWasSaved(
+  window: Window,
+  page = pageOnServer(),
+  shownElsewhere = async () => {},
+) {
+  textIn(page.server, 'visual').setAttribute('target', 'Plan');
+  await show(window, page);
+  await shownElsewhere();
+  const before = Y.encodeStateVector(page.server);
+  window.observeDiskAck(page.name, before);
+  serverSends(page, [window], (doc) => textIn(doc, 'visual').setAttribute('target', 'Schedule'));
+  await close(window, page.name);
+  return { page, before };
+}
+
+test('a save confirmed under the latest name settles a closed page after two moves', async () => {
+  const window = openWindow();
+  const { page, before } = await closedBeforeItsLinkWasSaved(window);
+
+  const moved = await move(window, await move(window, page));
+  window.observeDiskAck(moved.name, before);
+  expect(window.documentPathsUncommitted()).toEqual([moved.name]);
+
+  window.observeDiskAck(moved.name, Y.encodeStateVector(page.server));
+  await soon(() => expect(window.documentPathsUncommitted()).toEqual([]));
+  expect(await toBeSentAt(moved.name)).toBeNull();
+});
+
+test.for([
+  { order: 'first', name: 'old', movedBefore: false, under: (page: Page) => page.name },
+  { order: 'first', name: 'new', movedBefore: false, under: (page: Page) => inArchive(page).name },
+  { order: 'second', name: 'old', movedBefore: true, under: (page: Page) => page.name },
+  { order: 'second', name: 'new', movedBefore: true, under: (page: Page) => inArchive(page).name },
+])(
+  'a save confirmed under the $name name during the $order move of a closed page settles it, whichever moment it falls in',
+  async ({ movedBefore, under }, { signal }) => {
+    await atEveryMoment(signal, async (moment) => {
+      const window = openWindow();
+      const { page } = await closedBeforeItsLinkWasSaved(window);
+      const from = movedBefore ? await move(window, page) : page;
+      let confirmed = false;
+
+      const moved = await atStorageCall(moment, {
+        act: () => {
+          const isMoving = !movedBefore || window.documentPathsUncommitted().includes(from.name);
+          if (!isMoving) return;
+          window.observeDiskAck(under(from), Y.encodeStateVector(page.server));
+          confirmed = true;
+        },
+        during: () => move(window, from),
+      });
+
+      if (confirmed) {
+        await soon(() => expect(window.documentPathsUncommitted(), `moment ${moment}`).toEqual([]));
+        expect(await toBeSentAt(moved.name), `moment ${moment}`).toBeNull();
+      }
+      closeWindow(window);
+      return confirmed;
+    });
+  },
+);
+
+test('a link the server changes while the open page moves is settled by its save, whichever moment it falls in', async ({
+  signal,
+}) => {
+  await atEveryMoment(signal, async (moment) => {
+    const page = pageOnServer();
+    textIn(page.server, 'visual').setAttribute('target', 'Plan');
+    const window = openWindow();
+    const doc = await show(window, page);
+    window.observeDiskAck(page.name, Y.encodeStateVector(page.server));
+    const linkTo = (target: string) =>
+      serverSends(page, [window], (server) =>
+        textIn(server, 'visual').setAttribute('target', target),
+      );
+    linkTo('Schedule');
+    let changed = false;
+
+    const moved = await atStorageCall(moment, {
+      act: () => {
+        if (window.peek(page.name)?.provider.document !== doc) return;
+        linkTo('Calendar');
+        changed = true;
+      },
+      during: () => move(window, page),
+    });
+
+    window.observeDiskAck(moved.name, Y.encodeStateVector(page.server));
+    await soon(() => expect(window.documentPathsUncommitted(), `moment ${moment}`).toEqual([]));
+    expect(await toBeSentAt(moved.name), `moment ${moment}`).toBeNull();
+    closeWindow(window);
+    return changed;
+  });
+});
+
+test('words another window adds, unnoted, to a waiting page keep it listed when what this window queued is saved, also after another move', async () => {
+  const [window, other] = [openWindow(), openWindow()];
+  const page = pageOnServer();
+  await closedBeforeItsLinkWasSaved(window, page, async () => {
+    await show(other, page);
+  });
+  const { doc: words } = shownIn(other, page.name);
+  const saveOf = ({ name, server }: Page) =>
+    window.observeDiskAck(name, Y.encodeStateVector(server));
+  const staysAfterSave = async (moved: Page) => {
+    const control = await move(window, (await closedBeforeItsLinkWasSaved(window)).page);
+    expect(window.documentPathsUncommitted()).toContain(control.name);
+    saveOf(moved);
+    saveOf(control);
+    await soon(() => expect(window.documentPathsUncommitted()).not.toContain(control.name));
+    expect(window.documentPathsUncommitted()).toEqual([moved.name]);
+    expect(await toBeSentAt(moved.name)).toBe('Page draft');
+  };
+  const moved = await move(window, page);
+  const notes = vi.spyOn(localStorage, 'setItem').mockImplementation(quotaExceeded);
+  type(words, ' draft');
+  await move(other, page);
+  closeWindow(other);
+  notes.mockRestore();
+
+  await staysAfterSave(moved);
+  await staysAfterSave(await move(window, moved));
+});
+
+test.for([
+  { words: 'that the save holds', serverHasThem: true },
+  { words: 'that the server does not have', serverHasThem: false },
+])(
+  'when another window queues, unnoted, words $words while a saved page leaves the queue, only words that are saved leave with it',
+  async ({ serverHasThem }) => {
+    const [window, other] = [openWindow(), openWindow()];
+    const page = pageOnServer();
+    await closedBeforeItsLinkWasSaved(window, page, async () => {
+      await show(other, page);
+    });
+    const { doc: words } = shownIn(other, page.name);
+    const moved = await move(window, page);
+    const control = await move(window, (await closedBeforeItsLinkWasSaved(window)).page);
+    const notes = vi.spyOn(localStorage, 'setItem').mockImplementation(quotaExceeded);
+    type(words, ' draft');
+    if (serverHasThem) Y.applyUpdate(page.server, Y.encodeStateAsUpdate(words));
+
+    const queued = Promise.withResolvers<Page>();
+    const listDatabases = indexedDB.databases.bind(indexedDB);
+    let lists = 0;
+    const lookups = vi.spyOn(indexedDB, 'databases').mockImplementation(async () => {
+      lists += 1;
+      const isClaim = lists === 2;
+      if (isClaim) queued.resolve(await move(other, page));
+      return listDatabases();
+    });
+    window.observeDiskAck(moved.name, Y.encodeStateVector(page.server));
+    await queued.promise;
+    lookups.mockRestore();
+    notes.mockRestore();
+    window.observeDiskAck(control.name, Y.encodeStateVector(control.server));
+
+    const left = serverHasThem ? [] : [moved.name];
+    await soon(() => expect(window.documentPathsUncommitted()).toEqual(left));
+    expect(await toBeSentAt(moved.name)).toBe(serverHasThem ? null : 'Page draft');
+  },
+);
+
+test('a page moved on from where an older copy of it lies is settled by its save', async () => {
+  const page = pageOnServer();
+  await leaveSavedCopyOf(inArchive(page));
+  const window = openWindow();
+  await closedBeforeItsLinkWasSaved(window, page);
+
+  const moved = await move(window, await move(window, page));
+  expect(window.documentPathsUncommitted()).toEqual([moved.name]);
+  window.observeDiskAck(moved.name, Y.encodeStateVector(page.server));
+
+  await soon(() => expect(window.documentPathsUncommitted()).toEqual([]));
+  expect(await toBeSentAt(moved.name)).toBeNull();
+});
+
 test('a change refresh under the old name of a moved page says nothing is unsaved', async () => {
   const page = pageOnServer();
   const window = openWindow();
@@ -572,12 +758,14 @@ test.for(Object.entries(unsentWords))(
     expect(written).not.toEqual(surfacesOf(page.server));
 
     const moved = await move(window, page);
+    window.observeDiskAck(moved.name, Y.encodeStateVector(page.server));
 
     expect(window.documentPathsUncommitted()).toEqual([moved.name]);
     expect(await openMoved(openWindow(), moved, signal)).toEqual({
       shown: written,
       onServer: written,
     });
+    expect(window.documentPathsUncommitted()).toEqual([moved.name]);
     expect(await readReplayOutboxEntry(storedAs(moved.name))).toBeNull();
     expect(await offeredFor(page)).toEqual([]);
   },
