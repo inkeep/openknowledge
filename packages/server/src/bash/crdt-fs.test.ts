@@ -3,6 +3,7 @@ import { Bash, type IFileSystem, InMemoryFs, MountableFs } from 'just-bash/brows
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { setRuntimeLoggerFactory } from '../runtime-logger.ts';
+import { parseDocId } from '../storage/doc-id.ts';
 import { runBrainCommand } from './brain-shell.ts';
 import { ConnectionViews } from './connection-views.ts';
 import { memoryStore, type StoreOptions, storedFilesOf } from './crdt-fs.test-helper.ts';
@@ -753,13 +754,13 @@ describe('CrdtFileSystem mutation set', () => {
 
   test('a folder removed and recreated at its own path stays that folder, while one recreated where a moved folder stood is new', async () => {
     const recreated = await run({ 'a/one.md': '1\n' }, 'rm -r a && mkdir a');
-    expect(recreated.changes.catalog).toEqual({
+    expect(recreated.changes.catalog).toMatchObject({
       ...NO_CATALOG_CHANGES,
       deletedDocs: [{ path: 'a/one.md' }],
     });
 
     const replaced = await run({ 'a/one.md': '1\n', 'b/two.md': '2\n' }, 'rm -r b && mv a b');
-    expect(replaced.changes.catalog).toEqual({
+    expect(replaced.changes.catalog).toMatchObject({
       ...NO_CATALOG_CHANGES,
       deletedDocs: [{ path: 'b/two.md' }],
       deletedFolders: ['b'],
@@ -786,9 +787,15 @@ describe('CrdtFileSystem mutation set', () => {
     ]);
     expect(result.changes.catalog.renamedDocs).toEqual([]);
     expect(result.changes.catalog.deletedDocs).toEqual([
-      { path: 'a.md', expectedVersion: { epoch: 'e1', seq: 1 } },
+      {
+        path: 'a.md',
+        expectedId: parseDocId('a.md'),
+        expectedVersion: { epoch: 'e1', seq: 1 },
+      },
     ]);
-    expect(result.changes.documents.map((document) => document.documentPath)).toEqual(['b.md']);
+    expect(result.changes.documents).toMatchObject([
+      { documentPath: 'b.md', expectedId: parseDocId('b.md') },
+    ]);
   });
 
   test.each([
@@ -816,7 +823,7 @@ describe('CrdtFileSystem mutation set', () => {
     expect({
       ...changes.catalog,
       deletedFolders: [...changes.catalog.deletedFolders].sort(),
-    }).toEqual({
+    }).toMatchObject({
       deletedDocs: [{ path: 'old/x.ts' }, { path: 'gone.md' }],
       renamedDocs: [],
       deletedFolders: ['old'],

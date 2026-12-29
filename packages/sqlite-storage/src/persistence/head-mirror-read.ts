@@ -551,16 +551,21 @@ interface StatTarget {
 
 export function createStoredHeadStatReader(options: {
   readonly db: BrainDb;
-  readonly registry: DocLineageResolver;
-}): (names: readonly DocumentPath[]) => Promise<ReadonlyMap<DocumentPath, StoredHeadStat>> {
+  readonly registry: DocLineageResolver & Pick<PathResolver, 'pathForId'>;
+}): (
+  names: readonly DocumentPath[],
+  documentIds?: readonly string[],
+) => Promise<ReadonlyMap<DocumentPath, StoredHeadStat>> {
   const { db, registry } = options;
-  return (names) =>
+  return (names, documentIds) =>
     db.transaction(
       (tx) => {
         const stats = new Map<DocumentPath, StoredHeadStat>();
         const targets: StatTarget[] = [];
-        for (const name of names) {
-          const lineage = registry.lookupForLoad(name);
+        for (const [index, name] of names.entries()) {
+          const id = documentIds?.[index];
+          const path = id === undefined ? undefined : registry.pathForId(parseDocId(id));
+          const lineage = registry.lookupForLoad(path ?? name);
           if (lineage) targets.push({ name, id: lineage.id, epoch: lineage.epoch });
         }
         for (let offset = 0; offset < targets.length; offset += STAT_BATCH_SIZE) {

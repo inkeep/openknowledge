@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import {
   ASSET_CLASS_PROBE_BYTES,
   cloudAssetClassFor,
@@ -221,12 +222,17 @@ export type StagedDocument = {
   readonly appends?: boolean;
   readonly shownWhole?: boolean;
 } & (
-  | { readonly documentPath: DocumentPath; readonly baseVersion: SeenHeadVersion }
+  | {
+      readonly documentPath: DocumentPath;
+      readonly expectedId?: DocId;
+      readonly baseVersion: SeenHeadVersion;
+    }
   | { readonly documentPath: undefined; readonly baseVersion: undefined }
 );
 
 interface StagedDocDelete {
   readonly path: DocumentPath;
+  readonly expectedId?: DocId;
   readonly expectedVersion?: StoredHeadVersion;
 }
 
@@ -308,6 +314,7 @@ interface PageBase {
 }
 
 interface FileOrigin {
+  readonly id: DocId;
   readonly path: DocumentPath;
 }
 
@@ -403,7 +410,6 @@ const FILE_MODE = 0o644;
 const DIR_MODE = 0o755;
 const LINK_MODE = 0o777;
 const MAX_STAGED_BYTES = MAX_DOCUMENT_STATE_BYTES;
-const MISSING_STAT: StoredHeadStat = { size: 0, modifiedAt: 0 };
 const OP_RANK: Readonly<Record<WroteOp, number>> = {
   mkdir: 0,
   delete: 1,
@@ -647,6 +653,9 @@ export type ReaderSizing = 'streaming' | 'bounded';
 
 const readerSizing = new AsyncLocalStorage<ReaderSizing>();
 
+const FIRST_STATS_READ = 128;
+const STATS_READ_GROWTH = 8;
+
 export class CrdtFileSystem implements IFileSystem {
   private readonly deps: CrdtFileSystemDeps;
   private tree: DirNode | undefined;
@@ -662,7 +671,9 @@ export class CrdtFileSystem implements IFileSystem {
   private structureVersion = 0;
   private readonly removed = new Set<FileNode>();
   private readonly dirOrigins = new Map<DirNode, string>();
-  private readonly stats = new Map<DocumentPath, StoredHeadStat>();
+  private readonly stats = new Map<DocumentPath, StoredHeadStat | undefined>();
+  private statsRead: Promise<void> | undefined;
+  private statsPerRead = FIRST_STATS_READ;
   private readonly reads: ReadLogEntry[] = [];
   private readonly replaced = new Map<FileNode, { readonly op: string; readonly path: string }>();
   private readonly seenWhole = new Set<FileNode>();
@@ -919,7 +930,7 @@ export class CrdtFileSystem implements IFileSystem {
     if (!dir || dir.children.has(leaf)) return;
     const node: FileNode = {
       kind: 'file',
-      origin: { path: entry.path },
+      origin: { id: entry.id, path: entry.path },
       base: undefined,
       staged: undefined,
       touched: 0,
@@ -1303,27 +1314,58 @@ export class CrdtFileSystem implements IFileSystem {
     return node;
   }
 
-  private async statsFor(files: readonly FileNode[], path: string): Promise<StoredHeadStat[]> {
-    const missing = [
-      ...new Set(
-        files.flatMap((file) =>
-          file.staged || !file.origin || this.stats.has(file.origin.path) ? [] : [file.origin.path],
-        ),
-      ),
-    ];
-    if (missing.length > 0) {
-      const found = await this.readStore(
-        'stat',
-        path,
-        () => this.deps.corpus.statStoredHeads(missing),
-        missing.length === 1 ? missing[0] : undefined,
-      );
-      for (const name of missing) this.stats.set(name, found.get(name) ?? MISSING_STAT);
+  private async statsFor(
+    files: readonly FileNode[],
+    path: string,
+  ): Promise<(StoredHeadStat | undefined)[]> {
+    const wanted = files.flatMap(({ staged, origin }) => (staged || !origin ? [] : [origin]));
+    await this.loadStats(wanted, path);
+    return files.map(({ staged, origin }) =>
+      staged
+        ? { size: staged.bytes, modifiedAt: staged.modifiedAt }
+        : origin && this.stats.get(origin.path),
+    );
+  }
+
+  private async loadStats(wanted: readonly FileOrigin[], path: string): Promise<void> {
+    for (;;) {
+      const missing = wanted.filter((origin) => !this.stats.has(origin.path));
+      if (missing.length === 0) return;
+      this.refuseStopped();
+      this.statsRead ??= this.readStats(missing, path).finally(() => {
+        this.statsRead = undefined;
+      });
+      await this.statsRead;
     }
-    return files.map((file) => {
-      if (file.staged) return { size: file.staged.bytes, modifiedAt: file.staged.modifiedAt };
-      return (file.origin && this.stats.get(file.origin.path)) ?? MISSING_STAT;
-    });
+  }
+
+  private async readStats(missing: readonly FileOrigin[], path: string): Promise<void> {
+    const asked = this.withPagesBeside(missing);
+    const names = asked.map((origin) => origin.path);
+    const found = await this.readStore(
+      'stat',
+      path,
+      () =>
+        this.deps.corpus.statStoredHeads(
+          names,
+          asked.map((origin) => origin.id),
+        ),
+      missing.length === 1 ? missing[0]?.path : undefined,
+    );
+    for (const name of names) this.stats.set(name, found.get(name));
+  }
+
+  private withPagesBeside(missing: readonly FileOrigin[]): readonly FileOrigin[] {
+    const folder = posix.dirname(missing.at(-1)?.path ?? '');
+    const unread = [...this.originalFiles.values()].flatMap(({ origin }) =>
+      origin && !this.stats.has(origin.path) ? [origin] : [],
+    );
+    const { beside = [], elsewhere = [] } = Object.groupBy(unread, (origin) =>
+      posix.dirname(origin.path) === folder ? 'beside' : 'elsewhere',
+    );
+    const wanted = Math.max(missing.length, this.statsPerRead);
+    this.statsPerRead *= STATS_READ_GROWTH;
+    return [...new Set([...missing, ...beside, ...elsewhere])].slice(0, wanted);
   }
 
   private lastReadVersion(path: DocumentPath): SeenHeadVersion | undefined {
@@ -1955,6 +1997,14 @@ export class CrdtFileSystem implements IFileSystem {
     return this.statAt(this.linkPath('stat', path));
   }
 
+  holdsFolder(path: string): boolean {
+    try {
+      return this.lookup(this.linkPath('stat', path))?.kind === 'dir';
+    } catch {
+      return false;
+    }
+  }
+
   private madeAt(kind: 'folders' | 'links', origin: string | undefined, createdAt: number): number {
     if (origin === undefined) return createdAt;
     this.recordedTimes ??= this.deps.registry.recordedTimes?.();
@@ -1967,10 +2017,11 @@ export class CrdtFileSystem implements IFileSystem {
     if (!node) throw noEntry('stat', path);
     this.refuseSpentSearch('stat', path);
     const stats = await this.statsFor(this.filesUnder(node), path);
+    if (node.kind === 'file' && stats[0] === undefined) throw noEntry('stat', path);
     const newest = this.assetsUnder(node).reduce(
       (max, asset) =>
         Math.max(max, asset.staged?.modifiedAt ?? asset.origin?.contentModifiedAt ?? 0),
-      stats.reduce((max, stat) => Math.max(max, stat.modifiedAt), 0),
+      stats.reduce((max, stat) => Math.max(max, stat?.modifiedAt ?? 0), 0),
     );
     const dated =
       node.kind === 'dir' && newest === 0
@@ -2874,6 +2925,7 @@ export class CrdtFileSystem implements IFileSystem {
         ...(base
           ? {
               documentPath: base.documentPath,
+              ...(origin && { expectedId: origin.id }),
               baseVersion: replacesFromMemory
                 ? base.version
                 : { epoch: base.version.epoch, seq: base.version.seq },
@@ -2904,6 +2956,7 @@ export class CrdtFileSystem implements IFileSystem {
         const expectedVersion = this.copiedVersions.get(node.origin.path);
         catalog.deletedDocs.push({
           path: node.origin.path,
+          expectedId: node.origin.id,
           ...(expectedVersion ? { expectedVersion } : {}),
         });
       }

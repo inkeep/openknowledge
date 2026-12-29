@@ -350,7 +350,11 @@ export function planExecCatalog(
 
   for (const written of request.writtenDocs ?? []) {
     const source = liveDoc(written.name);
-    if (!source || source.epoch !== written.epoch)
+    if (
+      !source ||
+      source.epoch !== written.epoch ||
+      (written.expectedId !== undefined && source.id !== written.expectedId)
+    )
       return { ok: false, reason: 'not-found', subject: written.name };
   }
 
@@ -418,7 +422,9 @@ export function planExecCatalog(
   };
   for (const name of request.deletedDocs) {
     const source = liveDoc(name);
-    if (!source) return { ok: false, reason: 'not-found', subject: name };
+    const expectedId = request.expectedDeletedIds?.get(name);
+    if (!source || (expectedId !== undefined && source.id !== expectedId))
+      return { ok: false, reason: 'not-found', subject: name };
     deletedDocBits.set(name, source.executable);
     steps.push((conn) => sqlDeleteDoc(ctx, conn, source.id, name, attribution, trashLifetimeMs));
     settlers.push(() => replica.removeNode(source.id));

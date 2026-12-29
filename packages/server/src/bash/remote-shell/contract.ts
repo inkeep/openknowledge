@@ -74,6 +74,7 @@ export interface RemoteShellReplica {
   tree(uploads: readonly RemoteShellHeldUpload[]): Promise<RemoteShellTree | undefined>;
   stats(
     names: readonly DocumentPath[],
+    documentIds?: readonly string[],
   ): Promise<ReadonlyMap<DocumentPath, RemoteShellStat> | undefined>;
   mentions(texts: readonly string[], limit: number): Promise<CappedStoredHeads | undefined>;
 }
@@ -146,6 +147,7 @@ export interface RemoteShellMain {
   tree(): Promise<RemoteShellTree>;
   stats(
     names: readonly DocumentPath[],
+    documentIds?: readonly string[],
   ): Promise<readonly (readonly [DocumentPath, RemoteShellStat])[]>;
   mentions(
     texts: readonly string[],

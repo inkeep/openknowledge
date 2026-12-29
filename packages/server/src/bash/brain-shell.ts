@@ -501,11 +501,14 @@ function meterWork(
   };
 }
 
-async function brainDirectory(bash: Bash, cwd: string | undefined): Promise<string | undefined> {
+function brainDirectory(
+  bash: Bash,
+  project: CrdtFileSystem,
+  cwd: string | undefined,
+): string | undefined {
   const path = bash.fs.resolvePath(BRAIN_ROOT, cwd ?? '.');
   if (!insideBrain(path)) return undefined;
-  const stat = await bash.fs.stat(path).catch(() => undefined);
-  return stat?.isDirectory ? path : undefined;
+  return project.holdsFolder(path.slice(BRAIN_ROOT.length)) ? path : undefined;
 }
 
 export interface BrainCommandInput {
@@ -807,7 +810,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
   input.signal?.addEventListener('abort', halt, { once: true });
   meterWork(bash, project, stop, stopped, refusals);
   try {
-    const cwd = await brainDirectory(bash, input.cwd);
+    const cwd = brainDirectory(bash, project, input.cwd);
     if (cwd === undefined) {
       const requested = bash.fs.resolvePath(BRAIN_ROOT, input.cwd ?? '.');
       refusals.refuse(insideBrain(requested) ? 'cwd-not-found' : 'outside-brain', 'cd', requested);

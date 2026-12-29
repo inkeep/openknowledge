@@ -92,8 +92,16 @@ export function runnerStore(
       listSymlinks: () => tree.symlinks ?? [],
     },
     corpus: {
-      statStoredHeads: async (names) =>
-        (await replica?.stats(names)) ?? new Map(await main.stats(names)),
+      async statStoredHeads(names, documentIds) {
+        const held = await replica?.stats(names, documentIds);
+        const lacks = names.map((name) => !held?.has(name));
+        if (held !== undefined && !lacks.includes(true)) return held;
+        const onMain = await main.stats(
+          names.filter((_, index) => lacks[index]),
+          documentIds?.filter((_, index) => lacks[index]),
+        );
+        return new Map([...(held ?? []), ...onMain]);
+      },
       readMirroredHead: textReadOnMain,
       readStoredHeadsMentioning: async (texts, options) =>
         (await replica?.mentions(texts, options.limit)) ?? main.mentions(texts, options.limit),

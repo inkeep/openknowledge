@@ -162,10 +162,10 @@ export function createRemoteShell(
           })),
         };
       },
-      async stats(names) {
+      async stats(names, documentIds) {
         await authorize();
         log.warn({ invocationId, names: names.length }, 'exec runner read file stats from main');
-        return [...(await input.store.corpus.statStoredHeads(names))].map(
+        return [...(await input.store.corpus.statStoredHeads(names, documentIds))].map(
           ([name, { size, modifiedAt, version }]) =>
             [
               name,

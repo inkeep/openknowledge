@@ -24,6 +24,7 @@ export interface DocumentCorpusReadService {
   ): Promise<ReadonlyMap<DocumentPath, boolean> | undefined>;
   statStoredHeads(
     names: readonly DocumentPath[],
+    documentIds?: readonly string[],
   ): Promise<ReadonlyMap<DocumentPath, StoredHeadStat>>;
 }
 
@@ -136,7 +137,7 @@ export function createDocumentCorpusReadService(
       (await collaborationPersistence.readMirroredHead?.(name)) ?? NOT_MIRRORED,
     mirroredHeadsMentioning: async (needles) =>
       collaborationPersistence.mirroredHeadsMentioning?.(needles),
-    statStoredHeads: async (names) =>
-      (await collaborationPersistence.statStoredHeads?.(names)) ?? new Map(),
+    statStoredHeads: async (names, documentIds) =>
+      (await collaborationPersistence.statStoredHeads?.(names, documentIds)) ?? new Map(),
   };
 }

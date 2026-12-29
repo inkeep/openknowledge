@@ -24,6 +24,7 @@ import {
   sealCommitted,
 } from '../doclog/seal.test-helper.ts';
 import { HeadMirrorProjector } from '../persistence/head-mirror.ts';
+import { createStoredHeadStatReader } from '../persistence/head-mirror-read.ts';
 import { createSqlitePersistence } from '../persistence/persistence.ts';
 import { createSqliteDocRegistry, type SqliteDocRegistry } from '../registry/registry.ts';
 import { createSqliteBrainReadStore } from './store.ts';
@@ -88,7 +89,11 @@ test('shell text reads preserve mirror choice, recent writes and exact edit base
   const { direct, remote } = clients();
   for (const brainReads of [direct, remote]) {
     const fallback = memoryStore({ 'plan.md': 'wrong local text\n' });
-    const store = { ...fallback, registry: fixture.registry };
+    const store = {
+      ...fallback,
+      registry: fixture.registry,
+      corpus: { ...fallback.corpus, statStoredHeads: createStoredHeadStatReader(fixture) },
+    };
     const mirrored = await runBrainCommand({
       store,
       projectReads: brainReads,

@@ -1109,8 +1109,21 @@ async function commitStoredChanges(
     trashedFolderNames: request.trashedFolderNames,
     expectedFolders: request.expectedFolders,
     deletedDocs: catalog.deletedDocs.map((entry) => entry.path),
-    writtenDocs: documents.flatMap(({ documentPath, baseVersion }) =>
-      documentPath === undefined ? [] : [{ name: documentPath, epoch: baseVersion.epoch }],
+    expectedDeletedIds: new Map(
+      catalog.deletedDocs.flatMap(({ path, expectedId }) =>
+        expectedId === undefined ? [] : [[path, expectedId] as const],
+      ),
+    ),
+    writtenDocs: documents.flatMap((document) =>
+      document.documentPath === undefined
+        ? []
+        : [
+            {
+              name: document.documentPath,
+              epoch: document.baseVersion.epoch,
+              ...(document.expectedId && { expectedId: document.expectedId }),
+            },
+          ],
     ),
     deletedFolders: catalog.deletedFolders,
     renamedDocs: renames.map((rename) => ({

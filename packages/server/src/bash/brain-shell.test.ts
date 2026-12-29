@@ -2040,6 +2040,18 @@ describe('working directory', () => {
   });
 
   test.each([
+    ['the brain root', undefined],
+    ['a folder', 'notes'],
+  ])('starting in %s asks for no page sizes or dates', async (_, cwd) => {
+    const store = memoryStore(FIXTURE);
+
+    const result = await runBrainCommand({ store, command: 'cat /brain/a.md', cwd });
+
+    expect(result).toMatchObject({ stdout: 'alpha\n', exitCode: 0 });
+    expect(store.calls.statStoredHeads).toBe(0);
+  });
+
+  test.each([
     ['..', 'outside-brain', '/'],
     ['/etc', 'outside-brain', '/etc'],
     ['/project-evil', 'outside-brain', '/project-evil'],
@@ -2058,6 +2070,103 @@ describe('working directory', () => {
       refusal: { code, op: 'cd', path },
       changes: undefined,
     });
+  });
+});
+
+describe('sizes and dates of pages looked at one by one', () => {
+  const pages = Array.from(
+    { length: 300 },
+    (_, index) => [`d${index % 3}/p${index}.md`, 'x'.repeat(index + 1)] as const,
+  );
+
+  test.each([
+    ['the order they were made in', pages],
+    ['the reverse of that order', pages.toReversed()],
+  ])('come from a few shared reads in %s', async (_, made) => {
+    const store = memoryStore(Object.fromEntries(made));
+
+    const result = await runBrainCommand({
+      store,
+      command: pages.map(([path]) => `stat -c "%s %n" ${path}`).join('; '),
+    });
+
+    expect(result.stdout.trim().split('\n')).toEqual(
+      pages.map(([path, text]) => `${text.length} ${path}`),
+    );
+    expect(store.calls.statStoredHeads).toBeLessThan(5);
+  });
+
+  test('one page asks about its folder first and about 128 pages at most', async () => {
+    const store = memoryStore(Object.fromEntries(pages));
+    const { statStoredHeads } = store.corpus;
+    const asked: string[] = [];
+    store.corpus.statStoredHeads = (names, documentIds) => {
+      asked.push(...names);
+      return statStoredHeads(names, documentIds);
+    };
+
+    await runBrainCommand({ store, command: 'stat -c %s d1/p4.md' });
+
+    expect(asked).toHaveLength(128);
+    expect(asked).toEqual(
+      expect.arrayContaining(pages.map(([path]) => path).filter((path) => path.startsWith('d1/'))),
+    );
+  });
+
+  test('pages deleted since the listing are missing, and found out in the same few reads', async () => {
+    const store = memoryStore(Object.fromEntries(pages));
+    const { statStoredHeads } = store.corpus;
+    let deleted = false;
+    store.corpus.statStoredHeads = (...asked) => {
+      if (!deleted) for (const [path] of pages) store.remove(path);
+      deleted = true;
+      return statStoredHeads(...asked);
+    };
+
+    const result = await runBrainCommand({
+      store,
+      command: pages.map(([path]) => `stat -c %s ${path}`).join('; '),
+    });
+
+    expect(result.stdout).toBe('');
+    expect(result.stderr.trim().split('\n')).toEqual(
+      pages.map(([path]) => `stat: cannot stat '${path}': No such file or directory`),
+    );
+    expect(store.calls.statStoredHeads).toBeLessThan(5);
+  });
+
+  test('a page that moved since the listing keeps the size it was listed with', async () => {
+    const store = memoryStore({ 'plan.md': '# Plan\n', 'draft.md': '# A longer draft\n' });
+    const { statStoredHeads } = store.corpus;
+    store.corpus.statStoredHeads = (...asked) => {
+      store.move('plan.md', 'archive/plan.md');
+      store.move('draft.md', 'plan.md');
+      return statStoredHeads(...asked);
+    };
+
+    const result = await runBrainCommand({ store, command: 'stat -c %s plan.md' });
+
+    expect(result).toMatchObject({ stdout: '7\n', exitCode: 0 });
+  });
+
+  test('a command stopped while a page waits for another read asks nothing more', async () => {
+    const near = Array.from({ length: 200 }, (_, index) => [`near/p${index}.md`, 'x'] as const);
+    const store = memoryStore({ ...Object.fromEntries(near), 'far/b.md': 'x' });
+    const { statStoredHeads } = store.corpus;
+    const cancel = new AbortController();
+    store.corpus.statStoredHeads = (...asked) => {
+      cancel.abort();
+      return statStoredHeads(...asked);
+    };
+
+    const result = await runBrainCommand({
+      store,
+      command: '[[ near/p0.md -nt far/b.md ]]',
+      signal: cancel.signal,
+    });
+
+    expect(result.refusal).toMatchObject({ code: 'exec-budget-exceeded' });
+    expect(store.calls.statStoredHeads).toBe(1);
   });
 });
 

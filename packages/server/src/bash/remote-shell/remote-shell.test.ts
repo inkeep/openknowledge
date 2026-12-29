@@ -58,7 +58,7 @@ function replicaOf(copy: ReturnType<typeof memoryStore>): RemoteShellReplica {
     async tree() {
       return { catalog: copy.registry.catalogSnapshot(), folders: copy.registry.folderGraph() };
     },
-    stats: (names) => copy.corpus.statStoredHeads(names),
+    stats: (names, documentIds) => copy.corpus.statStoredHeads(names, documentIds),
     mentions: (texts, limit) => copy.corpus.readStoredHeadsMentioning(texts, { limit }),
   };
 }
@@ -564,6 +564,94 @@ describe('a remote exec shell', () => {
     expect(store.calls.folderGraph - before.folderGraph).toBe(0);
     expect(store.calls.statStoredHeads - before.statStoredHeads).toBe(0);
     expect(copy.calls.statStoredHeads).toBeGreaterThan(0);
+  });
+
+  test.each<[string, (store: ReturnType<typeof memoryStore>) => RemoteShellReplica]>([
+    ['the read copy', replicaOf],
+    ['the brain, while the read copy is behind', () => lagging],
+  ])(
+    'a size from %s is that of the page listed, not of one put at its path since',
+    async (_from, replicaFor) => {
+      const store = memoryStore({ 'plan.md': '# Plan\n', 'draft.md': '# A longer draft\n' });
+      const { statStoredHeads } = store.corpus;
+      store.corpus.statStoredHeads = (...asked) => {
+        store.move('plan.md', 'archive/plan.md');
+        store.move('draft.md', 'plan.md');
+        return statStoredHeads(...asked);
+      };
+      const { shell } = wired(
+        store,
+        (request, main) =>
+          runRemoteShellRequest(request, {
+            main,
+            reads: readsOver(store),
+            replica: replicaFor(store),
+          }),
+        AT_VERSION,
+      );
+
+      const result = await runExecCall(
+        { ...testExecDeps(store), shell },
+        { command: 'stat -c %s plan.md', attribution },
+      );
+
+      expect(result).toMatchObject({ kind: 'ran', run: { stdout: '7\n' } });
+    },
+  );
+
+  test('only the pages a read copy has no size for get it from the brain', async () => {
+    const store = memoryStore({ 'notes.md': 'webhook\n', 'z-new.md': 'new\n' });
+    const { statStoredHeads } = store.corpus;
+    const askedOnMain: string[] = [];
+    store.corpus.statStoredHeads = (names, documentIds) => {
+      askedOnMain.push(...names);
+      return statStoredHeads(names, documentIds);
+    };
+    const replica: RemoteShellReplica = {
+      ...replicaOf(memoryStore({ 'notes.md': 'webhook\n' })),
+      tree: replicaOf(store).tree,
+    };
+    const { shell } = wired(
+      store,
+      (request, main) => runRemoteShellRequest(request, { main, reads: readsOver(store), replica }),
+      AT_VERSION,
+    );
+
+    const result = await runExecCall(
+      { ...testExecDeps(store), shell },
+      { command: 'stat -c "%s %n" notes.md z-new.md', attribution },
+    );
+
+    expect(result).toMatchObject({ kind: 'ran', run: { stdout: '8 notes.md\n4 z-new.md\n' } });
+    expect(askedOnMain).toEqual(['z-new.md']);
+  });
+
+  test('a grep for pages without a word reports a page deleted since the listing', async () => {
+    const store = memoryStore({ 'gone.md': 'webhook\n', 'kept.md': 'nothing\n' });
+    const replica: RemoteShellReplica = {
+      ...replicaOf(store),
+      async tree() {
+        const listed = await replicaOf(store).tree([]);
+        store.remove('gone.md');
+        return listed;
+      },
+    };
+    const reads = readsOver(store, async ({ revision }) => ({ revision, documentIds: [] }));
+    const { shell } = wired(
+      store,
+      (request, main) => runRemoteShellRequest(request, { main, reads, replica }),
+      AT_VERSION,
+    );
+
+    const result = await runExecCall(
+      { ...testExecDeps(store), shell },
+      { command: 'grep -L webhook gone.md kept.md', attribution },
+    );
+
+    expect(result).toMatchObject({
+      kind: 'ran',
+      run: { stdout: 'kept.md\n', stderr: 'grep: gone.md: No such file or directory\n' },
+    });
   });
 
   test('a move on the runner scans the replica, not main, for pages that mention the moved file', async () => {

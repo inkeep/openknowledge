@@ -417,7 +417,7 @@ export function createSkillCatalog(store: SkillCatalogStore): SkillCatalog {
   const unstated: ReadonlyMap<DocumentPath, StoredHeadStat> = new Map();
   const unmirrored: CrdtFileSystemDeps['corpus'] = {
     readMirroredHead: async () => ({ ok: false, reason: 'not-mirrored' }),
-    statStoredHeads: (names) => store.corpus.statStoredHeads(names),
+    statStoredHeads: (names, documentIds) => store.corpus.statStoredHeads(names, documentIds),
     readStoredHeadsMentioning: (needles, options) =>
       store.corpus.readStoredHeadsMentioning(needles, options),
   };

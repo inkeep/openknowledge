@@ -747,7 +747,12 @@ export interface ExecCatalogRequest {
     readonly files: readonly string[];
   }[];
   readonly deletedDocs: readonly DocumentPath[];
-  readonly writtenDocs?: readonly { readonly name: DocumentPath; readonly epoch?: string }[];
+  readonly expectedDeletedIds?: ReadonlyMap<DocumentPath, DocId>;
+  readonly writtenDocs?: readonly {
+    readonly name: DocumentPath;
+    readonly epoch?: string;
+    readonly expectedId?: DocId;
+  }[];
   readonly deletedFolders: readonly string[];
   readonly trashedFolderNames?: readonly { readonly path: string; readonly name: string }[];
   readonly joinedRemovals?: {
@@ -1346,6 +1351,7 @@ export interface CollaborationPersistence {
 
   readonly statStoredHeads?: (
     names: readonly DocumentPath[],
+    documentIds?: readonly string[],
   ) => Promise<ReadonlyMap<DocumentPath, StoredHeadStat>>;
 
   readonly replayStoredState?: (

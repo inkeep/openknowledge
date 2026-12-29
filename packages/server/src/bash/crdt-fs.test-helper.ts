@@ -279,6 +279,14 @@ export function memoryStore(
       fileNamed(name).updates.push(update);
     },
     log: (name: string): readonly Uint8Array[] => [...fileNamed(name).updates],
+    move: (from: string, to: string): void => {
+      const file = fileNamed(from);
+      byName.delete(from);
+      byName.set(to, { ...file, entry: { ...file.entry, path: storedDocumentPath(to) } });
+    },
+    remove: (name: string): void => {
+      byName.delete(fileNamed(name).entry.path);
+    },
     catchUpMirror: (name: string): void => {
       const file = fileNamed(name);
       file.mirrorSeq = file.updates.length;
@@ -351,11 +359,13 @@ export function memoryStore(
               );
             },
           }),
-      statStoredHeads: async (names: readonly DocumentPath[]) => {
+      statStoredHeads: async (names: readonly DocumentPath[], documentIds?: readonly string[]) => {
         calls.statStoredHeads++;
         const stats = new Map<DocumentPath, StoredHeadStat>();
-        for (const name of names) {
-          const file = readable(name);
+        for (const [index, name] of names.entries()) {
+          const id = documentIds?.[index];
+          const listed = [...byName.values()].find(({ entry }) => entry.id === id)?.entry.path;
+          const file = readable(listed ?? name);
           if (file) {
             stats.set(name, {
               size:
