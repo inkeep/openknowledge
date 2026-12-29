@@ -200,6 +200,21 @@ describe('brain read lifetime', () => {
     ).toEqual([expect.objectContaining({ status: 'ok', source: 'mirror', text: 'mirror' })]);
   });
 
+  it('lets only a read that may fall back wait for the copy to catch up', async () => {
+    const f = fixture();
+    const asked: unknown[] = [];
+    f.store.read = async ({ catchUp }) => {
+      asked.push(catchUp);
+      return { status: 'ok', text: 'text', version: { epoch: 'e', seq: 1 } };
+    };
+    const { service } = createBrainReadService(f.store, { authorize });
+    await service.readDocumentTexts({ documents: [{ documentId: 'd', source: 'mirror' }] });
+    await service.readDocumentTexts({
+      documents: [{ documentId: 'd', source: 'mirror-or-persisted' }],
+    });
+    expect(asked).toEqual([false, undefined]);
+  });
+
   it('does not fall back from a missing document or operational mirror failure', async () => {
     const f = fixture();
     f.store.read = async (request) =>

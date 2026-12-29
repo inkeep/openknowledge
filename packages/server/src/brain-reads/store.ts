@@ -20,6 +20,7 @@ export type BrainReadStore = {
     documentId: string;
     source: 'persisted' | 'mirror';
     version?: BrainReadVersion;
+    catchUp?: false;
   }): Promise<
     | { status: 'ok'; text: string; version: BrainReadVersion }
     | { status: 'not-found' }

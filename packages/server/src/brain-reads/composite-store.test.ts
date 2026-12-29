@@ -220,4 +220,12 @@ describe('createCompositeBrainReadStore', () => {
       text: 'caught up',
     });
   });
+
+  it('answers a mirror read that must not wait with what the copy holds', async () => {
+    const { store, calls } = setup({ catchUp: true });
+    expect(await store.read({ documentId: 'doc', source: 'mirror', catchUp: false })).toEqual({
+      status: 'mirror-unavailable',
+    });
+    expect(calls).not.toContainEqual(expect.stringMatching(/^catchUp/));
+  });
 });

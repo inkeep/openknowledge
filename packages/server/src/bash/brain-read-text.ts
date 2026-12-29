@@ -13,9 +13,12 @@ import { stringBytes } from '../brain-reads/cached-text-copy.ts';
 import type { DocId } from '../storage/doc-id.ts';
 import type { StoredHeadVersion, StoredTextAt } from '../storage/providers.ts';
 import type { BrainCommandInput } from './brain-shell.ts';
+import { createReadAhead } from './read-ahead.ts';
 
 const MAX_QUEUED_TEXT_READS = 5_000;
 const RECALLED_TEXT_BYTES = 16 * 1024 * 1024;
+const READ_AHEAD_BYTES = 4 * 1024 * 1024;
+const MAX_BYTES_PER_DOCUMENT = 8 * 1024 * 1024;
 
 type TextAtVersion = { readonly content: string; readonly version: StoredHeadVersion };
 
@@ -63,9 +66,13 @@ export function withBrainReadTexts(
   store: BrainCommandInput['store'],
   client: BrainReadClient,
   signal: AbortSignal,
-  options: { readonly maxBatchDocuments?: number; readonly recalled?: RecalledTexts } = {},
+  options: {
+    readonly maxBatchDocuments?: number;
+    readonly recalled?: RecalledTexts;
+    readonly now?: () => number;
+  } = {},
 ): BrainCommandInput['store'] {
-  const maxBatchDocuments = options.maxBatchDocuments ?? 8;
+  const maxBatchDocuments = options.maxBatchDocuments ?? MAX_DOCUMENTS_PER_TEXT_READ;
   if (
     !Number.isSafeInteger(maxBatchDocuments) ||
     maxBatchDocuments < 1 ||
@@ -87,11 +94,21 @@ export function withBrainReadTexts(
     BrainReadInputs['readDocumentTexts'],
     { documents: unknown }
   >['documents'][number];
+  const ahead = createReadAhead(() => catalogByName().keys(), options.now);
+  let stopReadingAhead: (() => void) | undefined;
   const pending: {
     request: Selector;
+    readonly next?: () => readonly DocumentPath[];
     resolve(value: DocumentTextResult | undefined): void;
     reject(error: unknown): void;
   }[] = [];
+  function askedAhead(names: readonly DocumentPath[]) {
+    return names.flatMap((name) => {
+      const documentId = catalogByName().get(name);
+      const request: Selector | undefined = documentId && { documentId, source: 'mirror' };
+      return request === undefined ? [] : [{ request, resolve: ahead.hold(name) }];
+    });
+  }
   let active = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   async function flush() {
@@ -102,16 +119,29 @@ export function withBrainReadTexts(
     try {
       while (pending.length > 0) {
         const batch = pending.splice(0, maxBatchDocuments);
+        const next = batch.length === 1 ? (batch[0]?.next?.() ?? []) : [];
+        const extra = askedAhead(next.slice(0, maxBatchDocuments - batch.length));
+        const wanted = new AbortController();
+        const documents = [...batch, ...extra];
         let delivered = 0;
+        let aheadBytes = 0;
         try {
           signal.throwIfAborted();
           for await (const document of streamDocumentTexts(
             reads,
-            { documents: batch.map((entry) => entry.request) },
-            { signal },
+            { documents: documents.map((entry) => entry.request) },
+            { signal: AbortSignal.any([signal, wanted.signal]) },
+            { maxAssembledBytes: documents.length * MAX_BYTES_PER_DOCUMENT },
           )) {
-            batch[delivered]?.resolve(document);
+            documents[delivered]?.resolve(document);
             delivered++;
+            if (extra.length === 0 || delivered < batch.length) continue;
+            if (delivered > batch.length) {
+              if (document.status !== 'ok') break;
+              aheadBytes += document.totalBytes;
+            }
+            if (pending.length > 0 || aheadBytes > READ_AHEAD_BYTES) break;
+            stopReadingAhead = () => wanted.abort();
           }
           for (const entry of batch.slice(delivered))
             entry.reject(
@@ -121,6 +151,10 @@ export function withBrainReadTexts(
             );
         } catch (error) {
           for (const entry of batch.slice(delivered)) entry.reject(error);
+        } finally {
+          stopReadingAhead = undefined;
+          for (const entry of extra.slice(Math.max(0, delivered - batch.length)))
+            entry.resolve(undefined);
         }
       }
     } finally {
@@ -145,6 +179,8 @@ export function withBrainReadTexts(
     const documentId = catalogByName().get(name);
     if (documentId === undefined) return undefined;
     signal.throwIfAborted();
+    const held = source === 'mirror' ? await ahead.take(name) : undefined;
+    if (held?.status === 'ok') return held;
     const request: Selector =
       source === 'mirror'
         ? { documentId, source: 'mirror-or-persisted' }
@@ -154,7 +190,13 @@ export function withBrainReadTexts(
     if (pending.length >= MAX_QUEUED_TEXT_READS)
       throw new ORPCError('RESOURCE_EXHAUSTED', { message: 'The shell read queue is full.' });
     return new Promise<DocumentTextResult | undefined>((resolve, reject) => {
-      pending.push({ request, resolve, reject });
+      pending.push({
+        request,
+        resolve,
+        reject,
+        ...(source === 'mirror' ? { next: () => ahead.after(name) } : {}),
+      });
+      stopReadingAhead?.();
       if (pending.length >= maxBatchDocuments) void flush();
       else if (!active && timer === undefined)
         timer = setTimeout(() => {

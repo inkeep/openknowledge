@@ -1,5 +1,5 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import {
   type BrainReadServiceOptions,
   type BrainReadStore,
@@ -13,14 +13,20 @@ import { memoryStore } from './crdt-fs.test-helper.ts';
 
 function fixture(
   contents: Record<string, string>,
-  mirrored = false,
+  mirrored: boolean | readonly string[] = false,
   options: Partial<BrainReadServiceOptions> = {},
-  batchOptions: { readonly maxBatchDocuments?: number } = {},
-  onEvent?: (event: { kind: string; documentId?: string }) => Promise<void> | undefined,
+  bridgeOptions: Parameters<typeof withBrainReadTexts>[3] = {},
+  onEvent?: (
+    event: { kind: string; documentId?: string },
+    signal: AbortSignal | undefined,
+  ) => Promise<void> | undefined,
 ) {
   const store = memoryStore(
     Object.fromEntries(
-      Object.entries(contents).map(([name, content]) => [name, { content, mirrored }]),
+      Object.entries(contents).map(([name, content]) => [
+        name,
+        { content, mirrored: typeof mirrored === 'boolean' ? mirrored : mirrored.includes(name) },
+      ]),
     ),
   );
   const entries = store.registry.catalogSnapshot();
@@ -66,11 +72,12 @@ function fixture(
         if (!onEvent) return client.streamDocumentTexts(input, options);
         const hook = onEvent;
         type Events = Awaited<ReturnType<typeof client.streamDocumentTexts>>;
-        return client.streamDocumentTexts(input, options).then(
+        return client.streamDocumentTexts(input).then(
           (events) =>
             (async function* () {
               for await (const event of events) {
-                await hook(event);
+                await hook(event, options?.signal);
+                if (options?.signal?.aborted) return;
                 yield event;
               }
             })() as unknown as Events,
@@ -82,9 +89,9 @@ function fixture(
       },
     },
     controller.signal,
-    batchOptions,
+    bridgeOptions,
   );
-  return { store, bridge, scope, controller, calls: () => calls };
+  return { store, bridge, client, scope, controller, calls: () => calls };
 }
 
 test('eight concurrent requested reads share one batch and preserve operand results', async () => {
@@ -316,4 +323,166 @@ test('the recall budget counts a page of wide characters at two bytes each', () 
   recalled.remember(storedDocumentPath('narrow.md'), { content: 'abcdef', version });
   expect(recalled.recall(storedDocumentPath('wide.md'), version)).toBeUndefined();
   expect(recalled.recall(storedDocumentPath('narrow.md'), version)?.content).toBe('abcdef');
+});
+
+function stopTheClock() {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
+test.each([
+  ['cat', 'cat notes/*.md | tail -1', 'page 99\n'],
+  ['head', 'head -n 1 notes/*.md | tail -1', 'page 99\n'],
+  ['a loop', 'for f in notes/*.md; do head -1 "$f"; done | tail -1', 'page 99\n'],
+])(
+  '%s over a folder of 100 pages reads ahead instead of asking for one page at a time',
+  async (_name, command, stdout) => {
+    stopTheClock();
+    const contents = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [
+        `notes/p${String(i).padStart(2, '0')}.md`,
+        `page ${i}\n`,
+      ]),
+    );
+    const f = fixture(contents, true);
+    try {
+      const result = await runBrainCommand({ store: f.bridge, command });
+      expect(result).toMatchObject({ stdout, exitCode: 0 });
+      expect(result.reads).toHaveLength(100);
+      expect(f.calls()).toBeLessThanOrEqual(6);
+      expect(f.store.counts.mirrorReads).toBe(100);
+    } finally {
+      f.scope.close();
+    }
+  },
+);
+
+test('pages read out of order are not read ahead', async () => {
+  const f = fixture({ 'a.md': 'a\n', 'b.md': 'b\n', 'c.md': 'c\n', 'd.md': 'd\n' }, true);
+  try {
+    const result = await runBrainCommand({
+      store: f.bridge,
+      command: 'cat c.md a.md; head -1 d.md',
+    });
+    expect(result.stdout).toBe('c\na\nd\n');
+    expect(f.store.counts.mirrorReads).toBe(3);
+  } finally {
+    f.scope.close();
+  }
+});
+
+test('a page read ahead is asked for again once a second has passed', async () => {
+  let clock = 0;
+  const arrived = Promise.withResolvers<void>();
+  const now = () => {
+    arrived.resolve();
+    return clock;
+  };
+  const f = fixture({ 'a.md': 'a\n', 'b.md': 'b\n', 'c.md': 'old\n' }, true, {}, { now });
+  const read = (name: string) => f.bridge.corpus.readMirroredHead(storedDocumentPath(name));
+  try {
+    await read('a.md');
+    await read('b.md');
+    await arrived.promise;
+    f.store.editAfterMirror('c.md', (text) => text.insert(0, 'new '));
+    f.store.catchUpMirror('c.md');
+    clock += 1_000;
+    expect(await read('c.md')).toMatchObject({ content: 'new old\n' });
+  } finally {
+    f.scope.close();
+  }
+});
+
+test.each([
+  ['a page it skipped to', 'd.md'],
+  ['a page of another folder', 'other/x.md'],
+])('a command does not wait for a page read ahead when it opens %s', async (_which, wanted) => {
+  const slow = Promise.withResolvers<void>();
+  const contents = {
+    'a.md': 'a\n',
+    'b.md': 'b\n',
+    'c.md': 'c\n',
+    'd.md': 'd\n',
+    'other/x.md': 'x\n',
+  };
+  const f = fixture(contents, true, {}, {}, (event, signal) => {
+    if (event.documentId !== 'c.md') return undefined;
+    slow.resolve();
+    return new Promise((resolve) => {
+      signal?.addEventListener('abort', () => resolve(), { once: true });
+    });
+  });
+  const read = (name: string) => f.bridge.corpus.readMirroredHead(storedDocumentPath(name));
+  try {
+    await read('a.md');
+    await read('b.md');
+    await slow.promise;
+    expect(await read(wanted)).toMatchObject({ ok: true });
+  } finally {
+    f.scope.close();
+  }
+});
+
+test('reading ahead stops at the first page without a mirror', async () => {
+  const contents = { 'a.md': 'a\n', 'b.md': 'b\n', 'c.md': 'c\n', 'd.md': 'd\n' };
+  const f = fixture(contents, ['a.md', 'b.md', 'd.md']);
+  try {
+    expect(await runBrainCommand({ store: f.bridge, command: 'cat a.md b.md' })).toMatchObject({
+      stdout: 'a\nb\n',
+    });
+    expect(f.store.counts).toMatchObject({ mirrorReads: 3, headReads: 0 });
+  } finally {
+    f.scope.close();
+  }
+});
+
+test('a page read ahead and never opened counts as unread', async () => {
+  const contents = { 'a.md': 'a\n', 'b.md': 'b\n', 'c.md': 'c\n' };
+  const arrived = Promise.withResolvers<void>();
+  const f = fixture(contents, true, {}, {}, (event) => {
+    if (event.kind === 'end' && event.documentId === 'c.md') arrived.resolve();
+    return undefined;
+  });
+  try {
+    const result = await runBrainCommand({
+      store: {
+        ...f.bridge,
+        ledger: {
+          ...f.bridge.ledger,
+          async readStoredHead(name) {
+            await arrived.promise;
+            return f.bridge.ledger.readStoredHead(name);
+          },
+        },
+      },
+      command: "cat a.md b.md; printf 'new\\n' > c.md",
+      refuseUnreadOverwrites: true,
+    });
+    expect(result.refusal).toMatchObject({ code: 'overwrite-unread' });
+  } finally {
+    f.scope.close();
+  }
+});
+
+test('a command that ends takes back what it still reads ahead', async () => {
+  const f = fixture({ 'a.md': 'a\n', 'b.md': 'b\n', 'c.md': 'c\n' }, true);
+  const signals: (AbortSignal | undefined)[] = [];
+  try {
+    await runBrainCommand({
+      store: f.store,
+      projectReads: {
+        ...f.client,
+        streamDocumentTexts(input, options) {
+          signals.push(options?.signal);
+          return f.client.streamDocumentTexts(input, options);
+        },
+      },
+      command: 'cat a.md b.md',
+    });
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true, true]);
+  } finally {
+    f.scope.close();
+  }
 });

@@ -42,9 +42,9 @@ export function createCompositeBrainReadStore(
       (await from.metadata([request.documentId]))[0]
     );
   }
-  async function readCopy(documentId: string, version: BrainReadVersion) {
+  async function readCopy(documentId: string, version: BrainReadVersion, waits = true) {
     const text = await copy.read(documentId, version);
-    if (text !== undefined || catchUp === undefined) return text;
+    if (text !== undefined || catchUp === undefined || !waits) return text;
     await catchUp(documentId, version);
     return copy.read(documentId, version);
   }
@@ -57,7 +57,7 @@ export function createCompositeBrainReadStore(
     if (request.source === 'mirror') {
       const version = metadata.mirror?.version;
       if (version === undefined) return { status: 'mirror-unavailable' };
-      const text = await readCopy(request.documentId, version);
+      const text = await readCopy(request.documentId, version, request.catchUp);
       return text === undefined
         ? { status: 'mirror-unavailable' }
         : { status: 'ok', text, version };

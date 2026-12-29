@@ -236,7 +236,13 @@ export function createBrainReadService(
     call: BrainReadCallOptions | undefined,
   ): Promise<PreparedText> {
     let source = request.source === 'mirror-or-persisted' ? ('mirror' as const) : request.source;
-    let row = await storage(() => reader.read({ ...request, source }));
+    let row = await storage(() =>
+      reader.read({
+        ...request,
+        source,
+        ...(request.source === 'mirror' ? { catchUp: false as const } : {}),
+      }),
+    );
     check(call);
     if (request.source === 'mirror-or-persisted' && row.status === 'mirror-unavailable') {
       source = 'persisted';

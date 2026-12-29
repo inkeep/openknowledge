@@ -910,5 +910,6 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
   } finally {
     clearTimeout(timer);
     input.signal?.removeEventListener('abort', halt);
+    halt();
   }
 }
