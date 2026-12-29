@@ -10,7 +10,8 @@ import { type DocumentPath, newPagePath } from '@inkeep/openknowledge-core/docum
 import { t } from '@lingui/core/macro';
 import { type GroupedNotice, toast } from '@/lib/toast';
 import { pushRoute } from './app-route';
-import { getBrainScopeGeneration } from './brain-scope';
+import { requestArrivalEditorFocus } from './arrival-editor-focus';
+import { getBrainScope, getBrainScopeGeneration } from './brain-scope';
 import { cloudCreateOfflineCopy, isCloudBrain } from './cloud-connection-copy';
 import { type CreatePageError, createPageRequest } from './create-page-request';
 import { hashFromDocPath, urlHasLeftScopedBrain } from './doc-hash';
@@ -139,6 +140,14 @@ export function writeCreatedPageHash(
   if (createLeftScope(createStartedInScopeGeneration)) return false;
   pushRoute(hashFromDocPath(path));
   return true;
+}
+
+export function writeInPageCreatedFromLink(
+  path: DocumentPath,
+  createStartedInScopeGeneration: number,
+): void {
+  if (!writeCreatedPageHash(path, createStartedInScopeGeneration)) return;
+  requestArrivalEditorFocus(getBrainScope().brainPath, path);
 }
 
 export function openCreatedPage(

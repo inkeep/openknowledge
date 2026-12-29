@@ -99,7 +99,7 @@ test('typing at a caret skips formatting queries and selecting text restores the
   active.mockClear();
   await userEvent.tripleClick(await screen.findByText(`${selectedText} updated`));
   await expect.element(toolbar.getByRole('button', { name: 'Heading 2' })).toBeVisible();
-  await expect.element(toolbar.getByRole('button', { name: 'bold' })).toBeVisible();
+  await expect.element(toolbar.getByRole('button', { name: 'Bold' })).toBeVisible();
   expect(active).toHaveBeenCalledWith('heading', { level: 2 });
   expect(active).toHaveBeenCalledWith('strong');
 });
@@ -201,7 +201,7 @@ test('offers the formats but no Comment for a selection that is nothing but a me
 
   await expect.element(toolbar.getByRole('button', { name: 'Comment' })).not.toBeInTheDocument();
   await expect.poll(() => toolbarIsVisible(toolbar)).toBe(true);
-  await expect.element(toolbar.getByRole('button', { name: 'bold' })).toBeVisible();
+  await expect.element(toolbar.getByRole('button', { name: 'Bold' })).toBeVisible();
 });
 
 async function openLinkField(toolbar: Locator) {

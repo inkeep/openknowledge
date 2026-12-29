@@ -46,7 +46,7 @@ import {
   type CreatePageSeed,
   createPageFromSeedAndUpdate,
   showCreatePageFailure,
-  writeCreatedPageHash,
+  writeInPageCreatedFromLink,
 } from '../../lib/create-page';
 import { hashFromDocPath } from '../../lib/doc-hash';
 import { normalizeDocPathInput } from '../../lib/doc-paths';
@@ -628,7 +628,7 @@ export function InternalLinkPropPanel({
         onCreated(path) {
           if (getBrainScopeGeneration() !== createStartedInScopeGeneration) return;
           if (editor.isEditable) updateMissingLinkHref(path);
-          writeCreatedPageHash(path, createStartedInScopeGeneration);
+          writeInPageCreatedFromLink(path, createStartedInScopeGeneration);
           onClose();
         },
       });

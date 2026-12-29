@@ -1,10 +1,13 @@
 import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core';
+import type { Messages } from '@lingui/core';
 import { isMacOS } from '@tiptap/core';
 import { Editor, EditorContent } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import { PageListProvider } from '@/components/PageListContext';
 import { Button } from '@/components/ui/base-button';
+import { i18n } from '@/lib/i18n';
+import french from '@/locales/fr/messages.json';
 import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { joinQuickChangesIntoOneUndoStep, readUndoManager } from '../editor-rig.test-helper';
@@ -162,6 +165,18 @@ async function pressFromKeyboard(name: string): Promise<void> {
   button.element().focus();
   await userEvent.keyboard('{Enter}');
 }
+
+test('the toolbar names its formats in the language of the app', async () => {
+  i18n.load('fr', french.messages as unknown as Messages);
+  i18n.activate('fr');
+  onTestFinished(() => i18n.activate('en'));
+  const editor = openWithToolbar('One two three');
+
+  await select(editor, rangeOf(editor, 'two'));
+
+  for (const name of ['Gras', 'Italique', 'Souligné', 'Barré', 'Code en ligne', 'Surlignage'])
+    await expect.element(toolbar.getByRole('button', { name, exact: true })).toBeVisible();
+});
 
 test('Code Block keeps footnote references and comments, and one Undo restores the paragraph', async () => {
   const line = 'Check [[Notes]] and #draft against $x$ here[^Ref].';
@@ -358,14 +373,14 @@ describe('from the keyboard, the toolbar', () => {
     await userEvent.keyboard('{Escape}');
     await expect.element(block).toHaveFocus();
     await userEvent.keyboard('{ArrowRight}{ArrowRight}');
-    await expect.element(toolbar.getByRole('button', { name: 'italic' })).toHaveFocus();
+    await expect.element(toolbar.getByRole('button', { name: 'Italic' })).toHaveFocus();
     await userEvent.keyboard('{Escape}');
     await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
     expect(editor.state.selection).toMatchObject(word);
     expect(markdownOf(editor)).toBe('One two three');
     expect(undoSteps()).toBe(0);
     await userEvent.tab();
-    await expect.element(toolbar.getByRole('button', { name: 'italic' })).toHaveFocus();
+    await expect.element(toolbar.getByRole('button', { name: 'Italic' })).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     expect(markdownOf(editor)).toBe('One *two* three');
     expect(undoSteps()).toBe(1);
@@ -407,7 +422,7 @@ describe('from the keyboard, the toolbar', () => {
     const before = markdownOf(editor);
     const selected = { from: rangeOf(editor, from).from, to: rangeOf(editor, to).to };
     await select(editor, selected);
-    await expect.element(toolbar.getByRole('button', { name: 'bold', exact: true })).toBeVisible();
+    await expect.element(toolbar.getByRole('button', { name: 'Bold', exact: true })).toBeVisible();
 
     await userEvent.tab();
 
@@ -466,12 +481,12 @@ describe('from the keyboard, the toolbar', () => {
     const editor = openWithToolbar('One two three four five six and **seven** and eight');
 
     for (const [button, word] of [
-      ['bold', 'One'],
-      ['italic', 'two'],
-      ['underline', 'three'],
-      ['strikethrough', 'four'],
-      ['code', 'five'],
-      ['highlight', 'six'],
+      ['Bold', 'One'],
+      ['Italic', 'two'],
+      ['Underline', 'three'],
+      ['Strikethrough', 'four'],
+      ['Inline code', 'five'],
+      ['Highlight', 'six'],
       ['Clear formatting', 'seven'],
       ['Convert selection to footnote', 'eight'],
     ] as const) {

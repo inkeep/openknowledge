@@ -1,6 +1,13 @@
 import type { FrontmatterPlace } from '@inkeep/openknowledge-core/bridge';
 import type { FrontmatterValue } from '@inkeep/openknowledge-core/frontmatter/schema';
-import { type ChangeEvent, type KeyboardEvent, use, useState } from 'react';
+import {
+  type ChangeEvent,
+  type KeyboardEvent,
+  use,
+  useEffect,
+  useEffectEvent,
+  useState,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { EditPlaceContext, useFrontmatterBinding } from '@/components/FrontmatterBindingContext';
 import type { CommitHandler } from '@/components/PropertyWidgets';
@@ -22,6 +29,20 @@ function textAt(value: FrontmatterValue, path: FrontmatterPlace['path']) {
   return typeof value === 'string' ? value : undefined;
 }
 
+const LEAVING_SIGNALS = ['beforeunload', 'pagehide'] as const;
+
+function onPageLeft(leave: () => void): () => void {
+  const onHidden = () => {
+    if (document.visibilityState === 'hidden') leave();
+  };
+  for (const signal of LEAVING_SIGNALS) window.addEventListener(signal, leave);
+  document.addEventListener('visibilitychange', onHidden);
+  return () => {
+    for (const signal of LEAVING_SIGNALS) window.removeEventListener(signal, leave);
+    document.removeEventListener('visibilitychange', onHidden);
+  };
+}
+
 export function usePropertyDraft(
   saved: string,
   onCommit: CommitHandler<string>,
@@ -36,24 +57,32 @@ export function usePropertyDraft(
   const isRefused = draft?.begunAt === 'refused';
   const begunAt = draft === null || draft.begunAt === 'refused' ? place : draft.begunAt;
 
-  function save() {
-    if (text === base) {
-      setDraft(null);
-      return;
-    }
+  function commitDraft() {
+    if (text === base) return;
     const current = (textPath && binding && textAt(binding.current().map, textPath)) ?? saved;
     const next =
       textPath && current !== text ? (mergePropertyText(base, text, current) ?? text) : text;
-    const refused = next !== current && onCommit(next, begunAt) === 'refused';
-    setDraft(refused ? { text, base, begunAt: 'refused' } : null);
+    if (next !== current) return onCommit(next, begunAt);
   }
+
+  const save = () =>
+    setDraft(commitDraft() === 'refused' ? { text, base, begunAt: 'refused' } : null);
+
+  const isDrafting = draft !== null;
+  const saveOnLeaving = useEffectEvent(() => {
+    if (!isRefused && commitDraft() !== 'refused') setDraft(null);
+  });
+  useEffect(
+    () => (isDrafting ? onPageLeft(() => flushSync(() => saveOnLeaving())) : undefined),
+    [isDrafting],
+  );
 
   const renew = () => {
     if (isRefused) setDraft({ text, base, begunAt });
   };
 
   return {
-    isDrafting: draft !== null,
+    isDrafting,
     isRefused,
     save,
     renew,

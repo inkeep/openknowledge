@@ -2,6 +2,7 @@ import {
   getWikiLinkText,
   normalizeNullableString,
   renderWikiLink,
+  wikiLinkHoldsTarget,
 } from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { readWikiLinkAt } from '@inkeep/openknowledge-core/markdown/inline-link';
 import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
@@ -57,7 +58,7 @@ import {
   type CreatePageSeed,
   createPageFromSeedAndUpdate,
   showCreatePageFailure,
-  writeCreatedPageHash,
+  writeInPageCreatedFromLink,
 } from '../../lib/create-page';
 import { hashFromAssetPath, hashFromDocPath } from '../../lib/doc-hash';
 import { cn } from '../../lib/utils';
@@ -371,7 +372,7 @@ export function WikiLinkPropPanel({
         addPage,
         onCreated(path) {
           updateMissingLinkTarget(wikiLinkTargetForPage(path, pages));
-          writeCreatedPageHash(path, createStartedInScopeGeneration);
+          writeInPageCreatedFromLink(path, createStartedInScopeGeneration);
           onClose();
         },
       });
@@ -502,7 +503,9 @@ export function WikiLinkPropPanel({
   const displayText =
     assetPath ?? (externalTarget ? externalTarget.url : `${target}${anchor ? `#${anchor}` : ''}`);
   const copyContent = (() => {
-    const inner = anchor ? `${target}#${anchor}` : target;
+    const page = target || wikiLinkTargetForPage(documentPath, pages);
+    const linked = target || wikiLinkHoldsTarget(page) ? page : '';
+    const inner = anchor ? `${linked}#${anchor}` : linked;
     return alias ? `[[${inner}|${alias}]]` : `[[${inner}]]`;
   })();
 

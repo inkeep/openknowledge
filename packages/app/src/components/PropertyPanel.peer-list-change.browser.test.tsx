@@ -82,6 +82,12 @@ const shownNames = () =>
     .elements()
     .map((row) => row.querySelector('textarea')?.value);
 
+function hidePage() {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  document.dispatchEvent(new Event('visibilitychange'));
+  visibility.mockRestore();
+}
+
 async function clickBeforeRedraw(control: Locator, change: () => void) {
   await expect.element(control).toBeInTheDocument();
   const element = control.element() as HTMLElement;
@@ -201,7 +207,7 @@ describe('PropertyPanel — text typed for a list item that someone else replace
     { name: 'icon', saved: 'a.png', other: 'c.png', typed: 'b.png', now: 'b.png' },
     { name: 'cover', saved: 'a.png', other: 'c.png', typed: 'b.png', now: 'b.png' },
   ])(
-    'stays in $name with the reason, and Enter saves it but leaving the field does not',
+    'stays in $name with the reason, and Enter saves it but leaving the field or hiding the page does not',
     async ({ name, saved, other, typed, now, role }) => {
       const { readItems, peerWrites } = renderList([{ ...A, [name]: saved }, B]);
       const input = field(1, name, role);
@@ -219,6 +225,9 @@ describe('PropertyPanel — text typed for a list item that someone else replace
       await field(2, 'name').click();
       await expect.element(input).toHaveValue(typed);
       expect(readItems()).toEqual(live);
+      hidePage();
+      expect(readItems()).toEqual(live);
+      await expect.element(input).toHaveValue(typed);
 
       await input.click();
       await userEvent.keyboard('{Enter}');
@@ -226,10 +235,11 @@ describe('PropertyPanel — text typed for a list item that someone else replace
     },
   );
 
-  test('correcting an invalid number still checks the item where typing began', async () => {
+  test('correcting an invalid number still checks the item where typing began, also after the page was hidden', async () => {
     const { readItems, peerWrites } = renderList([{ ...A, count: 1 }, B]);
     const input = field(1, 'count', 'spinbutton');
     await input.fill('32 or 33');
+    hidePage();
     const live = [{ ...C, count: 2 }, B];
     peerWrites(live);
     await expect.poll(shownNames).toEqual(['C', 'B']);

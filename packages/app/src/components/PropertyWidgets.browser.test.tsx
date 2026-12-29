@@ -33,6 +33,12 @@ function WithOtherButton({ children }: { children: ReactNode }) {
   );
 }
 
+function hidePage() {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  document.dispatchEvent(new Event('visibilitychange'));
+  visibility.mockRestore();
+}
+
 const leaveField = () => userEvent.click(page.getByRole('button', { name: 'Elsewhere' }));
 
 afterEach(() => {
@@ -257,6 +263,21 @@ describe('ListWidget drafts', () => {
     await leaveField();
     await expect.element(input).toHaveValue('');
     expect(commits).toEqual([['first', 'second']]);
+  });
+});
+
+describe('a page that is closed with an entry of a list still being typed', () => {
+  test('gets that entry once', async () => {
+    const commits: string[][] = [];
+    renderWithI18n(
+      <ListWidget keyName="people" value={['Ann']} onCommit={(next) => commits.push(next)} />,
+    );
+    await userEvent.fill(page.getByRole('textbox', { name: 'people value' }), 'Bo');
+
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+
+    expect(commits).toEqual([['Ann', 'Bo']]);
   });
 });
 
@@ -489,6 +510,45 @@ describe('a property field that you change', () => {
 
     await expect.element(input).toHaveValue('7');
     expect(commits).toEqual([]);
+  });
+
+  test.each([
+    ['is about to close', () => window.dispatchEvent(new Event('beforeunload'))],
+    ['is left', () => window.dispatchEvent(new PageTransitionEvent('pagehide'))],
+    ['is hidden', hidePage],
+  ])('a text field saves what it holds when the page %s', async (_moment, leavePage) => {
+    const commits: string[] = [];
+    renderWithI18n(
+      <TextWidget keyName="driver" value="Bea" onCommit={(next) => commits.push(next)} />,
+    );
+    await userEvent.fill(page.getByRole('textbox', { name: 'driver value' }), 'Bea and Jo');
+
+    leavePage();
+
+    expect(commits).toEqual(['Bea and Jo']);
+  });
+
+  test('a number that cannot be read stays for correction when the page is hidden', async () => {
+    const commits: number[] = [];
+    renderWithI18n(
+      <WithOtherButton>
+        <NumberWidget keyName="count" value={7} onCommit={(next) => commits.push(next)} />
+      </WithOtherButton>,
+    );
+    const input = page.getByRole('spinbutton', { name: 'count value' });
+    await userEvent.fill(input, '12 to 15');
+
+    hidePage();
+    hidePage();
+
+    expect(input.element()).toHaveValue('12 to 15');
+    expect(commits).toEqual([]);
+    await leaveField();
+    expect(input.element()).toHaveValue('12 to 15');
+    expect(input.element()).toBeInvalid();
+    await userEvent.fill(input, '12');
+    hidePage();
+    expect(commits).toEqual([12]);
   });
 
   test('a text field stays open while someone else changes its value to a link', async () => {

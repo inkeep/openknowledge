@@ -1922,6 +1922,20 @@ section[data-editor-pane-id] {
   min-width: 0;
 }
 
+@media (pointer: coarse) {
+  .ProseMirror li[data-type="taskItem"] > label input[type="checkbox"] {
+    position: relative;
+  }
+
+  .ProseMirror input.ok-markdown-checkbox::before,
+  .ProseMirror li[data-type="taskItem"] > label input[type="checkbox"]::before {
+    content: "";
+    position: absolute;
+    inset-block: -0.35rem;
+    inset-inline: -0.75rem -0.5rem;
+  }
+}
+
 @media (forced-colors: active) {
   .ProseMirror input.ok-markdown-checkbox,
   .ProseMirror li[data-type="taskItem"] > label input[type="checkbox"] {

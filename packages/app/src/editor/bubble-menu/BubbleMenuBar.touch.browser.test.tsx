@@ -74,7 +74,7 @@ test('the toolbar keeps its side for as long as the same words stay selected', a
   await word.click();
   await expect.element(bar).not.toBeInTheDocument();
   await selectByMouse();
-  await tapElementCenter(bar.getByRole('button', { name: 'bold' }).element());
+  await tapElementCenter(bar.getByRole('button', { name: 'Bold' }).element());
   await expect.poll(() => editor.isActive('bold')).toBe(false);
   expect(gapBelowWord(await placedByTiptap(editor, bar))).toBeLessThan(0);
 });

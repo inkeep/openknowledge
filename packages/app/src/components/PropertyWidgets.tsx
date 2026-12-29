@@ -326,8 +326,9 @@ export function NumberWidget({
     shown,
     (text, begunAt) => {
       const next = parseNumberInput(text);
+      if (next === undefined) return 'refused';
       if (next === null) return onClear?.();
-      if (next !== undefined && next !== value) return onCommit(next, begunAt);
+      if (next !== value) return onCommit(next, begunAt);
     },
     onSubmit &&
       ((text) => {

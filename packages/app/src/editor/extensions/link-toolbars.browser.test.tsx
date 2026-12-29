@@ -23,12 +23,14 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { documentIndexOf } from '@/editor/document-index';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { claimArrivalEditorFocus } from '@/lib/arrival-editor-focus';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import {
   brainScopeFromPath,
   enterBrain,
+  getBrainScope,
   initializeBrainScope,
   switchBrainScope,
 } from '@/lib/brain-scope';
@@ -645,7 +647,7 @@ test('both toolbars of a clicked missing link leave the text around it readable,
   await comment.click();
   expect(commentedOn).toEqual(['Roadmap 2024']);
 
-  const bold = formatting.getByRole('button', { name: 'bold', exact: true });
+  const bold = formatting.getByRole('button', { name: 'Bold', exact: true });
   await expect.element(bold).toHaveAttribute('aria-pressed', 'false');
   await bold.click();
   await expect.element(bold).toHaveAttribute('aria-pressed', 'true');
@@ -942,6 +944,22 @@ test.each([
   },
 );
 
+test.each([
+  ['names the page', 'plans/Desk.md', '[[plans/Desk#Costs]]'],
+  ['stays as written when a wiki link cannot hold the name', 'plans/Q1#2.md', '[[#Costs]]'],
+])(
+  'Copy link on a link to a heading of its own page %s',
+  async (_outcome, documentPath, copied) => {
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const { editor } = mountNote('Rates [[#Costs]]\n\n## Costs', { documentPath });
+
+    activate(editor);
+    await page.getByRole('button', { name: 'Copy link' }).click();
+
+    expect(write).toHaveBeenLastCalledWith(copied);
+  },
+);
+
 test('Copy link in the toolbar copies a Markdown address or the whole wiki link', async () => {
   const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
   const { editor } = mountNote(
@@ -1198,6 +1216,11 @@ describe('Create page in the toolbar of a link', () => {
       await page.getByRole('button', { name: 'Create page' }).click();
       await waitFor(() => expect(docPathFromHash(window.location.hash)).toBe(path));
       expect(getInteractionLayer(editor).getActiveNode()).toBeNull();
+      const { brainPath } = getBrainScope();
+      expect(
+        claimArrivalEditorFocus(brainPath, path),
+        'the new page gets the keyboard',
+      ).not.toBeNull();
     }
     expect(editor.view.dom.querySelector('[data-link]')?.getAttribute('href')).toBe(
       './ghost/%23%202%20-%20Tokens.md#sizes',
