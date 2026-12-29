@@ -110,6 +110,7 @@ const { beginCreatedFileFocus, beginExplicitRenameFocus, clearRenameFocusIdentit
   './rename-focus-intent'
 );
 const { isPageTakingTyping } = await import('./page-taking-typing');
+const { MAX_POOL } = await import('./provider-pool');
 
 function listDocuments(documents: readonly string[]): void {
   const paths = new Set(documents.map(storedDocumentPath));
@@ -2931,6 +2932,31 @@ describe('DocumentContext pane workspace', () => {
       }
     },
   );
+
+  test('previews in one pane close each other before a background tab of the other pane', async () => {
+    mockCollabUrl = 'ws://localhost:1/collab';
+    globalThis.fetch = vi.fn(() => Promise.reject(new Error('unexpected fetch'))) as never;
+    seedPaneWorkspaceSession();
+    const { result } = renderHook(() => useDocumentContext(), { wrapper: ProviderHarness });
+    await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
+    act(() => result.current.activateTabInPane('pane-left', OTHER_TAB_ID));
+    act(() => result.current.activateTabInPane('pane-left', PINNED_TAB_ID));
+    act(() => result.current.focusPane('pane-right'));
+
+    const previews = Array.from({ length: MAX_POOL }, (_, index) => `Preview ${index}.md`);
+    for (const documentPath of previews)
+      act(() =>
+        result.current.openTarget(
+          { kind: 'doc', target: documentPath, documentPath },
+          { disposition: 'preview' },
+        ),
+      );
+
+    const loaded = result.current.poolEntries.map((entry) => entry.documentPath);
+    expect(loaded).toHaveLength(MAX_POOL);
+    expect(loaded).not.toContain(previews[0]);
+    expect(loaded).toContain('Other.md');
+  });
 
   test('reopens a background pane tab in its surviving owner pane', async () => {
     seedPaneWorkspaceSession();

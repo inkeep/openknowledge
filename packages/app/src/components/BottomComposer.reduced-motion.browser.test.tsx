@@ -95,6 +95,7 @@ function advanceOneCycle(): void {
 }
 
 beforeEach(() => {
+  window.focus();
   localStorage.clear();
   setComposerDraftDoc(null);
   reloadRegisteredAgentsFromStorage();

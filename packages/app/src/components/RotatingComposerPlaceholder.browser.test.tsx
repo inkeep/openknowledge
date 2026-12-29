@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 import { SUGGESTION_FADE_MS, SUGGESTION_HOLD_MS } from '@/hooks/use-rotating-suggestion';
 import { applyTheme, THEMES } from '../../tests/foundation/color-contrast.test-helper';
@@ -21,6 +21,8 @@ function phraseOf(node: HTMLElement): string | null {
 function placeholderText(overlay: HTMLElement): HTMLElement {
   return overlay.querySelector<HTMLElement>('[data-rotating-placeholder]') ?? expect.unreachable();
 }
+
+beforeEach(() => window.focus());
 
 afterEach(() => {
   cleanup();

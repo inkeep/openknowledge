@@ -35,6 +35,7 @@ const { docTabId, folderTabId } = await import('./editor-tabs');
 const { ProviderPool } = await import('./provider-pool');
 const { documentIndexOf } = await import('./document-index');
 const { __resetPageListCacheForTests, setPageListCache } = await import('./page-list-cache');
+const { isLatchedDoc, isOpenDoc, latchOpenDoc } = await import('@/lib/deck-source-latches');
 
 function listPages(...paths: readonly string[]): void {
   setPageListCache({
@@ -56,7 +57,7 @@ const FOLDER = 'guide';
 
 type RenameState = 'idle' | 'pending' | 'settled' | 'failed';
 
-function Harness() {
+function Harness({ onMove }: { onMove?: (move: Promise<void>) => void }) {
   const ctx = useDocumentContext();
   const [renameState, setRenameState] = useState<RenameState>('idle');
   const open = (documentPath: string, anchor?: string) => {
@@ -68,7 +69,9 @@ function Harness() {
   };
   const move = (fromPath: string, toPath: string) => {
     setRenameState('pending');
-    void ctx.reconcileLocalRename({ renamed: [{ fromPath, toPath }] }).then(
+    const moved = ctx.reconcileLocalRename({ renamed: [{ fromPath, toPath }] });
+    onMove?.(moved);
+    void moved.then(
       () => setRenameState('settled'),
       () => setRenameState('failed'),
     );
@@ -100,10 +103,10 @@ function Harness() {
   );
 }
 
-async function renderHarness() {
+async function renderHarness(onMove?: (move: Promise<void>) => void) {
   renderWithI18n(
     <DocumentProvider>
-      <Harness />
+      <Harness onMove={onMove} />
     </DocumentProvider>,
   );
   await waitFor(() => expect(screen.getByTestId('tab-session').textContent).toBe('loaded'));
@@ -278,3 +281,27 @@ test.each([
     expect(window.location.hash).toBe(address);
   },
 );
+
+test('a move that finishes after its brain is left keeps the open pages of the next brain', async () => {
+  const { persistence, release } = holdRenamePersistence();
+  const moves: Promise<void>[] = [];
+  await renderHarness((move) => moves.push(move));
+  await openAndAwaitAddress('Open draft', DRAFT);
+  await click('Move draft to final');
+  await waitFor(() => expect(persistence).toHaveBeenCalledWith(DRAFT, FINAL));
+  cleanup();
+  window.localStorage.clear();
+
+  await renderHarness();
+  await openAndAwaitAddress('Open other', OTHER);
+  latchOpenDoc(OTHER);
+  expect(isLatchedDoc(OTHER)).toBe(true);
+
+  release();
+  await Promise.allSettled(moves);
+
+  expect(moves).toHaveLength(1);
+  expect(isOpenDoc(FINAL)).toBe(false);
+  expect(isOpenDoc(OTHER)).toBe(true);
+  expect(isLatchedDoc(OTHER)).toBe(true);
+});

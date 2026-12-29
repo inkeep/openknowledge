@@ -1,6 +1,6 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act, cleanup, screen } from '@testing-library/react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { SUGGESTION_FADE_MS, SUGGESTION_HOLD_MS } from '@/hooks/use-rotating-suggestion';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ThreadView } from './ThreadView';
@@ -54,6 +54,8 @@ function collectPhrases(count: number): string[] {
   }
   return seen;
 }
+
+beforeEach(() => window.focus());
 
 afterEach(() => {
   cleanup();

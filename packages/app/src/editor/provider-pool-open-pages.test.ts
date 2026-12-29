@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'vitest';
+import { publishOpenPaths } from '../lib/deck-source-latches';
 import type { EditorTeardownCause } from './editor-teardown';
 import { holdPage } from './page-holds';
 import {
@@ -28,12 +29,28 @@ const panes =
   (...names: string[]) =>
   ({ pool }: Tab) =>
     pool.setVisiblePaths(new Set(names));
+const tabs =
+  (...names: string[]) =>
+  () => {
+    onTestFinished(() => publishOpenPaths(new Set()));
+    publishOpenPaths(new Set(names));
+  };
 const uploadInto = (name: string) => () => {
   onTestFinished(holdPage(name));
 };
 
 test.each([
   ['the page left longest ago closes', [open('a', 'b', 'c', 'd')], 'bcd'],
+  [
+    'a replaced preview closes before an older open tab',
+    [open('a', 'b'), show('c'), tabs('a', 'c'), open('d')],
+    'acd',
+  ],
+  [
+    'the oldest tab makes room when the replaced preview is still uploading',
+    [open('a', 'b'), uploadInto('b'), show('c'), tabs('a', 'c'), open('d')],
+    'bcd',
+  ],
   ['a page opened again counts as recent', [open('a', 'b', 'c', 'a', 'd')], 'acd'],
   ['a page switched to counts as recent', [open('b', 'c'), show('b'), show('a'), open('d')], 'abd'],
   ['the page on screen stays', [show('a'), open('b', 'c', 'd', 'e')], 'ade'],

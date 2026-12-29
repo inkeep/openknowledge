@@ -658,6 +658,10 @@ function visibleProviderPaths(workspace: EditorWorkspaceState): Set<string> {
   return names;
 }
 
+function documentPathsForTabs(tabIds: readonly string[]): Set<string> {
+  return new Set(tabIds.map(documentPathForTabId).filter((path) => path !== null));
+}
+
 function tabIdFromHash(hash: string, index: DocumentIndex): string | null {
   const assetPath = assetPathFromHash(hash);
   if (assetPath) return assetTabId(assetPath);
@@ -1049,10 +1053,11 @@ export function DocumentProvider({
     updateHash = false,
     hashWrite: RenamedTabRouteWrite = 'push',
   ) {
+    const p = collabUrl === null ? null : currentPool();
+    publishOpenPaths(documentPathsForTabs(flattenWorkspaceTabs(nextWorkspace)));
     const visible = whileOpeningTab(nextWorkspace, openingTabIdRef.current);
     const focused = focusedPane(visible);
-    if (collabUrl !== null) {
-      const p = currentPool();
+    if (p !== null) {
       const visiblePaths = visibleProviderPaths(visible);
       p.setVisiblePaths(visiblePaths);
       for (const documentPath of visiblePaths) p.open(documentPath);
@@ -1116,12 +1121,7 @@ export function DocumentProvider({
   }
 
   function pruneStudioViews(nextWorkspace: EditorWorkspaceState) {
-    const openPaths = new Set(
-      flattenWorkspaceTabs(nextWorkspace).flatMap((tabId) => {
-        const tab = parseEditorTabId(tabId);
-        return tab.kind === 'doc' ? [tab.documentPath] : [];
-      }),
-    );
+    const openPaths = documentPathsForTabs(flattenWorkspaceTabs(nextWorkspace));
     for (const documentPath of studioPathsRef.current) {
       if (!openPaths.has(documentPath) || parseBrainSkillContentPath(documentPath) === null) {
         studioPathsRef.current.delete(documentPath);
@@ -1441,17 +1441,6 @@ export function DocumentProvider({
     };
   }, [collabUrl, tabSessionLoaded]);
 
-  useEffect(() => {
-    publishOpenPaths(
-      new Set(
-        flattenWorkspaceTabs(workspace).flatMap((tabId) => {
-          const documentPath = documentPathForTabId(tabId);
-          return documentPath === null ? [] : [documentPath];
-        }),
-      ),
-    );
-  }, [workspace]);
-
   const documentIndex = useSyncExternalStore(
     subscribeDocumentIndex,
     currentDocumentIndex,
@@ -1587,12 +1576,7 @@ export function DocumentProvider({
     const kinds = openedDocumentKindsRef.current;
     const openedUnder = syncedPageExtensionsRef.current;
     const pagesCreatedHere = takePagesCreatedHere();
-    const openPaths = new Set(
-      openTabIds.flatMap((tabId) => {
-        const tab = parseEditorTabId(tabId);
-        return tab.kind === 'doc' ? [tab.documentPath] : [];
-      }),
-    );
+    const openPaths = documentPathsForTabs(openTabIds);
     for (const documentPath of kinds.keys())
       if (!openPaths.has(documentPath)) kinds.delete(documentPath);
     const recordFrom = (extensions: ReadonlyMap<string, string>, documentPath: string) => {
@@ -1711,11 +1695,7 @@ export function DocumentProvider({
     nextWorkspace: EditorWorkspaceState,
   ) {
     if (collabUrl === null) return;
-    const remainingPaths = new Set<string>();
-    for (const tabId of flattenWorkspaceTabs(nextWorkspace)) {
-      const documentPath = documentPathForTabId(tabId);
-      if (documentPath) remainingPaths.add(documentPath);
-    }
+    const remainingPaths = documentPathsForTabs(flattenWorkspaceTabs(nextWorkspace));
     const p = currentPool();
     for (const tabId of removedTabIds) {
       const documentPath = documentPathForTabId(tabId);

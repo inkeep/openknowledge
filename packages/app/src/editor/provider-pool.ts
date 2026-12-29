@@ -61,6 +61,7 @@ import {
   isPhysicalCollaborationClose,
 } from '../lib/collaboration-session';
 import { notifyConnectionRecovered } from '../lib/connectivity-retry';
+import { isOpenDoc } from '../lib/deck-source-latches';
 import { DeviceReplayPending } from '../lib/device-save-failure';
 import type { HeldNewPage, HeldNewPages } from '../lib/held-new-pages';
 import {
@@ -6720,7 +6721,10 @@ export class ProviderPool {
   }
 
   private evictLru(): boolean {
-    for (const documentPath of this.lruOrder) {
+    const candidates = this.lruOrder.toSorted(
+      (a, b) => Number(isOpenDoc(a)) - Number(isOpenDoc(b)),
+    );
+    for (const documentPath of candidates) {
       const entry = this._entries.get(documentPath);
       if (
         entry?.kind === 'active' &&

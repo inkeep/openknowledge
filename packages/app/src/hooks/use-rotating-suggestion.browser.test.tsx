@@ -42,6 +42,7 @@ function advanceOneCycle(): void {
 }
 
 beforeEach(() => {
+  window.focus();
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
 
@@ -76,6 +77,53 @@ describe('useRotatingSuggestion', () => {
     advance(SUGGESTION_FADE_MS);
 
     expect(probe().dataset.visible).toBe('yes');
+    expect(probe().textContent).toBe('second');
+  });
+
+  test('finishes a fade but waits for window focus to start another', ({ onTestFinished }) => {
+    onTestFinished(() => window.focus());
+    window.parent.focus();
+    expect(document.hasFocus()).toBe(false);
+    render(<Probe phrases={PHRASES} enabled />);
+    advanceOneCycle();
+    expect(probe().textContent).toBe('first');
+
+    window.focus();
+    window.parent.focus();
+    advanceOneCycle();
+    expect(probe().textContent).toBe('first');
+
+    window.focus();
+    advance(SUGGESTION_HOLD_MS);
+    expect(probe().dataset.visible).toBe('no');
+    advance(SUGGESTION_FADE_MS / 2);
+    window.parent.focus();
+    expect(document.hasFocus()).toBe(false);
+    advance(SUGGESTION_FADE_MS / 2);
+    expect(probe().dataset.visible).toBe('yes');
+    expect(probe().textContent).toBe('second');
+    advanceOneCycle();
+    expect(probe().textContent).toBe('second');
+
+    window.focus();
+    advanceOneCycle();
+    expect(probe().textContent).toBe('third');
+  });
+
+  test('resumes when the page becomes visible after its window already has focus', ({
+    onTestFinished,
+  }) => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    onTestFinished(() => hidden.mockRestore());
+    render(<Probe phrases={PHRASES} enabled />);
+    window.dispatchEvent(new Event('focus'));
+    advanceOneCycle();
+    expect(document.hasFocus()).toBe(true);
+    expect(probe().textContent).toBe('first');
+
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    advanceOneCycle();
     expect(probe().textContent).toBe('second');
   });
 

@@ -19,8 +19,22 @@ export function useRotatingSuggestion(
   useEffect(() => {
     if (!enabled) return;
     if (visible) {
-      const id = setTimeout(() => setVisible(false), SUGGESTION_HOLD_MS);
-      return () => clearTimeout(id);
+      let hold: number | undefined;
+      const schedule = () => {
+        window.clearTimeout(hold);
+        if (document.hasFocus() && !document.hidden)
+          hold = window.setTimeout(() => setVisible(false), SUGGESTION_HOLD_MS);
+      };
+      const events = new AbortController();
+      const { signal } = events;
+      window.addEventListener('focus', schedule, { signal });
+      window.addEventListener('blur', schedule, { signal });
+      document.addEventListener('visibilitychange', schedule, { signal });
+      schedule();
+      return () => {
+        events.abort();
+        window.clearTimeout(hold);
+      };
     }
     const id = setTimeout(() => {
       setIndex((i) => i + 1);
