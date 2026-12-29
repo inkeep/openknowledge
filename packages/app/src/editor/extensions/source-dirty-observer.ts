@@ -1,4 +1,5 @@
 import { Extension } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Mapping } from '@tiptap/pm/transform';
 import { isUserIntentOrigin } from './autonomous-fragment-edit.ts';
@@ -52,7 +53,9 @@ export const SourceDirtyObserver = Extension.create({
             }
 
             const propsChanged = !deepEqual(oldNode.attrs.props, node.attrs.props);
-            const contentChanged = !oldNode.content.eq(node.content);
+            const contentChanged =
+              !oldNode.content.eq(node.content) &&
+              !withoutColumnWidths(oldNode).content.eq(withoutColumnWidths(node).content);
 
             if (propsChanged || contentChanged) {
               updates.push({ pos });
@@ -71,6 +74,12 @@ export const SourceDirtyObserver = Extension.create({
     ];
   },
 });
+
+function withoutColumnWidths(node: PMNode): PMNode {
+  if (node.isTextblock || node.isLeaf) return node;
+  const attrs = 'colwidth' in node.attrs ? { ...node.attrs, colwidth: null } : node.attrs;
+  return node.type.create(attrs, node.children.map(withoutColumnWidths), node.marks);
+}
 
 function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;

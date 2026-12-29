@@ -4,8 +4,9 @@
  * skipped.
  */
 
+import { MarkdownManager } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
-import { EditorState, type Plugin } from '@tiptap/pm/state';
+import { EditorState, type Plugin, type Transaction } from '@tiptap/pm/state';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { describe, expect, test } from 'vitest';
 import { sharedExtensions } from './shared';
@@ -214,5 +215,37 @@ describe('SourceDirtyObserver origin guard', () => {
 
     const afterEdit = applyWithAppend(afterInsert, (tr) => tr.insertText('!', insertPos + 2));
     expect(isDirty(afterEdit, insertPos)).toBe(true);
+  });
+});
+
+describe('SourceDirtyObserver and a table column made wider', () => {
+  const markdown = new MarkdownManager({ extensions: sharedExtensions });
+  const table = '| Crop | Bed |\n| --- | --- |\n| Peas | East |\n';
+
+  function widenFirstColumn(tr: Transaction): Transaction {
+    tr.doc.descendants((node, pos, parent, column) => {
+      if (parent?.type.name === 'tableRow' && column === 0)
+        tr.setNodeMarkup(pos, null, { ...node.attrs, colwidth: [225] });
+    });
+    return tr;
+  }
+
+  test.each([
+    ['an alert', `> [!NOTE]\n${table.replaceAll(/^(?=.)/gm, '> ')}`],
+    ['a folded section', `<details><summary>Seeds</summary>\n\n${table}\n</details>\n`],
+  ])('leaves %s around it as written, until something in it is typed', (_where, source) => {
+    const doc = schema.nodeFromJSON(markdown.parse(source));
+    const initial = EditorState.create({ schema, doc, plugins: [getSourceDirtyPlugin()] });
+
+    const widened = applyWithAppend(initial, widenFirstColumn);
+    expect(JSON.stringify(widened.doc)).toContain('"colwidth":[225]');
+    expect(markdown.serialize(widened.doc.toJSON())).toBe(source);
+
+    let peas = -1;
+    initial.doc.descendants((node, pos) => {
+      if (node.text === 'Peas') peas = pos;
+    });
+    const typed = applyWithAppend(initial, (tr) => widenFirstColumn(tr).insertText('Sweet ', peas));
+    expect(markdown.serialize(typed.doc.toJSON())).toContain('Sweet Peas');
   });
 });
