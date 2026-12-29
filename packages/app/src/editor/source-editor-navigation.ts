@@ -14,6 +14,7 @@ export interface SelectionOffsetNavigation {
   intent?: 'toggle' | 'jump';
   anchor: BlockAnchor;
   pin?: NavigationPin;
+  pinsPlace?: boolean;
 }
 
 type PendingSourceNavigation =

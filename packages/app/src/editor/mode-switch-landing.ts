@@ -43,16 +43,19 @@ export function buildSourceLandingNav(
   const anchor = resolver.captureFromWysiwyg(doc, pos);
   if (!anchor) return null;
   const resolved = resolver.resolveInSource(anchor, { source: ytext.toString(), doc });
+  const pinsPlace =
+    intent === 'jump' &&
+    resolved !== null &&
+    (resolved.confidence === 'exact' || resolved.confidence === 'same-type-ordinal') &&
+    resolved.point < resolved.blockEnd;
   const pin = resolved
     ? createNavigationPin(
         ytext,
-        intent === 'jump' && resolved.point < resolved.blockEnd
-          ? resolved.point
-          : resolved.blockStart,
+        pinsPlace ? resolved.point : resolved.blockStart,
         resolved.blockEnd,
       )
     : undefined;
-  return { kind: 'selection-offset', intent, anchor, pin };
+  return { kind: 'selection-offset', intent, anchor, pin, pinsPlace };
 }
 
 export function requestViewInSource(params: {
@@ -101,7 +104,7 @@ interface LandingContext {
 }
 
 function resolveLandingTarget(
-  { anchor, pin, intent }: SelectionOffsetNavigation,
+  { anchor, pin, pinsPlace }: SelectionOffsetNavigation,
   { source, pmDoc: doc, ydoc, resolver }: LandingContext,
   resolve: ModeSwitchPositionResolver['resolveInSource'],
 ): ResolvedPosition | null {
@@ -114,7 +117,7 @@ function resolveLandingTarget(
   const block = resolver.captureFromSource(source, live);
   const current = block ? { ...anchor, space: block.space, blockIndex: block.blockIndex } : anchor;
   const target = resolve(current, { source, doc });
-  return intent === 'jump' && target?.confidence === 'same-type-ordinal'
+  return pinsPlace && target?.confidence === 'same-type-ordinal'
     ? { ...target, point: live }
     : target;
 }

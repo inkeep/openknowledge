@@ -1,10 +1,12 @@
 import { splitFmBoundarySlot } from '@inkeep/openknowledge-core/bridge/doc-boundary-space';
+import { IMAGE_EXTENSIONS } from '@inkeep/openknowledge-core/constants/upload';
 import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import {
   type MarkdownManager,
   type MdastNode,
   splitDocumentHeadBom,
 } from '@inkeep/openknowledge-core/markdown';
+import { extractAssetPathExtension } from '@inkeep/openknowledge-core/utils/link-targets';
 import type { Node as PmNode } from '@tiptap/pm/model';
 
 export interface SourceBlockSpans {
@@ -19,9 +21,11 @@ export interface SourceBlock {
   kind: string;
   text: string;
   textSegments: SourceTextSegment[];
+  bodyOffset: number;
 }
 
 interface SourceTextSegment {
+  inlineObject: boolean;
   sourceStart: number;
   sourceEnd: number;
   textStart: number;
@@ -56,13 +60,21 @@ export function canonicalBlockKind(typeName: string): string {
   }
 }
 
-function mdastText(node: unknown): string {
-  if (typeof node !== 'object' || node === null) return '';
-  if ('value' in node && typeof node.value === 'string') return node.value;
-  if ('children' in node && Array.isArray(node.children)) {
-    return node.children.map(mdastText).join('');
-  }
-  return '';
+const inlineObjects = new Set<string>([
+  'wikiLink',
+  'image',
+  'imageReference',
+  'userMention',
+  'tag',
+  'inlineMath',
+  'footnoteReference',
+  'break',
+]);
+
+function isEmbeddedPicture(node: MdastNode): boolean {
+  if (node.type !== 'wikiLinkEmbed') return false;
+  const extension = extractAssetPathExtension(node.data.target);
+  return extension !== null && IMAGE_EXTENSIONS.has(extension);
 }
 
 function runsInSyntax(leaf: string, syntax: string): { text: string; at: number }[] {
@@ -81,46 +93,47 @@ function runsInSyntax(leaf: string, syntax: string): { text: string; at: number 
   return runs;
 }
 
-function mdastTextSegments(node: unknown, source: string, bodyOffset: number): SourceTextSegment[] {
+function mdastText(node: MdastNode, source: string, bodyOffset: number) {
   const segments: SourceTextSegment[] = [];
-  let textOffset = 0;
+  let content = '';
 
-  function visit(value: unknown): void {
-    if (typeof value !== 'object' || value === null) return;
-    const record = value as Record<string, unknown>;
-    if (typeof record.value === 'string') {
-      const leaf = record.value;
+  function visit(record: MdastNode): void {
+    if (isEmbeddedPicture(record)) return;
+    const object = inlineObjects.has(record.type);
+    const leaf = object ? '\ufffc' : 'value' in record ? record.value : undefined;
+    if (typeof leaf === 'string') {
       const supported =
         record.type === 'text' || record.type === 'inlineCode' || record.type === 'code';
-      const position = record.position as
-        | { start?: { offset?: number }; end?: { offset?: number } }
-        | undefined;
-      const start = position?.start?.offset;
-      const end = position?.end?.offset;
-      if (supported && typeof start === 'number' && typeof end === 'number') {
+      const start = record.position?.start.offset;
+      const end = record.position?.end.offset;
+      if ((object || supported) && typeof start === 'number' && typeof end === 'number') {
         const from = bodyOffset + start;
-        let textStart = textOffset;
-        for (const { text, at } of runsInSyntax(leaf, source.slice(from, bodyOffset + end))) {
+        let textStart = content.length;
+        const runs = object
+          ? [{ text: leaf, at: 0 }]
+          : runsInSyntax(leaf, source.slice(from, bodyOffset + end));
+        for (const { text, at } of runs) {
           const textEnd = textStart + text.length;
           segments.push({
+            inlineObject: object,
             sourceStart: from + at,
-            sourceEnd: from + at + text.length,
+            sourceEnd: object ? bodyOffset + end : from + at + text.length,
             textStart,
             textEnd,
           });
           textStart = textEnd;
         }
       }
-      textOffset += leaf.length;
+      content += leaf;
       return;
     }
-    if (Array.isArray(record.children)) {
+    if ('children' in record) {
       for (const child of record.children) visit(child);
     }
   }
 
   visit(node);
-  return segments;
+  return { text: content, textSegments: segments };
 }
 
 export function computeSourceBlocks(
@@ -138,8 +151,8 @@ export function computeSourceBlocks(
       start: (child.position?.start.line ?? Number.POSITIVE_INFINITY) + bodyLineOffset,
       end: (child.position?.end.line ?? Number.NEGATIVE_INFINITY) + bodyLineOffset,
       kind: canonicalBlockKind(child.type),
-      text: mdastText(child),
-      textSegments: mdastTextSegments(child, source, bodyOffset),
+      ...mdastText(child, source, bodyOffset),
+      bodyOffset,
     }));
     return { blocks, fmLineCount };
   } catch {

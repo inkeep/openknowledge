@@ -1,6 +1,6 @@
 import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
-import type { Node as PmNode } from '@tiptap/pm/model';
+import { Fragment, type Node as PmNode, Slice } from '@tiptap/pm/model';
 import { describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { blockRangeToPositions } from './block-spans.ts';
@@ -222,15 +222,15 @@ test.each([
       });
       return empty;
     },
-    landsOn: '| dusk',
-    after: '| ',
+    landsOn: '|  | dusk',
+    after: '|',
   },
   {
     reading: 'an item that ends in an image',
     source: '- Berlin\n- Paris ![](pic.png)\n- Rome\n',
     at: (doc: PmNode) => doc.resolve(placeOf(doc, 'Paris')).end(),
-    landsOn: 'Paris ',
-    after: 'Paris ',
+    landsOn: '![](pic.png)',
+    after: '![](pic.png)',
   },
 ])('switching to Markdown keeps $reading', ({ source, at, landsOn, after }) => {
   const { doc, ydoc, ytext } = openPage(source);
@@ -272,6 +272,52 @@ test('switching to Markdown stays on the paragraph after two lists that become o
   expect(nav && resolveSourceLandingTarget(nav, { source, pmDoc, ydoc, resolver })).toMatchObject({
     blockStart: source.indexOf('X'),
   });
+});
+
+test('View in source stays on the line of an item whose last blank is not in the Markdown yet, when someone splits an item above it', () => {
+  const page = openPage('- [[Home]]\n- AB\n- Last');
+  const saved = page.doc();
+  const end = placeOf(saved, 'Last') + 'Last'.length;
+  const typed = saved.replace(end, end, new Slice(Fragment.from(schema.text(' ')), 0, 0));
+  const nav = buildSourceLandingNav(typed, end + 1, page.ytext, resolver, 'jump');
+  if (!nav) throw new Error('No source destination');
+  page.ytext.insert(page.source().indexOf('B\n'), '\n- ');
+  const source = page.source();
+  expect(source).toBe('- [[Home]]\n- A\n- B\n- Last');
+  const target = resolveSourceLandingTarget(nav, {
+    source,
+    pmDoc: page.doc(),
+    ydoc: page.ydoc,
+    resolver,
+  });
+  expect(target?.point).toBe(source.indexOf('- Last'));
+});
+
+test('View in source from an empty item that ends the page stands behind its sign', () => {
+  const page = openPage('- First\n- ');
+  const pmDoc = page.doc();
+  const nav = buildSourceLandingNav(pmDoc, pmDoc.content.size - 3, page.ytext, resolver, 'jump');
+  if (!nav) throw new Error('No source destination');
+  const target = resolveSourceLandingTarget(nav, {
+    source: page.source(),
+    pmDoc,
+    ydoc: page.ydoc,
+    resolver,
+  });
+  expect(target?.point).toBe(page.source().length);
+});
+
+test('View in source finds the line of an item once a paragraph typed below its list reaches the Markdown', () => {
+  const shown = openPage('- First\n- Last\n\nNew').doc();
+  const end = placeOf(shown, 'Last') + 'Last'.length;
+  const pmDoc = shown.replace(end, end, new Slice(Fragment.from(schema.text(' ')), 0, 0));
+  const saved = openPage('- First\n- Last');
+  const nav = buildSourceLandingNav(pmDoc, end + 1, saved.ytext, resolver, 'jump');
+  if (!nav) throw new Error('No source destination');
+  saved.ytext.insert(saved.source().length, '\n\nNew');
+  const source = saved.source();
+  const target = resolveSourceLandingTarget(nav, { source, pmDoc, ydoc: saved.ydoc, resolver });
+  expect(target?.point).toBe(source.indexOf('- Last'));
 });
 
 test('View in source follows the selected item when someone adds text above it', () => {

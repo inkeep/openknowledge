@@ -1,6 +1,6 @@
 import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
-import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
+import { Fragment, type Node as PmNode, Slice } from '@tiptap/pm/model';
 import { commonmark } from 'commonmark.json';
 import { expect, test } from 'vitest';
 import { blockRangeToPositions, comparableChildCount, computeSourceBlocks } from './block-spans.ts';
@@ -159,6 +159,45 @@ test.each([
 });
 
 test.each([
+  {
+    page: 'a link in another cell',
+    source: '| A | B |\n| - | - |\n| [[Fees]] | 840 |',
+    caret: '840',
+  },
+  { page: 'a named link', source: 'See [[Pier|Dock]] near home.', caret: 'near' },
+  { page: 'a formula in a list', source: '- First\n- $x$ plus one', caret: 'plus' },
+  { page: 'a tag in a heading', source: '# Morning #trip notes', caret: 'notes' },
+  { page: 'a picture in a quote', source: '> [[Map]] ![map](map.png) here', caret: 'here' },
+  {
+    page: 'a footnote and an entity',
+    source: '[[Plan]][^1] &amp; 😀 next\n\n[^1]: End',
+    caret: 'next',
+  },
+  { page: 'letters just before a link', source: 'go[[Home]]now', caret: 'go' },
+  { page: 'letters just after a link', source: 'go[[Home]]now', caret: 'now' },
+  { page: 'a mention of a person', source: 'Ask <@usr_7km2xp9qa4ls> about fees', caret: 'about' },
+  {
+    page: 'an embedded picture in another cell',
+    source: '| A | B |\n| - | - |\n| ![[map.png\\|300]] | 840 |',
+    caret: '840',
+  },
+  {
+    page: 'a divider between the lines of a quote',
+    source: '> alpha\n>\n> ---\n>\n> beta target',
+    caret: 'target',
+  },
+  { page: 'an embedded note in a line', source: 'See ![[Map]] near home', caret: 'near' },
+  {
+    page: 'a line break in another cell',
+    source: '| Offer | Notes |\n| --- | --- |\n| 1200 | Reply Jan 22\t9am<br />or 3pm |',
+    caret: '1200',
+  },
+  {
+    page: 'a line break before the caret in a cell',
+    source: '| Offer | Notes |\n| --- | --- |\n| 1200 | Reply by 9am<br>or 3pm |',
+    caret: '3pm',
+  },
+  { page: 'a picture by reference', source: 'A ![map][m] here\n\n[m]: map.png', caret: 'here' },
   { page: 'a plain paragraph', source: '# A\n\nthe target paragraph', caret: 'target' },
   {
     page: 'marks before the caret',
@@ -193,6 +232,189 @@ test.each([
     });
   },
 );
+
+test.each([
+  { page: 'a line', source: 'See [[Home]]', object: '[[Home]]' },
+  { page: 'a line with a mark around it', source: 'See **[[Home]]**', object: '[[Home]]' },
+  { page: 'a list item', source: '- see [[Home]]\n- next', object: '[[Home]]' },
+  {
+    page: 'a table cell',
+    source: '| A | B |\n| - | - |\n| [[Fees]] | 840 |',
+    object: '[[Fees]]',
+  },
+  { page: 'a heading', source: '# Morning #trip\n\nnotes', object: '#trip' },
+  { page: 'a quote', source: '> see ![map](map.png)', object: '![map](map.png)' },
+])(
+  'the caret in front of or behind what ends $page is on the same side in the Markdown',
+  ({ source, object }) => {
+    const doc = docOf(source);
+    let place = -1;
+    doc.descendants((node, pos) => {
+      if (node.isInline && node.isAtom && !node.isText) place = pos;
+    });
+    const inMarkdown = (pos: number) => {
+      const kept = present(resolver.captureFromWysiwyg(doc, pos));
+      return present(resolver.resolveInSource(kept, { source, doc })).point;
+    };
+
+    expect(inMarkdown(place)).toBe(source.indexOf(object));
+    expect(inMarkdown(place + 1)).toBe(source.indexOf(object) + object.length);
+  },
+);
+
+test.each([
+  { page: 'a line that ends in a link', saved: 'See [Home](home.md)', line: 'See' },
+  { page: 'the second line of a paragraph', saved: 'Call owner\nBook van', line: 'Book' },
+  { page: 'the last item of a list', saved: '- Call owner\n- Book van', line: '- Book' },
+  { page: 'an item below a page link', saved: '- [[Home]]\n- Book van', line: '- Book' },
+  {
+    page: 'the last cell of a table',
+    saved: '| A | B |\n| - | - |\n| 840 | [[Fees]] |',
+    line: '[[Fees]]',
+  },
+  {
+    page: 'a heading below properties',
+    saved: '---\ntitle: T\n---\n\nIntro\n\n## Move [out](a.md)\n',
+    line: '## Move',
+  },
+])(
+  'a blank that is only at the end of $page so far leads to the start of that line or cell',
+  ({ saved, line }) => {
+    const doc = docOf(saved);
+    let end = -1;
+    doc.descendants((node, pos) => {
+      if (node.isTextblock) end = pos + node.nodeSize - 1;
+    });
+    const typed = doc.replace(end, end, new Slice(Fragment.from(schema.text(' ')), 0, 0));
+
+    const kept = present(resolver.captureFromWysiwyg(typed, end + 1));
+    expect(resolver.resolveInSource(kept, { source: saved, doc: typed })?.point).toBe(
+      saved.indexOf(line),
+    );
+  },
+);
+
+test.each([
+  { last: 'a page link', cell: '[[Fees]]' },
+  { last: 'words behind a picture', cell: '![](pic.png) note' },
+])(
+  'a blank typed behind $last in the last cell leaves the way to the price beside it exact, there and back',
+  ({ cell }) => {
+    const saved = `| A | B |\n| - | - |\n| 840 | ${cell} |`;
+    const doc = docOf(saved);
+    let price = -1;
+    let end = -1;
+    doc.descendants((node, pos) => {
+      if (node.text === '840') price = pos;
+      if (node.isTextblock) end = pos + node.nodeSize - 1;
+    });
+    const typed = doc.replace(end, end, new Slice(Fragment.from(schema.text(' ')), 0, 0));
+
+    const kept = present(resolver.captureFromWysiwyg(typed, price));
+    expect(resolver.resolveInSource(kept, { source: saved, doc: typed })).toMatchObject({
+      point: saved.indexOf('840'),
+      confidence: 'exact',
+    });
+    const back = present(resolver.captureFromSource(saved, saved.indexOf('840')));
+    expect(resolver.resolveInWysiwyg(back, { source: saved, doc: typed })).toMatchObject({
+      point: price,
+      confidence: 'exact',
+    });
+  },
+);
+
+test.each([
+  { entry: 'an item between others', marked: '- First\n- ‸\n- Last' },
+  { entry: 'an item below a page link', marked: '1. [[Home]]\n2. ‸\n3. Last' },
+  { entry: 'the last item', marked: '1. [[Home]]\n2. ‸' },
+  { entry: 'an item with no blank behind its sign', marked: '- First\n-‸\n- Last' },
+  { entry: 'a to-do', marked: '- [ ] First\n- [ ] ‸\n- [x] Last' },
+  { entry: 'an item in a quote with Windows line endings', marked: '> - ‸\r\n> - Last\r\n' },
+  { entry: 'the words of an item above its list', marked: '- [[Home]]\n- ‸\n  - child' },
+  { entry: 'the words of an item beside its list', marked: '- [[Home]]\n- ‸- child' },
+  {
+    entry: 'the words of an item beside its code',
+    marked: '- [[Home]]\n- ‸~~~\n  foo\n  ~~~',
+  },
+  { entry: 'code in an item', marked: '- [[Home]]\n  ~~~\n‸\n  ~~~' },
+  { entry: 'code without a line', marked: 'Start\n\n```‸\n```\n\nEnd' },
+  { entry: 'a heading', marked: 'Start\n\n## ‸\n\nEnd' },
+  { entry: 'a heading with signs behind it', marked: 'Start\n\n## ‸ ###\n\nEnd' },
+  { entry: 'a cell in the middle', marked: '| A | B | C |\n| - | - | - |\n| Rent |‸ | 840 |' },
+  {
+    entry: 'the last cell of a row',
+    marked: '| A | B |\n| - | - |\n| [[Fees]] |‸ |\n| Rent | 840 |',
+  },
+  { entry: 'a cell in a quote', marked: '> | A | B |\n> | - | - |\n> |‸ | 840 |' },
+  {
+    entry: 'a cell in the middle of a quoted table',
+    marked: '> | A | B | C |\n> | - | - | - |\n> | Rent |‸ | 840 |',
+  },
+  { entry: 'a cell behind a byte-order mark', marked: '\uFEFF| A |‸ | C |\n| - | - | - |' },
+])('the caret in $entry that is empty stands inside it in the Markdown', ({ marked }) => {
+  const saved = marked.replace('‸', '');
+  const doc = docOf(saved);
+  let entry = -1;
+  let end = -1;
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return;
+    if (node.content.size === 0) entry = pos + 1;
+    end = pos + node.nodeSize - 1;
+  });
+  const withBlank = (at: number) =>
+    doc.replace(at, at, new Slice(Fragment.from(schema.text(' ')), 0, 0));
+  const lands = (page: PmNode, at: number) => {
+    const kept = present(resolver.captureFromWysiwyg(page, at));
+    return resolver.resolveInSource(kept, { source: saved, doc: page })?.point;
+  };
+
+  const inside = marked.indexOf('‸');
+  expect({
+    'nothing typed': lands(doc, entry),
+    'a blank typed at the end of the block': lands(withBlank(end), entry),
+    'in front of a blank typed there': lands(withBlank(entry), entry),
+    'behind a blank typed there': lands(withBlank(entry), entry + 1),
+  }).toEqual({
+    'nothing typed': inside,
+    'a blank typed at the end of the block': inside,
+    'in front of a blank typed there': inside,
+    'behind a blank typed there': inside,
+  });
+});
+
+test.each([
+  { where: 'a line of code', source: '```\n   \n```' },
+  { where: 'code in a cell', source: '| A |\n| - |\n| `   ` |' },
+])('blanks that $where already holds keep the caret between them', ({ source }) => {
+  const doc = docOf(source);
+  let blanks = -1;
+  doc.descendants((node, pos) => {
+    if (node.text === '   ') blanks = pos;
+  });
+
+  const kept = present(resolver.captureFromWysiwyg(doc, blanks + 2));
+  expect(resolver.resolveInSource(kept, { source, doc })?.point).toBe(source.indexOf('   ') + 2);
+});
+
+test('blanks inside a line that the Markdown does not have yet never put the caret behind the next word', () => {
+  const saved = 'A B';
+  const typed = docOf(saved).replace(2, 2, new Slice(Fragment.from(schema.text('  ')), 0, 0));
+
+  const kept = present(resolver.captureFromWysiwyg(typed, 5));
+  expect(resolver.resolveInSource(kept, { source: saved, doc: typed })?.point).toBeLessThan(
+    saved.length,
+  );
+});
+
+test('a caret inside what the page shows as one thing leads to that thing', () => {
+  const source = '- one\n- two\n- three ![pic](b.png) end';
+  const doc = docOf(source);
+
+  const kept = present(resolver.captureFromSource(source, source.indexOf('pic')));
+  const { point, confidence } = present(resolver.resolveInWysiwyg(kept, { source, doc }));
+  expect(confidence).toBe('exact');
+  expect(doc.nodeAt(point)?.type.name).toBe('image');
+});
 
 function wordLines(source: string): [string, number][] {
   const doc = docOf(source);
