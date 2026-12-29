@@ -417,6 +417,64 @@ describe('shell commands behave as bash does', () => {
     });
   });
 
+  test('ls prints names without asking for the size or date of any page, and still does when they show', async () => {
+    const files = { 'a.md': 'a\n', 'sub/b.md': 'bb\n', 'sub/deep/c.md': 'c\n' };
+    const store = memoryStore(files, ['sub', 'sub/deep']);
+    const listed = await runBrainCommand({
+      store,
+      command:
+        'ls; ls -a sub; ls -1F .; ls -R sub; ls -d sub; ls *.md; ls -r -- sub; ls missing; ls sub/b.md',
+    });
+    expect(listed.stdout).toBe(
+      [
+        'a.md\nsub',
+        '.\n..\nb.md\ndeep',
+        'a.md\nsub/',
+        'sub:\nb.md\ndeep\n\nsub/deep:\nc.md',
+        'sub',
+        'a.md',
+        'deep\nb.md',
+        'sub/b.md\n',
+      ].join('\n'),
+    );
+    expect(listed.stderr).toBe('ls: missing: No such file or directory\n');
+    expect(store.calls.statStoredHeads).toBe(0);
+
+    for (const dated of ['ls -l sub', 'ls -lt sub', 'ls -S sub', 'ls -t sub', 'ls -ld sub']) {
+      const store = memoryStore(files, ['sub', 'sub/deep']);
+      const printed = await runBrainCommand({ store, command: dated });
+      expect([dated, store.calls.statStoredHeads > 0]).toEqual([dated, true]);
+      expect(printed.exitCode).toBe(0);
+    }
+  });
+
+  test('a listing by name leaves what later commands ask for as it is, and lists no page found missing', async () => {
+    const files = { 'a.md': 'a\n', 'gone.md': 'gone\n' };
+    const store = memoryStore(files, [], { links: { 'link.md': 'a.md' } });
+    const recordedTimes = vi.fn(() => {
+      throw new Error('names need no recorded times');
+    });
+    const statStoredHeads: typeof store.corpus.statStoredHeads = async (names, ids) => {
+      const found = new Map(await store.corpus.statStoredHeads(names, ids));
+      found.delete(storedDocumentPath('gone.md'));
+      return found;
+    };
+    const result = await runBrainCommand({
+      store: {
+        ...store,
+        registry: { ...store.registry, recordedTimes },
+        corpus: { ...store.corpus, statStoredHeads },
+      },
+      command: 'ls -F; stat -c %s a.md; stat gone.md; ls -d gone.md',
+    });
+    expect(result).toMatchObject({
+      stdout: 'a.md\ngone.md\nlink.md@\n2\n',
+      stderr:
+        "stat: cannot stat 'gone.md': No such file or directory\nls: cannot access 'gone.md': No such file or directory\n",
+    });
+    expect(recordedTimes).not.toHaveBeenCalled();
+  });
+
   test('ls -la dates the listed folder as ls -ld does', async () => {
     const result = await runBrainCommand({
       store: memoryStore({

@@ -652,6 +652,20 @@ const searching = new AsyncLocalStorage<SearchScope>();
 export type ReaderSizing = 'streaming' | 'bounded';
 
 const readerSizing = new AsyncLocalStorage<ReaderSizing>();
+const namesOnly = new AsyncLocalStorage<true>();
+
+function kindOf(node: TreeNode, path: string): FsStat {
+  const isDirectory = node.kind === 'dir';
+  return {
+    isFile: !isDirectory,
+    isDirectory,
+    isSymbolicLink: false,
+    mode: isDirectory ? DIR_MODE : FILE_MODE,
+    size: 0,
+    mtime: new Date(0),
+    identity: normalize(path),
+  };
+}
 
 const FIRST_STATS_READ = 128;
 const STATS_READ_GROWTH = 8;
@@ -765,6 +779,10 @@ export class CrdtFileSystem implements IFileSystem {
       return undefined;
     });
     return (await scope.hits)?.get(documentPath) === false;
+  }
+
+  listingNames<T>(run: () => Promise<T>): Promise<T> {
+    return namesOnly.run(true, run);
   }
 
   sizedForReading<T>(run: () => Promise<T>, sizing: ReaderSizing = 'streaming'): Promise<T> {
@@ -2007,8 +2025,14 @@ export class CrdtFileSystem implements IFileSystem {
 
   private madeAt(kind: 'folders' | 'links', origin: string | undefined, createdAt: number): number {
     if (origin === undefined) return createdAt;
+    if (namesOnly.getStore()) return 0;
     this.recordedTimes ??= this.deps.registry.recordedTimes?.();
     return this.recordedTimes?.[kind].get(origin) ?? 0;
+  }
+
+  private foundMissing({ staged, origin }: FileNode): boolean {
+    if (staged || !origin) return false;
+    return this.stats.has(origin.path) && this.stats.get(origin.path) === undefined;
   }
 
   private async statAt(path: string): Promise<FsStat> {
@@ -2016,6 +2040,10 @@ export class CrdtFileSystem implements IFileSystem {
     const node = this.lookup(path);
     if (!node) throw noEntry('stat', path);
     this.refuseSpentSearch('stat', path);
+    if (namesOnly.getStore()) {
+      if (node.kind === 'file' && this.foundMissing(node)) throw noEntry('stat', path);
+      return kindOf(node, path);
+    }
     const stats = await this.statsFor(this.filesUnder(node), path);
     if (node.kind === 'file' && stats[0] === undefined) throw noEntry('stat', path);
     const newest = this.assetsUnder(node).reduce(

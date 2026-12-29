@@ -366,6 +366,32 @@ function readerSized(project: CrdtFileSystem, name: 'head' | 'tail'): Command {
   };
 }
 
+const NAME_LISTING_OPTION =
+  /^-(?:[aA1FrRd]+|-all|-almost-all|-classify|-directory|-recursive|-reverse)$/;
+
+function listsNamesOnly(args: readonly string[]): boolean {
+  const operandsFrom = args.indexOf('--');
+  const options = operandsFrom < 0 ? args : args.slice(0, operandsFrom);
+  return options.every((arg) => !arg.startsWith('-') || NAME_LISTING_OPTION.test(arg));
+}
+
+function nameListing(project: CrdtFileSystem): Command {
+  return {
+    name: 'ls',
+    execute: (args, context) => {
+      const bundled = context.origCommand;
+      if (!bundled) {
+        return Promise.resolve({
+          stdout: '',
+          stderr: 'bash: ls: command not found\n',
+          exitCode: 127,
+        });
+      }
+      return listsNamesOnly(args) ? project.listingNames(() => bundled(args)) : bundled(args);
+    },
+  };
+}
+
 function withoutWalkSizing(args: readonly string[]): string[] {
   const names = args.some((arg) => arg === '--max-filesize' || arg.startsWith('--max-filesize='));
   return names ? [...args] : ['--max-filesize=0', ...args];
@@ -427,6 +453,7 @@ export async function createBrainBash(
     customCommands: [
       componentsCommand(BUILT_IN_COMPONENTS),
       createHtmlToMarkdownCommand(refusals, EXEC_PIPE_LIMIT_BYTES),
+      nameListing(project),
       readerSized(project, 'head'),
       readerSized(project, 'tail'),
       prefilteredSearch(project, clock, 'rg'),
