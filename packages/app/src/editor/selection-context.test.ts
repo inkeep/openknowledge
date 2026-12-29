@@ -116,6 +116,8 @@ describe('selectionSnapshotFromSource', () => {
 });
 
 const LONG = 'a'.repeat(INLINE_SELECTION_MAX_CHARS);
+const PAGES = 'ten chars\n'.repeat(2_000);
+const BOOK = 'a'.repeat(1_000_000);
 
 describe('what a selection becomes in the chat box', () => {
   test.each<
@@ -153,10 +155,22 @@ describe('what a selection becomes in the chat box', () => {
       { kind: 'lines', startLine: 10, endLine: 12 },
     ],
     [
-      'several lines of the visual editor, which has no line numbers, go in by their text',
+      'several lines of the visual editor, which has no line numbers, go in whole',
       { markdown: 'a\nb\nc', charLen: 5, lineCount: 3 },
       'notes.md (3 lines)',
-      { kind: 'anchor', markdown: 'a\nb\nc' },
+      { kind: 'inline', markdown: 'a\nb\nc' },
+    ],
+    [
+      'some pages of the visual editor go in whole',
+      { markdown: PAGES, charLen: PAGES.length, lineCount: 2_000 },
+      'notes.md (2000 lines)',
+      { kind: 'inline', markdown: PAGES },
+    ],
+    [
+      'a passage as long as a book goes in by its first words',
+      { markdown: BOOK, charLen: BOOK.length },
+      'notes.md (selection)',
+      { kind: 'anchor', markdown: BOOK },
     ],
   ])('%s', (_name, selection, label, composed) => {
     expect(selectionChipLabel(snap(selection), 'notes.md')).toBe(label);

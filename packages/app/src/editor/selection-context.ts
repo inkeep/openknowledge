@@ -16,6 +16,7 @@ export interface SelectionSnapshot {
 }
 
 export const INLINE_SELECTION_MAX_CHARS = 100;
+const WHOLE_PASSAGE_MAX_CHARS = 25_000;
 
 export function selectionSnapshotToCompose(s: SelectionSnapshot): ComposeSelection {
   if (s.lineCount === 1 && s.charLen < INLINE_SELECTION_MAX_CHARS) {
@@ -24,7 +25,8 @@ export function selectionSnapshotToCompose(s: SelectionSnapshot): ComposeSelecti
   if (s.surface === 'source' && s.sourceLineStart !== undefined && s.sourceLineEnd !== undefined) {
     return { kind: 'lines', startLine: s.sourceLineStart, endLine: s.sourceLineEnd };
   }
-  return { kind: 'anchor', markdown: s.markdown };
+  const kind = s.markdown.length > WHOLE_PASSAGE_MAX_CHARS ? 'anchor' : 'inline';
+  return { kind, markdown: s.markdown };
 }
 
 export function selectionChipLabel(s: SelectionSnapshot, name: string): string {

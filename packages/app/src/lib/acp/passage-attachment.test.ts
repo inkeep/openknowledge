@@ -53,7 +53,7 @@ describe('a passage card sent with a message', () => {
         charLen: 35,
         lineCount: 3,
       },
-      selection: { kind: 'anchor', markdown: 'First paragraph.\n\nSecond paragraph.' },
+      selection: { kind: 'inline', markdown: 'First paragraph.\n\nSecond paragraph.' },
     },
   ] satisfies { label: string; snapshot: SelectionSnapshot; selection: unknown }[])(
     '$label reaches the chat server as text addressed by its document',
