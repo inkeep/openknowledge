@@ -109,6 +109,7 @@ import {
   docsWrittenRecentlyBy,
   type SeenHeadVersion,
 } from './connection-views.ts';
+import type { GivenPages } from './given-pages.ts';
 import { type RefusalCode, type RefusalLog, refusedNamePreview } from './refusals.ts';
 import { isReplicaOverloaded } from './remote-shell/contract.ts';
 import type { SearchClock } from './search-clock.ts';
@@ -126,7 +127,7 @@ export interface CrdtFileSystemDeps {
   readonly takeInClearedPage?: AgentWriteDisk['takeInClearedPage'];
   readonly registry: Required<Pick<DocRegistry, 'catalogSnapshot' | 'folderGraph'>> &
     Pick<DocRegistry, 'listSymlinks'> &
-    Partial<Pick<DocRegistry, 'recordedTimes'>>;
+    Partial<Pick<DocRegistry, 'idForPath' | 'recordedTimes'>>;
   readonly corpus: Pick<
     DocumentCorpusReadService,
     'readMirroredHead' | 'statStoredHeads' | 'readStoredHeadsMentioning'
@@ -150,6 +151,7 @@ export interface CrdtFileSystemDeps {
   readonly connection?: BrainConnection;
   readonly base?: ReadonlyMap<string, SeenHeadVersion>;
   readonly expectedHeads?: ReadonlyMap<DocumentPath, StoredHeadVersion>;
+  readonly givenPages?: GivenPages;
   readonly readBudget?: ReadBudget;
   readonly linkCandidateCap?: number;
   readonly searchClock?: SearchClock;
@@ -772,6 +774,8 @@ export class CrdtFileSystem implements IFileSystem {
     const mentioning = this.deps.corpus.mirroredHeadsMentioning;
     if (!scope?.needles || !mentioning) return false;
     const { needles } = scope;
+    const given = this.deps.givenPages?.search(documentPath, needles);
+    if (given !== undefined) return given === 'cannot-match';
     scope.hits ??= mentioning(needles).catch((error: unknown) => {
       if (!isReplicaOverloaded(error))
         log.warn(
@@ -1352,6 +1356,10 @@ export class CrdtFileSystem implements IFileSystem {
   }
 
   private async loadStats(wanted: readonly FileOrigin[], path: string): Promise<void> {
+    for (const { path: name } of wanted) {
+      const given = this.stats.has(name) ? undefined : this.deps.givenPages?.stat(name);
+      if (given !== undefined) this.stats.set(name, given);
+    }
     for (;;) {
       const missing = wanted.filter((origin) => !this.stats.has(origin.path));
       if (missing.length === 0) return;
@@ -1494,7 +1502,11 @@ export class CrdtFileSystem implements IFileSystem {
           (mirrored.version.epoch === expected.epoch && mirrored.version.seq === expected.seq))
       ) {
         this.spendReadBudget(documentSourceBytes(mirrored.content), op, path);
-        if (!record) return mirrored.content;
+        const { needles } = searching.getStore() ?? {};
+        const unlikely =
+          needles !== undefined &&
+          this.deps.givenPages?.search(documentPath, needles) === 'unlikely';
+        if (!record || unlikely) return mirrored.content;
         this.reads.push({ path: logPath, documentPath: documentPath, version: mirrored.version });
         return this.noteStoredFrontmatter(documentPath, mirrored.content);
       }

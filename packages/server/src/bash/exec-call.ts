@@ -688,6 +688,7 @@ export function brainExecDeps(
         folderGraph: () => registry.folderGraph(),
         listSymlinks: () => registry.listSymlinks?.() ?? [],
         recordedTimes: () => registry.recordedTimes(),
+        idForPath: (path) => registry.idForPath(path),
       },
       corpus: documentCorpusReadService,
       ledger: {

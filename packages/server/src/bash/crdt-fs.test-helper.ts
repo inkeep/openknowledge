@@ -301,6 +301,7 @@ export function memoryStore(
       return text;
     },
     registry: {
+      idForPath: (path: DocumentPath) => byName.get(path)?.entry.id,
       catalogSnapshot: () => {
         calls.catalogSnapshot++;
         return [...byName.values()].map((file) => file.entry);

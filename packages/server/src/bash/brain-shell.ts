@@ -35,6 +35,7 @@ import {
   type StagedChanges,
   type StoredAssetRef,
 } from './crdt-fs.ts';
+import type { GivenPages } from './given-pages.ts';
 import { grepSearch } from './grep-needles.ts';
 import { createHtmlToMarkdownCommand } from './html-to-markdown.ts';
 import {
@@ -541,9 +542,17 @@ function brainDirectory(
 export interface BrainCommandInput {
   readonly projectReads?: BrainReadClient;
   readonly recalledTexts?: RecalledTexts;
+  readonly givenPages?: GivenPages;
   readonly store: Omit<
     CrdtFileSystemDeps,
-    'refusals' | 'connection' | 'readBudget' | 'base' | 'expectedHeads' | 'searchClock' | 'signal'
+    | 'refusals'
+    | 'connection'
+    | 'readBudget'
+    | 'base'
+    | 'expectedHeads'
+    | 'givenPages'
+    | 'searchClock'
+    | 'signal'
   >;
   readonly command: string;
   readonly stdin?: string;
@@ -802,12 +811,11 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
   const project = new CrdtFileSystem({
     ...(input.projectReads === undefined
       ? input.store
-      : withBrainReadTexts(
-          input.store,
-          input.projectReads,
-          stop.signal,
-          input.recalledTexts === undefined ? {} : { recalled: input.recalledTexts },
-        )),
+      : withBrainReadTexts(input.store, input.projectReads, stop.signal, {
+          ...(input.recalledTexts === undefined ? {} : { recalled: input.recalledTexts }),
+          ...(input.givenPages === undefined ? {} : { given: input.givenPages }),
+        })),
+    ...(input.givenPages === undefined ? {} : { givenPages: input.givenPages }),
     refusals,
     connection,
     base: connection && base ? basesWithWhatWasShown(connection, base) : base,

@@ -13,6 +13,7 @@ import { stringBytes } from '../brain-reads/cached-text-copy.ts';
 import type { DocId } from '../storage/doc-id.ts';
 import type { StoredHeadVersion, StoredTextAt } from '../storage/providers.ts';
 import type { BrainCommandInput } from './brain-shell.ts';
+import { type GivenPages, sameVersion } from './given-pages.ts';
 import { createReadAhead } from './read-ahead.ts';
 
 const MAX_QUEUED_TEXT_READS = 5_000;
@@ -39,9 +40,7 @@ export function recalledTexts(maxBytes = RECALLED_TEXT_BYTES): RecalledTexts {
     },
     recall(name, version) {
       const text = texts.get(name);
-      return text?.version.epoch === version.epoch && text.version.seq === version.seq
-        ? text
-        : undefined;
+      return text !== undefined && sameVersion(text.version, version) ? text : undefined;
     },
   };
 }
@@ -69,6 +68,7 @@ export function withBrainReadTexts(
   options: {
     readonly maxBatchDocuments?: number;
     readonly recalled?: RecalledTexts;
+    readonly given?: GivenPages;
     readonly now?: () => number;
   } = {},
 ): BrainCommandInput['store'] {
@@ -227,6 +227,8 @@ export function withBrainReadTexts(
         return matches;
       },
       async readMirroredHead(name) {
+        const given = options.given?.text(name);
+        if (given !== undefined) return { ok: true, ...given };
         const row = storedText(await text(name, 'mirror'));
         return row.kind === 'text'
           ? { ok: true, content: row.content, version: row.version }
@@ -236,6 +238,8 @@ export function withBrainReadTexts(
     ledger: {
       ...store.ledger,
       async readStoredHead(name) {
+        const given = options.given?.currentText(name);
+        if (given !== undefined) return { ok: true, ...given };
         const row = storedText(await text(name, 'persisted'));
         return row.kind === 'text'
           ? { ok: true, content: row.content, version: row.version }
@@ -243,7 +247,9 @@ export function withBrainReadTexts(
       },
       async readStoredTextAt(name, version): Promise<StoredTextAt> {
         const recalled =
-          version === undefined ? undefined : options.recalled?.recall(name, version);
+          version === undefined
+            ? options.given?.currentText(name)
+            : (options.given?.textAt(name, version) ?? options.recalled?.recall(name, version));
         if (recalled !== undefined) return { ok: true, ...recalled };
         const row = storedText(await text(name, 'persisted', version));
         if (row.kind === 'text') return { ok: true, content: row.content, version: row.version };

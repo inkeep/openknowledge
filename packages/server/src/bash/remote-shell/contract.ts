@@ -5,6 +5,7 @@ import { type CloudflareErrorKind, cloudflareMessageKind } from '../../operation
 import type { DocumentCorpusReadService } from '../../storage/document-corpus-read-service.ts';
 import type {
   CappedStoredHeads,
+  CatalogSnapshotEntry,
   CollaborationPersistence,
   StoredHeadResult,
   StoredHeadStat,
@@ -43,6 +44,7 @@ type RecentlyWritten = Awaited<
 export interface RemoteShellTreeVersion {
   readonly feedId: string;
   readonly pos: number;
+  readonly listingPos?: number;
 }
 
 export interface RemoteShellHeldUpload {
@@ -70,8 +72,13 @@ export interface RemoteShellTree {
 
 type RemoteShellStat = Pick<StoredHeadStat, 'size' | 'modifiedAt' | 'version'>;
 
+export interface RemoteShellPage extends Pick<CatalogSnapshotEntry, 'id' | 'path'> {
+  readonly stat: RemoteShellStat;
+  readonly text?: { readonly content: string; readonly version: StoredHeadVersion };
+}
+
 export interface RemoteShellReplica {
-  tree(uploads: readonly RemoteShellHeldUpload[]): Promise<RemoteShellTree | undefined>;
+  tree(at: RemoteShellTreeRef): Promise<RemoteShellTree | undefined>;
   stats(
     names: readonly DocumentPath[],
     documentIds?: readonly string[],
@@ -102,6 +109,7 @@ export interface RemoteShellRequest {
   readonly refuseUnreadableFrontmatter?: boolean;
   readonly report?: { readonly adviseReads: boolean };
   readonly opensReadSession?: boolean;
+  readonly pages?: readonly RemoteShellPage[];
 }
 
 export type RemoteShellReply =

@@ -11,12 +11,14 @@ import {
   type RemoteMovesRequest,
   RemoteShellBusyError,
   type RemoteShellMain,
+  type RemoteShellPage,
   RemoteShellProtocolError,
   type RemoteShellReply,
   type RemoteShellRequest,
   RemoteShellTimeoutError,
   type RemoteShellTreeRef,
 } from './contract.ts';
+import { pagesNamedBy } from './named-pages.ts';
 
 export interface RemoteShellCallContext {
   readonly actionAccess?: BrainActionAccess;
@@ -24,6 +26,7 @@ export interface RemoteShellCallContext {
   readonly onBehalfOf?: string | null;
   readonly signal?: AbortSignal;
   readonly lineMatcher?: LineMatcherMode;
+  readonly namedPages?: () => Promise<readonly RemoteShellPage[]>;
 }
 
 export interface RunnerHold {
@@ -198,6 +201,20 @@ export function createRemoteShell(
       },
     };
     const since = connection?.views.mark();
+    const unavailable = (error: unknown, message: string) => {
+      log.error({ event: 'exec-runner.unavailable', err: error, invocationId }, message);
+      return new RemoteShellBusyError('unavailable');
+    };
+    const failed = (error: unknown) => {
+      if (input.signal?.aborted) return error;
+      if (denial !== undefined && deniedBy(error)) return denial;
+      return unavailable(error, 'exec runner failed before the save; answering busy');
+    };
+    await authorize().catch((error: unknown) => {
+      throw failed(error);
+    });
+    const recent =
+      connection === undefined ? [] : await docsWrittenRecentlyBy(connection, input.store.ledger);
     const request: RemoteShellRequest = {
       protocol: REMOTE_SHELL_PROTOCOL,
       invocationId,
@@ -208,8 +225,7 @@ export function createRemoteShell(
       tree: (await options.tree?.()) ?? null,
       ...(connection === undefined ? {} : { connectionId: connection.id }),
       seen: connection === undefined ? [] : connection.views.seenBy(connection.id),
-      recent:
-        connection === undefined ? [] : await docsWrittenRecentlyBy(connection, input.store.ledger),
+      recent,
       base: [...(input.base ?? [])],
       expectedHeads: [...(input.expectedHeads ?? [])],
       maxDocBytes: input.store.maxDocBytes,
@@ -240,11 +256,16 @@ export function createRemoteShell(
       onBehalfOf: context.onBehalfOf,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
       ...(context.lineMatcher === undefined ? {} : { lineMatcher: context.lineMatcher }),
+      async namedPages() {
+        await authorize();
+        return pagesNamedBy(input, new Set(recent), (err) => {
+          log.warn(
+            { event: 'exec-runner.named-page-unread', err, invocationId },
+            'main could not read a page the command names; the runner reads it',
+          );
+        });
+      },
     });
-    const unavailable = (error: unknown, message: string) => {
-      log.error({ event: 'exec-runner.unavailable', err: error, invocationId }, message);
-      return new RemoteShellBusyError('unavailable');
-    };
     const reply = await (request.deadlineAt === undefined
       ? sent
       : answeredBy(sent, request.deadlineAt + replyGraceMs - now(), input.signal)
@@ -256,9 +277,7 @@ export function createRemoteShell(
         );
         throw error;
       }
-      if (input.signal?.aborted) throw error;
-      if (denial !== undefined && deniedBy(error)) throw denial;
-      throw unavailable(error, 'exec runner failed before the save; answering busy');
+      throw failed(error);
     });
     if (reply.protocol !== REMOTE_SHELL_PROTOCOL || reply.invocationId !== request.invocationId) {
       reply.held?.release();

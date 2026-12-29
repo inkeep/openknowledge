@@ -268,6 +268,16 @@ export function namedOperands(command: string, cwd: string): NamedOperands {
   };
 }
 
+export function namedPaths(command: string, cwd: string): string[] {
+  const { named, redirectedTo } = commandOperands(command, cwd);
+  const nodes = new Set([...redirectedTo.map((redirect) => redirect.node), ...named]);
+  return [...nodes].map((node) => {
+    const names: string[] = [];
+    for (let at: PathNode = node; at.parent !== undefined; at = at.parent) names.push(at.name);
+    return `/${names.reverse().join('/')}`;
+  });
+}
+
 export function redirectsOutputTo(
   command: string,
   cwd: string,
@@ -283,7 +293,7 @@ export function redirectsOutputTo(
 
 export type ExecSearch = NonNullable<OperationAttributes['exec_search']>;
 
-const MAX_CLASSIFIED_COMMAND_CHARS = 4096;
+export const MAX_CLASSIFIED_COMMAND_CHARS = 4096;
 
 const SEARCH_COMMANDS: ReadonlyMap<string, 'grep' | 'rg'> = new Map([
   ['grep', 'grep'],

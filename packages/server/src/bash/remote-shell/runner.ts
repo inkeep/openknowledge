@@ -16,6 +16,7 @@ import {
 import { ConnectionViews } from '../connection-views.ts';
 import { corpusMentions } from '../exec-backlinks.ts';
 import { checkMovesOnRunner, type RunnerReport, reportOnRunner } from '../exec-report.ts';
+import { type GivenPages, givenPages, pagesStillListed } from '../given-pages.ts';
 import { SearchClock } from '../search-clock.ts';
 import { SearchLiterals } from '../search-literals.ts';
 import {
@@ -146,7 +147,9 @@ export async function runRemoteShellRequest(
   },
 ): Promise<RemoteShellReply> {
   const now = deps.now ?? Date.now;
+  const receivedAt = now();
   const { tree, reads, replica } = await listedAt(request.tree, deps);
+  const given = givenPages(pagesStillListed(request.pages ?? [], tree.catalog), now, receivedAt);
   const views = new ConnectionViews(now);
   if (request.connectionId !== undefined) {
     const listed = new Set<string>(tree.catalog.map((entry) => entry.path));
@@ -162,6 +165,7 @@ export async function runRemoteShellRequest(
     store: runnerStore(request, tree, deps.main, replica, deps.assets),
     projectReads: reads,
     recalledTexts: recalled,
+    givenPages: given,
     readBudget: RUNNER_READ_BUDGET,
     command: request.command,
     ...(request.stdin === undefined ? {} : { stdin: request.stdin }),
@@ -208,6 +212,7 @@ export async function runRemoteShellRequest(
           replica,
           now,
           recalled,
+          given,
         })
       : undefined;
   return {
@@ -235,7 +240,7 @@ async function listedAt(
   readonly reads: BrainReadClient;
   readonly replica: RemoteShellReplica | undefined;
 }> {
-  const listed = ref === null ? undefined : await replica?.tree(ref.uploads);
+  const listed = ref === null ? undefined : await replica?.tree(ref);
   if (listed !== undefined) return { tree: listed, reads, replica };
   const tree = await main.tree();
   return ref === null || replica === undefined
@@ -252,7 +257,7 @@ function checkedAgainst(
   let holdsAll = false;
   const pagesReplicaLacks = async (): Promise<readonly string[] | undefined> => {
     if (holdsAll) return [];
-    const copy = await replica.tree(ref.uploads);
+    const copy = await replica.tree(ref);
     if (copy === undefined) return undefined;
     const held = new Map<string, string>(copy.catalog.map((entry) => [entry.id, entry.path]));
     const lacking = tree.catalog.filter((entry) => held.get(entry.id) !== entry.path);
@@ -263,7 +268,7 @@ function checkedAgainst(
     (await pagesReplicaLacks())?.length === 0 ? ask() : undefined;
   return {
     replica: {
-      tree: (uploads) => replica.tree(uploads),
+      tree: (at) => replica.tree(at),
       stats: (...asked) => onceItHoldsAll(() => replica.stats(...asked)),
       mentions: (texts, limit) => onceItHoldsAll(() => replica.mentions(texts, limit)),
     },
@@ -312,14 +317,17 @@ async function reportStagedRun(
     readonly replica: RemoteShellReplica | undefined;
     readonly now: () => number;
     readonly recalled: RecalledTexts;
+    readonly given: GivenPages;
   },
 ): Promise<RunnerReport | undefined> {
   using deadline = startReportDeadline(request.deadlineAt, deps.now);
   const store = runnerStore(request, tree, deps.main, deps.replica);
   return await reportOnRunner(
     {
-      ledger: withBrainReadTexts(store, deps.reads, deadline.signal, { recalled: deps.recalled })
-        .ledger,
+      ledger: withBrainReadTexts(store, deps.reads, deadline.signal, {
+        recalled: deps.recalled,
+        given: deps.given,
+      }).ledger,
       ...stagedAdvice(tree, run.changes),
     },
     { reads: run.reads, documents: run.changes.documents, adviseReads: report.adviseReads },

@@ -1081,6 +1081,10 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     return this.gen;
   }
 
+  listingVersion(): number {
+    return this.replica.version;
+  }
+
   onChange(listener: (discardedAssetIds?: readonly string[]) => void): () => void {
     this.changeListeners.add(listener);
     return () => {

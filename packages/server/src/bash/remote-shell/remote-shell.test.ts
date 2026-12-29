@@ -44,7 +44,7 @@ function wired(
   const shell = createRemoteShell(
     {
       async send(request, main, context) {
-        const sent = structuredClone(request);
+        const sent = structuredClone({ ...request, pages: await context.namedPages?.() });
         requests.push(sent);
         return structuredClone(await answer(sent, main, context));
       },
@@ -555,7 +555,7 @@ describe('a remote exec shell', () => {
     const before = { ...store.calls };
     const result = await runExecCall(
       { ...deps, shell },
-      { command: 'ls -l && cat notes.md', attribution, connectionId: 'conn-1' },
+      { command: 'ls -l && cat *.md', attribution, connectionId: 'conn-1' },
     );
     expect(result).toMatchObject({ kind: 'ran', run: { exitCode: 0 } });
     expect(result.kind === 'ran' && result.run.stdout).toContain('notes.md');
@@ -565,6 +565,259 @@ describe('a remote exec shell', () => {
     expect(store.calls.folderGraph - before.folderGraph).toBe(0);
     expect(store.calls.statStoredHeads - before.statStoredHeads).toBe(0);
     expect(copy.calls.statStoredHeads).toBeGreaterThan(0);
+  });
+
+  const unread = {
+    tree: async () => {
+      throw new Error('the runner should list nothing on main');
+    },
+    stats: async () => {
+      throw new Error('the runner should date nothing on main');
+    },
+  };
+  const NO_READS = readsOver(memoryStore({}));
+
+  function stopTheClock() {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+  }
+
+  test.each([
+    ['cat notes.md | head -1', '# Notes\n'],
+    ['sed -n 2p notes.md other.md', 'see [[other]]\n'],
+    ['cat notes.md deep/page.md | wc -l', '3\n'],
+    ['grep -c other notes.md', '1\n'],
+  ])(
+    'main sends the pages that `%s` names, and the runner reads and dates none itself',
+    async (command, stdout) => {
+      stopTheClock();
+      const files = {
+        'notes.md': '# Notes\nsee [[other]]\n',
+        'other.md': 'other\n',
+        'deep/page.md': 'deep\n',
+      };
+      const store = memoryStore(files, ['deep']);
+      const { shell } = wired(
+        store,
+        (request, main) =>
+          runRemoteShellRequest(request, {
+            main: { ...main, ...unread },
+            reads: NO_READS,
+            replica: { ...lagging, tree: replicaOf(store).tree },
+          }),
+        AT_VERSION,
+      );
+      expect(
+        await runExecCall({ ...testExecDeps(store), shell }, { command, attribution }),
+      ).toMatchObject({ kind: 'ran', run: { stdout, exitCode: 0 } });
+    },
+  );
+
+  test('a page the command names is read again once a second has passed, so a command that waits sees an edit', async () => {
+    const store = memoryStore({ 'status.md': 'waiting\n', 'later.md': 'later\n' });
+    let clock = 0;
+    const { shell } = wired(store, async (request, main) => {
+      const answer = runRemoteShellRequest(request, {
+        main: {
+          ...main,
+          stats: (names) => {
+            clock += 1_000;
+            return main.stats(names);
+          },
+        },
+        reads: readsOver(store),
+        now: () => clock,
+      });
+      store.editAfterMirror('status.md', (text) => {
+        text.delete(0, text.length);
+        text.insert(0, 'DONE\n');
+      });
+      store.catchUpMirror('status.md');
+      return answer;
+    });
+    expect(
+      await runExecCall(
+        { ...testExecDeps(store), shell },
+        {
+          command: 'cat status.md; for f in lat*; do [ -s $f ]; done; cat status.md',
+          attribution,
+        },
+      ),
+    ).toMatchObject({ kind: 'ran', run: { stdout: 'waiting\nDONE\n' } });
+  });
+
+  test.each(['nothing to do here\n', 'nothing to do here – yet\n'])(
+    'a named page that a search finds nothing in counts as unread, so a command cannot replace it unseen: %j',
+    async (notes) => {
+      stopTheClock();
+      const files = { 'plan.md': 'TODO write\n', 'notes.md': notes };
+      const store = memoryStore(files);
+      const { shell } = wired(store);
+      const exec = (command: string) =>
+        runExecCall(
+          { ...testExecDeps(store), shell },
+          { command, attribution, connectionId: 'conn-1', refuseUnreadOverwrites: true },
+        );
+      expect(await exec('grep -n TODO plan.md notes.md')).toMatchObject({
+        kind: 'ran',
+        run: { stdout: 'plan.md:1:TODO write\n', reads: [{ path: 'plan.md' }] },
+      });
+      expect(
+        await exec("grep -q '## Status' notes.md || printf '## Status\\n' > notes.md"),
+      ).toMatchObject({ kind: 'refused', run: { refusal: { code: 'overwrite-unread' } } });
+    },
+  );
+
+  test('main sends the text of a small page named after one that is too large to send', async () => {
+    const store = memoryStore({ 'log.md': 'x'.repeat(200 * 1024), 'today.md': 'today\n' });
+    const { shell, requests } = wired(store);
+    await runExecCall(
+      { ...testExecDeps(store), shell },
+      { command: 'cat today.md >> log.md', attribution },
+    );
+    expect(requests[0]?.pages?.map(({ path, text }) => [path, text?.content])).toEqual([
+      ['log.md', undefined],
+      ['today.md', 'today\n'],
+    ]);
+  });
+
+  test('a page the agent just grew past the limit is not sent, though the mirror still holds its small text', async () => {
+    const store = memoryStore({ 'log.md': 'small\n', 'today.md': 'today\n' });
+    const { shell, requests } = wired(store);
+    store.editAfterMirror('log.md', (text) => text.insert(0, 'x'.repeat(200 * 1024)));
+    store.recordWrite('conn-1', 'log.md');
+    await runExecCall(
+      { ...testExecDeps(store), shell },
+      { command: 'tail -1 log.md today.md', attribution, connectionId: 'conn-1' },
+    );
+    expect(requests[0]?.pages?.map(({ path, text }) => [path, text?.content])).toEqual([
+      ['log.md', undefined],
+      ['today.md', 'today\n'],
+    ]);
+  });
+
+  test('the runner reads a page itself when another page has taken its path since main sent it', async () => {
+    stopTheClock();
+    const sent = memoryStore({ 'notes.md': 'the page that was here\n' });
+    const here = memoryStore({ 'notes.md': 'the page that is here now\n' });
+    const catalogSnapshot = () =>
+      here.registry.catalogSnapshot().map((entry) => ({ ...entry, id: parseDocId('moved-here') }));
+    const since = { ...here, registry: { ...here.registry, catalogSnapshot } };
+    const { shell } = wired(
+      sent,
+      (request, main) =>
+        runRemoteShellRequest(request, {
+          main,
+          reads: readsOver(since),
+          replica: replicaOf(since),
+        }),
+      AT_VERSION,
+    );
+    expect(
+      await runExecCall({ ...testExecDeps(sent), shell }, { command: 'cat notes.md', attribution }),
+    ).toMatchObject({ kind: 'ran', run: { stdout: 'the page that is here now\n' } });
+  });
+
+  test('main sends no text for a page when another page has its path while main reads it', async () => {
+    const store = memoryStore({ 'notes.md': '# Notes\n' });
+    const { shell, requests } = wired(store);
+    const readMirroredHead = async () => ({
+      ok: true as const,
+      content: 'another page\n',
+      version: { epoch: 'of another page', seq: 1 },
+    });
+    await runExecCall(
+      {
+        ...testExecDeps({ ...store, corpus: { ...store.corpus, readMirroredHead } }),
+        shell,
+      },
+      { command: 'cat notes.md', attribution },
+    );
+    expect(requests[0]?.pages).toEqual([
+      { id: 'notes.md', path: 'notes.md', stat: expect.anything() },
+    ]);
+  });
+
+  test('the second a page stays fresh runs while the runner waits for the file list', async () => {
+    const store = memoryStore({ 'status.md': 'waiting\n' });
+    let clock = 0;
+    const replica: RemoteShellReplica = {
+      ...replicaOf(store),
+      async tree(at) {
+        clock += 1_000;
+        store.editAfterMirror('status.md', (text) => {
+          text.delete(0, text.length);
+          text.insert(0, 'DONE\n');
+        });
+        store.catchUpMirror('status.md');
+        return replicaOf(store).tree(at);
+      },
+    };
+    const { shell } = wired(
+      store,
+      (request, main) =>
+        runRemoteShellRequest(request, {
+          main,
+          reads: readsOver(store),
+          replica,
+          now: () => clock,
+        }),
+      AT_VERSION,
+    );
+    expect(
+      await runExecCall(
+        { ...testExecDeps(store), shell },
+        { command: 'cat status.md', attribution },
+      ),
+    ).toMatchObject({ kind: 'ran', run: { stdout: 'DONE\n' } });
+  });
+
+  test('a command runs although main could not read the page it names', async () => {
+    const store = memoryStore({ 'notes.md': '# Notes\n' });
+    const { shell, requests } = wired(store);
+    const corpus = {
+      ...store.corpus,
+      statStoredHeads: vi
+        .fn(store.corpus.statStoredHeads)
+        .mockRejectedValueOnce(new Error('damaged')),
+    };
+    expect(
+      await runExecCall(
+        { ...testExecDeps({ ...store, corpus }), shell },
+        { command: 'false && cat notes.md || echo done', attribution },
+      ),
+    ).toMatchObject({ kind: 'ran', run: { stdout: 'done\n' } });
+    expect(requests[0]?.pages).toEqual([]);
+  });
+
+  test('a search that matches a Greek capital inside a longer word counts the page as read', async () => {
+    stopTheClock();
+    const store = memoryStore({ 'notes.md': 'ΑΒΣΔ\n' });
+    const { shell } = wired(store);
+    expect(
+      await runExecCall(
+        { ...testExecDeps(store), shell },
+        { command: "grep -F 'ΑΒΣ' notes.md", attribution },
+      ),
+    ).toMatchObject({ kind: 'ran', run: { stdout: 'ΑΒΣΔ\n', reads: [{ path: 'notes.md' }] } });
+  });
+
+  test('main sends the page a heredoc writes to, whatever the words in its body', async () => {
+    const store = memoryStore({ 'notes.md': '# Notes\n', 'other.md': 'other\n' });
+    const { shell, requests } = wired(store);
+    const words = Array.from({ length: 2_000 }, (_, index) => `word${index}`).join(' ');
+    await runExecCall(
+      { ...testExecDeps(store), shell },
+      { command: `cat >> notes.md <<'EOF'\n- ${words}\nEOF`, attribution },
+    );
+    expect(requests[0]?.pages).toEqual([
+      expect.objectContaining({
+        path: 'notes.md',
+        text: expect.objectContaining({ content: '# Notes\n' }),
+      }),
+    ]);
   });
 
   test.each<[string, (store: ReturnType<typeof memoryStore>) => RemoteShellReplica]>([
@@ -593,7 +846,7 @@ describe('a remote exec shell', () => {
 
       const result = await runExecCall(
         { ...testExecDeps(store), shell },
-        { command: 'stat -c %s plan.md', attribution },
+        { command: 'stat -c %s pl*.md', attribution },
       );
 
       expect(result).toMatchObject({ kind: 'ran', run: { stdout: '7\n' } });
@@ -620,7 +873,7 @@ describe('a remote exec shell', () => {
 
     const result = await runExecCall(
       { ...testExecDeps(store), shell },
-      { command: 'stat -c "%s %n" notes.md z-new.md', attribution },
+      { command: 'stat -c "%s %n" *.md', attribution },
     );
 
     expect(result).toMatchObject({ kind: 'ran', run: { stdout: '8 notes.md\n4 z-new.md\n' } });
@@ -632,7 +885,7 @@ describe('a remote exec shell', () => {
     const replica: RemoteShellReplica = {
       ...replicaOf(store),
       async tree() {
-        const listed = await replicaOf(store).tree([]);
+        const listed = await replicaOf(store).tree(await AT_VERSION());
         store.remove('gone.md');
         return listed;
       },
@@ -646,7 +899,7 @@ describe('a remote exec shell', () => {
 
     const result = await runExecCall(
       { ...testExecDeps(store), shell },
-      { command: 'grep -L webhook gone.md kept.md', attribution },
+      { command: 'grep -L webhook *.md', attribution },
     );
 
     expect(result).toMatchObject({
@@ -737,7 +990,7 @@ describe('a remote exec shell', () => {
       const caughtUp = replicaOf(behind);
       const older = { id: parseDocId('just-made.md'), path: storedDocumentPath('older-name.md') };
       const listed = async () => {
-        const tree = await caughtUp.tree([]);
+        const tree = await caughtUp.tree(await AT_VERSION());
         return tree && replicaIs === 'that knows it by an older name'
           ? { ...tree, catalog: [...tree.catalog, older] }
           : tree;
@@ -864,6 +1117,18 @@ describe('a remote exec shell', () => {
     throw new Error(error instanceof Error ? error.message : String(error));
   };
 
+  const MAIN_CHECKS = 2;
+  const deniedAfter = (allowed: number, denial: Error) => {
+    let asked = 0;
+    return execAccess({
+      async require() {
+        asked += 1;
+        if (asked > allowed) throw denial;
+        return { assertCurrent() {} };
+      },
+    });
+  };
+
   test('a grant main refuses while the runner calls back reaches the agent as that refusal, not busy', async () => {
     const store = memoryStore({ 'notes.md': '# Notes\n' });
     const denial = new BrainActionDeniedError('permission');
@@ -877,26 +1142,31 @@ describe('a remote exec shell', () => {
         {
           command: 'cat notes.md',
           attribution,
-          actionAccess: execAccess({
-            async require() {
-              throw denial;
-            },
-          }),
+          actionAccess: deniedAfter(MAIN_CHECKS, denial),
         },
       ),
     ).rejects.toBe(denial);
   });
 
-  const deniedAfter = (allowed: number, denial: Error) => {
-    let asked = 0;
-    return execAccess({
-      async require() {
-        asked += 1;
-        if (asked > allowed) throw denial;
-        return { assertCurrent() {} };
-      },
-    });
-  };
+  test.each([
+    ['before the command', 0],
+    ['while it waited for a runner', 1],
+  ])(
+    'a command by someone whose access was removed %s reaches no runner and reads no page',
+    async (_when, checks) => {
+      const store = memoryStore({ 'notes.md': '# Notes\n' });
+      const denial = new BrainActionDeniedError('permission');
+      const { shell, requests } = wired(store);
+      await expect(
+        runExecCall(
+          { ...testExecDeps(store), shell },
+          { command: 'cat notes.md', attribution, actionAccess: deniedAfter(checks, denial) },
+        ),
+      ).rejects.toBe(denial);
+      expect(requests).toEqual([]);
+      expect(store.counts).toEqual({ mirrorReads: 0, headReads: 0, replays: 0 });
+    },
+  );
 
   test('a grant main refuses to the read replica for a runner command reaches the agent as that refusal, not busy', async () => {
     const store = memoryStore({ 'notes.md': '# Notes\n' });
@@ -908,7 +1178,7 @@ describe('a remote exec shell', () => {
     await expect(
       runExecCall(
         { ...testExecDeps(store), shell },
-        { command: 'cat notes.md', attribution, actionAccess: deniedAfter(0, denial) },
+        { command: 'cat notes.md', attribution, actionAccess: deniedAfter(MAIN_CHECKS, denial) },
       ),
     ).rejects.toBe(denial);
   });
@@ -923,7 +1193,7 @@ describe('a remote exec shell', () => {
     await expect(
       runExecCall(
         { ...testExecDeps(store), shell },
-        { command: 'cat notes.md', attribution, actionAccess: deniedAfter(0, denial) },
+        { command: 'cat notes.md', attribution, actionAccess: deniedAfter(MAIN_CHECKS, denial) },
       ),
     ).rejects.toBe(denial);
   });
@@ -937,7 +1207,7 @@ describe('a remote exec shell', () => {
     await expect(
       runExecCall(
         { ...testExecDeps(store), shell },
-        { command: 'ls -l', attribution, actionAccess: deniedAfter(1, denial) },
+        { command: 'ls -l', attribution, actionAccess: deniedAfter(MAIN_CHECKS + 1, denial) },
       ),
     ).resolves.toMatchObject({ kind: 'refused', run: { refusal: { code: 'read-failed' } } });
   });
@@ -952,7 +1222,7 @@ describe('a remote exec shell', () => {
     expect(
       await runExecCall(
         { ...testExecDeps(store), shell },
-        { command: 'cat notes.md', attribution, actionAccess: deniedAfter(0, outage) },
+        { command: 'cat notes.md', attribution, actionAccess: deniedAfter(MAIN_CHECKS, outage) },
       ),
     ).toMatchObject({ kind: 'busy', error: { code: 'brain-busy' } });
   });
@@ -967,7 +1237,7 @@ describe('a remote exec shell', () => {
     expect(
       await runExecCall(
         { ...testExecDeps(store), shell },
-        { command: 'cat notes.md', attribution, actionAccess: deniedAfter(0, denial) },
+        { command: 'cat notes.md', attribution, actionAccess: deniedAfter(MAIN_CHECKS, denial) },
       ),
     ).toMatchObject({ kind: 'busy', error: { code: 'brain-busy' } });
   });
