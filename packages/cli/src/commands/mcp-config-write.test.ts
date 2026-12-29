@@ -413,6 +413,50 @@ describe('writeUserMcpConfigs', () => {
     expect(config.mcpServers['openknowledge']).toEqual(CANONICAL);
   });
 
+  it('declines a Codex server defined by an array of tables without changing the file', async () => {
+    const path = resolveCodexConfigPath({ home: fakeHome, env: {} });
+    const original = '[[mcp_servers.openknowledge]]\ncommand = "old"\n';
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, original);
+
+    const [result] = await writeUserMcpConfigs({ editors: ['codex'], home: fakeHome });
+
+    expect(result).toMatchObject({ action: 'declined', declineReason: 'unparseable' });
+    expect(readFileSync(path, 'utf-8')).toBe(original);
+    expect(readExistingMcpEntry(EDITOR_TARGETS.codex, '', fakeHome)).toBeNull();
+  });
+
+  it.each([
+    ['a scalar', 'false'],
+    ['a plain array', '["old"]'],
+  ])('replaces a Codex server defined by %s with a working entry', async (_, value) => {
+    const path = resolveCodexConfigPath({ home: fakeHome, env: {} });
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `[mcp_servers]\nopenknowledge = ${value}\n`);
+
+    const [result] = await writeUserMcpConfigs({ editors: ['codex'], home: fakeHome });
+
+    expect(result.action).toBe('overwritten');
+    expect(readExistingMcpEntry(EDITOR_TARGETS.codex, '', fakeHome)).toEqual(CANONICAL);
+  });
+
+  it('updates a Codex server table and preserves its bytes on an identical write', async () => {
+    const path = resolveCodexConfigPath({ home: fakeHome, env: {} });
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, '[mcp_servers.openknowledge]\ncommand = "old"\n');
+    const options: UserMcpConfigsOptions = { editors: ['codex'], home: fakeHome };
+
+    const [first] = await writeUserMcpConfigs(options);
+    expect(first.action).toBe('overwritten');
+    const written = readFileSync(path, 'utf-8');
+    expect(readExistingMcpEntry(EDITOR_TARGETS.codex, '', fakeHome)).toEqual(CANONICAL);
+
+    const [second] = await writeUserMcpConfigs(options);
+    expect(second.action).toBe('overwritten');
+    expect(readFileSync(path, 'utf-8')).toBe(written);
+    expect(readExistingMcpEntry(EDITOR_TARGETS.codex, '', fakeHome)).toEqual(CANONICAL);
+  });
+
   it('adds the Cloud launcher beside the unchanged Stable entry', async () => {
     const claudePath = resolveClaudeCodeConfigPath({ home: fakeHome });
     const options: UserMcpConfigsOptions = { editors: ['claude'], home: fakeHome };

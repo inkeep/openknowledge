@@ -201,8 +201,9 @@ function upsertTomlMcpConfig(
   let result: TomlUpsertResult;
   let source = body;
   let replacing = false;
+  let existing: Record<string, unknown> | undefined;
   try {
-    const existing = existingTomlEntry(engine, body, topLevelKey, serverName);
+    existing = existingTomlEntry(engine, body, topLevelKey, serverName);
     if (pruneOnly) {
       let pruned = body;
       for (const key of existing === undefined ? [] : droppedManagedKeys(existing, entry)) {
@@ -235,6 +236,8 @@ function upsertTomlMcpConfig(
   }
 
   const newText = `${bom}${keepLineEndings(source, result.text)}`;
+  const leftUnsupportedEntry = existing === undefined && result.existed && newText === raw;
+  if (leftUnsupportedEntry) return { kind: 'declined', reason: 'unparseable' };
 
   if (newText !== raw) {
     atomicWriteFileSync(configPath, newText, { mode: existingFileMode(configPath) });
