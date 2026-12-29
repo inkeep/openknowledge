@@ -22,7 +22,16 @@ async function openDocument(page: Page, baseURL: string, documentPath: string): 
 
 const editorOf = (page: Page) => page.locator('.ProseMirror:not(.composer-prosemirror)');
 
-async function readFromSearch(page: Page, target: string) {
+async function clipboardFormats(page: Page) {
+  return page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    if (!item) throw new Error('The clipboard is empty');
+    const read = async (type: string) => (await item.getType(type)).text();
+    return { text: await read('text/plain'), html: await read('text/html') };
+  });
+}
+
+async function openFromSearch(page: Page, target: string) {
   await page.keyboard.press('ControlOrMeta+k');
   await page
     .getByRole('dialog', { name: 'Workspace Command Palette' })
@@ -30,6 +39,10 @@ async function readFromSearch(page: Page, target: string) {
     .fill(target);
   await expect(page.getByTestId(`command-palette-nav-file-${target}`)).toBeVisible();
   await page.keyboard.press('Enter');
+}
+
+async function readFromSearch(page: Page, target: string) {
+  await openFromSearch(page, target);
   const reader = page.getByRole('region', { name: target });
   await expect(reader).toBeFocused();
   return reader;
@@ -75,6 +88,150 @@ for (const mode of ['Page content', 'Markdown source']) {
     await expect(editor).toContainText('apples first');
   });
 }
+
+test('Select All after opening a text file from search copies only the file', async ({
+  api,
+  page,
+  workerServer,
+}) => {
+  const target = 'stock.json';
+  const text = JSON.stringify({ apples: 12, pears: 7 }, null, 2);
+  await api.seedDocs([
+    { name: 'market.md', markdown: 'Market day' },
+    { name: target, markdown: text },
+  ]);
+  await page.context().grantPermissions(['clipboard-read'], { origin: workerServer.baseURL });
+  await openDocument(page, workerServer.baseURL, 'market.md');
+  await editorOf(page).getByText('Market day').click();
+  await openFromSearch(page, target);
+  const reader = page.getByRole('region', { name: target, exact: true }).locator('.cm-scroller');
+  await expect(reader).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  const marked = await page.evaluate(() => document.getSelection()?.toString());
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('ControlOrMeta+c');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+  expect(marked).toBe(`\n${text}\n`);
+  await page.keyboard.type('z');
+  await expect(reader).toBeFocused();
+  expect(await sourceText(page, target)).toBe(text);
+});
+
+test('Select All after switching back from Markdown copies the formatted page without editing it', async ({
+  api,
+  page,
+  workerServer,
+}) => {
+  const target = 'stalls.md';
+  const markdown = 'Visit **Oak** and [Pine](https://example.com) %%draft%% today.\n';
+  await api.seedDocs([{ name: target, markdown }]);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: workerServer.baseURL,
+  });
+  await openDocument(page, workerServer.baseURL, target);
+  const visual = page.getByRole('textbox', { name: 'Page content' });
+  await visual.getByText('Visit').click();
+  await page.keyboard.press('ControlOrMeta+Alt+m');
+  await page.getByRole('textbox', { name: 'Markdown source' }).getByText('Visit').click();
+  await page.keyboard.press('ControlOrMeta+Alt+m');
+  await expect(visual).toBeVisible();
+  await expect(page.locator('body')).toBeFocused();
+
+  const copy = async (adjustment?: string) => {
+    await page.evaluate(() => navigator.clipboard.writeText('before copy'));
+    await page.keyboard.press('ControlOrMeta+a');
+    if (adjustment) await page.keyboard.press(adjustment);
+    await page.keyboard.press('ControlOrMeta+c');
+    const { text, html } = await clipboardFormats(page);
+    return { text, html: html.replace(/ data-ok-copy="[^"]+"/, '') };
+  };
+  const reading = await copy();
+  expect(await copy('Shift+ArrowLeft')).toEqual(reading);
+  await page.keyboard.type('z');
+  await expect(page.locator('body')).toBeFocused();
+  expect(await sourceText(page, target)).toBe(markdown);
+  await visual.getByText('Visit').click();
+  const editing = await copy();
+  expect(editing.text).toBe('Visit **Oak** and [Pine](https://example.com)  today.\n');
+  expect(reading).toEqual(editing);
+});
+
+test('Select All after returning from chat in a narrow window copies only the page', async ({
+  api,
+  page,
+  workerServer,
+}) => {
+  const target = 'grove.md';
+  const markdown = 'Six **trees** in the grove.\n';
+  await api.seedDocs([{ name: target, markdown }]);
+  await page.setViewportSize({ width: 720, height: 790 });
+  await page.context().grantPermissions(['clipboard-read'], { origin: workerServer.baseURL });
+  await openDocument(page, workerServer.baseURL, target);
+  const visual = editorOf(page).getByText('Six');
+  await visual.click();
+  await page.getByTestId('header-pane-button-agents').click();
+  await expect(visual).toBeHidden();
+  await page.getByTestId('header-pane-button-editor').click();
+  await expect(visual).toBeVisible();
+  await expect(page.locator('[data-editor-region]')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(markdown);
+});
+
+for (const [kind, target] of [
+  ['page over the editing limit', 'ledger.md'],
+  ['file of an unknown kind', 'ledger.dat'],
+] as const) {
+  test(`Select All on a read-only ${kind} copies past the visible lines`, async ({
+    page,
+    workerServer,
+  }) => {
+    const path = join(workerServer.contentDir, target);
+    const text = `# Ledger\n\n${'One crate of apples.\n'.repeat(30_000)}End of ledger.\n`;
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: workerServer.baseURL,
+    });
+    await writeFile(path, text);
+    const copiesAll = async () => {
+      await page.evaluate(() => navigator.clipboard.writeText('before copy'));
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.press('ControlOrMeta+c');
+      return (await page.evaluate(() => navigator.clipboard.readText())) === text;
+    };
+    try {
+      await page.goto(`${workerServer.baseURL}/#/${target}`);
+      const viewer = page.locator('[data-text-viewer]');
+      await expect(viewer.getByRole('textbox', { name: target })).toContainText('Ledger');
+      await expect(page.locator('body')).toBeFocused();
+      expect(await copiesAll()).toBe(true);
+      await viewer.locator('.cm-lineNumbers').getByText('3', { exact: true }).click();
+      await expect(viewer.locator('.cm-scroller')).toBeFocused();
+      expect(await copiesAll()).toBe(true);
+    } finally {
+      await page.close();
+      await rm(path);
+    }
+  });
+}
+
+test('Select All with a version from the Timeline open does not take the page under it', async ({
+  api,
+  page,
+  workerServer,
+}) => {
+  const target = 'recipe.md';
+  await api.seedDocs([{ name: target, markdown: 'Two pears.\n' }]);
+  await openDocument(page, workerServer.baseURL, target);
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByTestId('timeline-entry-open').first().click();
+  const version = page.getByTestId('timeline-diff-pane');
+  await version.getByText('Two pears.').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  expect(
+    await version.evaluate((pane) => document.getSelection()?.getRangeAt(0).intersectsNode(pane)),
+  ).toBe(true);
+});
 
 test('copying a page for reading leaves its embedded source box alone', async ({
   page,
@@ -137,12 +294,7 @@ test('words taken with the keys in one window paste into another as they look, o
   await expect.poll(() => savedIn(to)).toBe(source);
 
   await other.context().grantPermissions(['clipboard-read'], { origin: workerServer.baseURL });
-  const publicFormats = await other.evaluate(async () => {
-    const [item] = await navigator.clipboard.read();
-    if (!item) throw new Error('The clipboard is empty');
-    const read = async (type: string) => (await item.getType(type)).text();
-    return { text: await read('text/plain'), html: await read('text/html') };
-  });
+  const publicFormats = await clipboardFormats(other);
   expect(publicFormats.text).toBe('Plain **bold** and [linked](https://example.com)  words.\n');
   expect(publicFormats.html).toMatch(/<strong[^>]*style="[^"]*font-weight[^>]*>bold/);
   expect(publicFormats.html).not.toContain('private');

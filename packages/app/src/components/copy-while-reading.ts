@@ -1,25 +1,33 @@
+import type { EditorView } from '@codemirror/view';
 import { AllSelection } from '@tiptap/pm/state';
-import { type RefObject, useLayoutEffect } from 'react';
+import { type RefObject, useEffectEvent, useLayoutEffect } from 'react';
 import { getVisibleEditorForDoc } from '@/editor/active-editor';
-import { getMarkdownSourceViewForDoc } from '@/editor/full-page-cm-views';
+import { type FullPageCmEntry, getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { matchesPrimaryModifier, shortcutKey } from '@/lib/keyboard-shortcuts';
+import { canTakeFocus } from './editor-destination-focus';
 
 interface PageBeingRead {
   readonly content: HTMLElement;
-  readonly whileAllIsSelected: (run: () => void) => void;
+  readonly copy: (clipboard: DataTransfer) => void;
 }
 
-function pageInSource(documentPath: string): PageBeingRead | undefined {
-  const view = getMarkdownSourceViewForDoc(documentPath);
-  if (!view) return undefined;
+function textFile(view: EditorView): PageBeingRead {
   return {
     content: view.contentDOM,
-    whileAllIsSelected: (run) => {
+    copy: (clipboard) => clipboard.setData('text/plain', view.state.sliceDoc()),
+  };
+}
+
+function pageInSource({ view, host }: FullPageCmEntry): PageBeingRead {
+  if (host !== 'sourceEditor') return textFile(view);
+  return {
+    content: view.contentDOM,
+    copy: (clipboard) => {
       const { selection, doc } = view.state;
       view.dispatch({ selection: { anchor: 0, head: doc.length } });
-      run();
+      copyThroughEditor(view.contentDOM, clipboard);
       view.dispatch({ selection });
     },
   };
@@ -31,10 +39,10 @@ function pageAsShown(documentPath: string): PageBeingRead | undefined {
   if (!view) return undefined;
   return {
     content: view.dom,
-    whileAllIsSelected: (run) => {
+    copy: (clipboard) => {
       const { state } = view;
       view.updateState(state.apply(state.tr.setSelection(new AllSelection(state.doc))));
-      run();
+      copyThroughEditor(view.dom, clipboard);
       view.updateState(state);
     },
   };
@@ -53,13 +61,69 @@ export function useCopyWhileReading(
   documentPath: string | null,
   mode: EditorModeValue,
 ): void {
-  useLayoutEffect(() => {
+  useReadingSelection(documentPath !== null, () => {
     const reader = pane.current;
     if (documentPath === null || !reader) return;
-    const pageBeingRead = () => {
-      if (document.activeElement !== reader) return undefined;
-      const page = mode === 'source' ? pageInSource(documentPath) : pageAsShown(documentPath);
-      return page && reader.contains(page.content) ? page : undefined;
+    const source = getFullPageCmEntryForDoc(documentPath);
+    const page =
+      source && (mode === 'source' || source.host !== 'sourceEditor')
+        ? pageInSource(source)
+        : pageAsShown(documentPath);
+    if (page && reader.contains(page.content) && isBeingRead(page.content)) return page;
+  });
+}
+
+export function useCopyFromTextViewer(view: RefObject<EditorView | null>): void {
+  useReadingSelection(true, () => {
+    const current = view.current;
+    if (current && isBeingRead(current.contentDOM)) return textFile(current);
+  });
+}
+
+function isBeingRead(content: HTMLElement): boolean {
+  const focused = document.activeElement;
+  return (
+    focused !== null &&
+    focused !== content &&
+    focused.contains(content) &&
+    content.closest('[data-editor-pane-focused]') !== null &&
+    content.closest('[data-page-covered]') === null &&
+    canTakeFocus(content)
+  );
+}
+
+function isAllMarked(content: HTMLElement): boolean {
+  const selection = document.getSelection();
+  if (selection?.rangeCount !== 1) return false;
+  const marked = selection.getRangeAt(0);
+  const all = document.createRange();
+  all.selectNode(content);
+  return (
+    marked.compareBoundaryPoints(Range.START_TO_START, all) <= 0 &&
+    marked.compareBoundaryPoints(Range.END_TO_END, all) >= 0
+  );
+}
+
+const KEYS_THAT_STRETCH_A_SELECTION = [
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+];
+
+function useReadingSelection(enabled: boolean, resolve: () => PageBeingRead | undefined): void {
+  const pageBeingRead = useEffectEvent(resolve);
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const keepAllMarked = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !event.shiftKey) return;
+      if (!KEYS_THAT_STRETCH_A_SELECTION.includes(event.key)) return;
+      const page = pageBeingRead();
+      if (page && isAllMarked(page.content)) event.preventDefault();
     };
     const selectPage = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
@@ -77,14 +141,15 @@ export function useCopyWhileReading(
       const { clipboardData } = event;
       if (event.defaultPrevented || !event.bubbles || !clipboardData) return;
       const page = pageBeingRead();
-      if (!page || !document.getSelection()?.containsNode(page.content)) return;
+      if (!page || !isAllMarked(page.content)) return;
       event.preventDefault();
-      page.whileAllIsSelected(() => copyThroughEditor(page.content, clipboardData));
+      page.copy(clipboardData);
     };
     const listening = new AbortController();
     const { signal } = listening;
-    reader.addEventListener('keydown', selectPage, { signal });
+    document.addEventListener('keydown', selectPage, { signal });
+    document.addEventListener('keydown', keepAllMarked, { capture: true, signal });
     document.addEventListener('copy', copyPage, { capture: true, signal });
     return () => listening.abort();
-  }, [pane, documentPath, mode]);
+  }, [enabled]);
 }

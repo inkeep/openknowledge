@@ -9,6 +9,7 @@ import { codeMirrorContentAttributes } from '@/editor/code-mirror-content-attrib
 import { okCmTheme, okSyntaxHighlight } from '@/editor/extensions/cm-theme';
 import { type AssetTextRefusal, isUnreadableAsText } from '@/lib/asset-text-client';
 import { cn } from '@/lib/utils';
+import { useCopyFromTextViewer } from './copy-while-reading';
 import { FileViewerRegion } from './file-viewer-region';
 import { indentUnitFromDocument } from './indent-unit-from-document';
 import { loadCodeHighlight, textViewerLanguage } from './text-viewer-languages';
@@ -72,6 +73,7 @@ export function TextViewer({
   const fetchState = useViewerText(source);
   const loadedContent = fetchState.status === 'loaded' ? fetchState.content : undefined;
   const live = source.livePath !== undefined;
+  useCopyFromTextViewer(viewRef);
   const ready = loadedContent !== undefined;
   const snapshotContent = live ? undefined : loadedContent;
   const incomingText = live ? loadedContent : initialDraft;

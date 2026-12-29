@@ -449,12 +449,14 @@ function DocumentFrame({
   activityMount,
   above,
   covers,
+  pageCovered = false,
   composer,
   footer,
 }: {
   activityMount: ReactNode;
   above?: ReactNode;
   covers?: ReactNode;
+  pageCovered?: boolean;
   composer?: ReactNode;
   footer?: ReactNode;
 }) {
@@ -462,7 +464,7 @@ function DocumentFrame({
     <div className="relative flex h-full flex-col">
       {above}
       <div className="relative min-h-0 flex-1">
-        <div className="relative h-full">
+        <div className="relative h-full" data-page-covered={pageCovered || undefined}>
           {activityMount}
           {covers}
         </div>
@@ -1646,7 +1648,7 @@ function EditorAreaInner({
         );
     }
   } else {
-    const showTimelineDiff = timelineDiff && timelineDiff.documentPath === activePath;
+    const showTimelineDiff = timelineDiff !== null && timelineDiff.documentPath === activePath;
     if (showTimelineDiff) coveredPath = activePath;
     const showBottomComposer = composerAllowed && !showTimelineDiff;
     const externalSkillEdit = activePath ? parseExternalSkillPath(activePath) : null;
@@ -1703,6 +1705,7 @@ function EditorAreaInner({
               ) : null}
             </>
           }
+          pageCovered={showTimelineDiff}
           composer={
             showBottomComposer ? (
               <BottomComposer

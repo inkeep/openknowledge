@@ -3943,6 +3943,15 @@ html:not([data-color-theme]) .cm-editor .cm-selectionBackground {
   background-color: var(--accent);
 }
 
+:is(.source-editor, [data-text-doc-editor], [data-mermaid-doc-editor], [data-text-viewer])
+  .cm-editor:not(.cm-focused)
+  .cm-line {
+  &::selection,
+  & ::selection {
+    @apply bg-(--selection-soft)!;
+  }
+}
+
 .ok-prop-codemirror {
   width: 100%;
   min-height: 4rem;

@@ -61,6 +61,7 @@ const lineAtTop = (region: Locator) =>
 test('pages dragged into panes save apart, come back after a reload, and take an agent’s write while a narrow window hides them', async ({
   page,
   api,
+  workerServer,
 }) => {
   const id = randomUUID().slice(0, 8);
   const pages = ['alpha', 'bravo', 'charlie'].map((label) => ({
@@ -106,6 +107,16 @@ test('pages dragged into panes save apart, come back after a reload, and take an
       Math.max(...(await paneWidths(page)).map((width, index) => Math.abs(width - resized[index]))),
     )
     .toBeLessThanOrEqual(2);
+
+  await page.context().grantPermissions(['clipboard-read'], { origin: workerServer.baseURL });
+  await expect(page.locator('body')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('ControlOrMeta+c');
+  expect(
+    (await page.evaluate(() => navigator.clipboard.readText())).trim(),
+    'Select All and Copy after a reload take the page of the active pane',
+  ).toBe((await readDocument(page, bravo.name)).trim());
 
   await pane(page, 1)
     .getByTestId('editor-scroll-container')
