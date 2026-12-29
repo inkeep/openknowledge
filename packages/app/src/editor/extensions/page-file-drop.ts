@@ -8,8 +8,9 @@ import { positionOutsideSelfClosingComponent } from './self-closing-component-se
 
 function insertDroppedFiles(editor: Editor, files: readonly File[], pos: number): void {
   const insertPos = positionOutsideSelfClosingComponent(editor.state.doc, pos);
+  const batch = Symbol();
   for (const file of files) {
-    uploadAndInsert(file, editor, insertPos, { entry: 'drop' });
+    uploadAndInsert(file, editor, insertPos, { entry: 'drop', batch });
   }
 }
 

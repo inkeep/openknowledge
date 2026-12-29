@@ -129,7 +129,7 @@ test('an inline picture dragged into another page is uploaded there and stays in
       expect.objectContaining({ name: 'map.svg' }),
       other,
       'Plan'.length + 1,
-      { entry: 'drop' },
+      { entry: 'drop', batch: expect.any(Symbol) },
     );
     const [file] = vi.mocked(uploadAndInsert).mock.lastCall ?? [];
     expect(await file?.text()).toContain('<svg');

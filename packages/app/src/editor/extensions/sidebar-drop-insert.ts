@@ -287,18 +287,20 @@ export const SidebarDropInsert = Extension.create<{ documentPath: string }>({
 
 function insertSidebarDrop(view: EditorView, event: DragEvent, documentPath: string): void {
   const payloads = droppedThisWindowSidebarDragPayloads(event.dataTransfer);
-  const nodes = sidebarDropReferences(payloads).map((reference) =>
-    view.state.schema.nodeFromJSON(existingPathInsertContent(reference, documentPath)),
-  );
-  const [node] = nodes;
-  if (!node) return;
+  const references = sidebarDropReferences(payloads);
+  if (references.length === 0) return;
   const coords = { left: event.clientX, top: event.clientY };
-  const dropped = sidebarDropTarget(view, coords, nodes.length);
+  const dropped = sidebarDropTarget(view, coords, references.length);
   if (dropped === null) return;
+  const destination = cellAround(view.state.doc.resolve(dropped.pos)) ? 'tableCell' : 'page';
+  const nodes = references.map((reference) =>
+    view.state.schema.nodeFromJSON(existingPathInsertContent(reference, documentPath, destination)),
+  );
   if (nodes.length > 1) {
     insertOnOwnLines(view, dropped, nodes);
     return;
   }
+  const [node] = nodes;
   const target = dropped.pos;
   const tr = view.state.tr.replaceRangeWith(target, target, node);
   const insertMap = tr.mapping.maps.at(-1);

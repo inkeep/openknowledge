@@ -79,7 +79,11 @@ export function sidebarDropSourceText(
   fromDocumentPath: string,
   { slideDeck = false }: { slideDeck?: boolean } = {},
 ): string {
-  const content = existingPathInsertContent(reference, fromDocumentPath, { slideDeck });
+  const content = existingPathInsertContent(
+    reference,
+    fromDocumentPath,
+    slideDeck ? 'slideDeck' : 'page',
+  );
   const block: JSONContent = isInlineContent(content)
     ? { type: 'paragraph', content: [content] }
     : content;

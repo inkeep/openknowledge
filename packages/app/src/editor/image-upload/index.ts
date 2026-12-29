@@ -31,8 +31,14 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import {
   AbstractType,
   createAbsolutePositionFromRelativePosition,
+  createID,
+  type Doc,
+  getItem,
   type Item,
+  isDeleted,
+  mergeDeleteSets,
   RelativePosition,
+  type UndoManager,
 } from 'yjs';
 import { type AnchoredRange, anchorRange, moveAnchoredRange } from '@/comments/anchored-range';
 import { renderFilePath } from '@/components/entity-name';
@@ -60,6 +66,7 @@ import { holdPage } from '../page-holds.ts';
 import { caretAfterBlock, caretOnLineBelow } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
 import { CELL_NODES } from '../table-cell-context.ts';
+import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
 import {
   isYSyncTransaction,
@@ -111,7 +118,12 @@ interface OwnedUploadLink {
   readonly insertedText: string;
 }
 
+type UndoStep = UndoManager['undoStack'][number];
+
 interface PendingUpload {
+  readonly batch: symbol;
+  readonly batchesBefore: ReadonlySet<symbol>;
+  readonly stepBefore: UndoStep | undefined;
   readonly anchors: readonly RelativePosition[] | null;
   readonly isWriterWaiting: boolean;
   readonly isAtCaret: boolean;
@@ -160,6 +172,8 @@ function createSkeletonWidget(file?: File): HTMLElement {
 type UploadMeta =
   | {
       type: 'add';
+      batch: symbol;
+      stepBefore: UndoStep | undefined;
       id: string;
       pos: number;
       widget: HTMLElement;
@@ -167,6 +181,7 @@ type UploadMeta =
       focusedAtStart: Element | null;
     }
   | { type: 'remove'; id: string }
+  | { type: 'take-back'; batch: symbol }
   | { type: 'link'; id: string; owned: OwnedUploadLink }
   | { type: 'retarget' }
   | { type: 'unlink'; id: string };
@@ -304,6 +319,7 @@ function landingUploadOf(meta: UploadMeta | undefined): string | undefined {
     case 'link':
       return meta.id;
     case 'add':
+    case 'take-back':
     case 'retarget':
     case 'unlink':
     case undefined:
@@ -313,16 +329,17 @@ function landingUploadOf(meta: UploadMeta | undefined): string | undefined {
   }
 }
 
+function itemsAround(parent: Item['parent']): Item[] {
+  const around: Item[] = [];
+  for (let at = parent; at instanceof AbstractType && at._item; at = at._item.parent)
+    around.push(at._item);
+  return around;
+}
+
 function placeAndItsEnclosingBlocks(sync: YSyncPositions, pos: number): RelativePosition[] {
   const place = toRelativePosition(sync, pos);
-  const anchors = [place];
-  let enclosing: Item | null =
-    createAbsolutePositionFromRelativePosition(place, sync.doc)?.type._item ?? null;
-  while (enclosing !== null) {
-    anchors.push(new RelativePosition(null, null, enclosing.id));
-    enclosing = enclosing.parent instanceof AbstractType ? enclosing.parent._item : null;
-  }
-  return anchors;
+  const parent = createAbsolutePositionFromRelativePosition(place, sync.doc)?.type ?? null;
+  return [place, ...itemsAround(parent).map(({ id }) => new RelativePosition(null, null, id))];
 }
 
 function innermostRemaining(
@@ -355,9 +372,12 @@ function pendingUploadsAfter(
   const landingPos = landing === undefined ? undefined : uploadsInPageOrder.get(landing)?.pos;
   const [landed] = landingPos === undefined ? [] : insertedRanges(tr, -1);
   const isWriterBusy = isStepOfWriter(tr);
+  const history = undoManagerOf(oldState);
+  const undone = history?.undoing ? history.currStackItem : null;
   const mapped = new Map<string, PendingUpload>();
   let shownBeforeLanding = true;
   for (const [id, pending] of uploadsInPageOrder) {
+    if (undone?.meta.has(pending.batch)) continue;
     const upload = { ...pending, isWriterWaiting: pending.isWriterWaiting && !isWriterBusy };
     const { pos, anchors } = upload;
     if (!tr.docChanged) {
@@ -433,6 +453,11 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
       switch (meta?.type) {
         case 'add':
           uploads.set(meta.id, {
+            batch: meta.batch,
+            batchesBefore: new Set(
+              Array.from(uploads.values(), ({ batch }) => batch).filter((b) => b !== meta.batch),
+            ),
+            stepBefore: meta.stepBefore,
             pos: tr.mapping.map(meta.pos),
             widget: meta.widget,
             anchors: null,
@@ -447,6 +472,9 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
           break;
         case 'remove':
           uploads.delete(meta.id);
+          break;
+        case 'take-back':
+          for (const [id, { batch }] of uploads) if (batch === meta.batch) uploads.delete(id);
           break;
         case 'unlink':
           links.delete(meta.id);
@@ -469,6 +497,33 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
     },
   },
 });
+
+function placeInHistory(
+  undoStack: readonly UndoStep[],
+  { stepBefore, batchesBefore }: PendingUpload,
+): number {
+  const start = undoStack.findIndex((step) => step === stepBefore) + 1;
+  const place = undoStack.findIndex(
+    ({ meta }, at) => at >= start && ![...batchesBefore].some((batch) => meta.has(batch)),
+  );
+  return place === -1 ? undoStack.length : place;
+}
+
+export function newestWaitingBatch(
+  state: EditorState,
+): { readonly batch: symbol; readonly place: number } | undefined {
+  const waiting = [...(uploadPluginKey.getState(state)?.uploads.values() ?? [])];
+  const newest = waiting.find(({ batch }) =>
+    waiting.every((other) => !other.batchesBefore.has(batch)),
+  );
+  const undoStack = undoManagerOf(state)?.undoStack;
+  if (!newest || !undoStack) return undefined;
+  return { batch: newest.batch, place: placeInHistory(undoStack, newest) };
+}
+
+export function takeBackWaitingBatch(view: EditorView, batch: symbol): void {
+  view.dispatch(view.state.tr.setMeta(uploadPluginKey, { type: 'take-back', batch }));
+}
 
 function parentDir(path: string): string {
   const idx = path.lastIndexOf('/');
@@ -690,7 +745,11 @@ export async function uploadAndInsert(
   file: File,
   editor: Editor,
   insertPos: number,
-  origin: { readonly entry?: EditorUploadEntry; readonly intake?: PastedUploadIntake } = {},
+  origin: {
+    readonly entry?: EditorUploadEntry;
+    readonly batch?: symbol;
+    readonly intake?: PastedUploadIntake;
+  } = {},
 ): Promise<void> {
   if (!admitAssetUpload(editor, [file])) return;
   const parentPath = documentPathFromEditor(editor);
@@ -707,9 +766,13 @@ export async function uploadAndInsert(
   const place = isOwnBlock(file.name) ? aboveEmptyLine(editor.state, insertPos) : insertPos;
 
   const skeletonWidget = createSkeletonWidget(file);
+  const history = undoManagerOf(editor.state);
+  history?.stopCapturing();
   editor.view.dispatch(
     editor.state.tr.setMeta(uploadPluginKey, {
       type: 'add',
+      batch: origin.batch ?? Symbol(),
+      stepBefore: history?.undoStack.at(-1),
       id: uploadId,
       pos: place,
       widget: skeletonWidget,
@@ -1073,6 +1136,79 @@ function caretBehind({ doc }: Transaction, end: number): Selection | null {
   return caretAfterBlock(doc.resolve(end));
 }
 
+function splitsOrStandsIn(newer: UndoStep, landing: UndoStep, { store }: Doc): boolean {
+  if (landing.deletions.clients.size > 0) return true;
+  return Array.from(landing.insertions.clients).some(([client, runs]) =>
+    runs.some(({ clock, len }) => {
+      for (let at = clock; at < clock + len; ) {
+        const item = getItem(store, createID(client, at));
+        if (itemsAround(item.parent).some(({ id }) => isDeleted(newer.insertions, id))) return true;
+        for (let gone = item.right; gone?.deleted; gone = gone.right)
+          if (isDeleted(newer.deletions, gone.id)) return true;
+        at = item.id.clock + item.length;
+      }
+      return false;
+    }),
+  );
+}
+
+function replacesWorkOf(newer: UndoStep, rename: UndoStep): boolean {
+  return Array.from(rename.deletions.clients).some(([client, gone]) => {
+    const added = newer.insertions.clients.get(client) ?? [];
+    return gone.some(({ clock, len }) =>
+      added.some((run) => run.clock < clock + len && clock < run.clock + run.len),
+    );
+  });
+}
+
+function keepingRedo(history: UndoManager | undefined, change: () => void): void {
+  if (!history) {
+    change();
+    return;
+  }
+  const { redoStack } = history;
+  history.redoStack = [];
+  try {
+    change();
+  } finally {
+    history.redoStack = redoStack;
+  }
+}
+
+function recordUpload(
+  state: EditorState,
+  uploadId: string,
+  pending: PendingUpload | undefined,
+  change: () => void,
+): void {
+  const history = undoManagerOf(state);
+  const newest = history?.undoStack.at(-1);
+  runAsOwnUndoStep(history, () => keepingRedo(history, change));
+  const step = history?.undoStack.at(-1);
+  if (!history || !step || step === newest) return;
+  const { undoStack } = history;
+  undoStack.pop();
+  const joinable =
+    undoStack.findLast(({ meta }) => meta.has(uploadId)) ??
+    undoStack.findLast(({ meta }) => pending && meta.has(pending.batch));
+  const madeAt = pending ? placeInHistory(undoStack, pending) : undoStack.length;
+  const place = joinable ? undoStack.indexOf(joinable) + 1 : madeAt;
+  const staysNewest = undoStack
+    .slice(place)
+    .some((newer) =>
+      pending ? splitsOrStandsIn(newer, step, history.doc) : replacesWorkOf(newer, step),
+    );
+  if (joinable && !staysNewest) {
+    joinable.meta.set(uploadId, true);
+    joinable.insertions = mergeDeleteSets([joinable.insertions, step.insertions]);
+    joinable.deletions = mergeDeleteSets([joinable.deletions, step.deletions]);
+    return;
+  }
+  step.meta.set(uploadId, true);
+  if (pending) step.meta.set(pending.batch, true);
+  undoStack.splice(staysNewest ? undoStack.length : place, 0, step);
+}
+
 function insertUploadedLink(
   editor: Editor,
   uploadId: string,
@@ -1083,7 +1219,9 @@ function insertUploadedLink(
   noteUploadedAssetLinks([assetContentPath]);
   reportPendingSelection(editor.view);
   const { state } = editor;
-  const pending = uploadPluginKey.getState(state)?.uploads.get(uploadId);
+  const uploads = uploadPluginKey.getState(state)?.uploads;
+  const pending = uploads?.get(uploadId);
+  if (uploads && !pending) return;
   const mappedPos = pending?.pos ?? insertPos;
   const isWriterWaiting = pending?.isWriterWaiting ?? true;
   const isAtCaret = pending?.isAtCaret ?? false;
@@ -1108,21 +1246,19 @@ function insertUploadedLink(
       return true;
     });
     if (isWriterWaiting && !isKeyboardElsewhere(editor.view, focusedAtStart)) landing.focus();
-    landing
-      .insertContentAt(mappedPos, content)
-      .command(({ tr: chainTr, dispatch }) => {
-        if (!dispatch) return true;
-        const owned = insertedJsxNode(chainTr, src);
-        const isCaretFurtherDown = isAtCaret && state.selection.from > mappedPos;
-        const staysPut = !isWriterWaiting || isCaretFurtherDown;
-        const kept = staysPut ? selectionBeside(state.selection, chainTr) : null;
-        const place = isAtCaret ? caretOnLineBelow : caretBehind;
-        const selection = kept ?? (owned && place(chainTr, owned.label.to));
-        if (selection) chainTr.setSelection(selection);
-        track(chainTr, owned);
-        return true;
-      })
-      .run();
+    landing.insertContentAt(mappedPos, content).command(({ tr: chainTr, dispatch }) => {
+      if (!dispatch) return true;
+      const owned = insertedJsxNode(chainTr, src);
+      const isCaretFurtherDown = isAtCaret && state.selection.from > mappedPos;
+      const staysPut = !isWriterWaiting || isCaretFurtherDown;
+      const kept = staysPut ? selectionBeside(state.selection, chainTr) : null;
+      const place = isAtCaret ? caretOnLineBelow : caretBehind;
+      const selection = kept ?? (owned && place(chainTr, owned.label.to));
+      if (selection) chainTr.setSelection(selection);
+      track(chainTr, owned);
+      return true;
+    });
+    recordUpload(state, uploadId, pending, () => landing.run());
     if (editor.state.doc !== state.doc) return;
     clearSkeleton(editor, uploadId);
     toastLinkNotAdded(assetContentPath, parentPath);
@@ -1215,7 +1351,7 @@ function insertUploadedLink(
   const kept = isWriterWaiting ? null : selectionBeside(state.selection, tr);
   if (kept) tr.setSelection(kept);
 
-  editor.view.dispatch(tr);
+  recordUpload(state, uploadId, pending, () => editor.view.dispatch(tr));
 }
 
 type OwnUploadLinkHit =
@@ -1359,7 +1495,7 @@ function retargetOwnUploadLink(
     default:
       hit satisfies never;
   }
-  editor.view.dispatch(tr);
+  recordUpload(state, uploadId, undefined, () => editor.view.dispatch(tr));
 }
 
 function forgetOwnUploadLink(editor: Editor, uploadId: string): void {

@@ -1,4 +1,4 @@
-import { MarkdownManager } from '@inkeep/openknowledge-core';
+import { bindFrontmatterDoc, MarkdownManager } from '@inkeep/openknowledge-core';
 import { CLOUD_ASSET_LINK_WAIT_MS } from '@inkeep/openknowledge-core/desktop-bridge';
 import { UploadCreateRequestSchema, type UploadFetch } from '@inkeep/openknowledge-core/uploads';
 import { Editor, Extension, type JSONContent } from '@tiptap/core';
@@ -22,6 +22,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { dispatchPaste } from '../clipboard/paste-event.test-helper';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
+import { PageHistory } from '../page-history.ts';
 import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import {
   completedUploadAnswer,
@@ -126,6 +127,7 @@ const COLLABORATOR_EDIT = ' and the islands';
 
 interface SharedPage {
   readonly editor: Editor;
+  readonly doc: Y.Doc;
   collaboratorInTheEditor(): Editor;
   collaboratorAppends(text: string): void;
   collaboratorEditsEveryLine(alsoChange?: (blocks: Y.XmlFragment) => void): void;
@@ -179,6 +181,7 @@ function mountShared(html: string): SharedPage {
     extensions: [
       ...sharedExtensions,
       Collaboration.configure({ document: ours }),
+      PageHistory,
       uploadDecoration,
     ],
   });
@@ -186,6 +189,7 @@ function mountShared(html: string): SharedPage {
   editor.commands.setContent(html);
   return {
     editor,
+    doc: ours,
     collaboratorInTheEditor: () => {
       const collaborator = new Editor({
         element: null,
@@ -305,8 +309,12 @@ function depthAt(editor: Editor, at: Point): number {
 }
 
 function dropFile(editor: Editor, at: Point, name = DROPPED): void {
+  dropFiles(editor, at, [new File([BYTES], name, { type: 'application/octet-stream' })]);
+}
+
+function dropFiles(editor: Editor, at: Point, files: File[]): void {
   const transfer = new DataTransfer();
-  transfer.items.add(new File([BYTES], name, { type: 'application/octet-stream' }));
+  for (const file of files) transfer.items.add(file);
   editor.view.dom.dispatchEvent(
     new DragEvent('drop', {
       bubbles: true,
@@ -342,16 +350,20 @@ const uploadGone = () =>
 interface Cloud {
   readonly fetch: UploadFetch;
   readonly routes: string[];
+  beforeCreate: (askedName: string) => Promise<void>;
   partAnswer: (uploadId: string) => Promise<Response | undefined>;
 }
 
-function cloudNaming(pathOfCreate: (count: number) => string): Cloud {
+const asAsked = (_count: number, askedName: string) => `docs/${askedName}`;
+
+function cloudNaming(pathOfCreate: (count: number, askedName: string) => string): Cloud {
   let creates = 0;
   const byKey = new Map<string, unknown>();
   const paths = new Map<string, string>();
   const bytes = new Map<string, Uint8Array<ArrayBuffer>>();
   const cloud: Cloud = {
     routes: [],
+    beforeCreate: async () => undefined,
     partAnswer: async () => undefined,
     fetch: async (input, init) => {
       const url = new URL(localUploadIds(String(input)), 'https://project.test');
@@ -359,11 +371,13 @@ function cloudNaming(pathOfCreate: (count: number) => string): Cloud {
       if (init.method === 'POST' && url.pathname === TEST_UPLOADS) {
         const { request: fields, control } = createFields(init);
         const request = UploadCreateRequestSchema.parse(fields);
+        const askedName = 'name' in request.target ? request.target.name : '';
+        await cloud.beforeCreate(askedName);
         const key = typeof control.idempotencyKey === 'string' ? control.idempotencyKey : null;
         if (key !== null && byKey.has(key)) return Response.json(byKey.get(key), { status: 201 });
         creates++;
         const id = `u${creates}`;
-        const path = pathOfCreate(creates);
+        const path = pathOfCreate(creates, askedName);
         paths.set(id, path);
         const answer = createdUploadAnswer(testUploadId(id), {
           path,
@@ -440,8 +454,11 @@ function installQueue(cloud: Cloud): Network {
   return network;
 }
 
-function renamedOnResume(): { cloud: Cloud; network: Network } {
-  const cloud = cloudNaming((count) => (count === 1 ? `docs/${DROPPED}` : 'docs/parcel-1.dat'));
+function renamedOnResume(
+  first = DROPPED,
+  second = 'parcel-1.dat',
+): { cloud: Cloud; network: Network } {
+  const cloud = cloudNaming((count) => (count === 1 ? `docs/${first}` : `docs/${second}`));
   const network = installQueue(cloud);
   let lost = false;
   cloud.partAnswer = async (id) => {
@@ -1185,6 +1202,445 @@ test('words typed while a picture pasted on the empty first line of a step waits
   expect(savedPage(editor)).toBe('1. Harbor\n   PICTURE\n2. Below pier\n');
 });
 
+async function partiallyLanded(
+  door: 'drop' | 'paste',
+  site: DropSite = 'between two paragraphs',
+  names: readonly [string, string] = ['1.png', '2.png'],
+) {
+  const [first, second] = names;
+  const cloud = cloudNaming(asAsked);
+  const next = Promise.withResolvers<void>();
+  onTestFinished(() => next.resolve());
+  cloud.beforeCreate = async (askedName) => {
+    if (askedName === second) await next.promise;
+  };
+  const { queue } = installQueue(cloud);
+  const page = mountShared(PARAGRAPHS);
+  const { editor } = page;
+  onTestFinished(() => editor.destroy());
+  const files = names.map((name) => photo(name));
+  if (door === 'paste') {
+    editor.commands.setTextSelection(1);
+    dispatchPaste(editor, {}, files);
+  } else {
+    dropFiles(editor, await pointFor(editor, site), files);
+  }
+  const done = (name: string) =>
+    expect.poll(() => queue.jobForPath(`docs/${name}`)?.phase.kind).toBe('done');
+  await done(first);
+  expect(pageOf(editor).markdown).toContain(first);
+  expect(pageOf(editor).markdown).not.toContain(second);
+  return {
+    ...page,
+    finish: () => {
+      next.resolve();
+      return done(second);
+    },
+  };
+}
+
+test.each(['drop', 'paste'] as const)(
+  'one Undo removes a whole %s after the words typed meanwhile and leaves remote typing alone',
+  async (door) => {
+    const { editor, collaboratorAppends, finish } = await partiallyLanded(door);
+    editor.commands.insertContentAt(startOf(editor, 'Southern'), 'Our ');
+    collaboratorAppends(' too');
+    await finish();
+    const withPictures = pageOf(editor);
+    expect(withPictures.markdown).toContain('1.png');
+    expect(withPictures.markdown).toContain('2.png');
+
+    editor.commands.undo();
+    expect(blocksOf(editor).filter((block) => block === 'jsxComponent')).toHaveLength(2);
+    expect(blocksOf(editor)).toContain('Southern coast too');
+    editor.commands.redo();
+    expect(pageOf(editor)).toEqual(withPictures);
+    editor.commands.undo();
+    editor.commands.undo();
+    expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast too']);
+    editor.commands.redo();
+    expect(blocksOf(editor).filter((block) => block === 'jsxComponent')).toHaveLength(2);
+  },
+);
+
+test('Undo partway through a drop keeps later pictures off the page and Redo restores the visible ones', async () => {
+  const { editor, finish } = await partiallyLanded('drop');
+  const visible = pageOf(editor);
+  editor.commands.undo();
+  await finish();
+  expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast']);
+  editor.commands.redo();
+  expect(pageOf(editor)).toEqual(visible);
+});
+
+test('taking back words typed during a drop lets the rest of the drop arrive in its step', async () => {
+  const { editor, finish } = await partiallyLanded('drop');
+  editor.commands.insertContentAt(startOf(editor, 'Northern'), 'Our ');
+  editor.commands.undo();
+  await finish();
+  expect(blocksOf(editor)).toEqual([
+    'Northern coast',
+    'jsxComponent',
+    'jsxComponent',
+    'Southern coast',
+  ]);
+  editor.commands.undo();
+  expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast']);
+});
+
+test.each([
+  {
+    edit: 'typed into',
+    change: (editor: Editor) =>
+      editor.commands.insertContentAt(
+        startOf(editor, 'hern coast') + 'hern coast'.length,
+        ' today',
+      ),
+  },
+  {
+    edit: 'deleted from',
+    change: (editor: Editor) => {
+      const from = startOf(editor, 'coast');
+      return editor.commands.deleteRange({ from, to: from + 'coast'.length });
+    },
+  },
+])(
+  'words $edit the paragraph that a late picture splits keep their own step',
+  async ({ change }) => {
+    const { editor, finish } = await partiallyLanded('drop', 'inside a paragraph', [
+      'parcel.dat',
+      '2.png',
+    ]);
+    const withLink = pageOf(editor);
+    change(editor);
+    const edited = pageOf(editor);
+    await finish();
+    expect(blocksOf(editor)).toContain('jsxComponent');
+
+    editor.commands.undo();
+    expect(pageOf(editor)).toEqual(edited);
+    editor.commands.undo();
+    expect(pageOf(editor)).toEqual(withLink);
+    editor.commands.undo();
+    expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast']);
+  },
+);
+
+async function pageWithHeldUploads() {
+  const cloud = cloudNaming(asAsked);
+  const gates = new Map<string, PromiseWithResolvers<void>>();
+  onTestFinished(() => {
+    for (const gate of gates.values()) gate.resolve();
+  });
+  cloud.beforeCreate = async (askedName) => {
+    const gate = Promise.withResolvers<void>();
+    gates.set(askedName, gate);
+    await gate.promise;
+  };
+  const { queue } = installQueue(cloud);
+  const page = mountShared(PARAGRAPHS);
+  const { editor } = page;
+  onTestFinished(() => editor.destroy());
+  undoManagerOf(editor.state)?.stopCapturing();
+  return {
+    ...page,
+    held: (count: number) => expect.poll(() => gates.size).toBe(count),
+    release: async (n: number) => {
+      gates.get(`${n}.png`)?.resolve();
+      await expect.poll(() => queue.jobForPath(`docs/${n}.png`)?.phase.kind).toBe('done');
+    },
+  };
+}
+
+test.each(['drop', 'paste'] as const)(
+  'Undo right after a %s takes it back before the words typed earlier',
+  async (door) => {
+    const { editor, held, release } = await pageWithHeldUploads();
+    editor.commands.insertContentAt(startOf(editor, 'Northern'), 'Our ');
+    const files = [photo('1.png'), photo('2.png')];
+    if (door === 'paste') dispatchPaste(editor, {}, files);
+    else dropFiles(editor, await pointFor(editor, 'between two paragraphs'), files);
+    await held(2);
+
+    editor.commands.undo();
+    await release(1);
+    await release(2);
+    expect(blocksOf(editor)).toEqual(['Our Northern coast', 'Southern coast']);
+    editor.commands.undo();
+    expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast']);
+    editor.commands.redo();
+    expect(blocksOf(editor)).toEqual(['Our Northern coast', 'Southern coast']);
+  },
+);
+
+test('Undo takes a caption typed during a paste, then the picture, then the words before both', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  editor.commands.insertContentAt(startOf(editor, 'Northern'), 'Our ');
+  editor.commands.setTextSelection(1);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  editor.commands.insertContentAt(startOf(editor, 'Southern'), 'Caption ');
+  await release(1);
+  const settled = pageOf(editor);
+
+  editor.commands.undo();
+  expect(blocksOf(editor)).toEqual(['jsxComponent', 'Our Northern coast', 'Southern coast']);
+  editor.commands.undo();
+  expect(blocksOf(editor)).toEqual(['Our Northern coast', 'Southern coast']);
+  editor.commands.undo();
+  expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast']);
+  for (let step = 0; step < 3; step++) editor.commands.redo();
+  expect(pageOf(editor)).toEqual(settled);
+});
+
+test('Undo takes back a property set during a paste and lets the picture arrive', async () => {
+  const { editor, doc, held, release } = await pageWithHeldUploads();
+  const properties = bindFrontmatterDoc({ document: doc, on: () => {}, off: () => {} });
+  onTestFinished(() => properties.dispose());
+  editor.commands.setTextSelection(1);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  properties.patch({ owner: 'Ana' });
+  expect(properties.current().map).toEqual({ owner: 'Ana' });
+
+  editor.commands.undo();
+  await release(1);
+  expect(properties.current().map).toEqual({});
+  expect(blocksOf(editor)).toEqual(['jsxComponent', 'Northern coast', 'Southern coast']);
+});
+
+test('Undo takes back the newest of several waiting pastes, one at a time', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  editor.commands.setTextSelection(1);
+  for (const n of [1, 2, 3]) {
+    dispatchPaste(editor, {}, [photo(`${n}.png`)]);
+    await held(n);
+  }
+  await release(1);
+
+  editor.commands.undo();
+  await release(2);
+  await release(3);
+  expect(pageOf(editor).markdown).toContain('1.png');
+  expect(pageOf(editor).markdown).toContain('2.png');
+  expect(pageOf(editor).markdown).not.toContain('3.png');
+});
+
+test('the later of two pastes goes first with Undo even if its picture arrived first', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  editor.commands.setTextSelection(1);
+  for (const n of [1, 2]) {
+    dispatchPaste(editor, {}, [photo(`${n}.png`)]);
+    await held(n);
+  }
+  await release(2);
+  await release(1);
+
+  editor.commands.undo();
+  expect(pageOf(editor).markdown).toContain('1.png');
+  expect(pageOf(editor).markdown).not.toContain('2.png');
+  editor.commands.undo();
+  expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast']);
+});
+
+test('Undo takes a paste back that is the first thing done on a page', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  undoManagerOf(editor.state)?.clear();
+  editor.commands.setTextSelection(1);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+
+  editor.commands.undo();
+  await release(1);
+  expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast']);
+});
+
+test('Undo takes a waiting paste before older words when a collaborator already deleted what was typed since', async () => {
+  const { editor, collaboratorInTheEditor, held, release } = await pageWithHeldUploads();
+  editor.commands.insertContentAt(startOf(editor, 'Northern'), 'Our ');
+  editor.commands.setTextSelection(1);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  editor.commands.insertContentAt(startOf(editor, 'Southern'), 'Caption ');
+  const collaborator = collaboratorInTheEditor();
+  const from = startOf(collaborator, 'Caption ');
+  collaborator.commands.deleteRange({ from, to: from + 'Caption '.length });
+  expect(blocksOf(editor)).toEqual(['Our Northern coast', 'Southern coast']);
+
+  editor.commands.undo();
+  await release(1);
+  expect(blocksOf(editor)).toEqual(['Our Northern coast', 'Southern coast']);
+});
+
+test('Undo takes words typed after the history was cleared before a paste made earlier', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  editor.commands.insertContentAt(startOf(editor, 'Northern'), 'Our ');
+  editor.commands.setTextSelection(1);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  undoManagerOf(editor.state)?.clear();
+  editor.commands.insertContentAt(startOf(editor, 'Southern'), 'Caption ');
+
+  editor.commands.undo();
+  await release(1);
+  expect(blocksOf(editor)).toEqual(['jsxComponent', 'Our Northern coast', 'Southern coast']);
+});
+
+test('Undo takes a picture that arrived in a list made during its upload, then the list', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  const before = pageOf(editor);
+  editor.commands.setTextSelection(startOf(editor, 'Northern coast') + 'Northern coast'.length);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  editor.commands.toggleBulletList();
+  const listed = pageOf(editor);
+  await release(1);
+  expect(pageOf(editor).markdown).toContain('1.png');
+  expect(blocksOf(editor)).toHaveLength(2);
+
+  editor.commands.undo();
+  expect(pageOf(editor)).toEqual(listed);
+  editor.commands.undo();
+  expect(pageOf(editor)).toEqual(before);
+});
+
+test('Undo never leaves a picture above the line it was pasted below when that line became a heading meanwhile', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  const before = pageOf(editor);
+  editor.commands.setTextSelection(startOf(editor, 'Northern coast') + 'Northern coast'.length);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  editor.commands.toggleHeading({ level: 2 });
+  const headed = pageOf(editor);
+  await release(1);
+  expect(blocksOf(editor)).toEqual(['heading Northern coast', 'jsxComponent', 'Southern coast']);
+
+  editor.commands.undo();
+  expect(pageOf(editor)).toEqual(headed);
+  editor.commands.undo();
+  expect(pageOf(editor)).toEqual(before);
+});
+
+test('Undo brings a collaborator’s deleted words back where they stood in a paragraph that a picture split since', async () => {
+  const { editor, collaboratorAppends, held, release } = await pageWithHeldUploads();
+  editor.commands.setTextSelection(startOf(editor, 'Southern') + 'Sout'.length);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  collaboratorAppends(' today');
+  const whole = pageOf(editor);
+  const from = startOf(editor, ' today');
+  editor.commands.deleteRange({ from, to: from + ' today'.length });
+  const shortened = pageOf(editor);
+  await release(1);
+  expect(blocksOf(editor)).toEqual(['Northern coast', 'Sout', 'jsxComponent', 'hern coast']);
+
+  editor.commands.undo();
+  expect(pageOf(editor)).toEqual(shortened);
+  editor.commands.undo();
+  expect(pageOf(editor)).toEqual(whole);
+});
+
+test('words taken back with Undo can be redone after a picture arrives', async () => {
+  const { editor, held, release } = await pageWithHeldUploads();
+  editor.commands.setTextSelection(1);
+  dispatchPaste(editor, {}, [photo('1.png')]);
+  await held(1);
+  editor.commands.insertContentAt(startOf(editor, 'Southern'), 'Our ');
+  editor.commands.undo();
+  expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast']);
+  await release(1);
+
+  editor.commands.redo();
+  expect(blocksOf(editor)).toEqual(['jsxComponent', 'Northern coast', 'Our Southern coast']);
+});
+
+test('two successive drops take two undos, apart from typing after them', async () => {
+  const { queue } = installQueue(cloudNaming(asAsked));
+  const { editor } = mountShared(PARAGRAPHS);
+  onTestFinished(() => editor.destroy());
+  const drop = async (n: number) => {
+    const names = [`${n}.png`, `${n + 1}.png`];
+    dropFiles(
+      editor,
+      await insideText(editor, 'Southern', 0),
+      names.map((name) => photo(name)),
+    );
+    for (const name of names)
+      await expect.poll(() => queue.jobForPath(`docs/${name}`)?.phase.kind).toBe('done');
+  };
+  await drop(1);
+  const first = pageOf(editor);
+  await drop(3);
+  const both = pageOf(editor);
+  editor.commands.insertContentAt(startOf(editor, 'Northern'), 'Our ');
+
+  editor.commands.undo();
+  expect(pageOf(editor)).toEqual(both);
+  editor.commands.undo();
+  expect(pageOf(editor)).toEqual(first);
+  editor.commands.undo();
+  expect(blocksOf(editor)).toEqual(['Northern coast', 'Southern coast']);
+});
+
+test.each([
+  { file: 'picture', name: 'photo.png', renamed: 'photo-1.png' },
+  { file: 'file link', name: 'parcel.dat', renamed: 'parcel-1.dat' },
+])(
+  'Undo and Redo use the name a $file inside words got when its upload resumed',
+  async ({ name, renamed }) => {
+    const { network } = renamedOnResume(name, renamed);
+    const { editor } = mountShared(PARAGRAPHS);
+    onTestFinished(() => editor.destroy());
+    const before = pageOf(editor);
+    editor.commands.setTextSelection(startOf(editor, 'hern coast'));
+    dispatchPaste(editor, {}, [photo(name)]);
+    await expect.poll(() => network.queue.jobForPath(`docs/${name}`)?.phase.kind).toBe('waiting');
+    editor.commands.insertContentAt(startOf(editor, 'hern coast') + 'hern coast'.length, ' today');
+    const typed = 'hern coast today';
+    network.goOnline();
+    await expect.poll(() => network.queue.jobForPath(`docs/${renamed}`)?.phase.kind).toBe('done');
+    const settled = pageOf(editor);
+    expect(settled.markdown).toContain(renamed);
+
+    editor.commands.undo();
+    expect(pageOf(editor).markdown).toBe(settled.markdown.replace(typed, 'hern coast'));
+    editor.commands.undo();
+    expect(pageOf(editor)).toEqual(before);
+    editor.commands.redo();
+    editor.commands.redo();
+    expect(pageOf(editor)).toEqual(settled);
+  },
+);
+
+test('Undo can take back an alignment set before the picture got its final name', async () => {
+  const { network } = renamedOnResume('photo.png', 'photo-1.png');
+  const { editor } = mountShared(PARAGRAPHS);
+  onTestFinished(() => editor.destroy());
+  editor.commands.setTextSelection(1);
+  dispatchPaste(editor, {}, [photo('photo.png')]);
+  await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('waiting');
+  const alignment = () => editor.state.doc.child(0).attrs.props.align;
+  const unaligned = alignment();
+  editor.commands.command(({ tr, state }) => {
+    const { attrs } = state.doc.child(0);
+    tr.setNodeMarkup(0, null, {
+      ...attrs,
+      props: { ...attrs.props, align: 'right' },
+      sourceDirty: true,
+    });
+    return true;
+  });
+  network.goOnline();
+  await expect.poll(() => network.queue.jobForPath('docs/photo-1.png')?.phase.kind).toBe('done');
+  expect(pageOf(editor).markdown).toContain('photo-1.png');
+  expect(alignment()).toBe('right');
+
+  editor.commands.undo();
+  editor.commands.undo();
+  expect(blocksOf(editor)).toEqual(['jsxComponent', 'Northern coast', 'Southern coast']);
+  expect(alignment()).toBe(unaligned);
+});
+
 test('one Undo takes a pasted picture and the line made for the cursor back', async () => {
   const network = installQueue(cloudNaming(() => 'docs/photo.png'));
   const editor = await mountForPaste('<p>Paste here</p><p>Below pier</p>');
@@ -1434,12 +1890,21 @@ test.each(['undo', 'redo'] as const)(
     const network = installQueue(cloudNaming(() => 'docs/photo.png'));
     const { editor } = mountShared(PARAGRAPHS);
     const end = startOf(editor, 'Southern coast') + 'Southern coast'.length;
-    runAsOwnUndoStep(undoManagerOf(editor.state), () =>
-      editor.chain().setTextSelection(end).insertContent(' line').run(),
-    );
-    if (step === 'redo') editor.commands.undo();
+    const typeLine = () =>
+      runAsOwnUndoStep(undoManagerOf(editor.state), () => {
+        editor.commands.setTextSelection(end);
+        editor.commands.insertContent(' line');
+      });
+    if (step === 'redo') {
+      typeLine();
+      editor.commands.undo();
+    }
     editor.commands.setTextSelection(BEHIND_NORTHERN);
     dispatchPaste(editor, {}, [new File([BYTES], 'photo.png', { type: 'image/png' })]);
+    if (step === 'undo') {
+      typeLine();
+      editor.commands.setTextSelection(BEHIND_NORTHERN);
+    }
 
     editor.commands[step]();
     await expect.poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind).toBe('done');

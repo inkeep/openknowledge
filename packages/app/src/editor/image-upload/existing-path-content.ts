@@ -30,7 +30,7 @@ function isMediaDecksRefuse({ kind, ext }: InsertShape): boolean {
 export function existingPathInsertContent(
   reference: ExistingPathReference,
   fromDocumentPath: string,
-  { slideDeck = false }: { slideDeck?: boolean } = {},
+  destination: 'page' | 'slideDeck' | 'tableCell' = 'page',
 ): JSONContent {
   const path = reference.kind === 'page' ? reference.documentPath : reference.path;
   const wikiTarget =
@@ -43,7 +43,8 @@ export function existingPathInsertContent(
     shape.kind === 'jsx-img' &&
     isCloudBrain() &&
     isUndrawableSkillFile(path, getPageListCache()?.assetClasses?.get(path));
-  const wanted = slideDeck && isMediaDecksRefuse(shape) ? 'wikiembed' : shape.kind;
+  const wanted =
+    destination === 'slideDeck' && isMediaDecksRefuse(shape) ? 'wikiembed' : shape.kind;
   const kind = insertKindFor(
     cannotBeDrawn ? 'markdown-link' : wanted,
     wikiTarget,
@@ -56,7 +57,7 @@ export function existingPathInsertContent(
         attrs: { target: wikiTarget, alias: null, anchor: null },
       };
     case 'jsx-img':
-      return slideDeck
+      return destination !== 'page'
         ? { type: 'image', attrs: { src: mediaSrcOfAssetPath(path), alt: fileStem(path) } }
         : buildMediaJsxNodeData(kind, mediaSrcOfAssetPath(path));
     case 'jsx-video':

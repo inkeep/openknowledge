@@ -13,6 +13,7 @@ import type { UndoManager } from 'yjs';
 import { focusDestinationEditor } from '@/components/editor-destination-focus';
 import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
 import { historyShortcutDirection } from '@/lib/file-op-shortcut';
+import { newestWaitingBatch, takeBackWaitingBatch } from './image-upload/index.ts';
 
 type HistoryDirection = 'undo' | 'redo';
 
@@ -113,8 +114,10 @@ function travel(
   history: UndoManager,
   direction: HistoryDirection,
   options: PageHistoryOptions,
-): void {
+  oldest = 0,
+): boolean {
   const steps = stepsOf(history, direction);
+  if (steps.length <= oldest) return false;
   const step = steps.at(-1);
   const edit: FrontmatterEdit | undefined = step?.meta.get(PROPERTY_EDIT);
   if (step !== undefined && edit !== undefined) {
@@ -125,28 +128,30 @@ function travel(
     if (others.length === held.length) others.push({ step, edit, direction, place: steps.length });
     heldEdits.set(history, others);
     settleUnlessHeld(history, options);
-    return;
+    return true;
   }
   const lastPropertyStep = steps.findLastIndex(({ meta }) => meta.has(PROPERTY_EDIT));
-  const earlier = steps.splice(0, lastPropertyStep + 1);
+  const earlier = steps.splice(0, Math.max(oldest, lastPropertyStep + 1));
   let stepped = false;
   try {
     stepped = history[direction]() !== null;
   } finally {
     steps.unshift(...earlier);
   }
-  if (!stepped && earlier.length > 0) travel(history, direction, options);
+  return stepped || travel(history, direction, options, oldest);
 }
 
 const travelCommand =
   (direction: HistoryDirection, options: PageHistoryOptions) =>
   () =>
-  ({ tr, state, dispatch }: CommandProps): boolean => {
+  ({ tr, state, view, dispatch }: CommandProps): boolean => {
     tr.setMeta('preventDispatch', true);
     const history = historyOf(state);
     if (dispatch) settleUnlessHeld(history, options);
-    if (stepsOf(history, direction).length === 0) return false;
-    if (dispatch) travel(history, direction, options);
+    const waiting = direction === 'undo' ? newestWaitingBatch(state) : undefined;
+    if (!waiting && stepsOf(history, direction).length === 0) return false;
+    if (dispatch && !travel(history, direction, options, waiting?.place) && waiting)
+      takeBackWaitingBatch(view, waiting.batch);
     return true;
   };
 

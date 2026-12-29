@@ -4,9 +4,11 @@ import type { EditorView } from '@tiptap/pm/view';
 import { admitAssetUpload, assetUploadAdmissible, uploadAndInsert } from '../image-upload/index.ts';
 
 function uploadPastedFiles(editor: Editor, files: readonly File[]): void {
+  const batch = Symbol();
   for (const file of files) {
     uploadAndInsert(file, editor, editor.state.selection.from, {
       entry: 'paste',
+      batch,
       intake: 'clipboard_paste',
     });
   }

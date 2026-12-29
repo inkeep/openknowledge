@@ -9,6 +9,8 @@ import {
   type SidebarDragPayload,
   writeSidebarDragPayload,
 } from '@/lib/sidebar-drag';
+import { imageRequestsDuring } from '../../../tests/foundation/image-requests.test-helper';
+import { mountClipboardEditor } from '../clipboard/clipboard-editor.test-helper';
 import { insertLocal, readUndoManager } from '../editor-rig.test-helper';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
 import { sharedExtensions } from './shared';
@@ -163,6 +165,26 @@ test('a page dropped in a heading, quote, list or table lands inside it', () => 
   expect(pageMarkdown(editor)).toBe(page('[[guides/setup]]'));
 });
 
+test('a picture from Files stays inline in its cell after reopening the page', async () => {
+  const table = (picture: string) =>
+    `| Week | Route |\n| --- | --- |\n| One | From${picture} here |`;
+  const editor = mountPage(table(''));
+  dropOnText(editor, 'From', dragged({ ...image, assetPath: 'assets/diagram.svg' }));
+  const saved = pageMarkdown(editor);
+  const src = '/assets/diagram.svg';
+  expect(saved).toBe(table(`![diagram](${src})`));
+  await imageRequestsDuring({ written: src, shown: src }, async () => {
+    const reopened = await mountClipboardEditor(saved, 'notes/today.md');
+    expect(pageMarkdown(reopened)).toBe(saved);
+    const picture = () => reopened.view.dom.querySelector<HTMLImageElement>('td img');
+    await expect.poll(() => picture()?.naturalWidth).toBe(8);
+    expect(picture()?.getAttribute('src')).toBe(src);
+  });
+
+  editor.commands.undo();
+  expect(pageMarkdown(editor)).toBe(table(''));
+});
+
 test('a sidebar file named like a web address stays a link to that file', () => {
   const editor = mountPage('Bravo');
   dropOnText(editor, 'Bravo', dragged(file('scripts/deploy.sh')));
@@ -224,7 +246,8 @@ test.each([
     into: 'a table cell with a page and an image selected',
     page: '| a | b |\n| --- | --- |\n| Alpha | d |',
     after: 'Alp',
-    saved: '| a | b |\n| --- | --- |\n| Alpha<br />[[guides/setup]] | d |',
+    saved:
+      '| a | b |\n| --- | --- |\n| Alpha<br />[[guides/setup]]<br />![diagram](/assets/diagram.png) | d |',
   },
   {
     into: 'a table cell',
