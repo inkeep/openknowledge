@@ -33,6 +33,10 @@ test('failures precede active work, which precedes waiting and offline availabil
     { kind: 'unfinished' },
     { kind: 'busy' },
   ]);
+  expect(fileStatus({ ...busy, listing: 'stalled' })).toEqual([
+    { kind: 'stalled' },
+    { kind: 'busy' },
+  ]);
   expect(fileStatus({ ...busy, waiting: true })).toEqual([
     { kind: 'busy' },
     { kind: 'waiting-for-connection' },
@@ -47,6 +51,7 @@ test('an interrupted upload and a held file are red, working files spin and wait
   ]);
   expect(fileStatusMark('failed')).toBe('red');
   expect(fileStatusMark('unfinished')).toBe('red');
+  expect(fileStatusMark('stalled')).toBe('red');
   for (const [cause, kind, mark] of [
     ['rate-limited', 'retrying', 'spinner'],
     ['storage-full', 'storage-full', 'gray'],

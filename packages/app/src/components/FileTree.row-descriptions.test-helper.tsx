@@ -18,6 +18,7 @@ import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { DeviceBrainSettingsHost } from '@/settings/root/DeviceBrainSettingsHost';
+import { uploadingAssetItem } from '@/test-utils/file-items.test-helper';
 import { createAssetStatusRelay } from '../../../desktop/src/main/cloud/asset-status-relay';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
 
@@ -148,6 +149,15 @@ async function showCloudBrainInDesktopWindow() {
     const parsed = issued(parseNamespaceRequest(request.url, { body }));
     return namespaceListingResponse(parsed, served.listing, { revision: 1 });
   };
+  endpoint.answerCloud('brains.assets.lookup', (request) => {
+    const path = new URL(request.url).searchParams.get('path');
+    const entry = issued(
+      served.listing.find((item) => item.path === path && item.state === 'uploading'),
+    );
+    return uploadingAssetItem(issued(entry.path), 'uploading', {
+      updatedAt: new Date().toISOString(),
+    });
+  });
   endpoint.answerCloud('brains.files.list', answerListing);
   endpoint.answerCloud('brains.folders.revisions.get', answerListing);
   const listeners = new Set<(event: CloudAssetStatusEvent) => void>();

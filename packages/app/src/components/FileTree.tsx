@@ -197,7 +197,7 @@ import {
   OK_FILE_TREE_READONLY_UNSAFE_CSS,
   stampRowTitles,
 } from '@/components/file-tree-shared';
-import { type FileRowStatus, fileStatusesByTreePath } from '@/components/file-tree-status';
+import { type FileRowStatus, useFileStatusesByTreePath } from '@/components/file-tree-status';
 import {
   fileTreeRowHeight,
   fileTreeRowMenuComposition,
@@ -270,7 +270,10 @@ import {
 } from '@/editor/editor-tabs';
 import { noteUploadsStoppedOnLeave } from '@/editor/image-upload/cloud-upload-queue';
 import { uploadsWhileSettingUpMessage } from '@/editor/image-upload/upload-admission';
-import { assetStillUploadingMessage } from '@/editor/image-upload/upload-failure';
+import {
+  assetStillUploadingMessage,
+  assetUploadStoppedMessage,
+} from '@/editor/image-upload/upload-failure';
 import {
   toastUploadFailure,
   uploadFailureOfFile,
@@ -1604,7 +1607,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       ...computeTreeAncestorPaths(treePath),
     ]),
   ]);
-  const rowStatuses = fileStatusesByTreePath(pendingUploadRows, {
+  const rowStatuses = useFileStatusesByTreePath(pendingUploadRows, {
     daemonStatuses: assetUploadStatuses,
     waitingPaths: waitingUploadPaths,
     retryingPaths: retryingUploadPaths,
@@ -2283,9 +2286,15 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     );
   };
 
+  const pendingUploadRefusal = (treePath: string): string =>
+    rowStatuses.get(treePath)?.states.some(({ kind }) => kind === 'stalled')
+      ? assetUploadStoppedMessage()
+      : assetStillUploadingMessage();
+
   const refusePendingUpload = (treePaths: readonly string[]): boolean => {
-    if (!treePaths.some((treePath) => stillUploadingPathsRef.current.has(treePath))) return false;
-    toast.show({ title: assetStillUploadingMessage(), tone: 'error' });
+    const refused = treePaths.find((treePath) => stillUploadingPathsRef.current.has(treePath));
+    if (refused === undefined) return false;
+    toast.show({ title: pendingUploadRefusal(refused), tone: 'error' });
     return true;
   };
 
@@ -2485,7 +2494,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const reason = link
       ? linkOnlyDeletableMessage()
       : uploading
-        ? assetStillUploadingMessage()
+        ? pendingUploadRefusal(path)
         : action === 'cut'
           ? notMoved(path)
           : action === 'copy'

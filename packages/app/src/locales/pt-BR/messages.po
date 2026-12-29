@@ -8802,6 +8802,9 @@ msgstr "Ele mudou desde que esta lista foi carregada."
 msgid "It changed while it was moving. Try again."
 msgstr "Ela mudou durante a movimentação. Tente novamente."
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "O envio continua se quem está enviando voltar a ficar online. Se não continuar, adicione o arquivo de novo."
+
 msgid "It didn't fit into my workflow"
 msgstr "Não encaixou no meu jeito de trabalhar"
 
@@ -18006,6 +18009,9 @@ msgstr "Este envio está ocupado. Tente de novo em instantes."
 msgid "This upload link is incomplete"
 msgstr "Este link de envio está incompleto"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "Este envio parou, mas ainda pode continuar. Pode levar até um dia para você poder excluir o arquivo."
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "Esta versão já corresponde ao arquivo atual, então nada mudou."
 
@@ -18994,6 +19000,9 @@ msgstr "O envio de {fileName} foi cancelado porque a página foi movida ou renom
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "O envio de {fileName} foi cancelado porque você saiu da página."
+
+msgid "Upload of {name} stopped"
+msgstr "O envio de {name} parou"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "Envio pausado. Libere espaço em disco e reinicie o aplicativo para continuar. Você perderá o progresso se cancelar o envio ou se passarem 24 horas sem progresso."

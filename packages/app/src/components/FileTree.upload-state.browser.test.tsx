@@ -7,6 +7,7 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import type { Notice } from '@/lib/toast';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
+import { uploadingAssetItem } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
   type FileActionFixtureRequest,
@@ -19,6 +20,8 @@ const CLOUD_BRAIN_PATHNAME = '/acme/knowledge-base';
 const CLOUD_BRAIN_ID = '0195ca00-0000-7000-8000-000000000001';
 const MODIFIED = '2026-10-01T00:00:00.000Z';
 const UPLOADING_MESSAGE = 'This file is still uploading. Try again once it finishes.';
+const STOPPED_MESSAGE =
+  'This upload stopped, but it can still continue. It may take up to a day before you can delete the file.';
 const LISTED_DOCUMENTS = [
   { kind: 'asset', path: 'clip.mp4', assetExt: 'mp4', state: 'uploading', modified: MODIFIED },
   { kind: 'asset', path: 'draft.pdf', assetExt: 'pdf', state: 'incomplete', modified: MODIFIED },
@@ -27,6 +30,7 @@ const LISTED_DOCUMENTS = [
 
 const mutationRequests: FileActionFixtureRequest[] = [];
 let listedDocuments = LISTED_DOCUMENTS;
+let lastProgress: string | null = null;
 
 function makeFetchMock() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -38,6 +42,10 @@ function makeFetchMock() {
         type: 'urn:openknowledge:error:asset-uploading',
       });
     }
+    if (lastProgress !== null && url.includes('/assets/lookup'))
+      return Response.json(
+        uploadingAssetItem('clip.mp4', 'uploading', { updatedAt: lastProgress }),
+      );
     const namespaceRequest = parseNamespaceRequest(url, init);
     if (namespaceRequest)
       return namespaceListingResponse(namespaceRequest, listedDocuments as never);
@@ -329,6 +337,7 @@ describe('FileTree upload states', () => {
   beforeEach(() => {
     mutationRequests.length = 0;
     listedDocuments = LISTED_DOCUMENTS;
+    lastProgress = null;
     model.items.clear();
     model.listeners.clear();
     model.focusedPath = null;
@@ -427,6 +436,39 @@ describe('FileTree upload states', () => {
     expect(screen.queryByRole('button', { name: 'Confirm delete' })).toBeNull();
     expect(mutationRequests).toEqual([]);
   });
+
+  test.each([
+    { action: 'renaming', keys: null },
+    { action: 'deleting', keys: '{Delete}' },
+    { action: 'copying', keys: '{Control>}c{/Control}' },
+  ])(
+    '$action a file whose upload stopped says when it can be deleted, and sends nothing',
+    async ({ keys }) => {
+      lastProgress = MODIFIED;
+      await renderTree();
+      await waitFor(() =>
+        expect(shadowRow('clip.mp4')?.getAttribute('data-ok-upload-state')).toBe('stalled'),
+      );
+      model.selectedPaths = ['clip.mp4'];
+      await userEvent.click(rowOf('clip.mp4'));
+
+      if (keys === null)
+        capturedOptions?.renaming?.onRename?.({
+          sourcePath: 'clip.mp4',
+          destinationPath: 'renamed.mp4',
+          isFolder: false,
+        });
+      else await userEvent.keyboard(keys);
+
+      await waitFor(() =>
+        expect(errorNotices).toHaveBeenCalledWith(
+          expect.objectContaining({ title: STOPPED_MESSAGE }),
+        ),
+      );
+      expect(errorNotices).toHaveBeenCalledOnce();
+      expect(mutationRequests).toEqual([]);
+    },
+  );
 });
 
 expectPageListDoublesToConform('usePageList');

@@ -19,7 +19,9 @@ import {
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { getBrainScopeSignal } from '@/lib/brain-scope';
+import { FIXTURE_BRAIN_ID, uploadingAssetItem } from '@/test-utils/file-items.test-helper';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { applyTheme, withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { startCloudSidebarUpload } from './file-tree-cloud-upload';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
@@ -41,6 +43,7 @@ const LISTING: readonly DocumentListEntry[] = [
   },
 ];
 
+let listing = pageListDouble();
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({
@@ -57,8 +60,8 @@ vi.mock('@/editor/DocumentContext', () => ({
 }));
 vi.mock('@/components/PageListContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/PageListContext')>()),
-  usePageList: () => pageListDouble(),
-  useOptionalPageList: () => pageListDouble(),
+  usePageList: () => listing,
+  useOptionalPageList: () => listing,
 }));
 vi.mock('./FileSidebarProvider', () => ({
   useFileSidebar: () => ({ notifySidebarFileSelected: () => {} }),
@@ -93,6 +96,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  listing = pageListDouble();
   __resetCloudUploadQueueForTests();
   vi.unstubAllGlobals();
   setBrowserBrainId(null);
@@ -229,5 +233,78 @@ test('a sidebar upload whose create the cloud refused keeps its retry state in t
   expect(sidebarRow(path)?.getAttribute('data-ok-upload-state')).not.toBe('retrying');
   expect(sidebarRow(path)?.getAttribute('aria-description')).not.toBe(
     "It's trying again on its own.",
+  );
+});
+
+test('a quiet upload reads as stopped in the open file and Files once the cloud confirms it, until another part arrives, and as unfinished once the cloud has ended it', async () => {
+  makeTimeSkippable();
+  const original = location.href;
+  history.replaceState(null, '', '/acme/notes');
+  onTestFinished(() => history.replaceState(null, '', original));
+  setBrowserBrainId(FIXTURE_BRAIN_ID);
+  bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
+  const path = 'harbor.jpg';
+  const modified = new Date(Date.now() - 14 * 60_000).toISOString();
+  let progress = modified;
+  let cloudAnswers = false;
+  let status: 'uploading' | 'incomplete' = 'uploading';
+  let lookups = 0;
+  listing = pageListDouble({
+    assetPaths: new Set([path]),
+    assetModified: new Map([[path, modified]]),
+    uploadStates: new Map([[path, 'uploading']]),
+  });
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
+    if (url.pathname.endsWith('/assets/lookup') && url.searchParams.get('path') === path) {
+      lookups += 1;
+      return cloudAnswers
+        ? Response.json(uploadingAssetItem(path, status, { updatedAt: progress }))
+        : new Response(null, { status: 400 });
+    }
+    const request = parseNamespaceRequest(url.href, init);
+    if (request)
+      return namespaceListingResponse(request, [
+        {
+          kind: 'asset',
+          path,
+          modified,
+          state: 'uploading',
+          docExt: '',
+          assetExt: 'jpg',
+          size: 1,
+          ...UNLINKED,
+        },
+      ]);
+    return answerListing(input, init);
+  });
+  renderWithPersonalSettings(
+    <>
+      <div className="flex h-96 w-72 flex-col">
+        <FileTree />
+      </div>
+      <OpenFileUploadView path={path} />
+    </>,
+  );
+  const shown = () => [openFileReads(), sidebarRow(path)?.getAttribute('data-ok-upload-state')];
+  await waitFor(() => expect(shown()).toEqual(['uploading', 'uploading']));
+  await advanceTime(30_000);
+  expect(lookups).toBe(0);
+  await advanceTime(30_000);
+  await waitFor(() => expect(lookups).toBe(1));
+  await advanceTime(60_000);
+  expect(lookups).toBe(1);
+  expect(shown()).toEqual(['uploading', 'uploading']);
+  cloudAnswers = true;
+  await advanceTime(4 * 60_000);
+  await waitFor(() => expect(shown()).toEqual(['stalled', 'stalled']));
+  progress = new Date().toISOString();
+  await advanceTime(5 * 60_000);
+  await waitFor(() => expect(shown()).toEqual(['uploading', 'uploading']));
+  status = 'incomplete';
+  await advanceTime(10 * 60_000);
+  await waitFor(() => expect(shown()).toEqual(['unfinished', 'unfinished']));
+  expect(sidebarRow(path)?.getAttribute('aria-description')).toBe(
+    'Upload it again to keep it in the brain.',
   );
 });

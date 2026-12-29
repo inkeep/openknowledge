@@ -208,6 +208,10 @@ export function assetStillUploadingMessage(): string {
   return t`This file is still uploading. Try again once it finishes.`;
 }
 
+export function assetUploadStoppedMessage(): string {
+  return t`This upload stopped, but it can still continue. It may take up to a day before you can delete the file.`;
+}
+
 export function uploadProblemMessage(problem: ProblemDetails): string {
   const type: string = problem.type;
   if (isUploadProblemType(type)) return UPLOAD_PROBLEM_COPY[type](problem);

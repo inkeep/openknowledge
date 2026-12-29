@@ -19,7 +19,7 @@ import { useState } from 'react';
 import { FileEntryIcon } from '@/components/file-entry-icon';
 import { fileStatusCopy, isReportableFileStatus } from '@/components/file-status-copy';
 import { withPendingUploadRows } from '@/components/file-tree-pending-uploads';
-import { type FileRowStatus, fileStatusesByTreePath } from '@/components/file-tree-status';
+import { type FileRowStatus, useFileStatusesByTreePath } from '@/components/file-tree-status';
 import type { FileTreeLink } from '@/components/file-tree-utils';
 import {
   buildFolderOverviewData,
@@ -166,6 +166,19 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
+  const fileRows = withPendingUploadRows(
+    listedFolderFiles(folderPath, pageList, { showHiddenFiles }),
+    uploads.statuses,
+    uploads.waitingPaths,
+    { showHiddenFiles },
+    uploads,
+  );
+  const uploadStatuses = useFileStatusesByTreePath(fileRows, {
+    daemonStatuses: uploads.statuses,
+    waitingPaths: uploads.waitingPaths,
+    retryingPaths: uploads.retryingPaths,
+  });
+
   if (loading) {
     return (
       <div
@@ -204,18 +217,6 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
     );
   }
 
-  const fileRows = withPendingUploadRows(
-    listedFolderFiles(folderPath, pageList, { showHiddenFiles }),
-    uploads.statuses,
-    uploads.waitingPaths,
-    { showHiddenFiles },
-    uploads,
-  );
-  const uploadStatuses = fileStatusesByTreePath(fileRows, {
-    daemonStatuses: uploads.statuses,
-    waitingPaths: uploads.waitingPaths,
-    retryingPaths: uploads.retryingPaths,
-  });
   const data = buildFolderOverviewData(folderPath, {
     pages,
     pageTitles,

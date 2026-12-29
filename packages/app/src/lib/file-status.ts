@@ -1,10 +1,10 @@
 import type { CloudAssetStatusEntry } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { UploadListingState } from '@inkeep/openknowledge-core/uploads';
 import { pendingAssetOperation } from '@/components/file-tree-pending-uploads';
 import {
   listedOrDaemonUploadView,
   type NotReadyAssetUploadView,
   RETRYING,
+  type ShownListingState,
   WAITING_FOR_CONNECTION,
 } from '@/editor/components/asset-upload-view';
 import type { SyncTone } from './sync-status';
@@ -20,6 +20,7 @@ export type FileStatus =
 const rank = {
   failed: 0,
   unfinished: 0,
+  stalled: 0,
   busy: 1,
   uploading: 1,
   retrying: 1,
@@ -51,7 +52,7 @@ export function fileStatusMark(kind: FileStatus['kind']) {
 }
 
 interface FileStatusInput {
-  readonly listing?: UploadListingState;
+  readonly listing?: ShownListingState;
   readonly daemon?: CloudAssetStatusEntry;
   readonly retrying?: boolean;
   readonly waiting?: boolean;

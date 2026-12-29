@@ -93,6 +93,11 @@ test.each([
     "Couldn't finish uploading photo.png",
     'Upload it again to keep it in the brain.',
   ],
+  [
+    { kind: 'stalled' },
+    'Upload of photo.png stopped',
+    "It continues if the sender comes back online. If it doesn't, add the file again.",
+  ],
 ] as const)(
   'a %j file the person must act on says why on its line',
   async (view, title, sentence) => {

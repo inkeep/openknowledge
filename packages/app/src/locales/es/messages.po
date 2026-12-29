@@ -8802,6 +8802,9 @@ msgstr "Cambió desde que se cargó esta lista."
 msgid "It changed while it was moving. Try again."
 msgstr "Cambió mientras se movía. Inténtalo de nuevo."
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "Continúa si quien lo envía vuelve a conectarse. Si no continúa, añade el archivo de nuevo."
+
 msgid "It didn't fit into my workflow"
 msgstr "No encajaba en mi forma de trabajar"
 
@@ -18006,6 +18009,9 @@ msgstr "Esta subida está ocupada. Inténtalo de nuevo en un momento."
 msgid "This upload link is incomplete"
 msgstr "Este enlace de subida está incompleto"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "Esta subida se detuvo, pero todavía puede continuar. Puede pasar hasta un día antes de que puedas eliminar el archivo."
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "Esta versión ya coincide con el archivo actual, así que no cambió nada."
 
@@ -18994,6 +19000,9 @@ msgstr "Se canceló la subida de {fileName} porque la página se movió o se ren
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "Se canceló la subida de {fileName} porque saliste de la página."
+
+msgid "Upload of {name} stopped"
+msgstr "La subida de {name} se detuvo"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "Subida en pausa. Libera espacio en disco y reinicia la aplicación para continuar. Perderás el progreso si cancelas la subida o si pasan 24 horas sin avances."

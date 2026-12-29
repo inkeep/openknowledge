@@ -88,15 +88,20 @@ export function isUploadRow(rows: PendingUploadRows, entry: FileEntry): boolean 
   return entry.uploadState !== undefined || rows.pendingPaths.has(fileEntryToTreePath(entry));
 }
 
+export function reservedUploadPaths(statuses: ReadonlyMap<string, CloudAssetStatusEntry>) {
+  const reserved = new Set<string>();
+  for (const entry of statuses.values()) {
+    if (entry.kind === 'created') reserved.add(entry.reservedPath);
+  }
+  return reserved;
+}
+
 export function stillUploadingTreePaths(
   rows: PendingUploadRows,
   statuses: ReadonlyMap<string, CloudAssetStatusEntry>,
   waitingPaths: ReadonlySet<string>,
 ): ReadonlySet<string> {
-  const reserved = new Set<string>();
-  for (const entry of statuses.values()) {
-    if (entry.kind === 'created') reserved.add(entry.reservedPath);
-  }
+  const reserved = reservedUploadPaths(statuses);
   const pending = new Set<string>();
   for (const treePath of rows.daemonPaths.keys()) {
     const daemon = daemonUploadStatus(rows, statuses, treePath);

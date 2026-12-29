@@ -8802,6 +8802,9 @@ msgstr "تغيّر منذ تحميل هذه القائمة."
 msgid "It changed while it was moving. Try again."
 msgstr "تغيّرت أثناء نقلها. حاول مجددًا."
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "يُستأنف الرفع إذا عاد المرسل إلى الاتصال بالإنترنت. وإذا لم يُستأنف، فأضف الملف مرة أخرى."
+
 msgid "It didn't fit into my workflow"
 msgstr "لم يناسب سير عملي"
 
@@ -18006,6 +18009,9 @@ msgstr "عملية الرفع هذه مشغولة. أعد المحاولة بع�
 msgid "This upload link is incomplete"
 msgstr "رابط الرفع هذا غير مكتمل"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "توقّف هذا الرفع، لكن لا يزال بإمكانه أن يُستأنف. قد يستغرق الأمر ما يصل إلى يوم قبل أن تتمكن من حذف الملف."
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "هذه النسخة مطابقة للملف الحالي بالفعل، لذا لم يتغير شيء."
 
@@ -18994,6 +19000,9 @@ msgstr "أُلغي رفع {fileName} لأن الصفحة نُقلت أو أُع�
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "أُلغي رفع {fileName} لأنك غادرت الصفحة."
+
+msgid "Upload of {name} stopped"
+msgstr "توقّف رفع {name}"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "توقف الرفع مؤقتًا. حرّر مساحة على القرص وأعد تشغيل التطبيق للمتابعة. ستفقد ما تم رفعه إذا ألغيت الرفع أو مرّت 24 ساعة من دون تقدم."

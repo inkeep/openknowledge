@@ -214,10 +214,10 @@ export function useAssetUploadStatusesKnown(): boolean {
   return useSyncExternalStore(subscribe, statusesKnown, () => true);
 }
 
-export function useAssetUploadStatuses(): ReadonlyMap<string, CloudAssetStatusEntry> {
+export function useAssetUploadStatuses(enabled = true): ReadonlyMap<string, CloudAssetStatusEntry> {
   return useSyncExternalStore(
     subscribe,
-    () => snapshot,
+    () => (enabled ? snapshot : EMPTY_STATUSES),
     () => EMPTY_STATUSES,
   );
 }

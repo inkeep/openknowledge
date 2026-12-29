@@ -133,7 +133,8 @@ export function AssetUploadPlaceholder({
   const limits = useUploadLimits();
   const removal = useConfirmationRequest<string>();
   const { title, sentence } = fileStatusCopy(view, limits);
-  const needsAction = view.kind === 'failed' || view.kind === 'unfinished';
+  const needsAction =
+    view.kind === 'failed' || view.kind === 'unfinished' || view.kind === 'stalled';
   const state = i18n._({ ...title, values: { name: fileName } });
   const hoverSentence = needsAction ? undefined : sentence;
   return (

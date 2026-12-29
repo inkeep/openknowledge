@@ -8804,6 +8804,9 @@ msgstr "Элемент изменился после загрузки этого
 msgid "It changed while it was moving. Try again."
 msgstr "Он изменился во время перемещения. Повторите попытку."
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "Загрузка продолжится, если отправитель снова появится в сети. Если этого не произойдёт, добавьте файл снова."
+
 msgid "It didn't fit into my workflow"
 msgstr "Не вписалось в мой рабочий процесс"
 
@@ -18008,6 +18011,9 @@ msgstr "Эта загрузка сейчас обрабатывается. По�
 msgid "This upload link is incomplete"
 msgstr "Ссылка для загрузки неполная"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "Эта загрузка остановилась, но ещё может продолжиться. До того как файл можно будет удалить, может пройти до одного дня."
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "Эта версия совпадает с текущим файлом, поэтому ничего не изменилось."
 
@@ -18996,6 +19002,9 @@ msgstr "Загрузка файла {fileName} отменена, так как �
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "Загрузка файла {fileName} отменена, так как вы покинули страницу."
+
+msgid "Upload of {name} stopped"
+msgstr "Загрузка {name} остановилась"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "Загрузка приостановлена. Чтобы продолжить, освободите место на диске и перезапустите приложение. Если отменить загрузку или если за 24 часа не будет прогресса, придётся начать заново."

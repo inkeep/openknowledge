@@ -356,7 +356,9 @@ describe('once this tab finished an upload that a later listing holds', () => {
 
   test('it does not hide that the listing says another upload is under way there', async () => {
     const path = await uploadedHere('shared.png');
-    listBrainEntries.mockResolvedValueOnce(listingOf([{ ...assetRow(path), state: 'uploading' }]));
+    listBrainEntries.mockResolvedValueOnce(
+      listingOf([{ ...assetRow(path), modified: new Date().toISOString(), state: 'uploading' }]),
+    );
 
     render(
       <PageListProvider>

@@ -8802,6 +8802,9 @@ msgstr "自此清單載入後，它已有變更。"
 msgid "It changed while it was moving. Try again."
 msgstr "它在移動過程中發生了變更。請再試一次。"
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "如果傳送者重新連線，上傳會繼續。如果沒有繼續，請重新加入此檔案。"
+
 msgid "It didn't fit into my workflow"
 msgstr "它不符合我的工作流程"
 
@@ -18006,6 +18009,9 @@ msgstr "此上傳正忙碌中。請稍候再試。"
 msgid "This upload link is incomplete"
 msgstr "此上傳連結不完整"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "此上傳已停止，但仍可能繼續。最多可能需要一天，你才能刪除此檔案。"
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "這個版本已與目前的檔案相同，因此沒有任何變動。"
 
@@ -18994,6 +19000,9 @@ msgstr "由於頁面已移動或重新命名，{fileName} 的上傳已取消。�
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "由於你離開了頁面，{fileName} 的上傳已取消。"
+
+msgid "Upload of {name} stopped"
+msgstr "{name} 的上傳已停止"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "上傳已暫停。請釋出磁碟空間並重新啟動應用程式以繼續。若取消上傳或 24 小時內沒有進展，你將需要從頭開始上傳。"

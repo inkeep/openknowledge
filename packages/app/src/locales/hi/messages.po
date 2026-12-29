@@ -8802,6 +8802,9 @@ msgstr "यह सूची लोड होने के बाद से य�
 msgid "It changed while it was moving. Try again."
 msgstr "ले जाते समय यह बदल गया। फिर कोशिश करें।"
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "भेजने वाले के फिर से ऑनलाइन आने पर अपलोड जारी रहेगा। अगर ऐसा न हो, तो फ़ाइल दोबारा जोड़ें।"
+
 msgid "It didn't fit into my workflow"
 msgstr "यह मेरे कार्यप्रवाह में फ़िट नहीं बैठा"
 
@@ -18006,6 +18009,9 @@ msgstr "यह अपलोड अभी व्यस्त है। कुछ 
 msgid "This upload link is incomplete"
 msgstr "यह अपलोड लिंक अधूरा है"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "यह अपलोड रुक गया है, लेकिन यह अब भी जारी हो सकता है। फ़ाइल हटा पाने में एक दिन तक लग सकता है।"
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "यह संस्करण पहले से मौजूदा फ़ाइल जैसा है, इसलिए कुछ नहीं बदला।"
 
@@ -18994,6 +19000,9 @@ msgstr "{fileName} का अपलोड रद्द कर दिया ग�
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "{fileName} का अपलोड रद्द कर दिया गया, क्योंकि आपने पेज छोड़ दिया।"
+
+msgid "Upload of {name} stopped"
+msgstr "{name} का अपलोड रुक गया"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "अपलोड रुका हुआ है। जारी रखने के लिए डिस्क पर जगह खाली करें और ऐप को फिर से शुरू करें। रद्द करने पर या 24 घंटे तक कोई प्रगति न होने पर अपलोड शुरुआत से करना होगा।"

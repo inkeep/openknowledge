@@ -39,6 +39,7 @@ import { linkedAsset } from '@/lib/asset-read';
 import { useAssetUploadStatus } from '@/lib/asset-upload-status';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import { accountQueryPrefix, queryClient } from '@/lib/data/query-client';
+import { useStoppedUploads } from '@/lib/data/upload-progress';
 import { isLocalRenderSchemeUrl } from '@/lib/local-render';
 import { keepsCloudCopy } from '../../components/file-tree-pending-uploads';
 import { type ListedStoredFileReason, useOptionalPageList } from '../../components/PageListContext';
@@ -63,6 +64,7 @@ export type AssetUploadView =
   | { readonly kind: 'ready' }
   | { readonly kind: 'uploading'; readonly local?: LocalUploadProgress }
   | { readonly kind: 'unfinished' }
+  | { readonly kind: 'stalled' }
   | { readonly kind: 'waiting-for-connection' }
   | { readonly kind: 'pending-rename' }
   | { readonly kind: 'storage-full' }
@@ -80,9 +82,12 @@ export type AssetUploadView =
 
 export type NotReadyAssetUploadView = Exclude<AssetUploadView, { kind: 'ready' }>;
 
+export type ShownListingState = UploadListingState | 'stalled';
+
 const READY: AssetUploadView = { kind: 'ready' };
 const UPLOADING: NotReadyAssetUploadView = { kind: 'uploading' };
 const UNFINISHED: NotReadyAssetUploadView = { kind: 'unfinished' };
+const STALLED: NotReadyAssetUploadView = { kind: 'stalled' };
 export const WAITING_FOR_CONNECTION: NotReadyAssetUploadView = {
   kind: 'waiting-for-connection',
 };
@@ -149,13 +154,14 @@ function daemonView(
 }
 
 function listedView(
-  listingState: UploadListingState,
+  listingState: ShownListingState,
   daemonOwned: NotReadyAssetUploadView | undefined,
   heldHere: boolean,
 ): NotReadyAssetUploadView {
   if (daemonOwned?.kind === 'unverified') return daemonOwned;
   if (listingState === 'uploading' && !heldHere) return UPLOADING;
-  return daemonOwned?.kind === 'failed' ? daemonOwned : UNFINISHED;
+  if (daemonOwned?.kind === 'failed') return daemonOwned;
+  return listingState === 'stalled' ? STALLED : UNFINISHED;
 }
 
 function holdsListedUpload(daemon: CloudAssetStatusEntry | undefined): boolean {
@@ -178,7 +184,7 @@ function queueHeldView(
 
 function deriveAssetUploadView(
   job: CloudUploadJob | undefined,
-  listingState: UploadListingState | undefined,
+  listingState: ShownListingState | undefined,
   daemon: CloudAssetStatusEntry | undefined,
   queueHeld?: NotReadyAssetUploadView,
   arrivingUnlisted = false,
@@ -195,7 +201,7 @@ function deriveAssetUploadView(
 }
 
 export function listedOrDaemonUploadView(
-  listingState: UploadListingState | undefined,
+  listingState: ShownListingState | undefined,
   daemon: CloudAssetStatusEntry | undefined,
 ): AssetUploadView {
   return deriveAssetUploadView(undefined, listingState, daemon);
@@ -500,6 +506,16 @@ export function useAssetUploadViewForPath(path: string | null): AssetUploadView 
   const waitingPaths = useCloudUploadWaitingPaths();
   const arriving = useArrivingAssetLink(path);
   const listingState = path === null ? undefined : pageList?.uploadStates.get(path);
+  const modified = path === null ? undefined : pageList?.assetModified.get(path);
+  const stopped = useStoppedUploads(
+    path !== null &&
+      listingState === 'uploading' &&
+      modified &&
+      job === undefined &&
+      daemon === undefined
+      ? [{ path, modified }]
+      : [],
+  );
   const listedSettled =
     path !== null &&
     pageList !== null &&
@@ -514,7 +530,7 @@ export function useAssetUploadViewForPath(path: string | null): AssetUploadView 
     });
   return deriveAssetUploadView(
     job,
-    listingState,
+    (path === null ? undefined : stopped.get(path)) ?? listingState,
     daemon,
     path === null || listedSettled ? undefined : queueHeldView(path, retryingPaths, waitingPaths),
     arrivingUnlisted,

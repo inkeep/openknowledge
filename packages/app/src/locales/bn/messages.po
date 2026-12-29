@@ -8802,6 +8802,9 @@ msgstr "এই তালিকা লোড হওয়ার পর থেক�
 msgid "It changed while it was moving. Try again."
 msgstr "সরানোর সময় এটি বদলে গেছে। আবার চেষ্টা করুন।"
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "প্রেরক আবার অনলাইনে এলে আপলোড চলতে থাকবে। না চললে ফাইলটি আবার যোগ করুন।"
+
 msgid "It didn't fit into my workflow"
 msgstr "এটি আমার কর্মপ্রবাহে খাপ খায়নি"
 
@@ -18006,6 +18009,9 @@ msgstr "এই আপলোডটি এখন ব্যস্ত। একট�
 msgid "This upload link is incomplete"
 msgstr "এই আপলোড লিঙ্কটি অসম্পূর্ণ"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "এই আপলোডটি থেমে গেছে, তবে এটি এখনো আবার চলতে পারে। ফাইলটি মুছতে পারার আগে এক দিন পর্যন্ত সময় লাগতে পারে।"
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "এই সংস্করণটি ইতিমধ্যে বর্তমান ফাইলের সঙ্গে মিলে যায়, তাই কিছুই বদলায়নি।"
 
@@ -18994,6 +19000,9 @@ msgstr "পৃষ্ঠাটি সরানো বা নাম বদলা�
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "আপনি পৃষ্ঠা ছেড়ে যাওয়ায় {fileName} আপলোড বাতিল করা হয়েছে।"
+
+msgid "Upload of {name} stopped"
+msgstr "{name}-এর আপলোড থেমে গেছে"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "আপলোড থেমে আছে। চালিয়ে যেতে ডিস্কে জায়গা খালি করে অ্যাপটি আবার চালু করুন। বাতিল করলে বা ২৪ ঘণ্টা ধরে কোনো অগ্রগতি না হলে আবার শুরু থেকে আপলোড করতে হবে।"

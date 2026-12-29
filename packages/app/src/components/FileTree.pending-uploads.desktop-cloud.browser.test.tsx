@@ -640,7 +640,13 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
   test('a row whose upload finishes is announced by its name alone again', async () => {
     listedDocuments = [
       ...listedDocuments,
-      { kind: 'asset', path: 'draft.pdf', assetExt: 'pdf', state: 'uploading', modified: MODIFIED },
+      {
+        kind: 'asset',
+        path: 'draft.pdf',
+        assetExt: 'pdf',
+        state: 'uploading',
+        modified: new Date().toISOString(),
+      },
     ];
     host = installDesktopCloudHost({ bound: true });
     await renderTreeWith('draft.pdf');
@@ -829,7 +835,7 @@ describe('FileTree rows for Desktop drops the listing does not know yet', () => 
         path: 'theirs.png',
         assetExt: 'png',
         state: 'uploading',
-        modified: MODIFIED,
+        modified: new Date().toISOString(),
       },
     ];
     host = installDesktopCloudHost({ bound: false });

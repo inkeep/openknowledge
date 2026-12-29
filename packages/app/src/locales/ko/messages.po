@@ -8802,6 +8802,9 @@ msgstr "이 목록을 불러온 후 변경되었습니다."
 msgid "It changed while it was moving. Try again."
 msgstr "이동하는 동안 변경되었습니다. 다시 시도하세요."
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "보낸 사람이 다시 온라인 상태가 되면 업로드가 계속됩니다. 계속되지 않으면 파일을 다시 추가하세요."
+
 msgid "It didn't fit into my workflow"
 msgstr "내 작업 방식에 맞지 않았습니다"
 
@@ -18006,6 +18009,9 @@ msgstr "이 업로드는 처리 중입니다. 잠시 후 다시 시도하세요.
 msgid "This upload link is incomplete"
 msgstr "이 업로드 링크가 완전하지 않습니다"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "이 업로드는 중지되었지만 아직 계속될 수 있습니다. 파일을 삭제할 수 있을 때까지 최대 하루가 걸릴 수 있습니다."
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "이 버전은 이미 현재 파일과 같으므로 변경된 내용이 없습니다."
 
@@ -18994,6 +19000,9 @@ msgstr "페이지가 이동되거나 이름이 바뀌어 {fileName} 업로드가
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "페이지를 떠나서 {fileName} 업로드가 취소되었습니다."
+
+msgid "Upload of {name} stopped"
+msgstr "{name} 업로드가 중지되었습니다"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "업로드가 일시 중지되었습니다. 계속하려면 디스크 공간을 확보한 후 앱을 다시 시작하세요. 업로드를 취소하거나 24시간 동안 진행되지 않으면 처음부터 다시 업로드해야 합니다."

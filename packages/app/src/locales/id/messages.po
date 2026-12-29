@@ -8802,6 +8802,9 @@ msgstr "Item ini berubah sejak daftar ini dimuat."
 msgid "It changed while it was moving. Try again."
 msgstr "Item ini berubah saat sedang dipindahkan. Coba lagi."
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "Unggahan berlanjut jika pengirim kembali online. Jika tidak berlanjut, tambahkan lagi file ini."
+
 msgid "It didn't fit into my workflow"
 msgstr "Tidak cocok dengan alur kerja saya"
 
@@ -18006,6 +18009,9 @@ msgstr "Unggahan ini sedang sibuk. Coba lagi sebentar."
 msgid "This upload link is incomplete"
 msgstr "Tautan unggahan ini tidak lengkap"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "Unggahan ini berhenti, tetapi masih dapat berlanjut. Mungkin perlu waktu hingga satu hari sebelum Anda dapat menghapus file ini."
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "Versi ini sudah sama dengan file saat ini, jadi tidak ada yang berubah."
 
@@ -18994,6 +19000,9 @@ msgstr "Unggahan {fileName} dibatalkan karena halaman dipindahkan atau diganti n
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "Unggahan {fileName} dibatalkan karena Anda meninggalkan halaman."
+
+msgid "Upload of {name} stopped"
+msgstr "Unggahan {name} berhenti"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "Unggahan dijeda. Kosongkan ruang disk dan mulai ulang aplikasi untuk melanjutkan. Progres akan hilang jika Anda membatalkan unggahan atau jika tidak ada kemajuan selama 24 jam."

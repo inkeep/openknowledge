@@ -1161,6 +1161,7 @@ function memoizedPaths(
   };
 }
 
+const ownedPathsSnapshot = memoizedPaths(cloudUploadOwnedPaths);
 const waitingPathsSnapshot = memoizedPaths(cloudUploadWaitingPaths);
 const retryingPathsSnapshot = memoizedPaths(cloudUploadRetryingPaths);
 
@@ -1171,6 +1172,10 @@ function useQueuePaths(snapshot: (jobs: CloudUploadJobs) => ReadonlySet<string>)
     () => snapshot(queue.jobs()),
     () => NO_WAITING_PATHS,
   );
+}
+
+export function useCloudUploadOwnedPaths(): ReadonlySet<string> {
+  return useQueuePaths(ownedPathsSnapshot);
 }
 
 export function useCloudUploadWaitingPaths(): ReadonlySet<string> {

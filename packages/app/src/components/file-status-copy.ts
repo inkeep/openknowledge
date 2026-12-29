@@ -72,6 +72,11 @@ export function fileStatusCopy(
         title: msg({ message: "Couldn't finish uploading {name}" }),
         sentence: t`Upload it again to keep it in the brain.`,
       };
+    case 'stalled':
+      return {
+        title: msg({ message: 'Upload of {name} stopped' }),
+        sentence: t`It continues if the sender comes back online. If it doesn't, add the file again.`,
+      };
     case 'not-saved':
       return {
         title: msg`Not saved on this device`,
@@ -86,6 +91,7 @@ export function fileStatusIconKind(kind: ReportableFileStatus['kind']) {
       return 'offline';
     case 'failed':
     case 'unfinished':
+    case 'stalled':
       return 'error';
     case 'uploading':
     case 'retrying':

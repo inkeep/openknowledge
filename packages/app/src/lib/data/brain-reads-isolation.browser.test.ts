@@ -30,6 +30,7 @@ import { pageHeadingsReadOptions } from './page-headings';
 import { queryClient } from './query-client';
 import { DEVICE_ROOT } from './query-roots';
 import { discoveredSkillsReadOptions, popularSkillsReadOptions } from './skill-registry-reads';
+import { uploadProgressReadOptions } from './upload-progress';
 
 function issued<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('a fixture value was refused');
@@ -76,6 +77,14 @@ const BRAIN_READS: readonly (readonly [string, () => QueryKey])[] = [
   [
     'whether a file is missing',
     () => assetMissingReadOptions(pageBrainReadScope(), '/clip.mp4').queryKey,
+  ],
+  [
+    "an upload's progress",
+    () =>
+      uploadProgressReadOptions(pageBrainReadScope(), {
+        path: 'harbor.jpg',
+        modified: '2026-10-01T00:00:00.000Z',
+      }).queryKey,
   ],
   ['page headings', () => pageHeadingsReadOptions(pageBrainReadScope(), 'notes.md').queryKey],
   ['the agent catalog', () => agentCatalogReadOptions(pageBrainReadScope()).queryKey],

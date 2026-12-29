@@ -8802,6 +8802,9 @@ msgstr "It changed since this list loaded."
 msgid "It changed while it was moving. Try again."
 msgstr "It changed while it was moving. Try again."
 
+msgid "It continues if the sender comes back online. If it doesn't, add the file again."
+msgstr "It continues if the sender comes back online. If it doesn't, add the file again."
+
 msgid "It didn't fit into my workflow"
 msgstr "It didn't fit into my workflow"
 
@@ -18006,6 +18009,9 @@ msgstr "This upload is busy. Try again in a moment."
 msgid "This upload link is incomplete"
 msgstr "This upload link is incomplete"
 
+msgid "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+msgstr "This upload stopped, but it can still continue. It may take up to a day before you can delete the file."
+
 msgid "This version already matches the current file, so nothing changed."
 msgstr "This version already matches the current file, so nothing changed."
 
@@ -18994,6 +19000,9 @@ msgstr "Upload of {fileName} was cancelled because the page was moved or renamed
 
 msgid "Upload of {fileName} was cancelled because you left the page."
 msgstr "Upload of {fileName} was cancelled because you left the page."
+
+msgid "Upload of {name} stopped"
+msgstr "Upload of {name} stopped"
 
 msgid "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
 msgstr "Upload paused. Free up disk space and restart the app to continue. If you cancel or 24 hours pass without progress, you’ll need to upload again from the start."
