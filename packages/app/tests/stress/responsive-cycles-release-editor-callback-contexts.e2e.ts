@@ -430,7 +430,7 @@ async function verifyDestinationBranches(page: Page, documentPath: string, headi
     await expect(outlineButton).toBeFocused();
   });
 
-  await test.step('open cover closes and focuses the visible destination', async () => {
+  await test.step('open cover closes and gives the keyboard to the visible destination', async () => {
     await page.setViewportSize({ width: 390, height: 800 });
     await page.locator('[data-doc-panel-toggle]').click();
     const cover = page.locator('[data-doc-panel-cover]');
@@ -438,7 +438,9 @@ async function verifyDestinationBranches(page: Page, documentPath: string, headi
     await cover.getByRole('button', { name: heading, exact: true }).click();
     await expect(cover).toHaveCount(0);
     await expect(editor).toBeVisible();
-    await expect(editor).toBeFocused();
+    await expect(
+      page.getByTestId('editor-scroll-container').filter({ hasText: heading }),
+    ).toBeFocused();
     await page.setViewportSize({ width: 2400, height: 900 });
     await expect(page.locator('#doc-panel')).toBeVisible();
   });
