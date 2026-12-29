@@ -6,7 +6,7 @@
 // operands genuinely are not pathspecs (`hash-object` takes file arguments, `clone` takes a URL and
 // a directory, `worktree add` takes a commit-ish, `mv` takes literal source and destination paths,
 // `update-index` takes literal file names) — these prove the in-rule allowlist works from any
-// position in the argv and through a nested conditional tail. Two are `parse-command.ts`'s string
+// position in the argv and through a nested conditional tail. Two are `classify-args.ts`'s string
 // comparisons against the `--` token, which are not argv construction at all and are the shape most
 // likely to draw a widened pattern.
 //
@@ -79,9 +79,9 @@ async function negatives() {
   // N6: `update-index` takes literal file names, in the varargs form.
   await git.raw('update-index', '--force-remove', '--', ...chunk);
   // N7: a string comparison against the token, not argv construction
-  // (parse-command.ts#isRecursiveGrepFlag).
+  // (classify-args.ts#attachedValueOf).
   const isFlag = arg.startsWith('--');
-  // N8: an equality test against the token (parse-command.ts#classifyArgs).
+  // N8: an equality test against the token (classify-args.ts#classifyArgs).
   const isSeparator = value === '--';
   // N9: the converted shape the fix installs.
   await git.raw(['add', ...pathspecArgs([...batch])]);

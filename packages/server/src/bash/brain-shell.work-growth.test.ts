@@ -4,7 +4,7 @@ import { startWorkProfiler } from '../../../../test-support/work-growth.vitest.t
 import { memoryStore } from './crdt-fs.test-helper.ts';
 
 const measuredSources = new Set(
-  ['./brain-shell.ts', './named-operands.ts', './parse-command.ts'].map(
+  ['./brain-shell.ts', './named-operands.ts', './classify-args.ts'].map(
     (path) => new URL(path, import.meta.url).href,
   ),
 );

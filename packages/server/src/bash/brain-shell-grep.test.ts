@@ -115,6 +115,24 @@ describe('grep pattern alternatives', () => {
     },
   );
 
+  test('keeps a match that follows an empty match when -o prints context', async ({ signal }) => {
+    const result = await run("grep -o -A1 -e 'x*' -e foo -e r adjacent-zero-width.txt", signal);
+    expect(result).toMatchObject({ stderr: '', exitCode: 0 });
+    expect(result.stdout.split('\n').filter((line) => line !== '')).toEqual(['foo', 'r']);
+  });
+
+  test.for(["-e foo -e 'q*' zero-width.txt", "-e 'x*' -e foo -e r adjacent-zero-width.txt"])(
+    'finishes counting matches that can be empty for grep -co %s',
+    async (operands, { signal }) => {
+      const result = await run(`grep -co ${operands}`, signal);
+      expect(result).toMatchObject({
+        stdout: expect.stringMatching(/^[1-9]\d*\n$/),
+        stderr: '',
+        exitCode: 0,
+      });
+    },
+  );
+
   test('matches every pattern from piped input', async ({ signal }) => {
     const result = await run('cat patterns.txt | grep -x -e Request -e bar', signal);
     expect(result).toMatchObject({ stdout: 'Request\nbar\n', stderr: '', exitCode: 0 });

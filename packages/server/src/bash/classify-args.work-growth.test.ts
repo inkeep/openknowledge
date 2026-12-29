@@ -1,9 +1,9 @@
 import { Session } from 'node:inspector/promises';
 import { expect, test } from 'vitest';
 import { startWorkProfiler } from '../../../../test-support/work-growth.vitest.test-helper.ts';
-import { type ClassifiedArg, classifyArgs } from './parse-command.ts';
+import { type ClassifiedArg, classifyArgs } from './classify-args.ts';
 
-const parseCommandSource = new URL('./parse-command.ts', import.meta.url).href;
+const classifyArgsSource = new URL('./classify-args.ts', import.meta.url).href;
 
 const shapes: readonly {
   label: string;
@@ -37,7 +37,7 @@ const shapes: readonly {
 ];
 
 test('a longer dash argument costs no more flag lookups than a shorter one', async () => {
-  const measureWork = await startWorkProfiler(Session, (url) => url === parseCommandSource);
+  const measureWork = await startWorkProfiler(Session, (url) => url === classifyArgsSource);
   for (const { label, command, argument, classified } of shapes) {
     const short = argument(256);
     const long = argument(1024);

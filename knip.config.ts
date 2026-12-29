@@ -161,11 +161,7 @@ export default {
       ],
     },
     'packages/server': {
-      entry: [
-        'src/**/*.test.ts',
-        'src/brain-http.type-tests.ts',
-        'src/bash/read-scoped-overlay-fs.type-tests.ts',
-      ],
+      entry: ['src/**/*.test.ts', 'src/brain-http.type-tests.ts'],
       project: 'src/**',
       ignoreDependencies: ['@types/shell-quote'],
     },

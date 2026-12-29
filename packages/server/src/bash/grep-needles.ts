@@ -1,4 +1,4 @@
-import { grepValueFlags } from './parse-command.ts';
+import { grepValueFlags } from './classify-args.ts';
 
 const SHORT_WITHOUT_VALUE = new Set('rRnlLciIyvwxFEGPoqsHhZzabTU'.split(''));
 const LONG_WITHOUT_VALUE = new Set([

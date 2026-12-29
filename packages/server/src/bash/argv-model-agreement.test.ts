@@ -1,98 +1,128 @@
 import { describe, expect, test } from 'vitest';
-import { pathArgs } from './extract-paths.ts';
+import { classifyArgs, pathArgs, type Stage } from './classify-args.ts';
 import { grepSearch } from './grep-needles.ts';
-import { classifyArgs, parseCommand, type Stage } from './parse-command.ts';
 
-function stageOf(command: string): Stage {
-  const parsed = parseCommand(command);
-  if ('error' in parsed) throw new Error(`expected '${command}' to parse: ${parsed.error.message}`);
-  return parsed.stages[0];
+function stage(args: string[]): Stage {
+  return { command: args[0], args };
 }
 
-const COMMANDS = [
-  'grep -m 5 needle notes.md',
-  'grep -e needle notes.md',
-  'grep -f pats.txt notes.md',
-  'grep -rn needle .',
-  'grep --include=*.md needle .',
-  'grep -A 2 needle notes.md',
-  'sort -k 2 notes.md',
-  'sort -t , notes.md',
-  'uniq -f 2 notes.md',
-  'uniq -w 3 notes.md',
-  'cut -d , -f 1 notes.md',
-  'cut -d, -f1 notes.md',
-  'find . -name *.md',
-  'find . -newer ref.md',
-  'find docs -maxdepth 2',
-  'head -n 5 notes.md',
-  'tail -c 20 notes.md',
-  'wc -l notes.md',
-  'cat -n notes.md',
-  'ls -la docs',
-];
-
 describe('one argv model, read by every consumer', () => {
-  test.each(COMMANDS)('%s — no consumer invents a token', (command) => {
-    const stage = stageOf(command);
-    const typed = command.split(/\s+/);
-    for (const value of pathArgs(stage)) {
-      expect(typed, `${command} produced "${value}"`).toContain(value);
-    }
+  test.for<[string[], string[]]>([
+    [['grep', '-m', '5', 'needle', 'notes.md'], ['notes.md']],
+    [['grep', '-e', 'needle', 'notes.md'], ['notes.md']],
+    [
+      ['grep', '-f', 'pats.txt', 'notes.md'],
+      ['pats.txt', 'notes.md'],
+    ],
+    [['grep', '--include=*.md', 'needle', '.'], ['.']],
+    [['grep', '-A', '2', 'needle', 'notes.md'], ['notes.md']],
+    [['grep', '-rn', '--include', '*.md', 'needle', '.'], ['.']],
+    [['grep', '-rn', '--include=*.md', 'needle', '.'], ['.']],
+    [['grep', '--exclude-dir', '*.md', 'needle', '.'], ['.']],
+    [['grep', '--exclude', '*.md', 'needle', '.'], ['.']],
+    [
+      ['grep', '-f', 'pats.txt', '*.md'],
+      ['pats.txt', '*.md'],
+    ],
+    [
+      ['grep', '--file=pats.txt', '*.md'],
+      ['pats.txt', '*.md'],
+    ],
+    [['grep', '-m', '5', 'PRD-*', '.'], ['.']],
+    [['grep', '-A', '2', 'PRD-*', '.'], ['.']],
+    [['grep', 'PRD-*', '.'], ['.']],
+    [['grep', '-e', 'PRD-1', '*.md'], ['*.md']],
+    [['grep', '-e', '-l', 'notes.md'], ['notes.md']],
+    [['grep', '--', '-l', 'notes.md'], ['notes.md']],
+    [
+      ['grep', '-h', 'see also', 'README.md', 'specs/two.md'],
+      ['README.md', 'specs/two.md'],
+    ],
+    [
+      ['grep', '-hA3', 'see also', 'README.md', 'specs/two.md'],
+      ['README.md', 'specs/two.md'],
+    ],
+    [['grep', '-rA3', 'alpha', '.'], ['.']],
+    [['grep', 'also'], []],
+    [['sort', '-k', '2', 'notes.md'], ['notes.md']],
+    [['sort', '-t', ',', 'notes.md'], ['notes.md']],
+    [['sort', '-k', '*', 'a.md'], ['a.md']],
+    [['uniq', '-f', '2', 'notes.md'], ['notes.md']],
+    [['uniq', '-s', '1', 'notes.md'], ['notes.md']],
+    [['uniq', '-w', '3', 'notes.md'], ['notes.md']],
+    [['uniq', '-c', 'notes.md'], ['notes.md']],
+    [['uniq', '-f', '*'], []],
+    [['cut', '-d', ',', '-f', '1', 'notes.md'], ['notes.md']],
+    [['cut', '-d,', '-f1', 'notes.md'], ['notes.md']],
+    [['find', '.', '-name', '*.md'], ['.']],
+    [
+      ['find', '.', '-newer', 'ref.md'],
+      ['.', 'ref.md'],
+    ],
+    [['find', 'docs', '-maxdepth', '2'], ['docs']],
+    [['head', '-n', '5', 'notes.md'], ['notes.md']],
+    [['head', '-5', 'auth.md'], ['auth.md']],
+    [['head', '-5'], []],
+    [['tail', '-c', '20', 'notes.md'], ['notes.md']],
+    [['tail', '-5', 'auth.md'], ['auth.md']],
+    [['wc', '-l', 'notes.md'], ['notes.md']],
+    [['cat', '-n', 'notes.md'], ['notes.md']],
+    [
+      ['cat', 'a.md', 'b.mdx', 'c.txt'],
+      ['a.md', 'b.mdx', 'c.txt'],
+    ],
+    [['ls', '-la', 'docs'], ['docs']],
+  ])('%j names exactly the path operands in order', ([args, paths]) => {
+    expect(pathArgs(stage(args))).toEqual(paths);
   });
 
-  test('the extractor skips an unknown attached value', () => {
-    const stage = stageOf('sort --weird=out.md notes.md');
-    expect(pathArgs(stage)).toEqual(['notes.md']);
+  test('an unknown attached value is not a path', () => {
+    expect(pathArgs(stage(['sort', '--weird=out.md', 'notes.md']))).toEqual(['notes.md']);
   });
 
   test('a bundled switch is never read as a value', () => {
-    expect(classifyArgs(stageOf('ls -la docs')).filter((a) => a.role === 'attached-value')).toEqual(
-      [],
-    );
-    expect(
-      classifyArgs(stageOf('grep -rn needle .')).filter((a) => a.role === 'attached-value'),
-    ).toEqual([]);
+    for (const args of [
+      ['ls', '-la', 'docs'],
+      ['grep', '-rn', 'needle', '.'],
+    ]) {
+      expect(classifyArgs(stage(args)).filter((arg) => arg.role === 'attached-value')).toEqual([]);
+    }
   });
 
   test('a glued value on a flag that takes one is read as a value', () => {
-    const glued = classifyArgs(stageOf('cut -d, -f1 notes.md')).filter(
-      (a) => a.role === 'attached-value',
+    const glued = classifyArgs(stage(['cut', '-d,', '-f1', 'notes.md'])).filter(
+      (arg) => arg.role === 'attached-value',
     );
-    expect(glued.map((a) => a.value)).toEqual([',', '1']);
+    expect(glued.map((arg) => arg.value)).toEqual([',', '1']);
   });
 
-  test.each([
-    ['grep -rn needle .', ['.']],
-    ['grep -r -m 5 needle .', ['.']],
-    ['grep -r -A 2 needle .', ['.']],
-    ['grep -r --include=*.md needle .', ['.']],
-    ['grep -r --max-count 3 needle .', ['.']],
-    ['grep -r -e needle .', ['.']],
-    ['grep -rl needle', []],
-    ['grep -rnC3 needle', []],
-    ['grep -r --include "*.md" needle docs', ['docs']],
-    ['grep -r --exclude draft.md needle docs', ['docs']],
-    ['grep -r --exclude-dir notes needle docs', ['docs']],
-    ['grep -nA1 needle notes.md', ['notes.md']],
-    ['grep -nA 1 needle notes.md', ['notes.md']],
-    ['grep -inm5 needle notes.md', ['notes.md']],
-    ['grep -ie needle notes.md', ['notes.md']],
-    ['grep -rieneedle docs', ['docs']],
-  ])('%s searches the right paths for the right word', (command, paths) => {
-    const stage = stageOf(command);
-    const pattern = classifyArgs(stage).find((arg) => arg.role === 'pattern' || arg.flag === '-e');
-    expect(pattern?.value).toBe('needle');
-    expect(pathArgs(stage)).toEqual(paths);
-    expect(grepSearch('grep', stage.args.slice(1)).needles).toEqual(['needle']);
+  test.for<[string[], string[]]>([
+    [['-rn', 'needle', '.'], ['.']],
+    [['-r', '-m', '5', 'needle', '.'], ['.']],
+    [['-r', '-A', '2', 'needle', '.'], ['.']],
+    [['-r', '--include=*.md', 'needle', '.'], ['.']],
+    [['-r', '--max-count', '3', 'needle', '.'], ['.']],
+    [['-r', '-e', 'needle', '.'], ['.']],
+    [['-rl', 'needle'], []],
+    [['-rnC3', 'needle'], []],
+    [['-r', '--include', '*.md', 'needle', 'docs'], ['docs']],
+    [['-r', '--exclude', 'draft.md', 'needle', 'docs'], ['docs']],
+    [['-r', '--exclude-dir', 'notes', 'needle', 'docs'], ['docs']],
+    [['-nA1', 'needle', 'notes.md'], ['notes.md']],
+    [['-nA', '1', 'needle', 'notes.md'], ['notes.md']],
+    [['-inm5', 'needle', 'notes.md'], ['notes.md']],
+    [['-ie', 'needle', 'notes.md'], ['notes.md']],
+    [['-rieneedle', 'docs'], ['docs']],
+  ])('grep %j searches the right paths for the right word', ([args, paths]) => {
+    expect(pathArgs(stage(['grep', ...args]))).toEqual(paths);
+    expect(grepSearch('grep', args).needles).toEqual(['needle']);
   });
 
-  test.each(['grep -inf words.txt notes.md', 'grep -infwords.txt notes.md'])(
-    '%s names both the pattern file and the searched page',
-    (command) => {
-      const stage = stageOf(command);
-      expect(pathArgs(stage)).toEqual(['words.txt', 'notes.md']);
-      expect(grepSearch('grep', stage.args.slice(1)).needles).toBeUndefined();
-    },
-  );
+  test.for([
+    ['-inf', 'words.txt', 'notes.md'],
+    ['-infwords.txt', 'notes.md'],
+  ])('grep %j names both the pattern file and the searched page', (args) => {
+    expect(pathArgs(stage(['grep', ...args]))).toEqual(['words.txt', 'notes.md']);
+    expect(grepSearch('grep', args).needles).toBeUndefined();
+  });
 });

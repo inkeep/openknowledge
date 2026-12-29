@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import shellQuote, { type ParseEntry } from 'shell-quote';
 import type { OperationAttributes } from '../operation-tracing.ts';
-import { pathArgs } from './extract-paths.ts';
+import { pathArgs } from './classify-args.ts';
 
 const STAGE_BREAKS: ReadonlySet<string> = new Set([
   '|',
