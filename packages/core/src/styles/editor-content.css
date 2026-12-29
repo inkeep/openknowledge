@@ -122,14 +122,36 @@
 .ProseMirror li[data-type="taskItem"] > div {
   flex: 1;
 }
+.ProseMirror ol > li[data-type="taskItem"] {
+  list-style-type: inherit;
+  display: list-item;
+  min-height: 1lh;
+}
+.ProseMirror ol > li[data-type="taskItem"] > label {
+  float: inline-start;
+}
+.ProseMirror ol > li[data-type="taskItem"] > div {
+  margin-inline-start: 1.5rem;
+}
 .ProseMirror td > p,
 .ProseMirror th > p,
 .ProseMirror li[data-type="taskItem"] > div p {
   margin-bottom: 0;
 }
+.ProseMirror li[data-type="taskItem"][data-checked="true"] {
+  --task-line: line-through;
+}
 .ProseMirror li[data-type="taskItem"][data-checked="true"] > div {
-  text-decoration: line-through;
   color: var(--muted-foreground);
+}
+.ProseMirror li[data-checked="true"] li[data-type="taskItem"][data-checked="false"] {
+  --task-line: none;
+  color: var(--ok-editor-text);
+}
+.ProseMirror li[data-type="taskItem"][data-checked="true"] > div > :not(ul, ol),
+.ProseMirror li[data-checked="true"] li:not([data-type="taskItem"]) > :not(ul, ol, div),
+.ProseMirror li[data-checked="true"] li:not([data-type="taskItem"]) > div > :not(ul, ol) {
+  text-decoration: var(--task-line);
 }
 .ProseMirror blockquote {
   border-inline-start: 3px solid var(--callout-quote-color);

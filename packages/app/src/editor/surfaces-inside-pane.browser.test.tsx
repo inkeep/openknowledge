@@ -1,3 +1,4 @@
+import { CellSelection } from '@tiptap/pm/tables';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { useRef, useState } from 'react';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
@@ -164,6 +165,7 @@ async function selectLines(editor: Editor, first: number, last: number): Promise
 
 async function toolbarShows(): Promise<void> {
   await expect.poll(toolbarIsVisible).toBe(true);
+  await expect.element(toolbar.getByRole('button', { name: 'Ask AI' })).toBeVisible();
   await painted();
 }
 
@@ -228,7 +230,6 @@ test('the formatting toolbar does not pass under a pointer that rests on the sel
   await selectLines(editor, 14, 14);
   await toolbarShows();
 
-  await expect.element(toolbar.getByRole('button', { name: 'Ask AI' })).toBeVisible();
   expect(toolbar.element().getBoundingClientRect().height).toBeGreaterThan(60);
   expect(passed).toEqual([]);
 });
@@ -243,6 +244,43 @@ test('the formatting toolbar hides once its selection has scrolled out of the pa
 
   expect(toolbarIsVisible()).toBe(false);
 });
+
+test.each([
+  ['0.25', '0.08'],
+  ['0.08', '0.25'],
+])(
+  'the formatting toolbar leaves the cells marked from %s to %s free, and does not move when the editor places it again',
+  async (first, last) => {
+    const editor = await openPage(ROOMY);
+    const rows = ['0.25', '0.32', '0.08'].map((value) => `| Probe | ${value} |`).join('\n');
+    editor.commands.setContent(
+      getSharedMarkdownManager().parse(
+        `Before.\n\n${LINES}\n\n| Name | Offset |\n|---|---|\n${rows}`,
+      ),
+    );
+    const cellOf = (value: string) => {
+      let cell = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'tableCell' && node.textContent === value) cell = pos;
+      });
+      return cell;
+    };
+    await scrollSoThat(editor, cellOf('0.25') + 2, PANE_TOP + 200);
+
+    const { doc, tr } = editor.state;
+    editor.view.focus();
+    editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cellOf(first), cellOf(last))));
+    await toolbarShows();
+
+    const placed = toolbar.element().getBoundingClientRect();
+    const { top } = page.getByRole('cell', { name: '0.25' }).element().getBoundingClientRect();
+    expect(placed.bottom).toBeLessThanOrEqual(top);
+
+    const again = await placedByTiptap(editor, toolbar);
+    expect(Math.abs(again.top - placed.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(again.left - placed.left)).toBeLessThanOrEqual(1);
+  },
+);
 
 test('the formatting toolbar gets narrower with the pane it is in', async () => {
   const editor = await openPage(ROOMY);

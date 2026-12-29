@@ -2,7 +2,6 @@ import { Toolbar } from '@base-ui/react/toolbar';
 import type { MiddlewareState, Placement } from '@floating-ui/dom';
 import { autoUpdate, computePosition, flip, hide, offset, shift, size } from '@floating-ui/dom';
 import { useLingui } from '@lingui/react/macro';
-import { posToDOMRect } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 import type { Editor } from '@tiptap/react';
 import { useEditorState } from '@tiptap/react';
@@ -38,6 +37,7 @@ import { FootnoteBubbleButton } from './FootnoteBubbleButton';
 import { ImageAlignButtons, isImageNodeSelected } from './ImageAlignButtons';
 import { InlineFormatButtons } from './InlineFormatButtons';
 import { LinkEditPopover } from './LinkEditPopover';
+import { selectionRect } from './selection-rect';
 import { ViewInSourceBubbleButton } from './ViewInSourceBubbleButton';
 
 function closeWhenFocusIsElsewhere(editor: Editor, bar: HTMLElement) {
@@ -118,8 +118,7 @@ export function BubbleMenuBar({
   const virtualEl = {
     getBoundingClientRect: () => {
       try {
-        const { from, to } = editor.state.selection;
-        return posToDOMRect(editor.view, from, to);
+        return selectionRect(editor);
       } catch {
         return new DOMRect();
       }

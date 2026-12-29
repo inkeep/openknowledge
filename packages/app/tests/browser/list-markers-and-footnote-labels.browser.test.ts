@@ -25,7 +25,7 @@ function openPage(source: string): Editor {
   return editor;
 }
 
-test('a plain bullet among tasks keeps its marker at every depth, and a task has a checkbox instead', () => {
+test('a plain bullet among tasks keeps its marker at every depth, a bullet task has a checkbox instead, and a numbered task has its number too', () => {
   const editor = openPage(
     [
       '- plain',
@@ -52,7 +52,8 @@ test('a plain bullet among tasks keeps its marker at every depth, and a task has
 
   const plain = { text: 'plain', marker: true, checkbox: false };
   const task = { text: 'task', marker: false, checkbox: true };
-  expect(items).toEqual([plain, task, plain, task, plain, task, plain, task]);
+  const numberedTask = { text: 'task', marker: true, checkbox: true };
+  expect(items).toEqual([plain, task, plain, task, plain, task, plain, numberedTask]);
 });
 
 test('a copied task takes no bullet along beside its checkbox', async () => {
