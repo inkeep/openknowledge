@@ -9,7 +9,7 @@ export interface PmStructuralNode {
   marks?: Array<{ type: string; attrs?: Record<string, unknown> }>;
 }
 
-const VOLATILE_ATTRS = new Set(['sourceRaw', 'sourceDirty', 'position']);
+const VOLATILE_ATTRS = new Set(['sourceRaw', 'sourceDirty', 'position', 'colwidth']);
 
 const CONTAINER_TYPES = new Set([
   'jsxComponent',

@@ -1459,6 +1459,92 @@ describe('through the real observers a source block someone types in', () => {
   });
 });
 
+describe('a re-derive keeps column widths on unchanged tables', () => {
+  const table = '| Crop | Bed |\n| --- | --- |\n| Peas | East |\n';
+  const page = `Garden plans\n\n${table}\nNext week\n`;
+
+  function resized(markdown: string, tableIndex = 0): PMNode {
+    const change = new Transform(parse(markdown));
+    let index = -1;
+    change.doc.descendants((node, pos, parent, column) => {
+      if (node.type.name === 'table') index++;
+      if (index === tableIndex && parent?.type.name === 'tableRow' && column === 0) {
+        change.setNodeAttribute(pos, 'colwidth', [241]);
+      }
+    });
+    expect(change.steps).toHaveLength(2);
+    return change.doc;
+  }
+
+  test.each([
+    ['a word changes above it', page.replace('Garden', 'Planting'), 0],
+    ['it moves below another paragraph', `Garden plans\n\nNext week\n\n${table}`, 0],
+    ['another table is added above it', `| Tool |\n| --- |\n| Rake |\n\n${page}`, 1],
+  ])('when %s, until a cell changes', (_, next, index) => {
+    const session = seeded(resized(page));
+    expectSerializerInvisible(rederive(session, next));
+    expect(session.projected().toJSON()).toEqual(resized(next, index).toJSON());
+
+    expectDerivedWins(session, rederive(session, next.replace('East', 'West')));
+  });
+
+  test.each([0, 1])('only on table %i of two identical tables', (index) => {
+    const both = `${page}\n${table}`;
+    const session = seeded(resized(both, index));
+    const next = both.replace('Next', 'Last');
+    expectSerializerInvisible(rederive(session, next));
+    expect(session.projected().toJSON()).toEqual(resized(next, index).toJSON());
+  });
+
+  test.each([
+    ['a callout', `<Callout type="note">\n\n${table}\n</Callout>`],
+    ['an alert', `> [!tip] Seeds\n> Planned beds\n>\n${table.replaceAll(/^(?=.)/gm, '> ')}`],
+    [
+      'a section with its title on the first line',
+      `<details><summary>Seeds</summary>\n\n${table}\n</details>`,
+    ],
+  ])('inside %s without rewriting its Markdown', (_where, component) => {
+    const source = `${component}\n\nGarden plans\n`;
+    const session = seeded(resized(source));
+    const next = source.replace('Garden', 'Planting');
+    expectSerializerInvisible(rederive(session, next));
+    expect(session.projected().toJSON()).toEqual(resized(next).toJSON());
+    expect(serialize(session.projected())).toBe(next);
+  });
+
+  test('on two tables in a row that each hold a space someone just typed', () => {
+    const both = `${page}\n${table.replace('Peas', 'Kale')}`;
+    const change = new Transform(resized(both, 0));
+    change.doc.descendants((node, pos) => {
+      if (node.text === 'East') change.insert(change.mapping.map(pos + 4), schema.text(' '));
+    });
+    const session = seeded(change.doc);
+
+    rederive(session, both.replace('Next', 'Last'));
+
+    const widths: unknown[] = [];
+    session.projected().descendants((node) => {
+      if (node.type.name === 'tableRow') widths.push(node.child(0).attrs.colwidth);
+    });
+    expect(widths).toEqual([[241], [241], null, null]);
+  });
+
+  test('on the first Markdown edit after inserting a table in the page editor', () => {
+    const row = (type: string, text: string) =>
+      schema.node('tableRow', null, [
+        schema.node(type, { colwidth: [241] }, schema.node('paragraph', null, schema.text(text))),
+      ]);
+    const inserted = schema.node('table', null, [
+      row('tableHeader', 'Crop'),
+      row('tableCell', 'Peas'),
+    ]);
+    const session = seeded(schema.node('doc', null, [parse('Garden plans').child(0), inserted]));
+    const next = session.drained().replace('Garden', 'Planting');
+    expectSerializerInvisible(rederive(session, next));
+    expect(session.projected().toJSON()).toEqual(resized(next).toJSON());
+  });
+});
+
 describe('a re-derive keeps an empty last cell the page shows and the Markdown leaves out', () => {
   const PAGE = `Notes
 

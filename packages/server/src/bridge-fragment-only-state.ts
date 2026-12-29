@@ -229,10 +229,15 @@ function withPreservedTrailingWhitespace(
   return target;
 }
 
-function mapTables(node: PMNode, change: (table: PMNode) => PMNode): PMNode {
-  if (node.type.name === 'table') return change(node);
-  if (node.isTextblock || node.isLeaf || isRawPreserving(node)) return node;
-  const children = childrenOf(node).map((child) => mapTables(child, change));
+function mapTables(
+  node: PMNode,
+  change: (table: PMNode, insideRaw: boolean) => PMNode,
+  insideRaw = false,
+): PMNode {
+  if (node.type.name === 'table') return change(node, insideRaw);
+  if (node.isTextblock || node.isLeaf) return node;
+  const raw = insideRaw || isRawPreserving(node);
+  const children = childrenOf(node).map((child) => mapTables(child, change, raw));
   return children.every((child, i) => child === node.child(i))
     ? node
     : node.copy(Fragment.from(children));
@@ -310,7 +315,9 @@ function withEmptyLastCellsOf(own: PMNode, derived: PMNode): PMNode {
   const ownRows = ownPartnersFor(own.children, derived.children, sameWords, [isFull, () => true]);
   const rows = derived.children.map((row, i) => {
     const left = ownRows[i]?.children.slice(row.childCount, width) ?? [];
-    return left.every(isEmptyCell) ? row.copy(row.content.append(Fragment.from(left))) : row;
+    return left.every(isEmptyCell)
+      ? row.copy(row.content.append(Fragment.from(left.map((cell) => withWidth(cell, null)))))
+      : row;
   });
   return derived.copy(Fragment.from(rows));
 }
@@ -345,18 +352,53 @@ function ownTablesFor(own: PMNode[], derived: PMNode[]): (PMNode | undefined)[] 
   return [...own.slice(0, start), ...changed, ...own.slice(end + moved)];
 }
 
-function withPreservedEmptyLastCells(
+function withWidth(cell: PMNode, colwidth: number[] | null): PMNode {
+  return cell.attrs.colwidth === colwidth
+    ? cell
+    : cell.type.create({ ...cell.attrs, colwidth }, cell.content, cell.marks);
+}
+
+function withColumnWidthsOf(own: PMNode, table: PMNode): PMNode {
+  if (
+    own.childCount !== table.childCount ||
+    own.children.some((row, i) => row.childCount !== table.child(i).childCount) ||
+    !own.children.some((row) => row.children.some((cell) => cell.attrs.colwidth !== null))
+  ) {
+    return table;
+  }
+  const rows = table.children.map((row, i) => {
+    const cells = row.children.map((cell, j) =>
+      withWidth(cell, own.child(i).child(j).attrs.colwidth),
+    );
+    return row.copy(Fragment.from(cells));
+  });
+  const resized = table.copy(Fragment.from(rows));
+  if (own.eq(resized)) return own;
+  return serializeBlock(own) === serializeBlock(table) ? resized : table;
+}
+
+function withPreservedTableState(
   xmlFragment: Y.XmlFragment,
   schema: Schema,
   derived: PMNode,
 ): PMNode {
   const tables = tablesIn(derived);
-  if (tables.every(hasAllCells)) return derived;
+  if (tables.length === 0) return derived;
+  const widths = xmlFragment.createTreeWalker(
+    (node) => node instanceof Y.XmlElement && node.hasAttribute('colwidth'),
+  );
+  if (tables.every(hasAllCells) && widths.next().done) return derived;
   const own = tablesIn(yXmlFragmentToProseMirrorRootNode(xmlFragment, schema));
   const ownTables = ownTablesFor(own, tables);
-  return mapTables(derived, (table) =>
-    withEmptyLastCellsOf(ownTables[tables.indexOf(table)] ?? table, table),
-  );
+  const atSamePlace = own.length === tables.length ? own : [];
+  let index = -1;
+  return mapTables(derived, (table, insideRaw) => {
+    index += 1;
+    const partner = ownTables[index];
+    const isWhole = !partner || insideRaw || hasAllCells(table);
+    const target = isWhole ? table : withEmptyLastCellsOf(partner, table);
+    return withColumnWidthsOf(partner ?? atSamePlace[index] ?? table, target);
+  });
 }
 
 const UNFINISHED_BLOCKS: ReadonlySet<string> = new Set(['paragraph', 'rawMdxFallback', 'list']);
@@ -516,7 +558,7 @@ export function withPreservedFragmentOnlyState(
   return withPreservedTrailingWhitespace(
     xmlFragment,
     schema,
-    withPreservedEmptyLastCells(
+    withPreservedTableState(
       xmlFragment,
       schema,
       withPreservedCommentThreadMarks(xmlFragment, schema, pmNode),
