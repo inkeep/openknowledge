@@ -1,3 +1,4 @@
+import { isJsonContentType } from '../../../http/json-media-type.ts';
 import { handshakeClientOf, LEGACY_SESSION_HEADER } from './handshake-session.ts';
 import { isToolCall } from './request-body.ts';
 import { type JsonRpcId, jsonRpcIdOf } from './transport-error.ts';
@@ -13,7 +14,10 @@ function canceledIdOf(body: unknown): JsonRpcId {
 }
 
 function untilAnswered(response: Response, ended: () => void): Response {
-  if (response.body === null) {
+  if (
+    response.body === null ||
+    isJsonContentType(response.headers.get('content-type') ?? undefined)
+  ) {
     ended();
     return response;
   }
