@@ -28,6 +28,7 @@ export interface FolderSyncGuardContext {
   readonly bindingId: string;
   readonly batchId: string;
   readonly referenceDigests: ReadonlyMap<string, string>;
+  readonly allowsNewerSource?: () => boolean;
 }
 
 type Expectation = FolderSyncOperation['guards'][number]['expected'];
@@ -102,7 +103,9 @@ function checkItem(
     if (
       observed === undefined ||
       observed.epoch !== expected.epoch ||
-      observed.headSeq !== expected.seq ||
+      observed.headSeq < expected.seq ||
+      (observed.headSeq > expected.seq &&
+        (targetPath === undefined || !context.allowsNewerSource?.())) ||
       observed.pathRevision !== expected.pathRevision ||
       observed.deleted !== expected.deleted ||
       (targetPath !== undefined && !namesSameDocument(observed.path, targetPath))

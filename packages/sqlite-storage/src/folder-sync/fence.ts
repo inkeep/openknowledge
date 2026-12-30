@@ -389,6 +389,8 @@ function checkedExecutable(
       ref,
       kind: storedOperationKind(operation.kind),
       descriptor: operation.descriptor,
+      reviewId: batch.review_id,
+      operationCount: Number(batch.operation_count),
       sequence: batch.sequence,
       executionGeneration: batch.execution_generation,
       dependencies,

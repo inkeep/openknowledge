@@ -704,7 +704,7 @@ function decoratedCatalogTrash(
 }
 
 export async function createBrainRuntime(options: BrainRuntimeOptions) {
-  const { storage, serverInstanceId } = options;
+  const { storage, serverInstanceId, storageWriteSequence } = options;
   const fragmentFormat = options.fragmentFormat ?? FRAGMENT_FORMAT_VERSION;
   if (!Number.isSafeInteger(options.maxResidentDocuments) || options.maxResidentDocuments < 1)
     throw new Error('maxResidentDocuments must be a positive safe integer.');
@@ -2233,6 +2233,9 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
                 hocuspocus,
                 sessionManager,
                 settleReceivedEdits,
+                ...(storageWriteSequence === undefined
+                  ? {}
+                  : { listingSequence: () => storageWriteSequence().listing }),
                 ...(exactUnload === undefined ? {} : { unloadExactResident: exactUnload }),
                 ...(application.settleExecCommit === undefined
                   ? {}

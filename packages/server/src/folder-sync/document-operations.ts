@@ -181,14 +181,26 @@ export function assertOperationHolds(
 export function guardContext(
   job: FolderSyncJob,
   referenceDigests: ReadonlyMap<string, string>,
+  sequenceBeforeLook?: number,
 ): FolderSyncGuardContext {
+  const { host, operation } = job;
+  const renamesUnlinkedPage =
+    job.standaloneAutomaticRename === true &&
+    operation.kind === 'document_rename' &&
+    isSupportedDocFile(operation.fromPath) === isSupportedDocFile(operation.toPath) &&
+    referenceDigests.get(referenceDigestKey(operation.item.resource)) ===
+      referenceSetDigest(operation.item.resource.itemId, operation.toPath, []);
   const context: FolderSyncGuardContext = {
-    projectId: job.host.projectId,
-    catalog: job.host.store.catalog,
-    fence: job.host.store.fence,
+    projectId: host.projectId,
+    catalog: host.store.catalog,
+    fence: host.store.fence,
     bindingId: job.ref.bindingId,
     batchId: job.ref.batchId,
     referenceDigests,
+    allowsNewerSource: () =>
+      renamesUnlinkedPage &&
+      host.listingSequence !== undefined &&
+      (sequenceBeforeLook === undefined || host.listingSequence() === sequenceBeforeLook),
   };
   return context;
 }
@@ -283,6 +295,7 @@ async function commitEffect(
   job: FolderSyncJob,
   effect: PreparedEffect,
   referenceDigests: ReadonlyMap<string, string>,
+  sequenceBeforeLook: number | undefined,
 ): Promise<
   | {
       readonly kind: 'committed';
@@ -295,7 +308,7 @@ async function commitEffect(
     }
 > {
   const { host, ref } = job;
-  const context = guardContext(job, referenceDigests);
+  const context = guardContext(job, referenceDigests, sequenceBeforeLook);
   try {
     return await host.registry.runExecCommit(async (plan) => {
       if (!plan.ok) {
@@ -448,6 +461,7 @@ async function runDocumentOperation(
           const witness = owned.witness(id);
           if (!witness.ok) return { kind: 'unavailable', cause: unavailableCause(witness.reason) };
         }
+        const sequenceBeforeLook = host.listingSequence?.();
         let referenceDigests: ReadonlyMap<string, string>;
         try {
           referenceDigests = (await plan.references?.(owned)) ?? new Map<string, string>();
@@ -460,7 +474,7 @@ async function runDocumentOperation(
         if (preparation.kind === 'unavailable') return preparation;
         const committed =
           preparation.kind === 'ready'
-            ? await commitEffect(job, preparation.effect, referenceDigests)
+            ? await commitEffect(job, preparation.effect, referenceDigests, sequenceBeforeLook)
             : preparation.kind === 'too-large'
               ? ({ kind: 'mismatch', planFailure: 'document_too_large' } as const)
               : ({ kind: 'mismatch' } as const);

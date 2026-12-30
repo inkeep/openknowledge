@@ -38,6 +38,7 @@ export interface RuntimeFolderSyncOptions {
   readonly hocuspocus: Hocuspocus;
   readonly sessionManager: Pick<AgentSessionManager, 'closeAllForDoc'>;
   readonly settleReceivedEdits: SettleReceivedEdits;
+  readonly listingSequence?: () => number;
   readonly unloadExactResident?: (name: DocumentPath) => Promise<void>;
   readonly settle?: (
     settlement: ExecCommitSettlement,
@@ -106,6 +107,9 @@ export function createRuntimeFolderSyncService(
         ),
       settle: options.settle ?? (async () => []),
       settleReceivedEdits: options.settleReceivedEdits,
+      ...(options.listingSequence === undefined
+        ? {}
+        : { listingSequence: options.listingSequence }),
       residentName: (docId) => {
         const document = admission.residentRecord(docId as DocId)?.document as Document | undefined;
         return document !== undefined && hocuspocus.documents.get(document.name) === document

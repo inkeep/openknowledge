@@ -130,6 +130,7 @@ export interface FolderSyncHost {
   readonly residentName: (docId: string) => DocumentPath | undefined;
   readonly unloadResident: (name: DocumentPath) => Promise<void>;
   readonly settleReceivedEdits: SettleReceivedEdits;
+  readonly listingSequence?: () => number;
   readonly renameReferences?: (mapping: {
     readonly from: DocumentPath;
     readonly to: DocumentPath;
@@ -205,6 +206,7 @@ export interface FolderSyncJob {
   readonly host: FolderSyncHost;
   readonly ref: FolderSyncOperationRef;
   readonly executable: FolderSyncExecutableOperation;
+  readonly standaloneAutomaticRename?: boolean;
   readonly operation: FolderSyncOperation;
   readonly source: string | undefined;
   readonly content: FolderSyncOperationContent | undefined;
@@ -523,6 +525,11 @@ export function createFolderSyncOperations(
       const job: FolderSyncJob = {
         ...base,
         executable,
+        standaloneAutomaticRename:
+          operation.kind === 'document_rename' &&
+          request.writer.connectionType === 'folder_sync' &&
+          executable.operationCount === 1 &&
+          executable.reviewId.startsWith('auto-'),
         ...(admission.bit === undefined ? {} : { executableBit: admission.bit }),
         operation,
         source: request.content?.kind === 'document' ? request.content.source : undefined,

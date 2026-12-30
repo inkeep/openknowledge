@@ -312,6 +312,8 @@ export interface FolderSyncExecutableOperation {
   readonly ref: FolderSyncOperationRef;
   readonly kind: FolderSyncOperationKind;
   readonly descriptor: string;
+  readonly reviewId: string;
+  readonly operationCount: number;
   readonly sequence: number;
   readonly executionGeneration: number;
   readonly dependencies: readonly string[];
