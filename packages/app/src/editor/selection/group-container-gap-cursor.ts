@@ -115,6 +115,21 @@ function groupContainerGapCursorPlugin(): Plugin {
   return new Plugin({
     key: groupContainerGapCursorKey,
     props: {
+      createSelectionBetween(view, $anchor, $head) {
+        const { selection } = view.state;
+        if (
+          !(selection instanceof GapCursor) ||
+          $head.doc !== view.state.doc ||
+          $anchor.pos !== $head.pos ||
+          $head.parent.type.name !== 'jsxComponent' ||
+          $head.pos + 1 !== selection.head
+        )
+          return null;
+        const isShown =
+          isShownSelection(view, new GapCursor($head)) &&
+          isShownSelection(view, Selection.near($head, -1));
+        return isShown ? null : selection;
+      },
       handleKeyDown: () => {
         keyHandlerRunning = true;
         queueMicrotask(() => {

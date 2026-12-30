@@ -176,8 +176,21 @@ test('text scrolled to before the browser first reports the editor in sight is d
       }
     },
   );
+  const BrowserResizeObserver = ResizeObserver;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class extends BrowserResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          if (!isLate) callback(entries, observer);
+        });
+      }
+    },
+  );
   onTestFinished(() => void vi.unstubAllGlobals());
   const { view } = openMarkdown(Array.from({ length: 200 }, () => LONG).join('\n\n'));
+  await document.fonts.ready;
+  await new Promise(requestAnimationFrame);
   const isTextInSight = () => {
     const port = view.scrollDOM.getBoundingClientRect();
     return [...view.contentDOM.querySelectorAll('.cm-line')].some((line) => {

@@ -1,5 +1,6 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { Editor, isiOS, isMacOS } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { ParkingActivity } from '@/lib/activity-park';
@@ -351,6 +352,10 @@ test('a click on an inline component opens no properties, and its properties but
   view.rerender(shown(false));
   await waitFor(() => expect(screen.queryByText('Callout Properties')).toBeNull());
   expect(gear.isConnected).toBe(false);
+
+  view.rerender(shown(true));
+  await inlineGear();
+  expect(screen.queryByText('Callout Properties')).toBeNull();
 });
 
 test("an inline component's properties left open are open again when its document returns, and stay open", async () => {
@@ -402,12 +407,17 @@ test("clicking an empty image's placeholder while the editor is not focused keep
   expect(panel.contains(document.activeElement)).toBe(true);
 });
 
-test('Image Properties left open is closed, with no closing panel shown, when its document returns', async () => {
+function holdClosingPanels(): HTMLStyleElement {
   const heldExit = document.createElement('style');
   heldExit.textContent =
     '[data-slot="popover-content"][data-closed] { animation-play-state: paused !important; }';
   document.head.append(heldExit);
   onTestFinished(() => heldExit.remove());
+  return heldExit;
+}
+
+test('Image Properties left open is closed, with no closing panel shown, when its document returns', async () => {
+  holdClosingPanels();
   editor = new Editor({ extensions: sharedExtensions, content: EMPTY_IMAGE });
   const view = renderWithI18n(<Documents shown="notes" />);
   await userEvent.click(await screen.findByRole('button', { name: 'Add an image' }));
@@ -467,6 +477,144 @@ test.each([
     await expect.element(panel).not.toBeInTheDocument();
     await userEvent.keyboard('{End}!');
     expect(saved()).toBe(after);
+  },
+);
+
+test('typing in an inline callout’s properties edits its title and Done continues the sentence', async () => {
+  const { saved } = openPropertyPage(
+    'note.md',
+    'Bring <Callout type="tip">Water</Callout> today.\n',
+  );
+  await page.getByText('Bring', { exact: false }).click({ position: { x: 5, y: 8 } });
+  await page.getByText('Water', { exact: true }).hover();
+  await page.getByRole('button', { name: 'Callout properties' }).click();
+  const panel = propertiesPanel();
+  await expect.element(panel).toBeVisible();
+  await userEvent.keyboard('Kit');
+  await expect.element(panel.getByRole('textbox', { name: 'Title' })).toHaveValue('Kit');
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect.element(panel).not.toBeInTheDocument();
+  await userEvent.keyboard(' too');
+  expect(saved()).toBe('Bring <Callout type="tip" title="Kit">Water</Callout> too today.\n');
+});
+
+test('Done puts typing below a closed accordion at the start of the page', async () => {
+  const accordion = (title: string) => `<Accordion title="${title}">\n  Route\n</Accordion>\n`;
+  const { saved } = openPropertyPage('trip.md', accordion('Trips'));
+  await expect.element(page.getByText('Route', { exact: true })).not.toBeVisible();
+  await page.getByText('Trips', { exact: true }).hover();
+  await page.getByRole('button', { name: 'Accordion properties' }).click();
+  const panel = propertiesPanel();
+  await panel.getByRole('textbox', { name: 'Title' }).fill('Rivers');
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await userEvent.keyboard('Maps');
+  expect(saved()).toBe(`${accordion('Rivers')}\nMaps\n`);
+});
+
+test.each([
+  ['with text', '<Accordion title="Trips">\n  Route\n</Accordion>\n'],
+  ['without text', '<Accordion title="Trips" />\n'],
+])(
+  'a browser selection at the hidden end of an accordion %s keeps typing below it',
+  async (_content, source) => {
+    const { editor: trip, saved } = openPropertyPage('trip.md', source);
+    const panel = await openProperties('Accordion');
+    await panel.getByRole('button', { name: 'Done' }).click();
+    const end = trip.view.domAtPos(trip.state.doc.content.size - 1);
+    window.getSelection()?.collapse(end.node, end.offset);
+    document.dispatchEvent(new Event('selectionchange'));
+    await userEvent.keyboard('Maps');
+    expect(saved()).toBe(`${source}\nMaps\n`);
+  },
+);
+
+test.each(['selected', 'with the cursor just before it'])(
+  'saving a formula %s puts typing below it',
+  async (where) => {
+    const formula = '<Math formula="x+y" />\n';
+    const { editor: math, saved } = openPropertyPage('sum.md', formula);
+    const edit = page.getByRole('button', { name: 'Edit Math source' });
+    await expect.element(edit).toBeInTheDocument();
+    act(() => {
+      if (where === 'selected') math.commands.setNodeSelection(0);
+      else math.view.dispatch(math.state.tr.setSelection(new GapCursor(math.state.doc.resolve(0))));
+      edit.element().focus();
+    });
+    await userEvent.keyboard('{Enter}');
+    const dialog = page.getByRole('dialog');
+    await expect.element(dialog.getByRole('textbox')).toHaveFocus();
+    await userEvent.keyboard('{ControlOrMeta>}{Enter}{/ControlOrMeta}');
+    await expect.element(dialog).not.toBeInTheDocument();
+    await userEvent.keyboard('Sum');
+    expect(saved()).toBe(`${formula}\nSum\n`);
+  },
+);
+
+test('words marked in a callout are still marked after Done in its properties', async () => {
+  const callout = (title: string, word: string) =>
+    `<Callout title="${title}">\n  ${word} is needed\n</Callout>\n`;
+  const { editor: trip, saved } = openPropertyPage('trip.md', callout('Old', 'Water'));
+  await userEvent.dblClick(page.getByText('Water is needed'), { position: { x: 8, y: 8 } });
+  await expect
+    .poll(() => {
+      const { doc, selection } = trip.state;
+      return doc.textBetween(selection.from, selection.to).trim();
+    })
+    .toBe('Water');
+
+  await openProperties('Callout');
+  await propertiesPanel().getByRole('textbox', { name: 'Title' }).fill('New');
+  await propertiesPanel().getByRole('button', { name: 'Done' }).click();
+  await expect.element(propertiesPanel()).not.toBeInTheDocument();
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
+
+  expect(saved()).toBe(callout('New', '**Water**'));
+});
+
+test('typing after a peer renames an inline callout leaves the sentence alone', async () => {
+  const source = 'A <Callout title="Trip">map</Callout> here.\n';
+  const { saved, otherWriter } = openPropertyPage('trip.md', source);
+  const panel = await openProperties('Callout');
+  await panel.getByRole('textbox', { name: 'Title' }).click();
+  const changed = source.replace('Trip', 'Ferry');
+  otherWriter(changed);
+  await expect.element(panel).not.toBeInTheDocument();
+  await userEvent.keyboard('More');
+  expect(saved()).toBe(changed);
+});
+
+test('typing after someone replaces the accordion being edited leaves their words alone', async () => {
+  const { saved, otherWriter } = openPropertyPage(
+    'trip.md',
+    '<Accordion title="Trip">\n  Route\n</Accordion>\n',
+  );
+  const panel = await openProperties('Accordion');
+  await panel.getByRole('textbox', { name: 'Title' }).click();
+  otherWriter('Ferry\n');
+  await expect.element(panel).not.toBeInTheDocument();
+  await userEvent.keyboard('More');
+  expect(saved()).toBe('Ferry\n');
+});
+
+test.each([
+  ['Callout', 'A <Callout title="Trip">map</Callout> here.\n'],
+  ['Accordion', '<Accordion title="Trip">\n  Route\n</Accordion>\n'],
+])(
+  'typing after a peer renames the %s whose properties were reopened as they closed leaves it alone',
+  async (component, source) => {
+    const heldExit = holdClosingPanels();
+    const { saved, otherWriter } = openPropertyPage('trip.md', source);
+    const panel = await openProperties(component);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(panel).toHaveAttribute('data-closed');
+    await page.getByRole('button', { name: `${component} properties` }).click();
+    await expect.element(panel).toHaveAttribute('data-open');
+    heldExit.remove();
+    const changed = source.replace('Trip', 'Ferry');
+    otherWriter(changed);
+    await expect.element(panel).not.toBeInTheDocument();
+    await userEvent.keyboard('More');
+    expect(saved()).toBe(changed);
   },
 );
 

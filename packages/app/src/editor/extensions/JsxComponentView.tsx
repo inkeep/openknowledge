@@ -92,6 +92,7 @@ import {
 import type { JsxComponentDescriptor } from '../registry/types.ts';
 import { noteRenderFailure } from '../render-failed-sources.ts';
 import {
+  isShownSelection,
   moveCaretAfterNode,
   moveCaretIntoNode,
   moveCaretToLineBelow,
@@ -327,8 +328,11 @@ export function attrsWithChangedProp(
   };
 }
 
-function isCursorPlacedInSight(editor: Editor): boolean {
+function shouldKeepCaret(editor: Editor, pos: number, size: number): boolean {
   const { doc, selection } = editor.state;
+  const isOnNode = selection.from === pos || selection instanceof NodeSelection;
+  if (isOnNode || !isShownSelection(editor.view, selection)) return false;
+  if (selectionInside(editor.view, pos, size)) return true;
   if (!selection.empty || selection.eq(Selection.atStart(doc))) return false;
   const { top, bottom } = editorVisibleBand(editor, selection.head);
   const cursor = editor.view.coordsAtPos(selection.head);
@@ -368,13 +372,14 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   const [panelClosedByActivation, setPanelClosedByActivation] = useState(false);
   if (popoverOpen && panelClosedByActivation) setPanelClosedByActivation(false);
   if (popoverOpen && !editable) setPopoverOpen(false);
-  const panelInteractedOutside = useRef(false);
+  const restoreOnDismiss = useRef(false);
   const placeholderRef = useRef<HTMLDivElement>(null);
   const wasSelected = useRef(false);
   const isJustInserted = useRef(false);
 
   useLayoutEffect(() => {
-    if (!popoverOpen) isJustInserted.current = false;
+    if (popoverOpen) restoreOnDismiss.current = false;
+    else isJustInserted.current = false;
   }, [popoverOpen]);
 
   useLayoutEffect(() => {
@@ -946,7 +951,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     action,
     keepSelection = false,
   }: {
-    action: 'finish-properties' | 'dismiss' | 'save-source';
+    action: 'finish' | 'dismiss';
     keepSelection?: boolean;
   }) => {
     const startsNewLine = isJustInserted.current && !keepSelection;
@@ -961,14 +966,15 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         const isWholePage = selection instanceof AllSelection;
         const isInBlock = selection.from >= p && selection.from < p + nodeSize;
         const isThisBlock = selection instanceof NodeSelection && selection.from === p;
-        if (action === 'finish-properties' && !isWholePage && !isThisBlock) {
-          if (selectionInside(editor.view, p, nodeSize) || isCursorPlacedInSight(editor)) return;
+        if (action === 'finish' && !isWholePage && !isThisBlock) {
+          if (shouldKeepCaret(editor, p, nodeSize)) return;
           const { tr } = editor.state;
           const gap = new GapCursor(tr.doc.resolve(p + nodeSize));
           editor.view.dispatch(tr.setSelection(gap).scrollIntoView());
           return;
         }
-        if (!isWholePage && !isInBlock) return;
+        const moveFromSelection = isSelfClosingLeaf && selection instanceof NodeSelection;
+        if (!isWholePage && !isInBlock && !moveFromSelection) return;
         if (keepSelection && !isWholePage && !isThisBlock) return;
         const moveCaretBelow = () =>
           startsNewLine && isSelfClosingLeaf
@@ -995,7 +1001,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         );
       }
     };
-    if (action !== 'finish-properties') {
+    if (action === 'dismiss') {
       requestAnimationFrame(move);
       return;
     }
@@ -1008,6 +1014,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     if (open) setPanelFocusProp(undefined);
     setPopoverOpen(open);
     if (!open) {
+      restoreOnDismiss.current = isSelfClosingLeaf || !PANEL_LEFT_REASONS.has(reason);
       moveCaretOffBlock({
         action: 'dismiss',
         keepSelection: reason === 'outside-press' || reason === 'focus-out',
@@ -1018,7 +1025,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   const finishProperties = () => {
     settleFocusedProp();
     setPopoverOpen(false);
-    moveCaretOffBlock({ action: 'finish-properties' });
+    moveCaretOffBlock({ action: 'finish' });
   };
 
   const componentHost =
@@ -1046,10 +1053,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   return (
     <Popover
       open={isActiveDocument && popoverOpen}
-      onOpenChange={(open, details) => {
-        if (!open && PANEL_LEFT_REASONS.has(details.reason)) panelInteractedOutside.current = true;
-        handleOpenChange(open, details.reason);
-      }}
+      onOpenChange={(open, details) => handleOpenChange(open, details.reason)}
     >
       <NodeViewWrapper
         className={JSX_WRAPPER_CLASS}
@@ -1442,18 +1446,20 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
           onSave={(value) => {
             const target = resolveElementActionTarget('edit-source');
             if (!target) return;
-            moveCaretOffBlock({ action: 'save-source' });
             const { pos: livePos, node: curNode } = target;
             const nextAttrs = attrsWithSavedSource(curNode.attrs, editableSource.propName, value);
-            if (!nextAttrs) return;
             try {
-              editor.view.dispatch(
-                setNodeAttrsKeepingSelection(editor.state.tr, livePos, nextAttrs),
-              );
+              if (nextAttrs) {
+                editor.view.dispatch(
+                  setNodeAttrsKeepingSelection(editor.state.tr, livePos, nextAttrs),
+                );
+              }
             } catch (err) {
               if (!(err instanceof RangeError)) throw err;
               console.warn('[JsxComponentView] edit-save failed — position race', err);
+              return;
             }
+            moveCaretOffBlock({ action: 'finish' });
           }}
         />
       ) : null}
@@ -1470,10 +1476,9 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
               'data-closed:invisible data-closed:animate-none!',
           )}
           finalFocus={() => {
-            const interactedOutside = panelInteractedOutside.current;
-            panelInteractedOutside.current = false;
-            if (!isActiveDocumentRef.current) return false;
-            if (!isSelfClosingLeaf && interactedOutside) return false;
+            const restore = restoreOnDismiss.current;
+            restoreOnDismiss.current = false;
+            if (!restore || !isActiveDocumentRef.current) return false;
             const view = getEditorView(editor);
             if (view && !view.isDestroyed) view.focus();
             return false;

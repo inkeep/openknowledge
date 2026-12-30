@@ -172,6 +172,17 @@ describe('typing after a change to the properties of a block component', () => {
       openFromTheToolbar,
       pressDone,
     ],
+    [
+      'with the first picture selected and the second closed with Escape',
+      FIRST_IMAGE,
+      async (editor: Editor) => {
+        act(() => {
+          editor.commands.setNodeSelection(0);
+        });
+        await openFromTheToolbar();
+      },
+      pressEscape,
+    ],
     ['below another image, inserted', FIRST_IMAGE, openAsAnInsertDoes, pressEscape],
     ['below another image, opened from the toolbar', FIRST_IMAGE, openFromTheToolbar, pressEscape],
     [

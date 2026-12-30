@@ -71,8 +71,9 @@ function RegisteredInlineView({
   const editable = useEditorTakesEdits(editor);
   const pageList = useOptionalPageList();
   const [popoverOpen, setPopoverOpen] = useState(false);
+  if (popoverOpen && !editable) setPopoverOpen(false);
   const wasSelected = useRef(false);
-  const panelLeftForOutside = useRef(false);
+  const closeDestination = useRef<'page' | 'outside' | null>(null);
   const widgetRef = useRef<HTMLSpanElement>(null);
 
   const primitiveProps = extractPrimitiveProps(node.attrs, descriptor);
@@ -157,6 +158,12 @@ function RegisteredInlineView({
     },
   });
 
+  const finishProperties = () => {
+    closeDestination.current = 'page';
+    settleFocusedProp();
+    setPopoverOpen(false);
+  };
+
   const { children: _body, ...panelValues } = primitiveProps;
   const settingsDescriptorLabel = usePropertyComponentName(descriptor.displayName ?? name);
   const propPanelDescriptorLabel = settingsDescriptorLabel;
@@ -176,11 +183,14 @@ function RegisteredInlineView({
         open={editable && popoverOpen}
         onOpenChange={(open, details) => {
           if (!open) {
-            panelLeftForOutside.current =
-              details.reason === 'outside-press' || details.reason === 'focus-out';
+            closeDestination.current =
+              details.reason === 'outside-press' || details.reason === 'focus-out'
+                ? 'outside'
+                : 'page';
             settleFocusedProp();
           }
           if (open) {
+            closeDestination.current = null;
             const target = resolveTarget();
             if (typeof target === 'string') return;
             const { selection } = editor.state;
@@ -244,15 +254,14 @@ function RegisteredInlineView({
           className="block w-72 p-3"
           side="bottom"
           align={editable ? 'end' : 'start'}
-          initialFocus={false}
           data-jsx-inline-panel=""
           finalFocus={() => {
-            const leftForOutside = panelLeftForOutside.current;
-            panelLeftForOutside.current = false;
-            if (editor.isDestroyed || (editable && popoverOpen)) return false;
+            const destination = closeDestination.current;
+            closeDestination.current = null;
+            if (!destination || editor.isDestroyed || (editable && popoverOpen)) return false;
             const focused = document.activeElement;
             if (
-              leftForOutside &&
+              destination === 'outside' &&
               focused instanceof HTMLElement &&
               focused !== document.body &&
               focused !== editor.view.dom &&
@@ -279,6 +288,7 @@ function RegisteredInlineView({
             <Trans>{propPanelDescriptorLabel} Properties</Trans>
           </PopoverTitle>
           <PropPanel
+            focusProp={descriptor.name === 'Callout' ? 'title' : undefined}
             descriptor={descriptor}
             values={panelValues}
             onChange={(propName, value) => {
@@ -289,17 +299,9 @@ function RegisteredInlineView({
               }
             }}
             pickUploadTarget={pickUploadTarget}
-            onDismiss={() => setPopoverOpen(false)}
+            onDismiss={finishProperties}
           />
-          <Button
-            variant="secondary"
-            size="sm"
-            className="mt-2 w-full"
-            onClick={() => {
-              settleFocusedProp();
-              setPopoverOpen(false);
-            }}
-          >
+          <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={finishProperties}>
             <Trans>Done</Trans>
           </Button>
         </PopoverContent>
