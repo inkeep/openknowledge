@@ -5,7 +5,12 @@ import { revealEditor } from '@/lib/reveal-editor';
 import { requestArrivalFocus } from '../brain-switch';
 import { cloudBrainPath } from '../this-computer-paths';
 import { arrivalHash, type CloudBrainSearch, finishArrival, prepareArrival } from './brain-arrival';
-import { type CloudBrainArrival, type CloudBrainIdentity, classifyCloudBrain } from './brain-route';
+import {
+  type CloudBrainArrival,
+  type CloudBrainIdentity,
+  classifyCloudBrain,
+  startShownBrainEntry,
+} from './brain-route';
 
 export type UnshownCloudBrain = Exclude<CloudBrainArrival, { readonly kind: 'shown' }>;
 
@@ -19,6 +24,7 @@ export async function enterCloudBrain(
   brainId: string,
   search: CloudBrainSearch,
   linkedHash: string,
+  signal: AbortSignal,
 ): Promise<CloudBrainEntry> {
   const parsedId = parseCloudBrainId(brainId);
   const server = search.server === undefined ? undefined : parseCloudServer(search.server);
@@ -27,11 +33,12 @@ export async function enterCloudBrain(
   const { destination } = search;
   const hash =
     arrivalHash(brain, destination) ?? (linkedHash === '' ? undefined : `#${linkedHash}`);
-  const arrival = await classifyCloudBrain(brain);
+  const arrival = await classifyCloudBrain(brain, { opens: true });
   if (arrival.kind === 'shown') {
     prepareArrival(brain, destination);
     if (hash !== undefined && hashNamesDocumentOrFolder(hash)) revealEditor();
     finishArrival(brain, destination);
+    if (!signal.aborted) startShownBrainEntry(arrival.brain, hash);
     throw redirect({
       to: '/$workspace/$brain/',
       params: { workspace: arrival.brain.workspace, brain: arrival.brain.brain },

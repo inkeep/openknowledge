@@ -20,6 +20,7 @@ import {
   setBrowserBrainId,
 } from '@/lib/brain-capabilities';
 import { __resetBrainListingForTests, listBrainEntries } from '@/lib/brain-listing';
+import { openingBrainPrincipal } from '@/lib/brain-principal';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import {
   enterBrain,
@@ -54,10 +55,14 @@ import { cloudAccountRef } from '@/lib/storage-scope';
 import { structuredConsoleLines } from '@/test-utils/structured-console.test-helper';
 import { pendingBrainAccess } from './brain-access';
 import {
+  type AnsweredBrain,
+  brainEntryGeneration,
   checkBeforeBrainEntry,
   checkBrainEntry,
   forgetBrainEntryAnswers,
+  recentlyEnteredAs,
   resetBrainEntryForTests,
+  startAnsweredBrainEntry,
   startBrainData,
 } from './brain-entry';
 import { markPageAsCloudWeb } from './cloud-web-shell.test-helper';
@@ -142,11 +147,12 @@ const linkedMember = {
 };
 let answer: (url: URL) => Response | Promise<Response>;
 let requests: { url: URL; headers: Headers }[];
+const LINKED_PAGE = '#/notes/shared%20file.md';
 const entry = (signal = new AbortController().signal) =>
   checkBrainEntry({
     brainPath: '/team/project',
     preload: false,
-    hash: '#/notes/shared%20file.md',
+    hash: LINKED_PAGE,
     signal,
   });
 
@@ -324,6 +330,115 @@ test('a brain access recheck never reuses a membership read that started before 
     kind: 'member',
     brain: { capabilities: viewerBrain.capabilities },
   });
+});
+const BRAIN_PATH = '/team/project';
+const answeredBy = (brain: typeof editorBrain | typeof viewerBrain, ageMs = 0): AnsweredBrain => ({
+  brain: { ...brain, audience: 'team', status: 'ready' },
+  at: Date.now() - ageMs,
+  generation: brainEntryGeneration(),
+});
+function controlTheClock(): void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+test('an answer that found the brain by its ID lets its reader in with no further read of the brain', async () => {
+  startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(viewerBrain));
+  expect((await entry()).access).toMatchObject({
+    kind: 'member',
+    brain: { capabilities: viewerBrain.capabilities },
+  });
+  expect(requests.some(({ url }) => isBrainRead(url))).toBe(false);
+});
+test('an answer that found the brain before an access recheck lets nobody in', async () => {
+  const before = answeredBy(editorBrain);
+  forgetBrainEntryAnswers();
+  const normal = answer;
+  answer = (url) => (isBrainRead(url) ? Response.json(viewerBrain) : normal(url));
+  startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, before);
+  expect((await entry()).access).toMatchObject({
+    kind: 'member',
+    brain: { capabilities: viewerBrain.capabilities },
+  });
+});
+test('an answer whose brain was never reached is not kept for a later visit', async () => {
+  const unreached = startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(editorBrain));
+  await vi.waitFor(() => {
+    expect(requests.map(({ url }) => url.pathname)).toContain(DOCUMENT_LOOKUP);
+    expect(queryClient.isFetching()).toBe(0);
+  });
+  unreached.dropUnlessEntered();
+  await entry();
+  expect(requests.some(({ url }) => isBrainRead(url))).toBe(true);
+});
+test('the answer that let a reader in says what they may do for ten seconds from when it came', async () => {
+  controlTheClock();
+  startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(viewerBrain, 9_000));
+  await entry();
+  expect(recentlyEnteredAs(BRAIN_PATH, account.id)?.brain.capabilities).toEqual(
+    viewerBrain.capabilities,
+  );
+  expect(recentlyEnteredAs(BRAIN_PATH, 'someone-else')).toBeNull();
+  vi.advanceTimersByTime(1_000);
+  expect(recentlyEnteredAs(BRAIN_PATH, account.id)).toBeNull();
+});
+test('the answer that let a reader in says nothing once access is being checked again', async () => {
+  await entry();
+  expect(recentlyEnteredAs(BRAIN_PATH, account.id)).not.toBeNull();
+  forgetBrainEntryAnswers();
+  expect(recentlyEnteredAs(BRAIN_PATH, account.id)).toBeNull();
+});
+test('the page takes what its reader may do from the entry answer only while it knows nothing yet', async () => {
+  switchBrainScope({ brainPath: BRAIN_PATH });
+  setBrowserBrainId(cloudBrainId);
+  await entry();
+  expect(openingBrainPrincipal()).toMatchObject({
+    id: account.id,
+    capabilities: editorBrain.capabilities,
+  });
+  bindBrowserBrainPrincipal(brainPrincipalFor('viewer', account.id));
+  expect(openingBrainPrincipal()).toBeNull();
+});
+test('an editor answer asked for before the answer that let a viewer in does not overwrite it', async () => {
+  const earlier = Promise.withResolvers<Response>();
+  const normal = answer;
+  answer = (url) => (isBrainRead(url) ? earlier.promise : normal(url));
+  const superseded = checkBrainEntry({
+    brainPath: BRAIN_PATH,
+    preload: false,
+    hash: '#/other.md',
+    signal: new AbortController().signal,
+  });
+  await vi.waitFor(() => expect(requests.some(({ url }) => isBrainRead(url))).toBe(true));
+  startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(viewerBrain));
+  await entry();
+  earlier.resolve(Response.json(editorBrain));
+  await superseded;
+  expect(recentlyEnteredAs(BRAIN_PATH, account.id)?.brain.capabilities).toEqual(
+    viewerBrain.capabilities,
+  );
+});
+test('two openings that were both given up leave no answer for a later visit', async () => {
+  const other = '/team/other';
+  const first = startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(editorBrain));
+  const second = startAnsweredBrainEntry(other, LINKED_PAGE, answeredBy(editorBrain));
+  await vi.waitFor(() => {
+    expect(requests.filter(({ url }) => url.pathname.endsWith('/documents/lookup'))).toHaveLength(
+      2,
+    );
+    expect(queryClient.isFetching()).toBe(0);
+  });
+  first.dropUnlessEntered();
+  second.dropUnlessEntered();
+  await entry();
+  expect(requests.some(({ url }) => isBrainRead(url))).toBe(true);
+});
+test('the answer about another brain at the same address says nothing about the one shown', async () => {
+  switchBrainScope({ brainPath: BRAIN_PATH });
+  setBrowserBrainId('99999999-2222-4333-8444-555555555555');
+  await entry();
+  expect(openingBrainPrincipal()).toBeNull();
 });
 test('an answer other than membership is read again on the next entry', async () => {
   const normal = answer;

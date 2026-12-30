@@ -4,12 +4,13 @@ import {
 } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
-import type { PublicApiClient } from '@inkeep/openknowledge-core/public-api';
+import type { CloudBrain, PublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { brainBootstrapPath } from '@inkeep/openknowledge-core/public-api';
 import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
 import { type Query, type QueryKey, queryOptions } from '@tanstack/react-query';
 import { notFound, redirect } from '@tanstack/react-router';
 import { rewriteEntry, routeOfBrainAddress } from '@/lib/app-route';
+import { startArrivalServerRead } from '@/lib/arrival-server-read';
 import { noteBrainAccessChecked } from '@/lib/brain-admission';
 import { getBrowserBrainId, isDesktopPage } from '@/lib/brain-capabilities';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
@@ -76,6 +77,8 @@ interface ParkedAnswer {
   at: number | null;
 }
 
+type BrainMember = Extract<BrainMembership, { readonly kind: 'member' }>;
+
 interface EntryAttempt {
   revision: number;
 }
@@ -83,6 +86,13 @@ interface EntryAttempt {
 interface EntryCheckOptions {
   readonly cancelled?: () => boolean;
   readonly attempt?: EntryAttempt;
+  readonly answered?: AnsweredBrain;
+}
+
+export interface AnsweredBrain {
+  readonly brain: CloudBrain;
+  readonly at: number;
+  readonly generation: number;
 }
 
 interface StartedEntry {
@@ -113,7 +123,7 @@ const BRAIN_ENTRY_KEY = 'project-entry';
 const BRAIN_MEMBERSHIP_KEY = 'project-entry-membership';
 // precedent #project-scope-as-one-unit app-wide: only a rerun for the project last entered reuses its answers, and no read in flight before a recheck is reused after it, except the started entry check a recheck joins.
 let entryAnswers: BrainEntryAnswers = NO_BRAIN_ENTRY_ANSWERS;
-// precedent #project-scope-as-one-unit app-wide: an entry check started at page load, behind a saved brain, or settled before a Cloud page link enters or leaves a brain with uploads running; the next entry of that project and page takes it while its session and account still hold, and a parked answer only within ten seconds of answering.
+// precedent #project-scope-as-one-unit app-wide: an entry check started at page load, behind a saved brain, from the answer that found a brain by its ID, or settled before a Cloud page link enters or leaves a brain with uploads running; the next entry of that project and page takes it while its session and account still hold, and a parked answer only within ten seconds of answering.
 let startedEntry: StartedEntry | null = null;
 
 function entryDocPath(hash: string): DocumentPath | null {
@@ -147,13 +157,24 @@ function brainMembershipQueryOptions(
   });
 }
 
-function reusesMemberAnswer(queryKey: QueryKey, reuse: boolean): boolean {
+function recentMember(queryKey: QueryKey): BrainMember | null {
   const known = queryClient.getQueryState<BrainMembership>(queryKey);
-  return (
-    reuse &&
-    known?.data?.kind === 'member' &&
+  return known?.data?.kind === 'member' &&
     !known.isInvalidated &&
     Date.now() - known.dataUpdatedAt < BRAIN_ENTRY_REUSE_MS
+    ? known.data
+    : null;
+}
+
+function reusesMemberAnswer(queryKey: QueryKey, reuse: boolean): boolean {
+  return reuse && recentMember(queryKey) !== null;
+}
+
+export function recentlyEnteredAs(brainPath: string, principalId: string): BrainMember | null {
+  const [, workspaceId = '', brainId = ''] = brainPath.split('/');
+  const api = accountApiOf(principalId);
+  return recentMember(
+    brainMembershipQueryOptions(api, workspaceId, brainId, principalId, true).queryKey,
   );
 }
 
@@ -162,6 +183,7 @@ function brainAccessQueryOptions(
   hash: string,
   principalId: string,
   reuse: boolean,
+  answered?: AnsweredBrain,
 ) {
   const [, workspaceId = '', brainId = ''] = brainPath.split('/');
   const path = entryDocPath(hash);
@@ -186,14 +208,33 @@ function brainAccessQueryOptions(
           signal,
           readMembership,
         );
-      if (!reusesMemberAnswer(membership.queryKey, reuse))
+      if (answered?.generation === entryAnswers.generation) {
+        const member: BrainMembership = { kind: 'member', brain: answered.brain, principalId };
+        void queryClient.cancelQueries({ queryKey: membership.queryKey, exact: true });
+        queryClient.setQueryData(membership.queryKey, member, { updatedAt: answered.at });
+        return access(async () => member);
+      }
+      if (!reusesMemberAnswer(membership.queryKey, reuse)) {
+        startServerReadBefore(brainPath, principalId);
         return access(() => readShellQuery(membership));
-      const answered = await readShellQuery(membership);
-      if (answered.kind !== 'member') return access(async () => answered);
+      }
+      const known = await readShellQuery(membership);
+      if (known.kind !== 'member') return access(async () => known);
       const previous = queryClient.getQueryData<BrainAccessClassification>(queryKey);
-      return previous?.kind === 'member' && previous.brain === answered.brain ? previous : answered;
+      return previous?.kind === 'member' && previous.brain === known.brain ? previous : known;
     },
   });
+}
+
+function startServerReadBefore(brainPath: string, principalId: string): void {
+  if (!isDesktopPage() || presentedBrainAccessAt(brainPath) !== null) return;
+  const [, workspace = '', brainId = ''] = brainPath.split('/');
+  const { server } = workspaceBrainApiOf(principalId, workspace).brains;
+  startArrivalServerRead(
+    { server: configuredClients().cloudServer, accountId: principalId },
+    brainPath,
+    (signal) => server.get({ brainId }, { signal }),
+  );
 }
 
 export function startBrainData(brainId: string, principalId: string): void {
@@ -235,12 +276,34 @@ export function startBrainEntryAtPageLoad(): void {
   );
 }
 
-function newEntry(brainPath: string, hash: string, stillWanted: () => boolean): StartedEntry {
+export function startAnsweredBrainEntry(
+  brainPath: string,
+  hash: string,
+  answered: AnsweredBrain,
+): { readonly dropUnlessEntered: () => void } {
+  const atBrain = stillAtAddress(brainPath);
+  parkEntry(newEntry(brainPath, hash, atBrain, answered));
+  const started = startedEntry;
+  return {
+    dropUnlessEntered: () => {
+      if (atBrain()) return;
+      if (startedEntry === started) startedEntry = null;
+      entryAnswers = { ...entryAnswers, lastEntered: null };
+    },
+  };
+}
+
+function newEntry(
+  brainPath: string,
+  hash: string,
+  stillWanted: () => boolean,
+  answered?: AnsweredBrain,
+): StartedEntry {
   const attempt = { revision: getBrainSessionRevision() };
   return {
     brainPath,
     path: entryDocPath(hash),
-    access: classifyBrainEntry(brainPath, hash, stillWanted, { attempt }),
+    access: classifyBrainEntry(brainPath, hash, stillWanted, { attempt, answered }),
     attempt,
   };
 }
@@ -337,6 +400,7 @@ function parkEntry(entry: StartedEntry): ParkedAnswer {
 export function resetBrainEntryForTests(): void {
   startedEntry = null;
   forgetBrainEntryAnswers();
+  entryAnswers = { ...entryAnswers, lastEntered: null };
 }
 
 export function brainEntryGeneration(): number {
@@ -452,14 +516,14 @@ export async function classifyBrainEntry(
     ...checked.after,
   });
   return outcome === 'check-again'
-    ? classifyBrainEntry(brainPath, hash, stillWanted, options)
+    ? classifyBrainEntry(brainPath, hash, stillWanted, { ...options, answered: undefined })
     : { kind: 'unavailable' };
 }
 
 async function checkEntryOnce(
   brainPath: string,
   hash: string,
-  { cancelled, attempt }: EntryCheckOptions,
+  { cancelled, attempt, answered }: EntryCheckOptions,
 ): Promise<BrainAccessClassification | InterruptedEntry> {
   const revision = getBrainSessionRevision();
   if (attempt !== undefined) attempt.revision = revision;
@@ -484,7 +548,7 @@ async function checkEntryOnce(
     read = 'project';
     if (cancelled?.()) return { kind: 'unavailable' };
     const access = await readShellQuery(
-      brainAccessQueryOptions(brainPath, hash, account.id, reuse),
+      brainAccessQueryOptions(brainPath, hash, account.id, reuse, answered),
     );
     const afterAccess = entryInterruption(revision, account.id);
     if (afterAccess !== null) return interruptedEntry(afterAccess, { after: 'access-read' });

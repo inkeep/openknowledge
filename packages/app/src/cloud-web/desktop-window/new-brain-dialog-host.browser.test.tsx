@@ -36,7 +36,11 @@ import {
   serveBrainToThePage,
   signedOutThisComputer,
 } from './brain-server-stand-in.test-helper';
-import { DESKTOP_CLOUD_SERVER, openDesktopWindow } from './desktop-window.test-helper';
+import {
+  cloudBrainPageUnreachable,
+  DESKTOP_CLOUD_SERVER,
+  openDesktopWindow,
+} from './desktop-window.test-helper';
 import { desktopWindowRouter } from './window-router';
 
 afterEach(resetLeaveRequestsForTests);
@@ -423,6 +427,7 @@ const PLANS = {
 } as const satisfies BrainIdentity;
 
 function signedInWithTeamPlans(endpoint: LocalEndpointStandIn): void {
+  cloudBrainPageUnreachable(endpoint);
   endpoint.answerLocal('account.get', () => ({
     kind: 'signed_in',
     cloudOrigin: DESKTOP_CLOUD_SERVER,
@@ -452,7 +457,6 @@ function signedInWithTeamPlans(endpoint: LocalEndpointStandIn): void {
     'me.settings.get',
     'me.settings.themes.list',
     'workspaces.brains.get',
-    'brains.documents.lookup',
   ] as const)
     endpoint.answerCloud(operation, () => endpoint.stateAnswer('cloud_unreachable'));
   endpoint.answerCloud('brains.get', () =>

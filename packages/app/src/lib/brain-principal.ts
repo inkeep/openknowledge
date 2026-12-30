@@ -6,6 +6,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import type { PrincipalSuccess as Principal } from '@inkeep/openknowledge-core/schemas/api';
 import { principalCreatedAtOf } from '@inkeep/openknowledge-core/schemas/api';
+import { recentlyEnteredAs } from '@/cloud-web/brain-entry';
 import { knownSignedInAccount, type SignedInAccount } from '@/cloud-web/shell-data';
 import { signedInPrincipal } from '@/cloud-web/signed-in-principal';
 import { bootstrapRequestPath } from './brain-bootstrap';
@@ -14,10 +15,11 @@ import {
   bindBrowserBrainPrincipal,
   getBrowserBrainAccess,
   getBrowserBrainPrincipal,
+  getBrowserBrainPrincipalReply,
   isCloudHost,
   publicApiBrainId,
 } from './brain-capabilities';
-import { getShownBrain, registerBrainScopeReset } from './brain-scope';
+import { getBrainScope, getShownBrain, registerBrainScopeReset } from './brain-scope';
 import { clients } from './data/clients/installed-clients';
 import { connectPublicApi, publicApiFetch } from './public-api-client';
 
@@ -108,6 +110,17 @@ export async function readCloudBrainPrincipal(signal?: AbortSignal): Promise<Pri
   if (brain.kind !== 'cloud' || brain.status !== 'ready') return null;
   if (account !== null) return cloudBrainPrincipal(account, brain);
   return bound === null ? null : { ...bound, capabilities: brain.capabilities };
+}
+
+export function openingBrainPrincipal(): Principal | null {
+  const { brainPath } = getBrainScope();
+  const account = knownSignedInAccount();
+  if (brainPath === null || account === undefined || getBrowserBrainPrincipalReply() !== null)
+    return null;
+  const entered = recentlyEnteredAs(brainPath, account.id);
+  return entered?.brain.id === publicApiBrainId()
+    ? cloudBrainPrincipal(account, entered.brain)
+    : null;
 }
 
 let latestRead: Promise<BrainAccess> | null = null;

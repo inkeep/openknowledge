@@ -10,6 +10,7 @@ import type { z } from 'zod';
 import { brainEntryGeneration } from '@/cloud-web/brain-entry';
 import { setCommentsAvailable } from '@/comments/provider';
 import { parseAccountLinks } from './account-links';
+import { takeArrivalServer } from './arrival-server-read';
 import { bootstrapRequestPath } from './brain-bootstrap';
 import {
   bindBrowserBrainPrincipal,
@@ -24,7 +25,11 @@ import {
   setBrowserBrainName,
   setControlPlaneLinks,
 } from './brain-capabilities';
-import { localBrainPrincipal, readCloudBrainPrincipal } from './brain-principal';
+import {
+  localBrainPrincipal,
+  openingBrainPrincipal,
+  readCloudBrainPrincipal,
+} from './brain-principal';
 import {
   cloudCollaborationAddress,
   getBrainScope,
@@ -327,7 +332,9 @@ async function readShownCloudBrainConfig(
   const removedMeanwhile = offlineBootstrapRemovalCheck();
   let facts: BrainServer;
   try {
-    facts = await readShownBrainServer(signal);
+    facts =
+      (await takeArrivalServer(shown.brain, getBrainScope().brainPath, signal)) ??
+      (await readShownBrainServer(signal));
   } catch (error) {
     const { classifyPublicApiError } = await import('@inkeep/openknowledge-core/public-api');
     const failure = classifyPublicApiError(error);
@@ -350,7 +357,11 @@ async function readShownCloudBrainConfig(
   const applied = await applyApiConfigBody(
     config,
     async () => {
-      const principal = await fetchPrincipal(config, signal);
+      const opening = openingBrainPrincipal();
+      const principal: PrincipalResult =
+        opening === null
+          ? await fetchPrincipal(config, signal)
+          : { status: 'ok', principal: opening };
       signal?.throwIfAborted();
       assertShownCloudBrain(shown);
       return principal;

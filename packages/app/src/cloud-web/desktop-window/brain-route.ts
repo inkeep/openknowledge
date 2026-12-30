@@ -1,7 +1,13 @@
 import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
+import { onlyCloudBrain } from '@inkeep/openknowledge-core/public-api';
+import { queryOptions } from '@tanstack/react-query';
+import { startArrivalServerRead } from '@/lib/arrival-server-read';
 import { clients } from '@/lib/data/clients/installed-clients';
+import { queryClient } from '@/lib/data/query-client';
 import { type AccessUnread, accessUnread, brainAccessFailure } from '../brain-access';
-import { readShellQuery, shellQueries } from '../shell-data';
+import { type AnsweredBrain, brainEntryGeneration, startAnsweredBrainEntry } from '../brain-entry';
+import { accountApiOf, readShellQuery, shellAccountApi, shellQueries } from '../shell-data';
+import { shellBrainPath } from '../shell-paths';
 import { readThisComputerAccount } from './this-computer-account';
 
 export type CloudBrainIdentity = Extract<BrainIdentity, { readonly host: 'cloud' }>;
@@ -12,6 +18,7 @@ export interface ShownCloudBrain {
   readonly workspace: string;
   readonly brain: string;
   readonly name: string;
+  readonly answered?: AnsweredBrain;
 }
 
 export type CloudBrainArrival =
@@ -34,11 +41,42 @@ function arrivalOfFailure(error: unknown): CloudBrainArrival {
   }
 }
 
+function openingBrainOptions(accountId: string, brainId: CloudBrainIdentity['brainId']) {
+  const { queryKey } = shellQueries(accountId).brain(brainId);
+  return queryOptions({
+    queryKey: [...queryKey, 'opening'],
+    queryFn: async ({ signal }): Promise<AnsweredBrain> => {
+      const generation = brainEntryGeneration();
+      const askedAt = Date.now();
+      const { brains } = shellAccountApi(accountId);
+      const brain = onlyCloudBrain(await brains.get({ brainId }, { signal }));
+      if ((queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) < askedAt)
+        queryClient.setQueryData(queryKey, brain);
+      return { brain, at: Date.now(), generation };
+    },
+    staleTime: 0,
+  });
+}
+
+function readOpeningBrain(
+  accountId: string,
+  { brainId, server }: CloudBrainIdentity,
+): Promise<AnsweredBrain> {
+  const { brains } = accountApiOf(accountId);
+  startArrivalServerRead({ server, accountId }, brainId, (signal) =>
+    brains.server.get({ brainId }, { signal }),
+  );
+  return readShellQuery(openingBrainOptions(accountId, brainId));
+}
+
 async function readShownBrain(
   accountId: string,
-  brainId: CloudBrainIdentity['brainId'],
+  identity: CloudBrainIdentity,
+  opens: boolean,
 ): Promise<CloudBrainArrival> {
-  const brain = await readShellQuery(shellQueries(accountId).brain(brainId));
+  const answered = opens ? await readOpeningBrain(accountId, identity) : undefined;
+  const brain =
+    answered?.brain ?? (await readShellQuery(shellQueries(accountId).brain(identity.brainId)));
   return {
     kind: 'shown',
     brain: {
@@ -47,11 +85,24 @@ async function readShownBrain(
       workspace: brain.workspaceAlias,
       brain: brain.alias,
       name: brain.name,
+      answered,
     },
   };
 }
 
-export async function classifyCloudBrain(brain: CloudBrainIdentity): Promise<CloudBrainArrival> {
+export function startShownBrainEntry(
+  { answered, workspace, brain }: ShownCloudBrain,
+  hash: string | undefined,
+): ReturnType<typeof startAnsweredBrainEntry> | null {
+  return answered?.brain.status === 'ready'
+    ? startAnsweredBrainEntry(shellBrainPath(workspace, brain), hash ?? '', answered)
+    : null;
+}
+
+export async function classifyCloudBrain(
+  brain: CloudBrainIdentity,
+  { opens = false }: { readonly opens?: boolean } = {},
+): Promise<CloudBrainArrival> {
   const { cloudServer, thisComputer } = clients();
   if (thisComputer === null) throw new Error('This page has no clients for this computer.');
   if (brain.server !== cloudServer) return { kind: 'refused' };
@@ -60,7 +111,7 @@ export async function classifyCloudBrain(brain: CloudBrainIdentity): Promise<Clo
   const accountMs = Date.now() - startedAt;
   const arrival: CloudBrainArrival =
     account.kind === 'signed-in'
-      ? await readShownBrain(account.accountId, brain.brainId).catch(arrivalOfFailure)
+      ? await readShownBrain(account.accountId, brain, opens).catch(arrivalOfFailure)
       : { kind: account.kind };
   const cause = account.kind === 'cannot-say' ? ` (${account.cause})` : '';
   console.info(

@@ -13,7 +13,7 @@ import type { ShellRouter } from '../router';
 import { shellQueries } from '../shell-data';
 import { cloudBrainPath } from '../this-computer-paths';
 import { arrivalHash, cloudBrainSearch, finishArrival, prepareArrival } from './brain-arrival';
-import { type CloudBrainIdentity, classifyCloudBrain } from './brain-route';
+import { type CloudBrainIdentity, classifyCloudBrain, startShownBrainEntry } from './brain-route';
 import { switchToLocalBrain } from './local-brain-navigation';
 
 export interface BrainArrival {
@@ -70,7 +70,7 @@ export async function goToBrain(
     return;
   }
   const order = takePlaceInNavigationOrder(router);
-  const arrival = await classifyCloudBrain(brain);
+  const arrival = await classifyCloudBrain(brain, { opens: true });
   if (reopenAfterMove) await heldLocalServerRelease();
   if (order.superseded()) return;
   if (arrival.kind !== 'shown') {
@@ -79,6 +79,7 @@ export async function goToBrain(
   }
   const shown = arrival.brain;
   prepareArrival(brain, destination);
+  const entry = startShownBrainEntry(shown, hash);
   await switchToBrain(
     router,
     {
@@ -94,5 +95,5 @@ export async function goToBrain(
       onAccepted: accepted,
     },
     order.attempt(),
-  );
+  ).finally(() => entry?.dropUnlessEntered());
 }

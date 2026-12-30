@@ -59,15 +59,16 @@ export function answerDesktopAccount(
   );
   endpoint.answerLocal('brains.list', () => ({ items: [], nextCursor: null }));
   endpoint.answerCloud('me.get', () => SETTINGS_API_ACCOUNT);
-  endpoint.answerCloud('brains.documents.lookup', () => {
-    const { body, headers, status } = publicApiErrorEnvelope(
-      'NOT_FOUND',
-      'Project not found',
-      undefined,
-      { resource: 'brain' },
-    );
-    return new Response(body, { headers, status });
-  });
+  for (const operation of ['brains.documents.lookup', 'brains.server.get'] as const)
+    endpoint.answerCloud(operation, () => {
+      const { body, headers, status } = publicApiErrorEnvelope(
+        'NOT_FOUND',
+        'Project not found',
+        undefined,
+        { resource: 'brain' },
+      );
+      return new Response(body, { headers, status });
+    });
   endpoint.answerCloud('me.notifications.list', () => ({
     items: [],
     nextCursor: null,
@@ -88,6 +89,17 @@ export function answerDesktopAccount(
     unusable: [],
     nextCursor: null,
   }));
+}
+
+export function cloudBrainPageUnreachable(endpoint: LocalEndpointStandIn): void {
+  endpoint.answerLocal('cloudRelease.get', () => ({ kind: 'current' }));
+  for (const operation of [
+    'brains.server.get',
+    'brains.documents.lookup',
+    'me.brains.markOpened',
+    'workspaces.brains.list',
+  ] as const)
+    endpoint.answerCloud(operation, () => endpoint.stateAnswer('cloud_unreachable'));
 }
 
 export interface DesktopWindowOptions {

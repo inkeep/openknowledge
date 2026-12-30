@@ -41,6 +41,7 @@ import { shellQueries } from '../shell-data';
 import { BRAIN_INVITATION, INVITATION_TO_NORTHWIND } from '../workspace-join.test-helper';
 import {
   answerDesktopAccount,
+  cloudBrainPageUnreachable,
   DESKTOP_CLOUD_SERVER,
   type DesktopWindowOptions,
   openDesktopWindow,
@@ -82,6 +83,7 @@ function signedInThisComputer(endpoint: LocalEndpointStandIn): void {
     saved: true,
   }));
   endpoint.answerLocal('brains.list', () => ({ items: [], nextCursor: null }));
+  cloudBrainPageUnreachable(endpoint);
 }
 
 function frameReadsUnanswered(endpoint: LocalEndpointStandIn): void {
@@ -260,6 +262,7 @@ async function openRefusedBrain(
     ...start,
     prepare: (endpoint) => {
       answerDesktopAccount(endpoint, () => true);
+      cloudBrainPageUnreachable(endpoint);
       endpoint.answerCloud('brains.get', refused);
       endpoint.answerCloud('workspaces.brains.get', refused);
       endpoint.answerCloud('me.invitations.list', ({ url }) => ({
@@ -589,6 +592,7 @@ test('a brain that could not read the account opens once the account is readable
             },
       );
       endpoint.answerLocal('brains.list', () => ({ items: [], nextCursor: null }));
+      cloudBrainPageUnreachable(endpoint);
       endpoint.setBackgroundHostStatus('running');
       frameReadsUnanswered(endpoint);
       teamPlansReadable(endpoint);
@@ -607,6 +611,7 @@ function endpointAnswerReadableAccount(endpoint: LocalEndpointStandIn): void {
     email: null,
     saved: true,
   }));
+  cloudBrainPageUnreachable(endpoint);
   teamPlansReadable(endpoint);
 }
 
@@ -1543,6 +1548,7 @@ test('a workspace chosen while the window looks up the Cloud brain it brings bac
     startTarget: { kind: 'brain', brain: TEAM_PLANS },
     prepare: (endpoint) => {
       answerDesktopAccount(endpoint, () => true);
+      cloudBrainPageUnreachable(endpoint);
       answerAsAnEmptyCloudBrain(endpoint);
       teamPlansReadable(endpoint, () => lookup.promise);
       endpoint.answerCloud('workspaces.list', () =>
@@ -1557,7 +1563,6 @@ test('a workspace chosen while the window looks up the Cloud brain it brings bac
         'workspaces.get',
         'workspaces.brains.get',
         'brains.members.list',
-        'brains.server.get',
       ] as const)
         endpoint.answerCloud(operation, () => endpoint.stateAnswer('cloud_unreachable'));
     },

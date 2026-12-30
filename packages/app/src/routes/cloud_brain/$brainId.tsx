@@ -11,9 +11,11 @@ import { hashAddressesPage } from '@/lib/doc-hash';
 
 export const Route = createFileRoute('/cloud_brain/$brainId')({
   validateSearch: readCloudBrainSearch,
-  beforeLoad: async ({ context, location, params, search }) => {
+  beforeLoad: async ({ abortController, context, location, params, search }) => {
     if (context.clients.thisComputer === null) throw notFound();
-    return { entry: await enterCloudBrain(params.brainId, search, location.hash) };
+    return {
+      entry: await enterCloudBrain(params.brainId, search, location.hash, abortController.signal),
+    };
   },
   pendingMs: 0,
   pendingComponent: ShellPageLoading,
