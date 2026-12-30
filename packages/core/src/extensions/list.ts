@@ -1,12 +1,4 @@
-import {
-  type Command,
-  findParentNode,
-  InputRule,
-  isNodeSelection,
-  mergeAttributes,
-  Node,
-  wrappingInputRule,
-} from '@tiptap/core';
+import { type Command, InputRule, mergeAttributes, Node, wrappingInputRule } from '@tiptap/core';
 import type { NodeType, Node as PmNode } from '@tiptap/pm/model';
 import {
   liftListItem as pmLiftListItem,
@@ -55,14 +47,20 @@ function withSelection(state: EditorState, from: number, to: number): EditorStat
   return Object.create(state, { selection: { value: selection } });
 }
 
-function withoutTouchedLines(state: EditorState): EditorState {
+function selectedLines(state: EditorState): EditorState | null {
   const { $from, $to, empty } = state.selection;
+  const { nodeAfter } = $from;
+  if (nodeAfter?.type.name === 'list' && $from.pos + nodeAfter.nodeSize === $to.pos)
+    return withSelection(state, $from.pos, $to.pos);
+
   const startsAtLineEnd = $from.parent.content.size > 0 && $from.pos === $from.end();
   const endsAtLineStart = $to.parent.content.size > 0 && $to.pos === $to.start();
   if (empty || (!startsAtLineEnd && !endsAtLineStart)) return state;
   const from = startsAtLineEnd ? $from.after() : $from.pos;
   const to = endsAtLineStart ? $to.before() : $to.pos;
-  return from === to ? withSelection(state, $from.pos, $from.pos) : withSelection(state, from, to);
+  if (from === to) return withSelection(state, $from.pos, $from.pos);
+  const lines = withSelection(state, from, to);
+  return lines.selection.from < from || lines.selection.to > to ? null : lines;
 }
 
 function toggleListKind(
@@ -72,7 +70,7 @@ function toggleListKind(
   itemType: NodeType,
   ordered: boolean,
 ): boolean {
-  const list = findParentNode((node) => node.type === listType)(state.selection);
+  const list = activeList(state.selection);
   if (!list) return pmWrapInList(listType, { ordered })(state, dispatch);
 
   const { $from, $to } = state.selection;
@@ -112,7 +110,7 @@ function toggleToDoList(
   itemType: NodeType,
   isMarked: boolean,
 ): boolean {
-  const list = findParentNode((node) => node.type === listType)(state.selection);
+  const list = activeList(state.selection);
 
   if (!list) {
     const { $from, $to } = state.selection;
@@ -166,11 +164,11 @@ function toggleLines(kind: 'bullet' | 'ordered' | 'task'): Command {
         ? toggleToDoList(current, send, list, listItem, !state.selection.empty)
         : toggleListKind(current, send, list, listItem, kind === 'ordered');
 
-    const lines = withoutTouchedLines(state);
+    const lines = selectedLines(state);
+    if (!lines) return false;
     const { selection } = lines;
     const range = selection.$from.blockRange(selection.$to);
-    if (!range || findParentNode((node) => node.type === list)(selection))
-      return toggle(lines, dispatch);
+    if (!range || activeList(selection)) return toggle(lines, dispatch);
     const headings = new Transform(tr.doc);
     tr.doc.nodesBetween(range.start, range.end, (node, pos, parent) => {
       if (parent !== range.parent) return;
@@ -191,11 +189,27 @@ function toggleLines(kind: 'bullet' | 'ordered' | 'task'): Command {
   };
 }
 
-function selectsOrIsInListItem(selection: Selection, itemType: NodeType): boolean {
-  return (
-    (isNodeSelection(selection) && selection.node.type === itemType) ||
-    findParentNode((node) => node.type === itemType)(selection) !== undefined
-  );
+function activeList({ $from, $to }: Selection, holdsBothEnds = false) {
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    const { name } = node.type;
+    const holdsEnd = $to.pos <= $from.end(depth);
+    if (name === 'list' && (holdsEnd || !holdsBothEnds))
+      return { node, depth, pos: $from.before(depth) };
+    if (holdsEnd && (name === 'table' || name === 'codeBlock')) return;
+  }
+}
+
+export function selectedListKind(state: EditorState) {
+  const selection = selectedLines(state)?.selection;
+  const list = selection && activeList(selection, true);
+  const range = list && selection.$from.blockRange(selection.$to, (node) => node === list.node);
+  if (!range) return;
+  const items = list.node.children.slice(range.startIndex, range.endIndex);
+  return {
+    ordered: list.node.attrs.ordered === true,
+    task: items.every((item) => item.attrs.checked !== null),
+  };
 }
 
 function sinkListItemKeepingListKind(
@@ -739,6 +753,16 @@ export const ListItemNode = Node.create<ListItemOptions>({
   },
 
   addKeyboardShortcuts() {
+    const moveItems = (lift: boolean) => {
+      if (!activeList(this.editor.state.selection, true)) return false;
+      return this.editor.commands.command(({ state, dispatch }) => {
+        const lines = selectedLines(state);
+        if (!lines || !activeList(lines.selection, true)) return false;
+        return lift
+          ? pmLiftListItem(this.type)(lines, dispatch)
+          : sinkListItemKeepingListKind(this.type, lines, dispatch);
+      });
+    };
     return {
       Enter: () => {
         if (insertSpacedDivider(this.editor.view, this.options.dispatchToggle, '')) return true;
@@ -761,16 +785,8 @@ export const ListItemNode = Node.create<ListItemOptions>({
           })
           .run();
       },
-      Tab: () => {
-        if (!selectsOrIsInListItem(this.editor.state.selection, this.type)) return false;
-        return this.editor.commands.command(({ state, dispatch }) =>
-          sinkListItemKeepingListKind(this.type, state, dispatch),
-        );
-      },
-      'Shift-Tab': () => {
-        if (!selectsOrIsInListItem(this.editor.state.selection, this.type)) return false;
-        return this.editor.commands.liftListItem(this.name);
-      },
+      Tab: () => moveItems(false),
+      'Shift-Tab': () => moveItems(true),
     };
   },
 });

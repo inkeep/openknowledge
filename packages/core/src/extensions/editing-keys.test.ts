@@ -2,7 +2,7 @@ import { Editor, isMacOS, type JSONContent } from '@tiptap/core';
 import { type Plugin, TextSelection } from '@tiptap/pm/state';
 import { assert, describe, expect, onTestFinished, test } from 'vitest';
 import { MarkdownManager } from '../markdown/index.ts';
-import { setTaskBranchChecked } from './list.ts';
+import { selectedListKind, setTaskBranchChecked } from './list.ts';
 import { sharedExtensions } from './shared.ts';
 
 const markdown = new MarkdownManager({ extensions: sharedExtensions });
@@ -394,6 +394,30 @@ describe('Enter, Tab and Shift+Tab in a list', () => {
       becomes: '1. one\n   1. two\n      - ^in\n   2. three^\n',
     },
     {
+      name: 'Shift+Tab only lifts the selected line between two tasks',
+      page: '- [x] Paint^\n- Frame\n- [x] ^Hang',
+      keys: '{Shift-Tab}',
+      becomes: '- [x] Paint^\n\nFrame\n\n- [x] ^Hang\n',
+    },
+    {
+      name: 'Shift+Tab selects the previous cell inside a checked item',
+      page: '- [x] Count\n\n  | Fruit | Grams |\n  | - | - |\n  | Fig | ^80 |',
+      keys: '{Shift-Tab}',
+      becomes: '- [x] Count\n\n  | Fruit | Grams |\n  | - | - |\n  | ^Fig^ | 80 |\n',
+    },
+    {
+      name: 'Shift+Tab takes out both items when the selection runs from a cell into the next one',
+      page: '- Pack\n\n  | Fruit | Grams |\n  | - | - |\n  | Fig | ^80 |\n- Wei^gh',
+      keys: '{Shift-Tab}',
+      becomes: 'Pack\n\n| Fruit | Grams |\n| - | - |\n| Fig | ^80 |\n\nWei^gh\n',
+    },
+    {
+      name: 'Shift+Tab keeps the task when only a cell is marked, up to the start of the next one',
+      page: '- [x] Pack\n\n  | Fruit | Grams |\n  | - | - |\n  | Fig | ^80 |\n- [x] ^Weigh',
+      keys: '{Shift-Tab}',
+      becomes: '- [x] Pack\n\n  | Fruit | Grams |\n  | - | - |\n  | ^Fig^ | 80 |\n- [x] Weigh\n',
+    },
+    {
       name: 'Shift+Tab takes a nested item out again',
       page: '- one\n  - two^',
       keys: '{Shift-Tab}',
@@ -763,6 +787,12 @@ describe('a kind of block chosen for several lines', () => {
 
   test.each([
     {
+      name: 'bullets made into to-dos',
+      page: '- ^Paint\n- Frame',
+      chord: 'Mod-Shift-9',
+      becomes: '- [ ] Paint\n- [ ] Frame\n',
+    },
+    {
       name: 'lines made into to-dos',
       page: '^one\n\ntwo',
       chord: 'Mod-Shift-9',
@@ -951,6 +981,68 @@ describe('Backspace right after what was typed became something else', () => {
 });
 
 describe('formats and lists from the keyboard', () => {
+  test('Task List in a cell adds a box there and keeps the surrounding task checked', () => {
+    const editor = openPage('- [x] Count\n\n  | Fruit | Grams |\n  | - | - |\n  | ^Fig^ | 80 |');
+    type(editor, '{Mod-Shift-9}');
+    expect(editor.state.selection.$from.node(-1).attrs.checked).toBe(false);
+    expect(editor.state.doc.firstChild?.firstChild?.attrs.checked).toBe(true);
+  });
+
+  test('Ordered List numbers both items when the selection runs from a cell into the next one', () => {
+    const editor = openPage(
+      '- Pack\n\n  | Fruit | Grams |\n  | - | - |\n  | Fig | ^80 |\n- Wei^gh',
+    );
+    type(editor, '{Mod-Shift-7}');
+    expect(editor.state.doc.childCount).toBe(1);
+    expect(editor.state.doc.firstChild?.attrs.ordered).toBe(true);
+  });
+
+  test('Shift+Tab keeps the task when the marks run from a list in a cell into the next cell', () => {
+    const editor = openPage('- [x] Count\n\n  | Fruit | Grams |\n  | - | - |\n  | F^ig | 80 |');
+    editor.commands.toggleBulletList();
+    const before = editor.getJSON();
+    const { from, $from } = editor.state.selection;
+    editor.commands.setTextSelection({ from, to: $from.after(-3) + 3 });
+    expect(editor.state.selection.$to.parent.textContent).toBe('80');
+    expect(selectedListKind(editor.state)).toBeUndefined();
+    type(editor, '{Shift-Tab}');
+    expect(editor.getJSON()).toEqual(before);
+  });
+
+  test('Task List in a marked cell adds a box, and pressed again takes it away', () => {
+    const page = '- [x] Count\n\n  | Fruit |\n  | - |\n  | ^Fig |';
+    const editor = openPage(page);
+    const before = editor.getJSON();
+    editor.commands.setCellSelection({ anchorCell: editor.state.selection.$from.before(-1) });
+    type(editor, '{Mod-Shift-9}');
+    expect(selectedListKind(editor.state)).toEqual({ ordered: false, task: true });
+    type(editor, '{Mod-Shift-9}');
+    expect(editor.getJSON()).toEqual(before);
+  });
+
+  test.each([
+    { shown: { ordered: false, task: false }, page: '- one\n  - t^wo\n- th^ree' },
+    { shown: { ordered: false, task: true }, page: '- [ ] one\n  - [x] t^wo\n- [ ] th^ree' },
+    { shown: { ordered: false, task: false }, page: '- a\n\n  | b |\n  | - |\n  | c^d |\n- e^f' },
+    { shown: { ordered: true, task: true }, page: '1. [x] o^n^e' },
+  ])('the list shown for $page is $shown', ({ shown, page }) => {
+    expect(selectedListKind(openPage(page).state)).toEqual(shown);
+  });
+
+  test('a list shortcut in code leaves the task around it alone', () => {
+    const page = '- [x] Paint\n\n  ~~~\n  ^draw()^\n  ~~~\n';
+    const editor = openPage(page);
+    handles(editor, 'Mod-Shift-7');
+    expect(shown(editor)).toBe(page);
+  });
+
+  test('Task List leaves both sides of a selected divider alone', () => {
+    const page = '- [x] Paint^\n\n---\n\n^Frame\n';
+    const editor = openPage(page);
+    handles(editor, 'Mod-Shift-9');
+    expect(shown(editor)).toBe(page);
+  });
+
   test('Task List leaves a refused selection intact and works on the heading alone', () => {
     const page = '```\n^code\n```\n\n## Follow up^';
     const editor = openPage(page);

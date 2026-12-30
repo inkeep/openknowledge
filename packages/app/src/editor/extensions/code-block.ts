@@ -1,5 +1,10 @@
 import { DocumentCodeBlockFidelity as BaseDocumentCodeBlockFidelity } from '@inkeep/openknowledge-core/extensions/code-block-fidelity';
-import { type Editor, Extension, getExtensionField } from '@tiptap/core';
+import {
+  type Editor,
+  Extension,
+  getExtensionField,
+  type KeyboardShortcutCommand,
+} from '@tiptap/core';
 import { ReactNodeViewRenderer } from '@tiptap/react';
 import { dispatchAsOwnUndoStep } from '../undo-isolation';
 import { CodeBlockView } from './CodeBlockView';
@@ -12,11 +17,17 @@ const grammars = createCodeBlockGrammars();
 const INDENT = '  ';
 const TAB_WIDTH = 4;
 
-function indentSelectedCode(editor: Editor, name: string, outdent: boolean): boolean {
+function indentCode(
+  editor: Editor,
+  name: string,
+  outdent: boolean,
+  atCaret: KeyboardShortcutCommand,
+): boolean {
   const { state, view } = editor;
   const { empty, $from, $to } = state.selection;
-  if (empty || $from.parent.type.name !== name || !$from.sameParent($to)) return false;
+  if ($from.parent.type.name !== name || !$from.sameParent($to)) return false;
   if (!editor.isEditable) return true;
+  if (empty) return atCaret({ editor });
 
   const text = $from.parent.textContent;
   const first = text.slice(0, $from.parentOffset).lastIndexOf('\n') + 1;
@@ -51,30 +62,32 @@ export const DocumentCodeBlockFidelity = BaseDocumentCodeBlockFidelity.extend({
 
   addExtensions() {
     const { name, options, storage } = this;
+    const shortcuts = (editor: Editor) =>
+      getExtensionField<
+        NonNullable<typeof BaseDocumentCodeBlockFidelity.config.addKeyboardShortcuts>
+      >(BaseDocumentCodeBlockFidelity, 'addKeyboardShortcuts', {
+        name,
+        options,
+        storage,
+        editor,
+        type: editor.schema.nodes[name],
+      })();
     return [
       Extension.create({
         name: 'codeBlockExit',
         addKeyboardShortcuts() {
-          const { editor } = this;
-          const shortcuts = getExtensionField<
-            NonNullable<typeof BaseDocumentCodeBlockFidelity.config.addKeyboardShortcuts>
-          >(BaseDocumentCodeBlockFidelity, 'addKeyboardShortcuts', {
-            name,
-            options,
-            storage,
-            editor,
-            type: editor.schema.nodes[name],
-          });
-          return { Enter: shortcuts().Enter };
+          return { Enter: shortcuts(this.editor).Enter };
         },
       }),
       Extension.create({
         name: 'codeBlockIndentation',
         priority: 101,
         addKeyboardShortcuts() {
+          const { editor } = this;
+          const keys = shortcuts(editor);
           return {
-            Tab: () => indentSelectedCode(this.editor, name, false),
-            'Shift-Tab': () => indentSelectedCode(this.editor, name, true),
+            Tab: () => indentCode(editor, name, false, keys.Tab),
+            'Shift-Tab': () => indentCode(editor, name, true, keys['Shift-Tab']),
           };
         },
       }),

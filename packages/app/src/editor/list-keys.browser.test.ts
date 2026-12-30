@@ -229,6 +229,20 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: '- one\n- two\n\nXafter\n',
   },
   {
+    name: 'Tab indents code in a bullet',
+    page: '- Setup\n- Render\n\n  ~~~\n  draw()\n  ~~~',
+    caretBefore: 'draw',
+    keys: '{Tab}',
+    becomes: '- Setup\n- Render\n\n  ~~~\n    draw()\n  ~~~\n',
+  },
+  {
+    name: 'Tab from a header in a bullet edits the next column',
+    page: '- Pack\n- Weigh\n\n  | Fruit | Grams |\n  | - | - |\n  | Fig | 80 |',
+    caretBefore: 'Fruit',
+    keys: '{Tab}{End}!',
+    becomes: '- Pack\n- Weigh\n\n  | Fruit | Grams! |\n  | - | - |\n  | Fig | 80 |\n',
+  },
+  {
     name: 'words typed after moving a paragraph go behind it',
     page: 'One\n\nTwo\n\nThree\n',
     caretBefore: 'Two',

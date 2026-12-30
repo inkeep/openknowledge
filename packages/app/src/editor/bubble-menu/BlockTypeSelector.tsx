@@ -1,4 +1,5 @@
 import { Toolbar } from '@base-ui/react/toolbar';
+import { selectedListKind } from '@inkeep/openknowledge-core/extensions/shared';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
@@ -31,7 +32,7 @@ interface BlockType {
   name: string;
   label: MessageDescriptor;
   icon: React.ComponentType<{ className?: string }>;
-  isActive: (editor: Editor) => boolean;
+  isActive: (editor: Editor, list: ReturnType<typeof selectedListKind>) => boolean;
   command: (editor: Editor) => void;
 }
 
@@ -40,7 +41,7 @@ const blockTypes: BlockType[] = [
     name: 'paragraph',
     label: msg`Text`,
     icon: Pilcrow,
-    isActive: (editor) => editor.isActive('paragraph') && !editor.isActive('list'),
+    isActive: (editor, list) => editor.isActive('paragraph') && !list,
     command: (editor) => editor.chain().focus().setParagraph().run(),
   },
   {
@@ -89,26 +90,21 @@ const blockTypes: BlockType[] = [
     name: 'bulletList',
     label: msg`Bullet List`,
     icon: List,
-    isActive: (editor) =>
-      editor.isActive('list', { ordered: false }) &&
-      !editor.isActive('listItem', { checked: true }) &&
-      !editor.isActive('listItem', { checked: false }),
+    isActive: (_editor, list) => !!list && !list.ordered && !list.task,
     command: (editor) => editor.chain().focus().toggleBulletList().run(),
   },
   {
     name: 'orderedList',
     label: msg`Ordered List`,
     icon: ListOrdered,
-    isActive: (editor) => editor.isActive('list', { ordered: true }),
+    isActive: (_editor, list) => !!list?.ordered,
     command: (editor) => editor.chain().focus().toggleOrderedList().run(),
   },
   {
     name: 'taskList',
     label: msg`Task List`,
     icon: ListTodo,
-    isActive: (editor) =>
-      editor.isActive('listItem', { checked: true }) ||
-      editor.isActive('listItem', { checked: false }),
+    isActive: (_editor, list) => !!list?.task,
     command: (editor) => editor.chain().focus().toggleTaskList().run(),
   },
   {
@@ -132,8 +128,9 @@ export function BlockTypeSelector({ editor }: { editor: Editor }) {
   const { current, activeStates } = useEditorState({
     editor,
     selector: (ctx) => {
+      const list = selectedListKind(ctx.editor.state);
       const activeStates = Object.fromEntries(
-        blockTypes.map((bt) => [bt.name, bt.isActive(ctx.editor)]),
+        blockTypes.map((bt) => [bt.name, bt.isActive(ctx.editor, list)]),
       );
       const current = blockTypes.find((bt) => activeStates[bt.name]) ?? blockTypes[0];
       return { current, activeStates };

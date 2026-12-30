@@ -499,6 +499,18 @@ describe('from the keyboard, the toolbar', () => {
       .toBe('**One** *two* <u>three</u> ~~four~~ `five` ==six== and seven and [^1]\n\n[^1]: eight');
   });
 
+  test('the block menu shows and changes the list in a cell inside a task', async () => {
+    const source = '- [x] Count\n\n  | Fruit | Grams |\n  | - | - |\n  | Fig | 80 |';
+    const editor = openWithToolbar(source);
+    await select(editor, rangeOf(editor, 'Fig'));
+
+    await pressFromKeyboard('Text');
+    await page.getByRole('menuitem', { name: 'Bullet List' }).click();
+
+    expect(markdownOf(editor)).toBe(source.replace('Fig', '- Fig'));
+    await expect.element(toolbar.getByRole('button', { name: 'Bullet List' })).toBeVisible();
+  });
+
   test('turns each paragraph into the block its menu item names', async () => {
     const editor = openWithToolbar('One\n\nTwo\n\nThree\n\nFour\n\nFive\n\nSix');
 

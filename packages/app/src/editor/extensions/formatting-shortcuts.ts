@@ -68,7 +68,7 @@ function isClearFormattingChord(event: KeyboardEvent): boolean {
 }
 
 function giveShortcutItsOwnUndoStep(view: EditorView, event: KeyboardEvent): false {
-  if (matchesPrimaryModifier(event) && event.key.length === 1) {
+  if (event.key === 'Tab' || (matchesPrimaryModifier(event) && event.key.length === 1)) {
     const undoManager = undoManagerOf(view.state);
     undoManager?.stopCapturing();
     queueMicrotask(() => undoManager?.stopCapturing());

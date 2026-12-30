@@ -312,6 +312,42 @@ describe('keys and shortcuts in the shared editor', () => {
     expect(editor.getJSON()).toEqual(before);
   });
 
+  test('Undo removes the row added by Tab and keeps the last edit in the cell', async () => {
+    const editor = mountEditor('', [
+      ...sharedExtensions,
+      Collaboration.configure({ document: new Y.Doc() }),
+    ]);
+    editor.commands.setContent('<table><tr><td>Ink</td></tr></table>');
+    editor.view.focus();
+    editor.commands.setTextSelection(textPosition(editor, 'Ink') + 3);
+    joinQuickChangesIntoOneUndoStep(editor);
+
+    await userEvent.keyboard('s{Tab}');
+    expect(editor.state.doc.firstChild?.childCount).toBe(2);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(editor.state.doc.firstChild?.childCount).toBe(1);
+    expect(editor.state.doc.textContent).toBe('Inks');
+  });
+
+  test('Undo restores one indent at a time in the code of a checked item', async () => {
+    const editor = mountEditor('', [
+      ...sharedExtensions,
+      Collaboration.configure({ document: new Y.Doc() }),
+    ]);
+    editor.commands.setContent(
+      '<ul><li><p><input type="checkbox" checked>Paint</p><pre><code>    draw()</code></pre></li></ul>',
+    );
+    editor.view.focus();
+    editor.commands.setTextSelection(textPosition(editor, 'draw'));
+    joinQuickChangesIntoOneUndoStep(editor);
+
+    await userEvent.keyboard('{Shift>}{Tab}{Tab}{/Shift}');
+    expect(editor.state.selection.$from.parent.textContent).toBe('draw()');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(editor.state.selection.$from.parent.textContent).toBe('  draw()');
+    expect(editor.state.doc.firstChild?.firstChild?.attrs.checked).toBe(true);
+  });
+
   test('one Undo takes back the indentation of all lines and restores the selection', async () => {
     const editor = mountEditor('', [
       ...sharedExtensions,

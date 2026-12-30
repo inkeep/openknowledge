@@ -37,7 +37,7 @@ import { UserMention } from './user-mention.ts';
 import { WikiLink } from './wiki-link.ts';
 import { WikiLinkEmbed } from './wiki-link-embed.ts';
 
-export type { ListItemOptions } from './list.ts';
+export { type ListItemOptions, selectedListKind } from './list.ts';
 
 export const DROP_CURSOR_OPTIONS = {
   color: 'color-mix(in oklch, var(--primary) 50%, transparent)',
