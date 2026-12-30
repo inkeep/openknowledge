@@ -1,7 +1,6 @@
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import * as Y from 'yjs';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import type { EditorModeValue } from '@/editor/use-editor-mode';
@@ -13,9 +12,10 @@ import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { EditorModeToggle } from './EditorModeToggle';
+import { connectedProvider } from './editor-pane-provider.test-helper';
 
 const MODE_KEY = 'ok-editor-mode-v1';
-const provider = { document: new Y.Doc(), on: vi.fn(), off: vi.fn() };
+const provider = connectedProvider();
 
 vi.doMock('@/lib/use-brain', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/use-brain')>();

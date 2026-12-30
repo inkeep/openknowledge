@@ -185,6 +185,42 @@ async function selectInCabinet(name: string): Promise<void> {
   await expect.poll(shownAddress).toContain(`Cabinet/${name}`);
 }
 
+test.each([
+  ['create', 'Prints'],
+  ['duplicate', 'Drawings copy'],
+  ['rename', 'Sketches'],
+])('%s opens the confirmed folder before the next listing arrives', async (action, name) => {
+  const { holdListings, listingsAsked } = await openFilesWindow({
+    documents,
+    items: [folderItem('Drawings')],
+  });
+  await row('Drawings').click();
+  await expect.element(page.getByText('This folder is empty.')).toBeVisible();
+  if (action === 'create') {
+    await row('source.md').click();
+    await expect.element(page.getByText(BRAIN_NOTE_TEXT)).toBeVisible();
+  }
+  const before = listingsAsked();
+  const release = holdListings();
+
+  if (action === 'create') {
+    await toolbar('New folder').click();
+    await nameField('New Folder').fill(name);
+    await userEvent.keyboard('{Enter}');
+  } else if (action === 'duplicate') {
+    await userEvent.keyboard('{ControlOrMeta>}d{/ControlOrMeta}');
+  } else {
+    await renameInline('Drawings', name);
+  }
+
+  await eventually(shownAddress).toBe(`${name}/`);
+  await eventually(listingsAsked).toBeGreaterThan(before);
+  await expect.element(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  await expect.element(page.getByText('This folder is empty.')).toBeVisible();
+  await eventually(deepActiveElement).toBe(row(name).element());
+  release();
+});
+
 test('a new item from the toolbar or the palette lands beside the selected file, also one no editor opens, or in the folder that is open', async () => {
   const { paths } = await openFilesWindow(CABINET);
   await row('Cabinet').click();

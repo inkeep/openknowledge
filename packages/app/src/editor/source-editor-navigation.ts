@@ -15,6 +15,7 @@ export interface SelectionOffsetNavigation {
   anchor: BlockAnchor;
   pin?: NavigationPin;
   pinsPlace?: boolean;
+  inlineField?: { text: string; offset: number | null };
 }
 
 type PendingSourceNavigation =

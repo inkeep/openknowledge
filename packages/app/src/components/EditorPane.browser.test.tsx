@@ -70,6 +70,7 @@ import {
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import type { EditorArea, SessionPlacements } from './EditorArea';
+import { connectedProvider } from './editor-pane-provider.test-helper';
 import { requestAskAiAboutSelection } from './handoff/ask-ai-selection-events';
 import { subscribeToPreferredSessionRequests } from './handoff/preferred-session-events';
 import {
@@ -734,7 +735,7 @@ describe('EditorPane session-panel wiring', () => {
     const markdown = '# Title\n\nfirst paragraph\n\ntarget paragraph';
     const ydoc = testDocument();
     ydoc.getText('source').insert(0, markdown);
-    activeProvider = { document: ydoc, on: () => {}, off: () => {} };
+    activeProvider = connectedProvider(ydoc);
     const editor = makeJumpEditor(markdown);
     registerEditor(TEST_DOC, editor);
     onTestFinished(() => unregisterEditor(TEST_DOC, editor));
@@ -765,7 +766,7 @@ describe('EditorPane session-panel wiring', () => {
     cleanup();
     const ydoc = testDocument();
     ydoc.getText('source').insert(0, '# Title\n\nbody');
-    activeProvider = { document: ydoc, on: () => {}, off: () => {} };
+    activeProvider = connectedProvider(ydoc);
     const live = makeOkDesktopStub();
     (window as { okDesktop?: unknown }).okDesktop = live.stub;
 
@@ -1710,7 +1711,7 @@ describe('EditorPane mode switch promotes the preview tab', () => {
   }
 
   test('flipping a doc between source and WYSIWYG promotes its tab', async () => {
-    activeProvider = { document: testDocument(), on: () => {}, off: () => {} };
+    activeProvider = connectedProvider(testDocument());
     await renderEditorPane();
 
     pressModeToggle();
@@ -1724,13 +1725,13 @@ describe('EditorPane mode switch promotes the preview tab', () => {
     const secondDocument = testDocument();
     const firstSource = vi.spyOn(firstDocument, 'getText');
     const secondSource = vi.spyOn(secondDocument, 'getText');
-    activeProvider = { document: firstDocument, on: () => {}, off: () => {} };
+    activeProvider = connectedProvider(firstDocument);
     const view = await renderEditorPane();
 
     pressModeToggle();
     expect(firstSource).toHaveBeenCalledWith('source');
 
-    activeProvider = { document: secondDocument, on: () => {}, off: () => {} };
+    activeProvider = connectedProvider(secondDocument);
     act(() => view.rerender(<EditorPane />));
     firstSource.mockClear();
     secondSource.mockClear();

@@ -64,12 +64,12 @@ export function useSourceModeHeld(): boolean {
   return usePresentedPendingBrain() !== null;
 }
 
-export function announceSourceModeHeld(): void {
+export function announceSourceModeHeld(description = brainSetupUnavailableCopy()): void {
   toast.show({
     title: t`Markdown source`,
     tone: 'info',
     id: toastId('source-mode-held'),
-    description: brainSetupUnavailableCopy(),
+    description,
   });
 }
 

@@ -4,8 +4,8 @@ import { useProperties } from '@/components/PropertyContext';
 import { useDocConflict } from '@/hooks/use-conflicts';
 import { isCloudHost } from '@/lib/brain-capabilities';
 import { useDeckSource } from '@/lib/use-deck-source';
-import { useSyncStatus } from '@/presence/use-sync-status';
 import { DocumentPageActions } from './DocumentPageActions';
+import { useSourceDisconnected } from './EditorModeToggle';
 import type { EditorMode } from './EditorPane';
 import type { PageActionHost } from './page-action-fold';
 import { BeginPageActionContext, PageActionPopupContext } from './page-action-interaction';
@@ -56,7 +56,7 @@ export function EditorToolbar({
   const { requestAddProperty } = useProperties();
   const deckSource = useDeckSource(provider, documentPath);
   const effectiveSourceMode = isSourceMode || deckSource.forcesSource;
-  const syncStatus = useSyncStatus(provider);
+  const sourceDisabled = useSourceDisconnected(provider);
   const conflict = useDocConflict(documentPath);
   const begin = use(BeginPageActionContext);
   const shareLabelled = useShareLabel(host.element, isCloudHost(), held);
@@ -74,7 +74,7 @@ export function EditorToolbar({
             activePath={documentPath}
             activeProvider={provider}
             isSourceMode={effectiveSourceMode}
-            sourceDisabled={syncStatus !== 'connected' && syncStatus !== 'synced'}
+            sourceDisabled={sourceDisabled}
             onModeChange={(mode) => deckSource.chooseMode(mode, onModeChange)}
             showAddPropertyButton={!effectiveSourceMode}
             onAddProperty={() => requestAddProperty(documentPath)}

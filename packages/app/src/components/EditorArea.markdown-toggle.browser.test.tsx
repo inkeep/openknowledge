@@ -1,7 +1,9 @@
-import { beforeEach, expect, test } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { peekPendingSourceNavigation } from '@/editor/source-editor-navigation';
 import { persistMode } from '@/editor/use-editor-mode';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { recordEveryFrame } from '../../tests/foundation/frame-recorder.test-helper';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
 import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
@@ -229,3 +231,42 @@ test('a disconnected page can leave Markdown but needs a connection to enter it 
   await toggle.click();
   await expect.element(source).toBeVisible();
 });
+
+test.each(['m', 'e', 'desktop menu', 'selection menu'])(
+  'offline, %s keeps the page and explains why Markdown is unavailable',
+  async (command) => {
+    vi.stubGlobal('__OK_EDITOR_MODE__', 'wysiwyg');
+    await openBrainWindow({
+      viewport: { width: 1440, height: 900 },
+      documents: ['park.md'],
+    });
+    await page.getByRole('treeitem', { name: 'park.md', exact: true }).dblClick();
+    const toggle = page.getByRole('button', { name: 'Markdown editor', exact: true });
+    const text = page
+      .getByRole('textbox', { name: 'Page content', exact: true })
+      .getByText(BRAIN_NOTE_TEXT, { exact: true });
+    await text.click();
+    await expect.element(toggle).not.toHaveAttribute('aria-disabled', 'true');
+    const provider = window.__activeProvider;
+    if (!provider) throw new Error('The page has no provider');
+    provider.configuration.websocketProvider.disconnect();
+    await expect.element(toggle).toHaveAttribute('aria-disabled', 'true');
+    const reason =
+      'Source mode requires a live connection — your edits are saved and will appear when you reconnect.';
+    await expect.element(toggle).toHaveAccessibleDescription(reason);
+
+    if (command === 'desktop menu') emitLocalMenuAction('toggle-source');
+    else if (command === 'selection menu') {
+      await text.dblClick();
+      await page.getByRole('button', { name: 'View in source markdown' }).click();
+    } else {
+      await userEvent.keyboard(`{ControlOrMeta>}{Alt>}${command}{/Alt}{/ControlOrMeta}`);
+    }
+
+    await expect
+      .element(page.getByRole('region', { name: 'Notifications' }))
+      .toMatchTextContent(reason);
+    expect(toggle.element()).toHaveAttribute('aria-pressed', 'false');
+    expect(peekPendingSourceNavigation('park.md')).toBeNull();
+  },
+);

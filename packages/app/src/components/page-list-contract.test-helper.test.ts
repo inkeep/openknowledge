@@ -28,6 +28,7 @@ function completePageList() {
     savedListing: false,
     error: null,
     refetch: async () => 'loaded' as const,
+    addFolder: () => {},
     addPage: () => {},
   };
 }

@@ -122,7 +122,7 @@ export function useSelectionMirror(
     trashConfirmationOpen = false,
     ready,
     collapsedAncestorsRef,
-    preserveDuplicateSelectionRef,
+    preserveSelectionRef,
     revealRef,
   }: {
     activeSelectionId: string | null;
@@ -131,7 +131,7 @@ export function useSelectionMirror(
     trashConfirmationOpen?: boolean;
     ready: boolean;
     collapsedAncestorsRef?: RefObject<Set<string>>;
-    preserveDuplicateSelectionRef?: RefObject<boolean>;
+    preserveSelectionRef?: RefObject<boolean>;
     revealRef?: RefObject<FileTreeReveal | null>;
   },
 ): void {
@@ -145,9 +145,9 @@ export function useSelectionMirror(
     lastActiveSelectionIdRef.current = activeSelectionId;
     if (activeSelectionChanged) {
       collapsedAncestorsRef?.current.clear();
-      if (preserveDuplicateSelectionRef) preserveDuplicateSelectionRef.current = false;
+      if (preserveSelectionRef) preserveSelectionRef.current = false;
     }
-    if (preserveDuplicateSelectionRef?.current) return;
+    if (preserveSelectionRef?.current) return;
 
     const preserveTrashSelection =
       isTrashConfirmationOpen() && (isAutomaticSidebarActivation || !activeSelectionChanged);

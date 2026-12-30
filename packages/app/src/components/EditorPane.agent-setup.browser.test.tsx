@@ -12,18 +12,18 @@ import StarterKit from '@tiptap/starter-kit';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import * as Y from 'yjs';
 import { InlineTextEdit } from '@/editor/components/InlineTextEdit';
 import { publishSelectionContext } from '@/editor/selection-context';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { __resetLocalMenuActionBusForTests } from '@/lib/local-menu-action-bus';
 import { __resetPaneVisibilityStoreForTests } from '@/lib/pane-visibility-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { connectedProvider } from './editor-pane-provider.test-helper';
 import { HeaderPaneButtons } from './HeaderPaneButtons';
 import { requestAskAiAboutSelection } from './handoff/ask-ai-selection-events';
 import { subscribeToActiveTerminalInput } from './handoff/terminal-input-events';
 
-const provider = { document: new Y.Doc(), on: () => {}, off: () => {} };
+const provider = connectedProvider();
 let readOnlyDocument: { documentPath: string } | undefined;
 
 vi.doMock('@/lib/use-brain', async (importOriginal) => {

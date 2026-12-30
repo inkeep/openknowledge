@@ -7,7 +7,6 @@ import { act, cleanup, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import * as Y from 'yjs';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import {
@@ -33,8 +32,9 @@ import {
 } from '@/lib/local-menu-action-bus';
 import { __resetPaneVisibilityStoreForTests } from '@/lib/pane-visibility-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { connectedProvider } from './editor-pane-provider.test-helper';
 
-const provider = { document: new Y.Doc(), on: () => {}, off: () => {} };
+const provider = connectedProvider();
 let drawnDockTrees: DockNode[] = [];
 let changeDrawnDockTree: ((update: (tree: DockNode) => DockNode) => void) | undefined;
 

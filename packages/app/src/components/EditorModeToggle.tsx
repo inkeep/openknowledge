@@ -10,6 +10,7 @@ import { preloadSourceEditorModule } from '@/editor/source-editor-module';
 import { type EditorModeValue, useSourceModeHeld } from '@/editor/use-editor-mode';
 import { BRAIN_SETUP_UNAVAILABLE_MESSAGE } from '@/lib/cloud-connection-copy';
 import { formatShortcut, formatShortcutLabel } from '@/lib/keyboard-shortcuts';
+import { useSyncStatus } from '@/presence/use-sync-status';
 import MarkdownIcon from './icons/markdown.svg?react';
 import MarkdownFilledIcon from './icons/markdown-filled.svg?react';
 
@@ -22,6 +23,31 @@ interface EditorModeToggleProps {
   deckSourceOnly?: boolean;
 }
 
+export function useSourceDisconnected(provider: HocuspocusProvider | null): boolean {
+  const status = useSyncStatus(provider);
+  return status !== 'connected' && status !== 'synced';
+}
+
+export function useEditorModeDisabledReason({
+  provider,
+  isSourceMode,
+  sourceDisabled,
+  deckSourceOnly,
+}: Omit<EditorModeToggleProps, 'menu' | 'onModeChange'>) {
+  const { t } = useLingui();
+  const settingUp = useSourceModeHeld();
+  const waitingForDraft = useSyncExternalStore(
+    subscribeDraftDelivery,
+    () => !!provider && draftNeedsSource(provider),
+  );
+  if (waitingForDraft) return t`Loading editor`;
+  if (deckSourceOnly) return t`Slidev decks are edited as Markdown source.`;
+  if (isSourceMode) return;
+  if (settingUp) return t(BRAIN_SETUP_UNAVAILABLE_MESSAGE);
+  if (sourceDisabled)
+    return t`Source mode requires a live connection — your edits are saved and will appear when you reconnect.`;
+}
+
 export function EditorModeToggle({
   provider,
   menu = false,
@@ -31,25 +57,16 @@ export function EditorModeToggle({
   deckSourceOnly = false,
 }: EditorModeToggleProps) {
   const { t } = useLingui();
-  const settingUp = useSourceModeHeld();
-  const waitingForDraft = useSyncExternalStore(
-    subscribeDraftDelivery,
-    () => !!provider && draftNeedsSource(provider),
-  );
   const reasonId = useId();
   const name = t`Markdown editor`;
   const pressed = isSourceMode || deckSourceOnly;
   const Icon = pressed ? MarkdownFilledIcon : MarkdownIcon;
-  let reason: string | undefined;
-  if (waitingForDraft) {
-    reason = t`Loading editor`;
-  } else if (deckSourceOnly) {
-    reason = t`Slidev decks are edited as Markdown source.`;
-  } else if (!pressed && settingUp) {
-    reason = t(BRAIN_SETUP_UNAVAILABLE_MESSAGE);
-  } else if (!pressed && sourceDisabled) {
-    reason = t`Source mode requires a live connection — your edits are saved and will appear when you reconnect.`;
-  }
+  const reason = useEditorModeDisabledReason({
+    provider,
+    isSourceMode,
+    sourceDisabled,
+    deckSourceOnly,
+  });
 
   if (menu) {
     return (

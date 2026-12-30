@@ -25,7 +25,10 @@ import {
   subscribeSelectionContext,
 } from '@/editor/selection-context';
 import type { EditorSurface } from '@/editor/selection-stats';
-import { rememberPendingSourceNavigation } from '@/editor/source-editor-navigation';
+import {
+  clearPendingSourceNavigation,
+  rememberPendingSourceNavigation,
+} from '@/editor/source-editor-navigation';
 import { usePageEditingSurface } from '@/editor/use-editing-surface';
 import {
   announceSourceModeHeld,
@@ -92,7 +95,6 @@ import { recordTerminalOpened } from '@/lib/terminal-telemetry';
 import { useBrain } from '@/lib/use-brain';
 import { useDeckSource } from '@/lib/use-deck-source';
 import { setViewMenuState, useTerminalAvailable } from '@/lib/view-menu-state-store';
-import { useSyncStatus } from '@/presence/use-sync-status';
 import { useAgentThreadLaunches } from './acp/launch/use-agent-thread-launches';
 import { type PanelTab, TABS } from './DocPanel';
 import {
@@ -102,7 +104,11 @@ import {
   type WorkspaceHeaderChrome,
 } from './EditorArea';
 import { EditorHeader } from './EditorHeader';
-import { EditorModeToggle } from './EditorModeToggle';
+import {
+  EditorModeToggle,
+  useEditorModeDisabledReason,
+  useSourceDisconnected,
+} from './EditorModeToggle';
 import { EditorSidebarsContextMenu } from './EditorSidebarsContextMenu';
 import { goOnInOtherView, leaveView } from './editor-destination-focus';
 import {
@@ -457,7 +463,7 @@ function NoteWindowModeToggle({
   editorMode: EditorModeValue;
   onModeChange: (mode: EditorModeValue) => void;
 }) {
-  const syncStatus = useSyncStatus(provider);
+  const sourceDisabled = useSourceDisconnected(provider);
   const deckSource = useDeckSource(provider, documentPath);
   return (
     <EditorModeToggle
@@ -465,7 +471,7 @@ function NoteWindowModeToggle({
       deckSourceOnly={deckSource.isLiveDeck}
       isSourceMode={editorMode === 'source' || deckSource.forcesSource}
       onModeChange={(mode) => deckSource.chooseMode(mode, onModeChange)}
-      sourceDisabled={syncStatus !== 'connected' && syncStatus !== 'synced'}
+      sourceDisabled={sourceDisabled}
     />
   );
 }
@@ -1221,7 +1227,22 @@ export function EditorPane() {
     setPersistedMode,
   });
 
+  const disconnected = useSourceDisconnected(activeProvider);
+  const disabledReason = useEditorModeDisabledReason({
+    provider: activeProvider,
+    isSourceMode: editingSurface === 'source',
+    deckSourceOnly: activeDeckSource.isLiveDeck,
+    sourceDisabled: activeProvider !== null && disconnected,
+  });
+
+  function modeChangeBlocked() {
+    if (!disabledReason) return false;
+    announceSourceModeHeld(disabledReason);
+    return true;
+  }
+
   function toggleEditorMode() {
+    if (modeChangeBlocked()) return;
     if (activeDeckSource.mode === 'latched') {
       activeDeckSource.chooseMode('wysiwyg', handleModeChange);
       return;
@@ -1233,10 +1254,7 @@ export function EditorPane() {
     editingSurface === 'wysiwyg' && Boolean(activePath) && Boolean(activeProvider);
 
   function requestViewAtCursor() {
-    if (sourceModeHeld()) {
-      announceSourceModeHeld();
-      return;
-    }
+    if (modeChangeBlocked()) return;
     if (!canViewInSource || !activePath || !activeProvider) return;
     revealEditorBeforeActing();
     const editor = getEditorForDoc(activePath);
@@ -1264,6 +1282,10 @@ export function EditorPane() {
 
   const viewInSource = useEffectEvent((documentPath: string) => {
     if (documentPath !== activePath) return;
+    if (modeChangeBlocked()) {
+      clearPendingSourceNavigation(documentPath);
+      return;
+    }
     if (canViewInSource && activeProvider)
       leaveView(activePath, 'wysiwyg', activeProvider.document);
     setEditorMode('source');

@@ -1354,7 +1354,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const { notifySidebarFileSelected, cover: filesCover } = useFileSidebar();
   const { resolvedTheme } = useTheme();
   const pageList = usePageList();
-  const { addPage, documentIndex, filePaths, pageMeta, pages } = pageList;
+  const { addFolder, addPage, documentIndex, filePaths, pageMeta, pages } = pageList;
   const heldPageCreate = useHeldPageCreate();
   const showHiddenFiles = useSettingValue('files.showHidden');
   const sidebarSort = {
@@ -1669,7 +1669,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const hoveredPrewarmDocRef = useRef<string | null>(null);
   const mirroredSelectionPathRef = useRef<string | null>(null);
   const revealRef = useRef<FileTreeReveal | null>(null);
-  const preserveDuplicateSelectionRef = useRef(false);
+  const preserveSelectionRef = useRef(false);
+  const rowToNameRef = useRef<string | null>(null);
   const suppressSelectionRef = useRef(false);
   const sidebarDragInProgressRef = useRef(false);
   const sidebarDragClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1942,12 +1943,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           return false;
         }
         namingReturnRef.current = null;
-        return (
-          isRowRenameAvailable(item.path) &&
-          !busyPlaces.overlaps([
-            item.isFolder ? folderPathToTreeDirectoryPath(item.path) : item.path,
-          ])
-        );
+        const path = item.isFolder ? folderPathToTreeDirectoryPath(item.path) : item.path;
+        const canName = isRowRenameAvailable(item.path) && !busyPlaces.overlaps([path]);
+        rowToNameRef.current = canName ? path : null;
+        return canName;
       },
       onRename: (event) => handleRenameRef.current(event),
       onError: (message) => handleRenameErrorRef.current(message),
@@ -2456,6 +2455,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       );
       if (success.kind === 'file' && target.kind === 'file')
         addPage(success.path, pageExtensionOf(success.path));
+      if (success.kind === 'folder') addFolder(success.path);
       resetModelToDocuments(nextDocumentsForDuplicate);
       markNextDocumentsAsApplied(nextDocumentsForDuplicate);
       emitDocumentsChanged(['files', 'backlinks', 'graph'], SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL);
@@ -2551,7 +2551,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   async function duplicateClaimedTargets(targets: readonly (FileTreeTarget | ClipboardTarget)[]) {
     const scope = takeBrainRequestScope();
     const selection = treePathSignature(model.getSelectedPaths());
-    if (targets.length > 1) preserveDuplicateSelectionRef.current = true;
+    if (targets.length > 1) preserveSelectionRef.current = true;
     const copies: TreeItem[] = [];
     for (const target of targets) {
       if (hasLeftBrain(scope.signal) || connectionsLeft(scope.signal)) break;
@@ -2575,7 +2575,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (treePathSignature(model.getSelectedPaths()) === selection) {
       restoreMirroredSelection(model, null, suppressSelectionRef, mirroredSelectionPathRef);
       for (const copy of copies) model.getItem(targetTreePath(copy))?.select();
-      preserveDuplicateSelectionRef.current = true;
+      preserveSelectionRef.current = true;
     }
     toast.show({ title: t`Copied`, description: label, tone: 'success' });
   }
@@ -2693,7 +2693,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       mirroredSelectionPathRef,
       ready: !loading,
       collapsedAncestorsRef: collapsedActiveAncestorsRef,
-      preserveDuplicateSelectionRef,
+      preserveSelectionRef,
       revealRef,
     },
   );
@@ -3053,6 +3053,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             remapPathForFolderRenames(currentActiveAssetPath, renamedFolders))
         : null);
 
+    if (nextActiveFolderPath && nextActiveFolderPath !== currentActiveFolderPath)
+      addFolder(nextActiveFolderPath);
     resolveExplicitRenameFocus(renamed, renameFocusGeneration);
     if (!draftsMovedOnThisDevice)
       await reconcileLocalRename({
@@ -3359,6 +3361,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   }
 
   function showCreatedFolder(folderPath: string) {
+    addFolder(folderPath);
     const newFolderEntry: FileEntry = {
       kind: 'folder',
       path: folderPath,
@@ -3804,6 +3807,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
   async function moveDroppedItems(operations: readonly DropOperation[], skipped: string[] = []) {
     if (operations.length === 0) return;
+    preserveSelectionRef.current = false;
     if (refusePendingUpload(operations.map((operation) => operation.sourcePath))) {
       resetModelToDocuments();
       return;
@@ -4344,11 +4348,16 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       void uploadExternalDrop(roots, parentDir);
     };
     handleSelectionChangeRef.current = (selectedPaths) => {
-      if (selectedPaths.length < 2) preserveDuplicateSelectionRef.current = false;
+      if (selectedPaths.length < 2) preserveSelectionRef.current = false;
       const mirrored = mirroredSelectionPathRef.current;
-      const mirroredPathMoved =
-        mirrored !== null && model.getItem(mirrored) === null && selectedPaths.length === 1;
-      mirroredSelectionPathRef.current = mirroredPathMoved ? (selectedPaths[0] ?? null) : null;
+      const [selectedPath] = selectedPaths;
+      const markedByRename = selectedPath === rowToNameRef.current;
+      rowToNameRef.current = null;
+      const mirroredPathMoved = mirrored !== null && model.getItem(mirrored) === null;
+      mirroredSelectionPathRef.current =
+        selectedPaths.length === 1 && selectedPath && (markedByRename || mirroredPathMoved)
+          ? selectedPath
+          : null;
       if (dropHiddenMirroredSelection(model, selectedPaths, mirrored, suppressSelectionRef)) return;
       if (suppressSelectionRef.current || sidebarDragInProgressRef.current) return;
       const selectionEvent = selectionEventRef.current;
@@ -5433,7 +5442,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
   function handleTreeSelectionKeyDown({ nativeEvent }: ReactKeyboardEvent<HTMLElement>) {
     const mirrored = mirroredSelectionPathRef.current;
-    if (mirrored === null || nativeEvent.defaultPrevented) return;
+    if (nativeEvent.defaultPrevented) return;
     const target = nativeEvent.composedPath()[0];
     if (!(target instanceof HTMLElement)) return;
     if (model.isSearchOpen()) {
@@ -5446,24 +5455,31 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         mirroredSelectionPathRef.current = null;
       return;
     }
+    const from = target.dataset.itemPath;
     if (
       nativeEvent.shiftKey &&
       (nativeEvent.key === 'ArrowDown' || nativeEvent.key === 'ArrowUp') &&
       target.matches('button[data-item-path]') &&
-      target.dataset.itemPath !== mirrored
+      from
     ) {
+      selectionEventRef.current = null;
+      const openPage = mirrored !== null && mirrored !== from ? model.getItem(mirrored) : null;
+      openPage?.deselect();
+      const row = model.getItem(from);
+      const isStart = row?.isSelected() === false;
       const handler =
         target.dataset.fileTreeStickyRow === 'true' ? target.closest('[role="tree"]') : target;
       handler?.addEventListener(
         'keydown',
         (handled) => {
-          if (
-            handled === nativeEvent &&
-            handled.defaultPrevented &&
-            model.getFocusedPath() === mirrored
-          ) {
-            mirroredSelectionPathRef.current = null;
+          if (handled !== nativeEvent || !handled.defaultPrevented) return;
+          if (model.getFocusedPath() === from) {
+            openPage?.select();
+            mirroredSelectionPathRef.current = mirrored;
+            return;
           }
+          if (isStart) row.select();
+          preserveSelectionRef.current = true;
         },
         { once: true },
       );

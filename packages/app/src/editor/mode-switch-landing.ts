@@ -61,6 +61,16 @@ export function buildSourceLandingNav(
   return { kind: 'selection-offset', intent, anchor, pin, pinsPlace };
 }
 
+function caretInField(field: HTMLElement, page: HTMLElement): number | null {
+  const text = field.textContent;
+  const block = [...page.children].find((child) => child.contains(field));
+  const isShownOnce = block?.textContent.indexOf(text) === block?.textContent.lastIndexOf(text);
+  const caret = field.ownerDocument.getSelection();
+  if (!isShownOnce || !caret) return null;
+  if (caret.focusNode === field) return caret.focusOffset === 0 ? 0 : text.length;
+  return caret.focusNode === field.firstChild ? caret.focusOffset : null;
+}
+
 export function requestViewInSource(params: {
   editor: Editor;
   documentPath: string;
@@ -70,9 +80,17 @@ export function requestViewInSource(params: {
   const view = getEditorView(editor);
   if (!view) return;
   const { doc, selection } = view.state;
-  const nav = buildSourceLandingNav(doc, selection.from, ytext, getSharedResolver(), 'jump');
+  const field = document.activeElement;
+  const inField =
+    field instanceof HTMLElement &&
+    field.hasAttribute('data-inline-text-edit') &&
+    view.dom.contains(field);
+  const pos = inField ? view.posAtDOM(field, 0) : selection.from;
+  const nav = buildSourceLandingNav(doc, pos, ytext, getSharedResolver(), 'jump');
   if (nav) {
-    if (selection.to > selection.from) {
+    if (inField) {
+      nav.inlineField = { text: field.textContent, offset: caretInField(field, view.dom) };
+    } else if (selection.to > selection.from) {
       nav.anchor.selectedText = doc.textBetween(selection.from, selection.to);
       nav.anchor.atTextblockEnd = false;
     }

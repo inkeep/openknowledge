@@ -39,7 +39,14 @@ import {
   tab,
   treeRoot,
 } from './file-tree-changes.test-helper';
-import { clickBelowTheRows, eventually, selectedRowNames } from './file-tree-window.test-helper';
+import {
+  changesHaveLanded,
+  clickBelowTheRows,
+  eventually,
+  focusedInTree,
+  focusRow,
+  selectedRowNames,
+} from './file-tree-window.test-helper';
 import { shownNoticeCards } from './ui/base-toast.test-helper';
 
 const CHECK_FILES = 'Could not confirm the change. Check Files before trying again.';
@@ -1270,6 +1277,57 @@ test('Copy and Cut announce the focused file even when the open page is selected
   expect(heard).toEqual(['Copied: other.md', 'Copied: other.md', 'Cut: other.md']);
   await userEvent.keyboard('{Home}{ControlOrMeta>}v{/ControlOrMeta}');
   await expect.poll(paths).toContain('notes/other.md');
+});
+
+test.each([
+  { ends: 'saved', key: '{Enter}', name: 'contract.md' },
+  { ends: 'left as it was', key: '{Escape}', name: 'charter.md' },
+])('Cut takes the row the arrows went to after a name was $ends', async ({ ends, key, name }) => {
+  const { paths } = await openFilesWindow({
+    documents: ['agenda.md', 'budget.md', 'charter.md'],
+  });
+  await row('agenda.md').click();
+  await eventually(shownAddress).toBe('agenda.md');
+  await focusRow('charter.md');
+  await userEvent.keyboard('{F2}');
+  await nameField('charter.md').fill('contract.md');
+  await userEvent.keyboard(key);
+  await eventually(paths).toContain(name);
+  await eventually(shownAddress).toBe(name);
+  await changesHaveLanded();
+  if (ends === 'saved') await eventually(focusedEditorPage).toBe(name);
+
+  await focusRow(name);
+  await userEvent.keyboard('{ArrowUp}');
+  await eventually(focusedInTree).toBe('budget.md');
+  const heard = recordClipboardMessages();
+  await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
+  expect(heard).toEqual(['Cut: budget.md']);
+});
+
+test('Copy takes the file one marked after its rename was refused', async () => {
+  const copying = held();
+  await openFilesWindow({
+    documents: ['agenda.md', 'budget.md'],
+    changes: { duplicate: copying.answer },
+  });
+  await chooseFromRowMenu('budget.md', 'Duplicate');
+  await expect.element(row('budget.md (duplicating…)')).toBeVisible();
+  await focusRow('budget.md');
+  await userEvent.keyboard('{F2}');
+  expect(nameField('budget.md').query()).toBeNull();
+
+  await userEvent.keyboard('{Control>}[Space]{/Control}');
+  await expect.element(row('budget.md')).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{ArrowUp}');
+  await eventually(focusedInTree).toBe('agenda.md');
+  copying.release(refused('This file was not duplicated.'));
+  await expect.element(row('budget.md (duplicating…)')).not.toBeInTheDocument();
+  await changesHaveLanded();
+
+  const heard = recordClipboardMessages();
+  await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}');
+  expect(heard).toEqual(['Copied: budget.md']);
 });
 
 test('Copy announces nothing once you may only view, because Paste does nothing then', async () => {

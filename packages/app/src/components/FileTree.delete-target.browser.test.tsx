@@ -3,12 +3,15 @@ import { page, userEvent } from 'vitest/browser';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import {
   anotherPersonAdds,
+  anotherPersonTrashes,
   changesHaveLanded,
   eventually,
+  findInTree,
   focusedInTree,
   focusRow,
   foldFromPinnedHeader,
   isListingOf,
+  scrollTreeBy,
   selectedRowNames,
   toggleFolderByCaret,
   trashQuestion,
@@ -93,6 +96,184 @@ test('Ctrl-click adds a row to the one Files shows for the open page', async () 
   expect(await trashQuestion()).toBe('Move selected items to the Trash');
 });
 
+test('Shift and arrows start a range at the focused row without moving the open page', async () => {
+  const { files } = await openTreeWindow(['Blue.md', 'Gold.md', 'Plan.md', 'Rose.md']);
+  window.location.hash = '#/Plan.md';
+  await eventually(selectedRowNames).toEqual(['Plan.md']);
+
+  await focusRow('Plan.md');
+  await userEvent.keyboard('{Home}{Shift>}{ArrowDown}{/Shift}');
+
+  await eventually(selectedRowNames).toEqual(['Blue.md', 'Gold.md']);
+  await pageIsOpen('Plan.md');
+
+  anotherPersonAdds(files, 'New.md');
+  await expect.element(treeRow('New.md')).toBeVisible();
+  expect(selectedRowNames()).toEqual(['Blue.md', 'Gold.md']);
+  expect(await trashQuestion()).toBe('Move selected items to the Trash');
+
+  await eventually(focusedInTree).toBe('Gold.md');
+  await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
+  await eventually(selectedRowNames).toEqual(['Blue.md']);
+  anotherPersonAdds(files, 'Newer.md');
+  await expect.element(treeRow('Newer.md')).toBeVisible();
+  expect(selectedRowNames()).toEqual(['Blue.md']);
+  await userEvent.keyboard('{End}');
+  await eventually(focusedInTree).toBe('Rose.md');
+  expect(await trashQuestion()).toBe('Move Blue.md to the Trash');
+});
+
+test.each([
+  {
+    range: 'down to it',
+    keys: '{ArrowUp}{Shift>}{ArrowDown}{/Shift}',
+    marked: ['Gold.md', 'Plan.md'],
+  },
+  {
+    range: 'up to it',
+    keys: '{ArrowDown}{Shift>}{ArrowUp}{/Shift}',
+    marked: ['Plan.md', 'Rose.md'],
+  },
+  {
+    range: 'down to it and back over the start to the other side',
+    keys: '{ArrowUp}{Shift>}{ArrowDown}{ArrowUp}{ArrowUp}{/Shift}',
+    marked: ['Blue.md', 'Gold.md'],
+  },
+])(
+  'beside a page that was clicked, a keyboard range $range marks the row it starts at',
+  async ({ keys, marked }) => {
+    await openTreeWindow(['Blue.md', 'Gold.md', 'Plan.md', 'Rose.md']);
+    await treeRow('Plan.md').click();
+    await pageIsOpen('Plan.md');
+    await eventually(focusedInTree).toBe('Plan.md');
+
+    await userEvent.keyboard(keys);
+
+    await eventually(selectedRowNames).toEqual(marked);
+  },
+);
+
+test.each([
+  { range: 'one step back', keys: '{ArrowUp}', marked: ['Blue.md', 'Gold.md', 'Plan.md'] },
+  { range: 'two steps back', keys: '{ArrowUp}{ArrowUp}', marked: ['Blue.md', 'Gold.md'] },
+  {
+    range: 'a step on and three back',
+    keys: '{ArrowDown}{ArrowUp}{ArrowUp}{ArrowUp}',
+    marked: ['Blue.md', 'Gold.md'],
+  },
+])(
+  'Shift and arrows go on from a range made with Shift+click: $range',
+  async ({ keys, marked }) => {
+    await openTreeWindow(['Blue.md', 'Gold.md', 'Plan.md', 'Rose.md', 'Tan.md']);
+    await treeRow('Blue.md').click();
+    await pageIsOpen('Blue.md');
+    await treeRow('Rose.md').click({ modifiers: ['Shift'] });
+    await eventually(focusedInTree).toBe('Rose.md');
+    expect(selectedRowNames()).toEqual(['Blue.md', 'Gold.md', 'Plan.md', 'Rose.md']);
+
+    await userEvent.keyboard(`{Shift>}${keys}{/Shift}`);
+
+    await eventually(selectedRowNames).toEqual(marked);
+  },
+);
+
+test('Shift+Up after everything was marked unmarks the row it leaves', async () => {
+  await openTreeWindow(['Blue.md', 'Gold.md', 'Plan.md']);
+  await treeRow('Plan.md').click();
+  await pageIsOpen('Plan.md');
+  await eventually(focusedInTree).toBe('Plan.md');
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  await eventually(selectedRowNames).toEqual(['Blue.md', 'Gold.md', 'Plan.md']);
+
+  await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
+
+  await eventually(selectedRowNames).toEqual(['Blue.md', 'Gold.md']);
+});
+
+test('a range goes back to its start and on to the other side also after another person removed a row inside it', async () => {
+  const { files } = await openTreeWindow(['Blue.md', 'Gold.md', 'Plan.md', 'Rose.md']);
+  await treeRow('Gold.md').click();
+  await pageIsOpen('Gold.md');
+  await eventually(focusedInTree).toBe('Gold.md');
+  await userEvent.keyboard('{Shift>}{ArrowDown}{ArrowDown}{/Shift}');
+  await eventually(selectedRowNames).toEqual(['Gold.md', 'Plan.md', 'Rose.md']);
+
+  anotherPersonTrashes(files, 'Plan.md');
+  await expect.element(treeRow('Plan.md')).not.toBeInTheDocument();
+  await eventually(focusedInTree).toBe('Rose.md');
+  await userEvent.keyboard('{Shift>}{ArrowUp}{ArrowUp}{/Shift}');
+  await eventually(selectedRowNames).toEqual(['Blue.md', 'Gold.md']);
+  await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+
+  await eventually(selectedRowNames).toEqual(['Gold.md']);
+});
+
+test('a range that starts at a folder pinned at the top of Files keeps that folder', async () => {
+  await openTreeWindow(
+    ['Overview.md'],
+    Array.from({ length: 60 }, (_, index) => `Atlas/Plan-${String(index).padStart(2, '0')}.md`),
+  );
+  await toggleFolderByCaret('Atlas');
+  await expect.element(treeRow('Plan-00.md')).toBeVisible();
+  await scrollTreeBy(600);
+  findInTree('[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="Atlas/"]')?.focus();
+  await eventually(focusedInTree).toBe('Atlas');
+
+  await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+
+  await eventually(focusedInTree).toBe('Plan-00.md');
+  expect(await trashQuestion()).toBe('Move Atlas/ to the Trash');
+});
+
+test.each([
+  { at: 'Blue.md', open: 'Blue.md', extend: 'ArrowUp', goOn: 'ArrowDown', next: 'Gold.md' },
+  { at: 'Rose.md', open: 'Rose.md', extend: 'ArrowDown', goOn: 'ArrowUp', next: 'Plan.md' },
+  { at: 'Blue.md', open: 'Plan.md', extend: 'ArrowUp', goOn: 'ArrowDown', next: 'Gold.md' },
+])(
+  'Shift+$extend at $at, where no range can grow, leaves $open, which is open, marked and out of the next Delete',
+  async ({ at, open, extend, goOn, next }) => {
+    await openTreeWindow(['Blue.md', 'Gold.md', 'Plan.md', 'Rose.md']);
+    window.location.hash = `#/${open}`;
+    await eventually(selectedRowNames).toEqual([open]);
+    await focusRow(at);
+
+    await userEvent.keyboard(`{Shift>}{${extend}}{/Shift}`);
+    expect(focusedInTree()).toBe(at);
+    expect(selectedRowNames()).toEqual([open]);
+    await userEvent.keyboard(`{${goOn}}`);
+    await eventually(focusedInTree).toBe(next);
+
+    expect(await trashQuestion()).toBe(`Move ${next} to the Trash`);
+  },
+);
+
+test('files moved into a folded folder are no longer what Delete asks about', async () => {
+  const { files } = await openTreeWindow(
+    ['Blue.md', 'Gold.md', 'Plan.md', 'Rose.md'],
+    ['Atlas/Map.md', 'Notes/Day.md'],
+  );
+  const paths = () => files.listed().map((item) => item.path);
+  window.location.hash = '#/Notes/Day.md';
+  await eventually(selectedRowNames).toEqual(['Day.md']);
+  await toggleFolderByCaret('Notes');
+  await expect.element(treeRow('Day.md')).not.toBeInTheDocument();
+
+  await focusRow('Blue.md');
+  await userEvent.keyboard('{Shift>}{ArrowDown}{ArrowDown}{/Shift}');
+  await eventually(selectedRowNames).toEqual(['Blue.md', 'Gold.md', 'Plan.md']);
+  await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}{Home}');
+  await eventually(focusedInTree).toBe('Atlas');
+  await userEvent.keyboard('{ControlOrMeta>}v{/ControlOrMeta}');
+  await eventually(paths).toEqual(expect.arrayContaining(['Atlas/Blue.md', 'Atlas/Plan.md']));
+  await changesHaveLanded();
+  await expect.element(treeRow('Plan.md')).not.toBeInTheDocument();
+
+  await userEvent.keyboard('{End}');
+  await eventually(focusedInTree).toBe('Rose.md');
+
+  expect(await trashQuestion()).toBe('Move Rose.md to the Trash');
+});
+
 test('an open page hidden in a folded folder is never part of what Delete moves to the Trash', async () => {
   const { files } = await openTreeWindow(['Overview.md', 'Reference.md', 'Atlas/Plan.md']);
   const openPlanThenFoldAtlas = async (choice: 'a click on its row' | 'a link to it') => {
@@ -127,9 +308,11 @@ test('an open page hidden in a folded folder is never part of what Delete moves 
   await openPlanThenFoldAtlas('a link to it');
   await focusRow('Overview.md');
   await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
-  await eventually(selectedRowNames).toEqual(['Reference.md']);
+  await eventually(selectedRowNames).toEqual(['Overview.md', 'Reference.md']);
   expect(focusedInTree()).toBe('Reference.md');
-  expect(await trashQuestion()).toBe('Move Reference.md to the Trash');
+  expect(await trashQuestion()).toBe('Move selected items to the Trash');
+  await userEvent.keyboard('{Shift>}{ArrowUp}{/Shift}');
+  await eventually(selectedRowNames).toEqual(['Overview.md']);
 
   await openOverview();
   await openPlanThenFoldAtlas('a link to it');

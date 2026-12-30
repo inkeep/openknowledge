@@ -18,6 +18,24 @@ import {
 import type { EditorModeValue } from './use-editor-mode';
 import { getEditorView } from './utils/get-editor-view';
 
+function inlineFieldPosition(
+  block: string,
+  { text, offset }: NonNullable<SelectionOffsetNavigation['inlineField']>,
+): number | null {
+  if (!text || offset === null) return null;
+  const start = block.indexOf(text);
+  if (start < 0 || start !== block.lastIndexOf(text)) return null;
+  const before = block.slice(0, start);
+  const after = block.slice(start + text.length);
+  const attribute = /\b(?:title|description|label)\s*=\s*(["'])$/i.exec(before);
+  if (attribute) {
+    if (after[0] !== attribute[1]) return null;
+  } else if (!/\[!\w+\][+-]?\s*$/.test(before) || !/^(?:\r?\n|$)/.test(after)) {
+    return null;
+  }
+  return start + offset;
+}
+
 export function startSourceLanding(params: {
   view: EditorView;
   documentPath: string;
@@ -46,9 +64,17 @@ export function startSourceLanding(params: {
     blockEnd: inEditor(resolved.blockEnd),
     point: inEditor(resolved.point),
   };
-  const isJump = navigation.intent === 'jump';
-  const landingOffset =
-    !isJump && navigation.anchor.selectionInBlock === 0 ? target.blockStart : target.point;
+  const field = navigation.inlineField;
+  const fieldOffset =
+    field && (target.confidence === 'exact' || target.confidence === 'same-type-ordinal')
+      ? inlineFieldPosition(source.slice(resolved.blockStart, resolved.blockEnd), field)
+      : null;
+  const isJump = navigation.intent === 'jump' && (!field || fieldOffset !== null);
+  const landingOffset = field
+    ? inEditor(resolved.blockStart + (fieldOffset ?? 0))
+    : !isJump && navigation.anchor.selectionInBlock === 0
+      ? target.blockStart
+      : target.point;
   view.dispatch({ effects: EditorView.scrollIntoView(landingOffset, { y: 'start' }) });
 
   let cancelled = false;

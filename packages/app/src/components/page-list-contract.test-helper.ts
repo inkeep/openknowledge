@@ -43,6 +43,7 @@ const PAGE_LIST_FIELD_KINDS = {
   savedListing: 'boolean',
   error: 'string or null',
   refetch: 'function',
+  addFolder: 'function',
   addPage: 'function',
 } as const satisfies { readonly [Field in keyof PageList]-?: FieldKind<PageList[Field]> };
 

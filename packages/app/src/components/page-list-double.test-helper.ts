@@ -36,6 +36,7 @@ export function pageListDouble(overrides: Partial<PageList> = {}): PageList {
     error: null,
     savedListing: false,
     refetch: async () => 'loaded' as const,
+    addFolder: () => {},
     addPage: () => {},
     ...overrides,
   };

@@ -146,6 +146,7 @@ export interface PageListContextValue {
   error: string | null;
   savedListing: boolean;
   refetch: () => Promise<ListingRefreshOutcome>;
+  addFolder: (folderPath: string) => void;
   addPage: (documentPath: string, docExt?: string) => void;
 }
 
@@ -437,6 +438,7 @@ const EMPTY_PAGE_LIST: Omit<PageListContextValue, 'documentIndex'> = {
   error: null,
   savedListing: false,
   refetch: async () => 'superseded',
+  addFolder: () => {},
   addPage: () => {},
 };
 
@@ -632,6 +634,10 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
 
   function refetch() {
     return runRefresh(documentTeardownRef.current?.isUnloading() !== true);
+  }
+
+  function addFolder(folderPath: string) {
+    setServerFolderPaths((current) => new Set(current).add(folderPath));
   }
 
   function addPage(documentPath: string, docExt?: string) {
@@ -859,6 +865,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
         error,
         savedListing,
         refetch,
+        addFolder,
         addPage,
       }}
     >

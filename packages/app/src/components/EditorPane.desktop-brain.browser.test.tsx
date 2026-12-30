@@ -35,6 +35,7 @@ import {
   terminalCliId,
 } from '@/lib/unified-agent-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { connectedProvider } from './editor-pane-provider.test-helper';
 import {
   requestAskAiAboutSelection,
   subscribeToAskAiBoxRequests,
@@ -983,7 +984,7 @@ describe('EditorPane pane visibility for the header', () => {
     const markdown = '# Title\n\nfirst paragraph\n\ntarget paragraph';
     const ydoc = new Y.Doc();
     ydoc.getText('source').insert(0, markdown);
-    activeProvider = { document: ydoc, on: () => {}, off: () => {} };
+    activeProvider = connectedProvider(ydoc);
     const doc = getSchema(sharedExtensions).nodeFromJSON(
       new MarkdownManager({ extensions: sharedExtensions }).parse(markdown),
     );
@@ -1080,7 +1081,7 @@ describe('EditorPane on a Slidev deck shown as source, with the stored mode Visu
   function providerWith(source: string) {
     const document = new Y.Doc();
     document.getText('source').insert(0, source);
-    return { document, on: () => {}, off: () => {} };
+    return connectedProvider(document);
   }
 
   function lastCanViewInSource(pushes: Array<{ canViewInSource?: boolean }>) {

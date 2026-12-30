@@ -9,6 +9,7 @@ import { appendToParagraph, applyRemoteChange } from '@/editor/pattern-d-provide
 import { isLanding } from '@/editor/scroll-restore-coordination';
 import { ySyncPositions } from '@/editor/ysync-positions';
 import type { PageTextQuestion } from '@/lib/page-text.worker';
+import { eventually } from './file-tree-window.test-helper';
 import { openPaneWindow } from './pane-window.test-helper';
 
 const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
@@ -303,15 +304,25 @@ test('after a look at the other view typing goes on where one stopped, if the pa
       .toHaveValue(words);
     await expect.element(page.getByText(result)).toBeVisible();
   };
-  await changeView();
-  await expect.element(text).toBeVisible();
-  await find('Step', /^\d+ \/ 80$/);
-  await find('Stair', /^No results$/);
-  await userEvent.keyboard('{Enter}{Escape}');
-  await changeView();
-  await expect.element(source).toHaveFocus();
-  await userEvent.keyboard('s');
-  await expect.element(source).toMatchTextContent('# Morning runss');
+  const onlyLook = [
+    async () => {
+      await find('Step', /^\d+ \/ 80$/);
+      await userEvent.keyboard('{Escape}');
+    },
+    async () => {
+      await find('Stair', /^No results$/);
+      await userEvent.keyboard('{Enter}{Escape}');
+    },
+  ];
+  for (const [nth, look] of onlyLook.entries()) {
+    await changeView();
+    await expect.element(text).toBeVisible();
+    await look();
+    await changeView();
+    await expect.element(source).toHaveFocus();
+    await userEvent.keyboard('s');
+    await expect.element(source).toMatchTextContent(`# Morning runs${'s'.repeat(nth + 1)}`);
+  }
 
   const useThePage = [
     async () => {
@@ -403,6 +414,82 @@ test('after a look at the other view typing goes on where one stopped, if the pa
   await expect.element(text).toBeVisible();
   expect(document.activeElement).toBe(region);
 });
+
+const titleField = page.getByRole('textbox', { name: 'Title', exact: true });
+const VIEW_IN_SOURCE = '{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}';
+
+async function viewInSourceFrom(component: string, openField: () => Promise<void>) {
+  const between = Array.from({ length: 60 }, (_, line) => `Row ${line}.`).join('\n\n');
+  const text = `Leave 40 seats.\n\n${between}\n\n${component}\n`;
+  await openPaneWindow({ documents: ['garden.md'], documentText: () => text });
+  await row('garden.md').click();
+  await page.getByText('Leave 40 seats.').click();
+  await openField();
+  await userEvent.keyboard(VIEW_IN_SOURCE);
+  const source = page.getByRole('textbox', { name: 'Markdown source' });
+  await expect.element(source.getByText('Fill the box.')).toBeInViewport();
+  await eventually(() => isLanding('garden.md')).toBe(false);
+  await userEvent.keyboard('2');
+  return { text, written: () => getFullPageCmEntryForDoc('garden.md')?.view.state.doc.toString() };
+}
+
+test.for([
+  {
+    field: 'a callout title, at the caret',
+    component: '> [!NOTE] Tools\n> Fill the box.',
+    open: async () => {
+      await titleField.click();
+      await userEvent.keyboard('{End}{ArrowLeft}');
+    },
+    before: 'Tools',
+    after: 'Tool2s',
+  },
+  {
+    field: "a tab's label that has just opened with all its text selected",
+    component: '<Tabs>\n<Tab label="Tools">\n\nFill the box.\n\n</Tab>\n</Tabs>',
+    open: async () => {
+      await page.getByRole('tab', { name: 'Tools', exact: true }).dblClick();
+      await expect.element(page.getByRole('textbox', { name: 'Tab label' })).toHaveFocus();
+    },
+    before: 'label="Tools"',
+    after: 'label="Tools2"',
+  },
+])('View in source goes on in $field', async ({ component, open, before, after }) => {
+  const { text, written } = await viewInSourceFrom(component, open);
+  await expect.poll(written).toBe(text.replace(before, after));
+});
+
+test.for([
+  {
+    field: 'an empty title',
+    component: '> [!NOTE]\n> Fill the box.',
+    open: () => titleField.click(),
+  },
+  {
+    field: 'one of two equal labels',
+    component:
+      '<Tabs>\n<Tab label="Tools">\n\nFill the box.\n\n</Tab>\n<Tab label="Tools">\n\nLock it.\n\n</Tab>\n</Tabs>',
+    open: async () => {
+      await page.getByRole('tab', { name: 'Tools', exact: true }).first().dblClick();
+      await expect.element(page.getByRole('textbox', { name: 'Tab label' })).toHaveFocus();
+    },
+  },
+  {
+    field: 'a title that only a code block inside spells the way it shows',
+    component:
+      '<details open>\n<summary>Nuts &amp; bolts</summary>\n\nFill the box.\n\n```js title="Nuts & bolts"\nrun();\n```\n\n</details>',
+    open: async () => {
+      await page.getByText('Nuts & bolts', { exact: true }).first().dblClick();
+      await expect.element(titleField.first()).toHaveFocus();
+    },
+  },
+])(
+  'View in source shows the component and takes no typing from $field',
+  async ({ component, open }) => {
+    const { text, written } = await viewInSourceFrom(component, open);
+    expect(written()).toBe(text);
+  },
+);
 
 test('letters stay out of a page that one has written in from its other view, or whose property one typed last, and that property is saved', async () => {
   await openPaneWindow({
@@ -846,6 +933,12 @@ test.for(['tab shortcut', 'search'])(
       }
       await expect.poll(pageWithKeyboard).toContain('Order plants');
     };
+    const findInTheDiagram = async () => {
+      await expect.element(text.getByText('Shed', { exact: true })).toBeVisible();
+      await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}Shed');
+      await expect.element(page.getByText(/^1 \/ 1/)).toBeVisible();
+      await userEvent.keyboard('{Enter}');
+    };
     const useField = [
       async () => {
         await amount.click();
@@ -859,12 +952,10 @@ test.for(['tab shortcut', 'search'])(
       },
       () => page.getByRole('checkbox', { name: 'paid value' }).click(),
       () => page.getByRole('link', { name: '[1]', exact: true }).click(),
+      findInTheDiagram,
       async () => {
-        await expect.element(text.getByText('Shed', { exact: true })).toBeVisible();
         await amount.click();
-        await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}Shed');
-        await expect.element(page.getByText(/^1 \/ 1/)).toBeVisible();
-        await userEvent.keyboard('{Enter}');
+        await findInTheDiagram();
       },
     ];
     await row('catalog.md').dblClick();
