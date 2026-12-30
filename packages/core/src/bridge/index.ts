@@ -129,9 +129,12 @@ export {
   type RespelledMarkupReader,
 } from './parse-equivalence.ts';
 export {
+  type AuthoredText,
+  authoredTextOf,
   type ComparePmStructuralOptions,
   comparePmStructural,
   compareRoundTripStructural,
+  keepsAuthoredText,
   type PmStructuralNode,
   type StructuralDegradeLabel,
   type StructuralDivergenceReason,

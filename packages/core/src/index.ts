@@ -48,6 +48,7 @@ export * from './brain-reads/index.ts';
 // Bridge — observer/CRDT-bridge shared utilities (precedent #single-writer-cross-crdt-sync)
 export {
   APPLY_FAST_DIFF_MAX_BYTES,
+  type AuthoredText,
   addsBlankLines,
   applyFastDiff,
   applyIncrementalDiff,
@@ -60,6 +61,7 @@ export {
   applyRenameToFm,
   applyReorderToFm,
   assertContentPreservation,
+  authoredTextOf,
   BRIDGE_LINE_KINDS,
   BRIDGE_TOLERANCE_CLASSES,
   type BridgeComposition,
@@ -125,6 +127,7 @@ export {
   fragmentHoldsPendingContent,
   type InvariantViolation,
   isParseEquivalentBridge,
+  keepsAuthoredText,
   keepsTextPastFormatSigns,
   type LfProjection,
   type LineEnding,

@@ -303,6 +303,7 @@ export interface ParsedEditorBody {
 export interface EditorMdastMemo {
   entry: ParsedEditorBody | null;
   serialized?: ParsedEditorBody | null;
+  read?: (ParsedEditorBody & { readonly isReparsed: boolean }) | null;
   contextLayers?: ReadonlyArray<{ readonly body: string; readonly layers: ParserContextLayers }>;
 }
 
@@ -312,6 +313,17 @@ export function createEditorMdastMemo(): EditorMdastMemo {
 
 interface ReparseTally {
   used: boolean;
+}
+
+export function readEditorBlocks(
+  mdManager: MarkdownManager,
+  body: string,
+  memo: EditorMdastMemo,
+): readonly RootContent[] {
+  const reparsed = reparseFromMemo(mdManager, memo, body);
+  const children = reparsed ?? parseDetachedEditorMdast(mdManager, body);
+  memo.read = { body, children, isReparsed: reparsed !== null };
+  return children;
 }
 
 function editorMdastChildren(
@@ -328,6 +340,13 @@ function editorMdastChildren(
   if (tally !== undefined && memo?.serialized?.body === body) {
     onHit?.();
     return memo.serialized.children;
+  }
+  if (tally !== undefined && memo?.read?.body === body) {
+    const { read } = memo;
+    memo.entry = read;
+    memo.read = null;
+    if (read.isReparsed) tally.used = true;
+    return read.children;
   }
   const reparsed =
     tally !== undefined && memo !== undefined ? reparseFromMemo(mdManager, memo, body) : null;
@@ -357,6 +376,7 @@ export function computeMapDrivenBodySplice(
   reparse.onOutcome?.('rejected');
   memo.entry = null;
   memo.serialized = null;
+  memo.read = null;
   return computeRawSplice(rawOldBody, newPmJson, mdManager, options);
 }
 
@@ -1043,7 +1063,7 @@ function memoizeSplicedBody(
 
 const shiftedOrigins = new WeakMap<RootContent, symbol>();
 
-function shiftedOrigin(source: RootContent): symbol {
+export function shiftedOrigin(source: RootContent): symbol {
   const existing = shiftedOrigins.get(source);
   if (existing !== undefined) return existing;
   const origin = Symbol();
@@ -1091,6 +1111,14 @@ function shiftedPosition(position: unknown, byteDelta: number, lineDelta: number
   return copy;
 }
 
+function keepOrigin(copy: RootContent, source: RootContent): void {
+  shiftedOrigins.set(copy, shiftedOrigin(source));
+  for (const [index, row] of rowsIn(copy).entries()) {
+    const sourceRow = rowsIn(source)[index];
+    if (sourceRow !== undefined) shiftedOrigins.set(row, shiftedOrigin(sourceRow));
+  }
+}
+
 function cloneShifted(
   nodes: readonly RootContent[],
   byteDelta: number,
@@ -1101,7 +1129,7 @@ function cloneShifted(
   const shifted = cloned as RootContent[];
   shifted.forEach((node, index) => {
     const source = nodes[index];
-    if (source !== undefined) shiftedOrigins.set(node, shiftedOrigin(source));
+    if (source !== undefined) keepOrigin(node, source);
   });
   return shifted;
 }
@@ -1109,6 +1137,12 @@ function cloneShifted(
 const DOCUMENT_SCOPED_SYNTAX = /\]:/;
 
 const PAIRED_SYNTAX = /%%|-->|[{}]|<(?=[A-Za-z!/?>]|$)/;
+
+const LINE_BREAK_TAG = /<br ?\/?>/gi;
+
+function holdsPairedSyntax(text: string): boolean {
+  return PAIRED_SYNTAX.test(text.replace(LINE_BREAK_TAG, ''));
+}
 
 const PROTECTED_SYNTAX = /[<{}]/;
 
@@ -1118,6 +1152,114 @@ interface ReparseWindow {
   readonly start: number;
   readonly end: number;
   readonly previousEnd: number;
+  readonly pieces: readonly WindowPiece[];
+}
+
+interface WindowPiece {
+  readonly start: number;
+  readonly end: number;
+}
+
+interface RowCut {
+  readonly rows: readonly RootContent[];
+  readonly rowAbove: number;
+  readonly from: number;
+  readonly to: number;
+  readonly isBelowEdit: boolean;
+}
+
+const MIN_CUT_ROWS = 4;
+
+const ROW_WITH_OUTER_PIPES = /^ {0,3}\|.*(?:^|[^\\])(?:\\\\)*\|[ \t]*$/;
+
+export function rowsIn(block: RootContent): readonly RootContent[] {
+  return block.type === 'list' || block.type === 'table' ? block.children : [];
+}
+
+function cuttableRows(block: RootContent, text: string): readonly RootContent[] {
+  const rows = rowsIn(block);
+  if (rows.length < MIN_CUT_ROWS || !allNodesCarryPositions(rows)) return [];
+  const source = sliceOf(text, block);
+  if (holdsPairedSyntax(source)) return [];
+  if (block.type === 'table' && !source.split('\n').every((row) => ROW_WITH_OUTER_PIPES.test(row)))
+    return [];
+  return rows;
+}
+
+function rowCuts(
+  block: RootContent,
+  text: string,
+  { prefix, changedEnd, byteDelta }: { prefix: number; changedEnd: number; byteDelta: number },
+): RowCut[] {
+  const rows = cuttableRows(block, text);
+  const firstBelow = rows.findIndex((row) => blockStartOffset(row) > changedEnd);
+  const firstTouched = rows.findIndex((row) => blockEndOffset(row) >= prefix);
+  const lastAbove = (firstTouched === -1 ? rows.length : firstTouched) - 1;
+  const cut = (above: number, below: number, isBelowEdit: boolean): RowCut[] => {
+    if (above < 0 || below - above <= MIN_CUT_ROWS) return [];
+    const delta = isBelowEdit ? byteDelta : 0;
+    return [
+      {
+        rows: rows.slice(above + 1, below),
+        rowAbove: blockStartOffset(rows[above]) + delta,
+        from: lineStartBefore(text, blockStartOffset(rows[above + 1])) + delta,
+        to: lineStartBefore(text, blockStartOffset(rows[below])) + delta,
+        isBelowEdit,
+      },
+    ];
+  };
+  return [...cut(0, lastAbove, false), ...cut(firstBelow, rows.length - 1, true)];
+}
+
+function piecesBetween(start: number, end: number, cuts: readonly RowCut[]): WindowPiece[] {
+  const pieces: WindowPiece[] = [];
+  let from = start;
+  for (const cut of cuts) {
+    pieces.push({ start: from, end: cut.from });
+    from = cut.to;
+  }
+  pieces.push({ start: from, end });
+  return pieces;
+}
+
+function withCutRows(
+  blocks: readonly RootContent[],
+  cut: RowCut,
+  body: string,
+  byteDelta: number,
+  lineDelta: number,
+): RootContent[] | null {
+  const rows = cut.isBelowEdit ? cloneShifted(cut.rows, byteDelta, lineDelta) : cut.rows;
+  if (rows === null) return null;
+  for (const [index, block] of blocks.entries()) {
+    if (block.type !== 'list' && block.type !== 'table') continue;
+    const kept: readonly RootContent[] = block.children;
+    const above = kept.findIndex((row) => row.position?.start.offset === cut.rowAbove);
+    const below = kept[above + 1];
+    if (above === -1 || below === undefined) continue;
+    if (
+      blockEndOffset(kept[above]) > cut.from ||
+      lineStartBefore(body, blockStartOffset(below)) !== cut.to
+    )
+      return null;
+    const children = [...kept.slice(0, above + 1), ...rows, ...kept.slice(above + 1)];
+    const whole = { ...block, children } as RootContent;
+    if (whole.type === 'list' && !whole.spread)
+      whole.spread = hasBlankLineBetween(rows, below, body);
+    return blocks.with(index, whole);
+  }
+  return null;
+}
+
+function hasBlankLineBetween(
+  rows: readonly RootContent[],
+  below: RootContent,
+  body: string,
+): boolean {
+  return rows.some((row, index) => {
+    const next = rows[index + 1] ?? below;
+    return /\n[ \t]*\n/.test(body.slice(blockEndOffset(row), blockStartOffset(next)));
+  });
 }
 
 function contextLayerAgreesOutsideWindow(
@@ -1131,7 +1273,7 @@ function contextLayerAgreesOutsideWindow(
     current.layer.length === current.text.length &&
     previous.layer.slice(0, window.start) === current.layer.slice(0, window.start) &&
     previous.layer.slice(window.previousEnd) === current.layer.slice(window.end) &&
-    windowLayer === current.layer.slice(window.start, window.end)
+    windowLayer === window.pieces.map(({ start, end }) => current.layer.slice(start, end)).join('')
   );
 }
 
@@ -1145,7 +1287,7 @@ function parserContextAgreesOutsideWindow(
   const [previousTokens, previousMask] = layersOf(previous);
   const [tokens, mask] = layersOf(body);
   const [windowTokens, windowMask] = mdManager.parserContextLayers(
-    body.slice(window.start, window.end),
+    window.pieces.map(({ start, end }) => body.slice(start, end)).join(''),
   );
   return (
     contextLayerAgreesOutsideWindow(
@@ -1195,7 +1337,7 @@ function reparseFromMemo(
   body: string,
 ): readonly RootContent[] | null {
   let best: { base: ParsedEditorBody; prefix: number; suffix: number } | null = null;
-  for (const base of [memo.serialized, memo.entry]) {
+  for (const base of [memo.serialized, memo.entry, memo.read]) {
     if (!base || base.body === best?.base.body) continue;
     const edges = commonEdges(base.body, body);
     if (best === null || edges.prefix + edges.suffix > best.prefix + best.suffix) {
@@ -1293,8 +1435,8 @@ export function reparseEditorMdast(
   const pairedFrom = lead === undefined ? windowStart : blockEndOffset(lead);
   const pairedTo = anchor === undefined ? previous.length : blockStartOffset(anchor);
   if (
-    PAIRED_SYNTAX.test(previous.slice(pairedFrom, pairedTo)) ||
-    PAIRED_SYNTAX.test(body.slice(pairedFrom, pairedTo + byteDelta))
+    holdsPairedSyntax(previous.slice(pairedFrom, pairedTo)) ||
+    holdsPairedSyntax(body.slice(pairedFrom, pairedTo + byteDelta))
   ) {
     return null;
   }
@@ -1308,20 +1450,36 @@ export function reparseEditorMdast(
   ) {
     return null;
   }
+  const cuts = children
+    .slice(lead === undefined ? 0 : leadIndex, anchorIndex + 1)
+    .flatMap((block) => rowCuts(block, previous, { prefix, changedEnd, byteDelta }));
+  const pieces = piecesBetween(windowStart, windowEnd, cuts);
   if (
     (PROTECTED_SYNTAX.test(previous) || PROTECTED_SYNTAX.test(body)) &&
     !parserContextAgreesOutsideWindow(mdManager, layersOf, previous, body, {
       start: windowStart,
       end: windowEnd,
       previousEnd: previousWindowEnd,
+      pieces,
     })
   ) {
     return null;
   }
 
-  const parsed = parseDetachedEditorMdast(mdManager, body.slice(windowStart, windowEnd));
-  if (!shiftPositions(parsed, windowStart, countNewlines(body, 0, windowStart))) return null;
+  const lineDelta =
+    countNewlines(body, prefix, changedEnd + byteDelta) -
+    countNewlines(previous, prefix, changedEnd);
+  let parsed = parseDetachedEditorMdast(
+    mdManager,
+    pieces.map(({ start, end }) => body.slice(start, end)).join(''),
+  );
+  if (!shiftPositions(parsed, shiftsOf(pieces, body))) return null;
   if (!allNodesCarryPositions(parsed)) return null;
+  for (const cut of cuts) {
+    const whole = withCutRows(parsed, cut, body, byteDelta, lineDelta);
+    if (whole === null) return null;
+    parsed = whole;
+  }
   if (lead !== undefined) {
     const reparsedLead = parsed.find((node) => !isBlankRunParagraph(node));
     if (reparsedLead === undefined || blockStartOffset(reparsedLead) !== blockStartOffset(lead)) {
@@ -1336,9 +1494,6 @@ export function reparseEditorMdast(
     }
   }
 
-  const lineDelta =
-    countNewlines(body, prefix, changedEnd + byteDelta) -
-    countNewlines(previous, prefix, changedEnd);
   let tail: RootContent[] = [];
   if (anchor !== undefined) {
     const reparsedAnchor = parsed.at(-1);
@@ -1361,7 +1516,7 @@ export function reparseEditorMdast(
 function parseDetachedEditorMdast(mdManager: MarkdownManager, text: string): RootContent[] {
   const children = [...mdManager.parseToEditorMdast(text).children];
   const headWidth = text.length - splitDocumentHeadBom(text).source.length;
-  if (headWidth > 0) shiftPositions(children, headWidth, 0);
+  if (headWidth > 0) shiftPositions(children, [{ from: 0, bytes: headWidth, lines: 0 }]);
   detachStrings(children);
   return children;
 }
@@ -1395,10 +1550,29 @@ function allNodesCarryPositions(children: readonly RootContent[]): boolean {
   return true;
 }
 
-function shiftPositions(value: unknown, byteDelta: number, lineDelta: number): boolean {
+interface PositionShift {
+  readonly from: number;
+  readonly bytes: number;
+  readonly lines: number;
+}
+
+function shiftsOf(pieces: readonly WindowPiece[], body: string): PositionShift[] {
+  let from = 0;
+  let previousEnd = 0;
+  let lines = 0;
+  return pieces.map(({ start, end }) => {
+    lines += countNewlines(body, previousEnd, start);
+    const shift = { from, bytes: start - from, lines };
+    from += end - start;
+    previousEnd = end;
+    return shift;
+  });
+}
+
+function shiftPositions(value: unknown, shifts: readonly PositionShift[]): boolean {
   if (Array.isArray(value)) {
     for (const entry of value) {
-      if (!shiftPositions(entry, byteDelta, lineDelta)) return false;
+      if (!shiftPositions(entry, shifts)) return false;
     }
     return true;
   }
@@ -1408,16 +1582,21 @@ function shiftPositions(value: unknown, byteDelta: number, lineDelta: number): b
     | { start?: { offset?: number; line?: number }; end?: { offset?: number; line?: number } }
     | undefined;
   if (position !== undefined) {
-    for (const point of [position.start, position.end]) {
+    for (const edge of ['start', 'end'] as const) {
+      const point = position[edge];
       if (point === undefined) continue;
-      if (typeof point.offset !== 'number' || typeof point.line !== 'number') return false;
-      point.offset += byteDelta;
-      point.line += lineDelta;
+      const { offset, line } = point;
+      if (typeof offset !== 'number' || typeof line !== 'number') return false;
+      const reached = edge === 'start' ? offset : Math.max(0, offset - 1);
+      const shift = shifts.findLast(({ from }) => from <= reached);
+      if (shift === undefined) return false;
+      point.offset = offset + shift.bytes;
+      point.line = line + shift.lines;
     }
   }
   for (const key of Object.keys(node)) {
     if (key === 'position') continue;
-    if (!shiftPositions(node[key], byteDelta, lineDelta)) return false;
+    if (!shiftPositions(node[key], shifts)) return false;
   }
   return true;
 }
@@ -1459,6 +1638,15 @@ function structurallyEqual(a: RootContent, b: RootContent): boolean {
   if (a === b) return true;
   const origin = shiftedOrigins.get(a);
   if (origin !== undefined && origin === shiftedOrigins.get(b)) return true;
+  if ((a.type === 'list' && b.type === 'list') || (a.type === 'table' && b.type === 'table')) {
+    const rows: readonly RootContent[] = b.children;
+    return (
+      a.children.length === rows.length &&
+      a.children.every((row, index) => structurallyEqual(row, rows[index])) &&
+      stringifyIgnorePosition({ ...a, children: [] }) ===
+        stringifyIgnorePosition({ ...b, children: [] })
+    );
+  }
   if (stringifyIgnorePosition(a) === stringifyIgnorePosition(b)) return true;
   return isTaskCallout(a) && isTaskCallout(b) && looksEqual(a, b);
 }

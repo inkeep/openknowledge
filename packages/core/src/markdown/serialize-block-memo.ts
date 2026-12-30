@@ -1,6 +1,7 @@
-import type { Node as PmNode } from '@tiptap/pm/model';
-import type { Root as MdastRoot, Parents, RootContent } from 'mdast';
+import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
+import type { List, Root as MdastRoot, Parents, RootContent, Table } from 'mdast';
 import { defaultHandlers, type Info, type State } from 'mdast-util-to-markdown';
+import { mayRunOutOfReadings } from './single-dollar-math-writer.ts';
 
 declare const serializeBlockMemoBrand: unique symbol;
 
@@ -40,12 +41,32 @@ interface SerializeBlockMemoState {
   blocks: readonly PmNode[];
   converted: readonly MemoizedBlock[];
   strings: WeakMap<RootContent, string>;
+  rows: WeakMap<object, unknown>;
   onReport: ((report: SerializeBlockMemoReport) => void) | undefined;
 }
 
 const memoStates = new WeakMap<SerializeBlockMemo, SerializeBlockMemoState>();
 
 const rootStringCaches = new WeakMap<MdastRoot, WeakMap<RootContent, string>>();
+
+const writtenRowCaches = new WeakMap<List | Table, WeakMap<object, unknown>>();
+
+export function writeRowOnce<Written>(
+  block: List | Table,
+  index: number,
+  info: Info,
+  write: () => Written,
+): Written {
+  const row = block.children[index];
+  const startsAtLeftEdge = info.now.column === 1 && info.lineShift === 0;
+  const cache = startsAtLeftEdge ? writtenRowCaches.get(block) : undefined;
+  if (cache === undefined || row === undefined) return write();
+  const known = cache.get(row) as { readonly written: Written } | undefined;
+  if (known !== undefined) return known.written;
+  const written = write();
+  cache.set(row, { written });
+  return written;
+}
 
 export function createSerializeBlockMemo(
   onReport?: (report: SerializeBlockMemoReport) => void,
@@ -56,7 +77,14 @@ export function createSerializeBlockMemo(
 }
 
 function emptyState(onReport: SerializeBlockMemoState['onReport']): SerializeBlockMemoState {
-  return { key: undefined, blocks: [], converted: [], strings: new WeakMap(), onReport };
+  return {
+    key: undefined,
+    blocks: [],
+    converted: [],
+    strings: new WeakMap(),
+    rows: new WeakMap(),
+    onReport,
+  };
 }
 
 function sameKey(a: SerializeBlockMemoKey, b: SerializeBlockMemoKey): boolean {
@@ -113,6 +141,72 @@ function compactBlockChildren(children: RootContent[]): RootContent[] {
   return compact;
 }
 
+const MIN_REUSED_ROWS = 4;
+
+function convertRows(
+  previous: PmNode | undefined,
+  previousConverted: MemoizedBlock | undefined,
+  block: PmNode,
+  convertBlock: (block: PmNode) => RootContent[],
+): RootContent[] | undefined {
+  const [before] = previousConverted?.children ?? [];
+  if (
+    previous === undefined ||
+    (before?.type !== 'list' && before?.type !== 'table') ||
+    before.children.length !== previous.childCount ||
+    block.childCount <= MIN_REUSED_ROWS ||
+    !previous.sameMarkup(block) ||
+    !convertsRowByRow(previous) ||
+    !convertsRowByRow(block)
+  )
+    return undefined;
+  const limit = Math.min(previous.childCount, block.childCount);
+  let above = 0;
+  while (above < limit && previous.child(above).eq(block.child(above))) above++;
+  let below = 0;
+  while (
+    below < limit - above &&
+    previous.child(previous.childCount - 1 - below).eq(block.child(block.childCount - 1 - below))
+  )
+    below++;
+  const isHeadKept = above > 0;
+  const edited = block.children.slice(above, block.childCount - below);
+  if (edited.length === 0 && !isHeadKept) return undefined;
+  const converted = convertBlock(
+    block.copy(Fragment.fromArray(isHeadKept ? [block.child(0), ...edited] : edited)),
+  );
+  const [after] = converted;
+  if (
+    converted.length !== 1 ||
+    (after?.type !== 'list' && after?.type !== 'table') ||
+    after.type !== before.type ||
+    after.children.length !== edited.length + Number(isHeadKept)
+  )
+    return undefined;
+  const rows: readonly object[] = before.children;
+  const compact = compactBlockChildren(after.children as unknown as RootContent[]);
+  return [
+    {
+      ...after,
+      children: [
+        ...rows.slice(0, above),
+        ...compact.slice(Number(isHeadKept)),
+        ...rows.slice(rows.length - below),
+      ],
+    } as RootContent,
+  ];
+}
+
+function convertsRowByRow(block: PmNode): boolean {
+  let formulas = 0;
+  let hasMergedCells = false;
+  block.descendants(({ type, attrs }) => {
+    if (type.name === 'mathInline' && attrs.sourceDelimiter === '$') formulas++;
+    if (attrs.colspan > 1 || attrs.rowspan > 1) hasMergedCells = true;
+  });
+  return !hasMergedCells && !mayRunOutOfReadings(formulas);
+}
+
 function memoizeBlock(children: RootContent[]): MemoizedBlock {
   const probe = defaultHandlers.root(
     { type: 'root', children },
@@ -163,7 +257,16 @@ export function assembleMemoizedRoot(
     } else if (index >= blocks.length - suffix) {
       converted.push(state.converted[previous.length - (blocks.length - index)]);
     } else {
-      converted.push(memoizeBlock(convertBlock(blocks[index])));
+      const isStandIn = index < previous.length - suffix;
+      const rows = convertRows(
+        isStandIn ? previous[index] : undefined,
+        isStandIn ? state.converted[index] : undefined,
+        blocks[index],
+        convertBlock,
+      );
+      converted.push(
+        rows ? { children: rows, flow: true } : memoizeBlock(convertBlock(blocks[index])),
+      );
     }
   }
 
@@ -184,7 +287,8 @@ export function assembleMemoizedRoot(
   }
 
   const strings = reusable ? state.strings : new WeakMap<RootContent, string>();
-  memoStates.set(memo, { key, blocks, converted, strings, onReport: state.onReport });
+  const rows = reusable ? state.rows : new WeakMap<object, unknown>();
+  memoStates.set(memo, { key, blocks, converted, strings, rows, onReport: state.onReport });
   const reusedBlocks = prefix + suffix;
   state.onReport?.({
     outcome: flow ? reuseOutcome(state.key, reusable, reusedBlocks) : 'phrasing-root',
@@ -192,7 +296,11 @@ export function assembleMemoizedRoot(
     convertedBlocks: blocks.length - reusedBlocks,
   });
   const root: MdastRoot = { type: 'root', children };
-  if (flow) rootStringCaches.set(root, strings);
+  if (flow) {
+    rootStringCaches.set(root, strings);
+    for (const child of children)
+      if (child.type === 'list' || child.type === 'table') writtenRowCaches.set(child, rows);
+  }
   return root;
 }
 
