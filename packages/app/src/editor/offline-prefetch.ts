@@ -32,7 +32,6 @@ import {
   refuseEndedScope,
   takeBrainRequestScope,
 } from '@/lib/public-api-client';
-import { subscribeServerContentChanges } from '@/lib/server-content-changes';
 import { compareTimes } from '@/lib/time';
 
 type CacheResult = 'cached' | 'skipped' | 'deferred' | 'failed' | 'redirected';
@@ -72,18 +71,13 @@ interface OfflinePrefetchOptions {
   rerunMs: number;
   maxConsecutiveFailures: number;
   storageCheckEvery: number;
-  subscribeChanges?: (
-    listener: (documentPaths: readonly string[] | undefined) => void,
-  ) => () => void;
-  changeDelayMs?: number;
 }
 
 const REVISIONS_KEY = 'prefetched-revisions';
 const START_DELAY_MS = 15_000;
 const MAX_DEFERRED_RETRY_MS = 2 * 60_000;
 const BETWEEN_DOCUMENTS_MS = 250;
-const RERUN_MS = 30 * 60_000;
-const CHANGE_DELAY_MS = 5_000;
+const RERUN_MS = 10 * 60_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const STORAGE_CHECK_EVERY = 20;
 const MAX_STORAGE_SHARE = 0.8;
@@ -108,16 +102,13 @@ function pageVisible(): boolean {
 export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => void {
   let disposed = false;
   let running = false;
-  let runPending = false;
   let incomplete = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const changed = new Set<string>();
   const failedDocs = new Set<string>();
   const failedAssets = new Set<string>();
   let deferred = false;
   let deferredRetryMs = options.startDelayMs;
-  let everythingChanged = false;
-  let changeTimer: ReturnType<typeof setTimeout> | null = null;
+  let nextRunAt = Number.POSITIVE_INFINITY;
 
   const prefetchOnce = async (): Promise<RunOutcome> => {
     if (!options.canRun()) return 'incomplete';
@@ -125,7 +116,8 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
       const outcome = await prefetchPages(await options.loadPages());
       if (outcome !== 'complete' || disposed) return outcome;
     }
-    return options.assets === undefined ? 'complete' : prefetchAssets(options.assets);
+    if (options.assets === undefined) return 'complete';
+    return pageVisible() ? prefetchAssets(options.assets) : 'deferred';
   };
 
   const prefetchPages = async (pages: PrefetchPage[]): Promise<RunOutcome> => {
@@ -173,6 +165,7 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
     const failed: T[] = [];
     for (const [index, item] of queue.entries()) {
       if (disposed || !options.canRun()) return 'incomplete';
+      if (!pageVisible()) return 'deferred';
       if (index % storageCheckEvery === 0 && !(await options.hasStorageRoom())) {
         console.warn('[offline] download paused: storage nearly full');
         return 'incomplete';
@@ -234,14 +227,11 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
 
   const run = async () => {
     if (disposed) return;
-    if (running) {
-      runPending = true;
-      return;
-    }
     running = true;
+    nextRunAt = Date.now() + options.rerunMs * (0.75 + Math.random() / 4);
     let outcome: RunOutcome = 'incomplete';
     try {
-      outcome = await options.exclusive(prefetchOnce);
+      outcome = pageVisible() ? await options.exclusive(prefetchOnce) : 'deferred';
     } catch (error) {
       if (!isPublicApiScopeEnded(error)) console.warn('[offline] project download stopped', error);
       outcome = 'incomplete';
@@ -256,89 +246,29 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
       deferredRetryMs = Math.min(deferredRetryMs * 2, MAX_DEFERRED_RETRY_MS, options.rerunMs);
     } else {
       deferredRetryMs = options.startDelayMs;
-      schedule(options.rerunMs);
+      const left = Math.min(nextRunAt - Date.now(), options.rerunMs);
+      schedule(Math.max(options.startDelayMs, left));
     }
-  };
-
-  const armChangeRefresh = () => {
-    if (disposed || changeTimer !== null) return;
-    changeTimer = setTimeout(() => {
-      changeTimer = null;
-      void refreshChanged();
-    }, options.changeDelayMs ?? CHANGE_DELAY_MS);
-  };
-
-  const refreshChanged = async () => {
-    if (disposed) return;
-    if (running) {
-      armChangeRefresh();
-      return;
-    }
-    if (everythingChanged) {
-      everythingChanged = false;
-      changed.clear();
-      await run();
-      return;
-    }
-    const documentPaths = [...changed];
-    changed.clear();
-    if (documentPaths.length === 0) return;
-    running = true;
-    let outcome: RunOutcome = 'incomplete';
-    try {
-      outcome = await options
-        .exclusive(() =>
-          drain(documentPaths, (documentPath) =>
-            options.target.cacheDocumentForOffline(documentPath),
-          ),
-        )
-        .catch((error: unknown): RunOutcome => {
-          console.warn('[offline] change refresh stopped', error);
-          return 'incomplete';
-        });
-    } finally {
-      running = false;
-    }
-    if (outcome === 'incomplete') incomplete = true;
-    if (outcome === 'deferred') {
-      for (const documentPath of documentPaths) changed.add(documentPath);
-      armChangeRefresh();
-    }
-    if (runPending) {
-      runPending = false;
-      await run();
-    }
-  };
-
-  const noteChanged = (documentPaths: readonly string[] | undefined) => {
-    if (disposed) return;
-    if (documentPaths !== undefined && options.loadPages === null) return;
-    if (documentPaths === undefined) everythingChanged = true;
-    else for (const documentPath of documentPaths) changed.add(documentPath);
-    armChangeRefresh();
   };
 
   const resume = () => {
-    if (incomplete && !running) schedule(options.startDelayMs);
+    if ((incomplete || Date.now() >= nextRunAt) && !running) schedule(options.startDelayMs);
   };
   const resumeVisible = () => {
-    if (deferred && pageVisible() && !running) schedule(options.startDelayMs);
+    if ((deferred || Date.now() >= nextRunAt) && pageVisible() && !running)
+      schedule(options.startDelayMs);
   };
 
   if (typeof window !== 'undefined') window.addEventListener('online', resume);
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', resumeVisible);
-  const stopChanges = options.subscribeChanges?.(noteChanged);
   const stopCanRun = options.subscribeCanRun?.(resume);
   schedule(options.startDelayMs);
 
   return () => {
     disposed = true;
-    stopChanges?.();
     stopCanRun?.();
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    if (changeTimer !== null) clearTimeout(changeTimer);
-    changeTimer = null;
     if (typeof window !== 'undefined') window.removeEventListener('online', resume);
     if (typeof document !== 'undefined')
       document.removeEventListener('visibilitychange', resumeVisible);
@@ -469,6 +399,5 @@ export function startBrainOfflinePrefetch(target: OfflinePrefetchTarget): () => 
     rerunMs: RERUN_MS,
     maxConsecutiveFailures: MAX_CONSECUTIVE_FAILURES,
     storageCheckEvery: STORAGE_CHECK_EVERY,
-    subscribeChanges: subscribeServerContentChanges,
   });
 }
