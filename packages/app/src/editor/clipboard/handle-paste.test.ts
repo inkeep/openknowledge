@@ -37,10 +37,14 @@ function selectText(editor: Editor, text: string): void {
   editor.commands.setTextSelection({ from, to: from + text.length });
 }
 
-function paste(editor: Editor, clipboard: Clipboard, { slice }: { slice?: Slice } = {}): boolean {
+function paste(
+  editor: Editor,
+  clipboard: Clipboard,
+  { slice, types = Object.keys(clipboard) }: { slice?: Slice; types?: readonly string[] } = {},
+): boolean {
   const event = {
     clipboardData: {
-      types: Object.keys(clipboard),
+      types,
       getData: (type: string) => clipboard[type] ?? '',
     },
   } as unknown as ClipboardEvent;
@@ -2488,6 +2492,13 @@ describe('plain text with a blank line in it', () => {
     expect(paste(editor, { 'text/plain': text })).toBe(true);
     editor.view.dispatch(editor.state.tr.insertText('!'));
     expect(textBlocksOf(editor)).toEqual(blocks);
+  });
+
+  test('becomes paragraphs when the browser gives the text and names no kind of data', () => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': twoParagraphs }, { types: [] })).toBe(true);
+    expect(textBlocksOf(editor)).toEqual(['paragraph: red fox', 'paragraph: blue jay']);
   });
 
   test('takes on the formatting of the words it is pasted into, in each paragraph', () => {

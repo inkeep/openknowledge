@@ -132,7 +132,7 @@ function handleDropOrPaste(
     surface === 'paste'
       ? (event as ClipboardEvent).clipboardData
       : (event as DragEvent).dataTransfer;
-  if (!dt || dt.types.length === 0) return false;
+  if (!dt || (dt.types.length === 0 && !dt.getData('text/plain'))) return false;
   if (transferCarriesLocalRenderUrl(dt)) {
     refuseLocalRenderUrls();
     return true;
