@@ -197,11 +197,13 @@ function shellPage(): Response {
   });
 }
 
-function answerSearches(answer: (input: RequestInfo | URL) => Promise<Response> | Response): void {
+function answerSearches(
+  answer: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> | Response,
+): void {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) =>
-      isBrainSearch(input) ? answer(input) : emptyAnswer(),
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      isBrainSearch(input) ? answer(input, init) : emptyAnswer(),
     ),
   );
 }
@@ -581,6 +583,27 @@ describe('CommandPalette DOM behavior', () => {
       expect(screen.queryByTestId('command-palette-search-hint-server-outdated')).toBeNull(),
     );
     expect(screen.getByTestId('command-palette-nav-file-archive.md')).not.toBeNull();
+  });
+
+  test('leaving a brain ends the search it has not answered yet', async () => {
+    const bridge = showLocalBrainWindow();
+    pages = new Set(['arch-notes.md']);
+    const searches: Request[] = [];
+    const answer = Promise.withResolvers<Response>();
+    onTestFinished(() => answer.resolve(emptyAnswer()));
+    answerSearches((input, init) => {
+      searches.push(new Request(input, init));
+      return answer.promise;
+    });
+
+    const { view } = renderPalette(bridge);
+    await setQuery('arch');
+    await waitFor(() => expect(searches).toHaveLength(1));
+    view.unmount();
+    expect(searches[0]?.signal.aborted).toBe(false);
+
+    switchBrainScope({ brainPath: null });
+    expect(searches[0]?.signal.aborted).toBe(true);
   });
 
   test('a dynamic block leads with its strongest row, not its source order', async () => {

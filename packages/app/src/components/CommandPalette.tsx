@@ -65,6 +65,7 @@ import {
 import {
   brainsInScope,
   COMMENT_QUERY_PREFIX,
+  createConcurrencyLimiter,
   encodeBrainsSearchInput,
   type PaletteBrainScope,
   parseCommentPaletteQuery,
@@ -91,7 +92,6 @@ import {
   buildWorkspaceEntries,
   COMMAND_PALETTE_SEARCH_MAX_BRAIN_ID_POLLS,
   COMMAND_PALETTE_SEARCH_MAX_WARMING_POLLS,
-  COMMAND_PALETTE_SEARCH_TIMEOUT_MS,
   COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS,
   COMMAND_PALETTE_SEARCH_WARMING_POLL_MS,
   classifyOmnibarSearchHint,
@@ -107,9 +107,11 @@ import {
   SEARCH_HINT_REPLACES_EMPTY_ROW,
   SEARCH_REFUSAL_MESSAGE,
   type SearchStopStatus,
+  SearchTimedOutError,
   searchRefusalHint,
   searchStopStatus,
   searchWorkspaceEntries,
+  withinSearchTime,
 } from '@/components/command-palette-search';
 import {
   fetchDocsForTag,
@@ -171,7 +173,7 @@ import { currentRoute, pushRoute } from '@/lib/app-route';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { useHasLinkGraph, useHasLocalFs, useServerServesSearch } from '@/lib/brain-capabilities';
 import { useBrainOpenState } from '@/lib/brain-open-store';
-import { type ShownBrain, useShownBrain } from '@/lib/brain-scope';
+import { getBrainScopeSignal, type ShownBrain, useShownBrain } from '@/lib/brain-scope';
 import { useBugReport } from '@/lib/bug-report-capture';
 import {
   cloudConnection,
@@ -573,6 +575,8 @@ interface CommandPaletteBodyProps {
 
 const KEYS_THAT_NEED_CURRENT_ROWS: ReadonlySet<string> = new Set(['Enter', 'ArrowDown', 'ArrowUp']);
 
+const searchesAtOnce = () => (isCloudBrain() ? 2 : 1);
+
 function usePaletteEntries(hideSkills: boolean) {
   const listing = usePageList();
   const { pages, folderPaths, pageTitles, pageMeta, filePaths, assetPaths } = listing;
@@ -656,6 +660,7 @@ function CommandPaletteBody({
       ? null
       : brainsInScope(brainScope, brainSearch.brains);
   const trimmedDeferredQuery = deferredQuery.trim();
+  const [limitSearches] = useState(() => createConcurrencyLimiter(searchesAtOnce()));
   const [searchAnswer, setSearchAnswer] = useState(NO_SEARCH_ANSWER);
   const [searchStatus, setSearchStatus] = useState<PaletteSearchStatus>('idle');
   const settingUp = usePresentedPendingBrain() !== null;
@@ -917,8 +922,8 @@ function CommandPaletteBody({
     let unnamedWaits = 0;
     let brainIdPolls = 0;
     let emptyLooks = 0;
-    let activeController: AbortController | null = null;
-    let timeoutTimer: number | undefined;
+    const dropped = new AbortController();
+    const whileShown = getBrainScopeSignal();
     let retryTimer: number | undefined;
     let cancelLook: (() => void) | undefined;
     setSearchStatus((previous) => (previous === 'warming' ? 'warming' : 'loading'));
@@ -1002,29 +1007,19 @@ function CommandPaletteBody({
 
     function run() {
       const foundNothingYet = emptyLooks > 0;
-      const controller = new AbortController();
-      activeController = controller;
-      timeoutTimer = window.setTimeout(() => {
-        controller.abort();
-        if (foundNothingYet) {
-          lookAgain();
-          return;
-        }
-        unanswered = true;
-        explainLostConnection();
-        settleErrorOrRetry();
-      }, COMMAND_PALETTE_SEARCH_TIMEOUT_MS);
-
       let retryAfter: number | undefined;
-      void fetchBrainSearchEntries(trimmedDeferredQuery, {
-        signal: controller.signal,
-        observe: (response) => {
-          retryAfter = retryAfterMs(response.headers.get('Retry-After'), Date.now());
-        },
-      })
+      void limitSearches(dropped.signal, () =>
+        withinSearchTime((signal) =>
+          fetchBrainSearchEntries(trimmedDeferredQuery, {
+            signal: AbortSignal.any([signal, whileShown]),
+            observe: (response) => {
+              retryAfter = retryAfterMs(response.headers.get('Retry-After'), Date.now());
+            },
+          }),
+        ),
+      )
         .then(({ entries, truncated }) => {
-          if (controller.signal.aborted) return;
-          window.clearTimeout(timeoutTimer);
+          if (cancelled) return;
           unanswered = false;
           setSearchOfflineError(null);
           setSearchServerOutdated(false);
@@ -1033,8 +1028,17 @@ function CommandPaletteBody({
           if (entries.length === 0 && isCloudBrain()) lookAgain(retryAfter);
         })
         .catch((error: unknown) => {
-          if (controller.signal.aborted) return;
-          window.clearTimeout(timeoutTimer);
+          if (cancelled) return;
+          if (error instanceof SearchTimedOutError) {
+            if (foundNothingYet) {
+              lookAgain();
+              return;
+            }
+            unanswered = true;
+            explainLostConnection();
+            settleErrorOrRetry();
+            return;
+          }
           if (!foundNothingYet) {
             unanswered = false;
             setSearchOfflineError(isCloudNetworkError(error) ? error : null);
@@ -1093,10 +1097,9 @@ function CommandPaletteBody({
     return () => {
       cancelled = true;
       stopWatchingConnection();
-      window.clearTimeout(timeoutTimer);
       window.clearTimeout(retryTimer);
       cancelLook?.();
-      activeController?.abort();
+      dropped.abort();
     };
   }, [
     open,
@@ -1107,6 +1110,7 @@ function CommandPaletteBody({
     retryGeneration,
     settingUp,
     searchesShownBrain,
+    limitSearches,
   ]);
 
   const runAction = (fn: () => Promise<void> | void, fallback = t`Command failed.`) => {

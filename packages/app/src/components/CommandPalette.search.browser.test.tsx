@@ -86,7 +86,8 @@ vi.doMock('@/components/handoff/useHandoffDispatch', async (importOriginal) => {
 const { HIDDEN_FILES_PALETTE_ROW } = await import('@/lib/command-menu-parity.test-helper');
 const { buildPatternDConstructorOptions } = await import('@/editor/TiptapEditor');
 const { CommandPalette } = await import('./CommandPalette');
-const { COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS } = await import('./command-palette-search');
+const { COMMAND_PALETTE_SEARCH_TIMEOUT_MS, COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS } =
+  await import('./command-palette-search');
 
 beforeEach(() => {
   openTargetTransition.mockClear();
@@ -506,6 +507,66 @@ test('typing on keeps the found rows until the new answer replaces them, and a m
   await expect.element(rows).not.toMatchTextContent('The queue manager.');
   await expect.element(contentsHint).toBeVisible();
   expect(currentRoute()).toBe(route);
+});
+
+async function typeTideWhileUnanswered(brainId: string = BRAIN_ID) {
+  if (brainId === 'local') {
+    window.history.replaceState(null, '', '/');
+    setBrowserBrainId(null);
+  }
+  listing = pageListDouble({ pages: new Set(['Tidewater.md']) });
+  const answers = new Map<string, PromiseWithResolvers<Response>>();
+  const asked = () => [...answers.keys()];
+  onTestFinished(() => {
+    for (const answer of answers.values()) answer.resolve(Response.json({ items: [] }));
+  });
+  stubBrainSearch((_call, query) => {
+    const answer = Promise.withResolvers<Response>();
+    answers.set(query, answer);
+    return answer.promise;
+  }, brainId);
+  const dialog = await typeInPalette('t');
+  await expect.poll(asked).toEqual(['t']);
+  const marked = () =>
+    dialog.getByTestId('command-palette-nav-file-Tidewater.md').element().querySelector('mark');
+  let typed = 't';
+  for (const letter of 'ide') {
+    await userEvent.keyboard(letter);
+    typed += letter;
+    await expect.poll(() => marked()?.textContent?.toLowerCase()).toBe(typed);
+  }
+  return { dialog, asked, answers };
+}
+
+const inlet = { kind: 'document', path: 'Inlet.md', title: 'Inlet', snippet: 'Tide tables.' };
+const tern = { kind: 'document', path: 'Tern.md', title: 'Tern', snippet: 'Terns nest here.' };
+
+test.each([
+  { brain: 'on this computer', brainId: 'local', sent: ['t', 'tide'] },
+  { brain: 'in Cloud', brainId: BRAIN_ID, sent: ['t', 'ti', 'tide'] },
+])(
+  'typing on while a brain $brain is slow to answer sends the whole word next, and the late answer for the first letter is not shown',
+  async ({ brainId, sent }) => {
+    const { dialog, asked, answers } = await typeTideWhileUnanswered(brainId);
+
+    answers.get('t')?.resolve(Response.json({ items: [tern] }));
+    await expect.poll(asked).toEqual(sent);
+    await act(() => Promise.resolve());
+    expect(dialog.getByTestId('command-palette-nav-file-Tern.md').query()).toBeNull();
+    answers.get('tide')?.resolve(Response.json({ items: [inlet] }));
+    await expect.element(dialog.getByTestId('command-palette-nav-file-Inlet.md')).toBeVisible();
+  },
+);
+
+test('searches that are never answered hold the next one back no longer than their time limit', async () => {
+  const { dialog, asked, answers } = await typeTideWhileUnanswered();
+  await expect.poll(asked).toEqual(['t', 'ti']);
+
+  await act(() => vi.advanceTimersByTimeAsync(COMMAND_PALETTE_SEARCH_TIMEOUT_MS));
+  await expect.poll(asked).toEqual(['t', 'ti', 'tide']);
+  answers.get('tide')?.resolve(Response.json({ items: [inlet] }));
+  await expect.element(dialog.getByTestId('command-palette-nav-file-Inlet.md')).toBeVisible();
+  expect(dialog.getByText(SEARCH_FAILURE).query()).toBeNull();
 });
 
 test.each([

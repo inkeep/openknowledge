@@ -72,6 +72,30 @@ export const COMMAND_PALETTE_SEARCH_MAX_WARMING_POLLS = 20;
 export const COMMAND_PALETTE_SEARCH_MAX_BRAIN_ID_POLLS = 5;
 export const COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS = 120_000;
 
+export class SearchTimedOutError extends Error {
+  constructor() {
+    super(`The search was not answered within ${COMMAND_PALETTE_SEARCH_TIMEOUT_MS} ms.`);
+    this.name = 'SearchTimedOutError';
+  }
+}
+
+export async function withinSearchTime<Answer>(
+  ask: (signal: AbortSignal) => Promise<Answer>,
+): Promise<Answer> {
+  const limit = new AbortController();
+  const timedOut = Promise.withResolvers<never>();
+  const timer = setTimeout(() => {
+    const error = new SearchTimedOutError();
+    limit.abort(error);
+    timedOut.reject(error);
+  }, COMMAND_PALETTE_SEARCH_TIMEOUT_MS);
+  try {
+    return await Promise.race([ask(limit.signal), timedOut.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let cachedEntrySearchCorpus: BrainEntrySearchCorpus | null = null;
 
 registerBrainScopeReset(() => {
