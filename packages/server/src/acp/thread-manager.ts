@@ -48,7 +48,10 @@ import {
   type ToolFolders,
   threadAgentSessionId,
 } from '@inkeep/openknowledge-core';
-import type { ResolvedNewChatSettings } from '@inkeep/openknowledge-core/acp/new-chat-settings';
+import {
+  type ResolvedNewChatSettings,
+  withModelAsListed,
+} from '@inkeep/openknowledge-core/acp/new-chat-settings';
 import type {
   AttachmentPart,
   ElicitationField,
@@ -5941,7 +5944,17 @@ export class AcpThreadManager {
 
   private sayStaleSettings(record: ThreadRecord, saved: ResolvedNewChatSettings | undefined): void {
     if (saved === undefined) return;
-    const stale = staleNewChatSettings(saved, record.info, record.info.contextWindow !== undefined);
+    const { agentRef, info } = record;
+    const configOptions = withModelAsListed(
+      agentRef,
+      info.configOptions ?? [],
+      saved.configOptions,
+    );
+    const stale = staleNewChatSettings(
+      { ...saved, configOptions },
+      info,
+      info.contextWindow !== undefined,
+    );
     if (stale.length === 0 && record.info.newChatSettingsStale === undefined) return;
     record.info.newChatSettingsStale = stale.length > 0 ? stale : undefined;
     this.emitInfo(record);
@@ -5962,7 +5975,7 @@ export class AcpThreadManager {
         record,
         ticket,
         agent,
-        configOptions,
+        withModelAsListed(record.agentRef, record.info.configOptions ?? [], configOptions),
         stateUnknown?.configOptions,
       );
       if (!isCurrentLaunch(record, ticket)) return 'superseded';

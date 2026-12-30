@@ -1,3 +1,4 @@
+export * from './claude-models.ts';
 export * from './document.ts';
 export * from './edit.ts';
 export * from './option-names.ts';

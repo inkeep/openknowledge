@@ -296,6 +296,57 @@ test("a saved default mode or value shows the agent's own choice it names, and a
   await expect.element(choice('Default')).toHaveAttribute('aria-checked', 'true');
 });
 
+test.each([
+  { saved: 'claude-opus-5-6', name: 'Opus 5.6', button: 'Opus 5.6', ticked: 'Opus 5.6' },
+  {
+    saved: 'claude-opus-5-6[1m]',
+    name: 'claude-opus-5-6[1m]',
+    button: 'Opus 5.6 (1M context)',
+    ticked: 'Opus 5.6 (1M context)',
+  },
+  {
+    saved: 'claude-fable-5-2',
+    name: 'Fable 5.2',
+    button: 'Default (recommended)',
+    ticked: 'Default (recommended)',
+  },
+  {
+    saved: 'claude-opus-4-1',
+    name: 'Opus 4.1',
+    button: 'Default (recommended)',
+    ticked: 'Default',
+  },
+])(
+  'with $saved saved, the button says $button, the menu ticks $ticked and Reset speaks of $name',
+  async ({ saved, name, button, ticked }) => {
+    const models: SessionConfigOption = {
+      ...MODEL,
+      type: 'select',
+      currentValue: 'sonnet',
+      options: [
+        { value: 'default', name: 'Default (recommended)', description: 'Fable 5.2' },
+        { value: 'opus', name: 'Opus 5.6' },
+        { value: 'opus[1m]', name: 'Opus 5.6 (1M context)' },
+        { value: 'sonnet', name: 'Sonnet 5.6' },
+      ],
+    };
+    await renderGear(
+      { configOptions: [models] },
+      { 'agents.newChats': { 'claude-acp': { configOptions: { model: saved } } } },
+    );
+
+    await expect
+      .element(page.getByTestId('create-chat-settings'))
+      .toHaveAccessibleName(`New Claude Agent chat settings — ${button}`);
+    await openGear();
+    await expect
+      .element(reset())
+      .toHaveAccessibleDescription(`New Claude Agent chats start with ${name}.`);
+    await row(/^Model\b/).click();
+    await expect.element(choice(ticked)).toHaveAttribute('aria-checked', 'true');
+  },
+);
+
 test("a saved default session mode shows the agent's own mode it names", async () => {
   await renderGear(
     {

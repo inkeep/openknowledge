@@ -1,3 +1,4 @@
+import { withModelAsListed } from '@inkeep/openknowledge-core/acp/new-chat-settings';
 import type { SessionConfigOption } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { useLingui } from '@lingui/react/macro';
 import { type ReactNode, useState } from 'react';
@@ -109,7 +110,11 @@ function ComposerChatSettingsMenu({
   const { t, i18n } = useLingui();
   const agentName = agent.name;
   const settings = useNewChatSettings({ agent });
-  const saved = settings.resolved;
+  const offered = offer.configOptions;
+  const saved = {
+    ...settings.resolved,
+    configOptions: withModelAsListed(agent, offered, settings.resolved.configOptions),
+  };
   const lastChat = useAgentChatValues(agent.id);
   const nextChatValues = {
     ...withoutAgentDefaults(agent.id, lastChat.configOptions),
@@ -123,7 +128,6 @@ function ComposerChatSettingsMenu({
         ? t`${name} (${agentName})`
         : name,
   };
-  const offered = offer.configOptions;
   const savedOptions = offered.flatMap((option): SessionConfigOption[] => {
     const value = listedValue(option, saved.configOptions);
     if (option.type === 'boolean')

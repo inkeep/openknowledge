@@ -854,8 +854,8 @@ const configOptions = () => [
     type: 'select',
     currentValue: model,
     options: [
-      { value: 'sonnet', name: 'Sonnet' },
-      { value: 'opus', name: 'Opus' },
+      { value: 'sonnet', name: 'Sonnet 5.6' },
+      { value: 'opus', name: 'Opus 5.6' },
     ],
   },
   ...(sessionModes
@@ -900,6 +900,7 @@ process.stdin.on('data', (chunk) => {
         reply({ configOptions: configOptions() });
         continue;
       }
+      if (msg.params.configId === 'model') record({ modelAsked: msg.params.value });
       const option = configOptions().find(({ id }) => id === msg.params.configId);
       if (!option?.options.some(({ value }) => value === msg.params.value)) {
         refuse('unknown value');
@@ -973,9 +974,13 @@ process.stdin.on('data', (chunk) => {
       manager: AcpThreadManager,
       logPath: string,
       newChatSettings?: Parameters<AcpThreadManager['createThread']>[0]['newChatSettings'],
+      agent: Parameters<AcpThreadManager['createThread']>[0]['agent'] = {
+        source: 'custom',
+        id: 'settings-agent',
+      },
     ) => {
       const info = await manager.createThread({
-        agent: { source: 'custom', id: 'settings-agent' },
+        agent,
         prompt: 'hello',
         ...(newChatSettings === undefined ? {} : { newChatSettings }),
       });
@@ -1094,7 +1099,7 @@ process.stdin.on('data', (chunk) => {
           optionId: 'model',
           optionName: 'Model',
           saved: 'haiku',
-          nowUsing: 'Sonnet',
+          nowUsing: 'Sonnet 5.6',
         },
         { kind: 'config-option', optionId: 'effort', saved: 'high' },
         { kind: 'mode', saved: 'yoloOld', nowUsing: 'Default' },
@@ -1119,6 +1124,47 @@ process.stdin.on('data', (chunk) => {
       ]);
       await manager.closeThread(run.threadId);
     }, 30_000);
+
+    test.skipIf(process.platform === 'win32').each([
+      { saved: 'claude-opus-5-6', asked: ['opus'], runsOn: 'opus', reported: undefined },
+      {
+        saved: 'claude-opus-4-1',
+        asked: [],
+        runsOn: 'sonnet',
+        reported: [
+          {
+            kind: 'config-option',
+            optionId: 'model',
+            optionName: 'Model',
+            saved: 'claude-opus-4-1',
+            nowUsing: 'Sonnet 5.6',
+          },
+        ],
+      },
+    ])(
+      'with $saved saved, a chat with Claude that lists Opus 5.6 as opus starts on $runsOn',
+      async ({ saved, asked, runsOn, reported }) => {
+        const localDir = tmp();
+        const binDir = tmp();
+        const logPath = writeSettingsAgent(localDir, 'config-options');
+        writeRegistryAgentCommands(binDir, join(localDir, 'settings-agent.mjs'));
+        const manager = registryManagerFor('claude-acp', tmp(), localDir, binDir);
+        await manager.init();
+
+        const run = await firstPrompt(
+          manager,
+          logPath,
+          { configOptions: { model: saved } },
+          { source: 'registry', id: 'claude-acp' },
+        );
+
+        expect(agentLog(logPath).flatMap(({ modelAsked }) => modelAsked ?? [])).toEqual(asked);
+        expect(run.prompt).toMatchObject({ promptModel: runsOn });
+        expect(manager.getInfo(run.threadId)?.newChatSettingsStale).toEqual(reported);
+        await manager.closeThread(run.threadId);
+      },
+      30_000,
+    );
 
     test('a skipped mode is reported until a pick of the mode option takes effect', async () => {
       const localDir = tmp();
@@ -4770,6 +4816,10 @@ function writeRequestingRegistryAgent(
 ): void {
   const agentPath = join(binDir, 'agent.mjs');
   writeRequestingAgentScript(agentPath, promptBody, options);
+  writeRegistryAgentCommands(binDir, agentPath);
+}
+
+function writeRegistryAgentCommands(binDir: string, agentPath: string): void {
   writeFileSync(join(binDir, 'npx'), `#!/bin/sh\nexec "${process.execPath}" "${agentPath}"\n`, {
     mode: 0o755,
   });

@@ -1,4 +1,5 @@
 import {
+  claudeModelName,
   configValueName,
   type ResolvedNewChatSettings,
   type StaleNewChatSetting,
@@ -17,7 +18,7 @@ function modeName(info: NamedChatSettings, modeId: string): string {
 
 export function newChatSummaryParts(
   resolved: ResolvedNewChatSettings,
-  info: NamedChatSettings,
+  info: NamedChatSettings & Pick<ThreadInfo, 'agent'>,
   largestWindow: string | null,
 ): string[] {
   const parts = Object.entries(resolved.configOptions).map(([optionId, value]) => {
@@ -26,7 +27,8 @@ export function newChatSummaryParts(
       const name = option?.name ?? optionId;
       return value ? name : t`${name} off`;
     }
-    return (option === undefined ? undefined : configValueName(option, value)) ?? value;
+    const listed = option && configValueName(option, value);
+    return listed ?? claudeModelName(info.agent, value) ?? value;
   });
   if (resolved.mode !== undefined) parts.push(modeName(info, resolved.mode));
   if (resolved.contextWindow !== undefined)
@@ -43,7 +45,12 @@ export function staleSentence(
   const agentName = info.agent.name;
   switch (item.kind) {
     case 'config-option': {
-      const saved = typeof item.saved === 'boolean' ? (item.saved ? t`on` : t`off`) : item.saved;
+      const saved =
+        typeof item.saved === 'boolean'
+          ? item.saved
+            ? t`on`
+            : t`off`
+          : (claudeModelName(info.agent, item.saved) ?? item.saved);
       if (item.optionName === undefined)
         return t`${agentName} on this computer has no ${item.optionId} setting, so this chat uses its default for it.`;
       const option = (info.configOptions ?? []).find((o) => o.id === item.optionId);
