@@ -1,8 +1,9 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { Editor } from '@tiptap/core';
+import { Editor, isiOS, isMacOS } from '@tiptap/core';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { ParkingActivity } from '@/lib/activity-park';
+import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { DocumentEditsContext } from '../document-access';
@@ -109,6 +110,156 @@ test('Inline Math Properties left open is open again when its document returns, 
 });
 
 const MATH = { type: 'mathInline', attrs: { formula: 'x^2' } };
+
+test('typing immediately after clicking a formula edits it until Enter returns to the text', async () => {
+  const { saved } = openPropertyPage('note.md', 'Left $x^2$ right $w$.\n');
+  for (const value of ['x^2', 'w']) {
+    const letter = await screen.findByText(value[0], { selector: '.katex-html span' });
+    await userEvent.click(letter);
+    if (value === 'w') {
+      await userEvent.keyboard('{Escape}');
+      await userEvent.click(letter);
+    }
+    await userEvent.keyboard('+1');
+    const field = propertiesPanel().getByRole('textbox');
+    expect(field.element()).toHaveValue(`${value}+1`);
+    await userEvent.keyboard('{Enter}ABC');
+  }
+  expect(saved()).toBe('Left $x^2+1$ABC right $w+1$ABC.\n');
+});
+
+test('clicking the already open formula again keeps typing in the field', async () => {
+  const { saved } = openPropertyPage('note.md', 'Left $x^2$ right.\n');
+  const glyph = () => screen.findByText('x', { selector: '.katex-html span' });
+  await userEvent.click(await glyph());
+  await userEvent.keyboard('+1');
+  await userEvent.click(await glyph());
+  await userEvent.keyboard('+2');
+  expect(saved()).toBe('Left $x^2+1+2$ right.\n');
+});
+
+test('typing after a finger has rested on a formula edits the formula', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { saved } = openPropertyPage('note.md', 'Left $x$ right.\n');
+  const glyph = await screen.findByText('x', { selector: '.katex-html span' });
+  await tapElementCenter(glyph, async () => {
+    vi.setSystemTime(Date.now() + 1000);
+  });
+  await expect.element(propertiesPanel().getByRole('textbox')).toHaveFocus();
+  await userEvent.keyboard('+1');
+  expect(saved()).toBe('Left $x+1$ right.\n');
+});
+
+test('right-clicking a formula does not open its properties', async () => {
+  const { editor } = openPropertyPage('note.md', 'Left $x^2$ right.\n');
+  const glyph = await screen.findByText('x', { selector: '.katex-html span' });
+  editor.view.focus();
+  await userEvent.click(glyph, { button: 'right' });
+  await frames(2);
+  expect(editor.state.selection.empty).toBe(true);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test.each([
+  ['the system reports two clicks', { detail: 2 }],
+  [
+    'a modifier other than node selection is held',
+    { detail: 1, [isMacOS() || isiOS() ? 'ctrlKey' : 'metaKey']: true },
+  ],
+] as const)('a single formula click keeps the keyboard when %s', async (_, click) => {
+  const { saved } = openPropertyPage('note.md', 'Left $x$ right.\n');
+  const glyph = await screen.findByText('x', { selector: '.katex-html span' });
+  const { x, y, width, height } = glyph.getBoundingClientRect();
+  for (const type of ['mousedown', 'mouseup']) {
+    glyph.dispatchEvent(
+      new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        ...click,
+        clientX: x + width / 2,
+        clientY: y + height / 2,
+      }),
+    );
+    if (type === 'mousedown')
+      await expect.element(propertiesPanel().getByRole('textbox')).toHaveFocus();
+  }
+  await userEvent.keyboard('a');
+  expect(saved()).toBe('Left $xa$ right.\n');
+});
+
+test('Tab from Done and Shift+Tab from the formula field return to the text', async () => {
+  const { editor, saved } = openPropertyPage('note.md', 'Left $x$ right.\n');
+  for (const forward of [true, false]) {
+    editor.commands.setNodeSelection('Left '.length + 1);
+    await expect.element(propertiesPanel().getByRole('textbox')).toHaveFocus();
+    if (forward) {
+      await userEvent.tab();
+      await expect.element(page.getByRole('button', { name: 'Done' })).toHaveFocus();
+    }
+    await userEvent.tab({ shift: !forward });
+    await expect.element(propertiesPanel()).not.toBeInTheDocument();
+    expect(editor.view.hasFocus()).toBe(true);
+    await userEvent.keyboard(forward ? 'A' : 'B');
+  }
+  expect(saved()).toBe('Left B$x$A right.\n');
+});
+
+test('leaving a formula returns focus to the text unless another field took it', async () => {
+  const { editor } = openPropertyPage('note.md', 'Left $x$ right.\n', (content) => (
+    <>
+      {content}
+      <button type="button" onMouseDown={(event) => event.preventDefault()}>
+        Copy link
+      </button>
+      <input aria-label="Search" />
+    </>
+  ));
+  editor.commands.setNodeSelection('Left '.length + 1);
+  await expect.element(propertiesPanel().getByRole('textbox')).toHaveFocus();
+  await userEvent.click(page.getByRole('button', { name: 'Copy link' }));
+  await expect.element(propertiesPanel()).not.toBeInTheDocument();
+  expect(editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard('A');
+  expect(editor.state.selection.$from.nodeBefore?.text).toBe('A');
+
+  editor.commands.setNodeSelection('Left '.length + 1);
+  await expect.element(propertiesPanel().getByRole('textbox')).toHaveFocus();
+  const search = page.getByRole('textbox', { name: 'Search' });
+  await userEvent.click(search);
+  await expect.element(propertiesPanel()).not.toBeInTheDocument();
+  await expect.element(search).toHaveFocus();
+});
+
+test('arrowing onto a formula lets you edit it and Done returns to the following text', async () => {
+  const { editor, saved } = openPropertyPage('note.md', 'before $x^2$ after.\n');
+  editor.commands.focus('before '.length + 1);
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard('{ArrowRight}');
+  const panel = page.getByRole('dialog', { name: 'Inline Math Properties' });
+  const field = panel.getByRole('textbox');
+  await expect.element(field).toHaveValue('x^2');
+  await expect.element(field).toHaveFocus();
+  await userEvent.fill(field, 'y');
+  expect(await screen.findByText('y', { selector: '.katex-html span' })).toBeVisible();
+  await userEvent.click(panel.getByRole('button', { name: 'Done' }));
+  await userEvent.keyboard('A');
+  await expect.element(panel).not.toBeInTheDocument();
+  expect(saved()).toBe('before $y$A after.\n');
+  expect(editor.view.hasFocus()).toBe(true);
+  expect(editor.state.selection.empty).toBe(true);
+  expect(editor.state.selection.$from.nodeAfter?.text).toBe(' after.');
+});
+
+test('a formula changed before KaTeX resolves draws only the latest value', async () => {
+  const { editor } = openPropertyPage('note.md', 'Left $x$ right.\n');
+  expect(screen.getByText('x')).toBeVisible();
+  editor.view.dispatch(editor.state.tr.setNodeAttribute('Left '.length + 1, 'formula', 'z'));
+  expect(await screen.findByText('z', { selector: '.katex-html span' })).toBeVisible();
+  expect(page.getByRole('math').elements()).toHaveLength(1);
+});
 
 test('an open formula follows a change to the page after typing in the middle', async () => {
   editor = new Editor({ extensions: sharedExtensions, content: paragraphWith(MATH) });

@@ -829,6 +829,13 @@ test('Inline Math Properties closes when a brain permission change makes the pag
 
   act(() => workspaceBecomesReadOnly());
   await waitFor(() => expect(screen.queryByText('Inline Math Properties')).toBeNull());
+
+  const editor = mountedEditor();
+  expect(editor.state.selection.empty).toBe(true);
+  expect(editor.state.selection.$from.nodeAfter?.text).toBe(' once.');
+  act(() => workspaceBecomesEditable());
+  await waitFor(() => expect(editor.isEditable).toBe(true));
+  expect(screen.queryByText('Inline Math Properties')).toBeNull();
 });
 
 async function pointAtBlock(selector: string) {

@@ -1,7 +1,7 @@
 import { createTargetNamespace, MarkdownManager } from '@inkeep/openknowledge-core';
 import { commentLeafText } from '@inkeep/openknowledge-core/comments/leaf-text';
 import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
-import { act, cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { Editor, EditorContent } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -24,7 +24,7 @@ import {
   textMeasurement,
 } from '../../tests/foundation/theme-contrast.test-helper';
 import { commentColor } from './anchor-layers';
-import { emitOpenThread } from './thread-bus';
+import { emitOpenThread, getOpenThread } from './thread-bus';
 import {
   setV1CommentDraftRange,
   V1CommentAnchorLayer,
@@ -66,7 +66,7 @@ const MARKDOWN = [
   '',
   '- [x] Finished covered words and finished open words',
   '',
-  `Solve $${FORMULA}$ today.`,
+  `Solve $${FORMULA}$ and $v$ today.`,
   '',
   '###### Smallest covered words and smallest open words',
 ].join('\n');
@@ -250,6 +250,27 @@ describe.each(THEMES)('commented text in the default %s theme', (theme: Theme) =
     expect(fillOf(letter('g'))).toBe('128 128 128 255');
   });
 });
+
+test.each([true, false])(
+  'formula clicks toggle a comment and dismiss it elsewhere (editable %s)',
+  async (editable) => {
+    const editor = await mountCommented([FORMULA]);
+    editor.setEditable(editable);
+    const glyph = (text: string) => screen.findByText(text, { selector: '.katex-html span' });
+    const commented = await glyph('g');
+    await userEvent.click(commented);
+    expect(getOpenThread()).toBe(FORMULA);
+    expect(screen.queryByRole('dialog', { name: 'Inline Math Properties' }) !== null).toBe(
+      editable,
+    );
+    await userEvent.click(commented);
+    expect(getOpenThread()).toBeNull();
+    await userEvent.click(commented);
+    expect(getOpenThread()).toBe(FORMULA);
+    await userEvent.click(await glyph('v'));
+    expect(getOpenThread()).toBeNull();
+  },
+);
 
 test('another color theme keeps its own text colors under a comment', async () => {
   applyTheme('dark');

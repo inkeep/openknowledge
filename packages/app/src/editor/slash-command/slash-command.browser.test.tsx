@@ -537,6 +537,7 @@ test('a formula, a link, a tag and an emoji each open their own editor where the
   await pick(editor, 'inline');
   const formula = page.getByRole('dialog', { name: 'Inline Math Properties' });
   await expect.element(formula).toBeVisible();
+  await expect.element(formula.getByRole('textbox')).toHaveFocus();
   await userEvent.keyboard('{Escape}');
   await expect.element(formula).not.toBeInTheDocument();
 
