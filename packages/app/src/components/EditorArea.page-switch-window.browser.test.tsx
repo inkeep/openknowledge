@@ -1203,7 +1203,10 @@ test.for<[string, () => Promise<unknown>]>([
     });
     const source = page.getByRole('textbox', { name: 'Markdown source', exact: true });
     const written = () => getFullPageCmEntryForDoc('garden.md')?.view.state.doc.toString() ?? '';
-    for (const path of ['garden.md', ...others]) await row(path).dblClick();
+    for (const path of ['garden.md', ...others]) {
+      window.location.hash = `#/${path}`;
+      await expect.element(tab(path)).toBeVisible();
+    }
     await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
     await page.getByText(garden, { exact: true }).click();
     await userEvent.keyboard('{End}{ControlOrMeta>}{Alt>}e{/Alt}{/ControlOrMeta}');
