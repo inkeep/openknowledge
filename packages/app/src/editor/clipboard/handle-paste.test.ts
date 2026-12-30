@@ -1027,6 +1027,8 @@ describe('text that reads as Markdown beside HTML', () => {
       '',
       '## Show the build time\necho Built on `date`',
     ],
+    ['unlabeled settings under a comment', '', '# Water at\n- 6\n- daily\n- litres: 5'],
+    ['an unlabeled list of variables', '', '# The can\n- CAN_LITRES=5\n- CAN_COLOR=green'],
     [
       'an unlabeled command with its output',
       '',
@@ -1076,7 +1078,13 @@ describe('text that reads as Markdown beside HTML', () => {
 
   test.each<[string, string, string]>([
     ['a list', '- beans\n- peas with water', '<pre><code>- beans\n- peas with water</code></pre>'],
-    ['a title above a list', '# Garden\n- Dig\n- Sow', '<pre># Garden\n- Dig\n- Sow</pre>'],
+    ['a title above a list', '# Garden\n- Dig\n- sow', '<pre># Garden\n- Dig\n- sow</pre>'],
+    [
+      'a title above tasks',
+      '# Garden\n- [x] dig\n- [x] Sow',
+      '<pre># Garden\n- [x] dig\n- [x] Sow</pre>',
+    ],
+    ['a title above steps', '# Garden\n1. Dig\n2. Sow', '<pre># Garden\n1. Dig\n2. Sow</pre>'],
     [
       'a title and inline code',
       '# Setup\n\nRun `npm start`.',

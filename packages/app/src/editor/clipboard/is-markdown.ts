@@ -195,7 +195,11 @@ export function isMarkdownInCodeBlock(text: string): boolean {
     );
   const hasProseWith = (sign: RegExp) =>
     body.some((line) => sign.test(line) && PROSE_RE.test(line));
-  if (body.length < lines.length && readsAsText && (isList || hasProseWith(INLINE_CODE_RE)))
+  const hasWrittenList =
+    NUMBERED_RE.test(sample) ||
+    TODO_RE.test(sample) ||
+    body.some((line) => BULLET_RE.test(line) && PROSE_RE.test(line) && !CODE_LINE_RE.test(line));
+  if (body.length < lines.length && readsAsText && (hasWrittenList || hasProseWith(INLINE_CODE_RE)))
     return true;
   if (BLOCKQUOTE_RE.test(sample) && hasProseWith(STRONG_STAR_RE)) return true;
   const signs = [
