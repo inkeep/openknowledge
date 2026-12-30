@@ -10,7 +10,7 @@ index dc725539..1cb17e50 100644
 +        version: 5.7.2
        re2js:
          specifier: ^2.10.0
-         version: 2.11.0
+         version: 2.13.0
 @@ -3831,8 +3831,8 @@ packages:
    package-manager-detector@0.2.11:
      resolution: {integrity: sha512-BEnLolu+yuz22S56CU1SUKq3XC3PkwD5wv4ikR4MfGvnRVcmzXR9DwSlW2fEamyTPyXHomBJRzgapeuBvRNzJQ==}
