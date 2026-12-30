@@ -843,6 +843,37 @@ describe('Git Bash structured launch, run by a real Bash', () => {
     }
   });
 
+  it('signals a failed launch before Git Bash returns to the prompt', (context) => {
+    skipWithoutNulMapfileBash(context);
+    const dir = mkdtempSync(join(tmpdir(), 'ok-git-bash-exit-'));
+    try {
+      const token = 'fa48d62aae33050ab9c5eda381057b20';
+      const composed = composeWindowsShellLaunchArgs(GIT_BASH, {
+        executable: process.execPath,
+        args: [
+          '-e',
+          "process.stdout.write(process.env.OK_TERMINAL_LAUNCH_EXIT_TOKEN ?? 'ended'); process.exitCode = 1",
+        ],
+      });
+      if (!Array.isArray(composed)) throw new Error('expected Git Bash argv');
+      const run = runRealBash(
+        composed,
+        { HOME: dir, OK_TERMINAL_LAUNCH_EXIT_TOKEN: token },
+        'printf "shell[%s]" "$OK_TERMINAL_LAUNCH_EXIT_TOKEN"\nexit 0\n',
+      );
+      expect(run.error).toBeUndefined();
+      expect(run.status, run.stderr).toBe(0);
+      const [beforeExit, afterExit, ...more] = run.stdout.split(
+        `\x1b]777;ok-launch-ended;${token}\x07`,
+      );
+      expect(more).toEqual([]);
+      expect(beforeExit).toMatch(/ended$/);
+      expect(afterExit).toContain('shell[]');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('reads a dropped path back as one word', (context) => {
     skipWithoutNulMapfileBash(context);
     const paths = [

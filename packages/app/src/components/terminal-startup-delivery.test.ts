@@ -26,6 +26,7 @@ type Platform = Parameters<typeof armStartupDelivery>[0]['platform'];
 const BRACKETED_PASTE_ON = '\x1b[?2004h';
 const BRACKETED_PASTE_OFF = '\x1b[?2004l';
 const PERSON_READS_THE_TRUST_PROMPT_MS = 30_000;
+const HERMES_PUBLISHED_COLD_START_MS = 4_400;
 const ZSH_PROMPT = `\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m \r \r\r\x1b[0m\x1b[27m\x1b[24m\x1b[Jada@mac brain % \x1b[K${BRACKETED_PASTE_ON}`;
 const BASH_3_2_PROMPT = 'bash-3.2$ ';
 const BASH_PROMPT_WITH_A_STYLE_RESET_BEFORE_ITS_ARROW = `${BRACKETED_PASTE_ON}ada@mac ~ \x1b(B\x1b[m❯ `;
@@ -397,6 +398,44 @@ describe.for([
     vi.advanceTimersByTime(2 * capMs);
     expect(settled).toEqual(['deliver']);
   });
+});
+
+test.for([
+  { kind: 'inject', cli: 'hermes' },
+  { kind: 'stage', cli: 'codex' },
+] as const)('drops $kind immediately when $cli exits during the settle delay', (pending) => {
+  const { settled, print, close } = startingCli(pending);
+  print([BRACKETED_PASTE_ON]);
+  expect(settled).toEqual([]);
+  close('cli-exited');
+  expect(settled).toEqual(['drop']);
+  print([ZSH_PROMPT]);
+  vi.runAllTimers();
+  expect(settled).toEqual(['drop']);
+});
+
+test('a Hermes that takes as long to start as its slowest published cold start still gets the prompt', () => {
+  const { settled, print } = startingCli({ kind: 'inject', cli: 'hermes' });
+  print(['Welcome\r\n']);
+  vi.advanceTimersByTime(HERMES_PUBLISHED_COLD_START_MS);
+  expect(settled).toEqual([]);
+  print([BRACKETED_PASTE_ON]);
+  vi.runAllTimers();
+  expect(settled).toEqual(['deliver']);
+});
+
+test('drops the Hermes prompt at the cap if the CLI never signals readiness', () => {
+  const { settled, print } = startingCli({ kind: 'inject', cli: 'hermes' });
+  const { capMs } = startupInjectionFor('hermes', 'darwin') ?? {};
+  if (capMs === undefined) throw new Error('Hermes takes no startup paste on macOS');
+  print(['Starting Hermes\r\n']);
+  vi.advanceTimersByTime(capMs - 1);
+  expect(settled).toEqual([]);
+  vi.advanceTimersByTime(1);
+  expect(settled).toEqual(['drop']);
+  print([ZSH_PROMPT]);
+  vi.runAllTimers();
+  expect(settled).toEqual(['drop']);
 });
 
 test('output from before the text was due counts as the first output, and a closed terminal gets nothing', () => {

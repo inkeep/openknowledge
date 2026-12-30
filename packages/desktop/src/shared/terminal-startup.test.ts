@@ -14,6 +14,9 @@ import { describe, expect, test } from 'vitest';
 import { spawnInteractiveShellSync } from '../../tests/support/detached-interactive-spawn.test-helper.ts';
 import { buildShellEnv, buildShellLaunch } from '../utility/pty-host.ts';
 
+const launchExitToken = 'de3b143c9d030c9b309bbac9030411ff';
+const launchExit = `\x1b]777;ok-launch-ended;${launchExitToken}\x07`;
+
 function hostSystemProfile(home: string, platform: NodeJS.Platform): string | undefined {
   if (platform === process.platform) return undefined;
   const path = join(home, 'system-profile');
@@ -74,7 +77,7 @@ for (const [shell, platform] of [
             launch ? `printf '__LAUNCH__='; ${command}` : undefined,
             managedBinDirs,
             env,
-            { systemProfile },
+            { systemProfile, launchExitToken },
           );
           const args = startup.args;
           expect(Array.isArray(args)).toBe(true);
@@ -94,7 +97,9 @@ for (const [shell, platform] of [
           expect(result.stdout).toContain('startup-alias');
           expect(result.stdout).toContain('__STARTUPS__=1');
           expect(result.stdout).toMatch(/__INTERACTIVE__=.*i/);
-          if (launch) expect(result.stdout).toContain(`__LAUNCH__=${variant}`);
+          if (launch)
+            expect(result.stdout).toContain(`__LAUNCH__=${variant}\n${launchExit}__PROMPT__=`);
+          else expect(result.stdout).not.toContain(launchExit);
         } finally {
           rmSync(home, { recursive: true, force: true });
         }
@@ -249,7 +254,7 @@ for (const [shell, platform] of [
             launch ? "printf '__LAUNCH__='; open-knowledge-cloud" : undefined,
             managedBinDirs,
             env,
-            { systemProfile: hostSystemProfile(home, platform) },
+            { systemProfile: hostSystemProfile(home, platform), launchExitToken },
           );
           try {
             if (!Array.isArray(startup.args)) throw new Error('Expected POSIX argv');
@@ -265,7 +270,9 @@ for (const [shell, platform] of [
             expect(actual.stdout).toContain('__PROMPT__=cloud');
             expect(actual.stdout).toContain('function-preserved');
             expect(actual.stdout).toContain('__ENV__=$HOME/shellrc');
-            if (launch) expect(actual.stdout).toContain('__LAUNCH__=cloud');
+            if (launch)
+              expect(actual.stdout).toContain(`__LAUNCH__=cloud\n${launchExit}__PROMPT__=`);
+            else expect(actual.stdout).not.toContain(launchExit);
           } finally {
             startup.dispose();
           }
@@ -415,11 +422,14 @@ describe('terminal family composition', () => {
       { executable: 'agent', args: ['login'] },
       ['/managed/bin'],
       { PATH: '/usr/bin' },
+      { launchExitToken },
     );
     expect(startup.args).toEqual([
       '-i',
       '--init-command',
-      expect.stringContaining("agent 'login'"),
+      expect.stringMatching(
+        /agent 'login'[\s\S]*\nbuiltin printf '\\\\033\]777;ok-launch-ended;de3b143c9d030c9b309bbac9030411ff\\\\007'\n/,
+      ),
     ]);
     expect(startup.args).not.toContain('-c');
     expect(Array.isArray(startup.args) && startup.args.at(-1)).not.toContain(

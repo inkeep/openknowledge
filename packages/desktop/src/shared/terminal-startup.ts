@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fishSingleQuote, shellCommandFamily, shellSingleQuote } from '@inkeep/openknowledge-core';
-import { commandWithManagedPath, shellSessionArgs } from './terminal-shell.ts';
+import { commandWithManagedPath, quoteShellArg, shellSessionArgs } from './terminal-shell.ts';
 
 export interface TerminalStartup {
   readonly args: string[] | string;
@@ -25,13 +25,19 @@ function codexBinding(shellName: string, command: string): string | undefined {
   return undefined;
 }
 
+export function launchExitCommand(shell: string, token: string): string {
+  const invoke = shellCommandFamily(shell) === 'fish' ? 'builtin' : 'command';
+  const format = `\\033]777;ok-launch-ended;${token}\\007`;
+  return `${invoke} printf ${quoteShellArg(shell, format)}`;
+}
+
 export function prepareTerminalStartup(
   platform: NodeJS.Platform,
   shell: string,
   env: Record<string, string>,
   managedBinDirs: readonly string[],
   launch: string,
-  options: { systemProfile?: string; codexCommand?: string } = {},
+  options: { systemProfile?: string; codexCommand?: string; launchExitToken?: string } = {},
 ): TerminalStartup | null {
   if (
     platform === 'win32' ||
@@ -43,7 +49,8 @@ export function prepareTerminalStartup(
   const complete = commandWithManagedPath(shell, 'true', managedBinDirs);
   const binding =
     options.codexCommand === undefined ? undefined : codexBinding(name, options.codexCommand);
-  const finish = [binding, complete, ...(launch ? [launch, complete] : [])]
+  const exited = options.launchExitToken && launchExitCommand(shell, options.launchExitToken);
+  const finish = [binding, complete, ...(launch ? [launch, exited, complete] : [])]
     .filter((step) => step !== undefined)
     .join('\n');
   const interactiveArgs = [...shellSessionArgs(platform, shell)];

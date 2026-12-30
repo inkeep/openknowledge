@@ -21,7 +21,12 @@ import {
   terminalLaunchIntent,
 } from './handoff/terminal-launch-events';
 import { terminalAgentSnapshot } from './terminal-agent-connections.test-helper';
-import { openTerminal, survivingShell, terminalHost } from './terminal-panel.test-helper';
+import {
+  dropFiles,
+  openTerminal,
+  survivingShell,
+  terminalHost,
+} from './terminal-panel.test-helper';
 import { RUNNING_SIGNATURE_WAIT_MS, STAGE_PASTE_CAP_MS } from './terminal-startup-delivery';
 
 const { applyConnections } = vi.hoisted(() => ({
@@ -41,6 +46,9 @@ const promisesSettled = () => new Promise((resolve) => setTimeout(resolve));
 const readiness = page.getByTestId('terminal-readiness-banner');
 const missing = page.getByTestId('terminal-cli-missing-banner');
 const unverified = page.getByTestId('terminal-cli-unverified-banner');
+const unsent = page.getByRole('alert').filter({ hasText: "Couldn't send your prompt" });
+const pathDrop = page.getByTestId('terminal-path-drop-notice-banner');
+const HERMES_CAP_MS = startupInjectionFor('hermes', 'darwin')?.capMs ?? 0;
 
 function answerConnections(connected: Parameters<typeof terminalAgentSnapshot>[0]) {
   applyConnections.mockResolvedValue({
@@ -471,18 +479,110 @@ describe('Restart terminal after the shell of an agent CLI has ended', () => {
 });
 
 describe('a prompt sent from a box that waits to hear whether an agent CLI got it', () => {
-  function sentFromBox(cli: TerminalCli = 'claude', resume?: () => boolean) {
+  function sentFromBox(cli: TerminalCli = 'claude', resume?: () => boolean, stage = false) {
     const answers: boolean[] = [];
     const sent: TerminalLaunchIntent[] = [];
     const target = new EventTarget();
     subscribeToTerminalLaunchRequests((request) => {
       sent.push(terminalLaunchIntent(request, 1));
     }, target);
-    requestTerminalLaunch(PROMPT, cli, { resume, onSettled: (got) => answers.push(got) }, target);
+    requestTerminalLaunch(
+      PROMPT,
+      cli,
+      { stage, resume, onSettled: (got) => answers.push(got) },
+      target,
+    );
     const [launch] = sent;
     if (launch === undefined) throw new Error('nothing was asked of the terminal');
     return { launch, answers };
   }
+
+  test.for([
+    { when: 'before attachment', cli: 'hermes' },
+    { when: 'during start', cli: 'codex' },
+    { when: 'after start', cli: 'hermes' },
+    { when: 'after start', cli: 'claude' },
+    { when: 'while settling', cli: 'hermes' },
+    { when: 'while settling', cli: 'codex' },
+  ] as const)(
+    'returns the text when $cli exits $when and writes nothing to the shell',
+    async ({ when, cli }) => {
+      useFakeStartupClock();
+      const { launch, answers } = sentFromBox(cli, undefined, cli === 'codex');
+      const host = terminalHost();
+      const { create, start } = host.terminal;
+      const exited = () => host.notify({ ptyId: SHELL, notice: 'launch-exited' });
+      host.terminal.create = async (request) => {
+        const result = await create(request);
+        if (when === 'before attachment') exited();
+        return result;
+      };
+      host.terminal.start = async (ptyId) => {
+        const result = await start(ptyId);
+        if (when === 'during start') exited();
+        return result;
+      };
+      const terminal = openTerminal({ host, launch });
+      await terminal.running();
+      expect(host.requests.start).toEqual([SHELL]);
+      if (when === 'while settling') terminal.print(SHELL, '\x1b[?2004h');
+      if (when === 'after start' || when === 'while settling') exited();
+      const receiptAtExit = [...answers];
+      terminal.print(SHELL, '$ \x1b[?2004h');
+      await vi.advanceTimersByTimeAsync(2 * STAGE_PASTE_CAP_MS);
+      expect(terminal.typed()).toEqual([]);
+      expect(receiptAtExit).toEqual([false]);
+      expect(answers).toEqual([false]);
+      expect(terminal.status()).toBe('running');
+    },
+  );
+
+  test('returns the prompt without typing when Hermes never signals readiness', async () => {
+    useFakeStartupClock();
+    const { launch, answers } = sentFromBox('hermes');
+    const terminal = openTerminal({ launch });
+    await terminal.running();
+    expect(terminal.requests.create[0]?.launchCommand).toEqual({
+      executable: 'hermes',
+      args: ['chat'],
+    });
+    terminal.print(SHELL, 'Starting Hermes\r\n');
+    await vi.advanceTimersByTimeAsync(HERMES_CAP_MS);
+    expect(terminal.typed()).toEqual([]);
+    expect(answers).toEqual([false]);
+    await expect.element(unsent).not.toBeInTheDocument();
+  });
+
+  const pressing = (keys: string) => () => userEvent.keyboard(keys);
+  const pasting = (text: string) => async (input: Element) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    input.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+  };
+  test.for([
+    { cli: 'hermes', what: 'Ctrl+C', enter: pressing('{Control>}c{/Control}'), sends: '\x03' },
+    { cli: 'codex', what: 'Ctrl+C', enter: pressing('{Control>}c{/Control}'), sends: '\x03' },
+    { cli: 'hermes', what: 'Ctrl+\\', enter: pressing('{Control>}\\{/Control}'), sends: '\x1c' },
+    { cli: 'hermes', what: 'a paste holding Ctrl+C', enter: pasting('a\x03b'), sends: 'a\x03b' },
+  ] as const)(
+    'returns the text when $what interrupts $cli while it starts, and only that input reaches the shell',
+    async ({ cli, enter, sends }) => {
+      useFakeStartupClock();
+      const { launch, answers } = sentFromBox(cli, undefined, cli === 'codex');
+      const terminal = openTerminal({ launch });
+      await terminal.running();
+      await expect.element(terminal.input).toHaveFocus();
+      await enter(terminal.input.element());
+      await expect.poll(terminal.typed).toEqual([sends]);
+      terminal.print(SHELL, '$ \x1b[?2004h');
+      await vi.advanceTimersByTimeAsync(2 * HERMES_CAP_MS);
+      expect(terminal.typed()).toEqual([sends]);
+      expect(answers).toEqual([false]);
+      expect(terminal.status()).toBe('running');
+    },
+  );
 
   function refusingOnce(host: ReturnType<typeof terminalHost>) {
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -564,7 +664,47 @@ describe('a prompt sent from a box that waits to hear whether an agent CLI got i
     expect(carried(host)).toEqual([true, true]);
   });
 
+  test('is not there for a menu, whose terminal says the prompt was not sent and sends it on Restart terminal', async () => {
+    useFakeStartupClock();
+    const terminal = openTerminal({ launch: { prompt: PROMPT, cli: 'hermes', nonce: 1 } });
+    await terminal.running();
+    terminal.print(SHELL, 'Starting Hermes\r\n');
+    await vi.advanceTimersByTimeAsync(HERMES_CAP_MS);
+    await expect.element(unsent).toBeVisible();
+    expect(terminal.typed()).toEqual([]);
+
+    await unsent.getByRole('button', { name: 'Restart terminal' }).click();
+    await expect.poll(() => terminal.requests.start).toEqual([SHELL, 'live-terminal-2']);
+    await terminal.running();
+    await expect.element(unsent).not.toBeInTheDocument();
+    terminal.print('live-terminal-2', '\x1b[?2004h');
+    await vi.advanceTimersByTimeAsync(HERMES_CAP_MS);
+    expect(terminal.typed()).toEqual([`\x1b[200~${PROMPT}\x1b[201~\r`]);
+    await expect.element(unsent).not.toBeInTheDocument();
+  });
+
   const { trustPrompt, afterTrustAnswered } = CLAUDE_CODE_STARTUP_IN_UNTRUSTED_FOLDER;
+  test.for([
+    { launched: 'with a prompt', prompt: PROMPT, says: 'that it was not sent', unsentNotices: 1 },
+    { launched: 'without a prompt', prompt: null, says: 'nothing of one', unsentNotices: 0 },
+  ] as const)(
+    'is not there for a menu, whose terminal says $says, beside a dropped-file warning, when Claude started $launched and the person does not trust the folder',
+    async ({ prompt, unsentNotices }) => {
+      const terminal = openTerminal({ launch: { prompt, cli: 'claude', nonce: 1 } });
+      await terminal.running();
+      for (const chunk of [...trustPrompt, afterTrustAnswered[0]]) terminal.print(SHELL, chunk);
+      terminal.notify({ ptyId: SHELL, notice: 'launch-exited' });
+      dropFiles(terminal.box, ['a\nb.md']);
+      await expect.element(pathDrop).toBeVisible();
+      expect(unsent.elements()).toHaveLength(unsentNotices);
+      expect(terminal.status()).toBe('running');
+
+      if (unsentNotices === 0) return;
+      await unsent.getByRole('button', { name: 'Restart terminal' }).click();
+      await expect.poll(() => carried(terminal.host)).toEqual([true, true]);
+    },
+  );
+
   test.for(['linux', 'darwin', 'win32'] as const)(
     'returns the prompt after declining folder trust on %s and carries it on Restart terminal',
     async (platform) => {

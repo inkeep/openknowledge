@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { basename } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import {
@@ -11,7 +12,6 @@ import {
   shellSingleQuote,
   TERMINAL_SETTINGS_REL_RE,
   type TerminalLaunchCommand,
-  type TerminalShellFamily,
   terminalLaunchEnvSlots,
   WindowsShellLaunchError,
   type WindowsShellLaunchFailureReason,
@@ -28,7 +28,7 @@ import {
   launchWithoutBrainPin,
   withBrainPin,
 } from '../shared/brain-pin.ts';
-import type { TerminalSupportFileNoticeReason } from '../shared/bridge-contract.ts';
+import type { OkPtyNotice } from '../shared/bridge-contract.ts';
 import type { DesktopVariantName } from '../shared/desktop-variant.ts';
 import {
   composeOkChildEnv,
@@ -45,7 +45,11 @@ import {
   shellCommandArgs,
   shellSessionArgs,
 } from '../shared/terminal-shell.ts';
-import { prepareTerminalStartup, type TerminalStartup } from '../shared/terminal-startup.ts';
+import {
+  launchExitCommand,
+  prepareTerminalStartup,
+  type TerminalStartup,
+} from '../shared/terminal-startup.ts';
 import { programWindowsShellCanRun, windowsPathKey } from '../shared/windows-env.ts';
 import { gitBashBesideGitOnPath } from '../shared/windows-shells.ts';
 import { type ReadPtyCwds, readPtyCwds } from './pty-cwd.ts';
@@ -160,25 +164,7 @@ type PtySpawnErrorMessage =
       shellNeverAttached: true;
       exitCode: number | undefined;
     };
-type PtyShellNoticeMessage =
-  | {
-      type: 'shell-notice';
-      ptyId: string;
-      notice: 'shell-resolved';
-      shellFamily: TerminalShellFamily;
-    }
-  | {
-      type: 'shell-notice';
-      ptyId: string;
-      notice: 'support-file-degraded';
-      reason: TerminalSupportFileNoticeReason;
-    }
-  | {
-      type: 'shell-notice';
-      ptyId: string;
-      notice: 'chosen-shell-unavailable';
-      chosenShell: WindowsTerminalShell;
-    };
+type PtyShellNoticeMessage = OkPtyNotice & { type: 'shell-notice' };
 interface PtyShutdownStateMessage {
   type: 'shutdown-state';
   ptyId: string;
@@ -619,6 +605,7 @@ function composeShellLaunchArgs(
   launchCommand: string | TerminalLaunchCommand | undefined,
   managedBinDirs: readonly string[],
   launchEnv: Readonly<Record<string, string>> = {},
+  launchExitToken?: string,
 ): ShellLaunchArgs {
   if (platform === 'win32') {
     return {
@@ -628,7 +615,7 @@ function composeShellLaunchArgs(
               receivedProgramLookup: Object.keys(launchEnv).some(isProgramLookupSwitch),
             })
           : windowsSessionArgs(shell),
-      env: {},
+      env: launchExitToken ? { OK_TERMINAL_LAUNCH_EXIT_TOKEN: launchExitToken } : {},
     };
   }
   const sessionArgs = shellSessionArgs(platform, shell);
@@ -652,9 +639,10 @@ function composeShellLaunchArgs(
           terminalLaunchEnvSlots(launchCommand.env).map(({ slot }) => slot),
         )
       : '';
+  const exited = launchExitToken ? `${launchExitCommand(scriptShell, launchExitToken)}; ` : '';
   const script = commandWithManagedPath(
     scriptShell,
-    `${command}; ${unsetStep}exec ${shellSingleQuote(shell)} ${sessionArgs.join(' ')}`,
+    `${command}; ${exited}${unsetStep}exec ${shellSingleQuote(shell)} ${sessionArgs.join(' ')}`,
     binDirs,
   );
   if (!viaLaunchScript) return { args: shellCommandArgs(platform, shell, script), env: {} };
@@ -676,7 +664,7 @@ export function buildShellLaunch(
   launchCommand: string | TerminalLaunchCommand | undefined,
   managedBinDirs: readonly string[],
   env: Record<string, string>,
-  options: { systemProfile?: string; codexCommand?: string } = {},
+  options: { systemProfile?: string; codexCommand?: string; launchExitToken?: string } = {},
 ): TerminalStartup {
   const command =
     typeof launchCommand === 'object'
@@ -701,7 +689,7 @@ export function buildShellLaunch(
   const launchEnv = buildLaunchEnv(platform, env, launchCommand);
   return (
     prepareTerminalStartup(platform, shell, launchEnv, managedBinDirs, launch, options) ??
-    shellStartup(platform, shell, launchCommand, managedBinDirs, launchEnv)
+    shellStartup(platform, shell, launchCommand, managedBinDirs, launchEnv, options.launchExitToken)
   );
 }
 
@@ -711,6 +699,7 @@ function shellStartup(
   launchCommand: string | TerminalLaunchCommand | undefined,
   managedBinDirs: readonly string[],
   launchEnv: Record<string, string>,
+  launchExitToken?: string,
 ): TerminalStartup {
   const { args, env } = composeShellLaunchArgs(
     platform,
@@ -718,6 +707,7 @@ function shellStartup(
     launchCommand,
     managedBinDirs,
     launchEnv,
+    launchExitToken,
   );
   return {
     args,
@@ -1201,16 +1191,17 @@ export function setupPtyHost(deps: SetupPtyHostDeps): PtyHostHandle {
         ),
       };
     }
+    const launchExitToken =
+      launchCommand &&
+      (platform !== 'win32' || (shellFamily === 'bash' && typeof launchCommand === 'object'))
+        ? randomBytes(16).toString('hex')
+        : undefined;
     let startup: TerminalStartup;
     try {
-      startup = buildShellLaunch(
-        platform,
-        shell,
-        launchCommand,
-        managedBinDirs,
-        shellEnv,
-        message.codexCommand === undefined ? {} : { codexCommand: message.codexCommand },
-      );
+      startup = buildShellLaunch(platform, shell, launchCommand, managedBinDirs, shellEnv, {
+        codexCommand: message.codexCommand,
+        launchExitToken,
+      });
     } catch (error) {
       const launchFailure = error instanceof WindowsShellLaunchError ? error.reason : null;
       deps.logger?.warn({
@@ -1351,14 +1342,34 @@ export function setupPtyHost(deps: SetupPtyHostDeps): PtyHostHandle {
     if (launchCommand !== undefined && startup.launchIsForegroundJob)
       shellNames.set(pty, basename(shell));
     startupDisposers.set(pty, startup.dispose);
-    pty.onData((data) => {
-      startupTraces?.get(pty)?.receive(data, sessions.get(ptyId) === pty);
-      if (sessions.get(ptyId) !== pty) return;
+    const forward = (data: string): void => {
       cursorSyncGates.get(pty)?.observeOutput(data);
       post({ type: 'data', ptyId, data });
       startupTraces?.get(pty)?.forward(data);
+    };
+    let exitMarker = launchExitToken && `\x1b]777;ok-launch-ended;${launchExitToken}\x07`;
+    let partial = '';
+    pty.onData((data) => {
+      startupTraces?.get(pty)?.receive(data, sessions.get(ptyId) === pty);
+      if (sessions.get(ptyId) !== pty) return;
+      if (!exitMarker) return forward(data);
+      const output = partial + data;
+      partial = '';
+      if (output.includes(exitMarker)) {
+        const visible = output.replaceAll(exitMarker, '');
+        exitMarker = undefined;
+        post({ type: 'shell-notice', ptyId, notice: 'launch-exited' });
+        if (visible) forward(visible);
+        return;
+      }
+      const lastEscape = output.lastIndexOf('\x1b');
+      if (lastEscape < 0 || !exitMarker.startsWith(output.slice(lastEscape)))
+        return forward(output);
+      partial = output.slice(lastEscape);
+      if (lastEscape > 0) forward(output.slice(0, lastEscape));
     });
     pty.onExit((event) => {
+      if (partial && sessions.get(ptyId) === pty) forward(partial);
       disposeStartup(pty);
       const trace = startupTraces?.get(pty);
       trace?.exited();

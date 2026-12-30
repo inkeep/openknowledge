@@ -483,7 +483,8 @@ export function createTerminalManager(deps: TerminalManagerDeps): TerminalManage
           ? (raw as PtyHostOutgoingMessage)
           : null;
       case 'shell-notice':
-        return (m.notice === 'shell-resolved' && isTerminalShellFamily(m.shellFamily)) ||
+        return m.notice === 'launch-exited' ||
+          (m.notice === 'shell-resolved' && isTerminalShellFamily(m.shellFamily)) ||
           (m.notice === 'support-file-degraded' && isTerminalSupportFileNoticeReason(m.reason)) ||
           (m.notice === 'chosen-shell-unavailable' && isWindowsTerminalShell(m.chosenShell))
           ? (raw as PtyHostOutgoingMessage)
@@ -617,6 +618,8 @@ export function createTerminalManager(deps: TerminalManagerDeps): TerminalManage
             notice: message.notice,
             shellFamily: message.shellFamily,
           });
+        } else if (message.notice === 'launch-exited') {
+          pushNotice(handle, { ptyId: message.ptyId, notice: message.notice });
         } else if (message.notice === 'support-file-degraded') {
           pushNotice(handle, {
             ptyId: message.ptyId,

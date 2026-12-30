@@ -27,6 +27,7 @@ export function TerminalBannerStack({
 
 interface TerminalNoticeBannerProps {
   readonly testId: string;
+  readonly role?: 'status' | 'alert';
   readonly children: ReactNode;
   readonly icon?: ReactNode;
   readonly action?: ReactNode;
@@ -35,6 +36,7 @@ interface TerminalNoticeBannerProps {
 
 export function TerminalNoticeBanner({
   testId,
+  role = 'status',
   children,
   icon,
   action,
@@ -57,7 +59,7 @@ export function TerminalNoticeBanner({
   return (
     <div
       ref={reportFocusLostOnRemoval}
-      role="status"
+      role={role}
       data-testid={testId}
       className={cn('flex shrink-0 items-center', TERMINAL_NOTICE_CHROME_CLASS)}
     >

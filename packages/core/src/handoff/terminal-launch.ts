@@ -104,11 +104,13 @@ export function terminalLaunchEnvSlots(
 }
 
 const BASH_STRUCTURED_LAUNCH_SCRIPT =
+  `__ok_exit_token="\${OK_TERMINAL_LAUNCH_EXIT_TOKEN-}"; unset OK_TERMINAL_LAUNCH_EXIT_TOKEN; ` +
   `mapfile -d '' -t __ok_argv < <(printf '%s' "$1" | base64 -d); ` +
   `((\${#__ok_argv[@]})) || exit 1; ` +
   `mapfile -d '' -t __ok_env < <(printf '%s' "$2" | base64 -d); ` +
   `(for ((__ok_i = 0; __ok_i < \${#__ok_env[@]}; __ok_i += 2)); do __ok_slot="\${__ok_env[__ok_i + 1]}"; ` +
   `export "\${__ok_env[__ok_i]}=\${!__ok_slot}"; done; exec "\${__ok_argv[@]}"); ` +
+  `if [[ -n "$__ok_exit_token" ]]; then builtin printf '\\033]777;ok-launch-ended;%s\\007' "$__ok_exit_token"; fi; ` +
   `for ((__ok_i = 1; __ok_i < \${#__ok_env[@]}; __ok_i += 2)); do unset "\${__ok_env[__ok_i]}"; done; ` +
   `exec "$BASH" --login -i`;
 
@@ -419,7 +421,7 @@ export function buildTerminalInputBytes(text: string, bracketedPaste: boolean): 
 export const BRACKETED_PASTE_ENABLE_MARKER = '\x1b[?2004h';
 export const BRACKETED_PASTE_DISABLE_MARKER = '\x1b[?2004l';
 const HERMES_INJECT_DEBOUNCE_MS = 300;
-const HERMES_INJECT_CAP_MS = 4000;
+const HERMES_INJECT_CAP_MS = 12_000;
 const WINDOWS_INJECT_SETTLE_MS = 800;
 const WINDOWS_INJECT_CAP_MS = 4000;
 const WINDOWS_STARTUP_INJECTION: NonNullable<TerminalCliInfo['startupInjection']> = {

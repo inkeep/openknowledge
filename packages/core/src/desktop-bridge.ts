@@ -3732,6 +3732,10 @@ export function isTerminalSupportFileNoticeReason(
 export type OkPtyNotice =
   | {
       readonly ptyId: string;
+      readonly notice: 'launch-exited';
+    }
+  | {
+      readonly ptyId: string;
       readonly notice: 'shell-resolved';
       readonly shellFamily: TerminalShellFamily;
     }

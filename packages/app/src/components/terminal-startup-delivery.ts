@@ -23,7 +23,7 @@ export type PendingDelivery =
 
 export interface StartupDelivery {
   readonly read: (output: string) => void;
-  readonly cancel: () => void;
+  readonly cancel: (reason?: 'cli-exited' | 'interrupted') => void;
   readonly sawDialog: () => boolean;
 }
 
@@ -101,7 +101,9 @@ export function armStartupDelivery({
     onSettled(outcome);
   };
   const deliver = (): void => settle('deliver');
-  const drop = (reason: 'no-running-signature-after-answer' | 'cli-exited'): void => {
+  const drop = (
+    reason: 'no-running-signature-after-answer' | 'cli-exited' | 'interrupted' | 'not-ready',
+  ): void => {
     console.warn(
       JSON.stringify({ event: 'terminal-startup-text-dropped', ptyId, cli, kind, reason, capMs }),
     );
@@ -110,7 +112,13 @@ export function armStartupDelivery({
   const armFallbacks = (): void => {
     if (fallbacksArmed) return;
     fallbacksArmed = true;
-    capTimer = setTimeout(deliver, readyOnlyWhenRunning ? RUNNING_SIGNATURE_WAIT_MS : capMs);
+    capTimer = setTimeout(
+      () => {
+        if (kind === 'inject' && platform !== 'win32' && !readySeen) drop('not-ready');
+        else deliver();
+      },
+      readyOnlyWhenRunning ? RUNNING_SIGNATURE_WAIT_MS : capMs,
+    );
     if (marker === undefined && !readyOnlyWhenRunning) settleTimer = setTimeout(deliver, settleMs);
   };
   const showsReady = (text: string): boolean => {
@@ -167,7 +175,9 @@ export function armStartupDelivery({
       seen = seen.slice(-STARTUP_OUTPUT_SCAN_CHARS);
     },
     sawDialog: () => dialogSeen,
-    cancel() {
+    cancel(reason) {
+      if (settled) return;
+      if (reason !== undefined) return drop(reason);
       settled = true;
       clearTimers();
     },

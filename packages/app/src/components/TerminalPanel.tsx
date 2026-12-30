@@ -218,6 +218,7 @@ function focusIfUnclaimed(button: HTMLButtonElement | null): void {
 }
 
 const REPLAY_CHUNK_SIZE = 16 * 1024;
+const INTERRUPT_CHARACTERS = ['\x03', '\x1c'] as const;
 
 function writeReplay(term: Terminal, replay: string, done?: () => void): void {
   for (let start = 0; start < replay.length; start += REPLAY_CHUNK_SIZE) {
@@ -292,6 +293,7 @@ function TerminalSession({
   const [replayTrimmed, setReplayTrimmed] = useState(false);
   const [pathDropNotice, setPathDropNotice] = useState(false);
   const [manualSubmitNotice, setManualSubmitNotice] = useState(false);
+  const [unsentNotice, setUnsentNotice] = useState(false);
   const [chosenShellNotice, setChosenShellNotice] = useState<Extract<
     OkPtyNotice,
     { notice: 'chosen-shell-unavailable' }
@@ -322,6 +324,7 @@ function TerminalSession({
     setConnectionCli(null);
     setCliNotice(null);
     setManualSubmitNotice(false);
+    setUnsentNotice(false);
     setSupportFileNotice(null);
     setPathDropNotice(false);
     setReplayTrimmed(false);
@@ -358,13 +361,21 @@ function TerminalSession({
       if (document.visibilityState === 'visible') documentUnloading = false;
     };
     let stopWatchingStart: () => void = () => undefined;
+    let promptInCommand: StartupDelivery | undefined;
+    const sayUnsent = (): void => {
+      if (launch?.receipt === undefined) setUnsentNotice(true);
+    };
     const answerSender = (sent: boolean, scanner = startupDelivery): void => {
       if (!sent && scanner?.sawDialog()) declinedRef.current = true;
       stopWatchingStart();
       if (sent) textDeliveredRef.current = true;
       launch?.receipt?.settle(sent);
     };
-    const answerOnceShellRuns = (startedPtyId: string, cli: TerminalCli): void => {
+    const answerOnceShellRuns = (
+      startedPtyId: string,
+      cli: TerminalCli,
+      carriesPrompt: boolean,
+    ): void => {
       const scanner: StartupDelivery | undefined =
         startupDialogFor(cli) === undefined
           ? undefined
@@ -375,6 +386,7 @@ function TerminalSession({
               outputSeen: false,
               onSettled: (outcome) => answerSender(outcome === 'deliver', scanner),
             });
+      if (carriesPrompt) promptInCommand = scanner;
       const stopData = bridge.terminal.onData((msg) => {
         if (msg.ptyId !== startedPtyId) return;
         if (scanner === undefined) answerSender(true);
@@ -387,6 +399,7 @@ function TerminalSession({
       });
       stopWatchingStart = () => {
         stopWatchingStart = () => undefined;
+        promptInCommand = undefined;
         scanner?.cancel();
         stopData();
         stopExit();
@@ -402,6 +415,14 @@ function TerminalSession({
     const applyShellNotice = (notice: OkPtyNotice): void => {
       if (notice.notice === 'shell-resolved') {
         shellFamilyRef.current = notice.shellFamily;
+      } else if (notice.notice === 'launch-exited') {
+        if (delivery !== null) {
+          const active = startupDelivery ?? armDelivery(delivery);
+          active.cancel('cli-exited');
+        } else if (promptInCommand !== undefined) {
+          promptInCommand.cancel('cli-exited');
+          sayUnsent();
+        }
       } else if (notice.notice === 'support-file-degraded') {
         setSupportFileNotice(notice);
       } else {
@@ -746,6 +767,8 @@ function TerminalSession({
 
       term.onData((data) => {
         if (keyHeld) markTyped();
+        if (INTERRUPT_CHARACTERS.some((character) => data.includes(character)))
+          startupDelivery?.cancel('interrupted');
         sendInput(data);
       });
 
@@ -838,8 +861,7 @@ function TerminalSession({
       if (isWindowsStagedPaste) setManualSubmitNotice(true);
     };
 
-    const armDelivery = (pending: PendingDelivery): void => {
-      delivery = pending;
+    const armDelivery = (pending: PendingDelivery): StartupDelivery => {
       startupDelivery = armStartupDelivery({
         pending,
         platform: bridge.platform,
@@ -849,10 +871,12 @@ function TerminalSession({
           delivery = null;
           const delivers = outcome === 'deliver' && terminalInputEnabledRef.current;
           if (delivers) typeStartupText(pending);
+          else sayUnsent();
           answerSender(delivers);
           startupDelivery = undefined;
         },
       });
+      return startupDelivery;
     };
 
     const drainUntilAdopted = (keptPtyId: string): void => {
@@ -1019,13 +1043,13 @@ function TerminalSession({
       // STOP: attachSession installs onData/onExit before start() posts the spawn (terminal-manager.ts, same tick); once start() resolves, nothing below may await before armDelivery or the shell's first output outruns the scanner.
       rootFolder = result.folder ?? '';
       if (cliText !== undefined && launchCli !== undefined && pending === null)
-        answerOnceShellRuns(result.ptyId, launchCli);
+        answerOnceShellRuns(result.ptyId, launchCli, cliText.prompt !== null);
       attachSession(result.ptyId);
       await startSession(result.ptyId);
       if (!shellLive) answerSender(false);
       if (cancelled || sessionEnded) return;
       markInteractive();
-      if (pending !== null) armDelivery(pending);
+      if (delivery !== null) armDelivery(delivery);
     })().catch((err) => {
       console.error('[terminal] mount sequence failed:', err);
       if (cancelled || sessionEnded) return;
@@ -1185,6 +1209,20 @@ function TerminalSession({
           ) : (
             <TerminalCliUnverifiedBanner cli={cliNotice.cli} onDismiss={() => setCliNotice(null)} />
           )
+        ) : null}
+        {status === 'running' && unsentNotice ? (
+          <TerminalNoticeBanner
+            testId="terminal-unsent-notice-banner"
+            role="alert"
+            action={
+              <Button size="sm" className="shrink-0" onClick={() => onRestart(false)}>
+                {t`Restart terminal`}
+              </Button>
+            }
+            onDismiss={() => setUnsentNotice(false)}
+          >
+            {t`Couldn't send your prompt — please try again.`}
+          </TerminalNoticeBanner>
         ) : null}
         {status === 'running' ? (
           pathDropNotice ? (

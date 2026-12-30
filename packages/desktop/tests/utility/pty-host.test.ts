@@ -536,6 +536,64 @@ describe('setupPtyHost — create', () => {
 });
 
 describe('setupPtyHost — streaming', () => {
+  test.for([
+    { shell: '/bin/bash', platform: 'darwin' },
+    { shell: '/usr/bin/nu', platform: 'darwin' },
+    { shell: 'C:\\Program Files\\Git\\bin\\bash.exe', platform: 'win32' },
+  ] as const)(
+    '$shell reports a launch exit before forwarding shell readiness, stripping only its own split marker',
+    ({ shell, platform }) => {
+      const pty = makeFakePty();
+      const h = makeHarness({
+        pty,
+        platform,
+        env:
+          platform === 'win32'
+            ? { SystemRoot: 'C:\\Windows', ProgramFiles: 'C:\\Program Files' }
+            : { SHELL: shell, PATH: '/usr/bin' },
+        shellExists: (path) => path === shell,
+        pathProbe: () => null,
+        firstOnPath: (fileNames) => fileNames.map(() => null),
+        listDirectory: () => [],
+      });
+      const start = (ptyId: string) => {
+        h.fire(
+          CREATE({
+            ptyId,
+            launchCommand: { executable: 'hermes', args: ['chat'] },
+            ...(platform === 'win32' ? { cwd: 'C:\\project', windowsShell: 'git_bash' } : {}),
+          }),
+        );
+        const call = h.spawnCalls.at(-1);
+        const token =
+          platform === 'win32'
+            ? call?.options.env.OK_TERMINAL_LAUNCH_EXIT_TOKEN
+            : /ok-launch-ended;([0-9a-f]{32})/.exec(
+                call?.options.env.OK_TERMINAL_LAUNCH_SCRIPT ?? startupScript(call),
+              )?.[1];
+        expect(token).toMatch(/^[0-9a-f]{32}$/);
+        return `\x1b]777;ok-launch-ended;${token}\x07`;
+      };
+      const other = start('other');
+      pty.emitExit({ exitCode: 0 });
+      const marker = start('p1');
+      expect(marker).not.toBe(other);
+      const offset = h.posted.length;
+      pty.emitData('\x1b');
+      pty.emitData('[?2004h');
+      pty.emitData(other + 'finished' + marker.slice(0, 1));
+      pty.emitData(marker.slice(1, -2));
+      expect(rendererReceived(h, 'p1')).toBe('\x1b[?2004h' + other + 'finished');
+      pty.emitData(marker.slice(-2) + '\x1b[?2004h$ ');
+      expect(h.posted.slice(offset)).toEqual([
+        { type: 'data', ptyId: 'p1', data: '\x1b[?2004h' },
+        { type: 'data', ptyId: 'p1', data: other + 'finished' },
+        { type: 'shell-notice', ptyId: 'p1', notice: 'launch-exited' },
+        { type: 'data', ptyId: 'p1', data: '\x1b[?2004h$ ' },
+      ]);
+    },
+  );
+
   test('forwards shell output as data messages tagged with the ptyId', () => {
     const pty = makeFakePty();
     const h = makeHarness({ pty });
