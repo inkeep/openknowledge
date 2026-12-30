@@ -334,6 +334,7 @@ test('a page printed again just before its earlier print expires still limits wh
         stderr: '',
       },
       views.mark(),
+      undefined,
     );
     limits.push(views.lastNoted('conn-a', documentPath));
   });
@@ -347,6 +348,31 @@ test('a page printed again just before its earlier print expires still limits wh
   expect(printed).toMatchObject({ kind: 'ran', run: { stdout: '# Notes\n' } });
   expect(limits).toMatchObject([{ epoch: 'e1', seq: 2, shownThrough: 1 }]);
 });
+
+test.each([
+  { reads: 'without output', command: 'grep -q Notes notes.md', parallel: {}, version: 'e1~u1.1' },
+  { reads: 'with output', command: 'cat notes.md', parallel: { unshown: true }, version: 'e1.1' },
+])(
+  'the answer of a read $reads says what it showed itself, whatever a parallel command reads while it waits',
+  async ({ command, parallel, version }) => {
+    const views = new ConnectionViews(() => 1_000);
+    const documentPath = storedDocumentPath('notes.md');
+    const deps = depsSavingRevision3(views, () =>
+      views.remember('conn-a', [{ documentPath, version: { epoch: 'e1', seq: 1, ...parallel } }]),
+    );
+
+    const answer = await runExecCall(deps, {
+      command: `${command} && echo Ready > status.md`,
+      attribution,
+      connectionId: 'conn-a',
+    });
+
+    expect(answer).toMatchObject({
+      kind: 'ran',
+      report: { enrichedPaths: [{ path: 'notes.md', version }] },
+    });
+  },
+);
 
 test.each([
   { order: 'after the answer with the old page', oldEndsFirst: true, refused: false },
@@ -372,7 +398,7 @@ test.each([
       await replacementRead.promise;
       const run = await runBrainCommand({ ...input, connection: undefined });
       const reads = [{ path: 'notes.md', documentPath, version: { epoch: 'e2', seq: 1 } }];
-      if (connection) rememberReads(connection, { ...run, reads }, since);
+      if (connection) rememberReads(connection, { ...run, reads }, since, undefined);
       return run;
     };
     const call = (deps: ExecCallDeps, command: string) =>

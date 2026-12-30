@@ -63,6 +63,13 @@ describe('editing-period versions keep a uuid epoch', () => {
     },
   );
 
+  test.each([`${UUID}~1.3`, `${UUID}~u3.3`])(
+    '%j, a version that says what an agent was shown, decodes to the same position',
+    (version) => {
+      expect(decodeSqliteVersionId(version)).toEqual({ epoch: UUID, seq: 3 });
+    },
+  );
+
   test.each([
     encodeSqliteVersionId(`doc_${BODY}`, 3),
     `v.${encodeSqliteVersionId(UUID, 3)}`,

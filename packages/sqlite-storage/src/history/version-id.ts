@@ -58,5 +58,5 @@ export function decodeSqliteVersionId(version: string): WorkspaceVersionPosition
     position.seq < 1
   )
     return null;
-  return position;
+  return { epoch: position.epoch, seq: position.seq };
 }

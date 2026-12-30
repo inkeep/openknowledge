@@ -106,6 +106,7 @@ import { shareWaitingSpelling } from '../waiting-spelling.ts';
 import { wordsWithBlankBefore } from '../words-with-blank-before.ts';
 import {
   type BrainConnection,
+  type SeenDocument,
   type SeenHeadVersion,
   sessionsOf,
   shownShortOf,
@@ -538,6 +539,19 @@ function takesOutTextNotShown(
   );
 }
 
+function putsBackTextTakenOut(text: string, shown: Y.Doc, page: Y.Doc): boolean {
+  const [known, held] = [shown, page].map((doc) => doc.getText('source').toString());
+  const [base, theirs, own] = [known, held, text].map(wordsWithBlankBefore);
+  const [unseen, saved] = [theirs, own].map((side) => alignTokens(base, side));
+  const keeps = (index: number) =>
+    !saved.some(({ baseStart, baseEnd }) => baseStart <= index && index < baseEnd);
+  return unseen.some(({ baseStart, baseEnd }) =>
+    base
+      .slice(baseStart, baseEnd)
+      .some((word, offset) => word.trim() !== '' && keeps(baseStart + offset)),
+  );
+}
+
 export async function stagedUpdate(
   replay: Required<CollaborationPersistence>['replayStoredState'],
   document: StagedDocument,
@@ -617,7 +631,13 @@ export async function stagedUpdate(
           detail: documentStateLimitDetail(MAX_DOCUMENT_STATE_BYTES),
         },
       };
-    if (!ownWriters || !takesOutTextNotShown(staged.update, shown, ownWriters))
+    if (
+      !ownWriters ||
+      !(
+        takesOutTextNotShown(staged.update, shown, ownWriters) ||
+        putsBackTextTakenOut(document.text, shown, page)
+      )
+    )
       return { ...staged, heldPage };
     const text = ownWriters.size === 0 ? keepingTextNotShown(document, shown, page) : undefined;
     if (text === undefined) return { refusal: refusalOf('brain-changed', 'commit', pathOfPage) };
@@ -647,6 +667,7 @@ export interface StagedCommitRequest {
   readonly limitWrittenFiles?: true;
   readonly stdinDigest?: string;
   readonly connection?: BrainConnection;
+  readonly reads?: readonly SeenDocument[];
   readonly base?: ReadonlyMap<string, SeenHeadVersion>;
   readonly duplicateSince?: number;
   readonly expectedHeads?: readonly {
@@ -659,10 +680,14 @@ export interface StagedCommitRequest {
   }[];
 }
 
+export interface ShownCommit extends CommittedDocumentVersion {
+  readonly version: SeenHeadVersion;
+}
+
 export type StagedCommitOutcome =
   | {
       readonly kind: 'committed';
-      readonly committed: readonly CommittedDocumentVersion[];
+      readonly committed: readonly ShownCommit[];
       readonly docIds: Extract<ExecCatalogPlan, { ok: true }>['docIds'];
       readonly createdPaths: Extract<ExecCatalogPlan, { ok: true }>['createdPaths'];
       readonly links?: LinkRewriteReport;
@@ -1414,25 +1439,26 @@ async function commitStoredChanges(
       const preparedAs = new Map(
         preparedWrites.map((write) => [storedPath(write.documentName), write]),
       );
+      const read = new Map(
+        request.reads?.map(({ documentPath, version }) => [documentPath, version]),
+      );
+      const committed = outcome.committed.map((entry) => {
+        const { documentName, version } = entry;
+        const write = preparedAs.get(documentName);
+        const origin = write?.document.documentPath;
+        const before = { epoch: version.epoch, seq: version.seq - 1 };
+        const alsoShown = origin && [
+          base?.get(origin),
+          read.get(origin),
+          write?.staged.heldPage,
+          write?.document.shownWhole ? write.document.baseVersion : undefined,
+        ];
+        const shown = origin && shownShortOf(connection, origin, before, alsoShown);
+        return { ...entry, version: { ...version, ...shown } };
+      });
       connection?.views.remember(
         connection.id,
-        outcome.committed.map(({ documentName, version }) => {
-          const write = preparedAs.get(documentName);
-          const origin = write?.document.documentPath;
-          const before = { epoch: version.epoch, seq: version.seq - 1 };
-          const alsoShown = origin && [
-            base?.get(origin),
-            write?.staged.heldPage,
-            write?.document.shownWhole ? write.document.baseVersion : undefined,
-          ];
-          return {
-            documentPath: documentName,
-            version: {
-              ...version,
-              ...(origin && shownShortOf(connection, origin, before, alsoShown)),
-            },
-          };
-        }),
+        committed.map(({ documentName, version }) => ({ documentPath: documentName, version })),
       );
       await afterCommit(async () => {
         const settlement = plan.settle();
@@ -1468,7 +1494,7 @@ async function commitStoredChanges(
       });
       return {
         kind: 'committed',
-        committed: outcome.committed,
+        committed,
         docIds: plan.docIds,
         createdPaths: plan.createdPaths,
       };

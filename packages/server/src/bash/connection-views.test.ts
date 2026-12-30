@@ -155,6 +155,35 @@ describe('ConnectionViews', () => {
     );
   });
 
+  test.each([
+    {
+      note: { seq: 3, unshown: true },
+      named: { seq: 3, shownThrough: 1 },
+      known: { seq: 3, shownThrough: 1 },
+    },
+    { note: { seq: 4, unshown: true }, named: { seq: 3 }, known: { seq: 3 } },
+    { note: { seq: 3 }, named: { seq: 3, shownThrough: 1 }, known: { seq: 3 } },
+    {
+      note: { seq: 4, shownThrough: 1 },
+      named: { seq: 3 },
+      known: { seq: 3, shownThrough: 1 },
+    },
+  ])(
+    'a note that records nothing shown leaves the named version as it is, any other one decides: $note, $named',
+    ({ note, named, known }) => {
+      const views = new ConnectionViews(() => 1_000);
+      const documentPath = storedDocumentPath('plan.md');
+      views.remember('conn-a', [{ documentPath, version: { epoch: 'e1', ...note } }]);
+      const connection = { id: 'conn-a', views };
+
+      const base = new Map([['plan.md', { epoch: 'e1', ...named }]]);
+      expect(basesWithWhatWasShown(connection, base).get('plan.md')).toEqual({
+        epoch: 'e1',
+        ...known,
+      });
+    },
+  );
+
   test.each([false, true])(
     'commands that were refused put no limit on the version they read and take none from an older one (which a search gave the tool and has expired: %s)',
     (wasSearched) => {

@@ -383,3 +383,150 @@ test('a read of more than 50 files says its versions follow the order of the rea
     },
   ]);
 });
+
+describe('what a version in an answer says the agent has not seen', () => {
+  const PLAN = '/brain/plan.md';
+
+  function brainWith(files: Record<string, string>) {
+    const store = memoryStore(files);
+    const started = (connectionId?: string) => {
+      const { handler } = registeredExec(
+        store,
+        undefined,
+        undefined,
+        undefined,
+        {
+          persistence: {
+            replayStoredState: store.replayStoredState,
+            commitStagedWrites: async ({ writes }) => ({
+              kind: 'committed',
+              committed: writes.map(({ documentName, update }) => {
+                store.commit(documentName, update);
+                const seq = store.log(documentName).length;
+                return { documentName, version: { epoch: 'e1', seq } };
+              }),
+              unsettled: [],
+            }),
+          },
+        },
+        {
+          caller: () => ({
+            actor: 'agent-a',
+            onBehalfOf: 'alex',
+            session: 's',
+            ...(connectionId === undefined ? {} : { connectionId }),
+          }),
+        },
+      );
+      return handler;
+    };
+    return { store, started };
+  }
+
+  const callers = [
+    { caller: 'with a session', connectionId: 's' },
+    { caller: 'without a session', connectionId: undefined },
+  ];
+
+  test.each(callers)(
+    'an edit without output that names the version read keeps later words, $caller',
+    async ({ connectionId }) => {
+      const { store, started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+      store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'theirs\n'));
+
+      const edited = await started(connectionId)({
+        command: "sed -i 's/one/1/' plan.md",
+        base: { [PLAN]: 'e1.1' },
+      });
+      expect(edited.structuredContent).toMatchObject({
+        enrichedPaths: [{ path: PLAN, version: 'e1~1.3' }],
+      });
+
+      const rewritten = await started(connectionId)({
+        command: "printf '1\\nTWO\\n' > plan.md",
+        base: { [PLAN]: 'e1~1.3' },
+      });
+      expect(rewritten.structuredContent).toMatchObject({ exitCode: 0 });
+      expect(store.headText('plan.md')).toBe('1\nTWO\ntheirs\n');
+    },
+  );
+
+  test.each(
+    callers.flatMap((caller) => [
+      { ...caller, does: 'searches without output', command: 'grep -q one', version: 'e1~1.2' },
+      {
+        ...caller,
+        does: 'prints and edits',
+        command: "cat plan.md && sed -i 's/one/1/'",
+        version: 'e1.3',
+      },
+    ]),
+  )(
+    'a command that $does says how much of a newer page it showed, $caller',
+    async ({ connectionId, command, version }) => {
+      const { store, started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+      store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'theirs\n'));
+      store.catchUpMirror('plan.md');
+
+      const answer = await started(connectionId)({
+        command: `${command} plan.md`,
+        base: { [PLAN]: 'e1.1' },
+      });
+
+      expect(answer.structuredContent).toMatchObject({ enrichedPaths: [{ path: PLAN, version }] });
+    },
+  );
+
+  test('a rewrite from a version shown in part leaves out what somebody else took out', async () => {
+    const { store, started } = brainWith({ 'plan.md': 'one\ntwo\nthree\nfour\n' });
+    store.editAfterMirror('plan.md', (text) => text.delete('one\ntwo\n'.length, 'three\n'.length));
+    store.catchUpMirror('plan.md');
+    const exec = started('s');
+    await exec({ command: "sed -i 's/one/1/' plan.md", base: { [PLAN]: 'e1.1' } });
+
+    const rewritten = await exec({
+      command: "printf '1\\nMINE\\nthree\\nfour\\n' > plan.md",
+      base: { [PLAN]: 'e1~1.3' },
+    });
+
+    expect(rewritten.structuredContent).toMatchObject({ exitCode: 0 });
+    expect(store.headText('plan.md')).toBe('1\nMINE\nfour\n');
+  });
+
+  test('a rewrite from a version shown in part is refused when somebody else emptied the page', async () => {
+    const { store, started } = brainWith({ 'plan.md': 'one\ntwo\nthree\nfour\n' });
+    store.editAfterMirror('plan.md', (text) => text.delete(0, text.length));
+    store.catchUpMirror('plan.md');
+    const exec = started('s');
+    await exec({ command: "sed -i 's/one/1/' plan.md", base: { [PLAN]: 'e1.1' } });
+
+    const rewritten = await exec({
+      command: "printf '1\\nMINE\\nthree\\nfour\\n' > plan.md",
+      base: { [PLAN]: 'e1~1.3' },
+    });
+
+    expect(rewritten.structuredContent).toMatchObject({ error: { code: 'brain-changed' } });
+    expect(store.headText('plan.md')).toBe('');
+  });
+
+  test('a page read without output and moved in one command says so under its new path', async () => {
+    const { started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+
+    const moved = await started('s')({ command: 'cat plan.md > /dev/null && mv plan.md new.md' });
+
+    expect(moved.structuredContent).toMatchObject({
+      enrichedPaths: [{ path: '/brain/new.md', version: 'e1~u1.1' }],
+    });
+  });
+
+  test('a version whose limit is above the version itself is refused', async () => {
+    const { started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+
+    const refused = await started('s')({
+      command: "printf 'ONE\\n' > plan.md",
+      base: { [PLAN]: 'e1~4.1' },
+    });
+
+    expect(refused.structuredContent).toMatchObject({ error: { code: 'invalid-arguments' } });
+  });
+});

@@ -91,3 +91,28 @@ describe('document versions', () => {
     },
   );
 });
+
+describe('a page version that says how far its text was shown', () => {
+  const epoch = '2005d7fb-18a9-4947-81a8-0485151779a1';
+
+  test.each([
+    { shown: {}, token: `${epoch}.3` },
+    { shown: { shownThrough: 1 }, token: `${epoch}~1.3` },
+    { shown: { shownThrough: 3, unshown: true }, token: `${epoch}~u3.3` },
+  ])('$token reads back as it was written', ({ shown, token }) => {
+    expect(formatDocumentVersion(epoch, 3, shown)).toBe(token);
+    expect(parseDocumentVersion(token)).toEqual({ epoch, seq: 3, ...shown });
+    expect(isUrlPathSafeVersionId(token)).toBe(true);
+  });
+
+  test.each([`${epoch}~4.3`, `${epoch}~u4.3`])(
+    'refuses %j, whose limit is above the version',
+    (token) => {
+      expect(parseDocumentVersion(token)).toBeUndefined();
+    },
+  );
+
+  test('says nothing more once all of it was shown', () => {
+    expect(formatDocumentVersion(epoch, 3, { shownThrough: 3 })).toBe(`${epoch}.3`);
+  });
+});

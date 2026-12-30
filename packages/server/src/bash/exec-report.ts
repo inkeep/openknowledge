@@ -21,13 +21,10 @@ import { type EnrichedPath, LEGACY_EXEC_NAME } from '../mcp/brain/definitions/ex
 import { extractFirstHeading } from '../page-identity.ts';
 import { getLogger } from '../runtime-logger.ts';
 import type { LinkRewriteStop } from '../services/store-rename-references.ts';
-import type {
-  CommittedDocumentVersion,
-  HistoryReadRefusal,
-  StoredHeadVersion,
-  StoredTextAt,
-} from '../storage/providers.ts';
+import type { HistoryReadRefusal, StoredHeadVersion, StoredTextAt } from '../storage/providers.ts';
 import { registryLinkTargetKeys, type WriteTargetInventory } from '../write-advisory-links.ts';
+import type { ShownCommit } from './commit-staged.ts';
+import type { SeenHeadVersion } from './connection-views.ts';
 import {
   ASSET_LINK_SEARCH_LIMIT,
   type CrdtFileSystemDeps,
@@ -131,12 +128,16 @@ interface ExecReportDeps {
   readonly remoteMoves?: (input: RemoteMovesInput) => Promise<MovesReport>;
 }
 
+interface ShownRead extends ReadLogEntry {
+  readonly version: SeenHeadVersion | undefined;
+}
+
 interface ExecReportRequest {
-  readonly reads: readonly ReadLogEntry[];
+  readonly reads: readonly ShownRead[];
   readonly documents: StagedChanges['documents'];
   readonly movedDocs: StagedChanges['movedDocs'];
   readonly renamedFolders: StagedChanges['catalog']['renamedFolders'];
-  readonly committed: readonly CommittedDocumentVersion[];
+  readonly committed: readonly ShownCommit[];
   readonly createdPaths?: ReadonlyMap<DocumentPath, DocumentPath>;
   readonly relinked?: readonly DocumentPath[];
   readonly adviseReads: boolean;
@@ -334,11 +335,11 @@ function legacyExecStem(path: DocumentPath): string {
   return stem === '' || stem.endsWith('/') ? path : stem;
 }
 
-function readPathsOf(
-  reads: readonly ReadLogEntry[],
-  afterCommand: (read: ReadLogEntry) => ReadLogEntry = (read) => read,
-): Map<string, ReadLogEntry> {
-  const readPaths = new Map<string, ReadLogEntry>();
+function readPathsOf<Read extends ReadLogEntry>(
+  reads: readonly Read[],
+  afterCommand: (read: Read) => Read = (read) => read,
+): Map<string, Read> {
+  const readPaths = new Map<string, Read>();
   for (const read of reads.map(afterCommand)) {
     if (!readPaths.has(read.path)) readPaths.set(read.path, read);
   }
@@ -347,8 +348,8 @@ function readPathsOf(
 
 function readAfterCommand(
   movedDocs: ExecReportRequest['movedDocs'],
-  committed: ReadonlyMap<string, StoredHeadVersion>,
-): (read: ReadLogEntry) => ReadLogEntry {
+  committed: ReadonlyMap<string, SeenHeadVersion>,
+): (read: ShownRead) => ShownRead {
   const movedTo = new Map(movedDocs.map((move) => [move.from, move.to]));
   return (read) => {
     const moved = movedTo.get(read.documentPath);
@@ -437,7 +438,9 @@ export async function buildExecReport(
     enrichedPaths.push({
       path: read.path,
       [LEGACY_EXEC_NAME]: legacyExecStem(read.documentPath),
-      ...(read.version ? { version: versionToken(read.version) } : {}),
+      ...(read.version
+        ? { version: formatDocumentVersion(read.version.epoch, read.version.seq, read.version) }
+        : {}),
       ...identity,
       ...(sources === undefined
         ? {}

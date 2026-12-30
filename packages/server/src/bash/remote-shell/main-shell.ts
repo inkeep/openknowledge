@@ -297,7 +297,7 @@ export function createRemoteShell(
       throw new RemoteShellBusyError(reply.reason);
     }
     if (connection !== undefined && reply.run.refusal === undefined)
-      rememberReads(connection, reply.run, since);
+      rememberReads(connection, reply.run, since, input.base);
     const { held } = reply;
     const followUp: RemoteFollowUp | undefined = held && {
       release: () => held.release(),

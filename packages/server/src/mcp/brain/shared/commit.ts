@@ -1,12 +1,12 @@
 import type { RawWriterId } from '../../../agent-id.ts';
 import { normalizeSummary } from '../../../agent-write-summary.ts';
+import type { SeenHeadVersion } from '../../../bash/connection-views.ts';
 import {
   type ExecCallDeps,
   type ExecCallOutcome,
   type ExecCallRequest,
   runExecCall,
 } from '../../../bash/exec-call.ts';
-import type { StoredHeadVersion } from '../../../storage/providers.ts';
 import type { BrainCaller } from './caller.ts';
 import {
   type AgentPresenceWriter,
@@ -37,7 +37,7 @@ export interface ExecCommand {
   readonly cwd?: string;
   readonly rerun?: boolean;
   readonly advise?: boolean;
-  readonly base?: ReadonlyMap<string, StoredHeadVersion>;
+  readonly base?: ReadonlyMap<string, SeenHeadVersion>;
   readonly refuseUnreadOverwrites?: boolean;
   readonly refuseUnreadableFrontmatter?: boolean;
   readonly expectedHeads?: ExecCallRequest['expectedHeads'];

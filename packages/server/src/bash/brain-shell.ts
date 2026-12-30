@@ -19,10 +19,14 @@ import type {
 } from 'just-bash/browser';
 import { BUILT_IN_COMPONENTS } from '../component-reference.ts';
 import { BRAIN_ROOT, PREVIOUS_PROJECT_ROOT } from '../mcp/brain/shared/mount-root.ts';
-import type { StoredHeadVersion } from '../storage/providers.ts';
 import { type RecalledTexts, withBrainReadTexts } from './brain-read-text.ts';
 import { componentsCommand } from './components-command.ts';
-import { type BrainConnection, basesWithWhatWasShown, rememberReads } from './connection-views.ts';
+import {
+  type BrainConnection,
+  basesWithWhatWasShown,
+  rememberReads,
+  type SeenHeadVersion,
+} from './connection-views.ts';
 import {
   type AssetReadNote,
   CrdtFileSystem,
@@ -558,7 +562,7 @@ export interface BrainCommandInput {
   readonly stdin?: string;
   readonly cwd?: string;
   readonly connection?: BrainConnection;
-  readonly base?: ReadonlyMap<string, StoredHeadVersion>;
+  readonly base?: ReadonlyMap<string, SeenHeadVersion>;
   readonly expectedHeads?: CrdtFileSystemDeps['expectedHeads'];
   readonly readBudget?: ReadBudget;
   readonly signal?: AbortSignal;
@@ -932,7 +936,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     const destinations = changes.wrote.flatMap(({ op, path }) =>
       op === 'delete' || op === 'update' ? [] : withFoldersAbove(path),
     );
-    if (connection) rememberReads(connection, output, since);
+    if (connection) rememberReads(connection, output, since, base);
     return {
       ...output,
       refusal: undefined,

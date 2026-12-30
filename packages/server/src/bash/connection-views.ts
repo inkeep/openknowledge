@@ -7,6 +7,8 @@ import {
 } from '../storage/providers.ts';
 import type { BrainCommandResult } from './brain-shell.ts';
 
+type SilentOrPrinted = Pick<BrainCommandResult, 'stdout' | 'stderr'>;
+
 export interface SeenHeadVersion extends StoredHeadVersion {
   readonly shownThrough?: number;
   readonly unshown?: boolean;
@@ -397,45 +399,54 @@ export interface BrainConnection {
 }
 
 export function shownShortOf(
-  { id, views }: BrainConnection,
+  connection: BrainConnection | undefined,
   path: DocumentPath,
   { epoch, seq }: StoredHeadVersion,
   alsoShown: readonly (SeenHeadVersion | undefined)[] = [],
 ): Pick<SeenHeadVersion, 'shownThrough' | 'unshown'> {
-  const notes = [views.lastNoted(id, path), ...alsoShown].flatMap((note) =>
-    note?.epoch === epoch ? [note] : [],
-  );
+  const noted = connection?.views.lastNoted(connection.id, path);
+  const notes = [noted, ...alsoShown].flatMap((note) => (note?.epoch === epoch ? [note] : []));
   return whatWasShown(notes, seq);
 }
 
 export function basesWithWhatWasShown(
   { id, views }: BrainConnection,
-  base: ReadonlyMap<string, StoredHeadVersion>,
+  base: ReadonlyMap<string, SeenHeadVersion>,
 ): Map<string, SeenHeadVersion> {
   return new Map(
     [...base].map(([path, named]) => {
       const note = views.lastNoted(id, storedDocumentPath(path));
       const isKnown =
         note && wasAnswered(note) && note.epoch === named.epoch && named.seq <= note.seq;
-      return [path, isKnown ? { ...named, ...whatWasShown([note], named.seq) } : named];
+      if (!isKnown) return [path, named];
+      const { epoch, seq } = named;
+      const saysItself = named.shownThrough !== undefined || note.unshown;
+      return [path, { epoch, seq, ...whatWasShown(saysItself ? [note, named] : [note], seq) }];
     }),
   );
 }
 
+export function readsAsShown<Read extends SeenDocument>(
+  connection: BrainConnection | undefined,
+  { reads, stdout, stderr }: SilentOrPrinted & { readonly reads: readonly Read[] },
+  base: ReadonlyMap<string, SeenHeadVersion> | undefined,
+): (Read & SeenDocument)[] {
+  if (stdout !== '' || stderr !== '') return [...reads];
+  return reads.map((read) => {
+    const { documentPath, version } = read;
+    if (!version) return read;
+    const shown = shownShortOf(connection, documentPath, version, [base?.get(documentPath)]);
+    return { ...read, version: { ...version, ...shown } };
+  });
+}
+
 export function rememberReads(
   connection: BrainConnection,
-  { reads, stdout, stderr }: Pick<BrainCommandResult, 'reads' | 'stdout' | 'stderr'>,
+  output: Pick<BrainCommandResult, 'reads' | 'stdout' | 'stderr'>,
   since: number | undefined,
+  base: ReadonlyMap<string, SeenHeadVersion> | undefined,
 ): void {
-  const printedNothing = stdout === '' && stderr === '';
-  const seen = reads.map(({ documentPath, version }) => ({
-    documentPath,
-    version:
-      version && printedNothing
-        ? { ...version, ...shownShortOf(connection, documentPath, version) }
-        : version,
-  }));
-  connection.views.remember(connection.id, seen, since);
+  connection.views.remember(connection.id, readsAsShown(connection, output, base), since);
 }
 
 export function asLimit({ documentPath, version }: SeenDocument): SeenDocument {

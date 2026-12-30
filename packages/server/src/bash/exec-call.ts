@@ -39,7 +39,6 @@ import type {
   ResidentDocuments,
   StagedWriteFlash,
   StorageProviders,
-  StoredHeadVersion,
 } from '../storage/providers.ts';
 import { StagedPublicationUnsettledError } from '../storage/providers.ts';
 import { storedObjectBytes } from '../storage/stored-object-bytes.ts';
@@ -63,6 +62,8 @@ import {
   basesWithWhatWasShown,
   ConnectionViews,
   countAsRead,
+  readsAsShown,
+  type SeenHeadVersion,
 } from './connection-views.ts';
 import {
   type StagedStoredFile,
@@ -233,7 +234,7 @@ export interface ExecCallRequest {
   readonly connectionId?: string;
   readonly apiSession?: string;
   readonly derivedConnection?: boolean;
-  readonly base?: ReadonlyMap<string, StoredHeadVersion>;
+  readonly base?: ReadonlyMap<string, SeenHeadVersion>;
   readonly session?: string;
   readonly signal?: AbortSignal;
   readonly attribution: Omit<AgentWriteAttribution, 'session'>;
@@ -457,6 +458,7 @@ export async function runExecShellAndSave(
       missed ?? [],
       run.changes,
     );
+    const reads = readsAsShown(connection, run, base);
     const [written] = run.changes.documents;
     let writing = false;
     const writes = stagesWrites(run.changes);
@@ -480,6 +482,7 @@ export async function runExecShellAndSave(
         ...(request.limitWrittenFiles === true ? { limitWrittenFiles: true } : {}),
         stdinDigest,
         connection,
+        reads,
         base,
         writerIdentity: request.writerIdentity,
         suppliedWriterId: request.suppliedWriterId,
@@ -532,7 +535,7 @@ export async function runExecShellAndSave(
         ...(followUp === undefined ? {} : { remoteMoves: (input) => followUp.moves(input) }),
       },
       {
-        reads: run.reads,
+        reads,
         documents: run.changes.documents,
         movedDocs: run.changes.movedDocs,
         renamedFolders: run.changes.catalog.renamedFolders,
