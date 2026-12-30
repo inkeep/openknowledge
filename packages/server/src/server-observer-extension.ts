@@ -21,10 +21,11 @@ import {
   yXmlFragmentToProseMirrorRootNode,
 } from '@tiptap/y-tiptap';
 import * as Y from 'yjs';
+import { hasListBreak } from './bridge-fragment-only-state.ts';
 import { deriveFragmentFromYtext } from './bridge-intake.ts';
 import { isSystemDoc, isTextOnlyDoc } from './cc1-broadcast.ts';
 import { newFormsFor } from './changed-lines.ts';
-import { createDocCanonicalizer } from './doc-canonicalizer.ts';
+import { createDocCanonicalizer, createPageCanonicalizer } from './doc-canonicalizer.ts';
 import { identifiedLineageOfLoadedDoc } from './doc-lineage-guard.ts';
 import { seedEmptyFragment } from './empty-fragment-seed.ts';
 import { matchWikiLinks } from './link-syntax.ts';
@@ -500,23 +501,34 @@ function compareFragmentToSource(
       attached: { fragmentBody },
     };
   const embeds = watchEmbedLookups(check);
-  const canonicalize = createDocCanonicalizer(check.mdManager, {
-    ...embeds.resolvers,
-    documentPath: documentName,
-  });
+  const parseSurface = { ...embeds.resolvers, documentPath: documentName };
+  const canonicalize = createDocCanonicalizer(check.mdManager, parseSurface);
+  const readRespelledMarkup = (body: string) => check.mdManager.readRespelledMarkup(body);
   let canonicalSource: AttachedFragment['canonicalSource'];
   let canonicalizeAttempted = false;
-  const matches = isParseEquivalentBridge(
-    source,
-    rendered,
-    (body) => {
-      canonicalizeAttempted = true;
-      const canonical = canonicalize(body);
-      canonicalSource = { body, canonical };
-      return canonical;
-    },
-    (body) => check.mdManager.readRespelledMarkup(body),
-  );
+  const xmlFragment = doc.getXmlFragment('default');
+  const matches =
+    isParseEquivalentBridge(
+      source,
+      rendered,
+      (body) => {
+        canonicalizeAttempted = true;
+        const canonical = canonicalize(body);
+        canonicalSource = { body, canonical };
+        return canonical;
+      },
+      readRespelledMarkup,
+    ) ||
+    (hasListBreak(xmlFragment) &&
+      isParseEquivalentBridge(
+        source,
+        rendered,
+        createPageCanonicalizer(check.mdManager, parseSurface, {
+          schema: check.schema,
+          xmlFragment,
+        }),
+        readRespelledMarkup,
+      ));
   const attached: AttachedFragment =
     canonicalSource === undefined ? { fragmentBody } : { fragmentBody, canonicalSource };
   const embedsConsulted = embeds.consulted() ? { embedsConsulted: true as const } : {};

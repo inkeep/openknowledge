@@ -1,5 +1,6 @@
 import { type PmStructuralNode, spellLineEndings } from '@inkeep/openknowledge-core';
-import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
+import type { Node as PMNode } from '@tiptap/pm/model';
+import { withoutEscapeMarks } from './escape-marks.ts';
 
 const SPELLING_MARKS = new Set(['escapeMark', 'sourceLiteral']);
 const UNPRINTED_MARKS = new Set([...SPELLING_MARKS, 'commentThread']);
@@ -43,11 +44,6 @@ export function readsBackAll(texts: ReadonlySet<string>, reparsed: PmStructuralN
   const read = collectBlockTexts(reparsed, () => true, new Set());
   for (const text of texts) if (!read.has(text)) return false;
   return true;
-}
-
-export function withoutEscapeMarks(node: PMNode): PMNode {
-  if (node.isText) return node.mark(node.type.schema.marks.escapeMark.removeFromSet(node.marks));
-  return node.copy(Fragment.fromArray(node.children.map(withoutEscapeMarks)));
 }
 
 function escapedOffsets(page: PMNode): Set<number> {

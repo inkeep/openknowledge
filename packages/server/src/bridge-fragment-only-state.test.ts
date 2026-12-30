@@ -23,6 +23,7 @@ import {
   findXmlTextContaining,
   plainText,
   plainTextsContaining,
+  xmlTextContaining,
 } from './fragment-text.test-helper.ts';
 import { mdManager, schema } from './md-manager.ts';
 import { getMetrics } from './metrics.ts';
@@ -100,7 +101,7 @@ interface Rederived {
 
 function rederive(session: Session, next: string, typists: readonly Y.XmlText[] = []): Rederived {
   const derived = parse(next);
-  const target = withPreservedFragmentOnlyState(session.fragment, schema, derived);
+  const target = withPreservedFragmentOnlyState(session.fragment, schema, derived, next);
   const events = new Map<Y.XmlText, number>(typists.map((typist) => [typist, 0]));
   const listeners = typists.map((typist) => {
     const listener = (): void => {
@@ -145,20 +146,203 @@ function expectDerivedWins(session: Session, result: Rederived): void {
   expectSerializerInvisible(result);
 }
 
+test('an edit to the second of two identical steps survives a Markdown edit above the break', () => {
+  const page = seeded('1. Start\n2. Repeat\n\nPause\n\n3. Repeat\n4. End\n');
+  xmlTextContaining(page.fragment, 'Pause').delete(0, 5);
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(page.doc));
+  const lower = peer.getXmlFragment('default').get(2);
+  if (!(lower instanceof Y.XmlElement)) throw new Error('missing second list');
+  xmlTextContaining(lower, 'Repeat').insert(6, ' twice');
+
+  page.doc.transact(() => replaceRawBody(page.doc, '1. Begin\n2. Repeat\n\n\n3. Repeat\n4. End\n'));
+  Y.applyUpdate(page.doc, Y.encodeStateAsUpdate(peer));
+
+  expect(page.drained()).toBe('1. Begin\n2. Repeat\n\n\n3. Repeat twice\n4. End\n');
+});
+
+test('changing the step at one break leaves the next break and its numbering in place', () => {
+  const page = seeded('1) Begin\n2) Wash\n\nPause\n\n3) Dry\n4) Cut\n\nRest\n\n5) Serve\n');
+  xmlTextContaining(page.fragment, 'Pause').delete(0, 5);
+  xmlTextContaining(page.fragment, 'Rest').delete(0, 4);
+
+  rederive(page, '1) Begin\n2) Wash\n3) Dry well\n4) Cut\n\n\n5) Serve\n');
+
+  expect(page.drained()).toBe('1) Begin\n2) Wash\n3) Dry well\n4) Cut\n\n\n5) Serve\n');
+});
+
+test.each([
+  ['closing the gap', '- Red\n- Blue\n- Green\n'],
+  ['making the gap one line smaller', '- Red\n\n- Blue\n\n- Green\n'],
+  ['making the gap one line larger', '- Red\n- Blue\n\n\n\n- Green\n'],
+  ['spacing the bullets above it unevenly', '- Rose\n\n- Red\n- Blue\n\n\n- Green\n'],
+])('%s in the Markdown of two lists joins them on the page', (_, markdown) => {
+  const page = seeded('- Red\n- Blue\n\nNote\n\n- Green\n');
+  xmlTextContaining(page.fragment, 'Note').delete(0, 4);
+
+  rederive(page, markdown);
+
+  expect(page.projected().childCount).toBe(1);
+});
+
+function bulletsPerList(page: Session): number[] {
+  const bullets: number[] = [];
+  page.projected().descendants((node) => {
+    if (node.type.name === 'list') bullets.push(node.childCount);
+  });
+  return bullets;
+}
+
+test('closing the gap in the Markdown of two lists in an accordion joins them on the page', () => {
+  const page = seeded('<Accordion>\n\n- Red\n- Rose\n\nNote\n\n- Blue\n\n</Accordion>\n');
+  xmlTextContaining(page.fragment, 'Note').delete(0, 4);
+
+  rederive(page, '<Accordion>\n\n- Red\n- Rose\n- Blue\n\n</Accordion>\n');
+
+  expect(bulletsPerList(page)).toEqual([3]);
+});
+
+test.each([
+  ['in a Markdown callout', '> [!NOTE]\n> - Red\n> - Rose\n>\n> Note\n>\n> - Blue\n'],
+  ['in an accordion', '<Accordion>\n\n- Red\n- Rose\n\nNote\n\n- Blue\n\n</Accordion>\n'],
+  ['in a list item', '- Colors\n  - Red\n  - Rose\n\n  Note\n\n  - Blue\n'],
+  [
+    'below a component the app does not know',
+    '<Widget>\n\n- Pink\n\n</Widget>\n\n- Red\n- Rose\n\nNote\n\n- Blue\n',
+  ],
+  [
+    'below a component with a wrong end',
+    '<Widget>Pink</Other>\n\n- Red\n- Rose\n\nNote\n\n- Blue\n',
+  ],
+  ['with a sign that gets a backslash', '- Red\n- ~Rose\n\nNote\n\n- ~Blue\n'],
+  ['with a new empty bullet at the end', '- Red\n- Rose\n\nNote\n\n- Blue\n- \n'],
+  ['with a new empty to-do at the end', '- [ ] Red\n- [x] Rose\n\nNote\n\n- [ ] Blue\n- [ ] \n'],
+])('the break between two lists %s stays when other words change in the Markdown', (_, lists) => {
+  const page = seeded(`${lists}\nEnd\n`);
+  xmlTextContaining(page.fragment, 'Note').delete(0, 4);
+  const bullets = bulletsPerList(page);
+  const markdown = page.drained().replace('End', 'The end');
+
+  rederive(page, markdown);
+
+  expect(page.drained()).toBe(markdown);
+  expect(bulletsPerList(page)).toEqual(bullets);
+});
+
+test.each([
+  ['with a byte order mark', '\uFEFF- Red\n- Rose\n\n\n- Blue\n\nEnd\n'],
+  ['with Windows line endings', '- Red\r\n- Rose\r\n\r\n\r\n- Blue\r\n\r\nEnd\r\n'],
+  ['with carriage returns alone', '- Red\r- Rose\r\r\r- Blue\r\rEnd\r'],
+  ['with spaces behind its words', '- Red \n- Rose  \n\n \n- Blue \n\nEnd\n'],
+])('the break between two lists stays when the Markdown comes %s', (_, markdown) => {
+  const page = seeded('- Red\n- Rose\n\nNote\n\n- Blue\n');
+  xmlTextContaining(page.fragment, 'Note').delete(0, 4);
+
+  rederive(page, markdown);
+
+  expect(bulletsPerList(page)).toEqual([2, 1]);
+});
+
+const bullet = (text: string) => parse(`- ${text}\n`).child(0);
+const emptyLine = schema.nodes.paragraph.create();
+
+test.each([
+  {
+    what: 'the text below a quote changes',
+    blocks: [schema.nodes.blockquote.create(null, [bullet('Red'), emptyLine, bullet('Blue')])],
+    markdown: '> - Red\n>\n> - Blue\n\nEnd\n',
+    lists: [1, 1],
+  },
+  {
+    what: 'the bullet above an earlier break changes',
+    blocks: [bullet('Red'), emptyLine, bullet('Blue'), bullet('Green')],
+    markdown: '- Rose\n\n- Blue\n\n- Green\n',
+    lists: [2, 1],
+  },
+  {
+    what: 'a blank line comes between two bullets above it',
+    blocks: [parse('- Red\n- Blue\n').child(0), emptyLine, bullet('Green')],
+    markdown: '- Red\n\n- Blue\n\n\n- Green\n',
+    lists: [2, 1],
+  },
+  {
+    what: 'the bullets become numbers',
+    blocks: [bullet('Red'), emptyLine, bullet('Blue')],
+    markdown: '1. Red\n\n\n2. Blue\n',
+    lists: [1, 1],
+  },
+])('the last break between two lists stays when $what', ({ blocks, markdown, lists }) => {
+  const page = seeded(schema.nodes.doc.create(null, blocks));
+
+  rederive(page, markdown);
+
+  expect(page.drained()).toBe(markdown);
+  expect(bulletsPerList(page)).toEqual(lists);
+});
+
+test.each([
+  ['- Red\n\n* Blue\n', '- Red\n\n- Blue\n'],
+  ['1. Red\n\n1) Blue\n', '1. Red\n\n2. Blue\n'],
+])(
+  'two lists with different signs become one list once the Markdown gives them one sign: %j',
+  (source, markdown) => {
+    const page = seeded(source);
+
+    rederive(page, markdown);
+
+    expect(page.projected().childCount).toBe(1);
+  },
+);
+
+test.each([
+  ['on from new numbers', [2, 1], '5. Red\n6. Blue\n\n\n7. Green\n', [5, 7]],
+  ['on after a new step above', [2, 1], '1. Red\n2. Rose\n2. Blue\n\n\n3. Green\n', [1, 4]],
+  ['on although they begin with 1', [2, 1], '1. Red\n2. Blue\n\n\n1. Green\n', [1, 3]],
+  ['anew as before', [1, 2], '1. Red\n\n\n1. Blue\n2. Green\n\nEnd\n', [1, 1]],
+  ['anew after a new step above', [1, 2], '1. Rose\n1. Red\n\n\n1. Blue\n2. Green\n', [1, 1]],
+  ['on where they began anew before', [1, 2], '1. Red\n\n\n2. Blue\n3. Green\n', [1, 2]],
+])('the steps below a break count %s in the Markdown', (_, sizes, markdown, starts) => {
+  const [above, below] = sizes;
+  const steps = ['Red', 'Blue', 'Green'];
+  const list = (words: string[], start: number) =>
+    parse(words.map((word, i) => `${start + i}. ${word}\n`).join('')).child(0);
+  const lower = list(steps.slice(above), below === 1 ? 3 : 1);
+  const page = seeded(
+    schema.nodes.doc.create(null, [list(steps.slice(0, above), 1), emptyLine, lower]),
+  );
+
+  rederive(page, markdown);
+
+  const starting = page.projected().children.filter(({ type }) => type.name === 'list');
+  expect(starting.map(({ attrs }) => attrs.start)).toEqual(starts);
+});
+
+test('a space being typed on the first task below a break stays with that task', () => {
+  const page = seeded('- [ ] Wash\n- [x] Dry\n\nNote\n\n- [ ] Fold\n');
+  page.fragment.delete(1, 1);
+  typeAtEnd(page, 'Fold', ' ');
+
+  rederive(page, '- [x] Wash\n- [x] Dry\n\n- [ ] Fold\n');
+
+  expect(plainTextsContaining(page.fragment, 'Fold')).toEqual(['Fold ']);
+});
+
 describe('withPreservedFragmentOnlyState returns the derived node untouched', () => {
   test('when no paragraph or heading in the fragment ends in typed whitespace', () => {
     const session = seeded('- Bob: started\n- Carol: started\n');
-    const derived = parse('- Bob: started\n- Carol: started!\n');
+    const next = '- Bob: started\n- Carol: started!\n';
+    const derived = parse(next);
 
-    expect(withPreservedFragmentOnlyState(session.fragment, schema, derived)).toBe(derived);
+    expect(withPreservedFragmentOnlyState(session.fragment, schema, derived, next)).toBe(derived);
   });
 
   test('when the only trailing whitespace sits inside marked text', () => {
     const session = seeded('Intro\n\n- Bob: **started**\n- Carol: started\n');
     typeAtEnd(session, BOB, ' ');
-    const derived = parse('Intro\n\n- Bob: **started**\n- Carol: started!\n');
+    const next = 'Intro\n\n- Bob: **started**\n- Carol: started!\n';
+    const derived = parse(next);
 
-    expect(withPreservedFragmentOnlyState(session.fragment, schema, derived)).toBe(derived);
+    expect(withPreservedFragmentOnlyState(session.fragment, schema, derived, next)).toBe(derived);
   });
 });
 
@@ -421,10 +605,11 @@ describe('a re-derive keeps a typist trailing space the Y.Text change did not to
     const wide = `wide${' '.repeat(40_000)}gap`;
     const session = seeded(`Bob: started\n\n${wide}\n\nCarol: started\n`);
     typeAtEnd(session, BOB, ' ');
-    const derived = parse(`Bob: started\n\n${wide}\n\nCarol: started!\n`);
+    const next = `Bob: started\n\n${wide}\n\nCarol: started!\n`;
+    const derived = parse(next);
 
     const start = performance.now();
-    const target = withPreservedFragmentOnlyState(session.fragment, schema, derived);
+    const target = withPreservedFragmentOnlyState(session.fragment, schema, derived, next);
     const elapsed = performance.now() - start;
 
     expect(elapsed).toBeLessThan(250);

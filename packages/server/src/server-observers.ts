@@ -65,6 +65,7 @@ import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-ti
 import * as Y from 'yjs';
 import { forgetEditCaches, registerEditCaches } from './bridge-edit-caches.ts';
 import {
+  hasListBreak,
   noteTypingInSourceBlocks,
   withPreservedFragmentOnlyState,
   withSourceBlocksBeingTypedIn,
@@ -80,12 +81,12 @@ import {
 } from './bridge-watchdog.ts';
 import { isSystemDoc } from './cc1-broadcast.ts';
 import { connectionTraceLinks } from './connection-trace-registry.ts';
-import { createDocCanonicalizer } from './doc-canonicalizer.ts';
+import { createDocCanonicalizer, createPageCanonicalizer } from './doc-canonicalizer.ts';
+import { withoutEscapeMarks } from './escape-marks.ts';
 import {
   escapedTextBesideFormatting,
   readsBackAll,
   readsBackAsPage,
-  withoutEscapeMarks,
 } from './escaped-text-readback.ts';
 import { recordFrontmatterEditSurface } from './frontmatter-telemetry.ts';
 import {
@@ -920,9 +921,11 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       : undefined;
 
   const embedLookups = watchEmbedLookups(opts);
-  const canonicalizeBody = createDocCanonicalizer(mdManager, {
-    ...embedLookups.resolvers,
-    documentPath: opts.documentPath,
+  const parseSurface = { ...embedLookups.resolvers, documentPath: opts.documentPath };
+  const canonicalizeBody = createDocCanonicalizer(mdManager, parseSurface);
+  const canonicalizeWithListBreaks = createPageCanonicalizer(mdManager, parseSurface, {
+    schema,
+    xmlFragment,
   });
   const readRespelledMarkup = (body: string) => mdManager.readRespelledMarkup(body);
 
@@ -941,7 +944,10 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     ) {
       return true;
     }
-    const equivalent = isParseEquivalentBridge(left, right, canonicalize, readRespelledMarkup);
+    const equivalent =
+      isParseEquivalentBridge(left, right, canonicalize, readRespelledMarkup) ||
+      (hasListBreak(xmlFragment) &&
+        isParseEquivalentBridge(left, right, canonicalizeWithListBreaks, readRespelledMarkup));
     if (equivalent) {
       memoParseEquivalentLeft = left;
       memoParseEquivalentRight = right;
@@ -960,13 +966,12 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     !isRestingParseEquivalent(settledText, md);
 
   const readsBackAsFragment = (canonicalMd: string, fragment = xmlFragment): boolean => {
-    const read = schema.nodeFromJSON(
-      mdManager.parseWithFallback(parsedBodyOf(canonicalMd), observerParseOpts),
-    );
+    const body = parsedBodyOf(canonicalMd);
+    const read = schema.nodeFromJSON(mdManager.parseWithFallback(body, observerParseOpts));
     const page = yXmlFragmentToProseMirrorRootNode(fragment, schema);
     const besideNotes = (node: PMNode) => withoutNotes(withoutEscapeMarks(node).toJSON());
     return !structuralDivergence(
-      besideNotes(withPreservedFragmentOnlyState(fragment, schema, read)),
+      besideNotes(withPreservedFragmentOnlyState(fragment, schema, read, body)),
       besideNotes(page),
       isSpellingAttr,
     );
@@ -1490,7 +1495,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       };
 
       const spliceComputeStart = performance.now();
-      const parsePage = (body: string): PMNode =>
+      const parsePage = (body: string, listBreaksFrom?: string): PMNode =>
         withPreservedFragmentOnlyState(
           xmlFragment,
           schema,
@@ -1501,6 +1506,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             body,
             observerParseOpts,
           ),
+          listBreaksFrom,
         );
       const ordinarySplice = residualMergeEligible
         ? null
@@ -1530,7 +1536,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
               serializedNewPm.json,
               canonicalWitnessCoherent ? parsedBodyOf(lastSyncedCanonicalMd) : undefined,
               mdManager,
-              (body) => parsePage(body).toJSON(),
+              (body) => parsePage(body, body).toJSON(),
               () => telemetry.attributes({ 'observer.a.captured_splice_declined': 'parse-error' }),
             )
           : null;
@@ -1894,7 +1900,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         md,
         observerParseOpts,
       );
-      const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, shownNode);
+      const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, shownNode, parseBody);
 
       doc.transact(() => {
         const meta = { mapping: new Map(), isOMark: new Map() };
@@ -1913,7 +1919,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
       try {
         const shownBody = mdManager.serialize(
-          shownNode === pmNode ? parsedJson : shownNode.toJSON(),
+          derivedNode === pmNode ? parsedJson : derivedNode.toJSON(),
         );
         const shownYText = prependFrontmatter(frontmatter, fmBoundarySlot + shownBody);
         assertBridgeInvariant(md, shownYText, {

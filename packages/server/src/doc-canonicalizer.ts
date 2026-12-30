@@ -1,14 +1,14 @@
 import type { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import type { Schema } from '@tiptap/pm/model';
+import type * as Y from 'yjs';
+import { withPreservedFragmentOnlyState } from './bridge-fragment-only-state.ts';
 
 export type DocParseSurface = Pick<
   NonNullable<Parameters<MarkdownManager['parseWithFallback']>[1]>,
   'resolveEmbed' | 'resolveSize'
 > & { documentPath?: string };
 
-export function createDocCanonicalizer(
-  mdManager: MarkdownManager,
-  opts: DocParseSurface,
-): (body: string) => string {
+function createDocReader(mdManager: MarkdownManager, opts: DocParseSurface) {
   const parseOpts =
     opts.resolveEmbed && opts.documentPath
       ? {
@@ -17,6 +17,26 @@ export function createDocCanonicalizer(
           sourcePath: opts.documentPath,
         }
       : undefined;
-  return (body: string): string =>
-    mdManager.serialize(mdManager.parseWithFallback(body, parseOpts));
+  return (body: string) => mdManager.parseWithFallback(body, parseOpts);
+}
+
+export function createDocCanonicalizer(
+  mdManager: MarkdownManager,
+  opts: DocParseSurface,
+): (body: string) => string {
+  const read = createDocReader(mdManager, opts);
+  return (body) => mdManager.serialize(read(body));
+}
+
+export function createPageCanonicalizer(
+  mdManager: MarkdownManager,
+  opts: DocParseSurface,
+  { schema, xmlFragment }: { readonly schema: Schema; readonly xmlFragment: Y.XmlFragment },
+): (body: string) => string {
+  const read = createDocReader(mdManager, opts);
+  return (body) => {
+    const derived = schema.nodeFromJSON(read(body));
+    const page = withPreservedFragmentOnlyState(xmlFragment, schema, derived, body);
+    return mdManager.serialize(page.toJSON());
+  };
 }

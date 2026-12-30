@@ -225,7 +225,12 @@ export function composeAndWriteRawBody(
 
       const pendingBody = detect ? serializeFragmentBody(xmlFragment) : undefined;
 
-      const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, pmNode);
+      const derivedNode = withPreservedFragmentOnlyState(
+        xmlFragment,
+        schema,
+        pmNode,
+        parsedBodyOf(source),
+      );
 
       if (currentYText !== rawContent) {
         applyFastDiff(ytext, currentYText, rawContent);
@@ -282,7 +287,12 @@ export function replaceRawBody(
 
       const pendingBody = detect ? serializeFragmentBody(xmlFragment) : undefined;
 
-      const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, pmNode);
+      const derivedNode = withPreservedFragmentOnlyState(
+        xmlFragment,
+        schema,
+        pmNode,
+        parsedBodyOf(source),
+      );
 
       const currentText = ytext.toString();
       if (currentText !== rawContent) {
@@ -330,7 +340,12 @@ export function deriveFragmentFromYtext(
 
   const pendingBody = detect ? serializeFragmentBody(xmlFragment) : undefined;
 
-  const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, pmNode);
+  const derivedNode = withPreservedFragmentOnlyState(
+    xmlFragment,
+    schema,
+    pmNode,
+    parsedBodyOf(fullMd),
+  );
 
   const meta = { mapping: new Map(), isOMark: new Map() };
   updateYFragment(document, xmlFragment, derivedNode, meta);

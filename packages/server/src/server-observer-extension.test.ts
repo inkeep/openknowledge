@@ -21,7 +21,7 @@ import {
   replaceRawBody,
 } from './bridge-intake.ts';
 import { EMPTY_FRAGMENT_SEED_ORIGIN } from './empty-fragment-seed-origin.ts';
-import { withoutEscapeMarks } from './escaped-text-readback.ts';
+import { withoutEscapeMarks } from './escape-marks.ts';
 import {
   findXmlTextContaining,
   plainTextsContaining,
@@ -3221,6 +3221,27 @@ test('loading a Windows page that shows its blank lines reads its source as ofte
   const { calls, updates } = await loadCounting(spaced, {}, 'spaced');
   expect(calls.parse).toBe(without.calls.parse);
   expect(updates).toEqual([]);
+});
+
+test('a page that shows two lists where its Markdown has a gap opens in step with it, and an empty line at its end leaves every other line as it was', async () => {
+  const source = '* Milk\n* Bread\n\n* Soap\n\n- Red\n- Rose\n\n- Blue\n\nLast words\n';
+  const withNote = source.replace('- Blue', 'Note\n\n- Blue');
+  const store = verdictStore();
+  for (let opening = 0; opening < 2; opening += 1) {
+    const { document } = await load(
+      source,
+      withNote,
+      'notes',
+      mdManager,
+      { parseEquivalenceMemo: createParseEquivalenceMemo(store, 'build-1', 'rebuild-1') },
+      (stored) => stored.getXmlFragment('default').delete(2, 1),
+    );
+    expect(readBridgeAttachCheck(document)).toBe('parse-equivalent');
+
+    document.getXmlFragment('default').push([new Y.XmlElement('paragraph')]);
+
+    expect(document.getText('source').toString()).toBe(`${source}\n`);
+  }
 });
 
 const RESTING_ONLY_UNDER_PARSE_EQUIVALENCE = [

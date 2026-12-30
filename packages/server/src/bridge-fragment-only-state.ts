@@ -4,6 +4,7 @@ import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { type ChangeObject, diffArrays } from 'diff';
 import * as Y from 'yjs';
 import { withPreservedCommentThreadMarks } from './comments/mark-bridge.ts';
+import { withoutEscapeMarks } from './escape-marks.ts';
 import { mdManager } from './md-manager.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
 
@@ -40,6 +41,23 @@ function fragmentHoldsCarriableRun(node: Y.XmlFragment | Y.XmlElement): boolean 
     } else if (fragmentHoldsCarriableRun(child)) {
       return true;
     }
+  }
+  return false;
+}
+
+function isEmptyParagraph(block: Y.XmlElement): boolean {
+  return (
+    block.nodeName === 'paragraph' &&
+    block.toArray().every((child) => child instanceof Y.XmlText && child.length === 0)
+  );
+}
+
+export function hasListBreak(node: Y.XmlFragment | Y.XmlElement): boolean {
+  let above: string | undefined;
+  for (const child of node.toArray()) {
+    if (!(child instanceof Y.XmlElement) || isEmptyParagraph(child)) continue;
+    if ((above === 'list' && child.nodeName === 'list') || hasListBreak(child)) return true;
+    above = child.nodeName;
   }
   return false;
 }
@@ -113,6 +131,10 @@ function pairsAcross(part: ChangeObject<PMNode[]>, next: ChangeObject<PMNode[]> 
   return (part.removed && next.added) || (part.added && next.removed);
 }
 
+function sameItem(left: PMNode, right: PMNode): boolean {
+  return left.attrs.checked === right.attrs.checked && left.content.eq(right.content);
+}
+
 function carryMiddle(
   own: PMNode[],
   stripped: PMNode[],
@@ -126,7 +148,7 @@ function carryMiddle(
   const parts = diffArrays(stripped, derived, {
     comparator: (left, right) =>
       left.type.name === 'listItem' && left.type === right.type
-        ? left.attrs.checked === right.attrs.checked && left.content.eq(right.content)
+        ? sameItem(left, right)
         : left.eq(right),
     maxEditLength: MAX_MIDDLE_EDITS,
   });
@@ -217,15 +239,20 @@ function carry(own: PMNode, stripped: PMNode, derived: PMNode, insideRaw: boolea
   return sameBytesOrDerived(candidate, derived);
 }
 
-function withPreservedTrailingWhitespace(
+function withPreservedWhitespaceAndListBreaks(
   xmlFragment: Y.XmlFragment,
   schema: Schema,
   derived: PMNode,
+  body?: string,
 ): PMNode {
-  if (!fragmentHoldsCarriableRun(xmlFragment)) return derived;
+  const keepsBreaks = body !== undefined && hasListBreak(xmlFragment);
+  if (!fragmentHoldsCarriableRun(xmlFragment) && !keepsBreaks) return derived;
   const current = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema);
-  const target = carry(current, withoutCarriableRuns(current), derived, false);
-  if (!target.eq(derived)) setActiveSpanAttributes({ 'derive.whitespace.carried': true });
+  const stripped = withoutCarriableRuns(current);
+  const lists = keepsBreaks ? withListBreaks(stripped, derived, body) : derived;
+  if (current === stripped) return lists;
+  const target = carry(current, stripped, lists, false);
+  if (!target.eq(lists)) setActiveSpanAttributes({ 'derive.whitespace.carried': true });
   return target;
 }
 
@@ -283,6 +310,112 @@ function pairsInOrder(
     if (!removed) d += count;
   }
   return pairs;
+}
+
+function nodesOf(page: PMNode, name: string): PMNode[] {
+  const nodes: PMNode[] = [];
+  page.descendants((node) => {
+    if (node.type.name === name) nodes.push(node);
+    return !node.isTextblock;
+  });
+  return nodes;
+}
+
+function linesOf(markdown: string): string[] {
+  return markdown.split(/\r\n?|\n/).map(trimTrailingSpacesAndTabs);
+}
+
+function readsAsOneList(above: PMNode, below: PMNode): boolean {
+  if (above.type !== below.type || above.attrs.ordered !== below.attrs.ordered) return false;
+  return above.attrs.ordered
+    ? (above.attrs.listMarkerDelimiter ?? '.') === (below.attrs.listMarkerDelimiter ?? '.')
+    : (above.attrs.bulletMarker ?? '-') === (below.attrs.bulletMarker ?? '-');
+}
+
+function withListBreaks(own: PMNode, derived: PMNode, body: string): PMNode {
+  const breaks = new Map<PMNode, readonly PMNode[]>();
+  own.descendants((node, _pos, parent, i) => {
+    if (!parent || node.type.name !== 'list' || !node.firstChild) return !node.isTextblock;
+    let j = i - 1;
+    while (j >= 0 && parent.child(j).type.name === 'paragraph' && parent.child(j).childCount === 0)
+      j--;
+    if (j >= 0 && readsAsOneList(parent.child(j), node)) {
+      breaks.set(node.firstChild, parent.children.slice(j, i + 1));
+    }
+  });
+  if (breaks.size === 0) return derived;
+  const readings = new Map<PMNode, string>();
+  const reading = (item: PMNode): string => {
+    const { checked } = item.attrs;
+    const known =
+      readings.get(item) ??
+      readingOf(withoutEscapeMarks(item.type.create({ checked }, item.content)));
+    readings.set(item, known);
+    return known;
+  };
+  const isSame = (left: PMNode, right: PMNode) =>
+    sameItem(left, right) || reading(left) === reading(right);
+  const before = nodesOf(own, 'listItem');
+  const after = nodesOf(derived, 'listItem');
+  const pairs = pairsInOrder(before, after, isSame);
+  const reverse = pairsInOrder(before.toReversed(), after.toReversed(), isSame);
+  for (const [item, partner] of pairs) {
+    if (reverse.get(item) !== partner) pairs.delete(item);
+  }
+
+  function withChildren(node: PMNode, children: readonly PMNode[]): PMNode {
+    if (children.every((child, i) => child === node.child(i))) return node;
+    const attrs = 'sourceDirty' in node.attrs ? { ...node.attrs, sourceDirty: true } : node.attrs;
+    return node.type.create(attrs, children, node.marks);
+  }
+
+  function split(node: PMNode, isSpread: boolean): PMNode[] {
+    if (node.isLeaf || node.isTextblock) return [node];
+    const joined = withChildren(
+      node,
+      node.children.flatMap((child) => split(child, isSpread)),
+    );
+    if (node.type.name !== 'list') return [joined];
+    const parts: PMNode[] = [];
+    let { start } = node.attrs;
+    let from = 0;
+    const addPart = (to: number, onPage: PMNode) => {
+      const attrs = { ...node.attrs, start, spread: isSpread || onPage.attrs.spread };
+      parts.push(node.type.create(attrs, joined.children.slice(from, to)));
+      if (node.attrs.ordered) start += to - from;
+      from = to;
+    };
+    let below: PMNode | undefined;
+    for (let i = 1; i < node.childCount; i++) {
+      const match = pairs.get(node.child(i));
+      const lists = match && breaks.get(match);
+      if (!lists || pairs.get(node.child(i - 1)) !== lists[0].lastChild) continue;
+      const above = lists[0];
+      below = lists[lists.length - 1];
+      addPart(i, above);
+      parts.push(...lists.slice(1, -1));
+      const countedOn = below.attrs.start === above.attrs.start + above.childCount;
+      if (!countedOn && node.child(i).attrs.sourceOrdinal === below.attrs.start)
+        start = below.attrs.start;
+    }
+    if (!below) return [joined];
+    addPart(node.childCount, below);
+    return parts;
+  }
+
+  const written = linesOf(body.replace(/^\uFEFF/, ''));
+  const isWritten = (blocks: readonly PMNode[]) => {
+    const page = derived.type.create(null, blocks).toJSON();
+    const printed = mdManager.serialize(page, { skipFreshnessDerive: true });
+    return placesOf(written, linesOf(withoutLastLineBreaks(printed))).length > 0;
+  };
+  const blocks = derived.children.flatMap((block) => {
+    const parts = split(block, false);
+    if (parts[0] === block || isWritten(parts)) return parts;
+    const spread = split(block, true);
+    return isWritten(spread) ? spread : block;
+  });
+  return withChildren(derived, blocks);
 }
 
 function ownPartnersFor(
@@ -554,8 +687,9 @@ export function withPreservedFragmentOnlyState(
   xmlFragment: Y.XmlFragment,
   schema: Schema,
   pmNode: PMNode,
+  body?: string,
 ): PMNode {
-  return withPreservedTrailingWhitespace(
+  return withPreservedWhitespaceAndListBreaks(
     xmlFragment,
     schema,
     withPreservedTableState(
@@ -563,5 +697,6 @@ export function withPreservedFragmentOnlyState(
       schema,
       withPreservedCommentThreadMarks(xmlFragment, schema, pmNode),
     ),
+    body,
   );
 }

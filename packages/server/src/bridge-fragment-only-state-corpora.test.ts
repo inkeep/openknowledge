@@ -88,7 +88,7 @@ function rederiveTyped(source: string, from: DeriveSource): TypedRederive {
   doc.transact(() => typeSpaceAtEveryTextblockEnd(fragment));
   const typed = yXmlFragmentToProseMirrorRootNode(fragment, schema);
   const derived = DERIVE_SOURCES[from](typed, source);
-  return { derived, target: withPreservedFragmentOnlyState(fragment, schema, derived) };
+  return { derived, target: withPreservedFragmentOnlyState(fragment, schema, derived, source) };
 }
 
 describe.each(CORPORA)(

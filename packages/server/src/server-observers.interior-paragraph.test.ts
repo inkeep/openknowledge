@@ -11,7 +11,7 @@ import * as Y from 'yjs';
 import { applyDiskContentToDoc, FILE_WATCHER_ORIGIN } from './disk-content-intake.ts';
 import { mdManager, schema } from './md-manager.ts';
 import { getMetrics } from './metrics.ts';
-import { setupServerObservers } from './server-observers.ts';
+import { isFragmentSettledForPublication, setupServerObservers } from './server-observers.ts';
 import { stageFileContentInto } from './staged-file-content.ts';
 
 function shortcut(editor: Editor, name: string, key: string) {
@@ -152,6 +152,26 @@ function openPage(
   };
 }
 
+function typeAtTheEnd(page: Transform) {
+  page.insert(page.doc.content.size - 1, schema.text('!'));
+}
+
+function replaceWord(page: Transform, word: string, by: string) {
+  page.doc.descendants(({ text }, pos) => {
+    if (text === word) page.replaceWith(pos, pos + word.length, by ? schema.text(by) : []);
+  });
+}
+
+function deleteNote(page: Transform) {
+  replaceWord(page, 'Note', '');
+}
+
+function deleteEmptyLine(page: Transform) {
+  const { nodeSize } = page.doc.child(0);
+  expect(page.doc.child(1).childCount).toBe(0);
+  page.delete(nodeSize, nodeSize + 2);
+}
+
 test('Backspace between different bullet markers saves just the paragraph removal', () => {
   const { server, editor, ytext, sync, selectBlank } = openPage('- Fern\n\n\n* Gold\n');
   selectBlank();
@@ -203,6 +223,101 @@ test('Backspace removes a paragraph lifted between matching bullet markers', () 
   sync();
   expect(editor.state.doc.childCount).toBe(2);
   expect(ytext.toString()).toBe('- Red\n\n- Blue\n');
+});
+
+function openListInTwoParts(bullet: string) {
+  const page = openPage(`${bullet} Red\n${bullet} Blue\n\nNote\n\n${bullet} Green\n\nEnd\n`);
+  page.editPage(deleteNote);
+  expect(page.ytext.toString()).toBe(`${bullet} Red\n${bullet} Blue\n\n\n${bullet} Green\n\nEnd\n`);
+  return page;
+}
+
+test.each(
+  ['-', '*'].flatMap((bullet) =>
+    ['typed', 'saved to the file'].flatMap((how) =>
+      [
+        ['a blank line inside one part', '\n\n', '\n\n\n'],
+        ['a smaller gap', '\n', '\n\n'],
+        ['no gap', '\n', '\n'],
+      ].map((spacing) => [bullet, how, ...spacing]),
+    ),
+  ),
+)('between %s bullets, Markdown %s with %s keeps it after the next word on the page', (...row) => {
+  const [bullet, how, _, inside, between] = row;
+  const page = openListInTwoParts(bullet);
+  const markdown = `${bullet} Red${inside}${bullet} Blue${between}${bullet} Green\n\nThe end\n`;
+  if (how === 'typed') {
+    page.editSource((text) => {
+      text.delete(0, text.length);
+      text.insert(0, markdown);
+    });
+  } else {
+    page.refreshFromFile(markdown);
+  }
+  page.editPage(typeAtTheEnd);
+  expect(page.ytext.toString()).toBe(markdown.replace('end', 'end!'));
+});
+
+test('a list made right behind another one leaves the lines above as somebody spelled them', () => {
+  const source = `Begin\n\n${'- About ~20 days\n'.repeat(40)}\nThen\n\n- Red\n`;
+  const page = openPage(source);
+  page.editPage((next) => {
+    const { list, listItem, paragraph } = schema.nodes;
+    const bullet = listItem.create(null, paragraph.create(null, schema.text('Blue')));
+    next.insert(next.doc.content.size, list.create(null, bullet));
+  });
+  expect(page.ytext.toString()).toBe(`${source}\n- Blue\n`);
+});
+
+test('steps in a list item keep their uneven gaps from the Markdown after the next word on the page', () => {
+  const page = openPage('- Colors\n  - Red\n  - Blue\n  - Pink\n\n  Note\n\n  - Green\n\nEnd\n');
+  page.editPage(deleteNote);
+  page.editSource((text) => text.insert(text.toString().indexOf('  - Blue'), '\n'));
+  const markdown = page.ytext.toString();
+  page.editPage(typeAtTheEnd);
+  expect(page.ytext.toString()).toBe(markdown.replace('End', 'End!'));
+});
+
+test.each([
+  ['a list in two groups', '* Milk\n* Bread\n\n* Soap\n* Towels\n'],
+  ['a table with a short row', '| Item | Shop |\n| --- | --- |\n| Lamp |\n'],
+])(
+  'below a list with a gap, %s written in Markdown stays as written and an agent can go on',
+  (...row) => {
+    const [_, written] = row;
+    const page = openListInTwoParts('-');
+    page.editSource((text) => text.insert(text.length, `\n${written}`));
+    const markdown = page.ytext.toString();
+    expect(isFragmentSettledForPublication(page.server)).toBe(true);
+    page.editPage((next) => replaceWord(next, 'End', 'The end'));
+    expect(page.ytext.toString()).toBe(markdown.replace('End', 'The end'));
+  },
+);
+
+test.each([
+  [
+    'a Windows file',
+    'Begin\n\n- Red\n\n- Blue\n  goes on\n\nAbout ~20 colors\n'.replaceAll('\n', '\r\n'),
+  ],
+  [
+    'a file with its own spelling in them',
+    'Begin\n\n- Red\n\n- About ~5 blue\n\nAbout ~20 colors\n',
+  ],
+])('a word typed above two lists that touch leaves the rest of %s as written', (_, source) => {
+  const page = openPage(source);
+  page.editPage((next) => {
+    const [begin, list] = next.doc.children;
+    next.split(begin.nodeSize + 1 + list.child(0).nodeSize);
+  });
+  page.editPage((next) => replaceWord(next, 'Begin', 'The beginning'));
+  expect(page.ytext.toString()).toBe(source.replace('Begin', 'The beginning'));
+});
+
+test('a gap closed on the page closes in Markdown that someone has changed', () => {
+  const page = openListInTwoParts('-');
+  page.editSource((text) => text.insert(text.length - 1, '!'));
+  page.editPage(deleteEmptyLine);
+  expect(page.ytext.toString()).toBe('- Red\n- Blue\n\n- Green\n\nEnd!\n');
 });
 
 test('Filling a blank paragraph preserves source-only spacing in a loose list', () => {
