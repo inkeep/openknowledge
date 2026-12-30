@@ -6,10 +6,12 @@ import {
   type BrainSearchCorpus,
   type BrainSearchDocument,
   type BrainSearchKind,
+  brainSearchBasename,
   createBrainSearchCorpus,
   createBrainSearchDocument,
   MAX_BRAIN_SEARCH_LIMIT,
   searchBrainCorpus,
+  searchKey,
 } from '@inkeep/openknowledge-core/search/brain-search';
 import { isHiddenPath } from '@inkeep/openknowledge-core/util/doc-name';
 import { extensionOf } from '@inkeep/openknowledge-core/utils/extension';
@@ -29,6 +31,7 @@ import { listWikiLinkTargetHeadings } from '@/lib/document-versions-client';
 import { type DocumentListing, fetchDocumentListShared } from '@/lib/documents-fetch';
 import { listBacklinks, listForwardLinks } from '@/lib/link-graph-client';
 import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
+import { nameWordMatcher, searchNames } from '@/lib/name-search';
 import { followsWordLetter } from '../find-replace/literal-matcher';
 import { getPageListCache } from '../page-list-cache';
 import { placeCaretOnLineBelowPicture } from '../selection/place-caret';
@@ -121,9 +124,8 @@ export function filterPages(
       .map((entry) => entry.page);
   }
   const searchCorpus = getCachedPageSearchCorpus(pages);
-  return searchBrainCorpus(searchCorpus.corpus, query, {
+  return searchNames(searchCorpus.corpus, query, {
     intent: 'autocomplete',
-    scopes: ['page', 'folder', 'file'],
     limit: MAX_BRAIN_SEARCH_LIMIT,
   })
     .flatMap((result) => {
@@ -224,6 +226,23 @@ export function filterHeadings(headings: HeadingEntry[], anchorQuery: string): H
     .filter((heading) => !!heading);
 }
 
+export function matchesWikiLinkName(query: string, { documentPath: path, title, kind }: PageItem) {
+  const { address } = splitAlias(query);
+  const name = brainSearchBasename(path);
+  const dot = address.lastIndexOf('.');
+  const typed = address.slice(dot + 1).toLowerCase();
+  const extension = extensionOf(name);
+  const typesExtension =
+    dot > 0 && (typed === 'md' ? extension === typed : extension.startsWith(typed));
+  const match = nameWordMatcher(typesExtension ? address.slice(0, dot) : address)({
+    path,
+    name,
+    title: title === path || title === wikiLinkStem(path) ? name : title,
+    bodyIndexed: kind !== 'asset',
+  });
+  return match === 'whole' || match === 'prefix';
+}
+
 export function buildSuggestionItems(
   pages: PageItem[],
   query: string,
@@ -231,24 +250,34 @@ export function buildSuggestionItems(
   fallbackRow: FallbackRowKind = 'create',
 ): WikiLinkSuggestionItem[] {
   const filtered = filterPages(pages, query, context).filter((item) => item.kind !== 'folder');
-  if (filtered.length > 0) {
-    return filtered.map((item) =>
-      item.kind === 'asset'
-        ? {
-            kind: 'asset',
-            target: item.documentPath,
-            path: item.documentPath.replace(/^\//, ''),
-            title: item.title,
-          }
-        : { kind: 'page', documentPath: item.documentPath, title: item.title },
-    );
-  }
+  const matches = filtered.map<WikiLinkSuggestionItem>((item) =>
+    item.kind === 'asset'
+      ? {
+          kind: 'asset',
+          target: item.documentPath,
+          path: item.documentPath.replace(/^\//, ''),
+          title: item.title,
+        }
+      : { kind: 'page', documentPath: item.documentPath, title: item.title },
+  );
+  const typed = searchKey(query.trim());
+  if (
+    !typed ||
+    filtered.some(({ documentPath, title }) => {
+      const name = brainSearchBasename(documentPath);
+      return [documentPath, name, wikiLinkStem(documentPath), wikiLinkStem(name), title].some(
+        (value) => searchKey(value) === typed,
+      );
+    })
+  )
+    return matches;
 
   const attrs = buildUnresolvedWikiLinkAttrs(query);
-  if (!attrs) return [];
+  if (!attrs) return matches;
 
   const title = query.trim();
   return [
+    ...matches,
     {
       kind: fallbackRow,
       documentPath: attrs.target,
@@ -593,7 +622,14 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
         const { pages, context, notice } = await loadingPages;
         knownPages = pages;
         const fallbackRow = readLocalSingleFileHost() === null ? 'create' : 'link';
-        return { items: buildSuggestionItems(pages, query, context, fallbackRow), notice };
+        const items = buildSuggestionItems(pages, query, context, fallbackRow);
+        const first = items[0];
+        const last = items.at(-1);
+        if ((first?.kind === 'page' || first?.kind === 'asset') && last?.kind === fallbackRow) {
+          const page = first.kind === 'page' ? first : { ...first, documentPath: first.path };
+          if (!matchesWikiLinkName(query, page)) return { items, notice, initial: last };
+        }
+        return { items, notice };
       },
     };
   }

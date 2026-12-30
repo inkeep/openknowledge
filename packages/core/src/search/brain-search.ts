@@ -42,6 +42,7 @@ export interface BrainSearchResult {
 export interface BrainSearchOptions {
   intent?: BrainSearchIntent;
   ranking?: BrainSearchRanking;
+  matchName?: (document: BrainSearchDocument) => keyof typeof NAME_SCORE | undefined;
   scopes?: readonly BrainSearchScope[];
   limit?: number;
 }
@@ -62,6 +63,13 @@ export const DEFAULT_PATH_ONLY_RESULT_CAP = 4;
 
 const LEXICAL_BRACKET_FLOOR = 500;
 const PATH_SUBSTRING_BRACKET = 450;
+const NAME_SCORE = {
+  whole: LEXICAL_BRACKET_FLOOR + 3,
+  prefix: LEXICAL_BRACKET_FLOOR + 2,
+  initials: LEXICAL_BRACKET_FLOOR + 1,
+  swap: 1,
+};
+const OMNIBAR_PENALTY = { page: 0, folder: 3, file: 6 };
 
 const BRAIN_SEARCH_SCHEMA = {
   id: 'string',
@@ -153,6 +161,20 @@ const OVERLONG_ORAMA_WORD = new RegExp(
 function truncateOverlongWords(input: string): string {
   const lowered = input.toLowerCase();
   return lowered.replace(OVERLONG_ORAMA_WORD, (word) => word.slice(0, MAX_INDEXED_WORD_LENGTH));
+}
+
+const nameTokenizer = oramaTokenizer.createTokenizer({
+  language: 'english',
+  allowDuplicates: true,
+});
+
+export function brainSearchNameWords(input: string): string[] {
+  const text = truncateOverlongWords(input);
+  if (!WORD_SEGMENTER || !DROPPED_SCRIPT_CHAR.test(text))
+    return nameTokenizer.tokenize(text, undefined, undefined, false);
+  return [...WORD_SEGMENTER.segment(text)]
+    .filter((word) => word.isWordLike)
+    .map((word) => word.segment.slice(0, MAX_INDEXED_WORD_LENGTH));
 }
 
 function createBrainSearchTokenizer() {
@@ -659,8 +681,15 @@ export function searchBrainCorpus(
   const recency = recencyScorer(scopedDocuments);
   const candidates = new Map<string, BrainSearchDocument>();
 
+  const lexicalScores = new Map<string, number>();
   for (const document of scopedDocuments) {
-    if (lexicalScore(document, normalizedQuery) >= 0) {
+    let lexical = lexicalScore(document, normalizedQuery);
+    if (options.matchName && lexical <= LEXICAL_BRACKET_FLOOR && document.kind !== 'folder') {
+      const match = options.matchName(document);
+      if (match && !isHiddenPath(document.path)) lexical = Math.max(lexical, NAME_SCORE[match]);
+    }
+    if (lexical >= 0) {
+      lexicalScores.set(document.id, lexical);
       candidates.set(document.id, document);
     }
   }
@@ -703,12 +732,16 @@ export function searchBrainCorpus(
   const maxFullText = maxFullTextScore(candidates.values(), fullTextScores);
   const ranked = [...candidates.values()]
     .map((document) => {
-      const lexical = Math.max(0, lexicalScore(document, normalizedQuery));
+      const lexical = lexicalScores.get(document.id) ?? 0;
       const fullText = fullTextScores.get(document.id) ?? 0;
       const recencyScore = recency(document.modifiedTs);
+      const penalty =
+        options.matchName && intent === 'omnibar' && lexical ? OMNIBAR_PENALTY[document.kind] : 0;
       return {
         document,
-        score: combinedScore(ranking, lexical, fullText, recencyScore, document.kind, maxFullText),
+        score:
+          combinedScore(ranking, lexical, fullText, recencyScore, document.kind, maxFullText) -
+          penalty,
         signals: { lexical, fullText, recency: recencyScore },
       };
     })
@@ -716,5 +749,11 @@ export function searchBrainCorpus(
       if (a.score !== b.score) return b.score - a.score;
       return a.document.path.localeCompare(b.document.path);
     });
+  if (
+    options.matchName &&
+    intent === 'autocomplete' &&
+    scopedDocuments.every((doc) => doc.kind === 'file')
+  )
+    return ranked.slice(0, limit);
   return finalizeResults(preferCompleteBodies(ranked, matches), ranking, limit);
 }

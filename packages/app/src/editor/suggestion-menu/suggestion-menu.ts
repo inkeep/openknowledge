@@ -28,6 +28,7 @@ export type SuggestionPopupLabel =
 
 export interface SuggestionLookup<Item> {
   readonly items: readonly Item[];
+  readonly initial?: Item;
   readonly loading?: boolean;
   readonly notice?: string;
 }
@@ -214,7 +215,7 @@ export function suggestionMenu<Item>({
         });
         found = { ...next, items };
         const kept = highlighted();
-        const shown = kept ?? items[0];
+        const shown = kept ?? next.initial ?? items[0];
         highlight(shown === undefined ? null : itemKey(shown));
       }
 

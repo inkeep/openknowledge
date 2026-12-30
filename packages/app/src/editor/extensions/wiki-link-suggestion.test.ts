@@ -93,13 +93,17 @@ describe('buildSuggestionItems', () => {
     ]);
   });
 
-  test('returns matching pages when results exist', () => {
+  test('offers the typed name below a matching page unless that page has the exact name', () => {
     expect(buildSuggestionItems(pages, 'test')).toEqual([
       {
         kind: 'page',
         documentPath: 'test-doc.md',
         title: 'Test Document',
       },
+      expect.objectContaining({ kind: 'create', documentPath: 'test' }),
+    ]);
+    expect(buildSuggestionItems(pages, 'Test Document')).toEqual([
+      { kind: 'page', documentPath: 'test-doc.md', title: 'Test Document' },
     ]);
   });
 
@@ -137,6 +141,7 @@ describe('buildSuggestionItems', () => {
         path: 'docs/public/Wide.png',
         title: 'Wide.png',
       },
+      expect.objectContaining({ kind: 'create', documentPath: 'wide' }),
     ]);
   });
 
@@ -162,9 +167,10 @@ describe('buildSuggestionItems', () => {
     ]);
   });
 
-  test('a single-file window still lists matching pages instead of the insert row', () => {
+  test('a single-file window lists matching pages before the insert row', () => {
     expect(buildSuggestionItems(pages, 'release', undefined, 'link')).toEqual([
       { kind: 'page', documentPath: 'release-notes.md', title: 'Release Notes' },
+      expect.objectContaining({ kind: 'link', documentPath: 'release' }),
     ]);
   });
 });
@@ -984,4 +990,55 @@ test('a server without a link graph is not asked for link graph enrichment', asy
     globalThis.fetch = originalFetch;
     __resetServerCapabilitiesStoreForTests();
   }
+});
+
+test('a page can be linked by its initials despite an unrelated connected page', () => {
+  const page = { documentPath: 'staff.md', title: 'Équipe de bénévoles' };
+  const neighbor = { documentPath: 'team.md', title: 'Équipe' };
+  const context = { currentPath: null, connectedPaths: new Set([neighbor.documentPath]) };
+  const results = filterPages([neighbor, page], 'E\u0301db', context);
+  expect(results[0]).toBe(page);
+  expect(results.filter((item) => item === page)).toHaveLength(1);
+});
+
+test.each(['png', 'pdf'])('a matching %s name stays ahead of less complete page names', (ext) => {
+  const image: PageItem = {
+    kind: 'asset',
+    documentPath: `/Product plan.${ext}`,
+    title: `Product plan.${ext}`,
+  };
+  const many = Array.from({ length: 10 }, (_, i) => ({
+    documentPath: `work${i}.md`,
+    title: `Production planning ${i}`,
+  }));
+  expect(filterPages([...many, image], 'plan prod')[0]).toEqual(image);
+  expect(
+    filterPages(
+      [{ kind: 'asset', documentPath: `/lake-in-winter.${ext}`, title: `lake-in-winter.${ext}` }],
+      'liw',
+    ),
+  ).toHaveLength(1);
+});
+
+test('a Japanese page without spaces still leads pages with matching word beginnings', () => {
+  const first = { documentPath: 'plan.md', title: '新規開発計画' };
+  const many = Array.from({ length: 10 }, (_, i) => ({
+    documentPath: `work${i}.md`,
+    title: `開発者 計画案 ${i}`,
+  }));
+  expect(filterPages([...many, first], '開発 計画')[0]).toEqual(first);
+});
+
+test.each([
+  ['Dr. Smith visit notes', 'dsvn'],
+  ['v1.2 release plan', 'v2rp'],
+])('initials keep the words after a dot in %s', (title, query) => {
+  const page = { documentPath: `${title}.md`, title };
+  expect(filterPages([page], query)).toEqual([page]);
+});
+
+test('link suggestions keep the more relevant photo ahead of a page with the same prefix', () => {
+  const photo: PageItem = { kind: 'asset', documentPath: '/Lisbon.png', title: 'Lisbon.png' };
+  const page: PageItem = { kind: 'page', documentPath: 'notes.md', title: 'Lisbon trip notes' };
+  expect(filterPages([page, photo], 'lisbon')).toEqual([photo, page]);
 });

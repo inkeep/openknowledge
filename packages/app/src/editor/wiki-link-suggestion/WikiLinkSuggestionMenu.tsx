@@ -120,7 +120,8 @@ export function WikiLinkSuggestionMenu({
     return trimmedQuery ? t`No pages found for "${trimmedQuery}"` : t`No pages found`;
   }
 
-  const sharedTitles = sharedPageTitles(items);
+  const matches = items.filter((item) => item.kind !== 'create' && item.kind !== 'link');
+  const sharedTitles = sharedPageTitles(matches);
   return (
     <SuggestionList
       {...list}
@@ -137,11 +138,11 @@ export function WikiLinkSuggestionMenu({
       }
       renderItem={(item) => <SuggestionRow item={item} sharedTitles={sharedTitles} />}
       footer={
-        items.length >= MAX_SUGGESTIONS && (
+        matches.length >= MAX_SUGGESTIONS && (
           <div className="mt-1 border-t border-border px-2 py-1.5 text-xs text-muted-foreground">
             {listsHeadings
               ? t`Showing top ${items.length} headings — keep typing to narrow`
-              : t`Showing top ${items.length} matches — keep typing to narrow`}
+              : t`Showing top ${matches.length} matches — keep typing to narrow`}
           </div>
         )
       }

@@ -8,7 +8,7 @@ import { Editor } from '@tiptap/core';
 import { type ComponentType, useEffect, useState } from 'react';
 import type { RootOptions } from 'react-dom/client';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { setCommentsAvailable } from '@/comments/provider';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { Button } from '@/components/ui/base-button';
@@ -36,6 +36,7 @@ import {
 } from '@/lib/server-capabilities-store';
 import { __resetViewMenuStateForTests, setViewMenuState } from '@/lib/view-menu-state-store';
 import { skillsPage } from '@/test-utils/brain-stand-in.test-helper';
+import { centerOf, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import { replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { recordStatusMessages } from '../../tests/foundation/status-messages.test-helper';
@@ -483,19 +484,20 @@ test('typing on keeps the found rows until the new answer replaces them, and a m
 });
 
 test.each([
-  { keys: 'l{Enter}', opens: true },
-  { keys: 'l{Enter}{ArrowDown}', opens: false },
-  { keys: 'l{Enter}s', opens: false },
+  { keys: 'l{Enter}', movesPointer: false, marked: 'Orchard.md', opens: true },
+  { keys: 'l{Enter}', movesPointer: true, marked: 'Orchard.md', opens: true },
+  { keys: 'l{Enter}{ArrowDown}', movesPointer: false, marked: 'Walk.md', opens: false },
+  { keys: 'l{Enter}s', movesPointer: false, marked: 'Orchard.md', opens: false },
 ])(
-  'pressing $keys while search catches up opens the new match: $opens',
-  async ({ keys, opens }) => {
+  'pressing $keys while search catches up, pointer moving: $movesPointer, opens the first new match: $opens',
+  async ({ keys, movesPointer, marked, opens }) => {
     const later = Promise.withResolvers<void>();
     onTestFinished(() => later.resolve());
     const hit = (path: string) => ({ kind: 'document', path, snippet: 'Bluebells' });
     stubBrainSearch(async (_call, query) => {
       if (query === 'bluebel') return Response.json({ items: [hit('Garden.md'), hit('Walk.md')] });
       await later.promise;
-      return Response.json({ items: [hit('Walk.md')] });
+      return Response.json({ items: [hit('Orchard.md'), hit('Walk.md')] });
     });
     const dialog = await typeInPalette('bluebel');
     const row = (path: string) => dialog.getByTestId(`command-palette-nav-file-${path}`);
@@ -504,12 +506,20 @@ test.each([
     const start = currentRoute();
 
     await userEvent.keyboard(keys);
+    if (movesPointer) await row('Walk.md').hover();
     expect(currentRoute()).toBe(start);
+    if (opens) {
+      const searching = dialog.getByRole('status').filter({ hasText: 'Searching' });
+      await expect.element(searching).toBeVisible();
+    }
     later.resolve();
 
-    if (opens) await expect.poll(currentRoute).toContain('Walk.md');
+    if (opens) await expect.poll(currentRoute).toContain(marked);
     else {
-      await expect.element(row('Walk.md')).toHaveAttribute('aria-selected', 'true');
+      await expect
+        .element(dialog.getByRole('listbox'))
+        .toHaveAttribute('data-search-pending', 'false');
+      await expect.element(row(marked)).toHaveAttribute('aria-selected', 'true');
       expect(currentRoute()).toBe(start);
     }
   },
@@ -716,10 +726,13 @@ test('turning the tag filter on and off reads no settings, and a typed query the
 
 function typeThenPressBeforeTheRowsCatchUp(text: string, key: 'Enter' | 'ArrowDown'): string[] {
   const field = page.getByRole('combobox').element();
+  const marked = field.getAttribute('aria-activedescendant');
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, text);
   field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
   const rows = page.getByRole('option').elements();
   const rowNames = rows.map((row) => row.textContent ?? '');
+  expect(field.getAttribute('aria-activedescendant')).toBe(marked);
+  if (rows.length > 0) expect(rows.find((row) => row.ariaSelected === 'true')?.id).toBe(marked);
   field.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
   return rowNames;
 }
@@ -1436,4 +1449,374 @@ test('opening a passage announces no empty result while the search closes', asyn
   await expect.element(popup).not.toBeInTheDocument();
   expect(window.location.hash).toMatch(/^#\/Trip/);
   expect(messages).toEqual([]);
+});
+
+function sharedInitials() {
+  const pages = [
+    ['crew.md', 'Daily standup notes', 'doc_crew'],
+    ['lab.md', 'December survey numbers', 'doc_lab'],
+  ] as const;
+  return pageListDouble({
+    pages: new Set(pages.map(([path]) => path)),
+    pageTitles: new Map(pages.map(([path, title]) => [path, title])),
+    pageMeta: new Map(
+      pages.map(([path, , docId]) => [path, { docId, size: 1, modified: '2026-01-01' }]),
+    ),
+  });
+}
+
+const glossary = {
+  kind: 'document',
+  path: 'glossary.md',
+  title: 'Glossary',
+  snippet: 'DS and DSN',
+};
+
+test('clicking a result from the last answer opens it while the next answer is pending', async () => {
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  const calls = stubBrainSearch((_call, query) =>
+    query === 'ds' ? Response.json({ items: [glossary], truncated: true }) : later.promise,
+  );
+  const dialog = await typeInPalette('ds');
+  const row = dialog.getByTestId('command-palette-nav-file-glossary.md');
+  await expect.element(row).toHaveAttribute('aria-selected', 'true');
+  const notice = dialog.getByTestId('command-palette-brains-cap');
+  await expect.element(notice).toMatchTextContent('There are more matches');
+  await userEvent.fill(dialog.getByRole('combobox'), 'dsn');
+  await expect.poll(calls).toBe(2);
+  expect(notice.element()).toMatchTextContent('There are more matches');
+  expect(row.element()).toBeEnabled();
+  await row.click();
+  await expect.poll(currentRoute).toContain('glossary.md');
+});
+
+test.each(['before', 'after'])(
+  'Enter %s the new answer opens the name marked as typing continues',
+  async (when) => {
+    listing = sharedInitials();
+    const later = Promise.withResolvers<Response>();
+    onTestFinished(() => later.resolve(Response.json({ items: [] })));
+    const calls = stubBrainSearch((_call, query) =>
+      query === 'ds' ? Response.json({ items: [glossary] }) : later.promise,
+    );
+    const dialog = await typeInPalette('ds');
+    const rows = dialog.getByRole('group', { name: 'Search' }).getByRole('option');
+    await expect.element(rows.first()).toMatchTextContent('Glossary');
+    await userEvent.keyboard('n');
+    await expect.poll(calls).toBe(2);
+    expect(dialog.getByRole('listbox').element()).toHaveAttribute('data-search-pending', 'true');
+    expect(rows.first().element()).toMatchTextContent('Daily standup notes');
+    if (when === 'after') {
+      later.resolve(Response.json({ items: [glossary] }));
+      await expect
+        .element(dialog.getByRole('listbox'))
+        .toHaveAttribute('data-search-pending', 'false');
+    }
+    await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(currentRoute).toContain('crew.md');
+  },
+);
+test('Enter behind a whole name opens that page, also when the shorter word found a newer page first', async () => {
+  const [minutes, old] = ['Minutes 12.md', 'Minutes 12 (old).md'];
+  listing = pageListDouble({ pages: new Set([minutes, old]) });
+  const answered = (...paths: string[]) =>
+    Response.json({ items: paths.map((path) => ({ kind: 'document', path, title: path })) });
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(answered()));
+  stubBrainSearch((_call, query) => (query === 'Minutes' ? answered(old, minutes) : later.promise));
+  const dialog = await typeInPalette('Minutes');
+  const row = (path: string) => dialog.getByTestId(`command-palette-nav-file-${path}`);
+  const rows = dialog.getByRole('group', { name: 'Search' }).getByRole('option');
+  await expect.element(rows.first()).toMatchTextContent(old);
+
+  await userEvent.fill(dialog.getByRole('combobox'), 'Minutes 12');
+  await expect.element(row(minutes)).toHaveAttribute('aria-selected', 'true');
+  later.resolve(answered(minutes, old));
+  await expect
+    .poll(() => dialog.element().querySelector('[data-search-pending="true"]'))
+    .toBeNull();
+  await expect.element(row(minutes)).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{Enter}');
+
+  expect(decodeURIComponent(currentRoute())).toBe(`#/${minutes}`);
+});
+
+test.each(['arrow', 'pointer'])(
+  'a second name chosen by %s keeps its place when excerpts arrive',
+  async (mode) => {
+    listing = sharedInitials();
+    const later = Promise.withResolvers<Response>();
+    onTestFinished(() => later.resolve(Response.json({ items: [] })));
+    const calls = stubBrainSearch(() => later.promise);
+    const dialog = await typeInPalette('dsn');
+    await expect.poll(calls).toBe(1);
+    const rows = dialog.getByRole('group', { name: 'Search' }).getByRole('option');
+    const second = dialog.getByTestId('command-palette-nav-file-lab.md');
+    expect(rows.nth(1).element()).toMatchTextContent('December survey numbers');
+    if (mode === 'arrow') await userEvent.keyboard('{ArrowDown}');
+    else await second.hover();
+    await expect.element(second).toHaveAttribute('aria-selected', 'true');
+    later.resolve(Response.json({ items: [glossary] }));
+    await expect
+      .element(dialog.getByRole('listbox'))
+      .toHaveAttribute('data-search-pending', 'false');
+    expect(rows.nth(1).element()).toMatchTextContent('December survey numbers');
+    await expect.element(second).toHaveAttribute('aria-selected', 'true');
+    await expect.element(rows.nth(2)).toMatchTextContent('DS and DSN');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(currentRoute).toContain('lab.md');
+  },
+);
+
+test.each([
+  { query: 'filed', guess: 'Field', enter: 'before' },
+  { query: 'filed', guess: 'Field', enter: 'after' },
+  { query: 'wam', guess: 'Swamp', enter: 'before' },
+])(
+  'Enter $enter the answer to $query opens the passage with that word, not the guess $guess',
+  async ({ query, guess, enter }) => {
+    listing = pageListDouble({
+      pages: new Set([`${guess}.md`]),
+      pageMeta: new Map([[`${guess}.md`, { docId: 'doc_guess', modified: '2026-01-01', size: 1 }]]),
+    });
+    const later = Promise.withResolvers<Response>();
+    onTestFinished(() => later.resolve(Response.json({ items: [] })));
+    const calls = stubBrainSearch(() => later.promise);
+    const dialog = await typeInPalette(query);
+    await expect.poll(calls).toBe(1);
+    const rows = dialog.getByRole('group', { name: 'Search' }).getByRole('option');
+    await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
+    expect(rows.first().element()).toMatchTextContent(guess);
+    const start = currentRoute();
+    if (enter === 'before') await userEvent.keyboard('{Enter}');
+    expect(currentRoute()).toBe(start);
+    later.resolve(Response.json({ items: [{ ...glossary, snippet: `Expenses ${query}` }] }));
+    if (enter === 'after') {
+      await expect.element(rows.first()).toMatchTextContent(`Expenses ${query}`);
+      expect(rows.first().element()).toHaveAttribute('aria-selected', 'true');
+      await userEvent.keyboard('{Enter}');
+    }
+    await expect.poll(currentRoute).toContain('glossary.md');
+  },
+);
+
+test('a second name chosen in the same moment as the last letter keeps its place when excerpts arrive', async () => {
+  listing = sharedInitials();
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  stubBrainSearch((_call, query) =>
+    query === 'ds' ? Response.json({ items: [glossary] }) : later.promise,
+  );
+  const dialog = await typeInPalette('ds');
+  const rows = dialog.getByRole('group', { name: 'Search' }).getByRole('option');
+  await expect.element(rows.first()).toMatchTextContent('Glossary');
+  await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
+
+  typeThenPressBeforeTheRowsCatchUp('dsn', 'ArrowDown');
+  await expect.element(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
+  expect(rows.nth(1).element()).toMatchTextContent('December survey numbers');
+  later.resolve(Response.json({ items: [glossary] }));
+
+  await expect.element(dialog.getByRole('listbox')).toHaveAttribute('data-search-pending', 'false');
+  expect(rows.nth(1).element()).toMatchTextContent('December survey numbers');
+  expect(rows.nth(1).element()).toHaveAttribute('aria-selected', 'true');
+});
+
+test('initials open a listed picture even when content search has no hits', async () => {
+  listing = pageListDouble({ assetPaths: new Set(['photos/lake-in-winter.png']) });
+  const calls = stubBrainSearch(() => Response.json({ items: [] }));
+  const dialog = await typeInPalette('liw');
+  await expect.poll(calls).toBe(1);
+  await expect.element(dialog.getByRole('listbox')).toHaveAttribute('data-search-pending', 'false');
+  const row = dialog.getByTestId('command-palette-nav-file-photos/lake-in-winter.png');
+  expect(row.element()).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{Enter}');
+  expect(currentRoute()).toBe('#/__asset__/photos/lake-in-winter.png');
+});
+
+test('two Down presses stay among current names when the last answer contains unrelated pages', async () => {
+  const paths = ['Design A.md', 'Design B.md', 'Design C.md'];
+  listing = pageListDouble({
+    pages: new Set(paths),
+    pageMeta: new Map(
+      paths.map((path, i) => [path, { docId: `design${i}`, size: 1, modified: '2026-01-01' }]),
+    ),
+  });
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  const answer = (paths: string[]) =>
+    Response.json({ items: paths.map((path) => ({ kind: 'document', path })) });
+  const calls = stubBrainSearch((_call, query) =>
+    query === 'launch' ? answer(['Launch A.md', 'Launch B.md', 'Launch C.md']) : later.promise,
+  );
+  const dialog = await typeInPalette('launch');
+  const rows = dialog.getByRole('group', { name: 'Search' }).getByRole('option');
+  await expect.element(rows.first()).toMatchTextContent('Launch A');
+  await userEvent.fill(dialog.getByRole('combobox'), 'Design');
+  await expect.poll(calls).toBe(2);
+  await expect.element(rows.nth(2)).toMatchTextContent('Design C');
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+  later.resolve(answer(paths));
+  await expect.element(dialog.getByRole('listbox')).toHaveAttribute('data-search-pending', 'false');
+  expect(rows.elements().map((row) => row.getAttribute('data-value'))).toEqual(
+    paths.map((path) => `file ${path}`),
+  );
+  expect(rows.nth(2).element()).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{ArrowUp}{Enter}');
+  expect(decodeURIComponent(currentRoute())).toBe('#/Design B.md');
+});
+
+test.each([
+  { answer: 'finds a passage', opens: 'glossary.md' },
+  { answer: 'fails', opens: 'Envelopes.md' },
+])('Enter waits while the only name matches just one word, then search $answer', async (row) => {
+  listing = pageListDouble({
+    pages: new Set(['Envelopes.md']),
+    pageMeta: new Map([
+      ['Envelopes.md', { docId: 'doc_envelopes', modified: '2026-01-01', size: 1 }],
+    ]),
+  });
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  const calls = stubBrainSearch(() => later.promise);
+  const query = 'envelopes on Tuesday';
+  const dialog = await typeInPalette(query);
+  await expect.poll(calls).toBe(1);
+  const partial = dialog.getByTestId('command-palette-nav-file-Envelopes.md');
+  await expect.element(partial).toHaveAttribute('aria-selected', 'true');
+  const start = currentRoute();
+  await userEvent.keyboard('{Enter}');
+  expect(currentRoute()).toBe(start);
+  if (row.answer === 'fails') {
+    later.resolve(
+      Response.json({ code: 'INTERNAL_SERVER_ERROR', message: 'Boom' }, { status: 500 }),
+    );
+    await expect.element(dialog.getByText('Try again later.', { exact: true })).toBeVisible();
+    expect(currentRoute()).toBe(start);
+    await expect.element(partial).toHaveAttribute('aria-selected', 'true');
+    await userEvent.keyboard('{Enter}');
+  } else {
+    later.resolve(Response.json({ items: [{ ...glossary, snippet: query }] }));
+  }
+  await expect.poll(currentRoute).toContain(row.opens);
+});
+
+test('Enter waits on a passage from the last answer after a page with the typed name joins the list', async () => {
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  const passage = { kind: 'document', path: 'Minerals.md', snippet: 'Quartz crystals' };
+  const calls = stubBrainSearch((_call, query) =>
+    query === 'quart' ? Response.json({ items: [passage] }) : later.promise,
+  );
+  const { rerender } = renderWithI18n(<CommandPalette open onOpenChange={() => {}} />);
+  const row = (path: string) => page.getByTestId(`command-palette-nav-file-${path}`);
+  await userEvent.fill(page.getByRole('combobox'), 'quart');
+  await expect.element(row('Minerals.md')).toBeVisible();
+  await userEvent.keyboard('z');
+  await expect.poll(calls).toBe(2);
+  listing = pageListDouble({
+    pages: new Set(['Quartz.md']),
+    pageMeta: new Map([['Quartz.md', { docId: 'doc_quartz', modified: '2026-01-01', size: 1 }]]),
+  });
+  rerender(<CommandPalette open onOpenChange={() => {}} />);
+  await expect.element(row('Quartz.md')).toBeVisible();
+  await expect.element(row('Minerals.md')).toHaveAttribute('aria-selected', 'true');
+  const start = currentRoute();
+
+  await userEvent.keyboard('{Enter}');
+  expect(currentRoute()).toBe(start);
+  later.resolve(Response.json({ items: [passage, { kind: 'document', path: 'Quartz.md' }] }));
+
+  await expect.poll(currentRoute).toContain('Quartz.md');
+});
+
+test('a name chosen by arrow stays in sight when excerpts arrive above it', async () => {
+  const paths = ['A', 'B', 'C', 'D', 'E', 'F'].map((letter) => `Design ${letter}.md`);
+  listing = pageListDouble({ pages: new Set(paths) });
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  const calls = stubBrainSearch(() => later.promise);
+  const dialog = await typeInPalette('Design');
+  await expect.poll(calls).toBe(1);
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+  const chosen = dialog.getByRole('option', { selected: true });
+  await expect.element(chosen).toMatchTextContent('Design D');
+  await expect.element(chosen).toBeInViewport({ ratio: 1 });
+
+  later.resolve(
+    Response.json({
+      items: paths.map((path) => ({
+        kind: 'document',
+        path,
+        snippet: 'Design notes. '.repeat(20),
+      })),
+    }),
+  );
+
+  await expect.element(chosen).toMatchTextContent('Design notes.');
+  await expect.element(chosen).toMatchTextContent('Design D');
+  await expect.element(chosen).toBeInViewport({ ratio: 1 });
+});
+
+test('a finger that moves over the results chooses nothing, and a tap opens its row', async () => {
+  listing = sharedInitials();
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  const calls = stubBrainSearch(() => later.promise);
+  const dialog = await typeInPalette('dsn');
+  await expect.poll(calls).toBe(1);
+  const rows = dialog.getByRole('group', { name: 'Search' }).getByRole('option');
+  await expect.element(rows.first()).toHaveAttribute('aria-selected', 'true');
+  const second = dialog.getByTestId('command-palette-nav-file-lab.md');
+  const { x, y } = centerOf(second.element());
+  const start = currentRoute();
+  const touch = (type: 'touchStart' | 'touchMove', at: number) =>
+    cdp().send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y: at }] });
+
+  await touch('touchStart', y);
+  await touch('touchMove', y - 5);
+  await touch('touchMove', y - 40);
+  await cdp().send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  later.resolve(Response.json({ items: [glossary] }));
+  await expect.element(dialog.getByRole('listbox')).toHaveAttribute('data-search-pending', 'false');
+  expect(rows.first().element()).toHaveAttribute('aria-selected', 'true');
+  expect(rows.nth(1).element()).toMatchTextContent('DS and DSN');
+  expect(currentRoute()).toBe(start);
+
+  await tapElementCenter(second.element());
+  await expect.poll(currentRoute).toContain('lab.md');
+});
+
+test.each([
+  { pressed: 'moves down', listing: sharedInitials(), opens: '#/lab.md' },
+  { pressed: 'is gone', listing: { ...sharedInitials(), pageMeta: new Map() }, opens: null },
+])('a tap opens the row it came down on or nothing when that row $pressed', async (row) => {
+  listing = row.listing;
+  const later = Promise.withResolvers<Response>();
+  onTestFinished(() => later.resolve(Response.json({ items: [] })));
+  const calls = stubBrainSearch(() => later.promise);
+  const dialog = await typeInPalette('dsn');
+  await expect.poll(calls).toBe(1);
+  const list = dialog.getByRole('listbox');
+  const pressed = dialog.getByTestId('command-palette-nav-file-lab.md');
+  await expect.element(pressed).toBeVisible();
+  const start = currentRoute();
+  const clicked = new Promise((resolve) => {
+    window.addEventListener('click', () => requestAnimationFrame(resolve), {
+      capture: true,
+      once: true,
+    });
+  });
+
+  await tapElementCenter(pressed.element(), async () => {
+    later.resolve(Response.json({ items: [glossary, { ...glossary, path: 'index.md' }] }));
+    await expect.element(list).toHaveAttribute('data-search-pending', 'false');
+    await expect.element(list).toMatchTextContent('DS and DSN');
+    expect(pressed.query() !== null).toBe(row.opens !== null);
+  });
+
+  await clicked;
+  await expect.poll(currentRoute).toBe(row.opens ?? start);
 });

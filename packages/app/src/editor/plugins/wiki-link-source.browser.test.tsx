@@ -1,4 +1,10 @@
-import { CompletionContext, type CompletionSource } from '@codemirror/autocomplete';
+import {
+  autocompletion,
+  CompletionContext,
+  type CompletionSource,
+  currentCompletions,
+  startCompletion,
+} from '@codemirror/autocomplete';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { forceParsing } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
@@ -27,6 +33,7 @@ import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-
 import { recordPressCounts } from '../gesture-recorder.test-helper';
 import { setLinkValidationVisible } from '../link-validation-policy';
 import { __resetPageListCacheForTests, requestPageListRefresh } from '../page-list-cache';
+import { sourceModeSetup } from '../source-mode-setup';
 import { createWikiLinkSourceExtension } from './wiki-link-source';
 
 await loadBrainListing();
@@ -493,3 +500,51 @@ test('Markdown view marks links to a heading on the page and leaves issue number
   views.push(view);
   expect(markedLinks(view)).toEqual([first, second]);
 });
+
+test.each([
+  ['API', 'Annual Planning Index', '{Enter}', '[[API]]'],
+  ['API', 'Annual Planning Index', '{ArrowDown}{Enter}', '[[Clients/Annual Planning Index.md]]'],
+  ['api', 'Capital plan', '{Enter}', '[[api]]'],
+  ['recepits', 'Receipts', '{Enter}', '[[recepits]]'],
+  ['ann pla', 'Annual Planning Index', '{Enter}', '[[Clients/Annual Planning Index.md]]'],
+  ['Annual Plan.md', 'Annual Plan', '{Enter}', '[[Clients/Annual Plan.md]]'],
+  ['Annual Plan.md', 'Annual Plan.mdx', '{Enter}', '[[Annual Plan.md]]'],
+  ['Don’t pa', 'Don’t panic', '{Enter}', '[[Clients/Don’t panic.md]]'],
+  ['lake.png', 'lake.png', '{Enter}', '[[/Clients/lake.png|lake.png]]'],
+])(
+  'Markdown view keeps the intended link for [[%s beside %s on %s',
+  async (query, title, keys, expected) => {
+    switchBrainScope({ brainPath: null });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    stubApiRoutes({
+      '/v1/brains/local/files': () =>
+        filePageAnswer([
+          title.endsWith('.png')
+            ? assetItem(`Clients/${title}`)
+            : documentItem(`Clients/${title.endsWith('.mdx') ? title : `${title}.md`}`),
+        ]),
+    });
+    await fetchDocumentListShared({ fresh: true });
+    const doc = `[[${query}`;
+    const view = new EditorView({
+      parent: document.body,
+      doc,
+      selection: { anchor: doc.length },
+      extensions: [
+        sourceModeSetup,
+        autocompletion({ interactionDelay: 0 }),
+        markdown({ base: markdownLanguage }),
+        createWikiLinkSourceExtension(),
+      ],
+    });
+    views.push(view);
+    view.focus();
+    expect(startCompletion(view)).toBe(true);
+    await expect
+      .poll(() => currentCompletions(view.state).map((item) => item.label))
+      .toContain(title.replace(/\.mdx$/, ''));
+    expect(view.hasFocus).toBe(true);
+    await userEvent.keyboard(keys);
+    expect(view.state.doc.toString()).toBe(expected);
+  },
+);

@@ -279,7 +279,7 @@ test.each([
     setEditorPath(note, 'work/today.md');
 
     await typeWikiQuery(query);
-    await screen.findByRole('option');
+    await screen.findByRole('option', { selected: true });
     await userEvent.keyboard('{Enter} and more');
 
     expect(note.getJSON().content?.[0]?.content).toEqual([
@@ -327,7 +327,7 @@ describe('a name picked behind ![[ is what the page shows once it is opened agai
       prepare(note);
     });
     await userEvent.keyboard(typed);
-    await screen.findByRole('option');
+    await screen.findByRole('option', { selected: true });
     await userEvent.keyboard('{Enter}');
     const [first] = note.getJSON().content ?? [];
     const page = { type: 'doc', content: first ? [first] : [] };
@@ -431,7 +431,7 @@ describe('a name picked behind ![[ is what the page shows once it is opened agai
           .run();
       });
       await userEvent.keyboard('{Enter}![[[[Shelf');
-      await screen.findByRole('option');
+      await screen.findByRole('option', { selected: true });
       await userEvent.keyboard('{Enter}The rack is new.');
 
       expect(markdown.serialize(note.getJSON()).trim()).toBe(
@@ -548,7 +548,7 @@ test.each([
   const note = await openNote('brain');
 
   await typeWikiQuery(query);
-  await screen.findByRole('option');
+  await screen.findByRole('option', { selected: true });
   await userEvent.keyboard('{Enter}');
 
   expect(note.getJSON().content?.[0]?.content).toEqual([
@@ -719,3 +719,94 @@ test('typing a heading link while the brain is being set up says headings are av
   expect(document.body.textContent).not.toContain('Failed to load headings');
   expect(errors).not.toHaveBeenCalled();
 });
+
+test.each([
+  ['API', 'API'],
+  ['{ArrowUp}', 'annual-planning-index'],
+  ['annual pla', 'annual-planning-index'],
+])(
+  'the first Enter for %s distinguishes initials from a name in a new link',
+  async (keys, target) => {
+    listBrainEntries.mockResolvedValue(
+      listingOf([
+        {
+          kind: 'document',
+          documentPath: 'annual-planning-index.md',
+          docExt: '.md',
+          title: 'Annual Planning Index',
+          isSymlink: false,
+          targetPath: null,
+        },
+      ]),
+    );
+    const note = await openNote('brain');
+    await typeWikiQuery(keys === '{ArrowUp}' ? 'API' : keys);
+    const list = await screen.findByRole('listbox');
+    await vi.waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(2));
+    const [match, create] = within(list).getAllByRole('option');
+    expect(match.textContent).toContain('Annual Planning Index');
+    expect(create.textContent).toContain('Insert unresolved link');
+    if (keys === '{ArrowUp}') await userEvent.keyboard(keys);
+    await expect.poll(() => announced(note)).toBe(target === 'API' ? create.id : match.id);
+    await userEvent.keyboard('{Enter}');
+    expect(wikiLinksIn(note.getJSON())).toEqual([expect.objectContaining({ target })]);
+  },
+);
+
+test.each([
+  { query: 'API', path: 'Capital plan.pdf', target: 'API' },
+  { query: 'API', path: 'Annual planning index.png', target: 'API' },
+  { query: 'png', path: 'photos/lake.png', target: 'png' },
+  { query: 'photos/lake.png', path: 'photos/lake.png', target: '/photos/lake.png' },
+  { query: 'lake.pn', path: 'photos/lake.png', target: '/photos/lake.png' },
+  { query: 'guides/setup.md', path: 'guides/setup.mdx', target: 'guides/setup.md' },
+])('Enter on $query beside the file $path links to $target', async ({ query, path, target }) => {
+  listBrainEntries.mockResolvedValue(
+    listingOf([
+      path.endsWith('.mdx')
+        ? {
+            kind: 'document',
+            documentPath: path,
+            docExt: '.mdx',
+            title: 'setup',
+            isSymlink: false,
+            targetPath: null,
+          }
+        : { kind: 'asset', path },
+    ]),
+  );
+  const note = await openNote('brain');
+  await typeWikiQuery(query);
+  const list = await screen.findByRole('listbox');
+  await vi.waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(2));
+  const [file, create] = within(list).getAllByRole('option');
+  expect(file.textContent).toContain(path.replace(/\.mdx$/, ''));
+  expect(create.textContent).toContain('Insert unresolved link');
+  await userEvent.keyboard('{Enter}');
+  expect(wikiLinksIn(note.getJSON())).toEqual([expect.objectContaining({ target })]);
+});
+
+test.each(['Home/Planning/2027 budget', '2027 budget'])(
+  'a folder alone never completes a link to its page with title %s',
+  async (title) => {
+    listBrainEntries.mockResolvedValue(
+      listingOf([
+        {
+          kind: 'document',
+          documentPath: 'Home/Planning/2027 budget.md',
+          docExt: '.md',
+          title,
+          isSymlink: false,
+          targetPath: null,
+        },
+      ]),
+    );
+    const note = await openNote('brain');
+    await typeWikiQuery('Plan');
+    const list = await screen.findByRole('listbox');
+    await vi.waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(2));
+    expect(within(list).getAllByRole('option')[0].textContent).toContain('2027 budget');
+    await userEvent.keyboard('{Enter}');
+    expect(wikiLinksIn(note.getJSON())).toEqual([expect.objectContaining({ target: 'Plan' })]);
+  },
+);

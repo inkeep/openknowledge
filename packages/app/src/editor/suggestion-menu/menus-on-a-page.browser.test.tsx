@@ -141,7 +141,7 @@ test('somebody else typing around an open menu leaves it and its highlighted ite
     'Target line.',
   );
   await userEvent.keyboard(' [[[[menu-');
-  await expect.poll(options).toHaveLength(2);
+  await expect.poll(options).toHaveLength(3);
   await userEvent.keyboard('{ArrowDown}');
   const highlighted = page.getByRole('option', { selected: true });
   await expect.element(highlighted).toMatchTextContent('Alto');
@@ -175,7 +175,7 @@ test('a menu dismissed with Escape stays closed while somebody else types and th
     'Target line.',
   );
   await userEvent.keyboard(' [[[[menu-');
-  await expect.poll(options).toHaveLength(2);
+  await expect.poll(options).toHaveLength(3);
   await userEvent.keyboard('{Escape}');
   await expect.poll(popup).toBeNull();
 
@@ -241,7 +241,7 @@ test('Escape closes heading suggestions without opening the tag menu', async () 
 test('after Escape dismisses a wiki link, a hash opens the tag menu', async () => {
   const { note } = await openPage(THREE_LINES, 'Target line.');
   await userEvent.keyboard(' [[[[menu-');
-  await expect.poll(options).toHaveLength(2);
+  await expect.poll(options).toHaveLength(3);
   await userEvent.keyboard('{Escape}');
   await expect.poll(popup).toBeNull();
 
@@ -256,7 +256,7 @@ test('after Escape dismisses a wiki link, a hash opens the tag menu', async () =
 test('undoing a pick on a shared page brings the typed text back and no menu', async () => {
   const { editor, note } = await openPage(THREE_LINES, 'Target line.');
   await userEvent.keyboard(' [[[[menu-');
-  await expect.poll(options).toHaveLength(2);
+  await expect.poll(options).toHaveLength(3);
   await userEvent.keyboard('{Enter}');
   await expect.poll(() => savedMarkdown(editor)).toContain('Target line. [[menu-alpha]]');
 

@@ -2,12 +2,13 @@ import { ALLOWED_IMAGE_MIME_TYPES } from '@inkeep/openknowledge-core';
 import { SKILL_FILE_ASSET_EXT, TEXT_ASSET_CLASS } from '@inkeep/openknowledge-core/asset-type';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { BoardSrcPicker } from './BoardSrcPicker';
 import { SrcAutocomplete } from './SrcAutocomplete';
+import { WikiEmbedTargetPicker } from './WikiEmbedTargetPicker';
 
 const { stubAssetPaths, stubAssetClasses, pageList } = vi.hoisted(() => {
   const paths = new Set<string>();
@@ -157,3 +158,49 @@ test.each([
 });
 
 expectPageListDoublesToConform('useOptionalPageList', 'usePageList');
+
+test('initials pick a picture by name while preserving its path', async () => {
+  stubAssetPaths.add('assets/banner.png');
+  stubAssetPaths.add('photos/lake-in-winter.png');
+  const onChange = vi.fn<(value: string) => void>();
+  await openPicker(onChange);
+  const input = page.getByRole('combobox');
+  await input.fill('liw');
+  await expect.element(page.getByRole('option').first()).toMatchTextContent('lake-in-winter.png');
+  await expect.element(input).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  expect(onChange.mock.calls).toEqual([['/photos/lake-in-winter.png']]);
+});
+
+test('the wiki image picker accepts the same file initials', async () => {
+  stubAssetPaths.add('photos/lake-in-winter.png');
+  const onChange = vi.fn<(value: string) => void>();
+  renderWithI18n(
+    <WikiEmbedTargetPicker id="image" value="" fileKind="image" onChange={onChange} />,
+  );
+  const field = page.getByRole('combobox');
+  await field.fill('lake');
+  const file = page.getByRole('option', { name: /lake-in-winter/ });
+  await expect.element(file).toBeVisible();
+  await field.fill('liw');
+  await expect.element(field).toHaveValue('liw');
+  expect(file.query()).not.toBeNull();
+  await userEvent.keyboard('{Enter}');
+  expect(onChange).toHaveBeenLastCalledWith('photos/lake-in-winter.png');
+});
+
+test('typing a hyphen keeps every matching picture available', async () => {
+  for (let i = 0; i < 9; i++) stubAssetPaths.add(`photos/sunset-${i}.png`);
+  stubAssetPaths.add('photos/sunset-west.png');
+  const onChange = vi.fn<(value: string) => void>();
+  await openPicker(onChange);
+  const input = page.getByRole('combobox');
+  const west = page.getByRole('option', { name: /sunset-west/ });
+  await input.fill('sunset');
+  await expect.element(west).toBeVisible();
+  await input.fill('sunset-');
+  await expect.element(input).toHaveValue('sunset-');
+  expect(screen.getAllByRole('option')).toHaveLength(10);
+  await west.click();
+  expect(onChange).toHaveBeenLastCalledWith('/photos/sunset-west.png');
+});

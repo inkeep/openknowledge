@@ -1,4 +1,4 @@
-import type { CompletionContext, CompletionResult } from '@codemirror/autocomplete';
+import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { type EditorState, type Extension, Facet, RangeSetBuilder } from '@codemirror/state';
@@ -28,12 +28,16 @@ import { latestDocumentListing } from '@/lib/documents-fetch';
 import { openExternalUrl } from '@/lib/external-link';
 import { hashFromAssetPath, hashFromListedDocOrNewPage } from '../../lib/doc-hash';
 import type { DocumentIndex } from '../document-index';
-import { resolveWikiLinkAssetTarget } from '../extensions/wiki-link-helpers';
+import {
+  buildUnresolvedWikiLinkAttrs,
+  resolveWikiLinkAssetTarget,
+} from '../extensions/wiki-link-helpers';
 import {
   filterHeadings,
   filterPages,
   headingPagePath,
   loadWikiLinkContext,
+  matchesWikiLinkName,
   pageItemsOf,
   type WikiLinkContext,
 } from '../extensions/wiki-link-suggestion';
@@ -331,11 +335,11 @@ function replaceTypedLink(
   view: EditorView,
   typed: { readonly from: number; readonly to: number },
   link: PickedWikiLink,
-  picked: Picked,
+  picked: Picked | null,
   fromDocumentPath: string,
 ): void {
   const closed = view.state.doc.sliceString(typed.to, typed.to + 2) === ']]';
-  const markdownLink = markdownLinkUnlessWikiLinkHolds(link, picked, fromDocumentPath);
+  const markdownLink = picked && markdownLinkUnlessWikiLinkHolds(link, picked, fromDocumentPath);
   const insert =
     markdownLink === null
       ? renderWikiLink(link)
@@ -398,23 +402,30 @@ async function wikiLinkCompletionSource(
   ]);
   const filtered = filterPages(pageItemsOf(entries, {}), query, linkContext);
 
-  return {
-    from: triggerPos,
-    filter: false,
-    options: filtered.map((p) => ({
-      label: p.title,
-      detail: p.title !== p.documentPath ? p.documentPath : undefined,
-      apply(view: EditorView, _c: unknown, from: number, to: number) {
-        replaceTypedLink(
-          view,
-          { from: from - 2, to },
-          { target: p.documentPath, alias: p.kind === 'asset' ? p.title : null, anchor: null },
-          { kind: p.kind === 'asset' ? 'file' : 'page', path: p.documentPath },
-          currentPath ?? '',
-        );
-      },
-    })),
-  };
+  const options: Completion[] = filtered.map((p) => ({
+    label: p.title,
+    detail: p.title !== p.documentPath ? p.documentPath : undefined,
+    apply(view, _c, from, to) {
+      replaceTypedLink(
+        view,
+        { from: from - 2, to },
+        { target: p.documentPath, alias: p.kind === 'asset' ? p.title : null, anchor: null },
+        { kind: p.kind === 'asset' ? 'file' : 'page', path: p.documentPath },
+        currentPath ?? '',
+      );
+    },
+  }));
+  if (query && filtered.length && !matchesWikiLinkName(query, filtered[0])) {
+    const link = buildUnresolvedWikiLinkAttrs(query);
+    if (link)
+      options.unshift({
+        label: renderWikiLink(link),
+        apply(view, _c, from, to) {
+          replaceTypedLink(view, { from: from - 2, to }, link, null, currentPath ?? '');
+        },
+      });
+  }
+  return { from: triggerPos, filter: false, options };
 }
 
 const wikiLinkTheme = EditorView.theme({

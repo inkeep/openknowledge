@@ -213,7 +213,7 @@ test.each([
     glued: false,
     trigger: '[[',
     query: 'alp',
-    options: 1,
+    options: 2,
     becomes: ['paragraph:', '<wikiLink>'],
   },
 ])(

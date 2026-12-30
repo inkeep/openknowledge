@@ -95,9 +95,11 @@ import {
   COMMAND_PALETTE_SEARCH_WARMING_BUDGET_MS,
   COMMAND_PALETTE_SEARCH_WARMING_POLL_MS,
   classifyOmnibarSearchHint,
+  computeVisibleSearchResults,
   documentEntryHash,
   EMPTY_SEARCH_REFRESH_MS,
   fetchBrainSearchEntries,
+  leadsByName,
   type OmnibarSearchHintMode,
   type PaletteSearchStatus,
   rankRows,
@@ -267,10 +269,12 @@ function openFromPalette(hash: string): void {
 export function NavigationItem({
   entry,
   query = '',
+  waitForAnswer,
   onSelect,
 }: {
   entry: BrainEntry | BrainSearchEntry | OmnibarRecentEntry;
   query?: string;
+  waitForAnswer?: boolean;
   onSelect: () => void;
 }) {
   const name = entry.path.split('/').pop() ?? entry.path;
@@ -289,6 +293,7 @@ export function NavigationItem({
       value={`${entry.kind} ${entry.path}`}
       onSelect={onSelect}
       data-testid={`command-palette-nav-${entry.kind}-${entry.path}`}
+      data-wait-for-answer={waitForAnswer}
       className="items-start"
     >
       <FileEntryIcon
@@ -450,20 +455,6 @@ const NO_SEARCH_ANSWER: PaletteBrainPages & { readonly query: string } = {
   query: '',
 };
 
-export function computeVisibleSearchResults({
-  searchResults,
-  fallbackSearchResults,
-  searchStatus,
-}: {
-  searchResults: readonly BrainSearchEntry[];
-  fallbackSearchResults: readonly BrainEntry[];
-  searchStatus: PaletteSearchStatus;
-}): readonly (BrainEntry | BrainSearchEntry)[] {
-  if (searchResults.length > 0) return searchResults;
-  if (searchStatus === 'success') return [];
-  return fallbackSearchResults;
-}
-
 function isShownBrain(brain: BrainIdentity, shown: ShownBrain | null): boolean {
   if (brain.host === 'device')
     return shown?.kind === 'local' && shown.brain.brainId === brain.brainId;
@@ -578,21 +569,31 @@ interface CommandPaletteBodyProps {
 
 const KEYS_THAT_NEED_CURRENT_ROWS: ReadonlySet<string> = new Set(['Enter', 'ArrowDown', 'ArrowUp']);
 
-function usePaletteEntries() {
+function usePaletteEntries(hideSkills: boolean) {
   const listing = usePageList();
   const { pages, folderPaths, pageTitles, pageMeta, filePaths, assetPaths } = listing;
-  const searchAvailable = useServerServesSearch();
   const workspaceEntries = buildWorkspaceEntries(
     pages,
     folderPaths,
     pageTitles,
     pageMeta,
-    searchAvailable ? filePaths : new Set([...filePaths, ...assetPaths]),
+    new Set([...filePaths, ...assetPaths]),
   );
   const validRecentKeys = new Set(
     workspaceEntries.map((entry) => makeOmnibarRecentKey(entry.kind, entry.path)),
   );
-  return { listing, searchAvailable, workspaceEntries, validRecentKeys };
+  const searchable = hideSkills
+    ? workspaceEntries.filter(
+        (entry) => entry.kind !== 'file' || parseBrainSkillBundleDoc(entry.path)?.kind !== 'skill',
+      )
+    : workspaceEntries;
+  return { listing, searchable, validRecentKeys };
+}
+
+function usePaletteResults(query: string, hideSkills: boolean) {
+  const { listing, searchable, validRecentKeys } = usePaletteEntries(hideSkills);
+  const fallbackSearchResults = query ? searchWorkspaceEntries(searchable, query, 8) : [];
+  return { listing, fallbackSearchResults, validRecentKeys };
 }
 
 function CommandPaletteBody({
@@ -673,13 +674,11 @@ function CommandPaletteBody({
   const inputRef = useRef<HTMLInputElement>(null);
   const { activePath, activeTarget, focusedPaneId, openTargetTransition } = useDocumentContext();
   const pageLeftRef = useRef<{ readonly path: string | null; readonly toWrite: boolean }>(null);
-  const { listing, searchAvailable, workspaceEntries, validRecentKeys } = usePaletteEntries();
-  const { pages, pageMeta, filePaths, assetPaths, loading: pagesLoading } = listing;
+  const searchAvailable = useServerServesSearch();
   const workspace = useBrain();
   const { dispatch: dispatchHandoff } = useHandoffDispatch();
   const handoffInput = buildHandoffInput({ documentPath: activePath, workspace });
 
-  const visibleRecents = filterOmnibarRecents(recentNavigation, validRecentKeys);
   const otherRecentBrains = recentBrains
     .filter((entry) => !isShownBrain(entry.brain, shownBrain))
     .map((entry) => ({
@@ -805,6 +804,15 @@ function CommandPaletteBody({
       (isTagMode && brainFilters === null) ||
       (searchAvailable && trimmedDeferredQuery !== ''));
   const readsUnavailable = searchSettingUp || isCloudNetworkError(offlineError);
+  const searchStopped =
+    searchStopStatus(searchStatus) ??
+    (searchStatus === 'error' && !readsUnavailable ? 'failed' : undefined);
+  const { listing, fallbackSearchResults, validRecentKeys } = usePaletteResults(
+    searchesShownBrain ? trimmedDeferredQuery : '',
+    searchAvailable && !readsUnavailable && searchStopped === undefined,
+  );
+  const { pages, pageMeta, filePaths, assetPaths, loading: pagesLoading } = listing;
+  const visibleRecents = filterOmnibarRecents(recentNavigation, validRecentKeys);
   const activeReadStatus =
     paletteMode.kind === 'tag-list'
       ? tagsListStatus
@@ -1189,29 +1197,22 @@ function CommandPaletteBody({
     trimmedDeferredQuery === '' &&
     visibleRecents.length > 0;
   const wantsBrainResults = !inExclusiveMode && searchedBrains !== null && brainsQueryText !== '';
-  const searchStopped =
-    searchStopStatus(searchStatus) ??
-    (searchStatus === 'error' && !readsUnavailable ? 'failed' : undefined);
-  const fallbackEntries =
-    searchAvailable && !readsUnavailable && searchStopped === undefined
-      ? workspaceEntries.filter(
-          (entry) =>
-            entry.kind !== 'file' || parseBrainSkillBundleDoc(entry.path)?.kind !== 'skill',
-        )
-      : workspaceEntries;
-  const fallbackSearchResults =
-    trimmedDeferredQuery === '' || !searchesShownBrain
-      ? []
-      : searchWorkspaceEntries(fallbackEntries, trimmedDeferredQuery, 8);
-  const isAnswerOutdated = caughtUpQuery === query && searchAnswer.query !== trimmedDeferredQuery;
+  const resetHighlightKey = encodeBrainsSearchInput(brainScope, deferredQuery);
+  const [choice, setChoice] = useState<{ key: string; value: string }>();
+  if (choice && choice.key !== resetHighlightKey) setChoice(undefined);
+  const isAnswerOutdated = searchAnswer.query !== trimmedDeferredQuery;
   const visibleSearchResults = searchAvailable
     ? computeVisibleSearchResults({
-        searchResults: isAnswerOutdated ? [] : searchAnswer.entries,
+        query: trimmedDeferredQuery,
+        searchResults: searchAnswer.entries,
+        chosen: choice?.value,
         fallbackSearchResults,
         searchStatus: isAnswerOutdated ? 'loading' : searchStatus,
       })
     : fallbackSearchResults;
   const showNavigation = !inExclusiveMode && visibleSearchResults.length > 0;
+  const showCapNotice =
+    showNavigation && searchAnswer.truncated && trimmedDeferredQuery.startsWith(searchAnswer.query);
   const showSearchPreparing =
     !readsUnavailable &&
     !inExclusiveMode &&
@@ -1226,8 +1227,13 @@ function CommandPaletteBody({
     !inExclusiveMode &&
     trimmedDeferredQuery !== '' &&
     (searchStatus === 'loading' || searchAnswer.query !== trimmedDeferredQuery);
+  const onlyEarlierRows =
+    caughtUpQuery === query && isAnswerOutdated && fallbackSearchResults.length === 0;
   const showSearchLoading =
-    isSearchPending && !readsUnavailable && !showNavigation && !showSearchPreparing;
+    isSearchPending &&
+    !readsUnavailable &&
+    (!showNavigation || onlyEarlierRows) &&
+    !showSearchPreparing;
   const hintSearchResults = searchStatus === 'warming' ? [] : visibleSearchResults;
   const searchHintMode =
     !searchAvailable || readsUnavailable || !searchesShownBrain
@@ -1616,16 +1622,22 @@ function CommandPaletteBody({
       label={t`Search files, folders, or commands`}
       query={queryParts.text}
       onQueryChange={changeQueryText}
-      resetHighlightKey={encodeBrainsSearchInput(brainScope, deferredQuery)}
+      resetHighlightKey={resetHighlightKey}
+      onNavigate={(value) => {
+        if (isSearchPending && value !== choice?.value)
+          setChoice({ key: resetHighlightKey, value });
+      }}
       contentAttributes={{ 'data-bug-report-launcher': '' }}
     >
       <CommandInput
         autoFocus={openingQuery !== null}
         ref={inputRef}
-        onKeyDown={(event) => {
+        onKeyDownCapture={(event) => {
           if (KEYS_THAT_NEED_CURRENT_ROWS.has(event.key) && caughtUpQuery !== query) {
             flushSync(() => setCaughtUpQuery(query));
           }
+        }}
+        onKeyDown={(event) => {
           badges.undoRemoval(event);
           if (backspaceAtInputStart(event) && removeLastBadge()) event.preventDefault();
         }}
@@ -1907,7 +1919,7 @@ function CommandPaletteBody({
           </ChunkFailureFallback>
         )}
 
-        {showNavigation && !isAnswerOutdated && searchAnswer.truncated && capNoticeSlot !== null
+        {showCapNotice && capNoticeSlot !== null
           ? createPortal(
               <Trans>There are more matches than this list shows. Use more specific words.</Trans>,
               capNoticeSlot,
@@ -1923,6 +1935,7 @@ function CommandPaletteBody({
                 key={makeOmnibarRecentKey(entry.kind, entry.path)}
                 entry={entry}
                 query={trimmedDeferredQuery}
+                waitForAnswer={isSearchPending && !leadsByName(entry, trimmedDeferredQuery)}
                 onSelect={() => navigateToEntry(entry, trimmedDeferredQuery)}
               />
             ))}
@@ -1957,6 +1970,11 @@ function CommandPaletteBody({
         <CommandNote>
           <Trans>Searching</Trans>
         </CommandNote>
+      ) : null}
+      {showSearchLoading && showNavigation ? (
+        <div role="status" className="py-6 text-center text-sm">
+          <Trans>Searching</Trans>
+        </div>
       ) : null}
 
       {open ? (

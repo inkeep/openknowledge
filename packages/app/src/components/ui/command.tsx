@@ -70,10 +70,18 @@ interface CommandProps {
   query: string;
   onQueryChange: (query: string) => void;
   resetHighlightKey: string;
+  onNavigate?: (value: string) => void;
   children?: ReactNode;
 }
 
-function Command({ label, query, onQueryChange, resetHighlightKey, children }: CommandProps) {
+function Command({
+  label,
+  query,
+  onQueryChange,
+  resetHighlightKey,
+  onNavigate,
+  children,
+}: CommandProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const settledKeyRef = useRef<string>(undefined);
@@ -111,15 +119,31 @@ function Command({ label, query, onQueryChange, resetHighlightKey, children }: C
     );
   }
 
+  const touchedRow = useRef<HTMLElement>(null);
+  const navigated = useRef(false);
+  const wasSearching = useRef(false);
+  function choose(row: HTMLElement) {
+    if (pendingEnter.current) return;
+    navigated.current = true;
+    highlightRow(row);
+    if (row.dataset.value) onNavigate?.(row.dataset.value);
+  }
+
   useLayoutEffect(() => {
     const rows = readRows();
     const startOver = settledKeyRef.current !== resetHighlightKey;
     settledKeyRef.current = resetHighlightKey;
     const kept = startOver ? undefined : rows.find((row) => row.dataset.value === highlight.value);
     if (kept === undefined) document.getElementById(listId)?.scrollTo({ top: 0 });
-    const next = kept ?? rows.find(canRun);
+    if (startOver) navigated.current = false;
+    const followSearch =
+      onNavigate && !navigated.current && kept?.closest('[data-search-result="true"]');
+    const next = kept && !followSearch ? kept : rows.find(canRun);
     highlightRow(next, rows.length === 0);
     if (startOver) cancelEnter();
+    const answered = wasSearching.current && !searching();
+    wasSearching.current = searching();
+    if (answered && navigated.current) next?.scrollIntoView({ block: 'nearest' });
     if (pendingEnter.current && !searching()) {
       cancelEnter();
       if (next?.closest('[data-search-result="true"]') && !isClosing(next)) next.click();
@@ -133,14 +157,15 @@ function Command({ label, query, onQueryChange, resetHighlightKey, children }: C
     const at = rows.findIndex((row) => row.ariaSelected === 'true');
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
       event.preventDefault();
-      pendingEnter.current = at < 0 && searching();
-      rows[at]?.click();
+      const wait = !navigated.current && rows[at]?.closest('[data-wait-for-answer="true"]');
+      if ((at < 0 && searching()) || wait) pendingEnter.current = true;
+      else rows[at]?.click();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const ahead = event.key === 'ArrowDown' ? rows.slice(at + 1) : rows.slice(0, at).reverse();
       const row = event.metaKey ? ahead.findLast(canRun) : ahead.find(canRun);
       if (row === undefined) return;
-      highlightRow(row);
+      choose(row);
       row.scrollIntoView({ block: 'nearest' });
     }
   }
@@ -155,7 +180,7 @@ function Command({ label, query, onQueryChange, resetHighlightKey, children }: C
         setComposing,
         listId,
         highlight,
-        highlightRow,
+        highlightRow: choose,
         onRowsChange,
       }}
     >
@@ -165,6 +190,16 @@ function Command({ label, query, onQueryChange, resetHighlightKey, children }: C
         data-slot="command"
         className="flex h-full w-full flex-col overflow-hidden rounded-md"
         onKeyDown={onKeyDown}
+        onPointerDownCapture={({ pointerType, target }) => {
+          const touched = pointerType === 'touch' && target instanceof Element;
+          touchedRow.current = touched ? target.closest<HTMLElement>('[role="option"]') : null;
+        }}
+        onClickCapture={(event) => {
+          const row = touchedRow.current;
+          if (event.detail === 0 || !row || row.contains(event.target as Node)) return;
+          event.stopPropagation();
+          row.click();
+        }}
         onInput={cancelEnter}
         onCompositionStart={cancelEnter}
         onMouseDown={(event) => {
@@ -193,6 +228,7 @@ function CommandDialog({
   query,
   onQueryChange,
   resetHighlightKey,
+  onNavigate,
   children,
   className,
   contentAttributes,
@@ -222,6 +258,7 @@ function CommandDialog({
           query={query}
           onQueryChange={onQueryChange}
           resetHighlightKey={resetHighlightKey}
+          onNavigate={onNavigate}
         >
           {children}
         </Command>
@@ -366,6 +403,9 @@ function CommandItem({
   const { highlight, highlightRow, onRowsChange } = useCommand();
   const id = useId();
   const highlighted = highlight.value === value;
+  const point = (event: PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== 'touch') highlightRow(event.currentTarget);
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: a row that turns runnable can become the first one
   useLayoutEffect(() => {
     onRowsChange();
@@ -383,8 +423,15 @@ function CommandItem({
       data-value={value}
       data-highlighted={highlighted ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
-      onPointerDown={disabled ? undefined : deliverLostClick}
-      onPointerMove={disabled ? undefined : (event) => highlightRow(event.currentTarget)}
+      onPointerDown={
+        disabled
+          ? undefined
+          : (event) => {
+              if (event.button === 0) point(event);
+              deliverLostClick(event);
+            }
+      }
+      onPointerMove={disabled ? undefined : point}
       onClick={disabled ? undefined : () => onSelect()}
       className={cn(COMMAND_ITEM_CLASSES, className)}
       {...props}

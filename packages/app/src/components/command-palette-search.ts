@@ -14,16 +14,17 @@ import {
   createBrainSearchCorpus,
   createBrainSearchDocument,
   letterSpellings,
-  searchBrainCorpus,
   searchKey,
   splitLetters,
 } from '@inkeep/openknowledge-core/search/brain-search';
+import { isHiddenPath } from '@inkeep/openknowledge-core/util/doc-name';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { hashFromDocOrArtifactName, hashFromDocPath } from '@/lib/doc-hash';
 import { nameKey } from '@/lib/name-key';
+import { nameWordMatcher, searchNames } from '@/lib/name-search';
 import { publicApiCall, warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
 import { toDate } from '@/lib/time';
 import type { PageMeta } from './PageListContext';
@@ -208,14 +209,85 @@ export function searchWorkspaceEntries(
   if (!normalizedQuery) return entries.slice(0, EMPTY_QUERY_NAV_LIMIT);
 
   const { corpus, positionById } = getCachedBrainEntrySearchCorpus(entries);
-  return searchBrainCorpus(corpus, normalizedQuery, {
+  return searchNames(corpus, normalizedQuery, {
     intent: 'omnibar',
     limit,
-    scopes: ['page', 'folder', 'file'],
   }).flatMap(({ document }) => {
     const position = positionById.get(document.id);
     return position === undefined ? [] : [entries[position]];
   });
+}
+
+function hasExactName(entry: BrainEntry, query: string) {
+  const key = searchKey(query);
+  return (
+    searchKey(entry.name) === key ||
+    searchKey(entry.path) === key ||
+    (!!entry.docId &&
+      (searchKey(fileNameTitle(entry.name)) === key || searchKey(entry.title ?? '') === key))
+  );
+}
+
+export function leadsByName(
+  entry: BrainEntry,
+  query: string,
+  matchesWords = nameWordMatcher(query),
+) {
+  const match = matchesWords(entry);
+  return hasExactName(entry, query) || (!!match && match !== 'swap');
+}
+
+export function computeVisibleSearchResults({
+  query,
+  searchResults,
+  fallbackSearchResults,
+  chosen,
+  searchStatus,
+}: {
+  query: string;
+  searchResults: readonly BrainSearchEntry[];
+  fallbackSearchResults: readonly BrainEntry[];
+  chosen?: string;
+  searchStatus: PaletteSearchStatus;
+}): readonly BrainSearchEntry[] {
+  const answered = searchStatus === 'success';
+  if (!answered && !searchResults.length) return fallbackSearchResults;
+
+  const matchesWords = nameWordMatcher(query);
+  const names: BrainSearchEntry[] = [];
+  for (const entry of fallbackSearchResults) {
+    const same = searchResults.find((row) =>
+      entry.docId && row.docId
+        ? entry.docId === row.docId
+        : entry.kind === row.kind && entry.path === row.path,
+    );
+    if (!same && searchResults.some((row) => row.kind === entry.kind && row.path === entry.path))
+      continue;
+    if (entry.docId || entry.bodyIndexed === false || entry.kind === 'folder') {
+      if (isHiddenPath(entry.path) || !(isFoundByName(entry, query) || matchesWords(entry)))
+        continue;
+    } else if (answered || (!same && searchKey(fileNameTitle(entry.name)) !== searchKey(query))) {
+      continue;
+    }
+    names.push(same ?? entry);
+  }
+
+  const first = names[0];
+  const top = searchResults[0];
+  const lead =
+    first &&
+    leadsByName(first, query, matchesWords) &&
+    (hasExactName(first, query) || !(top && hasExactName(top, query)));
+  const throughChoice = chosen
+    ? names.findIndex((row) => `${row.kind} ${row.path}` === chosen) + 1
+    : 0;
+  const head = answered ? names.slice(0, throughChoice || (lead ? 1 : 0)) : names;
+  const ordered = new Map<string, BrainSearchEntry>();
+  for (const row of [...head, ...searchResults, ...names]) {
+    const key = `${row.kind} ${row.path}`;
+    if (!ordered.has(key)) ordered.set(key, row);
+  }
+  return [...ordered.values()];
 }
 
 function inEverySpelling(term: string): string {

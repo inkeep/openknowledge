@@ -178,7 +178,8 @@ describe('searchWorkspaceEntries', () => {
     const files = buildWorkspaceEntries(new Set(['Re\u0301sume\u0301.md', 'Chloé.md']), new Set());
     expect(searchWorkspaceEntries(files, 'Résumé')[0]?.path).toBe('Re\u0301sume\u0301.md');
     expect(searchWorkspaceEntries(files, 'Chloe\u0301')[0]?.path).toBe('Chloé.md');
-    expect(searchWorkspaceEntries(files, 'resume')).toEqual([]);
+    expect(searchWorkspaceEntries(files, 'resume')[0]?.path).toBe('Re\u0301sume\u0301.md');
+    expect(searchWorkspaceEntries(files, 'chloe')[0]?.path).toBe('Chloé.md');
   });
 
   test('returns a capped alphabetical list for the empty query', () => {
@@ -1054,4 +1055,108 @@ describe('readMentionPages', () => {
       scopes: ['content'],
     });
   });
+});
+
+test('word beginnings in either order can identify a title within a folder', () => {
+  const names = buildWorkspaceEntries(
+    new Set(['Archive/launch.md', 'Studio/launch.md']),
+    new Set(['Archive', 'Studio']),
+    new Map([
+      ['Archive/launch.md', 'Product launch schedule'],
+      ['Studio/launch.md', 'Product launch schedule'],
+    ]),
+  );
+  expect(searchWorkspaceEntries(names, 'sched studio prod', 1).map((hit) => hit.path)).toEqual([
+    'Studio/launch.md',
+  ]);
+});
+
+test('equally complete word matches keep a strong filename and title ahead of a passing mention', () => {
+  const files = buildWorkspaceEntries(
+    new Set(['archive.md', 'product-launch.md']),
+    new Set(),
+    new Map([
+      ['archive.md', 'How to prepare for a new product launch in the autumn'],
+      ['product-launch.md', 'Product launch'],
+    ]),
+  );
+  expect(searchWorkspaceEntries(files, 'launch product').map((hit) => hit.path)).toEqual([
+    'product-launch.md',
+    'archive.md',
+  ]);
+});
+
+test('initials find a title or file without displacing the literal name', () => {
+  const files = buildWorkspaceEntries(
+    new Set(['minutes.md', 'weekly-area-meeting.md', 'wam.md']),
+    new Set(),
+    new Map([['minutes.md', 'Workspaces and members']]),
+  );
+  expect(searchWorkspaceEntries(files, 'WAM').map((entry) => entry.path)).toEqual([
+    'wam.md',
+    'minutes.md',
+    'weekly-area-meeting.md',
+  ]);
+});
+
+test('one adjacent swap still finds a long word, alone or with another prefix', () => {
+  const files = buildWorkspaceEntries(
+    new Set(['hiring.md', 'volunteers.md']),
+    new Set(),
+    new Map([
+      ['hiring.md', 'Member interviews'],
+      ['volunteers.md', 'New member orientation'],
+    ]),
+  );
+  for (const query of ['orientaiton', 'mem orientaiton']) {
+    expect(searchWorkspaceEntries(files, query, 1).map((entry) => entry.path)).toEqual([
+      'volunteers.md',
+    ]);
+  }
+  expect(searchWorkspaceEntries(files, 'mebmer orientaiton')).toEqual([]);
+});
+
+test.each([
+  ['jose', 'José', 'July open source event'],
+  ['aves rio', 'Aves del río', 'Rio grande'],
+  ['wam', 'Workspaces and members', 'Swamp'],
+  ['api', 'Application programming interface', 'Capital plan'],
+  ['api', 'Public API', 'Application programming interface'],
+  ['api', 'Apiary', 'Application programming interface'],
+])('"%s" puts %s before %s', (query, first, second) => {
+  const files = buildWorkspaceEntries(
+    new Set(['a.md', 'b.md']),
+    new Set(),
+    new Map([
+      ['a.md', second],
+      ['b.md', first],
+    ]),
+  );
+  expect(searchWorkspaceEntries(files, query, 1).map((row) => row.title)).toEqual([first]);
+});
+
+test('a page matching only one term remains reachable alongside an initials or word match', () => {
+  const files = buildWorkspaceEntries(
+    new Set(['workspaces-and-members.md', 'workspaces.md']),
+    new Set(),
+  );
+  expect(searchWorkspaceEntries(files, 'members workspaces').map((row) => row.path)).toEqual([
+    'workspaces-and-members.md',
+    'workspaces.md',
+  ]);
+});
+
+test.each([
+  ['book of maps of Paris', 'bomop'],
+  ['Über den großen Fluss', 'udgf'],
+  ['Cafe\u0301teria Metrics Report', 'cmr'],
+  ['新規 開発 計画', '新開計'],
+])('whole initials keep every word in %s in order', (title, query) => {
+  const files = buildWorkspaceEntries(
+    new Set(['notes.md']),
+    new Set(),
+    new Map([['notes.md', title]]),
+  );
+  const names = searchWorkspaceEntries(files, query);
+  expect(names.map((row) => row.title)).toEqual([title]);
 });
