@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use crate::folder_flush::flush_folder_and_changed_ancestors;
 use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -393,7 +395,7 @@ pub fn exchange_files(from: &Path, to: &Path) -> io::Result<bool> {
             Err(error)
         };
     }
-    sync_parents(directory)?;
+    flush_folder_and_changed_ancestors(directory)?;
     Ok(true)
 }
 
@@ -533,7 +535,7 @@ fn publish_platform(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
         std::fs::hard_link(from, to).map_err(|error| link_refusal(error, on_fuse(parent)))?;
         true
     };
-    sync_parents(parent)?;
+    flush_folder_and_changed_ancestors(parent)?;
     if linked {
         std::fs::remove_file(from)?;
         File::open(parent)?.sync_all()?;
@@ -570,19 +572,11 @@ pub fn sync_file_and_parents(path: &Path, accept_read_only: bool) -> io::Result<
     let path = os_path(path)?;
     flush(&path, accept_read_only)?;
     #[cfg(unix)]
-    sync_parents(
+    flush_folder_and_changed_ancestors(
         path.parent().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "Missing parent directory")
         })?,
     )?;
-    Ok(())
-}
-
-#[cfg(unix)]
-fn sync_parents(parent: &Path) -> io::Result<()> {
-    for directory in parent.ancestors() {
-        File::open(directory)?.sync_all()?;
-    }
     Ok(())
 }
 

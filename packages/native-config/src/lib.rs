@@ -16,6 +16,8 @@ mod document_helpers;
 mod file_identity;
 mod file_lock;
 mod file_publish;
+#[cfg(unix)]
+mod folder_flush;
 mod keyring_accounts;
 mod mcp_edit;
 mod path_resolve;
