@@ -1896,7 +1896,9 @@ body > .excalidraw.excalidraw-modal-container {
 .ok-find-atom-match *::highlight(ok-find-node-match),
 [data-find-prop]::highlight(ok-find-node-match),
 [data-find-prop] *::highlight(ok-find-node-match),
+.ok-mermaid-svg *::highlight(ok-find-node-match),
 [data-comment-message-id] *::highlight(ok-find-comment-match),
+.ok-mermaid-svg *::highlight(ok-find),
 [data-prose-find] *::highlight(ok-find) {
   background-color: color-mix(in oklab, var(--ok-find-match) 28%, transparent);
 }
@@ -1905,7 +1907,9 @@ body > .excalidraw.excalidraw-modal-container {
 .ok-find-atom-match *::highlight(ok-find-node-match-active),
 [data-find-prop]::highlight(ok-find-node-match-active),
 [data-find-prop] *::highlight(ok-find-node-match-active),
+.ok-mermaid-svg *::highlight(ok-find-node-match-active),
 [data-comment-message-id] *::highlight(ok-find-comment-match-active),
+.ok-mermaid-svg *::highlight(ok-find-active),
 [data-prose-find] *::highlight(ok-find-active) {
   background-color: color-mix(in oklab, var(--ok-find-match-active) 34%, transparent);
 }
@@ -1920,6 +1924,10 @@ body > .excalidraw.excalidraw-modal-container {
     outline: none;
     background-color: Highlight;
     color: HighlightText;
+  }
+
+  .ok-mermaid-svg :is(foreignObject, .mw-inplace-editor) {
+    forced-color-adjust: none;
   }
 
   .ok-find-atom-match::highlight(ok-find-node-match),

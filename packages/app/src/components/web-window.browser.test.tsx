@@ -5,6 +5,7 @@ import { cdp, page, userEvent } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { loadPanzoom } from '@/editor/components/Mermaid';
+import { expectMarksTinted } from '@/editor/find-replace/highlight-tint.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
 import type { SettingsApiTrashEntry } from '@/lib/data/settings-api.test-helper';
 import { activatePseudoLocale } from '@/lib/dev-pseudo-locale';
@@ -50,6 +51,7 @@ test('Find in a standalone Mermaid file visits labels without offering replaceme
   await expect.poll(scale).not.toBe(beforeZoom);
   expect(bar.getByRole('status').element()).toHaveTextContent('2 / 2 Stop');
   expect(CSS.highlights.get('ok-find-active')?.size).toBe(1);
+  expectMarksTinted('ok-find', 'ok-find-active');
   await userEvent.keyboard('{F3}');
   expect(bar.getByRole('status').element()).toHaveTextContent('1 / 2 Stop');
   await query.fill('Absent');

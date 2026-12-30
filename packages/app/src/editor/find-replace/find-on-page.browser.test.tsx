@@ -31,6 +31,7 @@ import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
 import { replaceRawBody } from '../../../../server/src/bridge-intake.ts';
 import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
+import { markContrast } from '../../../tests/foundation/painted-contrast.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
   settleAnimations,
@@ -261,6 +262,7 @@ test('Find visits visible Mermaid labels in page order and only replaces prose',
     await expect.element(bar).toMatchTextContent(new RegExp(`${current} / 4`));
     expect(canvas.contains(activeDiagramText() ?? null)).toBe(true);
     expect(activeDiagramText()?.textContent).toContain('North');
+    expectMarksTinted('ok-find-node-match', 'ok-find-node-match-active');
   }
   await userEvent.keyboard('{Enter}');
   await expect.element(bar).toMatchTextContent(/4 \/ 4/);
@@ -596,7 +598,14 @@ test('Match case and Whole word narrow what Find counts', async () => {
 });
 
 test('in a contrast theme the match Find stands on is filled and the others have a frame', async () => {
-  const { query } = await openPage('One mint, two mints, three mints. See #mint and #mints.');
+  const { editor, scroller, bar, query } = await openPage(
+    [
+      'One mint, two mints, three mints. See #mint and #mints.',
+      fence('flowchart LR\nA[Mint] --> B[Tea]'),
+    ].join('\n\n'),
+  );
+  const label = scroller.getByText('Mint', { exact: true });
+  await expect.element(label).toBeVisible();
   await userEvent.keyboard(FIND);
   await userEvent.fill(query, 'mint');
   await expect.poll(() => document.querySelectorAll('.ok-find-match')).toHaveLength(3);
@@ -610,6 +619,18 @@ test('in a contrast theme the match Find stands on is filled and the others have
   expect(filled.background).not.toEqual(plain.background);
   expect(filled.ratio).toBeGreaterThanOrEqual(4.5);
   for (const match of others) expect(getComputedStyle(match).outlineStyle).toBe('solid');
+
+  const resting = highlightStyle(label.element(), 'ok-find-node-match').backgroundColor;
+  expect(isTinted(label.element(), 'ok-find-node-match')).toBe(true);
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  await expect.element(bar).toMatchTextContent(/6 \/ 6/);
+  const [active] = markedElements('ok-find-node-match-active');
+  expect(active).toBe(label.element());
+  expect(isTinted(active, 'ok-find-node-match-active')).toBe(true);
+  expect(highlightStyle(active, 'ok-find-node-match-active').backgroundColor).not.toBe(resting);
+  const range = new Range();
+  range.selectNodeContents(active);
+  expect(await markContrast(editor.view.dom, range)).toBeGreaterThanOrEqual(4.5);
 
   await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
   const [tag] = markedElements('ok-find-node-match');
