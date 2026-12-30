@@ -308,6 +308,61 @@ describe('last synced time', () => {
     expect(dot.status).toEqual({ ...offline, pages: ['roadmap'] });
   });
 
+  test('a page waiting for room counts toward the last sync time but only the other stalled save offers a retry', () => {
+    const dot = rig({
+      pending: ['agenda'],
+      atCapacity: [{ documentPath: 'agenda', open: true }],
+    });
+    dot.advance(1_000);
+    dot.set({ pending: ['agenda', 'roadmap'] });
+    dot.advance(SAVE_STUCK_AFTER_MS);
+    expect(dot.issues).toContainEqual(STUCK_ROADMAP);
+
+    dot.set({ connection: 'offline' });
+    expect(dot.issues).toContainEqual({
+      kind: 'offline',
+      pages: ['agenda', 'roadmap'],
+      creating: [],
+      lastSyncedAt: START,
+    });
+  });
+
+  test('another page has its own minute before it counts as stuck, however long one waits for room', () => {
+    const dot = rig({
+      pending: ['agenda'],
+      atCapacity: [{ documentPath: 'agenda', open: true }],
+    });
+    dot.advance(10 * SAVE_STUCK_AFTER_MS);
+    dot.set({ pending: ['agenda', 'roadmap'] });
+    dot.advance(SAVE_STUCK_AFTER_MS - 1);
+    expect(dot.issues.map(({ kind }) => kind)).toEqual(['capacity', 'saving-slow']);
+    dot.advance(1);
+    expect(dot.issues).toContainEqual(STUCK_ROADMAP);
+  });
+
+  test('offline comes before a page that waits for room, and its edits are confirmed once they are in', () => {
+    const dot = rig({
+      pending: ['agenda'],
+      atCapacity: [{ documentPath: 'agenda', open: true }],
+    });
+    dot.set({ connection: 'offline' });
+    expect(dot.status.kind).toBe('offline');
+    dot.set({ connection: 'synced' });
+    expect(dot.status.kind).toBe('capacity');
+    dot.set({ pending: [], atCapacity: [] });
+    expect(dot.status).toEqual({ kind: 'back-online', pages: 1 });
+  });
+
+  test('a page that has no room to open is named once it holds edits', () => {
+    const dot = rig({ atCapacity: [{ documentPath: 'agenda', open: false }] });
+    expect(dot.issues).toEqual([]);
+
+    dot.set({ pending: ['agenda'] });
+    dot.advance(SAVE_STUCK_AFTER_MS);
+
+    expect(dot.issues).toEqual([{ kind: 'capacity', documentPaths: ['agenda'] }]);
+  });
+
   test('edits unsaved past the threshold date the last sync even when no wake ran before the drop', () => {
     const dot = rig();
     dot.advance(1_000);

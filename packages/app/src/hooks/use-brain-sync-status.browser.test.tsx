@@ -1,3 +1,5 @@
+import { HocuspocusProvider } from '@hocuspocus/provider';
+import { COLLABORATION_REJECTION } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -7,10 +9,17 @@ import { BrainAccountRecoveryDialog } from '@/components/cloud/BrainAccountRecov
 import { SyncStatusDot } from '@/components/SyncStatusDot';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNoticeCards, shownNotices } from '@/components/ui/base-toast.test-helper';
-import type { UncommittedDocDiagnostic } from '@/editor/provider-pool';
+import type { ProviderPool, UncommittedDocDiagnostic } from '@/editor/provider-pool';
 import { showRecoveryFailure } from '@/editor/recovered-edits-notice';
 import { offerRecoveryCopy, retireRecoveryCopy } from '@/editor/recovery-copy-offers';
 import { clearRecoveryFailure } from '@/editor/recovery-failure';
+import {
+  forgetLocalCopy,
+  forgetSyncFailure,
+  registerLocalCopy,
+  syncPromise,
+  trackSyncFailure,
+} from '@/editor/sync-promise';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { resolveStorageNamespace } from '@/lib/brain-capabilities';
 import { enterBrain, getBrainScopeSignal, switchBrainScope } from '@/lib/brain-scope';
@@ -34,6 +43,10 @@ import {
   SYNC_SUCCESS_SHOWN_MS,
 } from '@/lib/sync-status';
 import { toast as okToast, toastId } from '@/lib/toast';
+import {
+  emitProviderEvent,
+  UNCONNECTED_SOCKET,
+} from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const brain = vi.hoisted(() => ({ cloud: false }));
@@ -42,6 +55,8 @@ vi.mock('@/lib/cloud-connection-copy', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/cloud-connection-copy')>()),
   isCloudBrain: () => brain.cloud,
 }));
+
+type PoolEntry = NonNullable<ReturnType<ProviderPool['peek']>>;
 
 type DraftChangeHandler =
   | ((change: {
@@ -57,7 +72,12 @@ function fakePool() {
   let createdFromHold: HeldNewPage[] = [];
   const unsynced = new Set<() => void>();
   const committed = new Set<(documentPath: string) => void>();
+  const entries = new Map<
+    string,
+    Pick<PoolEntry, 'documentPath' | 'provider' | 'backgroundOnly' | 'syncState'>
+  >();
   return {
+    entries,
     documentPathsUncommitted: () => [...pending],
     documentPathsOnlyUnreadable: () => [],
     uncommittedDiagnostics: (documentPaths: readonly string[]): UncommittedDocDiagnostic[] =>
@@ -607,6 +627,126 @@ function modalDialog() {
 function toastTitles() {
   return shownNotices().map(({ title }) => title);
 }
+
+async function refusePageForCapacity(copy: 'read' | 'not read yet') {
+  const documentPath = 'agenda.md';
+  const provider = new HocuspocusProvider({ ...UNCONNECTED_SOCKET, name: documentPath });
+  onTestFinished(() => {
+    forgetLocalCopy(documentPath, provider);
+    forgetSyncFailure(documentPath, provider);
+    provider.destroy();
+  });
+  trackSyncFailure(documentPath, provider);
+  if (copy === 'read') {
+    registerLocalCopy(documentPath, provider, Promise.resolve(true));
+    await syncPromise(documentPath, provider);
+  }
+  const keep = (entry: Partial<Pick<PoolEntry, 'backgroundOnly' | 'syncState'>>) => {
+    pool.entries.set(documentPath, {
+      documentPath,
+      provider,
+      backgroundOnly: false,
+      syncState: 'connecting',
+      ...entry,
+    });
+  };
+  keep({});
+  renderWithI18n(
+    <>
+      <BaseToaster />
+      <SyncStatusDot />
+    </>,
+  );
+  const refuse = () =>
+    act(() => provider.permissionDeniedHandler(COLLABORATION_REJECTION.residentLimit));
+  refuse();
+  await advance(300);
+  return { documentPath, provider, keep, refuse };
+}
+
+test('an open Cloud page says that the brain is at capacity until its edits are in, also when only they are refused', async () => {
+  useCloudBrain();
+  const { documentPath, provider, refuse } = await refusePageForCapacity('read');
+  expect(toastTitles()).toEqual(['Brain is at capacity']);
+  expect(shownNotices()[0]?.description).toContain(
+    `Keep this window open until then.${documentPath}`,
+  );
+
+  act(() => pool.setPending([documentPath]));
+  for (let retry = 0; retry < 2; retry += 1) {
+    act(() => {
+      emitProviderEvent(provider, 'authenticated', { scope: 'read-write' });
+      emitProviderEvent(provider, 'unsyncedChanges', { number: 1 });
+      emitProviderEvent(provider, 'synced', { state: true });
+    });
+    await advance(300);
+    expect(toastTitles()).toEqual(['Brain is at capacity']);
+    refuse();
+  }
+  await advance(SAVE_STUCK_AFTER_MS);
+  expect(toastTitles()).toEqual(['Brain is at capacity']);
+
+  act(() => {
+    pool.setPending([]);
+    emitProviderEvent(provider, 'unsyncedChanges', { number: 0 });
+  });
+  await advance(300);
+  expect(toastTitles()).toEqual([]);
+  expect(shown()).toBe('All edits saved');
+});
+
+test.each([
+  { kept: 'suspended', entry: { syncState: 'suspended' } },
+  { kept: 'in the background', entry: { backgroundOnly: true } },
+] as const)(
+  'a page kept $kept after its tab is closed reports capacity only while its edits wait',
+  async ({ entry }) => {
+    useCloudBrain();
+    const { documentPath, keep } = await refusePageForCapacity('read');
+    keep(entry);
+    act(() => pool.setPending([documentPath]));
+    await advance(300);
+    expect(toastTitles()).toEqual(['Brain is at capacity']);
+    act(() => pool.setPending([]));
+    await advance(300);
+    expect(toastTitles()).toEqual([]);
+  },
+);
+
+test.each(['has no edits', 'has only a draft that is discarded'])(
+  'the notice about capacity ends without a word about saving when its page %s and is closed',
+  async (page) => {
+    useCloudBrain();
+    const { documentPath } = await refusePageForCapacity('read');
+    if (page !== 'has no edits') {
+      act(() => pool.setPending([documentPath]));
+      await advance(300);
+    }
+    expect(toastTitles()).toEqual(['Brain is at capacity']);
+
+    act(() => {
+      pool.entries.delete(documentPath);
+      if (page !== 'has no edits') pool.changeDraft(documentPath, null);
+      pool.setPending([]);
+    });
+    const labels = new Set<string | null>();
+    for (let elapsed = 0; elapsed < SYNC_SUCCESS_SHOWN_MS; elapsed += 100) {
+      await advance(100);
+      labels.add(shown());
+    }
+    expect(toastTitles()).toEqual([]);
+    expect(labels).not.toContain('All edits saved');
+  },
+);
+
+test('a page that has not opened yet reports capacity once edits wait for it, as after a reload', async () => {
+  useCloudBrain();
+  const { documentPath } = await refusePageForCapacity('not read yet');
+  expect(toastTitles()).toEqual([]);
+  act(() => pool.setPending([documentPath]));
+  await advance(300);
+  expect(toastTitles()).toEqual(['Brain is at capacity']);
+});
 
 const STALE_CHUNK = "Couldn't load part of the app";
 

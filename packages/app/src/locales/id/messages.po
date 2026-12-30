@@ -10510,6 +10510,9 @@ msgstr "Perubahan baru disimpan di jendela ini dan akan disimpan setelah ada rua
 msgid "New edits are kept on this device and saved once the brain has room."
 msgstr "Perubahan baru disimpan di perangkat ini dan akan disimpan setelah otak punya ruang."
 
+msgid "New edits are kept on this device and saved once the brain has room. Keep this window open until then."
+msgstr "Perubahan baru tetap ada di perangkat ini dan akan disimpan setelah otak punya ruang. Sampai saat itu, biarkan jendela ini tetap terbuka."
+
 msgid "New file"
 msgstr "Berkas baru"
 

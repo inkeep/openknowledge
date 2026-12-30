@@ -10512,6 +10512,9 @@ msgstr "Новые правки хранятся в этом окне и сох�
 msgid "New edits are kept on this device and saved once the brain has room."
 msgstr "Новые правки хранятся на этом устройстве и сохранятся, когда в мозге освободится место."
 
+msgid "New edits are kept on this device and saved once the brain has room. Keep this window open until then."
+msgstr "Новые правки хранятся на этом устройстве и сохранятся, когда в мозге освободится место. До тех пор не закрывайте это окно."
+
 msgid "New file"
 msgstr "Новый файл"
 

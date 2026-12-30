@@ -10510,6 +10510,9 @@ msgstr "يُحتفظ بالتعديلات الجديدة في هذه الناف�
 msgid "New edits are kept on this device and saved once the brain has room."
 msgstr "يُحتفظ بالتعديلات الجديدة على هذا الجهاز وتُحفظ عندما تتوفر مساحة في الدماغ."
 
+msgid "New edits are kept on this device and saved once the brain has room. Keep this window open until then."
+msgstr "يُحتفظ بالتعديلات الجديدة على هذا الجهاز وتُحفظ عندما تتوفر مساحة في الدماغ. أبقِ هذه النافذة مفتوحة حتى ذلك الحين."
+
 msgid "New file"
 msgstr "ملف جديد"
 

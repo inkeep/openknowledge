@@ -10510,6 +10510,9 @@ msgstr "새 수정 내용은 이 창에 보관되며 디스크에 공간이 생�
 msgid "New edits are kept on this device and saved once the brain has room."
 msgstr "새 수정 내용은 이 기기에 보관되며 브레인에 공간이 생기면 저장됩니다."
 
+msgid "New edits are kept on this device and saved once the brain has room. Keep this window open until then."
+msgstr "새 수정 내용은 이 기기에 보관되며 브레인에 공간이 생기면 저장됩니다. 그때까지 이 창을 열어 두세요."
+
 msgid "New file"
 msgstr "새 파일"
 

@@ -6,6 +6,7 @@ import {
   subscribeAppUpdateRequired,
 } from '@/lib/app-update-required';
 import { hasLocalBrainMismatch } from '@/lib/brain-capabilities';
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import {
   type CloudConnection,
   cloudConnection,
@@ -147,6 +148,31 @@ const refusedEntries = new WeakMap<CacheEntry, Error>();
 const clearedRefusals = new WeakMap<Error, HocuspocusProvider>();
 const failedPages = new WeakSet<HocuspocusProvider>();
 const pageFailureListeners = new WeakMap<HocuspocusProvider, Set<() => void>>();
+const capacityListeners = new Set<() => void>();
+let waitingForRoom = new Set<HocuspocusProvider>();
+
+export function providersWaitingForRoom(): ReadonlySet<HocuspocusProvider> {
+  return waitingForRoom;
+}
+
+export function subscribeToCapacityChanges(listener: () => void): () => void {
+  capacityListeners.add(listener);
+  return () => {
+    capacityListeners.delete(listener);
+  };
+}
+
+function setWaitingForRoom(provider: HocuspocusProvider, waiting: boolean): void {
+  if (waitingForRoom.has(provider) === waiting) return;
+  waitingForRoom = new Set(waitingForRoom);
+  if (waiting) waitingForRoom.add(provider);
+  else waitingForRoom.delete(provider);
+  for (const listener of capacityListeners) listener();
+}
+
+registerBrainScopeReset(() => {
+  waitingForRoom = new Set();
+});
 
 function notePageFailed(provider: HocuspocusProvider): void {
   failedPages.add(provider);
@@ -257,6 +283,8 @@ export function trackSyncFailure(documentPath: string, provider: HocuspocusProvi
   let redirected = false;
   const failed = ({ reason }: { reason: string }) => {
     const error = authenticationError(documentPath, reason, provider);
+    if (reason !== COLLABORATION_REJECTION.temporarilyUnavailable)
+      setWaitingForRoom(provider, error instanceof SyncCapacityError);
     if (error) {
       earlyFailures.set(provider, { error });
       notePageFailed(provider);
@@ -299,18 +327,24 @@ export function trackSyncFailure(documentPath: string, provider: HocuspocusProvi
   const synced = ({ state }: { state: boolean }) => {
     if (state) accepted(true);
   };
+  const confirmed = ({ number }: { number: number }) => {
+    if (number === 0) setWaitingForRoom(provider, false);
+  };
   const destroyed = () => {
+    setWaitingForRoom(provider, false);
     earlyFailures.delete(provider);
     provider.off('authenticationFailed', failed);
     provider.off('close', closed);
     provider.off('authenticated', authenticated);
     provider.off('synced', synced);
+    provider.off('unsyncedChanges', confirmed);
     provider.off('destroy', destroyed);
   };
   provider.on('authenticationFailed', failed);
   provider.on('close', closed);
   provider.on('authenticated', authenticated);
   provider.on('synced', synced);
+  provider.on('unsyncedChanges', confirmed);
   provider.on('destroy', destroyed);
 }
 
@@ -916,12 +950,14 @@ export function invalidateSyncPromise(documentPath: string): void {
 }
 
 export function forgetSyncFailure(documentPath: string, provider: HocuspocusProvider): void {
+  setWaitingForRoom(provider, false);
   earlyFailures.delete(provider);
   failedPages.delete(provider);
   if (cache.get(documentPath)?.provider === provider) invalidateSyncPromise(documentPath);
 }
 
 export function retireSyncPromise(documentPath: string, provider: HocuspocusProvider): void {
+  setWaitingForRoom(provider, false);
   retiredSyncPromises.set(provider, Promise.withResolvers<never>().promise);
   if (cache.get(documentPath)?.provider === provider) invalidateSyncPromise(documentPath);
 }

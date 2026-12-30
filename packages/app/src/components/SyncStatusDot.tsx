@@ -191,6 +191,8 @@ function useStatusTitle(status: ShownSyncStatus | null, brain: SyncBrainKind): s
       return t`Brain ready`;
     case 'fixed':
       return t`All edits saved`;
+    case 'capacity':
+      return t`Brain is at capacity`;
     case 'stuck':
       return t`Edits not saved yet`;
     case 'access-paused':
@@ -358,6 +360,18 @@ function StatusBody({ status, brain }: { status: ShownSyncStatus; brain: SyncBra
         <Trans>Everything kept on this device is in the brain again.</Trans>
       ) : (
         <Trans>Everything kept in this window is in the brain again.</Trans>
+      );
+    case 'capacity':
+      return (
+        <>
+          <span>
+            <Trans>
+              New edits are kept on this device and saved once the brain has room. Keep this window
+              open until then.
+            </Trans>
+          </span>
+          <WaitingPages documentPaths={status.documentPaths} />
+        </>
       );
     case 'stuck':
       return (
@@ -656,6 +670,7 @@ function StatusActions({
     case 'no-edit-access':
     case 'save-refused':
     case 'edits-kept':
+    case 'capacity':
     case 'connecting':
     case 'reconnecting':
     case 'offline':

@@ -35,6 +35,7 @@ export interface SyncFacts {
   readonly brain: SyncBrainKind;
   readonly connection: SyncConnection;
   readonly pending: readonly string[];
+  readonly atCapacity?: readonly { readonly documentPath: string; readonly open: boolean }[];
   readonly unreadable: readonly string[];
   readonly creating: readonly HeldNewPage[];
   readonly created: readonly HeldNewPage[];
@@ -68,6 +69,7 @@ export type SyncDotStatus =
       readonly lastSyncedAt: number | null;
     }
   | { readonly kind: 'saving-slow' }
+  | { readonly kind: 'capacity'; readonly documentPaths: readonly string[] }
   | { readonly kind: 'creating'; readonly documentPaths: readonly string[] }
   | { readonly kind: 'setting-up' }
   | { readonly kind: 'moving-to-cloud' }
@@ -148,6 +150,7 @@ const RESOLVED_WITH_SUCCESS: Readonly<Record<SyncDotStatusKind, boolean>> = {
   reconnecting: false,
   offline: false,
   'saving-slow': false,
+  capacity: false,
   creating: false,
   'setting-up': false,
   'moving-to-cloud': false,
@@ -192,6 +195,7 @@ export function syncStatusTone(kind: SyncDotStatusKind): SyncTone {
     case 'fixed':
       return 'green';
     case 'stuck':
+    case 'capacity':
     case 'access-paused-unsaved':
     case 'server-stopped':
     case 'update-required':
@@ -229,6 +233,7 @@ export function syncStatusToast(kind: SyncDotStatusKind): SyncToastDecision {
       return 'non-dismissible';
     case 'recovery-failed':
     case 'stuck':
+    case 'capacity':
     case 'access-paused-unsaved':
     case 'save-refused':
     case 'edits-kept':
@@ -294,13 +299,16 @@ export function stepSyncStatus(
             ? lastAgreedAt(model, now)
             : model.lastSyncedAt;
       const pendingChanged = model.facts.pending !== event.facts.pending;
+      const waits = pendingChanged
+        ? trackPending(model.waits, event.facts.pending, now)
+        : model.waits;
       return settle(
         {
           ...model,
           facts: event.facts,
           connectedSince,
           lastSyncedAt,
-          waits: pendingChanged ? trackPending(model.waits, event.facts.pending, now) : model.waits,
+          waits: resumeSaveWaits(waits, model.facts, event.facts, now),
           owed: pendingChanged
             ? owedAfterPendingRead(model.owed, model.waits, event.facts.pending)
             : model.owed,
@@ -346,7 +354,7 @@ export function stepSyncStatus(
 export function syncStatusWakeAt(model: SyncDotModel): number | null {
   const candidates: number[] = [];
   if (model.success !== null) candidates.push(model.success.until);
-  const oldest = oldestUnconfirmed(model);
+  const oldest = oldestSaveWait(model);
   if (oldest !== null) {
     if (model.owed === null) candidates.push(oldest + SAVING_SLOW_AFTER_MS);
     candidates.push(oldest + SAVE_STUCK_AFTER_MS);
@@ -448,19 +456,45 @@ function trackUnconfirmed(
 }
 
 function lastAgreedAt(model: SyncDotModel, now: number): number {
-  const oldest = oldestUnconfirmed(model);
+  const oldest = connectedWaitStart(model, firstUnconfirmedAt(model));
   return oldest !== null && now - oldest >= SAVE_STUCK_AFTER_MS ? oldest : now;
 }
 
-export function firstUnconfirmedAt(model: SyncDotModel): number | null {
+function waitingForRoom(facts: SyncFacts, path: string): boolean {
+  return facts.atCapacity?.some(({ documentPath }) => documentPath === path) === true;
+}
+
+function resumeSaveWaits(
+  waits: SyncDotModel['waits'],
+  previous: SyncFacts,
+  next: SyncFacts,
+  now: number,
+): SyncDotModel['waits'] {
+  if (!previous.atCapacity?.length) return waits;
+  const resumed = new Map(waits);
+  for (const { documentPath } of previous.atCapacity) {
+    const wait = waits.get(documentPath);
+    if (wait && !waitingForRoom(next, documentPath))
+      resumed.set(documentPath, { ...wait, since: now });
+  }
+  return resumed;
+}
+
+function firstUnconfirmedAt(model: SyncDotModel): number | null {
   if (model.waits.size === 0) return null;
   return Math.min(...Array.from(model.waits.values(), (wait) => wait.since));
 }
 
-function oldestUnconfirmed(model: SyncDotModel): number | null {
-  const first = firstUnconfirmedAt(model);
+function connectedWaitStart(model: SyncDotModel, first: number | null): number | null {
   if (model.connectedSince === null || first === null) return null;
   return Math.max(first, model.connectedSince);
+}
+
+function oldestSaveWait(model: SyncDotModel): number | null {
+  const saving = [...model.waits].filter(([path]) => !waitingForRoom(model.facts, path));
+  return saving.length === 0
+    ? null
+    : connectedWaitStart(model, Math.min(...saving.map(([, wait]) => wait.since)));
 }
 
 function oldestHeldForAccess(model: SyncDotModel): number | null {
@@ -516,6 +550,11 @@ function settledIssues(model: SyncDotModel, now: number): readonly ShownSyncStat
   const red: ShownSyncStatus[] = facts.problems.toSorted(
     (first, second) => PROBLEM_RANK[first.kind] - PROBLEM_RANK[second.kind],
   );
+  const keepsEdits = facts.atCapacity
+    ?.filter((page) => page.open || facts.pending.includes(page.documentPath))
+    .map((page) => page.documentPath);
+  if (keepsEdits?.length && answering(facts.connection))
+    red.push({ kind: 'capacity', documentPaths: keepsEdits });
   const later: ShownSyncStatus[] = [];
   const connection = connectionStatus(model, now);
   if (connection.kind !== 'hidden')
@@ -556,7 +595,7 @@ function connectionStatus(model: SyncDotModel, now: number): SyncDotStatus {
       lastSyncedAt: model.lastSyncedAt,
     };
   }
-  const oldest = oldestUnconfirmed(model);
+  const oldest = oldestSaveWait(model);
   if (facts.accessPaused && facts.account === null) {
     const pages = pagesLongestWaitingFirst(model);
     const held = oldestHeldForAccess(model);
@@ -565,7 +604,7 @@ function connectionStatus(model: SyncDotModel, now: number): SyncDotStatus {
       : { kind: 'access-paused', pages };
   }
   if (oldest !== null && now - oldest >= SAVE_STUCK_AFTER_MS && facts.account === null) {
-    const pages = pagesLongestWaitingFirst(model);
+    const pages = pagesLongestWaitingFirst(model).filter((path) => !waitingForRoom(facts, path));
     return {
       kind: 'stuck',
       pages,
@@ -613,10 +652,15 @@ function owedAfter(
     if (stuckPageSaved) return { kind: 'fixed' };
     return Array.from(previousWaits.values()).some((wait) => !wait.discarded) ? previous : owed;
   }
-  if (previous.kind === 'access-paused-unsaved' && syncStatusTone(next.kind) !== 'red')
+  if (
+    (previous.kind === 'access-paused-unsaved' || previous.kind === 'capacity') &&
+    syncStatusTone(next.kind) !== 'red'
+  ) {
+    const pages = previous.kind === 'capacity' ? previous.documentPaths : previous.pages;
     return Array.from(previousWaits.values()).some((wait) => !wait.discarded)
-      ? { kind: 'stuck', pages: previous.pages, unreadable: false }
+      ? { kind: 'stuck', pages, unreadable: false }
       : owed;
+  }
   if (previous.kind === 'setting-up' && syncStatusTone(next.kind) !== 'red')
     return facts.setupFailed ? null : { kind: 'brain-ready' };
   return owed;

@@ -10510,6 +10510,9 @@ msgstr "New edits are kept in this window and saved once there is space on the d
 msgid "New edits are kept on this device and saved once the brain has room."
 msgstr "New edits are kept on this device and saved once the brain has room."
 
+msgid "New edits are kept on this device and saved once the brain has room. Keep this window open until then."
+msgstr "New edits are kept on this device and saved once the brain has room. Keep this window open until then."
+
 msgid "New file"
 msgstr "New file"
 

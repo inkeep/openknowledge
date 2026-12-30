@@ -10510,6 +10510,9 @@ msgstr "新的編輯會保留在此視窗中，磁碟有空間後就會儲存。
 msgid "New edits are kept on this device and saved once the brain has room."
 msgstr "新的編輯會保留在此裝置上，大腦有空間後就會儲存。"
 
+msgid "New edits are kept on this device and saved once the brain has room. Keep this window open until then."
+msgstr "新的編輯會保留在此裝置上，大腦有空間後就會儲存。在此之前，請保持此視窗開啟。"
+
 msgid "New file"
 msgstr "新增檔案"
 

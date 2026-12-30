@@ -8,6 +8,11 @@ import {
   subscribeRecoveryFailure,
   useRecoveryFailure,
 } from '@/editor/recovery-failure';
+import {
+  providersWaitingForRoom,
+  subscribeToCapacityChanges,
+  syncPromiseHasResolved,
+} from '@/editor/sync-promise';
 import { useAppUpdateRequiredForShownBrain } from '@/lib/app-update-required';
 import { brainSyncPausedForAccess, subscribeBrainAdmission } from '@/lib/brain-admission';
 import {
@@ -43,7 +48,6 @@ import { useRelaunchInFlight } from '@/lib/relaunch-store';
 import { noteStuckSaveEnded } from '@/lib/stuck-save-retry';
 import { publishShownSyncStatus } from '@/lib/sync-dot-shown-status';
 import {
-  firstUnconfirmedAt,
   initialSyncStatus,
   type ShownSyncStatus,
   type SyncAccountProblem,
@@ -109,6 +113,7 @@ function sameFacts(current: SyncFacts, next: SyncFacts): boolean {
     current.account === next.account &&
     current.accessPaused === next.accessPaused &&
     current.pending === next.pending &&
+    current.atCapacity === next.atCapacity &&
     samePages(current.unreadable, next.unreadable) &&
     sameHeldPages(current.creating, next.creating) &&
     sameHeldPages(current.created, next.created) &&
@@ -138,6 +143,24 @@ function heldNewPages(pool: ProviderPool): HeldNewPages {
   return pool.heldNewPages();
 }
 
+type PagesAtCapacity = NonNullable<SyncFacts['atCapacity']>;
+
+const NO_PAGES_AT_CAPACITY: PagesAtCapacity = [];
+
+function pagesAtCapacity(pool: ProviderPool): PagesAtCapacity {
+  const waiting = providersWaitingForRoom();
+  return Array.from(pool.entries.values())
+    .filter(({ provider }) => waiting.has(provider))
+    .map(({ documentPath, backgroundOnly, syncState }) => ({
+      documentPath,
+      open: !backgroundOnly && syncState !== 'suspended' && syncPromiseHasResolved(documentPath),
+    }));
+}
+
+function samePagesAtCapacity(current: PagesAtCapacity, next: PagesAtCapacity): boolean {
+  return JSON.stringify(current) === JSON.stringify(next);
+}
+
 function usePoolRead<T>(
   pool: ProviderPool | null,
   read: (pool: ProviderPool) => T,
@@ -162,9 +185,11 @@ function usePoolRead<T>(
     setValue(read(pool));
     const stopUnsynced = pool.addUnsyncedWorkListener(refresh);
     const stopCommitted = pool.addCommitListener(refresh);
+    const stopCapacity = subscribeToCapacityChanges(refresh);
     return () => {
       stopUnsynced();
       stopCommitted();
+      stopCapacity();
       if (timer !== null) clearTimeout(timer);
     };
   }, [pool, read, same, none]);
@@ -200,6 +225,7 @@ function logStuckChange(next: SyncDotModel | null): void {
   const stuck = stuckIssue(next);
   if (stuck !== undefined && next !== null && stuckShownAt === null) {
     const now = Date.now();
+    const since = stuck.pages.map((page) => next.waits.get(page)?.since ?? now);
     stuckShownAt = now;
     console.warn(
       stuckSaveLogLine(
@@ -207,7 +233,7 @@ function logStuckChange(next: SyncDotModel | null): void {
           event: 'ok-sync-save-stuck',
           projectKind: next.facts.brain,
           connection: next.facts.connection,
-          waitedInWindowMs: now - (firstUnconfirmedAt(next) ?? now),
+          waitedInWindowMs: now - Math.min(now, ...since),
           pageCount: stuck.pages.length,
         },
         committedPool?.uncommittedDiagnostics(stuck.pages.slice(0, STUCK_PAGES_LOGGED)) ?? [],
@@ -415,6 +441,7 @@ export function useBrainSyncStatus(): BrainSyncStatus {
     tracked && !cloud ? (collaborationSession ?? null) : null,
   );
   const pool = tracked ? (providerPool ?? null) : null;
+  const atCapacity = usePoolRead(pool, pagesAtCapacity, samePagesAtCapacity, NO_PAGES_AT_CAPACITY);
   const pending = usePoolRead(pool, uncommittedPages, samePendingPages, NO_PENDING);
   const unreadable = usePoolRead(pool, unreadablePages, samePages, NO_PENDING);
   const held = usePoolRead(pool, heldNewPages, sameHolds, NO_HELD_PAGES);
@@ -433,12 +460,13 @@ export function useBrainSyncStatus(): BrainSyncStatus {
     brainSyncPausedForAccess,
   );
   const facts: SyncFacts | null =
-    pending === null || unreadable === null || held === null
+    pending === null || atCapacity === null || unreadable === null || held === null
       ? null
       : {
           brain: cloud ? 'cloud' : 'local',
           connection: cloud ? cloudConnection : localConnection,
           pending,
+          atCapacity,
           unreadable,
           creating: held.awaiting,
           created: held.created,

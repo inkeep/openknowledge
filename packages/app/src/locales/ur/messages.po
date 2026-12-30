@@ -10510,6 +10510,9 @@ msgstr "نئی ترامیم اس ونڈو میں رکھی جاتی ہیں اور
 msgid "New edits are kept on this device and saved once the brain has room."
 msgstr "نئی ترامیم اس ڈیوائس پر رکھی جاتی ہیں اور دماغ میں جگہ ہونے پر محفوظ کی جائیں گی۔"
 
+msgid "New edits are kept on this device and saved once the brain has room. Keep this window open until then."
+msgstr "نئی ترامیم اس ڈیوائس پر رکھی جاتی ہیں اور دماغ میں جگہ ہونے پر محفوظ کی جائیں گی۔ تب تک یہ ونڈو کھلی رکھیں۔"
+
 msgid "New file"
 msgstr "نئی فائل"
 

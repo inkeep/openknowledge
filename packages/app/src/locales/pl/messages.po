@@ -10510,6 +10510,9 @@ msgstr "Nowe zmiany są przechowywane w tym oknie i zostaną zapisane, gdy na dy
 msgid "New edits are kept on this device and saved once the brain has room."
 msgstr "Nowe zmiany są przechowywane na tym urządzeniu i zostaną zapisane, gdy w mózgu będzie miejsce."
 
+msgid "New edits are kept on this device and saved once the brain has room. Keep this window open until then."
+msgstr "Nowe zmiany są przechowywane na tym urządzeniu i zostaną zapisane, gdy w mózgu będzie miejsce. Do tego czasu nie zamykaj tego okna."
+
 msgid "New file"
 msgstr "Nowy plik"
 
