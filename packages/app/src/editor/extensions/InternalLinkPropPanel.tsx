@@ -11,6 +11,7 @@ import { resolveName } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/core';
 import { getMarkRange, posToDOMRect } from '@tiptap/core';
+import { TextSelection } from '@tiptap/pm/state';
 import { CircleAlert, File, FolderOpen, Globe, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useFileLinkAccess } from '@/cloud-web/use-file-link-access';
@@ -107,7 +108,7 @@ interface EditMarkdownLinkDialogProps {
   classified: ClassifiedLinkTarget | null;
   text: string;
   onOpenChange: (open: boolean) => void;
-  onSave: (destination: Destination, text: string, labelChanged: boolean) => void;
+  onSave: (destination: Destination | null, text: string, labelChanged: boolean) => void;
 }
 
 function EditMarkdownLinkDialog({
@@ -167,9 +168,8 @@ function EditMarkdownLinkDialog({
       : (inferred ?? trimmedTarget);
     const { target, anchor, text } = initial.current;
     const labelChanged = editLabel.trim() !== text.trim();
-    if (editTarget !== target || editAnchor !== anchor || labelChanged) {
-      onSave(destination, editLabel, labelChanged);
-    }
+    const changed = editTarget !== target || editAnchor !== anchor || labelChanged;
+    onSave(changed ? destination : null, editLabel, labelChanged);
     onOpenChange(false);
   }
 
@@ -345,9 +345,12 @@ export function InternalLinkPropPanel({
   const shown = wholeLink(info);
   const linkText = editor.state.doc.textBetween(shown.from, shown.to);
 
-  function handleSave(destination: Destination, nextText: string, labelChanged: boolean) {
+  function handleSave(destination: Destination | null, nextText: string, labelChanged: boolean) {
     const live = getCurrentMarkInfo(editor.state, nodeId);
     if (!live) return;
+    const { from, to } = wholeLink(live);
+    editor.commands.focus(to);
+    if (destination === null) return;
     const trimmedText = nextText.trim();
     const embed = live.attrs.sourceForm === 'wikiembed';
     const nextHref =
@@ -362,19 +365,17 @@ export function InternalLinkPropPanel({
       const leadsElsewhere = live.attrs.href !== nextHref;
       editor
         .chain()
-        .setTextSelection({ from: live.from, to: live.to })
-        .extendMarkRange('link')
+        .setTextSelection({ from, to })
         .updateAttributes('link', {
           href: nextHref,
           ...(leadsElsewhere && { linkStyle: 'inline' satisfies LinkStyle }),
         })
-        .setTextSelection(live.to)
+        .setTextSelection(to)
         .run();
       return;
     }
     const linkType = editor.schema.marks.link;
     if (!linkType) return;
-    const { from, to } = wholeLink(live);
     const { doc, tr } = editor.state;
     const oldLabel = doc.textBetween(from, to);
     let linkMark = linkType.create({ href: nextHref });
@@ -395,19 +396,16 @@ export function InternalLinkPropPanel({
     const marks = embed ? linkMark.addToSet(doc.nodeAt(from)?.marks ?? []) : [linkMark];
     if (label === oldLabel) tr.addMark(from, to, linkMark);
     else tr.replaceWith(from, to, editor.schema.text(label, marks));
+    tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(to)));
     editor.view.dispatch(tr);
   }
 
   function handleRemove() {
     const live = getCurrentMarkInfo(editor.state, nodeId);
     if (!live) return;
-    editor
-      .chain()
-      .focus()
-      .setTextSelection({ from: live.from, to: live.to })
-      .extendMarkRange('link')
-      .unsetLink()
-      .run();
+    const { from, to } = wholeLink(live);
+    editor.commands.setTextSelection(to);
+    editor.chain().focus().setTextSelection({ from, to }).unsetLink().setTextSelection(to).run();
     onClose();
   }
 

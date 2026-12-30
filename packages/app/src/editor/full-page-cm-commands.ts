@@ -76,5 +76,8 @@ export const fullPageCmCommands: FullPageCmCommands = {
   showPosition,
   formatJson,
   openFind: openSearchPanel,
-  canUndo: (view) => sourceUndoManager(view)?.canUndo() ?? false,
+  hasEditHistory(view) {
+    const history = sourceUndoManager(view);
+    return history !== undefined && (history.canUndo() || history.canRedo());
+  },
 };

@@ -16,7 +16,7 @@ export interface FullPageCmCommands {
   showPosition(view: EditorView, position: number): void;
   formatJson(view: EditorView): 'formatted' | 'invalid';
   openFind(view: EditorView): void;
-  canUndo(view: EditorView): boolean;
+  hasEditHistory(view: EditorView): boolean;
 }
 
 export interface FullPageCmEntry {

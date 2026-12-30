@@ -1095,18 +1095,128 @@ describe('the name of a link that leaves the app, in a desktop brain window', ()
   });
 });
 
-test('typing after Remove on a hovered wiki link replaces the link and leaves the earlier selection alone', async () => {
-  listPages([NOTE, 'Budget.md']);
-  const { editor } = mountNote('Confirm supplies.\n\nReview [[Budget]] on Friday.');
-  await page.getByText('Confirm supplies.').click();
-  await userEvent.keyboard('{End}{Shift>}{Home}{/Shift}');
-  expect(window.getSelection()?.toString()).toBe('Confirm supplies.');
+test.each([
+  ['[[Budget]]', 'Travel plans', '[[Budget|Travel plans]]'],
+  ['[Budget](./Budget.md)', 'Travel plans', '[Travel plans](./Budget.md)'],
+  ['[Budget](./Budget.md)', '', '[Budget](./Budget.md)'],
+  ['![[Budget]]', 'Travel plans', '![[Budget|Travel plans]]'],
+])(
+  'typing after saving %s with the label "%s" leaves an earlier selection alone',
+  async (link, label, saved) => {
+    headingsRead.mockReset().mockResolvedValue([]);
+    listPages([NOTE, 'Budget.md']);
+    const { editor } = mountNote(`Confirm supplies.\n\nReview ${link} on Friday.`);
+    await page.getByText('Confirm supplies.').click();
+    await userEvent.keyboard('{End}{Shift>}{Home}{/Shift}');
+    expect(window.getSelection()?.toString()).toBe('Confirm supplies.');
 
-  await page.getByText('Budget', { exact: true }).hover();
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
-  await userEvent.keyboard('costs');
-  expect(savedText(editor)).toBe('Confirm supplies.\n\nReview costs on Friday.');
+    await page.getByText('Budget', { exact: true }).hover();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('textbox', { name: /^Label/ }).fill(label);
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect.element(page.getByRole('textbox', { name: /^Label/ })).not.toBeInTheDocument();
+    await userEvent.keyboard(' now');
+    expect(savedText(editor)).toBe(`Confirm supplies.\n\nReview ${saved} now on Friday.`);
+  },
+);
+
+test.each([
+  ['[[Budget]]', '[[Budget|Travel]]'],
+  ['[Budget](./Budget.md)', '[Travel](./Budget.md)'],
+  ['![[Budget]]', '![[Budget|Travel]]'],
+])('saving %s from the keyboard returns typing to the page behind it', async (link, saved) => {
+  headingsRead.mockReset().mockResolvedValue([]);
+  listPages([NOTE, 'Budget.md']);
+  const { editor } = mountNote(`See ${link} today.`);
+  page
+    .getByRole(link === '[[Budget]]' ? 'button' : 'link', { name: /Budget/ })
+    .element()
+    .focus();
+  const edit = page.getByRole('button', { name: 'Edit', exact: true });
+  await expect.element(edit).toBeVisible();
+  await userEvent.keyboard('{Tab}{Tab}');
+  await expect.element(edit).toHaveFocus();
+  useControlledTime();
+  await userEvent.keyboard('{Enter}');
+  await page.getByRole('textbox', { name: /^Label/ }).fill('Travel');
+  await advanceTime(HOVER_CLOSE_DELAY);
+  vi.useRealTimers();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByRole('textbox', { name: /^Label/ })).not.toBeInTheDocument();
+  await userEvent.keyboard(' now');
+  expect(savedText(editor)).toBe(`See ${saved} now today.`);
 });
+
+test.each([
+  ['[[Budget]]', 'costs'],
+  ['[Budget](./Budget.md)', 'Budgetcosts'],
+  ['![[Budget]]', 'Budgetcosts'],
+])(
+  'typing after Remove on %s leaves the earlier selection and any plain label alone',
+  async (link, words) => {
+    listPages([NOTE, 'Budget.md']);
+    const { editor } = mountNote(`Confirm supplies.\n\nReview ${link} on Friday.`);
+    await page.getByText('Confirm supplies.').click();
+    await userEvent.keyboard('{End}{Shift>}{Home}{/Shift}');
+    expect(window.getSelection()?.toString()).toBe('Confirm supplies.');
+
+    await page.getByText('Budget', { exact: true }).hover();
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    await userEvent.keyboard('costs');
+    expect(savedText(editor)).toBe(`Confirm supplies.\n\nReview ${words} on Friday.`);
+  },
+);
+
+test.for(
+  ['[[Budget]]', '[Budget](./Budget.md)', '![[Budget]]'].flatMap((link) =>
+    ['Remove', 'Save'].map((step) => ({ link, step })),
+  ),
+)(
+  'typing after undoing $step goes behind the restored $link, not over an earlier selection',
+  async ({ link, step }) => {
+    headingsRead.mockReset().mockResolvedValue([]);
+    listPages([NOTE, 'Budget.md']);
+    const { editor, saved } = openPropertyPage(NOTE, `Confirm supplies.\n\nOrder ${link} today.\n`);
+    renderWithI18n(
+      <SingleFileModeProvider>
+        <InteractionLayerView store={getInteractionLayer(editor).store} />
+      </SingleFileModeProvider>,
+    );
+    await page.getByText('Confirm supplies.').click();
+    await userEvent.keyboard('{End}{Shift>}{Home}{/Shift}');
+    await page.getByText('Budget', { exact: true }).hover();
+    await page
+      .getByRole('button', { name: step === 'Remove' ? step : 'Edit', exact: true })
+      .click();
+    if (step === 'Save') {
+      await page.getByRole('textbox', { name: /^Label/ }).fill('Travel plans');
+      await page.getByRole('button', { name: step }).click();
+      await expect.element(page.getByRole('textbox', { name: /^Label/ })).not.toBeInTheDocument();
+    }
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+    expect(saved()).not.toContain(link);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta} now');
+    expect(saved()).toBe(`Confirm supplies.\n\nOrder ${link} now today.\n`);
+  },
+);
+
+test.for(['[[Budget]]', '[Budget](./Budget.md)'])(
+  'dismissing Edit for %s on the backdrop resumes typing at the old caret',
+  async (link) => {
+    const { editor } = mountNote(`Confirm supplies.\n\nReview ${link} on Friday.`);
+    await page.getByText('Confirm supplies.').click();
+    await userEvent.keyboard('{End}');
+    await page.getByText('Budget', { exact: true }).hover();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.getByRole('textbox', { name: /^Label/ }).fill('Travel plans');
+    const backdrop = document.querySelector('[data-slot="dialog-overlay"]');
+    if (!backdrop) throw new Error('Dialog backdrop missing');
+    await userEvent.click(backdrop, { position: { x: 8, y: 8 } });
+    await expect.element(page.getByRole('textbox', { name: /^Label/ })).not.toBeInTheDocument();
+    await userEvent.keyboard(' Now');
+    expect(savedText(editor)).toBe(`Confirm supplies. Now\n\nReview ${link} on Friday.`);
+  },
+);
 
 test('Undo and Redo of Remove on a wiki link leave typing before and after it alone', async () => {
   const link = '[[Orders|blue tickets]]';
@@ -1172,13 +1282,15 @@ test('while a brain is not open, a toolbar holds Create page, Edit and Remove an
     act(() => setBrainOpenState(BRAIN_OPEN));
   }
 
-  for (const left of [
-    'Above. See [the link](./launch-plan.md) and  today',
-    'Above. Above. See the link and  today',
+  useControlledTime();
+  for (const [label, left] of [
+    ['launch-plan', 'Above. See [the link](./launch-plan.md) and  today'],
+    ['the link', 'Above. Above. See the link and  today'],
   ]) {
-    activate(editor, linkIds(editor).at(-1));
+    await page.elementLocator(editor.view.dom).getByText(label, { exact: true }).click();
     const remove = page.getByRole('button', { name: 'Remove' });
-    await expect.element(remove).toBeVisible();
+    await remove.hover();
+    await advanceTime(HOVER_CLOSE_DELAY);
     act(() => void editor.commands.insertContentAt(1, 'Above. '));
     await remove.click();
     expect(savedText(editor)).toBe(left);
@@ -1636,7 +1748,7 @@ describe('the edit dialog of a link', () => {
       await dialog().getByRole('button', { name: 'Save' }).click();
       expect(savedText(editor)).toBe(`See ${after} today`);
       expect(editor.state.selection.empty).toBe(true);
-      expect(textAfterCursor()).toBe('ay');
+      expect(textAfterCursor()).toBe(' today');
     },
   );
 
@@ -1783,6 +1895,8 @@ describe('the edit dialog of a link', () => {
       await saveDestination(editor);
 
       expect(edits).not.toHaveBeenCalled();
+      const { doc, selection } = editor.state;
+      expect(doc.textBetween(selection.from, doc.content.size)).toBe(' today');
     },
   );
 

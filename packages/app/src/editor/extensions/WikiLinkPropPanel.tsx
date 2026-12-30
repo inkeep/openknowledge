@@ -330,14 +330,17 @@ export function WikiLinkPropPanel({
   function handleSaveEdit(newTarget: string, newAlias: string | null, newAnchor: string | null) {
     const livePos = getPos();
     if (livePos == null) return;
-    editor.view.dispatch(
-      editor.state.tr.setNodeMarkup(livePos, undefined, {
-        ...editor.state.doc.nodeAt(livePos)?.attrs,
-        target: newTarget,
-        alias: newAlias,
-        anchor: newAnchor,
-      }),
-    );
+    const node = editor.state.doc.nodeAt(livePos);
+    if (!node) return;
+    editor.commands.focus(livePos + node.nodeSize);
+    const tr = editor.state.tr.setNodeMarkup(livePos, undefined, {
+      ...node.attrs,
+      target: newTarget,
+      alias: newAlias,
+      anchor: newAnchor,
+    });
+    tr.setSelection(TextSelection.create(tr.doc, livePos + node.nodeSize));
+    editor.view.dispatch(tr);
   }
 
   function handleRemove() {
@@ -346,6 +349,7 @@ export function WikiLinkPropPanel({
     if (livePos == null) return;
     const nodeAtPos = editor.state.doc.nodeAt(livePos);
     if (!nodeAtPos) return;
+    editor.commands.setTextSelection(livePos + nodeAtPos.nodeSize);
     const tr = editor.state.tr.delete(livePos, livePos + nodeAtPos.nodeSize);
     tr.setSelection(TextSelection.create(tr.doc, livePos));
     dispatchAsOwnUndoStep(editor.view, tr);

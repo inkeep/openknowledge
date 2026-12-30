@@ -287,7 +287,7 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
       text: view.contentDOM,
       replay: (letter) => commands?.replayHeldInput(view, [letter]),
       holdPlace: (scope) => {
-        if (!commands?.canUndo(view)) return () => false;
+        if (!commands?.hasEditHistory(view)) return () => false;
         const { doc, selection } = view.state;
         if (scope === 'page')
           return () => view.state.doc.eq(doc) && view.state.selection.eq(selection);
@@ -322,7 +322,7 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
     text: view.dom,
     replay: (letter) => replayIntoProseMirror(view, [letter]),
     holdPlace: (scope) => {
-      if (!editor.can().undo()) return () => false;
+      if (!editor.can().undo() && !editor.can().redo()) return () => false;
       const { doc, selection } = view.state;
       if (scope === 'page')
         return () => hasSameText(view.state.doc, doc) && view.state.selection.eq(selection);

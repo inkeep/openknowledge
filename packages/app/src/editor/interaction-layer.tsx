@@ -614,7 +614,11 @@ export function createInteractionLayer(
       if (target.closest('[data-ok-interaction-layer]')) return;
       if (isInsideActiveControls(target)) return;
       const spawnedDialog = target.closest('[data-ok-layer-spawned]');
-      if (spawnedDialog) return;
+      if (
+        spawnedDialog ||
+        target.matches('[data-slot="dialog-overlay"]:has(~ [data-ok-layer-spawned])')
+      )
+        return;
     }
     clearHoverOpen();
     clearHoverClose();

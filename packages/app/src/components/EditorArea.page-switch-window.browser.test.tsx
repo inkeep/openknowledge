@@ -576,6 +576,15 @@ async function leaveReport(words: string, keys: string, name = 'Page content', v
   return text;
 }
 
+test.for(['Page content', 'Markdown source'])(
+  'returning to %s after undoing the only edit keeps typing at the caret',
+  async (name) => {
+    const text = await leaveReport('Price', '{End}s{ControlOrMeta>}z{/ControlOrMeta}', name);
+    await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta} tomorrow');
+    await expect.element(text).toHaveTextContent('Price tomorrow');
+  },
+);
+
 test.for([
   { name: 'Page content', via: 'tab shortcut' },
   { name: 'Markdown source', via: 'tab shortcut' },
