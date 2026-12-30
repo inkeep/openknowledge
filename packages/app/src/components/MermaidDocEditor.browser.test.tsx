@@ -1,4 +1,4 @@
-import { startCompletion } from '@codemirror/autocomplete';
+import { autocompletion, completionStatus, startCompletion } from '@codemirror/autocomplete';
 import { toggleLineComment } from '@codemirror/commands';
 import { foldable } from '@codemirror/language';
 import { forEachDiagnostic, setDiagnosticsEffect } from '@codemirror/lint';
@@ -457,6 +457,31 @@ test('checks an embedded diagram when its header ends with a comment', async () 
     .poll(() => publishedDiagnostics(view).map((d) => d.source), grammarWait)
     .toContain('UNEXPECTED_CHARACTER');
   expect(view.dom.textContent).not.toContain('Some Mermaid syntax checks are unavailable');
+});
+
+test('Enter ends the line under open suggestions until an arrow key picks one', async () => {
+  const { view, ytext } = await diagramWorkspace('flowchart LR\n  A --> B\n  ');
+  const { hoverAt } = await import('@mermaid-js/language-service-codemirror');
+  await expect.poll(() => hoverAt(view.state, 2)?.markdown, grammarWait).toContain('flowchart');
+  view.dispatch({
+    effects: StateEffect.appendConfig.of(autocompletion({ interactionDelay: 0 })),
+    selection: { anchor: view.state.doc.length },
+  });
+  view.focus();
+  const suggestions = within(view.dom);
+  const listIsReady = () => expect.poll(() => completionStatus(view.state)).toBe('active');
+
+  await userEvent.keyboard('E --> F');
+  await listIsReady();
+  expect(await suggestions.findAllByRole('option')).not.toEqual([]);
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => ytext.toString()).toMatch(/E --> F\n/);
+
+  await userEvent.keyboard('subg');
+  await listIsReady();
+  await suggestions.findByRole('option', { name: /subgraph/ });
+  await userEvent.keyboard('{ArrowDown}{Enter}');
+  await expect.poll(() => ytext.toString()).toMatch(/E --> F\n\s*subgraph$/);
 });
 
 test('Mermaid source explains syntax errors, completes a statement and follows a new diagram type', async () => {

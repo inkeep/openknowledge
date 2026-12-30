@@ -1,4 +1,4 @@
-import { closeCompletion } from '@codemirror/autocomplete';
+import { autocompletion, closeCompletion } from '@codemirror/autocomplete';
 import { isolateHistory } from '@codemirror/commands';
 import { setDiagnostics } from '@codemirror/lint';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
@@ -27,6 +27,7 @@ function unavailablePanel(message: string) {
 
 export const mermaidSourceLanguage = [
   mermaid(),
+  autocompletion({ selectOnOpen: false }),
   EditorState.languageData.of(() => [{ commentTokens: { line: '%%' } }]),
   language.of([]),
   folding.of([]),
