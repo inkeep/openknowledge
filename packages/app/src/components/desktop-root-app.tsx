@@ -75,9 +75,7 @@ function documentHostApp(location: DocumentLocation): ReactElement {
   return (
     <>
       <PersonalAppearance />
-      <Suspense fallback={null}>
-        <LazyEditorApp />
-      </Suspense>
+      <LazyEditorApp />
     </>
   );
 }
