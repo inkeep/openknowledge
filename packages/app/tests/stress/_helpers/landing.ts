@@ -1,11 +1,10 @@
 import { expect, type Page } from '@playwright/test';
+import { editorSelectors, scrollBlockToTop, stableReadingPlace } from './editor-geometry.ts';
 
 type LandingMode = 'wysiwyg' | 'source';
 
-const SCROLL_CONTAINER_SELECTOR = '[data-testid="editor-scroll-container"]';
 const WYSIWYG_SELECTOR = '.ProseMirror:not(.composer-prosemirror)';
 const SOURCE_SELECTOR = '.cm-editor';
-const CHUNK_WRAPPER_SELECTOR = `${WYSIWYG_SELECTOR} .ok-chunk-wrapper`;
 
 export async function toggleMode(page: Page, to: LandingMode): Promise<void> {
   await page.getByRole('button', { name: 'Markdown editor', pressed: to === 'wysiwyg' }).click();
@@ -88,30 +87,7 @@ export interface ReadingPlace {
 }
 
 export async function readingPlace(page: Page): Promise<ReadingPlace | null> {
-  return page.evaluate(async (scrollSelector) => {
-    const read = () => {
-      const scroller = [...document.querySelectorAll<HTMLElement>(scrollSelector)].find((element) =>
-        element.checkVisibility({ visibilityProperty: true }),
-      );
-      if (scroller === undefined) return null;
-      const view = scroller.getBoundingClientRect();
-      for (const below of [1, 12, 40]) {
-        const caret = document.caretPositionFromPoint(view.left + view.width / 2, view.top + below);
-        const at = caret?.offsetNode;
-        const shown = (at instanceof Element ? at : at?.parentElement)?.closest(
-          'p, h1, h2, h3, .cm-line',
-        );
-        const block = shown?.textContent?.match(/\w+ ?\d+/)?.[0];
-        if (shown && block !== undefined && scroller.contains(shown))
-          return { block, top: Math.round(shown.getBoundingClientRect().top - view.top) };
-      }
-      return null;
-    };
-    const before = read();
-    for (let frame = 0; frame < 10; frame += 1) await new Promise(requestAnimationFrame);
-    const after = read();
-    return JSON.stringify(before) === JSON.stringify(after) ? after : null;
-  }, SCROLL_CONTAINER_SELECTOR);
+  return page.evaluate(stableReadingPlace, editorSelectors);
 }
 
 export async function expectReadingPlace(
@@ -133,50 +109,7 @@ export async function expectReadingPlace(
 }
 
 export async function scrollWysiwygBlockToTop(page: Page, marker: string): Promise<number> {
-  return page.evaluate(
-    async ({ marker, wrapperSelector, scrollSelector }) => {
-      const scroller = Array.from(document.querySelectorAll<HTMLElement>(scrollSelector)).find(
-        (el) => el.getClientRects().length > 0,
-      );
-      if (!scroller) throw new Error('scrollWysiwygBlockToTop: no visible scroll container');
-      const findWrapper = (): HTMLElement | undefined =>
-        Array.from(document.querySelectorAll<HTMLElement>(wrapperSelector)).find((w) =>
-          w.textContent?.includes(marker),
-        );
-      if (!findWrapper())
-        throw new Error(`scrollWysiwygBlockToTop: block "${marker}" not in the DOM`);
-      const nextFrame = (): Promise<void> =>
-        new Promise((resolve) => {
-          requestAnimationFrame(() => resolve());
-        });
-
-      const REQUIRED_STABLE_FRAMES = 5;
-      const MAX_FRAMES = 90;
-      let delta = Number.POSITIVE_INFINITY;
-      let stableFrames = 0;
-      for (let i = 0; i < MAX_FRAMES; i++) {
-        const wrapper = findWrapper();
-        if (!wrapper) break;
-        const readableTop = scroller.getBoundingClientRect().top;
-        delta = wrapper.getBoundingClientRect().top - readableTop;
-        const painted = (wrapper.firstElementChild?.getBoundingClientRect().height ?? 0) > 0;
-        if (Math.abs(delta) <= 2 && painted) {
-          stableFrames += 1;
-          if (stableFrames >= REQUIRED_STABLE_FRAMES) break;
-        } else {
-          stableFrames = 0;
-          if (Math.abs(delta) > 2) scroller.scrollTop += delta;
-        }
-        await nextFrame();
-      }
-      return delta;
-    },
-    {
-      marker,
-      wrapperSelector: CHUNK_WRAPPER_SELECTOR,
-      scrollSelector: SCROLL_CONTAINER_SELECTOR,
-    },
-  );
+  return page.evaluate(scrollBlockToTop, { marker, ...editorSelectors });
 }
 
 export async function readSourceCaretHead(page: Page): Promise<number> {
