@@ -8,7 +8,7 @@ import {
 import { loadMermaid } from '@/lib/mermaid-renderer';
 import type { PublishDiagram } from './site-api';
 
-type MermaidModule = typeof import('mermaid').default;
+type MermaidModule = Awaited<ReturnType<typeof loadMermaid>>;
 
 function mermaidChartsOf(editor: Editor): string[] {
   const charts: string[] = [];
