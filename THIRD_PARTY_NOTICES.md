@@ -10220,7 +10220,7 @@ Homepage: https://babel.dev/docs/en/next/babel-core
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
-### `@babel/generator@7.29.21`
+### `@babel/generator@7.29.8`
 Homepage: https://babel.dev/docs/en/next/babel-generator
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
@@ -10280,18 +10280,8 @@ Homepage: https://github.com/babel/babel
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
-### `@babel/helper-string-parser@7.29.20`
-Homepage: https://babel.dev/docs/en/next/babel-helper-string-parser
-
-Copyright (c) 2014-present Sebastian McKenzie and other contributors
-
 ### `@babel/helper-string-parser@7.29.7`
 Homepage: https://babel.dev/docs/en/next/babel-helper-string-parser
-
-Copyright (c) 2014-present Sebastian McKenzie and other contributors
-
-### `@babel/helper-validator-identifier@7.29.20`
-Homepage: https://github.com/babel/babel
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
@@ -10309,16 +10299,6 @@ Copyright (c) 2014-present Sebastian McKenzie and other contributors
 Homepage: https://babel.dev/docs/en/next/babel-helpers
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors Copyright (c) 2014-present, Facebook, Inc. (ONLY ./src/helpers/regenerator* files)
-
-### `@babel/parser@7.29.20`
-Homepage: https://babel.dev/docs/en/next/babel-parser
-
-Copyright (C) 2012-2014 by various contributors (see AUTHORS)
-
-### `@babel/parser@7.29.21`
-Homepage: https://babel.dev/docs/en/next/babel-parser
-
-Copyright (C) 2012-2014 by various contributors (see AUTHORS)
 
 ### `@babel/parser@7.29.7`
 Homepage: https://babel.dev/docs/en/next/babel-parser
@@ -10367,11 +10347,6 @@ Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
 ### `@babel/traverse@7.29.7`
 Homepage: https://babel.dev/docs/en/next/babel-traverse
-
-Copyright (c) 2014-present Sebastian McKenzie and other contributors
-
-### `@babel/types@7.29.20`
-Homepage: https://babel.dev/docs/en/next/babel-types
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
@@ -12248,11 +12223,6 @@ Homepage: https://github.com/rolldown/plugins/tree/main/packages/pluginutils#rea
 
 Copyright (c) 2026-present, rolldown/plugins repository contributors
 
-### `@rolldown/pluginutils@1.1.2`
-Homepage: https://github.com/rolldown/plugins/tree/main/packages/pluginutils#readme
-
-Copyright (c) 2026-present, rolldown/plugins repository contributors
-
 ### `@sec-ant/readable-stream@0.4.1`
 Homepage: https://github.com/Sec-ant/readable-stream
 
@@ -12408,8 +12378,8 @@ Homepage: https://github.com/shikijs/vscode-textmate
 
 Copyright (c) Microsoft Corporation
 
-### `@sinclair/typebox@0.27.12`
-Homepage: https://github.com/sinclairzx81/sinclair-typebox
+### `@sinclair/typebox@0.27.10`
+Homepage: https://github.com/sinclairzx81/typebox-legacy
 
 Copyright (c) 2017-2023 Haydn Paterson (sinclair) <haydn.developer@gmail.com>
 
@@ -13217,7 +13187,7 @@ Homepage: https://github.com/vitejs/devtools#readme
 
 Copyright (c) 2025-present, VoidZero Inc. and contributors
 
-### `@vitejs/plugin-vue@6.1.2`
+### `@vitejs/plugin-vue@6.0.9`
 Homepage: https://github.com/vitejs/vite-plugin-vue/tree/main/packages/plugin-vue#readme
 
 Copyright (c) 2019-present, Yuxi (Evan) You and Vite contributors
@@ -13257,22 +13227,32 @@ Homepage: https://github.com/vuejs/babel-plugin-jsx/tree/dev/packages/babel-plug
 
 Copyright (c) 2020-present vuejs
 
-### `@vue/compiler-core@3.5.47`
+### `@vue/compiler-core@3.5.33`
 Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-core#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/compiler-dom@3.5.47`
+### `@vue/compiler-core@3.5.43`
+Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-core#readme
+
+Copyright (c) 2018-present, Yuxi (Evan) You
+
+### `@vue/compiler-dom@3.5.33`
 Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-dom#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/compiler-sfc@3.5.47`
+### `@vue/compiler-dom@3.5.43`
+Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-dom#readme
+
+Copyright (c) 2018-present, Yuxi (Evan) You
+
+### `@vue/compiler-sfc@3.5.43`
 Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-sfc#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/compiler-ssr@3.5.47`
+### `@vue/compiler-ssr@3.5.43`
 Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-ssr#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
@@ -13297,27 +13277,32 @@ Homepage: https://github.com/vuejs/language-tools
 
 Copyright (c) 2021-present Johnson Chu
 
-### `@vue/reactivity@3.5.47`
+### `@vue/reactivity@3.5.43`
 Homepage: https://github.com/vuejs/core/tree/main/packages/reactivity#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/runtime-core@3.5.47`
+### `@vue/runtime-core@3.5.43`
 Homepage: https://github.com/vuejs/core/tree/main/packages/runtime-core#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/runtime-dom@3.5.47`
+### `@vue/runtime-dom@3.5.43`
 Homepage: https://github.com/vuejs/core/tree/main/packages/runtime-dom#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/server-renderer@3.5.47`
+### `@vue/server-renderer@3.5.43`
 Homepage: https://github.com/vuejs/core/tree/main/packages/server-renderer#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/shared@3.5.47`
+### `@vue/shared@3.5.33`
+Homepage: https://github.com/vuejs/core/tree/main/packages/shared#readme
+
+Copyright (c) 2018-present, Yuxi (Evan) You
+
+### `@vue/shared@3.5.43`
 Homepage: https://github.com/vuejs/core/tree/main/packages/shared#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
@@ -13552,7 +13537,7 @@ Homepage: https://github.com/expressjs/body-parser
 
 Copyright (c) 2014 Jonathan Ong <me@jongleberry.com> Copyright (c) 2014-2015 Douglas Christopher Wilson <doug@somethingdoug.com>
 
-### `brace-expansion@5.1.6`
+### `brace-expansion@5.0.13`
 Homepage: https://github.com/juliangruber/brace-expansion
 
 Copyright Julian Gruber <julian@juliangruber.com>
@@ -13946,6 +13931,11 @@ Homepage: https://github.com/csstree/csstree
 
 Copyright (C) 2016-2026 by Roman Dvornov
 
+### `csstype@3.2.3`
+Homepage: https://github.com/frenic/csstype
+
+Copyright (c) 2017-2018 Fredrik Nicol
+
 ### `csstype@3.2.4`
 Homepage: https://github.com/frenic/csstype
 
@@ -14045,6 +14035,11 @@ Copyright (c) 2013-2018, Viacheslav Lotsmanov
 Homepage: https://github.com/TehShrike/deepmerge
 
 Copyright (c) 2012 James Halliday, Josh Duff, and other contributors
+
+### `default-browser@5.5.0`
+Homepage: https://github.com/sindresorhus/default-browser
+
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 
 ### `default-browser@5.5.1`
 Homepage: https://github.com/sindresorhus/default-browser
@@ -14286,7 +14281,7 @@ Homepage: https://expressjs.com/
 
 Copyright (c) 2009-2014 TJ Holowaychuk <tj@vision-media.ca> Copyright (c) 2013-2014 Roman Shtylman <shtylman+expressjs@gmail.com> Copyright (c) 2014-2015 Douglas Christopher Wilson <doug@somethingdoug.com>
 
-### `express-rate-limit@8.7.6`
+### `express-rate-limit@8.5.2`
 Homepage: https://github.com/express-rate-limit/express-rate-limit
 
 Copyright 2023 Nathan Friedly, Vedant K
@@ -14805,7 +14800,7 @@ Homepage: https://github.com/vasturiano/index-array-by
 
 Copyright (c) 2018 Vasco Asturiano
 
-### `inline-style-parser@0.2.11`
+### `inline-style-parser@0.2.9`
 Homepage: https://github.com/remarkablemark/inline-style-parser
 
 Copyright (c) 2012 TJ Holowaychuk <tj@vision-media.ca>
@@ -15045,12 +15040,12 @@ Homepage: https://github.com/lydell/js-tokens
 
 Copyright (c) 2014, 2015, 2016, 2017, 2018 Simon Lydell
 
-### `js-yaml@3.15.3`
+### `js-yaml@3.15.2`
 Homepage: https://github.com/nodeca/js-yaml
 
 Copyright (C) 2011-2015 by Vitaly Puzrin
 
-### `js-yaml@4.3.3`
+### `js-yaml@4.3.2`
 Homepage: https://github.com/nodeca/js-yaml
 
 Copyright (C) 2011-2015 by Vitaly Puzrin
@@ -15165,12 +15160,12 @@ Homepage: https://github.com/antonk52/lilconfig
 
 Copyright (c) 2022 Anton Kastritskiy
 
-### `linkify-it@5.0.4`
+### `linkify-it@5.0.2`
 Homepage: https://github.com/markdown-it/linkify-it
 
 Copyright (c) 2015 Vitaly Puzrin.
 
-### `linkify-it@6.1.2`
+### `linkify-it@6.1.0`
 Homepage: https://github.com/markdown-it/linkify-it
 
 Copyright (c) 2015 Vitaly Puzrin.
@@ -15280,12 +15275,12 @@ Homepage: https://github.com/serkodev/markdown-exit#readme
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin. Copyright (c) 2025 SerKo <https://github.com/serkodev>
 
-### `markdown-it@14.4.1`
+### `markdown-it@14.3.3`
 Homepage: https://github.com/markdown-it/markdown-it
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
 
-### `markdown-it@15.2.2`
+### `markdown-it@15.0.3`
 Homepage: https://github.com/markdown-it/markdown-it
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
@@ -16158,6 +16153,11 @@ Homepage: https://github.com/slevithan/oniguruma-to-es
 
 Copyright (c) 2024-2026 Steven Levithan
 
+### `open@11.0.0`
+Homepage: https://github.com/sindresorhus/open
+
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+
 ### `open@11.0.4`
 Homepage: https://github.com/sindresorhus/open
 
@@ -16438,6 +16438,11 @@ Homepage: https://github.com/postcss/postcss-selector-parser
 
 Copyright (c) Ben Briggs <beneb.info@gmail.com> (http://beneb.info)
 
+### `powershell-utils@0.1.0`
+Homepage: https://github.com/sindresorhus/powershell-utils
+
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
+
 ### `powershell-utils@0.2.1`
 Homepage: https://github.com/sindresorhus/powershell-utils
 
@@ -16654,7 +16659,7 @@ Homepage: https://github.com/unjs/rc9
 Copyright (c) Pooya Parsa <pooya@pi0.io>
 Copyright (c) 2014, Hugh Kennedy
 
-### `re2js@2.13.0`
+### `re2js@2.11.0`
 Homepage: https://github.com/le0pard/re2js#readme
 
 Copyright (c) 2023 Oleksii Vasyliev
@@ -17122,7 +17127,7 @@ Homepage: http://github.com/sql-js/sql.js
 Copyright (c) 2017 sql.js authors (see AUTHORS)
 Copyright 2017 Ryusei Yamaguchi
 
-### `srvx@1.0.11`
+### `srvx@1.0.5`
 Homepage: https://srvx.h3.dev
 
 Copyright (c) Pooya Parsa <pooya@pi0.io>
@@ -17722,7 +17727,7 @@ Homepage: https://github.com/microsoft/vscode-uri#readme
 
 Copyright (c) Microsoft
 
-### `vue@3.5.47`
+### `vue@3.5.43`
 Homepage: https://vuejs.org/
 
 Copyright (c) 2018-present, Yuxi (Evan) You
@@ -17776,6 +17781,11 @@ Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 Homepage: https://github.com/websockets/ws
 
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com> Copyright (c) 2013 Arnout Kazemier and contributors Copyright (c) 2016 Luigi Pinca and contributors
+
+### `wsl-utils@0.3.1`
+Homepage: https://github.com/sindresorhus/wsl-utils
+
+Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 
 ### `wsl-utils@1.0.1`
 Homepage: https://github.com/sindresorhus/wsl-utils
@@ -18953,11 +18963,11 @@ defined by the Mozilla Public License, v. 2.0.
 The following packages are under licenses that do not require attribution (BlueOak-1.0.0, 0BSD, WTFPL, Unlicense, CC0-1.0). Listed for completeness and traceability.
 
 - `@excalidraw/fractional-indexing@0.18.0-abeeaeb` — CC0-1.0
-- `@isaacs/nonrecursive-glob-match@1.1.13` — BlueOak-1.0.0
+- `@isaacs/nonrecursive-glob-match@1.1.0` — BlueOak-1.0.0
 - `isbot@5.2.2` — Unlicense
 - `isexe@3.1.5` — BlueOak-1.0.0
 - `mdn-data@2.27.1` — CC0-1.0
-- `minimatch@11.0.28` — BlueOak-1.0.0
+- `minimatch@11.0.12` — BlueOak-1.0.0
 - `robust-predicates@3.0.3` — Unlicense
 - `sax@1.6.0` — BlueOak-1.0.0
 - `tslib@1.14.1` — 0BSD
@@ -19044,54 +19054,54 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `hast-util-minify-whitespace@1.0.1` | `patches/hast-util-minify-whitespace@1.0.1.patch` |
 | `hast-util-to-mdast@10.1.2` | `patches/hast-util-to-mdast@10.1.2.patch` |
 | `hast-util-to-text@4.0.2` | `patches/hast-util-to-text@4.0.2.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0001-pipeline-streaming-foundation-pr453.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0002-grep-streaming-pr630.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0003-grep-stop-at-first-selected-line.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0004-grep-independent-pattern-alternatives.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0005-printf-echo-raw-escape-bytes.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0006-ls-long-format-symlinks.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0007-tail-from-start-byte-and-long-forms-pr665.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0008-grep-recursive-dot-entries.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0009-sed-replacement-hex-escapes.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0010-grep-rg-line-matcher-hook.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0011-rg-literal-prefilter.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0012-sound-prefilter-needles.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0013-search-compile-trace-event.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0014-omit-cpython-emscripten-vendor.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0015-re2js-2-13.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0016-bound-user-regex-size.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0017-report-first-execution-limit.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0018-account-variable-and-argv-bytes.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0019-refresh-papaparse.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0020-awk-end-after-next-pr728.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0021-awk-continue-on-last-pass.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0022-awk-functions-and-jumps.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0023-awk-field-separators-pr596.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0024-awk-command-line-assignments.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0025-awk-int-truncation-pr663.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0026-printf-awk-general-format-pr666.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0027-awk-parenthesized-concatenation-pr646.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0028-awk-values-and-targets.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0029-awk-length-and-streams-pr616.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0030-bash-invocation-options-pr715.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0031-awk-record-separator.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0032-awk-number-text.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0033-awk-length-and-signs.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0034-grep-options.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0035-ls-current-folder-date.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0036-xargs-lines-and-joined-values.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0037-read-input-as-text.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0038-find-exec-path-in-words.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0039-for-positional-parameters-pr729.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0040-tr-sets.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0041-rm-empty-operand.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0042-find-exec-as-test.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0043-byte-output-beside-errors-pr807.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0044-grep-null-sort-zero.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0045-tr-second-set-with-dash.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0046-grep-operand-names-a-file.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0047-sed-text-and-ranges.patch` |
-| `just-bash@3.6.5+2b858f4dd401` | `patches/just-bash/patches/0048-kind-without-size-and-date.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0001-pipeline-streaming-foundation-pr453.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0002-grep-streaming-pr630.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0003-grep-stop-at-first-selected-line.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0004-grep-independent-pattern-alternatives.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0005-printf-echo-raw-escape-bytes.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0006-ls-long-format-symlinks.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0007-tail-from-start-byte-and-long-forms-pr665.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0008-grep-recursive-dot-entries.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0009-sed-replacement-hex-escapes.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0010-grep-rg-line-matcher-hook.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0011-rg-literal-prefilter.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0012-sound-prefilter-needles.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0013-search-compile-trace-event.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0014-omit-cpython-emscripten-vendor.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0015-re2js-2-11.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0016-bound-user-regex-size.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0017-report-first-execution-limit.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0018-account-variable-and-argv-bytes.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0019-refresh-papaparse.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0020-awk-end-after-next-pr728.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0021-awk-continue-on-last-pass.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0022-awk-functions-and-jumps.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0023-awk-field-separators-pr596.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0024-awk-command-line-assignments.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0025-awk-int-truncation-pr663.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0026-printf-awk-general-format-pr666.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0027-awk-parenthesized-concatenation-pr646.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0028-awk-values-and-targets.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0029-awk-length-and-streams-pr616.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0030-bash-invocation-options-pr715.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0031-awk-record-separator.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0032-awk-number-text.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0033-awk-length-and-signs.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0034-grep-options.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0035-ls-current-folder-date.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0036-xargs-lines-and-joined-values.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0037-read-input-as-text.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0038-find-exec-path-in-words.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0039-for-positional-parameters-pr729.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0040-tr-sets.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0041-rm-empty-operand.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0042-find-exec-as-test.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0043-byte-output-beside-errors-pr807.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0044-grep-null-sort-zero.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0045-tr-second-set-with-dash.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0046-grep-operand-names-a-file.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0047-sed-text-and-ranges.patch` |
+| `just-bash@3.6.5+5226b74fdece` | `patches/just-bash/patches/0048-kind-without-size-and-date.patch` |
 | `mdast-util-gfm-autolink-literal@2.0.1` | `patches/mdast-util-gfm-autolink-literal@2.0.1.patch` |
 | `mdast-util-to-markdown@2.1.2` | `patches/mdast-util-to-markdown@2.1.2.patch` |
 | `micromark@4.0.2` | `patches/micromark@4.0.2.patch` |

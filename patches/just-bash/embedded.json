@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "upstreamCommit": "d24d395cb311cf79f074dbe87a8bacffc9b804f9",
-  "queueSha256": "2b858f4dd4019a10bfe339a1275c346885ac69bf1b68ded5e54cde50b70bd97f",
-  "lockSha256": "bfe30bc739cc39c90e00ac9265a690a3ac934ce5a3513231f2251432b9fcdebb",
-  "archiveSha256": "c18ded33a9af495219bc9ea62fb0cf1ccc050404e295a4598a0023f4aa9da5d0",
+  "queueSha256": "5226b74fdecedd30324e301d38824157842ce288ed79eb94bbe52cac6b4a864f",
+  "lockSha256": "c6fb27f0f390ff6192d0cbb052235b12a67c2ff535ab10a3a909ed51de1711e1",
+  "archiveSha256": "6cd32b61af1fcb92ec0cd7b5327378a41f24895078e4135c8e760b27fc68d2b4",
   "tools": {
     "node": "24.24.0",
     "pnpm": "10.33.2",
@@ -32,7 +32,7 @@
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
           "bytes": 2886
         },
         {
@@ -44,7 +44,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 2886
         }
       ]
@@ -76,27 +76,27 @@
       "integrity": "sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 5833
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 5833
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 5833
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 5919
         }
       ]
@@ -122,7 +122,7 @@
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
           "bytes": 6112
         },
         {
@@ -134,7 +134,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 6112
         }
       ]
@@ -146,27 +146,27 @@
       "integrity": "sha512-N6//FLET/tXYNM/F6ABca1oH6fWB+KlTt909Le28WMDBk8oaT4vY17DCrwg2MvmuqUKt3Ni4N5dGJ/EoBgcO6A==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 1488
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 1488
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 1488
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 1566
         }
       ]
@@ -192,7 +192,7 @@
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
           "bytes": 4673
         },
         {
@@ -204,7 +204,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 6817
         }
       ]
@@ -236,27 +236,27 @@
       "integrity": "sha512-OX91VSlShLPDgRZV7tk/YQ4l8tT75QziF5Ixg8g4PFbCVPjuTWwN+yQfAxLJ0dufJpprdOd6HlM74Jhd39TcBQ==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 13925
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 13925
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 13925
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 14085
         }
       ]
@@ -268,27 +268,27 @@
       "integrity": "sha512-wR8dO/fx+z8C5exuem1e7BKOWvjsuzvjS/tvA/Xu3Z1zQqJGcXrPzXbcAiaMgp2KjreEROcTkmnnisrcmJ2hYQ==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 28156
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 28156
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 28156
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 28589
         }
       ]
@@ -314,7 +314,7 @@
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
           "bytes": 39605
         },
         {
@@ -326,7 +326,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 39631
         }
       ]
@@ -378,7 +378,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 182
         }
       ]
@@ -404,7 +404,7 @@
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
           "bytes": 894
         },
         {
@@ -416,7 +416,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 894
         }
       ]
@@ -428,27 +428,27 @@
       "integrity": "sha512-IBTdIkzZNOpqm7q3dRqJvMaldXjDHWkEDfrwGEQTs5eaQMWV+djAhR+wahyNNMAa+qpbDUhBMVt4ZKNwpPm7xQ==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 2943
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 2943
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 2943
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 2945
         }
       ]
@@ -480,27 +480,27 @@
       "integrity": "sha512-ZBllczCCO267vgdFb6Tq3pv+LhHaCiGMdr+ZsuL+OopruAg7S+3ZDs1vD0RPC0uSrkjzbraxaGjtX1YBxjPeFQ==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 17686
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 17686
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 17686
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 17968
         }
       ]
@@ -512,27 +512,27 @@
       "integrity": "sha512-t9VmxaqrmANnEOBhpSDI6HD192Ge48k8vmWqQQL7hSFEqHEYwZbbsu49+aKLWZeRvFs3j1pMhXOqqF4kPlvjkQ==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-7OBWSCW4.js",
+          "path": "dist/bin/chunks/chunk-CBCS2ACK.js",
           "family": "bin",
-          "sha256": "fcc72b92091a97123901f15b0242610eaf40438a27948a0e4366a9ea35cf9a8c",
+          "sha256": "4f05e2bd97caa34ec610c1051cdc3e17cd618a0a8de6a3a7cb6cfe6895dfe9ad",
           "bytes": 13647
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-7OBWSCW4.js",
+          "path": "dist/bin/shell/chunks/chunk-CBCS2ACK.js",
           "family": "bin",
-          "sha256": "fcc72b92091a97123901f15b0242610eaf40438a27948a0e4366a9ea35cf9a8c",
+          "sha256": "4f05e2bd97caa34ec610c1051cdc3e17cd618a0a8de6a3a7cb6cfe6895dfe9ad",
           "bytes": 13647
         },
         {
-          "path": "dist/bundle/chunks/chunk-RGJW6DUP.js",
+          "path": "dist/bundle/chunks/chunk-HSBKRZ3P.js",
           "family": "node",
-          "sha256": "6234258ac4455d4fa3ea7dcb254156e45191076a380ba695904ce6c494918808",
+          "sha256": "c763aa5247e26406bb59c57ac25ee7e2bcb14dc7b96081f227df0f233d07a3bc",
           "bytes": 13647
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 13780
         }
       ]
@@ -558,7 +558,7 @@
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
           "bytes": 1396
         },
         {
@@ -570,7 +570,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 1397
         }
       ]
@@ -602,7 +602,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 21378
         }
       ]
@@ -614,66 +614,66 @@
       "integrity": "sha512-enSlaiat05iasnzmgNxRj8reFdj3puY2QpNgP1aPIaVfT6nn9ICuPoFlKHk8EN22HcwewshO+mN2DGbkCEOtqQ==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 8560
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 8560
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 8560
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 8641
         }
       ]
     },
     {
       "name": "re2js",
-      "version": "2.13.0",
-      "purl": "pkg:npm/re2js@2.13.0",
-      "integrity": "sha512-h0k47YTLehBNpdNqdKHrufKAYnoONVmdJO48AIBKaAzQJDmi2mye7iR2TL/hz9bTuV42zc4LKbGaebJcYZWx0A==",
+      "version": "2.11.0",
+      "purl": "pkg:npm/re2js@2.11.0",
+      "integrity": "sha512-AUEYOZh80ndDTsO4lge/I158J/3DPdBMyl1Al7v01bRbLfbrmTAYY+QzJaNNhNosEyyl0JsPw6aXL/TOCrru0Q==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-I5WNB3KV.js",
+          "path": "dist/bin/chunks/chunk-YI543GEE.js",
           "family": "bin",
-          "sha256": "8eceb64c79de4c63aaaf4dd3cc02764c6b891c28f133cf4cbbb0bf9c1ae76146",
-          "bytes": 160217
+          "sha256": "95552bd73631cc8169a1f5a9c80250bfe685512e4131cd7683bf8403b45fbe88",
+          "bytes": 151826
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-I5WNB3KV.js",
+          "path": "dist/bin/shell/chunks/chunk-YI543GEE.js",
           "family": "bin",
-          "sha256": "8eceb64c79de4c63aaaf4dd3cc02764c6b891c28f133cf4cbbb0bf9c1ae76146",
-          "bytes": 160217
+          "sha256": "95552bd73631cc8169a1f5a9c80250bfe685512e4131cd7683bf8403b45fbe88",
+          "bytes": 151826
         },
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
-          "bytes": 161246
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
+          "bytes": 152777
         },
         {
-          "path": "dist/bundle/chunks/chunk-JK46ONPX.js",
+          "path": "dist/bundle/chunks/chunk-AD6IHW5Y.js",
           "family": "node",
-          "sha256": "71e14019201a1f6a25c9a20123bd3753404ff3c0eb7abc30d0e0bf81a377c69c",
-          "bytes": 160217
+          "sha256": "1998e8d15940638ad431cbffb6d5562047716d31f569ccaa78fd69d7d8d1ae9c",
+          "bytes": 151826
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
-          "bytes": 161502
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
+          "bytes": 153031
         }
       ]
     },
@@ -684,27 +684,27 @@
       "integrity": "sha512-hpd+HLON7HdZXqYchMM/+LaTTbdK0AU3NngIJ4KVyWbY9bfQqdL9cD+4yf6dUoU2Ap4VsU0JkQi6FxAI1B2mXQ==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 14750
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 14750
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 14750
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 15058
         }
       ]
@@ -736,27 +736,27 @@
       "integrity": "sha512-UM4nTLWzQiDBseVxUGxN0wJzIk0UU89Qi7pKXz9qISo+lhviJikTuikBsK/oFRlpvYHvSdz0TVoLyQ+sEpYwxA==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 2099
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 2099
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 2099
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 2130
         }
       ]
@@ -782,7 +782,7 @@
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
           "bytes": 6615
         },
         {
@@ -794,7 +794,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 7520
         }
       ]
@@ -826,7 +826,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 1545
         }
       ]
@@ -852,7 +852,7 @@
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
           "bytes": 901
         },
         {
@@ -864,7 +864,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 901
         }
       ]
@@ -910,7 +910,7 @@
         {
           "path": "dist/bundle/browser.js",
           "family": "browser",
-          "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+          "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
           "bytes": 447
         },
         {
@@ -922,7 +922,7 @@
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 453
         }
       ]
@@ -954,27 +954,27 @@
       "integrity": "sha512-ghig2TBE/H11aOVgmahA3MhimvkBr6JIYknH/Dhdk10nXwdbIqBJsbfMxpvFPG8bAw77gN29aQWvKpmVoPlvPQ==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 1269
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 1269
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 1269
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
           "bytes": 1315
         }
       ]
@@ -986,41 +986,33 @@
       "integrity": "sha512-2AvhNX3mb8zd6Zy7INTtSpl1F15HW6Wnqj0srWlkKLcpYl/gMIMJiyuGq2KeI2YFxUPjdlB+3Lc10seMLtL4cA==",
       "members": [
         {
-          "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+          "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
           "family": "bin",
-          "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+          "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
           "bytes": 114543
         },
         {
-          "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+          "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
           "family": "bin",
-          "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+          "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
           "bytes": 114543
         },
         {
-          "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
+          "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
           "family": "node",
-          "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
+          "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
           "bytes": 114543
         },
         {
           "path": "dist/bundle/index.cjs",
           "family": "node",
-          "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
-          "bytes": 115176
+          "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
+          "bytes": 115170
         }
       ]
     }
   ],
   "externalImports": [
-    {
-      "path": "dist/bin/chunks/chunk-4LY7OX2H.js",
-      "family": "bin",
-      "sha256": "c7778fd5f02cb04c3e4a19bfa40f91de50ae7371d17368fe6b64acd2b4a1b43a",
-      "imports": [
-        "node:zlib"
-      ]
-    },
     {
       "path": "dist/bin/chunks/chunk-5HT6X7SF.js",
       "family": "bin",
@@ -1050,16 +1042,6 @@
       ]
     },
     {
-      "path": "dist/bin/chunks/chunk-7OBWSCW4.js",
-      "family": "bin",
-      "sha256": "fcc72b92091a97123901f15b0242610eaf40438a27948a0e4366a9ea35cf9a8c",
-      "imports": [
-        "@mongodb-js/zstd",
-        "node-liblzma",
-        "seek-bzip"
-      ]
-    },
-    {
       "path": "dist/bin/chunks/chunk-AMZLCOMN.js",
       "family": "bin",
       "sha256": "a875cbba3d3a1614a5922abccdc102fd7abd686e495e8b5a17616143771aa75b",
@@ -1076,12 +1058,13 @@
       ]
     },
     {
-      "path": "dist/bin/chunks/chunk-ME74OYOZ.js",
+      "path": "dist/bin/chunks/chunk-CBCS2ACK.js",
       "family": "bin",
-      "sha256": "8e35b3e7381d52b5163195ad646bc106dc4fbabcfe2750e70e3ba027082008e1",
+      "sha256": "4f05e2bd97caa34ec610c1051cdc3e17cd618a0a8de6a3a7cb6cfe6895dfe9ad",
       "imports": [
-        "buffer",
-        "process"
+        "@mongodb-js/zstd",
+        "node-liblzma",
+        "seek-bzip"
       ]
     },
     {
@@ -1102,6 +1085,23 @@
         "node:path",
         "node:url",
         "sql.js"
+      ]
+    },
+    {
+      "path": "dist/bin/chunks/chunk-TEK6TSEH.js",
+      "family": "bin",
+      "sha256": "0ecb00ebfdcdd8dd8cd26027108cb6eaef9dfe884faf242842ed6b006f492eb1",
+      "imports": [
+        "buffer",
+        "process"
+      ]
+    },
+    {
+      "path": "dist/bin/chunks/chunk-VVE2QOFT.js",
+      "family": "bin",
+      "sha256": "ba58f57313907e7d2be4ca630f9882cee258a4396f9282da494d43bf11fb500d",
+      "imports": [
+        "node:zlib"
       ]
     },
     {
@@ -1180,10 +1180,18 @@
     {
       "path": "dist/bin/just-bash.js",
       "family": "bin",
-      "sha256": "690145e0eef2f7f08e552602eadcbb197ea7a79bf14a98cad0dac5daff9e644a",
+      "sha256": "7a79f5d24ce5a8aa9ab703c1d139a020ccdf3fa141626c3b1b8461e80fe96725",
       "imports": [
         "node:fs",
         "node:path"
+      ]
+    },
+    {
+      "path": "dist/bin/shell/chunks/chunk-345WF4PK.js",
+      "family": "bin",
+      "sha256": "b27cd73764716182e56d5b9a1ba4773810f12f10515b7376256b5ed14046214d",
+      "imports": [
+        "node:zlib"
       ]
     },
     {
@@ -1215,16 +1223,6 @@
       ]
     },
     {
-      "path": "dist/bin/shell/chunks/chunk-7OBWSCW4.js",
-      "family": "bin",
-      "sha256": "fcc72b92091a97123901f15b0242610eaf40438a27948a0e4366a9ea35cf9a8c",
-      "imports": [
-        "@mongodb-js/zstd",
-        "node-liblzma",
-        "seek-bzip"
-      ]
-    },
-    {
       "path": "dist/bin/shell/chunks/chunk-AMZLCOMN.js",
       "family": "bin",
       "sha256": "a875cbba3d3a1614a5922abccdc102fd7abd686e495e8b5a17616143771aa75b",
@@ -1238,6 +1236,16 @@
       "sha256": "1c33d1f7ae0c13826c5ba97a6bdd4075e1b5fd864e02c2367cfaef0e2afdfe63",
       "imports": [
         "node:async_hooks"
+      ]
+    },
+    {
+      "path": "dist/bin/shell/chunks/chunk-CBCS2ACK.js",
+      "family": "bin",
+      "sha256": "4f05e2bd97caa34ec610c1051cdc3e17cd618a0a8de6a3a7cb6cfe6895dfe9ad",
+      "imports": [
+        "@mongodb-js/zstd",
+        "node-liblzma",
+        "seek-bzip"
       ]
     },
     {
@@ -1261,20 +1269,12 @@
       ]
     },
     {
-      "path": "dist/bin/shell/chunks/chunk-QWQDELQ5.js",
+      "path": "dist/bin/shell/chunks/chunk-PQSSYSNB.js",
       "family": "bin",
-      "sha256": "74a88fc1a62f1da3c448c1545300d811e341fcc39e4ec7f3b11f665dba28eac4",
+      "sha256": "9b293899c6bc54fa0de5cf03464cb6ddccc8645e9d4c5628fec6703a54ba5a18",
       "imports": [
         "buffer",
         "process"
-      ]
-    },
-    {
-      "path": "dist/bin/shell/chunks/chunk-TLHW5VR2.js",
-      "family": "bin",
-      "sha256": "bf57a10f38fd193b97a18d85319e54d89afe0bffa465cfbf868759dda38b9560",
-      "imports": [
-        "node:zlib"
       ]
     },
     {
@@ -1330,7 +1330,7 @@
     {
       "path": "dist/bin/shell/shell.js",
       "family": "bin",
-      "sha256": "6506147cad83f99abe850d198fe8c83626538ad0a4f3fd68a94f80ff9b06f8ad",
+      "sha256": "0a5ea683a5fe203b1c4af54fe5b67e08c7d2d2a41fef44c7200a3f4520e7dbab",
       "imports": [
         "node:fs",
         "node:path",
@@ -1340,7 +1340,7 @@
     {
       "path": "dist/bundle/browser.js",
       "family": "browser",
-      "sha256": "807fd9fabd7ceb8d53b076076054eca1912886e4572f000936d181d5295931ce",
+      "sha256": "f6d000e849d92848c92ad9de16271e51768ed583588978ff67a45d441c659587",
       "imports": [
         "diff",
         "node:async_hooks",
@@ -1378,15 +1378,6 @@
       ]
     },
     {
-      "path": "dist/bundle/chunks/chunk-AZ3IJ7PP.js",
-      "family": "node",
-      "sha256": "2fe0893deada0c2c1e24ee236c4ecb4a43b1bf940581811d838c310ed829743a",
-      "imports": [
-        "buffer",
-        "process"
-      ]
-    },
-    {
       "path": "dist/bundle/chunks/chunk-CZTIR22I.js",
       "family": "node",
       "sha256": "9c90852af534a1e28ab5ef57dad297eee19d08b9725cae8316bb9b7a4b0ea981",
@@ -1401,6 +1392,24 @@
       "sha256": "12fa0470f1ae99eb9690a54329cd05430d178ac6483fc1bee7b82bfd2810ca14",
       "imports": [
         "sprintf-js"
+      ]
+    },
+    {
+      "path": "dist/bundle/chunks/chunk-HSBKRZ3P.js",
+      "family": "node",
+      "sha256": "c763aa5247e26406bb59c57ac25ee7e2bcb14dc7b96081f227df0f233d07a3bc",
+      "imports": [
+        "@mongodb-js/zstd",
+        "node-liblzma",
+        "seek-bzip"
+      ]
+    },
+    {
+      "path": "dist/bundle/chunks/chunk-IBABBWBZ.js",
+      "family": "node",
+      "sha256": "c74ebfc0a67171784e219d05ea810f433d730667f86f7782a31a57f98f9d056a",
+      "imports": [
+        "node:zlib"
       ]
     },
     {
@@ -1428,19 +1437,20 @@
       ]
     },
     {
-      "path": "dist/bundle/chunks/chunk-MI6AQFTG.js",
-      "family": "node",
-      "sha256": "dd5a088e9a3508e29e5089365b6568d9fc15f5905d1520fc09faaec7b3900d3f",
-      "imports": [
-        "node:zlib"
-      ]
-    },
-    {
       "path": "dist/bundle/chunks/chunk-N5J32SED.js",
       "family": "node",
       "sha256": "b1922a9aeb08d96dfd0973d5b78826da18004fda7d73d8b0ca31b73a28d1f64f",
       "imports": [
         "node:zlib"
+      ]
+    },
+    {
+      "path": "dist/bundle/chunks/chunk-OOLM6BS2.js",
+      "family": "node",
+      "sha256": "7e204d5ea29f8c98b80a9d1924909b737c62958f04997f032ee655465f29ee5d",
+      "imports": [
+        "buffer",
+        "process"
       ]
     },
     {
@@ -1452,16 +1462,6 @@
         "os",
         "tty",
         "util"
-      ]
-    },
-    {
-      "path": "dist/bundle/chunks/chunk-RGJW6DUP.js",
-      "family": "node",
-      "sha256": "6234258ac4455d4fa3ea7dcb254156e45191076a380ba695904ce6c494918808",
-      "imports": [
-        "@mongodb-js/zstd",
-        "node-liblzma",
-        "seek-bzip"
       ]
     },
     {
@@ -1508,7 +1508,7 @@
     {
       "path": "dist/bundle/index.cjs",
       "family": "node",
-      "sha256": "2099f6c02cbd4bef60aeccd75ab368da09f7b755c454e0ad3c7d4707dc4f00e8",
+      "sha256": "7bc7c10caccaa5d424b77f1ced9261a5e013c8ab78e6ef5da5e798ca51e1b8ff",
       "imports": [
         "@mongodb-js/zstd",
         "buffer",
@@ -1540,7 +1540,7 @@
     {
       "path": "dist/bundle/index.js",
       "family": "node",
-      "sha256": "6ef46dc21c39f855fa25da3a8348e3c498e6da7c92a042aa7ea6ba635fca56ca",
+      "sha256": "1e5bb65677991abcb768e3ef109ad51bbf455030990f464865d9950aea2025a8",
       "imports": [
         "guarded-fetch",
         "node:crypto",
