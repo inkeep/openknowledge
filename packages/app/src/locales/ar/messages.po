@@ -13310,6 +13310,9 @@ msgstr "إعادة تحميل"
 msgid "cloud.startup.reload"
 msgstr "إعادة تحميل"
 
+msgid "Reload tab"
+msgstr "إعادة تحميل التبويب"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "أعد تحميل الصفحة للتحقق مما إذا تمت استعادته."
 
@@ -16957,6 +16960,9 @@ msgstr "حدثت مشكلة أثناء استعادة نسخة سابقة."
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "حدثت مشكلة أثناء حفظ تعديلك. النص موجود في مربع الرسالة."
+
+msgid "There was an issue."
+msgstr "حدثت مشكلة."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "لا يوجد مجلد دماغ لهذه النافذة، لذا لا يمكن بدء طرفية هنا."

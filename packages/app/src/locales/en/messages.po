@@ -13310,6 +13310,9 @@ msgstr "Reload"
 msgid "cloud.startup.reload"
 msgstr "Reload"
 
+msgid "Reload tab"
+msgstr "Reload tab"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "Reload the page to check whether it was restored."
 
@@ -16957,6 +16960,9 @@ msgstr "There was a problem restoring an earlier version."
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "There was a problem saving your edit. The text is in the message box."
+
+msgid "There was an issue."
+msgstr "There was an issue."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "There's no brain folder for this window, so a terminal can't start here."

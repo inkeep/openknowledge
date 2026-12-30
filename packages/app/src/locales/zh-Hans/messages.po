@@ -13310,6 +13310,9 @@ msgstr "重新加载"
 msgid "cloud.startup.reload"
 msgstr "重新加载"
 
+msgid "Reload tab"
+msgstr "重新加载标签页"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "请重新加载页面，查看是否已恢复。"
 
@@ -16957,6 +16960,9 @@ msgstr "恢复较早的版本时出现问题。"
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "保存你的编辑时出现问题。文本已放入消息框。"
+
+msgid "There was an issue."
+msgstr "出现了问题。"
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "这个窗口没有对应的大脑文件夹，因此无法在这里启动终端。"

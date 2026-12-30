@@ -13310,6 +13310,9 @@ msgstr "Recharger"
 msgid "cloud.startup.reload"
 msgstr "Recharger"
 
+msgid "Reload tab"
+msgstr "Recharger l'onglet"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "Rechargez la page pour vérifier s’il a été restauré."
 
@@ -16957,6 +16960,9 @@ msgstr "Un problème est survenu lors de la restauration d’une version antéri
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "Un problème est survenu lors de l’enregistrement de votre modification. Le texte est dans la zone de message."
+
+msgid "There was an issue."
+msgstr "Un problème est survenu."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "Il n'y a pas de dossier de cerveau pour cette fenêtre, un terminal ne peut donc pas y démarrer."

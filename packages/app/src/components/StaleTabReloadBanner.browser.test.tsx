@@ -1,8 +1,10 @@
 import { msg } from '@lingui/core/macro';
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { reportLocalBrainMismatch } from '@/lib/brain-capabilities';
+import { switchBrainScope } from '@/lib/brain-scope';
 import {
   installStaleTabReloadPrompt,
   type SavedWorkResult,
@@ -10,6 +12,7 @@ import {
   staleTabReloadBodyMessage,
   staleTabReloadPrompt,
 } from '@/lib/install-stale-tab-reload-prompt';
+import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { BannerToaster, closeBannerToasts } from './header-banner-toast.test-helper';
 import { StaleTabReloadBanner } from './StaleTabReloadBanner';
@@ -111,4 +114,32 @@ test('a banner that is showing switches language with the app', async () => {
     ),
   );
   expect(within(banner).getByRole('button', { name: 'Recargar' })).toBeTruthy();
+});
+
+test('another local brain replaces a stale tab prompt with one immediate reload action', async () => {
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  const navigations = catchPageNavigations();
+  const publish = installPrompt(async () => 'unsaved');
+  renderWithI18n(
+    <>
+      <BannerToaster />
+      <StaleTabReloadBanner />
+    </>,
+  );
+  publish({
+    drifted: true,
+    body: staleTabReloadBodyMessage({
+      loaded: { runtimeVersion: '1.1.0', protocolVersion: 2 },
+      current: { runtimeVersion: '1.2.0', protocolVersion: 2 },
+    }),
+  });
+  await expect.element(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+  act(() => reportLocalBrainMismatch());
+  const notice = page.getByRole('dialog', { name: 'There was an issue.' });
+  const reload = notice.getByRole('button', { name: 'Reload tab' });
+  await expect.element(reload).toBeVisible();
+  await expect.element(page.getByRole('dialog')).toHaveLength(1);
+  await expect.element(notice.getByRole('button')).toHaveLength(1);
+  await reload.click();
+  expect(navigations).toEqual([{ navigationType: 'reload', url: location.href }]);
 });

@@ -26,6 +26,7 @@ import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { documentLineageId } from '@/editor/extensions/doc-context';
 import { withExpectedBrainId } from './auth-token';
+import { reportLocalBrainMismatch } from './brain-capabilities';
 import { getBrainScopeGeneration, getShownBrain } from './brain-scope';
 import {
   earlyCollaborationSocket,
@@ -511,6 +512,8 @@ export class CollaborationSession {
         documentPath: provider.configuration.name,
         detail: { reason: KNOWN_REFUSALS.has(reason) ? reason : 'other' },
       });
+      if (reason === 'brain-mismatch' && !this.hasLossListener && localBrainId !== undefined)
+        reportLocalBrainMismatch();
       if (reason === 'brain-mismatch' && this.hasLossListener) {
         const socket = this.websocket.webSocket;
         if (socket?.readyState === 1) {

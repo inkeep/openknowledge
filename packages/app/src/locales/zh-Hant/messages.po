@@ -13310,6 +13310,9 @@ msgstr "重新載入"
 msgid "cloud.startup.reload"
 msgstr "重新載入"
 
+msgid "Reload tab"
+msgstr "重新載入分頁"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "請重新載入頁面，確認是否已還原。"
 
@@ -16957,6 +16960,9 @@ msgstr "還原較早的版本時發生問題。"
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "儲存你的編輯時發生問題。文字已放入訊息框。"
+
+msgid "There was an issue."
+msgstr "發生了問題。"
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "這個視窗沒有對應的大腦資料夾，所以無法在這裡啟動終端機。"

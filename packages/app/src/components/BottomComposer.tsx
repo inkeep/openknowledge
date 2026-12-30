@@ -101,6 +101,7 @@ import {
   useRegisteredAgents,
 } from '@/lib/acp/registered-agents';
 import { useAgentThreadClient } from '@/lib/acp/thread-client';
+import { useLocalBrainMismatch } from '@/lib/brain-capabilities';
 import { getBrainScopeSignal } from '@/lib/brain-scope';
 import { focusShownPage, useRegionFocusReturn } from '@/lib/focus-return';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
@@ -177,6 +178,7 @@ export function BottomComposer({
   onReopen?: () => void;
 }) {
   const { t } = useLingui();
+  const mismatch = useLocalBrainMismatch();
   const configureAgents = useAgentSettingsOpener();
   const folderMode = folderPath !== undefined;
   const activeDocOrNull = folderMode ? null : (documentPath ?? null);
@@ -919,7 +921,10 @@ export function BottomComposer({
       onPasteFiles={takeFiles}
       onDropFiles={takeFiles}
       data-testid="ask-ai-composer-card"
-      className="pointer-events-auto group relative flex flex-col gap-1.5 rounded-2xl border border-border/60 bg-card px-3 py-2 shadow-sm"
+      className={cn(
+        'pointer-events-auto group relative flex flex-col gap-1.5 rounded-2xl border border-border/60 bg-card px-3 py-2 shadow-sm',
+        mismatch && 'opacity-50',
+      )}
     >
       {!folderMode ? (
         <Button
@@ -1198,7 +1203,7 @@ export function BottomComposer({
 
   if (folderMode) {
     return (
-      <div className="shrink-0 pt-2 pb-3" data-testid="bottom-composer">
+      <div className="shrink-0 pt-2 pb-3" inert={mismatch} data-testid="bottom-composer">
         <div className="mx-auto w-full max-w-4xl px-6">{card}</div>
       </div>
     );
@@ -1207,7 +1212,7 @@ export function BottomComposer({
   return (
     <div
       ref={overlayRef}
-      inert={dismissed}
+      inert={dismissed || mismatch}
       className={cn(
         dismissed && 'invisible',
         'pointer-events-none absolute inset-x-0 bottom-[var(--conflict-footer-height,0px)] z-20 pt-10 pb-2 editor-content-aligned',

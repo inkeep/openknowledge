@@ -9,7 +9,9 @@ import { WebSocket } from 'ws';
 import { z } from 'zod';
 import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
 import { localBrainScope } from '../../src/editor/stored-names.test-helper';
-import { invalidateSyncPromise, SyncAccessError, syncPromise } from '../../src/editor/sync-promise';
+import { invalidateSyncPromise, syncPromise } from '../../src/editor/sync-promise';
+import { getBrowserBrainAccess } from '../../src/lib/brain-capabilities';
+import { switchBrainScope } from '../../src/lib/brain-scope';
 import { CollaborationLifecycle } from '../../src/lib/collaboration-lifecycle';
 import { CollaborationSession } from '../../src/lib/collaboration-session';
 import {
@@ -178,7 +180,7 @@ test.each(scenarios)(
     const opening = pool.open(openingName);
     if (opening?.kind !== 'active') throw new Error('Missing opening page');
     let openingOutcome: 'pending' | 'resolved' | Error = 'pending';
-    const openingResult = syncPromise(openingName, opening.provider).then(
+    void syncPromise(openingName, opening.provider).then(
       () => {
         openingOutcome = 'resolved';
       },
@@ -190,6 +192,10 @@ test.each(scenarios)(
     opening.provider.on('authenticationFailed', ({ reason }: { reason: string }) =>
       openingRefusals.push(reason),
     );
+    if (!held) {
+      cleanups.push(() => switchBrainScope({ brainPath: null }));
+      expect(getBrowserBrainAccess().canEdit).toBe(true);
+    }
     const b = await start(bBefore.contentDir, a.port);
     expect(await fetchPrincipalId(b)).toBe(identity === 'same' ? principalA : principalB);
     if (held) {
@@ -287,11 +293,11 @@ test.each(scenarios)(
       expect(sharedRefusals).toEqual(['brain-mismatch']);
       expect(onlyARefusals).toEqual(['brain-mismatch']);
       expect(openingRefusals).toEqual(['brain-mismatch']);
-      await openingResult;
-      expect(openingOutcome).toBeInstanceOf(SyncAccessError);
-      expect(shared.collaborationError).toBeInstanceOf(SyncAccessError);
-      expect(onlyA.collaborationError).toBeInstanceOf(SyncAccessError);
-      expect(opening.collaborationError).toBeInstanceOf(SyncAccessError);
+      expect(getBrowserBrainAccess().canEdit).toBe(false);
+      expect(openingOutcome).toBe('pending');
+      expect(shared.collaborationError).toBeUndefined();
+      expect(onlyA.collaborationError).toBeUndefined();
+      expect(opening.collaborationError).toBeUndefined();
       expect(shared.provider.isAttached).toBe(false);
       const refusedBeforeDrain = sharedRefusals.length;
       pagePool.setActive(openingName);

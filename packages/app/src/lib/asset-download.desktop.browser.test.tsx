@@ -82,6 +82,17 @@ describe('Download file in a desktop window showing a Cloud brain', () => {
     expect(fileDownloadHref(href)).toBe(href);
   });
 
+  test('download links outside the brain keep their original spelling', () => {
+    showCloudBrain();
+    const external = [
+      'https://other.example/photo.png',
+      '//other.example/photo.png',
+      '/\\other.example/photo.png',
+      '/\t/other.example/photo.png',
+    ];
+    expect(external.map(fileDownloadHref)).toEqual(external);
+  });
+
   test('a version download names the file and the version, not an address', async () => {
     const host = showCloudBrain();
 

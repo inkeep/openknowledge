@@ -2,7 +2,11 @@ import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-cha
 import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { FilesToolbarActionContext } from '@/components/files-toolbar-action';
-import { LocalBrowserBrainNameContext, useLocalFilesConfirmed } from '@/lib/brain-capabilities';
+import {
+  LocalBrowserBrainNameContext,
+  useLocalBrainMismatch,
+  useLocalFilesConfirmed,
+} from '@/lib/brain-capabilities';
 import { useSingleFileMode } from '@/lib/single-file-mode';
 import { BrainSettingsOpenerContext } from '@/settings/open-brain-settings';
 import { localBrainRecordReadOptions } from '@/settings/root/local-brain-record';
@@ -15,6 +19,7 @@ import { windowSettingsPlace } from './connection';
 export function TodaySettingsHost({ children }: { readonly children: ReactNode }) {
   const [place] = useState(windowSettingsPlace);
   const singleFile = useSingleFileMode();
+  const mismatch = useLocalBrainMismatch();
   const localFiles = useLocalFilesConfirmed();
   const enabled = !window.okDesktop && !singleFile && localFiles;
   const { data, isFetched } = useQuery({
@@ -30,7 +35,7 @@ export function TodaySettingsHost({ children }: { readonly children: ReactNode }
           <FilesToolbarActionContext value={<BrainSettingsLink />}>
             {children}
           </FilesToolbarActionContext>
-          <BrainSettingsPanel />
+          {!mismatch && <BrainSettingsPanel />}
         </LocalBrowserBrainNameContext>
       </BrainSettingsOpenerContext>
     </SettingsRoot>

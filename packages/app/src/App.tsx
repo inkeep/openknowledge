@@ -137,6 +137,7 @@ import {
   brainCapabilities,
   getControlPlane,
   useHasLocalFs,
+  useLocalBrainMismatch,
   useWorkspacePaletteMode,
 } from '@/lib/brain-capabilities';
 import { getBrainScope, getBrainScopeGeneration } from '@/lib/brain-scope';
@@ -1257,6 +1258,7 @@ export function AppBody() {
   const singleFile = useSingleFileMode();
   const noteWindow = isNoteWindow();
 
+  const mismatch = useLocalBrainMismatch();
   const showAppHeader = !noteWindow;
   const inShell = use(AppHeaderHostContext) !== null;
   const fillsCloudFrame = inShell && !isElectronHost;
@@ -1265,7 +1267,8 @@ export function AppBody() {
     showAppHeader ? { '--ok-app-header-height': APP_HEADER_HEIGHT } : {}
   ) as CSSProperties;
 
-  const paletteMode = brainAccess && !noteWindow ? workspacePaletteMode : 'unavailable';
+  const paletteMode =
+    brainAccess && !noteWindow && !mismatch ? workspacePaletteMode : 'unavailable';
   const [filesPaletteActivated, setFilesPaletteActivated] = useState(false);
   const canActivateFilesPalette = paletteMode === 'pending' || paletteMode === 'files';
   const mountCommandPalette =

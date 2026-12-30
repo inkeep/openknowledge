@@ -84,7 +84,7 @@ import { useSelectionStats } from '@/hooks/use-selection-stats';
 import { useShortcut } from '@/hooks/use-shortcut';
 import { useOffersAgentSetup } from '@/lib/acp/agent-setup';
 import { currentRoute, pushRoute, useCurrentRoute } from '@/lib/app-route';
-import { isCloudHost } from '@/lib/brain-capabilities';
+import { isCloudHost, useLocalBrainMismatch } from '@/lib/brain-capabilities';
 import { DOCUMENT_MIN_WIDTH_PX, fileSidebarWidthPx, readSidePanelOpen } from '@/lib/brain-layout';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import {
@@ -643,6 +643,7 @@ function EditorAreaInner({
   const offersAgentSetup = useOffersAgentSetup();
   const { t } = useLingui();
   const noteWindow = isNoteWindow();
+  const mismatch = useLocalBrainMismatch();
   const singleFile = useSingleFileMode();
   const narrowViewport = useNarrowViewport();
   const stackedActions = narrowViewport && !singleFile && !noteWindow;
@@ -719,7 +720,8 @@ function EditorAreaInner({
     mql.addEventListener('change', onChange);
     return () => mql.removeEventListener('change', onChange);
   }, [embeddedHost]);
-  const [docPanelCover, setDocPanelCover] = useState(false);
+  const [docPanelCoverOpen, setDocPanelCover] = useState(false);
+  const docPanelCover = docPanelCoverOpen && !mismatch;
   const [roomToStack, setRoomToStack] = useState(true);
   const docPanelStacked = docPanelCover && phone && roomToStack;
   const docPanelCoversEditor = docPanelCover && !docPanelStacked;
@@ -802,7 +804,7 @@ function EditorAreaInner({
     return () => document.removeEventListener('focusin', trackFocus, true);
   }, [docPanelHost]);
   const {
-    cover: filesCover,
+    cover: filesCoverOpen,
     dismissCover: dismissFilesCover,
     setCanDock: setFilesCanDock,
     registerOpenRequestHandler: registerFilesOpenRequestHandler,
@@ -812,6 +814,7 @@ function EditorAreaInner({
     showPushPulse,
     setShowPushPulse,
   } = useFileSidebar();
+  const filesCover = filesCoverOpen && !mismatch;
   const fileListHost = useFileListHost();
   const fileSidebarSide = useFileSidebarSide();
   const docPanelSide = fileListHost != null ? documentPanelSide(fileSidebarSide) : 'end';
@@ -2228,7 +2231,7 @@ function EditorAreaInner({
       aria-controls={DOC_PANEL_ID}
       aria-label={t`Resize document panel`}
       withHandle={docSlotPresent && !isCollapsed && !docPanelCover}
-      disabled={!docSlotPresent || isCollapsed || docPanelCover}
+      disabled={mismatch || !docSlotPresent || isCollapsed || docPanelCover}
       className={docSlotPresent ? undefined : 'pointer-events-none'}
       style={docSlotPresent && !isCollapsed && !docPanelCover ? undefined : { display: 'none' }}
       onPointerDown={(event) => {
@@ -2256,8 +2259,8 @@ function EditorAreaInner({
           rememberDocPanelWidth(size.inPixels);
         reclaimHiddenDocPanel(docSlotPresent, size.inPixels);
       }}
-      inert={!docSlotPresent || (isCollapsed && !docPanelCover)}
-      className={cn('flex flex-col', SECONDARY_PANEL_SURFACE_CLASS)}
+      inert={mismatch || !docSlotPresent || (isCollapsed && !docPanelCover)}
+      className={cn('flex flex-col', SECONDARY_PANEL_SURFACE_CLASS, mismatch && 'opacity-50')}
     >
       <section
         aria-label={docPanelCover ? t`Document panel` : undefined}
@@ -2339,7 +2342,12 @@ function EditorAreaInner({
     <div
       ref={setWorkspaceHeaderContainer}
       data-editor-area-header=""
-      className={cn('relative z-30 shrink-0', (filesCover || docPanelCoversEditor) && 'invisible')}
+      inert={mismatch}
+      className={cn(
+        'relative z-30 shrink-0',
+        (filesCover || docPanelCoversEditor) && 'invisible',
+        mismatch && 'opacity-50',
+      )}
     />
   );
 
@@ -2348,8 +2356,8 @@ function EditorAreaInner({
       <div
         data-editor-file-list-slot=""
         data-side={fileSidebarSide}
-        inert={docPanelCoversEditor}
-        className="relative flex shrink-0"
+        inert={mismatch || docPanelCoversEditor}
+        className={cn('relative flex shrink-0', mismatch && 'opacity-50')}
         ref={fileListSlotRef}
       />
     ) : null;

@@ -7,6 +7,7 @@ import * as Y from 'yjs';
 import { loadPanzoom } from '@/editor/components/Mermaid';
 import { expectMarksTinted } from '@/editor/find-replace/highlight-tint.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { reportLocalBrainMismatch } from '@/lib/brain-capabilities';
 import type { SettingsApiTrashEntry } from '@/lib/data/settings-api.test-helper';
 import { activatePseudoLocale } from '@/lib/dev-pseudo-locale';
 import { i18n } from '@/lib/i18n';
@@ -14,6 +15,13 @@ import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
 import { routeQueryFocusToReturns } from '@/lib/return-refresh';
 import type { AwarenessUser } from '@/presence/identity';
 import { paneButton } from './pane-window.test-helper';
+import {
+  editorCard,
+  informationPanel,
+  shownCovers,
+  takesTheClick,
+  widthOf,
+} from './side-panel-window.test-helper';
 import { expectOnScreen, openWebWindow } from './web-window.test-helper';
 
 vi.mock('@inkeep/openknowledge-core/utils/github-stars', () => ({
@@ -561,3 +569,92 @@ test('Find follows the pointer in use and fits a zoomed phone, and a More action
   await expect.element(bar.getByRole('textbox', { name: 'Replace' })).toBeVisible();
   expectOnScreen(bar.element(), ...bar.element().querySelectorAll('input, button'));
 });
+
+test('when another brain answers, the frame stays visible but only the page and reload remain usable', async () => {
+  await openNote();
+  await page.viewport(1800, 900);
+  await headerButton('Agents').click();
+  const editor = page.getByRole('textbox', { name: 'Page content' });
+  const controls = [
+    headerButton('Settings'),
+    page.getByRole('treeitem', { name: 'second.md' }),
+    page.getByRole('button', { name: 'note.md', exact: true }),
+    page.getByTestId('editor-toolbar'),
+    page.getByRole('tab', { name: 'Outline' }),
+    page.getByRole('textbox', { name: 'Ask AI' }),
+    page.getByRole('button', { name: 'Chat history' }),
+    page.getByRole('separator', { name: 'Resize Agents' }),
+  ];
+  for (const control of controls) await expect.element(control).toBeVisible();
+  const frame = controls.map((control) => control.element());
+  const targets = frame.map((control) => {
+    const root = control.getRootNode();
+    return root instanceof ShadowRoot ? root.host : control;
+  });
+  for (const target of targets) expect(takesTheClick(target)).toBe(true);
+  const text = page.getByText('A note.', { exact: true });
+  const textPosition = () => {
+    const range = document.createRange();
+    range.selectNodeContents(text.element());
+    const { left, top } = range.getBoundingClientRect();
+    return { left, top };
+  };
+  await document.fonts.ready;
+  const position = textPosition();
+  const panelWidth = widthOf(informationPanel());
+  const divider = page
+    .getByRole('separator', { name: 'Resize document panel' })
+    .element()
+    .getBoundingClientRect();
+  headerButton('Settings').element().focus();
+  await expect.element(headerButton('Settings')).toHaveFocus();
+
+  act(() => reportLocalBrainMismatch());
+  const reload = page.getByRole('button', { name: 'Reload tab' });
+  await expect.element(reload).toBeVisible();
+  await expect.element(editor).toHaveAttribute('aria-readonly', 'true');
+  await expect
+    .poll(() => targets.some((target) => target.contains(document.activeElement)))
+    .toBe(false);
+  expectOnScreen(...frame);
+  for (const target of targets)
+    expect(takesTheClick(target), target.getAttribute('aria-label') ?? target.tagName).toBe(false);
+  await expect.element(text).toBeVisible();
+  expect(textPosition()).toEqual(position);
+  const edge = { x: divider.left + divider.width / 2, y: divider.top + divider.height / 2 };
+  await userEvent.pointer([{ coords: edge }, { keys: '[MouseLeft>]', coords: edge }]);
+  await userEvent.pointer({ coords: { x: edge.x - 100, y: edge.y } });
+  const widthWhileHeld = widthOf(informationPanel());
+  await userEvent.pointer({ keys: '[/MouseLeft]' });
+  expect(widthWhileHeld).toBe(panelWidth);
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  await expect.element(page.getByRole('dialog')).toHaveLength(1);
+  await expect.element(reload).toBeVisible();
+});
+
+test.each([
+  ['Files', () => page.getByRole('button', { name: /^Show Files / }).click()],
+  ['the document panel', () => page.getByRole('button', { name: /^Show panel / }).click()],
+  ['Agents', () => paneButton('Agents').click()],
+  ['Brain settings', () => userEvent.keyboard('{ControlOrMeta>},{/ControlOrMeta}')],
+] as const)(
+  'when another brain answers, a narrow window that shows %s goes back to the readable page',
+  async (_name, open) => {
+    await openNote();
+    await page.viewport(510, 820);
+    const text = page.getByText('A note.', { exact: true });
+    await expect.poll(() => takesTheClick(text.element())).toBe(true);
+    const pageWidth = widthOf(editorCard());
+    const agents = paneButton('Agents').element();
+    await open();
+    await expect.poll(() => takesTheClick(text.element())).toBe(false);
+
+    act(() => reportLocalBrainMismatch());
+    await expect.element(page.getByRole('button', { name: 'Reload tab' })).toBeVisible();
+    await expect.poll(() => takesTheClick(text.element())).toBe(true);
+    await expect.element(text).toBeVisible();
+    await expect.poll(() => widthOf(editorCard())).toBe(pageWidth);
+    expect(shownCovers()).toEqual([]);
+    await expect.element(agents).toHaveAttribute('aria-pressed', 'false');
+  },
+);

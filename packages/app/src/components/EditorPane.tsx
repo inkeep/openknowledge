@@ -44,7 +44,7 @@ import { LAUNCHER_KIND_PANE } from '@/lib/acp/launcher-selection';
 import { type PassageNote, passageAttachment } from '@/lib/acp/passage-attachment';
 import { useAskAiPassageCards } from '@/lib/acp/use-ask-ai-passage-cards';
 import { usePreferredSessionSelection } from '@/lib/acp/use-preferred-session-selection';
-import { useHasLinkGraph, useHasLocalFs } from '@/lib/brain-capabilities';
+import { useHasLinkGraph, useHasLocalFs, useLocalBrainMismatch } from '@/lib/brain-capabilities';
 import {
   type DockArrangement,
   dockTerminalPlacement,
@@ -706,8 +706,10 @@ export function EditorPane() {
     }
     wasExclusiveRef.current = exclusive;
   }, [exclusive, terminalAvailable, agentsAvailable]);
+  const localBrainMismatch = useLocalBrainMismatch();
   const effectiveAgentsVisible =
-    agentsAvailable && (exclusive ? narrowSelection === 'agents' : agentsVisible);
+    agentsAvailable &&
+    (exclusive ? narrowSelection === 'agents' && !localBrainMismatch : agentsVisible);
   const effectiveTerminalVisible = exclusive
     ? narrowSelection === 'terminal' && terminalAvailable
     : terminalVisible;

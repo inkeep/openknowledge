@@ -13312,6 +13312,9 @@ msgstr "Перезагрузить"
 msgid "cloud.startup.reload"
 msgstr "Перезагрузить"
 
+msgid "Reload tab"
+msgstr "Перезагрузить вкладку"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "Обновите страницу, чтобы проверить, восстановлен ли элемент."
 
@@ -16959,6 +16962,9 @@ msgstr "При восстановлении более ранней версии
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "При сохранении ваших правок возникла проблема. Текст находится в поле сообщения."
+
+msgid "There was an issue."
+msgstr "Возникла проблема."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "У этого окна нет папки мозга, поэтому запустить здесь терминал нельзя."

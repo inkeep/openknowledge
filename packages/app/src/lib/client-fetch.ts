@@ -6,6 +6,9 @@ import {
   CLOUD_RESPONSE_HEADER,
 } from '@inkeep/openknowledge-core/cloud-request-headers';
 import {
+  BRAIN_ID_HEADER,
+  BRAIN_MISMATCH_PROBLEM_TYPE,
+  BRAIN_MISMATCH_STATUS,
   brainBootstrapPath,
   FILE_TRANSFER_UPLOAD_PART,
   isBrainBootstrapPath,
@@ -15,7 +18,12 @@ import {
 import * as z from 'zod';
 import { BROWSER_RUNTIME_VERSION, browserClientVersionHeaders } from '@/lib/client-version';
 import { reportAppUpdateRequired } from './app-update-required';
-import { getBrowserBrainId, getBrowserBrainPrincipal, isCloudHost } from './brain-capabilities';
+import {
+  getBrowserBrainId,
+  getBrowserBrainPrincipal,
+  isCloudHost,
+  reportLocalBrainMismatch,
+} from './brain-capabilities';
 import {
   brainScopeFromPath,
   getBrainDataPath,
@@ -91,6 +99,11 @@ const fileTransferBrainRefusal: ResponseVerdict = async (response) => {
     .catch(() => undefined);
   return TransferBrainNotFoundSchema.safeParse(body).success;
 };
+
+const BrainMismatchSchema = z.union([
+  z.object({ code: z.literal('BRAIN_MISMATCH') }),
+  z.object({ type: z.literal(BRAIN_MISMATCH_PROBLEM_TYPE) }),
+]);
 
 const BootstrapNotFoundSchema = z.object({
   code: z.literal('NOT_FOUND'),
@@ -208,7 +221,26 @@ export function installClientFetchWrapper(config: ClientFetchConfig = {}): void 
     );
   };
 
-  const origFetch = window.fetch.bind(window);
+  const original = window.fetch.bind(window);
+  const origFetch: typeof fetch = async (input, init) => {
+    const response = await original(input, init);
+    if (!desktop && response.status === BRAIN_MISMATCH_STATUS) {
+      const local = localPageServer();
+      if (
+        local?.brainId !== undefined &&
+        new Headers(init?.headers).get(BRAIN_ID_HEADER) === local.brainId &&
+        new URL(input instanceof Request ? input.url : String(input), local.origin).origin ===
+          local.origin
+      ) {
+        const body: unknown = await response
+          .clone()
+          .json()
+          .catch(() => undefined);
+        if (BrainMismatchSchema.safeParse(body).success) reportLocalBrainMismatch();
+      }
+    }
+    return response;
+  };
   const versionHeaders = browserClientVersionHeaders();
   let page = brainPageFlags(getBrainScopeGeneration());
   const currentPage = (): BrainPageFlags => {

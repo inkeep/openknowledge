@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { useLocalBrainMismatch } from '@/lib/brain-capabilities';
 import {
   clampDockSeam,
   type DockExtent,
@@ -192,6 +193,7 @@ export function DockWorkspace({
   redockable = false,
 }: DockWorkspaceProps) {
   const { t } = useLingui();
+  const mismatch = useLocalBrainMismatch();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [bounds, setBounds] = useState<DockRect | null>(null);
   const [drag, setDrag] = useState<DockDrag | null>(null);
@@ -528,6 +530,7 @@ export function DockWorkspace({
       // biome-ignore lint/a11y/useSemanticElements: the suggested <hr> is a thematic break, a non-interactive element with no value. This seam is a focusable window splitter that reports and changes a size.
       <div
         key="seam"
+        inert={mismatch}
         role="separator"
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a separator that can be focused and moved is a control: the arrow keys resize it.
         tabIndex={0}

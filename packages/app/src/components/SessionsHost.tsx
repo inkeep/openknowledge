@@ -112,7 +112,7 @@ import {
   threadChannelUnavailableCopy,
 } from '@/lib/acp/thread-refusal-copy';
 import { usePreferredSessionSelection } from '@/lib/acp/use-preferred-session-selection';
-import { isDesktopPage } from '@/lib/brain-capabilities';
+import { isDesktopPage, useLocalBrainMismatch } from '@/lib/brain-capabilities';
 import { useShownBrain } from '@/lib/brain-scope';
 import type {
   OkAgentsSplit,
@@ -3352,6 +3352,7 @@ function ThreadPanel({
 function ThreadConnectionBanner({ threadId }: { threadId: string }) {
   const { t } = useLingui();
   const unavailable = useAgentHostUnavailable();
+  if (useLocalBrainMismatch()) return null;
   return (
     <div
       className="shrink-0 border-warning/30 border-b bg-warning/5 px-3 py-1 text-warning text-xs"

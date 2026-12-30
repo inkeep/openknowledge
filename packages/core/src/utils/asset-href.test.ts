@@ -1064,8 +1064,13 @@ test('a local asset names its one brain through versioning and each source-set c
   expect(sources).toBe(
     `/photo.png?openknowledge-brain-id=${BRAIN_ID} 1x, /large.png?openknowledge-brain-id=${BRAIN_ID} 2x`,
   );
-  for (const external of ['https://other.example/photo.png', '//other.example/photo.png'])
-    expect(toDesktopAssetHref(external)).toBe(external);
+  const external = [
+    'https://other.example/photo.png',
+    '//other.example/photo.png',
+    '/\\other.example/photo.png',
+    '/\t/other.example/photo.png',
+  ];
+  expect(external.map(toDesktopAssetHref)).toEqual(external);
 });
 
 describe('parseAssetPathRequest', () => {

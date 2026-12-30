@@ -41,7 +41,11 @@ import { SyncStatusDot } from '@/components/SyncStatusDot';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { documentTitle, useEditorTitle } from '@/editor/document-title';
 import { useTrailingOverflow } from '@/hooks/use-trailing-overflow';
-import { brainCapabilities, useServerServesSearch } from '@/lib/brain-capabilities';
+import {
+  brainCapabilities,
+  useLocalBrainMismatch,
+  useServerServesSearch,
+} from '@/lib/brain-capabilities';
 import { useShownBrain } from '@/lib/brain-scope';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { useLocalSingleFileHost } from '@/lib/local-single-file-host';
@@ -203,18 +207,21 @@ export function AppHeader({ onOpenSearch, onSearchIntent }: AppHeaderProps) {
 function AppHeaderFrame({ ref, children }: { ref?: Ref<HTMLElement>; children: ReactNode }) {
   const { t } = useLingui();
   const isElectronHost = typeof window !== 'undefined' && window.okDesktop != null;
+  const mismatch = useLocalBrainMismatch();
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: App mounts this header outside main, article and section, where it is the banner landmark and takes a name; the rule reads every header as generic.
     <header
       ref={ref}
       aria-label={t`Application`}
       data-app-header=""
+      inert={mismatch}
       data-electron-drag={isElectronHost ? '' : undefined}
       className={cn(
         'grid h-[var(--ok-app-header-height,2.75rem)] w-full shrink-0 items-center',
         'grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] grid-rows-1',
         'max-md:pointer-coarse:grid-cols-[max-content_minmax(0,auto)_minmax(max-content,1fr)]',
         'bg-desk',
+        mismatch && 'opacity-50',
         isElectronHost &&
           '[-webkit-app-region:drag] [&_a]:[-webkit-app-region:no-drag] [&_button]:[-webkit-app-region:no-drag]',
       )}
@@ -262,6 +269,7 @@ function AppHeaderBar({
   const singleFile = useSingleFileMode();
   const localFileHost = useLocalSingleFileHost();
   const searchAvailable = useServerServesSearch();
+  const mismatch = useLocalBrainMismatch();
   const { cloudFolderMirror } = brainCapabilities();
   const { activePath, activeProvider, systemProvider } = useDocumentContext();
   const presence = usePresence(activeProvider, systemProvider, activePath);
@@ -476,7 +484,7 @@ function AppHeaderBar({
     <>
       {cloudFolderMirror ? <CloudFolderFirstSyncRecorder /> : null}
       {actionsOverflowed ? <FolderSyncPopover /> : null}
-      <SyncStatusDot onShownChange={setSyncDotShown} />
+      {!mismatch && <SyncStatusDot onShownChange={setSyncDotShown} />}
       {actionsOverflowed ? (
         <HeaderOverflowActions
           unreadNotifications={unreadNotifications}

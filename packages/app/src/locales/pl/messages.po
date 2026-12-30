@@ -13310,6 +13310,9 @@ msgstr "Wczytaj ponownie"
 msgid "cloud.startup.reload"
 msgstr "Wczytaj ponownie"
 
+msgid "Reload tab"
+msgstr "Wczytaj kartę ponownie"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "Odśwież stronę, aby sprawdzić, czy został przywrócony."
 
@@ -16957,6 +16960,9 @@ msgstr "Wystąpił problem podczas przywracania wcześniejszej wersji."
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "Wystąpił problem podczas zapisywania Twojej edycji. Tekst jest w polu wiadomości."
+
+msgid "There was an issue."
+msgstr "Wystąpił problem."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "To okno nie ma folderu mózgu, więc terminal nie może się tutaj uruchomić."

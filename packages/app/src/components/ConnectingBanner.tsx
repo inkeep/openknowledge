@@ -5,9 +5,10 @@ import { useEffect, useState } from 'react';
 import { AppUpdateRequiredBanner } from '@/components/AppUpdateRequiredBanner';
 import { HEADER_BANNER_CODE_CLASS, HeaderBanner } from '@/components/HeaderBanner';
 import { NoticeActionControl } from '@/components/notice-card';
+import { StaleTabReloadBanner } from '@/components/StaleTabReloadBanner';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { useAppUpdateRequiredForShownBrain } from '@/lib/app-update-required';
-import { isDesktopPage } from '@/lib/brain-capabilities';
+import { isDesktopPage, useLocalBrainMismatch } from '@/lib/brain-capabilities';
 import { okCliCommandName, okProductName } from '@/lib/channel-cli-copy';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
 import type { CollabUrlError } from '@/lib/use-collab-url';
@@ -71,6 +72,7 @@ export function ConnectingBanner() {
     return () => clearTimeout(timer);
   }, [collabUrl, collabTerminal]);
 
+  if (useLocalBrainMismatch()) return <StaleTabReloadBanner />;
   if (updateRequired) return <AppUpdateRequiredBanner />;
 
   const mode = computeBannerMode(collabUrl, collabTerminal, graceElapsed);

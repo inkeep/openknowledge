@@ -13310,6 +13310,9 @@ msgstr "फिर से लोड करें"
 msgid "cloud.startup.reload"
 msgstr "फिर से लोड करें"
 
+msgid "Reload tab"
+msgstr "टैब फिर से लोड करें"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "यह बहाल हुआ या नहीं, जाँचने के लिए पेज फिर से लोड करें।"
 
@@ -16957,6 +16960,9 @@ msgstr "पुराना संस्करण बहाल करने म�
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "आपका संपादन सहेजने में समस्या हुई। टेक्स्ट संदेश बॉक्स में है।"
+
+msgid "There was an issue."
+msgstr "कोई समस्या हुई।"
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "इस विंडो के लिए कोई ब्रेन फ़ोल्डर नहीं है, इसलिए यहाँ टर्मिनल शुरू नहीं हो सकता।"

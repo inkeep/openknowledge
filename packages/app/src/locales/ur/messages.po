@@ -13310,6 +13310,9 @@ msgstr "دوبارہ لوڈ کریں"
 msgid "cloud.startup.reload"
 msgstr "دوبارہ لوڈ کریں"
 
+msgid "Reload tab"
+msgstr "ٹیب دوبارہ لوڈ کریں"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "یہ بحال ہوا یا نہیں، جانچنے کے لیے صفحہ دوبارہ لوڈ کریں۔"
 
@@ -16957,6 +16960,9 @@ msgstr "پرانا ورژن بحال کرنے میں مسئلہ پیش آیا۔"
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "آپ کی ترمیم محفوظ کرنے میں مسئلہ پیش آیا۔ متن پیغام کے خانے میں ہے۔"
+
+msgid "There was an issue."
+msgstr "ایک مسئلہ پیش آیا۔"
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "اس ونڈو کے لیے کوئی دماغ فولڈر نہیں، اس لیے یہاں ٹرمینل شروع نہیں ہو سکتا۔"

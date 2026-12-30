@@ -56,7 +56,7 @@ import {
   watchRefusedOpenAttempts,
   whenRefusalClears,
 } from '@/editor/sync-promise';
-import { brainCapabilities } from '@/lib/brain-capabilities';
+import { brainCapabilities, useLocalBrainMismatch } from '@/lib/brain-capabilities';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy';
 import { isChunkLoadError } from '@/lib/chunk-load-error';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
@@ -258,6 +258,7 @@ interface DocumentErrorFallbackProps extends FallbackProps {
 function DocumentErrorFallback({ announce, onLeave, ...props }: DocumentErrorFallbackProps) {
   const [retryError, setRetryError] = useState<unknown>();
   const error = retryError ?? props.error;
+  if (useLocalBrainMismatch() && isServerReachError(error)) return null;
   if (error instanceof SyncCapacityError)
     return (
       <CapacityWait

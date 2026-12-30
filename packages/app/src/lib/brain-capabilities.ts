@@ -37,6 +37,7 @@ import {
 } from './server-capabilities-store';
 
 let browserBrainId: string | null = null;
+let localBrainMismatch = false;
 type BoundPrincipal =
   | { readonly kind: 'reply'; readonly principal: Principal }
   | { readonly kind: 'pending-brain'; readonly principal: PrincipalIdentity };
@@ -268,7 +269,22 @@ let editAccessSnapshot: {
   readonly access: BrainEditAccess;
 } | null = null;
 
+export function reportLocalBrainMismatch(): void {
+  if (localBrainMismatch || brainHost() !== 'browser-local') return;
+  localBrainMismatch = true;
+  for (const listener of browserBrainListeners) listener();
+}
+
+export function hasLocalBrainMismatch(): boolean {
+  return localBrainMismatch;
+}
+
+export function useLocalBrainMismatch(): boolean {
+  return useSyncExternalStore(subscribeBrowserBrain, hasLocalBrainMismatch, hasLocalBrainMismatch);
+}
+
 export function getBrowserBrainEditAccess(): BrainEditAccess {
+  if (localBrainMismatch) return VIEW_ONLY;
   const accessControlled = isCloudHost();
   if (
     editAccessSnapshot?.entry !== entryAccess ||
@@ -661,6 +677,7 @@ export function useControlPlane(): ControlPlane {
 }
 
 registerBrainScopeReset(() => {
+  localBrainMismatch = false;
   entryAccess = null;
   setBrowserBrainId(null);
   editAccessSnapshot = null;

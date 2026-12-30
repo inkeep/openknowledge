@@ -13310,6 +13310,9 @@ msgstr "Muat ulang"
 msgid "cloud.startup.reload"
 msgstr "Muat ulang"
 
+msgid "Reload tab"
+msgstr "Muat ulang tab"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "Muat ulang halaman untuk memeriksa apakah item sudah dipulihkan."
 
@@ -16957,6 +16960,9 @@ msgstr "Terjadi masalah saat memulihkan versi terdahulu."
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "Terjadi masalah saat menyimpan suntinganmu. Teksnya ada di kotak pesan."
+
+msgid "There was an issue."
+msgstr "Terjadi masalah."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "Tidak ada folder otak untuk jendela ini, jadi terminal tidak bisa dimulai di sini."

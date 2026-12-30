@@ -5,6 +5,7 @@ import { brainAdmissionAllowed, subscribeBrainAdmission } from './brain-admissio
 import {
   getBrowserBrainId,
   getBrowserBrainPrincipal,
+  hasLocalBrainMismatch,
   subscribeBrowserBrain,
 } from './brain-capabilities';
 import { getBrainScope, subscribeShownBrain } from './brain-scope';
@@ -38,6 +39,7 @@ export function bindCollaborationIdentity(
       (admission === 'file' || brainAdmissionAllowed()) &&
       brainSessionCollaborationAllowed() &&
       !appUpdateRequiredForShownBrain() &&
+      !hasLocalBrainMismatch() &&
       getBrowserBrainId() === brainId &&
       (getBrowserBrainPrincipal()?.id ?? null) === principalId
     ) {

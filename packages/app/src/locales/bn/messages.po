@@ -13310,6 +13310,9 @@ msgstr "আবার লোড করুন"
 msgid "cloud.startup.reload"
 msgstr "আবার লোড করুন"
 
+msgid "Reload tab"
+msgstr "ট্যাব আবার লোড করুন"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "এটি ফিরিয়ে আনা হয়েছে কি না যাচাই করতে পৃষ্ঠাটি রিলোড করুন।"
 
@@ -16957,6 +16960,9 @@ msgstr "একটি পুরোনো সংস্করণ ফিরিয়
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "আপনার সম্পাদনা সংরক্ষণ করতে সমস্যা হয়েছে। লেখাটি বার্তা বাক্সে আছে।"
+
+msgid "There was an issue."
+msgstr "একটি সমস্যা হয়েছে।"
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "এই জানালার জন্য কোনো ব্রেইন ফোল্ডার নেই, তাই এখানে টার্মিনাল চালু হতে পারে না।"

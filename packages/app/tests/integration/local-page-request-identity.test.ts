@@ -5,14 +5,15 @@ import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-versio
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
 import { uploadOverV1, v1UploadAnswer } from '@inkeep/openknowledge-server/testing';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { WebSocket } from 'ws';
 import { z } from 'zod';
 import { rawRequest } from '../../../server/src/synthetic-http.test-helper';
 import { threadUrlFromCollabUrl } from '../../src/lib/acp/thread-client';
 import { fetchApiConfig } from '../../src/lib/api-config';
 import { connectBrainApi } from '../../src/lib/brain-api-support';
-import { getCollaborationBrainId } from '../../src/lib/brain-capabilities';
+import { getBrowserBrainAccess, getCollaborationBrainId } from '../../src/lib/brain-capabilities';
+import { switchBrainScope } from '../../src/lib/brain-scope';
 import { installClientFetchWrapper } from '../../src/lib/client-fetch';
 import { shownBrainPublicApiEndpoint } from '../../src/lib/public-api-client';
 import {
@@ -167,6 +168,8 @@ beforeAll(async () => {
   );
 }, HARNESS_BOOT_TIMEOUT_MS * 2);
 
+afterEach(() => switchBrainScope({ brainPath: null }));
+
 afterAll(async () => {
   vi.unstubAllGlobals();
   try {
@@ -186,14 +189,18 @@ async function refused(response: Response) {
 }
 
 test('another brain refuses the page configuration read before returning its configuration', async () => {
+  expect(getBrowserBrainAccess().canEdit).toBe(true);
   await refused(await fetch('/v1/brains/local/bootstrap'));
+  expect(getBrowserBrainAccess().canEdit).toBe(false);
   expect(await fetchApiConfig()).toEqual({ status: 'error', code: 421 });
 });
 
 test('another brain refuses the typed read that names the opened brain in its path', async () => {
+  expect(getBrowserBrainAccess().canEdit).toBe(true);
   const failure = await readDocument().catch(classifyPublicApiError);
   expect(failure).toMatchObject({ kind: 'brain-mismatch', status: 421 });
   expect(failure).not.toHaveProperty('content');
+  expect(getBrowserBrainAccess().canEdit).toBe(false);
 });
 
 test('another brain refuses the upload and keeps its files', async () => {

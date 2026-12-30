@@ -44,7 +44,12 @@ import {
 } from '../components/document-editor-kind';
 import { forgetMovedArrivalPage } from '../lib/arrival-editor-focus';
 import { buildAuthToken } from '../lib/auth-token';
-import { type BrainAccess, getBrowserBrainAccess, isCloudHost } from '../lib/brain-capabilities';
+import {
+  type BrainAccess,
+  getBrowserBrainAccess,
+  hasLocalBrainMismatch,
+  isCloudHost,
+} from '../lib/brain-capabilities';
 import { brainDirectoryScope } from '../lib/brain-directory-scope';
 import { getBrainScopeSignal } from '../lib/brain-scope';
 import { checkBeforeDeviceHome, hasReachedDeviceHome } from '../lib/brain-session-ended';
@@ -2413,7 +2418,11 @@ export class ProviderPool {
       const { kind: typed, payload } = rejection;
       if (typed === 'brain-mismatch') {
         if (this.session.hasLossListener) return;
-        if (entry.kind === 'active' && this.entries.get(documentPath) === entry) {
+        if (
+          !hasLocalBrainMismatch() &&
+          entry.kind === 'active' &&
+          this.entries.get(documentPath) === entry
+        ) {
           entry.collaborationError ??= new SyncAccessError(documentPath);
           this.notify();
         }

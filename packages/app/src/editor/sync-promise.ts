@@ -5,6 +5,7 @@ import {
   appUpdateRequiredForShownBrain,
   subscribeAppUpdateRequired,
 } from '@/lib/app-update-required';
+import { hasLocalBrainMismatch } from '@/lib/brain-capabilities';
 import {
   type CloudConnection,
   cloudConnection,
@@ -191,7 +192,8 @@ function authenticationError(
   if (
     reason === COLLABORATION_REJECTION.temporarilyUnavailable ||
     reason.startsWith('server-instance-mismatch') ||
-    (reason === 'brain-mismatch' && collaborationSessionFor(provider).hasLossListener) ||
+    (reason === 'brain-mismatch' &&
+      (collaborationSessionFor(provider).hasLossListener || hasLocalBrainMismatch())) ||
     reason.startsWith('doc-lineage-mismatch') ||
     reason.startsWith('rename-redirect')
   )

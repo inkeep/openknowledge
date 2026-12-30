@@ -13310,6 +13310,9 @@ msgstr "새로 고침"
 msgid "cloud.startup.reload"
 msgstr "새로 고침"
 
+msgid "Reload tab"
+msgstr "탭 새로 고침"
+
 msgid "Reload the page to check whether it was restored."
 msgstr "페이지를 새로고침하여 복원되었는지 확인하세요."
 
@@ -16957,6 +16960,9 @@ msgstr "이전 버전을 복원하는 중 문제가 발생했습니다."
 
 msgid "There was a problem saving your edit. The text is in the message box."
 msgstr "편집 내용을 저장하는 중 문제가 발생했습니다. 텍스트는 메시지 상자에 있습니다."
+
+msgid "There was an issue."
+msgstr "문제가 있었습니다."
 
 msgid "There's no brain folder for this window, so a terminal can't start here."
 msgstr "이 창에 브레인 폴더 없음. 터미널 시작 불가."
