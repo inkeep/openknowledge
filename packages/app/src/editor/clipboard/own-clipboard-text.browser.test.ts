@@ -243,6 +243,37 @@ test.each([
   expect(markdown.serialize(other.getJSON())).toBe(original);
 });
 
+test.each([
+  ['typed', 'Ship 24 blue badges.', '24 blue badges'],
+  ['written as a character reference', 'Ship 24 blue&#x20;', '24 blue&#x20;badges'],
+])('a final space that is %s separates words once in both views', async (_how, page, joined) => {
+  const editor = await mountClipboardEditor(page);
+  editor.view.focus();
+  const from = textPosition(editor, '24 blue');
+  editor.commands.setTextSelection({ from, to: from + '24 blue '.length });
+  const clipboard = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', clipboard);
+  expect(clipboard.getData('text/plain')).toBe('24 blue ');
+
+  const source = new SourceView({
+    doc: 'badges',
+    extensions: [createSourceClipboardExtension()],
+    parent: document.body,
+  });
+  onTestFinished(() => source.destroy());
+  source.focus();
+  source.contentDOM.dispatchEvent(
+    new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }),
+  );
+  expect(source.state.doc.toString()).toBe(joined);
+
+  const other = await mountClipboardEditor('badges');
+  other.view.focus();
+  other.commands.setTextSelection(1);
+  dispatchClipboardEvent(other, 'paste', clipboard);
+  expect(other.state.doc.children.map((block) => block.textContent)).toEqual(['24 blue badges']);
+});
+
 test('a literal copy keeps its punctuation when pasted into Markdown', async () => {
   const original = 'Room \\*12\\*\n\ncp "\\$SRC" "\\$DST"\n';
   const editor = await mountClipboardEditor(original);

@@ -3,11 +3,43 @@ import { isMarkdown } from './is-markdown.ts';
 
 test.each([
   '# heading',
+  '**Travel plan**\n\n- Pack lunch\n- Check [tickets](trip.md)\n\n17:30 train from Berlin',
+  '## Programme\n\n09:00 Registration\n10:00 **Keynote** by Ana\n12:30 Lunch',
+  '# Schedule\n10:30 Budget\n11:00 Floor',
+  '# 日程\n9:00–10:00 会議',
+  '## Rota\n- Time: 10:30\n  Lead: Ana\n- Time: 11:00\n  Lead: Lee',
+  '## Months\n\n1. January\n2. February\n3. March',
+  '1. Open the folder\n\nWait for it.\n\n2. List all files',
+  '# Contact\n\nName: Ana\nPhone: 555 0100\n\n- Call after ten',
+  '## Contact\n\nName: Ana\nPhone: 555 0100\n\n- Call after ten',
+  '## Costs\n\n- Food 30\n- Tent 45\n\nTotal = 75 €',
+  '### Area\n\nA = l * w\n\nMeasure **both** sides twice.',
+  '## Usage\n\nRun it like this:\n\ntool -v input.txt\n\nThen open the file.',
+  '- Milk\n- Eggs\n\n\n- Screws\n- Paint',
+  '# Notes\n\n  ## Next\n\n- Bring water',
+  '# Garden\n\nWater early; the sun is hot at noon.',
+  '# 日程\n\n午後三時集合',
+  '# Contact\n\n**Name:** Ana\n**Phone:** 555 0100',
+  '# Reading list\n\n[One](one.md)\n[Two](two.md)',
+  '# Photos\n\n![One](one.png)\n\n![Two](two.png)',
+  '# Projects\n\n[[Garden]]\n[[House]]',
+  '# Garden\n\n<Callout type="note">\n\nblue\n\n</Callout>',
+  '# Plan\n\n<aside>\nRest\n\n</aside>',
+  '# Welcome\n\nHello world!',
+  '# Shopping\n\n+ Milk\n+ Eggs',
+  '### Plan\n\n- Walk north\n\nNext steps for the trip:\n\n+ Turn west',
+  '## Beds[^1]\n\n[^1]: dry since May',
+  '* * * Orchard\n* * * Vineyard',
+  '> # Winter\n>\n> We watered the beds in the rain.',
+  '# Packages\n\nStart with the `client` library.\n\n[client]: /ref\n[server]: /server',
+  '**Timetable**\n\nAna\n\n10:00\n\nBo\n\n12:00\n\nKim',
   'Title\n=====',
   'Subtitle\n----',
   '- one\n- two',
   '1. one\n2. two',
   '> quoted text',
+  'Thank you for the update.\n> I will check\n> the time\n> and send\n> a message\n> when the\n> meeting\n> is over\n> later\n> today',
+  '> 1. **Open** the menu\n> 1. **Save** the page',
   '| a | b |\n| - | - |\n| 1 | 2 |',
   '```typescript\nconst x = 1;\n```',
   '~~~js\ncode\n~~~',
@@ -34,6 +66,34 @@ test.each([
   'hello world',
   'if (x > y) {',
   'compare x > y and a < b',
+  '# Network\nPort 22\nPermitRootLogin no',
+  '# Build the image\nFROM node:24\nCOPY package.json /app/',
+  '# Build outputs\n.DS_Store\nnode_modules/',
+  '# Server\nport: 8080\nhosts:\n  - a.example.org\n  - b.example.org',
+  '## Services\n- name: web\n  port: 80\n- name: db\n  port: 81',
+  '- Key: Name\n  Value: web\n- Key: Team\n  Value: garden',
+  '# Nightly jobs\n02:30 backup.sh --all\n03:30 clean.sh',
+  '# support\n16:30 I can help',
+  '# Ana\n16:30 Meet me at 17:00',
+  '12. April\nDruck abgeholt.\n13. April\nKisten gepackt.',
+  '2025. Sold out by noon\n2026. Rain until two',
+  '* * * * MON-FRI /opt/quay/open',
+  '@@ -1,2 +1,2 @@\n- old\n  shared\n+ new',
+  '[10:32] Ana: ready?\n[10:33] Ben: **yes**',
+  '12:04:02 WARN disk *almost* full',
+  '12:04:01 INFO start\n12:04:02 WARN disk *almost* full\n12:04:09 INFO stop',
+  '    command output\n\n- one\n- two',
+  '# Restart the server\nStop-Service -Name Relay\nStart-Service -Name Relay\nCopy-Item .\\logs\\* C:\\Logs',
+  'tar -cf archive.tar `find . -name data`',
+  `const url = \`\${base}/orders/\${id}\`;`,
+  '// Call `save()` when finished',
+  '# Calculate a total\ndef add(a, b):\n    return a + b',
+  '# Prepare the data\nRscript --vanilla clean.R',
+  '# Distance\nreturn a**2 + b**2',
+  '# Start\nhandlers[0](event)',
+  '# Site\n<IfModule ssl>\nListen 443\n</IfModule>',
+  '## Termine\n\n- 1. Januar Miete\n  1. Februar Miete',
+  '> 1. **Januar** Miete\n> 1. **Februar** Miete',
   'this has a stray ` backtick',
   'plain <u> opener only here',
   '<u>\nfoo\n</u>',
@@ -65,6 +125,19 @@ test.each([
 
 test.each([
   ['ten points', numbered(10, (n) => `- point ${n}`)],
+  ['a quotation alone', numbered(10, () => '> Please keep this note.')],
+  [
+    'a quoted letter with a greeting and a gap',
+    `> Dear Ana,\n>\n${numbered(9, () => '> Please keep this note.')}`,
+  ],
+  [
+    'a guide with one number left out of a list',
+    '## Set up\n\nRead [the guide](guide.md).\n\n```sh\npump open\n```\n\n1. Open the pump\n2. Wait\n4. Close it',
+  ],
+  [
+    'a reply quoting two other writers',
+    `Danke für die Nachricht.\n> Mia schrieb:\n${numbered(12, (n) => `> > Zeile ${n}`)}`,
+  ],
   [
     'a diary whose days are titles with a single sign',
     ['Monday', 'Tuesday', 'Wednesday', 'Thursday']
@@ -314,6 +387,20 @@ test.each([
     `a table of times for cron with ${JSON.stringify(gap)} before each command`,
     `${numbered(7, (n) => `* * * * *${gap}/opt/quay/job-${n}`)}\n0 8 * * *${gap}/opt/quay/open\n0 18 * * *${gap}/opt/quay/close\n0 20 * * *${gap}/opt/quay/report`,
   ]),
+  ...['9-17 * * 1-5', '*/2 * * 1-5', '3 * * 1-5', '* * * MON-FRI', '* 1 jan,jul sun'].map(
+    (times) => [
+      `a table of times for cron at * ${times}`,
+      numbered(10, (n) => `* ${times} /opt/quay/job-${n}`),
+    ],
+  ),
+  [
+    'settings with comments set in between them',
+    `## Server defaults\n\n${numbered(5, (n) => `PORT_${n}=${3000 + n}\n  # Port of bed ${n}`)}`,
+  ],
+  [
+    'a program with comments set in below a condition',
+    `## Startup\n\nif ready:\n${numbered(4, (n) => `    # open pump ${n}\n    pump${n}.open()`)}`,
+  ],
   [
     'settings with comments that look like titles',
     '## Service schedule\n\n# Working hours\nOPEN=07:00\nCLOSE=17:00\n\n# Trips\nMAX_TRIPS=14\n# Contact\nCONTACT=desk',
@@ -366,6 +453,7 @@ test.each([
   ['repeated firsts in a schedule', numbered(12, (n) => `1. Month ${n}, rent due`)],
   ...[
     ['1. ', 'Januar', 'Februar', 'März'],
+    ['1. ', 'January 2027', 'May 2027', 'October 2027'],
     ['01. ', 'Januar', 'Februar', 'März'],
     ['1.  ', 'januar', 'mai', 'oktober'],
     ['1. ', 'tammikuuta', 'helmikuuta', 'maaliskuuta'],
@@ -423,6 +511,11 @@ test.each([
     numbered(12, (n) => (n % 2 ? `- water the beds at ${n}` : `+ water the beds at ${n + 1}`)),
   ],
   ['lines below a code comment', `/* Beds */\n${numbered(12, (n) => `- bed ${n}`)}`],
+  ['a transcript of shell prompts', numbered(12, (n) => `> echo $${n}`)],
+  [
+    'an unmarked answer immediately below a quote would be taken for the other writer’s words',
+    `Here is the question.\n${numbered(10, () => '> Is it approved?')}\nI have not agreed to it.`,
+  ],
 ])('code and data of ten lines and more, also with Windows line ends: %s', (_what, text) => {
   expect(isMarkdown(text)).toBe(false);
   expect(isMarkdown(text.replaceAll('\n', '\r\n'))).toBe(false);
@@ -475,6 +568,10 @@ describe('a text of many pages is judged like a short one', () => {
 
 test('a text of nothing but blank lines is judged at once', { timeout: 5_000 }, () => {
   expect(isMarkdown(' \n'.repeat(120_000))).toBe(false);
+});
+
+test('a very long word below a title is judged at once', { timeout: 5_000 }, () => {
+  expect(isMarkdown(`# Title\n\nA${'b'.repeat(120_000)}`)).toBe(false);
 });
 
 describe('a very long text is read at its start and end only', () => {

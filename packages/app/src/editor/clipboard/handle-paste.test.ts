@@ -93,6 +93,7 @@ describe('a paste into an empty paragraph', () => {
     };
     expect(escapesIn(`${part}\n\n${part}`)).toBe(2048);
     expect(escapesIn(`${part}\n\n${part}\n\n${line}`)).toBe(2048);
+    expect(escapesIn(`${part}\n\n${part}\n${line}`)).toBe(1024);
     expect(escapesIn(`${part}\n${part}\n${line}`)).toBe(0);
   });
 
@@ -190,6 +191,23 @@ describe('a paste into an empty paragraph', () => {
       'text that reads as Markdown wins over the HTML beside it',
       { 'text/plain': '# H\n\n- a\n- b', 'text/html': '<h1>From HTML</h1>' },
       '# H\n\n- a\n- b',
+    ],
+    [
+      'a list stays a list when the text already carries the quotation',
+      {
+        'text/plain': '- North\n- South\n\n> Turn west.',
+        'text/html': '<p>- North<br>- South</p><blockquote>Turn west.</blockquote>',
+      },
+      '- North\n- South\n\n> Turn west.',
+    ],
+    [
+      'text that quotes one writer inside another wins over HTML that puts both side by side',
+      {
+        'text/plain': '- North\n- South\n\n> They said:\n> > Turn west.\n> > Stop there.',
+        'text/html':
+          '<p>- North<br>- South</p><blockquote>They said:</blockquote><blockquote>Turn west.</blockquote><blockquote>Stop there.</blockquote>',
+      },
+      '- North\n- South\n\n> They said:\n> > Turn west.\n> > Stop there.',
     ],
     [
       'text that reads as Markdown is parsed on its own',
@@ -666,6 +684,86 @@ describe('text that reads as Markdown beside HTML', () => {
           '<ol><li>Order seeds</li><li>Plant</li></ol><p>The beds <img src="https://example.com/beds.png" alt="Two beds"></p>',
       },
       '1. Order seeds\n2. Plant\n\nThe beds ![Two beds](https://example.com/beds.png)',
+    ],
+    [
+      'a Gmail reply with a list above a quoted conversation',
+      {
+        'text/plain': '- Brot\n- Milch\n\nMia schrieb:\nKeinen Kaffee.\n\nDanke.',
+        'text/html':
+          '<p>- Brot<br>- Milch</p><div class="gmail_quote"><p>Mia schrieb:</p><blockquote>Keinen Kaffee.</blockquote></div><p>Danke.</p>',
+      },
+      '\\- Brot\\\n\\- Milch\n\n> Mia schrieb:\n>\n> > Keinen Kaffee.\n\nDanke.',
+    ],
+    [
+      'a web page whose text loses the inner quotation',
+      {
+        'text/plain': '- North\n- South\n\n> They said:\n> Turn west.',
+        'text/html':
+          '<p>- North<br>- South</p><blockquote>They said:<blockquote>Turn west.</blockquote></blockquote>',
+      },
+      '\\- North\\\n\\- South\n\n> They said:\n>\n> > Turn west.',
+    ],
+    [
+      'a web page whose text splits the inner quotation into a second one',
+      {
+        'text/plain': '- North\n- South\n\n> They said:\n\n> Turn west.',
+        'text/html':
+          '<p>- North<br>- South</p><blockquote>They said:<blockquote>Turn west.</blockquote></blockquote>',
+      },
+      '\\- North\\\n\\- South\n\n> They said:\n>\n> > Turn west.',
+    ],
+    [
+      'a web page with a quotation of nothing but another quotation',
+      {
+        'text/plain': '- North\n- South\n\nTurn west.\n\n> Stop there.',
+        'text/html':
+          '<p>- North<br>- South</p><blockquote><blockquote>Turn west.</blockquote></blockquote><p>&gt; Stop there.</p>',
+      },
+      '\\- North\\\n\\- South\n\n> > Turn west.\n\n\\> Stop there.',
+    ],
+    [
+      'a web page whose text runs the answer into the quotation',
+      {
+        'text/plain': '- North\n- South\n\n> Turn west.\nI will not.',
+        'text/html':
+          '<p>- North<br>- South</p><blockquote>Turn west.</blockquote><p>I will not.</p>',
+      },
+      '\\- North\\\n\\- South\n\n> Turn west.\n\nI will not.',
+    ],
+    [
+      'a web page whose text runs an answer into the quotation inside it',
+      {
+        'text/plain': '- North\n- South\n\n> > Turn west.\n> I will not.',
+        'text/html':
+          '<p>- North<br>- South</p><blockquote><blockquote>Turn west.</blockquote>I will not.</blockquote>',
+      },
+      '\\- North\\\n\\- South\n\n> > Turn west.\n>\n> I will not.',
+    ],
+    [
+      'a web page whose text loses the quotation around a program',
+      {
+        'text/plain': '- North\n- South\n\npump open',
+        'text/html':
+          '<p>- North<br>- South</p><blockquote><pre><code>pump open</code></pre></blockquote>',
+      },
+      '\\- North\\\n\\- South\n\n> ```\n> pump open\n> ```',
+    ],
+    [
+      'a web page whose text ends the quotation above a program in it',
+      {
+        'text/plain': '- North\n- South\n\n> They said:\n\n```\npump open\n```',
+        'text/html':
+          '<p>- North<br>- South</p><blockquote><p>They said:</p><pre><code>pump open</code></pre></blockquote>',
+      },
+      '\\- North\\\n\\- South\n\n> They said:\n>\n> ```\n> pump open\n> ```',
+    ],
+    [
+      'a heading that shows a comment from a program',
+      {
+        'text/plain': '// Call `save()` when finished\n\nThen close the file.',
+        'text/html': '<h2>// Call `save()` when finished</h2><p>Then close the file.</p>',
+      },
+      '## // Call \\`save()\\` when finished\n\nThen close the file.',
     ],
     [
       'a quote with its author under it',
@@ -1573,6 +1671,17 @@ test.each([
 
 describe('plain text under the name of HTML', () => {
   const fromPdf = 'Water the beds\n and rest.\nTools & seeds';
+
+  test('a program keeps its comment and its indentation', () => {
+    const program =
+      '## Batch job\n\nif ready:\n\n  send_email()\n  mark_sent()\n\nelse:\n\n  report_error()\n  stop()';
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': program, 'text/html': copiedOnWindows(program) })).toBe(
+      true,
+    );
+    expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, '\n\n')).toBe(program);
+  });
 
   test.each([
     ['as Chrome copies it from a PDF', fromPdf],

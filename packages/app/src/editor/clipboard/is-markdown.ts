@@ -5,7 +5,11 @@ type MdastRoot = ReturnType<typeof parseMarkdownToMdast>;
 
 const FENCE_RE = /^```/m;
 const HEADING_RE = /^#{1,6} /m;
-const BULLET_RE = /^(?!(?:\*[ \t]+){3,}[^*\s])[-*+] /m;
+const MONTH_OR_WEEKDAY =
+  'jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun';
+const CRON_LINE = String.raw`(?:[*\d][\d*,/-]*[ \t]+){3}(?:(?:[\d*,/-]|${MONTH_OR_WEEKDAY})+[ \t]+){2}\S`;
+const CRON_LINE_RE = new RegExp(`^${CRON_LINE}`, 'i');
+const BULLET_RE = new RegExp(`^(?!${CRON_LINE})[-*+] `, 'im');
 const TODO_RE = /^[ \t]*- \[[ x]\] /m;
 const NUMBERED_RE = /^\d+[.)] /m;
 const INLINE_LINK_RE = /\[[^\]\n]+\]\([^)\n]+\)/;
@@ -42,35 +46,45 @@ const INLINE_SIGNS = [
   HTML_INLINE_RE,
 ];
 
+const SECOND_TITLE_RE = /^#{2,6} /m;
+const TIMED_NOTE_RE = /^\d\d?:\d\d[\d:\s–-]*[\p{Lu}\p{Lo}]/u;
 const TITLE_RE = /^#{1,6} .*\n[ \t]*$/m;
-const SIGNS_IN_TEXT = [
-  TITLE_RE,
+const PROSE_RE = /^[^\p{L}\p{N}]*[\p{Lu}\p{Lo}]|[\p{L}\p{N}]\.$|[!?…]$/u;
+const WORDS_RE = /(?<!\p{L})(?:\p{L}+[\s,;:]+){2}\p{L}|\p{L}[\s,;:]+\p{L}+[.!?…]$/u;
+const LINK_STRONG_OR_TAG_RE =
+  /(?<![\w\])])\[[^\]\n]+\]\(|\[\[[^\s\]][^\]\n]*\]\]|(?<!\w)\*\*(?!\s)[^*\n]+(?<!\s)\*\*|^[ \t]*(?:<\/?[A-Za-z]\w*(?:\s+\w+=.*|\s*\/?)>|\[[^\]\n]+\]:[ \t]*\S+$)/;
+const LIST_OR_TABLE_LINE_RE = new RegExp(
+  String.raw`^[ \t]*(?:(?!${CRON_LINE})[-*+] |\d+\\?[.)] |> |\|.*\|[ \t]*$)`,
+  'i',
+);
+const DIFF_RE = /^(?:\+ .*\n- |- .*\n\+ |@@ -\d)/m;
+const QUOTED_LINE_RE = /^>(?: |$)/;
+const CODE_LINE_RE = /^[ \t]*(?:#|\/\/|(?:- )?[\w.-]+:(?:\s|$))|[;{}=<>]/;
+const LETTER_OR_SPACE_RE = /[\p{L}\p{M}\s]/gu;
+const MONTH_LANGUAGES = 'en de de-AT da nb fi is et lv cs sk sl hr sr sr-Latn'.split(' ');
+
+const MARKDOWN_SIGNS = [
+  FENCE_RE,
+  TILDE_FENCE_RE,
+  HEADING_RE,
   BULLET_RE,
-  NUMBERED_RE,
   INLINE_LINK_RE,
-  TABLE_SEPARATOR_RE,
+  MATH_BLOCK_RE,
   BLOCKQUOTE_RE,
   INLINE_CODE_RE,
-  STRONG_STAR_RE,
-  STRIKE_RE,
+  JSX_CAPITAL_OPEN_RE,
+  JSX_LOWERCASE_ATTR_RE,
+  HTML_INLINE_RE,
+  SETEXT_RE,
   SINGLE_STAR_EM_RE,
   SINGLE_UNDER_EM_RE,
 ];
-const SECTION_TITLE_RE = /^#{2,6} .*\n[ \t]*$/m;
-const PROSE_RE = /^[^\p{L}\p{N}]*[\p{Lu}\p{Lo}]|[\p{L}\p{N}]\.$|[!?…]$/u;
-const TITLE_ALONE_RE = /(?<=^|\n[ \t]*\n)# .*(?=\n[ \t]*\n)/g;
-const LIST_OR_TABLE_LINE_RE =
-  /^[ \t]*(?:(?!(?:\*[ \t]+){3,}[^*\s])[-*] |\d+\\?[.)] |> |\|.*\|[ \t]*$)/;
-const ASSIGNMENT_RE = /^[ \t]*(?:export )?[\w.-]+[ \t]*=/;
+const STYLED_TEXT = [STRONG_STAR_RE, STRONG_UNDER_RE, STRIKE_RE];
+const LOG_RE = /^\[\d\d?:\d\d\]|\b\d\d?:\d\d:\d\d\b|\b\d{4}[-.]\d\d[-.]\d\d[- T]\d/;
+const PROGRAM_RE =
+  /^(?:\/\*|\*\/|\/\/|--- |\*(?: @\w|$)|(?:class|def)\s+.*:$|\$ |(?:\w+[ \t]+)?[\w.-]+[ \t]*=(?!=)|[\w.-]+[ \t]+--?[a-zA-Z])/;
+const SETTING_RE = /^(?:[\w.-]+|"[^"]+"|'[^']+'):(?:\s|$)/;
 const OPENS_TEXT_RE = /:[ \t]+[|>][-+]?[ \t]*$/;
-const SETTING_RE = /^[ \t]*(?:[\w.-]+|"[^"]*"|'[^']*'):(?:\s|$)/;
-const OPENS_PYTHON_RE = /^\s*(?:class|def)\s.*:$/;
-const HTML_RE = /^[ \t]*<[a-z!/]/i;
-const CODE_LINE_RE = /^[ \t]*(?:#|\/\/|(?:- )?[\w.-]+:(?:\s|$))|[;{}=<>]/;
-const SET_IN_CODE_RE = /^[ \t]+(?:\/\/|[\w.]+\()|[;{]$|[{}=<>]/;
-const LETTER_OR_SPACE_RE = /[\p{L}\p{M}\s]/gu;
-const DIFF_OR_COMMENT_RE = /^(?:\+ | \*(?: @\w|$)|[ \t]*(?:\/\*|\*\/))/m;
-const LANGUAGES_WITH_DOTTED_DAYS = 'de de-AT da nb fi is et lv cs sk sl hr sr sr-Latn'.split(' ');
 
 const READ_LENGTH = 32 * 1024;
 const HEURISTIC_SAMPLE_THRESHOLD = 256 * 1024;
@@ -102,60 +116,6 @@ function beginning(sample: string): string {
   return sample.slice(0, end > 0 ? end : READ_LENGTH);
 }
 
-function indentation(line: string): number {
-  return line.search(/\S/);
-}
-
-function keepsLinesOfItem([first = '', ...rest]: string[], column: number): boolean {
-  const [second] = rest;
-  if (second === undefined) return true;
-  if (SETTING_RE.test(first.slice(column)) && SETTING_RE.test(second)) return false;
-  const deepest = Math.max(column, indentation(second));
-  if (deepest > column && OPENS_TEXT_RE.test(first)) return false;
-  return rest.every((line) => indentation(line) <= deepest);
-}
-
-function keepsLayout(root: MdastRoot, lines: string[]): boolean {
-  const [first = ''] = lines;
-  const opening = isSentence(first) && /[.!?:]$/.test(first);
-  const margin = lines
-    .slice(opening ? 1 : 0)
-    .reduce(
-      (least, line) =>
-        !line.trim() || LIST_OR_TABLE_LINE_RE.test(line)
-          ? least
-          : Math.min(least, indentation(line)),
-      Infinity,
-    );
-  function fits(node: MdastNode, inList: boolean): boolean {
-    if (node.type === 'list' || node.type === 'listItem')
-      return node.children.every((child) => fits(child, true));
-    if (node.type === 'code' && node.data?.sourceStyle === 'indented')
-      return node !== root.children[0] && !/^[\w.-]+: /.test(node.value);
-    if (node.type !== 'paragraph') return true;
-    const { position } = node;
-    if (!position) return false;
-    const last = lines[position.end.line - 1];
-    const column = inList ? position.start.column - 1 : indentation(last);
-    if (OPENS_TEXT_RE.test(last) && SETTING_RE.test(last.slice(column))) {
-      let next = position.end.line;
-      while (next < lines.length && !lines[next].trim()) next++;
-      if (next < lines.length && indentation(lines[next]) > column) return false;
-    }
-    const block = lines.slice(position.start.line - 1, position.end.line);
-    if (inList) return keepsLinesOfItem(block, position.start.column - 1);
-    const [start = ''] = block;
-    if (HTML_RE.test(start)) return true;
-    if (OPENS_PYTHON_RE.test(start)) return false;
-    const isEven = block.every((line) => indentation(line) === indentation(start));
-    const losesMargin =
-      /^[ \t]/.test(start) && (SET_IN_CODE_RE.test(start) || !PROSE_RE.test(start));
-    if (isEven && !SETTING_RE.test(start) && !losesMargin) return true;
-    return block.every((line) => indentation(line) <= margin);
-  }
-  return root.children.every((node) => fits(node, false));
-}
-
 function namesOfMonths(): readonly string[] {
   const names = ['mrz', 'maerz'];
   const formats: Intl.DateTimeFormatOptions[] = [
@@ -163,7 +123,7 @@ function namesOfMonths(): readonly string[] {
     { day: 'numeric', month: 'short' },
     { month: 'short' },
   ];
-  for (const language of LANGUAGES_WITH_DOTTED_DAYS) {
+  for (const language of MONTH_LANGUAGES) {
     for (const options of formats) {
       const days = new Intl.DateTimeFormat(language, { ...options, timeZone: 'UTC' });
       for (let month = 0; month < 12; month++) {
@@ -202,6 +162,12 @@ function keepsNumbers(
 ): boolean {
   if (node.type === 'list' && node.ordered) {
     const start = node.start ?? 1;
+    if (
+      start > 1 &&
+      node.children.length > 1 &&
+      (start > 1000 || node.children.every((item) => beginsWithMonth(item)))
+    )
+      return false;
     const repeats =
       allowRepeated &&
       (start === 0 || start === 1) &&
@@ -214,22 +180,6 @@ function keepsNumbers(
     !('children' in node) ||
     node.children.every((child) => keepsNumbers(child, allowRepeated, beginsWithMonth))
   );
-}
-
-function isMostlySettings(lines: string[]): boolean {
-  const untitled = lines.filter((line) => !line.startsWith('#'));
-  return untitled.filter((line) => ASSIGNMENT_RE.test(line)).length * 2 > untitled.length;
-}
-
-function isMarkedUpText(sample: string): boolean {
-  const filled = filledLines(sample);
-  const isFenced = FENCE_RE.test(sample) || TILDE_FENCE_RE.test(sample);
-  if (SECTION_TITLE_RE.test(sample) && (isFenced || !isMostlySettings(filled))) return true;
-  if (!SIGNS_IN_TEXT.some((sign) => sign.test(sample))) return false;
-  const written = filled.filter(isWritten);
-  const prose = written.filter((line) => LIST_OR_TABLE_LINE_RE.test(line) || PROSE_RE.test(line));
-  const titles = Math.min(sample.match(TITLE_ALONE_RE)?.length ?? 0, prose.length);
-  return (written.length + titles) * 3 >= filled.length * 2;
 }
 
 export function isMarkdownInCodeBlock(text: string): boolean {
@@ -267,47 +217,136 @@ export function hasEnoughSigns(text: string): boolean {
   return matchesMarkdown(sampleForHeuristic(text), false);
 }
 
-function matchesMarkdown(sample: string, allowProse: boolean): boolean {
-  let signals = 0;
-  if (FENCE_RE.test(sample)) signals++;
-  if (HEADING_RE.test(sample)) signals++;
-  if (BULLET_RE.test(sample)) signals++;
-  if (INLINE_LINK_RE.test(sample)) signals++;
-  if (TABLE_ROW_RE.test(sample) && TABLE_SEPARATOR_RE.test(sample)) signals++;
-  if (MATH_BLOCK_RE.test(sample)) signals++;
-  if (BLOCKQUOTE_RE.test(sample)) signals++;
-  if (INLINE_CODE_RE.test(sample)) signals++;
-  if (STRONG_STAR_RE.test(sample) || STRONG_UNDER_RE.test(sample) || STRIKE_RE.test(sample))
-    signals++;
-  if (JSX_CAPITAL_OPEN_RE.test(sample)) signals++;
-  if (JSX_LOWERCASE_ATTR_RE.test(sample)) signals++;
-  if (HTML_INLINE_RE.test(sample)) signals++;
-  if (SETEXT_RE.test(sample)) signals++;
-  if (SINGLE_STAR_EM_RE.test(sample)) signals++;
-  if (SINGLE_UNDER_EM_RE.test(sample)) signals++;
-  if (TILDE_FENCE_RE.test(sample)) signals++;
-
-  const lines = sample.split('\n');
-  const threshold = Math.max(1, Math.min(3, Math.floor(lines.length / 5)));
-  if (signals >= threshold) return true;
-  const enoughWithNumber = signals + 1 === threshold && NUMBERED_RE.test(sample);
-  if (!enoughWithNumber && (!allowProse || DIFF_OR_COMMENT_RE.test(sample))) return false;
-  const needsList = !enoughWithNumber && !isMarkedUpText(sample);
-  if (needsList) {
-    const [first = ''] = lines;
-    if (!isSentence(first) || !lines.some((line) => LIST_OR_TABLE_LINE_RE.test(line))) return false;
+function keepsLayout(
+  node: MdastNode,
+  lines: string[],
+  underSecondTitle: boolean,
+  inList = false,
+): boolean {
+  if (node.type === 'code' && node.data?.sourceStyle === 'indented')
+    return !SETTING_RE.test(node.value);
+  if ((node.type === 'heading' || node.type === 'paragraph') && node.position) {
+    const { start, end } = node.position;
+    const opening = lines[start.line - 1];
+    const first = opening.slice(start.column - 1);
+    if (/^[ \t]*[<>]/.test(opening)) return true;
+    if (node.type === 'heading')
+      return (
+        inList || start.column === 1 || (first.startsWith('#') && !lines[start.line - 2]?.trim())
+      );
+    const rest = lines.slice(start.line, end.line);
+    if (
+      [first, ...rest].some(
+        (line) => SETTING_RE.test(line.trimStart()) && OPENS_TEXT_RE.test(line),
+      ) ||
+      (SETTING_RE.test(first) &&
+        rest.some(
+          (line) =>
+            SETTING_RE.test(line.trimStart()) &&
+            (line.trimEnd().endsWith(':') ||
+              (inList && !(underSecondTitle && /^\p{Lu}/u.test(first)))),
+        ))
+    )
+      return false;
+    if (!inList && start.column > 1 && (!PROSE_RE.test(first) || /[()=<>]/.test(first)))
+      return false;
+    const [second = first] = rest;
+    const column = inList ? second.search(/\S/) : start.column - 1;
+    return (
+      rest.every((line) => line.search(/\S/) <= column) ||
+      (isSentence(first) && /[.!?:]$/.test(first) && rest.every(isSentence))
+    );
   }
+  return (
+    !('children' in node) ||
+    node.children.every((child) =>
+      keepsLayout(
+        child,
+        lines,
+        underSecondTitle,
+        inList || node.type === 'list' || node.type === 'footnoteDefinition',
+      ),
+    )
+  );
+}
+
+function isDataLine(line: string): boolean {
+  const start = line.trimStart();
+  return LOG_RE.test(line) || CRON_LINE_RE.test(start) || PROGRAM_RE.test(start);
+}
+
+function isQuotation(lines: string[]): boolean {
+  const start = lines.findIndex((line) => !isSentence(line));
+  const quoted = lines.slice(start);
+  if (start < 0 || !quoted.every((line) => QUOTED_LINE_RE.test(line))) return false;
+  const words = quoted.map((line) => line.replace(/^[> \t]+/, '')).filter(Boolean);
+  return start > 0 || words.filter(isSentence).length * 2 >= words.length;
+}
+
+function bodySupportsMarkdown(lines: string[], signs: number, enough: boolean): boolean {
+  const body = lines.filter((line) => !HEADING_RE.test(line));
+  const hasHeading = body.length < lines.length;
+  const clearStructure = hasHeading
+    ? lines.some((line) => SECOND_TITLE_RE.test(line)) ||
+      (signs > 1 && body.some((line) => PROSE_RE.test(line) && isSentence(line)))
+    : enough;
+  const hasSentence = !clearStructure && body.some(isSentence);
+  const hasSchedule =
+    body.flatMap((line) => TIMED_NOTE_RE.exec(line)?.[0].match(/\d:\d\d/g) ?? []).length > 1;
+  const supporting = body.filter((line) => {
+    if (isDataLine(line)) return false;
+    if (clearStructure || /\p{Lo}{4}/u.test(line)) return true;
+    if (hasHeading)
+      return (
+        LIST_OR_TABLE_LINE_RE.test(line) ||
+        LINK_STRONG_OR_TAG_RE.test(line) ||
+        (hasSchedule && TIMED_NOTE_RE.test(line)) ||
+        (PROSE_RE.test(line) && WORDS_RE.test(line))
+      );
+    return hasSentence && !BLOCKQUOTE_RE.test(line) && isWritten(line);
+  });
+  return body.length === 0 ? clearStructure : supporting.length * 2 >= body.length;
+}
+
+function matchesMarkdown(sample: string, onPage: boolean): boolean {
+  const table = TABLE_ROW_RE.test(sample) && TABLE_SEPARATOR_RE.test(sample);
+  const signs =
+    MARKDOWN_SIGNS.filter((sign) => sign.test(sample)).length +
+    Number(table) +
+    Number(STYLED_TEXT.some((sign) => sign.test(sample)));
+  const numbered = NUMBERED_RE.test(sample);
+  const all = sample.split('\n');
+  const lines = all.filter((line) => line.trim() !== '');
+  const threshold = Math.max(1, Math.min(3, Math.floor((onPage ? lines : all).length / 5)));
+  const total = signs + Number(numbered);
+  const enough = total >= threshold;
+  if (!onPage && (!enough || signs >= threshold)) return enough;
+  if (total === 0 && !lines.some((line) => LIST_OR_TABLE_LINE_RE.test(line))) return false;
+
+  const strong =
+    !onPage || FENCE_RE.test(sample) || TILDE_FENCE_RE.test(sample) || table || signs >= 3;
+  if (lines.length === 1) return enough && (strong || !isDataLine(lines[0]));
+  if (signs >= 3 || (strong && !/\d[.)][ \t]/.test(sample))) return true;
+  const weakHeading = !strong && !enough && HEADING_RE.test(sample);
+  if (weakHeading && !bodySupportsMarkdown(lines, signs, enough)) return false;
+
   const read = beginning(sample);
   let root: MdastRoot;
   try {
     root = parseMarkdownToMdast(read);
   } catch {
-    return enoughWithNumber;
+    return enough;
   }
-  if (needsList && (root.children[0]?.type !== 'paragraph' || root.children[1]?.type !== 'list'))
+  if (!keepsNumbers(root, signs > 0 || enough, monthFinder(read))) return false;
+  if (strong) return true;
+  if (
+    !keepsLayout(root, read.split('\n'), SECOND_TITLE_RE.test(read)) ||
+    root.children[0]?.type === 'code'
+  )
     return false;
-  return (
-    keepsNumbers(root, enoughWithNumber || signals > 0, monthFinder(read)) &&
-    (enoughWithNumber || keepsLayout(root, read.split('\n')))
-  );
+  if (DIFF_RE.test(sample)) return false;
+  if (total === 0) return isSentence(lines[0]) && root.children[1]?.type === 'list';
+  if (weakHeading) return true;
+  const list = root.children.every((node) => node.type === 'list');
+  return bodySupportsMarkdown(lines, signs, enough || list || isQuotation(lines));
 }

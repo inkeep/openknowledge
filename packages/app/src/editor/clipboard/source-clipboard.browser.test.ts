@@ -650,6 +650,15 @@ test.each([
     '# a\n\n- b',
   ],
   [
+    'a Thunderbird reply whose plain text indents the quotation like code',
+    {
+      'text/plain': '- パン\n- 牛乳\n\n太郎さんの返信:\n\n    卵はいりません。\n\n了解しました。',
+      'text/html':
+        '<p>- パン<br>- 牛乳</p><div class="moz-cite-prefix">太郎さんの返信:</div><blockquote type="cite"><p>卵はいりません。</p></blockquote><p>了解しました。</p>',
+    },
+    '\\- パン\\\n\\- 牛乳\n\n太郎さんの返信:\n\n> 卵はいりません。\n\n了解しました。\n',
+  ],
+  [
     'a web page whose text looks like Markdown, turned into Markdown',
     {
       'text/plain': 'See the guide.\n\n1. Water early\nBefore the sun is high.',

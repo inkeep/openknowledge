@@ -3,7 +3,7 @@ import { normalizeCodeLanguage } from '../extensions/code-block-languages.ts';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
 import type { ClipboardSource } from './detect-source.ts';
 import { type ClipboardView, classifyError, logConversionFail } from './instrument.ts';
-import { hasEnoughSigns, isMarkdown, isMarkdownInCodeBlock } from './is-markdown.ts';
+import { hasEnoughSigns, isMarkdownInCodeBlock } from './is-markdown.ts';
 
 type MdastRoot = ReturnType<typeof htmlToMdast>;
 type MdastNode = MdastRoot | MdastRoot['children'][number];
@@ -57,13 +57,16 @@ export function isPageText(
       return holdsCode && !isCodeInMarkdown(page, plain);
     }
     stage = 'mdManagerParse';
-    const text = getSharedMarkdownManager().parseToMdast(withoutLiteralLines(plain, page));
+    const markdown = getSharedMarkdownManager();
+    const text = markdown.parseToMdast(withoutLiteralLines(plain, page));
     if (isNotion) {
       const inText = linksOf(text);
       return [...linksOf(page)].some((url) => !inText.has(url));
     }
     const inText = countFormatting(text);
     if ((inPage.get('formula') ?? 0) > (inText.get('formula') ?? 0)) return true;
+    if (inPage.has('blockquote') && quotesOtherWords(page, markdown.parseToMdast(plain)))
+      return true;
     return countMissing(inPage, inText) > countMissing(inText, inPage);
   } catch (err) {
     logConversionFail({
@@ -127,7 +130,7 @@ function withoutLiteralLines(plain: string, page: MdastRoot): string {
     if (node.type !== 'code' && node.type !== 'heading' && !isUnderQuote) return;
     for (const text of textOf(node).split('\n')) {
       const line = text.trim();
-      if (node.type === 'code' ? line : isMarkdown(line)) literalLines.add(line);
+      if (node.type === 'code' ? line : hasEnoughSigns(line)) literalLines.add(line);
     }
   });
   return plain
@@ -148,6 +151,31 @@ function countFormatting(tree: MdastRoot): Map<string, number> {
     }
   });
   return counts;
+}
+
+function lettersInQuotes(tree: MdastRoot): [all: number, ...atEachDepth: number[]] {
+  const letters: [number, ...number[]] = [0];
+  const count = (node: MdastNode, depth: number): void => {
+    if (node.type === 'text' || node.type === 'inlineCode' || node.type === 'code') {
+      const found = node.value.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+      for (let level = 0; level <= depth; level++) letters[level] = (letters[level] ?? 0) + found;
+    }
+    if (!('children' in node)) return;
+    for (const child of node.children) count(child, depth + Number(node.type === 'blockquote'));
+  };
+  count(tree, 0);
+  return letters;
+}
+
+function quotesOtherWords(page: MdastRoot, text: MdastRoot): boolean {
+  const inPage = lettersInQuotes(page);
+  const inText = lettersInQuotes(text);
+  return inPage.some((quotedInPage, depth) => {
+    const quoted = (inText[depth] ?? 0) - quotedInPage;
+    const unquoted = inText[0] - inPage[0] - quoted;
+    const isLost = quoted < 0 && (unquoted > 0 || !inText[depth]);
+    return isLost || (quoted > 0 && unquoted < 0);
+  });
 }
 
 function linksOf(tree: MdastRoot): Set<string> {

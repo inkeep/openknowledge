@@ -104,8 +104,13 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
       const plain = rawSlice === slice && plainParagraphText(selected);
       if (plain) {
         const endsWithEmptyLine = selected.openEnd === 0 && plain.endsWith('\n\n');
-        const internal = endsWithEmptyLine ? markdown : markdown.replace(/\n$/, '');
-        if (internal !== plain) return offerCopiedPlainText(plain, internal);
+        const body = endsWithEmptyLine ? markdown : markdown.replace(/\n$/, '');
+        if (body !== plain) {
+          const trailing = /\S([ \t]+)$/.exec(plain)?.[1] ?? '';
+          const written = body.replace(/&#(?:x20|x9|32|9);/gi, ' ');
+          const missing = trailing.slice(written.length - written.trimEnd().length);
+          return offerCopiedPlainText(plain, body + missing);
+        }
       }
       return offerCopiedMarkdown(plain || markdown, retained, view.state);
     };
