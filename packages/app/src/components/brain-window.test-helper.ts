@@ -62,6 +62,7 @@ export interface BrainWindowOptions {
     files: BrainFilesStandIn,
   ) => Response | Promise<Response> | undefined;
   readonly prepare?: (endpoint: LocalEndpointStandIn) => void;
+  readonly strictMode?: boolean;
   readonly beforeStart?: (bridge: DesktopBridgeStandIn) => void;
 }
 
@@ -207,6 +208,7 @@ export async function openBrainWindow(options: BrainWindowOptions) {
   serveBrainToThePage(brain);
   const opened = await openDesktopWindow({
     windowKind: 'main',
+    strictMode: options.strictMode,
     terminal: options.terminal,
     startTarget,
     answers: {

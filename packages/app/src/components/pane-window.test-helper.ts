@@ -17,9 +17,10 @@ export function openPaneWindow(
       | 'documentText'
       | 'documentOpened'
       | 'trashRetentionDays'
+      | 'strictMode'
     >
   > &
-    Pick<BrainWindowOptions, 'terminal' | 'members' | 'answers' | 'answerRequest'> = {},
+    Pick<BrainWindowOptions, 'terminal' | 'members' | 'answers' | 'answerRequest' | 'prepare'> = {},
 ) {
   return openBrainWindow({
     ...options,

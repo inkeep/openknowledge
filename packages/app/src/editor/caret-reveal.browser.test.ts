@@ -1,6 +1,6 @@
-import type { EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import type { Editor } from '@tiptap/core';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { getCollector } from '../lib/perf/collector';
 import type { PerfMark } from '../lib/perf/types';
 import { getEditorForDoc, registerEditor, unregisterEditor } from './active-editor';
@@ -9,6 +9,7 @@ import {
   __caretRevealTargetFor,
   CARET_REVEAL_GAP_PX,
   caretIsInScrollport,
+  caretPlaceIsInSight,
   keepCaretInView,
   revealCaretAboveComposerCard,
 } from './caret-reveal';
@@ -460,4 +461,22 @@ describe('resizing a page follows only a caret that was in sight before reflow',
 
     expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
   });
+});
+
+test('a cursor at the end of an unwrapped line is in sight only while the line is scrolled to it', () => {
+  const { scroller } = mountCmHost('sourceEditor');
+  const doc = 'long '.repeat(200);
+  const view = new EditorView({
+    doc,
+    selection: { anchor: doc.length },
+    parent: scroller.firstElementChild as HTMLElement,
+  });
+  onTestFinished(() => view.destroy());
+  registerFullPageCmView(DOC_NAME, view, 'sourceEditor');
+
+  view.scrollDOM.scrollLeft = view.scrollDOM.scrollWidth;
+  expect(view.scrollDOM.scrollLeft).toBeGreaterThan(0);
+  expect(caretPlaceIsInSight(DOC_NAME, 'source')).toBe(true);
+  view.scrollDOM.scrollLeft = 0;
+  expect(caretPlaceIsInSight(DOC_NAME, 'source')).toBe(false);
 });

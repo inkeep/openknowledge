@@ -18,7 +18,12 @@ import {
 import { createPortal } from 'react-dom';
 import { EntityName } from '@/components/entity-name';
 import { Spinner } from '@/components/ui/spinner';
-import { caretIsInScrollport, isWritingIn, keepCaretInView } from '@/editor/caret-reveal';
+import {
+  caretIsInScrollport,
+  isWritingIn,
+  keepCaretInView,
+  scrollTopShowingCaret,
+} from '@/editor/caret-reveal';
 import { type PoolEntrySnapshot, useDocumentContext } from '@/editor/DocumentContext';
 import { DOCUMENT_SCROLL_HOST_CLASS } from '@/editor/document-scrollports';
 import { evictTiptapView, peekRenameSnapshot, setActivityMountList } from '@/editor/editor-cache';
@@ -81,6 +86,7 @@ import {
   useEditorFocusAfterServerRestart,
   usePageReadingKeys,
   useViewUsedLast,
+  wasLeftWithCaretInSight,
 } from './editor-destination-focus';
 import { ListingFailedState } from './ListingFailedState';
 import { type Announce, LiveAnnouncement, useAnnouncement } from './LiveAnnouncement';
@@ -690,16 +696,20 @@ export function ScrollPreservingContainer({
       !saved && savedAnchorPos.current === null && !isScrollRestoreSuppressed(documentPath)
         ? place.current?.restore(modeRef.current)
         : undefined;
-    if (!reopen && rawTarget === 0 && bodyOffset === null) return;
+    const keepsCaret = wasLeftWithCaretInSight(documentPath);
+    if (!reopen && rawTarget === 0 && bodyOffset === null && !keepsCaret) return;
     const measureFrame = (): { target: number | null; contentBottom: number | null } => {
       const contentBottom = measureContentExtent(el);
       const target =
         reopen?.() ??
         followBlockAnchor(el, saved?.block) ??
         computeRestoreTarget(rawTarget, bodyOffset, measureAnchor(el, bodyAnchorRef?.current));
+      if (target === null) return { target, contentBottom };
+      const scrollTop = clampTargetToContent(target, contentBottom, el.clientHeight);
       return {
-        target:
-          target === null ? null : clampTargetToContent(target, contentBottom, el.clientHeight),
+        target: keepsCaret
+          ? scrollTopShowingCaret(documentPath, modeRef.current, scrollTop)
+          : scrollTop,
         contentBottom,
       };
     };

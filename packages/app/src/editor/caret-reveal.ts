@@ -12,14 +12,22 @@ import { getEditorView } from './utils/get-editor-view';
 
 export const CARET_REVEAL_GAP_PX = 28;
 
+interface CaretBox {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
 export interface CaretRevealTarget {
   caretTop: number;
   caretBottom: number;
+  caretLeft: number;
   scrollport: HTMLElement;
+  sidewaysPort: Element;
 }
 
 interface CaretCoordsSource {
-  coordsAtPos(pos: number, side?: -1): { top: number; bottom: number } | null;
+  coordsAtPos(pos: number, side?: -1): CaretBox | null;
 }
 
 function safeCaretCoords(
@@ -27,7 +35,7 @@ function safeCaretCoords(
   surface: EditorSurface,
   view: CaretCoordsSource,
   pos: number,
-): { top: number; bottom: number } | null {
+): CaretBox | null {
   try {
     const caret = view.coordsAtPos(pos);
     const besideHiddenMarker = caret !== null && caret.bottom <= caret.top;
@@ -48,18 +56,19 @@ function scrollportFor(from: Element, selector: string): HTMLElement | null {
 }
 
 function targetFrom(
-  caret: { top: number; bottom: number } | null,
+  caret: CaretBox | null,
   from: Element,
   selector: string,
 ): CaretRevealTarget | null {
   if (caret === null) return null;
   const scrollport = scrollportFor(from, selector);
-  return scrollport === null
-    ? null
-    : { caretTop: caret.top, caretBottom: caret.bottom, scrollport };
+  if (scrollport === null) return null;
+  const { top: caretTop, bottom: caretBottom, left: caretLeft } = caret;
+  const sidewaysPort = from.matches('.cm-scroller') ? from : scrollport;
+  return { caretTop, caretBottom, caretLeft, scrollport, sidewaysPort };
 }
 
-function caretInFieldOnPage(page: HTMLElement): { top: number; bottom: number } | null {
+function caretInFieldOnPage(page: HTMLElement): CaretBox | null {
   const field = document.activeElement;
   const selection = document.getSelection();
   if (
@@ -129,7 +138,9 @@ function isWithin(target: CaretRevealTarget, band: ScrollportBand): boolean {
 
 export function caretPlaceIsInSight(documentPath: string, surface: EditorSurface): boolean {
   const target = __caretRevealTargetFor(documentPath, surface);
-  return target !== null && isWithin(target, scrollportVisibleBand(target.scrollport));
+  if (target === null || !isWithin(target, scrollportVisibleBand(target.scrollport))) return false;
+  const { left, right } = target.sidewaysPort.getBoundingClientRect();
+  return target.caretLeft >= left && target.caretLeft <= right;
 }
 
 function writtenLineIsWithin(
@@ -151,6 +162,23 @@ export function caretIsInScrollport(documentPath: string, surface: EditorSurface
   return writtenLineIsWithin(documentPath, surface, scrollportBandAboveBars);
 }
 
+export function scrollTopShowingCaret(
+  documentPath: string,
+  surface: EditorSurface,
+  scrollTop: number,
+): number {
+  const target = __caretRevealTargetFor(documentPath, surface);
+  if (!target || !isWritingIn(target.scrollport)) return scrollTop;
+  const { scrollport, caretTop, caretBottom } = target;
+  const { top, bottom } = bandFor(target, scrollportVisibleBand(scrollport));
+  if (bottom - top < caretBottom - caretTop) return scrollTop;
+  const shift = scrollport.scrollTop - scrollTop;
+  const below = Math.ceil(caretBottom + shift - bottom);
+  const above = Math.ceil(top - caretTop - shift);
+  if (below > 0) return scrollTop + below;
+  return above > 0 ? scrollTop - above : scrollTop;
+}
+
 export function keepCaretInView({
   documentPath,
   surface,
@@ -160,14 +188,9 @@ export function keepCaretInView({
   surface: EditorSurface;
   wasVisible: boolean;
 }): void {
-  if (!wasVisible) return;
-  const target = __caretRevealTargetFor(documentPath, surface);
-  if (!target || !isWritingIn(target.scrollport)) return;
-  const { scrollport, caretTop, caretBottom } = target;
-  const { top, bottom } = bandFor(target, scrollportVisibleBand(scrollport));
-  if (bottom - top < caretBottom - caretTop) return;
-  if (caretBottom > bottom) scrollport.scrollTop += Math.ceil(caretBottom - bottom);
-  else if (caretTop < top) scrollport.scrollTop -= Math.ceil(top - caretTop);
+  const scrollport = wasVisible && __caretRevealTargetFor(documentPath, surface)?.scrollport;
+  if (scrollport)
+    scrollport.scrollTop = scrollTopShowingCaret(documentPath, surface, scrollport.scrollTop);
 }
 
 export function revealCaretAboveComposerCard({

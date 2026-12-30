@@ -73,9 +73,12 @@ import {
 import { useDocConflict } from '@/hooks/use-conflicts';
 import { skillFileForPath } from '@/hooks/use-reconcile-skill-tabs';
 import { useSkills } from '@/hooks/use-skills';
+import { coarsePointer } from '@/lib/coarse-pointer';
 import { emitCreateUntitledFile } from '@/lib/create-file-events';
 import { emitFileTreeMenuActionRename } from '@/lib/file-tree-menu-action-events';
 import { focusIsDropped } from '@/lib/focus-return';
+import { isNativeImeCompositionKey } from '@/lib/ime-composition';
+import { lastInputWasKeyboard, lastInputWasTouch } from '@/lib/input-modality';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { pageExtensionOf } from '@/lib/listed-entry';
 import { skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
@@ -856,7 +859,6 @@ export function EditorTabs({
       ),
     ]),
   );
-  const activateTab = (tabId: string) => context.activateTabInPane(resolvedPaneId, tabId);
   const activateNewTab = (tabId: string) => context.activateNewTabInPane(resolvedPaneId, tabId);
   const closeTab = (tabId: string) => context.closeTabInPane(resolvedPaneId, tabId);
   const closeTabs = (tabIds: readonly string[]) => context.closeTabsInPane(resolvedPaneId, tabIds);
@@ -1005,7 +1007,7 @@ export function EditorTabs({
     }
 
     function onKeyDown(event: globalThis.KeyboardEvent) {
-      if (!hasTabShortcutModifier(event)) return;
+      if (!hasTabShortcutModifier(event) || isNativeImeCompositionKey(event)) return;
       if (isOverlayLayerOpen()) return;
       const sessionTabsOwnNumberKeys = sessionTabsHostHasFocus();
       if (!sessionTabsOwnNumberKeys) scheduleTabShortcutHintReveal();
@@ -1076,11 +1078,22 @@ export function EditorTabs({
   ]);
   const forceTabCloseVisible = showTabShortcutHints;
   const selectedTabId = isNewTabActive ? activeNewTabId : activeTabId;
+  function activateTab(tabId: string) {
+    const isMouseClick = !lastInputWasKeyboard() && !lastInputWasTouch() && !coarsePointer();
+    returningToRef.current =
+      isMouseClick && tabId !== selectedTabId ? documentPathForTabId(tabId) : null;
+    context.activateTabInPane(resolvedPaneId, tabId);
+  }
   useLayoutEffect(() => {
     const documentPath = returningToRef.current;
     returningToRef.current = null;
     if (documentPath === null || !isFocusedPane || selectedTabId !== documentPath) return;
-    if (focusIsDropped() || document.activeElement?.closest('[inert]'))
+    const focused = document.activeElement;
+    if (
+      focusIsDropped() ||
+      focused?.closest('[inert]') ||
+      focused?.closest<HTMLElement>('[data-editor-tab-id]')?.dataset.editorTabId === selectedTabId
+    )
       return goToOpenedPage(documentPath, resolvedPaneId);
   }, [isFocusedPane, selectedTabId, resolvedPaneId]);
 

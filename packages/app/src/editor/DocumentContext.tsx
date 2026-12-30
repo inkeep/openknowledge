@@ -28,6 +28,7 @@ import {
 } from '@/comments/comment-draft-lifecycle';
 import type { PrincipalState } from '@/comments/machines/principal-machine';
 import { followRecentMoves, rememberNavigation } from '@/components/command-palette-recents';
+import { leavePage } from '@/components/editor-destination-focus';
 import {
   type PendingTreeRemoval,
   removalCovers,
@@ -1259,6 +1260,7 @@ export function DocumentProvider({
       previousPane.activeTabId !== nextPane.activeTabId ||
       previousPane.activeNewTabId !== nextPane.activeNewTabId;
     if (activeTabChanged) {
+      leavePage(providerPathForPane(previousPane));
       fileTreeOpenFocusRef.current?.cancel();
       fileTreeOpenFocusRef.current =
         fileTreeOpen && nextPane.activeTabId === fileTreeOpen.tabId

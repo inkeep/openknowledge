@@ -1,5 +1,7 @@
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { caretPlaceIsInSight } from '@/editor/caret-reveal';
+import { appendToParagraph, applyRemoteChange } from '@/editor/pattern-d-provider.test-helper';
 import {
   assetItem,
   documentItem,
@@ -196,4 +198,90 @@ test('a tab shortcut returns the keyboard to a page one has written in, and leav
   await expect.element(text).toMatchTextContent(/^Noon$/);
   await button('marked.md').click();
   await expect.element(text).toMatchTextContent(/^Evening swim$/);
+
+  await button('written.md').click();
+  await expect.element(text.getByText('Morning walk!')).toBeVisible();
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard(' More');
+  expect(text.element()).toHaveTextContent('Morning walk! More');
 });
+
+test.for(['a tab shortcut', 'a tab click'])(
+  '%s leaves a changed paragraph for reading',
+  async (gesture) => {
+    await openBrainWindow({
+      viewport: VIEWPORT,
+      documents: ['order.md', 'notes.md'],
+      documentText: (path) =>
+        path === 'order.md' ? `ship 15\n\n${'More details\n\n'.repeat(60)}` : 'Notes',
+    });
+    const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+    await row('order.md').dblClick();
+    await text.getByText('ship 15').click();
+    await expect.element(text).toHaveFocus();
+    await userEvent.keyboard('{Home}We ');
+    await expect.element(text.getByText('We ship 15')).toBeVisible();
+    const order = window.__activeProvider?.document;
+    assert(order);
+    await row('notes.md').dblClick();
+    await text.getByText('Notes').click();
+    await expect.element(text).toHaveFocus();
+    applyRemoteChange(order, (remote) =>
+      appendToParagraph(remote.getXmlFragment('default'), 0, '0'),
+    );
+
+    if (gesture === 'a tab click') await button('order.md').click();
+    else await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+    await expect.element(text.getByText('We ship 150')).toBeVisible();
+    const pageOfOrder = text.element().closest('.editor-doc-scroll');
+    assert(pageOfOrder);
+    await expect.poll(() => pageOfOrder.contains(document.activeElement)).toBe(true);
+    const before = window.__activeEditor?.getText();
+    expect(before).toMatch(/^We ship 150\n/);
+    await userEvent.keyboard('z ');
+    expect(window.__activeEditor?.getText()).toBe(before);
+    await expect.poll(() => pageOfOrder.scrollTop).toBeGreaterThan(0);
+  },
+);
+
+test.for(['Files', 'Find'])(
+  'a page scrolled on while the keyboard was in %s stays for reading',
+  async (field) => {
+    await openBrainWindow({
+      viewport: VIEWPORT,
+      documents: ['long.md', 'notes.md'],
+      documentText: (path) =>
+        path === 'long.md' ? `First\n\n${'More details\n\n'.repeat(60)}Booking` : 'Notes',
+      strictMode: true,
+    });
+    const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+    await row('long.md').dblClick();
+    await row('notes.md').dblClick();
+    await button('long.md').click();
+    await text.getByText('First', { exact: true }).click();
+    await userEvent.keyboard('{End} line{ArrowLeft}');
+    await expect.element(text.getByText('First line')).toBeVisible();
+    const port = text.element().closest('.editor-doc-scroll');
+    assert(port);
+    if (field === 'Files') {
+      await row('long.md').click();
+      await expect.element(text).not.toHaveFocus();
+      await userEvent.wheel(port, { delta: { y: 900 } });
+    } else {
+      await userEvent.keyboard('{ControlOrMeta>}f{/ControlOrMeta}');
+      await expect.element(page.getByRole('textbox', { name: 'Find', exact: true })).toHaveFocus();
+      await userEvent.keyboard('Booking');
+    }
+    await expect.poll(() => caretPlaceIsInSight('long.md', 'wysiwyg')).toBe(false);
+
+    await button('notes.md').click();
+    await expect.element(text.getByText('Notes', { exact: true })).toBeVisible();
+    await button('long.md').click();
+    await expect.poll(() => port.contains(document.activeElement)).toBe(true);
+    const before = window.__activeEditor?.getText();
+    expect(before).toContain('First line');
+    await userEvent.keyboard(' x');
+    expect(window.__activeEditor?.getText()).toBe(before);
+    expect(document.activeElement).toBe(port);
+  },
+);

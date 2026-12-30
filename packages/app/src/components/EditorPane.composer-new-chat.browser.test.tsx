@@ -160,6 +160,31 @@ async function expectOpenChatUnchanged(server: BrainThreadServer): Promise<void>
   expect(sentToOpenChat.filter((op) => op !== 'subscribe' && op !== 'unsubscribe')).toEqual([]);
 }
 
+test('returning to a tab after drafting in Agents keeps the next words out of the page', async () => {
+  await openBrainWithChatOpen();
+  await page.getByRole('treeitem', { name: 'note.md', exact: true }).dblClick();
+  window.location.hash = '#/plans/roadmap.md';
+  const tab = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect.element(tab('plans/roadmap.md')).toBeVisible();
+  await tab('note.md').click();
+  const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+  await text.click();
+  await userEvent.keyboard('{End} Send');
+  await expect.element(text).toMatchTextContent(/Send$/);
+  await leaveDraftInOpenChat();
+
+  await tab('plans/roadmap.md').click();
+  await expect.element(text).not.toMatchTextContent(/Send/);
+  await tab('note.md').click();
+  await expect.element(text).toMatchTextContent(/Send$/);
+  const port = text.element().closest('.editor-doc-scroll');
+  assert(port);
+  await expect.poll(() => port.contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard(' the price');
+  expect(text.element()).toMatchTextContent(/Send$/);
+  expect(document.activeElement).toBe(port);
+});
+
 test('a prompt sent from the new tab, page or folder composer opens a chat tab of its own and leaves the open chat as it was', async () => {
   const server = await openBrainWithChatOpen();
   await leaveDraftInOpenChat();
