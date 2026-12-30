@@ -40,6 +40,9 @@ const answersWith = (structuredContent: object, more: object = {}): Answer => ({
 const LISTED = answersWith({ stdout: 'a.md\n', exitCode: 0, cwd: '/brain' });
 
 beforeEach(() => {
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   for (const name of [
     'OK_BRAIN',
     'OK_BRAIN_ID',
