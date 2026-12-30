@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
-import { documentContentUrl, expect, test, waitForActiveProviderSynced } from './_helpers';
+import {
+  documentContentUrl,
+  expect,
+  settleFrames,
+  test,
+  waitForActiveProviderSynced,
+} from './_helpers';
 
 const paneTabs = (page: Page) => page.locator('[data-editor-header-tabs] [data-editor-pane-tabs]');
 const pane = (page: Page, position: number) =>
@@ -121,6 +127,7 @@ test('pages dragged into panes save apart, come back after a reload, and take an
   await pane(page, 1)
     .getByTestId('editor-scroll-container')
     .evaluate((port) => port.scrollTo({ top: 400, behavior: 'instant' }));
+  await settleFrames(page);
   const place = await lineAtTop(pane(page, 1));
   expect(place).toBeGreaterThan(5);
   await page.setViewportSize({ width: 767, height: 800 });

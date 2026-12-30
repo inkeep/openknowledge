@@ -148,13 +148,11 @@ test('files dropped and pasted into a page in a folder reach the disk, and load 
   await expect(images).toHaveCount(4);
   await expect(page.locator('[data-prop-panel]')).toHaveCount(0);
 
+  await page.setViewportSize({ width: 1280, height: 3000 });
   await page.reload();
   await waitForActiveProviderSynced(page);
   await expect(images).toHaveCount(4);
-  for (const image of await images.all()) {
-    await image.scrollIntoViewIfNeeded();
-    await waitForImageDecoded(image);
-  }
+  for (const image of await images.all()) await waitForImageDecoded(image);
   for (const [shown, attribute, { bytes }] of [
     [page.locator(`${EDITOR} video`), 'src', clip],
     [page.locator(`${EDITOR} a.ok-file-attachment`), 'href', report],
