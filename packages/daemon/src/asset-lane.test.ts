@@ -7307,6 +7307,32 @@ describe('AssetLane per-file upload events', () => {
     expect(trail(rig)).toEqual(['photo.png held unsupported-file']);
   });
 
+  test('files that an earlier version held for their name are tried once more, and one that Cloud refuses again stays held', async () => {
+    useFakeClock();
+    const rig = createRig();
+    await rig.lane.stop();
+    for (const relPath of [rel('photo.png'), rel('refused.png')]) {
+      rig.write(relPath, bytes(120, 100));
+      rig.custody.openHold(WS, {
+        subject: { kind: 'path', fold: pathFold(relPath) },
+        relPath,
+        reason: 'name-refused',
+        fingerprint: { kind: 'name', path: relPath },
+        firstSeenMs: 0,
+      });
+    }
+    rig.cloud.refuse('refused.png', { kind: 'name-refused' });
+
+    for (const _start of ['the first start', 'the next start']) {
+      rig.lane = rig.newLane();
+      await firstAttempt(rig);
+      await rig.settle();
+      expect(Object.keys(rig.cloud.pathsToSha())).toEqual(['photo.png']);
+      expect(rig.surface.projected).toEqual([['asset:refused.png', 'name-refused', 'refused.png']]);
+      await rig.lane.stop();
+    }
+  });
+
   test('without a listing the lane reports pending files as waiting for connection, including one written while offline', async () => {
     useFakeClock();
     const rig = createRig();
@@ -13238,7 +13264,11 @@ describe('AssetLane uploads and the account that started them', () => {
         subject: { kind: 'path' as const, fold: pathFold('other.jpg') },
         relPath: rel('other.jpg'),
         reason: 'name-refused' as const,
-        fingerprint: { kind: 'name' as const, path: rel('other.jpg') },
+        fingerprint: {
+          kind: 'name' as const,
+          path: rel('other.jpg'),
+          nameRefused: true as const,
+        },
         firstSeenMs: Date.now(),
       };
       rig.custody.openHold(WS, unrelated);

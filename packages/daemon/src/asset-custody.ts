@@ -365,6 +365,14 @@ export class AssetCustody {
     );
   }
 
+  releaseUncheckedNameRefusals(workspaceId: string): void {
+    this.#prep(
+      `DELETE FROM asset_hold WHERE workspace_id = ? AND reason = 'name-refused'
+       AND json_extract(fingerprint, '$.renamedAsset') IS NULL
+       AND json_extract(fingerprint, '$.nameRefused') IS NULL`,
+    ).run(workspaceId);
+  }
+
   recordPageDemotion(workspaceId: string, relPath: RelPath, nowMs: number): void {
     this.#prep(
       `INSERT INTO page_demotion (workspace_id, rel_path_fold, rel_path, created_at)
@@ -1348,6 +1356,7 @@ function parseFingerprint(json: string): Fingerprint {
           ...failedCheckField(value.failedCheck),
           ...localLimitField(value.localLimit),
           ...renamedAssetField(value.renamedAsset),
+          ...(value.nameRefused === true && { nameRefused: true }),
         };
       case 'clash':
         return {

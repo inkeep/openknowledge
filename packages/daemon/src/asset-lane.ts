@@ -1337,6 +1337,7 @@ export class AssetLane {
     this.#emit = config.emit;
     this.#health = config.health;
     this.#log = config.logger ?? createDaemonLogger('asset-lane');
+    this.#custody.releaseUncheckedNameRefusals(this.#ws);
     this.#renameHeld = this.#custody.renamedAssets(this.#ws);
     const unresolved = this.#custody.unresolvedLinks(this.#ws);
     this.#unresolvedLinkFolds = new Set(
@@ -6713,7 +6714,11 @@ export class AssetLane {
           subject: { kind: 'path', fold },
           relPath,
           reason: result.kind,
-          fingerprint: { kind: 'name', path: relPath },
+          fingerprint: {
+            kind: 'name',
+            path: relPath,
+            ...(result.kind === 'name-refused' && { nameRefused: true }),
+          },
           firstSeenMs: now,
         });
         return;

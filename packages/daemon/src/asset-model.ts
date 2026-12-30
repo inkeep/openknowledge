@@ -446,6 +446,7 @@ export type Fingerprint =
       readonly failedCheck?: CloudCopyCheck;
       readonly localLimit?: LocalNameLimit;
       readonly renamedAsset?: AssetId;
+      readonly nameRefused?: true;
     }
   | {
       readonly kind: 'clash';
