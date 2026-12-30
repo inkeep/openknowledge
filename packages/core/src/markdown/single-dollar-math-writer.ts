@@ -14,6 +14,7 @@ export interface SavedPage {
 type TextBlock = Paragraph | Heading | TableCell;
 
 const MAX_READINGS_PER_ROOT_BLOCK = 25;
+const MOST_READINGS_PER_TEXT_BLOCK = 2;
 
 const UNDERSCORE_OPENER = /(?<![A-Za-z0-9])_/;
 const UNDERSCORE_CLOSER = /_(?![A-Za-z0-9])/;
@@ -92,6 +93,10 @@ function useDoubleDollars(formulas: InlineMath[]): void {
   for (const formula of formulas) {
     formula.data = { ...formula.data, sourceDelimiter: '$$' };
   }
+}
+
+export function mayRunOutOfReadings(formulasInRootBlock: number): boolean {
+  return formulasInRootBlock * MOST_READINGS_PER_TEXT_BLOCK > MAX_READINGS_PER_ROOT_BLOCK;
 }
 
 export function doubleDollarsWhereMisread(tree: Root, saved: SavedPage): void {

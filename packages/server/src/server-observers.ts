@@ -16,6 +16,7 @@ import {
   addsBlankLines,
   applyFastDiff,
   applyIncrementalDiff,
+  authoredTextOf,
   BridgeInvariantViolationError,
   BridgeMergeContentLossError,
   bodyEdgeEmpties,
@@ -34,6 +35,7 @@ import {
   fragmentHoldsPendingContent,
   growsPastPageLine,
   isParseEquivalentBridge,
+  keepsAuthoredText,
   keepsTextPastFormatSigns,
   LEADING_LINE_BREAKS_RE,
   MIN_CARRIED_LEADING_EMPTIES,
@@ -142,6 +144,7 @@ import {
   type PreDrainVerdict,
   planPreDrain,
 } from './pre-drain-discriminator.ts';
+import { createPrintedTextReader, type PrintedTextReader } from './printed-text.ts';
 import { getLogger, LOG_PATH } from './runtime-logger.ts';
 import { returnStrandedProperties } from './stranded-properties.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
@@ -700,6 +703,12 @@ export function findRaceDuplicatedSpans(
   return false;
 }
 
+interface EditCaches {
+  readonly mdast: EditorMdastMemo;
+  readonly blocks: SerializeBlockMemo;
+  readonly printedText: PrintedTextReader;
+}
+
 /** Dispatch (precedent #bridge-invariants-enforced(settlement-based-propagation)): Observer callbacks only flag dirty state. */
 export function setupServerObservers(opts: SetupServerObserversOpts): () => void {
   const { doc, xmlFragment, ytext, mdManager, schema } = opts;
@@ -810,18 +819,20 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   let textsBesideStandingPage: readonly string[] = [];
   let headWitness: HeadWitness | undefined;
   const { normalized, forgetAllBut } = createBridgeNormalizer();
-  let editCaches:
-    | { readonly mdast: EditorMdastMemo; readonly blocks: SerializeBlockMemo }
-    | undefined;
+  let editCaches: EditCaches | undefined;
   let editCachesUsedAt = 0;
-  const useEditCaches = () => {
+  const useEditCaches = (): EditCaches => {
     editCachesUsedAt = Date.now();
-    editCaches ??= {
-      mdast: createEditorMdastMemo(),
-      blocks: createSerializeBlockMemo(
-        telemetry.enabled ? recordSerializeBlockMemoReport : undefined,
-      ),
-    };
+    if (editCaches === undefined) {
+      const mdast = createEditorMdastMemo();
+      editCaches = {
+        mdast,
+        blocks: createSerializeBlockMemo(
+          telemetry.enabled ? recordSerializeBlockMemoReport : undefined,
+        ),
+        printedText: createPrintedTextReader(mdManager, mdast),
+      };
+    }
     return editCaches;
   };
   let canonicalWitnessCoherent = false;
@@ -1108,16 +1119,20 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     if (settled) lastGuardedBody = body;
     const escapedText = escapedTextBesideFormatting(json);
     const dangerSpace = fragmentContainsDangerSpace(json);
-    if (!dangerSpace && escapedText.size === 0) return;
+    if (!dangerSpace && escapedText.size === 0) {
+      useEditCaches().mdast.read = null;
+      return;
+    }
 
-    const reparsed = mdManager.parseWithFallback(body, observerParseOpts) as PmStructuralNode;
-    if (!readsBackAll(escapedText, reparsed)) {
+    const printed = useEditCaches().printedText.read(body, observerParseOpts);
+    if (!readsBackAll(escapedText, printed.blocks)) {
       reportProducerGuardViolation(
         { reason: 'escaped-text-changed', appliedDegrades: [] },
         'escaped-text',
       );
     }
-    if (!dangerSpace) return;
+    if (!dangerSpace || keepsAuthoredText(authoredTextOf(json), printed)) return;
+    const reparsed = mdManager.parseWithFallback(body, observerParseOpts) as PmStructuralNode;
     const verdict = comparePmStructural(json, reparsed, { rawSourceSide: 'expected' });
     if (verdict.equivalent || verdict.reason !== 'content-loss') return;
 

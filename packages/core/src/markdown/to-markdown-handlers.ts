@@ -1,4 +1,14 @@
-import type { Definition, Image, InlineCode, Link, ListItem, Nodes, Parents, Text } from 'mdast';
+import type {
+  Definition,
+  Image,
+  InlineCode,
+  Link,
+  ListItem,
+  Nodes,
+  Parents,
+  TableRow,
+  Text,
+} from 'mdast';
 import type { MdxJsxAttribute, MdxJsxExpressionAttribute, MdxJsxFlowElement } from 'mdast-util-mdx';
 import { defaultHandlers, type Handle, type Info, type State } from 'mdast-util-to-markdown';
 import { toString as mdastToString } from 'mdast-util-to-string';
@@ -36,7 +46,7 @@ import { visitMdastNodes } from './mdast-visit.ts';
 import { protectParserSource } from './parser-reservations.ts';
 import { writeQuote } from './quote-markers.ts';
 import { TO_MARKDOWN_EXT } from './remark-mdx-agnostic.ts';
-import { memoizedRootHandler } from './serialize-block-memo.ts';
+import { memoizedRootHandler, writeRowOnce } from './serialize-block-memo.ts';
 import { fitsSingleDollars } from './single-dollar-math-promoter.ts';
 import { isValidSourceLiteralRaw } from './source-literal.ts';
 import { TYPED_WS_REF_PUA } from './typed-ws-ref-sentinel.ts';
@@ -655,11 +665,8 @@ export const toMarkdownHandlers = {
         }
         indented = parts.join('\n');
       } else {
-        const itemContent = escapeUnmeantTaskMarker(
-          child,
-          state.containerFlow(child, info),
-          state,
-          info,
+        const itemContent = writeRowOnce(node, i, info, () =>
+          escapeUnmeantTaskMarker(child, state.containerFlow(child, info), state, info),
         );
         indented = state.indentLines(itemContent, (l, idx, blank) =>
           idx === 0 ? `${marker}${firstGap}${l}` : indentLine(l, blank),
@@ -682,7 +689,7 @@ export const toMarkdownHandlers = {
     const matrix: string[][] = [];
     const paddingMatrix: Array<Array<{ left: number; right: number } | null>> = [];
     const rows = node.children ?? [];
-    for (const row of rows) {
+    const writeRow = (row: TableRow) => {
       const cellNodes = row.children ?? [];
       const cells: string[] = [];
       const cellPaddings: Array<{ left: number; right: number } | null> = [];
@@ -706,6 +713,10 @@ export const toMarkdownHandlers = {
             ? { left: (pad as { left: number }).left, right: (pad as { right: number }).right }
             : null;
       }
+      return { cells, cellPaddings };
+    };
+    for (const [index, row] of rows.entries()) {
+      const { cells, cellPaddings } = writeRowOnce(node, index, info, () => writeRow(row));
       matrix.push(cells);
       paddingMatrix.push(cellPaddings);
     }
