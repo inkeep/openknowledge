@@ -96,11 +96,8 @@ export function ShellBrainList({
 
   useEffect(() => {
     rememberLastWorkspace(accountId, workspace.workspaceId);
-  }, [accountId, workspace.workspaceId]);
-
-  useEffect(() => {
-    if (shownBrainId === null) return;
-    rememberLastOpenBrain({ accountId, workspaceId: workspace.workspaceId }, shownBrainId);
+    if (shownBrainId !== null)
+      rememberLastOpenBrain({ accountId, workspaceId: workspace.workspaceId }, shownBrainId);
   }, [accountId, workspace.workspaceId, shownBrainId]);
 
   if (railed) return <RailBrains active={currentBrain !== null} />;

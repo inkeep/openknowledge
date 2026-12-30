@@ -5,6 +5,7 @@ import { isDesktopPage } from '@/lib/brain-capabilities';
 import { hasAccountSessionEnded } from '@/lib/brain-session-ended';
 import type { ThisComputerClients } from '@/lib/data/clients/clients';
 import { clients } from '@/lib/data/clients/installed-clients';
+import { readLastWorkspace, THIS_COMPUTER_LAST_PLACE } from '@/lib/last-open-brain';
 import { type ArrivalReason, workspaceArrivalPath } from '@/lib/workspace-arrival';
 import type { BillingCheckoutStart } from '@/settings/sections/billing-view';
 import { ACCOUNT_WORKSPACES_PATH } from './account-return';
@@ -56,9 +57,7 @@ function readAccountOfSession(): Promise<AccountRead> {
   );
 }
 
-async function readAccount(
-  whenThisComputerCannotSay: (cause: unknown) => AccountRead,
-): Promise<AccountRead> {
+async function readAccount(): Promise<AccountRead> {
   const { thisComputer } = clients();
   if (thisComputer === null) return readAccountOfSession();
   const account = await readThisComputerAccount(thisComputer.backgroundProcess);
@@ -69,7 +68,7 @@ async function readAccount(
     case 'background-process-needs-you':
       return account;
     case 'cannot-say':
-      return whenThisComputerCannotSay(account.error);
+      return { kind: 'failed', cause: account.error };
   }
 }
 
@@ -109,19 +108,10 @@ export async function readSharedLanding(accountId: string): Promise<SharedLandin
 
 const doorwayReads: DoorwayReads = {
   shared: readSharedLanding,
-  account: () => readAccount((cause) => ({ kind: 'failed', cause })),
+  account: readAccount,
   workspaces: readWorkspaces,
   landingWorkspace: findLandingWorkspace,
   landingBrains: (accountId, workspace) => readLandingBrains(accountId, workspace, 'cached'),
-};
-
-const bareDoorwayReads: DoorwayReads = {
-  ...doorwayReads,
-  account: () =>
-    readAccount((cause) => {
-      console.warn('[doorway] the account of this computer could not be read', cause);
-      return { kind: 'signed-out' };
-    }),
 };
 
 async function landOnThisComputer(thisComputer: ThisComputerClients): Promise<never> {
@@ -172,10 +162,28 @@ async function followDestination(
   }
 }
 
+async function landsOnThisComputer({ backgroundProcess }: ThisComputerClients): Promise<boolean> {
+  const account = await readThisComputerAccount(backgroundProcess);
+  switch (account.kind) {
+    case 'signed-in':
+      return readLastWorkspace(account.accountId) === THIS_COMPUTER_LAST_PLACE;
+    case 'signed-out':
+      return true;
+    case 'cannot-say':
+      console.warn('[doorway] the account of this computer could not be read', account.error);
+      return true;
+    case 'background-process-needs-you':
+      throw new DoorwayWaitsForBackgroundProcess();
+  }
+}
+
 export async function enterByTheDoorway(): Promise<never> {
-  const installed = clients();
-  if (installed.kind === 'device') return landOnThisComputer(installed.thisComputer);
-  return followDestination(await settleBareDoorway(bareDoorwayReads), '/');
+  const { kind, thisComputer } = clients();
+  if (kind === 'device') return landOnThisComputer(thisComputer);
+  if (thisComputer !== null && (await landsOnThisComputer(thisComputer)))
+    return landOnThisComputer(thisComputer);
+  const destination = await settleBareDoorway({ ...doorwayReads, account: readAccountOfSession });
+  return followDestination(destination, '/');
 }
 
 async function enterGuestWorkspace(accountId: string, workspaceId: string): Promise<void> {

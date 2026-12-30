@@ -1,6 +1,7 @@
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { ASK_HASH } from '@/lib/home-ask';
 import { NEW_DOC_HASH } from '@/lib/new-doc-intent';
+import { useAccountSessionEnded, usePageAccountId } from '@/lib/page-account';
 import { openLocalBrainInNewWindow } from '../new-window-gesture';
 import { useSignedInAccount } from '../shell-data';
 import { ThisMacHomeScreen } from '../ThisMacHomeScreen';
@@ -17,6 +18,8 @@ export function ThisMacHomeRoute() {
   const router = useRouter();
   const signIn = useAccountSignInAction();
   const account = useSignedInAccount().data;
+  const accountId = usePageAccountId();
+  const signedOut = useAccountSessionEnded() || accountId === null;
   const bridge = windowBridge();
   const deletesBrains = useWindowDeletesBrains();
   const arrival = useRouterState({
@@ -50,7 +53,7 @@ export function ThisMacHomeRoute() {
       newBrain={openNewBrainDialog}
       openFolder={openFolderDialog}
       openFile={openFileInItsWindow}
-      signIn={bridge.config.cloudServer !== null && account === undefined ? signIn : undefined}
+      signIn={bridge.config.cloudServer !== null && signedOut ? signIn : undefined}
     />
   );
 }

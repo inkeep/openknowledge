@@ -9,6 +9,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import {
   readLastWorkspace,
   rememberLastWorkspace,
@@ -126,16 +127,20 @@ test.each([
   },
 );
 
-test("a signed-in window that showed This Mac last sends the next main window to the local brain this computer opened most recently, not to the account's workspace", async () => {
-  const first = await openDesktopWindow({
+async function showThisMacInAWindowThatCloses(brains: readonly LocalListedBrain[]): Promise<void> {
+  const window = await openDesktopWindow({
     windowKind: 'main',
     startTarget: { kind: 'home', place: { host: 'device' } },
-    prepare: (endpoint) => signedInThisComputer(endpoint, [ACME], [OPENED_LAST]),
+    prepare: (endpoint) => signedInThisComputer(endpoint, [ACME], brains),
   });
-  await first.shownAt('/this-device');
+  await window.shownAt('/this-device');
   await waitFor(() => expect(readLastWorkspace(ACCOUNT_ID)).toBe(THIS_COMPUTER_LAST_PLACE));
   cleanup();
   queryClient.clear();
+}
+
+test("a signed-in window that showed This Mac last sends the next main window to the local brain this computer opened most recently, not to the account's workspace", async () => {
+  await showThisMacInAWindowThatCloses([OPENED_LAST]);
 
   const next = await openDesktopWindow({
     windowKind: 'main',
@@ -144,6 +149,101 @@ test("a signed-in window that showed This Mac last sends the next main window to
   });
 
   await next.shownAt(`/this-device/${OPENED_LAST.id}/`);
+});
+
+const CLOUD_READS_BEFORE_LANDING = ['me.get', 'workspaces.list'] as const;
+
+test.each([
+  ['a ready local brain', [OPENED_LAST], `/this-device/${OPENED_LAST.id}/`],
+  ['no local brain', [], '/this-device/'],
+] as const)(
+  'while Cloud gives no answer, a new main window of a signed-in person who was last on This Mac, with %s, still lands there',
+  async (_brains, brains, landing) => {
+    await showThisMacInAWindowThatCloses(brains);
+
+    const next = await openDesktopWindow({
+      windowKind: 'main',
+      answers: { open: () => new Promise(() => {}) },
+      prepare: (endpoint) => {
+        signedInThisComputer(endpoint, [ACME], brains);
+        for (const operation of CLOUD_READS_BEFORE_LANDING)
+          endpoint.answerCloud(operation, () => new Promise(() => {}));
+      },
+    });
+
+    await next.shownAt(landing);
+  },
+);
+
+test('a signed-in person who used This Mac while Cloud could not be reached gets back there in the next window', async () => {
+  const withoutCloud = (endpoint: LocalEndpointStandIn) => {
+    signedInThisComputer(endpoint, [ACME], [OPENED_LAST]);
+    for (const operation of CLOUD_READS_BEFORE_LANDING)
+      endpoint.answerCloud(operation, () => endpoint.stateAnswer('cloud_unreachable'));
+  };
+  const first = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: '/this-device/',
+    prepare: withoutCloud,
+  });
+  await first.shownAt('/this-device/');
+  await screen.findByRole('link', { name: /Field notes/ });
+  cleanup();
+  queryClient.clear();
+
+  const next = await openDesktopWindow({
+    windowKind: 'main',
+    answers: { open: () => new Promise(() => {}) },
+    prepare: withoutCloud,
+  });
+
+  await next.shownAt(`/this-device/${OPENED_LAST.id}/`);
+});
+
+test('opening a local brain in a window on This Mac sends the next window to it, although another window had gone to a workspace in between', async () => {
+  const opensNoBrain = { open: () => new Promise<never>(() => {}) };
+  const signedIn = (endpoint: LocalEndpointStandIn) =>
+    signedInThisComputer(endpoint, [ACME], [OPENED_LAST]);
+  const window = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: '/this-device/',
+    answers: opensNoBrain,
+    prepare: signedIn,
+  });
+  await window.shownAt('/this-device/');
+  await waitFor(() => expect(readLastWorkspace(ACCOUNT_ID)).toBe(THIS_COMPUTER_LAST_PLACE));
+  rememberLastWorkspace(ACCOUNT_ID, ACME.id);
+
+  await userEvent.click(await screen.findByRole('link', { name: /Field notes/ }));
+  await window.shownAt(`/this-device/${OPENED_LAST.id}/`);
+  await waitFor(() => expect(readLastWorkspace(ACCOUNT_ID)).toBe(THIS_COMPUTER_LAST_PLACE));
+  cleanup();
+  queryClient.clear();
+
+  const next = await openDesktopWindow({
+    windowKind: 'main',
+    answers: opensNoBrain,
+    prepare: signedIn,
+  });
+
+  await next.shownAt(`/this-device/${OPENED_LAST.id}/`);
+});
+
+test("a signed-in person whose account can't be loaded is not offered to sign in on This Mac's empty Home", async () => {
+  retryReadsAtOnce();
+  const window = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: '/this-device/',
+    prepare: (endpoint) => {
+      signedInThisComputer(endpoint, [ACME], []);
+      endpoint.answerCloud('me.get', () => endpoint.stateAnswer('cloud_unreachable'));
+    },
+  });
+  await window.shownAt('/this-device/');
+
+  await screen.findByRole('heading', { name: 'Welcome to OpenKnowledge' });
+  await screen.findByText("Couldn't load account details.");
+  expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull();
 });
 
 test("leaving a workspace for This Mac, on a computer with no local brain, moves focus to the heading of This Mac's Home", async () => {

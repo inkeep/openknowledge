@@ -22,6 +22,7 @@ import { useAccountSessionEnded } from '@/lib/brain-session-ended';
 import { containsComposed, deepActiveElement } from '@/lib/focus-return';
 import { useWorkspacesBeingJoined } from '@/lib/invitations-for-you-actions';
 import { rememberThisComputerAsLastPlace } from '@/lib/last-open-brain';
+import { useActivePageAccountId } from '@/lib/page-account';
 import { cn } from '@/lib/utils';
 import { AccountSettingsNav } from './AccountSettingsNav';
 import { isPlainActivation, openShellPage } from './brain-switch';
@@ -71,9 +72,16 @@ export function ShellSidebarNav({ settingsReturn }: { settingsReturn: string | n
   const account = useSignedInAccount();
   const accountLoad = deriveShellListLoad(account);
   const accountEnded = useAccountSessionEnded();
-  const { place } = usePresentedRoute();
+  const { place, pagePath } = usePresentedRoute();
   const thisComputer = useThisComputerPlace(place);
-  const deviceChecklist = thisComputer?.current === true ? <ThisDeviceOnboardingCard /> : null;
+  const onThisComputer = thisComputer?.current === true;
+  const pageOfThisComputer = onThisComputer ? pagePath : null;
+  const signedInAccountId = useActivePageAccountId();
+  useEffect(() => {
+    if (pageOfThisComputer !== null && signedInAccountId !== null)
+      rememberThisComputerAsLastPlace(signedInAccountId);
+  }, [signedInAccountId, pageOfThisComputer]);
+  const deviceChecklist = onThisComputer ? <ThisDeviceOnboardingCard /> : null;
   return (
     <ShellSidebar aria-label={t`Workspace`}>
       {accountEnded || window.okDesktop?.config?.cloudServer === null ? (
@@ -341,10 +349,6 @@ function SignedInSidebar({
       return preserveSidebarFocusOnResize(layout, content);
     }
   }, [compactWorkspaceLayout]);
-
-  useEffect(() => {
-    if (onThisComputer) rememberThisComputerAsLastPlace(accountId);
-  }, [accountId, onThisComputer]);
 
   return (
     <>

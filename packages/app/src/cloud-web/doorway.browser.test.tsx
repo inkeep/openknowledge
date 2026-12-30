@@ -151,6 +151,34 @@ describe('the bare address for a signed-in member', () => {
     ).toBe(true);
   });
 
+  test('lands on the brain opened last in this browser, although another tab had gone to another workspace in between', async () => {
+    installed = installSettingsApi({
+      workspaces: [ACME, DOCS],
+      brains: [GUIDES, HANDBOOK, ROADMAP],
+    });
+    const lastOpenedInDocs = () =>
+      readLastOpenBrains({
+        accountId: SETTINGS_API_ACCOUNT.id,
+        workspaceId: DOCS.workspaceId,
+      }).browser;
+    const first = arriveAtTheBareAddress('/docs/handbook/');
+    expect(await findOpenedBrain(HANDBOOK)).toBeTruthy();
+    await waitFor(() => expect(lastOpenedInDocs()).toBe(HANDBOOK.brainId));
+    rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, ACME.workspaceId);
+
+    await first.navigate({
+      to: '/$workspace/$brain/',
+      params: { workspace: DOCS.alias, brain: GUIDES.alias },
+    });
+    expect(await findOpenedBrain(GUIDES)).toBeTruthy();
+    await waitFor(() => expect(lastOpenedInDocs()).toBe(GUIDES.brainId));
+    closePage();
+    queryClient.clear();
+
+    const next = arriveAtTheBareAddress();
+    await landsAt(next, '/docs/guides/');
+  });
+
   test('passes over a remembered workspace they are no longer in, to where they last opened a brain, and opens it', async () => {
     installed = installSettingsApi({
       workspaces: [DOCS, ACME],
