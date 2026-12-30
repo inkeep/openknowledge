@@ -22,6 +22,7 @@ const ACTIONS = {
   'dtolnay/rust-toolchain': CACHE_FREE,
   'taiki-e/install-action': CACHE_FREE,
   'linear/linear-release-action': CACHE_FREE,
+  'vercel/authenticate-cli-action': CACHE_FREE,
   'actions/cache': () => ['extract', 'save'],
   'actions/cache/restore': (inputs) =>
     isLiteralTrue(inputs['lookup-only']) ? ['lookup'] : ['extract'],

@@ -35,3 +35,7 @@ export function credentialReasons(workflow, job) {
 }
 
 export const holdsCredential = (workflow, job) => credentialReasons(workflow, job).length > 0;
+
+export function turboSecrets(workflow) {
+  return JSON.stringify(workflow).match(/TURBO_(?:TOKEN|REMOTE_CACHE_SIGNATURE_KEY)\b/gi) ?? [];
+}
