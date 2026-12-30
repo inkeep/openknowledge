@@ -105,13 +105,17 @@ function beforeEitherHearsTheOther(edits: () => void): void {
 
 function writersOn(
   markdown: string,
-  { withUndo = false, plugins = [] }: { withUndo?: boolean; plugins?: Plugin[] } = {},
+  {
+    withUndo = false,
+    plugins = [],
+    keepsAttributePositions = false,
+  }: { withUndo?: boolean; plugins?: Plugin[]; keepsAttributePositions?: boolean } = {},
 ): [Writer, Writer] {
   const seed = new Y.Doc();
   updateYFragment(
     seed,
     seed.getXmlFragment('default'),
-    schema.nodeFromJSON(mdManager.parse(markdown)),
+    schema.nodeFromJSON(mdManager.parse(markdown, { keepsAttributePositions })),
     { mapping: new Map(), isOMark: new Map() },
   );
   const docs = [new Y.Doc(), new Y.Doc()] as const;
@@ -846,6 +850,34 @@ describe('a moved paragraph in the shared document', () => {
     }
   });
 });
+
+test.each([
+  { typist: 'earlier', order: [1, 2] },
+  { typist: 'later', order: [2, 1] },
+])(
+  'the title a colleague gives a callout of an older page stays when the $typist writer types into the callout at that moment',
+  ({ order }) => {
+    const page = '<Callout title="Rope">\n\nBody\n\n</Callout>\n';
+    const writers = writersOn(page, { keepsAttributePositions: true });
+    const [typist, colleague] = writers;
+    [typist.doc.clientID, colleague.doc.clientID] = order as [number, number];
+    beforeEitherHearsTheOther(() => {
+      placeCaret(typist, 0, 1 + 'Body'.length);
+      type(typist, '!');
+      const next = schema.nodeFromJSON(mdManager.parse(page.replace('Rope', 'Anchor')));
+      const meta = { mapping: new Map(), isOMark: new Map() };
+      updateYFragment(colleague.doc, colleague.doc.getXmlFragment('default'), next, meta);
+    });
+    const titles = writers.map((writer) => {
+      const callout = freshReaderDoc(writer).child(0);
+      return [callout.textContent, callout.attrs.props.title, callout.attrs.attributes[0].value];
+    });
+    expect(titles).toEqual([
+      ['Body!', 'Anchor', 'Anchor'],
+      ['Body!', 'Anchor', 'Anchor'],
+    ]);
+  },
+);
 
 describe('a writer’s caret while another writer edits the page', () => {
   function expectGapBeforeFirst(writer: Writer, original: unknown, text: string): void {

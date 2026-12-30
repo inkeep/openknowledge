@@ -56,7 +56,8 @@ export function componentPropWarnings(
   if (!tagPattern(components).test(source)) return [];
   const byName = new Map(components.map((component) => [component.name, component]));
   const problems = new Map<ReferencedComponent, PropProblem[]>();
-  for (const node of writtenComponents(structureMdManager.parseWithFallback(source))) {
+  const page = structureMdManager.parseWithFallback(source, { keepsAttributePositions: true });
+  for (const node of writtenComponents(page)) {
     const component = byName.get(String(node.attrs?.componentName));
     if (component === undefined) continue;
     for (const attribute of writtenAttributes(node)) {

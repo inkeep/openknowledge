@@ -195,7 +195,7 @@ describe('a link into a Tabs block', () => {
     },
   );
 
-  test('followed from another panel, it leaves its panel open when another writer changes the line above', async () => {
+  test('followed from another panel, it leaves its panel open when another writer changes that panel and the line above', async () => {
     history.replaceState(null, '', '#/tabs-example.md');
     const { saved, anotherWriterSaves } = openMarkdownPage(
       `Above.\n\n${SOURCE.slice(SOURCE.indexOf('<Tabs')).replace('First panel content.', 'See [the other](#second-panel).')}`,
@@ -204,7 +204,7 @@ describe('a link into a Tabs block', () => {
     await page.getByText('the other').click();
     await expectSelected('Second');
     const drawnBefore = tab('Second').element();
-    anotherWriterSaves(saved().replace('Above.', '- Above.'));
+    anotherWriterSaves(saved().replace('Above.', '- Above.').replace('See [', 'Now see ['));
 
     await expect.poll(() => drawnBefore.isConnected).toBe(false);
     await nextFrame();
@@ -243,7 +243,7 @@ test('a page that begins with tabs opens on the first one, also when that holds 
   await expectSelected('First');
 });
 
-test('a tab stays open while its cursor waits for a field beside the page and another writer changes the line above', async () => {
+test('a tab stays open while its cursor waits for a field beside the page and another writer changes the tab beside it and the line above', async () => {
   const { saved, anotherWriterSaves } = openMarkdownPage(
     'Above.\n\n<Tabs>\n<Tab label="First">\n\nOne.\n\n</Tab>\n<Tab label="Second">\n\nTwo.\n\n</Tab>\n</Tabs>\n',
   );
@@ -253,7 +253,7 @@ test('a tab stays open while its cursor waits for a field beside the page and an
   onTestFinished(() => field.remove());
   field.focus();
   const drawnBefore = tab('Second').element();
-  anotherWriterSaves(saved().replace('Above.', '- Above.'));
+  anotherWriterSaves(saved().replace('Above.', '- Above.').replace('One.', 'One more.'));
 
   await expect.poll(() => drawnBefore.isConnected).toBe(false);
   await nextFrame();

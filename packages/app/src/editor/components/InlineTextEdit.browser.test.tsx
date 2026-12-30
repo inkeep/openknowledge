@@ -426,9 +426,14 @@ describe('while another writer changes the same Tabs block', () => {
     await expect.element(page.getByText('Rewritten.')).toBeVisible();
     anotherWriterSaves(tabsPage([FIRST, rewritten, THIRD], 'Later.'));
     await expect.poll(shownLabels).toHaveLength(3);
+    const twin = { ...SECOND, body: 'Twin.' };
+    anotherWriterSaves(tabsPage([FIRST, twin, rewritten, THIRD], 'Later.'));
+    await expect.poll(shownLabels).toHaveLength(4);
     await labelProperty.fill('Edited');
 
-    expect(saved()).toBe(tabsPage([FIRST, { ...rewritten, label: 'Edited' }, THIRD], 'Later.'));
+    expect(saved()).toBe(
+      tabsPage([FIRST, twin, { ...rewritten, label: 'Edited' }, THIRD], 'Later.'),
+    );
     await expect.element(tabProperties).toBeVisible();
     expect(shownTitles()).toEqual([]);
   });
@@ -440,7 +445,6 @@ describe('while another writer changes the same Tabs block', () => {
     for (const { open, tabs } of [
       { open: SECOND, tabs: [FIRST, relabeled, THIRD] },
       { open: relabeled, tabs: [FIRST, rewritten] },
-      { open: rewritten, tabs: [FIRST, { ...THIRD, body: 'Twin.' }, rewritten] },
     ]) {
       await openTabProperties(open.label);
 

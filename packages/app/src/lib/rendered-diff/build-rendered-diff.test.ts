@@ -431,11 +431,12 @@ describe('buildRenderedDiff', () => {
     ]);
   });
 
-  test('an edit in a code fence leaves the following component at its new source offset alone', () => {
-    const before = '~~~js\nconst weight = 4;\n~~~\n\n<Card position="left" />';
-    const result = ok(before, before.replace('4', '12'));
-    expect(changedText(result)).toEqual([['4', '12']]);
-    expect(result.afterDoc.lastChild?.attrs).not.toEqual(result.beforeDoc.lastChild?.attrs);
+  test.each([
+    ['a component', '<Card position="left" />'],
+    ['a sentence with a resized picture', 'Our kit <img src="kit.png" align="left" /> today.'],
+  ])('an edit in a code fence leaves %s below it alone', (_, below) => {
+    const before = `~~~js\nconst weight = 4;\n~~~\n\n${below}`;
+    expect(changedText(ok(before, before.replace('4', '12')))).toEqual([['4', '12']]);
     expect(counts(ok(before, before.replace('left', 'right')).changes)).toEqual({ ins: 1, del: 1 });
   });
 

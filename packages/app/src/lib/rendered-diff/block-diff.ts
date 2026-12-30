@@ -43,17 +43,9 @@ type Shape = { text: string } | { type: string; attrs: unknown; marks: unknown; 
 
 function comparisonAttrs(node: PMNode) {
   if (node.type.name === 'wikiLink') return { label: inlineText(node) };
-  const attrs = Object.fromEntries(
+  return Object.fromEntries(
     Object.entries(node.attrs).filter(([name]) => !isRepresentationAttribute(node.type.name, name)),
   );
-  if (node.type.name === 'jsxComponent' && Array.isArray(attrs.attributes)) {
-    attrs.attributes = attrs.attributes.map((attr: unknown) => {
-      if (!attr || typeof attr !== 'object' || !('position' in attr)) return attr;
-      const { position: _position, ...value } = attr;
-      return value;
-    });
-  }
-  return attrs;
 }
 
 function comparisonMark(mark: Mark) {

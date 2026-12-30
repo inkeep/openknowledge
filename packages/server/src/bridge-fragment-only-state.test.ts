@@ -43,9 +43,19 @@ const AUTHORED_NESTED_CALLOUTS =
   '<Callout type="info">\n\n<Callout type="warning">\n\nBob: started\n\n</Callout>\n\n</Callout>\n\nAfter.\n';
 const AUTHORED_CALLOUT_IN_LIST =
   '- Item one\n\n  <Callout type="info">\n\n  Bob: started\n\n  </Callout>\n\n- Item two\n';
+const RESIZED_PICTURE = '<img src="kit.png" alt="Kit" width="120" />';
+const PAGES_OF_LINES = {
+  'a list': (lines: readonly string[]) => `${lines.map((line) => `- ${line}`).join('\n')}\n`,
+  'a table': (lines: readonly string[]) =>
+    `| Task | Day |\n| --- | --- |\n${lines.map((line) => `| ${line} | 1 |`).join('\n')}\n`,
+  paragraphs: (lines: readonly string[]) => `${lines.join('\n\n')}\n`,
+};
 
-function parse(markdown: string): PMNode {
-  return schema.nodeFromJSON(mdManager.parseWithFallback(markdown));
+function parse(
+  markdown: string,
+  options?: Parameters<typeof mdManager.parseWithFallback>[1],
+): PMNode {
+  return schema.nodeFromJSON(mdManager.parseWithFallback(markdown, options));
 }
 
 function serialize(node: PMNode): string {
@@ -552,6 +562,36 @@ describe('a re-derive keeps a typist trailing space the Y.Text change did not to
 
     expectCarried(session, result, typist, BOB, 'Bob: started shipped ');
   });
+
+  test.each(
+    Object.entries(PAGES_OF_LINES).flatMap(([where, pageOf]) => [
+      { where, age: 'written now', pageOf, keepsAttributePositions: false },
+      { where, age: 'from before', pageOf, keepsAttributePositions: true },
+    ]),
+  )(
+    'behind a resized picture in $where of a page $age when a line is added above',
+    ({ pageOf, keepsAttributePositions }) => {
+      const lineOf = (who: string) => `${RESIZED_PICTURE} ${who}: started`;
+      const [alice, bob, carol, dana] = ['Alice', 'Bob', 'Carol', 'Dana'].map(lineOf);
+      const session = seeded(parse(pageOf([alice, bob, carol]), { keepsAttributePositions }));
+      const pictures = () =>
+        Array.from(
+          session.fragment.createTreeWalker(
+            (node) => node instanceof Y.XmlElement && node.nodeName === 'jsxInline',
+          ),
+          (picture) => (picture as Y.XmlElement).getAttributes(),
+        );
+      const stored = structuredClone(pictures());
+      const typist = typeAtEnd(session, BOB, ' shipped ');
+      const result = rederive(session, pageOf([dana, alice, `${bob} shipped`, carol]), [typist]);
+
+      expectCarried(session, result, typist, BOB, ' Bob: started shipped ');
+      expect(stored.map((picture) => JSON.stringify(picture).includes('"offset"'))).toEqual(
+        Array(3).fill(keepsAttributePositions),
+      );
+      expect(pictures().slice(1)).toEqual(stored);
+    },
+  );
 
   test('inside a canonical-form Callout when text after it changes', () => {
     const session = seeded(CANONICAL_CALLOUT);

@@ -61,6 +61,7 @@ import type { RespelledMarkup } from '../bridge/parse-equivalence.ts';
 import {
   createStructuralFreshnessChecker,
   type StructuralFreshnessChecker,
+  stripMdastPositions,
 } from '../bridge/structural-freshness.ts';
 import { imageWords } from '../comments/leaf-text.ts';
 import type { LinkStyle } from '../extensions/link-fidelity.ts';
@@ -163,6 +164,7 @@ interface ParseContext {
   resolveEmbed?: (target: string, sourcePath: string) => string | null;
   resolveSize?: (target: string, sourcePath: string) => number | null;
   sourcePath?: string;
+  keepsAttributePositions?: boolean;
 }
 
 type ParseContextHolder = { current: ParseContext };
@@ -571,6 +573,9 @@ function buildMdastToPmHandlers(
   const m = schema.marks;
 
   const handlers: Record<string, unknown> = {};
+
+  const attributesOf = ({ attributes }: MdxJsxFlowElement | MdxJsxTextElement) =>
+    parseCtx.current.keepsAttributePositions ? attributes : stripMdastPositions(attributes);
 
   if (n.paragraph) {
     handlers.paragraph = (node: Paragraph, _: MdastParent, state: MdastToPmState) => {
@@ -1023,7 +1028,7 @@ function buildMdastToPmHandlers(
         {
           componentName: descriptor.name === '*' ? name : descriptor.name,
           kind: 'element',
-          attributes: node.attributes,
+          attributes: attributesOf(node),
           sourceRaw: authoredSource ?? '',
           sourceDirty: false,
           props: structuredAttrs,
@@ -1061,7 +1066,7 @@ function buildMdastToPmHandlers(
         }
         return n.jsxInline.createAndFill({
           componentName: inlineDescriptor.name,
-          attributes: node.attributes,
+          attributes: attributesOf(node),
           sourceRaw: raw,
           sourceDirty: false,
           props: structuredAttrs,
