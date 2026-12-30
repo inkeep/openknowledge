@@ -465,8 +465,14 @@ interface PublicationFailedHold {
 
 type ProjectionStatus = Awaited<ReturnType<typeof LocalProjectionJournal.status>>;
 
+interface PageOfSave {
+  readonly id: DocId;
+  readonly path: DocumentPath;
+}
+
 interface SaveDuringPass {
-  readonly pages: readonly { readonly id: DocId; readonly path: DocumentPath }[];
+  readonly isWritten: () => Promise<boolean>;
+  readonly canBeWritten: () => boolean;
   readonly deadline: number;
   readonly end: (isWritten: boolean) => void;
 }
@@ -474,6 +480,11 @@ interface SaveDuringPass {
 interface CheckedFolder {
   readonly identity: FolderIdentity;
   readonly names: ReadonlySet<string>;
+}
+
+interface CommittedSoFar {
+  readonly operationId: number;
+  readonly catalogChanges: number;
 }
 
 interface ReportedPaths {
@@ -1605,8 +1616,38 @@ export class LocalFileSync {
     }
   }
 
-  async #passWithNothingToProject(): Promise<LocalFileSyncPass | undefined> {
+  async committedReachesDisk(budgetMs: number): Promise<boolean> {
+    const deadline = performance.now() + budgetMs;
+    try {
+      await this.#assertRoot();
+      const committed = await this.#committedSoFar();
+      const isWritten = async () => (await this.#passWithNothingToProject(committed)) !== undefined;
+      return (
+        (await isWritten()) ||
+        (await this.#endOfSaveDuringPass({ isWritten, canBeWritten: () => true, deadline })) ||
+        (await isWritten())
+      );
+    } catch (error) {
+      log.debug({ err: error }, 'Whether every committed change is on disk could not be checked');
+      return false;
+    }
+  }
+
+  async #committedSoFar(): Promise<CommittedSoFar> {
+    const catalogChanges = this.#catalogChanges;
+    const { rows } = await this.#options.db.query<{ operation_id: number | null }>(
+      'SELECT MAX(operation_id) AS operation_id FROM local_projection_obligations',
+    );
+    return { operationId: rows[0]?.operation_id ?? 0, catalogChanges };
+  }
+
+  async #passWithNothingToProject(
+    committed?: CommittedSoFar,
+  ): Promise<LocalFileSyncPass | undefined> {
     const { db, bindingId, gitFence } = this.#options;
+    const areCatalogChangesProjected = (): boolean =>
+      this.#projectedCatalogChanges !== undefined &&
+      this.#projectedCatalogChanges >= (committed?.catalogChanges ?? this.#catalogChanges);
     const last = this.#lastPass;
     const isDiskKnown =
       this.#passRunning ||
@@ -1616,7 +1657,7 @@ export class LocalFileSync {
       !isDiskKnown ||
       gitFence?.unchanged() === false ||
       this.#passFailed ||
-      this.#projectedCatalogChanges !== this.#catalogChanges ||
+      !areCatalogChangesProjected() ||
       !intakeLeftNothingHeld(last, NO_STANDING_CONFLICTS, this.#excluded)
     )
       return undefined;
@@ -1626,16 +1667,23 @@ export class LocalFileSync {
         return (
           binding === undefined ||
           tx.query(
-            `SELECT 1 FROM local_projection_obligations
-            WHERE binding_id = ? AND settled_at IS NULL AND superseded_by IS NULL LIMIT 1`,
-            [bindingId],
+            `SELECT 1 FROM local_projection_obligations waiting
+            WHERE binding_id = ? AND settled_at IS NULL AND superseded_by IS NULL
+              AND (? IS NULL OR (SELECT MAX(operation_id) FROM local_projection_obligations asked
+                WHERE asked.binding_id = waiting.binding_id
+                  AND asked.doc_id = waiting.doc_id AND asked.operation_id <= ?)
+                > COALESCE((SELECT MAX(operation_id) FROM local_projection_obligations written
+                  WHERE written.binding_id = waiting.binding_id
+                    AND written.doc_id = waiting.doc_id AND written.settled_at IS NOT NULL), 0))
+            LIMIT 1`,
+            [bindingId, committed?.operationId ?? null, committed?.operationId ?? null],
           ).rows.length > 0 ||
           CustodyStore.fromTransaction(tx).listPublications(binding.workspaceId).length > 0
         );
       },
       { mode: 'deferred' },
     );
-    if (isWaiting || this.#projectedCatalogChanges !== this.#catalogChanges) return undefined;
+    if (isWaiting || !areCatalogChangesProjected()) return undefined;
     return {
       accepted: 0,
       conflicts: [],
@@ -2873,15 +2921,26 @@ export class LocalFileSync {
       return id === undefined ? [] : [{ id, path }];
     });
     for (const { id } of pages) if (!(await this.#settleAppends(id, deadline))) return false;
-    if (await this.#areWritten(pages)) return true;
-    if (!this.#passRunning) return false;
+    const isWritten = () => this.#areWritten(pages);
+    return (
+      (await isWritten()) ||
+      this.#endOfSaveDuringPass({
+        isWritten,
+        canBeWritten: () => this.#keepTheirPaths(pages),
+        deadline,
+      })
+    );
+  }
+
+  #endOfSaveDuringPass(save: Omit<SaveDuringPass, 'end'>): Promise<boolean> {
+    if (!this.#passRunning) return Promise.resolve(false);
     const { promise, resolve } = Promise.withResolvers<boolean>();
-    this.#savesDuringPass.add({ pages, deadline, end: resolve });
+    this.#savesDuringPass.add({ ...save, end: resolve });
     this.#saveArrived = true;
     return promise;
   }
 
-  async #areWritten(pages: SaveDuringPass['pages']): Promise<boolean> {
+  async #areWritten(pages: readonly PageOfSave[]): Promise<boolean> {
     const { db, bindingId } = this.#options;
     for (const { id } of pages) {
       const { state } = await LocalProjectionJournal.status(db, bindingId, id);
@@ -2890,15 +2949,14 @@ export class LocalFileSync {
     return this.#keepTheirPaths(pages);
   }
 
-  #keepTheirPaths(pages: SaveDuringPass['pages']): boolean {
+  #keepTheirPaths(pages: readonly PageOfSave[]): boolean {
     return pages.every(({ id, path }) => this.#options.storage.docRegistry.idForPath(path) === id);
   }
 
   async #endAnsweredSaves(): Promise<void> {
     for (const save of this.#savesDuringPass) {
-      const isWritten = await this.#areWritten(save.pages);
-      if (!isWritten && this.#keepTheirPaths(save.pages) && performance.now() < save.deadline)
-        continue;
+      const isWritten = await save.isWritten();
+      if (!isWritten && save.canBeWritten() && performance.now() < save.deadline) continue;
       this.#savesDuringPass.delete(save);
       save.end(isWritten);
     }

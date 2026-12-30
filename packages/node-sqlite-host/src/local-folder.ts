@@ -643,7 +643,7 @@ async function openLocalFolderBrain(
   const persistence = local.storage.collaborationPersistence;
   const projection = createFolderProjection({
     drain: async (budgetMs) => (await persistence.drain?.(budgetMs, { stop: false })) ?? true,
-    hasNothingToProject: async () => (await local.files.nothingToProject()) !== undefined,
+    committedReachesDisk: (budgetMs) => local.files.committedReachesDisk(budgetMs),
     reconcile: (scope) =>
       scope === 'commits' ? local.files.project() : local.files.reconcileSettled(),
     stop: () => local.files.stopProjection(),
@@ -1125,8 +1125,7 @@ async function openLocalFolderBrain(
   }
   const projectCommitsSince = async (since: number): Promise<number> => {
     if (brainOpen !== undefined && brainOpen.phase().phase !== 'open') return since;
-    await projection.project(PROJECTION_DEADLINE_MS, since);
-    return projection.commits();
+    return projection.projectSince(PROJECTION_DEADLINE_MS, since);
   };
   const projectBeforeEachEvent = (response: Response, since: number): Response => {
     const source = response.body;

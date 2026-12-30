@@ -44,6 +44,7 @@ export interface FolderProjection {
   commits(): number;
   attempt(budgetMs: number, since?: number): Promise<BrainAttempt>;
   project(budgetMs: number, since: number | undefined): Promise<boolean>;
+  projectSince(budgetMs: number, since: number): Promise<number>;
   projectVerdict(budgetMs: number, since: number | undefined): Promise<ProjectionVerdict>;
   close(budgetMs: number): Promise<void>;
   settle(budgetMs: number): Promise<boolean>;
@@ -142,7 +143,7 @@ function describeRefusal(result: Exclude<PassResult, { readonly kind: 'projected
 
 export function createFolderProjection(options: {
   readonly drain: (budgetMs: number) => Promise<boolean>;
-  readonly hasNothingToProject?: () => Promise<boolean>;
+  readonly committedReachesDisk?: (budgetMs: number) => Promise<boolean>;
   readonly reconcile: (scope: PassScope) => Promise<LocalFileSyncPass>;
   readonly stop: () => void;
   readonly quiesce: () => Promise<unknown>;
@@ -324,7 +325,7 @@ export function createFolderProjection(options: {
       if (
         since !== undefined &&
         holding === undefined &&
-        (await options.hasNothingToProject?.()) === true
+        (await options.committedReachesDisk?.(budgetMs)) === true
       )
         return { outcome: 'current' };
       joined = join(since === undefined ? 'folder' : 'commits');
@@ -361,6 +362,11 @@ export function createFolderProjection(options: {
     projectVerdict,
     async project(budgetMs, since) {
       return (await projectVerdict(budgetMs, since)).settled;
+    },
+    async projectSince(budgetMs, since) {
+      const asked = commits;
+      await attempt(budgetMs, since);
+      return asked;
     },
     async settle(budgetMs) {
       const { outcome, drained } = await attempt(budgetMs, undefined);

@@ -79,7 +79,7 @@ test('a commit whose changes are already on disk is answered while a pass over t
   );
   const projection = createFolderProjection({
     drain: async () => true,
-    hasNothingToProject: async () => isOnDisk,
+    committedReachesDisk: async () => isOnDisk,
     reconcile,
     stop: () => undefined,
     quiesce: async () => undefined,
@@ -96,6 +96,23 @@ test('a commit whose changes are already on disk is answered while a pass over t
   folderPass.resolve(projected);
   await expect(Promise.all([wholeFolder, waiting])).resolves.toEqual([true, true]);
   expect(reconcile.mock.calls).toEqual([['folder'], ['commits']]);
+});
+
+test('a commit that lands while a caller waits does not count as projected for it', async () => {
+  const projection = createFolderProjection({
+    drain: async () => true,
+    committedReachesDisk: async () => {
+      projection.noteCommit();
+      return true;
+    },
+    reconcile: async () => projected,
+    stop: () => undefined,
+    quiesce: async () => undefined,
+  });
+  projection.noteCommit();
+
+  await expect(projection.projectSince(60_000, 0)).resolves.toBe(1);
+  expect(projection.commits()).toBe(2);
 });
 
 test('a pass that meets a gone folder refuses its caller without claiming a later pass retries', async () => {

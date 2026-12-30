@@ -1034,6 +1034,100 @@ test.each(['renamed', 'deleted'] as const)(
   },
 );
 
+test('a request is answered during a pass once its own changes are on disk, while somebody else keeps typing', async () => {
+  const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+  const text = '# Note\n\nSaved by an agent.\n';
+  const ended: string[] = [];
+  let isPassing = true;
+  let asking: Promise<{ reached: boolean; fileWhenAnswered: string }> | undefined;
+  let typing: Promise<void> | undefined;
+  onceTheWalkReaches(f, {
+    m: () => {
+      asking = (async () => {
+        await f.writeThroughApp(storedDocumentPath('a-note.md'), text);
+        const reached = await f.runtime.files.committedReachesDisk(30_000);
+        ended.push('request');
+        return { reached, fileWhenAnswered: await f.read('a-note.md') };
+      })();
+      typing = (async () => {
+        for (let key = 0; isPassing; key++) {
+          await f.writeThroughApp(storedDocumentPath('m/folder-3/page.md'), `# Page\n\n${key}\n`);
+          await setImmediate();
+        }
+      })();
+    },
+  });
+
+  await f.runtime.files.reconcile().finally(() => {
+    isPassing = false;
+    ended.push('pass');
+  });
+  await typing;
+
+  expect(await asking).toEqual({ reached: true, fileWhenAnswered: text });
+  expect(ended).toEqual(['request', 'pass']);
+});
+
+test('a request that a pass writes with its very last step is answered when the pass ends', async () => {
+  const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+  const text = '# Note\n\nSaved by an agent.\n';
+  let asking: Promise<boolean> | undefined;
+  const { drain } = LocalProjector.prototype;
+  vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(async function (
+    this: LocalProjector,
+    options,
+  ) {
+    if (options?.whileAttachmentsAreRead === undefined || asking !== undefined)
+      return drain.call(this, options);
+    await f.writeThroughApp(storedDocumentPath('a-note.md'), text);
+    asking = f.runtime.files.committedReachesDisk(30_000);
+    const { whileAttachmentsAreRead: _, ...withoutPauses } = options;
+    return drain.call(this, withoutPauses);
+  });
+
+  await f.runtime.files.reconcile();
+
+  expect(await asking).toBe(true);
+  expect(await f.read('a-note.md')).toBe(text);
+});
+
+test('a request whose page has a newer edit waiting is answered only once the file has both', async () => {
+  const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+  const name = storedDocumentPath('a-note.md');
+  const both = '# Note\n\nSaved by an agent.\n\nTyped after it.\n';
+  let asking: Promise<{ reached: boolean; fileWhenAnswered: string }> | undefined;
+  const { drain } = LocalProjector.prototype;
+  let overtaken = false;
+  vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(async function (
+    this: LocalProjector,
+    options,
+  ) {
+    if (options?.scope !== 'pages' || overtaken) return drain.call(this, options);
+    overtaken = true;
+    await f.writeThroughApp(name, both);
+    await f.runtime.project.db.query(
+      `UPDATE local_projection_obligations SET superseded_by = (SELECT MAX(operation_id) FROM local_projection_obligations)
+      WHERE settled_at IS NULL AND operation_id < (SELECT MAX(operation_id) FROM local_projection_obligations)`,
+    );
+    return { settled: 0, conflicts: [] };
+  });
+  onceTheWalkReaches(f, {
+    m: () => {
+      asking = (async () => {
+        await f.writeThroughApp(name, '# Note\n\nSaved by an agent.\n');
+        const reached = await f.runtime.files.committedReachesDisk(30_000);
+        return { reached, fileWhenAnswered: await f.read('a-note.md') };
+      })();
+    },
+    z: f.letAnEarlyWriteFallDue,
+  });
+
+  await f.runtime.files.reconcile();
+
+  expect(overtaken).toBe(true);
+  expect(await asking).toEqual({ reached: true, fileWhenAnswered: both });
+});
+
 test('attachments that a pass takes in leave nothing to project once it has ended', async () => {
   const f = await openFolder({ 'note.md': '# Note\n' });
   await writeFile(join(f.folder, 'picture.png'), 'picture');
