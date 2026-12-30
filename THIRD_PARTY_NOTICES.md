@@ -10220,7 +10220,7 @@ Homepage: https://babel.dev/docs/en/next/babel-core
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
-### `@babel/generator@7.29.8`
+### `@babel/generator@7.29.21`
 Homepage: https://babel.dev/docs/en/next/babel-generator
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
@@ -10280,8 +10280,18 @@ Homepage: https://github.com/babel/babel
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
+### `@babel/helper-string-parser@7.29.20`
+Homepage: https://babel.dev/docs/en/next/babel-helper-string-parser
+
+Copyright (c) 2014-present Sebastian McKenzie and other contributors
+
 ### `@babel/helper-string-parser@7.29.7`
 Homepage: https://babel.dev/docs/en/next/babel-helper-string-parser
+
+Copyright (c) 2014-present Sebastian McKenzie and other contributors
+
+### `@babel/helper-validator-identifier@7.29.20`
+Homepage: https://github.com/babel/babel
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
@@ -10299,6 +10309,16 @@ Copyright (c) 2014-present Sebastian McKenzie and other contributors
 Homepage: https://babel.dev/docs/en/next/babel-helpers
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors Copyright (c) 2014-present, Facebook, Inc. (ONLY ./src/helpers/regenerator* files)
+
+### `@babel/parser@7.29.20`
+Homepage: https://babel.dev/docs/en/next/babel-parser
+
+Copyright (C) 2012-2014 by various contributors (see AUTHORS)
+
+### `@babel/parser@7.29.21`
+Homepage: https://babel.dev/docs/en/next/babel-parser
+
+Copyright (C) 2012-2014 by various contributors (see AUTHORS)
 
 ### `@babel/parser@7.29.7`
 Homepage: https://babel.dev/docs/en/next/babel-parser
@@ -10347,6 +10367,11 @@ Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
 ### `@babel/traverse@7.29.7`
 Homepage: https://babel.dev/docs/en/next/babel-traverse
+
+Copyright (c) 2014-present Sebastian McKenzie and other contributors
+
+### `@babel/types@7.29.20`
+Homepage: https://babel.dev/docs/en/next/babel-types
 
 Copyright (c) 2014-present Sebastian McKenzie and other contributors
 
@@ -12223,6 +12248,11 @@ Homepage: https://github.com/rolldown/plugins/tree/main/packages/pluginutils#rea
 
 Copyright (c) 2026-present, rolldown/plugins repository contributors
 
+### `@rolldown/pluginutils@1.1.2`
+Homepage: https://github.com/rolldown/plugins/tree/main/packages/pluginutils#readme
+
+Copyright (c) 2026-present, rolldown/plugins repository contributors
+
 ### `@sec-ant/readable-stream@0.4.1`
 Homepage: https://github.com/Sec-ant/readable-stream
 
@@ -12378,8 +12408,8 @@ Homepage: https://github.com/shikijs/vscode-textmate
 
 Copyright (c) Microsoft Corporation
 
-### `@sinclair/typebox@0.27.10`
-Homepage: https://github.com/sinclairzx81/typebox-legacy
+### `@sinclair/typebox@0.27.12`
+Homepage: https://github.com/sinclairzx81/sinclair-typebox
 
 Copyright (c) 2017-2023 Haydn Paterson (sinclair) <haydn.developer@gmail.com>
 
@@ -13187,7 +13217,7 @@ Homepage: https://github.com/vitejs/devtools#readme
 
 Copyright (c) 2025-present, VoidZero Inc. and contributors
 
-### `@vitejs/plugin-vue@6.0.9`
+### `@vitejs/plugin-vue@6.1.2`
 Homepage: https://github.com/vitejs/vite-plugin-vue/tree/main/packages/plugin-vue#readme
 
 Copyright (c) 2019-present, Yuxi (Evan) You and Vite contributors
@@ -13227,32 +13257,22 @@ Homepage: https://github.com/vuejs/babel-plugin-jsx/tree/dev/packages/babel-plug
 
 Copyright (c) 2020-present vuejs
 
-### `@vue/compiler-core@3.5.33`
+### `@vue/compiler-core@3.5.47`
 Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-core#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/compiler-core@3.5.43`
-Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-core#readme
-
-Copyright (c) 2018-present, Yuxi (Evan) You
-
-### `@vue/compiler-dom@3.5.33`
+### `@vue/compiler-dom@3.5.47`
 Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-dom#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/compiler-dom@3.5.43`
-Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-dom#readme
-
-Copyright (c) 2018-present, Yuxi (Evan) You
-
-### `@vue/compiler-sfc@3.5.43`
+### `@vue/compiler-sfc@3.5.47`
 Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-sfc#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/compiler-ssr@3.5.43`
+### `@vue/compiler-ssr@3.5.47`
 Homepage: https://github.com/vuejs/core/tree/main/packages/compiler-ssr#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
@@ -13277,32 +13297,27 @@ Homepage: https://github.com/vuejs/language-tools
 
 Copyright (c) 2021-present Johnson Chu
 
-### `@vue/reactivity@3.5.43`
+### `@vue/reactivity@3.5.47`
 Homepage: https://github.com/vuejs/core/tree/main/packages/reactivity#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/runtime-core@3.5.43`
+### `@vue/runtime-core@3.5.47`
 Homepage: https://github.com/vuejs/core/tree/main/packages/runtime-core#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/runtime-dom@3.5.43`
+### `@vue/runtime-dom@3.5.47`
 Homepage: https://github.com/vuejs/core/tree/main/packages/runtime-dom#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/server-renderer@3.5.43`
+### `@vue/server-renderer@3.5.47`
 Homepage: https://github.com/vuejs/core/tree/main/packages/server-renderer#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
 
-### `@vue/shared@3.5.33`
-Homepage: https://github.com/vuejs/core/tree/main/packages/shared#readme
-
-Copyright (c) 2018-present, Yuxi (Evan) You
-
-### `@vue/shared@3.5.43`
+### `@vue/shared@3.5.47`
 Homepage: https://github.com/vuejs/core/tree/main/packages/shared#readme
 
 Copyright (c) 2018-present, Yuxi (Evan) You
@@ -13537,7 +13552,7 @@ Homepage: https://github.com/expressjs/body-parser
 
 Copyright (c) 2014 Jonathan Ong <me@jongleberry.com> Copyright (c) 2014-2015 Douglas Christopher Wilson <doug@somethingdoug.com>
 
-### `brace-expansion@5.0.13`
+### `brace-expansion@5.1.6`
 Homepage: https://github.com/juliangruber/brace-expansion
 
 Copyright Julian Gruber <julian@juliangruber.com>
@@ -13931,11 +13946,6 @@ Homepage: https://github.com/csstree/csstree
 
 Copyright (C) 2016-2026 by Roman Dvornov
 
-### `csstype@3.2.3`
-Homepage: https://github.com/frenic/csstype
-
-Copyright (c) 2017-2018 Fredrik Nicol
-
 ### `csstype@3.2.4`
 Homepage: https://github.com/frenic/csstype
 
@@ -14035,11 +14045,6 @@ Copyright (c) 2013-2018, Viacheslav Lotsmanov
 Homepage: https://github.com/TehShrike/deepmerge
 
 Copyright (c) 2012 James Halliday, Josh Duff, and other contributors
-
-### `default-browser@5.5.0`
-Homepage: https://github.com/sindresorhus/default-browser
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 
 ### `default-browser@5.5.1`
 Homepage: https://github.com/sindresorhus/default-browser
@@ -14281,7 +14286,7 @@ Homepage: https://expressjs.com/
 
 Copyright (c) 2009-2014 TJ Holowaychuk <tj@vision-media.ca> Copyright (c) 2013-2014 Roman Shtylman <shtylman+expressjs@gmail.com> Copyright (c) 2014-2015 Douglas Christopher Wilson <doug@somethingdoug.com>
 
-### `express-rate-limit@8.5.2`
+### `express-rate-limit@8.7.6`
 Homepage: https://github.com/express-rate-limit/express-rate-limit
 
 Copyright 2023 Nathan Friedly, Vedant K
@@ -14800,7 +14805,7 @@ Homepage: https://github.com/vasturiano/index-array-by
 
 Copyright (c) 2018 Vasco Asturiano
 
-### `inline-style-parser@0.2.9`
+### `inline-style-parser@0.2.11`
 Homepage: https://github.com/remarkablemark/inline-style-parser
 
 Copyright (c) 2012 TJ Holowaychuk <tj@vision-media.ca>
@@ -15040,12 +15045,12 @@ Homepage: https://github.com/lydell/js-tokens
 
 Copyright (c) 2014, 2015, 2016, 2017, 2018 Simon Lydell
 
-### `js-yaml@3.15.2`
+### `js-yaml@3.15.3`
 Homepage: https://github.com/nodeca/js-yaml
 
 Copyright (C) 2011-2015 by Vitaly Puzrin
 
-### `js-yaml@4.3.2`
+### `js-yaml@4.3.3`
 Homepage: https://github.com/nodeca/js-yaml
 
 Copyright (C) 2011-2015 by Vitaly Puzrin
@@ -15160,12 +15165,12 @@ Homepage: https://github.com/antonk52/lilconfig
 
 Copyright (c) 2022 Anton Kastritskiy
 
-### `linkify-it@5.0.2`
+### `linkify-it@5.0.4`
 Homepage: https://github.com/markdown-it/linkify-it
 
 Copyright (c) 2015 Vitaly Puzrin.
 
-### `linkify-it@6.1.0`
+### `linkify-it@6.1.2`
 Homepage: https://github.com/markdown-it/linkify-it
 
 Copyright (c) 2015 Vitaly Puzrin.
@@ -15275,12 +15280,12 @@ Homepage: https://github.com/serkodev/markdown-exit#readme
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin. Copyright (c) 2025 SerKo <https://github.com/serkodev>
 
-### `markdown-it@14.3.3`
+### `markdown-it@14.4.1`
 Homepage: https://github.com/markdown-it/markdown-it
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
 
-### `markdown-it@15.0.3`
+### `markdown-it@15.2.2`
 Homepage: https://github.com/markdown-it/markdown-it
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
@@ -16153,11 +16158,6 @@ Homepage: https://github.com/slevithan/oniguruma-to-es
 
 Copyright (c) 2024-2026 Steven Levithan
 
-### `open@11.0.0`
-Homepage: https://github.com/sindresorhus/open
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
-
 ### `open@11.0.4`
 Homepage: https://github.com/sindresorhus/open
 
@@ -16437,11 +16437,6 @@ Copyright 2014 Andrey Sitnik <andrey@sitnik.es>
 Homepage: https://github.com/postcss/postcss-selector-parser
 
 Copyright (c) Ben Briggs <beneb.info@gmail.com> (http://beneb.info)
-
-### `powershell-utils@0.1.0`
-Homepage: https://github.com/sindresorhus/powershell-utils
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 
 ### `powershell-utils@0.2.1`
 Homepage: https://github.com/sindresorhus/powershell-utils
@@ -17127,7 +17122,7 @@ Homepage: http://github.com/sql-js/sql.js
 Copyright (c) 2017 sql.js authors (see AUTHORS)
 Copyright 2017 Ryusei Yamaguchi
 
-### `srvx@1.0.5`
+### `srvx@1.0.11`
 Homepage: https://srvx.h3.dev
 
 Copyright (c) Pooya Parsa <pooya@pi0.io>
@@ -17727,7 +17722,7 @@ Homepage: https://github.com/microsoft/vscode-uri#readme
 
 Copyright (c) Microsoft
 
-### `vue@3.5.43`
+### `vue@3.5.47`
 Homepage: https://vuejs.org/
 
 Copyright (c) 2018-present, Yuxi (Evan) You
@@ -17781,11 +17776,6 @@ Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 Homepage: https://github.com/websockets/ws
 
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com> Copyright (c) 2013 Arnout Kazemier and contributors Copyright (c) 2016 Luigi Pinca and contributors
-
-### `wsl-utils@0.3.1`
-Homepage: https://github.com/sindresorhus/wsl-utils
-
-Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 
 ### `wsl-utils@1.0.1`
 Homepage: https://github.com/sindresorhus/wsl-utils
@@ -18963,11 +18953,11 @@ defined by the Mozilla Public License, v. 2.0.
 The following packages are under licenses that do not require attribution (BlueOak-1.0.0, 0BSD, WTFPL, Unlicense, CC0-1.0). Listed for completeness and traceability.
 
 - `@excalidraw/fractional-indexing@0.18.0-abeeaeb` — CC0-1.0
-- `@isaacs/nonrecursive-glob-match@1.1.0` — BlueOak-1.0.0
+- `@isaacs/nonrecursive-glob-match@1.1.13` — BlueOak-1.0.0
 - `isbot@5.2.2` — Unlicense
 - `isexe@3.1.5` — BlueOak-1.0.0
 - `mdn-data@2.27.1` — CC0-1.0
-- `minimatch@11.0.12` — BlueOak-1.0.0
+- `minimatch@11.0.28` — BlueOak-1.0.0
 - `robust-predicates@3.0.3` — Unlicense
 - `sax@1.6.0` — BlueOak-1.0.0
 - `tslib@1.14.1` — 0BSD
