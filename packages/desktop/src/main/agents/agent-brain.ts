@@ -144,6 +144,10 @@ export function agentBrainFor(input: {
   const command = input.cliCommandName;
   const oss = command === DESKTOP_PRODUCTS.oss.cliCommandName;
   const skillCommand = `Where a skill names another OpenKnowledge command, use \`${command}\` instead. `;
+  const shellCoverage =
+    `\`${command} exec '<bash command>'\` covers reading, searching and editing its pages, for example ` +
+    `\`${command} exec 'rg -l budget'\`, \`${command} exec 'cat notes/page.md'\` or ` +
+    `\`${command} exec 'sed -i s/Monday/Tuesday/ notes/page.md'\`; open \`--help\` only for something else. `;
   const noteFor = (folder: string) =>
     `The user's brain is "${input.name}", stored in OpenKnowledge. ${folder} ` +
     'When the user asks about their files, documents, or brain, they mean this ' +
@@ -151,6 +155,7 @@ export function agentBrainFor(input: {
     'pinned to it, so leave out `--brain`, also where a skill says to pass it; only `brains bind_folder` ' +
     `and \`brains delete\` need it, with the \`scope/name\` that \`${command} brains\` lists; ` +
     `"${input.name}" is a display name, not a value for \`--brain\`. ` +
+    shellCoverage +
     skillCommand +
     pageTextRule(command);
   const home = input.project.kind === 'home';

@@ -363,6 +363,39 @@ describe('agentBrainFor', () => {
     expect(note).not.toMatch(/already installed|no lookup/);
   });
 
+  test.skipIf(process.platform === 'win32')(
+    'the note of a brain chat shows how to search, read and edit, and each example reaches the command as one shell command',
+    () => {
+      const { note } = agentBrainFor({
+        home: HOME,
+        cliPath: '/app/ok.sh',
+        cliCommand: '/app/open-knowledge-cloud.sh',
+        cliCommandName: 'open-knowledge-cloud',
+        name: 'Wine',
+        project: CLOUD_BRAIN,
+        syncedFolder: null,
+      });
+      const bin = mkdtempSync(join(tmpdir(), 'ok-note-example-'));
+      onTestFinished(() => rmSync(bin, { recursive: true, force: true }));
+      writeFileSync(
+        join(bin, 'open-knowledge-cloud'),
+        '#!/bin/sh\n[ "$1 $#" = "exec 2" ] || exit 64\nprintf %s "$2"\n',
+        { mode: 0o755 },
+      );
+
+      const examples = [...note.matchAll(/`(open-knowledge-cloud exec (?!-)[^`<]+)`/g)];
+      const received = examples.map(
+        ([, example = '']) =>
+          spawnSync('bash', ['--norc', '-c', example], {
+            encoding: 'utf8',
+            env: { PATH: [bin, process.env.PATH].join(delimiter) },
+          }).stdout,
+      );
+
+      expect(received.map((command) => command.split(' ')[0])).toEqual(['rg', 'cat', 'sed']);
+    },
+  );
+
   test
     .skipIf(process.platform === 'win32')
     .each<[string, NodeJS.Platform, string, string, AgentBrainIdentity]>([
