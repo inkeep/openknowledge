@@ -1,15 +1,26 @@
 import { type Editor, Extension, isiOS, isMacOS } from '@tiptap/core';
-import { Fragment } from '@tiptap/pm/model';
+import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { NodeSelection, PluginKey, TextSelection } from '@tiptap/pm/state';
-import { dispatchAsOwnUndoStep } from '../undo-isolation.ts';
+import type { EditorView } from '@tiptap/pm/view';
+import { isSomebodyElseIn } from '../others-on-page.ts';
+import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
+import { writeToSharedPage } from '../ysync-positions.ts';
 import { listItemIntersectsSelection, normalizeList } from './list-editing-helpers.ts';
 
 export const blockMoveAnnouncementKey = new PluginKey<'up' | 'down'>('blockMoveAnnouncement');
 
+interface Swap {
+  readonly start: number;
+  readonly middle: number;
+  readonly end: number;
+}
+
+type DispatchMove = (tr: Transaction, swap: Swap | null) => void;
+
 function moveListItems(
   state: EditorState,
-  dispatch: ((tr: Transaction) => void) | undefined,
+  dispatch: DispatchMove | undefined,
   direction: -1 | 1,
 ): boolean | null {
   const { selection, doc } = state;
@@ -66,7 +77,10 @@ function moveListItems(
       ? NodeSelection.create(tr.doc, selection.from + offset)
       : TextSelection.create(tr.doc, selection.anchor + offset, selection.head + offset),
   );
-  dispatch(tr.scrollIntoView());
+  const isWholeBlock = wrap && movedWholeList;
+  const [first, last] = isWholeBlock ? [listPos, listPos + list.nodeSize] : [from, to];
+  const [start, middle, end] = direction === -1 ? [target, first, last] : [first, last, target];
+  dispatch(tr.scrollIntoView(), adjacent || isWholeBlock ? { start, middle, end } : null);
   return true;
 }
 
@@ -78,10 +92,7 @@ export function currentTopLevelBlock(state: EditorState): { from: number; to: nu
   return { from, to };
 }
 
-export function moveBlockUp(
-  state: EditorState,
-  dispatch: ((tr: Transaction) => void) | undefined,
-): boolean {
+export function moveBlockUp(state: EditorState, dispatch: DispatchMove | undefined): boolean {
   const movedItems = moveListItems(state, dispatch, -1);
   if (movedItems !== null) return movedItems;
   const block = currentTopLevelBlock(state);
@@ -96,14 +107,11 @@ export function moveBlockUp(
   const tr = state.tr.replaceWith(from - above.nodeSize, to, moving.addToEnd(above));
   const cursor = tr.doc.resolve(state.selection.from - above.nodeSize);
   tr.setSelection(TextSelection.near(cursor));
-  dispatch(tr.scrollIntoView());
+  dispatch(tr.scrollIntoView(), { start: from - above.nodeSize, middle: from, end: to });
   return true;
 }
 
-export function moveBlockDown(
-  state: EditorState,
-  dispatch: ((tr: Transaction) => void) | undefined,
-): boolean {
+export function moveBlockDown(state: EditorState, dispatch: DispatchMove | undefined): boolean {
   const movedItems = moveListItems(state, dispatch, 1);
   if (movedItems !== null) return movedItems;
   const block = currentTopLevelBlock(state);
@@ -118,8 +126,35 @@ export function moveBlockDown(
   const tr = state.tr.replaceWith(from, to + below.nodeSize, moving.addToStart(below));
   const cursor = tr.doc.resolve(state.selection.from + below.nodeSize);
   tr.setSelection(TextSelection.near(cursor));
-  dispatch(tr.scrollIntoView());
+  dispatch(tr.scrollIntoView(), { start: from, middle: to, end: to + below.nodeSize });
   return true;
+}
+
+function setBrowserSelectionAnew({ dom }: EditorView): void {
+  const selection = dom.ownerDocument.getSelection();
+  if (!selection?.anchorNode || !selection.focusNode || !dom.contains(selection.focusNode)) return;
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+}
+
+function pageWithoutTheUnwrittenSide(state: EditorState, swap: Swap): PmNode | null {
+  const { start, middle, end } = swap;
+  const isUpperWritten = isSomebodyElseIn(state, start, middle);
+  if (isUpperWritten === isSomebodyElseIn(state, middle, end)) return null;
+  const [from, to] = isUpperWritten ? [middle, end] : [start, middle];
+  return state.tr.delete(from, to).doc;
+}
+
+function dispatchKeepingWriters({ view }: Editor, direction: 'up' | 'down'): DispatchMove {
+  return (tr, swap) => {
+    const { state } = view;
+    const between = swap && pageWithoutTheUnwrittenSide(state, swap);
+    runAsOwnUndoStep(undoManagerOf(state), () => {
+      if (between) writeToSharedPage(state, [between, tr.doc]);
+      view.dispatch(tr.setMeta(blockMoveAnnouncementKey, direction));
+    });
+    setBrowserSelectionAnew(view);
+  };
 }
 
 function holdsKeyAtPageEdge({ state }: Editor): boolean {
@@ -132,13 +167,11 @@ export const BlockMover = Extension.create({
   addKeyboardShortcuts() {
     return {
       'Mod-Shift-ArrowUp': ({ editor }) =>
-        moveBlockUp(editor.state, (tr) =>
-          dispatchAsOwnUndoStep(editor.view, tr.setMeta(blockMoveAnnouncementKey, 'up')),
-        ) || holdsKeyAtPageEdge(editor),
+        moveBlockUp(editor.state, dispatchKeepingWriters(editor, 'up')) ||
+        holdsKeyAtPageEdge(editor),
       'Mod-Shift-ArrowDown': ({ editor }) =>
-        moveBlockDown(editor.state, (tr) =>
-          dispatchAsOwnUndoStep(editor.view, tr.setMeta(blockMoveAnnouncementKey, 'down')),
-        ) || holdsKeyAtPageEdge(editor),
+        moveBlockDown(editor.state, dispatchKeepingWriters(editor, 'down')) ||
+        holdsKeyAtPageEdge(editor),
     };
   },
 });

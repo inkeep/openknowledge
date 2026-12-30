@@ -1,6 +1,8 @@
+import type { Node as PmNode } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import {
   absolutePositionToRelativePosition,
+  getRelativeSelection,
   type ProsemirrorBinding,
   relativePositionToAbsolutePosition,
   ySyncPluginKey,
@@ -10,13 +12,27 @@ import { type Doc, RelativePosition, type XmlFragment } from 'yjs';
 export interface YSyncPositions {
   readonly doc: Doc;
   readonly type: XmlFragment;
-  readonly binding: ProsemirrorBinding;
+  readonly binding: ProsemirrorBinding & {
+    selectionBeforeEdit: ReturnType<typeof getRelativeSelection> | null;
+  };
 }
 
 export function ySyncPositions(state: EditorState): YSyncPositions | null {
   const sync: Partial<YSyncPositions> | undefined = ySyncPluginKey.getState(state);
   if (sync?.doc === undefined || sync.type === undefined || sync.binding === undefined) return null;
   return { doc: sync.doc, type: sync.type, binding: sync.binding };
+}
+
+export function writeToSharedPage(state: EditorState, pages: readonly PmNode[]): void {
+  const sync = ySyncPositions(state);
+  if (!sync) return;
+  const { binding, doc } = sync;
+  binding.mux(() => {
+    binding.selectionBeforeEdit = getRelativeSelection(binding, state);
+    doc.transact(() => {
+      for (const page of pages) binding._prosemirrorChanged(page);
+    }, ySyncPluginKey);
+  });
 }
 
 export function isYSyncTransaction(tr: Transaction): boolean {
