@@ -11401,6 +11401,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+### `@mermaid-js/language-service@13.0.0`
+Homepage: https://github.com/mermaid-js/mermaid
+
+Copyright (c) 2014 - 2026 Knut Sveidqvist
+
+### `@mermaid-js/language-service-codemirror@13.0.0`
+Homepage: https://github.com/mermaid-js/mermaid
+
+Copyright (c) 2014 - 2026 Knut Sveidqvist
+
 ### `@mermaid-js/mermaid-base@13.0.0`
 Homepage: https://github.com/mermaid-js/mermaid
 

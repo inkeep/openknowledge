@@ -1,4 +1,8 @@
-import { EditorSelection } from '@codemirror/state';
+import { startCompletion } from '@codemirror/autocomplete';
+import { toggleLineComment } from '@codemirror/commands';
+import { foldable } from '@codemirror/language';
+import { forEachDiagnostic, setDiagnosticsEffect } from '@codemirror/lint';
+import { EditorSelection, StateEffect } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { act, cleanup, waitFor, within } from '@testing-library/react';
@@ -15,6 +19,7 @@ import { getFullPageCmEntryForDoc, getMarkdownSourceViewForDoc } from '@/editor/
 import { __resetSyncPromiseCache } from '@/editor/sync-promise';
 import { ConflictsProvider } from '@/hooks/use-conflicts';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { isNoticeActive, toast, toastId } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { EditorActivityPool } from './EditorActivityPool';
 import {
@@ -24,6 +29,7 @@ import {
 } from './MermaidDocEditor';
 import { expectPageListDoublesToConform } from './page-list-contract.test-helper';
 import { pageListDouble } from './page-list-double.test-helper';
+import { sourceUndoManager } from './text-source-collab';
 
 const pool = vi.hoisted(() => ({
   entries: [] as Array<{
@@ -216,6 +222,287 @@ async function scrolledLongDiagramWorkspace() {
 
   return { ...workspace, topLine };
 }
+
+const grammarWait = { timeout: 10_000 };
+
+function publishedDiagnostics(view: EditorView) {
+  const items: { from: number; source: string | undefined; severity: string }[] = [];
+  forEachDiagnostic(view.state, (diagnostic, from) => {
+    items.push({ from, source: diagnostic.source, severity: diagnostic.severity });
+  });
+  return items;
+}
+
+async function failSequenceOnce(reason = 'offline') {
+  const { firstPartyFacets } = await import('@mermaid-js/language-service');
+  const sequence = firstPartyFacets.find((entry) => entry.type === 'sequence');
+  if (!sequence?.load) throw new Error('Missing sequence grammar');
+  const load = vi.spyOn(sequence, 'load').mockRejectedValueOnce(new Error(reason));
+  onTestFinished(() => load.mockRestore());
+  return load;
+}
+
+test('keyboard commands show and announce Mermaid help and syntax errors without moving focus', async () => {
+  const { view } = await diagramWorkspace('flowchart LR\n  A[Draft');
+  await expect
+    .poll(() => view.dom.querySelector('.cm-lintRange-error'), grammarWait)
+    .not.toBeNull();
+  view.focus();
+  view.dispatch({ selection: { anchor: 3 } });
+  await userEvent.keyboard('{F1}');
+  await expect
+    .poll(() => view.dom.querySelector('.cm-mermaid-hover')?.textContent)
+    .toContain('flowchart');
+  expect(view.dom.querySelector('.cm-announced')?.textContent).toContain('flowchart');
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => view.dom.querySelector('.cm-mermaid-hover')).toBeNull();
+  await userEvent.keyboard('{F8}');
+  await expect
+    .poll(() => view.dom.querySelector('.cm-tooltip-lint')?.textContent)
+    .toContain('Unclosed');
+  expect(view.dom.querySelector('.cm-announced')?.textContent).toContain('Unclosed');
+  expect(document.activeElement).toBe(view.contentDOM);
+  const selection = view.state.selection;
+  expect(selection.main.empty).toBe(false);
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(() => view.dom.querySelector('.cm-tooltip-lint')).toBeNull();
+  expect(view.state.selection.eq(selection)).toBe(true);
+});
+
+test('F1 shows the diagnosis at the end of an underlined word', async () => {
+  const { view } = await diagramWorkspace('flowchrt LR');
+  await expect
+    .poll(() => view.dom.querySelector('.cm-lintRange-error'), grammarWait)
+    .not.toBeNull();
+  view.focus();
+  view.dispatch({ selection: { anchor: 'flowchrt'.length } });
+  await userEvent.keyboard('{F1}');
+  await expect
+    .poll(() => view.dom.querySelector('.cm-tooltip-lint')?.textContent)
+    .toContain('flowchrt');
+  expect(view.dom.querySelector('.cm-announced')?.textContent).toContain('flowchrt');
+});
+
+test('a duplicate commit offers a jump back to the original declaration', async () => {
+  const { view } = await diagramWorkspace('gitGraph\n  commit id: "same"\n  commit id: "same"');
+  await expect
+    .poll(() => publishedDiagnostics(view).map((d) => d.source), grammarWait)
+    .toContain('GIT_DUPLICATE_ID');
+  view.focus();
+  await userEvent.keyboard('{F8}');
+  const jump = await within(view.dom).findByRole('button', { name: /Line 2, column/ });
+  await userEvent.click(jump);
+  expect(view.state.doc.lineAt(view.state.selection.main.head).number).toBe(2);
+});
+
+test('keyword help reads separate paragraphs as separate phrases', async () => {
+  const { view } = await diagramWorkspace('---\ntitle: Test\n---\nflowchart LR\n A --> B');
+  const { hoverAt } = await import('@mermaid-js/language-service-codemirror');
+  await expect.poll(() => hoverAt(view.state, 6)?.markdown, grammarWait).toContain('diagram title');
+  view.focus();
+  view.dispatch({ selection: { anchor: 6 } });
+  await userEvent.keyboard('{F1}');
+  expect(view.dom.querySelector('.cm-announced')?.textContent).toMatch(/title\s+The diagram title/);
+});
+
+test('a peer changing the diagram type closes the previous completion menu', async () => {
+  const { view, ytext } = await diagramWorkspace('flowchart LR\n  subg');
+  const { hoverAt } = await import('@mermaid-js/language-service-codemirror');
+  await expect.poll(() => hoverAt(view.state, 2)?.markdown, grammarWait).toContain('flowchart');
+  view.focus();
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  startCompletion(view);
+  const menu = within(view.dom);
+  expect(await menu.findByRole('option', { name: /subgraph/ })).toBeVisible();
+  await act(async () => {
+    ytext.doc?.transact(() => {
+      ytext.delete(0, 'flowchart LR'.length);
+      ytext.insert(0, 'sequenceDiagram');
+    });
+  });
+  expect(menu.queryByRole('option', { name: /subgraph/ })).toBeNull();
+  expect(ytext.toString()).toBe('sequenceDiagram\n  subg');
+  await expect
+    .poll(() => hoverAt(view.state, 2)?.markdown, grammarWait)
+    .toContain('sequenceDiagram');
+});
+
+test('retries a failed grammar load on the next edit in the same source pane', async () => {
+  const { hoverAt } = await import('@mermaid-js/language-service-codemirror');
+  const reload = toastId('mermaid-source-stale-chunk');
+  onTestFinished(() => toast.clear(reload));
+  const load = await failSequenceOnce('Failed to fetch dynamically imported module: sequence.js');
+  const { view } = await diagramWorkspace('sequenceDiagram\n  A->>B: hello');
+  await expect
+    .poll(() => view.dom.querySelector('.cm-panels')?.textContent, grammarWait)
+    .toContain('Some Mermaid syntax checks are unavailable');
+  const announcement = view.dom.querySelector('.cm-announced');
+  expect(announcement?.getAttribute('aria-live')).toBe('polite');
+  expect(announcement?.textContent).toContain('Some Mermaid syntax checks are unavailable');
+  expect(isNoticeActive(reload, 'until-closed')).toBe(true);
+  await act(() => dynamicActivate('fr'));
+  expect(view.dom.querySelector('.cm-panels')?.textContent).toContain('vérifications');
+  expect(announcement?.textContent).toContain('vérifications');
+  await act(() => dynamicActivate('en'));
+  expect(load).toHaveBeenCalledTimes(1);
+  view.dispatch({ changes: { from: view.state.doc.length, insert: '!' } });
+  await expect
+    .poll(() => hoverAt(view.state, 2)?.markdown, grammarWait)
+    .toContain('sequenceDiagram');
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(view.dom.textContent).not.toContain('Some Mermaid syntax checks are unavailable');
+  expect(announcement?.textContent).toContain('Mermaid syntax checks are available again');
+  expect(isNoticeActive(reload)).toBe(false);
+});
+
+test('a diagram without grammar support does not suggest retrying a download', async () => {
+  const { view } = await diagramWorkspace('zenuml\n  Alice->Bob: Hi');
+  await expect
+    .poll(() => view.dom.querySelector('.cm-announced')?.textContent, grammarWait)
+    .toContain('not supported');
+  expect(view.dom.textContent).not.toMatch(/retry|reload/i);
+});
+
+test('a failed starter grammar is retried while finishing the diagram header', async () => {
+  await failSequenceOnce();
+  const { view } = await diagramWorkspace('seq');
+  await expect
+    .poll(() => view.dom.textContent, grammarWait)
+    .toContain('Some Mermaid syntax checks are unavailable');
+  view.dispatch({ changes: { from: 3, insert: 'u' }, selection: { anchor: 4 } });
+  await expect
+    .poll(() => view.dom.textContent, grammarWait)
+    .not.toContain('Some Mermaid syntax checks are unavailable');
+  view.focus();
+  startCompletion(view);
+  expect(await within(view.dom).findByRole('option', { name: /sequenceDiagram/ })).toBeVisible();
+});
+
+test('a failed embedded grammar keeps the outer help and never shows the loader error', async () => {
+  const { hoverAt } = await import('@mermaid-js/language-service-codemirror');
+  const load = await failSequenceOnce();
+  const retry = Promise.withResolvers<void>();
+  load.mockImplementationOnce(async () => {
+    await retry.promise;
+    throw new Error('still offline');
+  });
+  onTestFinished(() => retry.resolve());
+  const { view } = await diagramWorkspace(
+    'flowchart LR\n  mermaid login["Login"] {\n    sequenceDiagram\n    A->>B: Hello\n  }',
+  );
+  await expect
+    .poll(() => view.dom.textContent, grammarWait)
+    .toContain('Some Mermaid syntax checks are unavailable');
+  expect(hoverAt(view.state, 2)?.markdown).toContain('flowchart');
+  expect(view.dom.querySelector('.cm-lintRange-warning')).toBeNull();
+  view.focus();
+  const end = view.state.doc.length;
+  view.dispatch({ changes: { from: end, insert: '\n  subg' }, selection: { anchor: end + 7 } });
+  await expect.poll(() => load.mock.calls.length, grammarWait).toBe(2);
+  startCompletion(view);
+  const option = await within(view.dom).findByRole('option', { name: /subgraph/ });
+  const refreshed = Promise.withResolvers<void>();
+  view.dispatch({
+    effects: StateEffect.appendConfig.of(
+      EditorView.updateListener.of((update) => {
+        if (update.transactions.some((tr) => tr.effects.some((e) => e.is(setDiagnosticsEffect))))
+          refreshed.resolve();
+      }),
+    ),
+  });
+  retry.resolve();
+  await refreshed.promise;
+  expect(option).toBeVisible();
+  await userEvent.click(option);
+  expect(view.state.doc.toString()).toMatch(/subgraph$/);
+});
+
+test('Mermaid suggests headers in a new file and flags a misspelled header', async () => {
+  const { view, ytext } = await diagramWorkspace('');
+  const { mermaidSnapshot } = await import('@mermaid-js/language-service-codemirror');
+  await expect
+    .poll(() => mermaidSnapshot(view.state)?.completions(0).length, grammarWait)
+    .toBeGreaterThan(0);
+  expect(view.dom.querySelector('.cm-lintPoint-error')).toBeNull();
+  view.focus();
+  startCompletion(view);
+  expect(await within(view.dom).findByRole('option', { name: /^flowchart$/ })).toBeVisible();
+  await userEvent.keyboard('{Escape}flowch');
+  startCompletion(view);
+  const option = await within(view.dom).findByRole('option', { name: /^flowchart$/ });
+  await userEvent.click(option);
+  await expect.poll(() => ytext.toString()).toBe('flowchart');
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'flowchrt LR' } });
+  await expect.poll(() => view.dom.querySelector('.cm-lintRange-error')).not.toBeNull();
+});
+
+test('Mermaid loads the grammar inside a flowchart when a block is pasted', async () => {
+  const { view } = await diagramWorkspace('flowchart LR\n  A --> B');
+  const { hoverAt, lintDiagnostics } = await import('@mermaid-js/language-service-codemirror');
+  await expect.poll(() => hoverAt(view.state, 2)?.markdown, grammarWait).toContain('flowchart');
+  const block = '\n  mermaid login["Login"] {\n    sequenceDiagram\n    Alice->>Bob: Hello\n  }';
+  view.dispatch({ changes: { from: view.state.doc.length, insert: block } });
+  await expect.poll(() => lintDiagnostics(view.state), grammarWait).toEqual([]);
+  const arrow = view.state.doc.toString().indexOf('->>');
+  view.dispatch({ changes: { from: arrow, to: arrow + 3, insert: ' ??? ' } });
+  await expect
+    .poll(() => publishedDiagnostics(view).some((d) => d.from >= arrow && d.severity === 'error'))
+    .toBe(true);
+});
+
+test('checks an embedded diagram when its header ends with a comment', async () => {
+  const code = 'flowchart LR\n  mermaid box["Map"] {\n    cynefin%% note\n    complex: Probe\n  }';
+  const { view } = await diagramWorkspace(code);
+  await expect
+    .poll(() => publishedDiagnostics(view).map((d) => d.source), grammarWait)
+    .toContain('UNEXPECTED_CHARACTER');
+  expect(view.dom.textContent).not.toContain('Some Mermaid syntax checks are unavailable');
+});
+
+test('Mermaid source explains syntax errors, completes a statement and follows a new diagram type', async () => {
+  const { view, ytext } = await diagramWorkspace('flowchart LR\n  A[Draft');
+  const manager = sourceUndoManager(view);
+  if (!manager) throw new Error('No source history');
+  manager.captureTimeout = 60_000;
+  const error = () => view.dom.querySelector('.cm-lintRange-error');
+  await expect.poll(error, grammarWait).not.toBeNull();
+  view.focus();
+  view.dispatch({ selection: { anchor: view.state.doc.length } });
+  await userEvent.keyboard(']');
+  await expect.poll(error).toBeNull();
+  expect(ytext.toString()).toBe('flowchart LR\n  A[Draft]');
+
+  view.dispatch({
+    changes: { from: view.state.doc.length, insert: '\n  subg' },
+    selection: { anchor: view.state.doc.length + 7 },
+  });
+  startCompletion(view);
+  const option = await within(view.dom).findByRole('option', { name: /subgraph/ });
+  await userEvent.click(option);
+  await expect.poll(() => ytext.toString()).toBe('flowchart LR\n  A[Draft]\n  subgraph');
+  await userEvent.keyboard(`{${MOD}>}z{/${MOD}}`);
+  await expect.poll(() => ytext.toString()).toBe('flowchart LR\n  A[Draft]\n  subg');
+
+  await act(async () => {
+    ytext.delete(0, ytext.length);
+    ytext.insert(0, 'sequenceDiagram\n  loop retry\n    Alice->>Bob: Hello\n  end');
+  });
+  await expect.poll(error).toBeNull();
+  const { hoverAt } = await import('@mermaid-js/language-service-codemirror');
+  await expect
+    .poll(() => hoverAt(view.state, 2)?.markdown, grammarWait)
+    .toContain('sequenceDiagram');
+  const loop = view.state.doc.line(2);
+  expect(foldable(view.state, loop.from, loop.to)).not.toBeNull();
+  expect(within(view.dom).getByTitle('Fold line')).toBeVisible();
+  await userEvent.hover(await within(view.contentDOM).findByText('sequenceDiagram'));
+  await expect
+    .poll(() => view.dom.querySelector('.cm-mermaid-hover')?.textContent)
+    .toContain('sequenceDiagram');
+  view.dispatch({ selection: { anchor: loop.from } });
+  expect(toggleLineComment(view)).toBe(true);
+  expect(view.state.doc.line(2).text).toContain('%% loop retry');
+});
 
 test('a source-mode Mermaid document keeps its scroll position when its tab is hidden and shown again', async () => {
   const { topLine, paneMount, parkingHost, show } = await scrolledLongDiagramWorkspace();

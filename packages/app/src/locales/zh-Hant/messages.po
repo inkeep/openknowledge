@@ -7304,6 +7304,9 @@ msgstr "放大檢視圖片: {alt}"
 msgid "Expanded graph mode"
 msgstr "關係圖展開模式"
 
+msgid "Expected: {0}"
+msgstr "預期內容：{0}"
+
 msgid "Expired"
 msgstr "已過期"
 
@@ -9901,6 +9904,12 @@ msgstr "Mermaid 圖表顯示失敗。"
 
 msgid "Mermaid file suggestions"
 msgstr "Mermaid 檔案建議"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "Mermaid 語法檢查已恢復。"
+
+msgid "Mermaid syntax help"
+msgstr "Mermaid 語法說明"
 
 msgid "Message {agentName}"
 msgstr "傳訊息給 {agentName}"
@@ -14709,6 +14718,9 @@ msgstr "顯示「檔案」"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "顯示「檔案」（{sidebarShortcutLabel}）"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "顯示游標所在位置的說明（F1），或跳到下一個問題（F8）。"
+
 msgid "Show hidden files"
 msgstr "顯示隱藏的檔案"
 
@@ -15189,6 +15201,9 @@ msgstr "有些條目需要先處理，這個大腦才能移動。請檢視後再
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "部分連結在已發布的頁面上顯示為純文字。分享前請檢查頁面。"
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "目前無法執行部分 Mermaid 語法檢查。請編輯文字再試一次。"
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "{since} 之後的部分訊息在聊天記錄中遺失。"
@@ -15814,6 +15829,9 @@ msgstr "同步來源"
 
 msgid "Syncs from <0/>"
 msgstr "從 <0/> 同步"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "這類圖表不支援語法檢查。"
 
 msgid "System"
 msgstr "跟隨系統"

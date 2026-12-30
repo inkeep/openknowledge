@@ -7304,6 +7304,9 @@ msgstr "Perbesar gambar: {alt}"
 msgid "Expanded graph mode"
 msgstr "Mode graf terbentang"
 
+msgid "Expected: {0}"
+msgstr "Yang diharapkan: {0}"
+
 msgid "Expired"
 msgstr "Kedaluwarsa"
 
@@ -9901,6 +9904,12 @@ msgstr "Diagram Mermaid gagal dirender."
 
 msgid "Mermaid file suggestions"
 msgstr "Saran file Mermaid"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "Pemeriksaan sintaks Mermaid tersedia kembali."
+
+msgid "Mermaid syntax help"
+msgstr "Bantuan sintaks Mermaid"
 
 msgid "Message {agentName}"
 msgstr "Kirim pesan ke {agentName}"
@@ -14709,6 +14718,9 @@ msgstr "Tampilkan Berkas"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "Tampilkan Berkas ({sidebarShortcutLabel})"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "Tampilkan bantuan di posisi kursor (F1) atau buka masalah berikutnya (F8)."
+
 msgid "Show hidden files"
 msgstr "Tampilkan berkas tersembunyi"
 
@@ -15189,6 +15201,9 @@ msgstr "Beberapa item perlu ditangani sebelum otak ini bisa dipindahkan. Tinjau,
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "Beberapa tautan ditampilkan sebagai teks biasa di halaman yang diterbitkan. Tinjau halaman sebelum membagikannya."
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "Beberapa pemeriksaan sintaks Mermaid tidak tersedia. Edit teks untuk mencoba lagi."
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "Sebagian pesan setelah {since} tidak ada di riwayatnya."
@@ -15814,6 +15829,9 @@ msgstr "Sinkronisasi dari"
 
 msgid "Syncs from <0/>"
 msgstr "Disinkronkan dari <0/>"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "Pemeriksaan sintaks tidak didukung untuk jenis diagram ini."
 
 msgid "System"
 msgstr "Sistem"

@@ -7306,6 +7306,9 @@ msgstr "Развернуть изображение: {alt}"
 msgid "Expanded graph mode"
 msgstr "Режим развёрнутого графа"
 
+msgid "Expected: {0}"
+msgstr "Ожидается: {0}"
+
 msgid "Expired"
 msgstr "Срок истёк"
 
@@ -9903,6 +9906,12 @@ msgstr "Не удалось отобразить диаграмму Mermaid."
 
 msgid "Mermaid file suggestions"
 msgstr "Предлагаемые файлы Mermaid"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "Проверка синтаксиса Mermaid снова доступна."
+
+msgid "Mermaid syntax help"
+msgstr "Справка по синтаксису Mermaid"
 
 msgid "Message {agentName}"
 msgstr "Сообщение для агента {agentName}"
@@ -14711,6 +14720,9 @@ msgstr "Показать файлы"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "Показать файлы ({sidebarShortcutLabel})"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "Показать справку в позиции курсора (F1) или перейти к следующей проблеме (F8)."
+
 msgid "Show hidden files"
 msgstr "Показывать скрытые файлы"
 
@@ -15191,6 +15203,9 @@ msgstr "Некоторые элементы требуют внимания, п�
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "Некоторые ссылки на опубликованной странице показаны обычным текстом. Проверьте страницу, прежде чем делиться ею."
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "Некоторые проверки синтаксиса Mermaid недоступны. Измените текст, чтобы повторить попытку."
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "В истории этого чата нет некоторых сообщений после {since}."
@@ -15816,6 +15831,9 @@ msgstr "Источник синхронизации"
 
 msgid "Syncs from <0/>"
 msgstr "Синхронизируется с <0/>"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "Для этого типа диаграмм проверка синтаксиса не поддерживается."
 
 msgid "System"
 msgstr "Системная"

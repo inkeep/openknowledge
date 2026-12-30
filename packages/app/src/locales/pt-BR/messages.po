@@ -7304,6 +7304,9 @@ msgstr "Ampliar a imagem: {alt}"
 msgid "Expanded graph mode"
 msgstr "Modo de grafo expandido"
 
+msgid "Expected: {0}"
+msgstr "Esperado: {0}"
+
 msgid "Expired"
 msgstr "Expirado"
 
@@ -9901,6 +9904,12 @@ msgstr "Falha ao renderizar o diagrama do Mermaid."
 
 msgid "Mermaid file suggestions"
 msgstr "Sugestões de arquivos Mermaid"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "As verificações de sintaxe do Mermaid estão disponíveis novamente."
+
+msgid "Mermaid syntax help"
+msgstr "Ajuda de sintaxe do Mermaid"
 
 msgid "Message {agentName}"
 msgstr "Enviar mensagem para {agentName}"
@@ -14709,6 +14718,9 @@ msgstr "Mostrar Arquivos"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "Mostrar Arquivos ({sidebarShortcutLabel})"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "Mostrar a ajuda na posição do cursor (F1) ou ir para o próximo problema (F8)."
+
 msgid "Show hidden files"
 msgstr "Mostrar os arquivos ocultos"
 
@@ -15189,6 +15201,9 @@ msgstr "Alguns itens precisam de atenção antes que este cérebro possa ser mov
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "Alguns links são exibidos como texto simples na página publicada. Revise a página antes de compartilhá-la."
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "Algumas verificações de sintaxe do Mermaid estão indisponíveis. Edite o texto para tentar novamente."
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "Algumas mensagens depois de {since} estão faltando no histórico."
@@ -15814,6 +15829,9 @@ msgstr "Sincroniza de"
 
 msgid "Syncs from <0/>"
 msgstr "Sincroniza a partir de <0/>"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "A verificação de sintaxe não é compatível com este tipo de diagrama."
 
 msgid "System"
 msgstr "Sistema"

@@ -7304,6 +7304,9 @@ msgstr "Agrandir l'image: {alt}"
 msgid "Expanded graph mode"
 msgstr "Mode graphe développé"
 
+msgid "Expected: {0}"
+msgstr "Éléments attendus : {0}"
+
 msgid "Expired"
 msgstr "Expirée"
 
@@ -9901,6 +9904,12 @@ msgstr "Le rendu du diagramme Mermaid a échoué."
 
 msgid "Mermaid file suggestions"
 msgstr "Suggestions de fichiers Mermaid"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "Les vérifications de syntaxe Mermaid sont de nouveau disponibles."
+
+msgid "Mermaid syntax help"
+msgstr "Aide à la syntaxe Mermaid"
 
 msgid "Message {agentName}"
 msgstr "Envoyer un message à {agentName}"
@@ -14709,6 +14718,9 @@ msgstr "Afficher les fichiers"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "Afficher les fichiers ({sidebarShortcutLabel})"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "Afficher l’aide à l’emplacement du curseur (F1) ou passer au problème suivant (F8)."
+
 msgid "Show hidden files"
 msgstr "Afficher les fichiers masqués"
 
@@ -15189,6 +15201,9 @@ msgstr "Certains éléments sont à régler avant que ce cerveau puisse être d�
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "Certains liens s’affichent en texte brut sur la page publiée. Vérifiez la page avant de la partager."
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "Certaines vérifications de syntaxe Mermaid sont indisponibles. Modifiez le texte pour réessayer."
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "Certains messages postérieurs à {since} manquent dans son historique."
@@ -15814,6 +15829,9 @@ msgstr "Synchronisation depuis"
 
 msgid "Syncs from <0/>"
 msgstr "Se synchronise depuis <0/>"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "La vérification de la syntaxe n’est pas prise en charge pour ce type de diagramme."
 
 msgid "System"
 msgstr "Système"

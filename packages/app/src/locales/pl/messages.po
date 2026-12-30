@@ -7304,6 +7304,9 @@ msgstr "Powiększ obraz: {alt}"
 msgid "Expanded graph mode"
 msgstr "Tryb rozszerzonego grafu"
 
+msgid "Expected: {0}"
+msgstr "Oczekiwano: {0}"
+
 msgid "Expired"
 msgstr "Wygasło"
 
@@ -9901,6 +9904,12 @@ msgstr "Nie udało się wyrenderować diagramu Mermaid."
 
 msgid "Mermaid file suggestions"
 msgstr "Podpowiedzi plików Mermaid"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "Sprawdzanie składni Mermaid jest znów dostępne."
+
+msgid "Mermaid syntax help"
+msgstr "Pomoc dotycząca składni Mermaid"
 
 msgid "Message {agentName}"
 msgstr "Wiadomość do {agentName}"
@@ -14709,6 +14718,9 @@ msgstr "Pokaż pliki"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "Pokaż pliki ({sidebarShortcutLabel})"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "Wyświetl pomoc w miejscu kursora (F1) lub przejdź do następnego problemu (F8)."
+
 msgid "Show hidden files"
 msgstr "Pokazuj ukryte pliki"
 
@@ -15189,6 +15201,9 @@ msgstr "Niektóre elementy wymagają uwagi, zanim ten mózg będzie mógł zosta
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "Niektóre linki są wyświetlane jako zwykły tekst na opublikowanej stronie. Sprawdź stronę przed udostępnieniem."
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "Niektóre funkcje sprawdzania składni Mermaid są niedostępne. Edytuj tekst, aby spróbować ponownie."
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "W jego historii brakuje części wiadomości z okresu po {since}."
@@ -15814,6 +15829,9 @@ msgstr "Synchronizacja z"
 
 msgid "Syncs from <0/>"
 msgstr "Synchronizuje się z <0/>"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "Sprawdzanie składni nie jest obsługiwane dla tego typu diagramu."
 
 msgid "System"
 msgstr "System"

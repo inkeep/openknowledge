@@ -7304,6 +7304,9 @@ msgstr "이미지 크게 보기: {alt}"
 msgid "Expanded graph mode"
 msgstr "그래프 확장 모드"
 
+msgid "Expected: {0}"
+msgstr "예상 항목: {0}"
+
 msgid "Expired"
 msgstr "만료됨"
 
@@ -9901,6 +9904,12 @@ msgstr "Mermaid 다이어그램을 렌더링하지 못했습니다."
 
 msgid "Mermaid file suggestions"
 msgstr "Mermaid 파일 제안"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "Mermaid 구문 검사를 다시 사용할 수 있습니다."
+
+msgid "Mermaid syntax help"
+msgstr "Mermaid 구문 도움말"
 
 msgid "Message {agentName}"
 msgstr "{agentName} 메시지"
@@ -14709,6 +14718,9 @@ msgstr "파일 보기"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "파일 보기 ({sidebarShortcutLabel})"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "커서 위치에서 도움말을 보거나(F1) 다음 문제로 이동합니다(F8)."
+
 msgid "Show hidden files"
 msgstr "숨김 파일 표시"
 
@@ -15189,6 +15201,9 @@ msgstr "이 브레인을 옮기기 전에 확인해야 할 항목이 있습니�
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "게시된 페이지에서 일부 링크가 일반 텍스트로 표시됩니다. 공유하기 전에 페이지를 확인하세요."
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "일부 Mermaid 구문 검사를 사용할 수 없습니다. 텍스트를 수정하면 다시 시도합니다."
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "{since} 이후의 일부 메시지가 기록에서 빠져 있습니다."
@@ -15814,6 +15829,9 @@ msgstr "동기화 원본"
 
 msgid "Syncs from <0/>"
 msgstr "<0/>에서 동기화"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "이 다이어그램 유형은 구문 검사를 지원하지 않습니다."
 
 msgid "System"
 msgstr "시스템"

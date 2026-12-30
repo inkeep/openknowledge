@@ -993,6 +993,14 @@ const KEYBOARD_SHORTCUT_DEFINITIONS = [
     ],
   },
   {
+    id: 'source-mermaid-help',
+    category: 'source',
+    title: msg`Mermaid syntax help`,
+    description: msg`Show help at the cursor (F1) or go to the next issue (F8).`,
+    scope: msg`Source editor`,
+    bindings: [{ mac: 'F1 / F8', windowsLinux: 'F1 / F8' }],
+  },
+  {
     id: 'source-tab-focus-mode',
     category: 'source',
     title: msg`Toggle source tab focus mode`,

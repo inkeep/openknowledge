@@ -7304,6 +7304,9 @@ msgstr "Expand image: {alt}"
 msgid "Expanded graph mode"
 msgstr "Expanded graph mode"
 
+msgid "Expected: {0}"
+msgstr "Expected: {0}"
+
 msgid "Expired"
 msgstr "Expired"
 
@@ -9901,6 +9904,12 @@ msgstr "Mermaid diagram failed to render."
 
 msgid "Mermaid file suggestions"
 msgstr "Mermaid file suggestions"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "Mermaid syntax checks are available again."
+
+msgid "Mermaid syntax help"
+msgstr "Mermaid syntax help"
 
 msgid "Message {agentName}"
 msgstr "Message {agentName}"
@@ -14709,6 +14718,9 @@ msgstr "Show Files"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "Show Files ({sidebarShortcutLabel})"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "Show help at the cursor (F1) or go to the next issue (F8)."
+
 msgid "Show hidden files"
 msgstr "Show hidden files"
 
@@ -15189,6 +15201,9 @@ msgstr "Some items need attention before this brain can move. Review them, then 
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "Some links are shown as plain text on the published page. Review the page before sharing."
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "Some Mermaid syntax checks are unavailable. Edit to retry."
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "Some messages after {since} are missing from its history."
@@ -15814,6 +15829,9 @@ msgstr "Syncs from"
 
 msgid "Syncs from <0/>"
 msgstr "Syncs from <0/>"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "Syntax checks are not supported for this diagram type."
 
 msgid "System"
 msgstr "System"

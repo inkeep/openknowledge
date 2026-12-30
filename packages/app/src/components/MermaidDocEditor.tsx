@@ -11,7 +11,6 @@ import { EditorView } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { useLingui } from '@lingui/react/macro';
 import type { TextEdit } from '@visimer/core';
-import { mermaid } from 'codemirror-lang-mermaid';
 import { useTheme } from 'next-themes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
@@ -31,6 +30,7 @@ import { canEditDocument, useDocumentAccess } from '@/editor/document-access';
 import { type CmCacheEntry, mountCmEditor, parkCmEditor } from '@/editor/editor-cache';
 import { okCmTheme } from '@/editor/extensions/cm-theme';
 import { registerFullPageCmView, unregisterFullPageCmView } from '@/editor/full-page-cm-views';
+import { mermaidSourceLanguage } from '@/editor/mermaid-source-language';
 import { sourceModeSetup } from '@/editor/source-mode-setup';
 import { applySourceReadOnly, sourceReadOnly } from '@/editor/source-read-only';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
@@ -166,7 +166,7 @@ function MermaidSourcePane({
               codeMirrorContentAttributes(contentLabel),
               sourceModeSetup,
               textSourceCollab(ytext, provider.awareness, { undoManager }),
-              mermaid(),
+              mermaidSourceLanguage,
               syntaxHighlighting(propEditorHighlight),
               EditorView.lineWrapping,
               EditorView.theme({ '&': { height: '100%' } }),

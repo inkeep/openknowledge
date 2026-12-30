@@ -92,6 +92,9 @@ test.each(['signed-in desktop', 'signed-out desktop'] as const)(
     expect(
       screen.getByRole('listitem', { name: 'Delete selected files or folders' }),
     ).toHaveAccessibleDescription('Open delete confirmation for the selected file-tree items.');
+    expect(
+      screen.getByRole('listitem', { name: 'Mermaid syntax help' }),
+    ).toHaveAccessibleDescription('Show help at the cursor (F1) or go to the next issue (F8).');
     const cursors = screen.getByRole('listitem', { name: 'Source multi-cursor' });
     expect(cursors.querySelector('kbd')).toBeVisible();
     expect(

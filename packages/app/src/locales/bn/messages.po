@@ -7304,6 +7304,9 @@ msgstr "ছবি বড় করে দেখুন: {alt}"
 msgid "Expanded graph mode"
 msgstr "মেলে ধরা গ্রাফ মোড"
 
+msgid "Expected: {0}"
+msgstr "প্রত্যাশিত: {0}"
+
 msgid "Expired"
 msgstr "মেয়াদোত্তীর্ণ"
 
@@ -9901,6 +9904,12 @@ msgstr "Mermaid চিত্র রেন্ডার করা যায়ন�
 
 msgid "Mermaid file suggestions"
 msgstr "Mermaid ফাইলের পরামর্শ"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "Mermaid-এর সিনট্যাক্স আবার যাচাই করা যাচ্ছে।"
+
+msgid "Mermaid syntax help"
+msgstr "Mermaid-এর সিনট্যাক্স সংক্রান্ত সহায়তা"
 
 msgid "Message {agentName}"
 msgstr "{agentName}-কে বার্তা পাঠান"
@@ -14709,6 +14718,9 @@ msgstr "Files দেখান"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "Files দেখান ({sidebarShortcutLabel})"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "কার্সরের অবস্থানে সহায়তা দেখুন (F1) অথবা পরবর্তী সমস্যায় যান (F8)।"
+
 msgid "Show hidden files"
 msgstr "লুকানো ফাইল দেখান"
 
@@ -15189,6 +15201,9 @@ msgstr "এই ব্রেইনটি সরানোর আগে কিছ�
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "প্রকাশিত পৃষ্ঠায় কিছু লিংক সাধারণ টেক্সট হিসেবে দেখানো হয়। শেয়ার করার আগে পৃষ্ঠাটি পর্যালোচনা করুন।"
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "Mermaid-এর সিনট্যাক্সের কিছু অংশ যাচাই করা যাচ্ছে না। আবার চেষ্টা করতে লেখা সম্পাদনা করুন।"
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "{since}-এর পরের কিছু বার্তা এর ইতিহাস থেকে হারিয়ে গেছে।"
@@ -15814,6 +15829,9 @@ msgstr "সিঙ্কের উৎস"
 
 msgid "Syncs from <0/>"
 msgstr "<0/> থেকে সিঙ্ক হয়"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "এই ধরনের ডায়াগ্রামে সিনট্যাক্স যাচাই করা যায় না।"
 
 msgid "System"
 msgstr "সিস্টেম"

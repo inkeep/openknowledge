@@ -7304,6 +7304,9 @@ msgstr "تصویر بڑی کر کے دیکھیں: {alt}"
 msgid "Expanded graph mode"
 msgstr "پھیلا ہوا گراف موڈ"
 
+msgid "Expected: {0}"
+msgstr "متوقع: {0}"
+
 msgid "Expired"
 msgstr "میعاد ختم"
 
@@ -9901,6 +9904,12 @@ msgstr "Mermaid خاکہ رینڈر نہیں ہو سکا۔"
 
 msgid "Mermaid file suggestions"
 msgstr "Mermaid فائلوں کی تجاویز"
+
+msgid "Mermaid syntax checks are available again."
+msgstr "Mermaid کی نحو کی جانچ پھر سے دستیاب ہے۔"
+
+msgid "Mermaid syntax help"
+msgstr "Mermaid کی نحو کے بارے میں مدد"
 
 msgid "Message {agentName}"
 msgstr "{agentName} کو پیغام بھیجیں"
@@ -14709,6 +14718,9 @@ msgstr "فائلیں دکھائیں"
 msgid "Show Files ({sidebarShortcutLabel})"
 msgstr "فائلیں دکھائیں ({sidebarShortcutLabel})"
 
+msgid "Show help at the cursor (F1) or go to the next issue (F8)."
+msgstr "کرسر کی جگہ پر مدد دیکھیں (F1) یا اگلے مسئلے پر جائیں (F8)۔"
+
 msgid "Show hidden files"
 msgstr "چھپی ہوئی فائلیں دکھائیں"
 
@@ -15189,6 +15201,9 @@ msgstr "اس دماغ کو منتقل کرنے سے پہلے کچھ آئٹمز �
 
 msgid "Some links are shown as plain text on the published page. Review the page before sharing."
 msgstr "شائع شدہ صفحے پر کچھ لنکس سادہ متن کے طور پر دکھائے جاتے ہیں۔ شیئر کرنے سے پہلے صفحے کا جائزہ لیں۔"
+
+msgid "Some Mermaid syntax checks are unavailable. Edit to retry."
+msgstr "Mermaid کی نحو کی کچھ جانچیں دستیاب نہیں ہیں۔ دوبارہ کوشش کرنے کے لیے متن میں ترمیم کریں۔"
 
 msgid "Some messages after {since} are missing from its history."
 msgstr "{since} کے بعد کے کچھ پیغامات اس کی سرگزشت سے غائب ہیں۔"
@@ -15814,6 +15829,9 @@ msgstr "مطابقت پذیری کا ماخذ"
 
 msgid "Syncs from <0/>"
 msgstr "<0/> سے مطابقت پذیر ہوتا ہے"
+
+msgid "Syntax checks are not supported for this diagram type."
+msgstr "اس قسم کے خاکے کے لیے نحو کی جانچ کی سہولت نہیں ہے۔"
 
 msgid "System"
 msgstr "سسٹم"
