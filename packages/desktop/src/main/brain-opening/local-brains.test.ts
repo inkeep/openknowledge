@@ -403,7 +403,11 @@ describe('opening a local brain by its id', () => {
       kind: 'open',
       result: {
         kind: 'failed',
-        failure: { kind: 'not-on-this-computer', message: `No brain with the id ${brainId}.` },
+        failure: {
+          kind: 'not-on-this-computer',
+          reason: 'absent',
+          message: `No brain with the id ${brainId}.`,
+        },
       },
     });
     expect(forgotten).toEqual([{ host: 'device', brainId }]);

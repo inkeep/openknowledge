@@ -428,7 +428,7 @@ describe('open-knowledge-cloud open with no brain reports a launch that did not 
   });
 });
 
-describe('open-knowledge-cloud open with no brain on macOS counts only a launcher that exited 0', () => {
+describe('open-knowledge-cloud open with no brain on macOS waits for the launcher', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -440,18 +440,21 @@ describe('open-knowledge-cloud open with no brain on macOS counts only a launche
     installed: [],
   };
 
-  test('a launcher still running at its deadline is reported unopened, whatever it exits with later', async () => {
+  test('a launcher still running after ten seconds counts as opened even if it exits with an error later', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    let launcher: EventEmitter | undefined;
+    const spawned = Promise.withResolvers<EventEmitter>();
     const pending = openBare(macApp, (child) => {
-      launcher = child;
       child.emit('spawn');
+      spawned.resolve(child);
     });
-    await vi.advanceTimersByTimeAsync(2_000);
-    launcher?.emit('exit', 1, null);
+    const launcher = await spawned.promise;
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect.soft(await Promise.race([pending, 'waiting'])).toBe('waiting');
+    await vi.advanceTimersByTimeAsync(1);
+    launcher.emit('exit', 1, null);
     const opened = await pending;
     expect(opened.spawned).toEqual([{ command: '/usr/bin/open', args: ['-b', CLOUD_APP_ID] }]);
-    expect(opened).toMatchObject({ exitCode: 69, result: openFailed });
+    expect(opened).toMatchObject({ exitCode: 0, result: { opened: true } });
   });
 
   test('a launcher that exits 0 before its deadline is reported opened', async () => {

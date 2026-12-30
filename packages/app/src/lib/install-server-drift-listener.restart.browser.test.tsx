@@ -9,6 +9,7 @@ import { ServerRestartOfferBanner } from '@/components/ServerRestartOfferBanner'
 import * as support from '@/lib/brain-api-support';
 import type { OkDesktopBridge, OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
 import * as drift from '@/lib/install-server-drift-listener';
+import { restartCollabServer } from '@/lib/restart-collab-server';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -72,14 +73,36 @@ describe('the restart prompt', () => {
     expect(await screen.findByRole('dialog', { name: 'Restarting the server…' })).toBeVisible();
     await act(async () => outcome.resolve({ ok: false, reason: 'other' }));
     expect(h.restartServer).toHaveBeenCalledExactlyOnceWith();
-    const title = drift.restartFailureMessage({ ok: false, reason: 'other' });
-    expect(await screen.findByRole('dialog', { name: title })).toBeVisible();
+    const title =
+      "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer.";
+    const failure = await screen.findByRole('dialog', { name: title });
+    expect(failure).toBeVisible();
     expect(screen.queryByText('Restarting the server…')).toBeNull();
     expect(errors()).toEqual([
       expect.objectContaining({ title, lifetime: { kind: 'until-closed' } }),
     ]);
+
+    await act(async () =>
+      fireEvent.click(within(failure).getByRole('button', { name: 'Try again' })),
+    );
+    expect(h.restartServer).toHaveBeenCalledTimes(2);
     stop?.();
     warn.mockRestore();
+  });
+
+  test('the notice of a failed restart goes once the server was restarted another way', async () => {
+    const h = makeBridge(async () => ({ ok: false, reason: 'other' }));
+    const stop = drift.installServerDriftListener({ bridge: h.bridge });
+    renderWithI18n(<BannerToaster />);
+    await act(() => drift.restartServerWithAppVersion(h.bridge));
+    const failure = await screen.findByRole('dialog', { name: /^Couldn't restart the server/ });
+
+    await act(async () => {
+      await restartCollabServer(makeBridge().bridge);
+    });
+
+    await waitFor(() => expect(failure).not.toBeInTheDocument());
+    stop?.();
   });
 
   test('a server without the brain API shows the restart prompt once, and a restart that succeeds clears its progress toast', async () => {

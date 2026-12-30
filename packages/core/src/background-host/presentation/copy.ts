@@ -62,7 +62,7 @@ export interface NeedRowCopy {
 }
 
 const thisMachine = (platform: MenuPlatform) =>
-  platform === 'darwin' ? 'This Mac' : 'This Computer';
+  platform === 'darwin' ? 'This Mac' : platform === 'win32' ? 'This PC' : 'This Computer';
 
 export const MENU_COPY = {
   offline: 'Offline',

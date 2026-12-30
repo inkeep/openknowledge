@@ -5708,14 +5708,11 @@ msgstr "無法重新啟動 {agentName}。"
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "無法重新啟動資料夾同步和 AI 工具"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "無法自動重新啟動伺服器。請在終端機中執行 `{cliCommand} stop all`，然後重新開啟這個大腦——如果狀況持續，請重新啟動電腦。"
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "無法重新啟動伺服器。請結束並重新開啟 {productName}，然後再試一次。"
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "無法重新啟動伺服器。重新開啟該檔案即可再試一次。"
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "無法重新啟動伺服器。請稍候再試。如果問題仍未解決，請重新啟動電腦。"
 
 msgid "Couldn't Restart to Update"
 msgstr "無法重新啟動以更新"
@@ -8493,6 +8490,9 @@ msgstr "關閉後，你可以稍後在該雲端大腦的「資料夾同步」設
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "如果保留，這些檔案會留在此裝置上，並在你下次使用此帳號登入時上傳。"
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "如果你還保留著這個大腦的資料夾，請改為開啟該資料夾。"
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "如果切換，{plan} 將保留至 {endDate}，之後此工作區將轉到 {fallbackName}。你將在 Stripe 中完成此變更。"
@@ -11976,6 +11976,9 @@ msgstr "OpenKnowledge 無法確認你的資料夾是否已移到{trash}。請查
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "OpenKnowledge 在這個位置找不到資料夾，因此沒有任何內容被移到{trash}。資料夾仍處於連結狀態。"
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "OpenKnowledge 無法完成這個大腦的檢查，因此未開啟它。請再試一次。"
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge 無法讀取這部電腦上移至雲端的歷程記錄。請先聯絡支援團隊，再試一次。"
 
@@ -11987,6 +11990,9 @@ msgstr "OpenKnowledge 無法讀取這個資料夾。可能是 macOS 阻擋了存
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "OpenKnowledge 無法讀取這個資料夾。可能是 macOS 阻擋了存取。請在「系統設定」>「隱私權與安全性」>「檔案與檔案夾」>「{productName}」中開啟{switchName}，然後再試一次。"
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "OpenKnowledge 無法讀取這部電腦儲存的這個大腦的相關資訊。"
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge 無法將該檔案重新連接到它的雲端副本"
@@ -12132,6 +12138,9 @@ msgstr "OpenKnowledge 將 {subject} 移動到 {destination}"
 
 msgid "OpenKnowledge moved a document"
 msgstr "OpenKnowledge 移動了一個文件"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "OpenKnowledge 已無法得知這個大腦在哪個資料夾中。如果你知道，請改為開啟該資料夾。"
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "OpenKnowledge 不再讀取這些環境變數。請改為設定新名稱。"
@@ -17233,6 +17242,12 @@ msgstr "這個大腦仍在根據匯入內容進行設定。請稍後再試。"
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "此大腦仍在設定中。準備就緒後請再試一次。"
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "從 {folder} 開啟的這個大腦尚未關閉。請稍候再試。如果還是無法開啟，請重新啟動電腦。"
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "從其他資料夾開啟的這個大腦尚未關閉。請稍候再試。如果還是無法開啟，請重新啟動電腦。"
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "此大腦仍在開啟中。開啟完成後，你可以將其移到雲端。"

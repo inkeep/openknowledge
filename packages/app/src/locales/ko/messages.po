@@ -5708,14 +5708,11 @@ msgstr "{agentName}을(를) 다시 시작할 수 없습니다."
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "폴더 동기화와 AI 도구를 다시 시작할 수 없음"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "서버를 자동으로 다시 시작하지 못했습니다. 터미널에서 `{cliCommand} stop all`을 실행한 다음 이 브레인을 다시 여세요. 문제가 계속되면 컴퓨터를 다시 시작하세요."
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "서버를 다시 시작할 수 없습니다. {productName} 앱을 종료했다가 다시 연 다음 다시 시도하세요."
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "서버를 다시 시작할 수 없습니다. 다시 시도하려면 파일을 다시 여세요."
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "서버를 다시 시작할 수 없습니다. 잠시 기다렸다가 다시 시도하세요. 그래도 안 되면 컴퓨터를 다시 시작하세요."
 
 msgid "Couldn't Restart to Update"
 msgstr "업데이트를 위해 다시 시작하지 못함"
@@ -8493,6 +8490,9 @@ msgstr "이 창을 닫아도 나중에 클라우드 브레인의 폴더 동기�
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "보관하면 이 기기에 남아 있다가 다음에 이 계정으로 로그인할 때 업로드됩니다."
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "폴더가 아직 있다면 대신 해당 폴더를 여세요."
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "전환하면 {plan}은(는) {endDate}까지 유지되고, 그 후 이 워크스페이스는 {fallbackName}(으)로 전환됩니다. 변경은 Stripe에서 마무리합니다."
@@ -11976,6 +11976,9 @@ msgstr "OpenKnowledge가 폴더가 {trash}으로 옮겨졌는지 확인할 수 �
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "OpenKnowledge가 이 위치에서 폴더를 찾지 못해 아무것도 {trash}으로 옮기지 않았습니다. 폴더는 여전히 연결되어 있습니다."
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "OpenKnowledge에서 이 브레인의 검사를 마치지 못해 열지 않았습니다. 다시 시도하세요."
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge에서 이 컴퓨터에 저장된 클라우드 이동 기록을 읽을 수 없습니다. 다시 시도하기 전에 지원팀에 문의하세요."
 
@@ -11987,6 +11990,9 @@ msgstr "OpenKnowledge가 이 폴더를 읽을 수 없습니다. macOS가 차단�
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "OpenKnowledge가 이 폴더를 읽을 수 없습니다. macOS가 차단하고 있을 수 있습니다. 시스템 설정 > 개인정보 보호 및 보안 > 파일 및 폴더 > {productName}에서 {switchName} 항목을 켠 후 다시 시도하세요."
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "OpenKnowledge에서 이 컴퓨터에 저장된 이 브레인의 정보를 읽을 수 없습니다."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge가 이 파일을 클라우드 사본에 다시 연결하지 못했습니다"
@@ -12132,6 +12138,9 @@ msgstr "OpenKnowledge에서 {subject} 이동 위치 {destination}"
 
 msgid "OpenKnowledge moved a document"
 msgstr "OpenKnowledge에서 문서 이동"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "OpenKnowledge에서 이 브레인이 어느 폴더에 있는지 더 이상 확인할 수 없습니다. 어디에 있는지 안다면 대신 해당 폴더를 여세요."
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "OpenKnowledge는 더 이상 이 환경 변수를 읽지 않습니다. 대신 새 이름을 설정하세요."
@@ -17233,6 +17242,12 @@ msgstr "이 브레인은 아직 가져오기로 설정 중입니다. 잠시 후 
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "이 브레인은 아직 설정 중입니다. 준비되면 다시 시도하세요."
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "{folder}에서 연 브레인이 아직 열려 있습니다. 잠시 기다렸다가 다시 시도하세요. 그래도 안 되면 컴퓨터를 다시 시작하세요."
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "다른 폴더에서 연 브레인이 아직 열려 있습니다. 잠시 기다렸다가 다시 시도하세요. 그래도 안 되면 컴퓨터를 다시 시작하세요."
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "이 브레인을 아직 여는 중입니다. 열기가 끝나면 클라우드로 옮길 수 있습니다."

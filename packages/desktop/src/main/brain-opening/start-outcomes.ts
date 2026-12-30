@@ -58,12 +58,16 @@ function startFailureOutcome(
     case 'project-folder-copy':
       return failed({ kind: 'cannot-open', message: failure.message, retryable: false });
     case 'project-open-elsewhere':
-      return failed({ kind: 'cannot-open', message: failure.message });
+      return failed({
+        kind: 'cannot-open',
+        message: failure.message,
+        openElsewhere: { holderFolder: failure.holderFolder },
+      });
     case 'project-open-refused':
       return failed({ ...failure, kind: 'cannot-open' });
     case 'project-not-found':
       return target === 'id'
-        ? failed({ kind: 'not-on-this-computer', message: failure.message })
+        ? failed({ kind: 'not-on-this-computer', reason: 'absent', message: failure.message })
         : failed({ kind: 'cannot-open', message: failure.message });
     case 'project-folder-missing':
     case 'project-folder-changed':

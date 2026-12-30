@@ -5708,14 +5708,11 @@ msgstr "{agentName} tidak bisa dimulai ulang."
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "Tidak dapat memulai ulang sinkronisasi folder dan alat AI"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "Server tidak bisa dimulai ulang secara otomatis. Coba jalankan `{cliCommand} stop all` di terminal, lalu buka lagi otak ini — atau mulai ulang komputer Anda jika masih berlanjut."
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "Server tidak bisa dimulai ulang. Tutup lalu buka kembali {productName}, kemudian coba lagi."
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "Server tidak bisa dimulai ulang. Buka ulang file untuk mencoba lagi."
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Server tidak bisa dimulai ulang. Tunggu sebentar, lalu coba lagi. Jika masih gagal, mulai ulang komputer Anda."
 
 msgid "Couldn't Restart to Update"
 msgstr "Tidak dapat memulai ulang untuk memperbarui"
@@ -8493,6 +8490,9 @@ msgstr "Jika Anda menutup ini, Anda dapat memulai sinkronisasi folder nanti di p
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "Jika disimpan, berkas tetap ada di perangkat ini dan diunggah saat Anda masuk lagi dengan akun ini."
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "Jika Anda masih memiliki foldernya, buka saja folder tersebut."
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "Jika Anda beralih, {plan} tetap aktif hingga {endDate}, lalu ruang kerja ini pindah ke {fallbackName}. Anda akan menyelesaikan perubahan di Stripe."
@@ -11976,6 +11976,9 @@ msgstr "OpenKnowledge tidak dapat memastikan apakah folder Anda sudah dipindahka
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "OpenKnowledge tidak dapat menemukan folder di lokasi ini, jadi tidak ada yang dipindahkan ke {trash}. Folder masih tertaut."
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "OpenKnowledge tidak dapat menyelesaikan pemeriksaan otak ini, jadi otak ini tidak dibuka. Coba lagi."
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge tidak dapat membaca riwayat pemindahan ke cloud di komputer ini. Hubungi tim dukungan sebelum mencoba lagi."
 
@@ -11987,6 +11990,9 @@ msgstr "OpenKnowledge tidak dapat membaca folder ini. macOS mungkin memblokirnya
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "OpenKnowledge tidak dapat membaca folder ini. macOS mungkin memblokirnya. Aktifkan {switchName} di Pengaturan Sistem > Privasi & Keamanan > File & Folder > {productName}, lalu coba lagi."
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "OpenKnowledge tidak dapat membaca informasi tentang otak ini yang tersimpan di komputer ini."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge tidak dapat menghubungkan kembali berkas ini dengan salinannya di cloud"
@@ -12132,6 +12138,9 @@ msgstr "OpenKnowledge memindahkan {subject} ke {destination}"
 
 msgid "OpenKnowledge moved a document"
 msgstr "OpenKnowledge memindahkan sebuah dokumen"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "OpenKnowledge tidak lagi tahu di folder mana otak ini berada. Jika Anda tahu, buka saja folder tersebut."
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "OpenKnowledge tidak lagi membaca variabel lingkungan ini. Atur nama barunya sebagai gantinya."
@@ -17233,6 +17242,12 @@ msgstr "Otak ini masih disiapkan dari sebuah impor. Coba lagi sebentar lagi."
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "Otak ini masih sedang disiapkan. Coba lagi setelah siap."
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Otak ini masih terbuka dari {folder}. Tunggu sebentar, lalu coba lagi. Jika masih gagal, mulai ulang komputer Anda."
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Otak ini masih terbuka dari folder lain. Tunggu sebentar, lalu coba lagi. Jika masih gagal, mulai ulang komputer Anda."
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "Otak ini masih dibuka. Anda bisa memindahkannya ke cloud setelah selesai."

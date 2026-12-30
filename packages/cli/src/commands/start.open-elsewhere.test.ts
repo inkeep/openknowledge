@@ -69,6 +69,7 @@ test.each([
     expect(result.status, result.stderr).toBe(1);
     expect(findStartErrorMarker(result.stderr)).toEqual({
       kind: 'project-open-elsewhere',
+      holderFolder: original,
       message: `The OpenKnowledge brain in ${renamed} is already open from ${original} (pid ${process.pid}). Stop its server, then open ${renamed} again. ${remedy}`,
     });
     expect(result.stderr).toContain(`${remedy}\nThen run openknowledge start in ${renamed} again.`);

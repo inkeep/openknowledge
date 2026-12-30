@@ -727,6 +727,39 @@ test('explains in-place editing, keeps a cancelled pick and the edited name, and
   expect(opened.bridge.requests.openFolder).toHaveLength(5);
 });
 
+test('an Open folder whose brain is still open from another folder names the brain and that folder, and no command', async () => {
+  const answers: FolderOpenAnswer[] = [
+    { kind: 'selected', folder: '/Users/ada/Documents/Journal', id: 'picked-journal' },
+    {
+      kind: 'failed',
+      failure: {
+        kind: 'cannot-open',
+        openElsewhere: { holderFolder: '/Users/ada/Notes' },
+        message:
+          'The OpenKnowledge brain in /Users/ada/Documents/Journal is already open from /Users/ada/Notes (pid 4242). Stop its server, then open /Users/ada/Documents/Journal again. Run `openknowledge stop <brain>` for a brain the app runs.',
+      },
+    },
+  ];
+  const opened = await openDesktopWindow({
+    windowKind: 'main',
+    prepare: signedOutWithTeamWiki,
+    answers: { openFolder: () => issued(answers.shift()) },
+  });
+  await opened.shownAt('/this-device/');
+  opened.sendMenuAction('open-folder');
+  const dialog = within(await screen.findByRole('dialog', { name: 'Open a folder' }));
+  await userEvent.click(dialog.getByRole('button', { name: 'Browse' }));
+  const open = dialog.getByRole('button', { name: 'Open folder' });
+  await waitFor(() => expect(open).toBeEnabled());
+
+  await userEvent.click(open);
+
+  expect((await dialog.findByRole('alert')).textContent).toBe(
+    "This brain is still open from \u2066/Users/ada/Notes\u2069. Wait a moment, then try again. If that doesn't help, restart your computer.",
+  );
+  expect(dialog.getByText('~/Documents/Journal')).toBeVisible();
+});
+
 test('a refusal naming a long path wraps inside the dialog instead of running past its edge', async () => {
   const longPath = `/Users/ada/${'abcdefghij'.repeat(30)}/.openknowledge/local/brain.json`;
   const refusal = `The brain for /Users/ada/notes was made by an earlier version of OpenKnowledge and can no longer be opened. To add the folder again as a new brain, delete ${longPath}, then open the folder again.`;

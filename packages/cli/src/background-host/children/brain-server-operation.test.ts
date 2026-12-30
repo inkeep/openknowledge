@@ -1452,13 +1452,19 @@ describe('the start-brain-server operation', () => {
     const { start, spawned } = harness();
     expect(
       await start({ kind: 'id', projectId: '6f1c2a9e-3b7d-4c5e-9a1f-2d3e4f5a6b7c' }),
-    ).toMatchObject({ kind: 'failed', failure: { kind: 'project-not-found' } });
+    ).toMatchObject({
+      kind: 'failed',
+      failure: {
+        kind: 'project-not-found',
+        message: 'If you still have its folder, open that folder instead.',
+      },
+    });
     expect(await start({ kind: 'id', projectId: unreadableId })).toMatchObject({
       kind: 'failed',
       failure: {
         kind: 'project-open-refused',
         unopenableCause: 'damaged',
-        message: expect.stringContaining('not a database'),
+        message: "OpenKnowledge couldn't read what this computer has saved about this brain.",
       },
     });
     expect(spawned).toHaveLength(0);
@@ -1474,6 +1480,21 @@ describe('the start-brain-server operation', () => {
       200,
     );
   }, 60_000);
+
+  test.each([
+    ['has no folder recorded', { kind: 'answered', value: { kind: 'unbound' } }, 'unbound'],
+    ['is not checked in time', { kind: 'unanswered' }, 'unfinished'],
+  ] as const)(
+    'a brain that %s is refused with the reason its window words',
+    async (_case, looked, recordRefusal) => {
+      const { start, spawned } = harness({}, { lookUp: async () => looked });
+      expect(await start({ kind: 'id', projectId: randomUUID() })).toMatchObject({
+        kind: 'failed',
+        failure: { kind: 'project-open-refused', recordRefusal },
+      });
+      expect(spawned).toHaveLength(0);
+    },
+  );
 
   test('a brain whose record cannot be read for a moment, as while the system still takes down its dead server, opens by its id and is located, unless its window cancels', async () => {
     const brain = await folderBrain('notes');
@@ -1520,9 +1541,10 @@ describe('the start-brain-server operation', () => {
     const target = { kind: 'id', projectId } as const;
     const logged: BrainServerStartEvent[] = [];
     let readableAt = Date.now() + 1_700;
+    const detail = `disk I/O error in /brains/${projectId}/project.sqlite`;
     const lookup = vi.fn(async () =>
       Date.now() < readableAt
-        ? DISK_ERROR
+        ? { ...DISK_ERROR, value: { ...DISK_ERROR.value, detail } }
         : ({
             kind: 'answered',
             value: { kind: 'imported', projectId, contentRoot: home },
@@ -1539,7 +1561,7 @@ describe('the start-brain-server operation', () => {
       event: 'brain-server.record-read-again',
       projectId,
       reads: lookup.mock.calls.length,
-      error: 'disk I/O error',
+      error: detail,
       outcome,
     });
 
@@ -1556,10 +1578,17 @@ describe('the start-brain-server operation', () => {
       kind: 'failed',
       failure: {
         kind: 'project-open-refused',
-        message: expect.stringContaining('disk I/O error'),
+        message: "OpenKnowledge couldn't read what this computer has saved about this brain.",
+        recordRefusal: 'unreadable',
       },
     });
     expect(logged).toContainEqual(readAgain('failed'));
+    expect(logged).toContainEqual({
+      event: 'brain-server.record-refused',
+      projectId,
+      refusal: 'unreadable',
+      error: detail,
+    });
   });
 
   test("a folder brain opened by its id reuses the folder's running server and answers with the folder", async () => {

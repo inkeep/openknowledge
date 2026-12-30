@@ -81,8 +81,8 @@ describe('a server lock that stops a brain from opening or restarting', () => {
 });
 
 describe('restartServerFailureMessage', () => {
-  const reopenTheApp = (name: string) =>
-    `Couldn't restart the server. Quit and reopen ${name}, then try again.`;
+  const retryAdvice =
+    "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer.";
 
   test.each<[string, ReceivedServerRestartFailure, string]>([
     [
@@ -100,28 +100,22 @@ describe('restartServerFailureMessage', () => {
       { ok: false, reason: 'still-stopping' },
       'Wait for it to finish, then restart it again.',
     ],
+    ['to wait and retry for any other failure', { ok: false, reason: 'other' }, retryAdvice],
     [
-      'to reopen the app for any other failure',
-      { ok: false, reason: 'other' },
-      reopenTheApp('OpenKnowledge'),
-    ],
-    [
-      'to reopen the app for a reason only another version knows',
+      'to wait and retry for a reason only another version knows',
       { ok: false, reason: 'eperm' },
-      reopenTheApp('OpenKnowledge'),
+      retryAdvice,
     ],
   ])('says %s', (_advice, failure, text) => {
     expect(restartServerFailureMessage(failure)).toContain(text);
   });
 
-  test('names the app the person has open', () => {
+  test('gives the same retry advice in a Beta window', () => {
     vi.stubGlobal('window', { okDesktop: { cliCommandName: 'openknowledge-beta' } });
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });
-    expect(restartServerFailureMessage({ ok: false, reason: 'other' })).toBe(
-      reopenTheApp('OpenKnowledge Beta'),
-    );
+    expect(restartServerFailureMessage({ ok: false, reason: 'other' })).toBe(retryAdvice);
   });
 });
 

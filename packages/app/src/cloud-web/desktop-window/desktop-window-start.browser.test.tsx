@@ -355,6 +355,93 @@ test('in a window too short for the page about a brain that cannot be opened, it
   );
 });
 
+const elsewhereMessage =
+  "The OpenKnowledge brain in /Users/ada/Documents/Journal is already open from /Users/ada/Notes (pid 4242). Stop its server, then open /Users/ada/Documents/Journal again. Closing its window doesn't stop it. Run `openknowledge stop <brain>` for a brain the app runs, or press Ctrl+C where `openknowledge start` runs.";
+
+test.each([
+  {
+    name: 'open elsewhere',
+    failure: {
+      kind: 'cannot-open',
+      openElsewhere: { holderFolder: '/Users/ada/Notes' },
+      message: elsewhereMessage,
+    },
+    expected:
+      "This brain is still open from \u2066/Users/ada/Notes\u2069. Wait a moment, then try again. If that doesn't help, restart your computer.",
+    retry: true,
+  },
+  {
+    name: 'open elsewhere without a folder from the background process',
+    failure: { kind: 'cannot-open', openElsewhere: {}, message: elsewhereMessage },
+    expected:
+      "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer.",
+    retry: true,
+  },
+  {
+    name: 'unfinished check',
+    failure: {
+      kind: 'cannot-open',
+      recordRefusal: 'unfinished',
+      message: `Checking this computer's record of the brain ${BRAIN_ID} did not finish, so it was not opened. Try opening it again.`,
+    },
+    expected: "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again.",
+    retry: true,
+  },
+  {
+    name: 'missing brain',
+    failure: {
+      kind: 'not-on-this-computer',
+      reason: 'absent',
+      message: `No brain with the id ${BRAIN_ID} is on this computer.`,
+    },
+    expected: 'If you still have its folder, open that folder instead.',
+    retry: false,
+  },
+  {
+    name: 'no recorded folder',
+    failure: {
+      kind: 'cannot-open',
+      recordRefusal: 'unbound',
+      message: `This computer has the brain ${BRAIN_ID} but no folder recorded for it.`,
+    },
+    expected:
+      'OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead.',
+    retry: false,
+  },
+  {
+    name: 'unreadable record',
+    failure: {
+      kind: 'cannot-open',
+      recordRefusal: 'unreadable',
+      message: `OpenKnowledge couldn't read what this computer has saved about this brain (EACCES: permission denied, scandir '/Users/ada/.openknowledge/brains/${BRAIN_ID}').`,
+    },
+    expected: "OpenKnowledge couldn't read what this computer has saved about this brain.",
+    retry: true,
+  },
+] as const)(
+  'the failure page explains $name without terminal instructions or a brain id',
+  async ({ failure, expected, retry }) => {
+    await openDesktopWindow({
+      windowKind: 'main',
+      startTarget: { kind: 'brain', brain: LOCAL_BRAIN },
+      answers: { open: async () => ({ kind: 'failed', failure }) },
+      prepare: signedOutThisComputer,
+    });
+
+    await screen.findByRole('heading', {
+      name:
+        failure.kind === 'not-on-this-computer'
+          ? "This brain isn't on this computer"
+          : "Couldn't open this brain",
+    });
+    expect(screen.getByText(expected)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Go to Home' })).toBeVisible();
+    expect(screen.queryAllByRole('button', { name: 'Try again' })).toHaveLength(retry ? 1 : 0);
+    expect(document.body.innerText).not.toContain(BRAIN_ID);
+    expect(document.body.innerText).not.toMatch(/openknowledge stop|Ctrl\+C/);
+  },
+);
+
 test('a refusal naming a long path wraps inside the page about a brain that could not open instead of running past its column', async () => {
   const longPath = `/Users/ada/${'abcdefghij'.repeat(30)}/.openknowledge/local/brain.json`;
   const refusal = `The brain for /Users/ada/notes was made by an earlier version of OpenKnowledge and can no longer be opened. To add the folder again as a new brain, delete ${longPath}, then open the folder again.`;

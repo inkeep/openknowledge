@@ -5708,14 +5708,11 @@ msgstr "{agentName} دوبارہ شروع نہ ہو سکا۔"
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "فولڈر کی مطابقت پذیری اور AI ٹولز دوبارہ شروع نہیں ہو سکے"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "سرور خودکار طور پر دوبارہ نہیں چل سکا۔ ٹرمینل میں `{cliCommand} stop all` چلا کر دیکھیں، پھر یہ دماغ دوبارہ کھولیں — یا مسئلہ برقرار رہے تو اپنا کمپیوٹر دوبارہ چالو کریں۔"
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "سرور دوبارہ نہیں چل سکا۔ {productName} بند کر کے دوبارہ کھولیں، پھر دوبارہ کوشش کریں۔"
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "سرور دوبارہ نہیں چل سکا۔ دوبارہ کوشش کے لیے فائل پھر کھولیں۔"
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "سرور دوبارہ نہیں چل سکا۔ کچھ دیر انتظار کریں، پھر دوبارہ کوشش کریں۔ اگر مسئلہ حل نہ ہو تو اپنا کمپیوٹر دوبارہ شروع کریں۔"
 
 msgid "Couldn't Restart to Update"
 msgstr "اپ ڈیٹ کرنے کے لیے دوبارہ نہیں چل سکا"
@@ -8493,6 +8490,9 @@ msgstr "اگر آپ اسے بند کریں تو بعد میں کلاؤڈ دما�
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "اگر آپ انہیں رکھیں تو وہ اس ڈیوائس پر رہیں گی اور اگلی بار اس اکاؤنٹ سے سائن ان کرنے پر اپ لوڈ ہوں گی۔"
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "اگر آپ کے پاس اب بھی اس کا فولڈر ہے تو اس کی جگہ وہ فولڈر کھولیں۔"
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "سوئچ کرنے پر، {plan} {endDate} تک برقرار رہے گا، پھر یہ ورک اسپیس {fallbackName} پر منتقل ہو جائے گی۔ آپ یہ تبدیلی Stripe میں مکمل کریں گے۔"
@@ -11976,6 +11976,9 @@ msgstr "OpenKnowledge اس بات کی تصدیق نہیں کر سکا کہ آپ
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "OpenKnowledge کو اس مقام پر فولڈر نہیں ملا، اس لیے {trash} میں کچھ بھی منتقل نہیں کیا گیا۔ فولڈر اب بھی لنک ہے۔"
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "OpenKnowledge اس دماغ کی جانچ مکمل نہیں کر سکا، اس لیے اسے نہیں کھولا گیا۔ دوبارہ کوشش کریں۔"
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge اس کمپیوٹر پر کلاؤڈ میں منتقلی کا ریکارڈ نہیں پڑھ سکا۔ دوبارہ کوشش کرنے سے پہلے سپورٹ ٹیم سے رابطہ کریں۔"
 
@@ -11987,6 +11990,9 @@ msgstr "OpenKnowledge یہ فولڈر نہیں پڑھ سکا۔ ہو سکتا ہ�
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "OpenKnowledge یہ فولڈر نہیں پڑھ سکا۔ ہو سکتا ہے macOS اسے روک رہا ہو۔ System Settings > Privacy & Security > Files & Folders > {productName} میں {switchName} آن کریں، پھر دوبارہ کوشش کریں۔"
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "OpenKnowledge اس دماغ کے بارے میں اس کمپیوٹر پر محفوظ معلومات نہیں پڑھ سکا۔"
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge اس فائل کو اس کی کلاؤڈ کاپی سے دوبارہ نہیں جوڑ سکا"
@@ -12132,6 +12138,9 @@ msgstr "OpenKnowledge نے {subject} کو {destination} میں منتقل کیا
 
 msgid "OpenKnowledge moved a document"
 msgstr "OpenKnowledge نے ایک دستاویز منتقل کی"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "OpenKnowledge کو اب معلوم نہیں کہ یہ دماغ کس فولڈر میں ہے۔ اگر آپ جانتے ہیں تو اس کی جگہ وہ فولڈر کھولیں۔"
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "OpenKnowledge اب یہ ماحولیاتی متغیرات نہیں پڑھتا۔ ان کی جگہ نئے نام سیٹ کریں۔"
@@ -17233,6 +17242,12 @@ msgstr "یہ دماغ ابھی ایک امپورٹ سے سیٹ اپ ہو رہا 
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "یہ دماغ ابھی سیٹ اپ ہو رہا ہے۔ تیار ہونے پر دوبارہ کوشش کریں۔"
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "یہ دماغ اب بھی {folder} سے کھلا ہوا ہے۔ کچھ دیر انتظار کریں، پھر دوبارہ کوشش کریں۔ اگر مسئلہ حل نہ ہو تو اپنا کمپیوٹر دوبارہ شروع کریں۔"
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "یہ دماغ اب بھی کسی اور فولڈر سے کھلا ہوا ہے۔ کچھ دیر انتظار کریں، پھر دوبارہ کوشش کریں۔ اگر مسئلہ حل نہ ہو تو اپنا کمپیوٹر دوبارہ شروع کریں۔"
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "یہ دماغ ابھی کھل رہا ہے۔ کھلنا مکمل ہونے پر آپ اسے کلاؤڈ میں منتقل کر سکتے ہیں۔"

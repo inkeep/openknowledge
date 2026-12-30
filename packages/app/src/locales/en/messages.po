@@ -5708,14 +5708,11 @@ msgstr "Couldn't restart {agentName}."
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "Couldn't restart folder sync and AI tools"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "Couldn't restart the server. Quit and reopen {productName}, then try again."
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "Couldn't restart the server. Reopen the file to try again."
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
 
 msgid "Couldn't Restart to Update"
 msgstr "Couldn't Restart to Update"
@@ -8493,6 +8490,9 @@ msgstr "If you close this, you can start folder sync later in the cloud brain's 
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "If you keep them, they stay on this device and upload the next time you sign in with this account."
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "If you still have its folder, open that folder instead."
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
@@ -11976,6 +11976,9 @@ msgstr "OpenKnowledge couldn't confirm whether your folder moved to the {trash}.
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 
@@ -11987,6 +11990,9 @@ msgstr "OpenKnowledge couldn't read this folder. macOS may be blocking it. Allow
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "OpenKnowledge couldn't read what this computer has saved about this brain."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge couldn't reconnect this file to its cloud copy"
@@ -12132,6 +12138,9 @@ msgstr "OpenKnowledge moved {subject} to {destination}"
 
 msgid "OpenKnowledge moved a document"
 msgstr "OpenKnowledge moved a document"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "OpenKnowledge no longer reads these environment variables. Set the new names instead."
@@ -17233,6 +17242,12 @@ msgstr "This brain is still being set up from an import. Try again in a moment."
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "This brain is still being set up. Try again once it's ready."
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "This brain is still opening. You can move it to the cloud once it finishes."

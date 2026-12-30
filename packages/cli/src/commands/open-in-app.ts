@@ -68,15 +68,16 @@ export async function openCloudApp(deps: CloudAppDeps): Promise<boolean> {
   const product = brainCliProductName(deps.execPath);
   const launch = { spawn: deps.spawn, env: deps.env, cwd: backgroundWorkingDirectory() };
   if (deps.platform === 'darwin') {
-    let launcherExitedCleanly = false;
-    await spawnDetachedScrubbedAndWait('/usr/bin/open', ['-b', DESKTOP_PRODUCTS[product].appId], {
-      ...launch,
-      observeExitWithinSpawnBudget: true,
-      onExit: (code, signal) => {
-        launcherExitedCleanly = code === 0 && signal === null;
+    const opened = await spawnDetachedScrubbedAndWait(
+      '/usr/bin/open',
+      ['-b', DESKTOP_PRODUCTS[product].appId],
+      {
+        ...launch,
+        timeoutMs: LAUNCH_TIMEOUT_MS,
+        observeExitWithinSpawnBudget: true,
       },
-    });
-    return launcherExitedCleanly;
+    );
+    return opened.ok;
   }
   const found = detectDesktop({
     ...deps,

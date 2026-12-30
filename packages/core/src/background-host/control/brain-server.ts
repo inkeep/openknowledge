@@ -177,7 +177,11 @@ const KNOWN_FAILURE_SCHEMAS = [
     databasePath: z.string().min(1),
   }),
   z.object({ kind: z.literal('project-folder-copy'), message }),
-  z.object({ kind: z.literal('project-open-elsewhere'), message }),
+  z.object({
+    kind: z.literal('project-open-elsewhere'),
+    message,
+    holderFolder: z.string().min(1).optional(),
+  }),
   z.object({ kind: z.literal('project-open-refused'), message, ...openRefusalDetails[0] }),
   z.object({ kind: z.literal('project-open-refused'), message, ...openRefusalDetails[1] }),
   z.object({ kind: z.literal('project-not-found'), message }),

@@ -1,5 +1,7 @@
 import type { BrainOpenFailure } from '@inkeep/openknowledge-core/shell-bridge';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { t } from '@lingui/core/macro';
+import { isolatePath } from '@/lib/path-utils';
 import { serverLockRefusalMessage } from '@/lib/server-lock-refusal';
 import { backgroundProcessNeedsYouTitle } from './background-process-message';
 
@@ -26,11 +28,30 @@ export function brainOpenFailureTitle(failure: BrainOpenFailure): string {
 export function brainOpenFailureMessage(failure: BrainOpenFailure): string | null {
   switch (failure.kind) {
     case 'held-by-another-app':
-    case 'not-on-this-computer':
     case 'could-not-start':
       return failure.message;
-    case 'cannot-open':
+    case 'not-on-this-computer':
+      return failure.reason === 'absent'
+        ? t`If you still have its folder, open that folder instead.`
+        : failure.message;
+    case 'cannot-open': {
+      if (failure.openElsewhere) {
+        const { holderFolder } = failure.openElsewhere;
+        if (!holderFolder)
+          return t`This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer.`;
+        const folder = isolatePath(escapeNameForDisplay(holderFolder));
+        return t`This brain is still open from ${folder}. Wait a moment, then try again. If that doesn't help, restart your computer.`;
+      }
+      switch (failure.recordRefusal) {
+        case 'unfinished':
+          return t`OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again.`;
+        case 'unbound':
+          return t`OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead.`;
+        case 'unreadable':
+          return t`OpenKnowledge couldn't read what this computer has saved about this brain.`;
+      }
       return serverLockRefusalMessage(failure.lockRefusal) ?? failure.message;
+    }
     case 'moved-to-cloud':
       return movedToCloudMessage(failure.conversion);
     case 'folder-not-found':

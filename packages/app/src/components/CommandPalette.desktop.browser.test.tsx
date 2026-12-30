@@ -23,10 +23,7 @@ import { _resetCloudFolderState, getCloudFolderState } from '@/lib/cloud-folder-
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
-import {
-  restartDisruptionWarning,
-  restartFailureMessage,
-} from '@/lib/install-server-drift-listener';
+import { restartDisruptionWarning } from '@/lib/install-server-drift-listener';
 import {
   __resetLocalMenuActionBusForTests,
   subscribeLocalMenuAction,
@@ -520,7 +517,8 @@ describe('CommandPalette DOM behavior', () => {
 
     await userEvent.click(restart);
     await waitFor(() => expect(bridge.restartServer).toHaveBeenCalledWith());
-    const failure = restartFailureMessage({ ok: false, reason: 'other' });
+    const failure =
+      "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer.";
     await waitFor(() =>
       expect(shownNotices()).toEqual([{ type: 'error', title: failure, description: null }]),
     );

@@ -43,7 +43,7 @@ test('a restart the desktop app never answers tells the person and can be presse
   await expect
     .element(
       page.getByRole('dialog', {
-        name: "Couldn't restart the server. Quit and reopen OpenKnowledge, then try again.",
+        name: "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer.",
       }),
     )
     .toBeVisible();

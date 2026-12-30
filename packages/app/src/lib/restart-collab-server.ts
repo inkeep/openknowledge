@@ -1,7 +1,6 @@
 import { desktopChannelLabel } from '@inkeep/openknowledge-core/constants/product';
 import { t } from '@lingui/core/macro';
 import { getShownBrain, type ShownBrain } from '@/lib/brain-scope';
-import { okProductName } from '@/lib/channel-cli-copy';
 import type {
   OkDesktopBridge,
   OkServerRestartFailure,
@@ -77,9 +76,9 @@ export type ReceivedServerRestartFailure =
       readonly lockRefusal?: never;
     };
 
-export function receivedRestartFailureMessage(
+export function restartServerFailureMessage(
   failure: ReceivedServerRestartFailure,
-  genericMessage: () => string,
+  shown = getShownBrain(),
 ): string {
   if (failure.reason === 'other-channel' && typeof failure.holderChannel === 'string') {
     return otherChannelRestartMessage(failure.holderChannel);
@@ -88,20 +87,10 @@ export function receivedRestartFailureMessage(
     return serverLockRefusalMessage(failure.lockRefusal) ?? failure.message;
   }
   if (failure.reason === 'still-stopping') return stillStoppingRestartMessage();
-  return genericMessage();
-}
-
-export function restartServerFailureMessage(
-  failure: ReceivedServerRestartFailure,
-  shown = getShownBrain(),
-): string {
-  return receivedRestartFailureMessage(failure, () => {
-    if (shown?.kind === 'lone-file') {
-      return t`Couldn't restart the server. Reopen the file to try again.`;
-    }
-    const productName = okProductName();
-    return t`Couldn't restart the server. Quit and reopen ${productName}, then try again.`;
-  });
+  if (shown?.kind === 'lone-file') {
+    return t`Couldn't restart the server. Reopen the file to try again.`;
+  }
+  return t`Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer.`;
 }
 
 function stillStoppingRestartMessage(): string {

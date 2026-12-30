@@ -236,7 +236,7 @@ describe('trayMenuTemplate', () => {
       'Sketch ideas · Home · Cloud',
       'Summarize meeting · Wine',
     ]);
-    expect(chatRows('win32')[0]).toBe('Help me migrate · Home · This Computer');
+    expect(chatRows('win32')[0]).toBe('Help me migrate · Home · This PC');
   });
 
   test('past five chats the tray shows the five most recent and a Chats submenu with every chat', () => {

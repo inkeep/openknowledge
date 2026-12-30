@@ -36,6 +36,16 @@ describe('start error marker', () => {
       message: 'The OpenKnowledge project in /b is already open from /a.',
     } as const;
     expect(findStartErrorMarker(formatStartErrorMarker(marker))).toEqual(marker);
+    const elsewhere = { ...marker, holderFolder: '/a' };
+    const output = formatStartErrorMarker(elsewhere);
+    expect.soft(findStartErrorMarker(output)).toEqual(elsewhere);
+    const released = z.strictObject({
+      kind: z.literal('project-open-elsewhere'),
+      message: z.string().min(1),
+    });
+    const records = output.split('\n').filter((line) => line.startsWith('OK_START_ERROR '));
+    expect(records).toHaveLength(1);
+    expect(released.parse(JSON.parse(records[0].slice('OK_START_ERROR '.length)))).toEqual(marker);
     const refused = {
       kind: 'project-open-refused',
       message: 'OpenKnowledge did not open the folder because /b/.ok is a symbolic link.',

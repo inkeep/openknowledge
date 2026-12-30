@@ -5708,14 +5708,11 @@ msgstr "{agentName} পুনরায় চালু করা যায়ন
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "ফোল্ডার সিঙ্ক এবং AI টুল আবার চালু করা যায়নি"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "সার্ভার নিজে থেকে পুনরায় চালু করা যায়নি। টার্মিনালে `{cliCommand} stop all` চালিয়ে দেখুন, তারপর এই ব্রেইনটি আবার খুলুন — সমস্যা থাকলে কম্পিউটার পুনরায় চালু করুন।"
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "সার্ভার পুনরায় চালু করা যায়নি। {productName} বন্ধ করে আবার খুলুন, তারপর আবার চেষ্টা করুন।"
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "সার্ভার পুনরায় চালু করা যায়নি। আবার চেষ্টা করতে ফাইলটি আবার খুলুন।"
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "সার্ভার পুনরায় চালু করা যায়নি। একটু অপেক্ষা করে আবার চেষ্টা করুন। তাতে কাজ না হলে কম্পিউটার রিস্টার্ট করুন।"
 
 msgid "Couldn't Restart to Update"
 msgstr "আপডেট করতে আবার চালু করা যায়নি"
@@ -8493,6 +8490,9 @@ msgstr "এটি বন্ধ করলে পরে ক্লাউড ব্�
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "রেখে দিলে সেগুলি এই ডিভাইসে থাকবে এবং পরের বার এই অ্যাকাউন্ট দিয়ে সাইন ইন করলে আপলোড হবে।"
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "এটির ফোল্ডার এখনও আপনার কাছে থাকলে সেটিই খুলুন।"
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "পরিবর্তন করলে {plan} {endDate} পর্যন্ত থাকবে, তারপর এই ওয়ার্কস্পেস {fallbackName}-এ চলে যাবে। পরিবর্তনটি আপনি Stripe-এ সম্পন্ন করবেন।"
@@ -11976,6 +11976,9 @@ msgstr "আপনার ফোল্ডারটি {trash}-এ সরানো 
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "OpenKnowledge এই জায়গায় ফোল্ডারটি খুঁজে পায়নি, তাই {trash}-এ কিছুই সরানো হয়নি। ফোল্ডারটি এখনও লিংক করা আছে।"
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "OpenKnowledge এই ব্রেইনের পরীক্ষা শেষ করতে পারেনি, তাই এটি খোলা হয়নি। আবার চেষ্টা করুন।"
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge এই কম্পিউটারে ক্লাউডে সরানোর ইতিহাস পড়তে পারেনি। আবার চেষ্টা করার আগে সহায়তা দলের সঙ্গে যোগাযোগ করুন।"
 
@@ -11987,6 +11990,9 @@ msgstr "OpenKnowledge এই ফোল্ডারটি পড়তে পা�
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "OpenKnowledge এই ফোল্ডারটি পড়তে পারেনি। হয়তো macOS এটি আটকে দিচ্ছে। System Settings > Privacy & Security > Files & Folders > {productName}-এ {switchName} চালু করুন, তারপর আবার চেষ্টা করুন।"
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "এই ব্রেইন সম্পর্কে এই কম্পিউটারে সংরক্ষিত তথ্য OpenKnowledge পড়তে পারেনি।"
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge এই ফাইলটিকে তার ক্লাউড কপির সঙ্গে আবার যুক্ত করতে পারেনি"
@@ -12132,6 +12138,9 @@ msgstr "OpenKnowledge {subject} কে {destination} এ সরিয়েছ�
 
 msgid "OpenKnowledge moved a document"
 msgstr "OpenKnowledge একটি নথি সরিয়েছে"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "এই ব্রেইন কোন ফোল্ডারে আছে তা OpenKnowledge আর জানে না। আপনি জানলে সেই ফোল্ডারটি খুলুন।"
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "OpenKnowledge আর এই পরিবেশ চলকগুলো পড়ে না। এর বদলে নতুন নামগুলো সেট করুন।"
@@ -17233,6 +17242,12 @@ msgstr "এই ব্রেইনটি এখনও একটি ইমপো�
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "এই ব্রেইনটি এখনও সেট আপ হচ্ছে। এটি তৈরি হলে আবার চেষ্টা করুন।"
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "এই ব্রেইন এখনও {folder} থেকে খোলা আছে। একটু অপেক্ষা করে আবার চেষ্টা করুন। তাতে কাজ না হলে কম্পিউটার রিস্টার্ট করুন।"
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "এই ব্রেইন এখনও অন্য একটি ফোল্ডার থেকে খোলা আছে। একটু অপেক্ষা করে আবার চেষ্টা করুন। তাতে কাজ না হলে কম্পিউটার রিস্টার্ট করুন।"
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "এই ব্রেইনটি এখনও খোলা হচ্ছে। খোলা শেষ হলে আপনি এটি ক্লাউডে সরাতে পারবেন।"

@@ -44,6 +44,7 @@ export function LocalBrainOpenFailed({
     (failure.kind === 'cannot-open' &&
       !cause &&
       failure.retryable !== false &&
+      failure.recordRefusal !== 'unbound' &&
       (!failure.lockRefusal || failure.lockRefusal.reason === 'busy'));
   const message = brainOpenFailureMessage(failure);
   return (

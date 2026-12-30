@@ -147,13 +147,14 @@ const OPENING_CANCELED: ResolvedTarget = {
   failure: { kind: 'canceled', message: 'Opening this brain was canceled.' },
 };
 
-function noPlaceGiven(
-  brainId: string,
-  found: Extract<LocalBrainLookup, { readonly kind: 'unbound' | 'unreadable' }>,
-): string {
-  return found.kind === 'unbound'
-    ? `This computer has the brain ${brainId} but no folder recorded for it.`
-    : `This computer's record of the brain ${brainId} could not be read (${found.detail}).`;
+const NO_PLACE_GIVEN = {
+  unbound:
+    'OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead.',
+  unreadable: "OpenKnowledge couldn't read what this computer has saved about this brain.",
+} as const;
+
+function recordError(found: LocalBrainLookup): { readonly error?: string } {
+  return found.kind === 'unreadable' ? { error: found.detail } : {};
 }
 
 function folderMissing(folder: string): ResolvedTarget {
@@ -320,10 +321,10 @@ export function createBrainServerOperation(
     }
   };
 
-  const notOnThisComputer = (brainId: string): ResolvedTarget =>
+  const notOnThisComputer = (): ResolvedTarget =>
     failedWith({
       kind: 'project-not-found',
-      message: `No brain with the id ${brainId} is on this computer.`,
+      message: 'If you still have its folder, open that folder instead.',
     });
 
   const resolveRecordedFolder = async (
@@ -344,7 +345,7 @@ export function createBrainServerOperation(
       case 'present':
         return placed(folder.contentRoot, folder.place, recorded);
       case 'no-folder':
-        return notOnThisComputer(brainId);
+        return notOnThisComputer();
     }
     const { conversion } = folder;
     if (conversion && isConversionOf(conversion, brainId))
@@ -400,7 +401,9 @@ export function createBrainServerOperation(
     if (found === 'unfinished')
       return failedWith({
         kind: 'project-open-refused',
-        message: `Checking this computer's record of the brain ${brainId} did not finish, so it was not opened. Try opening it again.`,
+        message:
+          "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again.",
+        recordRefusal: 'unfinished',
       });
     switch (found.kind) {
       case 'imported':
@@ -413,12 +416,22 @@ export function createBrainServerOperation(
           message: `Database-only local brain "${found.alias}" is no longer supported. Its database files remain untouched at ${found.directory}.`,
         });
       case 'absent':
-        return notOnThisComputer(brainId);
+        return notOnThisComputer();
       case 'unbound':
       case 'unreadable':
+        options.event?.(
+          {
+            event: 'brain-server.record-refused',
+            projectId: brainId,
+            refusal: found.kind,
+            ...recordError(found),
+          },
+          `a brain was not opened, because its record names no folder (${found.kind})`,
+        );
         return failedWith({
           kind: 'project-open-refused',
-          message: noPlaceGiven(brainId, found),
+          message: NO_PLACE_GIVEN[found.kind],
+          recordRefusal: found.kind,
           ...(found.kind === 'unreadable' && found.reason === 'corrupt'
             ? { unopenableCause: 'damaged' }
             : found.kind === 'unreadable' && found.reason === 'newer-schema'
@@ -589,8 +602,9 @@ export function createBrainServerOperation(
               projectId: brainId,
               connection: caller.id,
               result: found.kind,
+              ...recordError(found),
             },
-            `where a project lives could not be read for a window: ${noPlaceGiven(brainId, found)}`,
+            `where a project lives could not be read for a window (${found.kind})`,
           );
           return { kind: 'unreadable' };
       }

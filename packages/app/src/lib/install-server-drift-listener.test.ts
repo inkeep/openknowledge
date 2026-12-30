@@ -21,9 +21,9 @@ const shownErrors = () =>
 
 type DriftModule = typeof import('@/lib/install-server-drift-listener');
 let installServerDriftListener: DriftModule['installServerDriftListener'];
-let restartFailureMessage: DriftModule['restartFailureMessage'];
+let restartServerWithAppVersion: DriftModule['restartServerWithAppVersion'];
 beforeAll(async () => {
-  ({ installServerDriftListener, restartFailureMessage } = await import(
+  ({ installServerDriftListener, restartServerWithAppVersion } = await import(
     '@/lib/install-server-drift-listener'
   ));
 });
@@ -57,29 +57,52 @@ function makeBridge(opts?: { restartOutcome?: OkServerRestartOutcome; restartRej
 }
 
 describe('the message of a failed restart', () => {
-  test('other failure in a Beta window suggests `openknowledge-beta stop all`', () => {
+  test('a failed restart in a Beta window gives the same retry advice', async () => {
     vi.stubGlobal('window', { okDesktop: { cliCommandName: 'openknowledge-beta' } });
     try {
-      expect(restartFailureMessage({ ok: false, reason: 'other' })).toContain(
-        'Try running `openknowledge-beta stop all` in a terminal',
+      toastShow.mockClear();
+      await restartServerWithAppVersion(
+        makeBridge({ restartOutcome: { ok: false, reason: 'other' } }).bridge,
       );
+      expect(shownErrors().map(({ title }) => title)).toEqual([
+        "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer.",
+      ]);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  test('a stop still in progress says to wait for it before restarting again', () => {
-    expect(restartFailureMessage({ ok: false, reason: 'still-stopping' })).toBe(
-      'The server is still shutting down and saving this brain. Wait for it to finish, then restart it again.',
+  test('a stop still in progress says to wait for it before restarting again', async () => {
+    toastShow.mockClear();
+    await restartServerWithAppVersion(
+      makeBridge({ restartOutcome: { ok: false, reason: 'still-stopping' } }).bridge,
     );
+    expect(shownErrors().map(({ title }) => title)).toEqual([
+      'The server is still shutting down and saving this brain. Wait for it to finish, then restart it again.',
+    ]);
   });
 
-  test("another channel's server is left running and never offered `openknowledge stop all`", () => {
-    expect(
-      restartFailureMessage({ ok: false, reason: 'other-channel', holderChannel: 'stable' }),
-    ).toBe(
-      "OpenKnowledge (Stable) is serving this brain, so this app won't stop it. Close this window and open the brain again to stop OpenKnowledge (Stable)'s server and open the brain here.",
+  test("another channel's server is left running", async () => {
+    toastShow.mockClear();
+    await restartServerWithAppVersion(
+      makeBridge({
+        restartOutcome: { ok: false, reason: 'other-channel', holderChannel: 'stable' },
+      }).bridge,
     );
+    expect(shownErrors().map(({ title }) => title)).toEqual([
+      "OpenKnowledge (Stable) is serving this brain, so this app won't stop it. Close this window and open the brain again to stop OpenKnowledge (Stable)'s server and open the brain here.",
+    ]);
+    expect(shownErrors()[0]).not.toHaveProperty('actions');
+  });
+
+  test('a restart refused for a cause that lasts says so without offering to try again', async () => {
+    toastShow.mockClear();
+    const message = 'OpenKnowledge no longer knows which folder this brain is in.';
+    await restartServerWithAppVersion(
+      makeBridge({ restartOutcome: { ok: false, reason: 'project-open-refused', message } }).bridge,
+    );
+    expect(shownErrors().map(({ title }) => title)).toEqual([message]);
+    expect(shownErrors()[0]).not.toHaveProperty('actions');
   });
 });
 
@@ -120,7 +143,7 @@ describe('installServerDriftListener', () => {
     await drift.restartServerWithAppVersion(h.bridge);
 
     expect(shownErrors().map(({ title }) => title)).toEqual([
-      "Couldn't restart the server automatically. Try running `openknowledge stop all` in a terminal, then reopen this brain — or restart your computer if it persists.",
+      "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer.",
     ]);
   });
 

@@ -1,14 +1,13 @@
 import { msg, t } from '@lingui/core/macro';
 import { onServerWithoutBrainApi } from '@/lib/brain-api-support';
 import { getBrainScopeSignal, registerBrainScopeReset } from '@/lib/brain-scope';
-import { okCliCommandName } from '@/lib/channel-cli-copy';
 import type { OkDesktopBridge, OkServerRestartOutcome } from '@/lib/desktop-bridge-types';
 import { i18n } from '@/lib/i18n';
 import { createInstallerBannerStore } from '@/lib/installer-banner-store';
 import {
-  type ReceivedServerRestartFailure,
-  receivedRestartFailureMessage,
+  onServerRestartSucceeded,
   restartBrainServer,
+  restartServerFailureMessage,
   type ServerRestartBridge,
   serverRestartRunning,
 } from '@/lib/restart-collab-server';
@@ -34,13 +33,6 @@ export function restartSuccessMessage(appRuntime: string): string {
   return t`Restarted — now running v${appRuntime}.`;
 }
 
-export function restartFailureMessage(failure: ReceivedServerRestartFailure): string {
-  return receivedRestartFailureMessage(failure, () => {
-    const cliCommand = okCliCommandName();
-    return t`Couldn't restart the server automatically. Try running \`${cliCommand} stop all\` in a terminal, then reopen this brain — or restart your computer if it persists.`;
-  });
-}
-
 const RESTART_PROGRESS_TOAST_ID = toastId('server-restart-progress');
 
 export const serverRestartOffer = createInstallerBannerStore();
@@ -62,11 +54,18 @@ export async function restartServerWithAppVersion(bridge: ServerRestartBridge): 
   if (signal.aborted) return;
   if (outcome?.ok === false) {
     toast.show({
-      title: restartFailureMessage(outcome),
+      title: restartServerFailureMessage(outcome),
       scope: 'brain',
       tone: 'error',
       id: RESTART_PROGRESS_TOAST_ID,
       lifetime: { kind: 'until-closed' },
+      ...(outcome.reason === 'other' || outcome.reason === 'still-stopping'
+        ? {
+            actions: {
+              main: { kind: 'retry', onSelect: () => void restartServerWithAppVersion(bridge) },
+            },
+          }
+        : {}),
     });
     return;
   }
@@ -93,12 +92,17 @@ export function installServerDriftListener(opts: {
     });
   });
 
+  const unsubscribeSucceeded = onServerRestartSucceeded(() =>
+    toast.clear(RESTART_PROGRESS_TOAST_ID),
+  );
+
   const unsubscribeRestarted = bridge.onServerRestarted((info) => {
     toast.show({ title: restartSuccessMessage(info.appRuntime), tone: 'success' });
   });
 
   return () => {
     unsubscribeBrainApi();
+    unsubscribeSucceeded();
     unsubscribeRestarted();
   };
 }

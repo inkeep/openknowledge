@@ -791,7 +791,7 @@ test('ps does not promise stop all ends a leftover it would hold, and names its 
   expect(text.out).not.toContain('Quitting');
 });
 
-test('ps names each Home chat by its place, as the menu row does, through the host projection and JSON parser', () => {
+test('ps names each Home chat by its place, as the menu row does, through the host projection and JSON parser', async () => {
   const homeChat = (name: string, home: PlaceRef, homeName?: string) => ({
     id: name,
     name,
@@ -837,7 +837,13 @@ test('ps names each Home chat by its place, as the menu row does, through the ho
     );
   expect(text('darwin')).toMatch(/^ {2}Help me migrate +Home · This Mac +active now$/m);
   expect(text('darwin')).toMatch(/^ {2}Draft a plan +Home · Acme +active now$/m);
-  expect(text('win32')).toMatch(/^ {2}Help me migrate +Home · This Computer +active now$/m);
+  const json = await runPs(['--json'], {
+    inventory: async () => ({ ...running, view: menuViewSchema.parse(projected('win32')) }),
+  });
+  expect
+    .soft(JSON.parse(json.out).agents[0])
+    .toMatchObject({ name: 'Help me migrate', place: 'This PC' });
+  expect(text('win32')).toMatch(/^ {2}Help me migrate +Home · This PC +active now$/m);
 });
 
 test('ps keeps a folder that retries its start on its own through the host projection and JSON parser', () => {

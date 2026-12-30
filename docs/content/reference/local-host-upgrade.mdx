@@ -157,7 +157,7 @@ When you select **Restart server**, the app answers at once, without asking any 
 Otherwise the app asks the brain's server to stop. If the app started that server and it does not stop, the app ends it and restarts the brain without asking you. A server of this edition that was already shutting down is not asked to stop or ended: the app waits up to 10 seconds for it to finish. The restart can then fail in one of these ways:
 
 - If the server is still shutting down, the app says `The server is still shutting down and saving this brain.` Wait for it to finish, then restart it again.
-- If another process holds the lock and refuses to stop or does not answer, or the restart fails for a reason the app does not name, the app says `Couldn't restart the server` and asks you to quit and reopen it, then try again.
+- If another process holds the lock and refuses to stop or does not answer, or the restart fails for a reason the app does not name, the app says `Couldn't restart the server` and asks you to wait a moment, then try again, and to restart your computer if that doesn't help.
 
 If a server lock file prevents the app from opening a brain or restarting its server, the app names the lock file, or the metadata folder on its path that is not a regular folder, and explains what to do:
 

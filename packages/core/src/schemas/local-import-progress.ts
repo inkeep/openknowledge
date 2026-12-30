@@ -116,9 +116,15 @@ export const ServerLockRefusalSchema = z.discriminatedUnion('reason', [
 
 export type ServerLockRefusal = z.infer<typeof ServerLockRefusalSchema>;
 
+const recordRefusal = z.enum(['unfinished', 'unbound', 'unreadable']).optional();
+
 export const openRefusalDetails = [
-  { lockRefusal: ServerLockRefusalSchema.optional(), unopenableCause: z.never().optional() },
-  { lockRefusal: z.never().optional(), unopenableCause: z.enum(UNOPENABLE_CAUSES) },
+  {
+    recordRefusal,
+    lockRefusal: ServerLockRefusalSchema.optional(),
+    unopenableCause: z.never().optional(),
+  },
+  { recordRefusal, lockRefusal: z.never().optional(), unopenableCause: z.enum(UNOPENABLE_CAUSES) },
 ] as const;
 
 const StartErrorMarkerSchema = z.discriminatedUnion('kind', [
@@ -131,7 +137,11 @@ const StartErrorMarkerSchema = z.discriminatedUnion('kind', [
     message: z.string().min(1),
   }),
   z.strictObject({
-    kind: z.enum(['project-folder-copy', 'project-open-elsewhere']),
+    kind: z.literal('project-folder-copy'),
+    message: z.string().min(1),
+  }),
+  z.strictObject({
+    kind: z.literal('project-open-elsewhere'),
     message: z.string().min(1),
   }),
   z.strictObject({
@@ -140,6 +150,8 @@ const StartErrorMarkerSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+const START_HOLDER_FOLDER_MARKER = 'OK_START_HOLDER_FOLDER ';
+const StartHolderFolderSchema = z.object({ holderFolder: z.string().min(1) });
 const START_LOCK_REFUSAL_MARKER = 'OK_START_LOCK_REFUSAL ';
 const START_UNOPENABLE_CAUSE_MARKER = 'OK_START_UNOPENABLE_CAUSE ';
 
@@ -150,8 +162,10 @@ type UnopenableCause = z.infer<typeof StartUnopenableCauseSchema>['cause'];
 
 type WireStartError = z.infer<typeof StartErrorMarkerSchema>;
 type OpenRefusal = Extract<WireStartError, { kind: 'project-open-refused' }>;
+type OpenElsewhere = Extract<WireStartError, { kind: 'project-open-elsewhere' }>;
 export type StartErrorMarker =
-  | Exclude<WireStartError, OpenRefusal>
+  | Exclude<WireStartError, OpenRefusal | OpenElsewhere>
+  | (OpenElsewhere & { holderFolder?: string })
   | (OpenRefusal &
       (
         | { lockRefusal?: StartLockRefusal; unopenableCause?: never }
@@ -159,6 +173,13 @@ export type StartErrorMarker =
       ));
 
 export function formatStartErrorMarker(marker: StartErrorMarker): string {
+  if (marker.kind === 'project-open-elsewhere') {
+    const { kind, message, holderFolder } = marker;
+    const detail = holderFolder
+      ? `${START_HOLDER_FOLDER_MARKER}${JSON.stringify({ holderFolder })}\n`
+      : '';
+    return `${detail}${START_ERROR_MARKER}${JSON.stringify({ kind, message })}\n`;
+  }
   if (marker.kind === 'project-open-refused') {
     const { kind, message, lockRefusal, unopenableCause } = marker;
     const detail = lockRefusal
@@ -183,6 +204,7 @@ function readDetail<T>(line: string, marker: string, schema: z.ZodType<T>): T | 
 export function isStartRecordLine(line: string): boolean {
   if (line.startsWith(START_ERROR_MARKER)) return findStartErrorMarker(line) !== null;
   return (
+    readDetail(line, START_HOLDER_FOLDER_MARKER, StartHolderFolderSchema) !== undefined ||
     readDetail(line, START_LOCK_REFUSAL_MARKER, StartLockRefusalSchema) !== undefined ||
     readDetail(line, START_UNOPENABLE_CAUSE_MARKER, StartUnopenableCauseSchema) !== undefined
   );
@@ -201,9 +223,17 @@ export function findStartErrorMarker(output: string): StartErrorMarker | null {
         JSON.parse(line.slice(start + START_ERROR_MARKER.length)),
       );
       if (!parsed.success) continue;
-      if (parsed.data.kind === 'project-open-refused' && end > 0) {
+      if (
+        end > 0 &&
+        (parsed.data.kind === 'project-open-refused' ||
+          parsed.data.kind === 'project-open-elsewhere')
+      ) {
         const previousStart = output.lastIndexOf('\n', end - 1) + 1;
         const previous = output.slice(previousStart, end);
+        if (parsed.data.kind === 'project-open-elsewhere') {
+          const detail = readDetail(previous, START_HOLDER_FOLDER_MARKER, StartHolderFolderSchema);
+          return { ...parsed.data, ...detail };
+        }
         const { kind, message } = parsed.data;
         const lockRefusal = readDetail(previous, START_LOCK_REFUSAL_MARKER, StartLockRefusalSchema);
         if (lockRefusal) return { kind, message, lockRefusal };

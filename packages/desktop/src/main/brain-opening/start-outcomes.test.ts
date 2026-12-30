@@ -79,9 +79,19 @@ const SHOWN: readonly (readonly [string, Failure, 'id' | 'folder', BrainOpenFail
   ],
   [
     'a brain open from another folder',
+    { kind: 'project-open-elsewhere', message: 'elsewhere', holderFolder: '/old/notes' },
+    'folder',
+    {
+      kind: 'cannot-open',
+      message: 'elsewhere',
+      openElsewhere: { holderFolder: '/old/notes' },
+    },
+  ],
+  [
+    'a brain open from a folder that an older background process does not name',
     { kind: 'project-open-elsewhere', message: 'elsewhere' },
     'folder',
-    { kind: 'cannot-open', message: 'elsewhere' },
+    { kind: 'cannot-open', message: 'elsewhere', openElsewhere: {} },
   ],
   [
     'a database that failed the integrity check at start',
@@ -99,7 +109,7 @@ const SHOWN: readonly (readonly [string, Failure, 'id' | 'folder', BrainOpenFail
     'an id this computer does not know',
     { kind: 'project-not-found', message: 'unknown' },
     'id',
-    { kind: 'not-on-this-computer', message: 'unknown' },
+    { kind: 'not-on-this-computer', reason: 'absent', message: 'unknown' },
   ],
   [
     'a picked folder that is not there',

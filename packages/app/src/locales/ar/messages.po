@@ -5708,14 +5708,11 @@ msgstr "تعذّرت إعادة تشغيل {agentName}."
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "تعذّرت إعادة تشغيل مزامنة المجلد وأدوات الذكاء الاصطناعي"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "تعذّرت إعادة تشغيل الخادم تلقائيًا. جرّب تشغيل `{cliCommand} stop all` في طرفية، ثم أعد فتح هذا الدماغ — أو أعد تشغيل جهازك إن استمرت المشكلة."
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "تعذّرت إعادة تشغيل الخادم. أغلق {productName} وأعد فتحه، ثم حاول مرة أخرى."
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "تعذّرت إعادة تشغيل الخادم. أعد فتح الملف للمحاولة مجددًا."
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "تعذّرت إعادة تشغيل الخادم. انتظر قليلًا ثم حاول مرة أخرى. إذا لم ينجح ذلك، فأعد تشغيل الكمبيوتر."
 
 msgid "Couldn't Restart to Update"
 msgstr "تعذّرت إعادة التشغيل للتحديث"
@@ -8493,6 +8490,9 @@ msgstr "إذا أغلقت هذا، فيمكنك بدء مزامنة المجلد
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "إذا احتفظت بها، فستبقى على هذا الجهاز وتُرفع في المرة القادمة التي تسجّل فيها الدخول بهذا الحساب."
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "إذا كان المجلد الخاص به لا يزال لديك، فافتح ذلك المجلد بدلًا منه."
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "إذا بدّلت، تبقى خطة {plan} حتى {endDate}، ثم تنتقل مساحة العمل هذه إلى {fallbackName}. ستُكمل التغيير في Stripe."
@@ -11976,6 +11976,9 @@ msgstr "تعذّر على OpenKnowledge التأكد مما إذا كان مجل
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "لم يعثر OpenKnowledge على المجلد في هذا الموقع، لذلك لم يُنقل أي شيء إلى {trash}. لا يزال المجلد مرتبطًا."
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "لم يتمكن OpenKnowledge من إكمال فحص هذا الدماغ، لذا لم يفتحه. حاول مرة أخرى."
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "تعذّرت على OpenKnowledge قراءة سجل عمليات النقل إلى السحابة على هذا الكمبيوتر. تواصل مع فريق الدعم قبل إعادة المحاولة."
 
@@ -11987,6 +11990,9 @@ msgstr "تعذّر على OpenKnowledge قراءة هذا المجلد. ربما
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "تعذّر على OpenKnowledge قراءة هذا المجلد. ربما يحظره macOS. فعّل {switchName} في إعدادات النظام > الخصوصية والأمن > الملفات والمجلدات > {productName}، ثم حاول مرة أخرى."
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "تعذّرت على OpenKnowledge قراءة المعلومات التي حفظها هذا الكمبيوتر عن هذا الدماغ."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "تعذّر على OpenKnowledge إعادة ربط هذا الملف بنسخته في السحابة"
@@ -12132,6 +12138,9 @@ msgstr "نقل OpenKnowledge {subject} إلى {destination}"
 
 msgid "OpenKnowledge moved a document"
 msgstr "نقل OpenKnowledge مستندًا"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "لم يعد OpenKnowledge يعرف في أي مجلد يوجد هذا الدماغ. إذا كنت تعرفه، فافتح ذلك المجلد بدلًا منه."
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "لم يعد OpenKnowledge يقرأ متغيرات البيئة هذه. اضبط الأسماء الجديدة بدلًا منها."
@@ -17233,6 +17242,12 @@ msgstr "لا يزال هذا الدماغ قيد الإعداد من عملية 
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "لا يزال هذا الدماغ قيد الإعداد. أعد المحاولة عندما يصبح جاهزًا."
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "لا يزال هذا الدماغ مفتوحًا من {folder}. انتظر قليلًا ثم حاول مرة أخرى. إذا لم ينجح ذلك، فأعد تشغيل الكمبيوتر."
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "لا يزال هذا الدماغ مفتوحًا من مجلد آخر. انتظر قليلًا ثم حاول مرة أخرى. إذا لم ينجح ذلك، فأعد تشغيل الكمبيوتر."
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "لا يزال هذا الدماغ قيد الفتح. يمكنك نقله إلى السحابة عند اكتماله."

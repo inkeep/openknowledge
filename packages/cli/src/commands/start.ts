@@ -981,6 +981,7 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
         process.stderr.write(
           formatStartErrorMarker({
             kind: 'project-open-elsewhere',
+            ...(err.holderFolder === null ? {} : { holderFolder: err.holderFolder }),
             message: `${err.message} ${stopAdvice}`,
           }),
         );

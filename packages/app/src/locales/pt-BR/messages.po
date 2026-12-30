@@ -5708,14 +5708,11 @@ msgstr "Não deu para reiniciar {agentName}."
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "Não foi possível reiniciar a sincronização de pasta e as ferramentas de IA"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "Não deu para reiniciar o servidor automaticamente. Tente rodar `{cliCommand} stop all` em um terminal e abra este cérebro de novo — ou reinicie o computador se persistir."
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "Não deu para reiniciar o servidor. Feche e abra de novo o {productName} e tente outra vez."
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "Não deu para reiniciar o servidor. Reabra o arquivo para tentar de novo."
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Não deu para reiniciar o servidor. Aguarde um momento e tente de novo. Se isso não resolver, reinicie o computador."
 
 msgid "Couldn't Restart to Update"
 msgstr "Não foi possível reiniciar para atualizar"
@@ -8493,6 +8490,9 @@ msgstr "Se você fechar isto, poderá iniciar a sincronização de pasta depois 
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "Se você mantiver os arquivos, eles ficam neste dispositivo e são enviados na próxima vez que você entrar com esta conta."
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "Se você ainda tiver a pasta dele, abra essa pasta em vez disso."
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "Se você mudar, o {plan} continua até {endDate} e depois este espaço de trabalho passa para o {fallbackName}. Você vai concluir a mudança no Stripe."
@@ -11976,6 +11976,9 @@ msgstr "O OpenKnowledge não conseguiu confirmar se sua pasta foi movida para {t
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "O OpenKnowledge não encontrou a pasta neste local, então nada foi movido para {trash}. A pasta continua vinculada."
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "O OpenKnowledge não conseguiu concluir a verificação deste cérebro, por isso ele não foi aberto. Tente de novo."
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "O OpenKnowledge não conseguiu ler o histórico de transferências para a nuvem neste computador. Entre em contato com o suporte antes de tentar de novo."
 
@@ -11987,6 +11990,9 @@ msgstr "O OpenKnowledge não conseguiu ler esta pasta. O macOS pode estar bloque
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "O OpenKnowledge não conseguiu ler esta pasta. O macOS pode estar bloqueando o acesso. Ative {switchName} em Ajustes do Sistema > Privacidade e Segurança > Arquivos e Pastas > {productName} e tente novamente."
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "O OpenKnowledge não conseguiu ler o que este computador salvou sobre este cérebro."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "O OpenKnowledge não conseguiu reconectar este arquivo à cópia na nuvem"
@@ -12132,6 +12138,9 @@ msgstr "OpenKnowledge moveu {subject} para {destination}"
 
 msgid "OpenKnowledge moved a document"
 msgstr "OpenKnowledge moveu um documento"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "O OpenKnowledge não sabe mais em que pasta está este cérebro. Se você souber qual é, abra essa pasta em vez disso."
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "O OpenKnowledge não lê mais estas variáveis de ambiente. Defina os novos nomes no lugar delas."
@@ -17233,6 +17242,12 @@ msgstr "Este cérebro ainda está sendo configurado a partir de uma importação
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "Este cérebro ainda está sendo configurado. Tente de novo quando ele estiver pronto."
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Este cérebro ainda está aberto a partir de {folder}. Aguarde um momento e tente de novo. Se isso não resolver, reinicie o computador."
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Este cérebro ainda está aberto a partir de outra pasta. Aguarde um momento e tente de novo. Se isso não resolver, reinicie o computador."
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "Este cérebro ainda está abrindo. Você poderá movê-lo para a nuvem quando a abertura terminar."

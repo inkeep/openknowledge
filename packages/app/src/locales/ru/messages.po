@@ -5710,14 +5710,11 @@ msgstr "Не удалось перезапустить агента {agentName}.
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "Не удалось перезапустить синхронизацию папок и инструменты ИИ"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "Не удалось автоматически перезапустить сервер. Выполните в терминале `{cliCommand} stop all`, а затем снова откройте этот мозг. Если проблема не исчезнет, перезагрузите компьютер."
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "Не удалось перезапустить сервер. Закройте и снова откройте {productName}, затем повторите попытку."
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "Не удалось перезапустить сервер. Откройте файл заново, чтобы повторить попытку."
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Не удалось перезапустить сервер. Немного подождите и повторите попытку. Если это не поможет, перезагрузите компьютер."
 
 msgid "Couldn't Restart to Update"
 msgstr "Не удалось перезапустить для обновления"
@@ -8495,6 +8492,9 @@ msgstr "Если закрыть это окно, синхронизацию па
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "Если их оставить, они останутся на этом устройстве и загрузятся при следующем входе в этот аккаунт."
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "Если у вас осталась его папка, откройте её вместо мозга."
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "После перехода тариф {plan} будет действовать до {endDate}, а затем это рабочее пространство перейдёт на тариф {fallbackName}. Завершить смену тарифа нужно будет в Stripe."
@@ -11978,6 +11978,9 @@ msgstr "OpenKnowledge не удалось подтвердить, перемещ
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "OpenKnowledge не удалось найти папку в этом расположении, поэтому ничего не перемещено в системную папку «{trash}». Папка по-прежнему связана."
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "OpenKnowledge не удалось завершить проверку этого мозга, поэтому он не был открыт. Повторите попытку."
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge не удалось прочитать историю переносов в облако на этом компьютере. Перед повторной попыткой обратитесь в службу поддержки."
 
@@ -11989,6 +11992,9 @@ msgstr "OpenKnowledge не удалось прочитать эту папку. 
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "OpenKnowledge не удалось прочитать эту папку. Возможно, её блокирует macOS. Включите пункт {switchName} в разделе «Системные настройки» > «Конфиденциальность и безопасность» > «Файлы и папки» > {productName} и повторите попытку."
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "OpenKnowledge не удалось прочитать сохранённые на этом компьютере сведения об этом мозге."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge не удалось снова связать этот файл с его копией в облаке"
@@ -12134,6 +12140,9 @@ msgstr "OpenKnowledge переместил {subject} в {destination}"
 
 msgid "OpenKnowledge moved a document"
 msgstr "OpenKnowledge переместил документ"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "OpenKnowledge больше не знает, в какой папке находится этот мозг. Если вы знаете, откройте вместо него эту папку."
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "OpenKnowledge больше не использует эти переменные окружения. Задайте новые имена."
@@ -17235,6 +17244,12 @@ msgstr "Этот мозг ещё настраивается из импорта.
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "Этот мозг ещё настраивается. Повторите попытку, когда он будет готов."
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Этот мозг всё ещё открыт из папки {folder}. Немного подождите и повторите попытку. Если это не поможет, перезагрузите компьютер."
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "Этот мозг всё ещё открыт из другой папки. Немного подождите и повторите попытку. Если это не поможет, перезагрузите компьютер."
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "Этот мозг ещё открывается. Перенести его в облако можно, когда открытие завершится."

@@ -718,7 +718,7 @@ describe('open brains', () => {
     expect(
       menuLayout(running(model({ openProjects: [] })), options({ platform: 'win32' })).submenus
         .projects[0],
-    ).toEqual({ kind: 'heading', label: 'On This Computer' });
+    ).toEqual({ kind: 'heading', label: 'On This PC' });
   });
 
   test('offline, the Brains submenu keeps a Cloud-only brain listed, muted, but it cannot be opened', () => {

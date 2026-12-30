@@ -5708,14 +5708,11 @@ msgstr "无法重启 {agentName}。"
 msgid "Couldn't restart folder sync and AI tools"
 msgstr "无法重新启动文件夹同步和 AI 工具"
 
-msgid "Couldn't restart the server automatically. Try running `{cliCommand} stop all` in a terminal, then reopen this brain — or restart your computer if it persists."
-msgstr "无法自动重启服务器。请在终端中运行 `{cliCommand} stop all`，然后重新打开这个大脑——如果问题依旧，请重启电脑。"
-
-msgid "Couldn't restart the server. Quit and reopen {productName}, then try again."
-msgstr "无法重启服务器。请退出并重新打开 {productName}，然后重试。"
-
 msgid "Couldn't restart the server. Reopen the file to try again."
 msgstr "无法重启服务器。重新打开该文件即可重试。"
+
+msgid "Couldn't restart the server. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "无法重启服务器。请稍等片刻再试。如果仍然不行，请重启电脑。"
 
 msgid "Couldn't Restart to Update"
 msgstr "无法重新启动以更新"
@@ -8493,6 +8490,9 @@ msgstr "关闭后，你可以稍后在该云端大脑的“文件夹同步”设
 
 msgid "If you keep them, they stay on this device and upload the next time you sign in with this account."
 msgstr "如果保留，这些文件会留在此设备上，并在你下次使用此账号登录时上传。"
+
+msgid "If you still have its folder, open that folder instead."
+msgstr "如果还保留着它的文件夹，请改为打开该文件夹。"
 
 msgid "If you switch, {plan} stays until {endDate}, then this workspace moves to {fallbackName}. You'll finish the change in Stripe."
 msgstr "如果切换，{plan} 将保留到 {endDate}，之后此工作区将转到 {fallbackName}。你将在 Stripe 中完成此更改。"
@@ -11976,6 +11976,9 @@ msgstr "OpenKnowledge 无法确认你的文件夹是否已移到{trash}。请检
 msgid "OpenKnowledge couldn’t find the folder at this location, so nothing was moved to the {trash}. The folder is still linked."
 msgstr "OpenKnowledge 在此位置找不到该文件夹，因此没有任何内容被移到{trash}。该文件夹仍处于链接状态。"
 
+msgid "OpenKnowledge couldn't finish checking this brain, so it wasn't opened. Try again."
+msgstr "OpenKnowledge 未能完成对此大脑的检查，因此没有打开它。请重试。"
+
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge 无法读取此电脑上移到云端的历史记录。请先联系支持团队再重试。"
 
@@ -11987,6 +11990,9 @@ msgstr "OpenKnowledge 无法读取此文件夹。可能是 macOS 阻止了访问
 
 msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
 msgstr "OpenKnowledge 无法读取此文件夹。可能是 macOS 阻止了访问。请在“系统设置”>“隐私与安全性”>“文件与文件夹”>“{productName}”中打开{switchName}，然后重试。"
+
+msgid "OpenKnowledge couldn't read what this computer has saved about this brain."
+msgstr "OpenKnowledge 无法读取这台电脑上保存的有关此大脑的信息。"
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge 无法把该文件重新连接到它的云端副本"
@@ -12132,6 +12138,9 @@ msgstr "OpenKnowledge 将 {subject} 移动到 {destination}"
 
 msgid "OpenKnowledge moved a document"
 msgstr "OpenKnowledge 移动了一个文档"
+
+msgid "OpenKnowledge no longer knows which folder this brain is in. If you know it, open that folder instead."
+msgstr "OpenKnowledge 已无法确定此大脑位于哪个文件夹中。如果你知道，请改为打开该文件夹。"
 
 msgid "OpenKnowledge no longer reads these environment variables. Set the new names instead."
 msgstr "OpenKnowledge 不再读取这些环境变量。请改为设置新名称。"
@@ -17233,6 +17242,12 @@ msgstr "此大脑仍在根据导入内容进行设置。请稍后重试。"
 
 msgid "This brain is still being set up. Try again once it's ready."
 msgstr "此大脑仍在设置中。准备就绪后请重试。"
+
+msgid "This brain is still open from {folder}. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "从 {folder} 打开的这个大脑尚未关闭。请稍等片刻再试。如果仍然不行，请重启电脑。"
+
+msgid "This brain is still open from another folder. Wait a moment, then try again. If that doesn't help, restart your computer."
+msgstr "从另一个文件夹打开的这个大脑尚未关闭。请稍等片刻再试。如果仍然不行，请重启电脑。"
 
 msgid "This brain is still opening. You can move it to the cloud once it finishes."
 msgstr "此大脑仍在打开中。打开完成后，你可以将其移到云端。"
