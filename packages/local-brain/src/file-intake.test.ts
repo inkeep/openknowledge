@@ -13,7 +13,7 @@ import {
   setupServerObservers,
   stageFileContent,
 } from '@inkeep/openknowledge-server';
-import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
+import { isOwnEntrySession, parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { ARCHIVE_OFF } from '@inkeep/openknowledge-sqlite-storage/archive/archive-mode';
 import {
   type BrainStorageBundle,
@@ -26,6 +26,7 @@ import {
   pruneLogThroughHead,
   storedLogHeads,
 } from '@inkeep/openknowledge-sqlite-storage/doclog/log-heads.test-helper';
+import { CLOUD_IDLE_THRESHOLD_MS } from '@inkeep/openknowledge-sqlite-storage/history/timeline-grouping';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/namespace/repository';
 import { insertKeyframe } from '@inkeep/openknowledge-sqlite-storage/persistence/payloads';
@@ -134,6 +135,13 @@ async function ingest(content: string) {
   return db.transaction((tx) =>
     reconcileLocalFile(tx, { ...proposal, bytes: Buffer.from(content) }, undefined),
   );
+}
+
+async function lastSaveStandsAlone(): Promise<boolean> {
+  const { rows } = await db.query<{ session: string }>(
+    'SELECT session FROM doc_updates ORDER BY seq DESC LIMIT 1',
+  );
+  return isOwnEntrySession(rows[0].session);
 }
 
 async function withFileSync(
@@ -1423,6 +1431,7 @@ test('overlapping edits keep both versions side by side and publish them', async
     kind: 'accepted',
     kept: { mergeOutcome: 'both-kept', keptBlocks: kept },
   });
+  expect(await lastSaveStandsAlone()).toBe(false);
   expect((await db.query('SELECT id FROM conflict_record WHERE resolved_at IS NULL')).rows).toEqual(
     [],
   );
@@ -1838,13 +1847,14 @@ describe('an exact older copy of text a host write replaced on disk', () => {
 
   async function append(content: string): Promise<void> {
     const seq = proposal.expectedHead.seq + 1;
+    const known = Y.encodeStateVectorFromUpdate(written);
     written = stageFileContent(written, content);
     await db.transaction((tx) =>
       insertUpdateFixture(tx, {
         docId: proposal.docId,
         epoch: proposal.expectedHead.epoch,
         seq,
-        bytes: written,
+        bytes: Y.diffUpdate(written, known),
         principal: 'user',
         session: 'editor',
         brainId,
@@ -1873,8 +1883,10 @@ describe('an exact older copy of text a host write replaced on disk', () => {
         undefined,
       ),
     );
-    if (decision.kind === 'accepted')
+    if (decision.kind === 'accepted') {
       proposal = { ...proposal, expectedHead: { ...proposal.expectedHead, seq: decision.seq } };
+      written = decision.update;
+    }
     return decision;
   }
 
@@ -1960,9 +1972,100 @@ describe('an exact older copy of text a host write replaced on disk', () => {
       kept: { mergeOutcome: 'clean' },
     });
     expect(await updateCount()).toBe(updates + 1);
+    expect(await lastSaveStandsAlone()).toBe(true);
     expect((await projector.drain()).settled).toBe(1);
     expect(await onDisk()).toBe(first);
     expect(await notices()).toEqual([]);
+  });
+
+  test.each([
+    {
+      save: 'renews its time stamp, tidies marks and moves a line',
+      pages: [
+        'Saved 10:01.',
+        'Typed *here*. Saved 10:01.\nThe end.',
+        'Typed `here`. Saved 10:02.\nThe end.',
+        'The end.\nTyped ~~here~~. Saved 10:02.',
+      ],
+      startsOne: false,
+    },
+    {
+      save: 'changes its own words, one of them typed elsewhere too, and what stands around a typed one',
+      pages: [
+        'Feed the cat.\n| 10 | | 20 |',
+        'Feed the cat.\n| 10 | ok | 20 |\nTyped the end.\nCall.',
+        'Feed the dog.\n| 11 | ok | 21 |\nTyped the end.\nCall.',
+        'Feed our dog.\n| 12 | ok | 22 |\nTyped the end.\nPlease Call today.',
+      ],
+      startsOne: false,
+    },
+    {
+      save: 'takes a line that its save before had moved and tidied',
+      pages: [
+        'Old.\nLast.',
+        'Old.\nLast.\nTyped *here*.',
+        'Typed `here`.\nOld.\nLast.',
+        'Old.\nLast.',
+      ],
+      startsOne: true,
+    },
+    {
+      save: 'takes a name that its save before had put behind another',
+      pages: [
+        'Call Bob.',
+        'Call Alice.',
+        'Call Alex and Alice today.',
+        'Call Alex and Carol today.',
+      ],
+      startsOne: true,
+    },
+    {
+      save: 'takes a name that was typed into the next cell',
+      pages: [
+        '| Alice | open |\nAlice helps.',
+        '| Bob | Alice |\nAlice helps.',
+        '| Bob | Alice |\nAlice helps.\nSaved 10:02.',
+        '| Bob | Carol |\nAlice helps.\nSaved 10:02.',
+      ],
+      startsOne: true,
+    },
+    {
+      save: 'takes a typed date that stood in another field before',
+      pages: [
+        'Meet on Monday. Due: open.',
+        'Meet on Tuesday. Due: on Monday.',
+        'Meet on Tuesday. Due: on Monday.\nSaved 10:02.',
+        'Meet on Tuesday. Due: on Friday.\nSaved 10:02.',
+      ],
+      startsOne: true,
+    },
+    {
+      save: 'gives a typed name to something else',
+      pages: [
+        'Owner open. Reviewer open.',
+        'Owner Alice. Reviewer open.',
+        'Owner Alice. Reviewer open.\nSaved 10:02.',
+        'Owner Bob. Reviewer Alice.\nSaved 10:02.',
+      ],
+      startsOne: true,
+    },
+  ])('an outside save that $save', async ({ pages, startsOne }) => {
+    const [start, typed, next, last] = pages.map((text) => `${first}\n${text}\n`);
+    await ingestCopy(start);
+    await hostWrite(typed);
+    await ingestCopy(next);
+    expect(await lastSaveStandsAlone()).toBe(false);
+    await hostWrite(`${next}\nMore.\n`);
+    await ingestCopy(`${last}\nMore.\n`);
+    expect(await lastSaveStandsAlone()).toBe(startsOne);
+  });
+
+  test('an outside save joins as before when the typing it takes away already has an entry of its own', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await hostWrite(first);
+    vi.setSystemTime(Date.now() + CLOUD_IDLE_THRESHOLD_MS + 1);
+    await ingestCopy(second);
+    expect(await lastSaveStandsAlone()).toBe(false);
   });
 
   test('an outside edit undone outside OpenKnowledge is taken, because the host never replaced the revision it restores', async () => {

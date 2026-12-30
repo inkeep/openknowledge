@@ -19,6 +19,7 @@ import {
 import {
   type DocId,
   folderChangeSession,
+  folderReplacementSession,
   type TextAuthorship,
   type WriterActor,
 } from '@inkeep/openknowledge-server/storage-runtime';
@@ -38,6 +39,7 @@ import { documentPathOfFile, lexicalDocClass } from './document-class.ts';
 import { documentFileTime } from './file-modified-at.ts';
 import { recordedBirth } from './inventory.ts';
 import { type KeptVersionSite, type KeptVersions, noticeKeptVersions } from './kept-versions.ts';
+import { takesTypedWords } from './typed-words.ts';
 
 const log = getLogger('local-file-intake');
 
@@ -310,6 +312,14 @@ export function reconcileLocalFile(
           embedResolverFor(embeds, proposal.relPath),
         );
     if (result.kind === 'noop') return { kind: 'unchanged' };
+    const startsEntry =
+      result.newContent !== ours &&
+      takesTypedWords(
+        tx,
+        { docId: proposal.docId, epoch: doc.current_epoch, seq: head },
+        ours,
+        result.newContent,
+      );
     const seq =
       result.newContent === ours
         ? head
@@ -328,7 +338,9 @@ export function reconcileLocalFile(
                 : stageTextOnlyContentInto(canonical, result.newContent),
             ...(proposal.attributeChange?.(proposal.relPath) ?? {
               principal: 'file-system',
-              session: folderChangeSession(proposal.bindingId),
+              session: startsEntry
+                ? folderReplacementSession(proposal.bindingId)
+                : folderChangeSession(proposal.bindingId),
               ...(proposal.writer === undefined ? {} : { writer: proposal.writer }),
             }),
             brainId: binding.brain_id,

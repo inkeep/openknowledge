@@ -5,6 +5,7 @@ import {
   bootFolderHostRig,
   call,
   changeFolderOnDisk,
+  documentContent,
   documentHistory,
   documentIdOf,
   type FolderHostRig,
@@ -138,6 +139,7 @@ test(
     await expect
       .poll(() => shownHistory(host, 'page.md'), { timeout: 60_000 })
       .toEqual([outside, person]);
+    expect((await documentHistory(host, 'page.md')).versions).toHaveLength(1);
 
     await changeFolderOnDisk(() =>
       renameSync(join(rig.folder, 'page.md'), join(rig.folder, 'renamed.md')),
@@ -158,6 +160,59 @@ test(
       .poll(() => shownHistory(restarted, 'other.md'), { timeout: 60_000 })
       .toEqual([outside, person]);
     expect(await shownHistory(restarted, 'renamed.md')).toEqual(renamed);
+  },
+  TEST_TIMEOUT_MS,
+);
+
+test.each([
+  { edit: 'a deletion', saved: 'Meet.\n', removes: true },
+  { edit: 'a replacement', saved: 'Meet on Friday.\n', removes: true },
+  {
+    edit: 'a replacement that holds all its letters',
+    saved: 'Meet on May 1, not on Sunday.\n',
+    removes: true,
+  },
+  { edit: 'an insertion', saved: 'Meet here on Monday.\n', removes: false },
+])(
+  'Timeline keeps an agent’s edit that is followed by $edit and two more saves in another editor',
+  async ({ saved, removes }) => {
+    const rig = await bootFolderHostRig({ 'page.md': 'Meet on Sunday.\n' });
+    rigs.push(rig);
+    const { host } = rig;
+    await host.opening;
+    const draft = 'Meet on Monday.\n';
+    const written = await writeAt(
+      host,
+      'page.md',
+      { content: draft, mode: 'replace' },
+      {
+        headers: {
+          'openknowledge-session-id': 'planning',
+          'openknowledge-session-name': 'claude-code',
+        },
+      },
+    );
+    expect(written.status, JSON.stringify(written.body)).toBe(200);
+    const history = async () => (await documentHistory(host, 'page.md')).versions;
+    const [agent, original] = await history();
+    const save = async (text: string) => {
+      await changeFolderOnDisk(() => writeFileSync(join(rig.folder, 'page.md'), text));
+      await host.localBrain.files.reconcile();
+      expect(await documentContent(host, 'page')).toBe(text);
+      return history();
+    };
+    const [first] = await save(saved);
+    const [second] = await save('Meet at home.\n');
+    const listed = await save('Meet at work.\n');
+    const [replacement, kept] = removes ? [first, agent] : [second, first];
+    expect(listed.slice(1).map((entry) => entry.version)).toEqual(
+      [replacement, kept, original].map((entry) => entry.version),
+    );
+    expect(listed[1].contributors).toEqual([expect.objectContaining({ source: 'synced_folder' })]);
+    const id = await documentIdOf(host, 'page.md');
+    const url = `documents/${id}/versions/${kept.version}/restore`;
+    expect((await call(host, 'POST', url, {})).status).toBe(200);
+    expect(await documentContent(host, 'page')).toBe(removes ? draft : saved);
   },
   TEST_TIMEOUT_MS,
 );

@@ -85,6 +85,7 @@ export * from './metrics.ts';
 export {
   folderChangeSession,
   folderImportSession,
+  folderReplacementSession,
   gitFenceSession,
   isFolderChangeSession,
   isFolderImportSession,

@@ -68,7 +68,7 @@ export const VersionPageSchema = z
   .strictObject({
     items: z.array(DocumentVersionEntrySchema).meta({
       description:
-        "Editing periods, newest first; a minute's pause, 10,000 edits or a local file's first edit ends one, and content-changing restores, Git branch switches, conversions and local renames start their own. Unchanged service-only periods may be unlisted; `previousVersion` can name one.",
+        'Newest first. A minute idle, 10,000 edits or a local file’s first edit ends a period. Content-changing restores, Git switches, conversions, local renames and outside replacements can stand alone. `previousVersion` may name an unlisted no-op service period.',
     }),
     nextCursor: z.string().nullable().meta({
       description:
