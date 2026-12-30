@@ -322,11 +322,15 @@ export async function partToBlock(
     }
     if (deps.writeContextFile !== undefined) {
       if (part.source === undefined) {
-        return writeAttachedFileBlock(deps.writeContextFile, {
+        const target = part.path !== undefined ? promptPath(part, part.path, deps) : '';
+        const hasTriggerPath =
+          hasPromptExpansionTrigger(part.name || '') || hasPromptExpansionTrigger(target);
+        const result = await writeAttachedFileBlock(deps.writeContextFile, {
           name: part.name || 'attachment',
-          path: part.name || 'attachment',
+          path: target !== '' ? target : part.name || 'attachment',
           text: part.data,
         });
+        return hasTriggerPath ? { ...result, skipPathMarker: true } : result;
       }
       const provenance = passageProvenance(part);
       const contextPath = await deps.writeContextFile(formatPassageContextFile(part));
@@ -655,6 +659,14 @@ export async function buildPromptBlocks(
       continue;
     }
     if (outcome.handledOutOfBand === true) {
+      if (
+        part.kind === 'blob' &&
+        part.source === undefined &&
+        part.path !== undefined &&
+        outcome.skipPathMarker !== true
+      ) {
+        markers.add(pathMarker(part, part.path, deps));
+      }
       contentBlocks.push(outcome.block);
       if (outcome.extraBlocks !== undefined) {
         contentBlocks.push(...outcome.extraBlocks);

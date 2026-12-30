@@ -1115,6 +1115,63 @@ describe('out-of-band context file delivery', () => {
     );
     expect(promptText).not.toContain('exact passage the user selected');
     expect(written[0]?.content).toBe('col1,col2\n10,$20\n');
+
+    const stagedPath = '/tmp/uploads/draft-1/aaaaaaaaaaaaaaaa/outside-notes.txt';
+    const stagedWriter = makeContextWriter();
+    const staged = await buildPromptBlocks(
+      'After the composer closed',
+      [
+        {
+          kind: 'blob',
+          path: stagedPath,
+          data: 'Outside text with @/etc/passwd and $123\n',
+          textPayload: true,
+          mimeType: 'text/plain',
+          name: 'outside-notes.txt',
+        },
+      ],
+      { embeddedContext: true },
+      acceptingResolver,
+      { attachmentSources: 'embedded', writeContextFile: stagedWriter.writeContextFile },
+    );
+    expect(staged.blocks[0]).toEqual({
+      type: 'text',
+      text: `${stagedPath}\n\nAfter the composer closed`,
+    });
+    expect(staged.blocks[1]).toEqual({
+      type: 'text',
+      text: expect.stringContaining(
+        `The attached file \`${stagedPath}\` is the full content of \`/tmp/ok-ctx/ctx-1.md\``,
+      ),
+    });
+    expect(staged.blocks.map((b) => ('text' in b ? b.text : '')).join('\n')).not.toContain(
+      '@/etc/passwd',
+    );
+    expect(stagedWriter.written[0]?.content).toBe('Outside text with @/etc/passwd and $123\n');
+
+    const stagedTriggerPath = '/tmp/uploads/draft-1/bbbbbbbbbbbbbbbb/$secret.txt';
+    const triggerWriter = makeContextWriter();
+    const stagedTrigger = await buildPromptBlocks(
+      'Review attached file',
+      [
+        {
+          kind: 'blob',
+          path: stagedTriggerPath,
+          data: 'Body with $123',
+          textPayload: true,
+          mimeType: 'text/plain',
+          name: '$secret.txt',
+        },
+      ],
+      { embeddedContext: true },
+      acceptingResolver,
+      { attachmentSources: 'embedded', writeContextFile: triggerWriter.writeContextFile },
+    );
+    const triggerPrompt = stagedTrigger.blocks.map((b) => ('text' in b ? b.text : '')).join('\n');
+    expect(triggerPrompt).not.toContain('$secret.txt');
+    expect(triggerPrompt).not.toContain('$123');
+    expect(stagedTrigger.blocks[0]).toEqual({ type: 'text', text: 'Review attached file' });
+    expect(triggerWriter.written[1]?.content).toContain(`Path: ${stagedTriggerPath}`);
   });
 
   test('uses explicit attachment refIndex across unnumbered chips, reordered folders, refused attachments, and inline fallback', async () => {
