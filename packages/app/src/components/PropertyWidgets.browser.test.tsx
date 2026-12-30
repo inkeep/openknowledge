@@ -377,6 +377,22 @@ describe('a property field that you come back to', () => {
     },
   );
 
+  test.each(elsewhere)(
+    'a date that you emptied is still empty after a look at another %s',
+    async (_kind, look) => {
+      const commits: string[] = [];
+      renderWithI18n(
+        <DateWidget keyName="due" value="2026-01-05" onCommit={(next) => commits.push(next)} />,
+      );
+      await userEvent.clear(page.getByRole('textbox', { name: 'due value' }));
+      look();
+
+      await userEvent.keyboard('2026-02-07{Enter}');
+
+      expect(commits).toEqual(['2026-02-07']);
+    },
+  );
+
   test('a year goes on after its first two digits', async () => {
     const commits: string[] = [];
     const field = (value: string) => (
@@ -448,29 +464,20 @@ describe('a property field that you come back to', () => {
       return { input, commits, arrives: (value: number) => view.rerender(field(value)) };
     }
 
-    test('the newest shows at the next look', async () => {
-      const { input, commits } = await typeOnBeside([15]);
-
+    test.each([
+      { theirs: 'the newest', beside: [15], later: [], shown: '15' },
+      { theirs: 'one that comes after the digit is gone', beside: [15], later: [17], shown: '17' },
+      { theirs: 'the one from before you, put back,', beside: [85], later: [], shown: '85' },
+    ])('$theirs shows once you leave', async ({ beside, later, shown }) => {
+      const { input, commits, arrives } = await typeOnBeside(beside);
+      for (const value of later) arrives(value);
       lookAtAnotherWindow();
+      expect(input.element()).toHaveValue('12.');
 
-      await expect.element(input).toHaveValue('15');
+      await userEvent.tab();
+
+      await expect.element(input).toHaveValue(shown);
       expect(commits).toEqual([12]);
-    });
-
-    test('one that comes after the digit is gone shows at once', async () => {
-      const { input, arrives } = await typeOnBeside([15]);
-
-      arrives(17);
-
-      await expect.element(input).toHaveValue('17');
-    });
-
-    test('the one from before you shows, too, when they put it back', async () => {
-      const { input } = await typeOnBeside([85]);
-
-      lookAtAnotherWindow();
-
-      await expect.element(input).toHaveValue('85');
     });
 
     test('yours stays open behind its point when they put it back', async () => {
@@ -481,22 +488,6 @@ describe('a property field that you come back to', () => {
 
       expect(commits).toEqual([12, 12.5]);
     });
-  });
-
-  test("shows someone else's newer number instead of the one you left there", async () => {
-    const field = (value: number) => (
-      <NumberWidget keyName="price" value={value} onCommit={vi.fn()} />
-    );
-    const view = renderWithI18n(field(85));
-    const input = page.getByRole('spinbutton', { name: 'price value' });
-    await userEvent.fill(input, '12.');
-    lookAtAnotherWindow();
-    view.rerender(field(12));
-    await expect.element(input).toHaveValue('12.');
-
-    view.rerender(field(15));
-
-    await expect.element(input).toHaveValue('15');
   });
 });
 

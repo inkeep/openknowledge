@@ -1,4 +1,4 @@
-import { act } from '@testing-library/react';
+import { act, fireEvent } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
@@ -199,6 +199,18 @@ test.each(['panel', 'nested'] as const)(
     expect(fileMap()).toEqual(before);
   },
 );
+
+test('a new number can go back to zero after staging a large exponent', async () => {
+  const { properties } = openProperties(SOURCE);
+  const { name, value } = await startDraft('panel', 'Number', 'spinbutton');
+  await value.fill('1e16');
+  fireEvent.blur(value.element());
+  await value.fill('0');
+  await name.click();
+  await page.getByTestId('add-property-commit').click();
+
+  expect(properties().due).toBe(0);
+});
 
 test('in a new number property, going back to the first value after a wrong entry keeps it', async () => {
   const { properties } = openProperties(SOURCE);

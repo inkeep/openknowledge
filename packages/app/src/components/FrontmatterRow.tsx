@@ -826,6 +826,7 @@ function Widget({
     const num = typeof value === 'number' || value === null ? value : 0;
     return (
       <NumberWidget
+        path={onSubmit ? undefined : path}
         keyName={keyName}
         value={num}
         readOnly={readOnly}
@@ -862,7 +863,7 @@ function Widget({
     typeof known === 'string' ? known : Array.isArray(known) ? known.join(', ') : String(known);
   return (
     <TextWidget
-      textPath={textPath}
+      path={textPath}
       endsRow={endsRow}
       keyName={keyName}
       value={str}

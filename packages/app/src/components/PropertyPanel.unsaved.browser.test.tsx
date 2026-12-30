@@ -235,6 +235,153 @@ describe('a property changed while you type', () => {
     await expect.element(page.getByRole('alert')).not.toBeInTheDocument();
   });
 
+  test.each([
+    { cursor: 'behind the point', move: '{End}', now: 62.75 },
+    { cursor: 'before the point', move: '{ArrowLeft}', now: 6275 },
+  ])(
+    'a number goes on from your own text and cursor $cursor, however often you look at another window',
+    async ({ move, now }) => {
+      const { properties, someoneElseSaves } = openProperties('---\nprice: 10\nround: 1\n---\n');
+      const price = page.getByRole('spinbutton', { name: 'price value' });
+      await price.fill('62.');
+      await userEvent.keyboard(move);
+      fireEvent.blur(price.element());
+      someoneElseSaves('---\nprice: 48\nround: 2\n---\n');
+      await expect.element(page.getByRole('spinbutton', { name: 'round value' })).toHaveValue('2');
+      fireEvent.blur(price.element());
+      expect(properties().price).toBe(48);
+
+      await userEvent.keyboard('75{Enter}');
+
+      expect(properties().price).toBe(now);
+    },
+  );
+
+  test('a text and a date you looked away from show what someone else saves', async () => {
+    const { someoneElseSaves } = openProperties('---\ntask: send notes\ndue: 2026-01-05\n---\n');
+    const task = page.getByRole('textbox', { name: 'task value' });
+    const due = page.getByRole('textbox', { name: 'due value' });
+    await due.fill('2026-02-07');
+    fireEvent.blur(due.element());
+    someoneElseSaves('---\ntask: send notes\ndue: 2026-03-01\n---\n');
+    await expect.element(due).toHaveFocus();
+    await expect.element(due).toHaveValue('Mar 1, 2026');
+
+    await task.fill('send slides');
+    fireEvent.blur(task.element());
+    someoneElseSaves('---\ntask: call Alex\ndue: 2026-03-01\n---\n');
+    await expect.element(task).toHaveFocus();
+    await expect.element(task).toHaveValue('call Alex');
+
+    await task.fill('call Bea');
+    fireEvent.blur(task.element());
+    await task.fill('call Bea today');
+    someoneElseSaves('---\ntask: call Cem\ndue: 2026-03-01\n---\n');
+    await task.fill('call Bea');
+    fireEvent.blur(task.element());
+    await expect.element(task).toHaveValue('call Cem');
+  });
+
+  test('a date you emptied stays so while you are in it, and gives way to what someone else saves', async () => {
+    const { properties, someoneElseSaves } = openProperties(
+      '---\ndue: 2026-01-05\nround: 1\n---\n',
+    );
+    const due = page.getByRole('textbox', { name: 'due value' });
+    await due.click();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+    fireEvent.blur(due.element());
+    someoneElseSaves('---\ndue: 2026-03-01\nround: 2\n---\n');
+    await expect.element(page.getByRole('spinbutton', { name: 'round value' })).toHaveValue('2');
+    expect(due.element()).toHaveValue('');
+
+    await userEvent.tab();
+
+    await expect.element(due).toHaveValue('Mar 1, 2026');
+    expect(properties().due).toBe('2026-03-01');
+  });
+
+  test.each([
+    { case: 'nobody else changed it, stands again', theirs: undefined, left: 10 },
+    { case: 'someone else saved another, gives way to theirs', theirs: 48, left: 48 },
+  ])(
+    'the number from before your edit, put back after a look when $case',
+    async ({ theirs, left }) => {
+      const { properties, someoneElseSaves } = openProperties('---\nprice: 10\nround: 1\n---\n');
+      const price = page.getByRole('spinbutton', { name: 'price value' });
+      await price.fill('62.');
+      fireEvent.blur(price.element());
+      expect(properties().price).toBe(62);
+      if (theirs !== undefined) {
+        someoneElseSaves(`---\nprice: ${theirs}\nround: 2\n---\n`);
+        await expect
+          .element(page.getByRole('spinbutton', { name: 'round value' }))
+          .toHaveValue('2');
+      }
+
+      await price.fill('10');
+      await userEvent.keyboard('{Enter}');
+
+      expect(properties().price).toBe(left);
+      await expect.element(price).toHaveValue(String(left));
+    },
+  );
+
+  test.each([
+    { second: 'empty', expected: 10 },
+    { second: 'the same, spelled otherwise', expected: 10 },
+    { second: 'equal to theirs', expected: 48 },
+    { second: 'refused', expected: 48 },
+    { second: 'saved before theirs', expected: 48 },
+    { second: 'equal to theirs, who take it back', expected: 62 },
+  ])('Undo to the starting number after a second look, $second', async ({ second, expected }) => {
+    const { properties, someoneElseSaves } = openProperties('---\nprice: 10\n---\n');
+    const price = page.getByRole('spinbutton', { name: 'price value' });
+    await price.click();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}62.');
+    fireEvent.blur(price.element());
+    expect(properties().price).toBe(62);
+
+    const isTheirs = second.startsWith('equal to theirs');
+    if (isTheirs) someoneElseSaves('---\nprice: 48\n---\n');
+    if (second === 'refused') someoneElseSaves('---\nprice: &p 48\ncopy: *p\n---\n');
+    const isSame = second.startsWith('the same');
+    const next = second === 'empty' ? '{Backspace}' : isTheirs ? '48' : isSame ? '62.0' : '70';
+    await userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${next}`);
+    fireEvent.blur(price.element());
+    if (second === 'refused') await expect.element(page.getByText(UNCHECKED)).toBeVisible();
+    if (second === 'saved before theirs') expect(properties().price).toBe(70);
+    if (second === 'refused' || second === 'saved before theirs') {
+      someoneElseSaves('---\nprice: 48\n---\n');
+    }
+    if (second.endsWith('take it back')) someoneElseSaves('---\nprice: 62\n---\n');
+
+    await userEvent.keyboard('{ControlOrMeta>}zz{/ControlOrMeta}');
+    expect(price.element()).toHaveValue('10');
+    await userEvent.keyboard('{Enter}');
+
+    expect(properties().price).toBe(expected);
+  });
+
+  test('Undo leaves a number that reached the page just before blur', async () => {
+    const { provider, properties } = openProperties('---\nprice: 10\n---\n');
+    const price = page.getByRole('spinbutton', { name: 'price value' });
+    await price.click();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}62.');
+    fireEvent.blur(price.element());
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(price.element()).toHaveValue('10');
+
+    const text = provider.document.getText('source');
+    const start = text.toString().indexOf('62');
+    provider.document.transact(() => {
+      text.delete(start, 2);
+      text.insert(start, '48');
+    });
+    price.element().blur();
+
+    expect(properties().price).toBe(48);
+  });
+
   test('an edit that arrives just before you leave the field stays', async () => {
     const { provider, source } = openProperties('---\ntask: send notes\n---\n');
     const task = page.getByRole('textbox', { name: 'task value' });

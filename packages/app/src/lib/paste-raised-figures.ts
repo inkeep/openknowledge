@@ -1,7 +1,12 @@
 import type { ClipboardEvent } from 'react';
 
 const RAISED_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
-export const CURRENCY_NAMES = 'usd|eur|gbp|Rs|[Dd]ollars?|[Ee]uros?|Fr|kr|zł|Kč|lei|руб|грн';
+export const CURRENCY_NAMES = [
+  'usd|gbp|[Dd]ollars?|[Ee]ur(?:os?)?|EUROS?|Fr|[Kk]r|zł|Kč|lei|лв|руб|грн|Rs|Rp|RM',
+  String.raw`S/|U\$S|C[AD]N\$|[BG]s|Ph[Pp]|[KTU][Ss]hs?|Tk|TL|LE|[BJK]D|[QS]R|D[Hh]s?|Birr|F ?CFA|BTC`,
+  String.raw`[KLNPQR](?=[\s.,-]+\d|\d\d)`,
+  'रु|रू|টাকা|درهم|ریال|ريال|美元|(?:人民|港|新?[台臺])[币幣]',
+].join('|');
 const FIGURES = new RegExp(String.raw`^\d+\s*(?:\p{Sc}|(?:[A-Z]{3}|${CURRENCY_NAMES})\.?)?$`, 'u');
 const NOTE = /^[\p{P}\s]*\p{N}/u;
 const CENTS_BEHIND_A_SIGN = /(?<=\d[.,])[⁰¹²³⁴-⁹]+/g;

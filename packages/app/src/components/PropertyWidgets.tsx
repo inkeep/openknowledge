@@ -63,7 +63,7 @@ export type CommitHandler<T> =
 
 export interface CommonWidgetProps<T extends FrontmatterValue> {
   keyName: string;
-  textPath?: FrontmatterPlace['path'];
+  path?: FrontmatterPlace['path'];
   endsRow?: boolean;
   value: T;
   onCommit: CommitHandler<T>;
@@ -78,7 +78,7 @@ interface ClearableWidgetProps {
 }
 
 export function TextWidget({
-  textPath,
+  path,
   endsRow = false,
   keyName,
   value,
@@ -96,7 +96,7 @@ export function TextWidget({
         if (text !== value) onCommit(text);
         onSubmit(text);
       }),
-    textPath,
+    path,
   });
   const [isEditing, setIsEditing] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);
@@ -217,7 +217,7 @@ const RAISED_CENTS = new RegExp(
 const RAISED_BEHIND_A_SIGN = new RegExp(
   `(?<=\\d[.,])[${RAISED_DIGITS}]{1,2}(?![${RAISED_DIGITS}])`,
 );
-const BESIDE_THE_NUMBER = String.raw`(?:[^\d.,^(-]|(?<=\p{L})[.,])*`;
+const BESIDE_THE_NUMBER = String.raw`(?:[^\d.,^(-]|(?<=\p{L})[.,]|(?<=/)\.)*`;
 const ONE_NUMBER = new RegExp(
   String.raw`^${BESIDE_THE_NUMBER}(?:(?<!\p{L})(-)${BESIDE_THE_NUMBER})?([.,]?\d(?:.*?\d)??)(e[+-]?\d+)?(?!e(?!\p{L}))([^\d+-]*)$`,
   'isu',
@@ -253,10 +253,17 @@ const ATTACHED_CURRENCY = new RegExp(
   String.raw`(?<=[\p{L}\p{M}])(?:[A-Z]{1,2}\p{Sc}|(?:${CURRENCY_CODES})\b)|(?<=^\s*\p{L}{1,2})(?:usd|eur|gbp)\b`,
   'u',
 );
+const ARABIC_ABBREVIATION = String.raw`\p{Script=Arabic}\.\p{Script=Arabic}\.?`;
 const MONEY = new RegExp(
-  String.raw`\p{Sc}|(?<!\p{Script=Latin})(?:${CURRENCY_CODES}|RMB|${CURRENCY_NAMES})(?!\p{Script=Latin})`,
+  String.raw`\p{Sc}|${ARABIC_ABBREVIATION}|(?<!\p{Script=Latin})(?:${CURRENCY_CODES}|RMB|${CURRENCY_NAMES})(?!\p{Script=Latin})`,
   'u',
 );
+const LABEL_IN_FRONT = /^[^:：]*[:：]/u;
+const MONEY_IN_FRONT = new RegExp(
+  String.raw`(?<!\p{L})(?:(?:(?:AU|CA?|HK|NZ|SG?|US)\s|\p{Lu}{0,2})\p{Sc}(?:\p{Lu}{2})?|${ARABIC_ABBREVIATION}|(?:${CURRENCY_CODES}|RMB|${CURRENCY_NAMES})\.?)(?!\p{L})`,
+  'gu',
+);
+const CHANGES_THE_NUMBER = /(?![+=|])[\p{L}\p{Sm}]/u;
 const SCALES_ONLY_OF_MONEY = new Set(['m', 'mm', 'cr', 'l']);
 
 function hasNumberScale(suffix: string, text: string, isDecimalComma: boolean): boolean {
@@ -308,6 +315,8 @@ export function parseNumberInput(
   if (text === '') return null;
   const [, minus = '', entered, exponent = '', suffix = ''] = ONE_NUMBER.exec(text) ?? [];
   if (entered === undefined || hasNumberScale(suffix, text, isDecimalComma)) return undefined;
+  const inFront = text.replace(MONEY_IN_FRONT, '').replace(/\d.*/s, '').replace(LABEL_IN_FRONT, '');
+  if (CHANGES_THE_NUMBER.test(inFront)) return undefined;
   const isGroupedByDots =
     isDecimalComma &&
     !exponent &&
@@ -376,6 +385,7 @@ export function useTypeHint(announce: (message: string) => void) {
 }
 
 export function NumberWidget({
+  path,
   keyName,
   value,
   onCommit,
@@ -393,11 +403,16 @@ export function NumberWidget({
   const shown = value === null ? '' : String(value);
   const { field } = usePropertyDraft(
     shown,
-    (text, begunAt) => {
+    (text, begunAt, { start, written }, live) => {
       const next = parseNumberInput(text);
       if (next === undefined) return 'refused';
       if (next === null) return onClear?.();
-      if (next !== value) return onCommit(next, begunAt);
+      const current = path ? live : value;
+      if (next === current) return { written: current === written ? written : undefined };
+      if (!onSubmit && String(next) === start && (written === undefined || current !== written))
+        return;
+      if (onCommit(next, begunAt) === 'refused') return 'refused';
+      return { written: next };
     },
     {
       onSubmit:
@@ -408,7 +423,8 @@ export function NumberWidget({
           if (parsed !== null && parsed !== value) onCommit(parsed);
           onSubmit(parsed);
         }),
-      asSaved: (text) => String(parseNumberInput(text) ?? ''),
+      path,
+      keepsOwnText: true,
     },
   );
   const parsed = field.value === shown ? value : parseNumberInput(field.value);
@@ -561,7 +577,7 @@ export function DateWidget({
             onSubmit(format(typed, 'yyyy-MM-dd'));
           } else if (text.trim() === '') onSubmit(null);
         }),
-      asSaved: (text) => formatDateForInput(readDate(text), language),
+      asSaved: (text) => formatDateForInput(text.trim() ? readDate(text) : date, language),
     },
   );
 

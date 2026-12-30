@@ -242,19 +242,36 @@ describe('PropertyPanel — text typed for a list item that someone else replace
       saved: 1,
       typed: '12.',
       shared: 12,
+      theirs: 12,
       rest: '50',
       role: 'spinbutton' as const,
     },
-    { name: 'due', saved: '2026-01-05', typed: '1/5/', shared: '2026-01-05', rest: '2027' },
+    {
+      name: 'count',
+      saved: 1,
+      typed: '12.',
+      shared: 12,
+      theirs: 48,
+      rest: '50',
+      role: 'spinbutton' as const,
+    },
+    {
+      name: 'due',
+      saved: '2026-01-05',
+      typed: '1/5/',
+      shared: '2026-01-05',
+      theirs: '2026-01-05',
+      rest: '2027',
+    },
   ])(
-    'going on in $name after a look at another window does not change the item someone else put there',
-    async ({ name, saved, typed, shared, rest, role }) => {
+    'going on in $name after a look at another window does not change the item with $theirs that someone else put there',
+    async ({ name, saved, typed, shared, theirs, rest, role }) => {
       const { readItems, peerWrites } = renderList([{ ...A, [name]: saved }, B]);
       const input = field(1, name, role);
       await input.fill(typed);
       fireEvent.blur(input.element());
       await expect.poll(readItems).toEqual([{ ...A, [name]: shared }, B]);
-      const live = [{ ...C, [name]: shared }, B];
+      const live = [{ ...C, [name]: theirs }, B];
       peerWrites(live);
       await expect.poll(shownNames).toEqual(['C', 'B']);
 
@@ -263,6 +280,7 @@ describe('PropertyPanel — text typed for a list item that someone else replace
 
       expect(readItems()).toEqual(live);
       await expect.element(item(1).getByText(LIST_CHANGED)).toBeVisible();
+      await expect.element(input).toHaveValue(`${typed}${rest}`);
     },
   );
 
@@ -274,6 +292,14 @@ describe('PropertyPanel — text typed for a list item that someone else replace
     await expect.poll(readItems).toEqual([{ ...A, count: 12 }, B]);
 
     await userEvent.keyboard('50');
+    await field(2, 'name').click();
+
+    await expect.poll(readItems).toEqual([{ ...A, count: 12.5 }, B]);
+
+    await input.fill('7.');
+    fireEvent.blur(input.element());
+    await expect.poll(readItems).toEqual([{ ...A, count: 7 }, B]);
+    await input.fill('12.5');
     await field(2, 'name').click();
 
     await expect.poll(readItems).toEqual([{ ...A, count: 12.5 }, B]);
