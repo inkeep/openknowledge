@@ -2237,32 +2237,37 @@ test.each([
     await writeFile(file, outside);
     await typeInDraft(host);
 
+    const passes: { waitIsOver: boolean }[] = [];
     if (expire) {
       expect(await host.settleProjection(10_000)).toBe(false);
-      const closing = new AsyncLocalStorage<boolean>();
-      onTestFinished(() => closing.disable());
+      const running = new AsyncLocalStorage<{ waitIsOver: boolean }>();
+      onTestFinished(() => running.disable());
       const files = host.localBrain.files;
       const settle = files.reconcileSettled.bind(files);
-      vi.spyOn(files, 'reconcileSettled').mockImplementation(() => closing.run(true, settle));
-      const drain = LocalProjector.prototype.drain;
+      vi.spyOn(files, 'reconcileSettled').mockImplementation(() => {
+        const pass = { waitIsOver: false };
+        passes.push(pass);
+        return running.run(pass, settle);
+      });
       const before = clock.monotonicNow();
+      vi.spyOn(clock, 'monotonicNow').mockImplementation(() =>
+        running.getStore()?.waitIsOver ? before + 10_000 : before,
+      );
+      const drain = LocalProjector.prototype.drain;
       vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(function (
         this: LocalProjector,
         options,
       ) {
-        if (closing.getStore() && options?.skip?.('draft.md'))
-          vi.spyOn(clock, 'monotonicNow').mockImplementation(() =>
-            closing.getStore() ? before + 10_000 : before,
-          );
+        const pass = running.getStore();
+        if (pass && options?.skip?.('draft.md')) pass.waitIsOver = true;
         return drain.call(this, options);
       });
       await files.project();
-      expect(clock.monotonicNow()).toBe(before);
     }
     await host.close();
     hosts.splice(hosts.indexOf(host), 1);
 
-    if (expire) expect(clock.monotonicNow).toHaveBeenCalled();
+    if (expire) expect(passes).toContainEqual({ waitIsOver: true });
     expect(readFileSync(file, 'utf8')).toBe(outside);
     expect(singleFileSessionSettled(box.session)).toBe(false);
   },
@@ -2320,16 +2325,17 @@ test.each(['in conflict', 'emptied after a conflict'])(
     await host.close();
     hosts.splice(hosts.indexOf(host), 1);
     expect(readFileSync(file, 'utf8')).toBe(state === 'in conflict' ? conflict : '');
-    expect(log.entries('projection-failed')).toMatchObject([
-      {
+    const failures = log.entries('projection-failed');
+    expect(failures).not.toEqual([]);
+    for (const failure of failures)
+      expect(failure).toMatchObject({
         lateCallers: 0,
         err: expect.objectContaining({
           message: expect.stringContaining(
             `draft.md are not confirmed on disk (${state === 'in conflict' ? 'conflict' : 'pending'})`,
           ),
         }),
-      },
-    ]);
+      });
     expect(log.entries('projection-deferred-deadline')).toEqual([]);
     expect(singleFileSessionSettled(box.session)).toBe(false);
   },

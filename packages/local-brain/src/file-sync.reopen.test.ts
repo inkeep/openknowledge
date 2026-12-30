@@ -16,14 +16,16 @@ import { DatabaseSync } from 'node:sqlite';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
+import { installWatcherClock, systemWatcherClock } from '../../server/src/watcher-clock.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 
 const reads = vi.hoisted(() => ({
   pages: [] as string[],
-  opened: undefined as (() => void) | undefined,
+  opened: undefined as (() => void | Promise<void>) | undefined,
   begun: undefined as (() => void) | undefined,
 }));
-const drive = vi.hoisted(() => ({ keepsChangeTimes: true }));
+const drive = vi.hoisted(() => ({ keepsChangeTimes: true, onlineOnly: new Set<string>() }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
@@ -33,7 +35,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       const file = await actual.open(path, ...rest);
       if (!String(path).endsWith('.md')) return file;
       reads.pages.push(String(path));
-      reads.opened?.();
+      await reads.opened?.();
       const readFile = file.readFile.bind(file);
       file.readFile = ((...options: never[]) => {
         reads.begun?.();
@@ -49,6 +51,12 @@ vi.mock('./change-times.ts', async (importOriginal) => ({
   diskKeepsChangeTimes: async () => drive.keepsChangeTimes,
 }));
 
+vi.mock('@inkeep/openknowledge-native-config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@inkeep/openknowledge-native-config')>()),
+  isDatalessFile: (path: string) => drive.onlineOnly.has(path),
+}));
+
+const CHECK_AFTER_OPENING_MS = 1_000;
 const LONG_AFTER_THE_WRITES_MS = 3_600_000;
 const QUIET_BUT_TOO_FRESH_TO_RECORD_MS = 1_900;
 const WHOLE_SECONDS = 1_700_000_000;
@@ -58,9 +66,12 @@ beforeEach(() => {
   reads.opened = undefined;
   reads.begun = undefined;
   drive.keepsChangeTimes = true;
+  drive.onlineOnly.clear();
 });
 
 async function brainWith(files: Readonly<Record<string, string>>) {
+  const clock = createManualClock();
+  onTestFinished(installWatcherClock(clock));
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-reopen-')));
   const folder = join(root, 'content');
   await mkdir(folder);
@@ -77,8 +88,11 @@ async function brainWith(files: Readonly<Record<string, string>>) {
       await rm(root, { recursive: true, force: true });
     }
   });
+  const pagesRead = () => [...new Set(reads.pages.map((path) => basename(path)))].sort();
   return {
     path: (name: string) => join(folder, name),
+    pagesRead,
+    checkReusedFiles: () => clock.advance(CHECK_AFTER_OPENING_MS),
     async open({ publishes = true } = {}): Promise<string[]> {
       reads.pages.length = 0;
       runtime = await openLocalBrainRuntime({
@@ -92,7 +106,7 @@ async function brainWith(files: Readonly<Record<string, string>>) {
           throw error;
         },
       });
-      return [...new Set(reads.pages.map((path) => basename(path)))].sort();
+      return pagesRead();
     },
     stateDirectory: () => runtime?.project.stateDirectory ?? '',
     passAgain: () => runtime?.files.reconcile(),
@@ -213,6 +227,83 @@ test('a brain opened again reads only the pages whose files changed while it was
   expect(await brain.textOf('edited.md')).toBe('# Edited\n');
 });
 
+async function brainWithUndatedEdits(edits: Readonly<Record<string, string>>) {
+  const brain = await brainWith(
+    Object.fromEntries(Object.keys(edits).map((name) => [name, 'Monday.\n\nMorning.\n'])),
+  );
+  clockStandsAt(Date.now() + LONG_AFTER_THE_WRITES_MS);
+  await brain.open();
+  const database = join(brain.stateDirectory(), 'project.sqlite');
+  await brain.close();
+
+  using earlier = new DatabaseSync(database);
+  const recordTime = earlier.prepare(`UPDATE pending_op
+    SET payload = CAST(json_set(CAST(payload AS TEXT), '$.ctimeNs', ?) AS BLOB)
+    WHERE op_id = 'ok:acknowledged-file:v1'
+      AND json_extract(CAST(payload AS TEXT), '$.fileIdentity') = ?`);
+  for (const [name, text] of Object.entries(edits)) {
+    const path = brain.path(name);
+    await hiddenFromSizeAndTime(path, () => writeFile(path, text));
+    const { dev, ino, ctimeNs } = await stat(path, { bigint: true });
+    expect(recordTime.run(String(ctimeNs), `${dev}:${ino}`).changes).toBe(1);
+  }
+  return brain;
+}
+
+test('after opening, a page picks up a file edit that left size and times unchanged', async () => {
+  const brain = await brainWithUndatedEdits({ 'note.md': 'Friday.\n\nMorning.\n' });
+  expect(await brain.open()).toEqual([]);
+  brain.checkReusedFiles();
+  await expect
+    .poll(() => brain.textOf('note.md'), { timeout: 10_000 })
+    .toBe('Friday.\n\nMorning.\n');
+});
+
+test('after opening, a page keeps its words when its file holds NUL bytes where they stood', async () => {
+  const brain = await brainWithUndatedEdits({
+    'cut.md': 'Monday.\n\n\0\0\0\0\0\0\0\0\0',
+    'later.md': 'Friday.\n\nMorning.\n',
+  });
+  expect(await brain.open()).toEqual([]);
+  brain.checkReusedFiles();
+  await expect
+    .poll(() => brain.textOf('later.md'), { timeout: 10_000 })
+    .toBe('Friday.\n\nMorning.\n');
+  expect(await brain.textOf('cut.md')).toBe('Monday.\n\nMorning.\n');
+});
+
+test('a page edited while its file is checked after opening keeps both edits', async () => {
+  const brain = await brainWithUndatedEdits({ 'note.md': 'Friday.\n\nMorning.\n' });
+  const checking = Promise.withResolvers<void>();
+  const typed = Promise.withResolvers<void>();
+  onTestFinished(() => typed.resolve());
+  expect(await brain.open({ publishes: false })).toEqual([]);
+  reads.opened = () => {
+    checking.resolve();
+    return typed.promise;
+  };
+  brain.checkReusedFiles();
+  await checking.promise;
+  await brain.writeInApp('note.md', 'Monday.\n\nEvening.\n');
+  typed.resolve();
+
+  await expect
+    .poll(() => brain.textOf('note.md'), { timeout: 10_000 })
+    .toBe('Friday.\n\nEvening.\n');
+});
+
+test('a page that is only online by the time files are checked after opening is not read', async () => {
+  const brain = await brainWith({ 'away.md': '# Away\n', 'here.md': '# Here\n' });
+  clockStandsAt(Date.now() + LONG_AFTER_THE_WRITES_MS);
+  await brain.open();
+  await brain.close();
+  expect(await brain.open()).toEqual([]);
+
+  drive.onlineOnly.add(brain.path('away.md'));
+  brain.checkReusedFiles();
+  await expect.poll(brain.pagesRead, { timeout: 10_000 }).toEqual(['here.md']);
+});
+
 test('a page whose reading began within two seconds of its save is read when the brain opens again', async () => {
   const brain = await brainWith({ 'note.md': '# Before\n' });
   const saved = Number((await stat(brain.path('note.md'))).ctimeMs);
@@ -266,6 +357,7 @@ test('a page read while the brain is open is recorded without waiting for the br
 
 test('a merge that a stop kept from its file records the file it wrote, not the one it replaced', async () => {
   const brain = await brainWith({ 'note.md': 'First.\n\nSecond.\n' });
+  onTestFinished(installWatcherClock(systemWatcherClock));
   clockStandsAt(Date.now() + LONG_AFTER_THE_WRITES_MS);
   await brain.open({ publishes: false });
   await brain.writeInApp('note.md', 'First in the app.\n\nSecond.\n');

@@ -1,5 +1,6 @@
 import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { type BigIntStats, lstatSync } from 'node:fs';
 import { lstat, open, readdir, stat } from 'node:fs/promises';
 import { dirname, join, posix, relative, sep } from 'node:path';
@@ -384,6 +385,10 @@ const SAFETY_PASS_FLOOR_MS = 5_000;
 const SAFETY_PASS_CEILING_MS = 30_000;
 const RACY_READ_FOLLOW_UP_MS = Number(UNCHANGED_SETTLE_NS / 1_000_000n);
 const CONFIRMING_FOLLOW_UP_MS = 1_000;
+const REOPEN_CHECK_DELAY_MS = 1_000;
+const REOPEN_CHECK_BATCH = 16;
+const REOPEN_CHECK_PAUSE_MS = 4;
+const NUL_BYTE = 0;
 const HELD_WORK_RETRY_MS = 5_000;
 const HOLD_PROBE_MS = 1_000;
 const HOLD_RECHECK_MS = 1_000;
@@ -942,6 +947,7 @@ export class LocalFileSync {
   readonly #unchanged = new Map<string, UnchangedLocalFile>();
   readonly #unsavedConfirmations = new Map<string, UnchangedLocalFile>();
   #restoresConfirmed = false;
+  #reusedOnOpen: Set<ImportedFile> | undefined;
   #keepsChangeTimes = false;
   readonly #signedStats = new WeakMap<
     ImportedFile,
@@ -1329,6 +1335,56 @@ export class LocalFileSync {
       if (file) this.#unchanged.set(relPath, { docId, baseSeq: record.seq, file });
     }
     this.#restoresConfirmed = false;
+    if (confirmed.size > 0) this.#reusedOnOpen = new Set();
+  }
+
+  async #verifyReusedFiles(files: ReadonlySet<ImportedFile>): Promise<void> {
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let checked = 0;
+    for (const file of files) {
+      if (checked === REOPEN_CHECK_BATCH) {
+        await sleep(REOPEN_CHECK_PAUSE_MS, undefined, { ref: false });
+        checked = 0;
+      }
+      if (!this.#wakeable()) return;
+      const { relPath } = file;
+      if (this.#unchanged.get(relPath)?.file !== file) continue;
+      checked++;
+      const path = join(this.#options.root.path, relPath);
+      const digest = await this.#hashReusedFile(path, file, buffer).catch(() => undefined);
+      if (digest === undefined || digest === file.contentHash) continue;
+      if (!this.#wakeable() || this.#unchanged.get(relPath)?.file !== file) continue;
+      this.#unchanged.delete(relPath);
+      this.#examineChanges([path]);
+    }
+  }
+
+  async #hashReusedFile(
+    path: string,
+    file: ImportedFile,
+    buffer: Buffer,
+  ): Promise<string | undefined> {
+    if (isDatalessFile(path)) return undefined;
+    await using handle = await open(path, READ_WITHOUT_WAITING);
+    const stat = await handle.stat({ bigint: true });
+    if (
+      !stat.isFile() ||
+      stat.nlink !== 1n ||
+      fileSignature(stat) !== file.signature ||
+      isDatalessFile(path)
+    )
+      return undefined;
+    const hash = createHash('sha256');
+    let remaining = Number(stat.size);
+    while (remaining > 0) {
+      if (!this.#wakeable()) return undefined;
+      const { bytesRead } = await handle.read(buffer, 0, Math.min(remaining, buffer.length));
+      const read = buffer.subarray(0, bytesRead);
+      if (bytesRead === 0 || read.includes(NUL_BYTE)) return undefined;
+      hash.update(read);
+      remaining -= bytesRead;
+    }
+    return hash.digest('hex');
   }
 
   async #saveConfirmedBatch(): Promise<void> {
@@ -4030,6 +4086,12 @@ export class LocalFileSync {
     )
       this.requestProjection();
     this.#saveConfirmedInTurns();
+    if (this.#reusedOnOpen && !pass.fenced) {
+      const files = this.#reusedOnOpen;
+      this.#reusedOnOpen = undefined;
+      if (files.size > 0)
+        this.#wakeAfter(REOPEN_CHECK_DELAY_MS, () => void this.#verifyReusedFiles(files));
+    }
     return pass;
   }
 
@@ -4326,7 +4388,7 @@ export class LocalFileSync {
       ),
     );
     await this.#restoreConfirmed(workspaceId, mappings);
-    const reused = new Set<ImportedFile>();
+    const reused = this.#reusedOnOpen ?? new Set<ImportedFile>();
     const reuse: InventoryReuse = (relPath, stat) => {
       const hit = this.#unchanged.get(relPath);
       const mapping = byPath.get(relPath);
