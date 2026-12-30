@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { assert, expect, test } from 'vitest';
 import { NULL_ARCHIVE } from '../../archive/archive.ts';
 import { createSqliteBrainReadBackend } from '../../brain-reads/store.ts';
@@ -39,6 +40,26 @@ async function subtreeQueries(source: BrainDb) {
     archivedReads: new ArchivedReadGate(),
   });
   await createSqliteBrainReadBackend({ db, registry, persistence }).catalog();
+  const attribution = { actor: 'tester', session: 'catalog', summary: undefined };
+  const created = await registry.create(storedDocumentPath('trip/days/monday.md'), attribution);
+  assert(created.ok);
+  const moved = await registry.rename({
+    scope: 'subtree',
+    from: 'trip',
+    to: 'moved-trip',
+    attribution,
+  });
+  expect(moved).toMatchObject({
+    ok: true,
+    renamed: [{ id: created.id, from: 'trip/days/monday.md', to: 'moved-trip/days/monday.md' }],
+  });
+  const removed = await registry.delete({ scope: 'subtree', path: 'moved-trip', attribution });
+  assert(removed.ok);
+  assert.isDefined(removed.tombstone);
+  expect(await registry.planRestore(removed.tombstone)).toEqual({
+    folder: 'moved-trip',
+    docs: [{ id: created.id, path: 'moved-trip/days/monday.md' }],
+  });
   await db.transaction((tx) => {
     const folderId = 'live';
     const ctx = {
@@ -46,7 +67,6 @@ async function subtreeQueries(source: BrainDb) {
       now: () => 42,
       observer: { docsCataloged() {}, filesCataloged() {} },
     };
-    const attribution = { actor: 'tester', session: 'catalog', summary: undefined };
     tx.query("INSERT INTO folders(folder_id, brain_id, name) VALUES ('live', 'B', 'live')");
     tx.query(`WITH RECURSIVE ${LIVE_FOLDER_PATHS} SELECT * FROM folder_paths`, [brainId]);
     sqlRenameFolder(ctx, tx, { folderId, name: 'moved', parentFolderId: null, timestamp: 41 });
@@ -80,7 +100,7 @@ test.for(['branching', 'flat'])(
     onTestFinished(() => db.close());
     await applyLocalBrainMigrations(db);
     const queries = await subtreeQueries(db);
-    expect(queries.size).toBeGreaterThanOrEqual(25);
+    expect(queries.size).toBeGreaterThanOrEqual(29);
     await db.transaction((tx) => {
       tx.query(
         "INSERT INTO folders(folder_id, brain_id, name, deleted_at) VALUES ('gone', 'B', 'gone', 42)",

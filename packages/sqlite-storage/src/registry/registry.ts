@@ -208,6 +208,7 @@ import {
   sqlReviveDocAt,
   sqlRewriteCommentFileLinks,
   sqlSetDocExecutable,
+  TOMBSTONED_SUBTREE,
 } from './catalog/statements.ts';
 import { traceSymlinkMutation } from './catalog/symlink-telemetry.ts';
 import {
@@ -502,13 +503,6 @@ function execPublicationScope(request: ExecCatalogRequest): PublicationScope {
   ];
   return publicationScopeOf(names, prefixes);
 }
-
-const TOMBSTONED_RESTORE_SUBTREE = `WITH RECURSIVE subtree(folder_id) AS (
-  SELECT folder_id FROM folders WHERE folder_id = $1 AND brain_id = $2 AND deleted_at = $3
-  UNION ALL
-  SELECT f.folder_id FROM folders f JOIN subtree s ON f.parent_folder_id = s.folder_id
-  WHERE f.brain_id = $2 AND f.deleted_at = $3
-)`;
 
 function folderSyncAssetContent(request: FolderSyncUploadPublication, executable: boolean) {
   return {
@@ -2008,9 +2002,8 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
              SELECT f.folder_id,
                     CASE WHEN s.rel_path = '' THEN f.name
                          ELSE s.rel_path || '/' || f.name END
-               FROM folders f
-               JOIN subtree s ON f.parent_folder_id = s.folder_id
-              WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+               FROM subtree s CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+              WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
            )
            SELECT d.doc_id, d.current_epoch,
                   CASE WHEN s.rel_path = '' THEN d.name
@@ -2259,7 +2252,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
           parent_folder_id: string | null;
           name: string;
         }>(
-          `${TOMBSTONED_RESTORE_SUBTREE} SELECT f.folder_id, f.parent_folder_id, f.name
+          `${TOMBSTONED_SUBTREE} SELECT f.folder_id, f.parent_folder_id, f.name
             FROM folders f JOIN subtree s ON f.folder_id = s.folder_id`,
           args,
         ).rows;
@@ -2282,7 +2275,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
             parent_folder_id: string;
             name: string;
           }>(
-            `${TOMBSTONED_RESTORE_SUBTREE} SELECT doc_id, parent_folder_id, name FROM docs
+            `${TOMBSTONED_SUBTREE} SELECT doc_id, parent_folder_id, name FROM docs
               WHERE brain_id = $2 AND deleted_at = $3
                 AND parent_folder_id IN (SELECT folder_id FROM subtree)`,
             args,

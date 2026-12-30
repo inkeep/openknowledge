@@ -917,8 +917,8 @@ export function sqlHeldUploadsUnder(
       `WITH RECURSIVE subtree(folder_id) AS (
          SELECT folder_id FROM folders WHERE folder_id = $1 AND brain_id = $2 AND deleted_at IS NULL
          UNION ALL
-         SELECT f.folder_id FROM folders f JOIN subtree s ON f.parent_folder_id = s.folder_id
-          WHERE f.brain_id = $2 AND f.deleted_at IS NULL
+         SELECT f.folder_id FROM subtree s CROSS JOIN folders f ON f.parent_folder_id = s.folder_id
+          WHERE +f.brain_id = $2 AND f.deleted_at IS NULL
        )
        SELECT ${UPLOAD_COLUMNS} FROM uploads
         WHERE brain_id = $2 AND state IN ('uploading', 'unfinished')
