@@ -717,4 +717,38 @@ describe('DiffViewBoundary — the cloud conflict source', () => {
     expect(JSON.stringify(toasts)).not.toContain('ENOTCONN');
     expect(document.body.textContent).not.toContain('ENOTCONN');
   });
+
+  const NAME_TAKEN_ADVICE =
+    'Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer.';
+
+  test.each(['modify-delete', 'both-modified'] as const)(
+    'while another page has the name, keeping this version of a %s conflict is refused and the view says how to keep it',
+    async (shape) => {
+      resolveResults = [{ ok: false, reason: 'name-taken', message: 'taken' }];
+      installCloudWindow(shape);
+      render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+      await userEvent.click(await screen.findByTestId('conflict-keep-mine'));
+
+      expect((await screen.findByTestId('conflict-advice')).textContent).toBe(NAME_TAKEN_ADVICE);
+      expect(toasts.map(({ kind, text }) => ({ kind, text }))).toEqual([
+        { kind: 'error', text: `Couldn't resolve the conflict for ${FILE}.` },
+      ]);
+    },
+  );
+
+  test("applying this computer's change to the whole conflict sends its text unchanged, and a refusal says how to keep it", async () => {
+    sides = { ...MERGEABLE_SIDES, base: '' };
+    resolveResults = [{ ok: false, reason: 'name-taken', message: 'taken' }];
+    installCloudWindow('both-modified');
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: "Use this computer's change for conflict 1" }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply changes' }));
+
+    expect((await screen.findByTestId('conflict-advice')).textContent).toBe(NAME_TAKEN_ADVICE);
+    expect(resolveCalls.at(-1)?.resolution).toEqual({ strategy: 'content', content: sides.ours });
+  });
 });

@@ -3044,6 +3044,12 @@ msgstr "Another OpenKnowledge process is using that folder"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "Another OpenKnowledge process is using this folder"
 
+msgid "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+msgstr "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+
+msgid "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+msgstr "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+
 msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 msgstr "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 

@@ -1690,6 +1690,7 @@ async function stuckStatus(folder: string, stuck: readonly FolderSyncStuckFile[]
 test.each([
   ['block-conflict', 'conflict', COPIES_DIFFER, PICK_VERSION],
   ['create-collision-diverged', 'conflict', COPIES_DIFFER, PICK_VERSION],
+  ['name-taken', 'conflict', COPIES_DIFFER, PICK_VERSION],
   ['dropped-local-line', 'conflict', COPIES_DIFFER, PICK_VERSION],
   ['repair-divergence', 'conflict', COPIES_DIFFER, PICK_VERSION],
   [

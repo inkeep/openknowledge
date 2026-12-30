@@ -3044,6 +3044,12 @@ msgstr "অন্য একটি OpenKnowledge প্রসেস নির্�
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "অন্য একটি OpenKnowledge প্রসেস এই ফোল্ডারটি ব্যবহার করছে"
 
+msgid "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+msgstr "ক্লাউডে এখন অন্য একটি পাতার এই নাম আছে। সিঙ্ক আবার চালু হলে, আপনার সংস্করণ রাখতে আপনার কম্পিউটারের ফোল্ডারে এই ফাইলের নাম বদলান।"
+
+msgid "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+msgstr "ক্লাউডে এখন অন্য একটি পাতার এই নাম আছে। আপনার সংস্করণ রাখতে, আপনার কম্পিউটারের ফোল্ডারে এই ফাইলের নাম বদলান।"
+
 msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 msgstr "অন্য একটি প্রোগ্রামে {lockPath} পাথে সার্ভারের লক ফাইলটি খোলা আছে। প্রোগ্রামটি বন্ধ করুন বা অপেক্ষা করুন, তারপর আবার চেষ্টা করুন।"
 

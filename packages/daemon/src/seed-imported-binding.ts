@@ -44,6 +44,7 @@ import { FolderLock } from './folder-lock.ts';
 import { fileBirthAt } from './fs-identity.ts';
 import { recordDiskLink, sameLinkTarget } from './link-projection.ts';
 import { writeLocalOnlyFiles } from './local-only-files.ts';
+import { replicaPage } from './page-identity.ts';
 import { RETRY_ESCALATION_MS } from './stuck-registry.ts';
 
 export const IMPORT_STAMP_FILE = 'import-stamp.json';
@@ -69,6 +70,7 @@ export interface ImportStamp {
 }
 
 export interface ImportedDocumentSeed {
+  readonly remoteRevision?: string | undefined;
   readonly relPath: string;
   readonly documentPath: string;
   readonly replicaUpdate: Uint8Array;
@@ -350,7 +352,7 @@ async function seedDocuments(
     if (doc.hold === undefined) continue;
     const hold = documentHold(doc.hold, doc.deletedOnDisk === true, local, utf8Text(doc.baseBytes));
     if (hold === null) continue;
-    carryHold(custody, key, relPath, hold, now());
+    carryHold(custody, key, relPath, hold, now(), replicaPage(doc.replicaUpdate)?.pageId);
     tally.held.push(relPath);
   }
   return tally;
@@ -427,6 +429,7 @@ async function connectDocument(
     return { kind: 'skipped', reason: 'spelling-mismatch' };
   const unchanged = sameBytes(local.bytes, doc.baseBytes) && sameMode(local.mode, doc.executable);
   const mapping: DocMapping = {
+    ...(doc.remoteRevision && { remoteRevision: doc.remoteRevision }),
     relPath: doc.relPath,
     contentHash: contentHash(utf8Text(doc.baseBytes)),
     ...docHints(local.absPath, before, unchanged),
@@ -448,6 +451,7 @@ function carryHold(
   relPath: string,
   hold: CarriedHold,
   now: number,
+  pageId: string | null = null,
 ): void {
   const earlier = custody.readRecoveryEpisode(key);
   const incidentId = earlier?.incidentId ?? randomUUID();
@@ -472,7 +476,7 @@ function carryHold(
       docId: key.docId,
       accountId: earlier?.accountId ?? null,
       bindingId: earlier?.bindingId ?? null,
-      evidence: unknownRecoveryEvidence(),
+      evidence: { ...unknownRecoveryEvidence(), cloudIdentity: pageId },
       origin: 'observed-user',
       trigger: CARRIED_HOLD_TRIGGER,
       lifecycle: 'blocked',

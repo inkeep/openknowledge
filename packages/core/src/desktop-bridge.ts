@@ -1975,6 +1975,7 @@ export const CLOUD_FOLDER_STAGE_REFUSAL_REASONS = [
   'local-unavailable',
   'not-found',
   'not-held',
+  'name-taken',
   'stopping',
   'persist-failed',
   'invalid-request',
@@ -2015,6 +2016,7 @@ export const CLOUD_FOLDER_COMMAND_FAILURE_REASONS = [
   'busy',
   'path-refused',
   'held-stage-instead',
+  'name-taken',
   'too-large',
   'error',
 ] as const;

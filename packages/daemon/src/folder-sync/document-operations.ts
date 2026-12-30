@@ -4,6 +4,7 @@ import type {
   FolderSyncOperationRefusalReason,
   FolderSyncReceipt,
 } from '@inkeep/openknowledge-core/public-api';
+import { cloudEquivalent } from '../asset-model.ts';
 import type { SafetyPermit } from '../binding-safety/safety-model.ts';
 import {
   beforeCreateSent,
@@ -36,7 +37,7 @@ import { type AutomaticResult, effectFor, type FolderSyncSession, targetPath } f
 
 export type ConditionalDeleteOutcome =
   | { readonly kind: 'deleted' }
-  | { readonly kind: 'absent' }
+  | { readonly kind: 'absent'; readonly occupied?: boolean }
   | { readonly kind: 'kept'; readonly cloudText: string }
   | {
       readonly kind: 'stale';
@@ -48,6 +49,7 @@ export type ConditionalDeleteOutcome =
 export type ConditionalRenameOutcome =
   | { readonly kind: 'renamed'; readonly repairsPending: number }
   | { readonly kind: 'source-gone' }
+  | { readonly kind: 'source-moved' }
   | { readonly kind: 'occupied' }
   | { readonly kind: 'name-refused' }
   | { readonly kind: 'stale' };
@@ -163,11 +165,22 @@ export class FolderSyncDocuments {
     this.#log = log;
   }
 
+  async locate(pageId: string): Promise<DocumentEntry | null> {
+    const identity = await this.#session.ready();
+    const item: ItemRef = { kind: 'document', itemId: pageId };
+    const snapshot = await this.#session.api.snapshot(identity, [{ kind: 'item', item }]);
+    const entry = new SnapshotIndex(snapshot.entries).item(item);
+    if (entry?.kind === 'missing') return null;
+    if (entry?.kind !== 'document' || entry.item.itemId !== pageId)
+      throw new FolderSyncSnapshotBusyError(pageId);
+    return entry;
+  }
+
   delete(
     relPath: string,
     accept: (cloudText: string) => boolean,
     permit?: SafetyPermit,
-    target?: ItemRef,
+    target?: ItemRef | null,
     onRefused?: (item: ItemRef) => void,
   ): Promise<ConditionalDeleteOutcome> {
     const cloudPath = relPath.normalize('NFC');
@@ -178,6 +191,7 @@ export class FolderSyncDocuments {
       const entry = documentAt(view, cloudPath);
       if (entry === 'busy') throw new FolderSyncSnapshotBusyError(relPath);
       if (entry === 'absent') return { kind: 'absent' };
+      if (target === null) return { kind: 'absent', occupied: true };
       if (target !== undefined && entry.item.itemId !== target.itemId) {
         this.#log.info(
           {
@@ -286,18 +300,27 @@ export class FolderSyncDocuments {
     const cloudToPath = destination?.cloudPath ?? toPath;
     return this.#session.exclusive(async (identity) => {
       const api = this.#session.api;
+      const item: ItemRef | undefined =
+        pageId === undefined ? undefined : { kind: 'document', itemId: pageId };
       const view = new SnapshotIndex(
         (
           await api.snapshot(identity, [
-            ...pathSubjects([cloudFromPath], false),
+            item ? { kind: 'item', item } : { kind: 'path', path: cloudFromPath },
             ...pathSubjects([cloudToPath]),
           ])
         ).entries,
       );
-      const source = documentAt(view, cloudFromPath);
-      if (source === 'busy') throw new FolderSyncSnapshotBusyError(fromPath);
-      if (source === 'absent' || (pageId !== undefined && source.item.itemId !== pageId))
-        return { kind: 'source-gone' };
+      const source = item ? view.item(item) : view.at(cloudFromPath);
+      if (!source || source.kind === 'unavailable') throw new FolderSyncSnapshotBusyError(fromPath);
+      if (source.kind !== 'document') {
+        if (item && source.kind !== 'missing') throw new FolderSyncSnapshotBusyError(fromPath);
+        const at = view.at(cloudToPath);
+        if (!at || at.kind === 'unavailable') throw new FolderSyncSnapshotBusyError(toPath);
+        return { kind: at.kind === 'absent' ? 'source-gone' : 'occupied' };
+      }
+      if (source.path === cloudToPath) return { kind: 'renamed', repairsPending: 0 };
+      if (source.path !== cloudFromPath && cloudEquivalent(cloudFromPath, cloudToPath))
+        return { kind: 'source-moved' };
       const dependencies = await api.snapshot(
         identity,
         [],
@@ -314,7 +337,7 @@ export class FolderSyncDocuments {
       try {
         renameId = builder.rename(
           'document_rename',
-          cloudFromPath,
+          source.path,
           cloudToPath,
           source.item,
           source.version,
@@ -351,6 +374,7 @@ export class FolderSyncDocuments {
         }));
         if (destination !== null) assertDestination(destination.localPath);
         result = await this.#session.runAutomatic(identity, operations, {
+          renamedFrom: cloudFromPath,
           assertAdmitted: (op) => {
             if (destination !== null && op.operationId === renameId)
               assertDestination(destination.localPath);

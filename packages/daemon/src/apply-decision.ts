@@ -5,6 +5,10 @@ const SUBSTANTIAL_BASE_BYTES = 64;
 
 const SUSPECT_SHRINK_RATIO = 0.25;
 
+const EDIT_KEEPS_RATIO = 0.75;
+
+const words = new Intl.Segmenter('en', { granularity: 'word' });
+
 function substantiveLineCounts(text: string): Map<string, number> {
   const counts = new Map<string, number>();
   for (const raw of text.split('\n')) {
@@ -44,6 +48,24 @@ export function isSuspectEmptying(base: string, ours: string, result: string): b
 export function isSuspectLocalEmptying(base: string, localRead: string): boolean {
   if (trimmedLength(base) < SUBSTANTIAL_BASE_BYTES) return false;
   return emptiedOrShrunk(base, localRead);
+}
+
+function wordCounts(text: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { segment, isWordLike } of words.segment(text))
+    if (isWordLike) counts.set(segment, (counts.get(segment) ?? 0) + 1);
+  return counts;
+}
+
+export function startsAfresh(base: string, localRead: string): boolean {
+  const localCounts = wordCounts(localRead);
+  let total = 0;
+  let kept = 0;
+  for (const [word, count] of wordCounts(base)) {
+    total += count;
+    kept += Math.min(count, localCounts.get(word) ?? 0);
+  }
+  return kept < total * EDIT_KEEPS_RATIO;
 }
 
 export type ConflictReason =

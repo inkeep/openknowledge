@@ -93,7 +93,7 @@ function local(
     documentBase: (relPath: string) => bases[relPath] ?? null,
     assetBase: () => null,
     presence: async (relPath: string) => presence[relPath] ?? null,
-    documentIdentity: (relPath: string) => pages.ids?.[relPath] ?? null,
+    documentIdentity: async (relPath: string) => pages.ids?.[relPath],
     admits: (relPath: string) => !(pages.excluded ?? []).includes(relPath),
   };
 }
@@ -179,6 +179,34 @@ describe('FolderSyncReviewCloud', () => {
       { kind: 'path', path: 'new' },
       { kind: 'path', path: 'new/fresh.md' },
     ]);
+  });
+
+  test('an edit goes to the page made again under its name only while that has the words the edit was made on', async () => {
+    const cloud = emptyCloud();
+    cloud.documents.set('same.md', { itemId: 'd-new', version: 'v-new', digest: digest('aa') });
+    cloud.documents.set('other.md', {
+      itemId: 'd-other',
+      version: 'v-other',
+      digest: digest('cc'),
+    });
+    const binder = new FolderSyncReviewCloud(
+      fakeSession(cloud),
+      local(
+        { 'same.md': hex('aa'), 'other.md': hex('bb') },
+        {},
+        { ids: { 'same.md': 'd-gone', 'other.md': 'd-moved' } },
+      ),
+    );
+    const edit = (path: string) =>
+      op({
+        operationId: `edit-${path}`,
+        kind: 'update',
+        destinationPath: path,
+        local: { path, presence: { kind: 'present', digest: 'x' } },
+        intendedDigest: 'x',
+      });
+    const { operations } = await binder.bind([edit('same.md'), edit('other.md')], new Set());
+    expect(operations.map((entry) => entry.itemId)).toEqual(['document:d-new', null]);
   });
 
   test('turns every enumerated backlink into an explicit derived update of the exact rewritten digest, inside, outside and self, and refuses enumeration it cannot trust', async () => {

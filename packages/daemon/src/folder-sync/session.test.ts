@@ -1924,7 +1924,7 @@ describe('the folder sync session on the final wire contract', () => {
         retireOutgoing: () => {},
         resolved: () => {},
         cloudMovedSince: () => false,
-        remoteApplied: () => true,
+        remoteApplied: () => ({ receipt: null }),
         remoteWrote: () => true,
       },
       session,

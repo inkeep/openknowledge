@@ -241,7 +241,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
   const choiceSignal = signalFor(folderState?.safety);
   const loadKey = JSON.stringify([choiceSignal, sidesEpoch]);
   const [loadedSides, setLoadedSides] = useState<
-    (ConflictSides & { identity: string; choiceSignal: string }) | null
+    (ConflictSides & { identity: string; choiceSignal: string; advice?: string }) | null
   >(null);
   const loaded = loadedSides?.identity === identity ? loadedSides : null;
   const sides =
@@ -351,6 +351,12 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
       });
       return;
     }
+    if (result.reason === 'name-taken') {
+      const advice = result.detail;
+      setLoadedSides((current) =>
+        current?.identity === identity ? { ...current, advice } : current,
+      );
+    }
     toast.show({ title: failureMessage, tone: 'error', description: result.detail });
   }
 
@@ -399,9 +405,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
       return;
     }
     handleResolveResult(
-      result.reason === 'no-conflict-tracked'
-        ? { ok: false, reason: 'no-conflict-tracked', detail: result.detail }
-        : { ok: false, reason: 'failed', detail: result.detail },
+      { ok: false, reason: result.reason, detail: result.detail },
       <Trans>Couldn't stage the choice for {path}.</Trans>,
     );
   }
@@ -557,6 +561,13 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
     />
   ) : null;
 
+  const advice =
+    sides.advice === undefined ? null : (
+      <p className="basis-full text-sm" data-testid="conflict-advice">
+        {sides.advice}
+      </p>
+    );
+
   if (sides.kind === 'delete-modify') {
     return (
       <ConflictPane viewRef={viewRef}>
@@ -642,6 +653,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
               <Trans>Accept their deletion</Trans>
             </Button>
           </div>
+          {advice}
         </div>
       </ConflictPane>
     );
@@ -696,6 +708,7 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
         base={sides.texts.base}
         theirs={sides.texts.theirs}
         footerActions={wholeFileChoices}
+        footerNote={advice}
         onResolve={handleResolve}
         {...(held ? { applyLabel: t`Stage this choice` } : {})}
       />
@@ -716,9 +729,10 @@ export function DiffViewBoundary({ documentPath, conflict }: DiffViewBoundaryPro
         <div
           key="choices"
           ref={strategyFooterRef}
-          className="flex flex-shrink-0 justify-end border-t px-6 py-4"
+          className="flex flex-shrink-0 flex-wrap justify-end gap-y-3 border-t px-6 py-4"
         >
           {wholeFileChoices}
+          {advice}
         </div>
       ) : null}
     </ConflictPane>

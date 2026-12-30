@@ -677,6 +677,12 @@ export class CustodyStore {
     });
   }
 
+  replacePageEvidence(key: DocKey, cloudIdentity: string | null): void {
+    const episode = this.latestRecoveryEpisode(key);
+    if (episode === null || episode.origin === 'legacy-unknown') return;
+    this.#putRecoveryEpisode({ ...episode, evidence: { ...episode.evidence, cloudIdentity } });
+  }
+
   completeBoundCreation(operationId: string, cloudIdentity: string, completedAtMs: number): void {
     this.#transaction(() => {
       this.recordOriginalCreationResult(operationId, { kind: 'bound', cloudIdentity });

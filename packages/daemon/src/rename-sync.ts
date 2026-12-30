@@ -101,7 +101,10 @@ export interface RenameServerClient {
 }
 
 class ConditionalRenameRefusedError extends Error {
-  readonly outcome: Exclude<ConditionalRenameOutcome['kind'], 'renamed' | 'name-refused'>;
+  readonly outcome: Exclude<
+    ConditionalRenameOutcome['kind'],
+    'renamed' | 'name-refused' | 'source-moved'
+  >;
 
   constructor(fromPath: string, toPath: string, outcome: ConditionalRenameRefusedError['outcome']) {
     super(
@@ -206,7 +209,10 @@ export class RenameSync {
     this.#ownDirectory = config.ownDirectory;
   }
 
-  async propagateDiskRename(rename: DiskRename, seq: number): Promise<void> {
+  async propagateDiskRename(
+    rename: DiskRename,
+    seq: number,
+  ): Promise<'source-gone' | 'source-moved' | 'renamed'> {
     const key: DocKey = { workspaceId: this.#workspaceId, docId: rename.docId };
     const permit = this.#safety?.require('remote-document-rename', {
       docId: rename.docId,
@@ -219,12 +225,12 @@ export class RenameSync {
       countRenameGuard();
       throw new RenameGuardError(rename.toPath);
     }
-    const outcome = await this.#server.conditionalRename(
-      rename.fromPath,
-      rename.toPath,
-      permit,
-      rename.pageId,
-    );
+    const send = () =>
+      this.#server.conditionalRename(rename.fromPath, rename.toPath, permit, rename.pageId);
+    const first = await send();
+    const outcome = first.kind === 'stale' && rename.pageId ? await send() : first;
+    if (outcome.kind === 'source-moved' || (outcome.kind === 'source-gone' && rename.pageId))
+      return outcome.kind;
     if (outcome.kind === 'name-refused')
       throw new PageRenameNameRefusedError(
         rename.fromPath,
@@ -243,6 +249,7 @@ export class RenameSync {
       inode,
       fileBirth,
     });
+    return 'renamed';
   }
 
   async applyServerRename(
@@ -268,8 +275,14 @@ export class RenameSync {
     }
     const hash = contentHash(intent.content);
     const baseBytes = encoder.encode(intent.content);
-    const unedited = await this.#holdsBytes(fromAbs, baseBytes);
+    const before = await this.#statHints(fromAbs);
+    const holdsBase = await this.#holdsBytes(fromAbs, baseBytes);
     const source = await this.#statHints(fromAbs);
+    const unedited =
+      holdsBase &&
+      source.inode === before.inode &&
+      source.size === before.size &&
+      source.mtimeMs === before.mtimeMs;
     const known = source.inode === null ? this.#custody.readMapping(intent.key) : source;
     const identity = { inode: known?.inode ?? null, fileBirth: known?.fileBirth ?? null };
     const hints = unedited ? source : { ...NO_STAT_HINTS, ...identity };

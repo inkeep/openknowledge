@@ -3046,6 +3046,12 @@ msgstr "Эту папку использует другой процесс OpenK
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "Эту папку использует другой процесс OpenKnowledge"
 
+msgid "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+msgstr "Теперь это имя в облаке у другой страницы. Когда синхронизация возобновится, переименуйте этот файл в папке на вашем компьютере, чтобы оставить свою версию."
+
+msgid "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+msgstr "Теперь это имя в облаке у другой страницы. Чтобы оставить свою версию, переименуйте этот файл в папке на вашем компьютере."
+
 msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 msgstr "Файл блокировки сервера по пути {lockPath} открыт в другой программе. Закройте эту программу или подождите, затем повторите попытку."
 

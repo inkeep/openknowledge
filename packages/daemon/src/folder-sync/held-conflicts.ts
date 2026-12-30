@@ -32,6 +32,7 @@ import type { FileId } from '../file-id.ts';
 import { ReadEscapeError, resolveWriteTargetWithinFolder } from '../folder-escape.ts';
 import { fileStatHints } from '../fs-identity.ts';
 import type { DaemonLogger } from '../logger.ts';
+import { replicaPage } from '../page-identity.ts';
 import type { ReviewStaleness } from '../review-commands.ts';
 import type {
   CloudGuard,
@@ -44,6 +45,7 @@ import type {
 import type { FolderSyncSnapshotEntry } from './api.ts';
 import type { ApprovedWrite } from './approved-write.ts';
 import type { FolderSyncBindingIdentity } from './identity.ts';
+import type { JournalOperation } from './journal.ts';
 import { hexDigest, parseServerItemKey, serverItemKey } from './review-cloud.ts';
 import type { FolderSyncSession } from './session.ts';
 
@@ -68,7 +70,16 @@ export interface ConflictSides {
   readonly oursPresent: boolean;
   readonly theirs: string;
   readonly theirsPresent: boolean;
+  readonly nameTaken?: boolean;
   readonly moved?: MovedPage;
+}
+
+export function keepsTextUnderTakenName(
+  { ours, theirsPresent, nameTaken }: Pick<ConflictSides, 'ours' | 'theirsPresent' | 'nameTaken'>,
+  choice: { readonly strategy: string; readonly content?: string | undefined },
+): boolean {
+  if (!nameTaken || choice.strategy === 'cloud') return false;
+  return !theirsPresent || choice.strategy === 'mine' || choice.content === ours;
 }
 
 export interface HeldConflictHost {
@@ -96,7 +107,11 @@ export interface HeldConflictHost {
   retireOutgoing(key: DocKey): void;
   resolved(docId: string): void;
   cloudMovedSince(documentPath: string, sinceMs: number): boolean;
-  remoteApplied(reviewId: string, kind: string, path: string): boolean;
+  remoteApplied(
+    reviewId: string,
+    kind: string,
+    path: string,
+  ): Pick<JournalOperation, 'receipt'> | undefined;
   remoteWrote(write: ApprovedWrite): boolean;
   readonly haltAfter?: LocalEffectHalt;
 }
@@ -126,6 +141,7 @@ type StageRefusalReason =
   | 'not-found'
   | 'not-held'
   | 'invalid-command'
+  | 'name-taken'
   | 'busy'
   | 'persist-failed';
 
@@ -363,6 +379,11 @@ export class HeldConflicts {
       return refuse('busy', 'the cloud copy could not be read; try again once the cloud answers');
     if (sides.revision !== request.conflictRevision)
       return refuse('conflict-changed', 'the conflict changed since it was shown; reload it');
+    if (
+      (sides.nameTaken && !sides.theirsPresent) ||
+      keepsTextUnderTakenName(sides, { ...request, content: request.manualContent })
+    )
+      return refuse('name-taken', `'${sides.relPath}' is the name of another cloud page now`);
     let disk: ConflictFileRead;
     try {
       disk = await this.#readBytes(sides.relPath);
@@ -938,7 +959,7 @@ export class HeldConflicts {
         if (bytes === null) return { reason: 'failed', path: effect.path };
         let replica = knownReplica;
         if (replica === null) {
-          const cloud = await this.#host.readCloudDoc(record.relPath, record.relPath);
+          const cloud = await this.#readWrittenPage(step.reviewId, record);
           if (cloud === null) return { reason: 'cloud-unavailable', path: effect.path };
           replica = cloud.replicaUpdate;
         }
@@ -964,6 +985,7 @@ export class HeldConflicts {
       mapping: {
         relPath,
         contentHash: contentHash(decoder.decode(bytes)),
+        remoteRevision: replicaPage(replica, this.#log)?.epoch ?? null,
         ...statHints(join(this.#host.boundFolder, relPath)),
       },
     });
@@ -982,6 +1004,21 @@ export class HeldConflicts {
     this.#store.unstage(step.conflictId);
     this.#store.markPhase(step.reviewId, step.stepId, 'done');
     return 'done';
+  }
+
+  async #readWrittenPage(
+    reviewId: string,
+    { relPath, cloud }: Pick<StagedChoiceRecord, 'relPath' | 'cloud'>,
+  ): Promise<ServerDocSnapshot | null> {
+    const write = this.#host.remoteApplied(
+      reviewId,
+      cloud.kind === 'version' ? 'document_update' : 'document_create',
+      relPath,
+    );
+    const page = await this.#host.readCloudDoc(relPath, relPath);
+    const found = page && replicaPage(page.replicaUpdate, this.#log)?.pageId;
+    const written = write?.receipt?.item.itemId;
+    return found && written && found !== written ? null : page;
   }
 
   #movedWriteLanded(
@@ -1005,9 +1042,10 @@ export class HeldConflicts {
     const key = this.#key(completion.docId);
     const documentPath = cloudPathOf(completion);
     const moved = documentPath !== completion.relPath;
-    const mine = completion.strategy === 'mine';
+    const strategy = carriedOutAs(completion);
+    const mine = strategy === 'mine';
     const gone = completion.local.kind === 'absent';
-    if (mine || (moved && completion.strategy === 'content')) {
+    if (mine || (moved && strategy === 'content')) {
       const written =
         moved && !(mine && gone)
           ? this.#movedWriteLanded(reviewId, completion, completion.baselineDigest)
@@ -1030,15 +1068,15 @@ export class HeldConflicts {
     }
     if (moved && gone) this.#release(key);
     if (moved || !mine) return 'done';
-    const cloud = await this.#host.readCloudDoc(documentPath, completion.relPath);
+    const cloud = await this.#readWrittenPage(reviewId, completion);
     if (cloud === null) return { reason: 'cloud-unavailable', path: completion.relPath };
+    const chosen =
+      completion.local.kind === 'present' ? completion.local.digest : completion.baselineDigest;
     let bytes: Uint8Array | null = null;
-    if (sha256Hex(cloud.content) === completion.baselineDigest)
-      bytes = encoder.encode(cloud.content);
+    if (sha256Hex(cloud.content) === chosen) bytes = encoder.encode(cloud.content);
     else {
       const local = await this.#readBytes(completion.relPath);
-      if (local.kind === 'bytes' && sha256Hex(local.bytes) === completion.baselineDigest)
-        bytes = local.bytes;
+      if (local.kind === 'bytes' && sha256Hex(local.bytes) === chosen) bytes = local.bytes;
     }
     if (bytes === null) return { reason: 'baseline-unknown', path: completion.relPath };
     this.#commitBaseline(key, completion.relPath, bytes, cloud.replicaUpdate);
@@ -1180,6 +1218,16 @@ function cloudPathOf(side: Pick<StagedChoiceRecord, 'relPath' | 'cloud'>): strin
 function movedCloudPath(record: StagedChoiceRecord): { readonly cloudPath?: string } {
   const cloudPath = cloudPathOf(record);
   return cloudPath === record.relPath ? {} : { cloudPath };
+}
+
+function carriedOutAs({
+  strategy,
+  local,
+  cloud,
+}: Pick<StagedChoiceRecord, 'strategy' | 'local' | 'cloud'>): StagedStrategy {
+  if (strategy !== 'both') return strategy;
+  if (local.kind === 'absent') return 'cloud';
+  return cloud.kind === 'absent' ? 'mine' : 'both';
 }
 
 function baselineDigestOf(record: StagedChoiceRecord): string | null {
@@ -1330,14 +1378,8 @@ function removeLocal(
 }
 
 function planChoice(record: StagedChoiceRecord, nextId: () => string): PlannedChoice {
-  const strategy =
-    record.strategy === 'both' && (record.local.kind === 'absent' || record.cloud.kind === 'absent')
-      ? record.local.kind === 'absent'
-        ? 'cloud'
-        : 'mine'
-      : record.strategy;
   const moved = cloudPathOf(record) !== record.relPath;
-  switch (strategy) {
+  switch (carriedOutAs(record)) {
     case 'mine': {
       if (record.local.kind === 'present') {
         const write = remoteWrite(record, nextId(), record.local.digest);

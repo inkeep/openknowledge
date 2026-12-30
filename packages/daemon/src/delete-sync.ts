@@ -45,14 +45,19 @@ export interface DeleteServerClient {
     relPath: string,
     accept: (cloudText: string) => boolean,
     permit: SafetyPermit | undefined,
-    target?: ItemRef,
+    target?: ItemRef | null,
     onRefused?: (item: ItemRef) => void,
   ): Promise<ConditionalDeleteOutcome>;
 }
 
 export interface LocalDeleteInput {
+  readonly pageId?: string | null | undefined;
   readonly docId: string;
   readonly relPath: string;
+}
+
+function deleteTarget({ pageId }: LocalDeleteInput): ItemRef | null | undefined {
+  return pageId == null ? pageId : { kind: 'document', itemId: pageId };
 }
 
 export interface RemoteDeleteIntent {
@@ -64,6 +69,7 @@ export interface RemoteDeleteIntent {
 
 export type LocalDeleteOutcome =
   | { readonly kind: 'propagated' }
+  | { readonly kind: 'taken' }
   | { readonly kind: 'kept'; readonly reason: string }
   | { readonly kind: 'skipped'; readonly reason: string }
   | { readonly kind: 'stale'; readonly cloudText: string };
@@ -147,7 +153,7 @@ export class DeleteSync {
     const unchanged = (cloudText: string) =>
       resolveDeleteVsEdit(baseText, cloudText).kind === 'propagate';
     const refused = this.#refusedDeleteTargets.get(input.docId);
-    let target = refused?.baseSeq === base.seq ? refused.item : undefined;
+    let target = refused?.baseSeq === base.seq ? refused.item : deleteTarget(input);
     const pin = (item: ItemRef) =>
       this.#refusedDeleteTargets.set(input.docId, { baseSeq: base.seq, item });
     let outcome: ConditionalDeleteOutcome;
@@ -179,7 +185,7 @@ export class DeleteSync {
   }
 
   async forceLocalDelete(
-    input: LocalDeleteInput,
+    input: LocalDeleteInput & { readonly keepAsFile?: true },
     seq: number,
     fence?: ForcedDeleteFence,
   ): Promise<LocalDeleteOutcome> {
@@ -200,9 +206,15 @@ export class DeleteSync {
       input.relPath,
       (cloudText) => theirs === null || contentHash(cloudText) === theirs,
       permit,
+      deleteTarget(input),
     );
+    const taken =
+      outcome.kind === 'absent'
+        ? outcome.occupied
+        : outcome.kind === 'stale' && outcome.reason === 'identity_changed';
+    if (taken && input.keepAsFile) return { kind: 'taken' };
     if (outcome.kind === 'kept') return { kind: 'stale', cloudText: outcome.cloudText };
-    if (outcome.kind === 'stale' && outcome.cloudText !== null)
+    if (!taken && outcome.kind === 'stale' && outcome.cloudText !== null)
       return { kind: 'stale', cloudText: outcome.cloudText };
     const forcedBase = this.#custody.readBase(key);
     this.#custody.commitDeletion(

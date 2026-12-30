@@ -23,6 +23,8 @@ import { buildReviewSnapshot } from '../review-snapshot.ts';
 import type { FolderSyncApi } from './api.ts';
 import { type HeldConflictHost, HeldConflicts } from './held-conflicts.ts';
 
+type Choice = 'mine' | 'cloud' | 'both' | 'content';
+
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const cleanups: Array<() => void> = [];
 
@@ -128,12 +130,12 @@ function fixture(
     retireOutgoing: vi.fn(),
     resolved: vi.fn(),
     cloudMovedSince: () => false,
-    remoteApplied: () => true,
+    remoteApplied: () => ({ receipt: null }),
     remoteWrote: () => true,
     ...(haltAfter === undefined ? {} : { haltAfter }),
   };
   const held = new HeldConflicts(host, session);
-  const stage = (strategy: 'mine' | 'cloud' | 'content' = 'cloud') =>
+  const stage = (strategy: Choice = 'cloud') =>
     held.stage({
       bindingId: gate.bindingId ?? '',
       generation: gate.generation,
@@ -142,7 +144,7 @@ function fixture(
       strategy,
       ...(strategy === 'content' && { manualContent: '# Merged\n' }),
     });
-  const prepare = async (strategy: 'mine' | 'cloud' | 'content' = 'cloud') => {
+  const prepare = async (strategy: Choice = 'cloud') => {
     expect(await stage(strategy)).toMatchObject({ ok: true });
     const content = await held.content();
     const review = buildReviewSnapshot({
@@ -774,8 +776,8 @@ function movePage({ host, snapshot }: ReturnType<typeof fixture>, ours: string) 
 
 function receipts(host: HeldConflictHost, path: string, ...texts: string[]) {
   const written = new Set(texts);
-  vi.spyOn(host, 'remoteApplied').mockImplementation(
-    (_reviewId, kind, at) => kind === 'document_update' && at === path && written.size > 0,
+  vi.spyOn(host, 'remoteApplied').mockImplementation((_reviewId, kind, at) =>
+    kind === 'document_update' && at === path && written.size > 0 ? { receipt: null } : undefined,
   );
   vi.spyOn(host, 'remoteWrote').mockImplementation(
     (write) =>
@@ -820,6 +822,18 @@ describe('reviewed removals', () => {
 });
 
 describe('held conflict recovery after a restart', () => {
+  test('an approval that a released version interrupted after making the page for "both" is finished', async () => {
+    const setup = fixture('# Local\n', '', undefined, false);
+    const { held, host, prepare, session } = setup;
+    const { review } = await prepare('both');
+    expect(held.stepsFor(review.reviewId)).toMatchObject([
+      { kind: 'complete', completion: { strategy: 'both', baselineDigest: null } },
+    ]);
+    vi.mocked(host.readCloudDoc).mockResolvedValue({ ...setup.cloud, content: '# Local\n' });
+    await new HeldConflicts(host, session).recover();
+    expect(host.resolved).toHaveBeenCalledWith('notes');
+  });
+
   test('merged text for a moved page stays open until the cloud has that text', async () => {
     const setup = fixture();
     const { host, prepare, path, session } = setup;

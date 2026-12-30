@@ -58,7 +58,7 @@ export interface FolderSyncWiringInput {
   readonly principal?: () => string | null;
   readonly unsyncedPageLinking: (move: AssetMoveLinks) => Promise<string | null>;
   readonly localPresence: (relPath: string) => Promise<LocalPresence | null>;
-  readonly documentIdentity: (relPath: string) => string | null;
+  readonly documentIdentity: (relPath: string) => Promise<string | null | undefined>;
   readonly conflicts: () => HeldConflicts | null;
   readonly onApprovedRecovered?: (reviewId: string) => void;
 }

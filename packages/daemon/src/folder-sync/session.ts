@@ -338,7 +338,7 @@ export class FolderSyncSession {
         if (answered) this.#cloudAnswered = true;
         else this.#cloudRequestFailed = true;
       }),
-      assertAdmitted: (entry, permit) => {
+      assertAdmitted: (entry, permit, renamedFrom) => {
         if (
           permit.effect === 'derived-write' &&
           entry.kind === 'document_update' &&
@@ -348,7 +348,9 @@ export class FolderSyncSession {
         if (LINK_OPERATION_KINDS.has(entry.kind)) return;
         const operation = entry.operation;
         const paths =
-          'fromPath' in operation ? [operation.fromPath, operation.toPath] : [operation.path];
+          'fromPath' in operation
+            ? [renamedFrom ?? operation.fromPath, operation.toPath]
+            : [operation.path];
         if (entry.sourcePath !== null) {
           const source = relative(
             this.#gate.rootPath,
@@ -682,6 +684,7 @@ export class FolderSyncSession {
       | 'assertAdmitted'
       | 'dispatched'
       | 'prepareTogether'
+      | 'renamedFrom'
       | 'settled'
       | 'reached'
     > & {

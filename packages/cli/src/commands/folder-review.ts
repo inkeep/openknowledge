@@ -1183,6 +1183,8 @@ export function folderReviewCommands(kit: FolderSyncCommandKit): readonly [Comma
         return 'Open the page in the app and choose there which version to keep. This command only saves a choice for later, while folder sync is paused.';
       case 'conflict-changed':
         return `The conflict changed since its revision was read. Run \`${kit.command} conflicts stage ${conflictId} ${brainFlag(brainUrl)}\` again without --revision to stage against the current one.`;
+      case 'name-taken':
+        return 'Once folder sync resumes, rename your file in the folder on your computer to keep it.';
       case 'not-found':
         return 'No conflict is tracked for that document.';
       case 'stale':

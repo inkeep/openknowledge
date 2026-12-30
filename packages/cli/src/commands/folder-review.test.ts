@@ -775,21 +775,27 @@ describe('folder-sync conflicts', () => {
     expect(called(host, 'stageConflictChoice')).toEqual([]);
   });
 
-  test('staging without a hold is refused with the way forward', async () => {
+  test.each([
+    {
+      reason: 'not-held',
+      message: 'folder sync is not paused, so the conflict can be resolved directly',
+      forward:
+        'Open the page in the app and choose there which version to keep. This command only saves a choice for later, while folder sync is paused.',
+    },
+    {
+      reason: 'name-taken',
+      message: "'notes/plan.md' is the name of another cloud page now",
+      forward:
+        'Once folder sync resumes, rename your file in the folder on your computer to keep it.',
+    },
+  ])('a choice refused as $reason says the way forward', async ({ reason, message, forward }) => {
     const host = fakeHost({
       conflictContent: () => CONFLICT,
-      stageConflictChoice: () => ({
-        ok: false,
-        reason: 'not-held',
-        message: 'folder sync is not paused, so the conflict can be resolved directly',
-        status: safety([]),
-      }),
+      stageConflictChoice: () => ({ ok: false, reason, message, status: safety([]) }),
     });
     const result = await run(['conflicts', 'stage', 'notes/plan', '--strategy', 'mine'], host);
     expect(result.code).toBe(65);
-    expect(result.err).toContain(
-      'Open the page in the app and choose there which version to keep. This command only saves a choice for later, while folder sync is paused.',
-    );
+    expect(result.err).toContain(`${message}. ${forward}`);
   });
 
   test('an unavailable local conflict file requires restoration rather than a retry', async () => {

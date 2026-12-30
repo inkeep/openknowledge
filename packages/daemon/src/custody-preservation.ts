@@ -84,6 +84,7 @@ export class FolderSyncBackupError extends Error {
 export type ListingVersion = string & { readonly __brand: 'ListingVersion' };
 
 export interface CloudPage {
+  readonly remoteRevision?: string | undefined;
   readonly relPath: string;
   readonly docId: string | null;
   readonly executable: boolean;
@@ -403,6 +404,7 @@ async function proveOnce(
           : {
               relPath: page.relPath,
               documentPath: page.relPath,
+              remoteRevision: page.remoteRevision,
               replicaUpdate: EMPTY_REPLICA_UPDATE,
               baseBytes,
               executable: page.executable,

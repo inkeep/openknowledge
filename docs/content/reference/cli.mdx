@@ -337,7 +337,7 @@ The `result` is `synced`, `wait` (check again later), `compare` (keep both copie
 | `review resume --review <id> --revision <revision>` | Resume after an empty review. |
 | `review keep-paused`, `review refresh` | Leave it pending, or rebuild it after edits stop. |
 
-To settle a conflict, run `folder-sync conflicts stage <conflictId> --strategy mine`, `cloud`, `both` or `content` (with `--content-file <path>`). Nothing changes until you approve the review. `conflicts unstage` removes a choice.
+To settle a conflict, run `folder-sync conflicts stage <conflictId> --strategy mine`, `cloud`, `both` or `content` (with `--content-file <path>`). Nothing changes until you approve the review. If another page has taken your page's name, some choices are refused. If the file holds a new text, one that keeps less than three quarters of the page's words, these are `mine` and `content` with the file's own text. If it holds an edit and your own page was deleted, it's every choice. Once sync resumes, rename the file to keep its text. If you renamed the file to a name that another page has, `mine` replaces that page's text. `conflicts unstage` removes a choice.
 
 ## Manage local servers
 

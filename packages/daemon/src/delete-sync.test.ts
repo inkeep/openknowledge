@@ -64,6 +64,7 @@ function conditionalCloud(initial: Record<string, CloudPage>) {
       if (decided === undefined) return { kind: 'absent' };
       snapshotsOf.push(decided.itemId);
       const item: ItemRef = { kind: 'document', itemId: decided.itemId };
+      if (target === null) return { kind: 'absent', occupied: true };
       if (target !== undefined && decided.itemId !== target.itemId)
         return { kind: 'stale', reason: 'identity_changed', item: target, cloudText: decided.text };
       if (!accept(decided.text)) return { kind: 'kept', cloudText: decided.text };

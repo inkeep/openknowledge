@@ -440,7 +440,7 @@ describe('RenameSync', () => {
       },
     },
   ])(
-    'a page saved $saved while a server rename reads it moves with what was saved and keeps its identity',
+    'a page saved $saved while a server rename reads it keeps its identity but is not recorded as synced',
     async ({ save }) => {
       seed('foo.md', 1);
       const from = join(folder, 'foo.md');
@@ -478,7 +478,7 @@ describe('RenameSync', () => {
       expect(readFileSync(to, 'utf8')).toBe('a longer body saved meanwhile\n');
       const { inode, fileBirth } = fileStatHints(to);
       const mapping = custody.readMapping(KEY);
-      expect(mapping).toMatchObject({ relPath: 'bar.md', inode });
+      expect(mapping).toMatchObject({ relPath: 'bar.md', inode, size: null, mtimeMs: null });
       expect(birthsAgree(mapping?.fileBirth, fileBirth)).toBe(true);
     },
   );

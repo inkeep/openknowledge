@@ -215,6 +215,7 @@ class DocumentAdmissionFence {
 }
 
 export interface BindConfig {
+  readonly expectedDocumentId?: string;
   readonly serverUrl: string;
   readonly documentPath: string;
   readonly path: string;
@@ -543,15 +544,17 @@ export class GuardedDocConnection {
   }
 }
 
-function claimSyncedLineage(doc: Y.Doc): string {
+function claimSyncedLineage(doc: Y.Doc, expectedDocumentId?: string): string {
   const epoch = doc.getMap(LIFECYCLE_ROOT).get(LINEAGE_EPOCH_KEY);
   return typeof epoch === 'string' && epoch.length > 0
     ? JSON.stringify({
         expectedDocLineageEpoch: epoch,
+        expectedDocumentId,
         understandsPageOpenLimit: true,
         clientConnectionType: 'folder_sync',
       } satisfies HocuspocusAuthToken)
     : JSON.stringify({
+        expectedDocumentId,
         understandsPageOpenLimit: true,
         clientConnectionType: 'folder_sync',
       } satisfies HocuspocusAuthToken);
@@ -597,7 +600,7 @@ export async function bindGuardedDoc(config: BindConfig): Promise<GuardedDocConn
         WebSocketPolyfill: AdmittedWebSocket,
         token: () =>
           config.transport
-            ? claimSyncedLineage(boundDoc)
+            ? claimSyncedLineage(boundDoc, config.expectedDocumentId)
             : JSON.stringify({ clientConnectionType: 'folder_sync' } satisfies HocuspocusAuthToken),
       };
       const provider = new HocuspocusProvider(providerOptions);

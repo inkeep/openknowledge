@@ -3044,6 +3044,12 @@ msgstr "Un autre processus OpenKnowledge utilise le dossier choisi"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "Un autre processus OpenKnowledge utilise ce dossier"
 
+msgid "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+msgstr "Une autre page porte maintenant ce nom dans le cloud. Une fois la synchronisation reprise, renommez ce fichier dans le dossier sur votre ordinateur pour conserver votre version."
+
+msgid "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+msgstr "Une autre page porte maintenant ce nom dans le cloud. Pour conserver votre version, renommez ce fichier dans le dossier sur votre ordinateur."
+
 msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 msgstr "Un autre programme utilise le fichier de verrouillage du serveur situé à l’emplacement {lockPath}. Fermez ce programme ou patientez, puis réessayez."
 

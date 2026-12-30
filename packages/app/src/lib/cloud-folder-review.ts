@@ -221,6 +221,8 @@ export function stageRefusalCopy(reason: CloudFolderStageRefusalReason): string 
       return t`No conflict is tracked for this path.`;
     case 'not-held':
       return t`That's already resolved.`;
+    case 'name-taken':
+      return t`Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version.`;
     case 'stale':
       return t`Folder sync changed since this was shown. The latest state is shown now; check it and try again.`;
     case 'wrong-binding':

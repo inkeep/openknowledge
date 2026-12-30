@@ -46,6 +46,7 @@ const CONFLICT_CODES: ReadonlySet<string> = new Set([
   'block-conflict',
   'create-collision-diverged',
   'dropped-local-line',
+  'name-taken',
   'repair-divergence',
   EMPTIED_CONFLICT_DETAIL,
 ]);

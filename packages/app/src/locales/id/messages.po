@@ -3044,6 +3044,12 @@ msgstr "Proses OpenKnowledge lain sedang menggunakan folder yang dipilih"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "Proses OpenKnowledge lain sedang menggunakan folder ini"
 
+msgid "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+msgstr "Sekarang halaman lain memakai nama ini di cloud. Setelah sinkronisasi berlanjut, ganti nama berkas ini di folder pada komputer Anda untuk mempertahankan versi Anda."
+
+msgid "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+msgstr "Sekarang halaman lain memakai nama ini di cloud. Untuk mempertahankan versi Anda, ganti nama berkas ini di folder pada komputer Anda."
+
 msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 msgstr "File kunci server di {lockPath} sedang dibuka oleh program lain. Tutup program tersebut atau tunggu, lalu coba lagi."
 

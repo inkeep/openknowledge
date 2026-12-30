@@ -10,6 +10,7 @@ import {
   droppedOursLines,
   isSuspectEmptying,
   isSuspectLocalEmptying,
+  startsAfresh,
 } from './apply-decision.ts';
 import { CustodyStore, type DocKey } from './custody-store.ts';
 import type { ReconcileInput, ReconcileOutcome } from './guarded-merge.ts';
@@ -100,6 +101,40 @@ describe('decideLocalPush guards a local emptying before it is pushed to the ser
   test('a trustworthy local edit is pushed verbatim', () => {
     const edited = `${substantial}\n\nAppended locally.`;
     expect(decideLocalPush(substantial, edited)).toEqual({ kind: 'push', content: edited });
+  });
+});
+
+describe('startsAfresh tells an edit of a page from a new text under its name', () => {
+  const week = '# Week 51\n\n- Budget agreed with Anna\n- Launch moved to Tuesday\n';
+
+  test.each([
+    { text: `${week}- Book the room\n`, what: 'a line more' },
+    { text: week.replace('Tuesday', 'Wednesday'), what: 'another word' },
+    {
+      text: week.replace('- Budget agreed with Anna\n- ', '- Budget agreed. '),
+      what: 'two lines joined',
+    },
+  ])('$what is an edit', ({ text }) => {
+    expect(startsAfresh(week, text)).toBe(false);
+  });
+
+  test('another word is an edit in a language that writes no spaces', () => {
+    const minutes = '# 会议记录\n\n我们周二在三楼开会讨论预算\n';
+    expect(startsAfresh(minutes, minutes.replace('周二', '周三'))).toBe(false);
+  });
+
+  test.each([
+    {
+      text: '# Week 52\n\n- Call the printer\n',
+      what: 'the next week under the same kind of heading',
+    },
+    { text: '', what: 'an emptied file' },
+  ])('$what is a new text', ({ text }) => {
+    expect(startsAfresh(week, text)).toBe(true);
+  });
+
+  test('the first words in an empty page are an edit', () => {
+    expect(startsAfresh('\n', week)).toBe(false);
   });
 });
 

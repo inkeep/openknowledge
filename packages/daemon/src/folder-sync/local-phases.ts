@@ -24,6 +24,7 @@ import type { RecordedAssetChange } from '../events.ts';
 import type { FileId } from '../file-id.ts';
 import { fileStatHints } from '../fs-identity.ts';
 import type { DaemonLogger } from '../logger.ts';
+import { pageEpoch, replicaPage } from '../page-identity.ts';
 import type { LocalPhase } from './journal.ts';
 
 const encoder = new TextEncoder();
@@ -41,6 +42,8 @@ export const ASSET_OPERATION_KINDS: ReadonlySet<FolderSyncOperationKind> = new S
 export type AssetOperation = Extract<FolderSyncOperation, { kind: (typeof ASSET_KINDS)[number] }>;
 
 type PublishedAssetOperation = Extract<AssetOperation, { kind: 'asset_create' | 'asset_update' }>;
+
+type DocumentRename = Extract<FolderSyncOperation, { kind: 'document_rename' }>;
 
 export function isAssetOperation(operation: FolderSyncOperation): operation is AssetOperation {
   return ASSET_OPERATION_KINDS.has(operation.kind);
@@ -172,6 +175,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
           null,
           settled.localSource,
           localPath,
+          receipt.result.documentVersion,
         );
       case 'document_update':
         return this.#documentWritten(
@@ -180,9 +184,15 @@ export class CustodyLocalPhases implements ApprovedLocalState {
           operation.path,
           settled.localSource,
           localPath,
+          receipt.result.documentVersion,
         );
       case 'document_rename':
-        return this.#documentRenamed(operation.fromPath, operation.toPath, 'approved', localPath);
+        return this.#documentRenamed(
+          operation,
+          receipt.result.documentVersion,
+          'approved',
+          localPath,
+        );
       case 'document_delete':
         return this.#documentDeleted(localPath ?? operation.path);
       case 'asset_create':
@@ -232,7 +242,12 @@ export class CustodyLocalPhases implements ApprovedLocalState {
         assertAdmitted(operation.fromPath);
         assertAdmitted(operation.toPath);
         if (localPath !== null) assertAdmitted(localPath);
-        return this.#documentRenamed(operation.fromPath, operation.toPath, 'recovered', localPath);
+        return this.#documentRenamed(
+          operation,
+          receipt.result.documentVersion,
+          'recovered',
+          localPath,
+        );
       case 'document_delete':
         assertAdmitted(operation.path);
         return this.#documentDeleted(operation.path);
@@ -258,6 +273,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     mappedAt: string | null,
     localSource: string | null,
     localPath: string | null,
+    remoteRevision: string | undefined,
   ): LocalPhase {
     if (source === null) return 'retained';
     const diskPath = localPath ?? path;
@@ -275,6 +291,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
       baseBytes: encoder.encode(source),
       mapping: {
         relPath: diskPath,
+        ...(remoteRevision && { remoteRevision }),
         contentHash: contentHash(localSource ?? source),
         ...statHints(join(boundFolder, diskPath)),
       },
@@ -284,8 +301,8 @@ export class CustodyLocalPhases implements ApprovedLocalState {
   }
 
   #documentRenamed(
-    fromPath: string,
-    cloudPath: string,
+    { fromPath, toPath: cloudPath, item }: DocumentRename,
+    version: string | undefined,
     settlement: 'approved' | 'recovered',
     localPath: string | null,
   ): LocalPhase {
@@ -294,6 +311,12 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     const mapping = custody.findMappingByPath(workspaceId, fromPath);
     if (mapping === null) return this.#retained('document');
     const key: DocKey = { workspaceId, docId: mapping.docId };
+    const saved = pageEpoch(mapping.remoteRevision);
+    const renamed = pageEpoch(version);
+    const replica = custody.readReplica(key);
+    const pageId = replica && replicaPage(replica.updateBytes, this.#host.logger)?.pageId;
+    if (saved && renamed ? saved !== renamed : pageId && pageId !== item.resource.itemId)
+      return this.#retained('document');
     this.#host.dropBinding(mapping.docId);
     custody.commitMapping(key, this.#host.nextSeq(key), {
       relPath: toPath,

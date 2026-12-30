@@ -567,6 +567,20 @@ describe('resolving a conflict while folder sync is held', () => {
     expect(resolveCalls).toHaveLength(1);
   });
 
+  test('while another page has the name, staging this version is refused and the view says how to keep it', async () => {
+    installCloudWindow('both-modified', [REVIEW_HOLD]);
+    stageResults = [
+      { ok: false, reason: 'name-taken', message: 'taken', status: safety([REVIEW_HOLD]) },
+    ];
+    render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);
+    await userEvent.click(await screen.findByTestId('conflict-keep-mine'));
+    await userEvent.click(await screen.findByTestId('conflict-stage-confirm'));
+
+    expect((await screen.findByTestId('conflict-advice')).textContent).toBe(
+      'Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version.',
+    );
+  });
+
   test('a merged result under a hold is staged with its content by Stage this choice', async () => {
     installCloudWindow('both-modified', [REVIEW_HOLD]);
     render(<DiffViewBoundary documentPath={DOC} conflict={ENTRY} />);

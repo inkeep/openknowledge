@@ -3044,6 +3044,12 @@ msgstr "هناك عملية OpenKnowledge أخرى تستخدم المجلد ا�
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "هناك عملية OpenKnowledge أخرى تستخدم هذا المجلد"
 
+msgid "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+msgstr "تحمل صفحة أخرى هذا الاسم في السحابة الآن. بعد استئناف المزامنة، أعد تسمية هذا الملف في المجلد على جهاز الكمبيوتر لديك للاحتفاظ بإصدارك."
+
+msgid "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+msgstr "تحمل صفحة أخرى هذا الاسم في السحابة الآن. للاحتفاظ بإصدارك، أعد تسمية هذا الملف في المجلد على جهاز الكمبيوتر لديك."
+
 msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 msgstr "فتح برنامج آخر ملف قفل الخادم في {lockPath}. أغلق ذلك البرنامج أو انتظر، ثم أعد المحاولة."
 

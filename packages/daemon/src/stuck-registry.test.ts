@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { unknownRecoveryEvidence } from '@inkeep/openknowledge-sqlite-storage/local-projection/recovery-state';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { CustodyStore, type DocKey } from './custody-store.ts';
 import {
   DocumentOpenTooLargeError,
@@ -1449,5 +1449,33 @@ describe('StuckRegistry', () => {
     expect(() => registry.clear('page', 'retry')).toThrow('SQLITE_IOERR');
     write.mockRestore();
     expect(registry.dueForRetry(10)).toMatchObject([{ docId: 'page' }]);
+  });
+
+  test('a page that is let go keeps its records and its entry until one commit takes both', () => {
+    const registry = build();
+    custody.commitMapping(key('page'), 1, { relPath: 'page.md', contentHash: null });
+    registry.mark({ docId: 'page', relPath: 'renamed.md', reason: 'internal', owner: 'system' });
+    const letGo = () => registry.clear('page', 'server', () => custody.purgeDoc(key('page')));
+
+    let commitsLeft = 0;
+    const run = DatabaseSync.prototype.exec;
+    const exec = vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementation(function (
+      this: DatabaseSync,
+      sql,
+    ) {
+      if (sql === 'COMMIT' && commitsLeft-- === 0)
+        throw new Error('SQLITE_FULL: database or disk is full');
+      run.call(this, sql);
+    });
+    onTestFinished(() => exec.mockRestore());
+    expect(letGo).toThrow('SQLITE_FULL');
+    expect(registry.get('page')).toMatchObject({ relPath: 'renamed.md' });
+    expect(custody.readMapping(key('page'))).toMatchObject({ relPath: 'page.md' });
+    expect(events.map(({ kind }) => kind)).not.toContain('doc-unstuck');
+
+    commitsLeft = 1;
+    letGo();
+    expect(registry.get('page')).toBeNull();
+    expect(custody.readMapping(key('page'))).toBeNull();
   });
 });

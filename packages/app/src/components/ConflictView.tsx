@@ -33,6 +33,7 @@ interface ConflictViewProps {
   base: string;
   theirs: string;
   footerActions?: ReactNode;
+  footerNote?: ReactNode;
   applyLabel?: string;
   onResolve: (content: string) => void | Promise<void>;
 }
@@ -174,6 +175,7 @@ export function ConflictView({
   base,
   theirs,
   footerActions,
+  footerNote,
   applyLabel,
   onResolve,
 }: ConflictViewProps) {
@@ -539,6 +541,7 @@ export function ConflictView({
             {applyLabel ?? t`Apply changes`}
           </Button>
         )}
+        {footerNote}
       </div>
       {!unreadable &&
         controls.map((control) =>

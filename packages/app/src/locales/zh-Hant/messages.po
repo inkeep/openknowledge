@@ -3044,6 +3044,12 @@ msgstr "另一個 OpenKnowledge 程序正在使用所選資料夾"
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "另一個 OpenKnowledge 程序正在使用此資料夾"
 
+msgid "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+msgstr "雲端現在有另一個頁面使用此名稱。同步恢復後，請在電腦上的資料夾中重新命名此檔案，以保留你的版本。"
+
+msgid "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+msgstr "雲端現在有另一個頁面使用此名稱。若要保留你的版本，請在電腦上的資料夾中重新命名此檔案。"
+
 msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 msgstr "其他程式已開啟伺服器鎖定檔 {lockPath}。請關閉該程式或稍候片刻，然後再試一次。"
 

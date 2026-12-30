@@ -3044,6 +3044,12 @@ msgstr "ایک اور OpenKnowledge پروسیس منتخب فولڈر کو اس
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "ایک اور OpenKnowledge پروسیس اس فولڈر کو استعمال کر رہا ہے"
 
+msgid "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+msgstr "کلاؤڈ میں اب یہ نام کسی دوسرے صفحے کا ہے۔ مطابقت پذیری دوبارہ شروع ہونے کے بعد، اپنا ورژن رکھنے کے لیے اپنے کمپیوٹر کے فولڈر میں اس فائل کا نام بدلیں۔"
+
+msgid "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+msgstr "کلاؤڈ میں اب یہ نام کسی دوسرے صفحے کا ہے۔ اپنا ورژن رکھنے کے لیے، اپنے کمپیوٹر کے فولڈر میں اس فائل کا نام بدلیں۔"
+
 msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 msgstr "کسی دوسرے پروگرام میں {lockPath} پر سرور کی لاک فائل کھلی ہے۔ اس پروگرام کو بند کریں یا انتظار کریں، پھر دوبارہ کوشش کریں۔"
 

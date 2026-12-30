@@ -249,6 +249,7 @@ function groupedResults(
 
 export interface OperationHooks {
   readonly prepareTogether?: boolean;
+  readonly renamedFrom?: string;
   reached?(operation: JournalOperation): void;
   settled?(operation: JournalOperation, receipt: FolderSyncReceipt): Promise<void>;
   admit(operation: JournalOperation): SafetyPermit;
@@ -276,7 +277,11 @@ export type RecoveryResult = 'resolved' | 'unresolved' | 'revoked';
 
 export interface FolderSyncExecutorDeps {
   readonly api: FolderSyncApi;
-  readonly assertAdmitted?: (operation: JournalOperation, permit: SafetyPermit) => void;
+  readonly assertAdmitted?: (
+    operation: JournalOperation,
+    permit: SafetyPermit,
+    renamedFrom?: string,
+  ) => void;
   readonly journal: FolderSyncJournal;
   readonly logger: DaemonLogger;
   readonly sleep?: (ms: number) => Promise<void>;
@@ -360,9 +365,7 @@ function editAccessEvidence(failure: FolderSyncFailure): boolean | null {
 
 export class FolderSyncExecutor {
   readonly #api: FolderSyncApi;
-  readonly #assertAdmitted:
-    | ((operation: JournalOperation, permit: SafetyPermit) => void)
-    | undefined;
+  readonly #assertAdmitted: FolderSyncExecutorDeps['assertAdmitted'];
   readonly #journal: FolderSyncJournal;
   readonly #log: DaemonLogger;
   readonly #sleep: (ms: number) => Promise<void>;
@@ -1196,7 +1199,7 @@ export class FolderSyncExecutor {
     }
     const admission = new AdmissionCheck(() => {
       hooks.assertAdmitted?.(operation, permit);
-      this.#assertAdmitted?.(operation, permit);
+      this.#assertAdmitted?.(operation, permit, hooks.renamedFrom);
     });
     let content: ContentResult;
     try {

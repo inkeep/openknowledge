@@ -3044,6 +3044,12 @@ msgstr "다른 OpenKnowledge 프로세스가 선택한 폴더를 사용하고 �
 msgid "Another OpenKnowledge process is using this folder"
 msgstr "다른 OpenKnowledge 프로세스가 이 폴더를 사용하고 있습니다"
 
+msgid "Another page has this name in the cloud now. Once sync resumes, rename this file in the folder on your computer to keep your version."
+msgstr "이제 클라우드에서 다른 페이지가 이 이름을 사용합니다. 내 버전을 유지하려면 동기화가 재개된 후 컴퓨터의 폴더에서 이 파일의 이름을 변경하세요."
+
+msgid "Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer."
+msgstr "이제 클라우드에서 다른 페이지가 이 이름을 사용합니다. 내 버전을 유지하려면 컴퓨터의 폴더에서 이 파일의 이름을 변경하세요."
+
 msgid "Another program has the server lock file at {lockPath} open. Close that program or wait, then try again."
 msgstr "다른 프로그램에서 {lockPath} 경로의 서버 잠금 파일을 열어 두었습니다. 해당 프로그램을 닫거나 잠시 기다린 후 다시 시도하세요."
 

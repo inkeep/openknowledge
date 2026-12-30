@@ -26,7 +26,7 @@ export interface ReviewLocalView {
   documentBase(relPath: string): string | null;
   assetBase(relPath: string): CloudEtag | null;
   presence(relPath: string): Promise<LocalPresence | null>;
-  documentIdentity(relPath: string): string | null;
+  documentIdentity(relPath: string): Promise<string | null | undefined>;
   admits(relPath: string): boolean;
 }
 
@@ -140,6 +140,12 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
     const view = new SnapshotIndex(
       subjects.length === 0 ? [] : (await this.#session.api.snapshot(identity, subjects)).entries,
     );
+    const pages = new Map<string, string | null | undefined>();
+    for (const op of operations) {
+      const path = op.kind === 'update' ? op.destinationPath : op.sourcePath;
+      if (op.lane === 'document' && path !== null && !pages.has(path))
+        pages.set(path, await this.#local.documentIdentity(path));
+    }
 
     const boundItems = new Map<string, BoundItem>();
     const boundTo = (
@@ -159,9 +165,17 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
     const bindItem = (op: ReviewOperation, path: string, overwrites: boolean): BoundItem | null => {
       const entry = view.at(reviewItemCloudPath(op, path));
       if (entry === undefined || entry.kind !== op.lane) return null;
-      return boundTo(op, path, entry as PresentEntry, overwrites);
+      const present = entry as PresentEntry;
+      const pageId = pages.get(path);
+      if (
+        pageId !== undefined &&
+        pageId !== present.item.itemId &&
+        !(op.kind === 'update' && this.#matchesBase(op.lane, path, present))
+      )
+        return null;
+      return boundTo(op, path, present, overwrites);
     };
-    const { relocations, gone } = await this.#locateDeleted(identity, operations, view);
+    const { relocations, gone } = await this.#locateDeleted(identity, operations, view, pages);
     const absence = (op: ReviewOperation, path: string): CloudGuard => {
       const entry = view.at(pageDestination(op)?.cloudPath ?? path);
       return entry?.kind === 'absent'
@@ -312,25 +326,27 @@ export class FolderSyncReviewCloud implements ReviewCloudPort {
     identity: FolderSyncBindingIdentity,
     operations: readonly ReviewOperation[],
     view: SnapshotIndex,
+    pages: ReadonlyMap<string, string | null | undefined>,
   ): Promise<{
     readonly relocations: ReadonlyMap<string, PresentEntry>;
     readonly gone: ReadonlySet<string>;
   }> {
     const pageIds = new Map<string, string>();
+    const relocations = new Map<string, PresentEntry>();
+    const gone = new Set<string>();
     for (const op of operations) {
       if (op.kind !== 'delete' || op.lane !== 'document' || op.derived) continue;
       const path = op.sourcePath;
-      if (
-        path === null ||
-        pageIds.has(path) ||
-        view.at(reviewItemCloudPath(op, path))?.kind === 'document'
+      if (path === null || pageIds.has(path)) continue;
+      const pageId = pages.get(path);
+      const current = view.at(reviewItemCloudPath(op, path));
+      if (pageId === null) gone.add(path);
+      else if (
+        pageId !== undefined &&
+        (current?.kind !== 'document' || current.item.itemId !== pageId)
       )
-        continue;
-      const pageId = this.#local.documentIdentity(path);
-      if (pageId !== null) pageIds.set(path, pageId);
+        pageIds.set(path, pageId);
     }
-    const relocations = new Map<string, PresentEntry>();
-    const gone = new Set<string>();
     if (pageIds.size === 0) return { relocations, gone };
     const paths = [...pageIds.keys()];
     const { entries } = await this.#session.api.snapshot(

@@ -745,20 +745,23 @@ export class StuckRegistry {
     return entry;
   }
 
-  clear(docId: string, how: UnstuckHow): StuckEntry | null {
+  clear(docId: string, how: UnstuckHow, alongside?: () => void): StuckEntry | null {
     const entry = this.#entries.get(docId);
     if (entry === undefined) return null;
     if (this.#currentRecovery(entry).origin === 'legacy-unknown' && grantsWork(how))
       throw new Error('Legacy recovery hold requires verified evidence and current eligibility');
-    this.#custody.resolveRecoveryIncident(this.#workspaceId, {
-      incidentId: entry.incidentId,
-      docId: entry.docId,
-      relPath: entry.relPath,
-      reason: entry.reason,
-      owner: entry.owner,
-      outcome: how,
-      firstSeenMs: entry.firstSeenMs,
-      resolvedAtMs: this.#now(),
+    this.#custody.atomically(() => {
+      alongside?.();
+      this.#custody.resolveRecoveryIncident(this.#workspaceId, {
+        incidentId: entry.incidentId,
+        docId: entry.docId,
+        relPath: entry.relPath,
+        reason: entry.reason,
+        owner: entry.owner,
+        outcome: how,
+        firstSeenMs: entry.firstSeenMs,
+        resolvedAtMs: this.#now(),
+      });
     });
     this.#entries.delete(docId);
     this.#suspendedRetries.delete(docId);

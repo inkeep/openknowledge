@@ -48,14 +48,14 @@ export interface ConflictSource {
 
 export type ResolveConflictResult =
   | { ok: true }
-  | { ok: false; reason: 'stale' | 'held'; detail: string }
+  | { ok: false; reason: 'stale' | 'held' | 'name-taken'; detail: string }
   | { ok: false; reason: 'no-conflict-tracked' | 'failed'; detail?: string };
 
 export type StageConflictResult =
   | { ok: true; staged: CloudFolderStagedChoice; status: CloudFolderSafety }
   | {
       ok: false;
-      reason: 'not-held' | 'changed' | 'no-conflict-tracked' | 'failed';
+      reason: 'not-held' | 'changed' | 'name-taken' | 'no-conflict-tracked' | 'failed';
       detail: string;
     };
 
@@ -156,6 +156,7 @@ export const conflictSource: ConflictSource = {
             ? t`This page changed, so your choice wasn't applied. Choose again.`
             : detail,
       };
+    if (result.reason === 'name-taken') return { ok: false, reason: 'name-taken', detail };
     if (result.reason === 'held-stage-instead') return { ok: false, reason: 'held', detail };
     return { ok: false, reason: 'failed', detail };
   },
@@ -208,6 +209,8 @@ export async function stageCloudConflict({
       return { ok: false, reason: 'not-held', detail };
     case 'conflict-changed':
       return { ok: false, reason: 'changed', detail };
+    case 'name-taken':
+      return { ok: false, reason: 'name-taken', detail };
     case 'not-found':
       return { ok: false, reason: 'no-conflict-tracked', detail };
     default:

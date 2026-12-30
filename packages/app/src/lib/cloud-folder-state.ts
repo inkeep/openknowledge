@@ -190,6 +190,8 @@ export function cloudFolderCommandFailureCopy(
       return t`Couldn't sync this path. Check that it's included in sync and stays inside the folder.`;
     case 'held-stage-instead':
       return t`Folder sync is paused, so this choice can only be staged for now`;
+    case 'name-taken':
+      return t`Another page has this name in the cloud now. To keep your version, rename this file in the folder on your computer.`;
     case 'too-large': {
       if (limitBytes === undefined)
         return t`This file is larger than the upload limit; make it smaller and try again`;
