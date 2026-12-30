@@ -1355,11 +1355,13 @@ export function setupPtyHost(deps: SetupPtyHostDeps): PtyHostHandle {
       if (!exitMarker) return forward(data);
       const output = partial + data;
       partial = '';
-      if (output.includes(exitMarker)) {
-        const visible = output.replaceAll(exitMarker, '');
+      const ended = output.indexOf(exitMarker);
+      if (ended >= 0) {
+        const after = output.slice(ended + exitMarker.length);
         exitMarker = undefined;
+        if (ended > 0) forward(output.slice(0, ended));
         post({ type: 'shell-notice', ptyId, notice: 'launch-exited' });
-        if (visible) forward(visible);
+        if (after) forward(after);
         return;
       }
       const lastEscape = output.lastIndexOf('\x1b');

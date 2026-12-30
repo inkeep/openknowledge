@@ -541,7 +541,7 @@ describe('setupPtyHost — streaming', () => {
     { shell: '/usr/bin/nu', platform: 'darwin' },
     { shell: 'C:\\Program Files\\Git\\bin\\bash.exe', platform: 'win32' },
   ] as const)(
-    '$shell reports a launch exit before forwarding shell readiness, stripping only its own split marker',
+    '$shell reports a launch exit between what the agent printed and shell readiness, stripping only its own marker',
     ({ shell, platform }) => {
       const pty = makeFakePty();
       const h = makeHarness({
@@ -590,6 +590,15 @@ describe('setupPtyHost — streaming', () => {
         { type: 'data', ptyId: 'p1', data: other + 'finished' },
         { type: 'shell-notice', ptyId: 'p1', notice: 'launch-exited' },
         { type: 'data', ptyId: 'p1', data: '\x1b[?2004h$ ' },
+      ]);
+      pty.emitExit({ exitCode: 0 });
+      const whole = start('p2');
+      const next = h.posted.length;
+      pty.emitData('running' + whole + '$ ');
+      expect(h.posted.slice(next)).toEqual([
+        { type: 'data', ptyId: 'p2', data: 'running' },
+        { type: 'shell-notice', ptyId: 'p2', notice: 'launch-exited' },
+        { type: 'data', ptyId: 'p2', data: '$ ' },
       ]);
     },
   );

@@ -199,15 +199,17 @@ describe('terminal creation waits for the renderer to subscribe', () => {
     return { ...h, webContents, start };
   }
 
-  test('forwards launch exit before the next shell prompt and keeps the session live', () => {
+  test('forwards launch exit between what the agent printed and the next shell prompt, and keeps the session live', () => {
     const h = reserve();
     h.start();
     const utility = h.forked[0];
     if (!utility) throw new Error('Expected a terminal host');
+    utility.emitMessage({ type: 'data', ptyId: 'pty-1', data: 'running' });
     utility.emitMessage({ type: 'shell-notice', ptyId: 'pty-1', notice: 'launch-exited' });
     utility.emitMessage({ type: 'data', ptyId: 'pty-1', data: '\x1b[?2004h$ ' });
     h.runTimers();
     expect(h.sent).toEqual([
+      { channel: 'ok:pty:data', payload: { ptyId: 'pty-1', data: 'running' } },
       { channel: 'ok:pty:notice', payload: { ptyId: 'pty-1', notice: 'launch-exited' } },
       { channel: 'ok:pty:data', payload: { ptyId: 'pty-1', data: '\x1b[?2004h$ ' } },
     ]);

@@ -619,6 +619,7 @@ export function createTerminalManager(deps: TerminalManagerDeps): TerminalManage
             shellFamily: message.shellFamily,
           });
         } else if (message.notice === 'launch-exited') {
+          deliver(windowId, handle, message.ptyId, session);
           pushNotice(handle, { ptyId: message.ptyId, notice: message.notice });
         } else if (message.notice === 'support-file-degraded') {
           pushNotice(handle, {
