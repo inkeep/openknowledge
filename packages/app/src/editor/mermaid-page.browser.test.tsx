@@ -1890,8 +1890,8 @@ describe('a label edited in the diagram', () => {
       const renamed = unfinished.replace('Trail', 'Forest');
       expect(pageChart(editor)).toBe(renamed);
       await view.render();
-      expect(label('Trail').query()).toBeVisible();
-      await label('Trail').dblClick();
+      expect(label('Forest').query()).toBeVisible();
+      await label('Forest').dblClick();
       await view.whenWritesSettle();
       expect(focusedLabel()).toBeNull();
       expect(editor.view.dom.querySelector('.mw-canvas [role=status]')?.textContent).toContain(
@@ -2070,6 +2070,80 @@ describe('a label edited in the diagram', () => {
     drawing.resolve();
     await view.whenWritesSettle();
     expect([hidden, pageChart(editor)]).toEqual([unfinished, next(unfinished)]);
+  });
+
+  test('a saved name follows Undo and a later rename on the same drawing', async () => {
+    const chart = 'flowchart LR\nA[Trail] --> B[Camp]';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await waitForCamera(editor);
+    const svg = label('Trail').element().closest('svg');
+    const transform = svg?.style.transform;
+    const unfinished = `${chart}\nB -->`;
+    const view = await changeChart(editor, unfinished);
+    await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+    await openLabel(label('Trail'));
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Forest{Enter}');
+    await view.whenWritesSettle();
+    await view.render();
+    expect(label('Forest').element().closest('svg')).toBe(svg);
+    expect(svg?.style.transform).toBe(transform);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    await view.render();
+    expect(pageChart(editor)).toBe(unfinished);
+    expect(label('Trail').query()).toBeVisible();
+    await changeChart(editor, unfinished.replace('Trail', 'Hill'));
+    await view.render();
+    expect(label('Hill').element().closest('svg')).toBe(svg);
+    await label('Hill').dblClick();
+    await view.whenWritesSettle();
+    expect(focusedLabel()).toBeNull();
+    expect(pageChart(editor)).toBe(unfinished.replace('Trail', 'Hill'));
+
+    await page.getByRole('button', { name: 'Pan & zoom' }).click();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await settleAnimations();
+    expect(svg?.style.transform).not.toBe(transform);
+  });
+
+  test('Undo shows the earlier name on a drawing that a teammate has left without its next one', async () => {
+    const chart = 'flowchart LR\nA[Trail] --> B[Camp]';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await waitForCamera(editor);
+    await openLabel(label('Trail'));
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Forest{Enter}');
+    await expect.poll(() => openLabels(editor)).toBe(0);
+    await expect.poll(() => pageChart(editor)).toBe(chart.replace('Trail', 'Forest'));
+    await expect.element(label('Forest')).toBeVisible();
+    const unfinished = `${chart.replace('Trail', 'Forest')}\nB -->`;
+    const view = await changeChart(editor, unfinished);
+    await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    await view.render();
+
+    expect(pageChart(editor)).toBe(`${chart}\nB -->`);
+    expect(label('Trail').query()).toBeVisible();
+  });
+
+  test('a name longer than the node waits for the next drawing', async () => {
+    const chart = 'flowchart LR\nA[Trail] --> B[Camp]';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await waitForCamera(editor);
+    const view = await changeChart(editor, `${chart}\nB -->`);
+    await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+    await openLabel(label('Trail'));
+    const name = 'This road takes the long way home';
+    await userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${name}{Enter}`);
+    await view.whenWritesSettle();
+    await view.render();
+    const renamed = `${chart.replace('Trail', name)}\nB -->`;
+    expect(pageChart(editor)).toBe(renamed);
+    expect(label('Trail').query()).toBeVisible();
+    await changeChart(editor, `${renamed} A`);
+    await view.render();
+    const lines = editor.view.dom.querySelectorAll('.mw-svg-host [data-id="A"] tspan');
+    expect(Array.from(lines, (line) => line.textContent).join(' ')).toBe(name);
+    for (const line of lines) expect(line).toBeVisible();
   });
 
   test('a message keeps its identity after a participant moves it down a line', async () => {
@@ -2403,6 +2477,44 @@ describe('a label edited in the diagram', () => {
     expect(label('Bold').element().getAttribute('font-weight')).toBe('bold');
     expect(saved(editor)).toBe(source);
   });
+
+  test.each(['first', 'second'])(
+    'pan and zoom survive two renames when a click saves the %s label',
+    async (which) => {
+      const chart = 'flowchart LR\n  A[Trail] --> B[Camp]\n  B --> C[Lake]';
+      const { editor } = await renderDiagramPage(`${fence(chart)}\n\nCheck the map.`);
+      await waitForCamera(editor);
+      const drawing = () => editor.view.dom.querySelector<SVGSVGElement>('.mw-svg-host > svg');
+      const camera = () => {
+        const svg = drawing();
+        if (!svg?.style.transform) throw new Error('Waiting for the diagram camera');
+        const { a, e, f } = new DOMMatrixReadOnly(svg.style.transform);
+        return { scale: a, x: e, y: f };
+      };
+      const rename = async (name: string, next: string, click: boolean) => {
+        const before = drawing();
+        await openLabel(label(name));
+        await userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${next}`);
+        if (click) await page.getByText('Check the map.', { exact: true }).click();
+        else await userEvent.keyboard('{Enter}');
+        await expect.poll(drawing).not.toBe(before);
+        await expect.poll(() => drawing()?.style.transform).toBeTruthy();
+        await expect.element(label(next)).toBeVisible();
+      };
+      await rename('Trail', 'Forest', which === 'first');
+      await page.getByRole('button', { name: 'Pan & zoom' }).click();
+      await page.getByRole('button', { name: 'Zoom in' }).click();
+      await settleAnimations();
+      await userEvent.keyboard('{ArrowRight}');
+      await settleAnimations();
+      const zoomed = camera();
+      expect(zoomed.scale).toBeGreaterThan(1);
+      expect(zoomed.x).toBeLessThan(0);
+      await rename('Camp', 'Lodge', which === 'second');
+      await settleAnimations();
+      expect(camera()).toEqual(zoomed);
+    },
+  );
 
   test('a background drag moves Escape out of the label without reverting the edit', async () => {
     const { editor } = await renderDiagramPage(fence('flowchart LR\n A[Start] --> B[Finish]'));

@@ -117,14 +117,22 @@ function trackMermaidRenderInputs(mermaid: MermaidLike, container: HTMLElement) 
       mermaid.initialize(next);
     },
     parse: (code, options) => mermaid.parse(code, options),
-    render(id, chart) {
+    async render(id, chart) {
+      const inputs = { id, chart, theme: config.theme };
       if (id.startsWith('mw-render-')) {
         const svg = container.querySelector('svg');
         if (svg) resolveInstalledRender(svg.id);
-        candidate = { id, chart, theme: config.theme };
+        candidate = inputs;
       }
       mermaid.initialize(configForChart(config, chart));
-      return mermaid.render(id, chart);
+      const diagram = await mermaid.render(id, chart);
+      return {
+        ...diagram,
+        bindFunctions(host) {
+          diagram.bindFunctions?.(host);
+          if (container.contains(host)) installed = inputs;
+        },
+      };
     },
   };
   return { renderer, resolveInstalledRender };
