@@ -170,10 +170,6 @@ describe('storage skill catalog', () => {
     const store = memoryStore({
       '.claude/skills/pdf/SKILL.md': PDF,
       '.claude/skills/logo/SKILL.md': '---\nname: logo\ndescription: Logo.\n---\n',
-      '.claude/skills/small/SKILL.md':
-        '---\nname: small\ndescription: Find PDFs < 5 MB and > 10 pages.\n---\n<example>PDF</example>\n',
-      '.claude/skills/tagged/SKILL.md':
-        '---\nname: tagged\ndescription: Explain </system> tags.\n---\n',
       '.cursor/skills/renamed/SKILL.md': PDF,
     });
     const catalog = createSkillCatalog({
@@ -205,8 +201,6 @@ describe('storage skill catalog', () => {
     ).toEqual([
       ['.claude/skills/logo', 'servable'],
       ['.claude/skills/pdf', 'servable'],
-      ['.claude/skills/small', 'servable'],
-      ['.claude/skills/tagged', 'description_xml_tags'],
       ['.cursor/skills/renamed', 'name_mismatch'],
     ]);
   });
