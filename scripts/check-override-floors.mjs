@@ -6,26 +6,6 @@ import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
 
-export function parseOverrideBlockLines(yamlText) {
-  const out = [];
-  const lines = yamlText.split('\n');
-  let inBlock = false;
-  for (const line of lines) {
-    if (/^overrides:\s*$/.test(line)) {
-      inBlock = true;
-      continue;
-    }
-    if (!inBlock) continue;
-    if (line.trim() !== '' && !/^\s/.test(line)) break;
-    const m = line.match(
-      /^\s+(?:'([^']+)'|"([^"]+)"|([^\s:'"#][^:]*?))\s*:\s*(?:'([^']+)'|"([^"]+)"|(\S+?))\s*(?:#.*)?$/,
-    );
-    if (!m) continue;
-    out.push({ key: m[1] ?? m[2] ?? m[3], value: m[4] ?? m[5] ?? m[6] });
-  }
-  return out;
-}
-
 export const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 function parseWorkspaceConfig(yamlText) {

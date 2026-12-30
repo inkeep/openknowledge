@@ -4,45 +4,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import {
-  formatCoverageTable,
-  formatShortfalls,
-  measureCoverage,
-  readPickerLocales,
-} from './check-i18n-picker-completeness.mjs';
+import { formatShortfalls, measureCoverage } from './check-i18n-picker-completeness.mjs';
 
 const OK_ROOT = fileURLToPath(new URL('..', import.meta.url));
-const LOCALES_TS = join(OK_ROOT, 'packages/core/src/i18n/locales.ts');
-
 const catalogOf = (entries) => new Map(Object.entries(entries));
-
-describe('picker enumeration', () => {
-  const picker = readPickerLocales(readFileSync(LOCALES_TS, 'utf8'));
-
-  test('reads the offered set out of core rather than restating it', () => {
-    expect(picker.length).toBeGreaterThan(0);
-    expect(picker).toContain('en');
-    expect(picker.filter((tag) => Intl.getCanonicalLocales(tag)[0] !== tag)).toEqual([]);
-  });
-
-  test('reads a tuple spread across lines, which is how core writes it', () => {
-    expect(
-      readPickerLocales(
-        ['export const PICKER_LOCALES = [', "  'en',", "  'zh-Hans',", '] as const;'].join('\n'),
-      ),
-    ).toEqual(['en', 'zh-Hans']);
-  });
-
-  test('refuses a source it cannot find the tuple in', () => {
-    expect(() => readPickerLocales("export const SUPPORTED_LOCALES = ['en'];")).toThrow(
-      /PICKER_LOCALES/,
-    );
-  });
-
-  test('refuses an empty tuple rather than reporting zero locales to gate', () => {
-    expect(() => readPickerLocales('export const PICKER_LOCALES = [] as const;')).toThrow(/empty/);
-  });
-});
 
 describe('coverage measurement', () => {
   const source = catalogOf({ Save: 'Save', Cancel: 'Cancel', Delete: 'Delete' });
@@ -205,41 +170,6 @@ describe('plural completeness', () => {
   });
 });
 
-describe('reporting', () => {
-  test('the coverage table lists every enumerated locale, not only the offered ones', () => {
-    const table = formatCoverageTable([
-      { locale: 'en', total: 10, translated: 10, offered: true },
-      { locale: 'es', total: 10, translated: 10, offered: true },
-      { locale: 'ar', total: 10, translated: 3, offered: false },
-    ]);
-    expect(table).toMatch(/\ben\b/);
-    expect(table).toMatch(/\bes\b/);
-    expect(table).toMatch(/\bar\b/);
-    expect(table).toMatch(/30%/);
-  });
-
-  test('a shortfall names the locale and how much is missing', () => {
-    const report = formatShortfalls([
-      { locale: 'es', total: 10, translated: 7, untranslated: ['a', 'b', 'c'], pluralGaps: [] },
-    ]);
-    expect(report).toMatch(/es/);
-    expect(report).toMatch(/3 untranslated/);
-  });
-
-  test('a plural shortfall names the missing categories', () => {
-    const report = formatShortfalls([
-      {
-        locale: 'es',
-        total: 1,
-        translated: 1,
-        untranslated: [],
-        pluralGaps: [{ id: '{n, plural, …}', variable: 'n', expression: 1, missing: ['many'] }],
-      },
-    ]);
-    expect(report).toMatch(/many/);
-  });
-});
-
 const GATE_FILES = [
   'scripts/check-i18n-picker-completeness.mjs',
   'scripts/check-i18n-new-string-translations.mjs',
@@ -256,7 +186,7 @@ function runGateWithArabic(arabic, source = 'msgid "Save"\nmsgstr "Save"\n') {
   for (const rel of GATE_FILES) write(rel, readFileSync(join(OK_ROOT, rel), 'utf8'));
   write(
     'packages/core/src/i18n/locales.ts',
-    "export const SUPPORTED_LOCALES = ['en', 'ar'] as const;\nexport const PICKER_LOCALES = ['en'] as const;\n",
+    "export const PICKER_LOCALES = ['en'] as const;\nexport const SUPPORTED_LOCALES = [...PICKER_LOCALES, 'ar'] as const;\n",
   );
   write('packages/app/src/locales/en/messages.po', source);
   write(
@@ -285,6 +215,13 @@ describe('the gate on a tree whose supported locale is not offered in the picker
     expect(result.signal).toBeNull();
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/^\s+ar:/m);
+    expect(result.stderr).toContain(arabic ? 'many' : 'Save');
+  });
+
+  test('refuses an unreadable source instead of declaring every catalog complete', () => {
+    const result = runGateWithArabic('حفظ', '');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/source catalog/i);
   });
 
   test('passes once that message is translated', () => {

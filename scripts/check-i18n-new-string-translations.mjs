@@ -1,19 +1,6 @@
 import { CONTEXT_SEPARATOR } from '../packages/app/scripts/lingui-message-origins.mjs';
 
 export const SOURCE_LOCALE = 'en';
-const LOCALES_TS = 'packages/core/src/i18n/locales.ts';
-
-export function readSupportedLocales(source) {
-  const block = /export const SUPPORTED_LOCALES\s*=\s*\[([\s\S]*?)\]/.exec(source);
-  if (!block) {
-    throw new Error(`Could not find a SUPPORTED_LOCALES array in ${LOCALES_TS}`);
-  }
-  const tags = [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  if (tags.length === 0) {
-    throw new Error(`SUPPORTED_LOCALES in ${LOCALES_TS} parsed as empty`);
-  }
-  return tags;
-}
 
 function unquotePoString(literal) {
   return literal

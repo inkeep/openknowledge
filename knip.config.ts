@@ -92,7 +92,6 @@ export default {
     'scripts/build-slack-release-payload.mjs': ['files'],
     'scripts/assert-smoke-not-vacuous.mjs': ['files'],
     'packages/native-config/scripts/ci-toolchain.mjs': ['files'],
-    'scripts/assert-app-built.mjs': ['files'],
     'scripts/acp-mcp-rig/*.mjs': ['files'],
     'packages/desktop/src/main/url-scheme.ts': ['types'],
     'packages/desktop/src/shared/bridge-contract.ts': ['types'],

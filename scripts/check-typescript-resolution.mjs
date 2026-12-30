@@ -410,53 +410,8 @@ function tsrsBinNote(onTsrs) {
     : `reporting ${TSRS_LINE}.x`;
 }
 
-export function evaluate({
-  root,
-  rootSource = null,
-  rootProbe,
-  members,
-  gated,
-  sourceSites,
-  tsconfigs,
-  rootMember = null,
-}) {
-  const violations = collectViolations(
-    rootProbe,
-    members,
-    sourceSites,
-    tsconfigs.sites,
-    rootMember,
-  );
-  const onTsrs = [...(rootMember ? [rootMember] : []), ...members].filter(
-    (member) => member.tsrsDeclared,
-  );
-  if (violations.length === 0) {
-    return {
-      code: 0,
-      violations,
-      err: [],
-      out: [
-        `check-typescript-resolution: OK at ${root}${rootSource === null ? '' : ` [from ${rootSource}]`} (root tsc ${rootProbe.binVersion} with TypeScript ${rootProbe.shimVersion} for the JavaScript API and tsserver. Direct declarations (${gated.length} of ${members.length} workspace packages) resolve both typescript and tsc to ${GATE_LINE}.x. ${onTsrs.length} packages, the root included, type-check on an exact tsrs pin ${tsrsBinNote(onTsrs)}. ${sourceSites.length} packages declare an \`exports\` field and follow the source condition rule for their publication status; of the ${tsconfigs.files.length} tsconfig files under the root, only ${BASE_TSCONFIG} declares customConditions ["${SOURCE_CONDITION}"])`,
-      ],
-    };
-  }
-  return {
-    code: 1,
-    violations,
-    out: [],
-    err: [
-      'check-typescript-resolution: compiler or source resolution check failed.\n',
-      ...violations.map((violation) => `  ${violation}`),
-      `\nRun \`pnpm install\` from ${root} to refresh the installed compilers. Packages that run \`tsc\` or \`tsgo\` must declare typescript. Packages that run \`tsrs\` must pin the same exact version with \`pnpm add -D -E tsrs@<version>\`. If tsrs moves to another TypeScript line, update TSRS_LINE in this script.`,
-    ],
-  };
-}
-
 function main() {
-  const rootSource = process.env.OK_RESOLUTION_ROOT ? 'OK_RESOLUTION_ROOT' : null;
-  const root = process.env.OK_RESOLUTION_ROOT
-    ? path.resolve(process.env.OK_RESOLUTION_ROOT)
-    : path.resolve(import.meta.dirname, '..');
+  const root = path.resolve(import.meta.dirname, '..');
   const workspaceFile = path.join(root, 'pnpm-workspace.yaml');
   if (!fs.existsSync(workspaceFile)) {
     console.error(
@@ -514,19 +469,19 @@ function main() {
   const sourceSites = dirs
     .map((dir) => sourceConditionSites(readJson(path.join(dir, 'package.json'))))
     .filter((site) => site !== null);
-  const { code, out, err } = evaluate({
-    root,
-    rootSource,
-    rootProbe,
-    members,
-    gated,
-    sourceSites,
-    tsconfigs: { files: listed.files, sites: declared.sites },
-    rootMember,
-  });
-  for (const line of out) console.log(line);
-  for (const line of err) console.error(line);
-  if (code !== 0) process.exit(code);
+  const violations = collectViolations(rootProbe, members, sourceSites, declared.sites, rootMember);
+  if (violations.length > 0) {
+    console.error('check-typescript-resolution: compiler or source resolution check failed.');
+    for (const violation of violations) console.error(`  ${violation}`);
+    console.error(
+      `Run \`pnpm install\` from ${root} to refresh the installed compilers. Packages that run tsc or tsgo must declare typescript. Packages that run tsrs must pin the same exact version.`,
+    );
+    process.exit(1);
+  }
+  const onTsrs = [rootMember, ...members].filter((member) => member.tsrsDeclared);
+  console.log(
+    `check-typescript-resolution: OK at ${root} (tsc ${rootProbe.binVersion}, TypeScript API ${rootProbe.shimVersion}, ${onTsrs.length} tsrs packages ${tsrsBinNote(onTsrs)})`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

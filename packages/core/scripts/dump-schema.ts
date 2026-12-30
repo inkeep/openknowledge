@@ -1,37 +1,3 @@
-/**
- * Audit-framework schema snapshot generator.
- *
- * Walks the active TipTap PM schema (via `getSchema(sharedExtensions)`) and
- * the active mdast plugin chain (`ACTIVE_MDAST_PLUGINS` from
- * `src/markdown/pipeline.ts`), then writes a structured, byte-stable JSON
- * snapshot to `<core>/schema-snapshot.json`.
- *
- * The snapshot is the audit framework's source-of-truth artifact: the audit
- * framework derives its catalog from this file at
- * audit-generate time, not by importing core at runtime. This decouples the
- * standalone audit project from OK's workspace graph. This positions the same
- * JSON as the
- * language-agnostic byte contract for the future TS↔Rust port.
- *
- * Modes:
- *   default          write the snapshot to <core>/schema-snapshot.json
- *   --check          regenerate in memory; exit non-zero if it differs from
- *                    the committed file. Used by check-schema-snapshot-clean.sh
- *                    in OK's `bun run check` chain.
- *   --out <path>     override the output path (test / debug only)
- *
- * Determinism:
- *   - Nodes / marks emitted in alphabetical order by name
- *   - Attrs within each node / mark emitted in alphabetical order
- *   - ACTIVE_MDAST_PLUGINS emitted in declaration order (the actual chain order)
- *   - Default values are JSON-stringified verbatim; non-serializable values fall
- *     back to `null` with a `__nonSerializableDefault` marker so the snapshot
- *     stays self-describing
- *   - JSON output: 2-space indent + trailing newline (mirrors notices generator)
- *
- * Re-running with no source changes yields a byte-identical file.
- */
-
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { argv, exit } from 'node:process';
@@ -42,7 +8,7 @@ import { ACTIVE_MDAST_PLUGINS } from '../src/markdown/pipeline.ts';
 
 const SCRIPT_URL = import.meta.url;
 const SCRIPT_PATH = fileURLToPath(SCRIPT_URL);
-const DEFAULT_OUT = fileURLToPath(new URL('../schema-snapshot.json', SCRIPT_URL));
+const SNAPSHOT = fileURLToPath(new URL('../schema-snapshot.json', SCRIPT_URL));
 
 interface AttrSnapshot {
   hasDefault: boolean;
@@ -211,65 +177,40 @@ function serialize(snap: SchemaSnapshotV1): string {
   return `${JSON.stringify(snap, null, 2)}\n`;
 }
 
-function parseArgs(rawArgs: readonly string[]): {
-  check: boolean;
-  out: string;
-} {
-  let check = false;
-  let out = DEFAULT_OUT;
-  for (let i = 0; i < rawArgs.length; i++) {
-    const a = rawArgs[i];
-    if (a === '--check') {
-      check = true;
-    } else if (a === '--out') {
-      const next = rawArgs[i + 1];
-      if (!next) {
-        process.stderr.write('--out requires a path argument\n');
-        exit(2);
-      }
-      out = next;
-      i++;
-    }
-  }
-  return { check, out };
-}
-
 function main(): void {
-  // argv[0] = bun, argv[1] = script path, rest = user args
-  const userArgs = argv.slice(2);
-  const { check, out } = parseArgs(userArgs);
-  const snapshot = buildSnapshot();
-  const serialized = serialize(snapshot);
+  const args = argv.slice(2);
+  if (args.length > 1 || (args.length === 1 && args[0] !== '--check')) {
+    process.stderr.write('Usage: dump-schema.ts [--check]\n');
+    exit(2);
+  }
+  const serialized = serialize(buildSnapshot());
 
-  if (check) {
-    if (!existsSync(out)) {
+  if (args[0] === '--check') {
+    if (!existsSync(SNAPSHOT)) {
       process.stderr.write(
-        `❌ schema-snapshot.json missing at ${out}\n` +
+        `❌ schema-snapshot.json missing at ${SNAPSHOT}\n` +
           `   Run: pnpm run schema:dump\n` +
-          `   Then: git add ${out}\n`,
+          `   Then: git add ${SNAPSHOT}\n`,
       );
       exit(1);
     }
-    const committed = readFileSync(out, 'utf-8');
+    const committed = readFileSync(SNAPSHOT, 'utf-8');
     if (committed !== serialized) {
       process.stderr.write(
         '❌ schema-snapshot.json drifted from current schema.\n' +
           '   Re-run:  pnpm run schema:dump\n' +
-          `   Stage:   git add ${out}\n`,
+          `   Stage:   git add ${SNAPSHOT}\n`,
       );
       exit(1);
     }
-    process.stdout.write(`schema-snapshot.json fresh ✓ (${out})\n`);
+    process.stdout.write(`schema-snapshot.json fresh ✓ (${SNAPSHOT})\n`);
     return;
   }
 
-  writeFileSync(out, serialized);
-  process.stdout.write(`Wrote ${out}\n`);
+  writeFileSync(SNAPSHOT, serialized);
+  process.stdout.write(`Wrote ${SNAPSHOT}\n`);
 }
 
-// Bun runs this file directly; only execute main when invoked as the entry
-// script (mirrors the notices generator's pattern). Supports import-only
-// usage from tests if needed.
 if (SCRIPT_PATH === fileURLToPath(`file://${argv[1] ?? ''}`)) {
   main();
 }

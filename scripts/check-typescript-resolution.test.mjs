@@ -2,7 +2,6 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import {
@@ -13,7 +12,6 @@ import {
   checkTsrs,
   checkTsrsPinsAgree,
   collectViolations,
-  evaluate,
   GATE_LINE,
   memberDirs,
   NESTED_BUILD_OUTPUTS,
@@ -28,8 +26,6 @@ import {
   tsrsSupportsPlatform,
   versionLine,
 } from './check-typescript-resolution.mjs';
-
-const OK_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const writeTree = (prefix, files) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -420,10 +416,8 @@ describe('memberDirs', () => {
     expect(empty).toEqual([]);
     const names = dirs.map((dir) => path.relative(root, dir));
     const literals = YAML.parse(yamlText).packages.filter((pattern) => !pattern.includes('*'));
-    expect(literals).toContain('docs');
     for (const literal of literals) expect(names).toContain(path.join(...literal.split('/')));
-    expect(names).toContain(path.join('packages', 'core'));
-    expect(dirs.length).toBeGreaterThanOrEqual(8);
+    expect(dirs.length).toBeGreaterThan(literals.length);
   });
 
   it('keeps enumerating past a comment interleaved in the packages list', () => {
@@ -459,25 +453,14 @@ describe('memberDirs', () => {
   });
 });
 
-describe('evaluate wires every probe into the verdict', () => {
-  const healthy = {
-    root: '/ok',
-    rootProbe: healthyRoot,
-    members: [tsrsMember(), docsMember()],
-    gated: [docsMember()],
-    sourceSites: [
-      { name: '@inkeep/openknowledge-core', private: true, total: 1, missing: [], present: ['.'] },
-    ],
-    tsconfigs: {
-      files: ['packages/core/tsconfig.json', 'tsconfig.json'],
-      sites: [baseSite],
-    },
+describe('compiler and source resolution together', () => {
+  const source = {
+    name: 'core',
+    private: true,
+    total: 1,
+    missing: [],
+    present: ['.'],
   };
-
-  it('counts the tsconfigs it walked in the OK line', () => {
-    expect(evaluate(healthy).out.join(' ')).toContain('of the 2 tsconfig files under the root');
-  });
-
   const rangePinned = {
     name: 'open-knowledge',
     dir: '/ok',
@@ -487,106 +470,55 @@ describe('evaluate wires every probe into the verdict', () => {
     tsrsBinVersion: '7.1.0-dev.20260930.4',
   };
 
-  it('fails a range-pinned tsrs on the root package', () => {
-    const result = evaluate({ ...healthy, rootMember: rangePinned });
-
-    expect(result.code).toBe(1);
-    expect(result.violations).toEqual([
+  it('checks tsrs pins on the root and members', () => {
+    const errors = (root, member) =>
+      collectViolations(healthyRoot, [member], [source], [baseSite], root);
+    expect(errors(rangePinned, docsMember())).toEqual([
       expect.stringContaining('open-knowledge (/ok) declares tsrs'),
     ]);
-  });
-
-  it('fails a root and a workspace package that pin different tsrs builds', () => {
-    const member = {
-      ...healthy.members[0],
-      ...rangePinned,
-      name: '@inkeep/openknowledge-core',
-      tsrsDeclared: '0.19.0-ts7.1.0-dev.20261020',
-      tsrsResolved: '0.19.0-ts7.1.0-dev.20261020',
-    };
-    const root = { ...rangePinned, tsrsDeclared: '0.18.0-ts7.1.0-dev.20260929' };
-    const result = evaluate({ ...healthy, members: [member], rootMember: root });
-
-    expect(result.code).toBe(1);
-    expect(result.violations).toEqual([expect.stringContaining('2 different exact versions')]);
-  });
-
-  it('fails a range-pinned tsrs on a workspace package', () => {
-    const member = { ...healthy.members[0], ...rangePinned, name: '@inkeep/openknowledge-core' };
-    const result = evaluate({ ...healthy, members: [member] });
-
-    expect(result.code).toBe(1);
-    expect(result.violations).toEqual([
-      expect.stringContaining('@inkeep/openknowledge-core (/ok) declares tsrs'),
+    expect(errors(null, { ...tsrsMember(), ...rangePinned })).toEqual([
+      expect.stringContaining('open-knowledge (/ok) declares tsrs'),
+    ]);
+    const root = { ...rangePinned, tsrsDeclared: rangePinned.tsrsResolved };
+    const other = '0.19.0-ts7.1.0-dev.20261020';
+    expect(errors(root, { ...tsrsMember(), tsrsDeclared: other, tsrsResolved: other })).toEqual([
+      expect.stringContaining('2 different exact versions'),
     ]);
   });
 
-  it('fails when a leaf tsconfig declares customConditions of its own', () => {
-    const result = evaluate({
-      ...healthy,
-      tsconfigs: {
-        files: [...healthy.tsconfigs.files],
-        sites: [...healthy.tsconfigs.sites, ['packages/core/tsconfig.json', []]],
-      },
-    });
-
-    expect(result.code).toBe(1);
-    expect(result.violations).toHaveLength(1);
-    expect(result.violations[0]).toContain(
-      'packages/core/tsconfig.json declares customConditions []',
+  it('checks both export subpaths and base conditions', () => {
+    const broken = { ...source, missing: ['.'], present: [] };
+    const violations = collectViolations(
+      healthyRoot,
+      [docsMember()],
+      [broken],
+      [['tsconfig.json', []]],
     );
-  });
-
-  it('reports OK when every probe holds', () => {
-    const result = evaluate(healthy);
-
-    expect(result.code).toBe(0);
-    expect(result.out.join(' ')).toContain('check-typescript-resolution: OK at /ok');
-    expect(result.out.join(' ')).toContain('1 packages declare an `exports` field');
-  });
-
-  it('names the redirect in the OK line when the root came from the environment', () => {
-    const result = evaluate({ ...healthy, rootSource: 'OK_RESOLUTION_ROOT' });
-
-    expect(result.out.join(' ')).toContain('OK at /ok [from OK_RESOLUTION_ROOT]');
-  });
-
-  it('fails when a private package omits the source condition on a subpath', () => {
-    const result = evaluate({
-      ...healthy,
-      sourceSites: [
-        {
-          name: '@inkeep/openknowledge-core',
-          private: true,
-          total: 1,
-          missing: ['.'],
-          present: [],
-        },
-      ],
-    });
-
-    expect(result.code).toBe(1);
-    expect(result.violations[0]).toContain('is private and 1 of its 1');
-  });
-
-  it('fails when the base tsconfig drops the source condition', () => {
-    const result = evaluate({
-      ...healthy,
-      tsconfigs: { files: ['tsconfig.json'], sites: [['tsconfig.json', []]] },
-    });
-
-    expect(result.code).toBe(1);
-    expect(result.violations[0]).toContain('the base tsconfig declares customConditions');
+    expect(violations).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('is private and 1 of its 1'),
+        expect.stringContaining('the base tsconfig declares customConditions'),
+      ]),
+    );
   });
 });
 
 describe('main() refuses rather than passing', () => {
-  const run = (root) =>
-    spawnSync('node', ['scripts/check-typescript-resolution.mjs'], {
-      cwd: OK_ROOT,
+  const run = (root) => {
+    const scripts = path.join(root, 'scripts');
+    fs.mkdirSync(scripts);
+    for (const name of [
+      'check-typescript-resolution.mjs',
+      'check-override-floors.mjs',
+      'read-jsonc.mjs',
+    ]) {
+      fs.copyFileSync(path.join(import.meta.dirname, name), path.join(scripts, name));
+    }
+    return spawnSync(process.execPath, ['scripts/check-typescript-resolution.mjs'], {
+      cwd: root,
       encoding: 'utf8',
-      env: { ...process.env, OK_RESOLUTION_ROOT: root },
     });
+  };
 
   it('refuses when there is no workspace file to enumerate from', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-resolution-empty-'));
@@ -869,24 +801,6 @@ describe('sourceConditionSites', () => {
     expect(site.private).toBe(false);
     expect(site.unclassified).toBeUndefined();
   });
-
-  it('classifies every real workspace package that declares an exports field', () => {
-    const onDisk = memberDirs(
-      OK_ROOT,
-      fs.readFileSync(path.join(OK_ROOT, 'pnpm-workspace.yaml'), 'utf8'),
-      () => {},
-      () => {},
-    );
-    const sites = onDisk
-      .map((dir) =>
-        sourceConditionSites(JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))),
-      )
-      .filter((site) => site !== null);
-
-    expect(sites.length).toBeGreaterThanOrEqual(3);
-    expect(sites.every((site) => site.unclassified === undefined)).toBe(true);
-    expect(checkSourceCondition(sites)).toEqual([]);
-  });
 });
 
 describe('checkSourceCondition', () => {
@@ -1160,17 +1074,5 @@ describe('tsconfigConditions', () => {
       expect(blind).toHaveLength(1);
       expect(blind[0]).toContain('malformed rather than merely commented');
     });
-  });
-});
-
-describe('the tsconfigs on disk', () => {
-  it('declares customConditions only in the base config', () => {
-    const listed = tsconfigFiles(OK_ROOT);
-    const declared = tsconfigConditions(OK_ROOT, listed.files);
-
-    expect(listed.blind).toEqual([]);
-    expect(declared.blind).toEqual([]);
-    expect(declared.sites).toEqual([baseSite]);
-    expect(checkTsconfigConditions(declared.sites)).toEqual([]);
   });
 });

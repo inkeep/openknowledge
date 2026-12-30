@@ -3,10 +3,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { PICKER_LOCALES, SUPPORTED_LOCALES } from '../packages/core/src/i18n/locales.ts';
 import {
   parsePoCatalog,
   pluralSelectorsIn,
-  readSupportedLocales,
   requiredPluralCategories,
   SOURCE_LOCALE,
 } from './check-i18n-new-string-translations.mjs';
@@ -14,18 +14,6 @@ import {
 const OK_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LOCALES_TS = 'packages/core/src/i18n/locales.ts';
 const CATALOG_REL = (locale) => `packages/app/src/locales/${locale}/messages.po`;
-
-export function readPickerLocales(source) {
-  const block = /export const PICKER_LOCALES\s*=\s*\[([\s\S]*?)\]/.exec(source);
-  if (!block) {
-    throw new Error(`Could not find a PICKER_LOCALES array in ${LOCALES_TS}`);
-  }
-  const tags = [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  if (tags.length === 0) {
-    throw new Error(`PICKER_LOCALES in ${LOCALES_TS} parsed as empty`);
-  }
-  return tags;
-}
 
 export function measureCoverage({ locale, sourceMessages, catalog, isSource = false }) {
   const total = sourceMessages.size;
@@ -63,7 +51,7 @@ export function measureCoverage({ locale, sourceMessages, catalog, isSource = fa
 const percent = ({ total, translated }) =>
   total === 0 ? 100 : Math.floor((translated / total) * 100);
 
-export function formatCoverageTable(rows) {
+function formatCoverageTable(rows) {
   const width = Math.max(...rows.map((row) => row.locale.length));
   return rows
     .map((row) => {
@@ -97,16 +85,20 @@ export function formatShortfalls(rows) {
 }
 
 function main() {
-  const localesSource = readFileSync(join(OK_ROOT, LOCALES_TS), 'utf8');
-  const locales = readSupportedLocales(localesSource);
-  const picker = new Set(readPickerLocales(localesSource));
-
   const sourcePath = join(OK_ROOT, CATALOG_REL(SOURCE_LOCALE));
   const sourceMessages = parsePoCatalog(readFileSync(sourcePath, 'utf8'));
 
-  const rows = locales.map((locale) => {
+  if (!SUPPORTED_LOCALES.includes(SOURCE_LOCALE) || !sourceMessages.size) {
+    console.error(`Expected a supported source catalog with messages at ${sourcePath}`);
+    return 1;
+  }
+
+  const rows = SUPPORTED_LOCALES.map((locale) => {
     const path = join(OK_ROOT, CATALOG_REL(locale));
-    const catalog = existsSync(path) ? parsePoCatalog(readFileSync(path, 'utf8')) : undefined;
+    const catalog =
+      locale !== SOURCE_LOCALE && existsSync(path)
+        ? parsePoCatalog(readFileSync(path, 'utf8'))
+        : undefined;
     return {
       ...measureCoverage({
         locale,
@@ -114,7 +106,7 @@ function main() {
         catalog,
         isSource: locale === SOURCE_LOCALE,
       }),
-      offered: picker.has(locale),
+      offered: PICKER_LOCALES.includes(locale),
     };
   });
 

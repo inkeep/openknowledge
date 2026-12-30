@@ -31,7 +31,7 @@ function describeSegment(error) {
   return [error.message || error.code, ...nested].filter(Boolean).join('; ');
 }
 
-export function describeError(error) {
+function describeError(error) {
   const messages = [];
   for (let current = error; current !== undefined && current !== null; current = current.cause) {
     messages.push(describeSegment(current));

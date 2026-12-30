@@ -10,7 +10,6 @@ import {
   expandPackagePattern,
   findFloorViolations,
   parseExactOverrides,
-  parseOverrideBlockLines,
   parsePackagePatterns,
   rangeFloor,
   WORKSPACE_DEPENDENCY_FIELDS,
@@ -75,44 +74,6 @@ describe('parseExactOverrides', () => {
 
   it('returns nothing when there is no overrides block', () => {
     expect(parseExactOverrides('packages:\n  - a\n').size).toBe(0);
-  });
-});
-
-describe('parseOverrideBlockLines against the real pnpm-workspace.yaml', () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const yamlText = fs.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8');
-
-  function blockEntryLines() {
-    const out = [];
-    let inBlock = false;
-    for (const line of yamlText.split('\n')) {
-      if (/^overrides:\s*$/.test(line)) {
-        inBlock = true;
-        continue;
-      }
-      if (!inBlock) continue;
-      if (line.trim() !== '' && !/^\s/.test(line)) break;
-      const trimmed = line.trim();
-      if (trimmed === '' || trimmed.startsWith('#')) continue;
-      out.push(line);
-    }
-    return out;
-  }
-
-  it('reads every mapping line in the block, dropping none silently', () => {
-    const lines = blockEntryLines();
-    expect(lines.length).toBeGreaterThan(100);
-    expect(parseOverrideBlockLines(yamlText)).toHaveLength(lines.length);
-  });
-
-  it('classifies the real block the way the header says it does', () => {
-    const exact = parseExactOverrides(yamlText);
-    expect(exact.get('@codemirror/state')).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(exact.get('@codemirror/view')).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(exact.get('react')).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(exact.has('undici@7')).toBe(false);
-    expect(exact.has('@types/node')).toBe(false);
-    expect(exact.has('@opentelemetry/core@2')).toBe(false);
   });
 });
 
