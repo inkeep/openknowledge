@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import {
   type OkTerminalDockStateWriteResult,
   type OkTerminalLayoutWrite,
+  type OkTerminalRestartSnapshot,
   parseAgentsSplit,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { SendableWebContents } from '../shared/ipc-send.ts';
@@ -16,10 +19,31 @@ import {
 import type { AgentsDockOrder } from './terminal-dock-memory';
 import type { TerminalShutdownSession } from './terminal-manager';
 
+class TerminalTabSet {
+  readonly id = randomUUID();
+  readonly writers = new WeakSet<SendableWebContents>();
+  readonly running = new Set<number>();
+  readonly tabs: OkTerminalRestartSnapshot['tabs'];
+
+  constructor(snapshot: OkTerminalRestartSnapshot) {
+    this.tabs = snapshot.tabs;
+  }
+}
+
+const savedTabSets = new WeakMap<OkTerminalRestartSnapshot, TerminalTabSet>();
+
+export function snapshotForRestore(snapshot: OkTerminalRestartSnapshot): OkTerminalRestartSnapshot {
+  if (snapshot.tabs.length === 0) return snapshot;
+  const group = savedTabSets.get(snapshot) ?? new TerminalTabSet(snapshot);
+  savedTabSets.set(snapshot, group);
+  return { ...snapshot, restoreId: group.id };
+}
+
 interface CommitTerminalDockStateInput {
   readonly current: AppState;
   readonly stateKey: string;
   readonly update: Partial<PersistedTerminalDockState>;
+  readonly snapshotWriter?: SendableWebContents;
   readonly save: (state: AppState) => boolean;
 }
 
@@ -27,18 +51,45 @@ export function commitTerminalDockState({
   current,
   stateKey,
   update,
+  snapshotWriter,
   save,
 }: CommitTerminalDockStateInput): {
   readonly state: AppState;
   readonly result: OkTerminalDockStateWriteResult;
 } {
   const retained = getTerminalDockState(current, stateKey);
-  const next = setTerminalDockState(current, stateKey, { ...retained, ...update });
-  if (isDeepStrictEqual(getTerminalDockState(next, stateKey), retained)) {
-    return { state: current, result: { ok: true } };
+  let group = savedTabSets.get(retained.terminalSnapshot);
+  const submitted = update.terminalSnapshot;
+  const shared =
+    snapshotWriter &&
+    submitted &&
+    group &&
+    (group.writers.has(snapshotWriter) || submitted.restoreId === group.id) &&
+    (isDeepStrictEqual(submitted.tabs, group.tabs) ||
+      isDeepStrictEqual(submitted.tabs, retained.terminalSnapshot.tabs));
+  const next = setTerminalDockState(current, stateKey, {
+    ...retained,
+    ...update,
+    ...(shared
+      ? {
+          terminalSnapshot: {
+            ...retained.terminalSnapshot,
+            activeOrdinal: submitted.activeOrdinal,
+          },
+        }
+      : {}),
+  });
+  const changed = !isDeepStrictEqual(getTerminalDockState(next, stateKey), retained);
+  if (changed && !save(next))
+    return { state: current, result: { ok: false, reason: 'persist-failed' } };
+  const state = changed ? next : current;
+  const { terminalSnapshot } = getTerminalDockState(state, stateKey);
+  if (snapshotWriter && submitted) {
+    if (!shared || !group) group = new TerminalTabSet(terminalSnapshot);
+    group.writers.add(snapshotWriter);
   }
-  if (!save(next)) return { state: current, result: { ok: false, reason: 'persist-failed' } };
-  return { state: next, result: { ok: true } };
+  if (group) savedTabSets.set(terminalSnapshot, group);
+  return { state, result: { ok: true } };
 }
 
 export function rememberAgentsOrder(
@@ -59,23 +110,34 @@ export function rememberAgentsOrder(
   return deps.persist({ agentsOrder });
 }
 
-export interface TerminalTabShutdownState {
-  readonly cwd: string | null;
-  readonly programRunning: boolean | null;
-}
+export type TerminalTabShutdownState = Pick<
+  TerminalShutdownSession,
+  'initialCwd' | 'cwd' | 'programRunning'
+>;
 
 export function shutdownStateByStateKey(
   sessions: readonly TerminalShutdownSession[],
-  written: WeakMap<SendableWebContents, ReadonlySet<string>>,
+  current: AppState,
 ): Map<string, Map<number, TerminalTabShutdownState>> {
   const byStateKey = new Map<string, Map<number, TerminalTabShutdownState>>();
-  for (const { owner, scope, ordinal, cwd, programRunning } of sessions) {
-    if (scope === null || !written.get(owner)?.has(scope)) continue;
+  for (const { owner, scope, ordinal, initialCwd, cwd, programRunning } of sessions) {
+    if (scope === null) continue;
+    const { terminalSnapshot } = getTerminalDockState(current, scope);
+    if (!savedTabSets.get(terminalSnapshot)?.writers.has(owner)) continue;
     const byOrdinal = byStateKey.get(scope) ?? new Map<number, TerminalTabShutdownState>();
-    byOrdinal.set(ordinal, { cwd, programRunning });
+    byOrdinal.set(ordinal, { initialCwd, cwd, programRunning });
     byStateKey.set(scope, byOrdinal);
   }
   return byStateKey;
+}
+
+function stayedInFolder(initial: string, final: string): boolean {
+  if (initial === final) return true;
+  try {
+    return realpathSync.native(initial) === final;
+  } catch {
+    return false;
+  }
 }
 
 export function commitTerminalShutdownState({
@@ -93,26 +155,43 @@ export function commitTerminalShutdownState({
   readonly result: OkTerminalDockStateWriteResult;
 } {
   const { terminalSnapshot } = getTerminalDockState(current, stateKey);
-  return commitTerminalDockState({
+  const group = savedTabSets.get(terminalSnapshot);
+  const committed = commitTerminalDockState({
     current,
     stateKey,
     update: {
       terminalSnapshot: {
         ...terminalSnapshot,
-        tabs: terminalSnapshot.tabs.map((tab) => {
+        tabs: terminalSnapshot.tabs.map((tab, index) => {
           const ended = byOrdinal.get(tab.ordinal);
           if (ended === undefined) return tab;
           const { launch, ...rest } = tab;
+          const original = group?.tabs[index];
+          const running = ended.programRunning === true || group?.running.has(tab.ordinal);
+          const keepLaunch = running
+            ? (original?.launch ?? launch)
+            : ended.programRunning === false
+              ? undefined
+              : launch;
+          const keepFolder =
+            ended.cwd === null ||
+            (original && tab.cwd !== original.cwd && stayedInFolder(ended.initialCwd, ended.cwd));
           return {
             ...rest,
-            ...(ended.cwd === null ? {} : { cwd: ended.cwd }),
-            ...(launch === undefined || ended.programRunning === false ? {} : { launch }),
+            ...(keepFolder ? {} : { cwd: ended.cwd }),
+            ...(keepLaunch === undefined ? {} : { launch: keepLaunch }),
           };
         }),
       },
     },
     save,
   });
+  if (committed.result.ok && group) {
+    for (const { ordinal, launch } of group.tabs) {
+      if (launch && byOrdinal.get(ordinal)?.programRunning) group.running.add(ordinal);
+    }
+  }
+  return committed;
 }
 
 function isPlainObject(raw: unknown): raw is Record<string, unknown> {

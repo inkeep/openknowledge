@@ -178,6 +178,7 @@ export interface OkTerminalRestartTab {
 export interface OkTerminalRestartSnapshot {
   tabs: OkTerminalRestartTab[];
   activeOrdinal: number | null;
+  restoreId?: string;
 }
 
 export interface OkTerminalLayout {

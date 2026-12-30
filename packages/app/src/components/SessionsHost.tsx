@@ -207,6 +207,7 @@ interface BaseSessionDescriptor {
 }
 interface TerminalSessionDescriptor extends BaseSessionDescriptor {
   readonly kind: 'terminal';
+  readonly restoreId?: string;
   readonly launch: TerminalLaunchIntent | null;
   readonly commandId: TerminalCommandId | null;
   readonly title: string | null;
@@ -2370,6 +2371,7 @@ export function SessionsHost({
             const restartLaunch = entry.launch ?? null;
             return {
               kind: 'terminal' as const,
+              restoreId: restartSnapshot.restoreId,
               commandId: null,
               id: makeSessionId(index + 1),
               launch: null,
@@ -3618,7 +3620,11 @@ function buildTerminalRestartSnapshot(
     (session): session is TerminalSessionDescriptor => session.kind === 'terminal',
   );
   const active = terminals.find((session) => session.id === activeSessionId);
+  const restoreId = terminals[0]?.restoreId;
   return {
+    ...(restoreId && terminals.every((session) => session.restoreId === restoreId)
+      ? { restoreId }
+      : {}),
     tabs: terminals.map((session) => ({
       ordinal: session.ordinal,
       customLabel: session.customLabel,

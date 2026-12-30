@@ -755,6 +755,7 @@ import {
   rememberAgentsOrder,
   resolveRestoredAgentsOrder,
   shutdownStateByStateKey,
+  snapshotForRestore,
 } from './terminal-dock-persistence.ts';
 import { observeTerminalLaunch } from './terminal-gate-observation.ts';
 import { type TerminalReaper, wireWindowTerminalReap } from './terminal-lifecycle.ts';
@@ -1315,21 +1316,21 @@ function persistTerminalDockForWindow(
 function persistTerminalDockForKey(
   stateKey: string,
   update: Partial<PersistedTerminalDockState>,
+  snapshotWriter?: SendableWebContents,
 ): OkTerminalDockStateWriteResult {
   const committed = commitTerminalDockState({
     current: appState,
     stateKey,
     update,
+    snapshotWriter,
     save: saveAppState,
   });
   appState = committed.state;
   return committed.result;
 }
 
-const writtenTerminalSnapshots = new WeakMap<SendableWebContents, Set<string>>();
-
 function persistTerminalShutdownSessions(sessions: readonly TerminalShutdownSession[]): void {
-  const byStateKey = shutdownStateByStateKey(sessions, writtenTerminalSnapshots);
+  const byStateKey = shutdownStateByStateKey(sessions, appState);
   for (const [stateKey, byOrdinal] of byStateKey) {
     const committed = commitTerminalShutdownState({
       current: appState,
@@ -4924,7 +4925,9 @@ async function registerIpcHandlers() {
       terminalVisible: memory.terminalVisible ?? persisted?.terminalVisible ?? false,
       ...agentPanelDockState({ record: agentPanelWindows.of(win.id), persisted }),
       terminal: memory.orders?.terminal,
-      terminalSnapshot: memory.terminalSnapshot ?? persisted?.terminalSnapshot,
+      terminalSnapshot:
+        memory.terminalSnapshot ??
+        (persisted ? snapshotForRestore(persisted.terminalSnapshot) : undefined),
       agents: resolveRestoredAgentsOrder({ inMemory: memory.orders?.agents, persisted }),
       ...appState.terminalLayout,
     };
@@ -5055,12 +5058,19 @@ async function registerIpcHandlers() {
     if (terminalSnapshot === undefined) return { ok: true } as const;
     const normalizedSnapshot = normalizeTerminalRestartSnapshot(terminalSnapshot);
     dockMemories.remember(win.id, dockShown, { terminalSnapshot: normalizedSnapshot });
-    if (shown !== null) {
-      const written = writtenTerminalSnapshots.get(win.webContents) ?? new Set<string>();
-      written.add(shown);
-      writtenTerminalSnapshots.set(win.webContents, written);
-    }
-    return persistTerminalDockForWindow(win, { terminalSnapshot: normalizedSnapshot });
+    if (shown === null) return { ok: true } as const;
+    const restoreId =
+      typeof terminalSnapshot === 'object' && terminalSnapshot !== null
+        ? Reflect.get(terminalSnapshot, 'restoreId')
+        : undefined;
+    return persistTerminalDockForKey(
+      shown,
+      {
+        terminalSnapshot:
+          typeof restoreId === 'string' ? { ...normalizedSnapshot, restoreId } : normalizedSnapshot,
+      },
+      win.webContents,
+    );
   });
 
   handle('ok:dialog:open-folder', async (_event, opts) => {

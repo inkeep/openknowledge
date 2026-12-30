@@ -1,11 +1,16 @@
 import type { ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { _electron as electron } from '@playwright/test';
-import { openFolderInWindow } from './_helpers/brain-window';
+import { parseAppState } from '../../src/main/state-store';
+import {
+  nextMainWindow,
+  openFolderInWindow,
+  waitForLocalBrainRoute,
+} from './_helpers/brain-window';
 import {
   appProcessIds,
   type CrashDumpWatch,
@@ -208,12 +213,16 @@ async function arrangeTabsInRightTerminal(
   await expectArrangedTabs(page);
 }
 
-async function expectShellFolder(page: Page, enter: boolean): Promise<void> {
+async function expectShellFolder(
+  page: Page,
+  enter: boolean,
+  folder: 'last-stop' | 'first-stop' = 'last-stop',
+): Promise<void> {
   const terminal = page.locator('section[aria-label="Terminal"]:visible .xterm');
   await terminal.click();
-  const command = enter ? 'cd last-stop && ' : '';
+  const command = enter ? `cd ${folder} && ` : '';
   await page.keyboard.type(`${command}printf 'folder=[%s]\\n' "\${PWD##*/}"\r`);
-  await expect(terminal.locator('.xterm-rows')).toContainText('folder=[last-stop]');
+  await expect(terminal.locator('.xterm-rows')).toContainText(`folder=[${folder}]`);
 }
 
 async function terminalRowShare(page: Page): Promise<number> {
@@ -291,6 +300,113 @@ test.describe('terminal process restart', () => {
   test.skip(!ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1');
   test.skip(!PTY_PLATFORM_SUPPORTED, PTY_PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
+
+  for (const [mode, scenario] of [
+    ['different', 'a closing shell cannot update a different tab set saved by another window'],
+    ['independent', 'independently opened default tabs do not share folders across windows'],
+    [
+      'original',
+      'a window that stays open keeps saving its shell folder after another restores its tabs and closes',
+    ],
+    [
+      'selection',
+      'selecting another restored tab does not block the original shell’s final folder',
+    ],
+    [
+      'restored',
+      'an unmoved shell cannot overwrite the changed folder saved by a window with identical tabs',
+    ],
+  ] as const) {
+    test(scenario, async ({ captureStderrFor }) => {
+      test.skip(
+        process.platform === 'win32',
+        'Final shell folders are available on Linux and macOS',
+      );
+      const seed = seedRestartProfile();
+      const app = await launchRestartProfile(seed);
+      captureStderrFor(app, { home: seed.tmpHome, cleanupDirs: [seed.tmpHome, seed.projectDir] });
+      const first = await showBrain(app, seed);
+      const brainId = await waitForLocalBrainRoute(first);
+      const userDataDir = await app.evaluate(({ app }) => app.getPath('userData'));
+      const savedTabs = () => {
+        const state = parseAppState(
+          JSON.parse(readFileSync(join(userDataDir, 'state.json'), 'utf8')),
+        );
+        if (!state) throw new Error('No saved desktop state');
+        return Object.values(state.terminalDockStates).find(
+          (dock) => dock.terminalSnapshot.tabs.length > 0,
+        )?.terminalSnapshot;
+      };
+      const openSecond = async () => {
+        const page = await nextMainWindow(app, () =>
+          first.evaluate(async (id) => {
+            await window.okDesktop?.landing?.openWindow({
+              kind: 'brain',
+              brain: { host: 'device', brainId: id },
+            });
+          }, brainId),
+        );
+        expect(await waitForLocalBrainRoute(page)).toBe(brainId);
+        return page;
+      };
+      const independent = mode === 'independent' ? await openSecond() : null;
+      if (independent) {
+        await expect
+          .poll(() => independent.evaluate(() => window.okDesktop?.terminal.getDockState()), {
+            message:
+              'the second window initialized an empty terminal dock before either shell opened',
+            timeout: 15_000,
+          })
+          .toMatchObject({
+            terminal: { order: [], activeKey: null },
+            terminalSnapshot: { tabs: [] },
+          });
+      }
+      await openTerminal(first);
+      await waitForShellsFirstOutput(first, 1);
+      if (!independent) {
+        await renameTerminalTab(first, terminalTabs(first).first(), 'First window');
+        await expect.poll(() => savedTabs()?.tabs[0]?.customLabel).toBe('First window');
+      }
+      if (mode === 'selection') {
+        await openBareTab(first);
+        await waitForShellsFirstOutput(first, 2);
+        await expect.poll(() => savedTabs()?.activeOrdinal).toBe(2);
+      }
+      if (mode === 'different' || independent) {
+        mkdirSync(join(seed.projectDir, 'first-stop'));
+        await expectShellFolder(first, true, 'first-stop');
+      }
+      const second = independent ?? (await openSecond());
+      if (independent) await openTerminal(second);
+      else
+        await expect(terminalTabs(second).first()).toHaveText('First window', { timeout: 25_000 });
+      await waitForShellsFirstOutput(second, mode === 'selection' ? 2 : 1);
+      if (mode === 'selection') {
+        await terminalTabs(second).first().click();
+        await expect.poll(() => savedTabs()?.activeOrdinal).toBe(1);
+      }
+      if (mode === 'different') {
+        await renameTerminalTab(second, terminalTabs(second).first(), 'Other window');
+        await expect.poll(() => savedTabs()?.tabs[0]?.customLabel).toBe('Other window');
+      }
+      const kept = join(seed.projectDir, 'last-stop');
+      mkdirSync(kept);
+      const movedAfterClosing = mode === 'original' || mode === 'selection';
+      if (!movedAfterClosing) await expectShellFolder(second, true);
+      const closing = second.waitForEvent('close');
+      const secondWindow = await app.browserWindow(second);
+      await secondWindow.evaluate((win) => win.close());
+      await closing;
+      const savedTab = () =>
+        savedTabs()?.tabs.find((tab) => tab.ordinal === (mode === 'selection' ? 2 : 1));
+      if (movedAfterClosing) await expectShellFolder(first, true);
+      else await expect.poll(() => savedTab()?.cwd, { timeout: 15_000 }).toBe(kept);
+      await quitAndWait(app, app.process());
+      expect(savedTab()?.cwd).toBe(kept);
+      if (mode === 'different') expect(savedTab()?.customLabel).toBe('Other window');
+    });
+  }
 
   test('restores the open Terminal, placement, relative width, tab order, and active tab in a separate Electron process, where Agents closed before the quit stays closed, and in the next the open Agents beside a Terminal hidden before the quit', async ({
     captureStderrFor,

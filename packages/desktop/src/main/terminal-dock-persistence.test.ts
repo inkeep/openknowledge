@@ -13,6 +13,7 @@ import {
   commitTerminalShutdownState,
   parseTerminalLayoutWrite,
   shutdownStateByStateKey,
+  snapshotForRestore,
 } from './terminal-dock-persistence';
 
 describe('commitTerminalDockState', () => {
@@ -69,6 +70,7 @@ describe('commitTerminalDockState', () => {
       current,
       stateKey: '/project',
       update: { terminalSnapshot: structuredClone(terminalSnapshot) },
+      snapshotWriter: { send() {} },
       save,
     });
 
@@ -96,9 +98,9 @@ describe('commitTerminalShutdownState', () => {
       current: saved,
       stateKey: '/project',
       byOrdinal: new Map([
-        [1, { cwd: '/project/docs', programRunning: true }],
-        [2, { cwd: '/tmp/scratch', programRunning: null }],
-        [7, { cwd: '/project/closed-tab', programRunning: null }],
+        [1, { initialCwd: '/project', cwd: '/project/docs', programRunning: true }],
+        [2, { initialCwd: '/project', cwd: '/tmp/scratch', programRunning: null }],
+        [7, { initialCwd: '/project', cwd: '/project/closed-tab', programRunning: null }],
       ]),
       save: () => true,
     });
@@ -123,7 +125,7 @@ describe('commitTerminalShutdownState', () => {
     const outcome = commitTerminalShutdownState({
       current: saved,
       stateKey: '/project',
-      byOrdinal: new Map([[1, { cwd: null, programRunning: false }]]),
+      byOrdinal: new Map([[1, { initialCwd: '/project', cwd: null, programRunning: false }]]),
       save: () => true,
     });
 
@@ -138,8 +140,8 @@ describe('commitTerminalShutdownState', () => {
       current: saved,
       stateKey: '/project',
       byOrdinal: new Map([
-        [1, { cwd: null, programRunning: null }],
-        [2, { cwd: null, programRunning: null }],
+        [1, { initialCwd: '/project', cwd: null, programRunning: null }],
+        [2, { initialCwd: '/project', cwd: null, programRunning: null }],
       ]),
       save: () => true,
     });
@@ -153,7 +155,9 @@ describe('commitTerminalShutdownState', () => {
     const outcome = commitTerminalShutdownState({
       current: saved,
       stateKey: '/project',
-      byOrdinal: new Map([[2, { cwd: '/tmp/scratch', programRunning: null }]]),
+      byOrdinal: new Map([
+        [2, { initialCwd: '/project', cwd: '/tmp/scratch', programRunning: null }],
+      ]),
       save: () => false,
     });
 
@@ -162,33 +166,200 @@ describe('commitTerminalShutdownState', () => {
 });
 
 describe('shutdownStateByStateKey', () => {
-  test("only a window whose renderer saved the brain's tab set has its shells' state merged into it", () => {
-    const project = '/project' as TerminalScope;
-    const owner = { send() {} };
-    const other = { send() {} };
-    const written = new WeakMap([
-      [owner, new Set<string>([project])],
-      [other, new Set<string>(['/other'])],
-    ]);
-    const merged = shutdownStateByStateKey(
-      [
-        { owner, scope: project, ordinal: 1, cwd: '/project/docs', programRunning: null },
-        {
-          owner: other,
-          scope: project,
-          ordinal: 1,
-          cwd: '/tmp/cold-start',
-          programRunning: false,
-        },
-        { owner, scope: null, ordinal: 2, cwd: '/tmp/no-brain', programRunning: null },
-      ],
-      written,
-    );
+  const first = { send() {} };
+  const second = { send() {} };
+  const project = '/project' as TerminalScope;
+  const other = '/other' as TerminalScope;
 
-    expect([...merged].map(([stateKey, byOrdinal]) => [stateKey, [...byOrdinal]])).toEqual([
-      ['/project', [[1, { cwd: '/project/docs', programRunning: null }]]],
-    ]);
+  function submit(
+    current: AppState,
+    stateKey: TerminalScope,
+    writer: typeof first,
+    label: string,
+    saved = true,
+  ) {
+    return commitTerminalDockState({
+      current,
+      stateKey,
+      snapshotWriter: writer,
+      update: {
+        terminalSnapshot: { tabs: [{ ordinal: 1, customLabel: label }], activeOrdinal: 1 },
+      },
+      save: () => saved,
+    }).state;
+  }
+
+  const report = (owner: typeof first, scope: TerminalScope | null) => ({
+    owner,
+    scope,
+    ordinal: 1,
+    initialCwd: '/project',
+    cwd: owner === first ? '/first' : '/second',
+    programRunning: owner === second ? true : null,
   });
+
+  test('accepts only the current writer for each brain, independent of the order of shutdown reports', () => {
+    let state = submit(emptyState(), project, first, 'Old');
+    state = submit(state, other, first, 'Separate');
+    state = submit(state, project, second, 'Current');
+    const reports = [
+      report(first, project),
+      report(second, project),
+      report(second, other),
+      report(first, other),
+      report(first, null),
+    ];
+    for (const ordered of [reports, reports.toReversed()]) {
+      const result = shutdownStateByStateKey(ordered, state);
+      expect(result.size).toBe(2);
+      expect(result.get(project)?.get(1)).toEqual({
+        initialCwd: '/project',
+        cwd: '/second',
+        programRunning: true,
+      });
+      expect(result.get(other)?.get(1)).toEqual({
+        initialCwd: '/project',
+        cwd: '/first',
+        programRunning: null,
+      });
+    }
+    expect(shutdownStateByStateKey([report(first, project)], state).size).toBe(0);
+  });
+
+  test('a failed save and a visibility change leave the previous writer in charge', () => {
+    const state = submit(emptyState(), project, first, 'Original');
+    const failed = submit(state, project, second, 'Rejected', false);
+    const changed = commitTerminalDockState({
+      current: failed,
+      stateKey: project,
+      update: { terminalVisible: true },
+      save: () => true,
+    });
+    const result = shutdownStateByStateKey(
+      [report(first, project), report(second, project)],
+      changed.state,
+    );
+    expect(result.get(project)?.get(1)?.cwd).toBe('/first');
+  });
+
+  test('a matching independent tab is not a restore, even when no disk write is needed', () => {
+    const original = submit(emptyState(), project, first, 'Same');
+    const shared = submit(original, project, second, 'Same');
+    expect(shared).toBe(original);
+    expect(shutdownStateByStateKey([report(first, project)], shared).size).toBe(0);
+    expect(
+      shutdownStateByStateKey([{ ...report(second, project), programRunning: false }], shared)
+        .get(project)
+        ?.get(1)?.programRunning,
+    ).toBe(false);
+  });
+
+  test('a shell starting in the project instead of a missing folder replaces the obsolete folder', () => {
+    const current = commitTerminalDockState({
+      current: emptyState(),
+      stateKey: project,
+      update: {
+        terminalSnapshot: {
+          tabs: [{ ordinal: 1, customLabel: null, cwd: '/gone' }],
+          activeOrdinal: 1,
+        },
+      },
+      snapshotWriter: first,
+      save: () => true,
+    }).state;
+    const { state } = commitTerminalShutdownState({
+      current,
+      stateKey: project,
+      byOrdinal: new Map([[1, { initialCwd: project, cwd: project, programRunning: null }]]),
+      save: () => true,
+    });
+    expect(getTerminalDockState(state, project).terminalSnapshot.tabs[0].cwd).toBe(project);
+  });
+
+  test('restoring identical tabs keeps both writers eligible until a different tab set is saved', () => {
+    const original = submit(emptyState(), project, first, 'Same');
+    const tabs = snapshotForRestore(getTerminalDockState(original, project).terminalSnapshot);
+    const shared = commitTerminalDockState({
+      current: original,
+      stateKey: project,
+      update: { terminalSnapshot: tabs },
+      snapshotWriter: second,
+      save: () => true,
+    }).state;
+    expect(shared).toBe(original);
+    const secondReport = shutdownStateByStateKey([report(second, project)], shared).get(project);
+    if (!secondReport) throw new Error('the restored window did not own the saved tabs');
+    const afterClose = commitTerminalShutdownState({
+      current: shared,
+      stateKey: project,
+      byOrdinal: secondReport,
+      save: () => true,
+    }).state;
+    expect(getTerminalDockState(afterClose, project).terminalSnapshot.tabs[0].cwd).toBe('/second');
+    const unchanged = commitTerminalShutdownState({
+      current: afterClose,
+      stateKey: project,
+      byOrdinal: new Map([[1, { initialCwd: '/first', cwd: '/first', programRunning: null }]]),
+      save: () => true,
+    });
+    expect(unchanged.state).toBe(afterClose);
+    expect(
+      shutdownStateByStateKey([report(first, project)], afterClose)
+        .get(project)
+        ?.get(1)?.cwd,
+    ).toBe('/first');
+
+    const replaced = submit(afterClose, project, first, 'Changed');
+    expect(shutdownStateByStateKey([report(second, project)], replaced).size).toBe(0);
+  });
+
+  test.each([true, false])(
+    'a running program keeps Run Again across shared reports, running first: %s',
+    (runningFirst) => {
+      const launch = { kind: 'cli', cli: 'claude' } as const;
+      const snapshot = {
+        tabs: [
+          { ordinal: 1, customLabel: null, launch },
+          { ordinal: 2, customLabel: null },
+        ],
+        activeOrdinal: 1,
+      };
+      const original = commitTerminalDockState({
+        current: emptyState(),
+        stateKey: project,
+        snapshotWriter: first,
+        update: { terminalSnapshot: snapshot },
+        save: () => true,
+      }).state;
+      const restored = snapshotForRestore(getTerminalDockState(original, project).terminalSnapshot);
+      let state = commitTerminalDockState({
+        current: original,
+        stateKey: project,
+        snapshotWriter: second,
+        update: { terminalSnapshot: { ...restored, activeOrdinal: 2 } },
+        save: () => true,
+      }).state;
+      expect(getTerminalDockState(state, project).terminalSnapshot).toEqual({
+        ...snapshot,
+        activeOrdinal: 2,
+      });
+      for (const owner of [first, second]) {
+        const ended = {
+          ...report(owner, project),
+          programRunning: owner === first ? runningFirst : !runningFirst,
+        };
+        const byOrdinal = shutdownStateByStateKey([ended], state).get(project);
+        if (!byOrdinal) throw new Error('selection changed the eligible writers');
+        state = commitTerminalShutdownState({
+          current: state,
+          stateKey: project,
+          byOrdinal,
+          save: () => true,
+        }).state;
+      }
+      expect(getTerminalDockState(state, project).terminalSnapshot.tabs[0].launch).toEqual(launch);
+    },
+  );
 });
 
 describe('commitTerminalLayout', () => {

@@ -1788,6 +1788,9 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
                   terminalSnapshot: {
                     tabs: state.terminalSnapshot.tabs.map((tab) => ({ ...tab })),
                     activeOrdinal: state.terminalSnapshot.activeOrdinal,
+                    ...(state.terminalSnapshot.restoreId === undefined
+                      ? {}
+                      : { restoreId: state.terminalSnapshot.restoreId }),
                   },
                 }
               : {

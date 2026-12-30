@@ -76,6 +76,7 @@ export interface TerminalShutdownSession {
   readonly owner: SendableWebContents;
   readonly scope: TerminalScope | null;
   readonly ordinal: number;
+  readonly initialCwd: string;
   readonly cwd: string | null;
   readonly programRunning: boolean | null;
 }
@@ -141,6 +142,7 @@ interface SessionState {
   scope: TerminalScope | null;
   folder: string | null;
   cwd: string | null;
+  readonly initialCwd: string;
   launch: OkTerminalRestartLaunch | null;
   rerunOffered: boolean;
   finalCwd: string | null;
@@ -339,6 +341,7 @@ export function createTerminalManager(deps: TerminalManagerDeps): TerminalManage
               owner: handle.webContents,
               scope: session.scope,
               ordinal: session.ordinal,
+              initialCwd: session.initialCwd,
               cwd: session.finalCwd,
               programRunning: session.finalProgramRunning,
             },
@@ -738,11 +741,13 @@ export function createTerminalManager(deps: TerminalManagerDeps): TerminalManage
         handle.sessions.size === 0
           ? 0
           : Math.max(...[...handle.sessions.values()].map((s) => s.order)) + 1;
+      const initialCwd = spawnCwdOf(req);
       const session: SessionState = {
+        initialCwd,
         pendingCreate: {
           type: 'create',
           ptyId,
-          cwd: spawnCwdOf(req),
+          cwd: initialCwd,
           cols: req.cols,
           rows: req.rows,
           ...(req.launchCommand === undefined ? {} : { launchCommand: req.launchCommand }),

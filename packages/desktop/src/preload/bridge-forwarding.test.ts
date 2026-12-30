@@ -566,7 +566,11 @@ describe('preload terminal dock-state marshalling', () => {
       surface: 'terminal',
       order: ['pty-a', 'pty-b'],
       activeKey: 'pty-b',
-      terminalSnapshot: { tabs: [], activeOrdinal: null },
+      terminalSnapshot: {
+        tabs: [{ ordinal: 1, customLabel: null }],
+        activeOrdinal: 1,
+        restoreId: 'in-memory',
+      },
     });
 
     expect(result).toEqual({ ok: true });
@@ -574,7 +578,11 @@ describe('preload terminal dock-state marshalling', () => {
       surface: 'terminal',
       order: ['pty-a', 'pty-b'],
       activeKey: 'pty-b',
-      terminalSnapshot: { tabs: [], activeOrdinal: null },
+      terminalSnapshot: {
+        tabs: [{ ordinal: 1, customLabel: null }],
+        activeOrdinal: 1,
+        restoreId: 'in-memory',
+      },
     });
   });
 

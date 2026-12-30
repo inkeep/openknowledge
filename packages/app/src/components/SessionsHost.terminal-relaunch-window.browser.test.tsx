@@ -14,6 +14,7 @@ const SAVED_AT_QUIT: OkTerminalDockState = {
   terminalVisible: true,
   agentPanelVisible: false,
   terminalSnapshot: {
+    restoreId: 'shared-tabs',
     tabs: [
       { ordinal: 1, customLabel: null, cwd: '/brain/drafts', launch: CLAUDE },
       { ordinal: 2, customLabel: 'Shell', cwd: '/brain/notes' },
@@ -44,6 +45,10 @@ test('after a relaunch each tab reopens as a shell in its folder at the size of 
   const savedTabs = () =>
     requests.dockState.findLast((write) => write.surface === 'terminal')?.terminalSnapshot.tabs;
   await expect.poll(savedTabs).toEqual(SAVED_AT_QUIT.terminalSnapshot?.tabs);
+  expect(
+    requests.dockState.findLast((write) => write.surface === 'terminal')?.terminalSnapshot
+      .restoreId,
+  ).toBe('shared-tabs');
 
   await notice.getByRole('button', { name: 'Run again', exact: true }).click();
   await expect
