@@ -63,6 +63,7 @@ export type AgentWriteSettle =
     };
 
 export interface AgentWriteDisk {
+  pendingAssetPaths?(): Iterable<string>;
   takeInClearedPage?(path: DocumentPath, access: 'read' | 'write'): Promise<boolean>;
   afterExec?(paths: readonly DocumentPath[]): Promise<ReadonlyMap<DocumentPath, AgentWriteSettle>>;
   beforeWrite(path: DocumentPath, budgetMs: number): Promise<AgentWriteIntake>;

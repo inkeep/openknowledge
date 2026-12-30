@@ -22,7 +22,7 @@ import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings'
 import { discoverLocalBrains } from '@inkeep/openknowledge-local-brain';
 import type { ExecCatalogRequest } from '@inkeep/openknowledge-server/storage-runtime';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
-import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { checkRewrite, rewrites } from '../../../test-support/stale-rewrite.test-helper.ts';
 import {
   isPublicationArtifactOf,
@@ -440,6 +440,29 @@ async function liveAssets(booted: LocalFolderHost) {
     .flatMap((folder) => (folder.assets ?? []).map((asset) => asset.path))
     .sort();
 }
+
+test('exec on a folder brain warns about files that its folder scan or its attachment intake still has in hand', async () => {
+  const booted = await opened(await boot());
+  const { files, assets } = booted.localBrain;
+  const found = vi.spyOn(files, 'arrivingFiles').mockReturnValue(new Set());
+  const putOff = vi.spyOn(assets, 'pendingAssetPaths').mockReturnValue(new Set());
+  const client = await connectFetchMcpClient(`${booted.url}/brain-mcp`, fetch);
+  try {
+    const list = async () =>
+      (await client.callTool({ name: 'exec', arguments: { command: 'ls' } })).structuredContent;
+    expect(await list()).not.toHaveProperty('warnings');
+    for (const source of [found, putOff]) {
+      source.mockReturnValueOnce(new Set(['later.png']));
+      expect(await list(), source.getMockName()).toMatchObject({
+        exitCode: 0,
+        stdout: 'note.md\n',
+        warnings: [{ code: 'folder_still_loading' }],
+      });
+    }
+  } finally {
+    await client.close();
+  }
+});
 
 test('exec on a folder brain lists, reads and deletes images on disk as brain files, and a folder move carries them with the directory', async () => {
   await writeFile(join(folder, 'note.md'), '# Note\n\n![logo](img/logo.png)\n');

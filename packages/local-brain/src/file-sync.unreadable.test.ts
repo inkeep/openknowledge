@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -25,7 +25,7 @@ import { latestNativeSubscriptionOn } from '../../server/src/parcel-watcher-doub
 import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
 import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { diskBackedCatalogAssetStore } from './asset-store.ts';
-import type { LocalFileSyncPass } from './file-sync.ts';
+import { LocalFileSync, type LocalFileSyncPass } from './file-sync.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 import {
   cannotDeny,
@@ -95,6 +95,15 @@ async function emptyRoot() {
   return { root, folder };
 }
 
+function git(cwd: string, ...args: string[]): void {
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  execFileSync('git', args, { cwd, env });
+}
+
 async function put(folder: string, files: Readonly<Record<string, string>>): Promise<void> {
   for (const [relPath, content] of Object.entries(files)) {
     await mkdir(dirname(join(folder, relPath)), { recursive: true });
@@ -153,6 +162,7 @@ async function open({ root, folder }: { readonly root: string; readonly folder: 
       runtime.files.settleAfterAgentWrite(name, { intake: true, budgetMs: 10_000 }),
     id: (name: DocumentPath) => docRegistry.idForPath(name),
     asset: (name: string) => docRegistry.resolveAssetPath(name),
+    pending: () => new Set([...runtime.files.arrivingFiles(), ...assets.pendingAssetPaths()]),
     renameAsset: (fromPath: string, toPath: string) =>
       docRegistry.renameAssetRecord({ fromPath, toPath, attribution }),
     copyAsset: (path: string) => docRegistry.duplicateAssetRecord({ path, attribution }),
@@ -657,13 +667,8 @@ test.each([
 ])('an online-only %s still has to be read on restart', async (rule, code) => {
   const at = await emptyRoot();
   if (rule === 'rules.txt') {
-    const env = {
-      ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
-      GIT_CONFIG_GLOBAL: '/dev/null',
-      GIT_CONFIG_NOSYSTEM: '1',
-    };
-    execFileSync('git', ['init', '-q'], { cwd: at.folder, env });
-    execFileSync('git', ['config', 'core.excludesFile', rule], { cwd: at.folder, env });
+    git(at.folder, 'init', '-q');
+    git(at.folder, 'config', 'core.excludesFile', rule);
   }
   await put(at.folder, { [rule]: 'draft.md\n', 'notes/draft.md': '# Draft\n' });
   await (await open(at)).close();
@@ -844,9 +849,31 @@ test('a first import leaves online-only pages and pictures in place until they a
   await brain.pass();
   expect(read).not.toHaveBeenCalled();
   expect(brain.id(page('travel.md'))).toBeUndefined();
+  expect(brain.pending()).toEqual(new Set(['travel.md', 'packing.txt', 'map.png']));
   dataless.clear();
   await brain.pass();
   expect(await brain.text(page('travel.md'))).toBe('# Travel\n');
+  expect(brain.pending()).toEqual(new Set());
+});
+
+test('a new online-only page is named even when Git changes the folder during the scan that finds it', async () => {
+  const at = await emptyRoot();
+  git(at.folder, 'init', '-q');
+  const failRead = blockDownloads();
+  const brain = await open(at);
+  await brain.pass();
+  await put(at.folder, { 'travel.md': '# Travel\n' });
+  const path = join(at.folder, 'travel.md');
+  dataless.set(path, failRead);
+  const gitLock = join(at.folder, '.git', 'index.lock');
+  const look = vi.spyOn(dataless, 'has').mockImplementation((file) => {
+    if (file === path) writeFileSync(gitLock, '');
+    return dataless.get(file) !== undefined;
+  });
+  const cutShort = await brain.pass();
+  look.mockRestore();
+  expect(cutShort.fenced).toBeDefined();
+  expect(brain.pending()).toEqual(new Set(['travel.md']));
 });
 
 test('a pending edit retries a stalled and a failed download, including after a restart', async () => {
@@ -960,7 +987,23 @@ test('only new and changed online attachments are fetched and admitted when they
   await brain.pass();
   expect(brain.asset('report.pdf')).toBeUndefined();
   expect(brain.asset('chart.png')?.byteLength).toBe(5);
+  expect(brain.pending()).toEqual(new Set(['chart.png', 'edited.png', 'report.pdf']));
   expect(downloads).toHaveLength(2);
+  const { downloadAssets } = LocalFileSync.prototype;
+  const duringPass: ReadonlySet<string>[] = [];
+  const asked = vi.spyOn(LocalFileSync.prototype, 'downloadAssets').mockImplementation(function (
+    this: LocalFileSync,
+    files,
+  ) {
+    duringPass.push(brain.pending());
+    return downloadAssets.call(this, files);
+  });
+  await brain.pass();
+  asked.mockRestore();
+  expect(duringPass).toHaveLength(1);
+  expect([...duringPass[0]]).toEqual(
+    expect.arrayContaining(['chart.png', 'edited.png', 'report.pdf']),
+  );
   finishDownloads();
   await expect.poll(() => downloads.length, ARRIVAL).toBe(3);
   finishDownloads();
@@ -968,6 +1011,7 @@ test('only new and changed online attachments are fetched and admitted when they
   await expect.poll(() => brain.asset('edited.png')?.sha256, ARRIVAL).toBe(edited);
   await expect.poll(() => brain.asset('report.pdf'), ARRIVAL).toBeDefined();
   expect(brain.asset('chart.png')?.byteLength).toBe(11);
+  await expect.poll(brain.pending, ARRIVAL).toEqual(new Set());
   await brain.close();
   expect(downloads.map(({ path }) => path).sort()).toEqual(
     ['chart.png', 'edited.png', 'report.pdf'].map(path),
@@ -1258,12 +1302,14 @@ test.each(
     const waiting = () => stems.map((stem) => [stem, existsSync(path(name(stem)))]);
     const untouched = stems.map((stem) => [stem, stem === 'map']);
     expect(waiting()).toEqual(untouched);
+    expect(brain.pending()).toEqual(new Set());
     expect(downloads.map((reader) => reader.path)).toEqual([path(name('map'))]);
     await brain.close();
     downloads.length = 0;
     const reopened = await open(at);
     await reopened.pass();
     expect(waiting()).toEqual(untouched);
+    expect(reopened.pending()).toEqual(new Set());
     expect(downloads.map((reader) => reader.path)).toEqual([path(name('map'))]);
     finishDownloads();
     await reopened.pass();

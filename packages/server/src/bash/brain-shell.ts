@@ -801,6 +801,7 @@ export type BrainCommandResult = BrainCommandOutput & {
   readonly missed?: readonly string[];
   readonly missedMore?: boolean;
   readonly listed?: readonly string[];
+  readonly listingIncomplete?: boolean;
 } & (
     | { readonly refusal: undefined; readonly changes: StagedChanges }
     | { readonly refusal: Refusal; readonly changes: undefined }
@@ -942,6 +943,7 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
       refusal: undefined,
       changes,
       respelled: respelledPaths(destinations, () => project.originalPaths()),
+      ...(project.listingIncomplete ? { listingIncomplete: true } : {}),
       missed,
       missedMore,
       listed,

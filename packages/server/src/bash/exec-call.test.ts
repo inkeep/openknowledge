@@ -1,7 +1,7 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { expect, test } from 'vitest';
 import { BrainOpenRefusal } from '../brain-open-refusal.ts';
-import { testExecDeps } from '../mcp/brain/exec-tool.test-helper.ts';
+import { registeredExec, testExecDeps } from '../mcp/brain/exec-tool.test-helper.ts';
 import type { WriteAdmission } from '../mutation-gate.ts';
 import { recordingOperations } from '../operation-tracing.test-helper.ts';
 import { withOperationTracing } from '../operation-tracing.ts';
@@ -13,6 +13,43 @@ import { memoryStore } from './crdt-fs.test-helper.ts';
 import { type ExecCallDeps, ExecQueue, type RemoteShell, runExecCall } from './exec-call.ts';
 
 const attribution = { actor: 'agent-a', summary: undefined } as const;
+
+test('exec warns when files can be missing from a folder it lists or copies', async () => {
+  const store = {
+    ...memoryStore({ 'img/notes.md': '# Notes\n', 'other/doc.md': 'Other\n' }, [], {
+      assets: { 'other/logo.png': { byteLength: 4, contentType: 'image/png' } },
+    }),
+    pendingAssetPaths: () => new Set(['img/later.png', 'other/logo.png', 'other/doc.md']),
+  };
+  const exec = registeredExec(store);
+  for (const command of [
+    'find . -type f',
+    'ls -R',
+    'rg --files',
+    'echo img/*',
+    'grep -r Notes img',
+  ]) {
+    const result = await exec.handler({ command });
+    expect(result.structuredContent, command).toMatchObject({
+      exitCode: 0,
+      stdout: expect.stringContaining('notes.md'),
+      warnings: [{ code: 'folder_still_loading' }],
+    });
+    expect(result.content[0]?.text, command).toContain(
+      'List the folder again in a moment, and compare a copy with it.',
+    );
+  }
+  const copy = await exec.handler({ command: 'cp -r img backup' });
+  expect(copy.structuredContent).toMatchObject({
+    exitCode: 0,
+    warnings: [{ code: 'folder_still_loading' }],
+  });
+  for (const command of ['cat img/notes.md', 'ls other']) {
+    const result = await exec.handler({ command });
+    expect(result.structuredContent, command).toMatchObject({ exitCode: 0 });
+    expect(result.structuredContent, command).not.toHaveProperty('warnings');
+  }
+});
 
 function refusingAdmission(refusal: BrainOpenRefusal): WriteAdmission {
   return {

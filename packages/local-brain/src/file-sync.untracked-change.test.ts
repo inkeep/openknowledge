@@ -60,18 +60,19 @@ async function watchedFolder() {
   await runtime.files.close();
   forgetNativeSubscriptions();
   const onUntrackedFileChange = vi.fn();
+  const projector = new LocalProjector({
+    db: runtime.project.db,
+    bindingId: runtime.project.bindingId,
+    folder,
+    transactCanonical: runtime.storage.transactCanonical,
+  });
   const files = new LocalFileSync({
     db: runtime.project.db,
     storage: runtime.storage,
     root: await identifyRoot(folder),
     filter: runtime.project.intakeFilter,
     bindingId: runtime.project.bindingId,
-    projector: new LocalProjector({
-      db: runtime.project.db,
-      bindingId: runtime.project.bindingId,
-      folder,
-      transactCanonical: runtime.storage.transactCanonical,
-    }),
+    projector,
     onUntrackedFileChange,
     publishResident: async () => undefined,
     invalidateResident: async () => undefined,
@@ -80,8 +81,39 @@ async function watchedFolder() {
   await files.start(() => undefined, { safetyFloorMs: 3_600_000 });
   const deliver = (type: 'create' | 'update' | 'delete', name: string) =>
     nativeSubscriptionOn(folder).deliver([{ path: join(folder, name), type }]);
-  return { files, folder, deliver, onUntrackedFileChange };
+  return { files, folder, projector, deliver, onUntrackedFileChange };
 }
+
+test('a newly found file is pending while the folder scan hands it to attachment intake', async () => {
+  const f = await watchedFolder();
+  const arrivals: string[] = [];
+  f.onUntrackedFileChange.mockImplementation(() => arrivals.push(...f.files.arrivingFiles()));
+  await writeFile(join(f.folder, 'assets', 'report.pdf'), '%PDF-1.4\n');
+  await f.files.reconcile();
+  expect(arrivals).toEqual(['assets/report.pdf']);
+  expect(f.files.arrivingFiles().size).toBe(0);
+});
+
+test.each([
+  {
+    end: 'fails',
+    cutShort: async () => {
+      throw new Error('The disk is full');
+    },
+  },
+  {
+    end: 'is stopped by Git',
+    cutShort: async () => ({ settled: 0, conflicts: [], fenced: true }),
+  },
+])('a newly found file stays pending when the pass that found it $end', async ({ cutShort }) => {
+  const f = await watchedFolder();
+  vi.spyOn(f.projector, 'drain').mockImplementationOnce(cutShort);
+  await writeFile(join(f.folder, 'assets', 'report.pdf'), '%PDF-1.4\n');
+  await f.files.reconcile().catch(() => undefined);
+  expect([...f.files.arrivingFiles()]).toEqual(['assets/report.pdf']);
+  await f.files.reconcile();
+  expect(f.files.arrivingFiles().size).toBe(0);
+});
 
 test('a watcher batch announces an untracked arrival and removal without waiting for the interval', async () => {
   const f = await watchedFolder();

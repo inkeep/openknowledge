@@ -884,6 +884,10 @@ async function openLocalFolderBrain(
         );
       },
       agentWriteDisk: {
+        *pendingAssetPaths() {
+          yield* local.files.arrivingFiles();
+          yield* local.assets.pendingAssetPaths();
+        },
         takeInClearedPage: (path, access) =>
           local.files.takeInClearedPage(path, access, PROJECTION_DEADLINE_MS),
         afterExec: (paths) => local.files.settleExecWrites(paths, PROJECTION_DEADLINE_MS),

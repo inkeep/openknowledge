@@ -564,7 +564,12 @@ export class LocalAssetLane {
   #firstPass = true;
   #hashBudget = 0;
   #hashedThisPass = false;
-  #deferred = false;
+  #deferred = new Set<string>();
+  #pendingAssets: ReadonlySet<string> = this.#deferred;
+
+  pendingAssetPaths(): ReadonlySet<string> {
+    return this.#pendingAssets;
+  }
 
   constructor(options: LocalAssetLaneOptions) {
     this.#options = options;
@@ -632,7 +637,7 @@ export class LocalAssetLane {
     this.#recurring.clear();
     this.#hashBudget = ASSET_HASH_BYTES_PER_PASS;
     this.#hashedThisPass = false;
-    this.#deferred = false;
+    this.#deferred = new Set();
     const mappedDocuments = await this.#mappedDocuments(binding.workspaceId);
     const documented = (relPath: string) =>
       mappedDocuments.has(relPath) || this.#documented(relPath);
@@ -652,6 +657,8 @@ export class LocalAssetLane {
         inventory.unread.delete(relPath);
       } else this.#wanted.set(relPath, stat);
     }
+    const online = [...this.#wanted.keys()];
+    this.#pendingAssets = new Set([...disk.keys(), ...online]);
     for (const [relPath, code] of inventory.unread)
       this.#report(relPath === '' ? 'asset-root-unread' : 'asset-folder-unread', relPath, code);
     if (this.#discarded.size > 0) {
@@ -678,7 +685,8 @@ export class LocalAssetLane {
     this.#forget(new Set([...disk.keys(), ...live.values()]));
     await this.#options.rewriteReferences?.({ ...noMoves(), assets: renamed });
     this.#firstPass = false;
-    if (this.#deferred && !this.#closing.signal.aborted) this.#options.requestPass?.();
+    this.#pendingAssets = new Set([...this.#deferred, ...online]);
+    if (this.#deferred.size > 0 && !this.#closing.signal.aborted) this.#options.requestPass?.();
   }
 
   async #waitsForDownload(relPath: string): Promise<boolean> {
@@ -1214,7 +1222,7 @@ export class LocalAssetLane {
         const stat = await statOf(join(root, path), path);
         if (stat === undefined) return undefined;
         const verified =
-          this.#admits(stat.size) &&
+          this.#admits(stat) &&
           (await digestOf(join(root, path), stat.size, this.#closing.signal)).sha256 ===
             record.sha256;
         if (verified) this.#charge(stat.size);
@@ -1560,7 +1568,7 @@ export class LocalAssetLane {
   async #hash(disk: DiskAsset): Promise<Hash | undefined> {
     const cached = this.#hashes.get(disk.relPath);
     if (cached?.fingerprint === verdictKey(disk)) return cached.hash;
-    if (this.#closing.signal.aborted || !this.#admits(disk.size)) return undefined;
+    if (this.#closing.signal.aborted || !this.#admits(disk)) return undefined;
     const absolute = join(this.#options.root, disk.relPath);
     const hash = await this.#attempt(
       'asset-read',
@@ -1583,9 +1591,9 @@ export class LocalAssetLane {
     return hash;
   }
 
-  #admits(size: number): boolean {
+  #admits({ size, relPath }: DiskAsset): boolean {
     if (size <= this.#hashBudget || (!this.#hashedThisPass && !this.#firstPass)) return true;
-    this.#deferred = true;
+    this.#deferred.add(relPath);
     return false;
   }
 

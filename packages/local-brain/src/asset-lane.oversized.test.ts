@@ -2,7 +2,9 @@ import { chmod, mkdir, mkdtemp, realpath, rm, truncate, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CLOUD_INTAKE_MAX_ASSET_BYTES } from '@inkeep/openknowledge-core';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
+import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { ASSET_HASH_BYTES_PER_PASS } from './asset-lane.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
 
@@ -93,9 +95,9 @@ test('a file past the cloud intake limit is stored as a local asset without a wa
   ).toEqual([]);
 });
 
-test('opening hashes new files only up to the first pass budget and admits the rest in later passes', async () => {
+test('opening hashes new files only up to the first pass budget, admits the rest in later passes and names each as pending until then', async () => {
   const part = Math.floor(ASSET_HASH_BYTES_PER_PASS * 0.6);
-  const { catalogued } = await openWith({
+  const { runtime, catalogued } = await openWith({
     'a.bin': part,
     'b.bin': part,
     'big.bin': ASSET_HASH_BYTES_PER_PASS + 1,
@@ -104,22 +106,58 @@ test('opening hashes new files only up to the first pass budget and admits the r
   expect([catalogued('a.bin'), catalogued('b.bin')].filter(Boolean)).toHaveLength(1);
   expect(catalogued('big.bin')).toBe(false);
 
-  await expect
-    .poll(() => ['a.bin', 'b.bin', 'big.bin'].every(catalogued), { timeout: 30_000 })
-    .toBe(true);
+  const unnamed = new Set<string>();
+  const left = () => {
+    const missing = ['a.bin', 'b.bin', 'big.bin'].filter((name) => !catalogued(name));
+    const pending = runtime.assets.pendingAssetPaths();
+    for (const name of missing) if (!pending.has(name)) unnamed.add(name);
+    return { missing, pending: pending.size };
+  };
+  await expect.poll(left, { timeout: 30_000 }).toEqual({ missing: [], pending: 0 });
+  expect(unnamed).toEqual(new Set());
+}, 60_000);
+
+test('a pass that is cut short keeps naming the files it had put off', async () => {
+  onTestFinished(installWatcherClock(createManualClock()));
+  const { runtime, folder, catalogued } = await openWith({});
+  vi.spyOn(runtime.files, 'nudge').mockReturnValue(undefined);
+  const names = ['a.bin', 'b.bin'];
+  for (const name of names)
+    await sparse(join(folder, name), Math.floor(ASSET_HASH_BYTES_PER_PASS * 0.6));
+  await runtime.assets.reconcile();
+  const missing = new Set(names.filter((name) => !catalogued(name)));
+  expect(missing.size).toBe(1);
+  expect(runtime.assets.pendingAssetPaths()).toEqual(missing);
+
+  const cutShort = runtime.assets.reconcile(undefined, 'folder', async () => {
+    throw new Error('Git changed the folder');
+  });
+  await expect(cutShort).rejects.toThrow('Git changed the folder');
+
+  expect(runtime.assets.pendingAssetPaths()).toEqual(missing);
 }, 60_000);
 
 test('a file that cannot be read does not hold back files after it', async () => {
+  onTestFinished(installWatcherClock(createManualClock()));
   const { runtime, folder, catalogued } = await openWith({});
   await sparse(join(folder, 'a-locked.bin'), ASSET_HASH_BYTES_PER_PASS + 1);
   await chmod(join(folder, 'a-locked.bin'), 0o000);
   cleanups.push(() => chmod(join(folder, 'a-locked.bin'), 0o600));
   await sparse(join(folder, 'b.bin'), ASSET_HASH_BYTES_PER_PASS + 1);
+  let whileRead: readonly string[] = [];
+  streaming.notify = () => {
+    whileRead = [...runtime.assets.pendingAssetPaths()];
+  };
+  onTestFinished(() => {
+    streaming.notify = () => undefined;
+  });
 
   await runtime.assets.reconcile();
 
   expect(catalogued('a-locked.bin')).toBe(false);
   expect(catalogued('b.bin')).toBe(true);
+  expect(whileRead).toContain('b.bin');
+  expect(runtime.assets.pendingAssetPaths()).toEqual(new Set());
 }, 60_000);
 
 test('closing the lane stops a hash in progress without a warning', async () => {

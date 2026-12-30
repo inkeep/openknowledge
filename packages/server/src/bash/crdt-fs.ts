@@ -125,6 +125,7 @@ export interface StoredFileDeps {
 
 export interface CrdtFileSystemDeps {
   readonly takeInClearedPage?: AgentWriteDisk['takeInClearedPage'];
+  readonly pendingAssetPaths?: AgentWriteDisk['pendingAssetPaths'];
   readonly registry: Required<Pick<DocRegistry, 'catalogSnapshot' | 'folderGraph'>> &
     Pick<DocRegistry, 'listSymlinks'> &
     Partial<Pick<DocRegistry, 'idForPath' | 'recordedTimes'>>;
@@ -681,6 +682,8 @@ export class CrdtFileSystem implements IFileSystem {
   private readonly missedPaths = new Set<string>();
   private missedOverLimit = false;
   private readonly listedDirs = new Set<string>();
+  private readonly incompleteDirs = new Set<DirNode>();
+  listingIncomplete = false;
   private readonly originalAssets = new Map<string, AssetNode>();
   private readonly originalDirs = new Map<string, DirNode>();
   private readonly originalLinks = new Map<string, LinkNode>();
@@ -850,6 +853,12 @@ export class CrdtFileSystem implements IFileSystem {
       this.setLink(dir, leaf, node);
       this.originalLinks.set(link.path, node);
       this.linked = true;
+    }
+    for (const path of this.deps.pendingAssetPaths?.() ?? []) {
+      if (this.originalAssets.has(path) || this.originalFiles.has(path)) continue;
+      let dir = parentOf(path);
+      while (dir && !this.originalDirs.has(dir)) dir = parentOf(dir);
+      this.incompleteDirs.add(this.originalDirs.get(dir) ?? root);
     }
     this.tree = root;
     return root;
@@ -2156,6 +2165,7 @@ export class CrdtFileSystem implements IFileSystem {
     if (node.kind !== 'dir') throw fsError('ENOTDIR', 'not a directory', 'scandir', linked);
     this.refuseSpentSearch('scandir', linked);
     this.noteListed(path);
+    this.listingIncomplete ||= this.incompleteDirs.has(node);
     return { path, dir: node };
   }
 
@@ -2204,6 +2214,7 @@ export class CrdtFileSystem implements IFileSystem {
 
   getAllPaths(): string[] {
     this.noteListed('', this.root());
+    this.listingIncomplete ||= this.incompleteDirs.size > 0;
     return this.paths();
   }
 

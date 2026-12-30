@@ -275,11 +275,11 @@ export function brainRuntimeExecDeps(
   );
   return {
     ...deps,
-    ...(application.agentWriteDisk?.takeInClearedPage === undefined
-      ? {}
-      : {
-          store: { ...deps.store, takeInClearedPage: application.agentWriteDisk.takeInClearedPage },
-        }),
+    store: {
+      ...deps.store,
+      takeInClearedPage: application.agentWriteDisk?.takeInClearedPage,
+      pendingAssetPaths: application.agentWriteDisk?.pendingAssetPaths,
+    },
     afterExec: application.agentWriteDisk?.afterExec,
     commit: {
       ...deps.commit,

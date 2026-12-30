@@ -630,6 +630,13 @@ function resultOf(
         ...readNotices(run.assetReads),
         ...reportNotices(report, enriched.omitted, advised.omitted, actionRefusal),
       ];
+      if (run.listingIncomplete) {
+        notices.push({
+          code: 'folder_still_loading',
+          detail:
+            'Files of this folder are still being read, or downloaded from a cloud drive, so they can be missing from this result and from any copy of the folder. List the folder again in a moment, and compare a copy with it. While the drive is offline, its files stay missing.',
+        });
+      }
       return {
         stdout: escapeStrayTagCharactersInNames(run.stdout, run.namesWithTagCharacters),
         stderr: escapeStrayTagCharactersInNames(run.stderr, run.namesWithTagCharacters),

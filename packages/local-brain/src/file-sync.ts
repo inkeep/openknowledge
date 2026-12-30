@@ -999,6 +999,7 @@ export class LocalFileSync {
   readonly #refusedHiddenTexts = new Map<string, string>();
   readonly #publicationsToRead = new Map<string, HeldPage>();
   #untrackedNames: ReadonlySet<string> | undefined;
+  #arriving = new Set<string>();
   #schedule: (() => void) | undefined;
   #onError: ((error: unknown) => void) | undefined;
   readonly #unexamined = new Set<string>();
@@ -2005,6 +2006,10 @@ export class LocalFileSync {
       storage.docRegistry.pathForId(parseDocId(page.doc_id)) === documentPathOfFile(relPath)
       ? { pageId: page.doc_id }
       : 'other';
+  }
+
+  arrivingFiles(): ReadonlySet<string> {
+    return this.#arriving;
   }
 
   #isUntrackedName(relPath: string): boolean {
@@ -4518,6 +4523,7 @@ export class LocalFileSync {
       savedAssets ??= storage.transactCanonical((tx) => savedAssetFiles(tx, workspaceId));
       if ((await savedAssets)(path, stat)) return false;
       dataless.set(path, stat);
+      this.#arriving.add(path);
       return true;
     };
     const walk = async (): Promise<void> => {
@@ -4560,7 +4566,9 @@ export class LocalFileSync {
               ? {}
               : {
                   onOtherFile: (relPath: string, view: WalkFilter) => {
-                    if (this.#untrackedFile(relPath, view)) untrackedNames.add(relPath);
+                    if (!this.#untrackedFile(relPath, view)) return;
+                    untrackedNames.add(relPath);
+                    if (!this.#untrackedNames?.has(relPath)) this.#arriving.add(relPath);
                   },
                 }),
             onDirectoryIdentity: (path, identity) => directoryIdentities.set(path, identity),
@@ -5378,6 +5386,8 @@ export class LocalFileSync {
       whileAttachmentsAreRead: pause,
       ...(skip ? { skip } : {}),
     });
+    if (drained.fenced !== true && drained.stopped !== true)
+      this.#arriving = new Set(dataless.keys());
     this.#projectedCatalogChanges =
       skip === undefined && projectedEverything(drained, NO_STANDING_CONFLICTS)
         ? catalogChanges

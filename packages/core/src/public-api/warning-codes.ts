@@ -50,6 +50,7 @@ export const WARNING_CODES = [
   'file_read_failed',
   'file_not_copied',
   'page_save_held',
+  'folder_still_loading',
   'page_moved_since_read',
   'page_deleted_since_read',
   'file_not_delivered',
@@ -150,6 +151,8 @@ export const WARNING_CODE_MEANINGS = {
   file_read_failed: 'A file could not be read',
   file_not_copied: 'A file could not be copied',
   page_save_held: 'The page changed but its file save is unconfirmed. Do not repeat the write',
+  folder_still_loading:
+    'Files of a local folder are still being read, or downloaded from a cloud drive, so they can be missing from a list, a search or a copy of it. List the folder again in a moment, and compare a copy with it. While the drive is offline, its files stay missing',
   page_moved_since_read:
     'A page you read was renamed or moved since. The detail names its new path',
   page_deleted_since_read: 'A page you read was deleted since',
