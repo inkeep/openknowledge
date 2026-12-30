@@ -61,6 +61,27 @@ export function relayToolList(mcp: McpServer, options: FederatedServeOptions): M
   );
 }
 
+let readyCloudTools: Promise<ListResult | undefined> | undefined;
+
+function loadReadyCloudTools(): Promise<ListResult | undefined> {
+  readyCloudTools ??= import('./ready-cloud-tools.generated.ts').then(({ READY_CLOUD_TOOLS }) =>
+    READY_CLOUD_TOOLS === undefined ? undefined : { tools: JSON.parse(READY_CLOUD_TOOLS) },
+  );
+  return readyCloudTools;
+}
+
+export function readyCloudToolList(mcp: McpServer): McpServer {
+  return replaceToolList(
+    mcp,
+    {
+      event: 'federated.ready-tool-list-unavailable',
+      message:
+        'The MCP SDK no longer exposes the tools/list handler, so each process builds the tool list itself.',
+    },
+    async (local) => (await loadReadyCloudTools()) ?? local(),
+  );
+}
+
 async function indexed<T>(
   source: (() => Promise<T | undefined>) | undefined,
   what: 'brain' | 'workspace',

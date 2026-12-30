@@ -21,7 +21,7 @@ import { observeToolCalls } from './agent-access-diagnostics.ts';
 import { fillRelayedBrainAnswer } from './answers.ts';
 import { dispatchFederatedTool, isReadOnlyTool } from './dispatch.ts';
 import { runFileMedia } from './file-media.ts';
-import { brainIndexToolList } from './relay-tool-list.ts';
+import { brainIndexToolList, readyCloudToolList } from './relay-tool-list.ts';
 import type {
   FederatedBrain,
   FederatedBrains,
@@ -151,6 +151,7 @@ export function buildFederatedMcpServer(
         listener(mcp.server.getClientVersion());
     },
   });
-  const served = brainIndexToolList(mcp, options);
+  const listed = options.cloudHosted && projects.callApi ? readyCloudToolList(mcp) : mcp;
+  const served = brainIndexToolList(listed, options);
   return options.route ? observeToolCalls(served, options.route) : served;
 }
