@@ -205,7 +205,9 @@ import { recordAutomaticDocumentSelection } from './initial-document-selection';
 import { startBrainOfflinePrefetch } from './offline-prefetch';
 import {
   currentDocumentIndex,
+  owedPageListRefreshAttempt,
   type PageListRefresh,
+  pageListRefreshInFlightAttempt,
   pageListRefreshPending,
   requestPageListRefresh,
   subscribeDocumentIndex,
@@ -221,6 +223,7 @@ import {
   cancelOpenPageRename,
   clearRenameFocusIdentity,
   isExplicitRenameOf,
+  pageHasKeyboard,
 } from './rename-focus-intent';
 import { type CollaborationError, syncPromise } from './sync-promise';
 import { tabSessionId } from './tab-identity';
@@ -876,6 +879,11 @@ export function DocumentProvider({
     existingTabBehavior: ExistingTabOpenBehavior;
     sequence: number;
     outdatedListing: TabItems | undefined | null;
+    pageWasOpen?: true;
+  } | null>(null);
+  const clickOnOpenTab = useRef<{
+    pending: NonNullable<typeof pendingSidebarOpen.current>;
+    owedAttempt: number;
   } | null>(null);
   const [visibleTabIdsByPane, setVisibleTabIdsByPane] = useState(
     () => new Map(workspace.panes.map((pane) => [pane.id, [...pane.openTabs, ...pane.newTabIds]])),
@@ -1066,10 +1074,12 @@ export function DocumentProvider({
     if (p !== null) {
       const visiblePaths = visibleProviderPaths(visible);
       p.setVisiblePaths(visiblePaths);
-      for (const documentPath of visiblePaths) p.open(documentPath);
+      const openPageOfTab = (documentPath: string) =>
+        p.open(documentPath, false, listedDocumentId(keyedRef.current.items, documentPath));
+      for (const documentPath of visiblePaths) openPageOfTab(documentPath);
 
       const documentPath = providerPathForPane(focused);
-      if (documentPath && p.open(documentPath)) p.setActive(documentPath);
+      if (documentPath && openPageOfTab(documentPath)) p.setActive(documentPath);
       else p.clearActive();
     }
     if (!updateHash) return;
@@ -1179,12 +1189,15 @@ export function DocumentProvider({
     }
   }
 
-  function confirmTabs(listing: TabItems): ReadonlyMap<string, string> {
+  function confirmTabs(listing: TabItems, newListing: boolean): ReadonlyMap<string, string> {
     const corrected = new Map<string, string>();
     for (const [address, openedKey] of unconfirmedTabsRef.current) {
       const isOpen = keyedRef.current.mountKeys.has(address);
       if (isOpen && openedKey !== null && !listing.byKey.has(openedKey)) continue;
-      if (!isOpen || openedKey !== null || documentPathForTabId(address) === null)
+      const documentPath = documentPathForTabId(address);
+      const hasEditor =
+        documentPath !== null && brainPoolRef.current?.entries.has(documentPath) === true;
+      if (!isOpen || openedKey !== null || (newListing && !hasEditor))
         unconfirmedTabsRef.current.delete(address);
       const key = keysRef.current.get(address);
       const confirmed = openedKey ?? listedTabKey(address);
@@ -1209,6 +1222,17 @@ export function DocumentProvider({
     keysRef.current = keyed.items.byAddress;
     setWorkspaceCommit((current) => ({ ...current, keyed }));
     return corrected;
+  }
+
+  function openPageThatTookTheName(listing: TabItems) {
+    const click = clickOnOpenTab.current;
+    const attempt = pageListRefreshInFlightAttempt();
+    if (click === null || (attempt !== null && attempt < click.owedAttempt)) return;
+    clickOnOpenTab.current = null;
+    const { address, key, sequence } = click.pending;
+    const isOtherPage = listing.byAddress.has(address) && listing.byAddress.get(address) !== key;
+    if (isOtherPage && sequence === navigationSeqRef.current)
+      pendingSidebarOpen.current = click.pending;
   }
 
   function retireListedKey(address: string, key: string) {
@@ -1731,11 +1755,23 @@ export function DocumentProvider({
     openConfirmedSidebarSelection();
   }
 
+  function tabHasKeyboard(key: string): boolean {
+    for (const [address, tabKey] of keysRef.current) {
+      const documentPath = tabKey === key ? documentPathForTabId(address) : null;
+      if (documentPath !== null) return pageHasKeyboard(documentPath);
+    }
+    return false;
+  }
+
   function openConfirmedSidebarSelection() {
     const pending = pendingSidebarOpen.current;
     const listing = listingRef.current;
     if (pending === null || listing === undefined || pending.sequence !== navigationSeqRef.current)
       return;
+    if (pending.pageWasOpen && tabHasKeyboard(pending.key)) {
+      pendingSidebarOpen.current = null;
+      return;
+    }
     const isClickedPage = listing.byKey.get(pending.key) === pending.address;
     const isFirstFreshListing =
       pending.outdatedListing !== null && pending.outdatedListing !== listing;
@@ -1778,23 +1814,33 @@ export function DocumentProvider({
       let carries = listed;
       while (carries.length > 0) {
         for (const { key } of carries) carryingTabKeysRef.current.add(key);
+        const carriedFocus = new Map<string, number | null>();
+        const takeCursorAlong = ({ documentPath: fromPath, to }: ListedEditCarry) => {
+          const toPath = documentPathForTabId(to);
+          if (toPath === null) return;
+          captureRenameSnapshots([{ fromPath, toPath }]);
+          if (fromPath === providerPathForPane(focusedPane(workspaceRef.current)))
+            carriedFocus.set(fromPath, beginDomOwnedRenameFocus(fromPath, toPath));
+        };
         const settled = await Promise.all(
           carries.map((carry) =>
-            pool.renameAndClearPersistence(carry.documentPath, carry.to).then(
-              () => carry,
-              (error: unknown) => {
-                console.warn(
-                  JSON.stringify({
-                    event: 'removal-cleanup-error',
-                    kind: 'renamed',
-                    fromDocumentPath: carry.documentPath,
-                    toDocumentPath: carry.to,
-                    message: String(error instanceof Error ? error.message : error),
-                  }),
-                );
-                return null;
-              },
-            ),
+            pool
+              .renameAndClearPersistence(carry.documentPath, carry.to, () => takeCursorAlong(carry))
+              .then(
+                () => carry,
+                (error: unknown) => {
+                  console.warn(
+                    JSON.stringify({
+                      event: 'removal-cleanup-error',
+                      kind: 'renamed',
+                      fromDocumentPath: carry.documentPath,
+                      toDocumentPath: carry.to,
+                      message: String(error instanceof Error ? error.message : error),
+                    }),
+                  );
+                  return null;
+                },
+              ),
           ),
         );
         for (const { key } of carries) carryingTabKeysRef.current.delete(key);
@@ -1803,6 +1849,8 @@ export function DocumentProvider({
           (carry): carry is ListedEditCarry =>
             carry !== null && keysRef.current.get(carry.address) === carry.key,
         );
+        for (const { documentPath } of carried) carriedFocus.delete(documentPath);
+        for (const generation of carriedFocus.values()) cancelOpenPageRename(generation);
         if (carried.length === 0) return;
         const destinations = new Map(carried.map((carry) => [carry.address, carry.to]));
         remapTabIds((tab) => destinations.get(tab) ?? tab, {
@@ -1986,6 +2034,22 @@ export function DocumentProvider({
 
   useEffect(() => followPagesMadeDuringSetup(), []);
 
+  const keepsPageUntilListed = useEffectEvent((pool: ProviderPool, documentPath: string) => {
+    const address = docTabId(documentPath);
+    const listing = listingRef.current;
+    if (listing === undefined || !keysRef.current.has(address)) return false;
+    const typedInto = pool.documentIdTypedInto(documentPath);
+    if (document.visibilityState === 'hidden' || pageListRefreshPending())
+      return !unconfirmedTabsRef.current.has(address) || typedInto !== null;
+    const key = typedInto === null ? null : tabItemKey(address, typedInto);
+    const to = key === null ? undefined : listing.byKey.get(key);
+    if (key === null || to === undefined || to === address) return false;
+    unconfirmedTabsRef.current.delete(address);
+    keysRef.current = new Map(keysRef.current).set(address, key);
+    carryListedEdits(pool, [{ address, key, documentPath, to }]);
+    return true;
+  });
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: pool wiring is scoped to the published pool; callbacks read the live workspace ref.
   useEffect(() => {
     const p = providerPool;
@@ -2149,6 +2213,7 @@ export function DocumentProvider({
     });
     p.setOnDocDeleted(conflictHeldRemoval.docDeleted);
 
+    p.setKeepsPageUntilListed((documentPath) => keepsPageUntilListed(p, documentPath));
     p.setOnChange(() => {
       forgetDeletionsOfReopenedPages();
       noteOpenedPages(p);
@@ -2158,6 +2223,7 @@ export function DocumentProvider({
     if (readOnlyDocument !== undefined)
       return () => {
         p.setOnChange(null);
+        p.setKeepsPageUntilListed(null);
         p.setOnRenameRedirect(null);
         p.setOnDraftChangedElsewhere(null);
         p.setOnDocDeleted(null);
@@ -2195,6 +2261,7 @@ export function DocumentProvider({
       stopOfflinePrefetch?.();
       clearRenameFocusIdentity();
       p.setOnChange(null);
+      p.setKeepsPageUntilListed(null);
       p.setOnRenameRedirect(null);
       p.setOnDraftChangedElsewhere(null);
       p.setOnDocDeleted(null);
@@ -2461,6 +2528,23 @@ export function DocumentProvider({
         ? { row: options.fileTreeRow, documentPath: target.documentPath, tabId: nextTabId }
         : undefined,
     );
+    const owedAttempt = owedPageListRefreshAttempt();
+    if (selectedKey === undefined || selectedKey !== currentKey) return;
+    if (options.followsItem || owedAttempt === null) return;
+    clickOnOpenTab.current = {
+      pending: {
+        key: selectedKey,
+        address: nextTabId,
+        target,
+        options,
+        paneId: requestedPaneId,
+        existingTabBehavior,
+        sequence: navigationSeqRef.current,
+        outdatedListing: listingRef.current,
+        pageWasOpen: true,
+      },
+      owedAttempt,
+    };
   };
   const reopenReturnedDoc = useEffectEvent(({ snapshot }: PageListRefresh) => {
     if (!isNoteWindow() && readLocalSingleFileHost() === null) return;
@@ -2965,7 +3049,8 @@ export function DocumentProvider({
             retiredListingKeysRef.current.delete(address);
         const previousListing = listingRef.current;
         listingRef.current = tabItems;
-        const corrected = confirmTabs(tabItems);
+        const corrected = confirmTabs(tabItems, newListing);
+        if (newListing) openPageThatTookTheName(tabItems);
         if (newListing && previousListing)
           followRecentMoves(
             corrected.size === 0

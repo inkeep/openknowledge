@@ -307,17 +307,21 @@ export function keyWorkspace(
 ): KeyedWorkspace {
   const mountKeys = new Map<string, string>();
   const takenMounts = new Set(previous?.mountKeys.values());
+  const givenMounts = new Set<string>();
   const byKey = new Map<string, string>();
   const byAddress = new Map<string, string>();
   for (const pane of workspace.panes) {
     for (const address of pane.openTabs) {
+      if (mountKeys.has(address)) continue;
       const key = known.get(address) ?? listedKey?.(address);
       const previousAddress = key === undefined ? undefined : previous?.items.byKey.get(key);
       const prior =
         previousAddress ?? (previous?.items.byAddress.has(address) ? undefined : address);
-      const mount = prior === undefined ? undefined : previous?.mountKeys.get(prior);
+      const keptMount = prior === undefined ? undefined : previous?.mountKeys.get(prior);
       const ownMount = key === undefined || takenMounts.has(key) ? randomUUID() : key;
-      mountKeys.set(address, mount ?? ownMount);
+      const mount = keptMount === undefined || givenMounts.has(keptMount) ? ownMount : keptMount;
+      givenMounts.add(mount);
+      mountKeys.set(address, mount);
       if (key === undefined || byKey.has(key)) continue;
       byKey.set(key, address);
       byAddress.set(address, key);

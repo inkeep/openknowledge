@@ -13,6 +13,7 @@ import {
   folderTabId,
   getDocumentTabExtensionDisambiguations,
   getDocumentTabFolderHints,
+  keyWorkspace,
   listedDocumentForFilePath,
   parseEditorTabId,
   parseEditorTabSessionState,
@@ -848,4 +849,23 @@ describe('persisted tab ids are repaired on read', () => {
       ]),
     );
   });
+});
+
+test('a folder that is open in two panes keeps its tabs mounted from one change to the next', () => {
+  const folder = folderTabId('team');
+  const pane = (id: string) => ({
+    id,
+    openTabs: [folder],
+    pinnedTabIds: [],
+    newTabIds: [],
+    activeTabId: folder,
+    activeNewTabId: null,
+    previewTabId: null,
+    activeTarget: null,
+    size: 50,
+  });
+  const workspace = { panes: [pane('left'), pane('right')], focusedPaneId: 'left' };
+  const items = new Map([[folder, 'item:folder:1']]);
+  const before = keyWorkspace(workspace, items);
+  expect(keyWorkspace(workspace, items, undefined, before).mountKeys).toEqual(before.mountKeys);
 });

@@ -4,14 +4,22 @@ import {
 } from '@inkeep/openknowledge-core/cloud-constants';
 import { COLLABORATION_CLOSE_REASON } from '@inkeep/openknowledge-core/cloud-request-headers';
 import {
+  LIFECYCLE_ROOT,
+  LINEAGE_DOC_ID_KEY,
+  LINEAGE_EPOCH_KEY,
+} from '@inkeep/openknowledge-core/constants/doc-lifecycle';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import {
   parseCloudBrainId,
   parseCloudServer,
   storageNameBase,
 } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import { lastOpenDocumentPath } from '@/cloud-web/brain-preview';
 import { loadOmnibarRecents } from '@/components/command-palette-recents';
+import { docNavigationTarget } from '@/components/navigation-targets';
 import { fetchApiConfig } from '@/lib/api-config';
 import { brainAdmissionAllowed } from '@/lib/brain-admission';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -32,7 +40,13 @@ import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
 import { emitSocketEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
-import { docTabId } from './editor-tabs';
+import { documentIndexOf } from './document-index';
+import { docTabId, listedTabItems } from './editor-tabs';
+import {
+  __resetPageListCacheForTests,
+  beginPageListRefresh,
+  endPageListRefresh,
+} from './page-list-cache';
 
 let collabUrl: string | null = null;
 
@@ -74,10 +88,12 @@ beforeAll(() => {
 const testerLocation = `${location.pathname}${location.search}${location.hash}`;
 
 let openDocument: ReturnType<typeof useDocumentContext>['openDocument'] | null = null;
+let shown: ReturnType<typeof useDocumentContext> | null = null;
 
 function Harness() {
   const context = useDocumentContext();
   openDocument = context.openDocument;
+  shown = context;
   return (
     <>
       <output data-testid="tabs">{context.openTabs.join('|')}</output>
@@ -144,6 +160,7 @@ afterEach(() => {
   window.history.replaceState(null, '', testerLocation);
   collabUrl = null;
   openDocument = null;
+  shown = null;
 });
 
 test('account B reopens none of the tabs account A had open in the same Cloud brain', async () => {
@@ -308,3 +325,88 @@ test('a followed page is listed once its address opens the window, not when its 
   await waitFor(() => expect(screen.getByTestId('tabs').textContent).toContain('Notes.md'));
   expect(loadOmnibarRecents().map((entry) => entry.path)).toEqual(['Notes.md', 'Plan.mdx']);
 });
+
+test.for([
+  { typed: ' New ones.', leadsTo: 'proposal.md', order: ['type', 'answer', 'list'] },
+  { typed: ' New ones.', leadsTo: 'proposal.md', order: ['type', 'list', 'answer'] },
+  { typed: ' New ones.', leadsTo: 'proposal.md', order: ['list', 'type', 'answer'] },
+  { typed: '', leadsTo: 'draft.md', order: ['list', 'type', 'answer'] },
+] as const)(
+  'the saved copy of a page that was renamed while another took its name leads to $leadsTo with "$typed" typed into it when it goes $order',
+  async ({ typed, leadsTo, order }) => {
+    onTestFinished(__resetPageListCacheForTests);
+    await openCloudBrainAs('account-a');
+    act(() => shown?.updateServerInstanceId('server-one'));
+    const draft = new Y.Doc();
+    onTestFinished(() => draft.destroy());
+    draft.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, 'old');
+    draft.getMap(LIFECYCLE_ROOT).set(LINEAGE_EPOCH_KEY, 'lineage-of-old');
+    draft.getText('source').insert(0, 'Saved words.');
+    const pageAt = (path: string) => {
+      const entry = shown?.providerPool?.entries.get(path);
+      return entry?.kind === 'active' ? entry : undefined;
+    };
+    const textAt = (path: string) => pageAt(path)?.provider.document.getText('source').toString();
+    const list = (ids: Readonly<Record<string, string>>) =>
+      act(() =>
+        shown?.syncOpenTabsWithKnownTargets({
+          pages: new Set(Object.keys(ids)),
+          folderPaths: new Set(),
+          assetPaths: new Set(),
+          index: documentIndexOf(
+            new Set(Object.keys(ids).map((path) => storedDocumentPath(path))),
+            true,
+            listedTabItems(
+              Object.entries(ids).map(([documentPath, docId]) => ({
+                kind: 'document',
+                documentPath,
+                docId,
+                path: documentPath,
+              })),
+            ),
+          ),
+        }),
+      );
+    const clickDraft = () =>
+      act(() => shown?.openTarget(docNavigationTarget('draft.md', 'plain'), { itemId: 'old' }));
+    const serverOpensOldPageAt = async (path: string) => {
+      const { provider } = pageAt(path) ?? expect.unreachable(`${path} is not open`);
+      await act(async () => {
+        Y.applyUpdate(provider.document, Y.encodeStateAsUpdate(draft), provider);
+        provider.synced = true;
+      });
+    };
+    list({ 'draft.md': 'old' });
+    clickDraft();
+    await serverOpensOldPageAt('draft.md');
+    await waitFor(() => expect(pageAt('draft.md')?.persistence).toBeTruthy());
+    await act(async () => {
+      await pageAt('draft.md')?.persistence?.whenSynced;
+      await pageAt('draft.md')?.persistence?.flushFullState();
+    });
+    act(() => shown?.closeTab('draft.md'));
+
+    const read = beginPageListRefresh();
+    clickDraft();
+    await waitFor(() => expect(textAt('draft.md')).toBe('Saved words.'));
+    const savedCopy = pageAt('draft.md')?.provider;
+    const steps = {
+      type: () => savedCopy?.document.getText('source').insert(12, typed),
+      list: () => {
+        list({ 'proposal.md': 'old', 'draft.md': 'new' });
+        endPageListRefresh(read);
+      },
+      answer: () => savedCopy?.permissionDeniedHandler('doc-lineage-mismatch'),
+    };
+    for (const step of order) await act(async () => steps[step]());
+
+    await waitFor(() => expect(pageAt(leadsTo)?.provider ?? savedCopy).not.toBe(savedCopy));
+    await waitFor(() => expect(screen.getByTestId('tabs').textContent).toBe(docTabId(leadsTo)));
+    if (typed === '') {
+      expect(textAt('draft.md')).toBe('');
+      return;
+    }
+    await serverOpensOldPageAt(leadsTo);
+    await waitFor(() => expect(textAt(leadsTo)).toBe(`Saved words.${typed}`));
+  },
+);

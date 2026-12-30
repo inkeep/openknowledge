@@ -120,6 +120,14 @@ function containsFocus(documentPath: string, mode: RenameFocusMode): boolean {
   return !!dom && !!active && dom.contains(active);
 }
 
+export function pageHasKeyboard(documentPath: string): boolean {
+  if (pending?.toDocumentPath === documentPath) return true;
+  return (
+    activeIdentity?.documentPath === documentPath &&
+    containsFocus(documentPath, activeIdentity.mode)
+  );
+}
+
 function captureSourceSelection(
   documentPath: string | null,
   mode: RenameFocusMode | null,

@@ -81,6 +81,7 @@ import { readNumericOverride } from '../lib/perf/env-override';
 import { mark } from '../lib/perf/mark';
 import { emitColdMountChild } from '../lib/perf/otel-spans';
 import { withResponsiveDeadline } from '../lib/responsive-deadline';
+import { subscribeToReturn } from '../lib/return-refresh';
 import { offlineWithoutServer } from '../lib/server-reachability';
 import { createUnfinishedSteps } from '../lib/unfinished-steps';
 import type { UnsavedWorkReport, UnsavedWorkSourceKind } from '../lib/unsaved-work';
@@ -137,6 +138,7 @@ import {
   getPageListCache,
   type PageListRefresh,
   pageListRefreshGeneration,
+  subscribeDocumentIndex,
   subscribePageListRefreshes,
 } from './page-list-cache';
 import {
@@ -803,6 +805,7 @@ export class ProviderPool {
   private readonly providersReplaying = new Set<HocuspocusProvider>();
   private readonly replaysThatCanChangeDocument = new Set<HocuspocusProvider>();
   private onChange: PoolChangeCallback | null = null;
+  private keepsPageUntilListed: ((documentPath: string) => boolean) | null = null;
   private readonly unregisterRecoveryBrain: () => void;
   private readonly unsubscribePageList: () => void;
   private readonly lineageChangeGenerations = new Map<string, number>();
@@ -1680,6 +1683,10 @@ export class ProviderPool {
     this.onChange = cb;
   }
 
+  setKeepsPageUntilListed(keeps: ((documentPath: string) => boolean) | null): void {
+    this.keepsPageUntilListed = keeps;
+  }
+
   private notify(): void {
     this.onChange?.();
   }
@@ -2206,6 +2213,11 @@ export class ProviderPool {
       showDocumentSaveNotice(documentPath, payload);
     provider.on('stateless', onDocumentSaveNotice);
     let connectionSynced = false;
+    let stopWaitingForListing: (() => void) | null = null;
+    const endListingWait = (): void => {
+      stopWaitingForListing?.();
+      stopWaitingForListing = null;
+    };
     let localRevision = 0;
     let localRevisionAtServerSync = 0;
     const onStatus = ({ status }: { status: string }) => {
@@ -2241,6 +2253,7 @@ export class ProviderPool {
       )
         return;
       connectionSynced = true;
+      endListingWait();
       clearOpenRefusalError();
       if (entry.syncState === 'suspended') return;
       entry.syncState = 'synced';
@@ -2354,6 +2367,33 @@ export class ProviderPool {
           this.notify();
         },
       );
+    const replacePage = (): void => {
+      const isPooled = entry.kind === 'active' && this.entries.get(documentPath) === entry;
+      if (isPooled && this.keepsPageUntilListed?.(documentPath)) {
+        if (stopWaitingForListing !== null) return;
+        const stopListening = [subscribeDocumentIndex(replacePage), subscribeToReturn(replacePage)];
+        stopWaitingForListing = () => {
+          for (const stop of stopListening) stop();
+        };
+        return;
+      }
+      endListingWait();
+      if (!isPooled) return;
+      entry.onRedirectUnavailable?.();
+      delete entry.onRedirectUnavailable;
+      if (this.entries.get(documentPath) !== entry || this.pendingRenames.has(documentPath)) return;
+      this.deleteLineageRecord(documentPath);
+      this.emitStructuredClientRecoveryEvent({
+        event: 'ok-doc-lineage-mismatch',
+        ...this.recoveryTelemetryBase(documentPath),
+        via: 'auth-rejection',
+        staleEpoch: entry.lineageEpochRecordAtOpen ?? '',
+      });
+      if (!this.listingPostdatesLineage(entry))
+        this.lineageChangeGenerations.set(documentPath, pageListRefreshGeneration());
+      const wasActive = this.activePath === documentPath;
+      void this.clearAndReopen(documentPath, wasActive, entry.backgroundOnly);
+    };
     const onAuthenticationFailed = ({ reason }: { reason: string }): void => {
       const kind = reason.split(':', 1)[0] ?? reason;
       const editRefusal = kind === COLLABORATION_REJECTION.editAccessRequired;
@@ -2504,22 +2544,7 @@ export class ProviderPool {
         return;
       }
       if (typed === 'doc-lineage-mismatch') {
-        if (entry.kind !== 'active' || this.entries.get(documentPath) !== entry) return;
-        entry.onRedirectUnavailable?.();
-        delete entry.onRedirectUnavailable;
-        if (this.entries.get(documentPath) !== entry || this.pendingRenames.has(documentPath))
-          return;
-        this.deleteLineageRecord(documentPath);
-        this.emitStructuredClientRecoveryEvent({
-          event: 'ok-doc-lineage-mismatch',
-          ...this.recoveryTelemetryBase(documentPath),
-          via: 'auth-rejection',
-          staleEpoch: entry.lineageEpochRecordAtOpen ?? '',
-        });
-        if (!this.listingPostdatesLineage(entry))
-          this.lineageChangeGenerations.set(documentPath, pageListRefreshGeneration());
-        const wasActive = this.activePath === documentPath;
-        void this.clearAndReopen(documentPath, wasActive, entry.backgroundOnly);
+        replacePage();
         return;
       }
       const _never: never = typed;
@@ -3074,6 +3099,7 @@ export class ProviderPool {
     };
     provider.document.on('afterTransaction', markUnsentDeletions);
     provider.on('destroy', () => {
+      endListingWait();
       provider.document.off('update', onDocumentUpdate);
       provider.document.off('afterTransaction', markUnsentDeletions);
       provider.off('message', onServerStateVector);
@@ -3731,6 +3757,12 @@ export class ProviderPool {
     return this.documentIdForCopy(documentPath, this.getRecordedLineage(documentPath));
   }
 
+  documentIdTypedInto(documentPath: string): string | null {
+    const entry = this.entries.get(documentPath);
+    if (entry?.kind !== 'active' || entry.hasSynced || !entry.localLoadedSnapshot) return null;
+    return this.hasLocalEditsBeforeFirstSync(entry) ? this.localDocumentId(documentPath) : null;
+  }
+
   openedDocumentId(documentPath: string): string | null {
     const entry = this.entries.get(documentPath);
     return entry?.kind === 'active' && entry.syncState === 'synced'
@@ -4331,12 +4363,16 @@ export class ProviderPool {
     }
   }
 
-  renameAndClearPersistence(fromDocumentPath: string, toDocumentPath: string): Promise<void> {
+  renameAndClearPersistence(
+    fromDocumentPath: string,
+    toDocumentPath: string,
+    beforeSourceCloses?: () => void,
+  ): Promise<void> {
     if (fromDocumentPath === toDocumentPath) return Promise.resolve();
     const inFlight = this.pendingRenames.get(fromDocumentPath);
     if (inFlight !== undefined) return inFlight;
     const work = Promise.resolve().then(() =>
-      this.executeRenameAndClearPersistence(fromDocumentPath, toDocumentPath),
+      this.executeRenameAndClearPersistence(fromDocumentPath, toDocumentPath, beforeSourceCloses),
     );
     this.pendingRenames.set(fromDocumentPath, work);
     const finalize = () => {
@@ -4350,6 +4386,7 @@ export class ProviderPool {
   private async executeRenameAndClearPersistence(
     fromDocumentPath: string,
     toDocumentPath: string,
+    beforeSourceCloses?: () => void,
   ): Promise<void> {
     const entry = this.entries.get(fromDocumentPath);
     const liveDoc = entry?.kind === 'active' ? entry.provider.document : null;
@@ -4554,6 +4591,7 @@ export class ProviderPool {
     };
     while (true) {
       const rowsRead = await carry();
+      if (!sourceClosed) beforeSourceCloses?.();
       this.closingForRename.add(fromDocumentPath);
       const sourceCleared =
         rowsRead === 'overdue'
