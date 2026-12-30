@@ -8,7 +8,6 @@ import { type ComponentProps, useEffect, useId, useRef, useState } from 'react';
 import type { Awareness } from 'y-protocols/awareness';
 import type * as Y from 'yjs';
 import { requestDocPanelTab } from '@/components/doc-panel-events';
-import { createResizeThrottle } from '@/components/terminal-resize-throttle';
 import { Button } from '@/components/ui/base-button';
 import {
   Empty,
@@ -24,6 +23,7 @@ import { useAppColorMode } from '@/editor/components/use-app-color-mode';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
 import { useDocumentAccess } from '@/editor/document-access';
 import {
+  createActivityPublisher,
   markHumanPresenceActivity,
   registerHumanPresenceActivityPublisher,
 } from '@/editor/human-presence-activity';
@@ -35,7 +35,6 @@ import {
 import '@/lib/excalidraw-env';
 import { excalidrawLangCode } from '@/lib/excalidraw-lang.ts';
 import {
-  BOARD_ACTIVITY_INTERVAL_MS,
   type BoardPresencePublisher,
   createBoardPresencePublisher,
   followBoardViewport,
@@ -210,22 +209,19 @@ function ExcalidrawBoard({
       return;
     }
     const user = buildAwarenessUser({ principal, identity });
-    const publishActivity = (lastActiveAt: number) => {
-      awareness.setLocalStateField('lastActiveAt', lastActiveAt);
-      systemProvider?.awareness?.setLocalState({
+    const brain = systemProvider?.awareness;
+    const publishBrainPresence = (lastActiveAt: number) => {
+      brain?.setLocalState({
         user,
         humanPresence: { user, currentDoc: documentPath, lastActiveAt },
       });
     };
-    const lastActiveAt = Date.now();
-    awareness.setLocalState({ user, lastActiveAt });
-    publishActivity(lastActiveAt);
-    const activity = createResizeThrottle(
-      () => publishActivity(Date.now()),
-      BOARD_ACTIVITY_INTERVAL_MS,
-    );
-    const unregisterActivityPublisher = registerHumanPresenceActivityPublisher(documentPath, () =>
-      activity.request(),
+    const activity = createActivityPublisher(brain, user, publishBrainPresence);
+    awareness.setLocalState({ user, lastActiveAt: activity.openedAt });
+    publishBrainPresence(activity.openedAt);
+    const unregisterActivityPublisher = registerHumanPresenceActivityPublisher(
+      documentPath,
+      activity.mark,
     );
     const heartbeat = getAwarenessHeartbeat();
     heartbeat.start();
@@ -235,7 +231,7 @@ function ExcalidrawBoard({
     return () => {
       presenceRef.current = null;
       publisher?.dispose();
-      activity.cancel();
+      activity.stop();
       unregisterActivityPublisher();
       heartbeat.clearAwareness(awareness);
       awareness.setLocalState(null);

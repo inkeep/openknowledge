@@ -8,7 +8,6 @@ import { createResizeThrottle } from '@/components/terminal-resize-throttle';
 import { presenceFallbackRole, watchPresenceName } from '@/presence/use-presence-name';
 
 export const BOARD_PRESENCE_INTERVAL_MS = 33;
-export const BOARD_ACTIVITY_INTERVAL_MS = 50;
 export const MAX_POINTER_GLIDE_MS = 100;
 
 type PointerButton = 'up' | 'down';

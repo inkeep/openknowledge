@@ -7,9 +7,16 @@ import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { act, Suspense } from 'react';
 import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, type Locator, page, userEvent } from 'vitest/browser';
-import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import {
+  Awareness,
+  applyAwarenessUpdate,
+  encodeAwarenessUpdate,
+  outdatedTimeout,
+} from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { PageListProvider } from '@/components/PageListContext';
+import type { AwarenessUser } from '@/presence/identity';
+import { selectFollowConnection } from '@/presence/use-collaborator-follow';
 import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { paintsOnTop } from '../../tests/foundation/paints-on-top.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -29,6 +36,7 @@ import { SourceEditor } from './SourceEditor';
 import { TiptapEditor } from './TiptapEditor';
 
 const context = vi.hoisted(() => ({
+  principal: { id: 'principal-you', displayName: 'You', source: 'authenticated' },
   activePath: '',
   systemProvider: null as unknown,
 }));
@@ -36,7 +44,6 @@ const context = vi.hoisted(() => ({
 vi.mock('./DocumentContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./DocumentContext')>()),
   useDocumentContext: () => ({
-    principal: null,
     activeProvider: null,
     openTarget: () => {},
     recycleDocument: () => {},
@@ -130,6 +137,8 @@ async function openPage(
 
 const THREE_LINES = 'Alpha line.\n\nBravo line.\n\nCharlie line.\n';
 const QUIET_MS = 1_000;
+const BETWEEN_LETTERS_MS = 200;
+const REPEAT_MS = 10_000;
 
 function useActivityClock(): void {
   vi.useFakeTimers({
@@ -148,6 +157,39 @@ function published({ provider, system }: OpenPage) {
   return { page: provider.awareness?.getLocalState(), brain: system.getLocalState() };
 }
 
+function yourUser({ system }: OpenPage): AwarenessUser {
+  return system.getLocalState()?.humanPresence.user;
+}
+
+function useYourOtherWindow(opened: OpenPage): void {
+  const otherDoc = new Y.Doc();
+  const other = new Awareness(otherDoc);
+  const user = { ...yourUser(opened), tabId: 'your-other-window' };
+  other.setLocalState({
+    user,
+    humanPresence: { user, currentDoc: 'elsewhere', lastActiveAt: Date.now() },
+  });
+  applyAwarenessUpdate(opened.system, encodeAwarenessUpdate(other, [other.clientID]), 'remote');
+  otherDoc.destroy();
+}
+
+function pageOthersFollowYouTo(opened: OpenPage): string | null | undefined {
+  return selectFollowConnection(opened.system.getStates(), {
+    clientId: 0,
+    user: yourUser(opened),
+    currentDoc: null,
+  })?.currentDoc;
+}
+
+function countMessages(awareness: Awareness): () => number {
+  clearInterval(awareness._checkInterval);
+  let sent = 0;
+  awareness.on('update', () => {
+    sent += 1;
+  });
+  return () => sent;
+}
+
 test('your presence counts your caret as activity, and not what someone else types above it', async () => {
   const opened = await openPage(THREE_LINES);
   const { editor, ydoc } = opened;
@@ -159,11 +201,9 @@ test('your presence counts your caret as activity, and not what someone else typ
   await userEvent.keyboard('{End}');
   vi.advanceTimersByTime(QUIET_MS);
   const idle = published(opened);
-  expect(idle.brain?.humanPresence).toMatchObject({
-    currentDoc: context.activePath,
-    lastActiveAt: idle.page?.lastActiveAt,
-  });
+  const idleSince = brainActivity(opened);
   const caret = editor.state.selection.head;
+  useYourOtherWindow(opened);
 
   applyRemoteChange(ydoc, (remote) =>
     appendToParagraph(remote.getXmlFragment('default'), 0, ' Typed by a peer.'),
@@ -177,9 +217,103 @@ test('your presence counts your caret as activity, and not what someone else typ
   await userEvent.keyboard('{ArrowLeft}');
   vi.advanceTimersByTime(QUIET_MS);
 
-  expect(brainActivity(opened)).toBeGreaterThan(idle.page?.lastActiveAt);
-  expect(published(opened).page?.lastActiveAt).toBe(brainActivity(opened));
+  expect(brainActivity(opened)).toBeGreaterThan(idleSince);
 });
+
+test('ten letters after a pause tell the page ten times where your caret is, and the brain once that you are active', async () => {
+  const opened = await openPage(THREE_LINES);
+  const { editor } = opened;
+  assert(opened.provider.awareness);
+  useActivityClock();
+  await userEvent.click(page.getByText('Bravo line.'));
+  editor.commands.setTextSelection(editor.state.selection.$head.end());
+  vi.advanceTimersByTime(3 * REPEAT_MS);
+  const toPage = countMessages(opened.provider.awareness);
+  const toBrain = countMessages(opened.system);
+  const from = Date.now();
+
+  for (const letter of 'abcdefghij') {
+    await userEvent.keyboard(letter);
+    vi.advanceTimersByTime(BETWEEN_LETTERS_MS);
+  }
+
+  await expect.element(page.getByText('Bravo line.abcdefghij')).toBeVisible();
+  const saidActive = 1 + Math.floor((Date.now() - from) / REPEAT_MS);
+  expect({ toPage: toPage(), toBrain: toBrain() }).toEqual({ toPage: 10, toBrain: saidActive });
+});
+
+test('once you stop typing, the page hears nothing more of you, so your name does not come back beside your caret', async () => {
+  const opened = await openPage(THREE_LINES);
+  assert(opened.provider.awareness);
+  useActivityClock();
+  await userEvent.click(page.getByText('Bravo line.'));
+  vi.advanceTimersByTime(3 * REPEAT_MS);
+  await userEvent.keyboard('ab');
+  const toPage = countMessages(opened.provider.awareness);
+  const toBrain = countMessages(opened.system);
+
+  vi.advanceTimersByTime(3 * REPEAT_MS);
+
+  expect(toBrain(), 'the last letter is still told to the brain').toBe(1);
+  expect(toPage()).toBe(0);
+});
+
+test('while you go on typing, the others hear every ten seconds that you are active', async () => {
+  const opened = await openPage(THREE_LINES);
+  useActivityClock();
+  await userEvent.click(page.getByText('Bravo line.'));
+  const toBrain = countMessages(opened.system);
+  const from = Date.now();
+  const heard = [from];
+  opened.system.on('update', () => heard.push(Date.now()));
+
+  while (Date.now() - from < outdatedTimeout + REPEAT_MS) {
+    await userEvent.keyboard('a');
+    vi.advanceTimersByTime(QUIET_MS);
+  }
+  heard.push(Date.now());
+
+  const silences = heard.slice(1).map((at, index) => at - (heard[index] ?? 0));
+  expect(Math.max(...silences)).toBeLessThan(outdatedTimeout);
+  expect(toBrain()).toBeLessThanOrEqual(1 + Math.ceil((Date.now() - from) / REPEAT_MS));
+});
+
+test('an activity that still waits is not sent once you have left the page', async () => {
+  const opened = await openPage(THREE_LINES);
+  useActivityClock();
+  await userEvent.click(page.getByText('Bravo line.'));
+  await userEvent.keyboard('ab');
+
+  leavePage();
+  await expect.poll(() => opened.system.getLocalState()).toBeNull();
+  vi.advanceTimersByTime(3 * REPEAT_MS);
+
+  expect(opened.system.getLocalState()).toBeNull();
+});
+
+test.each(['visual', 'source'] as const)(
+  'back from another window of yours, your first letter in the %s editor brings your followers here, and the next ones repeat nothing',
+  async (mode) => {
+    const opened = await openPage(THREE_LINES, mode);
+    useActivityClock();
+    const editorOnScreen =
+      mode === 'source' ? page.getByRole('textbox', { name: 'Markdown source' }) : page;
+    await userEvent.click(editorOnScreen.getByText('Bravo line.'));
+    vi.advanceTimersByTime(QUIET_MS);
+    useYourOtherWindow(opened);
+    expect(pageOthersFollowYouTo(opened)).toBe('elsewhere');
+    vi.advanceTimersByTime(QUIET_MS);
+    const toBrain = countMessages(opened.system);
+
+    await userEvent.keyboard('a');
+    expect(pageOthersFollowYouTo(opened)).toBe(context.activePath);
+
+    vi.advanceTimersByTime(QUIET_MS);
+    await userEvent.keyboard('b');
+    vi.advanceTimersByTime(QUIET_MS);
+    expect(toBrain()).toBe(1);
+  },
+);
 
 test('in the Markdown editor too, your typing is activity and what a peer types above it is not', async () => {
   const opened = await openPage(THREE_LINES, 'source');
@@ -192,6 +326,7 @@ test('in the Markdown editor too, your typing is activity and what a peer types 
   vi.advanceTimersByTime(QUIET_MS);
   const idle = published(opened);
   const idleSince = brainActivity(opened);
+  useYourOtherWindow(opened);
 
   applyRemoteChange(ydoc, (remote) => remote.getText('source').insert(0, 'Typed by a peer. '));
   vi.advanceTimersByTime(QUIET_MS);
@@ -213,11 +348,13 @@ test('in the Markdown editor, selecting a word is activity and a peer replacing 
   useActivityClock();
   vi.advanceTimersByTime(QUIET_MS);
   const beforeSelecting = brainActivity(opened);
+  useYourOtherWindow(opened);
   await userEvent.dblClick(source.getByText('Bravo line.'), { position: { x: 5, y: 5 } });
   expect(getSelection()?.toString()).toBe('Bravo');
   vi.advanceTimersByTime(QUIET_MS);
   const idle = published(opened);
   expect(brainActivity(opened)).toBeGreaterThan(beforeSelecting);
+  useYourOtherWindow(opened);
 
   applyRemoteChange(ydoc, (remote) => {
     const text = remote.getText('source');

@@ -1,7 +1,13 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import type { AwarenessUser } from '@inkeep/openknowledge-core/types/awareness';
+import type { Awareness } from 'y-protocols/awareness';
+import { createResizeThrottle } from '@/components/terminal-resize-throttle';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
+import { selectFollowConnection } from '@/presence/use-collaborator-follow';
 
 type ActivityPublisher = () => void;
+
+const REPEATED_ACTIVITY_INTERVAL_MS = 10_000;
 
 const publishers = new Map<string, ActivityPublisher>();
 const presenceHolders = new Map<Pick<HocuspocusProvider, 'awareness'>, Set<symbol>>();
@@ -20,6 +26,43 @@ export function registerHumanPresenceActivityPublisher(
 
 export function markHumanPresenceActivity(documentPath: string): void {
   publishers.get(documentPath)?.();
+}
+
+function newestActivityElsewhere(brain: Awareness | null | undefined, user: AwarenessUser): number {
+  if (!brain) return Number.NEGATIVE_INFINITY;
+  const otherWindows = new Map(brain.getStates());
+  otherWindows.delete(brain.clientID);
+  const newest = selectFollowConnection(otherWindows, {
+    clientId: brain.clientID,
+    user,
+    currentDoc: null,
+  });
+  return newest?.lastActiveAt ?? Number.NEGATIVE_INFINITY;
+}
+
+export function createActivityPublisher(
+  brain: Awareness | null | undefined,
+  user: AwarenessUser,
+  publish: (lastActiveAt: number) => void,
+): { readonly openedAt: number; readonly mark: ActivityPublisher; readonly stop: () => void } {
+  const openedAt = Date.now();
+  let lastActiveAt = openedAt;
+  let published = openedAt;
+  const repeat = createResizeThrottle(() => {
+    published = lastActiveAt;
+    publish(lastActiveAt);
+  }, REPEATED_ACTIVITY_INTERVAL_MS);
+  return {
+    openedAt,
+    mark() {
+      lastActiveAt = Date.now();
+      const elsewhere = newestActivityElsewhere(brain, user);
+      const bringsFollowersHere = published <= elsewhere && elsewhere < lastActiveAt;
+      if (bringsFollowersHere) repeat.cancel();
+      repeat.request();
+    },
+    stop: repeat.cancel,
+  };
 }
 
 export function retainBrainHumanPresence(

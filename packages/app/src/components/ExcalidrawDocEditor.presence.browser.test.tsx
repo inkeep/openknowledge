@@ -4,12 +4,13 @@ import { act, cleanup, waitFor } from '@testing-library/react';
 import { type ReactNode, useLayoutEffect, useState } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
-import { applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { retainBrainHumanPresence } from '@/editor/human-presence-activity';
 import { serializeScene } from '@/lib/excalidraw-scene.ts';
 import { publishFollow } from '@/presence/follow-target-store';
 import type { AwarenessUser } from '@/presence/identity';
+import { selectFollowConnection } from '@/presence/use-collaborator-follow';
 import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ExcalidrawDocEditor } from './ExcalidrawDocEditor';
@@ -344,6 +345,68 @@ describe('two people with the same board open', () => {
     view.unmount();
 
     expect(system.awareness?.getLocalState()).toBeNull();
+  });
+
+  test('back from another window of yours, selecting a shape or moving one brings your followers to the board', async () => {
+    const system = new HocuspocusProvider({
+      ...UNCONNECTED_SOCKET,
+      name: '__system__',
+      document: new Y.Doc(),
+    });
+    disposers.push(() => system.destroy());
+    const boardDoc = new Y.Doc();
+    boardDoc.getText('source').insert(0, seedBoard());
+    disposers.push(() => boardDoc.destroy());
+    const provider = providerFor(boardDoc, 'board.excalidraw');
+    const principal = { id: 'principal-you', displayName: 'You', source: 'authenticated' };
+    const view = renderWithI18n(
+      <InDocument value={{ principal, systemProvider: system, activePath: 'board.excalidraw' }}>
+        <div data-testid="board" style={{ position: 'relative', width: 800, height: 500 }}>
+          <ExcalidrawDocEditor provider={provider} canClaimFocus={false} announce={() => {}} />
+        </div>
+      </InDocument>,
+    );
+    const board = view.getByTestId('board');
+    await waitFor(() => expect(rectangleShownAt(board, 120, 300)).toBe(true));
+    const brain = system.awareness;
+    if (brain === null) throw new Error('the provider has no awareness');
+    const you = ownerUserOf(provider);
+    const pageOthersFollowYouTo = () =>
+      selectFollowConnection(brain.getStates(), { clientId: 0, user: you, currentDoc: null })
+        ?.currentDoc;
+
+    const otherWindow = new Awareness(new Y.Doc());
+    disposers.push(() => otherWindow.destroy());
+    const useOtherWindow = () => {
+      const user = { ...you, tabId: 'your-other-window' };
+      const yours = brain.getLocalState()?.humanPresence.lastActiveAt ?? 0;
+      const lastActiveAt = Math.max(Date.now(), yours + 1);
+      otherWindow.setLocalState({
+        user,
+        humanPresence: { user, currentDoc: 'elsewhere', lastActiveAt },
+      });
+      applyAwarenessUpdate(
+        brain,
+        encodeAwarenessUpdate(otherWindow, [otherWindow.clientID]),
+        RELAYED,
+      );
+      expect(pageOthersFollowYouTo()).toBe('elsewhere');
+    };
+
+    useOtherWindow();
+    await userEvent.click(interactiveCanvas(board), { position: { x: 120, y: 300 } });
+    await waitFor(() =>
+      expect(provider.awareness?.getLocalState()).toMatchObject({
+        board: { selectedElementIds: ['left'] },
+      }),
+    );
+    expect(pageOthersFollowYouTo(), 'after selecting a shape').toBe('board.excalidraw');
+
+    useOtherWindow();
+    const before = boardDoc.getText('source').toString();
+    await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(boardDoc.getText('source').toString()).not.toBe(before));
+    expect(pageOthersFollowYouTo(), 'after moving it').toBe('board.excalidraw');
   });
 
   test('a board already open beside a page keeps its presence when focus moves to it', async () => {

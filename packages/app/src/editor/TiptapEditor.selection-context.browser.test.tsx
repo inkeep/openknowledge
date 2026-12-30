@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Suspense, useState } from 'react';
-import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -125,34 +125,6 @@ async function renderEditor(): Promise<void> {
   });
   await expect.element(page.getByText(PARAGRAPH)).toBeVisible();
 }
-
-test('a typing burst publishes the first and last activity times without delaying text', async () => {
-  await renderEditor();
-  const awareness = entry.provider.awareness;
-  assert(awareness);
-  const publish = vi.spyOn(awareness, 'setLocalStateField');
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-  onTestFinished(() => {
-    publish.mockRestore();
-    vi.useRealTimers();
-  });
-  const start = Date.now();
-  const { view } = entry.editor;
-  const times = () =>
-    publish.mock.calls.filter(([key]) => key === 'lastActiveAt').map(([, time]) => time);
-  for (const letter of 'abc') {
-    view.dispatch(view.state.tr.insertText(letter));
-    vi.advanceTimersByTime(5);
-  }
-  expect(view.state.doc.textContent.startsWith('abc')).toBe(true);
-  expect(times()).toEqual([start]);
-  vi.advanceTimersByTime(50);
-  expect(times()).toEqual([start, start + 10]);
-  view.dispatch(view.state.tr.insertText('d'));
-  cleanup();
-  vi.advanceTimersByTime(100);
-  expect(times()).toEqual([start, start + 10]);
-});
 
 test('a local selection does not reveal the label of a peer with the same name', async () => {
   await renderEditor();

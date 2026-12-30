@@ -18,7 +18,6 @@ import { initProseMirrorDoc, ySyncPluginKey } from '@tiptap/y-tiptap';
 import { type FC, use, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SelectionAnnouncer } from '@/components/editor/SelectionAnnouncer';
-import { createResizeThrottle } from '@/components/terminal-resize-throttle';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { useEditorPaneOnScreen } from '@/lib/use-editor-pane-on-screen';
 import {
@@ -128,6 +127,7 @@ import { headerHeightOverBodyRow } from './frozen-header-geometry';
 import { returnToPassageOnBack } from './heading-history';
 import { startHeadingLanding } from './heading-landing';
 import {
+  createActivityPublisher,
   markHumanPresenceActivity,
   registerHumanPresenceActivityPublisher,
   retainBrainHumanPresence,
@@ -243,7 +243,6 @@ const ANCHOR_SCROLL_MAX_ATTEMPTS = 100;
 const ANCHOR_SCROLL_RETRY_MS = 100;
 
 const OUTLINE_NAV_SETTLE_MS = 600;
-const EDITOR_ACTIVITY_INTERVAL_MS = 50;
 
 interface TiptapEditorProps {
   provider: HocuspocusProvider;
@@ -1651,29 +1650,25 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
     }
     const releaseBrainPresence = systemProvider && retainBrainHumanPresence(systemProvider);
     const user = buildAwarenessUser({ principal, identity });
-    let lastActiveAt = Date.now();
-    const publishBrainPresence = () => {
-      systemProvider?.awareness?.setLocalState({
+    const brain = systemProvider?.awareness;
+    const publishBrainPresence = (lastActiveAt: number) => {
+      brain?.setLocalState({
         user,
         humanPresence: { user, currentDoc: documentPath, lastActiveAt },
       });
     };
-    awareness.setLocalState(buildEditorAwarenessState(user, isSourceMode, lastActiveAt));
-    publishBrainPresence();
-    const activity = createResizeThrottle(() => {
-      awareness.setLocalStateField('lastActiveAt', lastActiveAt);
-      publishBrainPresence();
-    }, EDITOR_ACTIVITY_INTERVAL_MS);
-    const unregisterActivityPublisher = registerHumanPresenceActivityPublisher(documentPath, () => {
-      lastActiveAt = Date.now();
-      if (isSourceMode) publishBrainPresence();
-      else activity.request();
-    });
+    const activity = createActivityPublisher(brain, user, publishBrainPresence);
+    awareness.setLocalState(buildEditorAwarenessState(user, isSourceMode, activity.openedAt));
+    publishBrainPresence(activity.openedAt);
+    const unregisterActivityPublisher = registerHumanPresenceActivityPublisher(
+      documentPath,
+      activity.mark,
+    );
     const heartbeat = getAwarenessHeartbeat();
     heartbeat.start();
     if (!isSourceMode) heartbeat.setAwareness(awareness);
     return () => {
-      activity.cancel();
+      activity.stop();
       releaseBrainPresence?.();
       unregisterActivityPublisher();
       heartbeat.clearAwareness(awareness);
