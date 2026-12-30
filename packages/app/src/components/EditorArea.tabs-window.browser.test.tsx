@@ -1,7 +1,7 @@
-import { assert, expect, test } from 'vitest';
+import { assert, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { caretPlaceIsInSight } from '@/editor/caret-reveal';
-import { appendToParagraph, applyRemoteChange } from '@/editor/pattern-d-provider.test-helper';
+import { applyRemoteChange } from '@/editor/pattern-d-provider.test-helper';
 import {
   assetItem,
   documentItem,
@@ -206,41 +206,55 @@ test('a tab shortcut returns the keyboard to a page one has written in, and leav
   expect(text.element()).toHaveTextContent('Morning walk! More');
 });
 
-test.for(['a tab shortcut', 'a tab click'])(
-  '%s leaves a changed paragraph for reading',
-  async (gesture) => {
+test.for([
+  ['a tab shortcut', 'Page content'],
+  ['a tab click', 'Markdown source'],
+] as const)(
+  '%s types nothing into the line above once a colleague has removed the line one left in %s',
+  async ([gesture, view]) => {
     await openBrainWindow({
       viewport: VIEWPORT,
       documents: ['order.md', 'notes.md'],
-      documentText: (path) =>
-        path === 'order.md' ? `ship 15\n\n${'More details\n\n'.repeat(60)}` : 'Notes',
+      documentText: (path) => (path === 'order.md' ? 'We ship today\n\nThey ship' : 'Notes'),
     });
-    const text = page.getByRole('textbox', { name: 'Page content', exact: true });
+    const isMarkdown = view === 'Markdown source';
+    const text = page.getByRole('textbox', { name: view, exact: true });
     await row('order.md').dblClick();
-    await text.getByText('ship 15').click();
+    if (isMarkdown) {
+      onTestFinished(() => {
+        Reflect.deleteProperty(window, '__OK_EDITOR_MODE__');
+        localStorage.removeItem('ok-editor-mode-v1');
+      });
+      await button('Markdown editor').click();
+    }
+    await text.getByText('They ship', { exact: true }).click();
     await expect.element(text).toHaveFocus();
-    await userEvent.keyboard('{Home}We ');
-    await expect.element(text.getByText('We ship 15')).toBeVisible();
+    await userEvent.keyboard('{End} today');
+    await expect.element(text.getByText('They ship today', { exact: true })).toBeVisible();
     const order = window.__activeProvider?.document;
+    const written = () =>
+      isMarkdown ? order?.getText('source').toString() : window.__activeEditor?.getText();
     assert(order);
     await row('notes.md').dblClick();
-    await text.getByText('Notes').click();
+    await text.getByText('Notes', { exact: true }).click();
     await expect.element(text).toHaveFocus();
-    applyRemoteChange(order, (remote) =>
-      appendToParagraph(remote.getXmlFragment('default'), 0, '0'),
-    );
+    applyRemoteChange(order, (remote) => {
+      if (!isMarkdown) return remote.getXmlFragment('default').delete(1, 1);
+      const source = remote.getText('source');
+      const removed = '\n\nThey ship today';
+      source.delete(source.toString().indexOf(removed), removed.length);
+    });
 
     if (gesture === 'a tab click') await button('order.md').click();
     else await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
-    await expect.element(text.getByText('We ship 150')).toBeVisible();
+    await expect.element(text.getByText('We ship today', { exact: true })).toBeVisible();
     const pageOfOrder = text.element().closest('.editor-doc-scroll');
     assert(pageOfOrder);
     await expect.poll(() => pageOfOrder.contains(document.activeElement)).toBe(true);
-    const before = window.__activeEditor?.getText();
-    expect(before).toMatch(/^We ship 150\n/);
+    const before = written();
+    expect(before).not.toContain('They');
     await userEvent.keyboard('z ');
-    expect(window.__activeEditor?.getText()).toBe(before);
-    await expect.poll(() => pageOfOrder.scrollTop).toBeGreaterThan(0);
+    expect(written()).toBe(before);
   },
 );
 

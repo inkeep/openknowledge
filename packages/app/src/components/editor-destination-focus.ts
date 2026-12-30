@@ -2,7 +2,14 @@ import type { EditorView as SourceView } from '@codemirror/view';
 import type { Node as PageNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import { type RefObject, useLayoutEffect } from 'react';
-import { type Doc, decodeStateVector, encodeStateVector, getState, type Transaction } from 'yjs';
+import {
+  compareRelativePositions,
+  type Doc,
+  decodeStateVector,
+  encodeStateVector,
+  getState,
+  type Transaction,
+} from 'yjs';
 import { getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
 import { caretPlaceIsInSight } from '@/editor/caret-reveal';
 import {
@@ -154,16 +161,10 @@ const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp'
 const READING_KEYS = [' ', ...SCROLL_KEYS];
 const KEYS_THAT_MOVE_ON = ['Tab', 'Escape', 'ArrowLeft', 'ArrowRight', ...SCROLL_KEYS];
 
-function sourceParagraph({ doc, selection }: SourceView['state']) {
-  const { head } = selection.main;
-  const line = doc.lineAt(head);
-  let start = line.number;
-  let end = line.number;
-  const hasWords = (number: number) => /[^ \t]/.test(doc.line(number).text);
-  while (start > 1 && hasWords(start - 1)) start--;
-  while (end < doc.lines && hasWords(end + 1)) end++;
-  const from = doc.line(start).from;
-  return { words: doc.sliceString(from, doc.line(end).to), offset: head - from };
+const LETTERS_KEPT = 5;
+
+function lettersAround(before: string, after: string): string {
+  return JSON.stringify([before.slice(-LETTERS_KEPT), after.slice(0, LETTERS_KEPT)]);
 }
 
 function drawCaretAtOnce(view: SourceView): void {
@@ -291,10 +292,17 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
         const { doc, selection } = view.state;
         if (scope === 'page')
           return () => view.state.doc.eq(doc) && view.state.selection.eq(selection);
-        const before = sourceParagraph(view.state);
+        const caret = () => {
+          const { head } = view.state.selection.main;
+          const { from, text } = view.state.doc.lineAt(head);
+          const letters = lettersAround(text.slice(0, head - from), text.slice(head - from));
+          return { letters, line: text };
+        };
+        const before = caret();
         return () => {
-          const now = sourceParagraph(view.state);
-          return before.offset === now.offset && before.words === now.words;
+          const { letters, line } = caret();
+          const isAnotherLine = line !== before.line && doc.toJSON().includes(line);
+          return letters === before.letters && !isAnotherLine;
         };
       },
       canTypeOn: () => {
@@ -326,10 +334,19 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
       const { doc, selection } = view.state;
       if (scope === 'page')
         return () => hasSameText(view.state.doc, doc) && view.state.selection.eq(selection);
-      const { parent, parentOffset } = selection.$head;
+      const caret = () => {
+        const { parent, parentOffset } = view.state.selection.$head;
+        const text = (from: number, to: number) => parent.textBetween(from, to, '', '\ufffc');
+        const letters = lettersAround(
+          text(0, parentOffset),
+          text(parentOffset, parent.content.size),
+        );
+        return { letters, place: selectionPlace(view.state)?.head ?? null };
+      };
+      const before = caret();
       return () => {
-        const { $head } = view.state.selection;
-        return $head.parentOffset === parentOffset && $head.parent === parent;
+        const { letters, place } = caret();
+        return letters === before.letters && compareRelativePositions(place, before.place);
       };
     },
     canTypeOn: () =>

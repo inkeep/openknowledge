@@ -1064,7 +1064,10 @@ test.for([
       port.scrollTop += 900;
       await expect.poll(cursorIsInSight).toBe(false);
       await lookElsewhere();
-      return expectReading();
+      await expectReading();
+      const from = port.scrollTop;
+      await userEvent.keyboard(' ');
+      return expect.poll(() => port.scrollTop).toBeGreaterThan(from);
     }
 
     const added = Array.from({ length: 30 }, () => 'From elsewhere');
@@ -1083,10 +1086,21 @@ test.for([
     expect(cursorIsInSight()).toBe(true);
     await userEvent.keyboard('b');
     await expect.poll(written).toContain(`Line ${lineNumber} ab\n`);
+    const words = `Line ${lineNumber} ab`;
     await lookElsewhere((remote) => {
       const source = remote.getText('source');
-      const words = `Line ${lineNumber} ab`;
-      if (isMarkdown) source.insert(source.toString().indexOf(words) + words.length, '\n\u00A0\n0');
+      if (isMarkdown) return source.insert(source.toString().indexOf(words), 'Shared ');
+      const line = remote.getXmlFragment('default').get(lineNumber + added.length);
+      const content = line instanceof XmlElement && line.get(0);
+      assert(content instanceof XmlText);
+      content.insert(0, 'Shared ');
+    });
+    await expect.element(text).toHaveFocus();
+    await userEvent.keyboard('c');
+    await expect.poll(written).toContain(`Shared ${words}c\n`);
+    await lookElsewhere((remote) => {
+      const source = remote.getText('source');
+      if (isMarkdown) source.delete(source.toString().indexOf(words) + words.length, 1);
       else appendToParagraph(remote.getXmlFragment('default'), lineNumber + added.length, '0');
     });
     await expectReading();
