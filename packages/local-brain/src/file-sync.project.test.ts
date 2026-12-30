@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import {
   chmod,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -62,6 +63,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const { withFilesOffTheDisk } = await import('./unreadable-files.test-helper.ts');
   return withFilesOffTheDisk(await importOriginal<typeof import('node:fs/promises')>());
 });
+
+const watcher = vi.hoisted(() => ({ reportsSavedFolders: true }));
+
+vi.mock('./saved-folder-reports.ts', () => ({
+  watcherReportsSavedFolders: () => watcher.reportsSavedFolders,
+}));
 
 vi.mock('../../server/src/native-watcher.ts', async () => {
   const { nativeWatcherModule } = await import(
@@ -443,6 +450,160 @@ test("one watcher report mixing the host's own write with an outside edit takes 
     content: '# Note\n\nEdited outside.\n',
   });
   expect(f.errors).toEqual([]);
+});
+
+async function savedInSubfolder() {
+  const f = await openFolder({
+    'notes/page.md': '# Page\n',
+    'notes/other.md': '# Other\n',
+    'notes/deep/inner.md': '# Inner\n',
+  });
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(storedDocumentPath('notes/page.md'), '# Page\n\nTyped in the app.\n');
+  await f.runtime.files.project();
+  expect(await f.read('notes/page.md')).toBe('# Page\n\nTyped in the app.\n');
+  return { ...f, passesAfterSave: f.passes.length };
+}
+
+test("the watcher's report of the folder that the host's own save changed queues no full file sync pass", async () => {
+  const f = await savedInSubfolder();
+
+  await f.deliver(['update', 'notes'], ['create', 'notes/page.md']);
+  await f.runtime.files.project();
+  await f.writeThroughApp(storedDocumentPath('notes/page.md'), '# Page\n\nTyped again.\n');
+  await f.runtime.files.project();
+  await f.deliver(['create', 'notes']);
+  await f.runtime.files.project();
+
+  expect(await f.read('notes/page.md')).toBe('# Page\n\nTyped again.\n');
+  expect(f.passes).toHaveLength(f.passesAfterSave);
+  expect(f.errors).toEqual([]);
+});
+
+test.each<[change: string, make: (notes: string) => Promise<unknown>]>([
+  ['another program added a page', (notes) => writeFile(join(notes, 'added.md'), '# Added\n')],
+  ['another program removed a page', (notes) => rm(join(notes, 'other.md'))],
+  ['a repository was made in it', (notes) => mkdir(join(notes, '.git'))],
+  [
+    'a page in it was renamed by letter case',
+    (notes) => rename(join(notes, 'other.md'), join(notes, 'Other.md')),
+  ],
+  [
+    'another folder with the same names took its place',
+    async (notes) => {
+      await rename(notes, `${notes}-before`);
+      await cp(`${notes}-before`, notes, { recursive: true });
+    },
+  ],
+  [
+    'a link took its place',
+    async (notes) => {
+      await rename(notes, `${notes}-before`);
+      await symlink(`${notes}-before`, notes);
+    },
+  ],
+])('a reported folder runs a full file sync pass when %s', async (_change, make) => {
+  const f = await savedInSubfolder();
+  await make(join(f.folder, 'notes'));
+
+  await f.deliver(['update', 'notes']);
+
+  await expect.poll(() => f.passes.length).toBeGreaterThan(f.passesAfterSave);
+});
+
+test("an outside edit reported together with the folder that the host's own save changed is taken in without a full file sync pass", async () => {
+  const f = await savedInSubfolder();
+  await writeFile(join(f.folder, 'notes', 'other.md'), '# Other\n\nEdited outside.\n');
+
+  await f.deliver(['update', 'notes'], ['create', 'notes/page.md'], ['update', 'notes/other.md']);
+  await f.runtime.files.project();
+
+  expect(await f.head(storedDocumentPath('notes/other.md'))).toMatchObject({
+    ok: true,
+    content: '# Other\n\nEdited outside.\n',
+  });
+  expect(f.passes).toHaveLength(f.passesAfterSave);
+});
+
+test.each<{ after: string; reportsSavedFolders: boolean; make: (f: Folder) => Promise<unknown> }>([
+  {
+    after: "a save's own report",
+    reportsSavedFolders: true,
+    make: (f) => f.deliver(['update', 'notes'], ['create', 'notes/page.md']),
+  },
+  {
+    after: 'a save whose folder the watcher never reports',
+    reportsSavedFolders: false,
+    make: (f) => f.deliver(['create', 'notes/page.md']),
+  },
+  {
+    after: 'an outside edit that needed no save',
+    reportsSavedFolders: true,
+    make: async (f) => {
+      await f.deliver(['update', 'notes'], ['create', 'notes/page.md']);
+      await f.runtime.files.project();
+      await writeFile(join(f.folder, 'notes', 'page.md'), '# Page\n\nEdited outside.\n');
+      await f.deliver(['update', 'notes/page.md']);
+    },
+  },
+])(
+  'a folder moved out, changed and moved back after $after is read again from its report alone',
+  async ({ reportsSavedFolders, make }) => {
+    watcher.reportsSavedFolders = reportsSavedFolders;
+    onTestFinished(() => {
+      watcher.reportsSavedFolders = true;
+    });
+    const f = await savedInSubfolder();
+    await make(f);
+    await f.runtime.files.project();
+    const away = join(f.folder, '..', 'away');
+    await rename(join(f.folder, 'notes'), away);
+    await writeFile(join(away, 'other.md'), '# Other\n\nChanged while it was away.\n');
+    await rename(away, join(f.folder, 'notes'));
+
+    await f.deliver(['update', 'notes']);
+
+    await expect
+      .poll(() => f.head(storedDocumentPath('notes/other.md')))
+      .toMatchObject({ ok: true, content: '# Other\n\nChanged while it was away.\n' });
+  },
+);
+
+test("a save that ends after its folder's previous report keeps its own report from running a full file sync pass", async () => {
+  const f = await savedInSubfolder();
+  await f.writeThroughApp(storedDocumentPath('notes/page.md'), '# Page\n\nTyped again.\n');
+  const saving = f.runtime.files.project();
+  await f.deliver(['update', 'notes']);
+  await saving;
+  await f.runtime.files.project();
+
+  await f.deliver(['update', 'notes']);
+  await f.runtime.files.project();
+
+  expect(f.passes).toHaveLength(f.passesAfterSave);
+});
+
+test('a reported folder that was renamed by letter case only runs a full file sync pass', async () => {
+  const f = await savedInSubfolder();
+  await rename(join(f.folder, 'notes'), join(f.folder, 'Notes'));
+
+  await f.deliver(['update', 'notes']);
+
+  await expect.poll(() => f.passes.length).toBeGreaterThan(f.passesAfterSave);
+  expect(f.runtime.storage.docRegistry.folderGraph().map(({ path }) => path)).toContain('Notes');
+});
+
+test('a page that another program adds beside a page being saved is taken in from its own report', async () => {
+  const f = await savedInSubfolder();
+  await writeFile(join(f.folder, 'notes', 'added.md'), '# Added\n');
+
+  await f.deliver(['update', 'notes'], ['create', 'notes/page.md'], ['create', 'notes/added.md']);
+  await f.runtime.files.project();
+
+  expect(await f.head(storedDocumentPath('notes/added.md'))).toMatchObject({
+    ok: true,
+    content: '# Added\n',
+  });
 });
 
 test('a page saved outside through a temporary file is taken in without a full file sync pass', async () => {

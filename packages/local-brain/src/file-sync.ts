@@ -1,7 +1,7 @@
 import { isUtf8 } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { type BigIntStats, lstatSync } from 'node:fs';
-import { lstat, open, stat } from 'node:fs/promises';
+import { lstat, open, readdir, stat } from 'node:fs/promises';
 import { dirname, join, posix, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
@@ -169,6 +169,7 @@ import {
   LOCAL_DISK_NAME_RULES,
   NO_BYTES,
   type RootIdentity,
+  spelledOnDisk,
   UNCHANGED_SETTLE_NS,
   type UnchangedLocalFile,
   type WalkFilter,
@@ -464,8 +465,14 @@ interface PublicationFailedHold {
 
 type ProjectionStatus = Awaited<ReturnType<typeof LocalProjectionJournal.status>>;
 
+interface CheckedFolder {
+  readonly identity: FolderIdentity;
+  readonly names: ReadonlySet<string>;
+}
+
 interface ReportedPaths {
   readonly relPaths: readonly string[];
+  readonly savedFolders: ReadonlySet<string>;
   readonly observed: Map<string, ObservedEvents[]>;
   readonly observedFolders: Map<string, ObservedEvents[]>;
 }
@@ -617,6 +624,10 @@ interface ObservedEvents {
   readonly type: NativeFolderEvent['type'];
   readonly kind: string;
   count: number;
+}
+
+function lastingNames(names: readonly string[]): ReadonlySet<string> {
+  return new Set(names.filter((name) => !ATOMIC_TEMP_PATH_RE.test(name)));
 }
 
 function snapshotObserved(
@@ -972,6 +983,8 @@ export class LocalFileSync {
   #schedule: (() => void) | undefined;
   #onError: ((error: unknown) => void) | undefined;
   readonly #unexamined = new Set<string>();
+  #checkedFolders: ReadonlyMap<string, CheckedFolder> = new Map();
+  readonly #savedFolders = new Map<string, 'report-expected' | 'reported'>();
   #examining = false;
   #projecting = false;
   #passFailed = false;
@@ -1612,7 +1625,7 @@ export class LocalFileSync {
     const { last, waiting, standing } = intake;
     const waitingPaths = new Set(waiting.map(this.#pathOf));
     const reported = this.#reportedPaths();
-    if (!(await this.#examineOwnWrites()) && !(await this.#takeInReportedEdits(reported)))
+    if (!(await this.#examineOwnWrites(reported)) && !(await this.#takeInReportedEdits(reported)))
       return 'outside-change-reported';
     if (!(await this.#committedPathsMatchDisk(standing))) return 'disk-differs-from-custody';
     await this.#assertRoot();
@@ -1671,6 +1684,10 @@ export class LocalFileSync {
     );
   }
 
+  noteSavedPage(relPath: string): void {
+    this.#savedFolders.set(posix.dirname(relPath), 'report-expected');
+  }
+
   requestProjection(): void {
     if (this.#projecting || this.#scheduled || !this.#wakeable()) return;
     this.#projecting = true;
@@ -1684,8 +1701,11 @@ export class LocalFileSync {
 
   #examineChanges(paths: readonly string[]): void {
     if (paths.length === 0 || !this.#wakeable()) return;
-    for (const path of paths)
-      this.#unexamined.add(relative(this.#options.root.path, path).split(sep).join('/'));
+    for (const path of paths) {
+      const relPath = relative(this.#options.root.path, path).split(sep).join('/');
+      this.#unexamined.add(relPath);
+      if (this.#savedFolders.has(relPath)) this.#savedFolders.set(relPath, 'reported');
+    }
     if (this.#examining) return;
     this.#examining = true;
     this.#enqueue(async () => {
@@ -1694,7 +1714,8 @@ export class LocalFileSync {
       const reported = this.#reportedPaths();
       let accounted: boolean;
       try {
-        accounted = (await this.#examineOwnWrites()) || (await this.#takeInReportedEdits(reported));
+        accounted =
+          (await this.#examineOwnWrites(reported)) || (await this.#takeInReportedEdits(reported));
       } catch (error) {
         log.warn(
           { err: error, outcome: 'own-write-check-failed' },
@@ -1707,8 +1728,10 @@ export class LocalFileSync {
   }
 
   #reportedPaths(): ReportedPaths {
+    const relPaths = [...this.#unexamined];
     return {
-      relPaths: [...this.#unexamined],
+      relPaths,
+      savedFolders: new Set(relPaths.filter((relPath) => this.#savedFolders.has(relPath))),
       observed: snapshotObserved(this.#observed),
       observedFolders: snapshotObserved(this.#observedFolders),
     };
@@ -1728,6 +1751,7 @@ export class LocalFileSync {
 
   async #takeInEditedPages({
     relPaths,
+    savedFolders,
     observed,
     observedFolders,
   }: ReportedPaths): Promise<boolean> {
@@ -1744,10 +1768,14 @@ export class LocalFileSync {
     const edited: string[] = [];
     for (const relPath of relPaths) {
       if (ATOMIC_TEMP_PATH_RE.test(relPath)) continue;
+      if (await this.#onlyOurSaveChanged(relPath, savedFolders)) {
+        decisions.set(relPath, 'self-write-skip');
+        continue;
+      }
       const change = await this.#reportedChange(relPath);
       if (change === 'other') return false;
       if (change === 'came-and-went') continue;
-      const own = (await this.#ownWriteDecisions([relPath]))?.get(relPath);
+      const own = (await this.#ownWriteDecisions([relPath], savedFolders))?.get(relPath);
       if (own !== undefined) decisions.set(relPath, own);
       else if (current.standing.has(change.pageId) || edited.length === EDITED_PAGES_LIMIT)
         return false;
@@ -1760,7 +1788,7 @@ export class LocalFileSync {
       if (intake.kind === 'deferred' || intake.kind === 'refused') return false;
       this.#unchanged.delete(relPath);
       if (intake.kind === 'taken-in') taken.add(relPath);
-      const decision = (await this.#ownWriteDecisions([relPath]))?.get(relPath);
+      const decision = (await this.#ownWriteDecisions([relPath], savedFolders))?.get(relPath);
       if (decision !== undefined) decisions.set(relPath, decision);
       else if (intake.kind === 'none') return false;
     }
@@ -1791,7 +1819,7 @@ export class LocalFileSync {
         observedFolders,
         this.#observedFolders,
         relPath,
-        () => 'dispatched',
+        () => decisions.get(relPath) ?? 'dispatched',
         record,
       );
     }
@@ -1886,29 +1914,43 @@ export class LocalFileSync {
     if (!(error instanceof BrainFolderGoneError)) this.#onError?.(error);
   };
 
-  async #examineOwnWrites(): Promise<boolean> {
-    const relPaths = [...this.#unexamined];
-    this.#unexamined.clear();
+  async #examineOwnWrites({
+    relPaths,
+    savedFolders,
+    observed,
+    observedFolders,
+  }: ReportedPaths): Promise<boolean> {
+    this.#forgetReports();
     if (relPaths.length === 0) return true;
-    const observed = snapshotObserved(this.#observed);
-    const decisions = await this.#ownWriteDecisions(relPaths);
+    const decisions = await this.#ownWriteDecisions(relPaths, savedFolders);
     if (decisions === undefined) return false;
-    for (const [relPath, decision] of decisions)
-      settleObservedEvents(
-        observed,
-        this.#observed,
-        relPath,
-        () => decision,
-        this.#options.recordWatcherDecision,
-      );
+    const record = this.#options.recordWatcherDecision;
+    for (const [relPath, decision] of decisions) {
+      settleObservedEvents(observed, this.#observed, relPath, () => decision, record);
+      settleObservedEvents(observedFolders, this.#observedFolders, relPath, () => decision, record);
+    }
     return true;
+  }
+
+  #forgetReports(): void {
+    this.#unexamined.clear();
+    for (const [folder, report] of this.#savedFolders)
+      if (report === 'reported') this.#savedFolders.delete(folder);
   }
 
   async #ownWriteDecisions(
     relPaths: readonly string[],
+    savedFolders: ReadonlySet<string>,
   ): Promise<ReadonlyMap<string, Parameters<WatcherDecisionRecorder>[0]> | undefined> {
-    const pages = relPaths.filter((relPath) => !ATOMIC_TEMP_PATH_RE.test(relPath));
-    if (pages.some((relPath) => !isPagePath(relPath))) return undefined;
+    const decisions = new Map<string, Parameters<WatcherDecisionRecorder>[0]>();
+    const pages: string[] = [];
+    for (const relPath of relPaths) {
+      if (ATOMIC_TEMP_PATH_RE.test(relPath)) continue;
+      if (isPagePath(relPath)) pages.push(relPath);
+      else if (await this.#onlyOurSaveChanged(relPath, savedFolders))
+        decisions.set(relPath, 'self-write-skip');
+      else return undefined;
+    }
     const { db, bindingId, root } = this.#options;
     const bases = await db.transaction(
       (tx) => {
@@ -1936,7 +1978,6 @@ export class LocalFileSync {
       { mode: 'deferred' },
     );
     if (bases === undefined) return undefined;
-    const decisions = new Map<string, Parameters<WatcherDecisionRecorder>[0]>();
     for (const [relPath, synced] of bases) {
       const entry = await syncedFileOnDisk(join(root.path, relPath), synced);
       if (entry === undefined) return undefined;
@@ -1946,6 +1987,24 @@ export class LocalFileSync {
       );
     }
     return decisions;
+  }
+
+  async #onlyOurSaveChanged(relPath: string, savedFolders: ReadonlySet<string>): Promise<boolean> {
+    const checked = this.#checkedFolders.get(relPath);
+    if (checked === undefined || !savedFolders.has(relPath)) return false;
+    const root = this.#options.root.path;
+    const path = join(root, relPath);
+    try {
+      const onDisk = await lstat(path, { bigint: true });
+      if (!holdsRecordedFolder(brainFolderIdentity(onDisk, root), checked.identity)) return false;
+      if (!(await spelledOnDisk(path))) return false;
+      const names = lastingNames(await readdir(path));
+      return (
+        names.size === checked.names.size && [...names].every((name) => checked.names.has(name))
+      );
+    } catch {
+      return false;
+    }
   }
 
   async #committedPathsMatchDisk(standing: ReadonlySet<string>): Promise<boolean> {
@@ -3595,7 +3654,7 @@ export class LocalFileSync {
 
   async #run(tolerate?: (relPath: string) => boolean): Promise<LocalFileSyncPass> {
     this.#clearWakeups();
-    this.#unexamined.clear();
+    this.#forgetReports();
     const startedAt = this.#clock.monotonicNow();
     let pass: LocalFileSyncPass;
     try {
@@ -4017,6 +4076,7 @@ export class LocalFileSync {
     const directories = new Set<string>();
     const directoryIdentities = new Map<string, FolderIdentity>();
     const directoryListings = new Map<string, ReadonlySet<string>>();
+    const directoryNames = new Map<string, ReadonlySet<string>>();
     const hiddenNames = new Map<string, Promise<readonly string[]>>();
     const abandonedNames = new Set<string>();
     const hiddenNamesIn = (folder: string): Promise<readonly string[]> => {
@@ -4151,6 +4211,7 @@ export class LocalFileSync {
         directories.clear();
         directoryIdentities.clear();
         directoryListings.clear();
+        directoryNames.clear();
         hiddenNames.clear();
         abandonedNames.clear();
         reused.clear();
@@ -4181,9 +4242,10 @@ export class LocalFileSync {
                   },
                 }),
             onDirectoryIdentity: (path, identity) => directoryIdentities.set(path, identity),
-            onDirectoryListing: (directory, names) => {
+            onDirectoryListing: (directory, names, entries) => {
               directoryListings.set(directory, names);
               const nested = relative(root.path, directory).split(sep).join('/');
+              directoryNames.set(nested, lastingNames(entries.map(({ name }) => name)));
               if (nested !== '' && names.has('.git')) gitFence?.learnNestedRoot(nested);
             },
             onHeldName: (...hold) => {
@@ -5031,6 +5093,12 @@ export class LocalFileSync {
     this.#nameHeldDocs = nameHeldDocs;
     this.#excluded = excluded;
     this.#movedAsideFolders = movedAsideFolders;
+    this.#checkedFolders = new Map(
+      [...directoryIdentities].flatMap(([path, identity]) => {
+        const names = directoryNames.get(path);
+        return names === undefined ? [] : [[path, { identity, names }] as const];
+      }),
+    );
     const pendingRetirements = this.#pendingRetirements();
     const heldConflicts = [
       ...new Set([

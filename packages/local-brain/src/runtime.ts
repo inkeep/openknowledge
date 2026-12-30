@@ -72,6 +72,7 @@ import type { OsTrash } from './os-trash.ts';
 import { OutsideWrites, type OutsideWriteWaits } from './outside-writes.ts';
 import { pendingProjectionDocs } from './projection-namespace.ts';
 import { LocalProjector, type LocalProjectorOptions } from './projector.ts';
+import { watcherReportsSavedFolders } from './saved-folder-reports.ts';
 
 export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   readonly loadPrincipal?: never;
@@ -439,6 +440,9 @@ export async function openLocalBrainRuntime(
         gitFence,
         ...(keepsBaseline === undefined ? {} : { keepsBaseline }),
         ...(rendersAsBaseline === undefined ? {} : { rendersAsBaseline }),
+        ...(watcherReportsSavedFolders()
+          ? { onFileWritten: (relPath: string) => files?.noteSavedPage(relPath) }
+          : {}),
         onPublished: async (ticket, replicaUpdate) => {
           const status = await LocalProjectionJournal.status(
             brain.db,

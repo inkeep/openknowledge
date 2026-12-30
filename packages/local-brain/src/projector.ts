@@ -140,6 +140,7 @@ export interface LocalProjectorOptions {
   readonly holdPublication?: (relPath: string) => boolean;
   readonly transactCanonical?: BrainStorageBundle['transactCanonical'];
   readonly onPublished?: (ticket: ProjectionObligation, replicaUpdate: Uint8Array) => Promise<void>;
+  readonly onFileWritten?: (relPath: string) => void;
   readonly logger?: Pick<ReturnType<typeof getLogger>, 'warn'>;
   readonly assets?: Pick<LocalAssetLane, 'reconcile'>;
   readonly gitFence?: { unchanged(): boolean };
@@ -506,6 +507,7 @@ export class LocalProjector {
   readonly #fs: PublicationFsAdapter;
   readonly #transact: BrainStorageBundle['transactCanonical'];
   readonly #onPublished: LocalProjectorOptions['onPublished'];
+  readonly #onFileWritten: LocalProjectorOptions['onFileWritten'];
   readonly #log: Pick<ReturnType<typeof getLogger>, 'warn'>;
   #queue: ProjectorQueue | undefined;
   #closed = false;
@@ -547,6 +549,7 @@ export class LocalProjector {
     this.#keepsBaseline = options.keepsBaseline;
     this.#rendersAsBaseline = options.rendersAsBaseline;
     this.#onPublished = options.onPublished;
+    this.#onFileWritten = options.onFileWritten;
     this.#log = options.logger ?? getLogger('local-projector');
     this.#assets = options.assets;
     this.#outsideWrites = options.outsideWrites;
@@ -3544,6 +3547,7 @@ export class LocalProjector {
         : this.#publish(ticket, confirmedMissing, recoveredPublication);
     }
     this.#outsideWrites?.replaced(ticket.docId);
+    this.#onFileWritten?.(ticket.relPath);
     await this.#onPublished?.(ticket, snapshot.replicaUpdate);
     return 'settled';
   }

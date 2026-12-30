@@ -233,7 +233,11 @@ export interface InventoryOptions {
   readonly holdOnlineOnly?: InventoryFileHold;
   readonly onOtherFile?: (relPath: string, filter: WalkFilter) => void;
   readonly onDirectoryIdentity?: (path: string, identity: FolderIdentity) => void;
-  readonly onDirectoryListing?: (directory: string, names: ReadonlySet<string>) => void;
+  readonly onDirectoryListing?: (
+    directory: string,
+    names: ReadonlySet<string>,
+    entries: readonly Dirent[],
+  ) => void;
   readonly onHeldName?: InventoryNameHold;
   readonly isStored?: InventoryStored;
   readonly ownsLink?: (relPath: string) => boolean;
@@ -890,7 +894,7 @@ export async function* inventoryImportedDocBatches(
       onDirectoryIdentity?.(parent, brainFolderIdentity(directoryStat, root.path, rootStat));
     if (entered.status === 'rejected') return gone(entered.reason);
     const listed = await readdir(directory, { withFileTypes: true }).catch(gone);
-    onDirectoryListing?.(directory, listedDirectoryNames(listed));
+    onDirectoryListing?.(directory, listedDirectoryNames(listed), listed);
     listed.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return {
       directoryStat,
