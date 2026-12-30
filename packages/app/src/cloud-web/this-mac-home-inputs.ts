@@ -38,7 +38,7 @@ export interface ThisMacBrainCardInputs extends ThisMacBrainMenuActions {
 }
 
 export interface BrainsReadFailed {
-  readonly tryAgain: () => void;
+  readonly tryAgain: () => Promise<{ readonly isError: boolean }>;
 }
 
 export interface ThisMacHomeInputs extends ThisMacBrainCardInputs {

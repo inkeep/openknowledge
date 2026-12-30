@@ -29,16 +29,26 @@ export interface ThisComputerBrainsShown {
   readonly refreshing: boolean;
 }
 
+function readFailed(read: { readonly isError: boolean; readonly error: unknown }): boolean {
+  return read.isError && !noAnswerFromThisComputer(read.error);
+}
+
 export function useThisComputerBrains(): ThisComputerBrainsShown {
   const list = useQuery(thisComputerBrainsReadOptions());
-  const failed = list.isError && !noAnswerFromThisComputer(list.error);
+  const failed = readFailed(list);
   const [failedLastRead, setFailedLastRead] = useState(failed);
   if (!list.isFetching && failedLastRead !== failed) setFailedLastRead(failed);
   return {
     brains:
       list.data ??
       (failed || (failedLastRead && list.isFetching)
-        ? { tryAgain: () => void list.refetch() }
+        ? {
+            tryAgain: async () => {
+              const read = await list.refetch();
+              const failedSincePress = read.errorUpdateCount > list.errorUpdateCount;
+              return { isError: failedSincePress && readFailed(read) };
+            },
+          }
         : null),
     refreshing: list.data !== undefined && list.isFetching,
   };

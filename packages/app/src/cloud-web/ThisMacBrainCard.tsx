@@ -3,7 +3,7 @@ import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { Link } from '@tanstack/react-router';
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { BrainCard } from '@/components/home/BrainCard';
 import { BrainOpened } from '@/components/home/BrainOpened';
 import { Badge } from '@/components/ui/base-badge';
@@ -24,6 +24,32 @@ export const BRAIN_BADGE_LABELS = {
   'not-found': msg`Not found`,
   unavailable: msg`Unavailable`,
 } as const satisfies Record<BrainBadge, MessageDescriptor>;
+
+function captureCardFocus(brainId: string) {
+  const card = document.querySelector<HTMLElement>(`[data-local-card="${CSS.escape(brainId)}"]`);
+  const list = card?.parentElement;
+  const trigger =
+    card?.querySelector<HTMLElement>('button[data-popup-open]') ?? card?.querySelector('a');
+  const ids = Array.from(
+    list?.querySelectorAll<HTMLElement>('[data-local-card]') ?? [],
+    (item) => item.dataset.localCard ?? '',
+  );
+  function restore(removed: boolean) {
+    if (!removed && trigger?.isConnected) {
+      trigger.focus();
+      return;
+    }
+    for (const id of focusOrder(ids, brainId, removed)) {
+      const link = document.querySelector<HTMLElement>(`[data-local-card="${CSS.escape(id)}"] a`);
+      if (link) {
+        link.focus();
+        return;
+      }
+    }
+    document.querySelector<HTMLElement>('[data-slot="arrival-heading"]')?.focus();
+  }
+  return { list, restore };
+}
 
 export function ThisMacBrainCard({
   brain,
@@ -49,11 +75,25 @@ export function ThisMacBrainCard({
     platform,
   });
   const { id: brainId, name, description, folder, availability } = brain;
+  const focused = useRef<Element | null>(null);
+  useLayoutEffect(
+    () => () => {
+      if (document.activeElement !== focused.current) return;
+      const { list, restore } = captureCardFocus(brainId);
+      queueMicrotask(() => {
+        if (list?.isConnected && document.activeElement === document.body) restore(true);
+      });
+    },
+    [brainId],
+  );
   const { badge } = brainAvailabilityShape(availability);
   const reason = unavailableReason(availability);
   return (
     <BrainCard
       data-local-card={brainId}
+      onFocusCapture={(event) => {
+        focused.current = event.target;
+      }}
       name={name}
       seed={brainId}
       title={
@@ -73,33 +113,7 @@ export function ThisMacBrainCard({
         </Link>
       }
       badge={badge === null ? null : <BrainAvailabilityBadge badge={badge} />}
-      menu={menuForBrain(brain, () => {
-        const card = document.querySelector<HTMLElement>(
-          `[data-local-card="${CSS.escape(brainId)}"]`,
-        );
-        const trigger =
-          card?.querySelector<HTMLElement>('button[data-popup-open]') ?? card?.querySelector('a');
-        const ids = Array.from(
-          card?.parentElement?.querySelectorAll<HTMLElement>('[data-local-card]') ?? [],
-          (item) => item.dataset.localCard ?? '',
-        );
-        return (removed) => {
-          if (!removed && trigger?.isConnected) {
-            trigger.focus();
-            return;
-          }
-          for (const id of focusOrder(ids, brainId, removed)) {
-            const link = document.querySelector<HTMLElement>(
-              `[data-local-card="${CSS.escape(id)}"] a`,
-            );
-            if (link) {
-              link.focus();
-              return;
-            }
-          }
-          document.querySelector<HTMLElement>('[data-slot="arrival-heading"]')?.focus();
-        };
-      })}
+      menu={menuForBrain(brain, () => captureCardFocus(brainId).restore)}
     >
       {reason === null ? null : (
         <p id={reasonId} className="text-muted-foreground text-xs">

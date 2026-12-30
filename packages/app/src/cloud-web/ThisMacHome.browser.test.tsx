@@ -2,7 +2,7 @@ import type { LocalBrainAvailability } from '@inkeep/openknowledge-core/local-ap
 import { onlineManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page as browser, userEvent } from 'vitest/browser';
 import { takeNewDocumentIntent } from '@/lib/new-doc-intent';
 import { requestArrivalFocus, resetBrainSwitchForTests } from './brain-switch';
 import {
@@ -344,7 +344,7 @@ describe('the notice for an arrival', () => {
     { state: 'while the list is read', brains: null, heading: 'Good afternoon' },
     {
       state: 'when the list could not be loaded',
-      brains: { tryAgain: vi.fn<() => void>() },
+      brains: { tryAgain: vi.fn() },
       heading: 'Good afternoon',
     },
     { state: 'with brains', brains: [localBrain('wiki', 'Wiki')], heading: 'Good afternoon' },
@@ -709,6 +709,50 @@ describe('dismissing the notice', () => {
 });
 
 describe('focus when the page changes under it', () => {
+  const fourBrains = ['Alpha', 'Beta', 'Cedar', 'Delta'].map((name, index) =>
+    localBrain(name.toLowerCase(), name, { lastOpenedAt: openedAgo((index + 1) * HOUR) }),
+  );
+
+  test.for([
+    { from: 'title', brain: 'Beta', to: 'Cedar' },
+    { from: 'More actions', brain: 'Cedar', to: 'Beta' },
+    { from: 'open menu', brain: 'Beta', to: 'Cedar' },
+  ])(
+    'moves from the $from on $brain to the title of $to when $brain leaves',
+    async ({ from, brain, to }) => {
+      const home = renderThisMacHome(thisMacHomeInputs({ brains: fourBrains }));
+      const cards = browser.getByRole('region', { name: 'Jump back in' });
+      const target =
+        from === 'title'
+          ? cards.getByRole('link', { name: brain })
+          : cards.getByRole('button', { name: `More actions for ${brain}` });
+      await expect.element(target).toBeVisible();
+      target.element().focus();
+      await expect.element(target).toHaveFocus();
+      if (from === 'open menu') {
+        await userEvent.keyboard('{ArrowDown}');
+        await expect.element(browser.getByRole('menuitem', { name: 'Settings' })).toHaveFocus();
+      }
+
+      home.update({ brains: fourBrains.filter(({ name }) => name !== brain) });
+
+      await expect.element(cards.getByRole('link', { name: 'Delta' })).toBeVisible();
+      await expect.element(cards.getByRole('link', { name: to })).toHaveFocus();
+    },
+  );
+
+  test('stays off the cards when one leaves while nothing on the page has focus', async () => {
+    const home = renderThisMacHome(thisMacHomeInputs({ brains: fourBrains }));
+    const cards = browser.getByRole('region', { name: 'Jump back in' });
+    await expect.element(cards.getByRole('link', { name: 'Beta' })).toBeVisible();
+    expect(document.activeElement).toBe(document.body);
+
+    home.update({ brains: fourBrains.filter(({ name }) => name !== 'Beta') });
+
+    await expect.element(cards.getByRole('link', { name: 'Delta' })).toBeVisible();
+    expect(document.activeElement).toBe(document.body);
+  });
+
   test('moves to the heading when brains arrive while focus is on an empty Home card', async () => {
     const home = renderThisMacHome(thisMacHomeInputs({ brains: [] }));
     await findHomeHeading('Welcome to OpenKnowledge');

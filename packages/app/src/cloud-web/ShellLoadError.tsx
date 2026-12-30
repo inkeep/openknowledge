@@ -1,6 +1,6 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { RotateCcwIcon } from 'lucide-react';
-import { type MouseEventHandler, type ReactNode, useId } from 'react';
+import { type MouseEvent, type ReactNode, useId, useState } from 'react';
 import { AppUpdateAction, AppUpdateMenuItem } from '@/components/AppUpdateRequiredBanner';
 import { Button } from '@/components/ui/base-button';
 import { DropdownMenuGroup, DropdownMenuItem } from '@/components/ui/base-dropdown-menu';
@@ -43,7 +43,9 @@ export function ShellLoadError({
 }: {
   message: ReactNode;
   guidance?: AppUpdateGuidance;
-  onRetry: MouseEventHandler<HTMLButtonElement>;
+  onRetry: (
+    event: MouseEvent<HTMLButtonElement>,
+  ) => void | Promise<void> | Promise<{ readonly isError: boolean }>;
   onFocusedRetryLeave?: () => void;
   worksOffline?: boolean;
   className?: string;
@@ -51,17 +53,32 @@ export function ShellLoadError({
   useSettingsSearchFailed();
   const online = useQueryOnline() || worksOffline;
   const retry = useHandFocusOn(() => onFocusedRetryLeave?.());
+  const [failedRetries, setFailedRetries] = useState(0);
+  async function tryAgain(event: MouseEvent<HTMLButtonElement>) {
+    const outcome = await onRetry(event);
+    if (outcome?.isError) setFailedRetries((count) => count + 1);
+  }
   return (
     <div
       data-slot="shell-load-error"
       className={cn('flex flex-col items-start gap-2 text-sm', className)}
     >
-      <ShellLoadErrorMessage message={message} guidance={guidance} online={online} />
+      <ShellLoadErrorMessage
+        key={failedRetries}
+        message={message}
+        guidance={guidance}
+        online={online}
+      />
       <div className="flex flex-wrap gap-2">
         {online && guidance?.updateBridge && (
           <AppUpdateAction bridge={guidance.updateBridge} size="sm" primary />
         )}
-        <Button ref={retry} size="sm" variant="outline-mono" onClick={onRetry}>
+        <Button
+          ref={retry}
+          size="sm"
+          variant="outline-mono"
+          onClick={(event) => void tryAgain(event)}
+        >
           <Trans>Try again</Trans>
         </Button>
       </div>

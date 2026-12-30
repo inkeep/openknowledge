@@ -2,7 +2,13 @@ import { subscriptionRetryDelayMs } from '@inkeep/openknowledge-core/collaborati
 import type { LocalBrains, LocalListedBrain } from '@inkeep/openknowledge-core/local-api';
 import type { CloudServer } from '@inkeep/openknowledge-core/names';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
-import { onlineManager, type QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  focusManager,
+  notifyManager,
+  onlineManager,
+  type QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -24,7 +30,7 @@ import {
   createLocalEndpointStandIn,
   type LocalEndpointStandIn,
 } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
-import { createQueryClient } from '@/lib/data/query-client';
+import { createQueryClient, refreshReads } from '@/lib/data/query-client';
 import {
   resetNamelessNumbersForTests,
   thisComputerBrainsReadOptions,
@@ -268,6 +274,10 @@ function refusedConnection(): Promise<ListAnswer> {
   return Promise.reject(new TypeError('Failed to fetch'));
 }
 
+async function brainReadStateRendered() {
+  await act(() => new Promise<void>((resolve) => notifyManager.schedule(resolve)));
+}
+
 async function failedReadRendered(desktop: DesktopWindow, failures: number) {
   await expect
     .poll(
@@ -275,7 +285,42 @@ async function failedReadRendered(desktop: DesktopWindow, failures: number) {
         desktop.queries.getQueryState(thisComputerBrainsReadOptions().queryKey)?.errorUpdateCount,
     )
     .toBe(failures);
-  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  await brainReadStateRendered();
+}
+
+function recordNewAlerts(): Element[] {
+  const alerts: Element[] = [];
+  const observer = new MutationObserver((changes) => {
+    for (const added of changes.flatMap(({ addedNodes }) => [...addedNodes]))
+      if (added instanceof Element)
+        alerts.push(
+          ...(added.matches('[role="alert"]') ? [added] : []),
+          ...added.querySelectorAll('[role="alert"]'),
+        );
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  onTestFinished(() => observer.disconnect());
+  return alerts;
+}
+
+async function showFailedListInBothPlaces() {
+  const desktop = openDesktopWindow();
+  desktop.answerListFailure();
+  renderInWindow(
+    desktop.queries,
+    <>
+      <Sidebar>
+        <ThisMacBrainList {...listInputs()} />
+      </Sidebar>
+      <ThisMacHomeScreen {...homeInputs()} />
+    </>,
+  );
+  await waitForInitialBrainReads(desktop);
+  await failedReadRendered(desktop, 2);
+  const places = { Home: page.getByRole('main'), Sidebar: page.getByRole('navigation') };
+  await expect.element(places.Home.getByRole('alert')).toHaveTextContent(COULD_NOT_LOAD);
+  await expect.element(places.Sidebar.getByRole('alert')).toHaveTextContent(COULD_NOT_LOAD);
+  return { desktop, places };
 }
 
 const atlas = localBrain('brn_atlas', 'Atlas', { lastOpenedAt: '2026-11-14T10:00:00.000Z' });
@@ -1301,6 +1346,8 @@ test('a failed read with no list says the brains could not be loaded, as Home do
   expect(sidebar().getByRole('button', { name: 'New brain' })).toBeInTheDocument();
 
   await waitForInitialBrainReads(desktop);
+  await failedReadRendered(desktop, 2);
+  const newAlerts = recordNewAlerts();
   const retry = Promise.withResolvers<ListAnswer>();
   desktop.answer(() => retry.promise);
   await userEvent.click(sidebar().getByRole('button', { name: 'Try again' }));
@@ -1312,6 +1359,100 @@ test('a failed read with no list says the brains could not be loaded, as Home do
   await expect.poll(rowNames).toEqual(['Atlas']);
   await waitFor(() => expect(cardNames()).toEqual(['Atlas']));
   expect(screen.queryByRole('alert')).toBeNull();
+  expect(newAlerts).toHaveLength(0);
+});
+
+test.for([
+  { pressed: 'Home', other: 'Sidebar' },
+  { pressed: 'Sidebar', other: 'Home' },
+] as const)(
+  '$pressed repeats the alert once for each press there that fails and keeps focus on Try again, and $other keeps its alert',
+  async ({ pressed, other }) => {
+    const { desktop, places } = await showFailedListInBothPlaces();
+    const alert = places[pressed].getByRole('alert');
+    const first = alert.element();
+    const otherAlert = places[other].getByRole('alert').element();
+    const retry = places[pressed].getByRole('button', { name: 'Try again' }).element();
+    retry.focus();
+    expect(retry).toHaveFocus();
+    const newAlerts = recordNewAlerts();
+
+    const answer = Promise.withResolvers<ListAnswer>();
+    desktop.answer(() => answer.promise);
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => desktop.listReads()).toBe(3);
+    await brainReadStateRendered();
+    expect(retry).toHaveFocus();
+    expect(alert.element()).toBe(first);
+
+    answer.resolve(listFailure());
+    await failedReadRendered(desktop, 3);
+    await expect.poll(() => alert.element()).not.toBe(first);
+    expect(retry).toHaveFocus();
+    expect(alert.element()).toHaveTextContent(COULD_NOT_LOAD);
+    expect(newAlerts).toHaveLength(1);
+
+    const second = alert.element();
+    desktop.answerListFailure();
+    await userEvent.keyboard('{Enter}');
+    await failedReadRendered(desktop, 4);
+    await expect.poll(() => alert.element()).not.toBe(second);
+    expect(retry).toHaveFocus();
+    expect(places[other].getByRole('alert').element()).toBe(otherAlert);
+    expect(newAlerts).toHaveLength(2);
+  },
+);
+
+test('a read that fails without a press leaves the alerts on Home and in the sidebar as they are', async () => {
+  const { desktop, places } = await showFailedListInBothPlaces();
+  const alerts = [places.Home, places.Sidebar].map((place) => place.getByRole('alert'));
+  const shown = alerts.map((alert) => alert.element());
+  const newAlerts = recordNewAlerts();
+
+  desktop.endpoint.sendEvent('brains');
+  await failedReadRendered(desktop, 3);
+  onTestFinished(() => focusManager.setFocused(undefined));
+  act(() => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await failedReadRendered(desktop, 4);
+
+  expect(newAlerts).toHaveLength(0);
+  for (const [index, alert] of alerts.entries()) expect(alert.element()).toBe(shown[index]);
+});
+
+test('a retry that a newer read replaces puts up no new alert before that read loads the brains', async () => {
+  const { desktop, places } = await showFailedListInBothPlaces();
+  const newAlerts = recordNewAlerts();
+  const replaced = Promise.withResolvers<ListAnswer>();
+  desktop.answer(() => replaced.promise);
+  await places.Sidebar.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => desktop.listReads()).toBe(3);
+
+  const newer = Promise.withResolvers<ListAnswer>();
+  desktop.answer(() => newer.promise);
+  refreshReads(desktop.queries, [thisComputerBrainsReadOptions().queryKey]);
+  await expect.poll(() => desktop.listReads()).toBe(4);
+  await brainReadStateRendered();
+  await expect.element(places.Sidebar.getByRole('alert')).toHaveTextContent(COULD_NOT_LOAD);
+  newer.resolve({ items: [atlas], nextCursor: null });
+
+  await expect.poll(rowNames).toEqual(['Atlas']);
+  expect(newAlerts).toHaveLength(0);
+});
+
+test('a retry that gets no answer goes back to the placeholders without a new alert first', async () => {
+  const { desktop, places } = await showFailedListInBothPlaces();
+  const newAlerts = recordNewAlerts();
+
+  desktop.answer(refusedConnection);
+  await places.Sidebar.getByRole('button', { name: 'Try again' }).click();
+  await failedReadRendered(desktop, 3);
+
+  await expect.poll(() => screen.queryAllByRole('alert')).toHaveLength(0);
+  expect(placeholderRows()).toHaveLength(3);
+  expect(newAlerts).toHaveLength(0);
 });
 
 test('keeps focus on the Brains label after a keyboard retry loads this computer’s brains', async () => {
