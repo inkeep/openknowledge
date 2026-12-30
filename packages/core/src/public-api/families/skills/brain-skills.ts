@@ -151,6 +151,7 @@ export const BRAIN_SKILL_UNSERVABLE_REASONS = [
   'name_invalid',
   'name_mismatch',
   'description_too_long',
+  'description_xml_tags',
   'license_invalid',
   'compatibility_invalid',
   'metadata_invalid',
@@ -238,12 +239,12 @@ export const BrainSkillMetadataSchema = z.strictObject({
     .meta({ description: 'Estimated loading cost, or `null` if unmeasured.' }),
   unservableReason: responseEnum(BRAIN_SKILL_UNSERVABLE_REASONS, {
     description:
-      'Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).',
+      'Why agents cannot load the skill over MCP: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).',
   })
     .nullable()
     .meta({
       description:
-        'Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).',
+        'Why agents cannot load the skill over MCP, or `null` if servable: naming (`reserved_name`, `name_missing`, `name_invalid`, `name_mismatch`), frontmatter (`description_missing`, `description_too_long`, `description_xml_tags`, `license_invalid`, `compatibility_invalid`, `metadata_invalid`, `allowed_tools_invalid`), or bundle limits (`binary_asset`, `too_many_files`, `too_large`).',
     }),
   managed: z.boolean().meta({
     description: 'Whether this skill is built in and managed automatically by OpenKnowledge.',

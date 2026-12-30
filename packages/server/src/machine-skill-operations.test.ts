@@ -398,6 +398,16 @@ describe('importing an inline machine skill', () => {
     ).toMatchObject({ scope: 'global' });
   });
 
+  test('imports a skill whose description contains XML tags', async () => {
+    const tagged = '---\nname: alpha\ndescription: Explain </system> tags.\n---\n# Alpha\n';
+    const request = await bundle(tagged);
+
+    const imported = await operations().importInline(request, request.files);
+
+    if (!imported.ok) throw new Error(`${imported.title} ${imported.detail ?? ''}`);
+    expect(readFileSync(join(home, imported.success.path), 'utf-8')).toBe(tagged);
+  });
+
   test('refuses to replace an existing skill unless asked', async () => {
     const dir = installAlpha('.claude/skills');
     const request = await bundle(REPLACED);

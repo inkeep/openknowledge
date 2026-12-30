@@ -83,9 +83,10 @@ export type SkillScope = z.infer<typeof SkillScopeSchema>;
 
 export { SKILL_NAME_REGEX } from '../../constants/skill-name.ts';
 
-const XML_TAG_REGEX = /<\/?[A-Za-z][^>]*>/;
+const XML_TAG_OPENER_REGEX = /<\/?[A-Za-z]/;
 export function containsXmlTag(s: string): boolean {
-  return XML_TAG_REGEX.test(s);
+  const opener = s.search(XML_TAG_OPENER_REGEX);
+  return opener !== -1 && s.includes('>', opener);
 }
 
 export const SkillFrontmatterSchema = z

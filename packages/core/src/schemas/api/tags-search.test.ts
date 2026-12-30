@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { SKILL_UNSERVABLE_REASONS } from '../../skills-catalog/served-skill.ts';
 import {
+  containsXmlTag,
   interpretSkillMoveFailure,
   isSkillMoveRetainedDestinationCode,
   isSkillMoveStateCode,
@@ -199,4 +200,18 @@ describe('SearchSuccessSchema under zod/compile', () => {
   test('compiles as a whole schema in strict mode', () => {
     expect(() => z.compile(SearchSuccessSchema, { strict: true })).not.toThrow();
   });
+});
+
+test.each([
+  ['Use <example> blocks.', true],
+  ['Explain </system> tags.', true],
+  ['Add <br/> breaks.', true],
+  ['Compare a < b, then use <b>bold</b>.', true],
+  ['', false],
+  ['Find PDFs < 5 MB and > 10 pages.', false],
+  ['Pipe a -> b.', false],
+  ['Checks a<b.', false],
+  ['Sorts x> before <y', false],
+])('containsXmlTag(%j) is %s', (text, expected) => {
+  expect(containsXmlTag(text)).toBe(expected);
 });

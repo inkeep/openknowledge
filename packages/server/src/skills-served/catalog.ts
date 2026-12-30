@@ -4,6 +4,7 @@ import {
   BUILTIN_SKILL_VERSION_KEY,
   builtinSkillContentHash,
   classifySkillServability,
+  containsXmlTag,
   estimateSkillCost,
   formatDocumentVersion,
   groupSkillsByIdentity,
@@ -15,6 +16,7 @@ import {
   SKILL_SERVE_MAX_FILES,
   type SkillCostTiers,
   type SkillHostId,
+  type SkillServability,
   type SkillUnservableReason,
   skillFileDigest,
 } from '@inkeep/openknowledge-core';
@@ -252,6 +254,18 @@ function statedDescription(skillMd: string): { description?: string } {
   return typeof description === 'string' && description.trim() !== '' ? { description } : {};
 }
 
+function servabilityOverMcp(
+  classified: SkillServability,
+  servesBuiltinSkillCopies: boolean,
+): SkillServability {
+  if (!classified.servable) return classified;
+  if (classified.name === BUNDLE_SKILL_NAME.discovery && !servesBuiltinSkillCopies)
+    return { servable: false, reason: 'reserved_name' };
+  if (containsXmlTag(classified.description))
+    return { servable: false, reason: 'description_xml_tags' };
+  return classified;
+}
+
 async function readSkill(
   readFile: (path: string) => Promise<string>,
   folder: SkillFolder,
@@ -290,12 +304,7 @@ async function readSkill(
     totalBytes,
     hasBinaryAsset: folder.hasBinaryAsset,
   });
-  const servability =
-    classified.servable &&
-    classified.name === BUNDLE_SKILL_NAME.discovery &&
-    !servesBuiltinSkillCopies
-      ? { servable: false as const, reason: 'reserved_name' as const }
-      : classified;
+  const servability = servabilityOverMcp(classified, servesBuiltinSkillCopies);
   const size =
     classified.servable && texts.size === folder.files.length
       ? estimateSkillCost({
