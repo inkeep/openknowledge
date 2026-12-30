@@ -47,7 +47,6 @@ export interface DirectBrainMemberSeed {
 export function directBrainMembers(
   callerRole: BrainRole,
   roster: readonly DirectBrainMemberSeed[],
-  actorUserId?: string,
 ) {
   return roster.map((member) => ({
     kind: 'member' as const,
@@ -57,12 +56,6 @@ export function directBrainMembers(
     etag: '"role-1"',
     createdAt: null,
     updatedAt: null,
-    ...brainMemberCapabilities({
-      callerStanding: 'member',
-      callerRole,
-      actorUserId,
-      roster,
-      member,
-    }),
+    ...brainMemberCapabilities({ callerStanding: 'member', callerRole, roster, member }),
   }));
 }

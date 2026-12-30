@@ -22,20 +22,6 @@ export type BrainMemberChange =
   | { readonly kind: 'update'; readonly role: BrainRole }
   | { readonly kind: 'remove' };
 
-const ROLE_RANK = { viewer: 0, editor: 1, owner: 2 } satisfies Record<BrainRole, number>;
-
-export function isBrainRoleSelfPromotion(
-  actorUserId: string,
-  member: BrainAssignment,
-  change: BrainMemberChange,
-): boolean {
-  return (
-    actorUserId === member.userId &&
-    change.kind === 'update' &&
-    ROLE_RANK[change.role] > ROLE_RANK[member.role]
-  );
-}
-
 export type BrainMemberChangePermission = Extract<
   BrainActionPermission,
   'can_share' | 'can_manage_owners'

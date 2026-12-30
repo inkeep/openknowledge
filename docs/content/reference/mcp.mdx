@@ -598,7 +598,7 @@ Find a recipient with `members` and `list_workspace`. Search by name or email wi
 
 Before changing a role or share, read the current access. Use the correct `etag` as `ifMatch`.
 
-- For a brain role, use the person's direct role from `get` or `list`. Only Owners can change Owner roles. You can lower your own role unless you're the only Owner, but you can't raise it or add yourself.
+- For a brain role, use the person's direct role from `get` or `list`. Only Owners can change Owner roles.
 - For a direct share, use the `etag` in the recipient's `direct` field. Removing a share can leave inherited access in place.
 - For general access, use the top-level `etag` from `share` with `list`. In a Private brain in a Team workspace, `generalAccess: "workspace"` opens this file to all current and future workspace members. Set `restricted` to clear it. A Team brain still grants workspace access.
 

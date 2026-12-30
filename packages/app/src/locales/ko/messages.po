@@ -12588,9 +12588,6 @@ msgstr "접근 권한을 잃는 사람은 자동으로 초대되거나 다시 �
 msgid "People who lose access aren't invited or re-added automatically. You can add people to {0} after the transfer."
 msgstr "접근 권한을 잃는 사람은 자동으로 초대되거나 다시 추가되지 않습니다. 이전한 후 {0}에 사람을 추가할 수 있습니다."
 
-msgid "People who will keep direct access"
-msgstr "직접 접근 권한을 유지할 사람"
-
 msgid "People with a Google Workspace account at an approved domain can join this workspace as members, without an invitation. Members at an approved domain can also invite others from the same domain."
 msgstr "승인된 도메인의 Google Workspace 계정이 있는 사람은 초대 없이 이 워크스페이스에 멤버로 참여할 수 있습니다. 승인된 도메인의 멤버는 같은 도메인의 다른 사람도 초대할 수 있습니다."
 

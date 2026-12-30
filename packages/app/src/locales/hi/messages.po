@@ -12588,9 +12588,6 @@ msgstr "पहुँच खोने वाले लोगों को अप�
 msgid "People who lose access aren't invited or re-added automatically. You can add people to {0} after the transfer."
 msgstr "पहुँच खोने वाले लोगों को अपने-आप आमंत्रित नहीं किया जाता या दोबारा नहीं जोड़ा जाता। ट्रांसफ़र के बाद आप {0} में लोगों को जोड़ सकते हैं।"
 
-msgid "People who will keep direct access"
-msgstr "जिन लोगों की सीधी पहुँच बनी रहेगी"
-
 msgid "People with a Google Workspace account at an approved domain can join this workspace as members, without an invitation. Members at an approved domain can also invite others from the same domain."
 msgstr "स्वीकृत डोमेन पर Google Workspace खाते वाले लोग आमंत्रण के बिना सदस्य के रूप में इस कार्यक्षेत्र से जुड़ सकते हैं। स्वीकृत डोमेन के सदस्य उसी डोमेन के दूसरे लोगों को भी आमंत्रित कर सकते हैं।"
 

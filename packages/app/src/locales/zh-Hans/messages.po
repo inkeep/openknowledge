@@ -12588,9 +12588,6 @@ msgstr "失去访问权限的人员不会被自动邀请或重新添加。"
 msgid "People who lose access aren't invited or re-added automatically. You can add people to {0} after the transfer."
 msgstr "失去访问权限的人员不会被自动邀请或重新添加。转移后，你可以向 {0} 添加人员。"
 
-msgid "People who will keep direct access"
-msgstr "将保留直接访问权限的人员"
-
 msgid "People with a Google Workspace account at an approved domain can join this workspace as members, without an invitation. Members at an approved domain can also invite others from the same domain."
 msgstr "拥有已批准域名的 Google Workspace 账号的人，无需邀请即可以成员身份加入此工作区。已批准域名的成员也可以邀请同一域名的其他人。"
 
