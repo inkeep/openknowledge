@@ -531,7 +531,7 @@ describe('a new chat whose connection drops before the answer, on a host that an
 
   function newChat(
     client: AgentThreadClient,
-    options?: { stillWanted?: () => boolean; repeatSignal?: AbortSignal; clickedAt?: number },
+    options?: Parameters<AgentThreadClient['createThread']>[2],
   ): Promise<ThreadInfo> {
     return client.createThread(
       { agent: { source: 'custom', id: 'echo' }, prompt: 'summarize the notes' },
@@ -583,9 +583,10 @@ describe('a new chat whose connection drops before the answer, on a host that an
     expect((settled.error as ThreadChannelUnavailableError).code).toBe('channel-dropped');
   }
 
-  test('is sent again with the same submission id once the host is back, and resolves with the chat the host answers', async () => {
+  test('is sent again with the same submission id and the same claim once the host is back, and resolves with the chat the host answers', async () => {
     const { client, socket } = connectedClient(ANSWERS_REPEATS);
-    const outcome = track(newChat(client));
+    const claim = vi.fn(() => false).mockReturnValueOnce(true);
+    const outcome = track(newChat(client, { claim }));
     await flush();
     const [first] = createFrames(socket);
     expect(first?.submissionId).toBeTypeOf('string');
@@ -1592,6 +1593,45 @@ test('opening a saved chat and resuming it each report the wait since their clic
     expect.objectContaining({ entryPoint: 'resume', msFromClickToSettled: 250 }),
   ]);
 });
+
+test.each([
+  {
+    request: 'a message',
+    op: 'prompt',
+    start: (client: AgentThreadClient, claim: () => boolean): Promise<unknown> =>
+      client.promptAndConfirm('t1', 'hello', undefined, undefined, undefined, claim),
+  },
+  {
+    request: 'a new chat',
+    op: 'create',
+    start: (client: AgentThreadClient, claim: () => boolean): Promise<unknown> =>
+      client.createThread({ agent: { source: 'custom', id: 'echo' } }, undefined, { claim }),
+  },
+])(
+  '$request is claimed when it is about to leave, not while it waits for the host, and stays here when somebody else has it',
+  async ({ op, start }) => {
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const client = newClient();
+    client.setUrl('ws://project-a/collab/thread');
+    const socket = latestSocket();
+    const claim = vi.fn(() => false);
+    track(start(client, claim));
+    await flush();
+    expect(claim).not.toHaveBeenCalled();
+
+    socket.open();
+    await flush();
+    expect(claim).not.toHaveBeenCalled();
+
+    socket.receive({ op: 'threads', threads: [info] });
+    await vi.waitFor(() => expect(claim).toHaveBeenCalledTimes(1));
+    expect(socket.sent.map((frame) => frame.op)).not.toContain(op);
+
+    claim.mockReturnValue(true);
+    track(start(client, claim));
+    await vi.waitFor(() => expect(socket.sent.map((frame) => frame.op)).toContain(op));
+  },
+);
 
 describe('requests waiting on a connection that drops', () => {
   test.each(WAITING_REQUESTS)(

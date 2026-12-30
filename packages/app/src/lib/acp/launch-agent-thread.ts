@@ -34,7 +34,8 @@ import {
 } from '@/lib/acp/thread-draft-storage';
 import { threadInstallFailureCopy } from '@/lib/acp/thread-install-failure-copy';
 import { threadChannelUnavailableCopy } from '@/lib/acp/thread-refusal-copy';
-import { holdFirstMessage, worthHolding } from '@/lib/acp/unsent-first-message';
+import { asksQuestion, holdFirstMessage, worthHolding } from '@/lib/acp/unsent-first-message';
+import { saveUnsentQuestion } from '@/lib/acp/unsent-questions';
 import { getBrainScopeSignal, getShownBrain, type ShownBrain } from '@/lib/brain-scope';
 import { placeStorageScope } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
@@ -156,6 +157,7 @@ export type AgentThreadLaunchRequest = {
   readonly clickedAt?: number;
   readonly entryPoint?: ChatEntryPoint;
   readonly onFailure?: (message: string, failure: ThreadLaunchFailure) => void;
+  readonly claim?: () => boolean;
   readonly onCreated?: (info: ThreadInfo) => void;
   readonly onClosedWhileStarting?: () => void;
   readonly stillWanted?: () => boolean;
@@ -191,6 +193,7 @@ export function launchAgentThread({
   clickedAt,
   entryPoint,
   onFailure,
+  claim,
   onCreated,
   onClosedWhileStarting,
   stillWanted,
@@ -242,8 +245,11 @@ export function launchAgentThread({
         ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}),
       },
       (info) => {
-        if (firstMessage !== null && worthHolding(firstMessage) && !scope.aborted)
-          holdFirstMessage(info.threadId, firstMessage);
+        if (firstMessage !== null && worthHolding(firstMessage)) {
+          if (draftScope !== undefined && asksQuestion(firstMessage))
+            saveUnsentQuestion({ scope: draftScope, threadId: info.threadId }, true);
+          if (!scope.aborted) holdFirstMessage(info.threadId, firstMessage);
+        }
         onCreated?.(info);
       },
       {
@@ -251,6 +257,7 @@ export function launchAgentThread({
         clickedAt,
         ...(entryPoint === undefined ? {} : { entryPoint }),
         ...(stillWanted === undefined ? {} : { stillWanted }),
+        ...(claim === undefined ? {} : { claim }),
         onClosedWhileStarting: () => {
           closedWhileStarting = true;
           onClosedWhileStarting?.();

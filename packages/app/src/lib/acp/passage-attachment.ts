@@ -5,6 +5,7 @@ import {
   isValidPassageNoteMentions,
   PASSAGE_NOTE_MAX_NAME_LENGTH,
   type PassageNoteMention,
+  passageNoteText,
   THREAD_DOCUMENT_PATH,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
@@ -107,4 +108,8 @@ export function commentPassageAttachment(documentPath: string, text: string): Pa
 
 export function isPassageAttachment(part: AttachmentPart): part is PassageAttachment {
   return part.kind === 'blob' && part.textPayload && part.source !== undefined;
+}
+
+export function asksAboutPassage(part: AttachmentPart): part is PassageAttachment {
+  return isPassageAttachment(part) && passageNoteText(part.note) !== undefined;
 }

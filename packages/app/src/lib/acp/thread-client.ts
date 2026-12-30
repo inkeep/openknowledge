@@ -983,6 +983,7 @@ export class AgentThreadClient {
       readonly clickedAt?: number;
       readonly entryPoint?: ChatEntryPoint;
       readonly holdArrivals?: boolean;
+      readonly claim?: () => boolean;
       readonly onClosedWhileStarting?: () => void;
     } = {},
   ): Promise<ThreadInfo> {
@@ -1002,9 +1003,12 @@ export class AgentThreadClient {
     const releaseDelivery = (): Promise<void> =>
       releaseFolderHold(bridge, { draftId: attachmentDraftId, deliveryId });
     const wanted = options.stillWanted?.() !== false;
-    if (!wanted || !this.handshakeReady()) {
+    const ready = this.handshakeReady();
+    if (!wanted || !ready || options.claim?.() === false) {
       await releaseDelivery();
-      throw wanted ? new ThreadChannelUnavailableError() : new ThreadLaunchAbandonedError();
+      throw wanted && !ready
+        ? new ThreadChannelUnavailableError()
+        : new ThreadLaunchAbandonedError();
     }
     const submissionId = crypto.randomUUID();
     const capabilities = this.attachmentCapabilities();
@@ -1229,8 +1233,17 @@ export class AgentThreadClient {
     attachments?: readonly AttachmentPart[],
     shownAs?: string,
     resendOfSeq?: number,
+    claim?: () => boolean,
   ): Promise<PromptReceipt> {
-    return this.confirmMessage('prompt', threadId, content, attachments, shownAs, resendOfSeq);
+    return this.confirmMessage(
+      'prompt',
+      threadId,
+      content,
+      attachments,
+      shownAs,
+      resendOfSeq,
+      claim,
+    );
   }
 
   steerAndConfirm(
@@ -1248,12 +1261,22 @@ export class AgentThreadClient {
     attachments?: readonly AttachmentPart[],
     shownAs?: string,
     resendOfSeq?: number,
+    claim?: () => boolean,
   ): Promise<PromptReceipt> {
     return this.queueTurn<PromptReceipt>(
       'message',
       threadId,
       (stillHere) =>
-        this.messageAndConfirm(op, threadId, content, stillHere, attachments, shownAs, resendOfSeq),
+        this.messageAndConfirm(
+          op,
+          threadId,
+          content,
+          stillHere,
+          attachments,
+          shownAs,
+          resendOfSeq,
+          claim,
+        ),
       () => ({ kind: 'not-sent' }),
     );
   }
@@ -1307,6 +1330,7 @@ export class AgentThreadClient {
     attachments?: readonly AttachmentPart[],
     shownAs?: string,
     resendOfSeq?: number,
+    claim?: () => boolean,
   ): Promise<PromptReceipt> {
     this.connectNow();
     try {
@@ -1324,6 +1348,7 @@ export class AgentThreadClient {
     }
     if (!stillHere() || generation !== this.getConnectionGeneration() || !this.handshakeReady())
       return { kind: 'not-sent' };
+    if (claim?.() === false) return { kind: 'not-sent' };
     this.reqCounter += 1;
     const reqId = `${op}-${this.reqCounter}`;
     const hasAttachments = attachments !== undefined && attachments.length > 0;
@@ -1410,7 +1435,7 @@ export class AgentThreadClient {
         'held-take',
         { reqId, threadId, timeoutMs: HELD_TAKE_TIMEOUT_MS },
         (ending) => {
-          if (ending.kind !== 'answered') {
+          if (ending.kind !== 'answered' || !this.isChatOpen(threadId)) {
             resolve(false);
             return;
           }
@@ -1530,6 +1555,11 @@ export class AgentThreadClient {
     });
     this.send(frame(reqId));
     return answered;
+  }
+
+  private isChatOpen(threadId: string): boolean {
+    const info = this.threads.get(threadId)?.info;
+    return info !== undefined && (info.archived !== true || this.openedArchived.has(threadId));
   }
 
   closeThread(threadId: string): void {

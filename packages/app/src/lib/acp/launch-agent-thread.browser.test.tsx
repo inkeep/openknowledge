@@ -20,6 +20,7 @@ import {
   threadDraftPlace,
 } from './thread-draft-storage';
 import { isFirstMessageHeld } from './unsent-first-message';
+import { hasUnsentQuestion } from './unsent-questions';
 
 const host = vi.hoisted(() => ({
   launches: [] as Array<{ resolve: (info: { threadId: string }) => void }>,
@@ -110,8 +111,9 @@ test("a chat that starts after its brain was left keeps the shown brain's unsent
   });
 });
 
-test('a chat keeps the message it was started with only while its brain is shown', async () => {
+test('a chat keeps the message it was started with only while its brain is shown, and that it may be unsent for that brain', async () => {
   enterNewBrain('Atlas');
+  const atlas = getShownBrain();
   const kept = launchAgentThread({
     agent: { source: 'registry', id: 'claude-acp' },
     prompt: 'Summarize the notes',
@@ -133,6 +135,10 @@ test('a chat keeps the message it was started with only while its brain is shown
   await expect(left).resolves.toBe('started');
 
   expect(isFirstMessageHeld('atlas-later-chat')).toBe(false);
+  for (const chat of ['atlas-chat', 'atlas-later-chat']) {
+    expect(hasUnsentQuestion(threadDraftPlace(chat, atlas))).toBe(true);
+    expect(hasUnsentQuestion(threadDraftPlace(chat, getShownBrain()))).toBe(false);
+  }
 });
 
 test('a draft handed to a chat that starts after its brain was left is saved in that brain, not the brain shown', async () => {

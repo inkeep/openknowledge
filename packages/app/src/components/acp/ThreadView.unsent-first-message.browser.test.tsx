@@ -564,10 +564,12 @@ test('a discarded first message stays gone once the agent is ready', async () =>
   await userEvent.click(within(bar).getByRole('button', { name: 'Discard' }));
 
   await waitFor(() => expect(unsentBar()).toBeNull());
+  expect(shownMessages()).toEqual([]);
   await deliver(info, spawning, ready);
   await waitFor(() => expect(composer()).toBeDefined());
   expect(unsentBar()).toBeNull();
   expect(framesOf('prompt')).toHaveLength(0);
+  expect(shownMessages()).toEqual([]);
 });
 
 test('discarding in a chat whose agent exited moves focus to starting a new chat', async () => {

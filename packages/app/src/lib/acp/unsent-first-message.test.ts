@@ -1,8 +1,13 @@
 import type {
+  AttachmentPart,
   ThreadEvent,
   ThreadInfo,
   ThreadStatus,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type {
+  ChatAttachmentRequest,
+  ChatAttachmentResult,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { OK_THREAD_SURFACE_PREAMBLE } from '@inkeep/openknowledge-core/handoff';
 import { setupI18n } from '@lingui/core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -353,11 +358,44 @@ describe('a held first message', () => {
       attachmentDraftId: undefined,
     } as unknown as Pick<ThreadInfo, 'threadId' | 'agent' | 'attachmentDraftId'>;
 
-    sendHeldFirstMessageInNewChat(chat, client as never, launch, 0);
+    sendHeldFirstMessageInNewChat(chat, client as never, launch, 0, {
+      take: () => true,
+      release: () => {},
+    });
     switchBrainScope({ brainPath: '/brains/another' });
     await answered;
 
     expect(launched.map((request) => request.prompt)).toEqual([message.content]);
     expect(launched[0]?.stillWanted?.()).toBe(true);
+  });
+
+  test('a question whose files cannot be copied for a new chat is let go when another window has settled it', async () => {
+    vi.stubGlobal('window', {});
+    const path = `/uploads/${crypto.randomUUID()}/${'a'.repeat(64)}/plan.pdf`;
+    const file = { kind: 'path', path, name: 'plan.pdf', attachmentKind: 'file', sizeBytes: 1 };
+    holdFirstMessage('chat-1', { ...message, attachments: [file as AttachmentPart] });
+    const client = {
+      promptAndConfirm: async () => ({ kind: 'sent' as const }),
+      getRosterCount: () => 1,
+      refreshThreads: async () => [],
+      attachmentChannel: () => ({
+        dispatch: async ({ kind }: ChatAttachmentRequest): Promise<ChatAttachmentResult> =>
+          kind === 'create'
+            ? { ok: true, kind, draftId: 'new-draft', directory: '/drafts/new-draft' }
+            : { ok: false, reason: 'unreadable' },
+      }),
+    };
+    const chat = {
+      threadId: 'chat-1',
+      agent: { source: 'registered', id: 'agent-1', name: 'Agent' },
+      attachmentDraftId: undefined,
+    } as unknown as Pick<ThreadInfo, 'threadId' | 'agent' | 'attachmentDraftId'>;
+
+    sendHeldFirstMessageInNewChat(chat, client as never, () => expect.unreachable(), 0, {
+      take: () => expect.unreachable(),
+      release: () => dropFirstMessage('chat-1'),
+    });
+
+    await vi.waitFor(() => expect(isFirstMessageHeld('chat-1')).toBe(false));
   });
 });

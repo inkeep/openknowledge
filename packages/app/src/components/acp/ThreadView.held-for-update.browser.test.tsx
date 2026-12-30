@@ -3,10 +3,15 @@ import type {
   ThreadEvent,
   ThreadInfo,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { readThreadDraft, resetStagedThreadDrafts } from '@/lib/acp/thread-draft-staging';
+import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import {
+  hasThreadDraft,
+  readThreadDraft,
+  resetStagedThreadDrafts,
+} from '@/lib/acp/thread-draft-staging';
 import {
   dropThreadSocket,
   echoThread,
@@ -132,6 +137,19 @@ test('a take the connection drops before answering is asked again once it reconn
 
   await waitFor(() => expect(readThreadDraft(info.threadId)?.text).toBe('Check the parser first'));
   expect(framesOf('held_staged')).toEqual([{ op: 'held_staged', threadId: info.threadId, reqId }]);
+});
+
+test('messages that arrive after their chat was closed stay with the server', async () => {
+  const info = echoThread({ status: 'exited', archived: true, heldAfterUpdate: 1 });
+  mountThread(info, [{ kind: 'status', status: 'exited', ts: 1 }]);
+  const reqId = await nextFrame('held_take', 1);
+
+  await act(async () => getAgentThreadClient().closeThread(info.threadId));
+  const messages: QueuedMessage[] = [{ id: 'q1', content: 'Check the parser first', ts: 2 }];
+  await receive({ op: 'held_taken', reqId, threadId: info.threadId, messages });
+
+  expect(hasThreadDraft(info.threadId)).toBe(false);
+  expect(framesOf('held_staged')).toEqual([]);
 });
 
 test('a chat with nothing held after an update never asks to take it', async () => {

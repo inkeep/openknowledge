@@ -19,6 +19,8 @@ import {
   composeThreadCreatePrompt,
   OK_BRAIN_SKILL_POINTER,
   OK_TERMINAL_SURFACE_PREAMBLE,
+  OK_THREAD_SURFACE_PREAMBLE,
+  replaceRequest,
   TERMINAL_INLINE_PROMPT_BUDGET,
   withBrainName,
   withSkillPointer,
@@ -1226,6 +1228,83 @@ test('a request too long for the link even alone is not pushed out by a passage 
   expect(assembleHandoffPrompt({ ...page, instruction, selection: anchored(HINDI_PASSAGE) })).toBe(
     alone,
   );
+});
+
+const inChat = { target: 'claude-code', transport: 'chat' } as const;
+const toChatAgent = (directive: string) =>
+  `${OK_THREAD_SURFACE_PREAMBLE} ${withSkillPointer(directive)}`;
+
+test.for([
+  {
+    place: 'a page whose passage quotes the same words',
+    promptFor: (instruction: string, mentions: readonly string[]) =>
+      toChatAgent(
+        assembleHandoffPrompt({
+          ...inChat,
+          scope: 'doc',
+          docRelativePath: 'Plan.md',
+          selection: { kind: 'inline', markdown: '> Is one enough?' },
+          instruction,
+          mentions,
+        }).replaceAll(/passage-[\da-f]{8}/g, 'passage-12345678'),
+      ),
+  },
+  {
+    place: 'a folder',
+    promptFor: (instruction: string, mentions: readonly string[]) =>
+      toChatAgent(
+        assembleHandoffPrompt({
+          ...inChat,
+          scope: 'folder',
+          folderRelativePath: 'trips',
+          instruction,
+          mentions,
+        }),
+      ),
+  },
+  { place: 'a chat without a brain', promptFor: composeThreadCreatePrompt },
+])(
+  'replacing the request in the prompt for $place keeps what does not belong to it',
+  ({ promptFor }) => {
+    const others = ['Tools.md'];
+    for (const request of ['Is one enough?', 'Is one enough?\n\nFor both of us?'])
+      for (const next of ['Is one enough for tonight?', ' Is $& enough?\n\nOr two? '])
+        expect(replaceRequest(promptFor(request, others), request, next)).toBe(
+          promptFor(next, others),
+        );
+
+    for (const [before, after, mentioned] of [
+      ['Read @notes/plan.md.', 'Read @notes/budget.md.', 'notes/plan.md'],
+      ['Read @plan.md', 'Read @plan.mdx', 'plan.md'],
+      ['Read @My Plan.md first', 'Read it first', 'My Plan.md'],
+      ['Read @Tools.md-old.md', 'Read it', 'Tools.md-old.md'],
+      ['Read @~plan.md first', 'Read it first', '~plan.md'],
+      ['Read @$plan.md first', 'Read it first', '$plan.md'],
+    ] as const)
+      for (const kept of [[], others])
+        expect(replaceRequest(promptFor(before, [...kept, mentioned]), before, after)).toBe(
+          promptFor(after, kept),
+        );
+
+    for (const mentioned of ['plan.md', '~plan.md', '$plan.md'])
+      expect(
+        replaceRequest(
+          promptFor(`Read @${mentioned}`, [mentioned]),
+          `Read @${mentioned}`,
+          `Read @${mentioned} first`,
+        ),
+      ).toBe(promptFor(`Read @${mentioned} first`, [mentioned]));
+  },
+);
+
+test('a request that a prompt does not carry whole is not replaced in it', () => {
+  const prompt = assembleHandoffPrompt({
+    ...inChat,
+    scope: 'project',
+    instruction: 'Is one …',
+    mentions: [],
+  });
+  expect(replaceRequest(prompt, 'Is one enough?', 'Is one enough for tonight?')).toBeNull();
 });
 
 test('assembleHandoffPrompt renders a line-range selection as a read-via-MCP reference, no inline passage', () => {

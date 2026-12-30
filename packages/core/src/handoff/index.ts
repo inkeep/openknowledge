@@ -31,6 +31,7 @@ export {
   type PromptTransport,
   promptCarriesRequest,
   promptCarriesSelection,
+  replaceRequest,
   TERMINAL_INLINE_PROMPT_BUDGET,
   type TerminalScratchNote,
   withBrainName,

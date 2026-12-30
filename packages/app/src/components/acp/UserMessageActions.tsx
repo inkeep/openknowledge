@@ -31,7 +31,7 @@ import {
 import { composerDocOf } from '@/editor/composer-mention/composer-doc';
 import { useEnabledOverrides } from '@/lib/acp/enabled-agents';
 import { enabledThreadAgents } from '@/lib/acp/launcher-selection';
-import { isPassageAttachment, type PassageAttachment } from '@/lib/acp/passage-attachment';
+import { asksAboutPassage, type PassageAttachment } from '@/lib/acp/passage-attachment';
 import { type RegisteredAgent, useRegisteredAgents } from '@/lib/acp/registered-agents';
 import { unnamedMentionMessage } from '@/lib/brain-guest';
 import { lastInputWasTouch } from '@/lib/input-modality';
@@ -53,10 +53,6 @@ function passageQuestion(passage: PassageAttachment, action: 'edit' | 'copy'): s
       return part.displayName ?? t(unnamedMentionMessage());
     })
     .join('');
-}
-
-function asksAboutPassage(part: AttachmentPart): part is PassageAttachment {
-  return isPassageAttachment(part) && passageNoteText(part.note) !== undefined;
 }
 
 export function waitingQuestion({

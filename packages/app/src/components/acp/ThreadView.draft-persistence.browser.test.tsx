@@ -1,10 +1,18 @@
-import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type {
+  AttachmentPart,
+  ThreadEvent,
+  ThreadInfo,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
+import {
+  assembleHandoffPrompt,
+  OK_THREAD_SURFACE_PREAMBLE,
+} from '@inkeep/openknowledge-core/handoff';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { I18nProvider } from '@lingui/react';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { JSONContent } from '@tiptap/core';
 import { type ReactNode, StrictMode, useSyncExternalStore } from 'react';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
 import type { ResolvedNavigationTarget } from '@/components/navigation-targets';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -13,6 +21,7 @@ import { makeImageFile } from '@/editor/composer-drop.test-helper';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { launchAgentThread } from '@/lib/acp/launch-agent-thread';
 import { type PassageAttachment, passageAttachment } from '@/lib/acp/passage-attachment';
+import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { draftFilesOf, saveDraftFiles } from '@/lib/acp/thread-draft-files';
 import {
@@ -31,13 +40,17 @@ import {
   saveStoredThreadDraft,
   threadDraftPlace,
 } from '@/lib/acp/thread-draft-storage';
-import { holdFirstMessage } from '@/lib/acp/unsent-first-message';
+import { dropFirstMessage, holdFirstMessage } from '@/lib/acp/unsent-first-message';
 import { enterBrain, getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { toast } from '@/lib/toast';
 import { subscribeToAgentFollowRequests } from '@/presence/follow-target-store';
-import { useControlledTime } from '../../../tests/foundation/controlled-time.test-helper';
+import {
+  advanceTime,
+  clickAndFlush,
+  useControlledTime,
+} from '../../../tests/foundation/controlled-time.test-helper';
 import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ThreadAgentChoiceContext } from './AgentChoiceSub';
@@ -141,10 +154,12 @@ function relaunch(info: ThreadInfo): void {
   mountThread({ ...info, archived: true, status: 'exited' }, [earlierMessage]);
 }
 
-type NewChatLaunch =
-  | { readonly prompt?: string }
-  | { readonly stageDraft: string }
-  | { readonly acpPreview: true };
+type PromptLaunch = {
+  readonly prompt?: string;
+  readonly attachments?: readonly AttachmentPart[];
+};
+
+type NewChatLaunch = PromptLaunch | { readonly stageDraft: string } | { readonly acpPreview: true };
 
 async function relaunchIntoNewChat(
   launch: NewChatLaunch = {},
@@ -213,6 +228,644 @@ test('unsent text and mention chips are back in the chat input after the app rel
   expect(composer().textContent).toContain('Review');
   expect(screen.getByRole('button', { name: 'Remove Plan from context' })).toBeDefined();
 });
+
+const QUESTION = 'Which tools do we need?';
+const NOT_SENT = "Your message wasn't sent.";
+
+type StoppedStart = Pick<Extract<ThreadEvent, { kind: 'status' }>, 'status' | 'failure'>;
+
+function questionWhoseAgentDidNotStart({
+  stopped = { status: 'error', failure: { reason: 'connect', agentMessage: 'spawn failed' } },
+  ...message
+}: {
+  content?: string;
+  shownAs?: string;
+  attachments?: readonly AttachmentPart[];
+  stopped?: StoppedStart;
+} = {}): ThreadEvent[] {
+  const ts = Date.now();
+  return [
+    { kind: 'user_message', content: QUESTION, ...message, beforeReady: true, ts },
+    { kind: 'status', ...stopped, ts: ts + 1 },
+  ];
+}
+
+function questionsInChat(): (string | null)[] {
+  return screen.queryAllByTestId('agent-thread-user-message').map((row) => row.textContent);
+}
+
+function forgetWindow(threadId: string): void {
+  resetThreadView();
+  dropFirstMessage(threadId);
+}
+
+async function askInNewChat(launch: PromptLaunch = {}): Promise<ThreadInfo> {
+  const threadId = await relaunchIntoNewChat({ prompt: QUESTION, ...launch });
+  forgetWindow(threadId);
+  return echoThread({ threadId, status: 'error', lastSeq: 1 });
+}
+
+const waitingForUpdate: ThreadEvent[] = [
+  { kind: 'status', status: 'spawning', ts: 1 },
+  { kind: 'user_message', content: QUESTION, beforeReady: true, ts: 2 },
+  { kind: 'status', status: 'ready', ts: 3 },
+];
+const closedForUpdate: ThreadEvent[] = [
+  ...waitingForUpdate,
+  { kind: 'status', status: 'exited', ts: 4 },
+];
+const queuedQuestion = { id: 'first', content: QUESTION, resendOfSeq: 1, ts: 3 };
+
+test('an update returns the waiting questions to the box without leaving an unsent copy in the chat', async () => {
+  showBrain('Atlas');
+  const { threadId } = await askInNewChat();
+  const closed = echoThread({ threadId, status: 'exited', archived: true, lastSeq: 3 });
+  mountThread({ ...closed, heldAfterUpdate: 2 });
+  await waitFor(() => expect(composer()).toBeVisible());
+  expect(framesOf('held_take')).toEqual([]);
+  await receive({ op: 'events', threadId, fromSeq: 0, events: closedForUpdate });
+  await receive({
+    op: 'held_taken',
+    reqId: await nextFrame('held_take', 1),
+    threadId,
+    messages: [queuedQuestion, { id: 'second', content: 'And parts?', ts: 4 }],
+  });
+  await receive({ op: 'info', info: closed });
+
+  await waitFor(() => expect(composer().textContent).toContain('And parts?'));
+  expect(composer().textContent).toContain(QUESTION);
+  expect(questionsInChat()).toEqual([]);
+});
+
+test('a question removed from the queue stays gone after an update', async () => {
+  showBrain('Atlas');
+  const threadId = await relaunchIntoNewChat({ prompt: QUESTION });
+  await receive({ op: 'events', threadId, fromSeq: 0, events: waitingForUpdate });
+  const ready = echoThread({ threadId, status: 'ready', heldForUpdate: true, lastSeq: 2 });
+  await receive({ op: 'info', info: { ...ready, queue: [queuedQuestion] } });
+  await userEvent.click(await screen.findByTestId('agent-thread-queued-remove'));
+  expect(framesOf('queue_remove')).toEqual([
+    { op: 'queue_remove', threadId, id: queuedQuestion.id },
+  ]);
+  await receive({ op: 'info', info: ready });
+
+  forgetWindow(threadId);
+  mountThread(
+    echoThread({ threadId, status: 'exited', archived: true, lastSeq: 3 }),
+    closedForUpdate,
+  );
+  await waitFor(() => expect(composer()).toBeVisible());
+  expect(questionsInChat()).toEqual([]);
+});
+
+const PASSAGE = 'Bring a lantern.';
+const PARTS_LIST = { kind: 'file', path: 'notes/parts.md', name: 'parts.md' } as const;
+
+async function editUnsentQuestion(): Promise<void> {
+  const [edit] = screen.getAllByRole('button', { name: 'Edit and send again' });
+  assert(edit);
+  await userEvent.click(edit);
+  await waitFor(() =>
+    expect(screen.getByTestId('agent-thread-user-message-edit-field')).toHaveFocus(),
+  );
+}
+
+async function sendToNewChatWith(agent: string): Promise<void> {
+  await userEvent.click(screen.getByRole('button', { name: 'Choose where to send this message' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: agent }));
+}
+
+function aboutPassage(instruction: string): string {
+  return assembleHandoffPrompt({
+    scope: 'doc',
+    docRelativePath: 'Plan.md',
+    selection: { kind: 'inline', markdown: PASSAGE },
+    instruction,
+    mentions: [],
+    target: 'claude-code',
+    transport: 'chat',
+  });
+}
+
+test.for([
+  { change: 'as it was', typed: '', sent: QUESTION },
+  { change: 'with its words changed', typed: ' For tonight?', sent: `${QUESTION} For tonight?` },
+])(
+  'after a reload, a question whose agent could not start stands in its chat as not sent, until the person sends it from there, $change, with its passage and file',
+  async ({ typed, sent }) => {
+    showBrain('Atlas');
+    const info = await askInNewChat();
+    const attachments = [PARTS_LIST];
+    const asked = { content: aboutPassage(QUESTION), shownAs: QUESTION, attachments };
+    mountThread(info, questionWhoseAgentDidNotStart(asked));
+    const withParts = expect.stringContaining('parts.md');
+    await waitFor(() => expect(screen.getByText(NOT_SENT)).toBeVisible());
+    expect(questionsInChat()).toEqual([withParts]);
+
+    const deliver = (seq: number, event: ThreadEvent) =>
+      receive({ op: 'event', threadId: info.threadId, seq, event });
+    await deliver(2, { kind: 'status', status: 'ready', ts: Date.now() });
+    await deliver(3, {
+      kind: 'user_message',
+      content: QUESTION,
+      attachments: [{ kind: 'project-file', path: 'notes/list.md', name: 'list.md' }],
+      ts: Date.now(),
+    });
+    const withFile = expect.stringContaining('list.md');
+    expect(questionsInChat()).toEqual([withParts, withFile]);
+    expect(screen.getByText(NOT_SENT)).toBeVisible();
+
+    await editUnsentQuestion();
+    if (typed !== '') await userEvent.keyboard(typed);
+    await userEvent.click(screen.getByTestId('agent-thread-user-message-edit-send'));
+    const reqId = await nextFrame('prompt', 1);
+    const resent = { content: asked.content.replace(QUESTION, sent), shownAs: sent, attachments };
+    expect(framesOf('prompt')[0]).toMatchObject(resent);
+    const status = screen.getByTestId('agent-thread-unsent-first-message-status');
+    expect(status.textContent).toBe('Sending…');
+    await receive({ op: 'message_accepted', reqId });
+    await waitFor(() => expect(questionsInChat()).toEqual([withFile]));
+    await waitFor(() => expect(document.activeElement).toBe(composer()));
+    await deliver(4, { kind: 'user_message', ...resent, ts: Date.now() });
+    expect(questionsInChat()).toEqual([withFile, expect.stringContaining(sent)]);
+    expect(screen.queryByText(NOT_SENT)).toBeNull();
+  },
+);
+
+test('after a reload, a question stands above the request to sign in, and can go to a new chat meanwhile', async () => {
+  showBrain('Atlas');
+  const stopped: StoppedStart = {
+    status: 'auth_required',
+    failure: { reason: 'auth-required', authMethods: [{ id: 'login', name: 'Log in' }] },
+  };
+  mountThread(
+    { ...(await askInNewChat()), status: 'auth_required' },
+    questionWhoseAgentDidNotStart({ stopped }),
+  );
+  await waitFor(() => expect(questionsInChat()).toEqual([QUESTION]));
+  expect(screen.getByText(NOT_SENT)).toBeVisible();
+  expect(screen.getByRole('button', { name: /Log in|Sign in/ })).toBeVisible();
+
+  await editUnsentQuestion();
+  await sendToNewChatWith('Echo');
+  await nextFrame('create', 1);
+  expect(framesOf('create')[0]).toMatchObject({ prompt: QUESTION, agent: { id: 'echo' } });
+});
+
+test.for([
+  { chat: 'a closed chat', now: { status: 'exited', archived: true } },
+  { chat: 'a chat that waits for a sign-in', now: { status: 'auth_required' } },
+] as const)(
+  'a question from $chat goes to the agent one chose for it, also at the second try',
+  async ({ now }) => {
+    showBrain('Atlas');
+    registerAgent(CODEX);
+    onTestFinished(() => {
+      localStorage.removeItem('ok-acp-registered-agents-v1');
+      reloadRegisteredAgentsFromStorage();
+    });
+    const info = { ...(await askInNewChat()), ...now };
+    mountThread(info, questionWhoseAgentDidNotStart());
+    await waitFor(() => expect(questionsInChat()).toEqual([QUESTION]));
+    await editUnsentQuestion();
+    expect(screen.getByTestId('agent-thread-user-message-edit-send')).toBeDisabled();
+    await sendToNewChatWith('Codex');
+    const reqId = await nextFrame('create', 1);
+    const toCodex = { prompt: QUESTION, agent: { source: CODEX.source, id: CODEX.id } };
+    expect(framesOf('create')[0]).toMatchObject(toCodex);
+    await receive({
+      op: 'error',
+      code: 'install-failed',
+      reqId,
+      message: 'registry offline',
+      installReason: 'download-failed',
+    });
+    expect(await screen.findByText(/^Codex couldn't be downloaded\./)).toBeVisible();
+
+    resetThreadView();
+    mountThread(info, questionWhoseAgentDidNotStart());
+    await userEvent.click(await screen.findByRole('button', { name: 'Send in new chat' }));
+    await nextFrame('create', 1);
+    expect(framesOf('create')[0]).toMatchObject(toCodex);
+  },
+);
+
+function questionToPassage(): AttachmentPart {
+  return passageAttachment(
+    {
+      surface: 'wysiwyg',
+      documentPath: 'Plan',
+      markdown: PASSAGE,
+      charLen: PASSAGE.length,
+      lineCount: 1,
+    },
+    { text: QUESTION, mentions: [] },
+  );
+}
+
+test('after a reload, a question typed to a marked passage alone stands in its chat, and goes out with the passage', async () => {
+  showBrain('Atlas');
+  const attachments = [questionToPassage()];
+  const info = await askInNewChat({ prompt: undefined, attachments });
+  mountThread(info, questionWhoseAgentDidNotStart({ content: '', attachments }));
+  await waitFor(() => expect(screen.getByText(NOT_SENT)).toBeVisible());
+  expect(questionsInChat()).toEqual([expect.stringContaining(QUESTION)]);
+
+  await editUnsentQuestion();
+  await sendToNewChatWith('Echo');
+  await nextFrame('create', 1);
+  expect(framesOf('create')[0]).toMatchObject({
+    prompt: QUESTION,
+    attachments: [expect.objectContaining({ data: PASSAGE })],
+  });
+});
+
+test('after a reload, a question in a chat without its full history may already have been sent', async () => {
+  showBrain('Atlas');
+  const savedLog = { state: 'incomplete', reason: 'disk-full', since: 1 } as const;
+  mountThread(
+    { ...(await askInNewChat()), status: 'exited', archived: true, savedLog },
+    questionWhoseAgentDidNotStart(),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId('agent-thread-user-message-unsent')).toHaveTextContent(
+      "This chat's history wasn't fully saved, so your message may already have been sent.",
+    ),
+  );
+});
+
+test('an unsent question that this browser did not ask stays out of the chat', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ status: 'error', lastSeq: 1 });
+  mountThread(info, questionWhoseAgentDidNotStart());
+  await waitFor(() => expect(screen.getByTestId('agent-thread-notice')).toBeVisible());
+  expect(questionsInChat()).toEqual([]);
+});
+
+test.for([
+  { sent: 'alone', attachments: [] },
+  { sent: 'with a file', attachments: [PARTS_LIST] },
+])(
+  'a message that the app wrote by itself stays out of the chat when it was not sent, $sent',
+  async ({ attachments }) => {
+    showBrain('Atlas');
+    const content = `${OK_THREAD_SURFACE_PREAMBLE} Read notes.md.`;
+    mountThread(
+      await askInNewChat({ prompt: content, attachments }),
+      questionWhoseAgentDidNotStart({ content, attachments }),
+    );
+    await waitFor(() => expect(screen.getByTestId('agent-thread-notice')).toBeVisible());
+    expect(questionsInChat()).toEqual([]);
+  },
+);
+
+test.for([
+  { form: 'message', held: false, others: 1 },
+  { form: 'offer to send it', held: true, others: 0 },
+  { form: 'edit without a changed word', held: false, others: 1 },
+])(
+  'a question that another window has sent or discarded goes, and with it its $form, while $others others stay',
+  async ({ form, held, others }) => {
+    showBrain('Atlas');
+    const other = await askInNewChat();
+    const info = await askInNewChat();
+    if (held) holdFirstMessage(info.threadId, { content: QUESTION });
+    mountThread(info, questionWhoseAgentDidNotStart());
+    await waitFor(() => expect(screen.getByText(QUESTION)).toBeVisible());
+    expect(questionsInChat()).toEqual(held ? [] : [QUESTION]);
+    if (form.startsWith('edit')) await editUnsentQuestion();
+
+    const peer = document.createElement('iframe');
+    document.body.append(peer);
+    onTestFinished(() => peer.remove());
+    const open = Object.keys(localStorage).find((name) => name.includes('unsent-questions'));
+    assert(open);
+    const storage = peer.contentWindow?.localStorage;
+    if (others === 0) storage?.removeItem(open);
+    else storage?.setItem(open, JSON.stringify([other.threadId]));
+
+    await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
+    resetThreadView();
+    mountThread(other, questionWhoseAgentDidNotStart());
+    await waitFor(() => expect(screen.getByTestId('agent-thread-notice')).toBeVisible());
+    expect(questionsInChat()).toHaveLength(others);
+  },
+);
+
+function openQuestionsName(): string {
+  const name = Object.keys(localStorage).find((key) => key.includes('unsent-questions'));
+  assert(name);
+  return name;
+}
+
+async function decideInAnotherWindow(): Promise<void> {
+  const peer = document.createElement('iframe');
+  document.body.append(peer);
+  onTestFinished(() => peer.remove());
+  const told = new Promise((resolve) =>
+    window.addEventListener('storage', resolve, { once: true }),
+  );
+  peer.contentWindow?.localStorage.removeItem(openQuestionsName());
+  await told;
+}
+
+test.for([
+  { chat: 'whose agent could not start', status: 'error' },
+  { chat: 'that waits for a sign-in', status: 'auth_required' },
+] as const)(
+  'words typed into the question of a chat $chat stay when another window decides about it, and still go out with its passage',
+  async ({ status }) => {
+    showBrain('Atlas');
+    const stopped: StoppedStart =
+      status === 'error'
+        ? { status, failure: { reason: 'connect', agentMessage: 'spawn failed' } }
+        : { status, failure: { reason: 'auth-required', authMethods: [] } };
+    const content = aboutPassage(QUESTION);
+    mountThread(
+      { ...(await askInNewChat()), status },
+      questionWhoseAgentDidNotStart({ content, shownAs: QUESTION, stopped }),
+    );
+    await waitFor(() => expect(questionsInChat()).toEqual([QUESTION]));
+    await editUnsentQuestion();
+    await userEvent.keyboard(' For tonight?');
+
+    await decideInAnotherWindow();
+
+    await waitFor(() => expect(screen.queryByText(NOT_SENT)).toBeNull());
+    const field = screen.getByTestId('agent-thread-user-message-edit-field');
+    expect(field.textContent).toBe(`${QUESTION} For tonight?`);
+    await sendToNewChatWith('Echo');
+    await nextFrame('create', 1);
+    expect(framesOf('create')[0]).toMatchObject({
+      prompt: content.replace(QUESTION, `${QUESTION} For tonight?`),
+    });
+  },
+);
+
+test('closing the edit of a question that another window has settled takes the question out of the chat', async () => {
+  showBrain('Atlas');
+  mountThread(await askInNewChat(), questionWhoseAgentDidNotStart());
+  await waitFor(() => expect(questionsInChat()).toEqual([QUESTION]));
+  await editUnsentQuestion();
+  await userEvent.keyboard(' For tonight?');
+  await decideInAnotherWindow();
+  await waitFor(() => expect(screen.queryByText(NOT_SENT)).toBeNull());
+  expect(questionsInChat()).toHaveLength(1);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(questionsInChat()).toEqual([]));
+});
+
+const REFUSED = { op: 'error', code: 'not-ready', reason: 'no-session', message: 'gone' } as const;
+
+function unsentQuestionInReadyChat(passage?: AttachmentPart): ThreadEvent[] {
+  return [
+    ...questionWhoseAgentDidNotStart(
+      passage === undefined ? {} : { content: '', attachments: [passage] },
+    ),
+    { kind: 'status', status: 'ready', ts: Date.now() },
+  ];
+}
+
+async function openReadyChatWithUnsentQuestion(passage?: AttachmentPart): Promise<ThreadInfo> {
+  const launch = passage === undefined ? {} : { prompt: undefined, attachments: [passage] };
+  const info = { ...(await askInNewChat(launch)), status: 'ready' } as const;
+  mountThread(info, unsentQuestionInReadyChat(passage));
+  await waitFor(() => expect(questionsInChat()).toEqual([expect.stringContaining(QUESTION)]));
+  return info;
+}
+
+function unsentCard(): HTMLElement | null {
+  return screen.queryByTestId('agent-thread-unsent-first-message');
+}
+
+test('changed words that could not be sent stay when another window settles the question they began as, and can go out', async () => {
+  showBrain('Atlas');
+  await openReadyChatWithUnsentQuestion();
+  await editUnsentQuestion();
+  await userEvent.keyboard(' For tonight?');
+  await userEvent.click(screen.getByTestId('agent-thread-user-message-edit-send'));
+  await receive({ ...REFUSED, reqId: await nextFrame('prompt', 1) });
+  expect(await screen.findByText(NOT_SENT)).toBeVisible();
+
+  await decideInAnotherWindow();
+  await userEvent.click(screen.getByRole('button', { name: 'Send it' }));
+  await nextFrame('prompt', 2);
+  expect(framesOf('prompt')[1]).toMatchObject({ content: `${QUESTION} For tonight?` });
+});
+
+test.for([
+  { meanwhile: 'nobody else settles it', decided: false },
+  { meanwhile: 'another window sends or discards it', decided: true },
+])(
+  'a question that found no connection can be sent again only when $meanwhile',
+  async ({ decided }) => {
+    showBrain('Atlas');
+    await openReadyChatWithUnsentQuestion();
+    await editUnsentQuestion();
+    await dropThreadSocket();
+    useControlledTime();
+    await clickAndFlush(screen.getByTestId('agent-thread-user-message-edit-send'));
+    expect(screen.getByRole('button', { name: 'Send it' })).toHaveAttribute('aria-busy', 'true');
+
+    if (decided) await decideInAnotherWindow();
+    await advanceTime(8_000);
+
+    if (decided) expect(unsentCard()).toBeNull();
+    else expect(screen.getByRole('button', { name: 'Send it' })).toBeEnabled();
+    expect(questionsInChat()).toEqual([]);
+  },
+);
+
+test('a question that another window has settled does not go out, even before this window hears of it', async () => {
+  showBrain('Atlas');
+  const info = { ...(await askInNewChat()), status: 'exited', archived: true } as const;
+  holdFirstMessage(info.threadId, { content: QUESTION });
+  mountThread(info, questionWhoseAgentDidNotStart());
+  const send = await screen.findByRole('button', { name: 'Send in new chat' });
+
+  localStorage.removeItem(openQuestionsName());
+  expect(send).toBeVisible();
+  await userEvent.click(send);
+
+  await waitFor(() => expect(unsentCard()).toBeNull());
+  expect(framesOf('create')).toEqual([]);
+});
+
+test.for([
+  { reply: 'no answer', refusal: null, left: [] },
+  { reply: 'a refusal', refusal: REFUSED, left: [QUESTION] },
+] as const)(
+  'a question sent from its chat stands there as not sent after a reload only when nobody can have got it: $reply',
+  async ({ refusal, left }) => {
+    showBrain('Atlas');
+    const info = await openReadyChatWithUnsentQuestion();
+    await editUnsentQuestion();
+    await userEvent.click(screen.getByTestId('agent-thread-user-message-edit-send'));
+    const reqId = await nextFrame('prompt', 1);
+    if (refusal !== null) {
+      await receive({ ...refusal, reqId });
+      await waitFor(() => expect(screen.getByText(NOT_SENT)).toBeVisible());
+    }
+
+    forgetWindow(info.threadId);
+    mountThread(info, unsentQuestionInReadyChat());
+    await waitFor(() => expect(composer()).toBeVisible());
+    expect(questionsInChat()).toEqual(left);
+  },
+);
+
+test('choosing another agent after a reload leaves a question that was not sent in its chat', async () => {
+  showBrain('Atlas');
+  const info = await askInNewChat();
+  const onSwitch = vi.fn();
+  const onOpenChat = vi.fn();
+  mountThread(info, questionWhoseAgentDidNotStart(), true, (tree) => (
+    <ThreadAgentChoiceContext
+      value={{
+        agents: [{ source: 'custom', id: 'echo', name: 'Echo' }, CODEX],
+        liveThreadCount: 1,
+        switchingThreads: new Set(),
+        onSwitch,
+        onOpenChat,
+        onPrepare: () => null,
+        onConfigure: undefined,
+      }}
+    >
+      {tree}
+    </ThreadAgentChoiceContext>
+  ));
+  await waitFor(() => expect(questionsInChat()).toEqual([QUESTION]));
+  await userEvent.click(screen.getByRole('button', { name: /^Agent settings/ }));
+  await userEvent.click(await screen.findByTestId('agent-thread-agent-picker'));
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Codex' }));
+  expect(onOpenChat).toHaveBeenCalledWith(CODEX);
+  expect(onSwitch).not.toHaveBeenCalled();
+});
+
+test.for([
+  { decision: 'discarded', button: 'Discard' },
+  { decision: 'sent in a new chat', button: 'Send in new chat' },
+])(
+  'a first question that was $decision does not come back with the chat, and the one in another chat stays',
+  async ({ button }) => {
+    showBrain('Atlas');
+    const other = await askInNewChat();
+    const info = { ...(await askInNewChat()), status: 'exited', archived: true } as const;
+    const events = questionWhoseAgentDidNotStart();
+    holdFirstMessage(info.threadId, { content: QUESTION });
+    mountThread(info, events);
+    await userEvent.click(await screen.findByRole('button', { name: button }));
+    if (button === 'Send in new chat') {
+      const reqId = await nextFrame('create', 1);
+      await receive({ op: 'created', reqId, info: echoThread({ status: 'spawning' }) });
+    }
+    await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
+
+    resetThreadView();
+    mountThread(info, events);
+
+    await waitFor(() => expect(screen.getByTestId('agent-thread-notice')).toBeVisible());
+    expect(screen.queryByText(QUESTION)).toBeNull();
+
+    resetThreadView();
+    mountThread(other, events);
+    await waitFor(() => expect(questionsInChat()).toEqual([QUESTION]));
+  },
+);
+
+test.for([
+  { reply: 'no answer', refusal: null, left: [] },
+  {
+    reply: 'a refusal',
+    refusal: { op: 'error', code: 'spawn-failed', message: 'registry offline' },
+    left: [QUESTION],
+  },
+] as const)(
+  'a question sent to a new chat stands in its own after a reload only when nobody can have got it: $reply',
+  async ({ refusal, left }) => {
+    showBrain('Atlas');
+    const info = { ...(await askInNewChat()), status: 'exited', archived: true } as const;
+    const events = questionWhoseAgentDidNotStart();
+    holdFirstMessage(info.threadId, { content: QUESTION });
+    mountThread(info, events);
+    await userEvent.click(await screen.findByRole('button', { name: 'Send in new chat' }));
+    const reqId = await nextFrame('create', 1);
+    if (refusal !== null) {
+      await receive({ ...refusal, reqId });
+      await screen.findByRole('button', { name: 'Send in new chat' });
+    }
+
+    forgetWindow(info.threadId);
+    mountThread(info, events);
+
+    await waitFor(() => expect(screen.getByTestId('agent-thread-notice')).toBeVisible());
+    expect(questionsInChat()).toEqual(left);
+  },
+);
+
+test.for([
+  {
+    words: 'as it was',
+    typed: '',
+    settled: false,
+    leaves: true,
+    fate: 'stays open until it leaves',
+  },
+  {
+    words: 'as it was',
+    typed: '',
+    settled: true,
+    leaves: false,
+    fate: 'goes unsent when another window settles it',
+  },
+  {
+    words: 'as it was, typed to a marked passage alone,',
+    passage: questionToPassage(),
+    typed: '',
+    settled: false,
+    leaves: true,
+    fate: 'stays open until it leaves',
+  },
+  {
+    words: 'as it was, typed to a marked passage alone,',
+    passage: questionToPassage(),
+    typed: '',
+    settled: true,
+    leaves: false,
+    fate: 'goes unsent when another window settles it',
+  },
+  {
+    words: 'with its words changed',
+    typed: ' For tonight?',
+    settled: true,
+    leaves: true,
+    fate: 'still leaves when another window settles the question',
+  },
+])(
+  'behind an earlier message, a question sent $words $fate',
+  async ({ passage, typed, settled, leaves }) => {
+    showBrain('Atlas');
+    const { threadId } = await openReadyChatWithUnsentQuestion(passage);
+    await editUnsentQuestion();
+    if (typed !== '') await userEvent.keyboard(typed);
+    const earlier = await sendAwaitingReceipt('prompt', async () => {
+      void getAgentThreadClient().promptAndConfirm(threadId, 'Bring the list too.');
+      screen.getByTestId('agent-thread-user-message-edit-send').click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(localStorage.getItem(openQuestionsName())).toContain(threadId);
+    });
+    if (settled) await decideInAnotherWindow();
+
+    await receive({ op: 'message_accepted', reqId: earlier });
+    if (leaves) {
+      await nextFrame('prompt', 2);
+      expect(framesOf('prompt')[1]).toMatchObject({ content: `${QUESTION}${typed}` });
+    } else await waitFor(() => expect(unsentCard()).toBeNull());
+    expect(framesOf('prompt')).toHaveLength(leaves ? 2 : 1);
+    expect(Object.keys(localStorage).filter((key) => key.includes('unsent-questions'))).toEqual([]);
+  },
+);
 
 test('a draft typed just before the app quits is saved when the page goes away', async () => {
   showBrain('Atlas');
@@ -879,7 +1532,7 @@ test('a second Ask AI Send goes out once the first is accepted, before the agent
     requestThreadDraftSend(info.threadId);
   });
 
-  await receive({ op: 'info', info: { ...info, status: 'running' } });
+  await receive({ op: 'info', info: { ...info, status: 'running', lastSeq: info.lastSeq + 2 } });
   await receive({ op: 'message_accepted', reqId });
 
   await nextFrame('prompt', 2);

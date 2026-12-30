@@ -29,6 +29,7 @@ import {
   writeWordsBeforeFiles,
 } from './thread-draft-files';
 import { threadHasUserMessage } from './thread-event-model';
+import { saveUnsentQuestion } from './unsent-questions';
 
 const THREAD_DRAFTS_BASE = 'agent-chat-drafts-v1';
 export const SAVE_DELAY_MS = 400;
@@ -286,6 +287,7 @@ export function forgetStoredThreadDraft(place: ThreadDraftPlace): void {
   removeStoredThreadDraft(place);
   removeDraftFiles(place);
   saveRemovedOpenFile(place, null);
+  saveUnsentQuestion(place, false);
 }
 
 function saveComposerDraft(

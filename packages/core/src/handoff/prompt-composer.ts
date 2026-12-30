@@ -542,6 +542,49 @@ export function promptCarriesRequest(prompt: string, request: string): boolean {
   );
 }
 
+const MENTION_GOES_ON = /^(?:[\w-]|[./]\w)/;
+
+function namesPage(request: string, safePath: string): boolean {
+  for (let at = request.indexOf('@'); at !== -1; at = request.indexOf('@', at + 1)) {
+    const rest = request.slice(at + 1);
+    for (let length = Math.min(rest.length, safePath.length); length > 0; length -= 1)
+      if (
+        sanitizePathForAtMention(rest.slice(0, length)) === safePath &&
+        !MENTION_GOES_ON.test(rest.slice(length))
+      )
+        return true;
+  }
+  return false;
+}
+
+function withoutMentionsLeftOut(prompt: string, before: string, after: string): string {
+  const lead = `\n\n${MENTIONS_LEAD}\n\n`;
+  const start = prompt.lastIndexOf(lead);
+  const lines = start === -1 ? [] : prompt.slice(start + lead.length).split('\n');
+  if (lines.length === 0 || !lines.every((line) => line.startsWith('@'))) return prompt;
+  const kept = lines.filter((line) => {
+    const path = line.slice(1);
+    return !namesPage(before, path) || namesPage(after, path);
+  });
+  return prompt.slice(0, start) + (kept.length === 0 ? '' : lead + kept.join('\n'));
+}
+
+export function replaceRequest(
+  prompt: string,
+  request: string,
+  replacement: string,
+): string | null {
+  const before = request.trim();
+  const after = replacement.trim();
+  const rest = withoutMentionsLeftOut(prompt, before, after);
+  if (`${rest}\n`.startsWith(`${before}\n`)) return after + rest.slice(before.length);
+  const quoted = `\n${blockquote(before)}\n`;
+  const start = `${rest}\n`.indexOf(quoted);
+  if (start === -1) return null;
+  return `${rest.slice(0, start)}\n${blockquote(after)}${rest.slice(start + quoted.length - 1)}`;
+}
+
+const MENTIONS_LEAD = 'Also reference:';
 const INLINE_SELECTION_LEAD = 'Here is the passage:';
 const LOCUS_SELECTION_LEAD = 'The passage begins:';
 const LINES_SELECTION_LEAD = 'The selected passage is';
@@ -605,7 +648,7 @@ export function composeThreadCreatePrompt(
 function mentionsSegment(mentions: readonly string[]): string {
   const safe = mentions.map((m) => sanitizePathForAtMention(m)).filter((m) => m !== '');
   if (safe.length === 0) return '';
-  return ['Also reference:', '', ...safe.map((p) => `@${p}`)].join('\n');
+  return [MENTIONS_LEAD, '', ...safe.map((p) => `@${p}`)].join('\n');
 }
 
 function scopeLead(input: AssembleHandoffPromptInput): string {

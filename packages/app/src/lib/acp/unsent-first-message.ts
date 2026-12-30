@@ -14,14 +14,17 @@ import type { I18n } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react';
+import { agentDisplayName } from '@/lib/acp/agent-display';
 import type { ChatLaunchRequest, ChatLaunchResult } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
 import { isChatHeldAcrossBrains, onHeldChatsReleased } from '@/lib/acp/held-chats';
+import { asksAboutPassage } from '@/lib/acp/passage-attachment';
 import { type RestageFailure, restageAttachments } from '@/lib/acp/restage-attachments';
 import { attachmentPathLines, attachmentSourceRoot } from '@/lib/acp/thread-attachment-paths';
 import type { AgentThreadClient } from '@/lib/acp/thread-client';
 import { threadInstallFailureCopy } from '@/lib/acp/thread-install-failure-copy';
 import { threadRefusalCopy } from '@/lib/acp/thread-refusal-copy';
+import type { QuestionClaim } from '@/lib/acp/unsent-questions';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 
 export type FirstMessage = LaunchFirstMessage;
@@ -40,8 +43,12 @@ export type FirstMessageProblem =
       readonly installReason: ThreadInstallFailureReason | null;
     };
 
+export type FirstMessageRecipient = Readonly<Pick<ThreadInfo['agent'], 'source' | 'id' | 'name'>>;
+
 export interface HeldFirstMessage {
   readonly message: FirstMessage;
+  readonly newChatWith?: FirstMessageRecipient;
+  readonly edited?: boolean;
   readonly sendingFrom: string | null;
   readonly problem: FirstMessageProblem | null;
   readonly uncertain: FirstMessageSendVia | null;
@@ -93,13 +100,22 @@ export function firstMessageWording(message: FirstMessage): string {
   return promptOnlyFromApp(message) ? '' : (message.shownAs ?? message.content).trim();
 }
 
+export function asksQuestion(message: FirstMessage): boolean {
+  return firstMessageWording(message) !== '' || (message.attachments ?? []).some(asksAboutPassage);
+}
+
 export function attachmentKey(part: AttachmentPart): string {
   return 'path' in part && part.path !== undefined ? part.path : part.name;
 }
 
-export function holdFirstMessage(threadId: string, message: FirstMessage): void {
+export function holdFirstMessage(
+  threadId: string,
+  message: FirstMessage,
+  resend: Pick<HeldFirstMessage, 'newChatWith' | 'edited'> = {},
+): void {
   held.set(threadId, {
     message,
+    ...resend,
     sendingFrom: null,
     problem: null,
     uncertain: null,
@@ -281,7 +297,13 @@ function unsentOffer(
     (input.rosterCount() <= held.unconfirmedAtRoster || !input.transcriptCaughtUp);
   if (reconciling) return 'wait';
   if (held.tooLargeVia === 'new-chat') return 'none';
-  if (input.archived || input.exited || held.tooLargeVia === 'send') return 'new-chat';
+  if (
+    held.newChatWith !== undefined ||
+    input.archived ||
+    input.exited ||
+    held.tooLargeVia === 'send'
+  )
+    return 'new-chat';
   return input.canPrompt && !input.composerBusy ? 'send' : 'wait';
 }
 
@@ -411,18 +433,21 @@ export function firstMessageView(
       : problemCopy(
           held.problem,
           held.uncertain ?? (historyCut ? 'send' : null),
-          input.agentName,
+          held.newChatWith === undefined
+            ? input.agentName
+            : agentDisplayName(held.newChatWith.name),
           i18n,
         );
-  const announcement = [headline, note ?? '', problem ?? '']
-    .filter((line) => line !== '')
-    .join(' ');
+  const sending = held.sendingFrom !== null;
+  const announcement = sending
+    ? i18n._(msg`Sending…`)
+    : [headline, note ?? '', problem ?? ''].filter((line) => line !== '').join(' ');
   return {
     held,
     fate,
     unsent: {
       message: held.message,
-      sending: held.sendingFrom !== null,
+      sending,
       offer,
       headline,
       note,
@@ -458,15 +483,20 @@ export function sendHeldFirstMessage(
   client: FirstMessageClient,
   attemptFrom: number,
   aroundSent: (settle: () => void) => void,
+  question: QuestionClaim,
 ): void {
   const message = claimFirstMessageSend(threadId, attemptFrom);
   if (message === null) return;
+  const refuse = (problem: FirstMessageProblem): void => {
+    settleFirstMessageSend(threadId, { kind: 'refused', problem });
+    question.release();
+  };
   const parts =
     message.attachments !== undefined && message.attachments.length > 0
       ? message.attachments
       : undefined;
   void client
-    .promptAndConfirm(threadId, message.content, parts, message.shownAs)
+    .promptAndConfirm(threadId, message.content, parts, message.shownAs, undefined, question.take)
     .then((receipt) => {
       if (receipt.kind === 'unconfirmed') {
         settleFirstMessageSend(threadId, {
@@ -478,19 +508,17 @@ export function sendHeldFirstMessage(
         return;
       }
       if (receipt.kind === 'not-sent') {
-        settleFirstMessageSend(threadId, { kind: 'refused', problem: { kind: 'not-sent' } });
+        refuse({ kind: 'not-sent' });
         return;
       }
       if (receipt.kind === 'refused') {
         if (receipt.reason === null)
           console.warn('[agent-threads] first message refused', { code: receipt.code });
-        settleFirstMessageSend(threadId, {
-          kind: 'refused',
-          problem:
-            receipt.tooLarge === true
-              ? { kind: 'too-large', via: 'send' }
-              : { kind: 'refused', reason: receipt.reason },
-        });
+        refuse(
+          receipt.tooLarge === true
+            ? { kind: 'too-large', via: 'send' }
+            : { kind: 'refused', reason: receipt.reason },
+        );
         return;
       }
       aroundSent(() => settleFirstMessageSend(threadId, { kind: 'sent' }));
@@ -532,10 +560,12 @@ export function sendHeldFirstMessageInNewChat(
   client: FirstMessageClient,
   launch: (request: ChatLaunchRequest) => Promise<ChatLaunchResult>,
   attemptFrom: number,
+  question: QuestionClaim,
 ): void {
   const { threadId } = info;
   const message = claimFirstMessageSend(threadId, attemptFrom);
   if (message === null) return;
+  const agent = heldFirstMessage(threadId)?.newChatWith ?? info.agent;
   const clickedAt = clickStamp();
   const bridge = client.attachmentChannel();
   const separator = window.okDesktop?.platform === 'win32' ? '\\' : '/';
@@ -549,6 +579,7 @@ export function sendHeldFirstMessageInNewChat(
         kind: 'refused',
         problem: { kind: 'files', name: prepared.name, reason: prepared.reason },
       });
+      question.release();
       return;
     }
     const stillWanted = () => sendOwner(threadId) !== undefined;
@@ -557,8 +588,8 @@ export function sendHeldFirstMessageInNewChat(
       return;
     }
     const launched = await launch({
-      agent: { source: info.agent.source, id: info.agent.id },
-      agentName: info.agent.name,
+      agent: { source: agent.source, id: agent.id },
+      agentName: agent.name,
       clickedAt,
       entryPoint: 'thread-view',
       prompt: message.content,
@@ -566,6 +597,7 @@ export function sendHeldFirstMessageInNewChat(
       ...(prepared.attachments === undefined ? {} : { attachments: prepared.attachments }),
       ...(prepared.kind === 'restaged' ? { attachmentDraftId: prepared.attachmentDraftId } : {}),
       stillWanted,
+      claim: question.take,
       toastOnFailure: false,
       outlivesBrainSwitch: true,
     });
@@ -573,6 +605,7 @@ export function sendHeldFirstMessageInNewChat(
       await release(prepared.attachmentDraftId);
     const settled = newChatSendOutcome(launched, client.getRosterCount());
     settleFirstMessageSend(threadId, settled);
+    if (settled.kind === 'refused') question.release();
     if (settled.kind === 'unconfirmed') void client.refreshThreads().catch(() => null);
   });
 }

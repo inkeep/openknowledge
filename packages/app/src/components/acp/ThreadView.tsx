@@ -15,6 +15,7 @@ import {
   type ThreadInfo,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
+import { replaceRequest } from '@inkeep/openknowledge-core/handoff';
 import type { BrainTrustAnswer } from '@inkeep/openknowledge-core/settings';
 import { isSameAgent, threadAgentSessionId } from '@inkeep/openknowledge-core/types/awareness';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
@@ -265,7 +266,9 @@ import {
 } from '@/lib/acp/transcript-segments';
 import {
   dropFirstMessage,
+  type FirstMessage,
   heldFirstMessage,
+  holdFirstMessage,
   moveUnsentFirstMessage,
   restageFailureCopy,
   restageFailureNeedsNewChat,
@@ -273,6 +276,11 @@ import {
   sendHeldFirstMessageInNewChat,
   useFirstMessageView,
 } from '@/lib/acp/unsent-first-message';
+import {
+  claimUnsentQuestion,
+  saveUnsentQuestion,
+  useHasUnsentQuestion,
+} from '@/lib/acp/unsent-questions';
 import { useDraftFilesAutosave } from '@/lib/acp/use-draft-files-autosave';
 import { currentRoute, routeHref } from '@/lib/app-route';
 import {
@@ -648,6 +656,30 @@ function latestTurnStart(events: readonly ThreadEvent[]): number {
   return -1;
 }
 
+type UserMessage = Extract<RenderedItem, { role: 'user' }>;
+
+function isUnsentQuestion(item: RenderedItem): item is UserMessage & { unsent: true } {
+  return item.kind === 'message' && item.role === 'user' && item.unsent === true;
+}
+
+function firstMessageOf({ text, sentText, attachments }: UserMessage): FirstMessage {
+  return {
+    content: sentText ?? text,
+    ...(sentText === undefined ? {} : { shownAs: text }),
+    ...(attachments === undefined ? {} : { attachments }),
+  };
+}
+
+function amendedFirstMessage(question: UserMessage, text: string): FirstMessage {
+  if (text === question.text) return firstMessageOf(question);
+  const { sentText } = question;
+  const content =
+    sentText === undefined || text.trim() === ''
+      ? null
+      : replaceRequest(sentText, question.text, text);
+  return content === null ? { content: text } : { content, shownAs: text };
+}
+
 function withToggled<Key>(set: ReadonlySet<Key>, key: Key): ReadonlySet<Key> {
   const next = new Set(set);
   if (!next.delete(key)) next.add(key);
@@ -997,21 +1029,49 @@ export function ThreadView({
     };
   }, [info.threadId]);
 
+  const transcriptCaughtUp = state !== null && state.lastSeq >= info.lastSeq;
+  const questionPlace = threadDraftPlace(info.threadId, draftBrain);
+  const questionIsUnsent = useHasUnsentQuestion(questionPlace);
   const heldAfterUpdate = info.heldAfterUpdate ?? 0;
+  const waitingForQuestion = questionIsUnsent && !transcriptCaughtUp;
+  const heldQueue = info.heldForUpdate ? info.queue : undefined;
+  const questionEvents =
+    questionIsUnsent && (heldQueue || heldAfterUpdate > 0) ? state?.events : undefined;
   const connection = useAgentThreadConnection();
   const takenHeldRef = useRef<string | null>(null);
   useEffect(() => {
-    if (heldAfterUpdate <= 0 || connection !== 'open') return;
+    const threadId = info.threadId;
+    const settleHeldQuestion = (messages: readonly QueuedMessage[]) => {
+      for (const { resendOfSeq } of messages) {
+        if (resendOfSeq === undefined) continue;
+        const original = questionEvents?.[resendOfSeq];
+        if (original?.kind === 'user_message' && original.beforeReady)
+          saveUnsentQuestion(threadDraftPlace(threadId, draftBrain), false);
+      }
+    };
+    if (heldQueue) settleHeldQuestion(heldQueue);
+    if (heldAfterUpdate <= 0 || connection !== 'open' || waitingForQuestion) return;
     const claim = `${info.threadId}:${heldAfterUpdate}`;
     if (takenHeldRef.current === claim) return;
     takenHeldRef.current = claim;
-    const threadId = info.threadId;
     void client
-      .takeHeldAfterUpdate(threadId, (messages) => stageHeldMessages(threadId, messages))
+      .takeHeldAfterUpdate(threadId, (messages) => {
+        stageHeldMessages(threadId, messages);
+        settleHeldQuestion(messages);
+      })
       .then((answered) => {
         if (!answered && takenHeldRef.current === claim) takenHeldRef.current = null;
       });
-  }, [client, info.threadId, heldAfterUpdate, connection]);
+  }, [
+    client,
+    info.threadId,
+    heldQueue,
+    draftBrain,
+    heldAfterUpdate,
+    questionEvents,
+    waitingForQuestion,
+    connection,
+  ]);
 
   useEffect(() => {
     if (window.okDesktop !== undefined || info.promptCapabilities == null || imagesAccepted) return;
@@ -1245,7 +1305,6 @@ export function ThreadView({
   const canRetry = !archived && (status === 'error' || awaitingSignIn);
   const terminalCli = useHarnessTerminalCli(info.agent.id);
   const terminalAvailable = terminalLaunchAvailable();
-  const transcriptCaughtUp = state !== null && state.lastSeq >= info.lastSeq;
   const [revertedModelIndices, setRevertedModelIndices] = useState<ReadonlySet<number>>(new Set());
   const canQueue = !archived && (turnActive || status === 'running');
   const pageList = useOptionalPageList();
@@ -1631,6 +1690,31 @@ export function ThreadView({
       region.removeEventListener('focusout', focusOut);
     };
   }, []);
+  const questionWasUnsent = useRef(questionIsUnsent);
+  useEffect(() => {
+    const card = heldFirstMessage(info.threadId);
+    if (
+      questionWasUnsent.current &&
+      !questionIsUnsent &&
+      card?.sendingFrom === null &&
+      !card.edited
+    )
+      dropFirstMessage(info.threadId);
+    questionWasUnsent.current = questionIsUnsent;
+  }, [questionIsUnsent, info.threadId]);
+  const settleQuestion = () => saveUnsentQuestion(questionPlace, false);
+  const claimQuestion = () =>
+    claimUnsentQuestion(
+      questionPlace,
+      questionIsUnsent && !heldFirstMessage(info.threadId)?.edited,
+      () => dropFirstMessage(info.threadId),
+    );
+  const historyIncomplete = info.savedLog?.state === 'incomplete';
+  const unsentNote = !questionIsUnsent
+    ? null
+    : historyIncomplete
+      ? t`This chat's history wasn't fully saved, so your message may already have been sent.`
+      : t`Your message wasn't sent.`;
   const firstMessage = useFirstMessageView(
     info.threadId,
     {
@@ -1638,13 +1722,14 @@ export function ThreadView({
       archived,
       exited: status === 'exited',
       transcriptCaughtUp,
-      historyIncomplete: info.savedLog?.state === 'incomplete',
+      historyIncomplete,
       canPrompt,
       composerBusy: composerSendBusy(composerSend),
       rosterCount: () => client.getRosterCount(),
       agentName,
     },
     () => {
+      settleQuestion();
       recordOnboardingUsedAgents();
       if (focusStillWithFirstMessage()) focusAfterFirstMessage();
       else firstMessageFocusedRef.current = false;
@@ -1654,20 +1739,26 @@ export function ThreadView({
 
   const sendFirstMessage = (): void => {
     const visit = activeVisit.current;
-    sendHeldFirstMessage(info.threadId, client, state?.events.length ?? 0, (settle) => {
-      const refocus = visit === activeVisit.current && focusStillWithFirstMessage();
-      settle();
-      recordOnboardingUsedAgents();
-      followAgentOnSend(visit);
-      scrollApiRef.current?.scrollToEnd();
-      if (refocus) focusAfterFirstMessage();
-    });
+    sendHeldFirstMessage(
+      info.threadId,
+      client,
+      state?.events.length ?? 0,
+      (settle) => {
+        const refocus = visit === activeVisit.current && focusStillWithFirstMessage();
+        settle();
+        recordOnboardingUsedAgents();
+        followAgentOnSend(visit);
+        scrollApiRef.current?.scrollToEnd();
+        if (refocus) focusAfterFirstMessage();
+      },
+      claimQuestion(),
+    );
   };
 
   const keepRemovedPageOutOf = ({ threadId }: ThreadInfo): void =>
     saveRemovedOpenFile(threadDraftPlace(threadId, draftBrain), removedOpenFilePath);
 
-  const sendFirstMessageInNewChat = (): void =>
+  const sendFirstMessageInNewChat = (): void => {
     sendHeldFirstMessageInNewChat(
       info,
       client,
@@ -1678,10 +1769,13 @@ export function ThreadView({
           onCreated: keepRemovedPageOutOf,
         }),
       state?.events.length ?? 0,
+      claimQuestion(),
     );
+  };
 
   const discardFirstMessage = (): void => {
     const refocus = focusStillWithFirstMessage();
+    settleQuestion();
     dropFirstMessage(info.threadId);
     if (refocus) focusAfterFirstMessage();
   };
@@ -1704,6 +1798,25 @@ export function ThreadView({
     });
     return launched.kind === 'started';
   };
+
+  const resendUnsentQuestion =
+    (question: UserMessage): typeof resendMessage =>
+    async (text, target, parts) => {
+      const newChatWith = target.kind === 'new-thread' ? target.agent : undefined;
+      const message = { ...amendedFirstMessage(question, text), attachments: parts };
+      const offered = editableMessage(question.text, question.attachments);
+      const asked = outgoingMessage(offered.text, offered.attachments);
+      holdFirstMessage(info.threadId, message, {
+        ...(newChatWith === undefined ? {} : { newChatWith }),
+        edited: sentPayloadKey(text, parts) !== sentPayloadKey(asked.text, asked.attachments),
+      });
+      if (newChatWith !== undefined) sendFirstMessageInNewChat();
+      else {
+        sendFirstMessage();
+        composerRef.current?.focusEnd();
+      }
+      return true;
+    };
 
   const submitDraft = async (
     visit: ChatVisit | null,
@@ -2020,12 +2133,14 @@ export function ThreadView({
   const foldedEntries =
     model === null
       ? []
-      : model.items.flatMap((item, modelIndex) =>
-          (item.kind === 'notice' && item.superseded === true) ||
-          (item.kind === 'message' && item.role === 'user' && item.unsent === true)
-            ? []
-            : [{ item, modelIndex }],
-        );
+      : model.items.flatMap((item, modelIndex) => {
+          if (item.kind === 'notice' && item.superseded === true) return [];
+          if (!isUnsentQuestion(item)) return [{ item, modelIndex }];
+          if (firstMessage.held !== null) return [];
+          const itemId = transcriptItemId(item, modelIndex);
+          const changedHere = chosenOpen.get(itemId)?.edit === true && editDrafts.has(itemId);
+          return questionIsUnsent || changedHere ? [{ item, modelIndex }] : [];
+        });
   const visibleEntries = foldedEntries.filter(
     (entry) =>
       !revertedModelIndices.has(entry.modelIndex) &&
@@ -2204,6 +2319,8 @@ export function ThreadView({
     }
   }
 
+  const unsentIndex = visibleItems.findIndex(isUnsentQuestion);
+
   const renderThreadItem = (
     rendered: ThreadRenderModel,
     { item, modelIndex, index }: TranscriptEntry,
@@ -2245,9 +2362,10 @@ export function ThreadView({
         authOffer={index === authOfferNoticeIndex ? authOffer : authHistoryOffer}
         onAuthAction={runAuthAction}
         runningAuthAction={runningAuthAction}
-        onResend={resendMessage}
-        canSendHere={canPrompt || canQueue}
+        onResend={isUnsentQuestion(item) ? resendUnsentQuestion(item) : resendMessage}
+        canSendHere={(canPrompt || canQueue) && !(archived && isUnsentQuestion(item))}
         isLatestUserTurn={index === lastUserTurnIndex}
+        unsentNote={unsentNote}
       />
     );
   };
@@ -2427,6 +2545,7 @@ export function ThreadView({
     !archived &&
     model !== null &&
     !threadHasUserMessage(model) &&
+    lastUserTurnIndex === -1 &&
     firstMessage.held === null &&
     (info.queue ?? []).length === 0;
 
@@ -2533,7 +2652,16 @@ export function ThreadView({
               >
                 <div className={cn(CHAT_COLUMN_CLASS, 'flex-1 px-5')}>
                   {authPrompt !== null && signInOffer !== null ? (
-                    <div className="flex min-h-full items-center justify-center">
+                    <div className="flex min-h-full flex-col items-center justify-center">
+                      {model === null || unsentIndex === -1 ? null : (
+                        <div className="w-full">
+                          {renderThreadItem(
+                            model,
+                            { ...visibleEntries[unsentIndex], index: unsentIndex },
+                            false,
+                          )}
+                        </div>
+                      )}
                       <ThreadAuthPrompt
                         failure={authPrompt}
                         offer={signInOffer}
@@ -3583,6 +3711,7 @@ function ThreadItem({
   onResend,
   canSendHere,
   isLatestUserTurn,
+  unsentNote,
 }: {
   cloudPageFilenames?: ListedPageFilenames;
   item: RenderedItem;
@@ -3618,6 +3747,7 @@ function ThreadItem({
   ) => Promise<boolean>;
   canSendHere: boolean;
   isLatestUserTurn: boolean;
+  unsentNote: string | null;
 }): ReactNode {
   const disclosure: DisclosureMemory = (part) => ({
     open: chosen?.[part] ?? null,
@@ -3642,6 +3772,7 @@ function ThreadItem({
           copySentAt={turnCopy?.sentAt}
           editor={chosen?.edit ? { agent, onResend, canSendHere } : null}
           isLatestUserTurn={isLatestUserTurn}
+          unsentNote={unsentNote}
         />
       );
     case 'tool_call':
@@ -4350,6 +4481,7 @@ function MessageBubble({
   copySentAt,
   editor,
   isLatestUserTurn,
+  unsentNote,
 }: {
   cloudPageFilenames?: ListedPageFilenames;
   item: Extract<RenderedItem, { kind: 'message' }>;
@@ -4369,6 +4501,7 @@ function MessageBubble({
     canSendHere: boolean;
   };
   isLatestUserTurn: boolean;
+  unsentNote: string | null;
 }): ReactNode {
   const edit = disclosure('edit');
   const editing = editor !== null;
@@ -4456,11 +4589,19 @@ function MessageBubble({
           </>
         )}
       </div>
+      {item.unsent === true && unsentNote !== null ? (
+        <p
+          className="mt-1 text-end text-xs text-muted-foreground"
+          data-testid="agent-thread-user-message-unsent"
+        >
+          {unsentNote}
+        </p>
+      ) : null}
       {editing ? null : (
         <UserMessageActions
           text={item.text}
           passages={passages}
-          sentAt={item.sentAt}
+          sentAt={item.unsent === true ? undefined : item.sentAt}
           alwaysVisible={isLatestUserTurn}
           restoreFocus={restoreFocus}
           onEdit={openEditor}
