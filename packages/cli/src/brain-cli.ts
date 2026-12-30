@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  allowSlowConnections,
   findCloudFolderBinding,
   selectedCloudServer,
 } from '@inkeep/openknowledge-core/brain-discovery';
@@ -575,6 +576,7 @@ export function startBrainCli(
   admission: OssAdmission,
   started?: StartedExec,
 ): Promise<number> {
+  allowSlowConnections();
   trustSystemCertificates();
   followEnvironmentProxy(import.meta.url);
   registerWindowsProcessStartReader();

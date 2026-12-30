@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 logCliPhase('modules-loaded');
+allowSlowConnections();
 trustSystemCertificates();
 logCliPhase('system-certificates-trusted');
 registerWindowsProcessStartReader({
@@ -13,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { CLI_NAME } from '@inkeep/openknowledge-core';
 import {
+  allowSlowConnections,
   exportReleaseVersion,
   selectedCloudServer,
 } from '@inkeep/openknowledge-core/brain-discovery';

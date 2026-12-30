@@ -55,7 +55,11 @@ import {
   type TerminalCli,
   type UninstallFeedbackAnswers,
 } from '@inkeep/openknowledge-core';
-import { brainLockDir, packagedPageRoot } from '@inkeep/openknowledge-core/brain-discovery';
+import {
+  allowSlowConnections,
+  brainLockDir,
+  packagedPageRoot,
+} from '@inkeep/openknowledge-core/brain-discovery';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { DESKTOP_WINDOW_DEFAULT_SIZE } from '@inkeep/openknowledge-core/constants/chrome';
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
@@ -6366,6 +6370,7 @@ installStdioBrokenPipeGuard(process, {
 
 app.commandLine.appendSwitch('use-system-ca');
 routePreviewHostsToLoopback(app.commandLine);
+allowSlowConnections();
 trustSystemCertificates();
 registerWindowsProcessStartReader(getLogger('process-start'));
 

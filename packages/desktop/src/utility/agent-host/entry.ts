@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import tls from 'node:tls';
+import { allowSlowConnections } from '@inkeep/openknowledge-core/brain-discovery';
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
 import {
@@ -83,6 +84,7 @@ export function agentHostLifecycle(
 const port = (process as NodeJS.Process & { parentPort?: ParentPort }).parentPort;
 if (port) {
   excludeWorkingDirectoryFromProgramLookup();
+  allowSlowConnections();
   loggerFactory.configure({ pinoConfig: { consoleFormat: 'json' } });
   port.once('message', ({ data: roots }) => {
     if (roots.length > 0) tls.setDefaultCACertificates(roots);

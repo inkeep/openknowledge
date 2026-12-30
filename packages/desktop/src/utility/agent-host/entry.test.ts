@@ -9,6 +9,7 @@ import { expect, test, vi } from 'vitest';
 import type { AgentHostOutgoing } from '../../shared/agent-host.ts';
 
 const utility = `
+  import net from 'node:net';
   import tls from 'node:tls';
   process.once('disconnect', () => process.exit());
   const read = tls.getCACertificates;
@@ -17,7 +18,11 @@ const utility = `
     return read(kind);
   };
   const send = globalThis.fetch;
-  globalThis.fetch = (url, init) => send(process.env.REGISTRY, init);
+  globalThis.fetch = (url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('ms-per-address', net.getDefaultAutoSelectFamilyAttemptTimeout());
+    return send(process.env.REGISTRY, { ...init, headers });
+  };
   process.parentPort = {
     postMessage: message => process.send(message),
     once: (event, receive) => process.once(event, data => receive({ data })),
@@ -25,25 +30,30 @@ const utility = `
   };
 `;
 
-test('the first catalog request trusts the roots sent by main without reopening the store', async ({
+test('the first catalog request trusts the roots sent by main without reopening the store, and has time for a slow line', async ({
   signal,
 }) => {
   using home = mkdtempDisposableSync(join(tmpdir(), 'agent-host-'));
   const { certificatePem, keyPem } = makeLocalEndpointCertificate();
-  await using registry = createServer({ cert: certificatePem, key: keyPem }, (_, response) => {
-    response.end(
-      JSON.stringify({
-        agents: [
-          {
-            id: 'sample',
-            name: 'Sample',
-            version: '1.0.0',
-            distribution: { npx: { package: 'sample@1.0.0' } },
-          },
-        ],
-      }),
-    );
-  });
+  let msPerAddress: string | string[] | undefined;
+  await using registry = createServer(
+    { cert: certificatePem, key: keyPem },
+    (request, response) => {
+      msPerAddress = request.headers['ms-per-address'];
+      response.end(
+        JSON.stringify({
+          agents: [
+            {
+              id: 'sample',
+              name: 'Sample',
+              version: '1.0.0',
+              distribution: { npx: { package: 'sample@1.0.0' } },
+            },
+          ],
+        }),
+      );
+    },
+  );
   registry.listen(0, '127.0.0.1');
   await once(registry, 'listening');
   const address = registry.address();
@@ -83,6 +93,7 @@ test('the first catalog request trusts the roots sent by main without reopening 
     });
     expect(result.status).toBe(200);
     expect(await result.json()).toMatchObject({ agents: [{ id: 'sample' }] });
+    expect(msPerAddress).toBe('1000');
   } finally {
     vi.unstubAllEnvs();
     if (child.exitCode === null && child.signalCode === null) {

@@ -87,5 +87,6 @@ export {
   hasSavedBrainState,
   inspectBrainSettingsCopy,
 } from './settings/brain-settings-copy.ts';
+export { allowSlowConnections } from './slow-connections.ts';
 export type { Principal } from './types/principal.ts';
 export { canonicalizeForCompare } from './util/canonicalize-for-compare.ts';
