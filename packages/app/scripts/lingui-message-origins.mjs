@@ -31,7 +31,7 @@ async function collect(appRoot, files) {
       exclude: anchored(catalogConfig.exclude ?? []),
     })),
   });
-  const messages = await catalog.collect(files === undefined ? {} : { files });
+  const messages = await catalog.collect({ files });
   if (messages === undefined) {
     throw new Error(`lingui could not extract the messages under ${appRoot}`);
   }
@@ -42,7 +42,6 @@ async function collect(appRoot, files) {
     message: message.message,
     context: message.context,
     origins: [...new Set(message.origin.map(([file]) => appRelative(file)))],
-    locations: message.origin.map(([file, line]) => ({ file: appRelative(file), line })),
   }));
 }
 
@@ -54,9 +53,7 @@ function catalogKeys({ id, message, context }) {
 
 export async function extractedMessages(appRoot, files) {
   const fileList = [...files];
-  if (fileList.length === 0) return [];
-  const collected = await collect(resolve(appRoot), fileList);
-  return collected.map(({ id, message, context, origins }) => ({ id, message, context, origins }));
+  return fileList.length === 0 ? [] : collect(resolve(appRoot), fileList);
 }
 
 export async function messageOrigins(appRoot, files) {
@@ -70,20 +67,4 @@ export async function messageOrigins(appRoot, files) {
     for (const key of catalogKeys(extracted)) add(key, extracted.origins);
   }
   return origins;
-}
-
-export async function messageLocations(appRoot, files) {
-  const fileList = files === undefined ? undefined : [...files];
-  if (fileList?.length === 0) return new Map();
-  const locations = new Map();
-  for (const extracted of await collect(resolve(appRoot), fileList)) {
-    for (const key of catalogKeys(extracted)) {
-      const known = locations.get(key) ?? new Map();
-      for (const location of extracted.locations) {
-        known.set(`${location.file}:${location.line}`, location);
-      }
-      locations.set(key, known);
-    }
-  }
-  return new Map([...locations].map(([key, known]) => [key, [...known.values()]]));
 }

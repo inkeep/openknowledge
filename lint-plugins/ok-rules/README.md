@@ -288,10 +288,7 @@ Desktop main's native menus use `main-i18n.ts` because the app's Lingui extracti
 
 Leave out help text when the label, options and value already tell the reader what to do.
 A section description doesn't have the field's word budget.
-For copy passed through props, run `pnpm run report:long-strings` from the OpenKnowledge root.
-It reports length only, so look for a closing period yourself.
-To limit the report to settings, add `--path src/settings` relative to `packages/app`.
-Check each result where it's rendered because the English catalog can't distinguish a tooltip from body text.
+Check copy passed through props at its call site, including the closing period and the length limits.
 
 ### `no-raw-error-toast`
 

@@ -43,7 +43,6 @@
     "measure:fuzz": "cd packages/app && pnpm run measure:fuzz",
     "measure:stress": "cd packages/app && pnpm run measure:stress",
     "measure:observer-a-drain": "pnpm --dir packages/server run measure:observer-a-drain",
-    "report:long-strings": "node scripts/report-long-strings.mjs",
 
     "changeset": "changeset",
     "version": "changeset version",
