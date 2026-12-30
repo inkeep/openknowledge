@@ -4,7 +4,7 @@ import type { DesktopLogger } from './desktop-logger.ts';
 import { errnoCode } from './errno-code.ts';
 
 /*
- * UPSTREAM(electron@45.8.2): on Windows `requestSingleInstanceLock` returns the same `false` when a
+ * UPSTREAM(electron@45.8.3): on Windows `requestSingleInstanceLock` returns the same `false` when a
  * running app took the message, after 5 s when the lock file stayed held, and at once when the lock
  * file is still being deleted. A frozen app can also take the message only after those 5 s.
  */

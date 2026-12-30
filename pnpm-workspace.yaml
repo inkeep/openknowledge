@@ -49,6 +49,8 @@ minimumReleaseAgeExclude:
   - '@inkeep/*'
   - '@visimer/*'
   - 'openstylus'
+  # Emergency CVE update (CVE-2026-155243, CVE-2026-155245, CVE-2026-155254); remove after 2027-01-02T00:15:17Z
+  - 'electron@45.8.3'
 
 # Bootstrap is explicit; running a script must not trigger an implicit install.
 verifyDepsBeforeRun: false

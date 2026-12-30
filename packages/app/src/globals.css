@@ -4674,7 +4674,7 @@ html:not([data-color-theme]):not(.dark) .ProseMirror a.tag {
   contain: none;
 }
 
-/* UPSTREAM(electron@45.8.2): a change inside content that auto skips ends the page while a program reads its text by line. See "Paint locks" in editor/README.md. */
+/* UPSTREAM(electron@45.8.3): a change inside content that auto skips ends the page while a program reads its text by line. See "Paint locks" in editor/README.md. */
 :root[data-text-read-by-line] :not(.ok-mode-hidden) {
   /* biome-ignore lint/complexity/noImportantStyles: the chat's Markdown library writes auto inline, and nothing else outranks that. */
   content-visibility: visible !important;
