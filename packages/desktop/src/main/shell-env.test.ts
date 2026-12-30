@@ -77,7 +77,7 @@ describe('harvestLoginShell', () => {
     function harvestInBash(
       startup: string,
       env: Record<string, string> = {},
-      printed = (stdout: string) => stdout,
+      printed = (result: Awaited<ReturnType<typeof defaultSpawn>>) => result.stdout,
     ) {
       const startupFile = join(tempDir('ok-shell-env-'), 'startup.sh');
       writeFileSync(startupFile, `${startup}\n`);
@@ -85,14 +85,14 @@ describe('harvestLoginShell', () => {
         env: { PATH: '/usr/bin:/bin', SHELL: '/bin/bash', BASH_ENV: startupFile, ...env },
         spawn: async (shell, args, opts) => {
           const result = await defaultSpawn(shell, ['-c', args.at(-1) ?? ''], opts);
-          return { ...result, stdout: printed(result.stdout) };
+          return { ...result, stdout: printed(result) };
         },
         logger: collectingLogger().logger,
         timeoutMs: 10_000,
       });
     }
 
-    it.each(['', 'set -e', 'set -u', 'set -eu'])(
+    it.each(['', 'set -e', 'set -u', 'set -eu', 'echo "$BASH_EXECUTION_STRING"'])(
       'reads the socket and the absolute tool folders that the shell exports after "%s"',
       async (strictness) => {
         expect(
@@ -124,9 +124,26 @@ describe('harvestLoginShell', () => {
       const harvest = await harvestInBash(
         '',
         { SSH_AUTH_SOCK: '/tmp/agent.sock', CODEX_HOME: '/home/ada/codex' },
-        (stdout) => stdout.split(MARK).slice(0, 2).concat('').join(MARK),
+        ({ stdout }) => stdout.split(MARK).slice(0, 2).concat('').join(MARK),
       );
       expect(harvest?.authSock).toBe('/tmp/agent.sock');
+    });
+
+    it('has the values while a background job of the profile keeps the output open', async () => {
+      let timedOut: boolean | undefined;
+      const harvest = await harvestInBash(
+        'sleep 15 &',
+        { SSH_AUTH_SOCK: '/tmp/agent.sock', CODEX_HOME: '/home/ada/codex' },
+        (result) => {
+          timedOut = result.timedOut;
+          return result.stdout;
+        },
+      );
+      expect(harvest).toEqual({
+        authSock: '/tmp/agent.sock',
+        toolFolders: { CODEX_HOME: '/home/ada/codex' },
+      });
+      expect(timedOut).toBeUndefined();
     });
 
     it('ignores a folder that the shell sets without exporting it', async () => {

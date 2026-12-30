@@ -393,7 +393,8 @@ export function createAgentHost({
         });
       });
     },
-    update(request: UpdateHoldRequest, onReport: (reply: UpdateHoldReply) => void): void {
+    async update(request: UpdateHoldRequest, onReport: (reply: UpdateHoldReply) => void) {
+      if (environmentRead !== undefined) await environmentRead();
       const running = child;
       const started = ready;
       if (running === undefined || started === undefined || retiring) {

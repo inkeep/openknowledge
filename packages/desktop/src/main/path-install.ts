@@ -589,7 +589,11 @@ function installCanonical(home: string, wrapper: string, fs: PathInstallFsOps): 
 export async function defaultSpawn(
   command: string,
   args: string[],
-  opts: { timeoutMs: number; env: Record<string, string | undefined> },
+  opts: {
+    timeoutMs: number;
+    env: Record<string, string | undefined>;
+    hasAnswered?: (stdout: string) => boolean;
+  },
 ) {
   return new Promise<{ code: number | null; stdout: string; stderr: string; timedOut?: boolean }>(
     (resolve) => {
@@ -599,6 +603,10 @@ export async function defaultSpawn(
         windowsHide: true,
       });
       child.unref();
+      const stopProbe = () => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      };
+      process.once('exit', stopProbe);
       let stdout = '';
       let stderr = '';
       let hardKill: NodeJS.Timeout | undefined;
@@ -608,13 +616,17 @@ export async function defaultSpawn(
         child.stdout.destroy();
         child.stderr.destroy();
         child.kill();
-        hardKill = setTimeout(() => child.kill('SIGKILL'), 1000);
+        hardKill = setTimeout(stopProbe, 1000);
         hardKill.unref();
         resolve({ code: null, stdout, stderr, timedOut: true });
       }, opts.timeoutMs);
       timer.unref();
       child.stdout.on('data', (d) => {
         stdout += String(d);
+        if (opts.hasAnswered?.(stdout)) {
+          child.stdout.removeAllListeners('data');
+          resolve({ code: child.exitCode, stdout, stderr });
+        }
       });
       child.stderr.on('data', (d) => {
         stderr += String(d);
@@ -624,6 +636,7 @@ export async function defaultSpawn(
         resolve({ code: 1, stdout, stderr: err.message });
       });
       child.on('close', (code) => {
+        process.off('exit', stopProbe);
         clearTimeout(timer);
         if (hardKill) clearTimeout(hardKill);
         resolve({ code, stdout, stderr });

@@ -12,7 +12,6 @@ import {
 } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { readBootLogLines, waitForWindowByMode } from './_helpers/launch-readiness';
-import { seedMcpConsentSkipped } from './_helpers/mcp-consent';
 import { SMOKE_ENABLED, userDataDirFor } from './_helpers/platform-gate';
 import { expect, test } from './_helpers/smoke-test';
 
@@ -38,7 +37,7 @@ test.describe('login shell environment', () => {
     unregisteredHomes.clear();
   });
 
-  test('a slow login shell does not hold back the first window, and its socket still reaches the app', async ({
+  test('a slow login shell does not hold back the first window, and its socket and first-run setup still arrive', async ({
     captureStderrFor,
   }) => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-slow-login-')));
@@ -46,7 +45,7 @@ test.describe('login shell environment', () => {
     const shell = join(home, 'slow-shell');
     writeFileSync(
       shell,
-      '#!/bin/sh\nsleep 1.5\nexport SSH_AUTH_SOCK="$HOME/from-shell"\nexec /bin/sh -c "$2"\n',
+      '#!/bin/sh\nsleep 3\nexport SSH_AUTH_SOCK="$HOME/from-shell"\nexec /bin/sh -c "$2"\n',
       { mode: 0o755 },
     );
     const options = desktopLaunchOptions({
@@ -58,18 +57,21 @@ test.describe('login shell environment', () => {
         SSH_AUTH_SOCK: join(home, 'inherited'),
         OK_CLOUD_ORIGIN: UNREACHABLE_CLOUD_ORIGIN,
         [CREDENTIAL_SEED_ENV]: NOBODY_SIGNED_IN_SEED,
+        OK_M6B_FORCE: '1',
+        OPENKNOWLEDGE_RECLAIM_DISABLE: '0',
         TMPDIR: home,
       },
+      mcpConsentMarker: 'spec-owned',
       localHostSandbox: true,
     });
-    seedMcpConsentSkipped(home, TARGET, options.env);
     const app = await launchDesktopInHome(home, options);
     captureStderrFor(app, { home, cleanupDirs: [home] });
     unregisteredHomes.delete(home);
-    await waitForWindowByMode(app, 'main');
+    const window = await waitForWindowByMode(app, 'main');
     await expect
       .poll(() => app.evaluate(() => process.env.SSH_AUTH_SOCK))
       .toBe(join(home, 'from-shell'));
+    await expect(window.getByTestId('mcp-consent-skip')).toBeVisible({ timeout: 30_000 });
 
     const windowAt = loggedAt(home, '"event":"desktop-process-observability.window-lifecycle"');
     const shellAt = loggedAt(home, '"event":"shell-authsock-harvested"');

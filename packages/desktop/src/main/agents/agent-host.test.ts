@@ -172,6 +172,7 @@ describe('createAgentHost', () => {
     const session = expect(
       host.terminalSession(brain, 'claude', mintTerminalSessionId()),
     ).rejects.toThrow('exited');
+    host.update('wait', () => {});
     const listed = host.catalog();
     await Promise.resolve();
     expect(fork).not.toHaveBeenCalled();
@@ -183,6 +184,7 @@ describe('createAgentHost', () => {
     expect(await listed).toEqual(catalog);
     fake.exit(1);
     await session;
+    expect(updateRequests(fake.sent).map((m) => m.request)).toEqual(['wait']);
     expect(fork).toHaveBeenCalledOnce();
   });
 

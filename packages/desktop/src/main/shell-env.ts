@@ -12,6 +12,7 @@ const DEFAULT_LOGGER: ShellEnvLogger = {
 };
 
 const MARK = '<<OK-AUTH-SOCK>>';
+const MARK_SPLIT_BY_QUOTES = '<""<OK-AUTH-SOCK>>';
 
 type LoginShellRead =
   | { readonly ok: true; readonly shell: string; readonly values: ReadonlyMap<string, string> }
@@ -26,8 +27,8 @@ export interface HarvestLoginShellOpts {
 }
 
 const READ_COMMAND = `/bin/sh -c 'printf %s "${['SSH_AUTH_SOCK', ...TOOL_FOLDER_VARIABLES]
-  .map((variable) => `${MARK}${variable}=\${${variable}-}`)
-  .join('')}${MARK}"'`;
+  .map((variable) => `${MARK_SPLIT_BY_QUOTES}${variable}=\${${variable}-}`)
+  .join('')}${MARK_SPLIT_BY_QUOTES}"'`;
 
 function markedValues(stdout: string): ReadonlyMap<string, string> {
   return new Map(
@@ -55,8 +56,9 @@ async function readLoginShell(
     ];
     // oxlint-disable-next-line ok/require-windowshide-on-spawn -- injected command-runner seam; defaultSpawn owns child_process options
     const result = await spawn(shell, args, {
-      timeoutMs: opts.timeoutMs ?? 2000,
+      timeoutMs: opts.timeoutMs ?? 5_000,
       env,
+      hasAnswered: (stdout) => markedValues(stdout).size > TOOL_FOLDER_VARIABLES.length,
     });
     const values = markedValues(result.stdout);
     if (values.size > 0) return { ok: true, shell, values };

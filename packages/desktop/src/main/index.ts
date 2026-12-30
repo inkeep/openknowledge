@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { homedir as osHomedir, release as osRelease } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   ALL_EDITOR_IDS,
   classifyExistingMcpEntry,
@@ -620,7 +621,6 @@ import { createMainThreadWatchdog } from './main-thread-watchdog.ts';
 import { withMcpServerNameArg } from './mcp-server-name-arg.ts';
 import {
   createIconAndStartAtLogin,
-  firstRunAnswered,
   type IconAndStartAtLogin,
   type McpWiringCliSurface,
   type McpWiringDispatchTarget,
@@ -1587,6 +1587,7 @@ const updateNoticeSource = (): StartAutoUpdaterHandle | null =>
 let bundleReplaceWatcherHandle: BundleReplaceWatcherHandle | null = null;
 let mcpWiringHandle: RunMcpWiringHandle | null = null;
 let loginShellApplied: Promise<void> = Promise.resolve();
+let singleFileShellReady = loginShellApplied;
 let rendererReadySink: RendererReadySink | null = null;
 
 let crashDetection: CrashDetection | null = null;
@@ -2405,7 +2406,7 @@ function ensureWindowManager() {
     reimportMissingDatabase,
     projectDir: brainDir,
   }) => {
-    await loginShellApplied;
+    await singleFileShellReady;
     const brainRoot = brainDir ?? contentDir;
     const lockDir = brainLockDir(brainRoot, 'folder');
     if (!existsSync(lockDir)) {
@@ -3797,7 +3798,11 @@ function armMcpWiring(opts: ArmMcpWiringOpts = {}): RunMcpWiringHandle {
 
 async function reconfigureMcpWiring(): Promise<boolean> {
   if (!canReconfigureMcpWiring()) return false;
+  const previous = mcpWiringHandle;
+  const askedFrom = pickLoadedRendererForMcpDialog();
   await loginShellApplied;
+  if (shutdownLatches.latched() || askedFrom?.isDestroyed?.()) return false;
+  if (mcpWiringHandle !== previous && mcpWiringHandle?.armed) return true;
   mcpWiringHandle?.destroy();
   mcpWiringHandle = null;
   try {
@@ -4679,13 +4684,17 @@ async function registerIpcHandlers() {
     try {
       const win = BrowserWindow.fromWebContents(event.sender);
       const scope = win === null ? null : terminalScopeOf(win);
-      const place = win === null ? null : terminalPlaceOf(win);
+      const stale = (win: BrowserWindow) =>
+        win.isDestroyed() ||
+        event.senderFrame === null ||
+        shutdownLatches.latched() ||
+        terminalScopeOf(win) !== scope;
       await loginShellApplied;
       const start =
-        place === null || win?.isDestroyed()
+        win === null || stale(win)
           ? null
           : await resolveTerminalStart({
-              ...place,
+              ...terminalPlaceOf(win),
               launchCli: opts.launchCli,
               launchCommandRuns: opts.launchCommand !== undefined,
               savedCwd: () =>
@@ -4703,7 +4712,7 @@ async function registerIpcHandlers() {
               log: getLogger('terminal'),
             });
       if (start?.ok === true) unclaimedSession = start.place.agentSession;
-      if (win === null || win.isDestroyed() || start === null || !start.ok) {
+      if (win === null || start === null || !start.ok || stale(win)) {
         const reason = start?.ok === false ? start.reason : 'no-project';
         logIpcError({
           event: 'ipc.error',
@@ -4711,7 +4720,7 @@ async function registerIpcHandlers() {
           reason,
           handler: 'createPty',
           details: {
-            refusal: win === null || win.isDestroyed() ? 'window-closed' : 'start-refused',
+            refusal: win === null || stale(win) ? 'stale-window' : 'start-refused',
           },
         });
         return { ok: false, reason };
@@ -4727,13 +4736,13 @@ async function registerIpcHandlers() {
             }),
         });
       }
-      if (win.isDestroyed()) {
+      if (stale(win)) {
         logIpcError({
           event: 'ipc.error',
           channel: 'ok:pty:create',
           reason: 'no-project',
           handler: 'createPty',
-          details: { refusal: 'window-closed-during-launch-check' },
+          details: { refusal: 'stale-after-launch-check' },
         });
         return { ok: false, reason: 'no-project' };
       }
@@ -6185,6 +6194,7 @@ const ipcMainAfterLoginShell: Pick<Electron.IpcMain, 'handle' | 'removeHandler'>
   handle: (channel, listener) =>
     ipcMain.handle(channel, async (event, ...args) => {
       await loginShellApplied;
+      if (event.sender.isDestroyed() || event.senderFrame === null) return;
       return listener(event, ...args);
     }),
   removeHandler: (channel) => ipcMain.removeHandler(channel),
@@ -6591,10 +6601,14 @@ function bootPrimaryInstance(): void {
     'desktop main process starting',
   );
 
-  rendererReadySink = createRendererReadySink(ipcMain, ['ok:mcp-wiring:renderer-ready'], {
-    debug: (msg, ctx) => getLogger('renderer-ready-sink').debug(ctx ?? {}, msg),
-    warn: (msg, ctx) => getLogger('renderer-ready-sink').warn(ctx ?? {}, msg),
-  });
+  rendererReadySink = createRendererReadySink(
+    ipcMainAfterLoginShell,
+    ['ok:mcp-wiring:renderer-ready'],
+    {
+      debug: (msg, ctx) => getLogger('renderer-ready-sink').debug(ctx ?? {}, msg),
+      warn: (msg, ctx) => getLogger('renderer-ready-sink').warn(ctx ?? {}, msg),
+    },
+  );
 
   startLocalCrashReporter(crashReporter);
   const macMemoryPressure =
@@ -6914,6 +6928,10 @@ function bootPrimaryInstance(): void {
         applyHarvestedAuthSock(process.env, loginShell?.authSock ?? null, shellEnvLogger);
       };
       loginShellApplied = applyLoginShell();
+      singleFileShellReady = Promise.race([
+        loginShellApplied,
+        delay(2_000, undefined, { ref: false }),
+      ]);
       const userDataMigrationLog = getLogger('userdata-migration');
       const userDataMigration = await migrateLegacyUserDataDir({
         userDataDir: app.getPath('userData'),
@@ -6981,8 +6999,11 @@ function bootPrimaryInstance(): void {
       }
 
       repairWhatSetupAgreedTo();
-      if (!firstRunAnswered(osHomedir())) await loginShellApplied;
-      mcpWiringHandle ??= armMcpWiring();
+      void loginShellApplied
+        .then(() => {
+          if (rendererReadySink !== null) mcpWiringHandle ??= armMcpWiring();
+        })
+        .catch((err: unknown) => getLogger('mcp-wiring').error({ err }, 'Could not start setup'));
 
       if (vendorUpdates) {
         const updateRelaunch = takeUpdateRelaunch(appState, saveAppState);
