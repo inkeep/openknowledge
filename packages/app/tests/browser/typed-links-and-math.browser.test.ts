@@ -642,7 +642,14 @@ describe('a link finished by an input method', () => {
     await expect.poll(() => shown(editor)).toEqual([becomes]);
   });
 
-  test('an edit by someone else above the open composition leaves the text as typed', async () => {
+  test.each<[string, number, Shown[]]>([
+    [
+      'in another block does not keep the text from becoming a link',
+      0,
+      ['Theirs Opening words.', link('Board', './Shelf(v1).md')],
+    ],
+    ['in the same block leaves the text as typed', 1, ['Opening words.', `Theirs ${typed}`]],
+  ])('an edit by someone else during the composition %s', async (_what, block, becomes) => {
     const { editor, page } = openPage('Opening words.\n\nseed');
     editor.commands.setTextSelection({
       from: editor.state.doc.content.size - 1 - 'seed'.length,
@@ -654,17 +661,17 @@ describe('a link finished by an input method', () => {
     const theirs = new Y.Doc();
     onTestFinished(() => theirs.destroy());
     Y.applyUpdate(theirs, Y.encodeStateAsUpdate(page));
-    const paragraph = theirs.getXmlFragment('default').get(0);
+    const paragraph = theirs.getXmlFragment('default').get(block);
     const words = paragraph instanceof Y.XmlElement ? paragraph.get(0) : undefined;
-    if (!(words instanceof Y.XmlText)) throw new Error('The page has no first paragraph');
-    words.delete(0, words.length);
+    if (!(words instanceof Y.XmlText)) throw new Error('The page has no such paragraph');
+    words.insert(0, 'Theirs ');
     Y.applyUpdate(page, Y.encodeStateAsUpdate(theirs), 'their edit');
-    expect(editor.view.dom.firstElementChild?.textContent).toBe('');
+    expect(editor.view.dom.children[block]?.textContent).toMatch(/^Theirs /);
 
     await commit(')');
     await nextTask();
 
-    expect(shown(editor)).toEqual([typed]);
+    expect(shown(editor)).toEqual(becomes);
   });
 
   test('a canceled composition after an undone link keeps it as typed', async () => {
@@ -2261,45 +2268,63 @@ describe('the end of a link is closed', () => {
     expect(shown(editor)).toEqual([address('https://docs.example'), ' .org/releases']);
   });
 
-  test('an address that someone else split rejoins when the space goes', async () => {
-    const url = 'https://example.com/help/start';
-    const { editor, page } = openPage(url);
-    const theirs = openPage();
-    Y.applyUpdate(theirs.page, Y.encodeStateAsUpdate(page));
-    theirs.editor.commands.setTextSelection(textPosition(theirs.editor, 'start'));
-    await press(' ');
-    Y.applyUpdate(page, Y.encodeStateAsUpdate(theirs.page), 'their edit');
-    expect(shown(editor)).toEqual([address('https://example.com/help/'), ' start']);
+  const ADDRESSES: readonly [what: string, written: string, end: string, split: Shown[]][] = [
+    [
+      'a web address',
+      'https://example.com/help/start',
+      'start',
+      [address('https://example.com/help/'), ' start'],
+    ],
+    ['an email address', 'help@example.org', '.org', ['help@example .org']],
+    [
+      'an address in angle brackets',
+      '<https://docs.org/help>',
+      'lp',
+      [{ text: 'https://docs.org/he', href: 'https://docs.org/he', linkStyle: 'autolink' }, ' lp'],
+    ],
+  ];
 
-    editor.view.focus();
-    editor.commands.setTextSelection(textPosition(editor, ' start'));
-    await press('{Delete}');
+  test.each(ADDRESSES)(
+    '%s that someone else split rejoins when the space goes',
+    async (_what, written, end, split) => {
+      const source = `## Addresses\n\n${written}\n`;
+      const { editor, page } = openPage(source);
+      const whole = shown(editor);
+      const theirs = openPage();
+      Y.applyUpdate(theirs.page, Y.encodeStateAsUpdate(page));
+      theirs.editor.commands.setTextSelection(textPosition(theirs.editor, end));
+      await press(' ');
+      Y.applyUpdate(page, Y.encodeStateAsUpdate(theirs.page), 'their edit');
+      expect(shown(editor)).toEqual(['Addresses', ...split]);
 
-    expect({ page: shown(editor), file: saved(editor) }).toEqual({
-      page: [address(url)],
-      file: `${url}\n`,
-    });
-  });
+      editor.view.focus();
+      editor.commands.setTextSelection(textPosition(editor, ` ${end}`));
+      await press('{Delete}');
 
-  test('an address that Undo split again rejoins when the space goes', async () => {
-    const url = 'https://example.com/help/start';
-    const { editor } = openPage(url);
-    editor.commands.setTextSelection(textPosition(editor, 'start'));
-    await press(' ');
-    readUndoManager(editor)?.stopCapturing();
-    await press('{Backspace}');
-    expect(shown(editor)).toEqual([address(url)]);
+      expect({ page: shown(editor), file: saved(editor) }).toEqual({ page: whole, file: source });
+    },
+  );
 
-    await undo();
-    expect(editor.state.doc.textContent).toBe('https://example.com/help/ start');
-    editor.commands.setTextSelection(textPosition(editor, ' start'));
-    await press('{Delete}');
+  test.each(ADDRESSES)(
+    '%s that Undo split again rejoins when the space goes',
+    async (_what, written, end, split) => {
+      const source = `## Addresses\n\n${written}\n`;
+      const { editor } = openPage(source);
+      const whole = shown(editor);
+      editor.commands.setTextSelection(textPosition(editor, end));
+      await press(' ');
+      readUndoManager(editor)?.stopCapturing();
+      await press('{Backspace}');
+      expect(shown(editor)).toEqual(whole);
 
-    expect({ page: shown(editor), file: saved(editor) }).toEqual({
-      page: [address(url)],
-      file: `${url}\n`,
-    });
-  });
+      await undo();
+      expect(shown(editor)).toEqual(['Addresses', ...split]);
+      editor.commands.setTextSelection(textPosition(editor, ` ${end}`));
+      await press('{Delete}');
+
+      expect({ page: shown(editor), file: saved(editor) }).toEqual({ page: whole, file: source });
+    },
+  );
 
   test.each([
     ['typed again', () => press('t')],

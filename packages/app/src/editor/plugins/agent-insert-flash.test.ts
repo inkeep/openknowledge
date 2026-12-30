@@ -83,6 +83,27 @@ describe('agent-insert-flash plugin', () => {
     expect(agentInsertFlashKey.getState(state)?.find()).toHaveLength(0);
   });
 
+  test('a paragraph somebody replaces is no longer marked, the ones around it still are', () => {
+    let state = EditorState.create({
+      schema,
+      doc: doc('alpha', 'bravo', 'omega'),
+      plugins: [createAgentInsertFlashPlugin()],
+    });
+    const marked = () =>
+      agentInsertFlashKey
+        .getState(state)
+        ?.find()
+        .map(({ from, to }) => state.doc.textBetween(from, to));
+    state = state.apply(
+      state.tr.setMeta(agentInsertFlashKey, { add: { from: 0, to: 21 }, now: 1 }),
+    );
+    expect(marked()).toEqual(['alpha', 'bravo', 'omega']);
+
+    state = state.apply(state.tr.replaceWith(7, 14, para('theirs')));
+
+    expect(marked()).toEqual(['alpha', 'omega']);
+  });
+
   test('decorations map through unrelated document changes', () => {
     let state = makeState();
     state = state.apply(

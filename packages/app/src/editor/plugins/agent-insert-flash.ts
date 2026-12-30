@@ -34,6 +34,23 @@ export const AGENT_INSERT_FLASH_ACTIVATION_MS = 6_000;
 
 export { blockRangeToPositions } from '../block-spans';
 
+function flashesIn(
+  doc: PMNode,
+  { from, to }: { from: number; to: number },
+  spec: FlashSpec,
+): Decoration[] {
+  const flashes: Decoration[] = [];
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.inlineContent) return true;
+    const start = Math.max(from, pos + 1);
+    const end = Math.min(to, pos + 1 + node.content.size);
+    if (start < end)
+      flashes.push(Decoration.inline(start, end, { class: 'ok-agent-insert-flash' }, spec));
+    return false;
+  });
+  return flashes;
+}
+
 export function createAgentInsertFlashPlugin(): Plugin<DecorationSet> {
   return new Plugin<DecorationSet>({
     key: agentInsertFlashKey,
@@ -53,10 +70,7 @@ export function createAgentInsertFlashPlugin(): Plugin<DecorationSet> {
           if (expired.length > 0) next = next.remove(expired);
         }
         if (meta.add !== undefined && meta.add.to > meta.add.from) {
-          const spec: FlashSpec = { addedAt: meta.now };
-          next = next.add(tr.doc, [
-            Decoration.inline(meta.add.from, meta.add.to, { class: 'ok-agent-insert-flash' }, spec),
-          ]);
+          next = next.add(tr.doc, flashesIn(tr.doc, meta.add, { addedAt: meta.now }));
         }
         return next;
       },

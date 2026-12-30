@@ -128,8 +128,8 @@ function splitAddress(tr: Transaction): SplitAddress | undefined {
     !WHITESPACE.test(step.slice.content.firstChild.textContent)
   )
     return;
-  const start =
-    (step instanceof ReplaceStep && step.from) || tr.before.content.findDiffStart(tr.doc.content);
+  const isInText = step instanceof ReplaceStep && tr.before.resolve(step.from).parent.inlineContent;
+  const start = isInText ? step.from : tr.before.content.findDiffStart(tr.doc.content);
   if (start === null) return;
   const run = addressAt(tr.before, start);
   if (!run) return;

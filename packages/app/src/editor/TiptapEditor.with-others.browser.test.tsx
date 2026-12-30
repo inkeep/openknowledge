@@ -5,7 +5,7 @@ import { cleanup as leavePage } from '@testing-library/react';
 import { type Editor, getSchema } from '@tiptap/core';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { act, Suspense } from 'react';
-import { assert, expect, onTestFinished, test, vi } from 'vitest';
+import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, type Locator, page, userEvent } from 'vitest/browser';
 import {
   Awareness,
@@ -21,6 +21,7 @@ import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-h
 import { paintsOnTop } from '../../tests/foundation/paints-on-top.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { getEditorForDoc } from './active-editor';
+import { highlightAskAiPassage } from './bubble-menu/ask-ai-passage-highlight';
 import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports';
 import { __resetCacheForTests } from './editor-cache';
 import { textPosition } from './editor-rig.test-helper';
@@ -387,6 +388,76 @@ test("letters typed while the page marks an agent's edit all stay", async () => 
 
   await expect.element(page.getByText('Bravo line. Still typing.')).toBeVisible();
   await expect.element(page.getByText('Alpha line. Added by the agent.')).toBeVisible();
+});
+
+test('while an agent keeps writing, a line is no longer marked once its own mark has faded', async () => {
+  const { editor, ydoc } = await openPage(THREE_LINES);
+  const marked = () =>
+    [...editor.view.dom.querySelectorAll('.ok-agent-insert-flash')].map((mark) => mark.textContent);
+  useActivityClock();
+  const agentAdds = (index: number, text: string) =>
+    applyRemoteChange(ydoc, (remote) => {
+      appendToParagraph(remote.getXmlFragment('default'), index, text);
+      remote.getMap<AgentFlashEntry>('agent-flash').set(`write-${index}`, {
+        agentId: 'agent-1',
+        timestamp: Date.now() + 1,
+        type: 'insert',
+      });
+    });
+
+  agentAdds(0, ' Added first');
+  vi.advanceTimersByTime(1_000);
+  agentAdds(1, ' Added second');
+  expect(marked()).toEqual([' Added first', ' Added second']);
+  vi.advanceTimersByTime(1_000);
+  agentAdds(2, ' Added third');
+
+  expect(marked()).toEqual([' Added second', ' Added third']);
+});
+
+describe('the passage marked for Ask AI', () => {
+  const markedIn = (editor: Editor) =>
+    [...editor.view.dom.querySelectorAll('[data-ask-ai-passage]')].map((mark) => mark.textContent);
+  const ALPHA = { from: 1, to: 1 + 'Alpha'.length };
+
+  test('is no longer marked once somebody else changes the page, even in another block', async () => {
+    const { editor, ydoc } = await openPage(THREE_LINES);
+    onTestFinished(highlightAskAiPassage(editor, [ALPHA]));
+    expect(markedIn(editor)).toEqual(['Alpha']);
+
+    applyRemoteChange(ydoc, (remote) => {
+      appendToParagraph(remote.getXmlFragment('default'), 2, ' Theirs.');
+    });
+
+    expect(editor.state.doc.child(2).textContent).toBe('Charlie line. Theirs.');
+    expect(markedIn(editor)).toEqual([]);
+  });
+
+  test('stays marked while the person types beside it', async () => {
+    const { editor } = await openPage(THREE_LINES);
+    onTestFinished(highlightAskAiPassage(editor, [ALPHA]));
+
+    editor.view.dispatch(editor.state.tr.insertText('My ', 1));
+
+    expect(editor.state.doc.child(0).textContent).toBe('My Alpha line.');
+    expect(markedIn(editor)).toEqual(['Alpha']);
+  });
+
+  test.each([
+    ['ends', -3],
+    ['starts', 2],
+  ])(
+    'leaves the page alone when it %s past the end of a page that got shorter',
+    async (_what, at) => {
+      const { editor } = await openPage(THREE_LINES);
+      const end = editor.state.doc.content.size;
+
+      onTestFinished(highlightAskAiPassage(editor, [{ from: end + at, to: end + 5 }]));
+      editor.view.dispatch(editor.state.tr.insertText('My ', 1));
+
+      await expect.element(page.getByText('My Alpha line.')).toBeVisible();
+    },
+  );
 });
 
 test("leaving a page while an agent's edit is marked clears the mark from the kept editor", async () => {

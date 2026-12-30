@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { isYSyncTransaction } from '../ysync-positions';
 
 const askAiPassageKey = new PluginKey<DecorationSet>('okAskAiPassage');
 
@@ -22,7 +23,10 @@ export function highlightAskAiPassage(
             state.doc,
             ranges.map((range) => Decoration.inline(range.from, range.to, PASSAGE_ATTRIBUTES)),
           ),
-        apply: (tr, decorations) => decorations.map(tr.mapping, tr.doc),
+        apply: (tr, decorations) =>
+          tr.docChanged && isYSyncTransaction(tr)
+            ? DecorationSet.empty
+            : decorations.map(tr.mapping, tr.doc),
       },
       props: {
         decorations: (state) => askAiPassageKey.getState(state),

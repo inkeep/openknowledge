@@ -1304,7 +1304,11 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
       live: boolean,
     ): void => {
       view.dispatch(
-        view.state.tr.setMeta(agentInsertFlashKey, { add: { from, to }, now: Date.now() }),
+        view.state.tr.setMeta(agentInsertFlashKey, {
+          add: { from, to },
+          now: Date.now(),
+          sweep: true,
+        }),
       );
       if (sweepTimeout !== null) clearTimeout(sweepTimeout);
       sweepTimeout = window.setTimeout(() => {
