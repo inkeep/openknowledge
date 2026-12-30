@@ -14,7 +14,7 @@ import {
   type Stats,
   statSync,
 } from 'node:fs';
-import { access, lstat, readdir, rename, rmdir, writeFile } from 'node:fs/promises';
+import { access, lstat, readdir, rename, rmdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import {
   applyFastDiff,
@@ -16568,7 +16568,7 @@ export class SyncCoordinator {
       case 'both':
         return this.#resolveWithBoth(entry, key, shape, selectedLocal, accountedDisk);
       case 'content':
-        return this.#resolveWithContent(entry, key, resolution.content, accountedDisk);
+        return this.#resolveWithContent(entry, key, shape, resolution.content, accountedDisk);
     }
   }
 
@@ -16593,12 +16593,7 @@ export class SyncCoordinator {
     }
     const binding =
       shape === 'modify-delete' ? null : await this.#ensureBinding(key.docId, entry.relPath);
-    if (binding === null) {
-      this.#stuck.resetForManualRetry(key.docId);
-      if (onDisk?.text !== local && !(await this.#replaceLocalText(entry, local, onDisk)))
-        return 'held';
-      return this.#createChosenPage(entry, key, local);
-    }
+    if (binding === null) return this.#createChosenPage(entry, key, local, onDisk);
     if (onDisk?.text !== local && containsConflictBlock(local)) return 'chosen-markers';
     if (onDisk?.text === local) this.#pushSource(binding, entry.relPath, local);
     else this.#pushBeforeLanding(binding, entry.relPath, local);
@@ -16747,15 +16742,14 @@ export class SyncCoordinator {
   async #resolveWithContent(
     entry: AdmittedStuckEntry,
     key: DocKey,
+    shape: ConflictShape,
     content: string,
     accountedDisk: FoundDoc | null,
   ): Promise<ResolutionOutcome> {
-    const binding = await this.#ensureBinding(key.docId, entry.relPath);
-    if (binding === null) {
-      if (!(await this.#replaceLocalText(entry, content, accountedDisk))) return 'held';
-      return this.#createChosenPage(entry, key, content);
-    }
     if (containsConflictBlock(content)) return 'chosen-markers';
+    const binding =
+      shape === 'modify-delete' ? null : await this.#ensureBinding(key.docId, entry.relPath);
+    if (binding === null) return this.#createChosenPage(entry, key, content, accountedDisk);
     const onDisk = accountedDisk;
     const result = await this.#materialize(
       key,
@@ -16779,7 +16773,31 @@ export class SyncCoordinator {
     entry: AdmittedStuckEntry,
     key: DocKey,
     content: string,
+    onDisk: FoundDoc | null,
   ): Promise<ResolutionOutcome> {
+    this.#stuck.resetForManualRetry(key.docId);
+    if (!equalPublicationBytes(onDisk?.bytes ?? null, encoder.encode(content))) {
+      if (containsConflictBlock(content)) return 'chosen-markers';
+      const outcome = await this.#materialize(
+        key,
+        entry.documentPath,
+        entry.relPath,
+        this.#custody.readReplica(key)?.updateBytes ?? EMPTY_REPLICA_UPDATE,
+        content,
+        onDisk?.bytes ?? null,
+      );
+      if (outcome === 'quarantined')
+        throw new Error(
+          'A chosen text that passed the conflict-block check was quarantined when written',
+        );
+      if (outcome !== 'written') return outcome;
+      const open = this.#custody.readConflicts(key).at(-1);
+      if (open !== undefined) {
+        const { reason, base, theirs } = open;
+        const chosen = { reason, base, ours: content, theirs };
+        this.#custody.recordConflict(key, chosen, this.#nextSeq(key));
+      }
+    }
     const choice = { inCloud: false };
     try {
       const outcome = await this.#mint(entry.relPath, content, key.docId, {
@@ -16799,29 +16817,6 @@ export class SyncCoordinator {
       );
       return 'applied';
     }
-  }
-
-  async #replaceLocalText(
-    entry: AdmittedStuckEntry,
-    content: string,
-    accountedDisk: FoundDoc | null,
-  ): Promise<boolean> {
-    this.#injectFailure('materialize', entry);
-    const onDisk = await this.#readLocal(entry.relPath);
-    if (!equalPublicationBytes(onDisk?.bytes ?? null, accountedDisk?.bytes ?? null)) return false;
-    await this.#writeLocalText(entry.relPath, content);
-    return true;
-  }
-
-  async #writeLocalText(relPath: AdmittedDocumentPath, content: string): Promise<void> {
-    const admission = await this.#admitDocument(relPath);
-    if (admission.kind !== 'admitted') throw new DocumentAdmissionRefused();
-    const absPath = resolveWriteTargetWithinFolder(admission.diskPath, this.#boundFolder);
-    const landing = this.#gate.require('local-landing', { relPath });
-    this.#noteOwnDirectory(dirname(absPath));
-    await ensureDirectoryInRoot(landing, this.#boundFolder, dirname(absPath));
-    await landing.cross(() => writeFile(absPath, content, 'utf-8'));
-    this.#noteOwnLanding(admission.diskPath);
   }
 
   #enqueue<T>(fn: () => Promise<T>): Promise<T> {
