@@ -85,7 +85,7 @@ import {
 import { sourceHeadingLines } from './source-heading-lines';
 import { sourceLineDirection } from './source-line-direction';
 import { startSourceLanding } from './source-mode-landing';
-import { sourceModeSetup } from './source-mode-setup';
+import { markdownSourceModeSetup } from './source-mode-setup';
 import { createSourcePolishExtension } from './source-polish';
 import { applySourceReadOnly, sourceReadOnly } from './source-read-only';
 import {
@@ -342,7 +342,7 @@ export function SourceEditor({
                 ),
                 codeMirrorContentAttributes(contentLabel),
                 sourceScrollMargins,
-                sourceModeSetup,
+                markdownSourceModeSetup,
                 sourceLineDirection,
                 search({
                   scrollToMatch: (range) =>

@@ -1,7 +1,7 @@
 import {
-  autocompletion,
   CompletionContext,
   type CompletionSource,
+  completionStatus,
   currentCompletions,
   startCompletion,
 } from '@codemirror/autocomplete';
@@ -9,6 +9,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { forceParsing } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import type { FileEntry } from '@inkeep/openknowledge-core/schemas/api';
 import type {
   LoneFileLinkOutcome,
   LoneFileLinkRequest,
@@ -29,11 +30,12 @@ import { toast } from '@/lib/toast';
 import { assetItem, documentItem, filePageAnswer } from '@/test-utils/file-items.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
+import { useControlledTime } from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { recordPressCounts } from '../gesture-recorder.test-helper';
 import { setLinkValidationVisible } from '../link-validation-policy';
 import { __resetPageListCacheForTests, requestPageListRefresh } from '../page-list-cache';
-import { sourceModeSetup } from '../source-mode-setup';
+import { markdownSourceModeSetup } from '../source-mode-setup';
 import { createWikiLinkSourceExtension } from './wiki-link-source';
 
 await loadBrainListing();
@@ -362,7 +364,7 @@ test('wiki link marks and suggestions follow the file list, and the marks go whe
   const view = new EditorView({
     parent,
     state: EditorState.create({
-      doc: 'See [[packing-list]], [[data/track.gpx]], ![[../data/track.gpx]] and [[ghost]]. [[gh',
+      doc: 'See [[packing-list]], [[data/track.gpx]], ![[../data/track.gpx]] and [[ghost]]. [[gh.',
       extensions: [
         markdown({ base: markdownLanguage }),
         createWikiLinkSourceExtension('trips/map.md'),
@@ -388,11 +390,11 @@ test('wiki link marks and suggestions follow the file list, and the marks go whe
   const previous = latestDocumentListRequest();
   requestPageListRefresh();
   await expect.poll(latestDocumentListRequest).toBeGreaterThan(previous);
-  const suggestions = pagesSuggestedAt(view.state, view.state.doc.length);
+  const suggestions = pagesSuggestedAt(view.state, view.state.doc.length - 1);
   listing.resolve(filePageAnswer([documentItem('ghost.md'), track]));
   expect(await suggestions).toEqual(['ghost']);
   const script = view.state.update({
-    changes: { from: 0, to: view.state.doc.length, insert: '~~~\nif [[gh\n~~~' },
+    changes: { from: 0, to: view.state.doc.length, insert: '~~~\nif [[gh]]\n~~~' },
   }).state;
   expect(await pagesSuggestedAt(script, script.doc.toString().indexOf('gh') + 2)).toEqual([]);
   await expect.poll(() => linksWith('.cm-wiki-link-broken')).toEqual(['[[packing-list]]']);
@@ -501,6 +503,49 @@ test('Markdown view marks links to a heading on the page and leaves issue number
   expect(markedLinks(view)).toEqual([first, second]);
 });
 
+async function openLinkEditor(doc: string, item: FileEntry, caret = doc.length) {
+  switchBrainScope({ brainPath: null });
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+  stubApiRoutes({ '/v1/brains/local/files': () => filePageAnswer([item]) });
+  await fetchDocumentListShared({ fresh: true });
+  const view = new EditorView({
+    parent: document.body,
+    doc,
+    selection: { anchor: caret },
+    extensions: [
+      markdownSourceModeSetup,
+      markdown({ base: markdownLanguage }),
+      createWikiLinkSourceExtension(),
+    ],
+  });
+  views.push(view);
+  view.focus();
+  return view;
+}
+
+const emptyCell = '| Page | Note |\n| --- | --- |\n| ';
+
+test.each([
+  ['mem work', 'Teams/Workspaces and members.md'],
+  ['First draft', 'First draft'],
+  ['mem work|our team', 'Teams/Workspaces and members.md|our team'],
+  ['First draft|members #1', 'First draft|members #1'],
+  ['mem work\\|our team', 'Teams/Workspaces and members.md\\|our team', emptyCell],
+  ['What next?', 'what-next\\|What next?', emptyCell],
+  ['First draft\\|summary', 'First draft\\|summary', '| '],
+])(
+  'Enter links %s before suggestions arrive and leaves typing outside (PRD-16376)',
+  async (query, target, before = 'Note on ') => {
+    const view = await openLinkEditor(before, documentItem('Teams/Workspaces and members.md'));
+    expect(view.hasFocus).toBe(true);
+    useControlledTime();
+    await userEvent.keyboard(`[[[[${query}`);
+    expect(completionStatus(view.state)).toBe('pending');
+    await userEvent.keyboard('{Enter} stays.');
+    expect(view.state.doc.toString()).toBe(`${before}[[${target}]] stays.`);
+  },
+);
+
 test.each([
   ['API', 'Annual Planning Index', '{Enter}', '[[API]]'],
   ['API', 'Annual Planning Index', '{ArrowDown}{Enter}', '[[Clients/Annual Planning Index.md]]'],
@@ -511,40 +556,50 @@ test.each([
   ['Annual Plan.md', 'Annual Plan.mdx', '{Enter}', '[[Annual Plan.md]]'],
   ['Don’t pa', 'Don’t panic', '{Enter}', '[[Clients/Don’t panic.md]]'],
   ['lake.png', 'lake.png', '{Enter}', '[[/Clients/lake.png|lake.png]]'],
+  ['lake.png|our #1 lake', 'lake.png', '{Enter}', '[[/Clients/lake.png|our #1 lake]]'],
 ])(
   'Markdown view keeps the intended link for [[%s beside %s on %s',
   async (query, title, keys, expected) => {
-    switchBrainScope({ brainPath: null });
-    onTestFinished(() => switchBrainScope({ brainPath: null }));
-    stubApiRoutes({
-      '/v1/brains/local/files': () =>
-        filePageAnswer([
-          title.endsWith('.png')
-            ? assetItem(`Clients/${title}`)
-            : documentItem(`Clients/${title.endsWith('.mdx') ? title : `${title}.md`}`),
-        ]),
+    const item = title.endsWith('.png')
+      ? assetItem(`Clients/${title}`)
+      : documentItem(`Clients/${title.endsWith('.mdx') ? title : `${title}.md`}`);
+    const view = await openLinkEditor(`[[${query}`, item);
+    vi.setSystemTime(new Date());
+    onTestFinished(() => {
+      vi.useRealTimers();
     });
-    await fetchDocumentListShared({ fresh: true });
-    const doc = `[[${query}`;
-    const view = new EditorView({
-      parent: document.body,
-      doc,
-      selection: { anchor: doc.length },
-      extensions: [
-        sourceModeSetup,
-        autocompletion({ interactionDelay: 0 }),
-        markdown({ base: markdownLanguage }),
-        createWikiLinkSourceExtension(),
-      ],
-    });
-    views.push(view);
-    view.focus();
     expect(startCompletion(view)).toBe(true);
     await expect
       .poll(() => currentCompletions(view.state).map((item) => item.label))
       .toContain(title.replace(/\.mdx$/, ''));
     expect(view.hasFocus).toBe(true);
     await userEvent.keyboard(keys);
+    expect(view.state.doc.toString()).toBe(expected);
+  },
+);
+
+const newLines = [
+  ['a letter of a name', 'Discuss [[Pl', 'n]]', 'a', 'Discuss [[Pla\n today.n]]'],
+  ['the name of a label', 'Discuss [[Pl', 'n|Friday]]', 'a', 'Discuss [[Pla\n today.n|Friday]]'],
+  ['a label', 'Discuss [[Plan|t', 'am]]', 'e', 'Discuss [[Plan|te\n today.am]]'],
+  ['an old open bracket', 'Discuss [[Pl', '', 'an', 'Discuss [[Plan\n today.'],
+  ['indented code', '    rows =', '', ' [[[[1, 2,', '    rows = [[1, 2,\n     today.]]'],
+] as const;
+
+test.each(
+  newLines.flatMap((row) => (['at once', 'after a pause'] as const).map((when) => [when, ...row])),
+)(
+  'Enter %s behind typing in %s starts a new line',
+  async (when, _place, before, after, typed, expected) => {
+    const view = await openLinkEditor(before + after, documentItem('Plan.md'), before.length);
+    expect(view.hasFocus).toBe(true);
+    if (when === 'at once') useControlledTime();
+    await userEvent.keyboard(typed);
+    expect(completionStatus(view.state)).toBe('pending');
+    if (when === 'after a pause') {
+      await expect.poll(() => completionStatus(view.state)).not.toBe('pending');
+    }
+    await userEvent.keyboard('{Enter} today.');
     expect(view.state.doc.toString()).toBe(expected);
   },
 );

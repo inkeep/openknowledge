@@ -389,6 +389,7 @@ describe('wikiLinkMatcher', () => {
     ['work/R|D/pl', 'work/R|D/pl', null],
     ['Docs | Gui', 'Docs | Gui', null],
     ['Docs|Guides', 'Docs', 'Guides'],
+    ['Docs\\|Guides', 'Docs', 'Guides'],
     ['All costs|Budget', 'All costs', 'Budget'],
     ['Plan|Costs|Budget', 'Plan', 'Costs|Budget'],
     ['#Work/Costs|Budget', '#Work/Costs', 'Budget'],

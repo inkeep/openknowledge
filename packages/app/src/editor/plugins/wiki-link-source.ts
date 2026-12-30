@@ -1,7 +1,13 @@
-import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
+import {
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+  completionStatus,
+  selectedCompletion,
+} from '@codemirror/autocomplete';
 import { markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
-import { type EditorState, type Extension, Facet, RangeSetBuilder } from '@codemirror/state';
+import { type EditorState, type Extension, Facet, Prec, RangeSetBuilder } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -9,7 +15,10 @@ import {
   ViewPlugin,
   type ViewUpdate,
 } from '@codemirror/view';
-import { renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import {
+  renderWikiLink,
+  wikiLinkHoldsTarget,
+} from '@inkeep/openknowledge-core/extensions/wiki-link';
 import { readWikiLinkAt } from '@inkeep/openknowledge-core/markdown/inline-link';
 import { isExternalWikiTarget } from '@inkeep/openknowledge-core/utils/link-targets';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
@@ -24,15 +33,18 @@ import {
 import { pushRoute } from '@/lib/app-route';
 import { getBrainScopeGeneration, registerBrainScopeReset } from '@/lib/brain-scope';
 import { listWikiLinkTargetHeadings } from '@/lib/document-versions-client';
-import { latestDocumentListing } from '@/lib/documents-fetch';
+import {
+  type DocumentListing,
+  lastDocumentListing,
+  latestDocumentListing,
+} from '@/lib/documents-fetch';
 import { openExternalUrl } from '@/lib/external-link';
+import { isNativeImeCompositionKey } from '@/lib/ime-composition';
 import { hashFromAssetPath, hashFromListedDocOrNewPage } from '../../lib/doc-hash';
 import type { DocumentIndex } from '../document-index';
+import { resolveWikiLinkAssetTarget } from '../extensions/wiki-link-helpers';
 import {
-  buildUnresolvedWikiLinkAttrs,
-  resolveWikiLinkAssetTarget,
-} from '../extensions/wiki-link-helpers';
-import {
+  computeFallbackAttrs,
   filterHeadings,
   filterPages,
   headingPagePath,
@@ -63,6 +75,7 @@ import {
   type Picked,
   type PickedWikiLink,
 } from '../wiki-link-suggestion/picked-link';
+import { splitAlias } from '../wiki-link-suggestion/wiki-link-query';
 import { sourceLinkRefresh } from './source-link-refresh';
 
 const PAGES_CACHE_TTL_MS = 5_000;
@@ -83,11 +96,16 @@ registerBrainScopeReset(() => {
   contextCache.clear();
 });
 
+function cachedWikiLinkContext(documentPath: string, now: number) {
+  const cached = contextCache.get(documentPath);
+  if (cached !== undefined && now - cached.time < PAGES_CACHE_TTL_MS) return cached.context;
+}
+
 async function getWikiLinkContext(documentPath: string | null): Promise<WikiLinkContext> {
   if (!documentPath) return loadWikiLinkContext(null);
   const now = Date.now();
-  const cached = contextCache.get(documentPath);
-  if (cached !== undefined && now - cached.time < PAGES_CACHE_TTL_MS) return cached.context;
+  const cached = cachedWikiLinkContext(documentPath, now);
+  if (cached) return cached;
   const scopeGeneration = getBrainScopeGeneration();
   const context = await loadWikiLinkContext(documentPath);
   if (scopeGeneration === getBrainScopeGeneration()) {
@@ -117,15 +135,16 @@ async function getHeadings(target: string): Promise<HeadingEntry[]> {
 
 const WIKI_LINK_RE = /\[\[[^[\]\n]*\]\]/g;
 const literalNodes = new Set(['InlineCode', 'FencedCode', 'Escape']);
+const literalNodesWhileTyping = new Set([...literalNodes, 'CodeBlock']);
 
-function wikiLinkAllowed(state: EditorState) {
+function wikiLinkAllowed(state: EditorState, literals = literalNodes) {
   const tree = syntaxTree(state);
   const bodyStart = frontmatterFenceLines(state.doc)?.close.to ?? 0;
   return (pos: number) => {
     if (pos >= tree.length) return false;
     const cursor = tree.resolve(pos, 1).cursor();
     do {
-      if (literalNodes.has(cursor.name) && cursor.from >= bodyStart) return false;
+      if (literals.has(cursor.name) && cursor.from >= bodyStart) return false;
     } while (cursor.parent());
     return true;
   };
@@ -331,6 +350,14 @@ const wikiLinkClickHandler = EditorView.domEventHandlers({
   },
 });
 
+function isInTable(state: EditorState, pos: number) {
+  const cursor = syntaxTree(state).resolve(pos, 1).cursor();
+  do {
+    if (cursor.name === 'Table') return true;
+  } while (cursor.parent());
+  return false;
+}
+
 function replaceTypedLink(
   view: EditorView,
   typed: { readonly from: number; readonly to: number },
@@ -340,12 +367,15 @@ function replaceTypedLink(
 ): void {
   const closed = view.state.doc.sliceString(typed.to, typed.to + 2) === ']]';
   const markdownLink = picked && markdownLinkUnlessWikiLinkHolds(link, picked, fromDocumentPath);
-  const insert =
+  const written =
     markdownLink === null
       ? renderWikiLink(link)
       : getSharedMarkdownManager()
           .serialize({ type: 'doc', content: [{ type: 'paragraph', content: [markdownLink] }] })
           .trimEnd();
+  const escapesBars =
+    view.state.sliceDoc(typed.from, typed.to).includes('\\|') || isInTable(view.state, typed.from);
+  const insert = escapesBars ? written.replace(/\\?\|/g, '\\|') : written;
   view.dispatch({
     changes: { from: typed.from, to: closed ? typed.to + 2 : typed.to, insert },
     selection: { anchor: typed.from + insert.length },
@@ -354,7 +384,9 @@ function replaceTypedLink(
 
 function wikiLinkQuery(state: EditorState, pos: number) {
   const match = state.sliceDoc(state.doc.lineAt(pos).from, pos).match(/\[\[([^[\]]*)$/);
-  return match && wikiLinkAllowed(state)(pos - match[0].length) ? match[1] : null;
+  return match && wikiLinkAllowed(state, literalNodesWhileTyping)(pos - match[0].length)
+    ? match[1]
+    : null;
 }
 
 async function wikiLinkCompletionSource(
@@ -363,12 +395,17 @@ async function wikiLinkCompletionSource(
 ): Promise<CompletionResult | null> {
   const query = wikiLinkQuery(context.state, context.pos);
   if (query === null) return null;
+  const behind = context.state.sliceDoc(context.pos, context.state.doc.lineAt(context.pos).to);
+  const isInsideLink = /^[^[\]]+\]\]/.test(behind);
+  const wasLeftOpen = /^(?:\s|$)/.test(behind);
+  if (isInsideLink || (wasLeftOpen && !context.explicit)) return null;
   const triggerPos = context.pos - query.length;
-  const hashIdx = query.indexOf('#');
+  const { address, alias } = splitAlias(query);
+  const hashIdx = address.indexOf('#');
 
   if (hashIdx > 0) {
-    const pageTarget = query.slice(0, hashIdx);
-    const anchorQuery = query.slice(hashIdx + 1);
+    const pageTarget = address.slice(0, hashIdx);
+    const anchorQuery = address.slice(hashIdx + 1);
     const anchorPos = triggerPos + hashIdx + 1;
 
     const headings = await getHeadings(pageTarget);
@@ -387,7 +424,7 @@ async function wikiLinkCompletionSource(
           replaceTypedLink(
             view,
             { from: from - pageTarget.length - 3, to },
-            { target: pageTarget.trim(), alias: null, anchor: h.slug },
+            { target: pageTarget.trim(), alias, anchor: h.slug },
             { kind: 'page', path: headingPagePath(pageTarget) },
             currentPath ?? '',
           );
@@ -400,33 +437,74 @@ async function wikiLinkCompletionSource(
     latestDocumentListing(),
     getWikiLinkContext(currentPath),
   ]);
-  const filtered = filterPages(pageItemsOf(entries, {}), query, linkContext);
-
-  const options: Completion[] = filtered.map((p) => ({
-    label: p.title,
-    detail: p.title !== p.documentPath ? p.documentPath : undefined,
-    apply(view, _c, from, to) {
-      replaceTypedLink(
-        view,
-        { from: from - 2, to },
-        { target: p.documentPath, alias: p.kind === 'asset' ? p.title : null, anchor: null },
-        { kind: p.kind === 'asset' ? 'file' : 'page', path: p.documentPath },
-        currentPath ?? '',
-      );
-    },
-  }));
-  if (query && filtered.length && !matchesWikiLinkName(query, filtered[0])) {
-    const link = buildUnresolvedWikiLinkAttrs(query);
-    if (link)
-      options.unshift({
-        label: renderWikiLink(link),
-        apply(view, _c, from, to) {
-          replaceTypedLink(view, { from: from - 2, to }, link, null, currentPath ?? '');
-        },
-      });
-  }
+  const options = pageOptions(query, currentPath, entries, linkContext);
   return { from: triggerPos, filter: false, options };
 }
+
+function pageOptions(
+  query: string,
+  currentPath: string | null,
+  entries: DocumentListing['entries'],
+  context: WikiLinkContext | undefined,
+) {
+  function option(label: string, link: PickedWikiLink, picked: Picked | null, detail?: string) {
+    return {
+      label,
+      detail,
+      apply(view, _c, from, to) {
+        replaceTypedLink(view, { from: from - 2, to }, link, picked, currentPath ?? '');
+      },
+    } satisfies Completion;
+  }
+  const { address, alias } = splitAlias(query);
+  const filtered = filterPages(pageItemsOf(entries, {}), address, context);
+  const options = filtered.map((p) =>
+    option(
+      p.title,
+      {
+        target: p.documentPath,
+        alias: alias ?? (p.kind === 'asset' ? p.title : null),
+        anchor: null,
+      },
+      { kind: p.kind === 'asset' ? 'file' : 'page', path: p.documentPath },
+      p.title !== p.documentPath ? p.documentPath : undefined,
+    ),
+  );
+  const first = filtered[0];
+  const offerTypedName = first
+    ? !matchesWikiLinkName(query, first)
+    : wikiLinkHoldsTarget(address.trim());
+  if (query && offerTypedName) {
+    const link = computeFallbackAttrs(query);
+    if (link) options.unshift(option(renderWikiLink(link), link, null));
+  }
+  return options;
+}
+
+const completePendingLink = Prec.highest(
+  EditorView.domEventHandlers({
+    keydown(event, view) {
+      if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey)
+        return false;
+      const { state } = view;
+      const { main, ranges } = state.selection;
+      if (state.readOnly || !main.empty || ranges.length !== 1 || isNativeImeCompositionKey(event))
+        return false;
+      if (completionStatus(state) !== 'pending' || selectedCompletion(state)) return false;
+      if (state.sliceDoc(main.head, main.head + 2) !== ']]') return false;
+      const query = wikiLinkQuery(state, main.head);
+      if (query === null) return false;
+      const { address } = splitAlias(query);
+      if (!address || address.includes('#')) return false;
+      const path = state.facet(editorPagePath)[0];
+      const context = cachedWikiLinkContext(path, Date.now());
+      const [first] = pageOptions(query, path, lastDocumentListing(), context);
+      if (!first) return false;
+      first.apply(view, first, main.head - query.length, main.head);
+      return true;
+    },
+  }),
+);
 
 const wikiLinkTheme = EditorView.theme({
   '.cm-wiki-link': {
@@ -443,6 +521,7 @@ export function createWikiLinkSourceExtension(currentPath: string | null = null)
   return [
     editorPagePath.of(currentPath ?? currentLinkSourcePath()),
     sourceLinkRefresh,
+    completePendingLink,
     wikiLinkDecorations,
     wikiLinkClickHandler,
     wikiLinkTheme,

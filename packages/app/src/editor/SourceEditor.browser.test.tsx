@@ -1119,13 +1119,14 @@ describe('SourceEditor host contract', () => {
     { picks: 'C# notes', query: 'notes', saved: '[C# notes](../C%23%20notes.md)' },
     { picks: 'scan#1.pdf', query: 'scan', saved: '[scan#1.pdf](../scan%231.pdf)' },
     { picks: 'Gear', query: 'a|b#', saved: '[a|b#gear](../a%7Cb.md#gear)' },
-    { picks: 'plain', query: 'plain', saved: '[[plain.md]]' },
+    { picks: 'plain', query: 'plain', saved: '[[plain.md]]', withEnter: true },
     { picks: 'Gear', query: 'plain#', saved: '[[plain#gear]]' },
     { picks: 'Gear', query: 'plain #', saved: '[[plain#gear]]' },
+    { picks: 'Gear', query: 'plain#Gear|the gear', saved: '[[plain#gear|the gear]]' },
     { picks: 'plain', query: 'plain', saved: '[[plain.md]]', behind: 'Today' },
   ])(
     'picking $picks for "$query" in front of "$behind" writes a link that names it, and typing goes on behind it',
-    async ({ picks, query, saved, behind = '' }) => {
+    async ({ picks, query, saved, behind = '', withEnter = false }) => {
       switchBrainScope(getBrainScope());
       listBrainEntries.mockResolvedValue(
         listingOf([
@@ -1146,6 +1147,12 @@ describe('SourceEditor host contract', () => {
       const { provider, ytext } = makeProvider(`work/pick-${query}${behind}.md`, behind);
       const { container } = render(<Harness provider={provider} ytext={ytext} wordWrap={true} />);
       await userEvent.click(await findCmContent(container));
+      if (withEnter) {
+        vi.setSystemTime(new Date());
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+      }
 
       await userEvent.keyboard(`{Home}[[[[${query}`);
       const option = await waitFor(() => {
@@ -1155,7 +1162,7 @@ describe('SourceEditor host contract', () => {
         if (menu === null) throw new Error('No menu takes a pick');
         return within(menu).getByRole('option', { name: (name) => name.startsWith(picks) });
       });
-      await userEvent.click(option);
+      await (withEnter ? userEvent.keyboard('{Enter}') : userEvent.click(option));
       await userEvent.keyboard(' and more');
 
       expect(ytext.toString()).toBe(`${saved} and more${behind}`);

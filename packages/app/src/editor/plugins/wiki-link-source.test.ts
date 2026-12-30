@@ -19,7 +19,8 @@ vi.mock(import('@/lib/document-versions-client'), async (load) => ({
 
 beforeEach(() => resetLinkValidationPolicyForTest());
 
-async function headingsSuggestedFor(doc: string, pos = doc.length): Promise<string[]> {
+async function headingsSuggestedFor(doc: string): Promise<string[]> {
+  const pos = doc.lastIndexOf(']]');
   const state = EditorState.create({
     doc,
     extensions: [markdown({ base: markdownLanguage }), createWikiLinkSourceExtension()],
@@ -31,11 +32,11 @@ async function headingsSuggestedFor(doc: string, pos = doc.length): Promise<stri
 }
 
 describe('heading suggestions in the source editor', () => {
-  test.each(['~~~\n[[guide#\n~~~', 'See `[[guide#` here'])(
+  test.each(['~~~\n[[guide#]]\n~~~', 'See `[[guide#]]` here'])(
     'does not offer a heading inside code in %s',
     async (doc) => {
       headingsRead.mockResolvedValue([{ text: 'Intro', slug: 'intro', level: 2 }]);
-      expect(await headingsSuggestedFor(doc, doc.indexOf('#') + 1)).toEqual([]);
+      expect(await headingsSuggestedFor(doc)).toEqual([]);
     },
   );
 
@@ -44,8 +45,8 @@ describe('heading suggestions in the source editor', () => {
     headingsRead.mockRejectedValueOnce(new Error('offline'));
     headingsRead.mockResolvedValue([{ text: 'Install', slug: 'install', level: 2 }]);
 
-    expect(await headingsSuggestedFor('See [[guides/setup#')).toEqual([]);
-    expect(await headingsSuggestedFor('See [[guides/setup#i')).toEqual(['Install']);
+    expect(await headingsSuggestedFor('See [[guides/setup#]]')).toEqual([]);
+    expect(await headingsSuggestedFor('See [[guides/setup#i]]')).toEqual(['Install']);
   });
 });
 

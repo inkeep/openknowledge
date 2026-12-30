@@ -28,7 +28,7 @@ export function splitAlias(typed: string): { address: string; alias: string | nu
     .slice(bar + 1)
     .trim()
     .replaceAll('\\|', '|');
-  return { address: typed.slice(0, bar), alias: label || null };
+  return { address: typed.slice(0, bar).replace(/\\$/, ''), alias: label || null };
 }
 
 export function parseQuery(query: string): ParsedQuery {

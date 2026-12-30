@@ -124,3 +124,8 @@ export const sourceModeSetup: Extension = [
     indentWithTab,
   ]),
 ];
+
+export const markdownSourceModeSetup: Extension = [
+  sourceModeSetup,
+  autocompletion({ interactionDelay: 0 }),
+];
