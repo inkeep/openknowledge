@@ -230,6 +230,8 @@ function fixture(
       whenOpen: async () => 'ready',
       settingUpFor: () => null,
       refreshFailed: () => false,
+      unreached: () => [],
+      onUnreached: () => () => undefined,
       brainDeleted: () => {},
       onBrainDeleted: () => () => {},
     },

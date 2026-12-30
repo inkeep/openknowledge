@@ -38,6 +38,8 @@ export interface HostBrainCredentials {
   whenOpen(brainUrl: string, principal: string): Promise<BrainSetupOutcome>;
   settingUpFor(brainUrl: string): string | null;
   refreshFailed(brainUrl: string): boolean;
+  unreached(): readonly string[];
+  onUnreached(listener: (brainUrl: string) => void): () => void;
   rejected(brainUrl: string): void;
   brainDeleted(brainUrl: string): void;
   onBrainDeleted(listener: (brainUrl: string) => void): () => void;
@@ -57,11 +59,19 @@ interface Entry {
   timer?: ReturnType<typeof setTimeout>;
   pending?: Promise<void>;
   networkRecoveredDuringRead?: boolean;
+  unreached?: boolean;
   signIns: number;
   setupWaiters?: Set<(outcome: BrainSetupOutcome) => void>;
 }
 
 class BrainClosedError extends Error {}
+
+function neverReachedCloud(error: unknown, failure: PublicApiErrorClassification): boolean {
+  return (
+    (failure.source === 'transport' && failure.kind !== 'aborted') ||
+    (error instanceof CloudAuthError && (error.code === 'cloud-unreachable' || error.unreachable))
+  );
+}
 
 function confirmsDeletion(failure: PublicApiErrorClassification): boolean {
   return (
@@ -81,6 +91,7 @@ export function createHostBrainCredentials(
   const entries = new Map<string, Entry>();
   const listeners = new Set<(state: CloudAuthState) => void>();
   const deletionListeners = new Set<(brainUrl: string) => void>();
+  const unreachedListeners = new Set<(brainUrl: string) => void>();
   let closed = false;
 
   const emit = (
@@ -134,7 +145,10 @@ export function createHostBrainCredentials(
 
   const schedule = (brainUrl: string, entry: Entry, delayMs: number) => {
     if (entry.timer) clearTimeout(entry.timer);
-    entry.timer = setTimeout(() => void ensure(brainUrl, 'timer'), delayMs);
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined;
+      void ensure(brainUrl, 'timer');
+    }, delayMs);
     entry.timer.unref?.();
   };
 
@@ -192,6 +206,7 @@ export function createHostBrainCredentials(
     if (closed) return;
     const entry = entryFor(brainUrl);
     if (deleted(entry)) return;
+    entry.unreached = false;
     apply(brainUrl, entry, { kind: 'deleted' });
     for (const listener of deletionListeners) listener(brainUrl);
   };
@@ -199,13 +214,19 @@ export function createHostBrainCredentials(
   const stillCurrent = (brainUrl: string, entry: Entry, signIns: number) =>
     !closed && !deleted(entry) && entries.get(brainUrl) === entry && entry.signIns === signIns;
 
-  const refresh = async (brainUrl: string, entry: Entry, readAs?: string) => {
+  const refresh = async (
+    brainUrl: string,
+    entry: Entry,
+    trigger: BrainReadTrigger | 'timer',
+    readAs?: string,
+  ) => {
     const parts = parseCloudBrainUrl(brainUrl);
     if (!parts) return;
     const signIns = entry.signIns;
     const superseded = () => !stillCurrent(brainUrl, entry, signIns);
     if (superseded()) return;
     entry.networkRecoveredDuringRead = false;
+    entry.unreached = false;
     let token: AccountToken | null = null;
     try {
       token = accountTokenOrThrow(
@@ -251,6 +272,13 @@ export function createHostBrainCredentials(
         return;
       }
       if (superseded()) return;
+      const unreached = neverReachedCloud(error, failure);
+      const { kind } = entry.state.refresh;
+      const message = error instanceof Error ? error.message : String(error);
+      if (unreached && trigger === 'network-up' && (kind === 'backoff' || kind === 'retrying')) {
+        log(`project credential wake did not reach Cloud for ${brainUrl}: ${message}`);
+        return;
+      }
       const reason =
         error instanceof CloudAuthError && error.code === 'sign-in-required'
           ? 'sign-in-required'
@@ -265,13 +293,12 @@ export function createHostBrainCredentials(
         reason,
         ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
       });
+      entry.unreached = unreached && trigger !== 'network-up';
       const wait =
         entry.state.refresh.kind === 'backoff'
           ? `, next check in ${entry.state.refresh.inMs / 1_000}s`
           : '';
-      log(
-        `project credential refresh failed for ${brainUrl} (${reason}${wait}): ${error instanceof Error ? error.message : String(error)}`,
-      );
+      log(`project credential refresh failed for ${brainUrl} (${reason}${wait}): ${message}`);
     }
   };
 
@@ -286,7 +313,7 @@ export function createHostBrainCredentials(
       const { kind } = entry.state.refresh;
       if (trigger === 'automatic' && (kind === 'backoff' || kind === 'setting-up'))
         return Promise.resolve();
-      track(brainUrl, entry, () => refresh(brainUrl, entry, readAs));
+      track(brainUrl, entry, () => refresh(brainUrl, entry, trigger, readAs));
     } else if (trigger === 'network-up') {
       entry.networkRecoveredDuringRead = true;
     }
@@ -298,13 +325,14 @@ export function createHostBrainCredentials(
     const run: Promise<void> = read().finally(() => {
       if (entry.pending !== run) return;
       entry.pending = undefined;
+      if (stillCurrent(brainUrl, entry, signIns) === false) return;
       const { kind } = entry.state.refresh;
-      if (
-        entry.networkRecoveredDuringRead &&
-        (kind === 'backoff' || kind === 'retrying') &&
-        stillCurrent(brainUrl, entry, signIns)
-      )
-        void ensure(brainUrl, 'network-up');
+      const retrying = kind === 'backoff' || kind === 'retrying';
+      if (retrying && entry.timer === undefined) void ensure(brainUrl, 'timer');
+      else if (retrying && entry.networkRecoveredDuringRead) void ensure(brainUrl, 'network-up');
+      else if (entry.unreached) {
+        for (const listener of unreachedListeners) listener(brainUrl);
+      }
     });
     entry.pending = run;
   };
@@ -323,7 +351,7 @@ export function createHostBrainCredentials(
     const signIns = entry.signIns;
     track(brainUrl, entry, async () => {
       await earlier;
-      if (stillCurrent(brainUrl, entry, signIns)) await refresh(brainUrl, entry);
+      if (stillCurrent(brainUrl, entry, signIns)) await refresh(brainUrl, entry, 'manual');
     });
   };
 
@@ -395,6 +423,12 @@ export function createHostBrainCredentials(
       const entry = entries.get(brainUrl);
       return entry !== undefined && entry.state.refresh.kind !== 'ok';
     },
+    unreached: () =>
+      [...entries].flatMap(([brainUrl, entry]) => (entry.unreached ? [brainUrl] : [])),
+    onUnreached: (listener) => {
+      unreachedListeners.add(listener);
+      return () => unreachedListeners.delete(listener);
+    },
     rejected: (brainUrl) => {
       const entry = entries.get(brainUrl);
       if (closed || !entry || deleted(entry)) return;
@@ -410,11 +444,13 @@ export function createHostBrainCredentials(
       closed = true;
       unsubscribeAccount?.();
       for (const entry of entries.values()) {
+        entry.unreached = false;
         if (entry.timer) clearTimeout(entry.timer);
         settleSetup(entry, 'stopped');
       }
       listeners.clear();
       deletionListeners.clear();
+      unreachedListeners.clear();
     },
   };
 }

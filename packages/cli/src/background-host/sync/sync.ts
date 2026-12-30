@@ -55,6 +55,7 @@ import {
   type AssetHandoffRecords,
   askCloudOrigin,
   type CloudFolderBinding,
+  type CloudReachabilityWatch,
   cloudBrainHasDocuments,
   createAssetHandoffQueue,
   createCloudReachabilityWatch,
@@ -763,13 +764,22 @@ export function startHostSync(options: HostSyncOptions): HostSync {
   for (const brainUrl of registry.current().deletedBrains)
     options.credentials.brainDeleted(brainUrl);
   const reachability = createCloudReachabilityWatch({ ask: askCloudOrigin(fetch) });
+  const credentialReachability = createCloudReachabilityWatch({ ask: askCloudOrigin(fetch) });
   const disconnected = new Set<string>();
+  const wakeCredentials = (watch: CloudReachabilityWatch, brainUrls: Iterable<string>) => {
+    for (const brainUrl of brainUrls) {
+      if (watch.probing(brainUrl)) continue;
+      disconnected.delete(brainUrl);
+      void options.credentials.ensure(brainUrl, 'network-up');
+    }
+  };
   reachability.onNetworkUp(() => {
-    const unchecked = [...disconnected];
-    disconnected.clear();
-    for (const brainUrl of unchecked) void options.credentials.ensure(brainUrl, 'network-up');
+    wakeCredentials(reachability, disconnected);
     options.onNetworkUp?.();
   });
+  credentialReachability.onNetworkUp(() =>
+    wakeCredentials(credentialReachability, options.credentials.unreached()),
+  );
   const handoffs = createHostHandoffs(paths, log, logger);
   const stagingBase = join(paths.dataDir, STAGING_ROOTS_DIR);
   const stagingRoots = createStagingRoots(stagingBase);
@@ -1050,9 +1060,11 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     }
   };
 
+  const unsubscribeUnreached = options.credentials.onUnreached(credentialReachability.watch);
   const unsubscribeDeletions = options.credentials.onBrainDeleted((brainUrl) => {
     disconnected.delete(brainUrl);
     reachability.unwatch(brainUrl);
+    credentialReachability.unwatch(brainUrl);
     try {
       registry.markDeleted(brainUrl);
       logger.info(
@@ -1071,6 +1083,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     unsubscribeState();
     unsubscribeDaemon();
     unsubscribeDeletions();
+    unsubscribeUnreached();
   };
 
   const stagedBrains = (): readonly string[] => {
@@ -1472,6 +1485,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
       if (lingering !== null) clearTimeout(lingering.timer);
       unsubscribe();
       reachability.dispose();
+      credentialReachability.dispose();
       try {
         manager.dispose();
       } finally {

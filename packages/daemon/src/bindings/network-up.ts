@@ -19,6 +19,7 @@ export interface CloudReachabilityWatch extends NetworkUpSource {
   observe(brainUrl: string, event: DaemonEvent): void;
   watch(brainUrl: string): void;
   unwatch(brainUrl: string): void;
+  probing(brainUrl: string): boolean;
   dispose(): void;
 }
 
@@ -207,6 +208,7 @@ export function createCloudReachabilityWatch(deps: {
       loop.brainUrls.delete(brainUrl);
       if (loop.brainUrls.size === 0) stopProbing(loop);
     },
+    probing: (brainUrl) => loops.has(cloudOrigin(brainUrl)),
     onNetworkUp(listener) {
       listeners.add(listener);
       return () => {

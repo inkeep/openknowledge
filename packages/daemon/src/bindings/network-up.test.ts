@@ -232,6 +232,21 @@ describe('the cloud reachability watch', () => {
     expect(r.announcements).toHaveLength(1);
   });
 
+  test('a recovery listener sees only the other origin still probing', async () => {
+    const { watch, answers } = rig();
+    const other = 'https://cloud.example:8443/projects/other';
+    const states: boolean[][] = [];
+    watch.onNetworkUp(() => states.push([watch.probing(URL_B), watch.probing(other)]));
+    watch.watch(URL_A);
+    watch.watch(other);
+    expect(watch.probing(URL_B)).toBe(true);
+    answers.set(URL_A, 'up');
+    await vi.advanceTimersByTimeAsync(CLOUD_PROBE_DELAYS_MS[0]);
+    expect(states).toEqual([[false, true]]);
+    watch.dispose();
+    expect(watch.probing(other)).toBe(false);
+  });
+
   test('one origin recovering leaves another origin on its own backoff and spaces announcements', async () => {
     const r = rig();
     const other = 'https://cloud.example:8443/projects/other';

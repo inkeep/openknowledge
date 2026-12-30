@@ -98,6 +98,8 @@ const credentials: HostBrainCredentials = {
   whenOpen: async () => 'ready',
   settingUpFor: () => null,
   refreshFailed: () => false,
+  unreached: () => [],
+  onUnreached: () => () => undefined,
   rejected: () => undefined,
   brainDeleted: () => undefined,
   onBrainDeleted: () => () => undefined,
@@ -2863,19 +2865,34 @@ const deletedBrain = () => missingBrain({ deletedAt: '2026-12-18T17:00:00.000Z' 
 const openBrain = (id: string) =>
   Response.json({ kind: 'cloud', id, name: 'notes', status: 'ready', role: 'editor' });
 
-function cloudAccount(answer: (brainId: string) => Response) {
+function accessTokenFor(principal: string) {
   const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
-  const accessToken = `${part({ alg: 'none' })}.${part({ sub: 'principal-a' })}.signature`;
+  return `${part({ alg: 'none' })}.${part({ sub: principal })}.signature`;
+}
+
+function cloudAccount(
+  answer: (brainId: string) => Response,
+  accountAnswers: () => boolean = () => true,
+) {
+  const accessToken = accessTokenFor('principal-a');
   const asked: string[] = [];
   return {
     asked,
     signIn() {
       const auth = createHostBrainCredentials({
         frontDoor: {
-          apiToken: async () => ({
-            kind: 'token',
-            token: { accessToken, expiresAt: Date.now() + ONE_HOUR_MS, clientId: 'c', issuer: 'i' },
-          }),
+          apiToken: async () =>
+            accountAnswers()
+              ? {
+                  kind: 'token',
+                  token: {
+                    accessToken,
+                    expiresAt: Date.now() + ONE_HOUR_MS,
+                    clientId: 'c',
+                    issuer: 'i',
+                  },
+                }
+              : { kind: 'timeout' },
         },
         fetch: async (input) => {
           const brainId = new URL(String(input)).pathname.split('/').at(-1) ?? '';
@@ -3161,6 +3178,7 @@ test('a deletion that could not be written down is finished and recorded when th
 
 const FAKE_WORKER = `
 const folders = new Map();
+const reconciled = new Map();
 process.on('disconnect', () => process.exit(0));
 process.on('message', (message) => {
   const send = (reply) => process.send({ ...reply, channel: message.channel });
@@ -3174,8 +3192,9 @@ process.on('message', (message) => {
     const { kind, docName } = message.command;
     if (kind === 'retry-doc' && docName === 'crash') process.exit(1);
     if (kind === 'retry-doc' && docName === 'hold-edit') send({type:'shutdown-pending'});
+    if (kind === 'reconcile') reconciled.set(message.channel, [...(reconciled.get(message.channel) ?? []), { incidentId: 'reconciled' }]);
     if (kind === 'history')
-      return send({ type: 'command-result', id: message.id, ok: true, result: [{ incidentId: folders.get(message.channel) }] });
+      return send({ type: 'command-result', id: message.id, ok: true, result: [{ incidentId: folders.get(message.channel) }, ...(reconciled.get(message.channel) ?? [])] });
     if (kind === 'retry-doc') report({ kind: 'reachability', reachable: docName === 'online', detail: null });
     send({ type: 'command-result', id: message.id, ok: true, result: { ok: true } });
   }
@@ -3188,9 +3207,13 @@ process.on('message', (message) => {
 });
 `;
 
-function startWithFakeWorkers(auth: HostBrainCredentials, names: readonly string[]) {
+function startWithFakeWorkers(
+  auth: HostBrainCredentials,
+  names: readonly string[],
+  health: typeof fetch = async () => new Response('ok\n'),
+) {
   isolateHome();
-  vi.stubGlobal('fetch', async () => new Response('ok\n'));
+  vi.stubGlobal('fetch', health);
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
@@ -3441,6 +3464,231 @@ test('a folder that loses Cloud because its brain was deleted is asked about onc
   expect(createStagingRoots(stagingBase).list()).toEqual([staged]);
   expect(started.manager.getState(gone)).toBeNull();
   expect(started.manager.getState(cloudBrain('Kept'))?.phase).toBe('up-to-date');
+});
+
+function stageFile(dataDir: string, brain: string) {
+  const base = join(dataDir, STAGING_ROOTS_DIR);
+  const root = stagingRootFor(base, brain, 'principal-a');
+  createStagingRoots(base).record(root);
+  writeFileSync(join(root.folder, HANDOFF.relPath), 'x');
+  return root.folder;
+}
+
+function timedCloud(answer: (id: string) => Response, folders: string[] = []) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const start = Date.now();
+  const reads: number[] = [];
+  const auth = cloudAccount((id) => {
+    reads.push(Date.now() - start);
+    return answer(id);
+  }).signIn();
+  const health = vi.fn(async () => new Response('ok\n'));
+  const host = startWithFakeWorkers(auth, folders, health);
+  return { ...host, auth, reads, health };
+}
+
+test.each(['staged file', 'synced folder', 'held handoff'])(
+  'Cloud recovery starts a worker for an offline %s without a prior disconnect',
+  async (source) => {
+    let offline = true;
+    const { started, paths, forked, auth, reads, health } = timedCloud(
+      (id) => {
+        if (offline) throw new TypeError('fetch failed');
+        return openBrain(id);
+      },
+      source === 'synced folder' ? ['p1'] : [],
+    );
+    health.mockRejectedValue(new TypeError('fetch failed'));
+    if (source === 'staged file') stageFile(paths.dataDir, P1);
+    await started.start();
+    if (source === 'held handoff') {
+      const folder = stageFile(paths.dataDir, P1);
+      await auth.ensure(P1);
+      const delivery = await started.manager.uploadNow(
+        P1,
+        HANDOFF,
+        { kind: 'staging', folder },
+        'principal-a',
+      );
+      expect(delivery).toBe('queued');
+    }
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(reads).toEqual([0]);
+    expect(forked).toHaveLength(0);
+    offline = false;
+    health.mockImplementation(async () => new Response('ok\n'));
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(forked).toHaveLength(1);
+    expect(reads).toEqual([0, 3_000]);
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(reads).toEqual([0, 3_000]);
+    expect(forked).toHaveLength(1);
+  },
+);
+
+test('a failed recovery read keeps the original thirty-second retry', async () => {
+  let failing = true;
+  const { started, paths, reads, forked } = timedCloud((id) => {
+    if (failing) throw new TypeError('fetch failed');
+    return openBrain(id);
+  });
+  stageFile(paths.dataDir, P1);
+  await started.start();
+  await vi.advanceTimersByTimeAsync(5_000);
+  failing = false;
+  await vi.advanceTimersByTimeAsync(24_999);
+  expect(reads).toEqual([0, 1_000]);
+  expect(forked).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(reads).toEqual([0, 1_000, 30_000]);
+  expect(forked).toHaveLength(1);
+});
+
+test('thirty unreachable brains share a probe and get at most one wake per retry', async () => {
+  const { started, paths, reads, health } = timedCloud(() => {
+    throw new TypeError('fetch failed');
+  });
+  for (let i = 0; i < 30; i++) stageFile(paths.dataDir, cloudBrain(`s${i}`));
+  await started.start();
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(health).toHaveBeenCalledTimes(7);
+  expect(reads).toHaveLength(420);
+});
+
+test.each([401, 403, 429, 503])(
+  'HTTP %i keeps the ordinary retry schedule without probing Cloud',
+  async (status) => {
+    const { started, paths, reads, health } = timedCloud(() => new Response(null, { status }));
+    stageFile(paths.dataDir, P1);
+    await started.start();
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(health).not.toHaveBeenCalled();
+    expect(reads).toEqual([0, 30_000, 90_000, 210_000, 450_000, 930_000, 1_530_000]);
+  },
+);
+
+function offlineAccount() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const online = new Set<string>();
+  const changes = new Set<(origin: string, signedIn: boolean) => void>();
+  const lookups: string[] = [];
+  const reads: string[] = [];
+  let principal: string | null = 'principal-a';
+  const hold = Promise.withResolvers<void>();
+  const auth = createHostBrainCredentials({
+    frontDoor: {
+      apiToken: async (origin) => {
+        lookups.push(origin);
+        if (online.has(origin) === false) return { kind: 'timeout' };
+        if (principal === null) return { kind: 'signed-out' };
+        const accessToken = accessTokenFor(principal);
+        await hold.promise;
+        return {
+          kind: 'token',
+          token: {
+            accessToken,
+            expiresAt: Date.now() + ONE_HOUR_MS,
+            clientId: 'c',
+            issuer: origin,
+          },
+        };
+      },
+      onAccountChange: (listener) => {
+        changes.add(listener);
+        return () => changes.delete(listener);
+      },
+    },
+    fetch: async (input) => {
+      const url = new URL(String(input));
+      reads.push(url.origin);
+      return openBrain(basename(url.pathname));
+    },
+  });
+  onTestFinished(() => auth.close());
+  const host = startWithFakeWorkers(auth, [], async (input) => {
+    if (online.has(new URL(String(input)).origin) === false) throw new TypeError('fetch failed');
+    return new Response('ok\n');
+  });
+  const changeAccount = (next: string | null) => {
+    principal = next;
+    for (const listener of changes) listener(new URL(P1).origin, next !== null);
+  };
+  return { ...host, online, auth, reads, lookups, changeAccount, release: hold.resolve };
+}
+
+test.each([0, 15_000])(
+  'two Cloud origins recovering %i ms apart each wake their own staged upload',
+  async (gap) => {
+    const { started, paths, online, reads, lookups, forked, release } = offlineAccount();
+    const first = new URL(P1).origin;
+    const second = 'https://other.example.com';
+    stageFile(paths.dataDir, P1);
+    stageFile(paths.dataDir, `${second}/brains/p2`);
+    release();
+    await started.start();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(lookups.toSorted()).toEqual([first, second]);
+    online.add(first);
+    if (gap > 0) {
+      await vi.advanceTimersByTimeAsync(gap);
+      expect(reads).toEqual([first]);
+      expect(lookups.filter((origin) => origin === second)).toHaveLength(1);
+      expect(forked).toHaveLength(1);
+    }
+    online.add(second);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(reads.toSorted()).toEqual([first, second]);
+    expect(forked).toHaveLength(2);
+  },
+);
+
+test.each(['sign-out', 'member switch', 'deletion', 'sync stop', 'host close'])(
+  '%s during a recovery lookup leaves the original staged bytes without starting a worker',
+  async (event) => {
+    const { started, paths, online, auth, lookups, changeAccount, release, forked } =
+      offlineAccount();
+    const folder = stageFile(paths.dataDir, P1);
+    const origin = new URL(P1).origin;
+    await started.start();
+    online.add(origin);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(lookups).toEqual([origin, origin]);
+    if (event === 'sign-out' || event === 'member switch') changeAccount(null);
+    if (event === 'member switch') changeAccount('principal-b');
+    if (event === 'deletion') auth.brainDeleted(P1);
+    if (event === 'sync stop') await started.stop();
+    if (event === 'host close') {
+      auth.close();
+      await started.close();
+      sync = undefined;
+    }
+    release();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(forked).toHaveLength(0);
+    expect(readFileSync(join(folder, HANDOFF.relPath), 'utf8')).toBe('x');
+    if (event === 'member switch') expect(auth.currentPrincipal(P1)).toBe('principal-b');
+  },
+);
+
+test('an account outage reconciles no running folder until one of them loses Cloud', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  const names = ['Notes', 'Work'];
+  let accountDown = false;
+  const auth = cloudAccount(openBrain, () => !accountDown).signIn();
+  const health = vi.fn(async () => new Response('ok\n'));
+  const { started, syncing, reports } = startWithFakeWorkers(auth, names, health);
+  const history = () => Promise.all(names.map((name) => started.manager.history(cloudBrain(name))));
+  await started.start();
+  await syncing();
+  const before = await history();
+  accountDown = true;
+  await Promise.all(names.map((name) => auth.ensure(cloudBrain(name))));
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(health).toHaveBeenCalled();
+  expect(await history()).toEqual(before);
+  await reports('Notes', 'offline');
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(await history()).toEqual(before.map((rows) => [...rows, { incidentId: 'reconciled' }]));
 });
 
 test('a disconnected folder retries a failed credential read as soon as Cloud answers', async () => {

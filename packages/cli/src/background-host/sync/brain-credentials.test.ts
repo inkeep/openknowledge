@@ -1,4 +1,4 @@
-import type { AccountToken } from '@inkeep/openknowledge-core/cloud-auth';
+import { type AccountToken, CloudAuthError } from '@inkeep/openknowledge-core/cloud-auth';
 import type { CloudAuthState } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
   brainCapabilities,
@@ -394,6 +394,105 @@ test.each([
   expect(credentials.currentPrincipal(BRAIN)).toBe(principal);
   await vi.advanceTimersByTimeAsync(30_000);
   expect(requests).toBe(reads);
+});
+
+test('recovery during an unreachable read spends one wake and keeps the scheduled retry', async () => {
+  vi.useFakeTimers({ now: NOW });
+  const first = Promise.withResolvers<Response>();
+  const reads: number[] = [];
+  credentials = createHostBrainCredentials({
+    frontDoor: tokenOnlyFrontDoor(),
+    fetch: async (input) => {
+      reads.push(Date.now() - NOW);
+      if (reads.length === 1) return first.promise;
+      if (reads.length === 2) throw new TypeError('fetch failed');
+      return brainReadFetch()(input);
+    },
+  });
+  const watch = vi.fn();
+  credentials.onUnreached(watch);
+  const pending = credentials.ensure(BRAIN);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(reads).toEqual([0]);
+  const recovery = credentials.ensure(BRAIN, 'network-up');
+  first.reject(new TypeError('fetch failed'));
+  await Promise.all([pending, recovery]);
+  expect(reads).toEqual([0, 1_000]);
+  expect(watch).not.toHaveBeenCalled();
+  expect(credentials.unreached()).toEqual([]);
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(reads).toEqual([0, 1_000, 31_000]);
+  expect(credentials.currentPrincipal(BRAIN)).toBe('principal-a');
+});
+
+test('an account retry that comes due during an unsuccessful wake runs once when it settles', async () => {
+  vi.useFakeTimers({ now: NOW });
+  const release = Promise.withResolvers<void>();
+  const lookups: number[] = [];
+  credentials = createHostBrainCredentials({
+    frontDoor: {
+      apiToken: async () => {
+        lookups.push(Date.now() - NOW);
+        if (lookups.length === 2) await release.promise;
+        if (lookups.length <= 2) return { kind: 'timeout' };
+        return tokenUntil(NOW + 3_600_000);
+      },
+    },
+    fetch: brainReadFetch(),
+  });
+  await credentials.ensure(BRAIN);
+  await vi.advanceTimersByTimeAsync(29_000);
+  const recovery = credentials.ensure(BRAIN, 'network-up');
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(lookups).toEqual([0, 29_000]);
+  release.resolve();
+  await recovery;
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(lookups).toEqual([0, 29_000, 31_000]);
+  expect(credentials.currentPrincipal(BRAIN)).toBe('principal-a');
+});
+
+test.each([
+  {
+    failure: 'a cancelled project read',
+    thrown: new DOMException('Cancelled', 'AbortError'),
+    unreached: [],
+  },
+  {
+    failure: 'a project read that times out',
+    thrown: new DOMException('Timed out', 'TimeoutError'),
+    unreached: [BRAIN],
+  },
+  {
+    failure: 'a token renewal that never reached Cloud',
+    accountError: new CloudAuthError('token-refresh-failed', 'Token endpoint unreachable', {
+      unreachable: true,
+    }),
+    unreached: [BRAIN],
+  },
+  {
+    failure: 'a token renewal that Cloud refused',
+    accountError: new CloudAuthError('token-refresh-failed', 'Token endpoint refused'),
+    unreached: [],
+  },
+])('$failure asks to be woken only when Cloud was not reached', async (row) => {
+  vi.useFakeTimers({ now: NOW });
+  credentials = createHostBrainCredentials({
+    frontDoor: {
+      apiToken: async () => {
+        if (row.accountError) throw row.accountError;
+        return tokenOnlyFrontDoor().apiToken();
+      },
+    },
+    fetch: async () => {
+      throw row.thrown;
+    },
+  });
+  const watch = vi.fn();
+  credentials.onUnreached(watch);
+  await credentials.ensure(BRAIN);
+  expect(watch.mock.calls).toEqual(row.unreached.map((brainUrl) => [brainUrl]));
+  expect(credentials.unreached()).toEqual(row.unreached);
 });
 
 test.each(['sign-in', 'sign-out', 'deletion'])(
