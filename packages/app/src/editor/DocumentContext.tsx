@@ -204,6 +204,7 @@ import { startBrainOfflinePrefetch } from './offline-prefetch';
 import {
   currentDocumentIndex,
   type PageListRefresh,
+  pageListRefreshPending,
   requestPageListRefresh,
   subscribeDocumentIndex,
   subscribePageListRefreshes,
@@ -351,6 +352,7 @@ export interface DocumentContextValue {
 
 export interface OpenTargetOptions {
   itemId?: string;
+  followsItem?: boolean;
   deliberate?: boolean;
   disposition?: TabOpenDisposition;
   consumeActiveNewTab?: boolean;
@@ -856,6 +858,7 @@ export function DocumentProvider({
   const listingRef = useRef<TabItems | undefined>(undefined);
   const retainedAssetTabsRef = useRef(new Set<RetainedAssetTab>());
   const retiredListingKeysRef = useRef(new Map<string, string>());
+  const unconfirmedTabsRef = useRef(new Map<string, string | null>());
   const carryingTabKeysRef = useRef(new Set<string>());
   const explainDeletionRef = useRef(new Map<string, () => void>());
   const workspaceRef = useRef(workspace);
@@ -870,6 +873,7 @@ export function DocumentProvider({
     paneId: EditorPaneId | undefined;
     existingTabBehavior: ExistingTabOpenBehavior;
     sequence: number;
+    outdatedListing: TabItems | undefined | null;
   } | null>(null);
   const [visibleTabIdsByPane, setVisibleTabIdsByPane] = useState(
     () => new Map(workspace.panes.map((pane) => [pane.id, [...pane.openTabs, ...pane.newTabIds]])),
@@ -1159,6 +1163,50 @@ export function DocumentProvider({
     const key = listingRef.current?.byAddress.get(address);
     if (key === undefined || key === retiredListingKeysRef.current.get(address)) return undefined;
     return awaitsCreate(address) ? undefined : key;
+  }
+
+  function noteOpenedPages(pool: ProviderPool) {
+    for (const [address, openedKey] of unconfirmedTabsRef.current) {
+      const documentPath = documentPathForTabId(address);
+      if (openedKey !== null || documentPath === null) continue;
+      const openedId = pool.openedDocumentId(documentPath);
+      if (openedId === null) continue;
+      const key = tabItemKey(address, openedId);
+      if (keysRef.current.get(address) === key) unconfirmedTabsRef.current.delete(address);
+      else unconfirmedTabsRef.current.set(address, key);
+    }
+  }
+
+  function confirmTabs(listing: TabItems): ReadonlyMap<string, string> {
+    const corrected = new Map<string, string>();
+    for (const [address, openedKey] of unconfirmedTabsRef.current) {
+      const isOpen = keyedRef.current.mountKeys.has(address);
+      if (isOpen && openedKey !== null && !listing.byKey.has(openedKey)) continue;
+      if (!isOpen || openedKey !== null || documentPathForTabId(address) === null)
+        unconfirmedTabsRef.current.delete(address);
+      const key = keysRef.current.get(address);
+      const confirmed = openedKey ?? listedTabKey(address);
+      if (key !== undefined && confirmed !== undefined && confirmed !== key)
+        corrected.set(address, confirmed);
+    }
+    if (corrected.size === 0) return corrected;
+    const { byAddress, byKey } = keyedRef.current.items;
+    const keyed = keyWorkspace(
+      workspaceRef.current,
+      new Map([...keysRef.current, ...corrected]),
+      listedTabKey,
+      {
+        ...keyedRef.current,
+        items: {
+          byAddress: new Map([...byAddress].filter(([address]) => !corrected.has(address))),
+          byKey: new Map([...byKey].filter(([, address]) => !corrected.has(address))),
+        },
+      },
+    );
+    keyedRef.current = keyed;
+    keysRef.current = keyed.items.byAddress;
+    setWorkspaceCommit((current) => ({ ...current, keyed }));
+    return corrected;
   }
 
   function retireListedKey(address: string, key: string) {
@@ -1623,6 +1671,12 @@ export function DocumentProvider({
       if (retiredListingKeysRef.current.get(address) === key)
         retiredListingKeysRef.current.delete(address);
     keysRef.current = movedKeys;
+    unconfirmedTabsRef.current = new Map(
+      [...unconfirmedTabsRef.current].flatMap(([address, openedKey]) => {
+        const next = remap(address);
+        return next === null ? [] : [[next, openedKey]];
+      }),
+    );
     carryOpenedDocumentKinds(remap);
     carryStudioViews(remap);
     carrySourceLatches(remap);
@@ -1676,14 +1730,27 @@ export function DocumentProvider({
 
   function openConfirmedSidebarSelection() {
     const pending = pendingSidebarOpen.current;
-    if (pending === null || pending.sequence !== navigationSeqRef.current) return;
-    if (listingRef.current?.byKey.get(pending.key) !== pending.address) return;
-    const holder = keysRef.current.get(pending.address);
-    if (holder !== undefined && holder !== pending.key) return;
+    const listing = listingRef.current;
+    if (pending === null || listing === undefined || pending.sequence !== navigationSeqRef.current)
+      return;
+    const isClickedPage = listing.byKey.get(pending.key) === pending.address;
+    const isFirstFreshListing =
+      pending.outdatedListing !== null && pending.outdatedListing !== listing;
+    if (!isClickedPage && !isFirstFreshListing) return;
+    const isNameListed = !pending.options.followsItem && listing.byAddress.has(pending.address);
+    const address = isNameListed ? pending.address : listing.byKey.get(pending.key);
+    if (address === undefined) {
+      pendingSidebarOpen.current = { ...pending, outdatedListing: null };
+      return;
+    }
+    const holder = keysRef.current.get(address);
+    if (holder !== undefined && holder !== listing.byAddress.get(address)) return;
     pendingSidebarOpen.current = null;
     openTargetWithOptions(
-      pending.target,
-      pending.options,
+      address === pending.address
+        ? pending.target
+        : resolvedTargetForTabId(address, studioPathsRef.current),
+      isClickedPage ? pending.options : { ...pending.options, itemId: undefined },
       pending.paneId,
       pending.existingTabBehavior,
       true,
@@ -2081,6 +2148,7 @@ export function DocumentProvider({
 
     p.setOnChange(() => {
       forgetDeletionsOfReopenedPages();
+      noteOpenedPages(p);
       commitSnapshot();
     });
 
@@ -2303,6 +2371,7 @@ export function DocumentProvider({
         paneId: requestedPaneId,
         existingTabBehavior,
         sequence: navigationSeqRef.current,
+        outdatedListing: listingRef.current,
       };
       requestPageListRefresh();
       return;
@@ -2319,6 +2388,13 @@ export function DocumentProvider({
       keysRef.current = new Map(keysRef.current).set(nextTabId, selectedKey);
       if (listingRef.current?.byAddress.get(nextTabId) !== selectedKey) requestPageListRefresh();
     }
+    if (options.followsItem) unconfirmedTabsRef.current.delete(nextTabId);
+    else if (
+      listingRef.current !== undefined &&
+      currentKey === undefined &&
+      pageListRefreshPending()
+    )
+      unconfirmedTabsRef.current.set(nextTabId, null);
 
     const transition = transitionEditorWorkspace(workspaceRef.current, {
       type: 'open-target',
@@ -2880,13 +2956,29 @@ export function DocumentProvider({
         for (const [address, key] of retiredListingKeysRef.current)
           if (tabItems.byAddress.get(address) !== key)
             retiredListingKeysRef.current.delete(address);
-        if (newListing && listingRef.current) followRecentMoves(listingRef.current, tabItems);
+        const previousListing = listingRef.current;
         listingRef.current = tabItems;
+        const corrected = confirmTabs(tabItems);
+        if (newListing && previousListing)
+          followRecentMoves(
+            corrected.size === 0
+              ? previousListing
+              : {
+                  ...previousListing,
+                  byAddress: new Map([...previousListing.byAddress, ...corrected]),
+                },
+            tabItems,
+          );
         const changes = new Map<string, string | null>();
         const carries: ListedEditCarry[] = [];
         for (const [address, key] of keysRef.current) {
           const next = tabItems.byKey.get(key);
           if (next === address) continue;
+          if (unconfirmedTabsRef.current.get(address)) {
+            const openedPath = documentPathForTabId(address);
+            if (openedPath !== null) awaitingRedirect.add(openedPath);
+            continue;
+          }
           if (carryingTabKeysRef.current.has(key)) {
             const carryingPath = documentPathForTabId(address);
             if (carryingPath !== null) awaitingRedirect.add(carryingPath);
@@ -2938,6 +3030,10 @@ export function DocumentProvider({
                   carryingTabKeysRef.current.has(key)
                 )
                   return;
+                if (unconfirmedTabsRef.current.has(address)) {
+                  requestPageListRefresh();
+                  return;
+                }
                 const carry = editCarry();
                 if (carry === null) applyListing();
                 else carryListedEdits(pool, [carry]);

@@ -3722,6 +3722,13 @@ export class ProviderPool {
     return this.documentIdForCopy(documentPath, this.getRecordedLineage(documentPath));
   }
 
+  openedDocumentId(documentPath: string): string | null {
+    const entry = this.entries.get(documentPath);
+    return entry?.kind === 'active' && entry.syncState === 'synced'
+      ? this.localDocumentId(documentPath)
+      : null;
+  }
+
   private documentIdForCopy(documentPath: string, lineage: LineageRecord | null): string | null {
     const entry = this.entries.get(documentPath);
     if (entry?.kind !== 'active') return lineage?.documentId ?? null;

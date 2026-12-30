@@ -158,7 +158,11 @@ import {
   mentionPeopleAvailable,
   subscribeMentionPeopleAvailability,
 } from '@/editor/mentions/mention-discovery';
-import { currentDocumentIndex, getPageListCache } from '@/editor/page-list-cache';
+import {
+  currentDocumentIndex,
+  getPageListCache,
+  pageListRefreshPending,
+} from '@/editor/page-list-cache';
 import { isPassage, revealSearchHit } from '@/editor/reveal-search-hit';
 import { useCreateBlankSkill } from '@/hooks/use-create-blank-skill';
 import { useIsEmbedded } from '@/hooks/use-is-embedded';
@@ -1135,9 +1139,10 @@ function CommandPaletteBody({
     const path = listed ?? hit.path;
     const hash = path === hit.path ? documentEntryHash(hit) : hashFromDocOrArtifactName(path);
     rememberNavigation({ kind: 'file', path });
-    if (hit.docId && listed === undefined) {
+    if (hit.docId && (listed === undefined || pageListRefreshPending())) {
       openTargetTransition(withLargeFileOpenGuard(docNavigationTarget(path, 'plain'), pageMeta), {
         itemId: hit.docId,
+        followsItem: true,
         disposition: 'permanent',
       });
       pushHashWithoutNavigation(hash, 'permanent');

@@ -16,7 +16,11 @@ import { CommandGroup, CommandItem } from '@/components/ui/command';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { setEditorDocument } from '@/editor/extensions/doc-context';
 import { __resetMentionDirectoryForTests } from '@/editor/mentions/mention-discovery';
-import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import {
+  __resetPageListCacheForTests,
+  beginPageListRefresh,
+  setPageListCache,
+} from '@/editor/page-list-cache';
 import {
   buildSeededPatternDProvider,
   fakeClipboard,
@@ -265,6 +269,27 @@ test.each(['search', 'file name', 'tag'])(
     expect(loadOmnibarRecents().map(({ path }) => path)).toEqual(['Archive/Draft.md']);
   },
 );
+
+test('while the page list is being read again, a search result still leads to the page it was found in', async () => {
+  stubBrainSearch(() => Response.json({ items: [plan] }));
+  const dialog = await typeInPalette('Plan');
+  const result = dialog.getByTestId(`command-palette-nav-file-${plan.path}`);
+  await expect.element(result).toBeVisible();
+  onTestFinished(__resetPageListCacheForTests);
+  setPageListCache({
+    pages: new Set([plan.path]),
+    pagesByDocId: new Map([[plan.id, plan.path]]),
+    pagesBySlug: new Map(),
+    folderPaths: new Set(),
+  });
+  beginPageListRefresh();
+  await result.click();
+  expect(currentRoute()).toBe('#/Plan.md');
+  expect(openTargetTransition).toHaveBeenCalledWith(
+    expect.objectContaining({ documentPath: plan.path }),
+    expect.objectContaining({ itemId: plan.id, followsItem: true }),
+  );
+});
 
 test('opens an unlisted search result by its document ID and marks the passage where the server sends it', async () => {
   const snippet = 'The spillway drops to the river.';

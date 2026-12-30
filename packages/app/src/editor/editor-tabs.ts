@@ -306,6 +306,7 @@ export function keyWorkspace(
   previous?: KeyedWorkspace,
 ): KeyedWorkspace {
   const mountKeys = new Map<string, string>();
+  const takenMounts = new Set(previous?.mountKeys.values());
   const byKey = new Map<string, string>();
   const byAddress = new Map<string, string>();
   for (const pane of workspace.panes) {
@@ -315,7 +316,8 @@ export function keyWorkspace(
       const prior =
         previousAddress ?? (previous?.items.byAddress.has(address) ? undefined : address);
       const mount = prior === undefined ? undefined : previous?.mountKeys.get(prior);
-      mountKeys.set(address, mount ?? key ?? randomUUID());
+      const ownMount = key === undefined || takenMounts.has(key) ? randomUUID() : key;
+      mountKeys.set(address, mount ?? ownMount);
       if (key === undefined || byKey.has(key)) continue;
       byKey.set(key, address);
       byAddress.set(address, key);

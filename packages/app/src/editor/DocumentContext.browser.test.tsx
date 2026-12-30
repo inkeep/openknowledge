@@ -19,6 +19,7 @@ import {
   vi,
 } from 'vitest';
 import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
+import { loadOmnibarRecents } from '@/components/command-palette-recents';
 import { trackTrash } from '@/components/file-tree-pending-removals';
 import { docNavigationTarget } from '@/components/navigation-targets';
 import { PageListProvider } from '@/components/PageListContext';
@@ -130,6 +131,7 @@ const LICENSE_TAB_ID = assetTabId('LICENSE');
 let originalFetch = globalThis.fetch;
 beforeEach(() => {
   toast.clearAll();
+  __resetPageListCacheForTests();
   serveLocalBrainBootstrap();
   originalFetch = globalThis.fetch;
 });
@@ -1758,6 +1760,285 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     },
   );
 
+  async function listDraftPage() {
+    const { result } = await renderTabs();
+    const list = (names: Readonly<Partial<Record<string, string>>>) => {
+      const rows = Object.entries(names).map(([documentPath, docId]) => ({
+        kind: 'document' as const,
+        documentPath,
+        docId,
+        path: documentPath,
+      }));
+      act(() =>
+        result.current.syncOpenTabsWithKnownTargets({
+          pages: new Set(Object.keys(names)),
+          folderPaths: new Set(),
+          assetPaths: new Set(),
+          index: documentIndexOf(
+            new Set(Object.keys(names).map((name) => storedDocumentPath(name))),
+            true,
+            listedTabItems(rows),
+          ),
+        }),
+      );
+    };
+    const clickDraft = (from: string) =>
+      act(() =>
+        result.current.openTarget(
+          docNavigationTarget('draft.md', 'plain'),
+          from === 'Files' ? { itemId: 'old' } : undefined,
+        ),
+      );
+    const loadDraft = (docId: string) => {
+      const entry = result.current.providerPool?.entries.get('draft.md');
+      if (!entry) throw new Error('Expected a pooled editor');
+      const { provider } = entry;
+      act(() => {
+        provider.document.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, docId);
+        provider.document.getText('source').insert(0, `Words of ${docId}`);
+      });
+      return provider;
+    };
+    const serverOpens = (docId: string) => {
+      const provider = loadDraft(docId);
+      act(() => {
+        provider.synced = true;
+      });
+    };
+    const serverMovesDraft = () =>
+      act(() =>
+        result.current.activeProvider?.permissionDeniedHandler('rename-redirect:proposal.md'),
+      );
+    list({ 'draft.md': 'old' });
+    return { result, list, clickDraft, loadDraft, serverOpens, serverMovesDraft };
+  }
+
+  const REPLACED = { 'proposal.md': 'old', 'draft.md': 'new' };
+
+  test.for(
+    ['Files', 'a link'].flatMap((from) => [
+      { from, meanwhile: 'was renamed and another took its name', now: REPLACED },
+      { from, meanwhile: 'was deleted and made anew', now: { 'draft.md': 'new' } },
+    ]),
+  )(
+    'while the list is being read again, a click in $from opens the page that has the name now when the listed one $meanwhile',
+    async ({ from, now }) => {
+      const { result, list, clickDraft, loadDraft, serverOpens } = await listDraftPage();
+      beginPageListRefresh();
+      clickDraft(from);
+      loadDraft('old');
+      act(() => result.current.prewarm('notes.md'));
+      const editor = result.current.tabMountKeys?.get('draft.md');
+      expect(editor).toBeDefined();
+
+      list(now);
+      expect(result.current.openTabs).toEqual(['draft.md']);
+      expect(result.current.activePath).toBe('draft.md');
+      expect(result.current.tabMountKeys?.get('draft.md')).toBe(editor);
+      expect(loadOmnibarRecents().map(({ path }) => path)).toEqual(['draft.md']);
+
+      serverOpens('new');
+      list({ 'archive.md': 'new', 'draft.md': 'third' });
+      await waitFor(() => expect(result.current.openTabs).toEqual(['archive.md']));
+    },
+  );
+
+  test('while the list is being read again, a click on a folder opens the one that has the name now', async () => {
+    const { result } = await renderTabs();
+    const list = (folders: Readonly<Record<string, string>>) =>
+      act(() =>
+        result.current.syncOpenTabsWithKnownTargets({
+          pages: new Set(),
+          folderPaths: new Set(Object.keys(folders)),
+          assetPaths: new Set(),
+          index: documentIndexOf(
+            new Set(),
+            true,
+            listedTabItems(
+              Object.entries(folders).map(([path, folderId]) => ({
+                kind: 'folder',
+                path,
+                folderId,
+              })),
+            ),
+          ),
+        }),
+      );
+    list({ team: 'old' });
+    beginPageListRefresh();
+    act(() =>
+      result.current.openTarget(
+        { kind: 'folder', target: 'team', folderPath: 'team' },
+        { itemId: 'old' },
+      ),
+    );
+
+    list({ 'team 2025': 'old', team: 'new' });
+    expect(result.current.openTabs).toEqual([folderTabId('team')]);
+    list({ 'team 2026': 'new', team: 'third' });
+    expect(result.current.openTabs).toEqual([folderTabId('team 2026')]);
+  });
+
+  test('the page that was renamed can be opened beside the one that took its name', async () => {
+    const { result, list, clickDraft } = await listDraftPage();
+    beginPageListRefresh();
+    clickDraft('Files');
+    list(REPLACED);
+    act(() => result.current.pinTab('draft.md'));
+    act(() =>
+      result.current.openTarget(docNavigationTarget('proposal.md', 'plain'), { itemId: 'old' }),
+    );
+    expect(result.current.openTabs).toEqual(['draft.md', 'proposal.md']);
+    expect(new Set(result.current.tabMountKeys?.values()).size).toBe(2);
+  });
+
+  test.for([
+    { change: 'the rename', listed: { 'draft.md': 'old' } },
+    { change: 'another page took the name', listed: { 'proposal.md': 'old' } },
+  ])(
+    'a click opens the page that has the name now, also when a list from before $change arrives first',
+    async ({ listed }) => {
+      const { result, list, clickDraft } = await listDraftPage();
+      beginPageListRefresh();
+      clickDraft('Files');
+      list(listed);
+      act(() => result.current.activeProvider?.permissionDeniedHandler('doc-lineage-mismatch'));
+      list(REPLACED);
+      expect(result.current.openTabs).toEqual(['draft.md']);
+      expect(result.current.activePath).toBe('draft.md');
+    },
+  );
+
+  test('a page opened while the list is being read again takes its tab along when it is renamed afterwards', async () => {
+    const { result, list, clickDraft, serverOpens } = await listDraftPage();
+    beginPageListRefresh();
+    clickDraft('Files');
+    serverOpens('old');
+    act(() => result.current.activeProvider?.permissionDeniedHandler('doc-lineage-mismatch'));
+    list(REPLACED);
+    await waitFor(() => expect(result.current.openTabs).toEqual(['proposal.md']));
+  });
+
+  test('a page that the server is moving keeps its tab when another takes its name meanwhile', async () => {
+    const { result, list, clickDraft, serverMovesDraft } = await listDraftPage();
+    beginPageListRefresh();
+    clickDraft('Files');
+    serverMovesDraft();
+    list(REPLACED);
+    await waitFor(() => expect(result.current.openTabs).toEqual(['proposal.md']));
+    list(REPLACED);
+    expect(result.current.openTabs).toEqual(['proposal.md']);
+  });
+
+  test.for(['nowhere yet', 'in another tab', 'by a click on its name'])(
+    'while the list is being read again, a page that is opened by its ID leads to its new name when another takes the old one and it is open %s',
+    async (open) => {
+      const { result, list, clickDraft, serverMovesDraft } = await listDraftPage();
+      if (open === 'in another tab') {
+        clickDraft('Files');
+        serverMovesDraft();
+        await waitFor(() => expect(result.current.openTabs).toEqual(['proposal.md']));
+        act(() => result.current.pinTab('proposal.md'));
+        act(() => result.current.openDocument('notes.md'));
+      }
+      beginPageListRefresh();
+      if (open === 'by a click on its name') clickDraft('Files');
+      act(() =>
+        result.current.openTarget(docNavigationTarget('draft.md', 'plain'), {
+          itemId: 'old',
+          followsItem: true,
+        }),
+      );
+      list({ ...REPLACED, 'notes.md': 'notes' });
+      expect(result.current.activePath).toBe('proposal.md');
+      expect(result.current.openTabs).not.toContain('draft.md');
+    },
+  );
+
+  test('a page that somebody renames while the list is being read again keeps its tab', async () => {
+    const { result, list, clickDraft } = await listDraftPage();
+    beginPageListRefresh();
+    clickDraft('Files');
+    act(() => result.current.remapTabIds((tab) => (tab === 'draft.md' ? 'final.md' : tab)));
+    list({ 'proposal.md': 'old', 'final.md': 'new' });
+    expect(result.current.openTabs).toEqual(['final.md']);
+  });
+
+  test.for([
+    { change: 'the rename', listed: { 'draft.md': 'old' } },
+    { change: 'the opened page was made', listed: { 'proposal.md': 'old' } },
+  ])('a list from before $change leaves the tab of the opened page open', async ({ listed }) => {
+    const { result, list, clickDraft, serverOpens } = await listDraftPage();
+    beginPageListRefresh();
+    clickDraft('Files');
+    serverOpens('new');
+    list(listed);
+    expect(result.current.openTabs).toEqual(['draft.md']);
+    list(REPLACED);
+    expect(result.current.openTabs).toEqual(['draft.md']);
+  });
+
+  test('while the list is being read again, a click on a page that was only renamed leads to it', async () => {
+    const { result, list, clickDraft, serverMovesDraft } = await listDraftPage();
+    beginPageListRefresh();
+    clickDraft('Files');
+    list({ 'proposal.md': 'old' });
+    expect(result.current.openTabs).toEqual(['draft.md']);
+    serverMovesDraft();
+    await waitFor(() => expect(result.current.openTabs).toEqual(['proposal.md']));
+  });
+
+  test.for([
+    {
+      fate: 'another took its name',
+      now: REPLACED,
+      opens: 'draft.md',
+      tabs: ['proposal.md', 'notes.md', 'draft.md'],
+    },
+    {
+      fate: 'nobody took its name',
+      now: { 'proposal.md': 'old' },
+      opens: 'proposal.md',
+      tabs: ['proposal.md', 'notes.md'],
+    },
+    {
+      fate: 'it is not listed anywhere',
+      now: {},
+      opens: 'notes.md',
+      tabs: ['proposal.md', 'notes.md'],
+    },
+  ])(
+    'a click on the old row of a renamed page that is open in another tab opens $opens when $fate',
+    async ({ now, opens, tabs }) => {
+      const { result, list, clickDraft, serverMovesDraft } = await listDraftPage();
+      clickDraft('Files');
+      serverMovesDraft();
+      await waitFor(() => expect(result.current.openTabs).toEqual(['proposal.md']));
+      act(() => result.current.pinTab('proposal.md'));
+      act(() => result.current.openDocument('notes.md'));
+
+      beginPageListRefresh();
+      clickDraft('Files');
+      expect(result.current.activePath).toBe('notes.md');
+      list({ ...now, 'notes.md': 'notes' });
+      expect(result.current.activePath).toBe(opens);
+      expect(result.current.openTabs).toEqual(tabs);
+      list({ ...REPLACED, 'notes.md': 'notes' });
+      expect(result.current.activePath).toBe(opens);
+      expect(result.current.openTabs).toEqual(tabs);
+    },
+  );
+
+  test('a row in Files that is older than the list opens the page that has its name', async () => {
+    const { result, list, clickDraft } = await listDraftPage();
+    list(REPLACED);
+    clickDraft('Files');
+    expect(result.current.activePath).toBe('draft.md');
+    list(REPLACED);
+    expect(result.current.openTabs).toEqual(['draft.md']);
+    expect(result.current.activePath).toBe('draft.md');
+  });
+
   test('hovering a Files row whose page is already open under its new name opens nothing', async () => {
     mockCollabUrl = 'ws://localhost:1/collab';
     globalThis.fetch = vi.fn<typeof fetch>(() => Promise.reject(new Error('unexpected fetch')));
@@ -1920,6 +2201,30 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
       expect(result.current.activeTabId).toBe(folderTabId('docs'));
       expect(result.current.openTabs).toEqual([folderTabId('archive'), folderTabId('docs')]);
       expect(result.current.pinnedTabIds).toEqual([folderTabId('archive')]);
+    });
+
+    test('the list that stood when one clicked does not settle the click', async () => {
+      const { result, sync } = await renderMovingFolder();
+      const index = documentIndexOf(
+        new Set(),
+        true,
+        listedTabItems([{ kind: 'folder', path: 'docs', folderId: 'f0' }]),
+      );
+      const show = (pages: string[]) =>
+        act(() =>
+          result.current.syncOpenTabsWithKnownTargets({
+            pages: new Set(pages),
+            assetPaths: new Set(),
+            folderPaths: new Set(['docs']),
+            index,
+          }),
+        );
+      show(['other']);
+      act(() => result.current.openTarget(replacement, { itemId: 'f1' }));
+      show(['other', 'just made']);
+      sync(['archive', 'docs']);
+      expect(result.current.activeTabId).toBe(folderTabId('docs'));
+      expect(result.current.openTabs).toEqual([folderTabId('archive'), folderTabId('docs')]);
     });
 
     test('reopening the clicked address from the URL does not supersede the click', async () => {
