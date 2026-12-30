@@ -1442,10 +1442,11 @@ async function commitStoredChanges(
       const read = new Map(
         request.reads?.map(({ documentPath, version }) => [documentPath, version]),
       );
+      const movedFrom = new Map(request.changes.movedDocs.map(({ from, to }) => [to, from]));
       const committed = outcome.committed.map((entry) => {
         const { documentName, version } = entry;
         const write = preparedAs.get(documentName);
-        const origin = write?.document.documentPath;
+        const origin = write?.document.documentPath ?? movedFrom.get(documentName);
         const before = { epoch: version.epoch, seq: version.seq - 1 };
         const alsoShown = origin && [
           base?.get(origin),

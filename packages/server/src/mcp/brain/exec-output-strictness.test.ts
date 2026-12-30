@@ -217,6 +217,10 @@ describe('a strict MCP client and refusals from the store at commit', () => {
       expect(result.structuredContent).toMatchObject({
         error: { message: expect.stringMatching(/ Nothing was applied\.$/) },
       });
+      if (code === 'brain-changed')
+        expect(result.structuredContent).toMatchObject({
+          error: { message: expect.stringMatching(/move.*unchanged/) },
+        });
       const validation = clientValidator(exec.outputSchema)(result.structuredContent);
       expect(validation.valid, validation.errorMessage).toBe(true);
     },

@@ -18,8 +18,9 @@ export const linesOf = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+$/
 export function changedLines(
   before: readonly string[],
   now: readonly string[],
+  maxEditLength = MOST_CHANGED_LINES,
 ): ChangedLines[] | undefined {
-  const changes = diffArrays([...before], [...now], { maxEditLength: MOST_CHANGED_LINES });
+  const changes = diffArrays([...before], [...now], { maxEditLength });
   if (changes === undefined) return undefined;
   const ranges: ChangedLines[] = [];
   let line = 0;

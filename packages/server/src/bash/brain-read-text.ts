@@ -16,6 +16,19 @@ import type { BrainCommandInput } from './brain-shell.ts';
 import { type GivenPages, sameVersion } from './given-pages.ts';
 import { createReadAhead } from './read-ahead.ts';
 
+const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const UTF8_BYTE_RUN = /[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3}/g;
+
+export function decodeByteRuns(text: string): string {
+  return text.replace(UTF8_BYTE_RUN, (run) => {
+    try {
+      return STRICT_UTF8.decode(Uint8Array.from(run, (char) => char.charCodeAt(0)));
+    } catch {
+      return run;
+    }
+  });
+}
+
 const MAX_QUEUED_TEXT_READS = 5_000;
 const RECALLED_TEXT_BYTES = 16 * 1024 * 1024;
 const READ_AHEAD_BYTES = 4 * 1024 * 1024;
@@ -23,13 +36,13 @@ const MAX_BYTES_PER_DOCUMENT = 8 * 1024 * 1024;
 
 type TextAtVersion = { readonly content: string; readonly version: StoredHeadVersion };
 
-export type RecalledTexts = {
-  remember(name: DocumentPath, text: TextAtVersion): void;
-  recall(name: DocumentPath, version: StoredHeadVersion): TextAtVersion | undefined;
+export type RecalledTexts<K = DocumentPath> = {
+  remember(name: K, text: TextAtVersion): void;
+  recall(name: K, version: StoredHeadVersion): TextAtVersion | undefined;
 };
 
-export function recalledTexts(maxBytes = RECALLED_TEXT_BYTES): RecalledTexts {
-  const texts = new Map<DocumentPath, TextAtVersion>();
+export function recalledTexts<K = DocumentPath>(maxBytes = RECALLED_TEXT_BYTES): RecalledTexts<K> {
+  const texts = new Map<K, TextAtVersion>();
   let bytes = 0;
   return {
     remember(name, text) {

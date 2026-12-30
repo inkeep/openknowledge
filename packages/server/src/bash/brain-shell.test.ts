@@ -2391,6 +2391,24 @@ describe('sizes and dates of pages looked at one by one', () => {
     expect(result).toMatchObject({ stdout: '7\n', exitCode: 0 });
   });
 
+  test('cancellation during a comparison stops before the next history read', async () => {
+    const store = memoryStore({ 'one.md': 'a\n', 'two.md': 'b\n' });
+    const cancel = new AbortController();
+    const read = store.ledger.readStoredTextAt;
+    const history = vi.spyOn(store.ledger, 'readStoredTextAt').mockImplementation((...args) => {
+      cancel.abort();
+      return read(...args);
+    });
+    const result = await runBrainCommand({
+      store,
+      command: 'wc -l one.md two.md',
+      base: new Map(['one.md', 'two.md'].map((path) => [path, { epoch: 'e1', seq: 0 }])),
+      signal: cancel.signal,
+    });
+    expect(result.refusal).toMatchObject({ code: 'exec-budget-exceeded' });
+    expect(history).toHaveBeenCalledTimes(1);
+  });
+
   test('a command stopped while a page waits for another read asks nothing more', async () => {
     const near = Array.from({ length: 200 }, (_, index) => [`near/p${index}.md`, 'x'] as const);
     const store = memoryStore({ ...Object.fromEntries(near), 'far/b.md': 'x' });

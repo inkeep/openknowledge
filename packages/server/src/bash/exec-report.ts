@@ -133,6 +133,7 @@ interface ShownRead extends ReadLogEntry {
 }
 
 interface ExecReportRequest {
+  readonly printed?: boolean;
   readonly reads: readonly ShownRead[];
   readonly documents: StagedChanges['documents'];
   readonly movedDocs: StagedChanges['movedDocs'];
@@ -435,12 +436,12 @@ export async function buildExecReport(
   for (const read of enriched) {
     const identity = identities.get(read.path);
     const sources = backlinks?.get(read.documentPath);
+    const { version } = read;
+    const limit = request.printed && version?.shownThrough === undefined ? undefined : version;
     enrichedPaths.push({
       path: read.path,
       [LEGACY_EXEC_NAME]: legacyExecStem(read.documentPath),
-      ...(read.version
-        ? { version: formatDocumentVersion(read.version.epoch, read.version.seq, read.version) }
-        : {}),
+      ...(version ? { version: formatDocumentVersion(version.epoch, version.seq, limit) } : {}),
       ...identity,
       ...(sources === undefined
         ? {}

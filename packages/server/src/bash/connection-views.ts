@@ -6,6 +6,7 @@ import {
   type StoredHeadVersion,
 } from '../storage/providers.ts';
 import type { BrainCommandResult } from './brain-shell.ts';
+import type { ReadLogEntry } from './crdt-fs.ts';
 
 type SilentOrPrinted = Pick<BrainCommandResult, 'stdout' | 'stderr'>;
 
@@ -427,18 +428,60 @@ export function basesWithWhatWasShown(
   );
 }
 
-export function readsAsShown<Read extends SeenDocument>(
+export function readsAsShown<Read extends ReadLogEntry>(
   connection: BrainConnection | undefined,
   { reads, stdout, stderr }: SilentOrPrinted & { readonly reads: readonly Read[] },
   base: ReadonlyMap<string, SeenHeadVersion> | undefined,
 ): (Read & SeenDocument)[] {
-  if (stdout !== '' || stderr !== '') return [...reads];
+  const printed = stdout !== '' || stderr !== '';
   return reads.map((read) => {
     const { documentPath, version } = read;
     if (!version) return read;
-    const shown = shownShortOf(connection, documentPath, version, [base?.get(documentPath)]);
-    return { ...read, version: { ...version, ...shown } };
+    const shown = printed
+      ? read.limit
+      : shownShortOf(connection, documentPath, version, [base?.get(documentPath)]);
+    return shown ? { ...read, version: { ...version, ...shown } } : read;
   });
+}
+
+export function shownInBoth(first: SeenHeadVersion, second: SeenHeadVersion): SeenHeadVersion {
+  if (first.epoch !== second.epoch) return second;
+  const { epoch, seq } = older(first, second) ? first : second;
+  return { epoch, seq, ...whatWasShown([first, second], seq) };
+}
+
+export function recalling(
+  views: ConnectionView,
+  recalled: ReadonlyMap<DocumentPath, SeenHeadVersion>,
+): ConnectionView {
+  const lastNoted = (connection: string, path: DocumentPath): Note | undefined => {
+    const note = views.lastNoted(connection, path);
+    const told = recalled.get(path);
+    if (told === undefined || (note && note.epoch !== told.epoch)) return note;
+    const start = views.windowStart();
+    const prior = { ...told, readAt: start + 1 };
+    return note ? (joined(prior, note, start) ?? prior) : prior;
+  };
+  const lastSeen = (connection: string, path: DocumentPath): SeenHeadVersion | undefined => {
+    const note = lastNoted(connection, path);
+    return note?.epoch === recalled.get(path)?.epoch && note
+      ? { epoch: note.epoch, seq: note.seq, ...whatWasShown([note], note.seq) }
+      : views.lastSeen(connection, path);
+  };
+  return {
+    windowStart: () => views.windowStart(),
+    mark: () => views.mark(),
+    remember: (connection, seen, since) => views.remember(connection, seen, since),
+    lastNoted,
+    lastSeen,
+    seenBy: (connection) => [
+      ...views.seenBy(connection).filter(({ documentPath }) => !recalled.has(documentPath)),
+      ...[...recalled.keys()].flatMap((documentPath) => {
+        const version = lastSeen(connection, documentPath);
+        return version ? [{ documentPath, version }] : [];
+      }),
+    ],
+  };
 }
 
 export function rememberReads(

@@ -6,6 +6,7 @@ export type { ExecToolResult } from '../definitions/exec.ts';
 import { posix } from 'node:path';
 import {
   ASSET_RENAME_REFERENCE_CEILING,
+  formatDocumentVersion,
   LINK_CANDIDATE_PAGE_CAP,
   OPENKNOWLEDGE_DIR,
   parseDocumentVersion,
@@ -15,7 +16,7 @@ import { cloudPageAddress } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { BRAIN_FULL_AGENT_MESSAGE } from '@inkeep/openknowledge-core/cloud-constants';
 import { reservedAppFolderOf } from '@inkeep/openknowledge-core/constants/cc1';
 import { documentLinkHash } from '@inkeep/openknowledge-core/doc-route';
-import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   capacityWarningOf,
   replyWarnings,
@@ -38,6 +39,7 @@ import {
   PREVIOUS_PROJECT_ROOT,
 } from '../../../bash/brain-shell.ts';
 import { MAX_EXEC_WRITTEN_FILES } from '../../../bash/commit-staged.ts';
+import type { SeenHeadVersion } from '../../../bash/connection-views.ts';
 import {
   ASSET_LINK_SEARCH_LIMIT,
   type AssetReadNote,
@@ -86,11 +88,24 @@ import {
   longerThan,
   mountedPathTooLong,
 } from '../shared/mount-root.ts';
-import { brainPath, brainRelative, LISTED_PATHS_LIMIT, listPaths } from '../shared/paths.ts';
+import { isForwardedCall } from '../shared/page-guidance.ts';
+import {
+  brainPath,
+  brainRelative,
+  LISTED_PATHS_LIMIT,
+  listPaths,
+  quoteForShell,
+} from '../shared/paths.ts';
 import { MAX_MCP_TOOL_INPUT_ELEMENTS } from '../shared/request-body.ts';
 import { type BrainMcpServer, type ToolRequestExtra, toolResult } from '../shared/result.ts';
 import { toolActionRefusal, toolBrainRefusal } from '../shared/run.ts';
 import type { ToolError } from '../shared/schemas.ts';
+import {
+  ANSWERED_VERSIONS_LIMIT,
+  type ShownVersions,
+  shownVersionsMeta,
+  shownVersionsOf,
+} from '../shared/shown-versions.ts';
 import { storageQuotaExceededMessage } from '../shared/upload-answers.ts';
 import { type AttachedImage, deliverFiles, withImages } from './exec-files.ts';
 
@@ -124,6 +139,10 @@ function nestedBrainMessage(path: string, nestedBrain: string, relPath: string):
   return relPath.startsWith(`${nestedBrain}/`)
     ? `Refused: ${path} belongs to the nested brain at ${root}, a separate brain inside this one, so this brain cannot change it. Open ${root} as its own brain to change it.`
     : `Refused: ${path} contains the nested brain at ${root}, a separate brain inside this one, so this command cannot move or delete ${path} as a whole. Leave ${root} out, or open it as its own brain.`;
+}
+
+function readForRewrite(path: string): string {
+  return `First run \`cat ${quoteForShell(path)}\` as a command of its own, so that you see its whole text. Then write the page in a second command: keep everything in it that is new to you, and pass its \`version\` in \`base\`. Reading the page inside the command that replaces it doesn't show it to you and would erase those changes. If it won't fit, build the new text from the page and replace it in the same command.`;
 }
 
 const REFUSAL_MESSAGES: Readonly<
@@ -240,13 +259,13 @@ const REFUSAL_MESSAGES: Readonly<
     `Refused: ${path} differs from ${detail === undefined ? 'a name already in its folder' : escapeNameForDisplay(brainPath(detail))} only in letter case or Unicode form, so the two can't share a folder. Choose another name, or rename the existing one.`,
   'page-extension': (path) => `Refused: ${path} ${STORED_FILE_DOCUMENT_NAME_REASON}`,
   'brain-changed': (path) =>
-    `Refused: ${path} changed. Retry from a fresh read. Redo stale edits with the new \`base\`.`,
+    `Refused: ${path} changed. If you were only moving a file, retry the move unchanged. ${readForRewrite(path)}`,
   'document-busy': (path) =>
     `Refused: a page this command changes, at or under ${path}, is held by other work or is recovering a change that was not proven saved; run the command again shortly.`,
   'cwd-not-found': (path) =>
     `Refused: \`cwd\` ${path} is not a folder in this brain. Pass an existing folder, or omit \`cwd\` for the brain root.`,
   'overwrite-unread': (path) =>
-    `Refused: this command would replace ${path} using a version it has not read, risking unseen edits. Pass \`base\` with the \`version\` you last read, so the replacement merges with separate edits made since; one that replaces words changed since is refused with \`brain-changed\`. A read in this same command authorizes replacing exactly what it read, including newer edits by others, and wins over \`base\`. After an append, read it again in the same command: a \`base\` from before the append cannot cover it.`,
+    `Refused: ${path} may hold changes by others that you have not been shown. Nothing was written. ${readForRewrite(path)}`,
 };
 
 function refusalError(refusal: Refusal): ToolError {
@@ -264,7 +283,7 @@ function refusalError(refusal: Refusal): ToolError {
         );
   return {
     code: refusal.code,
-    message: `${reason} ${NOTHING_APPLIED}`,
+    message: refusal.code === 'overwrite-unread' ? reason : `${reason} ${NOTHING_APPLIED}`,
     retryable: refusal.retryable,
   };
 }
@@ -688,6 +707,34 @@ interface ExecResponse {
   readonly result: ExecToolResult;
   readonly images: readonly AttachedImage[];
   readonly pages?: ReadonlySet<string>;
+  readonly shown?: ShownVersions;
+  readonly remember?: () => void;
+}
+
+function recalledVersions(versions: ShownVersions | undefined): Map<DocumentPath, SeenHeadVersion> {
+  return new Map(
+    Object.entries(versions ?? {}).flatMap(([path, token]) => {
+      const target = brainRelative(undefined, path);
+      const version = parseDocumentVersion(token);
+      return target && version ? [[storedDocumentPath(target), version] as const] : [];
+    }),
+  );
+}
+
+function shownVersions(
+  shown: Extract<ExecCallOutcome, { kind: 'ran' }>['shown'],
+): ShownVersions | undefined {
+  return (
+    shown &&
+    Object.fromEntries(
+      [...shown]
+        .slice(0, ANSWERED_VERSIONS_LIMIT)
+        .map(([path, version]) => [
+          brainPath(path),
+          formatDocumentVersion(version.epoch, version.seq, version),
+        ]),
+    )
+  );
 }
 
 async function withFiles(
@@ -768,7 +815,11 @@ async function execute(
   const limit = await deps.execRequestRefusal?.();
   if (limit) return { result: failed(cwd, limit), images: [] };
   try {
+    let remember: ExecResponse['remember'];
     const outcome = await runCallerCommand(deps, extra, {
+      onReply: (answered) => {
+        remember = answered;
+      },
       command: args.command,
       stdin: args.stdin,
       summary: args.summary,
@@ -776,6 +827,9 @@ async function execute(
       rerun: args.rerun,
       advise: args.advise,
       base,
+      recalled: recalledVersions(
+        isForwardedCall(extra?.mcpReq?._meta) ? shownVersionsOf(extra?.mcpReq?._meta) : undefined,
+      ),
       refuseUnreadOverwrites: true,
       refuseUnreadableFrontmatter: true,
     });
@@ -788,7 +842,12 @@ async function execute(
     if (outcome.kind !== 'ran') return response;
     const { documents, catalog } = outcome.run.changes;
     const pages = [...documents, ...catalog.renamedDocs.map(({ to }) => ({ path: to }))];
-    return { ...response, pages: new Set(pages.map(({ path }) => brainPath(path))) };
+    return {
+      ...response,
+      pages: new Set(pages.map(({ path }) => brainPath(path))),
+      shown: shownVersions(outcome.shown),
+      remember,
+    };
   } catch (error) {
     const applied = NOTHING_APPLIED;
     const action = toolActionRefusal(extra, error);
@@ -944,7 +1003,7 @@ export function register(
     const counted = comments ? await withCommentCounts(result, comments) : result;
     const capacity =
       counted.error?.code === 'storage-full' ? undefined : readCapacityNotice(deps.exec.capacity);
-    return withImages(
+    const answer = withImages(
       toolResult(
         capacity === undefined
           ? counted
@@ -955,5 +1014,9 @@ export function register(
       ),
       images,
     );
+    executed.remember?.();
+    return executed.shown && isForwardedCall(extra?.mcpReq?._meta)
+      ? { ...answer, _meta: shownVersionsMeta(executed.shown) }
+      : answer;
   });
 }

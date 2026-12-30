@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { clientValidator } from '../strict-client.test-helper.ts';
 import { registeredExec } from './exec-tool.test-helper.ts';
 import type { BrainExecDeps } from './shared/commit.ts';
@@ -158,4 +159,49 @@ describe('exec gives each written page its signed-in browser address', () => {
       { path: '/brain/page.md', op: 'create', bytes: 2 },
     ]);
   });
+});
+
+test('a page in an answer still waiting for a link cannot yet be replaced', async () => {
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const lookup = heldLookup();
+  const caller = () => ({ session: 's', connectionId: 'reader', actor: 'writer' });
+  const { handler } = registeredExec(undefined, undefined, undefined, undefined, undefined, {
+    caller,
+    brainUrl: vi
+      .fn(async (): Promise<string | undefined> => BRAIN_URL)
+      .mockImplementationOnce(() => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        return lookup.brainUrl();
+      }),
+  });
+  const pending = handler({ command: 'cat notes.md && echo Ready > status.md' });
+  try {
+    await Promise.race([lookup.called, pending]);
+    vi.useRealTimers();
+    const other = await handler({ command: 'echo Draft > notes.md' });
+    expect(other.structuredContent).toMatchObject({ error: { code: 'overwrite-unread' } });
+  } finally {
+    lookup.answer.resolve(BRAIN_URL);
+    await pending;
+  }
+  const next = await handler({ command: 'echo Revised > notes.md' });
+  expect(next.structuredContent).toMatchObject({ exitCode: 0 });
+});
+
+test('cancelling during link lookup leaves the page in that reply unread', async () => {
+  const lookup = heldLookup();
+  const cancel = new AbortController();
+  const { handler, views } = registeredExec(undefined, undefined, undefined, undefined, undefined, {
+    caller: () => ({ session: 's', connectionId: 'reader', actor: 'writer' }),
+    brainUrl: lookup.brainUrl,
+    abortSignal: cancel.signal,
+  });
+  const pending = handler({ command: 'cat notes.md && echo Ready > status.md' });
+  await lookup.called;
+  cancel.abort();
+  lookup.answer.resolve(BRAIN_URL);
+  await pending;
+  expect(views.lastSeen('reader', storedDocumentPath('notes.md'))).toBeUndefined();
 });

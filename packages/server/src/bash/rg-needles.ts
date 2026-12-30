@@ -44,19 +44,17 @@ const CASE_OF_FLAG: Readonly<Record<string, CaseRule>> = {
 
 type CaseRule = 'sensitive' | 'insensitive' | 'smart';
 
-interface NarrowableRg {
-  readonly patterns: readonly string[];
-  readonly fixed: boolean;
-  readonly caseRule: CaseRule;
-}
-
-function narrowable(args: readonly string[]): NarrowableRg | undefined {
+export function rgSearch(args: readonly string[]) {
+  let unsafe = false;
+  let summary = false;
   const explicit: string[] = [];
   let positional: string | undefined;
   let fixed = false;
   let caseRule: CaseRule = 'smart';
   let endOfOptions = false;
   const flag = (name: string) => {
+    if (/^(c|l|q|count|count-matches|files-with-matches|files-without-match|quiet)$/.test(name))
+      summary = true;
     caseRule = CASE_OF_FLAG[name] ?? caseRule;
     if (name === 'F' || name === 'fixed-strings') fixed = true;
   };
@@ -74,34 +72,33 @@ function narrowable(args: readonly string[]): NarrowableRg | undefined {
       const [name, inline] = arg.slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
       if (NARROWING_VALUE_LONGS.has(name)) {
         const value = inline ?? args[++index];
-        if (value === undefined) return undefined;
-        if (name === 'regexp') explicit.push(value);
+        if (value === undefined) unsafe = true;
+        else if (name === 'regexp') explicit.push(value);
         continue;
       }
-      if (inline !== undefined || !NARROWING_LONGS.has(name)) return undefined;
+      if (inline !== undefined || !NARROWING_LONGS.has(name)) unsafe = true;
       flag(name);
       continue;
     }
     for (let at = 1; at < arg.length; at++) {
       const short = arg[at] as string;
-      if (NARROWING_VALUE_SHORTS.has(short)) {
+      const narrows = NARROWING_VALUE_SHORTS.has(short);
+      if (narrows || 'fgtTd'.includes(short)) {
         const value = arg.slice(at + 1) || args[++index];
-        if (value === undefined) return undefined;
-        if (short === 'e') explicit.push(value);
+        if (!narrows || value === undefined) unsafe = true;
+        else if (short === 'e') explicit.push(value);
         break;
       }
-      if (!NARROWING_SHORTS.has(short)) return undefined;
+      if (!NARROWING_SHORTS.has(short)) unsafe = true;
       flag(short);
     }
   }
   const patterns = positional === undefined ? explicit : [...explicit, positional];
-  return { patterns, fixed, caseRule };
+  const needles = unsafe ? undefined : rgNeedles(patterns, fixed, caseRule);
+  return { needles, skipBinary: false, summary };
 }
 
-export function rgNeedles(args: readonly string[]): readonly string[] | undefined {
-  const parsed = narrowable(args);
-  if (parsed === undefined) return undefined;
-  const { patterns, fixed, caseRule } = parsed;
+function rgNeedles(patterns: string[], fixed: boolean, caseRule: CaseRule) {
   if (patterns.length === 0 || patterns.length > MAX_NEEDLES) return undefined;
   const ignoreCase =
     caseRule === 'insensitive' ||

@@ -88,10 +88,12 @@ export function registeredExec(
   fileOps?: Partial<ExecCallDeps['commit']['fileOps']>,
   commit?: Partial<ExecCallDeps['commit']>,
   deps: Partial<Pick<BrainExecDeps, 'brainUrl' | 'abortSignal' | 'caller'>> = {},
-): ExecRegistration {
-  return registeredBrainTool(register, {
-    exec: testExecDeps(store, runExecCommit, assetLinks, fileOps, commit),
+) {
+  const exec = testExecDeps(store, runExecCommit, assetLinks, fileOps, commit);
+  const tool = registeredBrainTool(register, {
+    exec,
     caller: () => ({ session: 'strict-session', actor: 'agent-strict' }),
     ...deps,
   } as never);
+  return { ...tool, views: exec.views };
 }

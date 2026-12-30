@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { rgNeedles } from './rg-needles.ts';
+import { rgSearch } from './rg-needles.ts';
 
-describe('rgNeedles names a literal every line an rg search prints must contain', () => {
+describe('rgSearch names a literal every line an rg search prints must contain', () => {
   test.each([
     [['-n', 'agent', '.'], ['agent']],
     [['-l', 'agent'], ['agent']],
@@ -54,7 +54,7 @@ describe('rgNeedles names a literal every line an rg search prints must contain'
     [['--replace=X', '--color', 'never', '-j4', '--threads', '2', 'agent'], ['agent']],
     [['--context-separator', '~~', '--max-count=2', 'agent'], ['agent']],
   ])('%j', (args, needles) => {
-    expect(rgNeedles(args)).toEqual(needles);
+    expect(rgSearch(args).needles).toEqual(needles);
   });
 
   test.each([
@@ -110,6 +110,13 @@ describe('rgNeedles names a literal every line an rg search prints must contain'
       [...Array.from({ length: 17 }, (_, i) => ['-e', `needle${i}`]).flat(), '.'],
     ],
   ])('none for %s', (_label, args) => {
-    expect(rgNeedles(args)).toBeUndefined();
+    expect(rgSearch(args).needles).toBeUndefined();
   });
 });
+
+test.each(['-fquery.txt', '-g*.css', '-tc', '-Tclojure'])(
+  'letters in %s do not ask for a count, list or quiet search',
+  (arg) => {
+    expect(rgSearch([arg, 'rain', '.']).summary).toBe(false);
+  },
+);

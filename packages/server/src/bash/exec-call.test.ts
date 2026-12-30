@@ -585,3 +585,58 @@ test('an exec asked to limit its writes refuses a command that writes 101 pages'
   expect(limited).toMatchObject({ kind: 'refused', run: { refusal: { code: 'too-many-files' } } });
   expect(unlimited).toMatchObject({ kind: 'ran' });
 });
+
+test.each(['cat', 'head -1'])(
+  'a save that runs %s credits the print only once the reply is ready',
+  async (reader) => {
+    const views = new ConnectionViews(() => 1);
+    const documentPath = storedDocumentPath('notes.md');
+    const version = { epoch: 'e1', seq: 1, shownThrough: 0 };
+    views.remember('conn-a', [{ documentPath, version }]);
+    const deps = depsSavingRevision3(views, () => {}, memoryStore({ 'notes.md': 'one\ntwo\n' }));
+    const seen = () => views.lastSeen('conn-a', documentPath);
+    let pending: ReturnType<typeof seen>;
+    const result = await runExecCall(
+      {
+        ...deps,
+        afterExec: async () => {
+          pending = seen();
+          return new Map();
+        },
+      },
+      {
+        command: `${reader} notes.md && echo Ready >> notes.md`,
+        attribution,
+        connectionId: 'conn-a',
+      },
+    );
+
+    expect(result.kind).toBe('ran');
+    expect(pending).toEqual(version);
+    expect(seen()).toMatchObject(
+      reader === 'cat' ? { seq: 3, shownThrough: 1 } : { seq: 3, shownThrough: 0 },
+    );
+  },
+);
+
+test('cancelling a reply during settlement leaves its page unread', async () => {
+  const cancel = new AbortController();
+  const deps = depsSavingRevision3(new ConnectionViews(), () => {});
+  const result = await runExecCall(
+    {
+      ...deps,
+      afterExec: async () => {
+        cancel.abort();
+        return new Map();
+      },
+    },
+    {
+      command: 'cat notes.md && echo Ready > status.md',
+      connectionId: 'conn-a',
+      attribution,
+      signal: cancel.signal,
+    },
+  );
+  expect(result.kind).toBe('ran');
+  expect(deps.views.lastSeen('conn-a', storedDocumentPath('notes.md'))).toBeUndefined();
+});

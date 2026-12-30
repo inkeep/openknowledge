@@ -2,6 +2,7 @@ import { DOCUMENT_VERSION_RE } from '@inkeep/openknowledge-core/schemas/api';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { memoryStore } from '../../bash/crdt-fs.test-helper.ts';
+import { setRuntimeLoggerFactory } from '../../runtime-logger.ts';
 import { MAX_DOCUMENT_STATE_BYTES } from '../../storage/document-size.ts';
 import {
   DUPLICATE_WINDOW_MS,
@@ -242,7 +243,12 @@ describe('exec replacing a page the command never read', () => {
     expect(result.structuredContent).toMatchObject({
       exitCode: 1,
       wrote: [],
-      error: { code: 'overwrite-unread' },
+      error: {
+        code: 'overwrite-unread',
+        message: expect.stringMatching(
+          /First run `cat '\/brain\/plan.md'` as a command of its own.*second command.*`version` in `base`.*build the new text from the page and replace it in the same command/,
+        ),
+      },
     });
   });
 
@@ -423,6 +429,69 @@ describe('what a version in an answer says the agent has not seen', () => {
     return { store, started };
   }
 
+  test('after a second excerpt the returned version protects edits across a restart', async () => {
+    const { store, started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+    const tool = started('s');
+    const excerpt = { command: 'head -1 plan.md' };
+    expect((await tool(excerpt)).structuredContent).toMatchObject({
+      enrichedPaths: [{ version: 'e1.1' }],
+    });
+    store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'three\n'));
+    store.catchUpMirror('plan.md');
+    const answer = await tool(excerpt);
+    const [entry] = execToolConfig.outputSchema.parse(answer.structuredContent).enrichedPaths;
+    await started('s')({ command: REWRITE, base: { [PLAN]: entry.version } });
+    expect(store.headText('plan.md')).toBe('ONE\ntwo\nthree\n');
+  });
+
+  test.each([
+    ['head -1', 'restart', 'ONE\ntwo\nthree\nfour\n'],
+    ['cat', 'restart', 'ONE\ntwo\nfour\n'],
+    ['cat', 'same session', 'ONE\ntwo\nthree\nfour\n'],
+  ])('%s then head keep separate limits (%s)', async (first, session, expected) => {
+    const { store, started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+    const tool = started('s');
+    await tool({ command: 'cat plan.md' });
+    store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'three\n'));
+    store.catchUpMirror('plan.md');
+    store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'four\n'));
+    const mirror = store.corpus.readMirroredHead;
+    store.corpus.readMirroredHead = async (name) => {
+      const read = await mirror(name);
+      store.catchUpMirror(name);
+      return read;
+    };
+    const answer = await tool({ command: `${first} plan.md && head -1 plan.md` });
+    const [entry] = execToolConfig.outputSchema.parse(answer.structuredContent).enrichedPaths;
+    if (session === 'restart')
+      await started('s')({ command: REWRITE, base: { [PLAN]: entry.version } });
+    else await tool({ command: "printf 'ONE\\ntwo\\nthree\\n' > plan.md" });
+    expect(store.headText('plan.md')).toBe(expected);
+  });
+
+  test.each(['echo done', 'grep -n ONE plan.md'])(
+    'an edit from an older copy followed by %s keeps the version limit across a restart',
+    async (status) => {
+      const { store, started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+      store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'three\n'));
+      const result = await started('s')({ command: `sed -i 's/one/ONE/' plan.md && ${status}` });
+      const [entry] = execToolConfig.outputSchema.parse(result.structuredContent).enrichedPaths;
+      await started('s')({
+        command: "printf 'ONE\\nTWO\\n' > plan.md",
+        base: { [PLAN]: entry.version },
+      });
+      expect(store.headText('plan.md')).toBe('ONE\nTWO\nthree\n');
+    },
+  );
+
+  test('a count on first contact keeps the ordinary version in the answer', async () => {
+    const { started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+    const answer = await started('s')({ command: 'wc -l plan.md' });
+    expect(answer.structuredContent).toMatchObject({
+      enrichedPaths: [{ version: 'e1.1' }],
+    });
+  });
+
   const callers = [
     { caller: 'with a session', connectionId: 's' },
     { caller: 'without a session', connectionId: undefined },
@@ -477,6 +546,48 @@ describe('what a version in an answer says the agent has not seen', () => {
     },
   );
 
+  test.each(callers)(
+    'an edit that prints a status keeps its limit after a restart, $caller',
+    async ({ connectionId }) => {
+      const { store, started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+      store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'theirs\n'));
+      store.catchUpMirror('plan.md');
+
+      const answer = await started(connectionId)({
+        command: "sed -i 's/one/1/' plan.md && echo done",
+        base: { [PLAN]: 'e1.1' },
+      });
+      expect(answer.structuredContent).toMatchObject({
+        stdout: 'done\n',
+        enrichedPaths: [{ path: PLAN, version: 'e1~1.3' }],
+      });
+      const rewrite = await started(connectionId)({
+        command: "printf '1\\nMINE\\n' > plan.md",
+        base: { [PLAN]: 'e1~1.3' },
+      });
+      expect(rewrite.structuredContent).toMatchObject({ exitCode: 0 });
+      expect(store.headText('plan.md')).toBe('1\nMINE\ntheirs\n');
+    },
+  );
+
+  test('an excerpt after a restart cannot erase the limit on a named edit', async () => {
+    const { store, started } = brainWith({ 'plan.md': 'one\ntwo\n' });
+    store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'theirs\n'));
+    store.catchUpMirror('plan.md');
+    await started('s')({ command: "sed -i 's/one/1/' plan.md", base: { [PLAN]: 'e1.1' } });
+    store.catchUpMirror('plan.md');
+
+    const again = started('s');
+    const excerpt = await again({ command: 'grep two plan.md' });
+    expect(excerpt.structuredContent).toMatchObject({ stdout: 'two\n' });
+    const rewritten = await again({
+      command: "printf '1\\nMINE\\n' > plan.md",
+      base: { [PLAN]: 'e1~1.3' },
+    });
+    expect(rewritten.structuredContent).toMatchObject({ exitCode: 0 });
+    expect(store.headText('plan.md')).toBe('1\nMINE\ntheirs\n');
+  });
+
   test('a rewrite from a version shown in part leaves out what somebody else took out', async () => {
     const { store, started } = brainWith({ 'plan.md': 'one\ntwo\nthree\nfour\n' });
     store.editAfterMirror('plan.md', (text) => text.delete('one\ntwo\n'.length, 'three\n'.length));
@@ -505,7 +616,14 @@ describe('what a version in an answer says the agent has not seen', () => {
       base: { [PLAN]: 'e1~1.3' },
     });
 
-    expect(rewritten.structuredContent).toMatchObject({ error: { code: 'brain-changed' } });
+    expect(rewritten.structuredContent).toMatchObject({
+      error: {
+        code: 'brain-changed',
+        message: expect.stringMatching(
+          /command of its own.*second command.*build the new text from the page/,
+        ),
+      },
+    });
     expect(store.headText('plan.md')).toBe('');
   });
 
@@ -529,4 +647,61 @@ describe('what a version in an answer says the agent has not seen', () => {
 
     expect(refused.structuredContent).toMatchObject({ error: { code: 'invalid-arguments' } });
   });
+});
+
+test('a failed comparison leaves the limit where it was', async () => {
+  const store = planStore({ ok: false, reason: 'unavailable', cause: 'archive-unreachable' });
+  store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'three\n'));
+  store.catchUpMirror('plan.md');
+  const answer = await registeredExec(store).handler({
+    command: 'grep three plan.md',
+    base: { 'plan.md': 'e1.1' },
+  });
+  expect(answer.structuredContent).toMatchObject({
+    stdout: 'three\n',
+    enrichedPaths: [{ version: 'e1~1.2' }],
+  });
+});
+
+test('a complete read gives a usable base even if earlier history is unavailable', async () => {
+  const store = planStore({ ok: false, reason: 'unavailable', cause: 'archive-unreachable' });
+  store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'three\n'));
+  store.catchUpMirror('plan.md');
+  const answer = await registeredExec(store).handler({
+    command: 'cat -n plan.md',
+    base: { 'plan.md': 'e1.1' },
+  });
+  expect(answer.structuredContent).toMatchObject({ enrichedPaths: [{ version: 'e1.2' }] });
+});
+
+test.each([false, true])('history failure keeps the limit (overload %s)', async (overloaded) => {
+  const warn = vi.fn();
+  const previous = setRuntimeLoggerFactory(() => ({
+    warn,
+    info: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+  }));
+  onTestFinished(() => {
+    setRuntimeLoggerFactory(previous);
+  });
+  const store = memoryStore({ 'plan.md': 'one\ntwo\n' });
+  store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'three\n'));
+  store.catchUpMirror('plan.md');
+  const err = Object.assign(new Error('history unavailable'), { overloaded });
+  vi.spyOn(store.ledger, 'readStoredTextAt').mockRejectedValueOnce(err);
+  const result = await registeredExec(store).handler({
+    command: 'grep one plan.md',
+    base: { 'plan.md': 'e1.1' },
+  });
+  expect(result.structuredContent).toMatchObject({
+    stdout: 'one\n',
+    enrichedPaths: [{ version: 'e1~1.2' }],
+  });
+  if (overloaded) expect(warn).not.toHaveBeenCalled();
+  else
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ err, docName: 'plan.md', version: { epoch: 'e1', seq: 1 } }),
+      expect.any(String),
+    );
 });

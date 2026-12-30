@@ -41,6 +41,7 @@ interface ParsedGrep {
   readonly syntax: Syntax;
   readonly ignoreCase: boolean;
   readonly skipBinary: boolean;
+  readonly summary: boolean;
   readonly unsafe: boolean;
 }
 
@@ -50,6 +51,7 @@ function parse(command: string, args: readonly string[]): ParsedGrep {
   let syntax: Syntax = command === 'fgrep' ? 'fixed' : command === 'egrep' ? 'extended' : 'basic';
   let ignoreCase = false;
   let skipBinary = false;
+  let summary = false;
   let unsafe = false;
   let positional: string | undefined;
   for (let index = 0; index < args.length; index++) {
@@ -63,6 +65,8 @@ function parse(command: string, args: readonly string[]): ParsedGrep {
       const value = inline === undefined && takesValue.has(`--${name}`) ? args[++index] : inline;
       if (inline === undefined && !takesValue.has(`--${name}`) && !LONG_WITHOUT_VALUE.has(name))
         unsafe = true;
+      if (/^(count|files-with-matches|files-without-match|quiet|silent)$/.test(name))
+        summary = true;
       if (name === 'binary-files' && value === 'without-match') skipBinary = true;
       else if (name === 'regexp' && value !== undefined) explicit.push(value);
       else if (name === 'file' || name === 'invert-match') unsafe = true;
@@ -83,6 +87,7 @@ function parse(command: string, args: readonly string[]): ParsedGrep {
           break;
         }
         if (!SHORT_WITHOUT_VALUE.has(flag)) unsafe = true;
+        if (/[clLq]/.test(flag)) summary = true;
         if (flag === 'I') skipBinary = true;
         else if (flag === 'v') unsafe = true;
         else if (flag === 'F') syntax = 'fixed';
@@ -100,6 +105,7 @@ function parse(command: string, args: readonly string[]): ParsedGrep {
     syntax,
     ignoreCase,
     skipBinary,
+    summary,
     unsafe,
   };
 }
@@ -161,7 +167,7 @@ export function pageNeedle(runs: readonly string[], ignoreCase: boolean): string
 
 export function grepSearch(command: string, args: readonly string[]) {
   const parsed = parse(command, args);
-  return { needles: grepNeedles(parsed), skipBinary: parsed.skipBinary };
+  return { needles: grepNeedles(parsed), skipBinary: parsed.skipBinary, summary: parsed.summary };
 }
 
 function grepNeedles(parsed: ParsedGrep): readonly string[] | undefined {

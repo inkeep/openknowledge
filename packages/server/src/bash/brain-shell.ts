@@ -19,7 +19,7 @@ import type {
 } from 'just-bash/browser';
 import { BUILT_IN_COMPONENTS } from '../component-reference.ts';
 import { BRAIN_ROOT, PREVIOUS_PROJECT_ROOT } from '../mcp/brain/shared/mount-root.ts';
-import { type RecalledTexts, withBrainReadTexts } from './brain-read-text.ts';
+import { decodeByteRuns, type RecalledTexts, withBrainReadTexts } from './brain-read-text.ts';
 import { componentsCommand } from './components-command.ts';
 import {
   type BrainConnection,
@@ -50,7 +50,7 @@ import {
 } from './named-operands.ts';
 import { overflowingWriter } from './overflowing-writer.ts';
 import { execSettled, type Refusal, RefusalLog, refusalOf } from './refusals.ts';
-import { rgNeedles } from './rg-needles.ts';
+import { rgSearch } from './rg-needles.ts';
 import { SearchClock } from './search-clock.ts';
 import type { SearchLiterals } from './search-literals.ts';
 
@@ -248,19 +248,6 @@ export class RefusingBaseFileSystem implements IFileSystem {
   }
 }
 
-const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-const UTF8_BYTE_RUN = /[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3}/g;
-
-function decodeByteRuns(text: string): string {
-  return text.replace(UTF8_BYTE_RUN, (run) => {
-    try {
-      return STRICT_UTF8.decode(Uint8Array.from(run, (char) => char.charCodeAt(0)));
-    } catch {
-      return run;
-    }
-  });
-}
-
 const EXEC_OUTPUT_LIMIT_BYTES = 512 * 1024;
 // UPSTREAM(just-bash@3.6.5+da9829769ae9): maxOutputSize counts retained output and redirects, refunds bytes passed to the next pipeline stage and caps buffered pipeline input. Keep it above the largest page and measure final output separately.
 const EXEC_PIPE_LIMIT_BYTES = 8 * 1024 * 1024;
@@ -353,7 +340,7 @@ function brainMounts(shell: ShellRuntime, base: IFileSystem, project: CrdtFileSy
   });
 }
 
-function readerSized(project: CrdtFileSystem, name: 'head' | 'tail'): Command {
+function readerSized(project: CrdtFileSystem, name: 'head' | 'tail' | 'wc'): Command {
   return {
     name,
     streaming: name === 'head',
@@ -366,6 +353,10 @@ function readerSized(project: CrdtFileSystem, name: 'head' | 'tail'): Command {
           exitCode: 127,
         });
       }
+      if (name === 'wc')
+        return project.searchingFor({ needles: undefined, skipBinary: false, summary: true }, () =>
+          bundled(args),
+        );
       return project.sizedForReading(() => bundled(args));
     },
   };
@@ -420,8 +411,7 @@ function prefilteredSearch(
           exitCode: 127,
         });
       }
-      const search =
-        name === 'rg' ? { needles: rgNeedles(args), skipBinary: false } : grepSearch(name, args);
+      const search = name === 'rg' ? rgSearch(args) : grepSearch(name, args);
       const run = name === 'rg' ? withoutWalkSizing(args) : args;
       return project.sizedForReading(
         () => clock.time(() => project.searchingFor(search, () => bundled(run))),
@@ -459,6 +449,7 @@ export async function createBrainBash(
       componentsCommand(BUILT_IN_COMPONENTS),
       createHtmlToMarkdownCommand(refusals, EXEC_PIPE_LIMIT_BYTES),
       nameListing(project),
+      readerSized(project, 'wc'),
       readerSized(project, 'head'),
       readerSized(project, 'tail'),
       prefilteredSearch(project, clock, 'rg'),
@@ -920,8 +911,6 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
     });
     const [refusal] = refusals.entries();
     if (refusal) return refusedWith(refusal);
-    const changes = project.stagedChanges(shown.stdout !== '' || shown.stderr !== '');
-    if (stopped()) return refusedWith(refusalOf('exec-budget-exceeded', 'exec', ''));
     const found = respelledPaths(missed, () => project.paths().map((path) => path.slice(1))).filter(
       (path) => !missed.includes(path),
     );
@@ -934,6 +923,15 @@ export async function runBrainCommand(input: BrainCommandInput): Promise<BrainCo
       const stderr = output.stderr + separator + hints.join('');
       if (!overOutputLimit({ stdout: output.stdout, stderr })) output.stderr = stderr;
     }
+    const printed = output.stderr ? `${output.stdout}\n${output.stderr}` : output.stdout;
+    try {
+      output.reads = await project.readsShown(printed);
+    } catch (error) {
+      if (!stopped()) throw error;
+      return refusedWith(refusalOf('exec-budget-exceeded', 'exec', ''));
+    }
+    const changes = project.stagedChanges(printed);
+    if (stopped()) return refusedWith(refusalOf('exec-budget-exceeded', 'exec', ''));
     const destinations = changes.wrote.flatMap(({ op, path }) =>
       op === 'delete' || op === 'update' ? [] : withFoldersAbove(path),
     );

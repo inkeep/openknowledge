@@ -81,6 +81,7 @@ import type {
 } from 'just-bash/browser';
 import type { AgentWriteDisk } from '../agent-write-disk.ts';
 import { assetNameSpellings, mentionAssetReferences } from '../asset-reference-candidates.ts';
+import { changedLines } from '../line-forms.ts';
 import type {
   createAssetMoveRewriteContext,
   rewriteAssetLinksForMoves,
@@ -106,10 +107,12 @@ import type {
   StoredTextAt,
 } from '../storage/providers.ts';
 import { QUARANTINED_PAGE_DETAIL, QuarantinedDocumentError } from '../storage/providers.ts';
+import { decodeByteRuns, recalledTexts } from './brain-read-text.ts';
 import {
   type BrainConnection,
   docsWrittenRecentlyBy,
   type SeenHeadVersion,
+  shownShortOf,
 } from './connection-views.ts';
 import { type GivenPages, sameVersion } from './given-pages.ts';
 import { type RefusalCode, type RefusalLog, refusedNamePreview } from './refusals.ts';
@@ -179,6 +182,7 @@ const LONGEST_HOLD_MS = 50;
 const RESERVED_APP_FOLDER_DEPTH = 2;
 
 export interface ReadLogEntry {
+  readonly limit?: Pick<SeenHeadVersion, 'shownThrough' | 'unshown'>;
   readonly path: string;
   readonly documentPath: DocumentPath;
   readonly version: StoredHeadVersion | undefined;
@@ -651,7 +655,75 @@ function sortedChildren(dir: DirNode): [string, TreeNode][] {
   return [...dir.children].sort(([a], [b]) => (a < b ? -1 : 1));
 }
 
+const readKey = (path: DocumentPath, { epoch, seq }: StoredHeadVersion) =>
+  JSON.stringify([path, epoch, seq]);
+
+function showsChanges(
+  output: string,
+  path: string,
+  text: string,
+  otherPaths: () => readonly string[],
+  before?: string,
+): boolean {
+  if (!text.trim()) return false;
+  if (!output.endsWith('\n')) output += '\n';
+  let lines = text.split('\n');
+  const edits = before === undefined ? undefined : changedLines(before.split('\n'), lines, 256);
+  const displayed = decodeByteRuns(text);
+  if (displayed !== text) lines = displayed.split('\n');
+  if (lines.length > 1 && `\n${output}`.includes(`\n${displayed}`)) return true;
+  const indent = /^[ \t]+/.exec(output)?.[0];
+  if (
+    indent &&
+    output.length === displayed.length + (lines.length - 1) * indent.length &&
+    output.slice(indent.length).replaceAll(`\n${indent}`, '\n') === displayed
+  )
+    return true;
+  const offsets = new Map<string, number>();
+  const written = (from: number, to: number) =>
+    lines.slice(from, to).filter((line) => line.trim()).length;
+  if (edits?.every(({ from, to, nowFrom, nowTo }) => to - from <= written(nowFrom, nowTo))) {
+    for (const { nowFrom, nowTo } of edits)
+      for (const line of lines.slice(nowFrom, nowTo)) offsets.set(line, 0);
+    if (!offsets.size) return true;
+  }
+  const page = new Set(lines);
+  const numbers = new Set<number>();
+  let next = 0;
+  for (const line of lines) {
+    if (!line || (offsets.size && !offsets.has(line))) continue;
+    let start = offsets.get(line) ?? next;
+    for (;;) {
+      const at = output.indexOf(`${line}\n`, start);
+      if (at < 0) return false;
+      const prefix = output.slice(output.lastIndexOf('\n', at - 1) + 1, at);
+      start = at + line.length + 1;
+      if (!prefix) break;
+      if (page.has(prefix + line) || (prefix.endsWith(' ') && page.has(` ${line}`))) continue;
+      const [, hitIn = '', place = ''] = /^(.+?)[:-](\d+[:-])?$/.exec(prefix) ?? [];
+      const file = posix.normalize(hitIn).replace(/^(?:(?:\.\.\/)+|\/brain\/)/, '');
+      const names = (page: string) => page === file || page.endsWith(`/${file}`);
+      const labelled =
+        file === '(standard input)' ||
+        file === path ||
+        (names(path) && !otherPaths().some((other) => names(other)));
+      const label = labelled ? place : prefix;
+      if (!label) break;
+      if (labelled && page.has(label + line)) continue;
+      if (/^(?:[+<>] ?|-)$/.test(label)) break;
+      const number = /^[ \t]*(\d+)(?:[:\t|-] ?| +)$/.exec(label);
+      if (!number || numbers.has(Number(number[1]))) continue;
+      numbers.add(Number(number[1]));
+      break;
+    }
+    if (offsets.size) offsets.set(line, start);
+    else next = start;
+  }
+  return true;
+}
+
 interface SearchScope {
+  readonly summary?: boolean;
   readonly needles: readonly string[] | undefined;
   readonly skipBinary: boolean;
   hits?: Promise<ReadonlyMap<DocumentPath, boolean> | undefined>;
@@ -700,7 +772,9 @@ export class CrdtFileSystem implements IFileSystem {
   private readonly stats = new Map<DocumentPath, StoredHeadStat | undefined>();
   private statsRead: Promise<void> | undefined;
   private statsPerRead = FIRST_STATS_READ;
+  private readonly inputVersions = new Map<DocumentPath, StoredHeadVersion>();
   private readonly reads: ReadLogEntry[] = [];
+  private readonly readTexts = recalledTexts<string>();
   private readonly replaced = new Map<FileNode, { readonly op: string; readonly path: string }>();
   private wantedNewestText = false;
   private readonly readSizes = new Map<
@@ -708,6 +782,7 @@ export class CrdtFileSystem implements IFileSystem {
     { readonly version: StoredHeadVersion | undefined; readonly bytes: number }
   >();
   private readonly seenWhole = new Set<FileNode>();
+  private readonly shownBases = new Set<PageBase>();
   private readonly storedFrontmatter = new Set<string>();
   private readonly promotedText = new Map<
     FileNode,
@@ -760,6 +835,58 @@ export class CrdtFileSystem implements IFileSystem {
       this.listedDirs.add(childPath);
       this.noteListedWithin(child, childPath);
     }
+  }
+
+  async readsShown(output: string): Promise<readonly ReadLogEntry[]> {
+    const { connection, base, ledger } = this.deps;
+    if (!output || (!connection && !base)) return this.reads;
+    let offset = 0;
+    const complete = this.reads.every(({ documentPath, version }) => {
+      const read = version && this.readTexts.recall(readKey(documentPath, version), version);
+      if (!read?.content || !output.startsWith(read.content, offset)) return false;
+      offset += read.content.length;
+      return true;
+    });
+    if (complete && offset === output.length) return this.reads;
+    const checked = new Map<string, ReadLogEntry['limit']>();
+    const check = async (read: ReadLogEntry | PageBase) => {
+      const { documentPath: path, version } = read;
+      if (!version) return;
+      const key = readKey(path, version);
+      if (checked.has(key)) return checked.get(key);
+      await this.letOthersIn();
+      this.refuseStopped();
+      const limit = shownShortOf(connection, path, version, [base?.get(path)]);
+      if (!limit.unshown && limit.shownThrough === undefined) return;
+      const content = 'text' in read ? read.text : this.readTexts.recall(key, version)?.content;
+      if (content === undefined) return limit;
+      const at = { epoch: version.epoch, seq: limit.shownThrough ?? version.seq };
+      const earlier = limit.unshown
+        ? null
+        : await ledger.readStoredTextAt(path, at).catch((err: unknown) => {
+            if (!isReplicaOverloaded(err))
+              log.warn({ err, documentPath: path, version: at }, 'exec could not read history');
+          });
+      this.refuseStopped();
+      const before = earlier?.ok ? earlier.content : undefined;
+      const name = 'path' in read ? read.path : path;
+      const others = this.readsBeside(path);
+      const remaining = showsChanges(output, name, content, others, before) ? undefined : limit;
+      checked.set(key, remaining);
+      return remaining;
+    };
+    for (const { base: page } of this.seenWhole)
+      if (page && !(await check(page))) this.shownBases.add(page);
+    const reads: ReadLogEntry[] = [];
+    for (const entry of this.reads) {
+      const limit = await check(entry);
+      reads.push(limit ? { ...entry, limit } : entry);
+    }
+    return reads;
+  }
+
+  private readsBeside(path: DocumentPath): () => string[] {
+    return () => this.reads.flatMap((read) => (read.documentPath === path ? [] : read.path));
   }
 
   readLog(): readonly ReadLogEntry[] {
@@ -1442,10 +1569,11 @@ export class CrdtFileSystem implements IFileSystem {
     fromHead: boolean,
   ): Promise<SeenHeadVersion | undefined> {
     const read = this.reads.findLast((entry) => entry.documentPath === path)?.version;
-    if (read && !fromHead) return read;
-    if (await this.deps.takeInClearedPage?.(path, 'write'))
+    if ((!read || fromHead) && (await this.deps.takeInClearedPage?.(path, 'write')))
       return read ?? this.deps.base?.get(path);
-    return this.lastReadVersion(path);
+    const { connection, base } = this.deps;
+    const prior = base?.get(path) ?? connection?.views.lastSeen(connection.id, path);
+    return this.inputVersions.get(path) ?? prior ?? read;
   }
 
   private forgetMeasured(path: DocumentPath): void {
@@ -1509,9 +1637,10 @@ export class CrdtFileSystem implements IFileSystem {
       );
     this.spendReadBudget(documentSourceBytes(stored.content), op, path);
     const isVersionRead = read?.epoch === stored.version.epoch && read.seq === stored.version.seq;
+    const limit = read && shownShortOf(this.deps.connection, origin.path, stored.version, [read]);
     node.base = {
       documentPath: origin.path,
-      version: isVersionRead ? read : stored.version,
+      version: isVersionRead ? read : { ...stored.version, ...limit },
       text: stored.content,
       read: isVersionRead,
     };
@@ -1525,7 +1654,8 @@ export class CrdtFileSystem implements IFileSystem {
     if (node.kind === 'asset') throw unreadable(op, path);
     if (node.staged) {
       if (record && node.staged.keepsBase) {
-        this.seenWhole.add(node);
+        if (node.base && searching.getStore()?.summary) node.base = { ...node.base, read: true };
+        else this.seenWhole.add(node);
         if (node.base) this.noteStoredFrontmatter(node.base.documentPath, node.base.text);
       }
       return node.staged.text;
@@ -1555,6 +1685,8 @@ export class CrdtFileSystem implements IFileSystem {
       const unlikely =
         needles !== undefined && this.deps.givenPages?.search(documentPath, needles) === 'unlikely';
       if (!record || unlikely) return mirrored.content;
+      if (mirrored.version && !searching.getStore()?.summary)
+        this.inputVersions.set(documentPath, mirrored.version);
       this.reads.push({ path: logPath, documentPath: documentPath, version: mirrored.version });
       return this.noteStoredFrontmatter(documentPath, mirrored.content);
     }
@@ -1579,6 +1711,8 @@ export class CrdtFileSystem implements IFileSystem {
     if (!head.ok) throw noEntry(op, path);
     this.noteReadSize(documentPath, head, op, path);
     if (!record) return head.content;
+    if (head.version && !searching.getStore()?.summary)
+      this.inputVersions.set(documentPath, head.version);
     this.reads.push({ path: segmentsOf(path).join('/'), documentPath, version: head.version });
     return this.noteStoredFrontmatter(documentPath, head.content);
   }
@@ -1592,6 +1726,7 @@ export class CrdtFileSystem implements IFileSystem {
     const bytes = documentSourceBytes(content);
     this.spendReadBudget(bytes, op, path);
     this.readSizes.set(documentPath, { version, bytes });
+    if (version) this.readTexts.remember(readKey(documentPath, version), { version, content });
   }
 
   private noteStoredFrontmatter(documentPath: DocumentPath, text: string): string {
@@ -2928,7 +3063,7 @@ export class CrdtFileSystem implements IFileSystem {
     }
   }
 
-  stagedChanges(printed = false): StagedChanges {
+  stagedChanges(printed = ''): StagedChanges {
     const ranked: { readonly key: number; readonly entry: WroteEntry }[] = [];
     const documents: StagedDocument[] = [];
     const files: StagedStoredFile[] = [];
@@ -3042,6 +3177,11 @@ export class CrdtFileSystem implements IFileSystem {
         key,
         entry: { path, op: origin ? 'update' : 'create', bytes: staged.bytes },
       });
+      const shownWhole =
+        printed &&
+        base &&
+        (this.shownBases.has(base) ||
+          showsChanges(printed, path, staged.text, this.readsBeside(documentPath)));
       const readWhole = this.seenWhole.has(placed.node);
       const replacesFromMemory = this.replaced.has(placed.node) && !readWhole;
       documents.push({
@@ -3059,7 +3199,7 @@ export class CrdtFileSystem implements IFileSystem {
         bytes: staged.bytes,
         digest: staged.digest,
         ...(staged.appends ? { appends: true } : {}),
-        ...(printed && readWhole ? { shownWhole: true } : {}),
+        ...(shownWhole ? { shownWhole: true } : {}),
       });
     }
 
