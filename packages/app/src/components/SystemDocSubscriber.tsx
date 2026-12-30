@@ -81,6 +81,7 @@ export function SystemDocSubscriber() {
             onServerInfo: (info) => {
               setBrainOpenState(brainOpenStateOf(info.projectOpen));
               announceFolderSync(info.folderSync);
+              collaborationSession.reconnectSpreadMs = info.reconnectSpreadMs;
               handlersRef.current.updateServerInstanceId(info.serverInstanceId);
             },
             onStillPresent: ({ clients }) => renewPeers(clients),

@@ -341,6 +341,16 @@ test('how far the brain is in opening reaches the window, and a phase it cannot 
   expect(warn).toHaveBeenCalledTimes(2);
 });
 
+test('the spread the brain names reaches the connection, and a brain that names none clears it', () => {
+  const channel = openSystemChannel();
+  const greeting = { ch: 'server-info', serverInstanceId: 'instance-1' };
+
+  channel.receive({ ...greeting, reconnectSpreadMs: 2_000 });
+  expect(session.reconnectSpreadMs).toBe(2_000);
+  channel.receive(greeting);
+  expect(session.reconnectSpreadMs).toBeUndefined();
+});
+
 test('a person the server only names as still present counts as heard from', () => {
   const channel = openSystemChannel();
   const { awareness } = channel.provider;

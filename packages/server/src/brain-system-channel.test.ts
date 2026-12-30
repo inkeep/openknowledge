@@ -20,7 +20,13 @@ function textUpdate(text: string): Uint8Array {
   return update;
 }
 
-async function startSystemChannel(writable?: () => boolean) {
+async function startSystemChannel({
+  writable,
+  heldWindows,
+}: {
+  writable?: () => boolean;
+  heldWindows?: () => number;
+} = {}) {
   const storage = makeConformingProviderBundle();
   storage.docRegistry.list = () => [];
   const runtime = await createBrainRuntime({
@@ -31,6 +37,7 @@ async function startSystemChannel(writable?: () => boolean) {
     serverInstanceId: 'system-channel-test',
   });
   onTestFinished(() => runtime.destroy());
+  if (heldWindows !== undefined) runtime.cc1Broadcaster.countHeldWindows(heldWindows);
   if (writable !== undefined)
     runtime.hocuspocus.configuration.extensions.push(createReadOnlyWhileExtension(writable));
   const listener = await listenBrainCollab((socket, request) =>
@@ -76,7 +83,7 @@ test('the system channel refuses document content a reconnecting client sends in
 
 test('the system channel refuses document content from a client its host made writable again', async () => {
   let writable = false;
-  const connect = await startSystemChannel(() => writable);
+  const connect = await startSystemChannel({ writable: () => writable });
   const writer = await connect();
   expect(await writer.handshake()).toBe(true);
   expect(await writer.sendUpdate(EMPTY_STATE)).toBe(false);
@@ -102,6 +109,32 @@ test('a window that joins is told about the server, and the windows already ther
 
   await first.sendUpdate(EMPTY_STATE);
   expect(told(first)).toEqual([info]);
+});
+
+test('every window learns how far to spread its return as the crowd grows and shrinks', async () => {
+  const connect = await startSystemChannel();
+  const spreadTold = ({ announcements }: Awaited<ReturnType<typeof connect>>) =>
+    CC1ServerInfoPayloadSchema.parse(JSON.parse(announcements.at(-1) ?? '{}')).reconnectSpreadMs;
+  const first = await connect();
+  await expect.poll(() => spreadTold(first)).toBe(1_000);
+  const others = await Promise.all(Array.from({ length: 49 }, () => connect()));
+  await expect.poll(() => others.map(spreadTold)).toEqual(others.map(() => 1_000));
+  expect(first.announcements).toHaveLength(1);
+
+  others.push(await connect());
+  await expect.poll(() => spreadTold(others.at(-1) ?? first), { timeout: 10_000 }).toBe(2_000);
+  await expect.poll(() => spreadTold(first), { timeout: 10_000 }).toBe(2_000);
+
+  for (const window of others.slice(0, 12)) window.close();
+  await expect.poll(() => spreadTold(first), { timeout: 10_000 }).toBe(1_000);
+}, 30_000);
+
+test('windows that a woken brain still holds count before they join again', async () => {
+  const connect = await startSystemChannel({ heldWindows: () => 120 });
+  const first = await connect();
+  await expect
+    .poll(() => first.announcements.map((text) => JSON.parse(text).reconnectSpreadMs))
+    .toEqual([4_000]);
 });
 
 test('a presence renewed without a change is only named to a window that reads renewals, and repeated to an older one', async () => {

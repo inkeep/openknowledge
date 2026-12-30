@@ -184,6 +184,7 @@ export class CollaborationSession {
   private readonly unregister: () => void;
   readonly lifecycle: CollaborationLifecycle;
   readonly liveness: CollaborationLiveness;
+  reconnectSpreadMs: number | undefined;
   private holdClosed = false;
   private lossListener: (() => void) | null = null;
   private readonly authenticatedListeners = new Set<() => void>();
@@ -227,7 +228,7 @@ export class CollaborationSession {
       url: tracedCollaborationUrl(url, transport),
       autoConnect: false,
     });
-    applyCloudReconnectBackoff(this.websocket);
+    applyCloudReconnectBackoff(this.websocket, () => this.reconnectSpreadMs);
     const connect = this.websocket.connect.bind(this.websocket);
     this.websocket.connect = async () => {
       if (

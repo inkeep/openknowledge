@@ -101,6 +101,7 @@ export const CC1ServerInfoPayloadSchema = z
     currentBranch: z.string().min(1).optional(),
     projectOpen: BrainOpenPhaseSchema.optional().catch(undefined),
     folderSync: ReportedFolderSyncSchema.optional().catch(undefined),
+    reconnectSpreadMs: z.number().int().positive().optional().catch(undefined),
   })
   .loose();
 export type CC1ServerInfoPayload = z.infer<typeof CC1ServerInfoPayloadSchema>;

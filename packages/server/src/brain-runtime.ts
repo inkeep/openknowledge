@@ -13,6 +13,7 @@ import {
   declaredCloudAppVersion,
 } from '@inkeep/openknowledge-core/cloud-request-headers';
 import type { CollabLivenessMode } from '@inkeep/openknowledge-core/collaboration-liveness';
+import { type CrowdSpread, crowdSpread } from '@inkeep/openknowledge-core/collaboration-reconnect';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   FRAGMENT_FORMAT_VERSION,
@@ -945,10 +946,17 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         return undefined;
       }
     };
+    let crowd: CrowdSpread | undefined;
+    const crowdChanged = (joined: number): boolean => {
+      const before = crowd;
+      crowd = crowdSpread(broadcaster.openWindows(joined), before);
+      return before !== undefined && crowd !== before;
+    };
     const serverInfo = (): ServerInfoFields => ({
       currentBranch: options.currentBranch?.(),
       projectOpen: options.projectOpen?.(),
       folderSync: options.folderSyncState?.(),
+      reconnectSpreadMs: crowd?.spreadMs,
     });
     const emitServerInfo = (): void => broadcaster.emitServerInfo(serverInstanceId, serverInfo());
     startupCleanup.push(() => broadcaster.destroy());
@@ -1598,15 +1606,18 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
             connection.readsRenewals = true;
           }
           agentPresence.reviewExpiry();
-          broadcaster.sendServerInfo(connection, serverInstanceId, serverInfo());
+          if (crowdChanged(connection.document.connections.size)) emitServerInfo();
+          else broadcaster.sendServerInfo(connection, serverInstanceId, serverInfo());
           if (!options.singleFilePreview) return;
           const [path] = registry.list();
           if (path === undefined) return;
           const stateVector = await settledDiskAck(path);
           if (stateVector !== undefined) broadcaster.emitDiskAck(path, stateVector);
         },
-        async onDisconnect({ documentName }) {
-          if (documentName === SYSTEM_DOC_NAME) agentPresence.reviewExpiry();
+        async onDisconnect({ document, documentName }) {
+          if (documentName !== SYSTEM_DOC_NAME) return;
+          agentPresence.reviewExpiry();
+          if (crowdChanged(document.connections.size)) emitServerInfo();
         },
         async onAuthenticate(payload) {
           const parsed = parseHocuspocusAuthToken(payload.token);

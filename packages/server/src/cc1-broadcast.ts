@@ -63,6 +63,7 @@ export interface ServerInfoFields {
   readonly currentBranch?: string | undefined;
   readonly projectOpen?: BrainOpenPhase | undefined;
   readonly folderSync?: KnownFolderSync | undefined;
+  readonly reconnectSpreadMs?: number | undefined;
 }
 
 export interface CC1AgentReply {
@@ -160,6 +161,9 @@ function serverInfoPayload(serverInstanceId: string, fields: ServerInfoFields): 
       ...(fields.currentBranch === undefined ? {} : { currentBranch: fields.currentBranch }),
       ...(fields.projectOpen === undefined ? {} : { projectOpen: fields.projectOpen }),
       ...(fields.folderSync === undefined ? {} : { folderSync: fields.folderSync }),
+      ...(fields.reconnectSpreadMs === undefined
+        ? {}
+        : { reconnectSpreadMs: fields.reconnectSpreadMs }),
     }),
   );
 }
@@ -274,7 +278,7 @@ export class CC1Broadcaster {
     this.heldWindows = count;
   }
 
-  private openWindows(joined: number): number {
+  openWindows(joined: number): number {
     return Math.max(joined, this.heldWindows?.() ?? 0);
   }
 
