@@ -607,11 +607,12 @@ test('a component pasted into a table cell is refused, and the table keeps its w
   expect(markdown.serialize(table.getJSON())).toBe(source);
 });
 
-test('a component the app does not know is pasted as one box with its source', async () => {
+test('a component the app does not know is pasted as one box with its source, and what one types next stands below it', async () => {
   const widget = '<UnknownWidget>\n\nnote\n\n</UnknownWidget>';
   const clipboard = new DataTransfer();
   clipboard.setData('text/plain', widget);
   const editor = await mountClipboardEditor('Above.');
+  editor.view.focus();
   editor.commands.setTextSelection(editor.state.doc.content.size - 1);
 
   dispatchClipboardEvent(editor, 'paste', clipboard);
@@ -622,6 +623,9 @@ test('a component the app does not know is pasted as one box with its source', a
     ['paragraph', 'Above.'],
     ['rawMdxFallback', widget],
   ]);
+
+  await userEvent.keyboard('OK');
+  expect(markdown.serialize(editor.getJSON())).toBe(`Above.\n\n${widget}\n\nOK\n`);
 });
 
 test('text dragged out carries what a copy carries', async () => {

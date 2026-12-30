@@ -119,15 +119,15 @@ function endOfPastedBlocks(doc: ProseMirrorNode, pasted: PastedRange) {
     const isPastedWhole = pos - last.nodeSize >= pasted.from;
     if (isPastedWhole && last.type.spec.isolating) break;
     pos -= 1;
-    if (last.isTextblock) break;
+    if (last.isTextblock) return { pos, insideTextblock: true };
     last = last.lastChild;
   }
-  return { pos, last };
+  return { pos, insideTextblock: false };
 }
 
 export function caretBehindPastedBlocks(doc: ProseMirrorNode, pasted: PastedRange): Selection {
-  const { pos, last } = endOfPastedBlocks(doc, pasted);
-  if (last?.isTextblock) return TextSelection.create(doc, pos);
+  const { pos, insideTextblock } = endOfPastedBlocks(doc, pasted);
+  if (insideTextblock) return TextSelection.create(doc, pos);
   const $lastBlockEnd = doc.resolve(pos);
   return caretAfterBlock($lastBlockEnd) ?? Selection.near($lastBlockEnd, -1);
 }
