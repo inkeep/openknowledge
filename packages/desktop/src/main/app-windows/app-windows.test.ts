@@ -295,7 +295,7 @@ describe('the app session and the one way to make an app window', () => {
     const contents = (on: unknown): WindowRuleContents & { session: unknown } => ({
       id: 99,
       session: on,
-      on: () => attached.push('will-navigate'),
+      on: (event) => attached.push(event),
       setWindowOpenHandler: () => attached.push('new-window'),
       getURL: () => '',
       executeJavaScript: async () => undefined,
@@ -305,18 +305,23 @@ describe('the app session and the one way to make an app window', () => {
     expect(attached).toEqual([]);
 
     created[0]?.(contents(session));
-    expect(attached).toEqual(['will-navigate', 'new-window']);
+    expect(attached.sort()).toEqual([
+      'new-window',
+      'will-frame-navigate',
+      'will-navigate',
+      'will-redirect',
+    ]);
   });
 
   it('carries out the rule for a window it made and refuses a web contents it never made', () => {
     const { appWindows, created, session, handed } = rig();
     const made = appWindows.createWindow({ kind: 'main', options: {} });
-    const navigations = new Map<number, (event: { url: string; preventDefault(): void }) => void>();
+    const navigations = new Map<number, Parameters<WindowRuleContents['on']>[1]>();
     const contents = (id: number): WindowRuleContents & { session: unknown } => ({
       id,
       session,
-      on: (_event, listener) => {
-        navigations.set(id, listener);
+      on: (event, listener) => {
+        if (event === 'will-navigate') navigations.set(id, listener);
       },
       setWindowOpenHandler: () => {},
       getURL: () => APP_ROOT_URL,
@@ -329,6 +334,8 @@ describe('the app session and the one way to make an app window', () => {
       let prevented = false;
       navigations.get(id)?.({
         url: 'https://example.com/page',
+        isMainFrame: true,
+        frame: { origin: 'ok-app://localhost', parent: null },
         preventDefault: () => {
           prevented = true;
         },

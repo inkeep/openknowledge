@@ -61,7 +61,7 @@ The app previews a private copy of the saved deck and its images. Unsaved edits 
 | **Preview offline** | Reconnect. The last preview stays visible for up to 30 seconds. Losing cloud access stops it. |
 | An older local server | Choose **Restart with this app's version** in the editor. This disconnects agents using MCP. You may need to reconnect them. |
 | An image error | Check that the image exists in the brain, fits the limits and matches a saved image reference. Missing or oversized files recheck every few seconds; after editing the deck, select **Try again**. |
-| **Unsupported slide syntax** | Check the slide for unsupported Markdown, HTML or Vue expressions. |
+| **Unsupported slide syntax** | Check the slide for unsupported Markdown, HTML, Vue expressions or hidden control characters. |
 | **Unsupported slide frontmatter** | Check the [frontmatter](#frontmatter) fields. An image title or alt text in the slide body can also change how Slidev reads a `---` separator. Check the image text near that separator. |
 | **Slide runtime unavailable** | The app couldn't compile or run the deck. It may retry a few times. If the error started after you edited the deck, undo that edit. Otherwise, check **Slidev status** under **Plugins** in **Settings**. Then select **Try again**. |
 | Too many previews | Close another preview. You can open up to two distinct decks and 32 viewers. |
@@ -105,4 +105,4 @@ md markdown bash shell sh sql python py rust rs go java cpp c csharp cs
 diff mermaid
 ```
 
-The preview rejects custom Vue or HTML, expressions, strikethrough, footnotes, npm dependencies, setup files, code runners, remote images and `src:` imports.
+The preview rejects custom Vue or HTML, expressions, strikethrough, footnotes, npm dependencies, setup files, code runners, remote images and `src:` imports. It also rejects hidden control characters, such as form feeds. Delete the character at the line and column shown.

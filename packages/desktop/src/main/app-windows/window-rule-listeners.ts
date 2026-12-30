@@ -1,6 +1,7 @@
 import { APP_SHELL_ORIGIN } from '@inkeep/openknowledge-core';
 import type { OkAssetOpenAttempt } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { HandlerDetails } from 'electron';
+import { PREVIEW_HOST } from '../slides-preview/host-routing.ts';
 import {
   decideWindowRequest,
   type NavigationDecision,
@@ -24,6 +25,8 @@ export interface InitiatingFrameLike {
 
 interface NavigationEventLike {
   readonly url: string;
+  readonly isMainFrame: boolean;
+  readonly frame: InitiatingFrameLike | null;
   readonly initiator?: InitiatingFrameLike | null;
   preventDefault(): void;
 }
@@ -39,7 +42,10 @@ export interface HandOffSource {
 
 export interface WindowRuleContents {
   readonly id: number;
-  on(event: 'will-navigate', listener: (event: NavigationEventLike) => void): void;
+  on(
+    event: 'will-navigate' | 'will-frame-navigate' | 'will-redirect',
+    listener: (event: NavigationEventLike) => void,
+  ): void;
   setWindowOpenHandler(handler: (details: NewWindowDetails) => { action: 'deny' }): void;
   getURL(): string;
   executeJavaScript(code: string): Promise<unknown>;
@@ -76,6 +82,22 @@ function startedByAppPage(initiator: InitiatingFrameLike | null | undefined): bo
     initiator.parent === null &&
     initiator.origin === APP_SHELL_ORIGIN
   );
+}
+
+function slidePreviewOrigin(address: string): string | null {
+  const url = URL.parse(address);
+  return url?.protocol === 'http:' && url.port !== '' && url.hostname.endsWith(`.${PREVIEW_HOST}`)
+    ? url.origin
+    : null;
+}
+
+function leavesSlidePreview(event: NavigationEventLike): boolean {
+  if (event.isMainFrame) return false;
+  if (startedByAppPage(event.initiator) && slidePreviewOrigin(event.url) !== null) return false;
+  return [event.frame, event.initiator].some((frame) => {
+    const current = frame ? slidePreviewOrigin(frame.origin) : null;
+    return current !== null && URL.parse(event.url)?.origin !== current;
+  });
 }
 
 function moveWithinScript(fragment: string): string {
@@ -166,6 +188,23 @@ export function attachWindowRule(contents: WindowRuleContents, deps: WindowRuleD
       }
     }
   }
+
+  function keepSlidePreviewOnOrigin(event: NavigationEventLike): void {
+    if (!leavesSlidePreview(event)) return;
+    event.preventDefault();
+    deps.log.warn(
+      {
+        event: 'window-rule-refused',
+        request: 'navigation',
+        reason: 'slide-preview-off-origin',
+        target: addressForLog(event.url),
+      },
+      'the window rule kept a slide preview on its own origin',
+    );
+  }
+
+  contents.on('will-frame-navigate', keepSlidePreviewOnOrigin);
+  contents.on('will-redirect', keepSlidePreviewOnOrigin);
 
   contents.on('will-navigate', (event) => {
     const shows = deps.shows(contents.id);

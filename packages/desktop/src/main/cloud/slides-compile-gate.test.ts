@@ -25,6 +25,8 @@ const PIXEL =
 const SECOND_SLIDE = '---\nslides: true\n---\n\n# Intro\n\n---\n\n# Probe\n\n';
 const SECOND_SLIDE_LINE = 8;
 const fallback = (html: string) => `$\\$ \`\\badcmd ${html}\` x$\n`;
+const splitCode = (html: string) => `\`a\n::right::\nx ${html}\`\n`;
+const SLIDE_LINK = '<a href="/2">Continue</a>';
 
 type Asset = SlidePreviewSource['assets'][number];
 
@@ -115,25 +117,25 @@ const refusedAtSecondSlide: [string, string][] = [
   ['inline math that falls back to text holding an interpolation', fallback('{{ 1+1 }}')],
   ['a slot marker that splits inline code', '`a\n::right::\n{{ 1 + 1 }}`\n'],
   [
-    'a script block lifted out of a math fallback',
-    fallback('<script setup>const okProbeMarker = 1</script>'),
+    'a script block lifted out of split inline code',
+    splitCode('<script setup>const okProbeMarker = 1</script>'),
   ],
   [
     'a diagram component carrying configuration attributes',
-    fallback('<Mermaid securityLevel="loose" code-lz="x"/>'),
+    splitCode('<Mermaid securityLevel="loose" code-lz="x"/>'),
   ],
-  ['a link whose scheme is split by a tab', fallback('<a href="java&#9;script:void(0)">x</a>')],
+  ['a link whose scheme is split by a tab', splitCode('<a href="java&#9;script:void(0)">x</a>')],
   [
     'a link whose scheme follows a control character',
-    fallback('<a href="&#1;javascript:void(0)">x</a>'),
+    splitCode('<a href="&#1;javascript:void(0)">x</a>'),
   ],
   [
     'an image that imports another slide module',
-    fallback('<img src="/@slidev/a__slidev_1.md?q=__slidev_2.md">'),
+    splitCode('<img src="/@slidev/a__slidev_1.md?q=__slidev_2.md">'),
   ],
   [
     'an image source set that imports another slide module',
-    fallback('<img srcset="/@slidev/a__slidev_1.md?q=__slidev_2.md 1x">'),
+    splitCode('<img srcset="/@slidev/a__slidev_1.md?q=__slidev_2.md 1x">'),
   ],
   [
     'an animated code block hidden behind a longer math fence',
@@ -280,6 +282,26 @@ describe('compiled slide admission', () => {
     },
     60_000,
   );
+
+  test('shows math that cannot be rendered as its source text', async () => {
+    const source = deck(
+      slides(
+        `A $\\badcmd \`${SLIDE_LINK}\`x$$`,
+        `$\\$ \\badcmd \`${SLIDE_LINK}\` x$`,
+        `$$ $a\n\\badcmd \`${SLIDE_LINK}\`\nz$$$`,
+      ),
+    );
+    expect(admitDeck(source).content).toBe(source.content);
+    const rig = await previewRig();
+    const preview = await rig.open(source);
+    for (const no of [1, 2, 3]) {
+      const slide = await compiledSlide(preview.viaGateway, no);
+      expect(slide.status, `slide ${no}`).toBe(200);
+      expect(slide.body, `slide ${no}`).toContain(
+        JSON.stringify(`\\badcmd \`${SLIDE_LINK}\``).slice(1, -1),
+      );
+    }
+  }, 60_000);
 
   test.each(['@Roadmap.md', '__roadmap.md', '100%.md', 'Review#3.md'])(
     'serves every slide of a deck named %s',

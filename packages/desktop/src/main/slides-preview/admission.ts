@@ -1,3 +1,4 @@
+import { isDisallowedContentControl } from '@inkeep/openknowledge-core';
 import {
   SLIDE_ASSET_LIMITS,
   type SlidePreviewDiagnostic,
@@ -350,6 +351,17 @@ export function deckReferences(source: DeckSource): string[] {
 }
 
 export function admitDeckContent(content: string, deckReferences: Iterable<string>): void {
+  let line = 1;
+  let lineStart = 0;
+  for (let index = 0; index < content.length; index++) {
+    const code = content.charCodeAt(index);
+    if (isDisallowedContentControl(code))
+      throw new DeckAdmissionError('syntax', line, index - lineStart + 1);
+    if (code === 10) {
+      line++;
+      lineStart = index + 1;
+    }
+  }
   const references = new Set(deckReferences);
   if (!content.startsWith('---\n')) throw new DeckAdmissionError('frontmatter', 1);
   const parsed = parseSync(escapeHeadmatter(content), 'slides.md', { noParseYAML: true });

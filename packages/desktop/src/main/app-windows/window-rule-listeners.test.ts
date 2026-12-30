@@ -25,13 +25,7 @@ interface Recorded {
 }
 
 function rig(shows: WindowShows | undefined, windowUrl = 'ok-app://localhost/brains/b1') {
-  let navigate:
-    | ((event: {
-        url: string;
-        initiator?: InitiatingFrameLike | null;
-        preventDefault(): void;
-      }) => void)
-    | undefined;
+  const listeners = new Map<string, Parameters<WindowRuleContents['on']>[1]>();
   let openWindow: ((details: NewWindowDetails) => { action: 'deny' }) | undefined;
   const recorded: Recorded = {
     opened: [],
@@ -42,9 +36,7 @@ function rig(shows: WindowShows | undefined, windowUrl = 'ok-app://localhost/bra
   };
   const contents: WindowRuleContents = {
     id: 5,
-    on: (_event, listener) => {
-      navigate = listener;
-    },
+    on: (event, listener) => listeners.set(event, listener),
     setWindowOpenHandler: (handler) => {
       openWindow = handler;
     },
@@ -69,22 +61,95 @@ function rig(shows: WindowShows | undefined, windowUrl = 'ok-app://localhost/bra
       },
     },
   });
-  const navigation = (url: string, initiator: InitiatingFrameLike | null = APP_PAGE) => {
+  const navigate = (
+    name: string,
+    url: string,
+    frame: InitiatingFrameLike | null,
+    initiator: InitiatingFrameLike | null,
+  ) => {
     let prevented = false;
-    navigate?.({ url, initiator, preventDefault: () => (prevented = true) });
+    const event = {
+      url,
+      frame,
+      initiator,
+      isMainFrame: frame === APP_PAGE,
+      preventDefault: () => (prevented = true),
+    };
+    listeners.get(name)?.(event);
     return { prevented };
   };
+  const navigation = (url: string, initiator: InitiatingFrameLike | null = APP_PAGE) =>
+    navigate('will-navigate', url, APP_PAGE, initiator);
   const newWindow = (
     url: string,
     disposition: NewWindowDetails['disposition'] = 'foreground-tab',
   ) => openWindow?.({ url, disposition });
-  return { recorded, navigation, newWindow };
+  return { recorded, navigation, navigate, newWindow };
 }
 
 const onServer: WindowShows = { localServer: { origin: SERVER, folder: FOLDER } };
 const onNothing: WindowShows = { localServer: null };
 
 describe('the per-window rule carried out on a web contents', () => {
+  it('keeps a slide preview in its own origin without opening an external browser or logging the full address', () => {
+    const { recorded, navigate } = rig(onServer);
+    const slide = { origin: 'http://deck.preview.localhost:4318', parent: APP_PAGE };
+    const external = 'https://example.com/secret/path?token=abc';
+    expect(navigate('will-frame-navigate', external, slide, slide).prevented).toBe(true);
+    expect(navigate('will-frame-navigate', `${slide.origin}/2`, slide, slide).prevented).toBe(
+      false,
+    );
+    expect(recorded.handed).toEqual([]);
+    expect(recorded.warnings).toEqual([
+      {
+        event: 'window-rule-refused',
+        request: 'navigation',
+        reason: 'slide-preview-off-origin',
+        target: 'https://example.com',
+      },
+    ]);
+  });
+
+  it('lets only the app page move a slide preview to a renewed preview address', () => {
+    const { recorded, navigate } = rig(onNothing);
+    const slide = { origin: 'http://deck.preview.localhost:4318', parent: APP_PAGE };
+    const renewed = 'http://renewed.preview.localhost:4318/';
+    expect(navigate('will-frame-navigate', renewed, slide, APP_PAGE).prevented).toBe(false);
+    expect(recorded.warnings).toEqual([]);
+    expect(navigate('will-frame-navigate', renewed, slide, slide).prevented).toBe(true);
+    expect(navigate('will-frame-navigate', 'https://example.com', slide, APP_PAGE).prevented).toBe(
+      true,
+    );
+  });
+
+  it.each(['will-frame-navigate', 'will-redirect'])(
+    'limits %s when either frame identifies a preview and leaves other embeds alone',
+    (event) => {
+      const { navigate, recorded } = rig(onNothing);
+      const slide = { origin: 'http://deck.preview.localhost:4318', parent: APP_PAGE };
+      const external = 'https://example.com';
+      expect(navigate(event, external, null, slide).prevented).toBe(true);
+      expect(navigate(event, 'http://deck.preview.localhost:4319/2', slide, null).prevented).toBe(
+        true,
+      );
+      expect(navigate(event, 'http://other.preview.localhost:4318/', slide, slide).prevented).toBe(
+        true,
+      );
+      expect(navigate(event, `${slide.origin}/2`, slide, null).prevented).toBe(false);
+      expect(navigate(event, external, APP_PAGE, slide).prevented).toBe(false);
+      for (const origin of [
+        'https://www.youtube.com',
+        'https://player.vimeo.com',
+        'https://www.loom.com',
+        'http://deck.preview.localhost.example:4318',
+      ]) {
+        const embed = { origin, parent: APP_PAGE };
+        expect(navigate(event, external, embed, embed).prevented, origin).toBe(false);
+      }
+      expect(recorded.handed).toEqual([]);
+    },
+  );
+
   it('lets a navigation to an app address proceed', () => {
     const { recorded, navigation } = rig(onServer);
     expect(navigation('ok-app://localhost/brains/b2')).toEqual({ prevented: false });

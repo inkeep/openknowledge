@@ -56,6 +56,8 @@ describe('slide template rules', () => {
     ['a link split by a tab', '<a href="java&#9;script:void(0)">a</a>'],
     ['a link behind a control character', '<a href="&#1;javascript:void(0)">a</a>'],
     ['a link to a data address', '<a href="data:text/html,a">a</a>'],
+    ['a styled link', '<a href="https://example.com" style="position:fixed;inset:0">click</a>'],
+    ['a mixed-case link style', '<a href="https://example.com" STYLE="color:red">click</a>'],
     ['an image importing a slide module', '<img src="/@slidev/a__slidev_1.md?q=__slidev_2.md">'],
     ['an image importing an internal module', '<img src="/__slidev/a.png">'],
     ['an image with a query', '<img src="/a.png?import">'],
@@ -71,6 +73,8 @@ describe('slide template rules', () => {
 
   test.each([
     ['plain markup', '<h1>Title</h1><p><strong>a</strong> <em>b</em></p>'],
+    ['an ordinary link', '<a href="https://example.com">link</a>'],
+    ['a styled math span', '<span class="katex"><span style="height:1em">x</span></span>'],
     ['inline code kept inert', '<p><code v-pre>{{ 1 + 1 }}</code></p>'],
     ['markup a pre directive keeps inert', '<span v-pre :a="b">{{ a }}</span>'],
     ['a two column slot', '<p>left</p><template v-slot:right="slotProps"><p>right</p></template>'],

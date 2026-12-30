@@ -175,6 +175,7 @@ const URL_ATTRIBUTES = new Set([
 ]);
 const PROJECTED_IMAGE = /^\/(?![/@]|__)[^?#\s\\]*\.(?:png|jpe?g|gif|webp|avif)$/i;
 const LZ_BASE64 = /^[A-Za-z0-9+/=]*$/;
+const MATH_BLOCK = /^(<KaTexBlockWrapper [^>]*>)([\s\S]*)(<\/KaTexBlockWrapper>\n)$/;
 const TITLE_BRANCH_OPENING = /^<template v-(?:else-)?if="no === ([1-9]\d*)">$/m;
 
 function webAddress(value) {
@@ -230,7 +231,20 @@ function enclosingTitleSlide(tokens, index) {
   return undefined;
 }
 
+function escapeUnrenderedMath(md) {
+  const { math_inline: inline, math_block: block } = md.renderer.rules;
+  md.renderer.rules.math_inline = (tokens, index) => {
+    const html = inline(tokens, index);
+    return html === tokens[index].content ? md.utils.escapeHtml(html) : html;
+  };
+  md.renderer.rules.math_block = (tokens, index) =>
+    block(tokens, index).replace(MATH_BLOCK, (html, open, body, close) =>
+      body === tokens[index].content ? `${open}${md.utils.escapeHtml(body)}${close}` : html,
+    );
+}
+
 export function restrictSlideMarkdown(md) {
+  escapeUnrenderedMath(md);
   md.block.ruler.disable('snippet_import');
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = async (tokens, index, options, env, renderer) => {
@@ -253,7 +267,8 @@ function attributeRefusal(tag, tagType, name, value) {
     return admitted?.(value ?? '') ? undefined : `attribute:${tag}`;
   }
   const lower = name.toLowerCase();
-  if (lower.startsWith('on') || lower === 'is') return `attribute:${tag}`;
+  if (lower.startsWith('on') || lower === 'is' || (tag.toLowerCase() === 'a' && lower === 'style'))
+    return `attribute:${tag}`;
   if (!URL_ATTRIBUTES.has(lower)) return undefined;
   if (tag === 'a' && lower === 'href' && webAddress(value ?? '')) return undefined;
   if (tag === 'img' && lower === 'src' && PROJECTED_IMAGE.test(value ?? '')) return undefined;

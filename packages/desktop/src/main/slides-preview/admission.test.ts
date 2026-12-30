@@ -19,6 +19,24 @@ const envelope = (content: string) => ({
 });
 
 describe('constrained Slidev admission', () => {
+  it('refuses content controls at their position without changing source bytes', () => {
+    for (const [body, column] of [
+      ['# Before\fAfter', 9],
+      ['<a\fhref="https://example.com">x</a>', 3],
+      ['Text\u0000', 5],
+      ['Text\u001f', 5],
+    ] as const) {
+      const content = `---\nslides: true\n---\n${body}`;
+      const source = envelope(content);
+      expect(() => admitDeck(source), body).toThrow(
+        expect.objectContaining({ code: 'syntax', line: 4, column }),
+      );
+      expect(source.content).toBe(content);
+    }
+    const valid = '---\nslides: true\n---\n# Deck\n\nA\tB\n\n$x^2 + y^2 = z^2$\n';
+    expect(admitDeck(envelope(valid)).content).toBe(valid);
+  });
+
   it.each(['+2', '1e1', '0x10', ' 2 ', '2.0'])(
     'refuses non-decimal click values without changing the source: %s',
     (at) => {
@@ -408,6 +426,8 @@ it('preserves Mermaid ELK admission across whitespace, quoting and word boundari
   }
   for (const diagram of diagrams) {
     const rejected =
+      diagram.includes('\v') ||
+      diagram.includes('\f') ||
       /(?:^|[\n\r\u2028\u2029])[^\S\n\r\u2028\u2029]*flowchart-elk\b/i.test(diagram) ||
       /(?:layout|defaultRenderer|algorithm)["']?\s*:\s*["']?elk\b/i.test(diagram);
     const content = `---\nslides: true\n---\n\`\`\`mermaid\n${diagram}\n\`\`\``;
