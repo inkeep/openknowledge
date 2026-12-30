@@ -109,7 +109,7 @@ import {
   docsWrittenRecentlyBy,
   type SeenHeadVersion,
 } from './connection-views.ts';
-import type { GivenPages } from './given-pages.ts';
+import { type GivenPages, sameVersion } from './given-pages.ts';
 import { type RefusalCode, type RefusalLog, refusedNamePreview } from './refusals.ts';
 import { isReplicaOverloaded } from './remote-shell/contract.ts';
 import type { SearchClock } from './search-clock.ts';
@@ -694,6 +694,11 @@ export class CrdtFileSystem implements IFileSystem {
   private statsPerRead = FIRST_STATS_READ;
   private readonly reads: ReadLogEntry[] = [];
   private readonly replaced = new Map<FileNode, { readonly op: string; readonly path: string }>();
+  private wantedNewestText = false;
+  private readonly readSizes = new Map<
+    DocumentPath,
+    { readonly version: StoredHeadVersion | undefined; readonly bytes: number }
+  >();
   private readonly seenWhole = new Set<FileNode>();
   private readonly storedFrontmatter = new Set<string>();
   private readonly promotedText = new Map<
@@ -1355,7 +1360,11 @@ export class CrdtFileSystem implements IFileSystem {
     );
   }
 
-  private async loadStats(wanted: readonly FileOrigin[], path: string): Promise<void> {
+  private async loadStats(
+    wanted: readonly FileOrigin[],
+    path: string,
+    widens = true,
+  ): Promise<void> {
     for (const { path: name } of wanted) {
       const given = this.stats.has(name) ? undefined : this.deps.givenPages?.stat(name);
       if (given !== undefined) this.stats.set(name, given);
@@ -1364,15 +1373,19 @@ export class CrdtFileSystem implements IFileSystem {
       const missing = wanted.filter((origin) => !this.stats.has(origin.path));
       if (missing.length === 0) return;
       this.refuseStopped();
-      this.statsRead ??= this.readStats(missing, path).finally(() => {
+      this.statsRead ??= this.readStats(missing, path, widens).finally(() => {
         this.statsRead = undefined;
       });
       await this.statsRead;
     }
   }
 
-  private async readStats(missing: readonly FileOrigin[], path: string): Promise<void> {
-    const asked = this.withPagesBeside(missing);
+  private async readStats(
+    missing: readonly FileOrigin[],
+    path: string,
+    widens: boolean,
+  ): Promise<void> {
+    const asked = this.withPagesBeside(missing, widens);
     const names = asked.map((origin) => origin.path);
     const found = await this.readStore(
       'stat',
@@ -1387,7 +1400,7 @@ export class CrdtFileSystem implements IFileSystem {
     for (const name of names) this.stats.set(name, found.get(name));
   }
 
-  private withPagesBeside(missing: readonly FileOrigin[]): readonly FileOrigin[] {
+  private withPagesBeside(missing: readonly FileOrigin[], widens: boolean): readonly FileOrigin[] {
     const folder = posix.dirname(missing.at(-1)?.path ?? '');
     const unread = [...this.originalFiles.values()].flatMap(({ origin }) =>
       origin && !this.stats.has(origin.path) ? [origin] : [],
@@ -1397,8 +1410,9 @@ export class CrdtFileSystem implements IFileSystem {
     );
     const listed = this.listedDirs.has(folder === '.' ? '' : folder);
     const inFolder = listed ? Math.min(beside.length, LISTED_FOLDER_STATS_READ) : 0;
-    const wanted = Math.max(missing.length, this.statsPerRead, inFolder);
-    this.statsPerRead *= STATS_READ_GROWTH;
+    const perRead = widens ? this.statsPerRead : FIRST_STATS_READ;
+    const wanted = Math.max(missing.length, perRead, inFolder);
+    if (widens) this.statsPerRead *= STATS_READ_GROWTH;
     return [...new Set([...missing, ...beside, ...elsewhere])].slice(0, wanted);
   }
 
@@ -1420,6 +1434,11 @@ export class CrdtFileSystem implements IFileSystem {
     return this.lastReadVersion(path);
   }
 
+  private forgetMeasured(path: DocumentPath): void {
+    this.stats.delete(path);
+    this.readSizes.delete(path);
+  }
+
   private async writtenRecently(
     documentPath: DocumentPath,
     op: string,
@@ -1433,6 +1452,22 @@ export class CrdtFileSystem implements IFileSystem {
       async () => new Set(await docsWrittenRecentlyBy(connection, this.deps.ledger)),
     );
     return (await this.recentWrites).has(documentPath);
+  }
+
+  private async mirrorAtNewestVersion(origin: FileOrigin, op: string, path: string) {
+    const wantsOnlyOnePage = !this.wantedNewestText;
+    this.wantedNewestText = true;
+    if (wantsOnlyOnePage && !this.stats.has(origin.path)) return undefined;
+    await this.loadStats([origin], path, false);
+    const newest = this.stats.get(origin.path)?.version;
+    if (newest === undefined) return undefined;
+    const mirrored = await this.deps.corpus
+      .readMirroredHead(origin.path, { waits: false })
+      .catch((err: unknown) => {
+        log.warn({ err, op, documentPath: origin.path }, 'exec could not read the copy of a page');
+        return undefined;
+      });
+    return mirrored?.ok && sameVersion(mirrored.version, newest) ? mirrored : undefined;
   }
 
   private async baseOf(
@@ -1484,32 +1519,30 @@ export class CrdtFileSystem implements IFileSystem {
     if (!node.origin) throw noEntry(op, path);
     const logPath = segmentsOf(path).join('/');
     const documentPath = node.origin.path;
-    if (await this.deps.takeInClearedPage?.(documentPath, 'read'))
+    if (await this.deps.takeInClearedPage?.(documentPath, 'read')) {
+      this.forgetMeasured(documentPath);
       return this.headText(documentPath, op, path, record);
-    if (!(await this.writtenRecently(documentPath, op, path))) {
-      if (record && (await this.cannotMatch(documentPath))) return '';
-      await this.takeReadTurn();
-      const mirrored = await this.readStore(
-        op,
-        path,
-        () => this.deps.corpus.readMirroredHead(documentPath),
-        documentPath,
-      );
-      const expected = this.deps.expectedHeads?.get(documentPath);
-      if (
-        mirrored.ok &&
-        (!expected ||
-          (mirrored.version.epoch === expected.epoch && mirrored.version.seq === expected.seq))
-      ) {
-        this.spendReadBudget(documentSourceBytes(mirrored.content), op, path);
-        const { needles } = searching.getStore() ?? {};
-        const unlikely =
-          needles !== undefined &&
-          this.deps.givenPages?.search(documentPath, needles) === 'unlikely';
-        if (!record || unlikely) return mirrored.content;
-        this.reads.push({ path: logPath, documentPath: documentPath, version: mirrored.version });
-        return this.noteStoredFrontmatter(documentPath, mirrored.content);
-      }
+    }
+    const ownWrite = await this.writtenRecently(documentPath, op, path);
+    if (!ownWrite && record && (await this.cannotMatch(documentPath))) return '';
+    await this.takeReadTurn();
+    const mirrored = ownWrite
+      ? await this.mirrorAtNewestVersion(node.origin, op, path)
+      : await this.readStore(
+          op,
+          path,
+          () => this.deps.corpus.readMirroredHead(documentPath),
+          documentPath,
+        );
+    const expected = this.deps.expectedHeads?.get(documentPath);
+    if (mirrored?.ok && (!expected || sameVersion(mirrored.version, expected))) {
+      this.noteReadSize(documentPath, mirrored, op, path);
+      const { needles } = searching.getStore() ?? {};
+      const unlikely =
+        needles !== undefined && this.deps.givenPages?.search(documentPath, needles) === 'unlikely';
+      if (!record || unlikely) return mirrored.content;
+      this.reads.push({ path: logPath, documentPath: documentPath, version: mirrored.version });
+      return this.noteStoredFrontmatter(documentPath, mirrored.content);
     }
     return this.headText(documentPath, op, path, record);
   }
@@ -1530,10 +1563,21 @@ export class CrdtFileSystem implements IFileSystem {
   ): Promise<string> {
     const head = await this.readStore(op, path, read, documentPath);
     if (!head.ok) throw noEntry(op, path);
-    this.spendReadBudget(documentSourceBytes(head.content), op, path);
+    this.noteReadSize(documentPath, head, op, path);
     if (!record) return head.content;
     this.reads.push({ path: segmentsOf(path).join('/'), documentPath, version: head.version });
     return this.noteStoredFrontmatter(documentPath, head.content);
+  }
+
+  private noteReadSize(
+    documentPath: DocumentPath,
+    { content, version }: { readonly content: string; readonly version?: StoredHeadVersion },
+    op: string,
+    path: string,
+  ): void {
+    const bytes = documentSourceBytes(content);
+    this.spendReadBudget(bytes, op, path);
+    this.readSizes.set(documentPath, { version, bytes });
   }
 
   private noteStoredFrontmatter(documentPath: DocumentPath, text: string): string {
@@ -2018,6 +2062,8 @@ export class CrdtFileSystem implements IFileSystem {
     }
     if (node.kind === 'dir') return 0;
     if (stat && stat.size > 0 && !(await this.readsPastMirror(node, path))) return stat.size;
+    const read = node.origin && !node.staged ? this.readSizes.get(node.origin.path) : undefined;
+    if (read?.version && sameVersion(read.version, stat?.version)) return read.bytes;
     if (readerSizing.getStore() === 'streaming') return 0;
     return documentSourceBytes(await this.textOf(node, 'stat', path, false));
   }
@@ -2025,11 +2071,12 @@ export class CrdtFileSystem implements IFileSystem {
   private async readsPastMirror(node: FileNode, path: string): Promise<boolean> {
     if (node.staged || !node.origin) return false;
     const documentPath = node.origin.path;
-    return (
-      this.deps.expectedHeads?.has(documentPath) === true ||
-      (await this.deps.takeInClearedPage?.(documentPath, 'read')) === true ||
-      (await this.writtenRecently(documentPath, 'stat', path))
-    );
+    if (this.deps.expectedHeads?.has(documentPath)) return true;
+    if (await this.deps.takeInClearedPage?.(documentPath, 'read')) {
+      this.forgetMeasured(documentPath);
+      return true;
+    }
+    return await this.writtenRecently(documentPath, 'stat', path);
   }
 
   stat(path: string): Promise<FsStat> {

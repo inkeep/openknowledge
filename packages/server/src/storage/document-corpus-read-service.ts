@@ -18,7 +18,10 @@ export interface DocumentCorpusReadService {
     options: StoredHeadsMentionOptions,
   ): Promise<CappedStoredHeads>;
   readStoredHeadsCapped(cap: StoredHeadsCap): Promise<CappedStoredHeads>;
-  readMirroredHead(name: DocumentPath): Promise<MirroredHeadResult>;
+  readMirroredHead(
+    name: DocumentPath,
+    options?: { readonly waits?: boolean },
+  ): Promise<MirroredHeadResult>;
   mirroredHeadsMentioning(
     needles: readonly string[],
   ): Promise<ReadonlyMap<DocumentPath, boolean> | undefined>;

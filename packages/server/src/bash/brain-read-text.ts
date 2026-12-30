@@ -33,10 +33,12 @@ export function recalledTexts(maxBytes = RECALLED_TEXT_BYTES): RecalledTexts {
   let bytes = 0;
   return {
     remember(name, text) {
-      const size = stringBytes(text.content);
-      if (texts.has(name) || bytes + size > maxBytes) return;
+      const held = texts.get(name);
+      if (held !== undefined && sameVersion(held.version, text.version)) return;
+      const total = bytes + stringBytes(text.content) - stringBytes(held?.content ?? '');
+      if (total > maxBytes) return;
       texts.set(name, text);
-      bytes += size;
+      bytes = total;
     },
     recall(name, version) {
       const text = texts.get(name);
@@ -44,6 +46,8 @@ export function recalledTexts(maxBytes = RECALLED_TEXT_BYTES): RecalledTexts {
     },
   };
 }
+
+type TextSource = 'mirror' | 'mirror-or-persisted' | 'persisted';
 
 function storedText(row: DocumentTextResult | undefined) {
   if (row === undefined) return { kind: 'absent' } as const;
@@ -161,11 +165,7 @@ export function withBrainReadTexts(
       active = false;
     }
   }
-  async function text(
-    name: DocumentPath,
-    source: 'mirror' | 'persisted',
-    version?: StoredHeadVersion,
-  ) {
+  async function text(name: DocumentPath, source: TextSource, version?: StoredHeadVersion) {
     const row = await unrecalledText(name, source, version);
     if (row?.status === 'ok')
       options.recalled?.remember(name, { content: row.text, version: row.version });
@@ -173,18 +173,18 @@ export function withBrainReadTexts(
   }
   async function unrecalledText(
     name: DocumentPath,
-    source: 'mirror' | 'persisted',
+    source: TextSource,
     version?: StoredHeadVersion,
   ) {
     const documentId = catalogByName().get(name);
     if (documentId === undefined) return undefined;
     signal.throwIfAborted();
-    const held = source === 'mirror' ? await ahead.take(name) : undefined;
+    const held = source === 'persisted' ? undefined : await ahead.take(name);
     if (held?.status === 'ok') return held;
     const request: Selector =
-      source === 'mirror'
-        ? { documentId, source: 'mirror-or-persisted' }
-        : { documentId, source, ...(version === undefined ? {} : { version }) };
+      source === 'persisted'
+        ? { documentId, source, ...(version === undefined ? {} : { version }) }
+        : { documentId, source };
     if (version !== undefined)
       return (await reads.readDocumentTexts({ documents: [request] }, { signal })).documents[0];
     if (pending.length >= MAX_QUEUED_TEXT_READS)
@@ -194,7 +194,7 @@ export function withBrainReadTexts(
         request,
         resolve,
         reject,
-        ...(source === 'mirror' ? { next: () => ahead.after(name) } : {}),
+        ...(source === 'persisted' ? {} : { next: () => ahead.after(name) }),
       });
       stopReadingAhead?.();
       if (pending.length >= maxBatchDocuments) void flush();
@@ -226,10 +226,10 @@ export function withBrainReadTexts(
         for (const [name, id] of catalogByName()) matches.set(name, ids.has(id));
         return matches;
       },
-      async readMirroredHead(name) {
+      async readMirroredHead(name, { waits = true } = {}) {
         const given = options.given?.text(name);
         if (given !== undefined) return { ok: true, ...given };
-        const row = storedText(await text(name, 'mirror'));
+        const row = storedText(await text(name, waits ? 'mirror-or-persisted' : 'mirror'));
         return row.kind === 'text'
           ? { ok: true, content: row.content, version: row.version }
           : { ok: false, reason: 'not-mirrored' };

@@ -146,6 +146,86 @@ describe('CrdtFileSystem reads', () => {
     ]);
   });
 
+  test('of many pages this connection wrote recently only those with a lagging mirror are read from the head', async () => {
+    const names = Array.from({ length: 6 }, (_, index) => `p${index}.md`);
+    const store = memoryStore(Object.fromEntries(names.map((name) => [name, `${name}\n`])));
+    store.editAfterMirror('p4.md', (text) => text.insert(text.length, 'appended\n'));
+    for (const name of names) store.recordWrite('conn-a', name);
+    const connection = { id: 'conn-a', views: new ConnectionViews() };
+    const bash = mountAtWorkspace(new CrdtFileSystem({ ...store, connection }));
+
+    const result = await bash.exec('cat *.md');
+
+    expect(result.stdout).toBe('p0.md\np1.md\np2.md\np3.md\np4.md\nappended\np5.md\n');
+    expect(store.counts.headReads).toBe(2);
+  });
+
+  test('a page emptied from outside after this command read it is measured as empty', async () => {
+    const store = memoryStore({ 'todo.md': 'first\n' });
+    store.recordWrite('conn-a', 'todo.md');
+    const connection = { id: 'conn-a', views: new ConnectionViews() };
+    let emptied = false;
+    const takeInClearedPage = async () => {
+      if (!emptied) return false;
+      store.editAfterMirror('todo.md', (text) => text.delete(0, text.length));
+      emptied = false;
+      return true;
+    };
+    const bash = mountAtWorkspace(new CrdtFileSystem({ ...store, connection, takeInClearedPage }));
+    expect((await bash.exec('stat -c %s todo.md; cat todo.md; stat -c %s todo.md')).stdout).toBe(
+      '6\nfirst\n6\n',
+    );
+
+    emptied = true;
+
+    expect((await bash.exec('stat -c %s todo.md')).stdout).toBe('0\n');
+  });
+
+  test('a page this connection wrote whose copy is damaged is read from the log', async () => {
+    const store = memoryStore({ 'a.md': 'a\n', 'b.md': 'b\n' });
+    for (const name of ['a.md', 'b.md']) store.recordWrite('conn-a', name);
+    const connection = { id: 'conn-a', views: new ConnectionViews() };
+    const { readMirroredHead } = store.corpus;
+    const corpus = {
+      ...store.corpus,
+      readMirroredHead: async (...args: Parameters<typeof readMirroredHead>) => {
+        if (args[0] === 'b.md') throw new Error('The copy disagrees with its manifest');
+        return readMirroredHead(...args);
+      },
+    };
+    const bash = mountAtWorkspace(new CrdtFileSystem({ ...store, corpus, connection }));
+
+    expect(await bash.exec('cat *.md')).toMatchObject({ exitCode: 0, stdout: 'a\nb\n' });
+  });
+
+  test('pages far apart that this connection wrote do not ask for more and more of the brain each time', async () => {
+    const folders = ['a', 'b', 'c', 'd'];
+    const store = memoryStore(
+      Object.fromEntries(
+        folders.flatMap((folder) =>
+          Array.from({ length: 300 }, (_, index) => [`${folder}/p${index}.md`, 'text\n']),
+        ),
+      ),
+      folders,
+    );
+    for (const folder of folders) store.recordWrite('conn-a', `${folder}/p7.md`);
+    const connection = { id: 'conn-a', views: new ConnectionViews() };
+    const asked: number[] = [];
+    const { statStoredHeads } = store.corpus;
+    const corpus = {
+      ...store.corpus,
+      statStoredHeads: (...args: Parameters<typeof statStoredHeads>) => {
+        asked.push(args[0].length);
+        return statStoredHeads(...args);
+      },
+    };
+
+    const bash = mountAtWorkspace(new CrdtFileSystem({ ...store, corpus, connection }));
+    for (const folder of folders) await bash.exec(`read line < ${folder}/p7.md`);
+
+    expect(asked).toEqual([128, 128, 128]);
+  });
+
   test('without a connection every mirrored read comes from the mirror', async () => {
     const store = memoryStore({ 'todo.md': 'first\n' });
     store.editAfterMirror('todo.md', (text) => text.insert(text.length, 'appended\n'));

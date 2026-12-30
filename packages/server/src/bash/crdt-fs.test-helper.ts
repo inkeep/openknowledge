@@ -318,7 +318,10 @@ export function memoryStore(
         })),
     },
     corpus: {
-      readMirroredHead: async (name: string): Promise<MirroredHeadResult> => {
+      readMirroredHead: async (
+        name: string,
+        _options?: { readonly waits?: boolean },
+      ): Promise<MirroredHeadResult> => {
         counts.mirrorReads++;
         const file = readable(name);
         if (file?.mirrorSeq === undefined) return { ok: false, reason: 'not-mirrored' };

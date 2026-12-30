@@ -31,6 +31,7 @@ function fixture(
   );
   const entries = store.registry.catalogSnapshot();
   let calls = 0;
+  const asked: Parameters<BrainReadStore['read']>[0][] = [];
   const backend: BrainReadStore = {
     async catalog() {
       return {
@@ -43,6 +44,7 @@ function fixture(
       };
     },
     async read(request) {
+      asked.push(request);
       const entry = entries.find((entry) => entry.id === request.documentId);
       if (!entry) return { status: 'not-found' };
       const row = await (request.source === 'mirror'
@@ -91,7 +93,7 @@ function fixture(
     controller.signal,
     bridgeOptions,
   );
-  return { store, bridge, client, scope, controller, calls: () => calls };
+  return { store, bridge, client, scope, controller, asked, calls: () => calls };
 }
 
 test('eight concurrent requested reads share one batch and preserve operand results', async () => {
@@ -114,6 +116,28 @@ test('eight concurrent requested reads share one batch and preserve operand resu
     );
     expect(f.calls()).toBe(1);
     expect(f.store.counts.headReads).toBe(8);
+  } finally {
+    f.scope.close();
+  }
+});
+
+test('an own page the copy does not have is waited for once, when the brain is asked', async () => {
+  const f = fixture({ 'a.md': 'a\n', 'b.md': 'b\n' });
+  for (const name of ['a.md', 'b.md']) f.store.recordWrite('conn-a', name);
+  try {
+    const connection = { id: 'conn-a', views: new ConnectionViews() };
+    const { stdout } = await runBrainCommand({
+      store: f.bridge,
+      command: 'cat a.md b.md',
+      connection,
+    });
+    expect(stdout).toBe('a\nb\n');
+    const id = f.store.registry.idForPath(storedDocumentPath('b.md'));
+    const forB = f.asked.filter(({ documentId }) => documentId === id);
+    expect(forB.map(({ source, catchUp }) => ({ source, catchUp }))).toEqual([
+      { source: 'mirror', catchUp: false },
+      { source: 'persisted', catchUp: undefined },
+    ]);
   } finally {
     f.scope.close();
   }
@@ -314,6 +338,21 @@ test('a stream hands over each document before later documents finish', async ()
     release();
     f.scope.close();
   }
+});
+
+test('the text a command read last replaces an older version of the page, in the same room', () => {
+  const recalled = recalledTexts(20);
+  const page = storedDocumentPath('a.md');
+  const [older, newer] = [
+    { epoch: 'e1', seq: 1 },
+    { epoch: 'e1', seq: 2 },
+  ];
+  recalled.remember(page, { content: 'older', version: older });
+  recalled.remember(page, { content: 'newer', version: newer });
+  recalled.remember(storedDocumentPath('b.md'), { content: 'fifteen letters', version: older });
+  expect(recalled.recall(page, newer)?.content).toBe('newer');
+  expect(recalled.recall(page, older)).toBeUndefined();
+  expect(recalled.recall(storedDocumentPath('b.md'), older)?.content).toBe('fifteen letters');
 });
 
 test('the recall budget counts a page of wide characters at two bytes each', () => {
