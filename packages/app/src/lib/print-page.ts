@@ -7,6 +7,8 @@ import { isAssetRequestPath } from '@inkeep/openknowledge-core/utils/asset-href'
 import { OPT_OUT_ATTR } from '@/editor/clipboard/clipboard-sanitize';
 import { restorePortableLinks } from '@/editor/clipboard/clipboard-walker';
 import { fitGantt } from '@/editor/components/inline-gantt';
+import { type LoadedCloudImage, loadedCloudImages, readMemberAsset } from '@/lib/asset-link';
+import { forbiddenRefusal } from '@/lib/asset-text-client';
 import { localPageAssetServer } from '@/lib/brain-scope';
 import { pdfPrintPictures } from '@/lib/pdf-print-picture';
 import { printJpeg } from '@/lib/print-image';
@@ -358,15 +360,27 @@ function fitToPaper(page: Document) {
   });
 }
 
-function loadPrintImages(wrapper: HTMLElement, page: Document, signal: AbortSignal) {
+function loadPrintImages(
+  content: HTMLElement,
+  wrapper: HTMLElement,
+  page: Document,
+  signal: AbortSignal,
+) {
   const images: Promise<void>[] = [];
   let processing: Promise<string | undefined> = Promise.resolve(undefined);
   async function loadPhoto(copies: HTMLImageElement[], address: URL) {
-    const response = await fetch(address, {
-      cache: 'force-cache',
-      signal,
-      referrerPolicy: 'no-referrer',
-    });
+    const options = { cache: 'force-cache', signal, referrerPolicy: 'no-referrer' } as const;
+    let response = await fetch(address, options);
+    const shown = linked.get(address.href);
+    if (shown && !response.ok && (await forbiddenRefusal(response)) === 'link_expired') {
+      if (shown.lifetime.aborted || signal.aborted) return;
+      const { target, read } = shown;
+      const active = AbortSignal.any([signal, shown.lifetime]);
+      const fresh = await readMemberAsset(target.brain, target.path, active);
+      const url = URL.parse(fresh.link);
+      if (!url || !printable(url) || fresh.id !== read.id || fresh.etag !== read.etag) return;
+      response = await fetch(url, { ...options, signal: active });
+    }
     if (!response.ok) return;
     const file = await response.blob();
     processing = processing
@@ -387,18 +401,25 @@ function loadPrintImages(wrapper: HTMLElement, page: Document, signal: AbortSign
     if (copies.length === 1) URL.revokeObjectURL(url);
   }
   const localOrigin = localPageAssetServer();
+  function printable(url: URL) {
+    return (
+      url.origin === location.origin ||
+      url.origin === localOrigin ||
+      url.protocol === 'data:' ||
+      url.protocol === 'blob:' ||
+      url.protocol === `${CLOUD_LOCAL_RENDER_SCHEME}:` ||
+      isSignedAsset(url)
+    );
+  }
+  const linked = new Map<string, LoadedCloudImage>();
+  for (const image of content.querySelectorAll('img')) {
+    const shown = loadedCloudImages.get(image);
+    if (shown && image.currentSrc === shown.read.link) linked.set(image.currentSrc, shown);
+  }
   const candidates = wrapper.querySelectorAll<HTMLImageElement>('img[src]:not([srcset])');
   for (const [src, copies] of Map.groupBy(candidates, (image) => image.src)) {
     const url = URL.parse(src, document.baseURI);
-    if (
-      url &&
-      (url.origin === location.origin ||
-        url.origin === localOrigin ||
-        url.protocol === 'data:' ||
-        url.protocol === 'blob:' ||
-        url.protocol === `${CLOUD_LOCAL_RENDER_SCHEME}:` ||
-        isSignedAsset(url))
-    ) {
+    if (url && printable(url)) {
       images.push(loadPhoto(copies, url));
       for (const image of copies) image.removeAttribute('src');
     }
@@ -421,7 +442,7 @@ async function preparePage(content: HTMLElement, page: Document, title: string) 
   page.head.append(style);
   const { wrapper, missing, pdfs } = printableCopy(content, page, title);
   const loading = new AbortController();
-  const images = loadPrintImages(wrapper, page, loading.signal);
+  const images = loadPrintImages(content, wrapper, page, loading.signal);
   page.body.append(wrapper);
   const pictures = new Map<HTMLElement, HTMLImageElement>();
   const drawings = pdfs.map(async ({ snapshot, viewer }) => {

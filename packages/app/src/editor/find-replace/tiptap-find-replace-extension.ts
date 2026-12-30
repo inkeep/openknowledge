@@ -26,6 +26,7 @@ import {
   isOneText,
   marksBeyondLooks,
 } from './literal-matcher';
+import { caretOutsidePreview } from './selection-after-find';
 
 interface SetFindQueryMeta {
   type: 'setQuery';
@@ -577,13 +578,16 @@ export const TiptapFindReplace = Extension.create({
 
       clearFindMatches:
         () =>
-        ({ state, dispatch }) => {
+        ({ state, dispatch, editor }) => {
           if (!dispatch) return true;
           const { ownedSelection } = getFindReplaceState(state);
           const tr = state.tr.setMeta(findReplacePluginKey, {
             type: 'clear',
           } satisfies FindReplaceMeta);
-          if (ownedSelection && !isOneText(state.doc, ownedSelection.from, ownedSelection.to))
+          const view = getEditorView(editor);
+          const caret = ownedSelection && view && caretOutsidePreview(view, ownedSelection);
+          if (caret) tr.setSelection(caret);
+          else if (ownedSelection && !isOneText(state.doc, ownedSelection.from, ownedSelection.to))
             tr.setSelection(TextSelection.near(tr.doc.resolve(ownedSelection.to), -1));
           dispatch(tr);
           return true;

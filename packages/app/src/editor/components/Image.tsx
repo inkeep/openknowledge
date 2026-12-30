@@ -269,7 +269,9 @@ function ReadyImg(
                 : toDesktopAssetHref(props.src))
       }
       onSettled={handoff}
-      onLoad={link ? (event) => link.loaded(event.currentTarget.src) : undefined}
+      onLoad={
+        link ? (event) => link.loaded(event.currentTarget.src, event.currentTarget) : undefined
+      }
       onError={(event) => {
         if (local !== undefined) localCopy.fail(local);
         else {

@@ -10,7 +10,12 @@ import {
 import { useState } from 'react';
 import { type LinkedAsset, linkedAsset } from '@/lib/asset-read';
 import { type LinkedAssetVersion, linkedAssetVersion } from '@/lib/asset-versions-client';
-import { getShownBrain, type ShownBrain, useShownBrain } from '@/lib/brain-scope';
+import {
+  getBrainScopeSignal,
+  getShownBrain,
+  type ShownBrain,
+  useShownBrain,
+} from '@/lib/brain-scope';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
@@ -190,7 +195,16 @@ function firstAttempt(target: string | null): Attempt {
   return { target, phase: 'first', pinned: null, count: 0 };
 }
 
+export interface LoadedCloudImage {
+  target: AssetLinkTarget;
+  read: AssetLinkRead;
+  lifetime: AbortSignal;
+}
+
+export const loadedCloudImages = new WeakMap<HTMLImageElement, LoadedCloudImage>();
+
 export interface MemberAssetLinkSource extends AssetLinkSource {
+  readonly loaded: (src: string, image?: HTMLImageElement) => void;
   readonly unreachable: boolean;
   readonly gone: boolean;
 }
@@ -212,6 +226,11 @@ export function useAssetLinkSource(target: AssetLinkTarget | null): MemberAssetL
     });
   return {
     ...source,
+    loaded(src, image) {
+      source.loaded(src);
+      if (image && target && query.data?.link === src)
+        loadedCloudImages.set(image, { target, read: query.data, lifetime: getBrainScopeSignal() });
+    },
     failed: source.failed || unreachable,
     unreachable,
     gone: source.failed && saysNotFound(query.error),

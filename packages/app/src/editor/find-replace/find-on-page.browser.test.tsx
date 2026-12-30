@@ -1528,3 +1528,61 @@ Cats.
   fireEvent.keyDown(query.element(), { key: 'F3' });
   expect(openSections()).toEqual(['Second']);
 });
+
+const HIDDEN_SOURCE = '```html preview\n<p>Harbor</p>\n```';
+
+test.each([
+  {
+    where: 'before a paragraph',
+    markdown: `Before.\n\n${HIDDEN_SOURCE}\n\nAfter.`,
+    typed: `Before.\n\n${HIDDEN_SOURCE}\n\nXAfter.\n`,
+  },
+  {
+    where: 'at the end of the page',
+    markdown: `Before.\n\n${HIDDEN_SOURCE}`,
+    typed: `Before.X\n\n${HIDDEN_SOURCE}\n`,
+  },
+])(
+  'typing after Find leaves the hidden source of a preview $where alone',
+  async ({ markdown: text, typed }) => {
+    const { bar, query, markdown } = await openPage(text);
+    await userEvent.keyboard(FIND);
+    await query.fill('Harbor');
+    await expect.element(bar).toMatchTextContent(/1 \/ 1/);
+    await userEvent.keyboard('{Enter}{Escape}X');
+    expect(markdown()).toBe(typed);
+  },
+);
+
+test.each([
+  { where: 'on the page', open: '', close: '' },
+  {
+    where: 'in a closed tab',
+    open: '<Tabs>\n<Tab label="Outdoors">\n\nNorth.\n\n</Tab>\n<Tab label="Indoors">\n\n',
+    close: '\n\n</Tab>\n</Tabs>',
+  },
+  {
+    where: 'in a closed section',
+    open: '<details>\n<summary>More</summary>\n\n',
+    close: '\n\n</details>',
+  },
+])(
+  'typing after opening a search result $where goes in the text after the preview',
+  async ({ open, close }) => {
+    window.location.hash = `#/${DOC_NAME}`;
+    onTestFinished(() => {
+      window.location.hash = '';
+    });
+    const { editor, markdown } = await openPage(
+      `Before.\n\n${open}${HIDDEN_SOURCE}\n\nInside.${close}\n\nBelow.`,
+    );
+    editor.view.focus();
+    revealSearchHit(DOC_NAME, 'Harbor', '<p>Harbor</p>');
+    await expect
+      .poll(() => editor.view.dom.querySelector('.ok-find-match-active')?.textContent)
+      .toBe('Harbor');
+    await userEvent.keyboard('X');
+    expect(markdown()).toContain('<p>Harbor</p>');
+    expect(markdown()).toContain('XInside.');
+  },
+);

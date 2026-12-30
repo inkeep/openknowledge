@@ -16,6 +16,7 @@ import { getEditorSourceMode } from './extensions/editor-mode-context';
 import { findRenderedNodeText } from './find-replace/find-node-text';
 import { EMPTY_FIND_STATE, findMatchParts } from './find-replace/find-types';
 import { findLiteralMatchesInDoc, findLiteralMatchesInText } from './find-replace/literal-matcher';
+import { caretOutsidePreview } from './find-replace/selection-after-find';
 import { frontmatterFenceLines } from './frontmatter-fence-lines';
 import { getFullPageCmEntryForDoc, subscribeFullPageCmViewRegistry } from './full-page-cm-views';
 import { startHeadingLanding } from './heading-landing';
@@ -160,6 +161,8 @@ export function revealSearchHit(
       const container = findScrollContainer(view.dom);
       const { landing } = startHeadingLanding(path, target, container, view.dom, 'find-match');
       signal.addEventListener('abort', () => landing?.cancel('superseded'));
+      const caret = caretOutsidePreview(view, view.state.selection);
+      if (caret) view.dispatch(view.state.tr.setSelection(caret).setMeta('addToHistory', false));
     }
   }
   let frame = 0;

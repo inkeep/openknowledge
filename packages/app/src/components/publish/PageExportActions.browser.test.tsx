@@ -46,6 +46,7 @@ import { DIAGRAM_LIMIT_MS, printPageContent } from '@/lib/print-page';
 import { summaryOnDemand } from '@/lib/publish/page-summary-loader';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
 import { toast } from '@/lib/toast';
+import { assetItem } from '@/test-utils/file-items.test-helper';
 import { replaceEachFrameDocumentAfterItOpens } from '@/test-utils/replaced-frame-document.test-helper';
 import { applyTheme } from '../../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -1673,6 +1674,50 @@ test('an export ends once no diagram has finished for the whole limit, and only 
 
   expect(ended.mock.calls).toEqual([[new Error('Diagrams not drawn in time: 2')]]);
 });
+
+test.each([
+  { file: 'the same file', etag: '"shown"', printed: 1 },
+  { file: 'a file replaced meanwhile', etag: '"replaced"', printed: 0 },
+])(
+  'after the link of a Cloud image on the page expires, a new link to $file prints $printed images',
+  async ({ etag, printed }) => {
+    const cloud = showCloudBrainInDesktopWindow();
+    const pathname = '/v1/notes/map.png';
+    onTestFinished(() => commands.stopServingPathBytes());
+    await commands.servePathBytes({
+      pathname,
+      contentType: 'image/png',
+      headers: { 'Cache-Control': 'no-store' },
+      body: { base64: PIXEL_PNG.split(',')[1] },
+    });
+    let answer = { link: new URL(pathname, location.origin).href, etag: '"shown"' };
+    cloud.endpoint.answerCloud('brains.assets.lookup', () =>
+      assetItem('notes/map.png', {
+        ...answer,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    );
+    const { container } = renderWithI18n(<BareImg src="/notes/map.png" alt="Map" />);
+    await expect
+      .poll(() => container.querySelector('img')?.naturalWidth, { timeout: 5_000 })
+      .toBe(1);
+    await commands.servePathBytes({
+      pathname,
+      status: 403,
+      contentType: 'text/plain',
+      body: 'expired',
+    });
+    answer = { link: PIXEL_PNG, etag };
+    let widths: number[] | undefined;
+    inspectDesktopCopy((copy) => {
+      widths = Array.from(copy.images, (image) => image.naturalWidth);
+    });
+    expect(await printPageContent(container, 'Atlas', () => null)).toMatchObject({
+      missingImages: 1 - printed,
+    });
+    expect(widths).toEqual(Array(printed).fill(1));
+  },
+);
 
 test('export retries distant Cloud images and counts only the one still unavailable', async () => {
   const cloud = showCloudBrainInDesktopWindow();
