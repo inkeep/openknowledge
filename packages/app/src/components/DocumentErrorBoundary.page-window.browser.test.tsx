@@ -3,11 +3,15 @@ import { COLLABORATION_REJECTION } from '@inkeep/openknowledge-core';
 import { createDecoder, readVarString, readVarUint } from 'lib0/decoding';
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from 'lib0/encoding';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { type Locator, page, userEvent } from 'vitest/browser';
+import { getFullPageCmEntryForDoc } from '@/editor/full-page-cm-views';
+import { mountPromiseHasResolved } from '@/editor/mount-promise';
 import { PreSyncDisconnectError, SyncAccessError, SyncTimeoutError } from '@/editor/sync-promise';
+import { persistMode } from '@/editor/use-editor-mode';
 import { getCollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { FakeCollabSocket } from '@/lib/fake-collab-socket.test-helper';
 import { deepActiveElement } from '@/lib/focus-return';
+import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 import { openPaneWindow } from './pane-window.test-helper';
 
 type PageAnswer = 'open' | 'hold' | 'refuse' | 'drop';
@@ -99,6 +103,8 @@ function answerPagesOnTheConnection() {
 const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
 const heading = (name: string) => page.getByRole('heading', { name, exact: true });
 const loading = page.getByRole('status', { name: 'Loading document' });
+const markdownMode = page.getByRole('button', { name: 'Markdown editor', exact: true });
+const source = page.getByRole('textbox', { name: 'Markdown source', exact: true });
 const refusal = page.getByRole('region', { name: "Couldn't open document" });
 const tryAgain = page.getByRole('button', { name: 'Try again' });
 
@@ -107,6 +113,108 @@ const expectFilesFocus = (name: string) =>
 
 const ROOM = { width: 1600, height: 900 };
 const headed = (path: string) => `# About ${path}`;
+
+const forgetEditorMode = () => {
+  Reflect.deleteProperty(window, '__OK_EDITOR_MODE__');
+  localStorage.removeItem('ok-editor-mode-v1');
+};
+
+async function framesFromReadyToShown(path: string, text: Locator, signal: AbortSignal) {
+  let frames = 0;
+  while (!text.query()?.checkVisibility()) {
+    signal.throwIfAborted();
+    if (mountPromiseHasResolved(path)) frames++;
+    await new Promise(requestAnimationFrame);
+  }
+  expect(mountPromiseHasResolved(path)).toBe(true);
+  return frames;
+}
+
+function expectShownWithinAFewFrames(waits: readonly number[]) {
+  const median = waits.toSorted((a, b) => a - b)[Math.floor(waits.length / 2)];
+  expect(median, waits.join(', ')).toBeLessThan(7);
+}
+
+test.for([
+  { mode: 'wysiwyg', shown: (path: string) => heading(`About ${path}`) },
+  { mode: 'source', shown: (path: string) => page.getByText(headed(path), { exact: true }) },
+] as const)(
+  'a ready page replaces its loading bars within a few frames in $mode mode',
+  async ({ mode, shown }, { signal }) => {
+    onTestFinished(forgetEditorMode);
+    persistMode(mode);
+    const connection = answerPagesOnTheConnection();
+    const pages = ['one.md', 'two.md', 'three.md', 'four.md', 'five.md'];
+    await openPaneWindow({ documents: ['start.md', ...pages], documentText: headed });
+    await row('start.md').click();
+    await expect.element(shown('start.md')).toBeVisible();
+
+    const waits: number[] = [];
+    for (const path of pages) {
+      connection.answer(path, 'hold');
+      window.location.hash = `#/${path}`;
+      const pane = page.getByRole('region', { name: path, exact: true });
+      await expect.element(pane.getByRole('status', { name: 'Loading document' })).toBeVisible();
+      await expect.poll(() => connection.waitsOn(path)).toBe(true);
+      connection.answer(path, 'open');
+      waits.push(await framesFromReadyToShown(path, shown(path), signal));
+    }
+    expectShownWithinAFewFrames(waits);
+  },
+);
+
+test('a page that stops being a slide deck shows its visual editor within a few frames', async ({
+  signal,
+}) => {
+  onTestFinished(forgetEditorMode);
+  await openPaneWindow({ documents: ['deck.md'], documentText: headed });
+  window.location.hash = '#/deck.md';
+  await expect.element(heading('About deck.md')).toBeVisible();
+
+  const slides = '---\nslides: true\n---\n';
+  const waits: number[] = [];
+  for (let round = 0; round < 3; round++) {
+    await markdownMode.click();
+    await expect.element(source).toBeVisible();
+    const view = getFullPageCmEntryForDoc('deck.md')?.view;
+    if (view === undefined) throw new Error('The source editor is missing');
+    view.dispatch({ changes: { from: 0, insert: slides } });
+    await expect.poll(() => mountPromiseHasResolved('deck.md')).toBe(false);
+    view.dispatch({ changes: { from: 0, to: slides.length } });
+    await expect.element(markdownMode).not.toHaveAttribute('aria-disabled', 'true');
+    markdownMode.element().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    waits.push(await framesFromReadyToShown('deck.md', heading('About deck.md'), signal));
+  }
+  expectShownWithinAFewFrames(waits);
+});
+
+test('a restored pane can be edited while the page beside it is still loading', async () => {
+  const connection = answerPagesOnTheConnection();
+  connection.answer('slow.md', 'hold');
+  await openBrainWindowWithTabs(
+    { viewport: ROOM, documents: ['slow.md', 'ready.md'] },
+    ['slow.md'],
+    'slow.md',
+    [],
+    ['ready.md'],
+  );
+  await expect.poll(() => connection.waitsOn('slow.md')).toBe(true);
+  const editor = (path: string) =>
+    page
+      .getByRole('region', { name: path, exact: true })
+      .getByRole('textbox', { name: 'Page content' });
+  const ready = editor('ready.md');
+  await ready.click();
+  await expect.element(ready).toHaveFocus();
+  await userEvent.keyboard('{End}abc');
+  await expect.element(ready).toMatchTextContent(/abc$/);
+  await expect.element(loading).toHaveAttribute('aria-busy', 'true');
+  connection.answer('slow.md', 'open');
+  await expect.element(editor('slow.md')).toBeVisible();
+  await expect.element(loading).not.toBeInTheDocument();
+  await userEvent.keyboard('d');
+  await expect.element(ready).toMatchTextContent(/abcd$/);
+});
 
 test('a refused page says so each time it is shown, goes back, and opens once Try again is allowed', async () => {
   const connection = answerPagesOnTheConnection();

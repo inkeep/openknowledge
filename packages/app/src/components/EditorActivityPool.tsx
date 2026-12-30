@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
   Suspense,
+  startTransition,
   use,
   useEffect,
   useEffectEvent,
@@ -33,6 +34,7 @@ import { isSystemDoc } from '@/editor/is-system-doc';
 import type { LandingHandle } from '@/editor/landing-controller';
 import { readingPlace } from '@/editor/mode-switch-landing';
 import { clearMountId, getMountId, setMountId } from '@/editor/mount-id-registry';
+import { mountPromiseHasResolved, subscribeColdMount } from '@/editor/mount-promise';
 import { PendingBrainPresence } from '@/editor/PendingBrainPresence';
 import type { ServerRestartRecoveryState } from '@/editor/provider-pool';
 import { publishRenameFocusIdentity, rememberPageFocus } from '@/editor/rename-focus-intent';
@@ -1054,6 +1056,37 @@ function EditorFocusWitness({ hadFocus }: { hadFocus: RefObject<boolean> }) {
   return <span ref={marker} hidden />;
 }
 
+function RevealOnMount({
+  entry,
+  isSourceMode,
+  onMount,
+}: {
+  entry: PoolEntrySnapshot;
+  isSourceMode: boolean;
+  onMount: (entryId: string) => void;
+}) {
+  useLayoutEffect(() => {
+    let waiting = true;
+    const sourceEditor = isSourceMode ? loadSourceEditorModule() : null;
+    const reveal = () => {
+      if (waiting) startTransition(() => onMount(entry.poolEventId));
+    };
+    const revealOnceLoaded = () => {
+      if (sourceEditor === null) reveal();
+      else sourceEditor.then(reveal, reveal);
+    };
+    if (mountPromiseHasResolved(entry.documentPath)) revealOnceLoaded();
+    const unsubscribe = subscribeColdMount((provider) => {
+      if (provider === entry.provider) revealOnceLoaded();
+    });
+    return () => {
+      waiting = false;
+      unsubscribe();
+    };
+  }, [entry, isSourceMode, onMount]);
+  return null;
+}
+
 function OpeningFileSettled({ finish }: { finish: () => void }) {
   useLayoutEffect(() => {
     finish();
@@ -1116,8 +1149,11 @@ function ActivityEntry({
     if (document.activeElement !== null && document.activeElement !== document.body) return;
     rememberPendingSourceNavigation(entry.documentPath, { kind: 'focus' });
   });
+  const [mountedEntryId, setMountedEntryId] = useState<string>();
   useEffect(() => {
-    if (sourceForced) evictTiptapView(entry.documentPath, 'closed');
+    if (!sourceForced) return;
+    evictTiptapView(entry.documentPath, 'closed');
+    setMountedEntryId(undefined);
   }, [sourceForced, entry.documentPath]);
   const isBrainSkill =
     useStudioPaths().has(entry.documentPath) &&
@@ -1163,6 +1199,7 @@ function ActivityEntry({
     visitedVisual,
   });
   const rendersVisualEditor = isDualEditor && gate.renderVisual;
+  const waitingForVisualMount = rendersVisualEditor && mountedEntryId !== entry.poolEventId;
   const isFocusedEditor = isVisible && ownsFocusedInput;
   const finishOpeningFocus = isFocusedEditor ? finishFileTreeOpen : undefined;
   const pendingPresence =
@@ -1262,6 +1299,13 @@ function ActivityEntry({
               <Suspense
                 fallback={
                   <>
+                    {waitingForVisualMount && (
+                      <RevealOnMount
+                        entry={entry}
+                        isSourceMode={effectiveIsSourceMode}
+                        onMount={setMountedEntryId}
+                      />
+                    )}
                     {pendingPresence}
                     {warmHtml && isDualEditor ? (
                       <WarmContentFallback

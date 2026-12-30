@@ -79,6 +79,16 @@ function emitStalledOnce(entry: MountPromiseEntry, documentPath: string, now: nu
 
 const cache = new Map<string, MountPromiseEntry>();
 
+type ColdMountSubscriber = (provider: HocuspocusProvider) => void;
+const coldMountSubscribers = new Set<ColdMountSubscriber>();
+
+export function subscribeColdMount(callback: ColdMountSubscriber): () => void {
+  coldMountSubscribers.add(callback);
+  return () => {
+    coldMountSubscribers.delete(callback);
+  };
+}
+
 type StalledSubscriber = (documentPath: string, mountId: string) => void;
 const stalledSubscribers = new Set<StalledSubscriber>();
 
@@ -407,6 +417,7 @@ async function runMountBody(params: MountBodyParams): Promise<void> {
     nowMs,
   );
   finalizeColdMountSpan(entry.mountId, nowMs);
+  for (const notify of coldMountSubscribers) notify(v2MissEntry.provider);
 }
 
 export function __resetMountPromiseCache(): void {
@@ -416,6 +427,7 @@ export function __resetMountPromiseCache(): void {
     entry.controller.abort();
   }
   cache.clear();
+  coldMountSubscribers.clear();
   stalledSubscribers.clear();
   uninstallVisibilityHandler();
 }
