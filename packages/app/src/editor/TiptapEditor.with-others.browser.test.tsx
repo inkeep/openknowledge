@@ -15,6 +15,7 @@ import {
 } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { PageListProvider } from '@/components/PageListContext';
+import { subscribeToAgentFollowRequests } from '@/presence/follow-target-store';
 import type { AwarenessUser } from '@/presence/identity';
 import { selectFollowConnection } from '@/presence/use-collaborator-follow';
 import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
@@ -479,6 +480,71 @@ test("leaving a page while an agent's edit is marked clears the mark from the ke
   expect(editor.isDestroyed).toBe(false);
   expect(mark()).toBeNull();
 });
+
+function focusFieldIn(parent: Element | null, readOnly = false): void {
+  const field = document.createElement('textarea');
+  field.readOnly = readOnly;
+  parent?.append(field);
+  onTestFinished(() => field.remove());
+  field.focus();
+  assert(document.activeElement === field);
+}
+
+const clickSecondLine = (editor: Pick<Locator, 'getByText'>) =>
+  userEvent.click(editor.getByText('Bravo line.'));
+
+test.each<{
+  field: string;
+  mode?: 'source';
+  focus: (opened: OpenPage) => Promise<void> | void;
+  follows: boolean;
+}>([
+  { field: 'the visual editor', focus: () => clickSecondLine(page), follows: false },
+  {
+    field: 'the Markdown editor',
+    mode: 'source',
+    focus: () => clickSecondLine(page.getByRole('textbox', { name: 'Markdown source' })),
+    follows: false,
+  },
+  {
+    field: 'a property of the page',
+    focus: ({ scroller }) => focusFieldIn(scroller),
+    follows: false,
+  },
+  {
+    field: 'a property you may only read',
+    focus: ({ scroller }) => focusFieldIn(scroller, true),
+    follows: true,
+  },
+  {
+    field: 'a field beside the page, such as Find or Ask AI',
+    focus: ({ scroller }) => focusFieldIn(scroller.parentElement),
+    follows: true,
+  },
+])(
+  "with the keyboard in $field, following an agent's edit is $follows",
+  async ({ mode, focus, follows }) => {
+    const opened = await openPage(THREE_LINES, mode);
+    const followed = vi.fn();
+    onTestFinished(subscribeToAgentFollowRequests(followed));
+    const agentWrites = (write: string, timestamp: number) =>
+      applyRemoteChange(opened.ydoc, (remote) => {
+        appendToParagraph(remote.getXmlFragment('default'), 0, ` ${write}`);
+        remote
+          .getMap<AgentFlashEntry>('agent-flash')
+          .set(write, { agentId: 'agent-1', timestamp, type: 'insert' });
+      });
+    await focus(opened);
+
+    agentWrites('First.', Date.now() + 1);
+    expect(followed).toHaveBeenCalledTimes(follows ? 1 : 0);
+
+    assert(document.activeElement instanceof HTMLElement);
+    document.activeElement.blur();
+    agentWrites('Second.', Date.now() + 2);
+    expect(followed).toHaveBeenCalled();
+  },
+);
 
 test('looking into a broken block and leaving it writes nothing to the page everyone shares', async () => {
   const { ydoc, scroller } = await openPage(

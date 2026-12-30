@@ -424,6 +424,15 @@ export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[]
   ];
 }
 
+function isWritingOnPage(view: PMEditorView): boolean {
+  if (view.hasFocus()) return true;
+  const focused = document.activeElement;
+  return (
+    focused?.matches(':read-write') === true &&
+    editorScrollContainerOf(view.dom)?.contains(focused) === true
+  );
+}
+
 function admitFocusedTextCaret(view: PMEditorView, event: KeyboardEvent): void {
   const isLineEndKey =
     !event.altKey &&
@@ -1322,7 +1331,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
 
       if (!followChange || writer === null) return;
       if (document.visibilityState !== 'visible') return;
-      if (view.hasFocus()) return;
+      if (isWritingOnPage(view)) return;
       if (view.dom.closest('[data-editor-pane-panel][inert]')) return;
       if (!mayFollowAgentEdit(writer)) return;
       if (live) followAgentEdit(writer);
@@ -1341,7 +1350,7 @@ const TiptapEditorChrome: FC<TiptapEditorChromeProps> = ({
         const sv = getEditorView(editor);
         if (
           sv == null ||
-          sv.hasFocus() ||
+          isWritingOnPage(sv) ||
           document.visibilityState !== 'visible' ||
           sv.dom.closest('[data-editor-pane-panel][inert]')
         )
