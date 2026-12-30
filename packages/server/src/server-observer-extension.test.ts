@@ -101,6 +101,32 @@ function rendered(document: Y.Doc): string {
   );
 }
 
+test('a page that nobody has opened yet reads its text once to build its rich text', async () => {
+  const source = `---\ntitle: Notes\n---\n\n# Notes\n\n${'- *item* with `code`\n'.repeat(50)}`;
+  const reads = vi.spyOn(mdManager, 'parseWithFallback');
+  onTestFinished(() => reads.mockRestore());
+  const { document } = await load(source, '');
+  expect(reads.mock.calls.filter(([markdown]) => markdown.includes('# Notes'))).toHaveLength(1);
+  expect(rendered(document)).toBe(source.replace(/^---.*?---\n\n/s, ''));
+  expect(document.getText('source').toString()).toBe(source);
+  expect(readBridgeAttachCheck(document)).toBe('rebuilt');
+});
+
+test.each([
+  ['only a comment', '<!-- note -->\n'],
+  ['only a link definition', '[a]: https://example.com\n'],
+  ['only properties', '---\ntitle: Notes\n---\n'],
+  ['only blank lines', '\n\n\n'],
+  ['only a hard space', '&nbsp;\n'],
+])('a page never opened with %s keeps its bytes and settles', async (_, source) => {
+  const { document } = await load(source, '');
+  expect(document.getText('source').toString()).toBe(source);
+  expect(readBridgeAttachment(document)).toBe('attached');
+  document.getText('source').insert(source.length, '\nTyped\n');
+  expect(rendered(document)).toContain('Typed');
+  expect(document.getText('source').toString()).toBe(`${source}\nTyped\n`);
+});
+
 test('a page opens joined to its text after an open that was refused and could not be cleaned up', async () => {
   const failures = vi.spyOn(console, 'error').mockImplementation(() => {});
   onTestFinished(() => failures.mockRestore());

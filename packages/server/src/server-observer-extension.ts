@@ -462,7 +462,7 @@ function compareFragmentToSource(
   attach?: { memo: ParseEquivalenceMemo | undefined; fragment: Node; fragmentBody?: string },
 ): FragmentSourceComparison {
   const source = readSource(doc);
-  const { frontmatter } = stripFrontmatter(source);
+  const { frontmatter, body } = stripFrontmatter(source);
   const fragment =
     attach?.fragment ??
     yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment('default'), check.schema);
@@ -486,6 +486,15 @@ function compareFragmentToSource(
     return {
       matches: false,
       rebuildChangesNothing: remembered === 'rebuilt-no-change',
+      source,
+      rendered,
+      attached: { fragmentBody },
+    };
+  const isFirstBuild = fragmentBody.trim() === '' && body.trim() !== '';
+  if (attach && isFirstBuild)
+    return {
+      matches: false,
+      rebuildChangesNothing: false,
       source,
       rendered,
       attached: { fragmentBody },
