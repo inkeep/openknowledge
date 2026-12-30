@@ -5,11 +5,13 @@ export const ACCOUNT_NAME_MAX_LENGTH = 120;
 
 const RENDERS_BLANK = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{White_Space}⠀]/gu;
 
+export function withoutBlankCharacters(name: string): string {
+  return name.replace(RENDERS_BLANK, '');
+}
+
 function nameText(value: string): string | undefined {
   const name = value.trim();
-  return name.replace(RENDERS_BLANK, '') !== '' && !holdsUnsafeNameCharacter(name)
-    ? name
-    : undefined;
+  return withoutBlankCharacters(name) !== '' && !holdsUnsafeNameCharacter(name) ? name : undefined;
 }
 
 export function accountName(value: unknown): string | undefined {

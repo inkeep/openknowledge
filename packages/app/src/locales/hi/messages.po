@@ -18950,6 +18950,9 @@ msgstr "शीर्षक रहित"
 msgid "Untitled report"
 msgstr "बिना शीर्षक रिपोर्ट"
 
+msgid "Unverified"
+msgstr "असत्यापित"
+
 msgid "Up to Date"
 msgstr "नवीनतम संस्करण मौजूद है"
 

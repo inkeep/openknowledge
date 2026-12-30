@@ -278,6 +278,9 @@ describe('account sessions', () => {
     ).toHaveLength(1);
     expect(within(region).getAllByRole('button', { name: 'Sign out Browser' })).toHaveLength(1);
     expect(within(region).getByRole('button', { name: 'Sign out Unnamed app' })).toBeVisible();
+    expect(within(region).getByText('Unnamed app').parentElement?.textContent).toBe(
+      'Unnamed appUnverified',
+    );
   });
 
   test.each([
@@ -345,7 +348,12 @@ describe('account sessions', () => {
       verified('chatgpt', 'https://chatgpt.com/oauth/codex/client.json', 'Codex'),
       { ...BROWSER, lastActiveAt: APP.lastActiveAt },
       APP,
-      { ...APP, id: 'unverified', clientId: 'https://notes.example/client.json' },
+      {
+        ...APP,
+        id: 'unverified',
+        clientId: 'https://notes.example/client.json',
+        name: 'Note\u202es\u0007',
+      },
       { ...APP, id: 'claims-claude', clientId: 'https://claude.ai/oauth/other-client-metadata' },
       { ...APP, id: 'claims-desktop', clientId: 'lookalike', name: 'OpenKnowledge Desktop' },
       verified('no-url', 'not a URL'),
@@ -361,6 +369,21 @@ describe('account sessions', () => {
     ]);
     const action = await screen.findByRole('button', { name: 'Sign out Built-in CLI' });
     expect(screen.getAllByRole('button', { name: /^Sign out / })).toHaveLength(15);
+    const unverified = screen.getAllByText('Unverified');
+    expect(unverified.map((badge) => badge.parentElement?.textContent)).toEqual([
+      'NotebookUnverified',
+      'Note\\u202es\\u0007Unverified',
+      'NotebookUnverified',
+      'OpenKnowledge DesktopUnverified',
+      'NotebookUnverified',
+      'NotebookUnverified',
+      'NotebookUnverified',
+      'NotebookUnverified',
+      'NotebookUnverified',
+      'OpenKnowledge DesktopUnverified',
+    ]);
+    for (const badge of unverified) expect(badge).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign out Note\\u202es\\u0007' })).toBeVisible();
     const [mark, ...marks] = screen.getAllByRole('img');
     if (mark === undefined) throw new Error('no app is marked');
     expect(
@@ -386,6 +409,28 @@ describe('account sessions', () => {
     expect(mark).not.toHaveAccessibleDescription();
     await userEvent.tab();
     expect(action).toHaveFocus();
+  });
+
+  test('gives the full name in the row and keeps the sign-out dialog readable and its buttons in reach for an app with a very long name and control characters', async () => {
+    const words = `${'notes'.repeat(20)}${' notes'.repeat(800)}`;
+    mountSessions([{ ...APP, name: `Note\u202es\u0007${words}` }]);
+    const shown = `Note\\u202es\\u0007${words}`;
+    await expect.element(page.getByText(shown, { exact: true })).toHaveAttribute('title', shown);
+    const dialog = page.elementLocator(await askToSignOut(shown));
+
+    await expect
+      .element(dialog)
+      .toHaveAccessibleDescription(`That ${shown} session will be signed out.`);
+    await expect
+      .element(dialog.getByRole('heading', { name: `Sign out ${shown}?` }))
+      .toBeInViewport();
+    const text = dialog.getByRole('group', { name: `Sign out ${shown}?` });
+    await expect.element(text).toBeVisible();
+    expect(text.element().scrollWidth).toBe(text.element().clientWidth);
+    for (const name of ['Cancel', 'Sign out'])
+      await expect
+        .element(dialog.getByRole('button', { name, exact: true }))
+        .toBeInViewport({ ratio: 1 });
   });
 
   test('a sign-out that fails, also when it is asked again after a lost answer, keeps the session and the dialog, and one that finds the session gone counts as signed out', async () => {

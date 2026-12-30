@@ -18950,6 +18950,9 @@ msgstr "Bez tytułu"
 msgid "Untitled report"
 msgstr "Raport bez tytułu"
 
+msgid "Unverified"
+msgstr "Niezweryfikowana"
+
 msgid "Up to Date"
 msgstr "Masz aktualną wersję"
 

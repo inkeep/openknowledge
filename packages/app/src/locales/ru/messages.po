@@ -18952,6 +18952,9 @@ msgstr "Без названия"
 msgid "Untitled report"
 msgstr "Отчёт без названия"
 
+msgid "Unverified"
+msgstr "Не проверено"
+
 msgid "Up to Date"
 msgstr "У вас последняя версия"
 

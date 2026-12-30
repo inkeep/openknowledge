@@ -18950,6 +18950,9 @@ msgstr "无标题"
 msgid "Untitled report"
 msgstr "未命名报告"
 
+msgid "Unverified"
+msgstr "未验证"
+
 msgid "Up to Date"
 msgstr "已是最新版本"
 

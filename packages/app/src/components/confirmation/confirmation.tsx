@@ -298,7 +298,7 @@ export function ConfirmationDialogContent({
           {title}
         </AlertDialogTitle>
         {description === undefined ? null : (
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+          <AlertDialogDescription className="wrap-anywhere">{description}</AlertDialogDescription>
         )}
       </AlertDialogHeader>
       {children}

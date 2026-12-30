@@ -4,6 +4,7 @@ import {
   REVIEWED_APP_HOSTS,
 } from '@inkeep/openknowledge-core/cloud-constants';
 import { knownRows } from '@inkeep/openknowledge-core/public-api';
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { plural } from '@lingui/core/macro';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -29,6 +30,7 @@ import {
   SettingsActionRow,
   SettingsActionRowSkeleton,
   SettingsRowLabel,
+  SettingsRowTruncatedText,
 } from '@/settings/kit/settings-action-row';
 import { SettingsSectionLayout } from '@/settings/kit/settings-section-layout';
 import { SettingsSearchLoading } from '@/settings/search/settings-search';
@@ -38,7 +40,7 @@ export function AccountSessionsSection({ accountId }: { readonly accountId: stri
   const { t, i18n } = useLingui();
   const sessionName = (session: AccountSession) =>
     session.kind === 'app'
-      ? session.name || t`Unnamed app`
+      ? escapeNameForDisplay(session.name || t`Unnamed app`)
       : browserSessionName(session.userAgent, {
           unknown: t`Browser`,
           on: (browser, os) => t`${browser} on ${os}`,
@@ -150,6 +152,7 @@ export function AccountSessionsSection({ accountId }: { readonly accountId: stri
             {groups.map((group) => {
               const { latest: session, name: label } = group;
               const mark = appMark(session);
+              const unverified = session.kind === 'app' && mark === null;
               const descriptionId = `${descriptionPrefix}-${session.id}`;
               return (
                 <SettingsActionRow
@@ -181,9 +184,14 @@ export function AccountSessionsSection({ accountId }: { readonly accountId: stri
                   <SettingsRowLabel
                     descriptionId={descriptionId}
                     label={
-                      session.current || mark !== null ? (
+                      session.current || unverified || mark !== null ? (
                         <span className="flex min-w-0 items-center gap-2">
-                          <span className="truncate">{label}</span>
+                          <SettingsRowTruncatedText>{label}</SettingsRowTruncatedText>
+                          {unverified && (
+                            <Badge variant="gray" size="sm">
+                              {t`Unverified`}
+                            </Badge>
+                          )}
                           {mark !== null && (
                             <Tooltip>
                               <TooltipTrigger
@@ -237,6 +245,7 @@ export function AccountSessionsSection({ accountId }: { readonly accountId: stri
           action={t`Sign out`}
           pendingAction={t`Signing out`}
           destructive
+          scrollableHeader
           pending={end.isPending}
           failure={end.isError ? t`Couldn't sign out. Try again.` : null}
           onConfirm={() => end.mutate(target.sessions)}

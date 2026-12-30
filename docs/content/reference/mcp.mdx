@@ -130,6 +130,13 @@ Authorize the hosted endpoint with OAuth. The client receives your current permi
 
 The endpoint accepts tokens issued for `/mcp` or `/v1`. An `/mcp` token can't call `/v1`. Supported scopes are `openid`, `profile`, `email` and `offline_access`. For `invalid_scope`, remove unsupported scopes or authorize the requested scopes. For `invalid_grant`, authorize again.
 
+An app that registers itself can leave out its name and links. If it sends them, OpenKnowledge keeps the values below and registers the app without the others. The registration response leaves out any name or link it didn't keep. When you approve an app without a name, it appears as **This app**. **Settings > Profile > Sessions** lists it as **Unnamed app** and labels every app that registers itself **Unverified**.
+
+| Field | Value kept |
+| --- | --- |
+| `client_name` | 1 to 80 Unicode code points after trimming, at least one of them visible. No control, line break, text direction, zero-width space or stray tag characters. OpenKnowledge, OpenKnowledge Desktop, OpenKnowledge CLI and Inkeep are reserved, compared after NFKC normalization and ignoring case, spaces and invisible characters. |
+| `client_uri`, `logo_uri`, `policy_uri`, `tos_uri` | An HTTPS URL. |
+
 ### Comments
 
 Use `comments` with `op.kind: "list"` to find threads. You need `can_comment` and page access to read or write cloud comments. Guest Viewers can't read or write comments. Synced text can still contain thread IDs and marked passages.

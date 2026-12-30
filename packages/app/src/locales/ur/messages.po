@@ -18950,6 +18950,9 @@ msgstr "بلا عنوان"
 msgid "Untitled report"
 msgstr "بلا عنوان رپورٹ"
 
+msgid "Unverified"
+msgstr "غیر تصدیق شدہ"
+
 msgid "Up to Date"
 msgstr "تازہ ترین ورژن موجود ہے"
 

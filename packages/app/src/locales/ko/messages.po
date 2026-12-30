@@ -18950,6 +18950,9 @@ msgstr "제목 없음"
 msgid "Untitled report"
 msgstr "제목 없는 보고서"
 
+msgid "Unverified"
+msgstr "미확인"
+
 msgid "Up to Date"
 msgstr "최신 상태"
 

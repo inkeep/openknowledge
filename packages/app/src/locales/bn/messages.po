@@ -18950,6 +18950,9 @@ msgstr "শিরোনামহীন"
 msgid "Untitled report"
 msgstr "শিরোনামহীন রিপোর্ট"
 
+msgid "Unverified"
+msgstr "যাচাই করা হয়নি"
+
 msgid "Up to Date"
 msgstr "সর্বশেষ সংস্করণ আছে"
 

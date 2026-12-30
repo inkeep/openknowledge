@@ -18950,6 +18950,9 @@ msgstr "بدون عنوان"
 msgid "Untitled report"
 msgstr "تقرير بلا عنوان"
 
+msgid "Unverified"
+msgstr "غير موثّق"
+
 msgid "Up to Date"
 msgstr "لديك أحدث إصدار"
 
