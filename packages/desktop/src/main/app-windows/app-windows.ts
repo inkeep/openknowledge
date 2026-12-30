@@ -1,6 +1,11 @@
-import { APP_SHELL_ORIGIN, APP_SHELL_SCHEME } from '@inkeep/openknowledge-core';
+import { APP_SHELL_ORIGIN, APP_SHELL_SCHEME, isAppShellAddress } from '@inkeep/openknowledge-core';
 import type { WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
-import type { BrowserWindowConstructorOptions, PermissionRequest, WebPreferences } from 'electron';
+import type {
+  BrowserWindowConstructorOptions,
+  PermissionCheckHandlerHandlerDetails,
+  PermissionRequest,
+  WebPreferences,
+} from 'electron';
 import type { OkDesktopWindowKind } from '../../shared/bridge-contract.ts';
 import { windowKindArg } from '../../shared/window-kind-arg.ts';
 import {
@@ -62,14 +67,22 @@ type PermissionRequestHandler = (
   details: PermissionRequest,
 ) => void;
 
-interface PermissionRequestSession {
+interface PermissionSession {
   setPermissionRequestHandler(handler: PermissionRequestHandler): void;
+  setPermissionCheckHandler(
+    handler: (
+      contents: unknown,
+      permission: string,
+      requestingOrigin: string,
+      details: PermissionCheckHandlerHandlerDetails,
+    ) => boolean,
+  ): void;
 }
 
 export type AppSession<Frame extends DisplayCaptureFrame> = AppAddressSession &
   CertificateVerifyingSession &
   EmbedRefererSession &
-  PermissionRequestSession &
+  PermissionSession &
   DisplayCaptureSession<Frame>;
 
 export interface LoadableAppWindow extends AppWindowHandle {
@@ -165,10 +178,32 @@ function installEmbedRefererRewriter(session: EmbedRefererSession): void {
   );
 }
 
-function installSystemHandOverRefusal(session: PermissionRequestSession): void {
-  // STOP: the one permission handler on the app session. It refuses every openExternal and notifications request, so an address reaches the system and a notification reaches the desktop only through main, and grants every other permission; a second setPermissionRequestHandler on this session replaces it, and a permission check handler would replace Electron's default check answers for every permission.
-  session.setPermissionRequestHandler((_contents, permission, callback) => {
-    callback(permission !== 'openExternal' && permission !== 'notifications');
+const APP_PAGE_PERMISSIONS: ReadonlySet<string> = new Set([
+  'clipboard-read',
+  'clipboard-sanitized-write',
+  'display-capture',
+  'fullscreen',
+  'persistent-storage',
+]);
+
+function allowsAppPermission(
+  permission: string,
+  { isMainFrame, requestingUrl }: PermissionCheckHandlerHandlerDetails,
+): boolean {
+  if (requestingUrl === undefined) return false;
+  if (!isMainFrame) return permission === 'fullscreen';
+  return isAppShellAddress(requestingUrl) && APP_PAGE_PERMISSIONS.has(permission);
+}
+
+function installAppPermissions(session: PermissionSession): void {
+  session.setPermissionRequestHandler((_contents, permission, callback, details) => {
+    callback(allowsAppPermission(permission, details));
+  });
+  session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) => {
+    // UPSTREAM(electron@45.8.2): a fileSystem check names no frame or URL, so only its origin identifies the page.
+    if (permission === 'fileSystem') return isAppShellAddress(requestingOrigin);
+    if (details.isMainFrame && !isAppShellAddress(requestingOrigin)) return false;
+    return allowsAppPermission(permission, details);
   });
 }
 
@@ -194,7 +229,7 @@ export function installAppWindows<
   deps.session.protocol.handle(APP_SHELL_SCHEME, deps.appAddress);
   installLocalEndpointCertificatePin(deps);
   installEmbedRefererRewriter(deps.session);
-  installSystemHandOverRefusal(deps.session);
+  installAppPermissions(deps.session);
   installOwnWindowDisplayCapture(deps.session, deps.displayCapture);
 
   return {

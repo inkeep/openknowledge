@@ -28,6 +28,7 @@ interface SessionRecord {
   readonly permissionHandlers: Array<
     Parameters<AppSession<Frame>['setPermissionRequestHandler']>[0]
   >;
+  readonly permissionChecks: Array<Parameters<AppSession<Frame>['setPermissionCheckHandler']>[0]>;
 }
 
 function sessionStandIn(): { session: AppSession<Frame>; record: SessionRecord } {
@@ -37,6 +38,7 @@ function sessionStandIn(): { session: AppSession<Frame>; record: SessionRecord }
     beforeSendHeaders: [],
     displayHandlers: [],
     permissionHandlers: [],
+    permissionChecks: [],
   };
   const session: AppSession<Frame> = {
     protocol: { handle: (scheme, handler) => record.handlers.set(scheme, handler) },
@@ -47,6 +49,7 @@ function sessionStandIn(): { session: AppSession<Frame>; record: SessionRecord }
     },
     setDisplayMediaRequestHandler: (handler) => record.displayHandlers.push(handler),
     setPermissionRequestHandler: (handler) => record.permissionHandlers.push(handler),
+    setPermissionCheckHandler: (handler) => record.permissionChecks.push(handler),
   };
   return { session, record };
 }
@@ -139,6 +142,7 @@ describe('the app session and the one way to make an app window', () => {
     expect(record.verifyProcs).toHaveLength(1);
     expect(record.displayHandlers).toHaveLength(1);
     expect(record.permissionHandlers).toHaveLength(1);
+    expect(record.permissionChecks).toHaveLength(1);
     expect(created).toHaveLength(1);
     expect(record.beforeSendHeaders.map((entry) => entry.urls)).toEqual([
       [
@@ -158,27 +162,112 @@ describe('the app session and the one way to make an app window', () => {
   });
 
   it.for([
-    { isMainFrame: true, requestingUrl: APP_ROOT_URL },
-    { isMainFrame: false, requestingUrl: 'https://example.com/video' },
+    {
+      isMainFrame: true,
+      requestingOrigin: 'ok-app://localhost/',
+      requestingUrl: `${APP_ROOT_URL}acme/handbook`,
+      allowAppPageOnly: true,
+      allowFullscreen: true,
+    },
+    {
+      isMainFrame: false,
+      requestingOrigin: 'https://example.com/',
+      requestingUrl: 'https://example.com/video',
+      allowAppPageOnly: false,
+      allowFullscreen: true,
+    },
+    {
+      isMainFrame: false,
+      requestingOrigin: 'ok-app://localhost/',
+      requestingUrl: APP_ROOT_URL,
+      allowAppPageOnly: false,
+      allowFullscreen: true,
+    },
+    {
+      isMainFrame: true,
+      requestingOrigin: 'ok-app://localhost.example/',
+      requestingUrl: 'ok-app://localhost.example/video',
+      allowAppPageOnly: false,
+      allowFullscreen: false,
+    },
   ])(
-    'refuses openExternal and notifications but allows fullscreen requests from $requestingUrl',
-    (details) => {
+    'limits permission requests and checks from $requestingUrl (main frame: $isMainFrame)',
+    ({ requestingOrigin, allowAppPageOnly, allowFullscreen, ...details }) => {
       const { record } = rig();
-      const decide = (permission: string) => {
+      const expectPermission = (permission: string, granted: boolean) => {
         const decisions: boolean[] = [];
         for (const handler of record.permissionHandlers) {
-          handler({}, permission, (granted) => decisions.push(granted), details);
+          handler({}, permission, (result) => decisions.push(result), details);
         }
-        return decisions;
+        expect(decisions, `request ${permission}`).toEqual([granted]);
+        const checks = record.permissionChecks.map((check) =>
+          check({}, permission, requestingOrigin, {
+            ...details,
+            embeddingOrigin: details.isMainFrame ? requestingOrigin : 'ok-app://localhost/',
+          }),
+        );
+        expect(checks, `check ${permission}`).toEqual([granted]);
       };
 
-      expect(decide('openExternal')).toEqual([false]);
-      expect(decide('notifications')).toEqual([false]);
-      expect(decide('fullscreen')).toEqual([true]);
-      expect(decide('media')).toEqual([true]);
-      expect(decide('clipboard-sanitized-write')).toEqual([true]);
+      expectPermission('openExternal', false);
+      expectPermission('notifications', false);
+      expectPermission('fullscreen', allowFullscreen);
+      expectPermission('clipboard-read', allowAppPageOnly);
+      expectPermission('clipboard-sanitized-write', allowAppPageOnly);
+      expectPermission('display-capture', allowAppPageOnly);
+      expectPermission('persistent-storage', allowAppPageOnly);
+      expectPermission('media', false);
+      expectPermission('geolocation', false);
+      expectPermission('hid', false);
+      expectPermission('serial', false);
+      expectPermission('usb', false);
+      expectPermission('midi', false);
+      expectPermission('pointerLock', false);
+      expectPermission('window-management', false);
+      expectPermission('unknown', false);
     },
   );
+
+  it.for([
+    { page: 'the app page', requestingOrigin: 'ok-app://localhost/', granted: true },
+    {
+      page: 'an outside page that fills the window',
+      requestingOrigin: 'https://example.com/',
+      granted: false,
+    },
+  ])(
+    'answers $granted when $page reads or saves a file the person chose',
+    ({ requestingOrigin, granted }) => {
+      const { record } = rig();
+      const answer = (fileAccessType: 'readable' | 'writable') =>
+        record.permissionChecks.map((check) =>
+          check(null, 'fileSystem', requestingOrigin, {
+            isMainFrame: false,
+            filePath: '/home/jane/board.excalidraw',
+            isDirectory: false,
+            fileAccessType,
+          }),
+        );
+      expect(answer('readable')).toEqual([granted]);
+      expect(answer('writable')).toEqual([granted]);
+    },
+  );
+
+  it('refuses permission checks without a requesting document', () => {
+    const { record } = rig();
+    const checks = record.permissionChecks.map((check) =>
+      check(null, 'fullscreen', APP_ROOT_URL, { isMainFrame: false }),
+    );
+    expect(checks).toEqual([false]);
+  });
+
+  it('refuses clipboard checks from an opaque origin even with an app URL', () => {
+    const { record } = rig();
+    const checks = record.permissionChecks.map((check) =>
+      check({}, 'clipboard-read', '', { isMainFrame: true, requestingUrl: APP_ROOT_URL }),
+    );
+    expect(checks).toEqual([false]);
+  });
 
   it('makes a window on the session with its kind, registers it and only then loads the app', () => {
     const { appWindows, session, windows } = rig();
