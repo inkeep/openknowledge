@@ -32,6 +32,7 @@ import {
 } from '@/lib/page-account';
 import { toast } from '@/lib/toast';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
+import { withoutQuoteFrames } from '../../../../test-support/agent-quote.test-helper.ts';
 import { claimCommentAgentLaunch, listCommentAgentLaunches } from './comment-agent-launches';
 import { startRequestedCommentAgents, takeRequestBrain } from './comment-agent-requests';
 import { readCommentThread } from './v1-client';
@@ -572,7 +573,7 @@ describe('what the agent is told', () => {
       messages: [{ ...request, resolvedMentions: people }],
     });
 
-    expect(prompt).toContain(`:\n\n${told}\n\n`);
+    expect(withoutQuoteFrames(prompt, 1)).toContain(`:\n\n${told}\n\n`);
     expect(prompt).not.toContain('Earlier in the thread');
   });
 
@@ -581,7 +582,9 @@ describe('what the agent is told', () => {
 
     const prompt = await promptFor(thread, -2);
 
-    expect(prompt).toContain('Earlier in the thread:\n\n> Dana: This is out of date.\n\n');
+    expect(withoutQuoteFrames(prompt, 2)).toContain(
+      'Earlier in the thread:\n\n> Dana: This is out of date.\n\n',
+    );
     expect(prompt).not.toContain('Any news?');
   });
 
@@ -727,7 +730,8 @@ describe('a request on a Cloud brain in a Desktop window', () => {
     const created = (id: string) => host.created.find(({ agent }) => agent.id === id);
     expect(host.created).toHaveLength(2);
     expect(reads).toEqual(Array(2).fill(`/v1/brains/${DOCS.id}/comments/${thread.id}`));
-    expect(created('codex-acp')).toEqual({
+    const codex = created('codex-acp') ?? expect.unreachable('the Codex chat started');
+    expect({ ...codex, prompt: withoutQuoteFrames(codex.prompt ?? '', 3) }).toEqual({
       agent: { source: 'registry', id: 'codex-acp' },
       commentThreadId: thread.id,
       documentPath: 'pricing/plans.md',

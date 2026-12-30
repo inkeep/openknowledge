@@ -9,7 +9,7 @@ import {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
   type CommentMention,
-  passageNoteForAgent,
+  passageNotePlainText,
   serializeCommentDraft,
 } from '@inkeep/openknowledge-core/comments-api';
 import type { CommentRichDraft } from '@/comments/comment-rich-text';
@@ -88,7 +88,7 @@ export function outgoingMessage(
     if (part.kind !== 'blob' || part.note === undefined) return part;
     const { note, noteMentions = [], ...passage } = part;
     if (isValidPassageNote(note) && isValidPassageNoteMentions(noteMentions)) return part;
-    paragraphs.push(passageNoteForAgent(note, noteMentions));
+    paragraphs.push(passageNotePlainText(note, noteMentions));
     return passage;
   });
   return { text: paragraphs.join('\n\n'), attachments };

@@ -11,6 +11,7 @@ import {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { passageNoteForAgent } from '@inkeep/openknowledge-core/comments-api';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { nameForAgent, quotedContext, rewriteForAgent } from '@inkeep/openknowledge-core/handoff';
 import { fileRouteOfName, isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import { assetContentTypeForPath } from '../services/asset-classification.ts';
 
@@ -21,7 +22,7 @@ function mimeTypeOf(path: string): string | null {
 }
 
 function fileUri(absPath: string): string {
-  return pathToFileURL(absPath).href;
+  return pathToFileURL(absPath).href.replaceAll('$', '%24').replaceAll('@', '%40');
 }
 
 const EMBED_MAX_BYTES = 512 * 1024;
@@ -48,6 +49,10 @@ export type ConversionDeps = ConversionDepsCommon &
         readonly readDocText?: never;
       }
   );
+
+function linkName(name: string): string {
+  return rewriteForAgent(name).text;
+}
 
 function passageProvenance(part: AttachmentPart & { readonly kind: 'blob' }): string | null {
   if (part.source === undefined) return null;
@@ -137,10 +142,11 @@ export async function partToBlock(
       };
     }
     if (capabilities?.embeddedContext !== true) {
+      const attachment = `--- Attachment: ${part.name} ---\n${part.data}\n--- End attachment ---`;
       return {
         block: {
           type: 'text',
-          text: `\n\n--- Attachment: ${part.name} ---\n${part.data}\n--- End attachment ---`,
+          text: `\n\n${quotedContext(attachment, 'attachment')}`,
         },
       };
     }
@@ -157,7 +163,7 @@ export async function partToBlock(
         type: 'resource',
         resource: {
           uri,
-          text: part.data,
+          text: quotedContext(part.data, 'attachment'),
           ...(part.mimeType !== '' ? { mimeType: part.mimeType } : {}),
         },
       },
@@ -179,7 +185,7 @@ export async function partToBlock(
           deps.attachmentSources === 'embedded'
             ? `openknowledge:///${target.rel.split('/').map(encodeURIComponent).join('/')}`
             : fileUri(target.abs),
-        name: target.rel,
+        name: linkName(target.rel),
         ...(mimeType !== null ? { mimeType } : {}),
       },
     };
@@ -196,7 +202,7 @@ export async function partToBlock(
       block: {
         type: 'resource_link',
         uri: fileUri(abs),
-        name: part.name || basename(part.path) || part.path,
+        name: linkName(part.name || basename(part.path) || part.path),
         mimeType: 'inode/directory',
       },
     };
@@ -223,7 +229,7 @@ export async function partToBlock(
   }
 
   const mimeType = mimeTypeOf(part.path);
-  const name = part.name || basename(part.path) || part.path;
+  const name = linkName(part.name || basename(part.path) || part.path);
   const uri = fileUri(abs);
 
   const canEmbedText =
@@ -252,7 +258,7 @@ export async function partToBlock(
       type: 'resource',
       resource: {
         uri,
-        text,
+        text: quotedContext(text, 'attachment'),
         ...(mimeType !== null ? { mimeType } : {}),
       },
     },
@@ -277,7 +283,7 @@ async function docPartToBlock(
   }
   const sizeBytes = Buffer.byteLength(text, 'utf8');
   const mimeType = mimeTypeOf(part.path);
-  const name = part.name || basename(part.path) || part.path;
+  const name = linkName(part.name || basename(part.path) || part.path);
   const uri = fileUri(abs);
   if (capabilities?.embeddedContext !== true || sizeBytes > EMBED_MAX_BYTES) {
     return {
@@ -295,7 +301,7 @@ async function docPartToBlock(
       type: 'resource',
       resource: {
         uri,
-        text,
+        text: quotedContext(text, 'attachment'),
         ...(mimeType !== null ? { mimeType } : {}),
       },
     },
@@ -325,11 +331,13 @@ export async function buildPromptBlocks(
     }
     if (part.kind === 'project-file' && part.open === true) {
       const label = fileRouteOfName(part.path) === 'page' ? 'Open page' : 'Open file';
-      openMarker = `${label}: [${part.name || part.path}](${part.path})`;
+      openMarker = nameForAgent(`${label}: [${part.name || part.path}](${part.path})`);
     } else if (part.kind === 'file' || part.kind === 'folder' || part.kind === 'project-file') {
-      markers.add(`[${part.name || part.path}](${promptPath(part, part.path, deps)})`);
+      const link = `[${part.name || part.path}](${promptPath(part, part.path, deps)})`;
+      markers.add(nameForAgent(link));
     } else if (part.path !== undefined) {
-      markers.add(pathMarker(part, part.path, deps));
+      const marker = pathMarker(part, part.path, deps);
+      markers.add(isAbsolute(part.path) ? marker : nameForAgent(marker));
     }
     if (part.kind !== 'path' && !(part.kind === 'image' && outcome.block.type === 'text')) {
       contentBlocks.push(outcome.block);
@@ -339,7 +347,7 @@ export async function buildPromptBlocks(
         ? passageProvenance(part)
         : null;
     if (provenance !== null) {
-      contentBlocks.push({ type: 'text', text: `\n\n${provenance}` });
+      contentBlocks.push({ type: 'text', text: `\n\n${nameForAgent(provenance)}` });
     }
     const note = part.kind === 'blob' ? passageNoteText(part.note) : undefined;
     if (part.kind === 'blob' && note !== undefined) {

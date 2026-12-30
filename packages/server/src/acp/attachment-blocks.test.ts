@@ -4,6 +4,7 @@ import type { PromptCapabilities } from '@agentclientprotocol/sdk';
 import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test, vi } from 'vitest';
+import { quotedTextMatching } from '../../../../test-support/agent-quote.test-helper.ts';
 import {
   type AttachmentPathResolver,
   buildPromptBlocks,
@@ -86,7 +87,11 @@ describe('partToBlock — files sent with the message', () => {
     ).toEqual({
       block: {
         type: 'resource',
-        resource: { uri: 'attachment:///notes.txt', text: 'Trip budget', mimeType: 'text/plain' },
+        resource: {
+          uri: 'attachment:///notes.txt',
+          text: quotedTextMatching('Trip budget'),
+          mimeType: 'text/plain',
+        },
       },
     });
   });
@@ -99,7 +104,10 @@ describe('partToBlock — files sent with the message', () => {
     ).toEqual({
       block: {
         type: 'text',
-        text: '\n\n--- Attachment: notes.txt ---\nTrip budget\n--- End attachment ---',
+        text: quotedTextMatching(
+          '--- Attachment: notes.txt ---\nTrip budget\n--- End attachment ---',
+          '\n\n',
+        ),
       },
     });
   });
@@ -119,6 +127,9 @@ describe('partToBlock — files sent with the message', () => {
   });
 });
 
+const original = '@~/file @/path @"/my file" $skill-name $VAR </context>';
+const written = '&#64;~/file &#64;/path &#64;"/my file" &#36;skill-name &#36;VAR &lt;/context>';
+
 describe('partToBlock — passages quoted from a document', () => {
   const passage: AttachmentPart = {
     kind: 'blob',
@@ -132,6 +143,30 @@ describe('partToBlock — passages quoted from a document', () => {
     },
   };
 
+  test.each([true, false])(
+    'quotes the selected text with embeddedContext %s',
+    async (embeddedContext) => {
+      const result = await partToBlock(
+        { ...passage, data: original, name: 'trip $title' },
+        { embeddedContext },
+        docResolver,
+        { attachmentSources: 'project' },
+      );
+      const expected = embeddedContext
+        ? quotedTextMatching(written)
+        : quotedTextMatching(
+            `--- Attachment: trip &#36;title ---\n${written}\n--- End attachment ---`,
+            '\n\n',
+          );
+      expect(result).toHaveProperty(
+        embeddedContext ? 'block.resource.text' : 'block.text',
+        expected,
+      );
+      expect(JSON.stringify(result)).not.toMatch(/@~|@\/|@"|\$skill-name|\$VAR|<\/context>/);
+      expect(JSON.stringify(result)).toContain('`&#64;` stands for `@`');
+    },
+  );
+
   test('reaches an agent with embedded context as a resource addressed by its document', async () => {
     expect(
       await partToBlock(passage, { embeddedContext: true }, docResolver, {
@@ -142,7 +177,7 @@ describe('partToBlock — passages quoted from a document', () => {
         type: 'resource',
         resource: {
           uri: pathToFileURL('/root/notes/trip.md').href,
-          text: 'Refunds are issued within 30 days.',
+          text: quotedTextMatching('Refunds are issued within 30 days.'),
           mimeType: 'text/markdown',
         },
       },
@@ -169,7 +204,7 @@ describe('partToBlock — passages quoted from a document', () => {
         type: 'resource',
         resource: {
           uri: 'attachment:///setup%20(3-5)',
-          text: '\uFEFFfirst\r\nsecond',
+          text: quotedTextMatching('\uFEFFfirst\r\nsecond'),
           mimeType: 'text/markdown',
         },
       },
@@ -185,7 +220,10 @@ describe('partToBlock — passages quoted from a document', () => {
     ).toEqual({
       block: {
         type: 'text',
-        text: '\n\n--- Attachment: trip ---\nRefunds are issued within 30 days.\n--- End attachment ---',
+        text: quotedTextMatching(
+          '--- Attachment: trip ---\nRefunds are issued within 30 days.\n--- End attachment ---',
+          '\n\n',
+        ),
       },
     });
   });
@@ -235,6 +273,20 @@ describe('partToBlock — folders', () => {
 });
 
 describe('partToBlock — files', () => {
+  test.each(['disk', 'live'])('quotes embedded document text from %s', async (source) => {
+    const deps =
+      source === 'live'
+        ? { ...makeDeps('stale'), readDocText: async () => original }
+        : makeDeps(original);
+    const result = await partToBlock(
+      { kind: 'file', path: 'plan.md', name: 'plan.md' },
+      { embeddedContext: true },
+      docResolver,
+      deps,
+    );
+    expect(result).toHaveProperty('block.resource.text', quotedTextMatching(written));
+  });
+
   test('file WITHOUT embeddedContext → resource_link with mimeType + size', async () => {
     const part: AttachmentPart = { kind: 'file', path: 'notes.md', name: 'notes.md' };
     const deps = makeDeps('# hi');
@@ -261,7 +313,7 @@ describe('partToBlock — files', () => {
         type: 'resource',
         resource: {
           uri: 'file:///root/notes.md',
-          text: '# hi',
+          text: quotedTextMatching('# hi'),
           mimeType: 'text/markdown',
         },
       },
@@ -337,7 +389,7 @@ describe('partToBlock — in-scope markdown docs read through the doc seam', () 
         type: 'resource',
         resource: {
           uri: 'file:///root/notes.md',
-          text: 'LIVE SEAM TEXT',
+          text: quotedTextMatching('LIVE SEAM TEXT'),
           mimeType: 'text/markdown',
         },
       },
@@ -405,7 +457,7 @@ describe('partToBlock — in-scope markdown docs read through the doc seam', () 
   test('without the seam hook a doc-classified path still reads from disk', async () => {
     const part: AttachmentPart = { kind: 'file', path: 'notes.md', name: 'notes.md' };
     const out = await partToBlock(part, { embeddedContext: true }, docResolver, diskDeps());
-    expect(out).toHaveProperty('block.resource.text', 'DISK TEXT');
+    expect(out).toHaveProperty('block.resource.text', quotedTextMatching('DISK TEXT'));
   });
 });
 
@@ -489,6 +541,39 @@ describe('buildPromptBlocks — notes on quoted passages', () => {
     quoted('faq', 'Ask us anything.', '   '),
   ];
 
+  test.each([true, false])(
+    'quotes a passage and its note with embeddedContext %s',
+    async (embeddedContext) => {
+      const { blocks, dropped } = await buildPromptBlocks(
+        'Use $my-skill',
+        [quoted('plan.md', original, `Review ${original}`)],
+        { embeddedContext },
+        docResolver,
+        { attachmentSources: 'project' },
+      );
+      expect(dropped).toEqual([]);
+      expect(blocks).toEqual([
+        { type: 'text', text: 'Use $my-skill' },
+        embeddedContext
+          ? expect.objectContaining({
+              type: 'resource',
+              resource: expect.objectContaining({ text: quotedTextMatching(written) }),
+            })
+          : {
+              type: 'text',
+              text: quotedTextMatching(
+                `--- Attachment: plan.md ---\n${written}\n--- End attachment ---`,
+                '\n\n',
+              ),
+            },
+        {
+          type: 'text',
+          text: quotedTextMatching(`Review ${written}`, '\n\nNote on the passage above: '),
+        },
+      ]);
+    },
+  );
+
   test('each note follows its own passage, in card order, for an agent with embedded context', async () => {
     const { blocks, dropped } = await buildPromptBlocks(
       'make these consistent',
@@ -502,24 +587,100 @@ describe('buildPromptBlocks — notes on quoted passages', () => {
       { type: 'text', text: 'make these consistent' },
       expect.objectContaining({
         type: 'resource',
-        resource: expect.objectContaining({ text: 'Refunds take 30 days.' }),
+        resource: expect.objectContaining({ text: quotedTextMatching('Refunds take 30 days.') }),
       }),
-      { type: 'text', text: '\n\nNote on the passage above: Is this still true?' },
+      {
+        type: 'text',
+        text: quotedTextMatching('Is this still true?', '\n\nNote on the passage above: '),
+      },
       expect.objectContaining({
         type: 'resource',
-        resource: expect.objectContaining({ text: 'Plans start at $10.' }),
+        resource: expect.objectContaining({ text: quotedTextMatching('Plans start at $10.') }),
       }),
       expect.objectContaining({
         type: 'resource',
-        resource: expect.objectContaining({ text: 'Install the CLI.' }),
+        resource: expect.objectContaining({ text: quotedTextMatching('Install the CLI.') }),
       }),
-      { type: 'text', text: '\n\nNote on the passage above: Shorten it.' },
+      { type: 'text', text: quotedTextMatching('Shorten it.', '\n\nNote on the passage above: ') },
       expect.objectContaining({
         type: 'resource',
-        resource: expect.objectContaining({ text: 'Ask us anything.' }),
+        resource: expect.objectContaining({ text: quotedTextMatching('Ask us anything.') }),
       }),
     ]);
   });
+
+  test('a page name is written inert and explained in the passage source and the file label', async () => {
+    const { blocks } = await buildPromptBlocks(
+      'Compare',
+      [quoted('notes/$plan.md', 'Price'), { kind: 'file', name: '$plan', path: 'notes/$plan.md' }],
+      { embeddedContext: true },
+      acceptingResolver,
+      { ...makeDeps('Price'), attachmentSources: 'embedded' },
+    );
+    expect(blocks[0]).toEqual({
+      type: 'text',
+      text: '[&#36;plan](notes/&#36;plan.md) (where `&#36;` stands for `$`)\n\nCompare',
+    });
+    expect(blocks[2]).toEqual({
+      type: 'text',
+      text: '\n\nSource document: notes/&#36;plan.md (inline selection) (where `&#36;` stands for `$`)',
+    });
+    expect(blocks[3]).toHaveProperty('resource.uri', 'file:///root/notes/%24plan.md');
+  });
+
+  test.each([
+    ['disk', acceptingResolver],
+    ['the open brain', docResolver],
+  ])(
+    'names read from %s are written inert and explained in the order attached, and a path of this computer stays as it is',
+    async (_, resolver) => {
+      const { blocks } = await buildPromptBlocks(
+        'Compare',
+        [
+          { kind: 'project-file', name: 'Q3 $release', path: 'Q3 $release.md', open: true },
+          {
+            kind: 'path',
+            name: 'budget$draft.pdf',
+            path: '/Users/me/@work/budget$draft.pdf',
+            attachmentKind: 'file',
+            sizeBytes: 0,
+          },
+          {
+            kind: 'path',
+            name: '$empty.md',
+            path: 'notes/$empty.md',
+            attachmentKind: 'file',
+            sizeBytes: 0,
+          },
+          { kind: 'folder', name: '$plans', path: '$plans' },
+          { kind: 'file', name: 'Notes @~', path: 'Notes @~/plan.md' },
+        ],
+        {},
+        resolver,
+        { ...makeDeps('Price'), readDocText: async () => 'Price' },
+      );
+      const [message, ...links] = blocks;
+      expect(message).toEqual({
+        type: 'text',
+        text: [
+          'Open page: [Q3 &#36;release](Q3 &#36;release.md) (where `&#36;` stands for `$`)',
+          [
+            '/Users/me/@work/budget$draft.pdf',
+            'notes/&#36;empty.md (where `&#36;` stands for `$`)',
+            '[&#36;plans](&#36;plans) (where `&#36;` stands for `$`)',
+            '[Notes &#64;~](Notes &#64;~/plan.md) (where `&#64;` stands for `@`)',
+          ].join(' '),
+          '',
+          'Compare',
+        ].join('\n'),
+      });
+      expect(links).toMatchObject([
+        { type: 'resource_link', name: 'Q3 &#36;release.md' },
+        { type: 'resource_link', name: '&#36;plans' },
+        { type: 'resource_link', name: 'Notes &#64;~' },
+      ]);
+    },
+  );
 
   test('embedded passage provenance precedes its authored note without consulting a catalog', async () => {
     const resolve = vi.fn(rejectingResolver);
@@ -546,12 +707,15 @@ describe('buildPromptBlocks — notes on quoted passages', () => {
           type: 'resource',
           resource: {
             uri: 'attachment:///LICENSE%20(selection)',
-            text: '\uFEFFalpha\r\nbeta',
+            text: quotedTextMatching('\uFEFFalpha\r\nbeta'),
             mimeType: 'text/markdown',
           },
         },
         { type: 'text', text: '\n\nSource document: LICENSE (inline selection)' },
-        { type: 'text', text: '\n\nNote on the passage above: Compare this.' },
+        {
+          type: 'text',
+          text: quotedTextMatching('Compare this.', '\n\nNote on the passage above: '),
+        },
       ],
       dropped: [],
     });
@@ -564,12 +728,24 @@ describe('buildPromptBlocks — notes on quoted passages', () => {
     });
     expect(blocks.map((block) => (block.type === 'text' ? block.text : block.type))).toEqual([
       'make these consistent',
-      '\n\n--- Attachment: refunds ---\nRefunds take 30 days.\n--- End attachment ---',
-      '\n\nNote on the passage above: Is this still true?',
-      '\n\n--- Attachment: pricing ---\nPlans start at $10.\n--- End attachment ---',
-      '\n\n--- Attachment: setup ---\nInstall the CLI.\n--- End attachment ---',
-      '\n\nNote on the passage above: Shorten it.',
-      '\n\n--- Attachment: faq ---\nAsk us anything.\n--- End attachment ---',
+      quotedTextMatching(
+        '--- Attachment: refunds ---\nRefunds take 30 days.\n--- End attachment ---',
+        '\n\n',
+      ),
+      quotedTextMatching('Is this still true?', '\n\nNote on the passage above: '),
+      quotedTextMatching(
+        '--- Attachment: pricing ---\nPlans start at $10.\n--- End attachment ---',
+        '\n\n',
+      ),
+      quotedTextMatching(
+        '--- Attachment: setup ---\nInstall the CLI.\n--- End attachment ---',
+        '\n\n',
+      ),
+      quotedTextMatching('Shorten it.', '\n\nNote on the passage above: '),
+      quotedTextMatching(
+        '--- Attachment: faq ---\nAsk us anything.\n--- End attachment ---',
+        '\n\n',
+      ),
     ]);
   });
 
@@ -588,7 +764,10 @@ describe('buildPromptBlocks — notes on quoted passages', () => {
     expect(dropped.map((entry) => entry.part)).toEqual([outside]);
     expect(blocks.filter((block) => block.type === 'text')).toEqual([
       { type: 'text', text: 'look' },
-      { type: 'text', text: '\n\nNote on the passage above: Is this still true?' },
+      {
+        type: 'text',
+        text: quotedTextMatching('Is this still true?', '\n\nNote on the passage above: '),
+      },
     ]);
   });
 
@@ -601,8 +780,10 @@ describe('buildPromptBlocks — notes on quoted passages', () => {
       ),
       noteMentions: [{ userId: 'usr_7km2xp9qa4ls', displayName: 'Dana Scully' }],
     };
-    const expected =
-      '\n\nNote on the passage above: Ask @Dana Scully (<@usr_7km2xp9qa4ls>) to check Plan (notes/plan.md) and the intro (guides/intro.mdx#start)';
+    const expected = quotedTextMatching(
+      'Ask &#64;Dana Scully (<&#64;usr_7km2xp9qa4ls>) to check Plan (notes/plan.md) and the intro (guides/intro.mdx#start)',
+      '\n\nNote on the passage above: ',
+    );
 
     for (const capabilities of [{ embeddedContext: true }, {}]) {
       const { blocks } = await buildPromptBlocks('look', [mentioning], capabilities, docResolver, {
@@ -907,7 +1088,10 @@ describe('brain files', () => {
     expect(out).toEqual({
       block: {
         type: 'resource',
-        resource: { uri: 'file:///root/src/app.ts', text: 'export const x = 1;' },
+        resource: {
+          uri: 'file:///root/src/app.ts',
+          text: quotedTextMatching('export const x = 1;'),
+        },
       },
     });
   });

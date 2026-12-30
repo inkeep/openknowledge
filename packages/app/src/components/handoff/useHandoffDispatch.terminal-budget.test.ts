@@ -8,6 +8,7 @@ import {
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { toast } from '@/lib/toast';
+import { withoutQuoteFrames } from '../../../../../test-support/agent-quote.test-helper.ts';
 import { desktopTerminalLaunch } from './DesktopTerminalLaunchProvider';
 import { subscribeToTerminalLaunchRequests } from './terminal-launch-events';
 import {
@@ -225,7 +226,15 @@ describe('a request longer than a command line can carry', () => {
     );
 
     expect(heard).toEqual([taken]);
-    expect(shown.mock.calls).toMatchObject(says.map((notice) => [notice]));
+    const notices = shown.mock.calls.map(([notice]) =>
+      input.compose?.scope === 'doc' &&
+      input.compose.selection?.kind === 'anchor' &&
+      'copyDetail' in notice &&
+      notice.copyDetail !== undefined
+        ? [{ ...notice, copyDetail: withoutQuoteFrames(notice.copyDetail, 1) }]
+        : [notice],
+    );
+    expect(notices).toMatchObject(says.map((notice) => [notice]));
   });
 });
 

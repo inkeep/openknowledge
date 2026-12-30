@@ -30,6 +30,7 @@ export {
   type PassageNotePart,
   passageNoteForAgent,
   passageNoteParts,
+  passageNotePlainText,
 } from './comments/passage-note-parts.ts';
 export {
   stepThreadStatus,

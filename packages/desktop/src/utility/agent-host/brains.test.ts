@@ -46,6 +46,7 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { type AcpThreadManager, registryPlatformKey } from '@inkeep/openknowledge-server';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { quotedTextMatching } from '../../../../../test-support/agent-quote.test-helper.ts';
 import { outsideTempDir } from '../../../../../test-support/temp-dir.test-helper.ts';
 import {
   type AgentBrainIdentity,
@@ -2784,8 +2785,8 @@ test('one prompt reads all its attachments from the folder current when conversi
   await rig.ready(threadId);
   expect(JSON.parse(await readFile(prompt, 'utf8'))).toMatchObject([
     { type: 'text' },
-    { type: 'resource', resource: { text: 'original first.md' } },
-    { type: 'resource', resource: { text: 'original second.md' } },
+    { type: 'resource', resource: { text: quotedTextMatching('original first.md') } },
+    { type: 'resource', resource: { text: quotedTextMatching('original second.md') } },
     ATTACHED_OPENKNOWLEDGE_SKILL,
   ]);
 }, 60_000);
@@ -2866,7 +2867,7 @@ test.each(['new', 'active'])(
       expect.objectContaining({ type: 'text' }),
       expect.objectContaining({
         type: 'resource',
-        resource: expect.objectContaining({ text: 'current' }),
+        resource: expect.objectContaining({ text: quotedTextMatching('current') }),
       }),
       ATTACHED_OPENKNOWLEDGE_SKILL,
     ]);
@@ -2939,12 +2940,15 @@ test('a desktop passage stays embedded with exact bytes and source provenance', 
         type: 'resource',
         resource: {
           uri: 'attachment:///setup%20(3-5)',
-          text: '\uFEFFalpha\r\nbeta',
+          text: quotedTextMatching('\uFEFFalpha\r\nbeta'),
           mimeType: 'text/markdown',
         },
       },
       { type: 'text', text: '\n\nSource document: guides/setup (lines 3-5)' },
-      { type: 'text', text: '\n\nNote on the passage above: Compare this.' },
+      {
+        type: 'text',
+        text: quotedTextMatching('Compare this.', '\n\nNote on the passage above: '),
+      },
     ]);
   } finally {
     await rig.close();

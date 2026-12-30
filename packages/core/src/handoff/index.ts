@@ -36,6 +36,8 @@ export {
   withBrainName,
   withSkillPointer,
 } from './prompt-composer.ts';
+export { quotedContext } from './quoted-context.ts';
+export { nameForAgent, rewriteForAgent } from './quoted-text.ts';
 export {
   BRACKETED_PASTE_DISABLE_MARKER,
   BRACKETED_PASTE_ENABLE_MARKER,
