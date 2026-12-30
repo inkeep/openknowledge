@@ -1591,8 +1591,8 @@ test('a cross-site page with no Origin cannot make the registry routes preview o
     sameOrigin: await statuses({ 'sec-fetch-site': 'same-origin' }),
     nonBrowser: await statuses({}),
   }).toEqual({
-    crossSite: { preview: 400, discover: 400 },
-    sameSite: { preview: 400, discover: 400 },
+    crossSite: { preview: 403, discover: 403 },
+    sameSite: { preview: 403, discover: 403 },
     sameOrigin: { preview: 400, discover: 400 },
     nonBrowser: { preview: 400, discover: 400 },
   });

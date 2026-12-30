@@ -33,25 +33,60 @@ describe('local v1 API documentation', () => {
 });
 
 describe('local v1 skill registry', () => {
-  test.each([
+  const readPaths = [
     '/v1/skill-registry/search?query=trips',
     '/v1/skill-registry?limit=5',
     '/v1/skill-registry/skill?source=acme/tools&name=writer',
     '/v1/skill-registry/skill?source=acme/tools&name=writer&includeContent=true',
     '/v1/skill-registry/discover?source=acme/tools',
-  ])('serves %s as an account read, answering a skills.sh outage as retryable', async (path) => {
-    const { app } = await fixture({
-      fetch: async () => {
-        throw new TypeError('fetch failed');
-      },
-    });
-    const response = await app.request(path, {
-      headers: { 'openknowledge-connection-type': 'cli' },
-    });
-    expect(response.status).toBe(503);
-    expect(response.headers.get('retry-after')).not.toBeNull();
-    expect(await response.json()).toMatchObject({ code: 'REGISTRY_UNREACHABLE' });
+  ];
+
+  test.each(['cross-site', 'same-site'])(
+    'refuses %s reads without Origin or connection type before contacting skills.sh',
+    async (site) => {
+      const upstream = vi.fn<typeof fetch>(async () => Response.json({ skills: [] }));
+      const { app } = fixture({ fetch: upstream });
+      for (const path of readPaths) {
+        const response = await app.request(path, { headers: { 'sec-fetch-site': site } });
+        expect(response.status, path).toBe(403);
+        expect(await response.json(), path).toMatchObject({ code: 'FORBIDDEN' });
+      }
+      expect(upstream).not.toHaveBeenCalled();
+      expect((await app.request('/v1/skill-registry/search?query=trips')).status).toBe(200);
+      expect(upstream).toHaveBeenCalled();
+    },
+  );
+
+  test.each<[string, Record<string, string>]>([
+    ['a same-origin page', { 'sec-fetch-site': 'same-origin' }],
+    ['the desktop app', { 'sec-fetch-site': 'cross-site', origin: 'ok-app://localhost' }],
+    ['a native client without fetch metadata', {}],
+    [
+      'a client with a connection type',
+      { 'sec-fetch-site': 'cross-site', [CONNECTION_TYPE_HEADER]: 'cli' },
+    ],
+  ])('admits a search from %s', async (_client, headers) => {
+    const { app } = fixture({ fetch: async () => Response.json({ skills: [] }) });
+    const response = await app.request('/v1/skill-registry/search?query=trips', { headers });
+    expect(response.status).toBe(200);
   });
+
+  test.each(readPaths)(
+    'serves %s as an account read, answering a skills.sh outage as retryable',
+    async (path) => {
+      const { app } = await fixture({
+        fetch: async () => {
+          throw new TypeError('fetch failed');
+        },
+      });
+      const response = await app.request(path, {
+        headers: { 'openknowledge-connection-type': 'cli' },
+      });
+      expect(response.status).toBe(503);
+      expect(response.headers.get('retry-after')).not.toBeNull();
+      expect(await response.json()).toMatchObject({ code: 'REGISTRY_UNREACHABLE' });
+    },
+  );
 
   test.each([
     ['/search?query=trips', 1],

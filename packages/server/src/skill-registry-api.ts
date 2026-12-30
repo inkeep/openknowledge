@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { fetchWebsiteSkill } from '@inkeep/openknowledge-core/server';
 import { implement } from '@orpc/server';
 import { Hono } from 'hono';
+import { crossSiteWithoutOrigin } from './api-origin.ts';
 import {
   type BrainAuthorizationOptions,
   brainAuthorization,
@@ -38,7 +39,14 @@ export function createSkillRegistryApi(options: {
   const authorized = brainAuthorization({
     authorize: options.authorize ?? localBrainAuthorizer(brainId),
   });
-  const api = os.use(authorized).use(options.semantics ?? withoutLocalCallSemantics);
+  const api = os
+    .use(async ({ context, errors, next }) => {
+      if (crossSiteWithoutOrigin((name) => context.request.headers.get(name) ?? undefined))
+        throw errors.FORBIDDEN({ message: 'A page on another origin sent this request.' });
+      return next();
+    })
+    .use(authorized)
+    .use(options.semantics ?? withoutLocalCallSemantics);
   const registry = createSkillRegistryReader(
     {
       registry: options.fetch ?? ((input, init) => fetch(input, init)),
