@@ -783,6 +783,35 @@ async function chooseFromTheKeyboard(editor: Editor, options: string, item: stri
   await expect.poll(() => editor.view.hasFocus()).toBe(true);
 }
 
+test.each([
+  {
+    item: 'Insert row above',
+    beside: 'City',
+    rows: ['| City | Cost |', '| :--- | ---: |', '| Lima | 40 |'],
+    saved: ['| Rome | 55 |', '| :--- | ---: |', '| City | Cost |', '| Lima | 40 |'],
+  },
+  {
+    item: 'Insert row below',
+    beside: 'Lima',
+    rows: ['| City | Cost |', '| :--- | ---: |', '| Lima |'],
+    saved: ['| City | Cost |', '| :--- | ---: |', '| Lima |  |', '| Rome | 55 |'],
+  },
+])(
+  '$item at "$beside" gives the new cells the alignment of their columns',
+  async ({ item, beside, rows, saved }) => {
+    const ready = Promise.withResolvers<Editor>();
+    renderWithI18n(<TableEditor onReady={ready.resolve} source={rows.join('\n')} />);
+    const editor = await ready.promise;
+    await placeCaretAfter(beside);
+    await chooseFromTheKeyboard(editor, 'Row options', item);
+    await userEvent.keyboard('Rome{Tab}55');
+
+    await expect.element(page.getByText('55', { exact: true })).toHaveStyle('text-align: right');
+    const markdown = new MarkdownManager({ extensions: sharedExtensions });
+    expect(markdown.serialize(editor.getJSON()).trimEnd().split('\n')).toEqual(saved);
+  },
+);
+
 test('Insert row above adds a row beside a cell that spans rows and columns', async () => {
   const editor = await mountMerged(
     '<table><tr><th colspan="2" rowspan="2">Plan</th><th>May</th></tr>' +
