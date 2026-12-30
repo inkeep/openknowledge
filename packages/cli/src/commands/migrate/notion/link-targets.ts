@@ -1,12 +1,16 @@
-import { stripFrontmatter } from '@inkeep/openknowledge-core';
+import { decodeEntityRefs, stripFrontmatter } from '@inkeep/openknowledge-core';
 import { markdownSourcePositions, maskCodeAndHtml } from '@inkeep/openknowledge-core/markdown';
 import {
   formatAngleDestination,
   formatRawDestination,
 } from '@inkeep/openknowledge-core/rename-links';
 
+const IMAGE_TAG = /(?<!\\)<img\s(?:[^<>"']|"[^"<]*"|'[^'<]*')*>/gi;
+const IMAGE_SRC = /^(?:[^"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*("[^"]*"|'[^']*')/i;
+
 export interface LinkTargetOptions {
   redirectCsv?: boolean;
+  movedImage?: (path: string) => string | undefined;
   resolve?: (
     href: string,
     line: number,
@@ -41,10 +45,14 @@ export function settingsLength(lines: string[], start: number, fields: ReadonlyS
 }
 
 export function fixLinkTargets(markdown: string, opts: LinkTargetOptions = {}): string {
-  if (!markdown.includes('](') && !markdown.includes(']:')) return markdown;
+  const { movedImage } = opts;
+  const images = movedImage && /<img\s/i.test(markdown);
+  if (!images && !markdown.includes('](') && !markdown.includes(']:')) return markdown;
   const { frontmatter, body } = stripFrontmatter(markdown);
   const { destinations, textRanges, codeRanges } = markdownSourcePositions(body);
-  const visible = /<(?:code|pre)\b/i.test(body) ? maskCodeAndHtml(body, codeRanges) : body;
+  const hasCodeTag = /<(?:code|pre)\b/i.test(body);
+  const masked = images || hasCodeTag ? maskCodeAndHtml(body, codeRanges) : body;
+  const visible = hasCodeTag ? masked : body;
   const lines = body.split('\n');
   const lineOffset = frontmatter.split('\n').length - 1;
   const edits: { start: number; end: number; value: string }[] = [];
@@ -110,6 +118,17 @@ export function fixLinkTargets(markdown: string, opts: LinkTargetOptions = {}): 
         end: stop,
         value: formatAngleDestination(target.href),
       });
+    }
+  }
+  if (images) {
+    for (const tag of masked.matchAll(IMAGE_TAG)) {
+      const src = IMAGE_SRC.exec(tag[0]);
+      if (!src) continue;
+      const path = src[1].slice(1, -1).match(/^(?:&#(?:\d+|x[\da-f]+);|[^?#])+/i)?.[0];
+      if (!path) continue;
+      const value = movedImage(decodeEntityRefs(path));
+      const start = tag.index + src[0].length - src[1].length + 1;
+      if (value !== undefined) edits.push({ start, end: start + path.length, value });
     }
   }
   if (!edits.length) return markdown;

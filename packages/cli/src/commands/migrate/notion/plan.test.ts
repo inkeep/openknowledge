@@ -347,6 +347,172 @@ describe('Safe Notion path changes', () => {
     expect(read(root, 'attachments/three.png')).toBe('other');
   });
 
+  test('repairs a local HTML image when a callout attachment gains an extension', () => {
+    const page = `Note ${ID}.md`;
+    const png = Buffer.from(PNG, 'base64');
+    const root = makeTree({
+      [page]: '<aside>\n<img src="attachments/figure" alt="Figure" />\n\nKeep me.\n</aside>',
+      'attachments/figure': png,
+    });
+
+    applyPlan(buildPlan(root));
+    expect(readFileSync(join(root, 'attachments/figure.png'))).toEqual(png);
+    expect(read(root, page)).toBe(
+      '> [!note]\n> <img src="attachments/figure.png" alt="Figure" />\n>\n> Keep me.',
+    );
+    expect(buildPlan(root).report.filesChanged).toBe(0);
+  });
+
+  test('updates HTML image paths under stripped folders but leaves page targets and sibling paths alone', () => {
+    const sibling = '<img src="./a b.png" />';
+    const page = `<img src="Guide%20${ID}.md"> <img src="Figures%20${ID}/Note.mdx">`;
+    const root = makeTree({
+      'Home.md': `<img src="Figures%20${ID}/a%20b.png">\n${page}`,
+      [`Guide ${ID}.md`]: '# Guide',
+      [`Figures ${ID}/a b.png`]: 'picture',
+      [`Figures ${ID}/Note.mdx`]: sibling,
+    });
+
+    applyPlan(buildPlan(root, { stripIds: true }));
+    expect(read(root, 'Figures/a b.png')).toBe('picture');
+    expect(read(root, 'Figures/Note.mdx')).toBe(sibling);
+    expect(read(root, 'Home.md')).toBe(`<img src="Figures/a%20b.png">\n${page}`);
+  });
+
+  test('preserves surrounding bytes when HTML and Markdown images share an attachment', () => {
+    const page = `Note ${ID}.md`;
+    const root = makeTree({
+      [page]: [
+        '\uFEFF🖼️ ![A](attachments/R%26D/figure)',
+        `<IMG alt="A > B" SRC = 'attachments/R&amp;D/figure?v=1&amp;z=2#x' width='40' />`,
+        '<img src="attachments/R&#38;D/figure#plot">',
+        '',
+        '[plot]: attachments/R%26D/figure "Plot"',
+        '',
+      ].join('\r\n'),
+      'attachments/R&D/figure': Buffer.from(PNG, 'base64'),
+    });
+
+    applyPlan(buildPlan(root));
+    expect(read(root, page)).toBe(
+      [
+        '\uFEFF🖼️ ![A](attachments/R%26D/figure.png)',
+        `<IMG alt="A > B" SRC = 'attachments/R%26D/figure.png?v=1&amp;z=2#x' width='40' />`,
+        '<img src="attachments/R%26D/figure.png#plot">',
+        '',
+        '[plot]: attachments/R%26D/figure.png "Plot"',
+        '',
+      ].join('\r\n'),
+    );
+  });
+
+  test('leaves examples, malformed tags and nonlocal HTML sources alone', () => {
+    const image = '<img src="attachments/figure">';
+    const examples = [
+      `---\nexample: '${image}'\n---`,
+      `~~~html\n${image}\n~~~`,
+      `\`${image}\``,
+      `    ${image}`,
+      `<pre>${image}</pre>`,
+      `<code>${image}</code>`,
+      `<!-- ${image} -->`,
+      `\\${image}`,
+      '<img data-src="attachments/figure">',
+      `<img alt="use src='attachments/figure'">`,
+      '<img src=attachments/figure>',
+      '<img src="attachments/figure>',
+      '<img src="attachments/figure?x=1>',
+      '<img src="attachments/figure"',
+      '<img src="https://www.notion.so/icons/figure">',
+      '<img src="data:image/png;base64,AA==">',
+      '<img src="/icons/figure">',
+      '<img src="">',
+      '<img src="#plot">',
+      '<img src="missing.png">',
+      '<img src="attachments/%ZZ">',
+      '<img src="attachments/%FF">',
+    ].join('\n\n');
+    const page = `Note ${ID}.md`;
+    const png = Buffer.from(PNG, 'base64');
+    const root = makeTree({
+      [page]: `${examples}\n\n${image}`,
+      'attachments/figure': png,
+      'attachments/%ZZ': png,
+      'attachments/%FF': png,
+    });
+
+    const plan = buildPlan(root);
+    expect(plan.report.unresolvedLinks).toEqual([]);
+    applyPlan(plan);
+    expect(read(root, page)).toBe(`${examples}\n\n<img src="attachments/figure.png">`);
+  });
+
+  test('repairs images after HTML-like prose and a code example and keeps Markdown issues on their original lines', () => {
+    const page = `Note ${ID}.md`;
+    const example = '~~~html\n<img src="attachments/figure">\n~~~';
+    const prose = `Use <title> here. ${'List<Item> '.repeat(130)}\n\n${example}`;
+    const root = makeTree({
+      [page]: `${prose}\n\n<img src="attachments/figure">\n\n[broken](missing.md)`,
+      'attachments/figure': Buffer.from(PNG, 'base64'),
+    });
+
+    const plan = buildPlan(root);
+    expect(plan.report.unresolvedLinks).toMatchObject([{ href: 'missing.md', line: 9 }]);
+    applyPlan(plan);
+    expect(read(root, page)).toBe(
+      `${prose}\n\n<img src="attachments/figure.png">\n\n[broken](missing.md)`,
+    );
+  });
+
+  test('repairs Markdown links after an HTML image and a literal comment opener', () => {
+    const page = `Note ${ID}.md`;
+    const text = (figure: string) =>
+      `<img src="${figure}">\n\nStart with \\<!-- here\n\n[Figure](${figure})`;
+    const root = makeTree({
+      [page]: text('attachments/figure'),
+      'attachments/figure': Buffer.from(PNG, 'base64'),
+    });
+
+    applyPlan(buildPlan(root));
+    expect(read(root, page)).toBe(text('attachments/figure.png'));
+  });
+
+  test('repairs and counts HTML images whose case or accents differ from the file on disk', () => {
+    const page = `Note ${ID}.md`;
+    const folder = `Cafe\u0301 ${ID}`;
+    const root = makeTree({
+      [page]: `<img src="attachments/Figure">\n<img src="Caf%C3%A9%20${ID}/plan.png">`,
+      'attachments/figure': Buffer.from(PNG, 'base64'),
+      [`${folder}/plan.png`]: 'picture',
+      [`${folder}/Site.md`]: '<img src="Plan.png">',
+    });
+
+    const plan = buildPlan(root, { stripIds: true });
+    applyPlan(plan);
+    expect(read(root, 'Note.md')).toBe(
+      '<img src="attachments/figure.png">\n<img src="Cafe%CC%81/plan.png">',
+    );
+    expect(read(root, 'Cafe\u0301/Site.md')).toBe('<img src="plan.png">');
+    expect(plan.report.caseFixed).toBe(3);
+  });
+
+  test.runIf(process.platform === 'linux')(
+    'prefers the exact name and leaves an ambiguous HTML image alone when two files differ only in case',
+    () => {
+      const page = `Note ${ID}.md`;
+      const root = makeTree({
+        [page]: '<img src="attachments/Figure">\n<img src="attachments/FIGURE">',
+        'attachments/Figure': Buffer.from(PNG, 'base64'),
+        'attachments/figure': 'sketch',
+      });
+
+      applyPlan(buildPlan(root));
+      expect(read(root, page)).toBe(
+        '<img src="attachments/Figure.png">\n<img src="attachments/FIGURE">',
+      );
+    },
+  );
+
   test('keeps existing prose and CSV when a table would overwrite a page', () => {
     const root = makeTree({ 'Info_all.csv': 'Title\nOne\n', 'Info.md': '# Info\n\nMy notes' });
     const before = snapshot(root);
@@ -500,6 +666,8 @@ describe('Notion lists and code', () => {
       '',
       'End',
       '',
+      `<img src="${image}">`,
+      '',
       `    ${code}`,
       '',
     ];
@@ -514,6 +682,7 @@ describe('Notion lists and code', () => {
     text[5] = '        ![Picture](../attachments/a.png)';
     text[7] = '        - See [DB](../Tasks.md)';
     text[8] = '            - [Home](Home.md)';
+    text[16] = '<img src="../attachments/a.png">';
     expect(read(root, 'Space/Home.md')).toBe(text.join('\n'));
   });
 

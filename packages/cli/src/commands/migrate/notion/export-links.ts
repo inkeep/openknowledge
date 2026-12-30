@@ -1,5 +1,6 @@
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { decodeHrefPath, encodeHrefPath } from '@inkeep/openknowledge-core';
+import { decodeHrefPath, encodeHrefPath, isExternalHref } from '@inkeep/openknowledge-core';
+import { decodeHrefPathSegment } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import { matchesStrippedPath, pathKey } from './paths.ts';
 import type { Report } from './plan.ts';
 import { bareFilename, NOTION_URL, PAGE_ID, relationId } from './relations.ts';
@@ -107,6 +108,20 @@ export function exportLinks(
           title: pageHeading(pages.get(target) ?? ''),
           database: databases.get(target),
         };
+      },
+      movedImage(path: string): string | undefined {
+        if (isExternalHref(path) || path.startsWith('/') || path.includes('\\')) return undefined;
+        const segments = path.split('/');
+        const decoded = segments.map(decodeHrefPathSegment);
+        if (segments.some((part, i) => part.includes('%') && part === decoded[i])) return undefined;
+        const local = decoded.join('/');
+        const wanted = resolve(dirname(source), local);
+        const matches = paths.has(wanted) ? [wanted] : byCase.get(pathKey(wanted));
+        if (matches?.length !== 1 || pages.has(matches[0])) return undefined;
+        const to = paths.get(matches[0]);
+        if (!to || resolve(dirname(from), local) === to) return undefined;
+        if (matches[0] !== wanted) report.caseFixed++;
+        return encodeHrefPath(relative(dirname(from), to).split(sep).join('/'));
       },
       matchesSavedLink(saved: string, href: string | null): boolean {
         const prior = links.resolve(saved, 0, 'compare');
