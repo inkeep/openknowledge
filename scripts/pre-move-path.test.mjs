@@ -10,7 +10,7 @@ describe('preMovePath', () => {
   });
 
   test('has no earlier path for anything outside the folder, a sibling folder included', () => {
-    expect(preMovePath('scripts/check-agent.mjs')).toBeNull();
+    expect(preMovePath('scripts/lint-branch.mjs')).toBeNull();
     expect(preMovePath('public/openknowledge-plugins/README.md')).toBeNull();
     expect(preMovePath('packages/server/cloud-tool-contract.json')).toBeNull();
   });
