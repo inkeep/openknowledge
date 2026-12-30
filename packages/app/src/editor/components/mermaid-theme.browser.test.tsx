@@ -139,3 +139,94 @@ test('a message that mentions a theme keeps outlines that stand out', async () =
   for (const outline of await drawn(container, 'rect.actor', 4))
     expect(contrastRatio(outline, canvasColor())).toBeGreaterThanOrEqual(3);
 });
+
+async function drawColors(chart: string) {
+  applyTheme({ id: 'default', kind: 'light' });
+  const { container } = renderWithI18n(<MermaidView chart={chart} />);
+  await expect
+    .poll(() => container.querySelector('.mermaid-ready svg'), { timeout: 10_000 })
+    .toBeTruthy();
+  return (selector: string) => {
+    const shape = container.querySelector(`.mermaid-ready ${selector}`);
+    if (!shape) throw new Error(`Missing ${selector}`);
+    return hex(getComputedStyle(shape).fill);
+  };
+}
+
+test.each([
+  ['flowchart', 'flowchart LR\n  Box --> Shelf', 'g.node text', 'g.node rect'],
+  ['sequence', SEQUENCE, 'text.actor', 'rect.actor'],
+  ['class', 'classDiagram\n  class Order {\n    +int id\n  }', 'text.member', 'rect.outer-path'],
+  ['state', 'stateDiagram-v2\n  Open --> Closed', 'g.node text', 'g.node rect'],
+  ['entity', 'erDiagram\n  STORE ||--o{ ITEM : holds', 'text.name', 'rect.outer-path'],
+])(
+  '%s labels read on the usual boxes when the diagram asks for white letters',
+  async (_, chart, word, box) => {
+    const plain = await drawColors(chart);
+    for (const header of [
+      '%%{init: {"themeVariables":{"primaryTextColor":"#fff"}}}%%',
+      '%%{init: {"themeVariables":{"primaryTextColor":"rgb(255, 255, 255)"}}}%%',
+      '---\nconfig:\n  themeVariables:\n    primaryColor: "#164e63"\n    primaryTextColor: "#ffffff"\n---',
+    ]) {
+      const colors = await drawColors(`${header}\n${chart}`);
+      expect(colors(box)).toBe(plain(box));
+      expect(contrastRatio(colors(word), colors(box))).toBeGreaterThanOrEqual(4.5);
+    }
+    const [kind, ...rest] = chart.split('\n');
+    const below = '%%{init: {"themeVariables":{"primaryTextColor":"#fff"}}}%%';
+    const colors = await drawColors([kind, below, ...rest].join('\n'));
+    expect(contrastRatio(colors(word), colors(box))).toBeGreaterThanOrEqual(4.5);
+  },
+);
+
+test.each([
+  '"primaryTextColor":"#ff0000"',
+  '"primaryTextColor":"#fff","primaryTextColor":"#ff0000"',
+])('readable red lettering keeps its color with %s', async (settings) => {
+  const colors = await drawColors(`%%{init: {"themeVariables":{${settings}}}}%%\n${FLOWCHART}`);
+  expect(colors('g.node text')).toBe('#ff0000');
+});
+
+test('a purple box keeps its white title and the name below a stick figure', async () => {
+  const colors =
+    await drawColors(`%%{init: {"themeVariables":{"primaryTextColor":"#fff","primaryColor":"#164e63"}}}%%
+sequenceDiagram
+  box Purple Staff
+    actor Guide
+    participant Desk
+  end
+  Guide->>Desk: Call`);
+  expect(colors('text.actor-man')).toBe('#ffffff');
+  expect(colors('.box text')).toBe('#ffffff');
+});
+
+test('a dark group keeps its white title', async () => {
+  const colors =
+    await drawColors(`%%{init: {"themeVariables":{"primaryTextColor":"#fff","primaryColor":"#164e63"}}}%%
+flowchart LR
+  subgraph Kitchen
+    Cook --> Serve
+  end
+  style Kitchen fill:#1b5e20`);
+  expect(colors('.cluster-label')).toBe('#ffffff');
+});
+
+const TASKS = `gantt
+  section Prep
+  Sort :done, a, 2026-01-01, 3d
+  Pack :b, after a, 3d
+  Ship :active, c, after b, 3d`;
+
+test('open and completed tasks stand apart on a light Gantt chart, and a linked name reads on its bar', async () => {
+  const colors = await drawColors(`${TASKS}\n  click b href "https://example.com/pack"`);
+  expect(contrastRatio(colors('rect.done0'), colors('rect.task0'))).toBeGreaterThan(1.3);
+  expect(contrastRatio(colors('a text'), colors('rect.task0'))).toBeGreaterThanOrEqual(4.5);
+});
+
+test.each(['mainBkg', 'gradientStart'])(
+  'a Gantt chart that sets %s keeps its open task fill',
+  async (key) => {
+    const colors = await drawColors(`%%{init: {"themeVariables":{"${key}":"#fff"}}}%%\n${TASKS}`);
+    expect(colors('rect.task0')).toBe('#cccccc');
+  },
+);

@@ -142,7 +142,7 @@ export function mermaidConfigFor(surfaces: MermaidSurfaces): Record<string, unkn
   };
 }
 
-function ownSettings(chart: string): string {
+function ownSettings(chart: string) {
   const lines = chart.split('\n');
   const opening = lines.findIndex((line) => line.trim() !== '' && !line.trim().startsWith('%%'));
   const isFence = (line: string | undefined) => line?.trim() === '---';
@@ -154,14 +154,21 @@ function ownSettings(chart: string): string {
     .split('%%{')
     .slice(1)
     .map((rest) => rest.split('}%%', 1)[0] ?? '');
-  return [frontMatter, ...directives].join('\n');
+  return {
+    own: [frontMatter, ...directives].join('\n'),
+    body: lines
+      .slice(closing + 1)
+      .join('\n')
+      .replace(/%%\{[\s\S]*?\}%%|^[ \t]*%%.*$/gm, '')
+      .trimStart(),
+  };
 }
 
 export function configForChart(
   config: Record<string, unknown>,
   chart: string,
 ): Record<string, unknown> {
-  const own = ownSettings(chart);
+  const { own, body } = ownSettings(chart);
   const namesTheme = /\btheme["']?\s*:/.test(own);
   if (namesTheme && config.theme !== 'dark') return { ...config, themeVariables: undefined };
   const themeVariables = { ...(config.themeVariables as Record<string, unknown>) };
@@ -169,7 +176,30 @@ export function configForChart(
   const [, dot] = /\bsignalColor["']?\s*:\s*["']?([^"',}\n]+)/.exec(own) ?? [];
   const fill = dot && cssColorToHex(dot.trim());
   if (fill) themeVariables.sequenceNumberColor = inkOn(fill);
-  return { ...config, themeVariables };
+  const result = { ...config, themeVariables };
+  if (namesTheme || config.theme === 'dark') return result;
+
+  const keys = own.match(/\b\w+(?=["']?\s*:)/g) ?? [];
+  if (
+    /^gantt\b/i.test(body) &&
+    !keys.some((key) => /color|bkg|fill|background|border|scale|gradient|^git/i.test(key))
+  )
+    themeVariables.taskBkgColor = '#8f95e0';
+
+  if (!/^(?:flowchart|graph|sequenceDiagram|classDiagram|stateDiagram|erDiagram)\b/i.test(body))
+    return result;
+  if (/^sequenceDiagram\b/i.test(body) && /(?:^|;)[ \t]*(?:box|rect)\s/im.test(body)) return result;
+  if (/\bfill\s*:/i.test(body)) return result;
+  if (keys.some((key) => /bkg|fill|background|colorArray|scale|palette/i.test(key))) return result;
+  const [letters, repeated] = own.matchAll(
+    /\bprimaryTextColor["']?\s*:\s*["']?(\w+\([^()]*\)|[^"',}\n]+)/g,
+  );
+  const ink = !repeated && letters?.[1] && cssColorToHex(letters[1].trim());
+  if (ink && contrastRatio(ink, '#ffffff') < 3) {
+    themeVariables.textColor = LIGHT_VARIABLES.signalTextColor;
+    themeVariables.actorTextColor = LIGHT_VARIABLES.signalTextColor;
+  }
+  return result;
 }
 
 export function sameSurfaces(a: MermaidSurfaces, b: MermaidSurfaces): boolean {
