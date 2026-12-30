@@ -95,7 +95,7 @@ subscribeAccountSession(() => {
 });
 
 function requestKey(url: URL): string {
-  const params = [...url.searchParams];
+  const params = [...url.searchParams].filter(([name]) => name !== 'changeToken');
   params.sort(([a, av], [b, bv]) => (a === b ? av.localeCompare(bv) : a.localeCompare(b)));
   return `${url.pathname}?${new URLSearchParams(params)}`;
 }

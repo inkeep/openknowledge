@@ -158,11 +158,19 @@ export function filePage(items: readonly FileEntry[], nextCursor: string | null 
 
 export function filePageAnswer(
   items: readonly FileEntry[],
-  options: { readonly nextCursor?: string | null; readonly etag?: string } = {},
+  {
+    nextCursor = null,
+    etag,
+    ...changes
+  }: { readonly nextCursor?: string | null; readonly etag?: string } & Pick<
+    FilePage,
+    'changeToken' | 'changes'
+  > = {},
 ): Response {
-  return Response.json(filePage(items, options.nextCursor ?? null), {
-    headers: options.etag === undefined ? {} : { etag: options.etag },
-  });
+  return Response.json(
+    { ...filePage(items, nextCursor), ...changes },
+    { headers: etag === undefined ? {} : { etag } },
+  );
 }
 
 export function isFileListRequest(input: RequestInfo | URL): boolean {

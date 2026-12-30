@@ -184,6 +184,18 @@ describe('cloud startup answer', () => {
     expect(network).not.toHaveBeenCalled();
   });
 
+  it('answers a page list that asks for what changed since the saved one with the complete list it carries', async () => {
+    const { page, network, answer } = startupPage();
+    answer();
+    await page.fetch(LOOKUP);
+    const listing = await page.fetch(
+      `/brains/${BRAIN}/v1/brains/${BRAIN}/files?recursive=true&limit=5000&changeToken=c1.saved`,
+      asAccount('usr_1'),
+    );
+    expect(await listing.json()).toEqual({ items: [], nextCursor: null, folderRevision: null });
+    expect(network).not.toHaveBeenCalled();
+  });
+
   it('sends a page list asking for another folder to the network', async () => {
     const { page, network, answer } = startupPage();
     answer();

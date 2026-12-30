@@ -12,6 +12,8 @@ interface Emission {
   readonly dirs: readonly string[] | undefined;
 }
 
+const FOLLOW_UP_MS = 300;
+
 describe('createDerivedViewSignalThrottle', () => {
   let emissions: Emission[];
   let throttle: ReturnType<typeof createDerivedViewSignalThrottle>;
@@ -46,24 +48,53 @@ describe('createDerivedViewSignalThrottle', () => {
 
     const burstMs = 32 * 370;
     expect(emissions.length).toBeLessThanOrEqual(
-      Math.ceil(burstMs / DERIVED_VIEW_SIGNAL_INTERVAL_MS) + 1,
+      Math.ceil(burstMs / DERIVED_VIEW_SIGNAL_INTERVAL_MS) + 2,
     );
     expect(emissions.at(-1)?.dirs).toContain('meetings/31');
   });
 
-  test('signals inside one interval collapse into one trailing refresh carrying every directory', () => {
-    throttle.signal('files', ['a']);
-    throttle.signal('files', ['b']);
-    throttle.signal('files', ['c', 'b']);
-    expect(emissions).toHaveLength(1);
-
-    vi.advanceTimersByTime(DERIVED_VIEW_SIGNAL_INTERVAL_MS - 1);
+  test('a change that soon follows the first after a quiet time, such as an upload that ends, is not held for the interval', () => {
+    throttle.signal('files', ['assets']);
+    vi.advanceTimersByTime(100);
+    throttle.signal('files', ['assets']);
+    vi.advanceTimersByTime(199);
     expect(emissions).toHaveLength(1);
     vi.advanceTimersByTime(1);
-
     expect(emissions).toHaveLength(2);
-    expect(emissions[1]?.channels).toEqual(['files']);
-    expect([...(emissions[1]?.dirs ?? [])].sort()).toEqual(['b', 'c']);
+
+    throttle.signal('files', ['later']);
+    vi.advanceTimersByTime(DERIVED_VIEW_SIGNAL_INTERVAL_MS - 1);
+    expect(emissions).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(emissions).toHaveLength(3);
+  });
+
+  test('a change that follows the first after a pause of its own is passed on at once', () => {
+    throttle.signal('files', ['assets']);
+    vi.advanceTimersByTime(700);
+    throttle.signal('files', ['assets']);
+    expect(emissions).toHaveLength(2);
+
+    vi.advanceTimersByTime(700);
+    throttle.signal('files', ['later']);
+    expect(emissions).toHaveLength(2);
+  });
+
+  test('signals inside one interval collapse into one trailing refresh carrying every directory', () => {
+    throttle.signal('files', ['first']);
+    vi.advanceTimersByTime(FOLLOW_UP_MS);
+    throttle.signal('files', ['a']);
+    emissions.length = 0;
+    throttle.signal('files', ['b']);
+    throttle.signal('files', ['c', 'b']);
+
+    vi.advanceTimersByTime(DERIVED_VIEW_SIGNAL_INTERVAL_MS - 1);
+    expect(emissions).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+
+    expect(emissions).toHaveLength(1);
+    expect(emissions[0]?.channels).toEqual(['files']);
+    expect([...(emissions[0]?.dirs ?? [])].sort()).toEqual(['b', 'c']);
   });
 
   test('an unscoped signal inside the interval makes the trailing refresh unscoped', () => {

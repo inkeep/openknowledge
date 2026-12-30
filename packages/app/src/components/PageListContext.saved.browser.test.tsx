@@ -45,16 +45,16 @@ const STORED_FILE_SHA = 'a'.repeat(64);
 const ENDED_UPLOAD = 'notes/scan.pdf';
 const SETTLE = { timeout: 10_000 };
 
-interface ListingAnswer {
-  readonly items: readonly FileEntry[];
-  readonly etag: string;
-}
+type ListingAnswer = { readonly items: readonly FileEntry[] } & NonNullable<
+  Parameters<typeof filePageAnswer>[1]
+>;
 
 let respond: (
   ifNoneMatch: string | null,
   brainId: string,
 ) => ListingAnswer | Promise<ListingAnswer> | 'offline';
 let askedEtags: (string | null)[] = [];
+let askedTokens: (string | null)[] = [];
 
 function issued<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('a fixture value was refused');
@@ -91,11 +91,13 @@ function serveCloudListing(): LocalEndpointStandIn {
     const url = new URL(request.url);
     const ifNoneMatch = request.headers.get('if-none-match');
     askedEtags.push(ifNoneMatch);
+    askedTokens.push(url.searchParams.get('changeToken'));
     const answer = await respond(ifNoneMatch, /\/brains\/([^/]+)\//.exec(url.pathname)?.[1] ?? '');
     if (answer === 'offline') throw new TypeError('Failed to fetch');
-    if (ifNoneMatch === answer.etag)
+    const { items, ...answered } = answer;
+    if (answer.etag !== undefined && ifNoneMatch === answer.etag)
       return new Response(null, { status: 304, headers: { etag: answer.etag } });
-    return filePageAnswer(answer.items, { etag: answer.etag });
+    return filePageAnswer(items, answered);
   });
   return endpoint;
 }
@@ -245,6 +247,7 @@ async function afterEarlierListingWrites(): Promise<void> {
 
 beforeEach(() => {
   askedEtags = [];
+  askedTokens = [];
   respond = () => servedPages('"r1"', ['first.md', 'second.md']);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -330,6 +333,56 @@ test('a saved folder without an ID is refreshed even when the server ETag has no
       }),
     SETTLE,
   );
+});
+
+test('a saved listing asks for what changed since, and is saved with the changes and their token', async () => {
+  respond = () => ({
+    ...servedPages('"r1"', ['first.md', 'second.md']),
+    changeToken: 'c1.first',
+  });
+  await loadOnceAndReload();
+  askedTokens = [];
+  respond = () => ({
+    items: [documentItem('third.md', { title: 'third.md', size: 1 })],
+    changeToken: 'c1.second',
+    changes: { removed: [] },
+  });
+
+  mount();
+  await waitFor(() => expect(shown('state')).toBe('listed'), SETTLE);
+
+  expect(askedTokens).toEqual(['c1.first']);
+  expect(shown('pages')).toBe('first.md,second.md,third.md');
+  await waitFor(
+    async () => expect(await readSavedPageList()).toHaveProperty('changeToken', 'c1.second'),
+    SETTLE,
+  );
+  expect((await readSavedPageList())?.entries).toHaveLength(3);
+});
+
+test('a saved page list to which nothing was added since is not rewritten', async () => {
+  await writeOfflineListing('page-list', {
+    v: 3,
+    entries: [page('first.md')],
+    changeToken: 'c1.first',
+  });
+  const writes = observePageListWrites();
+  respond = () => ({ items: [], changeToken: 'c1.second', changes: { removed: [] } });
+  mount();
+  await waitFor(() => expect(shown('state')).toBe('listed'), SETTLE);
+  expect(shown('pages')).toBe('first.md');
+  await afterEarlierListingWrites();
+  expect(writes).toHaveLength(0);
+});
+
+test('a saved listing with a folder without an ID, or with two pages under one name, forgets its change token', async () => {
+  for (const entries of [
+    [{ kind: 'folder', path: 'notes' }],
+    [page('plan.md'), { ...page('plan.md'), path: 'plan.mdx', docExt: '.mdx' }],
+  ]) {
+    await writeOfflineListing('page-list', { v: 3, entries, changeToken: 'c1.first' });
+    expect(await readSavedPageList()).not.toHaveProperty('changeToken');
+  }
 });
 
 test('a listing with a newer ETag rewrites the saved page list', async () => {

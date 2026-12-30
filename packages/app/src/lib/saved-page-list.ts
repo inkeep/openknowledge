@@ -38,12 +38,13 @@ const SavedPageListSchema = z.object({
   v: z.literal(SAVED_PAGE_LIST_VERSION),
   entries: z.array(SavedEntrySchema),
   etag: z.string().min(1).optional(),
+  changeToken: z.string().min(1).optional(),
 });
 
 function savedPageListOf(stored: unknown): BrainListing | null {
   const parsed = SavedPageListSchema.safeParse(stored);
   if (!parsed.success) return null;
-  const { entries, etag } = parsed.data;
+  const { entries, etag, changeToken } = parsed.data;
   const names = new Set<string>();
   const staleIdentities = entries.some((entry) => {
     if (entry.kind === 'folder') return entry.folderId === undefined;
@@ -55,6 +56,7 @@ function savedPageListOf(stored: unknown): BrainListing | null {
   return {
     entries: entries.map(documentListEntryOf),
     ...(etag === undefined || staleIdentities ? {} : { etag }),
+    ...(changeToken === undefined || staleIdentities ? {} : { changeToken }),
   };
 }
 
@@ -72,6 +74,11 @@ export function writeSavedPageList(listing: BrainListing): void {
         documentPath === undefined ? entry : { ...entry, [STORED_PATH]: documentPath },
       ),
     },
-    (stored) => listing.etag !== undefined && savedPageListOf(stored)?.etag === listing.etag,
+    (stored) => {
+      const saved = savedPageListOf(stored);
+      const isSame = (key: 'etag' | 'changeToken') =>
+        listing[key] !== undefined && saved?.[key] === listing[key];
+      return isSame('etag') || isSame('changeToken');
+    },
   );
 }

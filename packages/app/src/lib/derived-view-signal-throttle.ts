@@ -3,11 +3,13 @@ import type { DerivedViewChannel } from '@/lib/cc1';
 import type { DocumentsChangedScope } from '@/lib/documents-events';
 
 export const DERIVED_VIEW_SIGNAL_INTERVAL_MS = 2_000;
+const FOLLOW_UP_SIGNAL_INTERVAL_MS = 300;
 
 type SignalScope = ReadonlySet<string> | 'unscoped';
 
 interface ChannelSlot {
   lastEmittedAt: number;
+  followUpDue: boolean;
   pending: SignalScope | null;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -45,11 +47,18 @@ export function createDerivedViewSignalThrottle(
       if (disposed) return;
       let slot = slots.get(channel);
       if (slot === undefined) {
-        slot = { lastEmittedAt: Number.NEGATIVE_INFINITY, pending: null, timer: null };
+        slot = {
+          lastEmittedAt: Number.NEGATIVE_INFINITY,
+          followUpDue: false,
+          pending: null,
+          timer: null,
+        };
         slots.set(channel, slot);
       }
-      const wait = slot.lastEmittedAt + intervalMs - Date.now();
+      const quietFor = Date.now() - slot.lastEmittedAt;
+      const wait = (slot.followUpDue ? FOLLOW_UP_SIGNAL_INTERVAL_MS : intervalMs) - quietFor;
       if (slot.timer === null && wait <= 0) {
+        slot.followUpDue = quietFor >= intervalMs;
         fire(channel, slot, scopeOf(dirs));
         return;
       }
@@ -58,6 +67,7 @@ export function createDerivedViewSignalThrottle(
       const scheduled = slot;
       scheduled.timer = setTimeout(() => {
         scheduled.timer = null;
+        scheduled.followUpDue = false;
         const pending = scheduled.pending;
         scheduled.pending = null;
         if (pending !== null) fire(channel, scheduled, pending);

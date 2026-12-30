@@ -1,12 +1,21 @@
 import { accountKey } from '@inkeep/openknowledge-core/names';
 import {
+  compareNamespaceBytes,
+  namespaceNaturalKey,
+  namespaceUnicodeKey,
+} from '@inkeep/openknowledge-core/namespace/order';
+import {
   classifyPublicApiError,
   FILE_LIST_MAX_LIMIT,
   isListingCursorRefused,
   isPublicApiScopeEnded,
   publicApiResponseIssueFields,
 } from '@inkeep/openknowledge-core/public-api';
-import type { DocumentListEntry, FileEntry } from '@inkeep/openknowledge-core/schemas/api';
+import type {
+  DocumentListEntry,
+  FileEntry,
+  FileReference,
+} from '@inkeep/openknowledge-core/schemas/api';
 import type { BrainRequestScope } from '@/lib/public-api-client';
 import {
   type BrainApiConnection,
@@ -31,6 +40,7 @@ export interface BrainListingQuery {
 export interface BrainListing {
   readonly entries: readonly DocumentListEntry[];
   readonly etag?: string;
+  readonly changeToken?: string;
 }
 
 const DRIFT_ATTEMPTS = 3;
@@ -39,22 +49,128 @@ const REMEMBERED_LISTINGS = 16;
 
 const listFiles = publicApiCall((api) => api.brains.files.list);
 
-const remembered = new Map<string, { readonly etag: string; readonly listing: BrainListing }>();
+const remembered = new Map<string, BrainListing>();
 
-function remember(key: string, etag: string, listing: BrainListing): void {
+function isRevalidated({ etag, changeToken }: BrainListing): boolean {
+  return etag !== undefined || changeToken !== undefined;
+}
+
+function remember(key: string, listing: BrainListing): BrainListing {
   remembered.delete(key);
-  remembered.set(key, { etag, listing });
+  if (!isRevalidated(listing)) return listing;
+  remembered.set(key, listing);
   for (const oldest of remembered.keys()) {
     if (remembered.size <= REMEMBERED_LISTINGS) break;
     remembered.delete(oldest);
   }
+  return listing;
+}
+
+function entryKey({ docId, assetId, folderId, kind, path }: DocumentListEntry): string {
+  return docId ?? assetId ?? folderId ?? `${kind}:${path}`;
+}
+
+function isListedEveryTime(entry: DocumentListEntry): boolean {
+  return entry.kind === 'symlink' || (entry.kind === 'asset' && entry.assetId === undefined);
+}
+
+type OrderKey = readonly [natural: Uint8Array, name: Uint8Array, path: Uint8Array];
+
+function orderKey({ path }: DocumentListEntry): OrderKey {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  return [namespaceNaturalKey(name), namespaceUnicodeKey(name), namespaceUnicodeKey(path)];
+}
+
+function compareOrder(left: OrderKey, right: OrderKey): number {
+  return (
+    compareNamespaceBytes(left[0], right[0]) ||
+    compareNamespaceBytes(left[1], right[1]) ||
+    compareNamespaceBytes(left[2], right[2])
+  );
+}
+
+function placeOf(entries: readonly DocumentListEntry[], key: OrderKey): number {
+  let from = 0;
+  let to = entries.length;
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (compareOrder(orderKey(entries[middle]), key) <= 0) from = middle + 1;
+    else to = middle;
+  }
+  return from;
+}
+
+function placedByName(
+  entries: readonly DocumentListEntry[],
+  arriving: readonly DocumentListEntry[],
+): DocumentListEntry[] {
+  const places = arriving
+    .map((entry) => ({ entry, key: orderKey(entry) }))
+    .sort((left, right) => compareOrder(left.key, right.key))
+    .map(({ entry, key }) => ({ entry, at: placeOf(entries, key) }));
+  const placed: DocumentListEntry[] = [];
+  let next = 0;
+  for (const { entry, at } of places) {
+    for (; next < at; next += 1) placed.push(entries[next]);
+    placed.push(entry);
+  }
+  for (; next < entries.length; next += 1) placed.push(entries[next]);
+  return placed;
+}
+
+function referenceKey(reference: FileReference): string | undefined {
+  switch (reference.kind) {
+    case 'document':
+      return reference.documentId;
+    case 'asset':
+      return reference.assetId;
+    case 'folder':
+      return reference.folderId;
+    default:
+      return undefined;
+  }
+}
+
+function withChanges(
+  known: BrainListing,
+  changed: readonly DocumentListEntry[],
+  removed: readonly FileReference[],
+  changeToken: string | undefined,
+): BrainListing {
+  const { entries } = known;
+  if (changed.length === 0 && removed.length === 0 && !entries.some(isListedEveryTime))
+    return known;
+  const arriving = new Map(changed.map((entry) => [entryKey(entry), entry]));
+  const gone = new Set(removed.map(referenceKey));
+  const kept = entries.flatMap((entry) => {
+    const key = entryKey(entry);
+    const current = arriving.get(key);
+    if (current?.path === entry.path) {
+      arriving.delete(key);
+      return [current];
+    }
+    return current !== undefined || gone.has(key) || isListedEveryTime(entry) ? [] : [entry];
+  });
+  return {
+    entries: placedByName(kept, [...arriving.values()]),
+    ...(changeToken === undefined ? {} : { changeToken }),
+  };
 }
 
 async function savedListing(
   readSaved: (() => Promise<BrainListing | null>) | undefined,
-): Promise<{ readonly etag: string; readonly listing: BrainListing } | undefined> {
+): Promise<BrainListing | undefined> {
   const saved = readSaved === undefined ? null : await readSaved();
-  return saved?.etag === undefined ? undefined : { etag: saved.etag, listing: saved };
+  return saved !== null && isRevalidated(saved) ? saved : undefined;
+}
+
+function isChangeTokenRefused(error: unknown): boolean {
+  const { source, status } = classifyPublicApiError(error);
+  return isListingCursorRefused(error) || (source === 'api' && status === 400);
+}
+
+function withoutChangeToken({ entries, etag }: BrainListing): BrainListing {
+  return { entries, ...(etag === undefined ? {} : { etag }) };
 }
 
 function listingFailure(error: unknown): ResourceError {
@@ -121,13 +237,16 @@ export async function listEntriesFrom(
   const path = query.path ?? '';
   const recursive = query.recursive ?? true;
   const key = JSON.stringify([source.identity, path, recursive]);
-  const known = remembered.get(key) ?? (await savedListing(readSaved));
+  let known = remembered.get(key) ?? (await savedListing(readSaved));
   try {
     const connection = await source.connect();
     return await callBrainApi(listFiles, connection, async (list, brainId) => {
-      for (let attempt = 1; attempt <= DRIFT_ATTEMPTS; attempt += 1) {
+      let isAskedAgain = false;
+      const attempts = DRIFT_ATTEMPTS + (known?.changeToken === undefined ? 0 : 1);
+      for (let attempt = 1; attempt <= attempts; attempt += 1) {
         const items: FileEntry[] = [];
         let etag: string | undefined;
+        let changeToken: string | undefined;
         let cursor: string | undefined;
         let drifted = false;
         do {
@@ -141,44 +260,62 @@ export async function listEntriesFrom(
                   limit: FILE_LIST_MAX_LIMIT,
                   ...(path === '' ? {} : { folderPath: path }),
                   ...(cursor === undefined ? {} : { cursor }),
+                  ...(cursor !== undefined || known?.changeToken === undefined
+                    ? {}
+                    : { changeToken: known.changeToken }),
                 },
                 headers:
-                  cursor === undefined && known !== undefined
+                  cursor === undefined && known?.etag !== undefined
                     ? { 'if-none-match': known.etag }
                     : {},
               },
               signal === undefined ? {} : { signal },
             );
           } catch (error) {
-            if (cursor === undefined || !isListingCursorRefused(error)) throw error;
+            if (cursor === undefined) {
+              if (known?.changeToken === undefined || !isChangeTokenRefused(error)) throw error;
+              known = withoutChangeToken(known);
+            } else if (!isListingCursorRefused(error)) throw error;
             drifted = true;
             break;
           }
           if (answer.status === 304) {
             if (known === undefined)
               throw new Error('The listing answered 304 to a request that named no ETag');
-            remember(key, known.etag, known.listing);
-            return known.listing;
+            return remember(key, known);
           }
           if (cursor === undefined) {
             etag = answer.headers.etag;
-            if (known !== undefined && etag === known.etag) {
-              remember(key, known.etag, known.listing);
-              return known.listing;
+            changeToken = answer.body.changeToken;
+            const { changes } = answer.body;
+            if (known !== undefined && changes !== undefined) {
+              const updated = withChanges(
+                known,
+                listedEntriesOf(answer.body.items),
+                changes.removed,
+                changeToken,
+              );
+              remember(key, changeToken === undefined ? updated : { ...updated, changeToken });
+              return updated;
+            }
+            if (known !== undefined && etag !== undefined && etag === known.etag)
+              return remember(key, known);
+            const isFirstOfMany = answer.body.nextCursor !== null;
+            if (known?.changeToken !== undefined && isFirstOfMany && !isAskedAgain) {
+              isAskedAgain = true;
+              drifted = true;
+              break;
             }
           }
           items.push(...answer.body.items);
           cursor = answer.body.nextCursor ?? undefined;
         } while (cursor !== undefined);
         if (drifted) continue;
-        const entries = listedEntriesOf(items);
-        if (etag === undefined) {
-          remembered.delete(key);
-          return { entries };
-        }
-        const listing: BrainListing = { entries, etag };
-        remember(key, etag, listing);
-        return listing;
+        return remember(key, {
+          entries: listedEntriesOf(items),
+          ...(etag === undefined ? {} : { etag }),
+          ...(changeToken === undefined ? {} : { changeToken }),
+        });
       }
       throw new ResourceError('The project listing kept changing while it was read.', {
         status: null,
