@@ -560,6 +560,17 @@ describe('Folders first, nested files', () => {
     await waitFor(() => expect(row('budget.md').getAttribute('tabindex')).toBe('0'));
     expect(visibleOrder()).not.toContain('budget.csv');
 
+    const arrows: KeyboardEvent[] = [];
+    const record = (event: KeyboardEvent) => {
+      if (event.isTrusted && event.altKey && event.key.startsWith('Arrow')) arrows.push(event);
+    };
+    window.addEventListener('keydown', record, true);
+    onTestFinished(() => window.removeEventListener('keydown', record, true));
+    expect(treeRoot().activeElement).toBe(row('budget.md'));
+    await userEvent.keyboard('{Alt>}{ArrowLeft}{ArrowRight}{/Alt}');
+    expect(arrows.map((key) => key.defaultPrevented)).toEqual([false, false]);
+    expect(treeRoot().activeElement).toBe(row('budget.md'));
+
     await userEvent.keyboard('{ArrowRight}');
     await waitFor(() => expect(row('budget.md').getAttribute('aria-expanded')).toBe('true'));
     expect(row('budget.csv').getAttribute('aria-level')).toBe('2');

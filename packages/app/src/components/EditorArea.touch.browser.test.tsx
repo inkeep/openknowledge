@@ -22,7 +22,10 @@ test('touch Find explains why it is unavailable and opens on the same page once 
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
-  await openBrainWindow({ viewport: { width: 1024, height: 844 }, documents: ['notes.md'] });
+  const { bridge } = await openBrainWindow({
+    viewport: { width: 1024, height: 844 },
+    documents: ['notes.md'],
+  });
   await page.getByRole('treeitem', { name: 'notes.md', exact: true }).dblClick();
   await page.viewport(820, 844);
   const group = page.getByRole('group', { name: 'pane 1 notes', exact: true });
@@ -86,6 +89,17 @@ test('touch Find explains why it is unavailable and opens on the same page once 
         : [];
     });
   await expect.poll(offScreen).toEqual([]);
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(source).toHaveFocus();
+  const header = page.getByRole('banner', { name: 'Application' });
+  await expect.element(header).toBeVisible();
+  await page.viewport(852, 160);
+  await userEvent.keyboard('{End}');
+  await expect.element(header).not.toBeInTheDocument();
+  bridge.sendTarget({ kind: 'home', place: { host: 'device' } });
+  await expect.element(source).not.toBeInTheDocument();
+  await expect.element(header).toBeVisible();
 });
 
 test('Find stays above the first heading and its active match on a phone', async () => {

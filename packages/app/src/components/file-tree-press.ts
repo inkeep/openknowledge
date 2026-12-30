@@ -60,7 +60,10 @@ export function noteFileTreePress(event: ReactPointerEvent, identityOf = byPath)
 }
 
 export function noteFileTreeKey(event: ReactKeyboardEvent, identityOf = byPath): void {
-  if (event.key === ' ' && !event.repeat) hold(event, KEYBOARD, identityOf, ['keyup', 'blur']);
+  const { altKey, ctrlKey, metaKey, shiftKey, key } = event;
+  const historyArrow = key === 'ArrowLeft' || key === 'ArrowRight';
+  if (historyArrow && altKey && !ctrlKey && !metaKey && !shiftKey) event.stopPropagation();
+  if (key === ' ' && !event.repeat) hold(event, KEYBOARD, identityOf, ['keyup', 'blur']);
 }
 
 // UPSTREAM(@pierre/trees@1.0.0-beta.4): a row's button is reused for another path during a press; 1.2.0 cancels that click by path, not by brain id.

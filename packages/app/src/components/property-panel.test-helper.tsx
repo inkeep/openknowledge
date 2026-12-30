@@ -90,6 +90,7 @@ async function pointerSensorLetsGo(drop: () => Promise<void>) {
 
 export async function dragOnto(handle: Locator, moved: Locator, target: Locator, over: RegExp) {
   for (const row of [moved, target]) await atRest(row);
+  handle.element().scrollIntoView({ block: 'nearest' });
   const start = centerOf(handle);
   const travel = centerOf(target).y - centerOf(moved).y;
   let held = true;

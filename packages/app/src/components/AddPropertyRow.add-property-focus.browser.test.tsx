@@ -1,7 +1,8 @@
 import type { FrontmatterType, FrontmatterValue } from '@inkeep/openknowledge-core';
 import { useState } from 'react';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { type AddDraft, AddPropertyRow } from './FrontmatterRow';
@@ -57,6 +58,39 @@ function renderRow(overrides: Partial<AddDraft> = {}) {
   );
   return { onCommit, onCancel };
 }
+
+test.each([1280, 240])(
+  'the Spanish name hint and a date fit in a row %i px wide',
+  async (width) => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(width, 800);
+    onTestFinished(() => dynamicActivate('en'));
+    await dynamicActivate('es');
+    renderRow({ type: 'date', value: '2026-12-30' });
+
+    const context = document.createElement('canvas').getContext('2d');
+    expect.assert(context);
+    const spare = async (input: Element, text: string, pseudo?: string) => {
+      const { font } = getComputedStyle(input, pseudo);
+      await document.fonts.load(font, text);
+      context.font = font;
+      const { paddingLeft, paddingRight, borderLeftWidth, borderRightWidth } =
+        getComputedStyle(input);
+      const inset = [paddingLeft, paddingRight, borderLeftWidth, borderRightWidth].map(parseFloat);
+      const available = input.getBoundingClientRect().width - inset.reduce((sum, n) => sum + n, 0);
+      return available - context.measureText(text).width;
+    };
+    const hint = 'Nombre de la propiedad';
+    expect(
+      await spare(page.getByPlaceholder(hint).element(), hint, '::placeholder'),
+    ).toBeGreaterThanOrEqual(0);
+    const date = page.getByTestId('date-widget').getByRole('textbox').element();
+    expect.assert(date instanceof HTMLInputElement);
+    expect(date.value).toContain('2026');
+    expect(await spare(date, date.value)).toBeGreaterThanOrEqual(0);
+  },
+);
 
 describe('AddPropertyRow — typing target stays focused after type change (PropertyPanel consumer)', () => {
   test('after picking each type, the next keystrokes reach the name input', async () => {

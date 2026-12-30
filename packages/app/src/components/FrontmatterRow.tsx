@@ -642,7 +642,7 @@ export function AddPropertyRow({
       data-testid="add-property-row"
       data-key={rowId}
     >
-      <div className={PROPERTY_ROW_LINE_CLASS}>
+      <div className="grid grid-cols-[auto_1fr_auto_auto] items-start gap-1 @lg/prow:flex">
         <TypeIconButton
           keyName={label}
           type={draft.type}
@@ -662,7 +662,7 @@ export function AddPropertyRow({
         />
         <div
           role="presentation"
-          className="min-w-0 flex-1 @max-[26rem]/prow:order-last @max-[26rem]/prow:mt-0.5 @max-[26rem]/prow:basis-full @max-[26rem]/prow:ps-[2rem]"
+          className="col-start-2 -col-end-1 min-w-0 flex-1 @xs/prow:col-end-3"
           onInput={({ target }) => {
             if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
               const typed = draft.type === 'text' ? target.value : target.value.trim();
@@ -696,7 +696,7 @@ export function AddPropertyRow({
           onClick={() => onCommit()}
           disabled={isAddDisabled}
           size="sm"
-          className="rounded text-xs"
+          className="col-start-3 rounded text-xs"
         >
           <Trans>Add</Trans>
         </Button>

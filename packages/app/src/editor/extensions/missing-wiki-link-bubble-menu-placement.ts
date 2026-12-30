@@ -9,7 +9,7 @@ import { clickedCreatePageControl } from './missing-wiki-link-bubble-menu';
 
 export function missingLinkBubbleMenuOffset(editor: Editor, state: MiddlewareState) {
   const gap = SELECTION_SURFACE_GAP_PX;
-  if (state.placement !== 'top') return gap;
+  if (state.placement !== 'top' && state.placement !== 'bottom') return gap;
   const control = clickedCreatePageControl(editor);
   if (!control) return gap;
   const { selection, doc } = editor.state;
@@ -25,16 +25,24 @@ export function missingLinkBubbleMenuOffset(editor: Editor, state: MiddlewareSta
   const panel = control.closest('[data-ok-prop-panel]')?.getBoundingClientRect();
   if (!panel) return gap;
   const { width, height } = state.rects.floating;
-  const left = chip.getBoundingClientRect().right + gap;
-  const top = state.y - gap;
+  const defaultLeft = Math.max(pane.left, Math.min(state.x, pane.right - width));
+  const below = state.placement === 'bottom';
+  const left = below ? defaultLeft : chip.getBoundingClientRect().right + gap;
+  const top = state.y + (below ? gap : -gap);
   const bottom = top + height;
   const right = left + width;
+  const overlapsPanel =
+    left < panel.right && right > panel.left && top < panel.bottom && bottom > panel.top;
+  if (below) {
+    const belowPanel = panel.bottom + gap;
+    return overlapsPanel && belowPanel + height <= pane.bottom ? belowPanel - state.y : gap;
+  }
   if (
     left < pane.left ||
     right > pane.right ||
     top < pane.top ||
     bottom > pane.bottom ||
-    (left < panel.right && right > panel.left && top < panel.bottom && bottom > panel.top)
+    overlapsPanel
   )
     return gap;
 
@@ -43,7 +51,6 @@ export function missingLinkBubbleMenuOffset(editor: Editor, state: MiddlewareSta
   const first = view.posAtCoords({ left: content.left + 1, top });
   if (!first || first.pos > selection.from) return gap;
   const start = doc.resolve(first.pos);
-  const defaultLeft = Math.max(pane.left, Math.min(state.x, pane.right - width));
   let obstructsText = false;
   let clear = true;
   doc.nodesBetween(

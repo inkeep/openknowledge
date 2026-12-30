@@ -53,7 +53,7 @@ export function AddPropertyNameField({
       aria-describedby={errorId}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={handleKeyDown}
-      className={cn(PLAIN_FIELD_CLASS, 'w-32 @max-[26rem]/prow:w-auto @max-[26rem]/prow:flex-1')}
+      className={cn(PLAIN_FIELD_CLASS, 'col-span-3 @lg/prow:w-52')}
     />
   );
 }

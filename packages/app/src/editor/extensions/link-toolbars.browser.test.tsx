@@ -1214,6 +1214,19 @@ test('typing goes on behind words that were given an address in the text toolbar
 });
 
 describe('Create page in the toolbar of a link', () => {
+  test('a missing link on the first line leaves all four actions clickable beside the formatting toolbar', async () => {
+    mountNote('[[Fog bank]] and [[Temperature map]]', { formatting: true });
+    await page.getByRole('button', { name: 'Wiki link: Fog bank' }).click();
+    await expect.element(page.getByRole('button', { name: 'Bold', exact: true })).toBeVisible();
+
+    const card = page.getByRole('dialog', { name: 'Page not found: Fog bank' });
+    for (const name of EDITABLE) {
+      await card.getByRole('button', { name, exact: true }).click({ trial: true });
+    }
+    await card.getByRole('button', { name: 'Create page' }).click();
+    await expect.poll(() => docPathFromHash(window.location.hash)).toBe('Fog bank.md');
+  });
+
   test('writes the new page address from the note holding the link even after navigation', async () => {
     const source = 'notes/Desk.md';
     listPages([source, NOTE]);
