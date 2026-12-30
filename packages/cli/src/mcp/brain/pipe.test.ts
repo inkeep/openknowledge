@@ -31,7 +31,7 @@ import {
 } from '@inkeep/openknowledge-server/brain-mcp';
 import { deviceSettingsTool } from '@inkeep/openknowledge-server/brain-mcp-device-settings';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { GATEWAY_START_WAIT_MS } from '../../background-host/host/gateway-client.ts';
 import {
   CLI_ENTRY,
@@ -1105,6 +1105,44 @@ test('a pipe pinned to an id with letters no request header can carry gets the a
   );
 }, 120_000);
 
+let sharedAttributionHome: HostHome | undefined;
+let sharedAttributionHost: HostProcess | undefined;
+let sharedAttributionLock: string | undefined;
+let attributionStart: Promise<HostHome> | undefined;
+
+function attributionHome(): Promise<HostHome> {
+  if (!attributionStart)
+    attributionStart = (async () => {
+      const home = createHostHome();
+      sharedAttributionHome = home;
+      const notes = await createLocalFolderBrain('notes', {
+        stateRoot: home.paths.stateRoot,
+        folder: join(home.paths.stateRoot, 'work', 'notes'),
+      });
+      sharedAttributionLock = notes.lockDir;
+      const host = startHostProcess(home, ['--port', String(await freePort())]);
+      sharedAttributionHost = host;
+      const { control } = await host.confirmed();
+      control.close();
+      return home;
+    })();
+  return attributionStart;
+}
+
+afterAll(async () => {
+  if (!sharedAttributionHome) return;
+  try {
+    sharedAttributionHost?.sigkill();
+    await sharedAttributionHost?.exited;
+    await stopHostAndServers(
+      sharedAttributionHome.paths,
+      sharedAttributionLock ? [sharedAttributionLock] : [],
+    );
+  } finally {
+    sharedAttributionHome.remove();
+  }
+}, STOP_HOST_AND_SERVERS_HOOK_MS);
+
 test.each([
   [
     { OPENKNOWLEDGE_HOSTED_AGENT: '1', OK_CONNECTION_ID: 'thread-7', OK_AGENT_NAME: 'codex' },
@@ -1115,10 +1153,11 @@ test.each([
 ])(
   'a tool call relayed to the gateway names its connection type, session and agent (%j)',
   async (env, expected) => {
-    await createNotes();
-    await startHost().confirmed();
+    const sharedHome = await attributionHome();
     const sent: { type: string | null; id: string | null; name: string | null }[] = [];
     const { pipe: created } = pipe({
+      startupCwd: sharedHome.home,
+      paths: sharedHome.paths,
       env,
       fetch: async (input, init) => {
         const request = new Request(input, init);
