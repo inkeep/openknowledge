@@ -349,12 +349,6 @@ const MAX_AUTO_CONVERT_ATTEMPTS = 3;
 const CONTENT_THAT_ACTS_ON_ITS_OWN =
   '[data-link], [data-wiki-link], a[href], button, input, select, textarea, summary, label, video, audio, iframe, canvas, img:not([hidden])';
 
-const PANEL_LEFT_REASONS: ReadonlySet<string> = new Set([
-  'outside-press',
-  'focus-out',
-  'trigger-press',
-] as const satisfies readonly BasePopover.Root.ChangeEventReason[]);
-
 export function JsxComponentView({ node, editor, extension, getPos, selected }: NodeViewProps) {
   const { t } = useLingui();
   const sourceDocumentPath = resolveJsxSourcePath(extension.options, editor);
@@ -1014,7 +1008,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         );
       }
     };
-    if (action === 'dismiss') {
+    if (keepSelection) {
       requestAnimationFrame(move);
       return;
     }
@@ -1027,11 +1021,9 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
     if (open) setPanelFocusProp(undefined);
     setPopoverOpen(open);
     if (!open) {
-      restoreOnDismiss.current = isSelfClosingLeaf || !PANEL_LEFT_REASONS.has(reason);
-      moveCaretOffBlock({
-        action: 'dismiss',
-        keepSelection: reason === 'outside-press' || reason === 'focus-out',
-      });
+      const wasLeft = reason === 'outside-press' || reason === 'focus-out';
+      restoreOnDismiss.current = wasLeft && isSelfClosingLeaf;
+      moveCaretOffBlock({ action: 'dismiss', keepSelection: wasLeft });
     }
   };
 

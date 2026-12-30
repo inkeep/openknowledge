@@ -73,7 +73,7 @@ function RegisteredInlineView({
   const [popoverOpen, setPopoverOpen] = useState(false);
   if (popoverOpen && !editable) setPopoverOpen(false);
   const wasSelected = useRef(false);
-  const closeDestination = useRef<'page' | 'outside' | null>(null);
+  const wasLeftForOutside = useRef(false);
   const widgetRef = useRef<HTMLSpanElement>(null);
 
   const primitiveProps = extractPrimitiveProps(node.attrs, descriptor);
@@ -158,10 +158,18 @@ function RegisteredInlineView({
     },
   });
 
+  const continueBehind = () => {
+    const { state, view } = editor;
+    const { selection } = state;
+    if (!(selection instanceof NodeSelection) || selection.from !== getPos()) return;
+    view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, selection.to)));
+    view.focus();
+  };
+
   const finishProperties = () => {
-    closeDestination.current = 'page';
     settleFocusedProp();
     setPopoverOpen(false);
+    continueBehind();
   };
 
   const { children: _body, ...panelValues } = primitiveProps;
@@ -181,16 +189,14 @@ function RegisteredInlineView({
     >
       <Popover
         open={editable && popoverOpen}
-        onOpenChange={(open, details) => {
+        onOpenChange={(open, { reason }) => {
           if (!open) {
-            closeDestination.current =
-              details.reason === 'outside-press' || details.reason === 'focus-out'
-                ? 'outside'
-                : 'page';
+            wasLeftForOutside.current = reason === 'outside-press' || reason === 'focus-out';
+            if (!wasLeftForOutside.current) return finishProperties();
             settleFocusedProp();
           }
           if (open) {
-            closeDestination.current = null;
+            wasLeftForOutside.current = false;
             const target = resolveTarget();
             if (typeof target === 'string') return;
             const { selection } = editor.state;
@@ -256,12 +262,11 @@ function RegisteredInlineView({
           align={editable ? 'end' : 'start'}
           data-jsx-inline-panel=""
           finalFocus={() => {
-            const destination = closeDestination.current;
-            closeDestination.current = null;
-            if (!destination || editor.isDestroyed || (editable && popoverOpen)) return false;
+            const wasLeft = wasLeftForOutside.current;
+            wasLeftForOutside.current = false;
+            if (!wasLeft || editor.isDestroyed || (editable && popoverOpen)) return false;
             const focused = document.activeElement;
             if (
-              destination === 'outside' &&
               focused instanceof HTMLElement &&
               focused !== document.body &&
               focused !== editor.view.dom &&
@@ -269,18 +274,7 @@ function RegisteredInlineView({
             ) {
               return false;
             }
-            const p = typeof getPos === 'function' ? getPos() : undefined;
-            const state = editor.state;
-            if (
-              typeof p !== 'number' ||
-              !(state.selection instanceof NodeSelection && state.selection.from === p)
-            ) {
-              return false;
-            }
-            editor.view.dispatch(
-              state.tr.setSelection(TextSelection.create(state.doc, state.selection.to)),
-            );
-            editor.view.focus();
+            continueBehind();
             return false;
           }}
         >

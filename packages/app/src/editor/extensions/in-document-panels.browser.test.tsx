@@ -559,6 +559,57 @@ test('typing in an inline callout’s properties edits its title and Done contin
   expect(saved()).toBe('Bring <Callout type="tip" title="Kit">Water</Callout> too today.\n');
 });
 
+const PICTURE = '<img src="/photo.png" alt="Bay" />';
+test.each([
+  [
+    'Callout',
+    'Bring <Callout title="Kit">water</Callout> today.\n',
+    'Done',
+    '</Callout>, too today.',
+  ],
+  [
+    'Callout',
+    'Bring <Callout title="Kit">water</Callout> today.\n',
+    'Enter',
+    '</Callout>, too today.',
+  ],
+  [
+    'Callout',
+    'Bring <Callout title="Kit">water</Callout> today.\n',
+    'Escape',
+    '</Callout>, too today.',
+  ],
+  [
+    'Callout',
+    'Bring <Callout title="Kit">water</Callout> today.\n',
+    'its button',
+    '<Callout title="Kit">water</Callout>, too today.',
+  ],
+  ['img', `${PICTURE}\n\nBelow.\n`, 'Escape', `${PICTURE}\n\n, tooBelow.`],
+  ['Callout', '<Callout title="Kit">\n  Water\n</Callout>\n', 'Escape', '  Water, too\n'],
+  [
+    'Callout',
+    '<Callout title="Kit">\n  Water\n</Callout>\n',
+    'its button',
+    '<Callout title="Kit">\n  Water, too\n',
+  ],
+])(
+  'no letter is lost that is typed right after leaving the properties of %s %j with %s',
+  async (component, source, way, written) => {
+    holdClosingPanels();
+    const { saved } = openPropertyPage('trip.md', source);
+    const panel = await openProperties(component);
+    await panel.getByRole('textbox').first().click();
+    if (way === 'its button') {
+      page.getByRole('button', { name: 'Callout properties' }).element().focus();
+      await userEvent.keyboard('{Enter}');
+    } else if (way === 'Done') await panel.getByRole('button', { name: 'Done' }).click();
+    else await userEvent.keyboard(`{${way}}`);
+    await userEvent.keyboard(', too');
+    expect(saved()).toContain(written);
+  },
+);
+
 test('Done puts typing below a closed accordion at the start of the page', async () => {
   const accordion = (title: string) => `<Accordion title="${title}">\n  Route\n</Accordion>\n`;
   const { saved } = openPropertyPage('trip.md', accordion('Trips'));
@@ -732,6 +783,7 @@ test.each([
     const panel = await openProperties(component);
     await userEvent.keyboard('{Escape}');
     await expect.element(panel).toHaveAttribute('data-closed');
+    await page.getByText('Trip', { exact: true }).hover();
     await page.getByRole('button', { name: `${component} properties` }).click();
     await expect.element(panel).toHaveAttribute('data-open');
     heldExit.remove();
