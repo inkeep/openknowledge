@@ -1517,7 +1517,9 @@ export function ThreadView({
 
   const showSubmissionPending = composerSendBusy(composerSend);
   const agentStarting =
-    !archived && (status === 'installing' || status === 'spawning' || waitingForStartApproval);
+    !archived &&
+    !(recovery.kind === 'resuming' && showSubmissionPending) &&
+    (status === 'installing' || status === 'spawning' || waitingForStartApproval);
   const canHoldUntilReady = agentStarting && !composerSend.heldUntilReady;
   const sendError =
     composerSend.notSent === null
@@ -6317,6 +6319,7 @@ function ThreadComposer({
 
   const hasSendableContent = !isEmpty || pendingAttachments.length > 0;
   const waitsForAgent = canHoldUntilReady && !canQueue;
+  const inputDisabled = composerDisabled && runningAuthAction !== 'resume';
 
   const agentHasCommands = (info.availableCommands ?? []).length > 0;
   const composerHintId = useId();
@@ -6354,6 +6357,9 @@ function ThreadComposer({
       }
       aria-busy={submissionBusy}
       aria-disabled={submissionBusy || undefined}
+      onPointerDown={(event) => {
+        if (archived && event.pointerType === 'mouse' && event.button === 0) event.preventDefault();
+      }}
       onClick={() => {
         onSubmit();
         if (!waitsForAgent && !lastInputWasTouch()) composerRef.current?.focus();
@@ -6443,11 +6449,11 @@ function ThreadComposer({
               onEscape={() => {
                 if (turnActive && !cancelPending) onCancel();
               }}
-              disabled={composerDisabled}
+              disabled={inputDisabled}
               mentionRecency={mentionRecency}
               className={cn(
                 'max-h-40 overflow-y-auto px-2.5 pt-1 text-base md:text-sm',
-                composerDisabled && 'opacity-50',
+                inputDisabled && 'opacity-50',
               )}
               testId="agent-thread-composer"
             />
@@ -6460,7 +6466,7 @@ function ThreadComposer({
               <RotatingComposerPlaceholder
                 phrases={placeholderPhrases}
                 rotating={placeholderRotating}
-                className={cn('px-2.5 pt-2', composerDisabled && 'opacity-50')}
+                className={cn('px-2.5 pt-2', inputDisabled && 'opacity-50')}
                 testId="agent-thread-composer-placeholder"
               />
             ) : null}

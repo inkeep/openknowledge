@@ -167,6 +167,61 @@ test.for([
   expect(composer.element().textContent).toBe('Next question');
 });
 
+test.for([
+  { via: 'Enter', outcome: 'succeeds' },
+  { via: 'click', outcome: 'succeeds' },
+  { via: 'Enter', outcome: 'fails' },
+  { via: 'click', outcome: 'fails' },
+])(
+  'typing after $via stays in the draft when resuming a chat $outcome',
+  async ({ via, outcome }) => {
+    const info = echoThread({ status: 'exited', archived: true, resumable: true, lastSeq: 0 });
+    mountThread(info, [{ kind: 'user_message', content: 'Plan a trip', ts: 1 }]);
+    await composer.click();
+    await userEvent.keyboard('Check the ferry.');
+    const blur = vi.fn();
+    composer.element().addEventListener('blur', blur, { once: true });
+    if (via === 'Enter') await userEvent.keyboard('{Enter}');
+    else await sendButton.click();
+    const reqId = await nextFrame('resume', 1);
+
+    await userEvent.keyboard(' Next{Enter}');
+    expect(composer.element().textContent).toBe('Check the ferry. Next');
+    await expect.element(sendButton).toBeDisabled();
+    await expect.element(page.getByTestId('agent-thread-add-to-prompt')).toBeDisabled();
+
+    if (outcome === 'succeeds') {
+      await receive({ op: 'info', info: { ...info, archived: false } });
+      await userEvent.keyboard(' trip');
+      await receive({ op: 'info', info: { ...info, archived: false, status: 'spawning' } });
+      await userEvent.keyboard('{Enter}');
+      expect(page.getByTestId('agent-thread-send-held').query()).toBeNull();
+      await receive({
+        op: 'resumed',
+        reqId,
+        info: { ...info, archived: false, status: 'running' },
+      });
+      await settled();
+      expect(composer.element().textContent).toBe('Next trip');
+    } else {
+      await receive({
+        op: 'error',
+        reqId,
+        threadId: info.threadId,
+        code: 'capacity',
+        message: 'at capacity',
+      });
+      await expect
+        .element(page.getByTestId('agent-thread-resume-failed'))
+        .toMatchTextContent("Couldn't resume this chat: at capacity");
+      expect(composer.element().textContent).toBe('Check the ferry. Next');
+    }
+    expect(blur).not.toHaveBeenCalled();
+    expect(framesOf('resume')).toMatchObject([{ prompt: 'Check the ferry.' }]);
+    expect(framesOf('prompt')).toHaveLength(0);
+  },
+);
+
 test('a touch on Send leaves the box without the keyboard', async () => {
   const info = await openThread(echoThread({}));
   await typeDraft(info.threadId, 'First question');
