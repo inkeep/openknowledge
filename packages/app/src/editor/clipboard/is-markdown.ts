@@ -48,7 +48,6 @@ const INLINE_SIGNS = [
 
 const SECOND_TITLE_RE = /^#{2,6} /m;
 const TIMED_NOTE_RE = /^\d\d?:\d\d[\d:\s–-]*[\p{Lu}\p{Lo}]/u;
-const TITLE_RE = /^#{1,6} .*\n[ \t]*$/m;
 const PROSE_RE = /^[^\p{L}\p{N}]*[\p{Lu}\p{Lo}]|[\p{L}\p{N}]\.$|[!?…]$/u;
 const WORDS_RE = /(?<!\p{L})(?:\p{L}+[\s,;:]+){2}\p{L}|\p{L}[\s,;:]+\p{L}+[.!?…]$/u;
 const LINK_STRONG_OR_TAG_RE =
@@ -186,8 +185,11 @@ export function isMarkdownInCodeBlock(text: string): boolean {
   const sample = sampleForHeuristic(text);
   const lines = filledLines(sample);
   if (lines.some((line) => LIST_OR_TABLE_LINE_RE.test(line)) && lines.every(isWritten)) return true;
+  const body = lines.filter((line) => !HEADING_RE.test(line));
   const signs = [
-    TITLE_RE.test(sample),
+    HEADING_RE.test(sample),
+    body.every(isWritten) && body.some((line) => INLINE_CODE_RE.test(line) && PROSE_RE.test(line)),
+    BLOCKQUOTE_RE.test(sample),
     FENCE_RE.test(sample),
     BULLET_RE.test(sample) || NUMBERED_RE.test(sample),
     INLINE_LINK_RE.test(sample),

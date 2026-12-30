@@ -18,6 +18,7 @@ const FORMATTING_TYPES: ReadonlySet<string> = new Set([
   'wikiLink',
   'strong',
   'emphasis',
+  'underline',
   'delete',
   'inlineCode',
   'footnoteDefinition',
@@ -36,7 +37,6 @@ export function isPageText(
   source: ClipboardSource,
 ): boolean {
   const isNotion = source === 'notion';
-  if (isNotion && hasEnoughSigns(plain)) return false;
   const isFromEditor = /data-pm-slice/i.test(html);
   if (isFromEditor && !/<pre data-pm-slice/i.test(html)) return false;
   let stage: 'htmlToMdast' | 'mdManagerParse' = 'htmlToMdast';
@@ -59,13 +59,23 @@ export function isPageText(
     stage = 'mdManagerParse';
     const markdown = getSharedMarkdownManager();
     const text = markdown.parseToMdast(withoutLiteralLines(plain, page));
-    if (isNotion) {
-      const inText = linksOf(text);
-      return [...linksOf(page)].some((url) => !inText.has(url));
-    }
     const inText = countFormatting(text);
-    if ((inPage.get('formula') ?? 0) > (inText.get('formula') ?? 0)) return true;
+    if (inPage.has('table') && !inText.has('table')) return true;
+    if (isNotion) {
+      if (hasEnoughSigns(plain)) return false;
+      const links = linksOf(text);
+      return [...linksOf(page)].some((url) => !links.has(url));
+    }
+    for (const kind of ['inlineCode', 'formula']) {
+      if ((inPage.get(kind) ?? 0) > (inText.get(kind) ?? 0)) return true;
+    }
     if (inPage.has('blockquote') && quotesOtherWords(page, markdown.parseToMdast(plain)))
+      return true;
+    if (
+      !inPage.has('listItem') &&
+      inText.has('listItem') &&
+      inText.size === (inText.has('nestedList') ? 2 : 1)
+    )
       return true;
     return countMissing(inPage, inText) > countMissing(inText, inPage);
   } catch (err) {
@@ -78,7 +88,7 @@ export function isPageText(
       errorClass: classifyError(err),
       htmlBytes: html.length,
     });
-    return stage === 'mdManagerParse';
+    return stage === 'mdManagerParse' && !(isNotion && hasEnoughSigns(plain));
   }
 }
 
@@ -144,6 +154,8 @@ function countFormatting(tree: MdastRoot): Map<string, number> {
   const add = (kind: string) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
   walk(tree, (node) => {
     if (isFormula(node)) return add('formula');
+    if (node.type === 'html' && (node.value === '<u>' || node.value === '<ins>'))
+      return add('underline');
     if (!FORMATTING_TYPES.has(node.type) || isLineNumberTable(node) || isMadeByApp(node)) return;
     add(node.type);
     if (node.type === 'listItem' && node.children.some((child) => child.type === 'list')) {

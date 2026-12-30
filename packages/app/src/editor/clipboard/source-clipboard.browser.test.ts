@@ -292,7 +292,7 @@ test.each([
     'a line that looks like Markdown',
     `<p>The <code>__init__</code> method</p>${END_OF_LINE}`,
     'The __init__ method\n\n',
-    'We saw The __init__ method| today.',
+    'We saw The `__init__` method| today.',
   ],
   [
     'a line that begins with a number',
@@ -675,6 +675,15 @@ test.each([
         '<ul>\n<li>\n<p>[ ]  Buy beans</p>\n</li>\n<li>\n<p>Read <a href="https://app.notion.com/p/1">Seed list</a></p>\n</li>\n</ul>\n<!-- notionvc: 1 -->',
     },
     '- [ ]  Buy beans\n- Read Seed list',
+  ],
+  [
+    'Markdown from Notion that holds a tag without its beginning',
+    {
+      'text/plain': '- [ ]  Buy beans\n- Close with </Bar>',
+      'text/html':
+        '<ul>\n<li>\n<p>[ ]  Buy beans</p>\n</li>\n<li>\n<p>Close with &lt;/Bar&gt;</p>\n</li>\n</ul>\n<!-- notionvc: 1 -->',
+    },
+    '- [ ]  Buy beans\n- Close with </Bar>',
   ],
   [
     'a callout from Notion as one, from its Markdown',

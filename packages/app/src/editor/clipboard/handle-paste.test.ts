@@ -647,6 +647,66 @@ describe('text that reads as Markdown beside HTML', () => {
       'Two tips.\n\n## 1. Water early\n\nBefore the sun is high.',
     ],
     [
+      'an article with a method name in underscores',
+      {
+        'text/plain': 'The method __init__ runs first.',
+        'text/html': '<p>The method <code>__init__</code> runs first.</p>',
+      },
+      'The method `__init__` runs first.',
+    ],
+    [
+      'a method name next to code already written with backticks',
+      {
+        'text/plain': 'Call __init__ before writing `save`.',
+        'text/html': '<p>Call <code>__init__</code> before writing <code>save</code>.</p>',
+      },
+      'Call `__init__` before writing `save`.',
+    ],
+    [
+      'a table with numbered tasks and literal stars',
+      {
+        'text/plain': '1. Dig\tAna\n2. Sow\t**Bo**',
+        'text/html':
+          '<table><tr><td>1. Dig</td><td>Ana</td></tr><tr><td>2. Sow</td><td>**Bo**</td></tr></table>',
+      },
+      '| 1. Dig | Ana        |\n| ------ | ---------- |\n| 2. Sow | \\*\\*Bo\\*\\* |',
+    ],
+    [
+      'a table from Notion whose first column looks like a list',
+      {
+        'text/plain': '1. Dig\tAna\n2. Sow\tBo',
+        'text/html':
+          '<table><tr><td>1. Dig</td><td>Ana</td></tr><tr><td>2. Sow</td><td>Bo</td></tr></table><!-- notionvc: 1 -->',
+      },
+      '| 1. Dig | Ana |\n| ------ | --- |\n| 2. Sow | Bo  |',
+    ],
+    [
+      'a letter with a link above typed dashes',
+      {
+        'text/plain': 'Read the plan.\n\n- Dig\n- Sow',
+        'text/html':
+          '<p>Read <a href="https://example.com/plan">the plan</a>.</p><p>- Dig<br>- Sow</p>',
+      },
+      'Read [the plan](https://example.com/plan).\n\n\\- Dig\\\n\\- Sow',
+    ],
+    [
+      'a letter with a link above indented dashes',
+      {
+        'text/plain': 'Read the plan.\n\n- Dig\n  - Sow',
+        'text/html':
+          '<p>Read <a href="https://example.com/plan">the plan</a>.</p><p>- Dig<br>  - Sow</p>',
+      },
+      'Read [the plan](https://example.com/plan).\n\n\\- Dig\\\n\\- Sow',
+    ],
+    [
+      'an underlined word above a typed dash',
+      {
+        'text/plain': 'Meet on Monday.\n\n- Ana',
+        'text/html': '<p>Meet on <u>Monday</u>.</p><p>- Ana</p>',
+      },
+      'Meet on <u>Monday</u>.\n\n\\- Ana',
+    ],
+    [
       'a page with a table and links',
       {
         'text/plain': 'See the guide.\n\nName\tStatus\n\n# garden\tDraft',
@@ -952,6 +1012,21 @@ describe('text that reads as Markdown beside HTML', () => {
     ['a program with a name in underscores', 'python', 'app = Garden(__name__)\napp.water()'],
     ['settings that look like a page', 'yaml', '# Install the web server\n\n- hosts: all'],
     ['settings whose page names no language', '', '# Set the port\n\nPORT=8080'],
+    [
+      'an unlabeled program with backticks in a comment',
+      '',
+      '# Build it with `plant()`\nclass Garden:\n    def __init__(self):\n        self.beds = []',
+    ],
+    [
+      'an unlabeled program with backticks in a sentence about a method',
+      '',
+      '# Garden tools\nclass Garden:\n    """Call `plant()` before the first frost of the year."""\n    def __init__(self):\n        self.beds = []',
+    ],
+    [
+      'an unlabeled shell script with a command in backticks',
+      '',
+      '## Show the build time\necho Built on `date`',
+    ],
   ])('code copied alone from a page stays code: %s', (_what, language, source) => {
     const editor = editorWith('');
     const label = language && ` class="language-${language}"`;
@@ -975,6 +1050,13 @@ describe('text that reads as Markdown beside HTML', () => {
 
   test.each<[string, string, string]>([
     ['a list', '- beans\n- peas with water', '<pre><code>- beans\n- peas with water</code></pre>'],
+    ['a title above a list', '# Garden\n- Dig\n- Sow', '<pre># Garden\n- Dig\n- Sow</pre>'],
+    [
+      'a title and inline code',
+      '# Setup\n\nRun `npm start`.',
+      '<pre># Setup\n\nRun `npm start`.</pre>',
+    ],
+    ['a quote and bold text', '> Dig\n\nSaid **Ana**', '<pre>&gt; Dig\n\nSaid **Ana**</pre>'],
     [
       'a callout',
       '> [!TIP]\n> Water the beds early',
@@ -1040,6 +1122,11 @@ describe('text that reads as Markdown beside HTML', () => {
       '<h1>Garden</h1><p>See <a href="Tomatoes.html">the tomatoes</a>.</p>',
     ],
     [
+      'wiki link beside an underline',
+      '# Garden\n\n<u>See</u> [[Tomatoes]].',
+      '<h1>Garden</h1><p><u>See</u> <a href="Tomatoes.html">the tomatoes</a>.</p>',
+    ],
+    [
       'reference link',
       '# Garden\n\nSee the [guide][1].\n\n[1]: https://example.com/plan',
       '<h1>Garden</h1><p>See the <a href="https://example.com/plan">guide</a>.</p>',
@@ -1098,6 +1185,11 @@ describe('text that reads as Markdown beside HTML', () => {
       'formula in a sentence and one in a block',
       '- Beds: $r_1$\n\n$$\nx\n$$',
       `<ul><li>Beds: ${formulaHtml('r_{1}')}</li></ul>${formulaHtml('x', ' display="block"')}`,
+    ],
+    [
+      'tab inside a to-do from Notion',
+      '- [ ]  Buy beans\n- Read\tSeed list',
+      '<ul><li>[ ]  Buy beans</li><li>Read <a href="https://app.notion.com/p/1">Seed list</a></li></ul><!-- notionvc: 1 -->',
     ],
     [
       'page link that Notion writes as plain words',
@@ -1572,7 +1664,7 @@ test.each([
       '<p>The <code>__init__</code> method runs first</p>',
       'The __init__ method runs first',
     ),
-    'We saw The __init__ method runs first! today.',
+    'We saw The `__init__` method runs first! today.',
   ],
 ])('a triple-clicked line stays in the sentence, %s', (_how, clipboard, sentence) => {
   const editor = editorWith('');
@@ -2568,6 +2660,7 @@ describe('rows with tabs between their values', () => {
 
   test.each([
     ['an empty page', '@', '1. 8. 2030', '1. 9. 2030'],
+    ['a page with compact dates', '@', '24.12. 2026', '31.12.26.'],
     ['empty cells', '| @ |  |  |\n| - | - | - |\n|  |  |  |\n', '14. 11. 2028', '21. 12. 2028'],
   ])('keep dotted dates in the first column when pasted into %s', (_where, page, first, second) => {
     const editor = editorWith('');
@@ -2682,6 +2775,8 @@ describe('rows with tabs between their values', () => {
     ['indented code', '\tif ready:\n\treturn'],
     ['code indented with spaces', '    x = a\t+ b\n    y = c\t+ d'],
     ['points typed with tabs', '1.\tDig\n2.\tSow'],
+    ['points with dotted numbers', '1.\tSeeds\n1.1.\tBeans\n1.2.\tPeas\n2.\tTools'],
+    ['points of one chapter', '1.1.\tBeans\n1.2.\tPeas'],
     ['points with a sign of another program', '•\tDig\n•\tSow'],
     ['points on several levels', '•\tDig\no\tDeep\n§\tTwice\n·\tSow\n●\tWater'],
     ['points with Roman numerals', 'i.\tDig\nii.\tSow\niii.\tWater'],

@@ -24,8 +24,9 @@ export function readTsvRows(text: string): string[][] {
   return rows;
 }
 
-const LIST_SIGN = /^(?:[-*+•◦▪‣–·●○■§o]|\(?(?:\d+|[a-z]|[ivxlcdm]+)[.)])(?:\s|$)/i;
-const DOTTED_DATE = /^(?:0?[1-9]|[12]\d|3[01])\.\p{Zs}+(?:0?[1-9]|1[0-2])\.\p{Zs}*\d{4}$/u;
+const LIST_SIGN = /^(?:[-*+•◦▪‣–·●○■§o]|\(?(?:\d+(?:\.\d+)*|[a-z]|[ivxlcdm]+)[.)])(?:\s|$)/i;
+const DOTTED_DATE =
+  /^(?:0?[1-9]|[12]\d|3[01])\.\p{Zs}*(?:0?[1-9]|1[0-2])\.\p{Zs}*(?:\d{2}|\d{4})\.?$/u;
 const CODE_INDENT = /^ {4}/;
 
 export function readTabbedTable(text: string): string[][] | null {
