@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { type BigIntStats, constants, type Dirent } from 'node:fs';
 import { link, lstat, open, readdir, realpath, rename, unlink } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { isReservedBrainStatePath } from '@inkeep/openknowledge-core';
 import { cloudUploadContentType } from '@inkeep/openknowledge-core/asset-type';
@@ -24,6 +24,7 @@ import {
   type ExecCatalogPlan,
   type ExecCatalogRequest,
   type ExecImportedAsset,
+  foldCatalogName,
   folderChangeSession,
   type WriterActor,
 } from '@inkeep/openknowledge-server/storage-runtime';
@@ -216,6 +217,10 @@ async function probe(path: string, relPath: string): Promise<Probed> {
   }
 }
 
+function isSameName(path: string | undefined, relPath: string): boolean {
+  return path !== undefined && foldCatalogName(path) === foldCatalogName(relPath);
+}
+
 async function sameInode(from: string, to: string): Promise<boolean> {
   const [source, target] = await Promise.all([
     lstat(from, { bigint: true }).catch(() => undefined),
@@ -229,17 +234,33 @@ async function sameInode(from: string, to: string): Promise<boolean> {
   );
 }
 
+async function sharedNames(
+  from: string,
+  to: string,
+): Promise<'different-files' | 'one-name' | 'two-names'> {
+  if (!(await sameInode(from, to))) return 'different-files';
+  if (basename(from) === basename(to) && (await sameInode(dirname(from), dirname(to))))
+    return 'one-name';
+  const isListed = async (path: string) => (await readdir(dirname(path))).includes(basename(path));
+  return (await isListed(from)) && (await isListed(to)) ? 'two-names' : 'one-name';
+}
+
 async function moveWithoutReplacing(
   from: string,
   to: string,
   assertUnchanged: () => void,
 ): Promise<boolean> {
+  if ((await sharedNames(from, to)) === 'one-name') {
+    assertUnchanged();
+    await rename(from, to);
+    return true;
+  }
   try {
     await link(from, to);
   } catch (error) {
     const code = errorCode(error);
     if (code === 'EEXIST') {
-      if (!(await sameInode(from, to))) return false;
+      if ((await sharedNames(from, to)) !== 'two-names') return false;
     } else {
       if (!NO_HARD_LINKS.has(code)) throw error;
       if (
@@ -815,7 +836,7 @@ export class LocalAssetLane {
     const pending: PendingAsset[] = [];
     for (const entry of custody) {
       const path = live.get(entry.asset_id);
-      if (path !== entry.rel_path)
+      if (path !== entry.rel_path && !(await this.#standsInAnotherForm(entry.rel_path, path)))
         pending.push({
           assetId: entry.asset_id,
           paths: path === undefined ? [entry.rel_path] : [entry.rel_path, path],
@@ -928,6 +949,12 @@ export class LocalAssetLane {
     return stat?.isDirectory() === true;
   }
 
+  async #standsInAnotherForm(relPath: string, path: string | undefined): Promise<boolean> {
+    const { root } = this.#options;
+    if (path === undefined || !isSameName(path, relPath)) return false;
+    return sameInode(join(root, relPath), join(root, path));
+  }
+
   async #vacant(relPath: string): Promise<boolean> {
     if (!containedPath(relPath)) return false;
     const segments = relPath.split('/');
@@ -1010,7 +1037,7 @@ export class LocalAssetLane {
       const carried = disk.get(path);
       if (carried !== undefined && carried.inode === entry.inode) {
         if (previous?.inode === carried.inode) {
-          if (!(await this.#dropTwin(entry.rel_path, carried.inode))) {
+          if (!(await this.#dropTwin(entry.rel_path, path, carried.inode))) {
             projected.kept.add(entry.rel_path);
             projected.kept.add(path);
             continue;
@@ -1021,6 +1048,11 @@ export class LocalAssetLane {
         continue;
       }
       if (previous !== undefined && carried === undefined) {
+        if (await this.#standsInAnotherForm(entry.rel_path, path)) {
+          projected.pending.push(entry);
+          if (sameFile(previous, entry)) addSource(projected.sources, entry.sha256, entry.rel_path);
+          continue;
+        }
         if (!(await this.#move(entry.rel_path, path))) {
           projected.kept.add(entry.rel_path);
           continue;
@@ -1068,8 +1100,9 @@ export class LocalAssetLane {
     }
   }
 
-  async #dropTwin(relPath: string, inode: string): Promise<boolean> {
-    const absolute = join(this.#options.root, relPath);
+  async #dropTwin(relPath: string, keptPath: string, inode: string): Promise<boolean> {
+    const { root } = this.#options;
+    const absolute = join(root, relPath);
     const dropped = await this.#attempt('asset-move', relPath, async () => {
       if (!containedPath(relPath)) return false;
       const current = await probe(absolute, relPath);
@@ -1079,6 +1112,7 @@ export class LocalAssetLane {
         return false;
       }
       if (current.inode !== inode || (await this.#waitsForDownload(relPath))) return false;
+      if ((await sharedNames(absolute, join(root, keptPath))) !== 'two-names') return false;
       this.#options.gitFence?.assertUnchanged();
       await tracedRm(absolute);
       return true;
@@ -1155,10 +1189,10 @@ export class LocalAssetLane {
     const { storage } = this.#options;
     const waiting = new Map<string, string>();
     for (const [assetId, path] of live)
-      if (!projected.held.has(assetId)) waiting.set(path, assetId);
+      if (!projected.held.has(assetId)) waiting.set(foldCatalogName(path), assetId);
     const handed = new Set<Custody>();
     for (const entry of projected.doomed) {
-      const assetId = waiting.get(entry.rel_path);
+      const assetId = waiting.get(foldCatalogName(entry.rel_path));
       const current = disk.get(entry.rel_path);
       if (assetId === undefined || current === undefined) continue;
       if (storage.docRegistry.resolveAssetId(assetId)?.sha256 !== entry.sha256) continue;
@@ -1328,7 +1362,7 @@ export class LocalAssetLane {
     const nowDocuments = new Set<string>();
     for (const entry of projected.pending) {
       const current = disk.get(entry.rel_path);
-      if (current === undefined || live.get(entry.asset_id) !== entry.rel_path) {
+      if (current === undefined || !isSameName(live.get(entry.asset_id), entry.rel_path)) {
         if (!underAny(inventory.unread, entry.rel_path)) missing.push(entry);
         continue;
       }
@@ -1377,7 +1411,8 @@ export class LocalAssetLane {
         )
           await this.#retarget(binding, projected, entry, { ...renamed, relPath: path }, true);
         if (outcome === 'applied') {
-          renamedAssets.push({ fromPath: path, toPath: renamed.relPath });
+          if (!isSameName(path, renamed.relPath))
+            renamedAssets.push({ fromPath: path, toPath: renamed.relPath });
           retiredForDocument ||= nowDocuments.has(entry.asset_id);
         }
         if (outcome !== 'refused') continue;
@@ -1396,17 +1431,27 @@ export class LocalAssetLane {
         (tx) => deleteCustody(tx, binding.workspaceId, entry.asset_id),
         { guard: stillAt },
       );
-      if (deleted === 'applied') retiredForDocument ||= nowDocuments.has(entry.asset_id);
+      if (deleted === 'applied') {
+        live.delete(entry.asset_id);
+        retiredForDocument ||= nowDocuments.has(entry.asset_id);
+      }
     }
     if (retiredForDocument) this.#options.requestPass?.();
-    const byPath = new Map([...live].map(([assetId, path]) => [path, assetId]));
+    const byName = new Map(
+      [...live].map(([assetId, path]) => [foldCatalogName(path), { assetId, path }]),
+    );
     const admissions: { readonly asset: ExecImportedAsset; readonly disk: DiskAsset }[] = [];
     for (const candidate of unclaimed.values()) {
       const hash = await this.#hash(candidate);
       if (hash?.kind !== 'hashed') continue;
-      const occupant = byPath.get(candidate.relPath);
-      if (occupant !== undefined) {
-        await this.#adopt(binding, occupant, candidate, hash.hashed);
+      const occupant = byName.get(foldCatalogName(candidate.relPath));
+      if (
+        occupant !== undefined &&
+        (occupant.path === candidate.relPath ||
+          (!disk.has(occupant.path) &&
+            (await this.#standsInAnotherForm(candidate.relPath, occupant.path))))
+      ) {
+        await this.#adopt(binding, occupant.assetId, candidate, hash.hashed);
         continue;
       }
       admissions.push({

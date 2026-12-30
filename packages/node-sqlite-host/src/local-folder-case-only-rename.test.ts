@@ -101,7 +101,7 @@ const CASE_INSENSITIVE_TMP = probeCaseInsensitiveTmp();
 
 async function move(
   host: LocalFolderHost,
-  kind: 'file' | 'folder',
+  kind: 'file' | 'folder' | 'asset',
   fromPath: string,
   toPath: string,
 ) {
@@ -382,11 +382,12 @@ test.runIf(!CASE_INSENSITIVE_TMP)(
 const PAGE = '# Page\n\nIn the folder.\n';
 const DEEP = '# Deep\n\nIn a child folder.\n';
 const OTHER = '# Other\n\nOutside the folder.\n';
+const PICTURE = 'image bytes';
 
-async function folderTree(root: string): Promise<Record<string, string>> {
+async function folderTree(root: string, ending = '.md'): Promise<Record<string, string>> {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   const files = entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
+    .filter((entry) => entry.isFile() && entry.name.endsWith(ending))
     .map((entry) =>
       join(entry.parentPath, entry.name)
         .slice(root.length + 1)
@@ -401,7 +402,12 @@ async function folderTree(root: string): Promise<Record<string, string>> {
 
 async function savedFolder() {
   const sandbox = await makeFolderHostSandbox(
-    { 'sub/page.md': PAGE, 'sub/child/deep.md': DEEP, 'other.md': OTHER },
+    {
+      'sub/page.md': PAGE,
+      'sub/pic.png': PICTURE,
+      'sub/child/deep.md': DEEP,
+      'other.md': OTHER,
+    },
     'ok-case-only-folder-',
   );
   onTestFinished(() => sandbox.close());
@@ -505,6 +511,7 @@ test.runIf(CASE_INSENSITIVE_TMP)(
       ]),
     );
     expect(await readdir(sandbox.folder)).toContain('sub');
+    expect(await folderTree(sandbox.folder, '.png')).toEqual({ 'sub/pic.png': PICTURE });
     const answer = await write('Sub/page', EDITED);
     expect(answer).toMatchObject({ outcome: 'projection_held', saved: false, nextStep: 're_read' });
     expect(answer.detail).toEqual(expect.stringMatching(/folder Sub.*EBUSY/));
@@ -520,6 +527,7 @@ test.runIf(CASE_INSENSITIVE_TMP)(
       'Sub/page.md': EDITED,
       'other.md': OTHER,
     });
+    expect(await folderTree(sandbox.folder, '.png')).toEqual({ 'Sub/pic.png': PICTURE });
     expect(host.localBrain.storage.docRegistry.idForPath(storedDocumentPath('Sub/page.md'))).toBe(
       page,
     );
@@ -562,6 +570,28 @@ test.runIf(!CASE_INSENSITIVE_TMP)(
     await passes(1);
     expect(await folderTree(sandbox.folder)).toMatchObject({ 'Sub/page.md': EDITED });
     await expectSettledFolder(host);
+  },
+);
+
+test.runIf(CASE_INSENSITIVE_TMP)(
+  'a picture renamed in the app by letter case only on a case-insensitive disk takes the new spelling on disk and in the page that shows it',
+  async () => {
+    const sandbox = await makeFolderHostSandbox(
+      { 'photo.png': PICTURE, 'page.md': '![](photo.png)\n' },
+      'ok-case-only-picture-',
+    );
+    onTestFinished(() => sandbox.close());
+    const host = await sandbox.start();
+    await host.opening;
+    expect(await host.settleProjection(10_000)).toBe(true);
+
+    await move(host, 'asset', 'photo.png', 'Photo.png');
+    await host.localBrain.files.reconcile();
+    await host.localBrain.files.reconcile();
+
+    expect(await folderTree(sandbox.folder, '.png')).toEqual({ 'Photo.png': PICTURE });
+    expect(await pagesOnDisk(sandbox)).toEqual({ 'page.md': '![](Photo.png)\n' });
+    expect(await trashedPaths(host)).toEqual([]);
   },
 );
 
