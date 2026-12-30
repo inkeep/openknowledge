@@ -438,7 +438,7 @@ export function NumberWidget({
         }}
         onPaste={(e) => {
           if (readOnly) return;
-          pasteRaisedFigures(e);
+          pasteRaisedFigures(e, { setsNotesApart: true });
           const pasted = e.clipboardData.getData('text/plain');
           if (e.defaultPrevented || !/[\r\n]/.test(pasted)) return;
           e.preventDefault();
@@ -593,6 +593,7 @@ export function DateWidget({
         aria-label={t`${keyName} value`}
         aria-invalid={draftRejected || invalid ? true : undefined}
         aria-describedby={`${draftRejected ? hintId : ''} ${describedBy ?? ''}`.trim() || undefined}
+        onPaste={(e) => pasteRaisedFigures(e, { setsNotesApart: true })}
         onChange={(e) => {
           field.onChange(e);
           if (e.target.value.trim() === '') priorDate.current = undefined;

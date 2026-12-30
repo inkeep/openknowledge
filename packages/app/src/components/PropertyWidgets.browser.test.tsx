@@ -674,6 +674,11 @@ describe('a property field that you change', () => {
     await userEvent.keyboard(',45');
     await leaveField();
     expect(commits).toEqual([32.45]);
+
+    await userEvent.clear(input);
+    pasteShopPrice(input.element(), '29<sup>99 €</sup><p>pro Nacht</p>', '2999 €\n\npro Nacht');
+    await leaveField();
+    expect(commits).toEqual([32.45, 29.99]);
   });
 
   test.each([
@@ -714,6 +719,30 @@ describe('a property field that you change', () => {
       saves: ['2\t29⁹⁹ €'],
     },
     { copied: 'as a power', html: '10<sup>23</sup>', plain: '1023', saves: ['10²³'] },
+    {
+      copied: 'partly as a link',
+      html: '€<a href="https://shop.example/tent">29<sup>99</sup></a>',
+      plain: '€2999',
+      saves: [29.99, '€29⁹⁹'],
+    },
+    {
+      copied: 'behind a linked currency',
+      html: '<a href="https://bank.example/euro">€</a>29<sup>99</sup>',
+      plain: '€2999',
+      saves: [29.99, '€29⁹⁹'],
+    },
+    {
+      copied: 'in a bookmark',
+      html: '29<sup><a name="price">99</a></sup> €',
+      plain: '2999 €',
+      saves: [29.99, '29⁹⁹ €'],
+    },
+    {
+      copied: 'inside another raised part',
+      html: '<span style="vertical-align: super">$29<sup>99</sup></span>',
+      plain: '$2999',
+      saves: [29.99, '$29⁹⁹'],
+    },
   ])(
     'a price with small raised cents, $copied, is saved as it was printed',
     async ({ html, plain, saves }) => {
@@ -736,6 +765,83 @@ describe('a property field that you change', () => {
       if (saves.length === 1) expect(rate.element()).toHaveValue(saves[0]);
     },
   );
+
+  test.each([
+    ['one digit', 'EUR 250<sup><a href="#tax">1</a></sup>', 'EUR 2501', 'EUR 250^1'],
+    [
+      'two digits',
+      'CHF 1’250<a href="#tax"><sup>12</sup></a> pro Monat',
+      'CHF 1’25012 pro Monat',
+      'CHF 1’250^12 pro Monat',
+    ],
+    [
+      'digits raised one by one',
+      'EUR 250<a href="#tax"><sup>1</sup><sup>2</sup></a>',
+      'EUR 25012',
+      'EUR 250^¹²',
+    ],
+    ['a bracket', 'EUR 250<sup><a href="#fn__1">1)</a></sup>', 'EUR 2501)', 'EUR 250^1)'],
+    [
+      'two numbers',
+      'EUR 250<sup><a href="#a">1</a>,<a href="#b">2</a></sup>',
+      'EUR 2501,2',
+      'EUR 250^1,^2',
+    ],
+    ['small characters', 'EUR 250<a href="#tax">¹²</a>', 'EUR 250¹²', 'EUR 250^¹²'],
+    ['Arabic digits', 'EUR 250<sup><a href="#tax">١٢٣</a></sup>', 'EUR 250١٢٣', 'EUR 250^١٢٣'],
+    [
+      'one digit and a line below',
+      'EUR 250.<sup><a href="#tax">1</a></sup><p>pro Nacht</p>',
+      'EUR 250.1\n\npro Nacht',
+      'EUR 250.^1\tpro Nacht',
+    ],
+  ])(
+    'a price with the linked number of a note, %s, is never read as one number',
+    async (_, html, plain, shown) => {
+      const saved: number[] = [];
+      renderWithI18n(
+        <WithOtherButton>
+          <NumberWidget keyName="rate" value={5} onCommit={(next) => saved.push(next)} />
+        </WithOtherButton>,
+      );
+      const rate = page.getByRole('spinbutton', { name: 'rate value' });
+      await userEvent.clear(rate);
+      pasteShopPrice(rate.element(), html, plain);
+      await leaveField();
+      await expect.element(rate).toHaveValue(shown);
+      expect(rate.element()).toBeInvalid();
+      expect(saved).toEqual([]);
+    },
+  );
+
+  test('a date with the linked number of a note behind its day is never read as another day', async () => {
+    const saved: string[] = [];
+    renderWithI18n(
+      <WithOtherButton>
+        <DateWidget keyName="due" value="2026-01-05" onCommit={(next) => saved.push(next)} />
+      </WithOtherButton>,
+    );
+    const due = page.getByRole('textbox', { name: 'due value' });
+    await userEvent.clear(due);
+    pasteShopPrice(due.element(), 'July 1<sup><a href="#n">2</a></sup>, 2026', 'July 12, 2026');
+    await leaveField();
+    await expect.element(due).toHaveValue('July 1^2, 2026');
+    expect(due.element()).toBeInvalid();
+    expect(saved).toEqual([]);
+  });
+
+  test.each([
+    ['whose plain text says another price', 'EUR 250<sup><a href="#tax">1</a></sup>', 'EUR 2500'],
+    ['of a price that is raised and linked', '<sup><a href="#tent">$29.99</a></sup>', '$29.99'],
+  ])('a paste %s is left to the browser', (_, html, plain) => {
+    renderWithI18n(<NumberWidget keyName="rate" value={5} onCommit={() => {}} />);
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', html);
+    clipboardData.setData('text/plain', plain);
+    const rate = page.getByRole('spinbutton', { name: 'rate value' }).element();
+    const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+    expect(rate.dispatchEvent(paste)).toBe(true);
+  });
 
   test('an entry that is no number stays for correction and leaves the saved one alone', async () => {
     const commits: number[] = [];
