@@ -85,6 +85,37 @@ test('a drag below the page selects down to the last row and stops it above the 
   expect(last.getBoundingClientRect().top).toBeGreaterThan(table.pane.getBoundingClientRect().top);
 });
 
+test.each([
+  ['Undo and Redo of emptied cells in a long table', LONG_TABLE, 3, 0, 2],
+  [
+    'Undo of emptied cells, the last one empty before,',
+    LONG_TABLE.replace('3 | 102', '3 |'),
+    3,
+    0,
+    1,
+  ],
+  ['Undo and Redo of emptied cells in a wide table', WIDE_TABLE, 3, 1, 2],
+])('%s shows the cells again', async (_, source, row, column, steps) => {
+  const table = await openTableEditor(source, PANE);
+  const cells = [table.cell(row, column), table.cell(row, column + 1)];
+  const undoAndRedo: [string, string[]][] = [
+    ['{ControlOrMeta>}z{/ControlOrMeta}', texts(cells)],
+    ['{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}', ['', '']],
+  ];
+  await commands.mouse([{ to: centerOf(cells[0]) }, 'down', { to: centerOf(cells[1]) }, 'up']);
+  await userEvent.keyboard('{Delete}');
+  for (const [keys, after] of undoAndRedo.slice(0, steps)) {
+    table.pane.scrollTop = table.pane.scrollHeight;
+    table.wrapper.scrollLeft = table.wrapper.scrollWidth;
+    await twoFrames();
+    await userEvent.keyboard(keys);
+    await twoFrames();
+    const undone = table.cell(row, column + 1);
+    expect(texts([table.cell(row, column), undone])).toEqual(after);
+    expect(shows(table, undone)).toBe(true);
+  }
+});
+
 test('in a contrast theme every selected cell has a frame and its words stay uncovered', async () => {
   const table = await openTableEditor(LONG_TABLE, PANE);
   const [first, second] = [table.cell(1), table.cell(2)];

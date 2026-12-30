@@ -46,7 +46,7 @@ const editorCtorStartTimes = new WeakMap<object, number>();
 
 import type { ResolvedPos } from '@tiptap/pm/model';
 import { type Transaction as PMTransaction, type Selection, TextSelection } from '@tiptap/pm/state';
-import { cellAround } from '@tiptap/pm/tables';
+import { CellSelection, cellAround } from '@tiptap/pm/tables';
 import type { EditorView as PMEditorView } from '@tiptap/pm/view';
 import { CommentAnchorLayer } from '@/comments/anchor-decorations';
 import { CommentMarginRail } from '@/comments/CommentMarginRail';
@@ -572,23 +572,26 @@ function removesSelectedText(
   });
 }
 
-function changesTextAtCursor({ before, doc, selection: { $head } }: PMTransaction): boolean {
+function changesTextIn({ ranges }: Selection, { before, doc }: PMTransaction): boolean {
   const start = before.content.findDiffStart(doc.content);
   const end = before.content.findDiffEnd(doc.content);
   if (start === null || !end) return false;
   const first = Math.min(start, end.a, end.b);
-  return $head.end() >= first && $head.start() <= end.b + start - first;
+  return ranges.some(
+    ({ $from, $to }) => $to.end() >= first && $from.start() <= end.b + start - first,
+  );
 }
 
 function keepTableTextUncovered(editor: Editor, transaction: PMTransaction): void {
   const { scrolledIntoView } = transaction;
+  const { selection } = editor.state;
   const applies = isOwnUndoRedo(transaction)
-    ? changesTextAtCursor(transaction)
+    ? changesTextIn(selection, transaction)
     : scrolledIntoView && isUserIntentOrigin(transaction);
   if (!applies) return;
-  const { selection } = editor.state;
   const { $head, head, from, to } = selection;
-  if (!(selection instanceof TextSelection) || !cellAround($head)) return;
+  if (!(selection instanceof TextSelection || selection instanceof CellSelection)) return;
+  if (!cellAround($head)) return;
   const view = getEditorView(editor);
   const block = view?.nodeDOM($head.before());
   if (!view || !(block instanceof HTMLElement) || transaction.getMeta('pointer')) return;

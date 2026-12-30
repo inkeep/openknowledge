@@ -2,14 +2,18 @@ import { autoUpdate, computePosition, offset } from '@floating-ui/dom';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
+import { TextSelection } from '@tiptap/pm/state';
 import {
   addColumnAfter,
   addColumnBefore,
   addRowAfter,
   addRowBefore,
   CellSelection,
+  deleteColumn,
   type Rect,
   selectedRect,
+  TableMap,
+  toggleHeader,
 } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import {
@@ -77,6 +81,19 @@ function insertWithCursor(insert: typeof addRowBefore, edge: keyof Rect) {
   };
 }
 
+function withCursorInHeading(command: typeof deleteColumn) {
+  return ({ state, view }: Editor) => {
+    command(state, (tr) => {
+      const { tableStart, left } = selectedRect(state);
+      const { map, width } = TableMap.get(tr.doc.resolve(tableStart).parent);
+      const heading = tr.doc.resolve(tableStart + map[Math.min(left, width - 1)] + 1);
+      tr.setSelection(TextSelection.near(heading)).scrollIntoView();
+      dispatchAsOwnUndoStep(view, tr);
+    });
+    view.focus();
+  };
+}
+
 function columnItems(showHeaderToggle: boolean): MenuItem[] {
   return [
     ...(showHeaderToggle
@@ -85,7 +102,7 @@ function columnItems(showHeaderToggle: boolean): MenuItem[] {
             id: 'toggle-header-column',
             label: msg`Toggle header column`,
             icon: Columns3,
-            run: (e: Editor) => e.chain().focus().toggleHeaderColumn().run(),
+            run: withCursorInHeading(toggleHeader('column')),
           },
         ]
       : []),
@@ -106,7 +123,7 @@ function columnItems(showHeaderToggle: boolean): MenuItem[] {
       label: msg`Delete column`,
       icon: Trash2,
       separatorBefore: true,
-      run: (e) => e.chain().focus().deleteColumn().run(),
+      run: withCursorInHeading(deleteColumn),
     },
     {
       id: 'delete-table',
@@ -125,7 +142,7 @@ function rowItems(showHeaderToggle: boolean): MenuItem[] {
             id: 'toggle-header-row',
             label: msg`Toggle header row`,
             icon: TableProperties,
-            run: (e: Editor) => e.chain().focus().toggleHeaderRow().run(),
+            run: withCursorInHeading(toggleHeader('row')),
           },
         ]
       : []),

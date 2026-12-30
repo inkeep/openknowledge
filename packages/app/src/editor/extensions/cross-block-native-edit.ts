@@ -31,7 +31,7 @@ export function endsOnMissingCell(selection: CellSelection): boolean {
   return selection.$headCell.parent.type.name === 'table';
 }
 
-function coversWholeTable(selection: CellSelection): boolean {
+export function coversWholeTable(selection: CellSelection): boolean {
   return endsOnMissingCell(selection) || (selection.isRowSelection() && selection.isColSelection());
 }
 

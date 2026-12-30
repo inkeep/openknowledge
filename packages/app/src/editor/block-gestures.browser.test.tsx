@@ -769,14 +769,14 @@ test.for([
   },
 ])(
   'typing after moving the $block, undoing the move and clicking its handle',
-  async ({ block, before, after, target }) => {
+  async ({ before, after, target }) => {
     const original = `First\n\n${before}\n\nLast\n`;
     const moved = `First\n\nLast\n\n${before}\n`;
     await open(original);
-    const typeAndUndo = async (markdown: string, typed = after) => {
+    const typeAndUndo = async (markdown: string) => {
       await keysReachTheEditor();
       await userEvent.keyboard('x');
-      expect(saved()).toBe(markdown.replace(before, typed));
+      expect(saved()).toBe(markdown.replace(before, after));
       await undo();
       expect(saved()).toBe(markdown);
     };
@@ -790,12 +790,7 @@ test.for([
     await typeAndUndo(moved);
     await undo();
     expect(saved()).toBe(original);
-    if (block === 'table') {
-      expect(String(getSelection())).toBe('Ana');
-      await typeAndUndo(original, before.replace('Ana', 'x'));
-    } else {
-      await typeAndUndo(original);
-    }
+    await typeAndUndo(original);
     caretAfter('First');
     await click(await take());
     await typeAndUndo(original);

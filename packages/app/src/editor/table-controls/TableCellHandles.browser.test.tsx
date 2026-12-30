@@ -18,8 +18,9 @@ import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
 import { createEditorClipboard } from '../clipboard';
 import { FrozenTableHeaders } from '../extensions/frozen-table-headers';
 import { sharedExtensions } from '../extensions/shared';
+import { undoManagerOf } from '../undo-isolation';
 import { TableCellHandles } from './TableCellHandles';
-import { buildAxisSelection } from './table-axis-selection';
+import { buildAxisSelection, selectTableAxis } from './table-axis-selection';
 
 vi.mock('@/lib/brain-listing', async () => {
   const { listingOf } = await import('@/lib/brain-listing.test-helper');
@@ -926,6 +927,9 @@ test.each([
     expect(tableText(editor).join(' ')).not.toContain('Ada');
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
     expect(tableText(editor)).toEqual(table);
+    await userEvent.keyboard('x');
+    const [firstCell] = cells.split(/[\t\n]/);
+    expect(tableText(editor)).toEqual(table.map((row) => row.replace(firstCell, `x${firstCell}`)));
   },
 );
 
@@ -980,6 +984,106 @@ test.each([
   expect(editor.view.hasFocus()).toBe(true);
   expect(tableText(editor).join(' ')).not.toContain('Ada');
 });
+
+test.each([
+  ['Column options', 'Delete column', 'Task Ownerx Status Due'],
+  ['Column options', 'Insert column right', 'Task Ownerx Status Due'],
+  ['Row options', 'Insert row below', 'Draftx Bo Done June'],
+])(
+  'after Undo of %s, %s, a letter goes into the first cell alone, and cells marked by hand come back marked',
+  async (axis, item, changed) => {
+    const editor = await mountTasks();
+    const before = tableText(editor);
+    await choose('Bo', axis, item);
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+    expect(tableText(editor)).not.toEqual(before);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(tableText(editor)).toEqual(before);
+    await userEvent.keyboard('{End}x');
+    expect(tableText(editor)).toEqual(
+      before.map((row) => (row === changed.replace('x', '') ? changed : row)),
+    );
+
+    const { doc, selection, tr } = editor.state;
+    const line = buildAxisSelection(doc, selection.from, 'row');
+    assert(line);
+    editor.view.dispatch(tr.setSelection(line));
+    for (let i = 0; i < 2; i++) {
+      undoManagerOf(editor.state)?.stopCapturing();
+      await userEvent.keyboard('{Delete}');
+      expect(tableText(editor)).not.toContain(changed);
+      const heading = editor.view.dom.querySelector('th');
+      assert(heading);
+      selectTableAxis(editor, heading, 'column');
+      await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+      expect(tableText(editor)).toContain(changed);
+      expect(line.eq(editor.state.selection)).toBe(true);
+    }
+  },
+);
+
+test.each([
+  ['Column options', 'Toggle header column'],
+  ['Row options', 'Toggle header row'],
+])('after %s, %s, a letter goes into the first heading alone', async (axis, item) => {
+  const editor = await mountTasks();
+  const before = tableText(editor);
+  await choose('Task', axis, item);
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard('x');
+  expect(tableText(editor)).toEqual([`x${before[0]}`, ...before.slice(1)]);
+});
+
+test('Toggle header row chosen further down the page shows its cursor', async () => {
+  const editor = await mountTasks();
+  editor.view.dom.style.paddingBottom = '300vh';
+  await userEvent.click(page.getByText('Task', { exact: true }));
+  await page.getByRole('button', { name: 'Row options', exact: true }).click();
+  const item = page.getByRole('menuitem', { name: 'Toggle header row', exact: true });
+  await expect.element(item).toBeVisible();
+  const top = () => page.getByText('Task', { exact: true }).element().getBoundingClientRect().top;
+  window.scrollTo(0, 2 * window.innerHeight);
+  expect(top()).toBeLessThan(0);
+  item.element().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  expect(top()).toBeGreaterThanOrEqual(0);
+});
+
+test('Delete column on the last column left gives the page the keyboard back', async () => {
+  const editor = await mountMerged('<table><tr><th>Name</th></tr><tr><td>Ada</td></tr></table>');
+  await choose('Ada', 'Column options', 'Delete column');
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  expect(tableText(editor)).toEqual(['Name', 'Ada']);
+});
+
+test('Delete column beside a merged column leaves a cursor in its heading', async () => {
+  const editor = await mountMerged(
+    '<table><tr><th colspan="2">Plan</th><th>May</th></tr>' +
+      '<tr><td colspan="2">Rent</td><td>June</td></tr></table>',
+  );
+  await choose('June', 'Column options', 'Delete column');
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard('x');
+  expect(tableText(editor)).toEqual(['xPlan', 'Rent']);
+});
+
+test.each([
+  ['Bo', ['Task xStatus Due', 'Prep Open May', 'Draft Done June', 'Ship Next July']],
+  ['June', ['Task Owner xStatus', 'Prep Ada Open', 'Draft Bo Done', 'Ship Cy Next']],
+])(
+  'after Delete column at %s a letter goes into the column beside it alone',
+  async (cell, typed) => {
+    const editor = await mountTasks();
+    await choose(cell, 'Column options', 'Delete column');
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+    await userEvent.keyboard('x');
+    expect(tableText(editor)).toEqual(typed);
+
+    const undo = '{ControlOrMeta>}z{/ControlOrMeta}';
+    await userEvent.keyboard(`${undo}${undo}{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}x`);
+    expect(tableText(editor)).toEqual(typed);
+  },
+);
 
 test('each row and column option changes the table beside the cell in use', async () => {
   const { editor, rows } = await openTasks();

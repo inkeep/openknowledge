@@ -88,6 +88,151 @@ function deleteBlock(editor: Editor, index: number): void {
   editor.view.dispatch(tr.delete(start, start + doc.child(index).nodeSize));
 }
 
+const STOCK =
+  'Stock\n\n| Item | Packs | Zone |\n| --- | --- | --- |\n| Moss | 25 | East |\n| Pine | 19 | West |\n';
+
+function selectCells(editor: Editor, from: string, to: string) {
+  const cell = (text: string) => editor.state.doc.resolve(textPosition(editor, text)).before(-1);
+  editor.commands.setCellSelection({ anchorCell: cell(from), headCell: cell(to) });
+}
+
+async function openStockTable() {
+  const editors = openForTwoWriters(STOCK);
+  await expect.poll(() => editors.writer.isInitialized).toBe(true);
+  return editors;
+}
+
+function copyCells(editor: Editor, from: string, to: string) {
+  selectCells(editor, from, to);
+  const data = new DataTransfer();
+  dispatchClipboardEvent(editor, 'copy', data);
+  return data;
+}
+
+test('a paste still replaces the selected cells after a peer types above the table', async () => {
+  const { writer, peer } = await openStockTable();
+  const data = new DataTransfer();
+  selectCells(writer, 'Moss', '25');
+  dispatchClipboardEvent(writer, 'cut', data);
+  selectCells(writer, 'Pine', '19');
+  peer.commands.insertContentAt(1, 'New ');
+  dispatchClipboardEvent(writer, 'paste', data);
+
+  expect(markdown.serialize(peer.getJSON())).toBe(
+    'New Stock\n\n| Item | Packs | Zone |\n| --- | --- | --- |\n|  |  | East |\n| Moss | 25 | West |\n',
+  );
+});
+
+test('Undo and Redo keep a paste on the same cells', async () => {
+  const { writer, peer } = await openStockTable();
+  const data = copyCells(writer, 'Moss', '25');
+  selectCells(writer, 'Pine', '19');
+  const pasted = STOCK.replace('Pine | 19', 'Moss | 25');
+  const selected = () =>
+    Array.from(writer.view.dom.querySelectorAll('tr'), (row) =>
+      Array.from(row.querySelectorAll('.selectedCell'), (cell) => cell.textContent),
+    );
+  dispatchClipboardEvent(writer, 'paste', data);
+  for (let i = 0; i < 2; i++) {
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(markdown.serialize(peer.getJSON())).toBe(STOCK);
+    expect(selected()).toEqual([[], [], ['Pine', '19']]);
+    await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+    expect(markdown.serialize(peer.getJSON())).toBe(pasted);
+    expect(selected()).toEqual([[], [], ['Moss', '25']]);
+  }
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  dispatchClipboardEvent(writer, 'paste', data);
+  expect(markdown.serialize(peer.getJSON())).toBe(pasted);
+});
+
+test('undoing a second paste keeps the same two cells ready for another paste', async () => {
+  const { writer, peer } = await openStockTable();
+  const first = copyCells(writer, 'Moss', '25');
+  const second = copyCells(writer, '25', 'East');
+  selectCells(writer, 'Pine', '19');
+  dispatchClipboardEvent(writer, 'paste', first);
+  dispatchClipboardEvent(writer, 'paste', second);
+  const replaced = STOCK.replace('Pine | 19', '25 | East');
+  expect(markdown.serialize(peer.getJSON())).toBe(replaced);
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(markdown.serialize(peer.getJSON())).toContain('| Moss | 25 | West |');
+
+  dispatchClipboardEvent(writer, 'paste', second);
+  expect(markdown.serialize(peer.getJSON())).toBe(replaced);
+});
+
+test('Undo of a paste into more cells than were selected keeps all of them for the next one', async () => {
+  const { writer, peer } = await openStockTable();
+  const row = copyCells(writer, 'Moss', 'East');
+  const value = copyCells(writer, '25', '25');
+  selectCells(writer, 'Pine', '19');
+  dispatchClipboardEvent(writer, 'paste', row);
+  dispatchClipboardEvent(writer, 'paste', value);
+  const filled = STOCK.replace('Pine | 19 | West', '25 | 25 | 25');
+  expect(markdown.serialize(peer.getJSON())).toBe(filled);
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(markdown.serialize(peer.getJSON())).toContain('East |\n| Moss | 25 | East |');
+
+  dispatchClipboardEvent(writer, 'paste', value);
+  expect(markdown.serialize(peer.getJSON())).toBe(filled);
+});
+
+const undoKeys = '{ControlOrMeta>}z{/ControlOrMeta}';
+const redoKeys = '{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}';
+
+test.each([
+  ['Redo of a paste', 1, `${undoKeys}${redoKeys}`, 'Moss | 25x'],
+  ['Undo of a second paste', 2, undoKeys, 'Moss | 25x'],
+  ['Redo of a second paste', 2, `${undoKeys}${redoKeys}`, '25 | Eastx'],
+])('%s at a cursor brings a cursor back and no selected cells', async (_, pastes, keys, row) => {
+  const { writer, peer } = await openStockTable();
+  const copies = [copyCells(writer, 'Moss', '25'), copyCells(writer, '25', 'East')];
+  writer.commands.setTextSelection(textPosition(writer, 'Pine'));
+  for (const data of copies.slice(0, pastes)) dispatchClipboardEvent(writer, 'paste', data);
+  await userEvent.keyboard(`${keys}x`);
+  expect(markdown.serialize(peer.getJSON())).toBe(STOCK.replace('Pine | 19', row));
+});
+
+test('a whole table selected from its end keeps that direction as a peer types', async () => {
+  const { writer, peer } = await openStockTable();
+  selectCells(writer, 'West', 'Item');
+  peer.commands.insertContentAt(1, 'New ');
+
+  await userEvent.keyboard('{Enter}x');
+  expect(markdown.serialize(peer.getJSON())).toBe(`New ${STOCK.replace('Moss', 'Mossx')}`);
+});
+
+test('typing goes below the whole selected table as a peer adds a row', async () => {
+  const { writer, peer } = await openStockTable();
+  selectCells(writer, 'Item', 'West');
+  peer.chain().setTextSelection(textPosition(peer, 'West')).addRowAfter().run();
+
+  await userEvent.keyboard('Sum');
+  expect(markdown.serialize(peer.getJSON())).toBe(`${STOCK}|  |  |  |\n\nSum\n`);
+});
+
+test('deleting the first selected row leaves no value highlighted in the next one', async () => {
+  const { writer, peer } = await openStockTable();
+  selectCells(writer, 'Moss', '19');
+  peer.chain().setTextSelection(textPosition(peer, 'Moss')).deleteRow().run();
+
+  await userEvent.keyboard('x');
+  expect(markdown.serialize(peer.getJSON())).toContain('| Pine | 19x | West |');
+});
+
+test('pasting after a peer deletes the selected row leaves the next row intact', async () => {
+  const { writer, peer } = await openStockTable();
+  const data = copyCells(writer, 'Item', 'Packs');
+  selectCells(writer, 'Moss', '25');
+  peer.chain().setTextSelection(textPosition(peer, 'Moss')).deleteRow().run();
+
+  dispatchClipboardEvent(writer, 'paste', data);
+  const saved = markdown.serialize(peer.getJSON());
+  expect(saved).toContain('| --- | --- | --- |\n| Pine | 19 | West |\n\n');
+  expect(saved.split('\n\n').at(-1)).toContain('| Item | Packs |');
+});
+
 const WORDS = 'Alpha\n\nBravo\n\nDelta\n\nSouth\n';
 
 test.each([

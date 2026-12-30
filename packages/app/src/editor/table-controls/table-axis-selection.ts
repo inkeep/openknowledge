@@ -2,6 +2,7 @@ import type { Node as PmNode } from '@tiptap/pm/model';
 import type { Selection } from '@tiptap/pm/state';
 import { CellSelection, cellAround, TableMap } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
+import { MARKED_BY_MENU } from '../extensions/table-synced-shape';
 
 export type TableAxis = 'column' | 'row';
 
@@ -41,5 +42,5 @@ export function selectTableAxis(editor: Editor, anchor: HTMLElement, axis: Table
   }
   const selection = buildAxisSelection(state.doc, posInCell, axis);
   if (!selection) return;
-  view.dispatch(state.tr.setSelection(selection));
+  view.dispatch(state.tr.setSelection(selection).setMeta(MARKED_BY_MENU, true));
 }
