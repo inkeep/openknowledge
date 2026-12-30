@@ -57,3 +57,38 @@ test('the words beside an icon can be changed on the drawing', async () => {
     .poll(() => commitChart.mock.lastCall?.[0], { timeout: 10_000 })
     .toBe('flowchart LR\n  A[fa:fa-house Home office]');
 });
+
+async function drawnLink(kind: string, task: string, link: string) {
+  renderWithI18n(<MermaidView chart={`${kind}\n  ${task}\n  click draft href ${link}`} />);
+  const label = page.getByText('Review', { exact: true });
+  await expect.element(label).toBeVisible();
+  return label.element().closest('a');
+}
+
+test.each([
+  ['gantt', 'Review :draft, 2027-01-04, 2d'],
+  ['flowchart LR', 'draft[Review]'],
+  ['agentflow LR', 'draft[Review]'],
+])('%s links keep the reader’s page open', async (kind, task) => {
+  const link = await drawnLink(kind, task, '"https://example.org/notes"');
+
+  expect(link).toHaveAttribute('href', 'https://example.org/notes');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+});
+
+test('a link that names its target keeps it', async () => {
+  const link = await drawnLink('flowchart LR', 'draft[Review]', '"https://example.org/" _self');
+
+  expect(link).toHaveAttribute('target', '_self');
+});
+
+test.each(['mailto:una@example.org', 'notes/plan.pdf', '#plan'])(
+  'a diagram link to %s opens the way it did',
+  async (address) => {
+    const link = await drawnLink('flowchart LR', 'draft[Review]', `"${address}"`);
+
+    expect(link).toHaveAttribute('href', address);
+    expect(link).not.toHaveAttribute('target');
+  },
+);

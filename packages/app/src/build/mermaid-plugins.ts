@@ -1,7 +1,7 @@
 import { handDrawn } from '@mermaid-js/plugin-hand-drawn';
 import { icons } from '@mermaid-js/plugin-icons';
 import { math } from '@mermaid-js/plugin-math';
-import type { Mermaid } from 'mermaid';
+import type { ExtensionPlugin, Mermaid } from 'mermaid';
 
 const solid = () => import('@iconify-json/fa7-solid/icons.json').then((pack) => pack.default);
 
@@ -26,6 +26,19 @@ const labelsWithoutComments: typeof icons = {
   inline: [{ pattern: /<!--[\s\S]*?(?:-->|$)/, box: () => blank }],
 };
 
+const WEB_ADDRESS = /^https?:/i;
+
+const diagramLinks: ExtensionPlugin = {
+  id: 'diagram-links',
+  postRender(tree) {
+    for (const link of tree.find({ tag: 'a' })) {
+      const isLeftOpen = tree.getAttr(link, 'target') === undefined;
+      if (isLeftOpen && WEB_ADDRESS.test(tree.getAttr(link, 'href') ?? ''))
+        tree.setAttr(link, 'target', '_blank');
+    }
+  },
+};
+
 export function registerMermaidPlugins(mermaid: Mermaid): Promise<void> {
   mermaid.registerIconPacks([
     { name: 'fa', loader: solid },
@@ -39,5 +52,11 @@ export function registerMermaidPlugins(mermaid: Mermaid): Promise<void> {
       loader: () => import('@iconify-json/fa7-brands/icons.json').then((pack) => pack.default),
     },
   ]);
-  return mermaid.registerPlugins([math, handDrawn, iconsOrOnlyTheirWords, labelsWithoutComments]);
+  return mermaid.registerPlugins([
+    math,
+    handDrawn,
+    iconsOrOnlyTheirWords,
+    labelsWithoutComments,
+    diagramLinks,
+  ]);
 }
