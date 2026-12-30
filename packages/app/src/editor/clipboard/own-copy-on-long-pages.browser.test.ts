@@ -1049,6 +1049,35 @@ describe('a pasted page read again from its saved Markdown, as after an edit by 
     expect(saved(editor)).not.toContain('side');
   });
 
+  test('cells pasted at a hidden note in a cell go into the note as their words, and leave the cells', async () => {
+    const cell = '| Price %%ask Ana%% | two |';
+    const page = await pasteInto(
+      `| A | B |\n| - | - |\n${cell}`,
+      before('Ana'),
+      await copiedHeadings(),
+    );
+    expect(saved(page)).toContain('| Price %%ask East WestAna%% | two |');
+  });
+
+  const lastTwoCells: Place = (editor) => {
+    const found: number[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'tableCell') found.push(pos);
+    });
+    const [first, last] = found.slice(-2);
+    const { doc, tr } = editor.state;
+    editor.view.dispatch(tr.setSelection(CellSelection.create(doc, first, last)));
+  };
+
+  test.each([
+    ['empty cells', '|  |  |'],
+    ['cells with only a note', '| %%x%% | %%y%% |'],
+  ])('%s pasted at a hidden note in a cell change nothing', async (_what, row) => {
+    const source = '| A | B |\n| - | - |\n| Price %%ask Ana%% | two |\n';
+    const clipboard = await copy(`| A | B |\n| - | - |\n${row}`, lastTwoCells);
+    expect(saved(await pasteInto(source, before('Ana'), clipboard))).toBe(source);
+  });
+
   test('typing after a cell paste continues after the last value', async () => {
     const page = await pasteInto(target, before('two'), await copiedHeadings());
     await userEvent.keyboard('q');

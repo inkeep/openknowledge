@@ -15,6 +15,7 @@ import {
 import { SlashCommandMenu } from '../slash-command/SlashCommandMenu';
 import { suggestionMenu } from '../suggestion-menu/suggestion-menu';
 import { isSelectionInTableCell } from '../table-cell-context';
+import { isInHiddenNote } from './hidden-note';
 import { suggestionAllow } from './suggestion-allow';
 import {
   createTriggerMatcher,
@@ -88,9 +89,11 @@ export function buildSlashMenuItems(options: {
       return diff !== 0 ? diff : a.i - b.i;
     })
     .map((x) => x.item);
-  const offerable = isSelectionInTableCell(state)
-    ? sorted.filter((item) => !item.insertsBlockComponent)
-    : sorted;
+  const isInNote = isInHiddenNote(state);
+  const isInLine = isInNote || isSelectionInTableCell(state);
+  const offerable = sorted.filter(
+    (item) => !(isInLine && item.insertsBlockComponent) && !(isInNote && item.insertsBlock),
+  );
   return leadWithNamedItem(filterItems(offerable, query), query);
 }
 

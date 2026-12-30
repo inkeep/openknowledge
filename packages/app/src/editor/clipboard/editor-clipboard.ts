@@ -4,7 +4,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import type { EditorProps, EditorView } from '@tiptap/pm/view';
 import { positionOutsideSelfClosingComponent } from '../extensions/self-closing-component-selection.ts';
 import { isShownSelection } from '../selection/place-caret.ts';
-import { sliceContainsClipboardOmitted } from './comment-scrub.ts';
+import { sliceContainsClipboardOmitted, standsInOmitted } from './comment-scrub.ts';
 import { createCopyCutHandler } from './handle-copy.ts';
 import {
   canLinkSelection,
@@ -12,6 +12,7 @@ import {
   createHandlePaste,
   type LinkToOwnPage,
 } from './handle-paste.ts';
+import { takeHiddenWordsInFields } from './hidden-fields.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
 import { createClipboardMarkdownManager } from './markdown.ts';
 import { watchClipboardCopies } from './own-clipboard-text.ts';
@@ -130,6 +131,7 @@ export function createEditorClipboard(deps: {
   readonly linkToOwnPage?: LinkToOwnPage;
 }): EditorClipboard {
   installShiftTracker();
+  takeHiddenWordsInFields();
   watchClipboardCopies();
   const mdManager = createClipboardMarkdownManager();
   let activeCopy: { view: EditorView; slice: Slice } | undefined;
@@ -165,9 +167,12 @@ export function createEditorClipboard(deps: {
       clipboardTextParser: (text, _context, _plain, { state }) =>
         new Slice(Fragment.from(state.schema.text(text)), 0, 0),
       clipboardTextSerializer: (slice, view) => {
-        const written = text(slice, view);
+        const { schema, selection } = view.state;
+        const isHidden =
+          standsInOmitted(selection.$from, selection.$to) ||
+          sliceContainsClipboardOmitted(slice, schema);
         // UPSTREAM(prosemirror-view@1.44.3): an empty answer makes serializeForClipboard write the slice's raw text
-        return written || (sliceContainsClipboardOmitted(slice, view.state.schema) ? '\n' : '');
+        return text(slice, view) || (isHidden ? '\n' : '');
       },
       clipboardSerializer: html.serializer,
       transformCopied: withoutTouchedHeadings,

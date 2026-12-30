@@ -18,7 +18,7 @@ import {
   mountClipboardEditor,
   markdown as pageMarkdown,
 } from './clipboard-editor.test-helper';
-import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
+import { OK_INTERNAL_CLIPBOARD_MIME, OK_INTERNAL_TEXT_MIME } from './comment-scrub';
 import { createSourceClipboardExtension, pasteIntoMarkdownDraft } from './source-clipboard';
 
 function openMarkdown(source: string, selection: { anchor: number; head?: number }) {
@@ -64,9 +64,29 @@ function clipboardWith(data: Readonly<Record<string, string>>): DataTransfer {
 
 const everything = (source: string) => ({ anchor: 0, head: source.length });
 
-test('a command dragged from a page keeps its spelling at the drop point in Markdown', async () => {
-  const command = 'cp "\\$SRC" "\\$DST"';
-  const editor = await mountClipboardEditor(command);
+test('words of a hidden component go into Markdown when they are dropped with Shift held', () => {
+  const { view, ytext } = openMarkdown('Run .', { anchor: 0 });
+  const point = view.coordsAtPos(4);
+  if (!point) throw new Error('The end of the word is not visible');
+  view.contentDOM.dispatchEvent(
+    new DragEvent('drop', {
+      dataTransfer: clipboardWith({ [OK_INTERNAL_TEXT_MIME]: 'first' }),
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+      clientX: point.left,
+      clientY: (point.top + point.bottom) / 2,
+    }),
+  );
+  expect(ytext.toString()).toBe('Run first.');
+});
+
+test.each([
+  ['a sentence, spelled as Markdown', 'Run .', 'cp "\\$SRC" "\\$DST"', false],
+  ['a sentence with Shift held, as it reads', 'Run .', 'cp "$SRC" "$DST"', true],
+  ['code, as it reads', '```\nRun .\n```', 'cp "$SRC" "$DST"', false],
+])('a command dragged from a page goes into %s', async (_where, source, dropped, shiftKey) => {
+  const editor = await mountClipboardEditor('cp "\\$SRC" "\\$DST"');
   editor.view.focus();
   editor.commands.selectAll();
   const dataTransfer = new DataTransfer();
@@ -74,21 +94,22 @@ test('a command dragged from a page keeps its spelling at the drop point in Mark
     new DragEvent('dragstart', { dataTransfer, bubbles: true, cancelable: true }),
   );
   expect(dataTransfer.getData('text/plain')).toBe('cp "$SRC" "$DST"');
-  const { view, ytext } = openMarkdown('Run .', { anchor: 0 });
-  const point = view.coordsAtPos(4);
+  const { view, ytext } = openMarkdown(source, { anchor: 0 });
+  const point = view.coordsAtPos(source.indexOf('.'));
   if (!point) throw new Error('The end of the word is not visible');
   view.contentDOM.dispatchEvent(
     new DragEvent('drop', {
       dataTransfer,
+      shiftKey,
       bubbles: true,
       cancelable: true,
       clientX: point.left,
       clientY: (point.top + point.bottom) / 2,
     }),
   );
-  expect(ytext.toString()).toBe(`Run ${command}.`);
+  expect(ytext.toString()).toBe(source.replace('.', () => `${dropped}.`));
   const { from, to } = view.state.selection.main;
-  expect(view.state.sliceDoc(from, to)).toBe(command);
+  expect(view.state.sliceDoc(from, to)).toBe(dropped);
 });
 
 const NOTION_CALLOUT =
@@ -652,6 +673,59 @@ test.each([
   }
 });
 
+test.each([
+  ['a whole hidden note leaves', { [OK_INTERNAL_CLIPBOARD_MIME]: '%%hidden note%%' }, ''],
+  [
+    'an item of a hidden list adds only its words to',
+    { [OK_INTERNAL_CLIPBOARD_MIME]: '- ask Ana\n', [OK_INTERNAL_TEXT_MIME]: 'ask Ana' },
+    'ask Ana',
+  ],
+])('%s code in the Markdown', (_what, clipboard, words) => {
+  const { view, ytext } = openMarkdown(FENCE, { anchor: 6 });
+
+  send(view, 'paste', clipboardWith(clipboard));
+
+  expect(ytext.toString()).toBe(FENCE.replace('host', `ho${words}st`));
+});
+
+test.each([
+  ['a whole hidden note', '%%\n- ask Ana\n%%\n', '\n\n%%\n- ask Ana\n%%\n\n'],
+  ['cells of a hidden table', '| a |\n| - |\n| b |\n', '\n\n| a |\n| - |\n| b |\n\n'],
+  ['an item of a hidden list', '- [ask](https://a.example)\n', '[ask](https://a.example)\n'],
+  ['a task of a hidden list', '1. [x] ask Ana\n', 'ask Ana\n'],
+  ['words with a note among them', 'ask %%Ana%% today\n', 'ask %%Ana%% today\n'],
+])('%s pasted into a line of the Markdown fits there', (_what, markdown, fitted) => {
+  const { view, ytext } = openMarkdown('Spot finish', { anchor: 4 });
+
+  send(view, 'paste', clipboardWith({ [OK_INTERNAL_CLIPBOARD_MIME]: markdown }));
+
+  expect(ytext.toString()).toBe(`Spot${fitted} finish`);
+});
+
+test.each([
+  ['a piece of a hidden note goes in as its words', '**plan**', 'plan', 'Run `aplan`.'],
+  ['a whole hidden note stays out', '%%plan%%', '', 'Run `a`.'],
+])('between backticks in Markdown %s', (_what, written, words, source) => {
+  const { view, ytext } = openMarkdown('Run `a`.', { anchor: 'Run `a'.length });
+  const formats = { [OK_INTERNAL_CLIPBOARD_MIME]: written, 'text/plain': '' };
+
+  send(
+    view,
+    'paste',
+    clipboardWith(words ? { ...formats, [OK_INTERNAL_TEXT_MIME]: words } : formats),
+  );
+
+  expect(ytext.toString()).toBe(source);
+});
+
+test('words cut from the title of a hidden component go into the Markdown as they are', () => {
+  const { view, ytext } = openMarkdown('Spot finish', { anchor: 4 });
+
+  send(view, 'paste', clipboardWith({ [OK_INTERNAL_TEXT_MIME]: '- draft' }));
+
+  expect(ytext.toString()).toBe('Spot- draft finish');
+});
+
 test.each(['copy', 'cut'] as const)(
   'a %s of Markdown carries its characters, and as HTML shows them as code',
   async (kind) => {
@@ -931,6 +1005,16 @@ test('a paste with Shift held keeps the text and ignores the Markdown and the fo
   await userEvent.keyboard('{/Shift}');
 
   expect(ytext.toString()).toBe('rich');
+});
+
+test('a paste with Shift held brings a piece of a hidden note, which offers no text to other apps', async () => {
+  const { view, ytext } = openMarkdown('', { anchor: 0 });
+  await userEvent.keyboard('{Shift>}');
+
+  send(view, 'paste', clipboardWith({ [OK_INTERNAL_CLIPBOARD_MIME]: '- ask Ana\n' }));
+  await userEvent.keyboard('{/Shift}');
+
+  expect(ytext.toString()).toBe('- ask Ana\n');
 });
 
 test.each([

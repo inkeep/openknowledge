@@ -62,6 +62,7 @@ import { type EditorTeardownCause, editorTeardownCause } from '../editor-teardow
 import { isLocalUserActivityOrigin } from '../extensions/autonomous-fragment-edit.ts';
 import { getEditorPageId, getEditorPath } from '../extensions/doc-context.ts';
 import { getEditorSingleFileMode } from '../extensions/editor-mode-context.ts';
+import { hiddenNoteAround } from '../extensions/hidden-note.ts';
 import { holdPage } from '../page-holds.ts';
 import { caretAfterBlock, caretOnLineBelow } from '../selection/place-caret.ts';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
@@ -129,6 +130,7 @@ interface PendingUpload {
   readonly isAtCaret: boolean;
   readonly focusedAtStart: Element | null;
   readonly pos: number;
+  readonly note: Mark | undefined;
   readonly widget: HTMLElement;
 }
 
@@ -175,6 +177,7 @@ type UploadMeta =
       batch: symbol;
       stepsBefore: WeakSet<UndoStep>;
       id: string;
+      note: Mark | undefined;
       pos: number;
       widget: HTMLElement;
       isAtCaret: boolean;
@@ -475,6 +478,7 @@ export const uploadDecorationPlugin = new Plugin<UploadPluginState>({
             ),
             stepsBefore: meta.stepsBefore,
             pos: tr.mapping.map(meta.pos),
+            note: meta.note,
             widget: meta.widget,
             anchors: null,
             isWriterWaiting: true,
@@ -698,6 +702,10 @@ export function insertShapeForUpload(assetContentPath: string, parentPath: strin
   return shape;
 }
 
+export function shapeInHiddenNote(shape: InsertShape): InsertShape {
+  return shape.kind.startsWith('jsx-') ? { ...shape, kind: 'markdown-link' } : shape;
+}
+
 type AssetUploadRefusal =
   | { readonly kind: 'not-editable' }
   | { readonly kind: 'single-file' }
@@ -774,6 +782,7 @@ function isOwnBlock(fileName: string): boolean {
 }
 
 interface UploadOrigin {
+  readonly selectedTo?: number;
   readonly entry?: EditorUploadEntry;
   readonly batch?: symbol;
   readonly intake?: PastedUploadIntake;
@@ -805,7 +814,7 @@ export async function uploadAndInsert(
     return;
   }
   return uploadAt(file, parentPath, origin, (id, widget) =>
-    pageUploadSite(editor, parentPath, file, insertPos, origin.batch, id, widget),
+    pageUploadSite(editor, parentPath, file, insertPos, origin, id, widget),
   );
 }
 
@@ -814,7 +823,7 @@ function pageUploadSite(
   parentPath: string,
   file: File,
   insertPos: number,
-  batch: symbol | undefined,
+  origin: UploadOrigin,
   uploadId: string,
   skeletonWidget: HTMLElement,
 ): UploadSite {
@@ -824,15 +833,19 @@ function pageUploadSite(
   const isAtCaret = selection.empty && $from.pos === insertPos && isBehindAllWords;
   const place = isOwnBlock(file.name) ? aboveEmptyLine(editor.state, insertPos) : insertPos;
 
+  const { doc } = editor.state;
+  const $pos = doc.resolve(insertPos);
+  const $selectedTo = doc.resolve(origin.selectedTo ?? insertPos);
   const history = undoManagerOf(editor.state);
   history?.stopCapturing();
   editor.view.dispatch(
     editor.state.tr.setMeta(uploadPluginKey, {
       type: 'add',
-      batch: batch ?? Symbol(),
+      batch: origin.batch ?? Symbol(),
       stepsBefore: new WeakSet(history?.undoStack),
       id: uploadId,
       pos: place,
+      note: hiddenNoteAround($pos, $pos) ?? hiddenNoteAround($pos, $selectedTo),
       widget: skeletonWidget,
       isAtCaret,
       focusedAtStart: document.activeElement,
@@ -1288,7 +1301,7 @@ function insertUploadedLink(
   insertPos: number,
   link: UploadedLink,
 ): void {
-  const { fileName, fileSize, parentPath, assetContentPath, shape } = link;
+  const { fileName, fileSize, parentPath, assetContentPath } = link;
   noteUploadedAssetLinks([assetContentPath]);
   reportPendingSelection(editor.view);
   const { state } = editor;
@@ -1299,6 +1312,7 @@ function insertUploadedLink(
   const isWriterWaiting = pending?.isWriterWaiting ?? true;
   const isAtCaret = pending?.isAtCaret ?? false;
   const focusedAtStart = pending?.focusedAtStart ?? null;
+  const shape = pending?.note ? shapeInHiddenNote(link.shape) : link.shape;
 
   const tr = state.tr.setMeta(uploadPluginKey, { type: 'remove', id: uploadId });
 
@@ -1420,7 +1434,9 @@ function insertUploadedLink(
       tr.insert(mappedPos, state.schema.text(escapeNameForDisplay(fileName)));
     }
   }
-  track(tr, insertedContent(tr));
+  const owned = insertedContent(tr);
+  if (pending?.note && owned) tr.addMark(owned.label.from, owned.label.to, pending.note);
+  track(tr, owned);
   const kept = isWriterWaiting ? null : selectionBeside(state.selection, tr);
   if (kept) tr.setSelection(kept);
 

@@ -1,18 +1,27 @@
 import type { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { Fragment, type Schema, Slice } from '@tiptap/pm/model';
+import type { Selection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
-import { OK_INTERNAL_CLIPBOARD_MIME, sliceContainsClipboardOmitted } from './comment-scrub.ts';
+import {
+  OK_INTERNAL_CLIPBOARD_MIME,
+  OK_INTERNAL_TEXT_MIME,
+  sliceContainsClipboardOmitted,
+  standsInOmitted,
+} from './comment-scrub.ts';
 import { logSerializeFail } from './instrument.ts';
 import {
   createClipboardTextSerializer,
   sliceToDocJson,
   stripEnclosingMarkerWrappers,
+  wrapAsTableFragment,
 } from './serialize.ts';
 import { withoutTouchedHeadings } from './touched-headings.ts';
 import {
   sliceContainsUserMention,
   type UserMentionNameResolver,
 } from './user-mention-clipboard.ts';
+import { visibleBlocks } from './visible-text.ts';
 
 interface CopyCutHandlerDeps {
   mdManager: MarkdownManager;
@@ -20,6 +29,17 @@ interface CopyCutHandlerDeps {
   serializeComponentSelection?: (
     view: EditorView,
   ) => ReturnType<EditorView['serializeForClipboard']> | undefined;
+}
+
+function standingAlone({ $from }: Selection, slice: Slice, schema: Schema): Slice {
+  switch (slice.content.firstChild?.type.name) {
+    case 'listItem':
+      return new Slice(Fragment.from($from.parent.copy(slice.content)), 0, 0);
+    case 'tableRow':
+      return new Slice(wrapAsTableFragment(slice.content, schema), 0, 0);
+    default:
+      return slice;
+  }
 }
 
 export function createCopyCutHandler(deps: CopyCutHandlerDeps) {
@@ -33,7 +53,9 @@ export function createCopyCutHandler(deps: CopyCutHandlerDeps) {
       const slice = withoutTouchedHeadings(selection.content());
       const carriesUserMention =
         deps.resolveUserMentionName !== undefined && sliceContainsUserMention(slice);
-      const carriesInternal = carriesUserMention || sliceContainsClipboardOmitted(slice, schema);
+      const isOutOfNote = standsInOmitted(selection.$from, selection.$to);
+      const carriesInternal =
+        carriesUserMention || isOutOfNote || sliceContainsClipboardOmitted(slice, schema);
       const projected =
         !carriesInternal && view.editable ? deps.serializeComponentSelection?.(view) : undefined;
       if (!carriesInternal && !projected) return false;
@@ -46,10 +68,21 @@ export function createCopyCutHandler(deps: CopyCutHandlerDeps) {
       data.setData('text/html', dom.innerHTML);
       data.setData('text/plain', text);
 
-      if (carriesInternal && !(selection instanceof CellSelection)) {
-        const internalSlice = stripEnclosingMarkerWrappers(slice, view.state);
-        const internalMarkdown = deps.mdManager.serialize(sliceToDocJson(internalSlice, schema));
-        data.setData(OK_INTERNAL_CLIPBOARD_MIME, internalMarkdown);
+      if (isOutOfNote || (carriesInternal && !(selection instanceof CellSelection))) {
+        const internalSlice = stripEnclosingMarkerWrappers(
+          standingAlone(selection, slice, schema),
+          view.state,
+        );
+        const copied = sliceToDocJson(internalSlice, schema);
+        data.setData(OK_INTERNAL_CLIPBOARD_MIME, deps.mdManager.serialize(copied));
+        if (isOutOfNote && !sliceContainsClipboardOmitted(internalSlice, schema)) {
+          data.setData(
+            OK_INTERNAL_TEXT_MIME,
+            visibleBlocks(schema.nodeFromJSON(copied))
+              .map((block) => (typeof block === 'string' ? block : block.join('\t')))
+              .join(selection instanceof CellSelection ? '\n' : '\n\n'),
+          );
+        }
       }
 
       if (isCut && view.editable) {

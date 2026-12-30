@@ -61,6 +61,8 @@ export interface SlashCommandItem {
 
   insertsBlockComponent?: boolean;
 
+  insertsBlock?: boolean;
+
   preview?: {
     description: string;
     render: () => ReactNode;
@@ -264,6 +266,7 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       label: t`Code Block`,
       icon: Code2,
       category: 'basic',
+      insertsBlock: true,
       command: ({ chain }) => chain().toggleCodeBlock().run(),
       aliases: ['code', 'fence'],
       preview: {
@@ -280,6 +283,7 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       label: t`Table`,
       icon: Table2,
       category: 'insert',
+      insertsBlock: true,
       command: ({ chain }) => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
       aliases: ['grid'],
       preview: {
@@ -315,6 +319,7 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       label: t`Separator`,
       icon: Minus,
       category: 'insert',
+      insertsBlock: true,
       command: ({ chain }) => chain().setHorizontalRule().run(),
       aliases: ['hr', 'divider', 'rule'],
       preview: {
@@ -337,6 +342,7 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       label: t`Footnote`,
       icon: Superscript,
       category: 'insert',
+      insertsBlock: true,
       command: ({ chain, state }) => {
         const next = nextFootnoteIdentifier(collectFootnoteIdentifiers(state.doc));
         chain()

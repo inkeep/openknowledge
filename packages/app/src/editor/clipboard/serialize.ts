@@ -21,6 +21,7 @@ import {
 } from './clipboard-walker.ts';
 import {
   sliceContainsClipboardOmitted,
+  standsInOmitted,
   stripClipboardOmitted,
   stripClipboardOmittedFromFragment,
   stripClipboardOmittedFromNode,
@@ -82,6 +83,7 @@ function plainParagraphText({ content, openEnd }: Slice): string | undefined {
 export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
   const resolveName = deps.resolveUserMentionName;
   return (rawSlice: Slice, view: EditorView): string => {
+    if (standsInOmitted(view.state.selection.$from, view.state.selection.$to)) return '';
     const code = codeOfOneBlock(rawSlice);
     if (code) return code.textContent;
     const scrubbed = stripClipboardOmitted(rawSlice, view.state.schema);
@@ -413,6 +415,9 @@ class MdastClipboardSerializer extends DOMSerializer {
     target?: HTMLElement | DocumentFragment,
   ): HTMLElement | DocumentFragment {
     const selection = this.view?.state.selection;
+    if (selection && standsInOmitted(selection.$from, selection.$to)) {
+      return target ?? document.createDocumentFragment();
+    }
     const code = selection instanceof TextSelection && codeOfOneBlock(selection.content());
     const isOtherBlockDragged = code && !fragment.firstChild?.eq(code);
     const view = isOtherBlockDragged ? null : this.view;

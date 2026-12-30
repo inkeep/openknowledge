@@ -22,8 +22,9 @@ import {
 } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { sourceUploads } from '../image-upload/source-upload';
 import { refuseUntilPageOpens } from '../image-upload/upload-failure.ts';
-import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
+import { OK_INTERNAL_CLIPBOARD_MIME, OK_INTERNAL_TEXT_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
+import { privateWordsOf } from './hidden-fields.ts';
 import {
   copiedWebLine,
   htmlSayingMoreThanPlainText,
@@ -195,13 +196,17 @@ function isInCell(
 
 function pasteIntoCodeBlock(event: ClipboardEvent, view: PasteTarget): boolean {
   const dt = event.clipboardData;
-  const plain = dt?.getData('text/plain');
-  if (!dt || !plain || !isInCodeBlock(view)) return false;
-  const isOneForEachCursor = view.state.selection.ranges.length > 1 && !plain.endsWith('\n');
+  const words = dt?.getData('text/plain') || dt?.getData(OK_INTERNAL_TEXT_MIME);
+  const isOwnCopy = dt?.types.includes(OK_INTERNAL_CLIPBOARD_MIME) ?? false;
+  if (!dt || !(words || isOwnCopy)) return false;
+  const { state } = view;
+  if (!isInCodeBlock(view) && !(isOwnCopy && isInsideCode(state, state.selection.main)))
+    return false;
+  const isOneForEachCursor = !!words && state.selection.ranges.length > 1 && !words.endsWith('\n');
   if (isOneForEachCursor && isCopyOfMarkdownView(dt.getData('text/html'))) return false;
   if (refusedForLocalRenderUrl(event, dt)) return true;
   event.preventDefault();
-  insertMarkdown(view, plain);
+  if (words) insertMarkdown(view, words);
   logSourceDetected({ view: 'source', branch: 'codeblock', source: detectSource(dt) });
   return true;
 }
@@ -217,18 +222,22 @@ function handlePaste(event: ClipboardEvent, view: PasteTarget): boolean {
   const html = htmlSayingMoreThanPlainText(dt);
   const vscodeData = dt.getData('vscode-editor-data');
 
-  if (isPlainPaste(event)) {
+  const written = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
+  const literal = written ? '' : dt.getData(OK_INTERNAL_TEXT_MIME);
+  const internal =
+    written ||
+    literal ||
+    ('field' in view && /data-pm-slice/i.test(html) && isLastCopiedMarkdown(plain) ? plain : '');
+  const isOnlyOurs = internal !== '' && plain === '';
+  if (isPlainPaste(event) && !isOnlyOurs) {
     logSourceDetected({ view: 'source', branch: 'shift', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'shift', source });
     return false;
   }
 
-  const internal =
-    dt.getData(OK_INTERNAL_CLIPBOARD_MIME) ||
-    ('field' in view && /data-pm-slice/i.test(html) && isLastCopiedMarkdown(plain) ? plain : '');
   if (internal) {
     event.preventDefault();
-    insertMarkdown(view, internal);
+    insertMarkdown(view, literal || fittedToLine(view, internal));
     logSourceDetected({ view: 'source', branch: 'internal', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'internal', source });
     return true;
@@ -328,10 +337,12 @@ function handleDrop(event: DragEvent, view: EditorView): boolean {
   const data = event.dataTransfer;
   if (!data) return false;
   if (refusedForLocalRenderUrl(event, data)) return true;
-  const internal = data.getData(OK_INTERNAL_CLIPBOARD_MIME);
-  if (internal && !event.shiftKey && !data.files.length && !view.state.readOnly) {
-    const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
-    if (isInsideCode(view.state, EditorSelection.cursor(pos))) return false;
+  const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
+  const internal =
+    event.shiftKey || isInsideCode(view.state, EditorSelection.cursor(pos))
+      ? privateWordsOf(event)
+      : data.getData(OK_INTERNAL_CLIPBOARD_MIME) || data.getData(OK_INTERNAL_TEXT_MIME);
+  if (internal && !data.files.length && !view.state.readOnly) {
     const changes = view.state.changes({ from: pos, insert: internal });
     view.focus();
     view.dispatch({
@@ -348,7 +359,6 @@ function handleDrop(event: DragEvent, view: EditorView): boolean {
     data.getData('text/uri-list')
   )
     return false;
-  const pos = view.posAtCoords({ x: event.clientX, y: event.clientY }, false);
   const isTaken = view
     .plugin(sourceUploads)
     ?.take(data, 'drop', pos, isInCell(view.state, { from: pos, to: pos }));
@@ -484,7 +494,7 @@ const CONTAINER_RE = /^\s*(?:(?:[-*+>]|\d{1,9}[.)])\s+)+/;
 const ITEM_OR_HEADING_RE = /^(?:(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{1,6}\s+)?/;
 const FENCE_RE = /^\s*(?:`{3}|~{3}|\${2,}$)/m;
 const BLOCK_LINE_RE =
-  /^ {0,3}(?:(?:[-*+>]|#{1,6}|\d{1,9}[.)])\s|[|<]|`{3}|~{3}|\${2,}(?:\n|$)|%%\s*$)/;
+  /^ {0,3}(?:(?:[-*+>]|#{1,6}|\d{1,9}[.)])\s|[|<]|`{3}|~{3}|\${2,}(?:\n|$)|%%[ \t]*(?:\n|$))/;
 
 const LINE_START_RE = /^\s*(?:>\s*|(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?)*(?:#{1,6}\s+)?/;
 

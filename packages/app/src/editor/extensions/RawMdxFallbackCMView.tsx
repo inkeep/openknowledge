@@ -32,6 +32,7 @@ import {
 import { ignoreNonTextPaste } from '@/editor/code-mirror-paste';
 import type { MdxFallbackFacts } from '@/lib/local-diagnostics/diagnostic-entry';
 import { useSettingValue } from '@/settings/root/use-setting';
+import { keepHiddenWordsInApp } from '../clipboard/hidden-fields.ts';
 import { useEditorTakesEdits } from '../document-access';
 import { editorOpensFileUrlLinks } from '../file-url-link-click';
 import { getFindReplaceState } from '../find-replace/tiptap-find-replace-extension';
@@ -464,6 +465,7 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
     });
 
     cmViewRef.current = cmView;
+    keepHiddenWordsInApp(cmView.dom);
 
     let { matches } = getFindReplaceState(editor.state);
     const markFoundWord = () => {

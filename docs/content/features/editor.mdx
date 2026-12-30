@@ -63,13 +63,17 @@ Use [review comments](#comments) for team discussions. For hidden notes stored i
 
 When you edit a `%%` note, it is saved as `<!-- note -->` if its text holds `%%`, such as `50%% off`, or if a `%` stands right beside one of its marks. If code, a formula, a wiki link or an embed in a `<!-- note -->` holds `-->`, other Markdown tools show what follows it. A page you publish can too, if the note stands in a quote or holds a formula. Use `%%` for that note.
 
-In the visual editor, comments appear dimmed with a dashed underline. Copied text leaves them out in other apps, review comments and **Ask AI** questions, and keeps them when you paste it into another OpenKnowledge page or its Markdown. **Copy as Markdown** in the page menu does the same. Table cells copied in the visual editor leave them out in other apps and in Markdown, and keep them when you paste them into another page in the visual editor.
+In the visual editor, comments appear dimmed with a dashed underline. Check the words beside them before publishing. Words outside the underline can appear on the published page. Text copied there leaves them out in other apps, review comments and **Ask AI** questions, and keeps them when you paste it into another OpenKnowledge page or its Markdown. **Copy as Markdown** in the page menu does the same. Text copied in the Markdown view keeps them everywhere. Table cells copied in the visual editor leave them out in other apps and in Markdown, and keep them when you paste them into another page in the visual editor.
+
+When you copy or cut part of a `%%` block, such as a list item or picture, the plain text and HTML on the clipboard are empty. The visual editor can paste the item without the surrounding comment. Other apps that read OpenKnowledge’s custom clipboard formats can also read it.
 
 Some comments look like ordinary text in the visual editor: a `%%` comment inside a paragraph that runs over the end of a line, one inside a sentence that holds only formatted words or a link, such as `%%**draft**%%`, and one over several paragraphs that stands in a quote, callout, list or accordion, has other text right before or after it, or doesn't have its `%%` marks on lines of their own. Published pages and **Copy as Markdown** still leave them out, but text you select and copy keeps them.
 
 An MDX comment, such as `{/* note */}`, also stays off published pages, unless it holds an empty line. **Copy as Markdown** keeps it, and with words beside it, it looks like ordinary text in the visual editor.
 
 Marks pair in order, but a `%%` comment over several lines can hold smaller ones, such as `%%note%%`. A published page leaves out a line that begins with a `%%` you never closed. With two such lines, the second `%%` ends the comment that the first one began, and the words behind it show. Any other `%%` that belongs to no comment can turn the text behind it into a comment, or show a comment on the published page or in **Copy as Markdown**. Check for one before you publish or copy.
+
+In a comment inside a line of text, and in a `%%note%%` of plain text on a line of its own, a pasted list, table or code block becomes plain text with links to its pictures, and a picture or file added on its own becomes a link.
 
 ### Find, replace and @ mentions
 

@@ -69,6 +69,7 @@ import { useInternalDocPreview } from '../link-preview/use-internal-doc-preview.
 import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { linksToAnotherFile } from '../single-file-link-click';
+import { ARRIVED_WHOLE_META } from '../suggestion-menu/suggestion-trigger';
 import { typeIntoPageBeingMade } from '../type-into-page-being-made';
 import { inferTypedLinkHref } from '../typed-link';
 import {
@@ -406,7 +407,7 @@ export function InternalLinkPropPanel({
       tr.replaceWith(from, to, editor.schema.text(text, linkMark.addToSet(format ?? [])));
     }
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(to)));
-    editor.view.dispatch(tr);
+    editor.view.dispatch(tr.setMeta(ARRIVED_WHOLE_META, true));
   }
 
   function handleRemove() {

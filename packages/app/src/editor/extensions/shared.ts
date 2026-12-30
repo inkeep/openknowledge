@@ -36,6 +36,7 @@ import { FormattingShortcuts } from './formatting-shortcuts';
 import { HardBreakArrowDown } from './hard-break-arrow-down';
 import { HeadingAnchors } from './heading-anchors';
 import { HeadingCopyLink } from './heading-copy-link';
+import { HiddenNote } from './hidden-note';
 import { ImageInlineZoom } from './image-inline-zoom';
 import { ImageReference } from './image-reference';
 import { InternalLink } from './internal-link';
@@ -120,6 +121,7 @@ export const sharedExtensions = [
   SuggestionCompositionEnd,
   FormattingShortcuts,
   SwitchedOnMarks,
+  HiddenNote,
   TabFocusTrap,
   Extension.create({
     name: 'uploadTransferBreadcrumbs',

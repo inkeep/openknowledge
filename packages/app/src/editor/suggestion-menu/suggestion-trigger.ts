@@ -32,7 +32,7 @@ interface HeldClosed {
   readonly untilTyping: boolean;
 }
 
-function arrivedWhole(transaction: Transaction): boolean {
+export function arrivedWhole(transaction: Transaction): boolean {
   return (
     isChangeOrigin(transaction) ||
     isHistoryTransaction(transaction) ||

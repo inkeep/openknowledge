@@ -11,6 +11,7 @@ import {
   buildMediaJsxNodeData,
   fileCardHoldsPath,
   pickInsertShape,
+  shapeInHiddenNote,
   shortestImageRef,
   wikiEmbedHoldsPath,
 } from './index.ts';
@@ -30,7 +31,7 @@ function isMediaDecksRefuse({ kind, ext }: InsertShape): boolean {
 export function existingPathInsertContent(
   reference: ExistingPathReference,
   fromDocumentPath: string,
-  destination: 'page' | 'slideDeck' | 'tableCell' = 'page',
+  destination: 'page' | 'slideDeck' | 'tableCell' | 'hiddenNote' = 'page',
 ): JSONContent {
   const path = reference.kind === 'page' ? reference.documentPath : reference.path;
   const wikiTarget =
@@ -38,7 +39,8 @@ export function existingPathInsertContent(
       ? wikiLinkTargetForPage(reference.documentPath, getPageListCache()?.pages ?? [])
       : reference.path;
   const resolvedSrc = `/${path}`;
-  const shape = pickInsertShape(path);
+  const picked = pickInsertShape(path);
+  const shape = destination === 'hiddenNote' ? shapeInHiddenNote(picked) : picked;
   const cannotBeDrawn =
     shape.kind === 'jsx-img' &&
     isCloudBrain() &&

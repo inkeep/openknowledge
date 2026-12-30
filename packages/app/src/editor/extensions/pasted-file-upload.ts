@@ -5,11 +5,13 @@ import { admitAssetUpload, assetUploadAdmissible, uploadAndInsert } from '../ima
 
 function uploadPastedFiles(editor: Editor, files: readonly File[]): void {
   const batch = Symbol();
+  const { from, to } = editor.state.selection;
   for (const file of files) {
-    uploadAndInsert(file, editor, editor.state.selection.from, {
+    uploadAndInsert(file, editor, from, {
       entry: 'paste',
       batch,
       intake: 'clipboard_paste',
+      selectedTo: to,
     });
   }
 }

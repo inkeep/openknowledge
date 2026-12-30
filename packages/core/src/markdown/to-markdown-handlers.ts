@@ -867,11 +867,17 @@ export const toMarkdownHandlers = {
       info,
       (form) => (form === 'html' ? ' ' : ''),
       (form, before, close) => {
-        const exit = form === 'html' ? undefined : state.enter('okOneLineNote');
         const after = closeContent(close, node, parent, state, info);
-        const inside = state.containerPhrasing(node as Parents, { ...info, before, after });
-        exit?.();
-        return form === 'html' ? inside.trim() : inside;
+        const writeWords = () =>
+          state.containerPhrasing(node as Parents, { ...info, before, after });
+        if (form === 'html') {
+          const inLines = writeWords().trim();
+          if (!BLANK_LINE.test(inLines)) return inLines;
+        }
+        const exit = state.enter('okOneLineNote');
+        const onOneLine = writeWords().replace(/(?:\r\n?|\n)[\t ]*(?=[\r\n])/g, '');
+        exit();
+        return form === 'html' ? onOneLine.trim() : onOneLine;
       },
     );
   },

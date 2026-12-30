@@ -3,7 +3,7 @@ import { type EditorState, NodeSelection, Plugin, PluginKey, Selection } from '@
 import { dropPoint } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { RelativePosition } from 'yjs';
-import { stripClipboardOmitted } from '../clipboard/comment-scrub.ts';
+import { standsInOmitted, stripClipboardOmitted } from '../clipboard/comment-scrub.ts';
 import { dispatchAsOwnUndoStep } from '../undo-isolation.ts';
 import { offPageDocument, pageSerializer } from '../utils/page-serializer.ts';
 import {
@@ -436,7 +436,8 @@ export function createListItemDragController(documentPath: () => string | null) 
       const slice = list ? new Slice(Fragment.from(list.copy(content.content)), 1, 1) : content;
       const ownerDocument = view.dom.ownerDocument;
       const { schema } = view.state;
-      const exported = stripClipboardOmitted(slice, schema);
+      const isHidden = standsInOmitted(doc.resolve(range.from), doc.resolve(range.to));
+      const exported = isHidden ? Slice.empty : stripClipboardOmitted(slice, schema);
       const offPage = offPageDocument();
       const outbound = offPage.createElement('div');
       outbound.appendChild(

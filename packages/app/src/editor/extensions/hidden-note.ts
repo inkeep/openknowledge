@@ -1,0 +1,140 @@
+import {
+  combineTransactionSteps,
+  Extension,
+  findParentNodeClosestToPos,
+  getChangedRanges,
+} from '@tiptap/core';
+import { type Mark, type Node as ProseMirrorNode, type ResolvedPos, Slice } from '@tiptap/pm/model';
+import { type EditorState, Plugin, type Transaction } from '@tiptap/pm/state';
+import { ReplaceAroundStep, ReplaceStep } from '@tiptap/pm/transform';
+import { ARRIVED_WHOLE_META, arrivedWhole } from '../suggestion-menu/suggestion-trigger';
+import { isUserIntentOrigin } from './autonomous-fragment-edit';
+
+function notesOf(node: ProseMirrorNode | null): Mark[] {
+  return node?.marks.filter((mark) => mark.type.name === 'comment') ?? [];
+}
+
+function sharedNote(notes: readonly Mark[], node: ProseMirrorNode | null): Mark | undefined {
+  return notes.find((note) => note.isInSet(notesOf(node)));
+}
+
+function isBreakOutsideNote(node: ProseMirrorNode | null): boolean {
+  return node?.type.name === 'hardBreak' && notesOf(node).length === 0;
+}
+
+function notesBetween($from: ResolvedPos, $to: ResolvedPos): Mark[][] {
+  const covered: Mark[][] = [];
+  $from.doc.nodesBetween($from.pos, $to.pos, (node) => {
+    if (node.type.name === 'commentBlock' || isBreakOutsideNote(node)) return false;
+    const notes = notesOf(node);
+    if (notes.length > 0 || (node.childCount === 0 && !node.isTextblock)) covered.push(notes);
+    return notes.length === 0;
+  });
+  return covered;
+}
+
+function noteAcrossBreaks($from: ResolvedPos, $to: ResolvedPos): Mark | undefined {
+  const { parent } = $from;
+  if (parent !== $to.parent) return undefined;
+  let first = $from.index();
+  let end = $to.index();
+  while (isBreakOutsideNote(parent.maybeChild(first - 1))) first -= 1;
+  while (isBreakOutsideNote(parent.maybeChild(end))) end += 1;
+  const [before] = notesOf(parent.maybeChild(first - 1));
+  const [after] = notesOf(parent.maybeChild(end));
+  return first < end && before && after ? (notesOf($to.nodeAfter)[0] ?? before) : undefined;
+}
+
+function noteAround(
+  $from: ResolvedPos,
+  $to: ResolvedPos,
+): { note: Mark; goesOnBehind: boolean } | undefined {
+  if (!$from.parent.inlineContent) return undefined;
+  const covered = notesBetween($from, $to);
+  if (covered.some((notes) => notes.length === 0)) return undefined;
+  const last = covered.at(-1) ?? ($from.pos === $to.pos ? notesOf($from.nodeBefore) : []);
+  const behind =
+    sharedNote(last, $to.nodeAfter) ?? noteAcrossBreaks(covered.length > 0 ? $to : $from, $to);
+  if (behind) return { note: behind, goesOnBehind: true };
+  const [first] = covered;
+  if (!first) return undefined;
+  const outer = notesOf($from.nodeBefore).find((mark) =>
+    covered.every((notes) => mark.isInSet(notes)),
+  );
+  const note = outer ?? sharedNote(first, $from.nodeBefore) ?? last[0];
+  return { note, goesOnBehind: false };
+}
+
+export function hiddenNoteAround($from: ResolvedPos, $to: ResolvedPos): Mark | undefined {
+  return noteAround($from, $to)?.note;
+}
+
+function hide(tr: Transaction, from: number, to: number, note: Mark): void {
+  tr.addMark(from, to, note);
+  tr.doc.nodesBetween(from, to, ({ type }, pos) => {
+    if (type.name === 'hardBreak') tr.removeMark(pos, pos + 1);
+  });
+}
+
+export function isInHiddenNote({ selection }: EditorState): boolean {
+  return hiddenNoteAround(selection.$from, selection.$to) !== undefined;
+}
+
+function replacesContent(transaction: Transaction): boolean {
+  return transaction.steps.some((step) => step instanceof ReplaceStep);
+}
+
+function unwrapNotesInNote(tr: Transaction, from: number, to: number): void {
+  const { doc } = tr;
+  const done = tr.steps.length;
+  doc.nodesBetween(from, to, ({ type, nodeSize }, pos) => {
+    const isNoteInNote =
+      type.name === 'commentBlock' &&
+      findParentNodeClosestToPos(doc.resolve(pos), (node) => node.type === type) !== undefined;
+    if (isNoteInNote) {
+      const later = tr.mapping.slice(done);
+      const start = later.map(pos);
+      const end = start + nodeSize;
+      tr.step(new ReplaceAroundStep(start, end, start + 1, end - 1, Slice.empty, 0, true));
+    }
+    return !isNoteInNote;
+  });
+}
+
+function dropPictureOfNote({ target, dataTransfer }: DragEvent): void {
+  if (!(target instanceof Element)) return;
+  if (target.closest('[data-comment-mark], [data-comment-block]')) dataTransfer?.items.clear();
+}
+
+export const HiddenNote = Extension.create({
+  name: 'hiddenNote',
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        view: ({ dom }) => {
+          dom.addEventListener('dragstart', dropPictureOfNote, true);
+          return { destroy: () => dom.removeEventListener('dragstart', dropPictureOfNote, true) };
+        },
+        appendTransaction(transactions, before, after) {
+          if (!transactions.every(isUserIntentOrigin)) return null;
+          if (!transactions.some(replacesContent)) return null;
+          const { tr } = after;
+          const isWhole = transactions.some(arrivedWhole);
+          if (isWhole) tr.setMeta(ARRIVED_WHOLE_META, true);
+          const edit = combineTransactionSteps(before.doc, [...transactions]);
+          for (const { oldRange, newRange } of getChangedRanges(edit)) {
+            const from = tr.mapping.map(newRange.from);
+            const to = tr.mapping.map(newRange.to);
+            const $from = before.doc.resolve(oldRange.from);
+            const $to = before.doc.resolve(oldRange.to);
+            const around = noteAround($from, $to);
+            if (around && (isWhole || around.goesOnBehind)) hide(tr, from, to, around.note);
+            unwrapNotesInNote(tr, from, to);
+          }
+          return tr.docChanged ? tr : null;
+        },
+      }),
+    ];
+  },
+});

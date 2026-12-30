@@ -145,6 +145,16 @@ describe('what the slash menu offers', () => {
       labels(getComponentItems()).toSorted(),
     );
   });
+  test('a hidden note is offered nothing that writes a block', () => {
+    const inNote = labels(
+      offered(editorWithCaretAfter('Price. %%ask **Ana** about it%% end.', 'Ana')),
+    );
+
+    expect(inNote.join(', ')).toBe(
+      'Heading 1, Heading 2, Heading 3, Heading 4, Heading 5, Heading 6, ' +
+        'Bullet List, Ordered List, Task List, Quote, Emoji, Inline Math, Link, Tag',
+    );
+  });
 });
 
 describe('what a slash command writes', () => {

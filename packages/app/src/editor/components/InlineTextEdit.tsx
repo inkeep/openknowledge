@@ -4,6 +4,7 @@ import { isImeCompositionKey } from '@/lib/ime-composition';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import { pasteRaisedFigures } from '@/lib/paste-raised-figures';
 import { OPT_OUT_ATTR } from '../clipboard/clipboard-sanitize.ts';
+import { keepHiddenWordsInApp } from '../clipboard/hidden-fields.ts';
 import { caretAfterBlock, isInHiddenPart } from '../selection/place-caret.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
 import { useJsxComponentHost } from './jsx-host-context.tsx';
@@ -101,6 +102,8 @@ export function InlineTextEdit({
   const cancelled = useRef(false);
   const textAtFocus = useRef('');
   const [, showValue] = useReducer((count: number) => count + 1, 0);
+
+  useLayoutEffect(() => (ref.current ? keepHiddenWordsInApp(ref.current) : undefined), []);
 
   useLayoutEffect(() => {
     const el = ref.current;

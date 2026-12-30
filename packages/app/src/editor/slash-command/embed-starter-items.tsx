@@ -111,6 +111,7 @@ function getBlankHtmlEmbedItem(): SlashCommandItem {
     category: 'embed',
     aliases: ['html', 'embed', 'preview', 'iframe', 'sandbox', 'web', 'snippet'],
     description: t`Write your own HTML and see it rendered live.`,
+    insertsBlock: true,
     command: ({ chain }) => insertHtmlPreview(chain, BLANK_HTML_BODY),
     preview: {
       description: t`Your own HTML, with a live preview of the result.`,
@@ -148,6 +149,7 @@ export function getEmbedStarterItems(): SlashCommandItem[] {
       englishLabel: starter.title,
       icon: ui.icon,
       category: 'embed',
+      insertsBlock: true,
       command: ({ chain }) => insertHtmlPreview(chain, starter.html),
       aliases: ui.aliases,
       description,

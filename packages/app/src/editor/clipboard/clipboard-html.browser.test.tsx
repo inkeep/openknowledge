@@ -4,7 +4,7 @@ import { NodeSelection, type Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page as browserPage, commands, userEvent } from 'vitest/browser';
+import { page as browserPage, commands, type Locator, userEvent } from 'vitest/browser';
 import { documentThread } from '@/comments/cached-comments.test-helper';
 import { V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
 import { listCommentThreads } from '@/comments/v1-client';
@@ -23,7 +23,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from './clipboard-editor.test-helper';
-import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
+import { OK_INTERNAL_CLIPBOARD_MIME, OK_INTERNAL_TEXT_MIME } from './comment-scrub';
 import { COPY_NAME_ATTRIBUTE } from './own-clipboard-text';
 
 const listedThreads = vi.hoisted(() => ({ value: [] as ReturnType<typeof documentThread>[] }));
@@ -71,6 +71,42 @@ function drag(editor: Editor, dragged = editor.state.selection): DataTransfer {
   clipboard.setData('text/html', dom.innerHTML);
   clipboard.setData('text/plain', text);
   return clipboard;
+}
+
+function lastPositionOf(editor: Editor, type: string): number {
+  const positions: number[] = [];
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === type && node.textContent !== 'below') positions.push(pos);
+  });
+  const last = positions.at(-1);
+  if (last === undefined) throw new Error(`The page has no ${type}`);
+  return last;
+}
+
+async function mountWithPicture(source: string) {
+  onTestFinished(() => commands.stopServingPathBytes());
+  await commands.servePathBytes({
+    pathname: new URL('./x.svg', document.baseURI).pathname,
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"/>',
+  });
+  const editor = await mountClipboardEditor(source);
+  const picture = browserPage.getByRole('img', { name: 'hidden note' });
+  await expect.element(picture).toHaveProperty('naturalWidth', 80);
+  return { editor, picture };
+}
+
+async function offeredWhenDraggedTo(text: string, picture: Locator) {
+  let offered: [string, string][] | undefined;
+  const onDragStart = ({ dataTransfer }: DragEvent) => {
+    offered = [...(dataTransfer?.types ?? [])]
+      .sort()
+      .map((type): [string, string] => [type, dataTransfer?.getData(type).trim() ?? '']);
+  };
+  window.addEventListener('dragstart', onDragStart);
+  onTestFinished(() => window.removeEventListener('dragstart', onDragStart));
+  await picture.dropTo(browserPage.getByText(text));
+  return offered;
 }
 
 function formats(clipboard: DataTransfer): string[] {
@@ -187,11 +223,11 @@ describe('typing goes on behind a whole note copied with Select all', () => {
 });
 
 test.each([
-  ['a table', '<table><tr><th>red</th></tr><tr><td>blue</td></tr></table>'],
-  ['a rule', '<p>red</p><hr>'],
+  ['a table', '<table><tr><th>red</th></tr><tr><td>blue</td></tr></table>', 'redblue'],
+  ['a rule', '<p>red</p><hr>', 'red'],
 ])(
   'keys pressed after %s pasted above the first heading go into the heading',
-  async (_what, html) => {
+  async (_what, html, words) => {
     const editor = await mountClipboardEditor('# Title');
     editor.view.focus();
     editor.commands.setTextSelection(1);
@@ -203,6 +239,7 @@ test.each([
     await nextFrame();
     await userEvent.keyboard('new ');
 
+    expect(editor.state.doc.firstChild?.textContent).toBe(words);
     expect(editor.state.doc.lastChild?.type.name).toBe('heading');
     expect(editor.state.doc.lastChild?.textContent).toBe('new Title');
   },
@@ -917,6 +954,7 @@ describe('a private note in copied text', () => {
     ['a %% block', 'Visible paragraph.\n\n%%\n\nhidden note\n\n%%', 'Visible paragraph.'],
     ['nothing but a note', '%%hidden note%%', ''],
     ['nothing but code in a note', CODE_IN_NOTE, ''],
+    ['a %% block first', '%%\n\nhidden note\n\n%%\n\nVisible paragraph.', 'Visible paragraph.'],
     [
       'code in a note and text above it',
       `Visible paragraph.\n\n${CODE_IN_NOTE}`,
@@ -948,6 +986,7 @@ describe('a private note in copied text', () => {
       expect(clipboard.getData('text/plain').trimEnd()).toBe(visible);
       expect(pageOf(clipboard).textContent?.trim()).toBe(visible);
       expect(clipboard.getData(PRIVATE_FORMAT)).toBe(`${source}\n`);
+      expect(clipboard.getData(OK_INTERNAL_TEXT_MIME)).toBe('');
 
       const pasted = await pasteInto('replace me', clipboard, (target) =>
         target.commands.selectAll(),
@@ -1021,6 +1060,139 @@ describe('a private note in copied text', () => {
     }
   });
 
+  test.each([
+    [
+      'a list item',
+      '- one\n- [x] hidden note\n  - below',
+      'listItem',
+      '- [x] hidden note\n  - below\n',
+    ],
+    [
+      'a callout',
+      'one\n\n<Callout type="note">\n\nhidden note\n\n</Callout>',
+      'jsxComponent',
+      '<Callout type="note">\n\nhidden note\n\n</Callout>\n',
+    ],
+    ['a picture', 'one\n\n![hidden note](./x.jpg)', 'jsxComponent', '![hidden note](./x.jpg)\n'],
+    ['a page link', 'one [[hidden note]]', 'wikiLink', '[[hidden note]]\n'],
+  ])(
+    '%s taken on its own out of a note block reaches other apps in no format and comes back whole when pasted here',
+    async (_what, inside, type, piece) => {
+      const editor = await mountClipboardEditor(`%%\n\n${inside}\n\n%%`);
+      select(editor, NodeSelection.create(editor.state.doc, lastPositionOf(editor, type)));
+
+      const dragged = drag(editor);
+      const copied = take(editor);
+      const cut = take(editor, 'cut');
+
+      for (const format of PUBLIC_FORMATS) {
+        expect(dragged.getData(format).trim(), `dragged ${format}`).toBe('');
+        expect(copied.getData(format), `copied ${format}`).toBe('');
+        expect(cut.getData(format), `cut ${format}`).toBe('');
+      }
+      expect(markdown.serialize(editor.getJSON())).not.toContain('hidden note');
+      for (const clipboard of [copied, cut])
+        expect(await pasteInto('', clipboard, () => {})).toBe(piece);
+    },
+  );
+
+  test('a list item cut out of a note block arrives as its words in code and when pasted as plain text', async () => {
+    const editor = await mountClipboardEditor('%%\n\n- one\n- hidden note\n\n%%');
+    select(editor, NodeSelection.create(editor.state.doc, lastPositionOf(editor, 'listItem')));
+    const cut = take(editor, 'cut');
+    const placeBefore = (word: string) => (target: Editor) =>
+      target.commands.setTextSelection(textPosition(target, word));
+
+    expect(await pasteInto('```\nlet a;\n```', cut, placeBefore('let'))).toBe(
+      '```\nhidden notelet a;\n```\n',
+    );
+    await userEvent.keyboard('{Shift>}');
+    const line = await pasteInto('some text', cut, placeBefore('text'));
+    await userEvent.keyboard('{/Shift}');
+    expect(line).toBe('some hidden notetext\n');
+  });
+
+  test.each([
+    [
+      'a note block',
+      '%%\n\n![hidden note](./x.svg)\n\nend\n\n%%',
+      PUBLIC_FORMATS.map((format) => [format, '']),
+      'first\n\n%%\n\nend\n\n%%\n\nlast\n\n![hidden note](./x.svg)\n',
+    ],
+    [
+      'a note in a sentence',
+      'see %%this ![hidden note](./x.svg) here%%',
+      [],
+      'first\n\nsee %%this  here%%\n\nlast%%![hidden note](./x.svg)%%\n',
+    ],
+  ])(
+    'a picture dragged out of %s with the mouse moves on the page and offers other apps no words, address or file',
+    async (_where, source, left, page) => {
+      const { editor, picture } = await mountWithPicture(`first\n\n${source}\n\nlast`);
+      const offered = await offeredWhenDraggedTo('last', picture);
+
+      expect(offered).toEqual(left);
+      expect(markdown.serialize(editor.getJSON())).toBe(page);
+    },
+  );
+
+  test('a picture dragged out of a page beside a note still offers its file and address', async () => {
+    const { picture } = await mountWithPicture(
+      '%%\n\nnote\n\n%%\n\n![hidden note](./x.svg)\n\nlast',
+    );
+
+    const offered = new Map(await offeredWhenDraggedTo('last', picture));
+
+    expect([...offered.keys()]).toEqual(['Files', ...PUBLIC_FORMATS].sort());
+    expect(offered.get('text/plain')).toBe('![hidden note](./x.svg)');
+  });
+
+  test('table cells taken out of a note block reach other apps in no format and come back when pasted here', async () => {
+    const editor = await mountClipboardEditor(
+      '%%\n\n| hidden | two |\n| --- | --- |\n| three | note |\n\n%%',
+    );
+    const from = editor.state.doc.resolve(textPosition(editor, 'hidden')).before(-1);
+    const to = editor.state.doc.resolve(textPosition(editor, 'note')).before(-1);
+    select(editor, CellSelection.create(editor.state.doc, from, to));
+
+    const dragged = drag(editor);
+    const clipboard = take(editor);
+
+    for (const format of PUBLIC_FORMATS) {
+      expect(dragged.getData(format).trim(), `dragged ${format}`).toBe('');
+      expect(clipboard.getData(format), format).toBe('');
+    }
+    expect(clipboard.getData(OK_INTERNAL_TEXT_MIME)).toBe('hidden\ttwo\nthree\tnote');
+    expect(await pasteInto('', clipboard, () => {})).toBe(
+      '| hidden | two |\n| --- | --- |\n| three | note |\n',
+    );
+  });
+
+  test('words pasted into the note block they came from stay in that one block, and so does what is typed next', async () => {
+    const editor = await mountClipboardEditor('%%\n\nfirst\n\nhidden note\n\n%%\n\nvisible');
+    selectSpan(editor, 'hidden note', 'hidden note');
+    const clipboard = take(editor);
+
+    editor.commands.setTextSelection(textPosition(editor, 'first') + 'first'.length);
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+    editor.view.dispatch(editor.state.tr.insertText('!'));
+
+    expect(markdown.serialize(editor.getJSON())).toBe(
+      '%%\n\nfirst\n\nhidden note!\n\nhidden note\n\n%%\n\nvisible\n',
+    );
+  });
+
+  test('two note blocks pasted into a third become part of it', async () => {
+    const source = await mountClipboardEditor('%%\n\none\n\n%%\n\n%%\n\ntwo\n\n%%');
+    source.commands.selectAll();
+
+    const pasted = await pasteInto('%%\n\nfirst\n\nlast\n\n%%\n\nvisible', take(source), (editor) =>
+      editor.commands.setTextSelection(textPosition(editor, 'first') + 'first'.length),
+    );
+
+    expect(pasted).toBe('%%\n\nfirst\n\none\n\ntwo\n\nlast\n\n%%\n\nvisible\n');
+  });
+
   test('part of a quote keeps it in the private format without the quote mark', async () => {
     const editor = await mountClipboardEditor('> Quoted %%hidden note%% text tail');
     selectSpan(editor, 'oted ', ' text');
@@ -1030,6 +1202,61 @@ describe('a private note in copied text', () => {
     expect(clipboard.getData(PRIVATE_FORMAT)).toBe('oted %%hidden note%% text\n');
     expect(clipboard.getData('text/plain')).toBe('oted  text\n');
   });
+});
+
+describe('words put into a private note from a page', () => {
+  const NOTE = 'Price. %%ask Ana about it%% end.';
+
+  test('stay in it when they were copied on another page', async () => {
+    const source = await mountClipboardEditor('new *words* here');
+    selectSpan(source, 'words', 'words');
+
+    const pasted = await pasteInto(NOTE, take(source), (target) => {
+      target.commands.setTextSelection(textPosition(target, 'about'));
+    });
+
+    expect(pasted).toBe('Price. %%ask Ana *words*about it%% end.\n');
+  });
+
+  test.each([
+    [
+      'words',
+      ['new', 'new'],
+      'Some **new** words.',
+      `Some  words.\n\nPrice. %%ask Ana **new**about it%% end.\n`,
+    ],
+    [
+      'lines with code between them, which cannot stand in it and stay where they are,',
+      ['Some', 'words'],
+      'Some\n\n```\nnew\n```\n\nwords.',
+      `Some\n\n\`\`\`\nnew\n\`\`\`\n\nwords.\n\n${NOTE}\n`,
+    ],
+  ])('%s dragged there leave nothing visible in it', async (_what, [first, last], above, page) => {
+    const editor = await mountClipboardEditor(`${above}\n\n${NOTE}`);
+    selectSpan(editor, first, last);
+    const dataTransfer = new DataTransfer();
+    const drag = (type: string, at: number) => {
+      const { left, top, bottom } = editor.view.coordsAtPos(at);
+      const point = { clientX: left, clientY: (top + bottom) / 2 };
+      editor.view.dom.dispatchEvent(
+        new DragEvent(type, { ...point, bubbles: true, cancelable: true, dataTransfer }),
+      );
+    };
+
+    drag('dragstart', textPosition(editor, first) + 1);
+    drag('drop', textPosition(editor, 'about'));
+
+    expect(markdown.serialize(editor.getJSON())).toBe(page);
+  });
+});
+
+test('a picture block dropped onto a line with a private note moves behind the line', async () => {
+  const line = 'This line has a private note %%ask Ana%%';
+  const { editor, picture } = await mountWithPicture(`![hidden note](./x.svg)\n\n${line}`);
+
+  await picture.dropTo(browserPage.getByText('ask Ana'));
+
+  expect(markdown.serialize(editor.getJSON())).toBe(`${line}\n\n![hidden note](./x.svg)\n`);
 });
 
 describe('comment markers on copied words', () => {
@@ -1319,6 +1546,19 @@ test('an image dragged while code is selected is written as the image in both fo
   const page = pageOf(dragged);
   expect(page.querySelector('img')?.alt).toBe('a');
   expect(page.textContent).toBe('');
+});
+
+test('an image dragged while the caret is in a hidden note is written as the image in both formats', async () => {
+  const editor = await mountClipboardEditor(
+    '%%\n\nhidden note\n\n%%\n\n![a](ftp://files.example/x.jpg)',
+  );
+  editor.commands.setTextSelection(textPosition(editor, 'hidden note'));
+
+  const { doc } = editor.state;
+  const dragged = drag(editor, NodeSelection.create(doc, doc.child(0).nodeSize));
+
+  expect(dragged.getData('text/plain')).toBe('![a](ftp://files.example/x.jpg)\n');
+  expect(pageOf(dragged).querySelector('img')?.alt).toBe('a');
 });
 
 test('a formula copied on its own comes back as a formula', async () => {

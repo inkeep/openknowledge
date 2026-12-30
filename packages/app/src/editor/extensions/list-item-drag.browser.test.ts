@@ -510,6 +510,15 @@ describe('list item dragging', () => {
     expect(serialize()).toBe('- Visible %%private note%%\n- A\n- C\n');
   });
 
+  test('an item of a hidden block moves in the page and carries nothing to other apps', () => {
+    const { start, drop, position, transfer, serialize } = setup('%%\n\n- A\n- B\n\n%%\n');
+    start('B');
+    expect(transfer.getData('text/plain')).toBe('');
+    expect(transfer.getData('text/html')).toBe('');
+    drop(position('A'));
+    expect(serialize()).toBe('%%\n\n- B\n- A\n\n%%\n');
+  });
+
   test('previews just the moved row and anchors its hotspot to that row', () => {
     const { view, position, start, dragImage } = setup('- A\n- B\n- C\n');
     view.dom.style.lineHeight = '30px';

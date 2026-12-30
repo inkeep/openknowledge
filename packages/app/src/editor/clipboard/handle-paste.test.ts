@@ -8,7 +8,7 @@ import { CellSelection } from '@tiptap/pm/tables';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { toast } from '@/lib/toast';
 import { headlessEditor } from '../headless-editor.test-helper';
-import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
+import { OK_INTERNAL_CLIPBOARD_MIME, OK_INTERNAL_TEXT_MIME } from './comment-scrub';
 import { createHandleDrop, createHandlePaste } from './handle-paste';
 import { resetPasteFailureThrottle } from './paste-failure-toast';
 import { createClipboardTextSerializer } from './serialize';
@@ -1346,6 +1346,16 @@ describe('a paste inside a code block', () => {
       },
       'Before  after.',
     ],
+    [
+      'a comment copied alone stays out too',
+      { [OK_INTERNAL_CLIPBOARD_MIME]: '%%hidden note%%' },
+      '',
+    ],
+    [
+      'the words of a title in a hidden block keep every character',
+      { [OK_INTERNAL_TEXT_MIME]: '**draft** - - -' },
+      '**draft** - - -',
+    ],
   ])('%s', (_name, clipboard, text) => {
     const editor = editorWith('```\nx = \n```');
 
@@ -1413,6 +1423,37 @@ test.each([
     expect(forward).toContain(kind === 'block' ? '$$\n  x\n  $$' : '$x$');
   },
 );
+
+describe('an item cut out of a hidden list', () => {
+  const ITEM = '- [https://docs.test](https://target.test)';
+  const clipboard = {
+    [OK_INTERNAL_CLIPBOARD_MIME]: ITEM,
+    [OK_INTERNAL_TEXT_MIME]: 'https://docs.test',
+  };
+
+  test('is the same item on an empty page', () => {
+    const editor = editorWith('');
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(ITEM));
+  });
+
+  test('takes the place of selected words, and its words are no address for them', () => {
+    const editor = editorWith('read the docs today');
+    selectText(editor, 'docs');
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(mdManager.serialize(editor.getJSON())).not.toContain('[docs]');
+    expect(mdManager.serialize(editor.getJSON())).toContain('(https://target.test)');
+  });
+
+  test('gives code its words', () => {
+    const editor = editorWith('```\nx = \n```');
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(blocksOf(editor)).toEqual(readAsMarkdown('```\nx = https://docs.test\n```'));
+  });
+});
 
 describe('a lone address pasted over a selection', () => {
   test.each([

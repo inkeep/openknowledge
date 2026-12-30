@@ -1,7 +1,8 @@
-import type { Mark, MarkType, Node, NodeType, Schema, Slice } from '@tiptap/pm/model';
+import type { Mark, MarkType, Node, NodeType, ResolvedPos, Schema, Slice } from '@tiptap/pm/model';
 import { Fragment, Slice as SliceCtor } from '@tiptap/pm/model';
 
 export const OK_INTERNAL_CLIPBOARD_MIME = 'application/x-openknowledge-markdown';
+export const OK_INTERNAL_TEXT_MIME = 'application/x-openknowledge-text';
 
 const ESCAPE_OR_SPACE_RE = /\\([!-/:-@[-`{-~])|&#(?:32|9|160|x20|x9|xa0);|\s+/gi;
 
@@ -91,6 +92,15 @@ export function sliceContainsClipboardOmitted(slice: Slice, schema: Schema): boo
   const omitted = getClipboardOmittedTypes(schema);
   if (omitted.marks.size === 0 && omitted.nodes.size === 0) return false;
   return fragmentContainsOmitted(slice.content, omitted);
+}
+
+export function standsInOmitted($from: ResolvedPos, $to: ResolvedPos): boolean {
+  if ($from.pos === $to.pos) return false;
+  const { nodes } = getClipboardOmittedTypes($from.doc.type.schema);
+  for (let depth = $from.sharedDepth($to.pos); depth > 0; depth--) {
+    if (nodes.has($from.node(depth).type)) return true;
+  }
+  return false;
 }
 
 function maxOpenDepth(fragment: Fragment, side: 'first' | 'last'): number {

@@ -10,7 +10,6 @@ import {
 import { t } from '@lingui/core/macro';
 import type { JSONContent, TiptapEditorHTMLElement } from '@tiptap/core';
 import {
-  DOMSerializer,
   Fragment,
   type Mark,
   type NodeType,
@@ -32,14 +31,19 @@ import {
 } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { getEditorPath } from '../extensions/doc-context';
+import { isInHiddenNote } from '../extensions/hidden-note.ts';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
 import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton.ts';
-import { offPageDocument } from '../utils/page-serializer.ts';
-import { copiedMarkdownWithoutNotes, OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
+import {
+  copiedMarkdownWithoutNotes,
+  OK_INTERNAL_CLIPBOARD_MIME,
+  OK_INTERNAL_TEXT_MIME,
+  stripClipboardOmittedFromFragment,
+} from './comment-scrub.ts';
 import type { PlaceOnPage } from './copied-headings.ts';
 import { linksForPaste, type Rebase } from './copied-links.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
@@ -55,7 +59,6 @@ import {
   singleCodeLine,
   withoutLineEnd,
 } from './html-flavor.ts';
-import { delimiterOf } from './inline-math-clipboard.ts';
 import {
   type ClipboardBranch,
   classifyError,
@@ -72,7 +75,6 @@ import {
   detectLoneTrustedUrl,
   isOnlyAddress,
 } from './lone-url.ts';
-import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts';
 import {
   isLastCopiedCells,
   isLastCopiedMarkdown,
@@ -80,11 +82,13 @@ import {
   withUnixLineEndings,
 } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
+import { pasteIntoNote, wouldSplitNote } from './paste-into-note.ts';
 import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
 import { isPlainPaste } from './plain-paste-request.ts';
-import { codeOfOneBlock, textOfParagraphs } from './serialize.ts';
+import { codeOfOneBlock } from './serialize.ts';
 import { pieceFor, standsAlone } from './touched-headings.ts';
 import { readTabbedTable, readTsvRows } from './tsv-fields.ts';
+import { textOfBlocks, type VisibleBlock, visibleBlocks } from './visible-text.ts';
 
 export type LinkToOwnPage = (address: string, sourcePath: string) => PageLink | null;
 
@@ -113,6 +117,7 @@ export function createHandleDrop(deps: PasteDispatcherDeps) {
     if (event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
       return false;
     }
+    if (view.dragging && slice && wouldSplitNote(view, event, slice)) return true;
     return handleDropOrPaste(view, event, 'drop', deps, slice);
   };
 }
@@ -141,7 +146,10 @@ function handleDropOrPaste(
 
   const start = performance.now();
   const source = detectSource(dt);
-  const plain = withUnixLineEndings(dt.getData('text/plain'));
+  const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
+  const publicText = withUnixLineEndings(dt.getData('text/plain'));
+  const words = publicText || withUnixLineEndings(dt.getData(OK_INTERNAL_TEXT_MIME));
+  const plain = internal ? publicText : words;
   const html = htmlSayingMoreThanPlainText(dt);
 
   if (surface === 'drop' && view.dragging) {
@@ -151,7 +159,6 @@ function handleDropOrPaste(
   }
   const slice = surface === 'paste' ? parsed : undefined;
   const isFromEditor = /data-pm-slice/i.test(html);
-  const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
   const copy =
     isFromEditor && surface === 'paste'
       ? lastEditorCopy(plain, html, view.state.schema)
@@ -165,11 +172,11 @@ function handleDropOrPaste(
   if (surface === 'drop') deps.selectDropPoint?.(view, event as DragEvent, href);
 
   if (isPlainPasteForSurface(event, surface)) {
-    if (plain) {
+    if (words) {
       pasteUnformatted(
         view,
-        plain,
-        isLastCopiedMarkdown(plain) ? visibleBlocksOf(view, plain, deps, source) : undefined,
+        words,
+        isLastCopiedMarkdown(words) ? visibleBlocksOf(view, words, deps, source) : undefined,
       );
     }
     logSourceDetected({ view: 'wysiwyg', branch: 'shift', source });
@@ -177,6 +184,7 @@ function handleDropOrPaste(
     return true;
   }
 
+  const inNote = isInHiddenNote(view.state);
   const pastedBefore = surface === 'paste' ? pastedCellsKey.getState(view.state) : null;
   const payload = copy?.slice ?? slice;
   const ownCells =
@@ -193,10 +201,13 @@ function handleDropOrPaste(
   const cells = early?.mdast ? copiedCells(early.mdast, html) : null;
   const goesToPastedCells = pastedBefore && (ownCells ?? cells);
 
-  if (isCursorInCodeBlock(view) && !goesToPastedCells) {
-    insertPlainText(view, plain || dt.getData('text/uri-list'));
-    logSourceDetected({ view: 'wysiwyg', branch: 'codeblock', source });
-    logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'codeblock', source });
+  const vscodeData = dt.getData('vscode-editor-data');
+  const isInCode = isCursorInCodeBlock(view) && !goesToPastedCells;
+  if (isInCode || (vscodeData && inNote)) {
+    const branch = isInCode ? 'codeblock' : 'note';
+    insertPlainText(view, words || dt.getData('text/uri-list'));
+    logSourceDetected({ view: 'wysiwyg', branch, source });
+    logIfSlow(start, { op: surface, view: 'wysiwyg', branch, source });
     return true;
   }
 
@@ -267,7 +278,6 @@ function handleDropOrPaste(
     return true;
   }
 
-  const vscodeData = dt.getData('vscode-editor-data');
   if (vscodeData && plain && tryBranchA(view, vscodeData, plain, source)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'A', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'A', source });
@@ -313,7 +323,7 @@ function handleDropOrPaste(
       source,
     });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'C', source });
-    if (ownCells) {
+    if (ownCells && !inNote) {
       const rows = rebase ? ownCells.rows.map(rebase) : ownCells.rows;
       const tr = buildCellsTr(view.state, rows);
       tr.setMeta('paste', true).setMeta('uiEvent', 'paste');
@@ -321,6 +331,16 @@ function handleDropOrPaste(
       return true;
     }
     const content = payload && rebase?.(payload.content);
+    if (payload && inNote) {
+      const fragment = content ?? payload.content;
+      const words =
+        ownCells && !plain.trim()
+          ? stripClipboardOmittedFromFragment(fragment, view.state.schema)
+          : fragment;
+      const intoNote = pasteIntoNote(view.state, words);
+      if (intoNote) view.dispatch(intoNote);
+      return !!intoNote || !!ownCells;
+    }
     const copied =
       payload && content && content !== payload.content
         ? new Slice(content, payload.openStart, payload.openEnd)
@@ -365,6 +385,8 @@ function handleDropOrPaste(
     });
     return Boolean(goesToPastedCells) || plain !== '' || view.state.doc !== docBefore;
   }
+
+  if (inNote && cells && !plain.trim()) return true;
 
   if (plain) {
     const isForCells = view.state.selection instanceof CellSelection;
@@ -536,8 +558,6 @@ function linkifySelection(view: EditorView, href: string, source: ClipboardSourc
   }
 }
 
-type VisibleBlock = string | string[];
-
 function visibleBlocksOf(
   view: EditorView,
   markdown: string,
@@ -552,57 +572,11 @@ function visibleBlocksOf(
     return [markdown];
   }
   try {
-    const { schema } = view.state;
-    const serializer = DOMSerializer.fromSchema(schema);
-    const offPage = { document: offPageDocument() };
-    return renderedBlocks(schema.nodeFromJSON(json), (leaf) =>
-      serializer.serializeNode(leaf, offPage),
-    );
+    return visibleBlocks(view.state.schema.nodeFromJSON(json));
   } catch (err) {
     logVisibleTextFail('applyJsonSlice', err, source);
     return [markdown];
   }
-}
-
-function renderedBlocks(
-  doc: ProseMirrorNode,
-  draw: (leaf: ProseMirrorNode) => Node,
-): VisibleBlock[] {
-  const blocks: VisibleBlock[] = [];
-  doc.descendants((node) => {
-    if (node.type.spec.tableRole === 'row') {
-      blocks.push(node.children.map((cell) => textOfBlocks(renderedBlocks(cell, draw))));
-      return false;
-    }
-    const sourceForm = sourceFallbackFormFor(node);
-    if (sourceForm) {
-      blocks.push(sourceForm.source);
-      return false;
-    }
-    if (node.isTextblock) {
-      blocks.push(node.textBetween(0, node.content.size, '', (leaf) => leafText(leaf, draw)));
-      return false;
-    }
-    if (node.isBlock && node.isLeaf) {
-      const text = leafText(node, draw);
-      if (text) blocks.push(text);
-    }
-    return true;
-  });
-  return blocks;
-}
-
-function textOfBlocks(blocks: readonly VisibleBlock[]): string {
-  return textOfParagraphs(blocks.flat());
-}
-
-function leafText(leaf: ProseMirrorNode, draw: (leaf: ProseMirrorNode) => Node): string {
-  if (leaf.type.name === 'hardBreak') return '\n';
-  if (leaf.type.name === 'mathInline') {
-    const delimiter = delimiterOf(leaf.attrs.sourceDelimiter);
-    return `${delimiter}${String(leaf.attrs.formula ?? '')}${delimiter}`;
-  }
-  return draw(leaf).textContent ?? '';
 }
 
 function logVisibleTextFail(
@@ -1548,7 +1522,8 @@ function copiedRowsOf(docNode: ProseMirrorNode, count?: number): readonly ProseM
 function pasteTableValues(
   state: EditorState,
   docNode: ProseMirrorNode,
-  copiedRows?: number,
+  copiedRows: number | undefined,
+  isOwnCopy: boolean,
 ): Transaction | null {
   const line = onlyChildOf(docNode);
   if (
@@ -1564,8 +1539,9 @@ function pasteTableValues(
   const rows = copiedRowsOf(docNode, copiedRows);
   if (rows.length === 0) return null;
   if (!isInOneTable(state)) return pastedCellsKey.getState(state) ? state.tr : null;
-  const isRange = state.selection instanceof CellSelection || pastedCellsKey.getState(state);
-  const loneCell = rows.length === 1 && !isRange ? onlyChildOf(rows[0]) : null;
+  const takesPlaceOfCells =
+    isOwnCopy || state.selection instanceof CellSelection || pastedCellsKey.getState(state);
+  const loneCell = rows.length === 1 && !takesPlaceOfCells ? onlyChildOf(rows[0]) : null;
   const loneValue = loneCell && onlyChildOf(loneCell);
   if (loneValue) return replaceSelectionWithContent(state, loneValue);
   return buildCellsTr(
@@ -1654,6 +1630,11 @@ function applyJsonSlice(
   try {
     const doc = view.state.schema.nodeFromJSON(json);
     const node = rebase ? doc.copy(rebase(doc.content)) : doc;
+    if (isInHiddenNote(view.state)) {
+      const intoNote = pasteIntoNote(view.state, node.content);
+      if (intoNote) view.dispatch(intoNote);
+      return intoNote !== null;
+    }
     const isApart = isPutApart(view.state, copiedSlice);
     const inlineParagraph = isApart ? null : inlineParagraphPayload(view.state, node);
     const inlineOrCells = inlineParagraph
@@ -1661,7 +1642,7 @@ function applyJsonSlice(
           view.state,
           withFormatsAtCursor(view.state, withSpacesAround(view.state, inlineParagraph, copied)),
         )
-      : pasteTableValues(view.state, node, size?.copiedRows);
+      : pasteTableValues(view.state, node, size?.copiedRows, branchLabel === 'internal');
     const tableInList = inlineOrCells ? null : buildTableInListTr(view.state, node);
     const tr =
       inlineOrCells ??

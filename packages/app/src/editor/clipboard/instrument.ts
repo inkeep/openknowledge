@@ -29,6 +29,7 @@ export type ClipboardBranch =
   | 'internal'
   | 'shift'
   | 'codeblock'
+  | 'note'
   | 'drag'
   | 'serialize';
 

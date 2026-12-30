@@ -13,6 +13,7 @@ import {
   sidebarDropReferences,
 } from '../sidebar-drop';
 import { dispatchAsOwnUndoStep } from '../undo-isolation';
+import { hiddenNoteAround } from './hidden-note.ts';
 import { normalizeList } from './list-editing-helpers.ts';
 import { isSelfClosingComponent } from './self-closing-component-selection.ts';
 
@@ -293,10 +294,18 @@ function insertSidebarDrop(view: EditorView, event: DragEvent, documentPath: str
   const coords = { left: event.clientX, top: event.clientY };
   const dropped = sidebarDropTarget(view, coords, references.length);
   if (dropped === null) return;
-  const destination = cellAround(view.state.doc.resolve(dropped.pos)) ? 'tableCell' : 'page';
-  const nodes = references.map((reference) =>
-    view.state.schema.nodeFromJSON(existingPathInsertContent(reference, documentPath, destination)),
-  );
+  const $pointer = view.state.doc.resolve(dropped.pointerPos);
+  const note = hiddenNoteAround($pointer, $pointer);
+  const destination = note
+    ? 'hiddenNote'
+    : cellAround(view.state.doc.resolve(dropped.pos))
+      ? 'tableCell'
+      : 'page';
+  const nodes = references.map((reference) => {
+    const content = existingPathInsertContent(reference, documentPath, destination);
+    const node = view.state.schema.nodeFromJSON(content);
+    return note ? node.mark(note.addToSet(node.marks)) : node;
+  });
   if (nodes.length > 1) {
     insertOnOwnLines(view, dropped, nodes);
     return;

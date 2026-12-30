@@ -221,6 +221,15 @@ test.each([
   },
 );
 
+test.each([
+  ['page', setup, '[[guides/setup]]'],
+  ['image', image, '[diagram.png](../assets/diagram.png)'],
+])('a sidebar %s dropped into a hidden note stays in it, in one line', (_item, payload, link) => {
+  const editor = mountPage('Price. %%ask Ana about it%% end.');
+  dropOnText(editor, 'ask Ana ', dragged(payload));
+  expect(pageMarkdown(editor)).toBe(`Price. %%ask Ana ${link}about it%% end.`);
+});
+
 test('a page dropped in a heading, quote, list or table lands inside it', () => {
   const page = (link: string) =>
     [
@@ -264,6 +273,13 @@ test('a sidebar file named like a web address stays a link to that file', () => 
 const folder: SidebarDragPayload = { v: 2, kind: 'folder', folderPath: 'plans' };
 
 test.each([
+  {
+    into: 'a hidden note in a sentence',
+    page: 'Alpha %%ask first%% Bravo',
+    after: 'ask ',
+    saved:
+      'Alpha %%ask first%% Bravo\n\n%%[[guides/setup]]%%\n\n[%%diagram.png%%](../assets/diagram.png)',
+  },
   {
     into: 'a paragraph',
     page: 'Alpha Bravo\n\nCharlie',

@@ -30,6 +30,7 @@ import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { dispatchPaste } from '../clipboard/paste-event.test-helper.ts';
 import { assetPathOfSrc } from '../components/asset-upload-view.ts';
+import { textPosition } from '../editor-rig.test-helper.ts';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
 import { effectiveWikiEmbedSrc } from '../wiki-embed-target.ts';
@@ -228,6 +229,95 @@ test('the cloud drop door creates an upload carrying the name and parent documen
   });
   expect(errors).toEqual([]);
   expect(markdownOf(editor)).toBe('<img src="/docs/gate.png" />\n\nbody\n');
+});
+
+test('a picture file put into a hidden note is linked inside the note, not shown beside it', async () => {
+  const editor = mountUploadEditor();
+  editor.commands.setContent(mdManager.parse('%%ask Ana%% now'));
+  globalThis.fetch = lifecycleCloud().fetch;
+
+  await uploadAndInsert(
+    new File([assetBytes('png')], 'shot.png', { type: 'image/png' }),
+    editor,
+    'ask '.length + 1,
+  );
+
+  expect(errors).toEqual([]);
+  expect(markdownOf(editor)).toBe('%%ask [shot.png](shot.png)Ana%% now\n');
+});
+
+describe('a file pasted over words of a hidden note is linked inside the note', () => {
+  const png = (name: string) => new File([assetBytes('png')], name, { type: 'image/png' });
+
+  function mountWithSelection(page: string, words: string): Editor {
+    const editor = mountUploadEditor();
+    editor.commands.setContent(mdManager.parse(page));
+    const from = textPosition(editor, words);
+    editor.commands.setTextSelection({ from, to: from + words.length });
+    return editor;
+  }
+
+  test.each([
+    ['the first words', 'ask', '@ask Ana now'],
+    ['the last words', 'now', 'ask Ana @now'],
+    ['all words', 'ask Ana now', '@ask Ana now'],
+  ])('%s, one file or two', async (_which, words, linked) => {
+    for (const note of ['%%…%%', '<!-- … -->']) {
+      for (const names of [['a.png'], ['a.png', 'b.png']]) {
+        globalThis.fetch = lifecycleCloud().fetch;
+        const editor = mountWithSelection(`Price. ${note.replace('…', 'ask Ana now')} end.`, words);
+
+        dispatchPaste(editor, {}, names.map(png));
+        await joinUploads();
+
+        const links = names.map((name) => `[${name}](${name})`).join('');
+        expect(markdownOf(editor)).toBe(
+          `Price. ${note.replace('…', linked.replace('@', links))} end.\n`,
+        );
+      }
+    }
+    expect(errors).toEqual([]);
+  });
+
+  test.each<[string, string, (editor: Editor) => number, string]>([
+    [
+      'the words behind the note were',
+      'Price. %%ask Ana%% end.',
+      (editor) => textPosition(editor, ' end') + ' end'.length,
+      'Price. %%ask [a.png](a.png)Ana%% end.\n',
+    ],
+    [
+      'the line break to its other half was',
+      'Price. <!-- ask Ana -->\\\n%%to call%% end.',
+      (editor) => textPosition(editor, 'to call'),
+      'Price. <!-- ask [a.png](a.png)Ana -->\\\n%%to call%% end.\n',
+    ],
+  ])('also when %s selected with it', async (_what, written, to, linked) => {
+    globalThis.fetch = lifecycleCloud().fetch;
+    const editor = mountWithSelection(written, 'Ana');
+    const { from } = editor.state.selection;
+    editor.commands.setTextSelection({ from, to: to(editor) });
+
+    dispatchPaste(editor, {}, [png('a.png')]);
+    await joinUploads();
+
+    expect(errors).toEqual([]);
+    expect(markdownOf(editor)).toBe(linked);
+  });
+
+  test('also when its words are gone before the upload ends', async () => {
+    const cloud = lifecycleCloud();
+    const hold = holdPartReply(cloud, '/u1/parts/1');
+    const editor = mountWithSelection('Price. %%secret%% end.', 'secret');
+
+    dispatchPaste(editor, {}, [png('a.png')]);
+    editor.commands.deleteSelection();
+    hold.release();
+    await joinUploads();
+
+    expect(errors).toEqual([]);
+    expect(markdownOf(editor)).toBe('Price. [%%a.png%%](a.png) end.\n');
+  });
 });
 
 test('a JPEG named like a PNG is created under its own name and linked into the document under it', async () => {

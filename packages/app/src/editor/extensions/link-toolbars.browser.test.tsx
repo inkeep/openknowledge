@@ -1319,6 +1319,17 @@ test('while a brain is not open, a toolbar holds Create page, Edit and Remove an
   }
 });
 
+test('a new label for the last link of a hidden note stays in the note', async () => {
+  const { editor } = mountNote('Price. %%see [plan](https://a.test/x)%% end.');
+  activate(editor);
+  await page.getByRole('button', { name: 'Edit' }).click();
+
+  await page.getByRole('textbox', { name: /^Label/ }).fill('secret plan');
+  await page.getByRole('button', { name: 'Save' }).click();
+
+  expect(savedText(editor)).toBe('Price. %%see [secret plan](https://a.test/x)%% end.');
+});
+
 test.each([
   ['https://new.example', '[https://old.example](https://new.example)'],
   ['https://old.example', 'https://old.example'],
