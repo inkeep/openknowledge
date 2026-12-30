@@ -11,10 +11,16 @@ import {
 } from '@/editor/editor-tabs';
 import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
 import { localBrainScope } from '@/editor/stored-names.test-helper';
-import { documentItem } from '@/test-utils/file-items.test-helper';
+import {
+  documentItem,
+  isFileListRequest,
+  isWholeBrainListing,
+} from '@/test-utils/file-items.test-helper';
+import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { applyTheme, DEFAULT_THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
 import { textMeasurement } from '../../tests/foundation/theme-contrast.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
+import { loadOmnibarRecents } from './command-palette-recents';
 
 const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
 const tab = (name: string) => page.getByRole('button', { name, exact: true });
@@ -281,55 +287,114 @@ test('restored pages share the row with their tabs above them, and a narrow wind
   await expect.element(lineOf('delta', `${places[3]} and there`)).toBeVisible();
 });
 
+async function openPlanBesideNotesAgain(
+  address: string,
+  { plan, notes }: { readonly plan: string; readonly notes: string },
+): Promise<{ readonly listFiles: () => void }> {
+  const brainId = crypto.randomUUID();
+  const session = editorTabSessionItem(localBrainScope(brainId));
+  onTestFinished(() => {
+    session?.remove();
+  });
+  const savedPanes = () =>
+    addressedSession(readEditorTabSession(session)).panes.map(({ openTabs }) => openTabs);
+  const visit = {
+    brainId,
+    viewport: { width: 1440, height: 900 },
+    documentText: (path: string) => `Words of ${path}`,
+  };
+  const { files, served } = await openBrainWindow({ ...visit, documents: ['plan.md', 'notes.md'] });
+  served.stampsLineage = true;
+  for (const path of ['plan.md', 'notes.md']) {
+    await row(path).dblClick();
+    await expect.element(page.getByText(`Words of ${path}`)).toBeVisible();
+  }
+  await tab('plan.md').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to new pane right' }).click();
+  await expect.element(pane(2).getByText('Words of plan.md')).toBeVisible();
+  await pane(1).getByText('Words of notes.md').click();
+  await expect.poll(savedPanes).toEqual([['notes.md'], ['plan.md']]);
+  const pool = window.__providerPool;
+  cleanup();
+  await expect.poll(() => pool?.isDisposed).toBe(true);
+
+  const list = Promise.withResolvers<void>();
+  onTestFinished(() => list.resolve());
+  await openBrainWindow({
+    ...visit,
+    served,
+    address: storedDocumentPath(address),
+    documents: ['other.md'],
+    items: [
+      documentItem(notes, { id: files.idAt('notes.md') }),
+      documentItem(plan, { id: files.idAt('plan.md') }),
+    ],
+    answerRequest(url, init, opened) {
+      if (!isFileListRequest(url) || !isWholeBrainListing(url)) return undefined;
+      return list.promise.then(() => {
+        const listed = opened.answer(url, init);
+        if (listed === undefined) throw new Error('the server does not list its files');
+        return listed;
+      });
+    },
+  });
+  return { listFiles: list.resolve };
+}
+
+const shownAddress = () => decodeURIComponent(location.hash);
+
 test.each([
   { link: 'old address', address: 'plan.md' },
+  {
+    link: 'old address, which Cloud answers before it lists the files',
+    address: 'plan.md',
+    cloudAnswersFirst: true,
+  },
+  {
+    link: 'old address, when it has the name that the other page gave up',
+    address: 'plan.md',
+    plan: 'notes.md',
+    notes: 'archive.md',
+  },
   { link: 'new address', address: 'roadmap.md' },
 ])(
   'a page renamed while the app was closed is back beside the other one after a link to its $link',
-  async ({ address }) => {
-    const brainId = crypto.randomUUID();
-    const session = editorTabSessionItem(localBrainScope(brainId));
-    onTestFinished(() => {
-      session?.remove();
-    });
-    const savedPanes = () =>
-      addressedSession(readEditorTabSession(session)).panes.map(({ openTabs }) => openTabs);
-    const visit = {
-      brainId,
-      viewport: { width: 1440, height: 900 },
-      documentText: (path: string) => `Words of ${path}`,
-    };
-    const { files, served } = await openBrainWindow({
-      ...visit,
-      documents: ['plan.md', 'notes.md'],
-    });
-    served.stampsLineage = true;
-    for (const path of ['plan.md', 'notes.md']) {
-      await row(path).dblClick();
-      await expect.element(page.getByText(`Words of ${path}`)).toBeVisible();
+  async ({ address, cloudAnswersFirst = false, plan = 'roadmap.md', notes = 'notes.md' }) => {
+    const { listFiles } = await openPlanBesideNotesAgain(address, { plan, notes });
+    const visited = history.length;
+    if (!cloudAnswersFirst) listFiles();
+    else {
+      const underOldName = await vi.waitFor(
+        () =>
+          window.__providerPool?.peek('plan.md')?.provider ??
+          Promise.reject(new Error('not asked')),
+      );
+      emitProviderEvent(underOldName, 'authenticationFailed', {
+        reason: 'rename-redirect:roadmap.md',
+      });
+      await expect.poll(shownAddress).toBe('#/roadmap.md');
+      listFiles();
     }
-    await tab('plan.md').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Move to new pane right' }).click();
-    await expect.element(pane(2).getByText('Words of plan.md')).toBeVisible();
-    await pane(1).getByText('Words of notes.md').click();
-    await expect.poll(savedPanes).toEqual([['notes.md'], ['plan.md']]);
-    const pool = window.__providerPool;
-    cleanup();
-    await expect.poll(() => pool?.isDisposed).toBe(true);
-
-    await openBrainWindow({
-      ...visit,
-      served,
-      address: storedDocumentPath(address),
-      documents: ['other.md'],
-      items: [
-        documentItem('notes.md', { id: files.idAt('notes.md') }),
-        documentItem('roadmap.md', { id: files.idAt('plan.md') }),
-      ],
-    });
 
     await expect.element(pane(2).getByText('Words of plan.md')).toBeVisible();
-    await expect.element(tab('roadmap.md').first()).toBeVisible();
-    await expect.element(tab('notes.md').first()).toBeVisible();
+    await expect.element(pane(1).getByText('Words of notes.md')).toBeVisible();
+    await expect.element(tab(plan).first()).toBeVisible();
+    await expect.element(tab(notes).first()).toBeVisible();
+    await expect.poll(shownAddress).toBe(`#/${plan}`);
+    expect(history.length).toBe(visited);
+    expect(loadOmnibarRecents()[0]?.path).toBe(plan);
   },
 );
+
+test('a page asked for while the window still opens a link to a renamed one opens', async () => {
+  const { listFiles } = await openPlanBesideNotesAgain('plan.md', {
+    plan: 'roadmap.md',
+    notes: 'notes.md',
+  });
+  location.hash = '#/other.md';
+
+  listFiles();
+
+  await expect.element(page.getByText('Words of other.md')).toBeVisible();
+  expect(shownAddress()).toBe('#/other.md');
+});
