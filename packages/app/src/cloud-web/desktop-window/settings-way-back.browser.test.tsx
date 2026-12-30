@@ -110,6 +110,7 @@ async function openPage({ desktop, paths }: OpenedWindow, place: 'p' | 'q'): Pro
   await switchToBrain(desktop.router, {
     workspace,
     brain,
+    brainId: null,
     name: brain,
     hash: route,
     focus: 'stay',

@@ -144,6 +144,7 @@ function localBrainTarget(brainId: DeviceBrainId, name: string) {
   return {
     workspace: THIS_COMPUTER_SEGMENT,
     brain: brainId,
+    brainId: null,
     name,
     refreshBrains: () => undefined,
   };

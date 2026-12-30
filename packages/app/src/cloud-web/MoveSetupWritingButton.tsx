@@ -41,6 +41,7 @@ export function MoveSetupWritingButton({
     await switchToBrain(router, {
       workspace: workspaceAlias,
       brain: alias,
+      brainId: target.brainId,
       name,
       refreshBrains,
       focus: 'heading',

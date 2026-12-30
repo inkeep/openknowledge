@@ -7,6 +7,7 @@ import { readShellQuery, shellQueries } from './shell-data';
 import type { ShellWorkspace } from './shell-lists';
 
 interface ListedBrain {
+  readonly id: string;
   readonly alias: string;
   readonly name: string;
 }
@@ -34,6 +35,7 @@ export function openBrainPeople(
   return switchToBrain(router, {
     workspace: workspace.alias,
     brain: brain.alias,
+    brainId: brain.id,
     name: brain.name,
     refreshBrains: () => queryClient.invalidateQueries({ queryKey: read.queryKey }),
     focus: 'heading',
@@ -57,6 +59,7 @@ export function openListedBrainSettings(
           brain && {
             workspace: workspace.alias,
             brain: brain.alias,
+            brainId,
             name: brain.name,
             refreshBrains: () => queryClient.invalidateQueries({ queryKey }),
           }

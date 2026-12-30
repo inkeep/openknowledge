@@ -95,6 +95,7 @@ describe('a toast host takes its toast with it when it unmounts and brings a sti
       target: {
         workspace: 'docs',
         brain: 'guides',
+        brainId: null,
         name: 'Guides',
         refreshBrains: () => {},
         focus: 'stay',
@@ -214,6 +215,7 @@ test.each(['Close toast', 'Refresh list'])(
       target: {
         workspace: 'docs',
         brain: 'guides',
+        brainId: null,
         name: 'Guides',
         focus: 'stay',
         returnFocusTo: origin,

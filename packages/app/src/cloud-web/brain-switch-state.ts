@@ -3,6 +3,7 @@ import { shellBrainPath } from './shell-paths';
 export interface BrainNavigationTarget {
   readonly workspace: string;
   readonly brain: string;
+  readonly brainId: string | null;
   readonly name: string;
   readonly focus: 'stay' | 'heading' | 'files';
   readonly hash?: string;
@@ -278,23 +279,19 @@ export function announceArrival(
     return { state, announced: true };
   if (arrival.kind !== 'project') {
     if (announcement.kind === 'silent') return { state, announced: true };
-    const switchFailed =
-      arrival.kind === 'unopened' &&
-      announcement.attempt !== null &&
-      announcement.status.kind === 'opening' &&
-      announcement.status.brainPath === arrivalPath;
+    const { status, attempt } = announcement;
+    const announcedAsOpen =
+      status.kind === 'opened' || (status.kind === 'opening' && attempt !== null);
+    const failed =
+      arrival.kind === 'unopened' && announcedAsOpen && status.brainPath === arrivalPath;
     return {
       state: {
         ...state,
-        announcement: switchFailed
+        announcement: failed
           ? {
               kind: 'saying',
-              status: {
-                kind: 'unavailable',
-                brainPath: arrivalPath,
-                name: announcement.status.name,
-              },
-              attempt: announcement.attempt,
+              status: { kind: 'unavailable', brainPath: arrivalPath, name: status.name },
+              attempt,
             }
           : SILENT,
       },

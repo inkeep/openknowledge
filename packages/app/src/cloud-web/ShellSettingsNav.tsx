@@ -175,6 +175,7 @@ function BackToWorkspace({
         switchToBrain(router, {
           workspace: workspaceAlias,
           brain: brainAlias,
+          brainId: null,
           name: brain?.name ?? sharedPage?.title ?? brainAlias,
           refreshBrains: refetchBrains,
           hash: route,

@@ -17,7 +17,7 @@ export type ShellBellDestination =
   | {
       readonly kind: 'switch';
       readonly href: string;
-      readonly brain: Pick<ShellBrain, 'alias' | 'name'>;
+      readonly brain: Pick<ShellBrain, 'alias' | 'brainId' | 'name'>;
       readonly hash: string | undefined;
     }
   | {

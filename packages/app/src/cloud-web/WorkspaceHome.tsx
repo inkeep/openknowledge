@@ -251,6 +251,7 @@ function HomeContent({
                   void switchToBrain(router, {
                     workspace: workspace.alias,
                     brain: found.alias,
+                    brainId: found.brainId,
                     name: found.name,
                     refreshBrains,
                     focus: 'stay',

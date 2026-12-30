@@ -162,7 +162,7 @@ function onlySharedFile(workspace: GuestWorkspace) {
   const [only, ...others] = workspace.files;
   if (only === undefined || others.length > 0) return null;
   const target = sharedFileTarget(only.url);
-  return target === null ? null : { target, title: only.title };
+  return target === null ? null : { target, brainId: only.brainId, title: only.title };
 }
 
 export type WorkspaceSettingsEntry =
@@ -265,6 +265,7 @@ export function WorkspaceSwitcher({
       void switchToBrain(router, {
         workspace: target.workspace,
         brain: target.brain,
+        brainId: file.brainId,
         name: file.title,
         refreshBrains: () => undefined,
         focus: 'heading',

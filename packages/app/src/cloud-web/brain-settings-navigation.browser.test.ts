@@ -32,7 +32,13 @@ test('settings for the brain on screen open over the note it shows, as an entry 
 
   await openBrainSettingsFor(
     router,
-    { workspace: 'this-device', brain: ATLAS, name: 'Atlas', refreshBrains: () => undefined },
+    {
+      workspace: 'this-device',
+      brain: ATLAS,
+      brainId: null,
+      name: 'Atlas',
+      refreshBrains: () => undefined,
+    },
     'preferences',
   );
 

@@ -202,6 +202,7 @@ export function useShellPaletteBrainSwitch(): PaletteBrainSwitch | null {
       void switchToBrain(router, {
         workspace: brain.workspaceAlias,
         brain: brain.alias,
+        brainId: brain.brainId,
         name: brain.name,
         refreshBrains:
           brain.workspaceId === workspace?.workspaceId
@@ -246,6 +247,7 @@ export function useShellPaletteBrainSwitch(): PaletteBrainSwitch | null {
         void switchToBrain(router, {
           workspace: brain.workspaceAlias,
           brain: brain.alias,
+          brainId: brain.brainId,
           hash: resultHash(entry).slice(1),
           name: brain.name,
           focus: 'heading',

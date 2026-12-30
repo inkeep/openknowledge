@@ -152,6 +152,7 @@ function WorkspaceNotificationToasts({
     if (destination.kind === 'shared-file') {
       void switchToBrain(router, {
         ...destination.target,
+        brainId: null,
         name: destination.name,
         focus: 'stay',
       });
@@ -160,6 +161,7 @@ function WorkspaceNotificationToasts({
     void switchToBrain(router, {
       workspace: workspace.alias,
       brain: destination.brain.alias,
+      brainId: destination.brain.brainId,
       name: destination.brain.name,
       refreshBrains,
       focus: 'stay',

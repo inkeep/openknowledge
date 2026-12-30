@@ -89,6 +89,7 @@ function SharedFileCard({
             void switchToBrain(router, {
               workspace: target.workspace,
               brain: target.brain,
+              brainId: file.brainId,
               name: file.title,
               refreshBrains: () => undefined,
               focus: 'heading',

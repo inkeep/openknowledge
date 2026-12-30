@@ -99,6 +99,7 @@ export function GuestWorkspaceHome({
                           void switchToBrain(router, {
                             workspace: workspace.alias,
                             brain: brain.alias,
+                            brainId: brain.id,
                             name: brain.name,
                             focus: 'heading',
                             refreshBrains: () => undefined,

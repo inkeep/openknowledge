@@ -25,6 +25,7 @@ export function switchToLocalBrain(router: ShellRouter, target: LocalBrainSwitch
   return switchToBrain(router, {
     workspace: THIS_COMPUTER_SEGMENT,
     brain: target.brainId,
+    brainId: null,
     name: listedLocalBrain(target.brainId)?.name ?? '',
     refreshBrains: readTheListAgain,
     focus: target.focus,
@@ -55,6 +56,7 @@ export function goToLocalBrainSettings(router: ShellRouter, brainId: string): Pr
     {
       workspace: THIS_COMPUTER_SEGMENT,
       brain: brainId,
+      brainId: null,
       name: listedLocalBrain(brainId)?.name ?? '',
       refreshBrains: readTheListAgain,
     },

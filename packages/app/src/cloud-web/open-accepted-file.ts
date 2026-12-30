@@ -16,5 +16,9 @@ export async function openAcceptedFile(
     return;
   }
   void rereadSharedFiles(accountId).catch(() => undefined);
-  await switchToBrain(router, { ...target, name, focus: 'heading' }, order.attempt());
+  await switchToBrain(
+    router,
+    { ...target, brainId: null, name, focus: 'heading' },
+    order.attempt(),
+  );
 }

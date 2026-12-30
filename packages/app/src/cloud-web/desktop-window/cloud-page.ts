@@ -4,7 +4,8 @@ import { t } from '@lingui/core/macro';
 import { notFound, redirect } from '@tanstack/react-router';
 import { brainAddressOfRoute, isSettingsTail, routeOfBrainAddress } from '@/lib/app-route';
 import { brainSettingsSectionOf, carryBrainSettings } from '@/lib/brain-settings-address';
-import { clients } from '@/lib/data/clients/installed-clients';
+import { clients, configuredClients } from '@/lib/data/clients/installed-clients';
+import { offlineRouteEntry } from '@/lib/offline-routes';
 import { revealEditor } from '@/lib/reveal-editor';
 import { checkBeforeBrainEntry } from '../brain-entry';
 import {
@@ -85,8 +86,10 @@ async function reasonNotToEnter(
       `[cloud-page] the account of this computer could not be read (${account.errorName})`,
     );
   if (account.kind !== 'signed-in') return account;
+  const brainPath = shellBrainPath(workspace, brain);
+  if (offlineRouteEntry(brainPath, configuredClients().cloudServer) !== null) return null;
   const hash = 'hash' in at ? at.hash.replace(/^#/, '') : '';
-  const access = await checkBeforeBrainEntry(shellBrainPath(workspace, brain), hash, signal);
+  const access = await checkBeforeBrainEntry(brainPath, hash, signal);
   return access.kind === 'signed-out' ? { kind: 'signed-out' } : null;
 }
 
@@ -135,6 +138,7 @@ export async function goToCloudPage(
     {
       workspace,
       brain,
+      brainId: null,
       name: brain,
       refreshBrains: () => {},
       focus: 'heading',

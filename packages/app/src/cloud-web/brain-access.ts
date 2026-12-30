@@ -1,4 +1,5 @@
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import type { CloudBrainId } from '@inkeep/openknowledge-core/names';
 import {
   type CloudBrain,
   classifyPublicApiError,
@@ -55,7 +56,19 @@ export type BrainAccessClassification =
     }
   | SavedBrainAccess
   | FileAccess
-  | ({ readonly kind: 'none' | 'signed-out' | 'unavailable' | 'offline' } & Partial<AccessUnread>);
+  | NoAccess
+  | CannotSayAccess;
+
+type CannotSayAccess = {
+  readonly kind: 'signed-out' | 'unavailable' | 'offline';
+} & Partial<AccessUnread>;
+
+export interface NoAccess extends Partial<AccessUnread> {
+  readonly kind: 'none';
+  readonly refusedByCloud?: true;
+  readonly reopening?: true;
+  readonly askedById?: CloudBrainId;
+}
 
 export interface AccessUnread {
   readonly retry: AccessRetry;
@@ -64,6 +77,7 @@ export interface AccessUnread {
 
 export interface SavedBrainAccess {
   readonly kind: 'saved';
+  readonly openedById: boolean;
   readonly brain: CloudBrainRef;
   readonly name: string;
   readonly config: Record<string, unknown>;
@@ -127,12 +141,12 @@ export function accessUnread(error: unknown): AccessUnread {
   };
 }
 
-export function accessFailure(
-  error: unknown,
-  read: AccessRead,
-): { readonly kind: 'none' | 'signed-out' | 'unavailable' | 'offline' } & Partial<AccessUnread> {
+export function accessFailure(error: unknown, read: AccessRead): NoAccess | CannotSayAccess {
   const kind = brainAccessFailure(error, read);
-  return kind === 'unavailable' ? { kind, ...accessUnread(error) } : { kind };
+  if (kind === 'unavailable') return { kind, ...accessUnread(error) };
+  return kind === 'none' && classifyPublicApiError(error).source === 'api'
+    ? { kind, refusedByCloud: true }
+    : { kind };
 }
 
 const ACCESS_READ_PROCEDURE: Readonly<Record<AccessRead, string>> = {
@@ -172,9 +186,11 @@ export async function readBrainMembership(
   api: PublicApiClient,
   { workspaceId, brainId, principalId }: Omit<BrainAccessInput, 'path'>,
   signal: AbortSignal,
+  read: () => Promise<CloudBrain> = () =>
+    api.workspaces.brains.get({ workspaceId, brainId }, { signal }),
 ): Promise<BrainMembership> {
   try {
-    const brain = await api.workspaces.brains.get({ workspaceId, brainId: brainId }, { signal });
+    const brain = await read();
     signal.throwIfAborted();
     switch (brain.status) {
       case 'ready':
@@ -183,7 +199,7 @@ export async function readBrainMembership(
       case 'pending':
         return { kind: 'setting-up', brain, principalId };
       case 'reopening':
-        return { kind: 'none' };
+        return { kind: 'none', reopening: true };
       default:
         return { kind: 'unavailable' };
     }
@@ -230,7 +246,7 @@ export async function readBrainAccess(
       ),
     };
   }
-  if (membership.kind !== 'none') {
+  if (membership.kind !== 'none' || membership.reopening) {
     fileLookup.abort();
     return membership;
   }

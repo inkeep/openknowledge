@@ -116,6 +116,7 @@ export function WorkspaceActions({
             void switchToBrain(router, {
               workspace: workspace.alias,
               brain: brain.alias,
+              brainId: brain.brainId,
               name: brain.name,
               refreshBrains,
               focus: 'heading',

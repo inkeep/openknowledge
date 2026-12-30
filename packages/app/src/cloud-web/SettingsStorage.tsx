@@ -193,6 +193,7 @@ function BrainStorageRow({
             void switchToBrain(router, {
               workspace: workspace.alias,
               brain: brain.alias,
+              brainId: brain.id,
               name: brain.name,
               refreshBrains: refresh,
               focus: 'heading',

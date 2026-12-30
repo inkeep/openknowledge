@@ -85,6 +85,7 @@ export async function goToBrain(
     {
       workspace: shown.workspace,
       brain: shown.brain,
+      brainId: brain.brainId,
       name: shown.name,
       refreshBrains: () =>
         queryClient.invalidateQueries({
