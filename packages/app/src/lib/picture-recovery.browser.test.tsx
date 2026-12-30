@@ -215,9 +215,8 @@ test.each([
     const next = `data:image/png;base64,${PIXEL}`;
     rerender(<LoadingImage src={next} alt="Map" loading="lazy" />);
 
-    vi.advanceTimersByTime(2_000);
-    await passSpread();
-
+    await nothingArmedAfterPainting(0, pathname);
+    vi.advanceTimersByTime(2_500);
     await nothingArmedAfterPainting(0, pathname);
     expect(slot().querySelector('img')).toHaveAttribute('src', next);
   },

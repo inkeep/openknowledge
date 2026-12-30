@@ -70,19 +70,26 @@ interface MediaCopy {
   readers: number;
 }
 
+interface MediaReader {
+  readonly reader: AbortController;
+  readonly src: string | null;
+  readonly srcset: string | null;
+}
+
 const objectUrls = new Map<string, MediaCopy>();
-const restoredMedia = new Map<HTMLElement, { url: string; reader: AbortController }>();
-const restoringMedia = new Set<HTMLElement>();
+const mediaReaders = new Map<HTMLElement, MediaReader>();
+const displayedCopies = new Map<HTMLElement, { url: string; reader: AbortController }>();
 const parkedMediaRoots = new WeakSet<Node>();
-const mediaChanges = { subtree: true, childList: true, attributeFilter: ['src'] };
+const mediaChanges = { subtree: true, childList: true, attributeFilter: ['src', 'srcset'] };
 let mediaObserver: MutationObserver | undefined;
 let networkFetch: typeof fetch | null = null;
 
 registerBrainScopeReset(() => {
   mediaObserver?.disconnect();
   mediaObserver = undefined;
-  restoredMedia.clear();
-  restoringMedia.clear();
+  for (const { reader } of mediaReaders.values()) reader.abort();
+  mediaReaders.clear();
+  displayedCopies.clear();
   for (const { url } of objectUrls.values()) URL.revokeObjectURL(url);
   objectUrls.clear();
 });
@@ -351,22 +358,38 @@ function mediaIsHeld(element: HTMLElement): boolean {
   return element.isConnected || parkedMediaRoots.has(element.getRootNode());
 }
 
-function releaseDetachedMedia(): void {
-  for (const [element, { url, reader }] of restoredMedia) {
-    if (element.getAttribute('src') === url && mediaIsHeld(element)) continue;
-    restoredMedia.delete(element);
-    reader.abort();
-  }
-  if (restoredMedia.size === 0) {
+function stopWatchingIfIdle(): void {
+  if (mediaReaders.size === 0 && displayedCopies.size === 0) {
     mediaObserver?.disconnect();
     mediaObserver = undefined;
   }
 }
 
+function releaseDetachedMedia(): void {
+  for (const [element, { reader, url }] of displayedCopies) {
+    if (mediaIsHeld(element) && element.getAttribute('src') === url) continue;
+    displayedCopies.delete(element);
+    if (!mediaReaders.has(element)) delete element.dataset[FALLBACK_MARK];
+    reader.abort();
+  }
+  for (const [element, { reader, src, srcset }] of mediaReaders) {
+    if (
+      mediaIsHeld(element) &&
+      element.getAttribute('src') === src &&
+      element.getAttribute('srcset') === srcset
+    )
+      continue;
+    mediaReaders.delete(element);
+    delete element.dataset[FALLBACK_MARK];
+    reader.abort();
+  }
+  stopWatchingIfIdle();
+}
+
 export function parkOfflineMedia(editor: Editor, holder: HTMLElement): void {
-  if (restoredMedia.size === 0 && restoringMedia.size === 0) return;
+  if (mediaReaders.size === 0 && displayedCopies.size === 0) return;
   const holdsMedia = () =>
-    [...restoredMedia.keys(), ...restoringMedia].some((media) => holder.contains(media));
+    [...mediaReaders.keys(), ...displayedCopies.keys()].some((media) => holder.contains(media));
   if (editor.isDestroyed || parkedMediaRoots.has(holder) || !holdsMedia()) return;
   const brain = getBrainScopeSignal();
   const stop = () => {
@@ -386,9 +409,14 @@ export function parkOfflineMedia(editor: Editor, holder: HTMLElement): void {
   observer.observe(holder, mediaChanges);
 }
 
-function watchRestoredMedia(element: HTMLElement, url: string, reader: AbortController): void {
-  restoredMedia.get(element)?.reader.abort();
-  restoredMedia.set(element, { url, reader });
+function watchMedia(element: HTMLElement, reader: AbortController): void {
+  const previous = mediaReaders.get(element);
+  mediaReaders.set(element, {
+    reader,
+    src: element.getAttribute('src'),
+    srcset: element.getAttribute('srcset'),
+  });
+  previous?.reader.abort();
   if (mediaObserver !== undefined) return;
   mediaObserver = new MutationObserver((changes) => {
     if (changes.some((change) => change.removedNodes.length > 0 || change.type === 'attributes'))
@@ -568,18 +596,28 @@ async function probeFailedLoad(
   probe: typeof fetch,
   asset: AssetRequest,
   generation: number,
-  isPicture: boolean,
+  kind: 'picture' | 'srcset' | 'media',
+  signal: AbortSignal,
 ): Promise<AssetProbe> {
   const probing = new AbortController();
   const answer = await probeAsset(
     probe,
     asset.url,
     probing.signal,
-    isPicture ? undefined : MEDIA_PROBE_HEADERS,
+    kind === 'media' ? MEDIA_PROBE_HEADERS : undefined,
   );
-  const picture = isPicture
-    ? readPictureAnswer(answer)
-    : Promise.resolve<PictureAnswer>({ kind: 'no-picture' });
+  if (typeof answer !== 'string' && answer.ok) {
+    if (signal.aborted) probing.abort();
+    else
+      signal.addEventListener('abort', () => probing.abort(), {
+        once: true,
+        signal: probing.signal,
+      });
+  }
+  const picture =
+    kind === 'picture' && !signal.aborted
+      ? readPictureAnswer(answer, signal)
+      : Promise.resolve<PictureAnswer>({ kind: 'no-picture' });
   const rechecked =
     typeof answer === 'string' ? null : recheckIfRefused(answer, () => answer, asset, generation);
   void Promise.all([picture, rechecked]).finally(() => probing.abort());
@@ -608,14 +646,20 @@ async function recoverPagePicture(
   source: string,
   probe: typeof fetch,
   generation: number,
+  signal: AbortSignal,
 ): Promise<void> {
   const src = image.getAttribute('src');
   if (src === null) return;
   const isCurrent = sourceHolds(image, source);
   const ask = async () => {
     const probing = new AbortController();
-    const answer = await probeAsset(probe, new URL(source), probing.signal, undefined);
-    const picture = await readPictureAnswer(answer);
+    const answer = await probeAsset(
+      probe,
+      new URL(source),
+      AbortSignal.any([probing.signal, signal]),
+      undefined,
+    );
+    const picture = await readPictureAnswer(answer, signal);
     probing.abort();
     return picture;
   };
@@ -625,6 +669,7 @@ async function recoverPagePicture(
     await ask(),
     ask,
     () => isCurrent() && generation === getBrainScopeGeneration() && isLocalPageAddress(source),
+    signal,
   );
 }
 
@@ -635,9 +680,11 @@ async function restoreMedia(
   event: Event,
   probe: typeof fetch,
   generation: number,
+  signal: AbortSignal,
 ): Promise<void> {
   const src = element.getAttribute('src');
-  const isCurrent = sourceHolds(element, source);
+  const stillNamed = sourceHolds(element, source);
+  const isCurrent = () => !signal.aborted && stillNamed();
   const unavailable = () => {
     element.dispatchEvent(
       new Event(event.type, {
@@ -648,7 +695,8 @@ async function restoreMedia(
     );
   };
   const isPicture = element instanceof HTMLImageElement;
-  const ask = () => probeFailedLoad(probe, asset, generation, isPicture);
+  const kind = !isPicture ? 'media' : src === null ? 'srcset' : 'picture';
+  const ask = () => probeFailedLoad(probe, asset, generation, kind, signal);
   const probed = await ask();
   const failForNow = async () => {
     unavailable();
@@ -659,44 +707,63 @@ async function restoreMedia(
       await probed.picture,
       async () => (await ask()).picture,
       () => isCurrent() && stillShows(asset, generation),
+      signal,
     );
   };
-  if (!isCurrent()) return;
+  if (!stillNamed()) return;
+  if (generation !== getBrainScopeGeneration()) return unavailable();
+  if (signal.aborted) return;
   if (typeof probed.answer !== 'string') {
     if (isPicture && probed.answer.status >= 400)
       console.warn('[offline] a picture was refused with status', probed.answer.status);
-    void failForNow();
-    return;
+    return failForNow();
   }
   const saved = await readSavedAssetFor(asset);
   if (!isCurrent() || !stillShows(asset, generation)) return;
-  if (saved === null) {
-    void failForNow();
-    return;
-  }
+  if (saved === null) return failForNow();
   const reader = new AbortController();
   const url = await savedMediaUrl(asset.path, saved, reader.signal);
   if (!isCurrent() || !stillShows(asset, generation)) {
     reader.abort();
     return;
   }
-  if (url === null) {
-    void failForNow();
-    return;
-  }
+  if (url === null) return failForNow();
   if (probed.answer === 'unanswered')
     console.warn('[offline] showing a saved copy because the server did not answer in time');
-  if (url.startsWith('blob:')) watchRestoredMedia(element, url, reader);
   if (element instanceof HTMLSourceElement) {
     element.src = url;
     const media = element.parentElement;
     if (media instanceof HTMLMediaElement) media.load();
-    return;
-  }
-  if (element instanceof HTMLImageElement || element instanceof HTMLMediaElement) {
+  } else if (element instanceof HTMLImageElement || element instanceof HTMLMediaElement) {
     element.removeAttribute('srcset');
     element.src = url;
   }
+  if (url.startsWith('blob:')) {
+    displayedCopies.get(element)?.reader.abort();
+    displayedCopies.set(element, { url, reader });
+    mediaReaders.delete(element);
+  }
+}
+
+function clearAttemptOnSourceChange(element: HTMLElement): void {
+  const attempt = element.dataset[FALLBACK_MARK];
+  const reset = new MutationObserver(() => {
+    reset.disconnect();
+    if (element.dataset[FALLBACK_MARK] === attempt && !mediaReaders.has(element))
+      delete element.dataset[FALLBACK_MARK];
+  });
+  reset.observe(element, { attributeFilter: ['src', 'srcset'] });
+}
+
+function readMedia(element: HTMLElement, read: (signal: AbortSignal) => Promise<void>): void {
+  const reader = new AbortController();
+  watchMedia(element, reader);
+  void read(reader.signal).finally(() => {
+    if (mediaReaders.get(element)?.reader !== reader) return;
+    mediaReaders.delete(element);
+    stopWatchingIfIdle();
+    clearAttemptOnSourceChange(element);
+  });
 }
 
 export function installOfflineAssetFallback(): () => void {
@@ -735,18 +802,20 @@ export function installOfflineAssetFallback(): () => void {
     const source = mediaSource(target);
     if (source === null || target.dataset[FALLBACK_MARK] === source) return;
     const asset = assetUrl(source);
+    const generation = getBrainScopeGeneration();
     if (asset === null) {
       if (!(target instanceof HTMLImageElement) || !isLocalPageAddress(source)) return;
       target.dataset[FALLBACK_MARK] = source;
-      void recoverPagePicture(target, source, underlying, getBrainScopeGeneration());
+      readMedia(target, (signal) =>
+        recoverPagePicture(target, source, underlying, generation, signal),
+      );
       return;
     }
     if (!namesShownBrain(asset)) return;
     event.stopImmediatePropagation();
     target.dataset[FALLBACK_MARK] = source;
-    restoringMedia.add(target);
-    void restoreMedia(target, source, asset, event, underlying, getBrainScopeGeneration()).finally(
-      () => restoringMedia.delete(target),
+    readMedia(target, (signal) =>
+      restoreMedia(target, source, asset, event, underlying, generation, signal),
     );
   };
   document.addEventListener('error', onError, true);

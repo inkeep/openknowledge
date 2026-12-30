@@ -14,6 +14,7 @@ import {
   type PointerEvent,
   useEffect,
   useEffectEvent,
+  useInsertionEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -22,7 +23,6 @@ import { Button } from '@/components/ui/base-button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/base-dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import { createActivityParks, useActivityPark } from '@/lib/activity-park';
 import { fileDownloadHref, resolvesToWebAddress, triggerDownload } from '@/lib/asset-download';
 import { openExternalUrl } from '@/lib/external-link';
 import { holdOfflineMediaSources } from '@/lib/offline-assets';
@@ -84,11 +84,6 @@ const KEY_PAN: Readonly<Record<string, Point>> = {
   ArrowRight: { x: -KEY_PAN_PX, y: 0 },
 };
 
-const viewerReaders = createActivityParks<readonly ViewerImage[], () => void>({
-  capacity: 4,
-  dispose: (release) => release(),
-});
-
 interface ImageViewerProps {
   readonly images: readonly ViewerImage[];
   readonly index: number;
@@ -108,15 +103,10 @@ export function ImageViewer({
 }: ImageViewerProps) {
   const { t } = useLingui();
   const reducedMotion = useReducedMotion();
-  const readers = useActivityPark(viewerReaders);
-  useLayoutEffect(() => {
-    const release =
-      readers?.reclaim(images) ?? holdOfflineMediaSources(new Set(images.map((item) => item.src)));
-    return () => {
-      if (readers) readers.park(images, release);
-      else queueMicrotask(release);
-    };
-  }, [images, readers]);
+  useInsertionEffect(() => {
+    const release = holdOfflineMediaSources(new Set(images.map((item) => item.src)));
+    return () => queueMicrotask(release);
+  }, [images]);
   const image = images[index];
   const count = images.length;
   const position = index + 1;

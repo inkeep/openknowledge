@@ -684,7 +684,10 @@ describe('an image that fails to load', () => {
     await save();
     const probed = Promise.withResolvers<void>();
     const answer = Promise.withResolvers<Response>();
-    network(() => {
+    network((_input, init) => {
+      init?.signal?.addEventListener('abort', () =>
+        answer.reject(new TypeError('Request cancelled')),
+      );
       probed.resolve();
       return answer.promise;
     });
@@ -696,6 +699,7 @@ describe('an image that fails to load', () => {
     await probed.promise;
 
     image.src = PIXEL;
+    await image.decode();
     answer.resolve(new Response('Project access denied', { status: 403 }));
 
     await vi.waitFor(() => expect(rechecks()).toBe(1));
@@ -856,70 +860,136 @@ describe('an image that fails to load', () => {
     await expect(realFetch(url)).rejects.toThrow();
   });
 
+  async function pictureEditor(probe: NetworkAnswer, path = IMAGE) {
+    vi.mocked(URL.createObjectURL).mockRestore();
+    vi.mocked(URL.revokeObjectURL).mockRestore();
+    const pixel = new Uint8Array(await (await realFetch(PIXEL)).arrayBuffer());
+    const network = stubNetwork((input) => bytesResponse(input, pixel));
+    await save();
+    network(probe);
+    uninstall = installOfflineAssetFallback();
+    const picture = TiptapNode.create({
+      name: 'picture',
+      group: 'block',
+      atom: true,
+      renderHTML: () => ['img', { src: assetUrl(path) }],
+    });
+    const documentPath = 'parked-image.md';
+    const provider = new HocuspocusProvider({
+      url: 'ws://127.0.0.1:1/collab',
+      name: documentPath,
+    });
+    const ydoc = provider.document;
+    const container = document.createElement('div');
+    const editor = new Editor({
+      element: container,
+      extensions: [StarterKit, picture],
+      content: { type: 'doc', content: [{ type: 'picture' }] },
+    });
+    const entry = mountTiptapEditor({
+      container,
+      documentPath,
+      factory: () => ({ editor, ydoc, ytext: ydoc.getText('source'), provider }),
+    });
+    const page = (mode: 'hidden' | 'visible') => (
+      <Activity mode={mode}>
+        <EditorContent editor={editor} />
+      </Activity>
+    );
+    const view = render(page('visible'));
+    onTestFinished(() => {
+      view.unmount();
+      evictTiptapEditor(documentPath, 'closed');
+    });
+    const image = view.container.querySelector('img');
+    if (!image) throw new Error('the page did not show its image');
+    const detach = () => view.rerender(page('hidden'));
+    const park = () => {
+      parkTiptapEditor(entry);
+      expect(entry.parkingNode?.contains(image)).toBe(true);
+    };
+    const hide = () => {
+      detach();
+      park();
+    };
+    const show = () => {
+      view.rerender(page('visible'));
+      expect(view.container.querySelector('img')).toBe(image);
+    };
+    const discard = () => evictTiptapEditor(documentPath, 'closed');
+    image.dispatchEvent(new Event('error'));
+    return { image, editor, pixel, hide, detach, park, show, discard };
+  }
+
+  test('an older read settling cannot strand its replacement when the editor hides', async () => {
+    const first = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<AbortSignal>();
+    const resume = Promise.withResolvers<void>();
+    const { image, pixel, hide, show } = await pictureEditor(async (input, init) => {
+      if (String(input).includes('original.png')) {
+        started.resolve(issued(init?.signal ?? undefined));
+        return first.promise;
+      }
+      await resume.promise;
+      return unreachable(input, init);
+    }, 'original.png');
+    const older = await started.promise;
+    image.src = assetUrl(IMAGE);
+    image.dispatchEvent(new Event('error'));
+    first.resolve(new Response(null, { status: 410 }));
+    await vi.waitFor(() => expect(older.aborted).toBe(true));
+    hide();
+    resume.resolve();
+    await vi.waitFor(() => expect(image.src).toMatch(/^blob:/), { timeout: 5_000 });
+    show();
+    expect(await bytesOf(await realFetch(image.src))).toEqual(pixel);
+  });
+
+  test('a response stalled after its headers is cancelled on eviction, not on hide', async () => {
+    const body = heldBody();
+    const started = Promise.withResolvers<AbortSignal>();
+    const resume = Promise.withResolvers<void>();
+    const { hide, discard } = await pictureEditor(async (_input, init) => {
+      started.resolve(issued(init?.signal ?? undefined));
+      await resume.promise;
+      return new Response(body.stream, { headers: { 'content-type': 'image/png' } });
+    });
+    const probe = await started.promise;
+    hide();
+    resume.resolve();
+    try {
+      await vi.waitFor(() => expect(body.stream.locked).toBe(true));
+      expect(probe.aborted).toBe(false);
+      discard();
+      expect(probe.aborted).toBe(true);
+    } finally {
+      body.fail();
+    }
+  });
+
   test.for(['eviction', 'remote deletion', 'pending read'])(
     'a saved image survives editor parking until its last use: %s',
     async (scenario) => {
-      vi.mocked(URL.createObjectURL).mockRestore();
-      vi.mocked(URL.revokeObjectURL).mockRestore();
-      const pixel = new Uint8Array(await (await realFetch(PIXEL)).arrayBuffer());
-      const network = stubNetwork((input) => bytesResponse(input, pixel));
-      await save();
       const resume = Promise.withResolvers<void>();
-      network(async (input, init) => {
-        if (scenario === 'pending read') await resume.promise;
-        return unreachable(input, init);
-      });
-      uninstall = installOfflineAssetFallback();
-      const picture = TiptapNode.create({
-        name: 'picture',
-        group: 'block',
-        atom: true,
-        renderHTML: () => ['img', { src: assetUrl(IMAGE) }],
-      });
-      const documentPath = 'parked-image.md';
-      const provider = new HocuspocusProvider({
-        url: 'ws://127.0.0.1:1/collab',
-        name: documentPath,
-      });
-      const ydoc = provider.document;
-      const container = document.createElement('div');
-      const editor = new Editor({
-        element: container,
-        extensions: [StarterKit, picture],
-        content: { type: 'doc', content: [{ type: 'picture' }] },
-      });
-      const entry = mountTiptapEditor({
-        container,
-        documentPath,
-        factory: () => ({ editor, ydoc, ytext: ydoc.getText('source'), provider }),
-      });
-      const page = (mode: 'hidden' | 'visible') => (
-        <Activity mode={mode}>
-          <EditorContent editor={editor} />
-        </Activity>
+      const { image, editor, pixel, hide, detach, park, show, discard } = await pictureEditor(
+        async (input, init) => {
+          if (scenario === 'pending read') await resume.promise;
+          return unreachable(input, init);
+        },
       );
-      const view = render(page('visible'));
-      onTestFinished(() => {
-        view.unmount();
-        evictTiptapEditor(documentPath, 'closed');
-      });
-      const image = view.container.querySelector('img');
-      if (!image) throw new Error('the page did not show its image');
-      const hide = () => {
-        view.rerender(page('hidden'));
-        parkTiptapEditor(entry);
-        expect(entry.parkingNode?.contains(image)).toBe(true);
-      };
-      image.dispatchEvent(new Event('error'));
       if (scenario === 'pending read') hide();
       resume.resolve();
       await vi.waitFor(() => expect(image.src).toMatch(/^blob:/), { timeout: 5_000 });
       await image.decode();
       const url = image.src;
-      if (scenario !== 'pending read') hide();
+      if (scenario !== 'pending read') {
+        detach();
+        await vi.waitFor(() => expect(image.isConnected).toBe(false));
+        expect(await bytesOf(await realFetch(url))).toEqual(pixel);
+        park();
+      }
       await vi.waitFor(() => expect(image.isConnected).toBe(false));
-      view.rerender(page('visible'));
-      expect(view.container.querySelector('img')).toBe(image);
+      show();
       expect(await bytesOf(await realFetch(image.src))).toEqual(pixel);
       hide();
       if (scenario === 'remote deletion') {
@@ -927,11 +997,81 @@ describe('an image that fails to load', () => {
         await Promise.resolve();
         expect(editor.isDestroyed).toBe(false);
       } else {
-        evictTiptapEditor(documentPath, 'closed');
+        discard();
       }
       await expect(realFetch(url)).rejects.toThrow();
     },
   );
+
+  test.for(['pending', 'waiting for retry', 'finished'])(
+    'returning to an image after replacing it while %s starts a fresh read',
+    async (phase) => {
+      const network = stubNetwork(served);
+      await save();
+      const first = Promise.withResolvers<Response>();
+      const started = Promise.withResolvers<AbortSignal>();
+      network((_input, init) => {
+        started.resolve(issued(init?.signal ?? undefined));
+        return first.promise;
+      });
+      uninstall = installOfflineAssetFallback();
+      const src = assetUrl(IMAGE);
+      const image = showImage(src);
+      const delivered = redeliveredErrors(image);
+      image.dispatchEvent(new Event('error'));
+      const original = await started.promise;
+      if (phase !== 'pending') {
+        first.resolve(new Response(null, { status: phase === 'finished' ? 410 : 503 }));
+        await vi.waitFor(() => expect(delivered).toContain(src));
+      }
+      image.src = PIXEL;
+      await image.decode();
+      expect(original.aborted).toBe(phase !== 'pending');
+      network(unreachable);
+      image.src = src;
+      first.resolve(new Response(null, { status: 410 }));
+      await vi.waitFor(() => expect(image.src).toBe('blob:saved-asset'), { timeout: 5_000 });
+      expect(original.aborted).toBe(true);
+    },
+  );
+
+  test('removing a direct page picture stops a stalled response body', async () => {
+    enterBrain({
+      brain: { host: 'device', brainId: issued(parseDeviceBrainId(crypto.randomUUID())) },
+      server: location.origin,
+    });
+    const body = heldBody();
+    const started = Promise.withResolvers<AbortSignal>();
+    stubNetwork((_input, init) => {
+      started.resolve(issued(init?.signal ?? undefined));
+      return new Response(body.stream, { headers: { 'content-type': 'image/png' } });
+    });
+    uninstall = installOfflineAssetFallback();
+    const image = failToLoad('/images/direct.png');
+    const signal = await started.promise;
+    try {
+      await vi.waitFor(() => expect(body.stream.locked).toBe(true));
+      expect(signal.aborted).toBe(false);
+      image.remove();
+      await vi.waitFor(() => expect(signal.aborted).toBe(true));
+    } finally {
+      body.fail();
+    }
+  });
+
+  test('a restored src stays readable when another density is added to srcset', async () => {
+    const { image, pixel, hide, discard } = await pictureEditor(unreachable);
+    await vi.waitFor(() => expect(image.src).toMatch(/^blob:/), { timeout: 5_000 });
+    await image.decode();
+    const url = image.src;
+    image.srcset = `${PIXEL} 2x`;
+    await Promise.resolve();
+    expect(await bytesOf(await realFetch(url))).toEqual(pixel);
+    hide();
+    discard();
+    await vi.waitFor(() => expect(image.isConnected).toBe(false));
+    await expect(realFetch(url)).rejects.toThrow();
+  });
 
   test('the last media element to change its source releases the saved copy', async () => {
     const network = stubNetwork(served);

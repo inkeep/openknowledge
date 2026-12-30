@@ -1480,6 +1480,35 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     await savedCopyShown(view.container, saved);
   });
 
+  test.for(['hidden owner', 'standalone'])(
+    'removing a %s releases its open offline gallery',
+    async (owner) => {
+      const path = 'media/removed-viewer.png';
+      const { version, saved } = await savedThenAnswered(path, [cloudUnreachable]);
+      listFiles(listedAt(path, version));
+      offlineOnceALinkReadSchedulesItsRetry();
+      const photo = <BareImg src={`/${path}`} alt="Photo" />;
+      const view = renderWithI18n(
+        owner === 'standalone' ? photo : <ParkingActivity visible>{photo}</ParkingActivity>,
+      );
+      await savedCopyShown(view.container, saved);
+      const image = element<HTMLImageElement>(view.container, 'img[alt="Photo"]');
+      const src = image.src;
+      await viewerOpenedFrom(image);
+
+      if (owner === 'hidden owner') {
+        view.rerender(<ParkingActivity visible={false}>{photo}</ParkingActivity>);
+        expect(new Uint8Array(await (await fetch(src)).arrayBuffer())).toEqual(saved);
+        view.rerender(<ParkingActivity visible={false}>{null}</ParkingActivity>);
+        await waitFor(() => expect(image.isConnected).toBe(false));
+      } else {
+        view.unmount();
+      }
+      await Promise.resolve();
+      await expect(fetch(src)).rejects.toThrow();
+    },
+  );
+
   test('a page image whose first read of its link waits offline after the Cloud could not be reached shows its saved copy, which opens in the image viewer without offering Download', async () => {
     const path = 'media/viewer-unanswered.png';
     const { desktop, version, saved } = await savedThenAnswered(path, [cloudUnreachable]);
