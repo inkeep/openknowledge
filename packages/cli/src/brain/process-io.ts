@@ -5,6 +5,8 @@ export function processIo(): BrainIo {
     if (error.code !== 'EPIPE' && error.code !== 'ERR_STREAM_DESTROYED') throw error;
   });
   return {
+    outIsTty: process.stdout.isTTY === true,
+    errIsTty: process.stderr.isTTY === true,
     out: (text) => {
       process.stdout.write(text);
     },

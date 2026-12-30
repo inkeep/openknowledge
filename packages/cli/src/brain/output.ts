@@ -6,7 +6,7 @@ import {
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import { stringify } from 'yaml';
 import type { OutputFormat } from '../output-format.ts';
-import { type BrainIo, printExecAnswer } from './exec-output.ts';
+import { type BrainIo, execText, printExecAnswer } from './exec-output.ts';
 import {
   EXIT,
   exitForRefusal,
@@ -345,7 +345,11 @@ export function printBrainResult(
   const answer = result.structuredContent ?? refused;
   if (!object(answer)) {
     const said = (result.content ?? [])
-      .flatMap((block) => (block.type === 'text' ? [`${block.text}\n`] : []))
+      .flatMap((block) => {
+        if (block.type !== 'text') return [];
+        const text = tool === 'exec' ? execText(block.text, io.errIsTty) : block.text;
+        return [`${text}\n`];
+      })
       .join('');
     io.err(
       `${said}The brain returned no structured result. If the command makes changes, they may have been saved: read the current state before retrying.\n`,

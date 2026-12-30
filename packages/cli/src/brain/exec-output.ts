@@ -6,6 +6,8 @@ import { quantity } from './quantity.ts';
 export interface BrainIo {
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
+  readonly outIsTty?: boolean;
+  readonly errIsTty?: boolean;
 }
 
 function count(value: unknown): number {
@@ -119,6 +121,14 @@ interface ExecRefusal {
   readonly hint: string | undefined;
 }
 
+export function execText(text: string, isTty: boolean | undefined): string {
+  if (!isTty) return text;
+  return text.replace(
+    /(?![\t\n]|\r\n)\p{Cc}/gu,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+}
+
 export function printExecAnswer(
   body: Record<string, unknown>,
   format: OutputFormat,
@@ -126,31 +136,33 @@ export function printExecAnswer(
   { isError = false, refusal }: { readonly isError?: boolean; readonly refusal?: ExecRefusal } = {},
 ): number {
   const json = format === 'json';
+  const errorText = (text: string) => execText(text, io.errIsTty);
   const filesRead = Array.isArray(body.filesRead) ? body.filesRead.filter(object) : [];
   const failedDownloads = filesRead.filter((file) => typeof file.downloadError === 'string');
   if (json) io.out(`${JSON.stringify(body, null, 2)}\n`);
   else {
-    if (typeof body.stdout === 'string') io.out(body.stdout);
+    const outputText = (text: string) => execText(text, io.outIsTty);
+    if (typeof body.stdout === 'string') io.out(outputText(body.stdout));
     const saved = filesRead
       .filter((file) => typeof file.localPath === 'string')
-      .map((file) => `Saved ${String(file.path)} to ${String(file.localPath)}\n`)
-      .join('');
+      .map((file) => outputText(`Saved ${String(file.path)} to ${String(file.localPath)}`))
+      .join('\n');
     if (saved)
       io.out(
-        `${typeof body.stdout === 'string' && body.stdout && !body.stdout.endsWith('\n') ? '\n' : ''}${saved}`,
+        `${typeof body.stdout === 'string' && body.stdout && !body.stdout.endsWith('\n') ? '\n' : ''}${saved}\n`,
       );
-    if (typeof body.stderr === 'string' && body.stderr) io.err(body.stderr);
+    if (typeof body.stderr === 'string' && body.stderr) io.err(errorText(body.stderr));
   }
   let unterminated =
     !json && typeof body.stderr === 'string' && body.stderr !== '' && !body.stderr.endsWith('\n');
   const summary = (text: string) => {
-    io.err(`${unterminated ? '\n' : ''}${text}\n`);
+    io.err(`${unterminated ? '\n' : ''}${errorText(text)}\n`);
     unterminated = false;
   };
   const duplicate = object(body.duplicateOf) ? body.duplicateOf : undefined;
   if (refusal !== undefined) {
     summary(refusal.message);
-    if (refusal.hint !== undefined) io.err(`${refusal.hint}\n`);
+    if (refusal.hint !== undefined) summary(refusal.hint);
   } else if (duplicate !== undefined)
     summary(
       `Already applied at ${String(duplicate.committedAt)} (${quantity(count(duplicate.files), 'file')}; ${count(duplicate.changedSince)} changed since). Nothing ran. Use --rerun only to execute this command again explicitly.`,

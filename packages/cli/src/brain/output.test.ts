@@ -710,13 +710,13 @@ test.each(['unknown-tool', 'legacy-arguments'])(
   },
 );
 
-function textOnly(text: string) {
+function textOnly(text: string, errIsTty = false) {
   const err: string[] = [];
   const code = printBrainResult(
     'exec',
     { content: [{ type: 'text', text }], isError: true },
     'text',
-    { out: () => {}, err: (line) => err.push(line) },
+    { errIsTty, out: () => {}, err: (line) => err.push(line) },
   );
   return { code, err: err.join('') };
 }
@@ -736,6 +736,12 @@ test.each([
   expect(r.err).toBe(
     `${code}: ${text}\nThis CLI may be older than OpenKnowledge Cloud. Run \`openknowledge status\` to check.\n`,
   );
+});
+
+test('a text-only exec response escapes controls only on terminal stderr', () => {
+  const reason = 'Read\x1b[31m failed\r';
+  expect(textOnly(reason, true).err).toContain('Read\\u001b[31m failed\\u000d\n');
+  expect(textOnly(reason, false).err).toContain(`${reason}\n`);
 });
 
 test('an answer with only text shows that text and never tells a writer to retry blindly', () => {

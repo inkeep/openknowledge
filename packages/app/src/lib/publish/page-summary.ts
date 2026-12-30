@@ -14,7 +14,12 @@ import {
   rawComponentChildren,
   withoutHtmlTags,
 } from '@inkeep/openknowledge-core/markdown/raw-html';
-import { CardLead, cardText } from '@inkeep/openknowledge-core/publish-card';
+import {
+  CardLead,
+  cardText,
+  collapseWhitespace,
+  stripControlCharacters,
+} from '@inkeep/openknowledge-core/publish-card';
 import type { Editor, JSONContent } from '@tiptap/core';
 import { pageTitleOf } from '@/lib/listed-entry';
 
@@ -58,10 +63,6 @@ export interface PageSummary {
 }
 
 type NameOf = (userId: string) => string;
-
-function collapse(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
-}
 
 type Reading = (text: string, left: readonly number[]) => number[];
 
@@ -120,7 +121,9 @@ function frontmatterText(
   const value = binding.current().map[key];
   binding.dispose();
   if (typeof value !== 'string') return undefined;
-  const visible = collapse(withNames(withoutComments(value), nameOf));
+  const visible = collapseWhitespace(
+    withNames(stripControlCharacters(withoutComments(value)), nameOf),
+  );
   return visible === '' ? undefined : visible;
 }
 
@@ -233,9 +236,11 @@ function withoutMdxCommentsAcross(parts: readonly ShownPart[]): ShownPart[] {
 function inlineText(node: JSONContent, nameOf: NameOf, includeStruck: boolean): string {
   const parts = withoutMdxCommentsAcross(shownParts(node, nameOf));
   const text = cardText(
-    parts.map(({ text, isStruck }) => (isStruck && !includeStruck ? null : text)),
+    parts.map(({ text, isStruck }) =>
+      isStruck && !includeStruck ? null : stripControlCharacters(text),
+    ),
   );
-  return collapse(withNames(text.replaceAll(LITERAL_BRACE, '{'), nameOf, '@'));
+  return collapseWhitespace(withNames(text.replaceAll(LITERAL_BRACE, '{'), nameOf, '@'));
 }
 
 function wikiLabelPiece(label: string): string {
@@ -387,11 +392,11 @@ function cut(text: string, max: number): string {
 }
 
 export function headingTitle(text: string): string {
-  return cut(collapse(text), PAGE_TITLE_MAX_LENGTH);
+  return cut(collapseWhitespace(text), PAGE_TITLE_MAX_LENGTH);
 }
 
 function leafOf(documentPath: string): string | undefined {
-  const leaf = pageTitleOf(documentPath).trim();
+  const leaf = collapseWhitespace(pageTitleOf(documentPath));
   return leaf === '' ? undefined : leaf;
 }
 

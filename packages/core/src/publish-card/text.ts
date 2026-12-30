@@ -1,3 +1,11 @@
+export function stripControlCharacters(text: string): string {
+  return text.replace(/[\v\f]/g, ' ').replace(/(?![\t\n\r])\p{Cc}/gu, '');
+}
+
+export function collapseWhitespace(text: string): string {
+  return stripControlCharacters(text).replace(/\s+/g, ' ').trim();
+}
+
 export function cardText(parts: readonly (string | null)[]): string {
   let text = '';
   let afterStrike = false;

@@ -420,6 +420,8 @@ OpenKnowledge detects Codex, Cursor, Claude Code, Copilot, Pi, OpenCode, Gemini 
 | Generated commands | YAML | JSON result or an `error` object |
 | `upload` | Saved path | Upload result. Errors include `code`, `message` and `retryable`. |
 
+When `exec` prints to a terminal, control characters in its text output appear as escapes such as `\u0007`. Output you redirect keeps the original characters.
+
 `login`, `logout` and `mcp` don't take `--json`. Argument errors print a message on stderr and exit `64`. For a Cloud API tool command, such as `members`, a failure the Cloud API returns uses the same code as MCP, so `PLAN_LIMIT` becomes `plan-limit`. A failed connection can return `api-unavailable` or `rate-limited`. For `internal` errors, include `error.reference` when you report them. Check `warnings` for `capacity_near_full` or `capacity_full` even after success.
 
 If `exec` reports `api-blocked` with HTTP 403, a proxy or firewall may have answered instead of OpenKnowledge. Include `error.data.cfRay` in a report if present.

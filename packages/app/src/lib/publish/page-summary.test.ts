@@ -17,6 +17,7 @@ function summaryOf(
   frontmatter: string,
   body: string,
   doc = schema.nodeFromJSON(manager.parse(body)),
+  documentPath = 'notes/roadmap.md',
 ) {
   const source = frontmatter === '' ? body : `---\n${frontmatter}\n---\n\n${body}`;
   const document = new Y.Doc();
@@ -24,7 +25,7 @@ function summaryOf(
   return pageSummaryOf(
     { document, on() {}, off() {} },
     { isDestroyed: false, state: EditorState.create({ doc }) },
-    'notes/roadmap.md',
+    documentPath,
     'Untitled',
     (userId) => NAMES.get(userId) ?? 'Unknown',
   );
@@ -38,6 +39,12 @@ describe('the link preview card summary', () => {
     );
 
     expect(summary).toEqual({ title: 'Plan for Alex', description: 'Visible lead for Alex.' });
+  });
+
+  test('a title taken from the file name leaves out control characters', () => {
+    const summary = summaryOf('', 'Visible lead.\n', undefined, 'notes/Field\x07 guide.md');
+
+    expect(summary).toEqual({ title: 'Field guide', description: 'Visible lead.' });
   });
 
   test('a heading title leaves its inline comment out', () => {
