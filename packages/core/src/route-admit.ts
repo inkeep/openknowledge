@@ -33,7 +33,6 @@ export interface RoutedFile {
 
 export interface RouteScope {
   readonly refusal: (relPath: string, route: FileRoute) => ScopeRefusal | undefined;
-  readonly isSecret?: (relPath: string, readHead?: ReadFileHead) => boolean;
   readonly isSkillFolderFile?: (relPath: string) => boolean;
   readonly claimedRoute?: (relPath: string) => FileRoute | undefined;
   readonly maxFileBytes?: number;
@@ -174,8 +173,7 @@ function routeAndAdmitDecision(
   const { relPath } = file;
   if (!isUsableRelPath(relPath)) return outOfScope('name');
   if (hasGitSegment(relPath)) return outOfScope('reserved-path');
-  const isSecret = scope.isSecret ?? isSecretPath;
-  if (isSecret(relPath, file.readHead)) return outOfScope('secret');
+  if (isSecretPath(relPath, file.readHead)) return outOfScope('secret');
   if (isTransientName(relPath)) return outOfScope('ignored');
   const decision = documentRoute(file, scope);
   const refused = scope.refusal(relPath, decision.route);

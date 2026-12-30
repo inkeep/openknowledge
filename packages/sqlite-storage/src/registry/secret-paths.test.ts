@@ -168,26 +168,4 @@ describe('the registry never brings a path into the secret floor', () => {
     ).toMatchObject({ ok: true });
     expect(storedFiles()).toEqual(['settings/gh/hosts.yml']);
   });
-
-  test('a folder that already holds credentials files keeps them when renamed, and is still never renamed into a secret-bearing folder', async () => {
-    await storeFile('keys/AuthKey.p8');
-    await storeFile('keys/service-account-a.json');
-    expect(
-      await registry.rename({ scope: 'subtree', from: 'keys', to: '.azure', attribution }),
-    ).toEqual({ ok: false, reason: 'secret-path' });
-    expect(storedFiles()).toEqual(['keys/AuthKey.p8', 'keys/service-account-a.json']);
-    expect(
-      await registry.rename({ scope: 'subtree', from: 'keys', to: 'old-keys', attribution }),
-    ).toMatchObject({ ok: true });
-    expect(storedFiles()).toEqual(['old-keys/AuthKey.p8', 'old-keys/service-account-a.json']);
-  });
-
-  test('a credentials file already in a folder does not excuse another file the rename would bring to a secret path', async () => {
-    await storeFile('cfg/gh/.vault-token');
-    await storeFile('cfg/gh/hosts.yml');
-    expect(
-      await registry.rename({ scope: 'subtree', from: 'cfg', to: '.config', attribution }),
-    ).toEqual({ ok: false, reason: 'secret-path' });
-    expect(storedFiles()).toEqual(['cfg/gh/.vault-token', 'cfg/gh/hosts.yml']);
-  });
 });

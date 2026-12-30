@@ -248,7 +248,7 @@ describe('what a file that waits for the person says', () => {
       'that looks like credentials',
       { reason: 'secret-floor', relPath: 'deploy/.envrc' },
       '.envrc looks like a credentials file, so it was not uploaded.',
-      'If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.',
+      'If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.',
     ],
     [
       'whose name clashes with a file the host names',
@@ -291,10 +291,7 @@ describe('what a file that waits for the person says', () => {
     ['empty-file', /the cloud keeps its earlier copy/],
     ['local-copy-damaged', /wasn't uploaded/],
     ['special-file', /Dismiss this row if you meant to keep it here/],
-    [
-      'inbound-floor',
-      /isn't synced from the cloud to this computer.*Download it from the cloud if you still need a copy here/,
-    ],
+    ['inbound-floor', /isn't written to this computer.*Move it out of that path in the cloud/],
     ['name-unsupported-here', /isn't written here.*rename it in the cloud/],
   ])('a %s hold says what became of the content or what to do about it', (reason, promise) => {
     const { reason: sentence, nextStep } = cloudFolderStuckDocCopy(held({ reason }));

@@ -274,18 +274,6 @@ test('a nonresident Markdown-to-text rename clears stale Markdown state without 
   expect(run.writes).toEqual(['script.py']);
 });
 
-test.each([
-  ['keys/service-account-a.json', 'old-keys/service-account-a.json'],
-  ['keys/.azure/x.json', 'old-keys/.azure/x.json'],
-])('the page %s, already at a credential path, is renamed with its folder', async (from, to) => {
-  const run = await runSourceOnlyTransition({
-    initialPath: from,
-    destinationPath: to,
-    initialSource: '{}\n',
-  });
-  expect(run.outcome).toMatchObject({ state: 'applied', receipt: { result: { path: to } } });
-});
-
 const LINE = 100;
 const CAP = 1_000;
 const EXISTING = parseDocId(randomUUID());

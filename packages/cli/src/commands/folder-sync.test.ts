@@ -1912,7 +1912,7 @@ test('status says a credentials file stays on this computer instead of saying it
 
   expect(text).toContain('1 file is not syncing:');
   expect(text).toContain(
-    '  - .env: This looks like a credentials file. (stays on this computer)\n    Next: If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.',
+    '  - .env: This looks like a credentials file. (stays on this computer)\n    Next: If it holds credentials, leave it here and delete any copy in the cloud.',
   );
   expect(text).not.toContain('needs you to resolve it');
   expect(text).not.toContain('folder sync settings');
@@ -1921,42 +1921,8 @@ test('status says a credentials file stays on this computer instead of saying it
       path: '.env',
       reason: 'secret-floor',
       detail: 'This looks like a credentials file.',
-      next: expect.stringContaining('then delete the copy in the cloud'),
+      next: expect.stringContaining('delete any copy in the cloud'),
       retry: 'stays-local',
-    },
-  ]);
-});
-
-test('status says to download a cloud file whose path folder sync never syncs, instead of moving it in the cloud', async () => {
-  const host = fakeHost({
-    folders: [
-      {
-        projectUrl: URL_A,
-        folder: FOLDER_A,
-        syncState: {
-          readable: true,
-          phase: 'needs-attention',
-          pending: 0,
-          stuck: [
-            { relPath: '.azure/x.json', reason: 'inbound-floor', detail: null, owner: 'user' },
-          ],
-          unreadableStuck: 0,
-        },
-      },
-    ],
-    answers: { safetyStatus: () => ({ ok: true, status: safety([]) }) },
-  });
-
-  const output = json((await run(['status', '--format', 'json'], host)).out);
-
-  expect(output).toHaveProperty('syncState.stuck', [
-    {
-      path: '.azure/x.json',
-      reason: 'inbound-floor',
-      detail:
-        "This cloud file would go in .git, a credentials path or a folder that never syncs, so it isn't synced from the cloud to this computer.",
-      next: 'Download it from the cloud if you still need a copy here.',
-      retry: 'needs-you',
     },
   ]);
 });

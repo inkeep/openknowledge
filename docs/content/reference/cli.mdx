@@ -113,7 +113,7 @@ openknowledge start
 
 If the database is missing, check for a backup first. To rebuild from the Markdown files instead, run `openknowledge start --reimport` in the folder. The brain gets a new ID, and comments, version history, Trash and edits that were never written to the files are not restored.
 
-Choose a dedicated folder. OpenKnowledge refuses your home directory, drive or share roots, system folders, credential folders such as `.azure` and `.config/gcloud`, app bundles and the Trash. It also refuses `~/.claude` and `~/.codex` themselves, but not folders inside them.
+Choose a dedicated folder. OpenKnowledge refuses your home directory, drive or share roots, system and credential folders, app bundles and the Trash. It also refuses `~/.claude` and `~/.codex` themselves, but not folders inside them.
 
 In a terminal, `openknowledge start` opens the nearest enclosing brain in your browser. The editor, API and MCP endpoint share one port. If the editor is already running, the command prints its address, opens it in your browser and exits. If the running server can't apply your options, the command tells you how to stop it first.
 
@@ -198,8 +198,6 @@ openknowledge upload ./diagram.png --brain acme/wiki --parent notes/plan.md --js
 ```
 
 `upload` adds one local file to a cloud brain. A relative path starts at `--cwd`, which goes before `upload`. Use `exec` to edit an existing page.
-
-The CLI checks the [local file path](./configuration.mdx#excluded-paths) for credentials even when you give the upload a different name with `--name`.
 
 | Option | What it does |
 | --- | --- |

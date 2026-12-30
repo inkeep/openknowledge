@@ -723,14 +723,6 @@ describe('folder scope', () => {
     { name: '.mozilla', withheld: ['firefox/a.default/logins.json'], synced: [] },
     { name: '.mozilla/firefox', withheld: ['a.default/cookies.sqlite'], synced: [] },
     { name: '.config/gh', withheld: ['hosts.yml'], synced: ['config.yml'] },
-    { name: '.azure', withheld: ['cache/profile.json', 'notes.md'], synced: [] },
-    {
-      name: '.config',
-      withheld: ['gcloud/profile.md', 'rclone/rclone.conf'],
-      synced: ['other/file.json'],
-    },
-    { name: '.config/gcloud', withheld: ['legacy_credentials/profile.db'], synced: [] },
-    { name: '.config/rclone', withheld: ['rclone.conf'], synced: ['notes.md'] },
     { name: '.codex/skills', withheld: [], synced: ['auth.json', 'x/SKILL.md'] },
     { name: 'skills', withheld: [], synced: ['auth.json', 'x/settings.xml', 'deck.key'] },
     { name: 'codex', withheld: [], synced: ['auth.json', 'settings.xml', 'gradle.properties'] },
@@ -755,9 +747,6 @@ describe('folder scope', () => {
 
   test.each([
     { name: '.password-store', kind: 'excluded' },
-    { name: '.azure', kind: 'excluded' },
-    { name: '.config/gcloud/legacy_credentials', kind: 'excluded' },
-    { name: '.config/other', kind: 'admitted' },
     { name: '.mozilla/firefox', kind: 'excluded' },
     { name: '.codex', kind: 'admitted' },
     { name: 'password-store', kind: 'admitted' },
@@ -768,24 +757,6 @@ describe('folder scope', () => {
 
     expect(scope.dirAdmission('clients').kind).toBe(kind);
     expect(scope.dirAdmission('clients/acme').kind).toBe(kind);
-  });
-
-  test('syncing a project .config folder keeps new gcloud folders local', () => {
-    const config = join(folder, '.config');
-    mkdirSync(join(config, 'gcloud/empty'), { recursive: true });
-    const scope = createFolderScope(config);
-    expect(scope.dirAdmission('other').kind).toBe('admitted');
-    expect(scope.dirAdmission('gcloud/empty').kind).toBe('excluded');
-    expect(scope.createDiscoverySnapshot().isDirExcluded('gcloud')).toBe(true);
-  });
-
-  test('a tool file is reported as a credential when the synced folder supplies part of its name', () => {
-    const config = join(folder, '.config');
-    mkdirSync(config);
-    const router = createFolderRouter(config, createFolderScope(config));
-    for (const relPath of ['gh/hosts.yml', 'rclone/rclone.conf']) {
-      expect(router.route(relPath)).toEqual({ lane: 'out-of-scope', relPath, reason: 'secret' });
-    }
   });
 
   test("OpenKnowledge's own bundled skill syncs exactly like a user's skill", () => {

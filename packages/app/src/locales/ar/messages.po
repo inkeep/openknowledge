@@ -6655,9 +6655,6 @@ msgstr "تنزيل التطبيق"
 msgid "Download file"
 msgstr "تنزيل الملف"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "نزّله من السحابة إذا كنت لا تزال بحاجة إلى نسخة منه هنا."
-
 msgid "Download Manually"
 msgstr "التنزيل يدويًا"
 
@@ -8482,8 +8479,8 @@ msgstr "إذا لم يعد كل شيء قريباً، تواصل مع {supportEm
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "إذا كانت مخفية في macOS 26 أو أحدث، فتحقق من إعدادات النظام > شريط القوائم"
 
-msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "إذا كان يحتوي على بيانات اعتماد، فحدّث OpenKnowledge على كل كمبيوتر أولًا، ثم احذف النسخة الموجودة في السحابة. إذا لم يكن يحتوي على أي منها ولا تحتاج أي أداة إلى اسمه الدقيق، فأعد تسميته لمزامنته."
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "إذا كان يحتوي على بيانات اعتماد، فاتركه هنا واحذف أي نسخة منه في السحابة. إذا لم يكن يحتوي على أي منها ولا تحتاج أي أداة إلى اسمه الدقيق، فأعد تسميته لمزامنته."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "إذا كان دماغًا لمجلد على هذا الجهاز، فافتح ذلك المجلد مرة أخرى واتبع أي خطوات معروضة."
@@ -10138,6 +10135,9 @@ msgstr "انقلها إلى {name}"
 
 msgid "Move it out of {folder} or rename that folder to sync it."
 msgstr "انقله خارج {folder} أو أعد تسمية ذلك المجلد لمزامنته."
+
+msgid "Move it out of that path in the cloud to sync it here."
+msgstr "انقله خارج هذا المسار في السحابة لمزامنته هنا."
 
 msgid "Move it to another folder to sync it."
 msgstr "انقله إلى مجلد آخر لمزامنته."
@@ -17421,8 +17421,8 @@ msgstr "لم يُحفظ سجل هذه المحادثة بالكامل، لذا �
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "هذا المستند الموجود في السحابة خارج هذا المجلد. تُحدَّث روابطه لأن ملفًا تشير إليه أُعيدت تسميته."
 
-msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't synced from the cloud to this computer"
-msgstr "سيذهب ملف السحابة هذا إلى .git أو إلى مسار بيانات اعتماد أو إلى مجلد لا يزامنه OpenKnowledge أبدًا، لذا لا تتم مزامنته من السحابة إلى هذا الكمبيوتر"
+msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
+msgstr "سيذهب ملف السحابة هذا إلى .git أو إلى مسار بيانات اعتماد أو إلى مجلد لا يزامنه OpenKnowledge أبدًا، لذا لا يُكتب على هذا الكمبيوتر"
 
 msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
 msgstr "يتجاوز محتوى هذه الصفحة السحابية أو سجل تعديلاتها الحد الأقصى للحجم. اطلب من وكيل نسخ المحتوى إلى صفحة جديدة أو أكثر. أضف أي تعديلات لم تتم مزامنتها، ثم تحقق من المحتوى والروابط."

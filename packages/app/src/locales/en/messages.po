@@ -6655,9 +6655,6 @@ msgstr "Download app"
 msgid "Download file"
 msgstr "Download file"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "Download it from the cloud if you still need a copy here."
-
 msgid "Download Manually"
 msgstr "Download Manually"
 
@@ -8482,8 +8479,8 @@ msgstr "If everything isn't back soon, contact {supportEmail}."
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "If hidden on macOS 26+, check System Settings > Menu Bar"
 
-msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
@@ -10138,6 +10135,9 @@ msgstr "Move it into {name}"
 
 msgid "Move it out of {folder} or rename that folder to sync it."
 msgstr "Move it out of {folder} or rename that folder to sync it."
+
+msgid "Move it out of that path in the cloud to sync it here."
+msgstr "Move it out of that path in the cloud to sync it here."
 
 msgid "Move it to another folder to sync it."
 msgstr "Move it to another folder to sync it."
@@ -17421,8 +17421,8 @@ msgstr "This chat's history wasn't fully saved, so your message may already have
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 
-msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't synced from the cloud to this computer"
-msgstr "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't synced from the cloud to this computer"
+msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
+msgstr "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
 
 msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
 msgstr "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."

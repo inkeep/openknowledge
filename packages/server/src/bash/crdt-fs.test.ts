@@ -2050,78 +2050,15 @@ describe('CrdtFileSystem refuses writes it cannot honor', () => {
     expect(changes.documents).toEqual([]);
   });
 
-  test('cp -r is refused for a credentials folder deep inside the source', async () => {
+  test.each([
+    ['cp -r stored/kept copy', 'cp', 'copy/one/two/.ssh'],
+    ['mv stored/kept copy', 'rename', 'copy'],
+  ])('%s is refused for a credentials folder deep inside the source', async (command, op, path) => {
     const store = memoryStore({ 'a.md': 'a\n' }, ['stored/kept/one/two/.ssh/keys']);
 
-    await mountAtWorkspace(new CrdtFileSystem(store)).exec('cp -r stored/kept copy');
+    await mountAtWorkspace(new CrdtFileSystem(store)).exec(command);
 
-    expect(store.refusals.entries()).toEqual([refusal('secret-path', 'cp', 'copy/one/two/.ssh')]);
-  });
-
-  const heldBefore = {
-    files: {
-      'team/notes.md': 'n\n',
-      'team/service-account-a.json': '{}\n',
-      'cfg/hosts.yml': 'h\n',
-      'cfg/.vault-token': 't\n',
-    },
-    assets: {
-      'team/AuthKey.p8': { byteLength: 4 },
-      'team/deep/er/.azure/cert.bin': { byteLength: 4 },
-      'vendor/gcloud/adc.bin': { byteLength: 4 },
-    },
-    folders: ['old/.aws', '.config', 'a/b/c', 'tools/gcloud'],
-  };
-
-  async function movedHeldBefore(command: string) {
-    const store = memoryStore(heldBefore.files, heldBefore.folders, { assets: heldBefore.assets });
-    const fs = new CrdtFileSystem({ ...store, storesFiles: storedFilesOf(store) });
-    await mountAtWorkspace(fs).exec(command);
-    const { catalog, movedAssets, movedDocs } = fs.stagedChanges();
-    return { refusals: store.refusals.entries(), catalog, movedAssets, movedDocs };
-  }
-
-  test('a folder that already holds credentials files and folders moves with them', async () => {
-    const { refusals, catalog } = await movedHeldBefore('mv team old-team');
-
-    expect(refusals).toEqual([]);
-    expect(catalog.renamedFolders).toEqual([{ from: 'team', to: 'old-team' }]);
-  });
-
-  test.each([
-    ['mv team/deep/er/.azure old/.azure', { from: 'team/deep/er/.azure', to: 'old/.azure' }],
-    ['mv team/deep/er old/er', { from: 'team/deep/er', to: 'old/er' }],
-  ])('%s moves a credentials folder that was already one', async (command, renamed) => {
-    const { refusals, catalog } = await movedHeldBefore(command);
-
-    expect(refusals).toEqual([]);
-    expect(catalog.renamedFolders).toEqual([renamed]);
-  });
-
-  test('credentials files that were already ones move one at a time', async () => {
-    const { refusals, movedAssets, movedDocs } = await movedHeldBefore(
-      'mv team/AuthKey.p8 old/AuthKey.p8 && mv team/service-account-a.json old/service-account-a.json',
-    );
-
-    expect(refusals).toEqual([]);
-    expect(movedAssets).toEqual([{ from: 'team/AuthKey.p8', to: 'old/AuthKey.p8' }]);
-    expect(movedDocs).toMatchObject([
-      { from: 'team/service-account-a.json', to: 'old/service-account-a.json' },
-    ]);
-  });
-
-  test.each([
-    ['mv team old/.aws/team', 'old/.aws/team'],
-    ['mv team .azure', '.azure'],
-    ['mv team/notes.md old/.aws/notes.md', 'old/.aws/notes.md'],
-    ['mv cfg .config/gh', '.config/gh'],
-    ['mv tools/gcloud .config/gcloud', '.config/gcloud'],
-    ['rmdir .config && mv tools .config', '.config'],
-    ['mv vendor a/b/c/.config', 'a/b/c/.config'],
-  ])('%s is refused although other credentials files were already held', async (command, path) => {
-    const { refusals } = await movedHeldBefore(command);
-
-    expect(refusals).toEqual([refusal('secret-path', 'rename', path)]);
+    expect(store.refusals.entries()).toEqual([refusal('secret-path', op, path)]);
   });
 
   test('a stored .key file moves to another .key name but never onto another credentials name', async () => {

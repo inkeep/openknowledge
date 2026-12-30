@@ -6655,9 +6655,6 @@ msgstr "Descargar la aplicación"
 msgid "Download file"
 msgstr "Descargar archivo"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "Descárgalo de la nube si todavía necesitas una copia aquí."
-
 msgid "Download Manually"
 msgstr "Descargar manualmente"
 
@@ -8482,8 +8479,8 @@ msgstr "Si no vuelve todo pronto, contacta con {supportEmail}."
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "Si está oculto en macOS 26 o posterior, revisa Ajustes del Sistema > Barra de menús"
 
-msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "Si contiene credenciales, primero actualiza OpenKnowledge en todos los equipos y después elimina la copia de la nube. Si no contiene ninguna y ninguna herramienta necesita su nombre exacto, cámbiale el nombre para sincronizarlo."
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "Si contiene credenciales, déjalo aquí y elimina cualquier copia que haya en la nube. Si no contiene ninguna y ninguna herramienta necesita su nombre exacto, cámbiale el nombre para sincronizarlo."
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "Si era el cerebro de una carpeta de este dispositivo, vuelve a abrir esa carpeta y sigue los pasos que se muestren."
@@ -10138,6 +10135,9 @@ msgstr "Moverlo a {name}"
 
 msgid "Move it out of {folder} or rename that folder to sync it."
 msgstr "Muévelo fuera de {folder} o cambia el nombre de esa carpeta para sincronizarlo."
+
+msgid "Move it out of that path in the cloud to sync it here."
+msgstr "Muévelo fuera de esa ruta en la nube para sincronizarlo aquí."
 
 msgid "Move it to another folder to sync it."
 msgstr "Muévelo a otra carpeta para sincronizarlo."
@@ -17421,8 +17421,8 @@ msgstr "El historial de este chat no se guardó por completo, así que puede que
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "Este documento de la nube está fuera de esta carpeta. Sus enlaces se actualizan porque se renombró un archivo al que apuntan."
 
-msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't synced from the cloud to this computer"
-msgstr "Este archivo de la nube iría en .git, en una ruta de credenciales o en una carpeta que OpenKnowledge nunca sincroniza, así que no se sincroniza de la nube a este equipo"
+msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
+msgstr "Este archivo de la nube iría en .git, en una ruta de credenciales o en una carpeta que OpenKnowledge nunca sincroniza, así que no se escribe en este equipo"
 
 msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
 msgstr "El contenido o el historial de edición de esta página en la nube supera el límite de tamaño. Pide a un agente que copie el contenido en una o varias páginas nuevas. Añade los cambios sin sincronizar y comprueba el contenido y los enlaces."

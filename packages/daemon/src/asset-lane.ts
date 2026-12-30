@@ -6065,7 +6065,7 @@ export class AssetLane {
           this.#kick(0);
           return;
         }
-        this.#uploadRefused(result, current.relPath, current.sha256, current.intent.kind);
+        this.#uploadRefused(result, current.relPath, current.sha256);
         return;
       case 'name-taken':
         this.#forgetUpload(current);
@@ -6078,7 +6078,7 @@ export class AssetLane {
       case 'storage-limit':
       case 'transient':
       case 'unserved':
-        this.#uploadRefused(result, current.relPath, current.sha256, current.intent.kind);
+        this.#uploadRefused(result, current.relPath, current.sha256);
         return;
       default:
         assertNeverUploadOutcome(result);
@@ -6693,7 +6693,6 @@ export class AssetLane {
       | { readonly kind: 'transient'; readonly unreachable?: true },
     relPath: RelPath,
     sha256: Sha256Hex,
-    intentKind?: 'mint' | 'replace',
   ): void {
     const fold = pathFold(relPath);
     const now = this.#now();
@@ -6715,14 +6714,11 @@ export class AssetLane {
           subject: { kind: 'path', fold },
           relPath,
           reason: result.kind,
-          fingerprint:
-            result.kind === 'name-refused' && intentKind === 'replace'
-              ? { kind: 'bytes', sha256 }
-              : {
-                  kind: 'name',
-                  path: relPath,
-                  ...(result.kind === 'name-refused' && { nameRefused: true }),
-                },
+          fingerprint: {
+            kind: 'name',
+            path: relPath,
+            ...(result.kind === 'name-refused' && { nameRefused: true }),
+          },
           firstSeenMs: now,
         });
         return;

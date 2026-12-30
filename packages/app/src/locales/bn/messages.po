@@ -6655,9 +6655,6 @@ msgstr "অ্যাপ ডাউনলোড করুন"
 msgid "Download file"
 msgstr "ফাইল ডাউনলোড করুন"
 
-msgid "Download it from the cloud if you still need a copy here."
-msgstr "এখানে এখনও একটি কপি দরকার হলে ক্লাউড থেকে এটি ডাউনলোড করুন।"
-
 msgid "Download Manually"
 msgstr "ম্যানুয়ালি ডাউনলোড করুন"
 
@@ -8482,8 +8479,8 @@ msgstr "সবকিছু শীঘ্রই ফিরে না এলে {sup
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "macOS 26 বা পরবর্তী সংস্করণে আইকনটি লুকানো থাকলে সিস্টেম সেটিংস > মেনু বার দেখুন"
 
-msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "এতে ক্রেডেনশিয়াল থাকলে, আগে প্রতিটি কম্পিউটারে OpenKnowledge আপডেট করুন, তারপর ক্লাউডে থাকা কপিটি মুছে দিন। এতে কোনো ক্রেডেনশিয়াল না থাকলে এবং কোনো টুলের এর হুবহু নামের দরকার না হলে, সিঙ্ক করতে এর নাম বদলান।"
+msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "এতে ক্রেডেনশিয়াল থাকলে এটি এখানেই রাখুন এবং ক্লাউডে থাকা যেকোনো কপি মুছে দিন। এতে কোনো ক্রেডেনশিয়াল না থাকলে এবং কোনো টুলের এর হুবহু নামের দরকার না হলে, সিঙ্ক করতে এর নাম বদলান।"
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "এটি যদি এই ডিভাইসের কোনো ফোল্ডারের ব্রেইন হয়ে থাকে, তাহলে সেই ফোল্ডারটি আবার খুলুন এবং দেখানো ধাপগুলো অনুসরণ করুন।"
@@ -10138,6 +10135,9 @@ msgstr "{name}-এ সরান"
 
 msgid "Move it out of {folder} or rename that folder to sync it."
 msgstr "সিঙ্ক করতে এটিকে {folder}-এর বাইরে সরান বা ওই ফোল্ডারের নাম বদলান।"
+
+msgid "Move it out of that path in the cloud to sync it here."
+msgstr "এখানে সিঙ্ক করতে ক্লাউডে এটিকে ওই পাথের বাইরে সরান।"
 
 msgid "Move it to another folder to sync it."
 msgstr "সিঙ্ক করতে এটিকে অন্য একটি ফোল্ডারে সরান।"
@@ -17421,8 +17421,8 @@ msgstr "এই চ্যাটের ইতিহাস পুরোপুরি
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "ক্লাউডের এই নথিটি এই ফোল্ডারের বাইরে। এর লিংকগুলো যে ফাইলের দিকে নির্দেশ করে সেটির নাম বদলানো হয়েছে, তাই লিংকগুলো হালনাগাদ হয়।"
 
-msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't synced from the cloud to this computer"
-msgstr "এই ক্লাউড ফাইলটি .git, ক্রেডেনশিয়াল পাথ বা এমন একটি ফোল্ডারে যাবে যা OpenKnowledge কখনো সিঙ্ক করে না, তাই এটি ক্লাউড থেকে এই কম্পিউটারে সিঙ্ক করা হয় না"
+msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
+msgstr "এই ক্লাউড ফাইলটি .git, ক্রেডেনশিয়াল পাথ বা এমন একটি ফোল্ডারে যাবে যা OpenKnowledge কখনো সিঙ্ক করে না, তাই এটি এই কম্পিউটারে লেখা হয় না"
 
 msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
 msgstr "এই ক্লাউড পৃষ্ঠার বিষয়বস্তু বা সম্পাদনার ইতিহাস নির্ধারিত আকারের সীমা ছাড়িয়েছে। কোনো এজেন্টকে বিষয়বস্তু এক বা একাধিক নতুন পৃষ্ঠায় কপি করতে বলুন। সিঙ্ক হয়নি এমন পরিবর্তনগুলো যোগ করুন, তারপর বিষয়বস্তু ও লিঙ্কগুলো যাচাই করুন।"

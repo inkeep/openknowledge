@@ -55,11 +55,9 @@ import {
   formatDocumentVersion,
 } from '@inkeep/openknowledge-core/schemas/api';
 import {
-  isHeldSecretPath,
   isSecretPath,
   isSecretStoredFile,
   movesIntoSecretPath,
-  newlyEntersSecretPath,
   pathHasSecretBearingDirSegment,
   SECRET_FILE_HEAD_BYTES,
 } from '@inkeep/openknowledge-core/secret-paths';
@@ -475,11 +473,8 @@ function secretRefusal(secret: boolean): RefusalCode | undefined {
   return secret ? 'secret-path' : undefined;
 }
 
-function movedFolderNameRefusal(fromPath: string, path: string): RefusalCode | undefined {
-  return (
-    nameRefusal(path, isReservedPath) ??
-    secretRefusal(pathHasSecretBearingDirSegment(path) && !pathHasSecretBearingDirSegment(fromPath))
-  );
+function folderRefusal(path: string, reserved: (path: string) => boolean): RefusalCode | undefined {
+  return nameRefusal(path, reserved) ?? secretRefusal(pathHasSecretBearingDirSegment(path));
 }
 
 const MISSED_PATH_LIMIT = 64;
@@ -1398,7 +1393,7 @@ export class CrdtFileSystem implements IFileSystem {
     path: string,
     fromPath: string,
   ): RefusalCode | undefined {
-    return this.fileNameRefusal(node, path) ?? secretRefusal(newlyEntersSecretPath(fromPath, path));
+    return this.fileNameRefusal(node, path) ?? secretRefusal(movesIntoSecretPath(fromPath, path));
   }
 
   private async movedFolderRefusal(
@@ -1419,8 +1414,8 @@ export class CrdtFileSystem implements IFileSystem {
       this.checkNewFolderLength('rename', path, path);
       const refusal =
         (depth > RESERVED_APP_FOLDER_DEPTH
-          ? nameRefusal(name, isReservedBrainStatePath)
-          : movedFolderNameRefusal(childFrom, path)) ??
+          ? folderRefusal(name, isReservedBrainStatePath)
+          : folderRefusal(path, isReservedPath)) ??
         (await this.movedFolderRefusal(child, { path, depth }, childFrom));
       if (refusal) return refusal;
     }
@@ -1902,7 +1897,7 @@ export class CrdtFileSystem implements IFileSystem {
     content: FileContent,
     options: WriteFileOptions,
     append: boolean,
-    moved?: { readonly fromPath: string; readonly document: DocumentPath | undefined },
+    replacesDocument?: DocumentPath,
   ): Promise<boolean> {
     const { node: existing } = target;
     if (existing?.kind === 'dir' || (existing?.kind === 'file' && existing.origin)) return false;
@@ -1921,10 +1916,8 @@ export class CrdtFileSystem implements IFileSystem {
       existing && append
         ? joinBytes(UTF8.encode(await this.textOf(existing, op, path, false)), bytes)
         : bytes;
-    const movesHeldSecret = moved !== undefined && isHeldSecretPath(moved.fromPath);
     const verdict = routeAndAdmit(routedBytes(target.path, whole), {
       refusal: () => undefined,
-      ...(movesHeldSecret ? { isSecret: () => false } : {}),
       isSkillFolderFile: (relPath) => this.inSkillFolder(relPath),
     });
     const awaitsBytes =
@@ -1962,9 +1955,9 @@ export class CrdtFileSystem implements IFileSystem {
       kind: 'asset',
       origin: undefined,
       copied: false,
-      ...(moved?.document === undefined
+      ...(replacesDocument === undefined
         ? {}
-        : { replacesDocument: { documentPath: moved.document, at } }),
+        : { replacesDocument: { documentPath: replacesDocument, at } }),
       staged: undefined,
       touched: at,
     };
@@ -2642,7 +2635,7 @@ export class CrdtFileSystem implements IFileSystem {
       const depth = segmentsOf(to.path).length;
       const versionBefore = this.structureVersion;
       const refusal =
-        movedFolderNameRefusal(from.path, to.path) ??
+        folderRefusal(to.path, isReservedPath) ??
         (await this.movedFolderRefusal(from.node, { path: to.path, depth }, from.path));
       if (this.structureVersion !== versionBefore) return this.mv(linkedSrc, linkedDest);
       if (refusal) throw this.refuseDestination(refusal, 'rename', to, from.node);
@@ -2664,7 +2657,7 @@ export class CrdtFileSystem implements IFileSystem {
           : await this.newestText(from.node, 'rename', src),
         undefined,
         false,
-        { fromPath: from.path, document: from.node.origin?.path },
+        from.node.origin?.path,
       ))
     ) {
       this.noteCopied(from.node);

@@ -361,16 +361,6 @@ export function sqlLiveFilePathsUnder(
     .rows.map((row) => `${row.folder}/${row.name}`);
 }
 
-export function sqlFolderDeletedFrom(conn: BrainTransaction, folderId: string): string | undefined {
-  return conn.query<{ from_name: string }>(
-    `SELECT from_name FROM catalog_events
-      WHERE folder_id = $1 AND doc_id IS NULL AND asset_id IS NULL AND symlink_id IS NULL
-        AND op = 'delete'
-      ORDER BY rowid DESC LIMIT 1`,
-    [folderId],
-  ).rows[0]?.from_name;
-}
-
 export type TrashEntryForDelete =
   | { readonly kind: 'missing' }
   | { readonly kind: 'stale' }

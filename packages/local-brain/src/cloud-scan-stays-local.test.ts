@@ -1,9 +1,5 @@
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
-import { expect, onTestFinished, test } from 'vitest';
-import { STAYS_LOCAL_PATH_LIMIT, scanFolderForCloud, staysLocalItem } from './cloud-scan.ts';
+import { expect, test } from 'vitest';
+import { STAYS_LOCAL_PATH_LIMIT, staysLocalItem } from './cloud-scan.ts';
 
 test('a stays-local case lists up to the path limit in order and counts every path by top folder', () => {
   const paths = [
@@ -36,28 +32,3 @@ test('a stays-local case with only a count lists no paths or folders, and an emp
   ]);
   expect(staysLocalItem('secret-file', [])).toEqual([]);
 });
-
-test.each([
-  { root: '.config', withheld: 'gcloud', moved: 'other/notes.md' },
-  { root: 'AppData', withheld: 'Roaming/gcloud', moved: 'Local/notes.md' },
-])(
-  'the review for moving $root to the cloud lists its $withheld folder as staying local',
-  async (tool) => {
-    const parent = await realpath(await mkdtemp(join(tmpdir(), 'ok-cloud-scan-stays-local-')));
-    onTestFinished(() => rm(parent, { recursive: true, force: true }));
-    const root = join(parent, tool.root);
-    for (const relPath of [`${tool.withheld}/credentials.db`, tool.moved]) {
-      await mkdir(dirname(join(root, relPath)), { recursive: true });
-      await writeFile(join(root, relPath), 'synthetic');
-    }
-
-    const scan = await scanFolderForCloud(root, {
-      maxFileBytes: CLOUD_UPLOAD_LIMITS.maxSize,
-      projectDir: root,
-    });
-
-    expect(scan.secrets).toEqual([tool.withheld]);
-    expect(scan.documents).toEqual([tool.moved]);
-    expect(scan.attachments).toEqual([]);
-  },
-);

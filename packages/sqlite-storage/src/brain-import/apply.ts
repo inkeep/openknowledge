@@ -4,9 +4,8 @@ import { reservedAppFolderOf } from '@inkeep/openknowledge-core/constants/cc1';
 import { MAX_NEW_IMPORTED_DOCUMENT_ID_BYTES } from '@inkeep/openknowledge-core/public-api/import-records';
 import { isSafePathSegment } from '@inkeep/openknowledge-core/resource-ids';
 import {
-  isLegacyImportSecretPath,
-  isLegacyImportSecretPathOrAlias,
-  pathHasLegacyImportSecretBearingDirSegment,
+  isSecretPath,
+  pathHasSecretBearingDirSegment,
 } from '@inkeep/openknowledge-core/secret-paths';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import {
@@ -289,13 +288,9 @@ function refuseMultiSegmentName(name: string, path: string): void {
     );
 }
 
-function isReservedForImportedLinks(path: string): boolean {
-  return isLegacyImportSecretPathOrAlias(path) || isReservedPath(path);
-}
-
 function refuseImportedSymlink(row: DecodedRow, path: string): void {
   refuseMultiSegmentName(text(row, 'name'), path);
-  const refusal = symlinkRecordRefusal(path, text(row, 'target'), isReservedForImportedLinks);
+  const refusal = symlinkRecordRefusal(path, text(row, 'target'));
   if (refusal === 'reserved-path')
     throw new BrainImportRefusedError(
       'reserved-path',
@@ -335,9 +330,7 @@ function refuseImportedPath(
       path: fileName,
     });
   const secret =
-    table === 'folders'
-      ? pathHasLegacyImportSecretBearingDirSegment(path)
-      : isLegacyImportSecretPath(fileName);
+    table === 'folders' ? pathHasSecretBearingDirSegment(path) : isSecretPath(fileName);
   if (secret)
     throw new BrainImportRefusedError(
       'secret-path',

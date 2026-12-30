@@ -631,24 +631,6 @@ describe('lane routing symmetry between the watcher and the walk', () => {
     }
   });
 
-  test.each([
-    { root: '.config', withheld: 'gcloud', synced: 'other/notes.md' },
-    { root: 'AppData', withheld: 'Roaming/gcloud', synced: 'Local/notes.md' },
-  ])('a walk of $root lists its $withheld folder among the files that stay local', async (tool) => {
-    const root = join(folder, tool.root);
-    for (const relPath of [`${tool.withheld}/credentials.db`, tool.synced]) {
-      mkdirSync(dirname(join(root, relPath)), { recursive: true });
-      writeFileSync(join(root, relPath), 'synthetic');
-    }
-    const scope = createFolderScope(root);
-
-    const walk = await walkFolder(root, createFolderRouter(root, scope), scope);
-
-    expect(walk.skipped).toEqual([{ relPath: tool.withheld, reason: 'secret-floor' }]);
-    expect(walk.document).toEqual([tool.synced]);
-    expect(walk.asset).toEqual([]);
-  });
-
   test('a walk lists a tool skills folder that is a link, and the per-skill links inside a tool skills folder, though the tool folder itself is not synced', async () => {
     mkdirSync(join(folder, '.agents/skills/pdf'), { recursive: true });
     writeFileSync(join(folder, '.agents/skills/pdf/SKILL.md'), '---\nname: pdf\n---\n');

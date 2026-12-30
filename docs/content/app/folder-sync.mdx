@@ -45,9 +45,9 @@ Scripts can arrive with permission to run without the usual OS download warning.
 
 Add private files to `.gitignore` before putting them in the folder. Adding a rule won't recall an upload or remove an existing cloud copy. That copy also stays when you move or delete the excluded file on your computer, and can then download again to the old path. The same holds when the folder with the rule in it goes too, if folder sync was running and connected for about a minute after you saved the rule. A copy that comes back without its rule syncs like any other file after about a minute, so deleting it then removes it for everyone. To remove a cloud copy for everyone, delete it in the cloud.
 
-If a tool's sign-in file, such as `~/.codex/auth.json`, is already in the cloud, update OpenKnowledge on every computer first, then delete the copy in the cloud. On a computer that still syncs the file, deleting the cloud copy removes the file there too. Then replace the sign-in, since anyone with access could have read it.
+If a tool's sign-in file, such as `~/.codex/auth.json`, is already in the cloud, first update OpenKnowledge on every computer that syncs that folder. Then delete the file in the cloud and replace the sign-in, since anyone with access could have read it.
 
-Everything in `.ssh`, `.aws`, `.azure`, `.config/gcloud` (`AppData/Roaming/gcloud` on Windows), `.gnupg`, `.kube`, `.docker`, `.mozilla` and `.password-store` stays local, even if you already sync one of those folders or a folder inside it. Copies already in the cloud stay there until you delete them. To delete one, update OpenKnowledge on every computer first, then delete the copy in the cloud. To sync an ordinary file from one of these folders, move it to another synced folder. Some [files stay local by name](../reference/configuration.mdx#excluded-paths) wherever you put them.
+If you already sync a `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `.mozilla` or `.password-store` folder, or a folder inside one, everything in it stays local, whatever the files are called. Copies already in the cloud stay there until you delete them. To sync an ordinary file from it, move the file to another synced folder.
 
 | Rule | Where it applies |
 | --- | --- |

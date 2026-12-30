@@ -519,66 +519,7 @@ async function renameFolder(from: string, to: string): Promise<void> {
   if (!renamed.ok) throw new Error(`rename ${from} failed: ${renamed.reason}`);
 }
 
-test.each([
-  { kind: 'an uploaded file', put: () => upload('cfg/gh', 'hosts.yml') },
-  { kind: 'a text document', put: () => page(storedDocumentPath('cfg/gh/hosts.yml')) },
-])(
-  'a folder entry that would bring $kind back at a credentials path is refused and changes nothing',
-  async ({ put }) => {
-    await put();
-    await deleteFolderAt('cfg/gh');
-    const entryId = await trashOnly();
-    await renameFolder('cfg', '.config');
-
-    expect(await restore(entryId)).toEqual({ ok: false, reason: 'secret-path' });
-    expect(registry.resolveAssetPath('.config/gh/hosts.yml')).toBeUndefined();
-    expect(registry.list()).toEqual([]);
-    expect(await trashPaths()).toEqual(['.config/gh']);
-  },
-);
-
-test('a folder deleted twice is judged by where it was the second time', async () => {
-  await upload('.config/gh', 'hosts.yml');
-  await deleteFolderAt('.config/gh');
-  await renameFolder('.config', 'cfg');
-  expect(await restore(await trashOnly())).toMatchObject({ ok: true, restoredPath: 'cfg/gh' });
-  now += 1_000;
-  await deleteFolderAt('cfg/gh');
-  await renameFolder('cfg', '.config');
-
-  expect(await restore(await trashOnly())).toEqual({ ok: false, reason: 'secret-path' });
-  expect(registry.resolveAssetPath('.config/gh/hosts.yml')).toBeUndefined();
-});
-
-test('a folder deleted with a credentials file in it comes back with its pages', async () => {
-  await page(storedDocumentPath('.config/rclone/notes.md'));
-  const fileId = await upload('.config/rclone', 'rclone.conf');
-  await deleteFolderAt('.config/rclone');
-
-  expect(await restore(await trashOnly())).toMatchObject({
-    ok: true,
-    state: 'restored',
-    restoredPath: '.config/rclone',
-  });
-  expect(registry.list()).toEqual(['.config/rclone/notes.md']);
-  expect(registry.resolveAssetPath('.config/rclone/rclone.conf')?.assetId).toBe(fileId);
-  expect(await registry.listTrash()).toEqual([]);
-});
-
-test('a folder deleted with a credentials file in it comes back numbered when its name was taken', async () => {
-  await page(storedDocumentPath('trip/notes.md'));
-  const fileId = await upload('trip', '.vault-token');
-  await deleteFolderAt('trip');
-  const entryId = await trashOnly();
-  expect(await registry.createFolder({ path: 'trip', attribution })).toEqual({ ok: true });
-
-  expect(await restore(entryId)).toMatchObject({ ok: true, restoredPath: 'trip-1' });
-  expect(registry.list()).toEqual(['trip-1/notes.md']);
-  expect(registry.resolveAssetPath('trip-1/.vault-token')?.assetId).toBe(fileId);
-});
-
-test('a folder deleted with a credentials file in it is refused when another of its files would come back at a credentials path', async () => {
-  await upload('cfg/gh', '.vault-token');
+test('a folder entry that would bring a file back at a credentials path is refused and changes nothing', async () => {
   await upload('cfg/gh', 'hosts.yml');
   await deleteFolderAt('cfg/gh');
   const entryId = await trashOnly();

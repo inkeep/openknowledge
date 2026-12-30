@@ -18219,41 +18219,4 @@ describe('AssetLane settlement of a recovered automatic folder sync upload', () 
     ]);
     expect(rig.cloud.pages.get('notes')).toEqual(['drop-1.png']);
   });
-
-  test('a name-refused replace holds on the edited bytes instead of retrying without bound, and uploads once new bytes arrive', async () => {
-    useFakeClock();
-    const rig = createRig();
-    const initial = bytes(10, 48);
-    rig.seedSettled('deck.png', initial);
-    await rig.start();
-    await rig.settle();
-
-    const rejected = bytes(11, 52);
-    const createUpload = vi
-      .spyOn(rig.cloud, 'createUpload')
-      .mockResolvedValue({ kind: 'name-refused' });
-    writeFileSync(join(rig.folder, 'deck.png'), rejected);
-    rig.lane.touch([rel('deck.png')]);
-    await rig.settle();
-
-    expect(createUpload).toHaveBeenCalledTimes(1);
-    expect(rig.custody.holds(WS)).toEqual([
-      {
-        subject: { kind: 'path', fold: 'deck.png' },
-        relPath: 'deck.png',
-        reason: 'name-refused',
-        fingerprint: { kind: 'bytes', sha256: sha256Bytes(rejected) },
-        firstSeenMs: expect.any(Number),
-      },
-    ]);
-
-    createUpload.mockRestore();
-    const repaired = bytes(12, 56);
-    writeFileSync(join(rig.folder, 'deck.png'), repaired);
-    rig.lane.touch([rel('deck.png')]);
-    await rig.settle();
-
-    expect(rig.custody.holds(WS)).toEqual([]);
-    expect(rig.cloud.pathsToSha()).toEqual({ 'deck.png': sha256Bytes(repaired) });
-  });
 });
