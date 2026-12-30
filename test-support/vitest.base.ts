@@ -59,7 +59,6 @@ export const okVitestBase = {
       '**/*.e2e.*',
       '**/*.browser.test.ts?(x)',
       '**/*.node.test.ts?(x)',
-      '**/worker-mirror.*',
       '**/dist/**',
       '**/.next/**',
     ],
