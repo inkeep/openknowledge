@@ -2770,9 +2770,16 @@ test('a CLI sign-in about to expire is renewed once for all that need it at the 
   expect(terminal.renewals()).toBe(1);
 });
 
+const RENEW_OR_SIGN_IN =
+  'Run the call again to renew it. If the sign-in was ended, the person has to sign in again.';
 const TRY_AGAIN = {
   structuredContent: {
-    error: { code: 'cloud-sign-in-refused', retryable: true, data: { appliedNothing: true } },
+    error: {
+      code: 'cloud-sign-in-refused',
+      message: expect.stringContaining(RENEW_OR_SIGN_IN),
+      retryable: true,
+      data: { appliedNothing: true },
+    },
   },
 };
 
@@ -2805,7 +2812,11 @@ test.for([
     terminal.refuse(terminal.first, () => new Response(null, { status: 401 }));
     expect(await resolveFederated(brains, selector)).toMatchObject({
       ok: false,
-      error: { code: 'cloud-sign-in-refused', retryable: true },
+      error: {
+        code: 'cloud-sign-in-refused',
+        message: expect.stringContaining(RENEW_OR_SIGN_IN),
+        retryable: true,
+      },
     });
     expect(terminal.sent()).toEqual([terminal.first]);
     await calls();
@@ -2859,6 +2870,7 @@ test.for(TOKEN_REFUSALS)(
     terminal.refuse(terminal.first, refusal);
     expect(await cloud.list()).toEqual([]);
     expect(cloud.notice()).toContain('no longer accepts the saved sign-in');
+    expect(cloud.notice()).toContain(RENEW_OR_SIGN_IN);
     expect(await cloud.list()).toHaveLength(1);
     expect(terminal.sent()).toEqual([terminal.first, terminal.renewed]);
   },

@@ -113,7 +113,8 @@ const runningAgentSignInUrl = () => agentSignInUrl(brainCliProduct().protocolSch
 const app = () => brainCliProduct().productName;
 const SUPERSEDED = { signIn: 'never' } as const;
 const CLOUD = CLOUD_DESKTOP.productName;
-const RENEWS_NEXT = 'Run the call again to renew it.';
+const RENEWS_NEXT =
+  'Run the call again to renew it. If the sign-in was ended, the person has to sign in again.';
 const OFFLINE_NOTICE = `Cloud brains are unavailable (cloud-offline): ${CLOUD} cannot be reached from this computer, so calls to them fail until the connection is back. Local brains still work.`;
 
 const uploadIdPoll = z.strictObject({ kind: z.literal('get'), uploadId: z.string() });
