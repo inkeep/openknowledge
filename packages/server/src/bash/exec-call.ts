@@ -494,7 +494,11 @@ export async function runExecShellAndSave(
         ...(request.deletes === undefined ? {} : { deletes: request.deletes }),
         trashedFolderNames: request.trashedFolderNames,
       },
-      (commit) => save(() => traceOperation('exec.commit', {}, commit), writes),
+      (commit) =>
+        save(async () => {
+          request.signal?.throwIfAborted();
+          return traceOperation('exec.commit', {}, commit);
+        }, writes),
     ).finally(() => {
       if (writing) request.presence?.settled();
     });

@@ -88,6 +88,46 @@ describe('exec with a remote shell', () => {
     await holder.done;
   });
 
+  test('a command canceled while it waits for its turn to save saves nothing', async () => {
+    const deps = testExecDeps();
+    const { promise: waiting, resolve: joinedQueue } = Promise.withResolvers<void>();
+    let entered = 0;
+    const queue = new ExecQueue(undefined, undefined, () => {
+      entered += 1;
+      if (entered === 2) joinedQueue();
+    });
+    const holder = held(queue);
+    const client = new AbortController();
+    let commits = 0;
+    const call = runExecCall(
+      {
+        ...deps,
+        queue,
+        commit: {
+          ...deps.commit,
+          runExecCommit: (commit, request) => {
+            commits += 1;
+            return deps.commit.runExecCommit(commit, request);
+          },
+        },
+        shell: runBrainCommand,
+      },
+      { command: 'echo changed > notes.md', attribution, signal: client.signal },
+    );
+    const outcome = call.then(
+      () => 'saved',
+      (error: unknown) => error,
+    );
+    await waiting;
+
+    client.abort();
+    holder.release();
+
+    expect(await outcome).toBe(client.signal.reason);
+    expect(commits).toBe(0);
+    await holder.done;
+  });
+
   test('the shell runs while another exec holds the save queue, and only the save waits', async () => {
     const deps = testExecDeps();
     const queue = new ExecQueue();
