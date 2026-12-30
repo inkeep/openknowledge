@@ -102,11 +102,8 @@ export function moveBlockUp(
   const tr = state.tr;
   tr.replaceWith(aboveFrom, to, movingNode.append(aboveNode));
 
-  const newBlockStart = aboveFrom + 1;
-  const newBlockEnd = aboveFrom + movingNode.size;
-  const cursorOffset = state.selection.from - from;
-  const newCursorPos = Math.min(newBlockStart + cursorOffset, newBlockEnd);
-  tr.setSelection(TextSelection.near(tr.doc.resolve(newCursorPos)));
+  const cursor = tr.doc.resolve(state.selection.from - aboveNode.size);
+  tr.setSelection(TextSelection.near(cursor));
   tr.scrollIntoView();
   dispatch(tr);
   return true;
@@ -136,11 +133,8 @@ export function moveBlockDown(
   const tr = state.tr;
   tr.replaceWith(from, belowTo, belowNode.append(movingNode));
 
-  const newBlockStart = from + belowNode.size + 1;
-  const newBlockEnd = from + belowNode.size + movingNode.size;
-  const cursorOffset = state.selection.from - from;
-  const newCursorPos = Math.min(newBlockStart + cursorOffset, newBlockEnd);
-  tr.setSelection(TextSelection.near(tr.doc.resolve(newCursorPos)));
+  const cursor = tr.doc.resolve(state.selection.from + belowNode.size);
+  tr.setSelection(TextSelection.near(cursor));
   tr.scrollIntoView();
   dispatch(tr);
   return true;

@@ -229,6 +229,13 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: '- one\n- two\n\nXafter\n',
   },
   {
+    name: 'words typed after moving a paragraph go behind it',
+    page: 'One\n\nTwo\n\nThree\n',
+    caretBefore: 'Two',
+    keys: '{End}{ControlOrMeta>}{Shift>}{ArrowUp}{/Shift}{/ControlOrMeta}!',
+    becomes: 'Two!\n\nOne\n\nThree\n',
+  },
+  {
     name: 'Tab in a table goes to the next cell',
     page: '| a | b |\n| - | - |\n| 1 | 2 |',
     caretBefore: '1',

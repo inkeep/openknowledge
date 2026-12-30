@@ -39,18 +39,23 @@ function movedMarkdown(state: EditorState) {
 }
 
 describe('keyboard block movement', () => {
-  const PAGE = 'A\n\nB\n\nC\n';
+  const PAGE = 'A\n\nBox\n\nC\n';
 
   test.each([
-    ['up', moveBlockUp, 'B\n\nA\n\nC\n'],
-    ['down', moveBlockDown, 'A\n\nC\n\nB\n'],
+    ['up', moveBlockUp, 'Box\n\nA\n\nC\n'],
+    ['down', moveBlockDown, 'A\n\nC\n\nBox\n'],
   ])(
     'moves the block with the caret one place %s and the caret with it',
     (_way, command, expected) => {
-      const next = run(stateAt(PAGE, 'B'), command);
-      expect(movedMarkdown(next)).toBe(expected);
-      expect(next.selection.empty).toBe(true);
-      expect(next.selection.$from.parent.textContent).toBe('B');
+      for (const letters of [0, 1, 3]) {
+        const state = stateAt(PAGE, 'Box');
+        const caret = TextSelection.create(state.doc, state.selection.from + letters);
+        const next = run(state.apply(state.tr.setSelection(caret)), command);
+        expect(movedMarkdown(next)).toBe(expected);
+        expect(next.selection.empty).toBe(true);
+        expect(next.selection.$from.parent.textContent).toBe('Box');
+        expect(next.selection.$from.parentOffset).toBe(letters);
+      }
     },
   );
 
