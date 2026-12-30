@@ -70,18 +70,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function providerWith(markdown: string): HocuspocusProvider {
+function providerWith(markdown: string, synced = true): HocuspocusProvider {
   const document = new Y.Doc();
   document.getText('source').insert(0, markdown);
-  return { document, on() {}, off() {} } as unknown as HocuspocusProvider;
+  return { document, synced, on() {}, off() {} } as unknown as HocuspocusProvider;
 }
 
-function mountExport(documentPath = 'launch-plan', { printable = true, source = MARKDOWN } = {}) {
+function mountExport(
+  documentPath = 'launch-plan',
+  { printable = true, source = MARKDOWN, synced = true } = {},
+) {
   render(
     <I18nProvider i18n={i18n}>
       <DocumentExport
         documentPath={documentPath}
-        provider={providerWith(source)}
+        provider={providerWith(source, synced)}
         printable={printable}
       />
       <BaseToaster />
@@ -171,6 +174,31 @@ describe('Copy as Markdown in the page export menu', () => {
         { type: 'error', title: "Couldn't copy the Markdown", description: null },
       ]),
     );
+  });
+
+  test('a page that never arrived says so and leaves the clipboard alone', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    mountExport('launch-plan', { source: '', synced: false });
+
+    await copyAsMarkdown();
+
+    await vi.waitFor(() =>
+      expect(shownNotices()).toEqual([
+        { type: 'error', title: "Couldn't copy the Markdown", description: null },
+      ]),
+    );
+    expect(written).not.toHaveBeenCalled();
+  });
+
+  test('words typed on a new page before the server has it are copied', async () => {
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    openEditor('launch-plan', 'Words typed offline.');
+    mountExport('launch-plan', { source: '', synced: false });
+
+    await copyAsMarkdown();
+
+    await vi.waitFor(() => expect(written.mock.calls).toEqual([['Words typed offline.\n']]));
   });
 });
 

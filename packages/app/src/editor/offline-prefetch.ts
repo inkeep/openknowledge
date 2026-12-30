@@ -1,6 +1,7 @@
 import { isPublicApiScopeEnded } from '@inkeep/openknowledge-core/public-api';
 import type { DocumentListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { assetViewShowsBytes, listedAssetView } from '@/lib/asset-view';
+import { isCloudHost } from '@/lib/brain-capabilities';
 import { indexedDbAvailable } from '@/lib/browser-storage/indexed-db';
 import { fetchDocumentListShared } from '@/lib/documents-fetch';
 import {
@@ -59,7 +60,7 @@ interface OfflinePrefetchOptions {
   target: OfflinePrefetchTarget;
   assets?: OfflineAssetTarget;
   maxAssetBytes?: number;
-  loadPages: () => Promise<PrefetchPage[]>;
+  loadPages: (() => Promise<PrefetchPage[]>) | null;
   readRevisions: () => Promise<Record<string, string>>;
   writeRevisions: (revisions: Record<string, string>) => Promise<void>;
   canRun: () => boolean;
@@ -120,7 +121,14 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
 
   const prefetchOnce = async (): Promise<RunOutcome> => {
     if (!options.canRun()) return 'incomplete';
-    const pages = await options.loadPages();
+    if (options.loadPages !== null) {
+      const outcome = await prefetchPages(await options.loadPages());
+      if (outcome !== 'complete' || disposed) return outcome;
+    }
+    return options.assets === undefined ? 'complete' : prefetchAssets(options.assets);
+  };
+
+  const prefetchPages = async (pages: PrefetchPage[]): Promise<RunOutcome> => {
     const local = await options.target.listLocalCopies();
     const stored = await options.readRevisions();
     const listed = new Set(pages.map((page) => page.documentPath));
@@ -138,26 +146,28 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
       .sort(
         (a, b) => Number(failedDocs.has(a.documentPath)) - Number(failedDocs.has(b.documentPath)),
       );
-    const outcome = await drain(queue, async (page) => {
+    const outcome = await drain(queue, async (page, index) => {
       const result = await options.target.cacheDocumentForOffline(page.documentPath);
       if (result === 'failed') failedDocs.add(page.documentPath);
       else failedDocs.delete(page.documentPath);
       if (result === 'cached') {
         deferredRetryMs = options.startDelayMs;
         revisions[page.documentPath] = pageMarker(page);
-        revisionsChanged = false;
+        revisionsChanged = true;
+      }
+      if (revisionsChanged && (index + 1) % options.storageCheckEvery === 0) {
         await options.writeRevisions({ ...revisions });
+        revisionsChanged = false;
       }
       return result;
     });
-    if (revisionsChanged) await options.writeRevisions({ ...revisions });
-    if (outcome !== 'complete' || options.assets === undefined || disposed) return outcome;
-    return prefetchAssets(options.assets);
+    if (revisionsChanged) await options.writeRevisions(revisions);
+    return outcome;
   };
 
   const drain = async <T>(
     queue: readonly T[],
-    cacheOne: (item: T) => Promise<CacheResult>,
+    cacheOne: (item: T, index: number) => Promise<CacheResult>,
     storageCheckEvery = options.storageCheckEvery,
   ): Promise<RunOutcome> => {
     const failed: T[] = [];
@@ -167,7 +177,7 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
         console.warn('[offline] download paused: storage nearly full');
         return 'incomplete';
       }
-      const result = await cacheOne(item);
+      const result = await cacheOne(item, index);
       if (result === 'deferred') return 'deferred';
       if (result === 'failed') {
         failed.push(item);
@@ -302,6 +312,7 @@ export function startOfflinePrefetch(options: OfflinePrefetchOptions): () => voi
 
   const noteChanged = (documentPaths: readonly string[] | undefined) => {
     if (disposed) return;
+    if (documentPaths !== undefined && options.loadPages === null) return;
     if (documentPaths === undefined) everythingChanged = true;
     else for (const documentPath of documentPaths) changed.add(documentPath);
     armChangeRefresh();
@@ -444,7 +455,7 @@ export function startBrainOfflinePrefetch(target: OfflinePrefetchTarget): () => 
     target,
     assets: brainAssets(requestScope),
     maxAssetBytes: MAX_ASSET_BYTES,
-    loadPages: () => loadPrefetchPages(requestScope),
+    loadPages: isCloudHost() ? () => loadPrefetchPages(requestScope) : null,
     readRevisions: withinScope(requestScope, readPrefetchedRevisions),
     writeRevisions: withinScope(requestScope, (revisions: Record<string, string>) =>
       writeOfflineListing(REVISIONS_KEY, revisions),

@@ -43,6 +43,7 @@ function harness(options: {
   const state = {
     online: true,
     revisions: { ...options.revisions },
+    revisionWrites: [] as Record<string, string>[],
     cached: [] as string[],
     pages: options.pages ?? [page('a', 1)],
     results: { ...options.results },
@@ -80,6 +81,7 @@ function harness(options: {
       }),
     readRevisions: async () => ({ ...state.revisions }),
     writeRevisions: async (revisions) => {
+      state.revisionWrites.push(revisions);
       state.revisions = revisions;
     },
     canRun: () => state.online,
@@ -143,7 +145,7 @@ test('a run whose listing stopped because its brain is no longer shown ends with
 });
 
 test('downloads every document in the brain, the most recently changed first', async () => {
-  const minutes = Array.from({ length: 30 }, (_, index) => (index * 7) % 30);
+  const minutes = Array.from({ length: 31 }, (_, index) => (index * 7) % 31);
   const { state } = harness({ pages: minutes.map((minute) => page(`changed-${minute}`, minute)) });
 
   await vi.advanceTimersByTimeAsync(999);
@@ -152,6 +154,8 @@ test('downloads every document in the brain, the most recently changed first', a
 
   const newestFirst = [...minutes].sort((a, b) => b - a);
   expect(state.cached).toEqual(newestFirst.map((minute) => `changed-${minute}`));
+  expect(state.revisionWrites).toHaveLength(16);
+  expect(state.revisionWrites[0]).toEqual({ 'changed-30': 'epoch:30', 'changed-29': 'epoch:29' });
   expect(state.revisions).toEqual(
     Object.fromEntries(minutes.map((minute) => [`changed-${minute}`, `epoch:${minute}`])),
   );
@@ -227,6 +231,13 @@ test('pauses while offline and continues where it left off', async () => {
   state.online = false;
   await vi.advanceTimersByTimeAsync(2_000);
   expect(state.cached).toEqual([]);
+
+  state.online = true;
+  window.dispatchEvent(new Event('online'));
+  await vi.advanceTimersByTimeAsync(1_000);
+  state.online = false;
+  await vi.advanceTimersByTimeAsync(500);
+  expect(state.revisionWrites).toEqual([{ b: 'epoch:2' }]);
 
   state.online = true;
   window.dispatchEvent(new Event('online'));

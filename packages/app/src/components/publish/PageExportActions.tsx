@@ -66,8 +66,12 @@ function copyOfPage(documentPath: string, source: string, sourceHasMore: boolean
   };
 }
 
-async function copyWithoutComments(...page: Parameters<typeof copyOfPage>): Promise<boolean> {
+async function copyWithoutComments(
+  arrived: boolean,
+  ...page: Parameters<typeof copyOfPage>
+): Promise<boolean> {
   const { markdown, withoutComments } = copyOfPage(...page);
+  if (markdown === '' && !arrived) throw new Error('the page has not arrived');
   const leavesCommentsOut = withoutComments !== markdown;
   const copied =
     leavesCommentsOut &&
@@ -99,7 +103,7 @@ function usePageExport(documentPath: string, provider: HocuspocusProvider) {
 
   const copyMarkdown = (sourceHasMore: boolean) => {
     const source = provider.document.getText('source').toString();
-    copyWithoutComments(documentPath, source, sourceHasMore)
+    copyWithoutComments(provider.synced, documentPath, source, sourceHasMore)
       .then((leftCommentsOut) =>
         toast.show({
           title: t`Markdown copied`,

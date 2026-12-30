@@ -7,6 +7,7 @@ import {
 import { assetHref } from '@inkeep/openknowledge-core/utils/asset-href';
 import { afterEach, expect, test, vi } from 'vitest';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { localBrainPrincipal } from '@/lib/brain-principal';
 import { enterBrain, getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import type { DocumentListing } from '@/lib/documents-fetch';
 import { currentAssetVersionHost } from '@/lib/listed-asset-version';
@@ -16,6 +17,7 @@ import {
   readOfflineListing,
   writeOfflineListing,
 } from '@/lib/offline-listing-store';
+import { noteServerContentChanged } from '@/lib/server-content-changes';
 import { startBrainOfflinePrefetch } from './offline-prefetch';
 
 const listings = new Map<string, DocumentListEntry[]>();
@@ -35,6 +37,7 @@ vi.mock('@/lib/documents-fetch', async (importOriginal) => {
 const ACCOUNT_ID = 'usr_1';
 const SERVER = 'https://app.openknowledge.com';
 const PREFETCH_START_MS = 15_000;
+const CHANGE_DELAY_MS = 5_000;
 const PREFETCH_RERUN_MS = 30 * 60_000;
 const stops: (() => void)[] = [];
 
@@ -276,13 +279,47 @@ test('a page download that finishes after the person switched brains leaves the 
   expect(await readOfflineListing('prefetched-revisions')).toEqual(kept);
 });
 
+test('the local browser editor saves images without downloading listed or changed pages', async () => {
+  vi.stubGlobal(
+    'window',
+    Object.assign(new EventTarget(), { location: new URL('http://127.0.0.1:3000/') }),
+  );
+  setBrowserBrainId(crypto.randomUUID());
+  bindBrowserBrainPrincipal(
+    localBrainPrincipal({ id: 'sam', displayName: 'Sam', displayEmail: '', source: 'git_config' }),
+  );
+  const kept = { previous: 'epoch:7' };
+  await writeOfflineListing('prefetched-revisions', kept);
+  serveFiles();
+  listings.set('', [pageRow('notes/new'), fileRow('images/a.png', 'v1')]);
+  const download = vi.fn(async () => 'cached' as const);
+  const lock = startPrefetch(download);
+  await vi.advanceTimersByTimeAsync(PREFETCH_START_MS);
+  await passEnded(lock);
+  expect(await savedBytes('images/a.png')).toBe('images/a.png@v1');
+
+  noteServerContentChanged(['notes/new']);
+  await vi.advanceTimersByTimeAsync(CHANGE_DELAY_MS);
+  await passEnded(lock);
+
+  listings.set('', [pageRow('notes/new'), fileRow('images/a.png', 'v2')]);
+  noteServerContentChanged(undefined);
+  await vi.advanceTimersByTimeAsync(CHANGE_DELAY_MS);
+  await passEnded(lock);
+
+  expect(download).not.toHaveBeenCalled();
+  expect(await savedBytes('images/a.png')).toBe('images/a.png@v2');
+  expect(await readOfflineListing('prefetched-revisions')).toEqual(kept);
+});
+
 test('a pass that runs to its end while the brain stays shown saves its files and its record', async () => {
   const first = crypto.randomUUID();
   serveFiles();
   show(first);
   listings.set(first, [pageRow('notes/new'), fileRow('images/a.png', 'v-first')]);
 
-  const lock = startPrefetch();
+  const download = vi.fn(async () => 'cached' as const);
+  const lock = startPrefetch(download);
   await vi.advanceTimersByTimeAsync(PREFETCH_START_MS);
   await vi.waitFor(
     async () => {
@@ -294,6 +331,11 @@ test('a pass that runs to its end while the brain stays shown saves its files an
 
   expect(await readOfflineListing('prefetched-revisions')).toEqual({ 'notes/new': 'epoch:1' });
   expect(await savedBytes('images/a.png')).toBe('images/a.png@v-first');
+
+  noteServerContentChanged(['notes/changed']);
+  await vi.advanceTimersByTimeAsync(CHANGE_DELAY_MS);
+  await passEnded(lock);
+  expect(download).toHaveBeenCalledWith('notes/changed');
 });
 
 test('another window already downloading this brain leaves this one with nothing to do', async () => {
