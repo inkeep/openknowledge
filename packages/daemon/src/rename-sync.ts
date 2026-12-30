@@ -268,14 +268,8 @@ export class RenameSync {
     }
     const hash = contentHash(intent.content);
     const baseBytes = encoder.encode(intent.content);
-    const before = await this.#statHints(fromAbs);
-    const holdsBase = await this.#holdsBytes(fromAbs, baseBytes);
+    const unedited = await this.#holdsBytes(fromAbs, baseBytes);
     const source = await this.#statHints(fromAbs);
-    const unedited =
-      holdsBase &&
-      source.inode === before.inode &&
-      source.size === before.size &&
-      source.mtimeMs === before.mtimeMs;
     const known = source.inode === null ? this.#custody.readMapping(intent.key) : source;
     const identity = { inode: known?.inode ?? null, fileBirth: known?.fileBirth ?? null };
     const hints = unedited ? source : { ...NO_STAT_HINTS, ...identity };
