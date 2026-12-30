@@ -44,66 +44,153 @@ function keepsLinesBothKept(base: string, arrived: string, mine: string, both: s
   });
 }
 
-function joinCharts(base: string, arrived: string, mine: string): string {
-  const kinds = new Set([base, arrived, mine].map(diagramKind));
-  if (kinds.size > 1) return arrived;
-  const merge = mergeTextLines(base, arrived, mine, MERGE_BUDGET);
-  if (merge.kind === 'over-budget') return arrived;
-  return keepsLinesBothKept(base, arrived, mine, merge.text) ? merge.text : arrived;
+const CLOSES: Record<string, string> = { '"': '"', '|': '|', '[': ']', '(': ')', '{': '}' };
+const MARKS = /["|[\](){}]|--+[->ox]|==+[=>ox]|-\.+->?|~~~+|&/g;
+
+function linksOf(chart: string): string[] {
+  return chart.split('\n').flatMap((line) => {
+    if (line.trimStart().startsWith('%%')) return [];
+    let links = 0;
+    let shared = 0;
+    let code = '';
+    let from = 0;
+    let closer: string | undefined;
+    for (const { 0: mark, index } of line.matchAll(MARKS)) {
+      if (closer === undefined) code += line.slice(from, index);
+      from = index + mark.length;
+      if (closer !== undefined) {
+        if (mark === closer) closer = undefined;
+      } else if (mark in CLOSES) closer = CLOSES[mark];
+      else {
+        code += mark;
+        if (mark === '&') shared++;
+        else links++;
+      }
+    }
+    if (closer === undefined) code += line.slice(from);
+    return links === 0 ? [] : new Array<string>(links + shared).fill(code.replace(/\s+/g, ''));
+  });
 }
 
-class UnseenChartWrites {
-  #base = '';
-  #writes: { readonly id: ID; readonly chart: string }[] = [];
+function styledLinks(chart: string): Set<number> {
+  const styles = [...chart.matchAll(/^[ \t]*linkStyle[ \t]+(\d[\d, \t]*)/gm)];
+  return new Set(styles.flatMap(([, links]) => links.split(',').map(Number)));
+}
 
-  add(id: ID, before: string, chart: string): void {
-    if (this.#writes.at(-1)?.chart !== before) {
-      this.#base = before;
-      this.#writes = [];
-    }
-    this.#writes.push({ id, chart });
-    let kept = this.#writes.reduce((sum, write) => sum + write.chart.length, 0);
-    while (kept > MAX_KEPT_CHARS && this.#writes.length > 1) {
-      kept -= this.#writes[0].chart.length;
-      this.#seen(0);
-    }
+function stylesALostLink(both: string, arrived: string, mine: string): boolean {
+  const links = linksOf(both);
+  const sides = [arrived, mine].map((side) => ({
+    links: linksOf(side),
+    styled: styledLinks(side),
+  }));
+  return [...styledLinks(both)].some((at) => {
+    const styling = sides.filter(({ styled }) => styled.has(at));
+    return (
+      styling.length > 0 &&
+      styling.every(
+        (side) =>
+          links.length < side.links.length &&
+          side.links.slice(0, at + 1).some((link, i) => link !== links[i]),
+      )
+    );
+  });
+}
+
+function joinCharts(base: string, arrived: string, mine: string): JoinedCharts {
+  const refused = { chart: arrived, keepsMine: false };
+  const kinds = new Set([base, arrived, mine].map(diagramKind));
+  if (kinds.size > 1) return refused;
+  const merge = mergeTextLines(base, arrived, mine, MERGE_BUDGET);
+  if (merge.kind === 'over-budget') return refused;
+  const { text } = merge;
+  if (!keepsLinesBothKept(base, arrived, mine, text) || stylesALostLink(text, arrived, mine))
+    return refused;
+  return { chart: text, keepsMine: merge.kind === 'merged' || !merge.losesTheirs };
+}
+
+interface JoinedCharts {
+  readonly chart: string;
+  readonly keepsMine: boolean;
+}
+
+interface ShownChart {
+  readonly id: ID | null;
+  readonly chart: string;
+  readonly mine: boolean;
+}
+
+class ShownCharts {
+  #shown: ShownChart[] = [];
+
+  wrote(item: Item, before: string, chart: string): void {
+    if (this.#shown.at(-1)?.chart !== before)
+      this.#shown = [{ ...beforeThat(item), chart: before }];
+    this.#show({ id: item.lastId, chart, mine: true });
   }
 
-  joinedWith(arrived: Item, chart: string, store: Parameters<typeof getItem>[0]): string {
-    if (this.#writes.length === 0) return chart;
-    this.#forgetWhatWasSeen(arrived, store);
-    const last = this.#writes.at(-1);
-    if (last === undefined) return chart;
-    this.#writes = [];
-    return joinCharts(this.#base, chart, last.chart);
+  arrived(
+    item: Item,
+    before: string | undefined,
+    chart: string,
+    store: Parameters<typeof getItem>[0],
+    canWrite: boolean,
+  ): string {
+    if (this.#shown.length === 0 && before !== undefined)
+      this.#show({ ...beforeThat(item), chart: before });
+    const both = this.#joinedWith(item, chart, store);
+    if (both !== chart && !canWrite) return chart;
+    this.#show({ id: item.lastId, chart, mine: false });
+    return both;
   }
 
-  #forgetWhatWasSeen(arrived: Item, store: Parameters<typeof getItem>[0]): void {
-    let at = arrived.origin;
+  #joinedWith(arrived: Item, chart: string, store: Parameters<typeof getItem>[0]): string {
+    const missed = this.#shown.slice(this.#newestSeenBy(arrived, store));
+    const stood = missed.at(-1)?.chart ?? chart;
+    const madeOn = missed.at(0)?.chart ?? chart;
+    let withoutMine: JoinedCharts = { chart: madeOn, keepsMine: true };
+    missed.forEach((shown, at) => {
+      if (at === 0 || shown.mine) return;
+      const next = joinCharts(missed[at - 1].chart, shown.chart, withoutMine.chart);
+      withoutMine = { ...next, keepsMine: next.keepsMine && withoutMine.keepsMine };
+    });
+    if (withoutMine.keepsMine && withoutMine.chart === stood) return chart;
+    const both = joinCharts(withoutMine.chart, chart, stood);
+    if (withoutMine.keepsMine && both.keepsMine) return both.chart;
+    const all = joinCharts(madeOn, chart, stood);
+    return all.keepsMine ? all.chart : both.chart;
+  }
+
+  #newestSeenBy({ origin }: Item, store: Parameters<typeof getItem>[0]): number {
+    let at = origin;
     while (at !== null) {
       const { client, clock } = at;
       const item = getItem(store, at);
-      const seen = this.#writes.findLastIndex(
-        ({ id }) => id.client === client && id.clock <= clock && id.clock >= item.id.clock,
+      const seen = this.#shown.findLastIndex(
+        ({ id }) => id?.client === client && id.clock <= clock && id.clock >= item.id.clock,
       );
-      if (seen >= 0) {
-        this.#seen(seen);
-        return;
-      }
+      if (seen >= 0) return seen;
       at = item instanceof Item ? item.origin : null;
     }
+    return 0;
   }
 
-  #seen(index: number): void {
-    this.#base = this.#writes[index].chart;
-    this.#writes = this.#writes.slice(index + 1);
+  #show(shown: ShownChart): void {
+    this.#shown.push(shown);
+    let kept = this.#shown.reduce((sum, { chart }) => sum + chart.length, 0);
+    while (kept > MAX_KEPT_CHARS && this.#shown.length > 2) {
+      kept -= this.#shown.shift()?.chart.length ?? 0;
+    }
   }
+}
+
+function beforeThat({ left }: Item): Pick<ShownChart, 'id' | 'mine'> {
+  return { id: left?.lastId ?? null, mine: false };
 }
 
 function joinCrossedCharts(
   editor: Editor,
   view: EditorView,
-  unseen: WeakMap<XmlElement, UnseenChartWrites>,
+  shown: WeakMap<XmlElement, ShownCharts>,
 ): (() => void) | undefined {
   const sync = ySyncPositions(view.state);
   if (sync === null) return undefined;
@@ -120,15 +207,13 @@ function joinCrossedCharts(
       const item = block._map.get('props');
       const chart = chartOf(block.getAttribute('props'));
       if (item === undefined || chart === undefined) continue;
-      const writes = unseen.get(block);
+      const charts = shown.get(block) ?? new ShownCharts();
+      shown.set(block, charts);
+      const before = chartOf(change.oldValue);
       if (local) {
-        const before = chartOf(change.oldValue);
-        if (before === undefined || before === chart) continue;
-        const kept = writes ?? new UnseenChartWrites();
-        kept.add(item.lastId, before, chart);
-        unseen.set(block, kept);
-      } else if (writes !== undefined && canWrite()) {
-        const both = writes.joinedWith(item, chart, doc.store);
+        if (before !== undefined && before !== chart) charts.wrote(item, before, chart);
+      } else {
+        const both = charts.arrived(item, before, chart, doc.store, canWrite());
         if (both !== chart) joined.set(block, both);
       }
     }
@@ -158,7 +243,7 @@ export const CrossedChartEdits = Extension.create({
   name: 'crossedChartEdits',
   addProseMirrorPlugins() {
     const { editor } = this;
-    const unseen = new WeakMap<XmlElement, UnseenChartWrites>();
-    return [new Plugin({ view: (view) => ({ destroy: joinCrossedCharts(editor, view, unseen) }) })];
+    const shown = new WeakMap<XmlElement, ShownCharts>();
+    return [new Plugin({ view: (view) => ({ destroy: joinCrossedCharts(editor, view, shown) }) })];
   },
 });

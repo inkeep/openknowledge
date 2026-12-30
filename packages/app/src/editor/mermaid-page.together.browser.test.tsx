@@ -103,7 +103,26 @@ async function sharedPage({
   });
   await expect.element(page.getByText('Beta', { exact: true })).toBeVisible();
   const teammateRenames = (from: string, to: string) => renameIn(theirs, from, to);
-  return { mine, theirs, hearMe, hearTeammate, synchronize, teammateRenames };
+  return { docs, mine, theirs, hearMe, hearTeammate, synchronize, teammateRenames };
+}
+
+function windowThatLags([page]: readonly Y.Doc[]) {
+  const document = new Y.Doc();
+  document.clientID = 3;
+  Y.applyUpdate(document, Y.encodeStateAsUpdate(page));
+  const editor = new Editor({
+    extensions: [...sharedExtensions, Collaboration.configure({ document })],
+  });
+  onTestFinished(() => {
+    editor.destroy();
+    document.destroy();
+  });
+  return {
+    addsGammaIn(docs: readonly Y.Doc[]) {
+      renameIn(editor, CHART, `${CHART}\n  B --> C[Gamma]`);
+      for (const doc of docs) Y.applyUpdate(doc, Y.encodeStateAsUpdate(document), 'network');
+    },
+  };
 }
 
 async function renameBetaToBrook(within: Pick<typeof page, 'getByText'>) {
@@ -255,6 +274,48 @@ test.each([
     theirsNow: 'flowchart TD\n  A[Alpha] --> B[Beta]',
     stands: 'flowchart TD\n  A[Alpha] --> B[Brook]',
   },
+  {
+    change: 'colors the arrow to a shape that I delete',
+    start: `${CHART}\n  B --> C[Gamma]`,
+    mineNow: CHART,
+    theirsNow: `${CHART}\n  B --> C[Gamma]\n  linkStyle 1 stroke:#f00`,
+    stands: `${CHART}\n  B --> C[Gamma]\n  linkStyle 1 stroke:#f00`,
+  },
+  {
+    change: 'deletes a shape whose arrow I color',
+    start: `${CHART}\n  B --> C[Gamma]`,
+    mineNow: `${CHART}\n  B --> C[Gamma]\n  linkStyle 1 stroke:#f00`,
+    theirsNow: CHART,
+    stands: CHART,
+  },
+  {
+    change: 'colors one of two arrows in a line that I shorten',
+    start: `${CHART} & C[Gamma]`,
+    mineNow: CHART,
+    theirsNow: `${CHART} & C[Gamma]\n  linkStyle 1 stroke:#f00`,
+    stands: `${CHART} & C[Gamma]\n  linkStyle 1 stroke:#f00`,
+  },
+  {
+    change: 'colors an arrow while I shorten a name with arrows in it',
+    start: 'flowchart TD\n  A["Salt & pepper --> soup"] --> B[Beta]',
+    mineNow: 'flowchart TD\n  A["Soup"] --> B[Beta]',
+    theirsNow: 'flowchart TD\n  A["Salt & pepper --> soup"] --> B[Beta]\n  linkStyle 0 stroke:#f00',
+    stands: 'flowchart TD\n  A["Soup"] --> B[Beta]\n  linkStyle 0 stroke:#f00',
+  },
+  {
+    change: 'colors the second arrow while I delete the first',
+    start: `${CHART}\n  B --> C[Gamma]\n  %% C --> D`,
+    mineNow: 'flowchart TD\n  A[Alpha]\n  B[Beta] --> C[Gamma]\n  %% C --> D',
+    theirsNow: `${CHART}\n  B --> C[Gamma]\n  linkStyle 1 stroke:#f00\n  %% C --> D`,
+    stands: `${CHART}\n  B --> C[Gamma]\n  linkStyle 1 stroke:#f00\n  %% C --> D`,
+  },
+  {
+    change: 'renames a shape beside a colored arrow while I delete another',
+    start: `${CHART}\n  B --> C[Gamma]\n  linkStyle 0 stroke:#f00`,
+    mineNow: `${CHART}\n  linkStyle 0 stroke:#f00`,
+    theirsNow: `${CHART}\n  B --> C[Gamma]\n  linkStyle 0 stroke:#f00`.replace('Alpha', 'Anchor'),
+    stands: `${CHART}\n  linkStyle 0 stroke:#f00`.replace('Alpha', 'Anchor'),
+  },
 ])(
   'when a teammate $change at the same moment, both see a diagram that one of them could have made',
   async ({ start, mineNow, theirsNow, stands }) => {
@@ -281,6 +342,128 @@ test('a second name still on its way stays when the teammate has seen only the f
 
   const both = 'flowchart TD\n  A[Anchor] --> B[Brooklyn]';
   expect([chartIn(mine), chartIn(theirs)]).toEqual([both, both]);
+});
+
+test.each([
+  { more: 'typed no further', name: 'Brook' },
+  { more: 'typed on', name: 'Brooklyn' },
+])(
+  'a name the teammate has seen stays when an older diagram arrives after it and I have $more',
+  async ({ name }) => {
+    const { docs, mine, theirs, hearTeammate, synchronize, teammateRenames } = await sharedPage();
+    const late = windowThatLags(docs);
+    renameIn(mine, 'Beta', 'Brook');
+    synchronize();
+    teammateRenames('Alpha', 'Anchor');
+    hearTeammate();
+    if (name !== 'Brook') renameIn(mine, 'Brook', name);
+
+    late.addsGammaIn(docs);
+    synchronize();
+    synchronize();
+
+    const all = `flowchart TD\n  A[Anchor] --> B[${name}]\n  B --> C[Gamma]`;
+    expect([chartIn(mine), chartIn(theirs)]).toEqual([all, all]);
+  },
+);
+
+test.each([
+  {
+    order: 'the teammate changes my name back',
+    edits: [
+      ['mine', 'Beta', 'Brook'],
+      ['theirs', 'Brook', 'Beta'],
+    ],
+    stands: 'A[Alpha] --> B[Beta]',
+  },
+  {
+    order: 'the teammate removes the shape that I have renamed',
+    edits: [
+      ['mine', 'Beta', 'Brook'],
+      ['theirs', ' --> B[Brook]', ''],
+    ],
+    stands: 'A[Alpha]',
+  },
+  {
+    order: 'the teammate gives another name after mine',
+    edits: [
+      ['mine', 'Beta', 'Brook'],
+      ['theirs', 'Brook', 'Bay'],
+    ],
+    stands: 'A[Alpha] --> B[Bay]',
+  },
+  {
+    order: 'the teammate changes the shape around my name',
+    edits: [
+      ['mine', 'Beta', 'Brook'],
+      ['theirs', 'B[Brook]', 'B(Brook)'],
+    ],
+    stands: 'A[Alpha] --> B(Brook)',
+  },
+  {
+    order: 'I give a second name after the teammate has changed the first one back',
+    edits: [
+      ['mine', 'Beta', 'Brook'],
+      ['theirs', 'Brook', 'Beta'],
+      ['mine', 'Beta', 'Bay'],
+    ],
+    stands: 'A[Alpha] --> B[Bay]',
+  },
+  {
+    order: 'the teammate changes back one of two names that I have given',
+    edits: [
+      ['mine', 'Alpha', 'Anchor'],
+      ['mine', 'Beta', 'Brook'],
+      ['theirs', 'Brook', 'Beta'],
+    ],
+    stands: 'A[Anchor] --> B[Beta]',
+  },
+] as const)(
+  'when $order, an older diagram that arrives later changes nothing about that',
+  async ({ edits, stands }) => {
+    const { docs, mine, theirs, synchronize } = await sharedPage();
+    const late = windowThatLags(docs);
+    for (const [who, from, to] of edits) {
+      renameIn(who === 'mine' ? mine : theirs, from, to);
+      synchronize();
+    }
+
+    late.addsGammaIn(docs);
+    synchronize();
+    synchronize();
+
+    const all = `flowchart TD\n  ${stands}\n  B --> C[Gamma]`;
+    expect([chartIn(mine), chartIn(theirs)]).toEqual([all, all]);
+  },
+);
+
+test('a name that is changed back while I look at the Markdown does not return with an older diagram', async () => {
+  const { docs, mine, theirs, synchronize } = await sharedPage();
+  const late = windowThatLags(docs);
+  renameIn(mine, 'Beta', 'Brook');
+  synchronize();
+  setEditorSourceMode(mine, true);
+  renameIn(theirs, 'Brook', 'Beta');
+  synchronize();
+  setEditorSourceMode(mine, false);
+
+  late.addsGammaIn(docs);
+  synchronize();
+  synchronize();
+
+  const all = `${CHART}\n  B --> C[Gamma]`;
+  expect([chartIn(mine), chartIn(theirs)]).toEqual([all, all]);
+});
+
+test('a page where nothing was changed leaves an arriving older diagram as it is', async () => {
+  const { docs, mine, hearTeammate, teammateRenames } = await sharedPage();
+  const late = windowThatLags(docs);
+  teammateRenames('Alpha', 'Anchor');
+  hearTeammate();
+
+  late.addsGammaIn(docs.slice(0, 1));
+
+  expect(chartIn(mine)).toBe(`${CHART}\n  B --> C[Gamma]`);
 });
 
 test.each(['saw the new name', 'typed the same name'])(
