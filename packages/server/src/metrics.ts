@@ -144,6 +144,7 @@ export interface ReconciliationMetrics {
   serializeBlockMemoOutcomes: Partial<Record<SerializeBlockMemoOutcome, number>>;
   serializeBlockMemoBlocksReused: number;
   serializeBlockMemoBlocksConverted: number;
+  observerAMergesInDoubt: number;
   observerAResidualMergeRuns: number;
   observerAResidualMergeSpliceLanded: number;
   observerAResidualMergeSpliceBlockedLossy: number;
@@ -181,6 +182,7 @@ export interface ReconciliationMetrics {
   displacedVersionBackups: number;
   displacedVersionBackupFailures: number;
   reDeriveBackstopTripped: number;
+  rederivesBeforeAgentWrite: number;
   /**
    * Count of Observer A settlement checks that detected a drain settling split-brain beyond
    * `normalizeBridge` tolerance (precedent #ytext-is-truth) and enqueued a same-drain Observer B re-derive.
@@ -332,6 +334,7 @@ const counters: ReconciliationMetrics = {
   serializeBlockMemoBlocksReused: 0,
   serializeBlockMemoBlocksConverted: 0,
   mapDrivenSpliceFallback: {},
+  observerAMergesInDoubt: 0,
   observerAResidualMergeRuns: 0,
   observerAResidualMergeSpliceLanded: 0,
   observerAResidualMergeSpliceBlockedLossy: 0,
@@ -362,6 +365,7 @@ const counters: ReconciliationMetrics = {
   displacedVersionBackups: 0,
   displacedVersionBackupFailures: 0,
   reDeriveBackstopTripped: 0,
+  rederivesBeforeAgentWrite: 0,
   bridgeSplitBrainRederives: 0,
   bridgeSplitBrainRederivesSuppressed: 0,
   persistenceReconciliationFailures: 0,
@@ -636,6 +640,10 @@ export function recordSerializeBlockMemoReport(report: SerializeBlockMemoReport)
   counters.serializeBlockMemoBlocksConverted += report.convertedBlocks;
 }
 
+export function incrementObserverAMergesInDoubt(): void {
+  counters.observerAMergesInDoubt++;
+}
+
 export function incrementObserverAResidualMergeRuns(): void {
   counters.observerAResidualMergeRuns++;
 }
@@ -761,6 +769,10 @@ export function incrementDisplacedVersionBackupFailures(): void {
 
 export function incrementReDeriveBackstopTripped(): void {
   counters.reDeriveBackstopTripped++;
+}
+
+export function incrementRederivesBeforeAgentWrite(): void {
+  counters.rederivesBeforeAgentWrite++;
 }
 
 export function incrementBridgeSplitBrainRederives(): void {
@@ -1244,6 +1256,7 @@ export function resetMetrics(): void {
   counters.serializeBlockMemoOutcomes = {};
   counters.serializeBlockMemoBlocksReused = 0;
   counters.serializeBlockMemoBlocksConverted = 0;
+  counters.observerAMergesInDoubt = 0;
   counters.observerAResidualMergeRuns = 0;
   counters.observerAResidualMergeSpliceLanded = 0;
   counters.observerAResidualMergeSpliceBlockedLossy = 0;
@@ -1274,6 +1287,7 @@ export function resetMetrics(): void {
   counters.displacedVersionBackups = 0;
   counters.displacedVersionBackupFailures = 0;
   counters.reDeriveBackstopTripped = 0;
+  counters.rederivesBeforeAgentWrite = 0;
   counters.bridgeSplitBrainRederives = 0;
   counters.bridgeSplitBrainRederivesSuppressed = 0;
   counters.persistenceReconciliationFailures = 0;

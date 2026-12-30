@@ -13,6 +13,7 @@ import {
   type BridgeRaceRig,
   type CreateRigOpts,
   createBridgeRaceRig,
+  type StimulusOpts,
 } from './bridge-race-rig.test-helper.ts';
 
 const WIRED_BASE =
@@ -54,6 +55,7 @@ export interface WiredPreDrainRig {
   agentWriteWithPreDrain(
     markdown: string,
     position: 'append' | 'prepend' | 'replace' | 'patch',
+    opts?: StimulusOpts,
   ): void;
   agentUndo(scope?: 'last' | 'session' | 'count', count?: number): boolean;
   stageUnpropagatedKeystroke(): void;
@@ -110,8 +112,8 @@ export async function createWiredPreDrainRig(
         );
       }, session.origin);
     },
-    agentWriteWithPreDrain: (markdown, position) => {
-      rig.advancePastFreshness();
+    agentWriteWithPreDrain: (markdown, position, sopts) => {
+      if (sopts?.advanceFreshness !== false) rig.advancePastFreshness();
       agentWritePreDrain(document, markdown, position);
       document.transact(() => {
         applyAgentMarkdownWrite(

@@ -106,6 +106,7 @@ import {
   type SerializedEditorBody,
   serializeEditorBody,
 } from './map-driven-splice.ts';
+import { mergeCarriesEdits } from './merge-carries-edits.ts';
 import {
   incrementBridgeMergeContentGrowth,
   incrementBridgeMergeContentLoss,
@@ -117,6 +118,7 @@ import {
   incrementMapDrivenSpliceMemoSkip,
   incrementObserverAApplyLoss,
   incrementObserverADuplicationRederives,
+  incrementObserverAMergesInDoubt,
   incrementObserverAPathBFires,
   incrementObserverAResidualMergeRuns,
   incrementObserverAResidualMergeSpliceBlockedLossy,
@@ -125,6 +127,7 @@ import {
   incrementProducerGuardFires,
   incrementProducerGuardFiresSuppressed,
   incrementReDeriveBackstopTripped,
+  incrementRederivesBeforeAgentWrite,
   incrementServerObserverError,
   incrementServerObserverFire,
   type MapDrivenSpliceFallbackReason,
@@ -830,6 +833,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   const deferGuardEnabled = opts.deferGuardEnabled !== false;
   let lastConvergedFragmentMd = '';
   let fragmentMutatedSinceConverge = false;
+  let textLacksPageEdits = false;
   let consecutiveDeriveTimingDefers = 0;
   let pendingDuplicationRecovery = false;
   let pendingSplitBrainRederive = false;
@@ -1130,6 +1134,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   const recordConvergedFragment = (canonical: string): void => {
     lastConvergedFragmentMd = canonical;
     fragmentMutatedSinceConverge = false;
+    textLacksPageEdits = false;
     consecutiveDeriveTimingDefers = 0;
   };
 
@@ -1599,13 +1604,12 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
               );
           const projectMerged = (merged: string): string =>
             byteOrderMark + boundarySpace.unproject(merged, sourceText);
+          const source = boundarySpace.project(sourceText);
           const mergeThreeWayFn = opts.mergeThreeWay ?? mergeThreeWay;
           let mergedText: string;
           let loss: BridgeMergeContentLossError | undefined;
           try {
-            mergedText = landResidualMerge(
-              projectMerged(mergeThreeWayFn(base, pageText, boundarySpace.project(sourceText))),
-            );
+            mergedText = landResidualMerge(projectMerged(mergeThreeWayFn(base, pageText, source)));
           } catch (mergeErr) {
             if (!(mergeErr instanceof BridgeMergeContentLossError)) throw mergeErr;
             const writesUnwrittenEdits = transactions?.length === 0;
@@ -1635,7 +1639,13 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
               });
             }
           }
+          const merged = boundarySpace.project(unmarked(mergedText));
+          if (!loss && !mergeCarriesEdits({ base, page: pageText, source, merged })) {
+            textLacksPageEdits = true;
+            telemetry.effect(() => incrementObserverAMergesInDoubt());
+          }
           if (loss) {
+            textLacksPageEdits = true;
             handleBridgeMergeLoss(loss);
             if (shouldRethrowBridgeMergeLoss()) throw loss;
             if (beforePublication) {
@@ -1710,6 +1720,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       }
 
       if (settlesSplitBrainChecked(appliedYText, md, normMd, normApplied)) {
+        textLacksPageEdits ||= mergedText === null;
         if (appliedYText === preMergeBaseline) recordDivergedAttachBaselines(md);
         textDirty = true;
         recordSplitBrainRederive('post-merge');
@@ -1731,6 +1742,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         if (beforePublication) return false;
         if (settlesSplitBrainChecked(ytext.toString(), recoveryMd)) {
           recordSplitBrainRecoveryBaselines(recoveryMd);
+          textLacksPageEdits = true;
           textDirty = true;
           recordSplitBrainRederive('error-recovery');
         } else {
@@ -2034,11 +2046,11 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     }
   };
 
-  const printsTheSame = (): boolean => {
+  const fragmentPrintsAs = (md: string): boolean => {
     try {
       const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).toJSON();
       const body = mdManager.serialize(page);
-      return composeDerivedBodyMd(readCurrentFm(), body).md === lastConvergedFragmentMd;
+      return composeDerivedBodyMd(readCurrentFm(), body).md === md;
     } catch {
       return false;
     }
@@ -2095,7 +2107,12 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             ),
           );
 
-        if (awaitsSpelling(doc) && xmlDirty && !textDirty && printsTheSame()) {
+        if (
+          awaitsSpelling(doc) &&
+          xmlDirty &&
+          !textDirty &&
+          fragmentPrintsAs(lastConvergedFragmentMd)
+        ) {
           xmlDirty = false;
           fragmentMutatedSinceConverge = false;
         }
@@ -2152,9 +2169,26 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   doc.on('afterAllTransactions', afterAll);
   const detachQuiescence = telemetry.enabled ? attachQuiescenceTracker(doc) : () => {};
 
+  const deriveUnchangedFragment = (): void => {
+    if (
+      !(fragmentMutatedSinceConverge || pendingSplitBrainRederive) ||
+      textLacksPageEdits ||
+      !settlesSplitBrainChecked(ytext.toString(), lastSyncedCanonicalMd) ||
+      !fragmentPrintsAs(lastSyncedCanonicalMd)
+    )
+      return;
+    recordConvergedFragment(lastSyncedCanonicalMd);
+    xmlDirty = false;
+    textDirty = true;
+    pendingSplitBrainRederive = true;
+    telemetry.effect(() => incrementRederivesBeforeAgentWrite());
+    afterAll(doc, []);
+  };
+
   const preDrainController: PreDrainController = {
     preDrain(op: PreDrainOpInput): PreDrainVerdict {
       if (!preDrainEnabled) return { preDrain: false, reason: 'skip-disabled' };
+      deriveUnchangedFragment();
       if (!fragmentMutatedSinceConverge) return { preDrain: false, reason: 'skip-no-pending' };
 
       try {
@@ -2244,6 +2278,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   bridgeSettlementProbes.set(doc, {
     settlePendingFragment: () => {
       if (escapedFailure) return false;
+      deriveUnchangedFragment();
       if (
         (xmlDirty ||
           textDirty ||

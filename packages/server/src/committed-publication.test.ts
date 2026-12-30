@@ -8,13 +8,14 @@ import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-ti
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { withDerivedFragment } from './bash/commit-staged.ts';
-import { createBridgeRaceRig } from './bridge-race-rig.test-helper.ts';
+import { type BridgeRaceRig, createBridgeRaceRig } from './bridge-race-rig.test-helper.ts';
 import { fragmentHasCommentThreadMark } from './comments/mark-bridge.ts';
 import { applyCommittedPublication, pairedStagedWritePublisher } from './committed-publication.ts';
 import { plainText, plainTextsContaining, xmlTextContaining } from './fragment-text.test-helper.ts';
 import { mdManager, schema } from './md-manager.ts';
 import { getMetrics } from './metrics.ts';
 import {
+  getPreDrainController,
   type PairedWriteOrigin,
   settlePendingFragmentForPublication,
   setupServerObservers,
@@ -566,6 +567,265 @@ describe('a staged write over a pending keystroke', () => {
     expect(settlePendingFragmentForPublication(rig.doc)).toBe(true);
 
     expect(rig.ytext.toString()).toBe(before.replace('Say this', 'Say that'));
+  });
+
+  test.each([
+    ['and the page is edited once more', true],
+    ['and that is the last edit', false],
+  ])(
+    'words that Markdown adds to a line just changed on the page stay when an agent writes in the shell, %s',
+    (_, editsPageAgain) => {
+      const rig = createBridgeRaceRig({ documentPath: 'pending' });
+      cleanups.push(rig.cleanup);
+      const soon = { advanceFreshness: false };
+      const typeAtEndOf = (index: number, words: string) =>
+        rig.stimulus(
+          'page',
+          () => {
+            const text = (rig.xmlFragment.get(index) as Y.XmlElement).get(0) as Y.XmlText;
+            text.insert(text.length, words);
+          },
+          soon,
+        );
+      rig.seedSource('Shared line\n\nLast\n');
+      rig.externalYtextEdit('markdown', (source) => source.insert(source.length, '\nTail.\n'));
+      typeAtEndOf(0, ' page');
+      rig.externalYtextEdit(
+        'same line',
+        (source) => source.insert('Shared'.length, ' Markdown'),
+        soon,
+      );
+      if (editsPageAgain) typeAtEndOf(1, ' words');
+      const staged = stageSourceEdit(rig.doc, (source) =>
+        source.insert(source.length, '\nShell.\n'),
+      );
+
+      expect(settlePendingFragmentForPublication(rig.doc)).toBe(true);
+      const publish = pairedStagedWritePublisher(undefined)(rig.doc, 'pending', {
+        origin: WRITER_ORIGIN,
+      });
+      if (!publish) throw new Error('expected the settled page to publish paired');
+      publish(staged);
+
+      const last = editsPageAgain ? 'Last words' : 'Last';
+      const both = `Shared Markdown line page\n\n${last}\n\nTail.\n\nShell.\n`;
+      expect(rig.ytext.toString()).toBe(both);
+      expect(rig.serializeFragment()).toBe(both);
+    },
+  );
+
+  test.each([
+    ['with Windows line ends', 'Shared line\r\n\r\nLast\r\n'],
+    ['that begins with empty lines', '\n\nShared line\n\nLast\n'],
+  ])(
+    'words that Markdown adds to a line stay when an agent writes in the shell to a page %s that gained a paragraph',
+    (_, written) => {
+      const rig = createBridgeRaceRig({ documentPath: 'pending' });
+      cleanups.push(rig.cleanup);
+      const soon = { advanceFreshness: false };
+      rig.seedSource(written);
+      const shared = rig.xmlFragment.length - 2;
+      rig.externalYtextEdit('markdown', (source) => source.insert(source.length, '\nTail.\n'));
+      rig.stimulus(
+        'page',
+        () => {
+          const text = (rig.xmlFragment.get(shared) as Y.XmlElement).get(0) as Y.XmlText;
+          text.insert(text.length, ' page');
+        },
+        soon,
+      );
+      rig.externalYtextEdit(
+        'same line',
+        (source) => source.insert(source.toString().indexOf(' line'), ' Markdown'),
+        soon,
+      );
+      const paragraph = new Y.XmlElement('paragraph');
+      paragraph.insert(0, [new Y.XmlText('New.')]);
+      rig.stimulus('page', () => rig.xmlFragment.insert(0, [paragraph]), soon);
+
+      expect(settlePendingFragmentForPublication(rig.doc)).toBe(true);
+
+      for (const words of ['New.', 'Shared Markdown line page']) {
+        expect(rig.serializeFragment()).toContain(words);
+        expect(rig.ytext.toString()).toContain(words);
+      }
+    },
+  );
+
+  test.each<[string, (doc: Y.Doc) => boolean | undefined, (boolean | undefined)[]]>([
+    ['a write in the shell', settlePendingFragmentForPublication, [false, true]],
+    [
+      "an agent's append",
+      (doc) => {
+        getPreDrainController(doc)?.preDrain({ kind: 'agent-write', writeKind: 'append' });
+        return undefined;
+      },
+      [undefined, undefined],
+    ],
+  ])(
+    'a page that fails to follow its Markdown before %s takes no word from it, and follows before the next one',
+    (_way, isReadyFor, [whileFailing, afterwards]) => {
+      const rig = createBridgeRaceRig({ documentPath: 'pending' });
+      cleanups.push(rig.cleanup);
+      rig.seedSource('$$\nx^2\n$$\n\nShared line\n');
+      const changeBoth = () => {
+        rig.ytext.insert(rig.ytext.toString().indexOf(' line'), ' Markdown');
+        const text = (rig.xmlFragment.get(1) as Y.XmlElement).get(0) as Y.XmlText;
+        text.insert(text.length, ' page');
+      };
+      rig.stimulus('one update', () => rig.doc.transact(changeBoth), { advanceFreshness: false });
+      const both = '$$\nx^2\n$$\n\nShared Markdown line page\n';
+      expect(rig.ytext.toString()).toBe(both);
+      expect(rig.serializeFragment()).not.toBe(both);
+
+      const failing = vi.spyOn(rig.mdManager, 'parseWithFallback').mockImplementation(() => {
+        throw new Error('The reader failed.');
+      });
+      expect(isReadyFor(rig.doc)).toBe(whileFailing);
+      failing.mockRestore();
+      expect(rig.ytext.toString()).toBe(both);
+      expect(rig.serializeFragment()).not.toBe(both);
+
+      expect(isReadyFor(rig.doc)).toBe(afterwards);
+      expect(rig.serializeFragment()).toBe(both);
+      expect(rig.ytext.toString()).toBe(both);
+    },
+  );
+
+  test.each([
+    ['a callout', '<Callout>\n\nNote.\n\n</Callout>'],
+    ['a formula', '$$\nx^2\n$$'],
+    ['a picture', '![Map](map.png)'],
+  ])(
+    'all that Markdown gained since one update changed it and the page stays when an agent writes in the shell, beside %s',
+    (_, component) => {
+      const rig = createBridgeRaceRig({ documentPath: 'pending' });
+      cleanups.push(rig.cleanup);
+      const soon = { advanceFreshness: false };
+      const addInMarkdown = (words: string) =>
+        rig.ytext.insert(rig.ytext.toString().indexOf(' line'), words);
+      rig.seedSource(`${component}\n\nShared line\n`);
+      const changeBoth = () => {
+        addInMarkdown(' Markdown');
+        const text = (rig.xmlFragment.get(1) as Y.XmlElement).get(0) as Y.XmlText;
+        text.insert(text.length, ' page');
+      };
+      rig.stimulus('one update', () => rig.doc.transact(changeBoth), soon);
+      rig.externalYtextEdit('markdown', () => addInMarkdown(' later'), soon);
+      const staged = stageSourceEdit(rig.doc, (source) =>
+        source.insert(source.length, '\nShell.\n'),
+      );
+
+      expect(settlePendingFragmentForPublication(rig.doc)).toBe(true);
+      pairedStagedWritePublisher(undefined)(rig.doc, 'pending', { origin: WRITER_ORIGIN })?.(
+        staged,
+      );
+
+      const both = `${component}\n\nShared Markdown later line page\n\nShell.\n`;
+      expect(rig.ytext.toString()).toBe(both);
+      expect(rig.serializeFragment()).toBe(both);
+    },
+  );
+
+  describe('words that stand only on the page stay there when an agent writes in the shell', () => {
+    const soon = { advanceFreshness: false };
+    const typeAfter = (rig: BridgeRaceRig, index: number, line: string, words: string) => {
+      const text = (rig.xmlFragment.get(index) as Y.XmlElement).get(0) as Y.XmlText;
+      text.insert(text.toString().indexOf(line) + line.length, words);
+    };
+    const failOnce = (rig: BridgeRaceRig, edit: () => void) => {
+      const failing = vi.spyOn(rig.mdManager, 'serialize').mockImplementationOnce(() => {
+        throw new Error('The serializer failed once.');
+      });
+      rig.stimulus('page', edit, soon);
+      failing.mockRestore();
+    };
+
+    test('because Markdown replaced their line and a later page edit was saved', () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      vi.stubEnv('OK_RETHROW_BRIDGE_LOSS', undefined);
+      const rig = createBridgeRaceRig({ documentPath: 'pending' });
+      cleanups.push(rig.cleanup, () => vi.unstubAllEnvs());
+      rig.seedSource('Old\n\nLast\n');
+      rig.externalYtextEdit('markdown', (source) => source.insert('Old'.length, ' line'));
+      rig.stimulus('page', () => typeAfter(rig, 0, 'Old line', ' here'), soon);
+      rig.externalYtextEdit(
+        'replace the line',
+        (source) => {
+          source.delete(0, 'Old line here'.length);
+          source.insert(0, 'Changed');
+        },
+        soon,
+      );
+      rig.stimulus('page', () => typeAfter(rig, 0, 'Old line', ' moss'), soon);
+      rig.stimulus('page', () => typeAfter(rig, 1, 'Last', ' words'), soon);
+      expect(rig.ytext.toString()).toBe('Changed\n\nLast words\n');
+
+      settlePendingFragmentForPublication(rig.doc);
+
+      expect(rig.serializeFragment()).toBe('Old line moss here\n\nLast words\n');
+
+      rig.externalYtextEdit('markdown', (source) => source.insert('Old line'.length, ' green'));
+      rig.stimulus('page', () => typeAfter(rig, 0, 'here', ' too'), soon);
+      rig.externalYtextEdit('markdown', (source) => source.insert('Old'.length, ' long'), soon);
+      settlePendingFragmentForPublication(rig.doc);
+
+      const both = 'Old long line green moss here too\n\nLast words\n';
+      expect(rig.ytext.toString()).toBe(both);
+      expect(rig.serializeFragment()).toBe(both);
+    });
+
+    test.each([
+      ['a word', 'We ship the plan', [' ship', ''], 'We send the plan yes'],
+      ['a new heading', 'We ship the plan', ['We ship', 'So We ship'], '## We ship the plan yes'],
+      ['new bold', 'Call the bank now', ['bank', 'bank right'], 'Call the **bank** now yes'],
+    ] as const)(
+      'because a merge damaged %s beside words that Markdown changed',
+      (_what, line, [from, to], page) => {
+        const rig = createBridgeRaceRig({ documentPath: 'pending' });
+        cleanups.push(rig.cleanup);
+        rig.seedSource(`${line}\n`);
+        rig.externalYtextEdit('markdown', (source) => source.insert(source.length, '\nTail\n'));
+        rig.editFragment(`${line} yes\n\nTail\n`, soon);
+        rig.externalYtextEdit(
+          'markdown',
+          (source) => {
+            const at = source.toString().indexOf(from);
+            source.delete(at, from.length);
+            source.insert(at, to);
+          },
+          soon,
+        );
+        const doubtsBefore = getMetrics().observerAMergesInDoubt;
+        rig.editFragment(`${page}\n\nTail\n`, soon);
+        expect(getMetrics().observerAMergesInDoubt).toBe(doubtsBefore + 1);
+
+        settlePendingFragmentForPublication(rig.doc);
+
+        expect(rig.serializeFragment()).toBe(`${page}\n\nTail\n`);
+      },
+    );
+
+    test.each([
+      ['once', failOnce],
+      ['twice', (rig: BridgeRaceRig, edit: () => void) => rig.whileSerializerFails('page', edit)],
+    ])('because saving them failed %s', (_, fail) => {
+      const rig = createBridgeRaceRig({ documentPath: 'pending' });
+      cleanups.push(rig.cleanup);
+      rig.seedSource('Shared line\n\nLast\n');
+      rig.externalYtextEdit('markdown', (source) => source.insert(source.length, '\nTail.\n'));
+      fail(rig, () => typeAfter(rig, 0, 'Shared line', ' moss'));
+      rig.externalYtextEdit(
+        'markdown',
+        (source) => source.insert(source.length, '\nMore.\n'),
+        soon,
+      );
+      expect(rig.ytext.toString()).toBe('Shared line\n\nLast\n\nTail.\n\nMore.\n');
+
+      settlePendingFragmentForPublication(rig.doc);
+
+      expect(rig.serializeFragment()).toContain('Shared line moss');
+    });
   });
 
   test('a saved trailing space on a paragraph leaves the page ready for a shell write', ({

@@ -3,15 +3,32 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import { createDeriveLossReporter } from './bridge-loss-detector.ts';
 import { LossCaptureRing, lossCaptureCurrentPath, parseLossCaptureLines } from './loss-capture.ts';
 import {
   createWiredPreDrainRig,
   WIRED_PENDING_LINE,
   WIRED_STALE_LINE,
+  type WiredPreDrainRig,
 } from './pre-drain-wired.test-helper.ts';
 import { getPreDrainController, OBSERVER_SYNC_ORIGIN } from './server-observers.ts';
+
+function typeParagraph(rig: WiredPreDrainRig, words: string): void {
+  rig.rig.stimulus(
+    'page',
+    () => {
+      const paragraph = new Y.XmlElement('paragraph');
+      paragraph.insert(0, [new Y.XmlText(words)]);
+      rig.rig.xmlFragment.push([paragraph]);
+    },
+    { advanceFreshness: false },
+  );
+}
+
+function typeInMarkdown(rig: WiredPreDrainRig, type: (text: Y.Text) => void): void {
+  rig.rig.externalYtextEdit('markdown', type, { advanceFreshness: false });
+}
 
 describe('pre-drain paired-vector arms (H15)', () => {
   beforeEach(() => {
@@ -95,6 +112,98 @@ describe('pre-drain paired-vector arms (H15)', () => {
       await rig.cleanup();
     }
   });
+
+  test.each([
+    ['a space at the end', 'Pasted words '],
+    ['a tab at the end', 'Pasted words\t'],
+    ['a tab after a list marker', '-\tPasted words'],
+    ['an indented list', '  - Pasted words'],
+    ['a hard break and a space at the end', 'Pasted  \nwords '],
+  ])(
+    'a line typed in Markdown is in both copies once an agent writes, beside %s',
+    async (_, pasted) => {
+      const rig = await createWiredPreDrainRig({ documentPath: 'spelling.md', base: 'First.\n' });
+      try {
+        rig.rig.externalYtextEdit('paste', (text) => text.insert(text.length, `\n${pasted}\n`));
+        rig.agentWriteWithPreDrain('From the tool.\n', 'append', { advanceFreshness: false });
+        typeParagraph(rig, 'Typed on the page.');
+        typeInMarkdown(rig, (text) => text.insert(text.length, '\n\nTyped in Markdown.\n'));
+        typeParagraph(rig, 'Typed next.');
+        rig.agentWriteWithPreDrain('Another from the tool.\n', 'append');
+
+        const inBoth = [
+          'Typed on the page.',
+          'Typed in Markdown.',
+          'Typed next.',
+          'Another from the tool.',
+        ];
+        for (const words of inBoth) {
+          expect(rig.ytextString()).toContain(words);
+          expect(rig.serializeFragment()).toContain(words);
+        }
+      } finally {
+        await rig.cleanup();
+      }
+    },
+  );
+
+  test('words that Markdown adds to a line just changed on the page survive an agent append', async () => {
+    const rig = await createWiredPreDrainRig({
+      documentPath: 'same-line.md',
+      base: 'Shared line\n\nLast\n',
+    });
+    const typeAtEndOf = (index: number, words: string) =>
+      rig.rig.stimulus(
+        'page',
+        () => {
+          const text = (rig.rig.xmlFragment.get(index) as Y.XmlElement).get(0) as Y.XmlText;
+          text.insert(text.length, words);
+        },
+        { advanceFreshness: false },
+      );
+    try {
+      typeInMarkdown(rig, (text) => text.insert(text.length, '\nTyped in Markdown.\n'));
+      typeAtEndOf(0, ' page');
+      typeInMarkdown(rig, (text) => text.insert('Shared'.length, ' Markdown'));
+      typeAtEndOf(1, ' words');
+      rig.agentWriteWithPreDrain('From the tool.\n', 'append');
+
+      for (const words of ['Shared Markdown line page', 'Last words', 'From the tool.']) {
+        expect(rig.ytextString()).toContain(words);
+        expect(rig.serializeFragment()).toContain(words);
+      }
+    } finally {
+      await rig.cleanup();
+    }
+  });
+
+  test.each([
+    ['typed above the list', 0, 'Shopping list\n\n- Milk\n- Bread\n'],
+    ['put one item under the other', 1, 'Shopping\n\n- Milk\n  - Bread\n'],
+  ])(
+    'a list written with an indent stays as the page shows it once an agent writes, after somebody %s',
+    async (_edit, laterEdits, shown) => {
+      const soon = { advanceFreshness: false };
+      const rig = await createWiredPreDrainRig({ documentPath: 'list.md', base: 'Empty\n' });
+      try {
+        rig.rig.seedSource('Shopping\n\n  - Milk\n  - Bread\n\nNotes\n');
+        typeInMarkdown(rig, (text) => text.insert(text.length - 1, ' one'));
+        rig.agentWriteWithPreDrain('From the agent.\n', 'append', soon);
+        rig.rig.editFragment(`${shown}\nNotes one\n\nFrom the agent.\n`, soon);
+        for (let edit = 0; edit < laterEdits; edit += 1)
+          typeInMarkdown(rig, (text) => text.insert(text.length - 1, ' More.'));
+
+        rig.agentWriteWithPreDrain('Again from the agent.\n', 'append', soon);
+
+        expect(rig.serializeFragment()).toContain(shown);
+        expect(rig.serializeFragment()).toContain('Again from the agent.');
+        const reopened = rig.rig.mdManager.parse(rig.ytextString());
+        expect(rig.rig.mdManager.serialize(reopened)).toBe(rig.serializeFragment());
+      } finally {
+        await rig.cleanup();
+      }
+    },
+  );
 
   test('kill-switch OFF: the cross-block keystroke is NOT flushed (left for the floor)', async () => {
     const rig = await createWiredPreDrainRig({
@@ -212,7 +321,15 @@ describe('pre-drain frontmatter-ambiguity decline', () => {
       rig.rig.externalYtextEdit('poke', (yt) => {
         yt.insert(yt.length, 'trailing\n');
       });
-      rig.rig.editFragment('---\n\nx\n\n---\n\nseed body\n', { advanceFreshness: false });
+      rig.rig.whileSerializerFails('rule pair', () => {
+        const between = new Y.XmlElement('paragraph');
+        between.insert(0, [new Y.XmlText('x')]);
+        rig.rig.xmlFragment.insert(0, [
+          new Y.XmlElement('thematicBreak'),
+          between,
+          new Y.XmlElement('thematicBreak'),
+        ]);
+      });
 
       const pending = rig.serializeFragment();
       expect(pending.startsWith('---')).toBe(true);
