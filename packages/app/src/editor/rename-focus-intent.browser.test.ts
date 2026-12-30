@@ -1,6 +1,8 @@
 import { EditorView } from '@codemirror/view';
 import { HocuspocusProvider } from '@hocuspocus/provider';
-import { Editor, isMacOS, type JSONContent } from '@tiptap/core';
+import { LIFECYCLE_ROOT, LINEAGE_DOC_ID_KEY } from '@inkeep/openknowledge-core';
+import { Editor, type Extensions, isMacOS, type JSONContent } from '@tiptap/core';
+import Collaboration from '@tiptap/extension-collaboration';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
@@ -18,6 +20,7 @@ import { OK_INTERNAL_CLIPBOARD_MIME } from './clipboard/comment-scrub';
 import { installPasteWithoutFormattingMenuRoute } from './clipboard/plain-paste-request';
 import { createSourceClipboardExtension } from './clipboard/source-clipboard';
 import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports';
+import { setEditorDocument } from './extensions/doc-context';
 import { fullPageCmCommands } from './full-page-cm-commands';
 import { registerFullPageCmView, unregisterFullPageCmView } from './full-page-cm-views';
 import {
@@ -46,6 +49,7 @@ import {
   moveCreatedFileFocus,
   publishRenameFocusIdentity,
   resolveExplicitRenameFocus,
+  takeWaitingFocusAlong,
 } from './rename-focus-intent';
 import { dropTargetsSlideDeck } from './sidebar-drop-source';
 import { sourceModeSetup } from './source-mode-setup';
@@ -244,16 +248,39 @@ function editorDom(): HTMLDivElement {
   return element;
 }
 
-function openPage(documentPath: string): Editor {
+function openPage(documentPath: string, extensions: Extensions = [StarterKit]): Editor {
   const host = document.createElement('div');
   host.setAttribute('data-ok-activity-host', documentPath);
   document.body.append(host);
-  const editor = new Editor({ element: host, extensions: [StarterKit] });
+  const editor = new Editor({ element: host, extensions });
   registerEditor(documentPath, editor);
   onTestFinished(() => {
     unregisterEditor(documentPath, editor);
     editor.destroy();
   });
+  return editor;
+}
+
+function storedPage(id: string, written = ''): Y.Doc {
+  const stored = new Y.Doc();
+  stored.getMap(LIFECYCLE_ROOT).set(LINEAGE_DOC_ID_KEY, id);
+  stored.getText('source').insert(0, written);
+  const paragraph = new Y.XmlElement('paragraph');
+  paragraph.insert(0, [new Y.XmlText(written)]);
+  stored.getXmlFragment('default').insert(0, [paragraph]);
+  onTestFinished(() => stored.destroy());
+  return stored;
+}
+
+function openStoredPage(documentPath: string, stored: Y.Doc): Editor {
+  const document = new Y.Doc();
+  Y.applyUpdate(document, Y.encodeStateAsUpdate(stored));
+  const editor = openPage(documentPath, [
+    StarterKit.configure({ undoRedo: false }),
+    Collaboration.configure({ document }),
+  ]);
+  setEditorDocument(editor, document);
+  onTestFinished(() => document.destroy());
   return editor;
 }
 
@@ -283,31 +310,32 @@ async function openPageWithClipboard(documentPath: string): Promise<Editor> {
   return editor;
 }
 
-function takeSourceCursor(written = '') {
-  const provider = new HocuspocusProvider({ ...UNCONNECTED_SOCKET, name: 'New.md' });
+function takeSourceCursor(written: string | Y.Doc = '', documentPath = 'New.md') {
+  const provider = new HocuspocusProvider({ ...UNCONNECTED_SOCKET, name: documentPath });
   const source = provider.document.getText('source');
-  source.insert(0, written);
+  if (typeof written === 'string') source.insert(0, written);
+  else Y.applyUpdate(provider.document, Y.encodeStateAsUpdate(written));
   const undoManager = new Y.UndoManager(source, { captureTimeout: Number.POSITIVE_INFINITY });
   const view = new EditorView({
     parent: document.body,
-    doc: written,
+    doc: source.toString(),
     extensions: [
       sourceModeSetup,
       markdownSourceCollab(source, undoManager),
       dropTargetsSlideDeck,
-      sourceUploads.of({ documentPath: 'New.md', undoManager, singleFile: false, provider }),
+      sourceUploads.of({ documentPath, undoManager, singleFile: false, provider }),
       createSourceClipboardExtension(),
     ],
   });
-  registerFullPageCmView('New.md', view, 'sourceEditor', fullPageCmCommands);
+  registerFullPageCmView(documentPath, view, 'sourceEditor', fullPageCmCommands);
   onTestFinished(() => {
-    unregisterFullPageCmView('New.md', view);
+    unregisterFullPageCmView(documentPath, view);
     view.destroy();
     provider.destroy();
     provider.document.destroy();
   });
-  publishRenameFocusIdentity({ documentPath: 'New.md', mode: 'source' });
-  claimRenameFocus('New.md', 'source', true, {}, view.contentDOM, true, () => view.focus());
+  publishRenameFocusIdentity({ documentPath, mode: 'source' });
+  claimRenameFocus(documentPath, 'source', true, {}, view.contentDOM, true, () => view.focus());
   return view;
 }
 
@@ -594,6 +622,74 @@ describe('rename focus handoff', () => {
     expect(claimRenameFocus('new', 'source', true, {}, document.body, true, () => {})).toBe(false);
   });
 });
+
+describe.each(['wysiwyg', 'source'] as const)(
+  'another page opens under the name that a renamed page had in between (%s)',
+  (mode) => {
+    const BEFORE = 'Meet at ';
+    const AFTER = ' today.';
+
+    function open(documentPath: string, stored: Y.Doc) {
+      if (mode === 'source') {
+        const view = takeSourceCursor(stored, documentPath);
+        const leave = () => {
+          unregisterFullPageCmView(documentPath, view);
+          view.destroy();
+        };
+        const caretTo = (anchor: number) => view.dispatch({ selection: { anchor } });
+        return { dom: view.contentDOM, text: () => view.state.doc.toString(), leave, caretTo };
+      }
+      const editor = takeTheCursor(documentPath, openStoredPage(documentPath, stored));
+      const leave = () => {
+        unregisterEditor(documentPath, editor);
+        editor.destroy();
+      };
+      const caretTo = (offset: number) => editor.commands.setTextSelection(offset + 1);
+      return { dom: editor.view.dom, text: () => editor.getText(), leave, caretTo };
+    }
+
+    async function typeWhileRenamed() {
+      const renamed = storedPage('renamed', BEFORE + AFTER);
+      const page = open('draft.md', renamed);
+      page.dom.focus();
+      page.caretTo(BEFORE.length);
+      beginDomOwnedRenameFocus('draft.md', 'proposal.md');
+      page.leave();
+      await userEvent.keyboard('no');
+      return renamed;
+    }
+
+    test('the cursor and every letter go on to the renamed page', async () => {
+      const renamed = await typeWhileRenamed();
+      const other = open('proposal.md', storedPage('other'));
+      expect(other.dom.contains(document.activeElement)).toBe(false);
+      await userEvent.keyboard('o');
+      expect(other.text()).toBe('');
+
+      takeWaitingFocusAlong('proposal.md', 'final.md');
+      const page = open('final.md', renamed);
+      await userEvent.keyboard('n');
+      expect(page.text()).toBe(`${BEFORE}noon${AFTER}`);
+      expect(other.text()).toBe('');
+    });
+
+    test('after Escape the letters still wait for the renamed page', async () => {
+      const renamed = await typeWhileRenamed();
+      await userEvent.keyboard('{Escape}');
+      expect(open('proposal.md', storedPage('other')).text()).toBe('');
+      expect(open('final.md', renamed).text()).toBe(`${BEFORE}no${AFTER}`);
+    });
+
+    test('a click into the other page types there and leaves the waiting letters to theirs', async () => {
+      const renamed = await typeWhileRenamed();
+      const other = open('proposal.md', storedPage('other'));
+      await userEvent.click(other.dom);
+      await userEvent.keyboard('yes');
+      expect(other.text()).toBe('yes');
+      expect(open('final.md', renamed).text()).toBe(`${BEFORE}no${AFTER}`);
+    });
+  },
+);
 
 describe('typing after clicking New tab while the page opens', () => {
   function newTabButton() {

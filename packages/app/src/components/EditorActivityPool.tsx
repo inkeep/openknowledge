@@ -1307,7 +1307,7 @@ function ActivityEntry({
                       />
                     )}
                     {pendingPresence}
-                    {warmHtml && isDualEditor ? (
+                    {warmSnapshot !== null && isDualEditor ? (
                       <WarmContentFallback
                         html={effectiveIsSourceMode ? null : warmHtml}
                         isActive={isFocusedEditor}

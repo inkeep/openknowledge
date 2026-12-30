@@ -61,6 +61,12 @@ class FakeNode {
   readonly children: FakeNode[] = [];
   readonly style = {};
   setAttribute() {}
+  checkVisibility(): boolean {
+    return true;
+  }
+  getClientRects(): readonly object[] {
+    return [{}];
+  }
   contains(node: unknown): boolean {
     return node === this || this.children.some((child) => child.contains(node));
   }
@@ -672,6 +678,19 @@ describe('what a renamed page shows until its editor is ready', () => {
     expect(peekRenameSnapshot('new-a')).toBe(snapshot);
     expect(peekRenameSnapshot('new-b')?.html).toBe('<p>b as it was</p>');
     for (const name of ['a', 'b', 'new-c']) expect(peekRenameSnapshot(name)).toBeNull();
+  });
+
+  test('is no picture of an editor that is not on screen, and the page keeps its selection', () => {
+    const { dom, document, select } = openWritten('unseen');
+    select(TextSelection.create(document, 2, 5));
+    vi.spyOn(dom, 'checkVisibility').mockReturnValue(false);
+
+    captureRenameSnapshots([{ fromPath: 'unseen', toPath: 'renamed' }]);
+
+    expect(peekRenameSnapshot('renamed')).toMatchObject({
+      html: null,
+      selection: { type: 'text', anchor: 2, head: 5 },
+    });
   });
 
   test('keeps how far down each page was itself, not the page on screen', () => {

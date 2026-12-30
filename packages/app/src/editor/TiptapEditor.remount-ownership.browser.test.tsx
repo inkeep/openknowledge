@@ -2,7 +2,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import type { Messages } from '@lingui/core';
 import { act, cleanup } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
-import { Activity, Suspense } from 'react';
+import { Activity, type ComponentProps, Suspense } from 'react';
 import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
@@ -18,15 +18,32 @@ import {
   useControlledTime,
 } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { registerEditor, unregisterEditor } from './active-editor';
 import { createEditorClipboard } from './clipboard';
 import { CARET_LABEL_VISIBLE_MS } from './cursor-label-visibility';
-import { __resetCacheForTests, mountTiptapEditor, type TiptapCacheEntry } from './editor-cache';
+import {
+  __resetCacheForTests,
+  __resetRenameSnapshotStore,
+  mountTiptapEditor,
+  storeRenameSnapshot,
+  type TiptapCacheEntry,
+} from './editor-cache';
 import { __resetMountPromiseCache } from './mount-promise';
+import {
+  beginDomOwnedRenameFocus,
+  clearRenameFocusIdentity,
+  publishRenameFocusIdentity,
+} from './rename-focus-intent';
 import { buildExtensionList, TiptapEditor } from './TiptapEditor';
 import { seedFragmentParagraph } from './y-fragment-seed.test-helper';
 import { toRelativePosition, ySyncPositions } from './ysync-positions';
 
 const DOC_NAME = 'remount-ownership-doc';
+
+type ClaimedFocus = Pick<
+  ComponentProps<typeof TiptapEditor>,
+  'canClaimRenameFocus' | 'renameFocusSettled'
+>;
 
 type DocumentContext = ReturnType<typeof import('./DocumentContext').useDocumentContext>;
 
@@ -101,7 +118,11 @@ describe('TiptapEditor remount over one cached editor', () => {
     entry.ydoc.destroy();
   });
 
-  function tree(mountKey: string, mode: 'visible' | 'hidden' | 'source' = 'visible') {
+  function tree(
+    mountKey: string,
+    mode: 'visible' | 'hidden' | 'source' = 'visible',
+    focus?: ClaimedFocus,
+  ) {
     return (
       <PageListProvider enabled={false}>
         <Activity mode={mode === 'hidden' ? 'hidden' : 'visible'}>
@@ -111,6 +132,7 @@ describe('TiptapEditor remount over one cached editor', () => {
               provider={entry.provider}
               isSourceMode={mode === 'source'}
               portalTarget={portalTarget}
+              {...focus}
             />
           </Suspense>
         </Activity>
@@ -118,10 +140,10 @@ describe('TiptapEditor remount over one cached editor', () => {
     );
   }
 
-  async function mount(key: string) {
+  async function mount(key: string, focus?: ClaimedFocus) {
     let view: ReturnType<typeof renderWithI18n> | undefined;
     await act(async () => {
-      view = renderWithI18n(tree(key));
+      view = renderWithI18n(tree(key, 'visible', focus));
     });
     assert(view);
     await expect.element(page.getByText('Warm destination')).toBeVisible();
@@ -224,6 +246,53 @@ describe('TiptapEditor remount over one cached editor', () => {
     expect(attachedEditorDom().isConnected).toBe(true);
     expect(portalTarget.contains(attachedEditorDom())).toBe(true);
     expect(attachedEditorDom().closest('[data-ok-editor-parking]')).toBeNull();
+  });
+
+  test('words typed right through two renames stand where one was writing, though another page left its cursor under the new name', async ({
+    onTestFinished,
+  }) => {
+    const { editor } = entry;
+    const underFirstName = new Y.Doc();
+    Y.applyUpdate(underFirstName, Y.encodeStateAsUpdate(entry.ydoc));
+    const element = document.body.appendChild(document.createElement('div'));
+    const beforeTheRename = new Editor({
+      element,
+      extensions: buildExtensionList({
+        provider: makeProvider(underFirstName),
+        clipboard: createEditorClipboard({}),
+        ctorStart: 0,
+      }),
+    });
+    registerEditor('first-name', beforeTheRename);
+    onTestFinished(() => {
+      clearRenameFocusIdentity();
+      __resetRenameSnapshotStore();
+    });
+    publishRenameFocusIdentity({ documentPath: 'first-name', mode: 'wysiwyg' });
+    beforeTheRename.commands.setTextSelection('Warm '.length + 1);
+    beforeTheRename.view.focus();
+    beginDomOwnedRenameFocus('first-name', DOC_NAME);
+    storeRenameSnapshot(DOC_NAME, {
+      html: null,
+      scrollTop: 0,
+      selection: { type: 'text', anchor: 2, head: 2 },
+    });
+    publishRenameFocusIdentity({ documentPath: DOC_NAME, mode: 'wysiwyg' });
+    unregisterEditor('first-name', beforeTheRename);
+    beforeTheRename.destroy();
+    underFirstName.destroy();
+    element.remove();
+
+    const arriving = { canClaimRenameFocus: true, renameFocusSettled: false };
+    const result = await mount('doc', arriving);
+    await userEvent.keyboard('one ');
+    await expect.poll(() => editor.getText()).toBe('Warm one destination');
+    await act(async () =>
+      result.rerender(tree('doc', 'visible', { ...arriving, renameFocusSettled: true })),
+    );
+    await userEvent.keyboard('two ');
+
+    await expect.poll(() => editor.getText()).toBe('Warm one two destination');
   });
 
   test('hiding the Activity still parks the editor, and revealing it restores the editor', async () => {

@@ -1,8 +1,17 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { cleanup } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
-import { docTabId, editorTabSessionItem, writeEditorTabSession } from '@/editor/editor-tabs';
+import {
+  addressedSession,
+  docTabId,
+  editorTabSessionItem,
+  readEditorTabSession,
+  writeEditorTabSession,
+} from '@/editor/editor-tabs';
 import { layOutEveryBlock } from '@/editor/lay-out-every-block.test-helper';
 import { localBrainScope } from '@/editor/stored-names.test-helper';
+import { documentItem } from '@/test-utils/file-items.test-helper';
 import { applyTheme, DEFAULT_THEME_CASES } from '../../tests/foundation/theme-cases.test-helper';
 import { textMeasurement } from '../../tests/foundation/theme-contrast.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
@@ -63,6 +72,7 @@ function holdDeferredRenderWhile(landing: () => boolean) {
 test('a heading picked in the panel cover focuses the page that was just split off, and a press in the pane beside it lands where it was aimed', async () => {
   localStorage.setItem('ok-doc-panel-width-v1', '600');
   onTestFinished(() => {
+    localStorage.removeItem('ok-doc-panel-width-v1');
     delete document.documentElement.dataset.colorTheme;
     document.documentElement.classList.remove('dark');
   });
@@ -270,3 +280,56 @@ test('restored pages share the row with their tabs above them, and a narrow wind
   expect(PAGES.map(lineAtTop)).toEqual(places);
   await expect.element(lineOf('delta', `${places[3]} and there`)).toBeVisible();
 });
+
+test.each([
+  { link: 'old address', address: 'plan.md' },
+  { link: 'new address', address: 'roadmap.md' },
+])(
+  'a page renamed while the app was closed is back beside the other one after a link to its $link',
+  async ({ address }) => {
+    const brainId = crypto.randomUUID();
+    const session = editorTabSessionItem(localBrainScope(brainId));
+    onTestFinished(() => {
+      session?.remove();
+    });
+    const savedPanes = () =>
+      addressedSession(readEditorTabSession(session)).panes.map(({ openTabs }) => openTabs);
+    const visit = {
+      brainId,
+      viewport: { width: 1440, height: 900 },
+      documentText: (path: string) => `Words of ${path}`,
+    };
+    const { files, served } = await openBrainWindow({
+      ...visit,
+      documents: ['plan.md', 'notes.md'],
+    });
+    served.stampsLineage = true;
+    for (const path of ['plan.md', 'notes.md']) {
+      await row(path).dblClick();
+      await expect.element(page.getByText(`Words of ${path}`)).toBeVisible();
+    }
+    await tab('plan.md').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move to new pane right' }).click();
+    await expect.element(pane(2).getByText('Words of plan.md')).toBeVisible();
+    await pane(1).getByText('Words of notes.md').click();
+    await expect.poll(savedPanes).toEqual([['notes.md'], ['plan.md']]);
+    const pool = window.__providerPool;
+    cleanup();
+    await expect.poll(() => pool?.isDisposed).toBe(true);
+
+    await openBrainWindow({
+      ...visit,
+      served,
+      address: storedDocumentPath(address),
+      documents: ['other.md'],
+      items: [
+        documentItem('notes.md', { id: files.idAt('notes.md') }),
+        documentItem('roadmap.md', { id: files.idAt('plan.md') }),
+      ],
+    });
+
+    await expect.element(pane(2).getByText('Words of plan.md')).toBeVisible();
+    await expect.element(tab('roadmap.md').first()).toBeVisible();
+    await expect.element(tab('notes.md').first()).toBeVisible();
+  },
+);

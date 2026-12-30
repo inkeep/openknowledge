@@ -140,7 +140,10 @@ function holdRenamePersistence() {
   const { promise: held, resolve: release } = Promise.withResolvers<void>();
   const persistence = vi
     .spyOn(ProviderPool.prototype, 'renameAndClearPersistence')
-    .mockImplementation(() => held);
+    .mockImplementation(async (_from, _to, beforeSourceCloses) => {
+      await held;
+      beforeSourceCloses?.();
+    });
   onTestFinished(() => release());
   return { persistence, release };
 }
@@ -267,7 +270,7 @@ test.each([
       hadOpenProvider: true,
       hadSynced: true,
     });
-    expect(persistence).toHaveBeenCalledWith(DRAFT, FINAL);
+    expect(persistence).toHaveBeenCalledWith(DRAFT, FINAL, expect.any(Function));
     await click(button);
     await waitFor(() => expect(screen.getByTestId('active-tab').textContent).toBe(shown));
     expect(screen.getByTestId('open-tabs').textContent).not.toContain(docTabId(FINAL));

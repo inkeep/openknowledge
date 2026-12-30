@@ -25,6 +25,7 @@ export interface LocalRemovalReconciliation {
 }
 
 interface AuthRenameReconciliation {
+  documentId?: string;
   fromDocumentPath: string;
   toDocumentPath: string;
   announce: boolean;
@@ -59,14 +60,18 @@ export interface ClientRemovalReconciliationPorts {
   focusedPaneShows(documentPaths: readonly string[]): boolean;
   hasPooledDocument(documentPath: string): boolean;
   closeAndClear(documentPath: string, reason?: RecoveredEditReason): Promise<void>;
-  renameAndClear?(fromDocumentPath: string, toDocumentPath: string): Promise<void>;
+  renameAndClear?(
+    fromDocumentPath: string,
+    toDocumentPath: string,
+    beforeSourceCloses?: () => void,
+  ): Promise<void>;
   renamePendingDraft(
     fromDocumentPath: string,
     toDocumentPath: string,
     retarget: () => void,
   ): Promise<void>;
   discardPendingDraft(documentPath: string): Promise<void>;
-  openAndActivate(documentPath: string): void;
+  openAndActivate(documentPath: string, documentId?: string): void;
   remapTabs(input: {
     renamed: readonly RenamedDocMapping[];
     renamedFolders: readonly RenamedFolderMapping[];
@@ -164,21 +169,33 @@ export function createClientRemovalReconciler(
         await ports.discardPendingDraft(documentPath);
     },
 
-    async reconcileAuthRename({ fromDocumentPath, toDocumentPath, announce }) {
+    async reconcileAuthRename({ fromDocumentPath, toDocumentPath, documentId, announce }) {
       const sidebarActivation = ports.arrivedChangeActivation();
-      const focusGeneration = ports.beginAuthRenameFocus(fromDocumentPath, toDocumentPath);
+      let focusGeneration: number | null = null;
+      let cleanupError: unknown;
       try {
         const wasActive = ports.getActivePoolPath() === fromDocumentPath;
         const renamed = [{ fromPath: fromDocumentPath, toPath: toDocumentPath }];
-        ports.captureRenameSnapshots(renamed);
-        if (ports.renameAndClear) await ports.renameAndClear(fromDocumentPath, toDocumentPath);
-        else
+        const beforeSourceCloses = () => {
+          focusGeneration = ports.beginAuthRenameFocus(fromDocumentPath, toDocumentPath);
+          ports.captureRenameSnapshots(renamed);
+        };
+        if (ports.renameAndClear)
+          await ports
+            .renameAndClear(fromDocumentPath, toDocumentPath, beforeSourceCloses)
+            .catch((error: unknown) => {
+              if (ports.hasPooledDocument(fromDocumentPath)) throw error;
+              cleanupError = error;
+            });
+        else {
+          beforeSourceCloses();
           await Promise.all([
             ports.closeAndClear(fromDocumentPath),
             ports.closeAndClear(toDocumentPath),
           ]);
+        }
         const isStillOpen = wasActive && ports.focusedPaneShows([fromDocumentPath, toDocumentPath]);
-        if (isStillOpen) ports.openAndActivate(toDocumentPath);
+        if (isStillOpen) ports.openAndActivate(toDocumentPath, documentId);
         ports.remapTabs({
           renamed,
           renamedFolders: [],
@@ -194,6 +211,7 @@ export function createClientRemovalReconciler(
         ports.cancelRenameFocus(focusGeneration);
         throw error;
       }
+      if (cleanupError !== undefined) throw cleanupError;
     },
 
     reconcileDraftChangedElsewhere({ fromDocumentPath, toDocumentPath, wasActive }) {

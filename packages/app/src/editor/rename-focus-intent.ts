@@ -1,6 +1,7 @@
 import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { documentEditorKind } from '@/components/document-editor-kind';
+import { TextSelection } from '@tiptap/pm/state';
+import { documentEditorKind, listedDocumentEditorKind } from '@/components/document-editor-kind';
 import { isEditableKeyboardTarget } from '@/components/file-tree-path-helpers';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
@@ -16,6 +17,13 @@ import {
   FULL_PAGE_CM_SCROLLPORTS,
   focusPageForReading,
 } from './document-scrollports';
+import {
+  clearRenameSnapshot,
+  peekRenameSnapshot,
+  type RenameSelectionJSON,
+  storeRenameSnapshot,
+} from './editor-cache';
+import { getEditorPageId } from './extensions/doc-context';
 import { type FullPageCmEntry, getFullPageCmEntryForDoc } from './full-page-cm-views';
 import { tellWhetherPageTakesTyping } from './page-taking-typing';
 import {
@@ -26,13 +34,20 @@ import {
   withoutCommands,
 } from './rename-focus-held-input';
 import { getEditorView } from './utils/get-editor-view';
-import type { SelectionPlace } from './ysync-positions';
+import { positionsAt, type SelectionPlace, selectionPlace } from './ysync-positions';
 
 export type RenameFocusMode = 'wysiwyg' | 'source' | 'text';
 
 type FocusIdentity = { documentPath: string; mode: RenameFocusMode } | null;
+type KeptSelection = {
+  readonly takenIn: 'page' | 'text';
+  readonly anchor: number;
+  readonly head: number;
+  readonly place: SelectionPlace | null;
+};
 type FocusIntent = {
   generation: number;
+  pageId: string | null;
   opensBeforeItIsMade?: boolean;
   cameFromPath?: string | null;
   fromDocumentPath: string | null;
@@ -42,7 +57,7 @@ type FocusIntent = {
   actionInFlight: boolean;
   staysInFiles?: boolean;
   reading?: boolean;
-  sourceSelection: { anchor: number; head: number; place: SelectionPlace | null } | null;
+  sourceSelection: KeptSelection | null;
   sourceDom: HTMLElement | null;
   unsubscribeRoute: () => void;
 };
@@ -69,7 +84,10 @@ let lastClaimedMount: object | null = null;
 let claimedTarget: HTMLElement | null = null;
 let claimedFocus: (() => void) | null = null;
 let heldInput: HeldInput[] = [];
-let orphanedInput: (Pick<FocusIntent, 'generation' | 'mode' | 'opensBeforeItIsMade'> & {
+let orphanedInput: (Pick<
+  FocusIntent,
+  'generation' | 'pageId' | 'mode' | 'opensBeforeItIsMade' | 'sourceSelection'
+> & {
   documentPath: string;
   input: HeldInput[];
 })[] = [];
@@ -114,6 +132,27 @@ function editingDom(documentPath: string | null, mode: RenameFocusMode | null): 
   return editor ? (getEditorView(editor)?.dom ?? null) : null;
 }
 
+function shownPageId(documentPath: string | null, mode: RenameFocusMode | null): string | null {
+  if (mode === 'source' || mode === 'text') {
+    const entry = codeMirrorEntry(documentPath, mode);
+    return entry?.commands?.pageId(entry.view) ?? null;
+  }
+  const editor = documentPath === null ? null : getEditorForDoc(documentPath);
+  return editor ? getEditorPageId(editor) : null;
+}
+
+function isAnotherPage(pageId: string | null, shown: string | null): boolean {
+  return pageId !== null && shown !== null && shown !== pageId;
+}
+
+function showsAnotherPage(
+  pageId: string | null,
+  documentPath: string | null,
+  mode: RenameFocusMode | null,
+): boolean {
+  return isAnotherPage(pageId, shownPageId(documentPath, mode));
+}
+
 function containsFocus(documentPath: string, mode: RenameFocusMode): boolean {
   const active = document.activeElement;
   const dom = editingDom(documentPath, mode);
@@ -131,19 +170,41 @@ export function pageHasKeyboard(documentPath: string): boolean {
 function captureSourceSelection(
   documentPath: string | null,
   mode: RenameFocusMode | null,
-): FocusIntent['sourceSelection'] {
+): KeptSelection | null {
   const entry = codeMirrorEntry(documentPath, mode);
   if (entry === null) return null;
   const { anchor, head } = entry.view.state.selection.main;
-  return { anchor, head, place: entry.commands?.selectionPlace(entry.view) ?? null };
+  const place = entry.commands?.selectionPlace(entry.view) ?? null;
+  return { takenIn: 'text', anchor, head, place };
 }
 
-function restoreSourceSelection(intent: FocusIntent, target: HTMLElement): void {
-  if (!intent.toDocumentPath || !intent.sourceSelection) return;
-  const entry = codeMirrorEntry(intent.toDocumentPath, intent.mode);
-  if (entry?.view.contentDOM !== target) return;
+function captureSelection(
+  documentPath: string | null,
+  mode: RenameFocusMode | null,
+): KeptSelection | null {
+  if (mode !== 'wysiwyg') return captureSourceSelection(documentPath, mode);
+  const state = documentPath === null ? undefined : getEditorForDoc(documentPath)?.state;
+  if (!(state?.selection instanceof TextSelection)) return null;
+  const { anchor, head } = state.selection;
+  return { takenIn: 'page', anchor, head, place: selectionPlace(state) ?? null };
+}
+
+function restoreSelection(
+  documentPath: string,
+  mode: RenameFocusMode | null,
+  selection: KeptSelection | null,
+): void {
+  if (selection === null || (selection.takenIn === 'page') !== (mode === 'wysiwyg')) return;
+  const { place, ...numbers } = selection;
+  if (mode === 'wysiwyg') {
+    const editor = getEditorForDoc(documentPath);
+    const found = editor && place && positionsAt(editor.state, place);
+    if (found) editor.commands.setTextSelection({ from: found.anchor, to: found.head });
+    return;
+  }
+  const entry = codeMirrorEntry(documentPath, mode);
+  if (entry === null) return;
   const { view, commands } = entry;
-  const { place, ...numbers } = intent.sourceSelection;
   const { anchor, head } = (place && commands?.positionsAt(view, place)) ?? numbers;
   const { length } = view.state.doc;
   view.dispatch({
@@ -158,7 +219,9 @@ function replayHeldInput(
   documentPath: string,
   mode: RenameFocusMode | null,
   input: readonly HeldInput[],
+  pageId: string | null,
 ): boolean {
+  if (showsAnotherPage(pageId, documentPath, mode)) return false;
   if (mode !== 'wysiwyg') {
     const entry = codeMirrorEntry(documentPath, mode);
     if (!entry?.commands || !entry.view.dom.isConnected) return false;
@@ -183,25 +246,36 @@ function releaseHeldInput(documentPath: string, mode: RenameFocusMode): void {
   if (heldInput.length === 0) return;
   const input = heldInput;
   heldInput = [];
-  if (!replayHeldInput(documentPath, mode, input)) heldInput = [...input, ...heldInput];
+  if (!replayHeldInput(documentPath, mode, input, pending?.pageId ?? null))
+    heldInput = [...input, ...heldInput];
 }
 
 function settleHeldInput(intent: FocusIntent): void {
   if (heldInput.length === 0) return;
-  const { generation, opensBeforeItIsMade, fromDocumentPath, toDocumentPath, mode, reason } =
-    intent;
+  const {
+    generation,
+    pageId,
+    opensBeforeItIsMade,
+    fromDocumentPath,
+    toDocumentPath,
+    mode,
+    reason,
+    sourceSelection,
+  } = intent;
   const moved = reason === 'explicit-ui' && toDocumentPath !== null;
   const input = heldInput;
   heldInput = [];
-  if (toDocumentPath && replayHeldInput(toDocumentPath, mode, input)) return;
-  if (fromDocumentPath && !moved && replayHeldInput(fromDocumentPath, mode, input)) return;
+  if (toDocumentPath && replayHeldInput(toDocumentPath, mode, input, pageId)) return;
+  if (fromDocumentPath && !moved && replayHeldInput(fromDocumentPath, mode, input, pageId)) return;
   if (toDocumentPath)
     orphanedInput.push({
       generation,
+      pageId,
       mode,
       opensBeforeItIsMade,
       documentPath: toDocumentPath,
       input,
+      sourceSelection,
     });
 }
 
@@ -209,15 +283,19 @@ function deliverOrphanedInput(
   documentPath: string,
   mode: RenameFocusMode,
   eligible: boolean,
+  shown: string | null,
 ): void {
   const orphan = orphanedInput.find(
     (waiting) =>
-      waiting.documentPath === documentPath &&
-      (waiting.mode === null ? eligible : waiting.mode === mode),
+      (waiting.pageId === null || shown === null
+        ? waiting.documentPath === documentPath
+        : waiting.pageId === shown) && (waiting.mode === null ? eligible : waiting.mode === mode),
   );
   if (!orphan) return;
   orphanedInput = orphanedInput.filter((waiting) => waiting !== orphan);
-  if (!replayHeldInput(documentPath, mode, orphan.input)) orphanedInput.push(orphan);
+  if (!containsFocus(documentPath, mode))
+    restoreSelection(documentPath, mode, orphan.sourceSelection);
+  if (!replayHeldInput(documentPath, mode, orphan.input, orphan.pageId)) orphanedInput.push(orphan);
 }
 
 function isFileTree(target: EventTarget | null): boolean {
@@ -354,8 +432,14 @@ function onPaste(event: ClipboardEvent): void {
 }
 
 function isInPaneOfNewPage(target: Element): boolean {
-  const pane = target.closest('[data-ok-activity-host]');
-  return pane !== null && pane.getAttribute('data-ok-activity-host') === pending?.toDocumentPath;
+  const documentPath = target
+    .closest('[data-ok-activity-host]')
+    ?.getAttribute('data-ok-activity-host');
+  return (
+    !!documentPath &&
+    documentPath === pending?.toDocumentPath &&
+    !showsAnotherPage(pending.pageId, documentPath, pending.mode)
+  );
 }
 
 function isInEditorOfNewPage(target: EventTarget | null): boolean {
@@ -433,10 +517,17 @@ function onHashChange(): void {
   cancelRenameFocusIntent();
 }
 
-function setPending(intent: Omit<FocusIntent, 'generation' | 'unsubscribeRoute'>): number {
+function setPending(
+  intent: Omit<FocusIntent, 'generation' | 'pageId' | 'unsubscribeRoute'>,
+): number {
   cancelRenameFocusIntent();
   const generation = ++nextGeneration;
-  pending = { ...intent, generation, unsubscribeRoute: subscribeRoute(onHashChange) };
+  pending = {
+    ...intent,
+    generation,
+    pageId: shownPageId(intent.fromDocumentPath, intent.mode),
+    unsubscribeRoute: subscribeRoute(onHashChange),
+  };
   setTimeout(() => cancelRenameFocusIntent(generation), LONGEST_HOLD_MS);
   heldInput = [];
   orphanedInput = orphanedInput.filter(
@@ -531,10 +622,44 @@ function landedAt(intent: FocusIntent, toDocumentPath: string): FocusIntent {
   };
 }
 
+export function waitingSelection(
+  documentPath: string,
+  pageId: string | null,
+): RenameSelectionJSON | null {
+  if (
+    pending?.toDocumentPath !== documentPath ||
+    pending.mode !== 'wysiwyg' ||
+    pending.sourceSelection?.takenIn !== 'page' ||
+    lastClaimedMount !== null ||
+    isAnotherPage(pending.pageId, pageId)
+  )
+    return null;
+  const { anchor, head, place } = pending.sourceSelection;
+  return { type: 'text', anchor, head, ...(place && { place }) };
+}
+
+export function takeWaitingFocusAlong(fromDocumentPath: string, toDocumentPath: string): void {
+  if (pending?.toDocumentPath === fromDocumentPath && lastClaimedMount === null)
+    pending = landedAt(pending, toDocumentPath);
+}
+
 export function beginDomOwnedRenameFocus(
   fromDocumentPath: string,
   toDocumentPath: string,
 ): number | null {
+  if (
+    pending?.reason === 'dom-owner' &&
+    pending.toDocumentPath === fromDocumentPath &&
+    lastClaimedMount === null
+  ) {
+    const snapshot = peekRenameSnapshot(fromDocumentPath);
+    if (snapshot !== null && listedDocumentEditorKind(toDocumentPath) === 'markdown') {
+      clearRenameSnapshot(fromDocumentPath);
+      storeRenameSnapshot(toDocumentPath, snapshot);
+    }
+    pending = { ...landedAt(pending, toDocumentPath), fromDocumentPath };
+    return pending.generation;
+  }
   if (pending?.reason === 'explicit-ui' && pending.fromDocumentPath === fromDocumentPath) {
     pending = landedAt(pending, toDocumentPath);
     return pending.generation;
@@ -556,7 +681,7 @@ export function beginDomOwnedRenameFocus(
     mode: activeIdentity.mode,
     reason: 'dom-owner',
     actionInFlight: false,
-    sourceSelection: captureSourceSelection(fromDocumentPath, activeIdentity.mode),
+    sourceSelection: captureSelection(fromDocumentPath, activeIdentity.mode),
     sourceDom: editingDom(fromDocumentPath, activeIdentity.mode),
   });
 }
@@ -645,21 +770,23 @@ export function claimRenameFocus(
   target: HTMLElement,
   settled: boolean,
   focus: () => void,
+  pageId: string | null = shownPageId(documentPath, mode),
 ): boolean {
-  if (target.isConnected) deliverOrphanedInput(documentPath, mode, eligible);
+  if (target.isConnected) deliverOrphanedInput(documentPath, mode, eligible, pageId);
   if (
     !eligible ||
     !target.isConnected ||
     !pending ||
     pending.toDocumentPath !== documentPath ||
     pending.mode !== mode ||
+    isAnotherPage(pending.pageId, pageId) ||
     activeIdentity?.documentPath !== documentPath ||
     activeIdentity.mode !== mode
   ) {
     return false;
   }
   if (pending.staysInFiles && isFileTree(document.activeElement)) {
-    restoreSourceSelection(pending, target);
+    restoreSelection(documentPath, mode, pending.sourceSelection);
     cancelRenameFocusIntent(pending.generation);
     return false;
   }
@@ -682,7 +809,8 @@ export function claimRenameFocus(
   lastClaimedMount = mount;
   claimedTarget = target;
   claimedFocus = focus;
-  if (!target.contains(document.activeElement)) restoreSourceSelection(pending, target);
+  if (!target.contains(document.activeElement))
+    restoreSelection(documentPath, mode, pending.sourceSelection);
   if (pending.fromDocumentPath === null)
     pending.sourceSelection ??= captureSourceSelection(documentPath, mode);
   focus();
