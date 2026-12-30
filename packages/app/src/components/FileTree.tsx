@@ -5516,24 +5516,37 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       return;
     }
 
+    if (isFolder && isFolderCaretClick(event.nativeEvent, item)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const directory = asDirectoryHandle(model.getItem(path));
+      if (directory !== null) {
+        if (directory.isExpanded()) {
+          collapsedActiveAncestorsRef.current.add(path);
+          directory.collapse();
+          markHiddenOpenPageMirrored(model, activeTreePath, mirroredSelectionPathRef);
+        } else {
+          collapsedActiveAncestorsRef.current.delete(path);
+          directory.expand();
+        }
+      }
+      return;
+    }
+
+    const onRowClick = item.onclick;
+    item.addEventListener(
+      'click',
+      (click) => {
+        if (click !== event.nativeEvent || item.dataset.itemPath === rawPath) return;
+        click.preventDefault();
+        click.stopImmediatePropagation();
+        onRowClick?.call(item, click);
+      },
+      { capture: true, once: true },
+    );
+
     const wasSelected = item.getAttribute('aria-selected') === 'true';
     if (isFolder) {
-      if (isFolderCaretClick(event.nativeEvent, item)) {
-        event.preventDefault();
-        event.stopPropagation();
-        const directory = asDirectoryHandle(model.getItem(path));
-        if (directory !== null) {
-          if (directory.isExpanded()) {
-            collapsedActiveAncestorsRef.current.add(path);
-            directory.collapse();
-            markHiddenOpenPageMirrored(model, activeTreePath, mirroredSelectionPathRef);
-          } else {
-            collapsedActiveAncestorsRef.current.delete(path);
-            directory.expand();
-          }
-        }
-        return;
-      }
       if (localOnlyPathsRef.current.has(path)) return;
       if (isPendingCreatePath(path)) return;
       const folderPath = treeDirectoryPathToFolderPath(path);

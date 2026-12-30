@@ -223,6 +223,53 @@ test('on a phone a comment marker stays beside the text, and opening the comment
   await expect(reply).toContainText('Line 9.');
 });
 
+for (const kind of ['page', 'folder']) {
+  test(`after scrolling to the bottom of Files on a phone, a tap opens the ${kind} under the finger`, async ({
+    page,
+    api,
+  }) => {
+    await api.seedDocs([
+      { name: 'Home/Intro', markdown: 'Introduction\n' },
+      ...Array.from({ length: 32 }, (_, index) => ({
+        name: kind === 'page' ? `Page ${index + 10}` : `Section ${index + 10}/Notes`,
+        markdown: `Chapter ${index + 10}\n`,
+      })),
+    ]);
+    await page.goto('/#/Home/Intro.md');
+    await waitForActiveProviderSynced(page);
+    await page.getByRole('button', { name: /Show Files/ }).tap();
+    const files = page.locator('[data-files-cover]');
+    await expect(files.getByRole('treeitem', { name: 'Intro.md', exact: true })).toBeInViewport();
+    await files.locator('[data-file-tree-virtualized-scroll]').evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+    });
+    const name = kind === 'page' ? 'Page 33.md' : 'Section 33';
+    const row = files.getByRole('treeitem', { name, exact: true });
+    await expect(row).toBeInViewport();
+    await expect(files.locator('[data-file-tree-virtualized-root]')).not.toHaveAttribute(
+      'data-is-scrolling',
+    );
+
+    const { x, y } = await centerOf(row);
+    await page.touchscreen.tap(x, y);
+
+    if (kind === 'page') {
+      const chapter = page
+        .getByLabel('Page content', { exact: true })
+        .filter({ hasText: 'Chapter 33' });
+      await expect(chapter).toBeVisible();
+    } else {
+      await expect(page).toHaveURL(/#\/Section%2033\/$/);
+    }
+    await page.getByRole('button', { name: /Show Files/ }).tap();
+    await expect(row).toBeFocused();
+    if (kind === 'folder') await expect(row).toHaveAttribute('aria-expanded', 'true');
+    await page.getByRole('button', { name: 'Back to editor' }).tap();
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/Home\/Intro\.md$/);
+  });
+}
+
 test('reloading the empty page that plus opened on a phone leaves no empty page behind for Back', async ({
   page,
   api,

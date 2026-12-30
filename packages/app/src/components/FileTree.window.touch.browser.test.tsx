@@ -10,6 +10,7 @@ import {
 import {
   eventually,
   findInTree,
+  focusedInTree,
   HIGHLIGHTED_NAME_COLOR,
   inTree,
   markHighlightedNames,
@@ -20,6 +21,7 @@ import {
   twoFrames,
 } from './file-tree-window.test-helper';
 import { openPaneWindow } from './pane-window.test-helper';
+import { openWebWindow } from './web-window.test-helper';
 
 const documentText = (path: string) => `The text of ${path}`;
 
@@ -36,6 +38,25 @@ async function holdFinger(at: { x: number; y: number }, meanwhile: () => Promise
   } finally {
     await touch('touchEnd');
   }
+}
+
+function sendTouchTo(
+  element: Element,
+  type: 'touchstart' | 'touchmove' | 'touchend',
+  at: { x: number; y: number },
+) {
+  const finger = new Touch({ identifier: 1, target: element, clientX: at.x, clientY: at.y });
+  const down = type === 'touchend' ? [] : [finger];
+  element.dispatchEvent(
+    new TouchEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      touches: down,
+      targetTouches: down,
+      changedTouches: [finger],
+    }),
+  );
 }
 
 function caretOf(name: string): Element {
@@ -101,6 +122,48 @@ test('holding a file and dragging it into a folder by finger moves it and opens 
   await tapElementCenter(treeRow('Overview.md').element());
   await expect.element(page.getByText(documentText('Overview.md'), { exact: true })).toBeVisible();
   await eventually(selectedRowNames).toEqual(['Overview.md']);
+});
+
+test('a page dragged by finger to a folder further down lands there although its own row has left the list', async () => {
+  const { files } = await openPaneWindow({
+    documents: [
+      'Overview.md',
+      'A Inbox/Clay.md',
+      ...Array.from({ length: 60 }, (_, index) => `A Inbox/Note ${index + 10}.md`),
+      'Z Workshops/Plan.md',
+    ],
+    documentText,
+  });
+  const placesOfClay = () =>
+    files
+      .listed()
+      .map((item) => item.path)
+      .filter((path) => path.endsWith('Clay.md'));
+  await tapElementCenter(caretOf('A Inbox'));
+  await expect.element(treeRow('Clay.md')).toBeVisible();
+  const row = treeRow('Clay.md').element();
+  const scroller = await treeScroller();
+  const pane = scroller.getBoundingClientRect();
+  const middle = pane.left + pane.width / 2;
+
+  sendTouchTo(row, 'touchstart', { x: middle, y: row.getBoundingClientRect().top + 10 });
+  await inTree('[data-item-path="A Inbox/Clay.md"][data-item-dragging="true"]');
+  sendTouchTo(row, 'touchmove', { x: middle, y: pane.bottom - 4 });
+  await eventually(() => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop).toBe(
+    0,
+  );
+  expect(row.isConnected).toBe(false);
+  const onWorkshops = () => {
+    const { top, height } = treeRow('Z Workshops').element().getBoundingClientRect();
+    return { x: middle, y: top + height / 2 };
+  };
+  await eventually(() => {
+    sendTouchTo(row, 'touchmove', onWorkshops());
+    return findInTree('[data-item-path="Z Workshops/"][data-item-drag-target="true"]');
+  }).not.toBeNull();
+  sendTouchTo(row, 'touchend', onWorkshops());
+
+  await eventually(placesOfClay).toEqual(['Z Workshops/Clay.md']);
 });
 
 test('swiping through Files opens nothing and leaves no row looking picked', async () => {
@@ -197,6 +260,61 @@ test('on a phone a tap on a page in Files shows that page in place of the list',
     await expect.element(page.getByText(documentText(path), { exact: true })).toBeVisible();
   }
 });
+
+test('tapping the open page in filtered Files returns to that page on a phone', async () => {
+  await openPaneWindow({
+    viewport: { width: 390, height: 800 },
+    documents: ['Alpha.md', 'Notes.md'],
+    documentText,
+  });
+  window.location.hash = '#/Notes.md';
+  await expect.element(page.getByText(documentText('Notes.md'))).toBeVisible();
+  const showFiles = page.getByRole('button', { name: /^Show Files/ });
+  await showFiles.click();
+  await expect.element(treeRow('Alpha.md')).toBeVisible();
+  await page.getByRole('button', { name: 'Search files' }).click();
+  await page.getByRole('textbox', { name: 'Search files' }).fill('Notes.md');
+  await expect.element(treeRow('Alpha.md')).not.toBeInTheDocument();
+  const notes = treeRow('Notes.md');
+  await expect.element(notes).toHaveAttribute('aria-selected', 'true');
+
+  await tapElementCenter(notes.element());
+
+  await expect.element(showFiles).toBeVisible();
+  expect(window.location.hash).toBe('#/Notes.md');
+  await showFiles.click();
+  await expect.element(treeRow('Alpha.md')).toBeVisible();
+  await eventually(focusedInTree).toBe('Notes.md');
+});
+
+test.each([22, 89])(
+  'Down continues from a search result when Files reopens on Lesson %i',
+  async (number) => {
+    const paths = Array.from({ length: 100 }, (_, index) => `Lesson ${index + 1}.md`);
+    await openWebWindow({
+      viewport: { width: 390, height: 800 },
+      documents: Object.fromEntries(paths.map((path) => [path, documentText(path)])),
+    });
+    window.location.hash = '#/Lesson%2022.md';
+    await expect.element(page.getByText(documentText('Lesson 22.md'))).toBeVisible();
+    const showFiles = page.getByRole('button', { name: /^Show Files/ });
+    await showFiles.click();
+    await page.getByRole('button', { name: 'Search files' }).click();
+    const path = `Lesson ${number}.md`;
+    await page.getByRole('textbox', { name: 'Search files' }).fill(path);
+    const result = treeRow(path);
+    await expect.element(result).toBeInViewport();
+    await eventually(() => findInTree('[data-is-scrolling]')).toBeNull();
+    await tapElementCenter(result.element());
+    await expect.element(showFiles).toBeVisible();
+
+    await userEvent.keyboard('{Control>}{Alt>}s{/Alt}{/Control}');
+    await eventually(focusedInTree).toBe(path);
+    await expect.element(result).toBeInViewport();
+    await userEvent.keyboard('{ArrowDown}');
+    await eventually(focusedInTree).toBe(`Lesson ${number + 1}.md`);
+  },
+);
 
 test('the row whose menu is open on a touch screen stands out until the menu closes', async () => {
   await openPaneWindow({ documents: ['Overview.md', 'Menu target.md'], documentText });

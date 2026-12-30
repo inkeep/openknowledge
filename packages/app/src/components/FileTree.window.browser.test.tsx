@@ -432,6 +432,26 @@ test('another person’s changes during a search leave the chosen match and the 
   await pageIsOpen('Plans/A day off.md');
 });
 
+test('leaving a nested file after folding its page opens the row clicked below it', async () => {
+  await openTreeWindow(['A.md', 'A.csv', 'B.md', 'C.md']);
+  await page.getByRole('button', { name: 'Tree view options' }).click();
+  await page.getByTestId('tree-options-sort').click();
+  await page.getByTestId('tree-options-sort-folders_nests_files').click();
+
+  const parent = treeRow('A.md');
+  await expect.element(parent).toHaveAttribute('aria-expanded', 'false');
+  const toggle = parent.element().querySelector('[data-ok-nest-toggle]');
+  if (!toggle) throw new Error('Missing nested file toggle');
+  await userEvent.click(toggle);
+  await treeRow('A.csv').click();
+  await expect.element(treeRow('A.csv')).toHaveAttribute('aria-selected', 'true');
+  await userEvent.click(toggle);
+  await treeRow('B.md').click();
+
+  expect(window.location.hash).toBe('#/B.md');
+  await pageIsOpen('B.md');
+});
+
 test('a click opens each kind of file in the one preview tab, or in the blank tab in front, and a double click keeps the tab', async () => {
   await openPaneWindow({
     documents: ['Overview.md', 'plan.md', 'plan.mdx', 'Docs/Guide.md', 'bare/Makefile'],
