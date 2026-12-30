@@ -16,6 +16,7 @@ function completePageList() {
     assetPaths: new Set<string>(),
     uploadStates: new Map(),
     assetVersions: new Map<string, string>(),
+    unconfirmedAssetVersions: new Map<string, string>(),
     assetSizes: new Map<string, number>(),
     assetModified: new Map<string, string>(),
     assetClasses: new Map<string, string>(),

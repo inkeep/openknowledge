@@ -26,6 +26,7 @@ import {
   useAssetRequestSrcset,
   useAssetVersion,
   useListedAssetClass,
+  usePictureVersion,
   useSavedAssetHref,
 } from './asset-upload-view';
 import { basenameFromUrl, File } from './File';
@@ -149,7 +150,9 @@ function ReadyImg(
   const fileAccess = useFileAccess();
   const { expandable } = props;
   const listedClass = useListedAssetClass(expandable.assetPath);
-  const version = useAssetVersion(expandable.assetPath);
+  const listedVersion = useAssetVersion(expandable.assetPath);
+  const pictureVersion = usePictureVersion(expandable.assetPath);
+  const version = props.srcset?.trim() ? listedVersion : pictureVersion;
   const savedHref = useSavedAssetHref(expandable.assetPath, version);
   const srcset = useAssetRequestSrcset(props.srcset, version);
   const localCopy = useLocalCopyAttempt(props.local);

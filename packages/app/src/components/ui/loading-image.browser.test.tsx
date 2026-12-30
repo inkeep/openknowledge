@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { Fragment } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { commands } from 'vitest/browser';
@@ -155,6 +155,31 @@ describe('an image with both width and height set', () => {
     }
     expect(below()).toBe(belowWhileLoading);
   });
+});
+
+test('a picture asked for before the list was in is asked for once more when its failure comes after the list', async () => {
+  await commands.servePathBytes({
+    pathname: '/assets/restored.png',
+    contentType: 'image/png',
+    body: { pending: true },
+  });
+  onTestFinished(() => commands.stopServingPathBytes());
+  const picture = (version: AssetVersion) => (
+    <LoadingImage src="/assets/restored.png" alt="Restored" version={version} />
+  );
+  const { rerender } = renderWithI18n(
+    picture({ kind: 'known', version: 'v1', saved: 'awaiting-listing' }),
+  );
+  const asked = screen.getByAltText('Restored');
+  rerender(picture({ kind: 'known', version: 'v1' }));
+
+  fireEvent.error(asked);
+  const askedAgain = screen.getByAltText('Restored');
+  expect(askedAgain).not.toBe(asked);
+  expect(screen.getByRole('status', { name: 'Loading image' })).toBeTruthy();
+
+  fireEvent.error(askedAgain);
+  expect(screen.getByRole('img', { name: /couldn't be displayed: Restored/ })).toBeTruthy();
 });
 
 test('loads while only the lower part of its place is in view', async () => {

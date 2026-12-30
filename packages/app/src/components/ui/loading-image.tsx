@@ -1,5 +1,8 @@
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
-import { versionedAssetHref } from '@inkeep/openknowledge-core/utils/asset-href';
+import {
+  unversionedAssetHref,
+  versionedAssetHref,
+} from '@inkeep/openknowledge-core/utils/asset-href';
 import { useLingui } from '@lingui/react/macro';
 import { ImageOff } from 'lucide-react';
 import type { CSSProperties, ImgHTMLAttributes, ReactNode } from 'react';
@@ -89,13 +92,27 @@ export function LoadingImage({
   const [state, setState] = useState<ImageState>({ kind: 'loading' });
   const loaded = state.kind === 'loaded';
   const checking = state.kind === 'checking';
-  const loading = state.kind === 'loading' || checking;
   const [reloadNonce, setReloadNonce] = useState(0);
   const intrinsic = hasIntrinsicDimensions(width, height);
   const slotStyle = heldSize ?? computeSlotStyle(width, height, style);
   const awaitingListing = version?.kind === 'awaiting-listing';
-  const requestSrc =
+  const saved = version?.kind === 'known' ? version.saved : undefined;
+  const versionedSrc =
     src === undefined || version?.kind !== 'known' ? src : versionedAssetHref(src, version.version);
+  const [failedSavedSrc, setFailedSavedSrc] = useState<string>();
+  const savedFailed = failedSavedSrc !== undefined && failedSavedSrc === versionedSrc;
+  const asksForCurrent = saved === 'listing-overdue' && savedFailed;
+  const requestSrc = asksForCurrent ? unversionedAssetHref(failedSavedSrc) : versionedSrc;
+  const unconfirmed = saved !== undefined && !asksForCurrent;
+  const loading = state.kind === 'loading' || checking || (unconfirmed && !loaded);
+  if (saved === undefined && failedSavedSrc !== undefined) {
+    setFailedSavedSrc(undefined);
+    if (savedFailed && !loaded) {
+      setState({ kind: 'loading' });
+      setReloadNonce((n) => n + 1);
+    }
+  }
+  const askedUnconfirmedRef = useRef<string>(undefined);
   const selectFile = useEffectEvent((href: string) => selectLocalFile?.(href));
   const checkedSrc = selectLocalFile === undefined ? undefined : requestSrc;
   const checkedSrcSet = selectLocalFile === undefined ? undefined : imgProps.srcSet;
@@ -137,12 +154,15 @@ export function LoadingImage({
       return;
     }
 
+    if (unconfirmed) askedUnconfirmedRef.current = versionedSrc;
     let settled = false;
     let failedSrc: string | undefined;
     let pending: AbortController | undefined;
     const load = () => {
       settled = true;
       failedSrc = undefined;
+      askedUnconfirmedRef.current = undefined;
+      if (unconfirmed) setFailedSavedSrc(undefined);
       pending?.abort();
       setState({ kind: 'loaded', localPath: selectFile(selectedSource(img))?.path });
     };
@@ -152,6 +172,13 @@ export function LoadingImage({
       if (failedSrc === href) return;
       failedSrc = href;
       pending?.abort();
+      if (unconfirmed) setFailedSavedSrc(versionedSrc);
+      else if (versionedSrc !== undefined && askedUnconfirmedRef.current === versionedSrc) {
+        askedUnconfirmedRef.current = undefined;
+        setState({ kind: 'loading' });
+        setReloadNonce((n) => n + 1);
+        return;
+      }
       const file = selectFile(href);
       if (!file) {
         setState({ kind: 'undisplayable' });
@@ -193,6 +220,7 @@ export function LoadingImage({
     checkedCrossOrigin,
     checkedReferrerPolicy,
     awaitingListing,
+    unconfirmed,
     awaitingSource,
     reloadNonce,
   ]);

@@ -180,6 +180,9 @@ const RESERVED_FIRST_SEGMENTS = new Set([
   'ws',
 ]);
 const SHORT_FIRST_SEGMENT_MAX_LENGTH = 2;
+const BRAIN_FILE_PATH = /^\/v1\/brains\/[^/]+\/assets\/download$/;
+const SAVED_FILE_WAIT_MS = 500;
+const silentPages = new Set();
 
 function isEntityAlias(segment) {
   return segment.length <= MAX_ENTITY_ALIAS_LENGTH && ENTITY_ALIAS.test(segment);
@@ -286,6 +289,39 @@ async function hashedFile(event) {
   if (event.request.destination === 'script' && saved.cached.body !== null)
     return new Response(await saved.cached.blob(), saved.cached);
   return saved.cached;
+}
+
+function namesPictureVersion(request, url) {
+  return (
+    request.destination === 'image' &&
+    BRAIN_FILE_PATH.test(url.pathname) &&
+    url.searchParams.has('etag')
+  );
+}
+
+function savedFileOf(page, url) {
+  const { port1, port2 } = new MessageChannel();
+  return new Promise((resolve) => {
+    const late = setTimeout(() => {
+      silentPages.add(page.id);
+      resolve(null);
+    }, SAVED_FILE_WAIT_MS);
+    port1.onmessage = ({ data }) => {
+      clearTimeout(late);
+      silentPages.delete(page.id);
+      port1.close();
+      resolve(data);
+    };
+    page.postMessage({ type: 'saved-file', url }, [port2]);
+  });
+}
+
+async function picture({ clientId, request }) {
+  const page = silentPages.has(clientId) ? undefined : await self.clients.get(clientId);
+  const saved = page?.frameType === 'top-level' ? await savedFileOf(page, request.url) : null;
+  return saved === null
+    ? fetch(request)
+    : new Response(saved.bytes, { headers: { 'content-type': saved.type } });
 }
 
 const SHELL_ASSET_REFERENCE = /(?:src|href)="(\/(?:assets|excalidraw-assets)\/[^"]+)"/g;
@@ -501,6 +537,7 @@ self.addEventListener('fetch', (event) => {
   }
   if (isHashedFile(url)) event.respondWith(hashedFile(event));
   else if (isStaticAsset(url)) event.respondWith(asset(event));
+  else if (namesPictureVersion(request, url)) event.respondWith(picture(event));
 });
 
 self.addEventListener('message', (event) => {

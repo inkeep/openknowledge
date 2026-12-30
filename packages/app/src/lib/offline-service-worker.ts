@@ -2,6 +2,7 @@ import { isCloudWebShell } from '@inkeep/openknowledge-core/launcher-shell';
 import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
 import { LazyEditorApp } from '@/components/lazy-editor-app';
 import { preloadSurfacesSavedForOffline } from '@/lib/lazy-with-preload';
+import { readSavedFileForUrl } from '@/lib/offline-assets';
 
 const SCRIPT_URL = '/offline-sw.js';
 const SCOPE = '/';
@@ -87,9 +88,19 @@ function warmLater(registration: ServiceWorkerRegistration, shell: string): void
   }, LATE_WARM_DELAY_MS);
 }
 
+function answerSavedFile({ data, ports }: MessageEvent): void {
+  const [port] = ports;
+  if (data?.type !== 'saved-file' || typeof data.url !== 'string' || port === undefined) return;
+  void readSavedFileForUrl(data.url).then((saved) =>
+    port.postMessage(saved, saved === null ? [] : [saved.bytes]),
+  );
+}
+
 export function registerOfflineServiceWorker(): void {
   const container = offlineContainer();
   if (container === null) return;
+  container.addEventListener('message', answerSavedFile);
+  container.startMessages();
   const shell = brainShellPath();
   if (shell === null && !isCloudWebShell(document)) return;
   observeLoadedAssets();

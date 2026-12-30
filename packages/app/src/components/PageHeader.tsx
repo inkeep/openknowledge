@@ -35,7 +35,7 @@ import { useHeldImageLinkFor } from '@/editor/components/asset-render-source';
 import {
   type AssetVersion,
   useAssetUploadViewForPath,
-  useAssetVersion,
+  usePictureVersion,
 } from '@/editor/components/asset-upload-view';
 import { withPreviewTabPromotion } from '@/editor/preview-tab-promotion';
 import { noteArrivedAssetLinks } from '@/lib/arriving-asset-links';
@@ -93,9 +93,9 @@ export function PageHeader({ provider }: PageHeaderProps) {
   const coverKey = preview?.key ?? pickCoverKey(snapshot.map);
   const coverValue = coverKey ? snapshot.map[coverKey] : undefined;
   const coverAssetPath = pageCoverAssetPath(coverValue);
-  const coverVersion = useAssetVersion(coverAssetPath);
+  const coverVersion = usePictureVersion(coverAssetPath);
   const iconAssetPath = pageIconAssetPath(snapshot.map.icon);
-  const iconVersion = useAssetVersion(iconAssetPath);
+  const iconVersion = usePictureVersion(iconAssetPath);
   const icon = resolvePageIcon(snapshot.map.icon, iconVersion);
   const cover = resolvePageCover(coverValue, coverVersion);
   const focalY = coverKey ? parseFocalY(snapshot.map[`${coverKey}_y`]) : null;

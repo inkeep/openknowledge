@@ -304,7 +304,7 @@ export function isShownBrainAssetHref(src: string): boolean {
   return href.startsWith(`${origin}${brainApiMountPath(mount)}/`) && readsByDownloadRoute(href);
 }
 
-function withQueryParam(href: string, name: string, value: string): string {
+function withQueryParam(href: string, name: string, value: string | undefined): string {
   const hashAt = href.indexOf('#');
   const base = hashAt === -1 ? href : href.slice(0, hashAt);
   const fragment = hashAt === -1 ? '' : href.slice(hashAt);
@@ -313,7 +313,8 @@ function withQueryParam(href: string, name: string, value: string): string {
   const kept = (queryAt === -1 ? '' : base.slice(queryAt + 1))
     .split('&')
     .filter((pair) => pair !== '' && decodedOnce(pair.split('=', 1)[0] ?? '') !== name);
-  return `${path}?${[...kept, `${name}=${encodeURIComponent(value)}`].join('&')}${fragment}`;
+  if (value !== undefined) kept.push(`${name}=${encodeURIComponent(value)}`);
+  return `${path}${kept.length === 0 ? '' : `?${kept.join('&')}`}${fragment}`;
 }
 
 export function versionedAssetHref(href: string, etag: string | undefined): string {
@@ -321,6 +322,11 @@ export function versionedAssetHref(href: string, etag: string | undefined): stri
   const download = downloadRouteOf(href);
   if (download === undefined) return withQueryParam(href, ASSET_VERSION_PARAM, etag);
   return download.form === 'path' ? withQueryParam(href, ASSET_ETAG_PARAM, etag) : href;
+}
+
+export function unversionedAssetHref(href: string): string {
+  const version = downloadRouteOf(href) === undefined ? ASSET_VERSION_PARAM : ASSET_ETAG_PARAM;
+  return withQueryParam(href, version, undefined);
 }
 
 export function assetFetchHref(assetPath: string, etag: string): string {

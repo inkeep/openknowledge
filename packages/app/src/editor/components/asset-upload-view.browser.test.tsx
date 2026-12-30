@@ -1,3 +1,8 @@
+import {
+  parseCloudBrainId,
+  parseCloudServer,
+  parseDeviceBrainId,
+} from '@inkeep/openknowledge-core/names';
 import type {
   UploadCallResult,
   UploadClient,
@@ -8,8 +13,17 @@ import type {
 } from '@inkeep/openknowledge-core/uploads';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { focusManager } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
+
+import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
@@ -34,7 +48,7 @@ vi.doMock('@/components/PageListContext', async (importOriginal) => {
   return { ...actual, useOptionalPageList: () => listing };
 });
 
-const { useAssetUploadViewForPath } = await import('./asset-upload-view');
+const { useAssetUploadViewForPath, usePictureVersion } = await import('./asset-upload-view');
 const { __resetCloudUploadQueueForTests, createCloudUploadQueue } = await import(
   '../image-upload/cloud-upload-queue'
 );
@@ -42,7 +56,7 @@ const { cloudUploadRetryingPaths, cloudUploadWaitingPaths } = await import(
   '../image-upload/cloud-upload-queue-state'
 );
 const { startCloudSidebarUpload } = await import('@/components/file-tree-cloud-upload');
-const { getBrainScopeSignal } = await import('@/lib/brain-scope');
+const { enterBrain, getBrainScopeSignal, switchBrainScope } = await import('@/lib/brain-scope');
 const { LOST_CONNECTION_POLL_MS, queryClient, refreshChannelReads } = await import(
   '@/lib/data/query-client'
 );
@@ -55,6 +69,24 @@ const { File: FileBlock } = await import('./File');
 function UploadView({ path }: { path: string }) {
   return <output data-testid="upload-view">{useAssetUploadViewForPath(path).kind}</output>;
 }
+
+const cloudServer = parseCloudServer('https://app.openknowledge.com');
+const cloudBrainId = parseCloudBrainId(crypto.randomUUID());
+const deviceBrainId = parseDeviceBrainId(crypto.randomUUID());
+assert(cloudServer && cloudBrainId && deviceBrainId);
+const CLOUD_BRAIN = {
+  brain: {
+    host: 'cloud',
+    account: { server: cloudServer, accountId: 'ada' },
+    workspaceId: 'workspace',
+    brainId: cloudBrainId,
+  },
+  name: 'Handbook',
+} as const;
+const DEVICE_BRAIN = {
+  brain: { host: 'device', brainId: deviceBrainId },
+  server: 'http://127.0.0.1:4100',
+} as const;
 
 const shownView = () => screen.getByTestId('upload-view').textContent;
 
@@ -654,5 +686,35 @@ describe('the uploader sees its own upload over the listing', () => {
     );
   });
 });
+
+test.each([
+  { place: 'a Cloud brain in the browser', brain: CLOUD_BRAIN, desktop: false, asks: 'v1' },
+  { place: 'a Cloud brain in the desktop app', brain: CLOUD_BRAIN, desktop: true, asks: null },
+  { place: 'a brain on this computer', brain: DEVICE_BRAIN, desktop: false, asks: null },
+])(
+  'while the live list loads, a picture in $place asks for the version of the saved list: $asks',
+  ({ brain, desktop, asks }) => {
+    if (desktop) vi.stubGlobal('okDesktop', {});
+    onTestFinished(() => {
+      switchBrainScope({ brainPath: null });
+      vi.unstubAllGlobals();
+      listing = pageListDouble();
+    });
+    enterBrain(brain);
+    listing = pageListDouble({
+      loading: true,
+      savedListing: true,
+      unconfirmedAssetVersions: new Map([['map.png', 'v1']]),
+    });
+
+    const { result } = renderHook(() => usePictureVersion('map.png'));
+
+    expect(result.current).toEqual(
+      asks === null
+        ? { kind: 'awaiting-listing' }
+        : { kind: 'known', version: asks, saved: 'awaiting-listing' },
+    );
+  },
+);
 
 expectPageListDoublesToConform('useOptionalPageList');

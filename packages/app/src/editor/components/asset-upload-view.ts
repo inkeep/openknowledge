@@ -37,6 +37,7 @@ import {
 } from '@/lib/asset-link';
 import { linkedAsset } from '@/lib/asset-read';
 import { useAssetUploadStatus } from '@/lib/asset-upload-status';
+import { useShownBrain } from '@/lib/brain-scope';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import { accountQueryPrefix, queryClient } from '@/lib/data/query-client';
 import { useStoppedUploads } from '@/lib/data/upload-progress';
@@ -215,7 +216,12 @@ export function useAssetReadKey(path: string | null): string {
 
 export type AssetVersion =
   | { readonly kind: 'awaiting-listing' }
-  | { readonly kind: 'known'; readonly version: string | undefined };
+  | { readonly kind: 'known'; readonly version: string | undefined; readonly saved?: undefined }
+  | {
+      readonly kind: 'known';
+      readonly version: string;
+      readonly saved: 'awaiting-listing' | 'listing-overdue';
+    };
 
 export const ASSET_LISTING_HOLD_MS = 10_000;
 
@@ -239,6 +245,23 @@ export function useAssetVersion(path: string | null): AssetVersion {
   if (path === null || pageList === null) return UNVERSIONED;
   if (hold !== null && elapsedHold !== hold) return AWAITING_LISTING;
   return { kind: 'known', version: pageList.assetVersions.get(path) };
+}
+
+export function usePictureVersion(path: string | null): AssetVersion {
+  const listed = useAssetVersion(path);
+  const isCloud = useShownBrain()?.kind === 'cloud';
+  const linked = useShownCloudBrainOnDesktop() !== null;
+  const pageList = useOptionalPageList();
+  if (path === null || !isCloud || linked || pageList?.savedListing !== true) return listed;
+  const version =
+    (listed.kind === 'known' ? listed.version : undefined) ??
+    pageList.unconfirmedAssetVersions.get(path);
+  if (version === undefined) return listed;
+  return {
+    kind: 'known',
+    version,
+    saved: listed.kind === 'awaiting-listing' ? 'awaiting-listing' : 'listing-overdue',
+  };
 }
 
 export function useSavedAssetHref(path: string | null, version: AssetVersion): string | undefined {

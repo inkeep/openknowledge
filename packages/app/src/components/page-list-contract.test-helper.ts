@@ -31,6 +31,7 @@ const PAGE_LIST_FIELD_KINDS = {
   assetPaths: 'set',
   uploadStates: 'map',
   assetVersions: 'map',
+  unconfirmedAssetVersions: 'map',
   assetSizes: 'map',
   assetModified: 'map',
   assetClasses: 'map',

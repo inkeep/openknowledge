@@ -2,9 +2,14 @@ import {
   CLOUD_WEB_SHELL_META_CONTENT,
   LAUNCHER_SHELL_META_NAME,
 } from '@inkeep/openknowledge-core/launcher-shell';
+import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { createElement } from 'react';
-import { expect, type TestContext, test, vi } from 'vitest';
+import { assert, expect, type TestContext, test, vi } from 'vitest';
 import { LazyEditorApp } from '@/components/lazy-editor-app';
+import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
+import { brainPrincipalFor } from './brain-role-principal.test-helper';
+import { enterBrain, switchBrainScope } from './brain-scope';
+import { saveOfflineAsset } from './offline-assets';
 import { registerOfflineServiceWorker } from './offline-service-worker';
 
 test('keeps cleared resource URLs in the warm message when the worker becomes ready', async ({
@@ -156,4 +161,71 @@ test('a Cloud brain whose editor fails to load is not saved for offline', async 
     ]),
   );
   expect(postMessage).not.toHaveBeenCalled();
+});
+
+test('the page gives the worker a saved file only for the brain and account it shows, and only in the version asked for', async ({
+  onTestFinished,
+}) => {
+  const server = parseCloudServer('https://app.openknowledge.com');
+  const [shown, other] = [crypto.randomUUID(), crypto.randomUUID()];
+  const show = (accountId: string, uuid: string) => {
+    const brainId = parseCloudBrainId(uuid);
+    assert(server && brainId);
+    switchBrainScope({ brainPath: null });
+    enterBrain({
+      brain: { host: 'cloud', account: { server, accountId }, workspaceId: 'workspace', brainId },
+      name: 'Handbook',
+    });
+    setBrowserBrainId(uuid);
+    bindBrowserBrainPrincipal(brainPrincipalFor('editor', accountId));
+  };
+  const leave = () => {
+    switchBrainScope({ brainPath: null });
+    setBrowserBrainId(null);
+  };
+  const network = window.fetch;
+  onTestFinished(() => {
+    window.fetch = network;
+    leave();
+    vi.restoreAllMocks();
+  });
+  vi.spyOn(navigator.serviceWorker, 'register').mockReturnValue(new Promise(() => {}));
+  registerOfflineServiceWorker();
+  const address = (uuid: string, version: string) =>
+    new URL(`/v1/brains/${uuid}/assets/download?path=%2Fmap.png&etag=${version}`, location.origin)
+      .href;
+  const ask = async (url: string): Promise<string | null> => {
+    const { port1, port2 } = new MessageChannel();
+    const answer = Promise.withResolvers<{ bytes: ArrayBuffer; type: string } | null>();
+    port1.onmessage = ({ data }) => answer.resolve(data);
+    navigator.serviceWorker.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'saved-file', url }, ports: [port2] }),
+    );
+    const saved = await answer.promise;
+    return saved && `${saved.type} ${new TextDecoder().decode(saved.bytes)}`;
+  };
+
+  show('ada', shown);
+  window.fetch = async (input) => {
+    const response = new Response('map', { headers: { 'content-type': 'image/png' } });
+    Object.defineProperty(response, 'url', { value: new URL(String(input), location.href).href });
+    return response;
+  };
+  expect(await saveOfflineAsset({ path: 'map.png', version: 'v1', size: 3 })).toBe('cached');
+
+  expect(await ask(address(shown, 'v1'))).toBe('image/png map');
+  expect(await ask(address(shown, 'v1')), 'asked for a second time').toBe('image/png map');
+  expect(await ask(address(shown, 'v2')), 'another version').toBeNull();
+  expect(await ask(address(other, 'v1')), 'another brain').toBeNull();
+
+  show('ada', other);
+  expect(await ask(address(shown, 'v1')), 'while another brain is shown').toBeNull();
+  show('eve', shown);
+  expect(await ask(address(shown, 'v1')), 'for another account').toBeNull();
+  show('ada', shown);
+  const askedByAda = ask(address(shown, 'v1'));
+  show('eve', shown);
+  expect(await askedByAda, 'when the account changes while the file is read').toBeNull();
+  leave();
+  expect(await ask(address(shown, 'v1')), 'once the brain is left').toBeNull();
 });

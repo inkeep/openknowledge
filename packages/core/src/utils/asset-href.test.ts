@@ -19,6 +19,7 @@ import {
   parseAssetPathRequest,
   resolveCloudAssetBrainPath,
   toDesktopAssetHref,
+  unversionedAssetHref,
   versionedAssetHref,
 } from './asset-href.ts';
 
@@ -889,6 +890,17 @@ describe('versionedAssetHref', () => {
       SHA,
     );
     expect(new URL(pinned, 'http://localhost').searchParams.getAll('etag')).toEqual([SHA]);
+  });
+
+  test('taking the version out gives back the link without it, whatever else it carries', () => {
+    for (const href of [
+      '/assets/x.png',
+      '/assets/clip.mp4?w=2#t=10',
+      `${LOCAL_DOWNLOAD}?path=notes%2Fbeach.png&disposition=inline#page=2`,
+    ]) {
+      expect(unversionedAssetHref(versionedAssetHref(href, SHA))).toBe(href);
+      expect(unversionedAssetHref(href)).toBe(href);
+    }
   });
 
   test('a path with no query gains the version as its query', () => {

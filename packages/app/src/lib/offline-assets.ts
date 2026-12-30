@@ -216,14 +216,19 @@ export function savedVersionServes(saved: string, requested: string | undefined)
 
 async function readSavedAssetFor(asset: AssetRequest): Promise<SavedAsset | null> {
   if (!namesShownBrain(asset)) return null;
+  const database = offlineAssetDatabaseName();
   const saved = await readSavedAsset(asset.path);
-  if (saved === null) return null;
+  if (saved === null || offlineAssetDatabaseName() !== database) return null;
   return savedVersionServes(saved.version, asset.version) ? saved : null;
 }
 
-export async function readOfflineAssetForUrl(url: string): Promise<Blob | null> {
+export async function readSavedFileForUrl(url: string): Promise<SavedAsset | null> {
   const asset = assetUrl(url);
-  const saved = asset === null ? null : await readSavedAssetFor(asset);
+  return asset === null ? null : readSavedAssetFor(asset);
+}
+
+export async function readOfflineAssetForUrl(url: string): Promise<Blob | null> {
+  const saved = await readSavedFileForUrl(url);
   return saved === null ? null : new Blob([saved.bytes], { type: saved.type });
 }
 

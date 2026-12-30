@@ -29,7 +29,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-po
 import { Input } from '@/components/ui/input';
 import { PLAIN_FIELD_CLASS } from '@/components/ui/plain-field';
 import { useHeldImageLinkFor } from '@/editor/components/asset-render-source';
-import { type AssetVersion, useAssetVersion } from '@/editor/components/asset-upload-view';
+import { type AssetVersion, usePictureVersion } from '@/editor/components/asset-upload-view';
 import { uploadsWhileSettingUpMessage } from '@/editor/image-upload/upload-admission';
 import { useUploadAction } from '@/editor/image-upload/use-upload-action';
 import { useFileOpsCapabilities, useFileOpsWaitForSetup } from '@/lib/file-ops-capability-store';
@@ -48,7 +48,7 @@ export function PageIconWidget({
   const { begunAt, begin } = useEditStart();
 
   const iconPath = pageIconAssetPath(field.value);
-  const iconVersion = useAssetVersion(iconPath);
+  const iconVersion = usePictureVersion(iconPath);
   const resolved = resolvePageIcon(field.value, iconVersion);
 
   return (
@@ -143,7 +143,7 @@ export function PageCoverWidget({
   );
   const shownValue = preview?.kind === 'handing-off' ? preview.url : field.value;
   const coverPath = pageCoverAssetPath(shownValue);
-  const coverVersion = useAssetVersion(coverPath);
+  const coverVersion = usePictureVersion(coverPath);
   const resolved = resolvePageCover(shownValue, coverVersion);
   const action = useUploadAction({
     entry: 'cover',

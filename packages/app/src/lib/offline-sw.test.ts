@@ -19,7 +19,17 @@ function htmlResponse(body: string) {
   return new Response(body, { headers: { 'content-type': 'text/html' } });
 }
 
-function loadWorker(network: (url: string) => Promise<Response>) {
+interface OpenPage {
+  readonly saved?: Readonly<Record<string, string>>;
+  readonly frameType?: 'top-level' | 'nested';
+  readonly answers?: boolean;
+}
+
+function loadWorker(
+  network: (url: string) => Promise<Response>,
+  pages: Readonly<Record<string, OpenPage>> = {},
+) {
+  const asked: string[] = [];
   const listeners = new Map<string, Listener>();
   const stores = new Map<string, Map<string, Response>>();
   let savedFileReadsFail = false;
@@ -54,7 +64,24 @@ function loadWorker(network: (url: string) => Promise<Response>) {
     location: { origin: ORIGIN },
     addEventListener: (type: string, listener: Listener) => listeners.set(type, listener),
     skipWaiting: () => {},
-    clients: { claim: async () => {} },
+    clients: {
+      claim: async () => {},
+      get: async (id: string) => {
+        const page = pages[id];
+        if (page === undefined) return undefined;
+        return {
+          id,
+          frameType: page.frameType ?? 'top-level',
+          postMessage: ({ url }: { url: string }, [port]: [MessagePort]) => {
+            asked.push(id);
+            if (page.answers === false) return;
+            const text = page.saved?.[url.slice(ORIGIN.length)];
+            const bytes = text === undefined ? null : new TextEncoder().encode(text).buffer;
+            port.postMessage(bytes === null ? null : { bytes, type: 'image/png' });
+          },
+        };
+      },
+    },
   };
   const requested: string[] = [];
   const browserFetch = async (url: string, redirect: RequestRedirect): Promise<Response> => {
@@ -79,10 +106,12 @@ function loadWorker(network: (url: string) => Promise<Response>) {
     mode: RequestMode,
     redirect: RequestRedirect,
     destination: RequestDestination = '',
+    clientId = '',
   ): Promise<Response | 'passed-through'> {
     let responded: Promise<Response> | undefined;
     const pending: Promise<unknown>[] = [];
     listeners.get('fetch')?.({
+      clientId,
       request: { method: 'GET', url: `${ORIGIN}${path}`, mode, redirect, destination },
       respondWith: (response: Promise<Response>) => {
         responded = response;
@@ -98,6 +127,9 @@ function loadWorker(network: (url: string) => Promise<Response>) {
   const navigate = (path: string) => dispatchFetch(path, 'navigate', 'manual');
   const load = (path: string, destination?: RequestDestination) =>
     dispatchFetch(path, 'cors', 'follow', destination);
+
+  const draw = (path: string, page: string, destination: RequestDestination = 'image') =>
+    dispatchFetch(path, 'no-cors', 'follow', destination, page);
 
   async function register(shell: string, urls = [`${ORIGIN}${START_SCRIPT}`]) {
     const pending: Promise<unknown>[] = [];
@@ -165,6 +197,8 @@ function loadWorker(network: (url: string) => Promise<Response>) {
   return {
     navigate,
     load,
+    draw,
+    asked,
     register,
     visit,
     activate,
@@ -1013,3 +1047,65 @@ async function text(result: Promise<Response | 'passed-through'>): Promise<strin
   if (response === 'passed-through') throw new Error('the worker did not handle the page');
   return response.text();
 }
+
+describe('a picture of a brain', () => {
+  const PICTURE = `/v1/brains/${BRAIN_ID}/assets/download?path=%2Fmap.png&etag=%22v1%22`;
+  const fromCloud = async () => new Response('from the Cloud');
+  const textOf = async (response: Response | 'passed-through') =>
+    response === 'passed-through' ? response : response.text();
+
+  test('is answered with the copy the page saved, and the Cloud is not asked', async () => {
+    const worker = loadWorker(fromCloud, { page: { saved: { [PICTURE]: 'saved' } } });
+
+    const response = await worker.draw(PICTURE, 'page');
+
+    expect(await textOf(response)).toBe('saved');
+    expect(response).toHaveProperty('headers', new Headers({ 'content-type': 'image/png' }));
+    expect(worker.requested).toEqual([]);
+  });
+
+  test('comes from the Cloud when the page that shows it has no copy, whatever another page saved', async () => {
+    const worker = loadWorker(fromCloud, {
+      page: {},
+      other: { saved: { [PICTURE]: 'saved in the other page' } },
+    });
+
+    expect(await textOf(await worker.draw(PICTURE, 'page'))).toBe('from the Cloud');
+    expect(worker.asked).toEqual(['page']);
+  });
+
+  test('comes from the Cloud after one wait when the page does not answer, and that page is not asked again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const worker = loadWorker(fromCloud, { old: { answers: false } });
+
+      const first = worker.draw(PICTURE, 'old');
+      await vi.waitFor(() => expect(worker.asked).toEqual(['old']));
+      expect(worker.requested).toEqual([]);
+      vi.runAllTimers();
+
+      expect(await textOf(await first)).toBe('from the Cloud');
+      expect(await textOf(await worker.draw(PICTURE, 'old'))).toBe('from the Cloud');
+      expect(worker.asked).toEqual(['old']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('comes from the Cloud when a frame inside a page shows it, or no page is known', async () => {
+    const worker = loadWorker(fromCloud, { frame: { frameType: 'nested', answers: false } });
+
+    expect(await textOf(await worker.draw(PICTURE, 'frame'))).toBe('from the Cloud');
+    expect(await textOf(await worker.draw(PICTURE, ''))).toBe('from the Cloud');
+    expect(worker.asked).toEqual([]);
+  });
+
+  test("is left to the browser when its address names no version, and so are a brain's other files", async () => {
+    const worker = loadWorker(fromCloud, { page: { saved: { [PICTURE]: 'saved' } } });
+    const [unversioned = ''] = PICTURE.split('&etag');
+
+    expect(await worker.draw(unversioned, 'page')).toBe('passed-through');
+    expect(await worker.draw(PICTURE, 'page', 'video')).toBe('passed-through');
+    expect(await worker.draw(PICTURE, 'page', '')).toBe('passed-through');
+  });
+});

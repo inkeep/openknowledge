@@ -134,6 +134,7 @@ export interface PageListContextValue {
   assetPaths: ReadonlySet<string>;
   uploadStates: ReadonlyMap<string, UploadListingState>;
   assetVersions: ReadonlyMap<string, string>;
+  unconfirmedAssetVersions: ReadonlyMap<string, string>;
   assetSizes: ReadonlyMap<string, number>;
   assetModified: ReadonlyMap<string, string>;
   assetClasses: ReadonlyMap<string, string>;
@@ -424,6 +425,7 @@ const EMPTY_PAGE_LIST: Omit<PageListContextValue, 'documentIndex'> = {
   assetPaths: new Set(),
   uploadStates: new Map(),
   assetVersions: new Map(),
+  unconfirmedAssetVersions: NO_ASSET_VERSIONS,
   assetSizes: new Map(),
   assetModified: new Map(),
   assetClasses: new Map(),
@@ -845,6 +847,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
         assetPaths,
         uploadStates,
         assetVersions: unconfirmed ? NO_ASSET_VERSIONS : assetVersions,
+        unconfirmedAssetVersions: unconfirmed ? assetVersions : NO_ASSET_VERSIONS,
         assetSizes: unconfirmed ? NO_ASSET_SIZES : assetSizes,
         assetModified,
         assetClasses: unconfirmed ? NO_ASSET_CLASSES : assetClasses,
