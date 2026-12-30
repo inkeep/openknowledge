@@ -247,11 +247,15 @@ function captureSelection(editor: Editor): RenameSelectionJSON | null {
   }
 }
 
+export function carryReadingPlace({ fromPath, toPath }: RenamedDocMapping): void {
+  const readingPlace = getDocScrollState(fromPath);
+  if (readingPlace === undefined) forgetDocScrollState(toPath);
+  else rememberDocScrollState(toPath, readingPlace);
+}
+
 export function captureRenameSnapshots(renamed: readonly RenamedDocMapping[]): void {
   for (const renamedDoc of renamed) {
-    const readingPlace = getDocScrollState(renamedDoc.fromPath);
-    if (readingPlace === undefined) forgetDocScrollState(renamedDoc.toPath);
-    else rememberDocScrollState(renamedDoc.toPath, readingPlace);
+    carryReadingPlace(renamedDoc);
     try {
       const cachedEntry = peekTiptap(renamedDoc.fromPath);
       if (cachedEntry && !cachedEntry.editor.isDestroyed) {

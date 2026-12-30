@@ -143,7 +143,7 @@ import {
 import { commitFocusedDiagramEdit } from './components/focused-diagram-edit';
 import { createConflictHeldRemoval, reconnectHeldDocument } from './conflict-held-removal';
 import type { DocumentIndex } from './document-index';
-import { captureRenameSnapshots, subscribePoolEviction } from './editor-cache';
+import { captureRenameSnapshots, carryReadingPlace, subscribePoolEviction } from './editor-cache';
 import {
   type EditorPaneId,
   type EditorPaneState,
@@ -1818,9 +1818,12 @@ export function DocumentProvider({
         const takeCursorAlong = ({ documentPath: fromPath, to }: ListedEditCarry) => {
           const toPath = documentPathForTabId(to);
           if (toPath === null) return;
+          if (fromPath !== providerPathForPane(focusedPane(workspaceRef.current))) {
+            carryReadingPlace({ fromPath, toPath });
+            return;
+          }
           captureRenameSnapshots([{ fromPath, toPath }]);
-          if (fromPath === providerPathForPane(focusedPane(workspaceRef.current)))
-            carriedFocus.set(fromPath, beginDomOwnedRenameFocus(fromPath, toPath));
+          carriedFocus.set(fromPath, beginDomOwnedRenameFocus(fromPath, toPath));
         };
         const settled = await Promise.all(
           carries.map((carry) =>

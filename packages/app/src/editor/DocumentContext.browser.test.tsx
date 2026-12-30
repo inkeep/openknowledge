@@ -65,6 +65,11 @@ import {
   requestPreviewTabPromotion,
   requestPreviewTabPromotionForTab,
 } from './preview-tab-promotion';
+import {
+  forgetDocScrollState,
+  getDocScrollState,
+  rememberDocScrollState,
+} from './scroll-restore-coordination';
 
 let mockCollabUrl: string | null = null;
 
@@ -2074,7 +2079,17 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
     expect(result.current.activeProvider).toBe(provider);
   });
 
-  test('an open page that the list gives its new name keeps its cursor', async () => {
+  test.for([
+    {
+      page: 'in front keeps its cursor and goes on showing what one saw',
+      behind: false,
+      taken: {
+        html: '<p>Words of old</p>',
+        selection: { type: 'text', anchor: 6, head: 6 },
+      },
+    },
+    { page: 'behind has no picture that would swallow a click', behind: true, taken: null },
+  ])('a page $page when the list gives it a new name', async ({ behind, taken }) => {
     const { result, list, clickDraft, serverOpens } = await listDraftPage();
     clickDraft('Files');
     serverOpens('old');
@@ -2095,13 +2110,18 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
       }),
     });
     editor.commands.setTextSelection(6);
+    const readingPlace = { offset: 300, mode: 'wysiwyg', fraction: 0.1 } as const;
+    rememberDocScrollState('draft.md', readingPlace);
+    onTestFinished(() => forgetDocScrollState('proposal.md'));
+    if (behind) {
+      act(() => result.current.pinTab('draft.md'));
+      act(() => result.current.openDocument('notes.md'));
+    }
 
-    list(REPLACED);
-    await waitFor(() => expect(result.current.openTabs).toEqual(['proposal.md']));
-    expect(peekRenameSnapshot('proposal.md')).toMatchObject({
-      html: '<p>Words of old</p>',
-      selection: { type: 'text', anchor: 6, head: 6 },
-    });
+    list({ ...REPLACED, 'notes.md': 'notes' });
+    await waitFor(() => expect(result.current.openTabs[0]).toBe('proposal.md'));
+    expect(peekRenameSnapshot('proposal.md')).toEqual(taken && expect.objectContaining(taken));
+    expect(getDocScrollState('proposal.md')).toEqual(readingPlace);
   });
 
   test.for(['before', 'after'])(
