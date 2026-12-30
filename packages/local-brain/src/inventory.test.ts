@@ -554,6 +554,26 @@ test('a page asked for while the walk is on its way to another one is read right
   expect(arrived.toSorted()).toEqual(pages);
 });
 
+test('a folder read early for one page is listed again when the walk gets there', async () => {
+  for (const relPath of ['a.md', 'z/deep/page.md', 'z/deep/removed.md', 'z/removed.md']) {
+    await mkdir(dirname(join(folder, relPath)), { recursive: true });
+    await writeFile(join(folder, relPath), '# Page\n');
+  }
+  const arrived: string[] = [];
+
+  for await (const { relPath } of inventoryImportedDocs(await identifyRoot(folder), filter, {
+    readFirst: new Set(['z/deep/page.md']),
+  })) {
+    arrived.push(relPath);
+    if (relPath !== 'z/deep/page.md') continue;
+    await rm(join(folder, 'z/deep/removed.md'));
+    await rm(join(folder, 'z/removed.md'));
+    await writeFile(join(folder, 'z/deep/added.md'), '# Page\n');
+  }
+
+  expect(arrived).toEqual(['z/deep/page.md', 'a.md', 'z/deep/added.md']);
+});
+
 test('a walk that stops at an entry yields every document before it first', async () => {
   await writeFile(join(folder, 'a.md'), 'a');
   await writeFile(join(folder, 'b.md'), 'b');

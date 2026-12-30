@@ -222,14 +222,16 @@ export function createFolderProjection(options: {
     return true;
   };
 
+  const reportLate = (lateCallers: number): void =>
+    log.info(
+      { outcome: 'projection-projected-late', lateCallers },
+      'A projection pass finished after a caller stopped waiting for it',
+    );
+
   const report = (result: PassResult, lateCallers: number): void => {
     switch (result.kind) {
       case 'projected':
-        if (!reportHold(result.hold, lateCallers) && lateCallers > 0)
-          log.info(
-            { outcome: 'projection-projected-late', lateCallers },
-            'A projection pass finished after a caller stopped waiting for it',
-          );
+        if (!reportHold(result.hold, lateCallers) && lateCallers > 0) reportLate(lateCallers);
         return;
       case 'blocked':
         reportHold(result.hold, lateCallers);
@@ -326,8 +328,10 @@ export function createFolderProjection(options: {
         since !== undefined &&
         holding === undefined &&
         (await options.committedReachesDisk?.(budgetMs)) === true
-      )
+      ) {
+        if (expired) reportLate(1);
         return { outcome: 'current' };
+      }
       joined = join(since === undefined ? 'folder' : 'commits');
       if (expired) markLate(joined);
       const result = await joined.result;

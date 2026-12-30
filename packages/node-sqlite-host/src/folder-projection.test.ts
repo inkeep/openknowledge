@@ -115,6 +115,25 @@ test('a commit that lands while a caller waits does not count as projected for i
   expect(projection.commits()).toBe(2);
 });
 
+test('changes that reach the disk after their caller stopped waiting are logged as late', async () => {
+  const outcomes = loggedOutcomes();
+  const written = Promise.withResolvers<boolean>();
+  const projection = createFolderProjection({
+    drain: async () => true,
+    committedReachesDisk: () => written.promise,
+    reconcile: async () => projected,
+    stop: () => undefined,
+    quiesce: async () => undefined,
+  });
+  projection.noteCommit();
+
+  await expect(projection.project(1, 0)).resolves.toBe(false);
+  expect(outcomes()).toEqual([]);
+  written.resolve(true);
+
+  await vi.waitFor(() => expect(outcomes()).toEqual(['projection-projected-late']));
+});
+
 test('a pass that meets a gone folder refuses its caller without claiming a later pass retries', async () => {
   const outcomes = loggedOutcomes();
   const projection = createFolderProjection({

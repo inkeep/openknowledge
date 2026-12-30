@@ -104,6 +104,7 @@ import { forgetDisplacedVersions } from './displaced-versions.ts';
 import {
   decodesStrictly,
   documentPathOfFile,
+  holdsDocumentBytes,
   importedDocClassForFile,
   inImportScope,
   lexicalDocClass,
@@ -269,6 +270,7 @@ export interface LocalFileSyncOptions {
   readonly singleDocument?: DocumentPath;
   readonly holdIntake?: (relPath: string) => boolean;
   readonly holdDocument?: (docId: string) => boolean;
+  readonly openPages?: () => readonly DocumentPath[];
   readonly stageFileContents?: boolean;
   readonly syncTrashDir?: string;
   readonly managedCopies?: ManagedCopyPaths;
@@ -1674,7 +1676,13 @@ export class LocalFileSync {
                   AND asked.doc_id = waiting.doc_id AND asked.operation_id <= ?)
                 > COALESCE((SELECT MAX(operation_id) FROM local_projection_obligations written
                   WHERE written.binding_id = waiting.binding_id
-                    AND written.doc_id = waiting.doc_id AND written.settled_at IS NOT NULL), 0))
+                    AND written.doc_id = waiting.doc_id AND written.settled_at IS NOT NULL
+                    AND NOT EXISTS (SELECT 1 FROM local_projection_obligations requeued
+                      WHERE requeued.binding_id = written.binding_id
+                        AND requeued.doc_id = written.doc_id
+                        AND requeued.operation_id > written.operation_id
+                        AND requeued.epoch = written.epoch AND requeued.seq = written.seq
+                        AND requeued.path_revision = written.path_revision)), 0))
             LIMIT 1`,
             [bindingId, committed?.operationId ?? null, committed?.operationId ?? null],
           ).rows.length > 0 ||
@@ -4258,6 +4266,64 @@ export class LocalFileSync {
       }
       await publishResident(docId, decision);
     };
+    const readEdit = (docId: DocId, file: ImportedFile): Promise<LocalFileDecision | undefined> =>
+      storage.transactCanonical((tx) => {
+        const doc = tx.query<{ current_epoch: string }>(
+          'SELECT current_epoch FROM docs WHERE doc_id = ?',
+          [docId],
+        ).rows[0];
+        if (!doc) throw new Error('Local file mapping has no canonical document');
+        return this.#readOutside(
+          tx,
+          file,
+          localFileProposal(
+            tx,
+            {
+              bindingId,
+              generation: binding.generation,
+              bindingEpoch: binding.binding_epoch,
+              ...this.#writerField(),
+              ...this.#creditField(),
+            },
+            docId,
+            doc.current_epoch,
+            file,
+            keepNewer,
+          ),
+        );
+      });
+    const openPages = new Map(
+      (this.#options.openPages?.() ?? []).flatMap((page) => {
+        const mapping = byPath.get(page);
+        return mapping === undefined ||
+          mapping.deleted_at !== null ||
+          tolerate?.(mapping.rel_path) === true ||
+          this.#options.holdIntake?.(mapping.rel_path) === true ||
+          this.#options.holdDocument?.(mapping.doc_id) === true
+          ? []
+          : [[mapping.rel_path, mapping] as const];
+      }),
+    );
+    const takeInFirst = async (file: ImportedFile): Promise<void> => {
+      const mapping = openPages.get(file.relPath);
+      if (
+        mapping === undefined ||
+        reused.has(file) ||
+        !holdsDocumentBytes(file) ||
+        mappings.some(
+          (other) => other !== mapping && other.deleted_at === null && mayHoldFileOf(other, file),
+        )
+      )
+        return;
+      const docId = parseDocId(mapping.doc_id);
+      if (this.#heldForMarkers.has(docId)) return;
+      guard();
+      const decision = await readEdit(docId, file);
+      if (decision?.kind !== 'accepted') return;
+      ingest(file);
+      accepted++;
+      await publishTakenIn(docId, decision);
+    };
     const overtaken = new Set<string>();
     let folderRefusesWrites = false;
     let settledEarly = 0;
@@ -4335,12 +4401,14 @@ export class LocalFileSync {
       hiddenNames.set(folder, names);
       return names;
     };
+    const pageFilesAtStart = new Set(
+      mappings.flatMap(({ deleted_at, file_identity }) =>
+        deleted_at === null ? [file_identity] : [],
+      ),
+    );
     const ownedOrDocument = (file: ImportedFile): boolean =>
       byPath.get(file.relPath)?.deleted_at === null ||
-      mappings.some(
-        (mapping) =>
-          mapping.deleted_at === null && mapping.file_identity === `${file.device}:${file.inode}`,
-      ) ||
+      pageFilesAtStart.has(`${file.device}:${file.inode}`) ||
       inImportScope(file, false);
     const held = new Set<string>();
     const excluded = new Map<string, string>();
@@ -4459,6 +4527,7 @@ export class LocalFileSync {
         dataless.clear();
         writable.clear();
         readFirst.clear();
+        for (const relPath of openPages.keys()) readFirst.add(relPath);
         overtaken.clear();
         directories.clear();
         directoryIdentities.clear();
@@ -4528,6 +4597,7 @@ export class LocalFileSync {
               files.push(snapshot && !reused.has(file) ? snapshot.save(file) : file);
               writable.add(file.relPath);
               if (readFirst.has(file.relPath)) this.#saveArrived = true;
+              await takeInFirst(file);
             }
           }
           await forgetNamesMovedAwayFrom();
@@ -4915,31 +4985,7 @@ export class LocalFileSync {
       )
         continue;
       const docId = parseDocId(mapping.doc_id);
-      const decision = await storage.transactCanonical((tx) => {
-        const doc = tx.query<{ current_epoch: string }>(
-          'SELECT current_epoch FROM docs WHERE doc_id = ?',
-          [docId],
-        ).rows[0];
-        if (!doc) throw new Error('Local file mapping has no canonical document');
-        return this.#readOutside(
-          tx,
-          file,
-          localFileProposal(
-            tx,
-            {
-              bindingId,
-              generation: binding.generation,
-              bindingEpoch: binding.binding_epoch,
-              ...this.#writerField(),
-              ...this.#creditField(),
-            },
-            docId,
-            doc.current_epoch,
-            file,
-            keepNewer,
-          ),
-        );
-      });
+      const decision = await readEdit(docId, file);
       if (decision === undefined) {
         emptied.add(file.relPath);
         held.add(docId);

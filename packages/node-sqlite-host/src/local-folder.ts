@@ -64,6 +64,7 @@ import {
   isClientPathErrno,
   isNeverSyncedInboundFolder,
   isNeverSyncedInboundPath,
+  isSystemDoc,
   LocalAssetStore,
   LocalLease,
   loadPrincipal,
@@ -496,6 +497,10 @@ async function openLocalFolderBrain(
         : { converge: { projectDir: brainDir }, checkFirstImportLater: true as const }),
       resident: async (path) => runtime?.hocuspocus.documents.get(path),
       residentDocuments: () => runtime?.hocuspocus.documents,
+      openPages: () =>
+        [...(runtime?.hocuspocus.documents.values() ?? [])]
+          .filter(({ name, connections }) => connections.size > 0 && !isSystemDoc(name))
+          .map(({ name }) => storedDocumentPath(name)),
       observeResidentPublish: (path, document) => {
         const report = runtime?.deriveLossReporter;
         return (

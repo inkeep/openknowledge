@@ -251,13 +251,17 @@ async function commitOn(branch: string, from: string, content: string): Promise<
   git('commit', '-q', '-am', branch);
 }
 
-async function open(at = folder): Promise<LocalBrainRuntime> {
+async function open(
+  at = folder,
+  openPages: () => readonly DocumentPath[] = () => [],
+): Promise<LocalBrainRuntime> {
   runtime = await openLocalBrainRuntime({
     folder: at,
     projectDir: at,
     stateRoot,
     gitSettleMs: 50,
     resident: async () => undefined,
+    openPages,
     invalidateResident: async () => undefined,
     onError: (error) => {
       errors.push(error);
@@ -1082,12 +1086,22 @@ describe('a Git operation in progress', () => {
   });
 
   test.each([
-    { command: 'stash pop', run: () => git('stash', 'pop', '-q') },
-    { command: 'merge --squash', run: () => git('merge', '-q', '--squash', 'feature') },
-    { command: 'cherry-pick -n', run: () => git('cherry-pick', '-n', 'feature') },
+    { command: 'stash pop', page: 'closed', run: () => git('stash', 'pop', '-q') },
+    { command: 'stash pop', page: 'open', run: () => git('stash', 'pop', '-q') },
+    {
+      command: 'merge --squash',
+      page: 'closed',
+      run: () => git('merge', '-q', '--squash', 'feature'),
+    },
+    {
+      command: 'cherry-pick -n',
+      page: 'closed',
+      run: () => git('cherry-pick', '-n', 'feature'),
+    },
   ])(
-    'a $command that ends in a conflict holds the file until its conflict markers are gone',
-    async ({ run }) => {
+    'a $command that ends in a conflict holds the file until its conflict markers are gone, with the page $page',
+    async ({ run, page }) => {
+      const openPages = () => (page === 'open' ? [storedDocumentPath('note.md')] : []);
       await addFeatureBranch();
       const warn = vi.spyOn(getLogger('local-file-sync'), 'warn');
       const info = vi.spyOn(getLogger('local-file-sync'), 'info');
@@ -1099,7 +1113,7 @@ describe('a Git operation in progress', () => {
       git('stash', '-q');
       const committed = 'main one\n\ntwo\n\nthree\n';
       await commitOn('main', 'main', committed);
-      let active = await open();
+      let active = await open(folder, openPages);
       await synced(active);
 
       await writeThroughApp(active, committed.replace('three', 'three typed'));
@@ -1114,7 +1128,7 @@ describe('a Git operation in progress', () => {
       await synced(active);
       expect(linesWith(warn, 'held-for-conflict-markers')).toHaveLength(1);
       await active.close();
-      active = await open();
+      active = await open(folder, openPages);
       await synced(active);
       expect(await disk()).toBe(handWork);
       expect(await canonicalText(active)).toBe(committed.replace('three', 'three typed twice'));

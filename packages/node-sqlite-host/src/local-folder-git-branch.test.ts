@@ -6,7 +6,7 @@ import { HocuspocusProvider } from '@hocuspocus/provider';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { holdFirstOpenCheck } from './first-open-window.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
@@ -216,6 +216,79 @@ test('a host restarted while sync is paused on another branch names the locked b
   await restarted.opening;
 
   expect(await reportedBranch(restarted)).toBe('main');
+});
+
+test('a pull reaches every open page before the check walks the folder', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-git-pull-')));
+  roots.push(root);
+  await writeFile(join(root, LOCAL_HOST_SANDBOX_MARKER), '');
+  const folder = join(root, 'notes');
+  const open = Array.from({ length: 20 }, (_, index) => `page-${index}.md`);
+  const writeAll = async (text: string) => {
+    for (const name of [...open, 'closed.md', 'other/page.md'])
+      await writeFile(join(folder, name), text);
+  };
+  await mkdir(join(folder, 'other'), { recursive: true });
+  await mkdir(join(folder, '.openknowledge'));
+  await writeFile(join(folder, '.openknowledge', 'config.yml'), '');
+  await writeAll('# Page\n');
+  git(folder, 'init', '-q', '-b', 'main');
+  git(folder, 'add', '.');
+  git(folder, 'commit', '-q', '-m', 'before');
+  await writeAll('# Page\n\nPulled.\n');
+  git(folder, 'commit', '-q', '-am', 'pulled');
+  git(folder, 'reset', '-q', '--hard', 'HEAD~1');
+  const host = await startHost(root, folder);
+  await host.opening;
+  const documents = new Map<string, Y.Doc>();
+  for (const name of open) {
+    const document = new Y.Doc();
+    documents.set(name, document);
+    await new Promise<void>((resolve, reject) => {
+      const provider = new HocuspocusProvider({
+        url: collabUrl(host),
+        name,
+        document,
+        token: JSON.stringify({ clientConnectionType: 'browser' }),
+        onSynced: () => resolve(),
+        onAuthenticationFailed: ({ reason }) => reject(new Error(reason)),
+      });
+      providers.push(provider);
+    });
+  }
+  const { files, project, storage } = host.localBrain;
+  await files.reconcile();
+  const snapshot = project.intakeFilter.createWalkSnapshot;
+  const shown: string[] = [];
+  const { publishCommittedRevision } = storage.collaborationPersistence;
+  vi.spyOn(storage.collaborationPersistence, 'publishCommittedRevision').mockImplementation(
+    async (...args) => {
+      await publishCommittedRevision.apply(storage.collaborationPersistence, args);
+      shown.push(args[1]);
+    },
+  );
+  let whenTheWalkStarts: string[] | undefined;
+  git(folder, 'reset', '-q', '--hard', 'ORIG_HEAD');
+  vi.spyOn(project.intakeFilter, 'createWalkSnapshot').mockImplementation(() => {
+    const view = snapshot();
+    return {
+      ...view,
+      isDirExcluded: (relPath, options) => {
+        if (relPath === 'other') whenTheWalkStarts ??= [...shown];
+        return view.isDirExcluded(relPath, options);
+      },
+    };
+  });
+
+  await vi.waitFor(() => expect(whenTheWalkStarts).toBeDefined(), { timeout: 40_000 });
+  expect(whenTheWalkStarts?.toSorted()).toEqual(open.toSorted());
+  await vi.waitFor(
+    () => {
+      for (const document of documents.values())
+        expect(document.getText('source').toString()).toBe('# Page\n\nPulled.\n');
+    },
+    { timeout: 20_000 },
+  );
 });
 
 test('a folder outside Git reports no branch and admits a page', async () => {

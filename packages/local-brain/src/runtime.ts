@@ -79,6 +79,7 @@ export type LocalBrainRuntimeOptions = OpenLocalBrainOptions & {
   readonly projectDir: string;
   readonly resident: (path: DocumentPath) => Promise<Y.Doc | undefined>;
   readonly residentDocuments?: () => ReadonlyMap<string, Y.Doc> | undefined;
+  readonly openPages?: () => readonly DocumentPath[];
   readonly adoptHostPersistedFile?: (path: DocumentPath) => Promise<boolean>;
   readonly invalidateResident: (
     path: DocumentPath,
@@ -364,6 +365,7 @@ export async function openLocalBrainRuntime(
       root: await identifyRoot(brain.folder),
       filter: intakeFilter,
       invalidateResident: options.invalidateResident,
+      ...(options.openPages === undefined ? {} : { openPages: options.openPages }),
       ...(options.invalidateUnboundResident === undefined
         ? {}
         : { invalidateUnboundResident: options.invalidateUnboundResident }),

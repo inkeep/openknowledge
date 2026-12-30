@@ -84,7 +84,10 @@ const attribution = { actor: 'user', session: 'editor', summary: undefined };
 
 const SETTLED_LONG_AGO_MS = 3_600_000;
 
-async function openFolder(files: Readonly<Record<string, string | Uint8Array>>) {
+async function openFolder(
+  files: Readonly<Record<string, string | Uint8Array>>,
+  onScreen: readonly string[] = [],
+) {
   forgetNativeSubscriptions();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-local-project-commits-')));
   const folder = join(root, 'content');
@@ -107,6 +110,7 @@ async function openFolder(files: Readonly<Record<string, string | Uint8Array>>) 
     stateRoot: join(root, 'state'),
     gitSettleMs: 0,
     resident: async () => undefined,
+    openPages: () => onScreen.map(storedDocumentPath),
     invalidateResident: async () => undefined,
     onError: (error) => errors.push(error),
     onFileSyncPass: (pass) => {
@@ -182,15 +186,14 @@ async function openFolder(files: Readonly<Record<string, string | Uint8Array>>) 
 
 type Folder = Awaited<ReturnType<typeof openFolder>>;
 
-function commitAll(folder: string): void {
-  for (const args of [
-    ['init', '-q'],
-    ['add', '-A'],
-    ['commit', '-q', '--allow-empty', '-m', 'notes'],
-  ])
-    execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
+function git(folder: string, ...args: readonly string[]): string {
+  return execFileSync(
+    'git',
+    ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args],
+    {
       cwd: folder,
       stdio: 'pipe',
+      encoding: 'utf8',
       env: {
         ...Object.fromEntries(
           Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
@@ -198,7 +201,29 @@ function commitAll(folder: string): void {
         GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_CONFIG_NOSYSTEM: '1',
       },
-    });
+    },
+  ).trim();
+}
+
+function commitAll(folder: string): string {
+  git(folder, 'init', '-q');
+  git(folder, 'add', '-A');
+  git(folder, 'commit', '-q', '--allow-empty', '-m', 'notes');
+  return git(folder, 'rev-parse', 'HEAD');
+}
+
+async function folderBeforeAPull(
+  files: Readonly<Record<string, string>>,
+  change: (folder: string) => Promise<void>,
+  onScreen: readonly string[],
+) {
+  const f = await openFolder(files, onScreen);
+  const before = commitAll(f.folder);
+  await change(f.folder);
+  const pulled = commitAll(f.folder);
+  git(f.folder, 'reset', '-q', '--hard', before);
+  await f.runtime.files.reconcile();
+  return { ...f, pull: () => git(f.folder, 'reset', '-q', '--hard', pulled) };
 }
 
 async function rowsKeeping(f: Folder, content: string): Promise<string[]> {
@@ -1128,6 +1153,54 @@ test('a request whose page has a newer edit waiting is answered only once the fi
   expect(await asking).toEqual({ reached: true, fileWhenAnswered: both });
 });
 
+test('a request is answered only once a page that another program put back to an older copy has its saved text again', async () => {
+  const saved = '# Page 3\n\nTyped in the app.\n';
+  const page = 'm/folder-3/page.md';
+  const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+  await f.writeThroughApp(storedDocumentPath(page), saved);
+  await f.runtime.files.project();
+  await f.runtime.files.reconcile();
+  await writeFile(join(f.folder, page), '# Page 3\n');
+  f.clock.advance(3_000);
+  vi.setSystemTime(Date.now() + 3_000);
+  let isQueuedAgain = false;
+  const { requeue } = LocalProjectionJournal;
+  vi.spyOn(LocalProjectionJournal, 'requeue').mockImplementation((...args) => {
+    isQueuedAgain = true;
+    f.letAnEarlyWriteFallDue();
+    return requeue(...args);
+  });
+  const { drain } = LocalProjector.prototype;
+  let writtenBesideIt = false;
+  vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(async function (
+    this: LocalProjector,
+    options,
+  ) {
+    if (options?.scope !== 'pages') return drain.call(this, options);
+    if (!isQueuedAgain) return { settled: 0, conflicts: [] };
+    writtenBesideIt = true;
+    return drain.call(this, {
+      ...options,
+      skip: (relPath) => relPath === page || options.skip?.(relPath) === true,
+    });
+  });
+  let asking: Promise<{ reached: boolean; fileWhenAnswered: string }> | undefined;
+  onceTheWalkReaches(f, {
+    m: () => {
+      asking = (async () => {
+        await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nSaved by an agent.\n');
+        const reached = await f.runtime.files.committedReachesDisk(30_000);
+        return { reached, fileWhenAnswered: await f.read(page) };
+      })();
+    },
+  });
+
+  await f.runtime.files.reconcile();
+
+  expect(writtenBesideIt).toBe(true);
+  expect(await asking).toEqual({ reached: true, fileWhenAnswered: saved });
+});
+
 test('attachments that a pass takes in leave nothing to project once it has ended', async () => {
   const f = await openFolder({ 'note.md': '# Note\n' });
   await writeFile(join(f.folder, 'picture.png'), 'picture');
@@ -1508,6 +1581,165 @@ test('a page renamed before Git pauses file sync asks for no projection until Gi
 
   expect(pass.fenced).toBeDefined();
   expect(asked).not.toHaveBeenCalled();
+});
+
+test('an open page has the text that Git pulled before the pass walks the rest of the folder', async () => {
+  const note = '# Note\n\nPulled.\n';
+  const f = await folderBeforeAPull(
+    { 'm/page.md': '# Page\n', 'z/note.md': '# Note\n' },
+    async (folder) => {
+      await writeFile(join(folder, 'm/page.md'), '# Page\n\nPulled.\n');
+      await writeFile(join(folder, 'z/note.md'), note);
+    },
+    ['z/note.md'],
+  );
+  let whenTheWalkStarts: ReturnType<typeof f.head> | undefined;
+  f.pull();
+  onceTheWalkReaches(f, {
+    m: () => {
+      whenTheWalkStarts = f.head(storedDocumentPath('z/note.md'));
+    },
+  });
+
+  const pass = await f.runtime.files.reconcile();
+
+  expect(await whenTheWalkStarts).toMatchObject({ content: note });
+  expect(pass.accepted).toBe(2);
+  expect(await f.head(storedDocumentPath('m/page.md'))).toMatchObject({
+    content: '# Page\n\nPulled.\n',
+  });
+  expect(f.errors).toEqual([]);
+});
+
+test('an open page whose file is the moved file of another page waits until the pass knows the whole folder', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n', 'other.md': '# Other\n', 'm/page.md': '' }, [
+    'note.md',
+  ]);
+  let whenTheWalkStarts: ReturnType<typeof f.head> | undefined;
+  await rename(join(f.folder, 'other.md'), join(f.folder, 'note.md'));
+  onceTheWalkReaches(f, {
+    m: () => {
+      whenTheWalkStarts = f.head(storedDocumentPath('note.md'));
+    },
+  });
+
+  await f.runtime.files.reconcile();
+
+  expect(await whenTheWalkStarts).toMatchObject({ content: '# Note\n' });
+  expect(await f.head(storedDocumentPath('note.md'))).toMatchObject({ content: '# Other\n' });
+  expect(f.runtime.storage.docRegistry.idForPath(storedDocumentPath('other.md'))).toBeUndefined();
+});
+
+test.each([
+  { page: 'closed', open: [] },
+  { page: 'open', open: ['a.md'] },
+])(
+  'broken text that was moved away from under a page gets its recovery copy when the page is $page',
+  async ({ open }) => {
+    const text = '# A\n\nFirst.\n\nLast.\n';
+    const f = await openFolder({ 'a.md': text, 'm.md': '# M\n', 'n.md': '# N\n' }, open);
+    f.holdSavesOutsideAPass();
+    await f.writeThroughApp(storedDocumentPath('a.md'), text.replace('Last', 'Last, typed'));
+    await writeFile(join(f.folder, 'a.md'), Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0a]));
+    await rename(join(f.folder, 'a.md'), join(f.folder, 'z.md'));
+    await writeFile(join(f.folder, 'a.md'), text.replace('First', 'First, outside'));
+
+    await f.runtime.files.reconcile();
+
+    const { rows } = await f.runtime.project.db.query(
+      "SELECT rel_path FROM recovery_version WHERE reason = 'invalid-utf8'",
+    );
+    expect(rows).toEqual([{ rel_path: 'z.md' }]);
+    expect(await f.head(storedDocumentPath('a.md'))).toMatchObject({
+      content: '# A\n\nFirst, outside.\n\nLast, typed.\n',
+    });
+  },
+);
+
+test.for<{ pull: string; change: (folder: string) => Promise<void>; typed?: string }>([
+  {
+    pull: 'edits it',
+    change: (folder) => writeFile(join(folder, 'note.md'), '# Note\n\nFirst, pulled.\n\nLast.\n'),
+  },
+  {
+    pull: 'edits it beside an edit in the app',
+    change: (folder) => writeFile(join(folder, 'note.md'), '# Note\n\nFirst, pulled.\n\nLast.\n'),
+    typed: '# Note\n\nFirst.\n\nLast, typed.\n',
+  },
+  {
+    pull: 'edits a paragraph that the app changed too',
+    change: (folder) => writeFile(join(folder, 'note.md'), '# Note\n\nFirst, pulled.\n\nLast.\n'),
+    typed: '# Note\n\nFirst, typed.\n\nLast.\n',
+  },
+  { pull: 'deletes it', change: (folder) => rm(join(folder, 'note.md')) },
+  {
+    pull: 'renames it',
+    change: (folder) => rename(join(folder, 'note.md'), join(folder, 'renamed.md')),
+  },
+  {
+    pull: 'puts another page in its place',
+    change: async (folder) => {
+      await rm(join(folder, 'note.md'));
+      await rename(join(folder, 'other.md'), join(folder, 'note.md'));
+    },
+  },
+  {
+    pull: 'leaves it alone',
+    change: (folder) => writeFile(join(folder, 'other.md'), '# Other\n\nPulled.\n'),
+  },
+])('a pull that $pull ends the same whether the page is open or not', async ({ change, typed }) => {
+  const ends = [];
+  for (const onScreen of [[], ['note.md']]) {
+    const f = await folderBeforeAPull(
+      { 'note.md': '# Note\n\nFirst.\n\nLast.\n', 'other.md': '# Other\n' },
+      change,
+      onScreen,
+    );
+    const { docRegistry } = f.runtime.storage;
+    const names = ['note.md', 'other.md', 'renamed.md'].map(storedDocumentPath);
+    const idsBefore = names.map((name) => docRegistry.idForPath(name));
+    f.holdSavesOutsideAPass();
+    if (typed !== undefined) await f.writeThroughApp(storedDocumentPath('note.md'), typed);
+    f.pull();
+
+    await f.runtime.files.reconcile();
+    await f.runtime.files.reconcile();
+
+    ends.push({
+      pages: await Promise.all(
+        names.map(async (name) => {
+          const head = await f.head(name);
+          return {
+            name,
+            was: idsBefore.indexOf(docRegistry.idForPath(name)),
+            text: head.ok ? head.content : undefined,
+            file: existsSync(join(f.folder, name)) ? await f.read(name) : undefined,
+          };
+        }),
+      ),
+      conflicts: (
+        await f.runtime.project.db.query(
+          'SELECT reason FROM conflict_record WHERE resolved_at IS NULL ORDER BY reason',
+        )
+      ).rows,
+      errors: f.errors,
+    });
+    await f.close();
+  }
+
+  expect(ends[1]).toEqual(ends[0]);
+});
+
+test('an open page takes in nothing from a merge in a nested repository that the pass only finds on its walk', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n', 'sub/a.md': '# A\n' }, ['sub/a.md']);
+  commitAll(join(f.folder, 'sub'));
+  await writeFile(join(f.folder, 'sub/.git/MERGE_HEAD'), `${'0'.repeat(40)}\n`);
+  await writeFile(join(f.folder, 'sub/a.md'), '# A\n\nHalf merged.\n');
+
+  const pass = await f.runtime.files.reconcile();
+
+  expect(pass.fenced).toBeDefined();
+  expect(await f.head(storedDocumentPath('sub/a.md'))).toMatchObject({ content: '# A\n' });
 });
 
 test('an edit waits while Git merges in a nested repository that the pass only finds on its walk', async () => {

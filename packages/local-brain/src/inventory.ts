@@ -266,7 +266,10 @@ interface ReadyFile {
 type InventoryBatches<Result = void> = AsyncGenerator<readonly ImportedFile[], Result>;
 
 interface OpenFolder {
-  readonly enter: (relPath: string, ahead: ReadAhead) => InventoryBatches<OpenFolder | undefined>;
+  readonly enterAlone: (
+    relPath: string,
+    ahead: ReadAhead,
+  ) => InventoryBatches<OpenFolder | undefined>;
   readonly readPage: (relPath: string, ahead: ReadAhead) => Promise<void>;
   readonly readRest: (ahead: ReadAhead) => InventoryBatches;
 }
@@ -730,6 +733,7 @@ export async function* inventoryImportedDocBatches(
 ): AsyncGenerator<readonly ImportedFile[]> {
   const filter = liveFilter.createWalkSnapshot?.() ?? liveFilter;
   const claimed = new Map<string, string>();
+  const readAlone = new Set<string>();
   const covered = async (
     relPath: string,
   ): Promise<{ fileIdentities: string[]; unreadable?: HeldEntryUnreadable }> => {
@@ -1013,6 +1017,8 @@ export async function* inventoryImportedDocBatches(
       const { entry, hazard } = found;
       if (entry.isDirectory()) return;
       unread.delete(relPath);
+      if (readAlone.has(relPath)) return;
+      if (isAlone) readAlone.add(relPath);
       if (entry.isSymbolicLink()) {
         const excluded =
           lexicalDocClass(relPath) === undefined
@@ -1070,8 +1076,6 @@ export async function* inventoryImportedDocBatches(
       relPath: string,
       ahead: ReadAhead,
     ): InventoryBatches<OpenFolder | undefined> {
-      const entered = open.get(relPath);
-      if (entered !== undefined) return entered;
       const found = unread.get(relPath);
       if (found?.entry.isDirectory() !== true) return undefined;
       unread.delete(relPath);
@@ -1092,8 +1096,19 @@ export async function* inventoryImportedDocBatches(
       if (folder !== undefined) open.set(relPath, folder);
       return folder;
     }
+    async function* enterAlone(
+      relPath: string,
+      ahead: ReadAhead,
+    ): InventoryBatches<OpenFolder | undefined> {
+      const entered = open.get(relPath);
+      if (entered !== undefined) return entered;
+      const found = unread.get(relPath);
+      const folder = yield* enter(relPath, ahead);
+      if (folder !== undefined && found !== undefined) unread.set(relPath, found);
+      return folder;
+    }
     return {
-      enter,
+      enterAlone,
       readPage: (relPath, ahead) => read(relPath, ahead, true),
       async *readRest(ahead) {
         for (const relPath of relPaths) {
@@ -1120,7 +1135,7 @@ export async function* inventoryImportedDocBatches(
           folder !== undefined && at !== -1;
           at = relPath.indexOf('/', at + 1)
         )
-          folder = yield* folder.enter(relPath.slice(0, at), ahead);
+          folder = yield* folder.enterAlone(relPath.slice(0, at), ahead);
         await folder?.readPage(relPath, ahead);
       });
     }
@@ -1128,6 +1143,7 @@ export async function* inventoryImportedDocBatches(
   yield* readingAhead(async function* (ahead) {
     const top = await openFolder('', ahead);
     if (top === undefined) return;
+    yield* readAwaited(top);
     for await (const batch of top.readRest(ahead)) {
       yield batch;
       yield* readAwaited(top);

@@ -2,4 +2,4 @@
 '@inkeep/openknowledge': patch
 ---
 
-In large local brains, an AI agent's edit is answered as soon as it is in its file, also while somebody types on another page.
+In large local brains, an AI agent's edit is answered once it and all earlier saves are in their files, also while somebody keeps typing on another page.
