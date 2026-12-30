@@ -1238,6 +1238,11 @@
       "development": "./src/utils/target-namespace.ts",
       "default": "./dist/utils-target-namespace.mjs"
     },
+    "./utils/text-line-merge": {
+      "@inkeep/source": "./src/utils/text-line-merge.ts",
+      "development": "./src/utils/text-line-merge.ts",
+      "default": "./dist/utils-text-line-merge.mjs"
+    },
     "./utils/vimeo-embed": {
       "@inkeep/source": "./src/utils/vimeo-embed.ts",
       "development": "./src/utils/vimeo-embed.ts",

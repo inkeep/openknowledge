@@ -881,6 +881,11 @@ export type {
   TargetMatch,
   TargetNamespace,
 } from '@inkeep/openknowledge-core/utils/target-namespace';
+export type {
+  mergeTextLines,
+  TextLineConflict,
+  TextLineMerge,
+} from '@inkeep/openknowledge-core/utils/text-line-merge';
 export type { isVimeoUrl } from '@inkeep/openknowledge-core/utils/vimeo-embed';
 export type {
   buildPagesByBasenameIndex,

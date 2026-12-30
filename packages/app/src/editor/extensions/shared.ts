@@ -28,6 +28,7 @@ import { chunkWrapperDecorationPlugin } from './chunk-wrapper-decoration';
 import { DocumentCodeBlockFidelity } from './code-block';
 import { CodeExitCaret } from './code-exit-caret';
 import { CrossBlockNativeEdit } from './cross-block-native-edit';
+import { CrossedChartEdits } from './crossed-chart-edits';
 import { BlockDragHandle } from './drag-handle';
 import { EmptiedHeading } from './emptied-heading';
 import { FootnoteAnchorScroll } from './footnote-anchor-scroll';
@@ -163,6 +164,7 @@ export const sharedExtensions = [
   BridgeIdPlugin,
   SelectionStatePlugin,
   ArrivingAssetLinks,
+  CrossedChartEdits,
   Extension.create({
     name: 'chunkWrapperDecoration',
     addProseMirrorPlugins() {

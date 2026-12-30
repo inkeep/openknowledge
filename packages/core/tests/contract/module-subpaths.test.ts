@@ -217,6 +217,7 @@ import * as utilsSanitizeFolderNameSubpath from '@inkeep/openknowledge-core/util
 import * as utilsSlugSubpath from '@inkeep/openknowledge-core/utils/slug';
 import * as utilsTargetIdentitySubpath from '@inkeep/openknowledge-core/utils/target-identity';
 import * as utilsTargetNamespaceSubpath from '@inkeep/openknowledge-core/utils/target-namespace';
+import * as utilsTextLineMergeSubpath from '@inkeep/openknowledge-core/utils/text-line-merge';
 import * as utilsVimeoEmbedSubpath from '@inkeep/openknowledge-core/utils/vimeo-embed';
 import * as utilsWikiLinkResolveSubpath from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import * as utilsYoutubeEmbedSubpath from '@inkeep/openknowledge-core/utils/youtube-embed';
@@ -465,6 +466,7 @@ const MODULE_SUBPATHS: Record<string, object> = {
   './utils/slug': utilsSlugSubpath,
   './utils/target-identity': utilsTargetIdentitySubpath,
   './utils/target-namespace': utilsTargetNamespaceSubpath,
+  './utils/text-line-merge': utilsTextLineMergeSubpath,
   './utils/vimeo-embed': utilsVimeoEmbedSubpath,
   './utils/wiki-link-resolve': utilsWikiLinkResolveSubpath,
   './utils/youtube-embed': utilsYoutubeEmbedSubpath,

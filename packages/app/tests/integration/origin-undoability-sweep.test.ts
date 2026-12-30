@@ -68,6 +68,11 @@ const ORIGIN_UNDO_CONTRACT: Record<string, UndoRow> = {
     contract:
       'integration/new-page-typed-before-create.test.ts, App.window-tabs.browser.test.tsx, source-undo-mode-flip.test.ts',
   },
+  CROSSED_CHART_EDITS_ORIGIN: {
+    undo: 'system-not-undoable',
+    why: 'Joins a diagram change made here into the value a teammate wrote at the same moment, into Y.XmlFragment only. Tracked by no UndoManager, so it neither ends the step of a word being typed nor clears Redo; the joined change stays its author’s own step. It waits while source mode is active and never writes Y.Text(source); Observer A derives that from the result.',
+    contract: 'mermaid-page.together.browser.test.tsx',
+  },
   MERMAID_DIAGRAM_EDIT_ORIGIN: {
     undo: 'client-editor-um',
     why: 'Diagram-label commits, tracked by the MermaidDocEditor own client Y.UndoManager so Cmd+Z reverts a label edit.',
