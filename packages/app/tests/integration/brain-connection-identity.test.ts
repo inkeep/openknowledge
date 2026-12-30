@@ -70,8 +70,11 @@ test.each(scenarios)(
       if (contentDir === undefined) roots.add(dirname(server.contentDir));
       return server;
     };
-    const a = await start();
-    const bBefore = await start();
+    const [aStart, bStart] = await Promise.allSettled([start(), start()]);
+    if (aStart.status === 'rejected') throw aStart.reason;
+    if (bStart.status === 'rejected') throw bStart.reason;
+    const a = aStart.value;
+    const bBefore = bStart.value;
     const principalA = await fetchPrincipalId(a);
     const principalB = await fetchPrincipalId(bBefore);
     expect(principalA).not.toBe(principalB);
