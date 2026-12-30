@@ -264,22 +264,44 @@ function page(name: string, seq = 1, epoch = 'e1') {
   return { documentPath: storedDocumentPath(name), version: { epoch, seq } };
 }
 
-test('rotating session IDs keeps 32 active sessions and re-admits a late reply within that limit', () => {
-  const views = new ConnectionViews(() => 1);
+test.each([
+  { agents: 64, people: 1 },
+  { agents: 1000, people: 50 },
+])(
+  '$agents agents of $people people all keep their read until they rewrite',
+  ({ agents, people }) => {
+    let now = 0;
+    const views = new ConnectionViews(() => now);
+    const reads = Array.from({ length: agents }, (_, i) => ({
+      view: views.forMember(`person-${i % people}`),
+      session: `session-${i}`,
+      read: page(`notes/plan-${i}.md`),
+    }));
+    for (const { view, session, read } of reads) {
+      now += 30;
+      view.remember(session, [read]);
+    }
+    now += 30_000;
+    const kept = reads.filter(({ view, session, read }) =>
+      view.lastSeen(session, read.documentPath),
+    );
+    expect(kept).toHaveLength(agents);
+  },
+);
+
+test('rotating session IDs keeps the latest that fit and re-admits a late reply within that limit', () => {
+  const views = new ConnectionViews(() => 1, { memberBytes: 2332 });
   const read = page('plan.md');
-  const sessions = Array.from({ length: 33 }, (_, i) => String(i));
-  const retained = () => sessions.filter((id) => views.lastSeen(id, read.documentPath));
-  for (const id of sessions.slice(0, 31)) views.remember(id, [read]);
-  expect(retained()).toHaveLength(31);
-  views.remember('31', [read]);
-  expect(retained()).toHaveLength(32);
+  const retained = () => ['0', '1', '2', '3'].filter((id) => views.lastSeen(id, read.documentPath));
+  for (const id of ['0', '1', '2']) views.remember(id, [read]);
+  expect(retained()).toEqual(['0', '1', '2']);
   views.remember('0', [read]);
-  views.remember('32', [read]);
-  expect(retained()).toEqual(sessions.filter((id) => id !== '1'));
+  views.remember('3', [read]);
+  expect(retained()).toEqual(['0', '2', '3']);
 
   views.remember('1', [page('plan.md', 2)]);
   expect(views.lastSeen('1', read.documentPath)).toEqual({ epoch: 'e1', seq: 2 });
-  expect(retained()).toEqual(sessions.filter((id) => id !== '2'));
+  expect(retained()).toEqual(['0', '1', '3']);
 });
 
 function pages(count: number) {
@@ -340,20 +362,6 @@ test.each(['first', 'last'])(
   },
 );
 
-test('a brain shares 256 nonempty sessions across members including a new arrival', () => {
-  const views = new ConnectionViews(() => 1);
-  const read = page('one.md');
-  const members = Array.from({ length: 257 }, (_, i) => views.forMember(String(i)));
-  const count = () => members.filter((m) => m.lastSeen('s', read.documentPath)).length;
-  for (const member of members.slice(0, 255)) member.remember('s', [read]);
-  expect(count()).toBe(255);
-  members[255].remember('s', [read]);
-  expect(count()).toBe(256);
-  members[256].remember('s', [read]);
-  expect(count()).toBe(256);
-  expect(members[256].seenBy('s')).toEqual([read]);
-});
-
 test('a member pays for its name, session, paths and epochs, reclaiming other sessions before current paths', () => {
   const views = new ConnectionViews(() => 1, { memberBytes: 1620 }).forMember('a');
   const long = page('頁'.repeat(176));
@@ -368,7 +376,7 @@ test('a member pays for its name, session, paths and epochs, reclaiming other se
   expect(views.seenBy('s')).toEqual([long, page('b', 2, 'abc')]);
 });
 
-test('at the brain byte limit the largest holder loses its oldest path across sessions', () => {
+test('at the brain byte limit the largest holder loses the oldest path of its least recently used session', () => {
   const views = new ConnectionViews(() => 1, { brainBytes: 2722 });
   const light = views.forMember('l');
   const heavy = views.forMember('h');
@@ -378,8 +386,8 @@ test('at the brain byte limit the largest holder loses its oldest path across se
   heavy.remember('x', [page('d')]);
   expect(heavy.seenBy('x')).toEqual([page('b'), page('d')]);
   heavy.remember('x', [page('d', 1, 'abc')]);
-  expect(heavy.seenBy('x')).toEqual([page('d', 1, 'abc')]);
-  expect(heavy.seenBy('y')).toEqual([page('c')]);
+  expect(heavy.seenBy('x')).toEqual([page('b'), page('d', 1, 'abc')]);
+  expect(heavy.seenBy('y')).toEqual([]);
   expect(light.seenBy('s')).toEqual([page('a')]);
 });
 
@@ -401,9 +409,9 @@ test('snapshots do not extend the window, and only accepted reads refresh it', (
   expect(views.seenBy('s')).toEqual([]);
 });
 
-test('empty and expired sessions return their slots and full byte charges before admission', () => {
+test('empty and expired sessions return their full byte charges before admission', () => {
   let now = 0;
-  const views = new ConnectionViews(() => now, { brainSessions: 2, brainBytes: 1876 });
+  const views = new ConnectionViews(() => now, { brainBytes: 1876 });
   const old = views.forMember('a');
   const live = views.forMember('b');
   const fresh = views.forMember('c');
@@ -446,8 +454,8 @@ test('one member can retain three full local read budgets with independent sessi
   expect(views.seenBy('a')).toEqual([page('local.md')]);
 });
 
-test('a new session takes a slot from the member with the most sessions', () => {
-  const views = new ConnectionViews(() => 1, { brainSessions: 3 });
+test('a new session takes its room from the member that holds the most', () => {
+  const views = new ConnectionViews(() => 1, { brainBytes: 3000 });
   const light = views.forMember('light');
   const heavy = views.forMember('heavy');
   const read = page('one.md');
@@ -496,27 +504,17 @@ test('a reply cannot restore an older version that its own reads evicted', () =>
   expect(views.seenBy('s')).toEqual([page('a'), page('b')]);
 });
 
-test('a new session at the brain limit drops only the holder’s coldest session', () => {
-  const views = new ConnectionViews(() => 1, { brainSessions: 3 });
-  const heavy = views.forMember('heavy');
-  for (const id of ['a', 'b', 'c']) heavy.remember(id, [page(`${id}1`), page(`${id}2`)]);
-  for (const id of ['b', 'a', 'c']) heavy.remember(id, [page(`${id}3`)]);
-  views.forMember('new').remember('s', [page('one')]);
-  expect(heavy.seenBy('b')).toEqual([]);
-  expect(heavy.seenBy('a')).toEqual([page('a1'), page('a2'), page('a3')]);
-  expect(heavy.seenBy('c')).toEqual([page('c1'), page('c2'), page('c3')]);
-  expect(views.forMember('new').seenBy('s')).toEqual([page('one')]);
-});
-
-test('at the brain byte limit the member holding the most bytes loses history, not the one with the most paths', () => {
-  const views = new ConnectionViews(() => 1, { brainBytes: 2605 });
+test('at the brain byte limit the member holding the most bytes loses history, not the one with the most sessions and paths', () => {
+  const views = new ConnectionViews(() => 1, { brainBytes: 3100 });
   const long = views.forMember('l');
   const many = views.forMember('m');
-  long.remember('s', [page('p'.repeat(200))]);
+  long.remember('s', [page('p'.repeat(500))]);
   many.remember('s', [page('a'), page('b')]);
-  many.remember('s', [page('c')]);
+  expect(long.seenBy('s')).toHaveLength(1);
+  many.remember('t', [page('c')]);
   expect(long.seenBy('s')).toEqual([]);
-  expect(many.seenBy('s')).toEqual([page('a'), page('b'), page('c')]);
+  expect(many.seenBy('s')).toEqual([page('a'), page('b')]);
+  expect(many.seenBy('t')).toEqual([page('c')]);
 });
 
 test('a fresh read skipped after trimming keeps an overlapping older reply from becoming the base', () => {
@@ -540,7 +538,7 @@ test('a reply cannot replace a version remembered before it started and evicted 
 });
 
 test('refreshing a member’s only path does not discard another member’s first read', () => {
-  const views = new ConnectionViews(() => 1, { brainSessions: 2 });
+  const views = new ConnectionViews(() => 1, { brainBytes: 2500 });
   const first = views.forMember('a');
   const since = first.mark();
   const busy = views.forMember('b');
@@ -553,12 +551,14 @@ test('refreshing a member’s only path does not discard another member’s firs
 });
 
 test('a delayed older reply stays out after another member evicts the last session', () => {
-  const views = new ConnectionViews(() => 1, { brainSessions: 1 });
+  let now = 1;
+  const views = new ConnectionViews(() => now, { brainBytes: 1500 });
   const alex = views.forMember('alex');
   const since = alex.mark();
   alex.remember('s', [page('plan.md', 2)]);
   views.forMember('sam').remember('t', [page('x')]);
   expect(alex.seenBy('s')).toEqual([]);
+  now += DUPLICATE_WINDOW_MS;
   alex.remember('s', [page('plan.md', 1)], since);
   expect(alex.lastSeen('s', storedDocumentPath('plan.md'))).toBeUndefined();
   expect(alex.seenBy('s')).toEqual([]);

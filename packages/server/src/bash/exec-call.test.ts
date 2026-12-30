@@ -179,7 +179,7 @@ test.each([
 );
 
 test('a page that a command prints and adds to counts as shown up to what it printed, also when other connections push notes out while it waits', async () => {
-  const views = new ConnectionViews(() => 0, { memberSessions: 1 });
+  const views = new ConnectionViews(() => 0, { memberBytes: 1200 });
   const documentPath = storedDocumentPath('notes.md');
   const other = { documentPath: storedDocumentPath('other.md'), version: { epoch: 'e2', seq: 1 } };
   const deps = depsSavingRevision3(views, () => {

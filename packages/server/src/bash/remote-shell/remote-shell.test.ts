@@ -1720,7 +1720,7 @@ test('the runner reports every read and receives only the retained versions next
 
 test('a reply whose session was reclaimed while it ran keeps no implicit base from its reads', async () => {
   const store = memoryStore({ 'old.md': 'old', 'new.md': 'new' });
-  const views = new ConnectionViews(() => 1, { memberSessions: 1 });
+  const views = new ConnectionViews(() => 1, { memberBytes: 1200 });
   const member = views.forMember('alex');
   const old = { documentPath: storedDocumentPath('old.md'), version: { epoch: 'e1', seq: 1 } };
   member.remember('s', [old]);
@@ -1846,7 +1846,7 @@ test('the runner refuses unreadable frontmatter only for a caller that asks it t
 
 test('a delayed reply cannot restore a version older than one committed and evicted while it ran', async () => {
   const store = memoryStore({ 'plan.md': 'one' });
-  const views = new ConnectionViews(() => 1, { memberSessions: 1 });
+  const views = new ConnectionViews(() => 1, { memberBytes: 1200 });
   const member = views.forMember('alex');
   const committed = {
     documentPath: storedDocumentPath('plan.md'),

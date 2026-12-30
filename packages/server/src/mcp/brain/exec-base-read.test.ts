@@ -1,9 +1,13 @@
 import { DOCUMENT_VERSION_RE } from '@inkeep/openknowledge-core/schemas/api';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { memoryStore } from '../../bash/crdt-fs.test-helper.ts';
 import { MAX_DOCUMENT_STATE_BYTES } from '../../storage/document-size.ts';
-import { type HistoryReadRefusal, QUARANTINED_PAGE_DETAIL } from '../../storage/providers.ts';
+import {
+  DUPLICATE_WINDOW_MS,
+  type HistoryReadRefusal,
+  QUARANTINED_PAGE_DETAIL,
+} from '../../storage/providers.ts';
 import { execToolConfig } from './definitions/exec.ts';
 import { registeredExec } from './exec-tool.test-helper.ts';
 
@@ -295,9 +299,10 @@ describe('exec page size refusals preserve the applicable limit and remedy', () 
   });
 });
 
-test('after session rotation a rewrite needs the earlier base and merges a later edit', async () => {
+test('once its read is forgotten a rewrite needs the earlier base and merges a later edit', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => void vi.useRealTimers());
   const store = memoryStore({ 'plan.md': 'one\ntwo\n' });
-  let session = 's0';
   const exec = registeredExec(
     store,
     undefined,
@@ -315,18 +320,15 @@ test('after session rotation a rewrite needs the earlier base and merges a later
         },
       },
     },
-    { caller: () => ({ actor: 'agent-a', onBehalfOf: 'alex', session, connectionId: session }) },
+    { caller: () => ({ actor: 'agent-a', onBehalfOf: 'alex', session: 's', connectionId: 's' }) },
   );
 
-  for (let i = 0; i < 40; i++) {
-    session = `s${i}`;
-    const read = await exec.handler({ command: 'cat plan.md' });
-    expect(read.structuredContent).toMatchObject({
-      exitCode: 0,
-      enrichedPaths: [{ path: '/brain/plan.md', version: 'e1.1' }],
-    });
-  }
-  session = 's0';
+  const read = await exec.handler({ command: 'cat plan.md' });
+  expect(read.structuredContent).toMatchObject({
+    exitCode: 0,
+    enrichedPaths: [{ path: '/brain/plan.md', version: 'e1.1' }],
+  });
+  vi.setSystemTime(Date.now() + DUPLICATE_WINDOW_MS);
   store.editAfterMirror('plan.md', (text) => text.insert(text.length, 'three\n'));
   const miss = await exec.handler({ command: REWRITE });
   expect(miss.structuredContent).toMatchObject({

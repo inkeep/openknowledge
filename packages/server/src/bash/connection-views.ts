@@ -33,10 +33,8 @@ const UNKNOWN: Admitted = { epoch: null, seq: null };
 
 const DEFAULT_LIMITS = {
   sessionPaths: 8192,
-  memberSessions: 32,
   memberEntries: 16_384,
   memberBytes: 4 * 1024 * 1024,
-  brainSessions: 256,
   brainEntries: 24_576,
   brainBytes: 6 * 1024 * 1024,
 };
@@ -129,7 +127,6 @@ export class ConnectionViews implements ConnectionView {
   private readonly now: () => number;
   private readonly limits: typeof DEFAULT_LIMITS;
   private entries = 0;
-  private sessions = 0;
   private bytes = 0;
   private order = 0;
   private earliest = Infinity;
@@ -234,7 +231,6 @@ export class ConnectionViews implements ConnectionView {
     if (session.paths.size === 0) {
       member.sessions.delete(session.id);
       member.evicted = Math.max(member.evicted, session.evicted);
-      this.sessions--;
       bytes += session.overhead;
     }
     if (member.entries === 0) {
@@ -279,49 +275,34 @@ export class ConnectionViews implements ConnectionView {
     return holder;
   }
 
-  private removeOldest(sessions: Iterable<Session>) {
-    let oldest: { session: Session; path: DocumentPath; entry: SeenVersion } | undefined;
-    for (const session of sessions) {
-      for (const [path, entry] of session.paths) {
-        if (!oldest || entry.order < oldest.entry.order) oldest = { session, path, entry };
-        break;
-      }
+  private removeOldest(session: Session) {
+    for (const [path, entry] of session.paths) {
+      this.remove(session, path, entry, true);
+      return;
     }
-    if (oldest) this.remove(oldest.session, oldest.path, oldest.entry, true);
   }
 
   private trimMember(session: Session) {
     const { member } = session;
-    const { memberEntries, memberSessions, memberBytes } = this.limits;
+    const { memberEntries, memberBytes } = this.limits;
+    const isOver = () => member.entries > memberEntries || member.bytes > memberBytes;
+    if (!isOver()) return;
     for (const other of member.sessions.values()) {
-      if (
-        member.sessions.size <= memberSessions &&
-        member.entries <= memberEntries &&
-        member.bytes <= memberBytes
-      )
-        return;
-      if (other === session) break;
+      if (other === session || !isOver()) break;
       this.drop(other);
     }
-    while (member.bytes > memberBytes || member.entries > memberEntries)
-      this.removeOldest([session]);
+    while (isOver()) this.removeOldest(session);
+  }
+
+  private trimLargest(cap: number, usage: (member: Member) => number) {
+    const coldest = this.aboveShare(cap, usage)?.sessions.values().next().value;
+    if (coldest) this.removeOldest(coldest);
   }
 
   private trimBrain() {
-    const { brainSessions, brainBytes, brainEntries } = this.limits;
-    while (this.sessions > brainSessions) {
-      const holder = this.aboveShare(brainSessions, (member) => member.sessions.size);
-      const coldest = holder?.sessions.values().next().value;
-      if (coldest) this.drop(coldest);
-    }
-    while (this.bytes > brainBytes) {
-      const holder = this.aboveShare(brainBytes, (member) => member.bytes);
-      if (holder) this.removeOldest(holder.sessions.values());
-    }
-    if (this.entries > brainEntries) {
-      const holder = this.aboveShare(brainEntries, (member) => member.entries);
-      if (holder) this.removeOldest(holder.sessions.values());
-    }
+    const { brainBytes, brainEntries } = this.limits;
+    while (this.bytes > brainBytes) this.trimLargest(brainBytes, (member) => member.bytes);
+    if (this.entries > brainEntries) this.trimLargest(brainEntries, (member) => member.entries);
   }
 
   private admitted(
@@ -377,16 +358,13 @@ export class ConnectionViews implements ConnectionView {
         continue;
       }
       if (prior) this.release(session, documentPath, prior);
-      else if (session.paths.size >= sessionPaths) this.removeOldest([session]);
+      else if (session.paths.size >= sessionPaths) this.removeOldest(session);
       if (!this.members.has(member.id)) {
         this.members.set(member.id, member);
         bytes += member.overhead;
       }
       const joining = !member.sessions.has(session.id);
-      if (joining) {
-        this.sessions++;
-        bytes += session.overhead;
-      }
+      if (joining) bytes += session.overhead;
       if (!touched || joining) {
         member.sessions.delete(session.id);
         member.sessions.set(session.id, session);
