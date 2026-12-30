@@ -88,7 +88,7 @@ export const SymlinkNotFoundSchema = z
 
 const ETagHeaderSchema = z.string().min(1).meta({
   description:
-    'ETag for the entire listing. Pass it in `If-None-Match` on later first-page requests. A `304` lets you reuse all pages, including the listed upload times. Omitted locally, with `includeDownloadLink=true` and on later pages of a `recursive` listing after an edit.',
+    'ETag for the entire listing. Pass it in `If-None-Match` on later first-page requests. A `304` lets you reuse all pages and listed upload times. Omitted locally, with `includeDownloadLink`, beside `changes` and on later `recursive` pages after an edit.',
 });
 
 export const listFiles = procedure(
@@ -162,6 +162,10 @@ export const listFiles = procedure(
           description: 'Maximum entries per page.',
         }),
         includeTotalCount: IncludeTotalCountSchema,
+        changeToken: z.string().min(1).max(200).optional().meta({
+          description:
+            'From a whole-brain listing you read to its last page. Send it with `recursive=true` and `limit` only, to list what changed since. `historyBytes` can lag. Over a day old, or more changes than `limit`: `412`; list again without it.',
+        }),
         includeDownloadLink: booleanQuery.optional().meta({
           description:
             'Include `link` and `expiresAt` for each asset. Anyone with the link can download the asset until it expires.',

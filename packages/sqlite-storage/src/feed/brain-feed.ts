@@ -75,6 +75,20 @@ export function rotateBrainFeed(tx: BrainTransaction): string {
   return feedId;
 }
 
+export function stampBrainFeed(tx: BrainTransaction, kind: BrainFeedKind, entityId: string): void {
+  const moved = tx.query(
+    'UPDATE brain_feed_state SET head_pos = head_pos + 1 WHERE id = 1 AND enabled = 1 AND suspended = 0',
+  );
+  if (moved.rowCount === 0) return;
+  tx.query(
+    `INSERT INTO brain_feed (kind, entity_id, feed_pos, stamped_at, deleted)
+     SELECT ?, ?, head_pos, ${STAMPED_AT_SQL}, 0 FROM brain_feed_state WHERE id = 1
+     ON CONFLICT(kind, entity_id) DO UPDATE SET
+       feed_pos = excluded.feed_pos, stamped_at = excluded.stamped_at, deleted = 0`,
+    [kind, entityId],
+  );
+}
+
 export function ensureBrainFeedEnabled(tx: BrainTransaction): BrainFeedEnableOutcome {
   const state = readBrainFeedState(tx);
   if (state?.enabled) return 'already-enabled';

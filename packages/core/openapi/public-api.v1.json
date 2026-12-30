@@ -11078,6 +11078,27 @@
               }
             ],
             "description": "Revision of this folder only. Compare it for equality with `brains_folders_revisions_get` to detect changes. It cannot serve as an `ETag`. Returns `null` for `recursive=true`."
+          },
+          "changeToken": {
+            "description": "After reading all pages, pass it as `changeToken` to list what changed since, then the one from that answer. On the first page of a `recursive` whole-brain listing without `kind`, `includeTotalCount` or `includeDownloadLink`. Omitted locally.",
+            "x-openknowledge-omitted-when": "not_applicable",
+            "type": "string",
+            "minLength": 1
+          },
+          "changes": {
+            "description": "Present when you sent a `changeToken`: `items` then holds what changed, all links and unfinished uploads, and folders changed a moment before.",
+            "x-openknowledge-omitted-when": "not_applicable",
+            "type": "object",
+            "properties": {
+              "removed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileReference"
+                },
+                "description": "Documents, assets and folders that are gone. Links and unfinished uploads are not here: drop those that `items` no longer lists."
+              }
+            },
+            "required": ["removed"]
           }
         },
         "required": ["items", "nextCursor", "folderRevision"],
@@ -52428,6 +52449,18 @@
           },
           {
             "in": "query",
+            "name": "changeToken",
+            "schema": {
+              "description": "From a whole-brain listing you read to its last page. Send it with `recursive=true` and `limit` only, to list what changed since. `historyBytes` can lag. Over a day old, or more changes than `limit`: `412`; list again without it.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "allowEmptyValue": true,
+            "allowReserved": true
+          },
+          {
+            "in": "query",
             "name": "includeDownloadLink",
             "schema": {
               "description": "Include `link` and `expiresAt` for each asset. Anyone with the link can download the asset until it expires.",
@@ -52485,7 +52518,7 @@
                 "schema": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "ETag for the entire listing. Pass it in `If-None-Match` on later first-page requests. A `304` lets you reuse all pages, including the listed upload times. Omitted locally, with `includeDownloadLink=true` and on later pages of a `recursive` listing after an edit."
+                  "description": "ETag for the entire listing. Pass it in `If-None-Match` on later first-page requests. A `304` lets you reuse all pages and listed upload times. Omitted locally, with `includeDownloadLink`, beside `changes` and on later `recursive` pages after an edit."
                 }
               },
               "openknowledge-folder-feed": {
@@ -52504,7 +52537,7 @@
                 "schema": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "ETag for the entire listing. Pass it in `If-None-Match` on later first-page requests. A `304` lets you reuse all pages, including the listed upload times. Omitted locally, with `includeDownloadLink=true` and on later pages of a `recursive` listing after an edit."
+                  "description": "ETag for the entire listing. Pass it in `If-None-Match` on later first-page requests. A `304` lets you reuse all pages and listed upload times. Omitted locally, with `includeDownloadLink`, beside `changes` and on later `recursive` pages after an edit."
                 }
               },
               "openknowledge-folder-feed": {

@@ -40,12 +40,14 @@ import { type DocumentItemReaderOptions, documentItemsOf } from './document-list
 import { parseDocId } from './storage/doc-id.ts';
 import {
   DirectoryNotFoundError,
+  type FileChangePosition,
   type FileListingScope,
   type NamespaceRepository,
   type StoredFileReference,
   type StoredFileRow,
   type StoredFileTree,
   type StoredListedFileLeaf,
+  type StoredListedFileRow,
 } from './storage/providers.ts';
 
 export interface DownloadLink {
@@ -84,9 +86,12 @@ interface ListingRevision {
   readonly tree: string;
   readonly uploadTimes: Map<string, number>;
   readonly historyBytes: Map<string, number>;
+  changeToken?: string;
 }
 
 export type ReadListingRevision = () => ListingRevision;
+
+const CHANGE_TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 function digest(value: string): string {
   return createHash('sha256').update(value).digest('base64url').slice(0, 32);
@@ -98,12 +103,17 @@ export function createListingRevisionReader(
 ): ReadListingRevision {
   let latest: string | undefined;
   let current: ListingRevision | undefined;
+  let startedAt = 0;
+  let renewals = 0;
   return () => {
     const revision = read();
-    if (current === undefined || latest !== revision) {
+    const ended = Date.now() - startedAt > CHANGE_TOKEN_LIFETIME_MS / 2;
+    if (current === undefined || latest !== revision || ended) {
+      renewals = latest === revision ? renewals + 1 : 0;
+      startedAt = Date.now();
       latest = revision;
       current = {
-        value: digest(revision),
+        value: digest(renewals === 0 ? revision : `${revision}|${renewals}`),
         tree: digest(readTree()),
         uploadTimes: new Map(),
         historyBytes: new Map(),
@@ -128,7 +138,10 @@ function listedUploadTime(
 }
 
 export interface FileListingOptions extends FileItemOptions {
-  readonly namespace: Pick<NamespaceRepository, 'listFileTree' | 'resolveDirectory'>;
+  readonly namespace: Pick<
+    NamespaceRepository,
+    'listFileTree' | 'resolveDirectory' | 'changePosition' | 'changesSince'
+  >;
   readonly memoBytes?: number;
   readonly revision?: ReadListingRevision;
 }
@@ -148,6 +161,7 @@ export interface FileListingQuery {
   readonly includeTotalCount: boolean;
   readonly includeDownloadLink: boolean;
   readonly ifNoneMatch: string | undefined;
+  readonly changeToken?: string;
 }
 
 export type FileListingAnswer =
@@ -158,6 +172,15 @@ export class ListingChangedError extends Error {
   constructor() {
     super('The listing changed or is no longer available; list it again from the first page.');
     this.name = 'ListingChangedError';
+  }
+}
+
+export class ChangesUnavailableError extends Error {
+  constructor() {
+    super(
+      '`changeToken` goes only with `recursive=true` and `limit`: it lists the whole brain, in the default order.',
+    );
+    this.name = 'ChangesUnavailableError';
   }
 }
 
@@ -186,7 +209,10 @@ export class InvalidListingCursorError extends Error {
 }
 
 function referenceOf(reference: StoredFileReference | null): KnownFileReference | null {
-  if (reference === null) return null;
+  return reference === null ? null : knownReferenceOf(reference);
+}
+
+function knownReferenceOf(reference: StoredFileReference): KnownFileReference {
   switch (reference.kind) {
     case 'document':
       return { kind: 'document', documentId: reference.id };
@@ -493,10 +519,10 @@ function primaryOf(file: IndexedFile, query: FileListingQuery, value: number | u
   return value;
 }
 
-function historyBytesOf(leaf: StoredListedFileLeaf): number {
-  if (leaf.kind === 'folder' || leaf.kind === 'symlink')
-    throw new Error(`No history was read for ${leaf.name}`);
-  return leaf.historyBytes;
+function historyBytesOf(row: StoredListedFileLeaf | StoredListedFileRow): number {
+  if (row.kind === 'folder' || row.kind === 'symlink')
+    throw new Error(`No history was read for the ${row.kind} ${row.id}`);
+  return row.historyBytes;
 }
 
 function sortedSizeOf(leaf: StoredListedFileLeaf, size: number, query: FileListingQuery): number {
@@ -504,12 +530,12 @@ function sortedSizeOf(leaf: StoredListedFileLeaf, size: number, query: FileListi
 }
 
 function listedItemOf(
-  leaf: StoredListedFileLeaf,
+  row: StoredListedFileLeaf | StoredListedFileRow,
   item: FileEntry,
-  historyBytes: ReadonlyMap<string, number> | undefined,
+  historyBytes?: ReadonlyMap<string, number>,
 ): FileListItem {
   if (item.kind === 'folder' || item.kind === 'symlink') return item;
-  return { ...item, historyBytes: historyBytes?.get(leaf.id) ?? historyBytesOf(leaf) };
+  return { ...item, historyBytes: historyBytes?.get(row.id) ?? historyBytesOf(row) };
 }
 
 function compareFileOrder(
@@ -746,6 +772,109 @@ function decodeCursor(raw: string): ListingCursor {
   return { query: value[0], mode: value[1], validator: value[2], offset: value[3] };
 }
 
+interface ChangeToken {
+  readonly since: FileChangePosition;
+  readonly completeAt: number;
+}
+
+function encodeChangeToken({ since, completeAt }: ChangeToken): string {
+  const value = JSON.stringify([since.history, since.position, since.readAt, completeAt]);
+  return `c1.${Buffer.from(value).toString('base64url')}`;
+}
+
+function decodeChangeToken(raw: string): ChangeToken | undefined {
+  if (!raw.startsWith('c1.')) return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(Buffer.from(raw.slice(3), 'base64url').toString('utf8'));
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(value) || value.length !== 4) return undefined;
+  const [history, position, readAt, completeAt] = value;
+  if (
+    typeof history !== 'string' ||
+    !Number.isSafeInteger(position) ||
+    !Number.isSafeInteger(readAt) ||
+    !Number.isSafeInteger(completeAt)
+  )
+    return undefined;
+  return { since: { history, position, readAt }, completeAt };
+}
+
+function coversBrain(query: FileListingQuery): boolean {
+  return (
+    query.recursive &&
+    query.folder === null &&
+    query.kinds === undefined &&
+    query.cursor === undefined &&
+    !query.includeTotalCount &&
+    !query.includeDownloadLink
+  );
+}
+
+function isDefaultOrder(query: FileListingQuery): boolean {
+  return (
+    query.sortBy === 'name' &&
+    query.sortOrder === 'asc' &&
+    query.group === 'none' &&
+    query.nameOrder === 'natural'
+  );
+}
+
+function byName(rows: readonly StoredListedFileRow[]): StoredListedFileRow[] {
+  return rows
+    .map((row) => {
+      const name = row.path.slice(row.path.lastIndexOf('/') + 1);
+      return {
+        row,
+        keys: [namespaceNaturalKey(name), namespaceUnicodeKey(name), namespaceUnicodeKey(row.path)],
+      };
+    })
+    .sort((left, right) =>
+      left.keys.reduce((order, key, i) => order || compareNamespaceBytes(key, right.keys[i]), 0),
+    )
+    .map(({ row }) => row);
+}
+
+async function trackedRevision({ namespace, revision }: FileListingOptions): Promise<{
+  readonly view: ListingRevision | undefined;
+  readonly changeToken: string | undefined;
+}> {
+  const known = revision?.();
+  if (known?.changeToken !== undefined) return { view: known, changeToken: known.changeToken };
+  const since = await namespace.changePosition?.();
+  const view = revision?.();
+  const token =
+    since === undefined ? undefined : encodeChangeToken({ since, completeAt: since.readAt });
+  if (view === undefined) return { view, changeToken: token };
+  view.changeToken ??= token;
+  return { view, changeToken: view.changeToken };
+}
+
+async function changesPage(
+  options: FileListingOptions,
+  changeToken: string,
+  limit: number,
+): Promise<FilePage> {
+  const token = decodeChangeToken(changeToken);
+  const changes =
+    token === undefined || Date.now() - token.completeAt > CHANGE_TOKEN_LIFETIME_MS
+      ? undefined
+      : await options.namespace.changesSince?.(token.since, limit);
+  if (token === undefined || changes === undefined) throw new ListingChangedError();
+  const { removed, position } = changes;
+  const rows = byName(changes.rows);
+  const items = await fileItemsOf(options, rows, false);
+  return {
+    items: items.map((item, i) => listedItemOf(rows[i], item)),
+    nextCursor: null,
+    folderRevision: null,
+    changeToken: encodeChangeToken({ since: position, completeAt: token.completeAt }),
+    changes: { removed: removed.map(knownReferenceOf) },
+  };
+}
+
 function matchesNoneOf(ifNoneMatch: string, etag: string): boolean {
   const listed = ifNoneMatch.split(',').map((value) => value.trim().replace(/^W\//, ''));
   return !listed.some((value) => value === '*' || value === etag);
@@ -852,22 +981,33 @@ export function createFileListing(listingOptions: FileListingOptions): FileListi
   return {
     async list(query) {
       const options = { ...listingOptions, pageReads: { historyBytes: 0, pages: new Map() } };
+      if (query.changeToken !== undefined && !(coversBrain(query) && isDefaultOrder(query)))
+        throw new ChangesUnavailableError();
       const queryKey = queryKeyOf(query);
       const queryDigest = digest(queryKey);
-      const view = options.revision?.();
-      const etag =
+      const etagOf = (view: ListingRevision | undefined) =>
         view === undefined || query.includeDownloadLink
           ? undefined
           : `"${digest(`${view.value}|${queryKey}|${query.includeTotalCount}`)}"`;
       const cursor = query.cursor === undefined ? undefined : decodeCursor(query.cursor);
       if (cursor !== undefined && cursor.query !== queryDigest) throw new CursorMismatchError();
-      if (
-        cursor === undefined &&
-        etag !== undefined &&
-        query.ifNoneMatch !== undefined &&
-        !matchesNoneOf(query.ifNoneMatch, etag)
-      )
-        return { kind: 'unchanged', etag };
+      if (cursor === undefined && query.ifNoneMatch !== undefined) {
+        const view = options.revision?.();
+        const etag = etagOf(view);
+        const isSameListing =
+          query.changeToken === undefined || query.changeToken === view?.changeToken;
+        if (etag !== undefined && isSameListing && !matchesNoneOf(query.ifNoneMatch, etag))
+          return { kind: 'unchanged', etag };
+      }
+      if (query.changeToken !== undefined) {
+        const page = await changesPage(options, query.changeToken, query.limit);
+        return { kind: 'page', etag: undefined, page };
+      }
+      const { view, changeToken } = coversBrain(query)
+        ? await trackedRevision(options)
+        : { view: options.revision?.(), changeToken: undefined };
+      const etag = etagOf(view);
+      const tracked = changeToken === undefined ? {} : { changeToken };
       const offset = cursor?.offset ?? 0;
       const wholeListing = query.recursive || sortsByContent(query);
 
@@ -884,17 +1024,20 @@ export function createFileListing(listingOptions: FileListingOptions): FileListi
           throw new ListingChangedError();
         if (memo?.tree !== view.tree) memo = treeMemo(listingOptions, view.tree);
         const built = await memo.get(query, options, view);
+        if (cursor !== undefined && options.revision?.().tree !== view.tree)
+          throw new ListingChangedError();
+        const page = await pageOf(
+          options,
+          built,
+          query,
+          offset,
+          (end) => encodeCursor({ query: queryDigest, mode: 'brain', validator, offset: end }),
+          view,
+        );
         return {
           kind: 'page',
           etag: unedited ? etag : undefined,
-          page: await pageOf(
-            options,
-            built,
-            query,
-            offset,
-            (end) => encodeCursor({ query: queryDigest, mode: 'brain', validator, offset: end }),
-            view,
-          ),
+          page: { ...page, ...tracked },
         };
       }
 
@@ -930,7 +1073,7 @@ export function createFileListing(listingOptions: FileListingOptions): FileListi
             snapshots.delete(oldest);
           }
         }
-        return { kind: 'page', etag, page: answered };
+        return { kind: 'page', etag, page: { ...answered, ...tracked } };
       }
 
       const index = await readIndex(options.namespace, query);

@@ -1,6 +1,7 @@
 import type { KnownFileListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { implement } from '@orpc/server';
 import {
+  ChangesUnavailableError,
   CursorMismatchError,
   createFileListing,
   DownloadLinkRefusedError,
@@ -91,6 +92,7 @@ export function createBrainNamespacePublicApi(options: BrainNamespacePublicApiOp
               includeTotalCount: query.includeTotalCount ?? false,
               includeDownloadLink: query.includeDownloadLink ?? false,
               ifNoneMatch,
+              ...(query.changeToken === undefined ? {} : { changeToken: query.changeToken }),
             });
             if (answer.kind === 'unchanged')
               return { status: 304 as const, headers: { etag: answer.etag } };
@@ -104,7 +106,10 @@ export function createBrainNamespacePublicApi(options: BrainNamespacePublicApiOp
               throw errors.LISTING_CHANGED({ message: error.message });
             if (error instanceof CursorMismatchError)
               throw errors.CURSOR_MISMATCH({ message: error.message });
-            if (error instanceof InvalidListingCursorError)
+            if (
+              error instanceof InvalidListingCursorError ||
+              error instanceof ChangesUnavailableError
+            )
               throw errors.BAD_REQUEST({ message: error.message });
             if (error instanceof DownloadLinkRefusedError)
               throw errors.ASSET_LINK_UNAVAILABLE({ message: error.message, cause: error.reason });

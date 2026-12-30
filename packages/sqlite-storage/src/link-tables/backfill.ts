@@ -5,6 +5,7 @@ import {
 } from '@inkeep/openknowledge-server/storage-runtime';
 import type { BrainDb, BrainTransaction } from '../db/contract.ts';
 import { dbErrorFields } from '../db/error-fields.ts';
+import { stampBrainFeed } from '../feed/brain-feed.ts';
 import {
   deriveStoredHead,
   traceHeadMirrorWrite,
@@ -216,7 +217,7 @@ function mirroredMarkdown(tx: BrainTransaction, docId: string, now: number): str
 function reindexPage(tx: BrainTransaction, docId: string, mdText: string, now: number): void {
   clearPageLinks(tx, docId);
   writePageLinks(tx, { docId, mdText, now });
-  writeHeadPageMeta(tx, docId, mdText);
+  if (writeHeadPageMeta(tx, docId, mdText)) stampBrainFeed(tx, 'doc', docId);
   if (
     tx.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='search_documents'").rowCount
   ) {

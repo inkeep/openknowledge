@@ -60,8 +60,8 @@
     "reason": "The server groups edits into periods on each read. Each period names its brain and document and has startedAt and endedAt, with no stored creation time. The version get returns source at any version, including edits inside a period, so its reply differs from a list row."
   },
   "public brains_files_list": {
-    "rules": ["list-has-get"],
-    "reason": "Each file kind has its own lookup. No single lookup returns the `FileListEntry` union, and listed documents and assets also carry `historyBytes`."
+    "rules": ["list-has-get", "no-change-token"],
+    "reason": "Each file kind has its own lookup. No single lookup returns the `FileListEntry` union, and listed documents and assets also carry `historyBytes`. It takes a `changeToken` because an `ETag` tells a window that something changed, not what: each open window keeps the whole list and reads it again after every change by anyone, too much for a brain with hundreds open. Proposed: the API owner decides."
   },
   "public brains_folderSync_batches_get": {
     "rules": ["get-has-list"],

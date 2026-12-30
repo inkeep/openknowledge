@@ -3,6 +3,8 @@ import { ROOT_PARENT_SENTINEL } from '../db/schema.ts';
 
 export const DOCUMENT_CONTENT_MODIFIED_RESOLUTION_MS = 10_000;
 
+const WRITTEN_AT_SQL = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
+
 function directoryKey(parentFolderId: string | null): string {
   return parentFolderId ?? ROOT_PARENT_SENTINEL;
 }
@@ -19,13 +21,13 @@ function bumpDirectory(
   tx: BrainTransaction,
   parentFolderId: string | null,
   childDelta: -1 | 0 | 1,
-  timestamp: number,
 ): void {
   const key = directoryKey(parentFolderId);
   const result = tx.query(
     `UPDATE directory_revisions SET revision = revision + 1, child_count = child_count + ?,
-       updated_at = ? WHERE parent_folder_key = ? AND child_count + ? >= 0`,
-    [childDelta, timestamp, key, childDelta],
+       updated_at = MAX(updated_at, ${WRITTEN_AT_SQL})
+     WHERE parent_folder_key = ? AND child_count + ? >= 0`,
+    [childDelta, key, childDelta],
   );
   if (result.rowCount === 1) return;
   const live = tx.query<{ child_count: number }>(
@@ -43,12 +45,12 @@ function bumpDirectory(
   if (live === undefined) throw new Error(`Directory child count cannot be rebuilt: ${key}`);
   tx.query(
     `INSERT INTO directory_revisions(parent_folder_key, revision, child_count, updated_at)
-     VALUES(?, 1, ?, ?)
+     VALUES(?, 1, ?, ${WRITTEN_AT_SQL})
      ON CONFLICT(parent_folder_key) DO UPDATE SET
        revision = directory_revisions.revision + 1,
        child_count = excluded.child_count,
-       updated_at = excluded.updated_at`,
-    [key, live, timestamp],
+       updated_at = MAX(directory_revisions.updated_at, excluded.updated_at)`,
+    [key, live],
   );
 }
 
@@ -69,16 +71,12 @@ function touchContainingFolder(
     parentFolderId,
   ]);
   tx.wrote('folder');
-  bumpDirectory(tx, parent.parent_folder_id, 0, timestamp);
+  bumpDirectory(tx, parent.parent_folder_id, 0);
 }
 
-export function rebuildDirectoryRevision(
-  tx: BrainTransaction,
-  folderId: string,
-  timestamp: number,
-): void {
+export function rebuildDirectoryRevision(tx: BrainTransaction, folderId: string): void {
   tx.query('DELETE FROM directory_revisions WHERE parent_folder_key = ?', [folderId]);
-  bumpDirectory(tx, folderId, 0, timestamp);
+  bumpDirectory(tx, folderId, 0);
 }
 
 export function ensureDirectoryRevision(
@@ -103,7 +101,7 @@ export function recordNamespaceCreate(
   },
 ): void {
   if (input.folderId !== undefined) ensureDirectoryRevision(tx, input.folderId, input.timestamp);
-  bumpDirectory(tx, input.parentFolderId, 1, input.timestamp);
+  bumpDirectory(tx, input.parentFolderId, 1);
   touchContainingFolder(tx, input.parentFolderId, input.timestamp);
   bumpBrain(tx, input.brainId);
 }
@@ -116,7 +114,7 @@ export function recordNamespaceDelete(
     readonly timestamp: number;
   },
 ): void {
-  bumpDirectory(tx, input.parentFolderId, -1, input.timestamp);
+  bumpDirectory(tx, input.parentFolderId, -1);
   touchContainingFolder(tx, input.parentFolderId, input.timestamp);
   bumpBrain(tx, input.brainId);
 }
@@ -131,10 +129,10 @@ export function recordNamespaceRename(
   },
 ): void {
   if (input.sourceParentFolderId === input.targetParentFolderId) {
-    bumpDirectory(tx, input.sourceParentFolderId, 0, input.timestamp);
+    bumpDirectory(tx, input.sourceParentFolderId, 0);
   } else {
-    bumpDirectory(tx, input.sourceParentFolderId, -1, input.timestamp);
-    bumpDirectory(tx, input.targetParentFolderId, 1, input.timestamp);
+    bumpDirectory(tx, input.sourceParentFolderId, -1);
+    bumpDirectory(tx, input.targetParentFolderId, 1);
     touchContainingFolder(tx, input.sourceParentFolderId, input.timestamp);
     touchContainingFolder(tx, input.targetParentFolderId, input.timestamp);
   }
@@ -146,10 +144,9 @@ export function recordNamespaceContentChange(
   input: {
     readonly brainId: string;
     readonly parentFolderId: string | null;
-    readonly timestamp: number;
   },
 ): void {
-  bumpDirectory(tx, input.parentFolderId, 0, input.timestamp);
+  bumpDirectory(tx, input.parentFolderId, 0);
   bumpBrain(tx, input.brainId);
 }
 
@@ -195,7 +192,6 @@ export function touchDocumentNamespaceContent(
   recordNamespaceContentChange(tx, {
     brainId: doc.brain_id,
     parentFolderId: doc.parent_folder_id,
-    timestamp,
   });
   return true;
 }

@@ -82,11 +82,13 @@ export function sqlSetHeadPageMeta(
   tx: BrainTransaction,
   docId: string,
   meta: { readonly title: string | null; readonly icon: string | null },
-): void {
+): boolean {
   tx.wrote('document-head');
-  tx.query('UPDATE doc_md_heads SET page_title=?, page_icon=? WHERE doc_id=?', [
-    meta.title,
-    meta.icon,
-    docId,
-  ]);
+  return (
+    tx.query(
+      `UPDATE doc_md_heads SET page_title = $1, page_icon = $2
+       WHERE doc_id = $3 AND (page_title IS NOT $1 OR page_icon IS NOT $2)`,
+      [meta.title, meta.icon, docId],
+    ).rowCount === 1
+  );
 }

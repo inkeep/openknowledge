@@ -1889,6 +1889,18 @@ export interface StoredFileTree extends Omit<StoredFileListing, 'rows'> {
   }): Promise<StoredFileProgress>;
 }
 
+export interface FileChangePosition {
+  readonly history: string;
+  readonly position: number;
+  readonly readAt: number;
+}
+
+export interface StoredFileChanges {
+  readonly rows: readonly StoredListedFileRow[];
+  readonly removed: readonly StoredFileReference[];
+  readonly position: FileChangePosition;
+}
+
 export type StoredFileKind = 'folder' | 'asset' | 'symlink';
 
 export interface NamespaceRepository {
@@ -1900,6 +1912,8 @@ export interface NamespaceRepository {
   resolveDirectory(path: string): Promise<{ readonly folderId: string | null } | undefined>;
   fileById(kind: StoredFileKind, id: string): Promise<StoredFileRow | undefined>;
   fileAtPath(kind: 'folder' | 'asset', path: string): Promise<StoredFileRow | undefined>;
+  changePosition?(): Promise<FileChangePosition | undefined>;
+  changesSince?(since: FileChangePosition, limit: number): Promise<StoredFileChanges | undefined>;
 }
 
 export class DirectoryNotFoundError extends Error {

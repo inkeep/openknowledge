@@ -2,8 +2,10 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { resolveLinkPath } from '@inkeep/openknowledge-core/link-resolution';
 import {
   DirectoryNotFoundError,
+  type FileChangePosition,
   type FileListingScope,
   foldAssetName,
+  type StoredFileChanges,
   type StoredFileKind,
   type StoredFileLeaf,
   type StoredFileListing,
@@ -15,9 +17,10 @@ import {
   type StoredListedFileRow,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import type { BrainDb, BrainTransaction } from '../db/contract.ts';
-import type { AssetDigestKind } from '../db/schema.ts';
+import type { AssetDigestKind, BrainFeedKind } from '../db/schema.ts';
 import { ROOT_PARENT_SENTINEL } from '../db/schema.ts';
 import { EFFECTIVE_KEY } from '../doclog/erase-assets.ts';
+import { type BrainFeedState, readBrainFeedState } from '../feed/brain-feed.ts';
 import { assetEtagOf } from '../registry/asset-records.ts';
 
 export interface NamespaceSymlinkResolver {
@@ -147,11 +150,55 @@ function assetLeafOf(row: AssetSqlRow): StoredBlobLeaf {
   };
 }
 
+type RowKey = 'n.rowid' | '+n.rowid' | 'rowid' | '+rowid' | 'n.name' | 'name' | 'name_fold';
+
+type RowScan = 'folder' | 'brain' | 'ids';
+
+function rowKey(scan: RowScan, name: 'name' | 'name_fold'): RowKey {
+  return scan === 'folder' ? name : scan === 'brain' ? 'rowid' : '+rowid';
+}
+
+function indexUse(scan: RowScan): string {
+  return scan === 'brain' ? ' NOT INDEXED' : '';
+}
+
+const LISTED_IDS = '(SELECT value FROM json_each(?))';
+
+const FOLDER_CLOCK_SLACK_MS = 60_000;
+
+const childrenInside = (kind: BrainFeedKind, table: string, id: string) =>
+  `SELECT '${kind}' AS kind, c.${id} AS entity_id FROM inside CROSS JOIN ${table} c
+     ON c.brain_id = ? AND coalesce(c.parent_folder_id, '${ROOT_PARENT_SENTINEL}') = inside.id
+    AND c.deleted_at IS NULL`;
+
+const INSIDE_FOLDERS_SQL = `WITH RECURSIVE inside(id) AS (
+    SELECT value FROM json_each(?)
+    UNION
+    SELECT c.folder_id FROM inside CROSS JOIN folders c
+      ON c.brain_id = ? AND coalesce(c.parent_folder_id, '${ROOT_PARENT_SENTINEL}') = inside.id
+     AND c.deleted_at IS NULL
+  )
+  SELECT 'folder' AS kind, id AS entity_id FROM inside
+  UNION ALL ${childrenInside('doc', 'docs', 'doc_id')}
+  UNION ALL ${childrenInside('asset', 'assets', 'asset_id')}
+  LIMIT ?`;
+
+function changePositionOf(
+  tx: BrainTransaction,
+  state: BrainFeedState | undefined,
+): FileChangePosition | undefined {
+  if (!state?.enabled || state.suspended || !state.backfillComplete) return undefined;
+  const readAt = tx.query<{ at: number }>(
+    "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS at",
+  ).rows[0]?.at;
+  return { history: state.feedId, position: state.headPos, readAt: Number(readAt) };
+}
+
 function selectRows<Row, Leaf extends StoredFileLeaf>(
   tx: BrainTransaction,
   sql: string,
   params: readonly unknown[],
-  key: 'n.rowid' | 'rowid' | 'n.name' | 'name' | 'name_fold',
+  key: RowKey,
   leafOf: (row: Row) => Leaf,
 ): Leaf[] {
   const leaves: Leaf[] = [];
@@ -259,11 +306,12 @@ export class SqliteNamespaceRepository {
           else siblings.push(leaf);
         }
       };
-      add(this.#folderRows(tx, `${scope('n.')} AND n.deleted_at IS NULL`, params, input.recursive));
-      add(this.#docRows(tx, live, params, input.recursive));
-      add(this.#listedAssetRows(tx, live, params, input.recursive));
-      add(this.#uploadRows(tx, `${scope()} AND ${HELD_UPLOAD}`, params, input.recursive));
-      add(this.#symlinkRows(tx, live, params, input.recursive));
+      const scan = input.recursive ? 'brain' : 'folder';
+      add(this.#folderRows(tx, `${scope('n.')} AND n.deleted_at IS NULL`, params, scan));
+      add(this.#docRows(tx, live, params, scan));
+      add(this.#listedAssetRows(tx, live, params, scan));
+      add(this.#uploadRows(tx, `${scope()} AND ${HELD_UPLOAD}`, params, scan));
+      add(this.#symlinkRows(tx, live, params, scan));
       return {
         children,
         folderId,
@@ -273,6 +321,106 @@ export class SqliteNamespaceRepository {
         readProgress: this.#readProgress.bind(this),
       };
     });
+  }
+
+  async changePosition(): Promise<FileChangePosition | undefined> {
+    return this.#db.transaction((tx) => changePositionOf(tx, readBrainFeedState(tx)), {
+      mode: 'deferred',
+    });
+  }
+
+  async changesSince(
+    since: FileChangePosition,
+    limit: number,
+  ): Promise<StoredFileChanges | undefined> {
+    return this.#db.transaction(
+      (tx) => {
+        const state = readBrainFeedState(tx);
+        const position = changePositionOf(tx, state);
+        if (
+          state === undefined ||
+          position?.history !== since.history ||
+          since.position > state.headPos ||
+          since.position < state.pruneFloor
+        )
+          return undefined;
+        const ids: Record<BrainFeedKind, Set<string>> = {
+          asset: new Set(),
+          doc: new Set(),
+          folder: new Set(),
+          symlink: new Set(),
+        };
+        const add = (sql: string, params: readonly unknown[]) => {
+          const { rows } = tx.query<{ kind: BrainFeedKind; entity_id: string }>(sql, params);
+          for (const { kind, entity_id } of rows) ids[kind].add(entity_id);
+          return rows.length <= limit;
+        };
+        if (
+          !add('SELECT kind, entity_id FROM brain_feed WHERE feed_pos > ? LIMIT ?', [
+            since.position,
+            limit + 1,
+          ])
+        )
+          return undefined;
+        const changed: StoredFileReference[] = [
+          ...Array.from(ids.doc, (id) => ({ kind: 'document' as const, id })),
+          ...Array.from(ids.asset, (id) => ({ kind: 'asset' as const, id })),
+          ...Array.from(ids.folder, (id) => ({ kind: 'folder' as const, id })),
+        ];
+        if (
+          ids.folder.size > 0 &&
+          !add(INSIDE_FOLDERS_SQL, [
+            JSON.stringify([...ids.folder]),
+            this.#brainId,
+            this.#brainId,
+            this.#brainId,
+            limit + 1,
+          ])
+        )
+          return undefined;
+        if (
+          !add(
+            `SELECT 'folder' AS kind, parent_folder_key AS entity_id FROM directory_revisions
+             WHERE updated_at >= ? AND parent_folder_key <> '${ROOT_PARENT_SENTINEL}' LIMIT ?`,
+            [since.readAt - FOLDER_CLOCK_SLACK_MS, limit + 1],
+          )
+        )
+          return undefined;
+        const live = 'deleted_at IS NULL';
+        const listed = (kind: BrainFeedKind) => [this.#brainId, JSON.stringify([...ids[kind]])];
+        const leaves: StoredListedFileLeaf[] = [
+          ...this.#folderRows(
+            tx,
+            `+n.brain_id = ? AND n.folder_id IN ${LISTED_IDS} AND n.deleted_at IS NULL`,
+            listed('folder'),
+            'ids',
+          ),
+          ...this.#docRows(
+            tx,
+            `+brain_id = ? AND doc_id IN ${LISTED_IDS} AND ${live}`,
+            listed('doc'),
+            'ids',
+          ),
+          ...this.#listedAssetRows(
+            tx,
+            `+brain_id = ? AND asset_id IN ${LISTED_IDS} AND ${live}`,
+            listed('asset'),
+            'ids',
+          ),
+          ...this.#uploadRows(tx, `brain_id = ? AND ${HELD_UPLOAD}`, [this.#brainId], 'brain'),
+          ...this.#symlinkRows(tx, `brain_id = ? AND ${live}`, [this.#brainId], 'brain'),
+        ];
+        if (leaves.length > limit) return undefined;
+        const pathOf = this.#folderPathOf(tx);
+        const rows = leaves.flatMap((leaf): StoredListedFileRow[] => {
+          const parent = pathOf(leaf.parentFolderId);
+          return parent === undefined ? [] : [this.#materialize(leaf, joinPath(parent, leaf.name))];
+        });
+        const kept = new Set(rows.map((row) => row.id));
+        return { rows, removed: changed.filter(({ id }) => !kept.has(id)), position };
+      },
+      { mode: 'deferred' },
+    );
   }
 
   async #readProgress(ids: {
@@ -389,13 +537,13 @@ export class SqliteNamespaceRepository {
     tx: BrainTransaction,
     where: string,
     params: readonly unknown[],
-    recursive = false,
+    scan: RowScan = 'folder',
   ): Extract<StoredFileLeaf, { readonly kind: 'folder' }>[] {
     return selectRows<FolderSqlRow, Extract<StoredFileLeaf, { readonly kind: 'folder' }>>(
       tx,
-      `${FOLDER_COLUMNS} FROM folders n ${recursive ? 'NOT INDEXED' : ''} ${FOLDER_JOIN} WHERE ${where}`,
+      `${FOLDER_COLUMNS} FROM folders n${indexUse(scan)} ${FOLDER_JOIN} WHERE ${where}`,
       params,
-      recursive ? 'n.rowid' : 'n.name',
+      scan === 'folder' ? 'n.name' : scan === 'brain' ? 'n.rowid' : '+n.rowid',
       (row) => ({
         kind: 'folder',
         id: row.folder_id,
@@ -412,13 +560,13 @@ export class SqliteNamespaceRepository {
     tx: BrainTransaction,
     where: string,
     params: readonly unknown[],
-    recursive = false,
+    scan: RowScan = 'folder',
   ): StoredListedFileLeaf[] {
     return selectRows<DocSqlRow, StoredListedFileLeaf>(
       tx,
-      `${DOC_COLUMNS} FROM docs${recursive ? ' NOT INDEXED' : ''} WHERE ${where}`,
+      `${DOC_COLUMNS} FROM docs${indexUse(scan)} WHERE ${where}`,
       params,
-      recursive ? 'rowid' : 'name',
+      rowKey(scan, 'name'),
       (row) => {
         return {
           kind: 'document',
@@ -438,13 +586,13 @@ export class SqliteNamespaceRepository {
     tx: BrainTransaction,
     where: string,
     params: readonly unknown[],
-    recursive = false,
+    scan: RowScan = 'folder',
   ): StoredBlobLeaf[] {
     return selectRows<AssetSqlRow, StoredBlobLeaf>(
       tx,
-      `${ASSET_COLUMNS} FROM assets${recursive ? ' NOT INDEXED' : ''} WHERE ${where}`,
+      `${ASSET_COLUMNS} FROM assets${indexUse(scan)} WHERE ${where}`,
       params,
-      recursive ? 'rowid' : 'name_fold',
+      rowKey(scan, 'name_fold'),
       assetLeafOf,
     );
   }
@@ -453,13 +601,13 @@ export class SqliteNamespaceRepository {
     tx: BrainTransaction,
     where: string,
     params: readonly unknown[],
-    recursive: boolean,
+    scan: RowScan,
   ): StoredListedBlobLeaf[] {
     return selectRows<ListedAssetSqlRow, StoredListedBlobLeaf>(
       tx,
-      `${LISTED_ASSET_COLUMNS} FROM assets${recursive ? ' NOT INDEXED' : ''} WHERE ${where}`,
+      `${LISTED_ASSET_COLUMNS} FROM assets${indexUse(scan)} WHERE ${where}`,
       params,
-      recursive ? 'rowid' : 'name_fold',
+      rowKey(scan, 'name_fold'),
       (row) => ({ ...assetLeafOf(row), historyBytes: Number(row.history_bytes) }),
     );
   }
@@ -468,13 +616,13 @@ export class SqliteNamespaceRepository {
     tx: BrainTransaction,
     where: string,
     params: readonly unknown[],
-    recursive = false,
+    scan: RowScan = 'folder',
   ): StoredListedBlobLeaf[] {
     return selectRows<UploadSqlRow, StoredListedBlobLeaf>(
       tx,
       `${UPLOAD_COLUMNS} FROM uploads WHERE ${where}`,
       params,
-      recursive ? 'rowid' : 'name_fold',
+      rowKey(scan, 'name_fold'),
       (row) => ({
         kind: 'asset',
         state: row.state,
@@ -494,13 +642,13 @@ export class SqliteNamespaceRepository {
     tx: BrainTransaction,
     where: string,
     params: readonly unknown[],
-    recursive = false,
+    scan: RowScan = 'folder',
   ): Extract<StoredFileLeaf, { readonly kind: 'symlink' }>[] {
     return selectRows<SymlinkSqlRow, Extract<StoredFileLeaf, { readonly kind: 'symlink' }>>(
       tx,
-      `${SYMLINK_COLUMNS} FROM symlinks${recursive ? ' NOT INDEXED' : ''} WHERE ${where}`,
+      `${SYMLINK_COLUMNS} FROM symlinks${indexUse(scan)} WHERE ${where}`,
       params,
-      recursive ? 'rowid' : 'name_fold',
+      rowKey(scan, 'name_fold'),
       (row) => ({
         kind: 'symlink',
         id: row.symlink_id,

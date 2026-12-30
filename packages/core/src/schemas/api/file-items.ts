@@ -228,6 +228,24 @@ export const FilePageSchema = z
       description:
         'Revision of this folder only. Compare it for equality with `brains_folders_revisions_get` to detect changes. It cannot serve as an `ETag`. Returns `null` for `recursive=true`.',
     }),
+    changeToken: z.string().min(1).optional().meta({
+      description:
+        'After reading all pages, pass it as `changeToken` to list what changed since, then the one from that answer. On the first page of a `recursive` whole-brain listing without `kind`, `includeTotalCount` or `includeDownloadLink`. Omitted locally.',
+      'x-openknowledge-omitted-when': 'not_applicable',
+    }),
+    changes: z
+      .strictObject({
+        removed: z.array(FileReferenceSchema).meta({
+          description:
+            'Documents, assets and folders that are gone. Links and unfinished uploads are not here: drop those that `items` no longer lists.',
+        }),
+      })
+      .optional()
+      .meta({
+        description:
+          'Present when you sent a `changeToken`: `items` then holds what changed, all links and unfinished uploads, and folders changed a moment before.',
+        'x-openknowledge-omitted-when': 'not_applicable',
+      }),
   })
   .meta({
     id: 'FilePage',

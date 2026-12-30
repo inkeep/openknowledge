@@ -192,9 +192,9 @@ function isMarkdownPage(tx: BrainTransaction, docId: string): boolean {
   return fileName === undefined || isDocExtension(docFileSuffix(fileName));
 }
 
-export function writeHeadPageMeta(tx: BrainTransaction, docId: string, mdText: string): void {
+export function writeHeadPageMeta(tx: BrainTransaction, docId: string, mdText: string): boolean {
   const page = isMarkdownPage(tx, docId);
-  sqlSetHeadPageMeta(tx, docId, {
+  return sqlSetHeadPageMeta(tx, docId, {
     title: page ? (extractDeclaredPageTitle(mdText) ?? null) : null,
     icon: page ? (extractPageIcon(mdText) ?? null) : null,
   });

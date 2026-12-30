@@ -580,7 +580,6 @@ export function sqlRebindUpload(
   recordNamespaceContentChange(conn, {
     brainId,
     parentFolderId: next.parentFolderId,
-    timestamp: next.createdAt,
   });
 }
 
@@ -619,7 +618,6 @@ export function sqlMoveUpload(
     recordNamespaceContentChange(conn, {
       brainId,
       parentFolderId: after.parentFolderId,
-      timestamp: after.lastProgressAt,
     });
     return;
   }
@@ -902,7 +900,6 @@ export function sqlReclassifyUpload(
     recordNamespaceContentChange(conn, {
       brainId,
       parentFolderId: upload.parentFolderId,
-      timestamp: upload.lastProgressAt,
     });
 }
 

@@ -917,7 +917,7 @@ function undeleteSubtreeRows(
   ctx.observer?.docsCataloged?.(conn, docIds);
   reportCatalogedFiles(ctx, conn, filePathsUnder(ctx, conn, args[0]));
   ctx.observer?.docsRevived?.(conn, docIds);
-  for (const folderId of folderIds) rebuildDirectoryRevision(conn, folderId, restoredAt);
+  for (const folderId of folderIds) rebuildDirectoryRevision(conn, folderId);
   return docIds;
 }
 
@@ -1437,7 +1437,6 @@ export function sqlReplaceAsset(
   recordNamespaceContentChange(conn, {
     brainId: ctx.brainId,
     parentFolderId: source.parent_folder_id,
-    timestamp: plan.timestamp,
   });
   return true;
 }
@@ -1539,7 +1538,6 @@ export function sqlReplaceAssetContent(
   recordNamespaceContentChange(conn, {
     brainId: ctx.brainId,
     parentFolderId: source.parent_folder_id,
-    timestamp: plan.timestamp,
   });
   return true;
 }
@@ -1846,7 +1844,6 @@ export function sqlRepointSymlink(
   recordNamespaceContentChange(conn, {
     brainId: ctx.brainId,
     parentFolderId: row.parent_folder_id,
-    timestamp,
   });
   reportCatalogedLinks(ctx, conn, symlinkPaths(ctx, conn, plan.symlinkId));
 }
