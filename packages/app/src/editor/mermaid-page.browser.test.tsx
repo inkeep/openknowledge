@@ -990,6 +990,172 @@ describe('a label edited in the diagram', () => {
     });
   });
 
+  async function changeChart(editor: Editor, chart: string) {
+    const block = editor.state.doc.firstChild;
+    if (!block || !canvas) throw new Error('Missing diagram');
+    await act(async () => {
+      editor.view.dispatch(
+        editor.state.tr.setNodeMarkup(0, undefined, { ...block.attrs, props: { chart } }),
+      );
+    });
+    expect(canvas.editor.code).toBe(chart);
+    return canvas;
+  }
+
+  test.each(['before', 'after'])(
+    'saves a label opened %s a teammate leaves a connection unfinished',
+    async (when) => {
+      const chart = 'flowchart LR\nA[Trail] --> B[Camp]';
+      const { editor } = await renderDiagramPage(fence(chart));
+      await waitForCamera(editor);
+      if (when === 'before') await openLabel(label('Trail'));
+      const unfinished = `${chart}\nB -->`;
+      const view = await changeChart(editor, unfinished);
+      if (when === 'after') {
+        await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+        await openLabel(label('Trail'));
+      }
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Forest{Enter}');
+      await view.whenWritesSettle();
+      const renamed = unfinished.replace('Trail', 'Forest');
+      expect(pageChart(editor)).toBe(renamed);
+      await view.render();
+      expect(label('Trail').query()).toBeVisible();
+      await label('Trail').dblClick();
+      await view.whenWritesSettle();
+      expect(focusedLabel()).toBeNull();
+      expect(editor.view.dom.querySelector('.mw-canvas [role=status]')?.textContent).toContain(
+        'Cannot edit a replaced item safely',
+      );
+      expect(pageChart(editor)).toBe(renamed);
+      await openLabel(label('Camp'));
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Lake{Enter}');
+      await view.whenWritesSettle();
+      const both = renamed.replace('Camp', 'Lake');
+      expect(pageChart(editor)).toBe(both);
+      await changeChart(editor, `${both} A`);
+      await view.render();
+      const reopened = await openLabel(label('Forest'));
+      expect(reopened.textContent).toBe('Forest');
+    },
+  );
+
+  test('a message keeps its identity after a participant moves it down a line', async () => {
+    const chart = 'sequenceDiagram\nA->>B: Trail';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await waitForCamera(editor);
+    const moved = chart.replace('A->>', 'participant A\nA->>');
+    const view = await changeChart(editor, moved);
+    await view.render();
+    await openLabel(label('Trail'));
+    const unfinished = `${moved}\nB->>`;
+    await changeChart(editor, unfinished);
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Forest{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(unfinished.replace('Trail', 'Forest'));
+  });
+
+  const classChart = 'classDiagram\nclass Map {\n +int width\n +int height\n}';
+
+  test.each([
+    ['class member', classChart, 'X -->', '+int height'],
+    [
+      'state description',
+      'stateDiagram-v2\n state "Building" as L\n Idle --> L\n L : size\n L : height\n L : width',
+      'X -->',
+      'height',
+    ],
+    [
+      'entity attribute',
+      'erDiagram\n  E {\n    int width\n    long height\n  }',
+      'X ||--',
+      'height',
+    ],
+  ])('a moved %s can be renamed while a connection is unfinished', async (_, chart, line, name) => {
+    const { editor } = await renderDiagramPage(fence(chart));
+    await waitForCamera(editor);
+    const unfinished = chart.replace('\n', `\n${line}\n`);
+    const view = await changeChart(editor, unfinished);
+    await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+    const input = await openLabel(label(name));
+    expect(input.textContent).toBe(name);
+    await userEvent.keyboard('{End}Limit{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(unfinished.replace('height', 'heightLimit'));
+  });
+
+  test('a class member follows edits above and below its row', async () => {
+    const { editor } = await renderDiagramPage(fence(classChart));
+    await waitForCamera(editor);
+    const below = `${classChart}\nX -->`;
+    const view = await changeChart(editor, below);
+    await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+    const both = below.replace('class Map', '%% Dimensions\nclass Map');
+    await changeChart(editor, both);
+    await view.render();
+    await openLabel(label('+int height'));
+    await userEvent.keyboard('{End}Limit{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(both.replace('height', 'heightLimit'));
+  });
+
+  const erChart = 'erDiagram\n E {\n  int width\n  long height\n }\n F {\n  int length\n }';
+
+  test.each([
+    ['class member', classChart, 'X -->', '+int height', classChart.replace('height', 'depth')],
+    [
+      'duplicate row',
+      classChart,
+      'X -->',
+      '+int height',
+      classChart.replace(' +int width', ' +int height\n +int width'),
+    ],
+    [
+      'moved attribute',
+      erChart,
+      'X ||--',
+      'height',
+      erChart.replace('  long height\n', '').replace('  int length', '  long height\n  int length'),
+    ],
+    [
+      'node',
+      'flowchart LR\nA[Trail] --> B[Camp]',
+      'X -->',
+      'Trail',
+      'flowchart LR\nA[Summit] --> B[Camp]',
+    ],
+    [
+      'pie slice',
+      'pie\n "Trail" : 1\n "Camp" : 2',
+      ' "B" :',
+      'Trail',
+      'pie\n "Summit" : 1\n "Camp" : 2',
+    ],
+  ])(
+    'refuses to edit a stale %s on the previous drawing',
+    async (kind, chart, line, previous, next) => {
+      const { editor } = await renderDiagramPage(fence(chart));
+      await waitForCamera(editor);
+      const view = await changeChart(editor, `${chart}\n${line}`);
+      await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+      const changed = `${next}\n${line}`;
+      await changeChart(editor, changed);
+      await view.render();
+      if (kind === 'pie slice') {
+        await label(previous).click();
+        await page.getByTitle('Edit label').click();
+      } else {
+        await label(previous).dblClick();
+      }
+      await view.whenWritesSettle();
+      expect(focusedLabel()).toBeNull();
+      expect(editor.view.dom.querySelector('.mw-canvas [role=status]')?.textContent).toContain(
+        'Cannot edit',
+      );
+      expect(pageChart(editor)).toBe(changed);
+    },
+  );
+
   test.each([
     ['typed', () => userEvent.keyboard('li'), 'Signal li', () => userEvent.keyboard('ght')],
     [
