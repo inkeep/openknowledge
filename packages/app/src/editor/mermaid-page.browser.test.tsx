@@ -907,6 +907,19 @@ describe('a label edited in the diagram', () => {
     });
   }
 
+  function diagramFile(chart: string) {
+    const document = new Y.Doc();
+    const source = document.getText('source');
+    source.insert(0, chart);
+    const awareness = new Awareness(document);
+    const provider = { document, awareness, on() {}, off() {} } as unknown as HocuspocusProvider;
+    onTestFinished(() => {
+      awareness.destroy();
+      document.destroy();
+    });
+    return { source, provider };
+  }
+
   test.each([
     ['flowchart', 'flowchart LR\nA[Harbor] --> B[Road]'],
     ['class', 'classDiagram\nclass Harbor\nHarbor --> Road'],
@@ -938,11 +951,7 @@ describe('a label edited in the diagram', () => {
   ])(
     'a %s label still being typed is saved when a diagram file changes to its source',
     async (kind, chart) => {
-      const document = new Y.Doc();
-      const source = document.getText('source');
-      source.insert(0, chart);
-      const awareness = new Awareness(document);
-      const provider = { document, awareness, on() {}, off() {} } as unknown as HocuspocusProvider;
+      const { source, provider } = diagramFile(chart);
       const file = (isSourceMode: boolean) => (
         <MermaidDocEditor
           documentPath={`${kind}.mmd`}
@@ -951,11 +960,7 @@ describe('a label edited in the diagram', () => {
         />
       );
       const drawing = renderWithI18n(file(false));
-      onTestFinished(() => {
-        drawing.unmount();
-        awareness.destroy();
-        document.destroy();
-      });
+      onTestFinished(() => drawing.unmount());
       await openLabel(page.getByText('Harbor', { exact: true }));
       holdPauses();
       await userEvent.keyboard('Pier');
@@ -990,7 +995,7 @@ describe('a label edited in the diagram', () => {
     });
   });
 
-  async function changeChart(editor: Editor, chart: string) {
+  async function setPageChart(editor: Editor, chart: string) {
     const block = editor.state.doc.firstChild;
     if (!block || !canvas) throw new Error('Missing diagram');
     await act(async () => {
@@ -998,9 +1003,874 @@ describe('a label edited in the diagram', () => {
         editor.state.tr.setNodeMarkup(0, undefined, { ...block.attrs, props: { chart } }),
       );
     });
+  }
+
+  async function changeChart(editor: Editor, chart: string) {
+    await setPageChart(editor, chart);
+    if (!canvas) throw new Error('Missing diagram');
     expect(canvas.editor.code).toBe(chart);
     return canvas;
   }
+
+  const draft = () =>
+    document.querySelector<HTMLElement>('.ok-mermaid-svg [contenteditable="true"]');
+  const statusText = () => document.querySelector('.ok-mermaid-svg .mw-action-status')?.textContent;
+
+  test.each([
+    ['Escape', 'Quote', 'Price'],
+    ['Enter', 'Bid', 'Bid'],
+    ['source', 'Quote', 'Price'],
+  ])('after a sequence is restored, %s affects only the reply', async (exit, first, reply) => {
+    const request = `  Shop->>Desk: ${first}\n`;
+    const chart = `sequenceDiagram\n${request}  Desk->>Shop: ${reply}\n  Shop->>Desk: Close`;
+    const { source, provider } = diagramFile(chart);
+    const file = (isSourceMode: boolean) => (
+      <MermaidDocEditor documentPath="order.mmd" provider={provider} isSourceMode={isSourceMode} />
+    );
+    const drawing = renderWithI18n(file(false));
+    onTestFinished(() => drawing.unmount());
+    await openLabel(page.getByText(reply, { exact: true }).nth(first === reply ? 1 : 0));
+    const view = canvas;
+    if (!view) throw new Error('Missing diagram');
+    holdPauses();
+    await userEvent.keyboard('Total');
+    const change = (code: string) =>
+      act(async () => {
+        provider.document.transact(() => {
+          source.delete(0, source.length);
+          source.insert(0, code);
+        });
+      });
+    const revised = chart.replace(`Shop: ${reply}`, 'Shop: Cost');
+    await change(revised);
+    await change(revised.replace(request, ''));
+    await change(chart);
+    expect(source.toString()).toBe(chart);
+    if (exit === 'source') drawing.rerender(file(true));
+    vi.useRealTimers();
+    if (exit !== 'source') await userEvent.keyboard(`{${exit}}`);
+    await view.whenWritesSettle();
+    expect(source.toString()).toBe(
+      exit === 'Escape' ? chart : chart.replace(`Shop: ${reply}`, 'Shop: Total'),
+    );
+  });
+
+  test('returning to a diagram file restores focus so Escape can close its draft', async () => {
+    const tab = pageTab('route.mmd');
+    const chart = 'flowchart LR\nA[Oak] --> B[Pond]';
+    const { source, provider } = diagramFile(chart);
+    const drawing = renderWithI18n(
+      <>
+        <tab.PageTab>
+          <MermaidDocEditor documentPath="route.mmd" provider={provider} isSourceMode={false} />
+        </tab.PageTab>
+        <button type="button">Notes</button>
+      </>,
+    );
+    onTestFinished(() => drawing.unmount());
+    const input = await openLabel(page.getByText('Oak', { exact: true }));
+    holdPauses();
+    await userEvent.keyboard('Elm');
+    await act(async () => source.insert(chart.indexOf('Oak') + 3, 's'));
+    vi.useRealTimers();
+    await expect.poll(statusText).toContain('Someone else changed this label');
+    tab.leave();
+    await page.getByRole('button', { name: 'Notes' }).click();
+    tab.comeBack();
+    await expect.element(page.elementLocator(input)).toBeVisible();
+    expect(document.activeElement).toBe(input);
+    await userEvent.keyboard('{Escape}');
+    expect(draft()).toBeNull();
+    expect(source.toString()).toBe(chart.replace('Oak', 'Oaks'));
+  });
+
+  test('returning to a tab leaves focus off a draft when the writer moved to the page', async () => {
+    const tab = pageTab('survey.md');
+    const chart = 'flowchart LR\nA[Oak] --> B[Pond]';
+    const { editor } = await renderDiagramPage(`${fence(chart)}\n\nNotes`, undefined, tab.PageTab);
+    await openLabel(label('Oak'));
+    holdPauses();
+    await userEvent.keyboard('Elm');
+    const latest = chart.replace('Oak', 'Oaks');
+    await changeChart(editor, latest);
+    vi.useRealTimers();
+    await label('Notes').click();
+    expect(focusedLabel()).toBeNull();
+    tab.leave();
+    tab.comeBack();
+    await expect.element(label('Notes')).toBeVisible();
+    expect(focusedLabel()).toBeNull();
+    expect(draft()?.textContent).toBe('Elm');
+  });
+
+  test('a deleted node cannot follow another node that uses its ID', async () => {
+    const chart = 'flowchart LR\nA[Oak] --> B[Pond]';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await openLabel(label('Oak'));
+    holdPauses();
+    await userEvent.keyboard('Elm');
+    await changeChart(editor, 'flowchart LR\nB[Pond]');
+    const latest = 'flowchart LR\nB[Pond] --> A[Oak]';
+    const view = await changeChart(editor, latest);
+    vi.useRealTimers();
+    await userEvent.keyboard('{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(latest);
+    expect(draft()?.textContent).toBe('Elm');
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Oak{Enter}');
+    expect(draft()?.textContent).toBe('Oak');
+    await userEvent.keyboard('{Escape}');
+    expect(draft()).toBeNull();
+    expect(pageChart(editor)).toBe(latest);
+  });
+
+  test.each([
+    {
+      item: 'attribute type',
+      chart: 'erDiagram\n  E {\n    int depth\n    int length\n    int height\n  }',
+      remove: '    int length\n',
+      text: 'int',
+      index: 1,
+      typed: 'long',
+    },
+    {
+      item: 'message followed by an identical one',
+      chart: 'sequenceDiagram\n  Shop->>Desk: Price\n  Shop->>Desk: Price\n  Desk->>Shop: Total',
+      remove: '  Shop->>Desk: Price\n',
+      text: 'Price',
+      index: 0,
+      typed: 'Cost',
+    },
+    {
+      item: 'branch beside an identical one with a child',
+      chart: 'mindmap\n  root((Plans))\n    Walk\n    Walk\n      Park\n    Ride',
+      remove: '    Walk\n',
+      text: 'Walk',
+      index: 0,
+      typed: 'Hike',
+    },
+    {
+      item: 'attribute whose name starts the next one',
+      chart: 'erDiagram\n  E {\n    int size\n    int sizeLimit\n  }',
+      remove: '    int size\n',
+      text: 'int',
+      index: 0,
+      typed: 'long',
+    },
+    ...[0, 1].map((index) => ({
+      item: `repeated description ${index + 1}`,
+      chart:
+        'stateDiagram-v2\n  Open --> Closed\n  Open : status\n  Open : ready\n  Open : ready\n  Open : done',
+      remove: '  Open : ready\n',
+      text: 'ready',
+      index,
+      typed: 'later',
+    })),
+    {
+      item: 'state title supplied by the first description',
+      chart: 'stateDiagram-v2\n  Hot --> Cold\n  Hot : warm\n  Hot : warm\n  Hot : bake',
+      remove: '  Hot : warm\n',
+      text: 'warm',
+      index: 0,
+      typed: 'toast',
+    },
+    {
+      item: 'last state description',
+      chart: 'stateDiagram-v2\n  Open --> Closed\n  Open : status\n  Open : size\n  Open : size',
+      remove: '\n  Open : size',
+      text: 'size',
+      index: 1,
+      typed: 'count',
+    },
+    {
+      item: 'mindmap item',
+      chart: 'mindmap\n  root((Plan))\n    Call\n    Call\n    Visit',
+      remove: '    Call\n',
+      text: 'Call',
+      index: 1,
+      typed: 'Write',
+    },
+    {
+      item: 'sequence message',
+      chart: 'sequenceDiagram\n  A->>B: Ping\n  B->>A: Ping\n  A->>B: End',
+      remove: '  A->>B: Ping\n',
+      text: 'Ping',
+      index: 0,
+      typed: 'Send',
+    },
+  ])(
+    'a deleted $item cannot write to a neighbour on the next change',
+    async ({ chart, remove, text, index, typed }) => {
+      const { editor } = await renderDiagramPage(fence(chart));
+      await waitForCamera(editor);
+      await openLabel(label(text).nth(index));
+      holdPauses();
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+      await userEvent.keyboard(typed);
+      const removed = chart.replace(remove, '');
+      await changeChart(editor, removed);
+      const latest = `${removed}\n%% Updated`;
+      const view = await changeChart(editor, latest);
+      vi.useRealTimers();
+      await userEvent.keyboard('{Enter}');
+      await view.whenWritesSettle();
+      expect(pageChart(editor)).toBe(latest);
+      expect(draft()?.textContent).toBe(typed);
+      expect(statusText()).toContain('Someone else changed this label');
+    },
+  );
+
+  test('a typing pause cannot rename the remaining arrow after a matching arrow is deleted', async () => {
+    const arrow = '  A -->|Wait| B\n';
+    const chart = `flowchart TD\n${arrow.repeat(2)}  B --> C`;
+    const { editor } = await renderDiagramPage(fence(chart));
+    await openLabel(label('Wait').first());
+    holdPauses();
+    await userEvent.keyboard('Hold');
+    const latest = chart.replace(arrow, '');
+    const view = await changeChart(editor, latest);
+    await vi.advanceTimersByTimeAsync(550);
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(latest);
+    expect(draft()?.textContent).toBe('Hold');
+    expect(statusText()).toContain('Someone else changed this label');
+  });
+
+  test.each(['above', 'below'])(
+    'a new branch %s that reads like mine for a moment leaves my draft alone',
+    async (side) => {
+      const mine = '    Call\n';
+      const chart = `mindmap\n  root((Plan))\n    Visit\n${mine}    Rest`;
+      const beside = (text: string, own = mine) =>
+        chart.replace(mine, side === 'above' ? `    ${text}\n${own}` : `${own}    ${text}\n`);
+      const { editor } = await renderDiagramPage(fence(chart));
+      await openLabel(label('Call').first());
+      holdPauses();
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Write');
+      for (const text of ['Cal', 'Call']) await changeChart(editor, beside(text));
+      const view = await changeChart(editor, beside('Call back'));
+      vi.useRealTimers();
+      await userEvent.keyboard('{Enter}');
+      await view.whenWritesSettle();
+      expect(pageChart(editor)).toBe(beside('Call back', '    Write\n'));
+    },
+  );
+
+  test.each([
+    [
+      'a transition',
+      'stateDiagram-v2\n  Hot --> Cold',
+      'note right of Hot: Cook',
+      'Cold --> Hot: Cook',
+    ],
+    [
+      'a different state',
+      'stateDiagram-v2\n  Hot --> Cold',
+      'note right of Hot: Cook',
+      'note right of Cold: Cook',
+    ],
+    [
+      'the other side',
+      'stateDiagram-v2\n  Hot --> Cold',
+      'note right of Hot: Cook',
+      'note left of Hot: Cook',
+    ],
+    ['a note', 'sequenceDiagram\n  A->>B: Begin', 'A->>B: Cook', 'Note over A: Cook'],
+    ['a different sender', 'sequenceDiagram\n  A->>B: Begin', 'A->>B: Cook', 'B->>A: Cook'],
+    [
+      'a different participant',
+      'sequenceDiagram\n  A->>B: Begin',
+      'Note over A: Cook',
+      'Note over B: Cook',
+    ],
+    ['another task', 'gantt', 'Cook :prep, 2027-03-01, 2d', 'Cook :meal, 2027-03-01, 2d'],
+    ['another branch', 'mindmap\n  root((Plan))', '  a[Cook]', '  b[Cook]'],
+  ])('a draft cannot move to %s with the same caption', async (_, header, from, to) => {
+    const chart = `${header}\n  ${from}`;
+    const { editor } = await renderDiagramPage(fence(chart));
+    await openLabel(label('Cook').first());
+    holdPauses();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Bake');
+    const latest = chart.replace(from, to);
+    await changeChart(editor, latest.replace('Cook', 'Mix'));
+    const view = await changeChart(editor, latest);
+    vi.useRealTimers();
+    await userEvent.keyboard('{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(latest);
+    expect(draft()?.textContent).toBe('Bake');
+    expect(statusText()).toContain('Someone else changed this label');
+  });
+
+  test('a branch whose ID matches its name cannot return as a different branch', async () => {
+    const chart = 'mindmap\n  root((Plan))\n    Shop[Shop]\n    Walk';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await openLabel(label('Shop').first());
+    holdPauses();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Visit');
+    await changeChart(editor, chart.replaceAll('Shop', 'Park'));
+    await changeChart(editor, chart.replaceAll('Shop', 'Park').replace('Walk', 'Stroll'));
+    const latest = chart.replace('Walk', 'Stroll');
+    const ref = await changeChart(editor, latest);
+    vi.useRealTimers();
+    await userEvent.keyboard('{Enter}');
+    await ref.whenWritesSettle();
+    expect(pageChart(editor)).toBe(latest);
+    expect(draft()?.textContent).toBe('Visit');
+  });
+
+  test.each([
+    ['table', 'erDiagram', 'Book', 'Author', 'string title', 'title', 'name'],
+    [
+      'class',
+      'classDiagram',
+      'class Book',
+      'class Author',
+      '+String title',
+      '+String title',
+      '+String name',
+    ],
+  ])(
+    'a matching row deleted in another %s leaves the rename on its own row',
+    async (_, type, first, second, row, text, typed) => {
+      const body = `${type}\n  ${first} {\n    ${row}\n  }`;
+      const other = `\n  ${second} {\n    int key\n  }`;
+      const chart = body + other.replace('    int', `    ${row}\n    int`);
+      const { editor } = await renderDiagramPage(fence(chart));
+      await openLabel(label(text).first());
+      holdPauses();
+      await userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${typed}`);
+      const view = await changeChart(editor, body + other);
+      vi.useRealTimers();
+      await userEvent.keyboard('{Enter}');
+      await view.whenWritesSettle();
+      expect(pageChart(editor)).toBe(body.replace(text, typed) + other);
+      expect(draft()).toBeNull();
+      expect(statusText()).toBe('');
+    },
+  );
+
+  test('deleting another table with the same row leaves the open cell ready for typing', async () => {
+    const table = 'erDiagram\n  Book {\n    string title\n  }';
+    const { editor } = await renderDiagramPage(fence(table + '\n  Shelf {\n    string title\n  }'));
+    await openLabel(label('title').first());
+    const view = await changeChart(editor, table);
+    await userEvent.keyboard('name{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(table.replace('title', 'name'));
+  });
+
+  test('removing two lines and changing a third keeps a draft off a matching description', async () => {
+    const chart =
+      'stateDiagram-v2\n  Hot --> Cold\n  Hot : oven\n  Hot : bake\n  Hot : rest\n  Hot : bake\n  Hot : cool';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await openLabel(label('bake').first());
+    holdPauses();
+    await userEvent.keyboard('toast');
+    const latest = chart.replace('  Hot : bake\n  Hot : rest\n', '').replace('cool', 'serve');
+    const view = await changeChart(editor, latest);
+    vi.useRealTimers();
+    await userEvent.keyboard('{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(latest);
+    expect(draft()?.textContent).toBe('toast');
+    expect(statusText()).toContain('Someone else changed this label');
+  });
+
+  test.each(['above', 'below'])(
+    'deleting a repeated description while changing a line %s keeps both copies safe',
+    async (where) => {
+      const chart =
+        'stateDiagram-v2\n  Idle --> Open\n  Open : waiting\n  Open : ready\n  Open : ready\n  Open : done';
+      const { editor } = await renderDiagramPage(fence(chart));
+      await openLabel(label('ready').nth(where === 'above' ? 1 : 0));
+      holdPauses();
+      await userEvent.keyboard('later');
+      const latest = chart
+        .replace('  Open : ready\n', '')
+        .replace(where === 'above' ? 'waiting' : 'done', 'next');
+      const view = await changeChart(editor, latest);
+      vi.useRealTimers();
+      await userEvent.keyboard('{Enter}');
+      await view.whenWritesSettle();
+      expect(pageChart(editor)).toBe(latest);
+      expect(draft()?.textContent).toBe('later');
+      expect(statusText()).toContain('Someone else changed this label');
+    },
+  );
+
+  test.each([
+    ['class relation', 'classDiagram\n  Oak --> Pond : visits'],
+    ['mindmap item', 'mindmap\n  root((Plan))\n    visits\n    calls'],
+  ])('a conflicting %s stays visible as typing continues', async (_, chart) => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now());
+    onTestFinished(() => {
+      clock.mockRestore();
+    });
+    const { editor } = await renderDiagramPage(fence(chart));
+    await waitForCamera(editor);
+    clock.mockRestore();
+    const input = await openLabel(label('visits'));
+    holdPauses();
+    const drawing = Promise.withResolvers<void>();
+    onTestFinished(() => drawing.resolve());
+    observeRenders(() => drawing.promise);
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}se');
+    expect(getComputedStyle(input).opacity).toBe('0');
+    const latest = chart.replace('visits', 'invites');
+    const view = await changeChart(editor, latest);
+    expect(getComputedStyle(input).opacity).toBe('1');
+    await userEvent.keyboard('es');
+    vi.useRealTimers();
+    drawing.resolve();
+    expect(input.textContent).toBe('sees');
+    expect(getComputedStyle(input).opacity).toBe('1');
+    await userEvent.keyboard('{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(latest);
+  });
+
+  test('Done in the enlarged diagram leaves a new conflict open once', async () => {
+    const chart = 'flowchart LR\n  A[Oak] --> B[Pond]';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await expect.element(label('Oak')).toBeVisible();
+    await page
+      .getByRole('toolbar', { name: 'Mermaid diagram controls' })
+      .getByRole('button', { name: 'Expand diagram' })
+      .click();
+    const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' });
+    const input = await openLabel(dialog.getByText('Oak', { exact: true }));
+    holdPauses();
+    await userEvent.keyboard('El');
+    const latest = chart.replace('Oak', 'Oaks');
+    await changeChart(editor, latest);
+    vi.useRealTimers();
+    await userEvent.keyboard('m');
+    const done = dialog.getByRole('button', { name: 'Done' });
+    await done.click();
+    await settleAnimations();
+    expect(input.isConnected).toBe(true);
+    expect(input.textContent).toBe('Elm');
+    await expect.element(dialog.getByText(/Someone else changed this label/)).toBeVisible();
+    await done.click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(pageChart(editor)).toBe(latest);
+  });
+
+  test.each([
+    ['flowchart', 'flowchart LR\nA[Hill] --> B[Camp]'],
+    ['class', 'classDiagram\n  class Hill\n  Hill --> Camp'],
+    ['only class', 'classDiagram\n  class Hill'],
+    ['entity', 'erDiagram\n  CAMP ||--o{ Hill : has'],
+    ['participant', 'sequenceDiagram\n  Hill->>Camp: Hello'],
+    ['message', 'sequenceDiagram\n  Guide->>Reader: Hill'],
+    [
+      'task',
+      'gantt\n  dateFormat YYYY-MM-DD\n  Hill :a, 2025-01-01, 2d\n  Camp :b, 2025-01-08, 5d',
+    ],
+    ['pie', 'pie\n  "Hill" : 20\n  "Camp" : 30'],
+  ])('keeps a conflicting %s draft through a tab change', async (kind, chart) => {
+    const tab = pageTab('survey.md');
+    const { editor } = await renderDiagramPage(fence(chart), undefined, tab.PageTab);
+    await waitForCamera(editor);
+    if (kind === 'pie') {
+      await label('Hill').click();
+      await page.getByTitle('Edit label', { exact: true }).click();
+    } else await openLabel(label('Hill').first());
+    await expect.poll(() => focusedLabel()?.textContent, EDIT_WAIT).toBe('Hill');
+    holdPauses();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Riv');
+    const theirs = chart.replaceAll('Hill', 'Park');
+    await changeChart(editor, theirs);
+    expect(focusedLabel()?.textContent).toBe('Riv');
+    await userEvent.keyboard('er');
+    const latest = chart.replaceAll('Hill', 'Parks');
+    vi.useRealTimers();
+    const view = await changeChart(editor, latest);
+    expect(focusedLabel()?.textContent).toBe('River');
+    tab.leave();
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(latest);
+    tab.comeBack();
+    await expect.element(page.getByRole('region', { name: 'Survey page' })).toBeVisible();
+    expect(draft()?.textContent).toBe('River');
+    await expect.poll(statusText).toContain('Someone else changed this label');
+    expect(focusedLabel()).toBe(draft());
+    await userEvent.keyboard('{Escape}');
+    await expect.element(label('Parks').first()).toBeVisible();
+    expect(pageChart(editor)).toBe(latest);
+    expect(draft()).toBeNull();
+  });
+
+  test.each([
+    ['class member', 'classDiagram\nclass Box {\n +int width\n +int height\n}', '+int height'],
+    [
+      'state description',
+      'stateDiagram-v2\n state "Building" as L\n Idle --> L\n L : size\n L : height\n L : width',
+      'height',
+    ],
+    ['entity attribute', 'erDiagram\n  E {\n    int width\n    long height\n  }', 'height'],
+  ])('a conflicting %s draft survives a new line elsewhere', async (_, chart, name) => {
+    const { editor } = await renderDiagramPage(fence(chart));
+    await waitForCamera(editor);
+    await openLabel(label(name));
+    holdPauses();
+    await userEvent.keyboard('{End}Max');
+    const theirs = chart.replace('height', 'heights');
+    await changeChart(editor, theirs);
+    expect(focusedLabel()?.textContent).toBe(`${name}Max`);
+    await userEvent.keyboard('imum');
+    vi.useRealTimers();
+    const view = await changeChart(editor, `${theirs}\n`);
+    await userEvent.keyboard('{Enter}');
+    await view.whenWritesSettle();
+    expect(draft()?.textContent).toBe(`${name}Maximum`);
+    expect(statusText()).toContain('Someone else changed this label');
+    expect(pageChart(editor)).toBe(`${theirs}\n`);
+  });
+
+  test.each([
+    ['class', 'classDiagram\n class Oak\n Oak --> Pond'],
+    ['entity', 'erDiagram\n  Pond ||--o{ Oak : has'],
+    ['participant', 'sequenceDiagram\n  Oak->>Pond: Hello'],
+  ])('keeps the %s draft when a rename arrives with another change', async (_, chart) => {
+    const tab = pageTab('survey.md');
+    const { editor } = await renderDiagramPage(fence(chart), undefined, tab.PageTab);
+    await waitForCamera(editor);
+    await openLabel(label('Oak').first());
+    holdPauses();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Elm');
+    await changeChart(editor, chart.replaceAll('Oak', 'Oaks'));
+    tab.leave();
+    vi.useRealTimers();
+    const latest = `${chart.replaceAll('Oak', 'Oakswood')}\n%% Water`;
+    await setPageChart(editor, latest);
+    tab.comeBack();
+    await expect.poll(() => canvas?.editor.code).toBe(latest);
+    expect(draft()?.textContent).toBe('Elm');
+    expect(statusText()).toContain('Someone else changed this label');
+    expect(pageChart(editor)).toBe(latest);
+  });
+
+  test.each(['click', 'Enter then click'])(
+    'a conflicting draft survives %s on a different shape',
+    async (action) => {
+      const chart = 'flowchart LR\nA[Oak] --> B[Pond]';
+      const { editor } = await renderDiagramPage(fence(chart));
+      await openLabel(label('Oak'));
+      holdPauses();
+      await userEvent.keyboard('El');
+      const latest = chart.replace('Oak', 'Oaks');
+      const view = await changeChart(editor, latest);
+      vi.useRealTimers();
+      await userEvent.keyboard(action === 'click' ? 'm' : 'm{Enter}');
+      await label('Pond').click();
+      await view.whenWritesSettle();
+      expect(focusedLabel()?.textContent).toBe('Elm');
+      expect(statusText()).toContain('Someone else changed this label');
+      await userEvent.keyboard('{Escape}');
+      expect(draft()).toBeNull();
+      expect(pageChart(editor)).toBe(latest);
+    },
+  );
+
+  test('a conflicting draft survives adding letters to two occurrences of a class name', async () => {
+    let chart = 'classDiagram\n Oak --> Pond\n class Oak {\n +int width\n }';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await waitForCamera(editor);
+    await openLabel(label('Oak').first());
+    holdPauses();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Elm');
+    for (const start of [' Oak', 'class Oak']) {
+      let name = start;
+      for (const letter of 'tree') {
+        chart = chart.replace(name, name + letter);
+        name += letter;
+        await changeChart(editor, chart);
+        expect(focusedLabel()?.textContent).toBe('Elm');
+      }
+    }
+    vi.useRealTimers();
+    await userEvent.keyboard('{Enter}');
+    expect(statusText()).toContain('Someone else changed this label');
+    expect(pageChart(editor)).toBe(
+      'classDiagram\n Oaktree --> Pond\n class Oaktree {\n +int width\n }',
+    );
+  });
+
+  test.each([
+    ['shape', 'flowchart LR\nA[Oak] --> B[Pond]', 'Oak', 'Oak', 'Oaks', 'Elm'],
+    ['class', 'classDiagram\n class Oak\n Oak --> Pond', 'Oak', 'Oak', 'Oaks', 'Elm'],
+    [
+      'member',
+      'classDiagram\n class Tree {\n  +int age\n  +int width\n }',
+      '+int width',
+      '+int age\n  +int width',
+      '+int years\n  +int size',
+      '+int depth',
+    ],
+  ])(
+    'a conflicting %s draft can save after a teammate undoes the change',
+    async (_, chart, name, from, to, typed) => {
+      const { editor } = await renderDiagramPage(fence(chart));
+      await openLabel(label(name).first());
+      holdPauses();
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+      await userEvent.keyboard(typed);
+      await changeChart(editor, chart.replaceAll(from, to));
+      await userEvent.keyboard('{Enter}');
+      expect(statusText()).toContain('Someone else changed this label');
+      vi.useRealTimers();
+      const view = await changeChart(editor, chart);
+      await userEvent.keyboard('{Enter}');
+      await view.whenWritesSettle();
+      expect(pageChart(editor)).toBe(chart.replaceAll(name, typed));
+      expect(statusText()).toBe('');
+      expect(draft()).toBeNull();
+    },
+  );
+
+  test.each([
+    [
+      'a row inserted above',
+      '    int width\n    int depth\n    int size\n    int span',
+      '    int width\n    int depth\n    long size\n    int span',
+    ],
+    ['the previous row deleted', '    int size\n    int span', '    long size\n    int span'],
+    [
+      'a move to the preceding row',
+      '    int size\n    int width\n    int span',
+      '    long size\n    int width\n    int span',
+    ],
+    [
+      'a different cell edited',
+      '    int width\n    int sizeLimit\n    int span',
+      '    int width\n    long sizeLimit\n    int span',
+    ],
+  ])('an attribute type follows its own row with %s', async (_, rows, saved) => {
+    const diagram = (body: string) => `erDiagram\n  E {\n${body}\n  }`;
+    const chart = diagram('    int width\n    int size\n    int span');
+    const { editor } = await renderDiagramPage(fence(chart));
+    await openLabel(label('int').nth(1));
+    holdPauses();
+    await userEvent.keyboard('long');
+    const view = await changeChart(editor, diagram(rows));
+    vi.useRealTimers();
+    await userEvent.keyboard('{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(diagram(saved));
+    expect(draft()).toBeNull();
+  });
+
+  test.each(['remove', 'replace', 'unparseable'])(
+    'a conflicting draft stays open after %s',
+    async (change) => {
+      const chart = 'flowchart LR\nA[Oak] --> B[Pond]';
+      const { editor } = await renderDiagramPage(fence(chart));
+      await openLabel(label('Oak'));
+      holdPauses();
+      await userEvent.keyboard('Elm');
+      const latest =
+        change === 'remove'
+          ? 'flowchart LR\n B[Pond]'
+          : change === 'replace'
+            ? 'sequenceDiagram\n A->>B: Hi'
+            : 'flowchart LR\n A[';
+      vi.useRealTimers();
+      const view = await changeChart(editor, latest);
+      await userEvent.keyboard('{Enter}');
+      await view.whenWritesSettle();
+      expect(focusedLabel()?.textContent).toBe('Elm');
+      expect(statusText()).toContain('Someone else changed this label');
+      await userEvent.keyboard('{Escape}');
+      expect(draft()).toBeNull();
+      expect(pageChart(editor)).toBe(latest);
+    },
+  );
+
+  test('a replacement diagram appears immediately when the open label is untouched', async () => {
+    const { editor } = await renderDiagramPage(fence('flowchart LR\nA[Oak] --> B[Pond]'));
+    await openLabel(label('Oak'));
+    const latest = 'sequenceDiagram\nA->>B: Welcome';
+    await changeChart(editor, latest);
+    expect(draft()).toBeNull();
+    await expect.element(label('Welcome')).toBeVisible();
+    expect(statusText()).toBe('');
+    expect(pageChart(editor)).toBe(latest);
+  });
+
+  test.each([
+    ['arrow', 'flowchart LR\n  A[Path] -->|walk| B[Park]', ''],
+    ['transition', 'stateDiagram-v2\n  Parked --> Moving : walk', ''],
+    ['arrow with more typing', 'flowchart LR\n  A[Path] -->|walk| B[Park]', ' home'],
+  ])(
+    'Escape quietly restores the previous %s label after a typing pause',
+    async (_, chart, extra) => {
+      const { editor } = await renderDiagramPage(fence(chart));
+      await openLabel(label('walk'));
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}ride');
+      await expect.poll(() => pageChart(editor), EDIT_WAIT).toBe(chart.replace('walk', 'ride'));
+      if (extra) await userEvent.keyboard(extra);
+      await userEvent.keyboard('{Escape}');
+      await expect.poll(() => pageChart(editor), EDIT_WAIT).toBe(chart);
+      expect(draft()).toBeNull();
+      expect(statusText()).toBe('');
+    },
+  );
+
+  test('a rewritten diagram appears when it already includes the saved label', async () => {
+    const chart = 'flowchart TD\n A[Oak] --> B[Pond]';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await openLabel(label('Oak'));
+    await userEvent.keyboard('Elm');
+    await expect.poll(() => pageChart(editor), EDIT_WAIT).toBe(chart.replace('Oak', 'Elm'));
+    const latest = 'flowchart LR\n subgraph Park\n C[Path] --> D[Gate]\n end\n A[Elm] --> C';
+    await changeChart(editor, latest);
+    expect(draft()).toBeNull();
+    await expect.element(label('Path')).toBeVisible();
+    await expect.element(label('Elm')).toBeVisible();
+    expect(statusText()).toBe('');
+    expect(pageChart(editor)).toBe(latest);
+  });
+
+  test('a teammate restoring an earlier live label keeps the newer draft open', async () => {
+    const chart = 'flowchart LR\nA[Oak] --> B[Pond]';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await openLabel(label('Oak'));
+    holdPauses();
+    await userEvent.keyboard('Elm');
+    await vi.advanceTimersByTimeAsync(550);
+    await canvas?.whenWritesSettle();
+    expect(pageChart(editor)).toBe(chart.replace('Oak', 'Elm'));
+    await userEvent.keyboard('s');
+    vi.useRealTimers();
+    const view = await changeChart(editor, chart);
+    await userEvent.keyboard('{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(chart);
+    expect(draft()?.textContent).toBe('Elms');
+    expect(statusText()).toContain('Someone else changed this label');
+  });
+
+  test.each(['pie', 'class'])(
+    'a matching %s draft closes only while the label can be followed',
+    async (kind) => {
+      const chart =
+        kind === 'pie'
+          ? 'pie\n "Oak" : 20\n "Pond" : 30'
+          : 'classDiagram\n class Oak\n Oak --> Pond';
+      const { editor } = await renderDiagramPage(fence(chart));
+      await waitForCamera(editor);
+      if (kind === 'pie') {
+        await label('Oak').click();
+        await page.getByTitle('Edit label', { exact: true }).click();
+      } else await openLabel(label('Oak').first());
+      holdPauses();
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}El');
+      const latest = chart.replaceAll('Oak', 'Elm');
+      await changeChart(editor, latest);
+      vi.useRealTimers();
+      await userEvent.keyboard('m{Enter}');
+      if (kind === 'pie') {
+        expect(draft()).toBeNull();
+        expect(statusText()).toBe('');
+      } else {
+        expect(draft()?.textContent).toBe('Elm');
+        expect(statusText()).toContain('Someone else changed this label');
+        await userEvent.keyboard('{Escape}');
+        expect(draft()).toBeNull();
+      }
+      expect(pageChart(editor)).toBe(latest);
+    },
+  );
+
+  test('a refused class rename stays available after leaving its tab', async () => {
+    const tab = pageTab('survey.md');
+    const chart = 'classDiagram\n  Track <|-- Road\n  class Track {\n    +int length\n  }';
+    const { editor } = await renderDiagramPage(fence(chart), undefined, tab.PageTab);
+    await waitForCamera(editor);
+    const unfinished = chart.replace('  class Track', '  class Path {\n  class Track');
+    const view = await changeChart(editor, unfinished);
+    await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+    await label('Track').first().click();
+    await page.getByTitle('Rename class', { exact: true }).click();
+    await expect.poll(() => focusedLabel()?.textContent, EDIT_WAIT).toBe('Track');
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Forest');
+    tab.leave();
+    await view.whenWritesSettle();
+    tab.comeBack();
+    await expect.element(label('Road')).toBeVisible();
+    expect(draft()?.textContent).toBe('Forest');
+    expect(statusText()).toContain('Cannot apply this edit safely');
+    expect(pageChart(editor)).toBe(unfinished);
+  });
+
+  test('a live write cannot replace a conflicting label and the next edit can save', async () => {
+    const chart = 'flowchart LR\nA[Hill] --> B[Camp]';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await openLabel(label('Hill'));
+    holdPauses();
+    await userEvent.keyboard('Riv');
+    const latest = chart.replace('Hill', 'Park');
+    const view = await changeChart(editor, latest);
+    await userEvent.keyboard('er');
+    await vi.advanceTimersByTimeAsync(550);
+    vi.useRealTimers();
+    await view.whenWritesSettle();
+    expect(draft()?.textContent).toBe('River');
+    expect(pageChart(editor)).toBe(latest);
+    await userEvent.keyboard('{Enter}');
+    expect(statusText()).toContain('Someone else changed this label');
+    await userEvent.keyboard('{Escape}');
+    await openLabel(label('Park'));
+    await userEvent.keyboard('Valley{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(chart.replace('Hill', 'Valley'));
+    expect(draft()).toBeNull();
+  });
+
+  test('editing a pie name allows another slice to change', async () => {
+    const chart = 'pie\n "Hill" : 20\n "Camp" : 30';
+    const { editor } = await renderDiagramPage(fence(chart));
+    await label('Hill').click();
+    await page.getByTitle('Edit label', { exact: true }).click();
+    await expect.poll(() => focusedLabel()?.textContent, EDIT_WAIT).toBe('Hill');
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}River');
+    const theirs = chart.replace('30', '35');
+    const view = await changeChart(editor, theirs);
+    await userEvent.keyboard('{Enter}');
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(theirs.replace('Hill', 'River'));
+  });
+
+  test.each(['pending', 'refused'])(
+    'a %s rename survives an outside edit to its label',
+    async (stage) => {
+      const chart = 'flowchart LR\nA[Hill] --> B[Camp]';
+      const { editor } = await renderDiagramPage(fence(chart));
+      await openLabel(label('Hill'));
+      const drawing = Promise.withResolvers<void>();
+      const began = Promise.withResolvers<void>();
+      onTestFinished(() => drawing.resolve());
+      observeRenders(async (code) => {
+        if (!code.includes('River')) return;
+        began.resolve();
+        if (stage === 'refused') throw new Error('Cannot draw this text');
+        await drawing.promise;
+      });
+      await userEvent.keyboard('River{Enter}');
+      await began.promise;
+      if (stage === 'refused')
+        await expect.poll(statusText).toContain('Cannot apply this edit safely');
+      const latest = chart.replace('Hill', 'Park');
+      const view = await changeChart(editor, latest);
+      drawing.resolve();
+      await view.whenWritesSettle();
+      expect(draft()?.textContent).toBe('River');
+      expect(statusText()).toContain('Someone else changed this label');
+      expect(pageChart(editor)).toBe(latest);
+    },
+  );
 
   test.each(['before', 'after'])(
     'saves a label opened %s a teammate leaves a connection unfinished',
@@ -1118,6 +1988,58 @@ describe('a label edited in the diagram', () => {
       );
     },
   );
+
+  test.each([
+    [
+      'git branch',
+      'gitGraph\n  commit id: "Base"\n  branch Park\n  commit id: "Path"\n  checkout main\n  commit id: "Trail"',
+      '  merge Park tag:',
+      'Park-East',
+      'Park-East',
+    ],
+    [
+      'requirement',
+      'requirementDiagram\n  requirement Park {\n    id: 1\n    text: Route\n  }\n  element Map {\n    type: file\n  }\n  Map - satisfies -> Park',
+      '  Park - traces -> Map\n  Map -',
+      'Park & East',
+      'Park #38; East',
+    ],
+  ])(
+    'the new %s name can include the old name in an unfinished diagram',
+    async (_, chart, tail, name, encoded) => {
+      const { editor } = await renderDiagramPage(
+        fence(chart),
+        'section { height: 700px !important }',
+      );
+      await waitForCamera(editor);
+      const unfinished = [chart, tail].join('\n');
+      const view = await changeChart(editor, unfinished);
+      await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+      await label('Park').first().click();
+      await page.getByTitle('Edit text', { exact: true }).click();
+      await expect.poll(() => focusedLabel()?.textContent, EDIT_WAIT).toBe('Park');
+      await userEvent.keyboard(`{ControlOrMeta>}a{/ControlOrMeta}${name}{Enter}`);
+      await view.whenWritesSettle();
+      expect(pageChart(editor)).toBe(unfinished.replaceAll('Park', `"${encoded}"`));
+    },
+  );
+
+  test('a complete branch rename can leave the tab beside a longer commit ID', async () => {
+    const chart =
+      'gitGraph\n  commit id: "Base"\n  branch Park\n  commit id: "Path"\n  checkout main\n  commit id: "Trail"';
+    const tab = pageTab('survey.md');
+    const { editor } = await renderDiagramPage(fence(chart), undefined, tab.PageTab);
+    await waitForCamera(editor);
+    await label('Park').first().click();
+    await page.getByTitle('Edit text', { exact: true }).click();
+    await expect.poll(() => focusedLabel()?.textContent, EDIT_WAIT).toBe('Park');
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Forest');
+    const withCommit = `${chart}\n  commit id: "Park-notes"`;
+    const view = await changeChart(editor, withCommit);
+    tab.leave();
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(withCommit.replace('branch Park', 'branch "Forest"'));
+  });
 
   test('leaving a tab cannot publish a partial class rename before a teammate types again', async () => {
     const tab = pageTab('survey.md');

@@ -3,9 +3,10 @@ import { Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { type ComponentType, Fragment, type ReactNode } from 'react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
+import { saveOpenLabels } from './components/focused-diagram-edit';
 import { DocumentEditsContext } from './document-access';
 import { EditorContent } from './EditorContent';
 import { setEditorSourceMode } from './extensions/editor-mode-context';
@@ -88,13 +89,15 @@ async function sharedPage({
     hearMe();
   };
   synchronize();
-  const view = renderWithPersonalSettings(
+  const content = (editable: boolean) => (
     <Tab>
-      <DocumentEditsContext value={canEdit}>
+      <DocumentEditsContext value={editable}>
         <EditorContent editor={mine} />
       </DocumentEditsContext>
-    </Tab>,
+    </Tab>
   );
+  const view = renderWithPersonalSettings(content(canEdit));
+  const makeViewOnly = () => view.rerender(content(false));
   onTestFinished(() => {
     view.unmount();
     mine.destroy();
@@ -103,7 +106,16 @@ async function sharedPage({
   });
   await expect.element(page.getByText('Beta', { exact: true })).toBeVisible();
   const teammateRenames = (from: string, to: string) => renameIn(theirs, from, to);
-  return { docs, mine, theirs, hearMe, hearTeammate, synchronize, teammateRenames };
+  return {
+    docs,
+    mine,
+    theirs,
+    hearMe,
+    hearTeammate,
+    synchronize,
+    teammateRenames,
+    makeViewOnly,
+  };
 }
 
 function windowThatLags([page]: readonly Y.Doc[]) {
@@ -130,8 +142,178 @@ async function renameBetaToBrook(within: Pick<typeof page, 'getByText'>) {
   await expect
     .poll(() => document.querySelector('.mw-canvas [contenteditable="true"]'))
     .toBeTruthy();
-  await userEvent.keyboard('Brook{Enter}');
+  await cdp().send('Input.insertText', { text: 'Brook' });
+  await userEvent.keyboard('{Enter}');
 }
+
+const openLabel = () => document.querySelector<HTMLElement>('.mw-canvas [contenteditable="true"]');
+const notice = () => document.querySelector('.mw-action-status')?.textContent;
+
+async function startDraft() {
+  await userEvent.dblClick(page.getByText('Beta', { exact: true }));
+  await expect.poll(openLabel).toBeTruthy();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
+test.each(['Enter', 'Tab', 'outside click', 'tab change'])(
+  'a draft survives %s when a teammate edits the same label',
+  async (exit) => {
+    const { mine, synchronize, teammateRenames } = await sharedPage();
+    await startDraft();
+    await userEvent.keyboard('Lae{ArrowLeft}');
+    teammateRenames('Beta', 'Bay');
+    synchronize();
+    await expect.poll(() => chartIn(mine)).toBe(CHART.replace('Beta', 'Bay'));
+    await userEvent.keyboard('k');
+    teammateRenames('Bay', 'Bayside');
+    synchronize();
+    await expect.poll(() => chartIn(mine)).toBe(CHART.replace('Beta', 'Bayside'));
+    expect(openLabel()?.textContent).toBe('Lake');
+    expect(document.activeElement).toBe(openLabel());
+
+    vi.useRealTimers();
+    if (exit === 'outside click') await page.getByText('Route notes.', { exact: true }).click();
+    else if (exit === 'tab change') saveOpenLabels(mine.view.dom);
+    else await userEvent.keyboard(`{${exit}}`);
+    await expect.poll(notice).toContain('Someone else changed this label');
+    teammateRenames('Bayside', 'Bayside Park');
+    synchronize();
+    const saved = CHART.replace('Beta', 'Bayside Park');
+    await expect.poll(() => chartIn(mine)).toBe(saved);
+    expect(openLabel()?.textContent).toBe('Lake');
+    if (document.activeElement !== openLabel())
+      await page.getByRole('textbox', { name: 'Edit label' }).click();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(page.getByText('Bayside Park', { exact: true })).toBeVisible();
+    expect(openLabel()).toBeNull();
+    expect(chartIn(mine)).toBe(saved);
+    expect(notice()).toBe('');
+  },
+);
+
+test('losing edit access closes a conflicting draft and names the discarded label', async () => {
+  const { mine, synchronize, teammateRenames, makeViewOnly } = await sharedPage();
+  await startDraft();
+  await userEvent.keyboard('Lake');
+  teammateRenames('Beta', 'Bay');
+  synchronize();
+  vi.useRealTimers();
+  await expect.poll(notice).toContain('Someone else changed this label');
+  makeViewOnly();
+  await expect.poll(openLabel).toBeNull();
+  expect(notice()).toContain('Discarded the edit to Beta');
+  expect(chartIn(mine)).toBe(CHART.replace('Beta', 'Bay'));
+});
+
+test('one click selects the next shape after a teammate renames an untouched label', async () => {
+  const { mine, synchronize, teammateRenames } = await sharedPage();
+  await userEvent.dblClick(page.getByText('Beta', { exact: true }));
+  await expect.poll(openLabel).toBeTruthy();
+  teammateRenames('Beta', 'Bay');
+  synchronize();
+  await expect.poll(() => chartIn(mine)).toBe(CHART.replace('Beta', 'Bay'));
+  await page.getByText('Alpha', { exact: true }).click();
+  await expect.element(page.getByTitle('Add connected shape')).toBeVisible();
+  expect(document.querySelector('.mw-selected')?.getAttribute('data-mw-entity')).toBe('node:A');
+  await expect.element(page.getByText('Bay', { exact: true })).toBeVisible();
+  expect(openLabel()).toBeNull();
+  expect(notice()).toBe('');
+  expect(chartIn(mine)).toBe(CHART.replace('Beta', 'Bay'));
+});
+
+test.each(['shape', 'arrow'])(
+  'a teammate’s rename replaces my already saved %s label',
+  async (kind) => {
+    const { mine, synchronize, teammateRenames } = await sharedPage();
+    const label = kind === 'shape' ? 'Beta' : 'Cross';
+    if (kind === 'arrow') {
+      teammateRenames('-->', '-->|Cross|');
+      synchronize();
+    }
+    const chart = kind === 'shape' ? CHART : CHART.replace('-->', '-->|Cross|');
+    const target = page.getByText(label, { exact: true });
+    await expect.element(target).toBeVisible();
+    await target.dblClick();
+    await expect.poll(openLabel).toBeTruthy();
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Lake');
+    const saved = chart.replace(label, 'Lake');
+    await expect.poll(() => chartIn(mine)).toBe(saved);
+    synchronize();
+    teammateRenames('Lake', 'Lake shore');
+    synchronize();
+    await expect.poll(() => openLabel()?.textContent).toBeUndefined();
+    await expect.element(page.getByText('Lake shore', { exact: true })).toBeVisible();
+    expect(notice()).toBe('');
+    expect(chartIn(mine)).toBe(saved.replace('Lake', 'Lake shore'));
+  },
+);
+
+test('Enter closes a matching draft quietly', async () => {
+  const { mine, synchronize, teammateRenames } = await sharedPage();
+  await startDraft();
+  await userEvent.keyboard('Bay');
+  teammateRenames('Beta', 'Bay');
+  synchronize();
+  await expect.poll(() => chartIn(mine)).toBe(CHART.replace('Beta', 'Bay'));
+  expect(openLabel()?.textContent).toBe('Bay');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByText('Bay', { exact: true })).toBeVisible();
+  expect(openLabel()).toBeNull();
+  expect(notice()).toBe('');
+  expect(chartIn(mine)).toBe(CHART.replace('Beta', 'Bay'));
+});
+
+test('a teammate can change the adjacent label while the draft is open', async () => {
+  const { mine, synchronize, teammateRenames } = await sharedPage();
+  await startDraft();
+  await userEvent.keyboard('Lake');
+  teammateRenames('Alpha', 'Bay');
+  synchronize();
+  vi.useRealTimers();
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .poll(() => chartIn(mine))
+    .toBe(CHART.replace('Alpha', 'Bay').replace('Beta', 'Lake'));
+});
+
+test('the source window can replace a cleared preview label and save', async () => {
+  const { mine } = await sharedPage();
+  await userEvent.click(page.getByRole('button', { name: 'Edit Mermaid source' }), { force: true });
+  const dialog = page.getByRole('dialog');
+  const preview = dialog.getByTestId('ok-code-preview-edit-modal-preview');
+  await preview.getByText('Beta', { exact: true }).dblClick();
+  await expect.poll(openLabel).toBeTruthy();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+  const source = dialog
+    .getByTestId('ok-code-preview-edit-modal-source')
+    .getByRole('textbox', { name: 'Edit Mermaid source' });
+  await source.click();
+  await userEvent.keyboard('{ControlOrMeta>}End{/ControlOrMeta}{ArrowLeft}s');
+  await expect.poll(() => source.element().textContent).toContain('Betas');
+  await expect.poll(openLabel).toBeNull();
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect.poll(() => chartIn(mine)).toBe(CHART.replace('Beta', 'Betas'));
+  await expect.element(dialog).not.toBeInTheDocument();
+});
+
+test('page Undo shows the original label over a cleared field', async () => {
+  const { mine } = await sharedPage();
+  undoManagerOf(mine.state)?.stopCapturing();
+  await renameBetaToBrook(page);
+  await expect.poll(() => chartIn(mine)).toBe(CHART.replace('Beta', 'Brook'));
+  await page.getByText('Brook', { exact: true }).dblClick();
+  await expect.poll(openLabel).toBeTruthy();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+  await page.getByText('Route notes.', { exact: true }).click();
+  await expect.poll(notice).toContain('empty');
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expect.poll(() => chartIn(mine)).toBe(CHART);
+  expect(openLabel()).toBeNull();
+  await expect.element(page.getByText('Beta', { exact: true })).toBeVisible();
+});
 
 test.each([true, false])(
   'two labels renamed at the same moment keep both names, whichever value wins (mine loses: %s)',

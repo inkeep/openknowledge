@@ -478,6 +478,9 @@ export function MermaidView({
     if (parked) {
       hasRendered = true;
       bind(parked);
+      container
+        .querySelector<HTMLElement>('[contenteditable="true"][data-mw-focused]')
+        ?.focus({ preventScroll: true });
       setState(READY_STATE);
       if ((parked.panzoom?.target ?? null) !== container.querySelector('svg'))
         attachPanzoom(parked);

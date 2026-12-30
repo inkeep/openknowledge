@@ -13,10 +13,7 @@ export function trackDiagramCanvas(canvas: Element, view: DiagramCanvas): void {
 }
 
 export function showsRefusedLabel(canvas: Element): boolean {
-  return Boolean(
-    canvas.querySelector('[contenteditable="true"]') &&
-      canvas.querySelector('.mw-action-status')?.textContent,
-  );
+  return Boolean(canvas.querySelector('[contenteditable="true"][data-mw-refused]'));
 }
 
 export function saveOpenLabels(within: ParentNode): void {

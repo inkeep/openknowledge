@@ -1,34 +1,105 @@
 diff --git a/dist/index.js b/dist/index.js
-index 5f9068c..20c318d 100644
+index 5f9068c..2731d43 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -4324,7 +4324,7 @@ var PressHistory = class {
+@@ -53,9 +53,7 @@ import {
+   certainIds as certainIds2,
+   edgeAnimationFor,
+   MESSAGE_OPS,
+-  PARTICIPANT_TYPES,
+-  applyEdits,
+-  mapOffset as mapOffset2
++  PARTICIPANT_TYPES
+ } from "@visimer/core";
+
+ // src/correlate.ts
+@@ -1433,7 +1431,7 @@ function ganttTasks(graph) {
+     while (/^(active|done|crit|milestone|vert)$/.test(fields[0])) fields.shift();
+     const implicitId = fields.length === 1 || fields.length === 2;
+     const id = implicitId ? `task${++implicit}` : fields.length === 3 ? fields[0] : "";
+-    return { id, task };
++    return { id, task, explicitId: implicitId ? null : id };
+   });
+ }
+ function drawnName(text) {
+@@ -4324,7 +4322,7 @@ var PressHistory = class {
  };
 
  // src/canvas-writes.ts
 -import { MermaidWysiwygEditor as MermaidWysiwygEditor2, parse } from "@visimer/core";
-+import { MermaidWysiwygEditor as MermaidWysiwygEditor2, diffText, parse } from "@visimer/core";
++import { MermaidWysiwygEditor as MermaidWysiwygEditor2, labelDisplayText as labelDisplayText3, parse } from "@visimer/core";
 
  // src/drawn-others.ts
  import { MermaidWysiwygEditor } from "@visimer/core";
-@@ -4563,6 +4563,48 @@ function writtenWords(code, edits) {
+@@ -4563,6 +4561,101 @@ function writtenWords(code, edits) {
      return code.slice(from, to);
    });
  }
-+function unchangedLine(from, to, index) {
-+  const line = from.lines[index];
++function followLine(from, to, index) {
++  const before = from.lines, after = to.lines;
++  const line = before[index];
 +  if (!line) return null;
-+  const edit = diffText(from.code, to.code);
-+  if (!edit) return index;
-+  if (edit.start < line.end && edit.end > line.end) {
-+    const matches = to.lines.filter((other) => other.text === line.text);
-+    return matches.length === 1 && from.lines.filter((other) => other.text === line.text).length === 1 ? matches[0].index : null;
-+  }
-+  const next = edit.start >= line.end ? index : index + to.lines.length - from.lines.length;
-+  return to.lines[next]?.text === line.text ? next : null;
++  if (from.code === to.code) return index;
++  const shift = after.length - before.length;
++  let prefix = 0, suffix = before.length;
++  while (prefix < before.length && before[prefix].text === after[prefix]?.text) prefix++;
++  while (suffix > 0 && before[suffix - 1].text === after[suffix - 1 + shift]?.text) suffix--;
++  if (shift === 0 && suffix === prefix + 1) return index;
++  const cls = from.classGraph?.classes.find((c) => c.members.some((m) => m.lineIndex === index));
++  const table = from.er?.entities.find((e) => e.attributes.some((a) => a.lineIndex === index));
++  const matchingLines = (parsed) => {
++    const rows = cls ? parsed.classGraph?.classById.get(cls.id)?.members ?? [] : table ? parsed.er?.entityById.get(table.id)?.attributes ?? [] : null;
++    return (rows ? rows.map((row) => parsed.lines[row.lineIndex]) : parsed.lines).filter((other) => other.text === line.text);
++  };
++  const matches = matchingLines(to);
++  const copies = matchingLines(from).length;
++  if (copies > 1 && matches.length < copies) return null;
++  if (index < prefix && index < suffix + shift) return index;
++  if (index >= suffix && index + shift >= prefix) return index + shift;
++  return matches.length === 1 && copies === 1 ? matches[0].index : null;
++}
++function unchangedLine(from, to, index) {
++  const next = followLine(from, to, index);
++  return next !== null && from.lines[index].text === to.lines[next].text ? next : null;
 +}
 +function rowEntities(result) {
 +  return result.sequence?.events ?? result.gantt?.tasks ?? result.pie?.slices ?? result.lineItems?.items ?? result.state?.notes ?? [];
++}
++function positionedLabels({ sequence, state, gantt, lineItems, pie, flowchart, classGraph, er }) {
++  const at = ({ entityId, lineIndex }, ...key) => ({ entityId, lineIndex, key });
++  if (sequence) return sequence.events.map((event) => event.kind === "message" ? at(event, event.kind, event.stmt.source, event.stmt.target, event.stmt.op) : at(event, event.kind, event.stmt.placement, ...event.stmt.targets));
++  if (state) return [
++    ...state.states.flatMap((s) => s.decl ? [at({ entityId: s.entityId, lineIndex: s.decl.lineIndex }, "state", s.id, s.parent)] : []),
++    ...state.notes.map((note) => at(note, "note", note.owner, note.side)),
++    ...state.transitions.map((t) => at(t, "transition", t.source, t.target, t.parent))
++  ];
++  if (gantt) return ganttTasks(gantt).map(({ task, explicitId }) => at(task, explicitId, task.section));
++  if (lineItems) return lineItems.items.map((item) => {
++    const { text, label } = item;
++    const start = label ? text.lastIndexOf(label) : -1;
++    return label && start >= 0 ? at(item, text.slice(0, start), text.slice(start + label.length)) : at(item, text);
++  });
++  if (pie) return pie.slices.map((slice) => at(slice));
++  if (flowchart) return flowchart.edges.map((edge) => at(edge, edge.source, edge.target, edge.id, edge.seg.arrowStart, edge.seg.arrowEnd, edge.seg.line));
++  if (classGraph) return classGraph.relations.map((r) => at(r, r.source, r.target, r.stmt.op));
++  return er?.relations.map((r) => at(r, r.source, r.target, r.stmt.line)) ?? [];
++}
++function labelPosition(result, id) {
++  const labels = positionedLabels(result);
++  const original = labels.find((label) => label.entityId === id);
++  if (!original) return;
++  const group = labels.filter((label) => label.lineIndex === original.lineIndex);
++  const offset = group.indexOf(original);
++  return {
++    line: original.lineIndex,
++    at(parsed, line) {
++      const matches = positionedLabels(parsed).filter((label) => label.lineIndex === line);
++      const next = matches[offset];
++      if (matches.length !== group.length || !next || parsed.typeInfo?.id !== result.typeInfo?.id) return;
++      if (next.key.length !== original.key.length || next.key.some((value, i) => value !== original.key[i])) return;
++      return next.entityId;
++    }
++  };
 +}
 +function previewOnDrawing(label, opening, drawn2) {
 +  let { op } = label;
@@ -55,12 +126,14 @@ index 5f9068c..20c318d 100644
 +    name = preview.original;
 +  }
 +  if (!name) return false;
-+  return updated.lines.some((line) => holdsWord(line.text, name) && unchangedLine(updated, preview.parsed, line.index) === null);
++  const identifiers = op.type === "li.setLabel" && opening.lineItems?.typeId !== "sankey";
++  const references = (text) => text.replace(/"(?:\\.|[^"\\])*"/g, (field) => labelDisplayText3(field) === `"${name}"` ? name : " ");
++  return updated.lines.some((line) => holdsWord(identifiers && line.kind === "statement" ? references(line.text) : line.text, name) && unchangedLine(updated, preview.parsed, line.index) === null);
 +}
  var TURNS_TO_ARRIVE = 4;
  function arrivals() {
    return new Promise((resolve) => {
-@@ -4588,6 +4630,9 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4588,6 +4681,9 @@ var CanvasWrites = class _CanvasWrites {
      let previous = editor.result;
      editor.on("change", (change) => {
        if (change.result !== editor.result) return;
@@ -70,7 +143,7 @@ index 5f9068c..20c318d 100644
        if (otherDiagram(change)) {
          this.epoch++;
          this.pick = void 0;
-@@ -4812,7 +4857,13 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4812,7 +4908,13 @@ var CanvasWrites = class _CanvasWrites {
        const code = typeof candidate === "string" ? candidate : candidate.parsed.code;
        if (code === opening.code) return;
        const known = this.checked.get(code);
@@ -85,7 +158,7 @@ index 5f9068c..20c318d 100644
          if (mode === "destroy") return finish();
          finish();
          return refuse();
-@@ -4833,7 +4884,7 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4833,7 +4935,7 @@ var CanvasWrites = class _CanvasWrites {
            wakeCheck = () => resolve(null);
          });
          this.wakes.add(wakeCheck);
@@ -94,7 +167,7 @@ index 5f9068c..20c318d 100644
          this.wakes.delete(wakeCheck);
          return checks ?? recheck();
        };
-@@ -4883,7 +4934,7 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4883,7 +4985,7 @@ var CanvasWrites = class _CanvasWrites {
              });
              this.wakes.add(wake);
              const live = () => current() && opening === this.editor.result;
@@ -103,7 +176,7 @@ index 5f9068c..20c318d 100644
              if (!current()) return;
              if (!checks || checks.includes("skipped") || opening !== this.editor.result || version !== this.version) continue;
              if (checks.includes("error")) return refuse();
-@@ -4913,25 +4964,46 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4913,25 +5015,46 @@ var CanvasWrites = class _CanvasWrites {
        }
      });
    }
@@ -162,7 +235,7 @@ index 5f9068c..20c318d 100644
        } catch (error) {
          console.debug(error);
          return "error";
-@@ -4940,8 +5012,12 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4940,8 +5063,12 @@ var CanvasWrites = class _CanvasWrites {
    }
    drawnTexts = /* @__PURE__ */ new WeakMap();
    drew(view, code, svg) {
@@ -177,7 +250,200 @@ index 5f9068c..20c318d 100644
    }
    keepTexts(view, code, texts) {
      const kept = this.drawnTexts.get(view) ?? /* @__PURE__ */ new Map();
-@@ -6871,16 +6947,16 @@ var MermaidCanvasView = class {
+@@ -5593,6 +5720,7 @@ function glyphSpan(text) {
+   return { left, width: Math.max(...runs.map((run) => run.right)) - left };
+ }
+ var OPTIONAL_LABELS = /* @__PURE__ */ new Set(["setEdgeLabel", "st.setTransitionLabel", "cl.setRelationLabel", "er.setRelationLabel", "seq.setEventText"]);
++var CHANGED_LABEL = "Someone else changed this label or removed it. Copy your text or press Escape to close.";
+ var EMPTY_LABEL = "This label can't be empty. Type some text or press Escape to cancel.";
+ var LIVE_OVERLAY_OPS = /* @__PURE__ */ new Set(["renameNode", "setEdgeLabel", "st.setStateLabel", "st.setTransitionLabel"]);
+ var DRAWN_PARTS = 'text, foreignObject, g[role="math"], g[transform^="scale("]';
+@@ -5791,6 +5919,7 @@ var MermaidCanvasView = class {
+   removingEntities = false;
+   commitOverlay = null;
+   overlayDraft = null;
++  changedLabel = null;
+   overlayHeld = false;
+   noticeTimer = null;
+   submission = null;
+@@ -5819,7 +5948,6 @@ var MermaidCanvasView = class {
+   composing = false;
+   previewPause = null;
+   waiting = null;
+-  codeSeen = "";
+   lastError = null;
+   /** a render was requested while an in-place edit was typing; applied on finish */
+   renderHeldByEdit = false;
+@@ -5910,11 +6038,12 @@ var MermaidCanvasView = class {
+     }
+     const trackFocus = (event) => {
+       ownedFocus = event.composedPath().includes(this.container);
++      const input = this.openInput();
++      if (input?.getClientRects().length) input.toggleAttribute("data-mw-focused", event.target === input);
+       this.tabbedIn = tabbing && event.target === this.viewport;
+       if (ownedFocus) this.clearOutsideSelection();
+     };
+     document.addEventListener("focusin", trackFocus, true);
+-    this.codeSeen = this.editor.code;
+     this.resultSeen = this.editor.result;
+     this.disposers.push(
+       () => document.removeEventListener("focusin", trackFocus, true),
+@@ -5932,15 +6061,14 @@ var MermaidCanvasView = class {
+         }
+       }),
+       this.editor.on("change", ({ origin, code, edits, idRemap, sourceReplaced, result }) => {
+-        const before = this.codeSeen;
+-        this.codeSeen = code;
+-        this.certainIds = origin === "external" ? certainIds2(this.resultSeen, result, idRemap, edits) : idRemap;
++        const before = this.resultSeen;
++        this.certainIds = origin === "external" ? certainIds2(before, result, idRemap, edits) : idRemap;
+         this.resultSeen = result;
+         this.guessedIds = new Set([...this.guessedIds].flatMap((id2) => idRemap.get(id2) ?? []));
+         for (const [id2, next] of idRemap) if (next && !this.certainIds.get(id2)) this.guessedIds.add(next);
+         const outside = !this.writes.causedBy(this);
+-        const kept = outside && !sourceReplaced && this.keepsLabel(idRemap, edits, before);
+-        const discarded = kept ? null : outside ? this.externalLoss(idRemap, edits, before) : this.refusedCaption();
++        const kept = outside && this.keepsLabel(idRemap, before, origin === "external", sourceReplaced);
++        const discarded = kept ? null : outside ? this.externalLoss(idRemap, before) : this.refusedCaption();
+         if (!kept && this.submission?.interrupted) this.writes.refused();
+         const focus = document.activeElement;
+         const returnFocus = discarded && (focus === document.body || this.container.contains(focus) || origin === "history" && focus instanceof HTMLButtonElement);
+@@ -5978,11 +6106,23 @@ var MermaidCanvasView = class {
+     });
+     canvasEditors.set(this.container, this.editor);
+     this.disposers.push(() => canvasEditors.delete(this.container));
+-    const docPointerDown = (e) => {
+-      if (!this.submission?.refused) this.setActionStatus("");
++    const docPress = (e) => {
++      if (e.type !== "pointerdown" && !this.changedLabel) return;
+       const path = e.composedPath();
+       const own = path.includes(this.container);
+       const shared = path.some((el) => canvasEditors.get(el) === this.editor);
++      if (this.changedLabel && shared) {
++        const input = this.openInput();
++        if (input && !path.includes(input)) {
++          e.preventDefault();
++          e.stopPropagation();
++          if (e.type === "pointerdown") void this.commitEdit();
++          input.focus({ preventScroll: true });
++        }
++        return;
++      }
++      if (e.type !== "pointerdown") return;
++      if (!this.submission?.refused) this.setActionStatus("");
+       if (this.submission?.refused && !path.includes(this.submission.input)) {
+         const entity = this.entityHitFromEvent(e);
+         const action = path.some((el) => el instanceof Element && el.matches(".mw-popover, .mw-plus-menu, .mw-lifeline-plus"));
+@@ -6011,8 +6151,10 @@ var MermaidCanvasView = class {
+       if (this.editor.code === opening) this.clearSelection();
+       else this.editor.isolateListeners(() => this.editor.clearSelection("canvas"));
+     };
+-    document.addEventListener("pointerdown", docPointerDown, true);
+-    this.disposers.push(() => document.removeEventListener("pointerdown", docPointerDown, true));
++    for (const type of ["pointerdown", "click", "dblclick"]) {
++      document.addEventListener(type, docPress, true);
++      this.disposers.push(() => document.removeEventListener(type, docPress, true));
++    }
+     const windowBlur = (event) => {
+       if (event.target === window) this.flushEdits("leave", false);
+     };
+@@ -6161,12 +6303,12 @@ var MermaidCanvasView = class {
+     return this.writes.settled(mark);
+   }
+   flushEdits(mode, close = true) {
+-    if (this.submission?.refused) {
++    if (this.submission?.refused && (!this.changedLabel || mode === "destroy")) {
+       if (mode === "destroy" && close) this.discardDraft();
+       return;
+     }
+     try {
+-      if (close) {
++      if (close || this.changedLabel) {
+         this.inPlaceSession?.finish?.("commit");
+         this.commitOverlay?.();
+       } else {
+@@ -6212,6 +6354,7 @@ var MermaidCanvasView = class {
+     return this.writes.settled();
+   }
+   setReadOnly(readOnly) {
++    if (this.readOnly === readOnly) return;
+     const lost = readOnly ? this.externalLoss() : null;
+     this.readOnly = readOnly;
+     this.container.classList.toggle("mw-readonly", readOnly);
+@@ -6295,22 +6438,45 @@ var MermaidCanvasView = class {
+     this.focusCanvas();
+     this.addItem("childOf");
+   };
+-  keepsLabel(ids, edits = [], before = this.editor.code) {
++  keepsLabel(ids, before = this.editor.result, external = true, replaced = false) {
+     const session = this.inPlaceSession;
++    const input = this.openInput();
+     const entityId = session ? session.entityId : this.overlayEntity;
+-    const typing = !!session?.label && session.label.contains(document.activeElement);
+-    const known = session ? (text) => typing ? session.written.has(text) : text === session.lastCommitted : this.overlayDraft?.known;
++    const known = session ? (text2) => text2 === session.lastCommitted : this.overlayDraft?.known;
++    if (!input || !known) return false;
++    const restored = this.editor.code === this.changedLabel?.before;
++    if (!restored && this.changedLabel && this.changedLabel.text === void 0) return true;
+     const row = session ? session.row : this.overlayDraft?.follow;
+-    if (row) {
+-      const line = this.followLine(row.line, edits, before);
+-      const text = line === null ? null : row.read(this.editor.result, line);
+-      if (line === null || text === null || !known?.(text)) return false;
+-      row.line = line;
++    let text;
++    if (row && (!replaced || restored)) {
++      const line = restored ? row.line : followLine(before, this.editor.result, row.line);
++      if (line !== null && (!this.changedLabel || line === row.line)) {
++        text = row.read(this.editor.result, line) ?? void 0;
++        if (text !== void 0) row.line = line;
++      }
++    } else if (!row && entityId && !replaced && (!ids.has(entityId) || ids.get(entityId) === entityId) && this.editor.entityExists(entityId)) {
++      text = session ? this.labelTarget(entityId)?.current : this.overlayDraft?.source();
++    }
++    if (!row && restored || text !== void 0 && known(text)) {
++      if (this.changedLabel) {
++        this.changedLabel = null;
++        this.resetSubmission(input);
++      }
+       return true;
+     }
+-    if (!entityId || !known || ids.has(entityId) && ids.get(entityId) !== entityId) return false;
+-    const label = this.labelTarget(entityId, null, !session && !!this.overlayDraft?.line)?.current;
+-    return this.editor.entityExists(entityId) && label !== void 0 && known(label);
++    const value = labelText(input);
++    const saved = session ? readLabel(input, session.original, session.originalText, session.mode) === session.lastCommitted : this.overlayDraft?.written();
++    const returnedToOpening = text === (session?.original ?? this.overlayDraft?.original) && input.contains(document.activeElement);
++    if (!external || this.overlayDraft?.line || !value || !this.changedLabel && !this.submission && saved && !returnedToOpening) return false;
++    if (!this.changedLabel) this.deselect();
++    this.changedLabel = { text, before: this.changedLabel?.before ?? before.code };
++    if (this.submission && !this.submission.refused && text === value) {
++      this.resetSubmission(input);
++      void this.commitEdit();
++    } else if (this.submission || value !== text) {
++      this.keepDraft(input, CHANGED_LABEL, this.submission?.refused === false);
++    }
++    return true;
+   }
+   resubmit(input, submit) {
+     const prior = this.submission;
+@@ -6334,6 +6500,15 @@ var MermaidCanvasView = class {
+     return true;
+   }
+   rebaseLabel() {
++    if (this.changedLabel) {
++      this.liveLayoutSeq++;
++      this.cancelPreviews();
++      this.inPlaceSession?.pending?.release();
++      this.heldCaret.hide();
++      this.overlayDraft?.showDraft();
++      this.overlayHeld = !!this.inlineInput;
++      return;
++    }
+     if (this.inPlaceSession) this.inPlaceSession.rebase?.();
+     else this.overlayDraft?.rebase();
+   }
+@@ -6871,16 +7046,16 @@ var MermaidCanvasView = class {
        this.drawingReplaced = false;
        this.changingIds.clear();
        this.guessedIds.clear();
@@ -197,7 +463,7 @@ index 5f9068c..20c318d 100644
          this.changingIds.clear();
          this.applySelectionStyles();
        }
-@@ -7473,13 +7549,15 @@ var MermaidCanvasView = class {
+@@ -7473,13 +7648,15 @@ var MermaidCanvasView = class {
      if (!previousTarget && e.target instanceof Node && (this.inPlaceSession?.label?.contains(e.target) || this.inlineInput?.contains(e.target))) return;
      if (!this.submission && (this.inlineInput || this.inPlaceSession)) void this.commitEdit();
      if (this.writes.pending || this.editor.code !== this.lastRenderedCode) {
@@ -215,7 +481,7 @@ index 5f9068c..20c318d 100644
          this.editDoubleClick(e, { id, el }, pick.value, previousTarget, sibling === this.editor.code);
        }, pick, pick.value);
        return;
-@@ -7490,10 +7568,12 @@ var MermaidCanvasView = class {
+@@ -7490,10 +7667,12 @@ var MermaidCanvasView = class {
      if (this.readOnly || !(e.target instanceof Element)) return;
      const target = liveLabelTarget(previousTarget ?? e.target, hit?.el, editedSibling);
      if (!target) return this.explainRefusal("edit a changed row");
@@ -229,7 +495,7 @@ index 5f9068c..20c318d 100644
        const cls = this.editor.result.classGraph.classById.get(clsId);
        const member = cls?.members.find((m) => m.lineIndex === lineIndex);
        if (member) {
-@@ -7518,7 +7598,8 @@ var MermaidCanvasView = class {
+@@ -7518,7 +7697,8 @@ var MermaidCanvasView = class {
      const descEl = target.closest("[data-mw-desc-line]");
      if (descEl && hit && this.editor.result.state) {
        const id = hit.id.slice(6);
@@ -239,7 +505,7 @@ index 5f9068c..20c318d 100644
        const description = this.editor.result.state.stateById.get(id)?.descriptions.slice(1).find((d) => d.lineIndex === descLine);
        if (!description) return;
        e.preventDefault();
-@@ -7539,9 +7620,11 @@ var MermaidCanvasView = class {
+@@ -7539,9 +7719,11 @@ var MermaidCanvasView = class {
      const attrEl = target.closest("[data-mw-attr-line]");
      if (attrEl && this.editor.result.er) {
        const entityId = attrEl.getAttribute("data-mw-attr-entity");
@@ -252,7 +518,7 @@ index 5f9068c..20c318d 100644
        if (!attr?.cells) return;
        const cell = attributeCell2(target);
        const anchor = target.closest(CELL_TEXT);
-@@ -7738,8 +7821,12 @@ var MermaidCanvasView = class {
+@@ -7738,8 +7920,12 @@ var MermaidCanvasView = class {
      }
      this.releaseWaiting();
      const target = this.labelTarget(entityId, anchorHint, line);
@@ -266,18 +532,48 @@ index 5f9068c..20c318d 100644
      const owners = target.anchor && this.svg ? [...this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)] : [];
      if (!target.line && target.anchor && showsSource && !showsLabel(owners.length ? owners : [target.anchor], target.anchor, target.current)) {
        this.announce(DRAWN_DIFFERENTLY);
-@@ -7759,8 +7846,8 @@ var MermaidCanvasView = class {
+@@ -7747,9 +7933,10 @@ var MermaidCanvasView = class {
+     }
+     this.popover.hide();
+     this.selectEdited(entityId);
+-    const { anchor, current, operation, selector } = target;
+-    if (selector && !hasInlineCaption(current) && this.editInPlace(entityId, anchor, selector, current, operation, { mode: target.mode })) return;
+-    this.openOverlayEditor(anchor, current, { entityId, operation, line: target.line, mode: target.mode });
++    const { anchor, current, selector } = target;
++    const { operation, row } = this.trackLabel(entityId, target, (id, parsed) => this.labelTarget(id, null, target.line, parsed, anchor));
++    if (selector && !hasInlineCaption(current) && this.editInPlace(entityId, anchor, selector, current, operation, { row, mode: target.mode })) return;
++    this.openOverlayEditor(anchor, current, { entityId, operation, row, line: target.line, mode: target.mode });
+   }
+   drawsSource() {
+     return this.lastRenderedCode === this.editor.code && !this.chartPreviewCode && !this.overlayPreview && !this.drawingReplaced;
+@@ -7759,8 +7946,24 @@ var MermaidCanvasView = class {
      if (this.popoverAnchorPick?.entityId !== entityId) this.popoverAnchorPick = { entityId, index: 0 };
      if (this.editor.selection.length !== 1 || this.editor.selection[0] !== entityId) this.editor.isolateListeners(() => this.editor.setSelection([entityId], "canvas"));
    }
 -  labelTarget(entityId, anchorHint, line = false) {
 -    const { flowchart, sequence } = this.editor.result;
-+  labelTarget(entityId, anchorHint, line = false, parsed = this.editor.result) {
++  trackLabel(entityId, target, lookup) {
++    const position = labelPosition(this.editor.result, entityId);
++    if (!position) return { operation: target.operation, row: void 0 };
++    let write = target.operation;
++    const row = {
++      line: position.line,
++      read: (parsed, line) => {
++        const id = position.at(parsed, line);
++        const next = id && lookup(id, parsed);
++        if (!next) return null;
++        write = next.operation;
++        return next.current;
++      }
++    };
++    return { operation: (value) => write(value), row };
++  }
++  labelTarget(entityId, anchorHint, line = false, parsed = this.editor.result, originalAnchor) {
 +    const { flowchart, sequence } = parsed;
      let selector;
      let mode;
      const hint = anchorHint && (anchorHint.getAttribute("data-mw-entity") ?? anchorHint.getAttribute("data-mw-line-of")) === entityId ? anchorHint : this.pickedElement(entityId);
-@@ -7788,12 +7875,12 @@ var MermaidCanvasView = class {
+@@ -7788,12 +7991,12 @@ var MermaidCanvasView = class {
      } else if (flowchart && entityId.startsWith("subgraph:")) {
        const sg = flowchart.subgraphs.find((s) => s.entityId === entityId);
        if (!sg) return;
@@ -293,7 +589,7 @@ index 5f9068c..20c318d 100644
        if (!note) return;
        current = note.text;
        anchor = this.correlation?.nodes.get(entityId) ?? null;
-@@ -7804,58 +7891,58 @@ var MermaidCanvasView = class {
+@@ -7804,60 +8007,60 @@ var MermaidCanvasView = class {
          mode = "markdown";
          operation = (text) => ({ type: "st.setNoteText", noteId: entityId, text: '"' + text + '"' });
        }
@@ -368,9 +664,12 @@ index 5f9068c..20c318d 100644
 +    } else if (parsed.lineItems && entityId.startsWith("item:")) {
 +      const item = parsed.lineItems.items.find((i) => i.entityId === entityId);
        if (!item) return;
-       anchor = item.label && this.sourceCaption(item.label) || (hint ?? this.entityElement(entityId));
+-      anchor = item.label && this.sourceCaption(item.label) || (hint ?? this.entityElement(entityId));
++      anchor = originalAnchor ?? (item.label && this.sourceCaption(item.label) || (hint ?? this.entityElement(entityId)));
        const tag2 = /<\/?[a-z][^>]*>/i.exec(anchor?.textContent ?? "")?.[0];
-@@ -7875,7 +7962,7 @@ var MermaidCanvasView = class {
+       const form = item.label === null || !anchor || tag2 && item.text.includes(tag2) ? "other" : drawnForm(item.label, anchor);
+       line ||= form === "other";
+@@ -7875,10 +8078,11 @@ var MermaidCanvasView = class {
        const ev = sequence.events.find((e) => e.entityId === entityId);
        if (!ev) return;
        current = ev.stmt.text;
@@ -379,7 +678,346 @@ index 5f9068c..20c318d 100644
        anchor = this.seqCorrelation?.eventTexts.get(entityId) ?? hint ?? this.entityElement(entityId);
        operation = (v) => ({ type: "seq.setEventText", eventId: entityId, text: v });
      }
-@@ -10211,6 +10298,9 @@ var MermaidCanvasView = class {
++    anchor = originalAnchor ?? anchor;
+     if (!anchor || !operation) return;
+     const pieces = [anchor, ...this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`) ?? []];
+     const drawn2 = pieces.map((el) => el.textContent ?? "").join("");
+@@ -7933,7 +8137,6 @@ var MermaidCanvasView = class {
+         openedOn: label,
+         lastCommitted: current,
+         opened: current,
+-        written: /* @__PURE__ */ new Set([current]),
+         caret: null,
+         operation,
+         history: this.writes.pending ? null : this.editor.beginEdit("canvas"),
+@@ -7969,6 +8172,8 @@ var MermaidCanvasView = class {
+     label.style.overflowWrap = getComputedStyle(label).overflowWrap;
+     label.style.lineBreak = getComputedStyle(label).lineBreak;
+     label.setAttribute("contenteditable", "true");
++    label.setAttribute("role", "textbox");
++    label.setAttribute("aria-label", "Edit label");
+     session.undo ??= new LabelHistory(() => session.label);
+     const detachUndo = session.undo.attach(label);
+     const unseal = sealLabel(label);
+@@ -8014,7 +8219,6 @@ var MermaidCanvasView = class {
+               if (!selection.includes(entityId)) this.editor.setSelection(selection, "canvas");
+               session.ownedCode = this.editor.code;
+               session.lastCommitted = value;
+-              session.written.add(value);
+               if (reveal) this.pendingReveal = { id: entityId, code: this.editor.code, camera };
+               if (final) {
+                 if (document.activeElement === label) this.focusCanvas();
+@@ -8049,13 +8253,17 @@ var MermaidCanvasView = class {
+     const liveCommit = () => {
+       if (this.inPlaceSession !== session) return;
+       const value = readValue();
+-      if (!value || value === session.lastCommitted) return;
++      if (this.changedLabel || !value || value === session.lastCommitted) return;
+       rememberCaret();
+       update(value);
+     };
+     const finish = (outcome) => {
+       if (this.inPlaceSession !== session) return;
+       const value = readValue();
++      if (this.changedLabel && outcome === "commit") {
++        if (this.changedLabel.text === void 0 || value !== session.original && value !== this.changedLabel.text) return this.keepDraft(label, CHANGED_LABEL);
++        outcome = "stop";
++      }
+       if (outcome === "commit" && value !== session.lastCommitted) {
+         if (this.submission?.input === label && !this.submission.refused) return;
+         if (session.liveTimer) clearTimeout(session.liveTimer);
+@@ -8066,6 +8274,7 @@ var MermaidCanvasView = class {
+         update(value, true);
+         return;
+       }
++      this.changedLabel = null;
+       this.resetSubmission(label);
+       this.inPlaceSession = null;
+       this.liveLayoutSeq++;
+@@ -8080,6 +8289,9 @@ var MermaidCanvasView = class {
+         else this.restoreCamera(session.layout);
+       }
+       label.removeAttribute("contenteditable");
++      label.removeAttribute("role");
++      label.removeAttribute("aria-label");
++      label.removeAttribute("data-mw-focused");
+       if (outcome !== "commit" || value === session.original) dropTrailingSpace(label);
+       label.style.whiteSpace = prevWhiteSpace;
+       label.style.overflowWrap = prevOverflowWrap;
+@@ -8132,7 +8344,7 @@ var MermaidCanvasView = class {
+     };
+     let requested = session.lastCommitted;
+     const holdBounds = (event) => {
+-      if (!clipHost || !session.layout) return;
++      if (this.changedLabel || !clipHost || !session.layout) return;
+       const node = entityId.startsWith("node:");
+       if (!this.previewsPaced && (node || label.matches("p"))) {
+         session.pending ??= new PendingLabel(label, clipHost, node);
+@@ -8144,6 +8356,7 @@ var MermaidCanvasView = class {
+     const onInput = (event) => {
+       this.resetSubmission(label);
+       if (!(event instanceof InputEvent && event.isComposing)) normalizeSpaces(label);
++      if (this.changedLabel) return;
+       session.pending?.paint();
+       if (session.pending?.held) this.heldCaret.show();
+       else this.heldCaret.hide();
+@@ -8185,11 +8398,11 @@ var MermaidCanvasView = class {
+       navigateLabel(e, label);
+       if (e.key === "Enter") {
+         e.preventDefault();
+-        if (!this.submission?.refused) this.focusCanvas();
++        if (!this.submission?.refused || this.changedLabel && readValue() === this.changedLabel.text) this.focusCanvas();
+         finish("commit");
+       } else if (e.key === "Escape") {
+         e.preventDefault();
+-        const written = session.opened !== session.original;
++        const written = !this.changedLabel && session.opened !== session.original;
+         finish("revert");
+         if (written) this.writes.causing(this, () => this.editor.isolateListeners(() => this.editor.dispatch(session.operation(session.original))));
+         this.focusCanvas();
+@@ -8621,7 +8834,6 @@ var MermaidCanvasView = class {
+     let liveTimer = null;
+     let lastCommitted = current;
+     let base = current;
+-    const written = /* @__PURE__ */ new Set([current]);
+     const messageId = hideTarget?.matches("text.messageText") && hideTarget.getAttribute("data-mw-entity");
+     const textTargets = (el) => {
+       if (sourceEditor && el) {
+@@ -8651,7 +8863,6 @@ var MermaidCanvasView = class {
+     div.contentEditable = "true";
+     div.setAttribute("role", "textbox");
+     div.setAttribute("aria-label", "Edit label");
+-    div.addEventListener("input", () => this.resetSubmission(div));
+     div.spellcheck = false;
+     const drawn2 = drawnLabel(anchor);
+     const paragraphs = drawn2?.querySelectorAll(":scope > p").length ?? 0;
+@@ -8873,8 +9084,9 @@ var MermaidCanvasView = class {
+       hold(false);
+       position();
+     };
++    let preview;
+     if (sourceEditor) {
+-      div.addEventListener("input", () => {
++      preview = () => {
+         position();
+         const value = readLabel(div, current, originalText, mode);
+         if (!operation || !fitSource || value === null) return;
+@@ -8886,7 +9098,7 @@ var MermaidCanvasView = class {
+           sourceWrap = wrap;
+           position();
+         });
+-      });
++      };
+     } else if (operation && opening) {
+       let requested = current;
+       let composing = false;
+@@ -8906,7 +9118,7 @@ var MermaidCanvasView = class {
+         this.heldCaret.capture(div);
+         this.boundInput(div, event);
+       });
+-      div.addEventListener("input", (event) => {
++      preview = (event) => {
+         if (!(event instanceof InputEvent && event.isComposing)) normalizeSpaces(div);
+         const value = readLabel(div, current, originalText, mode);
+         if (value === null) return;
+@@ -8965,7 +9177,7 @@ var MermaidCanvasView = class {
+           position();
+           this.revealEdit(div, anchor);
+         }, showDraft);
+-      });
++      };
+     }
+     for (const el of targets) {
+       if (!(el instanceof SVGElement || el instanceof HTMLElement)) continue;
+@@ -8980,15 +9192,16 @@ var MermaidCanvasView = class {
+     selection?.addRange(range);
+     const intent = (value) => {
+       if (value === null || !value && !allowEmpty && !clearable) return null;
+-      if (line && entityId && !value) return { ids: [entityId] };
+-      if (operation) return { op: operation(value), label: { display: shown(), original: originalShown, markdown: markdownCheck(div, mode, current), neighbors } };
++      const op = operation?.(value);
++      if (!value && op?.type === "li.setLine") return { ids: [op.itemId] };
++      if (op) return { op, label: { display: shown(), original: originalShown, markdown: markdownCheck(div, mode, current), neighbors } };
+       const batch = typeof edit === "function" ? edit(value) : null;
+       return batch && { batch };
+     };
+     let liveDraft = null;
+     const liveCommit = () => {
+       liveTimer = null;
+-      if (!liveState || !operation || this.inlineInput !== div || this.submission) return;
++      if (this.changedLabel || !liveState || !operation || this.inlineInput !== div || this.submission) return;
+       const value = readLabel(div, current, originalText, mode);
+       if (!value || value === lastCommitted || this.editor.code !== owned) return;
+       const op = operation(value);
+@@ -9004,7 +9217,6 @@ var MermaidCanvasView = class {
+           const result = liveState.history?.update(op) ?? null;
+           if (result) {
+             lastCommitted = value;
+-            written.add(value);
+             owned = this.editor.code;
+           }
+           return result;
+@@ -9034,6 +9246,10 @@ var MermaidCanvasView = class {
+       if (this.inlineInput !== div || this.submission?.input === div && !this.submission.refused) return;
+       liveState?.stop();
+       const value = readLabel(div, current, originalText, mode);
++      if (this.changedLabel) {
++        if (this.changedLabel.text !== void 0 && (value === current || value === this.changedLabel.text)) return this.closeInlineEditor(refocus);
++        return this.keepDraft(div, CHANGED_LABEL);
++      }
+       const needsReveal = this.previewRunning || !this.overlayPreview;
+       if (value === current && this.overlayPreview) restore();
+       if (value === base && liveState?.history) {
+@@ -9099,13 +9315,16 @@ var MermaidCanvasView = class {
+       });
+     };
+     this.commitOverlay = commit;
++    const sourceLabel = () => entityId ? this.labelTarget(entityId, null, !!line)?.current : void 0;
+     this.overlayDraft = {
++      showDraft,
++      source: sourceLabel,
+       original: originalText,
+       edit: () => intent(readLabel(div, current, originalText, mode)),
+       row: !!cell || field?.type === "cl.setMemberText" || field?.type === "st.setDescriptionText",
+       cancel: (escape) => {
+         liveState?.stop();
+-        this.editor.isolateListeners(() => liveState?.history?.abort());
++        if (!this.changedLabel) this.writes.causing(this, () => this.editor.isolateListeners(() => liveState?.history?.abort()));
+         if (liveState) liveState.history = null;
+         restore();
+         const redraw = this.overlayPreview;
+@@ -9116,10 +9335,10 @@ var MermaidCanvasView = class {
+       },
+       line: !!line,
+       follow,
+-      known: entityId || follow ? (text) => div.contains(document.activeElement) ? written.has(text) : text === lastCommitted : null,
+-      written: () => !div.contains(document.activeElement) && readLabel(div, current, originalText, mode) === lastCommitted,
++      known: entityId || follow ? (text) => text === lastCommitted : null,
++      written: () => readLabel(div, current, originalText, mode) === lastCommitted,
+       rebase: () => {
+-        const source2 = follow ? follow.read(this.editor.result, follow.line) ?? lastCommitted : entityId ? this.labelTarget(entityId, null, !!line)?.current ?? lastCommitted : lastCommitted;
++        const source2 = follow ? follow.read(this.editor.result, follow.line) ?? lastCommitted : sourceLabel() ?? lastCommitted;
+         const stale = source2 !== lastCommitted;
+         owned = this.editor.code;
+         lastCommitted = source2;
+@@ -9132,7 +9351,11 @@ var MermaidCanvasView = class {
+         this.resubmit(div, () => commit());
+       }
+     };
+-    div.addEventListener("input", () => this.resetSubmission(div));
++    div.addEventListener("input", (event) => {
++      this.resetSubmission(div);
++      if (this.changedLabel) return position();
++      preview?.(event);
++    });
+     const undo = new LabelHistory(() => div);
+     undo.attach(div);
+     this.disposeOverlaySeal = sealLabel(div);
+@@ -9146,7 +9369,7 @@ var MermaidCanvasView = class {
+       }
+       if (e.key === "Escape") {
+         e.preventDefault();
+-        const restore2 = base !== current && intent(current);
++        const restore2 = !this.changedLabel && base !== current && intent(current);
+         this.overlayDraft?.cancel(true);
+         if (restore2) this.writes.causing(this, () => applyEdit(this.editor, restore2));
+       }
+@@ -9162,6 +9385,7 @@ var MermaidCanvasView = class {
+     this.inlineHidden = [];
+     if (this.inlineInput) {
+       const input = this.inlineInput;
++      this.changedLabel = null;
+       this.overlayHeld = false;
+       this.resetSubmission(input);
+       this.heldCaret.hide();
+@@ -9209,13 +9433,13 @@ var MermaidCanvasView = class {
+   draftOwner() {
+     return this.submission?.input.closest("[data-mw-entity]")?.getAttribute("data-mw-entity") ?? this.overlayEntity ?? this.inPlaceSession?.entityId ?? "";
+   }
+-  externalLoss(ids = /* @__PURE__ */ new Map(), edits = [], before = this.editor.code) {
++  externalLoss(ids = /* @__PURE__ */ new Map(), before = this.editor.result) {
+     const session = this.inPlaceSession;
+     const input = session?.label ?? this.inlineInput;
+     const original = session?.originalText ?? this.overlayDraft?.original;
+     if (!input || original === void 0 || labelText(input) === original) return null;
+     const value = session ? readLabel(input, session.original, original, session.mode) : null;
+-    if (session ? !input.contains(document.activeElement) && value === session.lastCommitted : this.overlayDraft?.written()) return null;
++    if (session ? value === session.lastCommitted : this.overlayDraft?.written()) return null;
+     const entityId = session?.entityId ?? this.overlayEntity;
+     const next = entityId ? ids.get(entityId) : void 0;
+     if (next !== void 0 && next !== entityId) {
+@@ -9225,27 +9449,13 @@ var MermaidCanvasView = class {
+     const command = session ? value === null ? null : { op: session.operation(value) } : this.overlayDraft?.edit();
+     const row = session ? session.row : this.overlayDraft?.follow;
+     if (row) {
+-      const line = this.followLine(row.line, edits, before);
++      const line = followLine(before, this.editor.result, row.line);
+       const typed = value ?? labelText(input);
+       return line !== null && row.read(this.editor.result, line) === typed ? null : original || "the label";
+     }
+     if (command && alreadyApplied(this.editor, command)) return null;
+     return original || "the label";
+   }
+-  followLine(line, edits, before) {
+-    if (!edits.length) return line;
+-    if (applyEdits(before, edits).text !== this.editor.code) return null;
+-    let start = 0;
+-    for (let i = 0; i < line; i++) {
+-      start = before.indexOf("\n", start) + 1;
+-      if (!start) return null;
+-    }
+-    const newline = before.indexOf("\n", start);
+-    const end = newline < 0 ? before.length : newline;
+-    if (edits.some((edit) => edit.start < end && edit.end > end)) return null;
+-    const after = edits.filter((edit) => edit.start !== end || edit.end !== end);
+-    return this.editor.code.slice(0, mapOffset2(end, after)).split("\n").length - 1;
+-  }
+   refusedCaption() {
+     if (!this.submission?.refused) return null;
+     return this.inPlaceSession?.originalText || this.overlayDraft?.original || "the label";
+@@ -9279,6 +9489,7 @@ var MermaidCanvasView = class {
+     return !this.pendingInput && this.container.contains(document.activeElement);
+   }
+   discardDraft() {
++    if (this.changedLabel && !this.tearingDown) return;
+     const caption = this.refusedCaption();
+     if (!caption) return;
+     const session = this.inPlaceSession;
+@@ -9290,17 +9501,19 @@ var MermaidCanvasView = class {
+     this.announceDiscard(caption);
+   }
+   resetSubmission(input) {
+-    if (this.submission?.input !== input) return;
++    if (this.submission?.input !== input || this.changedLabel && this.submission.refused) return;
+     this.submission = null;
++    input.removeAttribute("data-mw-refused");
+     this.setActionStatus("");
+   }
+   canClear(op) {
+     if (op.type !== "seq.setEventText") return OPTIONAL_LABELS.has(op.type);
+     return this.editor.result.sequence?.events.find((event) => event.entityId === op.eventId)?.kind === "message";
+   }
+-  keepDraft(input, reason = "Cannot apply this edit safely. Correct the text or press Escape to cancel.") {
++  keepDraft(input, reason = "Cannot apply this edit safely. Correct the text or press Escape to cancel.", attempted = true) {
+     this.writes.refused();
+     this.submission = { input, refused: true };
++    if (attempted) input.setAttribute("data-mw-refused", "");
+     this.setActionStatus(reason);
+     const focus = () => {
+       input.focus({ preventScroll: true });
+@@ -9527,6 +9740,11 @@ var MermaidCanvasView = class {
+   }
+   onKeyDown(e) {
+     if (isCompositionKey(e)) return;
++    if (this.changedLabel) {
++      e.preventDefault();
++      this.openInput()?.focus({ preventScroll: true });
++      return;
++    }
+     this.setActionStatus("");
+     if (this.inlineInput && !this.submission) return;
+     if (e.key === "Enter" && e.target instanceof HTMLButtonElement) return;
+@@ -10211,10 +10429,17 @@ var MermaidCanvasView = class {
            title: "Edit label",
            onClick: () => {
              const anchor = this.pieLabel(id) ?? this.entityElement(id);
@@ -388,4 +1026,14 @@ index 5f9068c..20c318d 100644
 +            }
              if (anchor) {
                this.popover.hide();
-               const operation = (label) => ({ type: "pie.setLabel", sliceId: id, label });
+-              const operation = (label) => ({ type: "pie.setLabel", sliceId: id, label });
+-              this.openOverlayEditor(anchor, s.label, { entityId: id, operation });
++              const sliceLabel = (sliceId, current) => ({ current, operation: (label) => ({ type: "pie.setLabel", sliceId, label }) });
++              const field = this.trackLabel(id, sliceLabel(id, s.label), (next, parsed) => {
++                const slice = parsed.pie?.slices.find((item) => item.entityId === next);
++                return slice && sliceLabel(next, slice.label);
++              });
++              this.openOverlayEditor(anchor, s.label, { entityId: id, ...field });
+             }
+           }
+         },
