@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 import { partByDuration } from '../../test-support/duration-sequencer.ts';
 import { okVitestBase, withSharedWorkers } from '../../test-support/vitest.base.ts';
 
-// WARN: this cap of two governs every run that names no number of workers. In CI the whole job of this suite, its packed jobs and its selected files pass the planner's number (SUITES.daemon); every other run, such as the platform steps, takes the cap.
+// WARN: this cap of two governs every run that names no number of workers. In CI the whole job of this suite, its packed jobs and its selected files pass the planner's number (SUITES.daemon), and the Mac step for tests that no other job runs passes its cores; every other run, such as the other platform steps, takes the cap.
 // Spread rather than inlined for the same reason the base does it: the
 // flattened Vitest 4 pool knobs are not on the exported `InlineConfig` type.
 const workerCap = { minWorkers: 1, maxWorkers: 2 };
