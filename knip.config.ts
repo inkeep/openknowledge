@@ -38,6 +38,7 @@ export default {
   ignoreDependencies: [
     ...differentialOnlyRootDeps,
     'micromark',
+    '@actions/expressions',
     'tm-grammars',
     'tm-grammars-1.32.22',
     '@typescript/native',
