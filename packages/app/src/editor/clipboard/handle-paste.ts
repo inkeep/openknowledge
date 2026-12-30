@@ -632,6 +632,7 @@ function takesSeveralParagraphs($pos: ResolvedPos): boolean {
   return true;
 }
 
+const MAX_PASTE_ESCAPES = 2048;
 const INLINE_OPENERS = /([{`$]+|%%|==|\[\[|<(?=!--|br>|[\w.-]+[:/ \t][^<>\n]*>))/;
 
 const SHELL_NAME = /^\{?[A-Za-z_](?:[A-Za-z\d]|.*[^\w)}\]]$)/;
@@ -642,6 +643,7 @@ function isShellVariable(formula: string, next = ''): boolean {
 }
 
 function needsEscapes(text: string): boolean {
+  if (text.includes('\\}')) return true;
   if (!/<\S|[`$]|%%|==|\[\[|^[ \t]*\{/m.test(text)) return false;
   const { content = [] } = getEditorContentMarkdownManager().parseWithFallback(text);
   return content.some(
@@ -667,8 +669,15 @@ function plainTextSlice(state: EditorState, text: string): Slice {
   const marks = formatsAtCursor(state);
   const escaped = schema.marks.escapeMark.create().addToSet(marks);
   const parts = partsBetweenBlankLines(text);
+  let left = MAX_PASTE_ESCAPES;
   const runsOf = (part: string) => {
-    const runs = needsEscapes(part) ? part.split(INLINE_OPENERS) : [part];
+    const runs = left > 0 && needsEscapes(part) ? part.split(INLINE_OPENERS, 2 * left + 3) : [part];
+    const escapes = (runs.length - 1) / 2;
+    if (escapes > left) {
+      left = 0;
+      return [schema.text(part, marks)];
+    }
+    left -= escapes;
     return runs.flatMap((value, i) => (value ? [schema.text(value, i % 2 ? escaped : marks)] : []));
   };
   if (parts.length === 1) return new Slice(Fragment.fromArray(runsOf(text)), 0, 0);

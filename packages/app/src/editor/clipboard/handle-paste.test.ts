@@ -11,6 +11,7 @@ import { headlessEditor } from '../headless-editor.test-helper';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub';
 import { createHandleDrop, createHandlePaste } from './handle-paste';
 import { resetPasteFailureThrottle } from './paste-failure-toast';
+import { createClipboardTextSerializer } from './serialize';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 const handlePaste = createHandlePaste({ mdManager });
@@ -81,6 +82,35 @@ const asTyped = (text: string) => [{ type: 'paragraph', content: [{ type: 'text'
 const fromProseMirror = (html: string) => `<div data-pm-slice="0 0 paragraph">${html}</div>`;
 
 describe('a paste into an empty paragraph', () => {
+  test('protects a pasted script from the top until the limit is reached', () => {
+    const line = 'cp "$SRC" "$DST"';
+    const part = `${line}\n`.repeat(512).trimEnd();
+    const escapesIn = (script: string) => {
+      const editor = editorWith('');
+      paste(editor, { 'text/plain': script });
+      expect(editor.state.doc.textBetween(0, editor.state.doc.content.size, '\n\n')).toBe(script);
+      return savedMarkdown(editor).match(/\\\$/g)?.length ?? 0;
+    };
+    expect(escapesIn(`${part}\n\n${part}`)).toBe(2048);
+    expect(escapesIn(`${part}\n\n${part}\n\n${line}`)).toBe(2048);
+    expect(escapesIn(`${part}\n${part}\n${line}`)).toBe(0);
+  });
+
+  test.each([
+    'copy C:\\reports\\_final\\*.csv \\\\server\\share\\[paid]\\(new)\\',
+    "grep -E '\\[paid\\]' invoices.txt",
+    "grep '[0-9]\\{3\\}' invoices.txt",
+  ])('keeps backslashes on paste, reopen and copy: %s', (text) => {
+    const editor = editorWith('');
+    expect(paste(editor, { 'text/plain': text })).toBe(true);
+    const copy = createClipboardTextSerializer({ mdManager });
+    for (const page of [editor, editorWith(savedMarkdown(editor))]) {
+      expectPlainParagraph(page, text);
+      page.commands.selectAll();
+      expect(copy(page.state.selection.content(), page.view)).toBe(text);
+    }
+  });
+
   test.each([
     'Tickets cost between $5 and $10.',
     'a == b',
@@ -1007,8 +1037,8 @@ describe('text that reads as Markdown beside HTML', () => {
     ],
     [
       'a file viewer puts each line in a table row',
-      'Plant 2\\*3 beds',
-      '<table><tbody><tr><td data-line-number="1"></td><td>Plant 2\\*3 beds</td></tr></tbody></table>',
+      '**Plant** 2\\*3 garden\\_beds',
+      '<table><tbody><tr><td data-line-number="1"></td><td>**Plant** 2\\*3 garden\\_beds</td></tr></tbody></table>',
     ],
   ])('Markdown is read as Markdown where %s', (_name, plain, html) => {
     const editor = editorWith('');

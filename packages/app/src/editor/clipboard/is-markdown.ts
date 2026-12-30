@@ -25,7 +25,6 @@ const SETEXT_RE = /^.+\n[=-]+$/m;
 const SINGLE_STAR_EM_RE = /(^|\s)\*[^*\s\n][^*\n]*[^*\s\n]\*(\s|$)/m;
 const SINGLE_UNDER_EM_RE = /(^|\s)_[^_\s\n][^_\n]*[^_\s\n]_(\s|$)/m;
 const TILDE_FENCE_RE = /^~~~/m;
-const BACKSLASH_ESCAPE_RE = /\\[\\`*_{}[\]<>()#+\-.!|]/;
 const LINK_TURN_RE = /\]\(/;
 const HIDDEN_NOTE_START_RE = /%%|<!--/;
 const HIGHLIGHT_RE = /==.+==/;
@@ -287,7 +286,6 @@ function matchesMarkdown(sample: string, allowProse: boolean): boolean {
   if (SINGLE_STAR_EM_RE.test(sample)) signals++;
   if (SINGLE_UNDER_EM_RE.test(sample)) signals++;
   if (TILDE_FENCE_RE.test(sample)) signals++;
-  if (BACKSLASH_ESCAPE_RE.test(sample)) signals++;
 
   const lines = sample.split('\n');
   const threshold = Math.max(1, Math.min(3, Math.floor(lines.length / 5)));

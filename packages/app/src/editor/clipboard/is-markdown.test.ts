@@ -25,8 +25,6 @@ test.each([
   '<Image/>',
   '<img src="x.png" />',
   'Some <u>foo</u> text',
-  '\\*not emphasis\\*',
-  '\\\\foo',
 ])('reads as Markdown: %j', (text) => {
   expect(isMarkdown(text)).toBe(true);
 });
@@ -45,7 +43,10 @@ test.each([
   'snake*case*var',
   'snake_case_var',
   '~strike~',
+  '\\*not emphasis\\*',
+  '\\\\foo',
   '\\n word',
+  `# Clean up\n${'date\n'.repeat(10)}find . \\( -name a.log -o -name b.log \\) -delete`,
 ])('reads as plain words: %j', (text) => {
   expect(isMarkdown(text)).toBe(false);
 });
