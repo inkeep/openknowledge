@@ -618,6 +618,33 @@ test('a publication recovered after a stop before it settled records the publish
   ]);
 });
 
+test.each([
+  ['', undefined],
+  [' and takes the words that still waited', latest],
+])(
+  'a file renamed after a stop before its save settled stays the same page%s',
+  async (_, waiting) => {
+    const f = await fixture();
+    await f.edit(earlier);
+    await f.db.query(`CREATE TRIGGER interrupt_settlement BEFORE UPDATE OF settled_at ON local_projection_obligations
+    WHEN NEW.settled_at IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'settlement unavailable'); END`);
+    await expect(f.projector().drain()).rejects.toThrow('settlement unavailable');
+    expect(await f.disk()).toBe(earlier);
+    await f.db.query('DROP TRIGGER interrupt_settlement');
+    if (waiting !== undefined) await f.edit(waiting);
+    await rename(f.target, join(f.folder, 'renamed.md'));
+
+    const sync = await f.files();
+    for (let pass = 0; pass < 2; pass += 1) await sync.reconcile();
+
+    expect(f.storage.docRegistry.idForPath(storedDocumentPath('renamed.md'))).toBe(f.key.docId);
+    expect(f.storage.docRegistry.idForPath(storedDocumentPath('note.md'))).toBeUndefined();
+    expect(await readdir(f.folder)).toEqual(['renamed.md']);
+    expect(await f.disk('renamed')).toBe(waiting ?? earlier);
+  },
+);
+
 test.each(
   (['existing path', 'renamed path'] as const).flatMap((destination) =>
     (['in place', 'atomically'] as const).map((save) => ({ destination, save })),

@@ -1951,8 +1951,8 @@ export class LocalProjector {
     key: DocKey,
     publication: PublicationRecord,
     materializer: Materializer,
-    ticket?: ProjectionObligation,
-    staged?: LandedFileIdentity,
+    ticket: ProjectionObligation | undefined,
+    staged: LandedFileIdentity | undefined,
   ): Promise<'settled' | 'conflict' | undefined> {
     if (
       !publication.publicationSucceeded ||
@@ -2247,6 +2247,7 @@ export class LocalProjector {
         pendingPublication,
         materializer,
         ticket,
+        { fileIdentity: pendingPublication.stagedIdentity, fileBirth: null },
       );
       if (settled !== undefined) return settled === 'conflict' ? 'conflict' : undefined;
     }
