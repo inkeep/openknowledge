@@ -233,6 +233,7 @@ export const OUTLINE_NAV_SETTLED_BREADCRUMB = 'ok-outline-nav-settled';
 export function OutlinePanel(props: {
   documentPath: string;
   isSourceMode: boolean;
+  onScreen?: boolean;
   onNavigated?: (target: HTMLElement) => void;
 }) {
   return (
@@ -245,10 +246,12 @@ export function OutlinePanel(props: {
 function OutlinePanelInner({
   documentPath,
   isSourceMode,
+  onScreen = true,
   onNavigated,
 }: {
   documentPath: string;
   isSourceMode: boolean;
+  onScreen?: boolean;
   onNavigated?: (target: HTMLElement) => void;
 }) {
   const { t } = useLingui();
@@ -278,6 +281,7 @@ function OutlinePanelInner({
   const remote = useQuery(
     {
       ...headingsRead,
+      refetchInterval: onScreen ? headingsRead.refetchInterval : false,
       enabled:
         canResolve &&
         hasOutline &&

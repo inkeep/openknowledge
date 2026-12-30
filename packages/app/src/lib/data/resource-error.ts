@@ -19,9 +19,13 @@ export function isTransientFailure(failure: {
 const RETRY_WAIT_MS = 1_000;
 const RETRY_WAIT_LIMIT_MS = 5_000;
 
-export function retryWaitMs(_failureCount: number, error: DefaultError): number {
+export function namedWaitMs(error: unknown, since = Date.now()): number | undefined {
   const refusal = error instanceof ResourceError ? error.cause : error;
-  return publicApiRefusalRetryAfterMs(refusal, Date.now()) ?? RETRY_WAIT_MS;
+  return publicApiRefusalRetryAfterMs(refusal, since);
+}
+
+export function retryWaitMs(_failureCount: number, error: DefaultError): number {
+  return namedWaitMs(error) ?? RETRY_WAIT_MS;
 }
 
 export function retryTransientOnceWhileOnline(failureCount: number, error: DefaultError): boolean {

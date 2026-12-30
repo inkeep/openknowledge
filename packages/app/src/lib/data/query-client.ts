@@ -8,6 +8,7 @@ import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import type { DerivedViewChannel } from '@inkeep/openknowledge-core/schemas/cc1';
 import {
   type DefaultError,
+  type FetchStatus,
   type Mutation,
   MutationCache,
   type MutationFunctionContext,
@@ -18,11 +19,14 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
+import { retryDelayMs } from '@/lib/connectivity-retry';
 import { linkIndexBuildingWaitMs } from '@/lib/link-index-building';
 import {
   pollWhileActive,
+  type RefusableRead,
   resumePollingQueries,
   subscribeToPollingResume,
+  waitsOutRefusal,
 } from '@/lib/page-polling';
 import { warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
 import { refetchOnReturn } from '@/lib/return-refresh';
@@ -31,7 +35,7 @@ import type { DeviceBrainSettingsPlace } from './clients/device-brain-settings-c
 import type { DeviceSettingsPlace } from './clients/device-settings-client';
 import type { PersonalSettingsPlace } from './clients/personal-settings-client';
 import { accountRoot } from './query-roots';
-import { retryTransientOnceWhileOnline, retryWaitMs } from './resource-error';
+import { namedWaitMs, retryTransientOnceWhileOnline, retryWaitMs } from './resource-error';
 
 type OkMutationMeta = {
   readonly staleReads?: readonly QueryKey[];
@@ -63,16 +67,57 @@ function retryChannelRead(failureCount: number, error: DefaultError): boolean {
 }
 
 export const LOST_CONNECTION_POLL_MS = 5_000;
+const REFUSED_READ_LONGEST_WAIT_MS = 60_000;
+const REFUSED_READ_SPREAD = 1 + Math.random() / 2;
 
-export const readFailedAgain = pollWhileActive(
-  ({ state: { error } }: { readonly state: { readonly error: Error | null } }) => {
-    if (error === null) return false;
-    return (
-      linkIndexBuildingWaitMs(error) ??
-      (isCloudNetworkError(error) ? LOST_CONNECTION_POLL_MS : false)
-    );
-  },
-);
+interface FailingRead {
+  readonly state: {
+    readonly error: Error | null;
+    readonly errorUpdatedAt: number;
+    readonly dataUpdatedAt: number;
+    readonly fetchStatus: FetchStatus;
+  };
+}
+
+interface RefusalsInARow {
+  readonly latest: Error;
+  readonly answeredAt: number;
+  readonly count: number;
+}
+
+const refusalsInARow = new WeakMap<FailingRead, RefusalsInARow>();
+
+function countRefusals(read: FailingRead, refusal: Error): number {
+  const { dataUpdatedAt } = read.state;
+  const earlier = refusalsInARow.get(read);
+  if (earlier?.latest === refusal) return earlier.count;
+  const count = earlier?.answeredAt === dataUpdatedAt ? earlier.count + 1 : 1;
+  refusalsInARow.set(read, { latest: refusal, answeredAt: dataUpdatedAt, count });
+  return count;
+}
+
+export const readFailedAgain = pollWhileActive((read: FailingRead) => {
+  const { error, errorUpdatedAt, fetchStatus } = read.state;
+  if (error === null) return false;
+  const buildingWaitMs = linkIndexBuildingWaitMs(error);
+  const named = buildingWaitMs === undefined ? namedWaitMs(error, errorUpdatedAt) : undefined;
+  if (named === undefined) {
+    refusalsInARow.delete(read);
+    return buildingWaitMs ?? (isCloudNetworkError(error) ? LOST_CONNECTION_POLL_MS : false);
+  }
+  const refusals = countRefusals(read, error);
+  if (named > REFUSED_READ_LONGEST_WAIT_MS) return false;
+  const wait = retryDelayMs(refusals - 1, named) * REFUSED_READ_SPREAD;
+  const left = errorUpdatedAt + wait - Date.now();
+  if (left > 0) return left;
+  return fetchStatus === 'idle' ? 1 : wait;
+});
+
+export function refetchOnReturnUnlessRefused(
+  query: RefusableRead & Parameters<typeof refetchOnReturn>[0],
+): boolean {
+  return !waitsOutRefusal(query) && refetchOnReturn(query);
+}
 
 export function channelReadPolicy(
   channels: readonly DerivedViewChannel[],

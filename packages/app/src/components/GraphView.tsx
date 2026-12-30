@@ -563,6 +563,7 @@ export function GraphView({
   activePath,
   selectedNodeId = null,
   isExpanded = false,
+  onScreen = true,
   showUrlNodes = true,
   skillVisibility = 'all',
   className = '',
@@ -578,6 +579,7 @@ export function GraphView({
   activePath: string;
   selectedNodeId?: string | null;
   isExpanded?: boolean;
+  onScreen?: boolean;
   showUrlNodes?: boolean;
   skillVisibility?: GraphSkillVisibility;
   className?: string;
@@ -644,7 +646,14 @@ export function GraphView({
     scope,
     focusPath == null ? null : { path: focusPath, degrees: FOCUS_DEGREES },
   );
-  const graph = useQuery({ ...graphRead, enabled: focusPath !== undefined }, queryClient);
+  const graph = useQuery(
+    {
+      ...graphRead,
+      refetchInterval: onScreen ? graphRead.refetchInterval : false,
+      enabled: focusPath !== undefined,
+    },
+    queryClient,
+  );
   const readFailure = heldReadFailure(graph, graphRead.queryKey);
   const building = isLinkIndexBuilding(readFailure);
   const answer = focusPath === undefined ? undefined : graph.data;

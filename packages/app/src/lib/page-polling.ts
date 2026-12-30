@@ -5,6 +5,7 @@ import {
   pollingState,
 } from '@inkeep/openknowledge-core/cloud-constants';
 import type { Query, QueryClient } from '@tanstack/react-query';
+import { namedWaitMs } from './data/resource-error';
 import { pageIdleMs, resumeAfterUnlock, subscribeToPollingResume } from './input-modality';
 
 export { subscribeToPollingResume };
@@ -26,6 +27,15 @@ function updatePollTimers(client: QueryClient): void {
 function readWithin({ state }: Query, ms: number): boolean {
   const age = Date.now() - state.dataUpdatedAt;
   return state.status === 'success' && !state.isInvalidated && age >= 0 && age < ms;
+}
+
+export interface RefusableRead {
+  readonly state: { readonly error: unknown; readonly errorUpdatedAt: number };
+}
+
+export function waitsOutRefusal({ state }: RefusableRead): boolean {
+  const named = namedWaitMs(state.error, state.errorUpdatedAt);
+  return named !== undefined && Date.now() < state.errorUpdatedAt + named;
 }
 
 export function watchScreenLock(client: QueryClient) {
@@ -84,6 +94,7 @@ export function resumePollingQueries(
       type: 'active',
       predicate: (query) =>
         concerns(query) &&
+        !waitsOutRefusal(query) &&
         query.observers.some((observer) => {
           const interval = observer.options.refetchInterval;
           if (!isActivityPoll(interval) || !observer.getCurrentResult().isEnabled) return false;

@@ -144,6 +144,7 @@ export function DocPanel({
   const effectiveTab: PanelTab = tabs.some((tab) => tab.id === activeTab) ? activeTab : 'outline';
   const showTabStrip = tabs.length > 1;
   const waitsForSetup = settingUp && !TABS_OPEN_DURING_SETUP.includes(effectiveTab);
+  const onScreen = editorVisible && !isCollapsed;
   const panelContent = waitsForSetup ? (
     <StartsAfterSetup tab={effectiveTab} />
   ) : (
@@ -155,6 +156,7 @@ export function DocPanel({
         <OutlinePanel
           documentPath={documentPath}
           isSourceMode={isSourceMode}
+          onScreen={onScreen}
           onNavigated={onDestinationComplete}
         />
       )}
@@ -162,7 +164,7 @@ export function DocPanel({
         <LazyPanel>
           <LinksPanel
             documentPath={documentPath}
-            onScreen={editorVisible && !isCollapsed}
+            onScreen={onScreen}
             onCreateStarted={onLinkCreateStarted}
             onDestinationRequested={onDestinationRequested}
             onDestinationComplete={onDestinationComplete}
@@ -179,6 +181,7 @@ export function DocPanel({
         >
           <LazyGraphPanel
             activePath={documentPath}
+            onScreen={onScreen}
             onDestinationRequested={onDestinationRequested}
           />
         </LazyPanel>

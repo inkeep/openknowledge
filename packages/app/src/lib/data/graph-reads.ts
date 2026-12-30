@@ -10,10 +10,14 @@ import {
   readLinkGraph,
 } from '@/lib/link-graph-client';
 import { type BrainReadScope, brainReadKey } from './brain-read-scope';
-import { channelReadPolicy, readFailedAgain } from './query-client';
+import { channelReadPolicy, readFailedAgain, refetchOnReturnUnlessRefused } from './query-client';
 
 function linkReadPolicy(...policy: Parameters<typeof channelReadPolicy>) {
-  return { ...channelReadPolicy(...policy), refetchInterval: readFailedAgain };
+  return {
+    ...channelReadPolicy(...policy),
+    refetchOnWindowFocus: refetchOnReturnUnlessRefused,
+    refetchInterval: readFailedAgain,
+  };
 }
 
 export function backlinksReadOptions(scope: BrainReadScope, path: string) {

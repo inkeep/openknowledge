@@ -3,6 +3,7 @@ import { queryOptions } from '@tanstack/react-query';
 import { callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
 import { silenceMeansOffline } from '@/lib/cloud-network-error';
 import { nextPageQuery, readEveryPage } from '@/lib/list-pages';
+import { type RefusableRead, waitsOutRefusal } from '@/lib/page-polling';
 import { publicApiCall } from '@/lib/public-api-failure';
 import { type BrainReadScope, brainReadKey } from './brain-read-scope';
 import { readFailedAgain } from './query-client';
@@ -36,6 +37,7 @@ export function pageHeadingsReadOptions(scope: BrainReadScope, documentPath: str
     }),
     queryFn: ({ signal }) => readPageHeadings(documentPath, signal).catch(silenceMeansOffline),
     staleTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: (query: RefusableRead) => !waitsOutRefusal(query),
     refetchInterval: readFailedAgain,
     meta: { diagnostic: 'page-headings' },
   });

@@ -1,4 +1,5 @@
 import { PUBLIC_API_CLIENT_TIMEOUT_MS } from '@inkeep/openknowledge-core/public-api/contract-client';
+import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -30,6 +31,7 @@ const OFFLINE = 'Not available offline. This will load when you reconnect.';
 const BRAIN_ID = '0195ca00-0000-7000-8000-000000000001';
 let failure: Error | null;
 let silent = false;
+let busy = false;
 let graphOnlyFailure = false;
 let pendingGraph: Promise<Response> | null = null;
 const SKILL_DOC = '.claude/skills/offline-team/SKILL';
@@ -54,12 +56,18 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/');
   failure = new TypeError('Failed to fetch');
   silent = false;
+  busy = false;
   graphOnlyFailure = false;
   pendingGraph = null;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       if (silent) return new Promise<Response>(() => {});
+      if (busy)
+        return new Response(publicApiErrorEnvelope('BRAIN_BUSY', 'The brain is busy.').body, {
+          status: 429,
+          headers: { 'content-type': 'application/json', 'retry-after': '2' },
+        });
       const route = brainApiRoute(input);
       if (route === 'links/graph' && pendingGraph !== null) return pendingGraph;
       if (failure && (!graphOnlyFailure || route === 'links/graph')) throw failure;
@@ -138,9 +146,10 @@ async function advanceUntil<Shown>(read: () => Shown): Promise<Shown> {
 
 async function openList(mode: string) {
   makeTimeSkippable();
-  renderWithI18n(<GraphPanel activePath="notes" />);
+  const view = renderWithI18n(<GraphPanel activePath="notes" />);
   await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
   await userEvent.click(screen.getByRole('button', { name: mode }));
+  return view;
 }
 
 const readsOf = (route: string) =>
@@ -232,6 +241,27 @@ test.for([
     for (let second = 0; second < 5; second += 1) await advanceTime(1_000);
     await framesPassed(signal);
     expect(vi.mocked(fetch).mock.calls.length).toBe(attempts);
+  },
+);
+
+test.each(modes)(
+  '$mode: a list that a busy brain refused is asked for again only while it is on screen',
+  async ({ mode, empty }) => {
+    busy = true;
+    const view = await openList(mode);
+    const route = `links/${mode.toLowerCase()}`;
+    await waitFor(() => expect(readsOf(route)).toBe(1));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+    view.rerender(<GraphPanel activePath="notes" onScreen={false} />);
+    await advanceTime(60_000);
+    expect(readsOf(route)).toBe(1);
+
+    busy = false;
+    failure = null;
+    view.rerender(<GraphPanel activePath="notes" onScreen />);
+    await advanceUntil(() => expect(readsOf(route)).toBe(2));
+    expect(await screen.findByText(empty)).toBeTruthy();
   },
 );
 

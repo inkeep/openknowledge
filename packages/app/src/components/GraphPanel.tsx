@@ -179,8 +179,10 @@ function HubEntryBody({ hub }: { hub: ReturnType<typeof hubEntry> }) {
 function useFullscreenSkillFilter({
   visibility,
   entries,
+  onScreen,
 }: {
   visibility: FullscreenSkillVisibility;
+  onScreen: boolean;
   entries: readonly { documentPath: string }[];
 }) {
   const scope = useBrainReadScope();
@@ -188,7 +190,10 @@ function useFullscreenSkillFilter({
     visibility === 'hide-builtins' && entries.some((entry) => isSkillPath(entry.documentPath));
   const options = linkGraphReadOptions(scope, null);
   const queryHash = hashKey(options.queryKey);
-  const graph = useQuery({ ...options, enabled }, queryClient);
+  const graph = useQuery(
+    { ...options, enabled, refetchInterval: onScreen ? options.refetchInterval : false },
+    queryClient,
+  );
   const error = enabled ? graph.error : null;
   const building = isLinkIndexBuilding(error);
   const ready = !enabled || graph.data !== undefined;
@@ -353,9 +358,11 @@ function FullscreenOrphansView({
   onModeChange,
   onOpenDoc,
   skillVisibility,
+  onScreen,
   onFailureLeave,
 }: {
   mode: OrphanMode;
+  onScreen: boolean;
   onModeChange: (mode: OrphanMode) => void;
   onOpenDoc: (documentPath: string) => void;
   skillVisibility: FullscreenSkillVisibility;
@@ -363,9 +370,12 @@ function FullscreenOrphansView({
 }) {
   const { t } = useLingui();
   const read = orphansReadOptions(useBrainReadScope(), mode);
-  const list = useQuery(read, queryClient);
+  const list = useQuery(
+    { ...read, refetchInterval: onScreen ? read.refetchInterval : false },
+    queryClient,
+  );
   const entries = (list.data?.items ?? []).map(orphanEntry);
-  const skills = useFullscreenSkillFilter({ visibility: skillVisibility, entries });
+  const skills = useFullscreenSkillFilter({ visibility: skillVisibility, entries, onScreen });
   const orphans = entries.filter(skills.includes);
   const isLoading = list.isLoading || skills.isLoading;
   const error = heldReadFailure(list, read.queryKey) ?? null;
@@ -443,17 +453,22 @@ function FullscreenOrphansView({
 function FullscreenHubsView({
   onOpenDoc,
   skillVisibility,
+  onScreen,
   onFailureLeave,
 }: {
   onOpenDoc: (documentPath: string) => void;
   skillVisibility: FullscreenSkillVisibility;
+  onScreen: boolean;
   onFailureLeave: () => void;
 }) {
   const { t } = useLingui();
   const read = hubsReadOptions(useBrainReadScope(), FULLSCREEN_HUB_LIMIT);
-  const list = useQuery(read, queryClient);
+  const list = useQuery(
+    { ...read, refetchInterval: onScreen ? read.refetchInterval : false },
+    queryClient,
+  );
   const entries = knownRows(list.data?.items ?? []).map(hubEntry);
-  const skills = useFullscreenSkillFilter({ visibility: skillVisibility, entries });
+  const skills = useFullscreenSkillFilter({ visibility: skillVisibility, entries, onScreen });
   const hubs = entries.filter(skills.includes);
   const isLoading = list.isLoading || skills.isLoading;
   const error = heldReadFailure(list, read.queryKey) ?? null;
@@ -533,9 +548,11 @@ function FullscreenHubsView({
 
 export function GraphPanel({
   activePath,
+  onScreen = true,
   onDestinationRequested,
 }: {
   activePath: string;
+  onScreen?: boolean;
   onDestinationRequested?: (documentPath: string, onComplete?: () => void) => void;
 }) {
   const { t } = useLingui();
@@ -982,6 +999,7 @@ export function GraphPanel({
             activePath={activePath}
             selectedNodeId={selectedNodeId}
             isExpanded={isExpanded}
+            onScreen={onScreen}
             showUrlNodes={showUrlNodes}
             skillVisibility={skillVisibility}
             className="h-full min-h-0"
@@ -1101,6 +1119,7 @@ export function GraphPanel({
       ) : null}
       {isExpanded && activeMode === 'orphans' ? (
         <FullscreenOrphansView
+          onScreen={onScreen}
           mode={orphanMode}
           onModeChange={setOrphanMode}
           onOpenDoc={openFullscreenDoc}
@@ -1110,6 +1129,7 @@ export function GraphPanel({
       ) : null}
       {isExpanded && activeMode === 'hubs' ? (
         <FullscreenHubsView
+          onScreen={onScreen}
           onOpenDoc={openFullscreenDoc}
           skillVisibility={fullscreenSkillVisibility}
           onFailureLeave={() => expandButtonRef.current?.focus()}

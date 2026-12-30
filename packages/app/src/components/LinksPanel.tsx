@@ -278,9 +278,11 @@ function LinkRow({
 
 function BacklinksSection({
   documentPath,
+  onScreen,
   onDestinationRequested,
 }: {
   documentPath: string;
+  onScreen: boolean;
   onDestinationRequested?: (documentPath: string) => void;
 }) {
   const { t } = useLingui();
@@ -298,7 +300,11 @@ function BacklinksSection({
   const scope = useBrainReadScope();
   const linksRead = backlinksReadOptions(scope, linkedPath ?? '');
   const read = useQuery(
-    { ...linksRead, enabled: !loading && known && linkedPath !== undefined },
+    {
+      ...linksRead,
+      refetchInterval: onScreen ? linksRead.refetchInterval : false,
+      enabled: !loading && known && linkedPath !== undefined,
+    },
     queryClient,
   );
   const { data } = read;
@@ -467,10 +473,12 @@ async function createMissingPage(
 
 function ForwardLinksSection({
   documentPath,
+  onScreen,
   beginNavigation,
   onDestinationRequested,
 }: {
   documentPath: string;
+  onScreen: boolean;
   beginNavigation: () => () => boolean;
   onDestinationRequested?: (documentPath: string) => void;
 }) {
@@ -491,7 +499,11 @@ function ForwardLinksSection({
   const scope = useBrainReadScope();
   const linksRead = forwardLinksReadOptions(scope, linkedPath ?? '');
   const read = useQuery(
-    { ...linksRead, enabled: !pagesLoading && known && linkedPath !== undefined },
+    {
+      ...linksRead,
+      refetchInterval: onScreen ? linksRead.refetchInterval : false,
+      enabled: !pagesLoading && known && linkedPath !== undefined,
+    },
     queryClient,
   );
   const { data } = read;
@@ -731,10 +743,12 @@ function UnsupportedLinks() {
 
 function LocalFilesSection({
   documentPath,
+  onScreen,
   onReferenceRequested,
   onDestinationComplete,
 }: {
   documentPath: string;
+  onScreen: boolean;
   onReferenceRequested: () => void;
   onDestinationComplete?: (target?: HTMLElement) => void;
 }) {
@@ -753,7 +767,11 @@ function LocalFilesSection({
   const scope = useBrainReadScope();
   const linksRead = forwardLinksReadOptions(scope, linkedPath ?? '');
   const read = useQuery(
-    { ...linksRead, enabled: !pagesLoading && known && linkedPath !== undefined },
+    {
+      ...linksRead,
+      refetchInterval: onScreen ? linksRead.refetchInterval : false,
+      enabled: !pagesLoading && known && linkedPath !== undefined,
+    },
     queryClient,
   );
   const { data } = read;
@@ -961,17 +979,23 @@ export function LinksPanel({
       <PanelBody className="px-0 py-0">
         <ForwardLinksSection
           documentPath={documentPath}
+          onScreen={onScreen}
           beginNavigation={beginNavigation}
           onDestinationRequested={requestDestination}
         />
         <Separator />
         <LocalFilesSection
           documentPath={documentPath}
+          onScreen={onScreen}
           onReferenceRequested={abandonCreateDestination}
           onDestinationComplete={onDestinationComplete}
         />
         <Separator />
-        <BacklinksSection documentPath={documentPath} onDestinationRequested={requestDestination} />
+        <BacklinksSection
+          documentPath={documentPath}
+          onScreen={onScreen}
+          onDestinationRequested={requestDestination}
+        />
       </PanelBody>
     </Panel>
   );
