@@ -1,12 +1,16 @@
 import { Session } from 'node:inspector/promises';
-import { COMMENT_THREAD_MARK_NAME } from '@inkeep/openknowledge-core';
+import { COMMENT_THREAD_MARK_NAME, findCommentThreadRange } from '@inkeep/openknowledge-core';
+import { captureSelectionContext } from '@inkeep/openknowledge-core/comments/anchor-search';
 import type { CommentTarget } from '@inkeep/openknowledge-core/comments-api';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
-import { updateYFragment } from '@tiptap/y-tiptap';
-import { describe, expect, test } from 'vitest';
+import { initProseMirrorDoc, updateYFragment } from '@tiptap/y-tiptap';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
+import { composeAndWriteRawBody } from '../bridge-intake.ts';
+import { FILE_WATCHER_ORIGIN } from '../external-change.ts';
 import { mdManager, schema } from '../md-manager.ts';
+import { setupServerObservers } from '../server-observers.ts';
 import { type CommentPassageThread, commentThreadPassagesInDocument } from './thread-passage.ts';
 
 function passagesIn(document: Y.Doc, threads: readonly CommentPassageThread[]) {
@@ -58,6 +62,117 @@ function agentWrittenDocument(markdown: string): Y.Doc {
 const textThread = (threadId: string, target: Partial<CommentTarget> = {}) => ({
   threadId,
   target: { kind: 'text', ...target } as CommentTarget,
+});
+
+describe('a comment keeps its passage after a file rewrite', () => {
+  const section = (heading: string, owner: string, state: string) =>
+    `## ${heading}\n\n- Owner: ${owner}\n- State: ${state}\n`;
+
+  const icons = section('Icons', 'Omar', 'starts in June');
+  const login = section('Login page', 'Mei', 'needs a second look');
+  const docs = section('Docs', 'Mei', 'on hold until May');
+  const deck = section('Sales deck', 'Dana', 'waiting for legal');
+
+  test.each([
+    {
+      when: 'a sentence that begins with the same word is added in front of it',
+      quote: 'The team caches images.',
+      before: 'The app is slow. The team caches images. Ana will check that on Monday.\n',
+      after:
+        'The app is slow. The site is down. The team caches images. Ana will check that on Monday.\n',
+    },
+    {
+      when: 'a function that ends with the same line is added below it',
+      quote: 'return true;',
+      before:
+        '```js\nfunction a() {\n  one();\n  return true;\n}\n\nfunction c() {\n  two();\n}\n```\n',
+      after:
+        '```js\nfunction a() {\n  one();\n  return true;\n}\n\nfunction b() {\n  mid();\n  return true;\n}\n\nfunction c() {\n  two();\n}\n```\n',
+    },
+    {
+      when: 'the preceding sentence with the same first word is deleted',
+      quote: 'The team caches images.',
+      before:
+        'Hello to all of you. The app is slow. The team caches images. Ana will check that on Monday.\n',
+      after: 'Hello to all of you. The team caches images. Ana will check that on Monday.\n',
+    },
+    {
+      when: 'the last sentence with the same ending is deleted',
+      quote: 'The team caches images.',
+      before: 'Ana will check that on Monday. The team caches images. Ben draws the maps.\n',
+      after: 'Ana will check that on Monday. The team caches images.\n',
+    },
+    {
+      when: 'another sentence moves to the front',
+      quote: 'Ana also books the room.',
+      before:
+        'The team caches every image. We tell the partners first. Ana also books the room. Support answers within a day.\n',
+      after:
+        'Support answers within a day. The team caches every image. We tell the partners first. Ana also books the room.\n',
+    },
+    {
+      when: 'its own sentence moves to the front',
+      quote: 'Ana prints',
+      before:
+        'The team caches every image. Ana prints the badges. Lunch is at noon. Refunds need a receipt.\n',
+      after:
+        'Ana prints the badges. The team caches every image. Lunch is at noon. Refunds need a receipt.\n',
+    },
+    ...[
+      {
+        when: 'the first and the last section trade places',
+        before: [icons, login, docs, deck],
+        after: [deck, login, docs, icons],
+      },
+      {
+        when: 'its section moves to the top',
+        before: [icons, login, deck],
+        after: [deck, icons, login],
+      },
+      {
+        when: 'its section moves to the end',
+        before: [deck, icons, login],
+        after: [icons, login, deck],
+      },
+    ].map(({ when, before, after }) => ({
+      when,
+      quote: 'waiting for legal',
+      before: before.join('\n'),
+      after: after.join('\n'),
+    })),
+  ])('when $when', ({ before, after, quote }) => {
+    const doc = new Y.Doc();
+    const xmlFragment = doc.getXmlFragment('default');
+    const ytext = doc.getText('source');
+    const rewrite = (next: string) =>
+      doc.transact(() => {
+        composeAndWriteRawBody(doc, next, 'file-watcher');
+      }, FILE_WATCHER_ORIGIN);
+    rewrite(before);
+    onTestFinished(
+      setupServerObservers({ doc, xmlFragment, ytext, mdManager, schema, documentPath: 'page.md' }),
+    );
+    const { doc: page, meta } = initProseMirrorDoc(xmlFragment, schema);
+    expect(page.textContent.split(quote)).toHaveLength(2);
+    const { from, to } = rangeOf(page, quote);
+    const threadId = 'thread-1';
+    const thread = textThread(threadId, { quote, ...captureSelectionContext(page, from, to) });
+    doc.transact(() => {
+      updateYFragment(doc, xmlFragment, withThread(page, quote, threadId), meta);
+    }, 'person');
+    const passage = () => passagesIn(doc, [thread]).get(threadId);
+    expect(passage()).toEqual({ kind: 'current', text: quote });
+
+    rewrite(after);
+
+    expect(ytext.toString()).toBe(after);
+    expect(passage()).toEqual({ kind: 'current', text: quote });
+    const rebuilt = initProseMirrorDoc(xmlFragment, schema).doc;
+    expect(findCommentThreadRange(rebuilt, threadId)).toEqual({
+      threadId,
+      ...rangeOf(rebuilt, quote),
+    });
+  });
 });
 
 describe('the current passage of a comment thread in a saved document', () => {

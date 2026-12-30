@@ -63,7 +63,25 @@ const members = (stateOf: (n: number) => string) =>
   );
 
 describe('a comment keeps its place when', () => {
+  const icons = '## Icons\n\n- Owner: Mei\n- State: starts in June';
+  const login = '## Login\n\n- Owner: Mei\n- State: needs review';
+  const docs = '## Docs\n\n- Owner: Mei\n- State: on hold';
+  const deck = '## Sales deck\n\n- Owner: Mei\n- State: ⟦waiting for legal⟧';
+
   test.each([
+    {
+      name: 'it moves ahead of another sentence with the same opening word and final punctuation',
+      before:
+        'The team updated the release notes. ⟦The app collects metrics at night.⟧ Bert checks the preview. We can ship on Monday.',
+      after:
+        '⟦The app collects metrics at night.⟧ The team updated the release notes. Bert checks the preview. We can ship on Monday.',
+    },
+    {
+      name: 'it ends with the space behind its sentence and another one is added in front',
+      before: 'The app is slow. ⟦The team caches images. ⟧Ana will check that on Monday.',
+      after:
+        'The app is slow. The site is down. ⟦The team caches images. ⟧Ana will check that on Monday.',
+    },
     {
       name: 'the next line of a short page changes',
       before: '1. ⟦Toss the chicken.⟧\n2. Thread onto skewers.\n3. Serve.',
@@ -242,6 +260,11 @@ describe('a comment keeps its place when', () => {
       after: `${week(47, '⟦Mei⟧')}\n\n${week(46, 'Ana')}`,
     },
     {
+      name: 'its section trades places across other sections with the same owner',
+      before: [icons, login, docs, deck].join('\n\n'),
+      after: [deck, login, docs, icons].join('\n\n'),
+    },
+    {
       name: 'its state passes on to the next entry',
       before:
         '**Login**\n\n- Owner: Bob\n- State: ⟦in review⟧\n\n**Search**\n\n- Owner: Mei\n- State: open',
@@ -253,6 +276,17 @@ describe('a comment keeps its place when', () => {
       before: '# Log\n\n## ⟦Week 47⟧\n\n- Update the mentions page\n- Check the icons page',
       after:
         '# Log\n\n## Week 48\n\n- Update the mentions page\n- Check the icons page\n\n## ⟦Week 47⟧\n\n- Update the mentions export\n- Check the icons page',
+    },
+    {
+      name: 'the same fields of somebody else are added between it and its heading',
+      before: 'Draft.\n\n## Alpha\n\n- State: ⟦Ready⟧\n- Owner: Ana',
+      after: 'Final.\n\n## Alpha\n\n- State: Ready\n- Owner: Bob\n- State: ⟦Ready⟧\n- Owner: Ana',
+    },
+    {
+      name: 'its week is copied above it and the preceding task changes in the original',
+      before: '# Log\n\n## Week 47\n\n- Update the mentions page\n- ⟦Check the icons page⟧',
+      after:
+        '# Log\n\n## Week 48\n\n- Update the mentions page\n- Check the icons page\n\n## Week 47\n\n- Update the mentions export\n- ⟦Check the icons page⟧',
     },
     {
       name: 'it runs over two paragraphs and a line is added above them',
@@ -291,6 +325,26 @@ describe('a comment keeps its place when', () => {
 
 describe('a comment is on no words when', () => {
   test.each([
+    {
+      name: 'a copy above the code matches its old indentation and the original is indented further',
+      before: '```js\ninit()\ns⟦ave⟧()\nclose()\n```',
+      after: '```js\ninit()\nsave()\nreinit()\n  save()\nclose()\n```',
+    },
+    {
+      name: 'a copy of its first line of code is put above the block',
+      before: '# Setup\n\n```js\n⟦save()⟧\nfinalize()\n```',
+      after: '# Setup\n\nsave()\n\n```js\nsave()\nfinalize()\n```',
+    },
+    {
+      name: 'its partially selected number changes but the selected digits stay at the same offset',
+      before: 'Plan allows 1⟦10 users⟧ per brain. Billing is monthly.',
+      after: 'Plan supports 210 users per brain. Billing is yearly.',
+    },
+    {
+      name: 'its number survives only inside a longer number',
+      before: 'Plan allows ⟦10 users⟧ per brain. Billing is monthly.',
+      after: 'Plan supports 110 users per brain. Billing is yearly.',
+    },
     {
       name: 'its word is deleted',
       before: 'We ship the ⟦new⟧ site on Monday.',
