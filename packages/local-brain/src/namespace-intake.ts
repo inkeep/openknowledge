@@ -773,7 +773,7 @@ function adoptLocalRename(
     const head = liveLogHead(tx, docId);
     if (!head) throw new Error('Rename document changed');
     custody.captureFile(key, file.relPath, file.bytes, 'file-rename');
-    custody.commitMapping(key, base.seq, {
+    custody.commitMapping(key, Math.max(base.seq, custody.readMappingSeq(key) ?? base.seq), {
       ...original,
       relPath: file.relPath,
       fileIdentity: `${file.device}:${file.inode}`,
@@ -910,7 +910,7 @@ export async function renameLocalFile(
         recordFoldersFoundOnDisk(tx, binding, root, { docId: mapping.doc_id });
         retargetLatestProjection(tx, binding.bindingId, mapping.doc_id, file.relPath);
         custody.captureFile(key, file.relPath, file.bytes, 'file-rename');
-        custody.commitMapping(key, base.seq, {
+        custody.commitMapping(key, Math.max(base.seq, custody.readMappingSeq(key) ?? base.seq), {
           ...original,
           relPath: file.relPath,
           fileIdentity: `${file.device}:${file.inode}`,

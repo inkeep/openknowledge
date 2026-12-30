@@ -1975,6 +1975,14 @@ export class CustodyStore {
     return row === undefined ? null : toMapping(row);
   }
 
+  readMappingSeq(key: DocKey): number | null {
+    const row = this.#prep('SELECT seq FROM doc_mapping WHERE workspace_id = ? AND doc_id = ?').get(
+      key.workspaceId,
+      key.docId,
+    );
+    return row === undefined ? null : reqNumber(row.seq);
+  }
+
   allMappings(workspaceId: string): DocMappingWithId[] {
     return this.#prep(
       `SELECT ${MAPPING_COLUMNS} FROM doc_mapping WHERE workspace_id = ? ORDER BY doc_id`,
@@ -2409,15 +2417,18 @@ export class CustodyStore {
   }
 
   #putMapping(key: DocKey, seq: number, mapping: DocMapping): void {
+    const recordedName = this.#borrowed
+      ? 'excluded.rel_path'
+      : `CASE
+             WHEN doc_mapping.rel_path_fold = excluded.rel_path_fold THEN doc_mapping.rel_path
+             ELSE excluded.rel_path
+           END`;
     this.#prep(
       `INSERT INTO doc_mapping
          (workspace_id, doc_id, rel_path, rel_path_fold, inode, size, file_modified_at, content_hash, remote_revision, seq, file_identity, file_birth, executable)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, coalesce(?, 0))
        ON CONFLICT(workspace_id, doc_id)
-       DO UPDATE SET rel_path = CASE
-             WHEN doc_mapping.rel_path_fold = excluded.rel_path_fold THEN doc_mapping.rel_path
-             ELSE excluded.rel_path
-           END,
+       DO UPDATE SET rel_path = ${recordedName},
          rel_path_fold = excluded.rel_path_fold,
          inode = excluded.inode, size = excluded.size, file_modified_at = excluded.file_modified_at,
          content_hash = excluded.content_hash,

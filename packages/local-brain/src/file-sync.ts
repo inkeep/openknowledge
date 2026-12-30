@@ -4959,7 +4959,17 @@ export class LocalFileSync {
             (await holdsSyncedBytes(db, workspaceId, entry.doc_id, file.bytes))
           )
             candidates.push(entry);
-        const candidate = candidates.length === 1 ? candidates[0] : undefined;
+        const pageHere = mappingsByDoc.get(
+          storage.docRegistry.idForPath(documentPathOfFile(file.relPath)) ?? '',
+        );
+        const recordedInAnotherSpelling =
+          pageHere?.deleted_at === null &&
+          !seen.has(pageHere.rel_path) &&
+          !renamed.has(pageHere.doc_id) &&
+          pathFold(pageHere.rel_path) === pathFold(file.relPath)
+            ? pageHere
+            : undefined;
+        const candidate = candidates.length === 1 ? candidates[0] : recordedInAnotherSpelling;
         if (candidate) {
           const outcome = await renameLocalFile(
             storage,

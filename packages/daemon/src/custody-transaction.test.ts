@@ -175,6 +175,16 @@ test('a borrowed custody store cannot close the brain or outlive its transaction
   expect(() => borrowed?.readBase(key)).toThrow('no longer active');
 });
 
+test('local custody records the form of an accent that a file name has now', async () => {
+  await db.transaction((tx) => {
+    const custody = CustodyStore.fromTransaction(tx);
+    custody.commitMapping(key, 1, { relPath: 'caf\u00e9.md', fileIdentity: '1:7' });
+    custody.commitMapping(key, 2, { relPath: 'cafe\u0301.md', fileIdentity: '1:7' });
+    expect(custody.readMapping(key)?.relPath).toBe('cafe\u0301.md');
+    expect(custody.findMappingByPath(key.workspaceId, 'caf\u00e9.md')?.docId).toBe(key.docId);
+  });
+});
+
 test('local custody retains unresolved and resolved conflicts without the cloud retention cap', async () => {
   await db.transaction((tx) => {
     const custody = CustodyStore.fromTransaction(tx);

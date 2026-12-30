@@ -5,6 +5,7 @@ import {
   cp,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   realpath,
   rename,
@@ -1058,6 +1059,74 @@ test('an event that says a link was deleted removes the link the brain had there
   expect(links()).toEqual([]);
   expect(await f.read('docs/a.md')).toBe('# A\n');
 });
+
+test.each([
+  ['decomposed', 'caf\u00e9.md', 'cafe\u0301.md'],
+  ['composed', 'cafe\u0301.md', 'caf\u00e9.md'],
+])(
+  'a page whose file another program renames to the %s form of its accent takes its next edit there, and its file is new to no later pass',
+  async (_, before, after) => {
+    const f = await openFolder({ [before]: '# Menu\n' });
+    const { docRegistry } = f.runtime.storage;
+    const id = docRegistry.idForPath(storedDocumentPath(before));
+    await rename(join(f.folder, before), join(f.folder, after));
+    const pagesOnDisk = async () =>
+      (await readdir(f.folder)).filter((name) => name.endsWith('.md'));
+    const [name = ''] = await pagesOnDisk();
+    expect(name).toBe(after);
+
+    await f.runtime.files.reconcile();
+    expect(docRegistry.idForPath(storedDocumentPath(name))).toBe(id);
+    await f.writeThroughApp(storedDocumentPath(name), '# Menu\n\nTyped in the app.\n');
+    await f.runtime.files.project();
+
+    expect(await f.read(name)).toBe('# Menu\n\nTyped in the app.\n');
+    expect(await f.runtime.files.reconcile()).toMatchObject({ accepted: 0 });
+    expect(await pagesOnDisk()).toEqual([name]);
+  },
+);
+
+const editedInPlace = (path: string, content: string) => writeFile(path, content);
+
+async function replacedByAnotherFile(path: string, content: string): Promise<void> {
+  await writeFile(`${path}.part`, content);
+  await rename(`${path}.part`, path);
+}
+
+test.each([
+  ['edited in place, read first', editedInPlace, ['reconcile', 'project']],
+  ['replaced, read first', replacedByAnotherFile, ['reconcile', 'project']],
+  ['edited in place, saved first', editedInPlace, ['project', 'reconcile', 'project']],
+  ['replaced, saved first', replacedByAnotherFile, ['project', 'reconcile', 'project']],
+] as const)(
+  'a page that a released version left unsaved under the old form of its accent takes in its file (%s) and saves',
+  async (_, changeOutside, steps) => {
+    const [before, after] = ['caf\u00e9.md', 'cafe\u0301.md'];
+    const f = await openFolder({ [before]: '# Menu\n\nSoup\n\nBread\n' });
+    const { db } = f.runtime.project;
+    const id = f.runtime.storage.docRegistry.idForPath(storedDocumentPath(before));
+    await rename(join(f.folder, before), join(f.folder, after));
+    await f.runtime.files.reconcile();
+    f.holdSavesOutsideAPass();
+    await f.writeThroughApp(storedDocumentPath(after), '# Menu\n\nSoup\n\nBread, typed\n');
+    await db.query(
+      `UPDATE doc_mapping SET rel_path = ?, seq = (
+         SELECT max(operation_id) FROM local_projection_obligations WHERE doc_id = ?)
+       WHERE doc_id = ?`,
+      [before, id, id],
+    );
+    await changeOutside(join(f.folder, after), '# Menu\n\nSoup, synced\n\nBread\n');
+
+    for (const step of steps) await f.runtime.files[step]();
+
+    expect(await f.read(after)).toBe('# Menu\n\nSoup, synced\n\nBread, typed\n');
+    expect(f.runtime.storage.docRegistry.idForPath(storedDocumentPath(after))).toBe(id);
+    expect(
+      (await db.query('SELECT reason FROM conflict_record WHERE resolved_at IS NULL')).rows,
+    ).toEqual([]);
+    expect((await readdir(f.folder)).filter((name) => name.endsWith('.md'))).toEqual([after]);
+  },
+);
 
 test('an event that says a folder was deleted removes its pages, in any spelling of its name', async () => {
   const f = await openFolder({ 'caf\u00e9/a.md': '# A\n', 'note.md': '# Note\n' });
