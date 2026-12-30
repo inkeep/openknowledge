@@ -1,9 +1,9 @@
 import type { Connection, Document, Hocuspocus } from '@hocuspocus/server';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 
-export type ReleaseHeldEdits = (documentName: DocumentPath) => void;
+export type ReleaseHeldEdits = (documentName: string) => void;
 
-export type SettleReceivedEdits = (documentName: DocumentPath) => Promise<void>;
+export type SettleReceivedEdits = (documentName?: DocumentPath) => Promise<void>;
 
 const closingEdits = new WeakMap<Document, Set<Promise<void>>>();
 
@@ -23,12 +23,14 @@ export function settleReceivedEditsOf(
   releaseHeldEdits: ReleaseHeldEdits | undefined,
 ): SettleReceivedEdits {
   return async (documentName) => {
-    releaseHeldEdits?.(documentName);
-    const document = hocuspocus.documents.get(documentName);
-    if (document === undefined) return;
-    await Promise.all([
-      ...document.getConnections().map((connection) => connection.waitForPendingMessages()),
-      ...(closingEdits.get(document) ?? []),
-    ]);
+    const names = documentName === undefined ? [...hocuspocus.documents.keys()] : [documentName];
+    for (const name of names) releaseHeldEdits?.(name);
+    const documents = names.flatMap((name) => hocuspocus.documents.get(name) ?? []);
+    await Promise.all(
+      documents.flatMap((document) => [
+        ...document.getConnections().map((connection) => connection.waitForPendingMessages()),
+        ...(closingEdits.get(document) ?? []),
+      ]),
+    );
   };
 }

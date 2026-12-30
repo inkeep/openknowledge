@@ -372,6 +372,7 @@ export async function composeNodeBrain(
         ? {}
         : { admitContentPath: options.admitContentPath }),
       recordAgentEffects: true,
+      joinsWaitingUpdates: true,
       servesBuiltinSkillCopies: true,
       ...(options.agentThreads === undefined ? {} : { agentThreads: options.agentThreads }),
       assetInventory: options.assetInventory ?? ownedAssetInventory,

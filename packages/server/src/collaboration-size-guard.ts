@@ -82,7 +82,7 @@ function previewGrowth(
   }
 }
 
-const RICH_TEXT_BYTES_PER_FRAME_BYTE = 2;
+export const RICH_TEXT_BYTES_PER_FRAME_BYTE = 2;
 
 class EstimatedPageGrowthRefusal extends ResidentPageSizeLimitError {
   readonly estimatedSize: number;

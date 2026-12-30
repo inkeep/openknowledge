@@ -280,6 +280,7 @@ import { type StoredFileCaller, type StoredFileWrite, writeStoredFile } from './
 import { createStoredLinkGraph, type StoredLinkSource } from './stored-link-graph.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
 import { updateIsRepresented } from './update-representation.ts';
+import { joinWaitingUpdates } from './waiting-updates.ts';
 import { createWriteAdvisoryGate } from './write-advisory-gate.ts';
 
 // STOP: the re-exports below are the Cloudflare Worker's import surface, alongside `storage-runtime.ts`. A re-export whose module graph reaches `node:fs`, `child_process` or `worker_threads` breaks the Worker bundle, and its build guard fails on it.
@@ -306,6 +307,7 @@ export {
 } from './brain-pages/import.ts';
 export { caseClashTitle } from './case-clash-refusal.ts';
 export { directoryScopeOf } from './cc1-broadcast.ts';
+export { createInboundCoalescer, MAX_HELD_UPDATES } from './collab-inbound-coalescer.ts';
 export { pairedStagedWritePublisher } from './committed-publication.ts';
 export {
   boundFolderEvidence,
@@ -634,6 +636,7 @@ export interface BrainRuntimeOptions {
     readonly holds: (name: string) => boolean;
   };
   readonly releaseHeldEdits?: ReleaseHeldEdits;
+  readonly joinsWaitingUpdates?: boolean;
   readonly hostDocuments?: HostOwnedDocuments;
   readonly skillCopies?: SkillCopySync;
   readonly localSkills?: LocalSkillHost;
@@ -806,7 +809,16 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       quiet: true,
       ...options.collaborationTiming,
     });
-    const settleReceivedEdits = settleReceivedEditsOf(hocuspocus, options.releaseHeldEdits);
+    const releaseWaitingEdits =
+      options.joinsWaitingUpdates === true ? joinWaitingUpdates(hocuspocus) : undefined;
+    const settleReceivedEdits = settleReceivedEditsOf(
+      hocuspocus,
+      releaseWaitingEdits ?? options.releaseHeldEdits,
+    );
+    const settleUntilNoEditWaits = async (name: DocumentPath): Promise<void> => {
+      do await settleReceivedEdits(name);
+      while (releaseWaitingEdits?.(name));
+    };
     const bindsResident =
       residentLifetimes === undefined
         ? undefined
@@ -1935,12 +1947,14 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
             )
               broadcaster.signal('files', undefined, directoryScopeOf([name]));
             if (!over || !hocuspocus.documents.has(name)) return;
-            void unloadResident(name).catch((error: unknown) =>
-              getLogger('brain').warn(
-                { err: error, documentName: name },
-                'A page grown past the editing line was not closed',
-              ),
-            );
+            void settleUntilNoEditWaits(name)
+              .then(() => unloadResident(name))
+              .catch((error: unknown) =>
+                getLogger('brain').warn(
+                  { err: error, documentName: name },
+                  'A page grown past the editing line was not closed',
+                ),
+              );
           },
         )
       : undefined;

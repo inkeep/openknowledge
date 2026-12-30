@@ -109,6 +109,7 @@ async function open(path: string, wrap: (db: BrainDb) => BrainDb = (db) => db) {
   const host = await listenNodeBrain(brain, 0, HOST_SHUTDOWN_MS);
   return {
     url: host.url,
+    stopListening: () => host.close(),
     async close() {
       await host.close();
       await brain.close();
@@ -181,6 +182,7 @@ test('an acknowledged editor edit survives a close and reopen while its residual
   await expect.poll(() => editor.provider.unsyncedChanges, { timeout: 10_000 }).toBe(0);
   await expect.poll(() => held.held.residual, { timeout: 10_000 }).toBeGreaterThan(0);
 
+  await first.stopListening();
   const closing = first.close();
   await sleep(RUNTIME_SHUTDOWN_MS + 100);
   held.release();

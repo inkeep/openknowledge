@@ -729,6 +729,13 @@ export function attachNodeBrain(
         stopping = true;
         shutdown.abort(new ServerShuttingDownError());
         server.off('upgrade', upgrade);
+        await boundShutdown(
+          brain.runtime.settleReceivedEdits(),
+          'Storing the received edits',
+          timeoutMs / 5,
+        ).catch((error: unknown) =>
+          log.warn({ err: error }, '[collab] stopping before every received edit is stored'),
+        );
         let failure: { readonly error: unknown } | undefined;
         try {
           await boundShutdown(collaboration.shutdown(), 'Collaboration shutdown', timeoutMs);

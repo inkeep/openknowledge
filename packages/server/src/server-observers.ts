@@ -2085,7 +2085,10 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   const lostItsProperties = (): boolean =>
     stripFrontmatter(lastSyncedYTextBytes).frontmatter !== '' && readCurrentFm() === '';
 
-  const dispatchDrain = (transactions: Y.Transaction[], beforePublication: boolean): boolean => {
+  const dispatchDrain = (transactions: Y.Transaction[], beforePublication: boolean): boolean =>
+    mdManager.keepingRespelledMarkup(() => settleDrain(transactions, beforePublication));
+
+  const settleDrain = (transactions: Y.Transaction[], beforePublication: boolean): boolean => {
     const links = telemetry.enabled ? connectionTraceLinks(transactions) : [];
     return telemetry.span(
       'observer.dispatch',

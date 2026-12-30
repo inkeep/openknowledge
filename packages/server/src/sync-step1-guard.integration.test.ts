@@ -9,6 +9,7 @@ import { createBrainCollaboration } from './brain-collaboration.ts';
 import { connectCollabDocClient } from './collab-doc-client.test-helper.ts';
 import { createCollaborationHost } from './collaboration-host.ts';
 import { createTestLogger } from './logger.ts';
+import { joinWaitingUpdates } from './waiting-updates.ts';
 
 const page = 'notes.md';
 const address = `${page}\0reader`;
@@ -31,6 +32,7 @@ async function listen({ onTestFinished, signal }: TestContext, scope: string, co
       },
     },
   });
+  joinWaitingUpdates(hocuspocus);
   const host = createCollaborationHost({ hocuspocus, log: createTestLogger() });
   const server = createServer();
   server.on('upgrade', host.handleUpgrade);
@@ -156,7 +158,8 @@ test('the retained page sync completes when the WebSocket reader drains', async 
     client.handleMessage = (frame) => {
       const message = new IncomingMessage(frame);
       if (
-        socket instanceof WebSocket &&
+        'bufferedAmount' in socket &&
+        typeof socket.bufferedAmount === 'number' &&
         message.readVarString() === address &&
         message.readVarUint() === MessageType.Sync
       )

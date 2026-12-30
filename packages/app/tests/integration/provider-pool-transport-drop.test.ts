@@ -34,22 +34,37 @@ async function openSynced(server: InspectableServer, pool: ProviderPool, documen
   await wait(150);
 }
 
-function dropTransport(server: InspectableServer, documentPath: string): number {
-  const document = server.hocuspocus.documents.get(documentPath);
-  if (!document) return 0;
-  let dropped = 0;
-  document.connections.forEach((_clients, { webSocket }) => {
-    if (!(webSocket instanceof WebSocket)) throw new Error('Expected a Node socket to terminate');
-    webSocket.terminate();
-    dropped += 1;
+const transports = new Set<WebSocket>();
+
+async function createServerWithTransports(): Promise<InspectableServer> {
+  const server = await createInspectableServer();
+  cleanups.push(() => {
+    transports.clear();
+    return server.shutdown();
   });
+  const { hocuspocus } = server;
+  const connect = hocuspocus.handleConnection.bind(hocuspocus);
+  hocuspocus.handleConnection = (...args) => {
+    const [socket] = args;
+    if (!(socket instanceof WebSocket)) throw new Error('Expected a Node socket to connect');
+    transports.add(socket);
+    return connect(...args);
+  };
+  return server;
+}
+
+function dropTransport(server: InspectableServer, documentPath: string): number {
+  const connections = server.hocuspocus.documents.get(documentPath)?.getConnectionsCount() ?? 0;
+  if (connections === 0) return 0;
+  const dropped = transports.size;
+  for (const socket of transports) socket.terminate();
+  transports.clear();
   return dropped;
 }
 
 describe('ProviderPool transport drop recovery', () => {
   test('a synced doc re-syncs after an abrupt transport drop, and later server changes land', async () => {
-    const server = await createInspectableServer();
-    cleanups.push(() => server.shutdown());
+    const server = await createServerWithTransports();
     const documentPath = `test-${crypto.randomUUID()}.md`;
 
     const pool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
@@ -73,8 +88,7 @@ describe('ProviderPool transport drop recovery', () => {
   }, 60_000);
 
   test('a drop landing mid-churn (many concurrent disk writes) still recovers', async () => {
-    const server = await createInspectableServer();
-    cleanups.push(() => server.shutdown());
+    const server = await createServerWithTransports();
     const documentPath = `test-${crypto.randomUUID()}.md`;
 
     const pool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
@@ -110,8 +124,7 @@ describe('ProviderPool transport drop recovery', () => {
   }, 60_000);
 
   test('two consecutive drops in quick succession still recover', async () => {
-    const server = await createInspectableServer();
-    cleanups.push(() => server.shutdown());
+    const server = await createServerWithTransports();
     const documentPath = `test-${crypto.randomUUID()}.md`;
 
     const pool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);

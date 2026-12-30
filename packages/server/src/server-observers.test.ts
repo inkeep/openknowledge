@@ -739,6 +739,7 @@ describe('Server Observer B — error recovery paths', () => {
         // biome-ignore lint/suspicious/noExplicitAny: delegate to real manager
         return mdManager.serialize(json as any);
       },
+      keepingRespelledMarkup: <T>(work: () => T) => work(),
     } as unknown as SetupServerObserversOpts['mdManager'];
     return {
       mdManager: stub,

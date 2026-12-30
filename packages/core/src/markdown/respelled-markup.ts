@@ -128,9 +128,9 @@ export function findRespelledMarkup(tree: Root, source: string): RespelledMarkup
     if (isMark(node) && insideMarkOrLink) markDelimiters.push(...delimiterSpans(node, source));
     else if (node.type === 'blockquote') {
       candidates ??= blankQuoteLineCandidates(source);
-      blankQuoteLines.push(...blankQuoteLineSpans(node, candidates));
+      for (const span of blankQuoteLineSpans(node, candidates)) blankQuoteLines.push(span);
     } else if (node.type === 'list' && node.ordered) {
-      listNumberZeros.push(...listNumberZeroSpans(node, source));
+      for (const span of listNumberZeroSpans(node, source)) listNumberZeros.push(span);
     } else if (node.type === 'text') {
       for (const kind of marks) markedText[kind].push(node.value);
     }

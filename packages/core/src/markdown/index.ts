@@ -196,6 +196,7 @@ export class MarkdownManager {
   private parseCtx: ParseContextHolder = { current: {} };
   private freshnessHolder: FreshnessCheckerHolder = { checker: undefined };
   private unknownComponentParse: UnknownComponentParse = { asSource: false };
+  private respelledMarkupReads: Map<string, RespelledMarkup> | undefined;
   private authoredJsxSource: AuthoredJsxSourceReader = createAuthoredJsxSourceReader([
     (sourceRaw) => this.schema.nodeFromJSON(this.parseWithFallback(sourceRaw)),
     (sourceRaw) =>
@@ -241,7 +242,12 @@ export class MarkdownManager {
     }
     this.parseCtx.current = opts ?? {};
     try {
-      const doc = parseMd(markdown, this.parseProcessor);
+      const reads = this.respelledMarkupReads;
+      const doc = parseMd(
+        markdown,
+        this.parseProcessor,
+        reads && ((markup) => reads.set(markdown, markup)),
+      );
       return doc.toJSON() as JSONContent;
     } finally {
       this.parseCtx.current = {};
@@ -335,7 +341,18 @@ export class MarkdownManager {
   }
 
   readRespelledMarkup(markdown: string): RespelledMarkup | undefined {
-    return readRespelledMarkup(markdown, this.parseProcessor);
+    const read = this.respelledMarkupReads?.get(markdown);
+    return read ?? readRespelledMarkup(markdown, this.parseProcessor);
+  }
+
+  keepingRespelledMarkup<T>(work: () => T): T {
+    if (this.respelledMarkupReads) return work();
+    this.respelledMarkupReads = new Map();
+    try {
+      return work();
+    } finally {
+      this.respelledMarkupReads = undefined;
+    }
   }
 
   parseToEditorMdast(markdown: string): MdastRoot {

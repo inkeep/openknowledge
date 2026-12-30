@@ -231,8 +231,13 @@ function readDocBoundary(value: unknown): SourceDocBoundary | undefined {
   return out.bom || out.leading || out.trailing ? out : undefined;
 }
 
-export function parseMd(rawSource: string, processor: Processor): PmNode {
+export function parseMd(
+  rawSource: string,
+  processor: Processor,
+  onRespelledMarkup?: (markup: RespelledMarkup) => void,
+): PmNode {
   const { source, hadBom, transformed } = parseTransformedMdast(rawSource, processor);
+  onRespelledMarkup?.(findRespelledMarkup(transformed, source));
   insertInteriorBlankRunParagraphs(transformed, source);
   const captured = captureDocBoundary(transformed, source, hadBom);
   const boundary = captured ? materializeDocEdgeBlankRuns(transformed, captured) : undefined;

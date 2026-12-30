@@ -61,6 +61,11 @@
       "development": "./src/telemetry.ts",
       "default": "./dist/telemetry.mjs"
     },
+    "./collab-frame": {
+      "@inkeep/source": "./src/collab-frame.ts",
+      "development": "./src/collab-frame.ts",
+      "default": "./dist/collab-frame.mjs"
+    },
     "./sync-handshake-span-extension": {
       "@inkeep/source": "./src/sync-handshake-span-extension.ts",
       "development": "./src/sync-handshake-span-extension.ts",

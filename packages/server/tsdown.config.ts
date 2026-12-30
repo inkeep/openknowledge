@@ -36,6 +36,7 @@ export default defineConfig({
     'parse-worker': 'src/parse-worker.ts',
     merge: 'src/merge.ts',
     telemetry: 'src/telemetry.ts',
+    'collab-frame': 'src/collab-frame.ts',
     'sync-handshake-span-extension': 'src/sync-handshake-span-extension.ts',
     'fs-traced': 'src/fs-traced.ts',
     'stat-signature': 'src/stat-signature.ts',

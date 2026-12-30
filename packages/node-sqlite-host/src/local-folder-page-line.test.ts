@@ -1,12 +1,13 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HocuspocusProvider } from '@hocuspocus/provider';
+import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import { DOCUMENT_OPEN_BYTE_LIMIT } from '@inkeep/openknowledge-core';
 import type { ListedFile } from '@inkeep/openknowledge-core/schemas/api';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
+import { messageYjsUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { fetchBrainListing } from './files-listing.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
@@ -94,12 +95,12 @@ function collabUrl(host: PageHost): string {
   return `${host.url.replace('http:', 'ws:')}/collab`;
 }
 
-function openPage(host: PageHost, name: string): OpenedPage {
+function openPage(host: PageHost, name: string, window?: HocuspocusProviderWebsocket): OpenedPage {
   const document = new Y.Doc();
   const refusals: string[] = [];
   const { promise: synced, resolve: resolveSynced } = Promise.withResolvers<void>();
   const provider = new HocuspocusProvider({
-    url: collabUrl(host),
+    ...(window ? { websocketProvider: window } : { url: collabUrl(host) }),
     name,
     document,
     token: JSON.stringify({ understandsPageOpenLimit: true, clientConnectionType: 'browser' }),
@@ -108,6 +109,7 @@ function openPage(host: PageHost, name: string): OpenedPage {
       refusals.push(reason);
     },
   });
+  if (window) provider.attach();
   providers.push(provider);
   return { document, refusals, synced };
 }
@@ -273,31 +275,54 @@ describe('on the folder host, a page crossing the 512 KiB editing line', () => {
     await expect.poll(() => reopened.refusals, POLL).toContain(PAGE_OPEN_REFUSAL);
   });
 
-  test('a live edit that takes an open page past the line is saved along with a second editor edit, then the page closes and refuses the next open', async () => {
+  test('a page that a live edit takes past the line closes once all it received is stored, also what arrives meanwhile, and refuses the next open', async () => {
     const { host, folder } = await bootFolder({
       'sub/pasted.md': markdownOfBytes(510 * KIB, 'Pasted'),
+      'sub/other.md': 'Other\n',
     });
-    await host.opening;
+    await host.settled();
+    const window = new HocuspocusProviderWebsocket({ url: collabUrl(host) });
+    onTestFinished(() => window.destroy());
+    const beside = openPage(host, 'sub/pasted.md', window);
     const pasting = openPage(host, 'sub/pasted.md');
-    const beside = openPage(host, 'sub/pasted.md');
     await Promise.all([pasting.synced, beside.synced]);
-    const file = join(folder, 'sub', 'pasted.md');
-    const pasted = 'p'.repeat(20 * KIB);
+    const received = await listenForFiles(host);
+    const isStoring = Promise.withResolvers<void>();
+    const goOn = Promise.withResolvers<void>();
+    onTestFinished(() => goOn.resolve());
+    host.hocuspocus.configuration.extensions.unshift({
+      async beforeSync({ documentName, type, payload }) {
+        if (documentName !== 'sub/pasted.md' || type !== messageYjsUpdate) return;
+        if (Y.decodeUpdate(payload).structs[0]?.id.client !== beside.document.clientID) return;
+        isStoring.resolve();
+        await goOn.promise;
+      },
+    });
+    const write = ({ document }: OpenedPage, words: string) => {
+      const source = document.getText('source');
+      source.insert(source.length, `\n\n${words}\n`);
+      return words;
+    };
 
-    const pastingSource = pasting.document.getText('source');
-    pastingSource.insert(pastingSource.length, `\n\n${pasted}\n`);
-    const besideSource = beside.document.getText('source');
-    besideSource.insert(besideSource.length, '\n\nBeside, sent before the close.\n');
+    const written = [write(beside, 'Being stored.')];
+    await isStoring.promise;
+    written.push(write(beside, 'Waits behind it.'), write(pasting, 'p'.repeat(20 * KIB)));
+    await expect.poll(() => received, POLL).toEqual(scopedTo('sub'));
+    written.push(write(beside, 'Sent while the page closes.'));
+    await openPage(host, 'sub/other.md', window).synced;
+    expect(host.hocuspocus.documents.has('sub/pasted.md')).toBe(true);
+    goOn.resolve();
 
     await expect.poll(() => host.hocuspocus.documents.has('sub/pasted.md'), POLL).toBe(false);
     const reopened = openPage(host, 'sub/pasted.md');
     await expect.poll(() => reopened.refusals, POLL).toContain(PAGE_OPEN_REFUSAL);
+    const file = join(folder, 'sub', 'pasted.md');
     await expect
       .poll(async () => {
         const saved = await readFile(file, 'utf8');
-        return saved.includes(pasted) && saved.includes('Beside, sent before the close.');
+        return written.filter((words) => !saved.includes(words));
       }, POLL)
-      .toBe(true);
+      .toEqual([]);
     expect(Buffer.byteLength(await readFile(file, 'utf8'))).toBeGreaterThan(
       DOCUMENT_OPEN_BYTE_LIMIT,
     );
