@@ -30,6 +30,7 @@ async function chat(
   writeFileSync(join(contentDir, 'price.md'), 'Mara decides by 14 January.\n');
   const received = join(localDir, 'received');
   const release = join(localDir, 'release');
+  const forgotten = join(localDir, 'forgotten');
   writeRequestingAgentEntry(
     localDir,
     'reader',
@@ -38,19 +39,29 @@ async function chat(
   const text = msg.params.prompt[0].text;
   fs.appendFileSync(${JSON.stringify(received)}, JSON.stringify(text) + '\\n');
   if (text.endsWith('NOTHING')) return write({ jsonrpc: '2.0', id: msg.id, result: null });
-  if (text.endsWith('REFUSE')) return write({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'refusal' } });
-  if (text.endsWith('WAIT')) {
-    while (!fs.existsSync(${JSON.stringify(release)})) {
+  if (text.endsWith('DIE')) process.exit(1);
+  const refuses = text.endsWith('REFUSE');
+  const fails = text.endsWith('FAIL');
+  if (/WAIT(, then (REFUSE|FAIL))?$/.test(text)) {
+    const release = ${JSON.stringify(release)} + (refuses || fails ? '-badly' : '');
+    while (!fs.existsSync(release)) {
       if (cancelled) return finishCancelled();
       await new Promise((r) => setTimeout(r, 10));
     }
-    fs.rmSync(${JSON.stringify(release)});
+    fs.rmSync(release);
   }
+  if (refuses) return write({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'refusal' } });
+  if (fails) return write({ jsonrpc: '2.0', id: msg.id, error: { code: -32603, message: 'no' } });
   finish();
 `,
     {
       resumable: true,
-      resumeBody: "write({ jsonrpc: '2.0', id: msg.id, result: {} });",
+      resumeBody: `
+  const { existsSync } = await import('node:fs');
+  if (existsSync(${JSON.stringify(forgotten)}))
+    return write({ jsonrpc: '2.0', id: msg.id, error: { code: -32002, message: 'unknown session' } });
+  write({ jsonrpc: '2.0', id: msg.id, result: {} });
+`,
       ...(steering === 'injected' && {
         initMeta: { steering: { supported: true } },
         steeringBody: `
@@ -65,6 +76,7 @@ async function chat(
     agentCapabilities: () =>
       steering === 'second-prompt' ? { steering: 'concurrent-prompt' } : {},
   });
+  await manager.init();
   const { threadId } = await manager.createThread({
     agent: { source: 'custom', id: 'reader' },
     ...launch,
@@ -98,6 +110,24 @@ async function chat(
     idle,
     steer: (text: string, shown?: ShownPage) => manager.steerPrompt(threadId, text, [price], shown),
     release: () => writeFileSync(release, 'go'),
+    answer: async (how: 'well' | 'badly') => {
+      const file = how === 'well' ? release : `${release}-badly`;
+      writeFileSync(file, 'go');
+      await waitUntil(() => !existsSync(file), 15_000, `the message answered ${how}`);
+    },
+    turnEnds: async (count: number) => {
+      const ends = () =>
+        [...saved.join('').matchAll(/"turn_ended","stopReason":"(\w+)"/g)].map((end) => end[1]);
+      await waitUntil(
+        () =>
+          ends().length === count &&
+          ['ready', 'error'].includes(manager.getInfo(threadId)?.status ?? ''),
+        15_000,
+        `${count} turns to end`,
+      );
+      return ends();
+    },
+    forgetSession: () => writeFileSync(forgotten, ''),
     next: () => heard(++asked),
     ask: async (question: string, shown?: ShownPage) => {
       send(question, shown);
@@ -183,16 +213,51 @@ test('a steered message that a stop can still throw away does not count as told'
   expect(await ask('After the stop', as('2'))).toBe(`${CHANGED}\n\nAfter the stop`);
 }, 40_000);
 
-test('a message that stops the turn before it is sent keeps the page it was written at', async () => {
+test('a message that stops the turn before it is sent is told that the page may have changed since', async () => {
   const { ask, send, steer, next, idle } = await chat();
   await ask('First', as('1'));
   send('WAIT', as('1'));
   await next();
   steer('Rather this', as('1'));
-  expect(await next()).toBe(`${OPENED}\n\nRather this`);
+  expect(await next()).toBe(`${CHANGED}\n\nRather this`);
   await idle();
   expect(await ask('And now?', as('1'))).toBe(`${OPENED}\n\nAnd now?`);
 }, 40_000);
+
+test.for([
+  { answer: 'REFUSE', order: ['badly', 'well'], ends: 'end_turn' },
+  { answer: 'REFUSE', order: ['well', 'badly'], ends: 'refusal' },
+  { answer: 'FAIL', order: ['badly', 'well'], ends: 'end_turn' },
+  { answer: 'FAIL', order: ['well', 'badly'], ends: 'cancelled' },
+] as const)(
+  'a page does not count as told when a message about it got $answer and another one was answered well, in the order $order',
+  { timeout: 40_000 },
+  async ({ answer: badAnswer, order, ends }) => {
+    const { ask, send, steer, next, answer, turnEnds } = await chat(
+      {},
+      { steering: 'second-prompt' },
+    );
+    await ask('First', as('1'));
+    send(`WAIT, then ${badAnswer}`, as('2'));
+    await next();
+    steer('WAIT', as('2'));
+    expect(await next()).toBe(`${OPENED}\n\nWAIT`);
+    for (const how of order) await answer(how);
+    expect(await turnEnds(2)).toEqual(['end_turn', ends]);
+    expect(await ask('And now?', as('2'))).toBe(`${CHANGED}\n\nAnd now?`);
+  },
+);
+
+test('an agent that starts over is told that the page may have changed', async () => {
+  const { manager, threadId, ask, send, next, forgetSession } = await chat();
+  await ask('First', as('1'));
+  forgetSession();
+  send('DIE', as('1'));
+  await next();
+  await waitUntil(() => manager.getInfo(threadId)?.status === 'error', 15_000, 'the agent to die');
+  await manager.retryThread(threadId);
+  expect(await ask('And now?', as('1'))).toContain(CHANGED);
+}, 60_000);
 
 test('a stopped, a refused and a slash message do not count as told', async () => {
   const { manager, threadId, ask, send, next, idle } = await chat();

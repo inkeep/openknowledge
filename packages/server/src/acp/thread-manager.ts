@@ -617,7 +617,7 @@ interface ThreadRecord {
   statusSince: number;
   hadUserMessage: boolean;
   agentPage: AgentPage;
-  toldInTurn: { page?: ShownPage };
+  toldInTurn: { page?: ShownPage | 'unknown' };
   untitledTitle: string;
   titleHint?: string;
   newChatSettings?: ResolvedNewChatSettings;
@@ -1162,7 +1162,6 @@ export class AcpThreadManager {
   private readonly threads = new Map<string, ThreadRecord>();
   private readonly projectTrust = new Map<string, 'granted' | 'declined'>();
   readonly submissionScope = crypto.randomUUID();
-  private readonly pagesOfParkedSteers = new WeakMap<SteerMessage, ShownPage>();
   private readonly createSubmissions = new Map<string, CreateSubmission>();
   private readonly closes = new Map<string, Promise<void>>();
   private readonly deletes = new Map<string, Promise<boolean>>();
@@ -4188,6 +4187,7 @@ export class AcpThreadManager {
       record.info.configOptions = null;
     }
     record.sessionId = session.sessionId;
+    if (record.agentPage !== 'nothing-asked') record.agentPage = 'unknown';
     record.sessionReopenFailed = false;
     record.info.resumable = resumableFromCapabilities(init);
     record.envNotePending = true;
@@ -4893,7 +4893,6 @@ export class AcpThreadManager {
         return;
       }
     }
-    if (shownPage !== undefined) this.pagesOfParkedSteers.set(steer, shownPage);
     this.parkAndCancel(t, steer);
   }
 
@@ -4944,14 +4943,16 @@ export class AcpThreadManager {
       () => undefined,
     );
     const answered = written.then(({ answer }) => answer);
-    if (!opensTurn && told !== undefined)
-      void answered.then(
-        (answer) => {
-          const reply = asRecord(answer);
-          if (reply?.kind === 'delivered' || completes(reply?.stopReason)) turn.page = told;
-        },
-        () => undefined,
-      );
+    const countAsTold = (reply?: ReturnType<typeof asRecord>) => {
+      if (told === undefined) return;
+      const answeredWell = reply?.kind === 'delivered' || completes(reply?.stopReason);
+      if (!answeredWell) turn.page = 'unknown';
+      else if (!opensTurn && turn.page !== 'unknown') turn.page = told;
+    };
+    void answered.then(
+      (answer) => countAsTold(asRecord(answer)),
+      () => countAsTold(),
+    );
     return answered;
   }
 
@@ -5910,7 +5911,8 @@ export class AcpThreadManager {
     stop: TurnStop,
   ): void {
     const stopReason = stop.kind === 'stopped' ? stop.stopReason : 'cancelled';
-    if (completes(stopReason) && t.toldInTurn.page !== undefined) t.agentPage = t.toldInTurn.page;
+    const { page } = t.toldInTurn;
+    if (completes(stopReason) && page !== undefined && page !== 'unknown') t.agentPage = page;
     t.toldInTurn = {};
     this.appendTurnEnd(t, before, stopReason);
     this.turnEndedDuringUpdate(t, stopReason === 'cancelled' ? 'cancelled' : 'finished');
@@ -5957,10 +5959,7 @@ export class AcpThreadManager {
       if (this.heldForUpdate) {
         this.holdAtQueueHead(t, before.steer);
       } else if (live) {
-        this.dispatchPrompt(t, {
-          ...before.steer,
-          shownPage: this.pagesOfParkedSteers.get(before.steer),
-        });
+        this.dispatchPrompt(t, before.steer);
         return;
       } else {
         t.info.queue = [{ ...queuedFromSteer(before.steer), held: true }, ...(t.info.queue ?? [])];
