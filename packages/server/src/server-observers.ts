@@ -70,6 +70,7 @@ import {
   withSourceBlocksBeingTypedIn,
 } from './bridge-fragment-only-state.ts';
 import { detectApplyArmDrop } from './bridge-loss-detector.ts';
+import { createBridgeNormalizer } from './bridge-normalizer.ts';
 import { attachQuiescenceTracker } from './bridge-quiescence.ts';
 import {
   assertBridgeInvariant,
@@ -274,6 +275,7 @@ interface TryComputeMapDrivenSpliceArgs {
   readonly documentPath: string | undefined;
   readonly mdastMemo: EditorMdastMemo;
   readonly serializedNewPm: SerializedEditorBody;
+  readonly normalized: (text: string) => string;
   readonly normalizedTarget: string;
   readonly onResidualFallback?: (reason: MapDrivenSpliceFallbackReason) => void;
   readonly telemetry: boolean;
@@ -319,6 +321,7 @@ function tryComputeMapDrivenSplice(
     documentPath,
     mdastMemo,
     serializedNewPm,
+    normalized,
     normalizedTarget,
     onResidualFallback,
     telemetry,
@@ -357,7 +360,7 @@ function tryComputeMapDrivenSplice(
     serializedNewPm,
     reparse: {
       accept: (candidate) =>
-        normalizeBridge(
+        normalized(
           currentText.slice(0, bodyOffset + candidate.spliceStart) +
             candidate.newSlice +
             currentText.slice(bodyOffset + candidate.spliceEnd),
@@ -802,6 +805,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   let lastSyncedYTextBytes = '';
   let textsBesideStandingPage: readonly string[] = [];
   let headWitness: HeadWitness | undefined;
+  const { normalized, forgetAllBut } = createBridgeNormalizer();
   let editCaches:
     | { readonly mdast: EditorMdastMemo; readonly blocks: SerializeBlockMemo }
     | undefined;
@@ -1204,12 +1208,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           }, OBSERVER_SYNC_ORIGIN);
           const applied = ytext.toString();
           if (applied !== expected) {
-            detectObserverAApplyLoss(
-              expected,
-              normalizeBridge(expected),
-              applied,
-              normalizeBridge(applied),
-            );
+            detectObserverAApplyLoss(expected, normalized(expected), applied, normalized(applied));
             return false;
           }
           recordPublicationBaselines(canonical.md);
@@ -1299,8 +1298,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         return !beforePublication;
       }
 
-      const normCurrent = normalizeBridge(currentText);
-      const normMd = normalizeBridge(md);
+      const normCurrent = normalized(currentText);
+      const normMd = normalized(md);
       const inSync = normCurrent === normMd && !edgesDiffer();
       const printBefore =
         inSync && !beforePublication
@@ -1319,7 +1318,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
           opts.__testApplyLossInjector?.(ytext);
         }, OBSERVER_SYNC_ORIGIN);
         const applied = ytext.toString();
-        detectObserverAApplyLoss(md, normMd, applied, normalizeBridge(applied));
+        detectObserverAApplyLoss(md, normMd, applied, normalized(applied));
         telemetry.effect(() => incrementServerObserverFire('a'));
         telemetry.attributes({ 'observer.a.path': 'respaced' });
         recordSettledBaselines(canonical.md);
@@ -1350,7 +1349,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         ytextInSync &&
         canonicalWitnessCoherent &&
         lastSyncedYTextBytes !== lastSyncedCanonicalMd &&
-        normCurrent !== normalizeBridge(lastSyncedCanonicalMd);
+        normCurrent !== normalized(lastSyncedCanonicalMd);
       telemetry.attributes({
         'observer.a.path': ytextInSync
           ? residualMergeEligible
@@ -1383,6 +1382,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
                 documentPath: opts.documentPath,
                 mdastMemo: useEditCaches().mdast,
                 serializedNewPm,
+                normalized,
                 normalizedTarget: normMd,
                 onResidualFallback,
                 telemetry: telemetry.enabled,
@@ -1653,18 +1653,13 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       if (mapDrivenSplice) telemetry.effect(() => incrementMapDrivenSpliceApplied());
 
       const appliedYText = ytext.toString();
-      const normApplied = normalizeBridge(appliedYText);
+      const normApplied = normalized(appliedYText);
       if (mapDrivenSplice && (capturedSplice || mapDrivenSplice.keepsOtherBlockSpelling)) {
         const splicedText =
           currentText.slice(0, mapDrivenSplice.spliceStart) +
           mapDrivenSplice.newSlice +
           currentText.slice(mapDrivenSplice.spliceEnd);
-        detectObserverAApplyLoss(
-          splicedText,
-          normalizeBridge(splicedText),
-          appliedYText,
-          normApplied,
-        );
+        detectObserverAApplyLoss(splicedText, normalized(splicedText), appliedYText, normApplied);
       } else if (mapDrivenSplice || (ytextInSync && !residualMergeEligible)) {
         detectObserverAApplyLoss(md, normMd, appliedYText, normApplied);
       }
@@ -1832,7 +1827,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
       if (
         !pendingSplitBrainRederive &&
-        normalizeBridge(lastSyncedYTextBytes) === normalizeBridge(md) &&
+        normalized(lastSyncedYTextBytes) === normalized(md) &&
         collapseSpacesKeepingBreaks(lastSyncedYTextBytes) === collapseSpacesKeepingBreaks(md) &&
         fencedLinesOf(stripFrontmatter(lastSyncedYTextBytes).body) === fencedLinesOf(body) &&
         !docEdgeRunsDiffer(lastSyncedYTextBytes, md) &&
@@ -2028,6 +2023,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     } finally {
       draining = false;
       transactionsDuringDrain = [];
+      forgetAllBut([lastSyncedYTextBytes, lastSyncedCanonicalMd]);
       if (!didLastWriteFail || !fragmentMutatedSinceConverge) reportSaveHeld(false);
     }
   };
@@ -2270,6 +2266,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     usedAt: () => (editCaches === undefined ? undefined : editCachesUsedAt),
     release: () => {
       editCaches = undefined;
+      forgetAllBut([]);
     },
   });
   convergedFragmentWitnesses.set(doc, () => lastConvergedFragmentMd);
