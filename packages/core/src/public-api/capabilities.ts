@@ -13,6 +13,7 @@ import {
   type BrainMemberChange,
   type BrainMemberChangePermission,
   brainMemberChangePermission,
+  isBrainRoleSelfPromotion,
   losesLastBrainOwner,
 } from './brain-member-decisions.ts';
 import {
@@ -973,10 +974,15 @@ export type BrainMemberCapabilityFacts = {
   readonly roster: readonly BrainAssignment[];
   readonly member: BrainAssignment;
 } & (
-  | { readonly callerCapabilities: BrainCapabilities; readonly callerRole?: never }
+  | {
+      readonly callerCapabilities: BrainCapabilities;
+      readonly actorUserId: string;
+      readonly callerRole?: never;
+    }
   | {
       readonly callerRole: BrainRole;
       readonly callerStanding: BrainStanding;
+      readonly actorUserId?: string;
       readonly callerCapabilities?: never;
     }
 );
@@ -1007,7 +1013,11 @@ export function brainMemberChangeDenial(
   const permission = brainMemberChangePermission(member.role, decided);
   const capabilities =
     facts.callerCapabilities ?? brainRoleCapabilities(facts.callerRole, facts.callerStanding);
-  if (!grantsBrainPermission(capabilities, permission))
+  if (
+    !grantsBrainPermission(capabilities, permission) ||
+    (facts.actorUserId !== undefined &&
+      isBrainRoleSelfPromotion(facts.actorUserId, member, decided))
+  )
     return { reason: INSUFFICIENT_ROLE, permission };
   const others = roster.filter((entry) => entry.userId !== member.userId);
   const after =

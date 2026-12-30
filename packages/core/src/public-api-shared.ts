@@ -87,6 +87,7 @@ export {
   type BrainAssignment,
   brainMemberChangePermission,
   brainOwnership,
+  isBrainRoleSelfPromotion,
   losesLastBrainOwner,
 } from './public-api/brain-member-decisions.ts';
 export {

@@ -2675,6 +2675,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
             callerStanding: state.guestWorkspace ? 'guest' : 'member',
             memberStanding: guest ? 'guest' : 'member',
             callerRole: state.role,
+            actorUserId: signedIn().id,
             roster,
             member,
           }),

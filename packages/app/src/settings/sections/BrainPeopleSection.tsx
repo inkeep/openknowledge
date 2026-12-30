@@ -99,7 +99,6 @@ import { messageContent, namedMessage, type ProseMessage } from '@/lib/named-mes
 import { REASON_COPY } from '@/lib/reason-copy';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
-import { cn } from '@/lib/utils';
 import { ViewerHasNoEffectNote } from '@/settings/kit/raised-access';
 import {
   SettingsActionGroup,
@@ -266,7 +265,13 @@ export function BrainPeopleSection({
           personal={personal}
         />
       )}
-      {!personal && audience.data && <GeneralAccess people={people} audienceRead={audience.data} />}
+      {!personal && audience.data && (
+        <GeneralAccess
+          people={people}
+          audienceRead={audience.data}
+          directMembers={members.data.items}
+        />
+      )}
       <PeopleWithAccess
         people={people}
         members={withRoleChanges(members.data, roleChanges)}
@@ -354,9 +359,11 @@ function useLostBrain(people: PeopleContext) {
 function GeneralAccess({
   people,
   audienceRead,
+  directMembers,
 }: {
   readonly people: PeopleContext;
   readonly audienceRead: AudienceRead;
+  readonly directMembers: readonly BrainMember[];
 }) {
   const { t } = useLingui();
   const [asking, setAsking] = useState<BrainAudience | null>(null);
@@ -475,6 +482,7 @@ function GeneralAccess({
           <MakePrivateDialog
             people={people}
             audienceRead={audienceRead}
+            directMembers={directMembers}
             closed={() => setAsking(null)}
           />
         ) : null}
@@ -620,19 +628,22 @@ function OpenToEveryoneDialog({
   );
 }
 
-const KEEP_LIST_VISIBLE_ROWS = 5;
 const NO_ACCESS = 'none';
 
 function MakePrivateDialog({
   people,
   audienceRead,
+  directMembers,
   closed,
 }: {
   readonly people: PeopleContext;
   readonly audienceRead: AudienceRead;
+  readonly directMembers: readonly BrainMember[];
   readonly closed: () => void;
 }) {
   const { t } = useLingui();
+  const roleLabel = useBrainRoleLabel();
+  const retainedHeadingId = useId();
   const failureMessage = useActionFailure();
   const changed = useAudienceChanged(people, closed);
   const { workspaceName, brainName } = people;
@@ -656,6 +667,10 @@ function MakePrivateDialog({
   const canAddOwner = people.access.allowsAction('brains.members.add', { owner: true });
   const roles = ROLES.filter((role) => role !== 'owner' || canAddOwner);
   const inherited = preview.inheritedMembers.map(({ userId }) => userId);
+  const compareUsers = selfFirstThenName(people.scope.accountId);
+  const retained = directMembers
+    .filter((member) => member.role !== 'owner')
+    .toSorted((a, b) => compareUsers(a.user, b.user));
   const kept = inherited.flatMap((userId) => {
     const role = picked.get(userId)?.role;
     return role === undefined ? [] : [{ userId, role }];
@@ -753,7 +768,7 @@ function MakePrivateDialog({
         })
       }
     >
-      <AlertDialogBody className="-my-4 flex flex-col">
+      <AlertDialogBody className="-my-4 max-h-84 scroll-py-4">
         {inherited.length === 0 ? null : directory.data === undefined ? (
           directory.isError ? null : (
             <p role="status" className="mt-3 flex items-center gap-2 text-muted-foreground">
@@ -762,19 +777,8 @@ function MakePrivateDialog({
             </p>
           )
         ) : (
-          <div
-            className={cn(
-              'mt-3 flex min-h-0 flex-col overflow-hidden rounded-lg border',
-              rows.length > 2 && 'min-h-28',
-            )}
-          >
-            <Table
-              aria-labelledby={headingId}
-              containerClassName={cn(
-                'max-h-84 min-h-0 scroll-py-4 overflow-y-auto',
-                rows.length > KEEP_LIST_VISIBLE_ROWS && 'scroll-fade-mask',
-              )}
-            >
+          <div className="mt-3 overflow-hidden rounded-lg border">
+            <Table aria-labelledby={headingId} containerClassName="overflow-x-visible">
               <TableHeader className="sr-only">
                 <TableRow noHover>
                   <TableHead>
@@ -817,22 +821,56 @@ function MakePrivateDialog({
             </Table>
           </div>
         )}
-        <div className="mt-2 mb-3 flex shrink-0 flex-col gap-2 text-muted-foreground first:mt-3">
+        {retained.length > 0 && (
+          <section
+            aria-labelledby={retainedHeadingId}
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users need a focusable section to scroll it: its rows hold no control, and Safari leaves scroll containers out of the tab order.
+            tabIndex={inherited.length === 0 ? 0 : undefined}
+            className="my-3 rounded-sm focus-visible:outline-hidden focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            <h3 id={retainedHeadingId} className="font-medium">
+              <Trans>People who will keep direct access</Trans>
+            </h3>
+            <ul className="mt-2 flex flex-col gap-2">
+              {retained.map(({ user, role }) => {
+                const name = user.name || user.email || user.id;
+                return (
+                  <li key={user.id} className="flex items-center justify-between gap-3 px-4">
+                    <SettingsPersonCell
+                      avatar={
+                        <PersonRowAvatar
+                          seed={user.email ?? user.id}
+                          name={name}
+                          image={user.image}
+                        />
+                      }
+                      name={name}
+                      tag={null}
+                      detail={user.email ?? ''}
+                    />
+                    <span className="shrink-0 text-muted-foreground">{roleLabel(role)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </AlertDialogBody>
+      <div className="flex shrink-0 flex-col gap-2 text-muted-foreground">
+        <p>
+          <Trans>
+            Files shared directly, or opened to everyone in {renderEntityName(workspaceName)}, stay
+            shared.
+          </Trans>
+        </p>
+        {kept.some((person) => person.role === 'owner') ? (
           <p>
             <Trans>
-              Files shared directly, or opened to everyone in {renderEntityName(workspaceName)},
-              stay shared.
+              Owners can manage the brain's Owners, change who can open it and delete it.
             </Trans>
           </p>
-          {kept.some((person) => person.role === 'owner') ? (
-            <p>
-              <Trans>
-                Owners can manage the brain's Owners, change who can open it and delete it.
-              </Trans>
-            </p>
-          ) : null}
-        </div>
-      </AlertDialogBody>
+        ) : null}
+      </div>
       <AccessReadRetry
         people={people}
         directory={{

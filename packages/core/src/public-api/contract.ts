@@ -2824,7 +2824,7 @@ const addBrainMembers = procedure(
     operationId: 'brains_members_add',
     summary: 'Grant brain access to workspace members',
     description:
-      'Assigns direct `viewer`, `editor`, or `owner` roles to active workspace members and returns each member. New additions may notify recipients. Identical roles stay unchanged; use `brains_members_update` to change an existing role.',
+      'Assigns direct `viewer`, `editor`, or `owner` roles to active workspace members and returns each member. New additions may notify recipients. Identical roles stay unchanged; use `brains_members_update` to change an existing role. With only inherited access you can’t add yourself, and a request that includes you adds nobody.',
   },
   {
     credentials: 'api-client',
@@ -2833,7 +2833,7 @@ const addBrainMembers = procedure(
     effect: 'action',
     mcp: {
       summary:
-        'Grant workspace members Viewer, Editor or Owner access to the whole brain. New additions may notify recipients in the app and by email. Owners can manage Owners, delete or transfer the brain; only Owners grant Owner roles. Identical assignments stay unchanged; to change an existing role, update the member instead. Access can take a moment to apply.',
+        'Grant workspace members Viewer, Editor or Owner access to the whole brain. New additions may notify recipients in the app and by email. Owners can manage Owners, delete or transfer the brain; only Owners grant Owner roles. Identical assignments stay unchanged; to change an existing role, update the member instead. With only inherited access, a request that includes you adds nobody. Access can lag.',
     },
     idempotent: false,
   },
@@ -2850,18 +2850,21 @@ const updateBrainMemberRole = procedure(
     operationId: 'brains_members_update',
     summary: 'Change a brain member’s role',
     description:
-      'Changes a member’s direct brain role using their `etag` as `ifMatch`. Only Owners can change Owner roles, and at least one Owner must remain. Reducing access cancels the member’s pending workspace invitations that include this brain.',
+      'Changes a member’s direct brain role using their `etag` as `ifMatch`. Only Owners can change Owner roles, and at least one Owner must remain. You can lower your own role but not raise it. Reducing access cancels the member’s pending workspace invitations that include this brain.',
   },
   {
     credentials: 'api-client',
-    permission: brainMemberAction('changeRole', brainMemberChangeText),
+    permission: brainMemberAction(
+      'changeRole',
+      `${brainMemberChangeText} Even with the required permission you can’t raise your own role: that \`403\` omits \`data.permission\`, so ask someone else to change it.`,
+    ),
     stability: 'beta',
     ifMatch: 'handler',
     headers: [VERSION_IF_MATCH_HEADER],
     effect: 'update',
     mcp: {
       summary:
-        'Change a direct Viewer, Editor or Owner role using etag from get or list as ifMatch. Only Owners manage Owner roles; Owners can delete or transfer the brain. Reducing a role cancels the recipient’s entire pending workspace invitations that include this brain. Inherited access can remain; at least one Owner must remain. Access can lag.',
+        'Change a direct Viewer, Editor or Owner role using etag from get or list as ifMatch. Only Owners manage Owner roles; Owners can delete or transfer the brain. You can lower your own role but not raise it. Reducing a role cancels the recipient’s entire pending workspace invitations that include this brain. Inherited access can remain; at least one Owner must remain. Access can lag.',
     },
     idempotent: false,
   },

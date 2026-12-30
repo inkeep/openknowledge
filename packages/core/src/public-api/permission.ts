@@ -699,7 +699,7 @@ export function brainMemberAction<const Action extends MemberCapabilityAction>(
         additionallyWhenOwnerInvolved: { object: 'brain', relation: 'can_manage_owners' },
       },
     },
-    text: `Requires \`can_discover\` on the workspace and \`can_share\` on the brain (Owners and Editors). Changes involving an Owner also require \`can_manage_owners\` (Owners only). ${text}\n\n${memberActionHead('brain', action)} A \`403\` response identifies the missing permission in \`data.permission\`.\n\n- ${memberRefusalStatusText(BRAIN_MEMBER_ACTION_REFUSALS[action], BRAIN_MEMBER_REFUSAL_STATUSES)}\n- \`404\` if you lack \`can_view\`.`,
+    text: `Requires \`can_discover\` on the workspace and \`can_share\` on the brain (Owners and Editors). Changes involving an Owner also require \`can_manage_owners\` (Owners only). ${text}\n\n${memberActionHead('brain', action)} When a permission is missing, the \`403\` response names it in \`data.permission\`.\n\n- ${memberRefusalStatusText(BRAIN_MEMBER_ACTION_REFUSALS[action], BRAIN_MEMBER_REFUSAL_STATUSES)}\n- \`404\` if you lack \`can_view\`.`,
   } as const satisfies PublicApiPermission;
 }
 
