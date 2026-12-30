@@ -131,7 +131,7 @@ test('changes that reach the disk after their caller stopped waiting are logged 
   expect(outcomes()).toEqual([]);
   written.resolve(true);
 
-  await vi.waitFor(() => expect(outcomes()).toEqual(['projection-projected-late']));
+  await vi.waitFor(() => expect(outcomes()).toEqual(['commit-projected-late']));
 });
 
 test('a pass that meets a gone folder refuses its caller without claiming a later pass retries', async () => {

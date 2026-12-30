@@ -27,6 +27,7 @@ import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/
 import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { configureTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
 import {
   macFileMetadata,
   markMacFile,
@@ -38,6 +39,7 @@ import {
 import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
 import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { LocalAssetLane } from './asset-lane.ts';
+import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import type { LocalFileSyncPass } from './file-sync.ts';
 import { LocalGitFence } from './git-fence.ts';
 import { LocalProjector } from './projector.ts';
@@ -207,6 +209,7 @@ function git(folder: string, ...args: readonly string[]): string {
 
 function commitAll(folder: string): string {
   git(folder, 'init', '-q');
+  configureTestGitRepository(folder);
   git(folder, 'add', '-A');
   git(folder, 'commit', '-q', '--allow-empty', '-m', 'notes');
   return git(folder, 'rev-parse', 'HEAD');
@@ -506,6 +509,8 @@ test("one watcher report mixing the host's own write with an outside edit takes 
   expect(f.errors).toEqual([]);
 });
 
+const BACKGROUND_SYNC = { timeout: 20_000 };
+
 async function savedInSubfolder() {
   const f = await openFolder({
     'notes/page.md': '# Page\n',
@@ -647,7 +652,7 @@ test('a reported folder that was renamed by letter case only runs a full file sy
   expect(f.runtime.storage.docRegistry.folderGraph().map(({ path }) => path)).toContain('Notes');
 });
 
-test('a page that another program adds beside a page being saved is taken in from its own report', async () => {
+test('a page that another program adds beside a page being saved is taken in from its own report, without a full file sync pass', async () => {
   const f = await savedInSubfolder();
   await writeFile(join(f.folder, 'notes', 'added.md'), '# Added\n');
 
@@ -658,6 +663,29 @@ test('a page that another program adds beside a page being saved is taken in fro
     ok: true,
     content: '# Added\n',
   });
+  await f.writeThroughApp(storedDocumentPath('notes/page.md'), '# Page\n\nTyped again.\n');
+  await f.runtime.files.project();
+  await f.deliver(['update', 'notes'], ['create', 'notes/page.md']);
+  await f.runtime.files.project();
+  expect(f.passes).toHaveLength(f.passesAfterSave);
+  expect(f.errors).toEqual([]);
+});
+
+test('the report of ignore rules that the host saved in a subfolder runs the full file sync pass that applies them', async () => {
+  const f = await openFolder({
+    'notes/.gitignore': 'drafts/\n',
+    'notes/page.md': '# Page\n',
+    'notes/drafts/idea.md': '# Idea\n',
+  });
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(storedDocumentPath('notes/.gitignore'), '# nothing\n');
+  await f.runtime.files.project();
+  expect(await f.read('notes/.gitignore')).toBe('# nothing\n');
+  const passesAfterSave = f.passes.length;
+
+  await f.deliver(['create', 'notes/.gitignore']);
+
+  await expect.poll(() => f.passes.length, BACKGROUND_SYNC).toBeGreaterThan(passesAfterSave);
 });
 
 test('a page saved outside through a temporary file is taken in without a full file sync pass', async () => {
@@ -711,23 +739,310 @@ test('a page keeps its newer text over an older copy saved outside after Git sta
   });
 });
 
-test('an event for a new page beside an edited one runs the full pass that takes both in', async () => {
+const CODE_AND_PAGES = {
+  'note.md': '# Note\n',
+  'src/main.ts': 'export const value = 1;\n',
+  'src/other.ts': 'export const other = 1;\n',
+};
+
+test.each(['in place', 'through a temporary file'] as const)(
+  'a code file saved %s outside is taken in beside an edited page, without a full file sync pass',
+  async (way) => {
+    const f = await openFolder(CODE_AND_PAGES);
+    const id = f.runtime.storage.docRegistry.idForPath(storedDocumentPath('src/main.ts'));
+    const passesAtStart = f.passes.length;
+    const text = 'export const value = 2; // edited\n';
+    await writeFile(join(f.folder, 'note.md'), '# Note\n\nEdited outside.\n');
+    if (way === 'in place') await writeFile(join(f.folder, 'src/main.ts'), text);
+    else {
+      await writeFile(join(f.folder, 'src/main.ts.tmp'), text);
+      await rename(join(f.folder, 'src/main.ts.tmp'), join(f.folder, 'src/main.ts'));
+    }
+
+    await f.deliver(
+      ['update', 'note.md'],
+      ...(way === 'in place' ? [] : ([['delete', 'src/main.ts.tmp']] as const)),
+      ['update', 'src/main.ts'],
+    );
+    await f.runtime.files.project();
+
+    expect(f.passes).toHaveLength(passesAtStart);
+    expect(await f.head(storedDocumentPath('src/main.ts'))).toMatchObject({ content: text });
+    expect(f.runtime.storage.docRegistry.idForPath(storedDocumentPath('src/main.ts'))).toBe(id);
+    expect(await f.head(storedDocumentPath('note.md'))).toMatchObject({
+      content: '# Note\n\nEdited outside.\n',
+    });
+    f.clock.advance(2_000);
+    await f.runtime.files.project();
+    expect(f.passes).toHaveLength(passesAtStart);
+    expect(f.errors).toEqual([]);
+  },
+);
+
+test.for<{
+  change: string;
+  make: (folder: string) => Promise<void>;
+  reported: readonly string[];
+  isPartlyReported?: true;
+}>([
+  {
+    change: 'an edited code file',
+    make: (folder) => writeFile(join(folder, 'src/main.ts'), 'export const value = 2;\n'),
+    reported: ['src/main.ts'],
+  },
+  {
+    change: 'an emptied code file',
+    make: (folder) => writeFile(join(folder, 'src/main.ts'), ''),
+    reported: ['src/main.ts'],
+  },
+  {
+    change: 'a code file that holds a picture now',
+    make: (folder) => writeFile(join(folder, 'src/main.ts'), 'GIF89a\u0000\u0000\u0001'),
+    reported: ['src/main.ts'],
+  },
+  {
+    change: 'a code file moved onto another',
+    make: (folder) => rename(join(folder, 'src/other.ts'), join(folder, 'src/main.ts')),
+    reported: ['src/main.ts', 'src/other.ts'],
+  },
+  {
+    change: 'a page moved onto a code file',
+    make: (folder) => rename(join(folder, 'note.md'), join(folder, 'src/main.ts')),
+    reported: ['src/main.ts', 'note.md'],
+  },
+  {
+    change: 'a renamed code file',
+    make: (folder) => rename(join(folder, 'src/main.ts'), join(folder, 'src/moved.ts')),
+    reported: ['src/main.ts', 'src/moved.ts'],
+  },
+  {
+    change: 'a renamed code file of which only the new name is reported',
+    make: (folder) => rename(join(folder, 'src/main.ts'), join(folder, 'src/moved.ts')),
+    reported: ['src/moved.ts'],
+  },
+  {
+    change: 'a deleted code file',
+    make: (folder) => rm(join(folder, 'src/main.ts')),
+    reported: ['src/main.ts'],
+  },
+  {
+    change: 'a new page',
+    make: (folder) => writeFile(join(folder, 'src/moved.ts'), 'export const fresh = 1;\n'),
+    reported: ['src/moved.ts'],
+  },
+  {
+    change: 'a picture that holds code now',
+    make: (folder) => writeFile(join(folder, 'src/clip.ts'), 'export const clip = 1;\n'),
+    reported: ['src/clip.ts'],
+  },
+  {
+    change: 'a copy of a page whose original is gone',
+    make: async (folder) => {
+      await writeFile(join(folder, 'src/moved.ts'), CODE_AND_PAGES['src/main.ts']);
+      await rm(join(folder, 'src/main.ts'));
+    },
+    reported: ['src/moved.ts'],
+    isPartlyReported: true,
+  },
+  {
+    change: 'a new file that holds a picture',
+    make: (folder) => writeFile(join(folder, 'src/moved.ts'), 'GIF89a\u0000\u0000\u0001'),
+    reported: ['src/moved.ts'],
+  },
+  {
+    change: 'new ignore rules',
+    make: (folder) => writeFile(join(folder, '.gitignore'), 'src/\n'),
+    reported: ['.gitignore'],
+  },
+])(
+  '$change ends the same when an event names it as after a full pass',
+  async ({ make, reported, isPartlyReported }) => {
+    const ends = [];
+    for (const settle of ['full pass', 'event'] as const) {
+      const f = await openFolder({
+        ...CODE_AND_PAGES,
+        'src/clip.ts': 'GIF89a\u0000\u0000\u0001',
+        '.gitignore': '# nothing yet\n',
+      });
+      const { docRegistry } = f.runtime.storage;
+      const names = ['note.md', 'src/main.ts', 'src/other.ts', 'src/moved.ts', 'src/clip.ts'].map(
+        storedDocumentPath,
+      );
+      const ids = names.map((name) => docRegistry.idForPath(name));
+      await make(f.folder);
+      if (settle === 'event') {
+        await f.deliver(...reported.map((relPath) => ['update', relPath] as const));
+        await f.runtime.files.project();
+      }
+      if (settle === 'full pass' || isPartlyReported === true) await f.runtime.files.reconcile();
+      ends.push({
+        pages: await Promise.all(
+          names.map(async (name) => {
+            const head = await f.head(name);
+            return {
+              name,
+              was: ids.indexOf(docRegistry.idForPath(name)),
+              text: head.ok ? head.content : undefined,
+              stored: docRegistry.resolveAssetPath(name)?.sha256,
+            };
+          }),
+        ),
+        errors: f.errors,
+      });
+      await f.close();
+    }
+
+    expect(ends[1]).toEqual(ends[0]);
+  },
+);
+
+test.each(['new.md', 'folder/new.md', 'folder/new.ts'])(
+  'a new page made outside at %s is taken in beside an edited one, without a full file sync pass',
+  async (name) => {
+    const f = await openFolder({ 'note.md': '# Note\n', 'folder/page.md': '# Page\n' });
+    const passesAtStart = f.passes.length;
+    await writeFile(join(f.folder, 'note.md'), '# Note\n\nEdited outside.\n');
+    await writeFile(join(f.folder, name), '# Made outside\n');
+
+    await f.deliver(['update', 'note.md'], ['create', name]);
+    await f.runtime.files.project();
+
+    expect(f.passes).toHaveLength(passesAtStart);
+    expect(await f.head(storedDocumentPath('note.md'))).toMatchObject({
+      content: '# Note\n\nEdited outside.\n',
+    });
+    const id = f.runtime.storage.docRegistry.idForPath(storedDocumentPath(name));
+    expect(id).toBeDefined();
+    expect(await f.head(storedDocumentPath(name))).toMatchObject({ content: '# Made outside\n' });
+    expect(await f.runtime.files.reconcile()).toMatchObject({ accepted: 0, conflicts: [] });
+    expect(f.runtime.storage.docRegistry.idForPath(storedDocumentPath(name))).toBe(id);
+    expect(await f.read(name)).toBe('# Made outside\n');
+    expect(f.errors).toEqual([]);
+  },
+);
+
+test('a new page is looked at once more, in case its program wrote on right after it was read', async () => {
   const f = await openFolder({ 'note.md': '# Note\n' });
   const passesAtStart = f.passes.length;
-  await writeFile(join(f.folder, 'note.md'), '# Note\n\nEdited outside.\n');
   await writeFile(join(f.folder, 'new.md'), '# Made outside\n');
+  await f.deliver(['create', 'new.md']);
+  await f.runtime.files.project();
+  const longer = '# Made outside\n\nWritten right after it.\n';
+  await writeFile(join(f.folder, 'new.md'), longer);
 
-  await f.deliver(['update', 'note.md'], ['create', 'new.md']);
+  f.clock.advance(2_000);
+  await f.runtime.files.project();
+
+  expect(await f.head(storedDocumentPath('new.md'))).toMatchObject({ content: longer });
+  expect(f.passes).toHaveLength(passesAtStart);
+});
+
+test('a page moved onto a new file before that file is read keeps its identity under the new name', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n', 'other.md': '# Other\n' });
+  const { docRegistry } = f.runtime.storage;
+  const id = docRegistry.idForPath(storedDocumentPath('note.md'));
+  await writeFile(join(f.folder, 'new.md'), '# Made outside\n');
+  const { intakeFilter } = f.runtime.project;
+  const snapshot = intakeFilter.createWalkSnapshot;
+  vi.spyOn(intakeFilter, 'createWalkSnapshot').mockImplementationOnce(() => {
+    renameSync(join(f.folder, 'note.md'), join(f.folder, 'new.md'));
+    return snapshot();
+  });
+
+  await f.deliver(['create', 'new.md']);
+  await f.runtime.files.project();
+
+  expect(docRegistry.idForPath(storedDocumentPath('new.md'))).toBe(id);
+  expect(await f.head(storedDocumentPath('new.md'))).toMatchObject({ content: '# Note\n' });
+  expect(docRegistry.idForPath(storedDocumentPath('note.md'))).toBeUndefined();
+});
+
+test
+  .skipIf(probeCaseInsensitiveTmp())
+  .each([
+    { reported: ['folder/Fresh.md', 'folder/fresh.md'] },
+    { reported: ['folder/fresh.md', 'folder/Fresh.md'] },
+    { reported: ['folder/fresh.md'] },
+  ])(
+  'two new pages whose names differ only in letter case both wait when $reported is reported',
+  async ({ reported }) => {
+    const f = await openFolder({ 'folder/page.md': '# Page\n' });
+    const names = ['folder/Fresh.md', 'folder/fresh.md'];
+    for (const name of names) await writeFile(join(f.folder, name), `# ${name}\n`);
+
+    await f.deliver(...reported.map((name) => ['create', name] as const));
+    await f.runtime.files.project();
+
+    const { docRegistry } = f.runtime.storage;
+    expect(names.map((name) => docRegistry.idForPath(storedDocumentPath(name)))).toEqual([
+      undefined,
+      undefined,
+    ]);
+    expect(f.passes.at(-1)?.heldNames?.map(({ relPath }) => relPath)).toEqual(names);
+  },
+);
+
+test.each([
+  { what: 'a page in a new folder', names: ['fresh/new.md'] },
+  { what: 'a page whose name another page has in other letters', names: ['folder/PAGE.md'] },
+  { what: 'a skill', names: ['folder/SKILL.md'] },
+  { what: 'ignore rules', names: ['.gitignore'] },
+  {
+    what: 'more pages than one look takes',
+    names: Array.from({ length: 17 }, (_, n) => `${n}.md`),
+  },
+])('$what made outside is left to the full file sync pass', async ({ names }) => {
+  const f = await openFolder({ 'folder/page.md': '# Page\n' });
+  const passesAtStart = f.passes.length;
+  for (const name of names) {
+    await mkdir(dirname(join(f.folder, name)), { recursive: true });
+    await writeFile(join(f.folder, name), '# Made outside\n');
+  }
+
+  await f.deliver(...names.map((name) => ['create', name] as const));
   await f.runtime.files.project();
 
   expect(f.passes.length).toBeGreaterThan(passesAtStart);
-  expect(await f.head(storedDocumentPath('note.md'))).toMatchObject({
-    content: '# Note\n\nEdited outside.\n',
-  });
-  expect(await f.head(storedDocumentPath('new.md'))).toMatchObject({
-    content: '# Made outside\n',
-  });
 });
+
+test('a new page made outside leaves nothing to project once it is taken in', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n' });
+  const passesAtStart = f.passes.length;
+  await writeFile(join(f.folder, 'new.md'), '# Made outside\n');
+
+  await f.deliver(['create', 'new.md']);
+
+  await vi.waitFor(
+    () =>
+      expect(f.runtime.storage.docRegistry.idForPath(storedDocumentPath('new.md'))).toBeDefined(),
+    BACKGROUND_SYNC,
+  );
+  await vi.waitFor(
+    async () => expect(await f.runtime.files.nothingToProject()).toBeDefined(),
+    BACKGROUND_SYNC,
+  );
+  expect(f.passes).toHaveLength(passesAtStart);
+});
+
+test.skipIf(probeCaseInsensitiveTmp())(
+  'a new page whose name differs only in letter case from a new folder waits like the folder',
+  async () => {
+    const f = await openFolder({ 'folder/page.md': '# Page\n' });
+    await mkdir(join(f.folder, 'folder/fresh.md'));
+    await writeFile(join(f.folder, 'folder/fresh.md/inner.md'), '# Inner\n');
+    await writeFile(join(f.folder, 'folder/Fresh.md'), '# Fresh\n');
+
+    await f.deliver(['create', 'folder/Fresh.md']);
+    await f.runtime.files.project();
+
+    const { docRegistry } = f.runtime.storage;
+    expect(docRegistry.idForPath(storedDocumentPath('folder/Fresh.md'))).toBeUndefined();
+    expect(f.passes.at(-1)?.heldNames?.map(({ relPath }) => relPath)).toEqual([
+      'folder/Fresh.md',
+      'folder/fresh.md',
+    ]);
+  },
+);
 
 test('an event that says a link was deleted removes the link the brain had there', async () => {
   const f = await openFolder({ 'docs/a.md': '# A\n' });
@@ -1153,53 +1468,77 @@ test('a request whose page has a newer edit waiting is answered only once the fi
   expect(await asking).toEqual({ reached: true, fileWhenAnswered: both });
 });
 
-test('a request is answered only once a page that another program put back to an older copy has its saved text again', async () => {
-  const saved = '# Page 3\n\nTyped in the app.\n';
-  const page = 'm/folder-3/page.md';
-  const f = await openFolder(FOLDER_IN_THE_MIDDLE);
-  await f.writeThroughApp(storedDocumentPath(page), saved);
-  await f.runtime.files.project();
-  await f.runtime.files.reconcile();
-  await writeFile(join(f.folder, page), '# Page 3\n');
-  f.clock.advance(3_000);
-  vi.setSystemTime(Date.now() + 3_000);
-  let isQueuedAgain = false;
-  const { requeue } = LocalProjectionJournal;
-  vi.spyOn(LocalProjectionJournal, 'requeue').mockImplementation((...args) => {
-    isQueuedAgain = true;
-    f.letAnEarlyWriteFallDue();
-    return requeue(...args);
-  });
-  const { drain } = LocalProjector.prototype;
-  let writtenBesideIt = false;
-  vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(async function (
-    this: LocalProjector,
-    options,
-  ) {
-    if (options?.scope !== 'pages') return drain.call(this, options);
-    if (!isQueuedAgain) return { settled: 0, conflicts: [] };
-    writtenBesideIt = true;
-    return drain.call(this, {
-      ...options,
-      skip: (relPath) => relPath === page || options.skip?.(relPath) === true,
+test.each([
+  { what: 'the text it was asked about', newer: undefined },
+  { what: 'an edit made after the request', newer: '# Page 3\n\nTyped after the request.\n' },
+])(
+  'a request is answered only once a page that another program put back to an older copy holds $what again',
+  async ({ newer }) => {
+    const page = 'm/folder-3/page.md';
+    const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+    const { db } = f.runtime.project;
+    const saved = '# Page 3\n\nTyped in the app.\n';
+    await f.writeThroughApp(storedDocumentPath(page), saved);
+    await f.runtime.files.project();
+    await f.runtime.files.reconcile();
+    await writeFile(join(f.folder, page), '# Page 3\n');
+    f.clock.advance(3_000);
+    vi.setSystemTime(Date.now() + 3_000);
+    let isQueuedAgain = false;
+    const { requeue } = LocalProjectionJournal;
+    vi.spyOn(LocalProjectionJournal, 'requeue').mockImplementation((...args) => {
+      isQueuedAgain = true;
+      f.letAnEarlyWriteFallDue();
+      return requeue(...args);
     });
-  });
-  let asking: Promise<{ reached: boolean; fileWhenAnswered: string }> | undefined;
-  onceTheWalkReaches(f, {
-    m: () => {
-      asking = (async () => {
+    const { drain, recoverOwnedPublications } = LocalProjector.prototype;
+    let writtenBesideIt = false;
+    vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(async function (
+      this: LocalProjector,
+      options,
+    ) {
+      if (options?.scope !== 'pages') return drain.call(this, options);
+      if (!isQueuedAgain) return { settled: 0, conflicts: [] };
+      writtenBesideIt = true;
+      return drain.call(this, {
+        ...options,
+        skip: (relPath) => relPath === page || options.skip?.(relPath) === true,
+      });
+    });
+    let asking: Promise<{ reached: boolean; fileWhenAnswered: string }> | undefined;
+    vi.spyOn(LocalProjector.prototype, 'recoverOwnedPublications').mockImplementationOnce(
+      async function (this: LocalProjector, options) {
         await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nSaved by an agent.\n');
-        const reached = await f.runtime.files.committedReachesDisk(30_000);
-        return { reached, fileWhenAnswered: await f.read(page) };
-      })();
-    },
-  });
+        const isAsked = Promise.withResolvers<void>();
+        const { query } = db;
+        const queries = vi.spyOn(db, 'query').mockImplementation(async (text, parameters) => {
+          const result = await query.call(db, text, parameters);
+          if (text.includes('MAX(operation_id)')) isAsked.resolve();
+          return result as never;
+        });
+        asking = f.runtime.files.committedReachesDisk(30_000).then(async (reached) => ({
+          reached,
+          fileWhenAnswered: await f.read(page),
+        }));
+        await isAsked.promise;
+        queries.mockRestore();
+        if (newer !== undefined) {
+          await f.writeThroughApp(storedDocumentPath(page), newer);
+          await db.query(
+            'UPDATE local_projection_obligations SET settled_at = ? WHERE rel_path = ? AND settled_at IS NULL',
+            [Date.now(), page],
+          );
+        }
+        return recoverOwnedPublications.call(this, options);
+      },
+    );
 
-  await f.runtime.files.reconcile();
+    await f.runtime.files.reconcile();
 
-  expect(writtenBesideIt).toBe(true);
-  expect(await asking).toEqual({ reached: true, fileWhenAnswered: saved });
-});
+    expect(writtenBesideIt).toBe(true);
+    expect(await asking).toEqual({ reached: true, fileWhenAnswered: newer ?? saved });
+  },
+);
 
 test('attachments that a pass takes in leave nothing to project once it has ended', async () => {
   const f = await openFolder({ 'note.md': '# Note\n' });
@@ -1628,6 +1967,45 @@ test('an open page whose file is the moved file of another page waits until the 
   expect(await whenTheWalkStarts).toMatchObject({ content: '# Note\n' });
   expect(await f.head(storedDocumentPath('note.md'))).toMatchObject({ content: '# Other\n' });
   expect(f.runtime.storage.docRegistry.idForPath(storedDocumentPath('other.md'))).toBeUndefined();
+});
+
+test('a page that the pass wrote and another program then moved and broke gets its recovery copy in the same pass', async () => {
+  const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+  const { drain } = LocalProjector.prototype;
+  let isMoved = false;
+  vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(async function (
+    this: LocalProjector,
+    options,
+  ) {
+    const drained = await drain.call(this, options);
+    if (options?.scope === 'pages' && drained.settled > 0 && !isMoved) {
+      isMoved = true;
+      await writeFile(join(f.folder, 'a-note.md'), Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0a]));
+      await rename(join(f.folder, 'a-note.md'), join(f.folder, 'z/moved.md'));
+    }
+    return drained;
+  });
+  const { recoverOwnedPublications } = LocalProjector.prototype;
+  vi.spyOn(LocalProjector.prototype, 'recoverOwnedPublications').mockImplementationOnce(
+    async function (this: LocalProjector, options) {
+      await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nSaved.\n');
+      return recoverOwnedPublications.call(this, options);
+    },
+  );
+  onceTheWalkReaches(
+    f,
+    Object.fromEntries(
+      Array.from({ length: 20 }, (_, i) => [`m/folder-${i}`, f.letAnEarlyWriteFallDue]),
+    ),
+  );
+
+  await f.runtime.files.reconcile();
+
+  expect(isMoved).toBe(true);
+  const { rows } = await f.runtime.project.db.query(
+    "SELECT rel_path FROM recovery_version WHERE reason = 'invalid-utf8'",
+  );
+  expect(rows).toEqual([{ rel_path: 'z/moved.md' }]);
 });
 
 test.each([

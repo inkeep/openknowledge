@@ -167,6 +167,7 @@ import {
   type InventoryReuse,
   inventoryImportedDocBatches,
   inventoryImportedDocs,
+  isGitignore,
   LOCAL_DISK_NAME_RULES,
   NO_BYTES,
   type RootIdentity,
@@ -392,6 +393,10 @@ const EARLY_WRITE_INTERVAL_MS = 250;
 const FAILED_PASS_RETRIES_MS: readonly number[] = [1_000, 5_000];
 const REPORTED_PATHS_LIMIT = 64;
 const EDITED_PAGES_LIMIT = 16;
+const TAKEN_IN_ALONE: ReadonlySet<ReturnType<typeof lexicalDocClass>> = new Set([
+  'markdown',
+  'editable-text',
+]);
 const EDITED_PAGE_BUDGET_MS = 5_000;
 export const BASE_SEQS_TEXT = 'SELECT doc_id, seq FROM base_content WHERE workspace_id = ?';
 const UNPUBLISHED_SEQS_TEXT = `SELECT operation_id FROM local_projection_obligations
@@ -481,7 +486,7 @@ interface SaveDuringPass {
 
 interface CheckedFolder {
   readonly identity: FolderIdentity;
-  readonly names: ReadonlySet<string>;
+  readonly names: Set<string>;
 }
 
 interface CommittedSoFar {
@@ -645,7 +650,7 @@ interface ObservedEvents {
   count: number;
 }
 
-function lastingNames(names: readonly string[]): ReadonlySet<string> {
+function lastingNames(names: readonly string[]): Set<string> {
   return new Set(names.filter((name) => !ATOMIC_TEMP_PATH_RE.test(name)));
 }
 
@@ -1682,8 +1687,12 @@ export class LocalFileSync {
                       WHERE requeued.binding_id = written.binding_id
                         AND requeued.doc_id = written.doc_id
                         AND requeued.operation_id > written.operation_id
-                        AND requeued.epoch = written.epoch AND requeued.seq = written.seq
-                        AND requeued.path_revision = written.path_revision)), 0))
+                        AND (requeued.epoch, requeued.seq, requeued.path_revision) = (
+                          SELECT epoch, seq, path_revision FROM local_projection_obligations previous
+                          WHERE previous.binding_id = requeued.binding_id
+                            AND previous.doc_id = requeued.doc_id
+                            AND previous.operation_id < requeued.operation_id
+                          ORDER BY previous.operation_id DESC LIMIT 1))), 0))
             LIMIT 1`,
             [bindingId, committed?.operationId ?? null, committed?.operationId ?? null],
           ).rows.length > 0 ||
@@ -1892,15 +1901,17 @@ export class LocalFileSync {
       return false;
     const decisions = new Map<string, Parameters<WatcherDecisionRecorder>[0]>();
     const edited: string[] = [];
+    const added: string[] = [];
     for (const relPath of relPaths) {
-      if (ATOMIC_TEMP_PATH_RE.test(relPath)) continue;
-      if (await this.#onlyOurSaveChanged(relPath, savedFolders)) {
-        decisions.set(relPath, 'self-write-skip');
-        continue;
-      }
+      if (ATOMIC_TEMP_PATH_RE.test(relPath) || savedFolders.has(relPath)) continue;
       const change = await this.#reportedChange(relPath);
       if (change === 'other') return false;
       if (change === 'came-and-went') continue;
+      if (change === 'new') {
+        if (added.length === EDITED_PAGES_LIMIT) return false;
+        added.push(relPath);
+        continue;
+      }
       const own = (await this.#ownWriteDecisions([relPath], savedFolders))?.get(relPath);
       if (own !== undefined) decisions.set(relPath, own);
       else if (current.standing.has(change.pageId) || edited.length === EDITED_PAGES_LIMIT)
@@ -1908,6 +1919,16 @@ export class LocalFileSync {
       else edited.push(relPath);
     }
     const taken = new Set<string>();
+    if (added.length > 0) this.#options.filter.refresh?.();
+    for (const relPath of added) {
+      if (!(await this.#takeInNewPage(relPath))) return false;
+      taken.add(relPath);
+      this.#checkedFolders.get(posix.dirname(relPath))?.names.add(posix.basename(relPath));
+    }
+    for (const folder of savedFolders) {
+      if (!(await this.#onlyOurSaveChanged(folder, savedFolders))) return false;
+      decisions.set(folder, 'self-write-skip');
+    }
     for (const relPath of edited) {
       const deadline = performance.now() + EDITED_PAGE_BUDGET_MS;
       const intake = await this.#takeIn(documentPathOfFile(relPath), deadline, 'watcher');
@@ -1949,16 +1970,15 @@ export class LocalFileSync {
         record,
       );
     }
-    if (edited.length > 0) {
-      const absolute = edited.map((relPath) => join(root.path, relPath));
-      this.#wakeAfter(RACY_READ_FOLLOW_UP_MS, () => this.#examineChanges(absolute));
-    }
+    const readJustNow = [...added, ...edited].map((relPath) => join(root.path, relPath));
+    if (readJustNow.length > 0)
+      this.#wakeAfter(RACY_READ_FOLLOW_UP_MS, () => this.#examineChanges(readJustNow));
     return true;
   }
 
   async #reportedChange(
     relPath: string,
-  ): Promise<{ readonly pageId: string } | 'came-and-went' | 'other'> {
+  ): Promise<{ readonly pageId: string } | 'new' | 'came-and-went' | 'other'> {
     const { db, bindingId, root, storage } = this.#options;
     const path = join(root.path, relPath);
     const onDisk = await lstat(path, { bigint: true }).catch((error: unknown) => {
@@ -1974,7 +1994,14 @@ export class LocalFileSync {
           WHERE m.workspace_id = ? AND m.rel_path = ? AND d.deleted_at IS NULL`,
           [binding.workspaceId, relPath],
         ).rows;
-        if (onDisk !== undefined) return { pages, isKnown: true };
+        const folder = posix.dirname(relPath);
+        const isFolderKnown =
+          folder === '.' ||
+          tx.query(
+            'SELECT 1 FROM local_projected_folders WHERE binding_id = ? AND rel_path = ? LIMIT 1',
+            [bindingId, folder],
+          ).rows.length > 0;
+        if (onDisk !== undefined) return { isFolderKnown, pages, isKnown: true };
         const isLink =
           CustodyStore.fromTransaction(tx).symlinks.read(binding.workspaceId, relPath) !== null;
         const isFolder = tx
@@ -1984,6 +2011,7 @@ export class LocalFileSync {
           )
           .rows.some((folder) => portablePathKey(folder.rel_path) === portablePathKey(relPath));
         return {
+          isFolderKnown,
           pages,
           isKnown: isLink || isFolder || this.recordsFileAt(tx, relPath, undefined),
         };
@@ -1993,19 +2021,76 @@ export class LocalFileSync {
     if (recorded === undefined) return 'other';
     if (onDisk === undefined)
       return recorded.isKnown || this.#isUntrackedName(relPath) ? 'other' : 'came-and-went';
+    if (
+      !onDisk.isFile() ||
+      onDisk.nlink !== 1n ||
+      isDatalessFile(path) ||
+      !TAKEN_IN_ALONE.has(lexicalDocClass(relPath)) ||
+      isGitignore(relPath) ||
+      posix.basename(relPath) === SKILL_MANIFEST ||
+      this.#options.holdIntake?.(relPath) === true
+    )
+      return 'other';
     const [page, ...others] = recorded.pages;
-    return page !== undefined &&
-      others.length === 0 &&
-      onDisk.isFile() &&
-      onDisk.nlink === 1n &&
-      !isDatalessFile(path) &&
-      lexicalDocClass(relPath) === 'markdown' &&
-      posix.basename(relPath) !== SKILL_MANIFEST &&
-      this.#options.holdIntake?.(relPath) !== true &&
+    if (page === undefined) return recorded.isFolderKnown ? 'new' : 'other';
+    return others.length === 0 &&
       this.#options.holdDocument?.(page.doc_id) !== true &&
       storage.docRegistry.pathForId(parseDocId(page.doc_id)) === documentPathOfFile(relPath)
       ? { pageId: page.doc_id }
       : 'other';
+  }
+
+  async #takeInNewPage(relPath: string): Promise<boolean> {
+    const { bindingId, db, embeds, gitFence, outsideWrites, projector, root, storage } =
+      this.#options;
+    if (storage.docRegistry.resolveAssetPath(relPath) !== undefined) return false;
+    await this.#assertRoot();
+    await this.#assertLockSaved();
+    const path = documentPathOfFile(relPath);
+    const binding = (
+      await db.query<{ generation: string; binding_epoch: number; brain_id: string }>(
+        "SELECT generation, binding_epoch, brain_id FROM local_projection_bindings WHERE binding_id = ? AND state = 'active'",
+        [bindingId],
+      )
+    ).rows[0];
+    if (binding === undefined) return false;
+    const workspaceId = `${bindingId}:${binding.generation}:${binding.binding_epoch}`;
+    const { operationId } = await this.#committedSoFar();
+    const file = await this.#inventoryDocument(
+      path,
+      undefined,
+      relPath,
+      workspaceId,
+      async () => new Map(),
+    );
+    if (typeof file === 'string' || !inImportScope(file, false)) return false;
+    if (await this.#isFileOfPage(workspaceId, `${file.device}:${file.inode}`, file.birthNs))
+      return false;
+    if ((await projector.admitPublicationDestination(file, undefined)).kind !== 'unrelated')
+      return false;
+    if (gitFence?.unchanged() === false || (await changedSinceInventory(root, file))) return false;
+    const created = await createLocalFile(
+      storage,
+      {
+        bindingId,
+        generation: binding.generation,
+        bindingEpoch: binding.binding_epoch,
+        projectId: binding.brain_id,
+        ...this.#writerField(),
+        ...this.#creditField(),
+      },
+      root.path,
+      file,
+      embeds,
+      operationId,
+    );
+    if (typeof created !== 'number') return false;
+    const docId = storage.docRegistry.idForPath(path);
+    if (docId !== undefined) outsideWrites?.rememberNewFile(file, { workspaceId, docId });
+    if (this.#options.recordWatcherDecision !== undefined)
+      this.#ingested.set(relPath, file.signature);
+    this.#options.onNamespaceChange?.({ kind: 'created', path });
+    return true;
   }
 
   arrivingFiles(): ReadonlySet<string> {
@@ -2076,7 +2161,7 @@ export class LocalFileSync {
     const pages: string[] = [];
     for (const relPath of relPaths) {
       if (ATOMIC_TEMP_PATH_RE.test(relPath)) continue;
-      if (isPagePath(relPath)) pages.push(relPath);
+      if (lexicalDocClass(relPath) !== undefined && !isGitignore(relPath)) pages.push(relPath);
       else if (await this.#onlyOurSaveChanged(relPath, savedFolders))
         decisions.set(relPath, 'self-write-skip');
       else return undefined;
@@ -2715,12 +2800,17 @@ export class LocalFileSync {
 
   async #inventoryDocument(
     path: DocumentPath,
-    id: DocId,
+    id: DocId | undefined,
     target: string,
     workspaceId: string,
     mappingsByDoc: () => Promise<ReadonlyMap<string, DocMappingRow>>,
   ): Promise<ImportedFile | 'absent' | 'unstable'> {
     const { root, storage, filter } = this.#options;
+    const names = new InventoryNames();
+    const isRival = (relPath: string): boolean =>
+      id === undefined &&
+      relPath !== path &&
+      names.of(relPath).namespaceKey === names.of(target).namespaceKey;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         let current: ImportedFile | undefined;
@@ -2731,10 +2821,13 @@ export class LocalFileSync {
           {
             wasReadAsIgnoreFile: (path) => view.wasReadAsIgnoreFile?.(path) === true,
             isSkillFolderFile: (path) => view.isSkillFolderFile?.(path) === true,
-            isExcluded: (relPath) => relPath !== path || view.isExcluded(relPath),
-            isDirExcluded: (path) => !target.startsWith(`${path}/`) || view.isDirExcluded(path),
+            isExcluded: (relPath, options) =>
+              (relPath !== path && !isRival(relPath)) || view.isExcluded(relPath, options),
+            isDirExcluded: (path) =>
+              !(target.startsWith(`${path}/`) || isRival(path)) || view.isDirExcluded(path),
           },
           {
+            names,
             encoding: 'bytes',
             holdAlias: async (path, entry) =>
               (await ownedPublicationAliasDocId(
@@ -3315,17 +3408,28 @@ export class LocalFileSync {
   }
 
   async #couldBeMovedPage(workspaceId: string, relPath: string): Promise<boolean> {
-    const { root, db } = this.#options;
-    const file = await lstat(join(root.path, relPath), { bigint: true }).catch(() => undefined);
+    const file = await lstat(join(this.#options.root.path, relPath), { bigint: true }).catch(
+      () => undefined,
+    );
     if (file === undefined) return true;
-    const { rows } = await db.query<{ file_birth: string | null }>(
+    return this.#isFileOfPage(
+      workspaceId,
+      `${file.dev}:${file.ino}`,
+      file.birthtimeNs > 0n ? String(file.birthtimeNs) : null,
+    );
+  }
+
+  async #isFileOfPage(
+    workspaceId: string,
+    identity: string,
+    birth: string | null,
+  ): Promise<boolean> {
+    const { rows } = await this.#options.db.query<{ file_birth: string | null }>(
       `SELECT m.file_birth FROM doc_mapping m JOIN docs d ON d.doc_id = m.doc_id
        WHERE m.workspace_id = ? AND m.file_identity = ? AND d.deleted_at IS NULL`,
-      [workspaceId, `${file.dev}:${file.ino}`],
+      [workspaceId, identity],
     );
-    return rows.some(({ file_birth }) =>
-      birthsAgree(file_birth, file.birthtimeNs > 0n ? String(file.birthtimeNs) : null),
-    );
+    return rows.some(({ file_birth }) => birthsAgree(file_birth, birth));
   }
 
   async #projectDocument(
@@ -4377,6 +4481,7 @@ export class LocalFileSync {
           if (mapping === undefined) continue;
           const written = custody.readMapping({ workspaceId, docId: mapping.doc_id });
           mapping.file_identity = written?.fileIdentity ?? null;
+          pageFiles.add(mapping.file_identity);
           mapping.file_birth = written?.fileBirth ?? null;
         }
       });
@@ -4398,7 +4503,7 @@ export class LocalFileSync {
     const directories = new Set<string>();
     const directoryIdentities = new Map<string, FolderIdentity>();
     const directoryListings = new Map<string, ReadonlySet<string>>();
-    const directoryNames = new Map<string, ReadonlySet<string>>();
+    const directoryNames = new Map<string, Set<string>>();
     const hiddenNames = new Map<string, Promise<readonly string[]>>();
     const abandonedNames = new Set<string>();
     const hiddenNamesIn = (folder: string): Promise<readonly string[]> => {
@@ -4406,14 +4511,14 @@ export class LocalFileSync {
       hiddenNames.set(folder, names);
       return names;
     };
-    const pageFilesAtStart = new Set(
+    const pageFiles = new Set(
       mappings.flatMap(({ deleted_at, file_identity }) =>
         deleted_at === null ? [file_identity] : [],
       ),
     );
     const ownedOrDocument = (file: ImportedFile): boolean =>
       byPath.get(file.relPath)?.deleted_at === null ||
-      pageFilesAtStart.has(`${file.device}:${file.inode}`) ||
+      pageFiles.has(`${file.device}:${file.inode}`) ||
       inImportScope(file, false);
     const held = new Set<string>();
     const excluded = new Map<string, string>();

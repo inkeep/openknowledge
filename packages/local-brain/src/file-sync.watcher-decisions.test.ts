@@ -221,9 +221,10 @@ test('a pass that fails keeps its unrecorded events for the next pass and record
   target = f.docId(storedDocumentPath('z.md'));
   expect(target).toBeDefined();
   await writeFile(join(f.folder, 'z.md'), '# Z\n\nEdited outside.\n');
-  await writeFile(join(f.folder, 'new.md'), '# Made outside\n');
+  await mkdir(join(f.folder, 'fresh'));
+  await writeFile(join(f.folder, 'fresh/new.md'), '# Made outside\n');
 
-  await f.deliver('a.md', 'z.md', 'new.md');
+  await f.deliver('a.md', 'z.md', 'fresh/new.md');
   await f.failed;
   expect(f.errors).toEqual([expect.objectContaining({ message: 'Resident publication failed' })]);
   expect(f.about('z.md')).toEqual([]);

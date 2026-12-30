@@ -8,6 +8,7 @@ import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings'
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { configureTestGitRepository } from '../../../test-support/configure-git-fixture.test-helper.ts';
 import { holdFirstOpenCheck } from './first-open-window.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
 
@@ -233,6 +234,7 @@ test('a pull reaches every open page before the check walks the folder', async (
   await writeFile(join(folder, '.openknowledge', 'config.yml'), '');
   await writeAll('# Page\n');
   git(folder, 'init', '-q', '-b', 'main');
+  configureTestGitRepository(folder);
   git(folder, 'add', '.');
   git(folder, 'commit', '-q', '-m', 'before');
   await writeAll('# Page\n\nPulled.\n');

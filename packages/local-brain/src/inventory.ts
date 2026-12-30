@@ -483,7 +483,7 @@ const NOT_ABOUT_THE_ENTRY: ReadonlySet<string> = new Set([
 const UNDECODED_NAME = '\uFFFD';
 const NOT_FETCHED_BY_WINDOWS = 'UNKNOWN';
 
-function isGitignore(relPath: string): boolean {
+export function isGitignore(relPath: string): boolean {
   return basename(relPath).toLowerCase() === '.gitignore';
 }
 
