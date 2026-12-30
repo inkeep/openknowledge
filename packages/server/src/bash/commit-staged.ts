@@ -436,6 +436,7 @@ function editedUpdate(
 ): StagedUpdate {
   const source = page.getText('source');
   const base = source.toString();
+  const readState = Y.encodeStateVector(page);
   let anchors: InsertionAnchor[] = [];
   source.observe((event) => {
     anchors = insertionAnchors(event);
@@ -449,7 +450,7 @@ function editedUpdate(
   return {
     update,
     insertionAnchors: appends ? [] : anchors,
-    rewrite: appends ? undefined : { base, text },
+    rewrite: appends ? undefined : { base, text, readState },
   };
 }
 

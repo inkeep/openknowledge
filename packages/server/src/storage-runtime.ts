@@ -41,6 +41,7 @@ export {
   visibleCredit,
   withContributorReader,
 } from './identity/visible-contributor.ts';
+export { leavesLettersWithoutPlace, mergeInPieces } from './letters-without-place.ts';
 export {
   blockId,
   changedSince,

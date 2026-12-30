@@ -1,5 +1,9 @@
 import { alignmentBudget, alignTokens } from '@inkeep/openknowledge-core/bridge';
-import { wordsWithBlankBefore as words } from '@inkeep/openknowledge-server/storage-runtime';
+import {
+  leavesLettersWithoutPlace,
+  mergeInPieces,
+  wordsWithBlankBefore as words,
+} from '@inkeep/openknowledge-server/storage-runtime';
 import * as Y from 'yjs';
 
 const hasWord = (token: string) => /[\p{L}\p{N}]/u.test(token);
@@ -197,7 +201,7 @@ function judgeChanges(base: string, current: string, text: string, merged: strin
 export function judgeRewrite(
   page: Y.Doc,
   update: Uint8Array,
-  { base, text }: { base: string; text: string },
+  { base, text, readState }: { base: string; text: string; readState: Uint8Array },
   name: string,
 ): JoinedPage {
   const current = page.getText('source').toString();
@@ -205,11 +209,11 @@ export function judgeRewrite(
   const copy = new Y.Doc();
   try {
     Y.applyUpdate(copy, Y.encodeStateAsUpdate(page));
-    Y.applyUpdate(copy, update);
+    const pieces = mergeInPieces(copy, update, readState);
     const merged = copy.getText('source').toString();
-    return inventsNumber(current, text, merged, /\.csv$/i.test(name))
-      ? 'damaged'
-      : judgeChanges(base, current, text, merged);
+    if (inventsNumber(current, text, merged, /\.csv$/i.test(name))) return 'damaged';
+    const joined = judgeChanges(base, current, text, merged);
+    return joined === 'unclear' && leavesLettersWithoutPlace(pieces) ? 'damaged' : joined;
   } finally {
     copy.destroy();
   }
