@@ -26,6 +26,7 @@ import { expect, onTestFinished, test, vi } from 'vitest';
 import { ossHostOrigin } from '../../brain/cli-install-kind.ts';
 import { admitOssCli } from '../../brain/oss-admission.ts';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
+import { renderDiscoverySkill } from '../../integrations/discovery-skill-index.ts';
 import { createHostHome } from '../testing/host-process.test-helper.ts';
 import { startedForCall } from './holds.ts';
 import { openHostLog } from './host-log.ts';
@@ -513,6 +514,11 @@ test.each(['serve', 'build'] as const)(
     });
     if (build.kind !== 'checked') throw new Error(build.message);
     writeFileSync(join(main, 'desktop-build.json'), build.bytes);
+    const skill = join(home.home, '.claude/skills/openknowledge-oss/SKILL.md');
+    mkdirSync(dirname(skill), { recursive: true });
+    const earlier =
+      '---\nname: openknowledge-oss\ndescription: Notes\nmetadata:\n  openknowledge-channel: cloud\n---\nEarlier steps\n';
+    writeFileSync(skill, renderDiscoverySkill(earlier, [], [], undefined));
     const options = inProcessHost(home.home);
     const host = await runBackgroundHost({
       ...options,
@@ -526,6 +532,7 @@ test.each(['serve', 'build'] as const)(
     });
     if (typeof host === 'string') throw new Error(host);
     onTestFinished(() => host.stop('stop'));
+    expect(readFileSync(skill, 'utf8')).toContain('# OpenKnowledge-OSS');
     const client = await connectControlSocket(host.paths.controlSocketPath, {
       unprovenForTest: true,
       client: 'app',

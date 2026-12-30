@@ -59,6 +59,7 @@ function removeTempDir(dir: string): void {
 function copyBundleContents(sourceDir: string, targetDir: string): void {
   mkdirSync(targetDir, { recursive: true });
   for (const entry of readdirSync(sourceDir, { withFileTypes: true })) {
+    if (entry.name === '_changelog.md') continue;
     const source = join(sourceDir, entry.name);
     const target = join(targetDir, entry.name);
     if (entry.isDirectory()) {

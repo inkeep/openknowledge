@@ -1127,6 +1127,7 @@ export async function runBackgroundHost(
   const credentials =
     syncFrontDoor && createHostBrainCredentials({ frontDoor: syncFrontDoor, log });
   const refreshDiscoverySkill = discoverySkillRefresher(paths.home, log, channel);
+  if (channel === 'oss') refreshDiscoverySkill();
   const sync = credentials
     ? startHostSync({
         channel,

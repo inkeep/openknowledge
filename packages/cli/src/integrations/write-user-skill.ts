@@ -130,7 +130,7 @@ export function writeUserSkill(
     for (path of targets.values())
       action = replaceBundleDir(resolveBundledSkillDir('discovery'), path, (text) => {
         const shipped = discoverySkillTextFor(text, product);
-        return oss ? shipped : renderDiscoverySkill(shipped, [], [], undefined);
+        return renderDiscoverySkill(shipped, [], [], undefined);
       });
     if (!oss) {
       if (cached?.kind === 'complete') refreshDiscoverySkill(home, skillRefreshLog(home));

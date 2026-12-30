@@ -79,15 +79,30 @@ export interface DiscoverySkillRefreshEntry {
 
 const SKILL_CHANGELOG = '_changelog.md';
 
+const PRE_STAMP_OSS_SKILL_MD_SHA256 = new Set([
+  'd448802ac8acffeb3f560ba7d9aea428a20cdc9da28eff9a16ad0f26b70f686a',
+  'e6a8874a4ccd9596d7a612e3bb395779b14f774d30f22f4ab40c4811f32e973e',
+  'b3fd43df8c5df01ca57bcc3f25bd8b73993842ffd573b80008b65fd816c8dbcc',
+]);
+
 const OWNED_METADATA_KEYS = new Set([DISCOVERY_BASE_HASH_KEY, DISCOVERY_ACCOUNT_KEY]);
 
 function normalized(text: string): string {
   return text.replace(/\r\n/g, '\n');
 }
 
+function sha256(text: string): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
 export function discoverySkillBaseHash(text: string): string | undefined {
-  const record = parseFrontmatterRecord(normalized(text));
+  const source = normalized(text);
+  const record = parseFrontmatterRecord(source);
   if (record === null) return undefined;
+  if (record.name === CHANNEL_PRODUCTS.oss.discoverySkillDirName)
+    return sha256(
+      source.replace(/^metadata:\n {2}openknowledge-base-hash: [a-f0-9]{64}\n/m, 'metadata:\n'),
+    );
   const { description: _description, metadata, ...rest } = record;
   const kept =
     typeof metadata === 'object' && metadata !== null && !Array.isArray(metadata)
@@ -95,12 +110,12 @@ export function discoverySkillBaseHash(text: string): string | undefined {
           Object.entries(metadata).filter(([key]) => !OWNED_METADATA_KEYS.has(key)),
         )
       : metadata;
-  const base = JSON.stringify([rest, kept ?? null, stripFrontmatter(normalized(text)).body]);
-  return createHash('sha256').update(base).digest('hex');
+  const base = JSON.stringify([rest, kept ?? null, stripFrontmatter(source).body]);
+  return sha256(base);
 }
 
 function discoveryAccountTag(account: string): string {
-  return createHash('sha256').update(account).digest('hex').slice(0, 16);
+  return sha256(account).slice(0, 16);
 }
 
 function metadataOf(text: string): Record<string, unknown> {
@@ -130,6 +145,9 @@ export function renderDiscoverySkill(
     !METADATA_LINE.test(source)
   )
     throw new Error('The bundled discovery skill has no description or metadata block.');
+  const stamp = `  ${DISCOVERY_BASE_HASH_KEY}: ${baseHash}`;
+  if (record?.name === CHANNEL_PRODUCTS.oss.discoverySkillDirName)
+    return source.replace(METADATA_LINE, () => `metadata:\n${stamp}\n`);
   const withFolders = withSyncedFolders(
     description,
     folders.map(({ folder, projectId: brainId }) => ({
@@ -139,7 +157,7 @@ export function renderDiscoverySkill(
     SKILL_DESCRIPTION_MAX_CHARS,
   );
   const stamped = [
-    `  ${DISCOVERY_BASE_HASH_KEY}: ${baseHash}`,
+    stamp,
     ...(accountTag === undefined ? [] : [`  ${DISCOVERY_ACCOUNT_KEY}: ${accountTag}`]),
   ].join('\n');
   return source
@@ -244,6 +262,8 @@ function generatedUnchanged(installed: string, shippedHash: string | undefined):
   return hash === recorded || hash === shippedHash;
 }
 
+const STAGED_SKILL_MD = /^\.SKILL\.md\.\d+\.[0-9a-f]{12}\.tmp$/;
+
 function extraFiles(dir: string): string[] {
   return readdirSync(dir).filter(
     (name) => name !== 'SKILL.md' && name !== SKILL_CHANGELOG && !name.startsWith('.SKILL.md.'),
@@ -278,16 +298,20 @@ export function classifyDiscoverySkillCopy(
   shippedSkillMd = readFileSync(join(resolveBundledSkillDir('discovery'), 'SKILL.md'), 'utf8'),
   installed = readFileSync(join(dir, 'SKILL.md'), 'utf8'),
 ): DiscoverySkillCopy {
-  const preStamp = isPreStampCloudSkillMd(installed, (text) =>
-    createHash('sha256').update(text).digest('hex'),
-  );
+  const preStamp = isPreStampCloudSkillMd(installed, sha256);
   const named = preStamp ? [CHANNEL_PRODUCTS.cloud] : editionsNamedIn(installed);
   const writer = named.length === 1 ? named[0] : undefined;
-  if (product.discoverySkillDirName === 'openknowledge-oss')
-    return extraFiles(dir).length === 0 &&
-      normalized(installed) === normalized(discoverySkillTextFor(shippedSkillMd, product))
+  if (product.discoverySkillDirName === CHANNEL_PRODUCTS.oss.discoverySkillDirName) {
+    const source = normalized(installed);
+    const unchanged =
+      PRE_STAMP_OSS_SKILL_MD_SHA256.has(sha256(source)) ||
+      (parseFrontmatterRecord(source)?.name === product.discoverySkillDirName &&
+        recordedDiscoveryBaseHashMatches(source));
+    return unchanged &&
+      readdirSync(dir).every((name) => name === 'SKILL.md' || STAGED_SKILL_MD.test(name))
       ? { kind: 'ours' }
       : { kind: 'changed', earlierCloud: false, writer };
+  }
   const unchanged =
     preStamp ||
     generatedUnchanged(
@@ -401,11 +425,11 @@ export function refreshDiscoverySkillIndex(
     options.shippedSkillMd ??
     readFileSync(join(resolveBundledSkillDir('discovery'), 'SKILL.md'), 'utf8');
   const shipped = discoverySkillTextFor(template, product);
-  const { catalog } = options;
-  const tag =
-    product.discoverySkillDirName === 'openknowledge-oss' || catalog.kind === 'signed-out'
-      ? undefined
-      : discoveryAccountTag(catalog.account);
+  const catalog: DiscoveryCatalog =
+    product.discoverySkillDirName === 'openknowledge-oss'
+      ? { kind: 'signed-out' }
+      : options.catalog;
+  const tag = catalog.kind === 'signed-out' ? undefined : discoveryAccountTag(catalog.account);
   const entries: DiscoverySkillRefreshEntry[] = [];
   for (const [dir, bases] of userDiscoverySkillDirs(options.home, env, product)) {
     const path = join(dir, 'SKILL.md');
@@ -422,10 +446,7 @@ export function refreshDiscoverySkillIndex(
         entries.push({ path, action: 'conflict' });
         continue;
       }
-      if (
-        product.discoverySkillDirName === 'openknowledge-oss' ||
-        (copy.kind === 'other-edition' && writerStillInstalled(copy, options))
-      ) {
+      if (copy.kind === 'other-edition' && writerStillInstalled(copy, options)) {
         entries.push({ path, action: 'unchanged' });
         continue;
       }
@@ -502,8 +523,8 @@ export function refreshDiscoverySkill(
   channel: DesktopProductName = resolveDesktopProductName(),
 ): void {
   const product = DESKTOP_PRODUCTS[channel];
-  if (channel === 'oss') return;
-  if (catalog !== undefined)
+  if (channel === 'oss') catalog = { kind: 'signed-out' };
+  else if (catalog !== undefined)
     try {
       writeBrainIndex(home, catalog, product);
     } catch (error) {
