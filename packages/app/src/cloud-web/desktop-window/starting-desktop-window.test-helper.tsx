@@ -10,7 +10,7 @@ import type { LoneFileSession, WindowTarget } from '@inkeep/openknowledge-core/s
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserHistory } from '@tanstack/react-router';
 import { act } from '@testing-library/react';
-import { use, useEffect } from 'react';
+import { useEffect } from 'react';
 import { expect, onTestFinished } from 'vitest';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
@@ -37,6 +37,7 @@ import {
   appMembers,
   DESKTOP_CLOUD_SERVER,
 } from './desktop-window.test-helper';
+import { PageOnceLoaded } from './PageOnceLoaded';
 import { type DesktopWindowStart, startDesktopWindowPage } from './start-desktop-window';
 
 const OWN_WORKSPACE = {
@@ -145,8 +146,7 @@ export function installStartingDesktopWindow(options: StartingDesktopWindowOptio
   return { endpoint, passTheWaitForASlowAnswer };
 }
 
-function StartedWindow({ started }: { readonly started: Promise<DesktopWindowStart> }) {
-  const start = use(started);
+function StartedWindow({ start }: { readonly start: DesktopWindowStart }) {
   useEffect(() => () => closeShellRouter(start.router), [start]);
   return <DesktopWindowRoot start={start} />;
 }
@@ -169,12 +169,13 @@ export async function openStartingDesktopWindow(
   const started = startDesktopWindowPage(bridge, history, {
     fetch: endpoint.inputs.fetch,
     WebSocket: endpoint.inputs.WebSocket,
-  });
+  }).then((start) => <StartedWindow start={start} />);
+  const load = () => started;
   const page = (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <DesktopWindowPage>
-          <StartedWindow started={started} />
+          <PageOnceLoaded load={load} />
         </DesktopWindowPage>
         <BaseToaster />
       </TooltipProvider>

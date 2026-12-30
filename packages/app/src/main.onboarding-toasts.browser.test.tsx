@@ -15,7 +15,9 @@ vi.mock(import('react-dom/client'), async (load) => {
   };
 });
 
-vi.mock('@/cloud-web/desktop-window/desktop-window-app', () => ({ DesktopWindowApp: () => null }));
+vi.mock('@/cloud-web/desktop-window/desktop-window-app', () => ({
+  desktopWindowApp: Promise.resolve(null),
+}));
 vi.mock('@/components/desktop-root-app', () => ({
   DocumentHostRoot: () => null,
   preloadDocumentHostApp: () => {},

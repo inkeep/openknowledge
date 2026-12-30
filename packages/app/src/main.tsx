@@ -11,6 +11,7 @@ import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
 import { focusManager } from '@tanstack/react-query';
 import { Suspense } from 'react';
 import { DesktopWindowPage } from '@/cloud-web/desktop-window/DesktopWindowPage';
+import { PageOnceLoaded } from '@/cloud-web/desktop-window/PageOnceLoaded';
 import { preloadCloudHome } from '@/cloud-web/remembered-landing';
 import { installShellClients } from '@/cloud-web/shell-data';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
@@ -24,7 +25,7 @@ import { LazyEditorApp } from '@/components/lazy-editor-app';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { WindowReportHost } from '@/components/WindowReportHost';
 import { startDisplayLockCrashKeyReporter } from '@/editor/display-lock-crash-key';
-import { lazyWithPreload } from '@/lib/lazy-with-preload';
+import { lazyModule, lazyWithPreload } from '@/lib/lazy-with-preload';
 import { toast } from '@/lib/toast';
 import { cloudWebShellPage, installPageGuards, renderApp } from './render-app';
 import '@/lib/desktop-bridge-types';
@@ -86,10 +87,8 @@ const CloudWebRoot = lazyWithPreload(() =>
   import('@/cloud-web/CloudWebRoot').then((mod) => ({ default: mod.CloudWebRoot })),
 );
 
-const DesktopWindowApp = lazyWithPreload(() =>
-  import('@/cloud-web/desktop-window/desktop-window-app').then((mod) => ({
-    default: mod.DesktopWindowApp,
-  })),
+const desktopWindowApp = lazyModule(() =>
+  import('@/cloud-web/desktop-window/desktop-window-app').then((mod) => mod.desktopWindowApp),
 );
 
 const TerminalWindowPage = lazyWithPreload(() =>
@@ -112,7 +111,7 @@ if (cloudWebShellPage) {
 } else if (desktopKind === 'terminal') {
   void TerminalWindowPage.preload();
 } else {
-  void DesktopWindowApp.preload();
+  void desktopWindowApp.load();
 }
 
 installClientFetchWrapper({
@@ -226,7 +225,7 @@ function pageRoot() {
     );
   return (
     <DesktopWindowPage>
-      <DesktopWindowApp />
+      <PageOnceLoaded load={desktopWindowApp.load} />
     </DesktopWindowPage>
   );
 }
