@@ -109,6 +109,7 @@ import {
   spawnedServer,
   stepChild,
 } from './child-serving-state.ts';
+import { type ImportAttempt, parseImportAttempt } from './import-attempt.ts';
 
 const GIT_OPERATION_MARKERS = [
   'MERGE_HEAD',
@@ -216,6 +217,7 @@ const FIRST_IMPORT_QUIET_READS = Math.ceil(LOCAL_IMPORT_PROGRESS_STALE_MS / POLL
 const ATTACH_PROBE_TIMEOUT_MS = 500;
 const FOREIGN_PROBE_ATTEMPTS = 3;
 const FOREIGN_PROBE_RETRY_MS = 500;
+const DISCARDED_SETUP_GRACE_MS = 500;
 const STDERR_TAIL_CHARS = 8_192;
 
 function positiveMs(
@@ -346,6 +348,7 @@ export interface SupervisorOptions {
   readonly registry?: BrainServerRegistry;
   readonly onServingChange?: () => void;
   readonly onFirstImportChange?: () => void;
+  readonly onFirstSetupCanceled?: (brainId: string) => void;
   readonly waitBetweenImportReads?: (ms: number) => Promise<void>;
   readonly onKeepaliveReleased?: (brainId: string) => void;
   readonly stopHolder: (lockDir: string) => Promise<HolderStopResult>;
@@ -453,7 +456,7 @@ export interface BrainSupervisor {
 
 interface Attempt {
   attemptFile?: string;
-  importedBrainId?: string;
+  imported?: ImportAttempt;
   canceled: boolean;
   waiters: number;
   readonly pastAgentBound: PromiseWithResolvers<number>;
@@ -634,6 +637,14 @@ function readChildImport(
         },
       }
     : null;
+}
+
+function importOf(attempt: Attempt): ImportAttempt | undefined {
+  if (attempt.imported === undefined && attempt.attemptFile !== undefined) {
+    const published = readImportRecord(attempt.attemptFile);
+    if (typeof published === 'string') attempt.imported = parseImportAttempt(published);
+  }
+  return attempt.imported;
 }
 
 function readAttemptOutput(path: string): string | null {
@@ -1171,20 +1182,18 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     child: ChildProcess,
     because: string,
     servingStops?: NotStopped[],
+    graceMs = SERVER_STOP_GRACE_MS,
   ) => {
     if (child.exitCode !== null || child.signalCode !== null) return;
     const exited = new Promise<void>((done) => child.once('exit', () => done()));
     sendSignal(entry, child, 'SIGTERM', because, servingStops);
-    const graceful = await Promise.race([
-      exited.then(() => true),
-      sleep(SERVER_STOP_GRACE_MS, false),
-    ]);
+    const graceful = await Promise.race([exited.then(() => true), sleep(graceMs, false)]);
     if (!graceful) {
       sendSignal(
         entry,
         child,
         'SIGKILL',
-        `it had not exited ${SERVER_STOP_GRACE_MS} ms after SIGTERM`,
+        `it had not exited ${graceMs} ms after SIGTERM`,
         servingStops,
       );
       await exited;
@@ -1402,12 +1411,9 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     let deadline = startupReads;
     let extended = false;
     for (let reads = 0; ; reads += 1) {
-      if (source === undefined && attempt.attemptFile !== undefined) {
-        const published = readImportRecord(attempt.attemptFile);
-        if (typeof published === 'string' && isSafePathSegment(published)) {
-          source = importSource(published);
-          attempt.importedBrainId = published;
-        }
+      if (source === undefined) {
+        const imported = importOf(attempt);
+        if (imported !== undefined) source = importSource(imported.brainId);
       }
       const lock = readServerLock(entry.lockDir);
       const live = liveLock(entry.lockDir);
@@ -1445,7 +1451,13 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       }
       if (attempt.canceled) {
         markStopped(entry);
-        await endChild(entry, child, 'its start was cancelled');
+        await endChild(
+          entry,
+          child,
+          'its start was cancelled',
+          undefined,
+          importOf(attempt)?.made ? DISCARDED_SETUP_GRACE_MS : SERVER_STOP_GRACE_MS,
+        );
         return left(entry);
       }
       if (exited && entry.stopping) {
@@ -1767,8 +1779,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
             entry.starting?.result === result &&
             serving !== 'running'
           ) {
-            if (attempt.importedBrainId !== undefined)
-              rememberBrain(entry, attempt.importedBrainId);
+            if (attempt.imported !== undefined) rememberBrain(entry, attempt.imported.brainId);
             if (serving === 'stopped') recordStartFailure(entry, settled.failure);
           }
           return settled;
@@ -1785,6 +1796,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       )
       .finally(() => {
         if (entry.starting?.result === result) entry.starting = undefined;
+        const canceledSetup = attempt.canceled ? importOf(attempt) : undefined;
         if (attempt.attemptFile !== undefined) {
           try {
             rmSync(attempt.attemptFile, { force: true });
@@ -1793,6 +1805,8 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
           }
         }
         reportServing(entry);
+        if (canceledSetup?.made && entry.starting === undefined)
+          options.onFirstSetupCanceled?.(canceledSetup.brainId);
       });
     const pending = { attempt, result };
     entry.starting = pending;

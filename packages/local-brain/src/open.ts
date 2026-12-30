@@ -141,7 +141,7 @@ interface OpenLocalBrainBaseOptions {
   readonly nativeBinding?: string;
   readonly nativeBindingRoot?: string;
   readonly reimportMissingDatabase?: boolean;
-  readonly onImportStart?: (brainId: string, stateDirectory: string) => void;
+  readonly onImportStart?: (brainId: string, stateDirectory: string, made: boolean) => void;
   readonly onImportProgress?: LocalImportProgressListener;
   readonly derivedSynchronous?: 'normal';
   readonly allowConverting?: boolean;
@@ -478,11 +478,11 @@ async function brainLocation(
   requestedFormatVersion: 1 | 3,
   removedFailedImportId: string | undefined,
   own: (locator: BrainLocator) => FolderLock,
-): Promise<BrainLocator> {
+): Promise<{ readonly location: BrainLocator; readonly made: boolean }> {
   const locator = await readBrainLocator(root, ceiling);
   if (locator) {
     const databasePath = brainDatabasePath(stateRoot, locator.projectId);
-    if (await pathExists(databasePath)) return locator;
+    if (await pathExists(databasePath)) return { location: locator, made: false };
     if (
       !reimportMissingDatabase &&
       !isRegularFile(deletedBrainRecordPath(stateRoot, locator.projectId))
@@ -508,7 +508,7 @@ async function brainLocation(
       own(existing);
       await publishBrainLocator(root, existing, ceiling);
     }
-    return existing;
+    return { location: existing, made: false };
   }
   const converged =
     requestedFormatVersion === 3 || locator?.formatVersion === 3 || existing?.formatVersion === 3;
@@ -529,11 +529,15 @@ async function brainLocation(
   await tracedFlush(databasePath, async () => {
     syncFileAndParents(databasePath);
   });
-  return writeImportMapping(path, proposed, {
+  const location = await writeImportMapping(path, proposed, {
     replace: existing !== null,
     ceiling,
     adopt: async (mapping) => (await reusableBinding(mapping)) !== undefined,
   });
+  return {
+    location,
+    made: removedFailedImportId === undefined && location.projectId === proposed.projectId,
+  };
 }
 
 export async function openLocalBrain(options: OpenLocalBrainOptions): Promise<OpenLocalBrain> {
@@ -589,7 +593,7 @@ export async function openLocalBrain(options: OpenLocalBrainOptions): Promise<Op
     await adoptBrainLocatorName(root);
     if (!(await readBrainLocator(root, ceiling)))
       await retireSupersededImports(stateRoot, root, ceiling, nativeBinding);
-    const location = await brainLocation(
+    const { location, made } = await brainLocation(
       root,
       stateRoot,
       nativeBinding,
@@ -726,7 +730,7 @@ export async function openLocalBrain(options: OpenLocalBrainOptions): Promise<Op
         phase: 'import',
         databasePath,
       });
-      options.onImportStart?.(location.projectId, dirname(databasePath));
+      options.onImportStart?.(location.projectId, dirname(databasePath), made);
       await stageThroughChanges(staging, options.onImportProgress, location.projectId);
       await assertImportStayedOnBranch(importFence);
       importedPages = staging.takeImportedPages();
@@ -884,7 +888,7 @@ function reportBackupStarting(
   brainId: string,
   databasePath: string,
 ): void {
-  options.onImportStart?.(brainId, dirname(databasePath));
+  options.onImportStart?.(brainId, dirname(databasePath), false);
   options.onImportProgress?.({ phase: 'scanning', done: 0, total: 0 });
 }
 

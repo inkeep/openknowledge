@@ -40,6 +40,7 @@ import {
 } from '@inkeep/openknowledge-core/local-api';
 import {
   BRAIN_CHECK_EXIT_WAIT_MS,
+  type BrainServerTarget,
   LOCAL_HOST_SANDBOX_MARKER,
   type LocalEndpointValue,
   OK_TEST_STATE_ROOT_ENV,
@@ -155,6 +156,7 @@ const {
   CONTROL_PROTOCOL_VERSION,
   CREATE_BRAIN_FROM_FOLDER_REQUEST,
   HOLD_REQUEST,
+  LEAVE_BRAIN_SERVER_START_REQUEST,
   LOCAL_ENDPOINT_REQUEST,
   LocalEndpointReplySchema,
   readStartBrainServerReply,
@@ -373,13 +375,36 @@ async function folderBrain(
   return { brainId: brain.projectId, folder };
 }
 
-function initializedFolder(name: string, notes: number): string {
+function notesFolder(name: string, notes: number): string {
   const folder = join(hostHome.home, name);
   mkdirSync(folder);
   writeImportNotes(folder, notes);
+  return realpathSync.native(folder);
+}
+
+function initializedFolder(name: string, notes: number): string {
+  const folder = notesFolder(name, notes);
   const init = initFolderInChild(folder, { env: serverEnv() });
   expect(init.status, init.stderr).toBe(0);
-  return realpathSync.native(folder);
+  return folder;
+}
+
+function filesIn(folder: string): [string, Buffer][] {
+  return readdirSync(folder)
+    .sort()
+    .map((name) => [name, readFileSync(join(folder, name))]);
+}
+
+function windowStart(app: Client, waiterId: string, target: BrainServerTarget) {
+  const frames: StartBrainServerProgress[] = [];
+  const reply = app
+    .request(
+      START_BRAIN_SERVER_REQUEST,
+      { mode: 'start-or-reuse', waiterId, target, serverOptions: SERVER_OPTIONS },
+      { onProgress: (frame) => frames.push(StartBrainServerProgressSchema.parse(frame)) },
+    )
+    .then(readStartBrainServerReply);
+  return { frames, reply };
 }
 
 function importRecordOf(folder: string): LocalImportProgressRecord | null {
@@ -1008,6 +1033,84 @@ test('during a first import the background process starts, the reads made on `br
   );
   expect(steps, JSON.stringify(reads)).not.toContain(-1);
   expect(steps).toEqual([...steps].sort((a, b) => a - b));
+}, 120_000);
+
+test('Cancel on the page of a picked folder’s first setup takes the new brain off this computer and leaves the folder as it was, and picking the folder again sets up another brain', async () => {
+  const folder = notesFolder('notes', IMPORT_BATCH + 1);
+  const before = filesIn(folder);
+  using batch = holdImport(folder);
+  const app = await connect(await startAppHost({ env: withImportHolds(serverEnv(), batch) }));
+  const value = await readEndpoint(app);
+  const dialog = windowStart(app, 'dialog', { kind: 'folder', folder });
+  await expect.poll(() => batch.held(), { timeout: 30_000 }).toBe(true);
+  const { id: canceled } = batch.attempt();
+  const page = windowStart(app, 'page', { kind: 'id', projectId: canceled });
+  await expect
+    .poll(() => page.frames.at(-1), { timeout: 30_000 })
+    .toMatchObject({
+      projectId: canceled,
+      phase: 'importing',
+    });
+  await app.request(LEAVE_BRAIN_SERVER_START_REQUEST, { waiterId: 'dialog' });
+  expect(await dialog.reply).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
+  expect(await thisComputersBrains(value)).toEqual([
+    listedFolder({ brainId: canceled, folder }, { kind: 'setting_up' }),
+  ]);
+
+  expect(await app.request(CANCEL_BRAIN_SERVER_START_REQUEST, { waiterId: 'page' })).toEqual({
+    kind: 'canceling',
+  });
+
+  expect(await page.reply).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
+  await expect.poll(() => thisComputersBrains(value), { timeout: 30_000 }).toEqual([]);
+  expect(existsSync(join(localBrainsRoot(hostHome.paths.stateRoot), canceled))).toBe(false);
+  expect(filesIn(folder)).toEqual(before);
+
+  batch.release();
+  const again = await windowStart(app, 'dialog-again', { kind: 'folder', folder }).reply;
+  if (again.kind !== 'ready') throw new Error(`expected ready, got ${JSON.stringify(again)}`);
+  expect(again.projectId).not.toBe(canceled);
+}, 120_000);
+
+test('Cancel on a setup that had been cut off earlier keeps its brain on this computer, and opening it again finishes the setup', async () => {
+  const folder = initializedFolder('notes', IMPORT_BATCH + 1);
+  using batch = holdImport(folder);
+  const env = withImportHolds(serverEnv(), batch);
+  const cutOff = spawn(process.execPath, [CLI_ENTRY, 'start', '--no-open-browser'], {
+    cwd: folder,
+    env,
+    stdio: 'ignore',
+  });
+  servers.push(cutOff);
+  await expect
+    .poll(() => batch.held() && importRecordOf(folder), { timeout: 30_000 })
+    .toMatchObject({ pid: cutOff.pid, phase: 'importing' });
+  await ended(cutOff);
+  const app = await connect(await startAppHost({ env }));
+  const value = await readEndpoint(app);
+  const brainId = brainIdOf(folder);
+  expect(await thisComputersBrains(value)).toEqual([
+    listedFolder({ brainId, folder }, { kind: 'setup_incomplete' }),
+  ]);
+  const page = windowStart(app, 'page', { kind: 'id', projectId: brainId });
+  await expect
+    .poll(() => page.frames.at(-1), { timeout: 30_000 })
+    .toMatchObject({ projectId: brainId });
+
+  await app.request(CANCEL_BRAIN_SERVER_START_REQUEST, { waiterId: 'page' });
+  expect(await page.reply).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
+  await expect
+    .poll(() => app.request('status'), { timeout: 30_000 })
+    .toMatchObject({
+      children: [{ projectId: brainId, serving: 'stopped', startFailure: { kind: 'canceled' } }],
+    });
+  expect(await thisComputersBrains(value)).toEqual([
+    listedFolder({ brainId, folder }, { kind: 'setup_incomplete' }),
+  ]);
+
+  batch.release();
+  const again = await windowStart(app, 'page-again', { kind: 'id', projectId: brainId }).reply;
+  expect(again).toMatchObject({ kind: 'ready', projectId: brainId });
 }, 120_000);
 
 test('a brain whose folder does not answer is listed as unchecked with its name and folder, and the background process answers another read and its control connection while the check stays held', async () => {

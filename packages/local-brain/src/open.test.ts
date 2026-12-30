@@ -226,13 +226,18 @@ test('an in-place skill that appears on disk changes content exclusion once, whe
   expect(changes).toHaveBeenCalledTimes(1);
 });
 
-test('rejected import leaves no folder locator and resumes the original central staging database', async () => {
+test('rejected import leaves no folder locator and resumes the original central staging database, saying that only the first open made the brain', async () => {
   await writeFile(join(folder, 'Note.md'), 'one');
+  const starts: { brainId: string; made: boolean }[] = [];
+  const onImportStart = (brainId: string, _stateDirectory: string, made: boolean) => {
+    starts.push({ brainId, made });
+  };
   await expect(
     openLocalBrain({
       projectDir: folder,
       folder,
       stateRoot,
+      onImportStart,
       onImportProgress: ({ phase }) => {
         if (phase === 'importing') throw new Error('stopped while importing');
       },
@@ -241,8 +246,13 @@ test('rejected import leaves no folder locator and resumes the original central 
   await expect(readFile(join(brainLockDir(folder), 'brain.json'))).rejects.toThrow();
   const before = await readdir(join(stateRoot, 'brains'));
   expect(before).toHaveLength(1);
-  const brain = await open();
+  const brain = await openLocalBrain({ projectDir: folder, folder, stateRoot, onImportStart });
+  opened.push(brain);
   expect(brain.projectId).toBe(before[0]);
+  expect(starts).toEqual([
+    { brainId: brain.projectId, made: true },
+    { brainId: brain.projectId, made: false },
+  ]);
 });
 
 test('a missing database behind an activated locator is never replaced', async () => {

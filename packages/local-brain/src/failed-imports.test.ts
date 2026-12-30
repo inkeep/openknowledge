@@ -24,7 +24,7 @@ import { localBrainsRoot } from './discovery.ts';
 import { failedImportRecordPath } from './failed-imports.ts';
 import { identifyRoot } from './inventory.ts';
 import { importMappingPath } from './mapping.ts';
-import { type OpenLocalBrain, openLocalBrain } from './open.ts';
+import { type OpenLocalBrain, type OpenLocalBrainOptions, openLocalBrain } from './open.ts';
 import { recordedAlias } from './recorded-alias.test-helper.ts';
 import { brainDatabasePath } from './state-root.ts';
 
@@ -70,12 +70,16 @@ afterEach(async () => {
   await rm(sandbox, { recursive: true, force: true });
 });
 
-async function open(checkLater = false): Promise<OpenLocalBrain> {
+async function open(
+  checkLater = false,
+  onImportStart?: OpenLocalBrainOptions['onImportStart'],
+): Promise<OpenLocalBrain> {
   const brain = await openLocalBrain({
     projectDir: folder,
     folder,
     stateRoot,
     converge: { projectDir: folder },
+    ...(onImportStart ? { onImportStart } : {}),
     ...(checkLater ? { checkFirstImportLater: true as const } : {}),
   });
   opened.push(brain);
@@ -127,8 +131,14 @@ test('the copy a failed first import check leaves is removed at the next open, w
   close(failed);
   expect(existsSync(await failedRecord(failed.projectId))).toBe(true);
 
-  const next = await open();
+  const onImportStart = vi.fn();
+  const next = await open(false, onImportStart);
   expect(next.projectId).toBe(failed.projectId);
+  expect(onImportStart).toHaveBeenCalledExactlyOnceWith(
+    failed.projectId,
+    brainDirectory(failed.projectId),
+    false,
+  );
   expect(next.generation).not.toBe(failed.generation);
   expect(await tamperedCopies(next)).toBe(0);
   expect(existsSync(await failedRecord(failed.projectId))).toBe(false);

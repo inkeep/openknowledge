@@ -65,6 +65,7 @@ import {
 } from '../../brain-checks/brain-checks.test-helper.ts';
 import { STAND_IN_ENV } from '../../brain-checks/stand-in-faults.test-helper.ts';
 import { setUpBrainFolder } from '../../commands/brain-folder-location.ts';
+import { LAST_PORT_FILE } from '../../commands/last-port.ts';
 import { createLocalBrains } from '../../mcp/brain/local-brains.ts';
 import {
   type HeldProcess,
@@ -73,6 +74,7 @@ import {
 } from '../testing/answering-holder.test-helper.ts';
 import {
   holdImport,
+  holdOpen,
   IMPORT_BATCH,
   withImportHolds,
   writeImportNotes,
@@ -86,6 +88,7 @@ import {
   createBrainServerOperation,
   createHolderStop,
 } from './brain-server-operation.ts';
+import { type ImportAttempt, importAttemptText } from './import-attempt.ts';
 import { createLocalBrainDeletion } from './local-brain-deletion.ts';
 import {
   type BrainServerTargetSpec,
@@ -108,6 +111,14 @@ const [gate, entry, ...rest] = process.argv.slice(2);
 while (!existsSync(gate)) await new Promise((done) => setTimeout(done, 20));
 process.argv = [process.argv[0], entry, ...rest];
 await import(pathToFileURL(entry).href);
+`;
+const ANNOUNCED_SETUP = `
+import { renameSync, writeFileSync } from 'node:fs';
+const prefix = '--import-attempt-file=';
+const attempt = process.argv.find((arg) => arg.startsWith(prefix)).slice(prefix.length);
+writeFileSync(attempt + '.tmp', process.argv[2]);
+renameSync(attempt + '.tmp', attempt);
+setTimeout(() => {}, 30_000);
 `;
 const HELD_IMPORT_RECORD_REMOVAL = `
 import { existsSync, writeFileSync } from 'node:fs';
@@ -408,6 +419,25 @@ function gatedServerStart(gate: string) {
     return child;
   };
   return { start, spawned };
+}
+
+function announcedSetup(attempt: ImportAttempt) {
+  const script = join(home, 'announced-setup.mjs');
+  writeFileSync(script, ANNOUNCED_SETUP);
+  const spawned: ChildProcess[] = [];
+  const start: NonNullable<SupervisorOptions['spawn']> = (file, args, options) => {
+    const child = spawn(file, [script, importAttemptText(attempt), ...args.slice(1)], options);
+    spawned.push(child);
+    return child;
+  };
+  const announced = () =>
+    spawned
+      .at(-1)
+      ?.spawnargs.some(
+        (arg) =>
+          arg.startsWith('--import-attempt-file=') && existsSync(arg.slice(arg.indexOf('=') + 1)),
+      );
+  return { announced, spawned, start };
 }
 
 function heldImportRecordRemoval(gate: string) {
@@ -1161,6 +1191,104 @@ describe('the start-brain-server operation', () => {
     expect(readServerLock(brain.lockDir)?.pid).toBe(gated.spawned[1]?.pid);
     expect((await fetch(`${url}/v1/brains/local/bootstrap`)).status).toBe(200);
   }, 60_000);
+
+  test('the server of a canceled first setup is ended by force after a moment, and the brain it made is given up only when nobody asks for its folder any more', async () => {
+    const target = { kind: 'folder', folder: await newFolder('notes') } as const;
+    const { announced, spawned, start } = announcedSetup({
+      brainId: 'made-by-this-setup',
+      made: true,
+    });
+    const signals: (NodeJS.Signals | number | undefined)[] = [];
+    let endFirst = () => {};
+    let asked = 0;
+    const givenUp: string[] = [];
+    const { operation } = harness(
+      {
+        spawn: (file, args, options) => {
+          const child = start(file, args, options);
+          if (spawned.length === 1) {
+            const kill = child.kill.bind(child);
+            child.kill = (signal) => {
+              endFirst = () => kill('SIGKILL');
+              signals.push(signal);
+              return true;
+            };
+          }
+          return child;
+        },
+        onFirstSetupCanceled: (brainId) => givenUp.push(brainId),
+      },
+      { reachedSupervisor: () => (asked += 1) },
+    );
+    const first = operation.start(startRequest('window-a', target), APP);
+    await expect.poll(announced, { timeout: 10_000 }).toBe(true);
+    await operation.cancel({ waiterId: 'window-a' }, APP);
+    expect(await first).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
+    await expect.poll(() => signals, { timeout: 5_000 }).toEqual(['SIGTERM', 'SIGKILL']);
+
+    const again = operation.start(startRequest('window-b', target), APP);
+    await expect.poll(() => asked, { timeout: 10_000 }).toBe(2);
+    endFirst();
+    await expect.poll(() => spawned.length, { timeout: 10_000 }).toBe(2);
+    expect(givenUp).toEqual([]);
+
+    await expect.poll(announced, { timeout: 10_000 }).toBe(true);
+    await operation.cancel({ waiterId: 'window-b' }, APP);
+    expect(await again).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
+    await expect.poll(() => givenUp, { timeout: 10_000 }).toEqual(['made-by-this-setup']);
+  }, 60_000);
+
+  test.skipIf(process.platform === 'win32')(
+    'a server that is asked to stop ends at the next step of the setup, and Cancel gives up only the brain that its own setup made',
+    async () => {
+      const folder = await folderOfNotes('notes', IMPORT_BATCH + 1);
+      const givenUp: string[] = [];
+      const onFirstSetupCanceled = (brainId: string) => givenUp.push(brainId);
+      using beforeBrain = holdOpen(folder, join(resolveLockDir(folder), LAST_PORT_FILE));
+      const picked = harness({
+        env: withImportHolds(childEnv(), beforeBrain),
+        onFirstSetupCanceled,
+      });
+      const made = picked.operation.start(
+        startRequest('window-a', { kind: 'folder', folder }),
+        APP,
+      );
+      await expect.poll(() => beforeBrain.held(), { timeout: 30_000 }).toBe(true);
+
+      await picked.operation.cancel({ waiterId: 'window-a' }, APP);
+
+      expect(await made).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
+      await expect.poll(() => givenUp, { timeout: 30_000 }).toHaveLength(1);
+      expect(picked.spawned[0]).toMatchObject({ exitCode: 143, signalCode: null });
+
+      using batch = holdImport(folder);
+      const next = harness({ env: withImportHolds(childEnv(), batch), onFirstSetupCanceled });
+      const window = new AbortController();
+      const takenUp = next.supervisor.startBrain(
+        {
+          target: {
+            kind: 'folder',
+            brainRoot: folder,
+            lockDir: resolveLockDir(folder),
+            alias: 'notes',
+          },
+        },
+        window.signal,
+      );
+      await expect.poll(() => batch.held(), { timeout: 30_000 }).toBe(true);
+      expect(givenUp).toEqual([batch.attempt().id]);
+
+      window.abort(START_CANCELED);
+
+      expect(await takenUp).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
+      await expect
+        .poll(() => next.supervisor.status()[0], { timeout: 30_000 })
+        .toMatchObject({ serving: 'stopped', startFailure: { kind: 'canceled' } });
+      expect(next.spawned[0]).toMatchObject({ exitCode: 143, signalCode: null });
+      expect(givenUp).toHaveLength(1);
+    },
+    120_000,
+  );
 
   test("another channel's server is refused, and is stopped only for the holder the person agreed to stop", async () => {
     const folder = await newFolder('shared');

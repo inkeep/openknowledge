@@ -71,6 +71,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import { knownLogLevel } from '@inkeep/openknowledge-server/runtime-logger';
 import { Command, InvalidArgumentError, Option } from 'commander';
+import { importAttemptText } from '../background-host/children/import-attempt.ts';
 import { localFolderSyncRefusal } from '../brain/local-folder-sync.ts';
 import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import { logCliPhase } from '../cli-logger.ts';
@@ -400,7 +401,7 @@ interface BootStartServerOptions {
   terminalAuthAvailable?: boolean;
   devPageOrigin?: string;
   reimportMissingDatabase?: boolean;
-  onInitialImportStart?: (brainId: string) => void;
+  onInitialImportStart?: (brainId: string, made: boolean) => void;
   onImportProgress?: (progress: LocalImportProgress) => void;
   onRetireRequested?: () => void;
 }
@@ -910,10 +911,16 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       ...(attemptFile === undefined
         ? {}
         : {
-            onInitialImportStart: (brainId: string) =>
-              atomicWriteFileSync(attemptFile, brainId, { mode: 0o600 }),
+            onInitialImportStart: (brainId: string, made: boolean) =>
+              atomicWriteFileSync(attemptFile, importAttemptText({ brainId, made }), {
+                mode: 0o600,
+              }),
           }),
-      onImportProgress: importProgress.report,
+      onImportProgress: (progress) => {
+        if (pendingStop !== undefined)
+          throw new Error('The server was asked to stop while it was setting up the brain.');
+        importProgress.report(progress);
+      },
       onRetireRequested: requestRetire,
       cwd,
       host,

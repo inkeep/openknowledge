@@ -47,6 +47,7 @@ import {
   type CloudAccountRef,
   CloudServerSchema,
   parseCloudServer,
+  parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import {
@@ -730,6 +731,7 @@ export async function runBackgroundHost(
       menuEntriesStale();
       sendBrainsEvent?.();
     },
+    onFirstSetupCanceled: (brainId) => void removeCanceledSetup(brainId),
     onKeepaliveReleased: (brainId) => local.releaseBrain(brainId),
   });
   const localBrainModule = await import('@inkeep/openknowledge-local-brain');
@@ -989,6 +991,19 @@ export async function runBackgroundHost(
       warn: (fields, message) => logger.warn(fields, message),
     },
   });
+  const removeCanceledSetup = async (canceled: string): Promise<void> => {
+    const brainId = parseDeviceBrainId(canceled);
+    if (brainId === undefined) return;
+    try {
+      await localBrainDeletion.deleteUnavailableBrain({
+        brainId,
+        expectedCause: 'setup-incomplete',
+        requestId: randomUUID(),
+      });
+    } catch (error) {
+      warn(`the brain of a canceled setup was not removed: ${reason(error)}`);
+    }
+  };
   const thisComputersTrash =
     options.brainFolderTrash === undefined ? systemBrainFolderTrash() : options.brainFolderTrash;
   const deleteLocalBrain = async ({ brainId, moveFolderToTrash }: BrainDeleteRequest) => {

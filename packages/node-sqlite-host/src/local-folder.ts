@@ -154,7 +154,7 @@ export interface LocalFolderBrainOptions {
   readonly stateRoot?: string;
   readonly nativeBindingRoot?: string;
   readonly reimportMissingDatabase?: boolean;
-  readonly onInitialImportStart?: ((brainId: string) => void) | undefined;
+  readonly onInitialImportStart?: ((brainId: string, made: boolean) => void) | undefined;
   readonly onImportProgress?: LocalImportProgressListener;
   readonly serverSkillMoves?: boolean;
   readonly servesUi?: boolean;
@@ -480,8 +480,8 @@ async function openLocalFolderBrain(
       reimportMissingDatabase: options.reimportMissingDatabase === true,
       derivedSynchronous: 'normal',
       yieldToWrites: writesFirst.yieldToWrites,
-      onImportStart: (brainId, stateDirectory) => {
-        options.onInitialImportStart?.(brainId);
+      onImportStart: (brainId, stateDirectory, made) => {
+        options.onInitialImportStart?.(brainId, made);
         progressFile = createImportProgressFile(
           options.ephemeral === true ? dirname(lockDir) : stateDirectory,
         );
