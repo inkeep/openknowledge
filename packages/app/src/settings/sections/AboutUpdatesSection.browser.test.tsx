@@ -330,22 +330,23 @@ describe('About while Cloud refuses to sync this version', () => {
     ).toBeVisible();
   });
 
-  test.each([null, new Date().toISOString()])(
-    'a missing manifest cannot borrow a prior check time (%s)',
-    async (lastSuccessfulCheckAt) => {
-      const { checkNow, emit } = installBridge({
-        ...CLOUD_ABOUT,
-        updateStatus: { lastSuccessfulCheckAt, outcome: null },
-      });
-      show();
-      await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
-      expect(checkNow.mock.calls).toEqual([[{ from: 'settings', report: 'page' }]]);
-      act(() => emit({ phase: 'started' }));
-      act(() => emit({ phase: 'settled', outcome: { kind: 'none-newer' } }));
-      expect(screen.getByRole('status')).toHaveTextContent('No newer version was found.');
-      expect(screen.queryByText(/Sync paused/)).toBeNull();
-    },
-  );
+  test.each([
+    { label: 'null', hasPriorCheck: false },
+    { label: 'prior check', hasPriorCheck: true },
+  ])('a missing manifest cannot borrow a prior check time ($label)', async ({ hasPriorCheck }) => {
+    const lastSuccessfulCheckAt = hasPriorCheck ? new Date().toISOString() : null;
+    const { checkNow, emit } = installBridge({
+      ...CLOUD_ABOUT,
+      updateStatus: { lastSuccessfulCheckAt, outcome: null },
+    });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check for updates' }));
+    expect(checkNow.mock.calls).toEqual([[{ from: 'settings', report: 'page' }]]);
+    act(() => emit({ phase: 'started' }));
+    act(() => emit({ phase: 'settled', outcome: { kind: 'none-newer' } }));
+    expect(screen.getByRole('status')).toHaveTextContent('No newer version was found.');
+    expect(screen.queryByText(/Sync paused/)).toBeNull();
+  });
 
   test('offers the download while update checks are unavailable', async () => {
     installBridge({ ...PAUSED_ABOUT, updateChecks: 'unavailable' });
