@@ -1,4 +1,4 @@
-import { Extension } from '@tiptap/core';
+import { type Editor, Extension, isiOS, isMacOS } from '@tiptap/core';
 import { Fragment } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { NodeSelection, PluginKey, TextSelection } from '@tiptap/pm/state';
@@ -122,6 +122,10 @@ export function moveBlockDown(
   return true;
 }
 
+function holdsKeyAtPageEdge({ state }: Editor): boolean {
+  return !isMacOS() && !isiOS() && currentTopLevelBlock(state) !== null;
+}
+
 export const BlockMover = Extension.create({
   name: 'blockMover',
 
@@ -130,11 +134,11 @@ export const BlockMover = Extension.create({
       'Mod-Shift-ArrowUp': ({ editor }) =>
         moveBlockUp(editor.state, (tr) =>
           dispatchAsOwnUndoStep(editor.view, tr.setMeta(blockMoveAnnouncementKey, 'up')),
-        ),
+        ) || holdsKeyAtPageEdge(editor),
       'Mod-Shift-ArrowDown': ({ editor }) =>
         moveBlockDown(editor.state, (tr) =>
           dispatchAsOwnUndoStep(editor.view, tr.setMeta(blockMoveAnnouncementKey, 'down')),
-        ),
+        ) || holdsKeyAtPageEdge(editor),
     };
   },
 });

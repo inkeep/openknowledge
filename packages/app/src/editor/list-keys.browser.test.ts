@@ -250,6 +250,20 @@ test.each<{ name: string; page: string; caretBefore?: string; keys: string; beco
     becomes: 'Two!\n\nOne\n\nThree\n',
   },
   {
+    name: 'words typed after moving a paragraph past the top of the page go behind it',
+    page: 'One\n\nTwo\n\nThree\n',
+    caretBefore: 'Two',
+    keys: '{End}{ControlOrMeta>}{Shift>}{ArrowUp}{ArrowUp}{/Shift}{/ControlOrMeta}!',
+    becomes: 'Two!\n\nOne\n\nThree\n',
+  },
+  {
+    name: 'words typed after moving a paragraph past the end of the page go in front of it',
+    page: 'One\n\nTwo\n\nThree\n',
+    caretBefore: 'Two',
+    keys: '{Home}{ControlOrMeta>}{Shift>}{ArrowDown}{ArrowDown}{/Shift}{/ControlOrMeta}!',
+    becomes: 'One\n\nThree\n\n!Two\n',
+  },
+  {
     name: 'Tab in a table goes to the next cell',
     page: '| a | b |\n| - | - |\n| 1 | 2 |',
     caretBefore: '1',

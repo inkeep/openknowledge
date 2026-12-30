@@ -122,7 +122,7 @@ test('does not announce a blocked move', () => {
   const { cursor, move, settle, status } = setup();
   cursor('A');
   settle();
-  expect(move('Up').defaultPrevented).toBe(false);
+  move('Up');
   settle();
   expect(status.textContent).toBe('');
 });
