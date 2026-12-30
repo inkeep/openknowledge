@@ -76,6 +76,7 @@ import { LinkSectionField } from '../link-section-field';
 import { isSafeNavigationUrl } from '../safe-navigation-url';
 import { typeIntoPageBeingMade } from '../type-into-page-being-made';
 import { inferTypedLinkHref } from '../typed-link';
+import { dispatchAsOwnUndoStep } from '../undo-isolation';
 import { wikiHrefAnchor } from '../wiki-embed-target';
 import { isInMissingLinkBubbleMenu, showCreatePageControl } from './missing-wiki-link-bubble-menu';
 import { useHeadings } from './use-headings';
@@ -333,11 +334,15 @@ export function WikiLinkPropPanel({
   }
 
   function handleRemove() {
+    editor.view.focus();
     const livePos = getPos();
     if (livePos == null) return;
     const nodeAtPos = editor.state.doc.nodeAt(livePos);
     if (!nodeAtPos) return;
-    editor.view.dispatch(editor.state.tr.delete(livePos, livePos + nodeAtPos.nodeSize));
+    dispatchAsOwnUndoStep(
+      editor.view,
+      editor.state.tr.delete(livePos, livePos + nodeAtPos.nodeSize),
+    );
     onClose();
   }
 

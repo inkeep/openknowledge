@@ -68,6 +68,7 @@ import {
 } from '../page-list-cache';
 import { InternalLink } from './internal-link';
 import { setPendingLinkEdit } from './link-edit-autoopen';
+import { openPropertyPage } from './property-page.test-helper';
 import { scopeExtensionsToDocument, sharedExtensions } from './shared';
 import { toWikiLinkSlug } from './wiki-link-helpers';
 
@@ -1048,6 +1049,36 @@ describe('the name of a link that leaves the app, in a desktop brain window', ()
       { name: `External link: ${REPORT}`, follows: false, offers: EDITABLE, says: null },
     ]);
   });
+});
+
+test('Undo and Redo of Remove on a wiki link leave typing before and after it alone', async () => {
+  const link = '[[Orders|blue tickets]]';
+  const { editor, saved } = openPropertyPage(NOTE, `Confirm supplies.\n\nOrder ${link} today.\n`);
+  renderWithI18n(
+    <SingleFileModeProvider>
+      <InteractionLayerView store={getInteractionLayer(editor).store} />
+    </SingleFileModeProvider>,
+  );
+
+  await page.getByText('Confirm supplies.').click();
+  await userEvent.keyboard('{End} Call Jo.');
+  const before = `Confirm supplies. Call Jo.\n\nOrder ${link} today.\n`;
+  const removed = 'Confirm supplies. Call Jo.\n\nOrder  today.\n';
+  expect(saved()).toBe(before);
+
+  await page.getByText('blue tickets').click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  expect(saved()).toBe(removed);
+  expect(editor.view.hasFocus()).toBe(true);
+
+  await userEvent.keyboard('tea');
+  expect(saved()).toBe(removed.replace('Order  today', 'Order tea today'));
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(removed);
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(before);
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  expect(saved()).toBe(removed);
 });
 
 test('while a brain is not open, a toolbar holds Create page, Edit and Remove and says why, then Remove takes its own link, also after someone else wrote above it', async () => {
