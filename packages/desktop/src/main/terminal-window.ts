@@ -24,12 +24,16 @@ export function terminalWindowTitle(brain: TerminalWindowContext): string {
 
 export function trackTerminalWindow(
   window: TerminalWindowHandle,
-  deps: { readonly terminalReaper: TerminalReaper; readonly project: TerminalWindowContext },
+  deps: {
+    readonly terminalReaper: TerminalReaper;
+    readonly project: TerminalWindowContext;
+    readonly forgetWindow?: (windowId: number) => void;
+  },
 ): void {
   registerTerminalWindow(window.id, deps.project);
-  wireWindowTerminalReap(window, deps.terminalReaper);
-  window.on('closed', () => {
-    unregisterTerminalWindow(window.id);
+  wireWindowTerminalReap(window, deps.terminalReaper, (windowId) => {
+    unregisterTerminalWindow(windowId);
+    deps.forgetWindow?.(windowId);
   });
 }
 

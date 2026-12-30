@@ -4,6 +4,7 @@ import {
   type OkTerminalLayoutWrite,
   parseAgentsSplit,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { SendableWebContents } from '../shared/ipc-send.ts';
 import {
   type AppState,
   getTerminalDockState,
@@ -65,11 +66,11 @@ export interface TerminalTabShutdownState {
 
 export function shutdownStateByStateKey(
   sessions: readonly TerminalShutdownSession[],
-  wroteSnapshot: (windowId: number, stateKey: string) => boolean,
+  written: WeakMap<SendableWebContents, ReadonlySet<string>>,
 ): Map<string, Map<number, TerminalTabShutdownState>> {
   const byStateKey = new Map<string, Map<number, TerminalTabShutdownState>>();
-  for (const { windowId, scope, ordinal, cwd, programRunning } of sessions) {
-    if (scope === null || !wroteSnapshot(windowId, scope)) continue;
+  for (const { owner, scope, ordinal, cwd, programRunning } of sessions) {
+    if (scope === null || !written.get(owner)?.has(scope)) continue;
     const byOrdinal = byStateKey.get(scope) ?? new Map<number, TerminalTabShutdownState>();
     byOrdinal.set(ordinal, { cwd, programRunning });
     byStateKey.set(scope, byOrdinal);

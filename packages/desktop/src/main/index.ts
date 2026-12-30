@@ -183,7 +183,7 @@ import type {
 } from '../shared/ipc-channels.ts';
 import type { EventChannels } from '../shared/ipc-events.ts';
 import { createHandler } from '../shared/ipc-handler.ts';
-import { deliverMenuAction, sendToRenderer } from '../shared/ipc-send.ts';
+import { deliverMenuAction, type SendableWebContents, sendToRenderer } from '../shared/ipc-send.ts';
 import {
   RUNS_FROM_TEMPORARY_PLACE_ARG,
   START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG,
@@ -929,24 +929,16 @@ function defaultWindowOptions(): BrowserWindowConstructorOptions {
   };
 }
 
-let brainFocusSeqCounter = 0;
-const brainFocusSeq = new Map<string, number>();
-
-function recordWindowFocusSeq(key: string): void {
-  brainFocusSeqCounter += 1;
-  brainFocusSeq.set(key, brainFocusSeqCounter);
-}
-
 /*
  * STOP: never write `lastOpenedProject` from an ephemeral window. Its
  * "projectPath" is the file's PARENT directory, which poisons the
  * single-project restore fallback and collides two loose files in one dir.
  */
-function trackEphemeralWindowFocus(win: BrowserWindow, fileKey: string): void {
+function trackEphemeralWindowFocus(win: BrowserWindow): void {
   win.on('focus', () => {
     if (shutdownLatches.latched()) return;
     editorViewMenuStates.select(win.id);
-    recordWindowFocusSeq(fileKey);
+    wm.recordWindowFocus(win);
   });
 }
 
@@ -1326,16 +1318,10 @@ function persistTerminalDockForKey(
   return committed.result;
 }
 
-const terminalSnapshotWriters = new Set<string>();
-
-function terminalSnapshotWriterKey(windowId: number, stateKey: string): string {
-  return `${windowId}\n${stateKey}`;
-}
+const writtenTerminalSnapshots = new WeakMap<SendableWebContents, Set<string>>();
 
 function persistTerminalShutdownSessions(sessions: readonly TerminalShutdownSession[]): void {
-  const byStateKey = shutdownStateByStateKey(sessions, (windowId, stateKey) =>
-    terminalSnapshotWriters.has(terminalSnapshotWriterKey(windowId, stateKey)),
-  );
+  const byStateKey = shutdownStateByStateKey(sessions, writtenTerminalSnapshots);
   for (const [stateKey, byOrdinal] of byStateKey) {
     const committed = commitTerminalShutdownState({
       current: appState,
@@ -1886,22 +1872,20 @@ function installAppSessionAtReady(): void {
   });
 }
 
-function prepareEditorWindow(
-  win: BrowserWindow,
-  opts: { chrome: WindowChromeKind; focusKey: string },
-): void {
-  rememberWindowChromeKind(win, opts.chrome);
+function forgetWindowPanels(windowId: number): void {
+  dockMemories.forgetWindow(windowId);
+  agentPanelWindows.forgetWindow(windowId);
+  agentPanelHeldPlaces.forgetWindow(windowId);
+}
+
+function prepareEditorWindow(win: BrowserWindow, chrome: WindowChromeKind): void {
+  rememberWindowChromeKind(win, chrome);
   win.on('page-title-updated', (e) => {
     e.preventDefault();
   });
-  trackEphemeralWindowFocus(win, opts.focusKey);
+  trackEphemeralWindowFocus(win);
   attachSpellcheckMenuToWindow(win);
-  if (terminalReaper)
-    wireWindowTerminalReap(win, terminalReaper, (windowId) => {
-      dockMemories.forgetWindow(windowId);
-      agentPanelWindows.forgetWindow(windowId);
-      agentPanelHeldPlaces.forgetWindow(windowId);
-    });
+  if (terminalReaper) wireWindowTerminalReap(win, terminalReaper, forgetWindowPanels);
 }
 
 function mainWindowTitle(pageTitle: string): string {
@@ -1949,12 +1933,7 @@ function openMainWindow(target: WindowTarget | null, opts: WindowPlacementReques
         editorViewMenuStates.select(win.id);
       });
       attachSpellcheckMenuToWindow(win);
-      if (terminalReaper)
-        wireWindowTerminalReap(win, terminalReaper, (windowId) => {
-          dockMemories.forgetWindow(windowId);
-          agentPanelWindows.forgetWindow(windowId);
-          agentPanelHeldPlaces.forgetWindow(windowId);
-        });
+      if (terminalReaper) wireWindowTerminalReap(win, terminalReaper, forgetWindowPanels);
     },
   }).id;
 }
@@ -2076,7 +2055,7 @@ async function openLoneFile(
 }
 
 function savedLoneFiles(): SavedLoneFile[] {
-  const files = (wm?.getBrainContexts() ?? []).flatMap((context): SavedLoneFile[] => {
+  return (wm?.getBrainContexts() ?? []).flatMap((context): SavedLoneFile[] => {
     const webContentsId = context.window.webContents.id;
     if (context.ephemeral === undefined || webContentsId === undefined) return [];
     const appWindow = installedAppWindows().registry.byWebContents(webContentsId);
@@ -2090,8 +2069,6 @@ function savedLoneFiles(): SavedLoneFile[] {
           },
         ];
   });
-  const lastUse = ({ path }: SavedLoneFile) => brainFocusSeq.get(path) ?? 0;
-  return files.sort((a, b) => lastUse(b) - lastUse(a));
 }
 
 function placeNoteWindow(win: BrowserWindow, request: NoteWindowOpenRequest): void {
@@ -2148,6 +2125,8 @@ function openNoteWindowThroughOneWay(request: NoteWindowOpenRequest): {
       attachSpellcheckMenuToWindow(win);
       placeNoteWindow(win, request);
       trackNoteWindowPlace(win, request.brain);
+      const windowId = win.id;
+      win.once('closed', () => forgetWindowPanels(windowId));
       win.on('focus', () => {
         if (shutdownLatches.latched()) return;
         editorViewMenuStates.select(win.id);
@@ -2556,7 +2535,7 @@ function ensureWindowManager() {
   };
 
   wm = new WindowManager({
-    createLoneFileWindow: ({ title, focusKey, bounds, restore, externalOpen }) => {
+    createLoneFileWindow: ({ title, bounds, restore, externalOpen }) => {
       const made = installedAppWindows().createWindow({
         kind: 'lone-file',
         options: {
@@ -2576,7 +2555,7 @@ function ensureWindowManager() {
             restore,
             externalOpen,
           });
-          prepareEditorWindow(win, { chrome: SINGLE_FILE_WINDOW_CHROME_KIND, focusKey });
+          prepareEditorWindow(win, SINGLE_FILE_WINDOW_CHROME_KIND);
         },
       });
       return { window: made.window, loaded: made.loaded };
@@ -3606,7 +3585,11 @@ function openTerminalWindow(source: BrowserWindow | null): void {
       });
       windowPlacement.applyCascadePosition(win);
       attachSpellcheckMenuToWindow(win);
-      trackTerminalWindow(win, { terminalReaper: reaper, project: brain });
+      trackTerminalWindow(win, {
+        terminalReaper: reaper,
+        project: brain,
+        forgetWindow: forgetWindowPanels,
+      });
     },
   });
   recordTerminalWindowOpened();
@@ -5030,7 +5013,11 @@ async function registerIpcHandlers() {
     if (terminalSnapshot === undefined) return { ok: true } as const;
     const normalizedSnapshot = normalizeTerminalRestartSnapshot(terminalSnapshot);
     dockMemories.remember(win.id, dockShown, { terminalSnapshot: normalizedSnapshot });
-    if (shown !== null) terminalSnapshotWriters.add(terminalSnapshotWriterKey(win.id, shown));
+    if (shown !== null) {
+      const written = writtenTerminalSnapshots.get(win.webContents) ?? new Set<string>();
+      written.add(shown);
+      writtenTerminalSnapshots.set(win.webContents, written);
+    }
     return persistTerminalDockForWindow(win, { terminalSnapshot: normalizedSnapshot });
   });
 

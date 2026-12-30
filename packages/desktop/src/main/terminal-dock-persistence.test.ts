@@ -164,19 +164,25 @@ describe('commitTerminalShutdownState', () => {
 describe('shutdownStateByStateKey', () => {
   test("only a window whose renderer saved the brain's tab set has its shells' state merged into it", () => {
     const project = '/project' as TerminalScope;
+    const owner = { send() {} };
+    const other = { send() {} };
+    const written = new WeakMap([
+      [owner, new Set<string>([project])],
+      [other, new Set<string>(['/other'])],
+    ]);
     const merged = shutdownStateByStateKey(
       [
-        { windowId: 1, scope: project, ordinal: 1, cwd: '/project/docs', programRunning: null },
+        { owner, scope: project, ordinal: 1, cwd: '/project/docs', programRunning: null },
         {
-          windowId: 2,
+          owner: other,
           scope: project,
           ordinal: 1,
           cwd: '/tmp/cold-start',
           programRunning: false,
         },
-        { windowId: 1, scope: null, ordinal: 2, cwd: '/tmp/no-brain', programRunning: null },
+        { owner, scope: null, ordinal: 2, cwd: '/tmp/no-brain', programRunning: null },
       ],
-      (windowId, stateKey) => windowId === 1 && stateKey === '/project',
+      written,
     );
 
     expect([...merged].map(([stateKey, byOrdinal]) => [stateKey, [...byOrdinal]])).toEqual([

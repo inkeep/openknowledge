@@ -1230,6 +1230,29 @@ describe('createEphemeralWindow', () => {
     expect(activateApp).not.toHaveBeenCalled();
   });
 
+  test('only live windows keep their focus order when a file is closed and reopened', async () => {
+    const wm = new WindowManager(env.deps);
+    const open = (documentPath: string) =>
+      wm.createEphemeralWindow({
+        canonicalFilePath: join(PARENT, documentPath),
+        contentDir: PARENT,
+        documentPath,
+      });
+    const first = await open('todo.md');
+    const second = await open('notes.md');
+    wm.recordWindowFocus(first.window);
+    wm.recordWindowFocus(second.window);
+    expect(wm.getBrainContexts()).toEqual([second, first]);
+    const third = await open('other.md');
+    wm.recordWindowFocus(third.window);
+    wm.recordWindowFocus(first.window);
+    expect(wm.getBrainContexts()).toEqual([first, third, second]);
+    env.windows[0]?.fireClose();
+    await wm.drainEphemeralSessions();
+    const reopened = await open('todo.md');
+    expect(wm.getBrainContexts()).toEqual([third, second, reopened]);
+  });
+
   test('exit-watch reaps the dead server temp dir but keeps the window in the restore set', async () => {
     const intervals = wireIntervalTimers(env.deps);
     const wm = new WindowManager(env.deps);

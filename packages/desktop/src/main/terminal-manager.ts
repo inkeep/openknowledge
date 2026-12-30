@@ -73,7 +73,7 @@ export interface TerminalSessionEnd {
 }
 
 export interface TerminalShutdownSession {
-  readonly windowId: number;
+  readonly owner: SendableWebContents;
   readonly scope: TerminalScope | null;
   readonly ordinal: number;
   readonly cwd: string | null;
@@ -336,7 +336,7 @@ export function createTerminalManager(deps: TerminalManagerDeps): TerminalManage
         ? []
         : [
             {
-              windowId: handle.windowId,
+              owner: handle.webContents,
               scope: session.scope,
               ordinal: session.ordinal,
               cwd: session.finalCwd,

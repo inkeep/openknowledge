@@ -208,6 +208,14 @@ async function arrangeTabsInRightTerminal(
   await expectArrangedTabs(page);
 }
 
+async function expectShellFolder(page: Page, enter: boolean): Promise<void> {
+  const terminal = page.locator('section[aria-label="Terminal"]:visible .xterm');
+  await terminal.click();
+  const command = enter ? 'cd last-stop && ' : '';
+  await page.keyboard.type(`${command}printf 'folder=[%s]\\n' "\${PWD##*/}"\r`);
+  await expect(terminal.locator('.xterm-rows')).toContainText('folder=[last-stop]');
+}
+
 async function terminalRowShare(page: Page): Promise<number> {
   const editor = await dockUnitWidth(page, 'editor');
   const terminal = await dockUnitWidth(page, 'terminal');
@@ -318,6 +326,10 @@ test.describe('terminal process restart', () => {
         message: 'the app has the closed Agents pane to restore',
       })
       .toMatchObject({ agentPanelVisible: false });
+    if (process.platform === 'darwin' || process.platform === 'linux') {
+      mkdirSync(join(seed.projectDir, 'last-stop'));
+      await expectShellFolder(firstPage, true);
+    }
     expect
       .soft(
         await crashDumpsLeftByQuit(firstApp, firstProcess, firstDumps),
@@ -361,6 +373,8 @@ test.describe('terminal process restart', () => {
     ).toBeHidden();
     await expect(headerPaneButton(secondPage, 'Agents')).toHaveAttribute('aria-pressed', 'false');
     await waitForShellsFirstOutput(secondPage, 2);
+    if (process.platform === 'darwin' || process.platform === 'linux')
+      await expectShellFolder(secondPage, false);
     await expectViewMenuNames(secondPage, { terminalVisible: true, agentPanelVisible: false });
 
     await dispatchRendererMenuAction(secondPage, 'toggle-agent-panel');

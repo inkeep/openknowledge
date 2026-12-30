@@ -2177,11 +2177,17 @@ describe('createTerminalManager — lifecycle reap', () => {
 
   test("a shell's folder and foreground state reported while its host shuts down are recorded with its tab once the host exits", () => {
     const recorded: unknown[] = [];
-    const h = makeManager({ onShutdownSessions: (sessions) => recorded.push(sessions) });
+    const owner = makeWebContents();
+    const h = makeManager({
+      onShutdownSessions: (sessions) => {
+        expect(sessions[0]?.owner).toBe(owner);
+        recorded.push(sessions);
+      },
+    });
     const docs = startedPtyId(
       createStartedTerminal(h.mgr, {
         windowId: 1,
-        webContents: makeWebContents(),
+        webContents: owner,
         projectRoot: BRAIN,
         scope: terminalScope('brain:a'),
         cols: 80,
@@ -2191,7 +2197,7 @@ describe('createTerminalManager — lifecycle reap', () => {
     const unnamed = startedPtyId(
       createStartedTerminal(h.mgr, {
         windowId: 1,
-        webContents: makeWebContents(),
+        webContents: owner,
         projectRoot: BRAIN,
         scope: terminalScope('brain:a'),
         cols: 80,
@@ -2216,7 +2222,7 @@ describe('createTerminalManager — lifecycle reap', () => {
     expect(recorded).toEqual([
       [
         {
-          windowId: 1,
+          owner,
           scope: 'brain:a',
           ordinal: 2,
           cwd: `${BRAIN}/docs`,

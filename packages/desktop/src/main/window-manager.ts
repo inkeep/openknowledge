@@ -227,7 +227,6 @@ export interface WindowManagerDeps {
   createLoneFileWindow(
     opts: WindowPlacementRequest & {
       title: string;
-      focusKey: string;
     },
   ): {
     window: BrowserWindowLike;
@@ -334,6 +333,9 @@ export class WindowManager {
 
   private readonly loadingContextByWindow = new Map<BrowserWindowLike, BrainContext>();
 
+  private readonly focusOrder = new WeakMap<BrowserWindowLike, number>();
+  private focusSequence = 0;
+
   private readonly ephemeralPendingByPath = new Map<string, Promise<BrainContext>>();
   private readonly ephemeralClosingByPath = new Map<string, Promise<void>>();
 
@@ -388,8 +390,16 @@ export class WindowManager {
     return paths;
   }
 
+  recordWindowFocus(window: BrowserWindowLike): void {
+    this.focusSequence += 1;
+    this.focusOrder.set(window, this.focusSequence);
+  }
+
   getBrainContexts(): BrainContext[] {
-    return [...this.windowsByPath.values()].filter((ctx) => ctx.window.isDestroyed?.() !== true);
+    const lastUse = (context: BrainContext) => this.focusOrder.get(context.window) ?? 0;
+    return [...this.windowsByPath.values()]
+      .filter((ctx) => ctx.window.isDestroyed?.() !== true)
+      .sort((a, b) => lastUse(b) - lastUse(a));
   }
 
   async stopAllOwnedServers(): Promise<void> {
@@ -727,7 +737,6 @@ export class WindowManager {
     }
     const { window, loaded } = this.deps.createLoneFileWindow({
       title: formatEditorTitle(brainName),
-      focusKey: canonicalKey,
       bounds: opts.bounds ?? null,
       restore: opts.restore,
       externalOpen: opts.externalOpen,

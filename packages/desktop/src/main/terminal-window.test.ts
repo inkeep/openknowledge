@@ -62,15 +62,18 @@ function terminalWindowStandIn(id: number) {
 describe('a pop-out terminal window', () => {
   test('keeps the folder its shells start in until it closes, then ends them', () => {
     const standIn = terminalWindowStandIn(70_001);
+    const forgotten: number[] = [];
     trackTerminalWindow(standIn.window, {
       terminalReaper: standIn.terminalReaper,
       project: BRAIN,
+      forgetWindow: (id) => forgotten.push(id),
     });
     expect(getTerminalWindowContext(70_001)).toEqual(BRAIN);
 
     standIn.close();
 
     expect(standIn.reaped).toEqual([70_001]);
+    expect(forgotten).toEqual([70_001]);
     expect(getTerminalWindowContext(70_001)).toBeUndefined();
   });
 
