@@ -48,6 +48,7 @@ export const SERVER_INTEGRATION_TEST_FILES: readonly string[] = [
   'src/acp/preview-connection.integration.test.ts',
   'src/acp/project-trust-flow.integration.test.ts',
   'src/acp/thread-manager-handshake.integration.test.ts',
+  'src/acp/thread-manager-open-page.integration.test.ts',
   'src/acp/thread-manager-steering.integration.test.ts',
   'src/acp/thread-manager-stuck-reopen.integration.test.ts',
   'src/acp/thread-manager.integration.test.ts',

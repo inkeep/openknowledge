@@ -1,5 +1,7 @@
 import { parseThreadClientFrame } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import * as Y from 'yjs';
+import { showPageOnScreen } from './page-on-screen';
 import { AgentThreadClient } from './thread-client';
 
 class Socket {
@@ -22,7 +24,7 @@ class Socket {
   }
 }
 const clients: AgentThreadClient[] = [];
-function connect(maxFrameBytes?: number, brainFiles = false) {
+function connect(maxFrameBytes?: number, brainFiles = false, shownPage = false) {
   vi.stubGlobal('WebSocket', Socket);
   const client = new AgentThreadClient();
   clients.push(client);
@@ -41,6 +43,7 @@ function connect(maxFrameBytes?: number, brainFiles = false) {
               pathOnly: true,
               maxFrameBytes,
               ...(brainFiles ? { projectFiles: true } : {}),
+              ...(shownPage ? { shownPage: true } : {}),
             },
           }),
     }),
@@ -426,4 +429,36 @@ test('the open page is offered only while the connected host delivers it', () =>
   expect(connect(1024 * 1024).client.getDeliversOpenFile()).toBe(false);
   expect(connect().client.getDeliversOpenFile()).toBe(false);
   expect(connect(1024 * 1024, true).client.getDeliversOpenFile()).toBe(true);
+});
+
+test('every message about the page on screen says which version of it was shown', async () => {
+  const document = new Y.Doc();
+  document.getText('source').insert(0, 'text');
+  onTestFinished(
+    showPageOnScreen({
+      path: 'notes/index.md',
+      provider: { document, isSynced: true, unsyncedChanges: 0 },
+    }),
+  );
+  const sendAll = async ({ client, socket }: ReturnType<typeof connect>, path: string) => {
+    const page = { kind: 'project-file' as const, path, name: 'page', open: true as const };
+    client.prompt('thread', 'read', [page]);
+    client.steer('thread', 'read', [page]);
+    client
+      .createThread({ agent: { source: 'custom', id: 'echo' }, prompt: 'read', documentPath: path })
+      .catch(() => undefined);
+    await vi.waitFor(() => expect(socket.sent).toHaveLength(3));
+    return socket.sent
+      .map(parseThreadClientFrame)
+      .map((frame) => (frame !== null && 'shownPage' in frame ? frame.shownPage : undefined));
+  };
+  const version = { path: 'notes/index.md', version: expect.any(String) };
+  expect(await sendAll(connect(1024 * 1024, true, true), 'notes/index.md')).toEqual([
+    version,
+    version,
+    version,
+  ]);
+  const nothing = [undefined, undefined, undefined];
+  expect(await sendAll(connect(1024 * 1024, true, true), 'plans/roadmap.md')).toEqual(nothing);
+  expect(await sendAll(connect(1024 * 1024, true), 'notes/index.md')).toEqual(nothing);
 });

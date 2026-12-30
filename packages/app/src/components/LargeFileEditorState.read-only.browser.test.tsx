@@ -20,6 +20,7 @@ const { getPageListCache, pageListListedRefreshAttempt } = await import('@/edito
 const { setBrowserBrainId } = await import('@/lib/brain-capabilities');
 const { emitDocumentsChanged } = await import('@/lib/documents-events');
 const { ReadOnlyEditLimitNote } = await import('./ReadOnlyEditLimitNote.tsx');
+const { shownPageAt } = await import('@/lib/acp/page-on-screen');
 
 const KiB = 1024;
 const originalFetch = globalThis.fetch;
@@ -116,6 +117,23 @@ afterEach(resetPage);
 
 describe('a page over the open limit on a local project', () => {
   beforeAll(mountFirstViewer);
+
+  test('tells a chat which version of it is shown, until it leaves the screen', async () => {
+    const page = { documentPath: 'notes/big.md', docExt: '.md', size: 600 * KiB, text: 'text' };
+    servePage(page);
+    await show('notes/big.md', 600 * KiB);
+    await waitFor(() => expect(shownPageAt('notes/big.md')).toBeDefined());
+    const first = shownPageAt('notes/big.md');
+    cleanup();
+    expect(shownPageAt('notes/big.md')).toBeUndefined();
+    __resetDocumentListInflightForTests();
+    servePage({ ...page, modified: '2026-10-02T00:00:00.000Z' });
+    await show('notes/big.md', 600 * KiB);
+    await waitFor(() => {
+      expect(shownPageAt('notes/big.md')).toBeDefined();
+      expect(shownPageAt('notes/big.md')).not.toEqual(first);
+    });
+  });
 
   test('shows its text read-only, read from the page file, and says why it cannot be edited', async () => {
     servePage({

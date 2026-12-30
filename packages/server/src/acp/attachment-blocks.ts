@@ -27,6 +27,9 @@ function fileUri(absPath: string): string {
 
 const EMBED_MAX_BYTES = 512 * 1024;
 
+const MAY_HAVE_CHANGED =
+  '. Read it before you answer from it or edit it, even if you read it earlier: it may have changed.';
+
 export type AttachmentPathResolver = (
   requestedPath: string,
 ) => Promise<{ abs: string; rel: string; documentPath: DocumentPath | null }>;
@@ -34,6 +37,7 @@ export type AttachmentPathResolver = (
 interface ConversionDepsCommon {
   readonly contentDir?: string;
   readonly sessionCwd?: string;
+  readonly openPageMayHaveChanged?: boolean;
   readonly readFile?: typeof readFile;
   readonly stat?: typeof stat;
 }
@@ -330,8 +334,10 @@ export async function buildPromptBlocks(
       continue;
     }
     if (part.kind === 'project-file' && part.open === true) {
-      const label = fileRouteOfName(part.path) === 'page' ? 'Open page' : 'Open file';
-      openMarker = nameForAgent(`${label}: [${part.name || part.path}](${part.path})`);
+      const page = fileRouteOfName(part.path) === 'page';
+      const label = page ? 'Open page' : 'Open file';
+      const link = nameForAgent(`${label}: [${part.name || part.path}](${part.path})`);
+      openMarker = `${link}${page && deps.openPageMayHaveChanged ? MAY_HAVE_CHANGED : ''}`;
     } else if (part.kind === 'file' || part.kind === 'folder' || part.kind === 'project-file') {
       const link = `[${part.name || part.path}](${promptPath(part, part.path, deps)})`;
       markers.add(nameForAgent(link));

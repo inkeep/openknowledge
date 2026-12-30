@@ -71,6 +71,7 @@ import {
   newChatSettingsToSend,
 } from './held-new-chat-settings';
 import { type ChatAgentRef, NewChatDraft } from './new-chat-draft';
+import { shownPageAt } from './page-on-screen';
 import {
   type PendingAnswers,
   type PendingRequestKind,
@@ -2022,7 +2023,11 @@ export class AgentThreadClient {
         outgoing = { ...frame, attachments: parts };
       }
     }
-    const raw = JSON.stringify(outgoing);
+    const shownPage =
+      carriesDraft && this.attachmentCapabilities()?.shownPage === true && servesTheShownPlace(this)
+        ? shownPageAt(openPagePath(frame))
+        : undefined;
+    const raw = JSON.stringify(shownPage === undefined ? outgoing : { ...outgoing, shownPage });
     const advertisedMaximum = this.attachmentCapabilities()?.maxFrameBytes;
     const maximum =
       advertisedMaximum !== undefined &&
@@ -2572,6 +2577,13 @@ const clients = new Map<ThreadClientKey, BrainThreadClient>();
 let lastBound: AgentThreadClient | undefined;
 // precedent #project-scope-as-one-unit app-wide: the window's agent panel keeps a place's chats mounted after the window leaves that place, so it holds that place's client connected until it lets the place go.
 const heldClients = new Map<AgentThreadClient, number>();
+
+function openPagePath(
+  frame: Extract<ThreadClientFrame, { op: 'create' | 'prompt' | 'steer' | 'resume' }>,
+): string | undefined {
+  const attached = frame.attachments?.find((part) => part.kind === 'project-file' && part.open);
+  return attached?.path ?? (frame.op === 'create' ? frame[THREAD_DOCUMENT_PATH] : undefined);
+}
 
 answerWhichChatsAreHeld((threadId) =>
   [...heldClients.keys()].some((client) => client.getThread(threadId) !== null),

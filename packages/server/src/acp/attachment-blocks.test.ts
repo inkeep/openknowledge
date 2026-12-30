@@ -982,20 +982,33 @@ describe('brain files', () => {
   });
 
   test('the open page and open file are named ahead of mentions and the message', async () => {
-    const cases: Array<[AttachmentPart, string]> = [
-      [openPage, 'Open page: [index](notes/index.md)'],
+    const openFile: AttachmentPart = {
+      kind: 'project-file',
+      path: 'assets/diagram.png',
+      name: 'diagram.png',
+      open: true,
+    };
+    const cases: Array<[AttachmentPart, boolean, string]> = [
+      [openPage, false, 'Open page: [index](notes/index.md)'],
       [
-        { kind: 'project-file', path: 'assets/diagram.png', name: 'diagram.png', open: true },
-        'Open file: [diagram.png](assets/diagram.png)',
+        openPage,
+        true,
+        'Open page: [index](notes/index.md). Read it before you answer from it or edit it, even if you read it earlier: it may have changed.',
       ],
+      [
+        { ...openPage, path: 'notes/$plan.md', name: '$plan' },
+        true,
+        'Open page: [&#36;plan](notes/&#36;plan.md) (where `&#36;` stands for `$`). Read it before you answer from it or edit it, even if you read it earlier: it may have changed.',
+      ],
+      [openFile, true, 'Open file: [diagram.png](assets/diagram.png)'],
     ];
-    for (const [open, line] of cases) {
+    for (const [open, openPageMayHaveChanged, line] of cases) {
       const { blocks, dropped } = await buildPromptBlocks(
         'compare these',
         [{ kind: 'project-file', path: 'plans/roadmap.md', name: 'roadmap' }, open],
         {},
         acceptingResolver,
-        { attachmentSources: 'embedded' },
+        { attachmentSources: 'embedded', openPageMayHaveChanged },
       );
       expect(dropped).toEqual([]);
       expect(blocks[0]).toEqual({

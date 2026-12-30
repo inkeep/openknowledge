@@ -21,6 +21,7 @@ import {
 import { ViewerLoadingPane } from '@/components/ViewerStatusPane';
 import { hostOpensFilesInOtherApps } from '@/components/viewer-open-file';
 import { dispatchAssetClick } from '@/editor/asset-dispatch';
+import { showPageOnScreen } from '@/lib/acp/page-on-screen';
 import { assetFileName } from '@/lib/asset-file-name';
 import { viewerExtensionOf } from '@/lib/asset-view';
 import { brainCapabilities } from '@/lib/brain-capabilities';
@@ -156,6 +157,11 @@ export function ReadOnlyLargePage({ documentPath, size, limit, backNav }: ReadOn
     const follower = followServerDocument(documentPath, () => setChangedSinceOpen(documentPath));
     return () => follower.dispose();
   }, [documentPath]);
+  const version = meta?.modified === undefined ? undefined : `${meta.modified}:${meta.size}`;
+  useEffect(
+    () => (version === undefined ? undefined : showPageOnScreen({ path: documentPath, version })),
+    [documentPath, version],
+  );
   if (knownSize !== undefined && knownSize > ASSET_TEXT_MAX_BYTES) {
     return (
       <LargeFileEditorState

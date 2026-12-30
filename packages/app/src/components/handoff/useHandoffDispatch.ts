@@ -415,7 +415,8 @@ function composeThreadLaunchPrompt(input: HandoffDispatchInput): string {
 }
 
 function documentPathFromInput(input: HandoffDispatchInput): string | null {
-  const rel = input.docContext?.relativePath;
+  const rel =
+    input.compose?.scope === 'doc' ? input.compose.docRelativePath : input.docContext?.relativePath;
   return typeof rel !== 'string' || rel === '' ? null : rel;
 }
 

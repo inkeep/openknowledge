@@ -61,6 +61,7 @@ import type {
   PiBridgeWriteAction,
   PiTrustWriteAction,
   QueuedMessage,
+  ShownPage,
   SteerMessage,
   ThreadAuthTerminalLaunch,
   ThreadClickLead,
@@ -184,7 +185,7 @@ import {
   releaseHeldOutput,
 } from './event-log-bounds.ts';
 import { exitFailureDetail } from './exit-diagnosis.ts';
-import { FirstMessages } from './first-message.ts';
+import { FirstMessages, type OpeningMessage } from './first-message.ts';
 import { agentVersionKey } from './install-store.ts';
 import {
   AgentLaunchError,
@@ -430,6 +431,7 @@ interface CreateThreadParams {
   prompt?: string;
   attachmentDraftId?: string;
   attachments?: readonly AttachmentPart[];
+  shownPage?: ShownPage;
   documentPath?: string;
   commentThreadId?: string;
   titleHint?: string;
@@ -602,6 +604,8 @@ interface ThreadRecord {
   closed: boolean;
   statusSince: number;
   hadUserMessage: boolean;
+  agentPage: AgentPage;
+  toldInTurn: { page?: ShownPage };
   untitledTitle: string;
   titleHint?: string;
   newChatSettings?: ResolvedNewChatSettings;
@@ -1146,6 +1150,7 @@ export class AcpThreadManager {
   private readonly threads = new Map<string, ThreadRecord>();
   private readonly projectTrust = new Map<string, 'granted' | 'declined'>();
   readonly submissionScope = crypto.randomUUID();
+  private readonly pagesOfParkedSteers = new WeakMap<SteerMessage, ShownPage>();
   private readonly createSubmissions = new Map<string, CreateSubmission>();
   private readonly closes = new Map<string, Promise<void>>();
   private readonly deletes = new Map<string, Promise<boolean>>();
@@ -2162,7 +2167,7 @@ export class AcpThreadManager {
       { threadId, agentId: record.info.agent.id, claimedWhile, heldForMs },
       '[acp-threads] unclaimed agent claimed',
     );
-    this.firstMessages.showAtLaunch(record, launchFirstMessage(params));
+    this.firstMessages.showAtLaunch(record, openingMessage(params));
     if (record.info.status === 'ready') this.firstMessages.send(record);
     return { ...record.info };
   }
@@ -2346,6 +2351,8 @@ export class AcpThreadManager {
         closed: false,
         statusSince: now,
         hadUserMessage: false,
+        agentPage: 'nothing-asked',
+        toldInTurn: {},
         untitledTitle: agentInfo.name,
         titleHint: params.titleHint,
         newChatSettings: params.newChatSettings,
@@ -2377,7 +2384,7 @@ export class AcpThreadManager {
         }),
       );
 
-      this.firstMessages.showAtLaunch(record, launchFirstMessage(params));
+      this.firstMessages.showAtLaunch(record, openingMessage(params));
       void this.startThread(record, ticket)
         .catch((err) => {
           this.opts.log.error({ err, threadId }, '[acp-threads] thread start failed');
@@ -3975,6 +3982,7 @@ export class AcpThreadManager {
     saved: SavedSessionSettings,
   ): Promise<boolean> {
     t.sessionId = session.sessionId;
+    if (t.agentPage !== 'nothing-asked') t.agentPage = 'unknown';
     const { modes, configOptions } = session;
     const openedMode = currentModeId(session);
     if (modes !== null || openedMode !== undefined) t.info.modes = modes;
@@ -4208,6 +4216,7 @@ export class AcpThreadManager {
     attachments?: readonly AttachmentPart[],
     clickLead?: ThreadClickLead,
     onReopening?: () => void,
+    shownPage?: ShownPage,
   ): Promise<ThreadInfo> {
     if (this.destroyed) throw new ThreadOpError('capacity', 'server is shutting down');
     const t = this.mustGet(threadId);
@@ -4246,11 +4255,11 @@ export class AcpThreadManager {
         t.openTurnOnDisk = null;
         this.appendEvent(t, { kind: 'turn_ended', stopReason: 'cancelled', ts });
       }
-      const openingMessage = launchFirstMessage({ prompt, attachments });
-      if (t.info.acpPreview === 'v2' && openingMessage) {
-        this.holdAtQueueHead(t, openingMessage);
+      const reopeningMessage = openingMessage({ prompt, attachments, shownPage });
+      if (t.info.acpPreview === 'v2' && reopeningMessage) {
+        this.holdAtQueueHead(t, reopeningMessage);
         t.previewOpeningId = t.info.queue?.[0]?.id;
-      } else this.firstMessages.showAtResume(t, openingMessage);
+      } else this.firstMessages.showAtResume(t, reopeningMessage);
       this.transition(t, 'resume');
       onReopening?.();
       const savedSettings: SavedSessionSettings = {
@@ -4663,6 +4672,7 @@ export class AcpThreadManager {
     attachments?: readonly AttachmentPart[],
     shownAs?: string,
     claimedResendOfSeq?: number,
+    shownPage?: ShownPage,
   ): void {
     const t = this.mustGet(threadId);
     this.admit(t, 'prompt');
@@ -4697,13 +4707,18 @@ export class AcpThreadManager {
       this.emitInfo(t);
       return;
     }
-    this.dispatchPrompt(t, { content, attachments, shownAs, resendOfSeq });
+    this.dispatchPrompt(t, { content, attachments, shownAs, resendOfSeq, shownPage });
   }
 
-  steerPrompt(threadId: string, content: string, attachments?: readonly AttachmentPart[]): void {
+  steerPrompt(
+    threadId: string,
+    content: string,
+    attachments?: readonly AttachmentPart[],
+    shownPage?: ShownPage,
+  ): void {
     const t = this.mustGet(threadId);
     this.admit(t, 'prompt');
-    this.steerWith(t, steerMessage({ content, attachments }));
+    this.steerWith(t, steerMessage({ content, attachments }), shownPage);
   }
 
   sendQueuedNow(threadId: string, id: string): boolean {
@@ -4720,7 +4735,7 @@ export class AcpThreadManager {
     return true;
   }
 
-  private steerWith(t: ThreadRecord, steer: SteerMessage): void {
+  private steerWith(t: ThreadRecord, steer: SteerMessage, shownPage?: ShownPage): void {
     if (this.heldForUpdate) {
       if ((t.info.queue ?? []).length >= MAX_QUEUED_PROMPTS) {
         throw new ThreadRefusalError(queueFull(MAX_QUEUED_PROMPTS));
@@ -4733,7 +4748,7 @@ export class AcpThreadManager {
       return;
     }
     if (t.turn.kind === 'idle') {
-      this.dispatchPrompt(t, steer);
+      this.dispatchPrompt(t, { ...steer, shownPage });
       return;
     }
     const { agent, sessionId } = t;
@@ -4757,13 +4772,14 @@ export class AcpThreadManager {
           '[acp-threads] steer joined the running turn',
         );
         if (route === 'concurrent-prompt') {
-          this.promptIntoTurn(t, agent, sessionId, request, steer);
+          this.promptIntoTurn(t, agent, sessionId, request, steer, shownPage);
         } else {
-          this.steerIntoTurn(t, agent, sessionId, request, steer);
+          this.steerIntoTurn(t, agent, sessionId, request, steer, shownPage);
         }
         return;
       }
     }
+    if (shownPage !== undefined) this.pagesOfParkedSteers.set(steer, shownPage);
     this.parkAndCancel(t, steer);
   }
 
@@ -4772,11 +4788,11 @@ export class AcpThreadManager {
     return steerRouteFor(t.agent?.init ?? null, capabilities.steering);
   }
 
-  private writeInOrder<Answer>(
+  private writeInOrder<Answer extends { stopReason: ThreadStopReason } | SteeringOutcome>(
     t: ThreadRecord,
     agent: AgentSession,
     wireText: string,
-    attachments: readonly AttachmentPart[] | undefined,
+    { attachments, shownPage }: Pick<OutgoingMessage, 'attachments' | 'shownPage'>,
     write: (
       blocks: ContentBlock[],
       conn: AgentConnection,
@@ -4784,16 +4800,45 @@ export class AcpThreadManager {
     ) => Promise<Answer>,
     opensTurn = false,
   ): Promise<Answer> {
-    const prepare = () =>
-      this.preparePromptBlocks(t, agent, wireText, attachments, (blocks, conn, dropped) => ({
-        answer: write(blocks, conn, dropped),
-      }));
+    let told = wireText.startsWith('/') ? undefined : shownPage;
+    let turn = t.toldInTurn;
+    const prepare = () => {
+      turn = opensTurn ? {} : t.toldInTurn;
+      const known = turn.page ?? t.agentPage;
+      if (t.agentPage === 'nothing-asked') t.agentPage = 'unknown';
+      return this.preparePromptBlocks(
+        t,
+        agent,
+        wireText,
+        attachments,
+        openPageMayHaveChanged(known, shownPage),
+        (blocks, conn, dropped) => {
+          if (dropped.some(({ part }) => part.kind === 'project-file' && part.path === told?.path))
+            told = undefined;
+          const answer = write(blocks, conn, dropped);
+          if (opensTurn) {
+            turn.page = told;
+            t.toldInTurn = turn;
+          }
+          return { answer };
+        },
+      );
+    };
     const written = opensTurn ? prepare() : t.steerWire.then(prepare);
     t.steerWire = written.then(
       () => undefined,
       () => undefined,
     );
-    return written.then(({ answer }) => answer);
+    const answered = written.then(({ answer }) => answer);
+    if (!opensTurn && told !== undefined)
+      void answered.then(
+        (answer) => {
+          const reply = asRecord(answer);
+          if (reply?.kind === 'delivered' || completes(reply?.stopReason)) turn.page = told;
+        },
+        () => undefined,
+      );
+    return answered;
   }
 
   private promptIntoTurn(
@@ -4802,6 +4847,7 @@ export class AcpThreadManager {
     sessionId: string,
     request: TurnRequestId,
     steer: SteerMessage,
+    shownPage: ShownPage | undefined,
   ): void {
     this.echoUserMessage(t, steer.content, steer.attachments, steer.shownAs, steer.resendOfSeq);
     const echoedSeq = t.info.lastSeq;
@@ -4810,7 +4856,7 @@ export class AcpThreadManager {
       t,
       agent,
       steer.content,
-      steer.attachments,
+      { attachments: steer.attachments, shownPage },
       (blocks, conn, dropped) => {
         if (turnCancelRequested(t.turn)) throw new PromptCancelledBeforeDispatchError();
         this.noteAttachmentsNotSent(t, steer.attachments, dropped);
@@ -4851,6 +4897,7 @@ export class AcpThreadManager {
     sessionId: string,
     request: TurnRequestId,
     steer: SteerMessage,
+    shownPage: ShownPage | undefined,
   ): void {
     this.emitInfo(t);
     const unanswered = new Promise<SteeringOutcome>((resolve) => {
@@ -4861,7 +4908,7 @@ export class AcpThreadManager {
       t,
       agent,
       steer.content,
-      steer.attachments,
+      { attachments: steer.attachments, shownPage },
       (blocks, conn, dropped) => {
         if (!t.unansweredSteers.has(request) || turnCancelRequested(t.turn)) {
           return Promise.resolve<SteeringOutcome>({
@@ -5515,7 +5562,7 @@ export class AcpThreadManager {
       t,
       agent,
       wireText,
-      attachments,
+      { attachments, shownPage: message.shownPage },
       (blocks, conn, dropped) => {
         if (turnCancelRequested(t.turn)) throw new PromptCancelledBeforeDispatchError();
         this.noteAttachmentsNotSent(t, attachments, dropped);
@@ -5562,6 +5609,7 @@ export class AcpThreadManager {
     agent: AgentSession,
     wireText: string,
     attachments: readonly AttachmentPart[] | undefined,
+    openPageMayHaveChanged: boolean,
     send: (
       blocks: ContentBlock[],
       conn: AgentConnection,
@@ -5581,7 +5629,7 @@ export class AcpThreadManager {
       attachments,
       t.info.promptCapabilities,
       (requested) => this.confinePath(requested, contentDir),
-      { ...conversionDeps, contentDir, sessionCwd: t.cwd },
+      { ...conversionDeps, contentDir, sessionCwd: t.cwd, openPageMayHaveChanged },
     ).then((built) => {
       if (t.closed || t.agent !== agent) throw noLiveSession();
       const conn = connectionOf(t);
@@ -5707,6 +5755,8 @@ export class AcpThreadManager {
     stop: TurnStop,
   ): void {
     const stopReason = stop.kind === 'stopped' ? stop.stopReason : 'cancelled';
+    if (completes(stopReason) && t.toldInTurn.page !== undefined) t.agentPage = t.toldInTurn.page;
+    t.toldInTurn = {};
     this.appendTurnEnd(t, before, stopReason);
     this.turnEndedDuringUpdate(t, stopReason === 'cancelled' ? 'cancelled' : 'finished');
     const live = hasOpenSession(t);
@@ -5752,7 +5802,10 @@ export class AcpThreadManager {
       if (this.heldForUpdate) {
         this.holdAtQueueHead(t, before.steer);
       } else if (live) {
-        this.dispatchPrompt(t, before.steer);
+        this.dispatchPrompt(t, {
+          ...before.steer,
+          shownPage: this.pagesOfParkedSteers.get(before.steer),
+        });
         return;
       } else {
         t.info.queue = [{ ...queuedFromSteer(before.steer), held: true }, ...(t.info.queue ?? [])];
@@ -7505,6 +7558,8 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     closed: false,
     statusSince: meta.info.lastActivityAt,
     hadUserMessage: true,
+    agentPage: 'unknown',
+    toldInTurn: {},
     untitledTitle:
       typeof meta.untitledTitle === 'string' ? meta.untitledTitle : meta.info.agent?.name,
     hostedMarker: 'none',
@@ -7769,7 +7824,34 @@ async function connectionFailureDetail(
   };
 }
 
-type OutgoingMessage = Pick<SteerMessage, 'content' | 'attachments' | 'shownAs' | 'resendOfSeq'>;
+type OutgoingMessage = Pick<SteerMessage, 'content' | 'attachments' | 'shownAs' | 'resendOfSeq'> & {
+  readonly shownPage?: ShownPage;
+};
+
+type AgentPage = 'nothing-asked' | 'unknown' | ShownPage;
+
+function completes(stopReason: unknown): boolean {
+  return (
+    stopReason === 'end_turn' || stopReason === 'max_tokens' || stopReason === 'max_turn_requests'
+  );
+}
+
+function openPageMayHaveChanged(agentPage: AgentPage, shown: ShownPage | undefined): boolean {
+  if (agentPage === 'nothing-asked') return false;
+  return (
+    agentPage === 'unknown' || agentPage.path !== shown?.path || agentPage.version !== shown.version
+  );
+}
+
+function openingMessage({
+  shownPage,
+  ...launch
+}: Parameters<typeof launchFirstMessage>[0] & {
+  readonly shownPage?: ShownPage;
+}): OpeningMessage | null {
+  const message = launchFirstMessage(launch);
+  return message === null || shownPage === undefined ? message : { ...message, shownPage };
+}
 
 type ReturnedSteerTranscript = 'shown' | 'not-shown';
 

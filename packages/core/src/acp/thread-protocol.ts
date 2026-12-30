@@ -270,10 +270,16 @@ export type ThreadAttachmentCapabilities = {
   readonly maxFrameBytes: number;
   readonly sendAcknowledgements?: true;
   readonly projectFiles?: true;
+  readonly shownPage?: true;
   readonly submissionScope?: string;
   readonly repeatRefusedAfterDelete?: true;
   readonly earlyStart?: true;
 };
+
+export interface ShownPage {
+  readonly path: string;
+  readonly version: string;
+}
 
 export type AttachmentPart =
   | {
@@ -607,6 +613,7 @@ export type ThreadClientFrame =
       agent: { source: 'registry' | 'custom'; id: string };
       prompt?: string;
       attachments?: readonly AttachmentPart[];
+      shownPage?: ShownPage;
       [THREAD_DOCUMENT_PATH]?: string;
       commentThreadId?: string;
       titleHint?: string;
@@ -621,6 +628,7 @@ export type ThreadClientFrame =
       content: string;
       shownAs?: string;
       attachments?: readonly AttachmentPart[];
+      shownPage?: ShownPage;
       resendOfSeq?: number;
     }
   | {
@@ -629,6 +637,7 @@ export type ThreadClientFrame =
       reqId: string;
       content: string;
       attachments?: readonly AttachmentPart[];
+      shownPage?: ShownPage;
     }
   | {
       op: 'queue_edit';
@@ -722,6 +731,7 @@ export type ThreadClientFrame =
       clickLead?: ThreadClickLead;
       prompt?: string;
       attachments?: readonly AttachmentPart[];
+      shownPage?: ShownPage;
     }
   | {
       op: 'retry';
@@ -984,6 +994,21 @@ function keepReadableClickLead(frame: Record<string, unknown>): void {
   else frame.clickLead = clickLead;
 }
 
+function readShownPage(value: unknown): ShownPage | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { path, version } = value as Record<string, unknown>;
+  return typeof path === 'string' && path !== '' && typeof version === 'string' && version !== ''
+    ? { path, version }
+    : undefined;
+}
+
+function keepReadableShownPage(frame: Record<string, unknown>): void {
+  if (frame.shownPage === undefined) return;
+  const shownPage = readShownPage(frame.shownPage);
+  if (shownPage === undefined) Reflect.deleteProperty(frame, 'shownPage');
+  else frame.shownPage = shownPage;
+}
+
 export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
   let value: unknown;
   try {
@@ -1025,6 +1050,7 @@ export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
       )
         return null;
       keepReadableClickLead(frame);
+      keepReadableShownPage(frame);
       return frame as unknown as ThreadClientFrame;
     }
     case 'subscribe':
@@ -1037,6 +1063,7 @@ export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
       if (!isValidAttachmentPartArray(frame.attachments)) return null;
       if (frame.resendOfSeq !== undefined && !isNonNegativeSafeInteger(frame.resendOfSeq))
         return null;
+      keepReadableShownPage(frame);
       return frame as unknown as ThreadClientFrame;
     case 'steer': {
       if (!str('threadId') || !str('reqId')) return null;
@@ -1044,6 +1071,7 @@ export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
       if (!isValidAttachmentPartArray(frame.attachments)) return null;
       const hasAttachments = Array.isArray(frame.attachments) && frame.attachments.length > 0;
       if (frame.content === '' && !hasAttachments) return null;
+      keepReadableShownPage(frame);
       return frame as unknown as ThreadClientFrame;
     }
     case 'queue_edit':
@@ -1119,6 +1147,7 @@ export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
       if (frame.prompt !== undefined && typeof frame.prompt !== 'string') return null;
       if (!isValidAttachmentPartArray(frame.attachments)) return null;
       keepReadableClickLead(frame);
+      keepReadableShownPage(frame);
       return frame as unknown as ThreadClientFrame;
     case 'retry':
       if (!str('threadId') || !str('reqId')) return null;

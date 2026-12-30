@@ -61,6 +61,24 @@ describe('parseThreadClientFrame', () => {
   test.each([
     { op: 'create', reqId: 'r1', agent: { source: 'registry', id: 'gemini' } },
     { op: 'resume', reqId: 'r1', threadId: 't1' },
+    { op: 'prompt', reqId: 'r1', threadId: 't1', content: 'hi' },
+    { op: 'steer', reqId: 'r1', threadId: 't1', content: 'hi' },
+  ])('$op keeps a shown page it can read and is still taken without one it cannot', (base) => {
+    const shownPage = { path: 'notes/plan.md', version: '12:ab:cd' };
+    expect(
+      parseThreadClientFrame(
+        JSON.stringify({ ...base, shownPage: { ...shownPage, more: 'a client added' } }),
+      ),
+    ).toStrictEqual({ ...base, shownPage });
+    for (const unreadable of ['plan', null, {}, { path: 'a.md' }, { path: '', version: '1' }])
+      expect(
+        parseThreadClientFrame(JSON.stringify({ ...base, shownPage: unreadable })),
+      ).toStrictEqual(base);
+  });
+
+  test.each([
+    { op: 'create', reqId: 'r1', agent: { source: 'registry', id: 'gemini' } },
+    { op: 'resume', reqId: 'r1', threadId: 't1' },
   ])('$op keeps a click lead it can read and opens the chat without one it cannot', (base) => {
     const clickLead = { msToCreateCall: 310, msToCreateFrame: 355 };
     expect(parseThreadClientFrame(JSON.stringify({ ...base, clickLead }))).toMatchObject({

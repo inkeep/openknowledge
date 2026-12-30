@@ -50,6 +50,7 @@ import {
 import { newPagePathAt, pageNameAtAddress } from '@/components/page-address';
 import { consumePrewarmClick } from '@/components/prewarm-correlation';
 import { readCloudConflict, subscribeCloudConflicts } from '@/hooks/use-conflicts';
+import { showPageOnScreen } from '@/lib/acp/page-on-screen';
 import {
   currentRoute,
   letBackSkipShownEntry,
@@ -2774,6 +2775,10 @@ export function DocumentProvider({
     snapshot.activePath === activePath
       ? snapshot.activeProvider
       : (snapshot.poolEntries.find((entry) => entry.documentPath === activePath)?.provider ?? null);
+  useEffect(() => {
+    if (activePath === null || activeProvider === null) return;
+    return showPageOnScreen({ path: activePath, provider: activeProvider });
+  }, [activePath, activeProvider]);
   const value: DocumentContextValue = {
     readOnlyDocument,
     collaborationSession,

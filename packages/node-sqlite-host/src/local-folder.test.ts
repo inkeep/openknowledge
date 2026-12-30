@@ -1630,6 +1630,7 @@ test('/collab/thread serves agent chat threads to the app and refuses an opaque 
       maxFrameBytes: 1024 * 1024,
       sendAcknowledgements: true,
       projectFiles: true,
+      shownPage: true,
       submissionScope: expect.any(String),
       repeatRefusedAfterDelete: true,
       earlyStart: true,

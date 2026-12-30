@@ -2,26 +2,29 @@ import {
   firstMessageSettledBy,
   type LaunchFirstMessage,
   nextFirstMessageState,
+  type ShownPage,
   type ThreadStatus,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { PinoLogger } from '../logger.ts';
+
+export type OpeningMessage = LaunchFirstMessage & { readonly shownPage?: ShownPage };
 
 export interface FirstMessageThread {
   readonly info: { readonly threadId: string; readonly agent: { readonly id: string } };
 }
 
 export interface FirstMessageHost<T extends FirstMessageThread> {
-  readonly showBeforeReady: (t: T, message: LaunchFirstMessage) => number;
-  readonly echo: (t: T, message: LaunchFirstMessage) => number;
-  readonly noteSent: (t: T, message: LaunchFirstMessage, seq: number) => void;
-  readonly dispatch: (t: T, message: LaunchFirstMessage, shownAtSeq: number) => void;
+  readonly showBeforeReady: (t: T, message: OpeningMessage) => number;
+  readonly echo: (t: T, message: OpeningMessage) => number;
+  readonly noteSent: (t: T, message: OpeningMessage, seq: number) => void;
+  readonly dispatch: (t: T, message: OpeningMessage, shownAtSeq: number) => void;
   readonly forgetTitleHint: (t: T) => void;
   readonly showStatus: (t: T) => void;
   readonly log: PinoLogger;
 }
 
 interface WaitingMessage {
-  readonly message: LaunchFirstMessage;
+  readonly message: OpeningMessage;
   readonly seq: number;
   readonly shownBeforeReady: boolean;
 }
@@ -34,13 +37,13 @@ export class FirstMessages<T extends FirstMessageThread> {
     this.host = host;
   }
 
-  showAtLaunch(t: T, message: LaunchFirstMessage | null): void {
+  showAtLaunch(t: T, message: OpeningMessage | null): void {
     if (message === null) return;
     const seq = this.host.showBeforeReady(t, message);
     this.waiting.set(t, { message, seq, shownBeforeReady: true });
   }
 
-  showAtResume(t: T, message: LaunchFirstMessage | null): void {
+  showAtResume(t: T, message: OpeningMessage | null): void {
     if (message === null) {
       this.waiting.delete(t);
       return;
@@ -53,7 +56,7 @@ export class FirstMessages<T extends FirstMessageThread> {
     return this.waiting.has(t);
   }
 
-  unsent(t: T): (LaunchFirstMessage & { readonly resendOfSeq: number }) | null {
+  unsent(t: T): (OpeningMessage & { readonly resendOfSeq: number }) | null {
     const waiting = this.waiting.get(t);
     return waiting === undefined ? null : { ...waiting.message, resendOfSeq: waiting.seq };
   }
