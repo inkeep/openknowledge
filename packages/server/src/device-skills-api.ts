@@ -64,7 +64,7 @@ import {
 import { extractActorIdentity } from './extract-actor-identity.ts';
 import { describeFmEditError, fmEditProblemInWords } from './fm-edit-error.ts';
 import { tracedWriteFileSync } from './fs-traced.ts';
-import { linkedOutSkillDirNamed } from './in-place-skills.ts';
+import { type InPlaceSkill, linkedOutSkillDirNamed } from './in-place-skills.ts';
 import { detectedSkill } from './local-server-api/machine-skill-procedures.ts';
 import { getLogger } from './logger.ts';
 import { createMachineSkillCatalog } from './machine-skill-catalog.ts';
@@ -95,7 +95,7 @@ import {
 import { createKeyedChanges } from './public-api/keyed-changes.ts';
 import { runKeyedChange } from './public-api/keyed-operation.ts';
 import { causeDataOf, runOperation } from './public-api/operations.ts';
-import { skillNamePage } from './public-api/skill-list-page.ts';
+import { type SkillNamePage, skillNamePage } from './public-api/skill-list-page.ts';
 import {
   type BrainSkillRecord,
   skillProperties,
@@ -285,14 +285,15 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
 
   const entries = async (
     includeContent: boolean,
-    only?: string,
+    selection?: string | { rows: readonly InPlaceSkill[]; names: ReadonlySet<string> },
     host?: string,
   ): Promise<StudioSkillEntry[]> => {
+    const page = typeof selection === 'object' ? selection : undefined;
     const pass = provenance.listPass();
     const seen = new Set<string>();
     const listed: StudioSkillEntry[] = [];
-    for (const row of scan()) {
-      if (only !== undefined && row.name !== only) continue;
+    for (const row of page?.rows ?? scan()) {
+      if (typeof selection === 'string' && row.name !== selection) continue;
       const selected = host === undefined ? !seen.has(row.name) : row.hosts.includes(host);
       const dir =
         selected && host !== undefined ? machineSkillForHost(home, row, host)?.dir : row.dir;
@@ -300,7 +301,6 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
       const absDir = resolve(home, dir);
       const preferred = !seen.has(row.name) && row.dir === dir;
       seen.add(row.name);
-      const filePaths = listSkillBundledFilePaths(absDir);
       const fields = !preferred
         ? {}
         : await pass.fields({
@@ -309,6 +309,8 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
             absDir,
             content: async () => ({ kind: 'read', contentHash: row.contentHash }),
           });
+      if (page?.names.has(row.name) === false) continue;
+      const filePaths = listSkillBundledFilePaths(absDir);
       const entry: StudioSkillEntry = {
         name: row.name,
         ...(row.description ? { description: row.description } : {}),
@@ -947,14 +949,22 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
       skills: {
         list: api.list.handler(({ input, errors }) =>
           runOperation(errors, async () => {
-            const all = await entries(input.includeContent === true);
-            const page = skillNamePage(
-              'device',
-              all.map(({ name }) => name),
-              input,
-            );
-            const onPage = new Set(page.names);
-            const listed = all.filter(({ name }) => onPage.has(name));
+            const rows = scan();
+            let page: SkillNamePage;
+            try {
+              page = skillNamePage(
+                'device',
+                rows.map(({ name }) => name),
+                input,
+              );
+            } catch (error) {
+              await entries(false, { rows, names: new Set() });
+              throw error;
+            }
+            const listed = await entries(input.includeContent === true, {
+              rows,
+              names: new Set(page.names),
+            });
             let bytes = 0;
             for (const entry of listed)
               for (const file of entry.files ?? []) bytes += Buffer.byteLength(file.text ?? '');
