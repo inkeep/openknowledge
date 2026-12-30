@@ -105,6 +105,7 @@ interface RenderedNotice {
   shownUserMessageSeq?: number;
   agentExited?: true;
   hadAgentOutput?: true;
+  untilNextMessage?: true;
 }
 
 interface RenderedDivider {
@@ -343,6 +344,7 @@ export interface ThreadRenderModel {
   items: RenderedItem[];
   plan: PlanEntry[];
   markdownPlan?: string;
+  planOutlivedAgent?: true;
   turnActive: boolean;
   turns: RenderedTurn[];
   supersededAttemptEnds?: number[];
@@ -431,6 +433,8 @@ export class ThreadRenderModelBuilder {
   private plan: PlanEntry[] = [];
   private markdownPlan: string | undefined;
   private planId: string | undefined;
+  private planOutlivedAgent = false;
+  private agentsOwnTurn = false;
   private settledTurns: SettledTurn[] = [];
   private supersededAttemptEnds: number[] = [];
   private currentTurn: CurrentTurn | null = null;
@@ -517,6 +521,7 @@ export class ThreadRenderModelBuilder {
         }),
         plan: this.plan,
         ...(this.markdownPlan ? { markdownPlan: this.markdownPlan } : {}),
+        ...(this.planOutlivedAgent ? { planOutlivedAgent: true } : {}),
         turnActive: this.currentTurn?.phase === 'running',
         turns: currentTurn === null ? settledTurns : [...settledTurns, currentTurn],
         supersededAttemptEnds: [...this.supersededAttemptEnds],
@@ -539,6 +544,8 @@ export class ThreadRenderModelBuilder {
     this.plan = [];
     this.markdownPlan = undefined;
     this.planId = undefined;
+    this.planOutlivedAgent = false;
+    this.agentsOwnTurn = false;
     this.settledTurns = [];
     this.supersededAttemptEnds = [];
     this.currentTurn = null;
@@ -695,8 +702,12 @@ export class ThreadRenderModelBuilder {
   private applyEventToItems(event: ThreadEvent, seq: number): void {
     switch (event.kind) {
       case 'user_message': {
+        this.agentsOwnTurn = false;
         if (this.currentTurn?.phase !== 'running') this.turn += 1;
         this.endTurnBeforeMessage(seq);
+        for (const [index, item] of this.items.entries())
+          if (item.kind === 'notice' && item.untilNextMessage)
+            this.items[index] = { ...item, superseded: true };
         const shownAt =
           event.resendOfSeq === undefined
             ? undefined
@@ -756,6 +767,7 @@ export class ThreadRenderModelBuilder {
           startedAt: event.ts,
           openedBy: this.shownUserMessageSeq,
         };
+        this.agentsOwnTurn = event.agentInitiated === true;
         break;
       case 'turn_ended':
         if (
@@ -788,7 +800,8 @@ export class ThreadRenderModelBuilder {
         this.toolCallIndex.clear();
         this.permissionByToolCall.clear();
         this.activityStart = this.items.length;
-        if (this.items.some(isAgentWork))
+        this.planOutlivedAgent = this.plan.length > 0 || this.markdownPlan !== undefined;
+        if (this.items.some(isAgentWork) || this.planOutlivedAgent)
           this.items.push({ kind: 'divider', label: 'agent-started-over' });
         break;
       case 'status': {
@@ -822,7 +835,21 @@ export class ThreadRenderModelBuilder {
               item.superseded !== true &&
               isSupersededByReady(item.failure)
             ) {
-              this.items[index] = { ...item, superseded: true };
+              this.items[index] =
+                item.failure?.reason === 'auth-required' &&
+                item.hadAgentOutput &&
+                !this.items
+                  .slice(index + 1)
+                  .some((later) => later.kind === 'message' && later.role === 'user')
+                  ? {
+                      ...item,
+                      seq,
+                      text: '',
+                      tone: 'error',
+                      failure: { reason: 'prompt' },
+                      untilNextMessage: true,
+                    }
+                  : { ...item, superseded: true };
             }
           }
         }
@@ -843,9 +870,11 @@ export class ThreadRenderModelBuilder {
             };
             if (this.shownUserMessageSeq !== null)
               next.shownUserMessageSeq = this.shownUserMessageSeq;
-            if (event.failure?.reason === 'prompt') {
+            const reason = event.failure?.reason;
+            if (reason === 'prompt' || (reason === 'auth-required' && !this.agentsOwnTurn)) {
               if (this.currentTurn?.phase === 'exited') next.agentExited = true;
               if (this.hadAgentOutput()) next.hadAgentOutput = true;
+              if (reason === 'prompt' || next.hadAgentOutput) this.shownUserMessageSeq = null;
             }
             const last = this.items[this.items.length - 1];
             if (last?.kind === 'notice' && last.superseded !== true && isSameFailure(last, next)) {
@@ -1516,10 +1545,12 @@ export class ThreadRenderModelBuilder {
         this.plan = [];
         this.markdownPlan = undefined;
         this.planId = undefined;
+        this.planOutlivedAgent = false;
         break;
       }
       case 'plan_update': {
         this.turnWorkedWithoutRow = true;
+        this.planOutlivedAgent = false;
         this.planId = update.plan.planId;
         this.plan = update.plan.type === 'items' ? update.plan.entries : [];
         this.markdownPlan = update.plan.type === 'markdown' ? update.plan.content : undefined;
@@ -1531,6 +1562,7 @@ export class ThreadRenderModelBuilder {
         const entries = (update as { entries?: unknown }).entries;
         if (Array.isArray(entries)) {
           this.turnWorkedWithoutRow = true;
+          this.planOutlivedAgent = false;
           this.plan = entries
             .map((e) => e as Record<string, unknown>)
             .filter((e) => typeof e.content === 'string')

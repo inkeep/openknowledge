@@ -20,6 +20,7 @@ import {
   receive,
   renderThread,
   resetThreadView,
+  sendAwaitingReceipt,
   showThread,
   threadRoot,
   typeDraft,
@@ -121,6 +122,18 @@ test('a plan answer whose whole turn arrives in one frame brings the approval ba
 });
 
 const SIGN_IN_HEADLINE = 'Sign in to Echo to continue.';
+
+function words(text: string, ts: number): ThreadEvent {
+  return {
+    kind: 'session_update',
+    update: {
+      sessionUpdate: 'agent_message_chunk',
+      messageId: `message-${ts}`,
+      content: { type: 'text', text },
+    },
+    ts,
+  } as ThreadEvent;
+}
 
 function signInStop(ts = 2): ThreadEvent {
   return {
@@ -361,6 +374,117 @@ test('only the latest retry can resend the message stranded at sign-in', async (
   expect(framesOf('prompt')).toMatchObject([{ content: 'Continue', resendOfSeq: 0 }]);
 });
 
+const STOPPED_REQUEST: ThreadEvent[] = [
+  { kind: 'user_message', content: 'Check the totals', ts: 1 },
+  { kind: 'turn_started', ts: 2 },
+  { kind: 'status', status: 'exited', ts: 3 },
+  { kind: 'turn_ended', stopReason: 'cancelled', ts: 4 },
+  { kind: 'status', status: 'error', failure: { reason: 'prompt' }, ts: 5 },
+];
+
+const NO_SESSION = {
+  op: 'error',
+  code: 'not-ready',
+  reason: 'no-session',
+  message: 'thread has no live agent session',
+} as const;
+
+async function askAgainAfterStop() {
+  const info = echoThread({ status: 'error', lastSeq: STOPPED_REQUEST.length - 1 });
+  mountThread(info, STOPPED_REQUEST);
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit and resend' }));
+  const composer = screen.getByRole('textbox', { name: 'Message Echo' });
+  await waitFor(() => expect(document.activeElement).toBe(composer));
+  await userEvent.keyboard(' for July');
+  const refused = await sendAwaitingReceipt('prompt', () => userEvent.keyboard('{Enter}'));
+  await receive({ ...NO_SESSION, reqId: refused });
+  return { info, composer, restart: await nextFrame('retry', 1) };
+}
+
+test('Enter after an agent stops starts it again and sends the submitted words, keeping newer edits', async () => {
+  const { info, composer, restart } = await askAgainAfterStop();
+  await receive({ op: 'info', info: { ...info, status: 'spawning' } });
+  await userEvent.keyboard('{Enter}');
+  expect(screen.queryByRole('button', { name: 'Keep as draft' })).toBeNull();
+  await userEvent.keyboard('Next question');
+  await receive({ op: 'retried', reqId: restart, info: { ...info, status: 'ready' } });
+  const sent = await nextFrame('prompt', 2);
+  expect(framesOf('prompt')[1]?.content).toBe('Check the totals for July');
+  await receive({ op: 'message_accepted', reqId: sent });
+  await waitFor(() => expect(composer.textContent).toBe('Next question'));
+});
+
+test('a message goes out to an agent that comes back with a question of its own', async () => {
+  const { info, composer, restart } = await askAgainAfterStop();
+  await receive({
+    op: 'retried',
+    reqId: restart,
+    info: { ...info, status: 'awaiting_permission' },
+  });
+  const sent = await nextFrame('prompt', 2);
+  expect(framesOf('prompt')[1]?.content).toBe('Check the totals for July');
+  await receive({ op: 'message_accepted', reqId: sent });
+  await waitFor(() => expect(composer.textContent).toBe(''));
+});
+
+test.for([
+  { ends: 'before the agent begins to start', begins: false, reason: "Couldn't restart Echo." },
+  { ends: 'while the agent starts', begins: true, reason: 'no room' },
+])(
+  'when the restart for a message fails $ends, the message stays in the input and the reason stands there',
+  async ({ begins, reason }) => {
+    const { info, composer, restart } = await askAgainAfterStop();
+    if (begins) await receive({ op: 'info', info: { ...info, status: 'spawning' } });
+    await receive({ op: 'error', code: 'capacity', message: 'no room', reqId: restart });
+
+    expect(await screen.findByText(reason)).toBeVisible();
+    expect(composer.textContent).toBe('Check the totals for July');
+    expect(framesOf('prompt')).toHaveLength(1);
+  },
+);
+
+test('approval stays with the agent that made the plan and a fresh start is visible', async () => {
+  const info = echoThread({ status: 'error', lastSeq: 5 });
+  mountThread(info, [
+    { kind: 'user_message', content: 'Plan the update', ts: 1 },
+    { kind: 'turn_started', ts: 2 },
+    planEvent,
+    { kind: 'status', status: 'exited', ts: 3 },
+    { kind: 'turn_ended', stopReason: 'cancelled', ts: 4 },
+    { kind: 'status', status: 'error', failure: { reason: 'prompt' }, ts: 5 },
+  ]);
+
+  const approve = () => screen.queryByRole('button', { name: 'Approve & proceed' });
+  await waitFor(() => expect(approve()).toBeVisible());
+  const reqId = await sendAwaitingReceipt('prompt', async () => approve()?.click());
+  await receive({ ...NO_SESSION, reqId });
+  expect(framesOf('retry')).toHaveLength(0);
+  expect(approve()).toBeVisible();
+
+  await typeDraft(info.threadId, 'Leave the totals');
+  await userEvent.click(screen.getByTestId('agent-thread-send'));
+  await receive({ ...NO_SESSION, reqId: await nextFrame('prompt', 2) });
+  const restart = await nextFrame('retry', 1);
+  await waitFor(() => expect(approve()).toBeNull());
+
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: 6,
+    events: [{ kind: 'agent_started_over', ts: 6 }],
+  });
+  expect(screen.getByRole('log').textContent).toContain(
+    "The agent started over and doesn't have the earlier messages",
+  );
+  expect(screen.getByText('write the fix')).toBeVisible();
+  await receive({ op: 'retried', reqId: restart, info: { ...info, status: 'ready', lastSeq: 6 } });
+  await nextFrame('prompt', 3);
+  expect(approve()).toBeNull();
+
+  await receive({ op: 'events', threadId: info.threadId, fromSeq: 7, events: [planEvent] });
+  await waitFor(() => expect(approve()).toBeVisible());
+});
+
 test('a message sent to a saved chat that cannot resume stays in the chat, which says so and takes no other message while a new chat starts', async () => {
   const info = echoThread({ status: 'exited', archived: true, resumable: true, lastSeq: 2 });
   mountThread(info, [
@@ -459,16 +583,6 @@ test('a resume that fails before the saved chat has loaded is still heard, and n
 });
 
 test('a reply that finished while another brain was open stays quiet on return, and the next one is heard', async () => {
-  const words = (text: string, ts: number): ThreadEvent =>
-    ({
-      kind: 'session_update',
-      update: {
-        sessionUpdate: 'agent_message_chunk',
-        messageId: `message-${ts}`,
-        content: { type: 'text', text },
-      },
-      ts,
-    }) as ThreadEvent;
   const info = echoThread({ status: 'running', lastSeq: 0 });
   const { spoken } = recordRequests();
   mountThread(info, [{ kind: 'turn_started', ts: 1 }]);
@@ -508,6 +622,153 @@ test('a reply that finished while another brain was open stays quiet on return, 
   });
   await waitFor(() => expect(spoken()).toEqual(['Echo replied. Here now.']));
 });
+
+const STOPPED_FOR_SIGN_IN: ThreadEvent[] = [
+  { kind: 'user_message', content: 'Update the totals', ts: 1 },
+  { kind: 'turn_started', ts: 2 },
+  planEvent,
+  { kind: 'turn_ended', stopReason: 'cancelled', ts: 3 },
+  signInStop(4),
+];
+
+test.for([
+  { stops: 'one stop', again: [] },
+  { stops: 'two stops', again: [{ kind: 'status', status: 'spawning', ts: 5 }, signInStop(6)] },
+] satisfies {
+  stops: string;
+  again: ThreadEvent[];
+}[])(
+  'after $stops for a sign-in, work already reported stays for review until the person edits and resends',
+  async ({ again }) => {
+    const log = [...STOPPED_FOR_SIGN_IN, ...again];
+    const info = echoThread({ status: 'auth_required', lastSeq: log.length - 1 });
+    mountThread(info, log);
+
+    await userEvent.click(await screen.findByTestId('agent-thread-retry'));
+    const reqId = await nextFrame('retry', 1);
+    await receive({
+      op: 'events',
+      threadId: info.threadId,
+      fromSeq: log.length,
+      events: [{ kind: 'status', status: 'ready', ts: 7 }],
+    });
+    await receive({
+      op: 'retried',
+      reqId,
+      info: { ...info, status: 'ready', lastSeq: log.length },
+    });
+
+    expect(framesOf('prompt')).toHaveLength(0);
+    expect(screen.getByTestId('agent-thread-notice').textContent).toContain(
+      'Check what it did before you send this message again.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Edit and resend' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('textbox')));
+    await userEvent.keyboard(' for June{Enter}');
+    const resend = await nextFrame('prompt', 1);
+    expect(framesOf('prompt')).toMatchObject([{ content: 'Update the totals for June' }]);
+    await receive({ op: 'message_accepted', reqId: resend });
+  },
+);
+
+function answered(sentAgain: { content?: string; resendOfSeq?: number }): ThreadEvent[] {
+  return [
+    ...STOPPED_FOR_SIGN_IN,
+    { kind: 'status', status: 'ready', ts: 5 },
+    { kind: 'user_message', content: 'Update the totals', ...sentAgain, ts: 6 },
+    { kind: 'turn_started', ts: 7 },
+    words('Updated.', 8),
+    { kind: 'turn_ended', stopReason: 'end_turn', ts: 9 },
+  ];
+}
+
+test.for([
+  { chat: 'where the app sent it again after the sign-in', log: answered({ resendOfSeq: 0 }) },
+  {
+    chat: 'where the person sent it again with other words',
+    log: answered({ content: 'Update the totals for June' }),
+  },
+  {
+    chat: 'that somebody opened again with a message',
+    log: [
+      ...STOPPED_FOR_SIGN_IN,
+      { kind: 'user_message', content: 'Update the totals', ts: 5 },
+      { kind: 'status', status: 'ready', ts: 6 },
+      { kind: 'turn_started', ts: 7 },
+      words('Updated.', 8),
+      { kind: 'turn_ended', stopReason: 'end_turn', ts: 9 },
+    ],
+  },
+  {
+    chat: 'whose agent stopped for a sign-in in a turn of its own',
+    log: [
+      { kind: 'user_message', content: 'Update the totals', ts: 1 },
+      { kind: 'turn_started', ts: 2 },
+      words('Updated.', 3),
+      { kind: 'turn_ended', stopReason: 'end_turn', ts: 4 },
+      { kind: 'turn_started', agentInitiated: true, ts: 5 },
+      words('Checking once more.', 6),
+      { kind: 'turn_ended', stopReason: 'cancelled', ts: 7 },
+      signInStop(8),
+      { kind: 'status', status: 'ready', ts: 9 },
+    ],
+  },
+] satisfies { chat: string; log: ThreadEvent[] }[])(
+  'an answered request is not offered again in a chat $chat',
+  async ({ log }) => {
+    mountThread(echoThread({ status: 'ready', lastSeq: log.length - 1 }), log);
+    expect(await screen.findByText('Updated.')).toBeVisible();
+    expect(screen.queryByTestId('agent-thread-notice')).toBeNull();
+  },
+);
+
+test.for([
+  {
+    turn: 'that goes on after an update',
+    start: [
+      { kind: 'user_message', content: 'Update the totals', ts: 1 },
+      { kind: 'turn_started', ts: 2 },
+      { kind: 'continued_after_update', ts: 3 },
+      { kind: 'turn_started', ts: 4 },
+    ],
+  },
+  {
+    turn: 'that the agent began itself',
+    start: [{ kind: 'turn_started', agentInitiated: true, ts: 4 }],
+  },
+] satisfies { turn: string; start: ThreadEvent[] }[])(
+  'a message steered into a turn $turn is not sent again by itself after a sign-in',
+  async ({ start }) => {
+    const log: ThreadEvent[] = [
+      ...start,
+      { kind: 'user_message', content: 'Add June, too', ts: 5 },
+      words('Adding June.', 6),
+      { kind: 'turn_ended', stopReason: 'cancelled', ts: 7 },
+      signInStop(8),
+    ];
+    const info = echoThread({ status: 'auth_required', lastSeq: log.length - 1 });
+    mountThread(info, log);
+
+    await userEvent.click(await screen.findByTestId('agent-thread-retry'));
+    const reqId = await nextFrame('retry', 1);
+    await receive({
+      op: 'events',
+      threadId: info.threadId,
+      fromSeq: log.length,
+      events: [{ kind: 'status', status: 'ready', ts: 9 }],
+    });
+    await receive({
+      op: 'retried',
+      reqId,
+      info: { ...info, status: 'ready', lastSeq: log.length },
+    });
+
+    expect(framesOf('prompt')).toHaveLength(0);
+    expect(screen.getByTestId('agent-thread-notice').textContent).toContain(
+      'Check what it did before you send this message again.',
+    );
+  },
+);
 
 test('a launch message stranded by sign-in goes back to the agent whole while the chat shows the words typed', async () => {
   const typed = 'can we do some research about dragons here';

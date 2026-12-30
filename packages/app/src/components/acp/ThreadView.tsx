@@ -639,7 +639,8 @@ function latestCrashExit(items: readonly RenderedItem[]): ThreadExitDiagnosis | 
 
 function strandedMessageBeforeSignIn(items: readonly RenderedItem[]): StrandedMessage | null {
   const notice = items[latestSignInNoticeIndex(items)];
-  const seq = notice?.kind === 'notice' ? notice.shownUserMessageSeq : undefined;
+  if (notice?.kind !== 'notice' || notice.hadAgentOutput) return null;
+  const seq = notice.shownUserMessageSeq;
   if (seq === undefined) return null;
   const item = items.find(
     (candidate) =>
@@ -1430,6 +1431,16 @@ export function ThreadView({
     }
   };
 
+  const trackBrain = () => {
+    const scope = getBrainScopeSignal();
+    const leaves = getBrainScopeLeaveCount();
+    return () =>
+      mountedRef.current &&
+      !scope.aborted &&
+      leaves === getBrainScopeLeaveCount() &&
+      !brainScopeLeaving();
+  };
+
   const requestSteer = async (): Promise<void> => {
     if (uploadsPending) return;
     const visit = activeVisit.current;
@@ -1440,8 +1451,7 @@ export function ThreadView({
     ]);
     if (sendComposer({ kind: 'draft-submitted', draftKey, via: 'steer' }) === null) return;
     const sent = composerRef.current?.followSent();
-    const scope = getBrainScopeSignal();
-    const leaves = getBrainScopeLeaveCount();
+    const stillHere = trackBrain();
     const operation = async () => {
       const text = composerText();
       const content = composerRef.current?.getContent();
@@ -1450,14 +1460,7 @@ export function ThreadView({
         window.okDesktop?.project?.checkTargetExists === undefined
           ? pendingAttachments
           : await attachments.prepareToSend();
-      if (ready === null) return;
-      if (
-        scope.aborted ||
-        !mountedRef.current ||
-        leaves !== getBrainScopeLeaveCount() ||
-        brainScopeLeaving()
-      )
-        return;
+      if (ready === null || !stillHere()) return;
       const parts = [...(content?.attachments ?? []), ...ready];
       if (text === '' && parts.length === 0) return;
       sendComposer({ kind: 'draft-dispatched', draftKey });
@@ -1589,7 +1592,7 @@ export function ThreadView({
     !archived &&
     !(recovery.kind === 'resuming' && showSubmissionPending) &&
     (status === 'installing' || status === 'spawning' || waitingForStartApproval);
-  const canHoldUntilReady = agentStarting && !composerSend.heldUntilReady;
+  const canHoldUntilReady = agentStarting && !showSubmissionPending && !composerSend.heldUntilReady;
   const sendError =
     composerSend.notSent === null
       ? null
@@ -1632,7 +1635,34 @@ export function ThreadView({
     );
   };
 
-  const sendText = (
+  const retryAgent = (): Promise<{ readonly info?: ThreadInfo; readonly failure?: string }> => {
+    const retrying = sendRecovery({ kind: 'retry-requested' });
+    if (retrying?.kind !== 'retrying') return Promise.resolve({});
+    const { attempt } = retrying;
+    return client.retryThread(info.threadId).then(
+      (next) => {
+        if (currentRecovery().attempt !== attempt) return {};
+        sendRecovery({ kind: 'retry-settled', attempt });
+        return { info: next };
+      },
+      (err: unknown) => {
+        if (isRetryFailureShownInThread(err)) {
+          sendRecovery({ kind: 'retry-settled', attempt });
+          return {};
+        }
+        const failure = describeFailure(err, agentName);
+        sendRecovery({
+          kind: 'retry-failed',
+          attempt,
+          code: retryFailureCode(err),
+          detail: failure,
+        });
+        return { failure };
+      },
+    );
+  };
+
+  const sendText = async (
     visit: ChatVisit | null,
     text: string,
     failureText: string | null = text,
@@ -1649,26 +1679,37 @@ export function ThreadView({
   ): Promise<boolean> => {
     const parts = attachments.length > 0 ? attachments : undefined;
     if (!archived) {
-      const confirmed =
+      const stillHere = trackBrain();
+      const confirm = () =>
         resendOfSeq !== undefined
           ? client.promptAndConfirm(info.threadId, text, parts, shownAs, resendOfSeq)
           : shownAs === undefined
             ? client.promptAndConfirm(info.threadId, text, parts)
             : client.promptAndConfirm(info.threadId, text, parts, shownAs);
-      return confirmed.then((receipt) => {
-        if (receipt.kind !== 'accepted') {
-          sendComposer({
-            kind: 'message-not-sent',
-            notSent: receipt,
-            payloadKey,
-          });
-          return false;
-        }
-        sendComposer({ kind: 'message-accepted' });
-        followAgentOnSend(visit);
-        scrollApiRef.current?.scrollToEnd();
-        return true;
-      });
+      const mayRestart =
+        hasRecoverablePromptFailure && currentTurnRequest().kind !== 'answering-plan';
+      let receipt = await confirm();
+      if (
+        mayRestart &&
+        receipt.kind === 'refused' &&
+        receipt.reason === 'no-session' &&
+        stillHere() &&
+        client.getThread(info.threadId)?.info.status === 'error'
+      ) {
+        const restart = await retryAgent();
+        if (!stillHere() || currentRecovery().kind === 'retry-failed') return false;
+        if (restart.info !== undefined) receipt = await confirm();
+        else if (restart.failure !== undefined)
+          receipt = { ...receipt, reason: null, message: restart.failure };
+      }
+      if (receipt.kind !== 'accepted') {
+        sendComposer({ kind: 'message-not-sent', notSent: receipt, payloadKey });
+        return false;
+      }
+      sendComposer({ kind: 'message-accepted' });
+      followAgentOnSend(visit);
+      scrollApiRef.current?.scrollToEnd();
+      return true;
     }
     return resumeThreadNow(text, failureText, parts, shownAs).then((resumed) => {
       if (resumed) followAgentOnSend(visit);
@@ -1892,8 +1933,7 @@ export function ThreadView({
       return record('duplicate');
     const sent = only === undefined ? composerRef.current?.followSent() : undefined;
     sendingParts.current = selected;
-    const scope = getBrainScopeSignal();
-    const leaves = getBrainScopeLeaveCount();
+    const stillHere = trackBrain();
     const operation = async (): Promise<AgentSendOutcome> => {
       const folderReading = attachments.folderReading();
       if (folderReading !== null) await folderReading;
@@ -1903,13 +1943,7 @@ export function ThreadView({
           ? attachments.stillSelectedOf(selected)
           : await attachments.prepareToSend(selected);
       if (ready === null) return 'attachments-failed';
-      if (
-        scope.aborted ||
-        !mountedRef.current ||
-        leaves !== getBrainScopeLeaveCount() ||
-        brainScopeLeaving()
-      )
-        return 'not-sent';
+      if (!stillHere()) return 'not-sent';
       const parts = [...(content?.attachments ?? []), ...ready];
       if (!(canPrompt || canQueue)) return 'unavailable';
       if (text === '' && parts.length === 0) return 'empty';
@@ -1956,7 +1990,7 @@ export function ThreadView({
       });
   };
 
-  const submit = (): Promise<void> => submitDraft(activeVisit.current, agentStarting);
+  const submit = (): Promise<void> => submitDraft(activeVisit.current, canHoldUntilReady);
   const sendHeldDraft = useEffectEvent((held: StagedSend | null) => {
     if (held?.kind === 'parts') {
       void submitDraft(held.visit, agentStarting, held.parts);
@@ -2016,53 +2050,25 @@ export function ThreadView({
   ]);
 
   const retryThread = (): void => {
-    const retrying = sendRecovery({ kind: 'retry-requested' });
-    if (retrying?.kind !== 'retrying') return;
-    const { attempt } = retrying;
     const visit = activeVisit.current;
-    const scope = getBrainScopeSignal();
-    const leaves = getBrainScopeLeaveCount();
+    const stillHere = trackBrain();
     const stranded =
       awaitingSignIn && model !== null && info.acpPreview !== 'v2'
         ? strandedMessageBeforeSignIn(model.items)
         : null;
-    void client.retryThread(info.threadId).then(
-      (next) => {
-        if (currentRecovery().attempt !== attempt) return;
-        sendRecovery({ kind: 'retry-settled', attempt });
-        if (
-          stranded === null ||
-          next.status !== 'ready' ||
-          scope.aborted ||
-          !mountedRef.current ||
-          leaves !== getBrainScopeLeaveCount() ||
-          brainScopeLeaving()
-        )
-          return;
-        void sendText(
-          visit,
-          stranded.sentText ?? stranded.text,
-          stranded.text,
-          stranded.attachments,
-          {
-            ...(stranded.sentText === undefined ? {} : { shownAs: stranded.text }),
-            resendOfSeq: stranded.seq,
-          },
-        );
-      },
-      (err: unknown) => {
-        sendRecovery(
-          isRetryFailureShownInThread(err)
-            ? { kind: 'retry-settled', attempt }
-            : {
-                kind: 'retry-failed',
-                attempt,
-                code: retryFailureCode(err),
-                detail: describeFailure(err, agentName),
-              },
-        );
-      },
-    );
+    void retryAgent().then((restart) => {
+      if (stranded === null || restart.info?.status !== 'ready' || !stillHere()) return;
+      void sendText(
+        visit,
+        stranded.sentText ?? stranded.text,
+        stranded.text,
+        stranded.attachments,
+        {
+          ...(stranded.sentText === undefined ? {} : { shownAs: stranded.text }),
+          resendOfSeq: stranded.seq,
+        },
+      );
+    });
   };
 
   const retryAfterSignInTerminal = useEffectEvent(() => {
@@ -2666,7 +2672,11 @@ export function ThreadView({
                     turnRequest.kind === 'plan-answer-unsent' ? turnRequest.answer : null
                   }
                   approval={
-                    canPrompt && !archived && turnRequest.kind !== 'answering-plan'
+                    canPrompt &&
+                    !archived &&
+                    !model.planOutlivedAgent &&
+                    recovery.kind !== 'retrying' &&
+                    turnRequest.kind !== 'answering-plan'
                       ? {
                           onApprove: () =>
                             answerPlan('approve', 'Approve. Please proceed with the plan.'),
