@@ -34,6 +34,7 @@ import {
   PanelTitle,
 } from '@/components/ui/panel';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
+import { clickedHeadingNow, type PageLetters, readPageLetters } from '@/editor/clicked-heading';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { type OutlineRowRef, withSlugOccurrences } from '@/editor/outline-heading-target';
 import { rememberPendingSourceNavigation } from '@/editor/source-editor-navigation';
@@ -73,7 +74,9 @@ const OUTLINE_OPEN_PAGE_WAIT_MS = 30_000;
 interface LocalHeadings {
   readonly provider: HocuspocusProvider;
   readonly read: PageHeadingsRead;
+  readonly letters: PageLetters;
   readonly headings: HeadingEntry[];
+  readonly refresh: () => PageHeadingsRead;
 }
 
 function useLocalHeadings(
@@ -87,11 +90,23 @@ function useLocalHeadings(
     if (!provider) return;
     const ytext = provider.document.getText('source');
     let publishing = false;
+    let asked: PageLetters[] = [];
+    const askForSource = () => {
+      const letters = readPageLetters(ytext);
+      asked = [...asked.slice(0, 1), letters];
+      return letters.source;
+    };
     const publish = (read: PageHeadingsRead) => {
+      const answered = asked.findLastIndex(({ source }) => source === read.source);
+      if (answered < 0) return;
+      const letters = asked[answered];
+      asked = asked.slice(answered + 1);
       lastReads.set(ytext, read);
       setLocal((previous) => ({
         provider,
         read,
+        letters,
+        refresh: publishNow,
         headings:
           previous?.provider === provider
             ? replaceEqualDeep(previous.headings, read.headings)
@@ -100,9 +115,11 @@ function useLocalHeadings(
     };
     const reader = createPageHeadingsReader(publish);
     const publishNow = () => {
-      const source = ytext.toString();
+      const source = askForSource();
       const known = lastReads.get(ytext);
-      publish(known?.source === source ? known : { source, ...readHeadings(source) });
+      const read = known?.source === source ? known : { source, ...readHeadings(source) };
+      publish(read);
+      return read;
     };
     const onSynced = () => {
       const followsCopy = trustLocalCopy || publishingFor.current === provider;
@@ -112,7 +129,7 @@ function useLocalHeadings(
       publishNow();
     };
     const edits = followChanges(
-      () => reader.read(ytext.toString()),
+      () => reader.read(askForSource()),
       OUTLINE_LOCAL_DERIVE_DEBOUNCE_MS,
     );
     const onChange = () => {
@@ -130,6 +147,21 @@ function useLocalHeadings(
   }, [provider, trustLocalCopy]);
 
   return provider !== null && local?.provider === provider ? local : null;
+}
+
+interface OutlineTarget extends OutlineRowRef {
+  readonly index: number;
+}
+
+function targetNow(
+  { provider, read, letters, refresh }: LocalHeadings,
+  clicked: OutlineTarget,
+): OutlineTarget | undefined {
+  const text = provider.document.getText('source');
+  if (text.toString() === read.source) return clicked;
+  const now = refresh();
+  const index = clickedHeadingNow(text, { letters, read, row: clicked.index }, now);
+  return index === undefined ? undefined : { ...withSlugOccurrences(now.headings)[index], index };
 }
 
 function isPageNotOnServer(error: unknown): boolean {
@@ -327,7 +359,27 @@ function OutlinePanelInner({
   });
   const activeIndex = activeSlug ? headings.findIndex((h) => h.slug === activeSlug) : -1;
 
-  function handleNav(index: number, { slug, occurrence }: OutlineRowRef) {
+  function handleNav(clicked: OutlineTarget) {
+    const mode = isSourceMode ? 'source' : 'wysiwyg';
+    emitDiagnosticBreadcrumb(OUTLINE_NAV_DISPATCH_BREADCRUMB, {
+      documentPath,
+      index: clicked.index,
+      mode,
+      outlineCount: headings.length,
+      headingLevel: headings[clicked.index]?.level,
+      activeIndex,
+    });
+    const target = isSourceMode && localHeadings ? targetNow(localHeadings, clicked) : clicked;
+    if (!target) {
+      emitDiagnosticBreadcrumb(OUTLINE_NAV_BREADCRUMB, {
+        documentPath,
+        mode,
+        index: clicked.index,
+        outcome: 'no-target',
+      });
+      return;
+    }
+    const { index, slug, occurrence } = target;
     pushHashWithoutNavigation(
       hashFromDocOrArtifactName(documentPath, slug),
       readManagedHashHistoryEntry(window.history.state)?.disposition ?? 'permanent',
@@ -337,20 +389,12 @@ function OutlinePanelInner({
       index,
       slug,
       occurrence,
-      mode: isSourceMode ? 'source' : 'wysiwyg',
+      mode,
       onNavigated,
     };
-    if (detail.mode === 'source') {
+    if (mode === 'source') {
       rememberPendingSourceNavigation(documentPath, { kind: 'outline', detail });
     }
-    emitDiagnosticBreadcrumb(OUTLINE_NAV_DISPATCH_BREADCRUMB, {
-      documentPath,
-      index,
-      mode: detail.mode,
-      outlineCount: headings.length,
-      headingLevel: headings[index]?.level,
-      activeIndex,
-    });
     emitOutlineNav(detail);
     setHeldHeading({ documentPath, slug });
   }
@@ -417,7 +461,7 @@ function OutlinePanelInner({
                     variant="ghost"
                     type="button"
                     aria-current={isActive ? 'location' : undefined}
-                    onClick={() => handleNav(index, heading)}
+                    onClick={() => handleNav({ ...heading, index })}
                     className={cn(
                       "min-w-0 flex-1 justify-start py-1.5 pe-1 text-start text-sm transition-colors group-hover/outline-row:bg-muted group-hover/outline-row:pe-(--outline-copy-reserve) [:where([class~='group/outline-row']):has(:focus-visible)_&]:pe-(--outline-copy-reserve) [@media(hover:none)]:pe-(--outline-copy-reserve) dark:group-hover/outline-row:bg-muted/50",
                       isActive

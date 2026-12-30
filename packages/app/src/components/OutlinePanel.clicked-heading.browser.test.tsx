@@ -1,11 +1,13 @@
+import { EditorView } from '@codemirror/view';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, waitFor, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
 import { OUTLINE_NAV_EVENT, type OutlineNavDetail, OutlinePanel } from '@/components/OutlinePanel';
@@ -13,10 +15,14 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { EditorDocumentActivityProvider } from '@/editor/document-activity-context';
 import { EditorContent } from '@/editor/EditorContent';
+import { evictCmEditor } from '@/editor/editor-cache';
 import { sharedExtensions } from '@/editor/extensions/shared';
+import { SourceEditor } from '@/editor/SourceEditor';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { queryClient } from '@/lib/data/query-client';
+import { anchorFromHash } from '@/lib/doc-hash';
 import { outlineCatchesUp, outlineFollows } from '@/lib/page-headings-reader.test-helper';
+import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
 import {
   clickAndFlush,
   framesPassed,
@@ -473,4 +479,74 @@ test('each outline row shows and names the words a person reads in its heading',
   expect(rows()[1]).toHaveProperty('innerText', maple);
   expect(rows()[1]).toHaveProperty('title', maple);
   expect(within(outline()).getByRole('button', { name: `Copy link to ${maple}` })).toBeTruthy();
+});
+
+test('right after the headings changed, a click in the outline leads to the section of its row in Markdown, or nowhere once it is gone', async () => {
+  const markdown = ['April', 'May', 'June']
+    .map((month) => `## ${month}\n\n### Actions\n\nCall Ann.`)
+    .join('\n\n');
+  const provider = syncedProvider(markdown);
+  Object.assign(provider, {
+    awareness: new Awareness(provider.document),
+    configuration: { name: DOC_NAME },
+  });
+  state.documentContext.activeProvider = provider;
+  onTestFinished(() => void evictCmEditor(DOC_NAME));
+  const { container } = renderWithI18n(
+    <>
+      <PersonalSettingsTestProvider settings={{}}>
+        <SourceEditor
+          documentPath={DOC_NAME}
+          ytext={provider.document.getText('source')}
+          provider={provider}
+          isSourceModeActive
+          isSlideDeck={false}
+        />
+      </PersonalSettingsTestProvider>
+      <FileAccessContext value={SHARED_FILE}>
+        <OutlinePanel documentPath={DOC_NAME} isSourceMode />
+      </FileAccessContext>
+    </>,
+  );
+  const view = await waitFor(() => {
+    const content = container.querySelector<HTMLElement>('.cm-content');
+    const shown = content && EditorView.findFromDOM(content);
+    if (!shown) throw new Error('The Markdown editor is not showing');
+    return shown;
+  });
+  await waitFor(outline);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
+  });
+
+  const landed = () => {
+    const { head } = view.state.selection.main;
+    const month = view.state
+      .sliceDoc(0, head)
+      .match(/^## .+$/gm)
+      ?.at(-1);
+    return [month, view.state.doc.lineAt(head).text, anchorFromHash(window.location.hash)];
+  };
+  const shown = () => within(outline()).getAllByRole('button', { name: /^(?!Copy link to\b)/ });
+  const names = () => shown().map(({ innerText }) => innerText.trimEnd());
+
+  const name = markdown.indexOf('Actions');
+  act(() => {
+    view.dispatch({ changes: { from: name, to: name + 'Actions'.length, insert: 'Decisions' } });
+  });
+  expect(names()).toEqual(['April', 'Actions', 'May', 'Actions', 'June', 'Actions']);
+  act(() => shown()[3].click());
+  expect(landed()).toEqual(['## May', '### Actions', 'actions']);
+  expect(names()).toEqual(['April', 'Decisions', 'May', 'Actions', 'June', 'Actions']);
+  expect(shown()[3]).toHaveAttribute('aria-current', 'location');
+
+  act(() => {
+    const june = view.state.doc.toString().indexOf('## June');
+    view.dispatch({ changes: { from: june, to: view.state.doc.length } });
+  });
+  act(() => shown()[5].click());
+  expect(landed()).toEqual(['## May', '### Actions', 'actions']);
+  expect(names()).toEqual(['April', 'Decisions', 'May', 'Actions']);
 });
