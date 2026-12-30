@@ -1,4 +1,3 @@
-import { CellSelection } from '@tiptap/pm/tables';
 import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { openMarkdownPage } from '../open-markdown-page.test-helper';
@@ -29,14 +28,13 @@ test.each([
   },
 );
 
-test('with a whole table selected whose last row is short, Shift+Enter adds no line to its last heading', async () => {
-  const { editor, saved } = openMarkdownPage(
-    '| Task | Owner | Status |\n| --- | --- | --- |\n| Venue | Ana | Open |\n| Food |\n',
-  );
+test('with a whole table selected whose last row is short, Shift+Enter opens a line below it', async () => {
+  const table = '| Task | Owner | Status |\n| --- | --- | --- |\n| Venue | Ana | Open |\n| Food |';
+  const { editor, saved } = openMarkdownPage(table);
   await page.getByText('Venue').click();
   editor.commands.setNodeSelection(0);
-  expect(editor.state.selection).toBeInstanceOf(CellSelection);
   await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
-  expect(saved()).toContain('| Food |');
-  expect(saved()).not.toContain('Status<br />');
+  expect(editor.state.doc.childCount).toBe(2);
+  await userEvent.keyboard('x');
+  expect(saved()).toBe(`${table}  |  |\n\nx\n`);
 });

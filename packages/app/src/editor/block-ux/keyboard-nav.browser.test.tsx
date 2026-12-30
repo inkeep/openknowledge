@@ -414,7 +414,7 @@ test.each([
   await expect.poll(() => getComputedStyle(chrome).opacity).toBe(asks ? '1' : '0');
 });
 
-test('Escape right after a paragraph is selected leaves the editor, and the toolbar that was about to open stays closed until somebody comes back', async () => {
+test('the toolbar of a selected paragraph stays closed when the editor has lost the keyboard, until somebody comes back', async () => {
   const editor = await openBlocks(paragraph('alpha'));
   editor.commands.setNodeSelection(0);
   await expect.poll(toolbarIsVisible).toBe(true);
@@ -425,12 +425,8 @@ test('Escape right after a paragraph is selected leaves the editor, and the tool
     vi.useRealTimers();
   });
 
-  const left = new Promise((resolve) =>
-    editor.view.dom.addEventListener('blur', resolve, { once: true }),
-  );
   editor.commands.setNodeSelection(0);
-  await userEvent.keyboard('{Escape}');
-  await left;
+  editor.view.dom.blur();
   await vi.advanceTimersByTimeAsync(1000);
   vi.useRealTimers();
 
@@ -1087,6 +1083,68 @@ test.each([...BLOCKS_WITH_TEXT, ['table', table('beta')], ['callout', callout(pa
     expect(textAndBlocks(editor)).toEqual({ text: 'alphabeta!', blocks });
   },
 );
+
+const SELECTED_BLOCKS = [
+  { name: 'paragraph', block: paragraph('beta'), text: 'beta', opens: 'hardBreak' },
+  { name: 'quote', block: quote(paragraph('beta')), text: 'beta', opens: 'hardBreak' },
+  { name: 'callout', block: callout(paragraph('beta')), text: 'beta', opens: 'hardBreak' },
+  {
+    name: 'code block',
+    block: { type: 'codeBlock', content: [{ type: 'text', text: 'beta' }] },
+    text: 'beta',
+    opens: 'paragraph',
+  },
+  { name: 'empty code block', block: { type: 'codeBlock' }, text: '', opens: 'paragraph' },
+  { name: 'table', block: table('beta'), text: 'beta', opens: 'paragraph' },
+  { name: 'divider', block: divider, text: '', opens: 'paragraph' },
+];
+
+test.each(SELECTED_BLOCKS)(
+  'a letter after Escape on a selected $name goes in behind its last text or the text above',
+  async ({ block, text }) => {
+    const editor = await openBlocks(paragraph('alpha'), block);
+    const { blocks } = textAndBlocks(editor);
+    editor.commands.setNodeSelection('alpha'.length + 2);
+
+    await userEvent.keyboard('{Escape}!');
+
+    expect(textAndBlocks(editor)).toEqual({ text: `alpha${text}!`, blocks });
+  },
+);
+
+test('Escape on a selected divider that begins the page puts the caret into the text below it', async () => {
+  const editor = await openBlocks(divider, paragraph('beta'));
+  const { blocks } = textAndBlocks(editor);
+  await putCaretIn(editor, 'beta', 'end');
+  editor.commands.setNodeSelection(0);
+
+  await userEvent.keyboard('{Escape}!');
+
+  expect(textAndBlocks(editor)).toEqual({ text: '!beta', blocks });
+});
+
+describe.each([
+  ['Shift+Enter', '{Shift>}{Enter}{/Shift}'],
+  ['Ctrl or Cmd+Enter', '{ControlOrMeta>}{Enter}{/ControlOrMeta}'],
+])('%s', (_key, keys) => {
+  test.each(SELECTED_BLOCKS)(
+    'on a selected $name keeps it and opens a line behind its text or below it',
+    async ({ block, text, opens }) => {
+      const editor = await openBlocks(paragraph('alpha'), block);
+      const { blocks } = textAndBlocks(editor);
+      editor.commands.setNodeSelection('alpha'.length + 2);
+
+      await userEvent.keyboard(keys);
+      expect(textAndBlocks(editor).blocks).toEqual([...blocks, opens]);
+      await userEvent.keyboard('!');
+
+      expect(textAndBlocks(editor)).toEqual({
+        text: `alpha${text}!`,
+        blocks: [...blocks, opens],
+      });
+    },
+  );
+});
 
 test('Escape after Select all puts the caret after the last text, and a second one leaves the editor', async () => {
   const editor = await openBlocks(paragraph('alpha'), paragraph('beta'), divider);

@@ -66,8 +66,9 @@ function placeCaretForTyping(view: EditorView): false {
   } else if (selection instanceof NodeSelection && selection.node.isBlock) {
     const { node, from, to } = selection;
     const end = node.type.name === 'listItem' ? from + node.child(0).nodeSize : to - 1;
+    const isWritable = !node.isLeaf && node.type.spec.tableRole !== 'table';
     if (node.type.name === 'jsxComponent') caret = emptyBodyCaret(view, from);
-    if (!caret && !node.isLeaf) caret = shownTextCaretFrom(view, doc.resolve(end), -1);
+    if (!caret && isWritable) caret = shownTextCaretFrom(view, doc.resolve(end), -1);
   } else if (selection.toJSON().type !== 'nodeRange') return false;
   undoManagerOf(state)?.stopCapturing();
   if (caret && caret.from > selection.from) view.dispatch(state.tr.setSelection(caret));
@@ -80,8 +81,11 @@ export const CrossBlockNativeEdit = Extension.create({
 
   addKeyboardShortcuts() {
     const beforeLineBreak = () => {
-      deleteAcrossTabs(this.editor.view);
-      return false;
+      const { view } = this.editor;
+      const { doc, selection } = view.state;
+      placeCaretForTyping(view);
+      const hasOpenedLine = view.state.doc !== doc;
+      return hasOpenedLine && !(selection instanceof TextSelection);
     };
     return { 'Shift-Enter': beforeLineBreak, 'Mod-Enter': beforeLineBreak };
   },

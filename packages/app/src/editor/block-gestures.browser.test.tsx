@@ -842,6 +842,21 @@ test('typing on a table with short rows, selected by its handle, starts below it
   expect(saved()).toBe(`${table}\nx\n`);
 });
 
+test.each([
+  ['Delete', '{Delete}'],
+  ['Backspace', '{Backspace}'],
+  ['cutting', '{ControlOrMeta>}x{/ControlOrMeta}'],
+])('%s takes a table selected by its handle off the page', async (_what, keys) => {
+  const before = `First\n\n${TABLE}\nLast\n`;
+  await open(before);
+  const cell = page.getByRole('cell', { name: 'Venue' }).element();
+  await selectWithHandle(middle(cell.getBoundingClientRect()), /^Select /);
+  await userEvent.keyboard(keys);
+  expect(saved()).toBe('First\n\nLast\n');
+  await undo();
+  expect(saved()).toBe(before);
+});
+
 test('typing replaces highlighted text and part of a table, and keeps a whole table', async () => {
   await open(`First word\n\nLast word\n\n${TABLE}`);
   await selectFrom('word', 'Last');

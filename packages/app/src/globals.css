@@ -2303,6 +2303,11 @@ body > .excalidraw.excalidraw-modal-container {
   outline-offset: 0.25rem;
 }
 
+.ProseMirror .tableWrapper.ProseMirror-selectednode {
+  outline: 2px solid var(--primary);
+  outline-offset: 0.25rem;
+}
+
 .ProseMirror [data-component-type="align-block"] img {
   display: inline-block;
 }
@@ -2361,7 +2366,7 @@ body > .excalidraw.excalidraw-modal-container {
   }
 }
 
-.ProseMirror .selectedCell::after {
+.ProseMirror :is(.selectedCell, .tableWrapper.ProseMirror-selectednode :is(td, th))::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -2372,7 +2377,7 @@ body > .excalidraw.excalidraw-modal-container {
 }
 
 @media (forced-colors: active) {
-  .ProseMirror .selectedCell::after {
+  .ProseMirror :is(.selectedCell, .tableWrapper.ProseMirror-selectednode :is(td, th))::after {
     border: 2px solid Highlight;
     background: none;
     opacity: 1;

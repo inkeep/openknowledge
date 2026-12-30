@@ -450,23 +450,11 @@ export const KeyboardNav = Extension.create<object, { escapedInText: boolean }>(
 
       Escape: ({ editor }) => {
         const { state } = editor;
-
-        if (state.selection instanceof NodeSelection) {
-          if (state.selection.$from.depth === 0) {
-            editor.commands.blur();
-            return true;
-          }
-          const pos = state.selection.from + state.selection.node.nodeSize;
-          const $pos = state.doc.resolve(Math.min(pos, state.doc.content.size));
-          const sel = TextSelection.near($pos);
-          editor.view.dispatch(state.tr.setSelection(sel));
-          return true;
-        }
-
         const { selection } = state;
         const caret = selection.empty
           ? selection
-          : shownTextCaretFrom(editor.view, selection.$head, -1);
+          : (shownTextCaretFrom(editor.view, selection.$head, -1) ??
+            shownTextCaretFrom(editor.view, selection.$head, 1));
         if (this.storage.escapedInText || !caret) return editor.commands.blur();
         if (caret !== selection) editor.view.dispatch(state.tr.setSelection(caret));
         this.storage.escapedInText = true;

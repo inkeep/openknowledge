@@ -584,6 +584,21 @@ describe('a block selected by its handle', () => {
     expect(saved).toBe('left tworight\n');
   });
 
+  test('a table is copied as Markdown, and what is pasted over one takes its place', async () => {
+    const table = '| a | b |\n| :-- | --: |\n| c | d |';
+    const chosen = blockSelectedByItsHandle('c', 'table');
+    const editor = await mountClipboardEditor(`one\n\n${table}`);
+    editor.view.focus();
+    chosen(editor);
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+    expect(clipboard.getData('text/plain')).toBe(`${table}\n`);
+
+    const words = range(startOf('two'), endOf('two'));
+    const { saved } = await pasted('two', words, `one\n\n${table}`, chosen);
+    expect(saved).toBe('one\n\ntwo\n');
+  });
+
   test('a paragraph pasted into its own page keeps its footnote a footnote', async () => {
     const source = 'Alpha[^1] beta.\n\nMore words.\n\n[^1]: The note.';
     const { page } = await pasted(

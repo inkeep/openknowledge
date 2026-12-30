@@ -44,7 +44,7 @@ describe('keys and shortcuts in the shared editor', () => {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
 
-  test('Escape on a top-level NodeSelection blurs the editor (WCAG 2.1.2 keyboard exit, paired with TabFocusTrap)', async () => {
+  test('two Escapes on a top-level NodeSelection blur the editor (WCAG 2.1.2 keyboard exit, paired with TabFocusTrap)', async () => {
     const editor = mountEditor('<p>alpha</p>');
 
     editor.view.dom.focus();
@@ -53,7 +53,7 @@ describe('keys and shortcuts in the shared editor', () => {
     editor.commands.setNodeSelection(0);
     expect(editor.state.selection.$from.depth).toBe(0);
 
-    await userEvent.keyboard('{Escape}');
+    await userEvent.keyboard('{Escape}{Escape}');
     await expect.poll(() => document.activeElement).not.toBe(editor.view.dom);
   });
 

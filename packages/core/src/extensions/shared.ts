@@ -95,6 +95,7 @@ export const sharedExtensions = [
   ListBoundaryMerge,
   TableFidelity.configure({
     resizable: true,
+    allowTableNodeSelection: true,
   }),
   TableRow,
   TableHeaderFidelity,
