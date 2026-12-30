@@ -34,6 +34,10 @@ Start Claude Code, run `/mcp`, choose `openknowledge` and sign in. There's no AP
 
 If the tools are missing, restart Claude Code. If OpenKnowledge couldn't edit [Claude Code's settings file](../reference/what-openknowledge-writes.mdx#ai-tool-settings), fix the file and reconnect **Claude** under **Agent connections** in Settings.
 
+## Long pages
+
+Claude Code reads a page in one step when the whole answer of `exec` has at most 100,000 characters. That is a page of roughly 95,000 characters. It saves a longer answer to a file and reads that. Your `MAX_MCP_OUTPUT_TOKENS` setting doesn't change this limit.
+
 ## Claude Desktop chat [#claude-desktop-chat]
 
 Regular chats in Claude Desktop use the [Claude.ai](./claude-ai.mdx) connector, which reaches cloud brains only.

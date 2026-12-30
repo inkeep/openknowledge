@@ -279,6 +279,9 @@ const outputShape = {
 export type ExecToolResult = Omit<z.input<z.ZodObject<typeof outputShape>>, 'error'> & {
   readonly error?: ToolError | undefined;
 };
+
+const CLAUDE_CODE_RESULT_CHARS = 100_000;
+
 export const execToolConfig = {
   description: DESCRIPTION,
   inputSchema: portableInput(z.object(inputShape)),
@@ -290,4 +293,5 @@ export const execToolConfig = {
     idempotentHint: false,
     openWorldHint: false,
   },
+  _meta: { 'anthropic/maxResultSizeChars': CLAUDE_CODE_RESULT_CHARS },
 };

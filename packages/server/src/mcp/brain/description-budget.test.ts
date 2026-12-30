@@ -61,6 +61,13 @@ describe('federated tool descriptions stay inside the smallest client budget', (
     },
   );
 
+  test('every server lets Claude Code show an exec answer of up to 100,000 characters instead of saving it to a file', () => {
+    const limits = [listedTools, appListedTools, cloudListedTools].map(
+      (tools) => tools.find(({ name }) => name === 'exec')?._meta?.['anthropic/maxResultSizeChars'],
+    );
+    expect(limits).toEqual([100_000, 100_000, 100_000]);
+  });
+
   test('every tool a federated server lists is measured', () => {
     expect(describedTools.map((tool) => tool.name)).toEqual([
       'brains',

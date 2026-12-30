@@ -25,6 +25,7 @@ export interface BrainToolDefinition {
     readonly outputSchema: z.ZodObject;
     readonly annotations: TitledToolAnnotations;
     readonly withheldOps?: Readonly<Record<string, string>>;
+    readonly _meta?: Readonly<Record<string, unknown>>;
   };
   readonly operations?: ToolOperations;
 }
@@ -74,6 +75,7 @@ export interface BrainToolJsonSchema {
   readonly inputSchema: z.core.JSONSchema.JSONSchema;
   readonly outputSchema: z.core.JSONSchema.JSONSchema;
   readonly annotations: TitledToolAnnotations;
+  readonly _meta?: Readonly<Record<string, unknown>>;
 }
 
 function jsonSchemasOf(tools: readonly NamedToolDefinition[]): readonly BrainToolJsonSchema[] {
@@ -87,6 +89,7 @@ function jsonSchemasOf(tools: readonly NamedToolDefinition[]): readonly BrainToo
         return outputSchema();
       },
       annotations: config.annotations,
+      ...(config._meta === undefined ? {} : { _meta: config._meta }),
     };
   });
 }
