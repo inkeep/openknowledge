@@ -143,6 +143,7 @@ export async function runRemoteShellRequest(
     readonly replica?: RemoteShellReplica;
     readonly assets?: AssetStore;
     readonly now?: () => number;
+    readonly signal?: AbortSignal;
     readonly lineMatcherFactory?: LineMatcherFactory;
   },
 ): Promise<RemoteShellReply> {
@@ -175,6 +176,7 @@ export async function runRemoteShellRequest(
     expectedHeads: new Map(request.expectedHeads),
     searchClock,
     searchLiterals,
+    ...(deps.signal === undefined ? {} : { signal: deps.signal }),
     ...(request.connectionId === undefined
       ? {}
       : {
@@ -211,6 +213,7 @@ export async function runRemoteShellRequest(
           reads,
           replica,
           now,
+          signal: deps.signal,
           recalled,
           given,
         })
@@ -288,7 +291,11 @@ function checkedAgainst(
   };
 }
 
-function startReportDeadline(deadlineAt: number | undefined, now: () => number) {
+function startReportDeadline(
+  deadlineAt: number | undefined,
+  now: () => number,
+  cancelled?: AbortSignal,
+) {
   const controller = new AbortController();
   const timer =
     deadlineAt === undefined
@@ -298,7 +305,8 @@ function startReportDeadline(deadlineAt: number | undefined, now: () => number) 
           Math.max(1, deadlineAt - now()),
         );
   return {
-    signal: controller.signal,
+    signal:
+      cancelled === undefined ? controller.signal : AbortSignal.any([controller.signal, cancelled]),
     expired: () => deadlineAt !== undefined && now() >= deadlineAt,
     [Symbol.dispose]() {
       clearTimeout(timer);
@@ -316,11 +324,12 @@ async function reportStagedRun(
     readonly reads: BrainReadClient;
     readonly replica: RemoteShellReplica | undefined;
     readonly now: () => number;
+    readonly signal: AbortSignal | undefined;
     readonly recalled: RecalledTexts;
     readonly given: GivenPages;
   },
 ): Promise<RunnerReport | undefined> {
-  using deadline = startReportDeadline(request.deadlineAt, deps.now);
+  using deadline = startReportDeadline(request.deadlineAt, deps.now, deps.signal);
   const store = runnerStore(request, tree, deps.main, deps.replica);
   return await reportOnRunner(
     {
@@ -348,9 +357,10 @@ export async function runRemoteMovesRequest(
     readonly reads: BrainReadClient;
     readonly replica?: RemoteShellReplica;
     readonly now?: () => number;
+    readonly signal?: AbortSignal;
   },
 ): Promise<RemoteMovesReply> {
-  using deadline = startReportDeadline(request.deadlineAt, deps.now ?? Date.now);
+  using deadline = startReportDeadline(request.deadlineAt, deps.now ?? Date.now, deps.signal);
   const { tree, reads, replica } = await listedAt(request.tree, deps);
   const store = runnerStore({ ...request, recent: [] }, tree, deps.main, replica);
   const moves = await checkMovesOnRunner(
