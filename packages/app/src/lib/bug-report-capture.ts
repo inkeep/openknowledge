@@ -3,17 +3,17 @@ import {
   cloudDiagnosticsBridge,
 } from '@inkeep/openknowledge-core/bug-report-consent';
 import type { OkBugReportScreenshot } from '@inkeep/openknowledge-core/logger-types';
-import { use, useLayoutEffect, useState, useSyncExternalStore } from 'react';
-import { getBrainsLeftCount, subscribeBrainScope } from '@/lib/brain-scope';
+import { useEffectEvent, useLayoutEffect, useSyncExternalStore } from 'react';
+import { getBrainScope, subscribeBrainScope } from '@/lib/brain-scope';
 import type { OkMenuActionOrigin } from '@/lib/desktop-bridge-types';
 import { mcpConsentStore } from '@/lib/mcp-consent-store';
 import {
   hasAccountSessionEnded,
   pageAccountChangeNoted,
+  pageAccountId,
   pageAccountSigningOut,
   subscribeAccountSession,
 } from '@/lib/page-account';
-import { PinnedPlaceContext } from '@/lib/pinned-place';
 import { getLastPointerPosition } from '@/lib/pointer-position';
 
 export interface BugReportCapture {
@@ -273,15 +273,17 @@ export function createBugReportController(
       const attempt = { release: desktop ? openReports.hold() : undefined };
       active = attempt;
       const current = () => active === attempt;
+      const { brainPath } = getBrainScope();
+      const showsNoOtherBrain = () => brainPath === null || brainPath === getBrainScope().brainPath;
       void startCapture(origin, current).then(
         ({ capture, landing }) => {
           if (!current()) return;
           beforeOpen?.();
           if (!current()) return;
-          onChange(capture);
+          onChange(showsNoOtherBrain() ? capture : BUG_REPORT_NO_CAPTURE);
           if (landing === null) return;
           void landing.then((landed) => {
-            if (current() && landed.screenshot !== null) onChange(landed);
+            if (current() && landed.screenshot !== null && showsNoOtherBrain()) onChange(landed);
           });
         },
         (error: unknown) => {
@@ -297,42 +299,19 @@ export function createBugReportController(
   };
 }
 
-export interface BugReportState extends BugReportController {
-  readonly capture: BugReportCapture | null;
-  readonly scope: string;
-}
-
-function reportScope(followsWindow: boolean) {
-  return JSON.stringify([
-    followsWindow ? getBrainsLeftCount() : null,
-    pageAccountSigningOut(),
-    hasAccountSessionEnded(),
-    pageAccountChangeNoted(),
-  ]);
-}
-
-function subscribeReportScope(listener: () => void) {
-  const stopBrain = subscribeBrainScope(listener);
-  const stopAccount = subscribeAccountSession(listener);
-  return () => {
-    stopBrain();
-    stopAccount();
-  };
-}
-
-export function useBugReport(): BugReportState {
-  const followsWindow = use(PinnedPlaceContext) === null;
-  const scope = useSyncExternalStore(subscribeReportScope, () => reportScope(followsWindow));
-  const [capture, setCapture] = useState<BugReportCapture | null>(null);
-  const [controller] = useState(() => createBugReportController(setCapture));
+export function useReportScopeChange(reset: (reason: 'account' | 'left') => void) {
+  const retire = useEffectEvent(reset);
   useLayoutEffect(() => {
-    const stop = subscribeReportScope(() => {
-      if (scope !== reportScope(followsWindow)) controller.close();
+    const stopBrain = subscribeBrainScope((change) => {
+      if (change !== 'reset') retire(change);
+    });
+    const stopAccount = subscribeAccountSession(() => {
+      const hasEndedHere = hasAccountSessionEnded() && pageAccountId() !== null;
+      if (pageAccountSigningOut() || hasEndedHere || pageAccountChangeNoted()) retire('account');
     });
     return () => {
-      stop();
-      controller.close();
+      stopBrain();
+      stopAccount();
     };
-  }, [controller, scope, followsWindow]);
-  return { capture, scope, start: controller.start, close: controller.close };
+  }, []);
 }

@@ -22,7 +22,6 @@ import {
 import type { ComponentProps, FC, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useHasEarlierVersionContent } from '@/components/home/upgrade/use-earlier-version';
-import { ReportBugDialog } from '@/components/ReportBugDialog';
 import { SubscribeDialog } from '@/components/SubscribeForm';
 import { ThirdPartyNoticesDialog } from '@/components/ThirdPartyNoticesDialog';
 import { Button } from '@/components/ui/base-button';
@@ -366,13 +365,6 @@ export const HelpPopover: FC<{ resourcesOnly?: boolean }> = ({ resourcesOnly = f
           )}
         </PopoverContent>
       </Popover>
-      {bugReport.kind === 'desktop' && (
-        <ReportBugDialog
-          key={bugReport.scope}
-          capture={bugReport.capture}
-          onClose={bugReport.close}
-        />
-      )}
       <SubscribeDialog
         open={subscribeOpen}
         onOpenChange={setSubscribeOpen}

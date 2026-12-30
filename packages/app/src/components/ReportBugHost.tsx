@@ -2,9 +2,14 @@ import { Trans, useLingui } from '@lingui/react/macro';
 import { type ReactNode, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useShownBrain } from '@/lib/brain-scope';
-import { useBugReport } from '@/lib/bug-report-capture';
+import {
+  type BugReportCapture,
+  createBugReportController,
+  useReportScopeChange,
+} from '@/lib/bug-report-capture';
 import { recallComponentStack } from '@/lib/component-stack-registry';
 import type { OkMenuActionOrigin } from '@/lib/desktop-bridge-types';
+import { DesktopReportContext, type ReportOrigin } from '@/lib/report-bug';
 import { type ReportBugPrefill, takeReportBugPrefill } from '@/lib/report-bug-prefill';
 import { toast, toastId } from '@/lib/toast';
 import { canTakeFocus, EDITOR_SURFACES } from './editor-destination-focus';
@@ -15,17 +20,16 @@ import {
   ReportContact,
 } from './ReportBugAction';
 import { ReportBugDialog } from './ReportBugDialog';
-import type { ReportBugCrashContext } from './ReportBugDialogBody';
+import type { ReportBugAgentChat, ReportBugCrashContext } from './ReportBugDialogBody';
 import { TextLinkButton } from './ui/text-link';
 
 type Subscribe = (open: (origin: OkMenuActionOrigin) => void) => () => void;
 
 interface Draft {
   readonly id: string;
+  readonly agentChat?: ReportBugAgentChat;
   readonly crashContext?: ReportBugCrashContext;
 }
-
-const MENU_DRAFT: Draft = { id: 'menu' };
 
 interface Launch {
   readonly draft: Draft;
@@ -74,18 +78,26 @@ export function ReportBugHost({
   children?: ReactNode;
 }) {
   const { t } = useLingui();
-  const report = useBugReport();
+  const [capture, setCapture] = useState<BugReportCapture | null>(null);
+  const [report] = useState(() => createBugReportController(setCapture));
+  useLayoutEffect(() => report.close, [report]);
   const shown = useShownBrain();
   const [launch, setLaunch] = useState<Launch | null>(null);
   const [unsent, setUnsent] = useState<readonly Draft[]>([]);
-  const [scope, setScope] = useState(report.scope);
+  const [holdsVideo, setHoldsVideo] = useState(false);
   const [failed, setFailed] = useState(false);
   const noticeRef = useRef<HTMLDivElement>(null);
-  if (scope !== report.scope) {
-    setScope(report.scope);
-    setLaunch(null);
-    setUnsent([]);
-  }
+  useReportScopeChange((reason) => {
+    const isSameAccount = reason !== 'account';
+    setUnsent((drafts) => (isSameAccount ? drafts.filter(({ agentChat }) => agentChat) : []));
+    if (isSameAccount && launch?.draft.agentChat) return;
+    if (isSameAccount && holdsVideo) {
+      setLaunch((current) => current && { ...current, draft: { id: current.draft.id } });
+    } else {
+      report.close();
+      setLaunch(null);
+    }
+  });
 
   function unavailable() {
     report.close();
@@ -101,12 +113,15 @@ export function ReportBugHost({
   }
 
   function begin(
-    origin: OkMenuActionOrigin,
+    origin: ReportOrigin,
+    beforeOpen?: () => void,
     recovery?: { request: ReportBugRequest; opener: HTMLButtonElement },
   ) {
-    const prefill = recovery ? undefined : (takeReportBugPrefill() ?? undefined);
+    const { agentChat } = origin;
+    const prefill = recovery || agentChat ? undefined : (takeReportBugPrefill() ?? undefined);
     const opener = recovery?.opener;
-    if (!failed && !report.start(origin, undefined, unavailable)) {
+    if (failed) beforeOpen?.();
+    else if (!report.start(origin, beforeOpen, unavailable)) {
       if (opener)
         setLaunch((previous) =>
           previous?.phase === 'opening'
@@ -128,14 +143,21 @@ export function ReportBugHost({
     }
     const from = opener ?? document.activeElement;
     const kept = noticeRef.current?.contains(from) ? launch?.destination : undefined;
-    let draft = unsent[0] ?? MENU_DRAFT;
-    if (recovery) {
+    let draft: Draft;
+    if (agentChat) {
+      const waiting = unsent.find((item) => item.agentChat?.threadId === agentChat.threadId);
+      draft = { id: waiting?.id ?? crypto.randomUUID(), agentChat };
+      setUnsent((drafts) => drafts.filter((item) => item !== waiting));
+    } else if (recovery) {
       const { id } = recovery.opener;
       draft = unsent.find((waiting) => waiting.id === id) ?? {
         id,
         crashContext: crashDetails(recovery.request),
       };
-    } else if (prefill !== undefined) draft = { id: crypto.randomUUID() };
+    } else {
+      const waiting = prefill === undefined ? unsent.find((item) => !item.agentChat) : undefined;
+      draft = waiting ?? { id: crypto.randomUUID() };
+    }
     setLaunch({
       draft,
       openerId: opener?.id,
@@ -156,7 +178,7 @@ export function ReportBugHost({
 
   const phase =
     launch?.phase === 'opening'
-      ? report.capture === null
+      ? capture === null
         ? 'capturing'
         : 'awaiting-presentation'
       : (launch?.phase ?? 'idle');
@@ -168,7 +190,7 @@ export function ReportBugHost({
         setLaunch(null);
         return false;
       }
-      begin({ launcherBorne: false }, { request, opener });
+      begin({ launcherBorne: false }, undefined, { request, opener });
       return true;
     },
     showOpener(id, visible) {
@@ -179,7 +201,7 @@ export function ReportBugHost({
       );
     },
   };
-  const shownDraft = launch?.draft ?? MENU_DRAFT;
+  const shownDraft = launch?.draft;
   const pending = phase === 'capturing' || phase === 'awaiting-presentation';
   const notice =
     launch !== null &&
@@ -187,12 +209,16 @@ export function ReportBugHost({
     (phase === 'unavailable' || (launch.detached && pending));
   return (
     <RecoveryReportContext value={recovery}>
-      {children}
+      <DesktopReportContext value={window.okDesktop ? begin : null}>
+        {children}
+      </DesktopReportContext>
       <ErrorBoundary fallback={null} onError={unavailable}>
-        {[...new Set([MENU_DRAFT, ...unsent, shownDraft])].map((draft) => (
+        {[...new Set(shownDraft ? [...unsent, shownDraft] : unsent)].map((draft) => (
           <ReportBugDialog
-            key={JSON.stringify([report.scope, draft.id])}
-            capture={draft === shownDraft ? report.capture : null}
+            key={draft.id}
+            capture={draft === shownDraft ? capture : null}
+            onHoldsVideoChange={draft === shownDraft ? setHoldsVideo : undefined}
+            agentChat={draft.agentChat}
             onClose={(leftUnsent) => {
               report.close();
               setUnsent((previous) =>

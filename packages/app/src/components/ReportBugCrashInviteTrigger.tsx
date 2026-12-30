@@ -1,7 +1,11 @@
 import { useState, useSyncExternalStore } from 'react';
 import { ReportBugDialog } from '@/components/ReportBugDialog';
 import { useShownBrain } from '@/lib/brain-scope';
-import { BUG_REPORT_NO_CAPTURE, useCrashInviteTurn } from '@/lib/bug-report-capture';
+import {
+  BUG_REPORT_NO_CAPTURE,
+  useCrashInviteTurn,
+  useReportScopeChange,
+} from '@/lib/bug-report-capture';
 import { crashInviteStore } from '@/lib/crash-invite-store';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 
@@ -10,6 +14,10 @@ export function ReportBugCrashInviteTrigger({ bridge }: { bridge: OkDesktopBridg
   const shown = useShownBrain();
   const [presented, setPresented] = useState<string | null>(null);
   const turn = useCrashInviteTurn(invite !== null && invite.eventId === presented);
+
+  useReportScopeChange((reason) => {
+    if (reason === 'account') crashInviteStore.dismiss();
+  });
 
   if (invite === null || !turn) return null;
 

@@ -9,6 +9,12 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { crashInviteStore } from '@/lib/crash-invite-store';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import {
+  beginPageAccountSignOut,
+  bindPageAccount,
+  endPageAccountSession,
+  resetPageAccountForTests,
+} from '@/lib/page-account';
 import { ReportWindow } from '@/test-utils/report-window.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { AppErrorBoundary } from './AppErrorBoundary';
@@ -147,6 +153,47 @@ describe('ReportBugCrashInviteTrigger', () => {
 
     await dialogShown();
     expect(screen.getByText('OpenKnowledge quit unexpectedly last time.')).not.toBeNull();
+  });
+
+  test('signing out closes an invited report without acknowledging the crash', async () => {
+    onTestFinished(resetPageAccountForTests);
+    const stub = makeCrashBridge();
+    uninstall = installCrashBridge(stub);
+    renderWithI18n(<ReportBugCrashInviteTrigger bridge={stub.bridge} />);
+    stub.fire(INVITE);
+    await dialogShown();
+    act(() => {
+      beginPageAccountSignOut();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(stub.acked).toEqual([]);
+  });
+
+  test('an invited report goes with an account that ends, and stays when nobody was signed in', async () => {
+    onTestFinished(resetPageAccountForTests);
+    const stub = makeCrashBridge();
+    uninstall = installCrashBridge(stub);
+    renderWithI18n(<ReportBugCrashInviteTrigger bridge={stub.bridge} />);
+    stub.fire(INVITE);
+    await dialogShown();
+    const note = screen.getByRole('textbox', { name: /What were you doing/ });
+    await userEvent.type(note, 'Pasting a large table');
+    act(() => {
+      endPageAccountSession();
+    });
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    expect(note).toHaveValue('Pasting a large table');
+
+    act(() => {
+      resetPageAccountForTests();
+      bindPageAccount('account-one');
+    });
+    expect(note).toHaveValue('Pasting a large table');
+
+    act(() => {
+      endPageAccountSession();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   test('a crash invite waits for an active menu report and acknowledges only its own dismissal', async () => {

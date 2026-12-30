@@ -95,7 +95,8 @@ import { Spinner } from '@/components/ui/spinner';
 import { TextLink, TextLinkButton } from '@/components/ui/text-link';
 import { useContactEmail } from '@/hooks/use-contact-email';
 import { brainCapabilities, getBrowserBrainPrincipal } from '@/lib/brain-capabilities';
-import { holdDesktopScreenshotThrough } from '@/lib/bug-report-capture';
+import { getBrainScope, subscribeBrainScope } from '@/lib/brain-scope';
+import { holdDesktopScreenshotThrough, useReportScopeChange } from '@/lib/bug-report-capture';
 import { BUG_REPORT_ITEM_MESSAGES, bugReportItemMessages } from '@/lib/bug-report-consent-copy';
 import { bugReportSendManager } from '@/lib/bug-report-send-manager';
 import {
@@ -306,6 +307,7 @@ export interface ReportBugDialogProps {
   open: boolean;
   onOpenChange: (open: boolean, leftUnsent: boolean) => void;
   onPresented?: () => void;
+  onHoldsVideoChange?: (holdsVideo: boolean) => void;
   finalFocus?: ComponentProps<typeof DialogContent>['finalFocus'];
   systemWide?: boolean;
   crashContext?: ReportBugCrashContext;
@@ -321,6 +323,7 @@ function ReportBugDialog({
   open,
   onOpenChange,
   onPresented,
+  onHoldsVideoChange,
   finalFocus,
   systemWide = false,
   crashContext,
@@ -346,6 +349,9 @@ function ReportBugDialog({
     crashInvite !== undefined ? crashInvite.minidumpAvailable === true : probedCrashDumpAvailable;
   const [choices, setChoices] = useState<BugReportSelection>(initialBugReportSelection);
   const [shownScreenshot, setShownScreenshot] = useState(capturedScreenshot);
+  const [screenshotLeftBehind, setScreenshotLeftBehind] = useState<OkBugReportScreenshot | null>(
+    null,
+  );
   const [shotLandedBesideTake, setShotLandedBesideTake] = useState(false);
   const [attachments, setAttachments] = useState<File[]>([]);
   const attachmentIntake = useImageAttachmentIntake({
@@ -378,11 +384,12 @@ function ReportBugDialog({
   const imageBytes = totalImageAttachmentBytes(attachments);
   const takeBytes = screenRecording.state.accepted?.recording.blob.size ?? 0;
   const screenshot =
-    !desktop &&
-    shotLandedBesideTake &&
-    capturedScreenshot !== null &&
-    imageBytes + screenshotBytes(capturedScreenshot) + takeBytes >
-      CLOUD_REPORT_MULTIPART_BYTES - CLOUD_APP_REPORT_OVERHEAD_BYTES
+    capturedScreenshot === screenshotLeftBehind ||
+    (!desktop &&
+      shotLandedBesideTake &&
+      capturedScreenshot !== null &&
+      imageBytes + screenshotBytes(capturedScreenshot) + takeBytes >
+        CLOUD_REPORT_MULTIPART_BYTES - CLOUD_APP_REPORT_OVERHEAD_BYTES)
       ? null
       : capturedScreenshot;
   const shotBytes = screenshot === null ? 0 : screenshotBytes(screenshot);
@@ -392,6 +399,12 @@ function ReportBugDialog({
       imageBytes + shotBytes <= MAX_IMAGE_ATTACHMENTS_TOTAL_BYTES);
   const recordingActivity = screenRecording.state.activity;
   const recordingHidden = recordingActivity === 'starting' || recordingActivity === 'recording';
+  const holdsVideo = recordingActivity !== 'idle' || screenRecording.state.accepted !== null;
+  useLayoutEffect(() => {
+    if (!holdsVideo || !onHoldsVideoChange) return;
+    onHoldsVideoChange(true);
+    return () => onHoldsVideoChange(false);
+  }, [holdsVideo, onHoldsVideoChange]);
   const videoFallback = !desktop && !screenRecording.supported && canCompressVideo();
   const reportableDocument = useReportableDocument();
   const [historyFor, setHistoryFor] = useState<ReportableDocument | null>(null);
@@ -412,6 +425,19 @@ function ReportBugDialog({
   const opSeqRef = useRef(0);
   const creationRef = useRef<{ canceled: boolean } | null>(null);
   const [canceledDeletions, setCanceledDeletions] = useState(0);
+  function backToCompose() {
+    opSeqRef.current += 1;
+    if (creationRef.current !== null) creationRef.current.canceled = true;
+    setPhase(COMPOSE_IDLE);
+  }
+  const [movedAt, setMovedAt] = useState<number>();
+  const brainPath = useSyncExternalStore(subscribeBrainScope, () => getBrainScope().brainPath);
+  useReportScopeChange(() => {
+    backToCompose();
+    setChoices((current) => ({ ...current, detailedDiagnostics: false }));
+    setMovedAt(Date.now());
+    setScreenshotLeftBehind(capturedScreenshot);
+  });
   useLayoutEffect(() => {
     return () => {
       opSeqRef.current++;
@@ -490,7 +516,15 @@ function ReportBugDialog({
     return () => {
       current = false;
     };
-  }, [open, desktop, detailedDiagnostics, systemWide, consent.detailedDiagnostics]);
+  }, [
+    open,
+    desktop,
+    detailedDiagnostics,
+    systemWide,
+    consent.detailedDiagnostics,
+    movedAt,
+    brainPath,
+  ]);
 
   useEffect(() => {
     if (!open || prefill === undefined) return;
@@ -509,9 +543,7 @@ function ReportBugDialog({
 
   function handleOpenChange(nextOpen: boolean, leftUnsent = holdsReport) {
     if (!nextOpen) {
-      opSeqRef.current += 1;
-      if (creationRef.current !== null) creationRef.current.canceled = true;
-      setPhase(COMPOSE_IDLE);
+      backToCompose();
       screenRecording.discard();
     }
     onOpenChange(nextOpen, leftUnsent);
@@ -560,6 +592,7 @@ function ReportBugDialog({
     const includeHistory = consent.documentHistory && document === historyFor;
     return {
       note: note.trim(),
+      movedAt,
       consent: { ...consent, documentHistory: includeHistory },
       screenshot,
       images: attachments,
@@ -737,6 +770,7 @@ function ReportBugDialog({
     >
       {id === 'detailedDiagnostics' && cloudDiagnosticsPreviewShown && (
         <CloudDiagnosticsPreview
+          key={`${movedAt} ${brainPath}`}
           statusId={cloudDiagnosticsStatusId}
           recording={detailedDiagnostics}
           roomBytes={cloudDetailedDiagnosticsRoom(

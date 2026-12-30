@@ -137,7 +137,6 @@ import {
   PaletteBrainSwitchContext,
 } from '@/components/palette-brain-switch';
 import { PaletteSettingsContext } from '@/components/palette-settings';
-import { ReportBugDialog } from '@/components/ReportBugDialog';
 import { UserText } from '@/components/UserText';
 import {
   CommandDialog,
@@ -175,7 +174,6 @@ import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { useHasLinkGraph, useHasLocalFs, useServerServesSearch } from '@/lib/brain-capabilities';
 import { useBrainOpenState } from '@/lib/brain-open-store';
 import { getBrainScopeSignal, type ShownBrain, useShownBrain } from '@/lib/brain-scope';
-import { useBugReport } from '@/lib/bug-report-capture';
 import {
   cloudConnection,
   cloudConnectionLost,
@@ -215,6 +213,7 @@ import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { useNativeMenuSnapshot } from '@/lib/native-menu-snapshot';
 import { schedulePagePoll } from '@/lib/page-polling';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
+import { useReportBug } from '@/lib/report-bug';
 import { revealEditor } from '@/lib/reveal-editor';
 import { physicalSide, useChatHistorySide } from '@/lib/sidebar-side-store';
 import { useSingleFileMode } from '@/lib/single-file-mode';
@@ -488,7 +487,7 @@ export function CommandPalette({ bridge = null, open, onOpenChange }: CommandPal
   const runSkillCreate = useSingleFlight();
   if (open && !bodyMounted) setBodyMounted(true);
   const [createDialogKind, setCreateDialogKind] = useState<'file' | 'folder' | null>(null);
-  const bugReport = useBugReport();
+  const bugReport = useReportBug();
   const [reportBugHistoryOpen, setReportBugHistoryOpen] = useState(false);
   const [historyEverOpened, setHistoryEverOpened] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -533,13 +532,6 @@ export function CommandPalette({ bridge = null, open, onOpenChange }: CommandPal
         kind="folder"
         initialDir={initialCreateDir}
       />
-      {bridge ? (
-        <ReportBugDialog
-          key={bugReport.scope}
-          capture={bugReport.capture}
-          onClose={bugReport.close}
-        />
-      ) : null}
       {bridge && historyEverOpened ? (
         <Suspense fallback={null}>
           <BugReportHistoryDialog

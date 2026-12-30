@@ -278,8 +278,11 @@ async function renderPalette({
   activeTarget = documentPath ? { kind: 'doc', documentPath } : null;
   const onOpenChange = vi.fn(() => {});
   const { CommandPalette } = await import('./CommandPalette');
+  const { ReportBugMenuTrigger } = await import('./ReportBugMenuTrigger');
   const palette = (
-    <CommandPalette bridge={bridge as never} open={true} onOpenChange={onOpenChange} />
+    <ReportBugMenuTrigger>
+      <CommandPalette bridge={bridge as never} open={true} onOpenChange={onOpenChange} />
+    </ReportBugMenuTrigger>
   );
   if (withSingleFileModeProvider) {
     const { SingleFileModeProvider } = await import('@/lib/single-file-mode');
@@ -550,6 +553,7 @@ describe('CommandPalette DOM behavior', () => {
 
     cleanup();
     const bridge = createBridge();
+    setDesktopWindow(bridge);
     const { onOpenChange } = await renderPalette({ bridge });
 
     await setQuery('issue');
@@ -597,6 +601,7 @@ describe('CommandPalette DOM behavior', () => {
 
   test('the bug-report-history CTA captures with the history still up, pointer marked, then opens', async () => {
     const bridge = createBridge();
+    setDesktopWindow(bridge);
     await renderPalette({ bridge });
 
     await setQuery('bug report history');

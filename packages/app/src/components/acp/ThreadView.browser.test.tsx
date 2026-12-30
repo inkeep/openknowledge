@@ -22,6 +22,7 @@ import userEvent from '@testing-library/user-event';
 import { Activity, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { notifySignInTerminalExited } from '@/components/handoff/sign-in-terminal-events';
+import { ReportBugMenuTrigger } from '@/components/ReportBugMenuTrigger';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
@@ -3881,7 +3882,11 @@ describe('ThreadView reporting a problem with the chat', () => {
     installReportBridge();
     try {
       model = makeModel({ items: [], turnActive: false });
-      render(<ThreadView info={makeInfo({ status: 'ready' })} />);
+      render(
+        <ReportBugMenuTrigger>
+          <ThreadView info={makeInfo({ status: 'ready' })} />
+        </ReportBugMenuTrigger>,
+      );
       await userEvent.click(screen.getByRole('button', { name: /^Agent settings/ }));
       await userEvent.click(await screen.findByTestId('agent-thread-report-problem'));
       const chat = await screen.findByRole(
@@ -3920,7 +3925,11 @@ describe('ThreadView reporting a problem with the chat', () => {
     });
     try {
       model = makeModel({ items: [], turnActive: false });
-      render(<ThreadView info={makeInfo({ status: 'ready' })} />);
+      render(
+        <ReportBugMenuTrigger>
+          <ThreadView info={makeInfo({ status: 'ready' })} />
+        </ReportBugMenuTrigger>,
+      );
       await userEvent.click(screen.getByRole('button', { name: /^Agent settings/ }));
       const menu = await screen.findByTestId('agent-thread-settings-popover');
       expect(menu.hasAttribute('data-bug-report-launcher')).toBe(true);

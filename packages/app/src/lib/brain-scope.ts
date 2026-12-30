@@ -25,12 +25,11 @@ const NO_BRAIN_SCOPE: BrainScope = { brainPath: null };
 let scope: BrainScope = NO_BRAIN_SCOPE;
 // precedent #project-scope-as-one-unit app-wide: counts switches, so it must outlive each one.
 let generation = 0;
-// precedent #project-scope-as-one-unit app-wide: counts the projects this page has left, so it must outlive each switch.
-let brainsLeft = 0;
 // precedent #project-scope-as-one-unit app-wide: the open project's lifetime, aborted and replaced by the switch itself.
 let brainLifetime = new AbortController();
 const resets = new Set<() => void>();
-const scopeListeners = new Set<() => void>();
+type ScopeChange = 'account' | 'left' | 'reset';
+const scopeListeners = new Set<(change: ScopeChange) => void>();
 
 let dataPath: string | null = null;
 
@@ -284,10 +283,6 @@ export function getBrainScopeGeneration(): number {
   return generation;
 }
 
-export function getBrainsLeftCount(): number {
-  return brainsLeft;
-}
-
 export function getBrainScopeSignal(): AbortSignal {
   return brainLifetime.signal;
 }
@@ -296,7 +291,7 @@ export function registerBrainScopeReset(reset: () => void): void {
   resets.add(reset);
 }
 
-export function subscribeBrainScope(listener: () => void): () => void {
+export function subscribeBrainScope(listener: (change: ScopeChange) => void): () => void {
   scopeListeners.add(listener);
   return () => scopeListeners.delete(listener);
 }
@@ -310,12 +305,15 @@ export function switchBrainScope(
   next: BrainScope,
   { anotherAccount = false }: { readonly anotherAccount?: boolean } = {},
 ): void {
-  if (scope.brainPath !== null && (anotherAccount || scope.brainPath !== next.brainPath))
-    brainsLeft += 1;
+  const change: ScopeChange = anotherAccount
+    ? 'account'
+    : scope.brainPath !== null && scope.brainPath !== next.brainPath
+      ? 'left'
+      : 'reset';
   brainLifetime.abort();
   brainLifetime = new AbortController();
   for (const reset of resets) reset();
   scope = next;
   generation += 1;
-  for (const listener of scopeListeners) listener();
+  for (const listener of scopeListeners) listener(change);
 }

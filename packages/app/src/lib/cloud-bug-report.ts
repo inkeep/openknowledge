@@ -44,6 +44,7 @@ async function answersOutcomeUnknown(response: Response): Promise<boolean> {
 }
 
 export interface CloudBugReportDraft {
+  readonly movedAt?: number;
   readonly note: string;
   readonly consent: BugReportConsent;
   readonly screenshot: OkBugReportScreenshot | null;
@@ -220,6 +221,18 @@ function numbered(build: CloudPageBuild): CloudPageBuild {
     : { ...build, version: BROWSER_RUNTIME_VERSION };
 }
 
+function sinceMove(entries: readonly unknown[], movedAt: number | undefined) {
+  if (movedAt === undefined) return entries;
+  return entries.filter(
+    (entry) =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      'at' in entry &&
+      typeof entry.at === 'number' &&
+      entry.at > movedAt,
+  );
+}
+
 function cloudReportMetadata(
   draft: CloudBugReportDraft,
   snapshot: CloudDiagnosticsSnapshot,
@@ -229,7 +242,7 @@ function cloudReportMetadata(
   return {
     note: draft.note.trim(),
     route: snapshot.route,
-    events: snapshot.events,
+    events: sinceMove(snapshot.events, draft.movedAt),
     consent,
     ...(snapshot.pageBuild === undefined ? {} : { pageBuild: numbered(snapshot.pageBuild) }),
     ...(consent.contactEmail && draft.email !== null ? { email: draft.email } : {}),
@@ -315,7 +328,7 @@ export async function prepareCloudBugReport(
   const { consent } = draft;
   const snapshot = bridge?.snapshot() ?? NO_SNAPSHOT;
   const metadata = cloudReportMetadata(draft, snapshot, now);
-  const consoleEntries = boundedConsole(snapshot.console);
+  const consoleEntries = boundedConsole(sinceMove(snapshot.console, draft.movedAt));
   const shot =
     consent.screenshot && draft.screenshot !== null ? screenshotBlob(draft.screenshot) : null;
   const recording = consent.screenRecording ? draft.recording : null;

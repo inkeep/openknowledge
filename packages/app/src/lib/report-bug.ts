@@ -4,16 +4,23 @@ import {
   CLOUD_REPORT_READY_EVENT,
   requestCloudReport,
 } from '@inkeep/openknowledge-core/cloud-request-headers';
-import { useSyncExternalStore } from 'react';
-import { type BugReportState, launchersLeft, useBugReport } from '@/lib/bug-report-capture';
+import { createContext, use, useSyncExternalStore } from 'react';
+import type { ReportBugAgentChat } from '@/components/ReportBugDialogBody';
+import { launchersLeft } from '@/lib/bug-report-capture';
+import type { OkMenuActionOrigin } from '@/lib/desktop-bridge-types';
 
-export type ReportBug =
-  | ({ readonly kind: 'desktop'; readonly available: true } & BugReportState)
-  | {
-      readonly kind: 'web';
-      readonly available: boolean;
-      readonly start: BugReportState['start'];
-    };
+export interface ReportOrigin extends OkMenuActionOrigin {
+  readonly agentChat?: ReportBugAgentChat;
+}
+
+type StartReport = (origin: ReportOrigin, beforeOpen?: () => void) => void;
+export const DesktopReportContext = createContext<StartReport | null>(null);
+
+interface ReportBug {
+  readonly kind: 'desktop' | 'web';
+  readonly available: boolean;
+  readonly start: StartReport;
+}
 
 function subscribeReporterReady(onChange: () => void): () => void {
   window.addEventListener(CLOUD_REPORT_READY_EVENT, onChange);
@@ -42,21 +49,19 @@ export function announceAppReporter(): () => void {
 }
 
 export function useReportBug(): ReportBug {
-  const bugReport = useBugReport();
+  const start = use(DesktopReportContext);
   const reporterReady = useSyncExternalStore(
     subscribeReporterReady,
     readReporterReady,
     readReporterReadyOnServer,
   );
-  if (typeof window !== 'undefined' && window.okDesktop != null)
-    return { kind: 'desktop', available: true, ...bugReport };
+  if (start !== null) return { kind: 'desktop', available: true, start };
   return {
     kind: 'web',
     available: reporterReady,
     start(_origin, beforeOpen) {
       beforeOpen?.();
       void launchersLeft().then(() => requestCloudReport(window));
-      return true;
     },
   };
 }

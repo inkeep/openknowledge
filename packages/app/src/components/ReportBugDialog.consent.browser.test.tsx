@@ -24,6 +24,7 @@ import { installCloudBugReportSendToasts } from '@/components/CloudBugReportSend
 import { BaseToaster } from '@/components/ui/base-toast';
 import { dismissWithPausedExit, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import type { BugReportCapture } from '@/lib/bug-report-capture';
 import { BUG_REPORT_NO_CAPTURE } from '@/lib/bug-report-capture';
 import { cloudBugReportSendManager } from '@/lib/cloud-bug-report-send';
@@ -1325,6 +1326,26 @@ describe('bug report consent on the Cloud transport', () => {
     } finally {
       act(() => unregister());
     }
+  });
+
+  test('when a brain opens behind the form, it describes the recording that will be sent now', async () => {
+    installCloud();
+    switchBrainScope({ brainPath: null });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const recordedHere = () => (getBrainScope().brainPath === null ? 2 : 7);
+    const unregister = registerDetailedDiagnosticsProvider({
+      summary: async () => ({ entries: recordedHere(), bytes: 2048, oldestAt: Date.now() }),
+      preview: async () => RECORDED,
+      export: async () => new Blob(),
+      clear: async () => {},
+    });
+    onTestFinished(() => act(() => unregister()));
+    await openDialog();
+    expect(await screen.findByText(/^2 entries, 2 KB/)).not.toBeNull();
+
+    act(() => switchBrainScope({ brainPath: '/team/one/' }));
+
+    expect(await screen.findByText(/^7 entries, 2 KB/)).not.toBeNull();
   });
 
   test('the recording is posted as its own part only when detailed diagnostics is ticked', async () => {

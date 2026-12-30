@@ -4,7 +4,7 @@ import type {
   OkBugReportScreenshot,
 } from '@inkeep/openknowledge-core/logger-types';
 import { act, cleanup } from '@testing-library/react';
-import { Activity, type ReactNode, useSyncExternalStore } from 'react';
+import { Activity, type ReactNode, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent as driver, page } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
@@ -15,6 +15,7 @@ import {
   __resetLocalMenuActionBusForTests,
   emitLocalMenuAction,
 } from '@/lib/local-menu-action-bus';
+import { useReportBug } from '@/lib/report-bug';
 import { setReportBugPrefill } from '@/lib/report-bug-prefill';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import { ReportWindow } from '@/test-utils/report-window.test-helper';
@@ -138,6 +139,33 @@ describe('support contact while the form is unavailable', () => {
     act(() => emitLocalMenuAction('report-bug'));
     await expect.element(failure).toBeVisible();
     await expect.element(address).toBeVisible();
+  });
+
+  test('a menu that a report is asked from makes way for the support address each time', async () => {
+    function Menu() {
+      const { start } = useReportBug();
+      const [open, setOpen] = useState(false);
+      return open ? (
+        <button type="button" onClick={() => start({ launcherBorne: true }, () => setOpen(false))}>
+          Report from the menu
+        </button>
+      ) : (
+        <button type="button" onClick={() => setOpen(true)}>
+          Open the menu
+        </button>
+      );
+    }
+    enterDesktop();
+    form.become('broken');
+    renderPage(<Menu />);
+    const openMenu = page.getByRole('button', { name: 'Open the menu' });
+    for (const time of ['first', 'second']) {
+      await openMenu.click();
+      await page.getByRole('button', { name: 'Report from the menu' }).click();
+      await expect.element(failure, { message: time }).toBeVisible();
+      await expect.element(openMenu, { message: time }).toBeVisible();
+      await page.getByRole('button', { name: 'Close' }).click();
+    }
   });
 
   test('closing the window notice returns focus to where the person was working', async () => {

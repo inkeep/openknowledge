@@ -23,19 +23,40 @@ import {
 import { act, cleanup, fireEvent, renderHook, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  type MockInstance,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { BUG_REPORT_NO_CAPTURE, type BugReportCapture } from '@/lib/bug-report-capture';
 import { bugReportSendManager } from '@/lib/bug-report-send-manager';
 import type { VideoFileOptions, VideoFileOutcome } from '@/lib/bug-report-video-file';
 import { CLOUD_APP_REPORT_OVERHEAD_BYTES } from '@/lib/cloud-bug-report';
 import { cloudBugReportSendManager } from '@/lib/cloud-bug-report-send';
 import { registerDetailedDiagnosticsProvider } from '@/lib/detailed-diagnostics-provider';
+import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
+import {
+  beginPageAccountSignOut,
+  bindPageAccount,
+  endPageAccountSession,
+  notePageAccountChanged,
+  resetPageAccountForTests,
+} from '@/lib/page-account';
+import { useReportBug } from '@/lib/report-bug';
+import { setReportBugPrefill } from '@/lib/report-bug-prefill';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ReportBugDialog } from './ReportBugDialog';
+import { ReportBugMenuTrigger } from './ReportBugMenuTrigger';
 import { DESKTOP_SCREEN_RECORDING_LIMITS, useScreenRecording } from './ReportBugScreenRecording';
 
 interface PendingStart {
@@ -165,14 +186,29 @@ const CREATE_OK: OkBugReportCreateResult = {
 
 type CreateRequest = Parameters<OkDesktopBridge['bugReport']['create']>[0];
 
-function installBridge() {
-  const log = { createCalls: [] as CreateRequest[], sendCalls: [] as OkBugReportSendInput[] };
+function installBridge({
+  captureScreenshot,
+  created = Promise.resolve(CREATE_OK),
+}: Partial<Pick<OkDesktopBridge['bugReport'], 'captureScreenshot'>> & {
+  created?: Promise<OkBugReportCreateResult>;
+} = {}) {
+  const log = {
+    createCalls: [] as CreateRequest[],
+    deletedIds: [] as string[],
+    sendCalls: [] as OkBugReportSendInput[],
+  };
   const bridge = {
+    config: {},
     platform: 'darwin',
     bugReport: {
+      captureScreenshot,
       create: (request: CreateRequest) => {
         log.createCalls.push(request);
-        return Promise.resolve(CREATE_OK);
+        return created;
+      },
+      delete: (id: string) => {
+        log.deletedIds.push(id);
+        return Promise.resolve({ ok: true });
       },
       send: (request: OkBugReportSendInput): Promise<OkBugReportSendResult> => {
         log.sendCalls.push(request);
@@ -224,7 +260,7 @@ async function beginRecording(session: ScreenRecordingSession) {
   await act(async () => {
     pending.resolve({ status: 'recording', session });
   });
-  await screen.findByRole('button', { name: 'Stop recording' });
+  await expect.element(page.getByRole('button', { name: 'Stop recording' })).toBeVisible();
   return pending;
 }
 
@@ -273,6 +309,271 @@ describe('ReportBugDialog screen recording', () => {
       writable: true,
       value: undefined,
     });
+  });
+
+  test('a report keeps its take through brain switches, while it runs and after Stop, and goes without one', async () => {
+    installBridge({
+      captureScreenshot: async () => ({
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        width: 1200,
+        height: 800,
+      }),
+    });
+    switchBrainScope({ brainPath: '/team/one/' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    renderWithI18n(<ReportBugMenuTrigger />);
+    act(() => emitLocalMenuAction('report-bug'));
+    const note = page.getByRole('textbox', { name: /what happened/i });
+    await note.fill('Follow the clock');
+    const picture = page.getByRole('button', { name: 'Enlarge automatic screenshot' });
+    await expect.element(picture).toBeVisible();
+    const diagnostics = page.getByRole('checkbox', { name: /^Detailed diagnostics/ });
+    await diagnostics.click();
+    await expect.element(diagnostics).toBeChecked();
+    fireEvent.click(recordButton());
+    act(() => switchBrainScope({ brainPath: null }));
+    const { session } = fakeSession();
+    await act(async () => recorder.starts[0]?.resolve({ status: 'recording', session }));
+    const stop = page.getByRole('button', { name: 'Stop recording' });
+    await expect.element(stop).toBeVisible();
+    act(() => {
+      switchBrainScope({ brainPath: '/team/two/' });
+      switchBrainScope({ brainPath: '/team/three/' });
+    });
+    await stop.click();
+    await expect.element(note).toHaveValue('Follow the clock');
+    expect(previewButton()).not.toBeNull();
+    await expect.element(diagnostics).not.toBeChecked();
+    expect(picture.query()).toBeNull();
+    act(() => switchBrainScope({ brainPath: null }));
+    await expect.element(note).toHaveValue('Follow the clock');
+    expect(previewButton()).not.toBeNull();
+    await page.getByRole('button', { name: 'Remove screen recording' }).click();
+    act(() => {
+      switchBrainScope({ brainPath: '/team/one/' });
+      switchBrainScope({ brainPath: null });
+    });
+    act(() => emitLocalMenuAction('report-bug'));
+    await expect.element(note).toHaveValue('');
+    await expect.element(picture).toBeVisible();
+  });
+
+  test.each([{ take: 'with' }, { take: 'without' }])(
+    'a report begun on Home keeps its picture and diagnostics when a brain opens, $take a take',
+    async ({ take }) => {
+      const log = installBridge({
+        captureScreenshot: async () => ({
+          dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+          width: 1200,
+          height: 800,
+        }),
+      });
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
+      renderWithI18n(<ReportBugMenuTrigger />);
+      act(() => emitLocalMenuAction('report-bug'));
+      const note = page.getByRole('textbox', { name: /what happened/i });
+      await note.fill('The setting jumps back');
+      await expect
+        .element(page.getByRole('button', { name: 'Enlarge automatic screenshot' }))
+        .toBeVisible();
+      await page.getByRole('checkbox', { name: /^Detailed diagnostics/ }).click();
+      if (take === 'with') await beginRecording(fakeSession().session);
+
+      act(() => switchBrainScope({ brainPath: '/team/one/' }));
+
+      if (take === 'with') await page.getByRole('button', { name: 'Stop recording' }).click();
+      await page.getByRole('button', { name: 'Create report' }).click();
+      await expect.element(page.getByRole('button', { name: 'Send report' })).toBeVisible();
+      expect(log.createCalls).toEqual([
+        expect.objectContaining({
+          note: 'The setting jumps back',
+          level: 'full',
+          includeScreenshot: true,
+        }),
+      ]);
+    },
+  );
+
+  test.each([
+    { at: 'with its take just stopped', created: undefined, press: false },
+    {
+      at: 'while the report is being created',
+      created: Promise.withResolvers<OkBugReportCreateResult>(),
+      press: true,
+    },
+    { at: 'while one checks the created report', created: undefined, press: true },
+  ])(
+    'a report that goes to another brain $at is a form again, without the first page and its diagnostics',
+    async ({ created, press }) => {
+      const screenshot = {
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        width: 1200,
+        height: 800,
+      };
+      const log = installBridge({
+        captureScreenshot: async () => screenshot,
+        ...(created && { created: created.promise }),
+      });
+      switchBrainScope({ brainPath: '/team/one/' });
+      onTestFinished(() => switchBrainScope({ brainPath: null }));
+      renderWithI18n(<ReportBugMenuTrigger />);
+      act(() => emitLocalMenuAction('report-bug'));
+      const note = page.getByRole('textbox', { name: /what happened/i });
+      await note.fill('Follow the clock');
+      const picture = page.getByRole('button', { name: 'Enlarge automatic screenshot' });
+      await expect.element(picture).toBeVisible();
+      const diagnostics = page.getByRole('checkbox', { name: /^Detailed diagnostics/ });
+      await diagnostics.click();
+      await beginRecording(fakeSession().session);
+      await page.getByRole('button', { name: 'Stop recording' }).click();
+      const create = page.getByRole('button', { name: 'Create report' });
+      const send = page.getByRole('button', { name: 'Send report' });
+      if (press) {
+        await create.click();
+        await expect.poll(() => log.createCalls, { timeout: 10_000 }).toHaveLength(1);
+        if (!created) await expect.element(send).toBeVisible();
+      }
+
+      act(() => switchBrainScope({ brainPath: '/team/two/' }));
+      created?.resolve(CREATE_OK);
+
+      await expect.element(create).toBeEnabled();
+      if (created) await expect.poll(() => log.deletedIds, { timeout: 10_000 }).toHaveLength(1);
+      await expect.element(note).toHaveValue('Follow the clock');
+      expect(previewButton()).not.toBeNull();
+      expect(picture.query()).toBeNull();
+      await expect.element(diagnostics).not.toBeChecked();
+      expect(send.query()).toBeNull();
+      await create.click();
+      await expect.element(send).toBeVisible();
+      expect(log.createCalls.at(-1)).toMatchObject({ level: 'standard' });
+      expect(log.createCalls.at(-1)?.includeScreenshot).toBeUndefined();
+      expect(log.createCalls.at(-1)?.recording).toBeDefined();
+    },
+  );
+
+  test("a sync problem's own words are no draft after a take went to another brain", async () => {
+    installBridge();
+    switchBrainScope({ brainPath: '/team/one/' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    renderWithI18n(<ReportBugMenuTrigger />);
+    setReportBugPrefill('Cloud sync incident 7');
+    act(() => emitLocalMenuAction('report-bug'));
+    const note = page.getByRole('textbox', { name: /what happened/i });
+    await expect.element(note).toHaveValue('Cloud sync incident 7');
+    await beginRecording(fakeSession().session);
+    act(() => switchBrainScope({ brainPath: '/team/two/' }));
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await expect.element(note).toHaveValue('Cloud sync incident 7');
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect.element(note).not.toBeInTheDocument();
+    act(() => emitLocalMenuAction('report-bug'));
+    await expect.element(note).toHaveValue('');
+  });
+
+  test('a report about a chat stays with that chat when the brain changes, and goes with the account', async () => {
+    function ReportChats() {
+      const { start } = useReportBug();
+      const [title, setTitle] = useState('Harbor plan');
+      const report = (threadId: string, name: string) =>
+        start({ launcherBorne: false, agentChat: { threadId, title: name } });
+      return (
+        <>
+          <button type="button" onClick={() => report('harbor', title)}>
+            Report this chat
+          </button>
+          <button type="button" onClick={() => setTitle('North harbor')}>
+            Rename this chat
+          </button>
+          <button type="button" onClick={() => report('quay', 'Quay plan')}>
+            Report the other chat
+          </button>
+        </>
+      );
+    }
+    installBridge({
+      captureScreenshot: async () => ({
+        dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        width: 1200,
+        height: 800,
+      }),
+    });
+    switchBrainScope({ brainPath: '/team/one/' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    renderWithI18n(
+      <ReportBugMenuTrigger>
+        <ReportChats />
+      </ReportBugMenuTrigger>,
+    );
+    const reportChat = page.getByRole('button', { name: 'Report this chat' });
+    const note = page.getByRole('textbox', { name: /what happened/i });
+    const closeForm = async () => {
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect.element(note).not.toBeInTheDocument();
+    };
+    await reportChat.click();
+    await note.fill('It stopped halfway');
+    await closeForm();
+    await page.getByRole('button', { name: 'Report the other chat' }).click();
+    await expect.element(note).toHaveValue('');
+    await closeForm();
+    await page.getByRole('button', { name: 'Rename this chat' }).click();
+    act(() => switchBrainScope({ brainPath: '/team/four/' }));
+    await reportChat.click();
+    await expect.element(note).toHaveValue('It stopped halfway');
+
+    const conversation = page.getByRole('checkbox', { name: /^This conversation/ });
+    await expect.element(conversation).toHaveAccessibleDescription(/North harbor/);
+    await conversation.click();
+    const picture = page.getByRole('button', { name: 'Enlarge automatic screenshot' });
+    await expect.element(picture).toBeVisible();
+    const diagnostics = page.getByRole('checkbox', { name: /^Detailed diagnostics/ });
+    await diagnostics.click();
+    await expect.element(diagnostics).toBeChecked();
+    act(() => switchBrainScope({ brainPath: '/team/three/' }));
+    await expect.element(diagnostics).not.toBeChecked();
+    expect(picture.query()).toBeNull();
+    await expect.element(conversation).toBeChecked();
+    await expect.element(note).toHaveValue('It stopped halfway');
+    const { session } = fakeSession();
+    await beginRecording(session);
+    act(() => switchBrainScope({ brainPath: '/team/two/' }));
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await expect.element(note).toHaveValue('It stopped halfway');
+    await expect.element(conversation).toBeChecked();
+
+    await closeForm();
+    act(() => switchBrainScope({ brainPath: '/team/two/' }, { anotherAccount: true }));
+    await reportChat.click();
+    await expect.element(note).toHaveValue('');
+  });
+
+  test.each([
+    ['sign-out', beginPageAccountSignOut],
+    ['session end', endPageAccountSession],
+    ['account change', notePageAccountChanged],
+    [
+      'another principal in the same brain',
+      () => switchBrainScope({ brainPath: '/team/two/' }, { anotherAccount: true }),
+    ],
+  ] as const)('%s ends a take even after navigation', async (_, leave) => {
+    installBridge();
+    bindPageAccount('first');
+    onTestFinished(resetPageAccountForTests);
+    switchBrainScope({ brainPath: '/team/one/' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    renderWithI18n(<ReportBugMenuTrigger />);
+    act(() => emitLocalMenuAction('report-bug'));
+    await screen.findByRole('dialog');
+    const { session, calls } = fakeSession();
+    await beginRecording(session);
+    act(() => switchBrainScope({ brainPath: '/team/two/' }));
+    expect(screen.getByRole('button', { name: 'Stop recording' })).toBeVisible();
+    act(() => {
+      leave();
+    });
+    expect(calls.cancel).toBe(1);
+    expect(screen.queryByRole('button', { name: 'Stop recording' })).toBeNull();
   });
 
   test('offers no recording control where screen capture is unavailable', async () => {
@@ -938,6 +1239,45 @@ describe('recording limits follow where the report is sent', () => {
     expect(draft?.screenshot).toEqual(shot);
     expect(draft?.consent.screenRecording).toBe(true);
     expect(draft?.recording?.blob.size).toBe(RECORDED.byteLength);
+  });
+
+  test('on a Cloud web page a take that went to another brain is sent without the first page and says when it moved', async ({
+    onTestFinished,
+  }) => {
+    recorder.supported = true;
+    recorder.starts = [];
+    Object.defineProperty(window, 'okDesktop', {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+    const start = vi
+      .spyOn(cloudBugReportSendManager, 'start')
+      .mockImplementation(() => ({}) as ReturnType<typeof cloudBugReportSendManager.start>);
+    switchBrainScope({ brainPath: '/team/one/' });
+    onTestFinished(() => {
+      start.mockRestore();
+      switchBrainScope({ brainPath: null });
+    });
+    const { land } = await renderDialog();
+    land({
+      screenshot: { dataUrl: 'data:image/png;base64,iVBORw0KGgo=', width: 1440, height: 900 },
+      pointerMarked: false,
+    });
+    await expect
+      .element(page.getByRole('button', { name: 'Enlarge automatic screenshot' }))
+      .toBeVisible();
+    await beginRecording(fakeSession().session);
+    const beforeMove = Date.now();
+    act(() => switchBrainScope({ brainPath: '/team/two/' }));
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await page.getByRole('button', { name: 'Send report' }).click();
+
+    expect(start).toHaveBeenCalledTimes(1);
+    const draft = start.mock.calls[0]?.[0];
+    expect(draft?.recording?.blob.size).toBe(RECORDED.byteLength);
+    expect(draft?.screenshot).toBeNull();
+    expect(draft?.movedAt).toBeGreaterThanOrEqual(beforeMove);
   });
 
   test('on a Cloud web page a screenshot left out for a take that filled the report is sent once the take is removed', async ({

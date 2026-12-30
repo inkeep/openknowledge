@@ -2,6 +2,7 @@ import type { OkBugReportScreenshot } from '@inkeep/openknowledge-core/logger-ty
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { ReportBugMenuTrigger } from '@/components/ReportBugMenuTrigger';
 import type { BugReportCapture } from '@/lib/bug-report-capture';
 import type { OkUpdateCheckNowOptions } from '@/lib/desktop-bridge-types';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -27,7 +28,11 @@ const SCREENSHOT: OkBugReportScreenshot = {
 };
 
 async function renderOpenHelpPopover() {
-  renderWithI18n(<HelpPopover />);
+  renderWithI18n(
+    <ReportBugMenuTrigger>
+      <HelpPopover />
+    </ReportBugMenuTrigger>,
+  );
   await userEvent.click(screen.getByRole('button', { name: 'Resources' }));
 }
 

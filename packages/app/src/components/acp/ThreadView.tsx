@@ -92,7 +92,6 @@ import {
   ListedPageFilenamesContext,
   useOptionalPageList,
 } from '@/components/PageListContext';
-import { ReportBugDialog } from '@/components/ReportBugDialog';
 import { RotatingComposerPlaceholder } from '@/components/RotatingComposerPlaceholder';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
@@ -282,7 +281,6 @@ import {
   getBrainScopeSignal,
   useShownBrain,
 } from '@/lib/brain-scope';
-import { useBugReport } from '@/lib/bug-report-capture';
 import {
   documentPathFromHash,
   hashFromDocOrArtifactName,
@@ -297,6 +295,7 @@ import { recordOnboardingUsedAgents } from '@/lib/onboarding-signals';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { usePlaceIsLive } from '@/lib/pinned-place';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
+import { useReportBug } from '@/lib/report-bug';
 import { formatSpanDuration } from '@/lib/time-display';
 import { toast } from '@/lib/toast';
 import { formatToolList, formatUnitList } from '@/lib/tool-list-format';
@@ -6375,7 +6374,7 @@ function ThreadComposer({
   onRemoveOpenFile: (path: string) => void;
   agentRow: ReactNode;
 }): ReactNode {
-  const bugReport = useBugReport();
+  const bugReport = useReportBug();
   const canReportProblem = typeof window !== 'undefined' && window.okDesktop != null;
   const { t, i18n } = useLingui();
   const mentionsShownBrain = usePlaceIsLive();
@@ -6581,22 +6580,16 @@ function ThreadComposer({
               turnActive={turnActive}
               agentRow={agentRow}
               {...(canReportProblem
-                ? { onReportProblem: () => bugReport.start({ launcherBorne: true }) }
+                ? {
+                    onReportProblem: () =>
+                      bugReport.start({
+                        launcherBorne: true,
+                        agentChat: { threadId: info.threadId, title: info.title, agentName },
+                      }),
+                  }
                 : {})}
               triggerRef={settingsTriggerRef}
             />
-            {canReportProblem ? (
-              <ReportBugDialog
-                key={JSON.stringify([bugReport.scope, info.threadId])}
-                capture={bugReport.capture}
-                onClose={bugReport.close}
-                agentChat={{
-                  threadId: info.threadId,
-                  title: info.title,
-                  agentName,
-                }}
-              />
-            ) : null}
             <div className="ms-auto flex items-center gap-1.5">
               {usagePercent !== null && usage?.used !== undefined && usage?.size !== undefined ? (
                 <ContextUsageRing

@@ -205,6 +205,23 @@ describe('the build a Cloud report names', () => {
 });
 
 describe('the Cloud report download', () => {
+  test('a report that moved leaves earlier warnings and traces behind', async () => {
+    const earlier = { at: 100, message: 'Earlier page' };
+    const here = { at: 200, message: 'Current page' };
+    const prepared = await prepareCloudBugReport(
+      { ...DRAFT, movedAt: 150 },
+      {
+        ...BRIDGE,
+        snapshot: () => ({ route: '/project', events: [earlier, here], console: [earlier, here] }),
+      },
+      500,
+    );
+    expect(JSON.parse(await prepared.downloadFile().text())).toMatchObject({
+      events: [here],
+      console: [here],
+    });
+  });
+
   test('scrubs known secrets from console text the way the intake does', async () => {
     const prepared = await prepareCloudBugReport(DRAFT, BRIDGE, 5_000);
     const text = await prepared.downloadFile().text();

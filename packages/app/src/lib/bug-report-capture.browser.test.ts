@@ -2,6 +2,7 @@ import { CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY } from '@inkeep/openknowledge-core/bu
 import type { OkBugReportScreenshot } from '@inkeep/openknowledge-core/logger-types';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import { switchBrainScope } from './brain-scope';
 import {
   type BugReportCapture,
   captureBugReport,
@@ -37,6 +38,50 @@ function controlFramesAndTimers() {
     vi.useRealTimers();
   });
 }
+
+const ONE = '/team/one/';
+const TWO = '/team/two/';
+
+test.each([
+  { when: 'before the report opens', after: 0, from: ONE, to: TWO, shows: ['no picture'] },
+  { when: 'behind it', after: CAPTURE_DEADLINE_MS, from: ONE, to: TWO, shows: ['no picture'] },
+  { when: 'behind it', after: CAPTURE_DEADLINE_MS, from: ONE, to: ONE, shows: ['no picture', 5] },
+  { when: 'before the report opens', after: 0, from: null, to: ONE, shows: [5] },
+  { when: 'behind it', after: CAPTURE_DEADLINE_MS, from: null, to: ONE, shows: ['no picture', 5] },
+])(
+  'of a Cloud page capture begun in $from that lands $when, once access was given to $to, the report shows $shows',
+  async ({ after, from, to, shows }) => {
+    const pending = Promise.withResolvers<Blob | null>();
+    const started = vi.fn();
+    Reflect.set(window, CLOUD_DIAGNOSTICS_BRIDGE_PROPERTY, {
+      snapshot: () => ({ route: '/project', events: [], console: [] }),
+      capture: () => {
+        started();
+        return pending.promise;
+      },
+    });
+    const read = vi.spyOn(ImageBitmap.prototype, 'close');
+    const shown: (BugReportCapture | null)[] = [];
+    const controller = createBugReportController((capture) => shown.push(capture));
+    onTestFinished(controller.close);
+    switchBrainScope({ brainPath: from });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    controlFramesAndTimers();
+
+    controller.start({ launcherBorne: false });
+    await vi.advanceTimersByTimeAsync(40);
+    expect(started).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(after);
+    switchBrainScope({ brainPath: to });
+    pending.resolve(await pageOfWidth(5));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce(), { timeout: 10_000, interval: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(shown.map((capture) => capture && (capture.screenshot?.width ?? 'no picture'))).toEqual(
+      shows,
+    );
+  },
+);
 
 test('a Cloud page capture that lands after its report closed never reaches the next report', async () => {
   const captures: PromiseWithResolvers<Blob | null>[] = [];
