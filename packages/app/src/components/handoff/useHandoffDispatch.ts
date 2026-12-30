@@ -83,6 +83,7 @@ export interface HandoffDispatchInput {
   readonly projectDir: string;
   readonly docPath: string;
   readonly brainName?: string;
+  readonly sharesPage?: boolean;
 }
 
 export function buildHandoffInput(args: {
@@ -201,6 +202,7 @@ interface ComposerRequest {
   readonly selection?: ComposeSelection;
   readonly attachments?: readonly AttachmentPart[];
   readonly attachmentDraftId?: string;
+  readonly sharesPage?: boolean;
 }
 
 function composerContext(args: ComposerRequest): ComposeContext {
@@ -229,6 +231,7 @@ export function buildComposerThreadInput(args: ComposerRequest) {
       ? { attachments: args.attachments }
       : {}),
     ...(args.attachmentDraftId === undefined ? {} : { attachmentDraftId: args.attachmentDraftId }),
+    ...(args.sharesPage === true && { sharesPage: true }),
     projectDir: '',
     docPath: '',
   } satisfies HandoffDispatchInput;
@@ -470,6 +473,7 @@ export function startAgentThreadForInput(
     agent: opts?.agent ?? null,
     prompt: composeThreadLaunchPrompt(input),
     documentPath: documentPathFromInput(input),
+    ...(input.sharesPage === true && { sharesPage: true }),
     titleHint: threadTitleHintFromInput(input),
     attachments: input.attachments ?? null,
     ...(opts?.filesLost === undefined ? {} : { filesLost: opts.filesLost }),

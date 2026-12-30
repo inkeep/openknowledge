@@ -808,6 +808,7 @@ export function BottomComposer({
       instruction,
       mentions: dispatchMentions,
       selection,
+      sharesPage: leadPath !== null && fileChips.includes(leadPath),
       attachments: submission.attachments,
       attachmentDraftId: submission.attachmentDraftId,
     });

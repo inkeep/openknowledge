@@ -500,6 +500,7 @@ export interface RequestingAgentOptions {
   initMeta?: unknown;
   steeringBody?: string;
   wireLog?: string;
+  embeddedContext?: true;
 }
 
 export function writeRequestingAgentScript(
@@ -529,12 +530,14 @@ export function writeRequestingAgentScript(
       : `} else if (msg.method === 'session/load') {
       handleLoad(msg);
     `;
-  const capabilities =
-    options.resumable === true
-      ? '{ sessionCapabilities: { resume: {} } }'
+  const capabilities = JSON.stringify({
+    ...(options.resumable === true
+      ? { sessionCapabilities: { resume: {} } }
       : options.loadable === true
-        ? '{ loadSession: true }'
-        : '{}';
+        ? { loadSession: true }
+        : {}),
+    ...(options.embeddedContext === true && { promptCapabilities: { embeddedContext: true } }),
+  });
   writeFileSync(
     agentPath,
     `

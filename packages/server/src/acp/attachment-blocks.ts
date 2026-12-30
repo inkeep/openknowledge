@@ -21,11 +21,24 @@ function mimeTypeOf(path: string): string | null {
   return isTextishMime(type) ? type : null;
 }
 
+export function hasOpenPage(attachments: readonly AttachmentPart[] | undefined): boolean {
+  const open = attachments?.find((part) => part.kind === 'project-file' && part.open === true);
+  return open?.path !== undefined && isDocumentName(open.path);
+}
+
 function fileUri(absPath: string): string {
   return pathToFileURL(absPath).href.replaceAll('$', '%24').replaceAll('@', '%40');
 }
 
 const EMBED_MAX_BYTES = 512 * 1024;
+
+const TEXT_IS_ATTACHED =
+  '. Its text as the person sees it now is attached, so you can answer from it without reading it. People can change it during this chat: read it again when a later step depends on its current text, and before you replace it.';
+
+const END_OF_ATTACHMENTS: ContentBlock = {
+  type: 'resource',
+  resource: { uri: 'openknowledge:///', text: 'End of the attached page.', mimeType: 'text/plain' },
+};
 
 const MAY_HAVE_CHANGED =
   '. Read it before you answer from it or edit it, even if you read it earlier: it may have changed.';
@@ -34,10 +47,14 @@ export type AttachmentPathResolver = (
   requestedPath: string,
 ) => Promise<{ abs: string; rel: string; documentPath: DocumentPath | null }>;
 
+export type OpenPageNote =
+  | { readonly kind: 'text'; readonly path: string; readonly text: string }
+  | { readonly kind: 'may-have-changed' };
+
 interface ConversionDepsCommon {
   readonly contentDir?: string;
   readonly sessionCwd?: string;
-  readonly openPageMayHaveChanged?: boolean;
+  readonly openPage?: OpenPageNote;
   readonly readFile?: typeof readFile;
   readonly stat?: typeof stat;
 }
@@ -324,20 +341,48 @@ export async function buildPromptBlocks(
 }> {
   const markers = new Set<string>();
   let openMarker: string | null = null;
+  let pageQuoted = false;
   const contentBlocks: ContentBlock[] = [];
   const dropped: DroppedAttachment[] = [];
-  for (const part of attachments ?? []) {
+  const pageText =
+    deps.openPage?.kind === 'text' &&
+    capabilities?.embeddedContext === true &&
+    !text.startsWith('/')
+      ? deps.openPage
+      : undefined;
+  const parts: AttachmentPart[] = [...(attachments ?? [])];
+  const named = parts.some((part) => part.kind === 'project-file' && part.open === true);
+  const unnamedPage: AttachmentPart | undefined =
+    pageText === undefined || named
+      ? undefined
+      : { kind: 'project-file', path: pageText.path, name: pageText.path, open: true };
+  if (unnamedPage !== undefined) parts.unshift(unnamedPage);
+  for (const part of parts) {
     const outcome = await partToBlock(part, capabilities, resolve, deps);
     if (!('block' in outcome)) {
       const { dropped: _, ...refusal } = outcome;
-      dropped.push({ part, ...refusal });
+      if (part !== unnamedPage) dropped.push({ part, ...refusal });
       continue;
     }
     if (part.kind === 'project-file' && part.open === true) {
       const page = fileRouteOfName(part.path) === 'page';
       const label = page ? 'Open page' : 'Open file';
       const link = nameForAgent(`${label}: [${part.name || part.path}](${part.path})`);
-      openMarker = `${link}${page && deps.openPageMayHaveChanged ? MAY_HAVE_CHANGED : ''}`;
+      if (part.path === pageText?.path && outcome.block.type === 'resource_link') {
+        const { uri, mimeType } = outcome.block;
+        openMarker = `${link}${TEXT_IS_ATTACHED}`;
+        pageQuoted = true;
+        contentBlocks.push({
+          type: 'resource',
+          resource: {
+            uri,
+            text: quotedContext(pageText.text, 'attachment'),
+            ...(mimeType == null ? {} : { mimeType }),
+          },
+        });
+        continue;
+      }
+      openMarker = `${link}${deps.openPage?.kind === 'may-have-changed' ? MAY_HAVE_CHANGED : ''}`;
     } else if (part.kind === 'file' || part.kind === 'folder' || part.kind === 'project-file') {
       const link = `[${part.name || part.path}](${promptPath(part, part.path, deps)})`;
       markers.add(nameForAgent(link));
@@ -363,6 +408,7 @@ export async function buildPromptBlocks(
       });
     }
   }
+  if (pageQuoted) contentBlocks.push(END_OF_ATTACHMENTS);
   const mentions = [...markers].join(' ');
   if (text.startsWith('/')) {
     const agentText = mentions === '' ? text : `${text}\n\n${mentions}`;

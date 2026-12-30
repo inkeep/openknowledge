@@ -11,6 +11,7 @@ export interface AgentThreadLaunchDetail {
   readonly agent: ChatAgentRef | null;
   readonly prompt: string | null;
   readonly documentPath: string | null;
+  readonly sharesPage?: boolean;
   readonly titleHint: string | null;
   readonly attachments: readonly AttachmentPart[] | null;
   readonly attachmentDraftId?: string;
@@ -49,6 +50,7 @@ const OPENING_WINDOW_ONLY_KEYS: ReadonlySet<string> = new Set([
   'onSettled',
   'clickedAt',
   'entryPoint',
+  'sharesPage',
 ]);
 
 function warnDroppedByNoteWindowChannel(

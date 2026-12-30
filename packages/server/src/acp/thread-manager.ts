@@ -169,7 +169,12 @@ import {
   type StartedAgent,
 } from './agent-start.ts';
 import { isWithin } from './archive.ts';
-import { buildPromptBlocks, relativeChildPath } from './attachment-blocks.ts';
+import {
+  buildPromptBlocks,
+  hasOpenPage,
+  type OpenPageNote,
+  relativeChildPath,
+} from './attachment-blocks.ts';
 import { BRAIN_SKILL_ENTRY } from './brain-skill-staging.ts';
 import { ACQUISITION_DETAIL_MAX_CHARS, redactDiagnostic } from './diagnostics.ts';
 import {
@@ -432,6 +437,7 @@ interface CreateThreadParams {
   attachmentDraftId?: string;
   attachments?: readonly AttachmentPart[];
   shownPage?: ShownPage;
+  arrivedAt?: number;
   documentPath?: string;
   commentThreadId?: string;
   titleHint?: string;
@@ -605,7 +611,7 @@ interface ThreadRecord {
   statusSince: number;
   hadUserMessage: boolean;
   agentPage: AgentPage;
-  toldInTurn: { page?: ShownPage };
+  toldInTurn: { page?: PageVersion };
   untitledTitle: string;
   titleHint?: string;
   newChatSettings?: ResolvedNewChatSettings;
@@ -1150,7 +1156,6 @@ export class AcpThreadManager {
   private readonly threads = new Map<string, ThreadRecord>();
   private readonly projectTrust = new Map<string, 'granted' | 'declined'>();
   readonly submissionScope = crypto.randomUUID();
-  private readonly pagesOfParkedSteers = new WeakMap<SteerMessage, ShownPage>();
   private readonly createSubmissions = new Map<string, CreateSubmission>();
   private readonly closes = new Map<string, Promise<void>>();
   private readonly deletes = new Map<string, Promise<boolean>>();
@@ -2093,10 +2098,11 @@ export class AcpThreadManager {
   }
 
   private async startNewThread(
-    params: CreateThreadParams,
+    asked: CreateThreadParams,
     owner: object | undefined,
   ): Promise<ThreadInfo> {
     const receivedAt = this.openClock();
+    const params = { ...asked, arrivedAt: performance.now() };
     if (owner !== undefined) this.intentsInCheck.delete(owner);
     if (params.acpPreview !== undefined) {
       if (params.acpPreview !== true || !this.opts.acpPreviewAvailable)
@@ -4085,6 +4091,7 @@ export class AcpThreadManager {
       record.info.configOptions = null;
     }
     record.sessionId = session.sessionId;
+    if (record.agentPage !== 'nothing-asked') record.agentPage = 'unknown';
     record.sessionReopenFailed = false;
     record.info.resumable = resumableFromCapabilities(init);
     record.envNotePending = true;
@@ -4227,7 +4234,8 @@ export class AcpThreadManager {
     const prepared = this.launches.prepare(t.agentRef);
     const cloudMcpCheck = prepared.cloudMcp(openTimeline);
     const startedAt = Date.now();
-    const replyBy = performance.now() + this.retryReplyWithinMs;
+    const arrivedAt = performance.now();
+    const replyBy = arrivedAt + this.retryReplyWithinMs;
     try {
       releasePlace = await this.takePlace();
       const [savedLog, lookedUp] = await Promise.allSettled([
@@ -4255,7 +4263,7 @@ export class AcpThreadManager {
         t.openTurnOnDisk = null;
         this.appendEvent(t, { kind: 'turn_ended', stopReason: 'cancelled', ts });
       }
-      const reopeningMessage = openingMessage({ prompt, attachments, shownPage });
+      const reopeningMessage = openingMessage({ prompt, attachments, shownPage, arrivedAt });
       if (t.info.acpPreview === 'v2' && reopeningMessage) {
         this.holdAtQueueHead(t, reopeningMessage);
         t.previewOpeningId = t.info.queue?.[0]?.id;
@@ -4779,7 +4787,6 @@ export class AcpThreadManager {
         return;
       }
     }
-    if (shownPage !== undefined) this.pagesOfParkedSteers.set(steer, shownPage);
     this.parkAndCancel(t, steer);
   }
 
@@ -4800,7 +4807,10 @@ export class AcpThreadManager {
     ) => Promise<Answer>,
     opensTurn = false,
   ): Promise<Answer> {
-    let told = wireText.startsWith('/') ? undefined : shownPage;
+    let told: PageVersion | undefined =
+      shownPage === undefined || wireText.startsWith('/')
+        ? undefined
+        : { path: shownPage.path, version: shownPage.version };
     let turn = t.toldInTurn;
     const prepare = () => {
       turn = opensTurn ? {} : t.toldInTurn;
@@ -4811,7 +4821,7 @@ export class AcpThreadManager {
         agent,
         wireText,
         attachments,
-        openPageMayHaveChanged(known, shownPage),
+        openPageNote(known, shownPage, attachments),
         (blocks, conn, dropped) => {
           if (dropped.some(({ part }) => part.kind === 'project-file' && part.path === told?.path))
             told = undefined;
@@ -4830,14 +4840,15 @@ export class AcpThreadManager {
       () => undefined,
     );
     const answered = written.then(({ answer }) => answer);
-    if (!opensTurn && told !== undefined)
-      void answered.then(
-        (answer) => {
-          const reply = asRecord(answer);
-          if (reply?.kind === 'delivered' || completes(reply?.stopReason)) turn.page = told;
-        },
-        () => undefined,
-      );
+    const countAsTold = (reply?: ReturnType<typeof asRecord>) => {
+      const answeredWell = reply?.kind === 'delivered' || completes(reply?.stopReason);
+      if (!answeredWell && turn.page === told) turn.page = undefined;
+      if (answeredWell && !opensTurn && told !== undefined) turn.page = told;
+    };
+    void answered.then(
+      (answer) => countAsTold(asRecord(answer)),
+      () => countAsTold(),
+    );
     return answered;
   }
 
@@ -5609,7 +5620,7 @@ export class AcpThreadManager {
     agent: AgentSession,
     wireText: string,
     attachments: readonly AttachmentPart[] | undefined,
-    openPageMayHaveChanged: boolean,
+    openPage: OpenPageNote | undefined,
     send: (
       blocks: ContentBlock[],
       conn: AgentConnection,
@@ -5629,7 +5640,7 @@ export class AcpThreadManager {
       attachments,
       t.info.promptCapabilities,
       (requested) => this.confinePath(requested, contentDir),
-      { ...conversionDeps, contentDir, sessionCwd: t.cwd, openPageMayHaveChanged },
+      { ...conversionDeps, contentDir, sessionCwd: t.cwd, openPage },
     ).then((built) => {
       if (t.closed || t.agent !== agent) throw noLiveSession();
       const conn = connectionOf(t);
@@ -5802,10 +5813,7 @@ export class AcpThreadManager {
       if (this.heldForUpdate) {
         this.holdAtQueueHead(t, before.steer);
       } else if (live) {
-        this.dispatchPrompt(t, {
-          ...before.steer,
-          shownPage: this.pagesOfParkedSteers.get(before.steer),
-        });
+        this.dispatchPrompt(t, before.steer);
         return;
       } else {
         t.info.queue = [{ ...queuedFromSteer(before.steer), held: true }, ...(t.info.queue ?? [])];
@@ -7828,7 +7836,9 @@ type OutgoingMessage = Pick<SteerMessage, 'content' | 'attachments' | 'shownAs' 
   readonly shownPage?: ShownPage;
 };
 
-type AgentPage = 'nothing-asked' | 'unknown' | ShownPage;
+type PageVersion = Omit<ShownPage, 'text'>;
+
+type AgentPage = 'nothing-asked' | 'unknown' | PageVersion;
 
 function completes(stopReason: unknown): boolean {
   return (
@@ -7836,21 +7846,31 @@ function completes(stopReason: unknown): boolean {
   );
 }
 
-function openPageMayHaveChanged(agentPage: AgentPage, shown: ShownPage | undefined): boolean {
-  if (agentPage === 'nothing-asked') return false;
-  return (
-    agentPage === 'unknown' || agentPage.path !== shown?.path || agentPage.version !== shown.version
-  );
+function openPageNote(
+  agentPage: AgentPage,
+  shown: ShownPage | undefined,
+  attachments: readonly AttachmentPart[] | undefined,
+): OpenPageNote | undefined {
+  if (agentPage === 'nothing-asked')
+    return shown?.text === undefined
+      ? undefined
+      : { kind: 'text', path: shown.path, text: shown.text };
+  const told = agentPage === 'unknown' ? undefined : agentPage;
+  if (told !== undefined && told.path === shown?.path && told.version === shown.version)
+    return undefined;
+  return hasOpenPage(attachments) ? { kind: 'may-have-changed' } : undefined;
 }
 
 function openingMessage({
   shownPage,
+  arrivedAt,
   ...launch
-}: Parameters<typeof launchFirstMessage>[0] & {
-  readonly shownPage?: ShownPage;
-}): OpeningMessage | null {
+}: Parameters<typeof launchFirstMessage>[0] &
+  Pick<OpeningMessage, 'shownPage' | 'arrivedAt'>): OpeningMessage | null {
   const message = launchFirstMessage(launch);
-  return message === null || shownPage === undefined ? message : { ...message, shownPage };
+  return message === null || shownPage === undefined
+    ? message
+    : { ...message, shownPage, arrivedAt };
 }
 
 type ReturnedSteerTranscript = 'shown' | 'not-shown';

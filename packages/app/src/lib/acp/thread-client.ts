@@ -7,6 +7,7 @@ import type {
   AttachmentPart,
   ElicitationOutcome,
   QueuedMessage,
+  ShownPage,
   ThreadAttachmentCapabilities,
   ThreadAuthTerminalLaunch,
   ThreadClientFrame,
@@ -972,6 +973,7 @@ export class AgentThreadClient {
       attachments?: readonly AttachmentPart[];
       attachmentDraftId?: string;
       documentPath?: string;
+      sharesPage?: boolean;
       commentThreadId?: string;
       titleHint?: string;
       newChatSettings?: ResolvedNewChatSettings;
@@ -1065,9 +1067,9 @@ export class AgentThreadClient {
             ),
         );
       });
-      const { documentPath, ...request } = params;
-      const sent = this.send({
-        op: 'create',
+      const { documentPath, sharesPage = false, ...request } = params;
+      const create = {
+        op: 'create' as const,
         reqId,
         submissionId,
         ...(clickedAt === undefined
@@ -1077,7 +1079,8 @@ export class AgentThreadClient {
         [THREAD_DOCUMENT_PATH]: documentPath,
         ...(attachmentDraftId === undefined ? {} : { attachmentDraftId }),
         newChatSettings,
-      });
+      } satisfies ThreadClientFrame;
+      const sent = this.send(create, sharesPage);
       dispatched ||= sent;
       return created;
     };
@@ -1984,7 +1987,7 @@ export class AgentThreadClient {
     }, channel.delayMs);
   }
 
-  private send(frame: ThreadClientFrame): boolean {
+  private send(frame: ThreadClientFrame, sharesPage = false): boolean {
     const reqId = 'reqId' in frame ? frame.reqId : undefined;
     const carriesDraft =
       frame.op === 'create' ||
@@ -2023,11 +2026,13 @@ export class AgentThreadClient {
         outgoing = { ...frame, attachments: parts };
       }
     }
-    const shownPage =
+    const shown =
       carriesDraft && this.attachmentCapabilities()?.shownPage === true && servesTheShownPlace(this)
-        ? shownPageAt(openPagePath(frame))
+        ? shownPage(frame, sharesPage)
         : undefined;
-    const raw = JSON.stringify(shownPage === undefined ? outgoing : { ...outgoing, shownPage });
+    const withPage = (page: ShownPage | undefined): string =>
+      JSON.stringify(page === undefined ? outgoing : { ...outgoing, shownPage: page });
+    let raw = withPage(shown);
     const advertisedMaximum = this.attachmentCapabilities()?.maxFrameBytes;
     const maximum =
       advertisedMaximum !== undefined &&
@@ -2056,7 +2061,10 @@ export class AgentThreadClient {
       }
       return false;
     };
-    if (carriesDraft && new TextEncoder().encode(raw).byteLength > maximum - 4096) {
+    const tooLong = (): boolean => new TextEncoder().encode(raw).byteLength > maximum - 4096;
+    if (shown?.text !== undefined && tooLong())
+      raw = withPage({ path: shown.path, version: shown.version });
+    if (carriesDraft && tooLong()) {
       return refuse(
         t`Message too large. Your draft was kept. Remove some content or attachments and try again.`,
         true,
@@ -2578,11 +2586,16 @@ let lastBound: AgentThreadClient | undefined;
 // precedent #project-scope-as-one-unit app-wide: the window's agent panel keeps a place's chats mounted after the window leaves that place, so it holds that place's client connected until it lets the place go.
 const heldClients = new Map<AgentThreadClient, number>();
 
-function openPagePath(
+function shownPage(
   frame: Extract<ThreadClientFrame, { op: 'create' | 'prompt' | 'steer' | 'resume' }>,
-): string | undefined {
+  sharesPage: boolean,
+): ShownPage | undefined {
   const attached = frame.attachments?.find((part) => part.kind === 'project-file' && part.open);
-  return attached?.path ?? (frame.op === 'create' ? frame[THREAD_DOCUMENT_PATH] : undefined);
+  const about = frame.op === 'create' ? frame[THREAD_DOCUMENT_PATH] : undefined;
+  const page = shownPageAt(attached?.path ?? about);
+  return page === undefined || attached !== undefined || sharesPage
+    ? page
+    : { path: page.path, version: page.version };
 }
 
 answerWhichChatsAreHeld((threadId) =>

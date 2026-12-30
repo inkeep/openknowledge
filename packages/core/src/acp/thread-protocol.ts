@@ -276,9 +276,12 @@ export type ThreadAttachmentCapabilities = {
   readonly earlyStart?: true;
 };
 
+export const SHOWN_PAGE_TEXT_MAX_LENGTH = 50_000;
+
 export interface ShownPage {
   readonly path: string;
   readonly version: string;
+  readonly text?: string;
 }
 
 export type AttachmentPart =
@@ -996,10 +999,12 @@ function keepReadableClickLead(frame: Record<string, unknown>): void {
 
 function readShownPage(value: unknown): ShownPage | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { path, version } = value as Record<string, unknown>;
-  return typeof path === 'string' && path !== '' && typeof version === 'string' && version !== ''
-    ? { path, version }
-    : undefined;
+  const { path, version, text } = value as Record<string, unknown>;
+  if (typeof path !== 'string' || path === '' || typeof version !== 'string' || version === '')
+    return undefined;
+  return typeof text === 'string' && text.length <= SHOWN_PAGE_TEXT_MAX_LENGTH
+    ? { path, version, text }
+    : { path, version };
 }
 
 function keepReadableShownPage(frame: Record<string, unknown>): void {

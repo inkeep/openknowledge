@@ -1,4 +1,7 @@
-import type { ShownPage } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import {
+  SHOWN_PAGE_TEXT_MAX_LENGTH,
+  type ShownPage,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { fnv1aDigest } from '@inkeep/openknowledge-core/bridge';
 import * as Y from 'yjs';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
@@ -30,8 +33,7 @@ export function showPageOnScreen(page: PageOnScreen): () => void {
   };
 }
 
-function pageVersion(document: Y.Doc): string {
-  const text = document.getText('source').toString();
+function pageVersion(document: Y.Doc, text: string): string {
   return `${text.length}:${fnv1aDigest(text)}:${fnv1aDigest(Y.encodeStateVector(document).join())}`;
 }
 
@@ -41,5 +43,7 @@ export function shownPageAt(path: string | undefined): ShownPage | undefined {
   if ('version' in page) return { path, version: page.version };
   const { document, isSynced, unsyncedChanges } = page.provider;
   if (!isSynced || unsyncedChanges > 0) return undefined;
-  return { path, version: pageVersion(document) };
+  const text = document.getText('source').toString();
+  const version = pageVersion(document, text);
+  return text.length > SHOWN_PAGE_TEXT_MAX_LENGTH ? { path, version } : { path, version, text };
 }

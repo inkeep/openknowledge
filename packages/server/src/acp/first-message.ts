@@ -7,7 +7,10 @@ import {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { PinoLogger } from '../logger.ts';
 
-export type OpeningMessage = LaunchFirstMessage & { readonly shownPage?: ShownPage };
+export type OpeningMessage = LaunchFirstMessage & {
+  readonly shownPage?: ShownPage;
+  readonly arrivedAt?: number;
+};
 
 export interface FirstMessageThread {
   readonly info: { readonly threadId: string; readonly agent: { readonly id: string } };
@@ -27,6 +30,15 @@ interface WaitingMessage {
   readonly message: OpeningMessage;
   readonly seq: number;
   readonly shownBeforeReady: boolean;
+}
+
+export const PAGE_TEXT_STAYS_CURRENT_MS = 10_000;
+
+function withoutOldPageText(message: OpeningMessage): OpeningMessage {
+  const { shownPage, arrivedAt = Number.NEGATIVE_INFINITY } = message;
+  if (shownPage?.text === undefined || performance.now() - arrivedAt <= PAGE_TEXT_STAYS_CURRENT_MS)
+    return message;
+  return { ...message, shownPage: { path: shownPage.path, version: shownPage.version } };
 }
 
 export class FirstMessages<T extends FirstMessageThread> {
@@ -70,7 +82,7 @@ export class FirstMessages<T extends FirstMessageThread> {
     if (waiting === undefined) return;
     this.waiting.delete(t);
     if (waiting.shownBeforeReady) this.host.noteSent(t, waiting.message, waiting.seq);
-    this.host.dispatch(t, waiting.message, waiting.seq);
+    this.host.dispatch(t, withoutOldPageText(waiting.message), waiting.seq);
   }
 
   statusChanged(t: T, status: ThreadStatus): void {
