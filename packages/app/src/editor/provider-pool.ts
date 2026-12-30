@@ -3983,11 +3983,19 @@ export class ProviderPool {
         }
         if (!hasMaterializedLocalContent(doc)) return false;
         entry.localLoadedSnapshot = Y.snapshot(doc);
+        this.addCarriedEditsTo(entry);
         return true;
       },
       () => false,
     );
     registerLocalCopy(entry.documentPath, entry.provider, ready);
+  }
+
+  private addCarriedEditsTo({ documentPath, provider: { document } }: ActivePoolEntry): void {
+    const carried = this.bufferedUpdates.get(documentPath);
+    if (carried?.requireSameLineage !== true || carried.fullState === null) return;
+    if (replayLineageEpoch(carried.fullState) === lineageEpochOf(document))
+      Y.applyUpdate(document, carried.fullState, TAB_REPLAY_ORIGIN);
   }
 
   private hasLocalEditsBeforeFirstSync(

@@ -919,6 +919,43 @@ test('a page whose redirects and move answer arrive together sends its unsent wo
   expect(await offeredFor(page)).toEqual([]);
 });
 
+test('a page that moved to a name this device already holds opens there with its unsent words, and sends them once', async ({
+  signal,
+}) => {
+  const page = pageOnServer();
+  const moved = inArchive(page);
+  const window = openWindow();
+  const words = await show(window, page);
+  await leaveSavedCopyOf(moved);
+  type(words, ' draft', BOTH_VIEWS);
+  const written = surfacesOf(words);
+  const server = followRedirects(window);
+
+  server.redirects(page, moved);
+  await server.followed();
+
+  expect(surfacesOf(await openWithoutServer(window, moved.name))).toEqual(written);
+  expect(await openMoved(window, moved, signal)).toEqual({ shown: written, onServer: written });
+  expect(await offeredFor(page)).toEqual([]);
+});
+
+test('unsent words that moved with a page are offered once when another page takes its new name before the server answers', async () => {
+  const page = pageOnServer();
+  const moved = inArchive(page);
+  const window = openWindow();
+  const words = await show(window, page);
+  await leaveSavedCopyOf(moved);
+  type(words, ' draft', BOTH_VIEWS);
+  const server = followRedirects(window);
+  server.redirects(page, moved);
+  await server.followed();
+  await openWithoutServer(window, moved.name);
+
+  await serverReplacesOpenFile(window, moved.name);
+
+  expect(await offeredFor(page)).toEqual(['Page draft']);
+});
+
 test('words typed at the new name stay when the answer to the move arrives after the redirect', async () => {
   const page = pageOnServer();
   const window = openWindow();
