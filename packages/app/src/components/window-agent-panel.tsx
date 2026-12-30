@@ -504,9 +504,11 @@ export function WindowAgentPanel({
     if (unresolved.has(host)) return false;
     if (unsettled.has(host) || published.get(host)?.restoring === true) return true;
     const group = groups.get(host);
-    if (group === undefined || (published.get(host)?.tabs.length ?? 0) > 0) return false;
+    if (group === undefined) return false;
+    const count = publishedIds.get(host)?.length ?? 0;
     const client = getAgentThreadClient(group.pin.shown, group.pin.view);
-    return client.getListStatus() !== 'loaded' || client.getOpenTabs().length > 0;
+    if (count === 0 && client.getListStatus() !== 'loaded') return true;
+    return client.getOpenTabs().length > count;
   };
 
   const reportedTabsRef = useRef<string | null>(null);
@@ -658,6 +660,10 @@ export function WindowAgentPanel({
       setOrder(windowOrder);
       if (restoredOrder.guest !== null && windowOrder.includes(restoredOrder.guest))
         activateKey(restoredOrder.guest);
+      else if (guest === null && awaitedGuest === null && shownHost !== null) {
+        const first = windowOrder[0];
+        if (first && !publishedIds.get(shownHost)?.length) activateKey(first);
+      }
       return;
     }
     if ([...groups.keys()].some(tabsPending)) return;
@@ -939,10 +945,15 @@ export function WindowAgentPanel({
       groups.has(host) ? tabs.map((tab) => tab.threadId) : [],
     ),
   );
+  const restoringTabs = restoredOrder?.order.map(tabKeyParts) ?? [];
   const bindingFor = (host: AgentChatHost): WindowTabsBinding => ({
     publish: publisherFor(host),
     brain: brains.get(host),
     otherTabs: totalTabs - (publishedIds.get(host)?.length ?? 0),
+    restoringOtherTabs:
+      guest === null &&
+      (restoring === 'reading' ||
+        restoringTabs.some((tab) => tab.host !== host && tabsPending(tab.host))),
     overlaid: host === guestOwner && overlayBox !== null,
     guestActiveId:
       host === shownHost && guestOwner !== null && guest !== null ? guestTabId(guest) : null,

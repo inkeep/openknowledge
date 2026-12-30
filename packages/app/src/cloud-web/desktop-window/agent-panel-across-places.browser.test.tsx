@@ -10,7 +10,6 @@ import { appliedWindowView } from '@/lib/applied-window-report';
 import { readShownDockArrangement } from '@/lib/dock-arrangement-store';
 import { requestDockPaneMove } from '@/lib/dock-move-requests';
 import { deepActiveElement } from '@/lib/focus-return';
-import { RESTORE_SETTLE_TIMEOUT_MS } from '@/lib/restore-settle-timeout';
 import { isFollowingAgent } from '@/presence/follow-target-store';
 import { recordEveryFrame } from '../../../tests/foundation/frame-recorder.test-helper';
 import { sidebarBrainRow, sidebarBrainRowLocator } from '../shell-brain-tree.test-helper';
@@ -23,6 +22,7 @@ import {
   chatTab,
   EVERY_PLACE,
   forgetAgentsBetweenTests,
+  holdRestoreDeadlines,
   promptsTo,
   threadOf,
 } from './held-chats.test-helper';
@@ -750,24 +750,8 @@ test("the agent panel opens on brain Q from Q's saved level after brain P's save
   await expect.element(chatTab('q')).toBeVisible();
 });
 
-function holdRestoreDeadlines(): () => number {
-  const scheduled = globalThis.setTimeout;
-  let held = 0;
-  const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
-    handler: TimerHandler,
-    ms?: number,
-    ...rest: unknown[]
-  ) => {
-    if (ms !== RESTORE_SETTLE_TIMEOUT_MS) return scheduled(handler, ms, ...rest);
-    held += 1;
-    return scheduled(() => {}, 0);
-  }) as typeof setTimeout);
-  onTestFinished(() => spy.mockRestore());
-  return () => held;
-}
-
 test("the agent panel opened on brain P before P's saved level was read stays open on brain Q, whose saved level is closed", async () => {
-  const heldDeadlines = holdRestoreDeadlines();
+  const { count: heldDeadlines } = holdRestoreDeadlines();
   const window = await openTwoBrainsAndHome({
     ...EVERY_PLACE,
     p: { ...EVERY_PLACE.p, dockReads: 'unanswered' },

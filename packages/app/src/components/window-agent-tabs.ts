@@ -118,6 +118,7 @@ export interface WindowTabsBinding {
   readonly publish: (tabs: PublishedGroupTabs) => void;
   readonly brain: TabBrain | undefined;
   readonly otherTabs: number;
+  readonly restoringOtherTabs: boolean;
   readonly overlaid: boolean;
   readonly guestActiveId: string | null;
   readonly labelTabId: (sessionId: string) => string;

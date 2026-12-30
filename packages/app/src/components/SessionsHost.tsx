@@ -794,6 +794,7 @@ export function SessionsHost({
   } | null>(null);
   const seededThreadIdRef = useRef<string | null>(null);
   const initialVisibleSeedAttemptedRef = useRef(false);
+  const [restoreExpired, setRestoreExpired] = useState(false);
   const [emptyAgentLaunchState, setEmptyAgentLaunchState] = useState<EmptyAgentLaunchState>('idle');
   const pendingAgentLaunchRequestRef = useRef<AgentPaneLaunchRequest | null>(null);
   const pendingNewChatRequestsRef = useRef(new Set<AgentPaneLaunchRequest>());
@@ -1208,6 +1209,7 @@ export function SessionsHost({
 
   function launchSelectedNewTab() {
     if (!hasNewSessionDestination) return;
+    setRestoreExpired(true);
     dismissCoveringHistory();
     if (newChatWaits) {
       newTabsOwedRef.current = hostThreads ? 1 : newTabsOwedRef.current + 1;
@@ -1949,7 +1951,11 @@ export function SessionsHost({
       } else if (revealFocusRef.current != null) {
         revealFocusRef.current.pendingThreadId = newest;
       } else if (windowTabsRef.current?.guestActiveId == null) {
-        queueMicrotask(() => focusThreadSession(newest));
+        queueMicrotask(() => {
+          const focused = document.activeElement;
+          if (newest === seededThreadIdRef.current && isEditableShortcutTarget(focused)) return;
+          focusThreadSession(newest);
+        });
       }
     }
   }, [openThreadTabs, hostThreads, attachedHostEl]);
@@ -2170,8 +2176,10 @@ export function SessionsHost({
     );
   }, [selectedShortcut, terminalAvailable, rehydrationSettled]);
 
+  const waitingForWindowTabs = windowTabs?.restoringOtherTabs && !restoreExpired;
   useEffect(() => {
     if (!rehydrationSettled || held) return;
+    if (visible && waitingForWindowTabs) return;
     const wasVisible = prevVisibleRef.current;
     prevVisibleRef.current = visible;
     if (terminalLaunchBeforeSeedRef.current === sessionsRef.current) {
@@ -2246,6 +2254,7 @@ export function SessionsHost({
     terminalRestoreRevealNonce,
     held,
     windowTabs?.otherTabs,
+    waitingForWindowTabs,
   ]);
 
   useEffect(() => {
@@ -2486,6 +2495,7 @@ export function SessionsHost({
     if (canRehydrate) return;
     const timer = window.setTimeout(() => {
       pendingActiveKeyRef.current = null;
+      setRestoreExpired(true);
     }, 9_000);
     return () => window.clearTimeout(timer);
   }, [canRehydrate]);
@@ -3007,7 +3017,12 @@ export function SessionsHost({
     emptyAgentStatePreview ??
     (awaitingRoster && agentHostUnavailable
       ? 'host-unavailable'
-      : initialRosterThreadIds === null || (effectiveDefaultAgent === null && !agentOptionsSettled)
+      : waitingForWindowTabs ||
+          (windowTabs?.restoringOtherTabs &&
+            otherWindowTabs > 0 &&
+            emptyAgentLaunchState === 'idle') ||
+          initialRosterThreadIds === null ||
+          (effectiveDefaultAgent === null && !agentOptionsSettled)
         ? 'loading'
         : effectiveDefaultAgent === null
           ? agentCatalogFailed
@@ -3019,7 +3034,7 @@ export function SessionsHost({
             : emptyAgentStateFromLaunchState(emptyAgentLaunchState));
   const showEmptyAgentState =
     hostThreads &&
-    ((sessions.length === 0 && otherWindowTabs === 0) || emptyAgentStatePreview !== null);
+    ((sessions.length === 0 && guestActiveId === null) || emptyAgentStatePreview !== null);
 
   const sessionContent = showEmptyAgentState ? (
     <EmptyAgentSessionsState

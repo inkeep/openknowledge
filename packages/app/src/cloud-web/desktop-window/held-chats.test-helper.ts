@@ -1,5 +1,6 @@
 import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { OkAgentPanelTabs } from '@inkeep/openknowledge-core/desktop-bridge';
+import { act } from '@testing-library/react';
 import { beforeEach, expect, onTestFinished } from 'vitest';
 import { page } from 'vitest/browser';
 import { paneButton } from '@/components/pane-window.test-helper';
@@ -11,6 +12,7 @@ import {
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { type AgentThreadClient, getAgentThreadClient } from '@/lib/acp/thread-client';
 import type { PinnedPlace } from '@/lib/pinned-place';
+import { RESTORE_SETTLE_TIMEOUT_MS } from '@/lib/restore-settle-timeout';
 import type { BrainThreadServer } from './brain-thread-server.test-helper';
 import {
   CHAT_AGENT,
@@ -20,6 +22,40 @@ import {
   type TwoBrainsAndHome,
   type TwoBrainsAndHomeOptions,
 } from './two-brains-and-home.test-helper';
+
+export function holdRestoreDeadlines() {
+  const schedule = window.setTimeout;
+  const clear = window.clearTimeout;
+  const held = new Map<number, { delay: number; run: () => void }>();
+  let id = 0;
+  const hold = (handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+    if ((delay !== RESTORE_SETTLE_TIMEOUT_MS && delay !== 9_000) || typeof handler !== 'function')
+      return schedule(handler, delay, ...args);
+    held.set(--id, { delay, run: () => handler(...args) });
+    return id;
+  };
+  window.setTimeout = Object.assign(hold, schedule);
+  window.clearTimeout = (key) => {
+    if (typeof key !== 'number' || !held.delete(key)) clear(key);
+  };
+  onTestFinished(() => {
+    window.setTimeout = schedule;
+    window.clearTimeout = clear;
+  });
+  const count = (ms = RESTORE_SETTLE_TIMEOUT_MS) =>
+    [...held.values()].filter((timer) => timer.delay === ms).length;
+  const expire = (ms: number) => {
+    expect(count(ms), `a ${ms} ms deadline was armed and held`).toBeGreaterThan(0);
+    act(() => {
+      for (const [key, timer] of held) {
+        if (timer.delay !== ms) continue;
+        held.delete(key);
+        timer.run();
+      }
+    });
+  };
+  return { count, expire };
+}
 
 export function forgetAgentsBetweenTests(): void {
   beforeEach(() => {
