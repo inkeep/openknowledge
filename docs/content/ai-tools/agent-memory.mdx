@@ -25,8 +25,10 @@ Name the brain in your request. These examples use a brain called `example-brain
 Most AI tools let you give standing instructions, such as a project's `CLAUDE.md` or `AGENTS.md`, or custom instructions in Claude and ChatGPT. Add a line like this so the tool uses the brain without being asked:
 
 ```text
-Our team's notes live in the OpenKnowledge brain example-brain. Check it before answering questions about our work, and save decisions and findings there.
+Our team's notes live in the OpenKnowledge brain acme/example-brain. Check it before answering questions about our work, and save decisions and findings there.
 ```
+
+Write the brain as `scope/name`, as `brains` lists it, so it can't be taken for another brain of yours with a similar name. When you rename or replace the brain, or move it to another workspace, update this line. A name that starts with `this-device/` means a brain on your own computer, so keep it out of files you share.
 
 To have it write pages that people can scan, also point it at the [Guide for AI agents](/docs/ai-tools/agent-guide).
 
