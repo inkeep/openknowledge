@@ -13,7 +13,6 @@ import { runBrainsFolderSync } from './folder-sync-ops.ts';
 import { cancelledBeforeSending, nothingRan } from './forward.ts';
 import { runBrainsCreateLocal } from './local-brain-create.ts';
 import { projectCallFailed, brainsUnavailable as relayedBrainsUnavailable } from './relay.ts';
-import type { RememberedVersions } from './remembered-versions.ts';
 import { resolveFederated } from './resolve.ts';
 import type {
   FederatedBrain,
@@ -179,7 +178,6 @@ export async function dispatchFederatedTool(
   projects: FederatedBrains,
   call: Omit<ForwardedToolCall, 'readOnly' | 'skillsHint'> & { readonly readOnly?: boolean },
   skillsHintFor?: (project: FederatedBrain) => Promise<SkillsHintRequest>,
-  rememberedVersions?: RememberedVersions,
 ): Promise<CallToolResult> {
   const tool = generatedTool(call.tool);
   const run = tool && boundExtraRunner(tool, call.arguments);
@@ -206,18 +204,6 @@ export async function dispatchFederatedTool(
     );
   }
   const project = resolved.project;
-  const session = call.identity?.connectionId;
-  const { command } = call.arguments;
-  const agent =
-    call.tool === 'exec' && session !== undefined
-      ? { session, brainId: project.projectId ?? project.id }
-      : undefined;
-  const shownVersions =
-    rememberedVersions === undefined
-      ? call.shownVersions
-      : agent && typeof command === 'string'
-        ? rememberedVersions.toldTo(agent, command)
-        : undefined;
   const result = await Promise.resolve(skillsHintFor?.(project))
     .then((skillsHint) =>
       call.signal.aborted
@@ -229,12 +215,10 @@ export async function dispatchFederatedTool(
             client: call.client,
             identity: call.identity,
             ...(skillsHint && { skillsHint }),
-            ...(shownVersions && { shownVersions }),
             signal: call.signal,
           }),
     )
     .catch((error: unknown) => projectCallFailed(call.tool, error, readOnly, call.signal));
-  if (agent) rememberedVersions?.remember(agent, result);
   return withNotices(fillRelayedBrainAnswer(call.tool, result, call.arguments), projects, project);
 }
 

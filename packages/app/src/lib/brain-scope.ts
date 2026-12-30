@@ -136,16 +136,6 @@ export function enterBrain(entry: BrainEntry): void {
   show({ kind: 'cloud', brain: entry.brain, name: entry.name });
 }
 
-export function updateShownCloudBrain(answered: {
-  readonly brain: CloudBrainRef;
-  readonly name: string;
-}): void {
-  if (shown?.kind !== 'cloud' || shown.brain.brainId !== answered.brain.brainId) return;
-  if (shown.name === answered.name && shown.brain.workspaceId === answered.brain.workspaceId)
-    return;
-  show({ kind: 'cloud', brain: answered.brain, name: answered.name });
-}
-
 export function enterLoneFile(session: LoneFileSession, digest: LoneFileDigest): void {
   show({
     kind: 'lone-file',

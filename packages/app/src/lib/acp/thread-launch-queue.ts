@@ -10,7 +10,6 @@ export interface ThreadLaunchIntent {
   readonly agent: ChatAgentRef | null;
   readonly prompt: string | null;
   readonly documentPath: string | null;
-  readonly sharesPage?: boolean;
   readonly titleHint: string | null;
   readonly attachments: readonly AttachmentPart[] | null;
   readonly attachmentDraftId?: string;
@@ -77,7 +76,6 @@ export function createThreadLaunchQueue(
         agent: detail.agent,
         prompt: detail.prompt,
         documentPath: detail.documentPath,
-        ...(detail.sharesPage === true && { sharesPage: true }),
         titleHint: detail.titleHint,
         attachments: detail.attachments ?? null,
         attachmentDraftId: detail.attachmentDraftId,

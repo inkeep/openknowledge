@@ -39,8 +39,8 @@ test("a window below the Cloud's minimum version offers only Update, lists its C
   await expect.element(notice()).not.toBeInTheDocument();
   await expect.element(noticeOutsideBrains()).not.toBeInTheDocument();
 
-  await window.desktop.router.navigate({ href: window.paths.p });
-  await window.desktop.shownAt(`${window.paths.p}~/P doc.md`);
+  await window.goTo('p');
   await expect.element(notice()).toBeVisible();
+  await fileRow('P doc.md').click();
   await expect.element(pageNeedsUpdate()).toBeVisible();
 });

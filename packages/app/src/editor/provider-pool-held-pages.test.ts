@@ -902,23 +902,6 @@ describe('the recovery copy of a new page a pool holds until it is created', () 
     expect(next.getActivePath()).toBe(documentPath);
   });
 
-  test('a brain refused before the next pool has resumed a new page keeps the page marked as unsent', async () => {
-    const pool = openPool();
-    const documentPath = `untitled-${randomUUID()}`;
-    openHeldPage(pool, documentPath, 'Typed on a train');
-    await waitUntil(async () => (await heldCopyIds(documentPath)).length === 1, 'the first copy');
-    disposePool(pool);
-
-    const next = openPool();
-    next.open(documentPath);
-    next.setActive(documentPath);
-    expect(next.documentPathsWithPendingEdits()).toContain(documentPath);
-    await next.keepRefusedEdits();
-
-    expect(await heldCopyIds(documentPath)).toHaveLength(1);
-    expect(next.documentPathsWithPendingEdits()).toContain(documentPath);
-  });
-
   test('the next pool resumes a page whose copy is still being written when its pool closes', async () => {
     const pool = openPool();
     const documentPath = `untitled-${randomUUID()}`;

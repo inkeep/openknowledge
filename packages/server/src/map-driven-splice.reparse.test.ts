@@ -1,7 +1,6 @@
-import { authoredTextOf, MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import type { JSONContent } from '@tiptap/core';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { blockTextsOf } from './escaped-text-readback.ts';
+import { describe, expect, test } from 'vitest';
 import {
   computeMapDrivenBodySplice,
   createEditorMdastMemo,
@@ -9,7 +8,6 @@ import {
   reparseEditorMdast,
 } from './map-driven-splice.ts';
 import { createCountingManager } from './parse-counting.test-helper.ts';
-import { createPrintedTextReader } from './printed-text.ts';
 
 const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 
@@ -86,51 +84,6 @@ const CORPUS: ReadonlyArray<readonly [string, string]> = [
       (_, i) =>
         `- level one ${i}\n  - level two\n    - level three\n\n  continuation ${i}\n\n> - quoted list\n>   more\n\n| h${i} | x |\n| --- | :-: |\n| c | d |\n\nPlain ${i}\nsoft line`,
     ).join('\n\n'),
-  ],
-];
-
-const lines = (count: number, line: (i: number) => string, joiner = '\n') =>
-  Array.from({ length: count }, (_, i) => line(i)).join(joiner);
-
-const LONG_BLOCK_CORPUS: ReadonlyArray<readonly [string, string]> = [
-  [
-    'long-list',
-    `# Title\n\n${lines(24, (i) => `- item ${i} of **x** with a [link](p-${i}.md)`)}\n`,
-  ],
-  ['long-list-mid', `Before\n\n${lines(24, (i) => `* item ${i} ==x==`)}\n\nAfter\n\nMore`],
-  ['long-tasks', `${lines(24, (i) => `- [${i % 3 ? ' ' : 'x'}] task ${i}`)}\n\n## End`],
-  ['long-loose-list', `Intro\n\n${lines(16, (i) => `- item ${i}`, '\n\n')}\n\ntail`],
-  [
-    'long-half-loose-list',
-    `${lines(12, (i) => `- item ${i}`)}\n\n${lines(12, (i) => `- after ${i}`)}\n\ntail`,
-  ],
-  [
-    'long-ordered',
-    `## Steps\n\n${lines(20, (i) => `${i + 1}. step ${i}`)}\n\n${lines(12, (i) => `1) again ${i}`)}`,
-  ],
-  [
-    'long-nested-list',
-    `# T\n\n${lines(32, (i) => `${'  '.repeat(i % 4)}- item ${i} \`code\``)}\n\npara\n\n${lines(12, (i) => `1. a ${i}\n\n   second ${i}\n   - in`)}`,
-  ],
-  [
-    'long-odd-list',
-    `para\n\n${lines(20, (i) => [`- a ${i}`, ` - b ${i}`, `-   c\n\n        code ${i}`, '-', `- \`\`\`\n  x ${i}\n  \`\`\``, `- > q\nlazy ${i}`][i % 6] ?? '')}\n\n\n\nend`,
-  ],
-  [
-    'long-table',
-    `# T\n\n| a | b |\n| --- | :-: |\n${lines(24, (i) => `| row ${i} | **b** \`c|${i}\` |`)}\n\nafter`,
-  ],
-  [
-    'long-breaks',
-    `Intro<br>line\n\n| a | b |\n| --- | --- |\n${lines(20, (i) => `| row ${i}${i % 4 ? '' : '<br />two'} | x<br>y |`)}\n\nBetween\n\n${lines(20, (i) => `- item ${i}${i % 5 ? '' : ' <br/> more'}`)}\n\nEnd <br />`,
-  ],
-  [
-    'long-odd-table',
-    `| a | b |\n|---|---|\n${lines(20, (i) => [`| ${i} | x |`, `|${i}|  y  |`, `| ${i} |`, `| ${i} | \\| | z |`][i % 4] ?? '')}\n\n| c |\n| - |\n${lines(10, (i) => `| ${i} |`)}\n`,
-  ],
-  [
-    'long-bare-table',
-    `a | b\n--- | ---\n${lines(16, (i) => `${i} | x`)}\n\n${lines(10, (i) => `- last ${i}`)}`,
   ],
 ];
 
@@ -273,55 +226,12 @@ function randomEdit(
   return text.slice(0, at) + piece + text.slice(at + 1 + Math.floor(next() * 2));
 }
 
-const EDITED_CORPUS = [
-  ...CORPUS.map(([label, doc]) => [label, doc, ALPHABET, 1 / 2] as const),
-  ...LONG_BLOCK_CORPUS.map(([label, doc]) => [label, doc, ALPHABET, 1 / 4] as const),
-  ...LONG_BLOCK_CORPUS.map(([label, doc]) => [`${label}-mdx`, doc, MDX_ALPHABET, 1 / 10] as const),
-  ...MDX_CORPUS.map(([label, doc]) => [label, doc, MDX_ALPHABET, 1 / 6] as const),
-  ...COMMENT_CORPUS.map(([label, doc]) => [label, doc, COMMENT_ALPHABET, 1 / 10] as const),
-];
-
-describe('the text of a printed page', () => {
-  beforeEach(() => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  for (const [label, doc, alphabet] of EDITED_CORPUS) {
-    test(`${label}: read in parts equals read as one page, across chained random edits`, () => {
-      for (let seed = 1; seed <= 4; seed++) {
-        const next = rng(seed * 104_729 + label.length);
-        const reader = createPrintedTextReader(mdManager, createEditorMdastMemo());
-        let body = doc;
-        for (let step = 0; step < 30; step++) {
-          const page = mdManager.parseWithFallback(body);
-          expect(reader.read(body, undefined), `${label} seed ${seed} step ${step}`).toEqual({
-            ...authoredTextOf(page),
-            blocks: blockTextsOf(page),
-          });
-          body = randomEdit(body, next, alphabet);
-        }
-      }
-    });
-  }
-});
-
-test('typing above a long table converts only what changed, once its text is known', () => {
-  const rows = lines(300, (i) => `| Entry ${i}<br />more |`);
-  const page = (title: string) => `# ${title}\n\nIntro\n\nText\n\n| a |\n| --- |\n${rows}\n`;
-  const { manager } = createCountingManager();
-  const reader = createPrintedTextReader(manager, createEditorMdastMemo());
-  reader.read(page('Title'), undefined);
-  const converted = vi.spyOn(manager, 'parseEditorMdast');
-  for (const title of ['Titl', 'Titles', 'Titles x'])
-    expect(reader.read(page(title), undefined).all).toContain('Entry299more');
-  expect(converted.mock.calls.length).toBeLessThan(10);
-});
-
 describe('incremental editor-mdast reparse', () => {
-  for (const [label, doc, alphabet, floor] of EDITED_CORPUS) {
+  for (const [label, doc, alphabet, floor] of [
+    ...CORPUS.map(([label, doc]) => [label, doc, ALPHABET, 1 / 2] as const),
+    ...MDX_CORPUS.map(([label, doc]) => [label, doc, MDX_ALPHABET, 1 / 6] as const),
+    ...COMMENT_CORPUS.map(([label, doc]) => [label, doc, COMMENT_ALPHABET, 1 / 10] as const),
+  ]) {
     test(`${label}: every accepted reparse equals a full parse, across chained random edits`, () => {
       let reparsed = 0;
       let attempts = 0;
@@ -453,16 +363,10 @@ describe('incremental editor-mdast reparse', () => {
     expect(reparseEditorMdast(mdManager, base, 'one\n\n```\ntwo\n\nthree\n\nfour\n')).toBeNull();
   });
 
-  test.each([
-    ['document', Array.from({ length: 300 }, (_, i) => `Entry ${i} body text.`).join('\n\n')],
-    ['list', Array.from({ length: 300 }, (_, i) => `- Entry ${i} body text.`).join('\n')],
-    [
-      'table',
-      `| a |\n| --- |\n${Array.from({ length: 300 }, (_, i) => `| Entry ${i} body text. |`).join('\n')}`,
-    ],
-  ])('a one-character edit in a long %s parses a window, not the whole', (_, doc) => {
+  test('a one-character edit in a long document parses a window, not the document', () => {
+    const doc = Array.from({ length: 300 }, (_, i) => `Paragraph ${i} body text.`).join('\n\n');
     const base = parsed(doc);
-    const at = doc.indexOf('Entry 150') + 'Entry 150'.length;
+    const at = doc.indexOf('Paragraph 150') + 'Paragraph 150'.length;
     const body = `${doc.slice(0, at)}X${doc.slice(at)}`;
     const { manager, parses } = createCountingManager();
     let parsedBytes = 0;

@@ -70,16 +70,6 @@ describe('parseThreadClientFrame', () => {
         JSON.stringify({ ...base, shownPage: { ...shownPage, more: 'a client added' } }),
       ),
     ).toStrictEqual({ ...base, shownPage });
-    const withText = { ...shownPage, text: 'x'.repeat(50_000) };
-    expect(parseThreadClientFrame(JSON.stringify({ ...base, shownPage: withText }))).toStrictEqual({
-      ...base,
-      shownPage: withText,
-    });
-    expect(
-      parseThreadClientFrame(
-        JSON.stringify({ ...base, shownPage: { ...withText, text: `${withText.text}x` } }),
-      ),
-    ).toStrictEqual({ ...base, shownPage });
     for (const unreadable of ['plan', null, {}, { path: 'a.md' }, { path: '', version: '1' }])
       expect(
         parseThreadClientFrame(JSON.stringify({ ...base, shownPage: unreadable })),

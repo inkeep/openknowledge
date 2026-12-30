@@ -224,26 +224,6 @@ function applyDegrades(tree: PmStructuralNode): {
   return { normalized: current, fired };
 }
 
-export interface AuthoredText {
-  readonly all: string;
-  readonly besideRawBlocks: string;
-}
-
-export function authoredTextOf(node: PmStructuralNode): AuthoredText {
-  const canonical = STRUCTURAL_DEGRADE_REGISTRY.reduce(
-    (tree, { canonicalize }) => canonicalize(tree),
-    node,
-  );
-  return { all: textSkeleton(canonical), besideRawBlocks: textSkeleton(canonical, true) };
-}
-
-export function keepsAuthoredText(expected: AuthoredText, actual: AuthoredText): boolean {
-  return (
-    isSubsequence(expected.all, actual.all) ||
-    isSubsequence(expected.besideRawBlocks, actual.besideRawBlocks)
-  );
-}
-
 export function comparePmStructural(
   expected: PmStructuralNode,
   actual: PmStructuralNode,

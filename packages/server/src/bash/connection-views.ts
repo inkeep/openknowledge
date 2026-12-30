@@ -441,46 +441,6 @@ export function readsAsShown<Read extends SeenDocument>(
   });
 }
 
-export function shownInBoth(first: SeenHeadVersion, second: SeenHeadVersion): SeenHeadVersion {
-  if (first.epoch !== second.epoch) return second;
-  const { epoch, seq } = older(first, second) ? first : second;
-  return { epoch, seq, ...whatWasShown([first, second], seq) };
-}
-
-export function recalling(
-  views: ConnectionView,
-  recalled: ReadonlyMap<DocumentPath, SeenHeadVersion>,
-): ConnectionView {
-  const lastNoted = (connection: string, path: DocumentPath): Note | undefined => {
-    const note = views.lastNoted(connection, path);
-    const told = recalled.get(path);
-    if (told === undefined || (note && note.epoch !== told.epoch)) return note;
-    const start = views.windowStart();
-    const prior = { ...told, readAt: start + 1 };
-    return note ? (joined(prior, note, start) ?? prior) : prior;
-  };
-  const lastSeen = (connection: string, path: DocumentPath): SeenHeadVersion | undefined => {
-    const note = lastNoted(connection, path);
-    return note?.epoch === recalled.get(path)?.epoch && note
-      ? { epoch: note.epoch, seq: note.seq, ...whatWasShown([note], note.seq) }
-      : views.lastSeen(connection, path);
-  };
-  return {
-    windowStart: () => views.windowStart(),
-    mark: () => views.mark(),
-    remember: (connection, seen, since) => views.remember(connection, seen, since),
-    lastNoted,
-    lastSeen,
-    seenBy: (connection) => [
-      ...views.seenBy(connection).filter(({ documentPath }) => !recalled.has(documentPath)),
-      ...[...recalled.keys()].flatMap((documentPath) => {
-        const version = lastSeen(connection, documentPath);
-        return version ? [{ documentPath, version }] : [];
-      }),
-    ],
-  };
-}
-
 export function rememberReads(
   connection: BrainConnection,
   output: Pick<BrainCommandResult, 'reads' | 'stdout' | 'stderr'>,

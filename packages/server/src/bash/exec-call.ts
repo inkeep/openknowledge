@@ -51,7 +51,6 @@ import {
 } from './brain-shell.ts';
 import {
   commitStagedChanges,
-  type ShownCommit,
   type StagedCommitDeps,
   type StagedCommitOutcome,
   type StoredFileOutcome,
@@ -64,8 +63,6 @@ import {
   ConnectionViews,
   countAsRead,
   readsAsShown,
-  recalling,
-  type SeenDocument,
   type SeenHeadVersion,
 } from './connection-views.ts';
 import {
@@ -238,7 +235,6 @@ export interface ExecCallRequest {
   readonly apiSession?: string;
   readonly derivedConnection?: boolean;
   readonly base?: ReadonlyMap<string, SeenHeadVersion>;
-  readonly recalled?: ReadonlyMap<DocumentPath, SeenHeadVersion>;
   readonly session?: string;
   readonly signal?: AbortSignal;
   readonly attribution: Omit<AgentWriteAttribution, 'session'>;
@@ -291,7 +287,6 @@ export type ExecCallOutcome =
       readonly report: ExecReport;
       readonly gonePages?: readonly (GonePage & { readonly remade: boolean })[];
       readonly waiting?: ReadonlyMap<DocumentPath, AgentWriteSettle>;
-      readonly shown?: ReadonlyMap<DocumentPath, SeenHeadVersion>;
     };
 
 function duplicate(earlier: CommittedCommand): ExecCallOutcome {
@@ -372,10 +367,8 @@ export async function runExecShellAndSave(
       : {
           id: connectionId,
           apiSession: request.apiSession,
-          views: recalling(
+          views:
             !member && deps.shell === undefined ? deps.views : deps.views.forMember(member || null),
-            request.recalled ?? new Map(),
-          ),
         };
   const duplicateSince =
     connection && !request.rerun && !request.derivedConnection
@@ -501,11 +494,7 @@ export async function runExecShellAndSave(
         ...(request.deletes === undefined ? {} : { deletes: request.deletes }),
         trashedFolderNames: request.trashedFolderNames,
       },
-      (commit) =>
-        save(async () => {
-          request.signal?.throwIfAborted();
-          return traceOperation('exec.commit', {}, commit);
-        }, writes),
+      (commit) => save(() => traceOperation('exec.commit', {}, commit), writes),
     ).finally(() => {
       if (writing) request.presence?.settled();
     });
@@ -585,9 +574,6 @@ export async function runExecShellAndSave(
       run: ran,
       gonePages,
       ...(waiting === undefined ? {} : { waiting }),
-      ...(connection && {
-        shown: whatThisShowed(reads, run.changes.movedDocs, committed.committed),
-      }),
       report:
         links === undefined
           ? report
@@ -625,22 +611,6 @@ interface ExecServer {
   readonly linkCandidateCap?: number;
   readonly linkGraph?: LinkGraphReads;
   readonly storesFiles?: { readonly settleReceivedEdits: SettleReceivedEdits };
-}
-
-function whatThisShowed(
-  reads: readonly SeenDocument[],
-  movedDocs: StagedCommand['changes']['movedDocs'],
-  committed: readonly ShownCommit[],
-): Map<DocumentPath, SeenHeadVersion> {
-  const movedTo = new Map(movedDocs.map(({ from, to }) => [from, to]));
-  const shown = new Map<DocumentPath, SeenHeadVersion>(
-    committed.map(({ documentName, version }) => [documentName, version]),
-  );
-  for (const { documentPath, version } of reads.toReversed()) {
-    const path = movedTo.get(documentPath) ?? documentPath;
-    if (version && !shown.has(path)) shown.set(path, version);
-  }
-  return shown;
 }
 
 async function storeStagedFile(

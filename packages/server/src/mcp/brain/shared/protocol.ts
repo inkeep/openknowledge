@@ -9,7 +9,6 @@ export const MODERN_PROTOCOL_VERSION = '2026-07-28';
 export const SKILLS_HINT_META_KEY = 'ai.openknowledge/skillsHint';
 export const BRAIN_NAMES_META_KEY = 'ai.openknowledge/brainNames';
 export const FORWARDED_CALL_META_KEY = 'ai.openknowledge/forwarded';
-export const SHOWN_VERSIONS_META_KEY = 'ai.openknowledge/shownVersions';
 
 export function isSubscriptionListen(body: unknown): boolean {
   return (

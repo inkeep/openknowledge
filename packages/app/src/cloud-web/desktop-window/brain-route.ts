@@ -1,12 +1,11 @@
-import type { BrainIdentity, CloudBrainId } from '@inkeep/openknowledge-core/names';
+import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
 import { onlyCloudBrain } from '@inkeep/openknowledge-core/public-api';
 import { queryOptions } from '@tanstack/react-query';
 import { startArrivalServerRead } from '@/lib/arrival-server-read';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
-import { offlineRouteEntry, readRouteBrains } from '@/lib/offline-routes';
 import { type AccessUnread, accessUnread, brainAccessFailure } from '../brain-access';
-import { type AnsweredBrain, brainEntryGeneration, startBrainEntryById } from '../brain-entry';
+import { type AnsweredBrain, brainEntryGeneration, startAnsweredBrainEntry } from '../brain-entry';
 import { accountApiOf, readShellQuery, shellAccountApi, shellQueries } from '../shell-data';
 import { shellBrainPath } from '../shell-paths';
 import { readThisComputerAccount } from './this-computer-account';
@@ -20,7 +19,6 @@ export interface ShownCloudBrain {
   readonly brain: string;
   readonly name: string;
   readonly answered?: AnsweredBrain;
-  readonly savedBrainId?: CloudBrainId;
 }
 
 export type CloudBrainArrival =
@@ -71,33 +69,11 @@ function readOpeningBrain(
   return readShellQuery(openingBrainOptions(accountId, brainId));
 }
 
-function savedShownBrain(
-  accountId: string,
-  { brainId, server }: CloudBrainIdentity,
-): ShownCloudBrain | null {
-  const route = readRouteBrains().find(
-    (each) => each.brainId === brainId && each.accountId === accountId,
-  );
-  const saved = route === undefined ? null : offlineRouteEntry(route.brainPath, server);
-  if (route === undefined || saved === null || saved.bootstrap.principal === null) return null;
-  const [, workspace = '', brain = ''] = route.brainPath.split('/');
-  return {
-    accountId,
-    workspaceId: route.workspaceId,
-    workspace,
-    brain,
-    name: saved.name,
-    savedBrainId: brainId,
-  };
-}
-
 async function readShownBrain(
   accountId: string,
   identity: CloudBrainIdentity,
   opens: boolean,
 ): Promise<CloudBrainArrival> {
-  const saved = opens ? savedShownBrain(accountId, identity) : null;
-  if (saved !== null) return { kind: 'shown', brain: saved };
   const answered = opens ? await readOpeningBrain(accountId, identity) : undefined;
   const brain =
     answered?.brain ?? (await readShellQuery(shellQueries(accountId).brain(identity.brainId)));
@@ -115,14 +91,11 @@ async function readShownBrain(
 }
 
 export function startShownBrainEntry(
-  { answered, savedBrainId, workspace, brain }: ShownCloudBrain,
-  hash = '',
-): ReturnType<typeof startBrainEntryById> | null {
-  const brainPath = shellBrainPath(workspace, brain);
-  if (savedBrainId !== undefined)
-    return startBrainEntryById(brainPath, hash, { savedBrainId, behindSavedPage: true });
+  { answered, workspace, brain }: ShownCloudBrain,
+  hash: string | undefined,
+): ReturnType<typeof startAnsweredBrainEntry> | null {
   return answered?.brain.status === 'ready'
-    ? startBrainEntryById(brainPath, hash, { answered })
+    ? startAnsweredBrainEntry(shellBrainPath(workspace, brain), hash ?? '', answered)
     : null;
 }
 

@@ -16,7 +16,6 @@ import {
 const ROADMAP: BrainSwitchTarget = {
   workspace: 'acme',
   brain: 'roadmap',
-  brainId: null,
   name: 'Roadmap',
   refreshBrains: () => undefined,
   focus: 'heading',
@@ -360,17 +359,6 @@ describe('announceArrival', () => {
           { kind: 'unavailable', brainPath: '/acme/roadmap', name: 'Roadmap' },
           4,
         ),
-      }),
-      true,
-    ],
-    [
-      'a Brain that said it opened and is refused afterwards says it is unavailable',
-      withState({
-        announcement: saying({ kind: 'opened', brainPath: '/acme/roadmap', name: 'Roadmap' }),
-      }),
-      { arrivalPath: '/acme/roadmap', arrival: UNOPENED, expected: false },
-      withState({
-        announcement: saying({ kind: 'unavailable', brainPath: '/acme/roadmap', name: 'Roadmap' }),
       }),
       true,
     ],

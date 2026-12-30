@@ -1549,7 +1549,7 @@ describe('EditorPane session-panel wiring', () => {
     expect(details).toEqual([
       {
         text: expect.stringMatching(
-          /run the build[\s\S]*\n\n(note-[\da-f]{8})\nIs this step still needed, &#64;Dana Scully \(<&#64;usr_7km2xp9qa4ls>\)\?\n\1$/,
+          /run the build[\s\S]*\n\nIs this step still needed, @Dana Scully \(<@usr_7km2xp9qa4ls>\)\?$/,
         ),
         submit: false,
         target: 'agents',

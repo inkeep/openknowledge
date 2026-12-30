@@ -7,7 +7,6 @@ import type {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { quotedTextMatching } from '../../../test-support/agent-quote.test-helper.ts';
 import { AcpRegistry } from '../../server/src/acp/registry.ts';
 import type { AcpThreadManager } from '../../server/src/acp/thread-manager.ts';
 import { getLogger } from '../../server/src/logger.ts';
@@ -290,7 +289,7 @@ describe('ACP fs reads through the folder host document read seam (real subproce
         const betaAttachment = markerPayload(thread.transcript(), 'SAW_RESOURCE', 'beta.md') as
           | { text: string | null }
           | undefined;
-        expect(betaAttachment?.text).toEqual(quotedTextMatching(storedBeta));
+        expect(betaAttachment?.text).toBe(storedBeta);
 
         expect(opens).not.toHaveBeenCalled();
         expect(hocuspocus.documents.size).toBe(residentBefore);

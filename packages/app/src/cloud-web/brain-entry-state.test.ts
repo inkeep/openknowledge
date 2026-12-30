@@ -113,7 +113,6 @@ if (savedBrainId === undefined || cloudServer === undefined)
   throw new Error('the saved brain fixture is not a Cloud brain');
 const saved: BrainAccessClassification = {
   kind: 'saved',
-  openedById: false,
   brain: {
     host: 'cloud',
     account: { server: cloudServer, accountId: 'reader' },

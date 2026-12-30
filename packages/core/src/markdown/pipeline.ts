@@ -241,13 +241,6 @@ export function parseMd(rawSource: string, processor: Processor): PmNode {
   return doc.type.create({ ...doc.attrs, sourceDocBoundary: boundary }, doc.content, doc.marks);
 }
 
-export function editorMdastToPm(children: readonly RootContent[], processor: Processor): PmNode {
-  return (processor as unknown as { stringify(tree: unknown): PmNode }).stringify({
-    type: 'root',
-    children,
-  });
-}
-
 let standaloneProcessor: Processor | undefined;
 
 export function parseMarkdownToMdast(source: string): MdastRoot {

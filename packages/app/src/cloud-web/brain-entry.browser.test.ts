@@ -62,8 +62,8 @@ import {
   forgetBrainEntryAnswers,
   recentlyEnteredAs,
   resetBrainEntryForTests,
+  startAnsweredBrainEntry,
   startBrainData,
-  startBrainEntryById,
 } from './brain-entry';
 import { markPageAsCloudWeb } from './cloud-web-shell.test-helper';
 import { setPresentedBrainAccess } from './file-access';
@@ -344,7 +344,7 @@ function controlTheClock(): void {
   });
 }
 test('an answer that found the brain by its ID lets its reader in with no further read of the brain', async () => {
-  startBrainEntryById(BRAIN_PATH, LINKED_PAGE, { answered: answeredBy(viewerBrain) });
+  startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(viewerBrain));
   expect((await entry()).access).toMatchObject({
     kind: 'member',
     brain: { capabilities: viewerBrain.capabilities },
@@ -356,16 +356,14 @@ test('an answer that found the brain before an access recheck lets nobody in', a
   forgetBrainEntryAnswers();
   const normal = answer;
   answer = (url) => (isBrainRead(url) ? Response.json(viewerBrain) : normal(url));
-  startBrainEntryById(BRAIN_PATH, LINKED_PAGE, { answered: before });
+  startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, before);
   expect((await entry()).access).toMatchObject({
     kind: 'member',
     brain: { capabilities: viewerBrain.capabilities },
   });
 });
 test('an answer whose brain was never reached is not kept for a later visit', async () => {
-  const unreached = startBrainEntryById(BRAIN_PATH, LINKED_PAGE, {
-    answered: answeredBy(editorBrain),
-  });
+  const unreached = startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(editorBrain));
   await vi.waitFor(() => {
     expect(requests.map(({ url }) => url.pathname)).toContain(DOCUMENT_LOOKUP);
     expect(queryClient.isFetching()).toBe(0);
@@ -376,7 +374,7 @@ test('an answer whose brain was never reached is not kept for a later visit', as
 });
 test('the answer that let a reader in says what they may do for ten seconds from when it came', async () => {
   controlTheClock();
-  startBrainEntryById(BRAIN_PATH, LINKED_PAGE, { answered: answeredBy(viewerBrain, 9_000) });
+  startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(viewerBrain, 9_000));
   await entry();
   expect(recentlyEnteredAs(BRAIN_PATH, account.id)?.brain.capabilities).toEqual(
     viewerBrain.capabilities,
@@ -413,7 +411,7 @@ test('an editor answer asked for before the answer that let a viewer in does not
     signal: new AbortController().signal,
   });
   await vi.waitFor(() => expect(requests.some(({ url }) => isBrainRead(url))).toBe(true));
-  startBrainEntryById(BRAIN_PATH, LINKED_PAGE, { answered: answeredBy(viewerBrain) });
+  startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(viewerBrain));
   await entry();
   earlier.resolve(Response.json(editorBrain));
   await superseded;
@@ -423,8 +421,8 @@ test('an editor answer asked for before the answer that let a viewer in does not
 });
 test('two openings that were both given up leave no answer for a later visit', async () => {
   const other = '/team/other';
-  const first = startBrainEntryById(BRAIN_PATH, LINKED_PAGE, { answered: answeredBy(editorBrain) });
-  const second = startBrainEntryById(other, LINKED_PAGE, { answered: answeredBy(editorBrain) });
+  const first = startAnsweredBrainEntry(BRAIN_PATH, LINKED_PAGE, answeredBy(editorBrain));
+  const second = startAnsweredBrainEntry(other, LINKED_PAGE, answeredBy(editorBrain));
   await vi.waitFor(() => {
     expect(requests.filter(({ url }) => url.pathname.endsWith('/documents/lookup'))).toHaveLength(
       2,
@@ -640,34 +638,6 @@ function brainOpenedBefore(): CloudBrainRef {
   return brain;
 }
 
-test('a page of the brain that took over an address does not stand in for the brain that is gone', async () => {
-  const gone = parseCloudBrainId(cloudBrainId) ?? expect.unreachable('a brain id');
-  const normal = answer;
-  answer = (url) =>
-    url.pathname.includes(`/brains/${gone}`) ? new Response(null, { status: 404 }) : normal(url);
-
-  startBrainEntryById(BRAIN_PATH, LINKED_PAGE, { savedBrainId: gone, behindSavedPage: true });
-
-  expect((await entry()).access).toEqual({ kind: 'none', askedById: gone });
-});
-
-test('a saved brain is not shown at its address once another brain was found there by its ID', async () => {
-  brainOpenedBefore();
-  bindPageAccount(account.id);
-  const other = { ...editorBrain, id: '99999999-2222-4333-8444-555555555555' };
-  const me = Promise.withResolvers<void>();
-  const normal = answer;
-  answer = async (url) => {
-    if (url.pathname === '/v1/me') await me.promise;
-    return normal(url);
-  };
-  startBrainEntryById(BRAIN_PATH, LINKED_PAGE, { answered: answeredBy(other) });
-  const checked = entry();
-  me.resolve();
-
-  expect((await checked).access).toMatchObject({ kind: 'member', brain: { id: other.id } });
-});
-
 test.each([false, true])(
   'the early listing revalidates the saved list before permissions bind (config started first: %s)',
   async (configStarted) => {
@@ -775,7 +745,6 @@ test('a brain opened before on this device is drawn from what it saved once the 
   const drawn = await entry();
   expect(drawn.access).toEqual({
     kind: 'saved',
-    openedById: false,
     brain,
     name: 'Saved project',
     config: expect.objectContaining({ projectId: cloudBrainId, projectName: 'Saved project' }),
@@ -834,37 +803,14 @@ test('a brain another account opened on this device is not drawn for the account
 test('a brain refused after it was drawn from saved data is not drawn from it again', async () => {
   brainOpenedBefore();
   answer = (url) =>
-    url.pathname === '/v1/me'
-      ? Response.json(account)
-      : Response.json({ code: 'NOT_FOUND', message: 'Not found' }, { status: 404 });
+    url.pathname === '/v1/me' ? Response.json(account) : new Response(null, { status: 404 });
   const drawn = await entry();
   expect(drawn.access?.kind).toBe('saved');
   await drawn.answered;
-  expect((await entry()).access).toMatchObject({ kind: 'none' });
+  expect((await entry()).access).toEqual({ kind: 'none' });
   expect(offlineRouteEntry('/team/project', configuredClients().cloudServer)).toBeNull();
   forgetBrainEntryAnswers();
-  expect(await entry()).toMatchObject({ access: { kind: 'none' }, answered: null });
-});
-
-test('a saved brain whose address Cloud no longer knows is asked for by its ID and opens at its new address', async () => {
-  brainOpenedBefore();
-  const moved = { ...editorBrain, alias: 'project-2027' };
-  const notFound = () =>
-    Response.json({ code: 'NOT_FOUND', message: 'Not found' }, { status: 404 });
-  answer = (url) => {
-    if (isAccountRead(url)) return Response.json(account);
-    return url.pathname === `/v1/brains/${cloudBrainId}` ? Response.json(moved) : notFound();
-  };
-  switchBrainScope({ brainPath: '/team/project' });
-  const { access, answered } = await entry();
-  if (access?.kind !== 'saved') throw new Error('The saved brain must be shown first');
-  setPresentedBrainAccess('/team/project', access);
-  await answered;
-
-  await expect(entry()).rejects.toMatchObject({
-    options: { href: expect.stringMatching(/^\/team\/project-2027/) },
-  });
-  expect(offlineRouteEntry('/team/project', configuredClients().cloudServer)).toBeNull();
+  expect(await entry()).toEqual({ access: { kind: 'none' }, answered: null });
 });
 
 test('a brain whose membership is refused but whose page is shared with you is not drawn from saved data again', async () => {
@@ -980,14 +926,6 @@ test.each([403, 404])('an account read refused with %s remains no access', async
   answer = () => new Response(null, { status });
   expect((await entry()).access).toEqual({ kind: 'none' });
   expect(requests.map(({ url }) => url.pathname)).toEqual(['/v1/me']);
-});
-
-test('a brain opened here before does not open again after the account read was refused', async () => {
-  brainOpenedBefore();
-  answer = () => Response.json({ code: 'FORBIDDEN', message: 'Not allowed' }, { status: 403 });
-  const { answered } = await entry();
-  await answered;
-  expect(offlineRouteEntry('/team/project', configuredClients().cloudServer)).toBeNull();
 });
 
 const pendingIdentity: PendingBrainIdentity = {

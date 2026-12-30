@@ -34,7 +34,6 @@ import {
   type CheckedEntry,
   checkBeforeLeaving,
   classifyBrainEntry,
-  forgetAnotherBrainAt,
 } from './brain-entry';
 import { dismissBrainSettings, openBrainSettingsSection } from './brain-settings-navigation';
 import {
@@ -577,7 +576,6 @@ async function runBrainSwitch(
   const hash = target.hash?.replace(/^#/, '') || undefined;
   const route = hash === undefined ? '' : `#${hash}`;
   const brainPath = targetBrainPath(target);
-  forgetAnotherBrainAt(brainPath, target.brainId);
   const open = getBrainScope().brainPath;
   if (open === brainPath) {
     if (target.focus === 'heading') requestArrivalFocus(brainPath);
@@ -861,7 +859,7 @@ function navigateToSwitchTarget(
 
 export function openBrainSettingsFor(
   router: CloudWebRouter,
-  brain: Pick<BrainSwitchTarget, 'workspace' | 'brain' | 'brainId' | 'name' | 'refreshBrains'>,
+  brain: Pick<BrainSwitchTarget, 'workspace' | 'brain' | 'name' | 'refreshBrains'>,
   section: string,
 ): Promise<void> {
   const brainPath = targetBrainPath({ ...brain, focus: 'heading' });

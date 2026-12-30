@@ -884,7 +884,7 @@ index 824431ff7f54b8883442bc063c5addaa781ed5c5..187c1babf5513b33eb9219d8177591e9
 -  );
 -  ytext.delete(index, remove);
 -  ytext.insert(index, insert);
-+  applyHunks(ytext, diffStringHunks(str, content.map((c) => c.insert).join('')).flatMap((hunk) => meta.splitHunk ? meta.splitHunk(str, hunk) : hunk));
++  applyHunks(ytext, diffStringHunks(str, content.map((c) => c.insert).join('')));
    ytext.applyDelta(
      content.map((c) => ({ retain: c.insert.length, attributes: c.attributes }))
    );
@@ -2284,7 +2284,7 @@ index ed2c98f5c36967ae60c94ac51e0a10ebc81442c0..211fd88116cc343975fa16c333ac9908
 -  );
 -  ytext.delete(index, remove);
 -  ytext.insert(index, insert);
-+  applyHunks(ytext, diffStringHunks(str, content.map((c) => c.insert).join('')).flatMap((hunk) => meta.splitHunk ? meta.splitHunk(str, hunk) : hunk));
++  applyHunks(ytext, diffStringHunks(str, content.map((c) => c.insert).join('')));
    ytext.applyDelta(
      content.map((c) => ({ retain: c.insert.length, attributes: c.attributes }))
    );

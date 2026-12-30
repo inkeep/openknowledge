@@ -148,7 +148,6 @@ export type AgentThreadLaunchRequest = {
   readonly owner?: { readonly brain: ShownBrain | null; readonly client: AgentThreadClient };
   readonly agentName?: string;
   readonly documentPath?: string | null;
-  readonly sharesPage?: boolean;
   readonly titleHint?: string | null;
   readonly attachments?: readonly AttachmentPart[];
   readonly attachmentDraftId?: string;
@@ -183,7 +182,6 @@ export function launchAgentThread({
   agentName: givenAgentName,
   prompt = null,
   documentPath = null,
-  sharesPage = false,
   titleHint = null,
   stageDraft,
   attachments,
@@ -239,7 +237,6 @@ export function launchAgentThread({
         ...(attachmentDraftId === undefined ? {} : { attachmentDraftId }),
         prompt: prompt ?? undefined,
         documentPath: documentPath ?? undefined,
-        ...(sharesPage && { sharesPage }),
         titleHint: titleHint ?? undefined,
         ...(newChatSettings == null ? {} : { newChatSettings }),
         ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}),

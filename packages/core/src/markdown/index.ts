@@ -39,7 +39,6 @@ import type {
   Parent as MdastParent,
   Root as MdastRoot,
   Paragraph,
-  RootContent,
   Strong,
   Table,
   TableCell,
@@ -94,7 +93,6 @@ import { restoreParserSource } from './parser-reservations.ts';
 import {
   createParseProcessor,
   createSerializeProcessor,
-  editorMdastToPm,
   type ParserContextLayers,
   parseMd,
   parseMdToEditorMdast,
@@ -343,15 +341,6 @@ export class MarkdownManager {
       return { type: 'root', children: [] };
     }
     return parseMdToEditorMdast(markdown, this.parseProcessor);
-  }
-
-  parseEditorMdast(children: readonly RootContent[], opts?: ParseContext): JSONContent {
-    this.parseCtx.current = opts ?? {};
-    try {
-      return editorMdastToPm(children, this.parseProcessor).toJSON() as JSONContent;
-    } finally {
-      this.parseCtx.current = {};
-    }
   }
 
   parserContextLayers(markdown: string): ParserContextLayers {

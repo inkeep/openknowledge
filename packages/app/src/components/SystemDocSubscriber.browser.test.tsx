@@ -418,7 +418,7 @@ test('a window waits a random part of the time a signal names before it reads ag
   expect(heard).toEqual([['files']]);
 });
 
-test('a hidden window reads files and links once it is shown, and hears everything else meanwhile', () => {
+test('a hidden window hears of renamed pages at once, so its tabs are right when it is shown, and reads links only then', () => {
   const heard: { channels: string[]; dirs: readonly string[] | undefined }[] = [];
   const channel = openSystemChannel();
   channel.sync();
@@ -429,12 +429,16 @@ test('a hidden window reads files and links once it is shown, and hears everythi
   onTestFinished(() => visibility.mockRestore());
   document.dispatchEvent(new Event('visibilitychange'));
 
+  channel.receive({ ch: 'backlinks', dirs: ['notes'] });
+  channel.receive({ ch: 'backlinks', dirs: ['plans'] });
   channel.receive({ ch: 'files', dirs: ['notes'] });
-  channel.receive({ ch: 'files', dirs: ['plans'] });
   channel.receive({ ch: 'comments' });
-  expect(heard).toEqual([{ channels: ['comments'], dirs: undefined }]);
+  expect(heard).toEqual([
+    { channels: ['files'], dirs: ['notes'] },
+    { channels: ['comments'], dirs: undefined },
+  ]);
 
   visibility.mockReturnValue('visible');
   document.dispatchEvent(new Event('visibilitychange'));
-  expect(heard.slice(1)).toEqual([{ channels: ['files'], dirs: ['notes', 'plans'] }]);
+  expect(heard.slice(2)).toEqual([{ channels: ['backlinks'], dirs: ['notes', 'plans'] }]);
 });

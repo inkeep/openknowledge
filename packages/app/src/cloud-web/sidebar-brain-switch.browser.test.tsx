@@ -128,7 +128,6 @@ function landingOn(brain: { readonly alias: string; readonly name: string }) {
     landing: async () => ({
       workspace: DOCS.alias,
       brain: brain.alias,
-      brainId: null,
       name: brain.name,
       refreshBrains: () => {},
       focus: 'stay' as const,
@@ -335,7 +334,6 @@ test('a workspace chosen while a sidebar switch still waits on its access check 
     landing: async () => ({
       workspace: DOCS.alias,
       brain: 'handbook',
-      brainId: null,
       name: 'Handbook',
       refreshBrains: () => {},
       focus: 'stay',

@@ -6,7 +6,6 @@ export type { ExecToolResult } from '../definitions/exec.ts';
 import { posix } from 'node:path';
 import {
   ASSET_RENAME_REFERENCE_CEILING,
-  formatDocumentVersion,
   LINK_CANDIDATE_PAGE_CAP,
   OPENKNOWLEDGE_DIR,
   parseDocumentVersion,
@@ -16,7 +15,7 @@ import { cloudPageAddress } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { BRAIN_FULL_AGENT_MESSAGE } from '@inkeep/openknowledge-core/cloud-constants';
 import { reservedAppFolderOf } from '@inkeep/openknowledge-core/constants/cc1';
 import { documentLinkHash } from '@inkeep/openknowledge-core/doc-route';
-import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   capacityWarningOf,
   replyWarnings,
@@ -39,7 +38,6 @@ import {
   PREVIOUS_PROJECT_ROOT,
 } from '../../../bash/brain-shell.ts';
 import { MAX_EXEC_WRITTEN_FILES } from '../../../bash/commit-staged.ts';
-import type { SeenHeadVersion } from '../../../bash/connection-views.ts';
 import {
   ASSET_LINK_SEARCH_LIMIT,
   type AssetReadNote,
@@ -88,18 +86,11 @@ import {
   longerThan,
   mountedPathTooLong,
 } from '../shared/mount-root.ts';
-import { isForwardedCall } from '../shared/page-guidance.ts';
 import { brainPath, brainRelative, LISTED_PATHS_LIMIT, listPaths } from '../shared/paths.ts';
 import { MAX_MCP_TOOL_INPUT_ELEMENTS } from '../shared/request-body.ts';
 import { type BrainMcpServer, type ToolRequestExtra, toolResult } from '../shared/result.ts';
 import { toolActionRefusal, toolBrainRefusal } from '../shared/run.ts';
 import type { ToolError } from '../shared/schemas.ts';
-import {
-  ANSWERED_VERSIONS_LIMIT,
-  type ShownVersions,
-  shownVersionsMeta,
-  shownVersionsOf,
-} from '../shared/shown-versions.ts';
 import { storageQuotaExceededMessage } from '../shared/upload-answers.ts';
 import { type AttachedImage, deliverFiles, withImages } from './exec-files.ts';
 
@@ -697,33 +688,6 @@ interface ExecResponse {
   readonly result: ExecToolResult;
   readonly images: readonly AttachedImage[];
   readonly pages?: ReadonlySet<string>;
-  readonly shown?: ShownVersions;
-}
-
-function recalledVersions(versions: ShownVersions | undefined): Map<DocumentPath, SeenHeadVersion> {
-  return new Map(
-    Object.entries(versions ?? {}).flatMap(([path, token]) => {
-      const target = brainRelative(undefined, path);
-      const version = parseDocumentVersion(token);
-      return target && version ? [[storedDocumentPath(target), version] as const] : [];
-    }),
-  );
-}
-
-function shownVersions(
-  shown: Extract<ExecCallOutcome, { kind: 'ran' }>['shown'],
-): ShownVersions | undefined {
-  return (
-    shown &&
-    Object.fromEntries(
-      [...shown]
-        .slice(0, ANSWERED_VERSIONS_LIMIT)
-        .map(([path, version]) => [
-          brainPath(path),
-          formatDocumentVersion(version.epoch, version.seq, version),
-        ]),
-    )
-  );
 }
 
 async function withFiles(
@@ -812,9 +776,6 @@ async function execute(
       rerun: args.rerun,
       advise: args.advise,
       base,
-      recalled: recalledVersions(
-        isForwardedCall(extra?.mcpReq?._meta) ? shownVersionsOf(extra?.mcpReq?._meta) : undefined,
-      ),
       refuseUnreadOverwrites: true,
       refuseUnreadableFrontmatter: true,
     });
@@ -827,11 +788,7 @@ async function execute(
     if (outcome.kind !== 'ran') return response;
     const { documents, catalog } = outcome.run.changes;
     const pages = [...documents, ...catalog.renamedDocs.map(({ to }) => ({ path: to }))];
-    return {
-      ...response,
-      pages: new Set(pages.map(({ path }) => brainPath(path))),
-      shown: shownVersions(outcome.shown),
-    };
+    return { ...response, pages: new Set(pages.map(({ path }) => brainPath(path))) };
   } catch (error) {
     const applied = NOTHING_APPLIED;
     const action = toolActionRefusal(extra, error);
@@ -987,7 +944,7 @@ export function register(
     const counted = comments ? await withCommentCounts(result, comments) : result;
     const capacity =
       counted.error?.code === 'storage-full' ? undefined : readCapacityNotice(deps.exec.capacity);
-    const answer = withImages(
+    return withImages(
       toolResult(
         capacity === undefined
           ? counted
@@ -998,8 +955,5 @@ export function register(
       ),
       images,
     );
-    return executed.shown && isForwardedCall(extra?.mcpReq?._meta)
-      ? { ...answer, _meta: shownVersionsMeta(executed.shown) }
-      : answer;
   });
 }

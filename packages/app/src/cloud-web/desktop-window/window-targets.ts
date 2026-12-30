@@ -113,7 +113,7 @@ async function openSharedDocument(
     if (shared === null || arrival.outrun()) return;
     opened = true;
     const { title, target } = shared;
-    await switchToBrain(router, { ...target, brainId, name: title, focus: 'heading' });
+    await switchToBrain(router, { ...target, name: title, focus: 'heading' });
   } finally {
     arrival.leave(opened);
   }

@@ -234,24 +234,9 @@ describe('brain access classification', () => {
       { ...input, path: null },
       new AbortController().signal,
     );
-    expect(access).toEqual({ kind: 'none', reopening: true });
+    expect(access).toEqual({ kind: 'none' });
     expect(brainAccessPermissions(access)).toEqual(VIEW_ONLY_ACCESS);
     expect(requests).toHaveLength(1);
-  });
-  test('does not take the page lookup of a reopening brain for a refusal by Cloud', async () => {
-    const reopening = {
-      ...brainFields,
-      status: 'reopening',
-      ...brainCapabilities({ kind: 'reopening' }),
-    };
-    const { api } = client(
-      () => Response.json(reopening),
-      () => error(404),
-    );
-    expect(await readBrainAccess(api, input, new AbortController().signal)).toEqual({
-      kind: 'none',
-      reopening: true,
-    });
   });
   test.each([403, 404])(
     'admits the file at the address when the brain read refuses (%i)',
@@ -303,7 +288,6 @@ describe('brain access classification', () => {
       );
       expect(await readBrainAccess(api, input, new AbortController().signal)).toEqual({
         kind: 'none',
-        refusedByCloud: true,
       });
     },
   );
@@ -350,7 +334,7 @@ describe('brain access classification', () => {
     const { api, requests } = client(() => error(404));
     expect(
       await readBrainAccess(api, { ...input, path: null }, new AbortController().signal),
-    ).toEqual({ kind: 'none', refusedByCloud: true });
+    ).toEqual({ kind: 'none' });
     expect(requests).toHaveLength(1);
   });
   test('refuses an inaccessible document', async () => {
@@ -360,7 +344,6 @@ describe('brain access classification', () => {
     );
     expect(await readBrainAccess(api, input, new AbortController().signal)).toEqual({
       kind: 'none',
-      refusedByCloud: true,
     });
   });
   test.each([401, 409, 429, 500, 503])(
@@ -490,7 +473,6 @@ describe('a brain drawn from saved data', () => {
     throw new Error('the saved brain fixture is not a Cloud brain');
   const savedWith = (principal: Principal): BrainAccessClassification => ({
     kind: 'saved',
-    openedById: false,
     brain: {
       host: 'cloud',
       account: { server, accountId: 'reader' },

@@ -13,7 +13,6 @@ import {
   withUnlistedCodeNote,
 } from '../shared/previous-names.ts';
 import type { ToolError } from '../shared/schemas.ts';
-import { shownVersionsMeta, shownVersionsOf } from '../shared/shown-versions.ts';
 import {
   asSentence,
   forwardedToolFailure,
@@ -389,11 +388,7 @@ export async function forwardToolCall(
       data?.retryable ?? (throttled || response.status >= 500),
     );
   }
-  if (payload?.result) {
-    const answer = forwardedAnswer(call.tool, payload.result) as CallToolResult;
-    const shown = shownVersionsOf(payload.result._meta);
-    return shown === undefined ? answer : { ...answer, _meta: shownVersionsMeta(shown) };
-  }
+  if (payload?.result) return forwardedAnswer(call.tool, payload.result) as CallToolResult;
   return failure(
     currentErrorName(data?.code ?? 'brain-error', 'brain-error'),
     withUnlistedCodeNote(reported ?? unansweredResult(answer), data?.code),

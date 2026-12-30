@@ -62,7 +62,6 @@ export function ShellGuestBrains({
                         void switchToBrain(router, {
                           workspace: guest.alias,
                           brain: brain.alias,
-                          brainId: brain.id,
                           name: brain.name,
                           focus: 'stay',
                           refreshBrains: () => undefined,
@@ -136,7 +135,6 @@ function SharedFileRow({ file }: { file: SharedFile }) {
               event.preventDefault();
               void switchToBrain(router, {
                 ...target,
-                brainId: file.brainId,
                 name: file.title,
                 focus: 'stay',
               });

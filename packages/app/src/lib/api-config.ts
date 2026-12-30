@@ -369,10 +369,7 @@ async function readShownCloudBrainConfig(
     'report',
   );
   if (applied.status !== 'ok') return applied;
-  if (!removedMeanwhile()) {
-    saveOfflineBootstrap(config, applied.principal);
-    rememberShownRoute(applied.principal);
-  }
+  if (!removedMeanwhile()) saveOfflineBootstrap(config, applied.principal);
   return { status: 'ok', config: applied.config };
 }
 
@@ -499,7 +496,7 @@ function thrownLabel(err: unknown): string {
 function rememberShownRoute(principal: Principal | null): void {
   const shown = getShownBrain();
   const { brainPath } = getBrainScope();
-  if (shown?.kind !== 'cloud' || brainPath === null) return;
+  if (isDesktopPage() || shown?.kind !== 'cloud' || brainPath === null) return;
   if (principal?.id !== shown.brain.account.accountId) return;
   rememberRouteBrain(brainPath, shown.brain);
 }

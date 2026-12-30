@@ -9,7 +9,6 @@ import {
   sessionItem,
   type WebStorageItem,
 } from '@/lib/browser-storage/web-storage';
-import { PENDING_DOCUMENTS_BASE } from '@/lib/unsent-documents';
 import type { PendingDraftChange } from './pending-draft-moves';
 import type { ProviderPool } from './provider-pool';
 
@@ -22,6 +21,7 @@ export const UNREADABLE_PASS_MAX_MS = 2_000;
 export const DRAIN_TIMEOUT_MS = 10_000;
 export const CLEANUP_RETRY_MAX_MS = 30_000;
 
+const PENDING_DOCUMENTS_BASE = 'pending-documents-v1';
 const SAVED_MARKERS_BASE = 'saved-pending-markers-v1';
 
 export function pendingDocumentsRecord(

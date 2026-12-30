@@ -898,25 +898,6 @@ describe('BottomComposer (selection pill)', () => {
     await waitFor(() => expect(screen.queryByTestId('composer-selection-pill')).toBeNull());
   });
 
-  test.each([
-    ['shares the page while its chip is there', false],
-    ['shares only the passage once the page’s chip was removed', true],
-  ])('a pinned selection %s', async (_, removed) => {
-    liveSelection = { ...inlineSel, documentPath: 'price.md' };
-    renderComposer('price.md');
-    await typePrompt('explain this passage');
-    const remove = await screen.findByRole('button', { name: /Remove price\.md from context/i });
-    if (removed) await userEvent.click(remove);
-    await userEvent.click(sendButton());
-
-    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
-    expect(buildArgs[0]).toMatchObject({
-      documentPath: 'price.md',
-      selection: { kind: 'inline', markdown: 'hello world' },
-      sharesPage: !removed,
-    });
-  });
-
   test('the lead doc is the SELECTION’s own doc, not the active doc (cross-doc pin)', async () => {
     liveSelection = { ...inlineSel, documentPath: 'docA.md' };
     renderComposer('docB.md');

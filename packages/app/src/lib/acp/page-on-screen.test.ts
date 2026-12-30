@@ -22,11 +22,7 @@ function openPage(
 test('an edit that was taken back still gives the page another version', () => {
   const { source } = openPage('by 14 January');
   const before = shownPageAt('price.md');
-  expect(before).toEqual({
-    path: 'price.md',
-    version: expect.any(String),
-    text: 'by 14 January',
-  });
+  expect(before).toEqual({ path: 'price.md', version: expect.any(String) });
   expect(shownPageAt('price.md')).toEqual(before);
   source.delete(3, 2);
   source.insert(3, '21');
@@ -36,13 +32,6 @@ test('an edit that was taken back still gives the page another version', () => {
   expect(source.toString()).toBe('by 14 January');
   const after = shownPageAt('price.md');
   expect(new Set([before, between, after].map((page) => page?.version)).size).toBe(3);
-});
-
-test('a page longer than 50,000 characters has a version and no text', () => {
-  const { source } = openPage('x'.repeat(50_000));
-  expect(shownPageAt('price.md')?.text).toHaveLength(50_000);
-  source.insert(0, 'x');
-  expect(shownPageAt('price.md')).toEqual({ path: 'price.md', version: expect.any(String) });
 });
 
 test('a deletion alone gives the page another version', () => {

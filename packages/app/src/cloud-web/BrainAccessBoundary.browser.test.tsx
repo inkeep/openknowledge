@@ -100,7 +100,6 @@ const savedBrainId = parseCloudBrainId(brainId);
 if (savedBrainId === undefined) throw new Error('the project id is not a Cloud brain id');
 const saved: BrainAccessClassification = {
   kind: 'saved',
-  openedById: false,
   brain: {
     host: 'cloud',
     account: { server: pageCloudServer(), accountId: 'reader' },

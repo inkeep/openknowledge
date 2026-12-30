@@ -11,10 +11,6 @@ import { withHiddenChatAgent } from './hidden-chat-transport.test-helper';
 const CHANGED =
   '. Read it before you answer from it or edit it, even if you read it earlier: it may have changed.';
 
-const QUOTED_PAGE = expect.stringMatching(
-  /`(attachment-\w+)`[^\n]*\n\n\1\nMara decides by 14 January\.\n\n\1$/,
-);
-
 const recordingAgent = (messagesPath: string, releasePath: string) => `
 import { appendFileSync, existsSync } from 'node:fs';
 let answers = 0;
@@ -23,15 +19,11 @@ const write = (frame) => process.stdout.write(JSON.stringify(frame) + '\\n');
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, method, params } = JSON.parse(line);
   const reply = (result) => write({ jsonrpc: '2.0', id, result });
-  if (method === 'initialize')
-    reply({ protocolVersion: 1, agentCapabilities: { promptCapabilities: { embeddedContext: true } } });
+  if (method === 'initialize') reply({ protocolVersion: 1, agentCapabilities: {} });
   else if (method === 'session/new') reply({ sessionId: 'recording-session' });
   else if (method === 'session/prompt') {
-    const [{ text }, ...rest] = params.prompt;
-    const pages = rest.flatMap(({ resource }) =>
-      resource?.uri.endsWith('.md') && !resource.uri.endsWith('SKILL.md') ? [resource.text] : [],
-    );
-    appendFileSync(${JSON.stringify(messagesPath)}, JSON.stringify({ text, pages }) + '\\n');
+    const [{ text }] = params.prompt;
+    appendFileSync(${JSON.stringify(messagesPath)}, JSON.stringify(text) + '\\n');
     const end = () => {
       write({
         jsonrpc: '2.0',
@@ -61,12 +53,12 @@ function recordingOf(contentDir: string, name: string) {
   return {
     record,
     release: `${record}.release`,
-    messages: () =>
+    messages: (): string[] =>
       existsSync(record)
         ? readFileSync(record, 'utf8')
             .split('\n')
             .slice(0, -1)
-            .map((line) => JSON.parse(line) as { text: string; pages: string[] })
+            .map((line) => JSON.parse(line) as string)
         : [],
   };
 }
@@ -100,7 +92,7 @@ test('a chat hears that the open page changed since its last message, also when 
         await page.keyboard.insertText(question);
         await chat.getByTestId('agent-thread-send').click();
         await expect.poll(() => messages().length).toBe(before + 1);
-        return messages().at(-1)?.text;
+        return messages().at(-1);
       };
       const turnOver = async () => {
         await expect(chat.getByText(`Answer number ${messages().length}.`)).toBeVisible();
@@ -109,12 +101,8 @@ test('a chat hears that the open page changed since its last message, also when 
       const opened = `Open page: [${name}](${name}.md)`;
 
       expect((await ask('First'))?.split('\n\n')).toEqual(
-        expect.arrayContaining([
-          expect.stringContaining(`${opened}. Its text as the person sees it now is attached`),
-          'First',
-        ]),
+        expect.arrayContaining([opened, 'First']),
       );
-      expect(messages()[0]?.pages).toEqual([QUOTED_PAGE]);
       await turnOver();
       expect(await ask('Nobody changed it')).toBe(`${opened}\n\nNobody changed it`);
       await turnOver();
@@ -168,7 +156,6 @@ test('a chat hears that the open page changed since its last message, also when 
       writeFileSync(release, '');
       await turnOver();
       expect(await ask('Its own change')).toBe(`${opened}${CHANGED}\n\nIts own change`);
-      expect(messages().flatMap(({ pages }) => pages)).toHaveLength(1);
     },
     'Recording agent',
     recordingAgent(record, release),
@@ -224,8 +211,7 @@ for (const { change, note } of [
         await chat.getByTestId('agent-thread-send').click();
 
         await expect.poll(() => messages().length).toBe(2);
-        expect(messages().map(({ pages }) => pages)).toEqual([[QUOTED_PAGE], []]);
-        expect(messages()[1]?.text).toBe(`Open page: [${name}](${name}.md)${note}\n\nAnd now?`);
+        expect(messages()[1]).toBe(`Open page: [${name}](${name}.md)${note}\n\nAnd now?`);
       },
       'Recording agent',
       recordingAgent(record, release),

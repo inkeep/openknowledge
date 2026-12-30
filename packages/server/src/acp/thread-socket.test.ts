@@ -11,7 +11,6 @@ import type {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { afterEach, describe, expect, onTestFailed, onTestFinished, test, vi } from 'vitest';
 import WebSocket from 'ws';
-import { quotedTextMatching } from '../../../../test-support/agent-quote.test-helper.ts';
 import type { AgentSessionManager } from '../agent-sessions.ts';
 import { createCollaborationHost } from '../collaboration-host.ts';
 import { getLogger, PinoLogger } from '../logger.ts';
@@ -2560,16 +2559,13 @@ describe('/collab/thread socket — passages quoted from a document', () => {
         type: 'resource',
         resource: {
           uri: pathToFileURL(join(realpathSync(contentDir), 'notes', 'trip.md')).href,
-          text: quotedTextMatching('Refunds are issued within 30 days.'),
+          text: 'Refunds are issued within 30 days.',
           mimeType: 'text/markdown',
         },
       },
       {
         type: 'text',
-        text: quotedTextMatching(
-          'Is this still true, &#64;Dana Scully (<&#64;usr_7km2xp9qa4ls>)?',
-          '\n\nNote on the passage above: ',
-        ),
+        text: '\n\nNote on the passage above: Is this still true, @Dana Scully (<@usr_7km2xp9qa4ls>)?',
       },
     ]);
     await waitStatus(manager, threadId, 'ready');
@@ -3239,11 +3235,7 @@ describe('/collab/thread attachment contracts', () => {
       expect(blocks.some((block) => block.type === 'image')).toBe(images);
       expect(blocks).toContainEqual({
         type: 'resource',
-        resource: {
-          uri: 'attachment:///notes.txt',
-          text: quotedTextMatching('small text'),
-          mimeType: 'text/plain',
-        },
+        resource: { uri: 'attachment:///notes.txt', text: 'small text', mimeType: 'text/plain' },
       });
       await waitStatus(manager, threadId, 'ready');
       await manager.closeThread(threadId);

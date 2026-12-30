@@ -21,7 +21,7 @@ const RIG_FORCE_ORIGIN = 'bridge-race-rig/force-a-round';
 
 const EMPTY_UPDATE_META = () => ({ mapping: new Map(), isOMark: new Map() });
 
-export interface StimulusOpts {
+interface StimulusOpts {
   advanceFreshness?: boolean;
 }
 

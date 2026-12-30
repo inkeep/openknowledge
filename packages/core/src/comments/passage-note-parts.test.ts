@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest';
-import { quotedTextMatching } from '../../../../test-support/agent-quote.test-helper.ts';
 import { passageNoteForAgent, passageNoteParts } from './passage-note-parts.ts';
 
 const dana = { userId: 'usr_7km2xp9qa4ls', displayName: 'Dana Scully' };
@@ -18,23 +17,17 @@ describe('a passage note in the comment token grammar', () => {
   });
 
   test('a file without a label is named by the last part of its path, keeping an mdx extension', () => {
-    expect(passageNoteForAgent('see [[guides/intro.mdx]]')).toEqual(
-      quotedTextMatching('see intro (guides/intro.mdx)'),
-    );
+    expect(passageNoteForAgent('see [[guides/intro.mdx]]')).toBe('see intro (guides/intro.mdx)');
   });
 
   test('a person whose name did not come with the note is given to the agent by their tag alone', () => {
-    expect(passageNoteForAgent('Ask <@usr_7km2xp9qa4ls> and <@usr_ab12cd34ef56>', [dana])).toEqual(
-      quotedTextMatching(
-        'Ask &#64;Dana Scully (<&#64;usr_7km2xp9qa4ls>) and <&#64;usr_ab12cd34ef56>',
-      ),
+    expect(passageNoteForAgent('Ask <@usr_7km2xp9qa4ls> and <@usr_ab12cd34ef56>', [dana])).toBe(
+      'Ask @Dana Scully (<@usr_7km2xp9qa4ls>) and <@usr_ab12cd34ef56>',
     );
   });
 
   test('escaped token characters read as the text the person typed', () => {
-    expect(passageNoteForAgent('keep \\<@ and \\[[ as typed')).toEqual(
-      quotedTextMatching('keep <&#64; and [[ as typed'),
-    );
+    expect(passageNoteForAgent('keep \\<@ and \\[[ as typed')).toBe('keep <@ and [[ as typed');
   });
 
   test('a note that does not follow the grammar is shown as it was written', () => {

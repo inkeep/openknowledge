@@ -272,7 +272,6 @@ test('a document notice for the brain that the window shows opens its file in pl
     });
   const file = {
     ...(sharedFileTarget(pagePath(FILE)) ?? assert.fail('the file path names a shared file')),
-    brainId: null,
     name: FILE.title,
     focus: 'heading',
   } as const;

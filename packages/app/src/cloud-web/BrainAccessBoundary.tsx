@@ -19,13 +19,7 @@ import {
   setBrowserBrainId,
   useBrowserBrainId,
 } from '@/lib/brain-capabilities';
-import {
-  enterBrain,
-  getBrainScope,
-  setBrainDataPath,
-  switchBrainScope,
-  updateShownCloudBrain,
-} from '@/lib/brain-scope';
+import { enterBrain, getBrainScope, setBrainDataPath, switchBrainScope } from '@/lib/brain-scope';
 import { saveBrainWorkBeforeSwitch } from '@/lib/brain-session-ended';
 import { startEarlyCollaboration } from '@/lib/cloud-startup';
 import { watchCollaborationSignOut } from '@/lib/collaboration-identity';
@@ -39,7 +33,7 @@ import { pageAccountId, usePageAccountGone } from '@/lib/page-account';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
 import { BrainSkeleton } from './BrainSkeleton';
 import { type BrainAccessClassification, brainAccessPermissions } from './brain-access';
-import { forgetRefusedBrain, startBrainData } from './brain-entry';
+import { startBrainData } from './brain-entry';
 import {
   type AccessChangeNotice,
   accessChangeNotice,
@@ -109,11 +103,6 @@ function PresentedAccess({
     if (subject !== null && brainId !== subject.brainId) return;
     setPresentedBrainAccess(brainPath, access);
     setBrowserBrainEntryAccess(brainAccessPermissions(access));
-    const answered =
-      access.kind === 'member' && isDesktopPage()
-        ? answeredCloudBrain(access, configuredClients().cloudServer)
-        : null;
-    if (answered !== null) updateShownCloudBrain(answered);
     if (subject !== null) presentPendingBrain(access.kind === 'pending' ? subject.brainId : null);
     if (subject !== null)
       presentBrainBootstrap(
@@ -184,8 +173,6 @@ function BrainEntryBoundary({ access, brainPath, children }: BoundaryProps) {
         },
         unsent: refusesSavedBrain(shown, candidate) ? 'refused' : 'kept',
       }).then((saved) => {
-        if (saved && shown.kind === 'saved' && refusesSavedBrain(shown, candidate))
-          forgetRefusedBrain(shown.brain);
         if (current && saved) {
           setShown(null);
           setResetting(true);

@@ -568,51 +568,6 @@ describe('a staged write over a pending keystroke', () => {
     expect(rig.ytext.toString()).toBe(before.replace('Say this', 'Say that'));
   });
 
-  test.each([
-    ['and the page is edited once more', true],
-    ['and that is the last edit', false],
-  ])(
-    'words that Markdown adds to a line just changed on the page stay when an agent writes in the shell, %s',
-    (_, editsPageAgain) => {
-      const rig = createBridgeRaceRig({ documentPath: 'pending' });
-      cleanups.push(rig.cleanup);
-      const soon = { advanceFreshness: false };
-      const typeAtEndOf = (index: number, words: string) =>
-        rig.stimulus(
-          'page',
-          () => {
-            const text = (rig.xmlFragment.get(index) as Y.XmlElement).get(0) as Y.XmlText;
-            text.insert(text.length, words);
-          },
-          soon,
-        );
-      rig.seedSource('Shared line\n\nLast\n');
-      rig.externalYtextEdit('markdown', (source) => source.insert(source.length, '\nTail.\n'));
-      typeAtEndOf(0, ' page');
-      rig.externalYtextEdit(
-        'same line',
-        (source) => source.insert('Shared'.length, ' Markdown'),
-        soon,
-      );
-      if (editsPageAgain) typeAtEndOf(1, ' words');
-      const staged = stageSourceEdit(rig.doc, (source) =>
-        source.insert(source.length, '\nShell.\n'),
-      );
-
-      expect(settlePendingFragmentForPublication(rig.doc)).toBe(true);
-      const publish = pairedStagedWritePublisher(undefined)(rig.doc, 'pending', {
-        origin: WRITER_ORIGIN,
-      });
-      if (!publish) throw new Error('expected the settled page to publish paired');
-      publish(staged);
-
-      const last = editsPageAgain ? 'Last words' : 'Last';
-      const both = `Shared Markdown line page\n\n${last}\n\nTail.\n\nShell.\n`;
-      expect(rig.ytext.toString()).toBe(both);
-      expect(rig.serializeFragment()).toBe(both);
-    },
-  );
-
   test('a saved trailing space on a paragraph leaves the page ready for a shell write', ({
     onTestFinished,
   }) => {

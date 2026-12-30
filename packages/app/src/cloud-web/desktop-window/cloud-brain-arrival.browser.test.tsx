@@ -3,7 +3,7 @@ import { brainKey, parseCloudBrainId, parseCloudServer } from '@inkeep/openknowl
 import { brainCapabilities, type PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { act, cleanup, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { subscribeToOpenAgentChatRequests } from '@/comments/open-agent-chat';
 import { openBrainWindow } from '@/components/brain-window.test-helper';
@@ -63,10 +63,6 @@ const TEAM_PLANS = {
 const AT_TEAM_PLANS = `/cloud_brain/${BRAIN_ID}`;
 
 let releaseHeldWork: (() => Promise<void>) | undefined;
-
-beforeEach(() => {
-  localStorage.clear();
-});
 
 afterEach(async () => {
   try {

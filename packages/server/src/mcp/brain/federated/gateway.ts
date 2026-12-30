@@ -23,7 +23,6 @@ import { isToolCall, parseMcpJson, readCappedMcpBody } from '../shared/request-b
 import { jsonRpcIdOf, mcpRequestTooLarge, mcpTransportError } from '../shared/transport-error.ts';
 import { HOST_ENDING_CODE } from './forward.ts';
 import { createFederatedMcpFetch } from './http.ts';
-import { RememberedVersions } from './remembered-versions.ts';
 import type { FederatedBrains, FederatedServeOptions } from './types.ts';
 
 const EARLIER_GATEWAY_SCOPE_HEADERS = [
@@ -138,7 +137,6 @@ async function readBody(request: Request): Promise<unknown | Response> {
 export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
   const federated = createFederatedMcpFetch(options.version);
   const cancelable = cancelableCalls();
-  const rememberedVersions = new RememberedVersions();
   return async (request) => {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/.well-known/'))
@@ -258,7 +256,6 @@ export function createGatewayFetch(options: GatewayFetchOptions): GatewayFetch {
       federated(served, body, options.projectsFor(scope), {
         listChanged: true,
         route: 'local-mcp',
-        rememberedVersions,
         identity: {
           ...(acceptedConnectionId ? { connectionId: acceptedConnectionId } : {}),
           ...(sessionName === null ? {} : { agentName: sessionName }),

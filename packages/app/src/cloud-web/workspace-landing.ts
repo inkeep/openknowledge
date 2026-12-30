@@ -108,7 +108,6 @@ export async function findWorkspaceLanding(
   return {
     workspace: workspace.alias,
     brain: landing.brain.alias,
-    brainId: landing.brain.brainId,
     name: landing.brain.name,
     refreshBrains: () => void queryClient.invalidateQueries({ queryKey }),
     focus: 'stay',

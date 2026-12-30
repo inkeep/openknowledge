@@ -1,6 +1,5 @@
 import type { PassageNoteMention } from '../acp/passage-note.ts';
 import { fileNameTitle } from '../constants/doc-extensions.ts';
-import { quotedContext } from '../handoff/quoted-context.ts';
 import { commentMentionToken, parseCommentTokens } from './mention-tokens.ts';
 
 export type PassageNotePart =
@@ -30,7 +29,7 @@ export function passageNoteParts(
   });
 }
 
-export function passageNotePlainText(
+export function passageNoteForAgent(
   note: string,
   mentions: readonly PassageNoteMention[] = [],
 ): string {
@@ -42,11 +41,4 @@ export function passageNotePlainText(
       return part.displayName === null ? token : `@${part.displayName} (${token})`;
     })
     .join('');
-}
-
-export function passageNoteForAgent(
-  note: string,
-  mentions: readonly PassageNoteMention[] = [],
-): string {
-  return quotedContext(passageNotePlainText(note, mentions), 'note');
 }

@@ -1364,7 +1364,6 @@ test('a switch whose access recheck refuses the reader ends when its own page ch
   const switching = switchToBrain(window.router, {
     workspace: 'acme',
     brain: 'team-plans',
-    brainId: null,
     name: 'Team plans',
     focus: 'stay',
     hash: '/plans/launch',
@@ -1596,13 +1595,7 @@ test('settings of another brain whose access check answers that the session ende
 
   void openBrainSettingsFor(
     window.router,
-    {
-      workspace: 'acme',
-      brain: 'team-plans',
-      brainId: null,
-      name: 'Team plans',
-      refreshBrains: () => {},
-    },
+    { workspace: 'acme', brain: 'team-plans', name: 'Team plans', refreshBrains: () => {} },
     'people',
   );
 

@@ -218,7 +218,6 @@ export function createChatLaunches({
         },
         prompt: intent.prompt,
         documentPath: intent.documentPath,
-        ...(intent.sharesPage === true && { sharesPage: true }),
         titleHint: intent.titleHint,
         attachments: intent.attachments ?? undefined,
         attachmentDraftId: intent.attachmentDraftId,

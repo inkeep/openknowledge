@@ -1019,14 +1019,13 @@ export function WindowAgentPanel({
     setHistoryOpen,
   });
 
-  const parkingRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!leaving || panel === null || displayedHost === null || displayedHost !== liveHost) return;
-    if (panel.parentElement === parkingRef.current) return;
     const record = recordFocus(panel);
     if (record !== null) focusRecordsRef.current.set(guestOwner ?? displayedHost, record);
   }, [leaving, panel, displayedHost, liveHost, guestOwner]);
 
+  const parkingRef = useRef<HTMLElement | null>(null);
   const presentedHostRef = useRef<AgentChatHost | null>(null);
   const [withdraw] = useState(() => (container: HTMLElement | null, host: AgentChatHost) => {
     setSlot((current) => (current?.host === host ? null : current));

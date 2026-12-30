@@ -6,7 +6,6 @@ import {
   basesWithWhatWasShown,
   ConnectionViews,
   countAsRead,
-  recalling,
 } from './connection-views.ts';
 
 describe('ConnectionViews', () => {
@@ -609,57 +608,3 @@ test('a delayed older reply stays out after another member evicts the last sessi
   expect(alex.lastSeen('s', storedDocumentPath('plan.md'))).toBeUndefined();
   expect(alex.seenBy('s')).toEqual([]);
 });
-
-test('what a caller recalls fills the gaps of what the brain still knows', () => {
-  const known = new ConnectionViews();
-  known.remember('s', [
-    page('silent.md', 3),
-    page('newer.md', 5),
-    page('recreated.md', 1, 'e2'),
-    page('other.md', 1),
-  ]);
-  known.remember('s', [{ ...page('silent.md'), version: { epoch: 'e1', seq: 4, unshown: true } }]);
-  const recalled = [
-    page('forgotten.md', 2),
-    page('silent.md', 4),
-    page('newer.md', 2),
-    page('recreated.md', 9),
-  ];
-
-  const views = recalling(
-    known,
-    new Map(recalled.map(({ documentPath, version }) => [documentPath, version])),
-  );
-
-  expect(new Map(views.seenBy('s').map((seen) => [seen.documentPath, seen.version]))).toEqual(
-    new Map([
-      ['other.md', { epoch: 'e1', seq: 1 }],
-      ['forgotten.md', { epoch: 'e1', seq: 2 }],
-      ['silent.md', { epoch: 'e1', seq: 4 }],
-      ['newer.md', { epoch: 'e1', seq: 5 }],
-      ['recreated.md', { epoch: 'e2', seq: 1 }],
-    ]),
-  );
-});
-
-test.each([
-  { read: 'a newer version', seq: 5 },
-  { read: 'the same version', seq: 3 },
-  { read: 'an older version', seq: 1 },
-])(
-  'after a refused command read $read, a version that was told counts as in a brain that kept its memory',
-  ({ seq }) => {
-    const documentPath = storedDocumentPath('plan.md');
-    const told = { epoch: 'e1', seq: 3 };
-    const refused = asLimit({ documentPath, version: { epoch: 'e1', seq } });
-    const awake = new ConnectionViews(() => 1_000);
-    const restarted = new ConnectionViews(() => 1_000);
-    awake.remember('s', [{ documentPath, version: told }]);
-    for (const views of [awake, restarted]) views.remember('s', [refused]);
-
-    const recalled = recalling(restarted, new Map([[documentPath, told]]));
-
-    expect(recalled.lastSeen('s', documentPath)).toEqual(told);
-    expect(awake.lastSeen('s', documentPath)).toEqual(told);
-  },
-);

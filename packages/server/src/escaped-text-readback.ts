@@ -39,11 +39,8 @@ export function escapedTextBesideFormatting(page: PmStructuralNode): ReadonlySet
   );
 }
 
-export function blockTextsOf(node: PmStructuralNode): ReadonlySet<string> {
-  return collectBlockTexts(node, () => true, new Set());
-}
-
-export function readsBackAll(texts: ReadonlySet<string>, read: ReadonlySet<string>): boolean {
+export function readsBackAll(texts: ReadonlySet<string>, reparsed: PmStructuralNode): boolean {
+  const read = collectBlockTexts(reparsed, () => true, new Set());
   for (const text of texts) if (!read.has(text)) return false;
   return true;
 }

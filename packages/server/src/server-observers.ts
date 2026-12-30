@@ -16,7 +16,6 @@ import {
   addsBlankLines,
   applyFastDiff,
   applyIncrementalDiff,
-  authoredTextOf,
   BridgeInvariantViolationError,
   BridgeMergeContentLossError,
   bodyEdgeEmpties,
@@ -35,7 +34,6 @@ import {
   fragmentHoldsPendingContent,
   growsPastPageLine,
   isParseEquivalentBridge,
-  keepsAuthoredText,
   keepsTextPastFormatSigns,
   LEADING_LINE_BREAKS_RE,
   MIN_CARRIED_LEADING_EMPTIES,
@@ -133,7 +131,6 @@ import {
   recordSerializeBlockMemoReport,
 } from './metrics.ts';
 import { createObserverTelemetry, type ObserverTelemetryMode } from './observer-telemetry.ts';
-import { pageUpdateMeta } from './page-update-meta.ts';
 import { type ParseEquivalenceMemo, watchEmbedLookups } from './parse-equivalence-memo.ts';
 import {
   type PreDrainController,
@@ -141,7 +138,6 @@ import {
   type PreDrainVerdict,
   planPreDrain,
 } from './pre-drain-discriminator.ts';
-import { createPrintedTextReader, type PrintedTextReader } from './printed-text.ts';
 import { getLogger, LOG_PATH } from './runtime-logger.ts';
 import { returnStrandedProperties } from './stranded-properties.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
@@ -700,12 +696,6 @@ export function findRaceDuplicatedSpans(
   return false;
 }
 
-interface EditCaches {
-  readonly mdast: EditorMdastMemo;
-  readonly blocks: SerializeBlockMemo;
-  readonly printedText: PrintedTextReader;
-}
-
 /** Dispatch (precedent #bridge-invariants-enforced(settlement-based-propagation)): Observer callbacks only flag dirty state. */
 export function setupServerObservers(opts: SetupServerObserversOpts): () => void {
   const { doc, xmlFragment, ytext, mdManager, schema } = opts;
@@ -816,20 +806,18 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   let textsBesideStandingPage: readonly string[] = [];
   let headWitness: HeadWitness | undefined;
   const { normalized, forgetAllBut } = createBridgeNormalizer();
-  let editCaches: EditCaches | undefined;
+  let editCaches:
+    | { readonly mdast: EditorMdastMemo; readonly blocks: SerializeBlockMemo }
+    | undefined;
   let editCachesUsedAt = 0;
-  const useEditCaches = (): EditCaches => {
+  const useEditCaches = () => {
     editCachesUsedAt = Date.now();
-    if (editCaches === undefined) {
-      const mdast = createEditorMdastMemo();
-      editCaches = {
-        mdast,
-        blocks: createSerializeBlockMemo(
-          telemetry.enabled ? recordSerializeBlockMemoReport : undefined,
-        ),
-        printedText: createPrintedTextReader(mdManager, mdast),
-      };
-    }
+    editCaches ??= {
+      mdast: createEditorMdastMemo(),
+      blocks: createSerializeBlockMemo(
+        telemetry.enabled ? recordSerializeBlockMemoReport : undefined,
+      ),
+    };
     return editCaches;
   };
   let canonicalWitnessCoherent = false;
@@ -1111,20 +1099,16 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     if (settled) lastGuardedBody = body;
     const escapedText = escapedTextBesideFormatting(json);
     const dangerSpace = fragmentContainsDangerSpace(json);
-    if (!dangerSpace && escapedText.size === 0) {
-      useEditCaches().mdast.read = null;
-      return;
-    }
+    if (!dangerSpace && escapedText.size === 0) return;
 
-    const printed = useEditCaches().printedText.read(body, observerParseOpts);
-    if (!readsBackAll(escapedText, printed.blocks)) {
+    const reparsed = mdManager.parseWithFallback(body, observerParseOpts) as PmStructuralNode;
+    if (!readsBackAll(escapedText, reparsed)) {
       reportProducerGuardViolation(
         { reason: 'escaped-text-changed', appliedDegrades: [] },
         'escaped-text',
       );
     }
-    if (!dangerSpace || keepsAuthoredText(authoredTextOf(json), printed)) return;
-    const reparsed = mdManager.parseWithFallback(body, observerParseOpts) as PmStructuralNode;
+    if (!dangerSpace) return;
     const verdict = comparePmStructural(json, reparsed, { rawSourceSide: 'expected' });
     if (verdict.equivalent || verdict.reason !== 'content-loss') return;
 
@@ -1168,10 +1152,9 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       const rawWitnessCoherent = ytext.toString() === lastSyncedYTextBytes;
       const ytextQuiescent = Date.now() - lastExternalYtextChangeMs >= FRESHNESS_QUIESCENCE_MS;
       const freshnessSafe = rawWitnessCoherent && ytextQuiescent;
-      const hasComponent = hasRegisteredComponent(json);
-      const comparesComponents = rawWitnessCoherent && (ytextQuiescent || hasComponent);
+      const comparesComponents =
+        rawWitnessCoherent && (ytextQuiescent || hasRegisteredComponent(json));
       const isTextAsOpened = textsBesideStandingPage.includes(ytext.toString());
-      const countsAsSaved = comparesComponents || (!isTextAsOpened && !hasComponent);
       const serializedNewPm = serializeEditorBody(
         mdManager,
         json as JSONContent,
@@ -1560,7 +1543,6 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       }
 
       let publicationRefused = false;
-      let mergeLostWords = false;
       const applyTarget = (target: string, ordinary: typeof applyFastDiff): boolean => {
         if (beforePublication && settlesSplitBrainChecked(target, canonical.md)) {
           publicationRefused = true;
@@ -1648,7 +1630,6 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             }
           }
           if (loss) {
-            mergeLostWords = true;
             handleBridgeMergeLoss(loss);
             if (shouldRethrowBridgeMergeLoss()) throw loss;
             if (beforePublication) {
@@ -1714,7 +1695,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         recordSplitBrainRederive('post-merge');
         return true;
       }
-      if (countsAsSaved && !mergeLostWords) recordConvergedFragment(canonical.md);
+      if (comparesComponents) recordConvergedFragment(canonical.md);
       if (mapDrivenSplice?.keepsOtherBlockSpelling) {
         refreshYTextWitness();
         refreshCanonicalWitnessOnly(canonical.md);
@@ -1916,7 +1897,8 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, shownNode);
 
       doc.transact(() => {
-        updateYFragment(doc, xmlFragment, derivedNode, pageUpdateMeta());
+        const meta = { mapping: new Map(), isOMark: new Map() };
+        updateYFragment(doc, xmlFragment, derivedNode, meta);
       }, OBSERVER_SYNC_ORIGIN);
       pendingSplitBrainRederive = false;
 

@@ -37,7 +37,7 @@ function routesItem() {
   return localItem(APP_BASES_REMOVED_AT_SIGN_OUT.offlineRoutes, {
     per: 'app',
     because:
-      'a page that shows a saved Cloud brain before Cloud has answered knows only its address or its ID, and finds here which brain, address and account belong together; it holds identifiers only and goes at every sign-out',
+      'a Cloud web page that starts offline knows only its address, and finds here which brain and account that address last opened; it holds identifiers only and goes at every sign-out',
   });
 }
 
@@ -65,19 +65,14 @@ function writeRoutes(routes: Record<string, unknown>): boolean {
   return routesItem()?.write(JSON.stringify(routes)) !== false;
 }
 
-function leadsTo(route: unknown, brainId: string, accountId: string): boolean {
-  const { data } = RouteBrainSchema.safeParse(route);
-  return data?.brainId === brainId && data.accountId === accountId;
-}
-
 export function rememberRouteBrain(brainPath: string, brain: CloudBrainRef): void {
-  const { accountId } = brain.account;
-  const others = Object.entries(storedRoutes()).filter(
-    ([path, route]) => path === brainPath || !leadsTo(route, brain.brainId, accountId),
-  );
   const routes = {
-    ...Object.fromEntries(others),
-    [brainPath]: { brainId: brain.brainId, workspaceId: brain.workspaceId, accountId },
+    ...storedRoutes(),
+    [brainPath]: {
+      brainId: brain.brainId,
+      workspaceId: brain.workspaceId,
+      accountId: brain.account.accountId,
+    },
   };
   if (!writeRoutes(routes))
     console.warn('[offline] could not remember which brain this address opened');
@@ -86,25 +81,8 @@ export function rememberRouteBrain(brainPath: string, brain: CloudBrainRef): voi
 export function forgetRouteBrain(brainPath: string): void {
   const routes = storedRoutes();
   if (!Object.hasOwn(routes, brainPath)) return;
-  const forgotten = RouteBrainSchema.safeParse(routes[brainPath]).data;
-  keepRoutes(
-    routes,
-    (path, route) =>
-      path !== brainPath &&
-      (forgotten === undefined || !leadsTo(route, forgotten.brainId, forgotten.accountId)),
-  );
-}
-
-export function forgetRoutesOfBrain(brainId: CloudBrainId, accountId: string): void {
-  keepRoutes(storedRoutes(), (_path, route) => !leadsTo(route, brainId, accountId));
-}
-
-function keepRoutes(
-  routes: Record<string, unknown>,
-  keeps: (brainPath: string, route: unknown) => boolean,
-): void {
-  const kept = Object.entries(routes).filter(([path, route]) => keeps(path, route));
-  if (!writeRoutes(Object.fromEntries(kept)))
+  const { [brainPath]: _forgotten, ...kept } = routes;
+  if (!writeRoutes(kept))
     console.warn('[offline] could not forget which brain this address opened');
 }
 

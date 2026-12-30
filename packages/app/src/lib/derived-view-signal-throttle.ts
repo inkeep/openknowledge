@@ -7,7 +7,6 @@ export const DERIVED_VIEW_SIGNAL_INTERVAL_MS = 2_000;
 const FOLLOW_UP_SIGNAL_INTERVAL_MS = 300;
 
 const READ_ONLY_WHEN_SHOWN: ReadonlySet<DerivedViewChannel> = new Set([
-  'files',
   'backlinks',
   'graph',
   'tags',

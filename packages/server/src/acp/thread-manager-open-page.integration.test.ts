@@ -1,11 +1,11 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
   AttachmentPart,
   ShownPage,
   ThreadServerFrame,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { expect, test, vi } from 'vitest';
+import { expect, test } from 'vitest';
 import {
   cleanUpAfterEachTest,
   makeManager,
@@ -20,7 +20,6 @@ const OPENED = 'Open page: [price](price.md)';
 const CHANGED = `${OPENED}. Read it before you answer from it or edit it, even if you read it earlier: it may have changed.`;
 const price: AttachmentPart = { kind: 'project-file', path: 'price.md', name: 'price', open: true };
 const as = (version: string, path = 'price.md'): ShownPage => ({ path, version });
-const TEXT = 'Mara decides by 14 January.\n';
 
 async function chat(
   launch: { prompt?: string; shownPage?: ShownPage } = {},
@@ -28,42 +27,30 @@ async function chat(
 ) {
   const contentDir = tmp();
   const localDir = tmp();
-  writeFileSync(join(contentDir, 'price.md'), TEXT);
+  writeFileSync(join(contentDir, 'price.md'), 'Mara decides by 14 January.\n');
   const received = join(localDir, 'received');
   const release = join(localDir, 'release');
-  const forgotten = join(localDir, 'forgotten');
   writeRequestingAgentEntry(
     localDir,
     'reader',
     `
   const fs = await import('node:fs');
   const text = msg.params.prompt[0].text;
-  const pages = msg.params.prompt.flatMap((block) => (block.resource?.text.startsWith('The text between the two lines') ? [block.resource.text] : []));
-  fs.appendFileSync(${JSON.stringify(`${received}.pages`)}, JSON.stringify(pages) + '\\n');
   fs.appendFileSync(${JSON.stringify(received)}, JSON.stringify(text) + '\\n');
   if (text.endsWith('NOTHING')) return write({ jsonrpc: '2.0', id: msg.id, result: null });
-  if (text.endsWith('DIE')) process.exit(1);
-  const refuses = text.endsWith('REFUSE');
-  if (text.includes('WAIT')) {
-    const release = ${JSON.stringify(release)} + (refuses ? '-refusal' : '');
-    while (!fs.existsSync(release)) {
+  if (text.endsWith('REFUSE')) return write({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'refusal' } });
+  if (text.endsWith('WAIT')) {
+    while (!fs.existsSync(${JSON.stringify(release)})) {
       if (cancelled) return finishCancelled();
       await new Promise((r) => setTimeout(r, 10));
     }
-    fs.rmSync(release);
+    fs.rmSync(${JSON.stringify(release)});
   }
-  if (refuses) return write({ jsonrpc: '2.0', id: msg.id, result: { stopReason: 'refusal' } });
   finish();
 `,
     {
       resumable: true,
-      embeddedContext: true,
-      resumeBody: `
-  const { existsSync } = await import('node:fs');
-  if (existsSync(${JSON.stringify(forgotten)}))
-    return write({ jsonrpc: '2.0', id: msg.id, error: { code: -32002, message: 'unknown session' } });
-  write({ jsonrpc: '2.0', id: msg.id, result: {} });
-`,
+      resumeBody: "write({ jsonrpc: '2.0', id: msg.id, result: {} });",
       ...(steering === 'injected' && {
         initMeta: { steering: { supported: true } },
         steeringBody: `
@@ -78,7 +65,6 @@ async function chat(
     agentCapabilities: () =>
       steering === 'second-prompt' ? { steering: 'concurrent-prompt' } : {},
   });
-  await manager.init();
   const { threadId } = await manager.createThread({
     agent: { source: 'custom', id: 'reader' },
     ...launch,
@@ -87,14 +73,13 @@ async function chat(
   await manager.subscribe(threadId, 0, (frame: ThreadServerFrame) => {
     saved.push(JSON.stringify(frame));
   });
-  const linesOf = (path: string): unknown[] =>
-    existsSync(path)
-      ? readFileSync(path, 'utf8')
+  const messages = (): string[] =>
+    existsSync(received)
+      ? readFileSync(received, 'utf8')
           .split('\n')
           .slice(0, -1)
-          .map((line) => JSON.parse(line))
+          .map((line) => JSON.parse(line) as string)
       : [];
-  const messages = () => linesOf(received) as string[];
   const idle = () =>
     waitUntil(() => manager.getInfo(threadId)?.status === 'ready', 15_000, 'the turn to end');
   const heard = async (count: number): Promise<string> => {
@@ -109,18 +94,10 @@ async function chat(
     manager,
     threadId,
     saved,
-    contentDir,
-    localDir,
-    pages: () => linesOf(`${received}.pages`),
     send,
     idle,
     steer: (text: string, shown?: ShownPage) => manager.steerPrompt(threadId, text, [price], shown),
     release: () => writeFileSync(release, 'go'),
-    releaseRefusal: async () => {
-      writeFileSync(`${release}-refusal`, 'go');
-      await waitUntil(() => !existsSync(`${release}-refusal`), 15_000, 'the refusal');
-    },
-    forgetSession: () => writeFileSync(forgotten, ''),
     next: () => heard(++asked),
     ask: async (question: string, shown?: ShownPage) => {
       send(question, shown);
@@ -206,43 +183,16 @@ test('a steered message that a stop can still throw away does not count as told'
   expect(await ask('After the stop', as('2'))).toBe(`${CHANGED}\n\nAfter the stop`);
 }, 40_000);
 
-test('a message that stops the turn before it is sent is told that the page may have changed since', async () => {
+test('a message that stops the turn before it is sent keeps the page it was written at', async () => {
   const { ask, send, steer, next, idle } = await chat();
   await ask('First', as('1'));
   send('WAIT', as('1'));
   await next();
   steer('Rather this', as('1'));
-  expect(await next()).toBe(`${CHANGED}\n\nRather this`);
+  expect(await next()).toBe(`${OPENED}\n\nRather this`);
   await idle();
   expect(await ask('And now?', as('1'))).toBe(`${OPENED}\n\nAnd now?`);
 }, 40_000);
-
-test('a refused message does not count as told when another one ends its turn well', async () => {
-  const { ask, send, steer, next, idle, release, releaseRefusal } = await chat(
-    {},
-    { steering: 'second-prompt' },
-  );
-  await ask('First', as('1'));
-  send('WAIT, then REFUSE', as('2'));
-  await next();
-  steer('WAIT');
-  await next();
-  await releaseRefusal();
-  release();
-  await idle();
-  expect(await ask('And now?', as('2'))).toBe(`${CHANGED}\n\nAnd now?`);
-}, 40_000);
-
-test('an agent that starts over is told that the page may have changed', async () => {
-  const { manager, threadId, ask, send, next, forgetSession } = await chat();
-  await ask('First', as('1'));
-  forgetSession();
-  send('DIE', as('1'));
-  await next();
-  await waitUntil(() => manager.getInfo(threadId)?.status === 'error', 15_000, 'the agent to die');
-  await manager.retryThread(threadId);
-  expect(await ask('And now?', as('1'))).toContain(CHANGED);
-}, 60_000);
 
 test('a stopped, a refused and a slash message do not count as told', async () => {
   const { manager, threadId, ask, send, next, idle } = await chat();
@@ -270,31 +220,6 @@ test('a reopened chat is told that the page may have changed', async () => {
   expect(await ask('Same page', as('1'))).toBe(`${OPENED}\n\nSame page`);
 }, 40_000);
 
-test('only the first message of a chat carries the page text, and the chat never keeps it', async () => {
-  vi.spyOn(performance, 'now').mockReturnValue(performance.now());
-  const shown = (version: string) => ({ ...as(version), text: TEXT });
-  const quoted = expect.stringMatching(
-    /`(attachment-\w+)`[\s\S]*\n\n\1\n[\s\S]*14 January\.\n\n\1$/,
-  );
-  const launched = await chat({ prompt: 'Work on price.md', shownPage: shown('1') });
-  expect(launched.pages()).toEqual([[quoted]]);
-  expect(await launched.ask('And now?', shown('2'))).toBe(`${CHANGED}\n\nAnd now?`);
-
-  const { ask, pages, saved, manager, threadId, localDir } = await chat();
-  expect(await ask('First', shown('1'))).toContain(
-    'Its text as the person sees it now is attached',
-  );
-  expect(await ask('Same page', shown('1'))).toBe(`${OPENED}\n\nSame page`);
-  expect(await ask('Another version', shown('2'))).toBe(`${CHANGED}\n\nAnother version`);
-  expect(pages()).toEqual([[quoted], [], []]);
-  await manager.closeThread(threadId);
-  const files = readdirSync(join(localDir, 'threads')).map((name) =>
-    readFileSync(join(localDir, 'threads', name), 'utf8'),
-  );
-  expect(files.join('\n')).toContain('Another version');
-  expect([...saved, ...files].join('\n')).not.toContain('Mara decides');
-}, 60_000);
-
 test('an agent that answers a second prompt with nothing does not take the host down', async () => {
   const odd = await chat({}, { steering: 'second-prompt' });
   odd.send('WAIT', as('1'));
@@ -313,29 +238,4 @@ test('a message whose page could not be attached does not count as told', async 
   await next();
   await idle();
   expect(await ask('Same page', as('1'))).toBe(`${OPENED}\n\nSame page`);
-}, 40_000);
-
-test('an open text file is announced like a page once its text was given, and a picture never', async () => {
-  const { manager, threadId, contentDir, next, idle, pages } = await chat();
-  const say = async (path: string, shown?: ShownPage) => {
-    const name = path.split('/').at(-1) ?? path;
-    const file: AttachmentPart = { kind: 'project-file', path, name, open: true };
-    manager.sendPrompt(threadId, 'Q', [file], undefined, undefined, shown);
-    const text = await next();
-    await idle();
-    return text.split('\n\n')[0];
-  };
-  writeFileSync(join(contentDir, 'settings.json'), '{}');
-  writeFileSync(join(contentDir, 'plan.png'), '');
-  const settings = (version: string) => ({ path: 'settings.json', version, text: '{}' });
-  await say('settings.json', settings('1'));
-  expect(pages()).toEqual([[expect.stringContaining('\n{}\n')]]);
-  expect(await say('settings.json', settings('1'))).toBe(
-    'Open file: [settings.json](settings.json)',
-  );
-  expect(await say('settings.json', settings('2'))).toContain('it may have changed');
-  expect(await say('settings.json')).toContain('it may have changed');
-  await say('price.md', as('1'));
-  expect(await say('settings.json')).toContain('it may have changed');
-  expect(await say('plan.png')).toBe('Open file: [plan.png](plan.png)');
 }, 40_000);

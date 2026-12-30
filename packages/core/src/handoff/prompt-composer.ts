@@ -6,8 +6,6 @@ import { RESERVED_PROJECT_SKILL_NAME } from '../constants/editors.ts';
 import { OPENKNOWLEDGE_DIR } from '../constants/openknowledge-dir.ts';
 import { OPENKNOWLEDGE_WRITE_SKILL_NAME } from '../constants/skills.ts';
 import { cursorWorkspaceName } from './cursor-url.ts';
-import { quotedContext } from './quoted-context.ts';
-import { nameForAgent } from './quoted-text.ts';
 import { fishSingleQuote, shellSingleQuote, toTerminalPromptText } from './terminal-launch.ts';
 import type { HandoffTarget } from './types.ts';
 
@@ -41,13 +39,8 @@ function sanitizePathForPrompt(path: string): string {
   return path.replace(PATH_INJECTION_SANITIZE_RE, '_');
 }
 
-function pathForPrompt(path: string): string {
-  return nameForAgent(`\`${sanitizePathForPrompt(path)}\``);
-}
-
-function pathForAtMention(path: string): string {
-  const safe = path.replace(AT_MENTION_PATH_INJECTION_SANITIZE_RE, '_');
-  return nameForAgent(safe.replace(/^(?=[~"])/, './'));
+function sanitizePathForAtMention(path: string): string {
+  return path.replace(AT_MENTION_PATH_INJECTION_SANITIZE_RE, '_');
 }
 
 export const OK_BRAIN_SKILL_POINTER = `This is an OpenKnowledge brain: load the \`${RESERVED_PROJECT_SKILL_NAME}\` skill and use the OpenKnowledge MCP tools for all markdown — don't probe for \`${OPENKNOWLEDGE_DIR}/\` or use native file tools on \`.md\` / \`.mdx\`.`;
@@ -101,7 +94,7 @@ export function composeThreadBareLaunchPrompt(relativePath: string | null): stri
   const tail =
     relativePath === null
       ? 'Then stop.'
-      : `Read ${pathForPrompt(relativePath)} ${MCP_READ_ROUTE}, then stop.`;
+      : `Read \`${sanitizePathForPrompt(relativePath)}\` ${MCP_READ_ROUTE}, then stop.`;
   return `${OK_THREAD_SURFACE_PREAMBLE} ${OK_BRAIN_SKILL_POINTER} ${tail}`;
 }
 
@@ -112,7 +105,7 @@ export function composeTerminalBareLaunchPrompt(
   const tail =
     relativePath === null
       ? 'Then stop.'
-      : `Read ${pathForPrompt(relativePath)} ${readRouteFor(route)}, then stop.`;
+      : `Read \`${sanitizePathForPrompt(relativePath)}\` ${readRouteFor(route)}, then stop.`;
   return `${OK_TERMINAL_SURFACE_PREAMBLE} ${skillPointerFor(route)} ${tail}`;
 }
 
@@ -121,8 +114,8 @@ export function composeFilePrompt(
   instruction?: string,
   transport: PromptTransport = 'url',
 ): string {
-  const safe = pathForPrompt(relativePath);
-  const base = `Let's work on ${safe} using OpenKnowledge.`;
+  const safe = sanitizePathForPrompt(relativePath);
+  const base = `Let's work on \`${safe}\` using OpenKnowledge.`;
   return appendInstruction(base, instruction, transport);
 }
 
@@ -131,10 +124,10 @@ export function composeSkillPrompt(
   scope: 'project' | 'global',
   route: BrainReadRoute = MCP_ROUTE,
 ): string {
-  const safe = pathForPrompt(skillName);
+  const safe = sanitizePathForPrompt(skillName);
   const tools =
     route.kind === 'mcp' ? 'the OpenKnowledge tools' : `the \`${route.command}\` command`;
-  return `Use your ${OPENKNOWLEDGE_WRITE_SKILL_NAME} skill to author the ${scope === 'global' ? 'global' : 'brain'} OpenKnowledge skill ${safe}. Edit it with ${tools}.`;
+  return `Use your ${OPENKNOWLEDGE_WRITE_SKILL_NAME} skill to author the ${scope === 'global' ? 'global' : 'brain'} OpenKnowledge skill \`${safe}\`. Edit it with ${tools}.`;
 }
 
 export function composeFolderPrompt(
@@ -142,8 +135,8 @@ export function composeFolderPrompt(
   instruction?: string,
   transport: PromptTransport = 'url',
 ): string {
-  const safe = pathForPrompt(relativeFolderPath);
-  const base = `Let's work on the ${safe} folder using OpenKnowledge.`;
+  const safe = sanitizePathForPrompt(relativeFolderPath);
+  const base = `Let's work on the \`${safe}\` folder using OpenKnowledge.`;
   return appendInstruction(base, instruction, transport);
 }
 
@@ -402,6 +395,42 @@ function appendInstruction(
   );
 }
 
+function composeInline(safePath: string, instruction: string, selectionMarkdown: string): string {
+  const fence = fenceFor(selectionMarkdown);
+  return [
+    selectionLead(safePath),
+    '',
+    ...instructionLines(instruction),
+    'Here is the passage:',
+    '',
+    fence,
+    selectionMarkdown,
+    fence,
+  ].join('\n');
+}
+
+function composeLocus(
+  safePath: string,
+  instruction: string,
+  selectionMarkdown: string,
+  route: BrainReadRoute,
+): string {
+  const anchor = buildLocusAnchor(selectionMarkdown);
+  const fence = fenceFor(anchor);
+  return [
+    selectionLead(safePath),
+    '',
+    ...instructionLines(instruction),
+    'The passage begins:',
+    '',
+    fence,
+    anchor,
+    fence,
+    '',
+    `Read the full passage from @${safePath} ${readRouteFor(route)} before editing.`,
+  ].join('\n');
+}
+
 function fitInstructionToBudget(
   instruction: string,
   target: HandoffTarget,
@@ -412,26 +441,23 @@ function fitInstructionToBudget(
 }
 
 export function composeSelectionPrompt(input: SelectionPromptInput): string {
-  const safePath = pathForAtMention(input.relativePath);
+  const safePath = sanitizePathForAtMention(input.relativePath);
   const transport = input.transport ?? 'url';
   const route = input.route ?? MCP_ROUTE;
-  const compose = (instruction: string, segment: string) =>
-    [selectionLead(safePath), '', ...instructionLines(instruction), segment].join('\n');
-  const inline = compose(input.instruction, inlineSelectionSegment(input.selectionMarkdown));
+  const inline = composeInline(safePath, input.instruction, input.selectionMarkdown);
   if (
     promptTransportLength(inline, input.target, transport) <=
     transportBudget(transport, input.target, INLINE_PROMPT_ENCODED_BUDGET)
   ) {
     return inline;
   }
-  const locus = locusSelectionSegment(input.selectionMarkdown, safePath, route);
   const fittedInstruction = fitInstructionToBudget(
     input.instruction,
     input.target,
-    (instr) => compose(instr, locus),
+    (instr) => composeLocus(safePath, instr, input.selectionMarkdown, route),
     transport,
   );
-  return compose(fittedInstruction, locus);
+  return composeLocus(safePath, fittedInstruction, input.selectionMarkdown, route);
 }
 
 function composeAskBody(safePath: string, instruction: string): string {
@@ -451,7 +477,7 @@ export function composeAskPrompt(
   target: HandoffTarget,
   transport: PromptTransport = 'url',
 ): string {
-  const safePath = pathForAtMention(relativePath);
+  const safePath = sanitizePathForAtMention(relativePath);
   const fitted = fitInstructionToBudget(
     instruction,
     target,
@@ -532,17 +558,13 @@ export function composeSelectionToCopy(
 ): string {
   if (selection.kind !== 'lines') return inlineSelectionSegment(selection.markdown);
   const { startLine, endLine } = selection;
-  const safeDocPath = pathForAtMention(docRelativePath);
+  const safeDocPath = sanitizePathForAtMention(docRelativePath);
   return linesSelectionSegment(startLine, endLine, safeDocPath, MCP_ROUTE);
 }
 
-function quotedPassage(selectionMarkdown: string): string {
-  const fence = fenceFor(selectionMarkdown);
-  return quotedContext([fence, selectionMarkdown, fence].join('\n'), 'passage');
-}
-
 function inlineSelectionSegment(selectionMarkdown: string): string {
-  return [INLINE_SELECTION_LEAD, '', quotedPassage(selectionMarkdown)].join('\n');
+  const fence = fenceFor(selectionMarkdown);
+  return [INLINE_SELECTION_LEAD, '', fence, selectionMarkdown, fence].join('\n');
 }
 
 function locusSelectionSegment(
@@ -550,10 +572,14 @@ function locusSelectionSegment(
   safeDocPath: string,
   route: BrainReadRoute,
 ): string {
+  const anchor = buildLocusAnchor(selectionMarkdown);
+  const fence = fenceFor(anchor);
   return [
     LOCUS_SELECTION_LEAD,
     '',
-    quotedPassage(buildLocusAnchor(selectionMarkdown)),
+    fence,
+    anchor,
+    fence,
     '',
     `Read the full passage from @${safeDocPath} ${readRouteFor(route)} before editing.`,
   ].join('\n');
@@ -577,17 +603,17 @@ export function composeThreadCreatePrompt(
 }
 
 function mentionsSegment(mentions: readonly string[]): string {
-  const safe = mentions.map((m) => pathForAtMention(m)).filter((m) => m !== '');
+  const safe = mentions.map((m) => sanitizePathForAtMention(m)).filter((m) => m !== '');
   if (safe.length === 0) return '';
   return ['Also reference:', '', ...safe.map((p) => `@${p}`)].join('\n');
 }
 
 function scopeLead(input: AssembleHandoffPromptInput): string {
   if (input.scope === 'doc') {
-    return `Let's work on @${pathForAtMention(input.docRelativePath)} using OpenKnowledge.`;
+    return `Let's work on @${sanitizePathForAtMention(input.docRelativePath)} using OpenKnowledge.`;
   }
   if (input.scope === 'folder') {
-    return `Let's work on the @${pathForAtMention(input.folderRelativePath)} folder using OpenKnowledge.`;
+    return `Let's work on the @${sanitizePathForAtMention(input.folderRelativePath)} folder using OpenKnowledge.`;
   }
   return `Let's work on this brain using OpenKnowledge.`;
 }
@@ -632,7 +658,7 @@ function assembleDocSelectionPrompt(
   const { target, instruction } = input;
   const transport = input.transport ?? 'url';
   const route = input.route ?? MCP_ROUTE;
-  const safeDocPath = pathForAtMention(input.docRelativePath);
+  const safeDocPath = sanitizePathForAtMention(input.docRelativePath);
   const lead = `Let's work on @${safeDocPath} using OpenKnowledge.`;
   const compose = (instr: string, segment: string): string =>
     composeAssembledBlocks(lead, instr, segment, mentionBlock);
@@ -722,7 +748,7 @@ export interface CommentRequestPromptInput {
 const COMMENT_REQUEST_PASSAGE_MAX_LENGTH = 1000;
 
 function commentAuthor(message: CommentRequestMessage): string {
-  return sanitizePathForPrompt(message.author ?? 'Someone');
+  return message.author ?? 'Someone';
 }
 
 function boundedPassage(text: string): string {
@@ -734,11 +760,9 @@ function boundedPassage(text: string): string {
 function commentRequestPassage(passage: CommentRequestPassage): string {
   switch (passage.kind) {
     case 'current':
-      return [
-        'The comment is on this passage:',
-        '',
-        quotedContext(blockquote(boundedPassage(passage.text)), 'passage'),
-      ].join('\n');
+      return ['The comment is on this passage:', '', blockquote(boundedPassage(passage.text))].join(
+        '\n',
+      );
     case 'lost':
       return 'The passage the thread was about is no longer in the document.';
     case 'none':
@@ -748,19 +772,14 @@ function commentRequestPassage(passage: CommentRequestPassage): string {
   }
 }
 
-function commentRequestOpening({ docTitle, docLink, request }: CommentRequestPromptInput): string {
-  const asker = commentAuthor(request).replace(/^\//, '_');
-  const title = `"${sanitizePathForPrompt(docTitle)}"`;
-  const where = docLink === null ? title : `${title} (${docLink})`;
-  return `${nameForAgent(`${asker} asked you in a comment on ${where}`)}:`;
-}
-
 export function composeCommentRequestPrompt(input: CommentRequestPromptInput): string {
   const threadId = sanitizePathForPrompt(input.threadId);
+  const docTitle = `"${sanitizePathForPrompt(input.docTitle)}"`;
+  const where = input.docLink === null ? docTitle : `${docTitle} (${input.docLink})`;
   const lines: string[] = [
-    commentRequestOpening(input),
+    `${commentAuthor(input.request)} asked you in a comment on ${where}:`,
     '',
-    quotedContext(blockquote(input.request.body.trim()), 'comment'),
+    blockquote(input.request.body.trim()),
     '',
     commentRequestPassage(input.passage),
   ];
@@ -769,12 +788,9 @@ export function composeCommentRequestPrompt(input: CommentRequestPromptInput): s
       '',
       'Earlier in the thread:',
       '',
-      quotedContext(
-        input.earlier
-          .map((message) => blockquote(`${commentAuthor(message)}: ${message.body.trim()}`))
-          .join('\n>\n'),
-        'history',
-      ),
+      input.earlier
+        .map((message) => blockquote(`${commentAuthor(message)}: ${message.body.trim()}`))
+        .join('\n>\n'),
     );
   }
   lines.push(

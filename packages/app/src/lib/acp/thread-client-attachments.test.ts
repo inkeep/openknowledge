@@ -1,9 +1,8 @@
 import { parseThreadClientFrame } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { showPageOnScreen } from './page-on-screen';
-import { AgentThreadClient, getAgentThreadClient } from './thread-client';
+import { AgentThreadClient } from './thread-client';
 
 class Socket {
   static OPEN = 1;
@@ -25,13 +24,9 @@ class Socket {
   }
 }
 const clients: AgentThreadClient[] = [];
-function connect(
-  maxFrameBytes?: number,
-  brainFiles = false,
-  shownPage = false,
-  client = new AgentThreadClient(),
-) {
+function connect(maxFrameBytes?: number, brainFiles = false, shownPage = false) {
   vi.stubGlobal('WebSocket', Socket);
+  const client = new AgentThreadClient();
   clients.push(client);
   client.setUrl('ws://test/collab/thread');
   const socket = Socket.instances.at(-1);
@@ -445,71 +440,25 @@ test('every message about the page on screen says which version of it was shown'
       provider: { document, isSynced: true, unsyncedChanges: 0 },
     }),
   );
-  const sendAll = async (
-    { client, socket }: ReturnType<typeof connect>,
-    path: string,
-    sharesPage = true,
-  ) => {
+  const sendAll = async ({ client, socket }: ReturnType<typeof connect>, path: string) => {
     const page = { kind: 'project-file' as const, path, name: 'page', open: true as const };
     client.prompt('thread', 'read', [page]);
     client.steer('thread', 'read', [page]);
     client
-      .createThread({
-        agent: { source: 'custom', id: 'echo' },
-        prompt: 'read',
-        documentPath: path,
-        sharesPage,
-      })
+      .createThread({ agent: { source: 'custom', id: 'echo' }, prompt: 'read', documentPath: path })
       .catch(() => undefined);
     await vi.waitFor(() => expect(socket.sent).toHaveLength(3));
     return socket.sent
       .map(parseThreadClientFrame)
       .map((frame) => (frame !== null && 'shownPage' in frame ? frame.shownPage : undefined));
   };
-  const version = { path: 'notes/index.md', version: expect.any(String), text: 'text' };
+  const version = { path: 'notes/index.md', version: expect.any(String) };
   expect(await sendAll(connect(1024 * 1024, true, true), 'notes/index.md')).toEqual([
     version,
     version,
     version,
   ]);
-  const { text: _, ...withoutText } = version;
-  const connection = connect(1024 * 1024, true, true);
-  expect(await sendAll(connection, 'notes/index.md', false)).toEqual([
-    version,
-    version,
-    withoutText,
-  ]);
-  expect(connection.socket.sent.join()).not.toContain('sharesPage');
   const nothing = [undefined, undefined, undefined];
   expect(await sendAll(connect(1024 * 1024, true, true), 'plans/roadmap.md')).toEqual(nothing);
   expect(await sendAll(connect(1024 * 1024, true), 'notes/index.md')).toEqual(nothing);
-  const brainId = parseDeviceBrainId('another-brain');
-  if (brainId === undefined) throw new Error('invalid fixture brain id');
-  const chatOfAnotherBrain = getAgentThreadClient(
-    { kind: 'local', brain: { host: 'device', brainId }, server: 'http://another-brain' },
-    null,
-  );
-  expect(
-    await sendAll(connect(1024 * 1024, true, true, chatOfAnotherBrain), 'notes/index.md'),
-  ).toEqual(nothing);
-});
-
-test('a message that only fits without the page text is sent without it', () => {
-  const document = new Y.Doc();
-  document.getText('source').insert(0, 'x'.repeat(50_000));
-  onTestFinished(
-    showPageOnScreen({
-      path: 'notes/index.md',
-      provider: { document, isSynced: true, unsyncedChanges: 0 },
-    }),
-  );
-  const { client, socket } = connect(1024 * 1024, true, true);
-  const passage = 'y'.repeat(1024 * 1024 - 30_000);
-  client.prompt('thread', passage, [
-    { kind: 'project-file', path: 'notes/index.md', name: 'index', open: true },
-  ]);
-  expect(socket.sent.map(parseThreadClientFrame)).toMatchObject([
-    { content: passage, shownPage: { path: 'notes/index.md' } },
-  ]);
-  expect(socket.sent.join()).not.toContain('xxx');
 });

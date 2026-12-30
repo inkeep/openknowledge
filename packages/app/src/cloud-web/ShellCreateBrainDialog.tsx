@@ -130,7 +130,6 @@ export function ShellCreateBrainDialog({
     await switchToBrain(router, {
       workspace: accepted.workspace.alias,
       brain: accepted.alias,
-      brainId: accepted.brainId,
       name: accepted.name,
       refreshBrains,
       focus: 'stay',
@@ -196,7 +195,6 @@ export function ShellCreateBrainDialog({
           void switchToBrain(router, {
             workspace: createdIn.alias,
             brain: alias,
-            brainId: null,
             name,
             refreshBrains,
             focus: 'heading',

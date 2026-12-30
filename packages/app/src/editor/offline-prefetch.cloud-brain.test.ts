@@ -37,7 +37,8 @@ vi.mock('@/lib/documents-fetch', async (importOriginal) => {
 const ACCOUNT_ID = 'usr_1';
 const SERVER = 'https://app.openknowledge.com';
 const PREFETCH_START_MS = 15_000;
-const PREFETCH_RERUN_MS = 10 * 60_000;
+const CHANGE_DELAY_MS = 5_000;
+const PREFETCH_RERUN_MS = 30 * 60_000;
 const stops: (() => void)[] = [];
 
 function issued<T>(value: T | undefined): T {
@@ -118,7 +119,7 @@ function fileRow(path: string, version: string): DocumentListEntry {
   });
 }
 
-function pageRow(documentPath: string, revision = 'epoch:1'): DocumentListEntry {
+function pageRow(documentPath: string): DocumentListEntry {
   return DocumentListEntrySchema.parse({
     kind: 'document',
     documentPath,
@@ -126,7 +127,7 @@ function pageRow(documentPath: string, revision = 'epoch:1'): DocumentListEntry 
     docExt: '.md',
     size: 1,
     modified: '2026-12-01T00:00:00.000Z',
-    revision,
+    revision: 'epoch:1',
   });
 }
 
@@ -146,13 +147,12 @@ async function prefetchHeld(name: string): Promise<boolean> {
 
 function startPrefetch(
   cacheDocumentForOffline: (documentPath: string) => Promise<'cached'> = async () => 'cached',
-  localCopies: readonly string[] = [],
 ) {
   const lock = `${issued(offlineListingDatabaseName())}:prefetch`;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   stops.push(
     startBrainOfflinePrefetch({
-      listLocalCopies: async () => new Set(localCopies),
+      listLocalCopies: async () => new Set(),
       cacheDocumentForOffline,
     }),
   );
@@ -298,8 +298,13 @@ test('the local browser editor saves images without downloading listed or change
   await passEnded(lock);
   expect(await savedBytes('images/a.png')).toBe('images/a.png@v1');
 
-  listings.set('', [pageRow('notes/new', 'epoch:2'), fileRow('images/a.png', 'v2')]);
-  await vi.advanceTimersByTimeAsync(PREFETCH_RERUN_MS);
+  noteServerContentChanged(['notes/new']);
+  await vi.advanceTimersByTimeAsync(CHANGE_DELAY_MS);
+  await passEnded(lock);
+
+  listings.set('', [pageRow('notes/new'), fileRow('images/a.png', 'v2')]);
+  noteServerContentChanged(undefined);
+  await vi.advanceTimersByTimeAsync(CHANGE_DELAY_MS);
   await passEnded(lock);
 
   expect(download).not.toHaveBeenCalled();
@@ -313,7 +318,8 @@ test('a pass that runs to its end while the brain stays shown saves its files an
   show(first);
   listings.set(first, [pageRow('notes/new'), fileRow('images/a.png', 'v-first')]);
 
-  const lock = startPrefetch();
+  const download = vi.fn(async () => 'cached' as const);
+  const lock = startPrefetch(download);
   await vi.advanceTimersByTimeAsync(PREFETCH_START_MS);
   await vi.waitFor(
     async () => {
@@ -325,38 +331,11 @@ test('a pass that runs to its end while the brain stays shown saves its files an
 
   expect(await readOfflineListing('prefetched-revisions')).toEqual({ 'notes/new': 'epoch:1' });
   expect(await savedBytes('images/a.png')).toBe('images/a.png@v-first');
-});
 
-test('a page somebody keeps changing is downloaded again at the next run ten minutes later, not after each change', async () => {
-  const brainId = crypto.randomUUID();
-  show(brainId);
-  listings.set(brainId, [pageRow('notes/busy')]);
-  const downloaded: string[] = [];
-  const lock = startPrefetch(
-    async (documentPath) => {
-      downloaded.push(documentPath);
-      return 'cached';
-    },
-    ['notes/busy'],
-  );
-  await vi.advanceTimersByTimeAsync(PREFETCH_START_MS);
-  await vi.waitFor(() => expect(downloaded).toEqual(['notes/busy']), { timeout: 10_000 });
-  await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1), { timeout: 10_000 });
-  await vi.advanceTimersByTimeAsync(1_000);
+  noteServerContentChanged(['notes/changed']);
+  await vi.advanceTimersByTimeAsync(CHANGE_DELAY_MS);
   await passEnded(lock);
-
-  for (let change = 2; change <= 20; change += 1) {
-    listings.set(brainId, [pageRow('notes/busy', `epoch:${change}`)]);
-    noteServerContentChanged(['notes/busy']);
-    noteServerContentChanged(undefined);
-    await vi.advanceTimersByTimeAsync(10_000);
-  }
-  expect(downloaded).toEqual(['notes/busy']);
-
-  await vi.advanceTimersByTimeAsync(PREFETCH_RERUN_MS - 19 * 10_000);
-  await vi.waitFor(() => expect(downloaded).toEqual(['notes/busy', 'notes/busy']), {
-    timeout: 10_000,
-  });
+  expect(download).toHaveBeenCalledWith('notes/changed');
 });
 
 test('another window already downloading this brain leaves this one with nothing to do', async () => {

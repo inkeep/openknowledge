@@ -11,7 +11,6 @@ import {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { passageNoteForAgent } from '@inkeep/openknowledge-core/comments-api';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { nameForAgent, quotedContext, rewriteForAgent } from '@inkeep/openknowledge-core/handoff';
 import { fileRouteOfName, isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import { assetContentTypeForPath } from '../services/asset-classification.ts';
 
@@ -21,24 +20,11 @@ function mimeTypeOf(path: string): string | null {
   return isTextishMime(type) ? type : null;
 }
 
-export function hasOpenPage(attachments: readonly AttachmentPart[] | undefined): boolean {
-  const open = attachments?.find((part) => part.kind === 'project-file' && part.open === true);
-  return open?.path !== undefined && isDocumentName(open.path);
-}
-
 function fileUri(absPath: string): string {
-  return pathToFileURL(absPath).href.replaceAll('$', '%24').replaceAll('@', '%40');
+  return pathToFileURL(absPath).href;
 }
 
 const EMBED_MAX_BYTES = 512 * 1024;
-
-const TEXT_IS_ATTACHED =
-  '. Its text as the person sees it now is attached, so you can answer from it without reading it. People can change it during this chat: read it again when a later step depends on its current text, and before you replace it.';
-
-const END_OF_ATTACHMENTS: ContentBlock = {
-  type: 'resource',
-  resource: { uri: 'openknowledge:///', text: 'End of the attached page.', mimeType: 'text/plain' },
-};
 
 const MAY_HAVE_CHANGED =
   '. Read it before you answer from it or edit it, even if you read it earlier: it may have changed.';
@@ -47,14 +33,10 @@ export type AttachmentPathResolver = (
   requestedPath: string,
 ) => Promise<{ abs: string; rel: string; documentPath: DocumentPath | null }>;
 
-export type OpenPageNote =
-  | { readonly kind: 'text'; readonly path: string; readonly text: string }
-  | { readonly kind: 'may-have-changed' };
-
 interface ConversionDepsCommon {
   readonly contentDir?: string;
   readonly sessionCwd?: string;
-  readonly openPage?: OpenPageNote;
+  readonly openPageMayHaveChanged?: boolean;
   readonly readFile?: typeof readFile;
   readonly stat?: typeof stat;
 }
@@ -70,10 +52,6 @@ export type ConversionDeps = ConversionDepsCommon &
         readonly readDocText?: never;
       }
   );
-
-function linkName(name: string): string {
-  return rewriteForAgent(name).text;
-}
 
 function passageProvenance(part: AttachmentPart & { readonly kind: 'blob' }): string | null {
   if (part.source === undefined) return null;
@@ -163,11 +141,10 @@ export async function partToBlock(
       };
     }
     if (capabilities?.embeddedContext !== true) {
-      const attachment = `--- Attachment: ${part.name} ---\n${part.data}\n--- End attachment ---`;
       return {
         block: {
           type: 'text',
-          text: `\n\n${quotedContext(attachment, 'attachment')}`,
+          text: `\n\n--- Attachment: ${part.name} ---\n${part.data}\n--- End attachment ---`,
         },
       };
     }
@@ -184,7 +161,7 @@ export async function partToBlock(
         type: 'resource',
         resource: {
           uri,
-          text: quotedContext(part.data, 'attachment'),
+          text: part.data,
           ...(part.mimeType !== '' ? { mimeType: part.mimeType } : {}),
         },
       },
@@ -206,7 +183,7 @@ export async function partToBlock(
           deps.attachmentSources === 'embedded'
             ? `openknowledge:///${target.rel.split('/').map(encodeURIComponent).join('/')}`
             : fileUri(target.abs),
-        name: linkName(target.rel),
+        name: target.rel,
         ...(mimeType !== null ? { mimeType } : {}),
       },
     };
@@ -223,7 +200,7 @@ export async function partToBlock(
       block: {
         type: 'resource_link',
         uri: fileUri(abs),
-        name: linkName(part.name || basename(part.path) || part.path),
+        name: part.name || basename(part.path) || part.path,
         mimeType: 'inode/directory',
       },
     };
@@ -250,7 +227,7 @@ export async function partToBlock(
   }
 
   const mimeType = mimeTypeOf(part.path);
-  const name = linkName(part.name || basename(part.path) || part.path);
+  const name = part.name || basename(part.path) || part.path;
   const uri = fileUri(abs);
 
   const canEmbedText =
@@ -279,7 +256,7 @@ export async function partToBlock(
       type: 'resource',
       resource: {
         uri,
-        text: quotedContext(text, 'attachment'),
+        text,
         ...(mimeType !== null ? { mimeType } : {}),
       },
     },
@@ -304,7 +281,7 @@ async function docPartToBlock(
   }
   const sizeBytes = Buffer.byteLength(text, 'utf8');
   const mimeType = mimeTypeOf(part.path);
-  const name = linkName(part.name || basename(part.path) || part.path);
+  const name = part.name || basename(part.path) || part.path;
   const uri = fileUri(abs);
   if (capabilities?.embeddedContext !== true || sizeBytes > EMBED_MAX_BYTES) {
     return {
@@ -322,7 +299,7 @@ async function docPartToBlock(
       type: 'resource',
       resource: {
         uri,
-        text: quotedContext(text, 'attachment'),
+        text,
         ...(mimeType !== null ? { mimeType } : {}),
       },
     },
@@ -341,54 +318,24 @@ export async function buildPromptBlocks(
 }> {
   const markers = new Set<string>();
   let openMarker: string | null = null;
-  let pageQuoted = false;
   const contentBlocks: ContentBlock[] = [];
   const dropped: DroppedAttachment[] = [];
-  const pageText =
-    deps.openPage?.kind === 'text' &&
-    capabilities?.embeddedContext === true &&
-    !text.startsWith('/')
-      ? deps.openPage
-      : undefined;
-  const parts: AttachmentPart[] = [...(attachments ?? [])];
-  const named = parts.some((part) => part.kind === 'project-file' && part.open === true);
-  const unnamedPage: AttachmentPart | undefined =
-    pageText === undefined || named
-      ? undefined
-      : { kind: 'project-file', path: pageText.path, name: pageText.path, open: true };
-  if (unnamedPage !== undefined) parts.unshift(unnamedPage);
-  for (const part of parts) {
+  for (const part of attachments ?? []) {
     const outcome = await partToBlock(part, capabilities, resolve, deps);
     if (!('block' in outcome)) {
       const { dropped: _, ...refusal } = outcome;
-      if (part !== unnamedPage) dropped.push({ part, ...refusal });
+      dropped.push({ part, ...refusal });
       continue;
     }
     if (part.kind === 'project-file' && part.open === true) {
       const page = fileRouteOfName(part.path) === 'page';
       const label = page ? 'Open page' : 'Open file';
-      const link = nameForAgent(`${label}: [${part.name || part.path}](${part.path})`);
-      if (part.path === pageText?.path && outcome.block.type === 'resource_link') {
-        const { uri, mimeType } = outcome.block;
-        openMarker = `${link}${TEXT_IS_ATTACHED}`;
-        pageQuoted = true;
-        contentBlocks.push({
-          type: 'resource',
-          resource: {
-            uri,
-            text: quotedContext(pageText.text, 'attachment'),
-            ...(mimeType == null ? {} : { mimeType }),
-          },
-        });
-        continue;
-      }
-      openMarker = `${link}${deps.openPage?.kind === 'may-have-changed' ? MAY_HAVE_CHANGED : ''}`;
+      const link = `${label}: [${part.name || part.path}](${part.path})`;
+      openMarker = `${link}${page && deps.openPageMayHaveChanged ? MAY_HAVE_CHANGED : ''}`;
     } else if (part.kind === 'file' || part.kind === 'folder' || part.kind === 'project-file') {
-      const link = `[${part.name || part.path}](${promptPath(part, part.path, deps)})`;
-      markers.add(nameForAgent(link));
+      markers.add(`[${part.name || part.path}](${promptPath(part, part.path, deps)})`);
     } else if (part.path !== undefined) {
-      const marker = pathMarker(part, part.path, deps);
-      markers.add(isAbsolute(part.path) ? marker : nameForAgent(marker));
+      markers.add(pathMarker(part, part.path, deps));
     }
     if (part.kind !== 'path' && !(part.kind === 'image' && outcome.block.type === 'text')) {
       contentBlocks.push(outcome.block);
@@ -398,7 +345,7 @@ export async function buildPromptBlocks(
         ? passageProvenance(part)
         : null;
     if (provenance !== null) {
-      contentBlocks.push({ type: 'text', text: `\n\n${nameForAgent(provenance)}` });
+      contentBlocks.push({ type: 'text', text: `\n\n${provenance}` });
     }
     const note = part.kind === 'blob' ? passageNoteText(part.note) : undefined;
     if (part.kind === 'blob' && note !== undefined) {
@@ -408,7 +355,6 @@ export async function buildPromptBlocks(
       });
     }
   }
-  if (pageQuoted) contentBlocks.push(END_OF_ATTACHMENTS);
   const mentions = [...markers].join(' ');
   if (text.startsWith('/')) {
     const agentText = mentions === '' ? text : `${text}\n\n${mentions}`;

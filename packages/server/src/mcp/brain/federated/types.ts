@@ -15,10 +15,8 @@ import type { BrainToolDefinition } from '../definitions.ts';
 import type { FederatedApiCall, ForwardedAgentIdentity } from '../generated/binding/types.ts';
 import type { BrainName, BrainResolution } from '../shared/brain.ts';
 import type { ToolError } from '../shared/schemas.ts';
-import type { ShownVersions } from '../shared/shown-versions.ts';
 import type { SkillsHintRequest } from '../shared/skills-hint.ts';
 import type { AgentAccessRoute } from './agent-access-diagnostics.ts';
-import type { RememberedVersions } from './remembered-versions.ts';
 
 export type { FederatedApiCall, ForwardedAgentIdentity } from '../generated/binding/types.ts';
 
@@ -44,7 +42,6 @@ export interface ForwardedToolCall {
   readonly arguments: Record<string, unknown>;
   readonly client: FederatedClient | undefined;
   readonly skillsHint?: SkillsHintRequest;
-  readonly shownVersions?: ShownVersions;
   readonly signal: AbortSignal;
 }
 
@@ -91,7 +88,6 @@ export interface FederatedServeOptions {
   readonly instructions?: string;
   readonly cloudHosted?: true;
   readonly deviceSettings?: FederatedDeviceSettings;
-  readonly rememberedVersions?: RememberedVersions;
 }
 
 export type SyncedFolderTrashAnswer =

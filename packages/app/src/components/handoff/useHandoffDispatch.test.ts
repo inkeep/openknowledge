@@ -16,10 +16,6 @@ import {
 } from '@inkeep/openknowledge-core';
 import { describe, expect, test, vi } from 'vitest';
 import {
-  quotedTextMatching,
-  withoutQuoteFrames,
-} from '../../../../../test-support/agent-quote.test-helper.ts';
-import {
   buildBrainScopedHandoffInput,
   buildComposerHandoffInput,
   buildCreateHandoffInput,
@@ -153,11 +149,14 @@ describe('what an external app is told', () => {
     [
       'an Ask AI prompt with a passage',
       COMPOSE_PASSAGE,
-      quotedTextMatching(
-        '```\nThis sentence is wordy.\n```',
-        "Let's work on @notes/today.md using OpenKnowledge.\n\n> make concise\n\nHere is the passage:\n\n",
-        '\n\nAlso reference:\n\n@guides/style.md\n@AGENTS.md',
-      ),
+      assembleHandoffPrompt({
+        scope: 'doc',
+        docRelativePath: 'notes/today.md',
+        instruction: 'make concise',
+        mentions: ['guides/style.md', 'AGENTS.md'],
+        selection: { kind: 'inline', markdown: 'This sentence is wordy.' },
+        target: 'cursor',
+      }),
     ],
   ])('%s', async (_, input, prompt) => {
     const { deps, payloads } = recordingDeps();
@@ -327,12 +326,7 @@ describe('what a person sees and what is recorded after an app was asked to open
 
     expect(payloads[0]?.prompt).not.toContain(`> ${request}`);
     expect(warned).toMatchObject([
-      {
-        copyDetail: quotedTextMatching(
-          `\`\`\`\n${markdown}\n\`\`\``,
-          `${request}\n\nHere is the passage:\n\n`,
-        ),
-      },
+      { copyDetail: `${request}\n\nHere is the passage:\n\n\`\`\`\n${markdown}\n\`\`\`` },
     ]);
   });
 
@@ -347,10 +341,7 @@ describe('what a person sees and what is recorded after an app was asked to open
       what: 'a passage with no room beside the request',
       request: REWRITE_AND_CHECK,
       selection: { kind: 'anchor', markdown: PASSAGE },
-      copy: quotedTextMatching(
-        `\`\`\`\n${PASSAGE}\n\`\`\``,
-        `${REWRITE_AND_CHECK}\n\nHere is the passage:\n\n`,
-      ),
+      copy: `${REWRITE_AND_CHECK}\n\nHere is the passage:\n\n\`\`\`\n${PASSAGE}\n\`\`\``,
     },
     {
       what: 'lines with no room beside the request',
@@ -582,11 +573,8 @@ describe('what a terminal agent is told', () => {
     ['a skill', SKILL, 'commit-helper'],
   ])('%s keeps what was asked, whichever agent it is', (_, input, asked) => {
     const prompt = `${OK_TERMINAL_SURFACE_PREAMBLE} ${selectScopedPrompt(input, 'codex', 'terminal')}`;
-    const quotes = input === COMPOSE_PASSAGE ? 1 : 0;
     for (const cli of ['claude', 'codex', 'cursor'] as const)
-      expect(withoutQuoteFrames(composeTerminalLaunchPrompt(input, cli), quotes)).toBe(
-        withoutQuoteFrames(prompt, quotes),
-      );
+      expect(composeTerminalLaunchPrompt(input, cli)).toBe(prompt);
     expect(prompt).toContain(asked);
   });
 

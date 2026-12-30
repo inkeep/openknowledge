@@ -451,7 +451,6 @@ function useBrainScreen({
         void switchToBrain(router, {
           ...target,
           name: entry.name,
-          brainId: entry.brainId,
           refreshBrains: listed.refetchBrains,
           focus: 'heading',
         }),
