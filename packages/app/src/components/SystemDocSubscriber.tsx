@@ -91,7 +91,7 @@ export function SystemDocSubscriber() {
             onDerivedView: (p) => {
               if (p.ch === 'project-authorization')
                 void recheckBrainAccess('authorization-changed');
-              derivedViews.signal(p.ch, p.dirs);
+              derivedViews.signal(p.ch, p.dirs, p.spreadMs);
             },
             onAgentReply: (reply) => {
               const notifications = window.okDesktop?.notifications;

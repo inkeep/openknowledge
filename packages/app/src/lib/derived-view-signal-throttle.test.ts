@@ -1,5 +1,5 @@
 import { CC1_MAX_SCOPED_DIRECTORIES } from '@inkeep/openknowledge-core/schemas/cc1';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { DerivedViewChannel } from '@/lib/cc1';
 import type { DocumentsChangedScope } from '@/lib/documents-events';
 import {
@@ -131,6 +131,27 @@ describe('createDerivedViewSignalThrottle', () => {
 
     expect(emissions).toHaveLength(2);
   });
+
+  test.each([
+    { drawn: 0.25, waitMs: 1_000 },
+    { drawn: 0.75, waitMs: 3_000 },
+  ])(
+    'a signal that names a spread waits the drawn part of it ($drawn), and takes along what arrives meanwhile',
+    ({ drawn, waitMs }) => {
+      vi.spyOn(Math, 'random').mockReturnValue(drawn);
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
+      throttle.signal('files', ['a'], 4_000);
+      vi.advanceTimersByTime(waitMs - 1);
+      throttle.signal('files', ['b'], 4_000);
+      expect(emissions).toEqual([]);
+
+      vi.advanceTimersByTime(1);
+
+      expect(emissions).toEqual([{ channels: ['files'], dirs: ['a', 'b'] }]);
+    },
+  );
 
   test('dispose drops a pending trailing refresh', () => {
     throttle.signal('files');

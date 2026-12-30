@@ -327,6 +327,46 @@ describe('CC1Broadcaster', () => {
     expect(filters).toEqual([undefined]);
   });
 
+  test.each([
+    { windows: 20, spreadMs: undefined },
+    { windows: 100, spreadMs: 500 },
+    { windows: 1_000, spreadMs: 5_000 },
+    { windows: 50_000, spreadMs: 10_000 },
+  ])(
+    'with $windows windows open a signal to everyone about files asks each to wait up to $spreadMs ms',
+    ({ windows, spreadMs }) => {
+      mockDoc.getConnectionsCount = () => windows;
+      broadcaster.signal('files', undefined, directoryScopeOf(['a/doc']));
+      vi.advanceTimersByTime(150);
+      expect(broadcasts.map((payload) => JSON.parse(payload).spreadMs)).toEqual([spreadMs]);
+    },
+  );
+
+  test('nobody waits for access, settings, or what concerns only some people', () => {
+    mockDoc.getConnectionsCount = () => 1_000;
+    broadcaster.signal('project-authorization');
+    broadcaster.signal('settings');
+    broadcaster.signal('files', { principalId: 'principal-me' });
+    broadcaster.signalPeople('notifications', { principalIds: new Set(['principal-me']) });
+    vi.advanceTimersByTime(150);
+    expect(broadcasts).toHaveLength(4);
+    for (const payload of broadcasts) expect(JSON.parse(payload)).not.toHaveProperty('spreadMs');
+  });
+
+  test('after a sleep, windows that have not rejoined yet count too, and each hears it on its return', () => {
+    broadcaster.countHeldWindows(() => 1_000);
+    broadcaster.signal('files');
+    broadcaster.signal('settings');
+    vi.advanceTimersByTime(150);
+    const repeated: string[] = [];
+    broadcaster.repeatSignals({
+      context: {},
+      sendStateless: (payload) => repeated.push(payload),
+    });
+    for (const payloads of [broadcasts, repeated])
+      expect(payloads.map((payload) => JSON.parse(payload).spreadMs)).toEqual([5_000, undefined]);
+  });
+
   test('emitServerInfo omits the branch when none was supplied', () => {
     broadcaster.emitServerInfo('server-instance');
     const payload = CC1ServerInfoPayloadSchema.parse(JSON.parse(broadcasts[0]));

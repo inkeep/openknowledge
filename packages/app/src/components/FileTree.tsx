@@ -4139,7 +4139,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const { uploadedCount, addedCount, uploadedTo, renames } = report;
     const fileCount = uploadedCount + addedCount;
     if (fileCount === 0) return;
-    emitDocumentsChanged(['files', 'backlinks', 'graph'], SIDEBAR_REFRESH_FOLLOWS_SERVER_SIGNAL);
+    emitDocumentsChanged(['files', 'backlinks', 'graph'], { dirs: [parentDir] });
     toast.show({
       title:
         addedCount > 0

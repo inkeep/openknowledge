@@ -1,9 +1,17 @@
 import { CC1_MAX_SCOPED_DIRECTORIES } from '@inkeep/openknowledge-core/schemas/cc1';
 import type { DerivedViewChannel } from '@/lib/cc1';
 import type { DocumentsChangedScope } from '@/lib/documents-events';
+import { subscribeToReturn } from '@/lib/return-refresh';
 
 export const DERIVED_VIEW_SIGNAL_INTERVAL_MS = 2_000;
 const FOLLOW_UP_SIGNAL_INTERVAL_MS = 300;
+
+const READ_ONLY_WHEN_SHOWN: ReadonlySet<DerivedViewChannel> = new Set([
+  'files',
+  'backlinks',
+  'graph',
+  'tags',
+]);
 
 type SignalScope = ReadonlySet<string> | 'unscoped';
 
@@ -15,8 +23,12 @@ interface ChannelSlot {
 }
 
 export interface DerivedViewSignalThrottle {
-  signal: (channel: DerivedViewChannel, dirs?: readonly string[]) => void;
+  signal: (channel: DerivedViewChannel, dirs?: readonly string[], spreadMs?: number) => void;
   dispose: () => void;
+}
+
+function waitsUntilShown(channel: DerivedViewChannel): boolean {
+  return READ_ONLY_WHEN_SHOWN.has(channel) && globalThis.document?.visibilityState === 'hidden';
 }
 
 function scopeOf(dirs: readonly string[] | undefined): SignalScope {
@@ -38,12 +50,25 @@ export function createDerivedViewSignalThrottle(
   let disposed = false;
 
   const fire = (channel: DerivedViewChannel, slot: ChannelSlot, scope: SignalScope): void => {
+    if (waitsUntilShown(channel)) {
+      slot.pending = mergeScopes(slot.pending, scope);
+      return;
+    }
     slot.lastEmittedAt = Date.now();
     emit([channel], scope === 'unscoped' ? undefined : { dirs: [...scope] });
   };
 
+  const stopWaiting = subscribeToReturn(() => {
+    for (const [channel, slot] of slots) {
+      const { pending } = slot;
+      if (pending === null || slot.timer !== null) continue;
+      slot.pending = null;
+      fire(channel, slot, pending);
+    }
+  });
+
   return {
-    signal(channel, dirs) {
+    signal(channel, dirs, spreadMs = 0) {
       if (disposed) return;
       let slot = slots.get(channel);
       if (slot === undefined) {
@@ -56,7 +81,8 @@ export function createDerivedViewSignalThrottle(
         slots.set(channel, slot);
       }
       const quietFor = Date.now() - slot.lastEmittedAt;
-      const wait = (slot.followUpDue ? FOLLOW_UP_SIGNAL_INTERVAL_MS : intervalMs) - quietFor;
+      const pause = slot.followUpDue ? FOLLOW_UP_SIGNAL_INTERVAL_MS : intervalMs;
+      const wait = Math.max(0, pause - quietFor) + Math.random() * spreadMs;
       if (slot.timer === null && wait <= 0) {
         slot.followUpDue = quietFor >= intervalMs;
         fire(channel, slot, scopeOf(dirs));
@@ -75,6 +101,7 @@ export function createDerivedViewSignalThrottle(
     },
     dispose() {
       disposed = true;
+      stopWaiting();
       for (const slot of slots.values()) {
         if (slot.timer !== null) clearTimeout(slot.timer);
       }

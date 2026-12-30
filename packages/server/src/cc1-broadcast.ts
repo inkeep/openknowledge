@@ -41,6 +41,10 @@ import { getLogger } from './runtime-logger.ts';
 
 export const CC1_DEBOUNCE_MS = 100;
 
+const SPREAD_FROM_CONNECTIONS = 50;
+const SPREAD_MS_PER_CONNECTION = 5;
+const MAX_SPREAD_MS = 10_000;
+
 const CONTENT_SIGNAL_INTERVAL_MS = 1_000;
 
 const MAX_DISK_ACK_SVS = 1000;
@@ -92,10 +96,25 @@ function audienceIds(audience: CC1Audience): Iterable<string> {
   return 'principalId' in audience ? [audience.principalId] : audience.principalIds;
 }
 
+const SPREAD_CHANNELS: ReadonlySet<DerivedViewChannel> = new Set([
+  'files',
+  'backlinks',
+  'graph',
+  'tags',
+  'local-targets',
+]);
+
+function refetchSpreadMs(channel: DerivedViewChannel, windows: number): number | undefined {
+  return windows < SPREAD_FROM_CONNECTIONS || !SPREAD_CHANNELS.has(channel)
+    ? undefined
+    : Math.min(MAX_SPREAD_MS, windows * SPREAD_MS_PER_CONNECTION);
+}
+
 function derivedViewPayload(
   channel: DerivedViewChannel,
   seq: number,
   dirs?: readonly string[],
+  spreadMs?: number,
 ): string {
   return JSON.stringify(
     CC1DerivedViewPayloadSchema.parse({
@@ -103,6 +122,7 @@ function derivedViewPayload(
       ch: channel,
       seq,
       ...(dirs === undefined ? {} : { dirs: [...dirs].sort() }),
+      ...(spreadMs === undefined ? {} : { spreadMs }),
     }),
   );
 }
@@ -248,6 +268,16 @@ export class CC1Broadcaster {
     this.hocuspocus = hocuspocus;
   }
 
+  private heldWindows: (() => number) | undefined;
+
+  countHeldWindows(count: () => number): void {
+    this.heldWindows = count;
+  }
+
+  private openWindows(joined: number): number {
+    return Math.max(joined, this.heldWindows?.() ?? 0);
+  }
+
   private folderChange: ((docs?: readonly string[]) => void) | undefined;
 
   onFolderChange(listener: (docs?: readonly string[]) => void): void {
@@ -350,7 +380,14 @@ export class CC1Broadcaster {
       this.seqs.set(channel, seq);
 
       doc.broadcastStateless(
-        derivedViewPayload(channel, seq, dirs),
+        derivedViewPayload(
+          channel,
+          seq,
+          dirs,
+          audience === undefined
+            ? refetchSpreadMs(channel, this.openWindows(doc.getConnectionsCount()))
+            : undefined,
+        ),
         audience === undefined
           ? undefined
           : (connection) => audienceAdmits(audience, subscriberPrincipal(connection)),
@@ -385,7 +422,16 @@ export class CC1Broadcaster {
     const principalId = subscriberPrincipal(subscriber);
     for (const [channel, audience] of this.signalledTo) {
       if (audience !== 'everyone' && !audienceAdmits(audience, principalId)) continue;
-      subscriber.sendStateless(derivedViewPayload(channel, this.seqs.get(channel) ?? 0));
+      subscriber.sendStateless(
+        derivedViewPayload(
+          channel,
+          this.seqs.get(channel) ?? 0,
+          undefined,
+          audience === 'everyone'
+            ? refetchSpreadMs(channel, this.openWindows(this.subscriberCount))
+            : undefined,
+        ),
+      );
     }
     for (const [documentPath, sv] of this.latestDiskAckSVs)
       subscriber.sendStateless(

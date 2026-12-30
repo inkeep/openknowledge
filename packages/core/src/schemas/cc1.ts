@@ -123,6 +123,7 @@ export const CC1DerivedViewPayloadSchema = z
     ch: DerivedViewChannelSchema,
     seq: z.number(),
     dirs: z.array(z.string()).max(CC1_MAX_SCOPED_DIRECTORIES).optional(),
+    spreadMs: z.number().int().positive().optional(),
   })
   .loose();
 export type CC1DerivedViewPayload = z.infer<typeof CC1DerivedViewPayloadSchema>;

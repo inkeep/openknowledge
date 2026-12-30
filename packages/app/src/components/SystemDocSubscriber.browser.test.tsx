@@ -386,3 +386,45 @@ test('a pause and a branch switch of a synced folder reach the window with the s
   expect(getFolderSync()).toEqual(switched);
   expect(page.refreshServerInfo).not.toHaveBeenCalled();
 });
+
+test('a window waits a random part of the time a signal names before it reads again', () => {
+  vi.useFakeTimers();
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  onTestFinished(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+  const heard: string[][] = [];
+  const channel = openSystemChannel();
+  channel.sync();
+  onTestFinished(subscribeToDocumentsChanged((channels) => heard.push(channels)));
+
+  channel.receive({ ch: 'files', spreadMs: 4_000 });
+  vi.advanceTimersByTime(1_000);
+  window.dispatchEvent(new Event('focus'));
+  vi.advanceTimersByTime(999);
+  expect(heard).toEqual([]);
+  vi.advanceTimersByTime(1);
+  expect(heard).toEqual([['files']]);
+});
+
+test('a hidden window reads files and links once it is shown, and hears everything else meanwhile', () => {
+  const heard: { channels: string[]; dirs: readonly string[] | undefined }[] = [];
+  const channel = openSystemChannel();
+  channel.sync();
+  onTestFinished(
+    subscribeToDocumentsChanged((channels, { dirs }) => heard.push({ channels, dirs })),
+  );
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  onTestFinished(() => visibility.mockRestore());
+  document.dispatchEvent(new Event('visibilitychange'));
+
+  channel.receive({ ch: 'files', dirs: ['notes'] });
+  channel.receive({ ch: 'files', dirs: ['plans'] });
+  channel.receive({ ch: 'comments' });
+  expect(heard).toEqual([{ channels: ['comments'], dirs: undefined }]);
+
+  visibility.mockReturnValue('visible');
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(heard.slice(1)).toEqual([{ channels: ['files'], dirs: ['notes', 'plans'] }]);
+});
