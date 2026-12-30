@@ -17,8 +17,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { useTheme } from 'next-themes';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type RefObject, useEffect, useId, useRef, useState } from 'react';
 import { emitStartComment } from '@/comments/thread-bus';
 import { canStartCommentAgents } from '@/comments/use-mentionable-agents';
 import { CopyButton } from '@/components/copy/CopyButton';
@@ -79,6 +78,7 @@ const PLAIN_TEXT = 'plaintext';
 function EditPreview(props: { header: string; content: string; authoredContent: string }) {
   const { t } = useLingui();
   const { frameRef, reset, bar } = usePreviewLinks();
+  const postTheme = usePreviewTheme(frameRef, true);
   return (
     <div className="flex size-full flex-col">
       <div className="min-h-24 flex-1">
@@ -88,6 +88,7 @@ function EditPreview(props: { header: string; content: string; authoredContent: 
           {...props}
           frameRef={frameRef}
           onFrameReset={reset}
+          onLoad={postTheme}
         />
       </div>
       {bar}
@@ -99,6 +100,20 @@ function readAppTheme(): PreviewTheme {
   return typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
     ? 'dark'
     : 'light';
+}
+
+function postPreviewTheme(frame: HTMLIFrameElement | null) {
+  frame?.contentWindow?.postMessage(buildPreviewThemeMessage(readAppTheme()), '*');
+}
+
+function usePreviewTheme(frame: RefObject<HTMLIFrameElement | null>, active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    const postTheme = () => postPreviewTheme(frame.current);
+    postTheme();
+    return subscribeColorThemeEpoch(postTheme);
+  }, [active, frame]);
+  return () => postPreviewTheme(frame.current);
 }
 
 function useCursorInside(editor: NodeViewProps['editor'], getPos: NodeViewProps['getPos']) {
@@ -135,10 +150,6 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
     blocked: PreviewBlockedRequest[];
     truncated: boolean;
   } | null>(null);
-  const { resolvedTheme } = useTheme();
-  const appTheme: PreviewTheme =
-    resolvedTheme === 'dark' || resolvedTheme === 'light' ? resolvedTheme : readAppTheme();
-  const [bakedTheme] = useState<PreviewTheme>(readAppTheme);
   const brain = useShownBrain();
   function previewProps(html: string) {
     const origin = brain?.kind === 'lone-file' ? undefined : localPageServer(brain)?.origin;
@@ -148,7 +159,7 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
       origin,
     );
     return {
-      header: buildPreviewIframeHeader(bakedTheme, undefined, localMediaOrigin),
+      header: buildPreviewIframeHeader(readAppTheme(), undefined, localMediaOrigin),
       content,
       authoredContent: html,
     };
@@ -207,14 +218,7 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
   if (!editable && settingsOpen) setSettingsOpen(false);
   const cursorInside = useCursorInside(editor, getPos);
 
-  useEffect(() => {
-    if (!previewActive) return;
-    const postTheme = () => {
-      previewFrameRef.current?.contentWindow?.postMessage(buildPreviewThemeMessage(appTheme), '*');
-    };
-    postTheme();
-    return subscribeColorThemeEpoch(postTheme);
-  }, [appTheme, previewActive, previewFrameRef]);
+  const postTheme = usePreviewTheme(previewFrameRef, previewActive);
 
   useEffect(() => {
     function onMessage(e: MessageEvent) {
@@ -316,12 +320,7 @@ export function CodeBlockView({ node, updateAttributes, editor, getPos, selected
               reset();
               setBlockedRequests(null);
             }}
-            onLoad={() => {
-              previewFrameRef.current?.contentWindow?.postMessage(
-                buildPreviewThemeMessage(appTheme),
-                '*',
-              );
-            }}
+            onLoad={postTheme}
           />
           {editable ? (
             <ResizeHandles

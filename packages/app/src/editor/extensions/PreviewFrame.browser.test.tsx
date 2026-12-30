@@ -82,6 +82,46 @@ describe('PreviewFrame document hand-off', () => {
     }
   });
 
+  test('returning to Default replaces the palette present when the preview opened', async ({
+    signal,
+  }) => {
+    const frameRef: { current: HTMLIFrameElement | null } = { current: null };
+    const defaultChart = getComputedStyle(document.documentElement)
+      .getPropertyValue('--chart-1')
+      .trim();
+    let colors: unknown;
+    window.addEventListener(
+      'message',
+      (event) => {
+        if (event.source === frameRef.current?.contentWindow && event.data?.chartColors)
+          colors = event.data.chartColors;
+      },
+      { signal },
+    );
+    renderWithI18n(
+      <PreviewFrame
+        frameRef={frameRef}
+        header={buildPreviewIframeHeader('light', {
+          paletteActive: true,
+          readToken: (name) => (name === '--chart-1' ? '#bd93f9' : null),
+        })}
+        title="HTML preview"
+        onLoad={() =>
+          frameRef.current?.contentWindow?.postMessage(
+            { okPreviewTheme: 'light', okPreviewTokens: {} },
+            '*',
+          )
+        }
+        content={`<script>
+          const chart = () => getComputedStyle(document.documentElement).getPropertyValue('--chart-1').trim();
+          const initial = chart();
+          addEventListener('message', () => parent.postMessage({chartColors: [initial, chart()]}, '*'));
+        </script>`}
+      />,
+    );
+    await expect.poll(() => colors, { timeout: 5_000 }).toEqual(['#bd93f9', defaultChart]);
+  });
+
   test('inline author code cannot obtain the private press port from the handoff event', async () => {
     let exposed: boolean | undefined;
     const report = (event: MessageEvent) => {

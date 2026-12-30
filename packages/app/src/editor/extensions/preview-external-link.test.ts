@@ -78,7 +78,13 @@ describe('preview link bootstrap', () => {
     const script = buildPreviewIframeHeader('light').match(/<script>([\s\S]*?)<\/script>/)?.[1];
     if (!script) throw new Error('Missing bootstrap');
     new Function('document', 'parent', 'location', 'addEventListener', script)(
-      { baseURI, readyState: 'loading', documentElement: {}, addEventListener },
+      {
+        baseURI,
+        readyState: 'loading',
+        documentElement: {},
+        addEventListener,
+        querySelector: () => null,
+      },
       { postMessage },
       { href: baseURI },
       vi.fn(),

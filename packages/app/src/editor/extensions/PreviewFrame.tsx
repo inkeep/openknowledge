@@ -29,7 +29,8 @@ interface PreviewFrameProps {
 }
 
 export function PreviewFrame(props: PreviewFrameProps) {
-  return <GuardedPreviewFrame key={props.header + props.content} {...props} />;
+  const key = JSON.stringify([props.authoredContent, props.content]);
+  return <GuardedPreviewFrame key={key} {...props} />;
 }
 
 function GuardedPreviewFrame({

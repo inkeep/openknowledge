@@ -88,24 +88,15 @@ export function moveBlockUp(
   if (!block) return false;
 
   const { from, to } = block;
-  if (from === 0) return false;
-
-  const $above = state.doc.resolve(from - 1);
-  if ($above.depth === 0) return false;
-
-  const aboveFrom = $above.before(1);
-  const movingNode = state.doc.slice(from, to).content;
-  const aboveNode = state.doc.slice(aboveFrom, from).content;
-
+  const above = state.doc.resolve(from).nodeBefore;
+  if (!above) return false;
   if (!dispatch) return true;
 
-  const tr = state.tr;
-  tr.replaceWith(aboveFrom, to, movingNode.append(aboveNode));
-
-  const cursor = tr.doc.resolve(state.selection.from - aboveNode.size);
+  const moving = state.doc.slice(from, to).content;
+  const tr = state.tr.replaceWith(from - above.nodeSize, to, moving.addToEnd(above));
+  const cursor = tr.doc.resolve(state.selection.from - above.nodeSize);
   tr.setSelection(TextSelection.near(cursor));
-  tr.scrollIntoView();
-  dispatch(tr);
+  dispatch(tr.scrollIntoView());
   return true;
 }
 
@@ -119,24 +110,15 @@ export function moveBlockDown(
   if (!block) return false;
 
   const { from, to } = block;
-  if (to >= state.doc.content.size) return false;
-
-  const $below = state.doc.resolve(to + 1);
-  if ($below.depth === 0) return false;
-
-  const belowTo = $below.after(1);
-  const movingNode = state.doc.slice(from, to).content;
-  const belowNode = state.doc.slice(to, belowTo).content;
-
+  const below = state.doc.resolve(to).nodeAfter;
+  if (!below) return false;
   if (!dispatch) return true;
 
-  const tr = state.tr;
-  tr.replaceWith(from, belowTo, belowNode.append(movingNode));
-
-  const cursor = tr.doc.resolve(state.selection.from + belowNode.size);
+  const moving = state.doc.slice(from, to).content;
+  const tr = state.tr.replaceWith(from, to + below.nodeSize, moving.addToStart(below));
+  const cursor = tr.doc.resolve(state.selection.from + below.nodeSize);
   tr.setSelection(TextSelection.near(cursor));
-  tr.scrollIntoView();
-  dispatch(tr);
+  dispatch(tr.scrollIntoView());
   return true;
 }
 

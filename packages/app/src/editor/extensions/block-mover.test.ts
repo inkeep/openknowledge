@@ -59,6 +59,15 @@ describe('keyboard block movement', () => {
     },
   );
 
+  test.each([
+    ['up', moveBlockUp, 'B', 'Top\n\nA\n\nB\n\n---\n'],
+    ['down', moveBlockDown, 'A', 'Top\n\n---\n\nA\n\nB\n'],
+  ])('moves a paragraph %s past a divider', (_way, command, moved, expected) => {
+    const next = run(stateAt('Top\n\nA\n\n---\n\nB\n', moved), command);
+    expect(movedMarkdown(next)).toBe(expected);
+    expect(next.selection.$from.parent.textContent).toBe(moved);
+  });
+
   test('leaves the first and the last block of a page where they are', () => {
     expect(moveBlockUp(stateAt(PAGE, 'A'), undefined)).toBe(false);
     expect(moveBlockDown(stateAt(PAGE, 'C'), undefined)).toBe(false);

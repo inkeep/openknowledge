@@ -16,6 +16,7 @@ function evalBootstrap() {
   const postMessage = vi.fn((_msg: unknown, _origin?: string) => {});
   const documentStub = {
     documentElement: { classList: { add() {}, remove() {} } },
+    querySelector: () => null,
     readyState: 'complete',
     addEventListener() {},
     body: {},

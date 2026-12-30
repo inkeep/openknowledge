@@ -48,3 +48,51 @@ test('an html preview runs in the frame page of the app, apart from it, sizes it
     rmSync(contentAssets, { recursive: true, force: true });
   }
 });
+
+test('open previews follow the page into dark mode without clearing form fields', async ({
+  page,
+  api,
+}) => {
+  const name = `preview-colors-${randomUUID()}`;
+  const markdown = [
+    '```html preview',
+    '<label style="color:var(--foreground);background:var(--chart-1)">Sales<input></label>',
+    '```',
+  ].join('\n');
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+  await api.seedDocs([{ name, markdown }]);
+  await page.goto(`/#/${name}.md`);
+  await waitForActiveProviderSynced(page);
+  const inline = page.frameLocator('.ok-codeblock-preview iframe');
+  const field = inline.getByRole('textbox', { name: 'Sales' });
+  await field.click();
+  await field.fill('42');
+  await page.locator('.ok-codeblock').hover();
+  await page.getByRole('button', { name: 'Edit source' }).click();
+  const dialog = page.getByRole('dialog').frameLocator('iframe');
+  const draft = dialog.getByRole('textbox', { name: 'Sales' });
+  await draft.click();
+  await draft.fill('51');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForFunction(() => {
+    const root = document.documentElement;
+    return root.classList.contains('dark') && root.getAnimations().length === 0;
+  });
+  const colors = await page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return ['--foreground', '--chart-1'].map((token) => style.getPropertyValue(token).trim());
+  });
+  for (const frame of [inline, dialog]) {
+    await expect
+      .configure({ soft: true })
+      .poll(() =>
+        frame.locator('label').evaluate((label) => {
+          const style = getComputedStyle(label);
+          return [style.color, style.backgroundColor];
+        }),
+      )
+      .toEqual(colors);
+  }
+  await expect.soft(field).toHaveValue('42');
+  await expect.soft(draft).toHaveValue('51');
+});

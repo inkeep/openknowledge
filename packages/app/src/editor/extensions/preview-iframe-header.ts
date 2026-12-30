@@ -104,12 +104,14 @@ function themeDecls(theme: PreviewTheme): string {
 function themeTokenStyle(env: PreviewTokenEnv | null): string {
   const live = readLivePreviewTokens(env);
   const liveBlock =
-    live && Object.keys(live).length > 0 ? `\n:root,:root.dark{${renderTokenDecls(live)}}` : '';
+    live && Object.keys(live).length > 0
+      ? `<style data-preview-palette>:root,:root.dark{${renderTokenDecls(live)}}</style>`
+      : '';
   return `<style>
 :root{${themeDecls('light')};color-scheme:light}
-:root.dark{${themeDecls('dark')};color-scheme:dark}${liveBlock}
+:root.dark{${themeDecls('dark')};color-scheme:dark}
 body{background:var(--background);color:var(--foreground)}
-</style>`;
+</style>${liveBlock}`;
 }
 
 function previewBootstrapScript(theme: PreviewTheme): string {
@@ -117,6 +119,7 @@ function previewBootstrapScript(theme: PreviewTheme): string {
   return (
     `<script>(function(){` +
     `var d=document.documentElement;${initialClass}` +
+    `var palette=document.querySelector('style[data-preview-palette]');` +
     `var applied=[];` +
     `addEventListener('message',function(e){` +
     `if(e.source!==parent)return;` +
@@ -125,6 +128,7 @@ function previewBootstrapScript(theme: PreviewTheme): string {
     `else if(t==='light'){d.classList.remove('dark');}` +
     `var k=e&&e.data&&e.data.${PREVIEW_TOKENS_MESSAGE_KEY};` +
     `if(k){` +
+    `if(palette){palette.remove();palette=null;}` +
     `for(var i=0;i<applied.length;i++){if(!(applied[i] in k)){try{d.style.removeProperty(applied[i]);}catch(_e){}}}` +
     `applied=[];` +
     `for(var n in k){applied.push(n);try{d.style.setProperty(n,k[n]);}catch(_e){}}` +
