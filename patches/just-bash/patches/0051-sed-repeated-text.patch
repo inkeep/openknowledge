@@ -1,0 +1,431 @@
+diff --git a/packages/just-bash/src/commands/sed/checked-pattern.ts b/packages/just-bash/src/commands/sed/checked-pattern.ts
+index aa9b77ea..c4eb4de2 100644
+--- a/packages/just-bash/src/commands/sed/checked-pattern.ts
++++ b/packages/just-bash/src/commands/sed/checked-pattern.ts
+@@ -1,5 +1,6 @@
+ import { compilePattern } from "../../regex/user-regex.js";
+ import type { CheckedPattern } from "./sed-regex.js";
++import type { SedState } from "./types.js";
+ 
+ const WORD_START = 1;
+ const WORD_END = 2;
+@@ -17,7 +18,7 @@ export const assertions: ReadonlyMap<string, string> = new Map([
+   ["$", "$"],
+ ]);
+ 
+-function wordInput(text: string) {
++function wordInput(text: string, step: () => void) {
+   const edges = new Uint8Array(text.length + 2).fill(NO_BOUNDARY);
+   for (const word of text.matchAll(/[\p{Alphabetic}\p{Nd}_]+/gu)) {
+     const start = word.index + 1;
+@@ -28,14 +29,12 @@ function wordInput(text: string) {
+   }
+   edges[1] |= TEXT_START;
+   edges[text.length + 1] |= TEXT_END;
+-  let remaining = 12 * text.length + 4096;
+   const line = {
+     endPos: () => text.length + 1,
+     canCheckPrefix: () => false,
+     context: (pos: number) => edges[pos],
+     step(pos: number) {
+-      if (--remaining < 0)
+-        throw new SyntaxError("too much overlapping text to check for a match");
++      step();
+       const code = text.codePointAt(pos - 1);
+       return code === undefined ? -8 : (code << 3) | (code > 0xffff ? 2 : 1);
+     },
+@@ -53,19 +52,95 @@ function wordInput(text: string) {
+   };
+ }
+ 
+-function upper(text: string | undefined) {
+-  return text?.replace(/./gu, (char) => {
++function upper(text: string) {
++  return text.replace(/./gu, (char) => {
+     const mapped = char.toUpperCase();
+     return mapped.length === char.length ? mapped : char;
+   });
+ }
+ 
++function* repeatedText(
++  pair: NonNullable<CheckedPattern["pair"]>,
++  input: string,
++  ignoreCase: boolean,
++  step: () => void,
++  charge: (cost: number) => void,
++) {
++  const text = ignoreCase ? upper(input) : input;
++  const separator = ignoreCase ? upper(pair.separator) : pair.separator;
++  const width = separator.length;
++  const separators = new Map<number, number[]>();
++  let scanned = text.indexOf(separator);
++  let index = 0;
++  while (index < text.length) {
++    step();
++    const middle = (index + text.length - width) / 2;
++    while (scanned >= 0 && scanned <= middle) {
++      charge(width);
++      const first = text.charCodeAt(scanned + width);
++      const positions = separators.get(first);
++      if (positions) positions.push(scanned);
++      else separators.set(first, [scanned]);
++      scanned = text.indexOf(separator, scanned + 1);
++    }
++    const positions = separators.get(text.charCodeAt(index));
++    let split = -1;
++    if (
++      pair.empty &&
++      (!pair.atEnd || index === middle) &&
++      index + width <= text.length &&
++      text[index] === separator[0]
++    ) {
++      charge(width);
++      if (text.startsWith(separator, index)) split = index;
++    }
++    if (positions) {
++      for (let i = positions.length - 1; i >= 0; i--) {
++        const at = positions[i];
++        if (at <= index || (pair.atEnd && at !== middle)) break;
++        let left = index;
++        while (left < at) {
++          step();
++          if (text[left] !== text[at + width + left - index]) break;
++          left++;
++        }
++        if (left === at) {
++          split = at;
++          break;
++        }
++      }
++    }
++    if (split >= 0) {
++      const end = split + width + split - index;
++      yield {
++        index,
++        text: input.slice(index, end),
++        groups: [input.slice(index, split)],
++      };
++      index = end;
++    } else {
++      index += (text.codePointAt(index) ?? 0) > 0xffff ? 2 : 1;
++    }
++    if (pair.anchored) return;
++  }
++}
++
+ export function* checkedMatches(
+   pattern: CheckedPattern,
+-  input: string,
++  { patternSpace: input, matchBudget }: SedState,
+   ignoreCase: boolean,
+ ): Generator<{ index: number; text: string; groups: string[] }> {
+   const { groups, checks } = pattern;
++  let remaining = pattern.strict ? 12 * input.length + 4096 : Infinity;
++  const charge = (cost: number) => {
++    matchBudget.remaining -= cost;
++    if (matchBudget.remaining < 0 || remaining < 0)
++      throw new SyntaxError("too much overlapping text to check for a match");
++  };
++  const step = () => {
++    remaining--;
++    charge(1);
++  };
+   const source = ignoreCase
+     ? pattern.source.replace(/\\\\|\\p\{(?:Lowercase|Uppercase)\}/g, (token) =>
+         token === "\\\\" ? token : "\\p{Alphabetic}",
+@@ -79,10 +154,23 @@ export function* checkedMatches(
+       (differentFold.test(input) && /[ikåßθωΐΰﬆ[]/iu.test(source)))
+   )
+     throw new SyntaxError("cannot determine case-insensitive match");
++  const { pair } = pattern;
++  if (
++    pair &&
++    !(
++      ignoreCase &&
++      pair.separator.toUpperCase().length !== pair.separator.length
++    ) &&
++    !(source.includes("\\p{M}*") && /\p{M}/u.test(input))
++  )
++    return yield* repeatedText(pair, input, ignoreCase, step, charge);
+   const flags = ignoreCase ? "is" : "s";
+   const regex = compilePattern(source, flags, undefined, "longest");
+-  if (!pattern.hasAssertions && !regex.test(input)) return;
+-  const line = wordInput(input);
++  if (!pattern.hasAssertions) {
++    charge(input.length);
++    if (!regex.test(input)) return;
++  }
++  const line = wordInput(input, step);
+   let lazy: typeof regex | undefined;
+   let start = 0;
+   while (start <= input.length) {
+@@ -107,7 +195,12 @@ export function* checkedMatches(
+         const original = group(expected);
+         const copy = group(capture);
+         if (original === copy) return true;
+-        if (ignoreCase) return upper(original) === upper(copy);
++        if (ignoreCase)
++          return (
++            original !== undefined &&
++            copy !== undefined &&
++            upper(original) === upper(copy)
++          );
+         if (original && !input.startsWith(original, at))
+           unequalPrefix = capture * 2 + 1;
+         return false;
+diff --git a/packages/just-bash/src/commands/sed/executor.ts b/packages/just-bash/src/commands/sed/executor.ts
+index e53484bc..1927069b 100644
+--- a/packages/just-bash/src/commands/sed/executor.ts
++++ b/packages/just-bash/src/commands/sed/executor.ts
+@@ -30,10 +30,12 @@ const DEFAULT_MAX_ITERATIONS = 10000;
+ 
+ export function createInitialState(
+   totalLines: number,
++  matchBudget: SedState["matchBudget"],
+   filename?: string,
+   rangeStates?: Map<AddressRange, import("./types.js").RangeState>,
+ ): SedState {
+   return {
++    matchBudget,
+     patternSpace: "",
+     holdSpace: "",
+     lineNumber: 0,
+@@ -96,7 +98,7 @@ function matchesAddress(address: SedAddress, state: SedState): boolean {
+       address.ignoreCase,
+     );
+     if (typeof pattern !== "string")
+-      return !checkedMatches(pattern, line, ignoreCase).next().done;
++      return !checkedMatches(pattern, state, ignoreCase).next().done;
+     return createUserRegex(pattern, ignoreCase ? "i" : "").test(line);
+   }
+   return false;
+@@ -155,9 +157,10 @@ function isInRange(range: AddressRange | undefined, state: SedState): boolean {
+   return range.negated ? !selected : selected;
+ }
+ 
+-function* matches(pattern: SedPattern, input: string, ignoreCase: boolean) {
++function* matches(pattern: SedPattern, state: SedState, ignoreCase: boolean) {
+   if (typeof pattern !== "string")
+-    return yield* checkedMatches(pattern, input, ignoreCase);
++    return yield* checkedMatches(pattern, state, ignoreCase);
++  const input = state.patternSpace;
+   const regex = createUserRegex(pattern, ignoreCase ? "gi" : "g");
+   for (let match = regex.exec(input); match; match = regex.exec(input)) {
+     yield { index: match.index, text: match[0], groups: match.slice(1) };
+@@ -165,11 +168,12 @@ function* matches(pattern: SedPattern, input: string, ignoreCase: boolean) {
+ }
+ 
+ function substitute(
+-  input: string,
++  state: SedState,
+   { pattern, ignoreCase }: NonNullable<SedState["lastPattern"]>,
+   cmd: SubstituteCommand,
+   maxLen: number,
+ ): string | undefined {
++  const input = state.patternSpace;
+   const result = createStringBuilder();
+   let totalLen = 0;
+   const appendChecked = (chunk: string): void => {
+@@ -186,7 +190,7 @@ function substitute(
+   let previousEnd = -1;
+   let copied = 0;
+   const first = cmd.nthOccurrence ?? 1;
+-  for (const match of matches(pattern, input, ignoreCase)) {
++  for (const match of matches(pattern, state, ignoreCase)) {
+     const empty = match.text.length === 0;
+     const skip = empty && match.index === previousEnd;
+     if (!skip) occurrence++;
+@@ -418,7 +422,7 @@ function executeCommand(
+   switch (cmd.type) {
+     case "substitute": {
+       const output = substitute(
+-        state.patternSpace,
++        state,
+         usePattern(state, cmd.pattern, cmd.ignoreCase),
+         cmd,
+         limits?.maxStringLength ?? 0,
+diff --git a/packages/just-bash/src/commands/sed/sed-regex.ts b/packages/just-bash/src/commands/sed/sed-regex.ts
+index d2360e08..3236765f 100644
+--- a/packages/just-bash/src/commands/sed/sed-regex.ts
++++ b/packages/just-bash/src/commands/sed/sed-regex.ts
+@@ -99,6 +99,12 @@ export interface CheckedPattern {
+   branch: boolean;
+   hasAssertions: boolean;
+   wordRepeats: number[];
++  pair?: {
++    anchored: boolean;
++    empty: boolean;
++    separator: string;
++    atEnd: boolean;
++  };
+ }
+ 
+ export type SedPattern = string | CheckedPattern;
+@@ -115,6 +121,23 @@ function quantifierKind(token = "") {
+   return token;
+ }
+ 
++function literalSeparator(text: string) {
++  const atom =
++    /\\x([0-9a-fA-F]{2})|\\([nrt]|[^\w<>])|\[([^\\^\]])\]|([^\\^$.*+?()[\]{}|])/uy;
++  let separator = "";
++  while (atom.lastIndex < text.length) {
++    const match = atom.exec(text);
++    if (!match) return;
++    const [, hex, escaped, single, plain] = match;
++    if (hex) separator += String.fromCharCode(Number.parseInt(hex, 16));
++    else if (escaped === "n") separator += "\n";
++    else if (escaped === "t") separator += "\t";
++    else if (escaped === "r") separator += "\r";
++    else separator += escaped ?? single ?? plain;
++  }
++  return separator;
++}
++
+ function checkedPattern(tokens: string[], strict: boolean): CheckedPattern {
+   let source = "";
+   let captures = 0;
+@@ -176,7 +199,20 @@ function checkedPattern(tokens: string[], strict: boolean): CheckedPattern {
+     }
+     source += token;
+   }
++  const pair =
++    checks.length === 1 &&
++    /^(\^)?\(\.([*+])\)(.+)\\1(\$)?$/s.exec(tokens.join(""));
++  const separator = pair && literalSeparator(pair[3]);
+   return {
++    pair:
++      pair && separator
++        ? {
++            anchored: !!pair[1],
++            empty: pair[2] === "*",
++            separator,
++            atEnd: !!pair[4],
++          }
++        : undefined,
+     strict,
+     source,
+     groups,
+@@ -490,6 +526,8 @@ export function normalizeForJs(raw: string, extended = true): SedPattern {
+     ) {
+       const escaped = pattern[++i];
+       if (!checked && /[<>1-9]/.test(escaped)) throw unsupportedBesideChecks();
++      if (inBracket && /[1-9]/.test(escaped) && !/[0-7]/.test(pattern[i + 1]))
++        result += "\\";
+       result += `\\${escaped}`;
+     } else if (!inBracket && pattern[i] === "{" && pattern[i + 1] === ",") {
+       // Found {,n} pattern - convert to {0,n}
+diff --git a/packages/just-bash/src/commands/sed/sed.patterns.test.ts b/packages/just-bash/src/commands/sed/sed.patterns.test.ts
+index 1d4071a3..aaf96039 100644
+--- a/packages/just-bash/src/commands/sed/sed.patterns.test.ts
++++ b/packages/just-bash/src/commands/sed/sed.patterns.test.ts
+@@ -127,22 +127,32 @@ describe("sed pattern matches", () => {
+     );
+   });
+ 
+-  it("saves earlier pages and names the line where a repeat is uncertain", async () => {
++  it("saves earlier pages and selected lines and names the line where a repeat is uncertain", async () => {
+     const bash = new Bash({
+-      files: { "/a": "sky\n", "/b": "one\ntwo\nred red blue\n" },
++      files: { "/a": "sky\n", "/b": "one\ntwo\naaa\n", "/hits": "kept\n" },
+     });
+     const result = await bash.exec(
+-      "sed -i -E -e '1w /hits' -e 's/sky/cloud/;s/(.*) \\1/X/' /a /b",
++      "sed -i -E -e '1w /hits' -e 's/sky/cloud/;s/(aa|a)\\1/X/' /a /b",
+     );
+     expect(result).toMatchObject({
+       exitCode: 1,
+       stderr: "sed: /b: line 3: cannot determine the longest match\n",
+     });
+     expect(await bash.readFile("/a")).toBe("cloud\n");
+-    expect(await bash.readFile("/b")).toBe("one\ntwo\nred red blue\n");
++    expect(await bash.readFile("/b")).toBe("one\ntwo\naaa\n");
+     expect(await bash.readFile("/hits")).toBe("sky\n");
+   });
+ 
++  it("looks for the longer alternative at every place of a long line", async () => {
++    const bash = new Bash({
++      files: { "/a": "abz\n", "/b": "a".repeat(512) },
++    });
++    const result = await bash.exec("sed -Ei 's/a|a.*z/X/g' /a /b");
++    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
++    expect(await bash.readFile("/a")).toBe("X\n");
++    expect(await bash.readFile("/b")).toBe("X".repeat(512));
++  });
++
+   it("stops on the page where case folding could change a word", async () => {
+     const bash = new Bash({ files: { "/a": "k\n", "/b": "K\n" } });
+     const result = await bash.exec("sed -i 's/\\<k\\>/X/I' /a /b");
+diff --git a/packages/just-bash/src/commands/sed/sed.test.ts b/packages/just-bash/src/commands/sed/sed.test.ts
+index 06a58596..bb79d1c7 100644
+--- a/packages/just-bash/src/commands/sed/sed.test.ts
++++ b/packages/just-bash/src/commands/sed/sed.test.ts
+@@ -458,7 +458,7 @@ describe("sed command", () => {
+       "0!s/one/1/",
+       "s/(one)/[\\1]/",
+       "s/\\<\\(.*\\)\\1/1/",
+-      "/\\(.*\\)n\\1/d",
++      "/\\(.*\\)n\\+\\1/d",
+     ])("refuses %s before it changes a file", async (script) => {
+       const env = new Bash({ files: { "/a": "one\ntwo\n" } });
+       const result = await env.exec(`sed -i '1w /w\n${script}' /a`);
+@@ -471,6 +471,14 @@ describe("sed command", () => {
+       expect(await env.fs.exists("/w")).toBe(false);
+     });
+ 
++    it("matches an empty copy on both sides of a literal letter", async () => {
++      const env = new Bash({ files: { "/a": "one\ntwo\n" } });
++      const result = await env.exec("sed -i '1w /w\n/\\(.*\\)n\\1/d' /a");
++      expect(result).toMatchObject({ exitCode: 0, stderr: "" });
++      expect(await env.readFile("/a")).toBe("two\n");
++      expect(await env.readFile("/w")).toBe("one\n");
++    });
++
+     it.each([
+       "s/one/1/d",
+       "s/one/1/gz",
+diff --git a/packages/just-bash/src/commands/sed/sed.ts b/packages/just-bash/src/commands/sed/sed.ts
+index a1df5cb2..dc24f964 100644
+--- a/packages/just-bash/src/commands/sed/sed.ts
++++ b/packages/just-bash/src/commands/sed/sed.ts
+@@ -77,6 +77,7 @@ Addresses:
+ };
+ 
+ interface SedRun {
++  matchBudget: SedState["matchBudget"];
+   writtenFiles: Set<string>;
+   writeError?: string;
+ }
+@@ -194,7 +195,7 @@ async function processContent(
+ 
+   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+     const state: SedState = {
+-      ...createInitialState(totalLines, filename, rangeStates),
++      ...createInitialState(totalLines, run.matchBudget, filename, rangeStates),
+       patternSpace: lines[lineIndex],
+       holdSpace: holdSpace,
+       lastPattern,
+@@ -493,7 +494,10 @@ export const sedCommand: RuntimeCommand = {
+       };
+     }
+ 
+-    const run: SedRun = { writtenFiles: new Set() };
++    const run: SedRun = {
++      matchBudget: { remaining: 160_000_000 },
++      writtenFiles: new Set(),
++    };
+     const readInput = (path: string) =>
+       withDefenseContext("input file read", () => ctx.fs.readFile(path));
+     const processInput = (content: string, filename?: string) =>
+diff --git a/packages/just-bash/src/commands/sed/types.ts b/packages/just-bash/src/commands/sed/types.ts
+index 1a57caf2..bf20c412 100644
+--- a/packages/just-bash/src/commands/sed/types.ts
++++ b/packages/just-bash/src/commands/sed/types.ts
+@@ -291,6 +291,7 @@ export type SedCommand =
+ type SedOutput = string | ReadFileCommand | ReadFileLineCommand;
+ 
+ export interface SedState {
++  matchBudget: { remaining: number };
+   patternSpace: string;
+   holdSpace: string;
+   lineNumber: number;

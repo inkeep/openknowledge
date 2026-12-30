@@ -203,9 +203,9 @@
     },
     {
       "file": "patches/0034-grep-options.patch",
-      "source": "adapted from #620 for grouped short options and separate glob arguments, with local handling of recursive searches without paths, links under -R and binary reads that fail with EILSEQ",
+      "source": "adapted from #620 for grouped short options and separate glob arguments, with local handling of recursive searches without paths, links under -r and -R and binary reads that fail with EILSEQ",
       "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/620",
-      "dropWhen": "upstream grep honors -H, -I and -s and their long forms, counts a file it can't decode as one without a match under -I, takes values after grouped flags and separate glob options and reads a count like 1x as the number at its front and -m without a number as no limit, saying so on stderr, refuses other counts that aren't numbers, reads files behind symbolic links under -R and reports a link that leads nowhere, searches the working directory with -r when it has neither a path nor input (the rule rg follows), reports a missing path under -r, and names standard input under -l and -L"
+      "dropWhen": "upstream grep honors -H, -I and -s and their long forms, counts a file it can't decode as one without a match under -I, takes values after grouped flags and separate glob options and reads a count like 1x as the number at its front and -m without a number as no limit, saying so on stderr, refuses other counts that aren't numbers, follows only command-line symbolic links under -r, reads files behind symbolic links under -R and reports a link that leads nowhere, searches the working directory with -r when it has neither a path nor input (the rule rg follows), reports a missing path under -r, and names standard input under -l and -L"
     },
     {
       "file": "patches/0035-ls-current-folder-date.patch",
@@ -290,6 +290,30 @@
       "source": "this queue; cd, pushd, the file tests -f, -d, -r, -w and -x, and the check that a redirect target is no folder ask the filesystem for the kind and mode of a path through an optional statKind, so a filesystem that has to look up sizes and dates can answer without them; -s says no for a file that goes away while it looks",
       "upstreamPr": null,
       "dropWhen": "upstream cd, pushd, those file tests and redirects do not read a path's size or date from a filesystem that offers the kind without them, and -s says no when stat finds nothing"
+    },
+    {
+      "file": "patches/0049-sed-words.patch",
+      "source": "this queue; sed reads Unicode word boundaries and word characters in addresses and substitutions",
+      "upstreamPr": null,
+      "dropWhen": "upstream sed uses the same letters for \\b, \\B, \\w and \\W as for \\< and \\>, while a missing replacement group in an otherwise ordinary pattern can still mean empty text"
+    },
+    {
+      "file": "patches/0050-sed-alternatives.patch",
+      "source": "this queue; sed chooses the longest alternative at the first position it can match",
+      "upstreamPr": null,
+      "dropWhen": "upstream sed replaces a complete longer alternative even when its prefix comes first in a basic or extended expression, including when a substitution reuses an address"
+    },
+    {
+      "file": "patches/0051-sed-repeated-text.patch",
+      "source": "this queue. Compare repeated phrases directly and bound the work of longest-match searches",
+      "upstreamPr": null,
+      "dropWhen": "upstream sed finds the earliest, longest repeated phrase across a literal separator with or without anchors, continues after a definite miss, bounds overlapping matches across the command and treats a single escaped digit inside brackets as a backslash or the digit"
+    },
+    {
+      "file": "patches/0052-sed-letter-classes.patch",
+      "source": "this queue; sed finds Latin terms beside other scripts and keeps combining marks with named letter classes and Unicode letter ranges",
+      "upstreamPr": null,
+      "dropWhen": "upstream sed uses Unicode letters for alpha, alnum, upper, lower and word in basic and extended expressions, treats a change between Latin letters, digits or underscore and other letters as both a word end and a word start, keeps marks with named letter classes and Unicode letter ranges even in back-references, matches marks individually in lists and negated classes and routes a single escaped digit in brackets through the rule in 0051"
     }
   ]
 }

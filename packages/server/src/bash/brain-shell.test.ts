@@ -569,7 +569,7 @@ describe('shell commands behave as bash does', () => {
   test.each([
     ["sed -E 's/^|$/x/g'", 'é\n山\n🌍\n', 'xéx\nx山x\nx🌍x\n'],
     ["sed -E 's/^|a/X/g'", 'éa\n', 'XéX\n'],
-    ["sed -E 's/^|[^a-z]/_/g'", 'éaé\n', '_éa_\n'],
+    ["sed -E 's/^|[^a-z]/_/g'", 'éaé\n', '_a_\n'],
     ["sed 's/foo/bar/iI'", 'Foo\n', 'bar\n'],
     ["sed 's/a/A/i;s//X/'", 'a\n', 'X\n'],
     ["sed -n 's/a/A/i;//p'", 'a\n', 'A\n'],
@@ -583,6 +583,62 @@ describe('shell commands behave as bash does', () => {
     ["sed -e 'R plain.md' -e 'N'", 'a\nb\nc', 'needle\na\nb\nc'],
     ["sed 's/\\<red\\>/blue/g'", 'redé éred red\n', 'redé éred blue\n'],
     ["sed 's/\\<été\\>/hiver/g'", 'l’été\n', 'l’hiver\n'],
+    ["sed 's/\\bCaf\\b/Tin/g'", 'Caf Café, Café Caf.\n', 'Tin Café, Café Tin.\n'],
+    ["sed 's/\\b2024\\b/2025/g'", '2024年と第2024章\n', '2025年と第2025章\n'],
+    [
+      "sed 's/\\bAPI\\b/SDK/g'",
+      '请使用API调用 API를 API_2 APIé\n',
+      '请使用SDK调用 SDK를 API_2 APIé\n',
+    ],
+    ["sed 's/\\>\\</ /g'", '新Cafe\u0301_2号\n', '新 Cafe\u0301_2 号\n'],
+    ["sed 's/\\BAPI\\B/SDK/g'", '用API查 xAPIy\n', '用API查 xSDKy\n'],
+    ["sed -En '/\\Bla\\B/p'", 'élan\nla\n', 'élan\n'],
+    ["sed -E 's/\\w+/[&]/g'", 'Łódź 東京\n', '[Łódź] [東京]\n'],
+    ["sed 's/\\W/_/g'", 'سوق 山\n', 'سوق_山\n'],
+    ["sed -E 's/([[:alpha:]]+) ([[:alpha:]]+)/\\2, \\1/'", 'Zoë Kovář\n', 'Kovář, Zoë\n'],
+    ["sed 's/[[:alnum:]]\\+/[&]/g'", 'Köln42 東京\n', '[Köln42] [東京]\n'],
+    ["sed -En '/[À-Ö]/Ip'", 'École\nécole\ntest\n', 'École\nécole\n'],
+    ["sed -E 's/([a-zà-ÿ])/[\\1]/g'", 'oe\u0301 é\n', '[o][e\u0301] [é]\n'],
+    ["sed 's/[أإآ]/ا/g'", 'أَحْمَد إِلَى\n', 'اَحْمَد اِلَى\n'],
+    ["sed 's/[श]/स/g'", 'शीशा\n', 'सीसा\n'],
+    ["sed 's/[श-श]/स/g'", 'शीशा\n', 'सीसा\n'],
+    ["sed 's/[ש-]/ס/g'", 'שָׁלוֹם\n', 'סָׁלוֹם\n'],
+    ["sed 's/[\\1]/Z/g'", 'c1 d2 \\y\n', 'cZ d2 Zy\n'],
+    ["sed -En '/^[[:upper:]][[:lower:]]+$/p'", 'Łódź\nŁÓDŹ\n', 'Łódź\n'],
+    ["sed -E 's/([[:alpha:]])[[:alpha:]]*/\\1./g'", 'E\u0301lodie Faure\n', 'E\u0301. F.\n'],
+    ["sed 's/\\bCafe\\b/X/g'", 'Cafe\u0301 Cafe\n', 'Cafe\u0301 X\n'],
+    ["sed -E 's/\\w+/[&]/g'", 'Ame\u0301lie\n', '[Ame\u0301lie]\n'],
+    ["sed -E 's/([[:alpha:]])\\1\\1/\\1/g'", 'किकिकि किकिकी\n', 'कि किकिकी\n'],
+    ["sed 's/draft/final/;s/\\(.\\+\\) \\1/\\1/g'", 'draft venue list\n', 'final venue list\n'],
+    ["sed -E 's/(.+) \\1/[\\1]/gI'", 'à Paris PARIS et 夜 夜.\n', 'à [Paris] et [夜].\n'],
+    ["sed 's/\\(.\\+\\) \\1$/X/'", 'x day day\nday day x\n', 'x X\nday day x\n'],
+    ["sed -En '/^(.*) \\1$/p'", 'x x\nx y z\na b a b\n', 'x x\na b a b\n'],
+    ["sed -E 's/(.+) \\1/[\\1]/g'", 'go go go go now\n', '[go go] now\n'],
+    ["sed -E 's/“([^”]*)”/\\1/g'", '“हिन्दी” “I ❤️ tea”\n', 'हिन्दी I ❤️ tea\n'],
+    ["sed 's/[^—]/./g'", '⚠️—e\u0301\n', '..—..\n'],
+    ["sed -E 's/(\\S+) \\1/\\1/'", 'बहुत बहुत\n', 'बहुत\n'],
+    ["sed 's/[^[:upper:]]//g'", 'Rene\u0301 Faure\n', 'RF\n'],
+    ["sed 's/\\W/_/g'", '❤️!\n', '___\n'],
+    ["sed -E 's/\\*?(10|100)\\*?/free/g'", '*100* 100\n', 'free free\n'],
+    ["sed -E 's/\\+?\\bRen\\b/Jo/g'", '+Ren +Renée\n', 'Jo +Renée\n'],
+    ["sed -E 's/\\??(a|ab)\\}?/X/g'", '?ab} ab\n', 'X X\n'],
+    ["sed -E 's/old/new/;s/(.+), \\1/\\1/'", 'old, task, today\n', 'new, task, today\n'],
+    ["sed 's/\\(.\\+\\): \\1$/[\\1]/'", 'x tea: tea\nx: y: z\n', 'x [tea]\nx: y: z\n'],
+    ["sed -E 's/(.+) is \\1/X/gI'", 'Go IS go is gone\n', 'X is gone\n'],
+    ["sed -E 's/(.+)\\.\\.\\1/\\1/g'", 'ab..ab..cd\n', 'ab..cd\n'],
+    ["sed -E 's/(.+)[ ]\\1/\\1/g'", 'task list today\n', 'task listoday\n'],
+    ["sed -E 'N;s/(.+)\\n\\1/\\1/I'", 'first line\nlast line\n', 'first line\nlast line\n'],
+    ["sed -E 's/(.+)\\> \\<\\1/\\1/g'", '<a> <a>\ngo go\n', '<a> <a>\ngo\n'],
+    ["sed -E 's/^(.+)[é]\\1$/X/'", 'aé\u0301a\n', 'aé\u0301a\n'],
+    ["sed -E 's/(.*)[क]\\1/X/'", 'कि\n', 'Xि\n'],
+    ["sed -E 's/^(.+)[é-ë]\\1$/X/'", 'aé\u0301a\n', 'X\n'],
+    ["sed -E 's/(.*)[क-ह]\\1/X/'", 'कि\n', 'X\n'],
+    ["sed -E 's/^(.+)ᾀ\\1$/X/I'", 'aᾈa\n', 'X\n'],
+    ["sed -E 's/(.+) [—] \\1/\\1/'", 'old — task — today\n', 'old — task — today\n'],
+    ["sed -E 's/(.+)\\x2c \\1/\\1/'", 'tea, tea, jam\n', 'tea, jam\n'],
+    ["sed -E 's/£(45|450)/[\\1]/g'", '£45 £450\n', '[45] [450]\n'],
+    ["sed 's/box\\|boxes/crates/2g'", 'box boxes boxes\n', 'box crates crates\n'],
+    ["sed -E '/lot|lots/Is//stock/g'", 'LOTS lot\n', 'stock stock\n'],
     ["sed -E 's/\\b(?:a|b) (\\w+) \\1\\b/<\\1>/g'", 'x a go go y\n', 'x <go> y\n'],
     ["sed -E 's/\\<((?:a|b)c) \\1\\>/X/'", 'ac ac\n', 'X\n'],
     ["sed -En '/\\<(?:a|b) (go) \\1\\>/p'", 'b go go\na go no\n', 'b go go\n'],
@@ -595,6 +651,18 @@ describe('shell commands behave as bash does', () => {
     ["sed -E 's/\\Q[\\][]\\1]\\E/X/'", 'draft [\\][]\\1]\n', 'draft X\n'],
   ])('%s on %s', async (command, stdin, stdout) => {
     expect(await run(command, stdin)).toMatchObject({ exitCode: 0, stdout, stderr: '' });
+  });
+
+  test('sed shortens tripled letters across pages with combining marks', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': 'sooo\nहिन्दी\nأَحْمَد\ncafe\u0301\n', 'b.md': 'Yesss\n' }),
+      command: "sed -i -E 's/([[:alpha:]])\\1\\1/\\1/g' a.md b.md && cat a.md b.md",
+    });
+    expect(result).toMatchObject({
+      exitCode: 0,
+      stdout: 'so\nहिन्दी\nأَحْمَد\ncafe\u0301\nYes\n',
+      stderr: '',
+    });
   });
 
   test.each([
@@ -683,6 +751,37 @@ describe('shell commands behave as bash does', () => {
     expect(result).toMatchObject({ exitCode: 0, stdout });
   });
 
+  test('sed shares the match limit across addresses, substitutions, lines and pages', async () => {
+    const line = 'a'.repeat(16_000) + '\n';
+    const separator = 'a'.repeat(6_000);
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': line, 'b.md': line + line }),
+      command: `sed -Ei -e '/(.+)${separator}\\1/!d' -e 's//X/' a.md b.md`,
+    });
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: 'sed: b.md: line 2: too much overlapping text to check for a match\n',
+      changes: { documents: [{ path: 'a.md', text: 'X\n' }] },
+    });
+  });
+
+  test('sed replaces every match of ordinary overlapping alternatives', async () => {
+    const result = await run("sed -E 's/a|a.*z/X/g'", 'a'.repeat(512));
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'X'.repeat(512), stderr: '' });
+  });
+
+  test('sed stops overlapping alternatives before saving the affected page', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'list.md': 'a'.repeat(512) }),
+      command: "sed -Ei 's/a|a.*z\\>/X/g' list.md",
+    });
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: 'sed: list.md: line 1: too much overlapping text to check for a match\n',
+      changes: { wrote: [] },
+    });
+  });
+
   test('sed l reaches the text limit before a branch loop reaches its step limit', async () => {
     const result = await run("sed -n ':again;l;b again'", '\t'.repeat(1300));
     expect(result.refusal).toMatchObject({
@@ -727,15 +826,28 @@ describe('shell commands behave as bash does', () => {
     expect(store.applyToHead(document.path, await store.stagedUpdateOf(document))).toBe(expected);
   });
 
-  test('sed -i keeps the earlier edit and names the line it cannot match', async () => {
+  test('sed -i keeps an edit when no phrase repeats and replaces the longest repeat', async () => {
     const result = await runBrainCommand({
-      store: memoryStore({ 'a.md': 'draft\n', 'b.md': 'draft\nred red blue\n' }),
-      command: "sed -i -E 's/draft/final/;s/(.*) \\1/X/' a.md b.md",
+      store: memoryStore({ 'a.md': 'draft venue list\n', 'b.md': 'draft\nred red blue\n' }),
+      command: "sed -i -E 's/draft/final/;s/(.*) \\1/X/' a.md b.md && cat a.md b.md",
+    });
+    expect(result).toMatchObject({ exitCode: 0, stdout: 'finalXvenue list\nfinal\nX blue\n' });
+  });
+
+  test('sed -i keeps earlier edits and selected lines when a later repeat is uncertain', async () => {
+    const result = await runBrainCommand({
+      store: memoryStore({ 'a.md': 'draft\n', 'b.md': 'draft\naaa\n', 'hits.md': 'keep\n' }),
+      command: "sed -i -E -e '1w hits.md' -e 's/draft/final/;s/(aa|a)\\1/X/' a.md b.md",
     });
     expect(result).toMatchObject({
       exitCode: 1,
       stderr: 'sed: b.md: line 2: cannot determine the longest match\n',
-      changes: { documents: [{ path: 'a.md', text: 'final\n' }] },
+      changes: {
+        documents: [
+          { path: 'a.md', text: 'final\n' },
+          { path: 'hits.md', text: 'draft\n' },
+        ],
+      },
     });
   });
 
@@ -933,7 +1045,7 @@ describe('shell commands behave as bash does', () => {
     },
   );
 
-  test.each(['1d', '/\\</ {1d}'])(
+  test.each(['1d', '/\\</ {1d}', '1d;s/x\\|xy/Z/'])(
     'sed -i %s edits a page twice through a folder link',
     async (script) => {
       const result = await runBrainCommand({
@@ -1030,6 +1142,15 @@ describe('shell commands behave as bash does', () => {
     ['printf "two piped\\n" | { grep -r two; }', 'two piped\n'],
     ['printf "two piped\\n" | grep -rl two', '(standard input)\n'],
     ['ln -s a.md alias.md && ln -s .agents tools && grep -rn two', 'a.md:2:two\n'],
+    ['ln -s .agents tools && grep -rl needle', '.agents/skills/x/SKILL.md\nplain.md\n'],
+    [
+      'ln -s .agents tools && grep -rl --exclude-dir .agents needle . tools',
+      'plain.md\ntools/skills/x/SKILL.md\n',
+    ],
+    [
+      "ln -s x .agents/skills/y && grep -rl needle '.agents/**/*.md'",
+      '.agents/skills/x/SKILL.md\n',
+    ],
     ['ln -s a.md alias.md && grep -Rn two', 'a.md:2:two\nalias.md:2:two\n'],
     ["ln -s a.md alias.md && grep -Rh two 'al*'", 'two\n'],
     ['grep -r --include "p*.md" needle .', 'plain.md:needle\n'],

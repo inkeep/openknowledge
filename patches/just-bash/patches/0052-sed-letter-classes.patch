@@ -1,0 +1,108 @@
+diff --git a/packages/just-bash/src/commands/sed/checked-pattern.ts b/packages/just-bash/src/commands/sed/checked-pattern.ts
+index c4eb4de2..148e0a2b 100644
+--- a/packages/just-bash/src/commands/sed/checked-pattern.ts
++++ b/packages/just-bash/src/commands/sed/checked-pattern.ts
+@@ -20,10 +20,12 @@ export const assertions: ReadonlyMap<string, string> = new Map([
+ 
+ function wordInput(text: string, step: () => void) {
+   const edges = new Uint8Array(text.length + 2).fill(NO_BOUNDARY);
+-  for (const word of text.matchAll(/[\p{Alphabetic}\p{Nd}_]+/gu)) {
++  for (const word of text.matchAll(
++    /[\p{Script=Latin}\p{Nd}_][\p{Script=Latin}\p{Nd}_\p{M}]*|\p{Alphabetic}(?:(?!\p{Script=Latin})[\p{Alphabetic}\p{M}])*/gu,
++  )) {
+     const start = word.index + 1;
+     const end = start + word[0].length;
+-    edges[start] = WORD_START;
++    edges[start] = WORD_START | (edges[start] & WORD_END);
+     edges.fill(NO_BOUNDARY | INSIDE_WORD, start + 1, end);
+     edges[end] = WORD_END;
+   }
+@@ -160,8 +162,7 @@ export function* checkedMatches(
+     !(
+       ignoreCase &&
+       pair.separator.toUpperCase().length !== pair.separator.length
+-    ) &&
+-    !(source.includes("\\p{M}*") && /\p{M}/u.test(input))
++    )
+   )
+     return yield* repeatedText(pair, input, ignoreCase, step, charge);
+   const flags = ignoreCase ? "is" : "s";
+diff --git a/packages/just-bash/src/commands/sed/sed-regex.ts b/packages/just-bash/src/commands/sed/sed-regex.ts
+index 3236765f..56e3ac4a 100644
+--- a/packages/just-bash/src/commands/sed/sed-regex.ts
++++ b/packages/just-bash/src/commands/sed/sed-regex.ts
+@@ -38,6 +38,7 @@ const shorthand = new Map([
+ 
+ const CHECKED_CLASSES = new Map([
+   ...POSIX_CLASSES,
++  ["word", WORD],
+   ["alpha", "\\p{Alphabetic}"],
+   ["alnum", "\\p{Alphabetic}\\p{Nd}"],
+   ["lower", "\\p{Lowercase}"],
+@@ -58,7 +59,10 @@ export function patternKind(
+   for (let i = 0; i < pattern.length; i++) {
+     if (pattern[i] === "\\") {
+       const next = pattern[++i];
+-      if (bracket) continue;
++      if (bracket) {
++        if (/[1-9]/.test(next)) longest = true;
++        continue;
++      }
+       if (/[<>1-9]/.test(next)) return "checked";
+       if (/[bBwW]/.test(next) || (next === "|" && extended !== true))
+         longest = true;
+@@ -68,6 +72,8 @@ export function patternKind(
+         if (end < 0) return "ordinary";
+         i = end + 1;
+       }
++    } else if (bracket && pattern.charCodeAt(i) > 127) {
++      longest = true;
+     } else if (!bracket && pattern[i] === "|" && extended !== false) {
+       longest = true;
+     } else if (
+@@ -83,7 +89,11 @@ export function patternKind(
+       if (pattern[i + 1] === "]") i++;
+     } else if (pattern[i] === "[") {
+       namedClass.lastIndex = i;
+-      if (namedClass.test(pattern)) i = namedClass.lastIndex - 1;
++      const found = namedClass.exec(pattern);
++      if (found) {
++        if (/^(alpha|alnum|upper|lower|word)$/.test(found[1])) longest = true;
++        i = namedClass.lastIndex - 1;
++      }
+     } else if (pattern[i] === "]") bracket = false;
+   }
+   return longest && !extension ? "longest" : "ordinary";
+@@ -121,6 +131,14 @@ function quantifierKind(token = "") {
+   return token;
+ }
+ 
++function withMarks(token: string) {
++  if (!token.startsWith("[") || token.startsWith("[^")) return token;
++  const named = /\\p\{(?:Alphabetic|Uppercase|Lowercase)\}/.test(token);
++  const range =
++    /[^\x00-\x7f]/.test(token) && /(\p{L})-(?!\1)[\p{L}\p{Nd}]/u.test(token);
++  return named || range ? `(?-U:${token}\\p{M}*)` : token;
++}
++
+ function literalSeparator(text: string) {
+   const atom =
+     /\\x([0-9a-fA-F]{2})|\\([nrt]|[^\w<>])|\[([^\\^\]])\]|([^\\^$.*+?()[\]{}|])/uy;
+@@ -153,7 +171,7 @@ function checkedPattern(tokens: string[], strict: boolean): CheckedPattern {
+   const copies = new Map<number, string>();
+   const open: { id: number; from: number; checks: number; at: number }[] = [];
+   for (const [i, part] of tokens.entries()) {
+-    let token = shorthand.get(part) ?? part;
++    let token = withMarks(shorthand.get(part) ?? part);
+     const next = quantifierKind(tokens[i + 1]);
+     const quantified = /^[*+?{]/.test(next);
+     const assertion = assertions.get(token);
+@@ -174,7 +192,7 @@ function checkedPattern(tokens: string[], strict: boolean): CheckedPattern {
+       token = `(${copy})`;
+       replay += `(?:${copy})`;
+       assertPatternLength(replay.length);
+-    } else if (token.startsWith("(")) {
++    } else if (part.startsWith("(")) {
+       const id = token === "(?:" ? 0 : groups.push(++captures);
+       replay += "(?:";
+       open.push({ id, at: i, from: replay.length, checks: checks.length });
