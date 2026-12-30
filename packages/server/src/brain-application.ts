@@ -158,6 +158,7 @@ interface BrainApplicationBaseOptions {
   recentlyRemovedDocs: RecentlyRemovedDocs | undefined;
   removeDerivedDocument?: (name: string) => void | Promise<void>;
   closeDocuments?: (names: string[], status: 'renamed' | 'deleted-upstream') => Promise<unknown>;
+  onAddressesChanged?: ((names: readonly string[]) => void) | undefined;
   signal?: (channel: BrainDerivedViewChannel, scope?: CC1SignalScope) => void;
   onDocumentsDeleted?: (deleted: readonly DocDeleteEntry[]) => Promise<void>;
   readOptions?: Pick<Parameters<typeof createDocumentReadService>[0], 'lifecycleOf'>;

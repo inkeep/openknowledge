@@ -564,6 +564,7 @@ export interface BrainRuntimeOptions {
   readonly renamedOnDiskTo?: (path: DocumentPath) => DocumentPath | undefined;
   readonly onResidentPressure?: (event: ResidentPressure) => void;
   readonly onLinkedLoadRefused?: () => void;
+  readonly onAddressesChanged?: ((names: readonly string[]) => void) | undefined;
   readonly releasedDocumentGrace?: Pick<ReleasedDocumentGraceOptions, 'graceMs' | 'maxHeld'>;
   readonly maxDocBytes?: number;
   readonly linkCandidateCap?: number;
@@ -1415,6 +1416,7 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
       },
       searchService: options.searchService,
       onDocumentsDeleted: options.onDocumentsDeleted,
+      onAddressesChanged: options.onAddressesChanged,
       ...(embeds === undefined ? {} : { resolveEmbed: embeds.resolveEmbed }),
       ...(assetInventory === undefined ? {} : { assetResolvers: assetInventory }),
       ...(options.writeTargets === undefined ? {} : { writeTargets: options.writeTargets }),

@@ -77,6 +77,7 @@ export interface BrainLifecycleOptions {
     names: DocumentPath[],
     status: 'renamed' | 'deleted-upstream',
   ) => Promise<unknown>;
+  onAddressesChanged?: ((names: readonly string[]) => void) | undefined;
   residentClosing?: ResidentClosing;
   signal?: (channel: BrainDerivedViewChannel, scope?: CC1SignalScope) => void;
   tallyReferences?: (
@@ -482,10 +483,12 @@ export function createBrainLifecycle(options: BrainLifecycleOptions) {
     renamedAssetsForFolder:
       options.renamedAssetsForFolder ??
       ((from, to) => renamedCatalogAssetsForFolder(() => docRegistry.folderGraph(), from, to)),
-    captureAndCloseDocuments:
-      options.closeDocuments ??
-      ((names, status) =>
-        closeBrainDocuments(hocuspocus, options.sessionManager, names, status, residentClosing)),
+    captureAndCloseDocuments: (names, status) => {
+      options.onAddressesChanged?.(names);
+      return options.closeDocuments === undefined
+        ? closeBrainDocuments(hocuspocus, options.sessionManager, names, status, residentClosing)
+        : options.closeDocuments(names, status);
+    },
     closeRemovedDocuments:
       residentClosing &&
       ((names, status, removed) =>
@@ -497,8 +500,15 @@ export function createBrainLifecycle(options: BrainLifecycleOptions) {
           status,
           removed,
         )),
-    closeUnboundDestinations: (destinations) =>
-      closeUnboundResidents(hocuspocus, options.sessionManager, residentClosing, destinations),
+    closeUnboundDestinations: (destinations) => {
+      options.onAddressesChanged?.(destinations);
+      return closeUnboundResidents(
+        hocuspocus,
+        options.sessionManager,
+        residentClosing,
+        destinations,
+      );
+    },
     deleteDerivedDocumentsBestEffort: async (names) => {
       const errors: unknown[] = [];
       for (const name of names) {
