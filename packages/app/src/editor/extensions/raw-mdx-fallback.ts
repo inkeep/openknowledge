@@ -49,6 +49,7 @@ export const RawMdxFallback = BaseRawMdxFallback.extend({
 
   addNodeView() {
     return ReactNodeViewRenderer(LazyRawMdxFallbackView, {
+      attrs: ({ node }) => ({ 'data-reason': node.attrs.reason }),
       className: TEXT_SHOWN_BY_THE_BOX_ALONE,
       stopEvent: () => true,
       ignoreMutation: () => true,

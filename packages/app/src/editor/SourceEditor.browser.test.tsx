@@ -36,6 +36,7 @@ import { writeSidebarDragPayload } from '@/lib/sidebar-drag';
 import { toast } from '@/lib/toast';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
+import { useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { evictCmEditor, subscribePoolEviction } from './editor-cache';
 import { docTabId } from './editor-tabs';
@@ -1119,14 +1120,16 @@ describe('SourceEditor host contract', () => {
     { picks: 'C# notes', query: 'notes', saved: '[C# notes](../C%23%20notes.md)' },
     { picks: 'scan#1.pdf', query: 'scan', saved: '[scan#1.pdf](../scan%231.pdf)' },
     { picks: 'Gear', query: 'a|b#', saved: '[a|b#gear](../a%7Cb.md#gear)' },
-    { picks: 'plain', query: 'plain', saved: '[[plain.md]]', withEnter: true },
-    { picks: 'Gear', query: 'plain#', saved: '[[plain#gear]]' },
+    { picks: 'plain', query: 'plain', saved: '[[plain.md]]', key: 'Enter' },
+    { picks: 'Gear', query: 'plain#G', saved: '[[plain#gear]]', key: 'Tab', next: 'e' },
+    { picks: 'Gear', query: 'plain#G', saved: '[[plain#gear]]', key: 'Enter', next: 'e' },
+    { picks: 'Gear', query: 'plain#', saved: '[[plain#gear]]', key: 'Tab' },
     { picks: 'Gear', query: 'plain #', saved: '[[plain#gear]]' },
     { picks: 'Gear', query: 'plain#Gear|the gear', saved: '[[plain#gear|the gear]]' },
     { picks: 'plain', query: 'plain', saved: '[[plain.md]]', behind: 'Today' },
   ])(
-    'picking $picks for "$query" in front of "$behind" writes a link that names it, and typing goes on behind it',
-    async ({ picks, query, saved, behind = '', withEnter = false }) => {
+    'picking $picks for "$query" with $key in front of "$behind" writes a link that names it, and typing goes on behind it',
+    async ({ picks, query, saved, behind = '', key, next = '' }) => {
       switchBrainScope(getBrainScope());
       listBrainEntries.mockResolvedValue(
         listingOf([
@@ -1147,7 +1150,7 @@ describe('SourceEditor host contract', () => {
       const { provider, ytext } = makeProvider(`work/pick-${query}${behind}.md`, behind);
       const { container } = render(<Harness provider={provider} ytext={ytext} wordWrap={true} />);
       await userEvent.click(await findCmContent(container));
-      if (withEnter) {
+      if (key) {
         vi.setSystemTime(new Date());
         onTestFinished(() => {
           vi.useRealTimers();
@@ -1162,7 +1165,8 @@ describe('SourceEditor host contract', () => {
         if (menu === null) throw new Error('No menu takes a pick');
         return within(menu).getByRole('option', { name: (name) => name.startsWith(picks) });
       });
-      await (withEnter ? userEvent.keyboard('{Enter}') : userEvent.click(option));
+      if (next) useControlledTime();
+      await (key ? userEvent.keyboard(`${next}{${key}}`) : userEvent.click(option));
       await userEvent.keyboard(' and more');
 
       expect(ytext.toString()).toBe(`${saved} and more${behind}`);

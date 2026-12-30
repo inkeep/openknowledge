@@ -29,7 +29,10 @@ import {
   type WalkerUrlSourceTag,
 } from './instrument.ts';
 import { relinkLocalCopies } from './local-render-transfer.ts';
-import { nonPortableRenderSourceFallback } from './non-portable-render-source-fallback.ts';
+import {
+  nonPortableRenderSourceFallback,
+  rawMdxFallbackElement,
+} from './non-portable-render-source-fallback.ts';
 
 export const STYLE_ALLOWLIST = [
   'color',
@@ -221,6 +224,12 @@ function cloneAndStyle(live: Element, env: WalkerEnv): Element {
 
 function unwrapNodeViewContent(root: Element): void {
   for (const holder of root.querySelectorAll('[data-node-view-content-react]')) {
+    const wrapper = holder.parentElement;
+    if (wrapper?.classList.contains('node-rawMdxFallback')) {
+      const reason = wrapper.getAttribute('data-reason') ?? '';
+      wrapper.replaceWith(rawMdxFallbackElement(holder.ownerDocument, holder.textContent, reason));
+      continue;
+    }
     holder.replaceWith(...holder.childNodes);
   }
 }

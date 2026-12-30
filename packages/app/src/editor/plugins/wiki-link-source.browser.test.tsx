@@ -364,7 +364,7 @@ test('wiki link marks and suggestions follow the file list, and the marks go whe
   const view = new EditorView({
     parent,
     state: EditorState.create({
-      doc: 'See [[packing-list]], [[data/track.gpx]], ![[../data/track.gpx]] and [[ghost]]. [[gh.',
+      doc: 'See [[packing-list]], [[data/track.gpx]], ![[../data/track.gpx\\|map]] and [[ghost]]. [[gh.',
       extensions: [
         markdown({ base: markdownLanguage }),
         createWikiLinkSourceExtension('trips/map.md'),
@@ -378,7 +378,7 @@ test('wiki link marks and suggestions follow the file list, and the marks go whe
   expect(linksWith('.cm-wiki-link')).toEqual([
     '[[packing-list]]',
     '[[data/track.gpx]]',
-    '[[../data/track.gpx]]',
+    '[[../data/track.gpx\\|map]]',
     '[[ghost]]',
   ]);
   expect(linksWith('.cm-wiki-link-broken')).toEqual([]);
@@ -577,6 +577,30 @@ test.each([
     expect(view.state.doc.toString()).toBe(expected);
   },
 );
+
+test('Tab immediately after another letter completes the refreshed wiki query', async () => {
+  const view = await openLinkEditor('See ', documentItem('Clients/Annual Planning Index.md'));
+  await userEvent.keyboard('[[[[Ann');
+  await expect
+    .poll(() => currentCompletions(view.state).map((item) => item.label))
+    .toContain('Annual Planning Index');
+  useControlledTime();
+  await userEvent.keyboard('u{Tab} today.');
+  expect(view.state.doc.toString()).toBe('See [[Clients/Annual Planning Index.md]] today.');
+});
+
+test('Tab accepts the selected wiki link and typing continues after the closing brackets', async () => {
+  const view = await openLinkEditor('See ', documentItem('Clients/Annual Planning Index.md'));
+  await userEvent.keyboard('[[[[API');
+  const option = page.getByRole('option', { name: /Annual Planning Index/ });
+  await expect
+    .poll(() => currentCompletions(view.state).map((item) => item.label))
+    .toContain('Annual Planning Index');
+  await userEvent.keyboard('{ArrowDown}');
+  await expect.element(option).toHaveAttribute('aria-selected', 'true');
+  await userEvent.keyboard('{Tab} today.');
+  expect(view.state.doc.toString()).toBe('See [[Clients/Annual Planning Index.md]] today.');
+});
 
 const newLines = [
   ['a letter of a name', 'Discuss [[Pl', 'n]]', 'a', 'Discuss [[Pla\n today.n]]'],

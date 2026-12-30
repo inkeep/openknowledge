@@ -13,7 +13,10 @@ import { Separator } from '@/components/ui/base-separator';
 import { isImeCompositionKey } from '@/lib/ime-composition';
 import { lastInputWasTouch, trackInputModality } from '@/lib/input-modality';
 import { cn } from '@/lib/utils';
-import { attachBubbleMenu } from '../extensions/missing-wiki-link-bubble-menu';
+import {
+  attachBubbleMenu,
+  clickedCreatePageControl,
+} from '../extensions/missing-wiki-link-bubble-menu';
 import { missingLinkBubbleMenuOffset } from '../extensions/missing-wiki-link-bubble-menu-placement';
 import {
   deriveEditorClipOptions,
@@ -251,17 +254,25 @@ export function BubbleMenuBar({
         key={toolbarKey}
         aria-label={t`Selection`}
         onKeyDownCapture={(event) => {
+          const plainTab =
+            event.key === 'Tab' &&
+            !event.shiftKey &&
+            !event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey;
           if (
-            event.key === 'Escape' &&
+            (event.key === 'Escape' || plainTab) &&
             !event.defaultPrevented &&
             !isImeCompositionKey(event) &&
             event.target instanceof HTMLButtonElement &&
             event.target.getAttribute('aria-expanded') !== 'true' &&
             event.currentTarget.contains(event.target)
           ) {
+            const target = plainTab ? clickedCreatePageControl(editor) : editor.view;
+            if (!target) return;
             event.preventDefault();
             event.stopPropagation();
-            editor.view.focus();
+            target.focus();
           }
         }}
         className={cn(

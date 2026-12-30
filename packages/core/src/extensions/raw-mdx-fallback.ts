@@ -26,7 +26,15 @@ export const RawMdxFallback = Node.create({
     };
     return [
       { tag: 'div[data-raw-mdx-fallback]', getAttrs },
-      { tag: 'pre[data-raw-mdx-fallback]', getAttrs },
+      {
+        tag: 'pre[data-raw-mdx-fallback]',
+        getAttrs,
+        preserveWhitespace: 'full',
+        contentElement(pre) {
+          if (pre.childNodes.length !== 1) return pre;
+          return pre.querySelector<HTMLElement>(':scope > code') ?? pre;
+        },
+      },
     ];
   },
 

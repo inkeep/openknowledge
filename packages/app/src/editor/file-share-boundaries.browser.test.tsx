@@ -316,18 +316,20 @@ function mountLink(access: FileAccess | null, href = 'f2-linked.md') {
 }
 
 function mountWikiLink(access: FileAccess | null, target: string) {
-  const created = new Editor({ extensions: sharedExtensions, editable: false });
+  const created = new Editor({
+    extensions: sharedExtensions,
+    editable: false,
+    content: {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'wikiLink', attrs: { target } }] }],
+    },
+  });
   editor = created;
-  const node = { attrs: { target, alias: null, anchor: null }, nodeSize: 1 };
-  const fake = {
-    state: { doc: { nodeAt: () => node } },
-    view: created.view,
-  } as unknown as Editor;
   renderWithI18n(
     <Frame access={access}>
       <WikiLinkPropPanel
         documentPath="f-shared.md"
-        editor={fake}
+        editor={created}
         nodeId="wiki-link-under-test"
         getPos={() => 1}
         onClose={() => {}}

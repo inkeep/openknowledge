@@ -2,6 +2,7 @@ import { commentLeafText } from '@inkeep/openknowledge-core/comments/leaf-text';
 import { wikiLinkStem } from '@inkeep/openknowledge-core/constants/doc-extensions';
 import { IMAGE_EXTENSIONS } from '@inkeep/openknowledge-core/constants/upload';
 import { parseWikiLink, renderWikiLink } from '@inkeep/openknowledge-core/extensions/wiki-link';
+import { readWikiImageAlias } from '@inkeep/openknowledge-core/markdown/resolve-image-url';
 import {
   type BrainSearchCorpus,
   type BrainSearchDocument,
@@ -330,10 +331,11 @@ export function wikiLinkMatcher(config: {
   const range = rangeOfTyped($position, typed);
   if (!range) return null;
   const query = match[1];
-  if (!query.includes('|') || asksForEmbed($position.doc.resolve(range.from))) {
-    return { range, query, text: typed };
-  }
+  if (!query.includes('|')) return { range, query, text: typed };
   const { address, alias } = splitAlias(query);
+  if (asksForEmbed($position.doc.resolve(range.from))) {
+    return { range, query: alias?.includes('#') ? address : query, text: typed };
+  }
   if (alias?.includes('[')) return null;
   if (address.startsWith('#') && alias && !readOwnHeadingLink(`[[#heading|${alias}]]`)) return null;
   return { range, query: address, text: typed };
@@ -664,7 +666,19 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
     open,
     command: ({ range, props: item }) => {
       const link = linkAt(range);
-      const attrs = linkAttrs(item, link.embedQuery ? null : link.alias, knownPages);
+      let { alias } = link;
+      if (link.embedQuery) {
+        if (
+          item.kind !== 'asset' ||
+          alias?.includes('[') ||
+          searchKey(item.target).includes(searchKey(link.body.trim()))
+        ) {
+          alias = null;
+        } else if (IMAGE_EXTENSIONS.has(extensionOf(item.path))) {
+          alias = readWikiImageAlias(alias).alt ?? null;
+        }
+      }
+      const attrs = linkAttrs(item, alias, knownPages);
       attrs.anchor ??= link.anchor;
       return insertLink(editor, link.range, attrs, pickedFrom(item));
     },

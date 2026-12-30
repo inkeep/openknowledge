@@ -1,4 +1,5 @@
 import { findCommentThreadRanges, setCommentThreadMark } from '@inkeep/openknowledge-core';
+import { unregisteredComponentReason } from '@inkeep/openknowledge-core/registry';
 import { NodeSelection, type Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
@@ -346,6 +347,75 @@ test('some whole tasks and steps are copied as tasks and steps in the rich forma
   expect(Array.from(boxes, (box) => (box as HTMLInputElement).checked)).toEqual([true, false]);
   expect(numbered?.start).toBe(2);
   expect(numbered?.children).toHaveLength(2);
+});
+
+const expressionReason = unregisteredComponentReason('');
+
+async function pageWithSource(source: string, container = 'Box') {
+  const editor = await mountClipboardEditor(`# Before\n\n${container}\n\nAfter.`);
+  const box = editor.state.doc.resolve(textPosition(editor, 'Box'));
+  editor.commands.insertContentAt(
+    { from: box.before(), to: box.after() },
+    {
+      type: 'rawMdxFallback',
+      attrs: { reason: expressionReason },
+      content: [{ type: 'text', text: source }],
+    },
+  );
+  editor.view.focus();
+  return editor;
+}
+
+test('copying a page with a JSON source box gives a rich draft the source once without controls', async () => {
+  const source = '{\n  "booking": "Tea",\n  "seats": 4\n}';
+  const editor = await pageWithSource(source);
+  expect(editor.state.doc.child(1).type.name).toBe('rawMdxFallback');
+  await expect.element(browserPage.getByRole('button', { name: 'Delete block' })).toBeVisible();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+
+  const clipboard = take(editor);
+  expect(clipboard.getData('text/plain').trim()).toBe(`# Before\n\n${source}\n\nAfter.`);
+  const mail = mailOf(clipboard);
+  expect(mail.textContent).toBe(`Before${source}After.`);
+  expect(mail.querySelector('button, svg')).toBeNull();
+});
+
+test('a copied source box pastes back with its reason and line breaks after another copy', async () => {
+  const source = '\n{\n  "booking": "Tea",\n  "seats": 4\n}';
+  const editor = await pageWithSource(source);
+  const { doc } = editor.state;
+  select(editor, NodeSelection.create(doc, doc.child(0).nodeSize));
+  const copied = take(editor);
+  const external = new DataTransfer();
+  for (const format of PUBLIC_FORMATS) external.setData(format, withoutItsName(copied, format));
+  editor.commands.selectAll();
+  take(editor);
+
+  const target = await mountClipboardEditor('');
+  target.view.focus();
+  dispatchClipboardEvent(target, 'paste', external);
+  expect(target.state.doc.firstChild?.type.name).toBe('rawMdxFallback');
+  expect(target.state.doc.firstChild?.attrs.reason).toBe(expressionReason);
+  expect(target.state.doc.firstChild?.textContent).toBe(source);
+  expect(markdown.serialize(target.getJSON()).trim()).toBe(source.trim());
+  expect(target.state.doc.firstChild?.content.toJSON()).toEqual(doc.child(1).content.toJSON());
+});
+
+test.each([
+  ['list', '- Item\n\n  Box'],
+  ['quote', '> Quoted\n>\n> Box'],
+  ['callout', '<Callout type="note">\n\nBox\n\n</Callout>'],
+])('a source box inside a %s copies once without its controls', async (_place, container) => {
+  const editor = await pageWithSource('{"booking": "Tea"}', container);
+  await expect.element(browserPage.getByRole('button', { name: 'Delete block' })).toBeVisible();
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+
+  const mail = mailOf(take(editor));
+  expect(mail.textContent?.match(/booking/g)).toHaveLength(1);
+  const box = mail.querySelector('[data-raw-mdx-fallback]');
+  expect(box?.textContent).toBe('{"booking": "Tea"}');
+  expect(box?.getAttribute('data-reason')).toBe(expressionReason);
+  expect(mail.querySelector('button, svg')).toBeNull();
 });
 
 test('a code block showing its live preview is copied as its source, without the preview', async () => {

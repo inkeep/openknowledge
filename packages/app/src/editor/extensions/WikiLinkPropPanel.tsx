@@ -13,6 +13,8 @@ import {
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/core';
 import { posToDOMRect } from '@tiptap/core';
+import { TextSelection } from '@tiptap/pm/state';
+import { useEditorState } from '@tiptap/react';
 import {
   CircleAlert,
   File,
@@ -256,11 +258,16 @@ export function WikiLinkPropPanel({
   onClose,
   onNavigate,
 }: WikiLinkPropPanelProps) {
-  const pos = getPos();
-  const node = pos != null ? editor.state.doc.nodeAt(pos) : null;
-  const target = String(node?.attrs.target ?? '');
-  const alias = normalizeNullableString(node?.attrs.alias);
-  const anchor = normalizeNullableString(node?.attrs.anchor);
+  const attrs = useEditorState({
+    editor,
+    selector: ({ editor: currentEditor }) => {
+      const pos = getPos();
+      return pos == null ? undefined : currentEditor.state.doc.nodeAt(pos)?.attrs;
+    },
+  });
+  const target = String(attrs?.target ?? '');
+  const alias = normalizeNullableString(attrs?.alias);
+  const anchor = normalizeNullableString(attrs?.anchor);
   const label = getWikiLinkText({ target, alias, anchor });
 
   const {
@@ -316,7 +323,7 @@ export function WikiLinkPropPanel({
     enabled: true,
   });
 
-  if (!node) {
+  if (!attrs) {
     return null;
   }
 
@@ -339,10 +346,9 @@ export function WikiLinkPropPanel({
     if (livePos == null) return;
     const nodeAtPos = editor.state.doc.nodeAt(livePos);
     if (!nodeAtPos) return;
-    dispatchAsOwnUndoStep(
-      editor.view,
-      editor.state.tr.delete(livePos, livePos + nodeAtPos.nodeSize),
-    );
+    const tr = editor.state.tr.delete(livePos, livePos + nodeAtPos.nodeSize);
+    tr.setSelection(TextSelection.create(tr.doc, livePos));
+    dispatchAsOwnUndoStep(editor.view, tr);
     onClose();
   }
 

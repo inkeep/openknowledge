@@ -50,6 +50,7 @@ import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper'
 import {
   advanceTime,
   makeTimeSkippable,
+  useControlledTime,
 } from '../../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
@@ -594,6 +595,23 @@ function textIsReadable(element: Element): boolean {
   });
 }
 
+test('Tab from a clicked missing wiki link reaches its actions and Remove works from the keyboard', async () => {
+  const { editor } = mountNote('Review [[Budget]] on Friday.', { formatting: true });
+  await page.getByRole('button', { name: 'Wiki link: Budget' }).click();
+  const create = page.getByRole('button', { name: 'Create page', exact: true });
+  await expect.element(create).toBeVisible();
+  const text = page.getByRole('button', { name: 'Text', exact: true });
+  await expect.element(text).toBeVisible();
+  await userEvent.tab();
+  await expect.element(text).toHaveFocus();
+  await userEvent.tab();
+  await expect.element(create).toHaveFocus();
+  await userEvent.keyboard('{Tab}{Tab}{Tab}');
+  await expect.element(page.getByRole('button', { name: 'Remove', exact: true })).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  expect(savedText(editor)).toBe('Review  on Friday.');
+});
+
 test('both toolbars of a clicked missing link leave the text around it readable, and Bold and Comment act on the link', async () => {
   await page.viewport(1920, 1053);
   const around = ['Deep reference: Architecture and data flow', 'Area', 'Owner', 'Status'];
@@ -985,6 +1003,32 @@ test.each([
   },
 );
 
+test('Copy link in the open wiki link toolbar follows Undo of an edit', async () => {
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  const original = 'Order [[Orders]] today.\n';
+  const { editor, saved } = openPropertyPage(NOTE, original);
+  renderWithI18n(
+    <SingleFileModeProvider>
+      <InteractionLayerView store={getInteractionLayer(editor).store} />
+    </SingleFileModeProvider>,
+  );
+
+  await page.getByText('Orders', { exact: true }).click();
+  useControlledTime();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('combobox', { name: /^Page/ }).fill('Tickets');
+  await advanceTime(HOVER_CLOSE_DELAY);
+  vi.useRealTimers();
+  await userEvent.keyboard('{Enter}');
+  expect(saved()).toBe('Order [[Tickets]] today.\n');
+  await expect.element(page.getByRole('dialog', { name: /Tickets$/ })).toBeVisible();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(original);
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  expect(write).toHaveBeenLastCalledWith('[[Orders]]');
+});
+
 test('Copy link in the toolbar copies a Markdown address or the whole wiki link', async () => {
   const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
   const { editor } = mountNote(
@@ -1049,6 +1093,19 @@ describe('the name of a link that leaves the app, in a desktop brain window', ()
       { name: `External link: ${REPORT}`, follows: false, offers: EDITABLE, says: null },
     ]);
   });
+});
+
+test('typing after Remove on a hovered wiki link replaces the link and leaves the earlier selection alone', async () => {
+  listPages([NOTE, 'Budget.md']);
+  const { editor } = mountNote('Confirm supplies.\n\nReview [[Budget]] on Friday.');
+  await page.getByText('Confirm supplies.').click();
+  await userEvent.keyboard('{End}{Shift>}{Home}{/Shift}');
+  expect(window.getSelection()?.toString()).toBe('Confirm supplies.');
+
+  await page.getByText('Budget', { exact: true }).hover();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await userEvent.keyboard('costs');
+  expect(savedText(editor)).toBe('Confirm supplies.\n\nReview costs on Friday.');
 });
 
 test('Undo and Redo of Remove on a wiki link leave typing before and after it alone', async () => {

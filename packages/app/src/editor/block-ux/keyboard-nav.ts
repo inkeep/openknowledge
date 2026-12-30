@@ -1,6 +1,7 @@
 import { incrementJsxArrowNodeSelectFailed } from '@inkeep/openknowledge-core/metrics/parse-health';
 import type { Editor } from '@tiptap/core';
 import { Extension, isiOS, isMacOS } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as PMNode, ResolvedPos } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection, cellAround, nextCell } from '@tiptap/pm/tables';
@@ -195,6 +196,8 @@ function isInRightToLeftBlock(view: EditorView, $pos: ResolvedPos): boolean {
   return block instanceof Element && getComputedStyle(block).direction === 'rtl';
 }
 
+const CALLOUTS: ReadonlySet<unknown> = new Set(['Callout', 'GFMCallout']);
+
 function tryEnterCompoundJsx(
   editor: Editor,
   dir: ArrowDirection,
@@ -215,6 +218,24 @@ function tryEnterCompoundJsx(
   if (isText && isSideways && !selection.empty) return false;
   if (isText ? !view.endOfTextblock(dir) : $side.parent.inlineContent) return false;
   if (forward && isCells) return false;
+  if (
+    isSideways &&
+    forward &&
+    selection instanceof GapCursor &&
+    selection.head === doc.content.size
+  ) {
+    let last = doc.lastChild;
+    while (
+      last &&
+      (last.type.name === 'blockquote' ||
+        last.type.name === 'list' ||
+        last.type.name === 'listItem' ||
+        CALLOUTS.has(last.attrs.componentName))
+    ) {
+      last = last.lastChild;
+    }
+    if (last?.type.name === 'table') return true;
+  }
 
   try {
     let $edge = $side;
@@ -286,8 +307,6 @@ function tryLeaveSelfClosingComponentUp(editor: Editor): boolean {
   editor.view.dispatch(state.tr.setSelection(above).scrollIntoView());
   return true;
 }
-
-const CALLOUTS: ReadonlySet<unknown> = new Set(['Callout', 'GFMCallout']);
 
 function takeOutEmptyCallout({ state, view }: Editor): boolean {
   const { $from, empty } = state.selection;

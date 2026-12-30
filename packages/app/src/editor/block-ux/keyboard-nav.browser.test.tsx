@@ -537,6 +537,39 @@ test.each(arrowKeys)('%s from a gap skips a closed accordion before paste', asyn
   );
 });
 
+const lastTable = tableOf(['Item'], ['Tea']);
+
+test.each([
+  { place: 'page', block: lastTable, key: 'ArrowRight' },
+  { place: 'right-to-left page', block: lastTable, key: 'ArrowLeft' },
+  {
+    place: 'list',
+    block: {
+      type: 'list',
+      content: [{ type: 'listItem', content: [paragraph('Before'), lastTable] }],
+    },
+    key: 'ArrowRight',
+  },
+  { place: 'quote', block: quote(lastTable), key: 'ArrowRight' },
+  { place: 'callout', block: callout(paragraph('Before'), lastTable), key: 'ArrowRight' },
+])(
+  '$key at the final gap after a table in a $place leaves the next word below it',
+  async ({ block, key }) => {
+    if (key === 'ArrowLeft') readRightToLeft();
+    const editor = await openBlocks(paragraph('Above'), block);
+    await putCaretIn(editor, 'Tea', 'end');
+    await userEvent.keyboard('{ArrowDown}');
+    if (block !== lastTable) await userEvent.keyboard('{ArrowRight}');
+    expect(editor.state.selection).toBeInstanceOf(GapCursor);
+    expect(editor.state.selection.head).toBe(editor.state.doc.content.size);
+    const before = editor.state.doc.children.map((node) => node.textContent);
+
+    await userEvent.keyboard(`{${key}}OK`);
+
+    expect(editor.state.doc.children.map((node) => node.textContent)).toEqual([...before, 'OK']);
+  },
+);
+
 test('Up at the gap before a divider leaves the editor usable', async () => {
   const editor = await openBlocks(divider, paragraph('Last'));
   const { doc, tr } = editor.state;

@@ -6,6 +6,8 @@ import { shouldShowPreview } from '../extensions/code-block-meta.ts';
 type SourceFallbackForm = { source: string };
 
 export function sourceFallbackFormFor(node: PmNode): SourceFallbackForm | null {
+  if (node.type.name === 'rawMdxFallback') return { source: node.textContent };
+
   if (node.type.name === 'codeBlock') {
     const language = typeof node.attrs.language === 'string' ? node.attrs.language : '';
     const meta = typeof node.attrs.meta === 'string' ? node.attrs.meta : '';
@@ -37,14 +39,34 @@ export function sourceFallbackFormFor(node: PmNode): SourceFallbackForm | null {
   }
 }
 
+function sourceElement(doc: Document, source: string): HTMLPreElement {
+  const pre = doc.createElement('pre');
+  const code = doc.createElement('code');
+  code.textContent = source;
+  pre.appendChild(code);
+  return pre;
+}
+
+export function rawMdxFallbackElement(
+  doc: Document,
+  source: string,
+  reason: string,
+): HTMLPreElement {
+  const pre = sourceElement(doc, source);
+  pre.className = 'mdx-fallback';
+  pre.setAttribute('data-raw-mdx-fallback', '');
+  pre.setAttribute('data-reason', reason);
+  return pre;
+}
+
 export function nonPortableRenderSourceFallback(node: PmNode, doc: Document): Element | null {
   const form = sourceFallbackFormFor(node);
   if (!form) return null;
+  if (node.type.name === 'rawMdxFallback') {
+    return rawMdxFallbackElement(doc, form.source, node.attrs.reason);
+  }
 
-  const pre = doc.createElement('pre');
+  const pre = sourceElement(doc, form.source);
   pre.className = 'mdx-component';
-  const code = doc.createElement('code');
-  code.textContent = form.source;
-  pre.appendChild(code);
   return pre;
 }

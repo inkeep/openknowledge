@@ -307,6 +307,7 @@ describe('a name picked behind ![[ is what the page shows once it is opened agai
       listingOf([
         { kind: 'document', documentPath: 'Plan.md', docExt: '.md', title: 'Plan' },
         { kind: 'asset', path: 'Bench/Shelf.jpg' },
+        { kind: 'asset', path: 'Bench/trip|guide.png' },
         { kind: 'asset', path: 'Bench/Rota.pdf' },
         { kind: 'asset', path: 'Bench/Mark [1].png' },
         { kind: 'asset', path: 'Bench/scan#1.pdf' },
@@ -338,6 +339,11 @@ describe('a name picked behind ![[ is what the page shows once it is opened agai
   test.each([
     { typed: '![[[[Shelf', saved: SHELF },
     { typed: '![[[[Rota', saved: '![[/Bench/Rota.pdf|Rota.pdf]]' },
+    { typed: 'Map ![[[[Shelf.jpg|map [[', saved: `Map ${SHELF}` },
+    { typed: '![[[[trip|guide.png', saved: '![trip|guide.png](./Bench/trip%7Cguide.png)' },
+    { typed: '![[[[Rota.pdf|Q4 #1', saved: '![[/Bench/Rota.pdf|Q4 #1]]' },
+    { typed: '![[[[Shelf.jpg|map', saved: '![[/Bench/Shelf.jpg|map]]' },
+    { typed: '![[[[Rota.pdf|guide', saved: '![[/Bench/Rota.pdf|guide]]' },
     { typed: '![[[[Plan', saved: '![[Plan]]' },
     { typed: '![[[[Mark', saved: '![Mark \\[1\\].png](./Bench/Mark%20%5B1%5D.png)' },
     { typed: 'See ![[[[Mark', saved: 'See ![Mark \\[1\\].png](./Bench/Mark%20%5B1%5D.png)' },
