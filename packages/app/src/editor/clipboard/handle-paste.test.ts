@@ -1027,6 +1027,32 @@ describe('text that reads as Markdown beside HTML', () => {
       '',
       '## Show the build time\necho Built on `date`',
     ],
+    [
+      'an unlabeled command with its output',
+      '',
+      '# Build the app\nnpm run build\n> app@1.0.0 build\n> tsc -p .',
+    ],
+    [
+      'an unlabeled request with its connection and headers',
+      '',
+      '# Check the server\ncurl -v http://example.com\n* Connected to example.com port 80\n> GET / HTTP/1.1',
+    ],
+    [
+      'unlabeled replies numbered at a prompt',
+      '',
+      '> RPUSH beds "beans"\n(integer) 1\n> LRANGE beds 0 -1\n1) "beans"',
+    ],
+    ['an unlabeled change of a page', '', '# Rename the command\n- Run `old`.\n+ Run `new`.'],
+    [
+      'an unlabeled command whose output holds two patterns',
+      '',
+      '# Check the style\nnpm run lint\n> app@1.0.0 lint\n> eslint "src/**" "test/**"',
+    ],
+    [
+      'an unlabeled loop at a shell prompt',
+      '',
+      '# Print each file\n$ for f in *; do\n> echo "$f"\n> done',
+    ],
   ])('code copied alone from a page stays code: %s', (_what, language, source) => {
     const editor = editorWith('');
     const label = language && ` class="language-${language}"`;
@@ -1057,6 +1083,11 @@ describe('text that reads as Markdown beside HTML', () => {
       '<pre># Setup\n\nRun `npm start`.</pre>',
     ],
     ['a quote and bold text', '> Dig\n\nSaid **Ana**', '<pre>&gt; Dig\n\nSaid **Ana**</pre>'],
+    [
+      'a list above a change in a fence',
+      '- Move the beans\n\n```diff\n- bed: 1\n+ bed: 2\n```',
+      '<pre>- Move the beans\n\n```diff\n- bed: 1\n+ bed: 2\n```</pre>',
+    ],
     [
       'a callout',
       '> [!TIP]\n> Water the beds early',
