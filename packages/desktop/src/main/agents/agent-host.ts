@@ -138,6 +138,7 @@ interface RetiringHost {
 
 export interface AgentHostDeps {
   readonly fork: () => AgentHostChild;
+  readonly environmentRead?: () => Promise<void>;
   readonly onThreadStarted?: (key: string) => void;
   readonly onStopped?: () => void;
   readonly onChats?: (chats: readonly AppChat[]) => void;
@@ -148,6 +149,7 @@ export interface AgentHostDeps {
 
 export function createAgentHost({
   fork,
+  environmentRead,
   onThreadStarted = () => {},
   onChats = () => {},
   onChatList = () => {},
@@ -302,14 +304,19 @@ export function createAgentHost({
     withdraw();
   }
 
+  const warmNow = (): void => {
+    if (retiring) return;
+    try {
+      void ensure().ready.catch(() => undefined);
+    } catch (err) {
+      log.warn({ event: 'agent-host.start-failed', err }, '[agent-host] could not start');
+    }
+  };
+
   return {
     warm(): void {
-      if (retiring) return;
-      try {
-        void ensure().ready.catch(() => undefined);
-      } catch (err) {
-        log.warn({ event: 'agent-host.start-failed', err }, '[agent-host] could not start');
-      }
+      if (environmentRead === undefined) warmNow();
+      else void environmentRead().then(warmNow);
     },
     async refreshBrainIfRunning(resolveBrain: () => AgentBrain | null): Promise<void> {
       if (child === undefined || ready === undefined) return;
@@ -319,6 +326,7 @@ export function createAgentHost({
       brain: AgentBrain,
       current: () => AgentBrain | null = () => brain,
     ): Promise<AgentHostEndpoint> {
+      if (environmentRead !== undefined) await environmentRead();
       if (retiring) await waitForExit(retiring, 'endpoint');
       const running = ensure();
       let registered = false;
@@ -339,6 +347,7 @@ export function createAgentHost({
       return { threadUrl: threadUrl.toString(), apiBase: url, token };
     },
     async catalog(): Promise<AcpCatalogSuccess> {
+      if (environmentRead !== undefined) await environmentRead();
       const abort = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const deadline = new Promise<never>((_, reject) => {
@@ -369,6 +378,7 @@ export function createAgentHost({
       cli: TerminalCli,
       sessionId: TerminalSessionId,
     ): Promise<string> {
+      if (environmentRead !== undefined) await environmentRead();
       if (retiring) await waitForExit(retiring, 'terminal');
       const running = ensure();
       return terminalFolders.request(running.child, running.ready, (requestId) => {

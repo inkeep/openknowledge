@@ -1,12 +1,14 @@
-import { TERMINAL_CLI_IDS, type TerminalCli } from '@inkeep/openknowledge-core';
+import { TERMINAL_CLI_IDS, TERMINAL_CLIS, type TerminalCli } from '@inkeep/openknowledge-core';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   CLAUDE_PROBE_ARGS,
   cliProbeArgs,
   interpretClaudeProbe,
+  type LoginShellQuestion,
   type ProbeChild,
   type ProbeTimers,
   probePlatformCliOnPath,
+  readLoginShell,
   resolveClaudeReadiness,
   resolveCliInstalledMap,
   resolveCliOnPath,
@@ -625,19 +627,21 @@ describe('probePlatformCliOnPath', () => {
 });
 
 describe('resolvePlatformCliInstalledMap', () => {
+  const nothingAsked = () => vi.fn(async () => '');
+
   test('Windows resolves registry binaries with the native PATH probe', async () => {
-    const probePosix = vi.fn(async () => 127);
+    const askPosix = nothingAsked();
     const probeWindows = vi.fn(async (bin: string) => (bin === 'codex' ? 0 : 1));
 
     const map = await resolvePlatformCliInstalledMap({
       platform: 'win32',
-      probePosix,
+      askPosix,
       probeWindows,
     });
 
     expect(map.codex).toBe(true);
     expect(map.cursor).toBe(false);
-    expect(probePosix).not.toHaveBeenCalled();
+    expect(askPosix).not.toHaveBeenCalled();
     expect(probeWindows).toHaveBeenCalledWith('codex');
     expect(probeWindows).toHaveBeenCalledWith('cursor-agent');
   });
@@ -645,7 +649,7 @@ describe('resolvePlatformCliInstalledMap', () => {
   test('an unverifiable Windows probe omits the entry rather than caching a false negative', async () => {
     const map = await resolvePlatformCliInstalledMap({
       platform: 'win32',
-      probePosix: vi.fn(async () => 0),
+      askPosix: nothingAsked(),
       probeWindows: vi.fn(async (bin: string) => (bin === 'claude' ? null : 1)),
     });
 
@@ -653,38 +657,112 @@ describe('resolvePlatformCliInstalledMap', () => {
     expect(map.codex).toBe(false);
   });
 
-  test('macOS probes with the login-interactive shell argv', async () => {
-    const probePosix = vi.fn(async (args: readonly string[]) =>
-      args.at(-1) === 'command -v cursor-agent' ? 0 : 127,
-    );
+  test.each([
+    ['darwin', ['-l', '-i', '-c']],
+    ['linux', ['-i', '-c']],
+  ] as const)('%s asks one shell about every CLI', async (platform, shellArgs) => {
+    const asked: LoginShellQuestion[] = [];
     const probeWindows = vi.fn(async () => 1);
 
-    const map = await resolvePlatformCliInstalledMap({
-      platform: 'darwin',
-      probePosix,
+    await resolvePlatformCliInstalledMap({
+      platform,
+      askPosix: async (question) => {
+        asked.push(question);
+        return '';
+      },
       probeWindows,
     });
 
-    expect(map.cursor).toBe(true);
-    expect(map.codex).toBe(false);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.args.slice(0, -1)).toEqual(shellArgs);
+    for (const cli of TERMINAL_CLI_IDS)
+      expect(asked[0]?.args.at(-1)).toContain(`command -v ${TERMINAL_CLIS[cli].bin} >/dev/null `);
     expect(probeWindows).not.toHaveBeenCalled();
-    expect(probePosix).toHaveBeenCalledWith(cliProbeArgs('cursor-agent', 'darwin'));
   });
 
-  test('Linux probes with the same non-login interactive argv as its PTY', async () => {
-    const probed: readonly string[][] = [];
-    const probePosix = vi.fn(async (args: readonly string[]) => {
-      (probed as string[][]).push([...args]);
-      return 127;
-    });
+  function printedFor(installed: readonly TerminalCli[], until?: TerminalCli): string {
+    const known =
+      until === undefined
+        ? TERMINAL_CLI_IDS
+        : TERMINAL_CLI_IDS.slice(0, TERMINAL_CLI_IDS.indexOf(until));
+    const answers = known.map((cli) =>
+      installed.includes(cli) ? `<<OK-CLI>>${cli}=yes;` : `code 1\n<<OK-CLI>>${cli}=no;`,
+    );
+    return `Welcome back!\n${answers.join('')}<<OK-CLI>>${until === undefined ? 'end' : `${until}=`}`;
+  }
 
-    await resolvePlatformCliInstalledMap({
-      platform: 'linux',
-      probePosix,
+  async function mapFrom(printed: string) {
+    return resolvePlatformCliInstalledMap({
+      platform: 'darwin',
+      askPosix: async () => printed,
       probeWindows: vi.fn(async () => 1),
     });
+  }
 
-    expect(probed).toContainEqual(['-i', '-c', 'command -v claude']);
-    expect(probed).toContainEqual(['-i', '-c', 'command -v cursor-agent']);
+  test('the answer to each lookup counts, not what a startup file prints before or after it', async () => {
+    const map = await mapFrom(printedFor(['claude', 'codex']));
+
+    expect(map).toEqual(
+      Object.fromEntries(TERMINAL_CLI_IDS.map((cli) => [cli, cli === 'claude' || cli === 'codex'])),
+    );
+  });
+
+  test('a shell that stops midway leaves the CLI it was asked about and the rest unknown', async () => {
+    const [first, stoppedAt] = TERMINAL_CLI_IDS;
+
+    expect(await mapFrom(printedFor([first], stoppedAt))).toEqual({ [first]: true });
+  });
+
+  test('a shell that says nothing leaves every CLI unknown', async () => {
+    expect(await mapFrom('')).toEqual({});
+  });
+});
+
+describe('readLoginShell', () => {
+  function shellThatPrints(texts: readonly string[], exits: number | null | 'never') {
+    const child: ProbeChild = {
+      onOutput: (cb) => {
+        for (const text of texts) cb(text);
+      },
+      onExit: (cb) => {
+        if (exits !== 'never') cb(exits);
+      },
+      onError: () => {},
+      kill: vi.fn(),
+    };
+    return child;
+  }
+
+  const question = { args: ['-c', 'ask'], answered: (printed: string) => printed.includes('end') };
+
+  test('the answer counts once it is complete, and a shell that stays open is still ended at the time limit', async () => {
+    const child = shellThatPrints(['one ', 'e', 'nd', ' and more'], 'never');
+    const clock = makeFakeTimers();
+
+    expect(await readLoginShell(() => child, '/bin/zsh', clock.timers, question)).toBe('one end');
+    expect(child.kill).not.toHaveBeenCalled();
+    expect(clock.wasCleared()).toBe(false);
+
+    clock.fireTimeout();
+    expect(child.kill).toHaveBeenCalledOnce();
+  });
+
+  test('a shell that exits before it is done hands over what it printed', async () => {
+    const child = shellThatPrints(['one '], 1);
+
+    expect(await readLoginShell(() => child, '/bin/zsh', makeFakeTimers().timers, question)).toBe(
+      'one ',
+    );
+  });
+
+  test('a shell that hangs is ended at the time limit, with what it printed', async () => {
+    const child = shellThatPrints(['one '], 'never');
+
+    const clock = makeFakeTimers();
+    const reading = readLoginShell(() => child, '/bin/zsh', clock.timers, question);
+    clock.fireTimeout();
+
+    expect(await reading).toBe('one ');
+    expect(child.kill).toHaveBeenCalledOnce();
   });
 });

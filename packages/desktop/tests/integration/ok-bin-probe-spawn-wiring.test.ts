@@ -21,10 +21,10 @@ const FIX = (what: string): string =>
 const INDEX_SOURCE = readFileSync(INDEX_TS, 'utf-8');
 
 const DETECTION_SITES = [
-  'resolveTerminalClaudeReadiness',
-  'resolveTerminalCliOnPath',
-  'probeTerminalClis',
-];
+  ['resolveTerminalClaudeReadiness', 'probeLoginShellOnPath'],
+  ['resolveTerminalCliOnPath', 'probeLoginShellOnPath'],
+  ['probeTerminalClis', 'askLoginShell'],
+] as const;
 
 function functionBody(src: string, name: string): string {
   return new RegExp(`function ${name}\\([\\s\\S]*?\\n\\}`).exec(src)?.[0] ?? '';
@@ -33,7 +33,7 @@ function functionBody(src: string, name: string): string {
 describe('every CLI-presence detection site routes through the shared probe adapter', () => {
   test('index.ts takes its probe adapter from probe-spawn.ts rather than defining its own', () => {
     const imported = /import \{([^}]*)\} from '\.\/probe-spawn\.ts';/.exec(INDEX_SOURCE)?.[1] ?? '';
-    for (const name of ['realProbeSpawn', 'realProbeTimers']) {
+    for (const name of ['realProbeSpawn', 'realReadingProbeSpawn', 'realProbeTimers']) {
       expect(
         imported,
         FIX(
@@ -43,40 +43,40 @@ describe('every CLI-presence detection site routes through the shared probe adap
     }
   });
 
-  test.each(['runLoginShellProbe', 'runWindowsPathProbe'])(
-    '%s is fed that one adapter, not a second one defined beside it',
-    (runner) => {
-      const call = new RegExp(`${runner}\\(\\s*([A-Za-z_$][\\w$]*)\\s*,`, 'g');
-      const adapters = [...INDEX_SOURCE.matchAll(call)].map((match) => match[1]);
-      expect(adapters.length, FIX(`${runner} is never called in index.ts.`)).toBeGreaterThan(0);
-      expect(
-        new Set(adapters),
-        FIX(
-          `${runner} is fed ${[...new Set(adapters)].join(', ')}; a second adapter can drift out of the PATH contract on its own.`,
-        ),
-      ).toEqual(new Set(['realProbeSpawn']));
-    },
-  );
+  test.each([
+    ['runLoginShellProbe', 'realProbeSpawn'],
+    ['runWindowsPathProbe', 'realProbeSpawn'],
+    ['readLoginShell', 'realReadingProbeSpawn'],
+  ])('%s is fed the adapter %s, not a second one defined beside it', (runner, adapter) => {
+    const call = new RegExp(`${runner}\\(\\s*([A-Za-z_$][\\w$]*)\\s*,`, 'g');
+    const adapters = [...INDEX_SOURCE.matchAll(call)].map((match) => match[1]);
+    expect(adapters.length, FIX(`${runner} is never called in index.ts.`)).toBeGreaterThan(0);
+    expect(
+      new Set(adapters),
+      FIX(
+        `${runner} is fed ${[...new Set(adapters)].join(', ')}; a second adapter can drift out of the PATH contract on its own.`,
+      ),
+    ).toEqual(new Set([adapter]));
+  });
 
-  test.each(DETECTION_SITES)(
-    '%s probes through probeLoginShellOnPath / probeWindowsPath',
-    (site) => {
-      const body = functionBody(INDEX_SOURCE, site);
-      expect(body, FIX(`${site}() was not found in index.ts.`)).not.toBe('');
-      expect(
-        body.includes('probeLoginShellOnPath'),
-        FIX(`${site}() no longer probes POSIX presence through probeLoginShellOnPath.`),
-      ).toBe(true);
-      expect(
-        body.includes('probeWindowsPath'),
-        FIX(`${site}() no longer probes Windows presence through probeWindowsPath.`),
-      ).toBe(true);
-    },
-  );
+  test.each(DETECTION_SITES)('%s probes through %s / probeWindowsPath', (site, posixProbe) => {
+    const body = functionBody(INDEX_SOURCE, site);
+    expect(body, FIX(`${site}() was not found in index.ts.`)).not.toBe('');
+    expect(
+      body.includes(posixProbe),
+      FIX(`${site}() no longer probes POSIX presence through ${posixProbe}.`),
+    ).toBe(true);
+    expect(
+      body.includes('probeWindowsPath'),
+      FIX(`${site}() no longer probes Windows presence through probeWindowsPath.`),
+    ).toBe(true);
+  });
 
-  test('probeLoginShellOnPath and probeWindowsPath are the only presence probes index.ts wires', () => {
+  test('probeLoginShellOnPath, askLoginShell and probeWindowsPath are the only presence probes index.ts wires', () => {
     const posixSites = (
-      INDEX_SOURCE.match(/probePosix:\s*\([^)]*\)\s*=>\s*probeLoginShellOnPath\(/g) ?? []
+      INDEX_SOURCE.match(
+        /(?:probePosix:\s*\([^)]*\)\s*=>\s*probeLoginShellOnPath|askPosix:\s*\([^)]*\)\s*=>\s*askLoginShell)\(/g,
+      ) ?? []
     ).length;
     const windowsSites = (
       INDEX_SOURCE.match(/probeWindows:\s*\([^)]*\)\s*=>\s*probeWindowsPath\(/g) ?? []
@@ -84,7 +84,7 @@ describe('every CLI-presence detection site routes through the shared probe adap
     expect(
       [posixSites, windowsSites],
       FIX(
-        `index.ts wires ${posixSites} POSIX and ${windowsSites} Windows presence probes; DETECTION_SITES lists ${DETECTION_SITES.length} (${DETECTION_SITES.join(', ')}). If you ADDED a detection site, add its function name to DETECTION_SITES above so its wiring gets pinned too. If you did not add one, a site stopped routing through the shared adapter.`,
+        `index.ts wires ${posixSites} POSIX and ${windowsSites} Windows presence probes; DETECTION_SITES lists ${DETECTION_SITES.length} (${DETECTION_SITES.map(([site]) => site).join(', ')}). If you ADDED a detection site, add its function name to DETECTION_SITES above so its wiring gets pinned too. If you did not add one, a site stopped routing through the shared adapter.`,
       ),
     ).toEqual([DETECTION_SITES.length, DETECTION_SITES.length]);
   });

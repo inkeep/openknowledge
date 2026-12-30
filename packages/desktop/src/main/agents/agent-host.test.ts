@@ -155,6 +155,37 @@ describe('createAgentHost', () => {
     expect(started).toEqual(['cloud:wine-id']);
   });
 
+  test('does not start the host, which hands its environment to the agents, before the login shell has answered', async () => {
+    const fake = fakeChild();
+    const shell = Promise.withResolvers<void>();
+    const fork = vi.fn(() => fake.child);
+    const catalog = { agents: [], stale: false, registryUnreachable: false, maxThreads: 8 };
+    const host = createAgentHost({
+      fork,
+      environmentRead: () => shell.promise,
+      fetchFrom: async () => Response.json(catalog),
+      log: recordingLog().log,
+    });
+
+    host.warm();
+    const endpoint = host.endpointFor(brain);
+    const session = expect(
+      host.terminalSession(brain, 'claude', mintTerminalSessionId()),
+    ).rejects.toThrow('exited');
+    const listed = host.catalog();
+    await Promise.resolve();
+    expect(fork).not.toHaveBeenCalled();
+
+    shell.resolve();
+    await vi.waitFor(() => expect(fork).toHaveBeenCalledOnce());
+    fake.ready();
+    expect((await endpoint).token).toBe('t');
+    expect(await listed).toEqual(catalog);
+    fake.exit(1);
+    await session;
+    expect(fork).toHaveBeenCalledOnce();
+  });
+
   test('starts the host once, registers the brain and returns its thread address', async () => {
     const fake = fakeChild();
     let forks = 0;

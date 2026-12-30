@@ -17,10 +17,16 @@ import {
   type ProbeSpawn,
   type ProbeTimers,
   probePlatformCliOnPath,
+  readLoginShell,
   resolvePlatformCliInstalledMap,
   runLoginShellProbe,
 } from '../../src/main/claude-readiness.ts';
-import { killProbeGroup, realProbeSpawn, realProbeTimers } from '../../src/main/probe-spawn.ts';
+import {
+  killProbeGroup,
+  realProbeSpawn,
+  realProbeTimers,
+  realReadingProbeSpawn,
+} from '../../src/main/probe-spawn.ts';
 import { buildShellEnv } from '../../src/utility/pty-host.ts';
 import { spawnDetachedInteractiveChild } from '../support/detached-interactive-spawn.test-helper.ts';
 import {
@@ -31,7 +37,10 @@ import {
   RC_WITHOUT_MANAGED_BLOCK,
 } from '../support/ok-bin-scratch-home.test-helper.ts';
 
-const TERMINAL_CLI_BINS = TERMINAL_CLI_IDS.map((cli) => TERMINAL_CLIS[cli].bin);
+const MISSING_CLI = 'hermes';
+const TERMINAL_CLI_BINS = TERMINAL_CLI_IDS.filter((cli) => cli !== MISSING_CLI).map(
+  (cli) => TERMINAL_CLIS[cli].bin,
+);
 const FIXTURE_ONLY_BIN = `ok-probe-fixture-${randomUUID()}`;
 const BIN_ON_THE_BARE_PARENT_PATH = 'ls';
 
@@ -87,7 +96,7 @@ describe.skipIf(process.platform === 'win32')(
       for (const rcFile of RC_FILES) {
         writeFileSync(
           join(scratchHome, rcFile),
-          `${RC_WITHOUT_MANAGED_BLOCK}export PATH='${MINIMAL_PARENT_PATH}'\n`,
+          `${RC_WITHOUT_MANAGED_BLOCK}export PATH='${MINIMAL_PARENT_PATH}'\nset -e\ntrap 'echo "code $?"' ERR\n[ -z "$BASH_VERSION" ] || printf '%s' "$BASH_EXECUTION_STRING"\n[ -z "$BASH_VERSION" ] || trap 'printf "[%s]" "$BASH_COMMAND"' DEBUG\n`,
         );
       }
       previousHome = process.env.HOME;
@@ -176,17 +185,23 @@ describe.skipIf(process.platform === 'win32')(
       });
       const installedMap = await resolvePlatformCliInstalledMap({
         platform,
-        probePosix,
+        askPosix: (question) =>
+          readLoginShell(
+            recordingProbeSpawn(realReadingProbeSpawn, probedArgv),
+            shell,
+            realProbeTimers,
+            question,
+          ),
         probeWindows,
       });
 
       expect(claudeReadiness).toBe(0);
       expect(codexOnPath).toBe(0);
-      expect(installedMap).toEqual(Object.fromEntries(TERMINAL_CLI_IDS.map((cli) => [cli, true])));
-      expect(probedArgv.every(([file]) => file === shell)).toBe(true);
-      expect(new Set(probedArgv.map((argv) => argv.at(-1)))).toEqual(
-        new Set(TERMINAL_CLI_BINS.map((bin) => cliProbeArgs(bin, platform).at(-1))),
+      expect(installedMap).toEqual(
+        Object.fromEntries(TERMINAL_CLI_IDS.map((cli) => [cli, cli !== MISSING_CLI])),
       );
+      expect(probedArgv.every(([file]) => file === shell)).toBe(true);
+      expect(probedArgv).toHaveLength(3);
     });
   },
 );

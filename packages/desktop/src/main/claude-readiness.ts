@@ -19,6 +19,7 @@ export const PROBE_TIMEOUT_MS = 5000;
 
 export interface ProbeChild {
   onExit(cb: (code: number | null) => void): void;
+  onOutput?(cb: (text: string) => void): void;
   onError(cb: (err: Error) => void): void;
   kill(): void;
   readonly spawnedArgs?: readonly string[];
@@ -39,10 +40,11 @@ interface InjectedProbeSpec {
   readonly loggerName: string;
   readonly label: string;
   readonly attrs: Record<string, unknown>;
+  readonly settlesOnOutput?: (text: string) => boolean;
 }
 
 function runInjectedProbe(spec: InjectedProbeSpec): Promise<number | null> {
-  const { spawn, file, args, timers, timeoutMs, loggerName, label, attrs } = spec;
+  const { spawn, file, args, timers, timeoutMs, loggerName, label, attrs, settlesOnOutput } = spec;
   return new Promise<number | null>((resolve) => {
     function recordSettled(code: number | null, reason: Record<string, unknown> = {}): void {
       const outcome = interpretClaudeProbe(code);
@@ -69,7 +71,6 @@ function runInjectedProbe(spec: InjectedProbeSpec): Promise<number | null> {
     function finish(code: number | null, reason: Record<string, unknown> = {}): void {
       if (settled) return;
       settled = true;
-      timers.clearTimer(timer);
       recordSettled(
         code,
         child.spawnedArgs === undefined ? reason : { spawnedArgs: child.spawnedArgs, ...reason },
@@ -77,9 +78,16 @@ function runInjectedProbe(spec: InjectedProbeSpec): Promise<number | null> {
       resolve(code);
     }
     child.onError((err) => {
+      timers.clearTimer(timer);
       finish(null, { err, failurePhase: 'onError' });
     });
-    child.onExit((code) => finish(code));
+    child.onOutput?.((text) => {
+      if (!settled && settlesOnOutput?.(text)) finish(0, { answered: true });
+    });
+    child.onExit((code) => {
+      timers.clearTimer(timer);
+      finish(code, settlesOnOutput === undefined ? {} : { answered: false });
+    });
   });
 }
 
@@ -100,6 +108,31 @@ export function runLoginShellProbe(
     label: 'interactive-shell',
     attrs: { shell, args },
   });
+}
+
+export async function readLoginShell(
+  spawn: ProbeSpawn,
+  shell: string,
+  timers: ProbeTimers,
+  question: LoginShellQuestion,
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+): Promise<string> {
+  let printed = '';
+  await runInjectedProbe({
+    spawn,
+    file: shell,
+    args: question.args,
+    timers,
+    timeoutMs,
+    loggerName: 'interactive-shell-probe',
+    label: 'interactive-shell',
+    attrs: { shell, args: question.args },
+    settlesOnOutput: (text) => {
+      printed += text;
+      return question.answered(printed);
+    },
+  });
+  return printed;
 }
 
 export function runWindowsPathProbe(
@@ -195,14 +228,11 @@ export async function resolveCliInstalledMap(
   return map;
 }
 
-export interface ResolvePlatformCliInstalledMapDeps {
+export interface ProbePlatformCliOnPathDeps {
   readonly platform: NodeJS.Platform;
+  readonly bin: string;
   readonly probePosix: (args: readonly string[]) => Promise<number | null>;
   readonly probeWindows: (bin: string) => Promise<number | null>;
-}
-
-export interface ProbePlatformCliOnPathDeps extends ResolvePlatformCliInstalledMapDeps {
-  readonly bin: string;
 }
 
 export function probePlatformCliOnPath(deps: ProbePlatformCliOnPathDeps): Promise<number | null> {
@@ -210,13 +240,55 @@ export function probePlatformCliOnPath(deps: ProbePlatformCliOnPathDeps): Promis
   return deps.probePosix(cliProbeArgs(deps.bin, deps.platform));
 }
 
-export function resolvePlatformCliInstalledMap(
+export interface LoginShellQuestion {
+  readonly args: readonly string[];
+  readonly answered: (printed: string) => boolean;
+}
+
+export interface ResolvePlatformCliInstalledMapDeps {
+  readonly platform: NodeJS.Platform;
+  readonly askPosix: (question: LoginShellQuestion) => Promise<string>;
+  readonly probeWindows: (bin: string) => Promise<number | null>;
+}
+
+const CLI_MARK = '<<OK-CLI>>';
+const END_OF_CLIS = `${CLI_MARK}end`;
+
+function printsMarked(text: string): string {
+  return `printf '<<OK-%s>>${text}' CLI`;
+}
+
+export function installedClisQuestion(platform: NodeJS.Platform): LoginShellQuestion {
+  const lookups = TERMINAL_CLI_IDS.map(
+    (cli) =>
+      `command -v ${TERMINAL_CLIS[cli].bin} >/dev/null && ${printsMarked(`${cli}=yes;`)} || ${printsMarked(`${cli}=no;`)}`,
+  );
+  return {
+    args: [
+      ...interactiveShellArgs(platform),
+      '-c',
+      `${lookups.join('; ')}; ${printsMarked('end')}`,
+    ],
+    answered: (printed) => printed.includes(END_OF_CLIS),
+  };
+}
+
+function installedClisIn(printed: string): Partial<Record<TerminalCli, boolean>> {
+  return Object.fromEntries(
+    TERMINAL_CLI_IDS.flatMap((cli) => {
+      const found = printed.match(new RegExp(`${CLI_MARK}${cli}=(yes|no);`))?.[1];
+      return found === undefined ? [] : [[cli, found === 'yes']];
+    }),
+  );
+}
+
+export async function resolvePlatformCliInstalledMap(
   deps: ResolvePlatformCliInstalledMapDeps,
 ): Promise<Partial<Record<TerminalCli, boolean>>> {
-  return resolveCliInstalledMap({
-    probe: async (cli) => {
-      const bin = TERMINAL_CLIS[cli].bin;
-      return probePlatformCliOnPath({ ...deps, bin });
-    },
-  });
+  const { platform, askPosix, probeWindows } = deps;
+  if (platform === 'win32')
+    return resolveCliInstalledMap({ probe: (cli) => probeWindows(TERMINAL_CLIS[cli].bin) });
+  const installed = installedClisIn(await askPosix(installedClisQuestion(platform)));
+  getLogger('cli-readiness').info({ installed }, 'terminal CLIs looked up');
+  return installed;
 }

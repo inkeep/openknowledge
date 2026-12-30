@@ -135,6 +135,18 @@ export function killProbeGroup(child: ChildProcess): void {
 }
 
 export function realProbeSpawn(file: string, spawnArgs: readonly string[]): ProbeChild {
+  return spawnReassertedProbe(file, spawnArgs, false);
+}
+
+export function realReadingProbeSpawn(file: string, spawnArgs: readonly string[]): ProbeChild {
+  return spawnReassertedProbe(file, spawnArgs, true);
+}
+
+function spawnReassertedProbe(
+  file: string,
+  spawnArgs: readonly string[],
+  readsOutput: boolean,
+): ProbeChild {
   const options = okChildEnvOptionsFromProcess();
   const argv = probeSpawnArgs(file, spawnArgs, options);
   const reassertWarning = REASSERT_WARNINGS[argv.reassert];
@@ -155,6 +167,7 @@ export function realProbeSpawn(file: string, spawnArgs: readonly string[]): Prob
       argv.args,
       { ...okProbeSpawnEnv(options, argv), ...argv.env },
       options.platform,
+      readsOutput,
     ),
     spawnedArgs: argv.args,
   };
@@ -165,9 +178,10 @@ export function spawnProbeChild(
   args: readonly string[],
   env: Record<string, string>,
   platform: NodeJS.Platform,
+  readsOutput = false,
 ): ProbeChild {
   const child = spawn(file, [...args], {
-    stdio: 'ignore',
+    stdio: readsOutput ? ['ignore', 'pipe', 'ignore'] : 'ignore',
     shell: false,
     detached: probeSpawnDetached(platform),
     windowsHide: true,
@@ -175,13 +189,20 @@ export function spawnProbeChild(
   });
   return {
     onExit: (cb) => {
-      child.on('exit', (code) => cb(code));
+      child.on(readsOutput ? 'close' : 'exit', (code) => cb(code));
+    },
+    onOutput: (cb) => {
+      child.stdout?.setEncoding('utf8').on('data', (text: string) => cb(text));
     },
     onError: (cb) => {
       child.on('error', (err) => cb(err));
     },
     kill: () => {
       if (child.pid === undefined) return;
+      if (child.exitCode !== null || child.signalCode !== null) {
+        child.stdout?.destroy();
+        return;
+      }
       if (!probeSpawnDetached(platform)) {
         child.kill('SIGKILL');
         return;

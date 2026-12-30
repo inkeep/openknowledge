@@ -11,7 +11,8 @@ import {
   UNREACHABLE_CLOUD_ORIGIN,
 } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
-import { waitForWindowByMode } from './_helpers/launch-readiness';
+import { readBootLogLines, waitForWindowByMode } from './_helpers/launch-readiness';
+import { seedMcpConsentSkipped } from './_helpers/mcp-consent';
 import { SMOKE_ENABLED, userDataDirFor } from './_helpers/platform-gate';
 import { expect, test } from './_helpers/smoke-test';
 
@@ -20,10 +21,14 @@ const WINDOWS = process.platform === 'win32';
 const TCSH_AVAILABLE = existsSync('/bin/tcsh');
 const unregisteredHomes = new Set<string>();
 
-test.describe('C shell login environment', () => {
+function loggedAt(home: string, field: string): number {
+  const line = readBootLogLines(home).find((each) => each.includes(field) && each.endsWith('}'));
+  return Date.parse(JSON.parse(line ?? '{}').time);
+}
+
+test.describe('login shell environment', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
   test.skip(WINDOWS, 'Requires a Unix shell.');
-  test.skip(!TCSH_AVAILABLE, 'Requires /bin/tcsh.');
   test.skip(!CLOUD_VARIANT_BUILD, 'Requires a Cloud-channel build.');
   test.skip(!TARGET.exists, TARGET.missingReason);
 
@@ -33,9 +38,48 @@ test.describe('C shell login environment', () => {
     unregisteredHomes.clear();
   });
 
+  test('a slow login shell does not hold back the first window, and its socket still reaches the app', async ({
+    captureStderrFor,
+  }) => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-slow-login-')));
+    unregisteredHomes.add(home);
+    const shell = join(home, 'slow-shell');
+    writeFileSync(
+      shell,
+      '#!/bin/sh\nsleep 1.5\nexport SSH_AUTH_SOCK="$HOME/from-shell"\nexec /bin/sh -c "$2"\n',
+      { mode: 0o755 },
+    );
+    const options = desktopLaunchOptions({
+      target: TARGET,
+      args: [`--user-data-dir=${userDataDirFor(home)}`],
+      env: {
+        HOME: home,
+        SHELL: shell,
+        SSH_AUTH_SOCK: join(home, 'inherited'),
+        OK_CLOUD_ORIGIN: UNREACHABLE_CLOUD_ORIGIN,
+        [CREDENTIAL_SEED_ENV]: NOBODY_SIGNED_IN_SEED,
+        TMPDIR: home,
+      },
+      localHostSandbox: true,
+    });
+    seedMcpConsentSkipped(home, TARGET, options.env);
+    const app = await launchDesktopInHome(home, options);
+    captureStderrFor(app, { home, cleanupDirs: [home] });
+    unregisteredHomes.delete(home);
+    await waitForWindowByMode(app, 'main');
+    await expect
+      .poll(() => app.evaluate(() => process.env.SSH_AUTH_SOCK))
+      .toBe(join(home, 'from-shell'));
+
+    const windowAt = loggedAt(home, '"event":"desktop-process-observability.window-lifecycle"');
+    const shellAt = loggedAt(home, '"event":"shell-authsock-harvested"');
+    expect(windowAt).toBeLessThan(shellAt);
+  });
+
   test('desktop applies the socket from the login profile at startup', async ({
     captureStderrFor,
   }) => {
+    test.skip(!TCSH_AVAILABLE, 'Requires /bin/tcsh.');
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-csh-login-')));
     unregisteredHomes.add(home);
     writeFileSync(join(home, '.cshrc'), 'setenv SSH_AUTH_SOCK "$HOME/rc"\n');
@@ -61,6 +105,8 @@ test.describe('C shell login environment', () => {
     captureStderrFor(app, { home, cleanupDirs: [home] });
     unregisteredHomes.delete(home);
     await waitForWindowByMode(app, 'main');
-    expect(await app.evaluate(() => process.env.SSH_AUTH_SOCK)).toBe(join(home, 'rc-login'));
+    await expect
+      .poll(() => app.evaluate(() => process.env.SSH_AUTH_SOCK))
+      .toBe(join(home, 'rc-login'));
   });
 });

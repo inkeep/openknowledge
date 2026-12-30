@@ -15,6 +15,7 @@ import {
   describe,
   expect,
   type MockInstance,
+  onTestFinished,
   test,
   vi,
 } from 'vitest';
@@ -33,6 +34,7 @@ import {
   probeSpawnDetached,
   realProbeSpawn,
   realProbeTimers,
+  realReadingProbeSpawn,
 } from './probe-spawn.ts';
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -267,11 +269,13 @@ describe.skipIf(process.platform === 'win32')('realProbeSpawn detached group kil
     try {
       const { spawned } = onlySpawnedProbe();
       const childKill = vi.spyOn(spawned, 'kill');
-      await new Promise<void>((resolve) => child.onExit(() => resolve()));
+      const exited = new Promise<void>((resolve) => child.onExit(() => resolve()));
       groupKill = vi.spyOn(process, 'kill').mockImplementation(() => {
         throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
       });
       child.kill();
+      await exited;
+      expect(groupKill).toHaveBeenCalledOnce();
       expect(probeLog.warn).not.toHaveBeenCalled();
       expect(childKill).not.toHaveBeenCalled();
     } finally {
@@ -308,6 +312,24 @@ describe.skipIf(process.platform === 'win32')('realProbeSpawn detached group kil
       groupKill.mockRestore();
       child.kill();
     }
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('realReadingProbeSpawn', () => {
+  test('a shell that has exited is not signalled when a job it started keeps its output open; the read ends instead', async () => {
+    const groupKill = vi.spyOn(process, 'kill').mockImplementation(deliverOnlyToTheHeldProbeGroup);
+    onTestFinished(() => groupKill.mockRestore());
+    spawnMock.mockClear();
+    const child = realReadingProbeSpawn('/bin/sh', ['-c', 'printf ready; sleep 2 & exit 0']);
+    const { spawned } = onlySpawnedProbe();
+    const read = new Promise<number | null>((resolve) => child.onExit(resolve));
+    child.onOutput?.(() => {});
+    await new Promise<void>((resolve) => spawned.once('exit', () => resolve()));
+
+    child.kill();
+
+    expect(await read).toBe(0);
+    expect(groupKill).not.toHaveBeenCalled();
   });
 });
 

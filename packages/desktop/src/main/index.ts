@@ -362,7 +362,9 @@ import { showCheckNowResultDialog } from './check-now-dialog.ts';
 import { checkTargetExists as checkTargetExistsImpl } from './check-target-exists.ts';
 import { classifyClaudeMcpScopes } from './claude-mcp-scopes.ts';
 import {
+  type LoginShellQuestion,
   probePlatformCliOnPath,
+  readLoginShell,
   resolveClaudeReadiness,
   resolveCliOnPath,
   resolvePlatformCliInstalledMap,
@@ -614,6 +616,7 @@ import { createMainThreadWatchdog } from './main-thread-watchdog.ts';
 import { withMcpServerNameArg } from './mcp-server-name-arg.ts';
 import {
   createIconAndStartAtLogin,
+  firstRunAnswered,
   type IconAndStartAtLogin,
   type McpWiringCliSurface,
   type McpWiringDispatchTarget,
@@ -656,7 +659,7 @@ import {
   pathInstallOutcome,
   removePathShimFromRcFiles,
 } from './path-install.ts';
-import { realProbeSpawn, realProbeTimers } from './probe-spawn.ts';
+import { realProbeSpawn, realProbeTimers, realReadingProbeSpawn } from './probe-spawn.ts';
 import { installStdioBrokenPipeGuard } from './process-safety-net.ts';
 import { observePtyFork } from './pty-phase-observation.ts';
 import {
@@ -1139,6 +1142,7 @@ const agentHost = createAgentHost({
     void forwardAgentHostOutput(child, getLogger('agent-host'));
     return child as unknown as AgentHostChild;
   },
+  environmentRead: () => loginShellApplied,
   onThreadStarted: (key) => agentSignIn?.threadStarted(key),
   onChats: (chats) => cloudBackgroundHost?.reportChats(chats),
   onChatList: (chats) => agentChatList.report(chats),
@@ -1578,7 +1582,7 @@ const updateNoticeSource = (): StartAutoUpdaterHandle | null =>
   app.isPackaged || process.env.OK_UPDATER_FORCE_DEV === '1' ? autoUpdaterHandle : null;
 let bundleReplaceWatcherHandle: BundleReplaceWatcherHandle | null = null;
 let mcpWiringHandle: RunMcpWiringHandle | null = null;
-let shellToolFoldersRead: Promise<void> = Promise.resolve();
+let loginShellApplied: Promise<void> = Promise.resolve();
 let rendererReadySink: RendererReadySink | null = null;
 
 let crashDetection: CrashDetection | null = null;
@@ -2246,7 +2250,12 @@ function installShellWindows(
   shellMain.states.onBrainShown(({ brain, shown }) => {
     if (!shown) return;
     agentHost.warm();
-    if (brain.host === 'cloud') agentSignIn?.brainOpened(brain.server);
+    if (brain.host === 'cloud')
+      void loginShellApplied
+        .then(() => agentSignIn?.brainOpened(brain.server))
+        .catch((err: unknown) =>
+          getLogger('cloud').warn({ err }, 'cloud.front-door.connect-failed'),
+        );
   });
   const notes = installNoteWindows<BrowserWindow>({
     presence: shellMain.states,
@@ -2392,6 +2401,7 @@ function ensureWindowManager() {
     reimportMissingDatabase,
     projectDir: brainDir,
   }) => {
+    await loginShellApplied;
     const brainRoot = brainDir ?? contentDir;
     const lockDir = brainLockDir(brainRoot, 'folder');
     if (!existsSync(lockDir)) {
@@ -3783,7 +3793,7 @@ function armMcpWiring(opts: ArmMcpWiringOpts = {}): RunMcpWiringHandle {
 
 async function reconfigureMcpWiring(): Promise<boolean> {
   if (!canReconfigureMcpWiring()) return false;
-  await shellToolFoldersRead;
+  await loginShellApplied;
   mcpWiringHandle?.destroy();
   mcpWiringHandle = null;
   try {
@@ -3827,7 +3837,20 @@ function probeLoginShellOnPath(
   );
 }
 
-function resolveTerminalClaudeReadiness(brainRoot: string | undefined): Promise<ClaudeReadiness> {
+function askLoginShell(question: LoginShellQuestion, timeoutMs?: number): Promise<string> {
+  return readLoginShell(
+    realReadingProbeSpawn,
+    resolveShell(process.env, { platform: process.platform }),
+    realProbeTimers,
+    question,
+    timeoutMs,
+  );
+}
+
+async function resolveTerminalClaudeReadiness(
+  brainRoot: string | undefined,
+): Promise<ClaudeReadiness> {
+  await loginShellApplied;
   const scopes = classifyClaudeMcpScopes(brainRoot);
   return resolveClaudeReadiness({
     probeClaude: () =>
@@ -3842,7 +3865,8 @@ function resolveTerminalClaudeReadiness(brainRoot: string | undefined): Promise<
   });
 }
 
-function resolveTerminalCliOnPath(cli: TerminalCli): Promise<CliReadiness> {
+async function resolveTerminalCliOnPath(cli: TerminalCli): Promise<CliReadiness> {
+  await loginShellApplied;
   return resolveCliOnPath({
     probe: () =>
       probePlatformCliOnPath({
@@ -3860,10 +3884,13 @@ let cliInstalledMapCache: {
   value: Promise<Partial<Record<TerminalCli, boolean>>>;
 } | null = null;
 
-function probeTerminalClis(timeoutMs?: number): Promise<Partial<Record<TerminalCli, boolean>>> {
+async function probeTerminalClis(
+  timeoutMs?: number,
+): Promise<Partial<Record<TerminalCli, boolean>>> {
+  await loginShellApplied;
   return resolvePlatformCliInstalledMap({
     platform: process.platform,
-    probePosix: (args) => probeLoginShellOnPath(args, timeoutMs),
+    askPosix: (question) => askLoginShell(question, timeoutMs),
     probeWindows: (bin) => probeWindowsPath(bin, timeoutMs),
   });
 }
@@ -4648,11 +4675,13 @@ async function registerIpcHandlers() {
     try {
       const win = BrowserWindow.fromWebContents(event.sender);
       const scope = win === null ? null : terminalScopeOf(win);
+      const place = win === null ? null : terminalPlaceOf(win);
+      await loginShellApplied;
       const start =
-        win === null
+        place === null || win?.isDestroyed()
           ? null
           : await resolveTerminalStart({
-              ...terminalPlaceOf(win),
+              ...place,
               launchCli: opts.launchCli,
               launchCommandRuns: opts.launchCommand !== undefined,
               savedCwd: () =>
@@ -6148,6 +6177,15 @@ function probeTerminalCommandUncached(): Promise<CliReachability> {
   });
 }
 
+const ipcMainAfterLoginShell: Pick<Electron.IpcMain, 'handle' | 'removeHandler'> = {
+  handle: (channel, listener) =>
+    ipcMain.handle(channel, async (event, ...args) => {
+      await loginShellApplied;
+      return listener(event, ...args);
+    }),
+  removeHandler: (channel) => ipcMain.removeHandler(channel),
+};
+
 function registerIntegrationsSettingsIpc(): void {
   const integrationsLogger = getLogger('integrations-settings');
   const { available, devBuild } = agentConnectionsAvailability(
@@ -6163,7 +6201,7 @@ function registerIntegrationsSettingsIpc(): void {
   registerIntegrationsSettings({
     home: osHomedir(),
     available,
-    ipcMain,
+    ipcMain: ipcMainAfterLoginShell,
     applyBatch: createAgentIntegrationsApplyDelegate({
       available,
       devBuild,
@@ -6271,7 +6309,7 @@ function registerBrainIntegrationsSettingsIpc(): void {
 
   registerBrainIntegrationsSettings({
     available,
-    ipcMain,
+    ipcMain: ipcMainAfterLoginShell,
     cli,
     probeEditorPresence,
     resolveProjectDir: brainDirForSender,
@@ -6865,10 +6903,12 @@ function bootPrimaryInstance(): void {
         event: (payload: Record<string, unknown> & { event: string }) =>
           getLogger('shell-env').info(payload, payload.event),
       };
-      const loginShellHarvest = harvestLoginShell({ logger: shellEnvLogger });
-      const adoptShellToolFolders = async () =>
-        setShellToolFolders((await loginShellHarvest)?.toolFolders ?? {});
-      shellToolFoldersRead = adoptShellToolFolders();
+      const applyLoginShell = async () => {
+        const loginShell = await harvestLoginShell({ logger: shellEnvLogger });
+        setShellToolFolders(loginShell?.toolFolders ?? {});
+        applyHarvestedAuthSock(process.env, loginShell?.authSock ?? null, shellEnvLogger);
+      };
+      loginShellApplied = applyLoginShell();
       const userDataMigrationLog = getLogger('userdata-migration');
       const userDataMigration = await migrateLegacyUserDataDir({
         userDataDir: app.getPath('userData'),
@@ -6936,11 +6976,8 @@ function bootPrimaryInstance(): void {
       }
 
       repairWhatSetupAgreedTo();
-      await shellToolFoldersRead;
+      if (!firstRunAnswered(osHomedir())) await loginShellApplied;
       mcpWiringHandle ??= armMcpWiring();
-
-      const loginShell = await loginShellHarvest;
-      applyHarvestedAuthSock(process.env, loginShell?.authSock ?? null, shellEnvLogger);
 
       if (vendorUpdates) {
         const updateRelaunch = takeUpdateRelaunch(appState, saveAppState);

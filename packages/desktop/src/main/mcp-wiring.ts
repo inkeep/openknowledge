@@ -330,6 +330,10 @@ export interface RunMcpWiringHandle {
   readonly armed: boolean;
 }
 
+export function firstRunAnswered(home: string, fs?: McpWiringFsOps): boolean {
+  return readMcpStatusMarker(home, fs)?.firstRunVersion === CLOUD_FIRST_RUN_VERSION;
+}
+
 export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): RunMcpWiringHandle {
   const {
     isPackaged,
@@ -381,8 +385,7 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
   }
 
   const marker = readMcpStatusMarker(home, fs);
-  const answered = marker !== null && marker.firstRunVersion === CLOUD_FIRST_RUN_VERSION;
-  if (answered && !forceShow) {
+  if (marker !== null && firstRunAnswered(home, fs) && !forceShow) {
     logger.info('skip — marker present', { configured: marker.configured });
     return inertHandle;
   }
