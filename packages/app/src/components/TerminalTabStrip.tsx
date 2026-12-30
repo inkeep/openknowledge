@@ -453,7 +453,7 @@ export function TerminalTabStrip({
             !draggable && PANE_CARD_TOP_BAR_CLASS,
             windowDragRegion && '[-webkit-app-region:drag]',
             draggable &&
-              'h-[62px] pr-[22px] pl-[calc(var(--ok-titlebar-reserve-left,1rem)+0.75rem)]',
+              'h-[62px] pr-[calc(var(--ok-titlebar-reserve-right,0px)+22px)] pl-[calc(var(--ok-titlebar-reserve-left,1rem)+0.75rem)]',
           )}
         >
           {leadingControls != null ? (

@@ -79,12 +79,15 @@ function decorations(docId: string, state: EditorState, draft: DraftRange | null
   return DecorationSet.create(
     doc,
     buildAnchorSegments(anchors, getActiveThread()).flatMap((segment) => {
-      const thread = segment.threadId === null ? {} : { 'data-comment-thread': segment.threadId };
+      const mark = {
+        'data-comment-anchor': segment.active ? 'active' : 'resting',
+        ...(segment.threadId === null ? {} : { 'data-comment-thread': segment.threadId }),
+      };
       const segmentDecorations = [
         Decoration.inline(segment.from, segment.to, {
           style: segment.style,
           'data-comment-text': '',
-          ...thread,
+          ...mark,
         }),
       ];
       doc.nodesBetween(segment.from, segment.to, (node, pos) => {
@@ -98,9 +101,9 @@ function decorations(docId: string, state: EditorState, draft: DraftRange | null
               ? {
                   style: segment.mediaStyle,
                   'data-comment-media': '',
-                  ...thread,
+                  ...mark,
                 }
-              : { style: segment.blockStyle, ...thread },
+              : { style: segment.blockStyle, ...mark },
           ),
         );
         return false;

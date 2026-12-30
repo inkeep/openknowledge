@@ -816,9 +816,9 @@ export function GraphPanel({
         data-electron-drag={isExpanded && isElectronHost ? '' : undefined}
         className={cn(
           isExpanded
-            ? 'mt-2 h-12 gap-3 py-0 pl-[var(--ok-titlebar-reserve-left,1rem)]'
+            ? 'mt-2 gap-3 py-0 pr-[calc(var(--ok-titlebar-reserve-right,0px)+1rem)] pl-[var(--ok-titlebar-reserve-left,1rem)]'
             : 'flex-wrap gap-3',
-          isExpanded && isElectronHost && '[-webkit-app-region:drag]',
+          isExpanded && isElectronHost && 'flex-wrap [-webkit-app-region:drag]',
         )}
       >
         <div
@@ -850,7 +850,9 @@ export function GraphPanel({
           data-slot="graph-controls"
           className={cn(
             'ml-auto flex items-center gap-2',
-            isExpanded && isElectronHost && '[&>*]:[-webkit-app-region:no-drag]',
+            isExpanded &&
+              isElectronHost &&
+              'flex-wrap justify-end [&>*]:[-webkit-app-region:no-drag]',
           )}
         >
           {isExpanded ? (

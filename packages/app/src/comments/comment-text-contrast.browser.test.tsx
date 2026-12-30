@@ -16,6 +16,7 @@ import {
 import { switchBrainScope } from '@/lib/brain-scope';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { applyTheme, THEMES, type Theme } from '../../tests/foundation/color-contrast.test-helper';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
   rgba,
@@ -268,3 +269,33 @@ test('another color theme keeps its own text colors under a comment', async () =
     expect(colorOf(editor, covered), covered).toBe(colorOf(editor, open));
   }
 });
+
+test.each(THEMES)(
+  'forced colors (%s) distinguish the open comment from another on the same line',
+  async (theme) => {
+    const other = 'Plain covered words';
+    const open = 'plain open words';
+    const editor = await mountCommented([other, open]);
+    act(() => emitOpenThread(open));
+    await emulateForcedColors(theme);
+
+    const line = (text: string) => getComputedStyle(textElement(editor, text));
+    expect.soft(line(open).borderBottomWidth).not.toBe('0px');
+    expect.soft(line(other).borderBottomWidth).not.toBe('0px');
+    expect.soft(line(open).borderBottomStyle).not.toBe(line(other).borderBottomStyle);
+  },
+);
+
+test.each(THEMES)(
+  'a Find result on commented words remains readable in forced colors (%s)',
+  async (theme) => {
+    const quote = 'plain open words';
+    const editor = await mountCommented([quote]);
+    act(() => emitOpenThread(quote));
+    await emulateForcedColors(theme);
+    editor.commands.setFindQuery(quote);
+    const hit = textMeasurement(textElement(editor, quote));
+    expect(hit.background).not.toEqual(textMeasurement(editor.view.dom).background);
+    expect(hit.ratio).toBeGreaterThanOrEqual(4.5);
+  },
+);

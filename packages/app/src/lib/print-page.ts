@@ -55,6 +55,7 @@ const COMMENTED = '[style*="--ok-comment"]';
 const SCREEN_ATTRS = [
   'data-selected',
   'data-range-selected',
+  'data-comment-anchor',
   'data-comment-media',
   'data-comment-text',
   'data-comment-thread',

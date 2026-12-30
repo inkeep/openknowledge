@@ -118,6 +118,25 @@ describe('the tabs', () => {
     expect(selected.right).toBeLessThanOrEqual(boxOf(scroller).right + 1);
   });
 
+  test('leave the new session button clear of the window buttons when tabs overflow', () => {
+    openStrip({
+      width: 720,
+      draggable: true,
+      onPlacementChange: undefined,
+      sessions: Array.from({ length: 6 }, (_, i) => ({
+        id: `s${i + 1}`,
+        label: `Terminal ${i + 1}`,
+      })),
+      newButton: <button type="button">New session</button>,
+    });
+    const row = document.querySelector('[data-terminal-tab-row]');
+    assert.instanceOf(row, HTMLElement);
+    const reserve = 138;
+    row.style.setProperty('--ok-titlebar-reserve-right', `${reserve}px`);
+    const button = page.getByRole('button', { name: 'New session' }).element();
+    expect(boxOf(button).right).toBeLessThanOrEqual(boxOf(row).right - reserve);
+  });
+
   test('close one at a time, by the button of that tab', async () => {
     const { onClose, onSelect } = openStrip();
     await page.getByRole('button', { name: 'Close Terminal 2' }).click();

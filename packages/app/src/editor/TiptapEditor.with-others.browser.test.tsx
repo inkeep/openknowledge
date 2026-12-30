@@ -10,6 +10,7 @@ import { cdp, commands, type Locator, page, userEvent } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { PageListProvider } from '@/components/PageListContext';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { paintsOnTop } from '../../tests/foundation/paints-on-top.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { getEditorForDoc } from './active-editor';
@@ -361,6 +362,29 @@ test('somebody who appears with text selected keeps their name beside it', async
   placePeerCaret(opened, 'Bravo', { selecting: 'Bravo' });
   const { name } = await drawnPeer();
   await expect.element(name).toHaveClass('has-active-selection');
+});
+
+test("a peer's selection and an overlapping Find result stay distinct in forced colors", async () => {
+  const opened = await openPage('A river bend and a shallow river.');
+  await emulateForcedColors('light');
+  opened.editor.commands.setFindQuery('river');
+  placePeerCaret(opened, 'shallow river', { selecting: 'shallow river' });
+  const selected = page.getByText('shallow', { exact: true });
+  await expect.element(selected).toBeVisible();
+  const prefix = getComputedStyle(selected.element());
+  const hit = getComputedStyle(page.getByText('river', { exact: true }).last().element());
+  expect.soft(prefix.borderTopWidth).not.toBe('0px');
+  expect.soft(hit.borderTopWidth).not.toBe('0px');
+  expect.soft(hit.outlineStyle).not.toBe(prefix.outlineStyle);
+
+  opened.editor.commands.setFindQuery('');
+  opened.editor.commands.selectAll();
+  const copied = new DataTransfer();
+  opened.editor.view.dom.dispatchEvent(
+    new ClipboardEvent('copy', { clipboardData: copied, bubbles: true, cancelable: true }),
+  );
+  expect(copied.getData('text/html')).toContain('shallow river');
+  expect(copied.getData('text/html')).not.toContain('dotted');
 });
 
 test.each(['ltr', 'rtl'])(

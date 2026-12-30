@@ -1,8 +1,8 @@
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { cleanup, screen } from '@testing-library/react';
-import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { readLinkGraph } from '@/lib/link-graph-client';
@@ -91,6 +91,27 @@ describe('GraphPanel fullscreen safe-area behavior', () => {
     expect(getComputedStyle(header).paddingLeft).toBe('91px');
     expect(title.getBoundingClientRect().left - titleLeft).toBe(91 - fallbackPadding);
   });
+
+  test.for([
+    { width: 1024, reserve: 138 },
+    { width: 380, reserve: 69 },
+  ])(
+    'expanded graph controls stay clear of the window buttons at $width px',
+    async ({ width, reserve }) => {
+      const { innerWidth, innerHeight } = window;
+      onTestFinished(() => page.viewport(innerWidth, innerHeight));
+      await page.viewport(width, 768);
+      vi.stubGlobal('okDesktop', { windowKind: 'main', platform: 'win32' });
+      const { container } = mountGraphPanel();
+      await expand();
+
+      const collapse = screen.getByRole('button', { name: 'Collapse graph' });
+      container.style.setProperty('--ok-titlebar-reserve-right', `${reserve}px`);
+      expect(collapse.getBoundingClientRect().right).toBeLessThanOrEqual(
+        window.innerWidth - reserve,
+      );
+    },
+  );
 
   test('expanded overlay hides app chrome that sits above the docked graph', async () => {
     renderWithI18n(

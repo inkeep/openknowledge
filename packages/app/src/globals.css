@@ -1926,6 +1926,15 @@ body > .excalidraw.excalidraw-modal-container {
     color: HighlightText;
   }
 
+  .ProseMirror .ok-find-match:is([data-comment-text], .collaboration-cursor__selection) {
+    outline-offset: 2px;
+  }
+
+  .ProseMirror .ok-find-match-active:is([data-comment-text], .collaboration-cursor__selection) {
+    --ok-comment-text-fill: Highlight;
+    background-clip: content-box;
+  }
+
   .ok-mermaid-svg :is(foreignObject, .mw-inplace-editor) {
     forced-color-adjust: none;
   }
@@ -1974,6 +1983,7 @@ body > .excalidraw.excalidraw-modal-container {
   background-color: inherit;
   border-radius: inherit;
   box-shadow: inherit;
+  border-bottom: inherit;
 }
 
 .ProseMirror input.ok-markdown-checkbox {
@@ -3466,13 +3476,32 @@ html [data-slot="shell-sidebar"] > [data-slot="sidebar-inner"] {
   [data-comment-media]
   .jsx-component-wrapper
   :is(.ok-image-slot, video, audio, .ok-video) {
-  outline: 2px solid var(--ok-comment-media-ring);
+  outline: 2px var(--ok-comment-line, solid) var(--ok-comment-media-ring);
   outline-offset: 2px;
 }
 
 .ProseMirror [data-comment-media]:not(:has(:is(.ok-image-slot, video, audio, .ok-video))) {
   border-radius: 0.375rem;
   background-color: var(--ok-comment-media-fill);
+}
+
+@media (forced-colors: active) {
+  .ProseMirror .collaboration-cursor__selection {
+    border-top: 2px dotted CanvasText;
+  }
+
+  .ProseMirror [data-comment-anchor="resting"] {
+    --ok-comment-line: dashed;
+  }
+
+  .ProseMirror [data-comment-text] {
+    border-bottom: 2px var(--ok-comment-line, solid) CanvasText;
+  }
+
+  .ProseMirror [data-comment-anchor]:not([data-comment-text], [data-comment-media]),
+  .ProseMirror [data-comment-media]:not(:has(:is(.ok-image-slot, video, audio, .ok-video))) {
+    outline: 2px var(--ok-comment-line, solid) CanvasText;
+  }
 }
 
 @media (forced-colors: none) {

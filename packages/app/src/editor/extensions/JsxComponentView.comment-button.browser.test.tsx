@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { listCommentDrafts } from '@/comments/comment-draft-repository';
-import { emitStartComment } from '@/comments/thread-bus';
+import { emitOpenThread, emitStartComment } from '@/comments/thread-bus';
 import { V1CommentSelectionAffordance } from '@/comments/V1CommentSelectionAffordance';
 import { V1CommentAnchorLayer, V1CommentAnchors } from '@/comments/v1-anchor-decorations';
 import { listCommentThreads } from '@/comments/v1-client';
@@ -27,6 +27,7 @@ import {
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { buildMediaJsxNodeData } from '../image-upload';
 import { createChildNode } from '../slash-command/component-items';
@@ -327,6 +328,17 @@ describe('the comment button on a component', () => {
     const image = document.querySelector<HTMLElement>('.jsx-component-wrapper .ok-image-slot');
     if (image === null) throw new Error('image not rendered');
     expect(getComputedStyle(image).outlineStyle).toBe('solid');
+
+    onTestFinished(() => {
+      document.documentElement.classList.remove('dark');
+      emitOpenThread(null);
+    });
+    await emulateForcedColors('dark');
+    const resting = getComputedStyle(image).outlineStyle;
+    act(() => emitOpenThread(thread.id));
+    const open = getComputedStyle(image).outlineStyle;
+    expect([resting, open]).not.toContain('none');
+    expect(open).not.toBe(resting);
   });
 
   test('is absent, with the other editing controls, from read-only components', async () => {

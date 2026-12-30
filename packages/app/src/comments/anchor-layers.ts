@@ -7,6 +7,7 @@ export interface PlacedAnchor {
 export interface AnchorSegment {
   from: number;
   to: number;
+  active: boolean;
   style: string;
   blockStyle: string;
   mediaStyle: string;
@@ -31,7 +32,7 @@ function style(anchor: PlacedAnchor, active: boolean): string {
     'border-radius:2px',
     'padding-bottom:1px',
     ...(anchor.id === null ? [] : ['cursor:pointer']),
-    `background-color:${commentColor(fill)}`,
+    `background-color:var(--ok-comment-text-fill,${commentColor(fill)})`,
     '',
   ].join(';');
 }
@@ -89,12 +90,15 @@ export function buildAnchorSegments(
   const close = () => {
     if (open === null) return;
     const lead = open.covering.find((a) => isActive(a, activeId));
+    const active = lead !== undefined;
+    const anchor = lead ?? open.covering[0];
     segments.push({
       from: open.from,
       to: open.to,
-      style: style(lead ?? open.covering[0], lead !== undefined),
-      blockStyle: blockStyle(lead ?? open.covering[0], lead !== undefined),
-      mediaStyle: mediaStyle(lead ?? open.covering[0], lead !== undefined),
+      active,
+      style: style(anchor, active),
+      blockStyle: blockStyle(anchor, active),
+      mediaStyle: mediaStyle(anchor, active),
       threadId: narrowestThread(open.covering),
     });
     open = null;

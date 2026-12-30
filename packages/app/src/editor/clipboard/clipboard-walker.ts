@@ -99,6 +99,7 @@ const ATTR_BLOCKLIST: ReadonlySet<string> = new Set([
   'data-range-selected',
   'contenteditable',
   'data-pm-slice',
+  'data-comment-anchor',
   'data-comment-media',
   'data-comment-thread',
   'data-comment-text',
@@ -367,7 +368,7 @@ function walkPair(
     const border = convertCssColors(computed.getPropertyValue('border-top-color'));
     if (border.startsWith('rgba(255, 255, 255,')) styleStr += ' border-color: currentColor;';
   }
-  if (live.matches('[data-comment-text], [data-comment-thread], [data-comment-media]')) {
+  if (live.matches('[data-comment-anchor], .collaboration-cursor__selection')) {
     clone.removeAttribute('style');
   } else if (styleStr) {
     const existing = clone.getAttribute('style');
