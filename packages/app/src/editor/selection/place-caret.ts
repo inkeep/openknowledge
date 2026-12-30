@@ -46,8 +46,27 @@ export function isShownSelection(view: EditorView, selection: Selection): boolea
   return !isInHiddenPart(view, dom) && (elementOf(dom)?.checkVisibility() ?? false);
 }
 
+export function emptyBodyCaret(view: EditorView, pos: number): GapCursor | null {
+  const root = view.nodeDOM(pos);
+  if (!(root instanceof HTMLElement) || !view.editable) return null;
+  for (const body of root.querySelectorAll('[data-empty-body]')) {
+    if (!body.checkVisibility() || isInHiddenPart(view, body)) continue;
+    const $inside = view.state.doc.resolve(view.posAtDOM(body, 0));
+    if ($inside.parent.type.name !== 'jsxComponent' || $inside.parent.childCount) continue;
+    const tab = $inside.parent.attrs.componentName === 'Tab' && $inside.depth > 1;
+    if ($inside.before() === pos || (tab && $inside.before(-1) === pos))
+      return gapCursorAt($inside);
+  }
+  return null;
+}
+
 export function moveCaretIntoNode(view: EditorView, pos: number, nodeSize: number): boolean {
   const { doc } = view.state;
+  const gap = emptyBodyCaret(view, pos);
+  if (gap) {
+    view.dispatch(view.state.tr.setSelection(gap).scrollIntoView());
+    return true;
+  }
   let $from = doc.resolve(pos + 1);
   for (;;) {
     const caret = Selection.findFrom($from, 1, true);

@@ -79,10 +79,10 @@ const TASKS = [
   'A paragraph after the tasks.',
 ].join('\n');
 
-async function mountTasks(document = new Y.Doc()): Promise<Editor> {
+async function mountTasks(document = new Y.Doc(), source = TASKS): Promise<Editor> {
   prosemirrorJSONToYXmlFragment(
     getSchema(sharedExtensions),
-    parseMarkdown(TASKS),
+    parseMarkdown(source),
     document.getXmlFragment('default'),
   );
   let mounted: Editor | undefined;
@@ -773,6 +773,39 @@ const INSERTS = [
     besideMerged: ['Plan x Status', 'p q  r'],
   },
 ] as const;
+
+function headings(editor: Editor): (string | null)[] {
+  return Array.from(editor.view.dom.querySelectorAll('th'), (cell) => cell.textContent);
+}
+
+test.each([
+  ['a table', TASKS, ['', '', '', '']],
+  ['a table that is only a header', '| Task | Owner |\n| --- | --- |', ['', '']],
+  [
+    'a table with a short header',
+    '| Task | Owner |\n| --- | --- |\n| Prep | Ada | Open |',
+    ['', '', ''],
+  ],
+])(
+  'Insert row above the header of %s makes the new row the header',
+  async (_what, source, expected) => {
+    const editor = await mountTasks(new Y.Doc(), source);
+    const before = [headings(editor), tableText(editor)];
+    await choose('Owner', 'Row options', 'Insert row above');
+    expect(headings(editor)).toEqual(expected);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect([headings(editor), tableText(editor)]).toEqual(before);
+  },
+);
+
+test('inserting above the headings keeps the first column marked until it is toggled off', async () => {
+  const editor = await mountTasks();
+  await choose('Prep', 'Column options', 'Toggle header column');
+  await choose('Owner', 'Row options', 'Insert row above');
+  expect(headings(editor)).toEqual(['', '', '', '', 'Task', 'Prep', 'Draft', 'Ship']);
+  await choose('Prep', 'Column options', 'Toggle header column');
+  expect(headings(editor)).toEqual(['', '', '', '']);
+});
 
 async function chooseFromTheKeyboard(editor: Editor, options: string, item: string) {
   page.getByRole('button', { name: options, exact: true }).element().focus();

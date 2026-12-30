@@ -16,6 +16,7 @@ import { InteractionLayerView } from '../interaction-layer';
 import { getInteractionLayer } from '../interaction-layer-host';
 import { buildPageEditor, savedMarkdown } from '../page-editor.test-helper';
 import { suggestionMenuProps } from '../suggestion-menu/suggestion-menu-props.test-helper';
+import { undoManagerOf } from '../undo-isolation';
 import { getComponentItems } from './component-items';
 import { subscribeToEmojiPickerOpens } from './emoji-picker-event';
 import type { SlashCommandItem } from './items';
@@ -525,6 +526,27 @@ describe('a new board', () => {
   });
 });
 
+test('Done without a formula leaves the cursor on the original blank line', async () => {
+  const { editor } = await openPage('Top\n\nBottom\n');
+  await userEvent.click(page.getByText('Top'));
+  await userEvent.keyboard('{End}{Enter}');
+  const before = editor.state.doc;
+  const pos = editor.state.selection.from;
+  await userEvent.keyboard('/inline{Enter}');
+  const panel = page.getByRole('dialog', { name: 'Inline Math Properties' });
+  await expect.element(panel.getByRole('textbox')).toHaveFocus();
+  undoManagerOf(editor.state)?.stopCapturing();
+  await userEvent.click(panel.getByRole('button', { name: 'Done' }));
+  expect(editor.state.doc.eq(before)).toBe(true);
+  expect(editor.state.selection.from).toBe(pos);
+  await userEvent.keyboard('H');
+  expect(savedMarkdown(editor)).toBe('Top\n\nH\n\nBottom\n');
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(editor.state.doc.eq(before)).toBe(true);
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(savedMarkdown(editor)).not.toContain('$$$$');
+});
+
 test('a formula, a link, a tag and an emoji each open their own editor where they were asked for', async () => {
   const { editor } = await openPage('Notes');
   const emojiAskedFor = vi.fn((asked: typeof editor) => asked.state.doc.textContent);
@@ -541,10 +563,10 @@ test('a formula, a link, a tag and an emoji each open their own editor where the
   await userEvent.keyboard('{Escape}');
   await expect.element(formula).not.toBeInTheDocument();
 
-  editor.commands.insertContent(' ');
+  expect(editor.state.doc.textContent).toBe('Notes ');
   await pick(editor, 'tag');
   await userEvent.keyboard('release ');
-  await expect.poll(() => savedMarkdown(editor)).toBe('Notes $$$$ #release\n');
+  await expect.poll(() => savedMarkdown(editor)).toBe('Notes #release\n');
 
   await pick(editor, 'link');
   await expect.element(page.getByRole('dialog', { name: 'Edit markdown link' })).toBeVisible();

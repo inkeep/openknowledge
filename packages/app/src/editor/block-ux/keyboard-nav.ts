@@ -12,7 +12,7 @@ import {
   isSelfClosingComponent,
   positionOutsideSelfClosingComponent,
 } from '../extensions/self-closing-component-selection.ts';
-import { gapCursorAt, isShownSelection } from '../selection/place-caret.ts';
+import { emptyBodyCaret, gapCursorAt, isShownSelection } from '../selection/place-caret.ts';
 
 type ArrowDirection = 'up' | 'down' | 'left' | 'right';
 
@@ -242,6 +242,13 @@ function tryEnterCompoundJsx(
     if (isText) $edge = doc.resolve(forward ? $side.after() : $side.before());
     const isInColumn = isText && !isSideways && cellAround($side) !== null;
     const beside = blockBeside($edge, forward);
+    if (isText && selection.empty && beside?.attrs.componentName === 'Tabs') {
+      const body = emptyBodyCaret(view, forward ? $edge.pos : $edge.pos - beside.nodeSize);
+      if (body) {
+        view.dispatch(state.tr.setSelection(body).scrollIntoView());
+        return true;
+      }
+    }
     const isEmptyBeside =
       beside?.isAtom === false && !beside.isTextblock && beside.childCount === 0;
     const gap = selection.empty || isText || isCells ? null : gapCursorAt($side);

@@ -7,8 +7,10 @@ import { ReactRenderer } from '@tiptap/react';
 import { lazyModule } from '@/lib/lazy-with-preload';
 import { sentryRootOptions } from '@/sentry';
 import { consumeAutoOpen } from '../slash-command/component-items';
+import { isUserIntentOrigin } from './autonomous-fragment-edit';
 import { reportJsxRenderFailure } from './jsx-render-contract';
 import { MathInlineView } from './MathInlineView';
+import { unfinishedFormula } from './unfinished-formula';
 
 const loadKatex = lazyModule(() => import('katex')).load;
 
@@ -31,7 +33,26 @@ export const MathInline = BaseMathInline.extend({
     const reopen: EditorProps['handleClickOn'] = (view, pos, node, at, event, direct) =>
       event.detail === 1 && selectFormula(view, pos, node, at, event, direct);
     return [
-      new Plugin({
+      new Plugin<Node | null>({
+        key: unfinishedFormula,
+        state: {
+          init: () => null,
+          apply: (tr, unfinished) => tr.getMeta(unfinishedFormula) ?? unfinished,
+        },
+        appendTransaction: (transactions, before, after) => {
+          const { selection } = before;
+          if (
+            !this.editor.isEditable ||
+            !(selection instanceof NodeSelection) ||
+            selection.node !== unfinishedFormula.getState(before) ||
+            before.doc !== after.doc ||
+            selection.eq(after.selection) ||
+            !transactions.some((tr) => tr.selectionSet && isUserIntentOrigin(tr))
+          )
+            return null;
+          const tr = after.tr.delete(selection.from, selection.to);
+          return selection.node.attrs.formula ? tr : tr.setMeta('addToHistory', false);
+        },
         props: {
           handleClickOn: selectFormula,
           handleDoubleClickOn: reopen,

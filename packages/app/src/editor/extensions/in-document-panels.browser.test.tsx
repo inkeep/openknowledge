@@ -254,6 +254,67 @@ test('arrowing onto a formula lets you edit it and Done returns to the following
   expect(editor.state.selection.$from.nodeAfter?.text).toBe(' after.');
 });
 
+test.each(['Done', 'Escape', 'outside'])(
+  'clearing a formula and closing with %s removes it in one edit',
+  async (close) => {
+    const before = 'Left $x$ right.\n';
+    const { editor, saved } = openPropertyPage('note.md', before);
+    editor.commands.setNodeSelection('Left '.length + 1);
+    const panel = page.getByRole('dialog', { name: 'Inline Math Properties' });
+    const field = panel.getByRole('textbox');
+    await expect.element(field).toHaveValue('x');
+    await userEvent.fill(field, '');
+    await expect.element(field).toHaveFocus();
+    expect(editor.state.selection.$from.nodeAfter?.type.name).toBe('mathInline');
+    if (close === 'Done') await userEvent.click(panel.getByRole('button', { name: 'Done' }));
+    else if (close === 'Escape') await userEvent.keyboard('{Escape}');
+    else await userEvent.click(page.getByText('Left', { exact: false }));
+    await expect.element(panel).not.toBeInTheDocument();
+    expect(saved()).toBe('Left  right.\n');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(saved()).toBe(before);
+  },
+);
+
+test('a cleared formula stays cleared in its field on the way to Done', async () => {
+  const { editor, saved } = openPropertyPage('note.md', 'Left $x$ right.\n');
+  editor.commands.setNodeSelection('Left '.length + 1);
+  const panel = page.getByRole('dialog', { name: 'Inline Math Properties' });
+  await userEvent.fill(panel.getByRole('textbox'), '');
+  await userEvent.keyboard('{Tab}');
+  await expect.element(panel.getByRole('button', { name: 'Done' })).toHaveFocus();
+  await expect.element(panel.getByRole('textbox')).toHaveValue('');
+  await userEvent.keyboard('{Enter}');
+  await expect.element(panel).not.toBeInTheDocument();
+  expect(saved()).toBe('Left  right.\n');
+});
+
+test.each(['formula="" id="eq-1"', 'formula=""', 'formula={"x^2"}'])(
+  'looking at a formula saved as %s leaves it in the page',
+  async (attributes) => {
+    const { editor } = openPropertyPage('note.md', `Left <InlineMath ${attributes} /> right.\n`);
+    editor.commands.setNodeSelection('Left '.length + 1);
+    const before = editor.state.doc;
+    const panel = page.getByRole('dialog', { name: 'Inline Math Properties' });
+    await expect.element(panel).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: 'Done' }));
+    await expect.element(panel).not.toBeInTheDocument();
+    expect(editor.state.doc.eq(before)).toBe(true);
+  },
+);
+
+test('typing a replacement after clearing a formula keeps the replacement', async () => {
+  const { editor, saved } = openPropertyPage('note.md', 'Left $x$ right.\n');
+  editor.commands.setNodeSelection('Left '.length + 1);
+  const panel = page.getByRole('dialog', { name: 'Inline Math Properties' });
+  const field = panel.getByRole('textbox');
+  await userEvent.fill(field, '');
+  await expect.element(field).toHaveValue('');
+  await userEvent.keyboard('z{Enter}');
+  await expect.element(panel).not.toBeInTheDocument();
+  expect(saved()).toBe('Left $z$ right.\n');
+});
+
 test('a formula changed before KaTeX resolves draws only the latest value', async () => {
   const { editor } = openPropertyPage('note.md', 'Left $x$ right.\n');
   expect(screen.getByText('x')).toBeVisible();

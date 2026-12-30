@@ -867,18 +867,25 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
   const deleteDescriptorLabel = settingsDescriptorLabel;
   const propPanelDescriptorLabel = settingsDescriptorLabel;
 
+  const emptyBody =
+    editable && !isSelfClosingLeaf && !descriptor.emptyChildName && !node.childCount;
   const handleBodyClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (showPlaceholder || showSourcePlaceholder) return;
-    if (!isSelfClosingLeaf || !editable || e.shiftKey) return;
+    if ((!isSelfClosingLeaf && !emptyBody) || !editable || e.shiftKey) return;
     const target = e.target as HTMLElement;
     if (!e.currentTarget.contains(target)) return;
     if (target.closest('.jsx-component-chrome')) return;
     if (target.closest('.jsx-empty-child-placeholder')) return;
     if (target.closest(CONTENT_THAT_ACTS_ON_ITS_OWN)) return;
     const readOnlyRegion = target.closest('[contenteditable="false"]');
-    if (readOnlyRegion && e.currentTarget.contains(readOnlyRegion)) return;
+    const isBesideTitle = emptyBody && target.matches('.callout-header');
+    if (readOnlyRegion && !isBesideTitle && e.currentTarget.contains(readOnlyRegion)) return;
     const targetNode = resolveJsxNodeTarget(editor.state.doc, getPos, node);
     if (targetNode.kind !== 'current') return;
+    if (emptyBody) {
+      if (moveCaretIntoNode(editor.view, targetNode.pos, node.nodeSize)) editor.view.focus();
+      return;
+    }
     editor.chain().focus().setNodeSelection(targetNode.pos).run();
   };
 
@@ -972,6 +979,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         const isInBlock = selection.from >= p && selection.from < p + nodeSize;
         const isThisBlock = selection instanceof NodeSelection && selection.from === p;
         if (action === 'finish' && !isWholePage && !isThisBlock) {
+          if (emptyBody && moveCaretIntoNode(editor.view, p, nodeSize)) return;
           if (shouldKeepCaret(editor, p, nodeSize)) return;
           const { tr } = editor.state;
           const gap = new GapCursor(tr.doc.resolve(p + nodeSize));
@@ -1384,6 +1392,7 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
                     : {})}
                 >
                   <NodeViewContent
+                    data-empty-body={emptyBody ? '' : undefined}
                     className={jsxChildrenClassName(descriptor, node)}
                     {...(isSelfClosingLeaf ? { contentEditable: false } : {})}
                   />

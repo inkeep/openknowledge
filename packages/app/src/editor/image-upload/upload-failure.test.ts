@@ -12,6 +12,11 @@ import {
 } from './upload-failure.ts';
 import { uploadFailureText } from './upload-refusal-copy.ts';
 
+beforeAll(() => {
+  i18n.load('en', {});
+  i18n.activate('en');
+});
+
 describe('uploadFailureMessage', () => {
   test('the unreadable message names the file and does not blame the server', () => {
     const message = uploadFailureMessage('file-unreadable', 'shot.png');
@@ -284,11 +289,6 @@ describe('uploadProblemMessage', () => {
 });
 
 describe('uploadProblemCopy for a refused name', () => {
-  beforeAll(() => {
-    i18n.load('en', {});
-    i18n.activate('en');
-  });
-
   const RENAME = 'Rename the file and add it again.';
   const refusedName = (fileName: string, data: Record<string, unknown>) =>
     uploadFailureText(

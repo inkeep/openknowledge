@@ -2,17 +2,21 @@ import { autoUpdate, computePosition, offset } from '@floating-ui/dom';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
-import { TextSelection } from '@tiptap/pm/state';
+import type { NodeType } from '@tiptap/pm/model';
+import { TextSelection, type Transaction } from '@tiptap/pm/state';
 import {
   addColumnAfter,
   addColumnBefore,
   addRowAfter,
   addRowBefore,
   CellSelection,
+  columnIsHeader,
   deleteColumn,
   type Rect,
   selectedRect,
   TableMap,
+  type TableRect,
+  tableNodeTypes,
   toggleHeader,
 } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
@@ -70,11 +74,30 @@ interface MenuItem {
   separatorBefore?: boolean;
 }
 
+function headerTypeOf({ table }: TableRect): NodeType | null {
+  const { header_cell: header } = tableNodeTypes(table.type.schema);
+  return table.child(0).children.every(({ type }) => type === header) ? header : null;
+}
+
+function setCellTypes(tr: Transaction, row: number, type: NodeType, first = 0): void {
+  tr.doc.nodeAt(row)?.forEach((cell, offset, index) => {
+    if (index >= first) tr.setNodeMarkup(row + 1 + offset, type, cell.attrs);
+  });
+}
+
 function insertWithCursor(insert: typeof addRowBefore, edge: keyof Rect) {
   return ({ state, view }: Editor) => {
     insert(state, (tr) => {
       const rect = selectedRect(state);
       const axis = edge === 'top' || edge === 'bottom' ? 'row' : 'column';
+      const header = edge === 'top' && rect.top === 0 ? headerTypeOf(rect) : null;
+      if (header) {
+        const { tableStart, table, map } = rect;
+        const isHeaderColumn = map.height > 1 && columnIsHeader(map, table, 0);
+        const oldHeader = tableStart + tr.doc.resolve(tableStart).parent.child(0).nodeSize;
+        setCellTypes(tr, tableStart, header);
+        setCellTypes(tr, oldHeader, tableNodeTypes(state.schema).cell, isHeaderColumn ? 1 : 0);
+      }
       dispatchAsOwnUndoStep(view, putCursorInNewCells(tr, rect.tableStart, axis, rect[edge]));
       view.focus();
     });

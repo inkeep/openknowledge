@@ -2664,6 +2664,25 @@ body[data-editor-tab-dragging] * {
   border-top-color: var(--foreground);
 }
 
+.ProseMirror :not(.callout-static > *) > [data-empty-body] {
+  min-height: 1lh;
+}
+
+.ProseMirror [data-empty-body] .ProseMirror-gapcursor {
+  position: static;
+  height: 1lh;
+}
+
+.ProseMirror [data-empty-body] .ProseMirror-gapcursor::after {
+  position: static;
+  display: inline-block;
+  width: 0;
+  height: 1.2em;
+  vertical-align: middle;
+  border-top: 0;
+  border-inline-start: 1px solid var(--foreground);
+}
+
 .ok-table-cell-handle-layer {
   position: relative;
   overflow-anchor: none;

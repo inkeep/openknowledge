@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { nameKey } from '@/lib/name-key';
+import { unfinishedFormula } from '../extensions/unfinished-formula';
 import { selectForAutoOpen } from './component-items';
 import { openEmojiPickerForEditor } from './emoji-picker-event';
 
@@ -395,7 +396,13 @@ export function getSlashCommandItems(): SlashCommandItem[] {
       category: 'insert',
       command: ({ chain, state, editor, afterCommit }) => {
         const insertPos = state.selection.from;
-        chain().insertMathInline('').run();
+        chain()
+          .insertMathInline('')
+          .command(({ tr }) => {
+            tr.setMeta(unfinishedFormula, tr.selection.$from.nodeBefore);
+            return true;
+          })
+          .run();
         afterCommit(() => selectForAutoOpen(editor, insertPos));
       },
       aliases: ['math', 'latex', 'equation', 'formula', 'katex', 'inlinemath'],

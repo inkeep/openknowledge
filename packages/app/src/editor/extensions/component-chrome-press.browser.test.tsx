@@ -4,7 +4,7 @@ import { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 import { EditorContent } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import {
   clickWithPointer,
   dragPointer,
@@ -13,6 +13,7 @@ import {
 } from '../../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { JsxComponent } from './jsx-component';
+import { openPropertyPage } from './property-page.test-helper';
 
 const PIXEL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -269,4 +270,56 @@ test('a click in the padding of a selected folded callout keeps it selected', as
   await clickWithPointer(box, { x: 200, y: 4 });
 
   expect(selectedText(editor)).toBe('the whole jsxComponent');
+});
+
+function pagePart(editor: Editor, selector: string): HTMLElement {
+  const part = editor.view.dom.querySelector<HTMLElement>(selector);
+  if (!part) throw new Error(`the page has no ${selector}`);
+  return part;
+}
+
+const tabs = (first: string) =>
+  `<Tabs>\n<Tab label="A">\n\n${first}\n\n</Tab>\n<Tab label="B">\n\n</Tab>\n</Tabs>`;
+
+test.each([
+  ['Callout', '.callout-header', '<Callout type="note">\n</Callout>'],
+  ['Accordion', '[data-empty-body]', '<Accordion title="One" defaultOpen>\n\n</Accordion>'],
+  ['HtmlAlignBlock', '[data-empty-body]', '<div align="center">\n\n</div>'],
+  ['Tab', '[data-empty-body]', tabs('First')],
+])(
+  'a click in an empty %s leaves the page untouched until typing inside it',
+  async (name, place, block) => {
+    const { editor } = openPropertyPage('note.md', `Top\n\n${block}\n\nBottom\n`);
+    await expect.element(page.getByText('Bottom')).toBeVisible();
+    if (name === 'Tab') await userEvent.click(page.getByRole('tab', { name: 'B' }));
+    const before = editor.state.doc;
+    const body = pagePart(editor, '[data-empty-body]');
+    await userEvent.click(pagePart(editor, place));
+    expect(editor.state.doc.eq(before)).toBe(true);
+    await userEvent.keyboard('H');
+    expect(body).toHaveTextContent('H');
+    expect(editor.state.doc.lastChild?.textContent).toBe('Bottom');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    await expect.poll(() => editor.state.doc.eq(before)).toBe(true);
+  },
+);
+
+test.each(['callout', 'tab'])('arrowing into an empty %s lets you type inside', async (name) => {
+  const block = name === 'tab' ? tabs('') : '> [!NOTE] One';
+  const { editor } = openPropertyPage('note.md', `Top\n\n${block}\n\nBottom\n`);
+  await expect.element(page.getByText('Bottom')).toBeVisible();
+  if (name === 'tab') await userEvent.click(page.getByRole('tab', { name: 'B' }));
+  await userEvent.click(page.getByText('Top'));
+  await userEvent.keyboard('{End}{ArrowDown}Hello');
+  const middle = editor.state.doc.child(1);
+  expect((name === 'tab' ? middle.child(1) : middle).textContent).toBe('Hello');
+});
+
+test('typing on a selected empty callout puts the letters inside', async () => {
+  const { editor } = openPropertyPage('note.md', 'Top\n\n> [!NOTE] One\n\nBottom\n');
+  await expect.element(page.getByText('Bottom')).toBeVisible();
+  editor.commands.setNodeSelection(editor.state.doc.child(0).nodeSize);
+  editor.view.focus();
+  await userEvent.keyboard('Hello');
+  expect(editor.state.doc.child(1).textContent).toBe('Hello');
 });

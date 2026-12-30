@@ -151,6 +151,24 @@ describe('typing after a change to the properties of a block component', () => {
     await expect.element(page.getByRole('dialog')).toBeVisible();
   });
 
+  test.each(['mouse', 'keyboard'])(
+    'Enter in properties opened by %s lets you type inside a saved empty callout',
+    async (method) => {
+      const editor = mountEditor('Notes\n\n<Callout type="note">\n</Callout>\n');
+      await vi.waitFor(() => expect(blockRoot('Callout')).toBeVisible());
+      if (method === 'mouse') {
+        await userEvent.hover(blockRoot('Callout'));
+        await userEvent.click(page.getByRole('button', { name: 'Callout properties' }));
+      } else {
+        await selectAndOpen(editor, 'Callout');
+      }
+      await userEvent.fill(page.getByRole('dialog').getByRole('textbox', { name: 'Title' }), 'New');
+      await pressEnter();
+      await typeOnceClosed(editor, 'Idea');
+      expect(editor.state.doc.child(1).textContent).toBe('Idea');
+    },
+  );
+
   test('inserts a whole word inside a title', async () => {
     const editor = mountEditor('<Callout title="Team trip">\n\nInside\n\n</Callout>\n');
     await renderedCalloutParagraph();

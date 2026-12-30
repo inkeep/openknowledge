@@ -1,11 +1,13 @@
 import { Trans } from '@lingui/react/macro';
 import type { NodeViewRendererProps } from '@tiptap/core';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { useEditorState } from '@tiptap/react';
 import { Button } from '../../components/ui/base-button.tsx';
 import { Popover, PopoverContent, PopoverTitle } from '../../components/ui/base-popover.tsx';
 import { PropPanel } from '../components/PropPanel.tsx';
 import { useEditorTakesEdits } from '../document-access';
 import type { JsxComponentDescriptor } from '../registry/types.ts';
+import { unfinishedFormula } from './unfinished-formula.ts';
 
 const inlineMathDescriptor = {
   name: 'InlineMath',
@@ -32,6 +34,16 @@ type FormulaProps = Pick<NodeViewRendererProps, 'editor' | 'getPos'> & {
 
 export function MathInlineView({ editor, getPos, anchor, formula }: FormulaProps) {
   const editable = useEditorTakesEdits(editor);
+  const isCleared = useEditorState({
+    editor,
+    selector: () => {
+      const { selection } = editor.state;
+      return (
+        selection instanceof NodeSelection &&
+        selection.node === unfinishedFormula.getState(editor.state)
+      );
+    },
+  });
 
   function close(destination: 'before' | 'after' | 'outside' = 'after') {
     const { state, view } = editor;
@@ -85,15 +97,19 @@ export function MathInlineView({ editor, getPos, anchor, formula }: FormulaProps
         </PopoverTitle>
         <PropPanel
           descriptor={inlineMathDescriptor}
-          values={{ formula }}
+          values={{ formula: isCleared ? '' : formula }}
           onChange={(propName, value) => {
             const p = getPos();
             if (typeof p !== 'number') return;
             const curNode = editor.state.doc.nodeAt(p);
             if (curNode?.type.name !== 'mathInline') return;
+            if (!value) {
+              editor.view.dispatch(editor.state.tr.setMeta(unfinishedFormula, curNode));
+              return;
+            }
             const tr = editor.state.tr.setNodeMarkup(p, null, {
               ...curNode.attrs,
-              [propName]: value ?? '',
+              [propName]: value,
             });
             tr.setSelection(NodeSelection.create(tr.doc, p));
             editor.view.dispatch(tr);
