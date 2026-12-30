@@ -15,7 +15,7 @@ import {
   type ToolCallGlyph,
   targetPaths,
 } from './tool-call-display';
-import type { SegmentRow, StepRunSummary, StepTally } from './transcript-segments';
+import type { SegmentRow, StepRunSummary, StepTally, StepTallyOf } from './transcript-segments';
 
 export type StepKind =
   | 'command'
@@ -117,6 +117,7 @@ export function stepRunFailures(failed: number): string {
 export function unapprovedCommands(
   rows: readonly SegmentRow<StepKind>[],
   permissions: Record<string, RenderedPermission>,
+  tallyOf: StepTallyOf<StepKind>,
 ): string | null {
   let count = 0;
   for (const row of rows) {
@@ -126,7 +127,7 @@ export function unapprovedCommands(
       const permission = permissions[item.toolCallId];
       if (permission === undefined || resolvePermissionOutcome(permission)?.kind === 'approved')
         continue;
-      if (stepTallyOf(item).kind === 'command') count++;
+      if (tallyOf(item).kind === 'command') count++;
     }
   }
   return count === 0 ? null : TRIED.command(count);

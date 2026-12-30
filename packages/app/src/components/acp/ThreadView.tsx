@@ -53,11 +53,14 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
+  createContext,
+  type Dispatch,
   Fragment,
   type MouseEvent,
   type ReactNode,
   type Ref,
   type RefObject,
+  type SetStateAction,
   use,
   useEffect,
   useEffectEvent,
@@ -214,6 +217,7 @@ import {
 } from '@/lib/acp/thread-draft-storage';
 import {
   agentActivityLabel,
+  type EndedTurn,
   type ItemSpan,
   type PermissionOutcome,
   type RenderedItem,
@@ -522,8 +526,6 @@ type DisclosureMemory = (part: DisclosurePart) => ChosenOpen;
 
 type ChosenParts = Readonly<Partial<Record<DisclosurePart, boolean>>>;
 
-type ChooseOpen = (itemId: string, part: DisclosurePart, open: boolean) => void;
-
 type ScrollApi = ReturnType<typeof useMessageScroller>;
 
 const hasRoomBelow = (viewport: HTMLDivElement): boolean =>
@@ -735,20 +737,9 @@ export function ThreadView({
   const [chosenOpen, setChosenOpen] = useState<ReadonlyMap<string, ChosenParts>>(
     () => new Map<string, ChosenParts>(),
   );
-  const chooseOpen: ChooseOpen = (itemId, part, open) => {
-    setChosenOpen((previous) =>
-      new Map(previous).set(itemId, { ...previous.get(itemId), [part]: open }),
-    );
-  };
   const [editDrafts] = useState<EditDraft['drafts']>(() => new Map());
   const [unfoldedTurns, setUnfoldedTurns] = useState<ReadonlySet<number>>(() => new Set<number>());
-  const toggleTurn = (turnIndex: number): void => {
-    holdStill(transcriptViewport, scrollApiRef, turnEndToggles.current.get(turnIndex) ?? null, () =>
-      setUnfoldedTurns((previous) => withToggled(previous, turnIndex)),
-    );
-  };
   const focusedStepRef = useRef<{ readonly element: Element; readonly row: string } | null>(null);
-  const openImagePreview = (preview: ImagePreview) => setImagePreview(preview);
   const [dragActive, setDragActive] = useState(false);
   const [dropNotice, setDropNotice] = useState<{ text: string; id: number } | null>(null);
   const dropNoticeIdRef = useRef(0);
@@ -2016,6 +2007,17 @@ export function ThreadView({
     }
   };
 
+  const [tally] = useState(() => {
+    const tallies = new WeakMap<RenderedToolCall, ReturnType<typeof stepTallyOf>>();
+    return (call: RenderedToolCall) => {
+      let result = tallies.get(call);
+      if (!result) {
+        result = stepTallyOf(call);
+        tallies.set(call, result);
+      }
+      return result;
+    };
+  });
   const foldedEntries =
     model === null
       ? []
@@ -2048,7 +2050,7 @@ export function ThreadView({
           shownEntries,
           model.turns,
           revertedModelIndices,
-          stepTallyOf,
+          tally,
           model.supersededAttemptEnds,
         );
   const joinedChoices = segments
@@ -2233,7 +2235,7 @@ export function ThreadView({
         inToolRun={inToolRun}
         itemId={itemId}
         chosen={chosenOpen.get(itemId)}
-        onChooseOpen={chooseOpen}
+        setChosenOpen={setChosenOpen}
         editDrafts={editDrafts}
         transcriptViewport={transcriptViewport}
         scrollApiRef={scrollApiRef}
@@ -2431,7 +2433,7 @@ export function ThreadView({
 
   return (
     <MentionRecencyContext value={mentionRecency}>
-      <ImagePreviewContext.Provider value={openImagePreview}>
+      <ImagePreviewContext.Provider value={setImagePreview}>
         <ImagePreviewDialog
           preview={imagePreview}
           onOpenChange={(open) => !open && setImagePreview(null)}
@@ -2638,14 +2640,37 @@ export function ThreadView({
                           const reply = segment.reply.map((row) =>
                             renderSegmentRow(model, row, 'turn'),
                           );
-                          if (segment.work.length === 0 && segment.steers.length === 0) {
-                            return [
-                              ...lead,
-                              renderTurn(turnIndex, [
-                                ...reply,
-                                <TurnEndLine key="turn-end" turn={turn} />,
-                              ]),
-                            ];
+                          const hasSteps = segment.work.length > 0 || segment.steers.length > 0;
+                          const endLine = (
+                            <TurnDetails
+                              key="turn-end"
+                              value={segment.work.map((row) =>
+                                renderSegmentRow(model, row, 'fold'),
+                              )}
+                            >
+                              <FinishedTurn
+                                turn={turn}
+                                turnIndex={turnIndex}
+                                failed={segment.failed}
+                                attempted={
+                                  hasSteps
+                                    ? unapprovedCommands(
+                                        foldedRows(segment),
+                                        model.permissionsByToolCall,
+                                        tally,
+                                      )
+                                    : null
+                                }
+                                open={hasSteps ? !foldedTurns.has(turnIndex) : null}
+                                turnEndToggles={turnEndToggles}
+                                transcriptViewport={transcriptViewport}
+                                scrollApiRef={scrollApiRef}
+                                setUnfoldedTurns={setUnfoldedTurns}
+                              />
+                            </TurnDetails>
+                          );
+                          if (!hasSteps) {
+                            return [...lead, renderTurn(turnIndex, [...reply, endLine])];
                           }
                           const after = [
                             ...segment.waiting.map((row) => renderSegmentRow(model, row, 'turn')),
@@ -2654,26 +2679,7 @@ export function ThreadView({
                           return [
                             ...lead,
                             renderTurn(turnIndex, [
-                              <TurnFold
-                                key="turn-end"
-                                turn={turn}
-                                failed={segment.failed}
-                                attempted={unapprovedCommands(
-                                  foldedRows(segment),
-                                  model.permissionsByToolCall,
-                                )}
-                                open={!foldedTurns.has(turnIndex)}
-                                onToggle={() => toggleTurn(turnIndex)}
-                                triggerRef={(node) => {
-                                  if (node === null) return;
-                                  turnEndToggles.current.set(turnIndex, node);
-                                  return () => {
-                                    turnEndToggles.current.delete(turnIndex);
-                                  };
-                                }}
-                              >
-                                {segment.work.map((row) => renderSegmentRow(model, row, 'fold'))}
-                              </TurnFold>,
+                              endLine,
                               ...(segment.steers.length === 0 ? after : []),
                             ]),
                             ...segment.steers.flatMap(({ steer, work }, at) => {
@@ -3494,6 +3500,59 @@ function ScrollToEndBridge({
   return null;
 }
 
+const TurnDetails = createContext<ReactNode>(null);
+
+function TurnWork(): ReactNode {
+  return use(TurnDetails);
+}
+
+function FinishedTurn({
+  turn,
+  turnIndex,
+  failed,
+  attempted,
+  open,
+  turnEndToggles,
+  transcriptViewport,
+  scrollApiRef,
+  setUnfoldedTurns,
+}: {
+  turn: EndedTurn;
+  turnIndex: number;
+  failed: number;
+  attempted: string | null;
+  open: boolean | null;
+  turnEndToggles: RefObject<Map<number, HTMLButtonElement>>;
+  transcriptViewport: RefObject<HTMLDivElement | null>;
+  scrollApiRef: RefObject<ScrollApi | null>;
+  setUnfoldedTurns: Dispatch<SetStateAction<ReadonlySet<number>>>;
+}): ReactNode {
+  if (open === null) return <TurnEndLine turn={turn} />;
+  const toggleTurn = (): void => {
+    holdStill(transcriptViewport, scrollApiRef, turnEndToggles.current.get(turnIndex) ?? null, () =>
+      setUnfoldedTurns((previous) => withToggled(previous, turnIndex)),
+    );
+  };
+  return (
+    <TurnFold
+      turn={turn}
+      failed={failed}
+      attempted={attempted}
+      open={open}
+      onToggle={toggleTurn}
+      triggerRef={(node) => {
+        if (node === null) return;
+        turnEndToggles.current.set(turnIndex, node);
+        return () => {
+          turnEndToggles.current.delete(turnIndex);
+        };
+      }}
+    >
+      <TurnWork />
+    </TurnFold>
+  );
+}
+
 function ThreadItem({
   cloudPageFilenames,
   item,
@@ -3511,7 +3570,7 @@ function ThreadItem({
   inToolRun,
   itemId,
   chosen,
-  onChooseOpen,
+  setChosenOpen,
   editDrafts,
   transcriptViewport,
   scrollApiRef,
@@ -3542,7 +3601,7 @@ function ThreadItem({
   inToolRun: boolean;
   itemId: string;
   chosen: ChosenParts | undefined;
-  onChooseOpen: ChooseOpen;
+  setChosenOpen: Dispatch<SetStateAction<ReadonlyMap<string, ChosenParts>>>;
   editDrafts: EditDraft['drafts'];
   transcriptViewport: RefObject<HTMLDivElement | null>;
   scrollApiRef: RefObject<ScrollApi | null>;
@@ -3565,7 +3624,9 @@ function ThreadItem({
     open: chosen?.[part] ?? null,
     choose: (open, keepStill) =>
       holdStill(transcriptViewport, scrollApiRef, keepStill, () =>
-        onChooseOpen(itemId, part, open),
+        setChosenOpen((previous) =>
+          new Map(previous).set(itemId, { ...previous.get(itemId), [part]: open }),
+        ),
       ),
   });
   switch (item.kind) {
@@ -3578,10 +3639,9 @@ function ThreadItem({
           span={span}
           disclosure={disclosure}
           editDraft={{ drafts: editDrafts, key: itemId }}
-          turnCopy={turnCopy}
-          agent={agent}
-          onResend={onResend}
-          canSendHere={canSendHere}
+          copyText={turnCopy?.text}
+          copySentAt={turnCopy?.sentAt}
+          editor={chosen?.edit ? { agent, onResend, canSendHere } : null}
           isLatestUserTurn={isLatestUserTurn}
         />
       );
@@ -4287,10 +4347,9 @@ function MessageBubble({
   span,
   disclosure,
   editDraft,
-  turnCopy,
-  agent,
-  onResend,
-  canSendHere,
+  copyText,
+  copySentAt,
+  editor,
   isLatestUserTurn,
 }: {
   cloudPageFilenames?: ListedPageFilenames;
@@ -4299,18 +4358,21 @@ function MessageBubble({
   span?: ItemSpan;
   disclosure: DisclosureMemory;
   editDraft: EditDraft;
-  turnCopy?: AgentTurnCopy;
-  agent: ThreadInfo['agent'];
-  onResend: (
-    text: string,
-    target: ResendTarget,
-    attachments: readonly AttachmentPart[],
-  ) => Promise<boolean>;
-  canSendHere: boolean;
+  copyText?: string;
+  copySentAt?: number;
+  editor: null | {
+    agent: ThreadInfo['agent'];
+    onResend: (
+      text: string,
+      target: ResendTarget,
+      attachments: readonly AttachmentPart[],
+    ) => Promise<boolean>;
+    canSendHere: boolean;
+  };
   isLatestUserTurn: boolean;
 }): ReactNode {
   const edit = disclosure('edit');
-  const editing = edit.open === true;
+  const editing = editor !== null;
   const [restoreFocus, setRestoreFocus] = useState(false);
   const editSession = useRef(0);
   const openEditor = (): void => {
@@ -4347,7 +4409,9 @@ function MessageBubble({
             streaming={streaming === true}
           />
         </div>
-        {turnCopy === undefined ? null : <AgentReplyActions {...turnCopy} />}
+        {copyText === undefined || copySentAt === undefined ? null : (
+          <AgentReplyActions text={copyText} sentAt={copySentAt} />
+        )}
       </div>
     );
   }
@@ -4373,13 +4437,13 @@ function MessageBubble({
             initialText={editable.text}
             initialAttachments={editable.attachments}
             draft={editDraft}
-            currentAgent={agent}
-            canSendHere={canSendHere}
+            currentAgent={editor.agent}
+            canSendHere={editor.canSendHere}
             onCancel={() => closeEditor(true)}
             onSend={async (text, target, chips) => {
               const session = editSession.current;
               const message = outgoingMessage(text, chips);
-              if (!(await onResend(message.text, target, message.attachments))) return;
+              if (!(await editor.onResend(message.text, target, message.attachments))) return;
               if (editSession.current !== session) return;
               closeEditor(target.kind === 'this-thread');
             }}

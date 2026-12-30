@@ -1,3 +1,4 @@
+import { isCodexLegacyWarningUpdate } from '@inkeep/openknowledge-core/acp/codex-legacy-notice';
 import {
   LARGEST_CONTEXT_WINDOW,
   type ResolvedNewChatSettings,
@@ -106,6 +107,7 @@ export interface ThreadState {
   readonly events: readonly ThreadEvent[];
   readonly lastSeq: number;
   readonly replayThroughSeq: number;
+  readonly hasReply?: boolean;
   readonly liveNotices?: readonly Extract<ThreadServerFrame, { op: 'notice' }>[];
   readonly detachedDraft?: true;
   readonly recoveredFrom?: string;
@@ -2413,8 +2415,18 @@ export class AgentThreadClient {
       });
     }
     let info = state.info;
+    let hasReply = state.hasReply ?? false;
+    let firstWords = false;
+    let progressOnly = state.lastSeq >= state.replayThroughSeq;
     for (const event of fresh) {
       info = applyEventToInfo(info, event);
+      if (event.kind === 'turn_started') hasReply = false;
+      const delivery = deliveryOf(event, info.agent);
+      if (delivery === 'immediate') progressOnly = false;
+      if (delivery === 'words' && !hasReply) {
+        firstWords = true;
+        hasReply = true;
+      }
       if (agentStopped(event) && event.ts >= this.startedMs)
         this.lastStopAt = Math.max(this.lastStopAt, event.ts);
     }
@@ -2424,6 +2436,7 @@ export class AgentThreadClient {
     this.threads.set(threadId, {
       ...state,
       info,
+      hasReply,
       liveNotices: fresh.some((event) => event.kind === 'turn_started')
         ? undefined
         : state.liveNotices,
@@ -2435,8 +2448,9 @@ export class AgentThreadClient {
       lastSeq,
       replayThroughSeq: state.replayThroughSeq,
     });
-    if (fresh.every(onlyReportsProgress)) this.writingPace.progressArrived();
-    else this.bump();
+    if (!progressOnly) this.bump();
+    else if (firstWords) this.writingPace.firstWordsArrived();
+    else this.writingPace.progressArrived();
   }
 
   private upsertInfo(
@@ -2508,18 +2522,23 @@ export class AgentThreadClient {
   }
 }
 
-function onlyReportsProgress(event: ThreadEvent): boolean {
-  if (event.kind === 'terminal_output') return true;
-  if (event.kind !== 'session_update') return false;
+function deliveryOf(
+  event: ThreadEvent,
+  agent: ThreadInfo['agent'],
+): 'immediate' | 'words' | 'progress' {
+  if (event.kind === 'terminal_output') return 'progress';
+  if (event.kind !== 'session_update') return 'immediate';
   const { update } = event;
   switch (update.sessionUpdate) {
     case 'agent_message_chunk':
+      if (isCodexLegacyWarningUpdate(update, agent)) return 'immediate';
+      return update.content?.type === 'text' && update.content.text.trim() ? 'words' : 'progress';
     case 'agent_thought_chunk':
-      return true;
+      return 'progress';
     case 'tool_call_update':
-      return update.status !== 'completed' && update.status !== 'failed';
+      return update.status === 'completed' || update.status === 'failed' ? 'immediate' : 'progress';
     default:
-      return false;
+      return 'immediate';
   }
 }
 

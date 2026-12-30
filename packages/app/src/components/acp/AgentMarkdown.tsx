@@ -5,6 +5,7 @@ import {
   type ReactNode,
   use,
   useEffect,
+  useState,
   useSyncExternalStore,
 } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -197,6 +198,8 @@ export function AgentMarkdown({
   mentionLinks?: readonly MentionLink[];
 }): ReactNode {
   const resolver = use(DocPathResolverContext);
+  const [hasStreamed, setHasStreamed] = useState(streaming);
+  if (streaming && !hasStreamed) setHasStreamed(true);
   const loadedMath = useSyncExternalStore(subscribeChatMath, currentChatMath, currentChatMath);
   const wantsMath = text.includes('$$');
   const math = wantsMath ? loadedMath : null;
@@ -216,7 +219,7 @@ export function AgentMarkdown({
           BlockComponent={ListedFilenameBlock}
           className={cn(
             math !== null && 'overflow-clip [overflow-clip-margin:0.5rem]',
-            '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_pre_code>span]:block [&_ol]:list-outside [&_ul]:list-outside [&_ol]:ps-6 [&_ul]:ps-6 [&_li+li]:mt-2 [&_li>p]:block! [&_li>*+*]:mt-2 [&_li_[data-streamdown=code-block]]:my-2! [&_code]:text-1sm [&_pre]:text-1sm [&_[data-streamdown=code-block-body]]:p-3 [&_[data-streamdown=code-block-body]]:max-h-80 [&_[data-streamdown=code-block-body]]:overflow-auto [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1',
+            '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_pre_code>span]:block [&_ol]:list-outside [&_ul]:list-outside [&_ol]:ps-6 [&_ul]:ps-6 [&_li+li]:mt-2 [&_li>p]:block! [&_li>:where(:not(:first-child))]:mt-2 [&_li_[data-streamdown=code-block]]:my-2! [&_code]:text-1sm [&_pre]:text-1sm [&_[data-streamdown=code-block-body]]:p-3 [&_[data-streamdown=code-block-body]]:max-h-80 [&_[data-streamdown=code-block-body]]:overflow-auto [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden [&_.katex-display]:py-1',
             className,
           )}
           remarkPlugins={[
@@ -235,7 +238,7 @@ export function AgentMarkdown({
           plugins={math === null ? { code: codeHighlighter } : { code: codeHighlighter, math }}
           remend={REPAIR_WITHOUT_MATH_CLOSERS}
           linkSafety={{ enabled: false }}
-          animated={STREAMED_WORD_FADE}
+          animated={hasStreamed ? STREAMED_WORD_FADE : false}
           isAnimating={streaming}
         >
           {math === null ? text : settleMathFences(text)}

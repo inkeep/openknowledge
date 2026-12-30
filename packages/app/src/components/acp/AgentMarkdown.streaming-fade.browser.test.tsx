@@ -1,5 +1,5 @@
 import { cleanup } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { AgentMarkdown } from './AgentMarkdown';
@@ -95,4 +95,18 @@ test('a reply that is not streaming shows every word at once, with no fade', () 
     expect(fadesOn(reply.container, word), word).toEqual([]);
     expect(shownOpacity(reply.container, word), word).toBe(1);
   }
+});
+
+test('skips animation scans for saved words and still fades the end of a later stream', async () => {
+  const scans = vi.spyOn(Element.prototype, 'getAnimations');
+  onTestFinished(() => scans.mockRestore());
+  const reply = renderReply('Alpha', false);
+  reply.show('Alpha beta', false);
+  expect(scans).not.toHaveBeenCalledWith({ subtree: true });
+
+  await holdFades();
+  reply.show('Alpha beta gamma');
+  expect(fadesOn(reply.container, 'gamma')).toEqual([FADE]);
+  reply.show('Alpha beta gamma delta', false);
+  expect(fadesOn(reply.container, 'delta')).toEqual([FADE]);
 });

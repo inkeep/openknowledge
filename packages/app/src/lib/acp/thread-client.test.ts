@@ -1816,6 +1816,40 @@ describe('render-model agent identity', () => {
     );
     expect(replayed.getThreadModel('ident-1')?.items).toHaveLength(2);
   });
+
+  test.for([
+    { status: 'ready', lastSeq: -1 },
+    { status: 'running', lastSeq: 1 },
+    { status: 'running', lastSeq: -1 },
+  ] as const)(
+    'Codex warnings reach the view without a frame ($status, replay through $lastSeq)',
+    (state) => {
+      const client = new AgentThreadClient();
+      const info = {
+        ...infoFor({ ...fixture.agents.codexRegistry, source: 'registry' }),
+        ...state,
+      };
+      client.receiveServerFrame(
+        JSON.stringify({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info }),
+      );
+      const shown: number[] = [];
+      client.subscribe(() => {
+        const model = client.getThreadModel(info.threadId);
+        if (model) shown.push(model.items.length);
+      });
+      for (const seq of [0, 1]) {
+        client.receiveServerFrame(
+          JSON.stringify({
+            op: 'event',
+            threadId: info.threadId,
+            seq,
+            event: warningEvent(seq + 1),
+          }),
+        );
+      }
+      expect(shown.at(-1)).toBe(2);
+    },
+  );
 });
 
 describe('a refused resume keeps the archived thread open', () => {
@@ -2245,6 +2279,7 @@ describe('an answer that is being written', () => {
       });
     });
     return {
+      receive,
       drawn,
       drawnAt,
       happens,
@@ -2260,6 +2295,94 @@ describe('an answer that is being written', () => {
       },
     };
   }
+
+  test.for([0, 200])(
+    'the frame and idle waits share a second from the first queued words at %i ms',
+    (at) => {
+      const { drawn, agentWrites, pass } = watchedChat({ drawingTakes: 0, hidden: true });
+      vi.stubGlobal('requestIdleCallback', (run: () => void, options?: IdleRequestOptions) =>
+        options?.timeout === undefined ? 0 : setTimeout(run, options.timeout),
+      );
+      agentWrites('One ');
+      pass(at);
+      agentWrites('two ');
+      pass(500);
+      agentWrites('three.');
+      pass(499);
+      expect(drawn).toEqual(['One ']);
+      pass(1);
+      expect(drawn).toEqual(['One ', 'One two three.']);
+    },
+  );
+
+  test.for(['ready', 'awaiting_permission'] as const)(
+    'paces terminal output while %s',
+    (status) => {
+      const { drawn, agentWrites, pass, happens } = watchedChat({
+        drawingTakes: 100,
+        text: terminalOutput,
+      });
+      happens({ kind: 'status', status, ts: 2 });
+      pass(1);
+      agentWrites('One ');
+      agentWrites('two.');
+      expect(drawn).toEqual(['', 'One ']);
+      pass(150);
+      expect(drawn).toEqual(['', 'One ', 'One two.']);
+    },
+  );
+
+  test.for([0, 500])('a turn shows its first words %i ms after another chat draws', (delay) => {
+    const { drawn, agentWrites, receive, happens, pass } = watchedChat({ drawingTakes: 100 });
+    vi.stubGlobal('requestIdleCallback', () => 1);
+    vi.stubGlobal('cancelIdleCallback', vi.fn());
+    const other = { ...info, threadId: 'other' };
+    receive({ op: 'subscribed', threadId: other.threadId, fromSeq: 0, info: other });
+    happens({ kind: 'turn_started', ts: 1 });
+    receive({
+      op: 'events',
+      threadId: other.threadId,
+      fromSeq: 0,
+      events: [{ kind: 'turn_started', ts: 1 }],
+    });
+    receive({ op: 'event', threadId: other.threadId, seq: 1, event: words.piece('Other') });
+    pass(delay);
+    receive({ op: 'event', threadId: other.threadId, seq: 2, event: words.piece(' chat') });
+    agentWrites('One ');
+    agentWrites('two.');
+    expect(drawn.at(-1)).toBe('One ');
+
+    happens({ kind: 'turn_ended', stopReason: 'end_turn', ts: 3 }, { kind: 'turn_started', ts: 4 });
+    happens(thoughts.piece('Thinking'));
+    agentWrites('\n');
+    agentWrites('Three.');
+    expect(drawn.at(-1)).toContain('Three.');
+  });
+
+  test('ongoing words yield to busy page work, but the first and last words appear at once', () => {
+    const { drawn, agentWrites, happens, pass } = watchedChat({ drawingTakes: 1 });
+    const idle: (() => void)[] = [];
+    vi.stubGlobal('requestIdleCallback', (run: () => void) => idle.push(run));
+    const cancel = vi.fn();
+    vi.stubGlobal('cancelIdleCallback', cancel);
+    agentWrites('One ');
+    pass(100);
+    agentWrites('two ');
+    agentWrites('three ');
+    expect(drawn).toEqual(['One ']);
+    expect(idle).toHaveLength(1);
+    idle[0]();
+    expect(drawn).toEqual(['One ', 'One two three ']);
+
+    pass(100);
+    agentWrites('four.');
+    expect(idle).toHaveLength(2);
+    happens({ kind: 'turn_ended', stopReason: 'end_turn', ts: 3 });
+    expect(drawn).toEqual(['One ', 'One two three ', 'One two three four.']);
+    expect(cancel).toHaveBeenCalledWith(2);
+    pass(1000);
+    expect(drawn).toEqual(['One ', 'One two three ', 'One two three four.']);
+  });
 
   test('shows each piece as it comes while drawing it takes no time to speak of', () => {
     const { drawn, agentWrites, pass } = watchedChat({ drawingTakes: 1 });

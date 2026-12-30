@@ -5,10 +5,12 @@ import { page, userEvent } from 'vitest/browser';
 import { MIN_SPLIT_PANE_WIDTH } from '@/components/agents-split-layout';
 import { getComposerDraft, setComposerDraftDoc } from '@/components/composer-draft-store';
 import { composerDocOf } from '@/editor/composer-mention/composer-doc';
+import { stepTallyOf, turnEndText } from '@/lib/acp/step-run-copy';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { expectUnclippedFocus } from '../../../tests/foundation/unclipped-focus.test-helper';
+import { AgentMarkdown } from './AgentMarkdown';
 import {
   connectThreads,
   echoThread,
@@ -19,6 +21,9 @@ import {
   resetThreadView,
   shiftTabTo,
 } from './thread-view-socket.test-helper';
+
+vi.mock(import('./AgentMarkdown'), { spy: true });
+vi.mock(import('@/lib/acp/step-run-copy'), { spy: true });
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activeDocName: null }),
@@ -942,3 +947,47 @@ test.for([false, true])(
     expect(endLine()).toHaveTextContent('Worked for 10s · tried to run 1 command');
   },
 );
+
+test('a new answer leaves the finished question, answer, steps and elapsed time alone', async () => {
+  const info = echoThread({ status: 'ready' });
+  const saved = [
+    ...workedTurn(NOW - 60_000),
+    ...turnEnded('end_turn', NOW - 50_000),
+    ...turnStarted('Is there a connection?', NOW - 40_000),
+    reply('plain', 'Take a ferry.', NOW - 39_000),
+    ...turnEnded('end_turn', NOW - 38_000),
+  ];
+  const question = 'Tidy the grid scripts';
+  const answer = 'Take a ferry.';
+  const counts = () => ({
+    question: vi.mocked(AgentMarkdown).mock.calls.filter(([props]) => props.text === question)
+      .length,
+    answer: vi.mocked(AgentMarkdown).mock.calls.filter(([props]) => props.text === answer).length,
+    steps: vi.mocked(stepTallyOf).mock.calls.filter(([call]) => call.toolCallId === 'grid').length,
+    plain: vi.mocked(turnEndText).mock.calls.filter(([turn]) => turn.startedAt === NOW - 40_000)
+      .length,
+    duration: vi.mocked(turnEndText).mock.calls.filter(([turn]) => turn.startedAt === NOW - 60_000)
+      .length,
+  });
+  vi.mocked(AgentMarkdown).mockClear();
+  vi.mocked(stepTallyOf).mockClear();
+  vi.mocked(turnEndText).mockClear();
+  mountThread(info, saved);
+  const initial = counts();
+  for (const count of Object.values(initial)) expect(count).toBeGreaterThan(0);
+  const original = screen.getByText(question);
+  const originalAnswer = screen.getByText(answer);
+  const start = [...turnStarted('What changed?', NOW), reply('update', 'Two', NOW + 1)];
+  await receive({ op: 'events', threadId: info.threadId, fromSeq: saved.length, events: start });
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: saved.length + start.length,
+    events: [reply('update', ' routes.', NOW + 2)],
+  });
+
+  await expect.element(page.getByText('Two routes.')).toBeVisible();
+  expect(screen.getByText(question)).toBe(original);
+  expect(screen.getByText(answer)).toBe(originalAnswer);
+  expect(counts()).toEqual(initial);
+});

@@ -1,7 +1,8 @@
 const LONGEST_REST_MS = 300;
-const LONGEST_WAIT_FOR_A_FRAME_MS = 1000;
+const LONGEST_WAIT_MS = 1000;
 
 export interface WritingPace {
+  firstWordsArrived(): void;
   progressArrived(): void;
   everythingShown(): void;
 }
@@ -9,34 +10,59 @@ export interface WritingPace {
 export function createWritingPace(show: () => void): WritingPace {
   let heldUntil = 0;
   let release: ReturnType<typeof setTimeout> | undefined;
-  let progressWaiting = false;
+  let deadline: number | undefined;
+  let idle: number | undefined;
+  let continuing = false;
 
   function holdFor(milliseconds: number): void {
-    heldUntil = performance.now() + milliseconds;
+    const now = performance.now();
+    heldUntil = Math.min(now + milliseconds, deadline ?? Infinity);
     clearTimeout(release);
     release = setTimeout(() => {
       heldUntil = 0;
-      if (progressWaiting) progressArrived();
-    }, milliseconds);
+      if (deadline !== undefined) progressArrived();
+    }, heldUntil - now);
   }
 
   function progressArrived(): void {
-    const began = performance.now();
-    if (began < heldUntil) {
-      progressWaiting = true;
+    const now = performance.now();
+    deadline ??= now + LONGEST_WAIT_MS;
+    if (now >= deadline) {
+      draw();
       return;
     }
+    if (now < heldUntil || idle !== undefined) return;
+    if (!continuing || typeof requestIdleCallback === 'undefined') {
+      draw();
+      return;
+    }
+    idle = requestIdleCallback(
+      () => {
+        idle = undefined;
+        draw();
+      },
+      { timeout: Math.ceil(deadline - now) },
+    );
+  }
+
+  function draw(): void {
+    const began = performance.now();
     show();
-    holdFor(LONGEST_WAIT_FOR_A_FRAME_MS);
+    continuing = true;
+    holdFor(LONGEST_WAIT_MS);
     requestAnimationFrame(() =>
       setTimeout(() => holdFor(Math.min(performance.now() - began, LONGEST_REST_MS))),
     );
   }
 
   return {
+    firstWordsArrived: draw,
     progressArrived,
     everythingShown() {
-      progressWaiting = false;
+      if (idle !== undefined) cancelIdleCallback(idle);
+      idle = undefined;
+      deadline = undefined;
+      continuing = false;
     },
   };
 }
