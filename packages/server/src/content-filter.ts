@@ -50,6 +50,7 @@ import {
   pathHasSecretBearingDirSegment,
   type ReadFileHead,
   SECRET_FILE_HEAD_BYTES,
+  secretPathPrefix,
 } from '@inkeep/openknowledge-core/secret-paths';
 import { boundedErrnoCode, isAppleDoubleSidecarPath } from '@inkeep/openknowledge-core/server';
 import { DEFAULT_ATTACHMENT_FOLDER_PATH } from '@inkeep/openknowledge-core/settings';
@@ -450,8 +451,9 @@ function decideAlwaysWithheld(
   relativePath: string,
   admitsInPlaceSkill: (relativePath: string) => boolean,
   readHead?: ReadFileHead,
+  prefix = '',
 ): FloorVerdict {
-  if (isSecretPath(relativePath, readHead)) return WITHHELD;
+  if (isSecretPath(prefix + relativePath, readHead)) return WITHHELD;
   return decideStructurallyWithheld(relativePath, admitsInPlaceSkill);
 }
 
@@ -1689,6 +1691,7 @@ function createContentFilterWithReader(
   snapshot?: { readonly verdicts: RegularFileVerdicts | undefined },
 ): LiveContentFilter {
   const { projectDir: brainDir, contentDir, onAfterRebuild, singleDocRelPath } = opts;
+  const secretPrefix = secretPathPrefix(contentDir);
   const includeAssets = opts.includeAssets ?? true;
   const textOnlyDocuments = opts.textOnlyDocuments === true;
   let inPlaceSkillDirs: ReadonlySet<string> = opts.inPlaceSkillDirs ?? new Set();
@@ -1784,6 +1787,7 @@ function createContentFilterWithReader(
       relativePath,
       (p) => isInPlaceSkillFile(p, inPlaceSkillDirs) && !isIgnored(p),
       opts?.readHead ?? secretFileHeadAt(contentDir, relativePath),
+      secretPrefix,
     );
     if (floor.decided) return floor.withheld;
     if (opts?.bypassFilters) return false;
@@ -1822,7 +1826,10 @@ function createContentFilterWithReader(
     snapshot !== undefined || !isPathIgnored(relativePath, opts);
   const admitsSkillFolderFile = (relativePath: string, opts?: FileHeadReadOpts): boolean =>
     (snapshot === undefined || !isPathIgnored(relativePath, opts)) &&
-    !isSecretPath(relativePath, opts?.readHead ?? secretFileHeadAt(contentDir, relativePath)) &&
+    !isSecretPath(
+      secretPrefix + relativePath,
+      opts?.readHead ?? secretFileHeadAt(contentDir, relativePath),
+    ) &&
     !isReservedForUserTree(relativePath) &&
     !isIgnored(relativePath) &&
     !descendantBrains.isInside(relativePath, false);
@@ -1891,7 +1898,7 @@ function createContentFilterWithReader(
   ): boolean {
     if (isReservedPath(relativePath)) return true;
 
-    if (isSecretPath(relativePath, readHead)) return true;
+    if (isSecretPath(secretPrefix + relativePath, readHead)) return true;
 
     if (descendantBrains.isInside(relativePath, opts?.regularFile === true)) return true;
 
@@ -1997,7 +2004,7 @@ function createContentFilterWithReader(
     },
 
     isDirExcluded(relativePath: string, opts?: ContentFilterDirectoryReadOpts): boolean {
-      if (pathHasSecretBearingDirSegment(relativePath)) return true;
+      if (pathHasSecretBearingDirSegment(secretPrefix + relativePath)) return true;
       if (descendantBrains.isInside(relativePath, false)) return true;
       if (
         !opts?.bypassFilters &&
@@ -2426,6 +2433,7 @@ async function initContentDirStateAsync(
 export async function createContentFilterAsync(opts: ContentFilterOptions): Promise<ContentFilter> {
   if (opts.liveIgnoreFiles || opts.includeIgnoreRules === false) return createContentFilter(opts);
   const { projectDir: brainDir, contentDir, onAfterRebuild, singleDocRelPath } = opts;
+  const secretPrefix = secretPathPrefix(contentDir);
   const includeAssets = opts.includeAssets ?? true;
   const textOnlyDocuments = opts.textOnlyDocuments === true;
   let inPlaceSkillDirs: ReadonlySet<string> = opts.inPlaceSkillDirs ?? new Set();
@@ -2467,6 +2475,7 @@ export async function createContentFilterAsync(opts: ContentFilterOptions): Prom
       relativePath,
       (p) => isInPlaceSkillFile(p, inPlaceSkillDirs) && !isIgnored(p),
       opts?.readHead ?? secretFileHeadAt(contentDir, relativePath),
+      secretPrefix,
     );
     if (floor.decided) return floor.withheld;
     if (opts?.bypassFilters) return false;
@@ -2526,7 +2535,8 @@ export async function createContentFilterAsync(opts: ContentFilterOptions): Prom
   return {
     isExcluded(relativePath: string, opts?: ContentFilterFileReadOpts): boolean {
       if (isReservedPath(relativePath)) return true;
-      if (isSecretPath(relativePath, secretFileHeadAt(contentDir, relativePath))) return true;
+      if (isSecretPath(secretPrefix + relativePath, secretFileHeadAt(contentDir, relativePath)))
+        return true;
       if (descendantBrains.isInside(relativePath, opts?.regularFile === true)) return true;
 
       if (
@@ -2571,7 +2581,7 @@ export async function createContentFilterAsync(opts: ContentFilterOptions): Prom
     },
 
     isDirExcluded(relativePath: string, opts?: ContentFilterDirectoryReadOpts): boolean {
-      if (pathHasSecretBearingDirSegment(relativePath)) return true;
+      if (pathHasSecretBearingDirSegment(secretPrefix + relativePath)) return true;
       if (descendantBrains.isInside(relativePath, false)) return true;
       if (
         !opts?.bypassFilters &&
@@ -2607,7 +2617,10 @@ export async function createContentFilterAsync(opts: ContentFilterOptions): Prom
             !skillDescendantIsSkipped(relativePath, document.slice(0, -'/SKILL.md'.length)) &&
             hasExactSkillManifest(contentDir, document),
         ) &&
-        !isSecretPath(relativePath, opts?.readHead ?? secretFileHeadAt(contentDir, relativePath)) &&
+        !isSecretPath(
+          secretPrefix + relativePath,
+          opts?.readHead ?? secretFileHeadAt(contentDir, relativePath),
+        ) &&
         !isReservedForUserTree(relativePath) &&
         !isIgnored(relativePath) &&
         !descendantBrains.isInside(relativePath, false)

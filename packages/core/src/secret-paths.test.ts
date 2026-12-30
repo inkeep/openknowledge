@@ -1,12 +1,16 @@
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
+import { conflictCopyName } from './asset-naming/conflict-copy.ts';
 import {
+  isLegacyImportSecretPath,
   isProtectedUploadSource,
   isSecretBearingFile,
   isSecretInFolder,
   isSecretPath,
   movesIntoSecretPath,
+  pathHasLegacyImportSecretBearingDirSegment,
   pathHasSecretBearingDirSegment,
+  pathHasSecretShortName,
   SECRET_FILE_HEAD_BYTES,
 } from './secret-paths.ts';
 
@@ -64,10 +68,45 @@ const WIDENED_SECRETS = [
   '.config/mozilla/firefox/abc123.default/key4.db',
 ] as const;
 
+const SECRETS_ADDED_AFTER_V1_3_5 = [
+  '.boto',
+  '.bash_history',
+  '.zsh_history',
+  'ConsoleHost_history.txt',
+  'Visual Studio Code Host_history.txt',
+  'fish_history',
+  '.vault-token',
+  '.s3cfg',
+  'vpn/work.ovpn',
+  'backups/team.kdbx',
+  'keys/signing.p8',
+  '.config/rclone/rclone.conf',
+  'AppData/Roaming/rclone/rclone.conf',
+  'AppData/Roaming/GitHub CLI/hosts.yml',
+  'gcloud/application_default_credentials.json',
+  'service_account.json',
+  'firebase/serviceAccountKey.json',
+  'service-account.json',
+  'service-account-prod.json',
+  'gcp/service-account-key.json',
+  'GCP/Service-Account.Staging.JSON',
+] as const;
+
 const FILES_IN_SIGN_IN_FOLDERS = [
   '.mozilla/firefox/abc123.default/logins.json',
   '.mozilla/firefox/abc123.default/key4.db',
   '.password-store/site.gpg',
+] as const;
+
+const FILES_IN_FOLDERS_ADDED_AFTER_V1_3_5 = [
+  '.azure/accessTokens.json',
+  '.azure/msal_token_cache.json',
+  'backup/.azure/profile/notes.md',
+  '.config/gcloud/application_default_credentials.json',
+  '.config/gcloud/credentials.db',
+  'backup/.config/gcloud/legacy_credentials/team/notes.md',
+  'AppData/Roaming/gcloud/credentials.db',
+  'backup/AppData/Roaming/gcloud/legacy_credentials/team/notes.md',
 ] as const;
 
 const ADMITTED = [
@@ -89,6 +128,34 @@ const ADMITTED = [
   'package.json',
   'credentials.md',
   'locales/en/credentials.json',
+  'credentials.json',
+  '.mcp.json',
+  '.config',
+  '.config/other/file.json',
+  '.config/other/gcloud/notes.md',
+  'gcloud/credentials.db',
+  'Roaming/gcloud/credentials.db',
+  'AppData/Local/gcloud/notes.md',
+  'AppData/Roaming/other/file.json',
+  'AppData/Roaming/GitHub CLI/config.yml',
+  'GitHub CLI/hosts.yml',
+  '.config/gcloud-docs/guide.md',
+  'rclone.conf',
+  'rclone/rclone.conf',
+  '.config/rclone/other/rclone.conf',
+  'service-account.md',
+  'service-account.json.example',
+  'my-service-account.json',
+  'service_account.py',
+  'serviceAccount.json',
+  'docs/fish_history.md',
+  'docs/company_history.txt',
+  'team.kdbx.md',
+  'notes.md.sync-conflict-20261230-061500-mac',
+  'service-account.md.sync-conflict-20261230-061500-mac',
+  '.env.example.sync-conflict-20261230-061500-mac',
+  'docs/server.pem.sync-conflict-explained.md',
+  'credentials.sync-conflict-20261230-061500-mac.md',
   'auth.json',
   'locales/en/auth.json',
   'settings.json',
@@ -145,14 +212,14 @@ describe('the always-withheld secret floor', () => {
   });
 
   test('withholds the widened secret names', () => {
-    for (const path of WIDENED_SECRETS) {
+    for (const path of [...WIDENED_SECRETS, ...SECRETS_ADDED_AFTER_V1_3_5]) {
       expect(`${path}=${isSecretBearingFile(path)}`).toBe(`${path}=true`);
       expect(`${path}=${isSecretPath(path)}`).toBe(`${path}=true`);
     }
   });
 
   test('withholds every file in a folder that holds only sign-ins', () => {
-    for (const path of FILES_IN_SIGN_IN_FOLDERS) {
+    for (const path of [...FILES_IN_SIGN_IN_FOLDERS, ...FILES_IN_FOLDERS_ADDED_AFTER_V1_3_5]) {
       expect(`${path}=${isSecretPath(path)}`).toBe(`${path}=true`);
     }
   });
@@ -161,7 +228,13 @@ describe('the always-withheld secret floor', () => {
     fc.assert(
       fc.property(
         fc
-          .constantFrom(...LONG_STANDING_SECRETS, ...WIDENED_SECRETS, ...FILES_IN_SIGN_IN_FOLDERS)
+          .constantFrom(
+            ...LONG_STANDING_SECRETS,
+            ...WIDENED_SECRETS,
+            ...SECRETS_ADDED_AFTER_V1_3_5,
+            ...FILES_IN_SIGN_IN_FOLDERS,
+            ...FILES_IN_FOLDERS_ADDED_AFTER_V1_3_5,
+          )
           .chain(anyCaseOf),
         parentDirs,
         (secret, parents) => {
@@ -211,6 +284,86 @@ describe('the always-withheld secret floor', () => {
 
   test('a ZIP deck named with a trailing dot is still admitted', () => {
     expect(isSecretPath('slides/deck.key.', () => KEYNOTE_HEAD)).toBe(false);
+  });
+
+  test.each([
+    'keys/AuthTest.p8',
+    '.boto',
+    'vpn/office.ovpn',
+    'service-account.json',
+    '.env',
+    '.env.production',
+    'id_ed25519',
+    '.config/gh/hosts.yml',
+  ])('a conflict copy of %s is withheld like the file it copies', (path) => {
+    const copy = conflictCopyName(path, new Date('2026-12-30T06:15:00Z'), 'mac');
+    expect(copy).toBe(`${path}.sync-conflict-20261230-061500-mac`);
+    expect(isSecretPath(copy)).toBe(true);
+    expect(isSecretPath(copy.toUpperCase())).toBe(true);
+    expect(isSecretPath(conflictCopyName(copy, new Date('2026-12-31T06:15:00Z'), 'pc-2'))).toBe(
+      true,
+    );
+  });
+
+  test.each(['keys/AuthTest.p8 ', '.boto.'])(
+    'a conflict copy of "%s", which ends in a space or a dot, is withheld like the file it copies',
+    (path) => {
+      expect(isSecretPath(path)).toBe(true);
+      expect(isSecretPath(conflictCopyName(path, new Date('2026-12-30T06:15:00Z'), 'mac'))).toBe(
+        true,
+      );
+    },
+  );
+
+  test('a conflict copy of a .key file is decided by its first bytes too', () => {
+    const copy = 'slides/deck.key.sync-conflict-20261230-061500-mac';
+    expect(isSecretPath(copy, () => KEYNOTE_HEAD)).toBe(false);
+    expect(isSecretPath(copy, () => new TextEncoder().encode('----'))).toBe(true);
+  });
+
+  test('service account short names require the JSON extension', () => {
+    expect(pathHasSecretShortName('gcp/SERVIC~1.JSO')).toBe(true);
+    expect(pathHasSecretShortName('gcp/SE12AB~2.JSO::$DATA')).toBe(true);
+    expect(pathHasSecretShortName('gcp/SERVIC~1.MD')).toBe(false);
+  });
+
+  test('only the gcloud folder under .config is withheld across Windows spellings', () => {
+    for (const dir of ['CONFIG~1/gcloud', '.config/GCLOUD~1', 'CO1234~1/GCABCD~2']) {
+      expect(pathHasSecretShortName(`backup/${dir}/notes.md`), dir).toBe(true);
+      expect(pathHasSecretBearingDirSegment(dir), dir).toBe(true);
+      expect(isSecretPath(`${dir}/nested/readme.md`), dir).toBe(true);
+    }
+    expect(isProtectedUploadSource('C:\\data\\CONFIG~1\\other\\file.json')).toBe(false);
+    expect(isProtectedUploadSource('C:\\data\\other\\GCLOUD~1\\notes.md')).toBe(false);
+  });
+});
+
+describe('an import into the cloud refuses only names that v1.3.5 and this version both withhold', () => {
+  test('refuses the names v1.3.5 withholds', () => {
+    for (const path of [...LONG_STANDING_SECRETS, ...WIDENED_SECRETS, ...FILES_IN_SIGN_IN_FOLDERS])
+      expect(`${path}=${isLegacyImportSecretPath(path)}`).toBe(`${path}=true`);
+    expect(pathHasLegacyImportSecretBearingDirSegment('home/.SSH')).toBe(true);
+  });
+
+  test('accepts the names withheld since then, which v1.3.5 sends', () => {
+    for (const path of [
+      ...SECRETS_ADDED_AFTER_V1_3_5,
+      ...FILES_IN_FOLDERS_ADDED_AFTER_V1_3_5,
+      'certs/server.pem.sync-conflict-20261230-061500-mac',
+    ])
+      expect(`${path}=${isLegacyImportSecretPath(path)}`).toBe(`${path}=false`);
+    for (const dir of ['.azure', '.config/gcloud', 'AppData/Roaming/gcloud'])
+      expect(`${dir}=${pathHasLegacyImportSecretBearingDirSegment(dir)}`).toBe(`${dir}=false`);
+  });
+
+  test('accepts the ordinary files this version sends', () => {
+    for (const path of ADMITTED)
+      expect(`${path}=${isLegacyImportSecretPath(path)}`).toBe(`${path}=false`);
+  });
+
+  test('decides a .key file by its first bytes', () => {
+    expect(isLegacyImportSecretPath('decks/q3.key', () => KEYNOTE_HEAD)).toBe(false);
+    expect(isLegacyImportSecretPath('certs/server.key', () => PEM_HEAD)).toBe(true);
   });
 });
 
@@ -281,7 +434,11 @@ describe('a .key file is decided by its first bytes', () => {
 
 describe('a move never brings a path into the secret floor', () => {
   test('moving an ordinary file onto any secret name is refused', () => {
-    for (const to of [...LONG_STANDING_SECRETS, ...WIDENED_SECRETS]) {
+    for (const to of [
+      ...LONG_STANDING_SECRETS,
+      ...WIDENED_SECRETS,
+      ...SECRETS_ADDED_AFTER_V1_3_5,
+    ]) {
       expect(`${to}=${movesIntoSecretPath('notes/draft.txt', to)}`).toBe(`${to}=true`);
     }
   });
@@ -330,6 +487,10 @@ describe('a file judged by the folder it is synced from', () => {
     ['C:\\Users\\jane\\.codex', 'auth.json', true],
     ['C:\\Users\\jane\\.codex', 'config.toml', false],
     ['D:\\backup\\.mozilla\\firefox', 'abc123.default/prefs.js', true],
+    ['C:\\project\\.CONFIG', 'gcloud/profile/notes.md', true],
+    ['C:\\project\\.config', 'other/file.json', false],
+    ['C:\\project\\.config\\rclone', 'rclone.conf', true],
+    ['C:\\project\\rclone', 'rclone.conf', false],
     ['C:\\Users\\jane\\notes', 'auth.json', false],
   ])('in the Windows folder %s, %s is withheld: %s', (folder, relPath, withheld) => {
     expect(isSecretInFolder(folder, relPath)).toBe(withheld);
@@ -394,6 +555,8 @@ describe('a file on disk an agent asks to upload', () => {
     '/Users/me/project/.ENV',
     '/Users/me/.codex/auth.json',
     'C:\\Users\\me\\.m2\\settings.xml',
+    'C:\\Users\\me\\AppData\\Roaming\\gcloud\\credentials.db',
+    'C:\\Users\\me\\AppData\\Roaming\\rclone\\rclone.conf',
   ])('%s is protected', (path) => {
     expect(isProtectedUploadSource(path)).toBe(true);
   });
@@ -404,6 +567,25 @@ describe('a file on disk an agent asks to upload', () => {
     'C:\\Users\\me\\project\\credentials:$DATA',
     'C:\\Users\\me\\project\\CREDEN~1',
     'C:\\Users\\me\\SSH~1\\config',
+    'D:\\backup\\AZURE~1\\PROFILE\\notes.md',
+    'D:\\backup\\.Azure\\accessTokens.json::$DATA',
+    'D:\\backup\\.CONFIG\\GCLOUD~1\\nested\\profile.db',
+    'D:\\backup\\CONFIG~1\\RCLONE~1\\RCLONE~1.CON::$DATA',
+    'D:\\backup\\.config\\rclone\\rclone.conf:stream',
+    'D:\\backup\\.boto::$DATA',
+    'D:\\backup\\BASH_H~1',
+    'D:\\backup\\ZSH_HI~1',
+    'D:\\backup\\VAULT-~1',
+    'D:\\backup\\S3CFG~1',
+    'D:\\backup\\CLIENT~1.OVP',
+    'D:\\backup\\PERSON~1.KDB',
+    'D:\\backup\\SIGNIN~1.P8:stream',
+    'D:\\backup\\Service-Account-PROD.JSON::$DATA',
+    'D:\\backup\\SERVIC~1.JSO',
+    'D:\\backup\\APPLIC~1.JSO',
+    'D:\\backup\\CONSOL~1.TXT',
+    'D:\\backup\\VISUAL~1.TXT',
+    'D:\\backup\\AppData\\Roaming\\GITHUB~1\\hosts.yml',
   ])(
     '%s, a Windows stream or short-name spelling of a protected file, is protected by name and by its bytes',
     (path) => {
@@ -419,6 +601,12 @@ describe('a file on disk an agent asks to upload', () => {
     'C:\\Users\\me\\Pictures\\photo.jpg',
     '/Users/me/.codex/skills/my-skill/SKILL.md',
     '/Users/me/project/src/auth.json',
+    '/Users/me/project/.mcp.json',
+    '/Users/me/project/locales/en/credentials.json',
+    '/Users/me/project/service-account.md',
+    'D:\\backup\\SERVIC~1.MD',
+    'D:\\backup\\APPLIC~1\\notes.md',
+    'D:\\backup\\CONFIG~1\\other\\RCLONE~1.CON',
   ])('%s is not protected', (path) => {
     expect(isProtectedUploadSource(path)).toBe(false);
   });

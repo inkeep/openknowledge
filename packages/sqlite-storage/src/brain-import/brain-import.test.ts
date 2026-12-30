@@ -1326,6 +1326,14 @@ test.each([
     reservedName('.git'),
   ],
   [
+    'a folder named .aws',
+    'folders',
+    '.aws',
+    'secret-path',
+    { path: '.aws' },
+    credentialsName('.aws'),
+  ],
+  [
     'a page named .env',
     'docs',
     '.env',
@@ -1460,6 +1468,22 @@ async function createdInSource(...paths: string[]): Promise<void> {
   }
 }
 
+function renamedInBatches(
+  batches: readonly BrainImportBatch[],
+  table: 'folders' | 'symlinks',
+  from: string,
+  to: string,
+) {
+  return batches.map((batch) =>
+    batch.table === table
+      ? {
+          ...batch,
+          rows: batch.rows.map((row) => (row.name === from ? { ...row, name: to } : row)),
+        }
+      : batch,
+  );
+}
+
 function relinked(batches: readonly BrainImportBatch[], name: string, target: string) {
   return batches.map((batch) =>
     batch.table === 'symlinks'
@@ -1519,12 +1543,78 @@ test.each([
     refused: 'reserved-path',
     batches: async () => relinked((await buildLinkedImportSource()).batches, 'notes', 'git~1'),
   },
+  {
+    kept: 'a link named .env',
+    refused: 'reserved-path',
+    batches: async () =>
+      renamedInBatches((await buildLinkedImportSource()).batches, 'symlinks', 'notes', '.env'),
+  },
+  {
+    kept: 'a link named CREDEN~1',
+    refused: 'reserved-path',
+    batches: async () =>
+      renamedInBatches((await buildLinkedImportSource()).batches, 'symlinks', 'notes', 'CREDEN~1'),
+  },
+  {
+    kept: 'a link named .env::$DATA',
+    refused: 'reserved-path',
+    batches: async () =>
+      renamedInBatches(
+        (await buildLinkedImportSource()).batches,
+        'symlinks',
+        'notes',
+        '.env::$DATA',
+      ),
+  },
 ] as const)('a user import refuses $kept', async ({ batches: build, refused }) => {
   const batches = await build();
   await expect(importInto(await freshDb(), randomUUID(), batches)).rejects.toMatchObject({
     name: 'ProjectImportRefusedError',
     code: refused,
   });
+});
+
+test('an import keeps folders and documents at credentials names that v1.3.5 does not hold back', async () => {
+  await createdInSource('sign-in/profile.md', 'tools/sdk/notes.md', 'ops/draft.md');
+  await renamedInSource('folders', 'sign-in', '.azure');
+  await renamedInSource('folders', 'tools', '.config');
+  await renamedInSource('folders', 'sdk', 'gcloud');
+  await renamedInSource('docs', 'draft.md', 'service-account-a.json');
+  const cloud = await freshDb();
+
+  await importInto(cloud, randomUUID(), await sourceBatches());
+
+  const names = async (table: 'folders' | 'docs') =>
+    (await cloud.query<{ name: string }>(`SELECT name FROM ${table} ORDER BY name`)).rows.map(
+      (row) => row.name,
+    );
+  expect(await names('folders')).toEqual(['.azure', '.config', 'gcloud', 'ops']);
+  expect(await names('docs')).toEqual(['notes.md', 'profile.md', 'service-account-a.json']);
+});
+
+test('an import keeps links at credentials names that v1.3.5 does not hold back', async () => {
+  const { batches } = await buildLinkedImportSource();
+  const cloud = await freshDb();
+
+  await importInto(
+    cloud,
+    randomUUID(),
+    renamedInBatches(
+      renamedInBatches(batches, 'symlinks', 'notes', 'service-account.json'),
+      'folders',
+      '.claude',
+      '.azure',
+    ),
+  );
+
+  const { rows } = await cloud.query<{ path: string }>(
+    `SELECT COALESCE(f.name || '/', '') || s.name AS path
+     FROM symlinks s LEFT JOIN folders f ON f.folder_id = s.parent_folder_id
+     ORDER BY path`,
+  );
+  expect(rows.map((row) => row.path)).toEqual(
+    expect.arrayContaining(['.azure/skills', 'service-account.json']),
+  );
 });
 
 test('an import refuses an archive whose pages still carry the extension column', async () => {

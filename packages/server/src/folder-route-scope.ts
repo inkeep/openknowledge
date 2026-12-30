@@ -7,7 +7,11 @@ import {
   type RouteScope,
   type ScopeRefusal,
 } from '@inkeep/openknowledge-core/route-admit';
-import { isSecretInFolder, type ReadFileHead } from '@inkeep/openknowledge-core/secret-paths';
+import {
+  isSecretInFolder,
+  type ReadFileHead,
+  secretPathPrefix,
+} from '@inkeep/openknowledge-core/secret-paths';
 import { boundedErrnoCode } from '@inkeep/openknowledge-core/server';
 import {
   type ContentDiscoveryFilter,
@@ -140,6 +144,7 @@ function discoveryRouteScope(
   headAt: (relPath: string) => ReadFileHead,
   includeBuiltinPaths = false,
 ): FolderDiscoveryRouteScope {
+  const hasSecretPrefix = secretPathPrefix(folder) !== '';
   const refusedByRules = (relPath: string, route: FileRoute): ScopeRefusal | undefined => {
     if (route === 'file') return fileRefusal(filter, folder, relPath, keepsLocal, headAt(relPath));
     if (isOpenKnowledgeSidecarPath(relPath)) return 'reserved-path';
@@ -156,8 +161,11 @@ function discoveryRouteScope(
       !isOpenKnowledgeSidecarPath(relPath) &&
       !isSecretInFolder(folder, relPath) &&
       filter.isSkillFolderFile(relPath),
-    refusal: (relPath, route) =>
-      refusedByRules(relPath, route) ?? (isSecretInFolder(folder, relPath) ? 'secret' : undefined),
+    refusal: (relPath, route) => {
+      const reason = refusedByRules(relPath, route);
+      if (reason === 'reserved-path' || (reason === 'ignored' && !hasSecretPrefix)) return reason;
+      return isSecretInFolder(folder, relPath) ? 'secret' : reason;
+    },
   };
 }
 

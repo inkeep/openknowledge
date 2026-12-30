@@ -367,6 +367,13 @@ describe('unsafeFolderLocation', () => {
     ['the Kubernetes folder', ['.kube', 'cache']],
     ['the Docker folder', ['.docker']],
     ['the Azure folder', ['.azure']],
+    ['a nested Azure folder', ['work', '.Azure', 'profiles']],
+    ['a Google Cloud CLI folder', ['work', '.config', 'gcloud']],
+    ['a Google Cloud CLI profile', ['work', '.CONFIG', 'GCloud', 'legacy_credentials']],
+    ['an Azure short name', ['work', 'AZURE~1']],
+    ['a Google Cloud CLI short name', ['work', 'CONFIG~1', 'GCLOUD~1', 'profiles']],
+    ['an Azure backup on another drive', ['..', '..', 'mounts', 'USB', '.azure']],
+    ['a gcloud backup on another drive', ['..', '..', 'mounts', 'USB', '.config', 'gcloud']],
     ['a key folder spelled in other case', ['.SSH']],
     ['an app settings folder', ['.config', 'gh']],
     ['the macOS Library', ['Library']],
@@ -382,7 +389,7 @@ describe('unsafeFolderLocation', () => {
     ['the Claude folder itself', ['.claude']],
     ['the Codex folder itself', ['.codex']],
     ['the Claude folder spelled in other case', ['.Claude']],
-  ])('%s under the home folder is refused as a settings folder', (_what, parts) => {
+  ])('%s is refused as a settings folder', (_what, parts) => {
     const home = join(tmpRoot, 'people', 'someone');
     const dir = join(home, ...parts);
     mkdirSync(dir, { recursive: true });
@@ -458,6 +465,8 @@ describe('unsafeFolderLocation', () => {
     ['a cloud storage provider', ['Library', 'CloudStorage', 'Dropbox', 'notes']],
     ['a folder whose name only starts like a settings folder', ['.configs', 'notes']],
     ['a settings folder name deeper in the home folder', ['notes', '.config']],
+    ['another project configuration folder', ['notes', '.config', 'other']],
+    ['a gcloud folder outside .config', ['notes', 'gcloud']],
     ['the Claude skills folder', ['.claude', 'skills']],
     ['one Claude skill', ['.claude', 'skills', 'my-skill']],
     ['the Codex skills folder', ['.codex', 'skills']],

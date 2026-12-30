@@ -6649,6 +6649,9 @@ msgstr "ऐप डाउनलोड करें"
 msgid "Download file"
 msgstr "फ़ाइल डाउनलोड करें"
 
+msgid "Download it from the cloud if you still need a copy here."
+msgstr "अगर आपको यहाँ अब भी इसकी प्रति चाहिए, तो इसे क्लाउड से डाउनलोड करें।"
+
 msgid "Download Manually"
 msgstr "मैन्युअल रूप से डाउनलोड करें"
 
@@ -8473,8 +8476,8 @@ msgstr "यदि सब कुछ जल्द वापस नहीं आत
 msgid "If hidden on macOS 26+, check System Settings > Menu Bar"
 msgstr "macOS 26 या बाद के संस्करण पर आइकन छिपा हो, तो सिस्टम सेटिंग्ज़ > मेन्यू बार देखें"
 
-msgid "If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
-msgstr "अगर इसमें क्रेडेंशियल हैं, तो इसे यहीं रहने दें और क्लाउड में मौजूद इसकी कोई भी प्रति हटा दें। अगर इसमें कोई क्रेडेंशियल नहीं है और किसी टूल को इसके सटीक नाम की ज़रूरत नहीं है, तो इसे सिंक करने के लिए इसका नाम बदलें।"
+msgid "If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it."
+msgstr "अगर इसमें क्रेडेंशियल हैं, तो पहले हर कंप्यूटर पर OpenKnowledge अपडेट करें, फिर क्लाउड में मौजूद प्रति हटाएँ। अगर इसमें कोई क्रेडेंशियल नहीं है और किसी टूल को इसके सटीक नाम की ज़रूरत नहीं है, तो इसे सिंक करने के लिए इसका नाम बदलें।"
 
 msgid "If it was a brain for a folder on this device, open that folder again and follow any steps shown."
 msgstr "अगर यह इस डिवाइस पर किसी फ़ोल्डर का ब्रेन था, तो उस फ़ोल्डर को फिर से खोलें और दिखाए गए चरणों का पालन करें।"
@@ -10129,9 +10132,6 @@ msgstr "इसे {name} में ले जाएँ"
 
 msgid "Move it out of {folder} or rename that folder to sync it."
 msgstr "इसे सिंक करने के लिए {folder} से बाहर ले जाएँ या उस फ़ोल्डर का नाम बदलें।"
-
-msgid "Move it out of that path in the cloud to sync it here."
-msgstr "इसे यहाँ सिंक करने के लिए क्लाउड में उस पाथ से बाहर ले जाएँ।"
 
 msgid "Move it to another folder to sync it."
 msgstr "इसे सिंक करने के लिए किसी दूसरे फ़ोल्डर में ले जाएँ।"
@@ -17415,8 +17415,8 @@ msgstr "इस चैट का इतिहास पूरी तरह से
 msgid "This cloud document is outside this folder. Its links are updated because a file they point to was renamed."
 msgstr "यह क्लाउड दस्तावेज़ इस फ़ोल्डर के बाहर है। इसके लिंक अपडेट किए जाते हैं क्योंकि जिस फ़ाइल की ओर वे इशारा करते हैं, उसका नाम बदला गया।"
 
-msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer"
-msgstr "यह क्लाउड फ़ाइल .git, क्रेडेंशियल पाथ या ऐसे फ़ोल्डर में जाएगी जिसे OpenKnowledge कभी सिंक नहीं करता, इसलिए इसे इस कंप्यूटर पर नहीं लिखा जाता"
+msgid "This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't synced from the cloud to this computer"
+msgstr "यह क्लाउड फ़ाइल .git, क्रेडेंशियल पाथ या ऐसे फ़ोल्डर में जाएगी जिसे OpenKnowledge कभी सिंक नहीं करता, इसलिए इसे क्लाउड से इस कंप्यूटर पर सिंक नहीं किया जाता"
 
 msgid "This cloud page exceeds a size limit for content or edit history. Ask an agent to copy the content to one or more new pages. Add any unsynced edits, then check the content and links."
 msgstr "इस क्लाउड पेज की सामग्री या बदलावों का इतिहास आकार सीमा से ज़्यादा है। किसी एजेंट से सामग्री को एक या अधिक नए पेजों पर कॉपी करने को कहें। जो बदलाव सिंक नहीं हुए हैं उन्हें जोड़ें, फिर सामग्री और लिंक जाँचें।"

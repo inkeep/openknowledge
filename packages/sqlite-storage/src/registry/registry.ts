@@ -21,9 +21,11 @@ import {
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { isAbsoluteLinkTarget, isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import {
+  isHeldSecretPath,
   isSecretPath,
   isSecretStoredFile,
   movesIntoSecretPath,
+  newlyEntersSecretPath,
   pathHasSecretBearingDirSegment,
 } from '@inkeep/openknowledge-core/secret-paths';
 import {
@@ -215,6 +217,7 @@ import {
   parseTrashEntryId,
   sqlDeleteTrashEntryForGood,
   sqlEmptyTrash,
+  sqlFolderDeletedFrom,
   sqlListTrashEntries,
   sqlLiveEntryOf,
   sqlLiveFilePathsUnder,
@@ -1409,12 +1412,19 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
     return restored.sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  private refuseSecretPathsUnder(conn: BrainTransaction, folderId: string, path: string): void {
-    if (
-      sqlLiveFilePathsUnder(this.catalog, conn, { folderId, path }).some((file) =>
-        movesIntoSecretPath(file, file),
-      )
-    )
+  private refuseNewSecretPathsUnder(
+    conn: BrainTransaction,
+    folderId: string,
+    restoredPath: string,
+  ): void {
+    const deletedFrom = sqlFolderDeletedFrom(conn, folderId);
+    const wasSecretWhenDeleted = (file: string): boolean => {
+      if (deletedFrom === undefined) return false;
+      const before = `${deletedFrom}${file.slice(restoredPath.length)}`;
+      return isHeldSecretPath(before);
+    };
+    const restored = sqlLiveFilePathsUnder(this.catalog, conn, { folderId, path: restoredPath });
+    if (restored.some((file) => isHeldSecretPath(file) && !wasSecretWhenDeleted(file)))
       throw new TrashRestoreRefused('secret-path');
   }
 
@@ -1471,7 +1481,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
         );
         if (!restored.ok)
           throw new TrashRestoreRefused(restored.reason === 'stale' ? 'stale' : 'not-found');
-        this.refuseSecretPathsUnder(conn, ref.id, restoredPath);
+        this.refuseNewSecretPathsUnder(conn, ref.id, restoredPath);
         return restored;
       },
       refusal: (err) => {
@@ -1968,7 +1978,7 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
       this.replica
         .filePathsUnder(source.folderId)
         .some((relPath) =>
-          movesIntoSecretPath(`${request.from}/${relPath}`, `${request.to}/${relPath}`),
+          newlyEntersSecretPath(`${request.from}/${relPath}`, `${request.to}/${relPath}`),
         )
     )
       return { ok: false, reason: 'secret-path' };

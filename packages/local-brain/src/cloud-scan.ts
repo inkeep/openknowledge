@@ -32,6 +32,7 @@ import {
 import {
   pathHasSecretBearingDirSegment,
   type ReadFileHead,
+  secretPathPrefix,
 } from '@inkeep/openknowledge-core/secret-paths';
 import { brainSettingsFile } from '@inkeep/openknowledge-core/server';
 import {
@@ -230,6 +231,7 @@ export async function scanFolderForCloud(
 ): Promise<FolderScan> {
   const root = await realpath(folder);
   const scope = cloudUploadScope(root, options);
+  const secretPrefix = secretPathPrefix(root);
   const documents: string[] = [];
   const attachments: { relPath: string; size: number }[] = [];
   const tooLarge: string[] = [];
@@ -254,7 +256,7 @@ export async function scanFolderForCloud(
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         if (!scope.isDirExcluded(relPath)) pending.push(relPath);
-        else if (pathHasSecretBearingDirSegment(relPath)) withheld(relPath, 'dir');
+        else if (pathHasSecretBearingDirSegment(secretPrefix + relPath)) withheld(relPath, 'dir');
         continue;
       }
       if (!entry.isFile()) continue;

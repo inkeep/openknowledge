@@ -8,6 +8,7 @@ import { isGitOrSecretInboundPath } from '@inkeep/openknowledge-core/route-admit
 import {
   isSecretInFolder,
   pathHasSecretBearingDirSegment,
+  secretPathPrefix,
 } from '@inkeep/openknowledge-core/secret-paths';
 import { type FolderEntryKind, pathHasBuiltinSkipSegment } from '@inkeep/openknowledge-server';
 import { isLinkOnInboundFloor, type RelPath } from './asset-model.ts';
@@ -108,6 +109,7 @@ export async function walkFolder(
   const unlisted: UnlistedDir[] = [];
   const entryFailures: UnreadEntry[] = [];
   let outOfScope = 0;
+  const secretPrefix = secretPathPrefix(root);
   const skip = (relPath: string, reason: LocalSkipReason, kind: FolderEntryKind): void => {
     if (!scope.isIgnoredByRules(relPath, kind))
       skipped.push({ relPath: relPath as RelPath, reason });
@@ -145,7 +147,8 @@ export async function walkFolder(
           if (!scope.isDirExcluded(ownRelPath)) await visit(abs);
           else {
             if (!pathHasBuiltinSkipSegment(ownRelPath)) scan?.skipped(ownRelPath);
-            if (pathHasSecretBearingDirSegment(ownRelPath)) skip(ownRelPath, 'secret-floor', 'dir');
+            if (pathHasSecretBearingDirSegment(secretPrefix + ownRelPath))
+              skip(ownRelPath, 'secret-floor', 'dir');
           }
           continue;
         }

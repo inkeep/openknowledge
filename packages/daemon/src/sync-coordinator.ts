@@ -7095,6 +7095,23 @@ export class SyncCoordinator {
     this.#unacked.acknowledge(docId);
   }
 
+  #forgetProtectedPage({ docId, relPath }: DocMappingWithId): boolean {
+    if (!isOnInboundFloorPath(relPath, null, this.#boundFolder)) return false;
+    const key: DocKey = { workspaceId: this.#workspaceId, docId };
+    if (
+      this.#custody.readPublication(key) !== null ||
+      this.#custody.hasPublicationAbsence(key) ||
+      this.#custody.readConflicts(key).length > 0 ||
+      this.#hasUnsentEdit(docId)
+    )
+      return false;
+    this.#advanceBaseline({ docId, relPath }, () => {
+      this.#clearIfSettled(docId, 'local');
+      this.#forgetPage(docId);
+    });
+    return true;
+  }
+
   async #putBack(relPath: string, trashed: string): Promise<boolean> {
     try {
       if (!absenceConfirmed(() => lstatSync(join(this.#boundFolder, relPath))))
@@ -10231,6 +10248,7 @@ export class SyncCoordinator {
           surveyed?.kind === 'admitted'
             ? surveyed
             : await this.#admitDocument(mapping.relPath, routing);
+        if (admission.kind !== 'admitted' && this.#forgetProtectedPage(mapping)) continue;
         if (admission.kind === 'excluded' && serverNames.has(name)) {
           excludedDownload = true;
           needsExcludedDownload =

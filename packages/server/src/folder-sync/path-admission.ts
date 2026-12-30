@@ -1,9 +1,10 @@
 import { isZipContainerAssetClass } from '@inkeep/openknowledge-core/asset-type';
 import type { FolderSyncOperation } from '@inkeep/openknowledge-core/public-api';
 import {
+  isLegacyImportSecretStoredFile,
   isSecretPath,
   isSecretStoredFile,
-  movesIntoSecretPath,
+  newlyEntersSecretPath,
   pathHasSecretBearingDirSegment,
 } from '@inkeep/openknowledge-core/secret-paths';
 import type { DocRegistry, LinkTreeChange, SymlinkTargetRefusal } from '../storage/providers.ts';
@@ -47,7 +48,7 @@ function pathEffectOf(operation: FolderSyncOperation, storedClass: string | unde
     case 'document_rename':
     case 'asset_rename':
       return {
-        secretName: movesIntoSecretPath(operation.fromPath, operation.toPath),
+        secretName: newlyEntersSecretPath(operation.fromPath, operation.toPath),
         links: { createdPaths: [...operation.effects.createsFolders, operation.toPath] },
       };
     case 'symlink_create':
@@ -61,7 +62,7 @@ function pathEffectOf(operation: FolderSyncOperation, storedClass: string | unde
     case 'symlink_delete':
       return { secretName: false, links: { removedLink: operation.path } };
     case 'asset_update':
-      return { secretName: isSecretStoredFile(operation.path, zipContainer) };
+      return { secretName: isLegacyImportSecretStoredFile(operation.path, zipContainer) };
     case 'document_update':
     case 'document_mode':
     case 'document_delete':

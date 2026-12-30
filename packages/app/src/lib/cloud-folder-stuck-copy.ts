@@ -104,7 +104,7 @@ const STUCK_REASON_COPY: Record<
   'special-file': () =>
     t`This is a pipe, socket or device rather than a regular file, so it isn't synced`,
   'inbound-floor': () =>
-    t`This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't written to this computer`,
+    t`This cloud file would go in .git, a credentials path or a folder OpenKnowledge never syncs, so it isn't synced from the cloud to this computer`,
   'secret-floor': () => t`This looks like a credentials file, so it stays on this computer`,
   'name-clash': () =>
     t`This file's name differs from another file's only by letter case or accents`,
@@ -130,9 +130,9 @@ const STUCK_NEXT_STEP_COPY: Partial<Record<StuckNextStepKey, (doc: StuckRowFacts
   'replace-link': () => t`To sync the file, replace the link with a copy of the file it points to.`,
   'dismiss-if-intended': () =>
     t`Only regular files sync. Dismiss this row if you meant to keep it here.`,
-  'move-in-cloud': () => t`Move it out of that path in the cloud to sync it here.`,
+  'move-in-cloud': () => t`Download it from the cloud if you still need a copy here.`,
   'rename-if-not-credentials': () =>
-    t`If it holds credentials, leave it here and delete any copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.`,
+    t`If it holds credentials, update OpenKnowledge on every computer first, then delete the copy in the cloud. If it holds none and no tool needs its exact name, rename it to sync it.`,
   'rename-one': () => t`Rename one of the two files to sync both.`,
   'move-to-other-folder': () => t`Move it to another folder to sync it.`,
   'open-in-browser-or-rename-in-cloud': () =>
