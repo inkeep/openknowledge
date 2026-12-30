@@ -12,7 +12,7 @@ import {
 } from './native-account-auth.ts';
 import { acceptEveryOrigin } from './trusted-origin.ts';
 
-const ORIGIN = 'https://control.inkeep.com';
+const ORIGIN = 'https://app.openknowledge.com';
 const ISSUER = `${ORIGIN}/auth`;
 const SERVICE = 'test-host';
 const ACCOUNT = { accountId: 'usr_testaccount01', email: 'person@example.com' };

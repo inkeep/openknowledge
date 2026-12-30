@@ -5,7 +5,7 @@ import type { StoredCloudCredential } from './credentials.ts';
 import { createNativeAccountAuth } from './native-account-auth.ts';
 import { acceptEveryOrigin } from './trusted-origin.ts';
 
-const ORIGIN = 'https://control.inkeep.com';
+const ORIGIN = 'https://app.openknowledge.com';
 const OLD_ISSUER = `${ORIGIN}/old-auth`;
 const NEW_ISSUER = `${ORIGIN}/auth`;
 const UNTRUSTED_ISSUER = 'https://issuer.example.net/auth';
@@ -18,6 +18,7 @@ function movingIssuer() {
   const authorizeUrls: URL[] = [];
   const refreshes: { issuer: string; resource: string | null }[] = [];
   let issuer = OLD_ISSUER;
+  const env: { OK_CLOUD_ISSUER?: string } = { OK_CLOUD_ISSUER: OLD_ISSUER };
   let oldIssuerRefusal: { status: number; error: string } | undefined;
   let issued = 0;
   let discoveryDown = false;
@@ -49,7 +50,7 @@ function movingIssuer() {
     openExternal: async (url) => {
       authorizeUrls.push(new URL(url));
     },
-    env: {},
+    env,
     setTimer: () => ({}),
     clearTimer: () => {},
     startLoopback: async () => ({
@@ -114,6 +115,7 @@ function movingIssuer() {
     refreshes,
     moveIssuer: (refusal: { status: number; error: string }, to = NEW_ISSUER) => {
       issuer = to;
+      if (to !== OLD_ISSUER) delete env.OK_CLOUD_ISSUER;
       oldIssuerRefusal = refusal;
     },
     discoveryDown: (down: boolean) => {
@@ -126,7 +128,7 @@ function movingIssuer() {
 }
 
 const INVALID_GRANT = { status: 400, error: 'invalid_grant' };
-const OLD_RESOURCE = 'https://control.inkeep.com/v1';
+const OLD_RESOURCE = 'https://app.openknowledge.com/v1';
 
 async function signedInAtOldIssuer() {
   const h = movingIssuer();

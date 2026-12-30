@@ -9,7 +9,7 @@ import type {
 import { createNativeAccountAuth } from './native-account-auth.ts';
 import { acceptEveryOrigin } from './trusted-origin.ts';
 
-const ORIGIN = 'https://control.inkeep.com';
+const ORIGIN = 'https://app.openknowledge.com';
 const RESOURCE = `${ORIGIN}/v1/mcp`;
 const ISSUER = `${ORIGIN}/auth`;
 const ACCOUNT_ID = 'usr_harnessacct1';
@@ -127,7 +127,7 @@ function harness(
         return new Response(null, { status: revokeStatus });
       }
       if (url === `${ISSUER}/token`) {
-        expect(form.get('resource')).toBe('https://control.inkeep.com/v1');
+        expect(form.get('resource')).toBe('https://app.openknowledge.com/v1');
         grants.push(form.get('grant_type') ?? '');
         if (form.get('grant_type') === 'refresh_token')
           refreshesSent.push(form.get('refresh_token') ?? '');

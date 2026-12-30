@@ -14,8 +14,6 @@ export const KNOWN_ISSUERS: Readonly<Record<string, string>> = Object.freeze({
   'https://openknowledge-app.openknowledge-pilot.workers.dev': PREVIEW_CONTROL_PLANE_ISSUER,
 });
 
-const TRUSTED_ISSUER_HOSTS: readonly string[] = Object.freeze(['inkeep.com']);
-
 const DISCOVERY_TIMEOUT_MS = 10_000;
 
 /** STOP: `parseCloudBrainUrl`'s rule — https, or http only on loopback; a plaintext issuer is refused, never prompted. */
@@ -78,18 +76,7 @@ export function isTrustedIssuer(
   if (ISOLATED_PROFILE) return issuer === `${ISOLATED_PROFILE.cloudOrigin}/auth`;
   const override = envIssuer(env);
   if (override && trimTrailingSlash(issuer) === trimTrailingSlash(override)) return true;
-  if (issuer === `${CLOUD_BASE_URL}/auth`) return true;
-
-  let url: URL;
-  try {
-    url = new URL(issuer);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== 'https:') return false;
-
-  const host = url.hostname.toLowerCase();
-  return TRUSTED_ISSUER_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  return issuer === `${CLOUD_BASE_URL}/auth` || issuer === PREVIEW_CONTROL_PLANE_ISSUER;
 }
 
 function trustedApiResource(

@@ -630,7 +630,7 @@ it.each([
 });
 
 const serverSignInsLogout = async (refusedRefreshTokens: ReadonlySet<string>) => {
-  const issuer = 'https://control.inkeep.com/auth';
+  const issuer = 'https://app.openknowledge.com/auth';
   const keyring = new Map<string, string>();
   const unreadable = new Set<string>();
   let unlistable: Error | undefined;

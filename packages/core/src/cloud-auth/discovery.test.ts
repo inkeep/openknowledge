@@ -257,10 +257,23 @@ describe('isTrustedIssuer', () => {
     expect(isTrustedIssuer('https://custom.example/other', env)).toBe(false);
     expect(isTrustedIssuer('https://app.openknowledge.com/auth', env)).toBe(true);
   });
-  it('trusts the Inkeep host family', () => {
-    expect(isTrustedIssuer('https://auth.region.inkeep.com/auth')).toBe(true);
-    expect(isTrustedIssuer('https://control.inkeep.com/auth')).toBe(true);
-    expect(isTrustedIssuer('https://inkeep.com/auth')).toBe(true);
+
+  it('trusts only the exact preview issuer among Inkeep URLs', () => {
+    const preview = 'https://ok-cloud-control-plane.preview.inkeep.com';
+    expect(isTrustedIssuer(`${preview}/auth`)).toBe(true);
+    for (const issuer of [
+      'https://docs.inkeep.com/auth',
+      'https://evil.preview.inkeep.com/auth',
+      'https://auth.region.inkeep.com/auth',
+      'https://control.inkeep.com/auth',
+      'https://inkeep.com/auth',
+      `${preview}:8443/auth`,
+      `${preview}/other`,
+      `${preview}/auth/other`,
+      `${preview}/auth?issuer=other`,
+      `${preview}/auth#other`,
+    ])
+      expect.soft(isTrustedIssuer(issuer), issuer).toBe(false);
   });
 
   it('does not trust look-alike hosts or plain http', () => {
@@ -278,7 +291,7 @@ describe('isTrustedIssuer', () => {
 });
 
 describe('fetchIssuerMetadata', () => {
-  const issuer = 'https://control.inkeep.com/auth';
+  const issuer = 'https://app.openknowledge.com/auth';
 
   it('reads the endpoints it needs', async () => {
     const metadata = await fetchIssuerMetadata(issuer, {
@@ -391,7 +404,7 @@ describe('fetchIssuerMetadata', () => {
           Promise.resolve(
             jsonResponse(
               openidDocument(issuer, {
-                token_endpoint: 'http://control.inkeep.com/oauth2/token',
+                token_endpoint: 'http://app.openknowledge.com/oauth2/token',
               }),
             ),
           ),
@@ -448,20 +461,32 @@ describe('discoverIssuer', () => {
     });
   });
 
-  it('classifies an untrusted issuer without failing discovery', async () => {
-    const issuer = 'https://attacker.example.com/auth';
-    const mcp = 'https://evil.example.com/mcp';
-    const result = await discoverIssuer(mcp, {
-      fetchImpl: (url) =>
-        Promise.resolve(
-          url.includes('oauth-protected-resource')
-            ? jsonResponse({ resource: mcp, authorization_servers: [issuer] })
-            : jsonResponse(openidDocument(issuer)),
-        ),
-    });
-    expect(result.issuer).toBe(issuer);
-    expect(result.issuerTrusted).toBe(false);
-  });
+  it.each([
+    {
+      hosted: 'on another host',
+      origin: 'https://evil.example.com',
+      issuer: 'https://attacker.example.com/auth',
+    },
+    {
+      hosted: 'on the server itself',
+      origin: 'https://docs.inkeep.com',
+      issuer: 'https://docs.inkeep.com/auth',
+    },
+  ])(
+    'classifies an untrusted issuer $hosted without failing discovery',
+    async ({ origin, issuer }) => {
+      const mcp = `${origin}/mcp`;
+      const result = await discoverIssuer(mcp, {
+        fetchImpl: (url) =>
+          Promise.resolve(
+            url.includes('oauth-protected-resource')
+              ? jsonResponse({ resource: mcp, authorization_servers: [issuer] })
+              : jsonResponse(openidDocument(issuer)),
+          ),
+      });
+      expect(result).toMatchObject({ issuer, issuerTrusted: false, apiResource: null });
+    },
+  );
 });
 
 describe('discoverIssuer issuer identity', () => {

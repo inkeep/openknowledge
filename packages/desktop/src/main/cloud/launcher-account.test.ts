@@ -28,7 +28,7 @@ import type { FrontDoorAuth } from './front-door-auth.ts';
 import { createLauncherAccount } from './launcher-account.ts';
 import type { CloudRuntime } from './types.ts';
 
-const ORIGIN = 'https://control.inkeep.com';
+const ORIGIN = 'https://app.openknowledge.com';
 const RESOURCE = `${ORIGIN}/v1/mcp`;
 const ISSUER = `${ORIGIN}/auth`;
 

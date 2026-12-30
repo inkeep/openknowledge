@@ -12,7 +12,7 @@ import type { DesktopLogger } from '../desktop-logger.ts';
 
 export const ORIGIN = 'https://worker.example.com';
 export const RESOURCE = `${ORIGIN}/v1/mcp`;
-export const ISSUER = 'https://control.inkeep.com/auth';
+export const ISSUER = 'https://control.example.com/auth';
 const NOW = 1_700_000_000_000;
 const ACCOUNT_ID = 'usr_desktoptest01';
 

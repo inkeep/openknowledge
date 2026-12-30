@@ -1039,7 +1039,7 @@ it('a CLI login clears cached brain names, so an account switch on the same Clou
 
 async function browserLoginFixture(launch: (done: (error: Error | null) => void) => () => void) {
   const directory = await home();
-  const origin = 'https://control.inkeep.com';
+  const origin = 'https://app.openknowledge.com';
   const issuer = `${origin}/auth`;
   const resource = `${origin}/v1/mcp`;
   const code = Promise.withResolvers<string>();
@@ -1195,7 +1195,7 @@ it.each([true, false])(
   'keeps deferred-logout state, without adopting it as the CLI sign-in, until revocation succeeds (available: %s)',
   async (available) => {
     const directory = await home();
-    const issuer = 'https://control.inkeep.com/auth';
+    const issuer = 'https://app.openknowledge.com/auth';
     const resource = 'https://cloud.example/v1/mcp';
     let record: StoredCloudCredential | null = {
       clientId: 'cli-client',
@@ -1258,7 +1258,7 @@ it.each([false, true])(
   'retries legacy cleanup on the next one-shot CLI login (restart: %s)',
   async (restart) => {
     const directory = await home();
-    const origin = 'https://control.inkeep.com';
+    const origin = 'https://app.openknowledge.com';
     const issuer = `${origin}/auth`;
     const legacyResource = `${origin}/projects/00000000-0000-0000-0000-000000000001`;
     const records = new Map<string, StoredCloudCredential>([
