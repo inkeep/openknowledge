@@ -1,3 +1,4 @@
+import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,6 +17,7 @@ import {
 } from '../../server/src/parcel-watcher-double.test-helper.ts';
 import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts';
 import { installWatcherClock } from '../../server/src/watcher-clock.ts';
+import { writeAsAgent } from './folder-host-rig.test-helper.ts';
 import { type LocalFolderHost, startLocalFolderHost } from './local-folder.ts';
 
 vi.mock('../../server/src/native-watcher.ts', async () => {
@@ -65,6 +67,7 @@ async function bootWatchedBrain() {
   await host.opening;
   const registry = host.localBrain.storage.docRegistry;
   return {
+    host,
     folder,
     clock,
     registry,
@@ -119,4 +122,41 @@ test('a booted local brain whose content watcher stops resubscribing names the f
   expect(gaveUp()).toContain(
     'until it is back the file sync timed pass still finds changes made outside the app, every 5 to 30 seconds',
   );
+});
+
+test("a booted local brain's file sync timed pass removes a saved page whose unlink no watcher reported", async () => {
+  const brain = await bootWatchedBrain();
+  const { host, folder, registry } = brain;
+  const { changeSignal } = host.localBrain.storage;
+
+  await writeFile(join(folder, 'keep.md'), '# Keep\n');
+  await nativeSubscriptionOn(folder).deliver([{ path: join(folder, 'keep.md'), type: 'create' }]);
+  await until(() => registry.idForPath(storedDocumentPath('keep.md')) !== undefined, 'keep.md');
+
+  const notePath = join(folder, 'note.md');
+  const saved = '# Note\n\nSaved.\n';
+  expect(await writeAsAgent(host, 'note', saved)).toEqual({ outcome: 'applied', saved: true });
+  expect(readFileSync(notePath, 'utf8')).toBe(saved);
+
+  const noteDoc = storedDocumentPath('note.md');
+  let signaledRemoval = false;
+  onTestFinished(
+    changeSignal.subscribe(() => {
+      if (registry.idForPath(noteDoc) === undefined) signaledRemoval = true;
+    }),
+  );
+
+  unlinkSync(notePath);
+  await brain.advanceUntil(
+    () => registry.idForPath(noteDoc) === undefined,
+    5_000,
+    'the timed pass to remove the saved page whose unlink no watcher reported',
+  );
+
+  expect(signaledRemoval).toBe(true);
+  expect([...registry.list()].sort()).toEqual([storedDocumentPath('keep.md')]);
+  expect([...changeSignal.getIndex()].map(([name]) => name).sort()).toEqual([
+    storedDocumentPath('keep.md'),
+  ]);
+  expect(existsSync(notePath)).toBe(false);
 });

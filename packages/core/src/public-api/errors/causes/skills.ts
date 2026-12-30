@@ -64,7 +64,7 @@ export const SKILLS_CAUSES = {
     data: {
       moveRefusal: z.enum(DEVICE_SKILL_MOVE_REFUSALS).meta({
         description:
-          'Why the move stopped: `signed_out` (Cloud brain, nobody signed in here), `brain_unreachable`, `files_unavailable` (local skill files unreadable or unwritable), `copy_mismatch` (copy differs from source or could not be checked) or `source_not_removed` (copy made and checked; source kept).',
+          'Why the move stopped: `signed_out` (Cloud brain, nobody signed in here), `brain_unreachable`, `files_unavailable` (local skill files unreadable or unwritable), `copy_mismatch` (copy differs from source or could not be checked) or `source_not_removed` (copy made and checked, source removal unconfirmed).',
       }),
       copyRemoved: z.boolean().meta({
         description:

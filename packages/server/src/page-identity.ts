@@ -112,23 +112,6 @@ export function extractPageIcon(content: string): string | undefined {
   return icon;
 }
 
-const BLOCK_SCALAR_INDICATOR = /^[>|][+-]?\d*$/;
-
-function extractSingleLineScalar(content: string, key: string): string | undefined {
-  const { frontmatter } = stripFrontmatter(content);
-  const value = extractFrontmatterScalar(frontmatter, key);
-  if (!value || BLOCK_SCALAR_INDICATOR.test(value)) return undefined;
-  return value;
-}
-
-export function extractPageDescription(content: string): string | undefined {
-  return extractSingleLineScalar(content, 'description');
-}
-
-export function extractPageType(content: string): string | undefined {
-  return extractSingleLineScalar(content, 'type');
-}
-
 export interface FrontmatterMetadata {
   cluster: string | undefined;
   category: string | undefined;

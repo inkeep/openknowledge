@@ -76,7 +76,7 @@ describe('console discipline (server sources)', () => {
 
   test('there are source files to scan (sanity)', () => {
     expect(files.length).toBeGreaterThan(0);
-    expect(files.some((f) => f.path === 'file-watcher.ts')).toBe(true);
+    expect(files.some((f) => f.path === 'native-folder-changes.ts')).toBe(true);
   });
 
   test('win32 path semantics keep slash-separated allowlist keys', () => {

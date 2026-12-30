@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import { hasAdmittedMarkdownFile } from '../../../server/src/file-watcher.ts';
+import { identifyRoot, inventoryImportedDocs } from '../../../local-brain/src/inventory.ts';
 import { readListedDocumentNames } from '../brain-listing.test-helper';
 import { runTeardownPhases } from '../stress/_helpers/teardown-fs.ts';
 import {
@@ -137,7 +137,7 @@ test('an external case-only rename moves the page to its new name', async ({ ski
   await expect.poll(listed).toEqual({ old: false, renamed: true });
 });
 
-test('removal currentness treats only an admitted file at the exact name as bound', () => {
+test('removal currentness treats only an admitted file at the exact name as bound', async () => {
   const contentDir = realpathSync(mkdtempSync(join(tmpdir(), 'ok-stale-admitted-')));
   registerCleanup(async () => rmSync(contentDir, { recursive: true, force: true }));
   const outside = realpathSync(mkdtempSync(join(tmpdir(), 'ok-stale-admitted-outside-')));
@@ -147,10 +147,16 @@ test('removal currentness treats only an admitted file at the exact name as boun
   writeFileSync(join(outside, 'elsewhere.md'), ORIGINAL);
   symlinkSync(join(outside, 'elsewhere.md'), join(contentDir, 'escaping.md'));
   symlinkSync(join(contentDir, 'looping.md'), join(contentDir, 'looping.md'));
-  const filter = { isExcluded: (path: string) => path === 'excluded.md' };
-  const admitted = (name: string) =>
-    hasAdmittedMarkdownFile(name, join(contentDir, `${name}.md`), contentDir, filter);
+  const filter = {
+    isExcluded: (path: string) => path === 'excluded.md',
+    isDirExcluded: () => false,
+  };
   foldNameCaseLikeApfs(contentDir);
+  const names = new Set<string>();
+  for await (const file of inventoryImportedDocs(await identifyRoot(contentDir), filter)) {
+    names.add(file.relPath);
+  }
+  const admitted = (name: string) => names.has(`${name}.md`);
 
   expect({
     differentCaseIsFile: statSync(join(contentDir, 'PAGE.md')).isFile(),

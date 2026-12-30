@@ -20,7 +20,6 @@ import type { BrainOpenRefusal } from '../brain-open-refusal.ts';
 import { isReservedBrainStatePath } from '../content/managed-doc-enum.ts';
 import { secretFileHeadAt } from '../content-filter.ts';
 import { isWithinContentDir } from '../content-path.ts';
-import type { DiskEvent } from '../file-watcher.ts';
 import type { FolderSyncPausedError } from '../folder-sync-pause.ts';
 import {
   assertNoSymlinkEscape,
@@ -156,7 +155,13 @@ type AssetDuplicateOutcome =
   | { readonly ok: true; readonly path: string }
   | { readonly ok: false; readonly reason: AssetDuplicateRefusal };
 
-type CreatedFileIndexEvent = Omit<Extract<DiskEvent, { kind: 'file-create' }>, 'kind'>;
+interface CreatedFileIndexEvent {
+  path: string;
+  relativePath: string;
+  size: number;
+  modifiedTs: number;
+  inode: string;
+}
 
 export interface AssetService {
   resolveServableAsset(requestedPath: string | null): ServeResolution;

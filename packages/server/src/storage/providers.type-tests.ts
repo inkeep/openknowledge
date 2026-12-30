@@ -1,5 +1,4 @@
 import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import type { FileIndexEntry } from '../file-watcher.ts';
 import { type DocId, parseDocId } from './doc-id.ts';
 import type {
   AssetStore,
@@ -20,6 +19,7 @@ import type {
   DocRenameRefusal,
   DocRenameRequest,
   DocRenameResult,
+  FileIndexEntry,
   FolderAssetNode,
   HistoryCapability,
   HistoryListing,

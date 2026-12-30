@@ -10,9 +10,9 @@ import {
   linkableAssetBrainPath,
 } from './asset-reference-paths.ts';
 import { isWithinContentDir } from './content-path.ts';
-import type { FileIndexEntry } from './file-watcher.ts';
 import { getLogger } from './logger.ts';
 import { statChangeKey } from './stat-signature.ts';
+import type { FileIndexEntry } from './storage/providers.ts';
 
 const log = getLogger('asset-references');
 

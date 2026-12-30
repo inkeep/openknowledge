@@ -368,7 +368,6 @@
     "@tiptap/core": "^3.30.5",
     "@tiptap/pm": "^3.30.5",
     "@tiptap/y-tiptap": "3.0.7",
-    "chokidar": "^5.0.0",
     "diff": "^8.0.4",
     "file-type": "^22.0.1",
     "happy-dom": "^21.0.4",

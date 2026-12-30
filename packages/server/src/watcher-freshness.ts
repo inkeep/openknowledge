@@ -12,18 +12,14 @@ const log = getLogger('watcher-freshness');
 export const FRESHNESS_MAX_INTERVAL_MS = 60_000;
 const FRESHNESS_DUTY_CYCLE_FACTOR = 20;
 
-export const FRESHNESS_HASH_BUDGET = { files: 512, bytes: 64 * 1024 * 1024 } as const;
-
 const RESUBSCRIBE_EARLY_DELAYS_MS: readonly number[] = [0, 1_000, 5_000];
 const RESUBSCRIBE_FINAL_DELAY_MS = 30_000;
 const RESUBSCRIBE_MAX_ATTEMPTS = 8;
-export const RESUBSCRIBE_SLOW_RETRY_MS = 5 * 60_000;
+const RESUBSCRIBE_SLOW_RETRY_MS = 5 * 60_000;
 const RESUBSCRIBE_ROOT_POLL_MS = 1_000;
 const RESUBSCRIBE_STABLE_MS = 60_000;
 
 type ResubscribeReason = 'error' | 'root-delete';
-
-export type RecoveryMode = 'metadata' | 'full';
 
 export function nextFreshnessDelayMs(
   lastPassMs: number,
@@ -43,14 +39,6 @@ function resubscribeDelayMs(attempt: number): number {
   return RESUBSCRIBE_EARLY_DELAYS_MS[attempt] ?? RESUBSCRIBE_FINAL_DELAY_MS;
 }
 
-export function resolveFreshnessInterval(option: number | null | undefined): number | null {
-  if (option === null || option === undefined) return null;
-  if (!Number.isFinite(option) || option <= 0) {
-    throw new RangeError('freshnessIntervalMs must be a positive number of milliseconds or null');
-  }
-  return option;
-}
-
 interface WatcherSubscriptionLike {
   unsubscribe(): Promise<void>;
 }
@@ -59,7 +47,6 @@ export interface Resubscriber {
   start(): Promise<void>;
   isLive(generation: number): boolean;
   lost(reason: ResubscribeReason, generation: number, err?: unknown): void;
-  noticeRootMissing(): void;
   close(): Promise<void>;
 }
 
@@ -70,8 +57,6 @@ export function createResubscriber(deps: {
   coverageWhileLost: string;
   subscribe: (generation: number) => Promise<WatcherSubscriptionLike>;
   onResubscribed: () => void;
-  onGaveUp?: (err: unknown) => void;
-  onBack?: () => void;
 }): Resubscriber {
   let closed = false;
   let generation = 0;
@@ -135,7 +120,6 @@ export function createResubscriber(deps: {
       slowRetry = false;
       attempt = 0;
       log.info({ backend, reason }, 'watcher subscribed again after it had given up');
-      deps.onBack?.();
     } else {
       log.info({ backend, reason, attempt }, 'watcher resubscribed');
     }
@@ -149,7 +133,6 @@ export function createResubscriber(deps: {
       { err, backend, reason, attempts: attempt, retryMs: RESUBSCRIBE_SLOW_RETRY_MS },
       `watcher subscription failed ${attempt} times in a row; it now tries again every ${RESUBSCRIBE_SLOW_RETRY_MS / 60_000} minutes, and until it is back ${deps.coverageWhileLost}`,
     );
-    deps.onGaveUp?.(err);
     schedule(RESUBSCRIBE_SLOW_RETRY_MS, reason);
   };
 
@@ -201,9 +184,6 @@ export function createResubscriber(deps: {
     },
     isLive: (candidate) => !closed && candidate === liveGeneration,
     lost,
-    noticeRootMissing() {
-      if (liveGeneration !== null) lost('root-delete', liveGeneration);
-    },
     async close() {
       closed = true;
       deps.clock.clearTimeout(timer);

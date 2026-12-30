@@ -43,7 +43,7 @@ function register(dir: string, callback: SubscribeCallback): Registration {
   };
 }
 
-const refusals = new Map<string, number>();
+const refusals = new Map<string, Error[]>();
 
 export const parcelWatcherDouble = {
   subscribe(
@@ -51,10 +51,11 @@ export const parcelWatcherDouble = {
     callback: SubscribeCallback,
     _options?: Options,
   ): Promise<AsyncSubscription> {
-    const refused = refusals.get(resolve(dir)) ?? 0;
-    if (refused > 0) {
-      refusals.set(resolve(dir), refused - 1);
-      return Promise.reject(new Error(`the watcher double refused to watch ${dir}`));
+    const queued = refusals.get(resolve(dir));
+    const error = queued?.shift();
+    if (error !== undefined) {
+      if (queued && queued.length === 0) refusals.delete(resolve(dir));
+      return Promise.reject(error);
     }
     const registration = register(resolve(dir), callback);
     registrations.push(registration);
@@ -80,8 +81,20 @@ export function failNextNativeRelease(dir: string, message?: string): void {
   failingReleases.set(resolve(dir), message);
 }
 
-export function refuseNativeSubscriptions(dir: string, count: number): void {
-  refusals.set(resolve(dir), count);
+export function refuseNativeSubscriptions(
+  dir: string,
+  countOrErrors: number | readonly Error[],
+): void {
+  const key = resolve(dir);
+  const errors =
+    typeof countOrErrors === 'number'
+      ? Array.from(
+          { length: countOrErrors },
+          () => new Error(`the watcher double refused to watch ${dir}`),
+        )
+      : [...countOrErrors];
+  if (errors.length === 0) refusals.delete(key);
+  else refusals.set(key, errors);
 }
 
 export function nativeSubscriptionCount(dir: string): number {

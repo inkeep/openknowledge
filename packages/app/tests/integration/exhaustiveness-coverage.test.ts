@@ -34,20 +34,6 @@ const REGISTRY: readonly DuRegistration[] = [
     uniqueLabels: new Set(['anchor', 'external']),
   },
   {
-    name: 'DiskEvent',
-    helper: 'assertNeverDiskEvent',
-    variantLabels: new Set([
-      'create',
-      'update',
-      'delete',
-      'rename',
-      'conflict',
-      'asset-create',
-      'asset-delete',
-    ]),
-    uniqueLabels: new Set(['asset-create', 'asset-delete', 'rename', 'conflict']),
-  },
-  {
     name: 'ProblemType',
     helper: 'assertNeverProblemType',
     variantLabels: PROBLEM_TYPE_LABELS,

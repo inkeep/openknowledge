@@ -8,8 +8,8 @@ import {
   collectReferencedAssets,
   resolveReferencedAssetPath,
 } from './asset-references.ts';
-import type { FileIndexEntry } from './file-watcher.ts';
 import { getLogger } from './logger.ts';
+import type { FileIndexEntry } from './storage/providers.ts';
 
 function withFixture(fn: (dir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'ok-assets-'));

@@ -23,7 +23,6 @@ export { acquireDocumentMutation, withDocumentMutation } from './document-mutati
 export { isEditorSession } from './editor-session.ts';
 export { EMPTY_FRAGMENT_SEED_ORIGIN } from './empty-fragment-seed-origin.ts';
 export { encodeEpochCarrier, epochCarrierClientId } from './epoch-carrier.ts';
-export type { FileIndexEntry } from './file-watcher.ts';
 export {
   type FolderSyncTerminalOutcome,
   type FolderSyncTerminalSummary,

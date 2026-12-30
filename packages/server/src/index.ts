@@ -270,24 +270,6 @@ export {
   getLogsDir,
 } from './file-logger.ts';
 export {
-  type AsyncSubscription,
-  assertNeverDiskEvent,
-  classifyEvents,
-  contentHash,
-  type DiskEvent,
-  evictStaleTrackerEntries,
-  type FileIndexEntry,
-  isSelfWrite,
-  lastKnownHash,
-  pathToDocumentPath,
-  registerWrite,
-  removeLastKnownHash,
-  startWatcher,
-  updateLastKnownHash,
-  type WatcherHandle,
-  writeTracker,
-} from './file-watcher.ts';
-export {
   type DiscoverBrainOptions,
   type DiscoverBrainResult,
   discoverBrain,
@@ -933,6 +915,7 @@ export type {
   DocRestoreResult,
   DocRestoreState,
   DocTombstone,
+  FileIndexEntry,
   FolderNode,
   HistoryCapability,
   HistoryDocTarget,
@@ -997,6 +980,7 @@ export { resolveUiInfo } from './ui-info.ts';
 export { reclaimRecordedPublishCopies } from './upload-staging.ts';
 export { cleanupOrphanUploadTempfiles } from './upload-streaming.ts';
 export { PROTOCOL_VERSION, RUNTIME_VERSION, STATE_SCHEMA_VERSION } from './version-constants.ts';
+export { contentHash } from './version-hash.ts';
 export { type WatcherClock, type WatcherTimer, watcherClock } from './watcher-clock.ts';
 export {
   createResubscriber,

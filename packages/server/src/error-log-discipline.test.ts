@@ -113,9 +113,9 @@ describe('error-log payload discipline (server + cli + desktop main)', () => {
 
   test('there are source files to scan (sanity)', () => {
     expect(files.length).toBeGreaterThan(0);
-    expect(files.some((f) => f.path === join('packages', 'server', 'src', 'file-watcher.ts'))).toBe(
-      true,
-    );
+    expect(
+      files.some((f) => f.path === join('packages', 'server', 'src', 'native-folder-changes.ts')),
+    ).toBe(true);
     expect(
       files.some((f) => f.path === join('packages', 'desktop', 'src', 'main', 'auto-updater.ts')),
     ).toBe(true);

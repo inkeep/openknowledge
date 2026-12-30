@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import type { FileIndexEntry } from './file-watcher.ts';
 import { safeSubdir } from './show-all-walk.ts';
+import type { FileIndexEntry } from './storage/providers.ts';
 
 function listDocuments(
   index: ReadonlyMap<string, FileIndexEntry>,

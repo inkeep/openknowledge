@@ -12,7 +12,6 @@ import type { ID, Doc as YDoc } from 'yjs';
 import { z } from 'zod';
 import type { BrainActionAuthority } from '../brain-action-authority.ts';
 import type { AdmissionRefusalReason } from '../document-admission.ts';
-import type { AllFileEntries } from '../file-watcher.ts';
 import type { BoundFolderIdentity } from '../folder-sync/admission.ts';
 import type { WriterActor } from '../identity/resolve-actor.ts';
 import type { LineRange } from '../line-forms.ts';
@@ -1701,6 +1700,21 @@ export interface AssetMultipartStore {
   ): Promise<AssetMultipartResult<{ readonly byteLength: number }>>;
   abortMultipartUpload(path: string, uploadId: string): Promise<AssetMultipartResult<object>>;
 }
+
+export interface FileIndexEntry {
+  size: number;
+  modified: string;
+  canonicalPath: string;
+  inode: string;
+  aliases: string[];
+  kind: 'markdown' | 'file';
+  title?: string;
+  icon?: string;
+  description?: string;
+  type?: string;
+}
+
+export type AllFileEntries = Iterable<readonly [string, FileIndexEntry]>;
 
 export type ChangeListener = (generation: number) => void;
 
