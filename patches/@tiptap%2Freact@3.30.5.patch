@@ -7,11 +7,12 @@ diff --git a/dist/index.cjs b/dist/index.cjs
 -				const restoreSelection = captureDOMSelection(this.contentDOMElement);
 +				const pos = this.getPos();
 +				const { from, to } = this.editor.state.selection;
-+				const restoreSelection = typeof pos === "number" && from > pos && to < pos + this.node.nodeSize
-+					? captureDOMSelection(this.contentDOMElement)
-+					: null;
++				const holdsSelection = typeof pos === "number" && from > pos && to < pos + this.node.nodeSize;
++				const restoreSelection = holdsSelection ? captureDOMSelection(this.contentDOMElement) : null;
  				element.appendChild(this.contentDOMElement);
- 				restoreSelection === null || restoreSelection === void 0 || restoreSelection();
+-				restoreSelection === null || restoreSelection === void 0 || restoreSelection();
++				if (restoreSelection) restoreSelection();
++				else if (holdsSelection && this.view.hasFocus()) this.view.focus();
 diff --git a/dist/index.js b/dist/index.js
 --- a/dist/index.js
 +++ b/dist/index.js
@@ -21,8 +22,9 @@ diff --git a/dist/index.js b/dist/index.js
 -				const restoreSelection = captureDOMSelection(this.contentDOMElement);
 +				const pos = this.getPos();
 +				const { from, to } = this.editor.state.selection;
-+				const restoreSelection = typeof pos === "number" && from > pos && to < pos + this.node.nodeSize
-+					? captureDOMSelection(this.contentDOMElement)
-+					: null;
++				const holdsSelection = typeof pos === "number" && from > pos && to < pos + this.node.nodeSize;
++				const restoreSelection = holdsSelection ? captureDOMSelection(this.contentDOMElement) : null;
  				element.appendChild(this.contentDOMElement);
- 				restoreSelection === null || restoreSelection === void 0 || restoreSelection();
+-				restoreSelection === null || restoreSelection === void 0 || restoreSelection();
++				if (restoreSelection) restoreSelection();
++				else if (holdsSelection && this.view.hasFocus()) this.view.focus();

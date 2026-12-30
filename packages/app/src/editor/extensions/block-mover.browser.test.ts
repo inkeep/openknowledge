@@ -177,6 +177,43 @@ test.each<{
   },
 );
 
+const CALLOUT = '<Callout type="note">\n\nIn the callout\n\n</Callout>';
+const ACCORDION = '<Accordion title="More" defaultOpen>\n\nIn the accordion\n\n</Accordion>';
+
+test.each([
+  { writesIn: 'In the callout', moved: 'In the accordion', boxes: [CALLOUT, ACCORDION] },
+  { writesIn: 'In the accordion', moved: 'In the callout', boxes: [ACCORDION, CALLOUT] },
+])(
+  'a word being typed after "$writesIn" stays there when somebody else selects the box below it and moves it up',
+  async ({ writesIn, moved, boxes }) => {
+    const { mover, writer, deliver } = twoWindows(`${boxes.join('\n\n')}\n`);
+    const windows = [mover, writer].map(({ editor }, key) =>
+      createElement(EditorContent, { editor, key }),
+    );
+    renderWithI18n(createElement('div', null, windows));
+    const shown = (text: string) => writer.editor.view.dom.textContent.includes(text);
+    await expect.poll(() => shown(writesIn) && shown(moved)).toBe(true);
+    await typeAt(writer.editor, textPosition(writer.editor, writesIn) + writesIn.length, ' la');
+    showCursorOf(writer, mover);
+    deliver();
+
+    mover.editor.view.focus();
+    mover.editor.commands.setNodeSelection(mover.editor.state.doc.child(0).nodeSize);
+    showCursorOf(mover, writer);
+    await expect.poll(() => writer.editor.view.dom.querySelector('.colleague')).toBeTruthy();
+    await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowUp}{/Shift}{/ControlOrMeta}');
+    writer.editor.view.focus();
+    deliver();
+    await userEvent.keyboard('ter');
+    deliver();
+
+    for (const { editor } of [mover, writer]) {
+      const texts = editor.state.doc.children.map(({ textContent }) => textContent);
+      expect(texts).toEqual([moved, `${writesIn} later`]);
+    }
+  },
+);
+
 test('a paragraph passed by one from which Shift+Down reached for a callout stays when one types on', async () => {
   const { mover } = twoWindows('One\n\nTwo\n\nThree\n\n> [!NOTE]\n> Box\n');
   const { editor } = mover;
