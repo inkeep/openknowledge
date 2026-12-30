@@ -5,6 +5,7 @@ import {
   CLIENT_INFO_META_KEY,
   FORWARDED_CALL_META_KEY,
   MODERN_PROTOCOL_VERSION,
+  SHOWN_VERSIONS_META_KEY,
   SKILLS_HINT_META_KEY,
 } from '../shared/protocol.ts';
 import { agentIdentityHeaders } from './identity-headers.ts';
@@ -30,6 +31,7 @@ export function serializeToolCall(call: ForwardedToolCall): string {
             }),
         'io.modelcontextprotocol/clientCapabilities': {},
         ...(call.skillsHint && { [SKILLS_HINT_META_KEY]: call.skillsHint }),
+        ...(call.shownVersions && { [SHOWN_VERSIONS_META_KEY]: call.shownVersions }),
         [BRAIN_NAMES_META_KEY]: true,
         [FORWARDED_CALL_META_KEY]: true,
       },

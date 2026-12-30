@@ -38,6 +38,7 @@ export interface ExecCommand {
   readonly rerun?: boolean;
   readonly advise?: boolean;
   readonly base?: ReadonlyMap<string, SeenHeadVersion>;
+  readonly recalled?: ExecCallRequest['recalled'];
   readonly refuseUnreadOverwrites?: boolean;
   readonly refuseUnreadableFrontmatter?: boolean;
   readonly expectedHeads?: ExecCallRequest['expectedHeads'];
@@ -72,6 +73,7 @@ export function runCallerCommand(
     apiSession: caller.apiSession,
     derivedConnection: caller.derivedConnection,
     base: input.base,
+    recalled: input.recalled,
     refuseUnreadOverwrites: input.refuseUnreadOverwrites,
     refuseUnreadableFrontmatter: input.refuseUnreadableFrontmatter,
     expectedHeads: input.expectedHeads,

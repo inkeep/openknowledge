@@ -12,9 +12,10 @@ import {
 import { chosenExtra, cloudMcpTool, generatedTool } from '../generated/tools/assemble.ts';
 import { chosenApiOperation } from '../generated/tools/operations.ts';
 import { admitRawArguments } from '../shared/admission.ts';
-import { withPageGuidance } from '../shared/page-guidance.ts';
+import { isForwardedCall, withPageGuidance } from '../shared/page-guidance.ts';
 import { CLOUD_MCP_INSTRUCTIONS, cloudMcpServerInfo } from '../shared/protocol.ts';
 import { requestClientInfo, requestSignal } from '../shared/run.ts';
+import { shownVersionsOf, withoutShownVersions } from '../shared/shown-versions.ts';
 import { type SkillsHintRequest, skillsHintRequestOf } from '../shared/skills-hint.ts';
 import { acceptingNewOutputValues } from './accepting-new-output-values.ts';
 import { observeToolCalls } from './agent-access-diagnostics.ts';
@@ -94,6 +95,8 @@ export function buildFederatedMcpServer(
         const refused = joinedSelectionToolRefusal(name, args);
         if (refused) return refused;
         const callSignal = requestSignal(context, signal);
+        const meta = context.mcpReq._meta;
+        const shownVersions = isForwardedCall(meta) ? shownVersionsOf(meta) : undefined;
         const relayed = await options.relay?.call({
           tool: name,
           arguments: args,
@@ -133,12 +136,19 @@ export function buildFederatedMcpServer(
               arguments: args,
               client: clientOf(context),
               identity: options.identity,
+              ...(shownVersions && { shownVersions }),
               signal: callSignal,
             },
             (brain) => skillsHintFor(owned, brain, context, options),
+            options.rememberedVersions,
           );
         };
-        return options.relay?.withFallback ? options.relay.withFallback(answer) : answer(projects);
+        const result = await (options.relay?.withFallback
+          ? options.relay.withFallback(answer)
+          : answer(projects));
+        return isForwardedCall(meta) && options.rememberedVersions === undefined
+          ? result
+          : withoutShownVersions(result);
       },
     );
   }
