@@ -68,7 +68,7 @@ function lineEndingOf(match: string): LineEnding {
   return match === '\r' ? '\r' : '\n';
 }
 
-class SourceText {
+export class SourceText {
   readonly text: string;
   readonly bomWidth: 0 | 1;
   readonly lineEnding: LineEnding;
@@ -511,13 +511,17 @@ function markdownProjection(binding: TextSourceBinding): Extension {
   ];
 }
 
-function receiveMarkdownChanges(
-  view: EditorView,
+export function regionsOf(before: SourceText, after: SourceText, delta: Y.YTextEvent['delta']) {
+  return changedRegions(delta)
+    .flatMap((region) => changedLines(region, before, after))
+    .flatMap((region) => changedWords(region, before, after));
+}
+
+export function markdownChanges(
   regions: SourceRegion[],
   before: SourceText,
   after: SourceText,
-  annotations: readonly Annotation<unknown>[],
-): void {
+): ChangeSpec[] {
   const changes: ChangeSpec[] = [];
   let shift = 0;
   for (const { oldFrom, oldTo, newFrom, newTo } of regions) {
@@ -537,7 +541,7 @@ function receiveMarkdownChanges(
     changes.push({ from, to: from + removed, insert: inserted });
     shift += inserted.length - removed;
   }
-  dispatchRemoteChanges(view, changes, annotations);
+  return changes;
 }
 
 function dispatchRemoteChanges(
@@ -594,11 +598,9 @@ class TextSourceSync implements PluginValue {
         Transaction.remote.of(true),
         Transaction.addToHistory.of(false),
       ];
-      const regions = changedRegions(event.delta)
-        .flatMap((region) => changedLines(region, before, after))
-        .flatMap((region) => changedWords(region, before, after));
+      const regions = regionsOf(before, after, event.delta);
       if (binding.format === 'markdown') {
-        receiveMarkdownChanges(view, regions, before, after, annotations);
+        dispatchRemoteChanges(view, markdownChanges(regions, before, after), annotations);
         return;
       }
       const changes = editorChangesFor(regions, before, after);
