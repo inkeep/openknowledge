@@ -204,6 +204,166 @@ test('a section cut down to the next heading leaves that heading as it was', asy
 });
 
 test.each([
+  ['Pack **maps**.', 'a heading', '### Dates', 'Dates'],
+  ['Pack [maps](https://example.org).', 'a heading', '### Dates', 'Dates'],
+  ['Pack **maps**.', 'a line', 'Next dates', 'Next'],
+])('the line "%s" copied down to a heading stands alone before %s', async (...row) => {
+  const [line, _before, target, words] = row;
+  const { saved } = await pasted(
+    `${line}\n\n## Costs`,
+    range(startOf('Pack'), startOf('Costs')),
+    target,
+    caretAt(startOf(words)),
+  );
+  expect(saved).toBe(`${line}\n\n${target}\n`);
+});
+
+test('the last words of a line copied down to a heading stand alone before another heading', async () => {
+  const { saved } = await pasted(
+    'Pack maps.\n\n## Costs',
+    range(startOf('maps'), startOf('Costs')),
+    '### Dates',
+    caretAt(startOf('Dates')),
+  );
+  expect(saved).toBe('maps.\n\n### Dates\n');
+});
+
+test.each([
+  ['**New York**', 'a sentence', 'Flights to resume.', 'Flights to **New York**resume.\n'],
+  [
+    '**New York**',
+    'a cell',
+    '| resume. |\n| - |\n| x |',
+    '| **New York**resume. |\n| - |\n| x |\n',
+  ],
+  ['New York', 'a sentence', 'Flights to resume.', 'Flights to New York\n\nresume.\n'],
+])('"%s" selected down to the next heading goes on the line of %s', async (...row) => {
+  const [line, _where, target, expected] = row;
+  const { saved } = await pasted(
+    `${line}\n\n## Costs`,
+    range(startOf('New'), startOf('Costs')),
+    target,
+    caretAt(startOf('resume')),
+  );
+  expect(saved).toBe(expected);
+});
+
+test('a line selected down to the next heading goes on at the end of a sentence', async () => {
+  const { saved } = await pasted(
+    'New York\n\n## Costs',
+    range(startOf('New'), startOf('Costs')),
+    'Flights:',
+    caretAt(endOf('Flights:')),
+  );
+  expect(saved).toBe('Flights:New York\n');
+});
+
+test.each([
+  ['a line', 'Run this.\n\nThen restart', '```sh\nmake all\n```\n\nThen restart\n'],
+  ['a line', 'Run this.\n\n## Then restart', '```sh\nmake all\n```\n\n## Then restart\n'],
+  ['an item', '- Run this.\n- Then restart', '- make all\n- Then restart\n'],
+])('a command copied from a code block replaces %s with its end in "%s"', async (...row) => {
+  const [_what, target, expected] = row;
+  const { saved } = await pasted(
+    '```sh\nmake all\n```',
+    range(startOf('make'), endOf('make all')),
+    target,
+    range(startOf('Run'), startOf('Then')),
+  );
+  expect(saved).toBe(expected);
+});
+
+function drag(editor: Editor, type: 'dragstart' | 'drop', at: number, dataTransfer: DataTransfer) {
+  const { left, top, bottom } = editor.view.coordsAtPos(at);
+  const place = { clientX: left, clientY: (top + bottom) / 2 };
+  editor.view.dom.dispatchEvent(
+    new DragEvent(type, { ...place, bubbles: true, cancelable: true, dataTransfer }),
+  );
+}
+
+test.each([
+  ['Pack maps.', 'page'],
+  ['Pack **maps**.', 'page'],
+  ['Pack maps.', 'window'],
+  ['Pack **maps**.', 'window'],
+])(
+  'the line "%s" dragged to another %s stands above the heading it is dropped before',
+  async (line, where) => {
+    layOutEveryBlock();
+    const dataTransfer = new DataTransfer();
+    const from = await mountClipboardEditor(`${line}\n\n## Costs`);
+    from.view.focus();
+    range(startOf('Pack'), startOf('Costs'))(from);
+    if (where === 'page') drag(from, 'dragstart', textPosition(from, 'Pack'), dataTransfer);
+    else dispatchClipboardEvent(from, 'copy', dataTransfer);
+
+    const page = await mountClipboardEditor('### Dates');
+    drag(page, 'drop', textPosition(page, 'Dates'), dataTransfer);
+
+    expect(markdown.serialize(page.getJSON())).toBe(`${line}\n\n### Dates\n`);
+  },
+);
+
+test.each([
+  ['an empty line', 'May.\n\n\nJune.', 'May.\n\nmake all\n\nJune.'],
+  ['an empty bullet', '- May\n- \n- June', '- May\n- make all\n- June'],
+  ['an empty code block', '```sh\n\n```', '```sh\nmake all\n```'],
+])('a line dragged from above the next heading onto %s fills it', async (...row) => {
+  const [_where, target, expected] = row;
+  layOutEveryBlock();
+  const editor = await mountClipboardEditor(`make all\n\n## Setup\n\n${target}`);
+  editor.view.focus();
+  range(startOf('make'), startOf('Setup'))(editor);
+  const dataTransfer = new DataTransfer();
+  drag(editor, 'dragstart', textPosition(editor, 'make'), dataTransfer);
+  drag(editor, 'drop', emptyLine(editor), dataTransfer);
+
+  expect(markdown.serialize(editor.getJSON())).toBe(`## Setup\n\n${expected}\n`);
+});
+
+test.each([
+  ['a sentence', 'Flights to resume.', 'resume', 'Flights to Pack maps.\n\nresume.'],
+  ['code', '```sh\nrun && go\n```', 'run', '```sh\nPack maps.run && go\n```'],
+])('a line dragged from above the next heading into %s goes in there', async (...row) => {
+  const [_where, target, words, expected] = row;
+  layOutEveryBlock();
+  const editor = await mountClipboardEditor(`Pack maps.\n\n## Costs\n\n${target}`);
+  editor.view.focus();
+  range(startOf('Pack'), startOf('Costs'))(editor);
+  const dataTransfer = new DataTransfer();
+  drag(editor, 'dragstart', textPosition(editor, 'Pack'), dataTransfer);
+  drag(editor, 'drop', textPosition(editor, words), dataTransfer);
+
+  expect(markdown.serialize(editor.getJSON())).toBe(`## Costs\n\n${expected}\n`);
+});
+
+test.each(['cut', 'copy', 'drag'] as const)(
+  'a line selected down to the next heading stays above the destination heading on %s',
+  async (action) => {
+    layOutEveryBlock();
+    const editor = await mountClipboardEditor(
+      'Intro.\n\nPack maps.\n\n## Costs\n\nNine.\n\n### Dates\n\nMay.',
+    );
+    editor.view.focus();
+    range(startOf('Pack'), startOf('Costs'))(editor);
+    const dataTransfer = new DataTransfer();
+    if (action === 'drag') {
+      drag(editor, 'dragstart', textPosition(editor, 'maps'), dataTransfer);
+      drag(editor, 'drop', textPosition(editor, 'Dates'), dataTransfer);
+    } else {
+      dispatchClipboardEvent(editor, action, dataTransfer);
+      caretAt(startOf('Dates'))(editor);
+      dispatchClipboardEvent(editor, 'paste', dataTransfer);
+    }
+
+    const original = action === 'copy' ? 'Pack maps.\n\n' : '';
+    expect(markdown.serialize(editor.getJSON())).toBe(
+      `Intro.\n\n${original}## Costs\n\nNine.\n\nPack maps.\n\n### Dates\n\nMay.\n`,
+    );
+  },
+);
+
+test.each([
   ['a line', 'next line', 'next line'],
   ['a heading', '## Next', 'Next'],
 ])(

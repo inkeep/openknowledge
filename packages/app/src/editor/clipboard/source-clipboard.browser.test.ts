@@ -148,6 +148,51 @@ test('copy and cut take every marked piece in page order, even with an empty mai
   expect(ytext.toString()).toBe('red / green / blue');
 });
 
+test('a copied name goes back once at each cursor in a code block', async () => {
+  const source = '```js\nload(red);\nload(tan);\nload(ink);\n```\n';
+  const { view, ytext } = openMarkdown(source, { anchor: source.indexOf('load') });
+  await userEvent.keyboard('{ControlOrMeta>}ddd{/ControlOrMeta}');
+  const clipboard = new DataTransfer();
+  send(view, 'copy', clipboard);
+  await userEvent.keyboard('re');
+
+  send(view, 'paste', clipboard);
+
+  expect(ytext.toString()).toBe(source.replaceAll('load', 'reload'));
+});
+
+test('different names cut from code go back in order at their cursors', () => {
+  const source = '```\nred + blue\n```\n';
+  const { view, ytext } = openMarkdown(source, { anchor: 4 });
+  view.dispatch({
+    selection: EditorSelection.create([EditorSelection.range(4, 7), EditorSelection.range(10, 14)]),
+  });
+  const clipboard = new DataTransfer();
+  send(view, 'cut', clipboard);
+
+  send(view, 'paste', clipboard);
+
+  expect(ytext.toString()).toBe(source);
+});
+
+test.each([
+  ['in front of the lines there', 0],
+  ['over the lines marked there', 'TODO\n'.length],
+])('a whole line copied in code goes to each of two cursors, %s', (_where, marked) => {
+  const source = '```\nmake\nTODO\nrun\nTODO\n```\n';
+  const { view, ytext } = openMarkdown(source, { anchor: 4, head: 9 });
+  const clipboard = new DataTransfer();
+  send(view, 'copy', clipboard);
+  expect(clipboard.getData('text/plain')).toBe('make\n');
+  const places = [source.indexOf('TODO'), source.lastIndexOf('TODO')];
+  const cursors = places.map((at) => EditorSelection.range(at, at + marked));
+  view.dispatch({ selection: EditorSelection.create(cursors) });
+
+  send(view, 'paste', clipboard);
+
+  expect(ytext.toString()).toBe(source.replaceAll('TODO\n', `make\n${'TODO\n'.slice(marked)}`));
+});
+
 test('whole lines marked apart are copied without an empty line between them', () => {
   const { view } = openMarkdown('- one\n- two\n- three\n', { anchor: 0 });
   view.dispatch({
@@ -435,6 +480,20 @@ test.each([
     expect(ytext.toString()).toBe(`${pasted}\n\nNext`);
   },
 );
+
+test.each([
+  ['<span style="white-space: pre-wrap">Walk\n\nTake a coat</span>', 'Walk<br /><br />Take a coat'],
+  ['<p>Walk</p><p><b>Take a coat</b> | Rain</p>', 'Walk<br /><br />**Take a coat** \\| Rain'],
+])('paragraphs pasted from %s stay inside one Markdown cell', (html, expected) => {
+  const before = '| Day | Plan | Time |\n| - | - | - |\n| Monday | ';
+  const after = ' | Noon |\n| Tuesday | Read | Late |\n';
+  const { view, ytext } = openMarkdown(before + after, { anchor: before.length });
+  const data = clipboardWith({ 'text/plain': 'Walk\n\nTake a coat', 'text/html': html });
+
+  send(view, 'paste', data);
+
+  expect(ytext.toString()).toBe(before + expected + after);
+});
 
 test.each([
   ['a formula', ofTex('x'), '$x$'],

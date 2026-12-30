@@ -197,6 +197,8 @@ function pasteIntoCodeBlock(event: ClipboardEvent, view: PasteTarget): boolean {
   const dt = event.clipboardData;
   const plain = dt?.getData('text/plain');
   if (!dt || !plain || !isInCodeBlock(view)) return false;
+  const isOneForEachCursor = view.state.selection.ranges.length > 1 && !plain.endsWith('\n');
+  if (isOneForEachCursor && isCopyOfMarkdownView(dt.getData('text/html'))) return false;
   if (refusedForLocalRenderUrl(event, dt)) return true;
   event.preventDefault();
   insertMarkdown(view, plain);
@@ -436,12 +438,17 @@ function isEmptyLine(block: Mdast['children'][number]): boolean {
 }
 
 function wordsForCell(mdast: Mdast): Paragraph['children'] | null {
-  const [block, ...others] = mdast.children;
-  if (!others.every(isEmptyLine)) return null;
-  if (block?.type !== 'math' && block?.type !== 'paragraph') return null;
+  const [first, ...others] = mdast.children;
+  const loneFormula = first?.type === 'math' && others.every(isEmptyLine);
+  if (!loneFormula && !mdast.children.every((block) => block.type === 'paragraph')) return null;
   formulasInLines(mdast);
-  const [paragraph] = mdast.children;
-  return paragraph?.type === 'paragraph' ? paragraph.children : null;
+  const words: Paragraph['children'] = [];
+  for (const block of mdast.children) {
+    if (block.type !== 'paragraph' || isEmptyLine(block)) continue;
+    if (words.length) words.push({ type: 'break' }, { type: 'break' });
+    for (const child of block.children) words.push(child);
+  }
+  return words;
 }
 
 function cellMarkdown(children: Paragraph['children']): string {

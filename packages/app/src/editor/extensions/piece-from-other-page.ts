@@ -6,6 +6,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { linksForPaste } from '../clipboard/copied-links.ts';
 import { copyPage } from '../clipboard/own-clipboard-text.ts';
 import { withoutTiesTo } from '../clipboard/page-independent-content.ts';
+import { pieceFor } from '../clipboard/touched-headings.ts';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import { getPageListCache } from '../page-list-cache.ts';
 import { dispatchAsOwnUndoStep } from '../undo-isolation.ts';
@@ -79,7 +80,7 @@ function pieceAt(to: EditorView, event: DragEvent, from: EditorView): DraggedPie
   const target = placeUnder(event, to);
   if (!piece || target === null) return null;
   const { doc, schema } = to.state;
-  const { openStart, openEnd } = piece.slice;
+  const { openStart, openEnd } = pieceFor(doc.resolve(target), piece.slice);
   const content = Fragment.fromJSON(
     schema,
     withoutTiesTo(from.state.doc, piece.slice.content).toJSON(),

@@ -16,7 +16,7 @@ import {
 import type { XmlElement } from 'yjs';
 import { createDragMenuLifecycle } from '../bubble-menu/drag-menu-lifecycle.ts';
 import { OPT_OUT_ATTR } from '../clipboard/index.ts';
-import { withoutTouchedHeadings } from '../clipboard/touched-headings.ts';
+import { pieceFor, withoutTouchedHeadings } from '../clipboard/touched-headings.ts';
 import { getDescriptor } from '../registry/index.ts';
 import { getEntryLabel } from '../selection/entry-label.ts';
 import { createChildNode, focusInsertedComponent } from '../slash-command/component-items.tsx';
@@ -209,11 +209,20 @@ function keepDraggedPieceCurrent(isListItemDrag: (state: EditorState) => boolean
     },
     props: {
       handleDOMEvents: {
-        drop({ state }, event) {
-          const isGone = taken.every((element) => posOfYElement(state, element) === null);
-          if (taken.length === 0 || !isGone) return false;
-          event.preventDefault();
-          return true;
+        drop(view, event) {
+          const isGone = taken.every((element) => posOfYElement(view.state, element) === null);
+          if (taken.length > 0 && isGone) {
+            event.preventDefault();
+            return true;
+          }
+          const dragged: Dragging | null = view.dragging;
+          const at = view.posAtCoords({ left: event.clientX, top: event.clientY });
+          if (dragged && !dragged.isFromOtherPage && at)
+            view.dragging = {
+              ...dragged,
+              slice: pieceFor(view.state.doc.resolve(at.pos), dragged.slice),
+            };
+          return false;
         },
       },
     },

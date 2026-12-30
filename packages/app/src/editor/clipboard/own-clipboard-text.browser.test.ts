@@ -723,6 +723,8 @@ describe('the words a copy gives to a box for one line', () => {
 
   test.each([
     ['bold and highlighted words', 'By **noon** ==in June==.', 'noon', 'June', 'noon in June'],
+    ['a path', 'See /places/{id}/map today', '/places', 'map', '/places/{id}/map'],
+    ['a greeting', 'Write **Hello {{name}}** here', 'Hello', '}}', 'Hello {{name}}'],
     ['part of a heading', '# Plan *one* here', 'one', 'here', 'one here'],
     ['part of a list item', '- Red\n- Call **Ada** now', 'Call', 'now', 'Call Ada now'],
     ['a whole to-do', '- [ ] Call **Ada**', 'Call', 'Ada', 'Call Ada'],

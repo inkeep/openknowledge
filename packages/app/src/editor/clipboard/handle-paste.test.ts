@@ -3,7 +3,7 @@ import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdas
 import type { Editor } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import { Slice } from '@tiptap/pm/model';
-import { TextSelection } from '@tiptap/pm/state';
+import { Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { toast } from '@/lib/toast';
@@ -1722,6 +1722,62 @@ const fromVsCode: Clipboard = {
   'vscode-editor-data': '{"mode":"js"}',
   'text/plain': 'red\nblue',
 };
+describe.each<[string, Clipboard, string]>([
+  ['a manual', { 'text/html': '<pre><code>make all</code></pre>', 'text/plain': 'make all' }, ''],
+  [
+    'VS Code',
+    { 'vscode-editor-data': '{"mode":"shellscript"}', 'text/plain': 'make all' },
+    'shellscript',
+  ],
+])('a command from %s pasted over a line including its end', (_source, clipboard, language) => {
+  test.each([
+    'Then restart',
+    '## Then restart',
+    '- Then restart\n- Wait',
+    '> Then restart',
+    '```\nThen restart\n```',
+  ])('keeps the block below it intact in %s', (below) => {
+    const editor = editorWith(`Before.\n\nRun this.\n\n${below}`);
+    selectText(editor, 'Run this.');
+    const { from } = editor.state.selection;
+    selectText(editor, 'Then restart');
+    editor.commands.setTextSelection({ from, to: editor.state.selection.from });
+
+    paste(editor, clipboard);
+
+    expect(mdManager.serialize(editor.getJSON())).toBe(
+      `Before.\n\n\`\`\`${language}\nmake all\n\`\`\`\n\n${below}\n`,
+    );
+  });
+
+  test('replaces a formula that is marked too, down to the empty line below', () => {
+    const editor = editorWith('Before.\n\nRun this.\n\n$$\nx + y\n$$\n\n');
+    selectText(editor, 'Run this.');
+    const { from } = editor.state.selection;
+    const lastLine = Selection.atEnd(editor.state.doc);
+    expect(lastLine.$from.parent.content.size).toBe(0);
+    editor.commands.setTextSelection({ from, to: lastLine.from });
+
+    paste(editor, clipboard);
+
+    expect(mdManager.serialize(editor.getJSON()).trimEnd()).toBe(
+      `Before.\n\n\`\`\`${language}\nmake all\n\`\`\``,
+    );
+  });
+
+  test('leaves the next list item alone', () => {
+    const editor = editorWith('- Run this.\n- Then restart');
+    selectText(editor, 'Run this.');
+    const { from } = editor.state.selection;
+    selectText(editor, 'Then restart');
+    editor.commands.setTextSelection({ from, to: editor.state.selection.from });
+
+    paste(editor, clipboard);
+
+    expect(mdManager.serialize(editor.getJSON())).toMatch(/make all[\s\S]*\n- Then restart\n$/);
+  });
+});
+
 const asMarkdown = (markdown: string): Clipboard => ({ 'text/x-gfm': markdown });
 
 test.each<[string, Clipboard]>([

@@ -83,6 +83,7 @@ import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
 import { isPlainPaste } from './plain-paste-request.ts';
 import { codeOfOneBlock, textOfParagraphs } from './serialize.ts';
+import { pieceFor, standsAlone } from './touched-headings.ts';
 import { readTabbedTable, readTsvRows } from './tsv-fields.ts';
 
 export type LinkToOwnPage = (address: string, sourcePath: string) => PageLink | null;
@@ -238,6 +239,7 @@ function handleDropOrPaste(
       getPageListCache(),
     );
   const isFromMarkdownView = !isFromEditor && isCopyOfMarkdownView(html);
+  const copiedSlice = isFromEditor ? (copy?.slice ?? parsed) : undefined;
   const isLiteralForCells =
     isFromEditor &&
     view.state.selection instanceof CellSelection &&
@@ -258,7 +260,7 @@ function handleDropOrPaste(
   if (
     internal &&
     !isLiteralForCells &&
-    tryBranchMarkdown(view, internal, deps, 'internal', source, plain, rebase)
+    tryBranchMarkdown(view, internal, deps, 'internal', source, plain, rebase, copiedSlice)
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'internal', source });
@@ -296,7 +298,7 @@ function handleDropOrPaste(
       source,
       isFromMarkdownView ? withoutIndent(copied) : plain,
       rebase,
-      isFromMarkdownView,
+      isFromMarkdownView ? 'markdown-view' : copiedSlice,
     )
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'B', source });
@@ -324,6 +326,8 @@ function handleDropOrPaste(
         ? new Slice(content, payload.openStart, payload.openEnd)
         : copy?.slice;
     if (copied && pasteSlice(view, event as ClipboardEvent, copied)) return true;
+    if (surface === 'drop' && copiedSlice && isPutApart(view.state, copiedSlice))
+      return pasteSlice(view, event as ClipboardEvent, copiedSlice);
     return (
       slice !== undefined &&
       (joinCopiedCode(view, slice) || pasteWholeBlocks(view, event as ClipboardEvent, slice))
@@ -819,8 +823,20 @@ function leavesText({ selection }: EditorState): boolean {
   );
 }
 
+function letGoOfNextLine(view: EditorView): void {
+  const { doc, selection, tr } = view.state;
+  const { $from, $to, empty } = selection;
+  if (!(selection instanceof TextSelection) || empty) return;
+  if ($from.parentOffset > 0 || $to.parentOffset > 0 || $to.parent.content.size === 0) return;
+  const lineEnd = Selection.findFrom(doc.resolve($to.before()), -1, true)?.from;
+  if (lineEnd !== undefined && lineEnd >= $from.pos)
+    view.dispatch(tr.setSelection(TextSelection.create(doc, $from.pos, lineEnd)));
+}
+
 function insertLineOfCode(view: EditorView, line: string): boolean {
-  if (!line || !leavesText(view.state)) return false;
+  if (!line) return false;
+  letGoOfNextLine(view);
+  if (!leavesText(view.state)) return false;
   const { schema, tr, storedMarks, selection } = view.state;
   const { $from, $to } = selection;
   if (!hasTextOnLine($from, 'before') && !hasTextOnLine($to, 'after')) return false;
@@ -838,7 +854,9 @@ function insertLineOfCode(view: EditorView, line: string): boolean {
 
 function joinCopiedCode(view: EditorView, slice: Slice): boolean {
   const code = codeOfOneBlock(slice);
-  if (!code || !leavesText(view.state)) return false;
+  if (!code) return false;
+  letGoOfNextLine(view);
+  if (!leavesText(view.state)) return false;
   view.dispatch(
     view.state.tr
       .replaceSelection(new Slice(code.content, 0, 0))
@@ -895,7 +913,7 @@ function tryBranchMarkdown(
   source: ClipboardSource,
   copied = '',
   rebase?: Rebase,
-  keepsLoneSigns = false,
+  from?: Slice | 'markdown-view',
 ): boolean {
   let json: JSONContent;
   try {
@@ -912,6 +930,7 @@ function tryBranchMarkdown(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
+  const keepsLoneSigns = from === 'markdown-view';
   const mayLeaveToText = copied !== '' && branchLabel !== 'internal' && !keepsLoneSigns;
   if (mayLeaveToText && showsNothing(json) && !hasClosedFence(json)) return false;
   const signs = keepsLoneSigns ? copied.trim() : '';
@@ -920,7 +939,8 @@ function tryBranchMarkdown(
     insertPlainText(view, copied.replace(/^\n+|\n+$/g, ''));
     return true;
   }
-  return applyJsonSlice(view, json, source, branchLabel, copied, undefined, rebase);
+  const slice = keepsLoneSigns ? undefined : from;
+  return applyJsonSlice(view, json, source, branchLabel, copied, undefined, rebase, slice);
 }
 
 const BLOCKS_OF_TEXT: ReadonlySet<string | undefined> = new Set([
@@ -1393,8 +1413,9 @@ function pasteWholeBlocks(view: EditorView, event: ClipboardEvent, slice: Slice)
   return true;
 }
 
-function pasteSlice(view: EditorView, event: ClipboardEvent, slice: Slice): boolean {
+function pasteSlice(view: EditorView, event: ClipboardEvent, copied: Slice): boolean {
   const { state } = view;
+  const slice = state.selection.empty ? pieceFor(state.selection.$from, copied) : copied;
   const { content, openStart, openEnd } = slice;
   if (!pasteIntoTableCells(view, event, slice)) {
     const isWholeBlocks = openEnd === 0 && content.lastChild?.isBlock === true;
@@ -1415,6 +1436,10 @@ function isInOneTable({ selection: { $from, $to } }: EditorState): boolean {
 
 function startsInTable({ selection: { $from } }: EditorState): boolean {
   return hasTableAround($from, $from.depth);
+}
+
+function isPutApart({ selection: { empty, $from } }: EditorState, copied?: Slice): boolean {
+  return copied !== undefined && empty && standsAlone(copied, $from);
 }
 
 function hasTableAround(position: ResolvedPos, innermost: number): boolean {
@@ -1590,18 +1615,20 @@ function applyJsonSlice(
   copied: string,
   size?: { htmlBytes?: number; copiedRows: number },
   rebase?: Rebase,
+  copiedSlice?: Slice,
 ): boolean {
   try {
     const doc = view.state.schema.nodeFromJSON(json);
     const node = rebase ? doc.copy(rebase(doc.content)) : doc;
-    const inlineParagraph = inlineParagraphPayload(view.state, node);
+    const isApart = isPutApart(view.state, copiedSlice);
+    const inlineParagraph = isApart ? null : inlineParagraphPayload(view.state, node);
     const tr = inlineParagraph
       ? replaceSelectionWithContent(
           view.state,
           withFormatsAtCursor(view.state, withSpacesAround(view.state, inlineParagraph, copied)),
         )
       : (pasteTableValues(view.state, node, size?.copiedRows) ??
-        buildSiblingSpliceTr(view.state, node) ??
+        (isApart ? null : buildSiblingSpliceTr(view.state, node)) ??
         replaceSelectionWithBlocks(view.state, node));
     tr.setMeta('paste', true);
     view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());

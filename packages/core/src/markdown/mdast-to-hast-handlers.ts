@@ -1,6 +1,11 @@
 import type { Comment, Element, ElementContent, Properties } from 'hast';
 import type { FootnoteDefinition, FootnoteReference } from 'mdast';
-import type { MdxJsxFlowElement, MdxJsxTextElement } from 'mdast-util-mdx';
+import type {
+  MdxFlowExpression,
+  MdxJsxFlowElement,
+  MdxJsxTextElement,
+  MdxTextExpression,
+} from 'mdast-util-mdx';
 import type { Handler, Handlers } from 'mdast-util-to-hast';
 import { builtInComponents } from '../registry/default-components.ts';
 import type { CompatMeta } from '../registry/types.ts';
@@ -348,4 +353,13 @@ const promotedHandlers: Record<PromotedMdastType, Handler> = {
   footnoteDefinition: footnoteDefinitionHandler,
 };
 
-export const customNodeHandlers: Handlers = promotedHandlers;
+const expressionText: Handler = (_state, node: MdxTextExpression | MdxFlowExpression) => ({
+  type: 'text',
+  value: `{${node.value}}`,
+});
+
+export const customNodeHandlers: Handlers = {
+  ...promotedHandlers,
+  mdxTextExpression: expressionText,
+  mdxFlowExpression: expressionText,
+};
