@@ -237,6 +237,13 @@ test.each([
     both: 'graph LR;\n  a-->b;\n  b-->d;\n',
   },
   {
+    relPath: 'board.mmd',
+    initial: 'graph TD\n  A[Dock intake] --> B[Seal cargo]\n',
+    canonical: 'graph TD\n  A[Gate intake] --> B[Seal cargo]\n',
+    outside: 'graph TD\n  A[Dock intake] --> B[Dock audit]\n',
+    both: 'graph TD\n  A[Gate intake] --> B[Dock audit]\n',
+  },
+  {
     relPath: 'board.excalidraw',
     initial: '{\n  "type": "excalidraw",\n  "elements": [],\n  "appState": {}\n}\n',
     canonical:
@@ -252,7 +259,7 @@ test.each([
     both: '\uFEFFroot:\r\n\tlocal\r\nmiddle\noutside',
   },
 ])(
-  'an outside save of $relPath and a waiting local edit that changed no line in common both land in the page and the file',
+  'an outside save of $relPath and a waiting local edit that changed no word in common both land in the page and the file',
   async ({ both, ...fixture }) => {
     const f = await textOnlyFixture(fixture);
     const pass = await f.sync.reconcile();
@@ -319,23 +326,26 @@ test('a change with Git conflict markers that a program made during the save of 
   expect((await f.status(f.docId)).state).not.toBe('settled');
 });
 
-test('an agent that writes to plan.ts is told that a hidden change to the line typed here is not on the page, although the change of its file is', async () => {
-  const f = await textOnlyFixture({
-    relPath: 'plan.ts',
-    initial: CODE,
-    canonical: CODE.replace('1', '100'),
-    outside: CODE,
-    duringSave: (page) => writeFileSync(page, CODE.replace('1', '2')),
-    afterSave: (page) => appendFileSync(page, 'const after = 2;\n'),
-  });
-  await f.sync.reconcile();
+test.each(['2', '1000'])(
+  'an agent that writes to plan.ts is told that a hidden change of the value typed here to %s is not on the page, although the change of its file is',
+  async (hidden) => {
+    const f = await textOnlyFixture({
+      relPath: 'plan.ts',
+      initial: CODE,
+      canonical: CODE.replace('1', '100'),
+      outside: CODE,
+      duringSave: (page) => writeFileSync(page, CODE.replace('1', hidden)),
+      afterSave: (page) => appendFileSync(page, 'const after = 2;\n'),
+    });
+    await f.sync.reconcile();
 
-  expect(await f.sync.takeInBeforeAgentWrite(storedDocumentPath('plan.ts'), 5000)).toMatchObject({
-    kind: 'taken-in',
-    mergeOutcome: 'kept-live',
-  });
-  expect(await f.pageText()).toBe(`${CODE.replace('1', '100')}const after = 2;\n`);
-});
+    expect(await f.sync.takeInBeforeAgentWrite(storedDocumentPath('plan.ts'), 5000)).toMatchObject({
+      kind: 'taken-in',
+      mergeOutcome: 'kept-live',
+    });
+    expect(await f.pageText()).toBe(`${CODE.replace('1', '100')}const after = 2;\n`);
+  },
+);
 
 test('an unowned csv that is not UTF-8 stays a file and raises no conflict', async () => {
   const f = await textOnlyFixture();

@@ -71,6 +71,8 @@ describe.each(TEXT_BYTES_FIXTURES)('a $name text document', (fixture: TextBytesF
 });
 
 test.each([
+  ['between two changed words', 'amber two departure', 'red two release', 'red tw>o release'],
+  ['changed along with its neighbor', 'one\ntwo amber', 'ONE\ntwo red', 'ONE\ntw>o red'],
   ['between two changed lines', 'one\ntwo\nthree\n', 'ONE\ntwo\nTHREE\n', 'ONE\ntw>o\nTHREE\n'],
   ['that only gains its line break', 'one\ntwo', 'ONE\ntwo\n', 'ONE\ntw>o\n'],
   ['that only gains its CRLF', 'one\r\ntwo', 'ONE\r\ntwo\r\n', 'ONE\r\ntw>o\r\n'],

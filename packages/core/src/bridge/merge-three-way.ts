@@ -145,7 +145,7 @@ function sharedEdges(
   return { lead, trail };
 }
 
-function wordEdits(original: string[], changed: string[], budget: AlignmentBudget) {
+export function wordEdits(original: string[], changed: string[], budget: AlignmentBudget) {
   const edits: TokenHunk[] = [];
   for (const hunk of alignTokens(original, changed, budget)) {
     const prior = edits.at(-1);

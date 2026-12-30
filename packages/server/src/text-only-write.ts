@@ -1,5 +1,5 @@
 import { applyByPrefixSuffix } from '@inkeep/openknowledge-core';
-import { applyDiff } from '@inkeep/openknowledge-core/bridge/apply-diff';
+import { applyDiff, replaceChangedWords } from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { findNodeAtLocation, type Node, parseTree } from 'jsonc-parser';
 import * as Y from 'yjs';
 import { STAGED_SOURCE_ORIGIN } from './staged-write-origin.ts';
@@ -211,9 +211,7 @@ function replaceChangedLines(ytext: Y.Text, currentText: string, newText: string
   const closed = (text: string): string =>
     currentText === '' || /[\r\n]$/.test(text) ? text : text + lineBreak;
   applyByPrefixSuffix(ytext, currentText, closed(currentText));
-  applyDiff(ytext, closed(currentText), closed(newText), (text, offset, removed, added) =>
-    applyByPrefixSuffix(text, removed, added, offset),
-  );
+  applyDiff(ytext, closed(currentText), closed(newText), replaceChangedWords);
   applyByPrefixSuffix(ytext, closed(newText), newText);
 }
 

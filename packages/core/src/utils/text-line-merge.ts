@@ -1,4 +1,7 @@
 import { diffArrays } from 'diff';
+import { type AlignmentBudget, alignmentBudget, type TokenHunk } from '../bridge/align-tokens.ts';
+import { type Diff3MergeRegion, mergeAligned } from '../bridge/diff3-merge.ts';
+import { wordEdits } from '../bridge/merge-three-way.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
 
 export interface TextLineConflict {
@@ -146,12 +149,79 @@ function regionsOf(
   return regions;
 }
 
-function settle(base: readonly string[], ours: readonly string[], theirs: readonly string[]): Part {
+const BREAKS = String.raw`\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}"'\x60<>|，。、：；！？`;
+const WORDS_AND_BREAKS = new RegExp(
+  String.raw`\s+|(?:[^${BREAKS},.;:!?]|[,.;:!?](?=[^${BREAKS}]))+|.`,
+  'gsu',
+);
+const UNSPACED_WORDS =
+  /^(?=.*[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}])[\p{L}\p{M}]+$/u;
+const LETTER = /\p{L}/u;
+const wordBreaks = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+function wordsAndBreaks(text: string): string[] {
+  return (text.match(WORDS_AND_BREAKS) ?? []).flatMap((run) =>
+    UNSPACED_WORDS.test(run) ? Array.from(wordBreaks.segment(run), ({ segment }) => segment) : run,
+  );
+}
+
+function changeNeighbors(
+  base: readonly string[],
+  ours: readonly TokenHunk[],
+  theirs: readonly TokenHunk[],
+): boolean {
+  const changes = [ours, theirs]
+    .flatMap((edits, side) => edits.map(({ baseStart, baseEnd }) => ({ baseStart, baseEnd, side })))
+    .filter(({ baseStart, baseEnd }) => baseEnd > baseStart)
+    .sort((left, right) => left.baseStart - right.baseStart || left.baseEnd - right.baseEnd);
+  return changes.some(({ baseStart, side }, i) => {
+    const before = changes[i - 1];
+    if (!before || before.side === side || before.baseEnd > baseStart) return false;
+    return !base.slice(before.baseEnd, baseStart).some((word) => LETTER.test(word));
+  });
+}
+
+function isTypedInto(text: string, older: string): boolean {
+  let shared = 0;
+  while (shared < older.length && text[shared] === older[shared]) shared++;
+  return text.length > older.length && text.endsWith(older.slice(shared));
+}
+
+function typesOn({ a, o, b }: NonNullable<Diff3MergeRegion['conflict']>): boolean {
+  const there = b.join('');
+  return isTypedInto(there, o.join('')) && isTypedInto(a.join(''), there);
+}
+
+function joinWords(
+  base: string,
+  ours: string,
+  theirs: string,
+  budget: AlignmentBudget,
+): Pick<Part, 'lines' | 'losesTheirs'> | undefined {
+  const [was, here, there] = [base, ours, theirs].map(wordsAndBreaks);
+  const ourEdits = wordEdits(was, here, budget);
+  const theirEdits = wordEdits(was, there, budget);
+  if (changeNeighbors(was, ourEdits, theirEdits)) return undefined;
+  const regions = mergeAligned(here, was, there, ourEdits, theirEdits, 'compose');
+  const conflicts = regions.flatMap(({ conflict = [] }) => conflict);
+  if (!conflicts.every(typesOn)) return undefined;
+  const text = regions.flatMap(({ ok, conflict }) => ok ?? conflict.a).join('');
+  return { lines: linesWithEndings(text), losesTheirs: conflicts.length > 0 };
+}
+
+function settle(
+  base: readonly string[],
+  ours: readonly string[],
+  theirs: readonly string[],
+  budget: AlignmentBudget,
+): Part {
   const joined = (lines: readonly string[]): Part => ({ base, theirs, lines, losesTheirs: false });
   if (sameLines(ours, base)) return joined(theirs);
   if (sameLines(theirs, base) || sameLines(theirs, ours)) return joined(ours);
   if (base.length === 0) return joined([...ours, ...theirs]);
-  return { base, theirs, lines: ours, losesTheirs: true };
+  const [was, here, there] = [base, ours, theirs].map((lines) => lines.join(''));
+  const words = joinWords(was, here, there, budget) ?? { lines: ours, losesTheirs: true };
+  return { base, theirs, ...words };
 }
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -209,6 +279,7 @@ function mergeLines(
     );
   };
 
+  const wordBudget = alignmentBudget(2 * base.length + ours.length + theirs.length);
   const parts: Part[] = [];
   const chunks: (readonly string[])[] = [];
   const conflicts: TextLineConflict[] = [];
@@ -233,8 +304,10 @@ function mergeLines(
       chunks.push(baseLines.slice(baseAt, part.start));
       baseAt = part.end;
       for (const settled of isLineByLine
-        ? partBase.map((line, index) => settle([line], [partOurs[index]], [partTheirs[index]]))
-        : [settle(partBase, partOurs, partTheirs)]) {
+        ? partBase.map((line, index) =>
+            settle([line], [partOurs[index]], [partTheirs[index]], wordBudget),
+          )
+        : [settle(partBase, partOurs, partTheirs, wordBudget)]) {
         parts.push(settled);
         chunks.push(settled.lines);
       }
