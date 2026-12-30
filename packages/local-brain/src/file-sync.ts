@@ -4574,15 +4574,18 @@ export class LocalFileSync {
       hiddenNames.set(folder, names);
       return names;
     };
-    const pageFiles = new Set(
-      mappings.flatMap(({ deleted_at, file_identity }) =>
-        deleted_at === null ? [file_identity] : [],
-      ),
-    );
+    const live = mappings.filter((entry) => entry.deleted_at === null);
+    const pageFiles = new Set(live.map((entry) => entry.file_identity));
+    let byName: Map<string, (typeof mappings)[number]> | undefined;
+    const mappedName = (path: string) => {
+      byName ??= new Map(live.map((entry) => [pathFold(entry.rel_path), entry]));
+      return byName.get(pathFold(path));
+    };
     const ownedOrDocument = (file: ImportedFile): boolean =>
       byPath.get(file.relPath)?.deleted_at === null ||
       pageFiles.has(`${file.device}:${file.inode}`) ||
-      inImportScope(file, false);
+      inImportScope(file, false) ||
+      mappedName(file.relPath) !== undefined;
     const held = new Set<string>();
     const excluded = new Map<string, string>();
     const heldAliases = new Set<string>();
@@ -4785,13 +4788,17 @@ export class LocalFileSync {
         }
       }
     };
+    let byIdentity: Map<string, ImportedFile> | undefined;
+    const walkedFile = (identity: string | null) => {
+      if (identity === null) return undefined;
+      byIdentity ??= new Map(files.map((file) => [`${file.device}:${file.inode}`, file]));
+      return byIdentity.get(identity);
+    };
     const awaitingConfirmation = (): Set<string> => {
       const walkedPaths = new Set(files.map((file) => file.relPath));
-      let byIdentity: Map<string, ImportedFile> | undefined;
+      byIdentity = undefined;
       const walkedElsewhere = (mapping: (typeof mappings)[number]): boolean => {
-        if (mapping.file_identity === null) return false;
-        byIdentity ??= new Map(files.map((file) => [`${file.device}:${file.inode}`, file]));
-        const file = byIdentity.get(mapping.file_identity);
+        const file = walkedFile(mapping.file_identity);
         return (
           file !== undefined &&
           !byPath.has(file.relPath) &&
@@ -4902,6 +4909,7 @@ export class LocalFileSync {
             mapping.rel_path = movedFolderPath(move, mapping.rel_path);
       byPath.clear();
       for (const mapping of mappings) byPath.set(mapping.rel_path, mapping);
+      byName = undefined;
     }
     const reportDeletion = async (relPath: string, removed: DocLifetime): Promise<void> => {
       accepted++;
@@ -4967,6 +4975,13 @@ export class LocalFileSync {
       this.#ingestedRemovals.delete(file.relPath);
     }
     await yieldIfEventLoopStarved();
+    const missing = live.filter((entry) => !seen.has(entry.rel_path));
+    const missingByIdentity = Map.groupBy(missing, (entry) => entry.file_identity);
+    const matchesFile = async (entry: (typeof mappings)[number], file: ImportedFile) =>
+      !pathCovers(entry.rel_path, file.relPath) &&
+      mayHoldFileOf(entry, file) &&
+      (bornTogether(entry.file_birth, file.birthNs) ||
+        (await holdsSyncedBytes(db, workspaceId, entry.doc_id, file.bytes)));
     const renamed = new Set<string>();
     const unplaced = new Set<string>();
     const releasedOnDisk = new Set<string>();
@@ -5007,32 +5022,29 @@ export class LocalFileSync {
           if (admission.kind === 'conflict') conflicts.push(admission.docId);
           continue;
         }
-        const sameFile = mappings.filter(
-          (entry) =>
-            entry.deleted_at === null &&
-            !seen.has(entry.rel_path) &&
-            !pathCovers(entry.rel_path, file.relPath) &&
-            !renamed.has(entry.doc_id) &&
-            mayHoldFileOf(entry, file),
-        );
+        const sameFile = missingByIdentity.get(`${file.device}:${file.inode}`) ?? [];
         const candidates: typeof sameFile = [];
-        for (const entry of sameFile)
+        for (const page of sameFile)
+          if (!renamed.has(page.doc_id) && (await matchesFile(page, file))) candidates.push(page);
+        let candidate = candidates.length === 1 ? candidates[0] : undefined;
+        if (!candidate) {
+          const page = mappedName(file.relPath);
           if (
-            bornTogether(entry.file_birth, file.birthNs) ||
-            (await holdsSyncedBytes(db, workspaceId, entry.doc_id, file.bytes))
-          )
-            candidates.push(entry);
-        const pageHere = mappingsByDoc.get(
-          storage.docRegistry.idForPath(documentPathOfFile(file.relPath)) ?? '',
-        );
-        const recordedInAnotherSpelling =
-          pageHere?.deleted_at === null &&
-          !seen.has(pageHere.rel_path) &&
-          !renamed.has(pageHere.doc_id) &&
-          pathFold(pageHere.rel_path) === pathFold(file.relPath)
-            ? pageHere
-            : undefined;
-        const candidate = candidates.length === 1 ? candidates[0] : recordedInAnotherSpelling;
+            page &&
+            !seen.has(page.rel_path) &&
+            !renamed.has(page.doc_id) &&
+            nameHoldOf(page) === undefined
+          ) {
+            const original = walkedFile(page.file_identity);
+            if (
+              !original ||
+              original.relPath === entry.relPath ||
+              byPath.has(original.relPath) ||
+              !(await matchesFile(page, contentsOf(original)))
+            )
+              candidate = page;
+          }
+        }
         if (candidate) {
           const outcome = await renameLocalFile(
             storage,
@@ -5216,6 +5228,15 @@ export class LocalFileSync {
       } else if (decision.kind !== 'unchanged') conflicts.push(docId);
     }
     await yieldIfEventLoopStarved();
+    for (const path of [...unreadable.keys(), ...undecodable]) {
+      const page = mappedName(path);
+      if (page && page.rel_path !== path && !seen.has(page.rel_path) && !renamed.has(page.doc_id)) {
+        held.add(page.doc_id);
+        nameHeldPaths.add(page.rel_path);
+        const hold = nameHoldOf(page) ?? heldNames.get(path);
+        if (hold !== undefined) nameHeldDocs.set(page.doc_id, hold);
+      }
+    }
     this.#options.outsideWrites?.forgetMissing(seen);
     for (const relPath of this.#unchanged.keys()) {
       if (!seen.has(relPath)) this.#unchanged.delete(relPath);
@@ -5255,10 +5276,8 @@ export class LocalFileSync {
           .map((removal) => removal.id),
       };
     };
-    for (const mapping of mappings) {
+    for (const mapping of missing) {
       if (
-        !seen.has(mapping.rel_path) &&
-        mapping.deleted_at === null &&
         !renamed.has(mapping.doc_id) &&
         !held.has(mapping.doc_id) &&
         !heldAliases.has(mapping.doc_id) &&

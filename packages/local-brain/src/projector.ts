@@ -488,13 +488,6 @@ function stoppedPublicationAside(publication: PublicationRecord): string {
   return publicationArtifactPath(publication.relPath, publication, 'aside');
 }
 
-function mappedSeq(tx: BrainTransaction, key: DocKey): number | undefined {
-  return tx.query<{ seq: number }>(
-    'SELECT seq FROM doc_mapping WHERE workspace_id = ? AND doc_id = ?',
-    [key.workspaceId, key.docId],
-  ).rows[0]?.seq;
-}
-
 export function localCustodyKey(ticket: ProjectionObligation): DocKey {
   return {
     workspaceId: `${ticket.bindingId}:${ticket.generation}:${ticket.bindingEpoch}`,
@@ -1579,8 +1572,8 @@ export class LocalProjector {
   }
 
   #retireSavesBehindMapping(tx: BrainTransaction, key: DocKey): readonly number[] {
-    const mapped = mappedSeq(tx, key);
-    if (mapped === undefined) return [];
+    const mapped = CustodyStore.fromTransaction(tx).readMappingSeq(key);
+    if (mapped === null) return [];
     return tx
       .query<{ operation_id: number }>(
         `UPDATE local_projection_obligations SET superseded_by = ?
@@ -2204,12 +2197,12 @@ export class LocalProjector {
       const publication = custody.readPublication(key);
       if (publication === null || publication.id !== result.publicationId)
         throw new Error('Projection publication ownership changed');
-      const mapped = mappedSeq(tx, key);
+      const mapped = custody.readMappingSeq(key);
       return {
         publication,
         base: custody.readBase(key),
         passedBy:
-          mapped !== undefined &&
+          mapped !== null &&
           mapped > publication.seq &&
           tx.query(
             `SELECT 1 FROM local_projection_obligations
@@ -2841,11 +2834,11 @@ export class LocalProjector {
             const key = localCustodyKey(ticket);
             if (custody.readPublication(key) === null)
               custody.clearConflicts(key, RECOVERY_REFUSED);
-            const mapped = mappedSeq(tx, key);
+            const mapped = custody.readMappingSeq(key);
             return {
               mapping: custody.readMapping(key),
               conflicted: custody.readConflicts(key).length > 0,
-              behindMapping: !ticket.deleted && mapped !== undefined && mapped > ticket.operationId,
+              behindMapping: !ticket.deleted && mapped !== null && mapped > ticket.operationId,
             };
           });
           if (state.conflicted) conflicts.add(ticket.docId);

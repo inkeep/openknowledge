@@ -2065,10 +2065,8 @@ export class CustodyStore {
   }
 
   commitMapping(key: DocKey, seq: number, mapping: DocMapping): boolean {
-    const current = this.#prep(
-      'SELECT seq FROM doc_mapping WHERE workspace_id = ? AND doc_id = ?',
-    ).get(key.workspaceId, key.docId);
-    if (current !== undefined && seq < reqNumber(current.seq)) return false;
+    const current = this.readMappingSeq(key);
+    if (current !== null && seq < current) return false;
     this.#transaction(() => this.#putMapping(key, seq, mapping));
     return true;
   }

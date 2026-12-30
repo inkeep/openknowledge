@@ -464,19 +464,46 @@ for (const { file, code, skip, close, reopen } of UNREADABLE_FILES) {
     },
   );
 
-  test.skipIf(skip)(
-    `an agent write to a page whose file ${file} is answered with the file and the reason`,
-    async () => {
+  test.skipIf(skip).each([
+    ['under its name', 'caf\u00e9.md'],
+    ['replaced under the other accent form', 'cafe\u0301.md'],
+  ])(
+    `an agent write to a page whose file ${file} is answered with the file and the reason (%s)`,
+    async (_, heldPath) => {
       const at = await emptyRoot();
-      await put(at.folder, { 'note.md': '# Note\n' });
+      await put(at.folder, { 'caf\u00e9.md': '# Menu\n' });
       const brain = await open(at);
       await brain.pass();
-      close(join(at.folder, 'note.md'));
-      await brain.pass();
-      await brain.type(page('note.md'), '# Note\n\nTyped.\n');
-      expect(await brain.settle(page('note.md'))).toMatchObject({
+      await brain.betweenPasses(async () => {
+        await rename(join(at.folder, 'caf\u00e9.md'), join(at.root, 'replaced.md'));
+        await put(at.folder, { [heldPath]: '# Menu, new\n' });
+        close(join(at.folder, heldPath));
+      });
+      await brain.type(page('caf\u00e9.md'), '# Menu\n\nTyped.\n');
+      expect(await brain.settle(page('caf\u00e9.md'))).toMatchObject({
         saved: false,
-        heldPath: 'note.md',
+        heldPath,
+        cause: expect.stringContaining(code),
+      });
+    },
+  );
+
+  test.skipIf(skip)(
+    `an agent write to a page whose moved file ${file} is answered with that file, not with an unreadable new one under the other accent form`,
+    async () => {
+      const at = await emptyRoot();
+      await put(at.folder, { 'caf\u00e9.md': '# Menu\n' });
+      const brain = await open(at);
+      await brain.pass();
+      await brain.betweenPasses(async () => {
+        await rename(join(at.folder, 'caf\u00e9.md'), join(at.folder, 'menu.md'));
+        await put(at.folder, { 'cafe\u0301.md': '# Tea\n' });
+        for (const name of ['menu.md', 'cafe\u0301.md']) close(join(at.folder, name));
+      });
+      await brain.type(page('caf\u00e9.md'), '# Menu\n\nTyped.\n');
+      expect(await brain.settle(page('caf\u00e9.md'))).toMatchObject({
+        saved: false,
+        heldPath: 'menu.md',
         cause: expect.stringContaining(code),
       });
     },

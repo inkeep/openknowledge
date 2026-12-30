@@ -45,7 +45,7 @@ import type { LocalFileSyncPass } from './file-sync.ts';
 import { LocalGitFence } from './git-fence.ts';
 import { LocalProjector } from './projector.ts';
 import { openLocalBrainRuntime } from './runtime.ts';
-import { UNREADABLE_FILES } from './unreadable-files.test-helper.ts';
+import { notFetchedByWindows, UNREADABLE_FILES } from './unreadable-files.test-helper.ts';
 
 const warnings = vi.hoisted((): unknown[] => []);
 
@@ -1092,6 +1092,117 @@ async function replacedByAnotherFile(path: string, content: string): Promise<voi
   await writeFile(`${path}.part`, content);
   await rename(`${path}.part`, path);
 }
+
+test.each([
+  ['decomposed', 'caf\u00e9.md', 'cafe\u0301.md'],
+  ['composed', 'cafe\u0301.md', 'caf\u00e9.md'],
+])(
+  'a sync tool replaces a page and rewrites its accent between checks (%s)',
+  async (_, before, after) => {
+    const f = await openFolder({ [before]: 'Soup\n\nBread\n' });
+    const { docRegistry } = f.runtime.storage;
+    const id = docRegistry.idForPath(storedDocumentPath(before));
+    f.holdSavesOutsideAPass();
+    await f.writeThroughApp(storedDocumentPath(before), 'Soup\n\nFresh bread\n');
+    await rename(join(f.folder, before), join(f.folder, after));
+    await replacedByAnotherFile(join(f.folder, after), 'Hot soup\n\nBread\n');
+
+    await f.runtime.files.reconcile();
+    await f.runtime.files.project();
+
+    expect.soft(docRegistry.idForPath(storedDocumentPath(after))).toBe(id);
+    expect(await f.read(after)).toBe('Hot soup\n\nFresh bread\n');
+  },
+);
+
+test.each(['can be read', 'cannot be read yet'])(
+  'the original page follows its file when a new file takes the other accent form (its file %s)',
+  async (state) => {
+    const before = 'caf\u00e9.md';
+    const f = await openFolder({ [before]: 'Soup\n' });
+    const { docRegistry } = f.runtime.storage;
+    const id = docRegistry.idForPath(storedDocumentPath(before));
+    await f.runtime.project.db.query('UPDATE doc_mapping SET file_birth = NULL WHERE doc_id = ?', [
+      id,
+    ]);
+    const moved = join(f.folder, 'menu.md');
+    await rename(join(f.folder, before), moved);
+    await writeFile(join(f.folder, 'cafe\u0301.md'), 'Bread\n');
+    if (state === 'cannot be read yet') {
+      notFetchedByWindows.close(moved);
+      onTestFinished(() => notFetchedByWindows.reopen(moved));
+      await f.runtime.files.reconcile();
+      notFetchedByWindows.reopen(moved);
+    }
+
+    await f.runtime.files.reconcile();
+
+    expect(docRegistry.idForPath(storedDocumentPath('menu.md'))).toBe(id);
+  },
+);
+
+test('a page that followed its moved file is saved though a new file under its old name in the other accent form cannot be read', async () => {
+  const before = 'caf\u00e9.md';
+  const f = await openFolder({ [before]: 'Soup\n\nBread\n' });
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(storedDocumentPath(before), 'Soup\n\nFresh bread\n');
+  await rename(join(f.folder, before), join(f.folder, 'menu.md'));
+  const unread = join(f.folder, 'cafe\u0301.md');
+  await writeFile(unread, 'Tea\n');
+  notFetchedByWindows.close(unread);
+  onTestFinished(() => notFetchedByWindows.reopen(unread));
+
+  await f.runtime.files.reconcile();
+
+  expect(await f.read('menu.md')).toBe('Soup\n\nFresh bread\n');
+});
+
+test.each(['offline', 'invalid UTF-8'])(
+  'an unreadable replacement under the other accent form keeps the page until it can be read (%s)',
+  async (reason) => {
+    const [before, after] = ['caf\u00e9.md', 'cafe\u0301.md'];
+    const f = await openFolder({ [before]: 'Soup\n' });
+    const { docRegistry } = f.runtime.storage;
+    const id = docRegistry.idForPath(storedDocumentPath(before));
+    const path = join(f.folder, after);
+    await rename(join(f.folder, before), path);
+    await replacedByAnotherFile(path, 'Hot soup\n');
+    if (reason === 'offline') {
+      notFetchedByWindows.close(path);
+      onTestFinished(() => notFetchedByWindows.reopen(path));
+    } else await writeFile(path, Buffer.from([0xff]));
+
+    await f.runtime.files.reconcile();
+    expect.soft(docRegistry.idForPath(storedDocumentPath(before))).toBe(id);
+
+    notFetchedByWindows.reopen(path);
+    await writeFile(path, 'Hot soup\n');
+    await f.runtime.files.reconcile();
+    expect(docRegistry.idForPath(storedDocumentPath(after))).toBe(id);
+    expect((await textsInHistory(f, storedDocumentPath(after))).at(-1)).toBe('Hot soup\n');
+  },
+);
+
+test('after an interrupted spelling change, renaming the file back still saves both edits', async () => {
+  const [before, after] = ['cafe\u0301.md', 'caf\u00e9.md'];
+  const f = await openFolder({ [before]: 'Soup\n\nBread\n' });
+  const id = f.runtime.storage.docRegistry.idForPath(storedDocumentPath(before));
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(storedDocumentPath(before), 'Soup\n\nFresh bread\n');
+  await f.runtime.project.db.query(
+    `UPDATE doc_mapping SET seq = (
+       SELECT max(operation_id) FROM local_projection_obligations WHERE doc_id = ?)
+     WHERE doc_id = ?`,
+    [id, id],
+  );
+  await rename(join(f.folder, before), join(f.folder, after));
+  await editedInPlace(join(f.folder, after), 'Hot soup\n\nBread\n');
+
+  const pass = await f.runtime.files.reconcile();
+
+  expect.soft(pass.conflicts).toEqual([]);
+  expect(await f.read(after)).toBe('Hot soup\n\nFresh bread\n');
+});
 
 test.each([
   ['edited in place, read first', editedInPlace, ['reconcile', 'project']],
