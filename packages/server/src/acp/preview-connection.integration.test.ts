@@ -29,8 +29,9 @@ let independent=false;
 let lost=false;
 let expireOnCancel=false;
 let currentId=sessionId;
-const send=m=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...m})+'\\n');
-const notify=update=>send({method:'session/update',params:{sessionId:currentId,update}});
+const send=(...messages)=>process.stdout.write(messages.map(m=>JSON.stringify({jsonrpc:'2.0',...m})+'\\n').join(''));
+const updated=update=>({method:'session/update',params:{sessionId:currentId,update}});
+const notify=update=>send(updated(update));
 let protocolVersion;
 let normalTurn;
 let pendingPrompt;
@@ -70,8 +71,9 @@ for await(const line of createInterface({input:process.stdin})){
        notify({sessionUpdate:'state_update',state:${JSON.stringify(busyOnResume === 'unknown' ? 'unknown' : busyOnResume ? 'running' : 'idle')},background:params.replayFrom?[{type:'tool_call',toolCallId:'remote-tool'},{type:'terminal',terminalId:'remote-terminal'}]:[]});
      }
    }
-   reply({sessionId,availableCommands:[{type:'command',name:'review',description:'Review'}],configOptions:[{type:'select',configId:'model',name:'Model',category:'model',currentValue:'one',options:[{value:'one',name:'First'},{value:'two',name:'Second'}]}]});
-   if(method==='session/new' && ${JSON.stringify(busyOnResume === 'start' || busyOnResume === 'after-reply')})notify({sessionUpdate:'state_update',state:'running'});
+   const opened={id,result:{sessionId,availableCommands:[{type:'command',name:'review',description:'Review'}],configOptions:[{type:'select',configId:'model',name:'Model',category:'model',currentValue:'one',options:[{value:'one',name:'First'},{value:'two',name:'Second'}]}]}};
+   if(method==='session/new' && ${JSON.stringify(busyOnResume === 'start' || busyOnResume === 'after-reply')})send(opened,updated({sessionUpdate:'state_update',state:'running'}));
+   else send(opened);
  }else if(method==='session/options'){
    reply({configOptions:[],availableCommands:[{type:'command',name:'early',description:'Early'}]});
  }else if(method==='session/set_title'){
