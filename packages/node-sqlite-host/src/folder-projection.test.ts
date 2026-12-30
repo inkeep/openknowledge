@@ -71,6 +71,33 @@ test('a failed reconcile pass resolves its caller false, logs it, and the next p
   expect(reconcile).toHaveBeenCalledTimes(2);
 });
 
+test('a commit whose changes are already on disk is answered while a pass over the folder still runs', async () => {
+  const folderPass = Promise.withResolvers<LocalFileSyncPass>();
+  let isOnDisk = true;
+  const reconcile = vi.fn((scope: PassScope) =>
+    scope === 'folder' ? folderPass.promise : Promise.resolve(projected),
+  );
+  const projection = createFolderProjection({
+    drain: async () => true,
+    hasNothingToProject: async () => isOnDisk,
+    reconcile,
+    stop: () => undefined,
+    quiesce: async () => undefined,
+  });
+  const wholeFolder = projection.project(60_000, undefined);
+  await vi.waitFor(() => expect(reconcile).toHaveBeenCalledWith('folder'));
+  projection.noteCommit();
+
+  await expect(projection.project(60_000, 0)).resolves.toBe(true);
+  expect(reconcile).toHaveBeenCalledTimes(1);
+
+  isOnDisk = false;
+  const waiting = projection.project(60_000, 0);
+  folderPass.resolve(projected);
+  await expect(Promise.all([wholeFolder, waiting])).resolves.toEqual([true, true]);
+  expect(reconcile.mock.calls).toEqual([['folder'], ['commits']]);
+});
+
 test('a pass that meets a gone folder refuses its caller without claiming a later pass retries', async () => {
   const outcomes = loggedOutcomes();
   const projection = createFolderProjection({

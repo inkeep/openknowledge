@@ -224,6 +224,7 @@ interface DrainOptions {
   readonly skip?: (relPath: string) => boolean;
   readonly scope?: ProjectionScope;
   readonly confirmedMissing?: ReadonlySet<string>;
+  readonly whileAttachmentsAreRead?: () => Promise<void>;
 }
 
 function withHeldFolders(pass: ProjectionPass, holds: FolderHolds): ProjectionPass {
@@ -705,6 +706,7 @@ export class LocalProjector {
             hold,
             options.scope ?? 'folder',
             options.confirmedMissing ?? new Set(),
+            options.whileAttachmentsAreRead,
           )
         : this.#recoverOwned(skip)
     )
@@ -2708,6 +2710,7 @@ export class LocalProjector {
     hold: (held: HeldName) => void,
     scope: ProjectionScope,
     confirmedMissing: ReadonlySet<string>,
+    whileAttachmentsAreRead: (() => Promise<void>) | undefined,
   ): Promise<ProjectionPass> {
     this.#assertRoot();
     await this.#transact(() => undefined);
@@ -3045,12 +3048,23 @@ export class LocalProjector {
       await this.#assets?.reconcile(
         (relPath) => heldSkip(relPath) || heldByName(relPath, 'file'),
         scope,
+        whileAttachmentsAreRead && (() => this.#withQueueFree(whileAttachmentsAreRead)),
       );
     if (conflicts.size === 0 && failed.size === 0 && heldIds.size === 0) await finishFolders();
     await projectLocalLinks(this.#linkProjection(skip, reportedLinks));
     this.#reportedLinks = reportedLinks;
     this.#pageFailures.forgetUnless((docId, { relPath }) => failed.has(docId) || skip(relPath));
     return settledPass();
+  }
+
+  async #withQueueFree(work: () => Promise<void>): Promise<void> {
+    const running = this.#queue;
+    this.#queue = undefined;
+    try {
+      await work();
+    } finally {
+      this.#queue = running;
+    }
   }
 
   #nameClashes(

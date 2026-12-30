@@ -13,7 +13,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -488,6 +488,70 @@ test('later documents are read while an earlier one is still being read, and eve
   });
   for await (const file of walk) events.push(`yield ${file.relPath}`);
   expect(events).toEqual(['hard-link a.md', 'device-name aux.md', 'hard-link b.md', 'yield c.md']);
+});
+
+test.each([
+  { where: 'in a folder further on', wanted: ['z/deep/page.md'] },
+  { where: 'beside the folder being read', wanted: ['m.md'] },
+  {
+    where: 'further on and in the folder the walk leaves',
+    wanted: ['z/deep/page.md', 'a/two/2.md'],
+  },
+  { where: 'in two folders not read yet', wanted: ['y/1.md', 'z/deep/page.md'] },
+])(
+  'pages that a running walk is told to read first, $where, come before all others, and every page comes once',
+  async ({ wanted }) => {
+    const pages = [
+      'a/one/1.md',
+      'a/two/1.md',
+      'a/two/2.md',
+      'a/two/3.md',
+      'm.md',
+      'y/0.md',
+      'y/1.md',
+      'z/a.md',
+      'z/deep/a.md',
+      'z/deep/page.md',
+      'z/z.md',
+    ];
+    for (const relPath of pages) {
+      await mkdir(dirname(join(folder, relPath)), { recursive: true });
+      await writeFile(join(folder, relPath), '# Page\n');
+    }
+    const readFirst = new Set<string>();
+    const arrived: string[] = [];
+
+    for await (const { relPath } of inventoryImportedDocs(await identifyRoot(folder), filter, {
+      readFirst,
+    })) {
+      arrived.push(relPath);
+      if (arrived.length === 1) for (const page of wanted) readFirst.add(page);
+    }
+
+    expect(arrived.slice(0, 1 + wanted.length)).toEqual(['a/one/1.md', ...wanted]);
+    expect(arrived.toSorted()).toEqual(pages);
+  },
+);
+
+test('a page asked for while the walk is on its way to another one is read right after it', async () => {
+  const pages = ['a/one/1.md', 'a/two/2.md', 'a/two/3.md', 'z/a.md', 'z/page.md'];
+  for (const relPath of pages) {
+    await mkdir(dirname(join(folder, relPath)), { recursive: true });
+    await writeFile(join(folder, relPath), '# Page\n');
+  }
+  const readFirst = new Set<string>();
+  const arrived: string[] = [];
+
+  for await (const { relPath } of inventoryImportedDocs(await identifyRoot(folder), filter, {
+    readFirst,
+  })) {
+    arrived.push(relPath);
+    if (relPath === 'a/one/1.md') readFirst.add('z/page.md');
+    if (relPath === 'z/page.md') readFirst.add('a/two/3.md');
+  }
+
+  expect(arrived.slice(0, 3)).toEqual(['a/one/1.md', 'z/page.md', 'a/two/3.md']);
+  expect(arrived.toSorted()).toEqual(pages);
 });
 
 test('a walk that stops at an entry yields every document before it first', async () => {

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, readFileSync, renameSync, utimesSync, writeFileSync } from 'node:fs';
 import {
   chmod,
   cp,
@@ -16,11 +16,13 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { publicationArtifactPath } from '@inkeep/openknowledge-daemon';
 import * as nativeConfig from '@inkeep/openknowledge-native-config';
 import { stageFileContent } from '@inkeep/openknowledge-server';
+import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/namespace/repository';
 import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -794,6 +796,7 @@ test.for<{ change: string; make: (f: Folder, note: string) => Promise<void> }>([
 
 test('saving one page for an agent, or looking at one again, does not go through the folder for attachments', async () => {
   const f = await openFolder({ 'note.md': '# Note\n', 'media/picture.png': 'picture' });
+  await f.runtime.files.project();
   f.holdSavesOutsideAPass();
   const name = storedDocumentPath('note.md');
   const saved = '# Note\n\nSaved by an agent.\n';
@@ -870,6 +873,227 @@ async function noteWhileNewFilesComeIn(
   await f.runtime.files.reconcile();
   return seen;
 }
+
+const FOLDER_IN_THE_MIDDLE = Object.fromEntries([
+  ['a-note.md', '# Note\n'],
+  ...Array.from({ length: 20 }, (_, i) => [`m/folder-${i}/page.md`, `# Page ${i}\n`]),
+  ['m/picture.png', 'picture'],
+  ['z/note.md', '# Note\n'],
+]);
+
+async function agentSaves(f: Folder, name: string, text: string) {
+  const path = storedDocumentPath(name);
+  const before = await f.runtime.files.takeInBeforeAgentWrite(path, 30_000);
+  const readFirst = await f.head(path);
+  await f.writeThroughApp(path, text);
+  const settled = await f.runtime.files.settleAfterAgentWrite(path, {
+    intake: false,
+    budgetMs: 30_000,
+  });
+  const fileWhenAnswered = await f.read(name);
+  const inExec = await f.runtime.files.settleExecWrites([path], 30_000);
+  const projected = await f.runtime.files.nothingToProject();
+  return { before, readFirst, settled, fileWhenAnswered, inExec, projected };
+}
+
+const SAVED_IN_FULL = {
+  before: { kind: 'none' },
+  settled: { saved: true },
+  inExec: new Map(),
+  projected: { conflicts: [], projection: { settled: 0 } },
+};
+
+describe.each([
+  ['has already read', 'a-note.md'],
+  ['has not read yet', 'z/note.md'],
+])('an agent that saves a page the running pass %s', (_, note) => {
+  const text = '# Note\n\nSaved by an agent.\n';
+
+  test('has its answers and its file while the pass still reads pages', async () => {
+    const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+    await f.runtime.files.reconcile();
+    const ended: string[] = [];
+    let saving: ReturnType<typeof agentSaves> | undefined;
+    onceTheWalkReaches(f, {
+      m: () => {
+        saving = agentSaves(f, note, text).finally(() => ended.push('save'));
+      },
+    });
+
+    const pass = await f.runtime.files.reconcile().finally(() => ended.push('pass'));
+
+    expect(await saving).toMatchObject({ ...SAVED_IN_FULL, fileWhenAnswered: text });
+    expect(ended).toEqual(['save', 'pass']);
+    expect(pass).toMatchObject({ accepted: 0, conflicts: [] });
+    expect(await f.runtime.files.reconcile()).toMatchObject({ accepted: 0, conflicts: [] });
+    expect(await f.read(note)).toBe(text);
+    expect(await f.head(storedDocumentPath(note))).toMatchObject({ content: text });
+    expect(f.errors).toEqual([]);
+  });
+
+  test('has them while the pass reads attachments', async () => {
+    const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+    await f.runtime.files.reconcile();
+    const ended: string[] = [];
+    let saving: ReturnType<typeof agentSaves> | undefined;
+    const reconcile = LocalAssetLane.prototype.reconcile;
+    vi.spyOn(LocalAssetLane.prototype, 'reconcile').mockImplementationOnce(async function (
+      this: LocalAssetLane,
+      ...args
+    ) {
+      saving = agentSaves(f, note, text).finally(() => ended.push('save'));
+      return reconcile.apply(this, args);
+    });
+
+    await f.runtime.files.reconcile().finally(() => ended.push('pass'));
+
+    expect(await saving).toMatchObject({ ...SAVED_IN_FULL, fileWhenAnswered: text });
+    expect(ended).toEqual(['save', 'pass']);
+    expect(f.errors).toEqual([]);
+  });
+
+  test('gets the edit made outside before it first, and both reach the file', async () => {
+    const f = await openFolder({ ...FOLDER_IN_THE_MIDDLE, [note]: '# Note\n\nFirst.\n\nLast.\n' });
+    let saving: ReturnType<typeof agentSaves> | undefined;
+    onceTheWalkReaches(f, {
+      m: () => {
+        writeFileSync(join(f.folder, note), '# Note\n\nFirst, outside.\n\nLast.\n');
+        saving = agentSaves(f, note, '# Note\n\nFirst, outside.\n\nLast, by an agent.\n');
+      },
+    });
+
+    await f.runtime.files.reconcile();
+
+    expect((await saving)?.readFirst).toMatchObject({
+      content: '# Note\n\nFirst, outside.\n\nLast.\n',
+    });
+    await f.runtime.files.reconcile();
+    expect(await f.read(note)).toBe('# Note\n\nFirst, outside.\n\nLast, by an agent.\n');
+    expect(f.errors).toEqual([]);
+  });
+});
+
+test('an agent whose page lost its name in the app during a pass is not told that it is saved', async () => {
+  const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+  const name = storedDocumentPath('a-note.md');
+  let settling: ReturnType<typeof f.runtime.files.settleAfterAgentWrite> | undefined;
+  let renaming: Promise<unknown> | undefined;
+  onceTheWalkReaches(f, {
+    m: () => {
+      renaming = f.runtime.storage.docRegistry
+        .rename({ scope: 'doc', from: name, to: storedDocumentPath('b-note.md'), attribution })
+        .then(() => {
+          settling = f.runtime.files.settleAfterAgentWrite(name, {
+            intake: false,
+            budgetMs: 30_000,
+          });
+        });
+    },
+  });
+
+  await f.runtime.files.reconcile();
+  await renaming;
+
+  expect(await settling).toEqual({ saved: false, reason: 'held' });
+});
+
+test.each(['renamed', 'deleted'] as const)(
+  'an agent whose page is %s in the app while its save waits is not told that it is saved',
+  async (change) => {
+    const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+    const name = storedDocumentPath('a-note.md');
+    const { docRegistry } = f.runtime.storage;
+    let settling: ReturnType<typeof f.runtime.files.settleAfterAgentWrite> | undefined;
+    const { drain } = LocalProjector.prototype;
+    vi.spyOn(LocalProjector.prototype, 'drain').mockImplementation(async function (
+      this: LocalProjector,
+      options,
+    ) {
+      if (options?.whileAttachmentsAreRead === undefined || settling !== undefined)
+        return drain.call(this, options);
+      await f.writeThroughApp(name, '# Note\n\nSaved by an agent.\n');
+      const asked = vi.spyOn(LocalProjectionJournal, 'status');
+      settling = f.runtime.files.settleAfterAgentWrite(name, { intake: false, budgetMs: 30_000 });
+      await vi.waitFor(() => expect(asked).toHaveResolved(), { timeout: 30_000 });
+      await setImmediate();
+      await (change === 'renamed'
+        ? docRegistry.rename({
+            scope: 'doc',
+            from: name,
+            to: storedDocumentPath('b-note.md'),
+            attribution,
+          })
+        : docRegistry.delete({ scope: 'doc', path: name, attribution }));
+      f.letAnEarlyWriteFallDue();
+      return drain.call(this, options);
+    });
+
+    await f.runtime.files.reconcile();
+
+    expect(await settling).toEqual({ saved: false, reason: 'held' });
+  },
+);
+
+test('attachments that a pass takes in leave nothing to project once it has ended', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n' });
+  await writeFile(join(f.folder, 'picture.png'), 'picture');
+  await f.runtime.files.reconcile();
+  await f.runtime.files.forgetDisplacedVersionsForTest(storedDocumentPath('no-such-page.md'));
+
+  expect(await f.runtime.files.nothingToProject()).toMatchObject({ conflicts: [] });
+});
+
+test('a page that Git starts to ignore while the pass reads attachments takes no edit from the app', async () => {
+  const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+  const reconcile = LocalAssetLane.prototype.reconcile;
+  vi.spyOn(LocalAssetLane.prototype, 'reconcile').mockImplementationOnce(async function (
+    this: LocalAssetLane,
+    ...args
+  ) {
+    await writeFile(join(f.folder, '.gitignore'), 'a-note.md\n');
+    f.runtime.project.intakeFilter.refresh?.();
+    await f.writeThroughApp(storedDocumentPath('a-note.md'), '# Note\n\nTyped.\n');
+    f.letAnEarlyWriteFallDue();
+    return reconcile.apply(this, args);
+  });
+
+  await f.runtime.files.reconcile();
+
+  expect(await f.read('a-note.md')).toBe('# Note\n');
+});
+
+test('a save to a page that the pass has not read yet reaches the file once it has', async () => {
+  const f = await openFolder(FOLDER_IN_THE_MIDDLE);
+  const text = '# Note\n\nSaved by an agent.\n';
+  let saving: ReturnType<typeof agentSaves> | undefined;
+  let whenItsFolderIsReached: string | undefined;
+  onceTheWalkReaches(f, {
+    m: () => {
+      saving = agentSaves(f, 'z/note.md', text);
+    },
+    z: () => {
+      whenItsFolderIsReached = readFileSync(join(f.folder, 'z/note.md'), 'utf8');
+    },
+  });
+
+  await f.runtime.files.reconcile();
+
+  expect(whenItsFolderIsReached).toBe('# Note\n');
+  expect(await saving).toMatchObject({ ...SAVED_IN_FULL, fileWhenAnswered: text });
+});
+
+test('an attachment that comes in while another file is held back starts no second pass', async () => {
+  const f = await openFolder({ 'note.md': '# Note\n' });
+  await writeFile(join(f.folder, 'held.md'), '# Held\n');
+  linkSync(join(f.folder, 'held.md'), join(f.folder, '..', 'its-other-name.md'));
+  await writeFile(join(f.folder, 'picture.png'), 'picture');
+  const asked = vi.spyOn(f.runtime.files, 'requestProjection').mockImplementation(() => {});
+
+  const pass = await f.runtime.files.reconcile();
+
+  expect(pass.heldNames).toMatchObject([{ relPath: 'held.md' }]);
+  expect(asked).not.toHaveBeenCalled();
+});
 
 test.each([
   { change: 'edited', at: 'a-note.md', text: '# Note\n\nEdited outside.\n' },
@@ -1170,6 +1394,26 @@ test('a page moved to another folder right after a pass wrote an edit into it ke
   expect(docRegistry.idForPath(storedDocumentPath('a-note.md'))).toBeUndefined();
   expect(await f.read('z-folder/last/a-note.md')).toBe('# Note\n\nTyped in the app.\n');
   expect(f.errors).toEqual([]);
+});
+
+test('a page renamed before Git pauses file sync asks for no projection until Git is done', async () => {
+  const f = await openFolder({ 'a-note.md': '# Note\n' });
+  commitAll(f.folder);
+  await f.runtime.files.reconcile();
+  const asked = vi.spyOn(f.runtime.files, 'requestProjection').mockImplementation(() => {});
+  await f.runtime.storage.docRegistry.rename({
+    scope: 'doc',
+    from: storedDocumentPath('a-note.md'),
+    to: storedDocumentPath('b-note.md'),
+    attribution,
+  });
+  await writeFile(join(f.folder, '.git/MERGE_HEAD'), `${'0'.repeat(40)}\n`);
+  asked.mockClear();
+
+  const pass = await f.runtime.files.reconcile();
+
+  expect(pass.fenced).toBeDefined();
+  expect(asked).not.toHaveBeenCalled();
 });
 
 test('an edit waits while Git merges in a nested repository that the pass only finds on its walk', async () => {

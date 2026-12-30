@@ -643,6 +643,7 @@ async function openLocalFolderBrain(
   const persistence = local.storage.collaborationPersistence;
   const projection = createFolderProjection({
     drain: async (budgetMs) => (await persistence.drain?.(budgetMs, { stop: false })) ?? true,
+    hasNothingToProject: async () => (await local.files.nothingToProject()) !== undefined,
     reconcile: (scope) =>
       scope === 'commits' ? local.files.project() : local.files.reconcileSettled(),
     stop: () => local.files.stopProjection(),

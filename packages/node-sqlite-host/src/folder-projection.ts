@@ -142,6 +142,7 @@ function describeRefusal(result: Exclude<PassResult, { readonly kind: 'projected
 
 export function createFolderProjection(options: {
   readonly drain: (budgetMs: number) => Promise<boolean>;
+  readonly hasNothingToProject?: () => Promise<boolean>;
   readonly reconcile: (scope: PassScope) => Promise<LocalFileSyncPass>;
   readonly stop: () => void;
   readonly quiesce: () => Promise<unknown>;
@@ -320,6 +321,12 @@ export function createFolderProjection(options: {
         };
       }
       if (commits === since) return { outcome: 'current' };
+      if (
+        since !== undefined &&
+        holding === undefined &&
+        (await options.hasNothingToProject?.()) === true
+      )
+        return { outcome: 'current' };
       joined = join(since === undefined ? 'folder' : 'commits');
       if (expired) markLate(joined);
       const result = await joined.result;

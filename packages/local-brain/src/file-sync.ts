@@ -465,6 +465,12 @@ interface PublicationFailedHold {
 
 type ProjectionStatus = Awaited<ReturnType<typeof LocalProjectionJournal.status>>;
 
+interface SaveDuringPass {
+  readonly pages: readonly { readonly id: DocId; readonly path: DocumentPath }[];
+  readonly deadline: number;
+  readonly end: (isWritten: boolean) => void;
+}
+
 interface CheckedFolder {
   readonly identity: FolderIdentity;
   readonly names: ReadonlySet<string>;
@@ -988,12 +994,21 @@ export class LocalFileSync {
   #examining = false;
   #projecting = false;
   #passFailed = false;
+  #passRunning = false;
+  #saveArrived = false;
+  readonly #savesDuringPass = new Set<SaveDuringPass>();
+  #catalogChanges = 0;
+  #projectedCatalogChanges: number | undefined;
+  readonly #stopCatalogWatch: () => void;
   readonly #unrewrittenMoves = new UnrewrittenMoves();
 
   constructor(options: LocalFileSyncOptions) {
     this.#options = options;
     this.#gitKeepNewer = new GitKeepNewer(options.gitFence);
     this.#clock = watcherClock();
+    this.#stopCatalogWatch = options.storage.docRegistry.onChange(() => {
+      this.#catalogChanges += 1;
+    });
     this.#linkTrash =
       options.syncTrashDir === undefined
         ? undefined
@@ -1580,7 +1595,59 @@ export class LocalFileSync {
     return this.#serial(() => this.#projectCommitted());
   }
 
+  async nothingToProject(): Promise<LocalFileSyncPass | undefined> {
+    try {
+      await this.#assertRoot();
+      return await this.#passWithNothingToProject();
+    } catch (error) {
+      log.debug({ err: error }, 'Whether every committed change is on disk could not be checked');
+      return undefined;
+    }
+  }
+
+  async #passWithNothingToProject(): Promise<LocalFileSyncPass | undefined> {
+    const { db, bindingId, gitFence } = this.#options;
+    const last = this.#lastPass;
+    const isDiskKnown =
+      this.#passRunning ||
+      (this.#unexamined.size === 0 && this.#intakeIsCurrent(NO_STANDING_CONFLICTS));
+    if (
+      last === undefined ||
+      !isDiskKnown ||
+      gitFence?.unchanged() === false ||
+      this.#passFailed ||
+      this.#projectedCatalogChanges !== this.#catalogChanges ||
+      !intakeLeftNothingHeld(last, NO_STANDING_CONFLICTS, this.#excluded)
+    )
+      return undefined;
+    const isWaiting = await db.transaction(
+      (tx) => {
+        const binding = activeBinding(tx, bindingId);
+        return (
+          binding === undefined ||
+          tx.query(
+            `SELECT 1 FROM local_projection_obligations
+            WHERE binding_id = ? AND settled_at IS NULL AND superseded_by IS NULL LIMIT 1`,
+            [bindingId],
+          ).rows.length > 0 ||
+          CustodyStore.fromTransaction(tx).listPublications(binding.workspaceId).length > 0
+        );
+      },
+      { mode: 'deferred' },
+    );
+    if (isWaiting || this.#projectedCatalogChanges !== this.#catalogChanges) return undefined;
+    return {
+      accepted: 0,
+      conflicts: [],
+      namespaceChanges: [],
+      ...(last.held === undefined ? {} : { held: last.held }),
+      projection: { settled: 0, conflicts: [] },
+    };
+  }
+
   async #projectCommitted(): Promise<LocalFileSyncPass> {
+    const nothing = await this.nothingToProject();
+    if (nothing !== undefined) return nothing;
     let projected: LocalFileSyncPass | FullPassReason;
     try {
       projected = await this.#projectWithoutIntake();
@@ -1637,6 +1704,7 @@ export class LocalFileSync {
       throw error;
     }
     const excluded = [...this.#excluded.values()];
+    const catalogChanges = this.#catalogChanges;
     const projection = await projector.drain({
       scope: 'commits',
       skip: (path) =>
@@ -1647,6 +1715,7 @@ export class LocalFileSync {
     if (!projectedEverything(projection, standing)) return 'projection-held';
     const pendingRetirements = this.#pendingRetirements();
     if ((pendingRetirements?.blocked.length ?? 0) > 0) return 'retirement-blocked';
+    this.#projectedCatalogChanges = catalogChanges;
     return {
       accepted: 0,
       conflicts: [],
@@ -2654,6 +2723,8 @@ export class LocalFileSync {
       'finish',
       { stage: 'before-commit', path },
       (deadline) => this.#takeIn(path, deadline, 'before-agent-write'),
+      async () =>
+        this.#passRunning && (await this.#holdsLastSyncedText(path)) ? NOTHING_TAKEN_IN : undefined,
     ).catch((error: unknown) => {
       if (!(error instanceof LocalFileSyncClosedError || error instanceof BrainFolderGoneError))
         log.warn(
@@ -2680,6 +2751,12 @@ export class LocalFileSync {
         'answer',
         { stage: 'after-commit', path },
         (deadline) => this.#settleAgentWrite(path, intake, deadline, waiting),
+        async (deadline) =>
+          !intake &&
+          this.#options.storage.docRegistry.idForPath(path) !== undefined &&
+          (await this.#writtenDuringPass([path], deadline))
+            ? { saved: true }
+            : undefined,
       );
       if ('saved' in answer) return answer;
       if (answer.delayMs >= until - performance.now()) return SAVE_WRITING;
@@ -2706,6 +2783,8 @@ export class LocalFileSync {
       'answer',
       { stage: 'after-commit', path: first },
       async () => this.#waitingWrites(paths, await this.#projectCommitted()),
+      async (deadline) =>
+        (await this.#writtenDuringPass(paths, deadline)) ? new Map() : undefined,
     );
     return results ?? this.#waitingWrites(paths, undefined);
   }
@@ -2734,6 +2813,7 @@ export class LocalFileSync {
     once: 'finish' | 'answer',
     trace: { readonly stage: 'before-commit' | 'after-commit'; readonly path: DocumentPath },
     work: (deadline: number) => Promise<T>,
+    beforeItsTurn: (deadline: number) => Promise<T | undefined>,
   ): Promise<T> {
     if (this.#closed) return Promise.reject(new LocalFileSyncClosedError());
     const deadline = performance.now() + budgetMs;
@@ -2755,6 +2835,19 @@ export class LocalFileSync {
         answer(expired);
       }, budgetMs);
       timer.unref?.();
+      beforeItsTurn(deadline).then(
+        (value) => {
+          if (value === undefined || state !== 'waiting') return;
+          state = 'abandoned';
+          clearTimeout(timer);
+          answer(value);
+        },
+        (error: unknown) =>
+          log.debug(
+            { err: error, stage: trace.stage, 'doc.name': trace.path },
+            'Agent write file work could not be answered before its turn',
+          ),
+      );
       next.then(
         (value) => {
           clearTimeout(timer);
@@ -2771,6 +2864,77 @@ export class LocalFileSync {
         },
       );
     });
+  }
+
+  async #writtenDuringPass(paths: readonly DocumentPath[], deadline: number): Promise<boolean> {
+    if (!this.#passRunning) return false;
+    const pages = paths.flatMap((path) => {
+      const id = this.#options.storage.docRegistry.idForPath(path);
+      return id === undefined ? [] : [{ id, path }];
+    });
+    for (const { id } of pages) if (!(await this.#settleAppends(id, deadline))) return false;
+    if (await this.#areWritten(pages)) return true;
+    if (!this.#passRunning) return false;
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    this.#savesDuringPass.add({ pages, deadline, end: resolve });
+    this.#saveArrived = true;
+    return promise;
+  }
+
+  async #areWritten(pages: SaveDuringPass['pages']): Promise<boolean> {
+    const { db, bindingId } = this.#options;
+    for (const { id } of pages) {
+      const { state } = await LocalProjectionJournal.status(db, bindingId, id);
+      if (state !== 'settled' && state !== 'unbound') return false;
+    }
+    return this.#keepTheirPaths(pages);
+  }
+
+  #keepTheirPaths(pages: SaveDuringPass['pages']): boolean {
+    return pages.every(({ id, path }) => this.#options.storage.docRegistry.idForPath(path) === id);
+  }
+
+  async #endAnsweredSaves(): Promise<void> {
+    for (const save of this.#savesDuringPass) {
+      const isWritten = await this.#areWritten(save.pages);
+      if (!isWritten && this.#keepTheirPaths(save.pages) && performance.now() < save.deadline)
+        continue;
+      this.#savesDuringPass.delete(save);
+      save.end(isWritten);
+    }
+  }
+
+  async #holdsLastSyncedText(path: DocumentPath): Promise<boolean> {
+    const { db, storage, bindingId, root, outsideWrites, gitFence } = this.#options;
+    const id = storage.docRegistry.idForPath(path);
+    if (id === undefined || outsideWrites?.waitingOnEmpty(id) || outsideWrites?.holds(id))
+      return false;
+    const synced = await db.transaction(
+      (tx) => {
+        const workspaceId = activeBinding(tx, bindingId)?.workspaceId;
+        if (workspaceId === undefined) return undefined;
+        const key = { workspaceId, docId: id };
+        const custody = CustodyStore.fromTransaction(tx);
+        const mapping = custody.readMapping(key);
+        const base = custody.readBase(key);
+        return mapping !== null &&
+          base !== null &&
+          documentPathOfFile(mapping.relPath) === path &&
+          custody.readPublication(key) === null &&
+          custody.readConflicts(key).length === 0
+          ? {
+              relPath: mapping.relPath,
+              file: { bytes: base.baseBytes, fileIdentity: mapping.fileIdentity ?? null },
+            }
+          : undefined;
+      },
+      { mode: 'deferred' },
+    );
+    return (
+      synced !== undefined &&
+      gitFence?.unchanged() !== false &&
+      (await stillHoldsSynced(join(root.path, synced.relPath), synced.file))
+    );
   }
 
   async #assertLockSaved(): Promise<void> {
@@ -3480,6 +3644,7 @@ export class LocalFileSync {
     this.#closed = true;
     this.#waits.abort();
     this.#stopWakeups();
+    this.#stopCatalogWatch();
     await this.#watcher?.close();
     this.#watcher = undefined;
     await this.#tail;
@@ -3657,6 +3822,7 @@ export class LocalFileSync {
     this.#forgetReports();
     const startedAt = this.#clock.monotonicNow();
     let pass: LocalFileSyncPass;
+    this.#passRunning = true;
     try {
       pass = await this.#pass(tolerate);
     } catch (error) {
@@ -3670,12 +3836,23 @@ export class LocalFileSync {
         throw error;
       }
       pass = fencedPass([GIT_TRANSITION_FENCE], this.#pendingRetirements());
+    } finally {
+      this.#passRunning = false;
+      this.#saveArrived = false;
+      for (const save of this.#savesDuringPass) save.end(false);
+      this.#savesDuringPass.clear();
     }
     this.#passFailed = false;
     this.#lastPass = pass;
     this.#reportFence(pass.fenced?.reasons);
     this.#armAfterPass(pass, this.#clock.monotonicNow() - startedAt);
     await this.#options.onPass?.(pass);
+    if (
+      this.#projectedCatalogChanges !== undefined &&
+      this.#projectedCatalogChanges !== this.#catalogChanges &&
+      intakeLeftNothingHeld(pass, NO_STANDING_CONFLICTS, this.#excluded)
+    )
+      this.requestProjection();
     this.#saveConfirmedInTurns();
     return pass;
   }
@@ -4026,14 +4203,22 @@ export class LocalFileSync {
     const overtaken = new Set<string>();
     let folderRefusesWrites = false;
     let settledEarly = 0;
+    const failedEarly: NonNullable<ProjectionPass['failedPublications']>[number][] = [];
+    const readFirst = new Set<string>();
+    const isRead = (relPath: string): boolean => {
+      if (writable.has(relPath)) return true;
+      readFirst.add(relPath);
+      return false;
+    };
     const writeEditedPages = async (): Promise<void> => {
       const ready = new Set<string>();
       const edited = await this.#pagesEditedInPlace(
         (relPath, operationId) =>
           !operationsOnDisk.has(operationId) &&
-          writable.has(relPath) &&
+          !excludedPath(relPath) &&
           !inWaitingFolder(relPath) &&
-          tolerate?.(relPath) !== true,
+          tolerate?.(relPath) !== true &&
+          isRead(relPath),
       );
       for (const [relPath, synced] of edited)
         if (await stillHoldsSynced(join(root.path, relPath), synced)) ready.add(relPath);
@@ -4046,6 +4231,7 @@ export class LocalFileSync {
         });
         settledEarly += settled;
         for (const { relPath } of failedPublications) writable.delete(relPath);
+        failedEarly.push(...failedPublications);
       } catch (error) {
         if (error instanceof BrainFolderGoneError) throw error;
         folderRefusesWrites = classifyFileFailure(error)?.stops === 'pass';
@@ -4067,11 +4253,18 @@ export class LocalFileSync {
       });
     };
     let nextEarlyWriteAt = this.#clock.monotonicNow() + EARLY_WRITE_INTERVAL_MS;
+    let nextSaveAt = performance.now();
     const pause = async (): Promise<void> => {
       await step();
-      if (folderRefusesWrites || this.#clock.monotonicNow() < nextEarlyWriteAt) return;
+      if (folderRefusesWrites) return;
+      const startedAt = performance.now();
+      const isAwaited = this.#saveArrived && startedAt >= nextSaveAt;
+      if (!isAwaited && this.#clock.monotonicNow() < nextEarlyWriteAt) return;
+      this.#saveArrived = false;
       await writeEditedPages();
+      await this.#endAnsweredSaves();
       nextEarlyWriteAt = this.#clock.monotonicNow() + EARLY_WRITE_INTERVAL_MS;
+      nextSaveAt = 2 * performance.now() - startedAt;
     };
     const directories = new Set<string>();
     const directoryIdentities = new Map<string, FolderIdentity>();
@@ -4207,6 +4400,7 @@ export class LocalFileSync {
         files.length = 0;
         dataless.clear();
         writable.clear();
+        readFirst.clear();
         overtaken.clear();
         directories.clear();
         directoryIdentities.clear();
@@ -4232,6 +4426,7 @@ export class LocalFileSync {
             },
             encoding: 'bytes',
             reuse,
+            readFirst,
             holdOnlineOnly,
             holdAlias: ownedPublicationAlias,
             ...(onUntracked === undefined
@@ -4274,6 +4469,7 @@ export class LocalFileSync {
               if (!ownedOrDocument(file) || insidePublicationPath(file.relPath)) continue;
               files.push(snapshot && !reused.has(file) ? snapshot.save(file) : file);
               writable.add(file.relPath);
+              if (readFirst.has(file.relPath)) this.#saveArrived = true;
             }
           }
           await forgetNamesMovedAwayFrom();
@@ -4851,6 +5047,7 @@ export class LocalFileSync {
     const movedAsideFolders: MovedAsideFolderHold[] = [];
     let listingsMatch: boolean | undefined;
     for (const mapping of folderMappings) {
+      await pause();
       if (mapping.path !== mapping.rel_path || inWaitingFolder(mapping.rel_path)) continue;
       if (insideUnreadable(mapping.rel_path)) continue;
       if (await ignoredButOnDisk(mapping.rel_path)) continue;
@@ -5069,15 +5266,35 @@ export class LocalFileSync {
     await this.#rewriteMovedReferences();
     guard();
     keepNewer.settle();
-    const drained = await projector.drain({ confirmedMissing, ...(skip ? { skip } : {}) });
+    const catalogChanges = this.#catalogChanges;
+    failedEarly.length = 0;
+    this.#saveArrived = this.#savesDuringPass.size > 0;
+    const drained = await projector.drain({
+      confirmedMissing,
+      whileAttachmentsAreRead: pause,
+      ...(skip ? { skip } : {}),
+    });
+    this.#projectedCatalogChanges =
+      skip === undefined && projectedEverything(drained, NO_STANDING_CONFLICTS)
+        ? catalogChanges
+        : undefined;
     if (drained.unconfirmedMissing !== undefined) this.#unconfirmedMissing = true;
     const waitingForWriter = new Set(drained.waitingForWriter);
     for (const id of recovered.waitingForWriter ?? []) {
       if (held.has(id)) waitingForWriter.add(id);
     }
+    const failedPublications = new Map(
+      [...failedEarly, ...(drained.failedPublications ?? [])].map((failed) => [
+        failed.docId,
+        failed,
+      ]),
+    );
     const projection = {
       ...drained,
       settled: drained.settled + settledEarly,
+      ...(failedPublications.size > 0
+        ? { failedPublications: [...failedPublications.values()] }
+        : {}),
       ...(waitingForWriter.size > 0 ? { waitingForWriter: [...waitingForWriter] } : {}),
     };
     for (const id of waitingForWriter) held.add(id);

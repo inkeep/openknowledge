@@ -443,7 +443,12 @@ export async function scanDiskAssets(
   root: string,
   liveFilter: LocalAssetLaneOptions['filter'],
   skip: (relPath: string, skillFile: boolean) => boolean,
-  scan: 'first-import' | { documented: (relPath: string) => boolean },
+  scan:
+    | 'first-import'
+    | {
+        readonly documented: (relPath: string) => boolean;
+        readonly betweenFolders?: () => Promise<void>;
+      },
 ): Promise<Inventory> {
   const filter = liveFilter.createWalkSnapshot?.() ?? liveFilter;
   const found = new Map<string, DiskAsset>();
@@ -468,6 +473,7 @@ export async function scanDiskAssets(
   }
   const pending = [''];
   for (let parent = pending.pop(); parent !== undefined; parent = pending.pop()) {
+    if (scan !== 'first-import') await scan.betweenFolders?.();
     let entries: Dirent[];
     try {
       entries = await readdir(join(root, parent), { withFileTypes: true });
@@ -597,6 +603,7 @@ export class LocalAssetLane {
   async reconcile(
     skipRequested: (relPath: string) => boolean = () => false,
     scope: AssetReconcileScope = 'folder',
+    betweenFolders?: () => Promise<void>,
   ): Promise<void> {
     const held = new Set(this.#held.keys());
     const skip = (relPath: string) => {
@@ -604,7 +611,7 @@ export class LocalAssetLane {
       for (const path of held) if (pathCovers(path, relPath)) return true;
       return false;
     };
-    const pass = this.#reconcile(skip, scope);
+    const pass = this.#reconcile(skip, scope, betweenFolders);
     this.#passes.set(pass, held);
     try {
       await pass;
@@ -613,7 +620,11 @@ export class LocalAssetLane {
     }
   }
 
-  async #reconcile(skip: (relPath: string) => boolean, scope: AssetReconcileScope): Promise<void> {
+  async #reconcile(
+    skip: (relPath: string) => boolean,
+    scope: AssetReconcileScope,
+    betweenFolders: (() => Promise<void>) | undefined,
+  ): Promise<void> {
     const binding = await this.#binding();
     if (!binding) return;
     if (scope === 'commits' && (await this.#pending(binding)).length === 0) return;
@@ -627,6 +638,7 @@ export class LocalAssetLane {
       mappedDocuments.has(relPath) || this.#documented(relPath);
     const inventory = await scanDiskAssets(this.#options.root, this.#options.filter, skip, {
       documented,
+      ...(betweenFolders === undefined ? {} : { betweenFolders }),
     });
     const disk = inventory.found;
     const custody = await this.#custody(binding.workspaceId);
