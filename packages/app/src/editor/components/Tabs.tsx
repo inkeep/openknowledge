@@ -13,7 +13,8 @@ import { anchorFromHash, hashNamesDocument } from '@/lib/doc-hash';
 import { subscribeToRepeatAnchorNavigation } from '../anchor-navigation-event.ts';
 import { shownTextCaretFrom } from '../block-ux/keyboard-nav.ts';
 import { useEditorDocumentName } from '../document-activity-context.tsx';
-import { gapCursorAt, moveCaretIntoNode } from '../selection/place-caret.ts';
+import { isInUse } from '../extensions/tab-selection.ts';
+import { gapCursorAt, moveCaretIntoNode, selectAnew } from '../selection/place-caret.ts';
 import { getEditorView } from '../utils/get-editor-view.ts';
 import { isYSyncTransaction } from '../ysync-positions.ts';
 import type { TabsProps } from './default-components.tsx';
@@ -170,6 +171,30 @@ export function Tabs({ id, children }: TabsProps) {
     };
   }, [host]);
 
+  const openSelectedTab = useEffectEvent(() => {
+    const root = contentRef.current;
+    const view = host && getEditorView(host.editor);
+    if (!root || !view || !isInUse(host.editor)) return;
+    const slots = Array.from(root.querySelectorAll(SLOT_SELECTOR));
+    const { head, anchor } = view.state.selection;
+    const [index] = [head, anchor]
+      .map((end) => slots.findIndex((slot) => slot.contains(view.domAtPos(end).node)))
+      .filter((slot) => slot >= 0);
+    if (index === undefined) return;
+    root.dataset.activeIndex = String(index);
+    setActiveIndex(index);
+    selectAnew(view);
+  });
+
+  const holdsSelection = useEffectEvent(() => {
+    const view = host && getEditorView(host.editor);
+    const start = host?.getPos();
+    if (!view?.hasFocus() || start === undefined) return false;
+    const { doc, selection } = view.state;
+    const end = start + (doc.nodeAt(start)?.nodeSize ?? 0);
+    return [selection.anchor, selection.head].some((pos) => pos > start && pos < end);
+  });
+
   useLayoutEffect(() => {
     const previousCount = prevLabelCountRef.current;
     prevLabelCountRef.current = labels.length;
@@ -178,6 +203,7 @@ export function Tabs({ id, children }: TabsProps) {
     addedHereRef.current = null;
     if (renaming) return;
     if (addedHere?.count === labels.length) setActiveIndex(addedHere.index);
+    else if (previousCount === 0) openSelectedTab();
   }, [labels.length, renaming]);
 
   useLayoutEffect(() => {
@@ -186,7 +212,7 @@ export function Tabs({ id, children }: TabsProps) {
       const namesThisDocument = documentName === null || hashNamesDocument(route, documentName);
       setPendingAnchor(namesThisDocument ? anchorFromHash(route) : null);
     };
-    follow();
+    if (!holdsSelection()) follow();
     const unsubscribeRoute = subscribeRoute(follow);
     const stopRepeatNav = subscribeToRepeatAnchorNavigation(follow);
     return () => {
@@ -194,25 +220,6 @@ export function Tabs({ id, children }: TabsProps) {
       stopRepeatNav();
     };
   }, [documentName]);
-
-  useLayoutEffect(() => {
-    if (pendingAnchor === null) return;
-    if (id && pendingAnchor === id) {
-      setPendingAnchor(null);
-      setActiveIndex(0);
-      return;
-    }
-    const root = contentRef.current;
-    if (!root) return;
-    const idx = labels.findIndex((s) => s.panelId === pendingAnchor);
-    if (idx < 0) return;
-    setPendingAnchor(null);
-    setActiveIndex(idx);
-    queueMicrotask(() => {
-      const el = root.ownerDocument.getElementById(pendingAnchor);
-      el?.scrollIntoView({ block: 'start', behavior: 'auto' });
-    });
-  }, [pendingAnchor, labels, id]);
 
   const safeActive =
     labels.length === 0 ? 0 : Math.min(Math.max(activeIndex, 0), labels.length - 1);
@@ -250,6 +257,27 @@ export function Tabs({ id, children }: TabsProps) {
     view.dom.blur();
     document.getSelection()?.removeAllRanges();
   };
+
+  const openNamedTab = useEffectEvent((root: HTMLElement, index: number) => {
+    if (holdsSelection()) switchTab(index);
+    root.dataset.activeIndex = String(index);
+    setActiveIndex(index);
+  });
+
+  useLayoutEffect(() => {
+    const root = contentRef.current;
+    if (pendingAnchor === null || !root) return;
+    const namesGroup = pendingAnchor === id;
+    const idx = namesGroup ? 0 : labels.findIndex((s) => s.panelId === pendingAnchor);
+    if (idx < 0) return;
+    setPendingAnchor(null);
+    openNamedTab(root, idx);
+    if (namesGroup) return;
+    queueMicrotask(() => {
+      const el = root.ownerDocument.getElementById(pendingAnchor);
+      el?.scrollIntoView({ block: 'start', behavior: 'auto' });
+    });
+  }, [pendingAnchor, labels, id]);
 
   const handleStripKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (labels.length === 0) return;

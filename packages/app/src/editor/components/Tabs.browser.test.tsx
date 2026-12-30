@@ -1,6 +1,8 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { act } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
+import { type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
@@ -8,6 +10,8 @@ import { pushRoute } from '@/lib/app-route';
 import { initializeBrainScope } from '@/lib/brain-scope';
 import { requestRepeatAnchorNavigation } from '../anchor-navigation-event';
 import { documentIndexOf } from '../document-index';
+import { joinQuickChangesIntoOneUndoStep, textPosition } from '../editor-rig.test-helper';
+import { openPropertyPage } from '../extensions/property-page.test-helper';
 import { openMarkdownPage } from '../open-markdown-page.test-helper';
 import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache';
 import { replayIntoProseMirror } from '../rename-focus-held-input';
@@ -103,7 +107,8 @@ describe('a link into a Tabs block', () => {
   test('followed while another document is shown, it selects the panel once its document is back', async () => {
     const { show } = openMarkdownPage(SOURCE, 'tabs-example.md');
     await chooseSecond();
-    for (const link of [TO_PANEL, TO_GROUP]) {
+    for (const link of [TO_PANEL, TO_PANEL, TO_GROUP, TO_GROUP]) {
+      history.replaceState(null, '', '#/other-document.md');
       show(false);
       await followTo(link);
       show(true);
@@ -111,6 +116,23 @@ describe('a link into a Tabs block', () => {
       await expect.element(page.getByText('First panel content.')).toBeVisible();
       await chooseSecond();
     }
+  });
+
+  test('followed to a page that was closed with the cursor in another tab, it selects its panel', async () => {
+    let setOpen: (open: boolean) => void = () => {};
+    function Page({ children }: { children: ReactNode }) {
+      const [open, set] = useState(true);
+      setOpen = set;
+      return open && children;
+    }
+    openPropertyPage('tabs-example.md', SOURCE, (content) => <Page>{content}</Page>);
+    await chooseSecond();
+    await page.getByText('Second panel content.').click();
+    act(() => setOpen(false));
+    await followTo(TO_PANEL);
+    act(() => setOpen(true));
+    await expectSelected('First');
+    await expect.element(page.getByText('First panel content.')).toBeVisible();
   });
 
   test.each([
@@ -122,6 +144,71 @@ describe('a link into a Tabs block', () => {
 
     await expectSelected(panel);
     await expect.element(page.getByText(`${panel} panel content.`)).toBeVisible();
+  });
+
+  test('it selects its panel on opening a page that begins with the tabs', async () => {
+    history.replaceState(null, '', '#/tabs-example.md#second-panel');
+    openMarkdownPage(SOURCE.slice(SOURCE.indexOf('<Tabs')), 'tabs-example.md');
+    await expectSelected('Second');
+  });
+
+  test.each([
+    { to: 'its first panel', link: TO_PANEL },
+    { to: 'the block', link: TO_GROUP },
+    { to: 'a heading', link: '#/tabs-example.md#above' },
+  ])('to $to gives way to the tab in which one deletes from a divider above', async ({ link }) => {
+    const { saved } = openMarkdownPage(
+      `# Above\n\n---\n\n${SOURCE.slice(SOURCE.indexOf('<Tabs'))}`,
+      'tabs-example.md',
+    );
+    await followTo(link);
+    await chooseSecond();
+    await page.getByText('Above').click();
+    await userEvent.keyboard('{End}{ArrowRight}');
+    await page.getByText('Second panel content.').click({ modifiers: ['Shift'] });
+    await userEvent.keyboard('{Delete}Now');
+    await expectSelected('Second');
+    expect(saved()).toMatch(/label="Second"[^>]*>\s+Now/);
+  });
+
+  test.each([
+    { side: 'begins', from: 'Second panel content.', to: 'Below.' },
+    { side: 'ends', from: 'Below.', to: 'Second panel content.' },
+  ])(
+    'followed before, it leaves the tab in which a mark $side open when another writer changes the page',
+    async ({ from, to }) => {
+      const { saved, anotherWriterSaves } = openMarkdownPage(
+        `Above.\n\n---\n\n${SOURCE.slice(SOURCE.indexOf('<Tabs'))}\nBelow.\n`,
+        'tabs-example.md',
+      );
+      await followTo(TO_PANEL);
+      await chooseSecond();
+      await page.getByText(from).click();
+      await page.getByText(to).click({ modifiers: ['Shift'] });
+      const drawnBefore = tab('Second').element();
+      anotherWriterSaves(saved().replace('---\n\n', '').replace('First panel', 'New first panel'));
+
+      await expect.poll(() => drawnBefore.isConnected).toBe(false);
+      await nextFrame();
+      await expectSelected('Second');
+      await expect.element(page.getByText('Second panel content.')).toBeVisible();
+    },
+  );
+
+  test('followed from another panel, it leaves its panel open when another writer changes the line above', async () => {
+    history.replaceState(null, '', '#/tabs-example.md');
+    const { saved, anotherWriterSaves } = openMarkdownPage(
+      `Above.\n\n${SOURCE.slice(SOURCE.indexOf('<Tabs')).replace('First panel content.', 'See [the other](#second-panel).')}`,
+      'tabs-example.md',
+    );
+    await page.getByText('the other').click();
+    await expectSelected('Second');
+    const drawnBefore = tab('Second').element();
+    anotherWriterSaves(saved().replace('Above.', '- Above.'));
+
+    await expect.poll(() => drawnBefore.isConnected).toBe(false);
+    await nextFrame();
+    await expectSelected('Second');
   });
 
   test('it selects its panel at the address of a brain too, on opening and later', async () => {
@@ -145,6 +232,33 @@ test('a strip of tabs is announced in the language of the app, with the name its
 
   for (const name of ['Pestañas', 'Pestañas: setup'])
     await expect.element(page.getByRole('tablist', { name, exact: true })).toBeVisible();
+});
+
+test('a page that begins with tabs opens on the first one, also when that holds no words', async () => {
+  openMarkdownPage(
+    '<Tabs>\n<Tab label="First">\n\n![Map](./map.png)\n\n</Tab>\n<Tab label="Second">\n\nWords.\n\n</Tab>\n</Tabs>\n',
+  );
+  await expect.element(tab('Second')).toBeVisible();
+  await nextFrame();
+  await expectSelected('First');
+});
+
+test('a tab stays open while its cursor waits for a field beside the page and another writer changes the line above', async () => {
+  const { saved, anotherWriterSaves } = openMarkdownPage(
+    'Above.\n\n<Tabs>\n<Tab label="First">\n\nOne.\n\n</Tab>\n<Tab label="Second">\n\nTwo.\n\n</Tab>\n</Tabs>\n',
+  );
+  await tab('Second').click();
+  await page.getByText('Two.').click();
+  const field = document.body.appendChild(document.createElement('input'));
+  onTestFinished(() => field.remove());
+  field.focus();
+  const drawnBefore = tab('Second').element();
+  anotherWriterSaves(saved().replace('Above.', '- Above.'));
+
+  await expect.poll(() => drawnBefore.isConnected).toBe(false);
+  await nextFrame();
+  await expectSelected('Second');
+  expect(document.activeElement).toBe(field);
 });
 
 test("a page opens on the first tab, a tab this person adds is the one shown, and one another person adds leaves this person's choice", async () => {
@@ -507,4 +621,243 @@ test('switching back to nested tabs moves a text selection to the open inner pan
   expect(lines(editor)).toEqual(
     before.map((line) => (line === 'Inner two text.' ? 'nner two text.' : line)),
   );
+});
+
+test.each([
+  { way: 'down into a tab', isUpwards: false },
+  { way: 'up out of a tab', isUpwards: true },
+])('Undo shows the tab in which it marks words again, marked $way', async ({ isUpwards }) => {
+  const { editor, saved } = openMarkdownPage(
+    `Before.\n\n<Callout>\n\nNote this.\n\n<Tabs>\nHow to:\n\n<Tab label="Garden">\n\nPlant beans.\n\n</Tab>\n<Tab label="Kitchen">\n\nBake bread.\n\n</Tab>\n</Tabs>\n\n</Callout>\n`,
+  );
+  joinQuickChangesIntoOneUndoStep(editor);
+  const before = saved();
+  await tab('Kitchen').click();
+  await page.getByText('Bake bread.').click();
+  const marked = { from: 1, to: textPosition(editor, 'bread.') };
+  const [anchor, head] = isUpwards ? [marked.to, marked.from] : [marked.from, marked.to];
+  const { tr, doc: opened } = editor.state;
+  editor.view.dispatch(tr.setSelection(TextSelection.create(opened, anchor, head)));
+  await userEvent.keyboard('Later');
+  await expectSelected('Garden');
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(before);
+  await expectSelected('Kitchen');
+  expect(editor.state.selection).toMatchObject(marked);
+  await userEvent.keyboard('Now');
+  const { doc } = editor.state;
+  expect(doc.textBetween(0, doc.content.size, '|')).toBe('Now|How to:|Plant beans.|bread.');
+});
+
+test('a word typed after Undo replaces what was marked from a tab to the end of the page, and no other tab', async () => {
+  const { editor, saved } = openMarkdownPage(
+    `<Tabs>\n  <Tab label="Garden">\n    Plant beans.\n\n    ---\n  </Tab>\n\n  <Tab label="Kitchen">\n    Bake bread.\n  </Tab>\n</Tabs>\n`,
+  );
+  joinQuickChangesIntoOneUndoStep(editor);
+  const before = saved();
+  await page.getByText('Plant beans.').click();
+  const { tr, doc } = editor.state;
+  editor.view.dispatch(
+    tr.setSelection(TextSelection.create(doc, textPosition(editor, 'beans.'), doc.content.size)),
+  );
+  await userEvent.keyboard('{Delete}');
+  expect(saved()).toContain('Bake bread.');
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(before);
+  await userEvent.keyboard('peas');
+  expect(saved()).toBe(before.replace(/beans\.\s+---/, 'peas'));
+  await expectSelected('Garden');
+});
+
+test('a tab emptied by a mark from the line above takes the next words at a click', async () => {
+  const { editor, saved } = openMarkdownPage(TWO_TABS);
+  const words = 'Install the macOS app.';
+  await page.getByText(words).click();
+  editor.commands.setTextSelection({
+    from: textPosition(editor, ' the tabs.'),
+    to: textPosition(editor, words) + words.length,
+  });
+  await userEvent.keyboard('{Delete}');
+  await page.getByRole('tabpanel', { name: 'macOS' }).click();
+  await userEvent.keyboard('Brew it.');
+  expect(saved().replaceAll(/\s+/g, ' ')).toBe(
+    TWO_TABS.replace(' the tabs.', '').replace(words, 'Brew it.').replaceAll(/\s+/g, ' '),
+  );
+});
+
+test.each([
+  { hidden: 'a tab', source: TWO_TABS },
+  {
+    hidden: 'code beside the tabs',
+    source: TWO_TABS.replace(
+      /<Tab label="Windows">[\s\S]*?<\/Tab>/,
+      '```\nInstall the Windows app.\n```',
+    ),
+  },
+])(
+  'marking from a divider in the open tab to a click below takes no words of $hidden, also after somebody else edits the page',
+  async ({ source }) => {
+    const words = 'Install the macOS app.';
+    const { editor, saved, anotherWriterSaves } = openMarkdownPage(
+      source.replace(words, `${words}\n\n---`),
+    );
+    await page.getByText(words).click();
+    await userEvent.keyboard('{End}{ArrowRight}');
+    await page.getByText('After the tabs.').click({ modifiers: ['Shift'] });
+    const marked = () => {
+      const { content } = editor.state.selection.content();
+      return content.textBetween(0, content.size, '|');
+    };
+    expect(marked()).toMatch(/^\|*After/);
+    anotherWriterSaves(saved().replace('Before the tabs.', 'Right before the tabs.'));
+    await expect.poll(() => editor.state.doc.textContent).toContain('Right before');
+    expect(marked()).toMatch(/^\|*After/);
+  },
+);
+
+test.each([{ when: 'at once' }, { when: 'at a click' }])(
+  'a tab emptied from the divider it begins with takes the next words $when',
+  async ({ when }) => {
+    const words = 'Install the macOS app.';
+    const { editor, saved } = openMarkdownPage(TWO_TABS.replace(words, `---\n\n${words}`));
+    await page.getByText(words).click();
+    await userEvent.keyboard('{Home}{ArrowLeft}');
+    const { tr, doc, selection } = editor.state;
+    editor.view.dispatch(
+      tr.setSelection(TextSelection.create(doc, selection.from, doc.content.size)),
+    );
+    await userEvent.keyboard('{Delete}');
+    if (when === 'at a click') await page.getByRole('tabpanel', { name: 'macOS' }).click();
+    await userEvent.keyboard('Brew it.');
+    expect(saved()).toMatch(/label="macOS">\s+Brew it\.\s+<\/Tab>/);
+    expect(saved()).toContain('Install the Windows app.');
+  },
+);
+
+test('a mark whose end was in a tab that somebody else removes takes no words of the other tabs', async () => {
+  const { editor, saved, anotherWriterSaves } = openMarkdownPage(
+    TWO_TABS.replace('</Tabs>', '<Tab label="Linux">\n\nBuild it.\n\n</Tab>\n\n</Tabs>'),
+  );
+  await tab('Linux').click();
+  await page.getByText('Build it.').click();
+  editor.commands.setTextSelection({
+    from: textPosition(editor, ' the tabs.'),
+    to: textPosition(editor, ' it.'),
+  });
+  anotherWriterSaves(saved().replace(/<Tab label="Linux">[\s\S]*?<\/Tab>\n\n/, ''));
+  await expect.poll(() => editor.state.doc.textContent).not.toContain('Build it.');
+  const { content } = editor.state.selection.content();
+  expect(content.textBetween(0, content.size, '|')).toBe(' the tabs.');
+});
+
+test('a word typed after deleting from a divider above the tabs into the second one goes on in that tab', async () => {
+  const words = page.getByText('Install the Windows app.');
+  const { saved } = openMarkdownPage(TWO_TABS.replace('<Tabs>', '---\n\n<Tabs>'));
+  await tab('Windows').click();
+  await page.getByText('Before the tabs.').click();
+  await userEvent.keyboard('{End}{ArrowRight}');
+  await words.click({ modifiers: ['Shift'] });
+  await userEvent.keyboard('{Delete}Now');
+  await expectSelected('Windows');
+  expect(saved()).toMatch(/label="Windows">\s+Now/);
+  expect(saved()).toContain('Install the macOS app.');
+});
+
+test('Undo of words dragged from the second tab and below it to a line above the tabs marks them again', async () => {
+  const { editor, saved } = openMarkdownPage(TWO_TABS);
+  joinQuickChangesIntoOneUndoStep(editor);
+  const before = saved();
+  const words = page.getByText('Install the Windows app.');
+  await tab('Windows').click();
+  await words.click();
+  editor.commands.setTextSelection({
+    from: textPosition(editor, 'Install the Windows app.'),
+    to: textPosition(editor, 'After') + 'After'.length,
+  });
+  const dataTransfer = new DataTransfer();
+  for (const [kind, line] of [
+    ['dragstart', words],
+    ['drop', page.getByText('Before the tabs.')],
+  ] as const) {
+    const { left, top } = line.element().getBoundingClientRect();
+    const at = { clientX: left + 4, clientY: top + 8, bubbles: true, cancelable: true };
+    line.element().dispatchEvent(new DragEvent(kind, { ...at, dataTransfer }));
+  }
+  expect(saved()).not.toBe(before);
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(before);
+  await expectSelected('Windows');
+  await userEvent.keyboard('Now');
+  expect(saved()).toMatch(
+    /Install the macOS app\.[\s\S]+Now\s+<\/Tab>\s+<\/Tabs>\s+(?:&#x20;)?the tabs\.\s*$/,
+  );
+});
+
+test('Undo and Redo lead back to the tab in which the next word goes on', async () => {
+  const { editor, saved } = openMarkdownPage(TWO_TABS);
+  joinQuickChangesIntoOneUndoStep(editor);
+  await tab('Windows').click();
+  await page.getByText('Install the Windows app.').click();
+  editor.commands.setTextSelection({
+    from: textPosition(editor, ' the Windows app.'),
+    to: textPosition(editor, 'After') + 'After'.length,
+  });
+  await userEvent.keyboard('{Delete}');
+  await tab('macOS').click();
+  await page.getByText('Install the macOS app.').click();
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expectSelected('Windows');
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  await expectSelected('macOS');
+  await userEvent.keyboard('Now');
+  expect(saved()).toMatch(/label="macOS">[^<]*Now/);
+});
+
+test('Undo of a word typed in a tab that is no longer open brings that tab into view, and the next word goes on there', async () => {
+  const { editor, saved } = openMarkdownPage(
+    `${TWO_TABS}\n${'More lines.\n\n'.repeat(60)}Last line.\n`,
+  );
+  joinQuickChangesIntoOneUndoStep(editor);
+  const before = saved();
+  await tab('Windows').click();
+  const words = page.getByText('Install the Windows app.');
+  await words.click();
+  await userEvent.keyboard('Now');
+  expect(saved()).toContain('Now');
+
+  await tab('macOS').click();
+  await page.getByText('Last line.').click();
+  await expect.element(tab('macOS')).not.toBeInViewport();
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(before);
+  await expectSelected('Windows');
+  await expect.element(words).toBeInViewport();
+  await userEvent.keyboard('Later');
+  expect(saved()).toMatch(/label="Windows">[^<]*Later/);
+});
+
+test('Redo brings the tab it leads back to into view, also when somebody has opened that tab again and scrolled away', async () => {
+  const { editor, saved } = openMarkdownPage(
+    `${'More lines.\n\n'.repeat(60)}${TWO_TABS}\nLast line.\n`,
+  );
+  joinQuickChangesIntoOneUndoStep(editor);
+  await page.getByText('Last line.').click();
+  await tab('Windows').click();
+  await page.getByText('Install the Windows app.').click();
+  await userEvent.keyboard('{End} Now');
+  await tab('macOS').click();
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).not.toContain('Now');
+  await expectSelected('Windows');
+
+  await tab('macOS').click();
+  document.scrollingElement?.scrollTo(0, 0);
+  await expect.element(tab('macOS')).not.toBeInViewport();
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}Z{/Shift}{/ControlOrMeta}');
+
+  expect(saved()).toContain('Now');
+  await expect.element(tab('macOS')).toBeInViewport();
 });

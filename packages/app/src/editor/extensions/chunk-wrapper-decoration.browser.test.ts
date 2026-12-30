@@ -3,6 +3,13 @@ import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { DecorationSet, EditorView } from '@tiptap/pm/view';
 import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
+import {
+  dispatchClipboardEvent,
+  markdown,
+  mountClipboardEditor,
+} from '../clipboard/clipboard-editor.test-helper';
+import { joinQuickChangesIntoOneUndoStep, textPosition } from '../editor-rig.test-helper';
 import { buildPageEditor, nextFrame, savedMarkdown, showOnPage } from '../page-editor.test-helper';
 import { appendToParagraph, applyRemoteChange } from '../pattern-d-provider.test-helper';
 import { insertParagraphAt } from '../y-fragment-seed.test-helper';
@@ -249,6 +256,76 @@ describe('a key pressed in a new block before the page is drawn again', () => {
 
     await expect.poll(() => caret(editor.view)).toEqual({ line: LINE, offset: LINE.length });
   });
+});
+
+const insertAsTheBrowserDoes = (text: string) => cdp().send('Input.insertText', { text });
+
+test.each([
+  ['the first item of a list', '- Ripe pears\n- Rye bread', 'o', userEvent.keyboard],
+  ['a quote', '> Ripe pears\n>\n> Rye bread', 'o', userEvent.keyboard],
+  ['a list, from an emoji on', '- Ripe pears\n- Rye bread', '🍐', insertAsTheBrowserDoes],
+])(
+  'one Undo takes back a word typed over the end of a line and %s',
+  async (_what, block, first, type) => {
+    const { editor } = await openPage(['Buy milk', block]);
+    joinQuickChangesIntoOneUndoStep(editor);
+    const before = savedMarkdown(editor);
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'milk'),
+      to: textPosition(editor, ' pears'),
+    });
+
+    await type(first);
+    await expect.poll(() => editor.view.dom.querySelector('[data-ok-fresh-block]')).toBeNull();
+    await userEvent.keyboard('ld');
+    expect(savedMarkdown(editor)).toContain(`Buy ${first}ld pears\n`);
+
+    editor.commands.undo();
+    expect(savedMarkdown(editor)).toBe(before);
+  },
+);
+
+test.each(['x', 'fresh'])(
+  '"%s" pasted over the end of a line and a list item stays when the word behind it is undone',
+  async (words) => {
+    const list = '- Ripe pears\n- Rye bread\n';
+    const editor = await mountClipboardEditor(`Buy milk\n\n${list}`, null, {
+      shared: new Y.Doc(),
+    });
+    editor.view.focus();
+    joinQuickChangesIntoOneUndoStep(editor);
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'milk'),
+      to: textPosition(editor, ' pears'),
+    });
+
+    const clipboard = new DataTransfer();
+    clipboard.setData('text/plain', words);
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+    await expect.poll(() => editor.view.dom.querySelector('[data-ok-fresh-block]')).toBeNull();
+    await userEvent.keyboard('er');
+    expect(markdown.serialize(editor.getJSON())).toContain(`Buy ${words}er pears\n`);
+
+    editor.commands.undo();
+    expect(markdown.serialize(editor.getJSON())).toContain(`Buy ${words} pears\n`);
+  },
+);
+
+test('a line break in place of the end of a line and a list item stays when the words behind it are undone', async () => {
+  const { editor } = await openPage(['Buy milk', '- Ripe pears\n- Rye bread']);
+  joinQuickChangesIntoOneUndoStep(editor);
+  editor.commands.setTextSelection({
+    from: textPosition(editor, 'milk'),
+    to: textPosition(editor, 'pears'),
+  });
+
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  await expect.poll(() => editor.view.dom.querySelector('[data-ok-fresh-block]')).toBeNull();
+  await userEvent.keyboard('old ');
+  expect(savedMarkdown(editor)).toContain('Buy \\\nold pears\n');
+
+  editor.commands.undo();
+  expect(savedMarkdown(editor)).toContain('Buy \\\npears\n');
 });
 
 describe('blocks keep their place', () => {

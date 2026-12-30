@@ -6,6 +6,7 @@ import { shownTextCaretFrom } from '../block-ux/keyboard-nav';
 import { type HeldInput, replayIntoProseMirror } from '../rename-focus-held-input';
 import { insertParagraphAt } from '../selection/place-caret';
 import { undoManagerOf } from '../undo-isolation';
+import { chunkWrapperDecorationKey } from './chunk-wrapper-decoration';
 
 function staysInOneTextBlock(selection: Selection): boolean {
   return (
@@ -35,10 +36,28 @@ export function coversWholeTable(selection: CellSelection): boolean {
   return endsOnMissingCell(selection) || (selection.isRowSelection() && selection.isColSelection());
 }
 
+function deleteAcrossTabs(view: EditorView): void {
+  const { selection, tr } = view.state;
+  if (!(selection instanceof TextSelection) || selection.ranges.length === 1) return;
+  tr.deleteSelection().setMeta(chunkWrapperDecorationKey, { releaseFresh: true });
+  view.dispatch(tr);
+  if (selection.$from.parent.inlineContent) return;
+  const start = tr.mapping.map(selection.from, -1);
+  const { doc } = view.state;
+  const isAtEmptyLine = doc.nodeAt(start)?.isTextblock && doc.nodeAt(start)?.content.size === 0;
+  if (isAtEmptyLine)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, start + 1)));
+  else insertParagraphAt(view, start);
+}
+
 function placeCaretForTyping(view: EditorView): false {
   const { state } = view;
   const { selection, doc } = state;
-  if (!view.editable || selection.empty || selection instanceof TextSelection) return false;
+  if (!view.editable || selection.empty) return false;
+  if (selection instanceof TextSelection) {
+    deleteAcrossTabs(view);
+    return false;
+  }
   let below = selection.to;
   let caret: Selection | null = null;
   if (selection instanceof CellSelection) {
@@ -57,6 +76,14 @@ function placeCaretForTyping(view: EditorView): false {
 
 export const CrossBlockNativeEdit = Extension.create({
   name: 'crossBlockNativeEdit',
+
+  addKeyboardShortcuts() {
+    const beforeLineBreak = () => {
+      deleteAcrossTabs(this.editor.view);
+      return false;
+    };
+    return { 'Shift-Enter': beforeLineBreak, 'Mod-Enter': beforeLineBreak };
+  },
 
   addProseMirrorPlugins() {
     return [

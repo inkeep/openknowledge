@@ -142,6 +142,10 @@ class Page {
     return true;
   }
 
+  someProp(): undefined {
+    return undefined;
+  }
+
   destroy(): void {
     for (const pluginView of this.pluginViews) pluginView.destroy?.();
   }

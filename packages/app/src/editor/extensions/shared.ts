@@ -59,6 +59,7 @@ import { SourceDirtyObserver } from './source-dirty-observer';
 import { SuggestionCompositionEnd } from './suggestion-ime';
 import { SwitchedOnMarks } from './switched-on-marks';
 import { TabFocusTrap } from './tab-focus-trap';
+import { TabSelectionExtension } from './tab-selection';
 import { TableInsertControls } from './table-insert-controls';
 import { TableLayout } from './table-layout';
 import { TableRowEdges } from './table-row-edges';
@@ -123,6 +124,7 @@ export const sharedExtensions = [
   SwitchedOnMarks,
   HiddenNote,
   TabFocusTrap,
+  TabSelectionExtension,
   Extension.create({
     name: 'uploadTransferBreadcrumbs',
     addProseMirrorPlugins() {

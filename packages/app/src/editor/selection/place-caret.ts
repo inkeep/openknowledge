@@ -27,6 +27,13 @@ function elementOf(node: Node | null): Element | null {
   return node instanceof Element ? node : (node?.parentElement ?? null);
 }
 
+export function selectAnew(view: EditorView): void {
+  if (!view.hasFocus()) return;
+  // UPSTREAM(prosemirror-view@1.44.3): focus() leaves a selection alone that reads the same, and WebKit goes on typing where that one was last visible.
+  view.dom.ownerDocument.getSelection()?.removeAllRanges();
+  view.focus();
+}
+
 export function isInHiddenPart(view: EditorView, node: Node | null): boolean {
   return view.dom.contains(elementOf(node)?.closest('[aria-hidden="true"]') ?? null);
 }
@@ -132,8 +139,15 @@ export function caretBehindPastedBlocks(doc: ProseMirrorNode, pasted: PastedRang
   return caretAfterBlock($lastBlockEnd) ?? Selection.near($lastBlockEnd, -1);
 }
 
+function rangeOfPastedBlocks(tr: Transaction, replaced: Selection): PastedRange | null {
+  const [{ $from, $to }, ...rest] = replaced.ranges;
+  if (!rest.length) return tr.changedRange();
+  if (!(replaced instanceof TextSelection)) return null;
+  return { from: tr.mapping.map($from.pos, -1), to: tr.mapping.map($to.pos) };
+}
+
 export function placeCaretBehindPastedBlocks(tr: Transaction, replaced: Selection): void {
-  const pasted = replaced.ranges.length === 1 ? tr.changedRange() : null;
+  const pasted = rangeOfPastedBlocks(tr, replaced);
   if (pasted) tr.setSelection(caretBehindPastedBlocks(tr.doc, pasted));
 }
 

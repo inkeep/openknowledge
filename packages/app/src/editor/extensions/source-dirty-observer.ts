@@ -76,7 +76,7 @@ export const SourceDirtyObserver = Extension.create({
           for (const { pos } of updates) {
             tr.setNodeAttribute(pos, 'sourceDirty', true);
           }
-          return tr;
+          return tr.setStoredMarks(newState.storedMarks);
         },
       }),
     ];

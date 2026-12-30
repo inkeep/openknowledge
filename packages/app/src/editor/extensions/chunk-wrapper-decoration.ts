@@ -15,6 +15,7 @@ import {
 import { ReplaceStep } from '@tiptap/pm/transform';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
 import { mark } from '@/lib/perf';
+import { arrivedWhole } from '../suggestion-menu/suggestion-trigger';
 
 export const chunkWrapperDecorationKey = new PluginKey('chunkWrapperDecoration');
 
@@ -210,6 +211,13 @@ function editsSelectedTextblock(tr: Transaction, before: Selection, after: Selec
   );
 }
 
+function typesOverSeveralBlocks(tr: Transaction, before: Selection, after: Selection): boolean {
+  const { $from, $to } = before;
+  const { pos, nodeBefore } = after.$from;
+  const isBehindNewText = after.empty && pos > $from.pos && nodeBefore?.isText === true;
+  return tr.docChanged && !$from.sameParent($to) && isBehindNewText && !arrivedWhole(tr);
+}
+
 export function chunkWrapperDecorationPlugin(): Plugin {
   if (!cvAutoSupported) {
     return new Plugin({ key: chunkWrapperDecorationKey });
@@ -318,7 +326,8 @@ export function chunkWrapperDecorationPlugin(): Plugin {
         const freshBlocks = new Set<number>();
         const documentHidden =
           typeof document !== 'undefined' && document.visibilityState === 'hidden';
-        if (!meta?.releaseFresh && !documentHidden) {
+        const isTyped = typesOverSeveralBlocks(tr, oldState.selection, newState.selection);
+        if (!meta?.releaseFresh && !isTyped && !documentHidden) {
           for (const from of previous.freshBlocks) {
             const oldNode = oldState.doc.nodeAt(from);
             if (!oldNode) continue;

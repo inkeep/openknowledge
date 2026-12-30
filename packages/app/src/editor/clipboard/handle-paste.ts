@@ -32,6 +32,7 @@ import {
 import type { EditorView } from '@tiptap/pm/view';
 import { getEditorPath } from '../extensions/doc-context';
 import { isInHiddenNote } from '../extensions/hidden-note.ts';
+import { TabSelection } from '../extensions/tab-selection';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
@@ -1400,11 +1401,17 @@ function replaceFromHeadingStart(
   { selection, tr }: EditorState,
   blocks: Slice,
 ): Transaction | null {
-  const { $from, $to } = selection;
+  const { $from } = selection;
   const isAtHeadingStart = $from.parent.type.name === 'heading' && $from.parentOffset === 0;
   if (!isAtHeadingStart || blocks.openStart > 0) return null;
   const start = isHeadingOfItem($from, $from.depth - 1) ? $from.start(-1) : $from.before();
-  return tr.replace(start, $to.pos, blocks);
+  const [first, ...rest] = selection.ranges;
+  tr.replace(start, rest.length ? $from.after() : first.$to.pos, blocks);
+  for (const range of rest) {
+    tr.deleteRange(tr.mapping.map(range.$from.pos), tr.mapping.map(range.$to.pos));
+  }
+  if (selection instanceof TabSelection) selection.giveEmptiedTabsALine(tr);
+  return tr;
 }
 
 function replaceSelectionWithBlocks(state: EditorState, docNode: ProseMirrorNode): Transaction {

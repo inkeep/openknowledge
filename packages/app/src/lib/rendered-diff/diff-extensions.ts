@@ -19,6 +19,7 @@ const DROP_NAMES = new Set([
   'selectionState',
   'sourceDirtyObserver',
   'tabFocusTrap',
+  'tabSelection',
   'headingCopyLink',
 ]);
 

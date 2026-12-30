@@ -12,6 +12,7 @@ import {
   TextSelection,
   type Transaction,
 } from '@tiptap/pm/state';
+import type { EditorProps } from '@tiptap/pm/view';
 import {
   absolutePositionToRelativePosition,
   redo,
@@ -57,6 +58,13 @@ class HeadlessEditor {
 
   hasFocus(): boolean {
     return true;
+  }
+
+  someProp(
+    name: 'createSelectionBetween',
+    ask: (create: NonNullable<EditorProps['createSelectionBetween']>) => Selection | null,
+  ): Selection | undefined {
+    return this.state.plugins.flatMap(({ props }) => (props[name] && ask(props[name])) ?? [])[0];
   }
 
   destroy(): void {
@@ -1015,6 +1023,40 @@ describe('a writer’s caret while another writer edits the page', () => {
 
     expect(blockTexts(writer.editor.state.doc)).toEqual(['ello', 'World', 'Last']);
     expect(selectedTextOf(writer)).toBe('ell');
+  });
+
+  test('a mark keeps the ends that the editor chose for it when the other writer types and after an Undo', () => {
+    const [writer, other] = writersOn('Hello\n\n---\n\nWorld\n\nLast\n', {
+      withUndo: true,
+      plugins: [
+        new Plugin({
+          props: {
+            createSelectionBetween: (_view, $anchor, $head) => new TextSelection($anchor, $head),
+          },
+        }),
+      ],
+    });
+    const { editor } = writer;
+    const marked = () => [editor.state.selection.anchor, editor.state.selection.head];
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 8)));
+    typeAtEndOfBlock(other, 3, '!');
+    expect(marked()).toEqual([1, 8]);
+
+    editor.dispatch(editor.state.tr.deleteSelection());
+    undo(editor.state);
+    expect(blockTexts(editor.state.doc)).toEqual(['Hello', '', 'World', 'Last!']);
+    expect(marked()).toEqual([1, 8]);
+  });
+
+  test('words typed after an Undo leave the divider at the end of the mark, which does not show as marked', () => {
+    const [writer] = writersOn('Hello\n\n---\n\nWorld\n', { withUndo: true });
+    const { editor } = writer;
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, 1, 8)));
+    editor.dispatch(editor.state.tr.deleteSelection());
+    undo(editor.state);
+    type(writer, 'Bye');
+    expect(blockTexts(editor.state.doc)).toEqual(['Bye', '', 'World']);
+    expect(editor.state.doc.child(1).type.name).toBe('thematicBreak');
   });
 
   test('text added to the first of two identical paragraphs in the same update as a new paragraph leaves the other writer’s caret in the first', () => {

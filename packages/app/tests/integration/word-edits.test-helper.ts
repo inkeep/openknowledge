@@ -77,6 +77,7 @@ export function pageEditor(doc: Y.Doc) {
   const history = yUndoPlugin();
   const view = editor.view;
   view.hasFocus = () => false;
+  view.someProp = () => undefined;
   view.updateState(
     EditorState.create({
       doc: page.doc,
