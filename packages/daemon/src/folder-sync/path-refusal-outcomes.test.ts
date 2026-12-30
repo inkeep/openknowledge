@@ -127,6 +127,14 @@ test.each(['invalid_name', 'symlink_outside_brain', 'symlink_reserved_path'] as 
   },
 );
 
+test('a file upload, file rename or page rename refused because its folder changed meanwhile is tried again', async () => {
+  expect(await outcomesOf('parent_changed')).toEqual({
+    upload: { kind: 'transient' },
+    assetRename: { kind: 'transient' },
+    pageRename: { kind: 'stale' },
+  });
+});
+
 test('a file rename or page rename refused because the item changed is looked up again', async () => {
   expect(await outcomesOf('stale_version')).toMatchObject({
     assetRename: { kind: 'stale' },
