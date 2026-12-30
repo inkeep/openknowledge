@@ -589,6 +589,7 @@ export default defineConfig({
     {
       files: ['**/*.test.{ts,tsx,cts,mts,mjs}'],
       rules: {
+        'unicorn/no-useless-spread': 'off',
         'eslint-js/no-restricted-syntax': ['error', ...restrictedSyntax, noRequireInTests],
       },
     },

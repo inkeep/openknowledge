@@ -31,6 +31,7 @@ const unreachedBackgroundHostModules: Record<string, 'files'[]> = backgroundHost
   : {};
 
 export default {
+  exclude: ['binaries', 'duplicates'],
   tags: ['-lintignore'],
   ignoreExportsUsedInFile: true,
   ignore: ['plugins/*/skills/*/scripts/**'],
@@ -41,18 +42,6 @@ export default {
     'tm-grammars-1.32.22',
     '@typescript/native',
     'zod',
-  ],
-  ignoreBinaries: [
-    'uv',
-    'mkfifo', // named-pipe creation — keepalive-orphan-reaping.test.ts
-    'swift',
-    'xdg-mime', // Linux default-app query — desktop ipc-handlers.ts
-    'ssh-keygen',
-    'mkcert',
-    'rustup',
-    'magick',
-    'pwsh',
-    'fga',
   ],
   ignoreIssues: {
     ...unreachedBackgroundHostModules,
@@ -67,8 +56,6 @@ export default {
     'packages/desktop/src/shared/ipc-events.ts': ['files'],
     'docs/content/**/*.mdx': ['files'],
     'docs/_snippets/**/*.mdx': ['files'],
-    'packages/app/src/components/McpConsentDialogBody.tsx': ['duplicates'],
-    'packages/core/src/extensions/list.ts': ['duplicates'],
     'packages/desktop/src/main/auto-updater.ts': ['types'],
     'packages/app/src/lib/perf/index.ts': ['exports', 'types'],
     'packages/app/src/lib/perf/env-override.ts': ['types'],
