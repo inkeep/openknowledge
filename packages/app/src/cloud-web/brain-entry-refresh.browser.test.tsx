@@ -17,7 +17,18 @@ import {
 } from '@tanstack/react-router';
 import { act, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
+import { page } from 'vitest/browser';
 import {
   BannerToaster,
   closeBannerToasts,
@@ -26,6 +37,7 @@ import {
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { readSharedApiConfig } from '@/lib/api-config';
+import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import {
   brainAdmissionAllowed,
   holdBrainAdmission,
@@ -90,12 +102,16 @@ function memberAnswer(role: 'editor' | 'viewer') {
     ...brainCapabilities({ kind: 'role', standing: 'member', role, workspaceReadOnly: false }),
   };
 }
+const refusal = () => Response.json({ code: 'NOT_FOUND', message: 'Not found' }, { status: 404 });
 let status: number;
+let refusalHeaders: HeadersInit | undefined;
+let pageIsShared: boolean;
 let now: number;
 let signedIn: boolean;
 let canEdit: boolean;
 let fileReads: number;
 let fileNames: string[];
+let brainReads: number;
 let brainAnswer: Principal | Response;
 let bootstrapDelay: Promise<void> | undefined;
 let principalDelay: Promise<void> | undefined;
@@ -196,10 +212,13 @@ beforeEach(() => {
   now = Date.now();
   vi.spyOn(Date, 'now').mockImplementation(() => now);
   status = 200;
+  refusalHeaders = undefined;
+  pageIsShared = true;
   signedIn = true;
   canEdit = true;
   fileReads = 0;
   fileNames = [];
+  brainReads = 0;
   brainAnswer = brainPrincipalFor('editor', 'reader');
   bootstrapDelay = undefined;
   principalDelay = undefined;
@@ -256,6 +275,7 @@ beforeEach(() => {
     if (url.pathname === '/v1/workspaces/team/brains/project/documents/lookup') {
       fileReads++;
       fileNames.push(url.searchParams.get('path') ?? '');
+      if (!pageIsShared) return refusal();
       return Response.json({
         kind: 'document',
         id: '22222222-2222-4333-8444-555555555555',
@@ -271,6 +291,7 @@ beforeEach(() => {
         ...documentCapabilities({ kind: 'file_share', workspaceReadOnly: false }),
       });
     }
+    brainReads++;
     return status === 200
       ? Response.json({
           ...memberAnswer(canEdit ? 'editor' : 'viewer'),
@@ -278,7 +299,9 @@ beforeEach(() => {
             ? 'aaaaaaaa-2222-4333-8444-555555555555'
             : brainId,
         })
-      : new Response(null, { status });
+      : status === 404
+        ? refusal()
+        : new Response(null, { status, headers: refusalHeaders });
   });
 });
 afterEach(async () => {
@@ -390,6 +413,68 @@ test('the compiled brain route resumes collaboration after an unchanged access r
   act(() => holdBrainAdmission());
   await waitFor(() => expect(brainAdmissionAllowed()).toBe(true));
   expect(screen.getByText('Project content')).toBeTruthy();
+});
+describe('a brain that Cloud is too busy to open', () => {
+  const notice = () => page.getByText("Can't reach the cloud. Retrying automatically.");
+  const content = () => page.getByText('Project content');
+
+  function answerTooBusy(retryAfter: string) {
+    status = 503;
+    refusalHeaders = { 'retry-after': retryAfter };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('says that the app goes on trying, and opens by itself', async () => {
+    answerTooBusy('1');
+    openCompiledBrain(<BaseToaster />);
+    await expect.element(notice()).toBeVisible();
+    await expect.element(page.getByText("Couldn't open this brain")).not.toBeInTheDocument();
+    status = 200;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect.element(content()).toBeVisible();
+  });
+
+  test('is not asked before the time Cloud named, and opens at once after Try again', async () => {
+    answerTooBusy('60');
+    openCompiledBrain(<BaseToaster />);
+    await expect.element(notice()).toBeVisible();
+    const readsSoFar = brainReads;
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(brainReads).toBe(readsSoFar);
+    status = 200;
+    act(() => screen.getByRole('button', { name: 'Try again' }).click());
+    await expect.element(content()).toBeVisible();
+  });
+
+  test('opens by itself also when Cloud had refused it just before', async () => {
+    status = 404;
+    pageIsShared = false;
+    openCompiledBrain(<BaseToaster />);
+    await expect
+      .element(page.getByRole('heading', { name: "This page isn't available" }))
+      .toBeVisible();
+    answerTooBusy('1');
+    await act(() => recheckBrainAccess());
+    await expect.element(notice()).toBeVisible();
+    status = 200;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect.element(content()).toBeVisible();
+  });
+
+  test('shows a required update instead', async () => {
+    reportAppUpdateRequired({ source: 'client-outdated', appVersion: undefined });
+    onTestFinished(resetAppUpdateRequiredForTests);
+    answerTooBusy('60');
+    openCompiledBrain(<BaseToaster />);
+    await expect.element(page.getByTestId('app-update-required-banner')).toBeVisible();
+    await expect.element(notice()).not.toBeInTheDocument();
+  });
 });
 test('a file-only reader at a ~/ page path enters that file through the compiled brain route', async () => {
   status = 404;

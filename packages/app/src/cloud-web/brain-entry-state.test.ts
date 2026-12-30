@@ -137,6 +137,10 @@ const saved: BrainAccessClassification = {
 const none: BrainAccessClassification = { kind: 'none' };
 const signedOut: BrainAccessClassification = { kind: 'signed-out' };
 const unavailable: BrainAccessClassification = { kind: 'unavailable' };
+const tooBusy: BrainAccessClassification = {
+  kind: 'unavailable',
+  retry: { kind: 'after', ms: 2_000 },
+};
 const offline: BrainAccessClassification = { kind: 'offline' };
 
 describe('what each entry answer means', () => {
@@ -163,6 +167,18 @@ describe('what each entry answer means', () => {
       answer: 'provisional',
       admits: false,
       view: { kind: 'unavailable', reason: 'could-not-connect' },
+    },
+    {
+      access: tooBusy,
+      answer: 'provisional',
+      admits: false,
+      view: { kind: 'still-opening', failed: tooBusy },
+    },
+    {
+      access: { ...tooBusy, beingApplied: true } as const,
+      answer: 'provisional',
+      admits: false,
+      view: { kind: 'unavailable', reason: 'being-applied' },
     },
     { access: offline, answer: 'provisional', admits: true, view: { kind: 'brain' } },
   ])('$access.kind is a $answer answer that admits collaboration: $admits', (row) => {

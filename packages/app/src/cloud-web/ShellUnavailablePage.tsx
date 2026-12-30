@@ -1,8 +1,8 @@
 import { Trans, useLingui } from '@lingui/react/macro';
-import { onlineManager, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useRouteContext } from '@tanstack/react-router';
 import { CloudOffIcon } from 'lucide-react';
-import { type ReactNode, useEffect, useEffectEvent } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { AppUpdateAction } from '@/components/AppUpdateRequiredBanner';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { useAccountSessionEnded } from '@/lib/brain-session-ended';
@@ -30,6 +30,7 @@ import {
 import { shellWorkspaces } from './shell-lists';
 import { workspaceHomePath } from './shell-paths';
 import { useLandingWorkspaceAnswer } from './use-landing-workspace';
+import { useOnReconnect } from './use-on-reconnect';
 import { usePresentedRoute } from './use-shell-location';
 import { type AppUpdateGuidance, workspaceListGuidance } from './workspace-list-guidance';
 
@@ -156,16 +157,9 @@ function PageActions({
   retryPending: boolean;
   homeFallback: 'setup' | 'account';
 }) {
-  const reconnected = useEffectEvent(() => {
+  useOnReconnect(() => {
     if (onRetry !== undefined) onReconnect?.();
   });
-  useEffect(
-    () =>
-      onlineManager.subscribe((isOnline) => {
-        if (isOnline) reconnected();
-      }),
-    [],
-  );
   return (
     <div className="flex flex-wrap justify-center gap-2 pointer-coarse:[&>*]:min-h-11">
       {updateBridge !== null && <AppUpdateAction bridge={updateBridge} size="default" primary />}

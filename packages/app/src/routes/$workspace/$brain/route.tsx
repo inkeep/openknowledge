@@ -12,6 +12,7 @@ import {
   type Recreation,
 } from '@/cloud-web/BrainSetupFailed';
 import { BrainSkeleton } from '@/cloud-web/BrainSkeleton';
+import { BrainStillOpening } from '@/cloud-web/BrainStillOpening';
 import { BrainUnavailable } from '@/cloud-web/BrainUnavailable';
 import { checkBrainEntry } from '@/cloud-web/brain-entry';
 import { brainEntryView } from '@/cloud-web/brain-entry-state';
@@ -127,6 +128,12 @@ function BrainRoute() {
             case 'setting-up':
               return failedCreation === undefined ? (
                 <BrainSettingUp access={view.access} />
+              ) : (
+                setupFailed(failedCreation)
+              );
+            case 'still-opening':
+              return failedCreation === undefined ? (
+                <BrainStillOpening failed={view.failed} />
               ) : (
                 setupFailed(failedCreation)
               );

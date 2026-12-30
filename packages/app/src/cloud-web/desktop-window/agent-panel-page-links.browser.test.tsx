@@ -290,13 +290,14 @@ test("after a reload on Q, a link to a heading in a Cloud brain P's chat opens i
   const reconnect = window.cutOffCloudP({ retryAfter: '3600' });
 
   await linkInP('P page').click();
-  await expect
-    .element(page.getByRole('heading', { name: "Couldn't open this brain" }))
-    .toBeVisible();
+  const waiting = page.getByRole('dialog', {
+    name: "Can't reach the cloud. Retrying automatically.",
+  });
+  await expect.element(waiting).toBeVisible();
   reconnect();
   const panes: PaneVisibilityRequest[] = [];
   onTestFinished(paneVisibilityStore.subscribeRequests((request) => panes.push(request)));
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await waiting.getByRole('button', { name: 'Try again' }).click();
 
   await window.arrived('p');
   await expect

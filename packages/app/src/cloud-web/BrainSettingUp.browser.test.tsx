@@ -13,8 +13,10 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { act, cleanup, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
@@ -140,7 +142,7 @@ function answer(url: URL): Response {
   return new Response(null, { status: 404 });
 }
 
-function openBrainAddress() {
+function openBrainAddress(extra?: ReactNode) {
   const root = createRootRouteWithContext<ShellRouterContext>()({ component: Outlet });
   const brainRoute = createRoute({
     getParentRoute: () => root,
@@ -157,6 +159,7 @@ function openBrainAddress() {
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
+      {extra}
     </QueryClientProvider>,
   );
   return router;
@@ -272,12 +275,12 @@ test('a brain that stops being set up without becoming ready leaves the page for
 
 test('a brain still being set up when Cloud stops answering opens by itself once Cloud answers', async () => {
   retryReadsAtOnce();
-  openBrainAddress();
+  openBrainAddress(<BaseToaster />);
   await screen.findByRole('heading', { name: 'Setting up Roadmap' });
 
   cloudBusy = true;
   await advanceUntil(() =>
-    expect(screen.getByRole('heading', { name: "Couldn't open this brain" })).toBeTruthy(),
+    expect(screen.getByText("Can't reach the cloud. Retrying automatically.")).toBeTruthy(),
   );
   cloudBusy = false;
   brain = 'ready';

@@ -21,12 +21,13 @@ import {
 } from '@/editor/page-list-cache';
 import { ProviderPool } from '@/editor/provider-pool';
 import { pushRoute } from '@/lib/app-route';
-import { resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
+import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import { cloudWorkspaceListAnswer } from '@/lib/data/clients/cloud-answers.test-helper';
 import { clients } from '@/lib/data/clients/installed-clients';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { reconnectQueries } from '@/lib/data/reconnect-queries.test-helper';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { answerAsAnEmptyCloudBrain } from '@/lib/desktop-cloud-host.test-helper';
@@ -413,7 +414,7 @@ test('a brain whose access is still being applied says so, not that the connecti
             code: 'MEMBERSHIP_PENDING',
             message: 'A permission change is still being applied. Try again in a moment.',
           },
-          { status: 503 },
+          { status: 503, headers: { 'retry-after': '2' } },
         ),
       );
     },
@@ -426,6 +427,75 @@ test('a brain whose access is still being applied says so, not that the connecti
   expect(onPage(heading).queryByText('Check your connection and try again.')).toBeNull();
   expect(onPage(heading).getByRole('button', { name: 'Try again' })).toBeVisible();
 });
+
+const retryNotice = () =>
+  page.getByRole('dialog', { name: "Can't reach the cloud. Retrying automatically." });
+
+function tooBusyToOpenTheBrain(endpoint: LocalEndpointStandIn): void {
+  signedInThisComputer(endpoint);
+  frameReadsUnanswered(endpoint);
+  endpoint.answerCloud('brains.get', () =>
+    Response.json(
+      { code: 'SERVICE_UNAVAILABLE', message: 'Busy' },
+      { status: 503, headers: { 'retry-after': '60' } },
+    ),
+  );
+}
+
+test.for([
+  {
+    asks: 'after Try again',
+    ask: () => retryNotice().getByRole('button', { name: 'Try again' }).click(),
+  },
+  {
+    asks: 'when the connection is back',
+    ask: reconnectQueries,
+  },
+])(
+  'a window whose brain the Cloud is too busy to open says that it goes on trying, and asks at once $asks',
+  async ({ ask }) => {
+    retryReadsAtOnce();
+    const window = await openDesktopWindow({
+      windowKind: 'main',
+      startTarget: { kind: 'brain', brain: TEAM_PLANS },
+      prepare: tooBusyToOpenTheBrain,
+    });
+    await window.shownAt(AT_TEAM_PLANS);
+    await expect.element(retryNotice()).toBeVisible();
+    await expect
+      .element(page.getByRole('heading', { name: "Couldn't open this brain" }))
+      .not.toBeInTheDocument();
+
+    window.endpoint.answerCloud('brains.get', refused);
+    await ask();
+
+    await expect
+      .element(page.getByRole('heading', { name: "This brain isn't available" }))
+      .toBeVisible();
+    await expect.element(retryNotice()).not.toBeInTheDocument();
+  },
+);
+
+test.each(['main', 'note'] as const)(
+  'while the Cloud is too busy to open the brain, a %s window offers a required update once',
+  async (windowKind) => {
+    retryReadsAtOnce();
+    reportAppUpdateRequired({ source: 'client-outdated', appVersion: undefined });
+    onTestFinished(resetAppUpdateRequiredForTests);
+    const window = await openDesktopWindow({
+      windowKind,
+      startTarget: { kind: 'brain', brain: TEAM_PLANS },
+      prepare: tooBusyToOpenTheBrain,
+    });
+    await window.shownAt(AT_TEAM_PLANS);
+    await expect
+      .poll(() => document.querySelector('[data-slot="project-skeleton"]'))
+      .not.toBeNull();
+
+    await expect.element(page.getByTestId('app-update-required-banner')).toBeVisible();
+    await expect.element(retryNotice()).not.toBeInTheDocument();
+  },
+);
 
 test('a window opened for a Cloud brain while the Cloud cannot be reached keeps looking for the brain by itself until the Cloud answers', async () => {
   retryReadsAtOnce();

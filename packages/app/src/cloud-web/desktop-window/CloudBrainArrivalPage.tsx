@@ -1,16 +1,18 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { useRouter } from '@tanstack/react-router';
 import { CloudOffIcon, LockIcon } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { AppUpdateRequiredBannerWhenRequired } from '@/components/AppUpdateRequiredBanner';
 import { useInsideHeaderBannerArea } from '@/components/HeaderBanner';
-import { automaticRecheckDelayMs } from '@/lib/brain-admission-state';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { REASON_COPY } from '@/lib/reason-copy';
 import { subscribeToReturn } from '@/lib/return-refresh';
+import { BrainRetrying } from '../BrainRetrying';
 import { requestArrivalFocus } from '../brain-switch';
 import { InvitationInPlaceOfUnavailable } from '../InvitationInPlaceOfUnavailable';
 import { ShellUnavailablePage } from '../ShellUnavailablePage';
+import { useAutomaticRecheck } from '../use-automatic-recheck';
+import { useOnReconnect } from '../use-on-reconnect';
 import { backgroundProcessRunning } from './background-process-status';
 import type { UnshownCloudBrain } from './cloud-brain-entry';
 import { DoorwayWaitsForBackgroundProcessPage } from './DoorwayWaitsForBackgroundProcessPage';
@@ -104,15 +106,13 @@ export function CloudBrainArrivalPage({
     if (arrival.kind !== 'refused') return;
     return subscribeToReturn(() => void router.invalidate());
   }, [arrival.kind, router]);
-  const failedArrivals = useRef(0);
-  useEffect(() => {
-    if (arrival.kind !== 'unreachable') return;
-    failedArrivals.current += 1;
-    const delay = automaticRecheckDelayMs(arrival.retry, failedArrivals.current);
-    if (delay === null) return;
-    const retry = setTimeout(() => void router.invalidate(), delay);
-    return () => clearTimeout(retry);
-  }, [arrival, router]);
+  useAutomaticRecheck(
+    arrival.kind === 'unreachable' ? arrival : null,
+    () => void router.invalidate(),
+  );
+  useOnReconnect(() => {
+    if (arrival.kind === 'unreachable') void router.invalidate();
+  });
   switch (arrival.kind) {
     case 'signed-out':
       return <SignedOutPage arrivalPath={arrivalPath} />;
@@ -125,6 +125,8 @@ export function CloudBrainArrivalPage({
     case 'background-process-needs-you':
       return <DoorwayWaitsForBackgroundProcessPage arrivalPath={arrivalPath} />;
     case 'unreachable':
+      if (arrival.retry.kind === 'after' && !arrival.beingApplied)
+        return <BrainRetrying onRetry={tryAgain} frameShowsUpdate={insideFrame} />;
       return (
         <>
           {insideFrame ? null : <AppUpdateRequiredBannerWhenRequired />}
@@ -141,7 +143,6 @@ export function CloudBrainArrivalPage({
             }
             workspaceAlias={null}
             onRetry={tryAgain}
-            onReconnect={() => void router.invalidate()}
           />
         </>
       );

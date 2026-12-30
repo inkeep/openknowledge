@@ -5,6 +5,7 @@ import { brainCan } from '@/lib/brain-capabilities';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import type { BrainAccessClassification, SavedBrainAccess, SettingUpAccess } from './brain-access';
 import type { FileAccess } from './file-access';
+import type { FailedAccessCheck } from './use-automatic-recheck';
 
 interface AccessAnswer {
   readonly answer: 'definitive' | 'provisional';
@@ -209,6 +210,7 @@ export type BrainEntryView =
   | { readonly kind: 'setting-up'; readonly access: SettingUpAccess }
   | { readonly kind: 'file'; readonly access: FileAccess }
   | { readonly kind: 'signing-in' }
+  | { readonly kind: 'still-opening'; readonly failed: FailedAccessCheck }
   | { readonly kind: 'unavailable'; readonly reason: BrainUnavailableReason };
 
 export function brainEntryView(access: BrainAccessClassification): BrainEntryView {
@@ -216,6 +218,8 @@ export function brainEntryView(access: BrainAccessClassification): BrainEntryVie
   if (access.kind === 'setting-up') return { kind: 'setting-up', access };
   if (access.kind === 'unavailable' && access.beingApplied)
     return { kind: 'unavailable', reason: 'being-applied' };
+  if (access.kind === 'unavailable' && access.retry?.kind === 'after')
+    return { kind: 'still-opening', failed: access };
   const { view } = BRAIN_ACCESS_PRESENTATION[access.kind];
   switch (view) {
     case 'brain':
