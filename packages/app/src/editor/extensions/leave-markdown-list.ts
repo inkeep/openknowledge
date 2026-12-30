@@ -18,17 +18,20 @@ interface ContinuedMarker {
   readonly marker: string;
 }
 
-const withoutBlanksNumberOrTick = (text: string) =>
+const withoutBlanksOrTick = (text: string) =>
   text
     .replace(/^[ \t]+/, '')
-    .replace(/^\d{1,9}/, '1')
     .replace(/^([-+*]) +/, '$1 ')
     .replace(/^([-+*] \[)[xX]/, '$1 ');
 
 function compareTyped({ end, marker }: ContinuedMarker, { newDoc, newSelection }: Transaction) {
-  const typed = withoutBlanksNumberOrTick(newDoc.sliceString(end, newSelection.main.head));
-  const sameKind = withoutBlanksNumberOrTick(marker).replace(/ +$/, ' ');
-  return { repeatsMarker: typed.startsWith(sameKind), mayRepeatMarker: sameKind.startsWith(typed) };
+  const typed = withoutBlanksOrTick(newDoc.sliceString(end, newSelection.main.head));
+  const expected = withoutBlanksOrTick(marker).replace(/ +$/, ' ');
+  const repeats = [expected, expected.replace(/^\d+/, '1')];
+  return {
+    repeatsMarker: repeats.some((signs) => typed.startsWith(signs)),
+    mayRepeatMarker: repeats.some((signs) => signs.startsWith(typed)),
+  };
 }
 
 const leftEditor = StateEffect.define<void>();

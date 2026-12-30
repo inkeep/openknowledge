@@ -40,6 +40,8 @@ async function openList(source: string, rest = '') {
 test.each([
   ['1. Map', '2. Compass{Enter}3. Torch', '2. Compass\n3. Torch'],
   ['1. Map', '1. Compass', '1. Compass'],
+  ['13. Map', '14. Compass', '14. Compass'],
+  ['1. Meeting', '14. January', '2. 14. January'],
   ['- Map', '- Compass', '- Compass'],
   ['* Map', '* Compass', '* Compass'],
   ['+ Map', '+ Compass', '+ Compass'],
