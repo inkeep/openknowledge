@@ -4290,6 +4290,11 @@ describe.skipIf(process.platform === 'win32')('Cloud agent host brains', () => {
       token: 'synthetic',
       expiresAt: Date.now() + 600_000,
     }));
+    const asked = vi.fn(async (_url: string, _init: RequestInit) => new Response('{}'));
+    vi.stubGlobal('fetch', asked);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
     const host = createAgentBrains(
       globalDir,
       undefined,
@@ -4328,6 +4333,13 @@ describe.skipIf(process.platform === 'win32')('Cloud agent host brains', () => {
       agentName: 'fake',
       terminal: `cloud-cli --version\n${BRAIN_ID} fake ${first.threadId}\n`,
     });
+
+    await expect.poll(() => manager.getInfo(first.threadId)?.status).toBe('ready');
+    expect(asked).not.toHaveBeenCalled();
+    manager.sendPrompt(first.threadId, 'hi');
+    await expect
+      .poll(() => asked.mock.calls.map(([url]) => url))
+      .toEqual(['https://cloud.example.com/mcp']);
 
     await manager.createThread({ agent: { source: 'custom', id: 'fake' } });
     await expect.poll(() => observed().length, { timeout: 20_000 }).toBe(2);

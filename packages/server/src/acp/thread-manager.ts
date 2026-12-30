@@ -822,6 +822,7 @@ interface AcpThreadManagerCommonOptions {
   trustAgentCwd?: (threadId: string) => boolean;
   workspaceOutdated?: (threadId: string) => boolean;
   onChatOpened?: () => void;
+  onPromptSent?: () => void;
   onThreadsChanged?: () => void;
   agentPresenceBroadcaster?: AgentPresenceBroadcaster | null;
   presenceOwner?: string;
@@ -5448,6 +5449,7 @@ export class AcpThreadManager {
     const agent = t.agent;
     t.afterUpdate.noteSentLast = false;
     this.promptedAgents.add(agent);
+    this.opts.onPromptSent?.();
     const { content, attachments } = message;
     const preview = agent.conn instanceof PreviewConnection;
     let admitted = !preview;

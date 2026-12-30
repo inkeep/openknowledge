@@ -77,6 +77,7 @@ function createManager(
     hostFileAccess?: boolean;
     environmentNote?: AcpThreadManagerOptions['environmentNote'];
     projectSkillReminder?: AcpThreadManagerOptions['projectSkillReminder'];
+    onPromptSent?: AcpThreadManagerOptions['onPromptSent'];
     onThreadCreate?: AcpThreadManagerOptions['onThreadCreate'];
     onSessionEnd?: AcpThreadManagerOptions['onSessionEnd'];
     onThreadsChanged?: AcpThreadManagerOptions['onThreadsChanged'];

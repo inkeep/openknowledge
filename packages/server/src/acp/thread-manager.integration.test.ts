@@ -2657,6 +2657,22 @@ describe('AcpThreadManager persistence + resume', () => {
     expect(notedAgents).toEqual(['fake-noted']);
   }, 45_000);
 
+  test('the host hears of every message the agent is sent, not of one that waits its turn', async () => {
+    const contentDir = tmp();
+    const localDir = tmp();
+    writeResumableAgentEntry(localDir, 'fake-heard', { FAKE_CAPS: 'resume,load' });
+    const onPromptSent = vi.fn();
+    const manager = makeManager(contentDir, localDir, { onPromptSent });
+    await manager.init();
+    const threadId = await runOneTurn(manager, 'fake-heard', 'hi');
+    expect(onPromptSent).toHaveBeenCalledTimes(1);
+    manager.sendPrompt(threadId, 'again');
+    manager.sendPrompt(threadId, 'later');
+    expect(manager.getInfo(threadId)?.queue).toHaveLength(1);
+    expect(onPromptSent).toHaveBeenCalledTimes(2);
+    await waitUntil(() => onPromptSent.mock.calls.length === 3, 15_000, 'queued message sent');
+  }, 45_000);
+
   test('brain skill reminders follow the current catalogue on every prompt', async () => {
     const contentDir = tmp();
     const localDir = tmp();

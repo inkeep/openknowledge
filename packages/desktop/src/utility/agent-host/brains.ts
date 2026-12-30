@@ -57,6 +57,7 @@ import {
   trustedBrainIdOf,
 } from '../../shared/agent-host.ts';
 import { isPathWithinBrain } from '../../shared/path-containment.ts';
+import { createBrainWake } from './brain-wake.ts';
 import { gatewayMcpFor } from './gateway-mcp.ts';
 import {
   bundledOpenKnowledgeSkill,
@@ -606,6 +607,7 @@ export function createAgentBrains(
         return null;
       }
     };
+    const wakeBrain = createBrainWake(latest, log, signInDeps.requestToken);
     const manager = new AcpThreadManager({
       ...acpPreviewOptions(
         typeof __OK_ACP_PREVIEW_AVAILABLE__ !== 'undefined' && __OK_ACP_PREVIEW_AVAILABLE__,
@@ -639,6 +641,7 @@ export function createAgentBrains(
         return brainSkillReminder(snapshotFor(threadId), workspace.brain.cli.commandName);
       },
       onChatOpened: () => onThreadStarted(brain.key),
+      onPromptSent: () => void wakeBrain(),
       workspaceOutdated: (threadId) => {
         const workspace = workspaces.get(threadId);
         const now = current();
