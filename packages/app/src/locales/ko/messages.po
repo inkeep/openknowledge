@@ -20561,6 +20561,9 @@ msgstr "개인 워크스페이스 {personalNames}와 그 안의 {brainCount}가 
 msgid "Your plan is shown without its next bill. Manage billing shows it in Stripe."
 msgstr "다음 청구서 없이 요금제를 표시합니다. ‘결제 관리’를 누르면 Stripe에서 확인할 수 있습니다."
 
+msgid "Your question will include a different passage."
+msgstr "질문에 다른 구절이 포함됩니다."
+
 msgid "Your rename to {path} was replaced by a rename in the cloud"
 msgstr "{path}(으)로 바꾼 이름이 클라우드에서 변경된 이름으로 대체되었습니다"
 

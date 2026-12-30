@@ -20561,6 +20561,9 @@ msgstr "Ruang kerja pribadi Anda, {personalNames}, beserta {brainCount}-nya ditu
 msgid "Your plan is shown without its next bill. Manage billing shows it in Stripe."
 msgstr "Paket Anda ditampilkan tanpa tagihan berikutnya. Kelola penagihan menampilkannya di Stripe."
 
+msgid "Your question will include a different passage."
+msgstr "Pertanyaan Anda akan menyertakan bagian teks yang berbeda."
+
 msgid "Your rename to {path} was replaced by a rename in the cloud"
 msgstr "Penggantian nama Anda menjadi {path} digantikan oleh penggantian nama di cloud"
 

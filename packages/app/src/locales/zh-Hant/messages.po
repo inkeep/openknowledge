@@ -20561,6 +20561,9 @@ msgstr "你的個人工作區 {personalNames} 及其 {brainCount} 今天關閉�
 msgid "Your plan is shown without its next bill. Manage billing shows it in Stripe."
 msgstr "顯示的是你的方案，不含下次帳單。可透過「管理帳單」在 Stripe 中查看。"
 
+msgid "Your question will include a different passage."
+msgstr "送出問題時會附上不同的段落。"
+
 msgid "Your rename to {path} was replaced by a rename in the cloud"
 msgstr "你將檔案重新命名為 {path} 的操作已被雲端的重新命名取代"
 

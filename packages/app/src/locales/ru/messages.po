@@ -20563,6 +20563,9 @@ msgstr "Ваши личные рабочие пространства ({personal
 msgid "Your plan is shown without its next bill. Manage billing shows it in Stripe."
 msgstr "Ваш тариф показан без следующего счёта. Его можно посмотреть в Stripe через «Управлять оплатой»."
 
+msgid "Your question will include a different passage."
+msgstr "К вашему вопросу будет приложен другой фрагмент."
+
 msgid "Your rename to {path} was replaced by a rename in the cloud"
 msgstr "Ваше переименование в {path} заменено переименованием в облаке"
 

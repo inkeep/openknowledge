@@ -20561,6 +20561,9 @@ msgstr "आपके निजी कार्यक्षेत्र, {persona
 msgid "Your plan is shown without its next bill. Manage billing shows it in Stripe."
 msgstr "आपका प्लान उसके अगले बिल के बिना दिखाया गया है। “बिलिंग प्रबंधित करें” इसे Stripe में दिखाता है।"
 
+msgid "Your question will include a different passage."
+msgstr "आपके सवाल के साथ एक अलग अंश भेजा जाएगा।"
+
 msgid "Your rename to {path} was replaced by a rename in the cloud"
 msgstr "{path} नाम रखने का आपका बदलाव क्लाउड में किए गए नाम परिवर्तन से बदल दिया गया"
 

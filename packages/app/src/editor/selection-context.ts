@@ -44,18 +44,22 @@ export function selectionChipLabel(s: SelectionSnapshot, name: string): string {
 export function lightRenderMarkdownPreview(markdown: string): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   const out: string[] = [];
-  let inFence = false;
+  let fence: string | null = null;
   for (const raw of lines) {
     const line = raw.trim();
-    if (/^(```|~~~)/.test(line)) {
-      if (!inFence) out.push('code');
-      inFence = !inFence;
+    const marks = /^(?:`{3,}|~{3,})/.exec(line)?.[0];
+    if (fence !== null) {
+      if (line === marks && marks.startsWith(fence)) fence = null;
+      else out.push(line);
       continue;
     }
-    if (inFence) continue;
+    if (marks !== undefined) {
+      fence = marks;
+      continue;
+    }
     if (line === '') continue;
-    if (/^\|.*\|?$/.test(line) && line.includes('|')) {
-      if (out[out.length - 1] !== 'table') out.push('table');
+    if (line.startsWith('|')) {
+      if (!/^\|[\s:|-]+$/.test(line)) out.push(line.replaceAll('|', ' '));
       continue;
     }
     if (/^<\/?[A-Za-z]/.test(line)) {

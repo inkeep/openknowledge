@@ -20561,6 +20561,9 @@ msgstr "Seus espaços de trabalho pessoais, {personalNames}, e seus {brainCount}
 msgid "Your plan is shown without its next bill. Manage billing shows it in Stripe."
 msgstr "Seu plano aparece sem a próxima fatura. Gerenciar faturamento mostra a fatura no Stripe."
 
+msgid "Your question will include a different passage."
+msgstr "Sua pergunta incluirá outro trecho."
+
 msgid "Your rename to {path} was replaced by a rename in the cloud"
 msgstr "Sua renomeação para {path} foi substituída por uma renomeação na nuvem"
 

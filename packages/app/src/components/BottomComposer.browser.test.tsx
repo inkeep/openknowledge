@@ -31,6 +31,7 @@ import {
   loadStickyAgent as loadStickyDefaultAgent,
   saveStickyAgent as saveStickyDefaultAgent,
 } from '@/lib/unified-agent-store';
+import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { movePointerOnto } from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -1045,6 +1046,170 @@ describe('BottomComposer (compact selection chip + preview)', () => {
     expect(preview.textContent).toContain('• item one');
     expect(preview.textContent).not.toContain('##');
     expect(preview.textContent).not.toContain('- item');
+  });
+
+  const sentenceSel = {
+    surface: 'wysiwyg',
+    documentPath: 'notes.md',
+    markdown: 'Music starts at seven.',
+    charLen: 22,
+    lineCount: 1,
+  };
+
+  const doors = { ...sentenceSel, markdown: 'Doors open at six.', charLen: 18 };
+
+  const evening = Array.from({ length: 40 }, () => sentenceSel.markdown).join(' ');
+  const eveningSel = { ...sentenceSel, markdown: evening, charLen: evening.length };
+  const passageStatus = () => screen.getByTestId('composer-passage-status').textContent;
+
+  async function movePointerAway() {
+    const page = document.body.appendChild(document.createElement('p'));
+    onTestFinished(() => page.remove());
+    page.textContent = 'Doors open at six.';
+    await movePointerOnto(page);
+  }
+
+  test('returning to Send shows the changed words even when the label is the same', async () => {
+    liveSelection = doors;
+    const onAutoFoldChange = () => {};
+    const { container, rerender } = renderComposer('notes.md', { onAutoFoldChange });
+    Object.assign(container.style, { position: 'relative', height: '600px', lineHeight: '20px' });
+    await typePrompt('Who opens the hall?');
+    const peek = screen.getByRole('button', {
+      name: 'notes.md (selection) Show selection preview',
+    });
+    act(() => getInput().blur());
+
+    const mark = (selection: typeof doors) => {
+      liveSelection = selection;
+      rerender({ documentPath: 'notes.md', surface: 'wysiwyg', onAutoFoldChange });
+    };
+    mark(sentenceSel);
+    expect(passageStatus()).toBe('');
+    expect(screen.queryByTestId('composer-selection-preview')).toBeNull();
+    const before = sendButton().getBoundingClientRect();
+    await movePointerOnto(sendButton());
+    expect((await screen.findByTestId('composer-selection-preview')).textContent).toBe(
+      sentenceSel.markdown,
+    );
+    expect(peek.textContent).toBe('notes.md (selection)');
+    expect(passageStatus()).toBe('Your question will include a different passage.');
+    expect(sendButton().getBoundingClientRect().top).toBe(before.top);
+
+    const box = screen.getByTestId('ask-ai-composer-card');
+    const height = box.offsetHeight;
+    await movePointerAway();
+    mark(eveningSel);
+    expect(box.offsetHeight).toBe(height);
+
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(buildArgs[0]?.selection).toMatchObject({ markdown: evening }));
+  });
+
+  test('after its passage is removed with the keyboard, a question says nothing about the next ones until one is back', async () => {
+    liveSelection = doors;
+    const { rerender } = renderComposer();
+    const mark = (selection: typeof doors | null) => {
+      liveSelection = selection;
+      rerender({ documentPath: 'notes.md', surface: 'wysiwyg' });
+    };
+    await typePrompt('Who opens the hall?');
+    await movePointerAway();
+    mark(sentenceSel);
+    await waitFor(() => expect(passageStatus()).toContain('different passage'));
+    mark(null);
+
+    act(() => screen.getByRole('button', { name: 'Remove selection' }).focus());
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByTestId('composer-selection-pill')).toBeNull();
+    expect(passageStatus()).toBe('');
+    mark(doors);
+    mark(sentenceSel);
+    expect(screen.getByTestId('composer-selection-pill')).toBeTruthy();
+    expect(passageStatus()).toBe('');
+    expect(screen.queryByTestId('composer-selection-preview')).toBeNull();
+  });
+
+  test.each([
+    ['nothing is typed yet', headingSel, ''],
+    ['the question had no passage', null, 'Who opens the hall?'],
+  ])('a marked passage stays behind its label while %s', async (_, before, question) => {
+    liveSelection = before;
+    const { rerender } = renderComposer();
+    if (question !== '') await typePrompt(question);
+    act(() => getInput().focus());
+    act(() => getInput().blur());
+
+    liveSelection = { ...sentenceSel, markdown: 'Music starts', charLen: 12 };
+    rerender({ documentPath: 'notes.md', surface: 'wysiwyg' });
+    liveSelection = sentenceSel;
+    rerender({ documentPath: 'notes.md', surface: 'wysiwyg' });
+    act(() => getInput().focus());
+    expect(screen.getByTestId('composer-selection-pill').textContent).toContain('(selection)');
+    expect(screen.queryByTestId('composer-selection-preview')).toBeNull();
+    const peek = screen.getByTestId('composer-selection-peek');
+    await userEvent.click(peek);
+    expect(screen.getByTestId('composer-selection-preview').textContent).toBe(sentenceSel.markdown);
+    act(() => peek.blur());
+    liveSelection = doors;
+    rerender({ documentPath: 'notes.md', surface: 'wysiwyg' });
+    expect(screen.getByTestId('composer-selection-preview').textContent).toBe(doors.markdown);
+  });
+
+  test('an open preview follows the marked text but keeps its height until one is back in the box', async () => {
+    liveSelection = doors;
+    const { rerender } = renderComposer();
+    await typePrompt('Who opens the hall?');
+    const peek = screen.getByTestId('composer-selection-peek');
+    await userEvent.click(peek);
+    act(() => peek.blur());
+    const preview = () => screen.getByTestId('composer-selection-preview').textContent;
+    const box = screen.getByTestId('ask-ai-composer-card');
+    const height = box.offsetHeight;
+
+    liveSelection = eveningSel;
+    rerender({ documentPath: 'notes.md', surface: 'wysiwyg' });
+    fireEvent.pointerMove(getInput(), { buttons: 1 });
+    expect(preview()).toBe(evening);
+    expect(box.offsetHeight).toBe(height);
+    act(() => getInput().focus());
+    expect(box.offsetHeight).toBeGreaterThan(height);
+
+    await userEvent.click(peek);
+    act(() => peek.blur());
+    act(() => getInput().focus());
+    expect(screen.queryByTestId('composer-selection-preview')).toBeNull();
+    liveSelection = doors;
+    rerender({ documentPath: 'notes.md', surface: 'wysiwyg' });
+    expect(preview()).toBe(doors.markdown);
+    await typePrompt('');
+    await waitFor(() => expect(screen.queryByTestId('composer-selection-preview')).toBeNull());
+  });
+
+  test('a preview that would hide the question leaves its label instead', async ({ signal }) => {
+    liveSelection = headingSel;
+    const folds: boolean[] = [];
+    const onAutoFoldChange = (folded: boolean) => folds.push(folded);
+    const { container, rerender } = renderComposer('notes.md', { onAutoFoldChange });
+    await typePrompt('Who opens the hall?');
+    const height = screen.getByTestId('bottom-composer').offsetHeight + 60;
+    Object.assign(container.style, {
+      position: 'relative',
+      height: `${height}px`,
+      lineHeight: '20px',
+    });
+    act(() => getInput().blur());
+    await waitFor(() => expect(folds.at(-1)).toBe(false));
+
+    liveSelection = sentenceSel;
+    rerender({ documentPath: 'notes.md', surface: 'wysiwyg', onAutoFoldChange });
+    await movePointerOnto(sendButton());
+    await waitFor(() => expect(passageStatus()).toContain('different passage'));
+    await framesPassed(signal);
+    expect(folds).not.toContain(true);
+    expect(screen.getByTestId('composer-selection-peek').getAttribute('aria-expanded')).toBe(
+      'false',
+    );
   });
 
   test('a frontmatter-surface selection pins the same pill as a body selection', async () => {

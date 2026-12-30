@@ -47,9 +47,16 @@ interface StoredDraft extends DraftContext {
 
 interface ComposerDraftState extends StoredDraft {
   readonly dismissed: boolean;
+  readonly seenPassage: string | null;
 }
 
-const EMPTY: ComposerDraftState = { ...NO_CONTEXT, doc: null, agent: null, dismissed: false };
+const EMPTY: ComposerDraftState = {
+  ...NO_CONTEXT,
+  doc: null,
+  agent: null,
+  dismissed: false,
+  seenPassage: null,
+};
 
 interface DraftPlace {
   readonly owner: string;
@@ -242,6 +249,13 @@ export function setComposerDismissed(dismissed: boolean): void {
   const { place, state } = ensureLoaded();
   if (state.dismissed === dismissed) return;
   loaded = { place, state: { ...state, dismissed } };
+  notify();
+}
+
+export function noteSeenPassage(seenPassage: string | null): void {
+  const { place, state } = ensureLoaded();
+  if (state.seenPassage === seenPassage) return;
+  loaded = { place, state: { ...state, seenPassage } };
   notify();
 }
 

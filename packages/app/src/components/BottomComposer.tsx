@@ -126,6 +126,7 @@ import { emitOpenAskAiComposer, subscribeToOpenAskAiComposer } from './ask-ai-co
 import {
   dropContextWithoutWords,
   getComposerDraft,
+  noteSeenPassage,
   promptIsOnItsWay,
   sentComposerDraft,
   setComposerContext,
@@ -216,6 +217,7 @@ export function BottomComposer({
     selection: pinnedSelection,
     touchedFiles,
     dismissedFiles,
+    seenPassage,
   } = useSyncExternalStore(subscribeComposerDraft, getComposerDraft);
   useEffect(() => dropContextWithoutWords, []);
 
@@ -417,6 +419,33 @@ export function BottomComposer({
   const liveSelection = useSelectionContext(activeDocOrNull, effectiveSurface);
   const liveFrontmatterSelection = useSelectionContext(activeDocOrNull, 'frontmatter');
   const [selectionExpanded, setSelectionExpanded] = useState(false);
+  const [isInBox, setIsInBox] = useState(false);
+  const previewRef = useRef<HTMLParagraphElement>(null);
+  const [heldPreviewHeight, setHeldPreviewHeight] = useState<number>();
+  const passage = pinnedSelection?.markdown ?? null;
+  const [passageChanges, setPassageChanges] = useState(0);
+  const leaveBox = () => {
+    setHeldPreviewHeight(previewRef.current?.offsetHeight);
+    setIsInBox(false);
+  };
+  useEffect(() => {
+    if (isEmpty) setSelectionExpanded(false);
+  }, [isEmpty]);
+  useEffect(() => {
+    if (isEmpty || passage === null) setPassageChanges(0);
+  }, [isEmpty, passage]);
+  useEffect(() => {
+    if (!isInBox || passage === seenPassage) return;
+    if (!cardRef.current?.matches(':hover, :focus-within')) {
+      setHeldPreviewHeight(previewRef.current?.offsetHeight);
+      setIsInBox(false);
+      return;
+    }
+    noteSeenPassage(passage);
+    if (isEmpty || seenPassage === null || passage === null) return;
+    setSelectionExpanded(true);
+    setPassageChanges((count) => count + 1);
+  }, [isInBox, isEmpty, passage, seenPassage]);
   useEffect(() => {
     if (liveSelection) setComposerContext({ selection: liveSelection });
   }, [liveSelection]);
@@ -519,7 +548,9 @@ export function BottomComposer({
         `${card.offsetHeight + ASK_COMPOSER_HEIGHT_RESERVE_PX}px`,
       );
       const lines = area.previousElementSibling?.hasAttribute('data-find-overlay') ? 6 : 3;
-      onAutoFoldChange(!writing && !hasSendToShow && room < lines * lineHeight);
+      const fold = !writing && !hasSendToShow && room < lines * lineHeight;
+      if (fold && selectionExpanded) setSelectionExpanded(false);
+      else onAutoFoldChange(fold);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -531,7 +562,7 @@ export function BottomComposer({
       document.removeEventListener('focusin', measure);
       area.style.removeProperty('--page-end-space');
     };
-  }, [onAutoFoldChange, hasSendToShow]);
+  }, [onAutoFoldChange, hasSendToShow, selectionExpanded]);
   const canSend =
     pendingUploads.length === 0 &&
     (!isEmpty || pinnedSelection !== null || pendingAttachments.length > 0) &&
@@ -902,7 +933,8 @@ export function BottomComposer({
         : lineCount > 1
           ? t`${basename} (${plural(lineCount, { one: '# line', other: '# lines' })})`
           : t`${basename} (selection)`;
-    pinnedPreview = lightRenderMarkdownPreview(pinnedSelection.markdown);
+    pinnedPreview =
+      lightRenderMarkdownPreview(pinnedSelection.markdown) || pinnedSelection.markdown.trim();
   }
 
   const takeFiles = (files: readonly File[]): void => {
@@ -918,6 +950,14 @@ export function BottomComposer({
   const cardContent = (
     <Composer.Frame
       ref={cardRef}
+      onFocusCapture={() => setIsInBox(true)}
+      onBlurCapture={leaveBox}
+      onPointerMove={(event) => {
+        if (event.buttons === 0) setIsInBox(true);
+      }}
+      onPointerLeave={(event) => {
+        if (!event.currentTarget.contains(document.activeElement)) leaveBox();
+      }}
       onPasteFiles={takeFiles}
       onDropFiles={takeFiles}
       data-testid="ask-ai-composer-card"
@@ -973,9 +1013,7 @@ export function BottomComposer({
                 type="button"
                 variant="link-muted"
                 aria-expanded={selectionExpanded}
-                aria-label={
-                  selectionExpanded ? t`Hide selection preview` : t`Show selection preview`
-                }
+                aria-label={`${pinnedLabel} ${selectionExpanded ? t`Hide selection preview` : t`Show selection preview`}`}
                 onClick={() => setSelectionExpanded((open) => !open)}
                 data-testid="composer-selection-peek"
                 className="h-auto min-h-0 min-w-0 shrink justify-start px-0 py-0 text-left text-xs"
@@ -985,6 +1023,8 @@ export function BottomComposer({
             </span>
             {selectionExpanded && pinnedPreview !== '' ? (
               <p
+                ref={previewRef}
+                style={isInBox ? undefined : { height: heldPreviewHeight }}
                 className="max-h-24 w-full basis-full overflow-y-auto overscroll-contain whitespace-pre-wrap text-2xs text-muted-foreground subtle-scrollbar"
                 data-testid="composer-selection-preview"
               >
@@ -1023,6 +1063,16 @@ export function BottomComposer({
         data-testid="composer-submission-status"
       >
         {showSubmissionPending ? t`Sending` : ''}
+      </span>
+      <span
+        role="status"
+        aria-live="polite"
+        className="sr-only"
+        data-testid="composer-passage-status"
+      >
+        {passageChanges > 0 ? (
+          <span key={passageChanges}>{t`Your question will include a different passage.`}</span>
+        ) : null}
       </span>
       <div
         role="status"

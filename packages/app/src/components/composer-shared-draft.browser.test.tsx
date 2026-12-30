@@ -755,7 +755,7 @@ describe('a question about a quoted passage', () => {
       const restored = show(<BottomComposer {...place} />);
       await expect.element(bar).toMatchTextContent('Check the date');
       await expect.element(calendar).toBeVisible();
-      const peek = page.getByRole('button', { name: 'Show selection preview' });
+      const peek = page.getByRole('button', { name: `notes.md (${label}) Show selection preview` });
       await expect.element(peek).toHaveTextContent(`notes.md (${label})`);
       await peek.click();
       await expect
@@ -776,6 +776,28 @@ describe('a question about a quoted passage', () => {
       expect(calendar.elements()).toEqual([]);
     },
   );
+
+  test('a passage marked just before one opens a folder is shown there when one goes on with the question', async () => {
+    select('Blossoms open in April.');
+    onTestFinished(() => publishSelectionContext('notes.md', 'wysiwyg', null));
+    const view = show(<BottomComposer documentPath="notes.md" surface="wysiwyg" />);
+    await expect.element(quote).toBeVisible();
+    await bar.click();
+    await userEvent.keyboard('Check the date');
+    const text = document.body.appendChild(document.createElement('p'));
+    onTestFinished(() => text.remove());
+    text.textContent = 'Fruit ripens in August.';
+    await userEvent.click(text);
+    act(() => select('Fruit ripens in August.'));
+    view.unmount();
+
+    show(<BottomComposer folderPath="plans" />);
+    await expect.element(bar).toMatchTextContent('Check the date');
+    const preview = page.getByTestId('composer-selection-preview');
+    expect(preview.elements()).toEqual([]);
+    await bar.click();
+    await expect.element(preview).toMatchTextContent('Fruit ripens in August.');
+  });
 
   test('erasing the words keeps the passage and page choices for the rewrite, also after a reload', async () => {
     saveStickyAgent(IN_APP_THREAD_ID);
@@ -976,7 +998,9 @@ describe('a question about a quoted passage', () => {
       act(() => accept[0]?.());
       askAi.open();
       await expect.poll(() => written(bar)).toBe('');
-      await page.getByRole('button', { name: 'Show selection preview' }).click();
+      await page
+        .getByRole('button', { name: 'notes.md (selection) Show selection preview' })
+        .click();
       await expect.element(page.getByText('Pruning starts in June.')).toBeVisible();
     },
   );

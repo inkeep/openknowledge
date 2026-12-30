@@ -3,7 +3,10 @@ import type { TiptapEditorHTMLElement } from '@tiptap/core';
 import { TextSelection } from '@tiptap/pm/state';
 import { assert, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { getSelectionContext } from '@/editor/selection-context';
 import { persistMode } from '@/editor/use-editor-mode';
+import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
+import { dragPointer } from '../../tests/foundation/native-pointer.test-helper';
 import { openPaneWindow } from './pane-window.test-helper';
 
 const quote = page.getByTestId('composer-selection-pill');
@@ -100,6 +103,53 @@ test('an excerpt stays with a question already started when the selected words a
   await expect.element(quote).toBeVisible();
   await userEvent.keyboard('{Backspace}');
   await expect.element(page.getByText('Autumn', { exact: true })).not.toBeInTheDocument();
-  await page.getByRole('button', { name: 'Show selection preview' }).click();
+  await page.getByRole('button', { name: 'note.md (selection) Show selection preview' }).click();
   await expect.element(page.getByTestId('composer-selection-preview')).toHaveTextContent('Autumn');
+});
+
+test('the toolbar can still make a sentence just above Ask AI bold while a question waits', async ({
+  signal,
+}) => {
+  const sentence =
+    'Doors open at six and the band plays until midnight, while the kitchen serves soup and pie.';
+  const text = Array.from({ length: 6 }, () => sentence).join(' ');
+  const lines = Array.from({ length: 30 }, (_, i) => `Item ${i} of the plan`);
+  await openNote(['Autumn', ...lines, text, ...lines].join('\n\n'), 'wysiwyg');
+  await page.getByText('Autumn', { exact: true }).dblClick();
+  await expect.element(quote).toBeVisible();
+  await page.getByRole('textbox', { name: 'Ask AI', exact: true }).click();
+  await userEvent.keyboard('Who opens the hall?');
+
+  const passage = page.getByText(text, { exact: true }).element();
+  const card = page.getByTestId('ask-ai-composer-card').element();
+  const port = page.getByTestId('editor-scroll-container').element();
+  const range = document.createRange();
+  range.selectNodeContents(passage);
+  function line(index: number) {
+    const rect = range.getClientRects()[index];
+    assert(rect);
+    return rect;
+  }
+  await expect
+    .poll(() => {
+      const off = line(1).top - (card.getBoundingClientRect().top - 76);
+      port.scrollTop += off;
+      return Math.abs(off);
+    })
+    .toBeLessThan(1);
+  const from = line(1);
+  const to = line(2);
+  const top = card.getBoundingClientRect().top;
+  await dragPointer(
+    { clientX: from.left + 1, clientY: from.top + from.height / 2 },
+    { clientX: to.left + 100, clientY: to.top + to.height / 2 },
+    { clientX: to.right - 20, clientY: to.top + to.height / 2 },
+  );
+  const marked = String(getSelection()).trim();
+  expect(marked.length).toBeGreaterThan(sentence.length);
+  await expect.poll(() => getSelectionContext('note.md', 'wysiwyg')?.markdown.trim()).toBe(marked);
+  await framesPassed(signal);
+  expect(card.getBoundingClientRect().top).toBe(top);
+  await page.getByTestId('bubble-menu-bar').getByRole('button', { name: 'Bold' }).click();
+  await expect.poll(() => passage.querySelector('strong')?.textContent?.trim()).toBe(marked);
 });

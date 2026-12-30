@@ -183,8 +183,9 @@ test.each([
   ['## Heading\n- one\n* two\n+ three', 'Heading \u2022 one \u2022 two \u2022 three'],
   ['1. first\n2. second', '\u2022 first \u2022 second'],
   ['> quoted line\njust prose', 'quoted line just prose'],
-  ['```ts\nconst x = 1;\n```\nafter', 'code after'],
-  ['| a | b |\n| - | - |\n| 1 | 2 |', 'table'],
+  ['```ts\n# const x = 1;\n```\n# after', '# const x = 1; after'],
+  ['````html\n```\n<p>hi</p>\n~~~\n````\n# after', '``` <p>hi</p> ~~~ after'],
+  ['| a | b |\n| - | - |\n| 1 | 2 |', 'a b 1 2'],
   ['<Callout type="note">\nhi\n</Callout>', 'component hi component'],
 ])('the preview of %j reads "%s", with no Markdown signs in it', (markdown, preview) => {
   expect(lightRenderMarkdownPreview(markdown)).toBe(preview);

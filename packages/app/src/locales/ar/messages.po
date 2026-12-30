@@ -20561,6 +20561,9 @@ msgstr "تُغلق مساحات عملك الشخصية، {personalNames}، و{b
 msgid "Your plan is shown without its next bill. Manage billing shows it in Stripe."
 msgstr "تُعرض خطتك دون فاتورتها التالية. يعرضها خيار «إدارة الفوترة» في Stripe."
 
+msgid "Your question will include a different passage."
+msgstr "سيتضمن سؤالك مقطعًا مختلفًا."
+
 msgid "Your rename to {path} was replaced by a rename in the cloud"
 msgstr "استُبدلت إعادة تسميتك إلى {path} بإعادة تسمية في السحابة"
 
