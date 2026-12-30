@@ -35,6 +35,8 @@ type FollowedSplit = SplitAddress & AnchoredRange;
 
 const BARE_ADDRESS: LinkStyle = 'gfm-autolink';
 const CUT_OFF_A_BARE_ADDRESS = /[*_~]$/;
+const NOT_IN_AN_EMAIL_ADDRESS = /[^\p{L}\w.+@-]/u;
+const NOT_IN_THE_HEAD_OF_A_WEB_ADDRESS = /(?<!https?:?\/?)[^\p{L}\w.-]/iu;
 const LETTERS = /^[\p{L}\p{M}\p{N}'’]+$/u;
 const LEADING_OUT = /^(?:Arrow|End$)/;
 const SIDES = ['nodeBefore', 'nodeAfter'] as const;
@@ -190,6 +192,53 @@ function bareStyle(href: string): LinkStyle {
   return CUT_OFF_A_BARE_ADDRESS.test(href) ? 'inline' : BARE_ADDRESS;
 }
 
+function addressOf(words: string): string | undefined {
+  const address = detectGfmLinkToken(words);
+  return address?.text === words ? address.href : undefined;
+}
+
+function linkAsItsAddress(tr: Transaction, { from, to }: Range, link: Mark): boolean {
+  const href = addressOf(tr.doc.textBetween(from, to, ' ', ' '));
+  if (!href) return false;
+  const linkStyle = link.attrs.linkStyle === 'autolink' ? 'autolink' : bareStyle(href);
+  tr.addMark(from, to, link.type.create({ ...link.attrs, href, linkStyle }));
+  return true;
+}
+
+function startOfWord(doc: PmNode, pos: number, link: Mark): number {
+  const formatsOf = (node: PmNode | null) => node && link.removeFromSet(withoutThreads(node));
+  const formats = formatsOf(doc.resolve(pos).nodeAfter) ?? [];
+  let start = pos;
+  for (;;) {
+    const { nodeBefore } = doc.resolve(start);
+    if (!nodeBefore?.text || !Mark.sameSet(formatsOf(nodeBefore) ?? [], formats)) return start;
+    const word = nodeBefore.text.split(WHITESPACE).at(-1) ?? '';
+    start -= word.length;
+    if (word !== nodeBefore.text) return start;
+  }
+}
+
+function linkWordAt(tr: Transaction, caret: number, addresses: readonly LinkRun[]): boolean {
+  const run = linksTouching(tr.doc, { from: caret, to: caret }).find(
+    (link) => link.from <= caret && caret < link.to,
+  );
+  const before = addresses.filter(({ link }) => run?.link.eq(link)).map(({ words }) => words);
+  if (!run || before.length === 0) return false;
+  const { link, to } = run;
+  if (link.attrs.linkStyle === 'inline' && before.includes(run.words)) return false;
+  if (run.from < caret && !before.some(addressOf)) return false;
+  const isEmail = String(link.attrs.href).startsWith('mailto:');
+  const foreign = isEmail ? NOT_IN_AN_EMAIL_ADDRESS : NOT_IN_THE_HEAD_OF_A_WEB_ADDRESS;
+  const start = startOfWord(tr.doc, Math.min(run.from, caret), link);
+  const head = tr.doc.textBetween(start, caret, ' ', ' ').split(foreign).at(-1) ?? '';
+  const from = [start, caret - head.length, run.from, caret]
+    .sort((a, b) => a - b)
+    .find((pos) => linkAsItsAddress(tr, { from: pos, to }, link));
+  if (from === undefined) return false;
+  if (run.from < from) tr.removeMark(run.from, from, link);
+  return from < caret;
+}
+
 function textBehind(doc: PmNode, pos: number, formats: readonly Mark[]): string {
   const $pos = doc.resolve(pos);
   let text = '';
@@ -257,6 +306,7 @@ function linkBeside({ selection }: Pick<Transaction, 'selection'>, side: OpenEnd
 function settleLinks({ state }: Editor, tr: Transaction, isTyped: boolean): void {
   const open = openEndKey.getState(state);
   const openLink = open ? linkBeside(state, open.side) : undefined;
+  const last = tr.steps.findLastIndex((step) => step instanceof ReplaceStep);
   for (const [index, step] of [...tr.steps].entries()) {
     if (!(step instanceof ReplaceStep || step instanceof RemoveMarkStep)) continue;
     const doc = tr.docs[index];
@@ -282,7 +332,9 @@ function settleLinks({ state }: Editor, tr: Transaction, isTyped: boolean): void
       else if (code) tr.removeMark(from, to, code);
     }
     const typedOn = isLinked || markIn(text?.marks, 'code') ? '' : typed;
-    followAddresses(tr, { from, to }, typedOn, addresses);
+    const isAtCaret = index === last && tr.selection.empty && to === tr.selection.from;
+    const belongsBehind = isAtCaret && linkWordAt(tr, to, addresses);
+    followAddresses(tr, { from, to }, belongsBehind ? '' : typedOn, addresses);
     const isHere = to === tr.selection.from && (written?.size === 0 || !isReplacing);
     if (!isTyped && !isHere) continue;
     const side = link && SIDES.find((at) => linkBeside(tr, at)?.attrs.href === link.attrs.href);
@@ -301,6 +353,7 @@ export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
   addStorage: () => ({ isTyping: false }),
 
   dispatchTransaction({ transaction, next }) {
+    const { storedMarks } = transaction;
     const split = splitAddress(transaction);
     if (split) transaction.setMeta(splitAddresses, split);
     if (
@@ -313,8 +366,17 @@ export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
         transaction.removeMark(split.from + kept, split.to, split.link);
       }
       settleLinks(this.editor, transaction, this.storage.isTyping);
+      if (split) {
+        const { to, words, head, link } = split;
+        const from = to - words.length + head.length;
+        if (!transaction.doc.rangeHasMark(from, to, link.type))
+          linkAsItsAddress(transaction, { from, to }, link);
+      }
       rejoinAddresses(transaction, splitAddresses.getState(this.editor.state) ?? []);
-      if (!transaction.doc.type.schema.marks.commentFile) extendAddresses(transaction);
+      const { link, commentFile } = transaction.doc.type.schema.marks;
+      if (!commentFile) extendAddresses(transaction);
+      if (storedMarks && !transaction.storedMarks)
+        transaction.setStoredMarks(link.removeFromSet(storedMarks));
     }
     next(transaction);
   },

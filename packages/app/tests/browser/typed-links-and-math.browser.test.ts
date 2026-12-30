@@ -72,7 +72,8 @@ type Shown =
   | { readonly formula: string; readonly sourceDelimiter: '$' | '$$' }
   | { readonly page: string };
 
-const address = (text: string): Shown => ({ text, href: text, linkStyle: 'gfm-autolink' });
+const address = (text: string, href = text): Shown => ({ text, href, linkStyle: 'gfm-autolink' });
+const email = (text: string): Shown => address(text, `mailto:${text}`);
 const link = (text: string, href: string): Shown => ({ text, href, linkStyle: 'inline' });
 const pageLink = (source: string): Shown => ({ page: source });
 const formula = (source: string, sourceDelimiter: '$' | '$$'): Shown => ({
@@ -1870,6 +1871,206 @@ describe('the end of a link is closed', () => {
     expect(shown(editor)).toEqual(['plan']);
   });
 
+  test.each([
+    ['Backspace', 1, '{Backspace}'],
+    ['Delete', 0, '{Delete}'],
+  ] as const)(
+    'correcting the first letter with %s changes the email recipient',
+    async (_, offset, key) => {
+      const { editor } = openPage('Contact teal@example.org today');
+      editor.commands.setTextSelection(textPosition(editor, 'teal') + offset);
+
+      await press(`${key}r`);
+
+      const recipient = 'real@example.org';
+      const file = saved(editor);
+      const line = ['Contact ', email(recipient), ' today'];
+      expect({ page: shown(editor), file, reopened: shown(openPage(file).editor) }).toEqual({
+        page: line,
+        file: `Contact ${recipient} today\n`,
+        reopened: line,
+      });
+    },
+  );
+
+  test.each([
+    ['A label', 'xteal@example.org', 'x', 'Email: ', 'Email: teal@example.org'],
+    ['A word', 'xteal@example.org', 'x', 'or ', 'or teal@example.org'],
+    ['A line', 'xteal@example.org', 'x', 'Teal{Enter}', 'Teal\n\nteal@example.org'],
+    ['Words', 'https://www.example.org', 'https://', 'See the ', 'See the www.example.org'],
+    ['An address', 'xbo.b@example.org', 'x', 'a@b.org or ', 'a@b.org or bo.b@example.org'],
+    ['Another scheme', 'http://www.example.org', 'http://', 'https://', 'https://www.example.org'],
+    ['A typo', 'https://www.b.org', 'https://', 'htp{Backspace}tp://', 'http://www.b.org'],
+    ['An accented letter', 'teal@example.org', 't', 'é', 'éeal@example.org'],
+    [
+      'A letter after a way out',
+      'teal@example.org',
+      't',
+      '{ArrowRight}{ArrowLeft}s',
+      'seal@example.org',
+    ],
+    ['A letter in brackets', '(mohn@example.org)', 'm', 'j', '(john@example.org)'],
+    ['A letter in quotation marks', '“mohn@example.org”', 'm', 'j', '“john@example.org”'],
+    ['A bracket', 'xteal@example.org or', 'x', '(', '(teal@example.org or'],
+    [
+      'Another scheme in brackets',
+      '(http://www.example.org)',
+      'http://',
+      'https://',
+      '(https://www.example.org)',
+    ],
+    ['A label and a letter', 'mohn@example.org', 'm', 'Email: j', 'Email: john@example.org'],
+    ['A bold label', 'xteal@example.org', 'x', '**Email**: ', '**Email**: teal@example.org'],
+    [
+      'A linked name',
+      'xteal@example.org',
+      'x',
+      '[[Teal](https://example.com/teal), ',
+      '[Teal](https://example.com/teal), teal@example.org',
+    ],
+    ['A letter behind a comma', 'a@b.org,mohn@b.org', 'm', 'j', 'a@b.org,john@b.org'],
+    ['A letter behind the same address', 'jo@b.org,xjo@b.org', 'x', 'a', 'jo@b.org,ajo@b.org'],
+    ['A letter behind a site', '<https://a.org>,mo@b.org', 'm', 'j', '<https://a.org>,jo@b.org'],
+  ])(
+    '%s typed in place of the first signs of %s makes the links that the text reads as',
+    async (_what, source, signs, keys, after) => {
+      const { editor } = openPage(source);
+      select(editor, signs);
+      await press('{Backspace}');
+
+      await press(keys);
+
+      expect(saved(editor)).toBe(`${after}\n`);
+      expect(shown(editor)).toEqual(shown(openPage(after).editor));
+    },
+  );
+
+  test.each([
+    ['in brackets', '(jahn@example.org)', '(john@example.org)'],
+    ['behind a colon', 'Email:jahn@example.org', 'Email:john@example.org'],
+    [
+      'in the query of a web address in brackets',
+      '(https://a.example/?to=jahn@example.org)',
+      '(https://a.example/?to=john@example.org)',
+    ],
+  ])('a letter corrected in the middle of an address %s', async (_where, source, after) => {
+    const { editor } = openPage(source);
+    editor.commands.setTextSelection(textPosition(editor, 'ahn') + 1);
+
+    await press('{Backspace}o');
+
+    expect(saved(editor)).toBe(`${after}\n`);
+    expect(shown(editor)).toEqual(shown(openPage(after).editor));
+  });
+
+  test.each(['<mailto:john@example.org>', '<ssh://john@example.org>'])(
+    'a letter typed into %s and deleted again leaves it as it was',
+    async (source) => {
+      const { editor } = openPage(source);
+      const before = shown(editor);
+      editor.commands.setTextSelection(textPosition(editor, 'ohn'));
+
+      await press('x{Backspace}');
+
+      expect(saved(editor)).toBe(`${source}\n`);
+      expect(shown(editor)).toEqual(before);
+    },
+  );
+
+  test('Replace all after a correction by hand leads every address where it reads', async () => {
+    const { editor } = openPage('http://www.a.org http://www.b.org http://www.c.org');
+    select(editor, 'http://');
+    await type('https://');
+
+    editor.commands.setFindQuery('http://');
+    editor.commands.replaceAllFindMatches('https://');
+
+    expect(shown(editor)).toEqual([
+      address('https://www.a.org'),
+      ' ',
+      address('https://www.b.org'),
+      ' ',
+      address('https://www.c.org'),
+    ]);
+  });
+
+  test.each([
+    ['taken out', 'old', '{Backspace}', 'https://a.example/', []],
+    ['replaced by a space', '/old', ' ', 'https://a.example', [' ']],
+  ])(
+    'the end of an address and the space behind it %s in front of another',
+    async (_what, end, key, first, between) => {
+      const { editor } = openPage('https://a.example/old https://b.example');
+      const from = textPosition(editor, end);
+      editor.commands.setTextSelection({ from, to: from + `${end} `.length });
+
+      await press(key);
+
+      expect(shown(editor)).toEqual([address(first), ...between, address('https://b.example')]);
+    },
+  );
+
+  test('an address typed right in front of another leaves that one its target', async () => {
+    const { editor } = openPage('xbo.b@example.org');
+    select(editor, 'x');
+
+    await press('{Backspace}a@b.org,');
+
+    expect(shown(editor)).toEqual(['a@b.org,', email('bo.b@example.org')]);
+  });
+
+  test('a link pasted over the first letter of an address leaves both their targets', () => {
+    const { editor } = openPage('xteal@example.org');
+    select(editor, 'x');
+
+    pastePlain(editor, '[docs](https://other.example)');
+
+    expect(shown(editor)).toEqual([
+      link('docs', 'https://other.example'),
+      email('teal@example.org'),
+    ]);
+  });
+
+  test('a link pasted behind a space over the end of an address keeps its target', () => {
+    const { editor } = openPage('https://example.com/?next=https://other.org');
+    select(editor, 'https://other.org');
+
+    pastePlain(editor, ' [https://other.org](https://target.example)');
+
+    expect(shown(editor)).toEqual([
+      address('https://example.com/?next='),
+      ' ',
+      link('https://other.org', 'https://target.example'),
+    ]);
+  });
+
+  test('a new line begun in front of an address in bold text is bold', async () => {
+    const { editor } = openPage('**xteal@example.org**');
+    select(editor, 'x');
+
+    await press('{Backspace}Teal{Shift>}{Enter}{/Shift}at ');
+
+    expect(saved(editor)).toBe('**Teal**\\\n**at teal@example.org**\n');
+  });
+
+  test.each<[string, (line: Y.XmlText) => void, string]>([
+    ['behind', (line) => line.insert(line.length, ' or later'), 'Ask real@example.org or later'],
+    ['in front of', (line) => line.insert(3, ' them at'), 'Ask them at real@example.org'],
+  ])(
+    'the first letters of an address are corrected while someone else writes %s it',
+    async (_where, write, after) => {
+      const { editor, page } = openPage('Ask teal@example.org');
+      select(editor, 'te');
+      await press('{Backspace}r');
+
+      someoneElse(page, write);
+      await press('e');
+
+      expect(saved(editor)).toBe(`${after}\n`);
+      expect(shown(editor)).toEqual(shown(openPage(after).editor));
+    },
+  );
+
   test.each<[string, string, string, Shown]>([
     ['typed on', 'https://example.com', '/docs', address('https://example.com/docs')],
     [
@@ -1919,6 +2120,24 @@ describe('the end of a link is closed', () => {
       'https://example.com/docs',
       `${'{ArrowLeft}'.repeat('/docs'.length)}{Shift>}${'{ArrowLeft}'.repeat(3)}{/Shift}org${LINE_END}`,
       address('https://example.org/docs'),
+    ],
+    [
+      'changed behind an underscore',
+      'https://example.com/a_b',
+      '{Backspace}c',
+      address('https://example.com/a_c'),
+    ],
+    [
+      'cut back past an underscore',
+      'https://example.com/a_b',
+      '{Backspace}{Backspace}',
+      address('https://example.com/a'),
+    ],
+    [
+      'given an underscore in its last part',
+      'https://example.com/docs',
+      `{Shift>}${'{ArrowLeft}'.repeat('docs'.length)}{/Shift}my_page`,
+      address('https://example.com/my_page'),
     ],
   ])('a bare address %s leads where it says', async (_how, before, keys, after) => {
     const { editor } = openPage(before);

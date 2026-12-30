@@ -284,6 +284,18 @@ test.each<[string, string, () => unknown, string]>([
     '<https://other.org/docs>',
   ],
   [
+    'typed for the first letter of a mail address in a posted comment change whom it reaches',
+    '[teal@example.org](mailto:teal@example.org)',
+    () => userEvent.keyboard('{Home}{Delete}r'),
+    'real@example.org',
+  ],
+  [
+    'typed as a label in place of the first letter of a mail address leave its recipient alone',
+    '[xteal@example.org](mailto:xteal@example.org)',
+    () => userEvent.keyboard('{Home}{Delete}Email: '),
+    'Email: teal@example.org',
+  ],
+  [
     'split by a space in such an address lead to the whole again without it',
     '',
     async () => {
