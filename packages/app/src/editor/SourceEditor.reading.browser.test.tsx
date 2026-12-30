@@ -2,7 +2,7 @@ import { syntaxTreeAvailable } from '@codemirror/language';
 import { Direction, type EditorView } from '@codemirror/view';
 import { act } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
-import { expect, onTestFinished, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
@@ -153,6 +153,54 @@ test('a line of right-to-left text reads from the right between left-to-right li
   await expect.poll(() => directionOf('שלום')).toBe(Direction.RTL);
   expect(directionOf('English')).toBe(Direction.LTR);
   expect(directionOf('More')).toBe(Direction.LTR);
+});
+
+test('text scrolled to before the browser first reports the editor in sight is drawn', async () => {
+  const reports: { ofGap: boolean; inSight: boolean; deliver: () => void }[] = [];
+  let isLate = true;
+  const BrowserObserver = IntersectionObserver;
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class extends BrowserObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, observer) => {
+          const deliver = () => callback(entries, observer);
+          if (!isLate) return deliver();
+          const [{ target, isIntersecting }] = entries.slice(-1);
+          reports.push({
+            ofGap: target.classList.contains('cm-gap'),
+            inSight: isIntersecting,
+            deliver,
+          });
+        }, options);
+      }
+    },
+  );
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const { view } = openMarkdown(Array.from({ length: 200 }, () => LONG).join('\n\n'));
+  const isTextInSight = () => {
+    const port = view.scrollDOM.getBoundingClientRect();
+    return [...view.contentDOM.querySelectorAll('.cm-line')].some((line) => {
+      const { top, bottom } = line.getBoundingClientRect();
+      return bottom > port.top && top < port.bottom;
+    });
+  };
+  await expect.poll(() => reports.some(({ ofGap }) => !ofGap)).toBe(true);
+  const scrolled = new Promise((resolve) => {
+    view.scrollDOM.addEventListener('scroll', resolve, { once: true });
+  });
+
+  view.scrollDOM.scrollTop = 6000;
+  await scrolled;
+  await expect
+    .poll(() => isTextInSight() || reports.some(({ ofGap, inSight }) => ofGap && inSight))
+    .toBe(true);
+  isLate = false;
+  for (const { deliver } of reports.toSorted((a, b) => Number(b.ofGap) - Number(a.ofGap))) {
+    deliver();
+  }
+
+  await expect.poll(isTextInSight).toBe(true);
 });
 
 test('Find brings a match that is out of sight into view and selects it', async () => {

@@ -25,6 +25,7 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
+  ViewPlugin,
 } from '@codemirror/view';
 import { t } from '@lingui/core/macro';
 import { ignoreNonTextPaste } from './code-mirror-paste';
@@ -94,7 +95,17 @@ export const sourceSearchKeymap: readonly KeyBinding[] = [
   },
 ];
 
+// UPSTREAM(@codemirror/view@6.44.3): a scroll that comes before the browser reports the editor in sight is dropped, and the lines there stay undrawn
+const drawWhenInSight = ViewPlugin.define((view) => {
+  const sight = new IntersectionObserver((entries) => {
+    if (entries.at(-1)?.isIntersecting) view.requestMeasure();
+  });
+  sight.observe(view.contentDOM);
+  return { destroy: () => sight.disconnect() };
+});
+
 export const sourceModeSetup: Extension = [
+  drawWhenInSight,
   searchPhrases,
   ignoreNonTextPaste,
   lineNumbers(),
