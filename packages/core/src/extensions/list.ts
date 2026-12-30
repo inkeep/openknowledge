@@ -1,4 +1,11 @@
-import { type Command, InputRule, mergeAttributes, Node, wrappingInputRule } from '@tiptap/core';
+import {
+  type Command,
+  getSplittedAttributes,
+  InputRule,
+  mergeAttributes,
+  Node,
+  wrappingInputRule,
+} from '@tiptap/core';
 import type { NodeType, Node as PmNode } from '@tiptap/pm/model';
 import {
   liftListItem as pmLiftListItem,
@@ -169,21 +176,33 @@ function toggleLines(kind: 'bullet' | 'ordered' | 'task'): Command {
     const { selection } = lines;
     const range = selection.$from.blockRange(selection.$to);
     if (!range || activeList(selection)) return toggle(lines, dispatch);
-    const headings = new Transform(tr.doc);
+    const preparation = new Transform(tr.doc);
     tr.doc.nodesBetween(range.start, range.end, (node, pos, parent) => {
       if (parent !== range.parent) return;
-      if (node.type === heading) headings.setNodeMarkup(pos, paragraph);
+      if (node.type === heading) preparation.setNodeMarkup(pos, paragraph);
       return false;
     });
-    if (!headings.docChanged) return toggle(lines, dispatch);
+    const { $to } = selection;
+    const depth = range.depth + 1;
+    if ($to.depth > depth && $to.node(depth).type === list) {
+      const ending = $to.node(depth);
+      const count = $to.indexAfter(depth);
+      if (count < ending.childCount) {
+        const split = $to.after(depth + 1);
+        preparation.split(split);
+        if (ending.attrs.ordered)
+          preparation.setNodeAttribute(split + 1, 'start', ending.attrs.start + count);
+      }
+    }
+    if (!preparation.docChanged) return toggle(lines, dispatch);
 
     const prepared = EditorState.create({
-      doc: headings.doc,
-      selection: selection.map(headings.doc, headings.mapping),
+      doc: preparation.doc,
+      selection: selection.map(preparation.doc, preparation.mapping),
     });
     if (!dispatch) return toggle(prepared);
     return toggle(prepared, (result) => {
-      for (const step of [...headings.steps, ...result.steps]) tr.step(step);
+      for (const step of [...preparation.steps, ...result.steps]) tr.step(step);
       dispatch(tr.scrollIntoView());
     });
   };
@@ -467,6 +486,15 @@ function firstLineOf(block: Element): string {
     line += rest;
   }
   return line.trim();
+}
+
+const PICTURES = new Set(['img', 'CommonMarkImage', 'WikiEmbedImage']);
+
+function belongsToLabel({ type, attrs, content }: PmNode): boolean {
+  if (type.name === 'paragraph') return content.size === 0;
+  return (
+    type.name === 'table' || (type.name === 'jsxComponent' && PICTURES.has(attrs.componentName))
+  );
 }
 
 function isTask(item: PmNode | null): boolean {
@@ -768,9 +796,36 @@ export const ListItemNode = Node.create<ListItemOptions>({
         if (insertSpacedDivider(this.editor.view, this.options.dispatchToggle, '')) return true;
         const { $from, $to } = this.editor.state.selection;
         const item = $from.depth >= 2 ? $from.node(-1) : null;
-        const isInTask =
-          item?.type.name === this.name && item.attrs.checked !== null && $from.sameParent($to);
+        const isInItem = item?.type.name === this.name && $from.sameParent($to);
+        const isInTask = isInItem && item.attrs.checked !== null;
         const startsNewTask = isInTask && $to.pos === $to.end();
+        if (
+          isInItem &&
+          item.childCount > 1 &&
+          $from.pos === $to.pos &&
+          $to.pos === $to.end() &&
+          $from.parentOffset > 0 &&
+          $from.index(-1) === 0 &&
+          item.children.slice(1).every(belongsToLabel)
+        ) {
+          const { tr, storedMarks, schema } = this.editor.state;
+          const { attributes, splittableMarks } = this.editor.extensionManager;
+          const attrs = getSplittedAttributes(attributes, this.name, item.attrs);
+          const next = this.type.create(
+            { ...attrs, ...(isInTask && { checked: false }) },
+            schema.nodes.paragraph.create(),
+          );
+          const pos = $from.after(-1);
+          tr.insert(pos, next);
+          tr.setSelection(TextSelection.create(tr.doc, pos + 2));
+          tr.ensureMarks(
+            (storedMarks ?? $from.marks()).filter((mark) =>
+              splittableMarks.includes(mark.type.name),
+            ),
+          );
+          this.editor.view.dispatch(tr.scrollIntoView());
+          return true;
+        }
         const opensLineAbove = isInTask && !startsNewTask && $from.pos === $from.start(-1) + 1;
         return this.editor
           .chain()

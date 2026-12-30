@@ -36,7 +36,7 @@ import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
 import type { PageLink } from '../link-to-listed-page.ts';
 import { getPageListCache } from '../page-list-cache';
 import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
-import { undoManagerOf } from '../undo-isolation.ts';
+import { dispatchAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton.ts';
 import { offPageDocument } from '../utils/page-serializer.ts';
 import { copiedMarkdownWithoutNotes, OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
@@ -1204,6 +1204,40 @@ function liftBlankWrapperItem(item: ProseMirrorNode): ProseMirrorNode[] | null {
   return listItemsOf(last);
 }
 
+function buildTableInListTr(state: EditorState, docNode: ProseMirrorNode): Transaction | null {
+  const table = onlyChildOf(docNode);
+  const { empty, $from } = state.selection;
+  if (!empty || table?.type.name !== 'table' || !$from.parent.isTextblock) return null;
+  const itemDepth = $from.depth - 1;
+  const listDepth = itemDepth - 1;
+  if (listDepth < 1 || $from.node(itemDepth).type.name !== 'listItem') return null;
+
+  const item = $from.node(itemDepth);
+  const list = $from.node(listDepth);
+  const blank = isBlankListItem(item);
+  const isOnFreeLine = $from.parent.content.size === 0 && $from.index(itemDepth) > 0;
+  if (isOnFreeLine && !blank) return replaceSelectionWithBlocks(state, docNode);
+  const atStart =
+    $from.parentOffset === 0 && ($from.index(itemDepth) === 0 || isHeadingOfItem($from, itemDepth));
+  const atEnd = $from.pos === $from.end() && $from.indexAfter(itemDepth) === item.childCount;
+  const afterList = $from.indexAfter(listDepth) === list.childCount && (blank || atEnd);
+  if (!blank && !atStart && !afterList) return replaceSelectionWithBlocks(state, docNode);
+
+  const tr = state.tr;
+  let from: number;
+  if (blank && list.childCount === 1) {
+    from = $from.before(listDepth);
+    tr.replaceWith(from, $from.after(listDepth), table);
+  } else {
+    if (blank) tr.delete($from.before(itemDepth), $from.after(itemDepth));
+    if (afterList) from = tr.mapping.map($from.after(listDepth));
+    else if ($from.index(listDepth) === 0) from = $from.before(listDepth);
+    else from = $from.before(itemDepth) - 1;
+    tr.insert(from, table);
+  }
+  return tr.setSelection(caretBehindPastedBlocks(tr.doc, { from, to: from + table.nodeSize }));
+}
+
 function buildMixedSiblingSpliceTr(
   state: EditorState,
   docNode: ProseMirrorNode,
@@ -1622,16 +1656,21 @@ function applyJsonSlice(
     const node = rebase ? doc.copy(rebase(doc.content)) : doc;
     const isApart = isPutApart(view.state, copiedSlice);
     const inlineParagraph = isApart ? null : inlineParagraphPayload(view.state, node);
-    const tr = inlineParagraph
+    const inlineOrCells = inlineParagraph
       ? replaceSelectionWithContent(
           view.state,
           withFormatsAtCursor(view.state, withSpacesAround(view.state, inlineParagraph, copied)),
         )
-      : (pasteTableValues(view.state, node, size?.copiedRows) ??
-        (isApart ? null : buildSiblingSpliceTr(view.state, node)) ??
-        replaceSelectionWithBlocks(view.state, node));
-    tr.setMeta('paste', true);
-    view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
+      : pasteTableValues(view.state, node, size?.copiedRows);
+    const tableInList = inlineOrCells ? null : buildTableInListTr(view.state, node);
+    const tr =
+      inlineOrCells ??
+      tableInList ??
+      (isApart ? null : buildSiblingSpliceTr(view.state, node)) ??
+      replaceSelectionWithBlocks(view.state, node);
+    tr.setMeta('paste', true).setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView();
+    if (tableInList) dispatchAsOwnUndoStep(view, tr);
+    else view.dispatch(tr);
     return true;
   } catch (err) {
     logConversionFail({

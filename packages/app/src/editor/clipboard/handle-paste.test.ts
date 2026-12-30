@@ -1572,6 +1572,28 @@ function typedInto(editor: Editor, text: string): string {
   return mdManager.serialize(editor.getJSON()).trim();
 }
 
+const tableMarkdown = '| A | B |\n| - | - |\n| C | D |';
+const tableInItem = tableMarkdown.replace(/^/gm, '  ');
+
+test.each([
+  ['- @One\n- Two', `${tableMarkdown}\n\n- !One\n- Two`],
+  ['- One\n- @Two', `- One\n${tableInItem}\n- !Two`],
+  ['- One\n- Tw@o\n- Three', `- One\n- Tw\n${tableInItem}\n\n  !o\n- Three`],
+  ['- One\n- @\n- Three', `- One\n${tableInItem}\n- !Three`],
+  ['- @\n- Two', `${tableMarkdown}\n\n- !Two`],
+  ['- One\n- Two@\n\nNext', `- One\n- Two\n\n${tableMarkdown}\n\n!Next`],
+  ['- One\n- @\n\nNext', `- One\n\n${tableMarkdown}\n\n!Next`],
+  ['- @\n\nNext', `${tableMarkdown}\n\n!Next`],
+  ['- One@\n  - Child\n- Two', `- One\n${tableInItem}\n  - !Child\n- Two`],
+  ['- One\n- Two\n\n  @\n\nNext', `- One\n- Two\n\n${tableInItem}\n\n!Next`],
+  ['- One\n\n  @\n- Two', `- One\n\n${tableInItem}\n- !Two`],
+])('a pasted table keeps the list and typing continues after it in "%s"', (page, expected) => {
+  const editor = editorWith('');
+  placeCaret(editor, page);
+  paste(editor, { 'text/plain': tableMarkdown });
+  expect(typedInto(editor, '!')).toBe(expected);
+});
+
 test.each([
   'We saw @ today.',
   '- We saw @ today.',

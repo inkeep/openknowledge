@@ -400,13 +400,29 @@ function pendingUploadsAfter(
     if (id === landing) shownBeforeLanding = false;
     const after =
       landed === undefined || pos !== landingPos
-        ? tr.mapping.map(pos, oldState.doc.childCount === 0 ? -1 : 1)
+        ? placeAfter(tr, pos)
         : shownBeforeLanding
           ? landed.from
           : landed.to;
     mapped.set(id, { ...upload, pos: after, anchors: null });
   }
   return mapped;
+}
+
+function placeAfter(tr: Transaction, pos: number): number {
+  const [inLine, behindInsert] = [tr.mapping.map(pos, -1), tr.mapping.map(pos, 1)];
+  return tr.before.childCount === 0 || isLeftAtEndOfLine(tr, pos) ? inLine : behindInsert;
+}
+
+function isLeftAtEndOfLine({ before, doc, mapping }: Transaction, pos: number): boolean {
+  const $before = before.resolve(pos);
+  if (!$before.parent.isTextblock || $before.parentOffset === 0 || pos !== $before.end())
+    return false;
+  const container = $before.node(-1);
+  if (container.type.name === 'listItem' && container.childCount > 1) return false;
+  const $inLine = doc.resolve(mapping.map(pos, -1));
+  const opensNextLine = !$inLine.sameParent(doc.resolve(mapping.map(pos, 1)));
+  return opensNextLine && $inLine.parent.eq($before.parent);
 }
 
 function inPageOrder(uploads: ReadonlyMap<string, PendingUpload>): Map<string, PendingUpload> {

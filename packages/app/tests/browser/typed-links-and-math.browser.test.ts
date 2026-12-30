@@ -1861,6 +1861,29 @@ describe('the end of a link is closed', () => {
     },
   );
 
+  test.each<[string, string[]]>([
+    ['- [ ] Read', []],
+    ['- Read', []],
+    ['1. Read', []],
+    ['- [ ] Read\n  <img src="door.png" />', []],
+    ['- Read\n\n  | Day |\n  | --- |\n  | Monday |', ['Day', 'Monday']],
+  ])(
+    'an address typed at the end of the first line of "%s" is a link when Enter starts the next item',
+    async (item, below) => {
+      const { editor } = openPage(item);
+      editor.commands.focus(textPosition(editor, 'Read') + 'Read'.length);
+
+      await press(' https://example.com/plan{Enter}Reply');
+
+      expect(shown(editor)).toEqual([
+        'Read ',
+        address('https://example.com/plan'),
+        ...below,
+        'Reply',
+      ]);
+    },
+  );
+
   test('letters typed on the line below a deleted link are plain', async () => {
     const { editor } = openPage(`[guide](${GUIDE})`);
 
@@ -2748,6 +2771,23 @@ test('an address whose link was undone is saved so that it stays plain text', as
   const saved = markdown.serialize(editor.getJSON());
   expect(saved).toBe('https\\://example.com x\n');
   expect(shown(openPage(saved).editor).join('')).toBe('https://example.com x');
+});
+
+test('an address whose link was undone stays plain when a line opens elsewhere on the page', async () => {
+  const { editor } = openPage('Contact\n\nLater');
+  editor.commands.setTextSelection(textPosition(editor, 'Contact') + 'Contact'.length);
+  await type(' https://example.com ');
+  await undo();
+
+  const end = editor.state.doc.content.size;
+  editor
+    .chain()
+    .insertContentAt(end, { type: 'paragraph' })
+    .setTextSelection(end + 1)
+    .run();
+  await type('x');
+
+  expect(shown(editor).join('|')).toBe('Contact https://example.com |Later|x');
 });
 
 describe.each<[string, Shown[]]>([

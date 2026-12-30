@@ -1064,6 +1064,37 @@ describe('formats and lists from the keyboard', () => {
 
   test.each<Edit>([
     {
+      name: 'Enter at the end of a checked task leaves pictures with it and starts an open task',
+      page: '- [x] Inspect^\n  <img src="door.png" />\n  <img src="lock.png" />',
+      keys: '{Enter}Next',
+      becomes: '- [x] Inspect\n  <img src="door.png" />\n  <img src="lock.png" />\n- [ ] Next^\n',
+    },
+    {
+      name: 'Enter after a numbered task label leaves a Markdown picture with that task',
+      page: '6. [ ] Inspect^\n\n   ![Door](door.png)',
+      keys: '{Enter}Next',
+      becomes: '6. [ ] Inspect\n\n   ![Door](door.png)\n7. [ ] Next^\n',
+    },
+    {
+      name: 'Enter after the label of a step leaves the table below it with that step',
+      page: '1. Inspect^\n\n   | Door | Lock |\n   | --- | --- |\n   | Red | Old |\n2. Pack',
+      keys: '{Enter}Next',
+      becomes:
+        '1. Inspect\n\n   | Door | Lock |\n   | --- | --- |\n   | Red | Old |\n2. Next^\n3. Pack\n',
+    },
+    {
+      name: 'Enter in the middle of a label takes what is below it along',
+      page: '- [ ] Inspect ^doors\n  <img src="door.png" />',
+      keys: '{Enter}',
+      becomes: '- [ ] Inspect\n- [ ] ^doors\n  <img src="door.png" />\n',
+    },
+    {
+      name: 'Enter after a task label leaves an embedded picture with that task',
+      page: '- [ ] Inspect^\n\n  ![[door.png]]',
+      keys: '{Enter}Next',
+      becomes: '- [ ] Inspect\n\n  ![[door.png]]\n- [ ] Next^\n',
+    },
+    {
       name: 'Ordered List keeps the heading after a selected bullet',
       page: '* [x] Stay\n* ^Run\n\n## Set up^',
       keys: '{Mod-Shift-7}',
@@ -1092,6 +1123,25 @@ describe('formats and lists from the keyboard', () => {
       page: '## ^Pack\n\nWalk\n\n### Rest\n\n## ^Later',
       keys: '{Mod-Shift-7}',
       becomes: '1. ^Pack\n2. Walk\n3. Rest\n\n## ^Later\n',
+    },
+    {
+      name: 'Task List nests only the marked items under the last new task',
+      page: '## ^Outing\n\nChoose date\n\n- Print maps^\n- [ ] Buy tickets\n- [ ] Pack lunch',
+      keys: '{Mod-Shift-9}',
+      becomes:
+        '- [ ] ^Outing\n- [ ] Choose date\n  - Print maps^\n\n- [ ] Buy tickets\n- [ ] Pack lunch\n',
+    },
+    {
+      name: 'Bullet List leaves the remaining steps at their original numbers',
+      page: '^Outing\n\n5. Buy tickets\n6. Print maps^\n7. Pack lunch',
+      keys: '{Mod-Shift-8}',
+      becomes: '- ^Outing\n\n  5. Buy tickets\n  6. Print maps^\n\n7. Pack lunch\n',
+    },
+    {
+      name: 'Ordered List leaves the item the selection only touches at its own level',
+      page: '## ^Outing\n\n- [x] Print maps\n- [ ] ^Pack lunch',
+      keys: '{Mod-Shift-7}',
+      becomes: '1. ^Outing\n   - [x] Print maps\n\n- [ ] ^Pack lunch\n',
     },
     {
       name: 'Task List nests existing items under the heading as it does for a paragraph',

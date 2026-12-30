@@ -1221,6 +1221,137 @@ test.each([
   },
 );
 
+test.each([
+  ['a task', '- [ ] ', 'before'],
+  ['a task', '- [ ] ', 'after'],
+  ['a bullet', '- ', 'before'],
+  ['a bullet', '- ', 'after'],
+])(
+  'a picture pasted into %s stays there when Enter starts the next "%s" %s the upload finishes',
+  async (_what, sign, when) => {
+    const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+    network.reachable = false;
+    const editor = await mountForPaste('<p></p>');
+    editor.commands.setContent(mdManager.parse(`${sign}Clean floor\n${sign}Open windows`));
+    editor.commands.setTextSelection(startOf(editor, 'Clean floor') + 'Clean floor'.length);
+    await userEvent.keyboard('{Enter}');
+    dispatchPaste(editor, {}, [photo()]);
+    await vi.waitFor(
+      () => expect(editor.view.dom.querySelector('[data-upload-widget="waiting"]')).not.toBeNull(),
+      { timeout: 5_000 },
+    );
+    await userEvent.keyboard('Fix door');
+    if (when === 'before') await userEvent.keyboard('{Enter}Sweep path');
+    network.goOnline();
+    await expect
+      .poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind, { timeout: 5_000 })
+      .toBe('done');
+    if (when === 'after') await userEvent.keyboard('{Enter}Sweep path');
+
+    expect(savedPage(editor)).toBe(
+      `${sign}Clean floor\n${sign}Fix door\n  PICTURE\n${sign}Sweep path\n${sign}Open windows\n`,
+    );
+  },
+);
+
+async function pageWithWaitingPicture(page: string, keysToLine: string) {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  network.reachable = false;
+  const editor = await mountForPaste('<p></p>');
+  editor.commands.setContent(mdManager.parse(page));
+  editor.commands.setTextSelection(startOf(editor, 'Clean floor') + 'Clean floor'.length);
+  await userEvent.keyboard(keysToLine);
+  dispatchPaste(editor, {}, [photo()]);
+  await vi.waitFor(
+    () => expect(editor.view.dom.querySelector('[data-upload-widget="waiting"]')).not.toBeNull(),
+    { timeout: 5_000 },
+  );
+  const savedOnceUploaded = async () => {
+    network.goOnline();
+    await expect
+      .poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind, { timeout: 5_000 })
+      .toBe('done');
+    return savedPage(editor);
+  };
+  return { editor, savedOnceUploaded };
+}
+
+test.each<[string, string, string, (editor: Editor) => unknown, string]>([
+  [
+    'its line becomes the next point',
+    '- Clean floor\n',
+    '{Enter}{Enter}',
+    () => userEvent.keyboard('- Fix door'),
+    '- Clean floor\n- PICTURE\n  Fix door\n',
+  ],
+  [
+    'its line becomes a quote',
+    'Clean floor\n',
+    '{Enter}',
+    () => userEvent.keyboard('> Fix door'),
+    'Clean floor\n\n> PICTURE\n>\n> Fix door\n',
+  ],
+  [
+    'two paragraphs are pasted behind it',
+    '# Clean floor\n',
+    ' and ',
+    (editor) => dispatchPaste(editor, { 'text/plain': 'fix door.\n\nThe hinge is loose.' }, []),
+    '# Clean floor and fix door.\n\nThe hinge is loose.\n\nPICTURE\n',
+  ],
+])(
+  'a picture that is still uploading goes along when %s',
+  async (_when, page, keysToLine, act, becomes) => {
+    const { editor, savedOnceUploaded } = await pageWithWaitingPicture(page, keysToLine);
+
+    await act(editor);
+
+    expect(await savedOnceUploaded()).toBe(becomes);
+  },
+);
+
+test.each([
+  ['a point with one below it', '- Clean floor\n  - Buy soap\n'],
+  ['a step with a second paragraph', '1. Clean floor\n\n   The soap is there.\n'],
+])(
+  'Undo of the item begun behind %s gives that one back with its picture that is still uploading',
+  async (_what, page) => {
+    const { editor, savedOnceUploaded } = await pageWithWaitingPicture(page, '{End}');
+    for (const keys of [' today', '{Enter}', 'Dust']) {
+      await userEvent.keyboard(keys);
+      undoManagerOf(editor.state)?.stopCapturing();
+    }
+
+    await userEvent.keyboard('{ControlOrMeta>}zz{/ControlOrMeta}');
+
+    const [label, ...below] = page.split(/\n+/);
+    expect((await savedOnceUploaded()).split(/\n+/)).toEqual([
+      `${label} today`,
+      expect.stringMatching(/^ +PICTURE$/),
+      ...below,
+    ]);
+  },
+);
+
+test('a picture stays with the task whose label is typed once it is uploaded', async () => {
+  const network = installQueue(cloudNaming(() => 'docs/photo.png'));
+  const editor = await mountForPaste('<p></p>');
+  editor.commands.setContent(mdManager.parse('- [ ] Clean floor\n- [x] Open windows'));
+  editor.commands.setTextSelection(startOf(editor, 'Clean floor') + 'Clean floor'.length);
+  await userEvent.keyboard('{Enter}');
+  const label = editor.state.selection.from;
+  dispatchPaste(editor, {}, [photo()]);
+  await expect
+    .poll(() => network.queue.jobForPath('docs/photo.png')?.phase.kind, { timeout: 5_000 })
+    .toBe('done');
+
+  editor.commands.setTextSelection(label);
+  await userEvent.keyboard('Fix door{Enter}Sweep path');
+
+  expect(savedPage(editor)).toMatch(
+    /^- \[ \] Clean floor\n- \[ \] Fix door\n {2}PICTURE\n+- \[ \] Sweep path\n- \[x\] Open windows\n$/,
+  );
+});
+
 test('words typed while a picture pasted on the empty first line of a step waits for the network stand above it', async () => {
   const network = installQueue(cloudNaming(() => 'docs/photo.png'));
   network.reachable = false;

@@ -8,7 +8,7 @@ import {
   type NodeWithPos,
 } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { type EditorState, Plugin, PluginKey } from '@tiptap/pm/state';
 import type { Transform } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { isUserIntentOrigin } from './extensions/autonomous-fragment-edit';
@@ -35,7 +35,26 @@ interface LinkifyCandidate {
   text: string;
 }
 
-function detectCandidates(doc: ProseMirrorNode, transform: Transform): LinkifyCandidate[] {
+function labelLeftFor(
+  opened: ProseMirrorNode,
+  { selection: before }: EditorState,
+  { doc, selection: { $from: $next } }: EditorState,
+  { mapping }: Transform,
+): NodeWithPos | undefined {
+  if (opened !== $next.parent || opened.childCount > 0 || $next.depth < 2) return undefined;
+  const $label = doc.resolve(mapping.map(before.from, -1));
+  const isNextItem = $label.depth === $next.depth && $label.after(-1) === $next.before(-1);
+  return before.empty && isNextItem && $label.pos === $label.end()
+    ? { node: $label.parent, pos: $label.before() }
+    : undefined;
+}
+
+function detectCandidates(
+  oldState: EditorState,
+  newState: EditorState,
+  transform: Transform,
+): LinkifyCandidate[] {
+  const { doc } = newState;
   const results: LinkifyCandidate[] = [];
   for (const { newRange } of getChangedRanges(transform)) {
     const nodesInChangedRanges = findChildrenInRange(doc, newRange, (node) => node.isTextblock);
@@ -52,10 +71,13 @@ function detectCandidates(doc: ProseMirrorNode, transform: Transform): LinkifyCa
         ' ',
       );
     } else if (nodesInChangedRanges.length === 1) {
+      const [changed] = nodesInChangedRanges;
+      const left = labelLeftFor(changed.node, oldState, newState, transform);
       const endText = doc.textBetween(newRange.from, newRange.to, ' ', ' ');
-      if (!TRAILING_WHITESPACE.test(endText)) continue;
-      textBlock = nodesInChangedRanges[0];
-      textBeforeWhitespace = doc.textBetween(textBlock.pos, newRange.to, undefined, ' ');
+      if (!left && !TRAILING_WHITESPACE.test(endText)) continue;
+      textBlock = left ?? changed;
+      const end = left ? left.pos + left.node.nodeSize : newRange.to;
+      textBeforeWhitespace = doc.textBetween(textBlock.pos, end, undefined, ' ');
     }
 
     if (!textBlock || !textBeforeWhitespace) continue;
@@ -151,7 +173,7 @@ function gfmAutolinkPlugin(): Plugin {
       if (!boundView?.hasFocus()) return null;
 
       const transform = single ?? combineTransactionSteps(oldState.doc, [...transactions]);
-      const candidates = detectCandidates(newState.doc, transform);
+      const candidates = detectCandidates(oldState, newState, transform);
       if (candidates.length === 0) return null;
 
       pending.push(...candidates);
