@@ -16,6 +16,11 @@ import {
   subscribeFullPageCmViewRegistry,
 } from '@/editor/full-page-cm-views';
 import type { ProviderPool } from '@/editor/provider-pool';
+import {
+  type HeldInput,
+  heldKeyInput,
+  replayIntoProseMirror,
+} from '@/editor/rename-focus-held-input';
 import { isLanding } from '@/editor/scroll-restore-coordination';
 import {
   peekPendingSourceNavigation,
@@ -24,6 +29,7 @@ import {
 import type { EditorModeValue } from '@/editor/use-editor-mode';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { positionsAt, type SelectionPlace, selectionPlace } from '@/editor/ysync-positions';
+import { currentRoute, subscribeAddress } from '@/lib/app-route';
 import { getBrainScope, registerBrainScopeReset } from '@/lib/brain-scope';
 import { coarsePointer } from '@/lib/coarse-pointer';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
@@ -185,7 +191,16 @@ export function wasLeftWithCaretInSight(documentPath: string): boolean {
 export function leavePage(documentPath: string | null): void {
   if (!documentPath || !leftWithCaretInSight.has(documentPath)) return;
   const mode = viewUsedLast.get(documentPath) === 'visual' ? 'wysiwyg' : 'source';
+  if (!shownView(documentPath, mode)) return;
   if (!caretPlaceIsInSight(documentPath, mode)) leftWithCaretInSight.delete(documentPath);
+}
+
+async function typePendingLetters(view: WritingView, letters: readonly HeldInput[]): Promise<void> {
+  for (const letter of letters) {
+    if (document.activeElement !== view.text) return;
+    view.replay(letter);
+    await Promise.resolve();
+  }
 }
 
 export function goToOpenedPage(
@@ -196,20 +211,37 @@ export function goToOpenedPage(
   const region = document.querySelector<HTMLElement>('[data-editor-region]');
   region?.focus({ preventScroll: true });
   let frame = 0;
-  let resume = toWrite;
+  let resume = toWrite && leftWithCaretInSight.has(documentPath);
+  let letters: HeldInput[] | undefined = [];
   const readInstead = () => {
     resume = false;
   };
   const stop = (event?: Event) => {
     if (event instanceof KeyboardEvent && event.key !== 'Tab') {
-      if (KEYS_THAT_MOVE_ON.includes(event.key) || isNativeImeCompositionKey(event)) readInstead();
+      const { key, altKey, target, defaultPrevented } = event;
+      if (KEYS_THAT_MOVE_ON.includes(key) || isNativeImeCompositionKey(event)) return readInstead();
+      if (!resume || !letters || key === 'Shift' || key === 'CapsLock') return;
+      const input = heldKeyInput(event, false);
+      if (target !== region || defaultPrevented || altKey || input?.kind !== 'text')
+        letters = undefined;
+      else {
+        if (key !== ' ') event.preventDefault();
+        letters.push(input);
+      }
       return;
     }
     cancelAnimationFrame(frame);
+    window.removeEventListener('compositionstart', readInstead, true);
     window.removeEventListener('wheel', readInstead, true);
     window.removeEventListener('blur', stop);
     stopWaiting();
+    unsubscribe();
   };
+  const route = currentRoute();
+  const unsubscribe = subscribeAddress(() => {
+    if (currentRoute() !== route) stop();
+  });
+  window.addEventListener('compositionstart', readInstead, true);
   window.addEventListener('wheel', readInstead, true);
   window.addEventListener('blur', stop);
   const stopWaiting = onDestinationFocusAbandoned(stop);
@@ -223,8 +255,10 @@ export function goToOpenedPage(
     }
     stop();
     const isAsLeft = leftWithCaretInSight.has(documentPath) && placesLeft.get(view.text)?.();
-    if (resume && isAsLeft && canTypeOnIn(documentPath, view)) view.typeOn();
-    else focusPageForReading(view.text.closest<HTMLElement>(READING_PLACES));
+    if (resume && isAsLeft && canTypeOnIn(documentPath, view)) {
+      view.typeOn();
+      if (letters?.length) void typePendingLetters(view, letters);
+    } else focusPageForReading(view.text.closest<HTMLElement>(READING_PLACES));
   };
   frame = requestAnimationFrame(focusOnceShown);
   return stop;
@@ -236,6 +270,7 @@ interface WritingView {
   readonly holdPlace: (scope: 'paragraph' | 'page') => () => boolean;
   readonly canTypeOn: () => boolean;
   readonly typeOn: () => void;
+  readonly replay: (letter: HeldInput) => void;
 }
 
 function hasSameText(page: PageNode, before: PageNode): boolean {
@@ -250,6 +285,7 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
     return {
       mode,
       text: view.contentDOM,
+      replay: (letter) => commands?.replayHeldInput(view, [letter]),
       holdPlace: (scope) => {
         if (!commands?.canUndo(view)) return () => false;
         const { doc, selection } = view.state;
@@ -284,6 +320,7 @@ function writingView(documentPath: string, mode: EditorModeValue): WritingView |
   return {
     mode,
     text: view.dom,
+    replay: (letter) => replayIntoProseMirror(view, [letter]),
     holdPlace: (scope) => {
       if (!editor.can().undo()) return () => false;
       const { doc, selection } = view.state;

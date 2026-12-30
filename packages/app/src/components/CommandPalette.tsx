@@ -155,6 +155,7 @@ import { usePaletteBadges } from '@/components/use-palette-badges';
 import { useSettledBrainsSearch } from '@/components/use-settled-brains-search';
 import { useDocumentContext, useOpenBlobRunner } from '@/editor/DocumentContext';
 import { useDocumentAccess } from '@/editor/document-access';
+import { findPaneOwningTab } from '@/editor/editor-panes';
 import type { TagSummaryEntry } from '@/editor/extensions/tag-suggestion';
 import {
   mentionPeopleAvailable,
@@ -224,7 +225,7 @@ import { useDocumentDirection } from '@/lib/use-document-direction';
 import { cn } from '@/lib/utils.ts';
 import { useViewMenuState } from '@/lib/view-menu-state-store';
 import { isSettingsSearchQuery } from '@/settings/search/settings-search-match';
-import { goToOpenedPage, pageEditorHasFocus } from './editor-destination-focus';
+import { goToOpenedPage } from './editor-destination-focus';
 import { buildHandoffInput, useHandoffDispatch } from './handoff/useHandoffDispatch';
 import { useInstalledAgents } from './handoff/useInstalledAgents';
 import { RecentItemContextMenu, RecentRemoveButton } from './recent-remove-controls';
@@ -681,7 +682,12 @@ function CommandPaletteBody({
   );
   const tagsListFetchedRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const { activePath, activeTarget, focusedPaneId, openTargetTransition } = useDocumentContext();
+  const {
+    activePath,
+    activeTarget,
+    workspace: editors,
+    openTargetTransition,
+  } = useDocumentContext();
   const pageLeftRef = useRef<{ readonly path: string | null; readonly toWrite: boolean }>(null);
   const searchAvailable = useServerServesSearch();
   const workspace = useBrain();
@@ -1157,19 +1163,24 @@ function CommandPaletteBody({
       revealSearchHit(path, searchedFor, hit.snippet, hit.docId);
   }
 
-  function giveKeyboardToOpenedPage() {
+  useLayoutEffect(() => {
+    if (open) return;
     const left = pageLeftRef.current;
     pageLeftRef.current = null;
     if (left === null) return;
     const opened = documentPathFromHash(currentRoute(), currentDocumentIndex());
     if (opened === null || opened === left.path) return;
     const focused = deepActiveElement();
+    const host = focused?.closest<HTMLElement>('[data-ok-activity-host]');
     const isWritingElsewhere =
       focused !== inputRef.current &&
       isEditableShortcutTarget(focused) &&
-      !pageEditorHasFocus(left.path);
-    if (!isWritingElsewhere) goToOpenedPage(opened, focusedPaneId, { toWrite: left.toWrite });
-  }
+      !focused?.closest('[data-find-overlay]') &&
+      host?.dataset.okActivityHost !== left.path;
+    if (isWritingElsewhere) return;
+    const paneId = findPaneOwningTab(editors, opened)?.id ?? editors.focusedPaneId;
+    goToOpenedPage(opened, paneId, { toWrite: left.toWrite });
+  }, [open, editors]);
 
   function navigateToEntry(entry: BrainSearchEntry | OmnibarRecentEntry, query?: string) {
     onOpenChange(false);
@@ -1623,7 +1634,6 @@ function CommandPaletteBody({
       onOpenChangeComplete={(next) => {
         if (next) return;
         onClosed();
-        giveKeyboardToOpenedPage();
       }}
       title={t`Workspace Command Palette`}
       description={t`Search files, folders, and commands for the current workspace.`}

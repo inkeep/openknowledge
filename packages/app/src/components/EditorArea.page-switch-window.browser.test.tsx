@@ -471,6 +471,115 @@ test('letters stay out of a page that one has written in from its other view, or
   await expect.element(source).toMatchTextContent('city: Oslo');
 });
 
+async function leaveReport(words: string, keys: string, name = 'Page content', via?: string) {
+  const notes = via === 'search from a property' ? '---\ncity: London\n---\n\nNotes' : 'Notes';
+  await openPaneWindow({
+    documents: ['report.md', 'notes.md', 'extra.md'],
+    documentText: (path) => (path === 'report.md' ? words : notes),
+  });
+  await row('report.md').dblClick();
+  if (name === 'Markdown source')
+    await page.getByRole('button', { name: 'Markdown editor' }).click();
+  const text = page.getByRole('textbox', { name, exact: true });
+  await text.getByText(words).click();
+  await userEvent.keyboard(keys);
+  if (via === 'search then tabs') await row('extra.md').dblClick();
+  await row('notes.md').dblClick();
+  await text.getByText('Notes').click();
+  return text;
+}
+
+test.for([
+  { name: 'Page content', via: 'tab shortcut' },
+  { name: 'Markdown source', via: 'tab shortcut' },
+  { name: 'Page content', via: 'search' },
+  { name: 'Page content', via: 'search then tabs' },
+  { name: 'Page content', via: 'search from a property' },
+])('typing while returning via $via continues at the caret in $name', async ({ name, via }) => {
+  const text = await leaveReport('Price', '{End} today', name, via);
+  if (via === 'search from a property') {
+    const city = page.getByRole('textbox', { name: 'city value' });
+    await city.click();
+    await expect.element(city).toHaveFocus();
+  }
+  const search = via !== 'tab shortcut';
+  if (search) {
+    await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+    await expect.element(page.getByRole('combobox')).toHaveFocus();
+    await userEvent.keyboard('report.md');
+    await expect
+      .element(page.getByTestId('command-palette-nav-file-report.md'))
+      .toHaveAttribute('aria-selected', 'true');
+  }
+  const dialog = search ? page.getByRole('dialog').element() : null;
+  if (dialog) dialog.style.animationPlayState = 'paused';
+  const rendering = holdRendering();
+  await userEvent.keyboard(search ? '{Enter}' : '{ControlOrMeta>}1{/ControlOrMeta}');
+  await expect.poll(activeTab).toContain('report');
+  if (via === 'search then tabs') {
+    await userEvent.keyboard('{ControlOrMeta>}2{/ControlOrMeta}');
+    await expect.poll(activeTab).toContain('extra');
+    await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+    await expect.poll(activeTab).toContain('report');
+  }
+  await userEvent.keyboard(name === 'Markdown source' ? ' 1{CapsLock}2{CapsLock}' : ' 12');
+  expect(text.getByText('Price today').query()).toBeNull();
+  if (dialog) {
+    expect(dialog).toHaveAttribute('data-closed');
+    expect(dialog.getAnimations().some((a) => a.playState === 'paused')).toBe(true);
+    dialog.style.animationPlayState = 'running';
+  }
+  rendering.release();
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard('5');
+  await expect.element(text).toHaveTextContent('Price today 125');
+  await tab('notes.md').click();
+  await expect.element(text).toHaveTextContent('Notes');
+});
+
+test.for([
+  { line: '- pie', role: 'listitem' },
+  { line: '# pie', role: 'heading' },
+  { line: '$x$!', role: 'formula' },
+  { line: '1{Enter}x', role: 'blank line' },
+] as const)('typing $line during a tab switch creates a $role', async ({ line, role }) => {
+  const text = await leaveReport('Menu', '{End}{Enter}');
+  const rendering = holdRendering();
+  await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+  await expect.poll(activeTab).toContain('report');
+  await userEvent.keyboard(line);
+  expect(text.getByText('Menu').query()).toBeNull();
+  rendering.release();
+  await expect.element(text).toHaveFocus();
+  if (role === 'formula') {
+    expect(text.element().textContent).toMatch(/^[^$]*!$/);
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    expect(text.element().textContent).not.toMatch(/[!$]/);
+  } else if (role === 'blank line') expect(text.element()).toHaveTextContent('Menu');
+  else expect(text.getByRole(role).query()?.textContent).toBe('pie');
+});
+
+test('leaving before a tab appears keeps the caret for the next visit', async () => {
+  const text = await leaveReport('Market prices each', '{End}{ArrowLeft>5/} $');
+  await userEvent.keyboard('{End} plus');
+
+  const rendering = holdRendering();
+  await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+  await expect.poll(activeTab).toContain('report');
+  expect(text.getByText('Market prices $ each').query()).toBeNull();
+  await userEvent.keyboard('{ControlOrMeta>}2{/ControlOrMeta}');
+  await expect.poll(activeTab).toContain('notes');
+  rendering.release();
+  await expect.element(text).toHaveFocus();
+  await userEvent.keyboard(' tax');
+  await expect.element(text).toHaveTextContent('Notes plus tax');
+
+  await userEvent.keyboard('{ControlOrMeta>}1{/ControlOrMeta}');
+  await expect.poll(pageWithKeyboard).toContain('Market prices');
+  await userEvent.keyboard('125');
+  expect(text.element()).toHaveTextContent('Market prices $125 each');
+});
+
 test('a tab shortcut returns the keyboard to a page that appears late, also after a space and letters, but not after Page Down, and to the one chosen last', async () => {
   await openPaneWindow({
     documents: ['morning.md', 'evening.md'],
