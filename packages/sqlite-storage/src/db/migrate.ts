@@ -48,6 +48,7 @@ export function checkpointForRebuild(file: string, nativeBinding?: string): void
   });
   try {
     db.pragma('schema_version');
+    db.pragma('checkpoint_fullfsync = ON');
     db.pragma('locking_mode = EXCLUSIVE');
     db.exec('BEGIN EXCLUSIVE');
     db.exec('COMMIT');

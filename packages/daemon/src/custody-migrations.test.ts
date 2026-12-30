@@ -23,6 +23,7 @@ import {
   writeCustody,
   writeCustodyWithRowsOnlyInTheLog,
 } from './custody-fixtures.test-helper.ts';
+import { openCustodyDatabase } from './custody-migrations.ts';
 import { schemaDifferences, schemaFacts } from './custody-schema-shape.ts';
 import { CustodyStore } from './custody-store.ts';
 import type { DaemonLogger } from './logger.ts';
@@ -172,6 +173,13 @@ describe('a new folder', () => {
     const created = storedBytes(path);
     openAndClose();
     expect(storedBytes(path)).toEqual(created);
+  });
+
+  test('puts its log back into the file only with syncs that a Mac drive cannot postpone', () => {
+    const db = openCustodyDatabase(path, SILENT);
+    const setting = db.prepare('PRAGMA checkpoint_fullfsync').get();
+    db.close();
+    expect(setting).toEqual({ checkpoint_fullfsync: 1 });
   });
 
   test('answers page and attachment lookups from an index, not a scan', () => {

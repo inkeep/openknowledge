@@ -156,6 +156,7 @@ export function openNodeSqliteDb(file: string, options: OpenNodeSqliteDbOptions 
 
   const journaledInWal = conn.pragma('journal_mode = WAL', { simple: true }) === 'wal';
   conn.pragma('synchronous = FULL');
+  conn.pragma('checkpoint_fullfsync = ON');
   conn.pragma('foreign_keys = ON');
   conn.pragma('busy_timeout = 0');
 

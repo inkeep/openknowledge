@@ -216,6 +216,7 @@ export function openCustodyDatabase(path: string, log: DaemonLogger): DatabaseSy
   try {
     db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
     db.exec('PRAGMA journal_mode = WAL');
+    db.exec('PRAGMA checkpoint_fullfsync = ON');
     while (nextStep(db) !== null) takeNextStep(db, log);
     syncMappingFolds(db);
   } catch (error) {

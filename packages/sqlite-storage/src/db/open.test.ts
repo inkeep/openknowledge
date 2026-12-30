@@ -105,6 +105,11 @@ describe('store file permissions', () => {
   );
 });
 
+test('puts its log back into the file only with syncs that a Mac drive cannot postpone', async () => {
+  const { rows } = await freshDb().query('PRAGMA checkpoint_fullfsync');
+  expect(rows).toEqual([{ checkpoint_fullfsync: 1 }]);
+});
+
 describe('capacity without a limit', () => {
   async function usedBytes(db: NodeBrainDb): Promise<number> {
     const [pages, free, pageSize] = await Promise.all(
