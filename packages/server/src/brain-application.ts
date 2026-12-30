@@ -572,6 +572,7 @@ export function createBrainApplication(options: BrainApplicationOptions) {
       }),
     swapStoredFileForDocument: buildStoredFileSwap(),
     duplicatePath: buildDuplicatePath(),
+    settleNewDocuments: lifecycle.settleNewDocuments,
     settleExecCommit: lifecycle.settleExecCommit,
     rewriteRenameReferences: lifecycle.rewriteRenameReferences,
     tallyRenameReferences: lifecycle.tallyRenameReferences,

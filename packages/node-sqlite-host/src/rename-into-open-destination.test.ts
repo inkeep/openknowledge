@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
@@ -11,6 +11,7 @@ import {
   changeFolderOnDisk,
   documentIdOf,
   type FolderHostRig,
+  fileActions,
   writeAt,
 } from './folder-host-rig.test-helper.ts';
 
@@ -202,4 +203,85 @@ test('creating a page via first-edit or API while an editor holds a first-edit v
   await expect.poll(() => readFileSync(rig.targetPath, 'utf8'), POLL).toBe(createdBody);
   await expect.poll(() => rig.early.source.toString(), POLL).toBe(createdBody);
   expect(rig.early.doc.getMap('lifecycle').get('status')).toBeUndefined();
+});
+
+test.each(['the API', 'exec', 'a full pass over the folder', 'the report of its new file'])(
+  'a page created through %s reaches an editor waiting at its name',
+  async (via) => {
+    const { rig, to, early, targetPath, execCommand } = await openDestinationRig();
+    const content = 'Summer plans\n';
+    if (via === 'the API') {
+      const created = await call(rig.host, 'POST', 'documents', { path: to, content });
+      expect(created.status).toBe(201);
+    } else if (via === 'exec') {
+      await execCommand(`echo 'Summer plans' > ${to}`);
+    } else {
+      await changeFolderOnDisk(() => writeFileSync(targetPath, content));
+      if (via === 'a full pass over the folder') await rig.host.localBrain.files.reconcile();
+    }
+    await expect.poll(() => early.source.toString(), POLL).toBe(content);
+  },
+);
+
+test('an agent can append immediately after creating a page while an editor waits at its name', async () => {
+  const { rig, to, early, v1 } = await openDestinationRig();
+  const created = await call(rig.host, 'POST', 'documents', {
+    path: to,
+    content: 'Summer plans\n',
+  });
+  expect(created.status).toBe(201);
+  await v1(`documents/${created.body.document.id}/content/write`, {
+    mode: 'append',
+    content: 'Bring water.\n',
+  });
+  await expect.poll(() => early.source.toString(), POLL).toBe('Summer plans\n\nBring water.\n');
+});
+
+test('retrying a restore after the page came back reaches the waiting editor', async () => {
+  let interrupt = true;
+  const rig = await bootFolderHostRig(
+    { 'plan.md': MOVED },
+    {
+      eraseHooks: {
+        pauseAfterCatalogRestore() {
+          if (!interrupt) return;
+          interrupt = false;
+          throw new Error('Interrupted after restoring the page');
+        },
+      },
+    },
+  );
+  cleanups.push(() => rig.close());
+  await rig.host.opening;
+  const deleted = await fileActions(rig.host).delete({ kind: 'file', path: 'plan.md' });
+  expect(deleted.status).toBe(200);
+  const created = await call(rig.host, 'POST', 'documents', { path: 'plan.md', content: 'New\n' });
+  expect(created.status).toBe(201);
+  const editor = await openEditor(rig.url.replace(/^http/, 'ws'), 'plan-1.md', true);
+  expect(editor.source.toString()).toBe('');
+  const restore = () =>
+    call(rig.host, 'POST', `trash/${encodeURIComponent(deleted.body.trashEntry.id)}/restore`, {});
+  expect((await restore()).status).toBe(500);
+  expect(await documentIdOf(rig.host, 'plan-1.md')).toBe(deleted.body.document.id);
+  expect(await restore()).toMatchObject({ status: 200, body: { restoredPath: 'plan-1.md' } });
+  await expect.poll(() => editor.source.toString(), POLL).toBe(MOVED);
+});
+
+test('restoring a folder reaches an editor waiting under its new name', async () => {
+  const rig = await bootFolderHostRig({ 'trip/days/plan.md': MOVED });
+  cleanups.push(() => rig.close());
+  await rig.host.opening;
+  const deleted = await fileActions(rig.host).delete({ kind: 'folder', path: 'trip' });
+  const entry = deleted.body.trashEntry;
+  const created = await call(rig.host, 'POST', 'folders', { path: 'trip' });
+  expect(created.status).toBe(201);
+  const editor = await openEditor(rig.url.replace(/^http/, 'ws'), 'trip-1/days/plan.md', true);
+  const restored = await call(
+    rig.host,
+    'POST',
+    `trash/${encodeURIComponent(entry.id)}/restore`,
+    {},
+  );
+  expect(restored.body.restoredPath).toBe('trip-1');
+  await expect.poll(() => editor.source.toString(), POLL).toBe(MOVED);
 });

@@ -125,6 +125,7 @@ interface StoreFileOpsCleanup {
 }
 
 export interface StoreFileOps {
+  readonly settleNewDocuments?: (names: readonly DocumentPath[]) => Promise<void>;
   readonly createDocumentWithContent?: (
     path: DocumentPath,
     attribution: DocMutationAttribution,
@@ -208,6 +209,12 @@ export function createStoreFileOps(
     return result;
   }
 
+  async function settleNewDocuments(names: readonly DocumentPath[]) {
+    for (const path of names) recentlyRemovedDocs?.delete(path);
+    if (names.length > 0)
+      await runCleanupStep('close-documents', names, () => cleanup.closeUnboundDestinations(names));
+  }
+
   async function closeAndDropDerived(
     removed: readonly DocDeleteEntry[],
     status: 'deleted-upstream' | 'renamed',
@@ -245,6 +252,7 @@ export function createStoreFileOps(
     ...(cleanup.admitContentPath === undefined
       ? {}
       : { admitContentPath: cleanup.admitContentPath }),
+    settleNewDocuments,
     settleExecCommit: (settlement) =>
       settleExecCommit(
         {
@@ -320,7 +328,7 @@ export function createStoreFileOps(
           authority,
         );
         if (result.ok) {
-          recentlyRemovedDocs?.delete(result.path);
+          await settleNewDocuments([result.path]);
           signalFiles([result.path]);
         }
         return result;
@@ -454,7 +462,7 @@ export function createStoreFileOps(
         const result = await restoreDeleted.call(registry, request);
         if (!result.ok || result.state === 'already-live') return result;
         const names = result.restored.map(({ path }) => path);
-        for (const path of names) recentlyRemovedDocs?.delete(path);
+        await settleNewDocuments(names);
         signalFiles(names);
         cleanup.signalComments();
         cleanup.signalContent(names);

@@ -146,8 +146,14 @@ export function createCatalogTrashOperations(
           throw restoreUnsettledProblem(error) ?? error;
         });
       if (!outcome.ok) throw restoreRefusal(outcome.reason);
-      if (outcome.state === 'restored')
+      await application.settleNewDocuments?.(
+        outcome.restoredDocs
+          .filter(({ id, path }) => application.docRegistry.idForPath(path) === id)
+          .map(({ path }) => path),
+      );
+      if (outcome.state === 'restored') {
         application.signal('files', directoryScopeOf([outcome.restoredPath]));
+      }
       return {
         entry: publicTrashEntry(outcome.entry),
         restoredPath: outcome.restoredPath,

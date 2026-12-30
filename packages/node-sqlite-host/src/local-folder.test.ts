@@ -69,7 +69,7 @@ import { createManualClock } from '../../server/src/watcher-clock.test-helper.ts
 import { installWatcherClock } from '../../server/src/watcher-clock.ts';
 import { documentPathOf } from './files-listing.test-helper.ts';
 import { holdFirstOpenCheck } from './first-open-window.test-helper.ts';
-import { fileActions } from './folder-host-rig.test-helper.ts';
+import { call, fileActions } from './folder-host-rig.test-helper.ts';
 import {
   type LocalFolderHost,
   type LocalFolderHostOptions,
@@ -660,6 +660,24 @@ test('a page the trash just took, one in an ignored folder, or one under brain s
     expect(parseAuthRejectionWire(await refusalOf(host, name)).kind, name).toBe('doc-deleted');
   expect(existsSync(join(box.folder, 'welcome.md'))).toBe(false);
   expect(existsSync(join(box.folder, '.openknowledge', 'templates', 'draft.md'))).toBe(false);
+});
+
+test('a page deleted again while its restore finishes is still refused as deleted', async () => {
+  const box = await sandbox();
+  let secondDelete: number | undefined;
+  const host = await boot(box, {
+    eraseHooks: {
+      pauseAfterCatalogRestore: async () => {
+        secondDelete = (await call(host, 'DELETE', `documents/${deleted.body.document.id}`)).status;
+      },
+    },
+  });
+  const deleted = await fileActions(host).delete({ kind: 'file', path: 'welcome.md' });
+  expect(deleted.status).toBe(200);
+  const path = `trash/${encodeURIComponent(deleted.body.trashEntry.id)}/restore`;
+  expect((await call(host, 'POST', path, {})).status).toBe(200);
+  expect(secondDelete).toBe(200);
+  expect(parseAuthRejectionWire(await refusalOf(host, 'welcome.md')).kind).toBe('doc-deleted');
 });
 
 test('another spelling of an existing page is refused rather than opened as a second, empty page', async () => {

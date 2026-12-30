@@ -2090,6 +2090,7 @@ export class LocalFileSync {
     if (this.#options.recordWatcherDecision !== undefined)
       this.#ingested.set(relPath, file.signature);
     this.#options.onNamespaceChange?.({ kind: 'created', path });
+    await retireUnboundResident(this.#options, path);
     return true;
   }
 
@@ -5082,15 +5083,14 @@ export class LocalFileSync {
         );
         if (typeof created === 'number') {
           operationsOnDisk.add(created);
-          const docId = storage.docRegistry.idForPath(documentPathOfFile(file.relPath));
+          const path = documentPathOfFile(file.relPath);
+          const docId = storage.docRegistry.idForPath(path);
           if (docId !== undefined)
             this.#options.outsideWrites?.rememberNewFile(file, { workspaceId, docId });
           ingest(file);
           accepted++;
-          this.#options.onNamespaceChange?.({
-            kind: 'created',
-            path: documentPathOfFile(file.relPath),
-          });
+          this.#options.onNamespaceChange?.({ kind: 'created', path });
+          await retireUnboundResident(this.#options, path);
         } else if (created === false) namespaceChanges.push(file.relPath);
         else claim(file.relPath, created);
         continue;

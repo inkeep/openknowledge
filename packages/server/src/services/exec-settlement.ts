@@ -104,11 +104,13 @@ export async function settleExecCommit(
         closeDocuments(renamedFrom, 'renamed', renamedSources),
       ),
     );
-  const renamedDestinations = renamedDestinationNames(renamed);
-  if (renamedDestinations.length > 0)
+  const created = new Set(settlement.created);
+  for (const { path } of settlement.ownedRetirements ?? []) created.delete(path);
+  const destinations = [...renamedDestinationNames(renamed), ...created];
+  if (destinations.length > 0)
     collect(
-      await runCleanupStep('close-documents', [...renamedDestinations], () =>
-        deps.closeUnboundDestinations(renamedDestinations),
+      await runCleanupStep('close-documents', destinations, () =>
+        deps.closeUnboundDestinations(destinations),
       ),
     );
   const closed = [...deleted, ...renamedFrom];
