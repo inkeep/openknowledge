@@ -717,7 +717,7 @@ export interface RequestChannels {
     result: undefined;
   };
   'ok:startup:renderer-marks': {
-    args: [marks: { pageListReadyMs: number; firstContentMs: number }];
+    args: [marks: { pageListReadyMs?: number; firstContentMs?: number }];
     result: undefined;
   };
   'ok:mcp-wiring:detected-editors': {

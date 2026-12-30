@@ -8,7 +8,12 @@ import {
 } from '@sentry/react';
 import { currentRoute } from '@/lib/app-route';
 import { isPagePath } from '@/lib/listed-entry';
-import { onFirstContent } from '@/lib/perf/startup-marks';
+import { onStartupMark, type StartupMark } from '@/lib/perf/startup-marks';
+
+const MEASUREMENTS = {
+  pageListReadyMs: 'ok.startup.page_list_ready',
+  firstContentMs: 'ok.startup.first_content',
+} as const satisfies Record<StartupMark, string>;
 
 function hiddenBeforeTracing(): boolean {
   return (
@@ -49,12 +54,11 @@ export function tracePageLoad(): void {
   );
   const pageLoad = getActiveSpan();
   if (!addressesPage || !pageLoad) return;
-  onFirstContent(({ pageListReadyMs, firstContentMs }) => {
-    afterBufferedEntries(() => {
-      const since = (epochMs: number) => epochMs - performance.timeOrigin;
-      setMeasurement('ok.startup.page_list_ready', since(pageListReadyMs), 'millisecond', pageLoad);
-      setMeasurement('ok.startup.first_content', since(firstContentMs), 'millisecond', pageLoad);
-      pageLoad.end(firstContentMs / 1000);
-    });
+  const seen: number[] = [];
+  onStartupMark((mark, atMs) => {
+    setMeasurement(MEASUREMENTS[mark], atMs - performance.timeOrigin, 'millisecond', pageLoad);
+    seen.push(atMs);
+    if (seen.length === Object.keys(MEASUREMENTS).length)
+      afterBufferedEntries(() => pageLoad.end(Math.max(...seen) / 1000));
   });
 }

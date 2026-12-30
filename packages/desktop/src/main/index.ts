@@ -1413,9 +1413,9 @@ function onFirstWindowShown(): void {
   waterfallDeadlineTimer.unref?.();
 }
 
-function ingestRendererStartupMarks(marks: RendererMarks): void {
-  startupWaterfall.ingestRendererMarks(marks);
-  if (firstWindowShown && startupWaterfall.canEmit) emitStartupWaterfall();
+function ingestRendererStartupMarks(pageId: number, marks: RendererMarks): void {
+  startupWaterfall.ingestRendererMarks(pageId, marks);
+  if (startupWaterfall.readyToEmit) emitStartupWaterfall();
 }
 
 let restoreRevealInactive = false;
@@ -5504,11 +5504,8 @@ async function registerIpcHandlers() {
     }
   });
 
-  handle('ok:startup:renderer-marks', async (_event, marks) => {
-    if (!Number.isFinite(marks?.pageListReadyMs) || !Number.isFinite(marks?.firstContentMs)) {
-      return undefined;
-    }
-    ingestRendererStartupMarks(marks);
+  handle('ok:startup:renderer-marks', async ({ sender }, marks) => {
+    ingestRendererStartupMarks(sender.id, marks);
     return undefined;
   });
 

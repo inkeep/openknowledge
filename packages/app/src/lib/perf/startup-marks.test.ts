@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { switchBrainScope } from '@/lib/brain-scope';
 import {
   __resetStartupMarksForTest,
   firstContent,
-  onFirstContent,
+  onStartupMark,
   pageListReady,
   type StartupMarks,
 } from './startup-marks';
@@ -25,17 +26,19 @@ test.for([
     name: 'the page list first',
     first: pageListReady,
     second: firstContent,
-    marks: { pageListReadyMs: LOADED_AT, firstContentMs: LOADED_AT + 40 },
+    alone: { pageListReadyMs: LOADED_AT },
+    both: { pageListReadyMs: LOADED_AT, firstContentMs: LOADED_AT + 40 },
   },
   {
     name: 'the page first',
     first: firstContent,
     second: pageListReady,
-    marks: { pageListReadyMs: LOADED_AT + 40, firstContentMs: LOADED_AT + 40 },
+    alone: { firstContentMs: LOADED_AT },
+    both: { pageListReadyMs: LOADED_AT + 40, firstContentMs: LOADED_AT },
   },
 ])(
-  '$name: the desktop app hears once, when both are there, and first content is the later of the two',
-  ({ first, second, marks }) => {
+  '$name: the desktop app hears each mark once, when it happens, with its own time',
+  ({ first, second, alone, both }) => {
     const reported: StartupMarks[] = [];
     vi.stubGlobal('window', {
       okDesktop: { startup: { reportMarks: (heard: StartupMarks) => reported.push(heard) } },
@@ -44,29 +47,56 @@ test.for([
     first();
     vi.setSystemTime(LOADED_AT + 40);
     first();
-    expect(reported).toEqual([]);
+    expect(reported).toEqual([alone]);
 
     second();
     vi.setSystemTime(LOADED_AT + 90);
     second();
     first();
-    expect(reported).toEqual([marks]);
+    expect(reported).toEqual([alone, both]);
   },
 );
 
-test('a listener hears the marks whether it subscribes before or after first content, with no desktop bridge', () => {
+test('a listener hears a mark whether it subscribes before or after it, with no desktop bridge', () => {
   const before = vi.fn();
   const after = vi.fn();
 
-  onFirstContent(before);
-  pageListReady();
-  expect(before).not.toHaveBeenCalled();
+  onStartupMark(before);
   firstContent();
+  expect(before.mock.calls).toEqual([['firstContentMs', LOADED_AT]]);
   vi.setSystemTime(LOADED_AT + 90);
-  firstContent();
-  onFirstContent(after);
+  onStartupMark(after);
+  pageListReady();
 
-  const marks = { pageListReadyMs: LOADED_AT, firstContentMs: LOADED_AT };
-  expect(before.mock.calls).toEqual([[marks]]);
-  expect(after.mock.calls).toEqual([[marks]]);
+  expect(after.mock.calls).toEqual([
+    ['firstContentMs', LOADED_AT],
+    ['pageListReadyMs', LOADED_AT + 90],
+  ]);
+});
+
+test('the text of a page whose editor depends on the page list counts once the list is there', () => {
+  const heard = vi.fn();
+  onStartupMark(heard);
+
+  firstContent({ waitsForPageList: true });
+  expect(heard).not.toHaveBeenCalled();
+  vi.setSystemTime(LOADED_AT + 90);
+  pageListReady();
+
+  expect(heard.mock.calls).toEqual([
+    ['pageListReadyMs', LOADED_AT + 90],
+    ['firstContentMs', LOADED_AT + 90],
+  ]);
+});
+
+test('a page that waits for the page list of one brain does not count when another brain has its list', () => {
+  const heard = vi.fn();
+  onStartupMark(heard);
+
+  firstContent({ waitsForPageList: true });
+  switchBrainScope({ brainPath: '/acme/notes' });
+  pageListReady();
+
+  expect(heard.mock.calls).toEqual([['pageListReadyMs', LOADED_AT]]);
+  switchBrainScope({ brainPath: null });
 });

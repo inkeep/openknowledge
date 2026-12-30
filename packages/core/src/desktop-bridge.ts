@@ -4204,7 +4204,7 @@ export interface OkDesktopBridge {
   };
 
   startup: {
-    reportMarks(marks: { pageListReadyMs: number; firstContentMs: number }): void;
+    reportMarks(marks: { pageListReadyMs?: number; firstContentMs?: number }): void;
   };
 
   sidebar: {

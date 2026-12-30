@@ -1721,7 +1721,7 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
   },
 
   startup: {
-    reportMarks: (marks: { pageListReadyMs: number; firstContentMs: number }) => {
+    reportMarks: (marks: { pageListReadyMs?: number; firstContentMs?: number }) => {
       invoke('ok:startup:renderer-marks', marks).catch(() => {});
     },
   },

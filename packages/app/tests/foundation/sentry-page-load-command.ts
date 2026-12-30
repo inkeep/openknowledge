@@ -209,6 +209,8 @@ async function reportPageLoad(
       await loadTracing();
     } else {
       await loadTracing();
+      evidence.phase = 'first content mark';
+      const text = await page.evaluate(() => window.__sentryPageLoadFixture.textArrives());
       evidence.phase = 'native long animation frame after tracing';
       await page.waitForFunction(() => window.__sentryPageLoadFixture.stall(), null, { timeout });
       evidence.phase = 'layout shift and resource entries';
@@ -217,8 +219,9 @@ async function reportPageLoad(
         null,
         { timeout },
       );
-      evidence.phase = 'first content marks';
-      marks = await page.evaluate(() => window.__sentryPageLoadFixture.reportFirstContent());
+      evidence.phase = 'page list mark';
+      const list = await page.evaluate(() => window.__sentryPageLoadFixture.pageListArrives());
+      marks = { ...text, ...list };
     }
     evidence.phase = 'page-load transaction envelope';
     await page.waitForFunction(() => window.__sentryPageLoadFixture.transactionReady(), null, {

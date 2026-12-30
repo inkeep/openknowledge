@@ -19,7 +19,7 @@ import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
 import { queryClient } from '@/lib/data/query-client';
-import { __resetStartupMarksForTest, firstContent, onFirstContent } from '@/lib/perf/startup-marks';
+import { __resetStartupMarksForTest, onStartupMark } from '@/lib/perf/startup-marks';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { documentItem, linkedAssetItem } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -292,13 +292,12 @@ function linkEditor(href: string): { editor: Editor; nodeId: string } {
   return { editor: created, nodeId };
 }
 
-test('a page opened by someone who can read it alone counts as shown once its text is there', () => {
+test('a page opened by someone who can read it alone waits for no page list', () => {
   __resetStartupMarksForTest();
-  const shown = vi.fn();
-  onFirstContent(shown);
+  const marked = vi.fn();
+  onStartupMark(marked);
   renderWithI18n(<Frame access={null}>Launch plan</Frame>);
-  firstContent();
-  expect(shown).toHaveBeenCalledOnce();
+  expect(marked.mock.calls).toEqual([['pageListReadyMs', expect.any(Number)]]);
 });
 
 function mountLink(access: FileAccess | null, href = 'f2-linked.md') {

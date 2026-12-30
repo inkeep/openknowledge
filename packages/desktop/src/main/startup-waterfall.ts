@@ -7,8 +7,8 @@ export type WaterfallPhase =
   | 'windowShown';
 
 export interface RendererMarks {
-  pageListReadyMs: number;
-  firstContentMs: number;
+  pageListReadyMs?: number;
+  firstContentMs?: number;
 }
 
 export interface WaterfallLogger {
@@ -36,6 +36,14 @@ function round(n: number): number {
   return Math.round(n);
 }
 
+function finite(ms: number | undefined): number | undefined {
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+function hasBothMarks({ pageListReadyMs, firstContentMs }: RendererMarks): boolean {
+  return pageListReadyMs !== undefined && firstContentMs !== undefined;
+}
+
 function delta(a: number | undefined, b: number | undefined): number | undefined {
   if (a === undefined || b === undefined) return undefined;
   return round(b - a);
@@ -48,7 +56,7 @@ const PHASE_SPANS: ReadonlyArray<{ name: string; from: WaterfallPhase; to: Water
 
 export class StartupWaterfall {
   private readonly marks = new Map<WaterfallPhase, number>();
-  private rendererMarks: RendererMarks | undefined;
+  private readonly rendererMarks = new Map<number, RendererMarks>();
   private emitted = false;
   otelEnabled: boolean;
   readonly flushDeadlineMs: number;
@@ -85,8 +93,17 @@ export class StartupWaterfall {
     } catch {}
   }
 
-  ingestRendererMarks(marks: RendererMarks): void {
-    this.rendererMarks = marks;
+  ingestRendererMarks(pageId: number, marks: RendererMarks): void {
+    const heard = this.rendererMarks.get(pageId);
+    this.rendererMarks.set(pageId, {
+      pageListReadyMs: finite(marks.pageListReadyMs) ?? heard?.pageListReadyMs,
+      firstContentMs: finite(marks.firstContentMs) ?? heard?.firstContentMs,
+    });
+  }
+
+  private get reportedPage(): RendererMarks {
+    const pages = [...this.rendererMarks.values()];
+    return pages.find(hasBothMarks) ?? pages[0] ?? {};
   }
 
   get canEmit(): boolean {
@@ -94,7 +111,7 @@ export class StartupWaterfall {
   }
 
   get readyToEmit(): boolean {
-    return this.canEmit && this.rendererMarks !== undefined;
+    return this.canEmit && hasBothMarks(this.reportedPage);
   }
 
   buildPayload(): WaterfallPayload {
@@ -110,10 +127,12 @@ export class StartupWaterfall {
       otelEnabled: this.otelEnabled,
     };
 
-    if (this.rendererMarks && appReady !== undefined) {
-      payload.rendererPageListMs = round(this.rendererMarks.pageListReadyMs - appReady);
-      payload.rendererFirstContentMs = round(this.rendererMarks.firstContentMs - appReady);
-      payload.totalLaunchToFirstContentMs = round(this.rendererMarks.firstContentMs - appReady);
+    const { pageListReadyMs, firstContentMs } = this.reportedPage;
+    if (appReady !== undefined && pageListReadyMs !== undefined)
+      payload.rendererPageListMs = round(pageListReadyMs - appReady);
+    if (appReady !== undefined && firstContentMs !== undefined) {
+      payload.rendererFirstContentMs = round(firstContentMs - appReady);
+      payload.totalLaunchToFirstContentMs = round(firstContentMs - appReady);
     }
 
     return payload;

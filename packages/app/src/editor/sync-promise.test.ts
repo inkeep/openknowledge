@@ -17,7 +17,7 @@ import {
 } from '../lib/perf/otel-spans';
 import {
   __resetStartupMarksForTest,
-  onFirstContent,
+  onStartupMark,
   pageListReady,
 } from '../lib/perf/startup-marks';
 import { SyncCapacityError } from './document-refusals';
@@ -143,17 +143,34 @@ describe('a page opening', () => {
     __resetStartupMarksForTest();
     onTestFinished(__resetStartupMarksForTest);
     const reported = vi.fn();
-    onFirstContent(reported);
-    pageListReady();
+    onStartupMark(reported);
     const provider = openProvider('warm');
     provider.synced = true;
 
     const opening = syncPromise('warm', provider);
 
     expect(syncPromiseHasResolved('warm')).toBe(true);
-    expect(reported).toHaveBeenCalledTimes(1);
+    expect(reported.mock.calls).toEqual([['firstContentMs', expect.any(Number)]]);
     await expect(opening).resolves.toBeUndefined();
     expect(syncPromise('warm', provider)).toBe(opening);
+  });
+
+  test('reports first content for a Makefile only once the page list says which editor opens it', () => {
+    __resetStartupMarksForTest();
+    onTestFinished(__resetStartupMarksForTest);
+    const reported = vi.fn();
+    onStartupMark(reported);
+    const provider = openProvider('Makefile');
+    provider.synced = true;
+
+    void syncPromise('Makefile', provider);
+    expect(reported).not.toHaveBeenCalled();
+    pageListReady();
+
+    expect(reported.mock.calls.map(([mark]) => mark)).toEqual([
+      'pageListReadyMs',
+      'firstContentMs',
+    ]);
   });
 
   test('opens on its synced replacement after a stale render of the retired connection', async () => {

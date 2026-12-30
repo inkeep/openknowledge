@@ -9,7 +9,7 @@ import {
 beforeAll(() => commands.sentryPageLoad('prepare'));
 afterAll(() => commands.sentryPageLoad('dispose'));
 
-test('reports the page load and a later error to Sentry with their timings and breadcrumbs, and no page name', async () => {
+test('reports a page load whose text comes before its page list, and a later error, with their timings, stalls and breadcrumbs, and no page name', async () => {
   const report = await commands.sentryPageLoad('after-tracing');
   expect(report.largestPaintSeen).toBe(true);
   expect(report.stallSeen).toBe(true);
@@ -27,6 +27,10 @@ test('reports the page load and a later error to Sentry with their timings and b
     expect(pageLoad.measurements?.[name]?.value).toBeGreaterThanOrEqual(report.beforeMarks - 5);
     expect(pageLoad.measurements?.[name]?.value).toBeLessThanOrEqual(report.afterMarks + 5);
   }
+  const markedAt = (name: string) => pageLoad.measurements?.[name]?.value ?? Number.NaN;
+  const pageListAt = markedAt('ok.startup.page_list_ready');
+  expect(markedAt('ok.startup.first_content')).toBeLessThan(pageListAt);
+  expect(pageLoad.timestamp * 1000).toBeCloseTo(report.timeOrigin + pageListAt, -1);
   expect(pageLoad.spans.map((span) => span.op)).toContain('ui.long_animation_frame');
 
   const [errorEvent, syncError] = sentErrors(report.envelopes);

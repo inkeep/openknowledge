@@ -1,5 +1,6 @@
 import type { HocuspocusProvider, onCloseParameters } from '@hocuspocus/provider';
 import { COLLABORATION_REJECTION } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { isTextDocumentBareName } from '@inkeep/openknowledge-core/constants/code-languages';
 import {
   appUpdateRequiredForShownBrain,
   subscribeAppUpdateRequired,
@@ -430,7 +431,7 @@ function resolveFromLocalCopy(documentPath: string): boolean {
   detach(entry);
   if (!hasPendingEntries()) uninstallVisibilityHandler();
   entry.resolve();
-  firstContent();
+  firstContent({ waitsForPageList: isTextDocumentBareName(documentPath) });
   if (mountId !== undefined) finalizeColdMountSpan(mountId);
   return true;
 }
@@ -575,7 +576,7 @@ function activeSyncPromise(documentPath: string, provider: HocuspocusProvider): 
     mark('ok/sync/create', { documentPath, mountId: getMountId(documentPath), warm: true });
     const promise = Promise.resolve();
     cache.set(documentPath, makeSentinelEntry(promise, provider));
-    firstContent();
+    firstContent({ waitsForPageList: isTextDocumentBareName(documentPath) });
     return promise;
   }
 
@@ -623,7 +624,7 @@ function activeSyncPromise(documentPath: string, provider: HocuspocusProvider): 
     mark('ok/sync/resolve', { documentPath, mountId: warmMountId, elapsedMs: 0, warm: true });
     const promise = Promise.resolve();
     cache.set(documentPath, makeSentinelEntry(promise, provider));
-    firstContent();
+    firstContent({ waitsForPageList: isTextDocumentBareName(documentPath) });
     return promise;
   }
 
@@ -649,7 +650,7 @@ function activeSyncPromise(documentPath: string, provider: HocuspocusProvider): 
     detach(entry);
     if (!hasPendingEntries()) uninstallVisibilityHandler();
     entry.resolve();
-    firstContent();
+    firstContent({ waitsForPageList: isTextDocumentBareName(documentPath) });
     if (coldMountId !== undefined) {
       const nowMs = Date.now();
       emitColdMountChild(

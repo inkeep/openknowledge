@@ -20,6 +20,7 @@ function captureLogger(): CaptureLogger {
   };
 }
 
+const PAGE = 1;
 const RENDERER_MARKS: RendererMarks = {
   pageListReadyMs: 1000,
   firstContentMs: 1200,
@@ -77,12 +78,69 @@ describe('StartupWaterfall', () => {
   test('renderer marks are reported relative to appReady', () => {
     const w = new StartupWaterfall({ otelEnabled: false });
     w.mark('appReady', 800);
-    w.ingestRendererMarks(RENDERER_MARKS);
+    w.ingestRendererMarks(PAGE, RENDERER_MARKS);
     w.mark('windowShown', 1300);
     const p = w.buildPayload();
     expect(p.rendererPageListMs).toBe(200);
     expect(p.rendererFirstContentMs).toBe(400);
     expect(p.totalLaunchToFirstContentMs).toBe(400);
+  });
+
+  test('a first content that came without a page list is reported, and does not wait for it', () => {
+    const w = new StartupWaterfall({ otelEnabled: false });
+    w.mark('appReady', 800);
+    w.ingestRendererMarks(PAGE, { firstContentMs: 1200 });
+    w.mark('windowShown', 1300);
+    expect(w.readyToEmit).toBe(false);
+    const p = w.buildPayload();
+    expect(p.rendererFirstContentMs).toBe(400);
+    expect(p.rendererPageListMs).toBeUndefined();
+
+    w.ingestRendererMarks(PAGE, { firstContentMs: 1200, pageListReadyMs: 1900 });
+    expect(w.readyToEmit).toBe(true);
+    expect(w.buildPayload().rendererPageListMs).toBe(1100);
+  });
+
+  test('two restored windows are not mixed into one start: the first with both times is reported', () => {
+    const w = new StartupWaterfall({ otelEnabled: false });
+    w.mark('appReady', 800);
+    w.mark('windowShown', 1000);
+    w.ingestRendererMarks(1, { firstContentMs: 1200 });
+    w.ingestRendererMarks(2, { pageListReadyMs: 1300 });
+    expect(w.readyToEmit).toBe(false);
+    expect(w.buildPayload()).toMatchObject({ rendererFirstContentMs: 400 });
+    expect(w.buildPayload().rendererPageListMs).toBeUndefined();
+
+    w.ingestRendererMarks(2, { pageListReadyMs: 1300, firstContentMs: 1500 });
+    expect(w.readyToEmit).toBe(true);
+    expect(w.emit(captureLogger())).toMatchObject({
+      rendererPageListMs: 500,
+      rendererFirstContentMs: 700,
+    });
+  });
+
+  test('a start whose page list has not come by the deadline is reported with its text alone', () => {
+    const w = new StartupWaterfall({ otelEnabled: false });
+    w.mark('appReady', 800);
+    w.mark('windowShown', 1000);
+    w.ingestRendererMarks(1, { firstContentMs: 1200 });
+    const reported = w.emit(captureLogger());
+    expect(reported).toMatchObject({ rendererFirstContentMs: 400 });
+    expect(reported?.rendererPageListMs).toBeUndefined();
+  });
+
+  test('a mark that is not a time is ignored', () => {
+    const w = new StartupWaterfall({ otelEnabled: false });
+    w.mark('appReady', 800);
+    w.ingestRendererMarks(PAGE, RENDERER_MARKS);
+    w.ingestRendererMarks(PAGE, {
+      firstContentMs: Number.NaN,
+      pageListReadyMs: Number.POSITIVE_INFINITY,
+    });
+    expect(w.buildPayload()).toMatchObject({
+      rendererPageListMs: 200,
+      rendererFirstContentMs: 400,
+    });
   });
 
   test('emit fires once and only after windowShown', () => {
@@ -105,7 +163,7 @@ describe('StartupWaterfall', () => {
   test('readyToEmit requires window-shown + the renderer marks', () => {
     const w = new StartupWaterfall({ otelEnabled: false });
     w.mark('appReady', 0);
-    w.ingestRendererMarks(RENDERER_MARKS);
+    w.ingestRendererMarks(PAGE, RENDERER_MARKS);
     expect(w.readyToEmit).toBe(false);
     w.mark('windowShown', 100);
     expect(w.readyToEmit).toBe(true);

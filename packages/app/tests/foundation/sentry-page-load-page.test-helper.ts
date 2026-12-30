@@ -128,6 +128,17 @@ function reportFirstContent(): Pick<SentryPageLoadReport, 'beforeMarks' | 'after
   return { beforeMarks, afterMarks };
 }
 
+function textArrives(): Pick<SentryPageLoadReport, 'beforeMarks'> {
+  const beforeMarks = performance.now();
+  firstContent();
+  return { beforeMarks };
+}
+
+function pageListArrives(): Pick<SentryPageLoadReport, 'afterMarks'> {
+  pageListReady();
+  return { afterMarks: performance.now() };
+}
+
 function prepareClickAndNavigation(): { x: number; y: number } {
   for (const folder of ['web', 'production', 'api']) {
     history.pushState(null, '', `${location.pathname}${hashFromFolderPath(folder)}`);
@@ -176,6 +187,8 @@ const fixture = {
   tracingReady,
   shiftParagraphAndLoadResources,
   reportFirstContent,
+  textArrives,
+  pageListArrives,
   transactionReady: () => sentTransactions(sentryPageLoadEnvelopes).length === 1,
   prepareClickAndNavigation,
   captureErrors,

@@ -1,64 +1,60 @@
+import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { mark } from './index';
 
 export type StartupMarks = Parameters<
   NonNullable<Window['okDesktop']>['startup']['reportMarks']
 >[0];
+export type StartupMark = keyof StartupMarks;
+type StartupMarkListener = (mark: StartupMark, atMs: number) => void;
 
-let pageListReadyAt: number | undefined;
-let activeDocSyncedAt: number | undefined;
-let reported = false;
-let firstContentListener: ((marks: StartupMarks) => void) | undefined;
+const LABEL = { firstContentMs: 'first content', pageListReadyMs: 'page list' } as const;
 
-function startupMarks(): StartupMarks | undefined {
-  if (pageListReadyAt === undefined || activeDocSyncedAt === undefined) return undefined;
-  return {
-    pageListReadyMs: pageListReadyAt,
-    firstContentMs: Math.max(pageListReadyAt, activeDocSyncedAt),
-  };
-}
+// precedent #project-scope-as-one-unit app-wide: when this page's text and page list were first ready, once per page load whatever brain is shown.
+let marks: StartupMarks = {};
+let textWaitsForPageList = false;
+let startupMarkListener: StartupMarkListener | undefined;
 
-export function onFirstContent(listener: (marks: StartupMarks) => void): void {
-  const marks = reported ? startupMarks() : undefined;
-  if (marks) {
-    listener(marks);
-    return;
+registerBrainScopeReset(() => {
+  textWaitsForPageList = false;
+});
+
+export function onStartupMark(listener: StartupMarkListener): void {
+  startupMarkListener = listener;
+  for (const name of ['pageListReadyMs', 'firstContentMs'] as const) {
+    const atMs = marks[name];
+    if (atMs !== undefined) listener(name, atMs);
   }
-  firstContentListener = listener;
 }
 
-function maybeReport(): void {
-  if (reported) return;
-  const marks = startupMarks();
-  if (!marks) return;
-  reported = true;
+function note(name: StartupMark): void {
+  const atMs = Date.now();
+  marks = { ...marks, [name]: atMs };
   console.info(
-    `[startup] first content ${Math.round(marks.firstContentMs - performance.timeOrigin)}ms after the page loaded (page list ${Math.round(marks.pageListReadyMs - performance.timeOrigin)}ms)`,
+    `[startup] ${LABEL[name]} ${Math.round(atMs - performance.timeOrigin)}ms after the page loaded`,
   );
-
-  const reportMarks =
-    typeof window !== 'undefined' ? window.okDesktop?.startup?.reportMarks : undefined;
-  reportMarks?.(marks);
-  firstContentListener?.(marks);
-  firstContentListener = undefined;
+  if (typeof window !== 'undefined') window.okDesktop?.startup?.reportMarks(marks);
+  startupMarkListener?.(name, atMs);
 }
 
 export function pageListReady(): void {
-  if (pageListReadyAt !== undefined) return;
-  pageListReadyAt = Date.now();
+  if (marks.pageListReadyMs !== undefined) return;
   mark('ok/startup/page-list-ready');
-  maybeReport();
+  note('pageListReadyMs');
+  if (textWaitsForPageList) firstContent();
 }
 
-export function firstContent(): void {
-  if (activeDocSyncedAt !== undefined) return;
-  activeDocSyncedAt = Date.now();
+export function firstContent({ waitsForPageList = false } = {}): void {
+  if (marks.firstContentMs !== undefined) return;
+  if (waitsForPageList && marks.pageListReadyMs === undefined) {
+    textWaitsForPageList = true;
+    return;
+  }
   mark('ok/startup/first-content');
-  maybeReport();
+  note('firstContentMs');
 }
 
 export function __resetStartupMarksForTest(): void {
-  pageListReadyAt = undefined;
-  activeDocSyncedAt = undefined;
-  reported = false;
-  firstContentListener = undefined;
+  marks = {};
+  textWaitsForPageList = false;
+  startupMarkListener = undefined;
 }
