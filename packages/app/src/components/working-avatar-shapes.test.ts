@@ -3,14 +3,12 @@ import { describe, expect, test } from 'vitest';
 import { MASCOT_OUTLINE_PATH } from './mascot-outline';
 import {
   buildMorphedPath,
-  buildShapeLibrary,
-  EYE_OFFSET_Y,
   ease,
-  FALLBACK_SKIN_PATH,
-  FALLBACK_STROKE_WIDTH,
+  MORPH_SOURCE,
   morphFrameAt,
   POSE_SEQUENCE,
-  SHAPE,
+  RESTING_PATH,
+  STROKE_WIDTH,
   toMorphSource,
 } from './working-avatar-shapes';
 
@@ -58,17 +56,18 @@ describe('ease', () => {
 
 describe('POSE_SEQUENCE', () => {
   test('starts and ends at home so the loop closes seamlessly', () => {
-    expect(POSE_SEQUENCE[0]).toBe(SHAPE.blobby);
-    expect(POSE_SEQUENCE.at(-1)).toBe(SHAPE.blobby);
+    expect(POSE_SEQUENCE[0].path).toBe(RESTING_PATH);
+    expect(POSE_SEQUENCE.at(-1)).toEqual(POSE_SEQUENCE[0]);
   });
 
-  test('only names poses the library actually builds', () => {
-    const built = Object.values(SHAPE);
-    for (const pose of POSE_SEQUENCE) expect(built).toContain(pose);
+  test('every pose can be drawn with the same path commands', () => {
+    for (const [index, pose] of POSE_SEQUENCE.entries()) {
+      expect(buildMorphedPath(MORPH_SOURCE.fragments, MORPH_SOURCE.numbers[index])).toBe(pose.path);
+    }
   });
 
-  test('every pose carrying an eye offset lifts the face rather than dropping it', () => {
-    for (const offset of Object.values(EYE_OFFSET_Y)) expect(offset).toBeLessThan(0);
+  test('only the comma lifts the face', () => {
+    expect(POSE_SEQUENCE.map((pose) => pose.eyeOffsetY)).toEqual([0, 0, 0, 0, -2.9, 0, 0, 0]);
   });
 });
 
@@ -96,30 +95,21 @@ describe('morph source', () => {
   });
 });
 
-describe('buildShapeLibrary', () => {
-  test('reports unavailability rather than throwing when paths cannot be measured', () => {
-    expect(buildShapeLibrary()).toBeNull();
+describe('resting pose', () => {
+  test('the resting pose is a closed path the morph engine can parse', () => {
+    expect(RESTING_PATH.endsWith('Z')).toBe(true);
+    expect(MORPH_SOURCE.numbers[0]).toHaveLength(40 * 6 + 2);
   });
 
-  test('the static fallback pose is a closed path the morph engine can parse', () => {
-    const source = toMorphSource([FALLBACK_SKIN_PATH]);
-    expect(FALLBACK_SKIN_PATH.endsWith('Z')).toBe(true);
-    expect(source.numbers[0]).toHaveLength(40 * 6 + 2);
-  });
-});
-
-describe('frozen fallback pose', () => {
-  test('the outline the fallback pose was traced from has not moved', () => {
+  test('the outline the resting pose was traced from has not moved', () => {
     const digest = createHash('sha256').update(MASCOT_OUTLINE_PATH).digest('hex').slice(0, 16);
     expect(
       digest,
-      'MASCOT_OUTLINE_PATH changed. Regenerate FALLBACK_SKIN_PATH and FALLBACK_STROKE_WIDTH ' +
-        'by running buildShapeLibrary() in a browser and taking paths[SHAPE.blobby] and ' +
-        'strokeWidth, then update this digest.',
+      'MASCOT_OUTLINE_PATH changed. Check the resting pose and stroke width before updating this digest.',
     ).toBe('abc881bcf4959fe4');
   });
 
-  test('the fallback stroke width is the weight the pose was traced at', () => {
-    expect(FALLBACK_STROKE_WIDTH).toBeCloseTo(2.26, 2);
+  test('the stroke width is the weight the pose was traced at', () => {
+    expect(STROKE_WIDTH).toBeCloseTo(2.26, 2);
   });
 });

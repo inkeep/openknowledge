@@ -5,14 +5,12 @@ import { subscribeToMorphClock } from './working-avatar-driver';
 import {
   buildMorphedPath,
   EYE,
-  EYE_OFFSET_Y,
-  FALLBACK_SKIN_PATH,
-  FALLBACK_STROKE_WIDTH,
-  getShapeLibrary,
   MORPH_CYCLE_SECONDS,
+  MORPH_SOURCE,
   morphFrameAt,
   POSE_SEQUENCE,
-  toMorphSource,
+  RESTING_PATH,
+  STROKE_WIDTH,
 } from './working-avatar-shapes';
 
 const MARK_SIZE = 20;
@@ -42,16 +40,11 @@ export function WorkingAvatar({
     const skin = skinRef.current;
     if (skin === null) return;
     if (reducedMotion) {
-      skin.setAttribute('d', FALLBACK_SKIN_PATH);
-      skin.setAttribute('stroke-width', String(FALLBACK_STROKE_WIDTH));
+      skin.setAttribute('d', RESTING_PATH);
       eyesRef.current?.removeAttribute('transform');
       return;
     }
-    const library = getShapeLibrary();
-    if (library === null) return;
 
-    skin.setAttribute('stroke-width', library.strokeWidth.toFixed(2));
-    const source = toMorphSource(library.paths);
     let lastEyeOffset = Number.NaN;
     let lastPath = '';
 
@@ -62,10 +55,10 @@ export function WorkingAvatar({
         MORPH_CYCLE_SECONDS,
         true,
       );
-      const a = source.numbers[POSE_SEQUENCE[from]];
-      const b = source.numbers[POSE_SEQUENCE[to]];
+      const a = MORPH_SOURCE.numbers[from];
+      const b = MORPH_SOURCE.numbers[to];
       const values = a.map((n, i) => n + (b[i] - n) * t);
-      const path = buildMorphedPath(source.fragments, values);
+      const path = buildMorphedPath(MORPH_SOURCE.fragments, values);
       if (path !== lastPath) {
         lastPath = path;
         skin.setAttribute('d', path);
@@ -73,8 +66,8 @@ export function WorkingAvatar({
 
       const eyes = eyesRef.current;
       if (eyes === null) return;
-      const fromOffset = EYE_OFFSET_Y[POSE_SEQUENCE[from]] ?? 0;
-      const toOffset = EYE_OFFSET_Y[POSE_SEQUENCE[to]] ?? 0;
+      const fromOffset = POSE_SEQUENCE[from].eyeOffsetY;
+      const toOffset = POSE_SEQUENCE[to].eyeOffsetY;
       const dy = fromOffset + (toOffset - fromOffset) * t;
       if (dy === lastEyeOffset) return;
       lastEyeOffset = dy;
@@ -96,10 +89,10 @@ export function WorkingAvatar({
           <g className="ok-working-group">
             <path
               ref={skinRef}
-              d={FALLBACK_SKIN_PATH}
+              d={RESTING_PATH}
               fill="none"
               stroke="currentColor"
-              strokeWidth={FALLBACK_STROKE_WIDTH}
+              strokeWidth={STROKE_WIDTH}
               strokeLinejoin="round"
               strokeLinecap="round"
             />

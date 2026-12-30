@@ -1,333 +1,286 @@
-const POINTS = 40;
-
-const CX = 15;
-const CY = 15;
-
-const R = 12.4;
-
-import { MASCOT_OUTLINE_PATH } from './mascot-outline';
-
 type Point = [number, number];
 
-export const SHAPE = {
-  blobby: 0,
-  triangle: 1,
-  square: 2,
-  sparkle: 3,
-  pentagon: 4,
-  hexagon: 5,
-  dot: 6,
-  star5: 7,
-  clover: 8,
-  star6: 9,
-  scallop: 10,
-  comma: 11,
-  diamond: 12,
-  cloud: 13,
-} as const;
-
-export interface ShapeLibrary {
-  paths: string[];
-  strokeWidth: number;
-}
-
-export const FALLBACK_SKIN_PATH =
+export const RESTING_PATH =
   'M15.34 2.91C15.96 2.77 16.69 2.65 17.33 2.63C17.97 2.62 18.72 2.71 19.36 2.84C20.00 2.97 20.79 3.10 21.33 3.44C21.88 3.79 22.38 4.46 22.75 5.01C23.12 5.56 23.42 6.30 23.66 6.89C23.90 7.49 24.06 8.18 24.26 8.73C24.45 9.28 24.66 9.84 24.89 10.34C25.12 10.84 25.39 11.36 25.68 11.85C25.97 12.34 26.46 12.87 26.71 13.41C26.96 13.94 27.12 14.61 27.26 15.21C27.39 15.80 27.54 16.52 27.55 17.14C27.56 17.76 27.43 18.47 27.30 19.09C27.16 19.71 26.99 20.43 26.72 21.01C26.46 21.58 26.05 22.20 25.64 22.69C25.22 23.17 24.65 23.63 24.15 24.02C23.66 24.41 23.09 24.82 22.55 25.14C22.02 25.45 21.39 25.74 20.84 25.99C20.28 26.25 19.65 26.52 19.08 26.70C18.50 26.89 17.83 27.05 17.23 27.15C16.63 27.26 15.95 27.34 15.34 27.37C14.73 27.39 14.03 27.40 13.42 27.33C12.81 27.26 12.12 27.10 11.54 26.92C10.95 26.73 10.30 26.47 9.75 26.18C9.20 25.90 8.62 25.51 8.11 25.15C7.61 24.80 7.06 24.37 6.60 23.94C6.15 23.52 5.68 23.00 5.28 22.52C4.89 22.03 4.47 21.45 4.13 20.92C3.79 20.38 3.41 19.75 3.16 19.16C2.91 18.57 2.68 17.86 2.56 17.23C2.45 16.60 2.42 15.85 2.45 15.21C2.48 14.56 2.60 13.83 2.76 13.22C2.93 12.60 3.18 11.91 3.47 11.35C3.77 10.80 4.24 10.23 4.63 9.75C5.01 9.27 5.45 8.74 5.89 8.34C6.34 7.95 6.93 7.61 7.40 7.27C7.88 6.94 8.38 6.57 8.83 6.25C9.29 5.93 9.79 5.56 10.27 5.25C10.75 4.95 11.29 4.61 11.81 4.33C12.32 4.05 12.92 3.74 13.49 3.52C14.05 3.29 14.73 3.05 15.34 2.91Z';
 
-export const FALLBACK_STROKE_WIDTH = 2.26;
+export const STROKE_WIDTH = 2.26;
 
 export const MORPH_CYCLE_SECONDS = 8.4;
 
-const COMMA_OUTLINE =
-  'M76.4805 11.041C99.1124 7.04848 118.186 8.33731 134.31 14.4102C150.369 20.4588 164.177 31.5065 175.929 48.1846L176.446 48.9199C187.179 64.5695 195.653 90.2797 191.323 112.539C186.344 138.13 169.219 160.474 150.105 178.107C131.113 195.629 111.037 207.691 101.728 212.842C98.3779 214.693 93.3915 217.316 88.0508 217.316C85.74 217.316 83.6583 216.814 81.7607 215.855L81.3838 215.658C75.1451 212.251 73.9381 205.91 73.376 198.68L73.2705 197.222C72.953 192.5 72.5095 188.039 71.1416 184.247C69.5395 179.806 66.852 176.673 63.1406 174.227L63.1377 174.225C41.2846 159.832 21.8495 144.226 13.3828 121.439L13.3818 121.438L13.0146 120.427C5.46004 99.1404 7.95139 74.5467 20.4404 52.7568L20.4414 52.7549C33.2945 30.3176 54.4303 14.925 76.4785 11.041H76.4805Z';
-
 function smoothPath(p: Point[]): string {
   const tangent = (i: number): Point => {
-    const a = p[(i - 1 + POINTS) % POINTS];
-    const b = p[(i + 1) % POINTS];
+    const a = p[(i - 1 + p.length) % p.length];
+    const b = p[(i + 1) % p.length];
     return [(b[0] - a[0]) * 0.16, (b[1] - a[1]) * 0.16];
   };
   let out = `M${p[0][0].toFixed(2)} ${p[0][1].toFixed(2)}`;
-  for (let i = 0; i < POINTS; i++) {
+  for (let i = 0; i < p.length; i++) {
     const a = p[i];
-    const b = p[(i + 1) % POINTS];
+    const b = p[(i + 1) % p.length];
     const ta = tangent(i);
-    const tb = tangent((i + 1) % POINTS);
+    const tb = tangent((i + 1) % p.length);
     out += `C${(a[0] + ta[0]).toFixed(2)} ${(a[1] + ta[1]).toFixed(2)} ${(b[0] - tb[0]).toFixed(2)} ${(b[1] - tb[1]).toFixed(2)} ${b[0].toFixed(2)} ${b[1].toFixed(2)}`;
   }
   return `${out}Z`;
 }
 
-function normalize(p: Point[], target: number): Point[] {
-  const xs = p.map((q) => q[0]);
-  const ys = p.map((q) => q[1]);
-  const x0 = Math.min(...xs);
-  const x1 = Math.max(...xs);
-  const y0 = Math.min(...ys);
-  const y1 = Math.max(...ys);
-  const scale = (target * 2) / Math.max(x1 - x0, y1 - y0);
-  return p.map((q) => [CX + (q[0] - (x0 + x1) / 2) * scale, CY + (q[1] - (y0 + y1) / 2) * scale]);
-}
+const TRIANGLE = smoothPath([
+  [12.74, 5.39],
+  [14.154, 5.035],
+  [15.6, 5.1],
+  [16.98501, 5.46],
+  [18.28, 6.033],
+  [19.22, 6.98],
+  [19.844, 8.21],
+  [20.46, 9.484],
+  [21.024, 10.81],
+  [21.547, 12.142],
+  [22.07, 13.445],
+  [22.67, 14.725],
+  [23.38, 16.024],
+  [24.18, 17.383],
+  [24.38, 18.86],
+  [23.87, 20.263],
+  [22.894, 21.39],
+  [21.59, 22.14],
+  [20.143, 22.47],
+  [18.68, 22.14],
+  [17.34, 21.9744],
+  [16.036, 21.958],
+  [14.682, 22.017],
+  [13.253, 22.06],
+  [11.78, 22.03],
+  [10.315, 21.92],
+  [8.86, 21.7753],
+  [7.5, 21.389],
+  [6.44, 20.367],
+  [5.614, 19.14],
+  [5.14, 17.731],
+  [5.131, 16.235],
+  [6.05, 14.9752],
+  [7.166, 13.84],
+  [8.2, 12.783],
+  [9.077, 11.736],
+  [9.81, 10.616],
+  [10.467, 9.37],
+  [11.15, 8.017],
+  [11.905, 6.65],
+]);
 
-function relax(p: Point[], passes: number, strength: number): Point[] {
-  let out = p;
-  for (let s = 0; s < passes; s++) {
-    const prev = out;
-    out = prev.map((q, i): Point => {
-      const a = prev[(i - 1 + POINTS) % POINTS];
-      const b = prev[(i + 1) % POINTS];
-      return [
-        q[0] * (1 - strength) + ((a[0] + b[0]) / 2) * strength,
-        q[1] * (1 - strength) + ((a[1] + b[1]) / 2) * strength,
-      ];
-    });
-  }
-  return out;
-}
+const SQUARE = smoothPath([
+  [11.19, 6.317],
+  [12.44, 5.507],
+  [13.86, 4.985],
+  [15.37, 4.8404],
+  [16.85, 5.1588],
+  [18.165, 5.94],
+  [19.23, 7.04],
+  [20.275, 8.1247],
+  [21.404, 9.1135],
+  [22.68, 10.05],
+  [24.09, 11.009],
+  [25.348, 12.21],
+  [26.059, 13.74],
+  [26.068, 15.401],
+  [25.413, 16.959],
+  [24.3, 18.25],
+  [22.996, 19.25],
+  [21.84, 20.245],
+  [20.81, 21.322],
+  [19.824, 22.48],
+  [18.803, 23.66],
+  [17.5952, 24.626],
+  [16.156, 25.144],
+  [14.629, 25.23],
+  [13.13, 24.95],
+  [11.7353, 24.3455],
+  [10.51, 23.44],
+  [9.311, 22.4152],
+  [8.171, 21.277],
+  [7.158, 20.06],
+  [6.27, 18.833],
+  [5.59, 17.537],
+  [5.165, 16.12],
+  [4.95, 14.64],
+  [5, 13.118],
+  [5.45, 11.663],
+  [6.36, 10.405],
+  [7.4947, 9.242],
+  [8.74, 8.19],
+  [9.995, 7.24],
+]);
 
-function createProbe(): SVGPathElement | null {
-  if (typeof document === 'undefined') return null;
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('width', '0');
-  svg.setAttribute('height', '0');
-  svg.style.position = 'absolute';
-  svg.style.visibility = 'hidden';
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  svg.appendChild(path);
-  document.body.appendChild(svg);
-  if (typeof path.getTotalLength !== 'function' || typeof path.getPointAtLength !== 'function') {
-    svg.remove();
-    return null;
-  }
-  try {
-    path.setAttribute('d', 'M0 0L1 0');
-    path.getPointAtLength(0);
-  } catch {
-    svg.remove();
-    return null;
-  }
-  return path;
-}
+const SPARKLE = smoothPath([
+  [15, -0.587],
+  [15.706, 1.847],
+  [16.35, 4.33],
+  [17.194, 6.6147],
+  [18.32, 8.576],
+  [19.7947, 10.205],
+  [21.67, 11.5512],
+  [23.9154, 12.667],
+  [26.36503, 13.5597],
+  [28.77, 14.26],
+  [30.86, 15],
+  [28.25, 15.71],
+  [25.741, 16.36],
+  [23.53, 17.23],
+  [21.63, 18.43],
+  [19.976, 19.976],
+  [18.54, 21.85],
+  [17.34, 23.93],
+  [16.41, 26.106],
+  [15.713, 28.2946],
+  [15, 30.466],
+  [14.285, 28.32],
+  [13.58, 26.19498],
+  [12.62, 24.096],
+  [11.363, 22.036],
+  [9.89, 20.11],
+  [8.29, 18.466],
+  [6.63, 17.19],
+  [4.837, 16.288],
+  [2.77, 15.656],
+  [0.39, 15],
+  [2.01, 14.303],
+  [3.82, 13.583],
+  [5.813, 12.596],
+  [7.856, 11.307],
+  [9.763, 9.76],
+  [11.38, 7.994],
+  [12.65, 6.018],
+  [13.59, 3.85],
+  [14.28, 1.57],
+]);
 
-function makeBuilders(probe: SVGPathElement) {
-  function sample(d: string, count: number): Point[] {
-    probe.setAttribute('d', d);
-    const length = probe.getTotalLength();
-    const out: Point[] = [];
-    for (let i = 0; i < count; i++) {
-      const q = probe.getPointAtLength((length * i) / count);
-      out.push([q.x, q.y]);
-    }
-    return out;
-  }
+const COMMA = smoothPath([
+  [11.836, 1.65],
+  [13.762, 1.2927],
+  [15.7354, 1.12786],
+  [17.73, 1.25],
+  [19.68, 1.743],
+  [21.471, 2.668],
+  [23.028, 3.953],
+  [24.31, 5.5],
+  [25.35, 7.2],
+  [26.143, 8.996],
+  [26.703, 10.87],
+  [26.97, 12.8],
+  [26.87, 14.749],
+  [26.387, 16.6454],
+  [25.58, 18.43],
+  [24.56, 20.1],
+  [23.38, 21.67],
+  [22.078, 23.153],
+  [20.6655, 24.57],
+  [19.13, 25.89],
+  [17.49, 27.07503],
+  [15.754, 28.044],
+  [13.854, 28.5],
+  [12.111, 27.61],
+  [11.32, 25.754],
+  [10.55, 23.956],
+  [9.2, 22.56],
+  [7.626, 21.37],
+  [6.1148, 20.074],
+  [4.8, 18.58],
+  [3.8, 16.874],
+  [3.17, 15.01],
+  [2.921, 13.06],
+  [3.016, 11.092],
+  [3.45, 9.16],
+  [4.2, 7.33],
+  [5.27, 5.665],
+  [6.63, 4.24],
+  [8.214, 3.09],
+  [9.97, 2.24],
+]);
 
-  function radialProfile(points: Point[]): { cx: number; cy: number; hi: number[]; lo: number[] } {
-    let cx = 0;
-    let cy = 0;
-    for (const q of points) {
-      cx += q[0];
-      cy += q[1];
-    }
-    cx /= points.length;
-    cy /= points.length;
-    const hi = new Array<number>(POINTS).fill(0);
-    const lo = new Array<number>(POINTS).fill(Number.POSITIVE_INFINITY);
-    for (const q of points) {
-      const angle = Math.atan2(q[1] - cy, q[0] - cx);
-      const radius = Math.hypot(q[0] - cx, q[1] - cy);
-      let bucket = Math.round(((angle + Math.PI / 2) / (2 * Math.PI)) * POINTS);
-      bucket = ((bucket % POINTS) + POINTS) % POINTS;
-      if (radius > hi[bucket]) hi[bucket] = radius;
-      if (radius < lo[bucket]) lo[bucket] = radius;
-    }
-    return { cx, cy, hi, lo };
-  }
+const PENTAGON = smoothPath([
+  [11.29, 5.62],
+  [12.54, 4.529],
+  [14.097, 3.773],
+  [15.82, 3.454],
+  [17.54, 3.74],
+  [18.954, 4.75],
+  [20.43, 5.857],
+  [21.794, 7.101],
+  [23, 8.384],
+  [24.24, 9.403],
+  [25.129, 10.782],
+  [25.641, 12.36],
+  [25.68, 14.01],
+  [25.14, 15.5455],
+  [24.672, 17.176],
+  [24.164, 18.83],
+  [23.642, 20.484],
+  [23.388, 22.2352],
+  [22.6, 23.87],
+  [21.335, 25.17],
+  [19.683, 25.87],
+  [17.86, 25.75],
+  [15.98, 25.576],
+  [14.158, 25.251],
+  [12.47, 24.86],
+  [10.9, 24.75],
+  [9.36, 24.23],
+  [7.954, 23.37],
+  [6.85, 22.16],
+  [6.284, 20.64],
+  [5.6351, 19.027],
+  [5.07, 17.34],
+  [4.592, 15.65],
+  [3.925, 14.07],
+  [3.81, 12.33],
+  [4.25, 10.64],
+  [5.2552, 9.214],
+  [6.767, 8.31],
+  [8.285, 7.356],
+  [9.81, 6.47],
+]);
 
-  function polar(radii: number[], cx: number, cy: number): Point[] {
-    return radii.map((r, i): Point => {
-      const a = -Math.PI / 2 + (i * 2 * Math.PI) / POINTS;
-      return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
-    });
-  }
-
-  function silhouette(d: string, target: number): { path: string; strokeWidth: number } {
-    const { cx, cy, hi, lo } = radialProfile(sample(d, 1080));
-    const mid = hi.map((v, i) => (v + lo[i]) / 2);
-    const thickness = hi.reduce((sum, v, i) => sum + (v - lo[i]), 0) / POINTS;
-    const p = polar(mid, cx, cy);
-    const xs = p.map((q) => q[0]);
-    const ys = p.map((q) => q[1]);
-    const scale =
-      (target * 2) / Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-    return { path: smoothPath(normalize(p, target)), strokeWidth: thickness * scale };
-  }
-
-  function hull(d: string, target: number): string {
-    const { cx, cy, hi } = radialProfile(sample(d, 1400));
-    const smoothed = hi.map(
-      (_, i) => hi[i] * 0.86 + (hi[(i - 1 + POINTS) % POINTS] + hi[(i + 1) % POINTS]) * 0.07,
-    );
-    return smoothPath(normalize(polar(smoothed, cx, cy), target));
-  }
-
-  function fit(d: string, target: number): string {
-    return smoothPath(normalize(sample(d, POINTS), target));
-  }
-
-  function soften(d: string, passes: number, strength: number): string {
-    return smoothPath(relax(sample(d, POINTS), passes, strength));
-  }
-
-  function squeeze(d: string, sx: number, sy: number): string {
-    const p = sample(d, POINTS).map((q): Point => [CX + (q[0] - CX) * sx, CY + (q[1] - CY) * sy]);
-    return smoothPath(p);
-  }
-
-  function wobble(d: string, seed: number, amp = 1): string {
-    const p = sample(d, POINTS).map((q, i): Point => {
-      const a = (i * 2 * Math.PI) / POINTS;
-      const w =
-        1 +
-        amp *
-          (0.035 * Math.sin(a * 3 + seed) +
-            0.025 * Math.sin(a * 5 + seed * 2) +
-            0.018 * Math.sin(a * 2 - seed));
-      return [CX + (q[0] - CX) * w, CY + (q[1] - CY) * w];
-    });
-    return smoothPath(p);
-  }
-
-  function poly(sides: number, radius: number, round: number, rot = 0): string {
-    const v: Point[] = [];
-    for (let i = 0; i < sides; i++) {
-      const a = -Math.PI / 2 + (i * 2 * Math.PI) / sides + rot;
-      v.push([CX + Math.cos(a) * radius, CY + Math.sin(a) * radius]);
-    }
-    const unit = (p: Point, q: Point): Point => {
-      const dx = q[0] - p[0];
-      const dy = q[1] - p[1];
-      const l = Math.hypot(dx, dy);
-      return [dx / l, dy / l];
-    };
-    let d = '';
-    for (let i = 0; i < sides; i++) {
-      const cur = v[i];
-      const d1 = unit(cur, v[(i - 1 + sides) % sides]);
-      const d2 = unit(cur, v[(i + 1) % sides]);
-      const a: Point = [cur[0] + d1[0] * round, cur[1] + d1[1] * round];
-      const b: Point = [cur[0] + d2[0] * round, cur[1] + d2[1] * round];
-      d += `${i ? 'L' : 'M'}${a[0].toFixed(2)} ${a[1].toFixed(2)}A${round} ${round} 0 0 1 ${b[0].toFixed(2)} ${b[1].toFixed(2)}`;
-    }
-    return `${d}Z`;
-  }
-
-  function star(points: number, outer: number, inner: number, passes: number): string {
-    let d = '';
-    for (let i = 0; i < points * 2; i++) {
-      const a = -Math.PI / 2 + (i * Math.PI) / points;
-      const r = i % 2 ? inner : outer;
-      d += `${i ? 'L' : 'M'}${(CX + Math.cos(a) * r).toFixed(2)} ${(CY + Math.sin(a) * r).toFixed(2)}`;
-    }
-    return smoothPath(normalize(relax(sample(`${d}Z`, POINTS), passes, 0.3), outer));
-  }
-
-  function sparkle(outer: number, waist: number, passes: number): string {
-    const tip = (i: number): Point => {
-      const a = -Math.PI / 2 + (i * Math.PI) / 2;
-      return [CX + Math.cos(a) * outer, CY + Math.sin(a) * outer];
-    };
-    let d = `M${tip(0)[0].toFixed(2)} ${tip(0)[1].toFixed(2)}`;
-    for (let i = 0; i < 4; i++) {
-      const a = -Math.PI / 2 + ((i + 0.5) * Math.PI) / 2;
-      const c: Point = [CX + Math.cos(a) * waist, CY + Math.sin(a) * waist];
-      const n = tip((i + 1) % 4);
-      d += `Q${c[0].toFixed(2)} ${c[1].toFixed(2)} ${n[0].toFixed(2)} ${n[1].toFixed(2)}`;
-    }
-    return smoothPath(normalize(relax(sample(`${d}Z`, POINTS), passes, 0.34), outer));
-  }
-
-  function lobed(lobes: number, outer: number, inner: number, exponent: number): string {
-    const p: Point[] = [];
-    for (let i = 0; i < POINTS; i++) {
-      const a = -Math.PI / 2 + (i * 2 * Math.PI) / POINTS;
-      const f = (1 + Math.cos(lobes * (a + Math.PI / 2))) / 2;
-      const r = inner + (outer - inner) * f ** exponent;
-      p.push([CX + Math.cos(a) * r, CY + Math.sin(a) * r]);
-    }
-    return smoothPath(p);
-  }
-
-  function dot(radius: number): string {
-    const p: Point[] = [];
-    for (let i = 0; i < POINTS; i++) {
-      const a = -Math.PI / 2 + (i * 2 * Math.PI) / POINTS;
-      p.push([CX + Math.cos(a) * radius, CY + Math.sin(a) * radius]);
-    }
-    return smoothPath(p);
-  }
-
-  const circle = (x: number, y: number, r: number) =>
-    `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0`;
-
-  return {
-    silhouette,
-    hull,
-    fit,
-    soften,
-    squeeze,
-    wobble,
-    poly,
-    star,
-    sparkle,
-    lobed,
-    dot,
-    circle,
-  };
-}
-
-export function buildShapeLibrary(): ShapeLibrary | null {
-  const probe = createProbe();
-  if (probe === null) return null;
-  try {
-    const b = makeBuilders(probe);
-    const blobby = b.silhouette(MASCOT_OUTLINE_PATH, 12.55);
-    const paths = [
-      blobby.path,
-      b.wobble(b.poly(3, R * 1.16, R * 0.5, 0.1), 1.1),
-      b.wobble(b.poly(4, R * 1.02, R * 0.44), 2.3),
-      b.wobble(b.sparkle(R * 1.24, R * 0.1, 3), 3.7),
-      b.wobble(b.poly(5, R * 1.0, R * 0.38), 4.9),
-      b.wobble(b.poly(6, R * 0.98, R * 0.34), 6.2),
-      b.wobble(b.dot(R * 0.34), 2.8),
-      b.wobble(b.star(5, R * 1.14, R * 0.68, 6), 7.4),
-      b.wobble(b.soften(b.lobed(4, R * 1.16, R * 0.46, 0.5), 3, 0.3), 8.1),
-      b.wobble(b.star(6, R * 1.2, R * 0.42, 4), 9.3),
-      b.wobble(b.lobed(8, R * 1.06, R * 0.74, 0.6), 10.5),
-      b.wobble(b.soften(b.fit(COMMA_OUTLINE, R * 1.12), 3, 0.22), 11.7, 0.3),
-      b.wobble(b.squeeze(b.poly(4, R * 1.3, R * 0.2), 0.84, 1), 12.9),
-      b.wobble(
-        b.hull(
-          b.circle(10.2, 16, 4.3) +
-            b.circle(15, 12, 5.5) +
-            b.circle(20, 15.4, 4.4) +
-            b.circle(15, 17.4, 5.2),
-          12.4,
-        ),
-        13.6,
-      ),
-    ];
-    return { paths, strokeWidth: blobby.strokeWidth };
-  } finally {
-    probe.ownerSVGElement?.remove();
-  }
-}
-
-let cachedLibrary: ShapeLibrary | null | undefined;
-
-export function getShapeLibrary(): ShapeLibrary | null {
-  if (cachedLibrary === undefined) cachedLibrary = buildShapeLibrary();
-  return cachedLibrary;
-}
+const HEXAGON = smoothPath([
+  [11.37, 5.0157],
+  [12.535, 3.1953],
+  [14.31, 2.143],
+  [16.3, 2.2],
+  [17.996, 3.336],
+  [19.28, 4.96],
+  [20.814, 6.143],
+  [22.423, 6.94],
+  [24.111, 7.642],
+  [25.39, 8.9754],
+  [25.938, 10.737],
+  [25.6, 12.58],
+  [25.2, 14.37],
+  [25.118, 16.184],
+  [25.6, 17.92],
+  [25.81, 19.81],
+  [25.296, 21.648],
+  [24.04, 23.024],
+  [22.227, 23.55],
+  [20.46, 24.414],
+  [18.68, 25.126],
+  [17.33, 26.172],
+  [15.62, 26.62],
+  [13.833, 26.5],
+  [12.22, 25.82],
+  [10.823, 24.8051],
+  [9.057, 24.05],
+  [7.233, 23.43],
+  [5.48, 22.6904],
+  [4.29, 21.21],
+  [3.8354, 19.35],
+  [4.14, 17.48],
+  [4.4068, 15.655],
+  [4.402, 13.76],
+  [4.034, 11.98],
+  [4.24, 10.21],
+  [5.276, 8.722],
+  [6.82, 7.742],
+  [8.53, 7.343],
+  [9.947, 6.29],
+]);
 
 export interface MorphSource {
   fragments: string[];
@@ -379,19 +332,19 @@ export function morphFrameAt(
   };
 }
 
-const S = SHAPE;
+const HOME = { path: RESTING_PATH, eyeOffsetY: 0 };
 
 export const POSE_SEQUENCE = [
-  S.blobby,
-  S.triangle,
-  S.square,
-  S.sparkle,
-  S.comma,
-  S.pentagon,
-  S.hexagon,
-  S.blobby,
+  HOME,
+  { path: TRIANGLE, eyeOffsetY: 0 },
+  { path: SQUARE, eyeOffsetY: 0 },
+  { path: SPARKLE, eyeOffsetY: 0 },
+  { path: COMMA, eyeOffsetY: -2.9 },
+  { path: PENTAGON, eyeOffsetY: 0 },
+  { path: HEXAGON, eyeOffsetY: 0 },
+  HOME,
 ];
 
-export const EYE_OFFSET_Y: Record<number, number> = { [S.comma]: -2.9 };
+export const MORPH_SOURCE = toMorphSource(POSE_SEQUENCE.map((pose) => pose.path));
 
 export const EYE = { leftCx: 10.9, rightCx: 18.1, cy: 16, rx: 1.25, ry: 1.9 } as const;

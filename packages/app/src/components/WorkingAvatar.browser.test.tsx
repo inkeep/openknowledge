@@ -4,10 +4,10 @@ import { cdp } from 'vitest/browser';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { WorkingAvatar } from './WorkingAvatar';
 import {
-  FALLBACK_SKIN_PATH,
-  FALLBACK_STROKE_WIDTH,
   MORPH_CYCLE_SECONDS,
   POSE_SEQUENCE,
+  RESTING_PATH,
+  STROKE_WIDTH,
 } from './working-avatar-shapes';
 
 async function setMotion(value: 'reduce' | 'no-preference') {
@@ -111,7 +111,7 @@ describe('WorkingAvatar', () => {
     const skin = container.querySelector('svg path');
     const eyes = container.querySelector('svg g > g');
     if (skin === null || eyes === null) throw new Error('Expected the mascot skin and eyes');
-    await expect.poll(() => skin.getAttribute('d')).not.toBe(FALLBACK_SKIN_PATH);
+    await expect.poll(() => skin.getAttribute('d')).not.toBe(RESTING_PATH);
     await expect.poll(() => eyes.getAttribute('transform')).not.toBeNull();
 
     await setMotion('reduce');
@@ -120,8 +120,8 @@ describe('WorkingAvatar', () => {
     const oneMorphSegment = MORPH_CYCLE_SECONDS / (POSE_SEQUENCE.length - 1);
     const shapes = await sampleEachFrameFor(oneMorphSegment, () => skin.getAttribute('d'));
     expect(shapes.length).toBeGreaterThan(1);
-    expect(shapes.filter((shape) => shape !== FALLBACK_SKIN_PATH)).toEqual([]);
-    expect(Number(skin.getAttribute('stroke-width'))).toBeCloseTo(FALLBACK_STROKE_WIDTH, 2);
+    expect(shapes.filter((shape) => shape !== RESTING_PATH)).toEqual([]);
+    expect(Number(skin.getAttribute('stroke-width'))).toBeCloseTo(STROKE_WIDTH, 2);
     expect(getComputedStyle(screen.getByText('Thinking…')).animationName).toBe('none');
   });
 });
