@@ -31,6 +31,13 @@ export function splitAlias(typed: string): { address: string; alias: string | nu
   return { address: typed.slice(0, bar).replace(/\\$/, ''), alias: label || null };
 }
 
+export function wikiLinkAtCaret(typed: string, after: string) {
+  const rest = after.match(/^[^[\]\n\ufffc]*\]\]/)?.[0] ?? '';
+  const body = typed + rest.slice(0, -2);
+  const { address, alias } = splitAlias(body);
+  return { body, alias, rest, anchor: parseQuery(address).anchorQuery || null };
+}
+
 export function parseQuery(query: string): ParsedQuery {
   const hashIdx = query.indexOf('#');
   if (hashIdx >= 0) {

@@ -200,13 +200,17 @@ export function resolveSourceWikiLinkDestination(
   return href === null ? null : { kind: 'hash', href };
 }
 
+function sourceTarget(inner: string) {
+  return inner.split(/#|\\?\|/, 1)[0].trim();
+}
+
 export function wikiLinkSourceClass(
   inner: string,
   lookup: WikiLinkLookupIndex | null,
   knownTargets?: ReadonlySet<string> | null,
 ): string {
   if (lookup === null) return 'cm-wiki-link';
-  const target = inner.split(/[#|]/)[0].trim();
+  const target = sourceTarget(inner);
   let resolved = resolvedSourceTargets.get(lookup);
   if (!resolved) {
     resolved = new Map();
@@ -246,7 +250,7 @@ function buildDecorations(view: EditorView, lookup: PageListCacheSnapshot | null
       const isOnThisPage = m[0].startsWith('[[#');
       if (isOnThisPage && !readWikiLinkAt(text, m.index)) continue;
       const inner = m[0].slice(2, -2);
-      const file = embedPath(view, start, inner.split(/[#|]/)[0].trim());
+      const file = embedPath(view, start, sourceTarget(inner));
       const className = isOnThisPage
         ? 'cm-wiki-link'
         : wikiLinkSourceClass(inner, list, list?.folderPaths);

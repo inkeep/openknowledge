@@ -41,7 +41,7 @@ import { isSelectionInTableCell } from '../table-cell-context';
 import { getEditorContentMarkdownManager } from '../utils/md-singleton';
 import { markdownLinkUnlessWikiLinkHolds, type Picked } from '../wiki-link-suggestion/picked-link';
 import { WikiLinkSuggestionMenu } from '../wiki-link-suggestion/WikiLinkSuggestionMenu';
-import { parseQuery, splitAlias } from '../wiki-link-suggestion/wiki-link-query';
+import { parseQuery, splitAlias, wikiLinkAtCaret } from '../wiki-link-suggestion/wiki-link-query';
 import { getEditorPath } from './doc-context';
 import { headingAnchorTargets } from './heading-anchors';
 import { suggestionAllow, wikiLinkSuggestionKey } from './suggestion-allow';
@@ -324,7 +324,7 @@ export function wikiLinkMatcher(config: {
   const { $position } = config;
   const textBefore = $position.parent.textBetween(0, $position.parentOffset, undefined, '\ufffc');
   const typed = textBefore.slice(textBefore.lastIndexOf('[['));
-  const match = typed.match(/^\[\[([^\]\ufffc]*)$/);
+  const match = typed.match(/^\[\[([^\]\n\ufffc]*)$/);
   if (!match) return null;
 
   const range = rangeOfTyped($position, typed);
@@ -604,6 +604,23 @@ function insertLink(
 export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
   let knownPages: readonly PageItem[] = [];
 
+  function linkAt({ from, to }: Range) {
+    const { doc } = editor.state;
+    const { parent, parentOffset } = doc.resolve(to);
+    let after = '';
+    parent.nodesBetween(parentOffset, parent.content.size, ({ text, marks }, pos) => {
+      const isLiteral = marks.some(({ type }) => type.spec.code || type.name === 'escapeMark');
+      after += text && !isLiteral ? text.slice(Math.max(0, parentOffset - pos)) : '\ufffc';
+      return false;
+    });
+    const link = wikiLinkAtCaret(doc.textBetween(from + 2, to), after);
+    return {
+      ...link,
+      range: { from, to: to + link.rest.length },
+      embedQuery: !link.rest && asksForEmbed(doc.resolve(from)),
+    };
+  }
+
   function open(): SuggestionSource<WikiLinkSuggestionItem> {
     const loadingHeadings = new Map<string, Promise<LoadedHeadings>>();
     let loadingPages: Promise<LoadedPages> | null = null;
@@ -646,19 +663,16 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
     itemKey: wikiLinkItemKey,
     open,
     command: ({ range, props: item }) => {
-      const typed = editor.state.doc.textBetween(range.from, range.to).slice('[['.length);
-      const alias = asksForEmbed(editor.state.doc.resolve(range.from))
-        ? null
-        : splitAlias(typed).alias;
-      const attrs = linkAttrs(item, alias, knownPages);
-      return insertLink(editor, range, attrs, pickedFrom(item));
+      const link = linkAt(range);
+      const attrs = linkAttrs(item, link.embedQuery ? null : link.alias, knownPages);
+      attrs.anchor ??= link.anchor;
+      return insertLink(editor, link.range, attrs, pickedFrom(item));
     },
-    commitQuery: ({ range, text }) => {
-      const query = text.slice('[['.length);
-      const embed = asksForEmbed(editor.state.doc.resolve(range.from));
-      const attrs = computeFallbackAttrs(query, embed);
-      if (attrs === null && query.startsWith('#')) return false;
-      return insertLink(editor, range, attrs, null);
+    commitQuery: ({ range }) => {
+      const link = linkAt(range);
+      const attrs = computeFallbackAttrs(link.body, link.embedQuery);
+      if (attrs === null && link.body.startsWith('#')) return false;
+      return insertLink(editor, link.range, attrs, null);
     },
   });
 }

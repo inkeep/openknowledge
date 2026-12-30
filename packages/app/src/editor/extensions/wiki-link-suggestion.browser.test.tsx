@@ -56,6 +56,7 @@ vi.mock('@/lib/document-versions-client', async (importOriginal) => ({
 await loadBrainListing();
 
 const NOTE = 'trip-notes';
+const WITH_COMPONENTS = sharedExtensions.filter(({ name }) => name !== 'wikiLink');
 
 const SHARED_FILE: FileAccess = {
   kind: 'file',
@@ -316,7 +317,6 @@ describe('a name picked behind ![[ is what the page shows once it is opened agai
     onTestFinished(() => __resetPageListCacheForTests());
   });
 
-  const WITH_COMPONENTS = sharedExtensions.filter(({ name }) => name !== 'wikiLink');
   const SHELF = '![[/Bench/Shelf.jpg|Shelf.jpg]]';
 
   async function pickOn(written: string, typed: string, prepare = (_note: Editor) => {}) {
@@ -376,6 +376,30 @@ describe('a name picked behind ![[ is what the page shows once it is opened agai
     expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trim()).toBe(
       '![[shelf-200\\|Shelf\\|200]]',
     );
+  });
+
+  test('correcting an embed before its label keeps the label', async () => {
+    const { saved } = await pickOn('', 'Pla', (note) => {
+      note.commands.setContent('![[|trip plan]]');
+      note.commands.setTextSelection(4);
+    });
+    expect(saved).toBe('![[Plan|trip plan]]');
+  });
+
+  test('a component between the caret and the closing brackets stays on the page', async () => {
+    const { page } = await pickOn('', 'Pla', (note) => {
+      note.commands.insertContent([
+        { type: 'text', text: '[[' },
+        { type: 'jsxInline' },
+        { type: 'text', text: ']]' },
+      ]);
+      note.commands.setTextSelection(3);
+    });
+    expect(page.content[0]?.content).toMatchObject([
+      { type: 'wikiLink' },
+      { type: 'jsxInline' },
+      { type: 'text', text: ']]' },
+    ]);
   });
 
   test('a number after a bar keeps the picture’s filename on the embed', async () => {
@@ -443,10 +467,7 @@ describe('a name picked behind ![[ is what the page shows once it is opened agai
 
 describe('[[# lists the headings of the page one is on', () => {
   async function openPageWithHeadings() {
-    const note = await openNote(
-      'brain',
-      sharedExtensions.filter(({ name }) => name !== 'wikiLink'),
-    );
+    const note = await openNote('brain', WITH_COMPONENTS);
     const page =
       '# Harbour\n\n## Loan kit\n\n## Rope | knots\n\n## Plan [draft\n\n## [[Costs]]\n\n## Loan kit\n\nBring';
     const read = getEditorContentMarkdownManager().parse(page);
@@ -525,6 +546,43 @@ describe('[[# lists the headings of the page one is on', () => {
     await typeWikiQuery('#');
     await expect.element(screen.getByRole('status')).toHaveTextContent('No headings yet.');
   });
+});
+
+test.each([
+  ['[[]] later', '[[Atlas]] later'],
+  ['[[as#south|coast]] later', '[[Atlas#south|coast]] later'],
+  ['[[|coast is closed later', '[[Atlas]]|coast is closed later'],
+  ['[[ <code>end]]</code>', '[[Atlas]] `end]]`'],
+  ['[[ stays <span data-escape-mark>]]</span>', '[[Atlas]] stays \\]\\]'],
+])('picking a page inside %s leaves one link and the words behind it', async (written, saved) => {
+  listBrainEntries.mockResolvedValue(
+    listingOf([{ kind: 'document', documentPath: 'Atlas.md', docExt: '.md', title: 'Atlas' }]),
+  );
+  const note = await openNote('brain', WITH_COMPONENTS);
+  act(() => {
+    note.commands.setContent(written);
+    note.commands.setTextSelection(3);
+  });
+  await userEvent.keyboard('Atl');
+  await userEvent.click(await screen.findByRole('option', { name: /Atlas/ }));
+  expect(note.getJSON().content?.[0]?.content?.[0]?.type).toBe('wikiLink');
+  expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trimEnd()).toBe(saved);
+});
+
+test('Enter before the page list arrives leaves one corrected link and the words behind it', async () => {
+  const listing = Promise.withResolvers<BrainListing>();
+  listBrainEntries.mockReturnValue(listing.promise);
+  const note = await openNote('brain');
+  act(() => {
+    note.commands.setContent('[[as#south|coast]] later');
+    note.commands.setTextSelection(3);
+  });
+  await userEvent.keyboard('Atl{Enter}');
+  listing.resolve(listingOf([]));
+  expect(note.getJSON().content?.[0]?.content?.[0]?.type).toBe('wikiLink');
+  expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trimEnd()).toBe(
+    '[[Atlas#south|coast]] later',
+  );
 });
 
 test.each([

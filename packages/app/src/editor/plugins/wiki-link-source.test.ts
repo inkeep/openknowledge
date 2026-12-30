@@ -123,6 +123,7 @@ describe('source decoration target extraction', () => {
     { documentPath: 'reports/index', title: 'Reports' },
     { documentPath: 'reports/q1/summary', title: 'Quarter One Summary' },
     { kind: 'folder', documentPath: 'specs/foo', title: 'foo' },
+    { kind: 'asset', documentPath: '/art/proof.pdf', title: 'proof.pdf' },
   ];
   const lookup = buildSourceWikiLinkLookup(pages);
   const known = lookup.folderPaths;
@@ -134,6 +135,7 @@ describe('source decoration target extraction', () => {
     'SOMEPAGE',
     'SomePage#heading',
     'SomePage|Alias',
+    '/art/proof.pdf\\|Printer copy',
     'SomePage#heading|Alias',
     'SomePage|Alias#heading',
     '  SomePage  ',
