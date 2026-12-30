@@ -396,6 +396,7 @@ export function buildExtensionList(args: BuildEditorOptionsArgs): AnyExtension[]
         }
         return [
           collaborationCursorOverlayPlugin(awareness, {
+            documentPath: provider.configuration.name ?? '',
             caretBuilder: renderCursor,
             selectionBuilder: renderSelection,
           }),

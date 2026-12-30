@@ -7,7 +7,7 @@ import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { act, Suspense } from 'react';
 import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, commands, type Locator, page, userEvent } from 'vitest/browser';
-import { Awareness } from 'y-protocols/awareness';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { PageListProvider } from '@/components/PageListContext';
 import { paintsOnTop } from '../../tests/foundation/paints-on-top.test-helper';
@@ -15,6 +15,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { getEditorForDoc } from './active-editor';
 import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports';
 import { __resetCacheForTests } from './editor-cache';
+import { textPosition } from './editor-rig.test-helper';
 import { sharedExtensions } from './extensions/shared';
 import { __resetMountPromiseCache } from './mount-promise';
 import {
@@ -65,7 +66,11 @@ interface OpenPage {
   readonly editor: Editor;
 }
 
-async function openPage(markdown: string, mode: 'visual' | 'source' = 'visual'): Promise<OpenPage> {
+async function openPage(
+  markdown: string,
+  mode: 'visual' | 'source' = 'visual',
+  knowsTheBrain = true,
+): Promise<OpenPage> {
   const { documentPath, ydoc, provider, cleanup } = buildSeededPatternDProvider(
     'with-others',
     (document) => seedMarkdown(document, markdown),
@@ -73,7 +78,9 @@ async function openPage(markdown: string, mode: 'visual' | 'source' = 'visual'):
   const systemDoc = new Y.Doc();
   const system = new Awareness(systemDoc);
   context.activePath = documentPath;
-  context.systemProvider = { document: systemDoc, awareness: system, on: () => {}, off: () => {} };
+  context.systemProvider = knowsTheBrain
+    ? { document: systemDoc, awareness: system, on: () => {}, off: () => {} }
+    : null;
   onTestFinished(() => {
     __resetMountPromiseCache();
     __resetCacheForTests();
@@ -499,4 +506,38 @@ test("a peer's caret in a table's header stays in the header while the header st
       );
     })
     .toBe(true);
+});
+
+test('the parts of a numbered list stay apart while a colleague has the page open as Markdown', async () => {
+  const { editor, provider, system } = await openPage(
+    '1. one\n2. two\n\nnote\n\n3. three\n\nend\n',
+  );
+  const colleague = new Awareness(new Y.Doc());
+  onTestFinished(() => colleague.destroy());
+  const announce = (state: Record<string, unknown>) => {
+    colleague.setLocalState(state);
+    const update = encodeAwarenessUpdate(colleague, [colleague.clientID]);
+    applyAwarenessUpdate(system, update, 'remote');
+  };
+  const counts = () => [...editor.view.dom.querySelectorAll('ol')].map((list) => list.start);
+  announce({ humanPresence: { currentDoc: provider.configuration.name } });
+  editor.commands.setTextSelection(textPosition(editor, 'note'));
+  editor.commands.deleteNode('paragraph');
+  expect(editor.state.doc.textContent).toBe('onetwothreeend');
+  expect(counts()).toEqual([1, 3]);
+
+  announce({ humanPresence: { currentDoc: 'another.md' } });
+  editor.commands.setTextSelection(textPosition(editor, 'two') + 3);
+  editor.commands.splitListItem('listItem');
+  editor.commands.insertContent('new');
+  await expect.poll(counts).toEqual([1]);
+  expect(editor.state.doc.textContent).toBe('onetwonewthreeend');
+});
+
+test('the parts of a numbered list stay apart in a window that can’t tell who else is there', async () => {
+  const { editor } = await openPage('1. one\n\nnote\n\n2. two\n', 'visual', false);
+  editor.commands.setTextSelection(textPosition(editor, 'note'));
+  editor.commands.deleteNode('paragraph');
+  expect(editor.state.doc.textContent).toBe('onetwo');
+  expect(editor.view.dom.querySelectorAll('ol')).toHaveLength(2);
 });

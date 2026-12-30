@@ -33,6 +33,7 @@ export interface RemoteCaretElements {
 }
 
 export interface CollaborationCursorOverlayOptions {
+  documentPath: string;
   caretBuilder: (
     user: RemoteCursorUser,
     clientId: number,
@@ -53,6 +54,7 @@ type AwarenessState = Record<string, unknown>;
 
 export interface CollaborationCursorState {
   awareness: Awareness;
+  documentPath: string;
   decorations: DecorationSet;
   carets: readonly RemoteCaretTarget[];
   madeFrom: ReadonlyMap<number, AwarenessState> | null;
@@ -169,7 +171,7 @@ function computeCursorState(
   awareness: Awareness,
   selectionBuilder: CollaborationCursorOverlayOptions['selectionBuilder'],
   warnedInvalidColors: Set<string>,
-): CollaborationCursorState {
+): Omit<CollaborationCursorState, 'documentPath'> {
   const sync = ySyncPositions(state);
   if (!sync) {
     return { awareness, decorations: DecorationSet.empty, carets: [], madeFrom: new Map() };
@@ -614,14 +616,18 @@ class CollaborationCursorOverlayView {
 
 export function collaborationCursorOverlayPlugin(
   awareness: Awareness,
-  { caretBuilder, selectionBuilder }: CollaborationCursorOverlayOptions,
+  { documentPath, caretBuilder, selectionBuilder }: CollaborationCursorOverlayOptions,
 ): Plugin<CollaborationCursorState> {
   const warnedInvalidColors = new Set<string>();
+  const cursorsIn = (state: EditorState) => ({
+    documentPath,
+    ...computeCursorState(state, awareness, selectionBuilder, warnedInvalidColors),
+  });
   return new Plugin<CollaborationCursorState>({
     key: collaborationCursorOverlayKey,
     state: {
       init(_, state) {
-        return computeCursorState(state, awareness, selectionBuilder, warnedInvalidColors);
+        return cursorsIn(state);
       },
       apply(tr: Transaction, prevState, _oldState, newState) {
         const ystate = ySyncPluginKey.getState(newState) as
@@ -631,12 +637,13 @@ export function collaborationCursorOverlayPlugin(
           | { awarenessUpdated?: boolean }
           | undefined;
         if (ystate?.isChangeOrigin || overlayMeta?.awarenessUpdated) {
-          return computeCursorState(newState, awareness, selectionBuilder, warnedInvalidColors);
+          return cursorsIn(newState);
         }
         if (!tr.docChanged || prevState.carets.length === 0) return prevState;
         const maxSize = Math.max(newState.doc.content.size - 1, 0);
         return {
           awareness,
+          documentPath,
           madeFrom: null,
           decorations: prevState.decorations.map(tr.mapping, tr.doc),
           carets: prevState.carets.map((caret) => ({

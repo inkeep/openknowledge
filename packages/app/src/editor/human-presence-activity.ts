@@ -4,7 +4,7 @@ import { registerBrainScopeReset } from '@/lib/brain-scope';
 type ActivityPublisher = () => void;
 
 const publishers = new Map<string, ActivityPublisher>();
-const presenceHolders = new Map<HocuspocusProvider, Set<symbol>>();
+const presenceHolders = new Map<Pick<HocuspocusProvider, 'awareness'>, Set<symbol>>();
 
 registerBrainScopeReset(() => presenceHolders.clear());
 
@@ -22,7 +22,9 @@ export function markHumanPresenceActivity(documentPath: string): void {
   publishers.get(documentPath)?.();
 }
 
-export function retainBrainHumanPresence(systemProvider: HocuspocusProvider): () => void {
+export function retainBrainHumanPresence(
+  systemProvider: Pick<HocuspocusProvider, 'awareness'>,
+): () => void {
   const holders = presenceHolders.get(systemProvider) ?? new Set<symbol>();
   presenceHolders.set(systemProvider, holders);
   const holder = Symbol();
@@ -42,4 +44,17 @@ export function retainBrainHumanPresence(systemProvider: HocuspocusProvider): ()
       }
     });
   };
+}
+
+export function mayBeOpenElsewhere(documentPath: string): boolean {
+  const providers = [...presenceHolders.keys()];
+  return (
+    providers.length === 0 ||
+    providers.some(({ awareness }) =>
+      [...(awareness?.getStates() ?? [])].some(
+        ([id, state]) =>
+          id !== awareness?.clientID && state.humanPresence?.currentDoc === documentPath,
+      ),
+    )
+  );
 }

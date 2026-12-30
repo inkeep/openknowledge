@@ -13,6 +13,7 @@ import { dispatchPaste } from './clipboard/paste-event.test-helper';
 import { collaborationCursorOverlayPlugin } from './collaboration-cursor-overlay';
 import { textPosition } from './editor-rig.test-helper';
 import { sharedExtensions } from './extensions/shared';
+import { retainBrainHumanPresence } from './human-presence-activity';
 import { isAloneOnPage } from './others-on-page';
 import { placePeerCaret } from './peer-caret.test-helper';
 
@@ -591,6 +592,7 @@ function showsCursors(awareness: Awareness) {
     name: 'otherCursors',
     addProseMirrorPlugins: () => [
       collaborationCursorOverlayPlugin(awareness, {
+        documentPath: 'page.md',
         caretBuilder: () => ({ caret: element(), label: element() }),
         selectionBuilder: () => ({ class: 'other' }),
       }),
@@ -613,6 +615,9 @@ function leaves({ editor, provider }: Parameters<typeof placePeerCaret>[0], peer
 }
 
 function writers(source: ReturnType<typeof markdown.parse>, caret: string) {
+  const brain = new Awareness(new Y.Doc());
+  onTestFinished(retainBrainHumanPresence({ awareness: brain }));
+  onTestFinished(() => brain.destroy());
   const docs = [new Y.Doc(), new Y.Doc()].sort((a, b) => a.clientID - b.clientID);
   prosemirrorJSONToYXmlFragment(
     getSchema(sharedExtensions),

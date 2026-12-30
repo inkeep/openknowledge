@@ -83,6 +83,7 @@ function mountCollaborativeEditor(initialText = 'Action Owner Admin') {
         plugins: [
           ySyncPlugin(localFragment),
           collaborationCursorOverlayPlugin(localAwareness, {
+            documentPath: 'page.md',
             caretBuilder: (...peer) => ({ ...buildCaret(...peer), stop: stopCaret }),
             selectionBuilder: (user) => ({
               class: 'collaboration-cursor__selection',
@@ -180,6 +181,7 @@ function mountEditorWithScrolledTable() {
       plugins: [
         ySyncPlugin(localFragment),
         collaborationCursorOverlayPlugin(localAwareness, {
+          documentPath: 'page.md',
           caretBuilder: buildCaret,
           selectionBuilder: (user) => ({
             class: 'collaboration-cursor__selection',
