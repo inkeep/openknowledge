@@ -11936,6 +11936,9 @@ msgstr "OpenKnowledge tidak dapat menulis ke {file}. Pastikan Anda memiliki izin
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge tidak dapat mengubah file ini untuk {name}."
 
+msgid "OpenKnowledge couldn’t check all folders for agent config changes."
+msgstr "OpenKnowledge tidak dapat memeriksa semua folder untuk mendeteksi perubahan konfigurasi agen."
+
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge tidak bisa memeriksa sinkronisasi folder untuk otak ini, jadi otak ini belum bisa dihapus sekarang. Mulai ulang OpenKnowledge lalu coba lagi."
 

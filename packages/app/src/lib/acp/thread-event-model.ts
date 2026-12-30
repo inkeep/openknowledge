@@ -224,6 +224,7 @@ export interface RenderedProjectTrust {
   withoutConfig: 'skips' | 'scratch';
   brainName: string;
   found: readonly string[];
+  omitted: number;
   complete: boolean;
   decision: ThreadConsentDecision | null;
   saved: boolean;
@@ -235,6 +236,8 @@ export interface RenderedProjectConfigChange {
   added: readonly string[];
   changed: readonly string[];
   earlier: boolean;
+  omitted: number;
+  incomplete: boolean;
 }
 
 export type RenderedItem =
@@ -1007,6 +1010,7 @@ export class ThreadRenderModelBuilder {
           withoutConfig: event.withoutConfig ?? 'skips',
           brainName: event.brainName,
           found: event.found,
+          omitted: event.omitted ?? 0,
           complete: event.complete,
           decision: null,
           saved: false,
@@ -1019,6 +1023,8 @@ export class ThreadRenderModelBuilder {
           added: event.added,
           changed: event.changed,
           earlier: event.earlier === true,
+          omitted: event.omitted ?? 0,
+          incomplete: event.incomplete === true,
         });
         break;
       case 'project_trust_consent_resolved': {

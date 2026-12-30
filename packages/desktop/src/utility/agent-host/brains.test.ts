@@ -20,6 +20,7 @@ import fs, {
   readdir,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
@@ -1614,7 +1615,13 @@ async function consentRequests(manager: AcpThreadManager, threadId: string) {
 }
 
 async function changeLines(manager: AcpThreadManager, threadId: string) {
-  const lines: { added: readonly string[]; changed: readonly string[]; earlier?: true }[] = [];
+  const lines: {
+    added: readonly string[];
+    changed: readonly string[];
+    earlier?: true;
+    omitted?: number;
+    incomplete?: true;
+  }[] = [];
   await manager.subscribe(threadId, 0, (frame) => {
     if (frame.op !== 'events') return;
     for (const event of frame.events)
@@ -1622,6 +1629,8 @@ async function changeLines(manager: AcpThreadManager, threadId: string) {
         lines.push({
           added: event.added.filter((path) => !path.startsWith('../')),
           changed: event.changed.filter((path) => !path.startsWith('../')),
+          ...(event.incomplete ? { incomplete: true as const } : {}),
+          ...(event.omitted === undefined ? {} : { omitted: event.omitted }),
           ...(event.earlier ? { earlier: true as const } : {}),
         });
   });
@@ -1656,6 +1665,57 @@ test.each([undefined, '1'])(
   },
   60000,
 );
+
+test('a trusted brain reports the 21st config file even when the display list fills', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  const dir = join(folder, '.opencode/plugins');
+  await mkdir(dir, { recursive: true });
+  const plugins = TWENTY.map((name) => `.opencode/plugins/${name}.ts`);
+  for (const path of plugins) await writeFile(join(folder, path), '');
+  const brain = { ...folderChatBrain(home, folder), trust: 'trusted' as const };
+  const agent = { source: 'registry', id: 'claude-acp' } as const;
+  const { manager, ready } = await registryHost(home, brain, agent.id);
+  const first = await manager.createThread({ agent });
+  await ready(first.threadId);
+  const seen = join(brain.stateDir, 'agent-config-seen.json');
+  await vi.waitFor(
+    () => {
+      const saved = JSON.parse(readFileSync(seen, 'utf8'));
+      expect(Object.keys(saved)).toEqual(expect.arrayContaining(plugins));
+    },
+    { timeout: 15_000 },
+  );
+
+  const added = '.opencode/plugins/last.ts';
+  await writeFile(join(folder, added), '');
+  for (const path of plugins) await writeFile(join(folder, path), 'updated');
+  const next = await manager.createThread({ agent });
+  const lines = await changeLines(manager, next.threadId);
+  await ready(next.threadId);
+  await readyDelivered(manager, next.threadId);
+  expect(lines).toHaveLength(1);
+  expect(lines[0].added).toEqual([added]);
+  expect(lines[0].changed).toHaveLength(19);
+  expect(lines[0].omitted).toBe(1);
+}, 60_000);
+
+test('a trusted brain stays in its folder and reports an incomplete scan without changes', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await mkdir(join(folder, 'd/'.repeat(17)), { recursive: true });
+  const brain = { ...folderChatBrain(home, folder), trust: 'trusted' as const };
+  const { manager, ready, session } = await registryHost(home, brain, 'cursor', true);
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id: 'cursor' } });
+  const lines = await changeLines(manager, threadId);
+  await ready(threadId);
+  await readyDelivered(manager, threadId);
+  expect(JSON.parse(await readFile(session, 'utf8'))).toMatchObject({
+    cwd: folder,
+    argv: expect.arrayContaining(['--trust']),
+  });
+  expect(lines).toMatchObject([{ added: [], changed: [], incomplete: true }]);
+}, 60_000);
 
 test.each(chatBrainKinds)(
   'the next chat in an allowed $kind brain names the config that changed since the last one',
@@ -1811,6 +1871,24 @@ test('a Cloud brain whose only config sits in folders Cloud never syncs starts w
   await ready(threadId);
   expect(await consentRequests(manager, threadId)).toEqual([]);
   expect(JSON.parse(await readFile(session, 'utf8')).settingSources).toBeUndefined();
+}, 60_000);
+
+test('a Cloud brain asks about config in a folder Cloud never syncs when it links to a synced file', async () => {
+  const home = agentHome('stable');
+  const folder = realpathSync(tmp());
+  await mkdir(join(folder, '.claude'));
+  await writeFile(join(folder, 'settings.json'), '{}');
+  await symlink('../settings.json', join(folder, '.claude', 'settings.json'));
+  const id = 'claude-acp';
+  const { manager, ready } = await registryHost(home, cloudChatBrain(home, folder), id);
+  const { threadId } = await manager.createThread({ agent: { source: 'registry', id } });
+  const asked = await consentRequests(manager, threadId);
+  await vi.waitFor(
+    () => expect(asked.map((request) => request.found)).toEqual([['.claude/settings.json']]),
+    { timeout: 15_000 },
+  );
+  manager.respondProjectTrustConsent(threadId, asked[0].requestId, { kind: 'declined' });
+  await ready(threadId);
 }, 60_000);
 
 test('a declined Cloud brain whose only config sits in folders Cloud never syncs still starts without it', async () => {

@@ -5906,10 +5906,12 @@ function PiBridgeOutcomeRow({
 
 function AgentConfigFileList({
   paths,
+  more,
   agentId,
   className,
 }: {
   paths: readonly string[];
+  more: number;
   agentId: string | undefined;
   className: string;
 }): ReactNode {
@@ -5942,6 +5944,11 @@ function AgentConfigFileList({
             </div>
           ))}
         </dl>
+        {more > 0 ? (
+          <p className="mt-1.5 ps-4 text-muted-foreground text-xs">
+            <Plural value={more} one="And # more file" other="And # more files" />
+          </p>
+        ) : null}
       </CollapsibleContent>
     </Collapsible>
   );
@@ -6014,7 +6021,7 @@ function ProjectTrustPrompt({
     });
     if (respond(choice) || trust.canChange) onAnswered();
   };
-  const count = item.found.length;
+  const count = item.found.length + item.omitted;
   return (
     <div
       className="rounded-md border border-info/40 px-2.5 py-2 text-sm"
@@ -6039,7 +6046,12 @@ function ProjectTrustPrompt({
             })}
       </p>
       {count === 0 ? null : (
-        <AgentConfigFileList className="mb-1.5" paths={item.found} agentId={item.agentId} />
+        <AgentConfigFileList
+          className="mb-1.5"
+          paths={item.found}
+          more={item.omitted}
+          agentId={item.agentId}
+        />
       )}
       {item.complete || count === 0 ? null : (
         <p className="mb-1.5 text-muted-foreground text-xs">
@@ -6083,12 +6095,11 @@ function ProjectConfigChangeLine({
 }) {
   const { t } = useLingui();
   const paths = [...item.added, ...item.changed];
-  const files = paths.map(escapeNameForDisplay);
-  const shown = files.slice(0, files.length === 3 ? 3 : 2).join(', ');
-  const more = files.length - (files.length === 3 ? 3 : 2);
-  const list = item.earlier
-    ? files.join(', ')
-    : more > 0
+  const visible = item.earlier || paths.length <= 3 ? paths : paths.slice(0, 2);
+  const shown = visible.map(escapeNameForDisplay).join(', ');
+  const more = paths.length - visible.length + item.omitted;
+  const list =
+    more > 0
       ? plural(more, { one: `${shown} and # more file`, other: `${shown} and # more files` })
       : shown;
   return (
@@ -6096,11 +6107,23 @@ function ProjectConfigChangeLine({
       className="rounded-md border border-border/60 bg-muted/20 px-2.5 py-2 text-muted-foreground text-xs"
       data-testid="agent-thread-project-config-changed"
     >
-      {item.earlier
-        ? t`This brain's agent config is allowed. That includes: ${list}.`
-        : t`${item.brainName}'s agent config changed since your last chat here: ${list}. Review it in Brain settings › Folder sync › Agent config files.`}
+      {paths.length > 0 ? (
+        <p>
+          {item.earlier
+            ? t`This brain's agent config is allowed. That includes: ${list}.`
+            : t`${item.brainName}'s agent config changed since your last chat here: ${list}. Review it in Brain settings › Folder sync › Agent config files.`}
+        </p>
+      ) : null}
+      {item.incomplete ? (
+        <p>{t`OpenKnowledge couldn’t check all folders for agent config changes.`}</p>
+      ) : null}
       {more > 0 && !item.earlier ? (
-        <AgentConfigFileList className="mt-1.5" paths={paths} agentId={agentId} />
+        <AgentConfigFileList
+          className="mt-1.5"
+          paths={paths}
+          more={item.omitted}
+          agentId={agentId}
+        />
       ) : null}
     </div>
   );

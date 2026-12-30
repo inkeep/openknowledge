@@ -66,6 +66,7 @@ import {
 } from './openknowledge-skill.ts';
 import {
   findRunnableProjectConfig,
+  type ProjectConfigScan,
   projectConfigChangesSinceLastChat,
   teammateSyncable,
 } from './project-config-scan.ts';
@@ -679,13 +680,40 @@ export function createAgentBrains(
         const trust = latest().trust;
         const workspace = workspaces.get(threadId);
         if (workspace) workspace.trust = trust;
-        const { found, complete } = await findRunnableProjectConfig(cwd).catch((err: unknown) => {
-          log.warn({ err, brainKey: brain.key, threadId }, 'project config scan failed');
-          return { found: [], complete: false };
-        });
+        const {
+          found,
+          complete: scanComplete,
+          gap,
+        }: ProjectConfigScan = await findRunnableProjectConfig(cwd).catch((err: unknown) => ({
+          found: [],
+          complete: false,
+          gap: err,
+        }));
         const fromTeammates = isCloudAgentBrain(synced)
-          ? found.filter(teammateSyncable(cwd))
+          ? await teammateSyncable(cwd, found)
           : found;
+        const changes = await projectConfigChangesSinceLastChat(
+          cwd,
+          fromTeammates,
+          join(synced.stateDir, 'agent-config-seen.json'),
+          scanComplete,
+        ).catch((err: unknown) => {
+          log.warn({ err, brainKey: brain.key, threadId }, 'agent config change check failed');
+          return {
+            added: [],
+            changed: [],
+            first: false,
+            complete: false,
+            gap: err,
+            remember: async () => {},
+          };
+        });
+        const { complete } = changes;
+        if (!complete)
+          log.warn(
+            { err: gap ?? changes.gap, scanComplete, brainKey: brain.key, threadId },
+            'project config check incomplete',
+          );
         const check = {
           brainId,
           brainName: synced.displayName ?? brainId,
@@ -700,15 +728,6 @@ export function createAgentBrains(
             return { scratch: staged.scratch };
           },
         };
-        const changes = await projectConfigChangesSinceLastChat(
-          cwd,
-          fromTeammates,
-          join(synced.stateDir, 'agent-config-seen.json'),
-          complete,
-        ).catch((err: unknown) => {
-          log.warn({ err, brainKey: brain.key, threadId }, 'agent config change check failed');
-          return { added: [], changed: [], first: false, remember: async () => {} };
-        });
         const remember = () =>
           changes.remember().catch((err: unknown) => {
             log.warn(
@@ -717,7 +736,8 @@ export function createAgentBrains(
             );
           });
         const earlier = trust === 'trusted' && changes.first && fromTeammates.length > 0;
-        const unchanged = !earlier && changes.added.length === 0 && changes.changed.length === 0;
+        const unchanged =
+          complete && !earlier && changes.added.length === 0 && changes.changed.length === 0;
         if (unchanged || trust !== 'trusted') await remember();
         if (trust === 'trusted')
           return unchanged

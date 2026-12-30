@@ -11936,6 +11936,9 @@ msgstr "OpenKnowledge {file} ফাইলে লিখতে পারেনি�
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge {name}-এর জন্য এই ফাইলটি পরিবর্তন করতে পারেনি।"
 
+msgid "OpenKnowledge couldn’t check all folders for agent config changes."
+msgstr "এজেন্টের কনফিগারেশনে কোনো পরিবর্তন হয়েছে কি না তা দেখতে OpenKnowledge সব ফোল্ডার পরীক্ষা করতে পারেনি।"
+
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge এই ব্রেইনের ফোল্ডার সিঙ্ক যাচাই করতে পারেনি, তাই এটি এখন মুছে ফেলা যাবে না। OpenKnowledge আবার শুরু করে আবার চেষ্টা করুন।"
 

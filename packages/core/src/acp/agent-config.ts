@@ -19,6 +19,7 @@ export const AGENT_CONFIG_FILES = {
   'opencode.jsonc': ['opencode'],
   '.opencode/opencode.json': ['opencode'],
   '.opencode/opencode.jsonc': ['opencode'],
+  '.opencode/package.json': ['opencode'],
   '.codex/config.toml': ['codex'],
   '.codex/hooks.json': ['codex'],
   '.gemini/settings.json': ['gemini'],
@@ -42,6 +43,8 @@ export const AGENT_CONFIG_FILES = {
 export const AGENT_CONFIG_FOLDERS = {
   '.opencode/plugin': ['opencode'],
   '.opencode/plugins': ['opencode'],
+  '.opencode/tool': ['opencode'],
+  '.opencode/tools': ['opencode'],
   '.opencode/command': ['opencode'],
   '.opencode/commands': ['opencode'],
   '.opencode/agent': ['opencode'],
@@ -91,7 +94,7 @@ function lookup<T extends Record<string, readonly AgentConfigReader[]>>(
 }
 
 export function agentConfigReaders(path: string): readonly AgentConfigReader[] {
-  const lower = path.toLowerCase();
+  const lower = path.toLowerCase().replace(/^(?:\.\.\/)+/, '');
   const file = lookup(AGENT_CONFIG_FILES, lower);
   if (file !== undefined) return file;
   if (PLUGIN_MANIFEST.test(lower)) return ['claude'];

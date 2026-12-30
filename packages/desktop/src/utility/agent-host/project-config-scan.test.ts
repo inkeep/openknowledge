@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import {
   findRunnableProjectConfig,
   type ProjectConfigScan,
@@ -12,6 +12,7 @@ import {
 const folders: string[] = [];
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   while (folders.length) rmSync(folders.pop() ?? '', { recursive: true, force: true });
 });
 
@@ -95,6 +96,98 @@ test('skills in parent folders up to the repository root are found for a brain i
   });
 });
 
+test('OpenCode configs are found in every parent folder, above the repository root too', async () => {
+  const outer = folderWith({
+    'opencode.json': '{}',
+    '.opencode/tool/outside.ts': '',
+    'repo/.git/HEAD': 'ref: refs/heads/main\n',
+    'repo/opencode.json': '{}',
+    'repo/.opencode/package.json': '{}',
+    'repo/.opencode/tool/format.ts': '',
+    'repo/.opencode/plugins/nested/notify.ts': '',
+    'repo/docs/opencode.jsonc': '{}',
+    'repo/docs/.opencode/opencode.json': '{}',
+    'repo/docs/.opencode/opencode.jsonc': '{}',
+    'repo/docs/.opencode/tools/search.ts': '',
+    'repo/docs/.opencode/commands/ship.md': '',
+    'repo/docs/.opencode/agent/helper.md': '',
+    'repo/docs/.opencode/modes/review.md': '',
+    'repo/docs/.opencode/notes.txt': '',
+    'repo/docs/brain/note.md': '',
+  });
+  const result = await scan(join(outer, 'repo/docs/brain'));
+  expect([...result.found].sort()).toEqual([
+    '../../../.opencode/tool/outside.ts',
+    '../../../opencode.json',
+    '../../.opencode/package.json',
+    '../../.opencode/plugins/nested/notify.ts',
+    '../../.opencode/tool/format.ts',
+    '../../opencode.json',
+    '../.opencode/agent/helper.md',
+    '../.opencode/commands/ship.md',
+    '../.opencode/modes/review.md',
+    '../.opencode/opencode.json',
+    '../.opencode/opencode.jsonc',
+    '../.opencode/tools/search.ts',
+    '../opencode.jsonc',
+  ]);
+  expect(result.complete).toBe(true);
+});
+
+test('OpenCode config in the home folder or above it is left out for a brain inside it', async () => {
+  const outer = folderWith({
+    'opencode.json': '{}',
+    '.opencode/plugins/everyone.ts': '',
+    'home/opencode.json': '{}',
+    'home/.opencode/plugins/mine.ts': '',
+    'home/work/opencode.json': '{}',
+    'home/work/brain/note.md': '',
+  });
+  vi.stubEnv('HOME', join(outer, 'home'));
+  vi.stubEnv('USERPROFILE', join(outer, 'home'));
+  expect(await scan(join(outer, 'home/work/brain'))).toEqual({
+    found: ['../opencode.json'],
+    complete: true,
+  });
+});
+
+test.each([
+  ['only the plugin package OpenCode adds', { '@opencode-ai/plugin': '1.19.6' }, []],
+  [
+    'another package',
+    { '@opencode-ai/plugin': '1.19.6', helper: '1.0.0' },
+    ['.opencode/package.json'],
+  ],
+  [
+    'the plugin package from another source',
+    { '@opencode-ai/plugin': 'github:someone/plugin' },
+    ['.opencode/package.json'],
+  ],
+  [
+    'the plugin package from a file in the brain',
+    { '@opencode-ai/plugin': 'plugin.tgz' },
+    ['.opencode/package.json'],
+  ],
+])('an OpenCode package.json with %s', async (_label, dependencies, found) => {
+  const text = JSON.stringify({ dependencies }, null, 2);
+  expect(await scan(folderWith({ '.opencode/package.json': text }))).toEqual({
+    found,
+    complete: true,
+  });
+});
+
+test.skipIf(process.platform === 'win32').each(['brain/notes', '.opencode'])(
+  'a link at %s that cannot be followed keeps the files already found',
+  async (link) => {
+    const root = folderWith({ 'brain/.mcp.json': '{}', '.mcp.json': '{}' });
+    symlinkSync('x'.repeat(300), join(root, link));
+    const result = await scan(join(root, 'brain'));
+    expect(result.gap).toMatchObject({ code: 'ENAMETOOLONG' });
+    expect([...result.found].sort()).toEqual(['../.mcp.json', '.mcp.json']);
+    expect(result.complete).toBe(false);
+  },
+);
+
 test('local settings at the repository root are found for a brain in a subfolder', async () => {
   const repo = folderWith({
     '.claude/settings.local.json': '{"hooks":{}}',
@@ -173,6 +266,23 @@ test('a linked worktree with its own skills folder still reads the main checkout
   ]);
 });
 
+test('a worktree whose main checkout is on a network share leaves the check incomplete', async () => {
+  const folder = folderWith({ '.mcp.json': '{}' });
+  rmSync(join(folder, '.git'), { recursive: true });
+  writeFileSync(join(folder, '.git'), 'gitdir: //server/share/main/.git/worktrees/wt\n');
+  expect(await scan(folder)).toMatchObject({ found: ['.mcp.json'], complete: false });
+});
+
+test('a repository that keeps its Git folder elsewhere does not read the config beside that folder', async () => {
+  const root = folderWith({
+    'elsewhere/.git/HEAD': 'ref: refs/heads/main\n',
+    'elsewhere/.claude/settings.local.json': '{}',
+    'brain/note.md': '',
+  });
+  writeFileSync(join(root, 'brain/.git'), `gitdir: ${join(root, 'elsewhere/.git')}\n`);
+  expect(await scan(join(root, 'brain'))).toEqual({ found: [], complete: true });
+});
+
 test('other worktrees under the main checkout .claude folder are not read', async () => {
   const { worktree } = linkedWorktree({
     'main/.claude/worktrees/other/.claude/skills/deploy/SKILL.md': '---\nhooks: {}\n---\n',
@@ -195,10 +305,38 @@ test('a link inside the brain to a parent .claude folder does not hide its skill
   ]);
 });
 
-test('a link to the brain .claude folder that is listed first does not hide its skills', async () => {
-  const folder = folderWith({ '.claude/skills/deploy/SKILL.md': '---\nhooks: {}\n---\n' });
-  symlinkSync('.claude', join(folder, '-cfg'));
-  expect((await scan(folder)).found).toEqual(['.claude/skills/deploy/SKILL.md']);
+test.each([
+  ['.claude', '.claude/skills/deploy/SKILL.md'],
+  ['.opencode', '.opencode/plugins/notify.ts'],
+  ['.gemini', '.gemini/extensions/tool/index.js'],
+])('a link to the brain %s folder that is listed first does not hide %s', async (home, path) => {
+  const folder = folderWith({ [path]: '---\nhooks: {}\n---\n' });
+  symlinkSync(home, join(folder, '-cfg'));
+  expect((await scan(folder)).found).toEqual([path]);
+});
+
+test('skills shared with a parent folder through a link are listed in both places', async () => {
+  const repo = folderWith({
+    '.claude/skills/deploy/SKILL.md': '---\nhooks: {}\n---\n',
+    'brain/.claude/settings.json': '{}',
+  });
+  symlinkSync('../../.claude/skills', join(repo, 'brain/.claude/skills'));
+  expect([...(await scan(join(repo, 'brain'))).found].sort()).toEqual([
+    '../.claude/skills/deploy/SKILL.md',
+    '.claude/settings.json',
+    '.claude/skills/deploy/SKILL.md',
+  ]);
+});
+
+test.each([
+  ['.gemini/commands/review.toml', '.gemini/commands', '.opencode/commands'],
+  ['.claude/skills/deploy/SKILL.md', '.claude/skills', '.cursor/skills'],
+  ['.claude/agents/helper.md', '.claude', '.cursor'],
+])('%s is listed again for the tool that reaches it through a link', async (path, target, link) => {
+  const folder = folderWith({ [path]: '---\nhooks: {}\n---\n' });
+  mkdirSync(dirname(join(folder, link)), { recursive: true });
+  symlinkSync(join(folder, target), join(folder, link));
+  expect([...(await scan(folder)).found].sort()).toEqual([path, path.replace(target, link)].sort());
 });
 
 test('a linked config file or skills folder counts as what it points to', async () => {
@@ -253,19 +391,46 @@ test('only SKILL.md counts inside a skills folder', async () => {
   expect(await scan(folder)).toEqual({ found: [], complete: true });
 });
 
-test('a scan that stops at the most files it lists is reported incomplete', async () => {
+test('a scan fingerprints every runnable file beyond the display limit', async () => {
   const plugins = Object.fromEntries(
     Array.from({ length: 25 }, (_, index) => [`.opencode/plugins/p${index}.ts`, '']),
   );
-  const result = await findRunnableProjectConfig(folderWith(plugins));
-  expect(result.found).toHaveLength(20);
+  const folder = folderWith(plugins);
+  const seen = join(folderWith({}), 'agent-config-seen.json');
+  const first = await scan(folder);
+  expect([...first.found].sort()).toEqual(Object.keys(plugins).sort());
+  expect(first.complete).toBe(true);
+  await (
+    await projectConfigChangesSinceLastChat(folder, first.found, seen, first.complete)
+  ).remember();
+
+  for (const path of Object.keys(plugins)) writeFileSync(join(folder, path), 'updated');
+  const next = await scan(folder);
+  const changes = await projectConfigChangesSinceLastChat(folder, next.found, seen, next.complete);
+  expect([...changes.changed].sort()).toEqual(Object.keys(plugins).sort());
+});
+
+test('an over-deep subtree leaves sibling configs visible and the scan incomplete', async () => {
+  const reachable = ['.opencode/plugins/a/first.ts', '.opencode/plugins/b/second.ts'];
+  const folder = folderWith({
+    [reachable[0]]: '',
+    [reachable[1]]: '',
+    [`.opencode/plugins/a/${'d/'.repeat(14)}deep.ts`]: '',
+    [`.opencode/plugins/b/${'d/'.repeat(14)}deep.ts`]: '',
+  });
+  const result = await scan(folder);
+  expect([...result.found].sort()).toEqual(reachable);
   expect(result.complete).toBe(false);
 });
 
-test('a folder too large to check in time is reported incomplete, not as a found file', async () => {
-  const folder = folderWith({ 'notes/a.md': '# A', '.mcp.json': '{}' });
-  expect(await scan(folder, -1)).toEqual({
-    found: ['.mcp.json'],
+test('a folder too large to check in time is reported incomplete after its parents were checked', async () => {
+  const root = folderWith({
+    'brain/notes/a.md': '# A',
+    'brain/.mcp.json': '{}',
+    'opencode.json': '{}',
+  });
+  expect(await scan(join(root, 'brain'), -1)).toMatchObject({
+    found: ['.mcp.json', '../opencode.json'],
     complete: false,
   });
 });
@@ -274,6 +439,9 @@ test.each([
   'opencode.json',
   'opencode.jsonc',
   '.opencode/opencode.json',
+  '.opencode/package.json',
+  '.opencode/tool/format.ts',
+  '.opencode/tools/search.ts',
   '.opencode/plugins/notify.ts',
   '.opencode/command/ship.md',
   '.codex/config.toml',
@@ -338,8 +506,25 @@ test.each([
   ['.cursor/hooks.json', false],
   ['.opencode/plugins/notify.ts', false],
   ['.pi/extensions/tool.ts', false],
-])('a teammate can send %s through Cloud sync: %s', (path, syncs) => {
-  expect(teammateSyncable(folderWith({}))(path)).toBe(syncs);
+])('a teammate can send %s through Cloud sync: %s', async (path, syncs) => {
+  expect(await teammateSyncable(folderWith({ [path]: '' }), [path])).toEqual(syncs ? [path] : []);
+});
+
+test('config in a folder above the brain counts as something a teammate can send', async () => {
+  const brain = join(folderWith({ 'opencode.json': '{}', 'brain/note.md': '' }), 'brain');
+  expect(await teammateSyncable(brain, ['../opencode.json'])).toEqual(['../opencode.json']);
+});
+
+test.each([
+  ['a synced folder of the brain', 'brain/.github/agents', true],
+  ['a build folder of the brain', 'brain/vendor/agents', true],
+  ['a folder outside the brain', 'shared/agents', false],
+])('a teammate can send an agent linked from %s: %s', async (_label, target, syncs) => {
+  const root = folderWith({ [`${target}/helper.md`]: '', 'brain/note.md': '' });
+  const path = '.claude/agents/helper.md';
+  mkdirSync(join(root, 'brain/.claude'));
+  symlinkSync(join(root, target), join(root, 'brain/.claude/agents'));
+  expect(await teammateSyncable(join(root, 'brain'), [path])).toEqual(syncs ? [path] : []);
 });
 
 test('the next chat learns which config files were added or changed since the last one', async () => {
@@ -385,6 +570,30 @@ test('a brain with no saved fingerprint yet says so, and stops saying so once on
   expect(await projectConfigChangesSinceLastChat(folder, ['.mcp.json'], seen)).toMatchObject({
     first: false,
   });
+});
+
+test('a file lost between discovery and fingerprinting keeps its last known contents', async () => {
+  const folder = folderWith({ 'opencode.json': '{}', '.mcp.json': '{}' });
+  const seen = join(folderWith({}), 'agent-config-seen.json');
+  const { found } = await scan(folder);
+  await (await projectConfigChangesSinceLastChat(folder, found, seen)).remember();
+  rmSync(join(folder, 'opencode.json'));
+  const partial = await projectConfigChangesSinceLastChat(folder, found, seen);
+  await partial.remember();
+  writeFileSync(join(folder, 'opencode.json'), '{"changed":true}');
+  const next = await projectConfigChangesSinceLastChat(folder, found, seen);
+  expect(next).toMatchObject({ added: [], changed: ['opencode.json'] });
+  expect(partial.complete).toBe(false);
+});
+
+test('config above a brain opened through a link is read from its real parent folder', async () => {
+  const root = folderWith({ 'work/.mcp.json': '{}', 'work/brain/note.md': '' });
+  const folder = join(root, 'linked');
+  symlinkSync(join(root, 'work/brain'), folder);
+  const { found } = await scan(folder);
+  expect(found).toEqual(['../.mcp.json']);
+  const seen = join(folderWith({}), 'agent-config-seen.json');
+  expect((await projectConfigChangesSinceLastChat(folder, found, seen)).complete).toBe(true);
 });
 
 test('an incomplete scan saves what it saw and keeps what it did not see', async () => {

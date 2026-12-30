@@ -520,6 +520,7 @@ export type ThreadEvent =
       withoutConfig?: 'skips' | 'scratch';
       brainName: string;
       found: readonly string[];
+      omitted?: number;
       complete: boolean;
       ts: number;
     }
@@ -529,6 +530,8 @@ export type ThreadEvent =
       added: readonly string[];
       changed: readonly string[];
       earlier?: true;
+      incomplete?: true;
+      omitted?: number;
       ts: number;
     }
   | {

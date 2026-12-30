@@ -11936,6 +11936,9 @@ msgstr "OpenKnowledge n’a pas pu écrire dans {file}. Vérifiez que vous pouve
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "OpenKnowledge n’a pas pu modifier ce fichier pour {name}."
 
+msgid "OpenKnowledge couldn’t check all folders for agent config changes."
+msgstr "OpenKnowledge n’a pas pu vérifier dans tous les dossiers si la configuration des agents avait changé."
+
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "OpenKnowledge n’a pas pu vérifier la synchronisation du dossier de ce cerveau, donc il ne peut pas être supprimé pour l’instant. Redémarrez OpenKnowledge et réessayez."
 

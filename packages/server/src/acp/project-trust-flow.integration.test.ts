@@ -527,6 +527,42 @@ describe('an allowed brain whose config changed since the last chat', () => {
   }, 30_000);
 });
 
+describe('a chat that names 20 agent config files at most', () => {
+  const files = (name: string, count: number) =>
+    Array.from({ length: count }, (_, index) => `.opencode/plugins/${name}${index}.ts`);
+
+  test('the question lists the first 20 and counts the rest', async () => {
+    const found = files('found', 23);
+    const { check } = checkWith(found, null, 'declined');
+    const { manager } = makeManager(async () => check);
+    const { events } = await startThread(manager, 'claude-acp');
+    await waitFor(() => trustRequest(events) !== undefined, 8_000, 'the trust request');
+    expect(trustRequest(events)).toMatchObject({ found: found.slice(0, 20), omitted: 3 });
+  }, 30_000);
+
+  test.each([
+    { added: 30, changed: 1, names: { added: 19, changed: 1 }, omitted: 11 },
+    { added: 1, changed: 30, names: { added: 1, changed: 19 }, omitted: 11 },
+    { added: 30, changed: 30, names: { added: 10, changed: 10 }, omitted: 40 },
+  ])(
+    'the change line names $names.added of $added new and $names.changed of $changed edited files',
+    async ({ added, changed, names, omitted }) => {
+      const { check } = checkWith([], null, 'trusted');
+      const all = { added: files('new', added), changed: files('edited', changed) };
+      const { manager } = makeManager(async () => ({ ...check, changed: all }));
+      const { events } = await startThread(manager, 'claude-acp');
+      const line = () => events.find((event) => event.kind === 'project_config_changed');
+      await waitFor(() => line() !== undefined, 8_000, 'the change line');
+      expect(line()).toMatchObject({
+        added: all.added.slice(0, names.added),
+        changed: all.changed.slice(0, names.changed),
+        omitted,
+      });
+    },
+    30_000,
+  );
+});
+
 describe('Cursor workspace trust at launch', () => {
   function launchArgs(record: string): string[] {
     return readFileSync(`${record}.argv`, 'utf8')

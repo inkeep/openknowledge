@@ -11936,6 +11936,9 @@ msgstr "تعذّر على OpenKnowledge الكتابة في {file}. تأكد م�
 msgid "OpenKnowledge couldn't change this file for {name}."
 msgstr "تعذّر على OpenKnowledge تغيير هذا الملف لـ {name}."
 
+msgid "OpenKnowledge couldn’t check all folders for agent config changes."
+msgstr "تعذّر على OpenKnowledge فحص جميع المجلدات بحثًا عن تغييرات في إعدادات الوكيل."
+
 msgid "OpenKnowledge couldn't check folder sync for this brain, so it can't be deleted right now. Restart OpenKnowledge and try again."
 msgstr "تعذّر على OpenKnowledge التحقق من مزامنة المجلد لهذا الدماغ، لذا لا يمكن حذفه الآن. أعد تشغيل OpenKnowledge ثم أعد المحاولة."
 

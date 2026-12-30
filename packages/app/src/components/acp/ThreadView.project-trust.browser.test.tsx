@@ -284,6 +284,65 @@ test('a folder that could not be checked fully asks without listing a made-up fi
   expect(screen.queryByTestId('agent-thread-project-trust-files')).toBeNull();
 });
 
+test.each([false, true])(
+  'an incomplete scan explains the gap without inventing changes (known changes: %s)',
+  async (hasChanges) => {
+    mountThread([
+      {
+        kind: 'project_config_changed',
+        brainName: 'Team notes',
+        added: [],
+        changed: hasChanges ? ['opencode.json'] : [],
+        incomplete: true,
+        ts: 1,
+      },
+    ]).show();
+    const text = await waitFor(() => {
+      const line = screen.getByTestId('agent-thread-project-config-changed');
+      expect(line).toBeVisible();
+      const rendered = line.innerText;
+      expect(rendered).toContain(
+        'OpenKnowledge couldn’t check all folders for agent config changes.',
+      );
+      return rendered;
+    });
+    expect(text.includes('changed since your last chat')).toBe(hasChanges);
+    expect(text.includes('opencode.json')).toBe(hasChanges);
+  },
+);
+
+test.each(['prompt', 'earlier', 'changed'])(
+  'the %s counts config files omitted from the display list',
+  async (kind) => {
+    const paths = Array.from({ length: 20 }, (_, i) => `.opencode/plugins/p${i}.ts`);
+    mountThread([
+      kind === 'prompt'
+        ? { ...request, found: paths, omitted: 2 }
+        : {
+            kind: 'project_config_changed',
+            brainName: 'Team notes',
+            added: paths,
+            changed: [],
+            ...(kind === 'earlier' ? { earlier: true as const } : {}),
+            omitted: 2,
+            ts: 1,
+          },
+    ]).show();
+    const line = await screen.findByTestId(
+      kind === 'prompt' ? 'agent-thread-project-trust' : 'agent-thread-project-config-changed',
+    );
+    if (kind === 'earlier') {
+      await waitFor(() => expect(line.innerText).toContain('and 2 more files'));
+      return;
+    }
+    await waitFor(() =>
+      expect(line.innerText).toContain(kind === 'prompt' ? '22 files' : 'and 20 more files'),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Which files' }));
+    expect(await screen.findByText('And 2 more files')).toBeVisible();
+  },
+);
+
 test('an allowed brain whose config changed shows one line that names two files and lists all four', async () => {
   mountThread([
     {

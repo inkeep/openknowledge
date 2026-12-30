@@ -716,6 +716,8 @@ export type PiAcpBridgeProbe = {
     }
 );
 
+const MAX_CONFIG_PATHS = 20;
+
 export interface ProjectConfigCheck {
   readonly brainId: string;
   readonly brainName: string;
@@ -3526,11 +3528,20 @@ export class AcpThreadManager {
   ): void {
     if (decision === 'granted') {
       if (check.changed !== undefined) {
+        const changed = check.changed.changed.slice(
+          0,
+          Math.max(MAX_CONFIG_PATHS / 2, MAX_CONFIG_PATHS - check.changed.added.length),
+        );
+        const added = check.changed.added.slice(0, MAX_CONFIG_PATHS - changed.length);
+        const omitted =
+          check.changed.added.length + check.changed.changed.length - MAX_CONFIG_PATHS;
         this.appendEvent(record, {
           kind: 'project_config_changed',
           brainName: check.brainName,
-          added: check.changed.added,
-          changed: check.changed.changed,
+          added,
+          changed,
+          ...(omitted > 0 ? { omitted } : {}),
+          ...(check.complete ? {} : { incomplete: true as const }),
           ...(check.changed.earlier ? { earlier: true as const } : {}),
           ts: Date.now(),
         });
@@ -3566,7 +3577,10 @@ export class AcpThreadManager {
           ? 'scratch'
           : 'skips',
       brainName: check.brainName,
-      found: check.found,
+      found: check.found.slice(0, MAX_CONFIG_PATHS),
+      ...(check.found.length > MAX_CONFIG_PATHS
+        ? { omitted: check.found.length - MAX_CONFIG_PATHS }
+        : {}),
       complete: check.complete,
       ts: Date.now(),
     };
