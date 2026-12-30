@@ -515,6 +515,7 @@ describe('FileTree post-rename Pierre/React store reconciliation', () => {
       expect(model.getItem('foo.md')).not.toBeNull();
     });
 
+    model.focusPath('foo.md');
     simulatePierreCommitRename('foo.md', 'Published.MDX', false);
 
     await waitFor(() => {

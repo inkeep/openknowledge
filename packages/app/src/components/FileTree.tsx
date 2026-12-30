@@ -365,7 +365,11 @@ import {
 import type { FolderArrival } from '@/lib/first-folder-sync';
 import { captureReturnOrShownPage, deepActiveElement } from '@/lib/focus-return';
 import { isNativeImeCompositionKey } from '@/lib/ime-composition';
-import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
+import {
+  lastInputWasKeyboard,
+  lastInputWasPressOnPage,
+  trackInputModality,
+} from '@/lib/input-modality';
 import { shortcutKey } from '@/lib/keyboard-shortcuts';
 import {
   type FileChangeFailure,
@@ -433,7 +437,7 @@ import {
   treeMovesToConfirmedPaths,
   withPendingTreeMoves,
 } from './file-tree-pending-moves';
-import { type FileTreeReveal, unscrolledRevealPath } from './file-tree-reveal';
+import { type FileTreeReveal, revealActiveRow, unscrolledRevealPath } from './file-tree-reveal';
 import {
   compareFileTreeCandidates,
   directoryPagingTailPaths,
@@ -765,9 +769,9 @@ type PendingCreateOutcome =
   | { readonly kind: 'refused' }
   | { readonly kind: 'unknown'; readonly message: string };
 
-interface TypedRenameRow {
+interface MovingRow {
   readonly from: string;
-  readonly shownAt: string;
+  at: string;
 }
 
 function assertNeverCreateOutcome(outcome: never): never {
@@ -1254,6 +1258,8 @@ interface PendingTreeMoves {
 }
 
 interface PendingTreeMovesBatch {
+  readonly rows: readonly MovingRow[];
+  readonly focusedAtStart: string | null;
   current: PendingTreeMoves;
   readonly releaseAssetTab: (() => void) | null;
 }
@@ -1275,6 +1281,7 @@ interface DropOperation {
 interface UnconfirmedTreeMove {
   readonly move: TreeMove;
   readonly paths: readonly string[];
+  readonly rows: readonly MovingRow[];
 }
 
 function pathsCoveredByTreeMoves(paths: readonly string[], moves: readonly TreeMove[]): string[] {
@@ -1646,6 +1653,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     parentDir: string;
   } | null>(null);
   const namingReturnRef = useRef<(() => void) | null>(null);
+  const rowBeforeSearchRef = useRef<string | null>(null);
   const endNamingRef = useRef<(removedPath?: string) => void>(() => {});
   const pendingCreateTreePaths = () => [
     ...pendingCreatePathsRef.current,
@@ -2068,18 +2076,20 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     return item.isExpanded() ? 'expanded' : 'collapsed';
   };
 
-  const pathsWithPendingTreeMoves = (paths: readonly string[]) => {
-    const pending = pendingTreeMovesRef.current.map((batch) => batch.current);
-    const unconfirmed = unconfirmedTreeMovesRef.current;
-    return withPendingTreeMoves(
+  const pendingTreeMoves = () => [
+    ...pendingTreeMovesRef.current.flatMap((batch) => batch.current.moves),
+    ...unconfirmedTreeMovesRef.current.map((kept) => kept.move),
+  ];
+
+  const pathsWithPendingTreeMoves = (paths: readonly string[]) =>
+    withPendingTreeMoves(
       [
         ...paths,
-        ...pending.flatMap((batch) => batch.paths),
-        ...unconfirmed.flatMap((kept) => kept.paths),
+        ...pendingTreeMovesRef.current.flatMap((batch) => batch.current.paths),
+        ...unconfirmedTreeMovesRef.current.flatMap((kept) => kept.paths),
       ],
-      [...pending.flatMap((batch) => batch.moves), ...unconfirmed.map((kept) => kept.move)],
+      pendingTreeMoves(),
     );
-  };
 
   const collectExpandedFolderTreePaths = () => {
     const expanded = new Set<string>();
@@ -2118,11 +2128,41 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     );
   };
 
-  const resetModelToDocuments = (nextDocuments?: readonly FileEntry[]) => {
+  const moveRow = (row: MovingRow, place: string) => {
+    if (row.at === place || model.getItem(row.at) === null) return;
+    if (model.getItem(place) === null) model.move(row.at, place);
+    else if (model.getFocusedPath() === row.at) model.focusPath(place);
+    else return;
+    row.at = place;
+    const selected = model.getSelectedPaths();
+    if (place === row.from && selected.length === 1 && selected[0] === place)
+      mirroredSelectionPathRef.current = place;
+  };
+
+  const resetModelPaths = (
+    paths: readonly string[],
+    shown?: readonly FileEntry[],
+    settledRows: readonly MovingRow[] = [],
+  ) => {
+    const listed = new Set(paths);
+    const moves = pendingTreeMoves();
+    const changing = [...pendingTreeMovesRef.current, ...unconfirmedTreeMovesRef.current];
+    for (const row of [...changing.flatMap(({ rows }) => rows), ...settledRows]) {
+      const place = withPendingTreeMoves([row.from], moves)[0] ?? row.from;
+      if (listed.has(place)) moveRow(row, place);
+    }
+    model.resetPaths(paths, { initialExpandedPaths: expandedPathsForReset(shown) });
+  };
+
+  const resetModelToDocuments = (
+    nextDocuments?: readonly FileEntry[],
+    settledRows?: readonly MovingRow[],
+  ) => {
     const shown = withPendingRowsRef.current(nextDocuments ?? documentsRef.current);
-    model.resetPaths(
+    resetModelPaths(
       pathsWithPendingTreeMoves(visibleModelTreePaths(documentsToTreePaths(shown))),
-      { initialExpandedPaths: expandedPathsForReset(shown) },
+      shown,
+      settledRows,
     );
   };
 
@@ -2134,6 +2174,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const beginPendingTreeMoves = (
     moves: readonly TreeMove[],
     signal: AbortSignal,
+    typedAt?: string,
   ): PendingTreeMovesBatch => {
     movedExpandedFoldersRef.current = new Set([
       ...movedExpandedFoldersRef.current,
@@ -2151,6 +2192,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         ? retainActiveUnkeyedAsset(active.assetPath, signal)
         : null;
     const batch: PendingTreeMovesBatch = {
+      rows: moves.map(({ from, to }) => ({
+        from,
+        at: typedAt ?? (model.getItem(from) === null ? to : from),
+      })),
+      focusedAtStart: model.getFocusedPath(),
       current: { moves, paths, entries },
       releaseAssetTab,
     };
@@ -2174,13 +2220,14 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const kept: UnconfirmedTreeMove = {
       move,
       paths: pathsCoveredByTreeMoves(batch.current.paths, [move]),
+      rows: batch.rows.filter(({ from }) => from === move.from),
     };
     unconfirmedTreeMovesRef.current = [...unconfirmedTreeMovesRef.current, kept];
     void rereadParentsOf([move.from, move.to]).then(() => {
       unconfirmedTreeMovesRef.current = unconfirmedTreeMovesRef.current.filter(
         (other) => other !== kept,
       );
-      resetModelToDocuments();
+      resetModelToDocuments(undefined, kept.rows);
     });
   };
 
@@ -2276,18 +2323,16 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
   const settleTypedRenameRow = (
     next: readonly FileEntry[],
-    typed: TypedRenameRow,
+    typed: MovingRow,
     renamed: readonly RenamedDocMapping[],
     renamedAssets: readonly RenamedAssetMapping[],
   ): void => {
     const confirmedPath =
       renamed.find((entry) => entry.fromPath === typed.from)?.toPath ??
       renamedAssets.find((entry) => entry.fromPath === typed.from)?.toPath;
-    if (confirmedPath === undefined || confirmedPath === typed.shownAt) return;
-    if (model.getItem(typed.shownAt) == null) return;
-    if (model.getItem(confirmedPath) == null) model.move(typed.shownAt, confirmedPath);
+    if (confirmedPath === undefined || confirmedPath === typed.at) return;
+    moveRow(typed, confirmedPath);
     resetModelToDocuments(next);
-    model.focusPath(confirmedPath);
   };
 
   const markNextDocumentsAsApplied = (nextDocuments: readonly FileEntry[]) => {
@@ -2675,9 +2720,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       skipNextResetSignatureRef.current = null;
       return;
     }
-    model.resetPaths(pathsWithPendingTreeMoves(modelTreePathsRef.current), {
-      initialExpandedPaths: expandedPathsForReset(),
-    });
+    resetModelPaths(pathsWithPendingTreeMoves(modelTreePathsRef.current));
   }, [model, treePathsSignature]);
 
   useSelectionMirror(
@@ -2689,6 +2732,14 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     {
       activeSelectionId,
       isAutomaticSidebarActivation,
+      isKeyboardPlaced: () => {
+        const focused = model.getFocusedPath();
+        return pendingTreeMovesRef.current.some(
+          ({ current, rows, focusedAtStart }) =>
+            current.moves.some(({ to }) => coversActivePage(to)) &&
+            (focused !== focusedAtStart || rows.some(({ at }) => at === focused)),
+        );
+      },
       trashConfirmationOpen: deleteRequest !== null,
       mirroredSelectionPathRef,
       ready: !loading,
@@ -2923,10 +2974,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const beginLocalRenameFocus = (
     movesActivePage: boolean,
     claim: BusyClaim,
-    keepTreeFocus = false,
+    staysInFiles = true,
   ): number | null => {
     const active = activePathRef.current;
-    if (active && movesActivePage) return beginExplicitRenameFocus(active, keepTreeFocus);
+    if (active && movesActivePage) return beginExplicitRenameFocus(active, staysInFiles);
     if (!busyPlaces.othersThan(claim)) cancelRenameFocusIntent();
     return null;
   };
@@ -2992,7 +3043,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       folderPath: string | null;
       assetPath: string | null;
     },
-    typedRow: TypedRenameRow | undefined = undefined,
+    typedRow: MovingRow | undefined = undefined,
     resyncModel = false,
     draftsMovedOnThisDevice = false,
     renameFocusGeneration: number | null = null,
@@ -3165,12 +3216,12 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       claim,
       resyncModel = false,
       shownAt,
-      keepTreeFocus = false,
+      staysInFiles,
     }: {
       readonly claim: BusyClaim;
       readonly resyncModel?: boolean;
       readonly shownAt?: string;
-      readonly keepTreeFocus?: boolean;
+      readonly staysInFiles?: boolean;
     },
   ): Promise<RenameTreePathsOutcome> {
     const activeBeforeRename = {
@@ -3185,7 +3236,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const renameFocusGeneration = beginLocalRenameFocus(
       focusedMove !== undefined,
       claim,
-      keepTreeFocus,
+      staysInFiles,
     );
     const moved: TreeMove[] = [];
     const renamed: RenamedDocMapping[] = [];
@@ -3197,7 +3248,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const requestScope = takeBrainRequestScope();
     const { signal } = requestScope;
     const pendingBrain = presentedPendingBrain();
-    const pendingMoves = beginPendingTreeMoves(moves, signal);
+    const pendingMoves = beginPendingTreeMoves(moves, signal, shownAt);
     return (async () => {
       const earlier = earlierWritesTouching(
         moves.flatMap((move) => [move.from, move.to]).map(treePathPlace),
@@ -3287,7 +3338,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           renamedFolders,
           renamedAssets,
           activeBeforeRename,
-          shownAt === undefined || first === undefined ? undefined : { from: first.from, shownAt },
+          shownAt === undefined ? undefined : pendingMoves.rows[0],
           resyncModel,
           draftsOnThisDevice,
           renameFocusGeneration,
@@ -3585,7 +3636,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const { signal } = takeBrainRequestScope();
     const { failure, brainLeft } = await releaseWhenSettled(
       claim,
-      renameTreePaths([move], { claim, shownAt: projectedDestination }),
+      renameTreePaths([move], {
+        claim,
+        shownAt: projectedDestination ?? move.to,
+        staysInFiles: namingReturnRef.current === null && !lastInputWasPressOnPage(),
+      }),
     );
     if (signal.aborted) return;
 
@@ -3616,11 +3671,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     skipped: string[],
   ) {
     const focusedSource = operations.find(({ sourcePath }) => coversActivePage(sourcePath));
-    const renameFocusGeneration = beginLocalRenameFocus(
-      focusedSource !== undefined,
-      claim,
-      focusedSource?.cut !== undefined,
-    );
+    const renameFocusGeneration = beginLocalRenameFocus(focusedSource !== undefined, claim);
     setError(null);
 
     const moved: TreeMove[] = [];
@@ -4433,7 +4484,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         if (!result.ok) toast.show({ title: pathInputError(result), tone: 'error' });
         queueMicrotask(() => {
           if (pending?.renamePath === source) dropPendingCreate(pending);
-          resetModelToDocuments();
+          resetModelToDocuments(undefined, [{ from: source, at: renameTreeMove(event).to }]);
         });
         return;
       }
@@ -4624,8 +4675,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       if (direction === null) return;
       event.preventDefault();
       event.stopPropagation();
-      const fromFiles = fileTreeHostRef.current?.contains(document.activeElement);
-      void undoOrRedoFileOp(direction, fromFiles ? 'files-keyboard' : undefined);
+      void undoOrRedoFileOp(direction);
     };
     document.addEventListener('keydown', handleFileOpShortcut);
     return () => document.removeEventListener('keydown', handleFileOpShortcut);
@@ -4832,6 +4882,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         }
       },
       openSearch() {
+        rowBeforeSearchRef.current = model.getFocusedPath();
         model.openSearch();
       },
       getFolderState() {
@@ -5217,21 +5268,19 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     });
   }
 
-  const moveTreePathsForHistory = useEffectEvent(
-    async (moves: readonly TreeMove[], keepTreeFocus: boolean) => {
-      for (const { from, to } of moves) {
-        if (model.getItem(from) && !model.getItem(to)) model.move(from, to);
-      }
-      const claim = busyPlaces.claim(moves.flatMap(({ from, to }) => [from, to]));
-      const { moved, failure, brainLeft, unconfirmed } = await releaseWhenSettled(
-        claim,
-        renameTreePaths(moves, { claim, resyncModel: true, keepTreeFocus }),
-      );
-      if (brainLeft && failure === null)
-        return { moved, failure: null, unconfirmed: unconfirmed === true };
-      return { moved, failure: failure === null ? null : messageText(failure.message) };
-    },
-  );
+  const moveTreePathsForHistory = useEffectEvent(async (moves: readonly TreeMove[]) => {
+    for (const { from, to } of moves) {
+      if (model.getItem(from) && !model.getItem(to)) model.move(from, to);
+    }
+    const claim = busyPlaces.claim(moves.flatMap(({ from, to }) => [from, to]));
+    const { moved, failure, brainLeft, unconfirmed } = await releaseWhenSettled(
+      claim,
+      renameTreePaths(moves, { claim, resyncModel: true }),
+    );
+    if (brainLeft && failure === null)
+      return { moved, failure: null, unconfirmed: unconfirmed === true };
+    return { moved, failure: failure === null ? null : messageText(failure.message) };
+  });
 
   const trashTreeItemsForHistory = useEffectEvent(async (items: readonly TreeItem[]) => {
     const targets = items.map(
@@ -5274,7 +5323,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   useEffect(
     () =>
       registerFileOpPerformer({
-        move: (moves, origin) => moveTreePathsForHistory(moves, origin === 'files-keyboard'),
+        move: (moves) => moveTreePathsForHistory(moves),
         trash: (items) => trashTreeItemsForHistory(items),
       }),
     [],
@@ -5447,14 +5496,26 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     if (!(target instanceof HTMLElement)) return;
     if (model.isSearchOpen()) {
       if (
-        nativeEvent.key === 'Enter' &&
-        !isNativeImeCompositionKey(nativeEvent) &&
-        target.hasAttribute('data-file-tree-search-input') &&
-        model.getFocusedPath() === mirrored
+        isNativeImeCompositionKey(nativeEvent) ||
+        !target.hasAttribute('data-file-tree-search-input')
       )
+        return;
+      if (nativeEvent.key === 'Enter' && model.getFocusedPath() === mirrored)
         mirroredSelectionPathRef.current = null;
+      if (nativeEvent.key === 'Escape') {
+        const row = [rowBeforeSearchRef.current, activeTreePath].find(
+          (path) => path !== null && model.getItem(path) !== null,
+        );
+        if (!row) return;
+        nativeEvent.preventDefault();
+        nativeEvent.stopPropagation();
+        target.blur();
+        model.focusPath(row);
+        requestAnimationFrame(() => requestAnimationFrame(() => revealActiveRow(model, row)));
+      }
       return;
     }
+    rowBeforeSearchRef.current = model.getFocusedPath();
     const from = target.dataset.itemPath;
     if (
       nativeEvent.shiftKey &&

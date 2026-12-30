@@ -2,6 +2,7 @@ import { act } from '@testing-library/react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { getPageListCache, subscribePageListCache } from '@/editor/page-list-cache';
+import { getRenameFocusTarget } from '@/editor/rename-focus-intent';
 import { setBrowserBrainEntryAccess, VIEW_ONLY_ACCESS } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { emitCreateUntitledFile } from '@/lib/create-file-events';
@@ -732,11 +733,35 @@ test('Undo and Redo take a rename and a copy back and make them again, and a nam
   expect(sentPaths('rename')).toEqual(['ideas.md', 'source.md', 'ideas.md', 'source.md']);
 });
 
+test('the open file stays the only one marked when Undo of a rename is refused because it has the old name', async () => {
+  const { files } = await openFilesWindow({
+    documents: ['agenda.md', 'charter.md'],
+    trashRetentionDays: 30,
+  });
+  await row('charter.md').click();
+  await eventually(shownAddress).toBe('charter.md');
+  await renameInline('charter.md', 'contract.md');
+  await eventually(shownAddress).toBe('contract.md');
+  await changesHaveLanded();
+  await addFromOutside(files, 'charter.md');
+  await row('charter.md').click();
+  await eventually(shownAddress).toBe('charter.md');
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expect
+    .element(notice(`Couldn't undo the change to charter.md: ${NAME_TAKEN}`))
+    .toBeVisible();
+  await changesHaveLanded();
+
+  expect(focusedInTree()).toBe('charter.md');
+  expect(selectedRowNames()).toEqual(['charter.md']);
+});
+
 test.each([
   ['the other rename is confirmed', undefined],
   ['the other rename is refused', refused('You cannot rename this page.')],
 ])(
-  'renaming the open page hands focus back to its editor, while another page is being renamed and %s, and also alone',
+  'renaming the open page from Files keeps the keyboard there, while another page is being renamed and %s, and also alone',
   async (_ending, otherAnswer) => {
     const other = held();
     const open = held();
@@ -756,10 +781,16 @@ test.each([
     await expect.element(row('other.md').or(row('aside.md'))).not.toHaveAttribute('aria-busy');
     open.release();
 
-    await eventually(focusedEditorPage).toBe('renamed.md');
+    await eventually(shownAddress).toBe('renamed.md');
+    await eventually(getRenameFocusTarget).toBeNull();
+    await changesHaveLanded();
+    expect(focusedInTree()).toBe('renamed.md');
 
     await renameInline('renamed.md', 'again.md');
-    await eventually(focusedEditorPage).toBe('again.md');
+    await eventually(shownAddress).toBe('again.md');
+    await eventually(getRenameFocusTarget).toBeNull();
+    await changesHaveLanded();
+    expect(focusedInTree()).toBe('again.md');
   },
 );
 
@@ -1178,7 +1209,7 @@ test('moving the open folder with the keyboard keeps focus in Files while the li
 });
 
 test.each(['Paste', 'Undo', 'refused Undo'])(
-  'typing during %s reaches the open page even when another move goes first',
+  'typing during %s searches Files and leaves the open page alone, even when another move goes first',
   async (action) => {
     const answer = held();
     const now: ChangeAnswer = (apply) => apply();
@@ -1213,14 +1244,16 @@ test.each(['Paste', 'Undo', 'refused Undo'])(
           Array.from(card.querySelectorAll('bdi[translate="no"]'), (name) => name.textContent),
         ),
       ).toEqual(['other.md', 'source.md']);
-      await expect
-        .element(page.getByRole('textbox', { name: 'Page content' }))
-        .toHaveTextContent(`xyz${BRAIN_NOTE_TEXT}`);
-      return;
+    } else {
+      answer.release();
+      await expect.poll(shownAddress).toBe(undo ? 'source.md' : 'notes/source.md');
     }
-    answer.release();
-    await expect.poll(focusedEditorPage).toBe(undo ? 'source.md' : 'notes/source.md');
-    expect(document.activeElement?.textContent).toContain('xyz');
+    await expect
+      .element(page.getByRole('textbox', { name: 'Search files', exact: true }))
+      .toHaveValue('xyz');
+    await expect
+      .element(page.getByRole('textbox', { name: 'Page content' }))
+      .toHaveTextContent(BRAIN_NOTE_TEXT);
   },
 );
 
@@ -1280,30 +1313,66 @@ test('Copy and Cut announce the focused file even when the open page is selected
 });
 
 test.each([
-  { ends: 'saved', key: '{Enter}', name: 'contract.md' },
-  { ends: 'left as it was', key: '{Escape}', name: 'charter.md' },
-])('Cut takes the row the arrows went to after a name was $ends', async ({ ends, key, name }) => {
-  const { paths } = await openFilesWindow({
-    documents: ['agenda.md', 'budget.md', 'charter.md'],
-  });
-  await row('agenda.md').click();
-  await eventually(shownAddress).toBe('agenda.md');
-  await focusRow('charter.md');
-  await userEvent.keyboard('{F2}');
-  await nameField('charter.md').fill('contract.md');
-  await userEvent.keyboard(key);
-  await eventually(paths).toContain(name);
-  await eventually(shownAddress).toBe(name);
-  await changesHaveLanded();
-  if (ends === 'saved') await eventually(focusedEditorPage).toBe(name);
+  { ends: 'saved', key: '{Enter}', name: 'contract.md', changes: {} },
+  { ends: 'left as it was', key: '{Escape}', name: 'charter.md', changes: {} },
+  {
+    ends: 'refused',
+    key: '{Enter}',
+    name: 'charter.md',
+    changes: { rename: refused('You cannot rename this page.') },
+  },
+])(
+  'Cut takes the row the arrows went to after a name was $ends',
+  async ({ key, name, changes }) => {
+    const { paths } = await openFilesWindow({
+      documents: ['agenda.md', 'budget.md', 'charter.md'],
+      changes,
+    });
+    await row('agenda.md').click();
+    await eventually(shownAddress).toBe('agenda.md');
+    await focusRow('charter.md');
+    await userEvent.keyboard('{F2}');
+    await nameField('charter.md').fill('contract.md');
+    await userEvent.keyboard(key);
+    await expect.element(row(name)).toBeVisible();
+    await eventually(paths).toContain(name);
+    await eventually(shownAddress).toBe(name);
+    await changesHaveLanded();
+    await eventually(focusedInTree).toBe(name);
 
-  await focusRow(name);
-  await userEvent.keyboard('{ArrowUp}');
-  await eventually(focusedInTree).toBe('budget.md');
-  const heard = recordClipboardMessages();
-  await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
-  expect(heard).toEqual(['Cut: budget.md']);
-});
+    await userEvent.keyboard('{ArrowUp}');
+    await eventually(focusedInTree).toBe('budget.md');
+    const heard = recordClipboardMessages();
+    await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
+    expect(heard).toEqual(['Cut: budget.md']);
+  },
+);
+
+test.each([
+  { by: 'a click', go: () => row('budget.md').click() },
+  { by: 'an arrow key', go: () => userEvent.keyboard('{ArrowDown}') },
+])(
+  'Cut takes the other file of that name when one went to it by $by before the name was refused',
+  async ({ go }) => {
+    const answer = held();
+    await openFilesWindow({
+      documents: ['budget.md', 'charter.md'],
+      changes: { rename: answer.answer },
+    });
+    await row('charter.md').click();
+    await eventually(shownAddress).toBe('charter.md');
+    await renameInline('charter.md', 'budget');
+    await go();
+    await eventually(focusedInTree).toBe('budget.md');
+    answer.release(refused(NAME_TAKEN));
+    await expect.element(row('charter.md')).toBeVisible();
+    await changesHaveLanded();
+
+    const heard = recordClipboardMessages();
+    await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
+    expect(heard).toEqual(['Cut: budget.md']);
+  },
+);
 
 test('Copy takes the file one marked after its rename was refused', async () => {
   const copying = held();

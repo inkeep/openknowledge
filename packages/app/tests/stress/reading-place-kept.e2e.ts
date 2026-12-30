@@ -160,9 +160,11 @@ for (const mode of ['wysiwyg', 'source'] as const) {
     const field = reopened.getByRole('textbox', { name: new RegExp(`rename ${name}`, 'i') });
     await field.fill(renamed);
     await field.press('Enter');
-    const pane = reopened.locator(`[data-ok-activity-host="${renamed}.md"]`);
-    await expect(pane.locator(':focus')).toHaveCount(1);
+    await expect(reopened.locator(`[data-ok-activity-host="${renamed}.md"]`)).toBeVisible();
     await waitForActiveProviderSynced(reopened);
+    await expect(
+      reopened.getByRole('treeitem', { name: `${renamed}.md`, exact: true }),
+    ).toBeFocused();
     await expect(heading(reopened)).toBeInViewport();
     await restingPlace(reopened, heading(reopened));
     await reopened.keyboard.press('x');

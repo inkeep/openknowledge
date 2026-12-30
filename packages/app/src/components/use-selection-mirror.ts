@@ -119,6 +119,7 @@ export function useSelectionMirror(
     activeSelectionId,
     mirroredSelectionPathRef,
     isAutomaticSidebarActivation = false,
+    isKeyboardPlaced = () => false,
     trashConfirmationOpen = false,
     ready,
     collapsedAncestorsRef,
@@ -128,6 +129,7 @@ export function useSelectionMirror(
     activeSelectionId: string | null;
     mirroredSelectionPathRef?: RefObject<string | null>;
     isAutomaticSidebarActivation?: boolean;
+    isKeyboardPlaced?: () => boolean;
     trashConfirmationOpen?: boolean;
     ready: boolean;
     collapsedAncestorsRef?: RefObject<Set<string>>;
@@ -138,10 +140,12 @@ export function useSelectionMirror(
   const lastActiveSelectionIdRef = useRef<string | null>(null);
   const lastReadyTreePathRef = useRef<string | null>(null);
   const isTrashConfirmationOpen = useEffectEvent(() => trashConfirmationOpen);
+  const keyboardIsPlaced = useEffectEvent(isKeyboardPlaced);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: treePathsSignature reasserts selection after model.resetPaths rebuilds the tree.
   useEffect(() => {
-    const activeSelectionChanged = lastActiveSelectionIdRef.current !== activeSelectionId;
+    const activeSelectionChanged =
+      lastActiveSelectionIdRef.current !== activeSelectionId && !keyboardIsPlaced();
     lastActiveSelectionIdRef.current = activeSelectionId;
     if (activeSelectionChanged) {
       collapsedAncestorsRef?.current.clear();

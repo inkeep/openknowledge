@@ -40,7 +40,7 @@ type FocusIntent = {
   mode: RenameFocusMode | null;
   reason: 'dom-owner' | 'explicit-ui';
   actionInFlight: boolean;
-  keepTreeFocus?: boolean;
+  staysInFiles?: boolean;
   reading?: boolean;
   sourceSelection: { anchor: number; head: number; place: SelectionPlace | null } | null;
   sourceDom: HTMLElement | null;
@@ -273,7 +273,7 @@ function holdsInputAt(target: EventTarget | null, innermost: EventTarget | null)
   )
     return false;
   if (isPageItself(target)) return true;
-  if (isFileTree(target)) return !isEditableKeyboardTarget(innermost);
+  if (isFileTree(target)) return !pending.staysInFiles && !isEditableKeyboardTarget(innermost);
   if (heldInput.length > 0 && claimedTarget === null && isInEditorOfNewPage(target)) return true;
   return (
     pending.toDocumentPath !== null &&
@@ -382,6 +382,7 @@ function onFocusIn(event: FocusEvent): void {
     queueMicrotask(() => releaseIntoPageAt(document.activeElement));
     return;
   }
+  if (pending?.staysInFiles && isFileTree(event.target)) return;
   if (pending?.actionInFlight && isFileTree(event.target)) {
     pending = { ...pending, actionInFlight: false };
     return;
@@ -407,6 +408,7 @@ function onPointerDown(event: PointerEvent): void {
 
 function onNavigationKeyDown(event: KeyboardEvent): void {
   if (isEditorTarget(event.target)) return;
+  if (pending?.staysInFiles && isFileTree(event.target)) return;
   if (isPageItself(event.target) && event.key !== 'Tab' && event.key !== 'Escape') return;
   if (
     event.key === 'Tab' ||
@@ -565,7 +567,7 @@ export function isExplicitRenameOf(fromDocumentPath: string): boolean {
 
 export function beginExplicitRenameFocus(
   fromDocumentPath: string,
-  keepTreeFocus = false,
+  staysInFiles = false,
 ): number | null {
   cancelRenameFocusIntent();
   if (activeIdentity && activeIdentity.documentPath !== fromDocumentPath) return null;
@@ -577,7 +579,7 @@ export function beginExplicitRenameFocus(
   return setPending({
     reading: !!pane && (readingPanes.has(pane) || wouldTypeOutOfSight),
     fromDocumentPath,
-    keepTreeFocus,
+    staysInFiles,
     toDocumentPath: null,
     mode,
     reason: 'explicit-ui',
@@ -656,7 +658,8 @@ export function claimRenameFocus(
   ) {
     return false;
   }
-  if (pending.keepTreeFocus && heldInput.length === 0 && isFileTree(document.activeElement)) {
+  if (pending.staysInFiles && isFileTree(document.activeElement)) {
+    restoreSourceSelection(pending, target);
     cancelRenameFocusIntent(pending.generation);
     return false;
   }

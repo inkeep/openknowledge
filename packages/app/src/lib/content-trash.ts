@@ -79,13 +79,8 @@ export type FileOpStep =
 
 export type FileOpDirection = 'undo' | 'redo';
 
-type FileOpRequest = FileOpStep | 'files-keyboard';
-
 export interface FileOpPerformer {
-  readonly move: (
-    moves: readonly TreeMove[],
-    origin?: 'files-keyboard',
-  ) => Promise<{
+  readonly move: (moves: readonly TreeMove[]) => Promise<{
     readonly moved: readonly TreeMove[];
     readonly failure: string | null;
     readonly unconfirmed?: boolean;
@@ -707,16 +702,12 @@ function restoredMessage(rawLabel: string, restored: readonly RestoredItem[]) {
   return renderLocalizedMessage(msg({ message: 'Restored {label}' }), { label });
 }
 
-function flipFor(step: FileOpStep, actor: FileOpPerformer | null, fromFiles: boolean): Flip | null {
+function flipFor(step: FileOpStep, actor: FileOpPerformer | null): Flip | null {
   if ('moves' in step) {
     if (actor === null) return null;
     return async (direction) => {
       const inverse = [...step.moves].reverse().map(({ from, to }) => ({ from: to, to: from }));
-      const {
-        moved,
-        failure,
-        unconfirmed: moveUnconfirmed,
-      } = await (fromFiles ? actor.move(inverse, 'files-keyboard') : actor.move(inverse));
+      const { moved, failure, unconfirmed: moveUnconfirmed } = await actor.move(inverse);
       const unconfirmed = moveUnconfirmed ? 1 : 0;
       const group = step.moves.length > 1 || typeof step.label === 'number';
       if (failure !== null) {
@@ -992,15 +983,14 @@ function showCutShort(
 async function travel(
   direction: FileOpDirection,
   scope: BrainRequestScope,
-  requested?: FileOpRequest,
+  requested?: FileOpStep,
 ): Promise<boolean> {
   if (scope.signal.aborted) return false;
   forgetExpired();
   const source = stacks[direction];
-  const fromFiles = requested === 'files-keyboard';
-  const step = requested === undefined || fromFiles ? source.at(-1) : requested;
+  const step = requested ?? source.at(-1);
   if (step === undefined || !source.includes(step)) return false;
-  const flip = flipFor(step, performer, fromFiles);
+  const flip = flipFor(step, performer);
   if (flip === null) return false;
   setStacks({ ...stacks, [direction]: source.filter((candidate) => candidate !== step) });
   const generation = getBrainScopeGeneration();
@@ -1046,7 +1036,7 @@ export function finishBeforeUndo<T>(operation: Promise<T>): Promise<T> {
 
 export function undoOrRedoFileOp(
   direction: FileOpDirection,
-  requested?: FileOpRequest,
+  requested?: FileOpStep,
 ): Promise<boolean> {
   const scope = takeBrainRequestScope();
   const run = queue.then(() => travel(direction, scope, requested));

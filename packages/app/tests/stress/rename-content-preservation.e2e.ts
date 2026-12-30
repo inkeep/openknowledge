@@ -34,7 +34,7 @@ async function renameInTree(page: Page, from: string, typed: string) {
   await field.press('Enter');
 }
 
-test('renaming the open page keeps its text and takes the next keys, before the file list catches up', async ({
+test('renaming the open page in Files keeps the keyboard there and its text, which takes more after a click, before the file list catches up', async ({
   page,
   api,
   workerServer,
@@ -70,8 +70,11 @@ test('renaming the open page keeps its text and takes the next keys, before the 
   const renamed = page.locator(
     `[data-ok-activity-host="${folder}/roadmap.md"] .ProseMirror[contenteditable="true"]`,
   );
-  await expect(renamed).toBeFocused();
-  await page.keyboard.type('Typed after. ');
+  await expect(renamed).toBeVisible();
+  await expect(treeRow(page, 'roadmap.md')).toBeFocused();
+  await renamed.getByText('Written before.').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Typed after.');
   await expect(renamed).toContainText('Typed after.');
   await expect(renamed).toContainText('Written before.');
 
@@ -95,7 +98,7 @@ test('renaming the open page keeps its text and takes the next keys, before the 
   await page.unrouteAll({ behavior: 'wait' });
 });
 
-test('renaming the open page in the Markdown editor keeps its caret and takes the next keys', async ({
+test('renaming the open page in Files keeps its caret in the Markdown editor', async ({
   page,
   api,
   workerServer,
@@ -111,16 +114,17 @@ test('renaming the open page in the Markdown editor keeps its caret and takes th
 
   await renameInTree(page, 'plan.md', 'roadmap.md');
 
-  await expect(
-    page.locator(`[data-ok-activity-host="${folder}/roadmap.md"] .cm-content`),
-  ).toBeFocused();
+  const renamed = page.locator(`[data-ok-activity-host="${folder}/roadmap.md"] .cm-content`);
+  await expect(renamed).toBeVisible();
+  await expect(treeRow(page, 'roadmap.md')).toBeFocused();
+  await renamed.focus();
   await page.keyboard.type(' the rename');
   await expect
     .poll(() => readFileSync(join(workerServer.contentDir, folder, 'roadmap.md'), 'utf-8'))
     .toBe('# Plan\n\nWritten before the rename, and after');
 });
 
-test('what I type right after a rename is saved, also when I open another page before the answer', async ({
+test('what I type into the page while its rename is on its way is saved, also when I open another page before the answer', async ({
   page,
   api,
   workerServer,
@@ -132,8 +136,6 @@ test('what I type right after a rename is saved, also when I open another page b
     { name: `${folder}/other`, markdown: 'Something else' },
   ]);
   await openWritten(page, `${folder}/plan.md`);
-  await page.locator('.ProseMirror[aria-label="Page content"]').click();
-  await page.keyboard.press('End');
   const answer = Promise.withResolvers<void>();
   const renamedOnServer = Promise.withResolvers<void>();
   await page.route(/\/move$/, async (route) => {
@@ -144,6 +146,8 @@ test('what I type right after a rename is saved, also when I open another page b
   });
 
   await renameInTree(page, 'plan.md', 'roadmap');
+  await page.getByText('Written before', { exact: true }).click();
+  await page.keyboard.press('End');
   await page.keyboard.type(' and after');
   await renamedOnServer.promise;
   await treeRow(page, 'other.md').click();

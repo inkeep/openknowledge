@@ -3,6 +3,8 @@ import { configure, getConfig } from '@testing-library/react';
 import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { getEditorForDoc } from '@/editor/active-editor';
+import { getRenameFocusTarget } from '@/editor/rename-focus-intent';
+import { emitFileTreeMenuActionRename } from '@/lib/file-tree-menu-action-events';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { BRAIN_NOTE_TEXT } from './brain-window.test-helper';
@@ -11,14 +13,26 @@ import {
   type ChangeAnswer,
   held,
   inTurn,
+  lost,
   nameField,
   openFilesWindow,
   refused,
+  renameInline,
   row,
   shownAddress,
   tab,
+  treeRoot,
 } from './file-tree-changes.test-helper';
-import { eventually } from './file-tree-window.test-helper';
+import {
+  changesHaveLanded,
+  clickBelowTheRows,
+  eventually,
+  focusedInTree,
+  focusRow,
+  selectedRowNames,
+  toggleFolderByCaret,
+  trashQuestion,
+} from './file-tree-window.test-helper';
 
 const TYPED = 'Why the fox?{Enter}It jumpz{Backspace}s.';
 const LINES = ['Why the fox?', 'It jumps.'];
@@ -43,16 +57,14 @@ async function openPage(name: string): Promise<void> {
   await expect.element(page.getByText(BRAIN_NOTE_TEXT, { exact: true })).toBeVisible();
 }
 
-async function dragBothIntoNotes(open: string): Promise<void> {
-  await row(open === 'alpha.md' ? 'beta.md' : 'alpha.md').click({ modifiers: ['Shift'] });
-  await userEvent.dragAndDrop(row('beta.md'), row('notes'));
+async function nameFromTheAppMenu(path: string, name: string): Promise<void> {
+  emitFileTreeMenuActionRename({ kind: 'doc', target: path, documentPath: path });
+  await nameField(path).fill(name);
 }
 
 async function nameOpenPage(name: string): Promise<void> {
   await openPage('source.md');
-  await row('source.md').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
-  await nameField('source.md').fill(name);
+  await nameFromTheAppMenu('source.md', name);
 }
 
 function linesOf(path: string): (string | null)[] {
@@ -114,6 +126,323 @@ test.each([
     const [first, last] = LINES;
     await eventually(() => linesOf(path)).toEqual([first, `${last}!${kept.join('')}`]);
     expect(shownAddress()).toBe(path);
+  },
+);
+
+async function nameWithF2(name: string): Promise<void> {
+  await openPage('source.md');
+  await userEvent.keyboard('{F2}');
+  await nameField('source.md').fill(name);
+}
+
+async function renameHasSettled(path: string): Promise<void> {
+  await eventually(shownAddress).toBe(path);
+  await eventually(getRenameFocusTarget).toBeNull();
+  await changesHaveLanded();
+}
+
+test.each([
+  {
+    after: 'F2, a name and Enter',
+    change: async () => {
+      await nameWithF2('Ideas.md');
+      await userEvent.keyboard('{Enter}');
+    },
+    path: 'Ideas.md',
+    marks: '{Shift>}{ArrowDown}{ArrowDown}{/Shift}',
+    asks: 'Move selected items to the Trash',
+  },
+  {
+    after: 'a name typed with its menu',
+    change: async () => {
+      await openPage('source.md');
+      await renameInline('source.md', 'Ideas.md');
+    },
+    path: 'Ideas.md',
+    marks: '',
+    asks: 'Move Ideas.md to the Trash',
+  },
+  {
+    after: 'F2, a name and a click below the files',
+    change: async () => {
+      await nameWithF2('Ideas.md');
+      await clickBelowTheRows();
+    },
+    path: 'Ideas.md',
+    marks: '',
+    asks: 'Move Ideas.md to the Trash',
+  },
+  {
+    after: 'a drag into a folder',
+    change: async () => {
+      await openPage('source.md');
+      await userEvent.dragAndDrop(row('source.md'), row('notes'));
+    },
+    path: 'notes/source.md',
+    marks: '',
+    asks: 'Move source.md to the Trash',
+  },
+])(
+  'after $after the keyboard stays in Files: Delete asks about files, and the open page keeps its text',
+  async ({ change, path, marks, asks }) => {
+    await openFilesWindow({
+      documents: ['source.md', 'tulips.md', 'violets.md', 'notes/draft.md'],
+    });
+    await change();
+    await renameHasSettled(path);
+
+    if (marks) await userEvent.keyboard(marks);
+
+    expect(await trashQuestion()).toBe(asks);
+    expect(linesOf(path)).toEqual([BRAIN_NOTE_TEXT]);
+  },
+);
+
+test.each([
+  {
+    how: 'a drag',
+    move: async () => {
+      await userEvent.dragAndDrop(row('source.md'), row('notes'));
+    },
+  },
+  {
+    how: 'Cut and Paste',
+    move: async () => {
+      await userEvent.keyboard('{ControlOrMeta>}x{/ControlOrMeta}');
+      await focusRow('notes');
+      await userEvent.keyboard('{ControlOrMeta>}v{/ControlOrMeta}');
+    },
+  },
+])(
+  'after $how into a folder one had folded, the keyboard is on the file, so Delete asks about it and not about the folder',
+  async ({ move }) => {
+    const answer = held();
+    const { files } = await openFilesWindow({
+      documents: ['source.md', 'notes/draft.md'],
+      changes: { rename: answer.answer },
+    });
+    await openPage('source.md');
+    await toggleFolderByCaret('notes');
+    await toggleFolderByCaret('notes');
+    await expect.element(row('notes')).toHaveAttribute('aria-expanded', 'false');
+    await move();
+    await expect.element(row('source.md')).not.toBeInTheDocument();
+    await addFromOutside(files, 'tulips.md');
+    answer.release();
+    await renameHasSettled('notes/source.md');
+
+    expect(focusedInTree()).toBe('source.md');
+    expect(await trashQuestion()).toBe('Move source.md to the Trash');
+  },
+);
+
+test('what one types after a new name in Files searches Files, also before the server has answered, and Escape leads back to the row', async () => {
+  const answer = held();
+  await openFilesWindow({
+    documents: ['agenda.md', 'source.md'],
+    changes: { rename: answer.answer },
+  });
+  await openPage('source.md');
+  await page.getByText(BRAIN_NOTE_TEXT).click();
+  await eventually(pageWithTheCursor).toBe('source.md');
+  await renameInline('source.md', 'ideas');
+
+  await userEvent.keyboard('{Enter}{Backspace}ag');
+  answer.release();
+  await renameHasSettled('ideas.md');
+  await userEvent.keyboard('en');
+  await expect.element(fileSearch()).toHaveValue('agen');
+  await userEvent.keyboard('{Escape}');
+
+  await eventually(focusedInTree).toBe('ideas.md');
+  expect(fileSearch().elements()).toEqual([]);
+  expect(shownAddress()).toBe('ideas.md');
+  expect(linesOf('ideas.md')).toEqual([BRAIN_NOTE_TEXT]);
+});
+
+test('a click on the page beside its text that ends its new name gives the page the keyboard', async () => {
+  await openFilesWindow({ documents: ['source.md'] });
+  await nameWithF2('Ideas.md');
+
+  const { height } = region('source.md').element().getBoundingClientRect();
+  await region('source.md').click({ position: { x: 14, y: height / 2 } });
+  await userEvent.keyboard('be');
+
+  await eventually(pageWithTheCursor).toBe('Ideas.md');
+  await userEvent.keyboard('fore');
+  await eventually(() => linesOf('Ideas.md')).toEqual([`before${BRAIN_NOTE_TEXT}`]);
+});
+
+test('the renamed row keeps the keyboard while its extension is added and the file list is read again', async () => {
+  const answer = held();
+  const { files } = await openFilesWindow({
+    documents: ['agenda.md', 'source.md'],
+    changes: { rename: answer.answer },
+  });
+  await openPage('source.md');
+  const focused = new Set<string | null>();
+  const tree = treeRoot() ?? expect.unreachable('Files is not shown');
+  const note = ({ target }: Event) =>
+    focused.add(target instanceof Element ? target.getAttribute('aria-label') : null);
+  tree.addEventListener('focusin', note);
+  onTestFinished(() => tree.removeEventListener('focusin', note));
+
+  await renameInline('source.md', 'ideas');
+  await addFromOutside(files, 'tulips.md');
+  answer.release();
+  await renameHasSettled('ideas.md');
+
+  expect(focusedInTree()).toBe('ideas.md');
+  expect(focused).toContain('ideas');
+  expect(focused).not.toContain('agenda.md');
+});
+
+test.each(['never', 'between the two keys', 'after them'])(
+  'rows marked while a rename is on its way stay marked, and the keyboard stays where the arrows went, with Files read again %s',
+  async (readAgain) => {
+    const answer = held();
+    const { files } = await openFilesWindow({
+      documents: ['agenda.md', 'source.md', 'tulips.md', 'violets.md'],
+      changes: { rename: answer.answer },
+    });
+    await openPage('source.md');
+    await renameInline('source.md', 'ideas');
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    if (readAgain === 'between the two keys') await addFromOutside(files, 'zebra.md');
+    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    if (readAgain === 'after them') await addFromOutside(files, 'zebra.md');
+    answer.release();
+    await renameHasSettled('ideas.md');
+
+    expect(focusedInTree()).toBe('violets.md');
+    expect(selectedRowNames()).toEqual(['ideas.md', 'tulips.md', 'violets.md']);
+    expect(await trashQuestion()).toBe('Move selected items to the Trash');
+  },
+);
+
+test('the renamed row is in sight with the keyboard, also when its new name sorts it far down and after a search', async () => {
+  const others = Array.from({ length: 40 }, (_, index) => `notes/note-${index + 10}.md`);
+  await openFilesWindow({
+    documents: ['agenda.md', 'notes/alpha.md', ...others],
+    viewport: { width: 1600, height: 360 },
+  });
+  await toggleFolderByCaret('notes');
+  await row('alpha.md').click();
+  await renameInline('alpha.md', 'zebra');
+  await renameHasSettled('notes/zebra.md');
+
+  expect(focusedInTree()).toBe('zebra.md');
+  await expect.element(row('zebra.md')).toBeInViewport();
+
+  for (const word of ['note', 'hello']) {
+    await userEvent.keyboard(word);
+    await expect.element(fileSearch()).toHaveValue(word);
+    await userEvent.keyboard('{Escape}');
+    await eventually(focusedInTree).toBe('zebra.md');
+    await expect.element(row('zebra.md')).toBeInViewport();
+  }
+});
+
+test.each(['while Files stays as it is', 'while Files is read again'])(
+  'a name that another file has already gives the keyboard back to the file, not to the other one, %s',
+  async (meanwhile) => {
+    const answer = held();
+    const { files } = await openFilesWindow({
+      documents: ['agenda.md', 'grove.md', 'source.md'],
+      changes: { rename: answer.answer },
+    });
+    await openPage('source.md');
+    await renameInline('source.md', 'grove');
+    if (meanwhile === 'while Files is read again') await addFromOutside(files, 'tulips.md');
+
+    answer.release(refused('A file with this name exists.'));
+
+    await expect.element(page.getByText('A file with this name exists.')).toBeVisible();
+    expect(focusedInTree()).toBe('source.md');
+    expect(await trashQuestion()).toBe('Move source.md to the Trash');
+  },
+);
+
+test('a name that no file may have, left by a click below the files, gives the keyboard back to the file', async () => {
+  const { sent } = await openFilesWindow({ documents: ['agenda.md', 'source.md'] });
+  await nameWithF2('why?');
+  await clickBelowTheRows();
+
+  await expect.element(row('source.md')).toBeVisible();
+  expect(await trashQuestion()).toBe('Move source.md to the Trash');
+  expect(sent).toEqual([]);
+});
+
+test('a refused name for a folder leaves the keyboard on the file in it that the arrows went to', async () => {
+  const answer = held();
+  await openFilesWindow({
+    documents: ['agenda.md', 'old/draft.md'],
+    changes: { rename: answer.answer },
+  });
+  await toggleFolderByCaret('old');
+  await expect.element(row('draft.md')).toBeVisible();
+  await renameInline('old', 'new');
+  await userEvent.keyboard('{ArrowDown}');
+  await eventually(focusedInTree).toBe('draft.md');
+
+  answer.release(refused(NO_CHANGES));
+
+  await expect.element(page.getByText(NO_CHANGES, { exact: true })).toBeVisible();
+  await expect.element(row('old')).toBeVisible();
+  expect(await trashQuestion()).toBe('Move draft.md to the Trash');
+});
+
+test('a rename whose answer was lost and that never happened leaves the keyboard on the file', async () => {
+  const { holdListings } = await openFilesWindow({
+    documents: ['agenda.md', 'source.md'],
+    changes: { rename: lost },
+  });
+  await openPage('source.md');
+  const release = holdListings();
+  await renameInline('source.md', 'ideas');
+  await expect.element(page.getByText(CHECK_FILES, { exact: true })).toBeVisible();
+
+  release();
+
+  await expect.element(row('source.md')).toBeVisible();
+  await changesHaveLanded();
+  expect(await trashQuestion()).toBe('Move source.md to the Trash');
+});
+
+test.each([
+  { kind: 'Markdown editor', from: 'source.md', path: 'ideas.md', name: 'Markdown source' },
+  { kind: 'text editor', from: 'source.py', path: 'ideas.py', name: /text editor$/ },
+])(
+  'the $kind keeps its cursor through a rename in Files for whoever comes back to the page by keyboard',
+  async ({ kind, from, path, name }) => {
+    onTestFinished(() => {
+      Reflect.deleteProperty(window, '__OK_EDITOR_MODE__');
+      localStorage.removeItem('ok-editor-mode-v1');
+    });
+    await openFilesWindow({
+      documents: ['other.md', from],
+      documentText: () => 'first\n\nsecond\n\nthird',
+    });
+    await row(from).dblClick();
+    await expect.element(page.getByText('second', { exact: true }).first()).toBeVisible();
+    if (kind === 'Markdown editor')
+      await page.getByRole('button', { name: 'Markdown editor', exact: true }).click();
+    const editor = page.getByRole('textbox', { name });
+    await editor.getByText('second', { exact: true }).click();
+    await userEvent.keyboard('{End}');
+    await eventually(pageWithTheCursor).toBe(from);
+    await renameInline(from, path);
+    await userEvent.keyboard('{ArrowDown}');
+    await renameHasSettled(path);
+
+    await page.getByRole('textbox', { name: 'Ask AI', exact: true }).click();
+    await userEvent.keyboard('{Escape}');
+    await eventually(pageWithTheCursor).toBe(path);
+    await userEvent.keyboard('!');
+
+    await eventually(() =>
+      Array.from(editor.element().children, (line) => line.textContent).filter(Boolean),
+    ).toEqual(['first', 'second!', 'third']);
   },
 );
 
@@ -200,9 +529,7 @@ test.each([
     });
     await row(from).click();
     await expect.element(page.getByText('Kept.').first()).toBeVisible();
-    await row(from).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
-    await nameField(from).fill(path);
+    await nameFromTheAppMenu(from, path);
 
     await userEvent.keyboard('{Enter}be');
     answer.release();
@@ -349,43 +676,23 @@ test('what is typed for a text file whose answer was lost is in it once it is op
   await eventually(() => linesOf('ideas.py')).toEqual(['ab']);
 });
 
-test.each([
-  {
-    what: 'renaming the open page',
-    path: 'Ideas.md',
-    move: async () => {
-      await nameOpenPage('Ideas.md');
-      await userEvent.keyboard('{Enter}');
-    },
-  },
-  {
-    what: 'dragging the open page',
-    path: 'notes/source.md',
-    move: async () => {
-      await openPage('source.md');
-      await userEvent.dragAndDrop(row('source.md'), row('notes'));
-    },
-  },
-])(
-  'what is typed after $what waits when the answer is lost, and is in the page once its new place is known',
-  async ({ path, move }) => {
-    await openFilesWindow({
-      documents: ['source.md', 'notes/draft.md'],
-      changes: { rename: appliedButUnanswered },
-    });
-    await move();
-    await userEvent.keyboard('be');
-    await expect.element(page.getByText(CHECK_FILES, { exact: true })).toBeVisible();
-    await userEvent.keyboard('fore');
+test('what is typed after renaming the open page waits when the answer is lost, and is in the page once its new place is known', async () => {
+  await openFilesWindow({
+    documents: ['source.md', 'notes/draft.md'],
+    changes: { rename: appliedButUnanswered },
+  });
+  await nameOpenPage('Ideas.md');
+  await userEvent.keyboard('{Enter}be');
+  await expect.element(page.getByText(CHECK_FILES, { exact: true })).toBeVisible();
+  await userEvent.keyboard('fore');
 
-    const provider = window.__activeProvider ?? expect.unreachable('no page is connected');
-    emitProviderEvent(provider, 'authenticationFailed', { reason: `rename-redirect:${path}` });
+  const provider = window.__activeProvider ?? expect.unreachable('no page is connected');
+  emitProviderEvent(provider, 'authenticationFailed', { reason: 'rename-redirect:Ideas.md' });
 
-    await eventually(pageWithTheCursor).toBe(path);
-    await eventually(() => linesOf(path)).toEqual([`before${BRAIN_NOTE_TEXT}`]);
-    expect(fileSearch().elements()).toEqual([]);
-  },
-);
+  await eventually(pageWithTheCursor).toBe('Ideas.md');
+  await eventually(() => linesOf('Ideas.md')).toEqual([`before${BRAIN_NOTE_TEXT}`]);
+  expect(fileSearch().elements()).toEqual([]);
+});
 
 test('what is typed after a rename that could not be sent is in the page under its old name', async () => {
   await openFilesWindow({ documents: ['source.md'], changes: { rename: neverSent } });
@@ -396,77 +703,6 @@ test('what is typed after a rename that could not be sent is in the page under i
   await page.getByText(BRAIN_NOTE_TEXT).click();
 
   await eventually(() => linesOf('source.md')).toEqual([`ab${BRAIN_NOTE_TEXT}`]);
-});
-
-test.each([
-  {
-    fate: 'is in it when it moved before the other was refused',
-    open: 'alpha.md',
-    refusedFirst: false,
-    path: 'notes/alpha.md',
-    typed: 'ab',
-  },
-  {
-    fate: 'is in it when it stayed because the other was refused first',
-    open: 'beta.md',
-    refusedFirst: true,
-    path: 'beta.md',
-    typed: 'ab',
-  },
-  {
-    fate: 'is left out when its own move was refused',
-    open: 'alpha.md',
-    refusedFirst: true,
-    path: 'alpha.md',
-    typed: '',
-  },
-])(
-  'what is typed for the open page after dragging it with another file $fate',
-  async ({ open, refusedFirst, path, typed }) => {
-    const answer = held();
-    const { sentPaths } = await openFilesWindow({
-      documents: ['alpha.md', 'beta.md', 'notes/draft.md'],
-      changes: { rename: inTurn(answer.answer, refused(NO_CHANGES)) },
-    });
-    await openPage(open);
-    await dragBothIntoNotes(open);
-    await eventually(() => sentPaths('rename')).toEqual(['notes/alpha.md']);
-
-    await userEvent.keyboard('ab');
-    answer.release(refusedFirst ? refused(NO_CHANGES) : undefined);
-
-    await expect.element(page.getByText(NO_CHANGES).first()).toBeVisible();
-    const shown = `${typed}${BRAIN_NOTE_TEXT}`;
-    await eventually(() => linesOf(path)).toEqual([shown]);
-    expect(fileSearch().elements()).toEqual([]);
-    await page.getByText(shown).click();
-    await eventually(pageWithTheCursor).toBe(path);
-    await userEvent.keyboard('!');
-    await eventually(() => linesOf(path)).toEqual([`${shown}!`]);
-  },
-);
-
-test('what is typed after Undo has moved the open page back is in it, also when the other file is refused', async () => {
-  const answer = held();
-  const now: ChangeAnswer = (apply) => apply();
-  const { sentPaths } = await openFilesWindow({
-    documents: ['alpha.md', 'beta.md', 'notes/draft.md'],
-    trashRetentionDays: 30,
-    changes: { rename: inTurn(now, now, answer.answer, refused(NO_CHANGES)) },
-  });
-  await openPage('beta.md');
-  await dragBothIntoNotes('beta.md');
-  await eventually(shownAddress).toBe('notes/beta.md');
-  await row('beta.md').click();
-  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
-  await eventually(() => sentPaths('rename')).toHaveLength(3);
-  expect(sentPaths('rename').at(-1)).toBe('beta.md');
-
-  await userEvent.keyboard('ab');
-  answer.release();
-
-  await eventually(() => linesOf('beta.md')).toEqual([`ab${BRAIN_NOTE_TEXT}`]);
-  expect(sentPaths('rename')).toHaveLength(4);
 });
 
 const LONG_PAGE = `See [[#Details]]\n\n${'Introduction.\n\n'.repeat(30)}## Details\n\n${'Example.\n\n'.repeat(40)}`;
@@ -498,9 +734,7 @@ test('Space after following a heading and renaming the page scrolls past the hea
   await expect.element(region('source.md')).toHaveFocus();
   await eventually(() => Math.abs(headingBelowTop('source.md'))).toBeLessThan(150);
 
-  await row('source.md').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
-  await nameField('source.md').fill('Summary');
+  await nameFromTheAppMenu('source.md', 'Summary');
   await userEvent.keyboard('{Enter}');
 
   await expectSpaceScrollsPastTheHeading('Summary.md');
@@ -527,9 +761,7 @@ test.each([
     await eventually(() => Math.abs(headingBelowTop('source.md'))).toBeLessThan(150);
     const lines = linesOf('source.md');
 
-    await row('source.md').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
-    await nameField('source.md').fill('Summary');
+    await nameFromTheAppMenu('source.md', 'Summary');
     await userEvent.keyboard('{Enter}');
     await eventually(shownAddress).toBe('Summary.md');
     await eventually(() =>
@@ -607,9 +839,7 @@ test.each([
     await page.getByTestId(`command-palette-nav-file-${from}`).click();
     await eventually(() => document.activeElement?.matches(reads)).toBe(true);
 
-    await row(from).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
-    await nameField(from).fill('ideas.py');
+    await nameFromTheAppMenu(from, 'ideas.py');
     await userEvent.keyboard('{Enter}');
 
     const scroller = () =>

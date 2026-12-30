@@ -5,6 +5,8 @@ type InputModality = 'keyboard' | 'pointer' | 'touch';
 
 // precedent #project-scope-as-one-unit app-wide: the last input device belongs to the page, not to a brain
 let inputModality: InputModality = 'pointer';
+// precedent #project-scope-as-one-unit app-wide: the last press belongs to the window, not to a brain
+let lastPressWasOnPage = false;
 // precedent #project-scope-as-one-unit app-wide: one set of document listeners per page
 let inputModalityTracked = false;
 // precedent #project-scope-as-one-unit app-wide: the pointer position belongs to the page
@@ -66,6 +68,8 @@ export function trackInputModality(): void {
     'pointerdown',
     (event) => {
       inputModality = event.pointerType === 'touch' ? 'touch' : 'pointer';
+      lastPressWasOnPage =
+        event.target instanceof Element && event.target.closest('[data-ok-activity-host]') !== null;
       recordActivity();
     },
     true,
@@ -97,6 +101,10 @@ export function lastInputWasKeyboard(): boolean {
 
 export function lastInputWasTouch(): boolean {
   return inputModality === 'touch';
+}
+
+export function lastInputWasPressOnPage(): boolean {
+  return lastPressWasOnPage && !lastInputWasKeyboard();
 }
 
 export function getPointerPositionVersion(): number {
