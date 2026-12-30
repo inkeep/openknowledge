@@ -7,6 +7,7 @@ import { Embed } from '@/editor/components/Embed';
 import { JsxComponentHostProvider } from '@/editor/components/jsx-host-context';
 import { MermaidLightbox, MermaidView } from '@/editor/components/Mermaid';
 import { browserPoint, tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
+import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { expectOnScreen, openWebWindow } from './web-window.test-helper';
@@ -312,4 +313,67 @@ test('a diagram expands on a phone, with every button that moves it on the scree
   await settleAnimations();
   expect(moves.elements()).toHaveLength(4);
   expectOnScreen(...moves.elements());
+});
+
+test('the link address stays in view and accepts the rest of the URL above a sideways keyboard', async () => {
+  await openWebWindow({
+    documents: { 'fruit.md': 'Apricots' },
+    viewport: { width: 390, height: 544 },
+  });
+  await page.getByText('Apricots', { exact: true }).click();
+  await userEvent.keyboard('{Home}{Shift>}{End}{/Shift}');
+  await page.getByRole('button', { name: 'Insert link', exact: true }).click();
+  const field = page.getByRole('combobox', { name: 'Link URL' });
+  await expect.element(field).toHaveFocus();
+  await userEvent.keyboard('https://');
+
+  await page.viewport(844, 90);
+  await expect.element(field).toBeInViewport({ ratio: 1 });
+  await userEvent.keyboard('example.org{Enter}');
+  await expect
+    .element(page.getByRole('link', { name: /^Apricots/ }))
+    .toHaveAttribute('href', 'https://example.org');
+});
+
+test('typing a file name continues in Files through a turn and back', async ({ signal }) => {
+  await openWebWindow({
+    documents: { 'fruit.md': 'Apricots' },
+    viewport: { width: 390, height: 700 },
+  });
+  await expect.element(page.getByText('Apricots', { exact: true })).toBeVisible();
+  await tap(page.getByRole('button', { name: /^Show Files \(/ }));
+  await page.getByRole('button', { name: 'New file', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Rename Untitled.md' });
+  await expect.poll(() => name.query()?.matches(':focus')).toBe(true);
+  await userEvent.keyboard('Sun');
+
+  await page.viewport(844, 390);
+  await framesPassed(signal);
+  await userEvent.keyboard('day');
+  await page.viewport(390, 700);
+  await framesPassed(signal);
+  await userEvent.keyboard(' walk');
+  expect(name.element()).toHaveValue('Sunday walk.md');
+});
+
+test('a word being composed in Markdown survives the page actions unfolding', async ({
+  signal,
+}) => {
+  await openWebWindow({
+    documents: { 'fruit.md': 'Apricots' },
+    viewport: { width: 393, height: 659 },
+  });
+  await expect.element(page.getByText('Apricots', { exact: true })).toBeVisible();
+  await tap(page.getByRole('button', { name: 'More actions' }));
+  await page.getByRole('menuitemcheckbox', { name: 'Markdown editor' }).click();
+  const source = page.getByRole('textbox', { name: 'Markdown source' });
+  await source.getByText('Apricots').click();
+  await userEvent.keyboard('{End} and ');
+  await cdp().send('Input.imeSetComposition', { text: 'す', selectionStart: 1, selectionEnd: 1 });
+
+  await page.viewport(852, 393);
+  await expect.element(page.getByRole('button', { name: 'More actions' })).not.toBeInTheDocument();
+  await framesPassed(signal);
+  await cdp().send('Input.insertText', { text: 'すもも' });
+  expect(source.element()).toHaveTextContent('Apricots and すもも');
 });

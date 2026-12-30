@@ -58,6 +58,7 @@ export interface DockHeldPane {
   readonly pane: PaneId;
   readonly arrangement: string | null;
   readonly length: DockPaneLength | null;
+  readonly temporary?: boolean;
   readonly onLengthChange?: (length: DockPaneLength) => void;
 }
 
@@ -273,11 +274,12 @@ export function DockWorkspace({
     ) {
       return;
     }
-    const { pane, arrangement, length, onLengthChange } = heldPane;
+    const { pane, arrangement, length, temporary, onLengthChange } = heldPane;
     const previous =
       heldMatchRef.current?.arrangement === arrangement ? heldMatchRef.current : null;
     const edited = previous !== null && previous.tree !== tree && previous.fitted !== tree;
     heldMatchRef.current = { arrangement, tree, fitted: previous?.fitted ?? null };
+    if (temporary && !edited) return;
     const measured = dockPaneLength(layoutOf, tree, pane);
     if (measured === null) return;
     const shown = withHeldTerminalPlace(measured, length);
@@ -294,6 +296,7 @@ export function DockWorkspace({
   const holdsPane = heldPane !== undefined;
   const heldArrangement = heldPane?.arrangement;
   const heldLength = heldPane?.length;
+  const heldTemporary = heldPane?.temporary;
   const reportsHeldLength = heldPane?.onLengthChange !== undefined;
   const heldPaneDragging = liveDrag !== null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: each input that changes the held pane's fit or its shown length owns a pass
@@ -305,6 +308,7 @@ export function DockWorkspace({
     holdsPane,
     heldArrangement,
     heldLength,
+    heldTemporary,
     reportsHeldLength,
     heldPaneDragging,
   ]);

@@ -62,7 +62,7 @@ import { readWebDockSessionOrder } from '@/lib/dock-session-persistence';
 import type { DockEdge, DockNode } from '@/lib/dock-tree';
 import { focusAwayFromHiddenEditor, focusIsOnEditorButton } from '@/lib/editor-hidden-focus';
 import { focusShownPage } from '@/lib/focus-return';
-import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
+import { isEditableShortcutTarget, matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import {
   isExplicitInitialDocumentNavigation,
@@ -72,7 +72,6 @@ import {
 } from '@/lib/narrow-workspace-session';
 import { isNoteWindow } from '@/lib/note-window-mode';
 import {
-  assertNeverPaneId,
   type HideablePaneId,
   isPaneId,
   type PaneId,
@@ -570,6 +569,7 @@ export function EditorPane() {
   const belowMainBreakpoint = useNarrowViewport();
   const exclusive = belowMainBreakpoint && !noteWindow;
   const [narrowSelection, setNarrowSelection] = useState<PaneId>('editor');
+  const [keptPane, setKeptPane] = useState<HideablePaneId | null>(null);
   const [readyNarrowSessionKey, setReadyNarrowSessionKey] = useState<string | null>(null);
   const lastInteractedPaneRef = useRef<PaneId | null>(null);
   const narrowRecentPanesRef = useRef<PaneId[]>([]);
@@ -682,7 +682,12 @@ export function EditorPane() {
         ? (readWebDockSessionOrder('agents')?.agentPanelVisible ?? false)
         : RESTORE_UNESTABLISHED_LEVEL),
   );
+  function chooseTerminalVisible(visible: boolean) {
+    setKeptPane((kept) => (kept === 'terminal' ? null : kept));
+    setTerminalVisible(visible);
+  }
   function chooseAgentsVisible(visible: boolean) {
+    setKeptPane((kept) => (kept === 'agents' ? null : kept));
     setAgentsVisible(visible);
     setWindowLevel?.(visible);
   }
@@ -709,10 +714,12 @@ export function EditorPane() {
   const localBrainMismatch = useLocalBrainMismatch();
   const effectiveAgentsVisible =
     agentsAvailable &&
-    (exclusive ? narrowSelection === 'agents' && !localBrainMismatch : agentsVisible);
+    (exclusive
+      ? narrowSelection === 'agents' && !localBrainMismatch
+      : agentsVisible || keptPane === 'agents');
   const effectiveTerminalVisible = exclusive
     ? narrowSelection === 'terminal' && terminalAvailable
-    : terminalVisible;
+    : terminalVisible || keptPane === 'terminal';
   const effectiveEditorVisible =
     !exclusive || (!effectiveAgentsVisible && !effectiveTerminalVisible);
   const installedClis = useInstalledClis();
@@ -807,6 +814,21 @@ export function EditorPane() {
     agents: { container: null, isShowing: false },
     editorRegion: null,
   });
+  const narrowPanel = narrowSelection === 'editor' ? null : placements[narrowSelection].container;
+  useLayoutEffect(() => {
+    setKeptPane((kept) => (kept === narrowSelection ? kept : null));
+    if (!exclusive || narrowSelection === 'editor' || narrowPanel === null) return;
+    const track = ({ type, target }: FocusEvent) => {
+      if (type === 'focusout' && document.activeElement === target) return;
+      setKeptPane(type === 'focusin' && isEditableShortcutTarget(target) ? narrowSelection : null);
+    };
+    narrowPanel.addEventListener('focusin', track);
+    narrowPanel.addEventListener('focusout', track);
+    return () => {
+      narrowPanel.removeEventListener('focusin', track);
+      narrowPanel.removeEventListener('focusout', track);
+    };
+  }, [narrowPanel, narrowSelection, exclusive]);
   const launchNonceRef = useRef(0);
 
   const editorAreaRef = useRef<EditorAreaHandle>(null);
@@ -835,7 +857,7 @@ export function EditorPane() {
         cancelPendingPreferredSessionsForState(preferredCancellationState, pane);
       },
       setAgentsVisible: chooseAgentsVisible,
-      setTerminalVisible,
+      setTerminalVisible: chooseTerminalVisible,
     });
 
   useDismissOnCloseRequest('pane', exclusive && effectiveAgentsVisible, () =>
@@ -910,33 +932,16 @@ export function EditorPane() {
         setAgentsFocusRevealNonce((nonce) => nonce + 1);
       if (pane === 'terminal' && terminalAvailable && open && reason === 'user')
         setTerminalFocusRevealNonce((nonce) => nonce + 1);
-      if (exclusive) {
-        if (pane === 'terminal' && !terminalAvailable) return;
-        applyPaneRequest(pane, open);
-        return;
-      }
-      switch (pane) {
-        case 'agents':
-          applyPaneRequest(pane, open);
-          setAgentsVisible(open);
-          setWindowLevel?.(open);
-          return;
-        case 'terminal':
-          applyPaneRequest(pane, open);
-          if (terminalAvailable) setTerminalVisible(open);
-          return;
-        default:
-          return assertNeverPaneId(pane);
-      }
+      if (pane === 'agents') handleAgentsVisibleChange(open);
+      else if (terminalAvailable) handleTerminalVisibleChange(open);
     });
   }, [
     noteWindow,
     terminalAvailable,
     agentsAvailable,
-    exclusive,
     selectPane,
-    applyPaneRequest,
-    setWindowLevel,
+    handleAgentsVisibleChange,
+    handleTerminalVisibleChange,
   ]);
 
   function focusEditorOrFallback() {
@@ -1293,6 +1298,7 @@ export function EditorPane() {
                     pane: 'agents',
                     arrangement: dock.key,
                     length: windowPanel.placement,
+                    temporary: !agentsVisible,
                     onLengthChange: dockRestoreSettled ? windowPanel.setPlacement : undefined,
                   }
             }

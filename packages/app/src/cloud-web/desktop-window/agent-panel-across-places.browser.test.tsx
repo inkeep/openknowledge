@@ -7,6 +7,7 @@ import { paneButton } from '@/components/pane-window.test-helper';
 import { retryAgentHost } from '@/lib/acp/agent-host';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { appliedWindowView } from '@/lib/applied-window-report';
+import { readShownDockArrangement } from '@/lib/dock-arrangement-store';
 import { requestDockPaneMove } from '@/lib/dock-move-requests';
 import { deepActiveElement } from '@/lib/focus-return';
 import { RESTORE_SETTLE_TIMEOUT_MS } from '@/lib/restore-settle-timeout';
@@ -133,6 +134,56 @@ test('going back to a cloud brain returns to the unsent message and its caret', 
   await expect.element(composer).toHaveFocus();
   await userEvent.keyboard('X');
   await expect.element(composer).toHaveTextContent('unsentX reply');
+});
+
+test.each([
+  ['nothing remembered', undefined],
+  ['a remembered width', { edge: 'end', lengthPx: 640 }],
+] as const)(
+  'a chat kept open because the window widened under a message leaves the saved layout alone until one opens it, with %s',
+  async (_remembered, agentsPlacement) => {
+    const window = await openTwoBrainsAndHome(EVERY_PLACE, { agentsPlacement });
+    await expect.poll(window.reportedPlacement).toEqual(agentsPlacement);
+    const saved = () => ({
+      placement: window.reportedPlacement(),
+      layout: readShownDockArrangement(),
+    });
+    const before = saved();
+    await page.viewport(700, 900);
+    await paneButton('Agents').click();
+    const composer = chatComposer('p');
+    await expect.element(composer).toHaveFocus();
+    await expect.element(paneButton('Editor')).toBeVisible();
+    await page.viewport(1600, 900);
+    await expect.element(paneButton('Editor')).not.toBeInTheDocument();
+    await userEvent.keyboard('unsent reply');
+    await expect.element(composer).toHaveTextContent('unsent reply');
+    expect(saved()).toEqual(before);
+
+    await paneButton('Agents').click();
+    await expect.element(composer).not.toBeInTheDocument();
+    expect(saved()).toEqual(before);
+    await paneButton('Agents').click();
+    await expect.poll(saved).not.toEqual(before);
+  },
+);
+
+test('Agents keeps its remembered width beside a terminal kept open because the window widened under a command', async () => {
+  await openTwoBrainsAndHome(EVERY_PLACE, {
+    agentsPlacement: { edge: 'end', lengthPx: 480 },
+    terminalsOpenIn: [],
+  });
+  await paneButton('Agents').click();
+  await expect.element(chatTab('p')).toBeVisible();
+  await expect.poll(() => agentsPaneBox().width).toBeCloseTo(480, 0);
+
+  await page.viewport(700, 900);
+  await paneButton('Terminal').click();
+  await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toHaveFocus();
+  await page.viewport(1400, 900);
+  await expect.element(chatTab('p')).toBeVisible();
+  await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toBeVisible();
+  await expect.poll(() => agentsPaneBox().width).toBeCloseTo(480, 0);
 });
 
 test('the parked agent panel stays inside the window when the window narrows while brain Q is still opening', async () => {

@@ -41,6 +41,7 @@ type FileSidebarContextValue = {
   registerOpenRequestHandler: (handler: OpenRequestHandler) => () => void;
   registerCoverSelectionHandler: (handler: CoverSelectionHandler) => () => void;
   cover: boolean;
+  setCover: (cover: boolean) => void;
   dismissCover: (restoreFocus?: boolean) => void;
   width: string;
   setWidth: React.Dispatch<React.SetStateAction<string>>;
@@ -233,6 +234,7 @@ export function FileSidebarProvider({
         registerOpenRequestHandler,
         registerCoverSelectionHandler,
         cover,
+        setCover,
         dismissCover,
         width,
         setWidth,

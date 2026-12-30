@@ -1489,7 +1489,7 @@ section[data-editor-pane-id] {
 }
 
 [data-find-overlay] + .editor-page {
-  min-height: min(3.5lh, 50%);
+  min-height: min(2lh, 50%);
 }
 
 .editor-doc-scroll:has(.cm-search) {

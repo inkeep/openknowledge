@@ -4,10 +4,6 @@ export type { PaneId } from '@inkeep/openknowledge-core/terminal-layout';
 
 export type HideablePaneId = Exclude<PaneId, 'editor'>;
 
-export function assertNeverPaneId(pane: never): never {
-  throw new Error(`unhandled pane: ${String(pane)}`);
-}
-
 export type PaneVisibility = {
   readonly open: boolean;
   readonly onScreen: boolean;

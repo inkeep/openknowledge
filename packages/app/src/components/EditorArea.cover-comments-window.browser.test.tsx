@@ -1,5 +1,5 @@
 import { beforeEach, expect, onTestFinished, test } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { findScrollContainer } from '@/comments/scroll-to-anchor';
 import { getDocScrollState } from '@/editor/scroll-restore-coordination';
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
@@ -210,3 +210,58 @@ test('a comment on a property opens with the keyboard in that property, from ano
     await expect.poll(inThePage, { message: missing }).toBe(true);
   }
 });
+
+function resizePanelBeforeReactRenders() {
+  const Observer = window.ResizeObserver;
+  const requestFrame = window.requestAnimationFrame;
+  onTestFinished(() => {
+    window.ResizeObserver = Observer;
+    window.requestAnimationFrame = requestFrame;
+  });
+  let isObserving = false;
+  let framesMovedUp = 0;
+  window.ResizeObserver = class extends Observer {
+    constructor(callback: ResizeObserverCallback) {
+      super((entries, observer) => {
+        isObserving = true;
+        try {
+          callback(entries, observer);
+        } finally {
+          isObserving = false;
+        }
+      });
+    }
+  };
+  window.requestAnimationFrame = (callback) => {
+    if (!isObserving) return requestFrame.call(window, callback);
+    framesMovedUp += 1;
+    queueMicrotask(() => callback(performance.now()));
+    return 0;
+  };
+  return () => framesMovedUp;
+}
+
+test.each([
+  ['', null],
+  [', also when the panel is resized before the page is drawn', resizePanelBeforeReactRenders],
+])(
+  'a reply stays open for typing when the window becomes too narrow for the panel%s',
+  async (_order, arrange) => {
+    const framesMovedUp = arrange?.();
+    await openCommented();
+    await openComments();
+    await page.viewport(1600, 700);
+    await expect.poll(shownCovers).toEqual([]);
+    await page.getByText('On the passage.', { exact: true }).click();
+    const reply = page.getByRole('textbox', { name: 'Reply', exact: true });
+    await reply.click();
+    await userEvent.keyboard('Next');
+    const framesBefore = framesMovedUp?.() ?? 0;
+
+    await page.viewport(430, 700);
+    await expect.poll(shownCovers).toEqual(['doc-panel']);
+    await userEvent.keyboard(' week');
+    expect(reply.element()).toHaveTextContent('Next week');
+    if (framesMovedUp !== undefined) expect(framesMovedUp()).toBeGreaterThan(framesBefore);
+  },
+);

@@ -427,3 +427,22 @@ test.each(['ltr', 'rtl'])(
     expect([1, 4, 7].map(controlIsAt)).toEqual([true, true, true]);
   },
 );
+
+test('a Files search keeps the keyboard as the window narrows and widens again', async () => {
+  await openPaneWindow({ viewport: { width: ROOM_FOR_BOTH, height: HEIGHT } });
+  await openPaneDocument();
+  await page.getByRole('button', { name: 'Search files', exact: true }).click();
+  const search = page.getByRole('textbox', { name: 'Search files' });
+  await expect.poll(() => search.query()?.matches(':focus')).toBe(true);
+  await userEvent.keyboard('no');
+  await setWidth(ROOM_FOR_NONE);
+  const filesInFront = page.getByRole('region', { name: 'Files', exact: true });
+  await expect.element(filesInFront).toBeVisible();
+  await userEvent.keyboard('t');
+
+  await setWidth(ROOM_FOR_BOTH);
+  await expect.element(filesInFront).not.toBeInTheDocument();
+  await expect.element(content).toBeVisible();
+  await userEvent.keyboard('e');
+  expect(search.element()).toHaveValue('note');
+});

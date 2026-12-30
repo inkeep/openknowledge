@@ -212,3 +212,55 @@ test('on a phone a History version that loads after the turn leaves a reply its 
   await expect.poll(shownCovers).toEqual([]);
   await expect.element(diff).toBeVisible();
 });
+
+test('turning a phone with Outline open keeps typing in Search', async () => {
+  await openBrainWindow({
+    viewport: TURNED,
+    documents: ['note.md', 'tulips.md'],
+    threads: [],
+    answerRequest: ({ pathname }) =>
+      pathname.endsWith('/search')
+        ? Response.json({ items: [{ kind: 'document', path: 'tulips.md', title: 'Tulips' }] })
+        : undefined,
+  });
+  await page.getByRole('treeitem', { name: 'note.md', exact: true }).click();
+  await expect.element(informationToggle).toBeVisible();
+  await page.viewport(PHONE.width, PHONE.height);
+  await openSheet('Outline');
+  await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+  const search = page.getByRole('combobox');
+  await expect.element(search).toHaveFocus();
+  await userEvent.keyboard('tul');
+  await expect.element(page.getByRole('option', { name: /Tulips/ })).toBeVisible();
+
+  await page.viewport(844, 390);
+  await expect.poll(sheet).toBeNull();
+  await userEvent.keyboard('ips');
+  expect(search.element()).toHaveValue('tulips');
+});
+
+test('turning the phone keeps a new comment on the selected words open for typing', async () => {
+  await openBrainWindow({
+    viewport: TURNED,
+    documents: ['note.md'],
+    documentText: () => PASSAGE,
+    threads: [],
+    ...commentAnswers([]),
+  });
+  await page.getByRole('treeitem', { name: 'note.md', exact: true }).click();
+  const passage = page.getByRole('textbox', { name: 'Page content' }).getByText(PASSAGE);
+  await expect.element(passage).toBeVisible();
+  await page.viewport(PHONE.width, PHONE.height);
+  await openSheet('Outline');
+  await passage.click();
+  await userEvent.keyboard('{Home}{Shift>}{End}{/Shift}');
+  await tap(page.getByTestId('comment-bubble-button'));
+  const draft = page.getByRole('textbox', { name: 'Add a comment' });
+  await expect.element(draft).toHaveFocus();
+  await userEvent.keyboard('Bring');
+
+  await page.viewport(844, 390);
+  await expect.poll(sheet).toBeNull();
+  await userEvent.keyboard(' lunch');
+  expect(draft.element()).toHaveTextContent('Bring lunch');
+});

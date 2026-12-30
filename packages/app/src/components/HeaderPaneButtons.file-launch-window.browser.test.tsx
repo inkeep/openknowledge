@@ -1,6 +1,6 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import { beforeAll, expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { trackedTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { LazySessionsHost } from './AgentsPanel';
 import { openPaneDocument, openPaneWindow, paneButton, paneUnit } from './pane-window.test-helper';
@@ -75,6 +75,8 @@ test('Open with AI opens a file in an app found on this computer, then reveals T
   await expect.element(editor).not.toBeVisible();
   await expect.element(paneButton('Editor')).toHaveAttribute('aria-pressed', 'false');
   await expect.element(paneButton('Agents')).toHaveAttribute('aria-pressed', 'false');
+  await userEvent.keyboard('{Shift>}{F6}{/Shift}');
+  await expect.element(input).not.toHaveFocus();
   await page.viewport(1600, 900);
   await expect.element(editor).toBeVisible();
   await expect.element(paneButton('Terminal')).toHaveAttribute('aria-pressed', 'false');

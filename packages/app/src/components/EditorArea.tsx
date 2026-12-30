@@ -100,8 +100,9 @@ import type { DockNode } from '@/lib/dock-tree';
 import { EMPTY_STATS } from '@/lib/document-stats';
 import { focusAwayFromHiddenEditor, focusWaitsForEditor } from '@/lib/editor-hidden-focus';
 import { type EditorSidebar, resolveEditorSidebarFit } from '@/lib/editor-sidebar-fit';
-import { subscribeShownPageFocus, useHandFocusOn } from '@/lib/focus-return';
+import { deepActiveElement, subscribeShownPageFocus, useHandFocusOn } from '@/lib/focus-return';
 import { lastInputWasKeyboard, trackInputModality } from '@/lib/input-modality';
+import { isEditableShortcutTarget } from '@/lib/keyboard-shortcuts';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { useNoteWindowDeletedDoc } from '@/lib/note-window-deleted-store';
@@ -533,13 +534,8 @@ function useDocPanelHost() {
 }
 
 function isWritingIn(region: HTMLElement | null): boolean {
-  const focused = document.activeElement;
-  return (
-    region !== null &&
-    focused !== null &&
-    region.contains(focused) &&
-    focused.matches('input, textarea, [contenteditable]:not([contenteditable="false"])')
-  );
+  if (!region?.contains(document.activeElement)) return false;
+  return isEditableShortcutTarget(deepActiveElement());
 }
 
 function escapeBelongsToCover(
@@ -723,7 +719,8 @@ function EditorAreaInner({
   const [docPanelCoverOpen, setDocPanelCover] = useState(false);
   const docPanelCover = docPanelCoverOpen && !mismatch;
   const [roomToStack, setRoomToStack] = useState(true);
-  const docPanelStacked = docPanelCover && phone && roomToStack;
+  const [stackPanel, setStackPanel] = useState(phone);
+  const docPanelStacked = docPanelCover && stackPanel;
   const docPanelCoversEditor = docPanelCover && !docPanelStacked;
   const [pendingDocPanelDestination, setPendingDocPanelDestination] = useState<{
     documentPath: string;
@@ -807,6 +804,7 @@ function EditorAreaInner({
     cover: filesCoverOpen,
     dismissCover: dismissFilesCover,
     setCanDock: setFilesCanDock,
+    setCover: setFilesCover,
     registerOpenRequestHandler: registerFilesOpenRequestHandler,
     registerCoverSelectionHandler: registerFilesCoverSelectionHandler,
     open: filesIntentOpen,
@@ -1342,6 +1340,10 @@ function EditorAreaInner({
     expandDocPanel(true);
   }
 
+  const keepWritingInFront = useEffectEvent(() => {
+    if (docPanelIntentOpen && preferredSidebar !== 'files' && isWritingIn(docPanelHost))
+      setDocPanelCover(true);
+  });
   const attemptObservedDocWidth = useEffectEvent((): RailLayoutRetryOutcome => {
     if (!editorVisibleRef.current) return 'applied';
     if (isDraggingDocHandleRef.current) return 'blocked';
@@ -1365,6 +1367,7 @@ function EditorAreaInner({
       const layout = group.getLayout();
       const residualId = findResidualPanelId(Object.keys(layout));
       if (residualId == null || !(DOC_PANEL_ID in layout)) return 'blocked';
+      if (collapsed) keepWritingInFront();
       isCollapsedRef.current = collapsed;
       decidedDocCollapsedRef.current = collapsed;
       group.setLayout(
@@ -1790,9 +1793,12 @@ function EditorAreaInner({
   });
   useLayoutEffect(() => registerFilesOpenRequestHandler(coordinateFilesRequest));
   useLayoutEffect(() => registerFilesCoverSelectionHandler(setDestinationFocusPath));
+  const foldingFiles =
+    !sidebarFit.filesDocked && filesIntentOpen && preferredSidebar !== 'information';
   useLayoutEffect(() => {
+    if (foldingFiles && isWritingIn(fileListHost)) setFilesCover(true);
     setFilesCanDock(sidebarFit.filesDocked);
-  }, [sidebarFit.filesDocked, setFilesCanDock]);
+  }, [sidebarFit.filesDocked, setFilesCanDock, foldingFiles, fileListHost, setFilesCover]);
   const docPanelOnScreen = docPanelCover || !isCollapsed;
   useLayoutEffect(() => {
     if (sidebarFit.mode === 'both' && preferredSidebar != null) setPreferredSidebar(null);
@@ -1824,6 +1830,7 @@ function EditorAreaInner({
       dismissFilesCoverEvent(false);
       return;
     }
+    if (isWritingIn(fileListHost)) return;
     filesCoverTarget?.querySelector<HTMLElement>('[data-files-back]')?.focus();
   }, [filesCover, fileListHost, filesCoverTarget]);
   useEffect(() => {
@@ -1853,7 +1860,10 @@ function EditorAreaInner({
       return;
     }
     const collapsed = !docPanelIntentOpen || !docPanelCanDock || !docPanelDockReady;
-    if (isCollapsedRef.current !== collapsed) pinDocPanelRef.current(collapsed);
+    if (isCollapsedRef.current !== collapsed) {
+      if (collapsed) keepWritingInFront();
+      pinDocPanelRef.current(collapsed);
+    }
     if (docPanelCover && !isCollapsed && !collapsed) {
       const pendingDestination = pendingDocPanelDestinationRef.current;
       if (pendingDestination !== null) {
@@ -1907,17 +1917,22 @@ function EditorAreaInner({
     filesCover,
     timelineDiff,
   ]);
-  const wasStackedRef = useRef(false);
   useLayoutEffect(() => {
-    const wasStacked = wasStackedRef.current;
-    wasStackedRef.current = docPanelStacked;
-    if (!docPanelCoversEditor) return;
-    if (docPanelHost.contains(document.activeElement)) return;
-    if (wasStacked && isWritingIn(innerContainerElRef.current)) {
+    const stack = phone && roomToStack;
+    setStackPanel(stack);
+    if (
+      docPanelStacked &&
+      !stack &&
+      !docPanelHost.contains(document.activeElement) &&
+      isWritingIn(document.body)
+    ) {
       panelAwaitsRoomRef.current = true;
       setDocPanelCover(false);
-      return;
     }
+  }, [phone, roomToStack, docPanelStacked, docPanelHost]);
+  useLayoutEffect(() => {
+    if (!docPanelCoversEditor) return;
+    if (docPanelHost.contains(document.activeElement)) return;
     if (docPanelCoverOpenerRef.current?.closest('[data-find-overlay]')) return;
     const panelControl = docPanelDockFocusRef.current;
     if (panelControl?.isConnected && docPanelHost.contains(panelControl)) {
@@ -1925,7 +1940,7 @@ function EditorAreaInner({
       return;
     }
     docPanelBackRef.current?.focus();
-  }, [docPanelCoversEditor, docPanelStacked, docPanelHost]);
+  }, [docPanelCoversEditor, docPanelHost]);
 
   const closeDocPanelCoverEvent = useEffectEvent(closeDocPanelCover);
   useEffect(() => {

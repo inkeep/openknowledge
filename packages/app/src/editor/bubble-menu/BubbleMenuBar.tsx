@@ -136,11 +136,21 @@ export function BubbleMenuBar({
 
   const anchor = selectionRegionAnchor(editor);
   const clipOptions = deriveEditorClipOptions(editor, anchor);
-  const hideOptions = ({ elements }: MiddlewareState): HideOptions => ({
-    ...clipOptions(),
-    strategy: linkFormHasFocus(elements.floating) ? 'escaped' : 'referenceHidden',
-  });
-  const shiftOptions = deriveEditorShiftOptions(editor, anchor);
+  const hideOptions = ({ elements }: MiddlewareState): HideOptions =>
+    linkFormHasFocus(elements.floating)
+      ? { strategy: 'escaped', boundary: [] }
+      : { ...clipOptions(), strategy: 'referenceHidden' };
+  const shiftOptions = (pendingOffsetPx = 0) => {
+    const inPane = deriveEditorShiftOptions(editor, anchor, { pendingOffsetPx });
+    return (state: MiddlewareState) => {
+      const options = inPane(state);
+      if (!linkFormHasFocus(state.elements.floating)) return options;
+      const { top, bottom } = editorVisibleBand(editor, editor.state.selection.from);
+      if (bottom - top >= state.rects.floating.height) return options;
+      const dy = state.placement === 'top' ? -pendingOffsetPx : pendingOffsetPx;
+      return { ...options, boundary: [], padding: { ...options.padding, top: -dy, bottom: dy } };
+    };
+  };
   const sizeOptions = deriveEditorSizeOptions(editor);
   const flipBeforeGapOptions = () => {
     const { padding, ...clip } = clipOptions();
@@ -165,7 +175,7 @@ export function BubbleMenuBar({
         middleware: [
           offset(side.selectionOffset),
           flip(clipOptions),
-          shift(shiftOptions),
+          shift(shiftOptions()),
           size(sizeOptions),
           hide(hideOptions),
         ],
@@ -242,9 +252,7 @@ export function BubbleMenuBar({
         placement,
         offset: selectionOffset,
         flip: flipBeforeGapOptions,
-        shift: deriveEditorShiftOptions(editor, anchor, {
-          pendingOffsetPx: gap,
-        }),
+        shift: shiftOptions(gap),
         size: sizeOptions,
         hide: hideOptions,
       }}

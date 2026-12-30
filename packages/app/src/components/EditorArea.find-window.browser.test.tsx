@@ -1,5 +1,7 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { openBrainWindow } from './brain-window.test-helper';
 import { openPaneWindow } from './pane-window.test-helper';
 
 const FIND = '{ControlOrMeta>}f{/ControlOrMeta}';
@@ -44,11 +46,15 @@ function roomAroundMatch(): number {
   return Math.min(hit.top - top, bottom - hit.bottom) / hit.height;
 }
 
-async function openNote(documentText: string) {
+function openPagesInTheEditor() {
   vi.stubGlobal('__OK_EDITOR_MODE__', 'wysiwyg');
   onTestFinished(() => {
     vi.unstubAllGlobals();
   });
+}
+
+async function openNote(documentText: string) {
+  openPagesInTheEditor();
   await openPaneWindow({ documentText: () => documentText });
   await page.getByRole('treeitem', { name: 'note.md', exact: true }).dblClick();
   await expect.element(page.getByText('Line 0', { exact: true })).toBeVisible();
@@ -123,6 +129,32 @@ test.each([
     }
   },
 );
+
+test('Replace and the word it is for are both in sight on a laptop at 200%', async () => {
+  openPagesInTheEditor();
+  await openBrainWindow({
+    viewport: { width: 640, height: 316 },
+    documents: ['note.md'],
+    documentText: () => PAGE,
+    address: storedDocumentPath('note.md'),
+    threads: [],
+  });
+  await page
+    .getByRole('textbox', { name: 'Page content' })
+    .getByText('Line 0', { exact: true })
+    .click();
+  await userEvent.keyboard(FIND);
+  await userEvent.keyboard('pear');
+  await page.getByRole('button', { name: 'Show replace' }).click();
+  const replacement = page.getByRole('textbox', { name: 'Replace', exact: true });
+  await expect.element(replacement).toBeInViewport({ ratio: 1 });
+  await expect.poll(roomAroundMatch).toBeGreaterThan(0);
+
+  await query.click();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(page.getByText('Another pear tree')).toBeVisible();
+  await expect.poll(roomAroundMatch).toBeGreaterThan(0.4);
+});
 
 test('Find shows the word in a text file in a short window', async () => {
   await openPaneWindow({

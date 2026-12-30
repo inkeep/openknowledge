@@ -1,4 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { deepActiveElement } from '@/lib/focus-return';
+import { isEditableShortcutTarget } from '@/lib/keyboard-shortcuts';
 
 import { type bindPaneActionSlot, paneActionRoom } from './pane-action-slot';
 
@@ -178,6 +180,7 @@ export function usePageActionFold(
     if (pending?.fold !== fold) return;
     const { target } = pending;
     focusAfterFold.current = null;
+    if (isEditableShortcutTarget(deepActiveElement())) return;
     const button = target.matches('button') ? target : target.querySelector('button');
     button?.focus();
   }, [fold]);

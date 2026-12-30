@@ -1,10 +1,11 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { beforeEach, expect, onTestFinished, test } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { brainThreadServer } from '@/cloud-web/desktop-window/brain-thread-server.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { currentRoute } from '@/lib/app-route';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
+import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
 import {
   observePaneFrames,
@@ -140,12 +141,38 @@ test('a chat left for the editor in a narrow window streams on, reads as new act
   expect(editor.textContent).toBe('Draft survives the stream');
   await expect.element(stagedFile).toBeVisible();
 
+  await chat.getByText('Streaming and completed while hidden').click();
+  await expect.element(composer).not.toHaveFocus();
   await page.viewport(WIDE.width, WIDE.height);
   await expect.element(paneUnit('agents')).not.toBeVisible();
   await page.viewport(NARROW.width, NARROW.height);
   await expect.element(composer).toBeVisible();
   expect(composer.element().textContent).toBe('Draft survives the stream');
   await expect.element(stagedFile).toBeVisible();
+});
+
+test('a chat keeps the word being composed when a narrow window widens and narrows again', async ({
+  signal,
+}) => {
+  await openWindowWithHiddenChat();
+  await page.viewport(NARROW.width, NARROW.height);
+  await expect.element(paneButton('Editor')).toBeVisible();
+  await paneButton('Agents').click();
+  const composer = page.getByRole('textbox', { name: 'Message Claude' });
+  await composer.click();
+  await userEvent.keyboard('Write ');
+  await cdp().send('Input.imeSetComposition', { text: 'は', selectionStart: 1, selectionEnd: 1 });
+  await expect.element(composer).toHaveTextContent('Write は');
+
+  await page.viewport(844, 390);
+  await expect.element(paneUnit('editor')).toBeVisible();
+  await expect.element(paneUnit('agents')).toBeVisible();
+  await framesPassed(signal);
+  await cdp().send('Input.insertText', { text: '花' });
+  await page.viewport(NARROW.width, NARROW.height);
+  await expect.element(paneButton('Editor')).toBeVisible();
+  await userEvent.keyboard(' here');
+  await expect.element(composer).toHaveTextContent('Write 花 here');
 });
 
 test('a page opened from the search window leaves the keyboard in the message one was writing', async () => {
@@ -176,3 +203,50 @@ test('a page opened from the search window leaves the keyboard in the message on
   await userEvent.keyboard('this plan');
   expect(composer.element().textContent).toBe('Compare with this plan');
 });
+
+test.each([
+  { back: 'opening chat', leaveAndReturn: async () => {} },
+  {
+    back: 'closing Search with Escape',
+    leaveAndReturn: async () => {
+      await userEvent.keyboard('{ControlOrMeta>}k{/ControlOrMeta}');
+      const search = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+      await expect.element(search.getByRole('combobox')).toHaveFocus();
+      await userEvent.keyboard('{Escape}');
+      await expect.element(search).not.toBeInTheDocument();
+    },
+  },
+  {
+    back: 'a visit to its buttons',
+    leaveAndReturn: async () => {
+      const box = document.activeElement;
+      await userEvent.tab();
+      expect(document.activeElement).not.toBe(box);
+      await userEvent.tab({ shift: true });
+    },
+  },
+  {
+    back: 'the whole window lost the keyboard to another one',
+    leaveAndReturn: async () => {
+      document.activeElement?.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    },
+  },
+])(
+  'after $back, a message goes on beside the page when a narrow window widens, until chat is closed',
+  async ({ leaveAndReturn }) => {
+    await openWindowWithHiddenChat();
+    await page.viewport(NARROW.width, NARROW.height);
+    await paneButton('Agents').click();
+    const composer = page.getByRole('textbox', { name: 'Message Claude' });
+    await expect.element(composer).toHaveFocus();
+    await leaveAndReturn();
+    await expect.element(composer).toHaveFocus();
+
+    await page.viewport(WIDE.width, WIDE.height);
+    await expect.element(paneUnit('editor')).toBeVisible();
+    await userEvent.keyboard('Send today');
+    expect(composer.element()).toHaveTextContent('Send today');
+    await paneButton('Agents').click();
+    await expect.element(paneUnit('agents')).not.toBeVisible();
+  },
+);

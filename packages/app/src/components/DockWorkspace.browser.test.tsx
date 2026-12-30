@@ -807,6 +807,7 @@ describe('DockWorkspace holding the agents pane at a width', () => {
     initialTree = DEFAULT_DOCK_TREE,
     redockable,
     units,
+    temporary,
     onLengthChange,
   }: {
     held: DockPaneLength;
@@ -814,6 +815,7 @@ describe('DockWorkspace holding the agents pane at a width', () => {
     initialTree?: DockNode;
     redockable?: boolean;
     units?: Record<PaneId, ReactNode>;
+    temporary?: boolean;
     onLengthChange: (length: DockPaneLength) => void;
   }) {
     const [tree, setTree] = useState<DockNode>(initialTree);
@@ -829,6 +831,7 @@ describe('DockWorkspace holding the agents pane at a width', () => {
           pane: 'agents',
           arrangement: 'brain',
           length,
+          temporary,
           onLengthChange: (next) => {
             setLength(next);
             onLengthChange(next);
@@ -860,6 +863,37 @@ describe('DockWorkspace holding the agents pane at a width', () => {
 
     expect(onLengthChange).toHaveBeenLastCalledWith({ edge: 'end', lengthPx: 384 });
     expect(px(unit('agents'), 'width')).toBe(384);
+  });
+
+  test('a pane shown only for now is not fitted to the held width, and the width a user then gives it is the one it keeps', () => {
+    const held: DockPaneLength = { edge: 'end', lengthPx: 400 };
+    const onLengthChange = vi.fn();
+    const { rerender } = render(
+      <HeldHarness held={held} temporary onLengthChange={onLengthChange} />,
+    );
+    const shared = px(unit('agents'), 'width');
+    expect(shared).not.toBe(400);
+    expect(onLengthChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole('separator', { name: 'Resize Agents' }), {
+      key: 'ArrowRight',
+    });
+    const chosen = px(unit('agents'), 'width');
+    expect(chosen).toBeLessThan(shared);
+    expect(onLengthChange.mock.calls).toEqual([[{ edge: 'end', lengthPx: chosen }]]);
+
+    rerender(<HeldHarness held={held} temporary={false} onLengthChange={onLengthChange} />);
+    expect(px(unit('agents'), 'width')).toBe(chosen);
+    expect(onLengthChange).toHaveBeenCalledTimes(1);
+  });
+
+  test('a pane shown only for now takes the held width once it is opened on purpose', () => {
+    const held: DockPaneLength = { edge: 'end', lengthPx: 400 };
+    const { rerender } = render(<HeldHarness held={held} temporary onLengthChange={() => {}} />);
+    expect(px(unit('agents'), 'width')).not.toBe(400);
+
+    rerender(<HeldHarness held={held} temporary={false} onLengthChange={() => {}} />);
+    expect(px(unit('agents'), 'width')).toBe(400);
   });
 
   test('a workspace too narrow for the held width shows the pane narrower, and it comes back when there is room', async () => {

@@ -214,6 +214,46 @@ test('showing the terminal or Agents in a narrow window reports it to the app me
     ]);
 });
 
+test('a command goes on in the terminal beside the page when a narrow window widens, and the wide layout still keeps the terminal closed', async () => {
+  const shells = liveTerminalPaneAnswers();
+  const wideIntents: OkEditorViewMenuStateChange['wideIntent'][] = [];
+  await openPaneWindow({
+    terminal: shells.terminal,
+    viewport: { width: 720, height: 800 },
+    members: {
+      editor: {
+        notifyActiveTargetChanged: () => {},
+        notifyServerCapabilitiesChanged: () => {},
+        notifyBackgroundThrottle: () => {},
+        notifyViewMenuStateChanged: (change) => {
+          if (change.wideIntent?.terminalVisible !== undefined) wideIntents.push(change.wideIntent);
+        },
+      },
+    },
+  });
+  const typed = () =>
+    shells.requests.input
+      .filter(([shell]) => shell === 'live-terminal-1')
+      .map(([, text]) => text)
+      .join('');
+  await openTerminalPane();
+  const terminalInput = page.getByRole('textbox', { name: 'Terminal input' });
+  await expect.element(terminalInput).toHaveFocus();
+  await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
+  await userEvent.keyboard('git ');
+  await expect.poll(typed).toBe('git ');
+
+  await page.viewport(1600, 900);
+  await expect.element(paneUnit('editor')).toBeVisible();
+  await userEvent.keyboard('push');
+  await expect.poll(typed).toBe('git push');
+  await expect.element(paneUnit('terminal')).toBeVisible();
+  expect(wideIntents.at(-1)).toEqual({ terminalVisible: false });
+
+  await paneButton('Terminal').click();
+  await expect.element(paneUnit('terminal')).not.toBeVisible();
+});
+
 test('the Ask AI box stays under a page and a folder with its draft while the terminal is open, and Escape stays with the terminal', async () => {
   const { terminal } = trackedTerminalPaneAnswers({ clis: true });
   await openPaneWindow({ terminal, documents: ['note.md', 'plans/idea.md'] });
