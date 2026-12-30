@@ -1,8 +1,9 @@
 import { type HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
-import { applyCollaborationReconnectBackoff } from '@inkeep/openknowledge-core/collaboration-reconnect';
+import { COLLABORATION_CLOSE_REASON } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { CollaborationLifecycle } from './collaboration-lifecycle';
+import { applyCloudReconnectBackoff } from './collaboration-reconnect';
 import { CollaborationSession } from './collaboration-session';
 import { createCollaborationProvider } from './managed-collaboration-provider';
 
@@ -10,6 +11,8 @@ const CLOUD_PAGE = '/projects/9b89488d-c34f-438e-97d3-c661a3ab8ebc/all-hands';
 const LOCAL_PAGE = '/';
 const COLLAB_URL = 'wss://cloud.example/projects/9b89488d-c34f-438e-97d3-c661a3ab8ebc/collab';
 const PING_FRAME = 9;
+const NEW_SIGN_IN = { code: 1008, reason: COLLABORATION_CLOSE_REASON.authenticationRefresh };
+const LONG_AFTER_CONNECTING_MS = 60_000;
 
 type Listener = (event: unknown) => void;
 
@@ -50,9 +53,9 @@ class FakeSocket {
     this.dispatch('message', { data: new Uint8Array([PING_FRAME]).buffer });
   }
 
-  drop(): void {
+  drop(event = { code: 1006, reason: '' }): void {
     this.readyState = 3;
-    this.dispatch('close', { code: 1006, reason: '' });
+    this.dispatch('close', event);
   }
 
   private dispatch(type: string, event: unknown): void {
@@ -77,7 +80,7 @@ function connectedCloudTransport(): { transport: HocuspocusProviderWebsocket; so
     autoConnect: false,
   });
   transports.push(transport);
-  applyCollaborationReconnectBackoff(transport);
+  applyCloudReconnectBackoff(transport);
   void transport.connect();
   const socket = latestSocket();
   socket.accept();
@@ -151,6 +154,78 @@ describe('cloud collaboration reconnects', () => {
       expect(waits).toEqual(expected);
     },
   );
+
+  test('a socket the server closed for a new sign-in reconnects at once', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999);
+    const { socket } = connectedCloudTransport();
+    await vi.advanceTimersByTimeAsync(LONG_AFTER_CONNECTING_MS);
+
+    socket.drop(NEW_SIGN_IN);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(FakeSocket.created).toHaveLength(2);
+    latestSocket().accept();
+    await vi.advanceTimersByTimeAsync(LONG_AFTER_CONNECTING_MS);
+    expect(FakeSocket.created).toHaveLength(2);
+  });
+
+  test('when the dial after a new sign-in fails, the next ones back off', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.999);
+    const { socket } = connectedCloudTransport();
+    await vi.advanceTimersByTimeAsync(LONG_AFTER_CONNECTING_MS);
+    socket.drop(NEW_SIGN_IN);
+    let attempt = await advanceUntilNextSocket();
+
+    const waits: number[] = [];
+    while (waits.length < 3) {
+      const failedAt = Date.now();
+      attempt.drop();
+      attempt = await advanceUntilNextSocket();
+      waits.push(attempt.createdAt - failedAt);
+    }
+
+    expect(waits).toEqual([999, 1_998, 3_996]);
+  });
+
+  test('a server that closes every new socket for a new sign-in is not dialed in a loop', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const { socket } = connectedCloudTransport();
+    await vi.advanceTimersByTimeAsync(LONG_AFTER_CONNECTING_MS);
+    socket.drop(NEW_SIGN_IN);
+    const again = await advanceUntilNextSocket();
+    again.accept();
+
+    const closedAt = Date.now();
+    again.drop(NEW_SIGN_IN);
+
+    expect((await advanceUntilNextSocket()).createdAt - closedAt).toBe(5_000);
+  });
+
+  test('a page that connects again by itself during that close is not dialed twice', async () => {
+    const { transport, socket } = connectedCloudTransport();
+    await vi.advanceTimersByTimeAsync(LONG_AFTER_CONNECTING_MS);
+    transport.on('disconnect', () => {
+      void transport.connect();
+    });
+
+    socket.drop(NEW_SIGN_IN);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(FakeSocket.created).toHaveLength(2);
+  });
+
+  test('a socket closed for a new sign-in after its page let go stays closed', async () => {
+    const { transport, socket } = connectedCloudTransport();
+    await vi.advanceTimersByTimeAsync(LONG_AFTER_CONNECTING_MS);
+    transport.on('disconnect', () => {
+      transport.shouldConnect = false;
+    });
+
+    socket.drop(NEW_SIGN_IN);
+    await vi.advanceTimersByTimeAsync(LONG_AFTER_CONNECTING_MS);
+
+    expect(FakeSocket.created).toHaveLength(1);
+  });
 
   test('an intentional disconnect reconnects at once, and only a drop by the server waits', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);

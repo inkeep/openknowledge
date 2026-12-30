@@ -83,6 +83,57 @@ test('holds transport immediately on authorization refusal and reclassifies agai
   expect(recheck).toHaveBeenCalledTimes(2);
   expect(session.websocket.shouldConnect).toBe(false);
 });
+test('a socket closed for a new sign-in keeps its pages and does not wait for an access check', async () => {
+  const recheck = vi.fn(async () => {});
+  const session = fixture(recheck);
+  const page = session.createProvider({ name: 'shared' });
+  cleanup.push(() => page.destroy());
+  await expect.poll(() => page.isAttached).toBe(true);
+  emitSocketEvent(session.websocket, 'close', {
+    event: { code: 1008, reason: COLLABORATION_CLOSE_REASON.authenticationRefresh },
+  });
+  expect(brainAdmissionAllowed()).toBe(true);
+  expect(page.isAttached).toBe(true);
+  expect(recheck).not.toHaveBeenCalled();
+});
+test('a refused dial right after a renewed sign-in checks access at once, whatever was checked before', () => {
+  const recheck = vi.fn(async () => {});
+  const session = fixture(recheck);
+  noteBrainAccessChecked('/team/project', 'confirmed');
+  emitSocketEvent(session.websocket, 'open', new Event('open'));
+  emitSocketEvent(session.websocket, 'close', {
+    event: { code: 1008, reason: COLLABORATION_CLOSE_REASON.authenticationRefresh },
+  });
+  expect(recheck).not.toHaveBeenCalled();
+  emitSocketEvent(session.websocket, 'close', { event: { code: 1006, reason: '' } });
+  expect(recheck).toHaveBeenCalledOnce();
+  expect(brainAdmissionAllowed()).toBe(true);
+});
+test('a refused dial right after a renewed sign-in checks access again after a check that began earlier', async () => {
+  const earlier = Promise.withResolvers<void>();
+  const recheck = vi.fn(() => earlier.promise);
+  const session = fixture(recheck);
+  void recheckBrainAccess();
+  emitSocketEvent(session.websocket, 'close', {
+    event: { code: 1008, reason: COLLABORATION_CLOSE_REASON.authenticationRefresh },
+  });
+  emitSocketEvent(session.websocket, 'close', { event: { code: 1006, reason: '' } });
+  expect(recheck).toHaveBeenCalledOnce();
+  earlier.resolve();
+  await vi.waitFor(() => expect(recheck).toHaveBeenCalledTimes(2));
+});
+test('a socket that drops after its renewed sign-in opened checks nothing by itself', () => {
+  const recheck = vi.fn(async () => {});
+  const session = fixture(recheck);
+  noteBrainAccessChecked('/team/project', 'confirmed');
+  emitSocketEvent(session.websocket, 'open', new Event('open'));
+  emitSocketEvent(session.websocket, 'close', {
+    event: { code: 1008, reason: COLLABORATION_CLOSE_REASON.authenticationRefresh },
+  });
+  emitSocketEvent(session.websocket, 'open', new Event('open'));
+  emitSocketEvent(session.websocket, 'close', { event: { code: 1006, reason: '' } });
+  expect(recheck).not.toHaveBeenCalled();
+});
 test('coalesces simultaneous rechecks', async () => {
   const pending = Promise.withResolvers<void>();
   const recheck = vi.fn(() => pending.promise);

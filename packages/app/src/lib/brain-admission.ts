@@ -1,3 +1,4 @@
+import { COLLABORATION_CLOSE_REASON } from '@inkeep/openknowledge-core/cloud-request-headers';
 import {
   type AccessCheckOutcome,
   type AccessRetry,
@@ -168,12 +169,18 @@ export function watchBrainCollaborationRefusals(websocket: SocketEvents): () => 
     brainSessionCollaborationAllowed() &&
     principal === getBrowserBrainPrincipal()?.id;
   let opened = false;
+  let renewingSignIn = false;
   const onOpen = () => {
+    renewingSignIn = false;
     if (opened && current()) void recheckBrainAccess('passive');
     opened = true;
   };
-  const onClose = (event?: { event?: { code?: number } }) => {
-    if (event?.event?.code === 1008 && current()) holdBrainAdmission();
+  const onClose = (close?: { event?: { code?: number; reason?: string } }) => {
+    const renewalFailed = renewingSignIn;
+    renewingSignIn = close?.event?.reason === COLLABORATION_CLOSE_REASON.authenticationRefresh;
+    if (renewingSignIn) return;
+    if (renewalFailed && current()) void recheckBrainAccess('authorization-changed');
+    if (close?.event?.code === 1008 && current()) holdBrainAdmission();
   };
   websocket.on('close', onClose);
   websocket.on('open', onOpen);
