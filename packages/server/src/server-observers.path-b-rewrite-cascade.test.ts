@@ -121,6 +121,7 @@ function contentLossReports(): string[] {
 
 function runConcurrentRewrite(opts: {
   rewrite: SourceRewrite;
+  aliceEditInTheSameUpdate?: (aliceText: Y.XmlText) => void;
   aliceFirstEditAfterRewrite?: (aliceText: Y.XmlText) => void;
   laterBatches?: readonly string[];
   msBetweenLaterBatches?: number;
@@ -203,7 +204,11 @@ function runConcurrentRewrite(opts: {
       sourceText.delete(wordEnd - ' shipped'.length, ' shipped'.length);
     }
   });
-  push(source, 'source-peer');
+  const { aliceEditInTheSameUpdate } = opts;
+  server.transact(() => {
+    push(source, 'source-peer');
+    if (aliceEditInTheSameUpdate) aliceTypes(aliceEditInTheSameUpdate);
+  }, connection('source-peer'));
 
   if (opts.aliceFirstEditAfterRewrite) {
     advance(400);
@@ -277,7 +282,10 @@ describe('Observer A: WYSIWYG typing while a source peer rewrites the same line'
   });
 
   test('every merge base in that exchange is a state Y.Text held or absorbed through a merge that kept both sides', () => {
-    const run = runConcurrentRewrite({ rewrite: 'replace-word' });
+    const run = runConcurrentRewrite({
+      rewrite: 'replace-word',
+      aliceEditInTheSameUpdate: (aliceText) => aliceText.insert(aliceText.length, ' today'),
+    });
 
     expect(run.history.some((entry) => entry.kind === 'merge')).toBe(true);
     expect(mergeBasesNeitherHeldNorAbsorbed(run.history)).toEqual([]);
@@ -328,7 +336,7 @@ describe('Observer A: a same-word conflict between WYSIWYG and source peers', ()
   test('the source rewrite and every batch typed after the conflicting edit each land once for every peer', () => {
     const run = runConcurrentRewrite({
       rewrite: 'replace-word',
-      aliceFirstEditAfterRewrite: aliceCorrectsShippedToLanded,
+      aliceEditInTheSameUpdate: aliceCorrectsShippedToLanded,
     });
 
     for (const text of [run.serverText, run.serverFragment, run.aliceFragment, run.sourceText]) {
@@ -338,10 +346,24 @@ describe('Observer A: a same-word conflict between WYSIWYG and source peers', ()
     }
   });
 
-  test('only the conflicting edit is rejected and reported lost', () => {
+  test("a correction typed just after the source peer rewrote the same word loses nobody's words", () => {
     const run = runConcurrentRewrite({
       rewrite: 'replace-word',
       aliceFirstEditAfterRewrite: aliceCorrectsShippedToLanded,
+    });
+
+    const expected = '- Alice: started is on calllanded the release notes today';
+    expect(aliceLine(run.serverText)).toBe(expected);
+    expect(aliceLine(run.serverFragment)).toBe(expected);
+    expect(aliceLine(run.aliceFragment)).toBe(expected);
+    expect(aliceLine(run.sourceText)).toBe(expected);
+    expect(run.lossReports).toEqual([]);
+  });
+
+  test('only the conflicting edit is rejected and reported lost', () => {
+    const run = runConcurrentRewrite({
+      rewrite: 'replace-word',
+      aliceEditInTheSameUpdate: aliceCorrectsShippedToLanded,
     });
 
     expect(rejectedMerges(run.history).map((merge) => aliceLine(merge.user))).toHaveLength(1);
@@ -352,7 +374,7 @@ describe('Observer A: a same-word conflict between WYSIWYG and source peers', ()
   test('every residual merge while Observer B defers a re-derive skips the splice and reports derive-defer-pending', () => {
     const run = runConcurrentRewrite({
       rewrite: 'replace-word',
-      aliceFirstEditAfterRewrite: aliceCorrectsShippedToLanded,
+      aliceEditInTheSameUpdate: aliceCorrectsShippedToLanded,
     });
 
     const residualMerges = run.metrics.observerAResidualMergeRuns;
@@ -367,7 +389,7 @@ describe('Observer A: a same-word conflict between WYSIWYG and source peers', ()
   test('every word Alice typed is either still in Y.Text or named in a content-loss report', () => {
     const run = runConcurrentRewrite({
       rewrite: 'replace-word',
-      aliceFirstEditAfterRewrite: aliceCorrectsShippedToLanded,
+      aliceEditInTheSameUpdate: aliceCorrectsShippedToLanded,
     });
 
     const finalLine = aliceLine(run.serverText);

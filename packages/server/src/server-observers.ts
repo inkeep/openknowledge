@@ -131,6 +131,7 @@ import {
   recordSerializeBlockMemoReport,
 } from './metrics.ts';
 import { createObserverTelemetry, type ObserverTelemetryMode } from './observer-telemetry.ts';
+import { pageUpdateMeta } from './page-update-meta.ts';
 import { type ParseEquivalenceMemo, watchEmbedLookups } from './parse-equivalence-memo.ts';
 import {
   type PreDrainController,
@@ -1152,9 +1153,10 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       const rawWitnessCoherent = ytext.toString() === lastSyncedYTextBytes;
       const ytextQuiescent = Date.now() - lastExternalYtextChangeMs >= FRESHNESS_QUIESCENCE_MS;
       const freshnessSafe = rawWitnessCoherent && ytextQuiescent;
-      const comparesComponents =
-        rawWitnessCoherent && (ytextQuiescent || hasRegisteredComponent(json));
+      const hasComponent = hasRegisteredComponent(json);
+      const comparesComponents = rawWitnessCoherent && (ytextQuiescent || hasComponent);
       const isTextAsOpened = textsBesideStandingPage.includes(ytext.toString());
+      const countsAsSaved = comparesComponents || (!isTextAsOpened && !hasComponent);
       const serializedNewPm = serializeEditorBody(
         mdManager,
         json as JSONContent,
@@ -1543,6 +1545,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       }
 
       let publicationRefused = false;
+      let mergeLostWords = false;
       const applyTarget = (target: string, ordinary: typeof applyFastDiff): boolean => {
         if (beforePublication && settlesSplitBrainChecked(target, canonical.md)) {
           publicationRefused = true;
@@ -1630,6 +1633,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
             }
           }
           if (loss) {
+            mergeLostWords = true;
             handleBridgeMergeLoss(loss);
             if (shouldRethrowBridgeMergeLoss()) throw loss;
             if (beforePublication) {
@@ -1695,7 +1699,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         recordSplitBrainRederive('post-merge');
         return true;
       }
-      if (comparesComponents) recordConvergedFragment(canonical.md);
+      if (countsAsSaved && !mergeLostWords) recordConvergedFragment(canonical.md);
       if (mapDrivenSplice?.keepsOtherBlockSpelling) {
         refreshYTextWitness();
         refreshCanonicalWitnessOnly(canonical.md);
@@ -1897,8 +1901,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, shownNode);
 
       doc.transact(() => {
-        const meta = { mapping: new Map(), isOMark: new Map() };
-        updateYFragment(doc, xmlFragment, derivedNode, meta);
+        updateYFragment(doc, xmlFragment, derivedNode, pageUpdateMeta());
       }, OBSERVER_SYNC_ORIGIN);
       pendingSplitBrainRederive = false;
 

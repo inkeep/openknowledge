@@ -17,6 +17,7 @@ import {
 } from './bridge-fragment-only-state.ts';
 import type { DeriveLossDetectOptions } from './bridge-loss-detector.ts';
 import { mdManager, schema } from './md-manager.ts';
+import { pageUpdateMeta } from './page-update-meta.ts';
 import { getLogger } from './runtime-logger.ts';
 import { type AgentWriteContext, isStagingRequest } from './storage/providers.ts';
 import { setActiveSpanAttributes, withSpanSync } from './telemetry-api.ts';
@@ -231,8 +232,7 @@ export function composeAndWriteRawBody(
         applyFastDiff(ytext, currentYText, rawContent);
       }
 
-      const meta = { mapping: new Map(), isOMark: new Map() };
-      updateYFragment(document, xmlFragment, derivedNode, meta);
+      updateYFragment(document, xmlFragment, derivedNode, pageUpdateMeta());
       if (remembering !== undefined && strict !== undefined && pmNode === read) {
         rememberDerivedSource(remembering, rawContent, strict);
       }
@@ -290,8 +290,7 @@ export function replaceRawBody(
         ytext.insert(0, rawContent);
       }
 
-      const meta = { mapping: new Map(), isOMark: new Map() };
-      updateYFragment(document, xmlFragment, derivedNode, meta);
+      updateYFragment(document, xmlFragment, derivedNode, pageUpdateMeta());
 
       if (detect && pendingBody !== undefined) {
         reportPairedDeriveLoss(
@@ -332,8 +331,7 @@ export function deriveFragmentFromYtext(
 
   const derivedNode = withPreservedFragmentOnlyState(xmlFragment, schema, pmNode);
 
-  const meta = { mapping: new Map(), isOMark: new Map() };
-  updateYFragment(document, xmlFragment, derivedNode, meta);
+  updateYFragment(document, xmlFragment, derivedNode, pageUpdateMeta());
 
   if (detect && pendingBody !== undefined) {
     reportPairedDeriveLoss(detect, pendingBody, pmNode, xmlFragment, parseOpts);
