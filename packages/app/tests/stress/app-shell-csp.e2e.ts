@@ -63,7 +63,7 @@ test('every shell document sirv serves carries the shell policy and the preview 
 
   const shellPolicy = await policyOf('/');
   expect(shellPolicy).toBe(
-    "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app",
+    "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app",
   );
   for (const fallbackPath of ['/@x.y', '/notes.v2/', '/x@y.html']) {
     expect(await policyOf(fallbackPath), fallbackPath).toBe(shellPolicy);

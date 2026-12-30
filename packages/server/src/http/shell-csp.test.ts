@@ -7,7 +7,7 @@ import { closeTestHttpServer } from '../http-server.test-helper.ts';
 import { createShellServeMiddleware } from './shell-serve.ts';
 
 const SHELL_POLICY =
-  "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app";
+  "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app";
 
 test('the shell, its fallbacks and the preview frame each carry their page policy and assets carry none', async ({
   onTestFinished,

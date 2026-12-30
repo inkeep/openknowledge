@@ -1153,7 +1153,7 @@ test('the editor shell carries the Node server policy and the preview frame its 
     });
     expect(response.status).toBe(200);
     expect(response.headers.get('content-security-policy')).toBe(
-      "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app",
+      "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app",
     );
   }
   const frame = await fetch(`${host.url}/assets/preview-frame.html`, {

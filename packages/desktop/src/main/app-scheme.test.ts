@@ -224,7 +224,7 @@ describe('the app scheme handler answers a page only to the app itself', () => {
 describe('the app scheme handler sets the page policy', () => {
   test('every app page runs only its own files, the preview frame is sandboxed and other files carry no policy', async () => {
     const shellPolicy =
-      "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app";
+      "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app";
     expect((await serve('ok-app://localhost/acme/handbook')).policy).toBe(shellPolicy);
     expect((await serve('ok-app://localhost/index.html')).policy).toBe(shellPolicy);
     expect((await serve('ok-app://localhost/INDEX.HTML')).policy).toBe(shellPolicy);

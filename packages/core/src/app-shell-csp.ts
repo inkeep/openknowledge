@@ -10,6 +10,7 @@ const APP_SHELL_CSP = [
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
+  "form-action 'none'",
   "frame-ancestors 'self' vscode-webview: vscode-file://vscode-app",
 ].join('; ');
 

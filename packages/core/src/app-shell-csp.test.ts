@@ -4,7 +4,7 @@ import { createAppShellPolicies } from './app-shell-csp.ts';
 
 const BUNDLE = join('/srv', 'ok', 'dist');
 const SHELL_POLICY =
-  "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app";
+  "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self' vscode-webview: vscode-file://vscode-app";
 const PREVIEW_FRAME_POLICY = "sandbox allow-scripts; frame-ancestors 'self'";
 
 describe('createAppShellPolicies', () => {
