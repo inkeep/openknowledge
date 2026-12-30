@@ -69,12 +69,14 @@ import {
   tracedSymlinkSync,
   tracedWriteFile,
 } from '@inkeep/openknowledge-server';
+import { parseDocId } from '@inkeep/openknowledge-server/storage-core';
 import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/brain-storage';
 import type { BrainDb, BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import {
   LocalProjectionJournal,
   type ProjectionObligation,
 } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
+import { readLiveGap } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { portablePathKey } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
 import type { AssetReconcileScope, LocalAssetLane } from './asset-lane.ts';
 import {
@@ -497,6 +499,17 @@ export function localCustodyKey(ticket: ProjectionObligation): DocKey {
     workspaceId: `${ticket.bindingId}:${ticket.generation}:${ticket.bindingEpoch}`,
     docId: ticket.docId,
   };
+}
+
+function canRebuildRevision(tx: BrainTransaction, docId: string, operationId: number): boolean {
+  const revision = tx.query<{ epoch: string; seq: number }>(
+    'SELECT epoch, seq FROM local_projection_obligations WHERE operation_id = ? AND doc_id = ?',
+    [operationId, docId],
+  ).rows[0];
+  return (
+    revision !== undefined &&
+    readLiveGap(tx, parseDocId(docId), revision.epoch, Number(revision.seq)) === undefined
+  );
 }
 
 export class LocalProjector {
@@ -3229,10 +3242,12 @@ export class LocalProjector {
     if (!(await LocalProjectionJournal.canPublish(this.#db, ticket))) return 'stale';
     const key = localCustodyKey(ticket);
     const snapshot = await LocalProjectionJournal.readSnapshot(this.#db, ticket);
-    const { base, mapping, published } = await this.#transact((tx) => {
+    const { base, mapping, published, isInHistory } = await this.#transact((tx) => {
       const custody = CustodyStore.fromTransaction(tx);
+      const synced = custody.readBase(key);
       return {
-        base: custody.readBase(key)?.baseBytes ?? null,
+        base: synced?.baseBytes ?? null,
+        isInHistory: synced !== null && canRebuildRevision(tx, ticket.docId, synced.seq),
         mapping: custody.readMapping(key),
         published: custody.readAcknowledgedFile(key),
       };
@@ -3256,7 +3271,8 @@ export class LocalProjector {
       recovered !== undefined &&
       recovered.relPath === relPath &&
       equalPublishedFiles(file, recovered.file);
-    await this.#capture(key, ticket.relPath, disk, 'before-publication');
+    if (!isInHistory || !equalPublicationBytes(disk, base))
+      await this.#capture(key, ticket.relPath, disk, 'before-publication');
     const moving = mapping !== null && mapping.relPath !== ticket.relPath;
     const leavingUntouched = moving && this.#moveLeavesUntouched(mapping.relPath);
     const previousFile = leavingUntouched

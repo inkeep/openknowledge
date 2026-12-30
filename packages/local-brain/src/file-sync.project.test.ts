@@ -22,6 +22,7 @@ import { publicationArtifactPath } from '@inkeep/openknowledge-daemon';
 import * as nativeConfig from '@inkeep/openknowledge-native-config';
 import { stageFileContent } from '@inkeep/openknowledge-server';
 import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/namespace/repository';
+import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
@@ -196,6 +197,32 @@ function commitAll(folder: string): void {
         GIT_CONFIG_NOSYSTEM: '1',
       },
     });
+}
+
+async function rowsKeeping(f: Folder, content: string): Promise<string[]> {
+  const { rows } = await f.runtime.project.db.query<{ reason: string; bytes: Uint8Array }>(
+    'SELECT reason, bytes FROM recovery_version ORDER BY id',
+  );
+  return rows
+    .filter(({ bytes }) => Buffer.from(bytes).toString() === content)
+    .map(({ reason }) => reason);
+}
+
+async function textsInHistory(f: Folder, name: DocumentPath): Promise<string[]> {
+  const { db } = f.runtime.project;
+  const id = f.runtime.storage.docRegistry.idForPath(name);
+  if (id === undefined) throw new Error(`${name} is not a page`);
+  const { rows } = await db.query<{ epoch: string; seq: number }>(
+    'SELECT epoch, seq FROM doc_updates WHERE doc_id = ? ORDER BY seq',
+    [id],
+  );
+  return Promise.all(
+    rows.map(async ({ epoch, seq }) => {
+      const page = new Y.Doc();
+      await replayDocState(db, page, id, epoch, seq);
+      return page.getText('source').toString();
+    }),
+  );
 }
 
 async function endState(f: Folder, pass: LocalFileSyncPass, relPaths: readonly string[]) {
@@ -1376,6 +1403,43 @@ test('images keep their disk dates on first open, addition and replacement', asy
   });
   for (const row of rows) expect(row.createdAt).toBe(Date.now());
 });
+
+test('an outside edit that was merged into an unsaved page is kept in its file-intake row alone', async () => {
+  const outside = '# Note\n\nFirst, outside.\n\nLast.\n';
+  const merged = '# Note\n\nFirst, outside.\n\nLast, typed.\n';
+  const f = await openFolder({ 'note.md': '# Note\n\nFirst.\n\nLast.\n' });
+  const name = storedDocumentPath('note.md');
+  f.holdSavesOutsideAPass();
+  await f.writeThroughApp(name, '# Note\n\nFirst.\n\nLast, typed.\n');
+  await writeFile(join(f.folder, 'note.md'), outside);
+
+  await f.runtime.files.reconcile();
+  await f.runtime.files.reconcile();
+
+  expect(await f.read('note.md')).toBe(merged);
+  expect(await textsInHistory(f, name)).not.toContain(outside);
+  expect(await rowsKeeping(f, outside)).toEqual(['file-intake']);
+});
+
+test.each(['imported', 'edited outside'] as const)(
+  'the first save over a file that was %s keeps the bytes the other program wrote',
+  async (arrival) => {
+    const written = '\uFEFF#   Note\r\n\r\n\r\n*  One.   \r\n';
+    const f = await openFolder({ 'note.md': arrival === 'imported' ? written : '# Note\n' });
+    if (arrival === 'edited outside') {
+      await writeFile(join(f.folder, 'note.md'), written);
+      await f.runtime.files.reconcile();
+    }
+
+    await f.writeThroughApp(storedDocumentPath('note.md'), '# Note\n\nTyped in the app.\n');
+    await f.runtime.files.project();
+
+    expect(await f.read('note.md')).toBe('# Note\n\nTyped in the app.\n');
+    expect(await rowsKeeping(f, written)).toEqual([
+      arrival === 'imported' ? 'initial-import' : 'file-intake',
+    ]);
+  },
+);
 
 test('an asset renamed in the app moves on disk when committed changes are projected, without a full file sync pass', async () => {
   const f = await openFolder({ 'note.md': '# Note\n', 'pic.png': PIC_PNG });

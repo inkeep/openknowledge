@@ -243,6 +243,7 @@ export function reconcileLocalFile(
     docId: proposal.docId,
   };
   const custody = CustodyStore.fromTransaction(tx);
+  // STOP: once an outside edit is merged, this row can be the only copy of it. Don't delete it while the page exists.
   const capture = (): void =>
     custody.captureFile(key, proposal.relPath, proposal.bytes, 'file-intake');
   const doc = tx.query<{ current_epoch: string; deleted_at: number | null }>(

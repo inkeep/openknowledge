@@ -37,6 +37,7 @@ import {
 } from '@inkeep/openknowledge-sqlite-storage/doclog/erase-leftovers.test-helper';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { UpdateAppender } from '@inkeep/openknowledge-sqlite-storage/persistence/append';
+import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
@@ -989,6 +990,62 @@ test('a document deleted in the app while its file holds an outside edit keeps t
     ).rows.map((row) => row.bytes.toString()),
   ).toContain('edited outside the app');
 });
+
+async function textsInThePageHistory(): Promise<string[]> {
+  const { rows } = await db.query<{ seq: number }>(
+    'SELECT seq FROM doc_updates WHERE doc_id = ? ORDER BY seq',
+    [doc],
+  );
+  return Promise.all(
+    rows.map(async ({ seq }) => {
+      const page = new Y.Doc();
+      await replayDocState(db, page, doc, epoch, seq);
+      return page.getText('source').toString();
+    }),
+  );
+}
+
+test('a save over the text of an earlier save stores no copy of it, because the page history holds it', async () => {
+  const saved: string[] = [];
+  for (const typed of ['first', ', second', ', third']) {
+    await append(typed);
+    expect(await projector.drain()).toEqual({ settled: 1, conflicts: [] });
+    saved.push(readFileSync(join(folder, 'note.md'), 'utf8'));
+  }
+
+  expect(saved).toEqual(['first', 'first, second', 'first, second, third']);
+  expect((await db.query('SELECT reason FROM recovery_version')).rows).toEqual([]);
+  expect(await textsInThePageHistory()).toEqual(saved);
+});
+
+test.each(['', ', although a newer snapshot fills the gap for the new text'])(
+  'a save over a text that the page history can no longer rebuild keeps a copy of it%s',
+  async (snapshot) => {
+    for (const typed of ['first', ', second', ', third']) await append(typed);
+    await projector.drain();
+    const replaced = readFileSync(join(folder, 'note.md'), 'utf8');
+    expect(replaced).toBe('first, second, third');
+    await append(', fourth');
+    if (snapshot !== '') {
+      const whole = Buffer.from(Y.encodeStateAsUpdate(source));
+      await db.query(
+        `INSERT INTO doc_keyframes (doc_id, epoch, upto_seq, bytes0, total_bytes, chunk_count)
+        VALUES (?, ?, 4, ?, ?, 1)`,
+        [doc, epoch, whole, whole.byteLength],
+      );
+    }
+    await db.query('DELETE FROM doc_updates WHERE doc_id = ? AND seq = 2', [doc]);
+
+    await append(', fifth');
+    expect(await projector.drain()).toEqual({ settled: 1, conflicts: [] });
+
+    if (snapshot !== '')
+      expect(readFileSync(join(folder, 'note.md'), 'utf8')).toBe(
+        'first, second, third, fourth, fifth',
+      );
+    expect(await reasonsKeeping(replaced)).toEqual(['before-publication']);
+  },
+);
 
 test('a rename whose old file was deleted outside the app publishes at the new path', async () => {
   await append('retained');
