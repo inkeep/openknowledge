@@ -24,7 +24,7 @@ import {
 import { t } from '@lingui/core/macro';
 import type { Editor, JSONContent, Range } from '@tiptap/core';
 import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
-import type { Plugin } from '@tiptap/pm/state';
+import { type EditorState, Plugin, PluginKey } from '@tiptap/pm/state';
 import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { hasLinkGraph } from '@/lib/brain-capabilities';
 import { brainSetupUnavailableCopy } from '@/lib/cloud-connection-copy';
@@ -43,6 +43,7 @@ import { getEditorContentMarkdownManager } from '../utils/md-singleton';
 import { markdownLinkUnlessWikiLinkHolds, type Picked } from '../wiki-link-suggestion/picked-link';
 import { WikiLinkSuggestionMenu } from '../wiki-link-suggestion/WikiLinkSuggestionMenu';
 import { parseQuery, splitAlias, wikiLinkAtCaret } from '../wiki-link-suggestion/wiki-link-query';
+import { isUserIntentOrigin } from './autonomous-fragment-edit';
 import { getEditorPath } from './doc-context';
 import { headingAnchorTargets } from './heading-anchors';
 import { suggestionAllow, wikiLinkSuggestionKey } from './suggestion-allow';
@@ -603,6 +604,29 @@ function insertLink(
   return true;
 }
 
+const begunLinkKey = new PluginKey<number | null>('begunWikiLink');
+
+function openLinkAt({ selection }: EditorState): number | undefined {
+  return wikiLinkMatcher({ $position: selection.$from })?.range.from;
+}
+
+function rememberBegunLink(): Plugin<number | null> {
+  return new Plugin<number | null>({
+    key: begunLinkKey,
+    state: {
+      init: () => null,
+      apply(tr, begun, before, after) {
+        if (!tr.docChanged) return tr.selectionSet ? null : begun;
+        const from = openLinkAt(after);
+        if (from === undefined || begun !== null) return from ?? null;
+        const opened = openLinkAt(before);
+        const isNew = opened === undefined || tr.mapping.map(opened) !== from;
+        return isNew && isUserIntentOrigin(tr) ? from : null;
+      },
+    },
+  });
+}
+
 export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
   let knownPages: readonly PageItem[] = [];
 
@@ -615,7 +639,10 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
       after += text && !isLiteral ? text.slice(Math.max(0, parentOffset - pos)) : '\ufffc';
       return false;
     });
-    const link = wikiLinkAtCaret(doc.textBetween(from + 2, to), after);
+    const isBegun = begunLinkKey.getState(editor.state) === from;
+    const goesOn = !isBegun || /^[#|]/.test(after);
+    const rest = goesOn ? after : after.slice(0, ']]'.length);
+    const link = wikiLinkAtCaret(doc.textBetween(from + 2, to), rest);
     return {
       ...link,
       range: { from, to: to + link.rest.length },
@@ -653,7 +680,7 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
     };
   }
 
-  return suggestionMenu<WikiLinkSuggestionItem>({
+  const menu = suggestionMenu<WikiLinkSuggestionItem>({
     editor,
     pluginKey: wikiLinkSuggestionKey,
     label: 'wiki-link-suggestion',
@@ -689,4 +716,5 @@ export function configureWikiLinkSuggestion(editor: Editor): Plugin[] {
       return insertLink(editor, link.range, attrs, null);
     },
   });
+  return [rememberBegunLink(), ...menu];
 }

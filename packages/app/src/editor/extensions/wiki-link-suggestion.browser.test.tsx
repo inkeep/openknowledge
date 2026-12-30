@@ -4,8 +4,10 @@ import { FALLBACK_LOCALE } from '@inkeep/openknowledge-core/i18n/resolve-locale'
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { Editor, type Extensions, type JSONContent } from '@tiptap/core';
+import { TextSelection } from '@tiptap/pm/state';
 import { EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
+import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -573,6 +575,75 @@ test.each([
   await userEvent.click(await screen.findByRole('option', { name: /Atlas/ }));
   expect(note.getJSON().content?.[0]?.content?.[0]?.type).toBe('wikiLink');
   expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trimEnd()).toBe(saved);
+});
+
+test.each([
+  ['[Budget [draft, |numbers from Ann]]', '[Budget [draft, [[Atlas]]numbers from Ann]]'],
+  [
+    'Ask |about ten more words up to here ]] and on',
+    'Ask [[Atlas]]about ten more words up to here ]] and on',
+  ],
+  ['Ask |]] later', 'Ask [[Atlas]] later'],
+])('a link typed anew into "%s" leaves the words behind it alone', async (written, saved) => {
+  listBrainEntries.mockResolvedValue(
+    listingOf([{ kind: 'document', documentPath: 'Atlas.md', docExt: '.md', title: 'Atlas' }]),
+  );
+  const note = await openNote('brain', WITH_COMPONENTS);
+  act(() => {
+    note.commands.setContent(written.replace('|', ''));
+    note.commands.setTextSelection(1 + written.indexOf('|'));
+  });
+  await typeWikiQuery('Atl');
+  await userEvent.click(await screen.findByRole('option', { name: /Atlas/ }));
+  expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trimEnd()).toBe(saved);
+});
+
+test.each([
+  ['one bracket too many was taken back', '{Backspace}{Backspace}{Backspace}[[Atl'],
+  ['a stray bracket was typed and taken back', '{Backspace}{Backspace}[[{Backspace}Atl'],
+  ['its line was split and joined again', '{Enter}{Backspace}{Backspace}{Backspace}Atl'],
+])('a link keeps its section and label when %s', async (_what, keys) => {
+  listBrainEntries.mockResolvedValue(
+    listingOf([{ kind: 'document', documentPath: 'Atlas.md', docExt: '.md', title: 'Atlas' }]),
+  );
+  const note = await openNote('brain', WITH_COMPONENTS);
+  act(() => {
+    note.commands.setContent('Ask [[as#south|coast]] later');
+    note.commands.setTextSelection(1 + 'Ask [[as'.length);
+  });
+
+  await userEvent.keyboard(keys);
+  await userEvent.click(await screen.findByRole('option', { name: /Atlas/ }));
+
+  expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trimEnd()).toBe(
+    'Ask [[Atlas#south|coast]] later',
+  );
+});
+
+test('a link typed anew leaves the words behind it alone while someone else writes in the line', async () => {
+  listBrainEntries.mockResolvedValue(
+    listingOf([{ kind: 'document', documentPath: 'Atlas.md', docExt: '.md', title: 'Atlas' }]),
+  );
+  const note = await openNote('brain', WITH_COMPONENTS);
+  act(() => {
+    note.commands.setContent('Ask about it ]] today');
+    note.commands.setTextSelection(1 + 'Ask '.length);
+  });
+  await typeWikiQuery('At');
+  act(() => {
+    const { tr, selection, doc, schema } = note.state;
+    const line = schema.nodes.paragraph.create(null, schema.text(`Please ${doc.textContent}`));
+    tr.replaceWith(0, doc.content.size, line);
+    tr.setSelection(TextSelection.create(tr.doc, selection.from + 'Please '.length));
+    note.view.dispatch(tr.setMeta(ySyncPluginKey, { isChangeOrigin: true }));
+  });
+
+  await userEvent.keyboard('l');
+  await userEvent.click(await screen.findByRole('option', { name: /Atlas/ }));
+
+  expect(getEditorContentMarkdownManager().serialize(note.getJSON()).trimEnd()).toBe(
+    'Please Ask [[Atlas]]about it ]] today',
+  );
 });
 
 test('Enter before the page list arrives leaves one corrected link and the words behind it', async () => {
