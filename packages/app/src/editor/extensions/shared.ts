@@ -31,6 +31,7 @@ import { CrossBlockNativeEdit } from './cross-block-native-edit';
 import { CrossedChartEdits } from './crossed-chart-edits';
 import { BlockDragHandle } from './drag-handle';
 import { EmptiedHeading } from './emptied-heading';
+import { EnterBelowAddedWords } from './enter-below-added-words';
 import { FootnoteAnchorScroll } from './footnote-anchor-scroll';
 import { FormattingShortcuts } from './formatting-shortcuts';
 import { HardBreakArrowDown } from './hard-break-arrow-down';
@@ -106,6 +107,7 @@ export const sharedExtensions = [
     }
     return ext;
   }),
+  EnterBelowAddedWords,
   MentionSuggestionExtension,
   CellInsertionGate,
   SlashCommand.configure({

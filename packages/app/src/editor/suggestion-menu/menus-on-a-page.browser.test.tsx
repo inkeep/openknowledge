@@ -253,6 +253,21 @@ test('after Escape dismisses a wiki link, a hash opens the tag menu', async () =
   await expect.poll(() => note.querySelector('[data-tag="rel"]')).not.toBeNull();
 });
 
+test('Enter picks the page behind @ when somebody else has added words behind it', async () => {
+  const { editor, somebodyElse } = await openPage('Ask\n', 'Ask');
+  await userEvent.keyboard(' @alto');
+  await expect.poll(options).not.toEqual([]);
+  somebodyElse((page) => {
+    const line = wordsOf(page, 0);
+    line.insert(line.length, ' today');
+  });
+  await expect.poll(() => savedMarkdown(editor)).toBe('Ask @alto today\n');
+
+  await userEvent.keyboard('{Enter}');
+
+  await expect.poll(() => savedMarkdown(editor)).toBe('Ask [Alto](./menu-alto.md)  today\n');
+});
+
 test('undoing a pick on a shared page brings the typed text back and no menu', async () => {
   const { editor, note } = await openPage(THREE_LINES, 'Target line.');
   await userEvent.keyboard(' [[[[menu-');
