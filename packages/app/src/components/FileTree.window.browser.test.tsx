@@ -923,8 +923,7 @@ test.for([
       );
     },
   });
-  const scroller = await treeScroller();
-  scroller.scrollTop = scroller.scrollHeight;
+  await scrollTreeBy(10_000);
   await eventually(() => requested).toBe(true);
   const note = treeRow(name);
   await note.hover();
