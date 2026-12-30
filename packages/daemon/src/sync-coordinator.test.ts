@@ -25,7 +25,7 @@ import { FolderLock, FolderLockedError } from './folder-lock.ts';
 import { createFolderScope } from './folder-scope.ts';
 import { negotiatedFolderSync } from './folder-sync/negotiated.test-helper.ts';
 import { walkFolder } from './folder-walk.ts';
-import { FolderWorkQueue } from './folder-work-queue.ts';
+import { FolderWorkQueue, waitOutsideFolderQueue } from './folder-work-queue.ts';
 import { createLaneRouter, nameRouter } from './lane.ts';
 import { createDaemonLogger } from './logger.ts';
 import * as changeFeed from './server-change-feed.ts';
@@ -39,6 +39,7 @@ import {
   parseServerListing,
   restoredLimitBytes,
   SyncCoordinator,
+  type SyncCoordinatorConfig,
   type UploadNowHandoff,
 } from './sync-coordinator.ts';
 import { createAuthenticatedTransport, type DaemonTransport } from './transport.ts';
@@ -952,7 +953,15 @@ describe('coordinator listing requests', () => {
 
   async function listingCoordinator(
     fail: () => Response,
-    { serverFailing = false, changeDriven = false } = {},
+    {
+      serverFailing = false,
+      changeDriven = false,
+      runFolderTurn,
+    }: {
+      serverFailing?: boolean;
+      changeDriven?: boolean;
+      runFolderTurn?: SyncCoordinatorConfig['runFolderTurn'];
+    } = {},
   ) {
     const state = {
       now: 0,
@@ -973,6 +982,7 @@ describe('coordinator listing requests', () => {
       serverUrl: 'http://127.0.0.1:1',
       workspaceId: 'ws-list',
       changeDriven,
+      ...(runFolderTurn && { runFolderTurn }),
       watchFolder: false,
       reconcileIntervalMs: 600_000,
       inventoryIntervalMs: 600_000,
@@ -1295,6 +1305,65 @@ describe('coordinator listing requests', () => {
       expect(await cycle(false)).toBe(2);
       await vi.waitFor(() => expect(state.limitsRefreshes).toBe(1));
     } finally {
+      await coordinator.stop();
+    }
+  });
+
+  test('an owed upload-limits refresh waiting on a busy Cloud cannot give away the listing turn', async ({
+    signal,
+  }) => {
+    const turns = new FolderWorkQueue();
+    const order: string[] = [];
+    let restOfTurn = async () => {};
+    const { state, coordinator, cycle, recover } = await listingCoordinator(
+      () => new Response(null, { status: 503 }),
+      {
+        runFolderTurn: (work, stopping) =>
+          turns.run(() => work().finally(() => restOfTurn()), stopping),
+      },
+    );
+    const cloud = Promise.withResolvers<void>();
+    const listed = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    const refreshing = Promise.withResolvers<void>();
+    try {
+      state.serverFailing = true;
+      await recover(false);
+      state.serverFailing = false;
+      state.serverRequests = 0;
+      state.serverReply = async () => {
+        const wait = waitOutsideFolderQueue(cloud.promise);
+        refreshing.resolve();
+        await wait;
+        return Response.json(state.serverBody);
+      };
+      state.listingReply = async () => {
+        restOfTurn = async () => {
+          restOfTurn = async () => {};
+          await refreshing.promise;
+          await new Promise<void>((resolve) => setImmediate(resolve));
+          order.push('listing');
+        };
+        listed.resolve();
+        await answer.promise;
+        return Response.json({ items: [], nextCursor: null, folderRevision: null });
+      };
+      const busy = turns.run(() => cloud.promise, signal);
+      const listing = cycle(false);
+      await listed.promise;
+      const peer = turns.run(async () => {
+        order.push('peer');
+      }, signal);
+      answer.resolve();
+      await Promise.all([listing, peer]);
+      expect(state.serverRequests).toBe(1);
+      expect(order).toEqual(['listing', 'peer']);
+      cloud.resolve();
+      await busy;
+    } finally {
+      answer.resolve();
+      refreshing.resolve();
+      cloud.resolve();
       await coordinator.stop();
     }
   });

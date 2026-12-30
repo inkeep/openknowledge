@@ -16,6 +16,7 @@ import {
   sha256Bytes,
 } from './asset-model.ts';
 import { CustodyStore } from './custody-store.ts';
+import { FolderWorkQueue, waitOutsideFolderQueue } from './folder-work-queue.ts';
 
 const WS = 'excluded-links';
 const PATH = 'private.png' as RelPath;
@@ -144,6 +145,40 @@ function plannedFix(rig: ReturnType<typeof createRig>) {
   rig.fixer.retarget([link], reserved, 'naming', { fold: FOLD, sha256: SHA });
   return { reserved, link };
 }
+
+test('a link repair waiting on a busy Cloud cannot give away the running folder’s turn', async ({
+  signal,
+}) => {
+  const rig = createRig();
+  const turns = new FolderWorkQueue();
+  const cloud = Promise.withResolvers<void>();
+  const proceed = Promise.withResolvers<void>();
+  const order: string[] = [];
+  rig.http.rewriteAssetLinks.mockImplementation(async () => {
+    await waitOutsideFolderQueue(cloud.promise);
+    return { kind: 'transient' };
+  });
+  const busy = turns.run(() => cloud.promise, signal);
+  const owner = turns.run(async () => {
+    plannedFix(rig);
+    rig.fixer.pump();
+    await proceed.promise;
+    order.push('owner');
+  }, signal);
+  const next = turns.run(async () => {
+    order.push('next');
+  }, signal);
+  try {
+    expect(rig.http.rewriteAssetLinks).toHaveBeenCalledOnce();
+    proceed.resolve();
+    await Promise.all([owner, next]);
+    expect(order).toEqual(['owner', 'next']);
+  } finally {
+    proceed.resolve();
+    cloud.resolve();
+    await Promise.all([busy, owner, next]);
+  }
+});
 
 test('a rewrite to a settled name keeps the link while a new upload is open there', async () => {
   const rig = createRig();

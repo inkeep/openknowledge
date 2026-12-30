@@ -29,6 +29,7 @@ export function daemonPublicApi(serverUrl: string, transport?: DaemonTransport):
     validation: 'except-outputs',
     ...address,
     timeoutMs: transport?.apiTimeoutMs,
+    runRequest: transport?.runRequest,
     fetch: (url, init) => {
       const headers = new Headers(init.headers);
       for (const [name, value] of Object.entries(traceHeaders())) headers.set(name, value);

@@ -1,16 +1,49 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-type YieldSlot = (wait: Promise<void>) => Promise<void>;
-const active = new AsyncLocalStorage<YieldSlot>();
+type QueueKind = 'start' | 'turn';
+
+interface Slot {
+  kind: QueueKind;
+  parent: Slot | undefined;
+  wait<T>(promise: Promise<T>, busy: boolean): Promise<T>;
+  workers(width: number, work: () => Promise<void>): Promise<void>;
+}
+
+const active = new AsyncLocalStorage<Slot | undefined>();
 
 export function waitOutsideFolderQueue(wait: Promise<void>): Promise<void> {
-  const yieldSlot = active.getStore();
-  return yieldSlot ? yieldSlot(wait) : wait;
+  const slot = active.getStore();
+  return slot ? slot.wait(wait, true) : wait;
+}
+
+export function withoutFolderTurn<T>(work: () => T): T {
+  const slot = active.getStore();
+  return slot?.kind === 'turn' ? active.run(slot.parent, work) : work();
+}
+
+export function outsideFolderTurn<T>(work: () => Promise<T>): Promise<T> {
+  const slot = active.getStore();
+  if (!slot) return work();
+  return slot.wait(withoutFolderTurn(work), false);
+}
+
+export async function runFolderWorkers(width: number, work: () => Promise<void>): Promise<void> {
+  if (width <= 0) return;
+  const slot = active.getStore();
+  if (slot?.kind === 'turn') await slot.workers(width, work);
+  else {
+    await Promise.all(Array.from({ length: width }, () => work()));
+  }
 }
 
 export class FolderWorkQueue {
+  readonly #kind: QueueKind;
   #available = 2;
   readonly #waiting = new Set<() => void>();
+
+  constructor(kind: QueueKind = 'turn') {
+    this.#kind = kind;
+  }
 
   #admit(drain: AbortSignal): true | Promise<boolean> {
     if (this.#available > 0) {
@@ -50,23 +83,48 @@ export class FolderWorkQueue {
       else held = granted;
       rejoining = undefined;
     };
-    const yieldSlot: YieldSlot = async (wait) => {
-      if (finished) return wait;
+    const kind = this.#kind;
+    let runnable = 1;
+    const suspend = () => {
+      if (kind === 'turn' && --runnable > 0) return;
       if (held) {
         held = false;
         this.#release();
       }
-      try {
-        await (parent ? parent(wait) : wait);
-      } finally {
-        if (!finished && !held && !drain.aborted) {
-          rejoining ??= rejoin();
-          await rejoining;
+    };
+    const current: Slot = {
+      kind,
+      parent,
+      async workers(width, work) {
+        let left = width;
+        runnable += width - 1;
+        await Promise.all(
+          Array.from({ length: width }, async () => {
+            try {
+              await work();
+            } finally {
+              if (--left > 0) suspend();
+            }
+          }),
+        );
+      },
+      async wait(promise, busy) {
+        if (finished) return promise;
+        const pause = busy || kind === 'turn';
+        if (pause) suspend();
+        try {
+          return await (parent ? parent.wait(promise, busy) : promise);
+        } finally {
+          if (pause && kind === 'turn') runnable++;
+          if (!finished && !held && !drain.aborted) {
+            rejoining ??= rejoin();
+            await rejoining;
+          }
         }
-      }
+      },
     };
     try {
-      return await active.run(yieldSlot, work);
+      return await active.run(current, work);
     } finally {
       finished = true;
       if (held) this.#release();

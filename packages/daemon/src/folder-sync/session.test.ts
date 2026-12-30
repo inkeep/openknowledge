@@ -40,6 +40,7 @@ import {
   FolderSyncSnapshotBusyError,
 } from '../failure-classes.ts';
 import { createFolderScope, mayReadFile } from '../folder-scope.ts';
+import { FolderWorkQueue } from '../folder-work-queue.ts';
 import { createDaemonLogger, type DaemonLogger } from '../logger.ts';
 import { NoticeRecorder } from '../notices.ts';
 import { buildReviewSnapshot } from '../review-snapshot.ts';
@@ -511,6 +512,47 @@ describe('the folder sync session on the final wire contract', () => {
     gate.finishSettling();
     await expect(waiting).resolves.toBe(true);
     await expect(session.exclusive(async () => 'ran')).resolves.toBe('ran');
+  });
+
+  test('a batch gives up its turn while it waits for the lock, and one turned away frees the lock before its turn returns', async ({
+    signal,
+  }) => {
+    await session.ready();
+    const turns = new FolderWorkQueue();
+    const publication = gate.require('asset-publication', { relPath: 'a.png' });
+    const holding = Promise.withResolvers<void>();
+    const park = Promise.withResolvers<void>();
+    const settled = Promise.withResolvers<void>();
+    const holder = session.exclusive(async () => {
+      holding.resolve();
+      await park.promise;
+      await session.parked(publication, () => settled.promise);
+    });
+    await holding.promise;
+    const refused = expect(
+      turns.run(() => session.exclusive(async () => 'ran'), signal),
+    ).rejects.toBeInstanceOf(SafetyRefusedError);
+    const occupied = Promise.withResolvers<void>();
+    const entered = vi.fn(() => occupied.promise);
+    const peers = [1, 2].map(() => turns.run(entered, signal));
+    const pendingWork = () => new Promise<void>((resolve) => setImmediate(resolve));
+    try {
+      await pendingWork();
+      expect(entered).toHaveBeenCalledTimes(2);
+      gate.enterSettling();
+      park.resolve();
+      await pendingWork();
+      settled.resolve();
+      await holder;
+      gate.finishSettling();
+      await pendingWork();
+      await expect(session.exclusiveIfFree(async () => 'ran')).resolves.toBe('ran');
+    } finally {
+      park.resolve();
+      settled.resolve();
+      occupied.resolve();
+      await Promise.all([holder, refused, ...peers]);
+    }
   });
 
   test('a publication arriving after one of two overlapping waits has ended is still turned away while the other waits', async () => {
@@ -4406,6 +4448,37 @@ describe('the folder sync session on the final wire contract', () => {
       expect(cloud.requests()).toHaveLength(sentBeforeStop);
     },
   );
+
+  test('another folder runs during the Retry-After wait for batch registration', async ({
+    signal,
+  }) => {
+    await session.ready();
+    const turns = new FolderWorkQueue();
+    const sleeping = Promise.withResolvers<number>();
+    const resume = Promise.withResolvers<void>();
+    pause = (ms) => {
+      sleeping.resolve(ms);
+      return resume.promise;
+    };
+    cloud.overrides.push((seen) =>
+      atBatches(seen) && cloud.requests(atBatches).length === 1
+        ? refusal(429, 'BRAIN_BUSY', {}, { 'retry-after': '3' })
+        : undefined,
+    );
+    const busy = turns.run(() => resume.promise, signal);
+    const sending = turns.run(() => session.exclusive(() => deleteOne()), signal);
+    const delay = await Promise.race([sleeping.promise, sending]);
+    const entered = vi.fn(async () => {});
+    const next = turns.run(entered, signal);
+    try {
+      expect(delay).toBe(3_000);
+      expect(entered).toHaveBeenCalledOnce();
+    } finally {
+      resume.resolve();
+      await Promise.all([busy, sending, next]);
+    }
+    expect(cloud.requests(atBatches)).toHaveLength(2);
+  });
 
   test('a shutdown that ends a batch registration Retry-After wait keeps that delay, so a caller queued behind it does not send the registration again', async () => {
     await session.ready();

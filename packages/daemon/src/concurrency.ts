@@ -1,3 +1,5 @@
+import { runFolderWorkers } from './folder-work-queue.ts';
+
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
@@ -28,7 +30,7 @@ export async function mapWithConcurrency<T, R>(
     }
   };
 
-  await Promise.all(Array.from({ length: width }, () => worker()));
+  await runFolderWorkers(width, worker);
   if (failed) throw failedErr;
   return results;
 }

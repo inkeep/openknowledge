@@ -2,6 +2,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { AdmissionReplicaRetentionError } from '../admission-retention.ts';
 import { FolderSyncBackupError, FolderSyncStateError } from '../custody-preservation.ts';
 import { FolderSyncIdentitySlot } from '../folder-sync/identity.ts';
+import { outsideFolderTurn } from '../folder-work-queue.ts';
 import { CustodyTooNewError, type DaemonEvent, ResidentLimitError } from '../index.ts';
 import type { UploadNowHandoff } from '../sync-coordinator.ts';
 import { createAuthenticatedTransport } from '../transport.ts';
@@ -224,7 +225,8 @@ function makeDaemonStub(
   const start = vi.fn(async (config: StartConfig) => {
     startCalls.push(config);
     capturedOnEvent = config.onEvent ?? null;
-    if (opts.startGate !== undefined) await opts.startGate;
+    const { startGate } = opts;
+    if (startGate !== undefined) await outsideFolderTurn(() => startGate);
     if (opts.startError !== undefined) throw opts.startError;
     return coordinator;
   });

@@ -162,6 +162,7 @@ import {
 import { type FileId, fileIdOf } from './file-id.ts';
 import { resolveWriteTargetWithinFolder, WriteEscapeError } from './folder-escape.ts';
 import type { RecoveredAsset } from './folder-sync/local-phases.ts';
+import { withoutFolderTurn } from './folder-work-queue.ts';
 import { nameRouter } from './lane.ts';
 import { createDaemonLogger, type DaemonLogger } from './logger.ts';
 import { preserveFileMetadata } from './publication-metadata.ts';
@@ -4118,13 +4119,15 @@ export class AssetLane {
       if (group.members.length > 0 && this.#publishGroup !== undefined) {
         this.#publishingGroup = true;
         const publish = this.#publishGroup;
-        const run = Promise.all(group.members)
-          .then((members) => publish(members.filter((member) => member !== null)))
-          .finally(() => {
-            this.#publishingGroup = false;
-            this.#inFlight.delete(run);
-            if (!this.#stopped) this.#kick(0);
-          });
+        const run = withoutFolderTurn(() =>
+          Promise.all(group.members)
+            .then((members) => publish(members.filter((member) => member !== null)))
+            .finally(() => {
+              this.#publishingGroup = false;
+              this.#inFlight.delete(run);
+              if (!this.#stopped) this.#kick(0);
+            }),
+        );
         this.#inFlight.add(run);
       }
     }
@@ -4472,7 +4475,7 @@ export class AssetLane {
       options.cancellable === true
         ? AbortSignal.any([this.#abort.signal, this.#holdAbort.signal])
         : this.#abort.signal;
-    const run = (async (): Promise<void> => {
+    const run = withoutFolderTurn(async (): Promise<void> => {
       const settled = await job(signal).then(
         (result) => ({ ok: true as const, result }),
         (err: unknown) => ({ ok: false as const, err }),
@@ -4522,7 +4525,7 @@ export class AssetLane {
           }
         }
       });
-    })();
+    });
     this.#inFlight.add(run);
     void run.finally(() => this.#inFlight.delete(run));
     return 'launched';

@@ -494,7 +494,7 @@ export function classifyFolderHostError(err: unknown): FolderHostErrorKind {
 
 export function setupFolderHost(deps: SetupFolderHostDeps): FolderHostHandle {
   const sessions = new Map<number | undefined, ReturnType<typeof createFolderSession>>();
-  const starts = new FolderWorkQueue();
+  const starts = new FolderWorkQueue('start');
   const turns = new FolderWorkQueue();
   const ready = Promise.withResolvers<void>();
   ready.promise.catch(() => {});

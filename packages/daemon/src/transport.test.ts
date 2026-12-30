@@ -13,7 +13,9 @@ import {
 } from './bindings/brain-request-pacing.ts';
 import { createFolderScope } from './folder-scope.ts';
 import { FolderSyncIdentitySlot } from './folder-sync/identity.ts';
+import { FolderWorkQueue } from './folder-work-queue.ts';
 import { cloudBehindAProxy } from './https-proxy.test-helper.ts';
+import { preflightCloudBrain } from './public-api.ts';
 import {
   createAuthenticatedTransport,
   DaemonAuthenticationError,
@@ -933,6 +935,42 @@ function pacedFolder(answer: () => Promise<Response>) {
   };
   return { sent, transport, siblingHoldsAccountFor, outcomeOf };
 }
+
+test('a paced listing yields through the response body and waits for a turn to return', async ({
+  signal,
+}) => {
+  const turns = new FolderWorkQueue();
+  const reading = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
+  const { transport } = pacedFolder(
+    async () =>
+      new Response(
+        new ReadableStream<Uint8Array>({ pull: reading.resolve }, { highWaterMark: 0 }),
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+  );
+  const resumed = vi.fn();
+  const listing = turns.run(async () => {
+    await preflightCloudBrain(PACED_BRAIN, transport);
+    resumed();
+  }, signal);
+  const body = await reading.promise;
+  const finish = Promise.withResolvers<void>();
+  const entered = vi.fn(() => finish.promise);
+  const peers = [1, 2].map(() => turns.run(entered, signal));
+  const duringRead = entered.mock.calls.length;
+  body.enqueue(new TextEncoder().encode('{}'));
+  body.close();
+  try {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(duringRead).toBe(2);
+    expect(entered).toHaveBeenCalledTimes(2);
+    expect(resumed).not.toHaveBeenCalled();
+  } finally {
+    finish.resolve();
+    await Promise.all([listing, ...peers]);
+  }
+  expect(resumed).toHaveBeenCalledOnce();
+});
 
 test('a request a stopping folder makes during a sibling’s account hold ends unsent instead of waiting the hold out', async () => {
   vi.useFakeTimers({ now: 0 });

@@ -21,7 +21,7 @@ import { problemType } from '@inkeep/openknowledge-core/schemas/api';
 import { proxyAgentFor } from '@inkeep/openknowledge-core/server';
 import { REQUEST_ID_HEADER } from '@inkeep/openknowledge-server/public-api-boundary';
 import WebSocket from 'ws';
-import { waitOutsideFolderQueue } from './folder-work-queue.ts';
+import { outsideFolderTurn, waitOutsideFolderQueue } from './folder-work-queue.ts';
 import { HTTP_TIMEOUT_MS } from './http-timeout.ts';
 import { getDaemonLogger } from './logger.ts';
 import type { ServerChangeFeed, ServerChangeFeedConfig } from './server-change-feed.ts';
@@ -70,6 +70,7 @@ export interface BrainRequestPacer {
 export interface DaemonTransport {
   readonly openFolderFeed?: (config: ServerChangeFeedConfig) => ServerChangeFeed | undefined;
   readonly apiTimeoutMs?: number;
+  readonly runRequest?: typeof outsideFolderTurn;
   readonly fetch: DaemonFetch;
   readonly WebSocketPolyfill?: new (url: string) => WebSocket;
   readonly onAuthFailure?: (listener: (error: DaemonAuthenticationError) => void) => () => void;
@@ -449,7 +450,7 @@ export function createAuthenticatedTransport(
   }
 
   return {
-    ...(pacer && { apiTimeoutMs: PACED_API_TIMEOUT_MS }),
+    ...(pacer && { apiTimeoutMs: PACED_API_TIMEOUT_MS, runRequest: outsideFolderTurn }),
     WebSocketPolyfill: AuthenticatedWebSocket,
     closeSockets() {
       for (const socket of sockets) socket.terminate();

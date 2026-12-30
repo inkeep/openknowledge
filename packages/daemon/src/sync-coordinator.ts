@@ -420,6 +420,7 @@ import {
   VERIFIED_DOWNLOAD,
   type WatcherSignal,
 } from './folder-watcher.ts';
+import { outsideFolderTurn, withoutFolderTurn } from './folder-work-queue.ts';
 import {
   birthsAgree,
   bornTogether,
@@ -4852,7 +4853,7 @@ export class SyncCoordinator {
   #rediscoverLiveness(): void {
     if (this.#stopRequested()) return;
     this.#documentRecoveryProvider = { kind: 'unknown', reason: 'unavailable' };
-    this.#discoverLiveness().catch((err: unknown) => {
+    withoutFolderTurn(() => this.#discoverLiveness()).catch((err: unknown) => {
       this.#log.debug({ err: asError(err) }, 'collaboration liveness rediscovery failed');
     });
   }
@@ -9143,7 +9144,8 @@ export class SyncCoordinator {
       if (!this.#effectsClosed()) await this.#assets.tick(null);
       return;
     }
-    if (this.#documentRecoveryProvider.kind === 'unknown') await this.#discoverLiveness();
+    if (this.#documentRecoveryProvider.kind === 'unknown')
+      await outsideFolderTurn(() => this.#discoverLiveness());
     const { listing, claimed, canRetireMissingDownloads, readEpoch } = listed;
     this.#projectInboundRefusals(
       listing.inboundFloor,
@@ -10171,7 +10173,7 @@ export class SyncCoordinator {
 
   async #awaitDocumentPage<T>(response: Promise<T>): Promise<T> {
     const jobs = this.#assetJobs;
-    if (jobs === null) return response;
+    if (jobs === null) return outsideFolderTurn(() => response);
     let ready = false;
     const page = response.finally(() => {
       ready = true;
@@ -10183,7 +10185,7 @@ export class SyncCoordinator {
       else {
         const signal = Promise.withResolvers<void>();
         this.#wakeAssetWait = signal.resolve;
-        await signal.promise;
+        await outsideFolderTurn(() => signal.promise);
         this.#wakeAssetWait = null;
       }
     }
@@ -10206,12 +10208,14 @@ export class SyncCoordinator {
           targets.map((t) => t.documentPath),
         )
         [Symbol.asyncIterator]();
-      const read = () => pages.next().catch(asError);
+      const read = () => withoutFolderTurn(() => pages.next().catch(asError));
       let next = read();
       const delivery = this.#delivery;
       try {
         while (!stopped()) {
-          const page = delivery.firstPage ? await next : await this.#awaitDocumentPage(next);
+          const page = delivery.firstPage
+            ? await outsideFolderTurn(() => next)
+            : await this.#awaitDocumentPage(next);
           delivery.firstPage = false;
           if (page instanceof Error) {
             if (!stopped())
@@ -10250,7 +10254,7 @@ export class SyncCoordinator {
           if (this.#assetJobs !== null) for (const job of this.#assetJobs.splice(0)) await job();
         }
       } finally {
-        await next;
+        await outsideFolderTurn(() => next);
         await pages.return?.();
       }
     }
@@ -10258,8 +10262,8 @@ export class SyncCoordinator {
     for (let i = 0; i < remaining.length; i += RECONCILE_FETCH_CONCURRENCY) {
       if (stopped()) return;
       const group = remaining.slice(i, i + RECONCILE_FETCH_CONCURRENCY);
-      const reads = await Promise.all(
-        group.map((target) => this.#readServerDocument(target).catch(asError)),
+      const reads = await mapWithConcurrency(group, RECONCILE_FETCH_CONCURRENCY, (target) =>
+        this.#readServerDocument(target).catch(asError),
       );
       for (const [index, target] of group.entries()) {
         if (stopped()) return;
@@ -15261,7 +15265,7 @@ export class SyncCoordinator {
 
   #noteReachable(): void {
     this.#listingBackoff.succeeded();
-    if (this.#limitsRefreshOwed) void this.#refreshUploadLimits();
+    if (this.#limitsRefreshOwed) void withoutFolderTurn(() => this.#refreshUploadLimits());
     if (this.#reachable) return;
     this.#reachable = true;
     countReachabilityTransition('true');
@@ -17199,7 +17203,8 @@ export class SyncCoordinator {
     evidenceRead?: EvidenceRead,
     postProbePhase: 'ordinary' | 'server-change' | null = null,
   ): Promise<RecoveryOperation | null> {
-    await this.#livenessDiscovery;
+    const liveness = this.#livenessDiscovery;
+    if (liveness !== null) await outsideFolderTurn(() => liveness);
     if (this.#documentRecoveryProvider.kind === 'unknown')
       throw new OriginalAdmissionRefused('The provider identity capability is unknown', {
         deferred: true,

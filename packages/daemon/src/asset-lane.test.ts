@@ -106,6 +106,7 @@ import { FolderSyncAssets } from './folder-sync/asset-operations.ts';
 import { CustodyLocalPhases, type LocalPhaseHost } from './folder-sync/local-phases.ts';
 import { ManifestBuilder, SnapshotIndex } from './folder-sync/manifest.ts';
 import type { FolderSyncSession } from './folder-sync/session.ts';
+import { FolderWorkQueue, outsideFolderTurn } from './folder-work-queue.ts';
 import { nameRouter } from './lane.ts';
 import type { DaemonLogger } from './logger.ts';
 import { StagingCopies } from './staging-copies.ts';
@@ -820,6 +821,55 @@ afterEach(async () => {
 });
 
 describe('AssetLane', () => {
+  test.for(['single', 'group'])(
+    'a background %s upload cannot give away a running folder’s turn',
+    async (mode, { signal }) => {
+      useFakeClock();
+      const turns = new FolderWorkQueue();
+      const started = Promise.withResolvers<void>();
+      const finish = Promise.withResolvers<void>();
+      const proceed = Promise.withResolvers<void>();
+      const rig = createRig(
+        mode === 'single'
+          ? {}
+          : {
+              publishGroup: async (members) => {
+                for (const { input, options, resolve } of members)
+                  resolve(rig.cloud.createUpload(input, options));
+              },
+            },
+      );
+      const create = rig.cloud.createUpload.bind(rig.cloud);
+      rig.cloud.createUpload = async (input, options) => {
+        await outsideFolderTurn(() => {
+          started.resolve();
+          return finish.promise;
+        });
+        return create(input, options);
+      };
+      rig.write('photo.png', bytes(13, 100));
+      const order: string[] = [];
+      const busy = turns.run(() => finish.promise, signal);
+      const owner = turns.run(async () => {
+        await rig.start();
+        await elapse(STABILITY_MS);
+        await rig.tick();
+        await proceed.promise;
+        order.push('owner');
+      }, signal);
+      await started.promise;
+      const next = turns.run(async () => {
+        order.push('next');
+      }, signal);
+      proceed.resolve();
+      await Promise.all([owner, next]);
+      finish.resolve();
+      await busy;
+      expect(order).toEqual(['owner', 'next']);
+      await rig.settle({ until: () => rig.cloud.byPath('photo.png') !== null });
+    },
+  );
+
   test('an exclusion saved between digest chunks stops further private byte reads', async () => {
     let scope: ReturnType<typeof createFolderScope>;
     let privateReads = 0;

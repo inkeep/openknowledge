@@ -35,6 +35,7 @@ import {
   FolderSyncUnknownRefusalError,
 } from '../failure-classes.ts';
 import { toPosix } from '../folder-escape.ts';
+import { outsideFolderTurn, withoutFolderTurn } from '../folder-work-queue.ts';
 import { composedPageDestination } from '../lane.ts';
 import type { DaemonLogger } from '../logger.ts';
 import { RETRY_MAX_PER_TICK } from '../stuck-registry.ts';
@@ -491,7 +492,7 @@ export class FolderSyncSession {
       timer.unref?.();
     });
     try {
-      await Promise.race([this.#tick(), budget]);
+      await outsideFolderTurn(() => Promise.race([this.#tick(), budget]));
     } finally {
       clearTimeout(timer);
     }
@@ -502,7 +503,7 @@ export class FolderSyncSession {
     this.#retryBackoff.recoverySignalled();
     this.#retryIndex = 0;
     this.#clearRetry();
-    void this.#tick();
+    void withoutFolderTurn(() => this.#tick());
   }
 
   get stopped(): boolean {
@@ -569,8 +570,8 @@ export class FolderSyncSession {
       this.#onIdentityRefused();
       this.#clearRetry();
       const inFlight = this.#ticking;
-      if (inFlight === null) void this.#tick();
-      else void inFlight.then(() => this.#tick());
+      if (inFlight === null) void withoutFolderTurn(() => this.#tick());
+      else void withoutFolderTurn(() => inFlight.then(() => this.#tick()));
       return;
     }
     this.#requireUpdate(cause);
@@ -586,7 +587,7 @@ export class FolderSyncSession {
   async ready(): Promise<FolderSyncBindingIdentity> {
     const identity = this.#identity.current;
     if (this.#negotiated && identity !== null) return identity;
-    if (!this.#stopped) await this.#tick();
+    if (!this.#stopped) await outsideFolderTurn(() => this.#tick());
     const after = this.#identity.current;
     if (this.#negotiated && after !== null) return after;
     throw new FolderSyncNotReadyError(
@@ -596,18 +597,11 @@ export class FolderSyncSession {
   }
 
   exclusive<T>(body: (identity: FolderSyncBindingIdentity) => Promise<T>): Promise<T> {
-    return this.#holdingSlot(() => this.#slot.acquire(), body);
+    return this.#holdingSlot('wait', body);
   }
 
   exclusiveIfFree<T>(body: (identity: FolderSyncBindingIdentity) => Promise<T>): Promise<T> {
-    return this.#holdingSlot(async () => {
-      const release = this.#slot.acquireIfFree();
-      if (release === null)
-        throw new FolderSyncNotReadyError('another folder sync batch is running', {
-          beforeSend: true,
-        });
-      return release;
-    }, body);
+    return this.#holdingSlot('if-free', body);
   }
 
   async parked<T>(permit: SafetyPermit, wait: () => Promise<T>): Promise<T> {
@@ -635,31 +629,39 @@ export class FolderSyncSession {
     return null;
   }
 
-  async #acquireUnlessParked(acquire: () => Promise<() => void>): Promise<() => void> {
+  async #acquireUnlessParked(mode: 'wait' | 'if-free'): Promise<() => void> {
     const refusal = this.#parkedRefusal();
     if (refusal !== null) throw refusal;
+    const release = this.#slot.acquireIfFree();
+    if (release !== null) return release;
+    if (mode === 'if-free')
+      throw new FolderSyncNotReadyError('another folder sync batch is running', {
+        beforeSend: true,
+      });
     const turned = Promise.withResolvers<never>();
     this.#turnAway.add(turned.reject);
-    const acquiring = acquire();
-    try {
-      return await Promise.race([acquiring, turned.promise]);
-    } catch (error) {
-      void acquiring.then(
-        (release) => release(),
-        () => {},
-      );
-      throw error;
-    } finally {
-      this.#turnAway.delete(turned.reject);
-    }
+    const acquiring = this.#slot.acquire();
+    return outsideFolderTurn(async () => {
+      try {
+        return await Promise.race([acquiring, turned.promise]);
+      } catch (error) {
+        void acquiring.then(
+          (release) => release(),
+          () => {},
+        );
+        throw error;
+      } finally {
+        this.#turnAway.delete(turned.reject);
+      }
+    });
   }
 
   async #holdingSlot<T>(
-    acquire: () => Promise<() => void>,
+    mode: 'wait' | 'if-free',
     body: (identity: FolderSyncBindingIdentity) => Promise<T>,
   ): Promise<T> {
     const identity = await this.ready();
-    const release = await this.#acquireUnlessParked(acquire);
+    const release = await this.#acquireUnlessParked(mode);
     try {
       if (this.#stopped) throw new FolderSyncNotReadyError('stopping', { beforeSend: true });
       if (this.#retryBackoff.admit()) await this.#recover('foreground');
@@ -987,12 +989,10 @@ export class FolderSyncSession {
           this.#retryBackoff.succeeded();
         }
         if (this.#recoveryOwed || this.#hasUnresolved()) {
-          const release = await this.#acquireUnlessParked(() => this.#slot.acquire()).catch(
-            (error: unknown) => {
-              if (isSafetyRefusal(error)) return null;
-              throw error;
-            },
-          );
+          const release = await this.#acquireUnlessParked('wait').catch((error: unknown) => {
+            if (isSafetyRefusal(error)) return null;
+            throw error;
+          });
           if (release === null) {
             if (probing) this.#retryBackoff.nothingSent();
             this.#scheduleRetry();
@@ -1597,7 +1597,7 @@ export class FolderSyncSession {
     this.#retryTimer = setTimeout(
       () => {
         this.#retryTimer = null;
-        void this.#tick();
+        void withoutFolderTurn(() => this.#tick());
       },
       Math.min(delayMs, MAX_TIMER_DELAY_MS),
     );

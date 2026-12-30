@@ -31,6 +31,7 @@ import {
   isSafetyRefusal,
   type SafetyPermit,
 } from './binding-safety/safety-model.ts';
+import { withoutFolderTurn } from './folder-work-queue.ts';
 import type { DaemonLogger } from './logger.ts';
 import { jitterAbove, jitterBackoff } from './stuck-registry.ts';
 import { countAssetLinkFix, type LinkFixOutcome, type LinkWorkTrigger } from './telemetry.ts';
@@ -623,7 +624,7 @@ export class AssetLinkFixer {
             crossWith(permit, () => this.#http.removeAssetLinks(call.paths, documentPaths, signal)),
             signal,
           ).then((outcome) => () => this.#commitRemove(call.links, call.paths, outcome));
-    const run = (async (): Promise<void> => {
+    const run = withoutFolderTurn(async (): Promise<void> => {
       let commit: () => void;
       try {
         commit = await send();
@@ -643,7 +644,7 @@ export class AssetLinkFixer {
         }
         if (!this.#stopped) this.#onCommitted();
       });
-    })();
+    });
     this.#running.add(run);
     void run.finally(() => {
       this.#running.delete(run);

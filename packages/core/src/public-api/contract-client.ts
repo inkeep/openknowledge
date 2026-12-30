@@ -61,6 +61,7 @@ export interface PublicApiClientOptions {
   readonly timeoutMs?: number;
   readonly validation: PublicApiValidation;
   readonly keepAnswerText?: boolean;
+  readonly runRequest?: <T>(request: () => Promise<T>) => Promise<T>;
 }
 
 export class InvalidBrainWorkspaceError extends RangeError {
@@ -233,6 +234,7 @@ export function createContractClient<TContract extends AnyContractRouter>(
     options.projectWorkspace === undefined
       ? undefined
       : checkedBrainWorkspace(options.projectWorkspace);
+  const { runRequest } = options;
   return createORPCClient(
     new OpenAPILink(contract, {
       origin: options.origin,
@@ -318,5 +320,6 @@ export function createContractClient<TContract extends AnyContractRouter>(
         );
       },
     }),
+    runRequest ? { interceptors: [({ next }) => runRequest(next)] } : undefined,
   );
 }

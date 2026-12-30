@@ -15,6 +15,7 @@ import { crossAll, isSafetyRefusal, type SafetyPermit } from '../binding-safety/
 import { messageOf } from '../error-message.ts';
 import { FolderSyncNotReadyError, requestNeverSent } from '../failure-classes.ts';
 import { countInterruptedBatch, countOperationRefusal } from '../folder-sync-telemetry.ts';
+import { outsideFolderTurn } from '../folder-work-queue.ts';
 import type { DaemonLogger } from '../logger.ts';
 import { DaemonAuthenticationError } from '../transport.ts';
 import { AdmissionCheck } from './admission-check.ts';
@@ -433,7 +434,7 @@ export class FolderSyncExecutor {
   ): Promise<boolean> {
     const waits = delayMs !== null && attempt + 1 < attempts;
     const answeredAt = Date.now();
-    if (waits && (await this.#wait(delayMs))) return true;
+    if (waits && (await outsideFolderTurn(() => this.#wait(delayMs)))) return true;
     const retryAfterMs = retryAfterOf(failure);
     if (retryAfterMs !== null) this.#retryAfter(retryAfterMs - (Date.now() - answeredAt));
     if (waits) throw new FolderSyncNotReadyError('stopping', { beforeSend });
