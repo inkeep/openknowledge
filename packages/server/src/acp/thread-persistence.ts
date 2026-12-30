@@ -25,6 +25,7 @@ import {
 } from '../fs-traced.ts';
 import type { PinoLogger } from '../logger.ts';
 import { isWithin } from './archive.ts';
+import { isChatContextThreadDir } from './chat-context.ts';
 import {
   stepThreadSavedLog,
   THREAD_SAVED_LOG_OPEN,
@@ -63,6 +64,7 @@ export interface PersistedThreadMeta {
   cwd: string;
   owner?: string;
   additionalDirectories?: string[];
+  chatContextDir?: string;
   agentRef: { source: 'registry' | 'custom'; id: string };
   documentPath?: string;
   envFingerprint?: string | null;
@@ -432,6 +434,17 @@ export class ThreadPersistenceStore {
           '[acp-persist] skipping unreadable session directories',
         );
         continue;
+      }
+      if (
+        parsed.chatContextDir !== undefined &&
+        (typeof parsed.chatContextDir !== 'string' ||
+          !isChatContextThreadDir(parsed.chatContextDir, parsed.info.threadId))
+      ) {
+        this.log.warn(
+          { path, invalidChatContextDir: parsed.chatContextDir },
+          '[acp-persist] thread meta has an unusable chatContextDir; ignoring it',
+        );
+        delete parsed.chatContextDir;
       }
       if (parsed.owner !== undefined && typeof parsed.owner !== 'string') {
         this.log.warn(

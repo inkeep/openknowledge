@@ -420,14 +420,25 @@ describe('/collab/thread socket — history ops', () => {
 
     socket.emit(JSON.stringify({ op: 'subscribe', threadId, sinceSeq: 0 }));
     await socket.awaitFrame('subscribed');
-    socket.emit(JSON.stringify({ op: 'resume', threadId, reqId: 'r1', prompt: 'go' }));
+    socket.emit(
+      JSON.stringify({
+        op: 'resume',
+        threadId,
+        reqId: 'r1',
+        prompt: 'go',
+        shownAs: 'shown on resume',
+      }),
+    );
     const resumed = await socket.awaitFrame('resumed');
     expect(resumed.reqId).toBe('r1');
     expect(resumed.info.archived).toBe(false);
     const resumedAt = socket.frames.indexOf(resumed);
     const echoAt = socket.frames.findIndex(
       (f) =>
-        f.op === 'events' && f.events.some((e) => e.kind === 'user_message' && e.content === 'go'),
+        f.op === 'events' &&
+        f.events.some(
+          (e) => e.kind === 'user_message' && e.content === 'go' && e.shownAs === 'shown on resume',
+        ),
     );
     expect(echoAt).toBeGreaterThanOrEqual(0);
     expect(echoAt).toBeLessThan(resumedAt);
@@ -2623,13 +2634,26 @@ describe('/collab/thread socket — steer', () => {
     expect(errors()[0]).toMatchObject({ reqId: 's0' });
     expect(errors()[1]).toMatchObject({ reqId: 's1', threadId: 'missing' });
 
-    socket.emit(JSON.stringify({ op: 'steer', threadId, reqId: 's2', content: 'go left' }));
+    socket.emit(
+      JSON.stringify({
+        op: 'steer',
+        threadId,
+        reqId: 's2',
+        content: 'go left',
+        shownAs: 'shown on steer',
+      }),
+    );
     const deadline = Date.now() + 10_000;
     for (;;) {
       const echoed = socket.frames.some(
         (f) =>
           f.op === 'events' &&
-          f.events.some((e) => e.kind === 'user_message' && e.content === 'go left'),
+          f.events.some(
+            (e) =>
+              e.kind === 'user_message' &&
+              e.content === 'go left' &&
+              e.shownAs === 'shown on steer',
+          ),
       );
       if (echoed) break;
       if (Date.now() > deadline) throw new Error('steer never reached the transcript');

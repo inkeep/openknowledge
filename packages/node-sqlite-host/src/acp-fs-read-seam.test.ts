@@ -64,6 +64,11 @@ async function handlePrompt(msg) {
         'SAW_LINK:' +
           JSON.stringify({ uri: block.uri, name: block.name, size: block.size ?? null }),
       );
+    } else if (block.type === 'text' && block !== blocks[0]) {
+      notifyChunk(
+        sessionId,
+        'SAW_CONTEXT:' + JSON.stringify({ uri: block.text, text: block.text }),
+      );
     }
   }
   const text = (blocks.find((b) => b.type === 'text') ?? {}).text ?? '';
@@ -286,10 +291,15 @@ describe('ACP fs reads through the folder host document read seam (real subproce
         expect(JSON.stringify(ghostRead?.error)).not.toContain('-32603');
 
         await thread.runTurn('SKIP_READ', [{ kind: 'file', path: 'beta.md', name: 'beta.md' }]);
-        const betaAttachment = markerPayload(thread.transcript(), 'SAW_RESOURCE', 'beta.md') as
-          | { text: string | null }
+        expect(markerPayload(thread.transcript(), 'SAW_RESOURCE', 'beta.md')).toBeUndefined();
+        const contextPath = thread.transcript().match(/`([^`]+ctx-[^`]+\.md)`/)?.[1];
+        expect(contextPath).toBeDefined();
+        if (contextPath === undefined) throw new Error('Expected context file path in transcript');
+        await thread.runTurn(contextPath);
+        const contextRead = markerPayload(thread.transcript(), 'READ_OK', contextPath) as
+          | { content: string }
           | undefined;
-        expect(betaAttachment?.text).toBe(storedBeta);
+        expect(contextRead?.content).toContain(storedBeta);
 
         expect(opens).not.toHaveBeenCalled();
         expect(hocuspocus.documents.size).toBe(residentBefore);

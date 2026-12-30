@@ -99,12 +99,19 @@ export function attachmentReceipts(receiptPath: string) {
     .map((line) => ReceiptSchema.parse(JSON.parse(line)));
 }
 
+export function isChatContextGrant(directory: string): boolean {
+  const parts = directory.split(/[\\/]/);
+  return parts.includes('chat-context') || parts.some((part) => part.startsWith('ok-chat-ctx-'));
+}
+
 export function sessionAttachmentDirectory(receiptPath: string): string {
-  const directories = attachmentReceipts(receiptPath).find((row) => row.method === 'session/new')
-    ?.params.additionalDirectories;
-  const [directory] = directories ?? [];
-  if (directories?.length !== 1 || directory === undefined)
-    throw new Error(`The agent session has ${directories?.length ?? 0} attachment directories`);
+  const directories = (
+    attachmentReceipts(receiptPath).find((row) => row.method === 'session/new')?.params
+      .additionalDirectories ?? []
+  ).filter((directory) => !isChatContextGrant(directory));
+  const [directory] = directories;
+  if (directories.length !== 1 || directory === undefined)
+    throw new Error(`The agent session has ${directories.length} attachment directories`);
   return directory;
 }
 

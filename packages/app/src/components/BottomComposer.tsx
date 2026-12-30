@@ -1,7 +1,9 @@
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
 import { resolveNewChatSettings } from '@inkeep/openknowledge-core/acp/new-chat-settings';
+import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import {
+  hasPromptExpansionTrigger,
   type TargetData,
   TERMINAL_CLIS,
   type TerminalCli,
@@ -55,6 +57,7 @@ import {
   keepCaretInView,
   revealCaretAboveComposerCard,
 } from '@/editor/caret-reveal';
+import { readComposerPromptDoc } from '@/editor/composer-mention/composer-doc';
 import { OPEN_BRAIN_PAGES } from '@/editor/composer-mention/composer-mention';
 import {
   resolveSlashTokenHint,
@@ -93,6 +96,7 @@ import {
   resolveDraftSelection,
   unresolvedDesktopTargets,
 } from '@/lib/acp/launcher-selection';
+import { passageAttachment } from '@/lib/acp/passage-attachment';
 import {
   pickEffectiveDefaultAgent,
   type RegisteredAgent,
@@ -106,6 +110,7 @@ import { getBrainScopeSignal } from '@/lib/brain-scope';
 import { focusShownPage, useRegionFocusReturn } from '@/lib/focus-return';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
+import { pageTitleOf } from '@/lib/listed-entry';
 import { readShownLocalBrainFolder } from '@/lib/local-brain-folder';
 import type { AgentSendOutcome } from '@/lib/local-diagnostics/diagnostic-entry';
 import { recordAgentSend } from '@/lib/local-diagnostics/recorder';
@@ -798,49 +803,116 @@ export function BottomComposer({
     {
       instruction,
       mentions,
-    }: Pick<ReturnType<ComposerMentionInputHandle['getContent']>, 'instruction' | 'mentions'>,
+      attachments: mentionAttachments = [],
+      titleHint,
+    }: Pick<ReturnType<ComposerMentionInputHandle['getContent']>, 'instruction' | 'mentions'> & {
+      readonly attachments?: readonly AttachmentPart[];
+      readonly titleHint?: string;
+    },
     brain: typeof workspace,
   ) => {
+    const titleHintField = titleHint === undefined ? {} : { titleHint };
+    const mentionByPath = new Map<string, AttachmentPart>();
+    for (const part of mentionAttachments) {
+      if (
+        (part.kind === 'project-file' || part.kind === 'folder') &&
+        !mentionByPath.has(part.path)
+      ) {
+        mentionByPath.set(part.path, part);
+      }
+    }
+    const splitThreadMentions = (paths: readonly string[]) => {
+      if (!isThreadSelected) {
+        return {
+          safeMentions: paths,
+          triggerAttachments: [] as AttachmentPart[],
+        };
+      }
+      const safeMentions: string[] = [];
+      const triggerAttachments: AttachmentPart[] = [];
+      for (const path of paths) {
+        if (hasPromptExpansionTrigger(path)) {
+          triggerAttachments.push(
+            mentionByPath.get(path) ?? { kind: 'project-file', path, name: pageTitleOf(path) },
+          );
+        } else {
+          safeMentions.push(path);
+        }
+      }
+      return { safeMentions, triggerAttachments };
+    };
     const allMentions = [...new Set([...fileChips, ...mentions])];
     if (isThreadSelected && resolveSlashTokenHint(instruction, agentCommands)?.kind === 'known') {
+      const { safeMentions, triggerAttachments } = splitThreadMentions(allMentions);
       return buildThreadLaunchInput({
         description: instruction,
         scenario: 'existing-repo',
-        mentions: allMentions,
-        attachments: submission.attachments,
+        mentions: safeMentions,
+        attachments: [...triggerAttachments, ...submission.attachments],
         attachmentDraftId: submission.attachmentDraftId,
+        ...titleHintField,
       });
     }
     if (folderMode && !pinnedSelection) {
-      const dispatchMentions = allMentions.filter((path) => path !== folderPath);
+      const { safeMentions, triggerAttachments } = splitThreadMentions(
+        allMentions.filter((path) => path !== folderPath),
+      );
+      const includeFolder = allMentions.includes(folderPath);
+      const offloadFolder =
+        includeFolder && isThreadSelected && hasPromptExpansionTrigger(folderPath);
+      const folderAttachment: AttachmentPart[] = offloadFolder
+        ? [mentionByPath.get(folderPath) ?? { kind: 'folder', path: folderPath, name: folderPath }]
+        : [];
       return buildComposerHandoffInput({
         documentPath: null,
-        ...(allMentions.includes(folderPath) ? { folderRelativePath: folderPath } : {}),
+        ...(includeFolder && !offloadFolder ? { folderRelativePath: folderPath } : {}),
         workspace: brain,
         instruction,
-        mentions: dispatchMentions,
-        attachments: submission.attachments,
+        mentions: safeMentions,
+        attachments: [...triggerAttachments, ...folderAttachment, ...submission.attachments],
         attachmentDraftId: submission.attachmentDraftId,
+        ...titleHintField,
       });
     }
 
-    const selection = pinnedSelection ? selectionSnapshotToCompose(pinnedSelection) : undefined;
+    const selection =
+      pinnedSelection && !isThreadSelected
+        ? selectionSnapshotToCompose(pinnedSelection)
+        : undefined;
     const selectionDoc = pinnedSelection?.documentPath ?? null;
     const leadPath = pinnedSelection
       ? selectionDoc
       : fileChips.includes(activeFilePath)
         ? (documentPath ?? null)
         : null;
-    const dispatchMentions = allMentions.filter((path) => path !== leadPath);
+    const offloadLead =
+      isThreadSelected && leadPath !== null && hasPromptExpansionTrigger(leadPath);
+    const keepLeadInMentions = offloadLead && leadPath !== null && mentions.includes(leadPath);
+    const { safeMentions, triggerAttachments } = splitThreadMentions(
+      keepLeadInMentions ? allMentions : allMentions.filter((path) => path !== leadPath),
+    );
+    const leadAttachments: AttachmentPart[] = [];
+    if (pinnedSelection && isThreadSelected) {
+      leadAttachments.push(passageAttachment(pinnedSelection));
+    } else if (offloadLead && !keepLeadInMentions) {
+      leadAttachments.push({
+        kind: 'project-file',
+        path: leadPath,
+        name: pageTitleOf(leadPath),
+        open: true,
+      });
+    }
+    const attachments = [...leadAttachments, ...triggerAttachments, ...submission.attachments];
     return buildComposerHandoffInput({
-      documentPath: leadPath,
-      ...(leadPath !== null ? { docRelativePath: leadPath } : {}),
+      documentPath: offloadLead ? null : leadPath,
+      ...(leadPath !== null && !offloadLead ? { docRelativePath: leadPath } : {}),
       workspace: brain,
       instruction,
-      mentions: dispatchMentions,
+      mentions: safeMentions,
       selection,
-      attachments: submission.attachments,
+      attachments,
       attachmentDraftId: submission.attachmentDraftId,
+      ...titleHintField,
     });
   };
 
@@ -853,12 +925,22 @@ export function BottomComposer({
     if (!canSend) return record('unavailable');
     if (submissionPending.current) return record('duplicate');
     if (pickUnsure) return setOwedSend({ place: shownPlace, quoted: pinnedSelection });
-    const content = inputRef.current?.getContent() ?? { instruction: '', mentions: [] };
-    if (promptIsOnItsWay(content.instruction)) return record('duplicate');
+    const rawDoc = inputRef.current?.getDoc() ?? null;
+    const content =
+      !isThreadSelected || rawDoc === null
+        ? (inputRef.current?.getContent() ?? {
+            instruction: '',
+            mentions: [],
+            attachments: [],
+          })
+        : readComposerPromptDoc(rawDoc);
+    const draftWords =
+      'displayInstruction' in content ? content.displayInstruction : content.instruction;
+    if (promptIsOnItsWay(draftWords)) return record('duplicate');
     submissionPending.current = true;
     setPendingRecipient(selection);
     const sentDraft = sentComposerDraft(inputRef.current?.getDoc() ?? null, {
-      words: content.instruction,
+      words: draftWords,
     });
     const operation = async (): Promise<AgentSendOutcome> => {
       const before = JSON.stringify(inputRef.current?.getContent());

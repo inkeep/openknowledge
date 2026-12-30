@@ -25,6 +25,7 @@ export {
   composeTerminalBareLaunchPrompt,
   composeThreadBareLaunchPrompt,
   composeThreadCreatePrompt,
+  hasPromptExpansionTrigger,
   OK_BRAIN_SKILL_POINTER,
   OK_TERMINAL_SURFACE_PREAMBLE,
   OK_THREAD_SURFACE_PREAMBLE,

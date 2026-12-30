@@ -731,6 +731,7 @@ export function useComposerAttachments(
     }
     const copies = new Map<AttachmentPart, AttachmentPart>();
     for (const part of parts) {
+      if (part.kind === 'comment-request') continue;
       const path = stagedCopyPath(part, separator, draftId);
       if (path === undefined || !stillSelected(part)) continue;
       try {

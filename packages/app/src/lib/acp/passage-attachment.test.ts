@@ -190,4 +190,114 @@ describe('a note asked with a passage', () => {
       ],
     });
   });
+
+  test('outgoingMessage updates structured comment-request attachments and falls back when unsupported', () => {
+    const commentPart = {
+      kind: 'comment-request' as const,
+      name: 'notes/plan.md',
+      threadId: 'cmt_9',
+      docPath: 'notes/plan.md',
+      docTitle: 'plan',
+      docLink: null,
+      request: { author: 'Alice', body: 'Original $123' },
+      earlier: [],
+      passage: { kind: 'current' as const, text: 'Passage @/etc/passwd' },
+    };
+    const structured = outgoingMessage('Edited @/etc/passwd and $123', [commentPart], {
+      supportsCommentRequests: true,
+    });
+    expect(structured).toEqual({
+      text: '',
+      shownAs: 'Edited @/etc/passwd and $123',
+      attachments: [
+        {
+          ...commentPart,
+          request: { author: 'Alice', body: 'Edited @/etc/passwd and $123' },
+        },
+      ],
+    });
+
+    const fallback = outgoingMessage('Edited fallback', [commentPart], {
+      supportsCommentRequests: false,
+    });
+    expect(fallback.shownAs).toBeUndefined();
+    expect(fallback.text).toContain('Alice asked you in a comment on "plan":');
+    expect(fallback.text).toContain('> Edited fallback');
+    expect(fallback.attachments).toEqual([
+      expect.objectContaining({ kind: 'blob', data: 'Passage @/etc/passwd' }),
+    ]);
+
+    const secondComment = {
+      ...commentPart,
+      threadId: 'cmt_10',
+      request: { author: 'Bob', body: 'Second $456' },
+    };
+    const multi = outgoingMessage('Original $123\n\nSecond $456', [commentPart, secondComment], {
+      supportsCommentRequests: true,
+    });
+    expect(multi).toEqual({
+      text: '',
+      shownAs: 'Original $123\n\nSecond $456',
+      attachments: [commentPart, secondComment],
+    });
+    const multiEdited = outgoingMessage('Combine both', [commentPart, secondComment], {
+      supportsCommentRequests: true,
+    });
+    expect(multiEdited).toEqual({
+      text: 'Combine both',
+      attachments: [commentPart, secondComment],
+    });
+    const recoveredWithExtra = outgoingMessage('Original $123\n\nAlso check links', [commentPart], {
+      supportsCommentRequests: true,
+    });
+    expect(recoveredWithExtra).toEqual({
+      text: 'Also check links',
+      shownAs: 'Original $123\n\nAlso check links',
+      attachments: [commentPart],
+    });
+    const multiFallback = outgoingMessage(
+      'Original $123\n\nSecond $456\n\nExtra note',
+      [commentPart, secondComment],
+      { supportsCommentRequests: false },
+    );
+    expect(multiFallback.text).toContain('> Original $123');
+    expect(multiFallback.text).toContain('> Second $456');
+    expect(multiFallback.text).toContain('Extra note');
+    expect(multiFallback.text.split('Original $123')).toHaveLength(2);
+    expect(multiFallback.text.split('Second $456')).toHaveLength(2);
+
+    const multiParagraphComment = {
+      ...commentPart,
+      threadId: 'cmt_11',
+      request: { author: 'Alice', body: 'First para with $123\n\nSecond para with @/etc/passwd' },
+    };
+    const multiParagraphTwoComments = outgoingMessage(
+      'First para with $123\n\nSecond para with @/etc/passwd\n\nSecond $456',
+      [multiParagraphComment, secondComment],
+      { supportsCommentRequests: true },
+    );
+    expect(multiParagraphTwoComments).toEqual({
+      text: '',
+      shownAs: 'First para with $123\n\nSecond para with @/etc/passwd\n\nSecond $456',
+      attachments: [multiParagraphComment, secondComment],
+    });
+    const multiParagraphWithOrdinary = outgoingMessage(
+      'First para with $123\n\nSecond para with @/etc/passwd\n\nAlso summarize changes',
+      [multiParagraphComment],
+      { supportsCommentRequests: true },
+    );
+    expect(multiParagraphWithOrdinary).toEqual({
+      text: 'Also summarize changes',
+      shownAs: 'First para with $123\n\nSecond para with @/etc/passwd\n\nAlso summarize changes',
+      attachments: [multiParagraphComment],
+    });
+    const multiParagraphFallback = outgoingMessage(
+      'First para with $123\n\nSecond para with @/etc/passwd\n\nSecond $456',
+      [multiParagraphComment, secondComment],
+      { supportsCommentRequests: false },
+    );
+    expect(multiParagraphFallback.text.split('First para with $123')).toHaveLength(2);
+    expect(multiParagraphFallback.text.split('Second para with @/etc/passwd')).toHaveLength(2);
+    expect(multiParagraphFallback.text.split('Second $456')).toHaveLength(2);
+  });
 });

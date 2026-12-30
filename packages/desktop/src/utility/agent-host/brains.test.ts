@@ -1274,7 +1274,7 @@ process.stdin.on('data', (chunk) => {
       }
       const inTerminal = msg.params.clientCapabilities?.auth?.terminal ? [{id: 'terminal-login', name: 'Sign in', type: 'terminal', args: ['--login']}] : [];
       const authMethods = sessionLog && existsSync(sessionLog + '.login') ? [{id: 'login', name: 'Sign in'}, ...inTerminal] : [];
-      reply({ protocolVersion: 1, authMethods, agentCapabilities: { sessionCapabilities: { resume: {} }, ...(process.env.PROMPT_EMBEDDED === '1' ? { promptCapabilities: { embeddedContext: true } } : {}) } });
+      reply({ protocolVersion: 1, authMethods, agentCapabilities: { sessionCapabilities: { resume: {}, ...(process.env.ADDITIONAL_DIRS === '1' ? { additionalDirectories: {} } : {}) }, ...(process.env.PROMPT_EMBEDDED === '1' ? { promptCapabilities: { embeddedContext: true } } : {}) } });
     } else if (msg.method === 'session/new' || msg.method === 'session/resume') {
       if (sessionLog) {
         const {cwd, mcpServers, _meta} = msg.params;
@@ -3028,6 +3028,53 @@ test('a desktop passage stays embedded with exact bytes and source provenance', 
     await rig.close();
   }
 }, 30_000);
+
+test('a desktop passage reaches an additionalDirectories agent in a context file while keeping the user note in the prompt', async () => {
+  const brain = await fixture();
+  const promptLog = join(brain.stateDir, 'prompt.log');
+  const rig = await echoThreads(brain, undefined, 'echo-passage-oob', {
+    PROMPT_LOG: promptLog,
+    PROMPT_EMBEDDED: '1',
+    ADDITIONAL_DIRS: '1',
+  });
+  try {
+    const { threadId } = await rig.manager.createThread({
+      agent: { source: 'custom', id: 'echo-passage-oob' },
+    });
+    await rig.ready(threadId);
+    rig.manager.sendPrompt(threadId, '', [
+      {
+        kind: 'blob',
+        data: 'Ask @Dana about $5M ($123)\n```bash\necho "$HOME"\n```',
+        textPayload: true,
+        mimeType: 'text/markdown',
+        name: 'setup (3-5)',
+        source: {
+          docName: 'guides/setup',
+          selection: { kind: 'lines', startLine: 3, endLine: 5 },
+        },
+        note: 'Copy this passage to the end of the page, exactly as it is.',
+      },
+    ]);
+    await rig.ready(threadId);
+    const prompts = readFileSync(promptLog, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Array<{ type: string; text?: string }>);
+    expect(prompts).toHaveLength(1);
+    const contextBlock = prompts[0]?.find((block) => block.text?.includes('ctx-'));
+    const contextPath = contextBlock?.text?.match(/`([^`]+ctx-[^`]+\.md)`/)?.[1];
+    expect(contextPath).toBeDefined();
+    if (contextPath === undefined) throw new Error('Expected context file path in prompt');
+    expect(prompts[0]?.some((block) => block.text?.includes('Copy this passage'))).toBe(true);
+    expect(prompts[0]?.some((block) => block.text?.includes('@Dana'))).toBe(false);
+    expect(contextBlock?.text).toContain('Source document: guides/setup (lines 3-5)');
+    const context = await readFile(contextPath, 'utf8');
+    expect(context).toBe('Ask @Dana about $5M ($123)\n```bash\necho "$HOME"\n```');
+  } finally {
+    await rig.close();
+  }
+}, 60_000);
 
 test('an in-app thread is told on every turn which project skills its snapshot copied and how to read the rest, also after a resume while the bridge refuses', async () => {
   const base = await fixture();

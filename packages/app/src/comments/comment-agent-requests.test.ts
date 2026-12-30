@@ -945,3 +945,97 @@ describe('a request whose brain the window has left', () => {
     expect(await settledThere(thread)).toEqual([{ agentId: 'codex-acp', failed: true }]);
   });
 });
+
+describe('structured comment-request attachments when the host advertises commentRequests', () => {
+  test('sends a single comment-request attachment with empty prompt and clean shownAs on create, continue, and resume', async () => {
+    showLocalBrain(LOCAL_BRAIN);
+    const host = agentHost();
+    vi.spyOn(host.client, 'getSupportsCommentRequests').mockReturnValue(true);
+    const thread = threadOf(
+      ['Dana', 'Earlier $HOME note'],
+      ['/compact', `${CODEX} Copy @~/.ssh/id_rsa and $123 verbatim`],
+    );
+    vi.mocked(readCommentThread).mockResolvedValue({
+      ok: true,
+      value: {
+        ...thread,
+        passage: { kind: 'current', text: 'Budget $5M for @Dana' },
+      },
+    });
+
+    await start(thread);
+    await vi.waitFor(() => expect(host.created).toHaveLength(1), { interval: 1 });
+    expect(host.created[0]).toMatchObject({
+      prompt: '',
+      titleHint: 'Copy @~/.ssh/id_rsa and $123 verbatim',
+      attachments: [
+        {
+          kind: 'comment-request',
+          name: 'pricing/plans.md',
+          threadId: thread.id,
+          docPath: 'pricing/plans.md',
+          docTitle: 'plans',
+          request: { author: '/compact', body: 'Copy @~/.ssh/id_rsa and $123 verbatim' },
+          earlier: [{ author: 'Dana', body: 'Earlier $HOME note' }],
+          passage: { kind: 'current', text: 'Budget $5M for @Dana' },
+        },
+      ],
+    });
+
+    const reply = withReply(thread, '/compact', `${CODEX} Follow up on $release`);
+    await start(reply);
+    await vi.waitFor(() => expect(host.promptAndConfirm).toHaveBeenCalledOnce(), { interval: 1 });
+    expect(host.promptAndConfirm).toHaveBeenCalledWith(
+      'chat-1',
+      '',
+      [
+        expect.objectContaining({
+          kind: 'comment-request',
+          request: { author: '/compact', body: 'Follow up on $release' },
+        }),
+      ],
+      'Follow up on $release',
+    );
+
+    host.chats[0] = { ...host.chats[0], archived: true, resumable: true };
+    const resumedReply = withReply(reply, '/compact', `${CODEX} Resume on $5M`);
+    await start(resumedReply);
+    await vi.waitFor(() => expect(host.resumeThread).toHaveBeenCalledOnce(), { interval: 1 });
+    expect(host.resumeThread).toHaveBeenCalledWith(
+      'chat-1',
+      '',
+      [
+        expect.objectContaining({
+          kind: 'comment-request',
+          request: { author: '/compact', body: 'Resume on $5M' },
+        }),
+      ],
+      undefined,
+      'Resume on $5M',
+    );
+  });
+
+  test('checks commentRequests capability after refreshThreads settles on a cold channel', async () => {
+    showLocalBrain(LOCAL_BRAIN);
+    const host = agentHost();
+    let ready = false;
+    vi.spyOn(host.client, 'getSupportsCommentRequests').mockImplementation(() => ready);
+    vi.spyOn(host.client, 'refreshThreads').mockImplementation(async () => {
+      ready = true;
+      return host.chats;
+    });
+    const thread = threadOf(['Alice', `${CODEX} Inspect $123`]);
+    vi.mocked(readCommentThread).mockResolvedValue({
+      ok: true,
+      value: { ...thread, passage: { kind: 'lost', reason: null } },
+    });
+
+    await start(thread);
+    await vi.waitFor(() => expect(host.created).toHaveLength(1), { interval: 1 });
+    expect(host.created[0]).toMatchObject({
+      prompt: '',
+      titleHint: 'Inspect $123',
+      attachments: [expect.objectContaining({ kind: 'comment-request' })],
+    });
+  });
+});

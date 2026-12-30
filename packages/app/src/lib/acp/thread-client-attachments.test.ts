@@ -462,3 +462,45 @@ test('every message about the page on screen says which version of it was shown'
   expect(await sendAll(connect(1024 * 1024, true, true), 'plans/roadmap.md')).toEqual(nothing);
   expect(await sendAll(connect(1024 * 1024, true), 'notes/index.md')).toEqual(nothing);
 });
+
+test('older servers strip refIndex and get numbered path lines while comment-request servers keep refIndex', async () => {
+  const numbered = [
+    { kind: 'project-file' as const, path: '$old.md', name: '$old', refIndex: 1 },
+    { kind: 'folder' as const, path: 'team$west', name: 'team$west', refIndex: 2 },
+  ];
+  const older = connect(1024 * 1024, true);
+  older.client.prompt('thread', 'Compare [attached file 1] in [attached folder 2]', numbered);
+  await vi.waitFor(() => expect(older.socket.sent).toHaveLength(1));
+  const olderFrame = parseThreadClientFrame(older.socket.sent[0] ?? '');
+  expect(olderFrame).toMatchObject({
+    op: 'prompt',
+    content:
+      'Compare [attached file 1] in [attached folder 2]\n\nAttached file [1]: $old.md\nAttached folder [2]: team$west',
+    attachments: [
+      { kind: 'project-file', path: '$old.md', name: '$old' },
+      { kind: 'folder', path: 'team$west', name: 'team$west' },
+    ],
+  });
+
+  const newer = connect(1024 * 1024, true);
+  newer.client.receiveServerFrame(
+    JSON.stringify({
+      op: 'threads',
+      threads: [],
+      attachmentCapabilities: {
+        pathOnly: true,
+        projectFiles: true,
+        commentRequests: true,
+        maxFrameBytes: 1024 * 1024,
+      },
+    }),
+  );
+  newer.client.prompt('thread', 'Compare [attached file 1] in [attached folder 2]', numbered);
+  await vi.waitFor(() => expect(newer.socket.sent).toHaveLength(1));
+  const newerFrame = parseThreadClientFrame(newer.socket.sent[0] ?? '');
+  expect(newerFrame).toMatchObject({
+    op: 'prompt',
+    content: 'Compare [attached file 1] in [attached folder 2]',
+    attachments: numbered,
+  });
+});

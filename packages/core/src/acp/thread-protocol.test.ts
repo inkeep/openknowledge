@@ -846,28 +846,36 @@ describe('project file attachment frames', () => {
       content: '',
       attachments: [
         { kind: 'project-file', path: 'notes/index.md', name: 'index', open: true },
-        { kind: 'project-file', path: 'assets/diagram.png', name: 'diagram.png' },
+        { kind: 'project-file', path: 'assets/diagram.png', name: 'diagram.png', refIndex: 1 },
+        { kind: 'folder', path: 'team$west', name: 'team$west', refIndex: 2 },
       ],
     };
     expect(parseThreadClientFrame(JSON.stringify(frame))).toEqual(frame);
   });
 
-  test.each([{ path: '' }, { path: 4 }, { name: undefined }, { open: false }, { open: 'yes' }])(
-    'rejects a malformed project file %j',
-    (invalid) => {
-      expect(
-        parseThreadClientFrame(
-          JSON.stringify({
-            op: 'prompt',
-            reqId: 'r',
-            threadId: 't',
-            content: '',
-            attachments: [{ kind: 'project-file', path: 'index.md', name: 'index', ...invalid }],
-          }),
-        ),
-      ).toBeNull();
-    },
-  );
+  test.each([
+    { path: '' },
+    { path: 4 },
+    { name: undefined },
+    { open: false },
+    { open: 'yes' },
+    { refIndex: 0 },
+    { refIndex: -1 },
+    { refIndex: 1.5 },
+    { refIndex: '1' },
+  ])('rejects a malformed project file %j', (invalid) => {
+    expect(
+      parseThreadClientFrame(
+        JSON.stringify({
+          op: 'prompt',
+          reqId: 'r',
+          threadId: 't',
+          content: '',
+          attachments: [{ kind: 'project-file', path: 'index.md', name: 'index', ...invalid }],
+        }),
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('path-only attachment validation', () => {
@@ -964,5 +972,74 @@ describe('attachment staging identity', () => {
       ).toBeNull();
     }
     expect(parseThreadClientFrame(JSON.stringify(frame))).toMatchObject(frame);
+  });
+});
+
+describe('comment-request attachments', () => {
+  const valid = {
+    kind: 'comment-request',
+    name: 'Plan $123',
+    threadId: 'thread-1',
+    docPath: 'notes/plan.md',
+    docTitle: 'Plan $123',
+    docLink: null,
+    request: { author: '/compact', body: 'Copy @Dana Scully and $HOME verbatim' },
+    earlier: [{ author: null, body: 'Earlier reply with $5M' }],
+    passage: { kind: 'current', text: 'Budget is $5M for @Dana' },
+  } as const;
+
+  test('accepts valid comment-request attachments on create, prompt, and resume frames with shownAs', () => {
+    for (const frame of [
+      {
+        op: 'create',
+        reqId: 'r1',
+        agent: { source: 'custom', id: 'agent' },
+        prompt: '',
+        titleHint: valid.request.body,
+        attachments: [valid],
+      },
+      {
+        op: 'prompt',
+        reqId: 'r2',
+        threadId: 't1',
+        content: '',
+        shownAs: valid.request.body,
+        attachments: [valid],
+      },
+      {
+        op: 'resume',
+        reqId: 'r3',
+        threadId: 't1',
+        prompt: '',
+        shownAs: valid.request.body,
+        attachments: [valid],
+      },
+    ]) {
+      expect(parseThreadClientFrame(JSON.stringify(frame))).toMatchObject(frame);
+    }
+  });
+
+  test('rejects malformed comment-request attachments', () => {
+    for (const bad of [
+      { ...valid, threadId: '' },
+      { ...valid, docPath: '' },
+      { ...valid, docLink: 42 },
+      { ...valid, request: { author: 42, body: 'hi' } },
+      { ...valid, earlier: [{ author: 'ok', body: 9 }] },
+      { ...valid, passage: { kind: 'current' } },
+      { ...valid, passage: { kind: 'unknown' } },
+    ]) {
+      expect(
+        parseThreadClientFrame(
+          JSON.stringify({
+            op: 'prompt',
+            reqId: 'r',
+            threadId: 't',
+            content: '',
+            attachments: [bad],
+          }),
+        ),
+      ).toBeNull();
+    }
   });
 });

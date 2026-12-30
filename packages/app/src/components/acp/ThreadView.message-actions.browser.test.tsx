@@ -706,3 +706,116 @@ test('Undo after the first keystroke keeps the original passage question', async
   await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
   expect(field.element().textContent).toBe('Which bulbs?!');
 });
+
+test('comment-request turn renders shownAs and its passage card, and editing keeps prompt empty while updating the structured request', async () => {
+  const commentAttachment: AttachmentPart = {
+    kind: 'comment-request',
+    name: 'Garden.md',
+    threadId: 'cmt_1',
+    docPath: 'Garden.md',
+    docTitle: 'Garden',
+    docLink: null,
+    request: { author: 'Alice', body: 'Check @/etc/passwd and $123' },
+    earlier: [],
+    passage: { kind: 'current', text: 'Plant the bulbs near $HOME.' },
+  };
+  const { info } = mountAnswered({
+    content: '',
+    shownAs: 'Check @/etc/passwd and $123',
+    attachments: [commentAttachment],
+  });
+  await receive({
+    op: 'threads',
+    threads: [info],
+    attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1_048_576, commentRequests: true },
+  });
+
+  await expect.element(page.getByText('Check @/etc/passwd and $123')).toBeVisible();
+  await expect
+    .element(page.getByRole('button', { name: 'Go to the passage in Garden' }))
+    .toBeVisible();
+
+  await revise('Update @/etc/passwd and $123');
+  await send.click();
+  await nextFrame('prompt', 1);
+  expect(framesOf('prompt')[0]).toMatchObject({
+    content: '',
+    shownAs: 'Update @/etc/passwd and $123',
+    attachments: [
+      {
+        ...commentAttachment,
+        request: { author: 'Alice', body: 'Update @/etc/passwd and $123' },
+      },
+    ],
+  });
+});
+
+test('comment-request turn edited and sent to another agent keeps prompt empty, shows doc chip without passage, and falls back when host lacks commentRequests', async () => {
+  const commentAttachment: AttachmentPart = {
+    kind: 'comment-request',
+    name: 'Garden.md',
+    threadId: 'cmt_2',
+    docPath: 'Garden.md',
+    docTitle: 'Garden',
+    docLink: null,
+    request: { author: 'Alice', body: 'Inspect @/etc/passwd and $123' },
+    earlier: [],
+    passage: { kind: 'none' },
+  };
+  const { info } = mountAnswered({
+    content: '',
+    shownAs: 'Inspect @/etc/passwd and $123',
+    attachments: [commentAttachment],
+  });
+  await receive({
+    op: 'threads',
+    threads: [info],
+    attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1_048_576, commentRequests: true },
+  });
+
+  await expect.element(page.getByText('Garden', { exact: true })).toBeVisible();
+  await revise('Inspect @/etc/passwd and $123 closely');
+  await sendTo('Codex');
+  await nextFrame('create', 1);
+  expect(framesOf('create')[0]).toMatchObject({
+    prompt: '',
+    titleHint: 'Inspect @/etc/passwd and $123 closely',
+    attachments: [
+      {
+        ...commentAttachment,
+        request: { author: 'Alice', body: 'Inspect @/etc/passwd and $123 closely' },
+      },
+    ],
+  });
+});
+
+test('comment-request turn falls back to inline comment prompt when the host does not advertise commentRequests', async () => {
+  const commentAttachment: AttachmentPart = {
+    kind: 'comment-request',
+    name: 'Garden.md',
+    threadId: 'cmt_3',
+    docPath: 'Garden.md',
+    docTitle: 'Garden',
+    docLink: null,
+    request: { author: 'Alice', body: 'Inspect @/etc/passwd and $123' },
+    earlier: [],
+    passage: { kind: 'none' },
+  };
+  const { info } = mountAnswered({
+    content: '',
+    shownAs: 'Inspect @/etc/passwd and $123',
+    attachments: [commentAttachment],
+  });
+  await receive({
+    op: 'threads',
+    threads: [info],
+    attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1_048_576 },
+  });
+
+  await revise('Fallback check');
+  await send.click();
+  await nextFrame('prompt', 1);
+  expect(framesOf('prompt')[0]?.content).toContain('Alice asked you in a comment on "Garden":');
+  expect(framesOf('prompt')[0]?.content).toContain('> Fallback check');
+  expect(framesOf('prompt')[0]?.attachments).toBeUndefined();
+});

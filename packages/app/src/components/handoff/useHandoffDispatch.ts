@@ -80,6 +80,7 @@ export interface HandoffDispatchInput {
   readonly createMentions?: readonly string[];
   readonly attachments?: readonly AttachmentPart[];
   readonly attachmentDraftId?: string;
+  readonly titleHint?: string;
   readonly projectDir: string;
   readonly docPath: string;
   readonly brainName?: string;
@@ -135,6 +136,7 @@ interface CreateHandoffRequest {
   readonly mentions: readonly string[];
   readonly attachments?: readonly AttachmentPart[];
   readonly attachmentDraftId?: string;
+  readonly titleHint?: string;
 }
 
 export function buildThreadLaunchInput(args: CreateHandoffRequest): HandoffDispatchInput {
@@ -147,6 +149,7 @@ export function buildThreadLaunchInput(args: CreateHandoffRequest): HandoffDispa
       ? { attachments: args.attachments }
       : {}),
     ...(args.attachmentDraftId === undefined ? {} : { attachmentDraftId: args.attachmentDraftId }),
+    ...(args.titleHint === undefined ? {} : { titleHint: args.titleHint }),
     projectDir: '',
     docPath: '',
   };
@@ -201,6 +204,7 @@ interface ComposerRequest {
   readonly selection?: ComposeSelection;
   readonly attachments?: readonly AttachmentPart[];
   readonly attachmentDraftId?: string;
+  readonly titleHint?: string;
 }
 
 function composerContext(args: ComposerRequest): ComposeContext {
@@ -229,6 +233,7 @@ export function buildComposerThreadInput(args: ComposerRequest) {
       ? { attachments: args.attachments }
       : {}),
     ...(args.attachmentDraftId === undefined ? {} : { attachmentDraftId: args.attachmentDraftId }),
+    ...(args.titleHint === undefined ? {} : { titleHint: args.titleHint }),
     projectDir: '',
     docPath: '',
   } satisfies HandoffDispatchInput;
@@ -450,6 +455,8 @@ export function sayIfTerminalPromptWasCut(
 }
 
 export function threadTitleHintFromInput(input: HandoffDispatchInput): string | null {
+  const hint = input.titleHint;
+  if (hint !== undefined && hint.trim() !== '') return hint;
   const typed = typedRequest(input);
   return typed.trim() === '' ? null : typed;
 }

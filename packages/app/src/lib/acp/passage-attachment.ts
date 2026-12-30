@@ -1,6 +1,7 @@
 import {
   type AttachmentPart,
   type AttachmentSource,
+  isCommentRequestAttachment,
   isValidPassageNote,
   isValidPassageNoteMentions,
   PASSAGE_NOTE_MAX_NAME_LENGTH,
@@ -13,6 +14,7 @@ import {
   passageNoteForAgent,
   serializeCommentDraft,
 } from '@inkeep/openknowledge-core/comments-api';
+import { composeCommentRequestPrompt } from '@inkeep/openknowledge-core/handoff';
 import type { CommentRichDraft } from '@/comments/comment-rich-text';
 import {
   type SelectionSnapshot,
@@ -77,13 +79,121 @@ export function passageAttachment(
 
 export interface OutgoingMessage {
   readonly text: string;
+  readonly shownAs?: string;
   readonly attachments: readonly AttachmentPart[];
+}
+
+function stripUnchangedCommentParagraphs(
+  words: string,
+  commentBodies: readonly string[],
+): { readonly matched: number; readonly remaining: string } {
+  const remainingBodies = commentBodies
+    .map((body) => body.replaceAll('\r\n', '\n').trim())
+    .filter((body) => body !== '')
+    .map((body) => ({ body, span: body.split('\n\n').length }));
+  const paragraphs = words.replaceAll('\r\n', '\n').split('\n\n');
+  const kept: string[] = [];
+  let matched = 0;
+  let index = 0;
+  while (index < paragraphs.length) {
+    let bestCandidate = -1;
+    let bestSpan = 0;
+    for (let candidateIndex = 0; candidateIndex < remainingBodies.length; candidateIndex += 1) {
+      const candidate = remainingBodies[candidateIndex];
+      if (candidate === undefined || candidate.span <= bestSpan) continue;
+      if (index + candidate.span > paragraphs.length) continue;
+      const slice = paragraphs
+        .slice(index, index + candidate.span)
+        .join('\n\n')
+        .trim();
+      if (slice === candidate.body) {
+        bestCandidate = candidateIndex;
+        bestSpan = candidate.span;
+      }
+    }
+    if (bestCandidate !== -1) {
+      remainingBodies.splice(bestCandidate, 1);
+      matched += 1;
+      index += bestSpan;
+      continue;
+    }
+    const paragraph = paragraphs[index] ?? '';
+    if (paragraph.trim() !== '') kept.push(paragraph);
+    index += 1;
+  }
+  return { matched, remaining: kept.join('\n\n').trim() };
 }
 
 export function outgoingMessage(
   words: string,
   selected: readonly AttachmentPart[],
+  options: { readonly supportsCommentRequests?: boolean } = {},
 ): OutgoingMessage {
+  const commentRequests = selected.filter(isCommentRequestAttachment);
+  if (commentRequests.length > 0) {
+    const trimmedWords = words.trim();
+    const commentBodies = commentRequests.map((part) => part.request.body);
+    const { matched, remaining } = stripUnchangedCommentParagraphs(words, commentBodies);
+    const isRecoveredWithExtras =
+      matched > 0 &&
+      remaining !== '' &&
+      matched === commentBodies.filter((b) => b.trim() !== '').length;
+    if (options.supportsCommentRequests !== false) {
+      if (commentRequests.length === 1 && !isRecoveredWithExtras) {
+        const updated = selected.map((part) => {
+          if (isCommentRequestAttachment(part)) {
+            return trimmedWords === ''
+              ? part
+              : { ...part, request: { ...part.request, body: words } };
+          }
+          return part;
+        });
+        const first = commentRequests[0];
+        const shownAs =
+          trimmedWords !== ''
+            ? words
+            : first !== undefined
+              ? first.request.body || first.docTitle
+              : '';
+        return { text: '', shownAs, attachments: updated };
+      }
+      if (trimmedWords === '' || (matched > 0 && remaining === '')) {
+        const shownAs =
+          words ||
+          commentBodies
+            .map((body) => body.trim())
+            .filter((body) => body !== '')
+            .join('\n\n');
+        return { text: '', shownAs, attachments: selected };
+      }
+      if (matched > 0) {
+        return { text: remaining, shownAs: words, attachments: selected };
+      }
+      return { text: words, attachments: selected };
+    }
+    const paragraphs: string[] = [];
+    const attachments: AttachmentPart[] = [];
+    for (const part of selected) {
+      if (isCommentRequestAttachment(part)) {
+        const nextPart =
+          commentRequests.length === 1 && !isRecoveredWithExtras && trimmedWords !== ''
+            ? { ...part, request: { ...part.request, body: words } }
+            : part;
+        paragraphs.push(composeCommentRequestPrompt(nextPart));
+        if (nextPart.passage.kind === 'current') {
+          attachments.push(commentPassageAttachment(nextPart.docPath, nextPart.passage.text));
+        }
+        continue;
+      }
+      attachments.push(part);
+    }
+    if (matched > 0 && remaining !== '') {
+      paragraphs.push(remaining);
+    } else if (commentRequests.length > 1 && trimmedWords !== '' && matched === 0) {
+      paragraphs.push(words);
+    }
+    return { text: paragraphs.join('\n\n'), attachments };
+  }
   const paragraphs = words === '' ? [] : [words];
   const attachments = selected.map((part) => {
     if (part.kind !== 'blob' || part.note === undefined) return part;

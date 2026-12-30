@@ -1,4 +1,7 @@
-import type { AttachmentPart } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import {
+  type AttachmentPart,
+  isCommentRequestAttachment,
+} from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { useLingui } from '@lingui/react/macro';
 import { X } from 'lucide-react';
@@ -6,7 +9,7 @@ import { createContext, type ReactNode, use } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import type { RefusedComposerAttachment } from '@/editor/use-composer-attachments';
-import { isPassageAttachment } from '@/lib/acp/passage-attachment';
+import { commentPassageAttachment, isPassageAttachment } from '@/lib/acp/passage-attachment';
 import { cn } from '@/lib/utils';
 import { PassageCard } from './PassageCard';
 
@@ -20,6 +23,16 @@ function extensionLabel(name: string, mimeType: string): string {
   const slash = mimeType.lastIndexOf('/');
   if (slash > 0 && slash < mimeType.length - 1) return mimeType.slice(slash + 1).toLowerCase();
   return 'file';
+}
+
+const pendingAttachmentKeys = new WeakMap<object, string>();
+
+function keyForPendingAttachment(part: AttachmentPart): string {
+  const existing = pendingAttachmentKeys.get(part);
+  if (existing !== undefined) return existing;
+  const key = `pending-${crypto.randomUUID()}`;
+  pendingAttachmentKeys.set(part, key);
+  return key;
 }
 
 export function PendingImageStrip({
@@ -50,6 +63,44 @@ export function PendingImageStrip({
       data-testid={`${testIdPrefix}-pending-images`}
     >
       {images.map((image, index) => {
+        if (isCommentRequestAttachment(image)) {
+          const commentKey = keyForPendingAttachment(image);
+          const title = escapeNameForDisplay(image.docTitle);
+          if (image.passage.kind === 'current') {
+            return (
+              <PassageCard
+                key={commentKey}
+                passage={commentPassageAttachment(image.docPath, image.passage.text)}
+                placement="composer"
+                testId={`${testIdPrefix}-pending-passage`}
+                removeLabel={t`Remove ${escapeNameForDisplay(image.docTitle)}`}
+                onRemove={() => onRemove(index)}
+              />
+            );
+          }
+          return (
+            <div
+              key={commentKey}
+              className="group relative inline-flex h-14 w-56 max-w-full min-w-0"
+              title={title}
+            >
+              <div className="flex size-full min-w-0 items-center gap-2 rounded-md border border-input bg-muted px-2.5 text-xs">
+                <span className="min-w-0 truncate text-foreground">{title}</span>
+              </div>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                onClick={() => onRemove(index)}
+                aria-label={t`Remove ${escapeNameForDisplay(image.docTitle)}`}
+                className="absolute -top-1.5 -end-1.5 size-5 rounded-full border border-input bg-background p-0 shadow-xs hover:bg-muted"
+                data-testid={`${testIdPrefix}-pending-image-remove`}
+              >
+                <X className="size-3" aria-hidden="true" />
+              </Button>
+            </div>
+          );
+        }
         const key =
           image.kind === 'image' || image.kind === 'blob'
             ? `${index}:${image.name}:${image.data.slice(0, 24)}`

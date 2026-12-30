@@ -147,6 +147,7 @@ const threadClient = {
   retryThread,
   terminalAuthLaunch,
   authenticateThread,
+  getSupportsCommentRequests: () => false,
   getThread: () => null,
   subscribe: () => () => {},
 };

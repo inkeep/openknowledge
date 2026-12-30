@@ -23,14 +23,17 @@ import {
 } from 'node:fs';
 import {
   appendFile,
+  chmod,
   copyFile,
   cp,
   link,
   mkdir,
   mkdtemp,
+  open,
   rename,
   rm,
   rmdir,
+  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { type AtomicWriteFsAdapter, atomicWriteFileSync } from '@inkeep/openknowledge-core/server';
@@ -125,6 +128,39 @@ export async function tracedRmdir(path: string): Promise<void> {
   return withSpan('fs.rmdir', { attributes: buildAttrs('rmdir', path) }, async () => {
     await rmdir(path);
   });
+}
+
+export async function tracedUnlink(path: string): Promise<void> {
+  return withSpan('fs.unlink', { attributes: buildAttrs('unlink', path) }, async () => {
+    await unlink(path);
+  });
+}
+
+export async function tracedChmod(path: string, mode: number): Promise<void> {
+  return withSpan('fs.chmod', { attributes: buildAttrs('chmod', path) }, async () => {
+    await chmod(path, mode);
+  });
+}
+
+export async function tracedWriteExclusiveNoFollow(
+  path: string,
+  data: string,
+  mode: number,
+): Promise<void> {
+  return withSpan(
+    'fs.writeFile',
+    { attributes: buildAttrs('writeFile', path, { 'fs.bytes': byteLength(data) }) },
+    async () => {
+      const flags =
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
+      const handle = await open(path, flags, mode);
+      try {
+        await handle.writeFile(data, 'utf8');
+      } finally {
+        await handle.close();
+      }
+    },
+  );
 }
 
 export async function tracedRename(

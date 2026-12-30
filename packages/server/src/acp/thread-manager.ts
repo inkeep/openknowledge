@@ -6,7 +6,7 @@
 
 import { createHash } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { readFile, realpath } from 'node:fs/promises';
+import { readdir, readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -80,6 +80,7 @@ import {
   acceptedElicitationContent,
   FIRST_MESSAGE_DROPPING_STATUSES,
   isChatAttachmentDraftId,
+  isCommentRequestAttachment,
   launchFirstMessage,
   normalizeElicitationSchema,
   THREAD_REOPEN_OP_TIMEOUT_MS,
@@ -171,6 +172,14 @@ import {
 import { isWithin } from './archive.ts';
 import { buildPromptBlocks, relativeChildPath } from './attachment-blocks.ts';
 import { BRAIN_SKILL_ENTRY } from './brain-skill-staging.ts';
+import {
+  ensureChatContextDir,
+  ensureExistingChatContextDir,
+  removeChatContextDir,
+  resolveChatContextRead,
+  sweepOrphanChatContextDirs,
+  writeChatContextFile,
+} from './chat-context.ts';
 import { ACQUISITION_DETAIL_MAX_CHARS, redactDiagnostic } from './diagnostics.ts';
 import {
   type AcpDocumentWriter,
@@ -259,6 +268,7 @@ import { ThreadOpError, ThreadRefusalError } from './thread-op-error.ts';
 import {
   type AfterUpdate,
   acpThreadStoreRoots,
+  acpThreadsDir,
   type PersistedThreadMeta,
   ThreadPersistenceStore,
   userMessageDigest,
@@ -529,6 +539,8 @@ interface ThreadRecord {
   cwd: string;
   attachmentDraftId?: string;
   additionalDirectories?: string[];
+  chatContextDir?: string;
+  chatContextGranted: boolean;
   agent: AgentSession | null;
   terminalAuthBase: TerminalAuthBase | null;
   sessionId: string | null;
@@ -1863,6 +1875,9 @@ export class AcpThreadManager {
     if (metas.length > 0) {
       this.opts.log.info({ count: metas.length }, '[acp-threads] rehydrated archived threads');
     }
+    if (this.opts.globalDir !== null) {
+      void this.sweepOrphanChatContexts();
+    }
     if (this.opts.warmAgentLaunches === true) {
       this.queueLaunchWarmup(async () => {
         const usedAgentIds = registryAgentsByRecentUse(this.threads.values());
@@ -1877,6 +1892,74 @@ export class AcpThreadManager {
       );
     }
     if (this.opts.updateHold !== undefined) void this.settleAfterUpdate();
+  }
+
+  private async ensureChatContextDirFor(record: ThreadRecord): Promise<string | null> {
+    if (record.chatContextDir !== undefined) {
+      try {
+        return await ensureExistingChatContextDir(record.chatContextDir);
+      } catch (err) {
+        this.opts.log.warn(
+          { err, threadId: record.info.threadId, dir: record.chatContextDir },
+          '[acp-threads] failed to re-ensure persisted chat context dir; falling back',
+        );
+      }
+    }
+    return this.ensureChatContextDirWithFallback(record.info.threadId);
+  }
+
+  private async ensureChatContextDirWithFallback(threadId: string): Promise<string | null> {
+    if (this.opts.globalDir === null) return null;
+    const roots = [this.opts.globalDir, this.opts.localDir].filter(
+      (root, index, arr): root is string => root !== null && arr.indexOf(root) === index,
+    );
+    for (const root of roots) {
+      try {
+        return await ensureChatContextDir(root, threadId);
+      } catch (err) {
+        this.opts.log.warn(
+          { err, threadId, dir: root },
+          '[acp-threads] failed to ensure chat context dir',
+        );
+      }
+    }
+    return null;
+  }
+
+  private async sweepOrphanChatContexts(): Promise<void> {
+    const storeRoots = acpThreadStoreRoots(this.opts.globalDir, this.opts.localDir).filter(
+      (root, index, arr) => arr.indexOf(root) === index,
+    );
+    if (storeRoots.length === 0) return;
+    const knownThreadIds = new Set(this.threads.keys());
+    for (const root of storeRoots) {
+      const threadsDir = acpThreadsDir(root);
+      try {
+        const names = await readdir(threadsDir);
+        for (const name of names) {
+          if (name.endsWith('.meta.json')) {
+            knownThreadIds.add(name.slice(0, -'.meta.json'.length));
+          } else if (name.endsWith('.ndjson')) {
+            knownThreadIds.add(name.slice(0, -'.ndjson'.length));
+          }
+        }
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+          this.opts.log.warn(
+            { err, dir: threadsDir },
+            '[acp-threads] skipping orphan chat context sweep; saved threads dir unreadable',
+          );
+          return;
+        }
+      }
+    }
+    for (const root of storeRoots) {
+      await sweepOrphanChatContextDirs(root, knownThreadIds, { log: this.opts.log }).catch(
+        (err: unknown) => {
+          this.opts.log.warn({ err, dir: root }, '[acp-threads] orphan chat context sweep failed');
+        },
+      );
+    }
   }
 
   listThreads(): ThreadInfo[] {
@@ -2294,6 +2377,7 @@ export class AcpThreadManager {
         agentRef: { source: params.agent.source, id: params.agent.id },
         attachmentDraftId: params.attachmentDraftId,
         cwd,
+        chatContextGranted: false,
         agent: null,
         terminalAuthBase: null,
         sessionId: null,
@@ -2707,7 +2791,13 @@ export class AcpThreadManager {
                 read: async (path, line, limit) => {
                   this.touchTurnActivity(record);
                   try {
-                    return await this.handleFsRead(brainOptions, path, line, limit);
+                    return await this.handleFsRead(
+                      brainOptions,
+                      record.info.threadId,
+                      path,
+                      line,
+                      limit,
+                    );
                   } catch (err) {
                     this.opts.log.warn(
                       {
@@ -3846,6 +3936,19 @@ export class AcpThreadManager {
           ? [attachmentDraftDirectory(this.opts.globalDir, record.attachmentDraftId)]
           : [];
     }
+    const baseDirs = record.additionalDirectories ?? [];
+    let additionalDirectories = baseDirs;
+    record.chatContextGranted = false;
+    if (init.agentCapabilities?.sessionCapabilities?.additionalDirectories != null) {
+      const contextDir = await this.ensureChatContextDirFor(record);
+      if (contextDir !== null) {
+        record.chatContextDir = contextDir;
+        record.chatContextGranted = true;
+        additionalDirectories = baseDirs.includes(contextDir)
+          ? baseDirs
+          : [...baseDirs, contextDir];
+      }
+    }
     const replay = { started: false };
     const sessionSpan: { end: (() => void) | null } = { end: null };
     let result: SessionOpenResult<Promise<T> | null>;
@@ -3858,7 +3961,7 @@ export class AcpThreadManager {
           this.emitInfo(record);
         },
         cwd: record.cwd,
-        additionalDirectories: record.additionalDirectories ?? [],
+        additionalDirectories,
         mcpServers,
         meta: () =>
           inputs.meta.then((meta) =>
@@ -4217,6 +4320,7 @@ export class AcpThreadManager {
     clickLead?: ThreadClickLead,
     onReopening?: () => void,
     shownPage?: ShownPage,
+    shownAs?: string,
   ): Promise<ThreadInfo> {
     if (this.destroyed) throw new ThreadOpError('capacity', 'server is shutting down');
     const t = this.mustGet(threadId);
@@ -4255,7 +4359,12 @@ export class AcpThreadManager {
         t.openTurnOnDisk = null;
         this.appendEvent(t, { kind: 'turn_ended', stopReason: 'cancelled', ts });
       }
-      const reopeningMessage = openingMessage({ prompt, attachments, shownPage });
+      const reopeningMessage = openingMessage({
+        prompt,
+        attachments,
+        shownPage,
+        ...(shownAs === undefined ? {} : { titleHint: shownAs }),
+      });
       if (t.info.acpPreview === 'v2' && reopeningMessage) {
         this.holdAtQueueHead(t, reopeningMessage);
         t.previewOpeningId = t.info.queue?.[0]?.id;
@@ -4715,10 +4824,15 @@ export class AcpThreadManager {
     content: string,
     attachments?: readonly AttachmentPart[],
     shownPage?: ShownPage,
+    shownAs?: string,
   ): void {
     const t = this.mustGet(threadId);
     this.admit(t, 'prompt');
-    this.steerWith(t, steerMessage({ content, attachments }), shownPage);
+    this.steerWith(
+      t,
+      steerMessage({ content, attachments, ...(shownAs === undefined ? {} : { shownAs }) }),
+      shownPage,
+    );
   }
 
   sendQueuedNow(threadId: string, id: string): boolean {
@@ -5362,7 +5476,17 @@ export class AcpThreadManager {
     t.info.queue = queue.map((m) => {
       if (m.id !== id) return m;
       const { shownAs: _shownBeforeTheEdit, resendOfSeq: _resentBeforeTheEdit, ...edited } = m;
-      return { ...edited, content, held: m.held === true && !t.editHolds.has(id) };
+      const held = m.held === true && !t.editHolds.has(id);
+      const commentCount = m.attachments?.filter(isCommentRequestAttachment).length ?? 0;
+      if (commentCount === 1 && m.attachments !== undefined) {
+        const attachments = m.attachments.map((part) =>
+          isCommentRequestAttachment(part)
+            ? { ...part, request: { ...part.request, body: content } }
+            : part,
+        );
+        return { ...edited, content: '', shownAs: content, attachments, held };
+      }
+      return { ...edited, content, held };
     });
     t.editHolds.delete(id);
     const returned = t.returnedSteers.get(id);
@@ -5443,7 +5567,11 @@ export class AcpThreadManager {
 
   private noteUserMessage(t: ThreadRecord, content: string, shownAs: string | undefined): void {
     t.hadUserMessage = true;
-    if (t.info.title === t.untitledTitle && content.trim() !== '') {
+    const hasTitleSource =
+      content.trim() !== '' ||
+      (shownAs !== undefined && shownAs.trim() !== '') ||
+      (t.titleHint !== undefined && t.titleHint.trim() !== '');
+    if (t.info.title === t.untitledTitle && hasTitleSource) {
       const source =
         t.titleHint !== undefined && t.titleHint.trim() !== '' ? t.titleHint : (shownAs ?? content);
       t.titleHint = undefined;
@@ -5624,12 +5752,39 @@ export class AcpThreadManager {
             readDocText: this.opts.readDocText,
           }
         : { attachmentSources: 'embedded' as const };
+    const hasContextReadRoute =
+      this.opts.globalDir !== null && (t.chatContextGranted || this.opts.hostFileAccess !== false);
+    const writeContextFile = !hasContextReadRoute
+      ? undefined
+      : async (content: string) => {
+          if (t.closed || t.agent !== agent) throw noLiveSession();
+          const hadContextDir = t.chatContextDir;
+          const dir =
+            t.chatContextGranted &&
+            hadContextDir !== undefined &&
+            this.opts.hostFileAccess === false
+              ? await ensureExistingChatContextDir(hadContextDir)
+              : await this.ensureChatContextDirFor(t);
+          if (dir === null) throw new Error('Chat context directory unavailable');
+          if (t.closed || t.agent !== agent) throw noLiveSession();
+          if (t.chatContextDir !== dir) {
+            t.chatContextDir = dir;
+            void this.persistence.writeMeta(t.info.threadId, this.buildMeta(t));
+          }
+          return writeChatContextFile(dir, content);
+        };
     return buildPromptBlocks(
       wireText,
       attachments,
       t.info.promptCapabilities,
       (requested) => this.confinePath(requested, contentDir),
-      { ...conversionDeps, contentDir, sessionCwd: t.cwd, openPageMayHaveChanged },
+      {
+        ...conversionDeps,
+        contentDir,
+        sessionCwd: t.cwd,
+        openPageMayHaveChanged,
+        ...(writeContextFile === undefined ? {} : { writeContextFile }),
+      },
     ).then((built) => {
       if (t.closed || t.agent !== agent) throw noLiveSession();
       const conn = connectionOf(t);
@@ -6401,7 +6556,19 @@ export class AcpThreadManager {
       this.emitInfo(t);
       throw new ThreadOpError('not-ready', "This chat's saved data could not be removed.");
     });
-    const cleanedUp = savedFiles.then(() => this.opts.onSessionEnd?.(threadId, t.cwd));
+    const cleanedUp = savedFiles.then(async () => {
+      if (t.chatContextDir !== undefined || this.opts.globalDir !== null) {
+        await removeChatContextDir(this.opts.globalDir ?? '', threadId, t.chatContextDir).catch(
+          (err: unknown) => {
+            this.opts.log.warn(
+              { err, threadId, dir: t.chatContextDir },
+              '[acp-threads] failed to remove chat context dir',
+            );
+          },
+        );
+      }
+      await this.opts.onSessionEnd?.(threadId, t.cwd);
+    });
     const cleanup = Promise.allSettled([cleanedUp]).then(([outcome]) => outcome);
     const filesRemoved = cleanup.then(() =>
       savedFiles.then(
@@ -6728,17 +6895,34 @@ export class AcpThreadManager {
 
   private async handleFsRead(
     brainOptions: AcpThreadManagerCommonOptions & AcpBrainThreadManagerOptions,
+    threadId: string,
     requestedPath: string,
     line: number | null,
     limit: number | null,
   ): Promise<{ content: string }> {
-    const target = await this.confinePath(requestedPath);
+    const record = this.threads.get(threadId);
+    const contextRead =
+      record?.chatContextDir === undefined && this.opts.globalDir === null
+        ? null
+        : await resolveChatContextRead(
+            this.opts.globalDir ?? '',
+            threadId,
+            requestedPath,
+            record?.chatContextDir,
+          );
     let content: string;
-    if (target.documentPath !== null && brainOptions.readDocText !== undefined) {
-      const text = await brainOptions.readDocText(target.documentPath);
-      content = text ?? (await this.readConfinedFileOrMiss(target.abs, requestedPath));
+    if (contextRead?.kind === 'found') {
+      content = await readFile(contextRead.path, 'utf8');
+    } else if (contextRead?.kind === 'missing') {
+      throw RequestError.resourceNotFound(requestedPath);
     } else {
-      content = await readFile(target.abs, 'utf8');
+      const target = await this.confinePath(requestedPath);
+      if (target.documentPath !== null && brainOptions.readDocText !== undefined) {
+        const text = await brainOptions.readDocText(target.documentPath);
+        content = text ?? (await this.readConfinedFileOrMiss(target.abs, requestedPath));
+      } else {
+        content = await readFile(target.abs, 'utf8');
+      }
     }
     if (line !== null || limit !== null) {
       const lines = content.split('\n');
@@ -7249,6 +7433,7 @@ export class AcpThreadManager {
       agentRef: t.agentRef,
       documentPath: t.documentPath,
       additionalDirectories: t.additionalDirectories,
+      ...(t.chatContextDir === undefined ? {} : { chatContextDir: t.chatContextDir }),
       envFingerprint: t.envFingerprint,
       untitledTitle: t.untitledTitle,
       ...(t.cloudAccountId === undefined ? {} : { cloudAccountId: t.cloudAccountId }),
@@ -7493,6 +7678,7 @@ export function savedThreadInfo(meta: PersistedThreadMeta): ThreadInfo {
 
 function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): ThreadRecord {
   const afterUpdate = restoredAfterUpdate(meta.afterUpdate);
+  const additionalDirectories = rehydratedGrant(meta, globalDir);
   return {
     unclaimed: false,
     info: savedThreadInfo(meta),
@@ -7500,7 +7686,9 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     agentRef: meta.agentRef,
     attachmentDraftId: meta.info.attachmentDraftId,
     cwd: meta.cwd,
-    additionalDirectories: rehydratedGrant(meta, globalDir),
+    additionalDirectories,
+    ...(meta.chatContextDir === undefined ? {} : { chatContextDir: meta.chatContextDir }),
+    chatContextGranted: false,
     agent: null,
     terminalAuthBase: null,
     sessionId: meta.sessionId,
@@ -8121,7 +8309,11 @@ async function reportedToolCall(
 }
 
 function hasSessionAttachments(thread: ThreadRecord): boolean {
-  return thread.attachmentDraftId !== undefined || (thread.additionalDirectories?.length ?? 0) > 0;
+  return (
+    thread.attachmentDraftId !== undefined ||
+    (thread.additionalDirectories?.length ?? 0) > 0 ||
+    thread.chatContextDir !== undefined
+  );
 }
 
 function sessionDiagnosticForLog(

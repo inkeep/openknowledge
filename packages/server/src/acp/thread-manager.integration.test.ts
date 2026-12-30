@@ -8,6 +8,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { delimiter, dirname, join, relative } from 'node:path';
@@ -1069,6 +1070,184 @@ process.stdin.on('data', (chunk) => {
         await manager.closeThread(info.threadId);
       }, 30_000);
     }
+
+    test('comment-request thread adopts titleHint, updates request body on editQueued, and keeps chat-context intact when another brain initializes on the same globalDir', async () => {
+      const globalDir = tmp();
+      const brainADir = tmp();
+      const brainBDir = tmp();
+      const settingsApplied = join(brainADir, 'settings-applied');
+      const logPath = writeSettingsAgent(brainADir, 'config-options', settingsApplied);
+      const preInitOrphan = join(globalDir, 'chat-context', '0000-pre-init-orphan');
+      mkdirSync(preInitOrphan, { recursive: true });
+      writeFileSync(join(preInitOrphan, 'ctx-old.md'), 'old');
+      const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+      utimesSync(preInitOrphan, twoDaysAgo, twoDaysAgo);
+      const managerA = makeManager(tmp(), brainADir, {
+        globalDir,
+      });
+      await managerA.init();
+      await waitUntil(
+        () => !existsSync(preInitOrphan),
+        () => ({ preInitOrphanExists: existsSync(preInitOrphan) }),
+      );
+
+      const commentPart: AttachmentPart = {
+        kind: 'comment-request',
+        name: 'notes/plan.md',
+        threadId: 'cmt-1',
+        docPath: 'notes/plan.md',
+        docTitle: 'plan',
+        docLink: null,
+        request: { author: 'Alice', body: 'Check $123 budget' },
+        earlier: [],
+        passage: { kind: 'current', text: 'Line with @/etc/passwd' },
+      };
+      const info = await managerA.createThread({
+        agent: { source: 'custom', id: 'settings-agent' },
+        prompt: '',
+        titleHint: 'Check $123 budget',
+        attachments: [commentPart],
+        newChatSettings: { configOptions: { model: 'opus' } },
+      });
+      await waitUntil(
+        () => agentLog(logPath).some((entry) => 'configHeld' in entry),
+        () => managerA.getInfo(info.threadId),
+      );
+
+      managerA.sendPrompt(info.threadId, '', [commentPart], 'Check $123 budget');
+      const queued = managerA.getInfo(info.threadId)?.queue ?? [];
+      expect(queued).toHaveLength(1);
+      const queuedId = queued[0]?.id ?? '';
+      expect(managerA.editQueued(info.threadId, queuedId, 'Updated @/etc/passwd and $123')).toBe(
+        true,
+      );
+      const edited = managerA.getInfo(info.threadId)?.queue?.[0];
+      expect(edited).toMatchObject({
+        content: '',
+        shownAs: 'Updated @/etc/passwd and $123',
+        attachments: [
+          expect.objectContaining({
+            kind: 'comment-request',
+            request: { author: 'Alice', body: 'Updated @/etc/passwd and $123' },
+          }),
+        ],
+      });
+
+      await waitUntil(
+        () => existsSync(join(globalDir, 'threads', `${info.threadId}.meta.json`)),
+        () => managerA.getInfo(info.threadId),
+      );
+      const contextDir = join(globalDir, 'chat-context', info.threadId);
+      mkdirSync(contextDir, { recursive: true });
+      const sentinelFile = join(contextDir, 'ctx-keep.md');
+      writeFileSync(sentinelFile, 'keep-me');
+      const orphanBefore = join(globalDir, 'chat-context', '0000-orphan-old-thread');
+      const orphanAfter = join(globalDir, 'chat-context', 'zzzz-orphan-old-thread');
+      mkdirSync(orphanBefore, { recursive: true });
+      mkdirSync(orphanAfter, { recursive: true });
+      writeFileSync(join(orphanBefore, 'ctx-stale.md'), 'stale');
+      writeFileSync(join(orphanAfter, 'ctx-stale.md'), 'stale');
+      utimesSync(contextDir, twoDaysAgo, twoDaysAgo);
+      utimesSync(orphanBefore, twoDaysAgo, twoDaysAgo);
+      utimesSync(orphanAfter, twoDaysAgo, twoDaysAgo);
+
+      const managerB = makeManager(tmp(), brainBDir, {
+        globalDir,
+      });
+      await managerB.init();
+      await waitUntil(
+        () => !existsSync(orphanBefore) && !existsSync(orphanAfter),
+        () => ({
+          orphanBefore: existsSync(orphanBefore),
+          orphanAfter: existsSync(orphanAfter),
+          keepExists: existsSync(sentinelFile),
+        }),
+      );
+      expect(existsSync(sentinelFile)).toBe(true);
+
+      writeFileSync(settingsApplied, '');
+      await waitUntil(
+        () => managerA.getInfo(info.threadId)?.title === 'Check $123 budget',
+        () => managerA.getInfo(info.threadId),
+      );
+      expect(managerA.getInfo(info.threadId)?.title).toBe('Check $123 budget');
+      await managerA.closeThread(info.threadId);
+    }, 60_000);
+
+    test('restores a valid persisted chatContextDir across reload, preserves it when reopening without additionalDirectories, and rejects invalid chatContextDir values', async () => {
+      const globalDir = tmp();
+      const brainDir = tmp();
+      const contentDir = tmp();
+      const tempParent = join(tmp(), 'ok-chat-ctx-restored');
+      const unrelatedDir = tmp();
+      const unrelatedFile = join(unrelatedDir, 'keep.txt');
+      writeFileSync(unrelatedFile, 'do-not-delete');
+      writeResumableAgentEntry(brainDir, 'resumable-no-add-dirs', {
+        FAKE_CAPS: 'resume,load',
+      });
+
+      const manager1 = makeManager(contentDir, brainDir, { globalDir });
+      await manager1.init();
+      const created = await manager1.createThread({
+        agent: { source: 'custom', id: 'resumable-no-add-dirs' },
+        prompt: 'hello',
+      });
+      await waitUntil(
+        () => manager1.getInfo(created.threadId)?.status === 'ready',
+        () => manager1.getInfo(created.threadId),
+      );
+      await manager1.closeThread(created.threadId);
+      await manager1.destroy();
+
+      const restoredContextDir = join(tempParent, created.threadId);
+      mkdirSync(restoredContextDir, { recursive: true });
+      const restoredFile = join(restoredContextDir, 'ctx-restored.md');
+      writeFileSync(restoredFile, 'saved context');
+
+      const metaPath = join(globalDir, 'threads', `${created.threadId}.meta.json`);
+      const validMeta = JSON.parse(readFileSync(metaPath, 'utf8')) as Record<string, unknown>;
+      writeFileSync(metaPath, JSON.stringify({ ...validMeta, chatContextDir: restoredContextDir }));
+
+      const manager2 = makeManager(contentDir, brainDir, { globalDir });
+      await manager2.init();
+      await manager2.resumeThread(created.threadId, 'follow up');
+      await waitUntil(
+        () => manager2.getInfo(created.threadId)?.status === 'ready',
+        () => manager2.getInfo(created.threadId),
+      );
+      await manager2.closeThread(created.threadId);
+      await manager2.deleteThread(created.threadId);
+      await manager2.destroy();
+      expect(existsSync(restoredFile)).toBe(false);
+
+      const manager3 = makeManager(contentDir, brainDir, { globalDir });
+      await manager3.init();
+      const second = await manager3.createThread({
+        agent: { source: 'custom', id: 'resumable-no-add-dirs' },
+        prompt: 'second',
+      });
+      await waitUntil(
+        () => manager3.getInfo(second.threadId)?.status === 'ready',
+        () => manager3.getInfo(second.threadId),
+      );
+      await manager3.closeThread(second.threadId);
+      await manager3.destroy();
+      const secondMetaPath = join(globalDir, 'threads', `${second.threadId}.meta.json`);
+      const secondMeta = JSON.parse(readFileSync(secondMetaPath, 'utf8')) as Record<
+        string,
+        unknown
+      >;
+      writeFileSync(
+        secondMetaPath,
+        JSON.stringify({ ...secondMeta, chatContextDir: unrelatedDir }),
+      );
+
+      const manager4 = makeManager(contentDir, brainDir, { globalDir });
+      await manager4.init();
+      await manager4.deleteThread(second.threadId);
+      await manager4.destroy();
+      expect(readFileSync(unrelatedFile, 'utf8')).toBe('do-not-delete');
+    }, 60_000);
 
     test('an agent that uses session modes starts in the saved mode', async () => {
       const localDir = tmp();
@@ -15335,7 +15514,7 @@ describe('attachment directory session grants', () => {
           params: {
             cwd: contentDir,
             mcpServers: expect.any(Array),
-            additionalDirectories: [directory],
+            additionalDirectories: [directory, join(globalDir, 'chat-context', info.threadId)],
           },
         },
         {
@@ -15344,7 +15523,7 @@ describe('attachment directory session grants', () => {
             sessionId: 'sess-fixed',
             cwd: contentDir,
             mcpServers: expect.any(Array),
-            additionalDirectories: [directory],
+            additionalDirectories: [directory, join(globalDir, 'chat-context', info.threadId)],
           },
         },
       ]);
@@ -15399,7 +15578,7 @@ describe('attachment directory session grants', () => {
         .filter((call) => call.method === `session/${method}`);
       expect(reopened).toHaveLength(1);
       expect([...(reopened[0]?.params.additionalDirectories ?? [])].sort()).toEqual(
-        [earlierFolder, uploadsFolder].sort(),
+        [earlierFolder, uploadsFolder, join(globalDir, 'chat-context', info.threadId)].sort(),
       );
     },
     45_000,
@@ -15446,7 +15625,15 @@ describe('attachment directory session history', () => {
         .split('\n')
         .map((line) => JSON.parse(line));
       expect(calls.map((call) => call.method)).toEqual(['session/new', 'session/resume']);
-      for (const call of calls) expect(call.params).not.toHaveProperty('additionalDirectories');
+      const contextFolder = join(globalDir, 'chat-context', info.threadId);
+      if (origin === 'incapable') {
+        expect(calls[0]?.params).not.toHaveProperty('additionalDirectories');
+        expect(calls[1]?.params.additionalDirectories).toEqual([contextFolder]);
+      } else {
+        for (const call of calls) {
+          expect(call.params.additionalDirectories).toEqual([contextFolder]);
+        }
+      }
     },
     45_000,
   );
@@ -15466,11 +15653,13 @@ describe('attachment directory session history', () => {
     });
     await manager.init();
     const ids = [crypto.randomUUID(), crypto.randomUUID()];
+    const threads: { draftId: string; threadId: string }[] = [];
     for (const draftId of ids) {
       const info = await manager.createThread({
         agent: { source: 'custom', id: 'private-grants' },
         attachmentDraftId: draftId,
       });
+      threads.push({ draftId, threadId: info.threadId });
       await waitUntil(() => manager.getInfo(info.threadId)?.status === 'ready', 15_000, 'ready');
     }
     const calls = readFileSync(sessionLog, 'utf8')
@@ -15478,11 +15667,15 @@ describe('attachment directory session history', () => {
       .split('\n')
       .map((line) => JSON.parse(line));
     expect(calls.map((call) => call.params.additionalDirectories)).toEqual(
-      ids.map((id) => [join(globalDir, 'uploads', id)]),
+      threads.map(({ draftId, threadId }) => [
+        join(globalDir, 'uploads', draftId),
+        join(globalDir, 'chat-context', threadId),
+      ]),
     );
     expect(logs.some((entry) => entry.msg.includes('agent ready'))).toBe(true);
     for (const id of ids) expect(JSON.stringify(logs)).not.toContain(id);
     expect(JSON.stringify(logs)).not.toContain(join(globalDir, 'uploads'));
+    expect(JSON.stringify(logs)).not.toContain(join(globalDir, 'chat-context'));
   }, 45_000);
 });
 

@@ -105,6 +105,7 @@ export function asksQuestion(message: FirstMessage): boolean {
 }
 
 export function attachmentKey(part: AttachmentPart): string {
+  if (part.kind === 'comment-request') return `comment:${part.threadId}`;
   return 'path' in part && part.path !== undefined ? part.path : part.name;
 }
 
@@ -212,6 +213,13 @@ function inlineBytes(part: AttachmentPart) {
 function sameFile(held: AttachmentPart, sent: AttachmentPart): boolean {
   if (attachmentSourceRoot(held) !== attachmentSourceRoot(sent)) return false;
   if (attachmentKey(held) !== attachmentKey(sent)) return false;
+  if (held.kind === 'comment-request') {
+    return (
+      sent.kind === 'comment-request' &&
+      sent.threadId === held.threadId &&
+      sent.request.body === held.request.body
+    );
+  }
   const heldBytes = inlineBytes(held);
   if (heldBytes === null) return true;
   const sentBytes = inlineBytes(sent);

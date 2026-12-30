@@ -57,6 +57,7 @@ export function attachAcpThreadSocket(
         sendAcknowledgements: true,
         projectFiles: true,
         shownPage: true,
+        commentRequests: true,
         submissionScope: manager.submissionScope,
         repeatRefusedAfterDelete: true,
         earlyStart: true,
@@ -156,6 +157,7 @@ export function attachAcpThreadSocket(
               frame.clickLead,
               () => void subscribeTo(frame.op, frame.threadId, 0),
               frame.shownPage,
+              frame.shownAs,
             );
             send({ op: 'resumed', reqId: frame.reqId, info });
             await subscribeTo(frame.op, frame.threadId, 0);
@@ -208,7 +210,13 @@ export function attachAcpThreadSocket(
             return;
           }
           case 'steer': {
-            manager.steerPrompt(frame.threadId, frame.content, frame.attachments, frame.shownPage);
+            manager.steerPrompt(
+              frame.threadId,
+              frame.content,
+              frame.attachments,
+              frame.shownPage,
+              frame.shownAs,
+            );
             send({ op: 'message_accepted', reqId: frame.reqId });
             return;
           }

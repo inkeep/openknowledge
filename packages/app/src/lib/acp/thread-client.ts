@@ -654,6 +654,7 @@ export class AgentThreadClient {
     if (url === this.url && !(url === null && this.replacement !== null)) return;
     this.replacement = null;
     this.returning = false;
+    this.lastCommentRequestsSupport = false;
     this.teardownSocket();
     this.url = url;
     this.initialRosterIds = null;
@@ -676,9 +677,13 @@ export class AgentThreadClient {
 
   private readonly startedMs = Date.now();
   private lastStopAt = 0;
+  private lastCommentRequestsSupport = false;
   getLastStopAt = (): number => this.lastStopAt;
 
   getDeliversOpenFile = (): boolean => this.attachmentCapabilities()?.projectFiles === true;
+
+  getSupportsCommentRequests = (): boolean =>
+    this.attachmentCapabilities()?.commentRequests ?? this.lastCommentRequestsSupport;
 
   private attachmentCapabilities(): ThreadAttachmentCapabilities | null {
     const channel = this.channel.snapshot();
@@ -693,6 +698,9 @@ export class AgentThreadClient {
     const before = this.channel.snapshot();
     this.channel.send(event);
     const after = this.channel.snapshot();
+    if (after.kind === 'ready') {
+      this.lastCommentRequestsSupport = after.capabilities?.commentRequests === true;
+    }
     if (after === before) return;
     if (after.kind !== 'ready') this.newChat.channelClosed();
     else if (before.kind !== 'ready') this.newChat.channelReady();
@@ -1250,8 +1258,9 @@ export class AgentThreadClient {
     threadId: string,
     content: string,
     attachments?: readonly AttachmentPart[],
+    shownAs?: string,
   ): Promise<PromptReceipt> {
-    return this.confirmMessage('steer', threadId, content, attachments);
+    return this.confirmMessage('steer', threadId, content, attachments, shownAs);
   }
 
   private confirmMessage(
@@ -1762,6 +1771,7 @@ export class AgentThreadClient {
     prompt?: string,
     attachments?: readonly AttachmentPart[],
     clickedAt?: number,
+    shownAs?: string,
   ): Promise<ThreadInfo> {
     const requestedAt = performance.now();
     this.connectNow();
@@ -1810,6 +1820,7 @@ export class AgentThreadClient {
         ? {}
         : { clickLead: clickLeadAt({ clickedAt, requestedAt, sentAt }) }),
       prompt,
+      ...(shownAs === undefined ? {} : { shownAs }),
       ...(attachments !== undefined && attachments.length > 0 ? { attachments } : {}),
     });
     return promise;
@@ -2024,18 +2035,34 @@ export class AgentThreadClient {
     let outgoing = frame;
     if (carriesDraft && frame.attachments !== undefined) {
       const brainFiles = this.attachmentCapabilities()?.projectFiles === true;
-      const parts = brainFiles
-        ? frame.attachments
-        : frame.attachments.flatMap((part): AttachmentPart[] =>
-            part.kind !== 'project-file'
-              ? [part]
-              : part.open === true
-                ? []
-                : [{ kind: 'file', path: part.path, name: part.name }],
-          );
+      const supportsOutOfBandRefs = this.attachmentCapabilities()?.commentRequests === true;
+      const fallbackRefLines: string[] = [];
+      const parts = frame.attachments.flatMap((part): AttachmentPart[] => {
+        if (
+          !supportsOutOfBandRefs &&
+          (part.kind === 'project-file' || part.kind === 'folder') &&
+          part.refIndex !== undefined
+        ) {
+          const refLabel = part.kind === 'folder' ? 'Attached folder' : 'Attached file';
+          fallbackRefLines.push(`${refLabel} [${part.refIndex}]: ${part.path}`);
+        }
+        if (!brainFiles && part.kind === 'project-file') {
+          return part.open === true ? [] : [{ kind: 'file', path: part.path, name: part.name }];
+        }
+        if (
+          !supportsOutOfBandRefs &&
+          (part.kind === 'project-file' || part.kind === 'folder') &&
+          part.refIndex !== undefined
+        ) {
+          const { refIndex: _, ...plainPart } = part;
+          return [plainPart];
+        }
+        return [part];
+      });
+      const fallbackRefMarker = fallbackRefLines.join('\n');
       if (this.attachmentCapabilities()?.pathOnly !== true) {
         const attachments = parts.filter((part) => part.kind !== 'path');
-        const marker = attachmentPathLines(parts);
+        const marker = [attachmentPathLines(parts), fallbackRefMarker].filter(Boolean).join('\n\n');
         if (frame.op === 'prompt' || frame.op === 'steer') {
           outgoing = {
             ...frame,
@@ -2049,8 +2076,20 @@ export class AgentThreadClient {
             attachments,
           };
         }
-      } else if (!brainFiles) {
-        outgoing = { ...frame, attachments: parts };
+      } else if (!brainFiles || fallbackRefMarker !== '') {
+        if (frame.op === 'prompt' || frame.op === 'steer') {
+          outgoing = {
+            ...frame,
+            content: [frame.content, fallbackRefMarker].filter(Boolean).join('\n\n'),
+            attachments: parts,
+          };
+        } else {
+          outgoing = {
+            ...frame,
+            prompt: [frame.prompt, fallbackRefMarker].filter(Boolean).join('\n\n'),
+            attachments: parts,
+          };
+        }
       }
     }
     const shownPage =

@@ -1,5 +1,6 @@
 import {
   type AttachmentPart,
+  type CommentRequestAttachment,
   type ThreadInfo,
   type ThreadTabState,
   threadTabState,
@@ -70,6 +71,7 @@ export interface RequestBrain {
 
 interface ChatMessage {
   readonly text: string;
+  readonly shownAs?: string;
   readonly attachments: readonly AttachmentPart[] | undefined;
 }
 
@@ -264,33 +266,56 @@ async function launchAgent(
   );
   const passage = await readPassage(thread.id, documentPath, brain.readBinding);
   const position = thread.messages.findIndex((message) => message.id === request.id);
-  const message: ChatMessage = {
-    text: composeCommentRequestPrompt({
-      threadId: thread.id,
-      docTitle: (
-        brainSkillTabParts(documentPath) ?? tabParts(documentPath, pageExtensionOf(documentPath))
-      ).baseName,
-      docLink:
-        brain.cloudBrain === null
-          ? null
-          : thread.path === null
-            ? null
-            : documentLinkForCloudBrain(
-                DocumentPathSchema.parse(thread.path),
-                null,
-                brain.cloudBrain,
-                await loadCloudBrainDocumentLinkAddress(brain.cloudBrain),
-              ),
-      request: {
-        author: commentAuthorName(request),
-        body: requestWithoutAgent(request, agentId),
-      },
-      earlier: thread.messages.slice(0, Math.max(position, 0)).map(promptMessage),
-      passage: passage.prompt,
-    }),
-    attachments: passage.attachment === null ? undefined : [passage.attachment],
+  const docTitle = (
+    brainSkillTabParts(documentPath) ?? tabParts(documentPath, pageExtensionOf(documentPath))
+  ).baseName;
+  const docLink =
+    brain.cloudBrain === null
+      ? null
+      : thread.path === null
+        ? null
+        : documentLinkForCloudBrain(
+            DocumentPathSchema.parse(thread.path),
+            null,
+            brain.cloudBrain,
+            await loadCloudBrainDocumentLinkAddress(brain.cloudBrain),
+          );
+  const commentRequest = {
+    threadId: thread.id,
+    docTitle,
+    docLink,
+    request: {
+      author: commentAuthorName(request),
+      body: requestWithoutAgent(request, agentId),
+    },
+    earlier: thread.messages.slice(0, Math.max(position, 0)).map(promptMessage),
+    passage: passage.prompt,
   };
-  const chatRequest = { commentThreadId: thread.id, agentId, documentPath, message, requestedAt };
+  const buildMessage = (): ChatMessage =>
+    brain.client.getSupportsCommentRequests()
+      ? {
+          text: '',
+          shownAs: commentRequest.request.body || docTitle,
+          attachments: [
+            {
+              kind: 'comment-request',
+              name: documentPath.includes('.') ? documentPath : `${docTitle}.md`,
+              docPath: documentPath,
+              ...commentRequest,
+            } satisfies CommentRequestAttachment,
+          ],
+        }
+      : {
+          text: composeCommentRequestPrompt(commentRequest),
+          attachments: passage.attachment === null ? undefined : [passage.attachment],
+        };
+  const chatRequest = {
+    commentThreadId: thread.id,
+    agentId,
+    documentPath,
+    buildMessage,
+    requestedAt,
+  };
   let outcome = await deliver(brain.client, chatRequest);
   if (outcome.kind === 'capacity' && (await makeRoomForCommentChat(brain.client)))
     outcome = await deliver(brain.client, chatRequest);
@@ -383,19 +408,20 @@ async function deliver(
     commentThreadId,
     agentId,
     documentPath,
-    message,
+    buildMessage,
     requestedAt,
   }: {
     readonly commentThreadId: string;
     readonly agentId: string;
     readonly documentPath: string;
-    readonly message: ChatMessage;
+    readonly buildMessage: () => ChatMessage;
     readonly requestedAt: number;
   },
 ): Promise<LaunchOutcome> {
   let chat: ThreadInfo | undefined;
   try {
     const listed = await client.refreshThreads().catch(() => client.listThreads());
+    const message = buildMessage();
     chat = commentChatOf(listed, commentThreadId, agentId);
     const continued = chat === undefined ? null : await continueChat(client, chat, message);
     if (continued === 'not-sent') return { kind: 'failed' };
@@ -404,6 +430,7 @@ async function deliver(
       {
         agent: { source: 'registry', id: agentId },
         prompt: message.text,
+        ...(message.shownAs === undefined ? {} : { titleHint: message.shownAs }),
         ...(message.attachments !== undefined ? { attachments: message.attachments } : {}),
         documentPath,
         commentThreadId,
@@ -446,12 +473,23 @@ async function continueChat(
   if (opensNewChat(chat)) return null;
   if (chat.archived !== true) {
     const sinceSeq = Math.max(chat.lastSeq, client.getThread(chat.threadId)?.lastSeq ?? -1);
-    const receipt = await client.promptAndConfirm(chat.threadId, message.text, message.attachments);
+    const receipt = await client.promptAndConfirm(
+      chat.threadId,
+      message.text,
+      message.attachments,
+      message.shownAs,
+    );
     if (receipt.kind === 'not-sent') return 'not-sent';
     return receipt.kind === 'refused' ? null : { chatId: chat.threadId, sinceSeq };
   }
   try {
-    await client.resumeThread(chat.threadId, message.text, message.attachments);
+    await client.resumeThread(
+      chat.threadId,
+      message.text,
+      message.attachments,
+      undefined,
+      message.shownAs,
+    );
     return { chatId: chat.threadId, sinceSeq: chat.lastSeq };
   } catch (error) {
     if (error instanceof ThreadResumeError && error.code === 'resume-unsupported') return null;

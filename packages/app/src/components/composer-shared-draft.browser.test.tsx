@@ -15,7 +15,10 @@ import {
 import { CreatePromptComposer } from '@/components/empty-state/CreatePromptComposer';
 import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
 import { TerminalLaunchProvider } from '@/components/handoff/TerminalLaunchContext';
-import { subscribeToAgentThreadLaunchRequests } from '@/components/handoff/thread-launch-events';
+import {
+  type AgentThreadLaunchDetail,
+  subscribeToAgentThreadLaunchRequests,
+} from '@/components/handoff/thread-launch-events';
 import { PageListProvider } from '@/components/PageListContext';
 import { publishSelectionContext } from '@/editor/selection-context';
 import { createChatLaunches } from '@/lib/acp/chat-launch';
@@ -708,10 +711,19 @@ describe('a question about a quoted passage', () => {
     });
   }
 
-  function recordPrompts() {
-    const prompts: (string | null)[] = [];
-    onTestFinished(subscribeToAgentThreadLaunchRequests(({ prompt }) => prompts.push(prompt)));
-    return prompts;
+  function recordLaunches() {
+    const launches: AgentThreadLaunchDetail[] = [];
+    onTestFinished(subscribeToAgentThreadLaunchRequests((launch) => launches.push(launch)));
+    return launches;
+  }
+
+  function passageFromNotes(data: string) {
+    return expect.objectContaining({
+      kind: 'blob',
+      textPayload: true,
+      data,
+      source: expect.objectContaining({ docName: 'notes.md' }),
+    });
   }
 
   test.for([
@@ -730,7 +742,7 @@ describe('a question about a quoted passage', () => {
       place: { folderPath: 'plans' },
     },
   ] as const)(
-    'reload $where sends the original $surface passage as text, with the pages gathered for it',
+    'reload $where attaches the original $surface passage, with the pages gathered for it',
     async ({ surface, passage, label, place }) => {
       saveStickyAgent(IN_APP_THREAD_ID);
       publishSelectionContext('notes.md', surface, {
@@ -761,12 +773,13 @@ describe('a question about a quoted passage', () => {
       await expect
         .element(page.getByTestId('composer-selection-preview'))
         .toMatchTextContent(passage.split('\n').join(' '));
-      const prompts = recordPrompts();
+      const launches = recordLaunches();
       await bar.click();
       await userEvent.keyboard('{Enter}');
-      await expect.poll(() => prompts[0]).toContain(passage);
-      expect(prompts[0]).toContain('@notes.md');
-      expect(prompts[0]).toContain('@calendar.md');
+      await expect.poll(() => launches).toHaveLength(1);
+      expect(launches[0]?.attachments).toEqual([passageFromNotes(passage)]);
+      expect(launches[0]?.prompt).toContain('@notes.md');
+      expect(launches[0]?.prompt).toContain('@calendar.md');
       act(() => accept[0]?.());
       await expect.poll(() => written(bar)).toBe('');
       restored.unmount();
@@ -820,12 +833,13 @@ describe('a question about a quoted passage', () => {
 
     show(<BottomComposer documentPath="map.md" />);
     await expect.element(bar).toMatchTextContent('Translate');
-    const prompts = recordPrompts();
+    const launches = recordLaunches();
     await bar.click();
     await userEvent.keyboard('{Enter}');
-    await expect.poll(() => prompts[0]).toContain('The gate closes at dusk.');
-    expect(prompts[0]).toContain('@notes.md');
-    expect(prompts[0]).not.toContain('map.md');
+    await expect.poll(() => launches).toHaveLength(1);
+    expect(launches[0]?.attachments).toEqual([passageFromNotes('The gate closes at dusk.')]);
+    expect(launches[0]?.prompt).toContain('@notes.md');
+    expect(launches[0]?.prompt).not.toContain('map.md');
     act(() => accept[0]?.());
     await expect.element(quote).not.toBeInTheDocument();
     expect(notes.elements()).toEqual([]);
@@ -864,14 +878,15 @@ describe('a question about a quoted passage', () => {
     first.unmount();
     publishSelectionContext('notes.md', 'wysiwyg', null);
 
-    const prompts = recordPrompts();
+    const launches = recordLaunches();
     show(<CreatePromptComposer scenario="existing-repo" />);
     await newTab.click();
     await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Translate{Enter}');
-    await expect.poll(() => prompts).toHaveLength(1);
-    expect(prompts[0]).toContain('Translate');
-    expect(prompts[0]).not.toContain('The gate closes at dusk.');
-    expect(prompts[0]).not.toContain('notes.md');
+    await expect.poll(() => launches).toHaveLength(1);
+    expect(launches[0]?.prompt).toContain('Translate');
+    expect(launches[0]?.prompt).not.toContain('The gate closes at dusk.');
+    expect(launches[0]?.attachments ?? []).toEqual([]);
+    expect(launches[0]?.prompt).not.toContain('notes.md');
 
     act(() => decline[0]?.());
     act(() => accept[1]?.());

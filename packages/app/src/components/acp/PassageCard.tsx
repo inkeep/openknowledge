@@ -20,7 +20,7 @@ type PassageCardProps = {
   readonly passage: PassageAttachment;
   readonly testId: string;
 } & (
-  | { readonly placement: 'composer'; readonly onRemove: () => void }
+  | { readonly placement: 'composer'; readonly onRemove: () => void; readonly removeLabel?: string }
   | { readonly placement: 'message' }
 );
 
@@ -121,7 +121,7 @@ export function PassageCard(props: PassageCardProps): ReactNode {
             event.stopPropagation();
             props.onRemove();
           }}
-          aria-label={t`Remove the passage from ${docLabel}`}
+          aria-label={props.removeLabel ?? t`Remove the passage from ${docLabel}`}
           className="absolute top-0.5 end-0.5 size-5 rounded-full border border-border bg-background/80 p-0 shadow-sm opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
           data-testid={`${testId}-remove`}
         >

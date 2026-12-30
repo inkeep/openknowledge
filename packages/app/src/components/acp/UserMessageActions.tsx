@@ -28,7 +28,7 @@ import {
   ComposerMentionInput,
   type ComposerMentionInputHandle,
 } from '@/editor/ComposerMentionInput';
-import { composerDocOf } from '@/editor/composer-mention/composer-doc';
+import { composerDocOf, readComposerPromptDoc } from '@/editor/composer-mention/composer-doc';
 import { useEnabledOverrides } from '@/lib/acp/enabled-agents';
 import { enabledThreadAgents } from '@/lib/acp/launcher-selection';
 import { asksAboutPassage, type PassageAttachment } from '@/lib/acp/passage-attachment';
@@ -170,7 +170,12 @@ export function UserMessageEditor({
   currentAgent: { source: 'registry' | 'custom'; id: string; name: string; iconUrl?: string };
   canSendHere: boolean;
   onCancel: () => void;
-  onSend: (text: string, target: ResendTarget, chips: readonly AttachmentPart[]) => Promise<void>;
+  onSend: (
+    text: string,
+    target: ResendTarget,
+    chips: readonly AttachmentPart[],
+    shownAs?: string,
+  ) => Promise<void>;
 }): ReactNode {
   const { t } = useLingui();
   const mentionRecency = use(MentionRecencyContext);
@@ -183,7 +188,7 @@ export function UserMessageEditor({
   const [draft] = useState(draftSlot);
 
   const [saved] = useState(() => draft?.drafts.get(draft.key));
-  const [initialDoc] = useState(() => saved?.doc ?? composerDocOf(initialText));
+  const [initialDoc] = useState(() => saved?.doc ?? composerDocOf(initialText, initialAttachments));
   const [attachments, setAttachments] = useState(saved?.attachments ?? initialAttachments);
   const removeAttachment = (index: number) => {
     const remaining = attachments.filter((_, i) => i !== index);
@@ -199,12 +204,38 @@ export function UserMessageEditor({
 
   const send = (target: ResendTarget): void => {
     if (sending) return;
-    const content = fieldRef.current?.getContent();
+    const rawDoc = fieldRef.current?.getDoc() ?? null;
+    const content =
+      rawDoc === null ? fieldRef.current?.getContent() : readComposerPromptDoc(rawDoc);
     const next = content?.instruction.trim() ?? '';
     if (next === '') return;
     setSending(true);
-    const parts = [...attachments, ...(content?.attachments ?? [])];
-    void onSend(next, target, parts).finally(() => setSending(false));
+    const inlineParts = content?.attachments ?? [];
+    const inlineByKey = new Map<string, AttachmentPart>();
+    for (const part of inlineParts) {
+      inlineByKey.set(`${part.kind}\0${part.path}`, part);
+    }
+    const consumedKeys = new Set<string>();
+    const mergedChips = attachments.map((part): AttachmentPart => {
+      if (part.kind !== 'project-file' && part.kind !== 'folder') return part;
+      const key = `${part.kind}\0${part.path}`;
+      const inline = inlineByKey.get(key);
+      if (inline !== undefined) {
+        consumedKeys.add(key);
+        return inline;
+      }
+      if (part.refIndex !== undefined) {
+        const { refIndex: _, ...unnumbered } = part;
+        return unnumbered;
+      }
+      return part;
+    });
+    const extraInline = inlineParts.filter(
+      (part) => !consumedKeys.has(`${part.kind}\0${part.path}`),
+    );
+    const parts = [...mergedChips, ...extraInline];
+    const shownAs = content !== undefined && 'titleHint' in content ? content.titleHint : undefined;
+    void onSend(next, target, parts, shownAs).finally(() => setSending(false));
   };
 
   const sendHere = (): void => {

@@ -9,7 +9,12 @@ import type {
   StopReason,
   ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
-import type { ComposeSelection } from '../handoff/prompt-composer.ts';
+import type {
+  CommentRequestMessage,
+  CommentRequestPassage,
+  CommentRequestPromptInput,
+  ComposeSelection,
+} from '../handoff/prompt-composer.ts';
 import { IdempotencyKeySchema } from '../resource-ids.ts';
 import type { ElicitationContent, ElicitationField } from './elicitation.ts';
 import {
@@ -271,6 +276,7 @@ export type ThreadAttachmentCapabilities = {
   readonly sendAcknowledgements?: true;
   readonly projectFiles?: true;
   readonly shownPage?: true;
+  readonly commentRequests?: true;
   readonly submissionScope?: string;
   readonly repeatRefusedAfterDelete?: true;
   readonly earlyStart?: true;
@@ -279,6 +285,17 @@ export type ThreadAttachmentCapabilities = {
 export interface ShownPage {
   readonly path: string;
   readonly version: string;
+}
+
+export interface CommentRequestAttachment extends CommentRequestPromptInput {
+  readonly kind: 'comment-request';
+  readonly name: string;
+  readonly path?: undefined;
+  readonly docPath: string;
+}
+
+export function isCommentRequestAttachment(part: AttachmentPart): part is CommentRequestAttachment {
+  return part.kind === 'comment-request';
 }
 
 export type AttachmentPart =
@@ -300,12 +317,14 @@ export type AttachmentPart =
       readonly kind: 'folder';
       readonly path: string;
       readonly name: string;
+      readonly refIndex?: number;
     }
   | {
       readonly kind: 'project-file';
       readonly path: string;
       readonly name: string;
       readonly open?: true;
+      readonly refIndex?: number;
     }
   | {
       readonly kind: 'image';
@@ -327,7 +346,8 @@ export type AttachmentPart =
       readonly source?: AttachmentSource;
       readonly note?: string;
       readonly noteMentions?: readonly PassageNoteMention[];
-    };
+    }
+  | CommentRequestAttachment;
 
 export const THREAD_DOCUMENT_PATH = 'docName';
 
@@ -636,6 +656,7 @@ export type ThreadClientFrame =
       threadId: string;
       reqId: string;
       content: string;
+      shownAs?: string;
       attachments?: readonly AttachmentPart[];
       shownPage?: ShownPage;
     }
@@ -730,6 +751,7 @@ export type ThreadClientFrame =
       reqId: string;
       clickLead?: ThreadClickLead;
       prompt?: string;
+      shownAs?: string;
       attachments?: readonly AttachmentPart[];
       shownPage?: ShownPage;
     }
@@ -895,9 +917,20 @@ function isValidAttachmentPartArray(value: unknown): value is readonly Attachmen
       if (!isNonNegativeSafeInteger(p.sizeBytes)) return false;
     } else if (p.kind === 'file' || p.kind === 'folder') {
       if (typeof p.path !== 'string' || typeof p.name !== 'string') return false;
+      if (
+        p.kind === 'folder' &&
+        p.refIndex !== undefined &&
+        (typeof p.refIndex !== 'number' || !Number.isSafeInteger(p.refIndex) || p.refIndex < 1)
+      )
+        return false;
     } else if (p.kind === 'project-file') {
       if (typeof p.path !== 'string' || p.path === '' || typeof p.name !== 'string') return false;
       if (p.open !== undefined && p.open !== true) return false;
+      if (
+        p.refIndex !== undefined &&
+        (typeof p.refIndex !== 'number' || !Number.isSafeInteger(p.refIndex) || p.refIndex < 1)
+      )
+        return false;
     } else if (p.kind === 'image') {
       if (
         typeof p.data !== 'string' ||
@@ -931,11 +964,54 @@ function isValidAttachmentPartArray(value: unknown): value is readonly Attachmen
       ) {
         return false;
       }
+    } else if (p.kind === 'comment-request') {
+      if (!isValidCommentRequestAttachment(p)) return false;
     } else {
       return false;
     }
   }
   return true;
+}
+
+function isValidCommentRequestMessage(value: unknown): value is CommentRequestMessage {
+  if (typeof value !== 'object' || value === null) return false;
+  const message = value as Record<string, unknown>;
+  return (
+    (message.author === null || typeof message.author === 'string') &&
+    typeof message.body === 'string'
+  );
+}
+
+function isValidCommentRequestPassage(value: unknown): value is CommentRequestPassage {
+  if (typeof value !== 'object' || value === null) return false;
+  const passage = value as Record<string, unknown>;
+  switch (passage.kind) {
+    case 'current':
+      return typeof passage.text === 'string';
+    case 'lost':
+    case 'none':
+    case 'unread':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function isValidCommentRequestAttachment(p: Record<string, unknown>): boolean {
+  if (
+    typeof p.name !== 'string' ||
+    p.path !== undefined ||
+    typeof p.threadId !== 'string' ||
+    p.threadId === '' ||
+    typeof p.docPath !== 'string' ||
+    p.docPath === '' ||
+    typeof p.docTitle !== 'string' ||
+    (p.docLink !== null && typeof p.docLink !== 'string')
+  )
+    return false;
+  if (!isValidCommentRequestMessage(p.request)) return false;
+  if (!Array.isArray(p.earlier) || !p.earlier.every(isValidCommentRequestMessage)) return false;
+  return isValidCommentRequestPassage(p.passage);
 }
 
 function isValidAttachmentSource(value: unknown): value is AttachmentSource {
@@ -1068,6 +1144,7 @@ export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
     case 'steer': {
       if (!str('threadId') || !str('reqId')) return null;
       if (typeof frame.content !== 'string') return null;
+      if (frame.shownAs !== undefined && typeof frame.shownAs !== 'string') return null;
       if (!isValidAttachmentPartArray(frame.attachments)) return null;
       const hasAttachments = Array.isArray(frame.attachments) && frame.attachments.length > 0;
       if (frame.content === '' && !hasAttachments) return null;
@@ -1145,6 +1222,7 @@ export function parseThreadClientFrame(raw: string): ThreadClientFrame | null {
     case 'resume':
       if (!str('threadId') || !str('reqId')) return null;
       if (frame.prompt !== undefined && typeof frame.prompt !== 'string') return null;
+      if (frame.shownAs !== undefined && typeof frame.shownAs !== 'string') return null;
       if (!isValidAttachmentPartArray(frame.attachments)) return null;
       keepReadableClickLead(frame);
       keepReadableShownPage(frame);

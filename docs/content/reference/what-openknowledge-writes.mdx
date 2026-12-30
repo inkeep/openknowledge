@@ -189,10 +189,11 @@ Use [**Start at login**](./configuration.mdx#start-at-login) to choose what open
 | `agent-sessions/workspaces/` | Chat and terminal working folders, temporary skills, a copy of the discovery skill for chats in a brain's folder, launch logs and a fingerprint of each brain's agent config files (in a Cloud brain, leaving out those Cloud never syncs), used to name the ones that changed since the last chat. |
 | `agent-host/after-update.json` | Brains whose stopped chats continue after an update relaunch. Removed once they start. |
 | `uploads/`, `attachment-staging/` | Local copies of files attached to chats. Attaching a file doesn't upload it to a cloud brain. |
+| `chat-context/` | Per-chat context files holding quoted passages, comments, attached file text, paths of pages, folders, or images whose paths contain `@` or `$`, and mentioned people's display names and user IDs when a name could be parsed as a path or mention trigger, sent out of band to in-app agents. If the home folder path contains `@` or `$` and a clean system temp folder is available, a private temporary directory under the system temp folder is used; if the home folder cannot be written, the brain's local state folder is used instead. |
 
 On macOS and Linux, signed-in chats and terminals use short-lived tokens in temporary `sign-in.json` files. The app removes them when the session ends. Don't share these files.
 
-Deleting a chat normally removes its attachment folder. OpenKnowledge also cleans up unsent drafts after 24 hours and inactive chat folders after 30 days. Files agents put directly in `uploads/` can remain.
+Deleting a chat normally removes its attachment folder and `chat-context/` folder (including any fallback folder recorded on the chat). OpenKnowledge also cleans up unsent drafts after 24 hours, inactive chat folders after 30 days, and orphaned `chat-context/` folders under the home or brain local state folder older than 24 hours on startup (temp fallback folders are removed when their chat is deleted). Files agents put directly in `uploads/` can remain.
 
 </PublicOnly>
 

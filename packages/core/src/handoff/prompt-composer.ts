@@ -440,10 +440,98 @@ function fitInstructionToBudget(
   return fitInstruction(compose, instruction, target, transport);
 }
 
+export function hasPromptExpansionTrigger(value: string): boolean {
+  return value.includes('@') || value.includes('$');
+}
+
+const SAFE_LOCATOR_MIN_CHARS = 12;
+
+function safeSelectionLocator(selectionMarkdown: string): {
+  readonly kind: 'begins' | 'includes';
+  readonly text: string;
+} | null {
+  const firstLine = buildLocusAnchor(selectionMarkdown);
+  const firstTrigger = firstLine.search(/[@$]/);
+  if (firstTrigger === -1 && firstLine.trim().length >= SAFE_LOCATOR_MIN_CHARS) {
+    return { kind: 'begins', text: firstLine };
+  }
+  const cleanPrefix = firstTrigger > 0 ? firstLine.slice(0, firstTrigger).trimEnd() : '';
+  if (cleanPrefix.trim().length >= SAFE_LOCATOR_MIN_CHARS) {
+    return { kind: 'begins', text: cleanPrefix };
+  }
+  for (const rawLine of selectionMarkdown.split('\n')) {
+    const candidate = Array.from(rawLine.trimStart())
+      .slice(0, LOCUS_ANCHOR_MAX_CHARS)
+      .join('')
+      .trimEnd();
+    if (
+      !hasPromptExpansionTrigger(candidate) &&
+      candidate.trim().length >= SAFE_LOCATOR_MIN_CHARS
+    ) {
+      return { kind: 'includes', text: candidate };
+    }
+  }
+  return null;
+}
+
+function buildSafeLocatorBlock(
+  kind: 'begins' | 'includes',
+  text: string,
+  safeDocPath: string,
+  route: BrainReadRoute,
+): string {
+  const lead = kind === 'begins' ? LOCUS_SELECTION_LEAD : INCLUDES_SELECTION_LEAD;
+  const fence = fenceFor(text);
+  return [
+    lead,
+    '',
+    fence,
+    text,
+    fence,
+    '',
+    `Read the full passage from @${safeDocPath} ${readRouteFor(route)} before editing.`,
+  ].join('\n');
+}
+
+function safeSelectionSegment(
+  selectionMarkdown: string,
+  safeDocPath: string,
+  route: BrainReadRoute,
+): string {
+  const locator = safeSelectionLocator(selectionMarkdown);
+  if (locator === null) {
+    return `Read the selected passage from @${safeDocPath} ${readRouteFor(route)} before editing.`;
+  }
+  return buildSafeLocatorBlock(locator.kind, locator.text, safeDocPath, route);
+}
+
+function composeSafeSelectionLocus(
+  safePath: string,
+  instruction: string,
+  selectionMarkdown: string,
+  route: BrainReadRoute,
+): string {
+  return [
+    selectionLead(safePath),
+    '',
+    ...instructionLines(instruction),
+    safeSelectionSegment(selectionMarkdown, safePath, route),
+  ].join('\n');
+}
+
 export function composeSelectionPrompt(input: SelectionPromptInput): string {
   const safePath = sanitizePathForAtMention(input.relativePath);
   const transport = input.transport ?? 'url';
   const route = input.route ?? MCP_ROUTE;
+  if (hasPromptExpansionTrigger(input.selectionMarkdown)) {
+    const fittedInstruction = fitInstructionToBudget(
+      input.instruction,
+      input.target,
+      (instr) => composeSafeSelectionLocus(safePath, instr, input.selectionMarkdown, route),
+      transport,
+    );
+    return composeSafeSelectionLocus(safePath, fittedInstruction, input.selectionMarkdown, route);
+  }
   const inline = composeInline(safePath, input.instruction, input.selectionMarkdown);
   if (
     promptTransportLength(inline, input.target, transport) <=
@@ -587,12 +675,16 @@ export function replaceRequest(
 const MENTIONS_LEAD = 'Also reference:';
 const INLINE_SELECTION_LEAD = 'Here is the passage:';
 const LOCUS_SELECTION_LEAD = 'The passage begins:';
+const INCLUDES_SELECTION_LEAD = 'The passage includes:';
 const LINES_SELECTION_LEAD = 'The selected passage is';
 
 export function promptCarriesSelection(prompt: string): boolean {
-  return [INLINE_SELECTION_LEAD, LOCUS_SELECTION_LEAD, LINES_SELECTION_LEAD].some((lead) =>
-    prompt.includes(`\n\n${lead}`),
-  );
+  return [
+    INLINE_SELECTION_LEAD,
+    LOCUS_SELECTION_LEAD,
+    INCLUDES_SELECTION_LEAD,
+    LINES_SELECTION_LEAD,
+  ].some((lead) => prompt.includes(`\n\n${lead}`));
 }
 
 export function composeSelectionToCopy(
@@ -687,6 +779,9 @@ function selectionSegments(
   if (selection.kind === 'lines') {
     return [linesSelectionSegment(selection.startLine, selection.endLine, safeDocPath, route)];
   }
+  if (hasPromptExpansionTrigger(selection.markdown)) {
+    return [safeSelectionSegment(selection.markdown, safeDocPath, route)];
+  }
   const locus = locusSelectionSegment(selection.markdown, safeDocPath, route);
   return selection.kind === 'anchor'
     ? [locus]
@@ -723,6 +818,16 @@ function assembleDocSelectionPrompt(
   }
 
   if (selection.kind === 'lines') return compose(instruction, '');
+  if (hasPromptExpansionTrigger(selection.markdown)) {
+    const locator = safeSelectionLocator(selection.markdown);
+    if (locator === null) return compose(instruction, '');
+    const withSafeWords = (words: string): string =>
+      compose(instruction, buildSafeLocatorBlock(locator.kind, words, safeDocPath, route));
+    const firstSafeWords = fitInstruction(withSafeWords, locator.text, target, transport);
+    return firstSafeWords.length < LOCUS_ANCHOR_MIN_CHARS
+      ? compose(instruction, '')
+      : withSafeWords(firstSafeWords);
+  }
   const withFirstWords = (words: string): string =>
     compose(instruction, locusSelectionSegment(words, safeDocPath, route));
   const firstWords = fitInstruction(
@@ -817,10 +922,11 @@ function commentRequestPassage(passage: CommentRequestPassage): string {
 
 export function composeCommentRequestPrompt(input: CommentRequestPromptInput): string {
   const threadId = sanitizePathForPrompt(input.threadId);
+  const asker = commentAuthor(input.request).replace(/^\//, '_');
   const docTitle = `"${sanitizePathForPrompt(input.docTitle)}"`;
   const where = input.docLink === null ? docTitle : `${docTitle} (${input.docLink})`;
   const lines: string[] = [
-    `${commentAuthor(input.request)} asked you in a comment on ${where}:`,
+    `${asker} asked you in a comment on ${where}:`,
     '',
     blockquote(input.request.body.trim()),
     '',

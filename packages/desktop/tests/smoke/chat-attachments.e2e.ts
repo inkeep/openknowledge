@@ -22,6 +22,7 @@ import {
   ATTACHMENT_AGENT_ID,
   attachmentReceipts,
   dropPathFile,
+  isChatContextGrant,
   pasteNativeFile,
   pasteScreenshot,
   preservingClipboard,
@@ -146,7 +147,9 @@ function prompts(receiptPath: string) {
 }
 
 function grantOfNewestSession(receiptPath: string): string {
-  const grant = sessionsStarted(receiptPath).at(-1)?.params.additionalDirectories ?? [];
+  const grant = (sessionsStarted(receiptPath).at(-1)?.params.additionalDirectories ?? []).filter(
+    (directory) => !isChatContextGrant(directory),
+  );
   const [directory] = grant;
   if (grant.length !== 1 || directory === undefined)
     throw new Error(`The newest agent session has ${grant.length} attachment directories`);
@@ -314,7 +317,10 @@ test.describe('Desktop chat attachments', () => {
       const reestablished = attachmentReceipts(seeded.receiptPath)
         .slice(receiptsBefore)
         .findLast(({ method }) => method !== 'session/prompt');
-      expect(reestablished?.params.additionalDirectories).toEqual([directory]);
+      const reestablishedDirs = (reestablished?.params.additionalDirectories ?? []).filter(
+        (dir) => !isChatContextGrant(dir),
+      );
+      expect(reestablishedDirs).toEqual([directory]);
       const copy = stagedCopyIn(directory, delivered?.params.prompt?.[0]?.text);
       expect(readFileSync(copy)).toEqual(Buffer.from(later.bytes));
     });

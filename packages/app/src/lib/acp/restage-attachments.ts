@@ -86,7 +86,7 @@ export async function restageAttachments(
   const restaged: AttachmentPart[] = [];
   for (const part of attachments) {
     const path = stagedPath(part);
-    if (path === undefined) {
+    if (part.kind === 'comment-request' || path === undefined) {
       restaged.push(part);
       continue;
     }

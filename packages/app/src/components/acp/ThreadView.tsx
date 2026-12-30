@@ -3,6 +3,7 @@ import { deriveAgentPosture } from '@inkeep/openknowledge-core/acp/agent-posture
 import {
   type AttachmentPart,
   exitStderrWindow,
+  isCommentRequestAttachment,
   type QueuedMessage,
   type SessionConfigOption,
   type SteerMessage,
@@ -159,7 +160,11 @@ import {
   openFilePath,
   withOpenFile,
 } from '@/lib/acp/open-file-attachment';
-import { isPassageAttachment, outgoingMessage } from '@/lib/acp/passage-attachment';
+import {
+  commentPassageAttachment,
+  isPassageAttachment,
+  outgoingMessage,
+} from '@/lib/acp/passage-attachment';
 import { shownPrintedOutput } from '@/lib/acp/printed-output';
 import { removedOpenFile, saveRemovedOpenFile } from '@/lib/acp/removed-open-files';
 import {
@@ -1456,18 +1461,33 @@ export function ThreadView({
       const parts = [...(content?.attachments ?? []), ...ready];
       if (text === '' && parts.length === 0) return;
       sendComposer({ kind: 'draft-dispatched', draftKey });
-      const message = outgoingMessage(text, parts);
-      const outgoing = withOpenFile(message.attachments, openFile);
-      const receipt = await client.steerAndConfirm(
-        info.threadId,
-        message.text,
-        outgoing.length > 0 ? outgoing : undefined,
+      const supportsCommentRequests = parts.some(isCommentRequestAttachment)
+        ? client.getSupportsCommentRequests()
+        : undefined;
+      const message = outgoingMessage(
+        text,
+        parts,
+        supportsCommentRequests === undefined ? undefined : { supportsCommentRequests },
       );
+      const outgoing = withOpenFile(message.attachments, openFile);
+      const receipt =
+        message.shownAs === undefined
+          ? await client.steerAndConfirm(
+              info.threadId,
+              message.text,
+              outgoing.length > 0 ? outgoing : undefined,
+            )
+          : await client.steerAndConfirm(
+              info.threadId,
+              message.text,
+              outgoing.length > 0 ? outgoing : undefined,
+              message.shownAs,
+            );
       if (receipt.kind !== 'accepted') {
         sendComposer({
           kind: 'message-not-sent',
           notSent: receipt,
-          payloadKey: sentPayloadKey(message.text, message.attachments),
+          payloadKey: sentPayloadKey(message.text, message.attachments, message.shownAs),
         });
         return;
       }
@@ -1585,13 +1605,18 @@ export function ThreadView({
     text?: string,
     failureText: string | null = null,
     attachments?: readonly AttachmentPart[],
+    shownAs?: string,
   ): Promise<boolean> => {
     const clickedAt = clickStamp();
     if (sendRecovery({ kind: 'resume-requested', prompt: failureText }) === null) {
       return Promise.resolve(false);
     }
     scrollApiRef.current?.scrollToEnd();
-    return client.resumeThread(info.threadId, text, attachments, clickedAt).then(
+    const resumed =
+      shownAs === undefined
+        ? client.resumeThread(info.threadId, text, attachments, clickedAt)
+        : client.resumeThread(info.threadId, text, attachments, clickedAt, shownAs);
+    return resumed.then(
       () => {
         sendRecovery({ kind: 'resume-succeeded' });
         return true;
@@ -1645,7 +1670,7 @@ export function ThreadView({
         return true;
       });
     }
-    return resumeThreadNow(text, failureText, parts).then((resumed) => {
+    return resumeThreadNow(text, failureText, parts, shownAs).then((resumed) => {
       if (resumed) followAgentOnSend(visit);
       return resumed;
     });
@@ -1784,17 +1809,34 @@ export function ThreadView({
     text: string,
     target: ResendTarget,
     attachments: readonly AttachmentPart[],
+    shownAs?: string,
   ): Promise<boolean> => {
+    const supportsCommentRequests = attachments.some(isCommentRequestAttachment)
+      ? client.getSupportsCommentRequests()
+      : undefined;
+    const message = outgoingMessage(
+      text,
+      attachments,
+      supportsCommentRequests === undefined ? undefined : { supportsCommentRequests },
+    );
+    const visibleAs = message.shownAs ?? shownAs;
     if (target.kind === 'this-thread') {
-      return sendText(activeVisit.current, text, null, attachments);
+      return sendText(
+        activeVisit.current,
+        message.text,
+        null,
+        message.attachments,
+        visibleAs === undefined ? undefined : { shownAs: visibleAs },
+      );
     }
     const launched = await launchChat({
       owner: { brain: draftBrain, client },
       agent: { source: target.agent.source, id: target.agent.id },
       agentName: target.agent.name,
       entryPoint: 'thread-view',
-      prompt: text,
-      attachments: attachments,
+      prompt: message.text,
+      ...(visibleAs === undefined ? {} : { titleHint: visibleAs }),
+      attachments: message.attachments,
     });
     return launched.kind === 'started';
   };
@@ -1873,15 +1915,23 @@ export function ThreadView({
       if (text === '' && parts.length === 0) return 'empty';
       if (only === undefined) heldSend.current = null;
       sendComposer({ kind: 'draft-dispatched', draftKey });
-      const message = outgoingMessage(text, parts);
+      const supportsCommentRequests = parts.some(isCommentRequestAttachment)
+        ? client.getSupportsCommentRequests()
+        : undefined;
+      const message = outgoingMessage(
+        text,
+        parts,
+        supportsCommentRequests === undefined ? undefined : { supportsCommentRequests },
+      );
       if (
         !(await sendText(
           visit,
           message.text,
-          message.text,
+          message.shownAs ?? message.text,
           withOpenFile(message.attachments, openFile),
           {
-            payloadKey: sentPayloadKey(message.text, message.attachments),
+            ...(message.shownAs === undefined ? {} : { shownAs: message.shownAs }),
+            payloadKey: sentPayloadKey(message.text, message.attachments, message.shownAs),
           },
         ))
       )
@@ -3744,6 +3794,7 @@ function ThreadItem({
     text: string,
     target: ResendTarget,
     attachments: readonly AttachmentPart[],
+    shownAs?: string,
   ) => Promise<boolean>;
   canSendHere: boolean;
   isLatestUserTurn: boolean;
@@ -4497,6 +4548,7 @@ function MessageBubble({
       text: string,
       target: ResendTarget,
       attachments: readonly AttachmentPart[],
+      shownAs?: string,
     ) => Promise<boolean>;
     canSendHere: boolean;
   };
@@ -4572,10 +4624,9 @@ function MessageBubble({
             currentAgent={editor.agent}
             canSendHere={editor.canSendHere}
             onCancel={() => closeEditor(true)}
-            onSend={async (text, target, chips) => {
+            onSend={async (text, target, chips, shownAs) => {
               const session = editSession.current;
-              const message = outgoingMessage(text, chips);
-              if (!(await editor.onResend(message.text, target, message.attachments))) return;
+              if (!(await editor.onResend(text, target, chips, shownAs))) return;
               if (editSession.current !== session) return;
               closeEditor(target.kind === 'this-thread');
             }}
@@ -4735,6 +4786,46 @@ function UserMessageAttachments({
                 draggable={false}
               />
             </Button>
+          );
+        }
+        if (isCommentRequestAttachment(attachment)) {
+          if (attachment.passage.kind === 'current') {
+            return (
+              <PassageCard
+                key={key}
+                passage={commentPassageAttachment(attachment.docPath, attachment.passage.text)}
+                placement="message"
+                testId="agent-thread-user-message-passage"
+              />
+            );
+          }
+          const parsedPath =
+            attachment.docPath !== '' ? DocumentPathSchema.safeParse(attachment.docPath) : null;
+          const docPath = parsedPath?.success ? parsedPath.data : null;
+          const documentPath = docPath === null ? undefined : documentIndex?.listedPath(docPath);
+          const chipLabel = escapeNameForDisplay(attachment.docTitle || attachment.docPath);
+          if (docPath !== null && documentPath !== undefined) {
+            return (
+              <a
+                key={key}
+                href={placeIsLive ? routeHref(hashFromDocPath(docPath)) : hashFromDocPath(docPath)}
+                className="composer-mention-chip text-primary-on-tint! underline decoration-primary/40 underline-offset-2 hover:decoration-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title={t`Open ${documentPath}`}
+                data-attachment-kind="comment-request"
+              >
+                <span className="composer-mention-label">{chipLabel}</span>
+              </a>
+            );
+          }
+          return (
+            <span
+              key={key}
+              className="composer-mention-chip"
+              title={escapeNameForDisplay(attachment.docPath)}
+              data-attachment-kind="comment-request"
+            >
+              <span className="composer-mention-label">{chipLabel}</span>
+            </span>
           );
         }
         if (isPassageAttachment(attachment)) {
