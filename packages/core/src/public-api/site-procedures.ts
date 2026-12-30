@@ -57,7 +57,7 @@ const SitePageSchema = z
     title: z.string().meta({ description: 'Page title at the last publish.' }),
     status: responseEnum(SITE_PAGE_STATUSES, {
       description:
-        '`publishing` (a build or rebuild is running), `published` (last confirmed live at `url`, even if a rebuild failed; not rechecked), `failed` (build failed with no live copy), `unpublished` (removed from publication) or `taken_down` (withdrawn).',
+        '`publishing` (a build or rebuild is running), `published` (last confirmed live at `url`, even if a rebuild failed; not rechecked), `failed` (no confirmed live copy), `unpublished` (removed from publication) or `taken_down` (withdrawn).',
     }),
     liveSnapshotId: SiteSnapshotIdSchema.nullable().meta({
       description: 'ID of the last snapshot confirmed live, or `null` if none.',

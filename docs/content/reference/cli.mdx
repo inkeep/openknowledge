@@ -257,7 +257,7 @@ Run `shared_with_me list_my_shared` without `--brain`. Use `brainId` as `--brain
 
 ### Publish a page
 
-`publish publish_page` publishes a page and `publish get_snapshot` checks the build. `publish list_pages` and `publish get_page --op.pageId <id>` show what's live. After `publish unpublish_page`, check `liveSnapshotId`. If you lose a reply, read the page before retrying: repeating can remove a newer version.
+`publish publish_page` publishes a page and `publish get_snapshot` checks the build. `publish list_pages` and `publish get_page --op.pageId <id>` show what's live. After `publish unpublish_page`, the removal is confirmed once `status` is `unpublished`. If you lose a reply, read the page before retrying: repeating can remove a newer version.
 
 ## Skills
 

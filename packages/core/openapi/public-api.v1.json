@@ -7161,7 +7161,7 @@
           },
           "status": {
             "type": "string",
-            "description": "`publishing` (a build or rebuild is running), `published` (last confirmed live at `url`, even if a rebuild failed; not rechecked), `failed` (build failed with no live copy), `unpublished` (removed from publication) or `taken_down` (withdrawn).",
+            "description": "`publishing` (a build or rebuild is running), `published` (last confirmed live at `url`, even if a rebuild failed; not rechecked), `failed` (no confirmed live copy), `unpublished` (removed from publication) or `taken_down` (withdrawn).",
             "x-extensible-enum": ["publishing", "published", "failed", "unpublished", "taken_down"],
             "examples": ["publishing", "published", "failed", "unpublished", "taken_down"]
           },

@@ -634,7 +634,7 @@ Guest Viewers can read shared pages and [embedded files](#read-an-asset). Editin
 
 If another build is running, wait and retry with the same key. If you lose the key, check `lastSnapshotId` in `list_pages` before publishing again. A new publish needs a new key.
 
-Use `unpublish_page` with `pageId`. If you lose the response, check `liveSnapshotId` with `get_page`. Repeating an unpublish can remove a newer version.
+Use `unpublish_page` with `pageId`. If you lose the response, call `get_page`: the removal is confirmed once `status` is `unpublished`. Repeating an unpublish can remove a newer version.
 
 ### Report a bug
 
