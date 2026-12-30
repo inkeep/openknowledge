@@ -25,21 +25,36 @@ function attachmentExtension(path: string) {
   return null;
 }
 
-function stripped(path: string, files: ReadonlySet<string>, directories: ReadonlySet<string>) {
-  const name = basename(path);
-  const file = files.has(path);
+function strippedName(
+  name: string,
+  file: boolean,
+  isDatabase?: (stem: string, database: string, source: string) => boolean,
+) {
+  if (file === false && /^[a-f0-9]{32}$/i.test(name)) return '';
   const suffix = file ? name.match(/(?:\.mdx?|_all\.csv)$/i)?.[0] : '';
   if (suffix === undefined) return name;
   const stem = name.slice(0, name.length - suffix.length);
   const named = file && namedSource(stem);
   const shorter =
-    named &&
-    (files.has(join(dirname(path), `${stem}_all.csv`)) ||
-      directories.has(join(dirname(path), named.database, named.source)))
+    named && isDatabase?.(stem, named.database, named.source)
       ? `${named.database}_${named.source}`
       : stem.replace(/\s+[a-f0-9]{32}$/i, '');
   if (!shorter || shorter.startsWith('.') || windowsSegmentHazard(shorter)) return name;
   return shorter + suffix;
+}
+
+export function matchesStrippedPath(original: string, saved: string) {
+  const parts = original.split('/');
+  if (parts.some((part) => part.toLowerCase() === 'attachments')) return false;
+  const kept = saved.split('/');
+  let at = 0;
+  for (const [i, name] of parts.entries()) {
+    const next = strippedName(name, i === parts.length - 1);
+    const key = pathKey(kept[at] ?? '');
+    if (key === pathKey(name) || (next && key === pathKey(next))) at++;
+    else if (next) return false;
+  }
+  return at === kept.length;
 }
 
 export function planPaths(
@@ -74,8 +89,13 @@ export function planPaths(
         }
       }
     } else if (stripIds && !keepIds.has(path)) {
-      const flatten = !isFile && /^[a-f0-9]{32}$/i.test(name);
-      const next = flatten ? '' : stripped(path, files, directories);
+      const next = strippedName(
+        name,
+        isFile,
+        (stem, database, source) =>
+          files.has(join(dirname(path), `${stem}_all.csv`)) ||
+          directories.has(join(dirname(path), database, source)),
+      );
       if (next !== name) names.set(path, next);
     }
   }

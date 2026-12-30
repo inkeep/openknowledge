@@ -11,6 +11,7 @@ export interface RenderTableOptions {
   fillCell?: (index: number, column: number) => string | undefined;
   wideThreshold?: number;
   resolve?: (href: string, index: number, kind: 'table') => { resolved: boolean; href: string };
+  matchesSavedLink?: (saved: string, source: string | null) => boolean;
   titleColumn?: number;
   linkForTitle?: (title: string, index: number) => string | null;
 }
@@ -32,7 +33,8 @@ function cellLink(title: string, href: string) {
 function savedLink(cell: string | undefined, title: string, start = 0) {
   const link = cell && readMarkdownLinkAt(cell, start);
   if (!link || link.image || link.titleSuffix || link.label !== linkLabel(title)) return;
-  if (isPagePath(link.href.split(/[?#]/, 1)[0])) return cell.slice(start, link.end);
+  if (isPagePath(link.href.split(/[?#]/, 1)[0]))
+    return { href: link.href, text: cell.slice(start, link.end) };
 }
 
 export function renderCsvTable(csvText: string | ParsedCsv, opts: RenderTableOptions = {}) {
@@ -62,16 +64,20 @@ export function renderCsvTable(csvText: string | ParsedCsv, opts: RenderTableOpt
       if (savedFill?.includes('](')) return savedFill;
       if (fill && !old) cellsFilled++;
       if (ci === titleCol && !empty) {
-        const savedTitle = savedLink(old, raw);
-        if (savedTitle) {
-          savedTitleRows.add(index);
-          expected[ci] = savedTitle;
-          return savedTitle;
-        }
         const link = opts.linkForTitle?.(raw, index);
-        if (link) {
+        const href = link ? encodeHrefPath(link) : null;
+        const savedTitle = savedLink(old, raw);
+        if (
+          savedTitle &&
+          (savedTitle.href === href || opts.matchesSavedLink?.(savedTitle.href, href))
+        ) {
+          savedTitleRows.add(index);
+          expected[ci] = savedTitle.text;
+          return savedTitle.text;
+        }
+        if (href) {
           rowsLinked++;
-          return cellLink(raw, encodeHrefPath(link));
+          return cellLink(raw, href);
         }
       }
       const unescaped = savedFill?.replace(/(?<!\\)\\+\|/g, (pipe) => pipe.slice(pipe.length / 2));
@@ -81,9 +87,12 @@ export function renderCsvTable(csvText: string | ParsedCsv, opts: RenderTableOpt
       const updated = relations.map(({ title, href }, i) => {
         if (i) previousCell += ', ';
         const link = savedLink(old, title, previousCell.length);
+        if (link && opts.matchesSavedLink?.(link.href, href)) {
+          previousCell += link.text;
+          return link.text;
+        }
         const plain = escapeCell(`${title} (${href})`);
-        previousCell += link ?? plain;
-        if (link) return link;
+        previousCell += plain;
         const target = opts.resolve?.(href, index, 'table');
         return target?.resolved ? cellLink(title, target.href) : plain;
       });

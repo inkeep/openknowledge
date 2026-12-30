@@ -1,9 +1,13 @@
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { decodeHrefPath, encodeHrefPath } from '@inkeep/openknowledge-core';
-import { pathKey } from './paths.ts';
+import { matchesStrippedPath, pathKey } from './paths.ts';
 import type { Report } from './plan.ts';
-import { bareFilename, NOTION_URL, PAGE_ID } from './relations.ts';
+import { bareFilename, NOTION_URL, PAGE_ID, relationId } from './relations.ts';
 import { pageHeading } from './rows.ts';
+
+type LinkResult =
+  | { resolved: false; href: string; reason?: Report['unresolvedLinks'][number]['reason'] }
+  | { resolved: true; href: string; title?: string; database?: ReadonlySet<string> };
 
 export function exportLinks(
   paths: ReadonlyMap<string, string>,
@@ -20,11 +24,15 @@ export function exportLinks(
   );
   return (source: string, report: Report) => {
     const from = paths.get(source) ?? source;
-    return {
-      resolve(href: string, line: number, kind: 'link' | 'property' | 'table' = 'link') {
-        function unresolved(reason: Report['unresolvedLinks'][number]['reason']) {
-          report.unresolvedLinks.push({ path: from, line, href, reason });
-          return { href, resolved: false };
+    const links = {
+      resolve(
+        href: string,
+        line: number,
+        kind: 'link' | 'property' | 'table' | 'compare' = 'link',
+      ): LinkResult {
+        function unresolved(reason: Report['unresolvedLinks'][number]['reason']): LinkResult {
+          if (kind !== 'compare') report.unresolvedLinks.push({ path: from, line, href, reason });
+          return { href, resolved: false, reason };
         }
         const base = href.split(/[?#]/, 1)[0];
         const fragment = href.indexOf('#');
@@ -75,6 +83,10 @@ export function exportLinks(
         }
         const to = paths.get(target);
         if (!to) return unresolved('missing');
+        if (kind === 'compare') {
+          const path = encodeHrefPath(relative(dirname(from), to).split(sep).join('/'));
+          return { resolved: true, href: path + suffix };
+        }
         if (kind === 'property' && !redirected && to === target && from === source)
           return { href, resolved: true };
         if (notion) report.notionLinksFixed++;
@@ -96,6 +108,34 @@ export function exportLinks(
           database: databases.get(target),
         };
       },
+      matchesSavedLink(saved: string, href: string | null): boolean {
+        const prior = links.resolve(saved, 0, 'compare');
+        if (prior.resolved === false) return false;
+        if (href === null) return true;
+        const target = links.resolve(href, 0, 'compare');
+        if (target.resolved) return prior.href === target.href;
+        const priorBase = prior.href.split(/[?#]/, 1)[0];
+        const priorSuffix = prior.href.slice(priorBase.length);
+        if (target.reason === 'notion-missing')
+          return !relationId(prior.href) && priorSuffix === (href.match(/#.*$/)?.[0] ?? '');
+        const base = href.split(/[?#]/, 1)[0];
+        if (target.reason !== 'missing' || priorSuffix !== href.slice(base.length)) return false;
+        const directory = dirname(from);
+        const page = resolve(directory, decodeHrefPath(priorBase));
+        const id = relationId(href);
+        const identified = id && byId.get(id);
+        if (identified) return identified.length === 1 && identified[0] === page;
+        const rooted = base.startsWith('/');
+        const wanted = resolve(
+          rooted ? root : directory,
+          decodeHrefPath(rooted ? base.slice(1) : base),
+        );
+        return matchesStrippedPath(
+          relative(root, wanted).split(sep).join('/'),
+          relative(root, page).split(sep).join('/'),
+        );
+      },
     };
+    return links;
   };
 }

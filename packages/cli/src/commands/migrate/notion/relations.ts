@@ -40,7 +40,7 @@ export function readRelations(value: string) {
   return [];
 }
 
-function relationId(href: string) {
+export function relationId(href: string) {
   const pattern = NOTION_URL.test(href) ? PAGE_ID : FILE_ID;
   return href.split(/[?#]/, 1)[0].match(pattern)?.[1].toLowerCase();
 }

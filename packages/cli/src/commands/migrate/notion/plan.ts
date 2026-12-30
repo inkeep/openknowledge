@@ -357,7 +357,7 @@ export function buildPlan(dir: string, opts: PlanOptions = {}): Plan {
   });
   const tables = new Map<string, ReadonlySet<string>>();
   const originalLinks =
-    doTables && links && databases.length
+    doTables && databases.length
       ? exportLinks(
           new Map([...pages.keys()].map((path) => [path, path])),
           redirects,
@@ -382,9 +382,11 @@ export function buildPlan(dir: string, opts: PlanOptions = {}): Plan {
     const existing = pages.get(writePath);
     if (db.stubPath && existing === undefined) continue;
     const relationReport = emptyReport(notion);
+    const resolver = originalLinks?.(writePath, relationReport);
     const rendered = renderCsvTable(db.csv, {
       existing,
-      resolve: originalLinks?.(writePath, relationReport).resolve,
+      resolve: links ? resolver?.resolve : undefined,
+      matchesSavedLink: resolver?.matchesSavedLink,
       titleColumn: matched.titleColumn,
       fillCell: matched.fillCell,
       linkForTitle: (_, index) => {

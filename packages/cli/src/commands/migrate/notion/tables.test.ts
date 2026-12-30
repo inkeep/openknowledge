@@ -53,6 +53,22 @@ describe('renderCsvTable', () => {
     expect(table).toContain('| Done | [My Row](row.md) |');
   });
 
+  test('checks each destination in order when relation labels repeat', () => {
+    const existing = '| Task | Team |\n| --- | --- |\n| Draft | [Ops](A.md), [Ops](B.md) |';
+    const render = (first: string, second: string) =>
+      renderCsvTable(`Task,Team\nDraft,"Ops (${first}.md), Ops (${second}.md)"`, {
+        existing,
+        resolve: (href) => ({ href, resolved: true }),
+        matchesSavedLink: (saved, href) => saved === href,
+      });
+
+    expect(render('A', 'B').original).toBe(existing);
+    const reordered = render('B', 'A');
+    expect(reordered.original).not.toBe(existing);
+    expect(reordered.table).toContain('[Ops](B.md), [Ops](A.md)');
+    expect(render('A', 'C').original).not.toBe(existing);
+  });
+
   test('renders a header-only CSV as a table with no body rows', () => {
     const { table } = renderCsvTable('A,B,C\n');
     expect(table).toBe(['| A | B | C |', '| --- | --- | --- |'].join('\n'));
