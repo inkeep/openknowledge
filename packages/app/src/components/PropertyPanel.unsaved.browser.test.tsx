@@ -1,6 +1,7 @@
 import { fireEvent } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { emulateComputerLocale } from '../../tests/foundation/computer-locale.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import {
   button,
@@ -326,6 +327,22 @@ describe('a property changed while you type', () => {
     },
   );
 
+  test('a decimal comma put back as it was gives way to what someone else saves', async () => {
+    await emulateComputerLocale('de-DE');
+    const { properties, someoneElseSaves } = openProperties('---\nprice: 72.125\nround: 1\n---\n');
+    const price = page.getByRole('spinbutton', { name: 'price value' });
+    await expect.element(price).toHaveValue('72,125');
+    await price.click();
+    await userEvent.keyboard('{End} kg');
+    someoneElseSaves('---\nprice: 80\nround: 2\n---\n');
+    await expect.element(page.getByRole('spinbutton', { name: 'round value' })).toHaveValue('2');
+
+    await userEvent.tab();
+
+    await expect.element(price).toHaveValue('80');
+    expect(properties().price).toBe(80);
+  });
+
   test.each([
     { second: 'empty', expected: 10 },
     { second: 'the same, spelled otherwise', expected: 10 },
@@ -458,4 +475,59 @@ describe('a property changed while you type', () => {
       expect(source()).toBe(note(other));
     },
   );
+});
+
+describe('Undo in a number you have just changed', () => {
+  function pasteCell(input: Element, text: string) {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    fireEvent(
+      input,
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    );
+  }
+
+  test.each([
+    {
+      change: 'a cell pasted from a spreadsheet',
+      changed: '42.5',
+      async act(input: Element) {
+        await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+        pasteCell(input, '42.5\r\n');
+      },
+    },
+    {
+      change: 'a step by an arrow key',
+      changed: '8',
+      act: () => userEvent.keyboard('{ArrowUp}'),
+    },
+  ])('takes back $change and nothing saved before', async ({ changed, act }) => {
+    const { properties } = openProperties('---\nnotes: hello\ncost: 7\n---\n');
+    await userEvent.click(page.getByRole('textbox', { name: 'notes value' }));
+    await userEvent.keyboard('{End} world{Enter}');
+    const cost = page.getByRole('spinbutton', { name: 'cost value' });
+    await userEvent.click(cost);
+    await act(cost.element());
+    await expect.element(cost).toHaveValue(changed);
+
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    await expect.element(cost).toHaveValue('7');
+    await userEvent.keyboard('{Enter}');
+    expect(properties()).toEqual({ notes: 'hello world', cost: 7 });
+  });
+
+  test('takes a cell back on its own, apart from what you typed before and behind it', async () => {
+    openProperties('---\ncost: 7\n---\n');
+    const cost = page.getByRole('spinbutton', { name: 'cost value' });
+    await userEvent.click(cost);
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}3');
+    pasteCell(cost.element(), '2\r\n');
+    await userEvent.keyboard('5');
+    await expect.element(cost).toHaveValue('325');
+
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    await expect.element(cost).toHaveValue('32');
+    await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+    await expect.element(cost).toHaveValue('3');
+  });
 });

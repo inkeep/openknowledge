@@ -1,6 +1,7 @@
 import type { FrontmatterDelta, PropertyChange } from '@inkeep/openknowledge-core';
 import { screen } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
+import { emulateComputerLocale } from '../../tests/foundation/computer-locale.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { PropertyDiffBlock } from './PropertyDiffBlock';
 
@@ -44,6 +45,20 @@ describe('PropertyDiffBlock', () => {
     );
     expect(screen.getByText('draft')).toBeTruthy();
     expect(screen.getByText('ready')).toBeTruthy();
+  });
+
+  test('shows numbers with the decimal sign of the computer, and text as it stands', async () => {
+    await emulateComputerLocale('de-DE');
+    render(
+      <PropertyDiffBlock
+        delta={delta([
+          { key: 'weight', kind: 'changed', before: 5.275, after: 72.125 },
+          { key: 'version', kind: 'added', after: '1.5' },
+        ])}
+      />,
+    );
+    const values = screen.getAllByTestId('property-diff-value');
+    expect(values.map((value) => value.textContent)).toEqual(['5,275', '72,125', '1.5']);
   });
 
   test('conveys change kind as text, not only as color', () => {

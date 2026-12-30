@@ -1,5 +1,6 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
+import { emulateComputerLocale } from '../../tests/foundation/computer-locale.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { ReadonlyPropertyPanel } from './ReadonlyPropertyPanel';
 
@@ -26,6 +27,13 @@ describe('ReadonlyPropertyPanel', () => {
     );
     expect(digits?.textContent).toBe('03');
     expect(container.querySelector('input, textarea')).toBeNull();
+  });
+
+  test('shows a number with the decimal sign of the computer, and text as it stands', async () => {
+    await emulateComputerLocale('de-DE');
+    renderWithI18n(<ReadonlyPropertyPanel text={'---\nweight: 72.125\nversion: "1.5"\n---\n'} />);
+    const values = screen.getAllByTestId('readonly-property-value');
+    expect(values.map((value) => value.textContent)).toEqual(['72,125', '1.5']);
   });
 
   test('renders nothing when the file has no frontmatter', () => {

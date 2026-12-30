@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/base-button';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { pasteShopPrice } from '@/lib/paste-raised-figures.test-helper';
+import { emulateComputerLocale } from '../../tests/foundation/computer-locale.test-helper';
 import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
@@ -323,6 +324,7 @@ describe('a property field that you come back to', () => {
   test.each(elsewhere)(
     'a number is saved and goes on behind its point after a look at another %s',
     async (_kind, look) => {
+      await emulateComputerLocale('en-US');
       const { input, commits } = renderPrice();
       await userEvent.fill(input, '12.');
       look();
@@ -631,6 +633,29 @@ describe('a property field that you change', () => {
     expect(input.element()).toHaveAttribute('aria-valuenow', '-8.5');
     await userEvent.keyboard('{ArrowDown}{Enter}');
     expect(commits).toEqual([18.25, -9.5]);
+  });
+
+  test('a computer with a decimal comma shows a saved number the way it reads one', async () => {
+    await emulateComputerLocale('de-DE');
+    expect((1.5).toLocaleString()).toBe('1,5');
+    const commits: number[] = [];
+    renderWithI18n(
+      <WithOtherButton>
+        <NumberWidget keyName="weight" value={72.125} onCommit={(next) => commits.push(next)} />
+      </WithOtherButton>,
+    );
+    const input = page.getByRole('spinbutton', { name: 'weight value' });
+    await expect.element(input).toHaveValue('72,125');
+    await input.click();
+    await userEvent.keyboard('{End} kg');
+    await leaveField();
+    expect(commits).toEqual([]);
+
+    await input.click();
+    await userEvent.keyboard('{ArrowUp}');
+    await expect.element(input).toHaveValue('73,125');
+    await leaveField();
+    expect(commits).toEqual([73.125]);
   });
 
   test('a pasted line break ends the number, and what one types next stands behind it', async () => {

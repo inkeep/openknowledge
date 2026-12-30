@@ -3,7 +3,12 @@ import { type FrontmatterValue, inferType } from '@inkeep/openknowledge-core/fro
 import { Trans } from '@lingui/react/macro';
 import { PropertyDisclosure } from '@/components/PropertyDisclosure';
 import { PropertyDisplayRow } from '@/components/PropertyDisplayRow';
-import { ComplexValueWidget, isComplexValue, TYPE_ICON } from '@/components/PropertyWidgets';
+import {
+  ComplexValueWidget,
+  isComplexValue,
+  numberText,
+  TYPE_ICON,
+} from '@/components/PropertyWidgets';
 
 export function ReadonlyPropertyPanel({ text }: { text: string }) {
   const { map } = readFmRegionWithError(text, { fromPanel: true });
@@ -50,7 +55,9 @@ function ReadonlyValue({ keyName, value }: { keyName: string; value: Frontmatter
   }
   const display = Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string').join(', ')
-    : String(value);
+    : typeof value === 'number'
+      ? numberText(value)
+      : String(value);
   return (
     <div
       className="flex min-h-7 items-center px-2 py-1 text-sm break-words"

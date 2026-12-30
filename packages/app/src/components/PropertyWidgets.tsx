@@ -28,7 +28,15 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import { type ComponentProps, Suspense, useEffect, useId, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  Suspense,
+  type SyntheticEvent,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { BareButton } from '@/components/ui/bare-button';
 import { Button } from '@/components/ui/base-button';
 import { Checkbox } from '@/components/ui/base-checkbox';
@@ -48,7 +56,7 @@ import { dispatchTagClickEvent } from '@/editor/extensions/tag-click-plugin';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { isLeftForAnotherWindow } from '@/lib/left-for-another-window';
-import { CURRENCY_NAMES, pasteRaisedFigures } from '@/lib/paste-raised-figures';
+import { CURRENCY_NAMES, insertAsTyped, pasteRaisedFigures } from '@/lib/paste-raised-figures';
 import { cn } from '@/lib/utils';
 import { useEditStart } from './FrontmatterBindingContext';
 import { PropertyInlineLinks } from './PropertyInlineLinks';
@@ -225,6 +233,7 @@ const ONE_NUMBER = new RegExp(
 const GROUPS_SET_APART = /^\d{1,3}(?:[ '’٬]\d{3})+(?!\d)/;
 const PLAIN_NUMBER = /^(?:\d+\.?\d*|\.\d+)$/;
 const PRICE_OR_MEASURE = /[\p{L}\p{Sc}]/u;
+const DEGREES_OF_AN_ANGLE = /^\s*°\s*(?:$|(?:[NS]?[EWO]|[NS])(?!\p{L}))/iu;
 const GROUPED_BY_DOTS = /^[1-9]\d{0,2}(?:\.\d{3})+$/;
 const GROUPED_DIGITS = /^(?:\d+|\d{1,3}(?:[.,]\d{2,3})*[.,]\d{3})?$/;
 
@@ -299,9 +308,11 @@ function withCentsOnTheLine(input: string): string {
   );
 }
 
+const usesDecimalComma = () => (1.5).toLocaleString().includes(',');
+
 export function parseNumberInput(
   input: string,
-  isDecimalComma = (1.5).toLocaleString().includes(','),
+  isDecimalComma = usesDecimalComma(),
 ): number | null | undefined {
   const text = withCentsOnTheLine(input)
     .replace(RAISED_IN_UNIT, '')
@@ -322,6 +333,7 @@ export function parseNumberInput(
     !exponent &&
     !input.includes('٫') &&
     PRICE_OR_MEASURE.test(text) &&
+    !DEGREES_OF_AN_ANGLE.test(suffix) &&
     GROUPED_BY_DOTS.test(entered);
   const digits = isGroupedByDots
     ? entered.replaceAll('.', '')
@@ -339,10 +351,27 @@ export function parseNumberInput(
   return Number.isFinite(number) && !losesDigits ? number : undefined;
 }
 
-function stepNumber(value: number, delta: number) {
+export function numberText(value: number): string {
+  const text = String(value);
+  return usesDecimalComma() ? text.replace('.', ',') : text;
+}
+
+function stepNumber(value: number, delta: number): number {
   const [mantissa = '', exponent = '0'] = String(value).split('e');
   const places = (mantissa.split('.')[1]?.length ?? 0) - Number(exponent);
-  return String(Number((value + delta).toFixed(Math.min(Math.max(places, 0), 100))));
+  return Number((value + delta).toFixed(Math.min(Math.max(places, 0), 100)));
+}
+
+function insertAsOwnUndoStep(event: SyntheticEvent<HTMLInputElement>, text: string): void {
+  const input = event.currentTarget;
+  const endUndoStep = () => {
+    const { selectionStart, selectionEnd } = input;
+    input.select();
+    input.setSelectionRange(selectionStart, selectionEnd);
+  };
+  endUndoStep();
+  insertAsTyped(event, text);
+  endUndoStep();
 }
 
 export function useInputLanguage(): SupportedLocale {
@@ -400,7 +429,7 @@ export function NumberWidget({
   const hintId = useId();
   const prior = useRef<number | null>(null);
   const [rejected, setRejected] = useState(false);
-  const shown = value === null ? '' : String(value);
+  const shown = value === null ? '' : numberText(value);
   const { field } = usePropertyDraft(
     shown,
     (text, begunAt, { start, written }, live) => {
@@ -409,7 +438,7 @@ export function NumberWidget({
       if (next === null) return onClear?.();
       const current = path ? live : value;
       if (next === current) return { written: current === written ? written : undefined };
-      if (!onSubmit && String(next) === start && (written === undefined || current !== written))
+      if (!onSubmit && numberText(next) === start && (written === undefined || current !== written))
         return;
       if (onCommit(next, begunAt) === 'refused') return 'refused';
       return { written: next };
@@ -457,16 +486,7 @@ export function NumberWidget({
           pasteRaisedFigures(e, { setsNotesApart: true });
           const pasted = e.clipboardData.getData('text/plain');
           if (e.defaultPrevented || !/[\r\n]/.test(pasted)) return;
-          e.preventDefault();
-          const input = e.currentTarget;
-          const { selectionStart, selectionEnd } = input;
-          input.setRangeText(
-            pasted.trim().replace(/[\r\n]+/g, '\t'),
-            selectionStart ?? 0,
-            selectionEnd ?? input.value.length,
-            'end',
-          );
-          input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+          insertAsOwnUndoStep(e, pasted.trim().replace(/[\r\n]+/g, '\t'));
         }}
         onKeyDown={(e) => {
           if (readOnly) return;
@@ -477,14 +497,9 @@ export function NumberWidget({
           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
             e.preventDefault();
             if (parsed === undefined) return;
-            const input = e.currentTarget;
-            input.setRangeText(
-              stepNumber(parsed ?? 0, e.key === 'ArrowUp' ? 1 : -1),
-              0,
-              input.value.length,
-              'end',
-            );
-            input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+            e.currentTarget.select();
+            const next = stepNumber(parsed ?? 0, e.key === 'ArrowUp' ? 1 : -1);
+            insertAsOwnUndoStep(e, numberText(next));
           } else if (e.key === 'Enter' && parsed === undefined) {
             e.preventDefault();
             reject();

@@ -1,4 +1,4 @@
-import type { ClipboardEvent } from 'react';
+import type { ClipboardEvent, SyntheticEvent } from 'react';
 
 const RAISED_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 export const CURRENCY_NAMES = [
@@ -75,11 +75,13 @@ function lineWithRaisedFigures(
     .replace(CENTS_BEHIND_A_SIGN, (cents) => cents.normalize('NFKC'));
 }
 
-export function pasteRaisedFigures(event: ClipboardEvent, { setsNotesApart = false } = {}): void {
-  const text = lineWithRaisedFigures(event.clipboardData, setsNotesApart);
-  if (text === undefined) return;
-  const line = text.replace(/[\r\n]+/g, '\t');
+export function insertAsTyped(event: SyntheticEvent, text: string): void {
   event.preventDefault();
   // oxlint-disable-next-line typescript/no-deprecated -- nothing else inserts text that the field's own Undo takes back
-  document.execCommand('insertText', false, line);
+  document.execCommand('insertText', false, text);
+}
+
+export function pasteRaisedFigures(event: ClipboardEvent, { setsNotesApart = false } = {}): void {
+  const text = lineWithRaisedFigures(event.clipboardData, setsNotesApart);
+  if (text !== undefined) insertAsTyped(event, text.replace(/[\r\n]+/g, '\t'));
 }

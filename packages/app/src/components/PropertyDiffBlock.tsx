@@ -5,7 +5,12 @@ import { Minus, Pencil, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { PropertyDisclosure } from '@/components/PropertyDisclosure';
 import { PropertyDisplayRow } from '@/components/PropertyDisplayRow';
-import { ComplexValueWidget, isComplexValue, TYPE_ICON } from '@/components/PropertyWidgets';
+import {
+  ComplexValueWidget,
+  isComplexValue,
+  numberText,
+  TYPE_ICON,
+} from '@/components/PropertyWidgets';
 import type { TimelinePropertyDelta } from '@/lib/use-timeline-entry-diff';
 
 const MAX_RENDERED_CHANGES = 50;
@@ -154,7 +159,9 @@ function ValueView({
   }
   const full = Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string').join(', ')
-    : String(value);
+    : typeof value === 'number'
+      ? numberText(value)
+      : String(value);
   const clipped = full.length > MAX_VALUE_CHARS;
   return (
     <span
