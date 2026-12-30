@@ -1,3 +1,4 @@
+import { HocuspocusProvider } from '@hocuspocus/provider';
 import {
   type CloudServer,
   parseCloudBrainId,
@@ -10,8 +11,14 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { assetVersionHref } from '@inkeep/openknowledge-core/utils/asset-href';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
+import { render } from '@testing-library/react';
+import { Editor, Node as TiptapNode } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands } from 'vitest/browser';
+import { EditorContent } from '@/editor/EditorContent';
+import { evictTiptapEditor, mountTiptapEditor, parkTiptapEditor } from '@/editor/editor-cache';
 import { recheckBrainAccess, registerBrainAccessRecheck } from './brain-admission';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
 import { enterBrain, switchBrainScope } from './brain-scope';
@@ -21,6 +28,7 @@ import {
   installOfflineAssetFallback,
   listOfflineAssets,
   readOfflineAssetForUrl,
+  readOfflineMediaSource,
   saveOfflineAsset,
 } from './offline-assets';
 
@@ -828,6 +836,147 @@ describe('an image that fails to load', () => {
     await vi.waitFor(() => expect(image.getAttribute('src')).toBe('blob:saved-asset'));
   });
 
+  test('a saved image stays readable until both readers let go, even when forgotten', async () => {
+    vi.mocked(URL.createObjectURL).mockRestore();
+    vi.mocked(URL.revokeObjectURL).mockRestore();
+    stubNetwork(served);
+    await save();
+    const href = assetUrl(IMAGE);
+    const first = new AbortController();
+    const second = new AbortController();
+    const url = await readOfflineMediaSource(href, first.signal);
+    if (url === null) throw new Error('no saved image');
+    expect(await readOfflineMediaSource(href, second.signal)).toBe(url);
+    first.abort();
+    await forgetOfflineAsset(IMAGE);
+
+    expect(await readOfflineAssetForUrl(href)).toBeNull();
+    expect(await bytesOf(await realFetch(url))).toEqual(PNG);
+    second.abort();
+    await expect(realFetch(url)).rejects.toThrow();
+  });
+
+  test.for(['eviction', 'remote deletion', 'pending read'])(
+    'a saved image survives editor parking until its last use: %s',
+    async (scenario) => {
+      vi.mocked(URL.createObjectURL).mockRestore();
+      vi.mocked(URL.revokeObjectURL).mockRestore();
+      const pixel = new Uint8Array(await (await realFetch(PIXEL)).arrayBuffer());
+      const network = stubNetwork((input) => bytesResponse(input, pixel));
+      await save();
+      const resume = Promise.withResolvers<void>();
+      network(async (input, init) => {
+        if (scenario === 'pending read') await resume.promise;
+        return unreachable(input, init);
+      });
+      uninstall = installOfflineAssetFallback();
+      const picture = TiptapNode.create({
+        name: 'picture',
+        group: 'block',
+        atom: true,
+        renderHTML: () => ['img', { src: assetUrl(IMAGE) }],
+      });
+      const documentPath = 'parked-image.md';
+      const provider = new HocuspocusProvider({
+        url: 'ws://127.0.0.1:1/collab',
+        name: documentPath,
+      });
+      const ydoc = provider.document;
+      const container = document.createElement('div');
+      const editor = new Editor({
+        element: container,
+        extensions: [StarterKit, picture],
+        content: { type: 'doc', content: [{ type: 'picture' }] },
+      });
+      const entry = mountTiptapEditor({
+        container,
+        documentPath,
+        factory: () => ({ editor, ydoc, ytext: ydoc.getText('source'), provider }),
+      });
+      const page = (mode: 'hidden' | 'visible') => (
+        <Activity mode={mode}>
+          <EditorContent editor={editor} />
+        </Activity>
+      );
+      const view = render(page('visible'));
+      onTestFinished(() => {
+        view.unmount();
+        evictTiptapEditor(documentPath, 'closed');
+      });
+      const image = view.container.querySelector('img');
+      if (!image) throw new Error('the page did not show its image');
+      const hide = () => {
+        view.rerender(page('hidden'));
+        parkTiptapEditor(entry);
+        expect(entry.parkingNode?.contains(image)).toBe(true);
+      };
+      image.dispatchEvent(new Event('error'));
+      if (scenario === 'pending read') hide();
+      resume.resolve();
+      await vi.waitFor(() => expect(image.src).toMatch(/^blob:/), { timeout: 5_000 });
+      await image.decode();
+      const url = image.src;
+      if (scenario !== 'pending read') hide();
+      await vi.waitFor(() => expect(image.isConnected).toBe(false));
+      view.rerender(page('visible'));
+      expect(view.container.querySelector('img')).toBe(image);
+      expect(await bytesOf(await realFetch(image.src))).toEqual(pixel);
+      hide();
+      if (scenario === 'remote deletion') {
+        editor.commands.clearContent();
+        await Promise.resolve();
+        expect(editor.isDestroyed).toBe(false);
+      } else {
+        evictTiptapEditor(documentPath, 'closed');
+      }
+      await expect(realFetch(url)).rejects.toThrow();
+    },
+  );
+
+  test('the last media element to change its source releases the saved copy', async () => {
+    const network = stubNetwork(served);
+    await save();
+    network(unreachable);
+    uninstall = installOfflineAssetFallback();
+    const image = failToLoad(assetUrl(IMAGE));
+    const video = document.createElement('video');
+    video.src = assetUrl(IMAGE);
+    shown.append(video);
+    video.dispatchEvent(new Event('error'));
+    await vi.waitFor(
+      () => {
+        expect(image.src).toBe('blob:saved-asset');
+        expect(video.src).toBe(image.src);
+      },
+      { timeout: 5_000 },
+    );
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    image.remove();
+    await Promise.resolve();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    video.removeAttribute('src');
+    await vi.waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:saved-asset'));
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  test('leaving a brain releases the current copy once and a late reader cannot release its replacement', async () => {
+    const network = stubNetwork(served);
+    await save();
+    const reader = new AbortController();
+    const old = await readOfflineMediaSource(assetUrl(IMAGE), reader.signal);
+    expect(old).toBe('blob:saved-asset');
+    showOtherBrain();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(old);
+    network(served);
+    await save();
+    const next = new AbortController();
+    await readOfflineMediaSource(assetUrl(IMAGE, { brain: OTHER_CLOUD_BRAIN }), next.signal);
+    reader.abort();
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
+    next.abort();
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+  });
+
   test('shows the bytes of the newest saved version, and the copy it replaced is released once no image shows it', async () => {
     const created: Blob[] = [];
     vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
@@ -855,6 +1004,7 @@ describe('an image that fails to load', () => {
     expect(revoked).toEqual([]);
 
     first.remove();
+    await vi.waitFor(() => expect(revoked).toEqual(['blob:saved-1']));
     await shownFrom('"sha256-b"', 'blob:saved-2');
     expect(revoked).toEqual(['blob:saved-1']);
   });

@@ -1,5 +1,6 @@
 import type { Editor } from '@tiptap/core';
 import { type EditorContentProps, PureEditorContent } from '@tiptap/react';
+import { parkOfflineMedia } from '@/lib/offline-assets';
 import { replaceNodeViewsWithPlaceholders } from './utils/draw-placeholders';
 import { getEditorView } from './utils/get-editor-view';
 
@@ -45,6 +46,7 @@ class ActivityEditorContent extends PureEditorContent {
     if (!holder) return;
     const detached = document.createElement('div');
     detached.append(...holder.childNodes);
+    parkOfflineMedia(editor, detached);
     editor.setOptions({ element: detached });
   }
 

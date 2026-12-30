@@ -12,6 +12,7 @@ import {
   assetFetchHref,
   parseAssetPathRequest,
 } from '@inkeep/openknowledge-core/utils/asset-href';
+import type { Editor } from '@tiptap/core';
 import { readMemberAsset, shownCloudBrainOnDesktop } from './asset-link';
 import type { AssetView } from './asset-view';
 import { recheckBrainAccess } from './brain-admission';
@@ -64,15 +65,26 @@ const REFUSAL_READ_DEADLINE_MS = 5_000;
 const BRAIN_REFUSAL_MEDIA_TYPE = 'application/json';
 const BRAIN_REFUSAL_CODE = 'NOT_FOUND';
 
-const objectUrls = new Map<string, { readonly version: string; readonly url: string }>();
-const replacedObjectUrls = new Set<string>();
+interface MediaCopy {
+  readonly url: string;
+  readers: number;
+}
+
+const objectUrls = new Map<string, MediaCopy>();
+const restoredMedia = new Map<HTMLElement, { url: string; reader: AbortController }>();
+const restoringMedia = new Set<HTMLElement>();
+const parkedMediaRoots = new WeakSet<Node>();
+const mediaChanges = { subtree: true, childList: true, attributeFilter: ['src'] };
+let mediaObserver: MutationObserver | undefined;
 let networkFetch: typeof fetch | null = null;
 
 registerBrainScopeReset(() => {
+  mediaObserver?.disconnect();
+  mediaObserver = undefined;
+  restoredMedia.clear();
+  restoringMedia.clear();
   for (const { url } of objectUrls.values()) URL.revokeObjectURL(url);
-  for (const url of replacedObjectUrls) URL.revokeObjectURL(url);
   objectUrls.clear();
-  replacedObjectUrls.clear();
 });
 
 function offlineAssetDatabaseName(): StoredDatabaseName | undefined {
@@ -308,31 +320,76 @@ export async function saveOfflineAsset(
   return stored === null ? 'failed' : 'cached';
 }
 
-function releaseReplacedObjectUrls(): void {
-  if (replacedObjectUrls.size === 0) return;
-  const shown = new Set<string>();
-  for (const element of document.querySelectorAll(MEDIA_SELECTOR)) {
-    const source = mediaSource(element);
-    if (source !== null) shown.add(source);
+function holdMediaCopy(key: string, copy: MediaCopy, signal: AbortSignal): void {
+  copy.readers += 1;
+  signal.addEventListener(
+    'abort',
+    () => {
+      copy.readers -= 1;
+      if (copy.readers !== 0) return;
+      objectUrls.delete(key);
+      URL.revokeObjectURL(copy.url);
+    },
+    { once: true, signal: getBrainScopeSignal() },
+  );
+}
+
+export function holdOfflineMediaSources(sources: ReadonlySet<string>): () => void {
+  const reader = new AbortController();
+  for (const [key, copy] of objectUrls) {
+    if (sources.has(copy.url)) holdMediaCopy(key, copy, reader.signal);
   }
-  for (const url of replacedObjectUrls) {
-    if (shown.has(url)) continue;
-    URL.revokeObjectURL(url);
-    replacedObjectUrls.delete(url);
+  return () => reader.abort();
+}
+
+function mediaIsHeld(element: HTMLElement): boolean {
+  return element.isConnected || parkedMediaRoots.has(element.getRootNode());
+}
+
+function releaseDetachedMedia(): void {
+  for (const [element, { url, reader }] of restoredMedia) {
+    if (element.getAttribute('src') === url && mediaIsHeld(element)) continue;
+    restoredMedia.delete(element);
+    reader.abort();
+  }
+  if (restoredMedia.size === 0) {
+    mediaObserver?.disconnect();
+    mediaObserver = undefined;
   }
 }
 
-function objectUrlFor(path: string, saved: SavedAsset, blob: Blob): string {
-  const existing = objectUrls.get(path);
-  if (existing?.version === saved.version) {
-    releaseReplacedObjectUrls();
-    return existing.url;
-  }
-  const url = URL.createObjectURL(blob);
-  objectUrls.set(path, { version: saved.version, url });
-  if (existing !== undefined) replacedObjectUrls.add(existing.url);
-  releaseReplacedObjectUrls();
-  return url;
+export function parkOfflineMedia(editor: Editor, holder: HTMLElement): void {
+  if (restoredMedia.size === 0 && restoringMedia.size === 0) return;
+  const holdsMedia = () =>
+    [...restoredMedia.keys(), ...restoringMedia].some((media) => holder.contains(media));
+  if (editor.isDestroyed || parkedMediaRoots.has(holder) || !holdsMedia()) return;
+  const brain = getBrainScopeSignal();
+  const stop = () => {
+    observer.disconnect();
+    parkedMediaRoots.delete(holder);
+    editor.off('destroy', stop);
+    brain.removeEventListener('abort', stop);
+    releaseDetachedMedia();
+  };
+  const observer = new MutationObserver(() => {
+    releaseDetachedMedia();
+    if (!holdsMedia()) stop();
+  });
+  parkedMediaRoots.add(holder);
+  editor.on('destroy', stop);
+  brain.addEventListener('abort', stop, { once: true });
+  observer.observe(holder, mediaChanges);
+}
+
+function watchRestoredMedia(element: HTMLElement, url: string, reader: AbortController): void {
+  restoredMedia.get(element)?.reader.abort();
+  restoredMedia.set(element, { url, reader });
+  if (mediaObserver !== undefined) return;
+  mediaObserver = new MutationObserver((changes) => {
+    if (changes.some((change) => change.removedNodes.length > 0 || change.type === 'attributes'))
+      releaseDetachedMedia();
+  });
+  mediaObserver.observe(document, mediaChanges);
 }
 
 function dataUrlFor(blob: Blob): Promise<string | null> {
@@ -344,9 +401,21 @@ function dataUrlFor(blob: Blob): Promise<string | null> {
   });
 }
 
-function savedMediaUrl(path: string, saved: SavedAsset): string | Promise<string | null> {
-  const blob = new Blob([saved.bytes], { type: saved.type });
-  return blob.type === 'image/svg+xml' ? dataUrlFor(blob) : objectUrlFor(path, saved, blob);
+function savedMediaUrl(
+  path: string,
+  saved: SavedAsset,
+  signal: AbortSignal,
+): string | Promise<string | null> {
+  const key = JSON.stringify([path, saved.version]);
+  let copy = objectUrls.get(key);
+  if (copy === undefined) {
+    const blob = new Blob([saved.bytes], { type: saved.type });
+    if (blob.type === 'image/svg+xml') return dataUrlFor(blob);
+    copy = { url: URL.createObjectURL(blob), readers: 0 };
+    objectUrls.set(key, copy);
+  }
+  holdMediaCopy(key, copy, signal);
+  return copy.url;
 }
 
 export async function readOfflineMediaSource(
@@ -355,9 +424,10 @@ export async function readOfflineMediaSource(
 ): Promise<string | null> {
   const asset = assetUrl(href);
   if (asset === null || signal.aborted) return null;
+  const generation = getBrainScopeGeneration();
   const saved = await readSavedAssetFor(asset);
-  if (saved === null || signal.aborted) return null;
-  return savedMediaUrl(asset.path, saved);
+  if (saved === null || signal.aborted || !stillShows(asset, generation)) return null;
+  return savedMediaUrl(asset.path, saved, signal);
 }
 
 function requestUrl(input: RequestInfo | URL): string {
@@ -522,7 +592,7 @@ function sourceHolds(element: HTMLElement, source: string): () => boolean {
   const src = element.getAttribute('src');
   const srcset = element.getAttribute('srcset');
   return () =>
-    element.isConnected &&
+    mediaIsHeld(element) &&
     element.getAttribute('src') === src &&
     element.getAttribute('srcset') === srcset &&
     mediaSource(element) === source;
@@ -594,19 +664,24 @@ async function restoreMedia(
     return;
   }
   const saved = await readSavedAssetFor(asset);
-  if (!isCurrent()) return;
+  if (!isCurrent() || !stillShows(asset, generation)) return;
   if (saved === null) {
     void failForNow();
     return;
   }
-  const url = await savedMediaUrl(asset.path, saved);
-  if (!isCurrent()) return;
+  const reader = new AbortController();
+  const url = await savedMediaUrl(asset.path, saved, reader.signal);
+  if (!isCurrent() || !stillShows(asset, generation)) {
+    reader.abort();
+    return;
+  }
   if (url === null) {
     void failForNow();
     return;
   }
   if (probed.answer === 'unanswered')
     console.warn('[offline] showing a saved copy because the server did not answer in time');
+  if (url.startsWith('blob:')) watchRestoredMedia(element, url, reader);
   if (element instanceof HTMLSourceElement) {
     element.src = url;
     const media = element.parentElement;
@@ -664,7 +739,10 @@ export function installOfflineAssetFallback(): () => void {
     if (!namesShownBrain(asset)) return;
     event.stopImmediatePropagation();
     target.dataset[FALLBACK_MARK] = source;
-    void restoreMedia(target, source, asset, event, underlying, getBrainScopeGeneration());
+    restoringMedia.add(target);
+    void restoreMedia(target, source, asset, event, underlying, getBrainScopeGeneration()).finally(
+      () => restoringMedia.delete(target),
+    );
   };
   document.addEventListener('error', onError, true);
   return () => {

@@ -34,6 +34,13 @@ function editorRoot(...children: Node[]): HTMLElement {
 }
 
 describe("collecting a page's images for the viewer", () => {
+  test('does not capture the old blob that currentSrc still reports during replacement', () => {
+    const image = pageImage('replacement');
+    Object.defineProperty(image, 'currentSrc', { value: 'blob:previous' });
+    document.body.append(image);
+    expect(collectPageImages(image).images[0]?.src).toBe(PIXEL);
+  });
+
   test('lists the images in reading order, starting from the one opened', () => {
     const second = pageImage('second');
     document.body.append(

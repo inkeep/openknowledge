@@ -23,7 +23,7 @@ import { NodeSelection, Selection } from '@tiptap/pm/state';
 import { NodeViewWrapper } from '@tiptap/react';
 import { Trash2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChromeButton } from '@/components/ui/chrome-button';
 import {
   codeMirrorContentAttributes,
@@ -190,6 +190,9 @@ export function computeChange(
 
 export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
   const { t } = useLingui();
+  const [openedBlock] = useState(() =>
+    classifySeverity(node.attrs.reason as string | undefined) === 'warn' ? node : undefined,
+  );
   const cmContainerRef = useRef<HTMLDivElement>(null);
   const cmViewRef = useRef<CMEditorView | null>(null);
   const focusedStateRef = useRef<Pick<CMEditorState, 'doc' | 'selection'> | null>(null);
@@ -384,7 +387,7 @@ export function RawMdxFallbackView({ node, editor, getPos }: NodeViewProps) {
           const outcome = blurOutcome({
             source,
             reason: currentNode.attrs.reason as string | undefined,
-            failedToRender: failedToRender(source),
+            failedToRender: failedToRender(source, currentNode, openedBlock),
             schema: pmView.state.schema,
           });
           if (outcome.kind === 'keep') return;

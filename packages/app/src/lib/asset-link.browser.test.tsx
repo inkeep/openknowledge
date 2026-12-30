@@ -29,6 +29,7 @@ import { File } from '@/editor/components/File';
 import { BareImg } from '@/editor/components/Image';
 import { Pdf } from '@/editor/components/Pdf';
 import { Video } from '@/editor/components/Video';
+import { ParkingActivity } from '@/lib/activity-park';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -1485,7 +1486,12 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     listFiles(listedAt(path, version));
     offlineOnceALinkReadSchedulesItsRetry();
 
-    const view = renderWithI18n(<BareImg src={`/${path}`} alt="Photo" />);
+    const page = (visible: boolean, replaced = false) => (
+      <ParkingActivity visible={visible}>
+        <BareImg src={replaced ? PIXEL_PNG : `/${path}`} alt={replaced ? 'Other' : 'Photo'} />
+      </ParkingActivity>
+    );
+    const view = renderWithI18n(page(true));
 
     await waitFor(() => expect(linkRead().state.fetchStatus).toBe('paused'));
     expect(memberReadsOf(desktop, path)).toBe(2);
@@ -1497,6 +1503,19 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     const viewer = await viewerOpenedFrom(element(view.container, 'img[alt="Photo"]'));
 
     expect(within(viewer).queryByRole('button', { name: 'Download' })).toBeNull();
+    const src = element<HTMLImageElement>(view.container, 'img[alt="Photo"]').src;
+    view.rerender(page(true, true));
+    await waitFor(() => expect(view.container.querySelector('img[alt="Photo"]')).toBeNull());
+    expect(viewer.isConnected).toBe(true);
+    expect(new Uint8Array(await (await fetch(src)).arrayBuffer())).toEqual(saved);
+    view.rerender(page(false, true));
+    await Promise.resolve();
+    view.rerender(page(true, true));
+    const returned = await screen.findByRole('dialog');
+    expect(new Uint8Array(await (await fetch(src)).arrayBuffer())).toEqual(saved);
+    await userEvent.click(within(returned).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(returned.isConnected).toBe(false));
+    await expect(fetch(src)).rejects.toThrow();
   });
 
   test.for([

@@ -137,6 +137,39 @@ test('a long session under one name keeps a bounded number of measures, the newe
   expect(measures('ok/test/emitted-once')).toHaveLength(1);
 });
 
+test('production keeps a short history without dropping live events or clearing other names', () => {
+  vi.stubEnv('PROD', true);
+  const name = 'ok/test/production';
+  const measure = vi.spyOn(performance, 'measure');
+  try {
+    performance.measure('another-tool');
+    mark('ok/test/rare');
+    for (let seq = 0; seq < 300; seq += 1) {
+      mark(name, { seq });
+      if (seq === 128) expect(measures(name)).toHaveLength(1);
+    }
+    expect(measure).toHaveBeenCalledTimes(302);
+    expect(measures(name).length).toBeLessThanOrEqual(128);
+    expect(devtoolsOf(measures(name).at(-1)).properties).toEqual({ seq: '299' });
+    expect(measures('another-tool')).toHaveLength(1);
+    expect(measures('ok/test/rare')).toHaveLength(1);
+  } finally {
+    measure.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
+
+test('an instrumented production build keeps the full heavy-page sample', () => {
+  vi.stubEnv('PROD', true);
+  vi.stubEnv('VITE_OK_PERF_INSTRUMENT', '1');
+  try {
+    for (let i = 0; i < 1_224; i += 1) mark('ok/cold/instrumented');
+    expect(measures('ok/cold/instrumented')).toHaveLength(1_224);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test('a perf tool that clears a name and then loads a heavy page reads every measure of it', () => {
   const recordedOnAHeavyPage = 1_224;
   for (let seq = 0; seq < 4_000; seq += 1) mark('ok/cold/nodeview-factory-list-item');

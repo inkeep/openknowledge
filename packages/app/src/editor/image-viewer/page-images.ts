@@ -50,6 +50,13 @@ function pageRoot(image: HTMLImageElement): Element | null {
 }
 
 function sourceOf(image: HTMLImageElement): string {
+  if (
+    image.currentSrc.startsWith('blob:') &&
+    image.currentSrc !== image.src &&
+    !image.srcset &&
+    !(image.parentElement instanceof HTMLPictureElement)
+  )
+    return image.src;
   return image.currentSrc || image.src;
 }
 

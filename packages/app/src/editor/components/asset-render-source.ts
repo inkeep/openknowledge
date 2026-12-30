@@ -161,20 +161,24 @@ export function useSavedCopy(
     readonly href: string;
     readonly attempt: number;
     readonly src: string | null;
+    readonly reading: AbortController;
   }>();
   useLayoutEffect(() => {
     if (href === undefined) return;
     const reading = new AbortController();
     const signal = AbortSignal.any([reading.signal, whileShown]);
     void readOfflineMediaSource(href, signal).then((src) => {
-      if (!signal.aborted) setRead({ href, attempt, src });
+      if (!signal.aborted) setRead({ href, attempt, src, reading });
     });
     return () => reading.abort();
   }, [href, whileShown, attempt]);
+  const current = read?.href === href && read?.attempt === attempt ? read : undefined;
   return {
-    src: read?.href === href && read?.attempt === attempt ? read?.src : undefined,
+    src: current?.src !== null && current?.reading.signal.aborted ? undefined : current?.src,
     fail: () => {
-      if (href !== undefined) setRead({ href, attempt, src: null });
+      if (current === undefined) return;
+      current.reading.abort();
+      setRead({ ...current, src: null });
     },
   };
 }

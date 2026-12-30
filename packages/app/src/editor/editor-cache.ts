@@ -23,6 +23,7 @@ import { listedDocumentEditorKind } from '@/components/document-editor-kind';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { collaborationSessionFor } from '@/lib/collaboration-session';
 import { registerEditorCountsForDiagnostics } from '@/lib/local-diagnostics/page-lifecycle';
+import { parkOfflineMedia } from '@/lib/offline-assets';
 import { mark } from '@/lib/perf';
 import { readNumericOverride } from '@/lib/perf/env-override';
 import {
@@ -459,6 +460,7 @@ export function parkTiptapEditor(entry: TiptapCacheEntry): void {
     entry.parkingNode ||= tryCreateParkingNode();
     if (entry.parkingNode) {
       entry.parkingNode.appendChild(view.dom);
+      parkOfflineMedia(entry.editor, entry.parkingNode);
     }
   }
 

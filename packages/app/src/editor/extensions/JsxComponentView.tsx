@@ -756,12 +756,13 @@ export function JsxComponentView({ node, editor, extension, getPos, selected }: 
         view.dispatch(
           markAutonomousFragmentEdit(view.state.tr.replaceWith(p, p + node.nodeSize, fallbackNode)),
         );
-        if (!view.state.doc.nodeAt(p)?.eq(fallbackNode)) {
+        const accepted = view.state.doc.nodeAt(p);
+        if (!accepted?.eq(fallbackNode)) {
           noteFailure('the editor did not accept the replacement');
           return;
         }
         convertedRef.current = true;
-        noteRenderFailure(source);
+        noteRenderFailure(source, accepted);
         incrementJsxAutoConvertSucceeded(descriptor.name);
         recordMdxFallback(
           editor,

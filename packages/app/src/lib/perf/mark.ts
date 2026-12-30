@@ -60,13 +60,17 @@ export const MEASURES_KEPT_PER_NAME = 5000;
 const measuresAddedSinceCheck = new Map<string, number>();
 
 function makeRoomForMeasure(name: string): void {
+  const limit =
+    import.meta.env?.PROD && import.meta.env.VITE_OK_PERF_INSTRUMENT !== '1'
+      ? 128
+      : MEASURES_KEPT_PER_NAME;
   const added = (measuresAddedSinceCheck.get(name) ?? 0) + 1;
-  if (added <= MEASURES_KEPT_PER_NAME) {
+  if (added <= limit) {
     measuresAddedSinceCheck.set(name, added);
     return;
   }
   const buffered = performance.getEntriesByName(name, 'measure').length;
-  if (buffered < MEASURES_KEPT_PER_NAME) {
+  if (buffered < limit) {
     measuresAddedSinceCheck.set(name, buffered + 1);
     return;
   }
