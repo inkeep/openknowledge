@@ -13,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import { stageFileContentInto } from '@inkeep/openknowledge-server';
 import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
@@ -30,7 +31,7 @@ import { linkTablesReadiness } from '@inkeep/openknowledge-sqlite-storage/link-t
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { SqliteNamespaceRepository } from '@inkeep/openknowledge-sqlite-storage/namespace/repository';
 import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { ImportCheckError, LocalBrainImport, type LocalImportOptions } from './import.ts';
 
@@ -64,6 +65,23 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
   await rm(stateDir, { recursive: true, force: true });
 });
+
+test.each([
+  { pages: 200, textFiles: 1, handedOver: 0 },
+  { pages: 201, textFiles: 0, handedOver: 1 },
+])(
+  'importing $pages small pages and $textFiles text files hands $handedOver to helper threads',
+  async ({ pages, textFiles, handedOver }) => {
+    for (let file = 0; file < textFiles; file++)
+      await writeFile(join(folder, `first-${file}.txt`), 'text');
+    for (let page = 0; page < pages; page++)
+      await writeFile(join(folder, `note-${page}.md`), `# Note ${page}\n`);
+    const posted = vi.spyOn(Worker.prototype, 'postMessage');
+    onTestFinished(() => posted.mockRestore());
+    expect(await importer.stage()).toBe(pages + textFiles);
+    expect(posted).toHaveBeenCalledTimes(handedOver);
+  },
+);
 
 test('verified import activates without rewriting source files or leaving blank publication work', async () => {
   const bytes = Buffer.from('\uFEFF# imported\r\n');

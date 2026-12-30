@@ -120,6 +120,7 @@ export interface LocalImportOptions {
 }
 
 const IMPORT_COMMIT_BATCH = 32;
+const LARGE_FOLDER_PAGES = 200;
 const IMPORT_COMMIT_BYTES = 8 * 1024 * 1024;
 
 function decodeUtf8(bytes: Uint8Array): string {
@@ -689,6 +690,7 @@ export class LocalBrainImport {
           .map((row) => `${row.content_hash}${row.rel_path}`),
       );
       const walked = new Set<string>();
+      let markdownPages = 0;
       const unread: HeldEntryUnreadable[] = [];
       this.#unread = unread;
       this.#importedPages = new Map();
@@ -713,7 +715,11 @@ export class LocalBrainImport {
           embeds,
           parse:
             file.docClass === 'markdown'
-              ? precomputeParse(content, embeds).catch(() => undefined)
+              ? precomputeParse(
+                  content,
+                  embeds,
+                  ++markdownPages > LARGE_FOLDER_PAGES ? 0 : undefined,
+                ).catch(() => undefined)
               : Promise.resolve(undefined),
         });
         windowBytes += file.bytes.byteLength;
