@@ -1120,6 +1120,27 @@ test.each([
   },
 );
 
+test('one types on behind a link whose label one has just typed anew, after saving its address', async () => {
+  headingsRead.mockReset().mockResolvedValue([]);
+  listPages([NOTE, 'Budget.md', 'Travel.md']);
+  const { editor } = mountNote('Confirm supplies.\n\nReview [Budget](./Budget.md) on Friday.');
+  const saved = () => savedText(editor).replace('Confirm supplies.\n\n', '');
+  await page.getByText('Budget', { exact: true }).dblClick();
+  await userEvent.keyboard('Plans');
+  expect(saved()).toBe('Review [Plans](./Budget.md) on Friday.');
+
+  await page.getByText('Confirm supplies.').hover();
+  await page.getByText('Plans', { exact: true }).hover();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('combobox', { name: /^Page/ }).fill('Travel.md');
+  await userEvent.tab();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect.element(page.getByRole('textbox', { name: /^Label/ })).not.toBeInTheDocument();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await userEvent.keyboard(' now');
+  expect(saved()).toBe('Review [Plans](./Travel.md) now on Friday.');
+});
+
 test.each([
   ['[[Budget]]', '[[Budget|Travel]]'],
   ['[Budget](./Budget.md)', '[Travel](./Budget.md)'],
@@ -1701,6 +1722,7 @@ describe('the edit dialog of a link', () => {
     }
     await dialog().getByRole('button', { name: 'Save' }).click();
     await expect.element(dialog()).not.toBeInTheDocument();
+    await new Promise(requestAnimationFrame);
     await closeToolbar(editor);
     return savedText(editor);
   }
@@ -1899,6 +1921,58 @@ describe('the edit dialog of a link', () => {
       expect(doc.textBetween(selection.from, doc.content.size)).toBe(' today');
     },
   );
+
+  test.each([
+    ['**[Old](/Guide.md?view=print "Map")**', 'New', '', '**[New](/Guide.md?view=print "Map")**'],
+    ['[Old](/Guide.md?view=print)', 'New', 'Guide.md ', '[New](/Guide.md?view=print)'],
+    ['[Old](</Guide.md?view=print# Dig>)', 'New', '', '[New](</Guide.md?view=print# Dig>)'],
+    ['[Old](<My guide.md>)', 'New', '', '[New](<My guide.md>)'],
+    ["~~[Old](https://a.example 'Map')~~", 'New', '', "~~[New](https://a.example 'Map')~~"],
+    ['**[Old](Guide.md "Map")**', 'New', 'notes/Map.md', '**[New](./notes/Map.md "Map")**'],
+    ['[**Old** text](Guide.md)', 'New', '', '**[New](Guide.md)**'],
+    ['[\\*Old\\*](Guide.md)', 'New (draft)', '', '[New (draft)](Guide.md)'],
+    [
+      '[https://a.example](https://a.example)',
+      'https://b.example',
+      '',
+      '[https://b.example](https://a.example)',
+    ],
+  ])(
+    '%s with the label "%s" and the destination "%s" stays as it was otherwise',
+    async (before, label, destination, after) => {
+      listPages([NOTE, 'Guide.md', 'My guide.md', 'notes/Map.md']);
+      headingsRead.mockReset().mockResolvedValue([]);
+      const { editor } = mountNote(`See ${before} today`);
+      setPendingLinkEdit(linkIds(editor)[0] ?? '');
+      activate(editor);
+      if (destination) {
+        await dialog().getByRole('combobox').first().fill(destination);
+        await userEvent.tab();
+      }
+      await dialog()
+        .getByRole('textbox', { name: /^Label/ })
+        .fill(label);
+      await dialog().getByRole('button', { name: 'Save' }).click();
+      expect(savedText(editor)).toBe(`See ${after} today`);
+    },
+  );
+
+  test('a comment on a link stays on its new label', async () => {
+    const { editor } = mountNote('See [Old](https://a.example) today');
+    editor.chain().setTextSelection({ from: 5, to: 8 }).setCommentThread('route').run();
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    await dialog()
+      .getByRole('textbox', { name: /^Label/ })
+      .fill('New');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+
+    const commented: string[] = [];
+    editor.state.doc.descendants(({ marks, text = '' }) => {
+      if (marks.some(({ attrs }) => attrs.threadId === 'route')) commented.push(text);
+    });
+    expect(commented).toEqual(['New']);
+  });
 
   test('marks the section of an encoded address, and a new label leaves the address as it is', async () => {
     listPages([NOTE, 'Guide.md']);

@@ -7,7 +7,7 @@ import { bringsSomebodyElsesChange } from '../extensions/switched-on-marks.ts';
 
 export const pastedCellsKey = new PluginKey<readonly Fragment[] | null>('pastedCells');
 
-const SPELLING_MARKS: ReadonlySet<string> = new Set(['escapeMark', 'sourceLiteral']);
+export const SPELLING_MARKS: ReadonlySet<string> = new Set(['escapeMark', 'sourceLiteral']);
 
 function contentOf(cell: Node | null): string {
   const runs: { what: string; words: string }[] = [];

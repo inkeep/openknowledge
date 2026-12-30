@@ -53,6 +53,7 @@ import { hashFromDocPath } from '../../lib/doc-hash';
 import { normalizeDocPathInput } from '../../lib/doc-paths';
 import { pageLabelOf } from '../../lib/listed-entry';
 import { cn } from '../../lib/utils';
+import { SPELLING_MARKS } from '../clipboard/pasted-cells';
 import { editorOpensFileUrlLinks, opensFileUrlLink } from '../file-url-link-click';
 import { isHtmlTagAddress } from '../html-attribute-link';
 import {
@@ -76,6 +77,7 @@ import {
   wikiHrefAnchor,
 } from '../wiki-embed-target';
 import { consumePendingLinkEdit } from './link-edit-autoopen';
+import { leaveLinkAsWritten } from './link-end';
 import { isResolvedAssetHref } from './link-resolution';
 import { getCurrentMarkInfo } from './mark-interaction-bridge';
 import { useHeadings } from './use-headings';
@@ -102,13 +104,23 @@ function getInitialMarkdownLinkEditMode(target: ClassifiedLinkTarget | null): Ma
 
 type Destination = string | { path: string; anchor: string | null };
 
+interface LinkEdit {
+  readonly destination: Destination;
+  readonly leadsElsewhere: boolean;
+  readonly label: string | null;
+}
+
+function isUntouched(value: string, initial: string): boolean {
+  return value === initial || value.trim() === initial;
+}
+
 interface EditMarkdownLinkDialogProps {
   open: boolean;
   href: string;
   classified: ClassifiedLinkTarget | null;
   text: string;
   onOpenChange: (open: boolean) => void;
-  onSave: (destination: Destination | null, text: string, labelChanged: boolean) => void;
+  onSave: (edit: LinkEdit) => void;
 }
 
 function EditMarkdownLinkDialog({
@@ -163,13 +175,15 @@ function EditMarkdownLinkDialog({
 
   function handleSave() {
     if (!trimmedTarget) return;
-    const destination = docTargetMode
-      ? { path: targetPath, anchor: editAnchor.trim() || null }
-      : (inferred ?? trimmedTarget);
     const { target, anchor, text } = initial.current;
-    const labelChanged = editLabel.trim() !== text.trim();
-    const changed = editTarget !== target || editAnchor !== anchor || labelChanged;
-    onSave(changed ? destination : null, editLabel, labelChanged);
+    const label = editLabel.trim();
+    onSave({
+      destination: docTargetMode
+        ? { path: targetPath, anchor: editAnchor.trim() || null }
+        : (inferred ?? trimmedTarget),
+      leadsElsewhere: !isUntouched(editTarget, target) || !isUntouched(editAnchor, anchor),
+      label: label === text.trim() ? null : label,
+    });
     onOpenChange(false);
   }
 
@@ -345,15 +359,18 @@ export function InternalLinkPropPanel({
   const shown = wholeLink(info);
   const linkText = editor.state.doc.textBetween(shown.from, shown.to);
 
-  function handleSave(destination: Destination | null, nextText: string, labelChanged: boolean) {
+  function handleSave({ destination, leadsElsewhere, label }: LinkEdit) {
     const live = getCurrentMarkInfo(editor.state, nodeId);
-    if (!live) return;
+    const linkType = editor.schema.marks.link;
+    if (!live || !linkType) return;
     const { from, to } = wholeLink(live);
     editor.commands.focus(to);
-    if (destination === null) return;
-    const trimmedText = nextText.trim();
-    const embed = live.attrs.sourceForm === 'wikiembed';
-    const nextHref =
+    const { doc, tr } = editor.state;
+    leaveLinkAsWritten(tr);
+    if (!leadsElsewhere && label === null) return editor.view.dispatch(tr);
+    const { attrs } = live;
+    const embed = attrs.sourceForm === 'wikiembed';
+    const chosenHref =
       typeof destination === 'string'
         ? destination
         : buildRelativeMarkdownHref(
@@ -361,41 +378,33 @@ export function InternalLinkPropPanel({
             destination.path,
             embed ? wikiHrefAnchor(destination) : destination.anchor,
           );
-    if (!embed && (!labelChanged || !trimmedText)) {
-      const leadsElsewhere = live.attrs.href !== nextHref;
-      editor
-        .chain()
-        .setTextSelection({ from, to })
-        .updateAttributes('link', {
-          href: nextHref,
-          ...(leadsElsewhere && { linkStyle: 'inline' satisfies LinkStyle }),
-        })
-        .setTextSelection(to)
-        .run();
-      return;
-    }
-    const linkType = editor.schema.marks.link;
-    if (!linkType) return;
-    const { doc, tr } = editor.state;
-    const oldLabel = doc.textBetween(from, to);
-    let linkMark = linkType.create({ href: nextHref });
-    let label = labelChanged && trimmedText ? trimmedText : oldLabel;
+    const href = leadsElsewhere || embed ? chosenHref : attrs.href;
+    const oldText = doc.textBetween(from, to);
+    let text = label || oldText;
+    let linkMark = linkType.create({
+      ...(!embed && attrs),
+      href,
+      ...((href !== attrs.href || text !== oldText) && {
+        linkStyle: 'inline' satisfies LinkStyle,
+      }),
+    });
     if (embed && typeof destination !== 'string') {
       const { path, anchor } = destination;
-      const old = live.attrs.target;
+      const old = attrs.target;
       const page = wikiEmbedTargetForPage(path, old, sourceDocumentPath, listing);
-      const automatic = live.attrs.anchor ? `${old}#${live.attrs.anchor}` : old;
-      const previous = live.attrs.alias || oldLabel !== automatic ? oldLabel : null;
-      if (page && !/[[\]|]/.test(anchor ?? '') && !/[[\]]/.test(label)) {
-        const alias = labelChanged ? trimmedText || null : previous;
-        const attrs = { target: page, anchor, alias };
-        linkMark = linkType.create({ sourceForm: 'wikiembed', href: page, ...attrs });
-        label = getWikiLinkText(attrs);
+      const automatic = attrs.anchor ? `${old}#${attrs.anchor}` : old;
+      const previous = attrs.alias || oldText !== automatic ? oldText : null;
+      if (page && !/[[\]|]/.test(anchor ?? '') && !/[[\]]/.test(text)) {
+        const next = { target: page, anchor, alias: label === null ? previous : label || null };
+        linkMark = linkType.create({ sourceForm: 'wikiembed', href: page, ...next });
+        text = getWikiLinkText(next);
       }
     }
-    const marks = embed ? linkMark.addToSet(doc.nodeAt(from)?.marks ?? []) : [linkMark];
-    if (label === oldLabel) tr.addMark(from, to, linkMark);
-    else tr.replaceWith(from, to, editor.schema.text(label, marks));
+    if (text === oldText) tr.addMark(from, to, linkMark);
+    else {
+      const format = doc.nodeAt(from)?.marks.filter(({ type }) => !SPELLING_MARKS.has(type.name));
+      tr.replaceWith(from, to, editor.schema.text(text, linkMark.addToSet(format ?? [])));
+    }
     tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(to)));
     editor.view.dispatch(tr);
   }

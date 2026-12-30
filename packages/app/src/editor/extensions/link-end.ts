@@ -343,8 +343,12 @@ function settleLinks({ state }: Editor, tr: Transaction, isTyped: boolean): void
   }
 }
 
+export function leaveLinkAsWritten(tr: Transaction): Transaction {
+  return tr.setMeta(openEndKey, null);
+}
+
 function closeEnd({ state, dispatch }: EditorView): void {
-  if (openEndKey.getState(state)) dispatch(state.tr.setMeta(openEndKey, null));
+  if (openEndKey.getState(state)) dispatch(leaveLinkAsWritten(state.tr));
 }
 
 export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
@@ -358,6 +362,7 @@ export const LinkEnd = Extension.create<object, { isTyping: boolean }>({
     if (split) transaction.setMeta(splitAddresses, split);
     if (
       transaction.docChanged &&
+      transaction.getMeta(openEndKey) === undefined &&
       isUserIntentOrigin(transaction) &&
       !isHistoryTransaction(transaction)
     ) {
