@@ -163,6 +163,22 @@ describe('ConnectionViews', () => {
       known: { seq: 3, shownThrough: 1 },
     },
     { note: { seq: 4, unshown: true }, named: { seq: 3 }, known: { seq: 3 } },
+    { note: { seq: 4, unshown: true }, named: { seq: 4 }, known: { seq: 4, unshown: true } },
+    {
+      note: { seq: 4, shownThrough: 1, unshown: true },
+      named: { seq: 1 },
+      known: { seq: 1 },
+    },
+    {
+      note: { seq: 4, shownThrough: 1, unshown: true },
+      named: { seq: 3 },
+      known: { seq: 3, shownThrough: 1, unshown: true },
+    },
+    {
+      note: { seq: 4, shownThrough: 1, unshown: true },
+      named: { seq: 4 },
+      known: { seq: 4, shownThrough: 1, unshown: true },
+    },
     { note: { seq: 3 }, named: { seq: 3, shownThrough: 1 }, known: { seq: 3 } },
     {
       note: { seq: 4, shownThrough: 1 },
@@ -170,7 +186,7 @@ describe('ConnectionViews', () => {
       known: { seq: 3, shownThrough: 1 },
     },
   ])(
-    'a note that records nothing shown leaves the named version as it is, any other one decides: $note, $named',
+    'a note that records nothing shown leaves an earlier named version as it is, and otherwise the note decides: $note, $named',
     ({ note, named, known }) => {
       const views = new ConnectionViews(() => 1_000);
       const documentPath = storedDocumentPath('plan.md');

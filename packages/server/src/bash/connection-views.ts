@@ -420,7 +420,8 @@ export function basesWithWhatWasShown(
         note && wasAnswered(note) && note.epoch === named.epoch && named.seq <= note.seq;
       if (!isKnown) return [path, named];
       const { epoch, seq } = named;
-      const saysItself = named.shownThrough !== undefined || note.unshown;
+      const predatesNote = note.unshown && seq <= (note.shownThrough ?? note.seq - 1);
+      const saysItself = named.shownThrough !== undefined || predatesNote;
       return [path, { epoch, seq, ...whatWasShown(saysItself ? [note, named] : [note], seq) }];
     }),
   );
