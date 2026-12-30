@@ -130,7 +130,7 @@ describe('a folder given by its second macOS name is judged as the folder it is'
   test.runIf(process.platform === 'darwin')(
     'on macOS, discoverBrain refuses them too, and keeps an ordinary folder under the name it was given',
     async () => {
-      const options = { homeDir: home, dirSizeProbe: null };
+      const options = { homeDir: home };
       const secondName = (dir: string) => `/System/Volumes/Data${dir}`;
 
       for (const [dir, reason] of refused)
@@ -153,7 +153,7 @@ describe('a folder given by its second macOS name is judged as the folder it is'
       const respelled = join(tmpRoot, 'PEOPLE', 'SOMEONE', '.ssh');
       if (!existsSync(respelled)) context.skip();
 
-      expect(await discoverBrain(respelled, { homeDir: home, dirSizeProbe: null })).toEqual({
+      expect(await discoverBrain(respelled, { homeDir: home })).toEqual({
         kind: 'rejected',
         reason: 'settings-folder',
       });
@@ -164,9 +164,8 @@ describe('a folder given by its second macOS name is judged as the folder it is'
 describe('discoverBrain refuses mounted volumes and app bundles', () => {
   let home: string;
   let mounts: Set<string>;
-  const options = (overrides: Partial<DiscoverBrainOptions> = {}): DiscoverBrainOptions => ({
+  const options = (overrides: DiscoverBrainOptions = {}): DiscoverBrainOptions => ({
     homeDir: home,
-    dirSizeProbe: null,
     isVolumeRoot: (dir) => mounts.has(dir),
     platform: 'darwin',
     ...overrides,
@@ -507,7 +506,6 @@ describe('unsafeFolderLocation', () => {
 
     expect(
       await discoverBrain(dir, {
-        dirSizeProbe: null,
         homeDir: home,
         isVolumeRoot: () => false,
         platform: 'darwin',

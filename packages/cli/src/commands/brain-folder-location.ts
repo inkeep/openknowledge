@@ -80,12 +80,11 @@ export async function checkBrainFolderPlace(folder: string): Promise<BrainFolder
     );
     if (unsafe !== null) return { kind: 'refused', reason: unsafe };
   }
-  const discovery = await discoverBrain(existing, { dirSizeProbe: null });
+  const discovery = await discoverBrain(existing);
   switch (discovery.kind) {
     case 'fresh':
       return { kind: 'clear' };
     case 'managed':
-    case 'managed-requires-confirmation':
       return existing === folder && discovery.projectDir === discovery.pickedPath
         ? { kind: 'clear' }
         : { kind: 'inside-brain', brainRoot: discovery.projectDir };

@@ -34,8 +34,7 @@ function isReference(value: object): value is ReferenceConfig {
   return '$ref' in value && typeof value.$ref === 'string';
 }
 
-function authoredRefs(response: ResponseConfig | ReferenceConfig): string[] {
-  if (isReference(response)) return [response.$ref];
+function authoredRefs(response: ResponseConfig): string[] {
   return [
     ...Object.values(response.content ?? {}).map(({ schema }) => schema),
     ...Object.values(response.headers ?? {}).map(({ schema }) => schema),
@@ -89,7 +88,7 @@ function zodOperation(operation: RouteConfig): ZodOpenApiOperationObject {
     responses: Object.fromEntries(
       Object.entries(operation.responses).map(([status, response]) => [
         status,
-        isReference(response) ? { $ref: response.$ref } : zodResponse(response),
+        zodResponse(response),
       ]),
     ),
   };

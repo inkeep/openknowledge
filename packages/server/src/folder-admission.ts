@@ -280,31 +280,22 @@ export type DiscoverBrainResult =
       readonly ancestorPromoted: boolean;
     }
   | {
-      readonly kind: 'managed-requires-confirmation';
-      readonly pickedPath: string;
-      readonly projectDir: string;
-      readonly ancestorPromoted: true;
-    }
-  | {
       readonly kind: 'fresh';
       readonly pickedPath: string;
       readonly projectDir: string;
     }
   | { readonly kind: 'rejected'; readonly reason: RejectionReason };
 
-export interface DiscoverBrainOptions extends FolderLocationProbes {
-  dirSizeProbe: ((dir: string) => Promise<{ readonly exceedsCap: boolean }>) | null;
-}
+export type DiscoverBrainOptions = FolderLocationProbes;
 
 const ANCESTOR_WALK_DEPTH_LIMIT = 30;
 
 export async function discoverBrain(
   pickedPath: string,
-  opts: DiscoverBrainOptions,
+  opts: DiscoverBrainOptions = {},
 ): Promise<DiscoverBrainResult> {
   const home = opts.homeDir ?? nodeHomedir();
   const isRoot = opts.isFilesystemRoot ?? ((dir: string) => isFilesystemRoot(dir));
-  const dirSizeProbe = opts.dirSizeProbe;
   const absPicked = resolve(pickedPath);
 
   let realPicked: string;
@@ -349,23 +340,11 @@ export async function discoverBrain(
       break;
     }
     if (isProjectRoot(cursor)) {
-      const ancestorPromoted = cursor !== realPicked;
-      if (ancestorPromoted && dirSizeProbe !== null) {
-        const { exceedsCap } = await dirSizeProbe(cursor);
-        if (exceedsCap) {
-          return {
-            kind: 'managed-requires-confirmation',
-            pickedPath: realPicked,
-            projectDir: cursor,
-            ancestorPromoted: true,
-          };
-        }
-      }
       return {
         kind: 'managed',
         pickedPath: realPicked,
         projectDir: cursor,
-        ancestorPromoted,
+        ancestorPromoted: cursor !== realPicked,
       };
     }
     const next = dirname(cursor);

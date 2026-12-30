@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import {
-  type DiscoverBrainOptions,
   discoverBrain,
   type FolderPickValidation,
   isFilesystemRoot,
@@ -113,10 +112,7 @@ const writeOkConfig = (dir: string, contents = '$schema: x\n'): void => {
 
 describe('discoverBrain — the home directory is never a brain', () => {
   test('rejects a home pick instead of classifying it fresh', async () => {
-    const result = await discoverBrain(fakeHome, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(fakeHome, { homeDir: fakeHome });
 
     expect(result.kind).toBe('rejected');
     if (result.kind !== 'rejected') return;
@@ -126,10 +122,7 @@ describe('discoverBrain — the home directory is never a brain', () => {
   test('rejects a home that already carries the pre-fix .openknowledge/config.yml', async () => {
     writeOkConfig(fakeHome);
 
-    const result = await discoverBrain(fakeHome, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(fakeHome, { homeDir: fakeHome });
 
     expect(result.kind).toBe('rejected');
     if (result.kind !== 'rejected') return;
@@ -140,10 +133,7 @@ describe('discoverBrain — the home directory is never a brain', () => {
     const link = resolve(tmpReal, 'home-link');
     symlinkSync(fakeHome, link);
 
-    const result = await discoverBrain(link, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(link, { homeDir: fakeHome });
 
     expect(result.kind).toBe('rejected');
     if (result.kind !== 'rejected') return;
@@ -154,10 +144,7 @@ describe('discoverBrain — the home directory is never a brain', () => {
     const brain = resolve(fakeHome, 'notes');
     mkdirSync(brain, { recursive: true });
 
-    const result = await discoverBrain(brain, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(brain, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
   });
@@ -165,19 +152,13 @@ describe('discoverBrain — the home directory is never a brain', () => {
 
 describe('discoverBrain refuses filesystem roots and system folders', () => {
   test('rejects the filesystem root instead of classifying it fresh', async () => {
-    const result = await discoverBrain('/', {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain('/', { homeDir: fakeHome });
 
     expect(result).toEqual({ kind: 'rejected', reason: 'filesystem-root' });
   });
 
   test('rejects the folder that holds every user profile', async () => {
-    const result = await discoverBrain(tmpReal, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(tmpReal, { homeDir: fakeHome });
 
     expect(result).toEqual({ kind: 'rejected', reason: 'system-directory' });
   });
@@ -185,10 +166,7 @@ describe('discoverBrain refuses filesystem roots and system folders', () => {
   test.skipIf(process.platform === 'win32')(
     'rejects /bin whether it is a real folder or a merged-usr link into /usr',
     async () => {
-      const result = await discoverBrain('/bin', {
-        homeDir: fakeHome,
-        dirSizeProbe: null,
-      });
+      const result = await discoverBrain('/bin', { homeDir: fakeHome });
 
       expect(result).toEqual({ kind: 'rejected', reason: 'system-directory' });
     },
@@ -197,10 +175,7 @@ describe('discoverBrain refuses filesystem roots and system folders', () => {
   test.skipIf(process.platform !== 'darwin')(
     'rejects a system folder spelled in a different letter case',
     async () => {
-      const result = await discoverBrain('/LIBRARY', {
-        homeDir: fakeHome,
-        dirSizeProbe: null,
-      });
+      const result = await discoverBrain('/LIBRARY', { homeDir: fakeHome });
 
       expect(result).toEqual({ kind: 'rejected', reason: 'system-directory' });
     },
@@ -213,15 +188,12 @@ describe('discoverBrain refuses filesystem roots and system folders', () => {
     writeOkConfig(drive);
     simulatedFilesystemRoots.add(drive);
 
-    for (const dirSizeProbe of [null, async () => ({ exceedsCap: true })]) {
-      const result = await discoverBrain(pick, {
-        homeDir: fakeHome,
-        dirSizeProbe,
-        isFilesystemRoot: (dir) => simulatedFilesystemRoots.has(dir) || isFilesystemRoot(dir),
-      });
+    const result = await discoverBrain(pick, {
+      homeDir: fakeHome,
+      isFilesystemRoot: (dir) => simulatedFilesystemRoots.has(dir) || isFilesystemRoot(dir),
+    });
 
-      expect(result).toMatchObject({ kind: 'fresh', projectDir: pick });
-    }
+    expect(result).toMatchObject({ kind: 'fresh', projectDir: pick });
   });
 
   test('an existing brain in a system folder never captures a pick below it', async () => {
@@ -229,10 +201,7 @@ describe('discoverBrain refuses filesystem roots and system folders', () => {
     mkdirSync(pick, { recursive: true });
     writeOkConfig(tmpReal);
 
-    const result = await discoverBrain(pick, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(pick, { homeDir: fakeHome });
 
     expect(result).toMatchObject({ kind: 'fresh', projectDir: pick });
   });
@@ -241,10 +210,7 @@ describe('discoverBrain refuses filesystem roots and system folders', () => {
     const brain = resolve(tmpReal, 'shared-notes');
     mkdirSync(brain, { recursive: true });
 
-    const result = await discoverBrain(brain, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(brain, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
   });
@@ -323,10 +289,7 @@ describe('discoverBrain — managed kind (ancestor walk)', () => {
     mkdirSync(brain, { recursive: true });
     writeOkConfig(brain);
 
-    const result = await discoverBrain(brain, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(brain, { homeDir: fakeHome });
 
     expect(result.kind).toBe('managed');
     if (result.kind !== 'managed') return;
@@ -341,10 +304,7 @@ describe('discoverBrain — managed kind (ancestor walk)', () => {
     mkdirSync(sub, { recursive: true });
     writeOkConfig(brain);
 
-    const result = await discoverBrain(sub, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(sub, { homeDir: fakeHome });
 
     expect(result.kind).toBe('managed');
     if (result.kind !== 'managed') return;
@@ -361,14 +321,12 @@ describe('discoverBrain — managed kind (ancestor walk)', () => {
       mkdirSync(sub, { recursive: true });
       writeOkConfig(brain);
 
-      const result = await discoverBrain(sub, {
-        homeDir: fakeHome,
-        dirSizeProbe: null,
-      });
+      const result = await discoverBrain(sub, { homeDir: fakeHome });
 
       expect(result.kind).toBe('managed');
       if (result.kind !== 'managed') return;
       expect(result.projectDir).toBe(brain);
+      expect(result.pickedPath).toBe(sub);
       expect(result.ancestorPromoted).toBe(true);
     },
   );
@@ -378,10 +336,7 @@ describe('discoverBrain — managed kind (ancestor walk)', () => {
     const sub = resolve(fakeHome, 'sub');
     mkdirSync(sub, { recursive: true });
 
-    const result = await discoverBrain(sub, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(sub, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -397,7 +352,6 @@ describe('discoverBrain — managed kind (ancestor walk)', () => {
 
     const result = await discoverBrain(sub, {
       homeDir: homeLink,
-      dirSizeProbe: null,
     });
 
     expect(result.kind).toBe('fresh');
@@ -413,10 +367,7 @@ describe('discoverBrain — managed kind (ancestor walk)', () => {
     mkdirSync(resolve(repo, '.git'));
     writeOkConfig(docs);
 
-    const result = await discoverBrain(api, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(api, { homeDir: fakeHome });
 
     expect(result.kind).toBe('managed');
     if (result.kind !== 'managed') return;
@@ -433,10 +384,7 @@ describe('discoverBrain — fresh kind, selected folder scope', () => {
     mkdirSync(resolve(repo, '.git'));
     writeFileSync(resolve(repo, '.git/HEAD'), 'ref: refs/heads/main\n');
 
-    const result = await discoverBrain(docs, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(docs, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -449,10 +397,7 @@ describe('discoverBrain — fresh kind, selected folder scope', () => {
     mkdirSync(resolve(repo, '.git'));
     writeFileSync(resolve(repo, '.git/HEAD'), 'ref: refs/heads/main\n');
 
-    const result = await discoverBrain(repo, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(repo, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -465,10 +410,7 @@ describe('discoverBrain — fresh kind, selected folder scope', () => {
     const sub = resolve(fakeHome, 'work');
     mkdirSync(sub, { recursive: true });
 
-    const result = await discoverBrain(sub, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(sub, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -481,10 +423,7 @@ describe('discoverBrain — fresh kind, selected folder scope', () => {
     await execFileAsync('git', ['init', '--initial-branch=main', tmpReal]);
     configureTestGitRepository(tmpReal);
 
-    const result = await discoverBrain(sub, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(sub, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -495,10 +434,7 @@ describe('discoverBrain — fresh kind, selected folder scope', () => {
     const folder = resolve(fakeHome, 'no-git');
     mkdirSync(folder, { recursive: true });
 
-    const result = await discoverBrain(folder, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(folder, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -514,10 +450,7 @@ describe('discoverBrain — linked-worktree carveout scoping', () => {
     mkdirSync(gitDir, { recursive: true });
     writeFileSync(resolve(worktree, '.git'), `gitdir: ${gitDir}\n`);
 
-    const result = await discoverBrain(sub, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(sub, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -533,10 +466,7 @@ describe('discoverBrain — linked-worktree carveout scoping', () => {
     writeOkConfig(parent);
     writeFileSync(resolve(worktree, '.git'), `gitdir: ${gitDir}\n`);
 
-    const result = await discoverBrain(worktree, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(worktree, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -548,10 +478,7 @@ describe('discoverBrain — rejected kind', () => {
   test('returns rejected/unreadable when picked path does not exist (ENOENT)', async () => {
     const missing = resolve(fakeHome, 'no-such-dir');
 
-    const result = await discoverBrain(missing, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(missing, { homeDir: fakeHome });
 
     expect(result.kind).toBe('rejected');
     if (result.kind !== 'rejected') return;
@@ -564,10 +491,7 @@ describe('discoverBrain — rejected kind', () => {
     symlinkSync(b, a);
     symlinkSync(a, b);
 
-    const result = await discoverBrain(a, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(a, { homeDir: fakeHome });
 
     expect(result.kind).toBe('rejected');
     if (result.kind !== 'rejected') return;
@@ -583,10 +507,7 @@ describe('discoverBrain — rejected kind', () => {
     const sub = resolve(dirA, 'sub');
     symlinkSync(elsewhere, sub);
 
-    const result = await discoverBrain(sub, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(sub, { homeDir: fakeHome });
 
     expect(result.kind).toBe('rejected');
     if (result.kind !== 'rejected') return;
@@ -602,10 +523,7 @@ describe('discoverBrain — depth + boundary safety', () => {
     mkdirSync(cursor, { recursive: true });
     writeOkConfig(chainRoot);
 
-    const result = await discoverBrain(cursor, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(cursor, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
   });
@@ -619,10 +537,7 @@ describe('discoverBrain — symlink resolution + canonical paths', () => {
     writeOkConfig(brain);
     symlinkSync(brain, link);
 
-    const result = await discoverBrain(link, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(link, { homeDir: fakeHome });
 
     expect(result.kind).toBe('managed');
     if (result.kind !== 'managed') return;
@@ -663,100 +578,6 @@ describe('discoverBrain — rejection messages', () => {
   });
 });
 
-describe('discoverBrain — ancestor-promote bounded by boot budget (regression: utility init timeout)', () => {
-  type DirSizeProbe = (dir: string) => Promise<{ readonly exceedsCap: boolean }>;
-
-  test('ancestor with content tree EXCEEDING boot budget MUST surface user-confirmation requirement', async () => {
-    const ancestor = resolve(fakeHome, 'ancestor');
-    const sub = resolve(ancestor, 'sub');
-    const picked = resolve(sub, 'picked');
-    mkdirSync(picked, { recursive: true });
-    writeOkConfig(ancestor);
-
-    let probedDir: string | undefined;
-    const dirSizeProbe: DirSizeProbe = async (dir) => {
-      probedDir = dir;
-      return { exceedsCap: true };
-    };
-
-    const opts: DiscoverBrainOptions = {
-      homeDir: fakeHome,
-      dirSizeProbe,
-    };
-    const result = await discoverBrain(picked, opts);
-
-    expect(probedDir).toBe(ancestor);
-
-    expect(result.kind).toBe('managed-requires-confirmation');
-    if (result.kind !== 'managed-requires-confirmation') return;
-    expect(result.projectDir).toBe(ancestor);
-    expect(result.pickedPath).toBe(picked);
-    expect(result.ancestorPromoted).toBe(true);
-  });
-
-  test('ancestor with content tree UNDER boot budget proceeds with silent managed-promote (no over-correction)', async () => {
-    const ancestor = resolve(fakeHome, 'ancestor');
-    const sub = resolve(ancestor, 'sub');
-    const picked = resolve(sub, 'picked');
-    mkdirSync(picked, { recursive: true });
-    writeOkConfig(ancestor);
-
-    const dirSizeProbe: DirSizeProbe = async () => ({ exceedsCap: false });
-
-    const opts: DiscoverBrainOptions = {
-      homeDir: fakeHome,
-      dirSizeProbe,
-    };
-    const result = await discoverBrain(picked, opts);
-
-    expect(result.kind).toBe('managed');
-    if (result.kind !== 'managed') return;
-    expect(result.projectDir).toBe(ancestor);
-    expect(result.ancestorPromoted).toBe(true);
-  });
-
-  test('explicit null opt-out preserves legacy silent ancestor-promote (no probe = no gate)', async () => {
-    const ancestor = resolve(fakeHome, 'ancestor');
-    const sub = resolve(ancestor, 'sub');
-    const picked = resolve(sub, 'picked');
-    mkdirSync(picked, { recursive: true });
-    writeOkConfig(ancestor);
-
-    const result = await discoverBrain(picked, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
-
-    expect(result.kind).toBe('managed');
-    if (result.kind !== 'managed') return;
-    expect(result.projectDir).toBe(ancestor);
-    expect(result.ancestorPromoted).toBe(true);
-  });
-
-  test('direct-pick (no walk-up) does NOT invoke the probe', async () => {
-    const brainRoot = resolve(fakeHome, 'projectRoot');
-    mkdirSync(brainRoot, { recursive: true });
-    writeOkConfig(brainRoot);
-
-    let probeCalled = false;
-    const dirSizeProbe: DirSizeProbe = async () => {
-      probeCalled = true;
-      return { exceedsCap: true };
-    };
-
-    const result = await discoverBrain(brainRoot, {
-      homeDir: fakeHome,
-      dirSizeProbe,
-    });
-
-    expect(probeCalled).toBe(false);
-    expect(result.kind).toBe('managed');
-    if (result.kind !== 'managed') return;
-    expect(result.projectDir).toBe(brainRoot);
-    expect(result.ancestorPromoted).toBe(false);
-  });
-});
-
 describe('discoverBrain — integration with real git', () => {
   test('real Git repository subfolder remains the selected brain root', async () => {
     const repo = resolve(fakeHome, 'integration-repo');
@@ -765,7 +586,7 @@ describe('discoverBrain — integration with real git', () => {
     await execFileAsync('git', ['init', '--initial-branch=main', repo]);
     configureTestGitRepository(repo);
 
-    const result = await discoverBrain(docs, { homeDir: fakeHome, dirSizeProbe: null });
+    const result = await discoverBrain(docs, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -779,7 +600,7 @@ describe('discoverBrain — integration with real git', () => {
     await execFileAsync('git', ['init', '--initial-branch=main', repo]);
     configureTestGitRepository(repo);
 
-    const result = await discoverBrain(repo, { homeDir: fakeHome, dirSizeProbe: null });
+    const result = await discoverBrain(repo, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -804,10 +625,7 @@ describe('discoverBrain — D12 linked-worktree carveout', () => {
     await execFileAsync('git', ['-C', parent, 'worktree', 'add', '-b', 'feat', wt]);
     configureTestGitRepository(wt);
 
-    const result = await discoverBrain(wt, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(wt, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -822,10 +640,7 @@ describe('discoverBrain — D12 linked-worktree carveout', () => {
     const sub = resolve(parent, 'sub');
     mkdirSync(sub, { recursive: true });
 
-    const result = await discoverBrain(sub, {
-      homeDir: fakeHome,
-      dirSizeProbe: null,
-    });
+    const result = await discoverBrain(sub, { homeDir: fakeHome });
 
     expect(result.kind).toBe('managed');
     if (result.kind !== 'managed') return;
@@ -847,7 +662,7 @@ describe('discoverBrain — D12 linked-worktree carveout', () => {
     await execFileAsync('git', ['-C', repo, 'worktree', 'add', '-b', 'standalone', wt]);
     configureTestGitRepository(wt);
 
-    const result = await discoverBrain(wt, { homeDir: fakeHome, dirSizeProbe: null });
+    const result = await discoverBrain(wt, { homeDir: fakeHome });
 
     expect(result.kind).toBe('fresh');
     if (result.kind !== 'fresh') return;
@@ -871,7 +686,7 @@ describe('discoverBrain — D12 linked-worktree carveout', () => {
     configureTestGitRepository(wt);
     writeOkConfig(wt);
 
-    const result = await discoverBrain(wt, { homeDir: fakeHome, dirSizeProbe: null });
+    const result = await discoverBrain(wt, { homeDir: fakeHome });
 
     expect(result.kind).toBe('managed');
     if (result.kind !== 'managed') return;

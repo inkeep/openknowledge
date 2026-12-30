@@ -899,8 +899,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     ...(options.folderAnswered === undefined ? {} : { folderAnswered: options.folderAnswered }),
     ...(options.localBrainAt === undefined ? {} : { localBrainAt: options.localBrainAt }),
     folderState,
-    discoverBrainRoot: async (folder) =>
-      folderBrainDiscovery(await discoverBrain(folder, { dirSizeProbe: null })),
+    discoverBrainRoot: async (folder) => folderBrainDiscovery(await discoverBrain(folder)),
     realpath: (folder) => realpathSync(folder),
     probeContentFolderPublication,
     mkdir: (folder) => {

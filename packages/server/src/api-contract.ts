@@ -43,7 +43,7 @@ export interface RouteConfig {
   readonly deprecated?: boolean;
   readonly security?: readonly SecurityRequirementConfig[];
   readonly request?: RequestConfig;
-  readonly responses: Readonly<Record<string, ResponseConfig | ReferenceConfig>>;
+  readonly responses: Readonly<Record<string, ResponseConfig>>;
 }
 
 export function honoPath(path: string): string {

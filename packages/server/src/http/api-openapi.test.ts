@@ -658,7 +658,13 @@ describe('responses', () => {
       documentOf({
         method: 'get',
         path: '/dangling',
-        responses: { 200: ok(z.object({})), 401: { $ref: '#/components/responses/Missing' } },
+        responses: {
+          200: ok(z.object({})),
+          401: {
+            description: 'The credential was absent.',
+            content: { 'application/json': { schema: { $ref: '#/components/responses/Missing' } } },
+          },
+        },
       }),
     ).toThrow(/#\/components\/responses\/Missing/);
   });

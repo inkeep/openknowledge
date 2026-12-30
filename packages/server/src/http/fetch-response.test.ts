@@ -42,11 +42,10 @@ describe('fetch-native API responses', () => {
     expect(seen).toEqual([minted.headers.get('x-request-id'), 'caller-id']);
   });
 
-  test('builds JSON headers for bodyless HEAD responses', () => {
-    const headers = jsonResponseHeaders({ 'Cache-Control': 'no-store' });
+  test('sets the JSON content type and disables sniffing', () => {
+    const headers = jsonResponseHeaders();
 
     expect(headers.get('content-type')).toBe('application/json');
-    expect(headers.get('cache-control')).toBe('no-store');
     expect(headers.get('x-content-type-options')).toBe('nosniff');
   });
 });

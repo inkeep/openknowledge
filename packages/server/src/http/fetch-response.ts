@@ -15,8 +15,8 @@ function responseHeaders(contentType: string, headers?: HeadersInit): Headers {
   return result;
 }
 
-export function jsonResponseHeaders(headers?: HeadersInit): Headers {
-  return responseHeaders('application/json', headers);
+export function jsonResponseHeaders(): Headers {
+  return responseHeaders('application/json');
 }
 
 export function problemResponse(

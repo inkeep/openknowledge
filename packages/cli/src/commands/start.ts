@@ -213,14 +213,13 @@ async function prepareUninitializedFolder(
   cwd: string,
   startedByBackgroundProcess: boolean,
 ): Promise<void> {
-  const discovery = await discoverBrain(cwd, { dirSizeProbe: null });
+  const discovery = await discoverBrain(cwd);
   switch (discovery.kind) {
     case 'fresh':
       if (!startedByBackgroundProcess) throw new OpenKnowledgeDirMissingError(cwd);
       initContent(cwd);
       return;
     case 'managed':
-    case 'managed-requires-confirmation':
       throw new BrainFolderRefusedError(
         `This folder is inside the brain at ${discovery.projectDir}. Run '${currentCliCommandName()} start' there instead.`,
       );
