@@ -88,6 +88,7 @@ describe('CodePreviewEditModal', () => {
         ref={(canvas) => {
           if (!canvas) return;
           trackDiagramCanvas(canvas, {
+            saveOpenLabel() {},
             commitEdit: () =>
               label.promise.then((written) => {
                 if (written) act(() => setValue(`${drawn} label`));

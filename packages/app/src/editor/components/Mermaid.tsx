@@ -157,6 +157,16 @@ function diagramInPage(host: ReturnType<typeof useJsxComponentHost>) {
   return { pos, node, props: (node.attrs.props as Record<string, unknown>) ?? {} };
 }
 
+function saveLabelInPage(
+  canvas: HTMLElement | null,
+  isBound: boolean,
+  host: ReturnType<typeof useJsxComponentHost>,
+  shown: MermaidCanvas | null,
+): void {
+  if (!canvas?.querySelector('[contenteditable="true"]')) return;
+  if (isBound || diagramInPage(host)?.props.chart === shown?.editor.code) saveOpenLabels(canvas);
+}
+
 function destroyPanzoom(panzoom: MermaidPanzoom | null): void {
   panzoom?.instance.destroy();
   panzoom?.maxScaleObserver?.disconnect();
@@ -236,14 +246,13 @@ export function MermaidView({
     [],
   );
   useLayoutEffect(
-    () => () => {
-      const canvas = canvasRef.current;
-      if (!canvas?.querySelector('[contenteditable="true"]')) return;
-      const isInPage =
-        editBindingRef.current ||
-        diagramInPage(hostRef.current)?.props.chart === activeCanvasRef.current?.editor.code;
-      if (isInPage) saveOpenLabels(canvas);
-    },
+    () => () =>
+      saveLabelInPage(
+        canvasRef.current,
+        Boolean(editBindingRef.current),
+        hostRef.current,
+        activeCanvasRef.current,
+      ),
     [],
   );
   const panzoomRef = useRef<PanzoomObject | null>(null);
@@ -419,7 +428,13 @@ export function MermaidView({
       canvas = target;
       activeCanvasRef.current = target;
       if (target.gantt) offs.push(target.gantt.watch(target.view));
-      if (container) trackDiagramCanvas(container, target.view);
+      if (container) {
+        trackDiagramCanvas(container, {
+          commitEdit: () => target.view.commitEdit(),
+          saveOpenLabel: () =>
+            saveLabelInPage(container, Boolean(editBindingRef.current), hostRef.current, target),
+        });
+      }
       panzoomRef.current = target.panzoom?.controls ?? null;
       target.droppedWhenHidden = false;
       target.stopSaving?.();

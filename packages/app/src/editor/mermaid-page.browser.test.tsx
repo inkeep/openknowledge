@@ -1040,6 +1040,116 @@ describe('a label edited in the diagram', () => {
     },
   );
 
+  test.each([
+    ['quadrantChart\n  title Reach', 'Bay: [0.3, 0.6]', 'Bay: [0.3, ]', 'Bay'],
+    ['journey\n  title Trip\n  section Hike', 'Set out: 5: Team', 'Set out 5 Team', 'Set out'],
+    ['gitGraph', 'commit id: "Start"', 'commit id: "Start', 'Start'],
+  ])('Edit line opens the current source to repair %s', async (header, line, broken, shown) => {
+    const chart = `${header}\n  ${line}`;
+    const { editor } = await renderDiagramPage(fence(chart));
+    await waitForCamera(editor);
+    const view = await changeChart(editor, chart.replace(line, broken));
+    await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+    await label(shown).first().click();
+    await page.getByTitle('Edit line', { exact: true }).click();
+    await view.whenWritesSettle();
+    expect(focusedLabel()?.textContent).toBe(broken);
+    await userEvent.keyboard(
+      `{ControlOrMeta>}a{/ControlOrMeta}${line.replaceAll('[', '[[')}{Enter}`,
+    );
+    await view.whenWritesSettle();
+    expect(pageChart(editor)).toBe(chart);
+    await expect.poll(() => view.renderError, EDIT_WAIT).toBeNull();
+  });
+
+  test.each([
+    [
+      'class',
+      'classDiagram\n  Track <|-- Road',
+      '  class Track {\n    +int length\n  }',
+      '  class Path {',
+      'Track',
+      'Rename class',
+    ],
+    [
+      'entity',
+      'erDiagram\n  ROAD ||--o{ TRACK : has',
+      '  TRACK {\n    int length\n  }',
+      '  PATH {',
+      'TRACK',
+      'Rename entity',
+    ],
+    [
+      'participant',
+      'sequenceDiagram\n  Hiker->>Guide: Hi\n  Guide->>Hiker: Welcome',
+      '',
+      '  Guide->>',
+      'Guide',
+      'Rename',
+    ],
+    [
+      'requirement',
+      'requirementDiagram\n  requirement Track {\n    id: 1\n    text: Route\n  }\n  element Map {\n    type: file\n  }\n  Map - satisfies -> Track',
+      '',
+      '  Track -',
+      'Track',
+      'Edit text',
+    ],
+  ])(
+    'refuses a partial rename when unfinished source refers to the %s',
+    async (_, start, end, partial, name, button) => {
+      const chart = [start, end].filter(Boolean).join('\n');
+      const { editor } = await renderDiagramPage(
+        fence(chart),
+        'section { height: 700px !important }',
+      );
+      await waitForCamera(editor);
+      const unfinished = [start, partial, end].filter(Boolean).join('\n');
+      const view = await changeChart(editor, unfinished);
+      await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+      await label(name).first().click();
+      await page.getByTitle(button, { exact: true }).click();
+      await expect.poll(() => focusedLabel()?.textContent, EDIT_WAIT).toBe(name);
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Forest{Enter}');
+      await view.whenWritesSettle();
+      expect(pageChart(editor)).toBe(unfinished);
+      expect(editor.view.dom.querySelector('.mw-action-status')?.textContent).toContain(
+        'Cannot apply this edit safely',
+      );
+    },
+  );
+
+  test('leaving a tab cannot publish a partial class rename before a teammate types again', async () => {
+    const tab = pageTab('survey.md');
+    const chart = 'classDiagram\n  Track <|-- Road\n  class Track {\n    +int length\n  }';
+    const { editor } = await renderDiagramPage(fence(chart), undefined, tab.PageTab);
+    await waitForCamera(editor);
+    const unfinished = chart.replace('  class Track', '  class Path {\n  class Track');
+    const view = await changeChart(editor, unfinished);
+    await expect.poll(() => view.renderError, EDIT_WAIT).toBeTruthy();
+    await label('Track').first().click();
+    await page.getByTitle('Rename class', { exact: true }).click();
+    await expect.poll(() => focusedLabel()?.textContent, EDIT_WAIT).toBe('Track');
+    const drawing = Promise.withResolvers<void>();
+    onTestFinished(() => drawing.resolve());
+    observeRenders(() => drawing.promise);
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Forest');
+    tab.leave();
+    const hidden = pageChart(editor);
+    const next = (source: string) => source.replace('Path {', 'Path {\n    +');
+    const block = editor.state.doc.firstChild;
+    if (!block) throw new Error('Missing diagram');
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(0, undefined, {
+        ...block.attrs,
+        props: { chart: next(hidden) },
+      }),
+    );
+    drawing.resolve();
+    await view.whenWritesSettle();
+    expect([hidden, pageChart(editor)]).toEqual([unfinished, next(unfinished)]);
+  });
+
   test('a message keeps its identity after a participant moves it down a line', async () => {
     const chart = 'sequenceDiagram\nA->>B: Trail';
     const { editor } = await renderDiagramPage(fence(chart));

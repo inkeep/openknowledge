@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
 import { isMacOS } from '@tiptap/core';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, userEvent } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 import type { PageMeta } from '@/components/PageListContext';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
@@ -290,6 +290,41 @@ describe('EditorTabs runtime behavior', () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  test.each([
+    { opens: 'another tab', keys: () => withPrimary('1'), performs: activateTab },
+    { opens: 'a new tab', keys: () => withPrimary('t'), performs: openNewTab },
+  ])('saves an open diagram label before a shortcut opens $opens', async ({ keys, performs }) => {
+    await renderEditorTabs();
+    const { fence, renderDiagramPage } = await import('@/editor/mermaid-page.test-helper');
+    const chart = 'flowchart LR\nA[Elm] --> B[Pine]';
+    const { editor } = await renderDiagramPage(fence(chart));
+    const label = page
+      .getByRole('region', { name: 'Survey page' })
+      .getByText('Elm', { exact: true });
+    await expect.element(label).toBeVisible();
+    await label.dblClick();
+    await expect
+      .poll(() => document.activeElement?.closest('.ok-mermaid-svg [contenteditable="true"]'))
+      .toBeTruthy();
+
+    const saved = (): string => editor.state.doc.firstChild?.attrs.props.chart;
+    let savedAsItOpens = '';
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+      performs.mockReset();
+    });
+    await userEvent.keyboard('Oak');
+    await userEvent.keyboard(withPrimary('2'));
+    expect(saved(), 'the tab one is already on leaves the label open').toBe(chart);
+
+    performs.mockImplementation(() => {
+      savedAsItOpens = saved();
+    });
+    await userEvent.keyboard(keys());
+    expect(savedAsItOpens).toBe('flowchart LR\nA[Oak] --> B[Pine]');
   });
 
   test('renders markdown doc labels without extensions while preserving full-path accessible names', async () => {

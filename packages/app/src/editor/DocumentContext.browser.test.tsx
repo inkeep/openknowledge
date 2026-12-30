@@ -950,7 +950,7 @@ describe('DocumentContext tab close force contract', () => {
     canvas.tabIndex = 0;
     document.body.append(canvas);
     onTestFinished(() => canvas.remove());
-    trackDiagramCanvas(canvas, { commitEdit: () => saving.promise });
+    trackDiagramCanvas(canvas, { commitEdit: () => saving.promise, saveOpenLabel() {} });
     canvas.focus();
 
     stub.fire('close-active-tab-or-window');

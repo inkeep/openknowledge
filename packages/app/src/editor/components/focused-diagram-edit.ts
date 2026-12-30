@@ -1,7 +1,9 @@
 import type { MermaidCanvasView } from '@visimer/dom';
 import { commitLabelBeingEdited } from './commit-label-being-edited';
 
-type DiagramCanvas = Pick<MermaidCanvasView, 'commitEdit'>;
+type DiagramCanvas = Pick<MermaidCanvasView, 'commitEdit'> & {
+  saveOpenLabel: () => void;
+};
 
 // precedent #project-scope-as-one-unit app-wide: keyed by canvas element, so a project's entries go with its canvases.
 const viewsByCanvas = new WeakMap<Element, DiagramCanvas>();
@@ -26,6 +28,11 @@ export function saveOpenLabels(within: ParentNode): void {
 export function commitDiagramEditIn(preview: Element | null): Promise<boolean> | undefined {
   const canvas = preview?.querySelector('.ok-mermaid-svg');
   return canvas ? viewsByCanvas.get(canvas)?.commitEdit() : undefined;
+}
+
+export function saveFocusedDiagramLabel(): void {
+  const canvas = document.activeElement?.closest('.ok-mermaid-svg');
+  if (canvas) viewsByCanvas.get(canvas)?.saveOpenLabel();
 }
 
 export function commitFocusedDiagramEdit(): Promise<boolean> | undefined {

@@ -58,6 +58,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/base-context-menu';
 import { Kbd } from '@/components/ui/kbd';
+import { saveFocusedDiagramLabel } from '@/editor/components/focused-diagram-edit';
 import { isBlobRunnerNewTabId, useDocumentContext } from '@/editor/DocumentContext';
 import {
   brainSkillTabParts,
@@ -914,6 +915,7 @@ export function EditorTabs({
   const showTabShortcutHintsRef = useRef(false);
   const activeTabId =
     activeContextTabId ?? (activeTarget ? tabIdForNavigationTarget(activeTarget) : null);
+  const selectedTabId = isNewTabActive ? activeNewTabId : activeTabId;
 
   function dropIndicatorSideForTab(tabIndex: number): 'before' | 'after' | undefined {
     if (dropIndicatorIndex === tabIndex) return 'before';
@@ -988,6 +990,7 @@ export function EditorTabs({
     }
 
     function activateVisibleTab(tabId: string) {
+      if (tabId !== selectedTabId) saveFocusedDiagramLabel();
       if (currentNewTabIds.has(tabId)) {
         context.activateNewTabInPane(resolvedPaneId, tabId);
       } else {
@@ -999,8 +1002,7 @@ export function EditorTabs({
 
     function activateTabByOffset(offset: number) {
       if (visibleTabIds.length === 0) return;
-      const activeVisibleTabId = isNewTabActive ? activeNewTabId : activeTabId;
-      const activeIndex = activeVisibleTabId ? visibleTabIds.indexOf(activeVisibleTabId) : -1;
+      const activeIndex = selectedTabId ? visibleTabIds.indexOf(selectedTabId) : -1;
       const baseIndex = activeIndex >= 0 ? activeIndex : 0;
       const nextIndex = (baseIndex + offset + visibleTabIds.length) % visibleTabIds.length;
       activateVisibleTab(visibleTabIds[nextIndex]);
@@ -1014,6 +1016,7 @@ export function EditorTabs({
 
       if (matchesKeyboardShortcut(event, 'tab-new')) {
         event.preventDefault();
+        saveFocusedDiagramLabel();
         openNewTabFromShortcut();
         return;
       }
@@ -1065,19 +1068,17 @@ export function EditorTabs({
       document.removeEventListener('focusin', onFocusIn);
     };
   }, [
-    activeNewTabId,
     activeTabId,
     context.activateNewTabInPane,
     context.activateTabInPane,
     isFocusedPane,
-    isNewTabActive,
     newTabIds,
     reopenClosedTab,
     resolvedPaneId,
+    selectedTabId,
     visibleTabIds,
   ]);
   const forceTabCloseVisible = showTabShortcutHints;
-  const selectedTabId = isNewTabActive ? activeNewTabId : activeTabId;
   function activateTab(tabId: string) {
     const isMouseClick = !lastInputWasKeyboard() && !lastInputWasTouch() && !coarsePointer();
     returningToRef.current =

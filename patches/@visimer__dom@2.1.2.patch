@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 5f9068c..7370acf 100644
+index 5f9068c..20c318d 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -4324,7 +4324,7 @@ var PressHistory = class {
@@ -11,7 +11,7 @@ index 5f9068c..7370acf 100644
 
  // src/drawn-others.ts
  import { MermaidWysiwygEditor } from "@visimer/core";
-@@ -4563,6 +4563,37 @@ function writtenWords(code, edits) {
+@@ -4563,6 +4563,48 @@ function writtenWords(code, edits) {
      return code.slice(from, to);
    });
  }
@@ -46,10 +46,21 @@ index 5f9068c..7370acf 100644
 +  const parsed = previous.previewResult(op);
 +  return parsed && { ...label, op, parsed };
 +}
++function leavesOldName(preview, opening, updated) {
++  const { op } = preview;
++  let name;
++  if (op.type === "cl.renameClass" || op.type === "er.renameEntity" || op.type === "seq.renameParticipant") {
++    if (entityFor({ op, parsed: opening }) !== entityFor(preview)) name = op.id;
++  } else if (op.type === "li.setLabel" && opening.lineItems && ["requirement", "gitgraph", "sankey"].includes(opening.lineItems.typeId)) {
++    name = preview.original;
++  }
++  if (!name) return false;
++  return updated.lines.some((line) => holdsWord(line.text, name) && unchangedLine(updated, preview.parsed, line.index) === null);
++}
  var TURNS_TO_ARRIVE = 4;
  function arrivals() {
    return new Promise((resolve) => {
-@@ -4588,6 +4619,9 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4588,6 +4630,9 @@ var CanvasWrites = class _CanvasWrites {
      let previous = editor.result;
      editor.on("change", (change) => {
        if (change.result !== editor.result) return;
@@ -59,7 +70,22 @@ index 5f9068c..7370acf 100644
        if (otherDiagram(change)) {
          this.epoch++;
          this.pick = void 0;
-@@ -4833,7 +4867,7 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4812,7 +4857,13 @@ var CanvasWrites = class _CanvasWrites {
+       const code = typeof candidate === "string" ? candidate : candidate.parsed.code;
+       if (code === opening.code) return;
+       const known = this.checked.get(code);
+-      if (known === false) {
++      const partialRename = () => {
++        const drawn2 = this.drawnSource(owner);
++        if (!drawn2 || drawn2.code === opening.code || !("op" in edit) || !edit.label) return false;
++        const preview = previewOnDrawing({ ...edit.label, op: edit.op }, opening, drawn2);
++        return preview && leavesOldName(preview, drawn2, typeof candidate === "string" ? parse(candidate) : candidate.parsed);
++      };
++      if (known === false || !known && partialRename()) {
+         if (mode === "destroy") return finish();
+         finish();
+         return refuse();
+@@ -4833,7 +4884,7 @@ var CanvasWrites = class _CanvasWrites {
            wakeCheck = () => resolve(null);
          });
          this.wakes.add(wakeCheck);
@@ -68,7 +94,7 @@ index 5f9068c..7370acf 100644
          this.wakes.delete(wakeCheck);
          return checks ?? recheck();
        };
-@@ -4883,7 +4917,7 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4883,7 +4934,7 @@ var CanvasWrites = class _CanvasWrites {
              });
              this.wakes.add(wake);
              const live = () => current() && opening === this.editor.result;
@@ -77,7 +103,7 @@ index 5f9068c..7370acf 100644
              if (!current()) return;
              if (!checks || checks.includes("skipped") || opening !== this.editor.result || version !== this.version) continue;
              if (checks.includes("error")) return refuse();
-@@ -4913,25 +4947,45 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4913,25 +4964,46 @@ var CanvasWrites = class _CanvasWrites {
        }
      });
    }
@@ -105,7 +131,8 @@ index 5f9068c..7370acf 100644
 +          if (!lastDrawing || !await renderer.validate?.(opening.code)) return refused;
 +          if (!live()) return "skipped";
 +          const preview = previewOnDrawing(label, opening, lastDrawing.opening);
-+          return preview ? accepts(renderer, preview, live, { ...lastDrawing, editing: false }, remember, null) : false;
++          if (!preview || leavesOldName(preview, lastDrawing.opening, typeof candidate === "string" ? parse(candidate) : candidate.parsed)) return false;
++          return accepts(renderer, preview, live, { ...lastDrawing, editing: false }, remember, null);
 +        };
 +        let opened = labelled || deleted ? this.textsOf(view, opening, shown) : null;
 +        if ((labelled || deleted) && !opened) {
@@ -135,7 +162,7 @@ index 5f9068c..7370acf 100644
        } catch (error) {
          console.debug(error);
          return "error";
-@@ -4940,8 +4994,12 @@ var CanvasWrites = class _CanvasWrites {
+@@ -4940,8 +5012,12 @@ var CanvasWrites = class _CanvasWrites {
    }
    drawnTexts = /* @__PURE__ */ new WeakMap();
    drew(view, code, svg) {
@@ -150,7 +177,7 @@ index 5f9068c..7370acf 100644
    }
    keepTexts(view, code, texts) {
      const kept = this.drawnTexts.get(view) ?? /* @__PURE__ */ new Map();
-@@ -6871,16 +6929,16 @@ var MermaidCanvasView = class {
+@@ -6871,16 +6947,16 @@ var MermaidCanvasView = class {
        this.drawingReplaced = false;
        this.changingIds.clear();
        this.guessedIds.clear();
@@ -170,7 +197,7 @@ index 5f9068c..7370acf 100644
          this.changingIds.clear();
          this.applySelectionStyles();
        }
-@@ -7473,13 +7531,15 @@ var MermaidCanvasView = class {
+@@ -7473,13 +7549,15 @@ var MermaidCanvasView = class {
      if (!previousTarget && e.target instanceof Node && (this.inPlaceSession?.label?.contains(e.target) || this.inlineInput?.contains(e.target))) return;
      if (!this.submission && (this.inlineInput || this.inPlaceSession)) void this.commitEdit();
      if (this.writes.pending || this.editor.code !== this.lastRenderedCode) {
@@ -188,7 +215,7 @@ index 5f9068c..7370acf 100644
          this.editDoubleClick(e, { id, el }, pick.value, previousTarget, sibling === this.editor.code);
        }, pick, pick.value);
        return;
-@@ -7490,10 +7550,12 @@ var MermaidCanvasView = class {
+@@ -7490,10 +7568,12 @@ var MermaidCanvasView = class {
      if (this.readOnly || !(e.target instanceof Element)) return;
      const target = liveLabelTarget(previousTarget ?? e.target, hit?.el, editedSibling);
      if (!target) return this.explainRefusal("edit a changed row");
@@ -202,7 +229,7 @@ index 5f9068c..7370acf 100644
        const cls = this.editor.result.classGraph.classById.get(clsId);
        const member = cls?.members.find((m) => m.lineIndex === lineIndex);
        if (member) {
-@@ -7518,7 +7580,8 @@ var MermaidCanvasView = class {
+@@ -7518,7 +7598,8 @@ var MermaidCanvasView = class {
      const descEl = target.closest("[data-mw-desc-line]");
      if (descEl && hit && this.editor.result.state) {
        const id = hit.id.slice(6);
@@ -212,7 +239,7 @@ index 5f9068c..7370acf 100644
        const description = this.editor.result.state.stateById.get(id)?.descriptions.slice(1).find((d) => d.lineIndex === descLine);
        if (!description) return;
        e.preventDefault();
-@@ -7539,9 +7602,11 @@ var MermaidCanvasView = class {
+@@ -7539,9 +7620,11 @@ var MermaidCanvasView = class {
      const attrEl = target.closest("[data-mw-attr-line]");
      if (attrEl && this.editor.result.er) {
        const entityId = attrEl.getAttribute("data-mw-attr-entity");
@@ -225,13 +252,13 @@ index 5f9068c..7370acf 100644
        if (!attr?.cells) return;
        const cell = attributeCell2(target);
        const anchor = target.closest(CELL_TEXT);
-@@ -7738,8 +7803,12 @@ var MermaidCanvasView = class {
+@@ -7738,8 +7821,12 @@ var MermaidCanvasView = class {
      }
      this.releaseWaiting();
      const target = this.labelTarget(entityId, anchorHint, line);
 +    if (this.lastError) {
 +      const drawn2 = this.writes.drawnSource(this);
-+      if (!target || !drawn2 || this.changingIds.has(entityId) || this.guessedIds.has(entityId) || this.labelTarget(entityId, anchorHint, line, drawn2)?.current !== target.current) return this.explainRefusal("edit a replaced item");
++      if (!target || !drawn2 || this.changingIds.has(entityId) || this.guessedIds.has(entityId) || !line && this.labelTarget(entityId, anchorHint, line, drawn2)?.current !== target.current) return this.explainRefusal("edit a replaced item");
 +    }
      if (!target) return;
 -    const showsSource = this.drawsSource();
@@ -239,7 +266,7 @@ index 5f9068c..7370acf 100644
      const owners = target.anchor && this.svg ? [...this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)] : [];
      if (!target.line && target.anchor && showsSource && !showsLabel(owners.length ? owners : [target.anchor], target.anchor, target.current)) {
        this.announce(DRAWN_DIFFERENTLY);
-@@ -7759,8 +7828,8 @@ var MermaidCanvasView = class {
+@@ -7759,8 +7846,8 @@ var MermaidCanvasView = class {
      if (this.popoverAnchorPick?.entityId !== entityId) this.popoverAnchorPick = { entityId, index: 0 };
      if (this.editor.selection.length !== 1 || this.editor.selection[0] !== entityId) this.editor.isolateListeners(() => this.editor.setSelection([entityId], "canvas"));
    }
@@ -250,7 +277,7 @@ index 5f9068c..7370acf 100644
      let selector;
      let mode;
      const hint = anchorHint && (anchorHint.getAttribute("data-mw-entity") ?? anchorHint.getAttribute("data-mw-line-of")) === entityId ? anchorHint : this.pickedElement(entityId);
-@@ -7788,12 +7857,12 @@ var MermaidCanvasView = class {
+@@ -7788,12 +7875,12 @@ var MermaidCanvasView = class {
      } else if (flowchart && entityId.startsWith("subgraph:")) {
        const sg = flowchart.subgraphs.find((s) => s.entityId === entityId);
        if (!sg) return;
@@ -266,7 +293,7 @@ index 5f9068c..7370acf 100644
        if (!note) return;
        current = note.text;
        anchor = this.correlation?.nodes.get(entityId) ?? null;
-@@ -7804,58 +7873,58 @@ var MermaidCanvasView = class {
+@@ -7804,58 +7891,58 @@ var MermaidCanvasView = class {
          mode = "markdown";
          operation = (text) => ({ type: "st.setNoteText", noteId: entityId, text: '"' + text + '"' });
        }
@@ -343,7 +370,7 @@ index 5f9068c..7370acf 100644
        if (!item) return;
        anchor = item.label && this.sourceCaption(item.label) || (hint ?? this.entityElement(entityId));
        const tag2 = /<\/?[a-z][^>]*>/i.exec(anchor?.textContent ?? "")?.[0];
-@@ -7875,7 +7944,7 @@ var MermaidCanvasView = class {
+@@ -7875,7 +7962,7 @@ var MermaidCanvasView = class {
        const ev = sequence.events.find((e) => e.entityId === entityId);
        if (!ev) return;
        current = ev.stmt.text;
@@ -352,7 +379,7 @@ index 5f9068c..7370acf 100644
        anchor = this.seqCorrelation?.eventTexts.get(entityId) ?? hint ?? this.entityElement(entityId);
        operation = (v) => ({ type: "seq.setEventText", eventId: entityId, text: v });
      }
-@@ -10211,6 +10280,9 @@ var MermaidCanvasView = class {
+@@ -10211,6 +10298,9 @@ var MermaidCanvasView = class {
            title: "Edit label",
            onClick: () => {
              const anchor = this.pieLabel(id) ?? this.entityElement(id);
