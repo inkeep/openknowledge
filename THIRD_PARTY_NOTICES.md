@@ -772,113 +772,98 @@ Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/api
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/api-logs@0.204.0`
+### `@opentelemetry/api-logs@0.223.3`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/api-logs
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/context-async-hooks@2.9.0`
+### `@opentelemetry/context-async-hooks@2.12.2`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-context-async-hooks
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/core@2.9.0`
+### `@opentelemetry/core@2.12.2`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-core
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/exporter-logs-otlp-http@0.204.0`
+### `@opentelemetry/exporter-logs-otlp-http@0.223.3`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-logs-otlp-http
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/exporter-metrics-otlp-http@0.204.0`
+### `@opentelemetry/exporter-metrics-otlp-http@0.223.3`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-exporter-metrics-otlp-http
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/exporter-trace-otlp-http@0.204.0`
+### `@opentelemetry/exporter-trace-otlp-http@0.223.3`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-trace-otlp-http
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/instrumentation@0.204.0`
+### `@opentelemetry/instrumentation@0.223.3`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/instrumentation-fetch@0.204.0`
+### `@opentelemetry/instrumentation-fetch@0.223.3`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation-fetch
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/instrumentation-user-interaction@0.49.0`
+### `@opentelemetry/instrumentation-user-interaction@0.67.0`
 Homepage: https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-user-interaction#readme
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/otlp-exporter-base@0.204.0`
+### `@opentelemetry/otlp-exporter-base@0.223.3`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-exporter-base
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/otlp-transformer@0.204.0`
+### `@opentelemetry/otlp-transformer@0.223.3`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-transformer
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/resources@2.1.0`
+### `@opentelemetry/resources@2.12.2`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-resources
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/resources@2.9.0`
-Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-resources
-
-_(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
-
-### `@opentelemetry/sdk-logs@0.204.0`
+### `@opentelemetry/sdk-logs@0.223.3`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/sdk-logs
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/sdk-metrics@2.1.0`
+### `@opentelemetry/sdk-metrics@2.12.2`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/sdk-metrics
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/sdk-metrics@2.9.0`
-Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/sdk-metrics
-
-_(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
-
-### `@opentelemetry/sdk-trace@2.9.0`
+### `@opentelemetry/sdk-trace@2.12.2`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/sdk-trace
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/sdk-trace-base@2.1.0`
+### `@opentelemetry/sdk-trace-base@2.12.2`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-base
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
-### `@opentelemetry/sdk-trace-base@2.9.0`
-Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-base
-
-_(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
-
-### `@opentelemetry/sdk-trace-web@2.1.0`
-Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-web
-
-_(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
-
-### `@opentelemetry/sdk-trace-web@2.9.0`
+### `@opentelemetry/sdk-trace-web@2.12.2`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-web
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
 ### `@opentelemetry/semantic-conventions@1.43.0`
 Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/semantic-conventions
+
+_(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
+
+### `@opentelemetry/web-common@0.223.3`
+Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/web-common
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
@@ -1056,7 +1041,7 @@ Homepage: https://www.github.com/ehmicky/human-signals
 
 Copyright 2025 ehmicky <ehmicky@gmail.com>
 
-### `import-in-the-middle@1.15.0`
+### `import-in-the-middle@3.7.2`
 Homepage: https://github.com/nodejs/import-in-the-middle#readme
 
 _(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
@@ -1104,11 +1089,6 @@ https://github.com/DataDog/import-in-the-middle repository:
 Homepage: https://github.com/vercel-labs/just-bash#readme
 
 Copyright 2025 Vercel Inc.
-
-### `long@5.3.2`
-Homepage: https://github.com/dcodeIO/long.js
-
-_(LICENSE template present but no copyright line filled in; refer to the package source for canonical attribution.)_
 
 ### `pdfjs-dist@6.2.108`
 Homepage: https://mozilla.github.io/pdf.js/
@@ -13402,11 +13382,6 @@ Homepage: https://github.com/acornjs/acorn
 
 Copyright (C) 2012-2022 by various contributors (see AUTHORS)
 
-### `acorn-import-attributes@1.9.5`
-Homepage: https://github.com/xtuc/acorn-import-attributes
-
-Copyright (c) 2023 Sven Sauleau
-
 ### `ajv@8.20.0`
 Homepage: https://ajv.js.org
 
@@ -13693,7 +13668,7 @@ Homepage: https://github.com/unjs/citty
 
 Copyright (c) Pooya Parsa <pooya@pi0.io>
 
-### `cjs-module-lexer@1.4.3`
+### `cjs-module-lexer@2.3.0`
 Homepage: https://github.com/nodejs/cjs-module-lexer#readme
 
 Copyright (C) 2018-2020 Guy Bedford
@@ -14200,6 +14175,11 @@ Copyright (c) 2024 Jordan Harband
 Homepage: https://github.com/ljharb/es-errors#readme
 
 Copyright (c) 2024 Jordan Harband
+
+### `es-module-lexer@3.0.6`
+Homepage: https://github.com/guybedford/es-module-lexer#readme
+
+Copyright (C) 2018-2022 Guy Bedford
 
 ### `es-object-atoms@1.1.2`
 Homepage: https://github.com/ljharb/es-object-atoms#readme
@@ -14849,11 +14829,6 @@ Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
 Homepage: https://github.com/sindresorhus/is-binary-path
 
 Copyright (c) 2019 Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com), Paul Miller (https://paulmillr.com)
-
-### `is-core-module@2.16.2`
-Homepage: https://github.com/inspect-js/is-core-module
-
-Copyright (c) 2014 Dave Justice
 
 ### `is-decimal@2.0.1`
 Homepage: https://github.com/wooorm/is-decimal
@@ -16288,11 +16263,6 @@ Homepage: https://github.com/sindresorhus/path-key
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 
-### `path-parse@1.0.7`
-Homepage: https://github.com/jbgutierrez/path-parse#readme
-
-Copyright (c) 2015 Javier Blanco
-
 ### `path-to-regexp@8.4.2`
 Homepage: https://github.com/pillarjs/path-to-regexp
 
@@ -16866,7 +16836,7 @@ Homepage: https://github.com/floatdrop/require-from-string
 
 Copyright (c) Vsevolod Strukchinsky <floatdrop@gmail.com> (github.com/floatdrop)
 
-### `require-in-the-middle@7.5.2`
+### `require-in-the-middle@8.0.1`
 Homepage: https://github.com/nodejs/require-in-the-middle#readme
 
 Copyright (c) 2016-2019, Thomas Watson Steen Copyright (c) 2019-2025, Elasticsearch B.V. Copyright (c) 2025+, require-in-the-middle contributors
@@ -16875,11 +16845,6 @@ Copyright (c) 2016-2019, Thomas Watson Steen Copyright (c) 2019-2025, Elasticsea
 Homepage: https://github.com/reduxjs/reselect
 
 Copyright (c) 2015-2018 Reselect Contributors
-
-### `resolve@1.22.12`
-Homepage: ssh://github.com/browserify/resolve
-
-Copyright (c) 2012 James Halliday
 
 ### `resolve-from@5.0.0`
 Homepage: https://github.com/sindresorhus/resolve-from
@@ -17253,11 +17218,6 @@ Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (https://sindresorhus.com)
 Homepage: https://github.com/chalk/supports-color
 
 Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
-
-### `supports-preserve-symlinks-flag@1.0.0`
-Homepage: https://github.com/inspect-js/node-supports-preserve-symlinks-flag#readme
-
-Copyright (c) 2022 Inspect JS
 
 ### `tagged-tag@1.0.0`
 Homepage: https://github.com/sindresorhus/tagged-tag
@@ -18303,51 +18263,6 @@ Homepage: https://github.com/dotenvx/dotenvx
 
 Copyright (c) 2024, Scott Motte
 
-### `@protobufjs/aspromise@1.1.2`
-Homepage: https://github.com/dcodeIO/protobuf.js
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
-
-### `@protobufjs/base64@1.1.2`
-Homepage: https://github.com/dcodeIO/protobuf.js
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
-
-### `@protobufjs/codegen@2.0.5`
-Homepage: https://github.com/dcodeIO/protobuf.js
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
-
-### `@protobufjs/eventemitter@1.1.1`
-Homepage: https://github.com/dcodeIO/protobuf.js
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
-
-### `@protobufjs/fetch@1.1.1`
-Homepage: https://github.com/dcodeIO/protobuf.js
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
-
-### `@protobufjs/float@1.0.2`
-Homepage: https://github.com/dcodeIO/protobuf.js
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
-
-### `@protobufjs/path@1.1.2`
-Homepage: https://github.com/dcodeIO/protobuf.js
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
-
-### `@protobufjs/pool@1.1.0`
-Homepage: https://github.com/dcodeIO/protobuf.js
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
-
-### `@protobufjs/utf8@1.1.2`
-Homepage: https://github.com/protobufjs/protobuf.js
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
-
 ### `d3-array@2.12.1`
 Homepage: https://d3js.org/d3-array/
 
@@ -18407,11 +18322,6 @@ Copyright 2008 Fair Oaks Labs, Inc.
 Homepage: https://github.com/tjvr/moo
 
 Copyright (c) 2017, Tim Radvan (tjvr)
-
-### `protobufjs@7.6.6`
-Homepage: https://protobufjs.github.io/protobuf.js/
-
-Copyright (c) 2016, Daniel Wirtz  All rights reserved.
 
 ### `qs@6.16.2`
 Homepage: https://github.com/ljharb/qs

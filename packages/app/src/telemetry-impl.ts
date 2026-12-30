@@ -186,6 +186,9 @@ function install(): void {
           /^\/api\//,
         ],
         clearTimingResources: true,
+        requestHook: (span) => {
+          span.setAttribute('http.user_agent', navigator.userAgent);
+        },
       }),
     ];
     registerInstrumentations({ instrumentations });

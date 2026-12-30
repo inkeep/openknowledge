@@ -82,7 +82,7 @@ test('browser traces leave the page with route templates and no document or elem
   );
   expect(exported).toContainEqual(
     expect.objectContaining({
-      name: 'HTTP DELETE',
+      name: 'DELETE',
       attributes: expect.arrayContaining([
         {
           key: 'http.user_agent',

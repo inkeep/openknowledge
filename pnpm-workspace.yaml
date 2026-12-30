@@ -129,7 +129,8 @@ overrides:
   '@babel/core@7': ~7.29.6
   '@babel/generator@7': ~7.29.15
   '@hono/node-server@2': ~2.1.13
-  '@opentelemetry/core@2': ~2.9.0
+  '@opentelemetry/core@2': ~2.12.2
+  '@opentelemetry/resources@2': ~2.12.2
   '@sinclair/typebox@0.27': ~0.27.12
   '@vitejs/plugin-vue@6': ~6.1.2
   '@vue/compiler-dom@3': ~3.5.47

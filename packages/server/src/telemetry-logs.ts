@@ -21,7 +21,7 @@ export function initLogsPipeline(): void {
   });
   const provider = new LoggerProvider({
     resource,
-    processors: [new BatchLogRecordProcessor(new OTLPLogExporter())],
+    processors: [new BatchLogRecordProcessor({ exporter: new OTLPLogExporter() })],
   });
   logs.setGlobalLoggerProvider(provider);
   loggerProvider = provider;

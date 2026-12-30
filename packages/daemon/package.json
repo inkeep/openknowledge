@@ -61,10 +61,10 @@
     "yjs": "^13.6.30"
   },
   "devDependencies": {
-    "@opentelemetry/context-async-hooks": "^2.0.0",
-    "@opentelemetry/core": "^2.0.0",
-    "@opentelemetry/sdk-metrics": "^2.0.0",
-    "@opentelemetry/sdk-trace-base": "^2.0.0",
+    "@opentelemetry/context-async-hooks": "^2.12.2",
+    "@opentelemetry/core": "^2.12.2",
+    "@opentelemetry/sdk-metrics": "^2.12.2",
+    "@opentelemetry/sdk-trace-base": "^2.12.2",
     "@types/node": "^24.7.0",
     "@types/ws": "^8.18.1",
     "tsdown": "catalog:",

@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REFUSED_LOOPBACK_ORIGIN } from '../../../test-support/refused-loopback.test-helper.ts';
 import {
+  createOtelLogStream,
   getMeter,
   getTracer,
   initTelemetry,
@@ -56,7 +57,7 @@ describe('Telemetry', () => {
     metrics.disable();
     context.disable();
     delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
-    delete process.env.OTEL_EXPORTER_OTLP_TIMEOUT;
+    vi.stubEnv('OTEL_EXPORTER_OTLP_TIMEOUT', '500');
     fixtureDir = mkdtempSync(join(tmpdir(), 'ok-telemetry-test-'));
     tmp = join(fixtureDir, 'project');
     mkdirSync(tmp);
@@ -214,7 +215,7 @@ describe('Telemetry', () => {
       }
     });
 
-    it('strips credential attributes even when only OTLP push is active', async () => {
+    it('delivers logs and credential-free spans to the collector when only OTLP push is active', async () => {
       const saved = process.env.OTEL_SDK_DISABLED;
       const savedEndpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
       const savedTimeout = process.env.OTEL_EXPORTER_OTLP_TIMEOUT;
@@ -249,6 +250,7 @@ describe('Telemetry', () => {
           },
         });
         span.end();
+        createOtelLogStream()?.write(`${JSON.stringify({ level: 30, msg: 'push-only-log' })}\n`);
 
         await shutdownTelemetry();
         await new Promise<void>((resolveServer) => server.close(() => resolveServer()));
@@ -258,6 +260,7 @@ describe('Telemetry', () => {
         expect(body).toContain('[REDACTED]');
         expect(body).not.toContain('SUPER-SECRET-XYZ');
         expect(body).toContain('GET');
+        expect(body).toContain('push-only-log');
       } finally {
         if (saved === undefined) delete process.env.OTEL_SDK_DISABLED;
         else process.env.OTEL_SDK_DISABLED = saved;

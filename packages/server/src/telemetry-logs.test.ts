@@ -28,7 +28,7 @@ describe('with the gate on (must-fire)', () => {
   beforeAll(() => {
     process.env.OTEL_SDK_DISABLED = 'false';
     const provider = new LoggerProvider({
-      processors: [new SimpleLogRecordProcessor(exporter)],
+      processors: [new SimpleLogRecordProcessor({ exporter })],
     });
     logs.setGlobalLoggerProvider(provider);
   });
