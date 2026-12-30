@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { Editor, isiOS, isMacOS } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { ParkingActivity } from '@/lib/activity-park';
 import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
@@ -569,6 +569,70 @@ test('words marked in a callout are still marked after Done in its properties', 
   await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}');
 
   expect(saved()).toBe(callout('New', '**Water**'));
+});
+
+describe('after Done in the properties of a callout', () => {
+  const callout = (title: string, inside: string) =>
+    `<Callout title="${title}">\n  Water${inside}\n</Callout>\n`;
+  const FORMULA = '\n\n  <Math formula="x+y" />';
+
+  async function finishWithTheTitleNew() {
+    await openProperties('Callout');
+    await propertiesPanel().getByRole('textbox', { name: 'Title' }).fill('New');
+    await propertiesPanel().getByRole('button', { name: 'Done' }).click();
+    await expect.element(propertiesPanel()).not.toBeInTheDocument();
+  }
+
+  test.each([
+    { key: 'Low tide', does: 'what one types stands below it', left: `${FORMULA}\n\n  Low tide` },
+    { key: '{Delete}', does: 'Delete removes it', left: '' },
+  ])('a formula selected in it is still selected: $does', async ({ key, left }) => {
+    const { editor: trip, saved } = openPropertyPage('trip.md', callout('Old', FORMULA));
+    const formula = await waitFor(
+      () => trip.view.dom.querySelector('.katex') ?? expect.unreachable('no formula'),
+    );
+    await userEvent.click(formula);
+    await expect.poll(() => trip.state.selection.toJSON().type).toBe('node');
+
+    await finishWithTheTitleNew();
+    await userEvent.keyboard(key);
+
+    expect(saved()).toBe(callout('New', left));
+  });
+
+  test('a picture selected in a sentence of it is not typed over', async () => {
+    const picture = ' ![map](map.svg) runs';
+    const { editor: trip, saved } = openPropertyPage('trip.md', callout('Old', picture));
+    await expect.element(page.getByText(/^Water/)).toBeVisible();
+    act(() => {
+      trip.state.doc.descendants((node, pos) => {
+        if (node.isInline && !node.isText) trip.commands.setNodeSelection(pos);
+      });
+    });
+    expect(trip.state.selection.toJSON().type).toBe('node');
+
+    await finishWithTheTitleNew();
+    await userEvent.keyboard('Low tide');
+
+    expect(saved()).toBe(`${callout('New', picture)}\nLow tide\n`);
+  });
+
+  test('a formula selected in it out of sight stays, and what one types stands below the callout', async () => {
+    const inside = `${'\n\n  More to read.'.repeat(60)}${FORMULA}`;
+    const { editor: trip, saved } = openPropertyPage('trip.md', callout('Old', inside));
+    await expect.element(page.getByText('Water')).toBeVisible();
+    act(() => {
+      trip.state.doc.descendants((node, pos) => {
+        if (node.attrs.componentName === 'Math') trip.commands.setNodeSelection(pos);
+      });
+    });
+    expect(trip.state.selection.toJSON().type).toBe('node');
+
+    await finishWithTheTitleNew();
+    await userEvent.keyboard('Low tide');
+
+    expect(saved()).toBe(`${callout('New', inside)}\nLow tide\n`);
+  });
 });
 
 test('typing after a peer renames an inline callout leaves the sentence alone', async () => {

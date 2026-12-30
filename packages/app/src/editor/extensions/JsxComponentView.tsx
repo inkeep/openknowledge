@@ -330,12 +330,17 @@ export function attrsWithChangedProp(
 
 function shouldKeepCaret(editor: Editor, pos: number, size: number): boolean {
   const { doc, selection } = editor.state;
-  const isOnNode = selection.from === pos || selection instanceof NodeSelection;
-  if (isOnNode || !isShownSelection(editor.view, selection)) return false;
-  if (selectionInside(editor.view, pos, size)) return true;
-  if (!selection.empty || selection.eq(Selection.atStart(doc))) return false;
-  const { top, bottom } = editorVisibleBand(editor, selection.head);
-  const cursor = editor.view.coordsAtPos(selection.head);
+  if (selection.from === pos || !isShownSelection(editor.view, selection)) return false;
+  const isInside = selectionInside(editor.view, pos, size);
+  if (selection instanceof NodeSelection) {
+    if (!isInside || !selection.node.isBlock) return false;
+  } else {
+    if (isInside) return true;
+    if (!selection.empty) return false;
+  }
+  if (selection.eq(Selection.atStart(doc))) return false;
+  const { top, bottom } = editorVisibleBand(editor, selection.from);
+  const cursor = editor.view.coordsAtPos(selection.from);
   return cursor.top < bottom && cursor.bottom > top;
 }
 
