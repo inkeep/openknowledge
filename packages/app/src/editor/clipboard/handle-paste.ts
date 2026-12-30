@@ -82,6 +82,7 @@ import {
   lastEditorCopy,
   withUnixLineEndings,
 } from './own-clipboard-text.ts';
+import { listOfOneItem } from './page-independent-content.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { pasteIntoNote, wouldSplitNote } from './paste-into-note.ts';
 import { pastedCellsKey, rectOfPastedCells } from './pasted-cells.ts';
@@ -256,8 +257,11 @@ function handleDropOrPaste(
     isFromEditor &&
     view.state.selection instanceof CellSelection &&
     copiedMarkdownWithoutNotes(dt) === internal;
+  const item = listOfOneItem(copiedSlice);
+  const isValueForCells =
+    isLiteralForCells || (item && startsInTable(view.state) && wordsOfLoneItem(item));
   const plainIsMarkdown = isFromEditor
-    ? !isLiteralForCells && hasEnoughSigns(plain)
+    ? !isValueForCells && ((item && LIST_MARKER_RE.test(plain)) || hasEnoughSigns(plain))
     : isFromMarkdownView ||
       isMarkdown(plain, source, startsInTable(view.state) ? 'tableCell' : 'page');
   const copied = isFromMarkdownView ? markdownViewCopyForPage(plain, html) : plain;
@@ -265,7 +269,7 @@ function handleDropOrPaste(
   const markdown =
     isNumberedLineOfNoList(plain, html) && goesOnWithWords(view.state)
       ? plain.trim().replace(/\d+/, '$&\\')
-      : lineInText && !/^\s*(?:[-*+]|\d+[.)]) /.test(plain)
+      : lineInText && !LIST_MARKER_RE.test(plain)
         ? withoutLineEnd(plain)
         : written;
 
@@ -276,6 +280,26 @@ function handleDropOrPaste(
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'internal', source });
+    return true;
+  }
+
+  if (
+    item &&
+    copy?.slice &&
+    !startsInTable(view.state) &&
+    applyJsonSlice(
+      view,
+      { type: 'doc', content: [item.toJSON()] },
+      source,
+      'C',
+      plain,
+      undefined,
+      rebase,
+      copiedSlice,
+    )
+  ) {
+    logSourceDetected({ view: 'wysiwyg', branch: 'C', source });
+    logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'C', source });
     return true;
   }
 
@@ -1457,6 +1481,8 @@ function isPutApart({ selection: { empty, $from } }: EditorState, copied?: Slice
   return copied !== undefined && empty && standsAlone(copied, $from);
 }
 
+const LIST_MARKER_RE = /^\s*(?:[-*+]|\d+[.)]) /;
+
 function hasTableAround(position: ResolvedPos, innermost: number): boolean {
   for (let depth = innermost; depth > 0; depth--) {
     if (position.node(depth).type.spec.tableRole === 'table') return true;
@@ -1643,7 +1669,8 @@ function applyJsonSlice(
       return intoNote !== null;
     }
     const isApart = isPutApart(view.state, copiedSlice);
-    const inlineParagraph = isApart ? null : inlineParagraphPayload(view.state, node);
+    const isBlock = isApart || listOfOneItem(copiedSlice) !== null;
+    const inlineParagraph = isBlock ? null : inlineParagraphPayload(view.state, node);
     const inlineOrCells = inlineParagraph
       ? replaceSelectionWithContent(
           view.state,

@@ -1,4 +1,5 @@
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
+import { CellSelection, cellAround } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
@@ -46,12 +47,24 @@ const blockSelectedByItsHandle =
     editor.view.dispatch(tr.setSelection(NodeSelection.create(doc, $text.before(depth))));
   };
 
-async function pasted(source: string, select: Place, target: string, place: Place) {
+const renamed = (clipboard: DataTransfer) => {
+  const html = clipboard.getData('text/html');
+  clipboard.setData('text/html', html.replace(/data-ok-copy="[^"]+"/, 'data-ok-copy="unknown"'));
+};
+
+async function pasted(
+  source: string,
+  select: Place,
+  target: string,
+  place: Place,
+  onTheWay?: (clipboard: DataTransfer) => void,
+) {
   const from = await mountClipboardEditor(source);
   from.view.focus();
   select(from);
   const clipboard = new DataTransfer();
   dispatchClipboardEvent(from, 'copy', clipboard);
+  onTheWay?.(clipboard);
   const page = await mountClipboardEditor(target);
   page.view.focus();
   place(page);
@@ -454,27 +467,121 @@ describe('a block selected by its handle', () => {
     ['a heading', 'two', '## Head'],
     ['an underlined heading', 'two', 'Head\n==='],
     ['a heading, when it holds a web address,', 'two https://example.com', '## Head'],
-  ])('a list item pasted at the start of %s leaves no empty heading', async (...row) => {
+  ])('a list item pasted at the start of %s stands above it', async (...row) => {
     const [_what, item, target] = row;
-    const { page } = await pasted(
+    const { saved } = await pasted(
       `- one\n- ${item}\n- three`,
       blockSelectedByItsHandle('two', 'listItem'),
       target,
       caretAt(startOf('Head')),
     );
 
-    expect(page.getText()).toBe(`${item}\n\nHead`);
+    expect(saved).toBe(`- ${item}\n\n${target}\n`);
   });
 
-  test('a list item pasted on an empty line takes its place', async () => {
-    const { page } = await pasted(
-      '- one\n- two\n- three',
+  test.each([
+    ['a checked task', '- one', '- [x] two'],
+    ['a parent and child', '- one', '- two\n  - child'],
+    ['a numbered item', '1. one', '2. two'],
+    ['a task with a comment', '- one', '- [x] two %%keep%%'],
+  ])('cutting %s to an empty line keeps the item together', async (_name, first, item) => {
+    const editor = await mountClipboardEditor(`${first}\n${item}\n\nstart\n\n\nend`);
+    editor.view.focus();
+    blockSelectedByItsHandle('two', 'listItem')(editor);
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'cut', clipboard);
+    caretAt(emptyLine)(editor);
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+
+    expect(markdown.serialize(editor.getJSON())).toBe(`${first}\n\nstart\n\n${item}\n\nend\n`);
+  });
+
+  test('cutting a parent to an empty item keeps the child in the same list', async () => {
+    const editor = await mountClipboardEditor('- one\n- two\n  - child\n- three\n- \n');
+    editor.view.focus();
+    blockSelectedByItsHandle('two', 'listItem')(editor);
+    const clipboard = new DataTransfer();
+    dispatchClipboardEvent(editor, 'cut', clipboard);
+    caretAt(emptyLine)(editor);
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+
+    expect(markdown.serialize(editor.getJSON())).toBe('- one\n- three\n- two\n  - child\n');
+  });
+
+  test.each<[string, string, Place, string]>([
+    ['on an empty line', 'start\n\n\nend', caretAt(emptyLine), 'start\n\n- [x] two\n\nend\n'],
+    ['behind a sentence', 'start here', caretAt(endOf('here')), 'start here\n\n- [x] two\n'],
+    ['behind an item', '- a\n- b', caretAt(endOf('a')), '- a\n- [x] two\n- b\n'],
+  ])('a checked task copied and pasted %s stays a checked task', async (...row) => {
+    const [_where, target, place, expected] = row;
+    const { saved } = await pasted(
+      '- one\n- [x] two',
       blockSelectedByItsHandle('two', 'listItem'),
-      'start\n\n\nend',
-      caretAt(emptyLine),
+      target,
+      place,
     );
 
-    expect(page.getText()).toBe('start\n\ntwo\n\nend');
+    expect(saved).toBe(expected);
+  });
+
+  const manyBelow = `- two${'\n  - child'.repeat(10)}`;
+
+  test.each<[string, string, string, ((clipboard: DataTransfer) => void)?]>([
+    ['with many below it', manyBelow, manyBelow],
+    ['with many below it from another browser', manyBelow, manyBelow, renamed],
+    [
+      'with a link written by its label',
+      '- two [guide][docs]\n\n[docs]: https://example.com/guide',
+      '- two [guide](https://example.com/guide)',
+    ],
+  ])('an item %s stands beside the item it is pasted behind', async (...row) => {
+    const [_what, item, arrived, onTheWay] = row;
+    const { saved } = await pasted(
+      `- one\n${item}`,
+      blockSelectedByItsHandle('two', 'listItem'),
+      '- a\n- b',
+      caretAt(endOf('a')),
+      onTheWay,
+    );
+
+    expect(saved).toBe(`- a\n${arrived}\n- b\n`);
+  });
+
+  test.each([
+    ['a checked task goes into each of them', '- one\n- [x] two', '| - two | - two |'],
+    [
+      'an item with one below it goes into one of them',
+      '- one\n- two\n  - child',
+      '|  | - two<br />- child |',
+    ],
+  ])('pasted over marked cells, %s', async (_what, source, row) => {
+    const { saved } = await pasted(
+      source,
+      blockSelectedByItsHandle('two', 'listItem'),
+      '| a | b |\n| - | - |\n| c | d |',
+      (editor) => {
+        const { doc, tr } = editor.state;
+        const [first, last] = ['c', 'd'].map(
+          (text) => cellAround(doc.resolve(textPosition(editor, text)))?.pos ?? 0,
+        );
+        editor.view.dispatch(tr.setSelection(CellSelection.create(doc, first, last)));
+      },
+    );
+
+    expect(saved).toBe(`| a | b |\n| - | - |\n${row}\n`);
+  });
+
+  test.each([
+    ['in a list item', '- one\n- two', range(startOf('two'), endOf('two'))],
+    [
+      'from the end of a heading into an item',
+      '## Intro\n\n- two words',
+      range(endOf('Intro'), endOf('two')),
+    ],
+  ])('words marked %s and copied go into the sentence', async (_where, source, words) => {
+    const { saved } = await pasted(source, words, 'left right', caretAt(startOf('right')));
+
+    expect(saved).toBe('left tworight\n');
   });
 
   test('a paragraph pasted into its own page keeps its footnote a footnote', async () => {

@@ -242,6 +242,30 @@ test('the handle of a paragraph, a component and an image selects that block', a
   expect(saved()).toBe('Last\n');
 });
 
+test.each([
+  [
+    'an image',
+    `<img src="${SHOT}" alt="Shot" width="200" height="100" />`,
+    () => component('img').getBoundingClientRect(),
+  ],
+  ['a table', '| a | b |\n| - | - |\n| cell | d |', () => boxOf('cell')],
+])('the move keys move %s selected by its handle and keep it selected', async (...row) => {
+  const [_what, block, box] = row;
+  const above = `${block}\n\nFirst\n\nLast\n`;
+  const between = `First\n\n${block}\n\nLast\n`;
+  await open(between);
+  await selectWithHandle(middle(box()), /^Select /);
+  const chosen = editor.state.selection.toJSON();
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowUp}{/Shift}{/ControlOrMeta}');
+  expect(saved()).toBe(above);
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowDown}{/Shift}{/ControlOrMeta}');
+  expect(saved()).toBe(between);
+  expect(editor.state.selection.toJSON()).toEqual(chosen);
+  await undo();
+  expect(saved()).toBe(above);
+});
+
 test('the grip, selection and group use the Spanish names of their blocks', async () => {
   onTestFinished(() => dynamicActivate('en'));
   await dynamicActivate('es');

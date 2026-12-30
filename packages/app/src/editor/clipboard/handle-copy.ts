@@ -1,6 +1,6 @@
 import type { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { Fragment, type Schema, Slice } from '@tiptap/pm/model';
-import type { Selection } from '@tiptap/pm/state';
+import { NodeSelection, type Selection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import {
@@ -12,6 +12,7 @@ import {
 import { logSerializeFail } from './instrument.ts';
 import {
   createClipboardTextSerializer,
+  numberedAsOnPage,
   sliceToDocJson,
   stripEnclosingMarkerWrappers,
   wrapAsTableFragment,
@@ -34,7 +35,11 @@ interface CopyCutHandlerDeps {
 function standingAlone({ $from }: Selection, slice: Slice, schema: Schema): Slice {
   switch (slice.content.firstChild?.type.name) {
     case 'listItem':
-      return new Slice(Fragment.from($from.parent.copy(slice.content)), 0, 0);
+      return new Slice(
+        Fragment.from(numberedAsOnPage($from.parent.copy(slice.content), $from.index())),
+        0,
+        0,
+      );
     case 'tableRow':
       return new Slice(wrapAsTableFragment(slice.content, schema), 0, 0);
     default:
@@ -50,7 +55,12 @@ export function createCopyCutHandler(deps: CopyCutHandlerDeps) {
       if (selection.empty) return false;
       const data = event.clipboardData;
       if (!data) return false;
-      const slice = withoutTouchedHeadings(selection.content());
+      const isWholeItem =
+        view.editable &&
+        selection instanceof NodeSelection &&
+        selection.node.type.name === 'listItem';
+      const selected = withoutTouchedHeadings(selection.content());
+      const slice = isWholeItem ? standingAlone(selection, selected, schema) : selected;
       const carriesUserMention =
         deps.resolveUserMentionName !== undefined && sliceContainsUserMention(slice);
       const isOutOfNote = standsInOmitted(selection.$from, selection.$to);
@@ -58,7 +68,7 @@ export function createCopyCutHandler(deps: CopyCutHandlerDeps) {
         carriesUserMention || isOutOfNote || sliceContainsClipboardOmitted(slice, schema);
       const projected =
         !carriesInternal && view.editable ? deps.serializeComponentSelection?.(view) : undefined;
-      if (!carriesInternal && !projected) return false;
+      if (!carriesInternal && !projected && !isWholeItem) return false;
 
       const { dom, text: nativeText } = projected ?? view.serializeForClipboard(slice);
       const text = carriesInternal ? serializeText(slice, view) : nativeText;

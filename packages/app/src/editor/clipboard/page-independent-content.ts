@@ -44,9 +44,16 @@ export function contentHtmlWouldChange(
 ): Slice | undefined {
   const slice = withoutEmptyEdges(copied);
   const isPageOrCells = selection instanceof AllSelection || selection instanceof CellSelection;
-  if (!isPageOrCells && !holdsWhatHtmlLeavesOut(slice.content)) return undefined;
+  const isKnownToChange = isPageOrCells || listOfOneItem(slice) !== null;
+  if (!isKnownToChange && !holdsWhatHtmlLeavesOut(slice.content)) return undefined;
   const content = independentFragment(slice.content, doc);
   return new Slice(content.size > 0 ? content : slice.content, slice.openStart, slice.openEnd);
+}
+
+export function listOfOneItem({ content, openStart, openEnd } = Slice.empty): Node | null {
+  const isWhole = content.childCount === 1 && openStart + openEnd === 0;
+  const list = isWhole ? content.child(0) : null;
+  return list?.type.name === 'list' && list.childCount === 1 ? list : null;
 }
 
 function holdsWhatHtmlLeavesOut(content: Fragment): boolean {

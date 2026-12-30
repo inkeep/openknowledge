@@ -2,6 +2,7 @@ import { type Editor, Extension, isiOS, isMacOS } from '@tiptap/core';
 import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { NodeSelection, PluginKey, TextSelection } from '@tiptap/pm/state';
+import { StepMap } from '@tiptap/pm/transform';
 import type { EditorView } from '@tiptap/pm/view';
 import { isSomebodyElseIn } from '../others-on-page.ts';
 import { runAsOwnUndoStep, undoManagerOf } from '../undo-isolation.ts';
@@ -86,10 +87,18 @@ function moveListItems(
 
 export function currentTopLevelBlock(state: EditorState): { from: number; to: number } | null {
   const { $from } = state.selection;
-  if ($from.depth === 0) return null;
+  if ($from.depth === 0) return state.selection instanceof NodeSelection ? state.selection : null;
   const from = $from.before(1);
   const to = $from.after(1);
   return { from, to };
+}
+
+function moveSelection({ selection }: EditorState, tr: Transaction, offset: number): void {
+  tr.setSelection(
+    selection instanceof TextSelection
+      ? TextSelection.near(tr.doc.resolve(selection.from + offset))
+      : selection.map(tr.doc, StepMap.offset(offset)),
+  );
 }
 
 export function moveBlockUp(state: EditorState, dispatch: DispatchMove | undefined): boolean {
@@ -105,8 +114,7 @@ export function moveBlockUp(state: EditorState, dispatch: DispatchMove | undefin
 
   const moving = state.doc.slice(from, to).content;
   const tr = state.tr.replaceWith(from - above.nodeSize, to, moving.addToEnd(above));
-  const cursor = tr.doc.resolve(state.selection.from - above.nodeSize);
-  tr.setSelection(TextSelection.near(cursor));
+  moveSelection(state, tr, -above.nodeSize);
   dispatch(tr.scrollIntoView(), { start: from - above.nodeSize, middle: from, end: to });
   return true;
 }
@@ -124,8 +132,7 @@ export function moveBlockDown(state: EditorState, dispatch: DispatchMove | undef
 
   const moving = state.doc.slice(from, to).content;
   const tr = state.tr.replaceWith(from, to + below.nodeSize, moving.addToStart(below));
-  const cursor = tr.doc.resolve(state.selection.from + below.nodeSize);
-  tr.setSelection(TextSelection.near(cursor));
+  moveSelection(state, tr, below.nodeSize);
   dispatch(tr.scrollIntoView(), { start: from, middle: to, end: to + below.nodeSize });
   return true;
 }

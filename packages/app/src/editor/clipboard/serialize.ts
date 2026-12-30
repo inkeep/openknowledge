@@ -318,7 +318,7 @@ function wholeItemsSelected(
   );
 }
 
-function numberedAsOnPage(list: Node, itemsAbove: number): Node {
+export function numberedAsOnPage(list: Node, itemsAbove: number): Node {
   if (itemsAbove === 0 || !list.attrs.ordered) return list;
   const start = Number(list.attrs.start) + itemsAbove;
   return normalizeListNode(list.type.create({ ...list.attrs, start }, list.content));
