@@ -162,6 +162,7 @@ overrides:
   'linkify-it@6': ~6.1.2
   'lodash-es@4': ~4.18.0
   'markdown-it@14': ~14.4.1
+  'markdown-it-footnote@4': ~4.2.0
   '@shikijs/markdown-it>markdown-it': 15.2.2
   '@shikijs/vitepress-twoslash>markdown-it': 15.2.2
   'mermaid@11': ~11.16.1

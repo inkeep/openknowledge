@@ -15290,7 +15290,7 @@ Homepage: https://github.com/markdown-it/markdown-it
 
 Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
 
-### `markdown-it-footnote@4.0.0`
+### `markdown-it-footnote@4.2.0`
 Homepage: https://github.com/markdown-it/markdown-it-footnote
 
 Copyright (c) 2014-2015 Vitaly Puzrin, Alex Kocharin.
