@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import type { ElectronApplication, Locator, Page } from '@playwright/test';
+import { wrapperPathInBundle } from '../../src/main/bundle-paths.ts';
 import { smokeUserHomeDir } from './_helpers/app-product.ts';
 import { stopBackgroundHostsBeforeRemoving } from './_helpers/background-host-cleanup';
 import { builtVariant } from './_helpers/desktop-target.ts';
@@ -39,6 +40,7 @@ import {
   terminalSmokeEnvironment,
   terminalSmokeShellCommands,
 } from './_helpers/terminal-smoke-shell';
+import { submitWindowsClaudePrompt, writeWindowsClaude } from './_helpers/windows-claude';
 
 const TARGET = resolveDesktopTarget();
 const WINDOWS = process.platform === 'win32';
@@ -91,13 +93,14 @@ function seed(): HomeSeed {
   mkdirSync(home);
   mkdirSync(bin);
   const calls = join(root, 'claude-calls');
-  writeRecordingClaude(bin, calls);
   seedTerminalShellProfiles(home, { posixPathPrefix: bin, posixRestrictPath: true });
   return { root, home, bin, calls };
 }
 
-function commandFolder(home: string): string {
-  return join(smokeUserHomeDir(home, TARGET), 'agents', 'bin');
+async function commandFolder(app: ElectronApplication, home: string): Promise<string> {
+  if (!WINDOWS) return join(smokeUserHomeDir(home, TARGET), 'agents', 'bin');
+  const exe = await app.evaluate(({ app: electronApp }) => electronApp.getPath('exe'));
+  return dirname(wrapperPathInBundle(exe));
 }
 
 function literalPattern(text: string): string {
@@ -242,15 +245,21 @@ async function expectShownTerminalRunning(page: Page): Promise<void> {
   );
 }
 
+const REPORT_PIN_AND_PATH = WINDOWS
+  ? [
+      "Write-Output ('HOME_SHELL_PIN' + '=[' + $env:OK_BRAIN_ID + ']')",
+      "Write-Output ('HOME_SHELL_FIRST_ON_PATH' + '=[' + @($env:PATH -split ';' | Where-Object { $_ -ne $PSHOME })[0] + ']')",
+    ]
+  : [
+      `printf '%s=[%s]\\n' HOME_SHELL_PIN "\${OK_BRAIN_ID-}"`,
+      `printf '%s=[%s]\\n' HOME_SHELL_FIRST_ON_PATH "\${PATH%%:*}"`,
+    ];
+
 async function shellReport(page: Page): Promise<Record<string, string | null>> {
   const markers = ['HOME_SHELL_CWD', 'HOME_SHELL_PIN', 'HOME_SHELL_FIRST_ON_PATH'] as const;
   await writeTerminal(
     page,
-    [
-      SHELL_COMMANDS.workingDirectory('HOME_SHELL_CWD'),
-      `printf '%s=[%s]\\n' HOME_SHELL_PIN "\${OK_BRAIN_ID-}"`,
-      `printf '%s=[%s]\\n' HOME_SHELL_FIRST_ON_PATH "\${PATH%%:*}"`,
-    ].join('; '),
+    [SHELL_COMMANDS.workingDirectory('HOME_SHELL_CWD'), ...REPORT_PIN_AND_PATH].join('; '),
   );
   let text = '';
   await expect
@@ -317,10 +326,12 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
   test("Show Terminal opens a shell in the home directory with no brain pin and the command folder first on PATH, and a prompt sent from Home's Ask box to Claude runs in a fresh Home session folder that is removed when its tab closes", async ({
     captureStderrFor,
   }) => {
-    test.skip(WINDOWS, 'The stand-in agent CLI and the command folder on PATH are POSIX-only.');
     const seeded = seed();
     unregisteredSeeds.add(seeded);
-    const { page } = await openHome(seeded, captureStderrFor);
+    if (WINDOWS) writeWindowsClaude(seeded, { reportAs: 'HOME_CLI', inputCalls: [0] });
+    else writeRecordingClaude(seeded.bin, seeded.calls);
+    const { app, page } = await openHome(seeded, captureStderrFor);
+    const commands = await commandFolder(app, seeded.home);
     await expect
       .poll(() => terminalCapable(page), {
         timeout: 15_000,
@@ -337,11 +348,11 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
     expect(await shellReport(page)).toEqual({
       HOME_SHELL_CWD: seeded.home,
       HOME_SHELL_PIN: '',
-      HOME_SHELL_FIRST_ON_PATH: commandFolder(seeded.home),
+      HOME_SHELL_FIRST_ON_PATH: commands,
     });
-    expect(readlinkSync(join(commandFolder(seeded.home), COMMAND))).toMatch(
-      /\/cli\/bin\/[^/]+\.sh$/,
-    );
+    if (!WINDOWS) {
+      expect(readlinkSync(join(commands, COMMAND))).toMatch(/\/cli\/bin\/[^/]+\.sh$/);
+    }
 
     const plainShell = await terminalSessionIds(page);
     expect(plainShell).toHaveLength(1);
@@ -358,10 +369,18 @@ test.describe("Terminal on This Mac's Home with no brain chosen", () => {
     expect(claude.folder).toMatch(homeSessionFolder(seeded.home));
     expect({ pin: claude.pin, firstOnPath: claude.firstOnPath }).toEqual({
       pin: '',
-      firstOnPath: commandFolder(seeded.home),
+      firstOnPath: commands,
     });
-    expectHomeNote(claude.launchText);
-    expect(claude.launchText.endsWith(ASK_BOX_PROMPT), claude.launchText).toBe(true);
+    const launchText = WINDOWS
+      ? await submitWindowsClaudePrompt(seeded, {
+          page,
+          terminal: shownTerminal(page),
+          call: 0,
+          readTerminal: () => readTerminal(page),
+        })
+      : claude.launchText;
+    expectHomeNote(launchText);
+    expect(launchText.endsWith(ASK_BOX_PROMPT), launchText).toBe(true);
     await expect(ask).toHaveText('');
     await expect.poll(() => terminalSessionIds(page)).toHaveLength(2);
     expect(existsSync(claude.folder)).toBe(true);

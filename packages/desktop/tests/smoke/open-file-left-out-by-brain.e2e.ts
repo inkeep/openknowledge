@@ -1,7 +1,9 @@
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { type AddressInfo, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
+import { spawnSyncBounded } from '../support/bounded-sync-spawn.test-helper.ts';
+import { compileWindowsProgram } from '../support/windows-program.test-helper.ts';
 import { seedExistingBrain } from './_helpers/app-product';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
@@ -28,6 +30,35 @@ socket.on("close", () => process.exit(0));
 socket.on("error", () => process.exit(0));
 `;
 
+const STALLED_WINDOWS_GIT = String.raw`
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class StalledGit {
+  [StructLayout(LayoutKind.Sequential)]
+  struct ProcessAnswer { public IntPtr Exit, Environment, Affinity, Priority, Id, Parent; }
+  [DllImport("ntdll.dll")]
+  static extern int NtQueryInformationProcess(IntPtr process, int kind, ref ProcessAnswer answer, int size, out int written);
+  public static int Main() {
+    ProcessAnswer self = new ProcessAnswer();
+    int written;
+    string port = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "port");
+    if (!File.Exists(port)) return 0;
+    NtQueryInformationProcess(Process.GetCurrentProcess().Handle, 0, ref self, Marshal.SizeOf(typeof(ProcessAnswer)), out written);
+    using (TcpClient server = new TcpClient("127.0.0.1", int.Parse(File.ReadAllText(port)))) {
+      byte[] parent = Encoding.ASCII.GetBytes(self.Parent.ToInt64() + "\n");
+      server.GetStream().Write(parent, 0, parent.Length);
+      try { server.GetStream().ReadByte(); } catch (IOException) { }
+    }
+    return 0;
+  }
+}
+`;
+
 function unimportedBrainFolder(prefix: string) {
   const home = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   const brain = join(home, 'brain');
@@ -46,6 +77,14 @@ function unimportedBrainFolder(prefix: string) {
 }
 
 async function stalledGitOnPath(home: string) {
+  const shimDir = join(home, 'stalled-git-bin');
+  mkdirSync(shimDir);
+  if (WINDOWS) {
+    const git = join(shimDir, 'git.exe');
+    compileWindowsProgram(git, STALLED_WINDOWS_GIT);
+    const firstRun = spawnSyncBounded(git, [], { timeoutMs: 10_000, windowsHide: true });
+    expect(firstRun.status, firstRun.stderr).toBe(0);
+  }
   const server = createServer();
   const sockets = new Set<Socket>();
   const events: string[] = [];
@@ -66,14 +105,13 @@ async function stalledGitOnPath(home: string) {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
-  const shimDir = join(home, 'stalled-git-bin');
-  mkdirSync(shimDir);
-  const shim = join(shimDir, 'git');
-  writeFileSync(
-    shim,
-    `#!/bin/sh\nexec env -u NODE_OPTIONS -u ELECTRON_RUN_AS_NODE ${JSON.stringify(process.execPath)} -e '${STALLED_GIT}' ${port}\n`,
-  );
-  chmodSync(shim, 0o755);
+  if (WINDOWS) writeFileSync(join(shimDir, 'port'), String(port));
+  else
+    writeFileSync(
+      join(shimDir, 'git'),
+      `#!/bin/sh\nexec env -u NODE_OPTIONS -u ELECTRON_RUN_AS_NODE ${JSON.stringify(process.execPath)} -e '${STALLED_GIT}' ${port}\n`,
+      { mode: 0o755 },
+    );
   return {
     shimDir,
     events,
@@ -130,7 +168,6 @@ test.describe('Open File on a file a brain folder leaves out', () => {
   test('main answers while the file check waits on a stalled git probe', async ({
     captureStderrFor,
   }) => {
-    test.skip(WINDOWS, 'The stalled git stand-in is a POSIX shell script.');
     const fixture = unimportedBrainFolder('ok-open-file-stalled-git-');
     const git = await stalledGitOnPath(fixture.home);
     try {
@@ -144,11 +181,11 @@ test.describe('Open File on a file a brain folder leaves out', () => {
       );
       captureStderrFor(app, { home: fixture.home, cleanupDirs: [fixture.home] });
       const main = await waitForWindowByMode(app, 'main');
-      const pathBefore = await app.evaluate((_electron, shimDir) => {
+      const pathBefore = await app.evaluate((_electron, shimOnPath) => {
         const before = process.env.PATH ?? '';
-        process.env.PATH = `${shimDir}:${before}`;
+        process.env.PATH = `${shimOnPath}${before}`;
         return before;
-      }, git.shimDir);
+      }, `${git.shimDir}${delimiter}`);
 
       await main.evaluate(() => window.okDesktop?.project.openFile());
       await expect

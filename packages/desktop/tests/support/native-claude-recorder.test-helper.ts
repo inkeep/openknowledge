@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { encodePowerShellCommand, psQuoteArg } from '../../../core/src/handoff/terminal-launch.ts';
+import { psQuoteArg } from '../../../core/src/handoff/terminal-launch.ts';
 import { spawnSyncBounded } from './bounded-sync-spawn.test-helper.ts';
-import { windowsPowerShellPath } from './windows-os-state.test-helper.ts';
+import { compileWindowsProgram } from './windows-program.test-helper.ts';
 
 const RECORDER_SOURCE = String.raw`
 using System;
@@ -121,13 +121,6 @@ public static class NativeClaudeRecorder {
 }
 `;
 
-export function nativeRecorderPowerShell(): string {
-  const shell = windowsPowerShellPath();
-  if (!existsSync(shell))
-    throw new Error('Windows PowerShell5.1 is required to compile the native argv recorder.');
-  return shell;
-}
-
 export function windowsInjectionExpression(marker: string): string {
   return `$([IO.File]::WriteAllText(${psQuoteArg(marker)}, 'INJECTED'))`;
 }
@@ -140,24 +133,7 @@ export function writeNativeClaudeRecorder(directory: string): string {
   if (process.platform !== 'win32') throw new Error('The native Claude recorder requires Windows.');
   mkdirSync(directory, { recursive: true });
   const executable = join(directory, 'claude.exe');
-  const source = Buffer.from(RECORDER_SOURCE, 'utf8').toString('base64');
-  const script = `$ErrorActionPreference='Stop'; $source=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${source}')); Add-Type -TypeDefinition $source -Language CSharp -OutputAssembly ${psQuoteArg(executable)} -OutputType ConsoleApplication`;
-  const result = spawnSyncBounded(
-    nativeRecorderPowerShell(),
-    [
-      '-NoLogo',
-      '-NoProfile',
-      '-NonInteractive',
-      '-EncodedCommand',
-      encodePowerShellCommand(script),
-    ],
-    { timeoutMs: 60_000, windowsHide: true },
-  );
-  if (result.status !== 0) {
-    throw new Error(
-      `Native argv recorder compilation failed: status=${result.status} signal=${result.signal} stderr=${result.stderr}`,
-    );
-  }
+  compileWindowsProgram(executable, RECORDER_SOURCE);
   const version = spawnSyncBounded(executable, ['--version'], {
     timeoutMs: 10_000,
     windowsHide: true,
