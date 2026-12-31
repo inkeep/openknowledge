@@ -752,6 +752,56 @@ test('a paragraph dragged by its handle lands where it is dropped, and a drag gi
   expect(saved()).toBe('Second\n\nThird\n\nFirst\n');
 });
 
+test('the open accordions of a page stay the open ones when one of them is dragged to the top, to the end and copied', async () => {
+  await page.viewport(1200, 1200);
+  const titles = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight'];
+  await open(
+    titles.map((title) => `<Accordion title="${title}">\n\nIn\n\n</Accordion>\n`).join('\n'),
+  );
+  const details = () => [...editor.view.dom.querySelectorAll('details')];
+  const opened = (accordion: HTMLDetailsElement) =>
+    `${accordion.querySelector('summary')?.textContent}${accordion.open ? ' open' : ''}`;
+  const isOpen = (title: string) => (['Three', 'Eight'].includes(title) ? `${title} open` : title);
+  for (const at of [2, 7]) details()[at].open = true;
+  const dragTo = async (y: (page: DOMRect[]) => number, whileHeld?: () => Promise<void>) => {
+    const boxes = details().map((accordion) => accordion.getBoundingClientRect());
+    const grip = await handleOver(middle(boxOf('Eight')), 'Select Accordion');
+    await drag(grip, { x: boxes[0].left + 40, y: y(boxes) }, whileHeld);
+  };
+
+  await dragTo((boxes) => boxes[0].top - 4);
+  const atTheTop = ['Eight', ...titles.slice(0, -1)].map(isOpen);
+  await vi.waitFor(() => expect(details().map(opened)).toEqual(atTheTop));
+
+  await dragTo((boxes) => boxes[7].bottom + 4);
+  await vi.waitFor(() => expect(details().map(opened)).toEqual(titles.map(isOpen)));
+
+  const copyKey = isMacOS() ? 'Alt' : 'Control';
+  await dragTo(
+    (boxes) => boxes[0].top - 4,
+    () => userEvent.keyboard(`{${copyKey}>}`),
+  );
+  await userEvent.keyboard(`{/${copyKey}}`);
+  await vi.waitFor(() => expect(details().map(opened)).toEqual(['Eight', ...titles.map(isOpen)]));
+});
+
+test('an embedded page is not loaded again when the paragraph beside it is moved past it', async () => {
+  await open('First\n\nMoving\n\n```html preview\n<p>Harvest board</p>\n```\n');
+  const embedded = () => editor.view.dom.querySelector('iframe')?.contentWindow;
+  await expect.poll(embedded).toBeTruthy();
+  const before = embedded();
+  caretAfter('Moving');
+  editor.view.focus();
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowDown}{/Shift}{/ControlOrMeta}');
+  expect(saved()).toMatch(/```\n\nMoving\n$/);
+  expect(embedded() === before).toBe(true);
+
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowUp}{/Shift}{/ControlOrMeta}');
+  expect(saved()).toMatch(/^First\n\nMoving\n/);
+  expect(embedded() === before).toBe(true);
+});
+
 const CALLOUT = '<Callout type="note">\n\nInside\n\n</Callout>\n';
 const TABLE = '| Task | Owner |\n| --- | --- |\n| Venue | Ana |\n';
 const PICTURE = `<img src="${SHOT}" alt="Shot" width="200" height="100" />`;

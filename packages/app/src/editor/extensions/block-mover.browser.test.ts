@@ -4,13 +4,13 @@ import Collaboration from '@tiptap/extension-collaboration';
 import { EditorContent } from '@tiptap/react';
 import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
 import { createElement } from 'react';
-import { expect, onTestFinished, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { cdp, userEvent } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { collaborationCursorOverlayPlugin } from '../collaboration-cursor-overlay';
-import { textPosition } from '../editor-rig.test-helper';
+import { pressEditorKey, textPosition } from '../editor-rig.test-helper';
 import { placePeerCaret } from '../peer-caret.test-helper';
 import { sharedExtensions } from './shared';
 
@@ -177,42 +177,150 @@ test.each<{
   },
 );
 
-const CALLOUT = '<Callout type="note">\n\nIn the callout\n\n</Callout>';
-const ACCORDION = '<Accordion title="More" defaultOpen>\n\nIn the accordion\n\n</Accordion>';
+const callout = (text: string) => `<Callout type="note">\n\n${text}\n\n</Callout>`;
+const accordion = (text: string) => `<Accordion title="More">\n\n${text}\n\n</Accordion>`;
+
+async function openedLine(editor: Editor, text: string) {
+  const line = () =>
+    [...editor.view.dom.querySelectorAll('p')].find((p) => p.textContent.includes(text));
+  await expect.poll(line).toBeTruthy();
+  line()?.closest('details')?.setAttribute('open', '');
+  expect(line()?.checkVisibility()).toBe(true);
+  return line;
+}
 
 test.each([
-  { writesIn: 'In the callout', moved: 'In the accordion', boxes: [CALLOUT, ACCORDION] },
-  { writesIn: 'In the accordion', moved: 'In the callout', boxes: [ACCORDION, CALLOUT] },
+  {
+    page: 'an open accordion above a callout',
+    boxes: [accordion('Mine'), callout('Theirs')],
+    correction: '',
+  },
+  {
+    page: 'an open accordion above another one',
+    boxes: [accordion('Mine'), accordion('Theirs')],
+    correction: '',
+  },
+  {
+    page: 'a callout above a tab group, corrected in the same moment,',
+    boxes: [callout('Mine'), '<Tabs>\n<Tab label="One">\n\nTheirs\n\n</Tab>\n</Tabs>'],
+    correction: 'All ',
+  },
 ])(
-  'a word being typed after "$writesIn" stays there when somebody else selects the box below it and moves it up',
-  async ({ writesIn, moved, boxes }) => {
+  'a word being typed in $page stays there when somebody else selects the lower box and moves it up',
+  async ({ boxes, correction }) => {
     const { mover, writer, deliver } = twoWindows(`${boxes.join('\n\n')}\n`);
     const windows = [mover, writer].map(({ editor }, key) =>
       createElement(EditorContent, { editor, key }),
     );
     renderWithI18n(createElement('div', null, windows));
-    const shown = (text: string) => writer.editor.view.dom.textContent.includes(text);
-    await expect.poll(() => shown(writesIn) && shown(moved)).toBe(true);
-    await typeAt(writer.editor, textPosition(writer.editor, writesIn) + writesIn.length, ' la');
+    const line = await openedLine(writer.editor, 'Mine');
+    await typeAt(writer.editor, textPosition(writer.editor, 'Mine') + 'Mine'.length, ' la');
     showCursorOf(writer, mover);
     deliver();
 
     mover.editor.view.focus();
+    mover.editor.commands.insertContentAt(textPosition(mover.editor, 'Mine'), correction);
     mover.editor.commands.setNodeSelection(mover.editor.state.doc.child(0).nodeSize);
     showCursorOf(mover, writer);
     await expect.poll(() => writer.editor.view.dom.querySelector('.colleague')).toBeTruthy();
     await userEvent.keyboard('{ControlOrMeta>}{Shift>}{ArrowUp}{/Shift}{/ControlOrMeta}');
     writer.editor.view.focus();
     deliver();
-    await userEvent.keyboard('ter');
+    await userEvent.keyboard('t');
+    await expect.poll(() => line()?.checkVisibility()).toBe(true);
+    await userEvent.keyboard('er');
     deliver();
 
     for (const { editor } of [mover, writer]) {
       const texts = editor.state.doc.children.map(({ textContent }) => textContent);
-      expect(texts).toEqual([moved, `${writesIn} later`]);
+      expect(texts).toEqual(['Theirs', `${correction}Mine later`]);
     }
   },
 );
+
+test.each([
+  { way: 'Down', boxes: ['Mine', 'Theirs'], becomes: ['Theirs', 'Mine later'] },
+  { way: 'Up', boxes: ['Theirs', 'Mine'], becomes: ['Mine later', 'Theirs'] },
+])(
+  'an accordion one writes in, with words somebody else has marked, and the one Arrow$way moves it past both stay open',
+  async ({ way, boxes, becomes }) => {
+    const { mover, writer, deliver } = twoWindows(`${boxes.map(accordion).join('\n\n')}\n`);
+    const { editor } = mover;
+    renderWithI18n(createElement(EditorContent, { editor }));
+    const lines = [await openedLine(editor, 'Mine'), await openedLine(editor, 'Theirs')];
+    const from = textPosition(writer.editor, 'Mine');
+    writer.editor.view.focus();
+    writer.editor.commands.setTextSelection({ from, to: from + 'Mine'.length });
+    showCursorOf(writer, mover);
+    await expect.poll(() => editor.view.dom.querySelector('.colleague')).toBeTruthy();
+
+    await typeAt(editor, from + 'Mine'.length, ' la');
+    deliver();
+    await userEvent.keyboard(`{ControlOrMeta>}{Shift>}{Arrow${way}}{/Shift}{/ControlOrMeta}ter`);
+
+    const texts = editor.state.doc.children.map(({ textContent }) => textContent);
+    expect(texts).toEqual(becomes);
+    expect(lines.map((line) => line()?.checkVisibility())).toEqual([true, true]);
+  },
+);
+
+test('two accordions stay open when somebody else moves one, and one moves the other back and forth with Undo', async () => {
+  const { mover, writer, deliver } = twoWindows(`${accordion('Mine')}\n\n${accordion('Theirs')}\n`);
+  const { editor } = writer;
+  renderWithI18n(createElement(EditorContent, { editor }));
+  const lines = [await openedLine(editor, 'Mine'), await openedLine(editor, 'Theirs')];
+  const seen = () => ({
+    texts: editor.state.doc.children.map(({ textContent }) => textContent),
+    open: lines.map((line) => line()?.checkVisibility()),
+  });
+  await typeAt(editor, textPosition(editor, 'Mine') + 'Mine'.length, '!');
+  showCursorOf(writer, mover);
+  deliver();
+
+  mover.editor.commands.setTextSelection(textPosition(mover.editor, 'Theirs'));
+  pressEditorKey(mover.editor, 'Mod-Shift-ArrowUp');
+  deliver();
+  expect(seen()).toEqual({ texts: ['Theirs', 'Mine!'], open: [true, true] });
+
+  for (const [key, texts] of [
+    ['Mod-Shift-ArrowUp', ['Mine!', 'Theirs']],
+    ['Mod-z', ['Theirs', 'Mine!']],
+    ['Mod-Shift-ArrowUp', ['Mine!', 'Theirs']],
+  ] as const) {
+    pressEditorKey(editor, key);
+    expect(seen()).toEqual({ texts, open: [true, true] });
+  }
+  await userEvent.keyboard('!');
+  expect(seen()).toEqual({ texts: ['Mine!!', 'Theirs'], open: [true, true] });
+});
+
+test('a word half typed in Japanese goes on when somebody else moves the line below it up', async () => {
+  const { mover, writer, deliver } = twoWindows('Mine\n\nTheirs\n');
+  const compose = (text: string) =>
+    cdp().send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  await typeAt(writer.editor, textPosition(writer.editor, 'Mine') + 'Mine'.length, ' ');
+  showCursorOf(writer, mover);
+  deliver();
+
+  await compose('にほ');
+  mover.editor.commands.setTextSelection(textPosition(mover.editor, 'Theirs'));
+  pressEditorKey(mover.editor, 'Mod-Shift-ArrowUp');
+  const ended = vi.fn();
+  writer.editor.view.dom.addEventListener('compositionend', ended);
+  deliver();
+  await compose('にほん');
+  expect(ended).not.toHaveBeenCalled();
+  await cdp().send('Input.insertText', { text: '日本' });
+  await expect.poll(() => writer.editor.view.composing).toBe(false);
+  deliver();
+
+  const texts = [mover, writer].map(({ editor }) => saved(editor));
+  expect(texts).toEqual(['Theirs\n\nMine 日本\n', 'Theirs\n\nMine 日本\n']);
+});
 
 test('a paragraph passed by one from which Shift+Down reached for a callout stays when one types on', async () => {
   const { mover } = twoWindows('One\n\nTwo\n\nThree\n\n> [!NOTE]\n> Box\n');

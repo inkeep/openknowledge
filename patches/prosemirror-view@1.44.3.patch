@@ -2,11 +2,119 @@ diff --git a/dist/index.cjs b/dist/index.cjs
 index 92c83e9..7f85cca 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -3134,2 +3134,3 @@
+@@ -1324,3 +1324,3 @@
+       var compositionInChild = composition && composition.pos < 0;
+-      var updater = new ViewTreeUpdater(this, localComposition && localComposition.node, view);
++      var updater = new ViewTreeUpdater(this, localComposition && localComposition.node, view, pos);
+       var addBuffers = this.node.inlineContent,
+@@ -1735,3 +1735,3 @@
+ var ViewTreeUpdater = function () {
+-  function ViewTreeUpdater(top, lock, view) {
++  function ViewTreeUpdater(top, lock, view, pos) {
+     _classCallCheck(this, ViewTreeUpdater);
+@@ -1744,2 +1744,4 @@
+     this.preMatch = preMatch(top.node.content, top);
++    this.selected = selectedChild(top, view.state.selection, pos);
++    if (this.selected) this.preMatch.matched.set(this.selected.desc, this.selected.index);
+   }
+@@ -1812,3 +1814,5 @@
+       var found = -1,
+-        targetDesc;
++        targetDesc,
++        passes = false;
++      if (this.selected && this.selected.index == index) this.reachSelected(this.selected);
+       if (index >= this.preMatch.index && (targetDesc = this.preMatch.matches[index - this.preMatch.index]).parent == this.top && targetDesc.matchesNode(node, outerDeco, innerDeco)) {
+@@ -1817,4 +1821,7 @@
+         for (var i = this.index, e = Math.min(this.top.children.length, i + 5); i < e; i++) {
+-          var child = this.top.children[i];
+-          if (child.matchesNode(node, outerDeco, innerDeco) && !this.preMatch.matched.has(child)) {
++          var child = this.top.children[i],
++            _preMatch2 = this.preMatch.matched.get(child);
++          if (_preMatch2 != null && _preMatch2 != index) {
++            if (this.selected && child == this.selected.desc) passes = true;
++          } else if (child.matchesNode(node, outerDeco, innerDeco)) {
+             found = i;
+@@ -1824,4 +1831,11 @@
+       }
++      if (found < 0 && passes) {
++        var at = this.top.children.findIndex(function (desc) {
++          return desc.node == node;
++        });
++        if (at > this.index) this.move(at, this.index);
++      }
+       if (found < 0) return false;
+-      this.destroyBetween(this.index, found);
++      this.top.children[found].node = node;
++      if (passes) this.move(found, this.index);else this.destroyBetween(this.index, found);
+       this.index++;
+@@ -1830,2 +1844,35 @@
+   }, {
++    key: "reachSelected",
++    value: function reachSelected(_ref) {
++      var index = _ref.index,
++        desc = _ref.desc;
++      var _this$top = this.top,
++        children = _this$top.children,
++        node = _this$top.node,
++        at = children.indexOf(desc, this.index),
++        end = at;
++      if (at == this.index) return;
++      var later = new Set(node.content.content.slice(index + 1));
++      for (var i = this.index; i < at;) {
++        if (later.has(children[i].node)) {
++          this.move(i, end);
++          at--;
++        } else i++;
++      }
++      this.destroyBetween(this.index, at);
++    }
++  }, {
++    key: "move",
++    value: function move(from, to) {
++      var _this$top2 = this.top,
++        children = _this$top2.children,
++        contentDOM = _this$top2.contentDOM,
++        desc = children.splice(from, 1)[0],
++        next = children[to];
++      children.splice(to, 0, desc);
++      moveDOM(contentDOM, desc.dom, next && next.dom.parentNode == contentDOM ? next.dom : null);
++      if (this.view.trackWrites == contentDOM) this.view.trackWrites = null;
++      this.changed = true;
++    }
++  }, {
+     key: "updateNodeAt",
+@@ -1970,2 +2017,26 @@
+ }();
++function selectedChild(top, _ref2, pos) {
++  var from = _ref2.from,
++    to = _ref2.to;
++  var node = top.node,
++    children = top.children,
++    nodes = node.content.content;
++  if (node.inlineContent || from < pos || to > pos + node.content.size) return null;
++  var _node$content$findInd = node.content.findIndex(from - pos),
++    index = _node$content$findInd.index,
++    offset = _node$content$findInd.offset,
++    child = nodes[index];
++  if (!child || to > pos + offset + child.nodeSize) return null;
++  if (nodes.indexOf(child) != nodes.lastIndexOf(child)) return null;
++  var desc = children.find(function (desc) {
++    return desc.node == child;
++  });
++  return desc ? {
++    index: index,
++    desc: desc
++  } : null;
++}
++function moveDOM(parent, dom, before) {
++  if (parent.moveBefore && dom.parentNode == parent) parent.moveBefore(dom, before);else parent.insertBefore(dom, before);
++}
+ function preMatch(frag, parentDesc) {
+@@ -3134,2 +3205,3 @@
    this.lastFocus = 0;
 +  this.pendingNavigation = null;
    this.lastTouch = 0;
-@@ -3231,6 +3232,21 @@
+@@ -3231,6 +3303,21 @@
    }
 -  if (event.keyCode != 229) view.domObserver.forceFlush(true);
 -  if (dispatchKey(view, event) || captureKeyDown(view, event)) event.preventDefault();else setSelectionOrigin(view, "key");
@@ -30,13 +138,13 @@ index 92c83e9..7f85cca 100644
 +    view.input.pendingNavigation = null;
 +  }
    if (event.keyCode == 16) view.input.shiftKey = false;
-@@ -3361,3 +3377,4 @@
+@@ -3361,3 +3448,4 @@
  } catch (_a) {}
 -function getWordAt(doc, pos) {
 +function getWordAt(doc, hit) {
 +  var pos = hit.pos, affinity = hit.affinity;
    var $pos = doc.resolve(pos),
-@@ -3395,5 +3412,4 @@
+@@ -3395,5 +3483,4 @@
    if (Intl.Segmenter) {
 -    var _iterator2 = _createForOfIteratorHelper(new Intl.Segmenter(undefined, {
 -        granularity: "word"
@@ -44,15 +152,15 @@ index 92c83e9..7f85cca 100644
 +    var words = new Intl.Segmenter(undefined, { granularity: "word" }).segment(context);
 +    var _iterator2 = _createForOfIteratorHelper(words),
        _step2;
-@@ -3405,2 +3421,3 @@
+@@ -3405,2 +3492,3 @@
              _end2 = _start2 + segment.segment.length;
 +          if (_end2 == pos && affinity > 0 && pos < to && words.containing(pos - from).isWordLike) continue;
            if (_end2 < pos) lastBefore = _end2;else if (_start2 > pos) {
-@@ -3487,2 +3504,3 @@
+@@ -3487,2 +3575,3 @@
      this.didMove = false;
 +    this.lastAffinity = 0;
      this.lastPos = -1;
-@@ -3596,7 +3614,7 @@ var MouseDown = function () {
+@@ -3596,7 +3685,7 @@ var MouseDown = function () {
          this.didMove = true;
          this.mightDrag = false;
        }
@@ -61,7 +169,7 @@ index 92c83e9..7f85cca 100644
          var pos = this.view.posAtCoords(eventCoords(event));
          if (pos) this.select(pos);
        }
-@@ -3607,5 +3625,6 @@
+@@ -3607,5 +3696,6 @@
      value: function select(pos) {
 -      if (pos.pos == this.lastPos) return;
 +      if (pos.pos == this.lastPos && (this.type != "doubleClick" || pos.affinity == this.lastAffinity)) return;
@@ -69,30 +177,30 @@ index 92c83e9..7f85cca 100644
        if (!first) this.didMove = true;
 +      this.lastAffinity = pos.affinity;
        this.lastPos = pos.pos;
-@@ -3613,3 +3632,3 @@
+@@ -3613,3 +3703,3 @@
          doc = view.state.doc;
 -      var selection = this.type == "singleClick" ? clickedRange(view, doc, pos) : this.type == "doubleClick" ? getWordAt(doc, pos.pos) : selectionForTripleClick(doc, pos.inside, first);
 +      var selection = this.type == "singleClick" ? clickedRange(view, doc, pos) : this.type == "doubleClick" ? getWordAt(doc, pos) : selectionForTripleClick(doc, pos.inside, first);
        if (!selection) return;
-@@ -3639,3 +3658,3 @@
+@@ -3639,3 +3729,3 @@
          var _doc = this.view.state.doc;
 -        this.anchorRange = this.type == "singleClick" ? clickedRange(this.view, _doc, pos) : this.type == "doubleClick" ? getWordAt(_doc, pos.pos) : selectionForTripleClick(_doc, pos.inside, false);
 +        this.anchorRange = this.type == "singleClick" ? clickedRange(this.view, _doc, pos) : this.type == "doubleClick" ? getWordAt(_doc, !this.extend && pos.pos == this.startPos.pos ? this.startPos : pos) : selectionForTripleClick(_doc, pos.inside, false);
          this.anchorDoc = this.view.state.doc;
-@@ -3699,2 +3718,3 @@
+@@ -3699,2 +3789,3 @@
      view.domObserver.flush();
 +    view.input.pendingNavigation = null;
      var state = view.state,
-@@ -3975,2 +3995,3 @@
+@@ -3975,2 +4066,3 @@
    view.input.lastFocus = Date.now();
 +  view.input.pendingNavigation = null;
    if (!view.focused) {
-@@ -3985,3 +4006,3 @@
+@@ -3985,3 +4077,3 @@
          var curSel = view.domSel.readRange();
 -        if (curSel && startSel.eq(curSel)) view.domSel.sync();
 +        if (curSel && startSel.eq(curSel) && !navigationPending(view)) view.domSel.sync();
        }, 20);
-@@ -4197,6 +4218,7 @@ var DecorationSet = function () {
+@@ -4197,6 +4289,7 @@ var DecorationSet = function () {
    function DecorationSet(local, children) {
      _classCallCheck(this, DecorationSet);
      this.local = local.length ? local : none;
@@ -100,7 +208,7 @@ index 92c83e9..7f85cca 100644
      this.children = children.length ? children : none;
    }
    return _createClass(DecorationSet, [{
-@@ -4331,6 +4353,7 @@ var DecorationSet = function () {
+@@ -4331,6 +4424,7 @@ var DecorationSet = function () {
            break;
          }
        }
@@ -108,7 +216,7 @@ index 92c83e9..7f85cca 100644
        var start = offset + 1,
          end = start + node.content.size;
        for (var i = 0; i < this.local.length; i++) {
-@@ -4380,7 +4403,14 @@ var DecorationSet = function () {
+@@ -4380,7 +4474,14 @@ var DecorationSet = function () {
    }], [{
      key: "create",
      value: function create(doc, decorations) {
@@ -124,7 +232,7 @@ index 92c83e9..7f85cca 100644
      }
    }]);
  }();
-@@ -5149,4 +5179,6 @@
+@@ -5149,4 +5250,6 @@
        }
 +      var navigating = navigationPending(view);
 +      if (selChange) view.input.pendingNavigation = null;
@@ -132,7 +240,7 @@ index 92c83e9..7f85cca 100644
 -      if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 && view.input.lastTouch < Date.now() - 300 && selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) && newSel.eq(prosemirrorState.Selection.near(view.state.doc.resolve(0), 1))) {
 +      if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 && !navigating && view.input.lastTouch < Date.now() - 300 && selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) && newSel.eq(prosemirrorState.Selection.near(view.state.doc.resolve(0), 1))) {
          view.input.lastFocus = 0;
-@@ -5171,7 +5203,7 @@ var DOMObserver = function () {
+@@ -5171,7 +5274,7 @@ var DOMObserver = function () {
        for (var scan = mut.target; scan; scan = scan.parentNode) {
          if (desc = this.view.docView.getDesc(scan)) break;
        }
@@ -141,7 +249,7 @@ index 92c83e9..7f85cca 100644
        if (!desc || desc.ignoreMutation(mut)) return null;
        if (mut.type == "childList") {
          for (var i = 0; i < mut.addedNodes.length; i++) {
-@@ -5376,9 +5408,11 @@ var EditorView = function () {
+@@ -5376,9 +5479,11 @@ var EditorView = function () {
          outerDeco = computeDocDeco(this);
        var scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset" : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
        var updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
@@ -154,7 +262,7 @@ index 92c83e9..7f85cca 100644
          var forceSelUpdate = updateDoc && chrome && !_this14.composing && !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
          if (updateDoc) {
            var chromeKludge = chrome ? _this14.trackWrites = _this14.domSel.range.focusNode : null;
-@@ -5390,7 +5424,8 @@ var EditorView = function () {
+@@ -5390,7 +5495,8 @@ var EditorView = function () {
            }
            if (chromeKludge && (!_this14.trackWrites || !_this14.dom.contains(_this14.trackWrites))) forceSelUpdate = true;
          }
@@ -168,11 +276,108 @@ diff --git a/dist/index.js b/dist/index.js
 index c6d4a18..a2049ae 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -3248,2 +3248,3 @@
+@@ -1310,3 +1310,3 @@
+         let compositionInChild = composition && composition.pos < 0;
+-        let updater = new ViewTreeUpdater(this, localComposition && localComposition.node, view);
++        let updater = new ViewTreeUpdater(this, localComposition && localComposition.node, view, pos);
+         let addBuffers = this.node.inlineContent, atBufferPos = addBuffers && this.node.isBlock;
+@@ -1696,3 +1696,3 @@
+ class ViewTreeUpdater {
+-    constructor(top, lock, view) {
++    constructor(top, lock, view, pos) {
+         this.lock = lock;
+@@ -1709,2 +1709,5 @@
+         this.preMatch = preMatch(top.node.content, top);
++        this.selected = selectedChild(top, view.state.selection, pos);
++        if (this.selected)
++            this.preMatch.matched.set(this.selected.desc, this.selected.index);
+     }
+@@ -1785,3 +1788,5 @@
+     findNodeMatch(node, outerDeco, innerDeco, index) {
+-        let found = -1, targetDesc;
++        let found = -1, targetDesc, passes = false;
++        if (this.selected && this.selected.index == index)
++            this.reachSelected(this.selected);
+         if (index >= this.preMatch.index &&
+@@ -1793,4 +1798,8 @@
+             for (let i = this.index, e = Math.min(this.top.children.length, i + 5); i < e; i++) {
+-                let child = this.top.children[i];
+-                if (child.matchesNode(node, outerDeco, innerDeco) && !this.preMatch.matched.has(child)) {
++                let child = this.top.children[i], preMatch = this.preMatch.matched.get(child);
++                if (preMatch != null && preMatch != index) {
++                    if (this.selected && child == this.selected.desc)
++                        passes = true;
++                }
++                else if (child.matchesNode(node, outerDeco, innerDeco)) {
+                     found = i;
+@@ -1800,5 +1809,14 @@
+         }
++        if (found < 0 && passes) {
++            let at = this.top.children.findIndex(desc => desc.node == node);
++            if (at > this.index)
++                this.move(at, this.index);
++        }
+         if (found < 0)
+             return false;
+-        this.destroyBetween(this.index, found);
++        this.top.children[found].node = node;
++        if (passes)
++            this.move(found, this.index);
++        else
++            this.destroyBetween(this.index, found);
+         this.index++;
+@@ -1806,2 +1824,25 @@
+     }
++    reachSelected({ index, desc }) {
++        let { children, node } = this.top, at = children.indexOf(desc, this.index), end = at;
++        if (at == this.index)
++            return;
++        let later = new Set(node.content.content.slice(index + 1));
++        for (let i = this.index; i < at;) {
++            if (later.has(children[i].node)) {
++                this.move(i, end);
++                at--;
++            }
++            else
++                i++;
++        }
++        this.destroyBetween(this.index, at);
++    }
++    move(from, to) {
++        let { children, contentDOM } = this.top, [desc] = children.splice(from, 1), next = children[to];
++        children.splice(to, 0, desc);
++        moveDOM(contentDOM, desc.dom, next && next.dom.parentNode == contentDOM ? next.dom : null);
++        if (this.view.trackWrites == contentDOM)
++            this.view.trackWrites = null;
++        this.changed = true;
++    }
+     updateNodeAt(node, outerDeco, innerDeco, index, view, pos) {
+@@ -1952,2 +1993,20 @@
+ }
++function selectedChild(top, { from, to }, pos) {
++    let { node, children } = top, nodes = node.content.content;
++    if (node.inlineContent || from < pos || to > pos + node.content.size)
++        return null;
++    let { index, offset } = node.content.findIndex(from - pos), child = nodes[index];
++    if (!child || to > pos + offset + child.nodeSize)
++        return null;
++    if (nodes.indexOf(child) != nodes.lastIndexOf(child))
++        return null;
++    let desc = children.find(desc => desc.node == child);
++    return desc ? { index, desc } : null;
++}
++function moveDOM(parent, dom, before) {
++    if (parent.moveBefore && dom.parentNode == parent)
++        parent.moveBefore(dom, before);
++    else
++        parent.insertBefore(dom, before);
++}
+ // Iterate from the end of the fragment and array of descs to find
+@@ -3248,2 +3307,3 @@
          this.lastFocus = 0;
 +        this.pendingNavigation = null;
          this.lastTouch = 0;
-@@ -3372,10 +3373,23 @@
+@@ -3372,10 +3432,23 @@
      }
 -    if (event.keyCode != 229)
 +    if (event.keyCode != 229) {
@@ -198,12 +403,12 @@ index c6d4a18..a2049ae 100644
 +        view.input.pendingNavigation = null;
 +    }
      if (event.keyCode == 16)
-@@ -3499,3 +3513,3 @@
+@@ -3499,3 +3572,3 @@
  catch (_a) { }
 -function getWordAt(doc, pos) {
 +function getWordAt(doc, { pos, affinity }) {
      let $pos = doc.resolve(pos), parent = $pos.node();
-@@ -3538,5 +3552,7 @@
+@@ -3538,5 +3611,7 @@
      if (Intl.Segmenter) {
 -        for (let segment of new Intl.Segmenter(undefined, { granularity: "word" }).segment(context)) {
 +        let words = new Intl.Segmenter(undefined, { granularity: "word" }).segment(context);
@@ -212,11 +417,11 @@ index c6d4a18..a2049ae 100644
                  let start = segment.index + from, end = start + segment.segment.length;
 +                if (end == pos && affinity > 0 && pos < to && words.containing(pos - from).isWordLike) continue;
                  if (end < pos)
-@@ -3628,2 +3644,3 @@
+@@ -3628,2 +3703,3 @@
          this.didMove = false;
 +        this.lastAffinity = 0;
          this.lastPos = -1;
-@@ -3729,7 +3746,8 @@ class MouseDown {
+@@ -3729,7 +3805,8 @@ class MouseDown {
              this.didMove = true;
              this.mightDrag = false;
          }
@@ -226,39 +431,39 @@ index c6d4a18..a2049ae 100644
              let pos = this.view.posAtCoords(eventCoords(event));
              if (pos)
                  this.select(pos);
-@@ -3739,3 +3757,3 @@
+@@ -3739,3 +3816,3 @@
      select(pos) {
 -        if (pos.pos == this.lastPos)
 +        if (pos.pos == this.lastPos && (this.type != "doubleClick" || pos.affinity == this.lastAffinity))
              return;
-@@ -3744,2 +3762,3 @@
+@@ -3744,2 +3821,3 @@
              this.didMove = true;
 +        this.lastAffinity = pos.affinity;
          this.lastPos = pos.pos;
-@@ -3747,3 +3766,3 @@
+@@ -3747,3 +3825,3 @@
          let selection = this.type == "singleClick" ? clickedRange(view, doc, pos)
 -            : this.type == "doubleClick" ? getWordAt(doc, pos.pos)
 +            : this.type == "doubleClick" ? getWordAt(doc, pos)
                  : selectionForTripleClick(doc, pos.inside, first);
-@@ -3777,3 +3796,3 @@
+@@ -3777,3 +3855,3 @@
              this.anchorRange = this.type == "singleClick" ? clickedRange(this.view, doc, pos)
 -                : this.type == "doubleClick" ? getWordAt(doc, pos.pos)
 +                : this.type == "doubleClick" ? getWordAt(doc, !this.extend && pos.pos == this.startPos.pos ? this.startPos : pos)
                      : selectionForTripleClick(doc, pos.inside, false);
-@@ -3837,2 +3856,3 @@
+@@ -3837,2 +3915,3 @@
          view.domObserver.flush();
 +        view.input.pendingNavigation = null;
          let { state } = view, $pos = state.selection.$to;
-@@ -4174,2 +4194,3 @@
+@@ -4174,2 +4253,3 @@
      view.input.lastFocus = Date.now();
 +    view.input.pendingNavigation = null;
      if (!view.focused) {
-@@ -4182,3 +4203,3 @@
+@@ -4182,3 +4262,3 @@
                  let curSel = view.domSel.readRange();
 -                if (curSel && startSel.eq(curSel))
 +                if (curSel && startSel.eq(curSel) && !navigationPending(view))
                      view.domSel.sync();
-@@ -4415,6 +4436,7 @@ class DecorationSet {
+@@ -4415,6 +4495,7 @@ class DecorationSet {
      */
      constructor(local, children) {
          this.local = local.length ? local : none;
@@ -266,7 +471,7 @@ index c6d4a18..a2049ae 100644
          this.children = children.length ? children : none;
      }
      /**
-@@ -4423,7 +4445,14 @@ class DecorationSet {
+@@ -4423,7 +4504,14 @@ class DecorationSet {
      you must make a copy if you want need to preserve that.
      */
      static create(doc, decorations) {
@@ -282,7 +487,7 @@ index c6d4a18..a2049ae 100644
      }
      /**
      Find all decorations in this set which touch the given range
-@@ -4593,6 +4622,7 @@ class DecorationSet {
+@@ -4593,6 +4681,7 @@ class DecorationSet {
                  break;
              }
          }
@@ -290,17 +495,17 @@ index c6d4a18..a2049ae 100644
          let start = offset + 1, end = start + node.content.size;
          for (let i = 0; i < this.local.length; i++) {
              let dec = this.local[i];
-@@ -5459,2 +5489,4 @@
+@@ -5459,2 +5548,4 @@
          }
 +        let navigating = navigationPending(view);
 +        if (selChange) view.input.pendingNavigation = null;
          let newSel = null;
-@@ -5464,3 +5496,4 @@
+@@ -5464,3 +5555,4 @@
          if (from < 0 && selChange && view.domSel.active && view.input.lastFocus > Date.now() - 200 &&
 +            !navigating &&
              view.input.lastTouch < Date.now() - 300 &&
              selectionCollapsed(view.domSel.range) && (newSel = selectionFromDOM(view, view.domSel.range)) &&
-@@ -5495,6 +5528,7 @@ class DOMObserver {
+@@ -5495,6 +5587,7 @@ class DOMObserver {
          }
          if (mut.type == "attributes" &&
              (desc == this.view.docView || mut.attributeName == "contenteditable" ||
@@ -308,7 +513,7 @@ index c6d4a18..a2049ae 100644
                  // Firefox sometimes fires spurious events for null/empty styles
                  (mut.attributeName == "style" && !mut.oldValue && !mut.target.getAttribute("style"))))
              return null;
-@@ -5762,7 +5796,7 @@ class EditorView {
+@@ -5762,7 +5855,7 @@ class EditorView {
          let scroll = prev.plugins != state.plugins && !prev.doc.eq(state.doc) ? "reset"
              : state.scrollToSelection > prev.scrollToSelection ? "to selection" : "preserve";
          let updateDoc = redraw || !this.docView.matchesNode(state.doc, outerDeco, innerDeco);
@@ -317,7 +522,7 @@ index c6d4a18..a2049ae 100644
              updateSel = true;
          let oldScrollPos = scroll == "preserve" && updateSel && this.dom.style.overflowAnchor == null && storeScrollPos(this);
          if (updateSel)
-@@ -5771,6 +5805,8 @@ class EditorView {
+@@ -5771,6 +5864,8 @@ class EditorView {
                  // an active selection puts it into a broken state where the
                  // thing the user sees differs from the selection reported by
                  // the Selection object (#710, #973, #1011, #1013, #1035).
@@ -326,7 +531,7 @@ index c6d4a18..a2049ae 100644
                  let forceSelUpdate = updateDoc && chrome && !this.composing &&
                      !prev.selection.empty && !state.selection.empty && selectionContextChanged(prev.selection, state.selection);
                  if (updateDoc) {
-@@ -5789,7 +5825,8 @@ class EditorView {
+@@ -5789,7 +5884,8 @@ class EditorView {
                      if (chromeKludge && (!this.trackWrites || !this.dom.contains(this.trackWrites)))
                          forceSelUpdate = true;
                  }
@@ -524,3 +729,106 @@ index a1d7480..426182b 100644
 -        if (curSel && startSel.eq(curSel)) view.domSel.sync()
 +        if (curSel && startSel.eq(curSel) && !navigationPending(view)) view.domSel.sync()
        }, 20)
+diff --git a/src/viewdesc.ts b/src/viewdesc.ts
+--- a/src/viewdesc.ts
++++ b/src/viewdesc.ts
+@@ -1,3 +1,3 @@
+ import {DOMSerializer, Fragment, Mark, Node, TagParseRule} from "prosemirror-model"
+-import {TextSelection} from "prosemirror-state"
++import {Selection, TextSelection} from "prosemirror-state"
+ 
+@@ -690,3 +690,3 @@
+     let compositionInChild = composition && composition.pos < 0
+-    let updater = new ViewTreeUpdater(this, localComposition && localComposition.node, view)
++    let updater = new ViewTreeUpdater(this, localComposition && localComposition.node, view, pos)
+     let addBuffers = this.node.inlineContent, atBufferPos = addBuffers && this.node.isBlock
+@@ -1089,7 +1089,12 @@
+   preMatch: {index: number, matched: Map<ViewDesc, number>, matches: readonly ViewDesc[]}
++  // The child that holds the selection. Its DOM stays in place, the
++  // others move around it.
++  selected: {index: number, desc: ViewDesc} | null
+   top: ViewDesc
+ 
+-  constructor(top: NodeViewDesc, readonly lock: DOMNode | null, private readonly view: EditorView) {
++  constructor(top: NodeViewDesc, readonly lock: DOMNode | null, private readonly view: EditorView, pos: number) {
+     this.top = top
+     this.preMatch = preMatch(top.node.content, top)
++    this.selected = selectedChild(top, view.state.selection, pos)
++    if (this.selected) this.preMatch.matched.set(this.selected.desc, this.selected.index)
+   }
+@@ -1168,3 +1173,4 @@
+   findNodeMatch(node: Node, outerDeco: readonly Decoration[], innerDeco: DecorationSource, index: number): boolean {
+-    let found = -1, targetDesc
++    let found = -1, targetDesc, passes = false
++    if (this.selected && this.selected.index == index) this.reachSelected(this.selected)
+     if (index >= this.preMatch.index &&
+@@ -1175,4 +1181,6 @@
+       for (let i = this.index, e = Math.min(this.top.children.length, i + 5); i < e; i++) {
+-        let child = this.top.children[i]
+-        if (child.matchesNode(node, outerDeco, innerDeco) && !this.preMatch.matched.has(child)) {
++        let child = this.top.children[i], preMatch = this.preMatch.matched.get(child)
++        if (preMatch != null && preMatch != index) {
++          if (this.selected && child == this.selected.desc) passes = true
++        } else if (child.matchesNode(node, outerDeco, innerDeco)) {
+           found = i
+@@ -1182,4 +1190,12 @@
+     }
++    if (found < 0 && passes) {
++      // Its decorations changed on the way, so it only needs an update
++      let at = this.top.children.findIndex(desc => desc.node == node)
++      if (at > this.index) this.move(at, this.index)
++    }
+     if (found < 0) return false
+-    this.destroyBetween(this.index, found)
++    // An equal node can be another object, such as after an undo
++    ;(this.top.children[found] as NodeViewDesc).node = node
++    if (passes) this.move(found, this.index)
++    else this.destroyBetween(this.index, found)
+     this.index++
+@@ -1188,2 +1204,23 @@
+ 
++  // Move what now comes after the selected child behind it, and drop
++  // the rest of what stands before it.
++  reachSelected({index, desc}: {index: number, desc: ViewDesc}) {
++    let {children, node} = this.top, at = children.indexOf(desc, this.index), end = at
++    if (at == this.index) return
++    let later = new Set(node!.content.content.slice(index + 1))
++    for (let i = this.index; i < at;) {
++      if (later.has(children[i].node!)) { this.move(i, end); at-- }
++      else i++
++    }
++    this.destroyBetween(this.index, at)
++  }
++
++  move(from: number, to: number) {
++    let {children, contentDOM} = this.top, [desc] = children.splice(from, 1), next = children[to]
++    children.splice(to, 0, desc)
++    moveDOM(contentDOM!, desc.dom, next && next.dom.parentNode == contentDOM ? next.dom : null)
++    if (this.view.trackWrites == contentDOM) this.view.trackWrites = null
++    this.changed = true
++  }
++
+   updateNodeAt(node: Node, outerDeco: readonly Decoration[], innerDeco: DecorationSource,
+@@ -1330,4 +1367,22 @@
+   }
++}
++
++function selectedChild(top: NodeViewDesc, {from, to}: Selection, pos: number) {
++  let {node, children} = top, nodes = node.content.content
++  if (node.inlineContent || from < pos || to > pos + node.content.size) return null
++  let {index, offset} = node.content.findIndex(from - pos), child = nodes[index]
++  if (!child || to > pos + offset + child.nodeSize) return null
++  // A copy can be the same object as the node it was made from
++  if (nodes.indexOf(child) != nodes.lastIndexOf(child)) return null
++  let desc = children.find(desc => desc.node == child)
++  return desc ? {index, desc} : null
+ }
+ 
++// Keep what the browser holds in the node, such as an embedded page,
++// where it can.
++function moveDOM(parent: any, dom: DOMNode, before: DOMNode | null) {
++  if (parent.moveBefore && dom.parentNode == parent) parent.moveBefore(dom, before)
++  else parent.insertBefore(dom, before)
++}
++
+ // Iterate from the end of the fragment and array of descs to find
